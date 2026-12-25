@@ -191,9 +191,10 @@ export interface FaultRunOptions {
   mcpAllowlist?: readonly string[]
   /**
    * Masking of every Session in the Project (worfy-prompt-privacy ticket 03): these settings for a cwd in the
-   * Project, the tables in a Masking store of the test (`maskingStore`). Absent: the Sessions mask nothing.
+   * Project, the tables in a Masking store of the test (`maskingStore`). A function is asked at
+   * each message, and may throw. Absent: the Sessions mask nothing.
    */
-  masking?: MaskingSettings
+  masking?: MaskingSettings | (() => MaskingSettings)
   /** The Vendor account the Orchestrators give the Project's Sessions (worfy-accounts ticket 06); absent: none recorded. */
   account?: SessionAccount
   /** The Project's "Run wave" template, given the Project's root; the default template when absent. */
@@ -512,7 +513,7 @@ export function faultRun(options: FaultRunOptions = {}) {
     undefined,
     quiet,
     null,
-    masking === undefined ? null : { settings: (cwd) => (cwd === repo || cwd.startsWith(`${repo}${sep}`) ? masking : null), store: maskingStore, copiesDir: join(dataRoot, 'attachments', 'masked') },
+    masking === undefined ? null : { settings: (cwd) => (cwd === repo || cwd.startsWith(`${repo}${sep}`) ? (typeof masking === 'function' ? masking() : masking) : null), store: maskingStore, copiesDir: join(dataRoot, 'attachments', 'masked') },
   )
   cleanups.push(() => registry.closeAll())
 

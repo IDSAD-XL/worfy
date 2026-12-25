@@ -4,7 +4,7 @@
 // an event's kind or link it stay as they are, and the Project's path is kept.
 // The keys are put together when the test runs: scripts/check-personal.mjs would see a whole one in the file.
 import { describe, expect, it, vi } from 'vitest'
-import { cutMasked, EVENT_SHAPE, historyMaskers, type HistoryMasking, type HistoryShape } from '../../src/main/agent/session/masking'
+import { cutMasked, EVENT_SHAPE, historyMaskers, NOT_SHOWN, type HistoryMasking, type HistoryShape } from '../../src/main/agent/session/masking'
 import type { MaskedSession } from '../../src/main/masking/store'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import type { MaskingSettings } from '../../src/shared/masking/engine'
@@ -79,15 +79,17 @@ describe('the history of a Session for a Linked machine', () => {
     expect(bench(() => null).maskers(SESSION).text(`token ${OTHER_KEY}`)).toBe(`token ${OTHER_KEY}`)
   })
 
-  it('masks at level secrets when the settings cannot be read, and reads them once for all the Sessions of an answer', () => {
+  it('shows no text when the settings cannot be read (worfy-polish ticket 427), and reads them once for all the Sessions of an answer', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     try {
       const settings = vi.fn((): MaskingSettings => {
         throw new Error('settings.json is broken')
       })
       const b = bench(settings)
-      expect(b.maskers(SESSION).text(`token ${OTHER_KEY}`)).toBe('token ‹API_KEY_1›')
-      expect(b.maskers({ vendor: 'codex', id: 'thread-1' }).text(`token ${OTHER_KEY}`)).toBe('token ‹API_KEY_1›')
+      expect(b.maskers(SESSION).text(`token ${OTHER_KEY}`)).toBe(NOT_SHOWN)
+      // A text with nothing a detector knows is not shown either: it may hold a word of the Project's own list.
+      expect(b.maskers({ vendor: 'codex', id: 'thread-1' }).text('hello')).toBe(NOT_SHOWN)
+      expect(b.maskers(SESSION).text(' \n')).toBe(' \n')
       expect(settings).toHaveBeenCalledTimes(1)
     } finally {
       warn.mockRestore()

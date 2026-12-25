@@ -1,6 +1,6 @@
 // Placeholders of Masking: ‹TYPE_N›, the type of the value and a number that grows within the Session
 // (owner decision Q5). One value keeps one placeholder for the whole Session, as the Vault of LLM Guard
-// does. The table is in memory here; worfy-prompt-privacy ticket 04 keeps its snapshot on disk
+// does; a text that may go as it is takes one for each spelling (spelled, worfy-polish ticket 427). The table is in memory here; worfy-prompt-privacy ticket 04 keeps its snapshot on disk
 // (src/main/masking/store.ts) and restores it after a restart.
 import { VALUE_TYPES, type ValueType } from './categories'
 
@@ -46,6 +46,11 @@ export function normalized(type: ValueType, value: string): string {
   }
 }
 
+/** A value, whatever its spelling: detectors of one category share it. */
+const valueKey = (type: ValueType, value: string): string => `${VALUE_TYPES[type]}:${normalized(type, value)}`
+/** A value as it is written. */
+const spellingKey = (type: ValueType, value: string): string => `${VALUE_TYPES[type]}:${value}`
+
 /** The table "placeholder → value" of one Session. */
 export class PlaceholderTable {
   private readonly byValue = new Map<string, string>()
@@ -55,6 +60,8 @@ export class PlaceholderTable {
    * a detector found: that one shares its placeholder with an own word too.
    */
   private readonly secretAsWord = new Map<string, string>()
+  /** The first placeholder of each value exactly as written, by category: two spellings of one value have one each (spelled). */
+  private readonly bySpelling = new Map<string, string>()
   private readonly values = new Map<string, string>()
   private readonly counts = new Map<ValueType, number>()
   /** Placeholders that stood in a text of this Session but are no value of this table (a fixture, an older Session). */
@@ -76,9 +83,42 @@ export class PlaceholderTable {
    * that has none of its own takes the one of a piece masked by hand (secretAsWord).
    */
   placeholderFor(type: ValueType, value: string): string {
-    const key = `${VALUE_TYPES[type]}:${normalized(type, value)}`
-    const known = this.byValue.get(key) ?? (type === 'WORD' ? this.secretAsWord.get(normalized(type, value)) : undefined)
+    const known = this.known(type, value)
     if (known !== undefined) return known
+    const placeholder = this.next(type)
+    this.byValue.set(valueKey(type, value), placeholder)
+    this.keep(type, placeholder, value)
+    return placeholder
+  }
+
+  /**
+   * The placeholder of `value` in this very spelling (worfy-polish ticket 427): the one placeholderFor gives when it was
+   * first seen so, else one of its own, for a text the person may still send as is: `Zorblax` must not come out as
+   * `zorblax`. The model never sees two for one value: what is not sent as is goes under first().
+   */
+  spelled(type: ValueType, value: string): string {
+    const first = this.placeholderFor(type, value)
+    if (this.values.get(first) === value) return first
+    const known = this.bySpelling.get(spellingKey(type, value))
+    if (known !== undefined) return known
+    const placeholder = this.next(type)
+    this.keep(type, placeholder, value)
+    return placeholder
+  }
+
+  /** The one placeholder the model knows the value behind `placeholder` by, whatever its spelling; one of no value here stays. */
+  first(placeholder: string): string {
+    const value = this.values.get(placeholder)
+    const type = parsePlaceholder(placeholder)?.type
+    return value === undefined || type === undefined ? placeholder : (this.known(type, value) ?? placeholder)
+  }
+
+  private known(type: ValueType, value: string): string | undefined {
+    return this.byValue.get(valueKey(type, value)) ?? (type === 'WORD' ? this.secretAsWord.get(normalized(type, value)) : undefined)
+  }
+
+  /** The next number of `type` that no foreign placeholder took. */
+  private next(type: ValueType): string {
     let number = this.counts.get(type) ?? 0
     let placeholder: string
     do {
@@ -86,13 +126,13 @@ export class PlaceholderTable {
       placeholder = `${OPEN}${type}_${number}${CLOSE}`
     } while (this.foreign.has(placeholder))
     this.counts.set(type, number)
-    this.byValue.set(key, placeholder)
-    this.keep(type, placeholder, value)
     return placeholder
   }
 
   private keep(type: ValueType, placeholder: string, value: string): void {
     this.values.set(placeholder, value)
+    const spelling = spellingKey(type, value)
+    if (!this.bySpelling.has(spelling)) this.bySpelling.set(spelling, placeholder)
     const word = normalized('WORD', value)
     if (type === 'SECRET' && !this.secretAsWord.has(word)) this.secretAsWord.set(word, placeholder)
   }
@@ -137,8 +177,8 @@ export class PlaceholderTable {
         continue
       }
       this.keep(parsed.type, placeholder, value)
-      const key = `${VALUE_TYPES[parsed.type]}:${normalized(parsed.type, value)}`
-      if (!this.byValue.has(key)) this.byValue.set(key, placeholder)
+      // One known already is another spelling of a value (spelled), or a value both tables have.
+      if (this.known(parsed.type, value) === undefined) this.byValue.set(valueKey(parsed.type, value), placeholder)
       this.counts.set(parsed.type, Math.max(this.counts.get(parsed.type) ?? 0, parsed.number))
     }
   }

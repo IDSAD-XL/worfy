@@ -22,10 +22,12 @@ import { continueText } from '../../src/main/autopilot/limits-wait'
 import { openRun, readRun } from '../../src/main/autopilot/journal'
 import { Autopilot } from '../../src/main/autopilot/run'
 import { LayoutStore } from '../../src/main/layout/store'
+import { MaskingStore } from '../../src/main/masking/store'
 import { readWorkflow, type EpicStatusRunner } from '../../src/main/workflow/reader'
 import { MAX_RETRIES, RETRY_DELAYS_MS, retryText } from '../../src/shared/agent/continue-plan'
 import type { AgentEvent, SessionState } from '../../src/shared/agent/events'
 import { RECHECK_MS, RESUME_MARGIN_MS } from '../../src/shared/autopilot/resume-at'
+import type { MaskingSettings } from '../../src/shared/masking/engine'
 import type { OrchestratorView } from '../../src/shared/ipc/orchestrator'
 import { DEFAULT_ACTION_TEMPLATES } from '../../src/shared/projects/action-templates'
 import { ms } from '../time-scale'
@@ -158,6 +160,8 @@ interface HarnessOptions {
   on?: boolean
   /** Whether the Sessions' rate_limit_event feed limits.json (default true). */
   feedLimits?: boolean
+  /** The Masking settings of the Sessions, read at each message; without it they mask nothing. */
+  masking?: () => MaskingSettings
   /** Whether the module hears of a change of the settings (default true). */
   observeSettings?: boolean
 }
@@ -171,7 +175,14 @@ function harness(options: HarnessOptions) {
   const releases = new FakeReleases()
   const scriptOf = (request: QueryRequest): string => (typeof options.script === 'string' ? options.script : options.script(request))
   const fake = (request: QueryRequest) => fakeQueryFactory({ scriptsDir: fixtures, script: scriptOf(request), releases, record: (call) => calls.push({ cwd: request.cwd, call }) })(request)
-  const registry = new SessionRegistry(options.feedLimits === false ? fake : tracker.observe(fake))
+  const registry = new SessionRegistry(
+    options.feedLimits === false ? fake : tracker.observe(fake),
+    undefined,
+    undefined,
+    {},
+    null,
+    options.masking === undefined ? null : { settings: options.masking, store: new MaskingStore(join(scratch, 'masking.json')), copiesDir: join(scratch, 'copies') },
+  )
   registries.push(registry)
   const events: { sessionId: string; event: AgentEvent }[] = []
   registry.observe((sessionId, event) => events.push({ sessionId, event }))
@@ -439,6 +450,29 @@ describe('Auto-continue of a manual turn of the Orchestrator (worfy-retry ticket
     expect(h.results()).toEqual([true, false])
     expect(h.continuer.wait(PROJECT)).toBeNull()
     expect(h.timers.live()).toEqual([])
+  })
+
+  it('the Masking settings cannot be read when the wait is over (worfy-polish ticket 427): the continuation does not go, and the chat says why', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    let broken = false
+    const h = harness({
+      script: 'orchestrator-continue-limits',
+      masking: () => {
+        if (broken) throw new Error('settings.json cannot be read')
+        return { level: 'secrets' }
+      },
+    })
+    await h.open()
+    h.write(PERSON)
+    await until(() => h.timers.live().length === 1, 'the wait for the Limits')
+    broken = true
+    clock = RESET_MS + RESUME_MARGIN_MS
+    h.timers.live()[0]!.fire()
+    await until(() => h.notices().some((text) => text.includes('Not sent')), 'the refusal in the chat')
+    await tick()
+    expect(h.notices().at(-1)).toBe('worfy: Not sent: worfy could not read the Masking settings of the Project: settings.json cannot be read')
+    expect(h.messages()).toEqual([PERSON])
+    expect(h.continuer.wait(PROJECT)).toBeNull()
   })
 
   it('a passing 429 of the API, twice (worfy-polish ticket 419): a try every 30 minutes though a window is used up for days, and no line speaks of the Limits', async () => {

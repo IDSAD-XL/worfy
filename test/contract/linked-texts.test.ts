@@ -332,12 +332,13 @@ describe('the Asks of a Project', () => {
     expect((await get(WINDOW)).asks[0]!.text).toBe(`Bash: curl ${TOKEN}`)
   })
 
-  it('settings that cannot be read hide by the level of secrets', async () => {
+  it('with settings that cannot be read a Linked machine reads that the text is not shown; the windows here read it', async () => {
     live.get(ID)!.requests = [question(`Send ${TOKEN}?`)]
     vi.spyOn(sessions.masking!, 'settings').mockImplementation(() => {
       throw new Error('settings.json is broken')
     })
-    expect((await one(LINKED)).text).toBe('Send ‹API_KEY_1›?')
+    expect((await one(LINKED)).text).toBe(NOT_SHOWN)
+    expect((await one(WINDOW)).text).toBe(`Send ${TOKEN}?`)
     // Of no Session: a word of the Project's own list is known from the settings alone, so the text does not go.
     read = () => ({ ...nothing, autopilot: { last: { id: 'run-1', epic: 'demo', stop: { reason: 'turn-error', at: 1, detail: 'Kestrel refused' } }, cutOff: null, unknownSideEffects: [] } })
     changed(PROJECT)

@@ -184,6 +184,23 @@ describe('the Masking settings of a Project', () => {
     expect(readProjectMasking(join(dataDir, id))).toStrictEqual({ level: 'secrets', mode: 'mask' })
   })
 
+  it('a choice lost with a damaged file is not read as the default until Project settings are saved, which writes the default out (worfy-polish ticket 427)', async () => {
+    const id = await addProject('damaged')
+    const { projectMaskingSettings } = await import('../../src/main/projects/settings')
+    const read = () => projectMaskingSettings(join(dataDir, id), id, memoryStore())
+    writeFileSync(settingsFile(id), '{"masking": {"level": "allPers')
+    expect(read).toThrow(/settings\.json was damaged and is kept as settings\.json\.unreadable-/u)
+    await start()
+    expect(read).toThrow(/settings\.json was damaged/u)
+    await value('projects.settings.set', { id, settings: { actionTemplates: TEMPLATES } })
+    expect(JSON.parse(readFileSync(settingsFile(id), 'utf8'))).toMatchObject({ masking: { level: 'secrets', mode: 'mask' } })
+    expect(read()).toStrictEqual({ level: 'secrets', mode: 'mask', ownWords: [] })
+    // A Project whose file was never damaged keeps saying that nothing was chosen.
+    const other = await addProject('whole')
+    await value('projects.settings.set', { id: other, settings: { actionTemplates: TEMPLATES } })
+    expect(JSON.parse(readFileSync(settingsFile(other), 'utf8'))).not.toHaveProperty('masking')
+  })
+
   it('refuses a level outside the engine levels', async () => {
     const id = await addProject('refused')
     const result = await call('projects.settings.set', { id, settings: { actionTemplates: TEMPLATES, masking: { level: 'paranoid', mode: 'mask' } } })

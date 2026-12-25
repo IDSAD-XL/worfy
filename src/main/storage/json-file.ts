@@ -17,7 +17,7 @@
 // The calls are synchronous on purpose: the files are small, the main process reads them on
 // startup and on user actions, and a window position has to be saved inside a 'close' handler.
 // A synchronous read-modify-write also cannot interleave with another one in the same process.
-import { mkdirSync, readFileSync, renameSync, writeFileSync, existsSync } from 'node:fs'
+import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync, existsSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { z } from 'zod'
 import { removeFile } from './remove'
@@ -42,6 +42,19 @@ function isMissing(error: unknown): boolean {
 /** `2026-10-05T07:08:09.010Z` → `2026-10-05T07-08-09-010Z`: no colons, sorts by time. */
 function fileTime(date: Date): string {
   return date.toISOString().replace(/[:.]/g, '-')
+}
+
+/** The name of the last file `file` was set aside as, unreadable; null when none lies beside it. */
+export function setAsideOf(file: string): string | null {
+  let names: string[]
+  try {
+    names = readdirSync(dirname(file))
+  } catch (error) {
+    if (isMissing(error)) return null
+    throw error
+  }
+  const prefix = `${basename(file)}.unreadable-`
+  return names.filter((name) => name.startsWith(prefix)).sort().at(-1) ?? null
 }
 
 /** Renames an unreadable file next to itself under a name that is not taken yet; returns it. */
