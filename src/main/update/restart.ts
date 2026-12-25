@@ -325,6 +325,11 @@ export class Restarts {
     return this.intent.pending
   }
 
+  /** worfy quits: for a restart that began (its restart.json is written), or by the user. */
+  get leaving(): boolean {
+    return this.quittingNow
+  }
+
   /** Why worfy gave up a restart it was to make by itself; undefined once another is asked for. For the windows. */
   get refused(): UpdateSnapshot['restartRefused'] {
     return this.told

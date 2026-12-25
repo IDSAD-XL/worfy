@@ -131,6 +131,7 @@ function updateAtBoundary(idle: IdleSignal, github: { offline: boolean; status?:
     refusal: () => restarts.intent.refusal,
     tell: (reason) => restarts.tellRefused(reason),
     goOn: (projectIds) => wentOn.push(projectIds),
+    leaving: () => restarts.leaving,
     now: () => new Date(START + world.ahead),
     timer: (run, ms) => {
       timers.push({ ms, run })
@@ -1109,6 +1110,8 @@ describe('the word of the Update that still waited in the queue when worfy went 
 
     changeUpdateState((state) => ({ ...state, waveContinued: [] }), stateFile)
     entries = null
+    // The Wave is still held as the second start left it: the refused turn alone keeps it back.
+    holdWave(stateFile, { ...TOLD[0]!, version: VERSION, at: NOW - MINUTE })
     second.pause.on = false
     expect((await second.continuity.resume(PROJECT)).map(({ outcome }) => outcome)).toEqual(['interrupted', 'skipped'])
     expect(second.session.sent).toEqual([])
@@ -1298,6 +1301,83 @@ describe('the Orchestrators told of an Update whose restart does not come (worfy
     expect(readUpdateState(update.stateFile).waveBoundary).toBeNull()
   })
 
+  for (const [name, minutes, goes] of [
+    ['a minute before the 3 h are over', 179, true],
+    ['at the end of the 3 h', 180, false],
+    ['three days later', 3 * 24 * 60, false],
+  ] as const) {
+    it(`let go in the second hour, and worfy closed before the message went, opened ${name}: ${goes ? 'the message goes' : 'nothing goes, at a later start neither'}`, async () => {
+      const update = updateAtBoundary(quietSignal(false))
+      await update.boundary.check()
+      update.world.ahead = 2 * HOUR
+      await update.nextIs('failed')
+      const app = startAfter(update.dir, update.stateFile, START + minutes * MINUTE, null, noRestart)
+      await app.continuity.run()
+      expect(firstLines(app.session)).toEqual(goes ? [NOT_UPDATED] : [])
+      const later = startAfter(update.dir, update.stateFile, START + (minutes + 1) * MINUTE, null, noRestart)
+      await later.continuity.run()
+      expect(later.session.sent).toEqual([])
+    })
+  }
+
+  it('let go in time and held for the pause: the pause is not its age, over a start three days later too', async () => {
+    const update = updateAtBoundary(quietSignal(false))
+    await update.boundary.check()
+    await update.nextIs('failed')
+    const app = startAfter(update.dir, update.stateFile, START + MINUTE, null, noRestart)
+    app.pause.on = true
+    await app.continuity.goOn(PROJECT)
+    const later = startAfter(update.dir, update.stateFile, START + 72 * HOUR, null, noRestart)
+    later.pause.on = true
+    await later.continuity.run()
+    later.pause.on = false
+    await later.continuity.resume(PROJECT)
+    expect(firstLines(later.session)).toEqual([NOT_UPDATED])
+  })
+
+  it('let go, the message not sent within the 3 h, and the next Update is ready: its wait begins without that Project', async () => {
+    let inWork: readonly WaveBoundaryProject[] = TOLD
+    const update = updateAtBoundary(quietSignal(false), { offline: false }, () => inWork)
+    await update.boundary.check()
+    inWork = []
+    await update.nextIs('failed')
+    update.world.ahead = 3 * HOUR
+    await update.nextReady('e'.repeat(40), '0.8.0+eeeeeee')
+    expect(readUpdateState(update.stateFile)).toMatchObject({ waveBoundary: { projects: [] }, waveHeld: [] })
+  })
+
+  it('the setting turned off and on while the Orchestrator opens: it hears nothing, and waits for the restart that is waited for again', async () => {
+    const update = updateAtBoundary(quietSignal(false))
+    await update.boundary.check()
+    update.world.on = false
+    await update.boundary.check()
+    const session = orchestratorSession()
+    const orchestrator = async (): Promise<ContinuedSession> => {
+      update.world.on = true
+      await update.boundary.check()
+      return session
+    }
+    const app = startAfter(update.dir, update.stateFile, START + MINUTE, null, noRestart, { orchestrator })
+    expect(await app.continuity.goOn(PROJECT)).toMatchObject([{ outcome: 'skipped' }])
+    expect(session.sent).toEqual([])
+    expect(session.notices).toEqual([])
+    expect(waveContinuedOf(update.stateFile, PROJECT, START + MINUTE)).toEqual([])
+    expect(readUpdateState(update.stateFile)).toMatchObject({ waveBoundary: { projects: TOLD, expired: false }, waveHeld: [] })
+  })
+
+  it('the setting turned off while worfy quits for "Restart now": nobody is let go, the start after says that worfy was updated', async () => {
+    const update = updateAtBoundary(quietSignal(false))
+    await update.boundary.check()
+    expect(await update.service.restart('now')).toEqual({ outcome: 'quitting' })
+    update.world.on = false
+    await update.boundary.check()
+    expect(update.wentOn).toEqual([])
+    expect(heldWaves(update.stateFile)).toEqual([])
+    const app = startAfter(update.dir, update.stateFile, Date.now() + MINUTE)
+    await app.continuity.run()
+    expect(firstLines(app.session)).toEqual([`worfy updated to ${VERSION}; continue demo-epic.`])
+  })
+
   it('the build is set aside at the quiet: each told goes on, once; one that is the commit that runs by now was installed', async () => {
     const idle = quietSignal(false)
     const update = updateAtBoundary(idle, { offline: false, status: 'behind' })
@@ -1367,9 +1447,10 @@ describe('the Orchestrators told of an Update whose restart does not come (worfy
     const update = updateAtBoundary(quietSignal(false))
     await update.boundary.check()
     await update.nextIs('failed')
-    const app = startAfter(update.dir, update.stateFile, START + MINUTE, null, { ...noRestart, brief: () => update.nextReady('e'.repeat(40), '0.8.0+eeeeeee').then(() => null) })
+    let opened = 0
+    const app = startAfter(update.dir, update.stateFile, START + MINUTE, null, { ...noRestart, brief: () => update.nextReady('e'.repeat(40), '0.8.0+eeeeeee').then(() => null) }, { orchestrator: () => Promise.resolve((opened += 1, orchestratorSession())) })
     expect(await app.continuity.goOn(PROJECT)).toMatchObject([{ outcome: 'skipped' }])
-    expect(app.session.sent).toEqual([])
+    expect(opened).toBe(0)
     expect(readUpdateState(update.stateFile).waveBoundary?.projects).toEqual(TOLD)
   })
 

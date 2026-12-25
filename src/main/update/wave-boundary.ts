@@ -22,7 +22,7 @@
 //    when the build told is set aside (Restarts, `discarded`), and when the setting is turned off. The Projects told go
 //    over to the continuations of their Waves (`waveHeld`) with «worfy was not updated», and go on at once (goOn), or at
 //    the next start when worfy goes down first (worfy-polish ticket 447). A message older than the
-//    limit of the wait (WAVE_BOUNDARY_LIMIT_MS) starts nothing: worfy may have been closed for days since. A next Update that is ready before
+//    limit of the wait (WAVE_BOUNDARY_LIMIT_MS) starts nothing, at the next start neither (`until`): worfy may have been closed for days since. A next Update that is ready before
 //    such a Wave went on, its Project paused, takes the Project into its own wait.
 //
 // A worfy that starts again before the restart (a crash, a quit) with the same build ready goes on waiting for the
@@ -90,6 +90,8 @@ export interface WaveBoundaryOptions {
   tell?: (reason: string) => void
   /** The Waves of these Projects, kept in the state's `waveHeld`, go on now: no restart comes for them (wavesGoOn of app-orchestrators.ts). */
   goOn?: (projectIds: readonly string[]) => void
+  /** Whether a restart has begun and worfy quits for it (Restarts.leaving): restart.json carries the Projects told by then. */
+  leaving?: () => boolean
   /** Hears a change of the state's `waveBoundary` (the snapshot goes to the windows). */
   onChange?: () => void
   now?: () => Date
@@ -161,7 +163,8 @@ export class WaveBoundary {
   private async look(): Promise<void> {
     const { again } = this
     this.again = false
-    if (this.stopped) return
+    // While worfy quits for a restart (the grace of the quit) the wait is as the restart found it: the start after decides.
+    if (this.stopped || this.options.leaving?.() === true) return
     const state = readUpdateState(this.options.stateFile())
     const told = state.waveBoundary
     if (!this.options.enabled()) {
@@ -222,7 +225,8 @@ export class WaveBoundary {
     changeUpdateState((state) => {
       const told = alive ? before.projects : []
       const waits = (each: HeldWave): boolean => each.failed === true && each.settled !== true
-      const letGo = state.waveHeld.filter((each) => waits(each) && !told.some(({ projectId }) => projectId === each.projectId)).map(({ projectId, epic }) => ({ projectId, epic }))
+      const inTime = (each: HeldWave): boolean => each.until === undefined || each.until > at.getTime()
+      const letGo = state.waveHeld.filter((each) => waits(each) && inTime(each) && !told.some(({ projectId }) => projectId === each.projectId)).map(({ projectId, epic }) => ({ projectId, epic }))
       return {
         ...state,
         waveBoundary: { sha: ready.sha, version: ready.version, at: at.toISOString(), projects: [...told, ...letGo], expired: false },
@@ -248,18 +252,20 @@ export class WaveBoundary {
 
   /**
    * No restart comes for the build told: the Orchestrators go on with their Epics, when the message is younger than
-   * the limit of the wait. The record goes in the same write that keeps their Waves, so each is told once, over a crash too.
+   * the limit of the wait, and `until` keeps the end of it for a later start. The record goes in the same write that keeps
+   * their Waves, so each is told once, over a crash too.
    * `installed`: that build runs already.
    */
   private letGo({ version, projects: told, at: since }: NonNullable<UpdateState['waveBoundary']>, installed = false): void {
     const at = this.now().getTime()
-    const projects = at - Date.parse(since) < WAVE_BOUNDARY_LIMIT_MS ? told : []
+    const until = Date.parse(since) + WAVE_BOUNDARY_LIMIT_MS
+    const projects = at < until ? told : []
     const ids = projects.map((project) => project.projectId)
     changeUpdateState(
       (state) => ({
         ...state,
         waveBoundary: null,
-        waveHeld: [...state.waveHeld.filter((each) => !ids.includes(each.projectId)), ...projects.map((project) => ({ ...project, version, at, ...(installed ? {} : { failed: true as const }) }))],
+        waveHeld: [...state.waveHeld.filter((each) => !ids.includes(each.projectId)), ...projects.map((project) => ({ ...project, version, at, until, ...(installed ? {} : { failed: true as const }) }))],
       }),
       this.options.stateFile(),
     )

@@ -425,6 +425,7 @@ function appWaveBoundary(restarts: Restarts, idle: IdleWatch): WaveBoundary {
         ({ wavesGoOn }) => wavesGoOn(projectIds),
         (error: unknown) => console.error('[update] the Orchestrators told of the Update do not go on', error),
       ),
+    leaving: () => restarts.leaving,
     onChange: () => broadcast(appUpdate().snapshot()),
   })
 }

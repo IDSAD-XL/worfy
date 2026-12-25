@@ -11,7 +11,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 447 · PR: - · Language: ru
 
 ## 2. После открытия беседа сверяется с записью
 
-Code: `src/main/agent/continuity.ts:1070-1078` · key lines: 1072, 1077, 1078
+Code: `src/main/agent/continuity.ts:1107-1115` · key lines: 1109, 1114, 1115
 
 ```ts
     // Asked of the open one too: a closed Orchestrator starts a new session when its Project names another Vendor or
@@ -52,7 +52,7 @@ Code: `src/main/agent/orchestrator.ts:1026-1031` · key lines: 1030, 1031
 
 ## 4. Слово об Update, чей перезапуск уже был, выбрасывается
 
-Code: `src/main/update/wave-boundary.ts:391-398` · key lines: 394, 395, 398
+Code: `src/main/update/wave-boundary.ts:397-404` · key lines: 400, 401, 404
 
 ```ts
 export function boundaryMessageOver(dir: string, stateFile: string): (text: string) => boolean {
@@ -73,7 +73,7 @@ export function boundaryMessageOver(dir: string, stateFile: string): (text: stri
 
 ## 5. Неудачная установка тоже отвечает Orchestrator-у
 
-Code: `src/main/update/wave-boundary.ts:378-383` · key lines: 380, 383
+Code: `src/main/update/wave-boundary.ts:384-389` · key lines: 386, 389
 
 ```ts
 export function waveRestart(dir: string, running: string): WaveRestart | null {
@@ -92,18 +92,19 @@ export function waveRestart(dir: string, running: string): WaveRestart | null {
 
 ## 6. Перезапуска не будет: Orchestrator-ы идут дальше
 
-Code: `src/main/update/wave-boundary.ts:254-268` · key lines: 261, 262, 268
+Code: `src/main/update/wave-boundary.ts:259-274` · key lines: 267, 268, 274
 
 ```ts
   private letGo({ version, projects: told, at: since }: NonNullable<UpdateState['waveBoundary']>, installed = false): void {
     const at = this.now().getTime()
-    const projects = at - Date.parse(since) < WAVE_BOUNDARY_LIMIT_MS ? told : []
+    const until = Date.parse(since) + WAVE_BOUNDARY_LIMIT_MS
+    const projects = at < until ? told : []
     const ids = projects.map((project) => project.projectId)
     changeUpdateState(
       (state) => ({
         ...state,
         waveBoundary: null,
-        waveHeld: [...state.waveHeld.filter((each) => !ids.includes(each.projectId)), ...projects.map((project) => ({ ...project, version, at, ...(installed ? {} : { failed: true as const }) }))],
+        waveHeld: [...state.waveHeld.filter((each) => !ids.includes(each.projectId)), ...projects.map((project) => ({ ...project, version, at, until, ...(installed ? {} : { failed: true as const }) }))],
       }),
       this.options.stateFile(),
     )
@@ -139,7 +140,7 @@ Code: `src/main/agent/limits.ts:487-492` · key lines: 489
 
 ## 8. Перезапуск ради Update записывает ожидания Limits
 
-Code: `src/main/ipc/update.ts:496-500` · key lines: 497
+Code: `src/main/ipc/update.ts:497-501` · key lines: 498
 
 ```ts
 export function quitForUpdate(): void {
@@ -195,22 +196,22 @@ async function waitOnForLimits(waits: readonly KeptLimitsWait[], worked: (projec
 
 - До исправления новые test-ы всех шести пунктов, дополнения к пункту 4 и правок после review красные: exit 1.
 - Изменённые test-файлы с `--repeats 9` зелёные, кроме прежнего «takes Autopilot as at work until its module is loaded» из `update-wiring.test.ts`: он верен только при первом прогоне в процессе, и без повторов зелёный.
-- 113 test-файлов continuity, Orchestrator-а, Update, Limits и соседних модулей и test-ы страниц документации: exit 0. `pnpm typecheck`, eslint изменённых файлов: exit 0.
-- 55 mutant-ов нового кода, все красные.
+- 111 test-файлов continuity, Orchestrator-а, Update, Limits и соседних модулей и test-ы страниц документации: exit 0. `pnpm typecheck`, eslint изменённых файлов: exit 0.
+- 63 mutant-а нового кода, все красные.
 
 ## Проверить себя
 
 ### 1. Почему `replaced` спрашивают второй раз, если его уже спросили до открытия?
 
 Ответ: закрытый Orchestrator ещё не имеет беседы и отвечает «нет»; какая она, видно только после открытия.
-Строки: `src/main/agent/continuity.ts:1070-1078`
+Строки: `src/main/agent/continuity.ts:1107-1115`
 
 ### 2. Человек нажал «Restart now», сборка установилась, а слово о ней стояло в очереди. Почему оно не уйдёт?
 
 Ответ: установка этой сборки не раньше начала ожидания делает `installed` истиной, `holds` становится `null`, и сообщение выбрасывается.
-Строки: `src/main/update/wave-boundary.ts:391-398`
+Строки: `src/main/update/wave-boundary.ts:397-404`
 
 ### 3. Что отличает выход человеком от перезапуска ради Update для ожидания Limits?
 
 Ответ: ожидания пишет только `quitForUpdate`; после другого выхода старт ничего не находит.
-Строки: `src/main/ipc/update.ts:496-500`
+Строки: `src/main/ipc/update.ts:497-501`

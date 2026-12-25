@@ -124,13 +124,15 @@ other messages of the queue stay. An Orchestrator that does not open keeps its m
 
 The restart may also not come at all. Then each Orchestrator told gets the same "worfy was not updated to <version>; continue
 <epic>." once, at once or at the next start of worfy, and the wait is over. Only within 3 hours of the message "Update
-<version> is ready": later nothing is sent, as worfy may have been closed for days meanwhile. This happens when:
+<version> is ready": later nothing is sent, at the next start of worfy neither, as worfy may have been closed for days meanwhile. A message
+the pause of a Project holds by then waits on for the lift. This happens when:
 
 - a newer build took the place of the one they were told of, and failed. While the newer build runs nothing is
   sent, and once it is ready the wait begins anew for it, as above;
 - the build was set aside right before its install, as it was not ahead of the copy that runs. When it is that copy,
   installed by hand, the message is "worfy updated to <version>; continue <epic>.";
-- the switch was turned off.
+- the switch was turned off. Once worfy quits for a restart, the switch changes nothing for the Orchestrators told: the start after
+  tells them whether the Update was installed.
 
 In a paused Project the message waits for the lift as well. When the next Update is ready before the lift, the message is
 not sent: the Project joins the wait for that Update, and its Orchestrator goes on after that restart. When worfy starts in the old copy and the restart

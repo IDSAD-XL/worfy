@@ -217,6 +217,13 @@ describe('appUpdate()', { shuffle: false }, () => {
       await vi.waitFor(() => expect(waves.wentOn).toEqual(['alpha', 'beta']))
     })
 
+    it('the wait hears of the quit for a restart: the switch turned off then lets nobody go (worfy-polish ticket 447)', () => {
+      expect(waveBoundaryOptions().leaving?.()).toBe(false)
+      const leaving = vi.spyOn(seen.made[0] as Restarts, 'leaving', 'get').mockReturnValue(true)
+      expect(waveBoundaryOptions().leaving?.()).toBe(true)
+      leaving.mockRestore()
+    })
+
     it('a build set aside makes the wait look: the Orchestrators told of it go on (worfy-polish ticket 447)', () => {
       const look = vi.spyOn(appUpdate(), 'checkWaveBoundary').mockImplementation(() => undefined)
       restartsOptions().onDiscard?.()

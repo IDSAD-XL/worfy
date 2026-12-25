@@ -306,6 +306,46 @@ describe('the continuation after a restart in a paused Project (worfy-polish tic
     })
   }
 
+  const [BUILT, BEFORE] = ['b'.repeat(40), 'a'.repeat(40)]
+  /** The last restart was one at a Wave boundary into 0.6.0, half a minute ago; `installed`: that build runs now. */
+  const waveRestarted = (installed: boolean): void => {
+    const copy = join(scratch, 'worfy-stable')
+    vi.stubEnv('WORFY_UPDATE_STABLE', copy)
+    writeFileSync(`${copy}.json`, JSON.stringify({ commit: installed ? BUILT : BEFORE }))
+    mkdirSync(join(data, 'update'))
+    const waveBoundary = [{ projectId: PROJECT, epic: 'demo-epic' }]
+    writeFileSync(join(data, 'update', 'restart.json'), JSON.stringify({ action: 'install', version: '0.6.0', sha: BUILT, from: { sha: BEFORE, version: '0.5.0' }, harness: true, cause: 'update', waveBoundary, at: new Date(Date.now() - 30_000).toISOString() }))
+  }
+  for (const installed of [true, false]) {
+    for (const opened of [true, false]) {
+      it(`"Restart now" cut off the turn that finished the Wave, in a paused Project, the Update ${installed ? 'installed' : 'not installed'}, the Orchestrator ${opened ? 'open' : 'closed'}: the lift sends the message of the turn, then the Epic, once (worfy-polish ticket 447)`, async () => {
+        waveRestarted(installed)
+        // As in the app: the first use of the Orchestrators loads Autopilot's module, which is asked for the claim of a Run.
+        const h = await startAfterRestart(true, { beforeRun: async () => void (await import('../../src/main/agent/app-orchestrators')).sharedOrchestrators() })
+        if (opened) await h.open()
+        h.setPaused(false)
+        const texts = [expect.stringMatching(installed ? /^worfy was updated and restarted at/u : CUT), expect.stringMatching(installed ? /^worfy updated to 0\.6\.0; continue demo-epic\./u : /^worfy was not updated to 0\.6\.0; continue demo-epic\./u)]
+        await vi.waitFor(() => expect(h.prompts).toEqual(texts), UNTIL)
+        await h.idle()
+        h.setPaused(true)
+        h.setPaused(false)
+        await h.work('And now by hand.')
+        expect(h.prompts).toEqual([...texts, 'And now by hand.'])
+        const { heldWaves } = await import('../../src/main/update/wave-boundary')
+        const { updateStateFile } = await import('../../src/main/update/state')
+        expect(heldWaves(updateStateFile())).toEqual([])
+      })
+    }
+  }
+
+  it('worfy crashed between the end of the wait and its message, the Orchestrator in a turn: the start sends the message of the turn, then the Epic, once (worfy-polish ticket 447)', async () => {
+    const { updateStateFile } = await import('../../src/main/update/state')
+    const { heldWaves, holdWave } = await import('../../src/main/update/wave-boundary')
+    const h = await startAfterRestart(false, { beforeRun: () => holdWave(updateStateFile(), { projectId: PROJECT, epic: 'demo-epic', version: '0.7.0', at: Date.now() - 50_000, until: Date.now() + 60 * 60_000, failed: true }) })
+    await vi.waitFor(() => expect(h.prompts).toEqual([CONTINUE, expect.stringMatching(/^worfy was not updated to 0\.7\.0; continue demo-epic\./u)]), UNTIL)
+    expect(heldWaves(updateStateFile())).toEqual([])
+  })
+
   it('held for the pause, and a person writes in the Orchestrator: their message takes the place of the Epic (worfy-polish ticket 447)', async () => {
     const h = await startAfterRestart(false)
     await vi.waitFor(() => expect(h.prompts).toHaveLength(1), UNTIL)
