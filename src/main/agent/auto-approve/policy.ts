@@ -292,8 +292,14 @@ const RUNNERS: Readonly<Record<string, RegExp>> = {
 // What downloads, and what runs a download it reads: the shells and interpreters of the guard (AREA_SHELLS,
 // INTERPRETERS_RUN), those with a version in the name (python3.12) and a few more.
 const FETCHES = new Set(['curl', 'wget'])
-const POSIX_SHELL = /^(sh|bash|zsh|dash|ksh|mksh|ash|fish)$/
+const POSIX_SHELL = /^(sh|bash|zsh|dash|ksh|mksh|ash|fish|csh|tcsh)$/
 const POWERSHELL = /^(pwsh|powershell)$/
+// PowerShell's options that take the next word, by any beginning of their names.
+const POWERSHELL_VALUED = ['-executionpolicy', '-workingdirectory', '-outputformat', '-inputformat', '-windowstyle', '-version', '-configurationname', '-configurationfile', '-custompipename', '-settingsfile', '-psconsolefile']
+// How deep scripts and `find -exec` inside one another are read; what lies deeper waits for the owner, as all find runs does.
+const SCRIPT_DEPTH = 3
+// The words of a shell that stand before a command in a script.
+const BEFORE_COMMAND = /^([A-Za-z_][A-Za-z0-9_]*=.*|!|\{|if|then|elif|else|while|until|do)$/s
 const INTERPRETER = /^((node|nodejs|python|pythonw|ruby|perl|php|lua)[\d.]*|deno|bun|tsx|ts-node|py|osascript|rscript|tclsh)$/
 const runsInput = (name: string): boolean => POSIX_SHELL.test(name) || POWERSHELL.test(name) || name === 'cmd' || INTERPRETER.test(name)
 
@@ -530,7 +536,8 @@ interface ProgramRun {
 function pastRunners(words: readonly string[]): readonly string[] {
   let rest = words
   for (;;) {
-    const valued = RUNNERS[programName(rest[0] ?? '')]
+    const runner = programName(rest[0] ?? '')
+    const valued = Object.hasOwn(RUNNERS, runner) ? RUNNERS[runner] : undefined
     if (valued === undefined) return rest
     rest = rest.slice(1)
     while (rest[0] !== undefined && (rest[0].startsWith('-') || /^[A-Za-z_][A-Za-z0-9_]*=/.test(rest[0]) || /^\d+(\.\d+)?[smhd]?$/.test(rest[0]))) rest = rest.slice(valued.test(rest[0]) ? 2 : 1)
@@ -539,20 +546,25 @@ function pastRunners(words: readonly string[]): readonly string[] {
 
 /**
  * The programs the command `words` runs. A word that is only an argument is none: `grep sudo docs`, `node
- * scripts/security`. `parsed`: the parser read the script of sh, bash and zsh already, as actions of their own.
+ * scripts/security`. `parsed`: the parser read the script of sh, bash and zsh already, as actions of their own; only what
+ * downloads in it counts here, as it leaves by the shell's output (`bash -c "curl …" | sh`).
  */
-function programRuns(words: readonly string[], parsed = false): ProgramRun[] {
+function programRuns(words: readonly string[], parsed = false, depth = 0): ProgramRun[] {
   const [program, ...args] = pastRunners(words)
   if (program === undefined) return []
   const name = programName(program)
   const wrapped = args.length + 1 < words.length
   const own = { name, args, wrapped }
   if (name === 'find') {
+    if (depth >= SCRIPT_DEPTH) return [own]
     const given = args.flatMap((word, n) => (/^-(exec|ok)(dir)?$/.test(word) ? [args.slice(n + 1)] : []))
-    return [own, ...given.flatMap((each) => programRuns(each)).map((run) => ({ ...run, wrapped: true }))]
+    // The words of a find inside this one are among `args`: each -exec is read once, here.
+    const run = given.flatMap((each) => (programName(pastRunners(each)[0] ?? '') === 'find' ? [] : programRuns(each, false, depth + 1)))
+    return [own, ...run.map((each) => ({ ...each, wrapped: true }))]
   }
-  if (parsed && !wrapped && SHELLS.has(name)) return [own]
-  return [own, ...scriptOf(name, args).flatMap((line) => programRuns(line))]
+  if (depth >= SCRIPT_DEPTH) return [own]
+  const script = scriptOf(name, args).flatMap((line) => programRuns(line, false, depth + 1))
+  return [own, ...(parsed && !wrapped && SHELLS.has(name) ? script.filter((run) => FETCHES.has(run.name)) : script)]
 }
 
 /** The commands of the script a shell gets with `-c`, PowerShell's `-Command` or `cmd /c`, each as its words. */
@@ -562,11 +574,17 @@ function scriptOf(name: string, args: readonly string[]): string[][] {
     return at < 0 ? [] : commandLines(args.slice(at + 1))
   }
   if (POWERSHELL.test(name)) {
-    const at = args.findIndex((word) => word.length > 1 && '-command'.startsWith(word.toLowerCase()))
-    const file = args.findIndex((word) => /^-f(i(le?)?)?$/i.test(word))
-    // Without either option the words are a command, behind options whose values are not told apart: each may be one.
-    if (at < 0 && file < 0) return args.map((word) => [word])
-    return at < 0 || (file >= 0 && file < at) ? [] : commandLines(args.slice(at + 1))
+    const names = (word: string, options: readonly string[]): boolean => word.length > 1 && options.some((option) => option.startsWith(word.toLowerCase()))
+    for (let i = 0; i < args.length; i++) {
+      const word = args[i] ?? ''
+      // The first word that is no option: the file pwsh runs, or the command of powershell.
+      if (!word.startsWith('-')) return commandLines(args.slice(i))
+      if (names(word, ['-command'])) return commandLines(args.slice(i + 1))
+      if (/^-ec$/i.test(word) || names(word, ['-encodedcommand'])) return commandLines([Buffer.from(args[i + 1] ?? '', 'base64').toString('utf16le')])
+      if (names(word, ['-file'])) return []
+      if (names(word, POWERSHELL_VALUED) || /^-(ep|wd)$/i.test(word)) i++
+    }
+    return []
   }
   if (!POSIX_SHELL.test(name)) return []
   for (let i = 0; /^[-+]./.test(args[i] ?? '') && args[i] !== '--'; i++) {
@@ -576,13 +594,14 @@ function scriptOf(name: string, args: readonly string[]): string[][] {
   return []
 }
 
-/** The simple commands of a script given as `words`; one word is read as text, in which quotes keep a text whole. */
+/** The simple commands of a script given as `words`; one word is read as text, in which quotes keep a text whole, also inside a word. */
 function commandLines(words: readonly string[]): string[][] {
-  const tokens = words.length === 1 ? ((words[0] ?? '').match(/'[^']*'|"(?:[^"\\]|\\.)*"|[;&|\n()]+|[^\s;&|()'"]+/g) ?? []) : words
+  const tokens = words.length === 1 ? ((words[0] ?? '').match(/[;&|\n()]+|(?:'[^']*'|"(?:[^"\\]|\\.)*"|[^\s;&|()'"])+/g) ?? []) : words
   const lines: string[][] = [[]]
   for (const token of tokens) {
+    const line = lines.at(-1) ?? []
     if (/^[;&|\n()]+$/.test(token)) lines.push([])
-    else lines.at(-1)?.push(token.replace(/^(['"])(.*)\1$/s, '$2'))
+    else if (line.length > 0 || !BEFORE_COMMAND.test(token)) line.push(words.length === 1 ? token.replace(/'([^']*)'|"((?:[^"\\]|\\.)*)"/g, '$1$2') : token)
   }
   return lines
 }

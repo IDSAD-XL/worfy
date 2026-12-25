@@ -156,6 +156,21 @@ E=()
 if [ -z "$WINDOWS" ]; then
     ln -s "$P" "$T/linked"
     expect "the Project by a link outside ~/Library -> allow" allow "$(at "$T/linked" "$(write "$T/linked/a.ts")")"
+    # The repository is the one the link leads into, not one above the link.
+    mkdir -p "$P/src" && ln -s "$P/src" "$T/linked-src"
+    expect "a link into a folder of the Project opens the whole Project -> allow" allow "$(at "$T/linked-src" "$(write "$P/a.ts")")"
+fi
+# A worktree that was removed without git, and another repository at its place since: it is no worktree of the Project.
+git -C "$P" worktree add -q -b ep/3 "$CLOUD/work/shop-03" && rm -rf "$CLOUD/work/shop-03" && git init -q -b main "$CLOUD/work/shop-03"
+rule "another repository at the place of a removed worktree -> deny by library" library "$(at "$P" "$(write "$CLOUD/work/shop-03/a.ts")")"
+# macOS: a name with a composed letter is on the disk as it was made, one character or two, and a call may name the other.
+if [ "$(uname)" = Darwin ]; then
+    ONE="$(printf 'caf\303\251')" TWO="$(printf 'cafe\314\201')"
+    git init -q -b main "$CLOUD/$TWO" && mkdir -p "$CLOUD/$TWO/src"
+    for from in "$ONE" "$TWO"; do for to in "$ONE" "$TWO"; do
+        expect "a Project with a composed letter, folder ${#from} and file ${#to} characters long -> allow" allow "$(at "$CLOUD/$from" "$(write "$CLOUD/$to/src/new.ts")")"
+    done; done
+    rule "the folder next to it -> deny by library" library "$(at "$CLOUD/$ONE" "$(write "$CLOUD/other/a.ts")")"
 fi
 
 # --- the folders of the Vendor accounts ---------------------------------------------------------------------------

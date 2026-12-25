@@ -2,7 +2,7 @@
 // ticket 02): the permission mode Claude Code starts in, the flag that lets it skip permissions, and
 // the canUseTool the Session hands over. And the MCP servers of a Session (worfy-daily ticket 06,
 // ADR-0021): in a Project only those on the Profile's list, outside a Project the user's own set.
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -744,6 +744,12 @@ describe('sessionOptions of a Product Session', () => {
       expect(questions.map((question) => question.alwaysOffered)).toEqual([false, false, false])
       expect(await writeIn(hook, join(strong, 'brief.md'))).toEqual(allow)
       expect(questions.at(-1)?.alwaysOffered).toBe(true)
+    })
+
+    it('a Project that is no repository: its folder is known wherever the shell stands, outside the Project too', async () => {
+      rmdirSync(join(root, '.git'))
+      expect(await call(hookWith(answering('once')), 'Write', { file_path: join(root, 'README.md'), content: 'x' }, join(root, '..'))).toEqual(allow)
+      expect(questions.map((question) => question.alwaysOffered)).toEqual([false])
     })
 
     it('.git and the closed folders are refused without a question, and «Always allow» never lists them', async () => {

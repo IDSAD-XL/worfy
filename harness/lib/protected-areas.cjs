@@ -84,7 +84,8 @@ const DEFAULTS_READS = ["read", "read-type", "domains", "find", "help"]
 const foldsCase = (platform) => platform === "win32" || platform === "darwin"
 
 // A path as it is compared: "/"-separated, a Git Bash drive (/c/…) read as C:/… on Windows, no doubled or trailing
-// "/", the letter case folded where the file system ignores it. Null for a path that is not absolute.
+// "/", the letter case folded where the file system ignores it. macOS also takes a letter with a mark (é, й) for the same
+// written as one character or as two, and the disk may keep the one while a call names the other. Null for a path that is not absolute.
 function keyOf(file, platform) {
     if (typeof file !== "string" || file === "") return null
     let p = file.replace(/\\/g, "/")
@@ -93,6 +94,7 @@ function keyOf(file, platform) {
     if (p.length > 1) p = p.replace(/\/+$/, "")
     if (/^[A-Za-z]:$/.test(p)) p += "/"
     if (!(p.startsWith("/") || /^[A-Za-z]:\//.test(p))) return null
+    if (platform === "darwin") p = p.normalize("NFC")
     return foldsCase(platform) ? p.toLowerCase() : p
 }
 

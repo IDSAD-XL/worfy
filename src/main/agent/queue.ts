@@ -27,6 +27,8 @@ export interface QueueEntry {
   own?: boolean | undefined
   /** The Autopilot run that sent it (SendOptions.run). */
   run?: string | undefined
+  /** A person let it go with "Send queued": it goes as their message, whoever wrote it. */
+  asked?: boolean | undefined
 }
 
 export class MessageQueue {
@@ -116,9 +118,11 @@ export class MessageQueue {
     this.changed()
   }
 
+  /** "Send queued" of a person: the held messages go again, each as one they asked for. */
   resume(): void {
     if (!this.held) return
     this.held = false
+    this.items = this.items.map((item) => ({ ...item, asked: true }))
     this.changed()
   }
 

@@ -5,7 +5,8 @@
 // - the first message of a person after the give-back goes to a new process without them, the same conversation resumed,
 //   and the old process is gone before the new one starts;
 // - before the give-back, and for a message of worfy's own, the process stays the run's;
-// - live background tasks keep the process, and the chat says so once.
+// - live background tasks and an open request of a Subagent keep the process, and the chat says so once;
+// - the report of a task that ended reaches the agent, in a turn of its own, before the process goes.
 import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -13,7 +14,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FakeReleases, fakeQueryFactory } from '../../src/main/agent/fake-query'
-import { LIMITS_STAY, SessionRegistry, type Session } from '../../src/main/agent/session'
+import { limitsStay, REPORT_COMING, REPORT_WAIT_MS, SessionRegistry, type Session } from '../../src/main/agent/session'
 import { hasExited } from '../../src/main/agent/session/process'
 import type { QueryRequest } from '../../src/main/agent/session/types'
 import type { ScheduleApproval } from '../../src/main/schedules/approval'
@@ -180,7 +181,8 @@ function runOf(vendor: Vendor, scripts: readonly string[] = SCRIPTS[vendor], hel
       : codexProcesses.map(({ env, log, alone }) => ({ unattended: env[UNATTENDED_VARIABLE] === '1', scheduled: env[SCHEDULED_RUN_VARIABLE] === '1', alone, ...codexLog(log) }))
   const texts = (): string[][] => processes().map((each) => each.texts)
   const notices = (): string[] => events.flatMap((event) => (event.type === 'notice' ? [event.text] : []))
-  return { session, processes, texts, notices, releases, requests, up: () => up() }
+  const results = (): number => events.filter((event) => event.type === 'result').length
+  return { session, processes, texts, notices, results, releases, requests, up: () => up() }
 }
 
 const idle = (session: Session) => vi.waitFor(() => expect(session.state).toBe('idle'), UNTIL)
@@ -244,6 +246,20 @@ describe.each<Vendor>(['claude', 'codex'])('a run a person took over, on %s', (v
     expect(processes()[1]).toMatchObject({ unattended: false, scheduled: false, alone: true })
   })
 
+  it('a message of worfy that an Interrupt held goes to the new process once the person sends it with "Send queued"', async () => {
+    const { session, processes, texts, up } = runOf(vendor, ['masking-three-turns', SCRIPTS[vendor][1]], true)
+    session.send('Audit.', [], { own: true })
+    expect(await session.interrupt()).toBe(true)
+    await session.becomeAttended(NODE)
+    up()
+    await idle(session)
+    expect(session.queued()).toMatchObject({ items: [{ text: 'Audit.' }], paused: true })
+    session.sendQueued()
+    await vi.waitFor(() => expect(processes()).toHaveLength(2), UNTIL)
+    expect(texts()[0]).toEqual([])
+    expect(processes()[1]).toMatchObject({ scheduled: false, alone: true })
+  })
+
   it('given back while its process is still being started: the message goes to one process alone, without the variables', async () => {
     const { session, processes, texts, up } = runOf(vendor, [SCRIPTS[vendor][0]], true)
     await session.becomeAttended(NODE)
@@ -262,7 +278,7 @@ describe.each<Vendor>(['claude', 'codex'])('a run a person took over, on %s', (v
 describe('a run a person took over while its background tasks live', () => {
   it('the process goes on with them and the chat says so once; the message after their end goes to a new one', async () => {
     // Claude Code alone names its background tasks. Two turns, a task that lives over both.
-    const { session, processes, texts, notices, releases } = runOf('claude', ['given-back-tasks', 'masking-three-turns'])
+    const { session, processes, texts, notices, results, releases } = runOf('claude', ['given-back-tasks', 'masking-three-turns'])
     await idle(session)
     session.send('Audit.', [], { own: true })
     await vi.waitFor(() => expect(session.backgroundTasks()).toHaveLength(1), UNTIL)
@@ -277,14 +293,83 @@ describe('a run a person took over while its background tasks live', () => {
     }
     expect(texts()).toEqual([['Audit.', 'How is it going?', 'And now?']])
     expect(session.backgroundTasks()).toHaveLength(1)
-    expect(notices()).toEqual([LIMITS_STAY])
+    expect(notices()).toEqual([limitsStay('claude', true)])
+    const turns = results()
 
+    // The task ends just before the message: Claude Code starts a turn with its report, and the message waits for it.
     releases.release('task')
     await vi.waitFor(() => expect(session.backgroundTasks()).toEqual([]), UNTIL)
-    session.send('Push it.')
-    await vi.waitFor(() => expect(texts()[1]).toEqual(['Push it.']), UNTIL)
+    expect(session.send('Push it.')).toBe('queued')
+    expect(session.send('And the tests.')).toBe('queued')
+    await settled()
+    expect(processes()).toHaveLength(1)
+    expect(notices()).toEqual([limitsStay('claude', true), REPORT_COMING])
+    releases.release('report')
+    await vi.waitFor(() => expect(texts()[1]).toEqual(['Push it.', 'And the tests.']), UNTIL)
+    // The report's turn ended in the old process, which got neither message.
+    expect(results()).toBeGreaterThan(turns)
+    expect(texts()[0]).toHaveLength(3)
     expect(processes()[1]).toMatchObject({ unattended: false, scheduled: false, alone: true })
-    expect(notices()).toHaveLength(1)
+    expect(notices()).toHaveLength(2)
+  })
+
+  /** A run given back after a turn in which its task ended; the report has not come. */
+  async function endedInTurn(script = 'given-back-task-ended') {
+    const run = runOf('claude', [script, 'masking-three-turns'])
+    await idle(run.session)
+    run.session.send('Audit.', [], { own: true })
+    await vi.waitFor(() => expect(run.results()).toBe(1), UNTIL)
+    await idle(run.session)
+    expect(run.session.backgroundTasks()).toEqual([])
+    await run.session.becomeAttended(NODE)
+    return run
+  }
+
+  it('a task that ended inside the turn: its report still comes before the process goes', async () => {
+    const { session, processes, texts, notices, results, releases } = await endedInTurn()
+    expect(session.send('Push it.')).toBe('queued')
+    expect(session.queued()).toMatchObject({ items: [{ text: 'Push it.' }], paused: false })
+    await settled()
+    expect(processes()).toHaveLength(1)
+    expect(notices()).toEqual([REPORT_COMING])
+    releases.release('report')
+    await vi.waitFor(() => expect(texts()).toEqual([['Audit.'], ['Push it.']]), UNTIL)
+    expect(results()).toBeGreaterThanOrEqual(2)
+    expect(processes()[1]).toMatchObject({ unattended: false, alone: true })
+  })
+
+  it('a report that never comes holds the message for its 30 seconds alone', async () => {
+    const { session, processes, texts } = await endedInTurn()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    try {
+      expect(session.send('Push it.')).toBe('queued')
+      expect(REPORT_WAIT_MS).toBe(30_000)
+      await vi.advanceTimersByTimeAsync(20_000)
+      expect(processes()).toHaveLength(1)
+      await vi.advanceTimersByTimeAsync(10_000)
+    } finally {
+      vi.useRealTimers()
+    }
+    await vi.waitFor(() => expect(texts()).toEqual([['Audit.'], ['Push it.']]), UNTIL)
+    expect(processes()[1]).toMatchObject({ unattended: false, alone: true })
+  })
+
+  it("a message of worfy's own does not wait for the report, and its turn is not taken for the report's", async () => {
+    const { session, processes, texts, results, releases } = await endedInTurn('given-back-task-own')
+    expect(session.send('worfy goes on.', [], { own: true })).toBe('sent')
+    expect(session.send('Push it.')).toBe('queued')
+    await vi.waitFor(() => expect(results()).toBe(2), UNTIL)
+    await settled()
+    expect(texts()).toEqual([['Audit.', 'worfy goes on.']])
+    releases.release('report')
+    await vi.waitFor(() => expect(texts()).toEqual([['Audit.', 'worfy goes on.'], ['Push it.']]), UNTIL)
+    expect(processes()).toHaveLength(2)
+  })
+
+  it('the chat names the limit of the Vendor whose agent goes on, and what keeps it', () => {
+    expect(limitsStay('claude', true)).toMatch(/background tasks .* protected area/u)
+    expect(limitsStay('codex', false)).toMatch(/Subagent .* GitHub/u)
+    expect(limitsStay('claude', false)).not.toMatch(/GitHub|Codex/u)
   })
 
   it('a Subagent whose request the person has not answered keeps the process too; the message after the answer goes to a new one', async () => {
@@ -300,7 +385,7 @@ describe('a run a person took over while its background tasks live', () => {
     session.send('How is it going?')
     await vi.waitFor(() => expect(texts()).toEqual([['Audit.', 'How is it going?']]), UNTIL)
     await idle(session)
-    expect(notices()).toEqual([LIMITS_STAY])
+    expect(notices()).toEqual([limitsStay('claude', false)])
     expect(session.answerPermission(session.openRequests()[0]?.requestId ?? '', 'allow')).toBe(true)
     expect(await answer).toMatchObject({ behavior: 'allow' })
 

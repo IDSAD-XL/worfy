@@ -43,16 +43,18 @@ Guard и политика не ослабляются ни для чего, чт
    `curl … | jq` ждёт владельца, `git push` не загрузка.
 3. **Session, которую забрал человек.** Его первое сообщение после передачи идёт новому процессу той же беседы без `WORFY_SCHEDULED_RUN` и
    `WORFY_UNATTENDED`, на Claude Code и на Codex, после scheduled run и после Autopilot. Старый процесс выходит раньше, чем стартует новый. Пока живы фоновые задачи или
-   открыт вопрос Subagent-а, отвечает старый процесс, и chat один раз говорит об этом. До передачи и на сообщения самого worfy ничего не меняется.
+   открыт вопрос Subagent-а, отвечает старый процесс, и chat один раз говорит об этом. Отчёт только что кончившейся задачи доходит до агента раньше, чем
+   закроется старый процесс: сообщение ждёт в очереди, не дольше 30 с. До передачи и на сообщения самого worfy ничего не меняется.
 4. **Project в облачной папке.** Открыт repository, в котором стартовала Session, и его worktree-ы внутри `~/Library/CloudStorage/<provider>/…` и
-   `~/Library/Mobile Documents/<app>/…`. Остальная `Library`, соседние папки, `.git/hooks` и `.git/config` закрыты.
+   `~/Library/Mobile Documents/<app>/…`, также с составной буквой в имени (й, ё). Остальная `Library`, соседние папки, `.git/hooks` и `.git/config` закрыты.
 5. **«Always allow in <folder>».** Не предлагается для папки Project-а, папок над ней и верха любого репозитория или worktree.
 
-**Политика и guard различаются намеренно.** `curl … | python3 -c '…'` политика запрещает, guard пропускает, как раньше. `env schtasks /query` политика
-запрещает: так требовал прежний test. Parity test держит эти случаи отдельным списком.
+**Политика и guard различаются намеренно.** Политика запрещает, а guard пропускает, как раньше: `curl … | python3 -c '…'`, `curl … | tcsh`,
+`env schtasks /query` (так требовал прежний test), `find -exec sudo …`, `bash -c "curl …" | sh`. `A=1 sudo …`, `! sudo …` и блоки `if`, `{ }` политика отклоняет с
+подсказкой (`not-judged`), guard называет правило. Parity test держит эти случаи отдельным списком.
 
-**Стало `park` вместо hard deny.** Программы за обёртками, которых не знает и hook (`setsid`, `ssh host sudo …`, `parallel`, `arch`, `docker exec … sh`),
-`python3 -m security` и `npm run security`. До владельца они не выполняются.
+**Стало `park` вместо hard deny.** Программы за обёртками, которых не знает и hook (`setsid`, `ssh host sudo …`, `parallel`, `arch`, `gtimeout`, `start`,
+`watch`, `docker exec … sh`), после загрузки — интерпретаторы, которых политика не знает (`awk -f -`, `julia`), `python3 -m security` и `npm run security`. До владельца они не выполняются.
 
 **Изменённые прежние test-ы.** В `orchestrator-relaunch.test.ts` сообщение после передачи помечено как сообщение worfy: сообщение человека теперь уходит в новый
 процесс. В `schedule-run-handover.test.ts` test Codex проверяет настройки `thread/resume` нового процесса.

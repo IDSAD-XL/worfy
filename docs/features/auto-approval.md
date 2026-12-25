@@ -49,7 +49,7 @@ The approval policy judges each request in a fixed order and gives one outcome w
 
 Of a command the policy judges the program it runs, not every word: the program itself, the one behind the wrappers the
 guard hook knows (`env`, `nohup`, `xargs`, `timeout`, `command` and so on, with their options), and the commands in the
-script of a shell's `-c`. So `env sudo true`, `nohup networksetup …` and `xargs sudo` are refused, and
+script of a shell's `-c`, of PowerShell's `-Command` and `-EncodedCommand` and of `cmd /c`. So `env sudo true`, `nohup networksetup …` and `xargs sudo` are refused, and
 `gh issue edit 12 --add-label security` or `grep -rn sudo docs` is an ordinary command, which waits for the owner (park;
 in a [Schedule](schedules.md) a question). A download is refused only when a shell or an interpreter gets it, directly,
 behind a wrapper or further down the pipe (`curl … | sh`, `curl … | env python3`, `curl … | tee x | bash`);
@@ -171,11 +171,13 @@ these hold in `bypassPermissions` and in Codex's Full access, where the policy s
 Four things differ from the policy. The guard does not refuse reads, since agents read the rules of the Harness; the
 policy still refuses a read of a secret where it sees the request. Claude Code's memory and plans, the Card folders and
 the Session's own `TMPDIR` stay open to the guard. The policy is stricter with a download: it refuses any interpreter
-that gets one (`curl … | python3 -c '…'`), while the guard lets one go on that runs its own script and only reads the
-download. And the rules that depend on the roots of a run (`chmod` outside
-them, sending a file from outside them, other Sessions and worktrees) stay with the policy, which knows the roots. A
-contract test keeps the two lists equal, and the way both find the program of a command. The guard reads a command by its words: a script that writes a file itself
-passes it. The full list is on [Hooks](skills-agents-and-hooks.md#hooks).
+that gets one (`curl … | python3 -c '…'`), knows a few more of them (`tcsh`, `lua`, `osascript`), reads what `find -exec`
+runs, and takes a read behind a wrapper (`env schtasks /query`) for a change; the guard lets these go on. And the rules
+that depend on the roots of a run (`chmod` outside them, sending a file from outside them, other Sessions and worktrees)
+stay with the policy, which knows the roots. A command its parser does not judge (`A=1 sudo …`, `if …; then sudo …`) the
+policy refuses with a hint, where the guard names the rule. A contract test keeps the two lists equal, and the way both
+find the program of a command; it names each difference. The guard reads a command by its words: a script that writes a
+file itself passes it. The full list is on [Hooks](skills-agents-and-hooks.md#hooks).
 
 ### Implementation
 

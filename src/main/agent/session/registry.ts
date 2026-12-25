@@ -150,6 +150,7 @@ export class SessionRegistry {
       this.guardLogFolder,
       masker,
       this.habits,
+      vendor,
     )
     this.sessions.set(session.id, session)
     this.vendors.set(session, vendor)
