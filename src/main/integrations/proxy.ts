@@ -24,8 +24,9 @@
 //   however many calls find it. A connection a new one replaces, for whatever reason, closes when its last call ends:
 //   the calls of the other Sessions get their answers (worfy-polish ticket 440). An Integration removed from the
 //   Machine, or one whose connection failed while worfy restarted, answers an error that names it; the removal closes
-//   its connection, and the app's quit every one, waiting for the stdio servers to end (end, end-servers.ts;
-//   src/main/ipc/integrations.ts).
+//   its connection, and the app's quit every one, waiting for the stdio servers to end (end; src/main/ipc/integrations.ts).
+//   However a connection to a stdio server closes, the server is ended with the processes under it (endServer,
+//   end-servers.ts; worfy-polish ticket 470).
 // - A secret the service quotes back is hidden: the texts of an answer (text blocks, the text of a resource,
 //   `structuredContent`, every `_meta`) by scrubResult, the message of an error by scrubServiceText, both with the
 //   Integration's secrets. A log line names the Integration's id and the kind of the failure, never its message.
@@ -259,8 +260,10 @@ export class IntegrationProxy {
   private readonly lastTools = new Map<string, ServiceTool[]>()
   /** The list of an Integration's tools a screen asked for that goes on, and the sign-in it was asked with (serviceToolsOf). */
   private readonly checks = new Map<string, { fingerprint: string; tools: Promise<ServiceTool[]> }>()
-  /** The processes of the stdio servers, from their start until they ended with their pipes closed. */
-  private readonly servers = new Set<ChildProcess>()
+  /** The processes of the stdio servers, from their start until they ended with their pipes closed: whose each is, and what closes its connection. */
+  private readonly servers = new Map<ChildProcess, { id: string; close: () => Promise<void> }>()
+  /** The ends of stdio servers that go on (endServer). */
+  private readonly endings = new Map<ChildProcess, Promise<void>>()
   /** worfy quits (end): no connection opens any more. */
   private ending = false
   private sdk: Promise<McpSdk> | null = null
@@ -591,17 +594,19 @@ export class IntegrationProxy {
         const start = transport.start.bind(transport)
         transport.start = async () => {
           if (this.ending) throw new Error('worfy quits')
+          if (this.store.get(id) === undefined) throw new IntegrationGone()
           // The process is there before the promise settles: a quit in between must find it.
           const started = start()
-          this.follow(transport)
+          this.follow(id, transport)
           await started
         }
         await client.connect(transport)
       }
     } catch (error) {
-      // A server that started but failed `initialize` is not left running.
-      await client.close().catch(() => undefined)
-      throw error
+      // A server that started but failed `initialize` is not left running; the calls that wait hear of the failure now.
+      void client.close().catch(() => undefined)
+      // Removed while it opened: its server was ended for that (close).
+      throw this.store.get(id) === undefined ? new IntegrationGone() : error
     }
     const live: Live = { client, secrets, fingerprint, generation, inFlight: 0, retired: false }
     client.onclose = () => {
@@ -637,25 +642,46 @@ export class IntegrationProxy {
     return { kind: 'connection', message: message === '' ? 'the service did not answer' : message }
   }
 
-  /** Keeps the process of a stdio server that just started in `servers` until it is over. */
-  private follow(transport: object): void {
+  /**
+   * Keeps the process of the stdio server of Integration `id` that just started in `servers` until it is over, and has
+   * whatever closes its connection, the MCP SDK included, end it (endServer).
+   */
+  private follow(id: string, transport: { close(): Promise<void> }): void {
     // The SDK gives the pid alone, and only until close(); whether that pid is still the server's, only its ChildProcess tells.
     const server = (transport as { _process?: ChildProcess })._process
     if (server === undefined) return
-    this.servers.add(server)
+    const close = transport.close.bind(transport)
+    transport.close = () => this.endServer(server, close)
+    this.servers.set(server, { id, close: transport.close })
     server.once('close', () => this.servers.delete(server))
   }
 
   /**
+   * Ends the stdio server `server`, whose connection `close` closes, with the processes under it (endServers), once
+   * however often it is asked. While worfy quits only the connection closes: end() ends the servers.
+   */
+  private endServer(server: ChildProcess, close: () => Promise<void>): Promise<void> {
+    const known = this.endings.get(server)
+    if (known !== undefined) return known
+    if (this.ending) return close()
+    const ending = endServers([server], () => void close().catch(() => undefined)).finally(() => this.endings.delete(server))
+    this.endings.set(server, ending)
+    return ending
+  }
+
+  /**
    * worfy quits: closes every connection and opens none any more. Answers the wait for the stdio servers to end, those
-   * whose connection is still opening or closed a moment ago included (endServers); undefined when none runs.
+   * whose connection is still opening included (endServers), and for the ends that went on already, whose servers are
+   * not ended a second time; undefined when there is nothing to wait for.
    */
   end(): Promise<void> | undefined {
     this.ending = true
     const close = (): void => void this.close().catch(() => undefined)
-    if (this.servers.size > 0) return endServers([...this.servers], close)
-    close()
-    return undefined
+    const waits = [...this.endings.values()]
+    const running = [...this.servers.keys()].filter((server) => !this.endings.has(server))
+    if (running.length > 0) waits.push(endServers(running, close))
+    else close()
+    return waits.length === 0 ? undefined : Promise.all(waits).then(() => undefined)
   }
 
   /** Closes the connection of Integration `id`, or every connection: a stdio server's process ends with it. */
@@ -670,6 +696,8 @@ export class IntegrationProxy {
         // The connections a newer one replaced, with calls still running on them, end too.
         const replaced = [...(this.replaced.get(each) ?? [])]
         this.replaced.delete(each)
+        // One still opening for an Integration that is gone ends now, not after an `initialize` that may never come.
+        if (this.store.get(each) === undefined) for (const server of [...this.servers.values()]) if (server.id === each) void server.close().catch(() => undefined)
         const live = await opening?.catch(() => null)
         await Promise.all([live, ...replaced].map((connection) => connection?.client.close().catch(() => undefined)))
       }),

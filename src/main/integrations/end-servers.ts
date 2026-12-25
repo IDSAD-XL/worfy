@@ -1,7 +1,9 @@
-// The end of the stdio servers of the Integrations when worfy quits (worfy-polish ticket 440). The MCP SDK's own close
-// (StdioClientTransport.close: stdin ends, SIGTERM 2 s later, SIGKILL 2 s after that) runs on timers of worfy's process,
-// so on a quit that waits for nobody a server that goes on after its stdin closed stayed as an orphan, with its port or
-// its browser. Here the quit waits for the servers, END_GRACE_MS at most, and what is left then is killed.
+// The end of the stdio servers of the Integrations: of all of them when worfy quits (worfy-polish ticket 440), and of one
+// whose connection closes while worfy goes on — its Integration removed, a new connection in its place, a failed
+// `initialize` (ticket 470). The MCP SDK's own close (StdioClientTransport.close: stdin ends, SIGTERM 2 s later, SIGKILL
+// 2 s after that) runs on timers of worfy's process, so on a quit that waits for nobody a server that goes on after its
+// stdin closed stayed as an orphan, with its port or its browser; and it ends that one process, never those under it.
+// Here the servers have END_GRACE_MS to end, and what is left then is killed.
 //
 // Only worfy's own: the processes the proxy started, and those under them. Off Windows the tree is listed before the
 // first server ends — a killed parent's children move to pid 1 — and a process is killed only when its start time is
@@ -9,7 +11,7 @@
 // that still runs; it comes before the SDK's SIGTERM, which there ends the cmd.exe of a .cmd shim (npx) alone and
 // would leave the server under it.
 //
-// Not found: what a server that ended before the quit began had left running, on any system, and on Windows also what
+// Not found: what a server that ended before this began had left running, on any system, and on Windows also what
 // one that ended by itself during the wait left. When `ps` does not answer, only the servers themselves are killed.
 import { execFile, type ChildProcess } from 'node:child_process'
 import { killTree } from '../workflow/profile'
