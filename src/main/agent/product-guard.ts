@@ -16,7 +16,9 @@
 //   refusal: a person may allow it. Below a folder of the Project's list «Product Session may also write
 //   here» (`alsoWritable`, the real path below the folder's real path) it is allowed; elsewhere the
 //   refusal carries `ask` — the file's real path and its folder — and the PreToolUse hook puts the
-//   question to the person at the Session (src/main/vendors/claude/options.ts, productGuard). Never asked
+//   question to the person at the Session (src/main/vendors/claude/options.ts, productGuard). For a file
+//   right in the Project's folder, in one above it or in the top of a repository only this write may be
+//   allowed (`onceOnly`): its folder on the list would open the whole repository. Never asked
 //   and never allowed, list or not: a path through a `.git` folder of any repository and a path below a
 //   closed folder (`closed`: worfy's data folder, the Claude home with the Harness in it).
 // - Bash (and PowerShell, Claude Code's shell tool on Windows, and Monitor with a `command`, read as
@@ -48,6 +50,8 @@ import { fileToolField, guardedShell, type Shell } from './tool-targets'
 export interface ProductWriteTarget {
   path: string
   folder: string
+  /** The folder holds the whole Project or is the top of a repository: only this write may be allowed, never the folder. */
+  onceOnly?: true
 }
 
 /**
@@ -70,7 +74,7 @@ export interface ProductWriteQuestion {
   toolUseId: string | null
   input: unknown
   target: ProductWriteTarget
-  /** «Always allow in <folder>» is offered: the Session is in a Project, whose settings keep the list. */
+  /** «Always allow in <folder>» is offered: the Session is in a Project, whose settings keep the list, and the folder is no whole repository (ProductWriteTarget.onceOnly). */
   alwaysOffered: boolean
   signal: AbortSignal
   /** The Subagent that writes (PermissionAsk.agent); absent or null: the main thread. */
@@ -96,6 +100,8 @@ export interface ProductGuardPlace {
   productDir: string | null
   /** The folder a relative path is read against: the shell's folder of the call, else the Session's cwd; null when unknown. */
   cwd: string | null
+  /** The folder of the Project the Session works in, whatever folder its shell is in. Absent: unknown. */
+  projectDir?: string | undefined
   /** The Project's list «Product Session may also write here» (worfy-polish ticket 82): a write below one of them is allowed. Absent: none. */
   alsoWritable?: readonly string[] | undefined
   /** Folders no write reaches, asked or listed: worfy's data folder, the Claude home (the Harness in it). Absent: none. */
@@ -268,7 +274,15 @@ function fileDecision(path: unknown, place: ProductGuardPlace, platform: NodeJS.
     const realListed = listed === null ? null : spell.real(listed)
     if (realListed !== null && strictlyBelow(real, realListed, win)) return ALLOW
   }
-  return { allow: false, reason: `${outside}.`, ask: { path: real, folder: parentOf(real, win) } }
+  const asked = parentOf(real, win)
+  return { allow: false, reason: `${outside}.`, ask: { path: real, folder: asked, ...(holdsRepository(asked, place.projectDir, spell, fsys) ? { onceOnly: true as const } : {}) } }
+}
+
+/** Whether `folder` (a real path) is the Project's folder or one above it, or the top of a repository: listed, it would open all of it. */
+function holdsRepository(folder: string, projectDir: string | undefined, spell: Spelling, fsys: FileSystem): boolean {
+  const project = projectDir === undefined ? null : spell.real(projectDir)
+  if (project !== null && (project === folder || strictlyBelow(project, folder, spell.win))) return true
+  return fsys.lstat(`${folder.replace(/[\\/]+$/, '')}${spell.win ? '\\' : '/'}.git`) !== null
 }
 
 /**

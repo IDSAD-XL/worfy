@@ -736,6 +736,16 @@ describe('sessionOptions of a Product Session', () => {
       expect(questions.map((question) => question.alwaysOffered)).toEqual([false])
     })
 
+    it('a file in the Project\'s folder itself: only this write may be allowed, from whatever folder the shell stands in', async () => {
+      const hook = hookWith(answering('once'))
+      expect(await writeIn(hook, join(root, 'README.md'))).toEqual(allow)
+      expect(await call(hook, 'Write', { file_path: join(root, 'README.md'), content: 'x' }, strong)).toEqual(allow)
+      expect(await call(hook, 'Write', { file_path: join(root, '..', 'notes.md'), content: 'x' }, strong)).toEqual(allow)
+      expect(questions.map((question) => question.alwaysOffered)).toEqual([false, false, false])
+      expect(await writeIn(hook, join(strong, 'brief.md'))).toEqual(allow)
+      expect(questions.at(-1)?.alwaysOffered).toBe(true)
+    })
+
     it('.git and the closed folders are refused without a question, and «Always allow» never lists them', async () => {
       const hook = hookWith(answering('always'))
       for (const file of [join(root, '.git', 'config'), join(root, 'closed', 'settings.json')]) {

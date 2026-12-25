@@ -591,6 +591,29 @@ describe('a Product Session write outside its folder on the file system of this 
     expect(productToolDecision('Edit', { file_path: join(strong, 'brief.md') }, place(), host)).toEqual(asked(join(strong, 'brief.md'), strong))
   })
 
+  // worfy-polish ticket 442: «Always allow in <folder>» would open the whole repository there.
+  it('allows only this write in the Project\'s folder, above it and in the top of any repository; a folder inside stays offered', () => {
+    const once = (path: string, folder: string) => ({ allow: false, reason: expect.any(String) as unknown, ask: { path, folder, onceOnly: true } })
+    const plain = join(top, 'plain')
+    const inner = join(plain, 'packages', 'shop')
+    const linked = join(top, 'linked')
+    for (const dir of [inner, linked]) mkdirSync(dir, { recursive: true })
+    const at = place({ projectDir: root })
+    expect(write(join(root, 'README.md'), at)).toEqual(once(join(root, 'README.md'), root))
+    expect(write('README.md', at)).toEqual(once(join(root, 'README.md'), root))
+    expect(write(join(top, 'notes.md'), at)).toEqual(once(join(top, 'notes.md'), top))
+    // The shell stands elsewhere: the Project is still the Session's.
+    expect(write(join(plain, 'a.md'), place({ cwd: inner, projectDir: plain }))).toEqual(once(join(plain, 'a.md'), plain))
+    // A Project without git in a folder of a repository, and the top of a worktree, whose .git is a file.
+    expect(write(join(root, 'README.md'), place({ projectDir: strong }))).toEqual(once(join(root, 'README.md'), root))
+    writeFileSync(join(linked, '.git'), 'gitdir: /nowhere\n')
+    expect(write(join(linked, 'a.md'), at)).toEqual(once(join(linked, 'a.md'), linked))
+    // Its neighbours are offered as before: a folder of the Project, one beside it, one whose name starts like the Project's.
+    expect(write(join(strong, 'brief.md'), at)).toEqual(asked(join(strong, 'brief.md'), strong))
+    expect(write(join(top, 'elsewhere', 'a.md'), at)).toEqual(asked(join(top, 'elsewhere', 'a.md'), join(top, 'elsewhere')))
+    expect(write(`${root}-old${sep}a.md`, at)).toEqual(asked(`${root}-old${sep}a.md`, `${root}-old`))
+  })
+
   it('names the real file when the written path goes through a link: the link that leaves the folder is asked about where it leads', () => {
     expect(write(join(strong, 'out', 'a.md'))).toEqual(asked(join(top, 'elsewhere', 'a.md'), join(top, 'elsewhere')))
   })
@@ -690,7 +713,7 @@ describe('a Product Session write outside its folder on the file system of this 
 
 describe('a Product Session write on macOS, where /System/Volumes/Data/… is a second spelling of the same file', () => {
   // A macOS disk of the test: every path exists and the system's realpath keeps the spelling it was given.
-  const mac: FileSystem = { lstat: () => 'dir', realpath: (path) => path, readdir: () => null, readFile: () => null }
+  const mac: FileSystem = { lstat: (path) => (path.endsWith('/.git') ? null : 'dir'), realpath: (path) => path, readdir: () => null, readFile: () => null }
   const data = '/Users/owner/Library/Application Support/worfy'
   const place: ProductGuardPlace = { productDir: '/Users/owner/proj/docs/product', cwd: '/Users/owner/proj', closed: [data, '/System/Volumes/Data/Users/owner/.claude'], alsoWritable: ['/System/Volumes/Data/Users/owner/proj/context/strong', '/Users/owner'] }
   const write = (file_path: string, platform: NodeJS.Platform = 'darwin') => productToolDecision('Write', { file_path, content: 'x' }, place, platform, mac)
