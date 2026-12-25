@@ -18,12 +18,12 @@ import { fakeQueryFactory, type FakeCall } from '../../src/main/agent/fake-query
 import { fakePreToolUse } from '../../src/main/vendors/claude/query'
 import { FakeReleases } from '../../src/main/agent/fake-releases'
 import { NodeSessions } from '../../src/main/agent/node-sessions'
-import { SessionRegistry } from '../../src/main/agent/session'
+import { Session, SessionRegistry } from '../../src/main/agent/session'
 import { hasExited } from '../../src/main/agent/session/process'
 import { SessionSettingsStore } from '../../src/main/agent/session-settings'
 import { LayoutStore } from '../../src/main/layout/store'
 import type { ScheduleApproval } from '../../src/main/schedules/approval'
-import { canvasRunResume, canvasRunSessions, ScheduledRuns, type RunStarted } from '../../src/main/schedules/run'
+import { canvasRunResume, canvasRunSessions, GIVE_BACK_WAIT_MS, ScheduledRuns, type RunStarted } from '../../src/main/schedules/run'
 import { sessionOptions } from '../../src/main/vendors/claude/options'
 import { claudeSessions } from '../../src/main/vendors/claude/session'
 import { codexSessions } from '../../src/main/vendors/codex/session'
@@ -68,6 +68,8 @@ beforeEach(() => {
 })
 
 afterEach(async () => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
   registry?.closeAll()
   registry = null
   for (const child of children.splice(0)) {
@@ -429,6 +431,42 @@ describe('a scheduled run a person wrote to during its turn', () => {
     expect(second?.input).toEqual(expect.arrayContaining([expect.objectContaining({ text: WORDS })]))
     expect(second?.approvalPolicy).not.toBe('never')
   })
+})
+
+describe('a scheduled run whose agent hangs as its Session goes to a person (worfy-polish ticket 465)', () => {
+  for (const late of ['answers after the limit', 'refuses after the limit'] as const) {
+    it(`the message they wrote is back in the queue at the limit, held; the agent ${late}: it goes once, by Send queued`, async () => {
+      let answer: () => void = () => undefined
+      const hangs = new Promise<void>((done) => (answer = done))
+      const attended = Session.prototype.becomeAttended
+      vi.spyOn(Session.prototype, 'becomeAttended').mockImplementation(async function (this: Session, settings) {
+        await hangs
+        if (late === 'refuses after the limit') throw new Error('refused')
+        return attended.call(this, settings)
+      })
+      const world = await startRun('claude', 'masking-three-turns')
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      expect(world.session().send(WORDS)).toBe('queued')
+      await resultsCome(world, 1)
+      await vi.advanceTimersByTimeAsync(GIVE_BACK_WAIT_MS)
+      vi.useRealTimers()
+      expect((await world.ended).outcome).toEqual({ kind: 'needs-you', reason: 'you wrote in its Session' })
+      const held = { items: [{ text: WORDS }], paused: true }
+      expect(world.session().queued()).toMatchObject(held)
+      expect(world.runs.running(SCHEDULE_ID)).toBe(false)
+
+      answer()
+      await settle()
+      expect(world.session().unattended).toBe(late === 'refuses after the limit')
+      expect(world.session().queued()).toMatchObject(held)
+      const sent = (): number => world.calls.filter((call) => call.kind === 'message' && call.text === WORDS).length
+      expect(sent()).toBe(0)
+      world.session().sendQueued()
+      await resultsCome(world, 2)
+      expect(sent()).toBe(1)
+      expect(world.session().queued().items).toEqual([])
+    })
+  }
 })
 
 describe('a scheduled run whose agent dies before its first turn', () => {

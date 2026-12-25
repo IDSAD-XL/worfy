@@ -87,7 +87,7 @@ import { basename, dirname, join, resolve as resolvePath } from 'node:path'
 import type { AgentEvent } from '../../shared/agent/events'
 import type { LiveSession } from '../../shared/agent/live-sessions'
 import { TASKS_GRACE_MS } from '../../shared/autopilot/cycle'
-import { SCHEDULE_HISTORY_MAX, scheduledRunSchema, type RunReview, type Schedule, type ScheduledRun } from '../../shared/schedules/schedule'
+import { projectOfRun, SCHEDULE_HISTORY_MAX, scheduledRunSchema, type RunReview, type Schedule, type ScheduledRun } from '../../shared/schedules/schedule'
 import { sessionAccountFields, type SessionAccount } from '../../shared/vendors/account'
 import { vendorLabel, type VendorId } from '../../shared/vendors/vendor'
 import { PARK_LIMIT_MS } from '../agent/auto-approve/park'
@@ -155,6 +155,20 @@ class GitFailed extends Error {
 }
 
 /**
+ * What a git command that said nothing until its limit leaves of itself: which step it was, by the name of the command
+ * alone — its arguments may hold an address with a token — and how long worfy waited (worfy-polish ticket 465).
+ */
+export function silentGit(args: readonly string[], limitMs: number): string {
+  // The options before the command are pairs: `-c <name>=<value>`.
+  let at = 0
+  while (args[at] === '-c') at += 2
+  const step = args.slice(at, args[at] === 'worktree' ? at + 2 : at + 1).join(' ')
+  const seconds = Math.max(1, Math.round(limitMs / 1000))
+  const limit = seconds >= 120 ? `${Math.round(seconds / 60)} minutes` : `${seconds} second${seconds === 1 ? '' : 's'}`
+  return `git ${step} did not answer in ${limit} and was stopped (it may have waited for a credential helper or a key)`
+}
+
+/**
  * git with `env`, never waiting for a password typed in a terminal: no one is there to type one. The ssh of a fetch is
  * set in gitWorktrees, and only where the Project and the Machine set none (GIT_SSH_COMMAND would win over their own
  * core.sshCommand).
@@ -165,7 +179,7 @@ export function gitRun(env: NodeJS.ProcessEnv): GitRun {
     new Promise((resolve, reject) => {
       execFile('git', [...args], { cwd, env: environment, timeout: limitMs, windowsHide: true, maxBuffer: 16 * 1024 * 1024, encoding: 'utf8' }, (error, stdout, stderr) => {
         if (error === null) resolve(stdout)
-        else reject(new GitFailed(gitWords(stderr) || gitWords(error.message), serverFails(stderr)))
+        else reject(new GitFailed(gitWords(stderr) || (error.killed === true ? silentGit(args, limitMs) : gitWords(error.message)), serverFails(stderr)))
       })
     })
 }
@@ -795,7 +809,8 @@ export interface RunSession {
   observe(listener: (sessionId: string, event: AgentEvent) => void): () => void
   /**
    * Gives the live Session to a person: attended from now on, in the Node's own picks. What waits in its queue as this is
-   * called goes only after that, so no message of theirs starts an unattended turn.
+   * called goes only after that, so no message of theirs starts an unattended turn. An agent that refuses, or does not
+   * answer in GIVE_BACK_WAIT_MS, leaves them in the queue, held for "Send queued"; a later answer changes no queue.
    */
   giveBack(): Promise<void>
   /** The Vendor account the Session runs under (Session.account, worfy-accounts ticket 06); absent or null: none recorded. */
@@ -980,7 +995,7 @@ export class ScheduledRuns {
    */
   async start(scheduleId: string, kind: ScheduledRun['kind'], plannedAt: number, lineId: string = randomUUID()): Promise<RunStarted> {
     const schedule = this.deps.store.get(scheduleId)
-    const line: ScheduledRun = { id: lineId, plannedAt, kind, startedAt: null, endedAt: null, outcome: null, sessionId: null, nodeId: null, worktree: null, branch: null, pr: null }
+    const line: ScheduledRun = { id: lineId, plannedAt, kind, startedAt: null, endedAt: null, outcome: null, projectId: schedule.projectId, sessionId: null, nodeId: null, worktree: null, branch: null, pr: null }
     if (this.busy.has(scheduleId)) return this.skipped(schedule, null, line, { kind: 'skipped', reason: 'previous run still in progress' })
     this.busy.add(scheduleId)
     try {
@@ -1028,7 +1043,9 @@ export class ScheduledRuns {
    */
   async afterRestart(scheduleId: string, line: ScheduledRun, resume: RunResume | null): Promise<RunStarted> {
     const ended = (last: ScheduledRun): RunStarted => ({ line: last, ended: Promise.resolve(last) })
-    const schedule = this.deps.store.get(scheduleId)
+    const found = this.deps.store.get(scheduleId)
+    // The run goes on, or is put away, where it went, whatever Project its Schedule has by now.
+    const schedule: Schedule = { ...found, projectId: projectOfRun(found, line) }
     const project = this.deps.project(schedule.projectId)
     const made = line.repositories === undefined && line.worktree !== null && line.branch !== null && line.base !== undefined ? { path: line.worktree, branch: line.branch, base: line.base } : null
     if (line.closing !== undefined) {
@@ -1714,14 +1731,16 @@ async function runSessionOf(start: (events: ScheduledStart['events']) => ReturnT
     },
     giveBack: async () => {
       const waiting = session.handOverQueue()
+      const answer = (async () => started.giveBack())()
       let given = false
       try {
-        await started.giveBack()
-        given = true
+        given = await within(answer, GIVE_BACK_WAIT_MS)
       } finally {
-        // Not given back, the Session is unattended still: the messages stay, held for "Send queued".
+        // Refused, or an agent that hangs: the Session is unattended still, and the messages stay, held for "Send queued".
         if (session.state !== 'closed') session.adoptQueue({ items: waiting.items, paused: waiting.paused || !given })
       }
+      // An answer after the limit gives the Session back all the same; the queue is there already, once.
+      await answer
     },
     close: async () => {
       session.close()
@@ -1795,7 +1814,8 @@ async function removeKeptOnce(deps: KeptRunDeps, scheduleId: string, runId: stri
   if (line === undefined) throw new Error(`No run ${runId} in the history of this schedule`)
   if (line.outcome === null) throw new Error('The run is still going: its worktree stays until it ends')
   if (line.worktree === null) throw new Error('The run left no worktree')
-  const project = deps.project(schedule.projectId)
+  // Where the run went: its Schedule may have another Project by now.
+  const project = deps.project(projectOfRun(schedule, line))
   if (project === null) throw new Error('Project not found: worfy does not know the repository of this worktree')
   // Only what a run makes (runWorktreePath, runBranch): ADR-0005 lets worfy touch no other worktree or branch.
   if (!isRunWorktree(project.root, line.worktree)) throw new Error(`${line.worktree} is not a worktree of a scheduled run: it stays`)
@@ -1817,10 +1837,21 @@ async function removeKeptOnce(deps: KeptRunDeps, scheduleId: string, runId: stri
   return after
 }
 
+/** The lines of the runs that went in the Project, each with the Schedule whose history has it. One history that cannot be read keeps no other back. */
+function runsIn(store: Pick<ScheduleStore, 'list' | 'history'>, projectId: string): { scheduleId: string; line: ScheduledRun }[] {
+  return store.list().flatMap((schedule) => {
+    try {
+      return store.history(schedule.id).flatMap((line) => (projectOfRun(schedule, line) === projectId ? [{ scheduleId: schedule.id, line }] : []))
+    } catch (error) {
+      console.warn(`[schedules] the history of ${schedule.id} could not be read`, error)
+      return []
+    }
+  })
+}
+
 /** The repositories of the Project's lines that wait for a PR (notePullRequests), by their places; [] without a run over several. */
 function repositoriesWithoutPull(store: Pick<ScheduleStore, 'list' | 'history'>, projectId: string): string[] {
-  const lines = store.list().flatMap((schedule) => (schedule.projectId === projectId ? store.history(schedule.id) : []))
-  return [...new Set(lines.flatMap((line) => (line.repositories ?? []).filter((each) => each.branch !== null && each.pr === null).map((each) => each.repository)))]
+  return [...new Set(runsIn(store, projectId).flatMap(({ line }) => (line.repositories ?? []).filter((each) => each.branch !== null && each.pr === null).map((each) => each.repository)))]
 }
 
 /**
@@ -1846,7 +1877,7 @@ export interface SeenPull {
 }
 
 /**
- * Puts on each line of the Project's Schedules the PR `pulls` names for its branch: a line that has no PR yet and still
+ * Puts on each line of a run in the Project the PR `pulls` names for its branch: a line that has no PR yet and still
  * names its branch. The PR stays on the line after the inbox no longer lists it (merged or closed). A URL the line does
  * not take (not https) is left out. The branches of a run over several repositories share one name: a PR goes to the
  * repository `github` names as its own (`owner/name` of its place in the Project; null or absent: not known, no PR), and
@@ -1854,22 +1885,19 @@ export interface SeenPull {
  */
 export function notePullRequests(store: Pick<ScheduleStore, 'list' | 'history' | 'putRun'>, projectId: string, pulls: readonly SeenPull[], github: (repository: string) => string | null = () => null): void {
   if (pulls.length === 0) return
-  for (const schedule of store.list()) {
-    if (schedule.projectId !== projectId) continue
-    for (const line of store.history(schedule.id)) {
-      if (line.repositories !== undefined) {
-        const repositories = line.repositories.map((at) => {
-          const repo = at.pr !== null ? undefined : github(at.repository)?.toLowerCase()
-          const pull = repo === undefined ? undefined : pulls.find((each) => each.headRefName === at.branch && each.repo?.toLowerCase() === repo && scheduledRunSchema.shape.pr.safeParse(each.url).success)
-          return pull === undefined ? at : { ...at, pr: pull.url }
-        })
-        const first = repositories.find((at, n) => at !== line.repositories?.[n])
-        if (first !== undefined) store.putRun(schedule.id, { ...line, pr: line.pr ?? first.pr, repositories })
-        continue
-      }
-      if (line.branch === null || line.pr !== null) continue
-      const pull = pulls.find((each) => each.headRefName === line.branch && scheduledRunSchema.shape.pr.safeParse(each.url).success)
-      if (pull !== undefined) store.putRun(schedule.id, { ...line, pr: pull.url })
+  for (const { scheduleId, line } of runsIn(store, projectId)) {
+    if (line.repositories !== undefined) {
+      const repositories = line.repositories.map((at) => {
+        const repo = at.pr !== null ? undefined : github(at.repository)?.toLowerCase()
+        const pull = repo === undefined ? undefined : pulls.find((each) => each.headRefName === at.branch && each.repo?.toLowerCase() === repo && scheduledRunSchema.shape.pr.safeParse(each.url).success)
+        return pull === undefined ? at : { ...at, pr: pull.url }
+      })
+      const first = repositories.find((at, n) => at !== line.repositories?.[n])
+      if (first !== undefined) store.putRun(scheduleId, { ...line, pr: line.pr ?? first.pr, repositories })
+      continue
     }
+    if (line.branch === null || line.pr !== null) continue
+    const pull = pulls.find((each) => each.headRefName === line.branch && scheduledRunSchema.shape.pr.safeParse(each.url).success)
+    if (pull !== undefined) store.putRun(scheduleId, { ...line, pr: pull.url })
   }
 }

@@ -26,7 +26,7 @@ import {
 } from '../../shared/ipc/schedules'
 import type { SchedulePlace } from '../../shared/schedules/acceptance'
 import { nextOccurrences, parseRule } from '../../shared/schedules/recurrence'
-import { pausedFrom, SCHEDULE_PROMPT_MAX, SCHEDULE_REASON_MAX, type Schedule, type ScheduledRun } from '../../shared/schedules/schedule'
+import { pausedFrom, projectOfRun, SCHEDULE_PROMPT_MAX, SCHEDULE_REASON_MAX, type Schedule, type ScheduledRun } from '../../shared/schedules/schedule'
 import { sharedRegistry } from '../agent/app-registry'
 import { linkedAnswer, maskedQuote, type LinkedText, type MaskedSessions, type TextOwner } from '../agent/client-events'
 import { cutMasked } from '../agent/session/masking'
@@ -63,12 +63,23 @@ export interface SchedulesDeps {
 export function schedulesHandlers(deps: SchedulesDeps): HandlerModule {
   const { store } = deps
 
+  /** Whether the caller sees a Project: a Linked machine sees none that is kept on this Machine only or that worfy no longer has. */
+  const projectsSeenBy = (event: { readonly sender?: unknown }): ((projectId: string) => boolean) => {
+    if (!isRemoteCall(event)) return () => true
+    const seen = new Set(deps.projects().flatMap(({ id, localOnly }) => (localOnly === true ? [] : [id])))
+    return (projectId) => seen.has(projectId)
+  }
+
   /** The Schedules the caller sees. */
   const seenBy = (event: { readonly sender?: unknown }): Schedule[] => {
-    const schedules = store().list()
-    if (!isRemoteCall(event)) return schedules
-    const seen = new Set(deps.projects().flatMap(({ id, localOnly }) => (localOnly === true ? [] : [id])))
-    return schedules.filter(({ projectId }) => seen.has(projectId))
+    const sees = projectsSeenBy(event)
+    return store().list().filter(({ projectId }) => sees(projectId))
+  }
+
+  /** The runs of a Schedule in the Projects the caller sees, newest first: a run may have gone in another than its Schedule has now. */
+  const runsSeenBy = (event: { readonly sender?: unknown }, schedule: Schedule): ScheduledRun[] => {
+    const sees = projectsSeenBy(event)
+    return store().history(schedule.id).filter((run) => sees(projectOfRun(schedule, run)))
   }
 
   const refuseUnseen = (event: { readonly sender?: unknown }, id: string): void => {
@@ -80,11 +91,11 @@ export function schedulesHandlers(deps: SchedulesDeps): HandlerModule {
   }
 
   /** The newest line of the history; a history that cannot be opened does not keep the list from the window. */
-  const lastRunOf = ({ id }: Schedule): ScheduledRun | null => {
+  const lastRunOf = (event: { readonly sender?: unknown }, schedule: Schedule): ScheduledRun | null => {
     try {
-      return store().history(id)[0] ?? null
+      return runsSeenBy(event, schedule)[0] ?? null
     } catch (error) {
-      console.error(`[schedules] the history of ${id} could not be read`, error)
+      console.error(`[schedules] the history of ${schedule.id} could not be read`, error)
       return null
     }
   }
@@ -111,30 +122,30 @@ export function schedulesHandlers(deps: SchedulesDeps): HandlerModule {
 
   const viewForLinked = (textsOf: TextsOf, view: ScheduleView): ScheduleView => {
     const cwd = pathOf(view.projectId)
-    return { ...view, prompt: masked(textsOf, { id: null, cwd }, view.prompt, SCHEDULE_PROMPT_MAX), lastRun: view.lastRun === null ? null : runForLinked(textsOf, cwd, view.lastRun) }
+    return { ...view, prompt: masked(textsOf, { id: null, cwd }, view.prompt, SCHEDULE_PROMPT_MAX), lastRun: view.lastRun === null ? null : runForLinked(textsOf, pathOf(projectOfRun(view, view.lastRun)), view.lastRun) }
   }
 
-  const viewOf = (schedule: Schedule): ScheduleView => ({
+  const viewOf = (event: { readonly sender?: unknown }, schedule: Schedule): ScheduleView => ({
     ...schedule,
     state: store().stateOf(schedule),
     acceptedAt: schedule.consent?.acceptedAt ?? null,
     next: store().nextOf(schedule),
-    lastRun: lastRunOf(schedule),
+    lastRun: lastRunOf(event, schedule),
   })
 
   return [
     defineHandler(schedulesList, (_input, { event }) => {
-      const views = seenBy(event).map(viewOf)
+      const views = seenBy(event).map((schedule) => viewOf(event, schedule))
       const schedules = isRemoteCall(event) ? linkedAnswer(deps.sessions(), (textsOf) => views.map((view) => viewForLinked(textsOf, view))) : views
       return { schedules, timeZone: new Intl.DateTimeFormat().resolvedOptions().timeZone }
     }),
 
     defineHandler(schedulesHistory, ({ id }, { event }) => {
       refuseUnseen(event, id)
-      const runs = store().history(id)
+      const schedule = store().get(id)
+      const runs = runsSeenBy(event, schedule)
       if (!isRemoteCall(event)) return { runs }
-      const cwd = pathOf(store().get(id).projectId)
-      return { runs: linkedAnswer(deps.sessions(), (textsOf) => runs.map((run) => runForLinked(textsOf, cwd, run))) }
+      return { runs: linkedAnswer(deps.sessions(), (textsOf) => runs.map((run) => runForLinked(textsOf, pathOf(projectOfRun(schedule, run)), run))) }
     }),
 
     defineHandler(schedulesPause, ({ id }, { event }) => {

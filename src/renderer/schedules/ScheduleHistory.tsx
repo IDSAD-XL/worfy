@@ -6,12 +6,12 @@
 // many pull requests it reviewed and leads to each in the Pull requests view (worfy-polish 372).
 import { useEffect, useId, useState, type ReactNode } from 'react'
 import type { ScheduleView } from '../../shared/ipc/schedules'
-import type { RunRepositoryLine, RunReview, ScheduledRun } from '../../shared/schedules/schedule'
+import { projectOfRun, type RunRepositoryLine, type RunReview, type ScheduledRun } from '../../shared/schedules/schedule'
 import { sessionNodeId } from '../claude-home/session-nodes'
 import { runDuration } from '../flight-recorder/stop-toast'
 import { invoke } from '../ipc'
 import { openPrInboxOf } from '../pr-inbox/open'
-import { activeProject, projectsNow } from '../projects/useProjects'
+import { activeProject, projectsNow, useProjects } from '../projects/useProjects'
 import type { OpenedSession } from '../session/navigation'
 import { sessionNodeViewOf } from '../session/node-sessions'
 import { openSessionInProject } from '../session/open-in-project'
@@ -26,15 +26,14 @@ export interface ScheduleHistoryProps {
   schedule: ScheduleView
   /** The time zone of the Machine it runs on. */
   timeZone: string
-  /** Whether the Project of the Schedule is in the list of Projects. */
-  projectKnown: boolean
   /** Removes the worktree a run left; without it there is no button. */
   onRemoveWorktree?: ((run: ScheduledRun) => void) | undefined
 }
 
-export function ScheduleHistory({ schedule, timeZone, projectKnown, onRemoveWorktree }: ScheduleHistoryProps) {
+export function ScheduleHistory({ schedule, timeZone, onRemoveWorktree }: ScheduleHistoryProps) {
   const [runs, setRuns] = useState<readonly ScheduledRun[] | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const projects = useProjects()
   useEffect(() => {
     let current = true
     void invoke('schedules.history', { id: schedule.id }).then((result) => {
@@ -56,9 +55,10 @@ export function ScheduleHistory({ schedule, timeZone, projectKnown, onRemoveWork
       {runs?.length === 0 ? <p className="w-sch-muted">No runs yet</p> : null}
       {runs !== null && runs.length > 0 ? (
         <ul className="w-sch-runs" aria-label={`History of ${schedule.name}`}>
-          {runs.map((run) => (
-            <RunLine key={run.id} run={run} schedule={schedule} timeZone={timeZone} projectKnown={projectKnown} onRemoveWorktree={onRemoveWorktree} />
-          ))}
+          {runs.map((run) => {
+            const projectId = projectOfRun(schedule, run)
+            return <RunLine key={run.id} run={run} projectId={projectId} projectKnown={projects?.projects.some(({ id }) => id === projectId) === true} schedule={schedule} timeZone={timeZone} onRemoveWorktree={onRemoveWorktree} />
+          })}
         </ul>
       ) : null}
     </div>
@@ -160,11 +160,15 @@ function RepositoryLine({ at, ended }: { at: RunRepositoryLine; ended: boolean }
 
 interface RunLineProps extends ScheduleHistoryProps {
   run: ScheduledRun
+  /** The Project the run went in; its Schedule may have another one now. */
+  projectId: string
+  /** Whether that Project is in the list of Projects. */
+  projectKnown: boolean
 }
 
-function RunLine({ run, schedule, timeZone, projectKnown, onRemoveWorktree }: RunLineProps) {
+function RunLine({ run, projectId, projectKnown, schedule, timeZone, onRemoveWorktree }: RunLineProps) {
   const rule = schedule.rule.timeZone
-  const session = sessionOf(run, schedule.projectId, projectKnown)
+  const session = sessionOf(run, projectId, projectKnown)
   const { pr, repositories } = run
   const kept = run.worktree !== null && run.outcome !== null
   return (
@@ -188,7 +192,7 @@ function RunLine({ run, schedule, timeZone, projectKnown, onRemoveWorktree }: Ru
           {`Without the project's skills: ${run.skillsMissing}`}
         </p>
       ) : null}
-      {run.reviews !== undefined && run.reviews.length > 0 ? <RunReviews reviews={run.reviews} running={run.outcome === null} projectId={schedule.projectId} projectKnown={projectKnown} /> : null}
+      {run.reviews !== undefined && run.reviews.length > 0 ? <RunReviews reviews={run.reviews} running={run.outcome === null} projectId={projectId} projectKnown={projectKnown} /> : null}
       <div className="w-sch-run__links">
         {session === 'missing' ? (
           <span className="w-sch-muted" data-testid="run-no-session">

@@ -76,7 +76,8 @@ export function outcomeWords(outcome: ScheduledRun['outcome']): string {
     case 'skipped':
       return `Skipped: ${outcome.reason}${outcome.detail === undefined ? '' : ` (${outcome.detail})`}`
     case 'missed':
-      return `Missed (${outcome.count}): ${outcome.reason}`
+      // The history of every system says 'Mac asleep': files and Linked machines of other versions hold it.
+      return `Missed (${outcome.count}): ${outcome.reason === 'Mac asleep' ? 'computer asleep' : outcome.reason}`
   }
 }
 
