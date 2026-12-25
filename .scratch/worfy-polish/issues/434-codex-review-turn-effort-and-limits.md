@@ -19,7 +19,9 @@ Source: scan codex, 2026-12-25; пункты показаны красными t
 ## Готово, когда
 
 - [ ] Test-ы на каждый пункт, красные без исправления; для 1 также: два `/review` подряд, сообщение в очереди во время review, Interrupt во время review.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/codex-items.test.ts test/unit/codex-capabilities.test.ts test/unit/codex-limits.test.ts test/contract/codex-session-limits.test.ts test/contract/codex-session.test.ts --repeats 9` exit 0 · mac - · 1891af36422131fff0b5ef0972b104c1eae6794c
 - [ ] Прежние test-ы Codex зелёные, mutant-ы красные. `docs/features/vendors.md` говорит то же, что код.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/codex- test/contract/codex- test/unit/limits test/contract/limits test/unit/session-view.test.tsx` exit 0 · mac - · 1891af36422131fff0b5ef0972b104c1eae6794c
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
