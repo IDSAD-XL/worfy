@@ -23,8 +23,10 @@ Source: остатки ticket-ов 440 и 460, 2026-12-25, перечитаны 
 
 ## Готово, когда
 
-- [ ] Test-ы на каждый пункт, красные без исправления: сервер, который не слушает конец stdin, с ребёнком; удаление одной Integration из двух; сбой вызова при идущем вызове другой Session. После test-а процессов не остаётся. Windows-ветка проверяется в CI.
-- [ ] Прежние test-ы Integrations зелёные, mutant-ы красные. `docs/features/integrations.md` говорит то же, что код.
+- [x] Test-ы на каждый пункт, красные без исправления: сервер, который не слушает конец stdin, с ребёнком; удаление одной Integration из двух; сбой вызова при идущем вызове другой Session. После test-а процессов не остаётся. Windows-ветка проверяется в CI.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/integrations-quit.test.ts test/unit/add-integration-dialog.test.tsx` exit 0 · mac - · 6588b469dac941ef86e6bb7dc2876de778b0adfb
+- [x] Прежние test-ы Integrations зелёные, mutant-ы красные. `docs/features/integrations.md` говорит то же, что код.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` on 31 files (Integrations and the source rules) exit 0; 11 mutants red · mac - · 6588b469dac941ef86e6bb7dc2876de778b0adfb
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -33,3 +35,21 @@ Source: остатки ticket-ов 440 и 460, 2026-12-25, перечитаны 
 - `test/contract/integrations-quit.test.ts`, `test/contract/integrations-proxy.test.ts`
 
 `src/main/ipc/integrations.ts` не менять: его комментарии правит 441.
+
+## Итог
+
+Все четыре пункта подтвердились красным test-ом на базовом коммите. В трёх первых сервер в конце концов завершал MCP SDK, а процесс, который сервер запустил, оставался.
+
+- **Одно место.** `transport.close` stdio-сервера теперь ведёт в `endServer` (`src/main/integrations/proxy.ts`), а он в `endServers`. Поэтому одинаково заканчиваются Remove, замена соединения, сбой `initialize` и закрытие, которое делает сам MCP SDK. `endServers` не менялся, только его комментарий.
+- **Чьи процессы.** Конец получает один процесс, тот, что запустило это соединение, и то, что `ps` показал под ним. Pid, который достался другому процессу, отличается временем старта. Серверы других Integration работают дальше.
+- **Remove при идущем `initialize`.** Раньше сервер, который не отвечает, жил ещё до минуты, пока MCP SDK ждал ответа. Теперь он заканчивается сразу, а вызов отвечает «<label> is no longer on this Machine». Если процесс ещё не запущен, он и не запустится.
+- **Выход во время такого закрытия** ждёт уже идущие концы и не убивает те же серверы второй раз.
+- **Token gh.** Над полем token-а строка «The token of the gh account cannot be offered: <причина>». Token по-прежнему вводится руками.
+
+Что стоит знать:
+
+- Процесс, который сервер запустил и оставил работать намеренно (общий daemon), тоже заканчивается вместе с соединением, если сервер был жив в начале закрытия.
+- Процесс, чей сервер закончился сам до закрытия соединения (например, упал), не находится. На Windows не находится и тот, чей сервер закончился сам во время ожидания. Так же было на выходе.
+- Sign out во время идущего `initialize` ждёт его, как раньше: Integration остаётся на Machine.
+- Строка в `src/main/ipc/integrations.ts` не менялась: файл у 441.
+- Изменены ещё `test/fixtures/integrations/stdio-service-stub.mjs` (отказ в `initialize`, вызов со сбоем соединения) и `test/unit/add-integration-dialog.test.tsx`.
