@@ -30,7 +30,7 @@ FOLDS=""; case "$(uname -s)" in MINGW* | MSYS* | CYGWIN* | Darwin) FOLDS=1 ;; es
 
 # Most checks are of a Session with no person at it (a refusal); the checks of a manual Session unset WORFY_UNATTENDED.
 export HOME="$T/home" HARNESS_HOME="$T/hh" CLAUDE_CONFIG_DIR="$T/home/.claude" WORFY_GUARD_DATA_DIR="$T/data" TMPDIR="$T/tmp" WORFY_UNATTENDED=1
-unset CLAUDE_GATE_CONFIG CLAUDE_PROFILES_DIR CLAUDE_PROFILE_BIN CLAUDE_TICKET_BIN CLAUDE_SILENT_CHECK_BIN WORFY_GUARD_LOG XDG_CONFIG_HOME EVAL_HARNESS_HOME
+unset CLAUDE_PROJECT_DIR CLAUDE_GATE_CONFIG CLAUDE_PROFILES_DIR CLAUDE_PROFILE_BIN CLAUDE_TICKET_BIN CLAUDE_SILENT_CHECK_BIN WORFY_GUARD_LOG XDG_CONFIG_HOME EVAL_HARNESS_HOME
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 mkdir -p "$HOME/.claude/projects/-p/memory" "$HOME/.ssh" "$HOME/.config/gh" "$HARNESS_HOME" "$WORFY_GUARD_DATA_DIR/p-1/cards" "$TMPDIR" "$T/elsewhere"
 printf 'x\n' >"$HOME/.ssh/id_demo"
@@ -101,6 +101,61 @@ if [ -z "$WINDOWS" ]; then
     E=(-u HARNESS_HOME)
     rule "the default Harness home inside ~/.claude -> deny by harness-home, the most specific area" harness-home "$(bash_ 'echo x > ~/.claude/worfy-harness/user.json')"
     E=()
+fi
+
+# --- a Project in a cloud folder of ~/Library --------------------------------------------------------------------------
+# macOS keeps the folders of Dropbox, Google Drive and OneDrive in ~/Library/CloudStorage and iCloud Drive in
+# ~/Library/Mobile Documents: the Project the Session works in and its worktrees are open there, all else stays closed.
+CLOUD="$HOME/Library/CloudStorage/Dropbox"
+ICLOUD="$HOME/Library/Mobile Documents/com~apple~CloudDocs"
+P="$CLOUD/work/shop"
+mkdir -p "$P" "$CLOUD/other" "$ICLOUD/notes/sub" "$HOME/Library/LaunchAgents"
+git init -q -b main "$P" && git -C "$P" config core.autocrlf false && printf 'x\n' >"$P/a.ts" && git -C "$P" add -A && git -C "$P" commit -q -m init
+git -C "$P" worktree add -q -b ep/1 "$P/.claude/worktrees/01" && git -C "$P" worktree add -q -b ep/2 "$CLOUD/work/shop-02"
+git init -q -b main "$CLOUD/other"
+git init -q -b main "$HOME/Library/LaunchAgents"
+# at <folder> <json>: the call made in that folder
+at() { printf '%s' "$2" | jq -c --arg cwd "$1" '.cwd = $cwd'; }
+for from in "$P" "$P/.claude/worktrees/01" "$CLOUD/work/shop-02"; do
+    expect "a Session in ${from#"$CLOUD/"}: Edit in the Project -> allow" allow "$(at "$from" "$(edit "$P/a.ts")")"
+    expect "a Session in ${from#"$CLOUD/"}: Write in a worktree inside the Project -> allow" allow "$(at "$from" "$(write "$P/.claude/worktrees/01/b.ts")")"
+    expect "a Session in ${from#"$CLOUD/"}: a shell write in a worktree beside the Project -> allow" allow "$(bash_ "rm -rf '$CLOUD/work/shop-02/build' && echo x > '$CLOUD/work/shop-02/c.ts'" "$from")"
+done
+expect "a relative path of a Session there -> allow" allow "$(bash_ 'mkdir -p build && echo x > build/x' "$P")"
+expect "iCloud Drive, a Project that is no repository: its own folder -> allow" allow "$(at "$ICLOUD/notes" "$(write "$ICLOUD/notes/sub/a.md")")"
+expect "on Codex as well -> allow" allow "$(bash_ "echo x > '$P/a.ts'" "$P" "$CODEX")"
+rule "the hooks of that repository stay closed -> deny by git-files" git-files "$(at "$P" "$(write "$P/.git/hooks/pre-commit")")"
+rule "the folder next to the Project -> deny by library" library "$(at "$P" "$(write "$CLOUD/other/a.ts")")"
+rule "a name that only starts like the Project's -> deny by library" library "$(at "$P" "$(write "$P-old/a.ts")")"
+rule "the folder above the Project -> deny by library" library "$(bash_ "rm -rf '$CLOUD/work'" "$P")"
+rule "the rest of ~/Library -> deny by library" library "$(bash_ 'echo x > ~/Library/Preferences/com.demo.plist' "$P")"
+rule "from a repository elsewhere -> deny by library" library "$(at "$R" "$(write "$P/a.ts")")"
+rule "the folder of the provider itself is no Project -> deny by library" library "$(at "$CLOUD" "$(write "$CLOUD/a.ts")")"
+rule "a repository in ~/Library outside the cloud folders -> deny by library" library "$(at "$HOME/Library/LaunchAgents" "$(write "$HOME/Library/LaunchAgents/x.plist")")"
+rule "a parent of the Project's folder in iCloud, no repository -> deny by library" library "$(at "$ICLOUD/notes/sub" "$(write "$ICLOUD/notes/a.md")")"
+E=(CLAUDE_PROJECT_DIR="$P")
+expect "Claude Code names the Session's folder: a cd of the agent keeps the Project open -> allow" allow "$(at "$R" "$(write "$P/a.ts")")"
+rule "a cd of the agent into another folder does not open it -> deny by library" library "$(at "$CLOUD/other" "$(write "$CLOUD/other/a.ts")")"
+E=(CLAUDE_PROJECT_DIR="$CLOUD/other")
+rule "Codex is judged by the folder of its input, not by the variable -> deny by library" library "$(bash_ "echo x > '$CLOUD/other/a.ts'" "$P" "$CODEX")"
+E=()
+# A .git file that names a repository which does not know the folder opens the folder alone.
+mkdir -p "$CLOUD/forged" && printf 'gitdir: %s/.git/worktrees/01\n' "$P" >"$CLOUD/forged/.git"
+rule "a .git file that only claims to be a worktree -> the Project stays closed" library "$(at "$CLOUD/forged" "$(write "$P/a.ts")")"
+# A home folder that is a repository itself (dotfiles) opens nothing but the folder of the Session.
+mkdir -p "$T/home2/Library/CloudStorage/Drive/notes" && git init -q -b main "$T/home2"
+E=(HOME="$T/home2")
+expect "a Project of the cloud below a home folder that is a repository -> allow" allow "$(at "$T/home2/Library/CloudStorage/Drive/notes" "$(write "$T/home2/Library/CloudStorage/Drive/notes/a.md")")"
+rule "the folder next to it -> deny by library" library "$(at "$T/home2/Library/CloudStorage/Drive/notes" "$(write "$T/home2/Library/CloudStorage/Drive/b.md")")"
+E=()
+# Another area inside the Project stays one: the folder of a Vendor account kept there.
+E=(CLAUDE_CONFIG_DIR="$P/claude-config")
+rule "a protected folder inside the Project -> deny by its own area" claude-home "$(at "$P" "$(write "$P/claude-config/settings.json")")"
+rule "a removal of the Project's folder above it -> deny by that area" claude-home "$(bash_ "rm -rf '$P'" "$P")"
+E=()
+if [ -z "$WINDOWS" ]; then
+    ln -s "$P" "$T/linked"
+    expect "the Project by a link outside ~/Library -> allow" allow "$(at "$T/linked" "$(write "$T/linked/a.ts")")"
 fi
 
 # --- the folders of the Vendor accounts ---------------------------------------------------------------------------
