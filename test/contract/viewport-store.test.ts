@@ -211,6 +211,36 @@ describe('viewport store: writes', () => {
     expect(writes).toHaveLength(2)
   })
 
+  it('a failed write is tried again by itself (worfy-polish ticket 464), and not once it is written', async () => {
+    vi.useFakeTimers()
+    const { ViewportStore } = await import('../../src/main/layout/viewports')
+    const { SAVE_RETRY_MS } = await import('../../src/main/layout/save-retry')
+    let failures = 2
+    let tries = 0
+    const local = new ViewportStore({
+      file: viewportsFile(),
+      projectIds: () => [ALPHA],
+      fallback: () => SAVED_IN_LAYOUT,
+      write: () => {
+        tries += 1
+        if (failures-- > 0) throw new Error('ENOSPC: no space left on device')
+      },
+    })
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      local.set(ALPHA, { x: 9, y: 9, zoom: 1 })
+      local.flush()
+      vi.advanceTimersByTime(SAVE_RETRY_MS)
+      expect(tries).toBe(2)
+      vi.advanceTimersByTime(2 * SAVE_RETRY_MS)
+      expect(tries).toBe(3)
+      vi.advanceTimersByTime(100 * SAVE_RETRY_MS)
+      expect(tries).toBe(3)
+    } finally {
+      logged.mockRestore()
+    }
+  })
+
   it('a failed write keeps the camera unsaved: the next flush writes it', async () => {
     const { ViewportStore } = await import('../../src/main/layout/viewports')
     const writes: ViewportsFile[] = []

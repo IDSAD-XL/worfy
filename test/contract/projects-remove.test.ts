@@ -158,6 +158,7 @@ function deps(sessions: { sessionId: string; cwd: string }[] = [], connectScript
     projects: {
       get: (id) => store.get(id),
       list: () => store.list(),
+      saveCanvas: () => null,
       remove: (id) => {
         log.push(`list remove ${store.get(id).name}`)
         store.remove(id)
@@ -273,6 +274,59 @@ describe('Remove project of a Full mode repository', () => {
     expect(again.stdout + again.stderr).not.toContain('already in the gate registry')
     expect(again.code).toBe(0)
     expect((await listed(shop)).path).toBe(shop)
+  })
+
+  // worfy-polish ticket 464: `saves` are the answers of the Canvas's write, in order; the last one goes on.
+  describe('a Canvas that cannot be written', () => {
+    async function removal(saves: (string | null)[], loseCanvas?: boolean) {
+      const shop = makeRepo(join(scratch, 'shop'))
+      await connect('shop', 'full', null, [shop])
+      const project = await listed(shop)
+      const parts = deps([{ sessionId: 'inside', cwd: shop }])
+      let asked = 0
+      parts.projects.saveCanvas = () => saves[Math.min(asked++, saves.length - 1)]!
+      const result = await removeConfirmed(parts, project.id, await shown(project.id), loseCanvas)
+      return { result, profiles: registry().map((entry) => entry.profile), ids: store.list().map((each) => each.id), project }
+    }
+
+    it('is refused with the reason before anything closes: the Profile and the Project stay', async () => {
+      const { result, profiles, ids, project } = await removal(['the disk is full'])
+      expect(result).toStrictEqual({
+        status: 'refused',
+        reason: 'The Canvas of the Project could not be saved: the disk is full. Nothing was removed.',
+        workflowFolder: null,
+        canvasNotSaved: true,
+      })
+      expect(log).toStrictEqual([])
+      expect(profiles).toStrictEqual(['shop'])
+      expect(ids).toStrictEqual([project.id])
+    })
+
+    it('that stops being written while the Sessions close is refused before the script', async () => {
+      const { result, profiles, ids, project } = await removal([null, 'the disk is full'])
+      expect(result).toMatchObject({ status: 'refused', canvasNotSaved: true })
+      expect(log).toStrictEqual(['stop shop', 'close inside', 'hold watches shop', 'release', 'watch again'])
+      expect(profiles).toStrictEqual(['shop'])
+      expect(ids).toStrictEqual([project.id])
+    })
+
+    it('that stops being written while the script runs keeps the Project in the list, and the reason says what is left to do', async () => {
+      const { result, profiles, ids, project } = await removal([null, null, 'the disk is full'])
+      expect(result).toStrictEqual({
+        status: 'refused',
+        reason: 'The Harness removed the Profile shop, but the Project stays in the list: its Canvas changed meanwhile and could not be saved. "Remove from list" takes it out.',
+        workflowFolder: null,
+      })
+      expect(profiles).toStrictEqual([])
+      expect(ids).toStrictEqual([project.id])
+    })
+
+    it('goes with the Project once the person agreed to lose the changes', async () => {
+      const { result, profiles, ids } = await removal(['the disk is full'], true)
+      expect(result).toStrictEqual({ status: 'removed', notes: [] })
+      expect(profiles).toStrictEqual([])
+      expect(ids).toStrictEqual([])
+    })
   })
 
   it('a refusal of the script leaves the Project in the list and the Profile in place, with the script\'s words', async () => {

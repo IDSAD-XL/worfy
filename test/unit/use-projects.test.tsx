@@ -132,6 +132,8 @@ function machinesBridge(options: {
   unreachable?: string[]
   held?: ((answer: { ok: boolean; value?: unknown; error?: string }) => void)[]
   gateRole?: 'serve' | 'request' | null
+  /** What `projects.remove` is refused with, on every Machine, until it comes with `loseCanvas`. */
+  notSaved?: string
 }) {
   const calls: [string, unknown][] = []
   const listeners = new Map<number, { channel: string; handler: (payload: unknown) => void }>()
@@ -151,6 +153,7 @@ function machinesBridge(options: {
     }
   }
   const answer = (channel: string, input: unknown): unknown => {
+    if (channel === 'projects.remove' && options.notSaved !== undefined && (input as { loseCanvas?: boolean }).loseCanvas !== true) return { ok: false, error: options.notSaved }
     switch (channel) {
       case 'projects.list':
         return { ok: true, value: listOf('studio', 'studio-one-00000001') }
@@ -171,7 +174,11 @@ function machinesBridge(options: {
       case 'projects.remove':
         return { ok: true, value: listOf('studio', 'studio-one-00000001') }
       case 'linked.invoke': {
-        const call = input as { machine: string; channel: string }
+        const call = input as { machine: string; channel: string; input?: unknown }
+        if (call.channel === 'projects.remove' && options.notSaved !== undefined) {
+          const refused = answer('projects.remove', call.input) as { ok: boolean }
+          if (!refused.ok) return { ok: true, value: refused }
+        }
         const held = options.held
         if (held !== undefined && call.channel === 'projects.list') return new Promise((resolve) => held.push((value) => resolve({ ok: true, value })))
         if (options.unreachable?.includes(call.machine)) return { ok: true, value: { ok: false, error: `${call.channel}: Mini is unreachable` } }
@@ -689,6 +696,48 @@ describe('the Projects of Linked machines', () => {
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
       await waitFor(() => expect(document.activeElement, name).toBe(rowButton))
     }
+  })
+
+  // worfy-polish ticket 464.
+  describe('"Remove from list" of a Project whose Canvas cannot be written', () => {
+    const NOT_SAVED = 'The Canvas of the Project could not be saved: the disk is full. The Project stays in the list.'
+    const removes = (calls: [string, unknown][]) => calls.filter(([channel, input]) => channel === 'projects.remove' || (channel === 'linked.invoke' && (input as { channel: string }).channel === 'projects.remove'))
+
+    async function askToRemove(row: number, notSaved: string) {
+      const { calls } = await loadModules({ link: linkState([{ id: M, name: 'Mini' }]), linked: linkedState([{ id: M, sharing: 'yes' }]), notSaved })
+      const { default: ProjectsSection, ProjectWindows } = await import('../../src/renderer/shell/sidebar/ProjectsSection')
+      render(<><ProjectsSection /><ProjectWindows /></>)
+      await waitFor(() => expect(screen.getAllByTestId('project-row')).toHaveLength(4))
+      fireEvent.contextMenu(screen.getAllByTestId('project-row')[row]!)
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Remove from list' }))
+      return calls
+    }
+
+    it('asks with the reason and the loss; Cancel removes nothing', async () => {
+      const calls = await askToRemove(1, NOT_SAVED)
+      const dialog = await screen.findByRole('dialog', { name: 'Remove studio two without saving its Canvas?' })
+      expect(dialog.textContent).toContain(NOT_SAVED)
+      expect(dialog.textContent).toContain('everything changed on its Canvas since the last save is lost')
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+      await waitFor(() => expect(screen.queryByTestId('remove-unsaved')).toBeNull())
+      expect(removes(calls)).toEqual([['projects.remove', { id: 'studio-two-00000002' }]])
+    })
+
+    it('"Remove and lose the changes" removes it, on the Machine of the row', async () => {
+      const calls = await askToRemove(3, NOT_SAVED)
+      fireEvent.click(within(await screen.findByTestId('remove-unsaved')).getByRole('button', { name: 'Remove and lose the changes' }))
+      await waitFor(() => expect(screen.queryByTestId('remove-unsaved')).toBeNull())
+      expect(removes(calls)).toEqual([
+        ['linked.invoke', { machine: M, channel: 'projects.remove', input: { id: 'm-two-00000002' } }],
+        ['linked.invoke', { machine: M, channel: 'projects.remove', input: { id: 'm-two-00000002', loseCanvas: true } }],
+      ])
+    })
+
+    it('another refusal is a message of the section, as before', async () => {
+      await askToRemove(1, 'No Project with id studio-two-00000002')
+      expect((await screen.findByTestId('projects-error')).textContent).toBe('No Project with id studio-two-00000002')
+      expect(screen.queryByTestId('remove-unsaved')).toBeNull()
+    })
   })
 
   it('"Remove from list" inside the "Remove project…" dialog removes from the list only, on this Machine, and closes the dialog', async () => {

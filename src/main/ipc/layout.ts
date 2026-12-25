@@ -1,5 +1,5 @@
 import { app } from 'electron'
-import { layoutApply, layoutArchiveCandidates, layoutArchived, layoutChanged, layoutGet, layoutRecentBatches, layoutRestoreBatch, type LayoutChangeEvent } from '../../shared/ipc/layout'
+import { layoutApply, layoutArchiveCandidates, layoutArchived, layoutChanged, layoutGet, layoutRecentBatches, layoutRestoreBatch, layoutSaving, layoutUnsaved, type LayoutChangeEvent, type LayoutSavingEvent } from '../../shared/ipc/layout'
 import type { LayoutState } from '../../shared/layout/types'
 import { sharedRegistry } from '../agent/app-registry'
 import { nodePutBack } from '../browser/carry'
@@ -48,6 +48,23 @@ onArchiveBatch((batch) => {
   toEveryWindow((client) => emit(client, layoutArchived, batch))
 })
 
+/** The name of a listed Project; undefined once it left the list. */
+const nameOf = (projectId: string): string | undefined => projectStore().find(projectId)?.name
+
+// A Layout that could not be written, and the end of it, for the toast of every window of this
+// Machine: `local`, so the link hands it to no Linked machine (src/main/link/ipc-adapter.ts).
+store.onSaving((saving) => {
+  const { projectId } = saving
+  let event: LayoutSavingEvent
+  if (saving.state === 'dropped') event = { state: 'dropped', projectId }
+  else {
+    const name = nameOf(projectId)
+    if (name === undefined) return
+    event = saving.state === 'failed' ? { state: 'failed', projectId, name, reason: saving.reason } : { state: 'saved', projectId, name }
+  }
+  toEveryWindow((client) => emit(client, layoutSaving, event))
+})
+
 // Writes are debounced; what is still pending is written before the app exits.
 app.on('will-quit', () => store.flushAll())
 
@@ -72,6 +89,12 @@ export default [
     const applied = asked.op === 'create' ? { ...asked, node: nodePutBack(store.get(projectId).layout, asked.node) } : asked
     return shownTo(event, store.apply(projectId, applied, screen ?? null))
   }),
+  defineHandler(layoutUnsaved, () =>
+    store.unsaved().flatMap(({ projectId, reason }) => {
+      const name = nameOf(projectId)
+      return name === undefined ? [] : [{ projectId, name, reason }]
+    }),
+  ),
   // The candidates of «Archive finished sessions now», read by the app's archiver (src/main/index.ts).
   defineHandler(layoutArchiveCandidates, ({ projectId }) => appArchiver().candidatesNow(projectId)),
   // The Undo of a batch's toast: that batch alone, without a screen (src/main/layout/archive.ts).

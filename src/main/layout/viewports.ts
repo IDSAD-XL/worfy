@@ -13,7 +13,8 @@
 // While a Project has no camera of its own, the `viewport` left in its layout.json stands in for
 // it, so the first opening after an update shows the Canvas where it was. Writes, like the
 // Layout's, wait for a quiet period (LAYOUT_SAVE_DELAY_MS) and happen at once on flush(), which
-// the IPC module calls when the app quits. A Project gone from this machine's list loses its entry;
+// the IPC module calls when the app quits. A failed one is tried again by itself, as the Layout's
+// (save-retry.ts), without a word to the person: only a view is at stake. A Project gone from this machine's list loses its entry;
 // the cameras of Linked machines' Projects are not judged by that list and stay.
 import { join } from 'node:path'
 import { z } from 'zod'
@@ -21,6 +22,7 @@ import { viewportSchema, type Viewport } from '../../shared/layout/types'
 import { projectStore } from '../projects/store'
 import { readJsonFile, writeJsonFile } from '../storage/json-file'
 import { dataRoot } from '../storage/paths'
+import { SaveRetry } from './save-retry'
 import { LAYOUT_SAVE_DELAY_MS, layoutStore } from './store'
 
 export const VIEWPORTS_FILE = 'viewports.json'
@@ -55,6 +57,7 @@ export class ViewportStore {
   private loaded: Map<string, Viewport> | undefined
   private timer: ReturnType<typeof setTimeout> | undefined
   private dirty = false
+  private readonly retry = new SaveRetry(() => this.flush())
   private readonly write: (file: string, viewports: ViewportsFile) => void
   private readonly delayMs: number
 
@@ -122,7 +125,7 @@ export class ViewportStore {
     this.timer = setTimeout(() => this.flush(), this.delayMs)
   }
 
-  /** Writes the file now if it has unsaved changes. A failed write is logged and retried on the next change. */
+  /** Writes the file now if it has unsaved changes. A failed write is logged and tried again by itself. */
   flush(): void {
     if (this.timer !== undefined) clearTimeout(this.timer)
     this.timer = undefined
@@ -130,8 +133,10 @@ export class ViewportStore {
     try {
       this.write(this.options.file, Object.fromEntries(this.loaded))
       this.dirty = false
+      this.retry.stop()
     } catch (error) {
       console.error('[viewports] could not save the cameras of the Canvas', error)
+      this.retry.failed()
     }
   }
 }

@@ -22,7 +22,9 @@
 //      worfy-polish ticket 313): none or several is a refusal. The removal goes on only with what the dialog
 //      showed (RemovalConfirmed): when the folder came back or went, or the Profile or its paths are others
 //      by then, that is a refusal too; step 4 asks all of this once more, as closing the Sessions takes a while;
-//   2. a default Workflow folder that holds files or commits is refused here, before anything closes;
+//   2. a default Workflow folder that holds files or commits is refused here, before anything closes, and so is a
+//      Canvas that cannot be written (worfy-polish ticket 464), unless the person agreed to lose what is not saved;
+//      the Canvas is written once more after step 3, before the script: the Sessions may have changed it;
 //   3. the Orchestrators of the Project and of every other listed Project inside its folder that shares
 //      its Profile (one whose Profile cannot be told counts as sharing it) stop and stay closed, and every
 //      Session of these Projects is closed and waited for: by its folder, one in a git worktree outside the root
@@ -46,7 +48,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join } from 'node:path'
-import type { RemovalConfirmed, RemovalPreview } from '../../shared/ipc/projects'
+import { CANVAS_NOT_SAVED, type RemovalConfirmed, type RemovalPreview } from '../../shared/ipc/projects'
 import { isInsidePath } from '../claude-home/registry'
 import type { ConnectScript, ScriptRun } from './connect'
 import { folderMissing, placeOf, profilesOfPath, type GateEntry } from './missing-folder'
@@ -62,7 +64,9 @@ export interface ProjectRemovalDeps {
   projects: {
     get(id: string): ListedProject
     list(): readonly ListedProject[]
-    /** Takes the Project out of the list, as `projects.remove` does (its Layout written and forgotten). */
+    /** Writes the Project's Canvas now if it has unsaved changes; why it could not, else null. */
+    saveCanvas(id: string): string | null
+    /** Takes the Project out of the list, as `projects.remove` does; its Layout is forgotten, written or not. */
     remove(id: string): void
   }
   /** The Harness home `bin/project-connect` works in (HARNESS_HOME of its runs). */
@@ -90,7 +94,7 @@ export interface ProjectRemovalDeps {
   }
 }
 
-export type RemoveProjectResult = { status: 'removed'; notes: string[] } | { status: 'refused'; reason: string; workflowFolder: string | null }
+export type RemoveProjectResult = { status: 'removed'; notes: string[] } | { status: 'refused'; reason: string; workflowFolder: string | null; canvasNotSaved?: true }
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
@@ -319,9 +323,15 @@ function changedSince(confirmed: RemovalConfirmed, now: RemovalPreview, path: st
 
 /**
  * Removes the Project `id` from the Harness, then from the list (see the top of this file), if what would be removed is
- * still what the person `confirmed`. Never throws.
+ * still what the person `confirmed`. `loseCanvas`: also when its Canvas cannot be written. Never throws.
  */
-export async function removeProject(deps: ProjectRemovalDeps, id: string, confirmed: RemovalConfirmed): Promise<RemoveProjectResult> {
+export async function removeProject(deps: ProjectRemovalDeps, id: string, confirmed: RemovalConfirmed, loseCanvas = false): Promise<RemoveProjectResult> {
+  /** The refusal while the Canvas cannot be written; null when it is, or may be lost. */
+  const canvasRefusal = (): RemoveProjectResult | null => {
+    const unsaved = deps.projects.saveCanvas(id)
+    if (unsaved === null || loseCanvas) return null
+    return { status: 'refused', reason: `${CANVAS_NOT_SAVED}${unsaved}. Nothing was removed.`, workflowFolder: null, canvasNotSaved: true }
+  }
   const preview = await removalPreview(deps, id)
   if (preview.status === 'refused') return { status: 'refused', reason: preview.reason, workflowFolder: null }
   const folder = preview.workflowFolder
@@ -342,6 +352,8 @@ export async function removeProject(deps: ProjectRemovalDeps, id: string, confir
   }
   const changed = changedSince(confirmed, preview, project.path)
   if (changed !== null) return { status: 'refused', reason: changed, workflowFolder: null }
+  const unsaved = canvasRefusal()
+  if (unsaved !== null) return unsaved
   const release = deps.stopOrchestrators([project.id, ...others.map((other) => other.id)])
   let watchAgain: () => Promise<void> = () => Promise.resolve()
   try {
@@ -350,6 +362,8 @@ export async function removeProject(deps: ProjectRemovalDeps, id: string, confir
     // Closing the Sessions takes a while: a disk may have come or gone meanwhile, or the registry been changed.
     const changedMeanwhile = changedSince(confirmed, await removalPreview(deps, id), project.path)
     if (changedMeanwhile !== null) return { status: 'refused', reason: changedMeanwhile, workflowFolder: null }
+    const unsavedMeanwhile = canvasRefusal()
+    if (unsavedMeanwhile !== null) return unsavedMeanwhile
     let run: ScriptRun
     try {
       run = await deps.connect(['--remove', preview.profile], '')
@@ -381,6 +395,15 @@ export async function removeProject(deps: ProjectRemovalDeps, id: string, confir
         workflowFolder: heldFiles ? folder.path : null,
       }
     }
+    // An edit made while the script ran: the Profile is gone, so what is left to ask is whether to lose the edit.
+    const late = canvasRefusal()
+    if (late !== null) {
+      return {
+        status: 'refused',
+        reason: `The Harness removed the Profile ${preview.profile}, but the Project stays in the list: its Canvas changed meanwhile and could not be saved. "Remove from list" takes it out.`,
+        workflowFolder: null,
+      }
+    }
     deps.projects.remove(project.id)
     const notes = notesOf(run)
     if (others.length > 0) {
@@ -403,11 +426,11 @@ export class ProjectRemover {
   /** `deps` is asked on each removal, so building the remover does no I/O. */
   constructor(private readonly deps: () => Promise<ProjectRemovalDeps>) {}
 
-  remove(id: string, confirmed: RemovalConfirmed): Promise<RemoveProjectResult> {
+  remove(id: string, confirmed: RemovalConfirmed, loseCanvas = false): Promise<RemoveProjectResult> {
     const current = this.running.get(id)
     if (current !== undefined) return current
     const started = this.deps()
-      .then((deps) => removeProject(deps, id, confirmed))
+      .then((deps) => removeProject(deps, id, confirmed, loseCanvas))
       .finally(() => this.running.delete(id))
     this.running.set(id, started)
     return started

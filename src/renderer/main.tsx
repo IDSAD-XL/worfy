@@ -8,6 +8,7 @@ import { ErrorBoundary } from './shell/ErrorBoundary'
 import { installAssistantOffer } from './assistant/offer-notice'
 import { installArchiveToasts } from './canvas/archive-toast'
 import { Canvas } from './canvas/Canvas'
+import { installCanvasNotSavedToasts } from './canvas/not-saved-toast'
 import { guardFileDrops } from './drop-guard'
 // Loaded at start: the e2e hook of the Run history screen is set while the app's scripts run (open.ts).
 import { installRunStopToasts } from './flight-recorder/open'
@@ -88,6 +89,8 @@ if (container) {
   // The toasts of the automatic archive: subscribed before the first render, so no batch is missed
   // while the Canvas loads (canvas/archive-toast.ts).
   installArchiveToasts()
+  // A Canvas main could not write to the disk (worfy-polish ticket 464).
+  installCanvasNotSavedToasts()
   // A Product Session closed or archived whose files the Orchestrator was not asked to save (worfy-polish ticket 453).
   installNotSavedToasts()
   // A question of a Session that is not on screen comes as a toast (worfy-ui ticket 17).

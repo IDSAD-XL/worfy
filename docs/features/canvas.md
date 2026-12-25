@@ -194,6 +194,15 @@ closing gives it back to its button. Esc, a press outside, leaving the window (a
 a switch of the view close it; a press on a toast does not. Where the window has no room, it flips to the other side
 of its button or slides along the edge. A press inside a Ticket's or an Epic's history leaves that Node active.
 
+**A Canvas that cannot be saved.** What you do on the Canvas counts at once and is written to the disk a moment later.
+When the disk refuses the write, because it is full or read-only, or because worfy may not write there, a toast says
+`The Canvas of <Project> could not be saved`, with the reason and without a path. There is one per Project, in every
+window of the Project's Machine and whichever Project is shown; it stays until you close it. worfy tries again by itself,
+after 5 seconds and then after pauses that double up to 10 minutes, and with every further change. Once the Canvas is
+written, the toast changes to `The Canvas of <Project> is saved.` and goes away. Until then closing worfy loses the last
+changes, though it tries once more as it quits. Removing the Project asks first, see [Projects](projects.md). A window
+on a Linked machine shows no such toast.
+
 **Camera.** Pan and zoom are saved per Project and per Machine, shared by all windows, and are saved only when they
 changed.
 
@@ -242,6 +251,7 @@ each Linked machine ([ADR-0066](../adr/0066-read-only-access-for-a-linked-machin
 | `src/shared/layout/free-place.ts` | The no-overlap rule: `NODE_GAP`, nearest clear shift, how a resize stops |
 | `src/shared/layout/derived.ts` | Which Nodes are on the plane, and the ids of Derived Nodes |
 | `src/main/layout/store.ts` | `LayoutStore`: applies operations, refuses, settles Nodes, saves `layout.json` |
+| `src/main/layout/save-retry.ts` | The next try of a write that failed, for the Layout and the camera, and the words of the reason |
 | `src/main/layout/upgrade.ts` | What a read of an older `layout.json` removes or moves, once |
 | `src/main/layout/place.ts` | The place of a new Node |
 | `src/main/layout/viewports.ts` | The camera per Project per Machine, in `viewports.json` |
@@ -251,6 +261,7 @@ each Linked machine ([ADR-0066](../adr/0066-read-only-access-for-a-linked-machin
 | `src/main/ipc/layout.ts`, `src/shared/ipc/layout.ts` | The IPC of the Layout, and the save on quit |
 | `src/renderer/canvas/Canvas.tsx` | The React Flow surface, gestures and zoom keys |
 | `src/renderer/canvas/useLayout.ts` | The store of the Layout in the window, optimistic operations |
+| `src/renderer/canvas/not-saved-toast.ts` | The toast of a Canvas that could not be written |
 | `src/renderer/canvas/flow-nodes.ts` | Turns the Layout into React Flow Nodes, keeps selection and busy geometry |
 | `src/renderer/canvas/nodes/index.ts` | The registry of Node kinds and the unknown kind |
 | `src/renderer/canvas/extensions.ts` | The registries of overlays, edges and Node sources |
@@ -287,7 +298,8 @@ else's change.
 
 **Main tests:**
 
-- `test/contract/layout-store.test.ts`, `test/contract/layout-pin-tag.test.ts`: operations and refusals.
+- `test/contract/layout-store.test.ts`, `test/contract/layout-pin-tag.test.ts`: operations and refusals. The first one also
+  covers a Layout that cannot be written, and `test/unit/canvas-not-saved-toast.test.tsx` its toast.
 - `test/unit/free-place.test.ts`: the no-overlap rule.
 - `test/unit/snapping.test.ts`, `test/e2e/snapping.spec.ts`: snapping.
 - `test/unit/wheel-router.test.ts`, `test/e2e/wheel-over-nodes.spec.ts`: the wheel.
