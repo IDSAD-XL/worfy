@@ -24,9 +24,9 @@ Node Session, начатой вне worfy, хранит её имя (`data.name`
 ## Готово, когда
 
 - [ ] Test-ы, красные без исправления: `layout.get`, `layout.changed`, Undo с Linked machine, Project без Masking, имя без спрятанных значений.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on the 18 tests of layout-linked-names.test.ts: exit 0; 13 of them red without the fix · mac - · 9e392062498981dd5156852ffdb38c0610cb6e7f
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on the 22 tests of layout-linked-names.test.ts: exit 0; 17 of them red without the fix · mac - · 8bd86b417d559bdcb4fa26b3cd628528a74f6feb
 - [ ] Прежние test-ы Layout и связи зелёные, mutant-ы красные. `docs/features/masking.md` говорит то же, что код.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 9 test files of the Layout, the Trash, Masking and the link: exit 0; 21 mutants red, `pnpm lint` exit 0 · mac - · 9e392062498981dd5156852ffdb38c0610cb6e7f
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 190 test files of the Layout, the Trash, Masking and the link: exit 0; 29 mutants red, `pnpm lint` exit 0 · mac - · 8bd86b417d559bdcb4fa26b3cd628528a74f6feb
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -37,23 +37,25 @@ Node Session, начатой вне worfy, хранит её имя (`data.name`
 
 ## Итог
 
-- **Дефект есть.** Test-ы показали: `layout.get`, `layout.changed` (и Layout, и операция `create` в нём), ответы `layout.apply` и `layout.restoreBatch` отдавали Linked machine имя внешней Session как есть.
+- **Дефект есть.** Test-ы показали: `layout.get`, `layout.changed` (и Layout, и операция в нём), ответы `layout.apply` и `layout.restoreBatch` отдавали Linked machine имя внешней Session как есть.
 - **Исправление.** Новый модуль `src/main/layout/linked.ts` (`LinkedLayouts`), его зовёт `src/main/ipc/layout.ts`. Имя идёт через `linkedAnswer`, как в Trash: по таблице самой Session и детекторам Project-а. Окна этой Machine и
   `layout.json` не меняются. `src/main/agent/client-events.ts` править не пришлось.
-- **Имя, обрезанное до 200 символов с «…» на конце,** идёт туда без последнего слова, как в Trash: часть значения Masking не узнаёт.
+- **Имя, которое обрезал список** (200 символов с «…» на конце, 199 — если обрезка разделила бы emoji), идёт туда без последнего слова, как в Trash: часть значения Masking не узнаёт.
 - **Masking не удался** — вместо имени стоит «Not shown here: worfy could not mask this text», сам Layout уходит.
 - **Возврат с Linked machine.** Путь один: ⌘Z после Remove посылает Node целиком (`create`). В Layout его уже нет, поэтому «взять имя из своего Layout» нельзя: main помнит, какое имя стояло за посланным, и пишет его. Restore из Trash и
   из архива посылают только id, duplicate для Session нет.
 - **Новый Node с Linked machine** (сама ставит Node живой Session или Show в истории) несёт имя с placeholder-ом, которого main через Layout не посылал. Такое имя не сохраняется: Node показывает имя из истории Session. То же после перезапуска
   worfy между Remove и ⌘Z.
 - **Цена.** Имя маскируется заново, только если сменилось оно, настройки Masking Project-а или таблица Session. 200 внешних Session: первый раз 44 мс, дальше 3 мс на изменение. Без Linked machine не делается ничего.
+- **Операция в `layout.changed`.** Имя замаскировано и в `create`, и в `patchData`; второй сегодня никто не посылает.
 - **Другие пути Layout.** `layout.archived` и `layout.recentBatches` несут только число, `layout.archiveCandidates` — id, Trash — имя через Masking (418).
 
 Что стоит знать:
 
 - Имена, которые Linked machine записала в Layout с placeholder-ами до этого исправления, такими и остаются.
-- Правило обрезанного имени повторяет `withoutCutWord` из `src/main/ipc/trash.ts`: тот файл не в этом ticket-е.
+- Правило обрезанного имени повторяет `withoutCutWord` из `src/main/ipc/trash.ts`: тот файл не в этом ticket-е. Там длина 199 не учтена, и Trash может послать такое имя с частью значения.
 
-Проверено: 13 из 18 новых test-ов красные без исправления; остальные 5 держат то, что не меняется (Masking выключен, имя без спрятанных значений, Session без имени, никто не слушает, ⌘Z с обрезанным именем). `--repeats 9`, `pnpm typecheck`,
-`pnpm lint`, 21 mutant красный. 254 файла test-ов прошли (ещё 2 пропускают себя сами) до последней правки (таблица, которую не удалось прочитать), после неё — 9 файлов Layout, Trash, Masking и связи. Не проверялись окно Electron, две настоящие машины и Windows. gate fast
-не запускался: полный run делает CI.
+Проверено: 17 из 22 новых test-ов красные без исправления; остальные 5 держат то, что не меняется (Masking выключен, имя без спрятанных значений, Session без имени, никто не слушает, ⌘Z с обрезанным именем). `--repeats 9`, `pnpm typecheck`,
+`pnpm lint`, 29 mutant-ов красные. 188 файлов test-ов Layout, Trash, Masking и связи прошли, ещё 2 пропускают себя сами. Не проверялись окно Electron, две настоящие машины и Windows. gate fast не запускался: полный run делает CI.
+
+Review нашёл пять мелочей, все закрыты: имя в операции `patchData`, обрезка до 199 символов, test-ы на две Session с одинаковым замаскированным именем и на таблицу Codex, исключение про перезапуск в `docs/features/masking.md`.

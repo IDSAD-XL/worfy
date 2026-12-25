@@ -31,7 +31,7 @@ store.onChange(({ projectId, layout, revision, op, screen }) => {
 
 ## 3. Имя маскируется один раз
 
-Code: `src/main/layout/linked.ts:95-106` · key lines: 100, 104, 106
+Code: `src/main/layout/linked.ts:105-116` · key lines: 110, 114, 116
 
 ```ts
       for (const { id, name } of named) {
@@ -56,7 +56,7 @@ Code: `src/main/layout/linked.ts:95-106` · key lines: 100, 104, 106
 
 ## 4. Node, который вернулся с Linked machine
 
-Code: `src/main/layout/linked.ts:73-81` · key lines: 76, 77, 78
+Code: `src/main/layout/linked.ts:83-91` · key lines: 86, 87, 88
 
 ```ts
   fromLinked(projectId: string, op: LayoutOp): LayoutOp {
@@ -84,9 +84,9 @@ Code: `src/main/layout/linked.ts:73-81` · key lines: 76, 77, 78
 
 ## 6. Как проверено
 
-- `node scripts/vitest-electron.mjs` на новом файле test-ов с `--repeats 9`: exit 0; 13 из 18 test-ов красные без исправления.
-- `node scripts/vitest-electron.mjs` на 9 файлах test-ов Layout, Trash, Masking и связи: exit 0.
-- `pnpm typecheck`: exit 0; `pnpm lint`: exit 0. 21 mutant красный.
+- `node scripts/vitest-electron.mjs` на новом файле test-ов с `--repeats 9`: exit 0; 17 из 22 test-ов красные без исправления.
+- `node scripts/vitest-electron.mjs` на 190 файлах test-ов Layout, Trash, Masking и связи: exit 0; 2 из них пропускают себя сами.
+- `pnpm typecheck`: exit 0; `pnpm lint`: exit 0. 29 mutant-ов красные.
 
 - Требование: [Готово, когда](../issues/424-layout-names-masked-on-link.md#готово-когда)
 
@@ -94,12 +94,12 @@ Code: `src/main/layout/linked.ts:73-81` · key lines: 76, 77, 78
 
 ### 1. Почему настоящее имя берётся из памяти о посланном, а не из Layout?
 Ответ: ⌘Z приходит после Remove, и этого Node в Layout уже нет.
-Строки: `src/main/layout/linked.ts:76-77`
+Строки: `src/main/layout/linked.ts:86-87`
 
 ### 2. Человек добавил слово в список Project-а и подвинул Node. Что увидит Linked machine?
 Ответ: имя со спрятанным словом: настройки сменились, и прежний результат не подходит.
-Строки: `src/main/layout/linked.ts:98-104`
+Строки: `src/main/layout/linked.ts:108-114`
 
 ### 3. Почему имя, которое не удалось замаскировать, не запоминается как готовое?
 Ответ: чтобы следующее изменение попробовало снова, а не посылало «Not shown here» до перезапуска.
-Строки: `src/main/layout/linked.ts:104-105`
+Строки: `src/main/layout/linked.ts:114-115`
