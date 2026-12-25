@@ -59,7 +59,8 @@ Machine also when the window shows a Linked machine, and the
 person chooses the Run mode of this one run there. The focus is on **Cancel**, Esc is Cancel, ⌘↩ (Ctrl+Enter on
 Windows) is **Start Autopilot**. [Run planning](run-planning.md) gives the forecast lines. The window opens on one
 window of the Project's Machine, the Machine that runs the Session: the focused window, else one on screen, else a
-minimised or hidden one brought back first. Main sends the ask on the channel `autopilot.confirm.ask` and takes the
+minimised or hidden one brought back first. A window whose page has crashed or is still loading is passed over: it
+would not get the ask. Main sends the ask on the channel `autopilot.confirm.ask` and takes the
 answer `autopilot.confirm.answer` only from that window (`src/shared/ipc/autopilot-confirm.ts`). These channels are
 closed to a Linked machine, so its screen gets no ask and cannot confirm. Without an answer in 10 minutes main ends the ask: the window
 says `time is up — the Session got "declined"` (for the Assistant's ask, `time is up — nothing started`), its controls go inactive, it closes a few seconds later, and the agent
@@ -84,7 +85,7 @@ waits for it as described under "While the Orchestrator is busy" ([Autopilot, St
   tool never adds an Epic to a running queue, and the journal gets nothing;
 - an Epic (of the queue too) or a Ticket the Project does not have, or a workflow that cannot be read;
 - a second call while an ask of the same Project waits;
-- a Machine with no worfy window open, or whose window has crashed or is still loading its page: it would not get the ask;
+- a Machine with no worfy window open, or whose every window has crashed or is still loading its page;
 - a Start Autopilot window already open for another start: the agent is told so.
 
 ### How it works
