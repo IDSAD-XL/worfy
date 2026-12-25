@@ -273,6 +273,29 @@ export const OS_SETTINGS: ReadonlySet<string> = new Set(['sudo', 'su', 'doas', '
 export const OS_SETTINGS_SOME: ReadonlySet<string> = new Set(['defaults', 'schtasks', 'networksetup'])
 export const DEFAULTS_READS: ReadonlySet<string> = new Set(['read', 'read-type', 'domains', 'find', 'help'])
 const CHANGES_OWNER = new Set(['chmod', 'chown', 'chgrp'])
+// The wrappers that run a word of theirs, each with its options that take the next word as their value: those of the
+// guard (harness/hooks/guard.mjs, pastRunners), and macOS's `env -P <path>`. test/contract/guard-policy-parity.test.ts
+// compares what the two make of them.
+const RUNNERS: Readonly<Record<string, RegExp>> = {
+  env: /^(-u|-C|-P|--unset|--chdir)$/,
+  command: /^$/,
+  builtin: /^$/,
+  nohup: /^$/,
+  time: /^(-o|-f|--output|--format)$/,
+  exec: /^-a$/,
+  nice: /^(-n|--adjustment)$/,
+  xargs: /^(-[0oprtx]*[IJLnPsdEaRS]|--(max-args|max-procs|max-chars|delimiter|arg-file))$/,
+  timeout: /^(-s|-k|--signal|--kill-after)$/,
+  stdbuf: /^-[ioe]$/,
+  caffeinate: /^-[tw]$/,
+}
+// What downloads, and what runs a download it reads: the shells and interpreters of the guard (AREA_SHELLS,
+// INTERPRETERS_RUN), those with a version in the name (python3.12) and a few more.
+const FETCHES = new Set(['curl', 'wget'])
+const POSIX_SHELL = /^(sh|bash|zsh|dash|ksh|mksh|ash|fish)$/
+const POWERSHELL = /^(pwsh|powershell)$/
+const INTERPRETER = /^((node|nodejs|python|pythonw|ruby|perl|php|lua)[\d.]*|deno|bun|tsx|ts-node|py|osascript|rscript|tclsh)$/
+const runsInput = (name: string): boolean => POSIX_SHELL.test(name) || POWERSHELL.test(name) || name === 'cmd' || INTERPRETER.test(name)
 
 interface Prepared {
   roots: Roots
@@ -495,27 +518,102 @@ function programName(program: string): string {
   return base.toLowerCase().replace(/\.exe$/, '')
 }
 
+/** One program a command runs: itself, the one behind its wrapper, or one of the script it gives a shell. */
+interface ProgramRun {
+  name: string
+  args: readonly string[]
+  /** A wrapper (RUNNERS, `find -exec`) runs it: it may get more words than are written here. */
+  wrapped: boolean
+}
+
+/** `words` past the wrappers that run the next word, with their options and values, assignments and numbers (`nice -n 5`, `env -u X A=1`). */
+function pastRunners(words: readonly string[]): readonly string[] {
+  let rest = words
+  for (;;) {
+    const valued = RUNNERS[programName(rest[0] ?? '')]
+    if (valued === undefined) return rest
+    rest = rest.slice(1)
+    while (rest[0] !== undefined && (rest[0].startsWith('-') || /^[A-Za-z_][A-Za-z0-9_]*=/.test(rest[0]) || /^\d+(\.\d+)?[smhd]?$/.test(rest[0]))) rest = rest.slice(valued.test(rest[0]) ? 2 : 1)
+  }
+}
+
+/**
+ * The programs the command `words` runs. A word that is only an argument is none: `grep sudo docs`, `node
+ * scripts/security`. `parsed`: the parser read the script of sh, bash and zsh already, as actions of their own.
+ */
+function programRuns(words: readonly string[], parsed = false): ProgramRun[] {
+  const [program, ...args] = pastRunners(words)
+  if (program === undefined) return []
+  const name = programName(program)
+  const wrapped = args.length + 1 < words.length
+  const own = { name, args, wrapped }
+  if (name === 'find') {
+    const given = args.flatMap((word, n) => (/^-(exec|ok)(dir)?$/.test(word) ? [args.slice(n + 1)] : []))
+    return [own, ...given.flatMap((each) => programRuns(each)).map((run) => ({ ...run, wrapped: true }))]
+  }
+  if (parsed && !wrapped && SHELLS.has(name)) return [own]
+  return [own, ...scriptOf(name, args).flatMap((line) => programRuns(line))]
+}
+
+/** The commands of the script a shell gets with `-c`, PowerShell's `-Command` or `cmd /c`, each as its words. */
+function scriptOf(name: string, args: readonly string[]): string[][] {
+  if (name === 'cmd') {
+    const at = args.findIndex((word) => /^\/\/?[ck]$/i.test(word))
+    return at < 0 ? [] : commandLines(args.slice(at + 1))
+  }
+  if (POWERSHELL.test(name)) {
+    const at = args.findIndex((word) => word.length > 1 && '-command'.startsWith(word.toLowerCase()))
+    const file = args.findIndex((word) => /^-f(i(le?)?)?$/i.test(word))
+    // Without either option the words are a command, behind options whose values are not told apart: each may be one.
+    if (at < 0 && file < 0) return args.map((word) => [word])
+    return at < 0 || (file >= 0 && file < at) ? [] : commandLines(args.slice(at + 1))
+  }
+  if (!POSIX_SHELL.test(name)) return []
+  for (let i = 0; /^[-+]./.test(args[i] ?? '') && args[i] !== '--'; i++) {
+    if (/^-[A-Za-z]*c[A-Za-z]*$/.test(args[i] ?? '')) return commandLines(args.slice(i + 1, i + 2))
+    if (/^([-+][A-Za-z]*[oO]|--rcfile|--init-file)$/.test(args[i] ?? '')) i++
+  }
+  return []
+}
+
+/** The simple commands of a script given as `words`; one word is read as text, in which quotes keep a text whole. */
+function commandLines(words: readonly string[]): string[][] {
+  const tokens = words.length === 1 ? ((words[0] ?? '').match(/'[^']*'|"(?:[^"\\]|\\.)*"|[;&|\n()]+|[^\s;&|()'"]+/g) ?? []) : words
+  const lines: string[][] = [[]]
+  for (const token of tokens) {
+    if (/^[;&|\n()]+$/.test(token)) lines.push([])
+    else lines.at(-1)?.push(token.replace(/^(['"])(.*)\1$/s, '$2'))
+  }
+  return lines
+}
+
+/** Whether `run` changes the settings of the OS or of an app; behind a wrapper a program that also reads them counts as such whatever it does. */
+function changesSettings({ name, args, wrapped }: ProgramRun): boolean {
+  if (OS_SETTINGS.has(name)) return true
+  if (!OS_SETTINGS_SOME.has(name)) return false
+  const first = args[0] ?? ''
+  const reads = name === 'defaults' ? DEFAULTS_READS.has(first) : name === 'schtasks' ? /^[/-]query$/i.test(first) : /^-(list|get|print|help|version)/i.test(first)
+  return wrapped || !reads
+}
+
 function hardOfCommand(actions: ShellAction[], acts: Act[], prepared: Prepared): string | null {
   for (const act of acts) {
     for (const target of act.targets) if (target.placement.kind === 'hard') return target.placement.category
   }
-  // What was downloaded, read by a shell or by a program that may run it, directly or through a pipe.
+  const runs = actions.map((action) => programRuns([action.program, ...action.args], true))
+  // What was downloaded, read by a shell or an interpreter, directly or through a pipe; whatever else reads it is for the
+  // owner. A push downloads nothing.
   const carries = new Set<number>()
   for (const [n, action] of actions.entries()) {
     const from = action.stdinFrom
     const fed = from !== null && carries.has(from)
-    if (action.network || fed) carries.add(n)
-    if (fed && (SHELLS.has(programName(action.program)) || action.writes.includes(UNKNOWN))) return 'run-download'
+    if (fed || (action.network && action.git?.push === undefined) || runs[n]?.some((run) => FETCHES.has(run.name))) carries.add(n)
+    if (fed && runs[n]?.some((run) => runsInput(run.name))) return 'run-download'
   }
   for (const [n, action] of actions.entries()) {
     const act = acts[n] as Act
     const name = programName(action.program)
-    if (OS_SETTINGS.has(name)) return 'os-settings'
-    // A program outside the parser's table may run the next word (env, nohup, xargs, timeout…).
-    if (action.writes.includes(UNKNOWN) && action.args.some((word) => OS_SETTINGS.has(programName(word)) || OS_SETTINGS_SOME.has(programName(word)))) return 'os-settings'
-    if (name === 'defaults' && !DEFAULTS_READS.has(action.args[0] ?? '')) return 'os-settings'
-    if (name === 'schtasks' && !/^[/-]query$/i.test(action.args[0] ?? '')) return 'os-settings'
-    if (name === 'networksetup' && !/^-(list|get|print|help|version)/i.test(action.args[0] ?? '')) return 'os-settings'
+    if (runs[n]?.some(changesSettings)) return 'os-settings'
     if (CHANGES_OWNER.has(name) && changesOwnerOutside(action, prepared)) return 'chmod-outside'
     if (action.network && act.targets.some((target) => target.use === 'read' && target.marker === null && !isInside(target.placement))) return 'send-outside'
     const git = gitHard(action, prepared)
