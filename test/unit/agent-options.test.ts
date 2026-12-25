@@ -5,7 +5,7 @@
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import {
   ASKED_ALLOW_REASON,
   draftSessionOptions,
@@ -856,8 +856,10 @@ describe('toolUseHooks with a guard', () => {
     expect(agents).toEqual(['a1b2', null])
     // A Product Session's guard passes it on with its question.
     const questions: unknown[] = []
-    const guard = productGuard('/repo/docs/product', '/repo', 'linux', { list: null, closed: [], ask: (question) => (questions.push(question.agent), Promise.resolve('once' as const)) })
-    await guard('Write', { file_path: '/repo/src/a.ts' }, '/repo', { toolUseId: 't', agent: 'a1b2', signal: new AbortController().signal })
+    const repo = realpathSync(mkdtempSync(join(tmpdir(), 'worfy-guard-agent-')))
+    onTestFinished(() => removeTestTree(repo))
+    const guard = productGuard(join(repo, 'docs', 'product'), repo, process.platform, { list: null, closed: [], ask: (question) => (questions.push(question.agent), Promise.resolve('once' as const)) })
+    await guard('Write', { file_path: join(repo, 'src', 'a.ts') }, repo, { toolUseId: 't', agent: 'a1b2', signal: new AbortController().signal })
     expect(questions).toEqual(['a1b2'])
   })
 })
