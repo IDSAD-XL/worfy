@@ -34,6 +34,8 @@ const pad = (num: number): string => String(num).padStart(2, '0')
 const FULL: RunProfile = { name: 'alpha', mode: 'full', finish: 'pr-green-ci', pipeline: DEFAULT_PIPELINE, account: 'owner', accountReason: null, crossMachineGate: null, reason: null }
 
 const ticket = (num: number, state: TicketState, branch: string | null = null): TicketRef => ({ epic: EPIC, num, state, branch, statusAt: null })
+/** A Ticket whose Status line says when it was done, after its PR was merged: its path ends. */
+const ended = (num: number): TicketRef => ({ ...ticket(num, 'done'), statusAt: '2026-12-01T11:01Z' })
 const branchOf = (ref: TicketRef): string => ref.branch ?? `${ref.epic}/${pad(ref.num)}`
 
 /** A Ticket's PR: the Gate rejected its first head, a fix came as a new commit; merged when `merged`. */
@@ -211,6 +213,115 @@ describe('the summary of an Epic, read by the reader', () => {
     const calls = w.gh.length
     await w.reader.readEpic(PROJECT, EPIC)
     expect(w.gh.length).toBe(calls)
+  })
+
+  // worfy-polish 456: a path read while its Ticket was Queued said «no returns» until the app was started again.
+  it('reads again the Tickets that moved on since, and only them: one search and the runs of their branches', async () => {
+    const tickets = [...EPIC_28]
+    const w = world(tickets)
+    const returnsOf = (paths: Awaited<ReturnType<typeof w.reader.readEpic>>, name: string): number => {
+      const state = paths.find((item) => item.ticket === name)?.state
+      if (state?.state !== 'read') throw new Error(`${name} is not read: ${JSON.stringify(state)}`)
+      return state.path.returnCount
+    }
+    expect(returnsOf(await w.reader.readEpic(PROJECT, EPIC), 'ep/25')).toBe(0)
+    // Two of the Queued Tickets went through work while no window showed the Project.
+    tickets[24] = ticket(25, 'done')
+    tickets[25] = ticket(26, 'done')
+    w.gh.length = 0
+    const paths = await w.reader.readEpic(PROJECT, EPIC)
+    expect([returnsOf(paths, 'ep/25'), returnsOf(paths, 'ep/26')]).toEqual([1, 1])
+    expect(kinds(w.gh)).toEqual(['pr list search', 'run list branch', 'run list branch'])
+    expect(w.gh.slice(1).map((args) => args[args.indexOf('--branch') + 1])).toEqual(['ep/25', 'ep/26'])
+    w.gh.length = 0
+    await w.reader.readEpic(PROJECT, EPIC)
+    expect(w.gh).toEqual([])
+    // The same two again within the minute an answer of GitHub is kept: it is asked anew, for a read after the move.
+    tickets[24] = ticket(25, 'work')
+    tickets[25] = ticket(26, 'work')
+    await w.reader.readEpic(PROJECT, EPIC)
+    expect(kinds(w.gh)).toEqual(['pr list search', 'run list branch', 'run list branch'])
+  })
+
+  it('a Ticket that went to Done while the summary read keeps the path of its end, read by its popover meanwhile', async () => {
+    const tickets = [ticket(1, 'done'), ticket(2, 'done'), ticket(3, 'work')]
+    let once = true
+    const w: World = world(tickets, {
+      // While the runs of Ticket 01 are read, 03 goes to Done and its popover reads it.
+      hook: async (args) => {
+        if (!once || !args.includes('--branch')) return
+        once = false
+        tickets[2] = ended(3)
+        await w.reader.read(PROJECT, tickets[2])
+      },
+    })
+    const told: string[] = []
+    w.reader.subscribe((_project, name, state) => void (state.state === 'read' && told.push(`${name} ${state.path.done}`)))
+    const paths = await w.reader.readEpic(PROJECT, EPIC)
+    expect(told.filter((line) => line.startsWith('ep/03'))).toEqual(['ep/03 true'])
+    expect(paths[2]!.state).toMatchObject({ state: 'read', path: { done: true } })
+  })
+
+  it('a Ticket that moved while the summary read, and was read by nobody, is read by its own branch, not against the search before the move', async () => {
+    const tickets = [ticket(1, 'done'), ticket(2, 'open')]
+    let once = true
+    const w: World = world(tickets, {
+      hook: async (args) => {
+        if (!once || !args.includes('--branch')) return
+        once = false
+        tickets[1] = ended(2)
+      },
+    })
+    const two = (await w.reader.readEpic(PROJECT, EPIC))[1]!.state
+    expect(two).toMatchObject({ state: 'read', path: { done: true, returnCount: 1 } })
+    expect(kinds(w.gh)).toEqual(['pr list search', 'run list branch', 'pr list head', 'run list branch'])
+  })
+
+  it('a Ticket that moved again while the summary waited for its read is read by its own branch', async () => {
+    const tickets = [ticket(1, 'done'), ticket(2, 'open')]
+    let release = (): void => undefined
+    const hold = new Promise<void>((resolve) => (release = resolve))
+    let held = false
+    const w = world(tickets, {
+      // Only the first read of Ticket 02 waits.
+      hook: async (args) => {
+        if (held || !args.includes('--head')) return
+        held = true
+        await hold
+      },
+    })
+    const told: string[] = []
+    w.reader.subscribe((_project, name) => void told.push(name))
+    const before = w.reader.read(PROJECT, tickets[1]!)
+    while (!held) await new Promise((resolve) => setTimeout(resolve, 0))
+    tickets[1] = ticket(2, 'work')
+    const summary = w.reader.readEpic(PROJECT, EPIC)
+    while (!told.includes('ep/01')) await new Promise((resolve) => setTimeout(resolve, 0))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    // The search saw its PR open; it is merged and the Ticket done while the summary waits.
+    tickets[1] = ended(2)
+    release()
+    await before
+    expect((await summary)[1]!.state).toMatchObject({ state: 'read', path: { done: true } })
+    expect(kinds(w.gh).filter((kind) => kind.startsWith('pr'))).toEqual(['pr list head', 'pr list search', 'pr list head'])
+  })
+
+  it('a Ticket being read as it stood before its move is among the branches of the search', async () => {
+    const tickets = [ticket(1, 'done'), ticket(2, 'open')]
+    let release = (): void => undefined
+    let hold: Promise<void> | undefined = new Promise<void>((resolve) => (release = resolve))
+    const w = world(tickets, { hook: async () => hold })
+    const before = w.reader.read(PROJECT, tickets[1]!)
+    while (w.gh.length === 0) await new Promise((resolve) => setTimeout(resolve, 0))
+    tickets[1] = ended(2)
+    const summary = w.reader.readEpic(PROJECT, EPIC)
+    while (w.gh.length === 1) await new Promise((resolve) => setTimeout(resolve, 0))
+    release()
+    hold = undefined
+    await before
+    expect((await summary)[1]!.state).toMatchObject({ state: 'read', path: { done: true, returnCount: 1 } })
+    // The read before the move, then one search for both: no lookup of the branch of its own.
+    expect(kinds(w.gh).filter((kind) => kind.startsWith('pr'))).toEqual(['pr list head', 'pr list search'])
   })
 
   it('a full page of the search may have left PRs out: each branch is looked up on its own, still within 84', async () => {

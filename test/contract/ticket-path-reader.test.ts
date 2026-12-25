@@ -375,6 +375,131 @@ describe('the history of the Status line', () => {
   })
 })
 
+// worfy-polish 456: nobody polls a Project no window shows, so a kept path is held against the workflow model.
+describe('a Ticket that moved on since its path was read', () => {
+  it('read while Queued, then done with no poll in between: the next request reads its life, once', async () => {
+    const tickets = [ticket(4, 'open')]
+    const w = world(tickets)
+    expect(readPath(await w.reader.read(PROJECT, ticket(4, 'open'))).done).toBe(false)
+
+    tickets[0] = ticket(4, 'done')
+    expect(w.reader.get(PROJECT, ticket(4, 'done'))).toEqual({ state: 'reading' })
+    const path = readPath(await w.reader.read(PROJECT, ticket(4, 'done')))
+    expect(path.done).toBe(true)
+    expect(path.returns.map((item) => item.label)).toContain('Gate REJECTED')
+    const calls = [w.gh.length, w.git.length]
+    expect(w.reader.get(PROJECT, ticket(4, 'done')).state).toBe('read')
+    await w.reader.read(PROJECT, ticket(4, 'done'))
+    expect([w.gh.length, w.git.length]).toEqual(calls)
+  })
+
+  it('claimed again: the same state with a new time of its Status line is another life', async () => {
+    const w = world([ticket(4, 'done')])
+    await w.reader.read(PROJECT, ticket(4, 'done', '2026-12-01'))
+    const calls = w.gh.length
+    await w.reader.read(PROJECT, ticket(4, 'done', '2026-12-01'))
+    expect(w.gh).toHaveLength(calls)
+    await w.reader.read(PROJECT, ticket(4, 'done', '2026-12-02'))
+    expect(w.gh).toHaveLength(calls + GH_CALLS_PER_TICKET)
+  })
+
+  it('moved while its read goes on: the read of the old state ends first, then one of the new', async () => {
+    let release = (): void => undefined
+    let hold: Promise<void> | undefined = new Promise<void>((resolve) => (release = resolve))
+    const tickets = [ticket(4, 'open')]
+    let most = 0
+    let now = 0
+    const w = world(tickets, {
+      hold: async () => {
+        now += 1
+        most = Math.max(most, now)
+        await hold
+        now -= 1
+      },
+    })
+    const first = w.reader.read(PROJECT, ticket(4, 'open'))
+    await vi.waitFor(() => expect(w.gh).toHaveLength(1))
+    // Asked by two at once: one read of the new state for both.
+    expect(w.reader.get(PROJECT, ticket(4, 'done'))).toEqual({ state: 'reading' })
+    const second = w.reader.read(PROJECT, ticket(4, 'done'))
+    release()
+    hold = undefined
+    tickets[0] = ticket(4, 'done')
+    await first
+    expect(readPath(await second).done).toBe(true)
+    expect(w.reader.get(PROJECT, ticket(4, 'done')).state).toBe('read')
+    expect(most).toBe(1)
+    expect(w.gh.filter((args) => args[0] === 'pr')).toHaveLength(2)
+  })
+
+  it('while a read goes on, `get` gives the kept path to the Ticket it is of, and «reading» to one that moved', async () => {
+    let release = (): void => undefined
+    let hold: Promise<void> | undefined
+    const tickets = [ticket(4, 'work')]
+    const w = world(tickets, { hold: () => hold })
+    const stop = w.reader.watch(PROJECT)
+    await vi.waitFor(() => expect(w.reader.polling()).toBe(false))
+    const kept = w.reader.get(PROJECT, ticket(4, 'work'))
+    expect(kept.state).toBe('read')
+    // The poll reads it again at the same standing: the path stays on screen.
+    hold = new Promise<void>((resolve) => (release = resolve))
+    w.later(POLL_INTERVAL_MS)
+    const polled = w.timer.tick?.()
+    await vi.waitFor(() => expect(w.gh).toHaveLength(3))
+    expect(w.reader.get(PROJECT, ticket(4, 'work'))).toBe(kept)
+    release()
+    await polled
+    stop()
+    // It moved, and its new life is being read: the old path is not given for it, however often it is asked.
+    hold = new Promise<void>((resolve) => (release = resolve))
+    tickets[0] = ticket(4, 'done')
+    expect(w.reader.get(PROJECT, ticket(4, 'done'))).toEqual({ state: 'reading' })
+    await vi.waitFor(() => expect(w.gh).toHaveLength(5))
+    expect(w.reader.get(PROJECT, ticket(4, 'done'))).toEqual({ state: 'reading' })
+    release()
+    await vi.waitFor(() => expect(w.reader.get(PROJECT, ticket(4, 'done')).state).toBe('read'))
+  })
+
+  it('a read that waited its turn asks the model where the Ticket stands now, not where it stood before the wait', async () => {
+    let release = (): void => undefined
+    let hold: Promise<void> | undefined = new Promise<void>((resolve) => (release = resolve))
+    const tickets = [ticket(4, 'open')]
+    const w = world(tickets, { hold: () => hold })
+    const told: boolean[] = []
+    w.reader.subscribe((_project, _ticket, state) => void (state.state === 'read' && told.push(state.path.done)))
+    const first = w.reader.read(PROJECT, ticket(4, 'open'))
+    await vi.waitFor(() => expect(w.gh).toHaveLength(1))
+    const claimed = w.reader.read(PROJECT, ticket(4, 'work'))
+    tickets[0] = ticket(4, 'done')
+    release()
+    hold = undefined
+    await first
+    expect(readPath(await claimed).done).toBe(true)
+    expect(told).toEqual([false, true])
+    // Kept as the path of a Ticket in Done: the next request finds it.
+    expect(w.reader.get(PROJECT, ticket(4, 'done')).state).toBe('read')
+  })
+
+  it('the poll does not put the path of a Ticket in work in the place of its end, read while the poll went on', async () => {
+    let release = (): void => undefined
+    let hold: Promise<void> | undefined = new Promise<void>((resolve) => (release = resolve))
+    const tickets = [ticket(2, 'work'), ticket(3, 'work')]
+    const w = world(tickets, { hold: () => hold })
+    const told: string[] = []
+    w.reader.subscribe((_project, name, state) => void (state.state === 'read' && told.push(`${name} ${state.path.done}`)))
+    const stop = w.reader.watch(PROJECT)
+    await vi.waitFor(() => expect(w.gh).toHaveLength(1))
+    // Ticket 02 is being read, and only it waits; 03 goes to Done, and a popover reads its end.
+    hold = undefined
+    tickets[1] = ticket(3, 'done')
+    await w.reader.read(PROJECT, ticket(3, 'done'))
+    release()
+    await vi.waitFor(() => expect(w.reader.polling()).toBe(false))
+    stop()
+    expect(told.filter((line) => line.startsWith('ep/03'))).toEqual(['ep/03 true'])
+  })
+})
+
 describe('the poll', () => {
   it('reads only the Tickets in work, every 5 minutes; a Ticket in Done or Queued is read only when asked', async () => {
     const tickets = [ticket(1, 'open'), ticket(2, 'work'), ticket(3, 'blocked'), ticket(4, 'done')]

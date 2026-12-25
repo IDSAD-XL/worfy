@@ -3,7 +3,8 @@
 // user did on it — the span selected, the rows open, the stretch of time on screen. Main keeps sending what
 // changed of the open Run while it goes on (`runs.patched`, or the whole view as `runs.changed`; decision 07,
 // worfy-perf ticket 10): a change of a view this screen does not have opens the Run again. The screen lets it go
-// (`runs.close`) when it shows another one or the window leaves the view. The ledger of the Run on screen
+// (`runs.close`) when it shows another one or the window leaves the view, and takes it again when the window comes back
+// to the view (returnToRunHistory). The ledger of the Run on screen
 // (`ledger.read`, Epic worfy-limits-ledger ticket 08) is read once its timeline is there, and again when the Run
 // stops on screen: its Journal's `actual` comes with the stop.
 import { create } from 'zustand'
@@ -64,6 +65,8 @@ let subscribed = false
  * that is no longer there, and opens nothing.
  */
 let shown = 0
+/** The window left the view and nothing was opened on the screen since: coming back takes up what it shows. */
+let left = false
 /** Bumped by every ledger read and by every change of the Run on screen: an older answer is not taken. */
 let limitsAsked = 0
 
@@ -189,11 +192,48 @@ async function openRun(projectId: string, run: string): Promise<void> {
 }
 
 /**
+ * Takes up the Run whose timeline is on screen again: main let it go when the window left. The answer takes the place of
+ * the timeline as a change of it does, so the span selected, the rows open and the stretch of time stay.
+ */
+async function followAgain(view: RunView): Promise<void> {
+  ensureSubscribed()
+  const mine = { projectId: view.projectId, run: view.run }
+  held = mine
+  missed = -1
+  const result = await invoke('runs.open', { ...mine, patches: true })
+  // Left again, or another Run chosen, while main computed this one (openRun).
+  if (held !== mine) return
+  if (!result.ok) {
+    held = null
+    useRunHistory.setState((state) => (state.view?.run === view.run ? { view: { ...state.view, error: result.error } } : {}))
+    return
+  }
+  // A change that came before this answer has asked for the whole view already (onPatched): a timeline is on screen.
+  onChanged(result.value)
+}
+
+/**
+ * The window is back on the view with nothing newly opened on it — «← Run history» of a Sequence, Esc out of a story
+ * (session/navigation.ts): the Run on screen is followed again, and a list or a timeline that had not come before the
+ * window left is asked for again.
+ */
+export async function returnToRunHistory(): Promise<void> {
+  if (!left) return
+  left = false
+  const { projectId, epic, runs, run, view } = useRunHistory.getState()
+  if (projectId === null) return
+  if (run === null || runs === undefined || runs.length === 0) await showRuns(projectId, run ?? undefined, epic ?? undefined)
+  else if (view?.run === run) await followAgain(view)
+  else await openRun(projectId, run)
+}
+
+/**
  * Shows the Runs of a Project on the screen: `run` when given, else the newest one; with `epic`, only
  * that Epic's Runs are in the list (decision 06, Q2). Answers once the timeline is there or has failed.
  */
 export async function showRuns(projectId: string, run?: string, epic?: string): Promise<void> {
   letGo()
+  left = false
   shown += 1
   limitsAsked += 1
   const asked = shown
@@ -223,9 +263,10 @@ export async function chooseRun(run: string): Promise<void> {
 
 /**
  * The window left the view: main stops sending this Run's timeline, and a list or a timeline main
- * answers later opens nothing. What is on screen stays.
+ * answers later opens nothing. What is on screen stays, for returnToRunHistory.
  */
 export function leaveRunHistory(): void {
+  left = true
   shown += 1
   letGo()
 }
@@ -356,6 +397,7 @@ export function resetRunHistory(): void {
   held = null
   missed = -1
   reopening = false
+  left = false
   shown += 1
   limitsAsked += 1
   // A test gives each case a bridge of its own: the next open subscribes to it.
