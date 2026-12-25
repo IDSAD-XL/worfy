@@ -504,6 +504,36 @@ describe('access on', () => {
     expect(change?.payload).toMatchObject({ projectId: PROJECT, op: { op: 'create' } })
   })
 
+  it('a Layout B cannot write is told to B\'s windows, not to A, which gets the change itself (worfy-polish ticket 464)', async () => {
+    setAccess('all')
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const sent: string[] = []
+    const reader = { id: 'test:window', isDestroyed: () => false, once: () => undefined, send: (channel: string) => sent.push(channel) }
+    addClient(reader)
+    const file = layoutStore().file(PROJECT)
+    try {
+      // In memory before the folder takes the file's place.
+      layoutStore().get(PROJECT)
+      layoutStore().flush(PROJECT)
+      removeTestTree(file)
+      mkdirSync(file)
+      writeFileSync(join(file, 'in-the-way'), '')
+      expect(await callB('layout.apply', { projectId: PROJECT, op: note('not-written') })).toMatchObject({ ok: true })
+      expect(layoutStore().flush(PROJECT)).not.toBeNull()
+      expect(sent).toContain(`${IPC_CHANNEL_PREFIX}layout.saving`)
+      // An event after it has arrived, so it would have too.
+      expect(await callB('layout.apply', { projectId: PROJECT, op: { op: 'remove', id: 'not-written' } })).toMatchObject({ ok: true })
+      await until(() => channelsReceived().filter((channel) => channel === 'layout.changed').length === 2)
+      expect(channelsReceived()).not.toContain('layout.saving')
+      expect(await callB('layout.unsaved')).toEqual(notOpen('layout.unsaved'))
+    } finally {
+      removeTestTree(file)
+      layoutStore().flush(PROJECT)
+      reader.isDestroyed = () => true
+      logged.mockRestore()
+    }
+  })
+
   it('the connection joins B\'s clients as "link:<A>/<n>" when access goes on, leaves when it goes off, and comes back under a new id', async () => {
     setAccess('all')
     const first = linkClientsOfB()

@@ -622,12 +622,22 @@ holds worfy up. Removing the Project from the list does not end its pause.
   machine, or one shared read-only, shows the form without Save: a Profile is written only on its own machine.
 - "Process gate queue" is there only when the Project's role in the cross-machine Gate queue is `serve`. It sends the template
   to the Orchestrator of the Project.
-- "Remove from list" acts at once, without a question. The Project leaves the list. If it was the active one, the first of
+- "Remove from list" acts at once, without a question, unless the Project's [Canvas](canvas.md) has changes that cannot be
+  written to the disk (the next item). The Project leaves the list. If it was the active one, the first of
   the rest becomes active, or none. Its data folder stays, so a Project added again finds its settings there. Its Orchestrator closes, and
   so do the shells of its [Terminals](terminal.md). Its other Sessions stay open and are masked on by the settings it had
   last ([Masking](masking.md)). The repository and the Harness Profile are not touched, so the Project's
   paths stay in the gate registry: connecting the same folder again, alone or as one repository of a folder above several,
   is refused with "already in the gate registry".
+- While the Canvas cannot be written, "Remove from list" and "Remove project…" are refused with the reason, and the Project
+  stays in the list. "Remove project…" asks for the write before anything closes and again right before
+  `project-connect --remove`. A dialog, or the one of "Remove project…", then offers "Remove and lose the changes" and names
+  the loss: everything changed on the Canvas since the last save. The Project added again opens with the Canvas as it was
+  last saved. The dialog of "Remove project…" has "Try again" too. A change made while `project-connect` runs, which cannot be
+  written either, leaves the Project in the list without its Profile, and "Remove from list" takes it out.
+- When worfy cannot write its list of Projects either, as on a disk that refuses every file, no removal goes through, not even
+  with the loss of the Canvas. The refusal gives the reason without a path, and the Project and its Canvas stay as they
+  are. "Remove project…" finds this out last, so the reason says that the Harness removed the Profile already.
 - "Remove project…" is there only on the rows of this Machine. It also takes the Project out of this Machine's Harness, so
   its folders can be connected again. A dialog asks first. It lists what goes: the Profile and its folder, the gate registry
   entries with their paths, the agents' marks in `runs/<profile>/`, the qmd collections the Profile names (one that another
@@ -752,7 +762,8 @@ it is refused.
   `src/renderer/projects/ProjectAccount.tsx`: the account step of "Add project" and the field of Project settings.
 - `src/main/projects/remove.ts`: "Remove project…", its preview, the checks before it and the order of its steps;
   `src/main/projects/missing-folder.ts`: the Profile of a folder that is not there, by its path in the gate registry;
-  `src/renderer/projects/RemoveProject.tsx`: its dialog.
+  `src/renderer/projects/RemoveProject.tsx`: its dialog; `src/renderer/projects/RemoveUnsaved.tsx`: the question of
+  "Remove from list" while the Canvas cannot be written.
 - `src/main/agent/app-orchestrators.ts`: follows `onChange` and the holds, and closes the Orchestrator of a removed Project.
 - `src/renderer/projects/useProjects.ts`: the renderer's copy, `openProject` as the one way to open a Project, `groupProjects`
   for the Machines, and `useReadOnly`.

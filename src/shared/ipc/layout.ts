@@ -73,6 +73,26 @@ export type LayoutChangeEvent = z.output<typeof layoutChangeSchema>
 /** Sent to every window after any change of any Project's Layout, whoever made it. */
 export const layoutChanged = eventChannel('layout.changed', layoutChangeSchema, 'project', 'read')
 
+/** A Project of this Machine whose Layout could not be written, with its name and the reason in words, without a path. */
+const layoutUnsavedSchema = z.object({ projectId, name: z.string(), reason: z.string().min(1) })
+export type LayoutUnsaved = z.output<typeof layoutUnsavedSchema>
+
+/**
+ * How the saving of a Layout goes (worfy-polish ticket 464; src/main/layout/store.ts, onSaving): it failed, it succeeded
+ * after a failure, or the Project left the list with what was not written. The windows show it as one toast per Project
+ * (src/renderer/canvas/not-saved-toast.ts). `local`: a window of a Linked machine does not hear of the disk here.
+ */
+export const layoutSavingSchema = z.discriminatedUnion('state', [
+  layoutUnsavedSchema.extend({ state: z.literal('failed') }),
+  z.object({ state: z.literal('saved'), projectId, name: z.string() }),
+  z.object({ state: z.literal('dropped'), projectId }),
+])
+export type LayoutSavingEvent = z.output<typeof layoutSavingSchema>
+export const layoutSaving = eventChannel('layout.saving', layoutSavingSchema, 'local')
+
+/** The Layouts not written now, for a window that opened after `layout.saving` said so. */
+export const layoutUnsaved = invokeChannel('layout.unsaved', z.void(), z.array(layoutUnsavedSchema), 'local')
+
 declare module './channels' {
   interface IpcContract {
     'layout.get': typeof layoutGet
@@ -82,5 +102,7 @@ declare module './channels' {
     'layout.recentBatches': typeof layoutRecentBatches
     'layout.archived': typeof layoutArchived
     'layout.changed': typeof layoutChanged
+    'layout.saving': typeof layoutSaving
+    'layout.unsaved': typeof layoutUnsaved
   }
 }
