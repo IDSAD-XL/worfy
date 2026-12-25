@@ -813,6 +813,30 @@ describe('the failures in a row as Settings read them (worfy-assistant ticket 15
   })
 })
 
+it('a check taken off and put back while its run goes on (its duty turned off and on) waits for that run: no second one beside it (worfy-polish 446)', async () => {
+  vi.setSystemTime(utc(2026, 11, 25, 8, 0))
+  choose({ checks: { slack: { enabled: true, sleepOutsideWorkHours: false } } })
+  const checks = scheduler()
+  const ends: (() => void)[] = []
+  const run = (): Promise<void> => new Promise((resolve) => void ends.push(resolve))
+  const remove = checks.register('slack', run)
+  checks.start()
+  expect(ends).toHaveLength(1)
+  remove()
+  checks.register('slack', run)
+  expect(checks.running('slack')).toBe(true)
+  expect(checks.whyNotNow('slack')).toBe('running')
+  expect(checks.runNow('slack')).toBe(false)
+  // Not by its time either.
+  await vi.advanceTimersByTimeAsync(9 * MINUTE)
+  expect(ends).toHaveLength(1)
+  ends[0]?.()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(checks.running('slack')).toBe(false)
+  expect(checks.runNow('slack')).toBe(true)
+  expect(ends).toHaveLength(2)
+})
+
 describe('a paid check asks the Limits first (worfy-polish 446)', () => {
   const START = utc(2026, 11, 25, 8, 0)
   const ALWAYS = { enabled: true, sleepOutsideWorkHours: false }
@@ -898,6 +922,21 @@ describe('a paid check asks the Limits first (worfy-polish 446)', () => {
     ends = 'broken'
     await vi.advanceTimersByTimeAsync(2 * HOUR)
     expect(checks.failures('slack')).toBe(1)
+    vi.restoreAllMocks()
+  })
+
+  it('a broken connector is a failure while the Limits hold only the automatic calls: the person asked for that one', async () => {
+    until = START + 5 * HOUR
+    holds = 'automatic'
+    choose({ checks: { slack: ALWAYS } })
+    const checks = scheduler({ limits })
+    checks.register('slack', () => Promise.reject(new CheckFailure('no answer', 'the call gave no answer')))
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    checks.start()
+    expect(checks.runNow('slack')).toBe(true)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(checks.failures('slack')).toBe(1)
+    expect(checks.failureReason('slack')).toBe('the call gave no answer')
     vi.restoreAllMocks()
   })
 

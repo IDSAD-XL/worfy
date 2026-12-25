@@ -4,9 +4,10 @@
 // private skills in the same wiring (worfy-polish ticket 369): their names for an Accept, their folder for a run, both
 // read by the Project's own folder; the Profile folder is a stand-in. And the reviews a run of the app starts (worfy-polish
 // ticket 372): gh is a stand-in that notes the token it was called with. And that the scheduler hears of a quit from the
-// registry of the app's Sessions (worfy-polish ticket 403).
+// registry of the app's Sessions (worfy-polish ticket 403), that a start removes what old runs left in schedule-tmp, and that
+// a run asks that registry who works in its folder (worfy-polish ticket 446).
 import { execFileSync } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -51,6 +52,8 @@ vi.mock('../../src/main/schedules/run', async (original) => ({
 
 const { acceptProject, appScheduledRuns, placeOfProject, runScheduleNow, startSchedules } = await import('../../src/main/schedules/app')
 const { sharedRegistry } = await import('../../src/main/agent/app-registry')
+const { scheduleTempsDir } = await import('../../src/main/schedules/approval')
+const { dataRoot } = await import('../../src/main/storage/paths')
 
 // The app keeps the gh it found first for as long as it runs, so the stand-in has one folder for the whole file.
 const ghFolder = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-372-gh-')))
@@ -144,6 +147,39 @@ it("a review a run of the app starts is read on GitHub as the Project's account,
 it('a Project this Machine does not list has no place', async () => {
   expect(await acceptProject('elsewhere-0001')).toBeUndefined()
   await expect(placeOfProject('elsewhere-0001')).rejects.toThrow('Project not found')
+})
+
+/** The folder for temporary files of a run of the app, in worfy's data folder of the test. */
+const leftTemp = (run: string): string => {
+  const folder = join(scheduleTempsDir(dataRoot()), run)
+  mkdirSync(folder, { recursive: true })
+  writeFileSync(join(folder, 'draft'), 'x')
+  return folder
+}
+
+it("the start of the Schedules removes the temporary files old runs left in worfy's data folder (worfy-polish 446)", async () => {
+  const left = leftTemp('3f2b8c1e-5a7d-4e90-8b1c-2d4f6a8c0e12')
+  const stop = startSchedules({ on: () => undefined })
+  try {
+    await vi.waitFor(() => expect(existsSync(left)).toBe(false))
+  } finally {
+    stop()
+  }
+})
+
+it("a run of the app removes its temporary files there, and asks the app's registry whether a live Session works in its folder (worfy-polish 446)", async () => {
+  appScheduledRuns()
+  const run = '9c0e7a44-1b2d-4c3e-9f5a-6b7c8d9e0f10'
+  const left = leftTemp(run)
+  await world.deps!.removeTemp(run)
+  expect(existsSync(left)).toBe(false)
+  const worktree = join(world.root, 'shop', '.claude', 'worktrees', 'schedule-x')
+  const live = vi.spyOn(sharedRegistry(), 'list').mockReturnValue([{ sessionId: 's', cwd: worktree } as never])
+  try {
+    expect([world.deps!.sessionLiveIn(worktree), world.deps!.sessionLiveIn(join(world.root, 'shop'))]).toEqual([true, false])
+  } finally {
+    live.mockRestore()
+  }
 })
 
 it('the scheduler of the app takes nothing once the registry of its Sessions departs: Run now says worfy quits (worfy-polish 403)', async () => {

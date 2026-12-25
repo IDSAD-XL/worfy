@@ -170,6 +170,8 @@ function startScheduler(schedulerStore = storeFor(), restart?: ScheduleScheduler
       removeIfClean: () => Promise.resolve(true),
     },
     worktreeInUse: () => useGate,
+    sessionLiveIn: () => false,
+    removeTemp: () => Promise.resolve(),
     approval: () => Promise.resolve(approvalStub()),
     startSession: async () => {
       if (startGate !== null) await startGate

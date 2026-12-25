@@ -207,6 +207,8 @@ function harness(over: Partial<ScheduledRunDeps> & { schedule?: Partial<Schedule
       },
     },
     worktreeInUse: () => Promise.resolve(null),
+    sessionLiveIn: () => false,
+    removeTemp: () => Promise.resolve(),
     approval: () => Promise.resolve(approval),
     startSession: (start) => {
       starts.push(start)

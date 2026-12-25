@@ -7,7 +7,7 @@ import { readJsonFile, writeJsonFile } from '../../storage/json-file'
 import { MAX_TIMER_MS, type PowerEvents } from '../schedule/scheduler'
 import { wakeStateSchema, type AssistantWake, type WakeDecision, type WakePlanner, type WakeStore } from './planner'
 
-/** How long the loop waits after a look that failed (the planner's file could not be written) before the next one. */
+/** How long the loop waits after a look that failed (the planner's file could not be written, a source could not be read) before the next one. */
 export const LOOK_AFTER_ERROR_MS = 60_000
 
 /** The planner's file under WORFY_DATA_DIR. */
@@ -64,7 +64,8 @@ export interface WakeLoop {
 
 /**
  * Runs the planner: one look now, one after each change (a burst of changes gives one look), and one when the clock
- * makes a wake due — the timer waits at most MAX_TIMER_MS, so a sleep of the Mac or a change of the clock is caught.
+ * makes a wake due — the timer waits at most MAX_TIMER_MS, so a sleep of the Mac or a change of the clock is caught. A look
+ * that fails, in any part, leaves a timer too: without one the Assistant would sleep until the next change.
  */
 export function runWakeLoop(options: WakeLoopOptions): WakeLoop {
   const setTimer = options.setTimer ?? ((run, ms) => setTimeout(run, ms))
@@ -84,12 +85,22 @@ export function runWakeLoop(options: WakeLoopOptions): WakeLoop {
     }
     return decision
   }
+  /** How long until the clock alone may make a wake due. */
+  const untilNext = (failed: boolean): number => {
+    try {
+      const next = options.planner.nextCheckAt()
+      return next === null ? MAX_TIMER_MS : Math.min(Math.max(next - options.now(), 0), MAX_TIMER_MS)
+    } catch (error) {
+      // The look failed for the same cause as a rule, and said so.
+      if (!failed) log('[assistant] when the next wake may be due could not be told', error)
+      return LOOK_AFTER_ERROR_MS
+    }
+  }
   const plan = (failed = false): void => {
     if (timer !== undefined) clearTimer(timer)
     timer = undefined
     if (stopped) return
-    const next = options.planner.nextCheckAt()
-    const wait = next === null ? MAX_TIMER_MS : Math.min(Math.max(next - options.now(), 0), MAX_TIMER_MS)
+    const wait = untilNext(failed)
     // A wake that is due stays due when its look fails: without the pause the timer would spin at 0 ms.
     timer = setTimer(look, failed ? Math.max(wait, LOOK_AFTER_ERROR_MS) : wait)
   }

@@ -615,6 +615,27 @@ describe('an item the user put out of sight wakes nothing (worfy-polish 446)', (
     expect(wake.userMessage().items).toEqual([])
   })
 
+  it('an item the closed list did not help with, hidden while an urgent wake goes for another, wakes at once when it is back in sight', () => {
+    clock = wed(10)
+    const wake = planner()
+    wake.evaluate()
+    const stalled = arrive({ state: 'seen' })
+    const over = arrive({ state: 'seen' })
+    hidden = new Set([stalled.id, over.id])
+    expect(wake.escalate(stalled.id)).toBeNull()
+    expect(wake.escalate(over.id)).toBeNull()
+    over.state = 'closed'
+    runStopped()
+    expect(wake.evaluate()).toMatchObject({ reason: 'urgent' })
+    hidden = new Set()
+    // The closed one is forgotten, as before: opened anew, it waits as any other.
+    over.state = 'seen'
+    const back = wake.evaluate()
+    expect(back).toMatchObject({ type: 'wake', reason: 'urgent' })
+    expect(back?.type === 'wake' && back.items.map((item) => item.id)).toEqual([stalled.id])
+    expect(wake.evaluate()).toBeNull()
+  })
+
   it('back in sight, it goes with the next batch, and what was handed over before does not go twice', () => {
     clock = wed(10)
     const wake = planner()

@@ -481,7 +481,7 @@ connectors, starting Claude Code, reading the context of the call, recording the
 its interval, then four times, and so on up to a day (Slack: 20 minutes, 40, 80…; Jira: 2 hours, 4…). A success ends the count, and so does
 turning the check off and on or changing its interval; a restart of worfy keeps it. Check now does not start a check
 while the Assistant is off, the check or its duty is off (with the check off the button is disabled), the Limits refuse the
-call, or it is running already; a toast names the reason.
+call, or it is running already, also when its duty was turned off and on meanwhile; a toast names the reason.
 
 **The Limits.** A check of Slack or Jira asks the Limits before it starts, as an automatic wake does: it waits while they
 refuse work, the 5-hour window is used above 80 % or a window warns. A check that waits is no failure: it goes when the hold
@@ -538,7 +538,8 @@ Main tests: `test/unit/assistant-check-scheduler.test.ts`, `test/unit/assistant-
 
 An item goes to the Assistant once; a new event in it makes it wait again. Items the user has seen, snoozed or dismissed
 do not wake it, nor do items hidden from the user, urgent or not: those of a duty that is off, paused or narrowed to other
-Projects, and those a dislike hides. Shown again, they wait as any other. An item that belongs to no duty wakes it as before. A message of Slack or Jira marked urgent is urgent in the list and in the notifications, but it waits
+Projects, and those a dislike hides. Shown again, they wait as any other, and an urgent one wakes it at once. While the settings of a
+Project cannot be read, the items of its own rules wait; they go within an hour after worfy can read them. An item that belongs to no duty wakes it as before. A message of Slack or Jira marked urgent is urgent in the list and in the notifications, but it waits
 for the batch.
 
 **The checks before a wake.** Before each wake that is not the user's message, worfy asks the Limits and the daily

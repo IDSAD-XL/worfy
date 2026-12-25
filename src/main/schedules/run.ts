@@ -831,11 +831,11 @@ export interface ScheduledRunDeps {
   worktreeInUse(schedule: Schedule, line: ScheduledRun): Promise<string | null>
   /**
    * Whether a live Session of this worfy works in the folder: one a person forked from the run's has the run's folder, and
-   * the worktree stays under it (worfy-polish ticket 446). Absent: none does.
+   * the worktree stays under it (worfy-polish ticket 446).
    */
-  sessionLiveIn?(path: string): boolean
-  /** Removes the folder for temporary files of a run that ends without a policy of its own (removeScheduleTemp). Absent: it stays. */
-  removeTemp?(run: string): Promise<void>
+  sessionLiveIn(path: string): boolean
+  /** Removes the folder for temporary files of a run that ends without a policy of its own (removeScheduleTemp). */
+  removeTemp(run: string): Promise<void>
   /**
    * Opens the policy's side of the run (openScheduleApproval); rejects when it cannot. `repositories`: those of a run
    * over several, whose folder `worktree` then is. `baseBranch`: the branch of the Profile the run started from.
@@ -1082,7 +1082,7 @@ export class ScheduledRuns {
   private async interrupted(schedule: Schedule, project: RunProject | null, line: ScheduledRun, opened: RunReviews | null = null): Promise<ScheduledRun> {
     const reviews = opened ?? this.leftReviews(schedule, project, line)
     // The quit left it for the run to go on with.
-    await this.deps.removeTemp?.(line.id).catch((error: unknown) => this.log(`[schedules] ${schedule.id}: the folder for temporary files of run ${line.id} was not removed`, error))
+    await this.deps.removeTemp(line.id).catch((error: unknown) => this.log(`[schedules] ${schedule.id}: the folder for temporary files of run ${line.id} was not removed`, error))
     const ended: ScheduledRun = { ...(await this.endReviews(line, reviews, 'stopped')), endedAt: this.deps.now(), outcome: { kind: 'interrupted' } }
     this.closeItem(schedule, line.id)
     this.settle(schedule, ended, () => this.alert(schedule, project, { kind: 'interrupted' }, line.sessionId, ended.id, undefined, draftsLeft(ended.reviews)))
@@ -1417,7 +1417,7 @@ export class ScheduledRuns {
    */
   private async cleanUp(project: RunProject, line: ScheduledRun, made: Running['made']): Promise<ScheduledRun> {
     const { repositories } = line
-    if (foldersOf(line).some((folder) => this.deps.sessionLiveIn?.(folder) === true)) {
+    if (foldersOf(line).some((folder) => this.deps.sessionLiveIn(folder))) {
       this.log(`[schedules] the worktree of run ${line.id} stays: a Session works in it`)
       return line
     }

@@ -232,12 +232,14 @@ export class WakePlanner {
     const delivered = Object.fromEntries(Object.entries(this.state.delivered).filter(([id]) => present.has(id)))
     for (const item of carried) delivered[item.id] = item.events
     const handed = new Set(carried.map((item) => item.id))
+    // An urgent wake takes every open escalated item in sight; one out of sight stays, to wake when it is back.
+    const escalates = new Set(items.filter((item) => reason !== 'urgent' || (isOpen(item) && !handed.has(item.id))).map((item) => item.id))
     const hours = this.options.workHours()
     this.save({
       ...this.state,
       delivered,
       pendingSince: Object.fromEntries(Object.entries(this.state.pendingSince).filter(([id]) => !handed.has(id))),
-      escalated: reason === 'urgent' ? [] : this.state.escalated.filter((id) => present.has(id)),
+      escalated: this.state.escalated.filter((id) => escalates.has(id)),
       lastWakeAt: now,
       morningDay: reason === 'morning' ? this.morningDayOf(now, hours) : this.state.morningDay,
     })

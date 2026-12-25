@@ -185,7 +185,6 @@ export interface CheckSchedulerOptions {
 
 interface Entry {
   run: CheckRun
-  running: boolean
   /** The spread of the next run, as a share of the interval; drawn after each run. */
   spread: number
   /** Whether the kind was on, and its interval, at the last reschedule: a change of either clears its failures in a row. */
@@ -194,6 +193,11 @@ interface Entry {
 
 export class CheckScheduler {
   private readonly entries = new Map<CheckKind, Entry>()
+  /**
+   * The kinds whose run is in progress. Not in the entry: a check taken off and put back meanwhile (its duty turned off and
+   * on, ../duties/while-enabled.ts) waits for the run of the one before it.
+   */
+  private readonly underWay = new Set<CheckKind>()
   private marks: CheckMarks | undefined
   private timer: unknown
   private started = false
@@ -205,7 +209,7 @@ export class CheckScheduler {
   register(kind: CheckKind, run: CheckRun): () => void {
     if (this.entries.has(kind)) throw new Error(`a check of kind ${kind} is registered already`)
     const { enabled, intervalMinutes } = checkSettingsOf(this.options.settings(), kind)
-    const entry: Entry = { run, running: false, spread: this.draw(), seen: { enabled, intervalMinutes } }
+    const entry: Entry = { run, spread: this.draw(), seen: { enabled, intervalMinutes } }
     this.entries.set(kind, entry)
     this.plan()
     return () => {
@@ -261,7 +265,7 @@ export class CheckScheduler {
 
   /** Whether a run of `kind` is in progress. */
   running(kind: CheckKind): boolean {
-    return this.entries.get(kind)?.running === true
+    return this.underWay.has(kind)
   }
 
   /**
@@ -274,7 +278,7 @@ export class CheckScheduler {
     if (this.asleep) return 'asleep'
     if (!this.active()) return 'assistant-off'
     if (!checkSettingsOf(this.options.settings(), kind).enabled) return 'check-off'
-    if (entry.running) return 'running'
+    if (this.underWay.has(kind)) return 'running'
     if (this.heldUntil(kind, 'on-demand') !== null) return 'limits'
     return null
   }
@@ -380,7 +384,7 @@ export class CheckScheduler {
   private launch(kind: CheckKind, entry: Entry): void {
     const now = this.options.now()
     const since = this.readMarks()[kind]?.succeededAt ?? null
-    entry.running = true
+    this.underWay.add(kind)
     this.mark(kind, { startedAt: now })
     // The run ends once: by its answer or by the time limit, whichever comes first; the other is ignored.
     let ended = false
@@ -393,9 +397,10 @@ export class CheckScheduler {
       // A run that covered only part of its time moves `since` that far, never past its own start.
       if (succeeded) this.mark(kind, { succeededAt: coveredUntil === undefined ? now : Math.min(now, coveredUntil), failures: undefined, reason: undefined })
       else if (BACKOFF_KINDS.includes(kind) && !refused) this.mark(kind, { failures: failures + 1, reason: reason?.slice(0, CHECK_REASON_MAX) })
-      entry.running = false
-      entry.spread = this.draw()
-      if (!refused) this.noteBackoff(kind, entry, succeeded ? 0 : failures + 1, failures)
+      this.underWay.delete(kind)
+      const current = this.entries.get(kind) ?? entry
+      current.spread = this.draw()
+      if (!refused) this.noteBackoff(kind, current, succeeded ? 0 : failures + 1, failures)
       this.plan()
     }
     const limit = this.setTimer(() => {
@@ -450,7 +455,7 @@ export class CheckScheduler {
     const now = this.options.now()
     let next = Number.POSITIVE_INFINITY
     for (const [kind, entry] of this.entries) {
-      if (entry.running) continue
+      if (this.underWay.has(kind)) continue
       // The clock was moved back past the last start: from now on that start is now, so the due time
       // stops sliding with the clock.
       const startedAt = this.readMarks()[kind]?.startedAt

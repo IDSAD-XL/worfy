@@ -135,6 +135,8 @@ describe('a scheduled run on Codex', () => {
         removeIfClean: () => Promise.resolve(false),
       },
       worktreeInUse: () => Promise.resolve(null),
+      sessionLiveIn: () => false,
+      removeTemp: () => Promise.resolve(),
       approval: () => Promise.resolve(approval),
       startSession: canvasRunSessions(sessions),
       attention: { raise: () => undefined, resolve: () => undefined },

@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import type { AttentionEvent, AttentionItem } from '../../src/shared/assistant/attention'
-import { BUILTIN_DUTIES, DUTY_ACTION_ALLOWED_MODES, DUTY_ACTION_MODES, DUTY_COUNTERS, projectRuleDutyId, sourceDutyId, type DutyLook } from '../../src/shared/assistant/duties'
+import { BUILTIN_DUTIES, DUTY_ACTION_ALLOWED_MODES, DUTY_ACTION_MODES, DUTY_COUNTERS, projectRuleDutyId, sourceDutyId, type DutyLook, type ProjectRule } from '../../src/shared/assistant/duties'
 import { SOURCE_CHECK_KINDS } from '../../src/shared/assistant/schedule/settings'
 import { AttentionCore } from '../../src/main/assistant/core/attention-core'
 import { SCHEDULE_ITEM_KINDS, scheduleAttention, scheduleAttentionResolved, sessionAttention } from '../../src/main/assistant/core/sources'
@@ -649,6 +649,48 @@ describe('what the user put out of sight (worfy-polish 446)', () => {
     w.core.ingest(other('s-2', projectRuleDutyId(PROJECT, 'gone')))
     expect(visible()).toEqual(['worfy-x/1', 's-1'])
     expect(w.duties.look([]).duties.every((duty) => duty.counters.shown === 0)).toBe(true)
+  })
+
+  it('a Project whose rules cannot be read holds back the items of its own rules alone, until they can; it is told once', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const read: string[] = []
+    let broken = true
+    const rule = { id: 'r-1', title: 'Asleep', when: { source: 'session', kinds: ['turn-ended'] }, quietMinutes: 1 } as unknown as ProjectRule
+    const duties = new Duties({
+      now: () => 0,
+      store: { read: () => undefined, write: () => undefined },
+      projects: () => [PROJECT, 'p-beta', 'p-gamma'],
+      projectRules: (id) => {
+        read.push(id)
+        if (id === PROJECT && broken) throw new Error('EACCES')
+        return [rule]
+      },
+    })
+    const item = (projectId: string, duty: string | null): AttentionItem => ({ projectId, duty, source: 'rule', kind: 'rule', id: `${projectId} ${duty}` }) as AttentionItem
+    const items = [item(PROJECT, 'waits-for-user'), item(PROJECT, null), item(PROJECT, projectRuleDutyId(PROJECT, 'r-1')), item('p-beta', projectRuleDutyId('p-beta', 'r-1'))]
+    const others = items.filter((_, i) => i !== 2)
+    expect(duties.visible(items)).toEqual(others)
+    expect(duties.visible(items)).toEqual(others)
+    expect(warn).toHaveBeenCalledTimes(1)
+    // Only the Projects whose rules the items name.
+    expect(new Set(read)).toEqual(new Set([PROJECT, 'p-beta']))
+    broken = false
+    expect(duties.visible(items)).toEqual(items)
+    broken = true
+    duties.visible(items)
+    expect(warn).toHaveBeenCalledTimes(2)
+    warn.mockRestore()
+  })
+
+  it('who follows the duties hears that the rule of a dislike is gone: «Show again», and a dislike taken back', () => {
+    const { w, all, visible } = waiting()
+    const heard: string[][] = []
+    w.duties.onChange(() => heard.push(visible()))
+    w.duties.deleteRule(w.duties.rate(all()[0]!, 'dislike')!.id)
+    expect(heard).toEqual([['worfy-x/1']])
+    const again = w.duties.rate(all()[0]!, 'dislike')!
+    w.duties.unrate('waits-for-user', all()[0]!.id, 'dislike', again.id, w.duties.runOf('waits-for-user'))
+    expect(heard).toEqual([['worfy-x/1'], ['worfy-x/1']])
   })
 
   it('the check of an outside source is on the scheduler only while the duty that shows its items is enabled', () => {
