@@ -19,8 +19,10 @@ Test не даёт gh и git дойти до github.com.
 
 ## Готово, когда
 
-- [ ] Test-ы на оба пункта, красные без исправления; для 1: gh нет, timeout, gh есть без такого входа, вход просрочен.
-- [ ] Прежние test-ы зелёные, mutant-ы красные.
+- [x] Test-ы на оба пункта, красные без исправления; для 1: gh нет, timeout, gh есть без такого входа, вход просрочен.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on the 10 changed test files: exit 0; 15 of the new tests red without the fix · mac - · 2323be6c5a0ba42b058557155114bfc138094fec
+- [x] Прежние test-ы зелёные, mutant-ы красные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 114 test files of the touched modules: exit 0; 20 mutants red, `pnpm lint` exit 0 · mac - · 2323be6c5a0ba42b058557155114bfc138094fec
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -52,5 +54,7 @@ Test не даёт gh и git дойти до github.com.
 - Номер PR, записанный в заголовке самой story, читается в корне Project-а: репозитория в заголовке нет.
 - Ссылки `PR #N` и SHA в строках Evidence ведут в репозиторий корня.
 - Главы Epic story — записанный предел.
+
+Проверено: 15 новых test-ов красные без исправления; изменённые test-файлы с `--repeats 9`, 114 test-файлов затронутых модулей, `pnpm typecheck` и `pnpm lint` зелёные; 20 mutant-ов красные.
 
 Не проверялись окно Electron, e2e, настоящий gh и Windows; gate fast не запускался, полный run делает CI.
