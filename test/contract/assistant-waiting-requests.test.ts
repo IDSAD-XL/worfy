@@ -10,6 +10,7 @@ import { fakeQueryFactory, FakeReleases } from '../../src/main/agent/fake-query'
 import { NO_OUTSIDE_SIGNS } from '../../src/main/agent/session/quiet-signs'
 import { SessionRegistry, type QueryRequest, type Session } from '../../src/main/agent/session'
 import { AttentionCore } from '../../src/main/assistant/core/attention-core'
+import type { AttentionFile } from '../../src/main/assistant/core/store'
 import { SESSION_WAIT_MS, sessionAttention } from '../../src/main/assistant/core/sources'
 import { SessionNotes } from '../../src/main/assistant/summary/sessions'
 import { claudeSessions } from '../../src/main/vendors/claude/session'
@@ -35,6 +36,8 @@ let base: string
 let registry: SessionRegistry
 let releases: FakeReleases
 let requests: QueryRequest[]
+/** The files of the core: they outlive the process of worfy. */
+let files: Map<string | null, string>
 let now: number
 let core: AttentionCore
 let notes: SessionNotes
@@ -44,6 +47,7 @@ beforeEach(() => {
   mkdirSync(join(base, 'project'))
   mkdirSync(join(base, 'scripts'))
   requests = []
+  files = new Map()
   now = START
   releases = new FakeReleases()
 })
@@ -53,23 +57,29 @@ afterEach(() => {
   removeTestTree(base)
 })
 
-/** A Session whose turn runs over `lines`, with the Subagents t1 and t2 in the background, and the Assistant that hears it. */
-async function turn(...lines: unknown[]): Promise<Session> {
-  writeFileSync(join(base, 'scripts', 'turn.jsonl'), [message, init, tasks('t1', 't2'), ...lines].map((line) => JSON.stringify(line)).join('\n') + '\n')
+/** worfy starts: a registry and the Assistant that hears it; the agent plays `lines`. Answers the Session, `resume` or a new one, idle. */
+async function start(lines: unknown[], resume?: string): Promise<Session> {
+  writeFileSync(join(base, 'scripts', 'turn.jsonl'), lines.map((line) => JSON.stringify(line)).join('\n') + '\n')
   const factory = fakeQueryFactory({ scriptsDir: join(base, 'scripts'), script: 'turn', record: () => undefined, releases })
   const claude = claudeSessions((request) => {
     requests.push(request)
     return factory(request)
   }, { model: () => null, effort: () => null })
   registry = new SessionRegistry(claude, undefined, undefined, { markMs: 10 * MIN, lookMs: 10, now: () => now, outside: () => Promise.resolve(NO_OUTSIDE_SIGNS) })
-  core = new AttentionCore({ now: () => now, store: { read: () => undefined, write: () => undefined }, settings: () => ({ timeZone: 'UTC' }), projects: () => [PROJECT] })
-  const attention = sessionAttention(core, () => PROJECT, () => now, undefined, undefined, undefined, (id) => registry.find(id))
+  core = new AttentionCore({ now: () => now, store: { read: (scope) => (files.has(scope) ? (JSON.parse(files.get(scope)!) as AttentionFile) : undefined), write: (scope, file) => void files.set(scope, JSON.stringify(file)) }, settings: () => ({ timeZone: 'UTC' }), projects: () => [PROJECT] })
+  const attention = sessionAttention(core, () => PROJECT, () => now, () => registry.isDeparting(), undefined, undefined, (id) => registry.find(id))
   // By the test's clock, not by the time the agent wrote.
   registry.observe((id, event) => attention(id, { ...event, at: now }))
   notes = new SessionNotes({ sessions: registry, projectOf: () => PROJECT, now: () => now, changed: () => undefined })
   notes.start()
-  const session = registry.start(join(base, 'project'), undefined, () => undefined, { ...DEFAULT_SETTINGS, permissionMode: 'default' })
+  const session = registry.start(join(base, 'project'), resume, () => undefined, { ...DEFAULT_SETTINGS, permissionMode: 'default' })
   await vi.waitFor(() => expect(session.state).toBe('idle'))
+  return session
+}
+
+/** A Session whose turn runs over `lines`, with the Subagents t1 and t2 in the background. */
+async function turn(...lines: unknown[]): Promise<Session> {
+  const session = await start([message, init, tasks('t1', 't2'), ...lines])
   session.send('review it in the background')
   await vi.waitFor(() => expect(session.backgroundTasks()).toHaveLength(2))
   return session
@@ -143,6 +153,26 @@ describe('the Assistant and a request of a background Subagent', () => {
     await goOn(session, 'turn', 'error')
     expect(open()).toEqual([expect.stringContaining('exited with code 1')])
     expect(waiting()).toEqual([['error', []]])
+  })
+
+  it('worfy quits and starts: the message of the person in the resumed Session closes the item of the dead request', async () => {
+    const session = await turn(release('turn'), result, release('rest'))
+    const { id } = session
+    await ask(session, 't1', 'Bash')
+    await goOn(session, 'turn')
+    registry.depart()
+    await registry.haltAll(0)
+    expect(open()).toEqual(['Needs permission: Bash', 'Finished its turn'])
+
+    const resumed = await start([message, init, release('again'), result, release('rest')], id)
+    // Until the agent's first `init` the Session goes by an id of its own, and the message comes under it.
+    expect(resumed.id).not.toBe(id)
+    expect(open()).toEqual(['Needs permission: Bash', 'Finished its turn'])
+    resumed.send('go on')
+    await vi.waitFor(() => expect(resumed.id).toBe(id))
+    await vi.waitFor(() => expect(open()).toEqual(['Finished its turn']))
+    await goOn(resumed, 'again')
+    expect(open()).toEqual(['Finished its turn'])
   })
 
   it('/clear: the request is gone with the conversation that asked', async () => {

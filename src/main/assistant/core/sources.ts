@@ -101,8 +101,11 @@ export function sessionAttention(
   const projects = new Map<string, string | null>()
   /** The item each request went into, until it ends: a dismissed one takes its requests with it. Whether it is open, the Session says. */
   const askedIn = new Map<string, string>()
+  /** The Sessions whose quiet turn was told of: after a sleep the Session tells it again, with a later time. */
+  const toldQuiet = new Set<string>()
   return (sessionId, event) => {
     if (event.type === 'permission_resolved' || event.type === 'question_resolved') askedIn.delete(event.requestId)
+    if (event.type === 'quiet' && event.quietSince === null) toldQuiet.delete(sessionId)
     // worfy quits (SessionRegistry.depart, then haltAll closes every Session): what the Sessions send now is the quit,
     // not news. Their items stay open and their conditions armed; the Sessions go on after the start (ADR-0108).
     if (departing()) return
@@ -128,7 +131,11 @@ export function sessionAttention(
     const ingest = (said: Said): AttentionItem | null =>
       core.ingest(
         { source: 'session', id: `${sessionId}:${said.kind}`, projectId, subject, ...said, at },
-        { same: (item) => isAsk(item.kind) === isAsk(said.kind), holds: (item) => (isAsk(item.kind) ? openOf(item).length > 0 : item.kind === 'quiet' && quiet()) },
+        {
+          same: (item) => isAsk(item.kind) === isAsk(said.kind),
+          // An event of the turn goes into a dismissed item of a request; a request never into one of the turn the person put away.
+          apart: (item) => (isAsk(item.kind) ? item.state !== 'dismissed' && openOf(item).length > 0 : item.state === 'dismissed' || item.state === 'snoozed' || (item.kind === 'quiet' && quiet())),
+        },
       )
     const take = (kind: string, revision: string, text: string): void => void ingest({ kind, revision, ...lineOf(text) })
     const ask = (request: OpenRequestEvent): void => {
@@ -142,8 +149,12 @@ export function sessionAttention(
         isAsk(item.kind) ? (openOf(item).at(-1) ?? 'close') : rest(item)
     switch (event.type) {
       case 'init':
+        if (scheduled(sessionId)) return
         // The Session of a scheduled run a person leads now may still wait for an answer, too.
-        if (!scheduled(sessionId)) for (const request of live(sessionId)?.openRequests() ?? []) if (!askedIn.has(request.requestId)) ask(request)
+        for (const request of live(sessionId)?.openRequests() ?? []) if (!askedIn.has(request.requestId)) ask(request)
+        // What waited or was quiet when worfy quit went with that process. The message that resumes a Session does not
+        // close it: until this `init` the Session goes by an id of its own.
+        core.review(projectId, subject, byOpen((item) => (item.kind === 'quiet' && !quiet() ? 'close' : 'keep')))
         return
       case 'question_request':
       case 'permission_request':
@@ -157,8 +168,11 @@ export function sessionAttention(
         }
         return
       case 'quiet':
-        if (event.quietSince !== null) take('quiet', String(event.quietSince), 'The turn has gone quiet')
-        else core.review(projectId, subject, (item) => (item.kind === 'quiet' ? 'close' : 'keep'))
+        if (event.quietSince === null) core.review(projectId, subject, (item) => (item.kind === 'quiet' ? 'close' : 'keep'))
+        else if (!toldQuiet.has(sessionId)) {
+          take('quiet', String(event.quietSince), 'The turn has gone quiet')
+          toldQuiet.add(sessionId)
+        }
         return
       case 'result':
         if (event.interrupted) return
@@ -170,7 +184,7 @@ export function sessionAttention(
       case 'question_resolved':
         // Withdrawn — its turn, its Subagent or the agent ended — nobody answered: the rest of what waits stands.
         if (event.type !== 'prompt' && (event.type === 'permission_resolved' ? event.decision : event.outcome) === 'cancelled') core.review(projectId, subject, byOpen(() => 'keep'))
-        else core.resolve(projectId, subject, byOpen((item) => (item.kind === 'quiet' && quiet() ? 'keep' : 'close')))
+        else core.resolve(projectId, subject, byOpen((item) => (item.kind === 'quiet' ? 'keep' : 'close')))
         return
       default:
         return

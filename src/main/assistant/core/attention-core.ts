@@ -59,8 +59,8 @@ export interface AttentionCoreOptions {
 export interface Glue {
   /** The item tells of the same kind of thing: it takes the event. */
   same(item: AttentionItem): boolean
-  /** What the item tells of still holds: an event of another kind leaves it alone. */
-  holds(item: AttentionItem): boolean
+  /** An event of another kind leaves the item alone: what it tells of still holds, or the person put it away. */
+  apart(item: AttentionItem): boolean
 }
 
 /** What becomes of an open item: it stays, it closes, or it stays and tells of something else that still holds. */
@@ -207,7 +207,7 @@ export class AttentionCore {
     for (const item of file.items) if (item.condition !== undefined && isOpen(item) && sameSubject(item.subject, event.subject)) item.state = 'stale'
     const day = dayOf(at, this.timeZone())
     const today = file.items.filter((item) => item.condition === undefined && sameSubject(item.subject, event.subject) && dayOf(item.startedAt, this.timeZone()) === day)
-    const glued = glue === undefined ? today[0] : (today.find((item) => glue.same(item)) ?? today.find((item) => !(isOpen(item) && glue.holds(item))))
+    const glued = glue === undefined ? today[0] : (today.find((item) => glue.same(item)) ?? today.find((item) => !glue.apart(item)))
     let item: AttentionItem
     if (glued !== undefined) {
       Object.assign(glued, {

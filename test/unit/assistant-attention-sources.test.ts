@@ -338,7 +338,7 @@ describe('the seven sources', () => {
  * before the event of its end, the end of a turn comes before the end of the turn's own requests, and an error of the
  * agent before the end of them all. test/contract/assistant-waiting-requests.test.ts holds the same on the app's Session.
  */
-function liveSession(h: Harness, id = 's-1') {
+function liveSession(h: Harness, id = 's-1', resumed = false) {
   const own = { requests: [] as OpenRequestEvent[], quietSince: null as number | null }
   let current = id
   h.live.set(current, own)
@@ -377,17 +377,17 @@ function liveSession(h: Harness, id = 's-1') {
       send({ type: 'init', cwd: ALPHA.path })
     },
   }
-  send({ type: 'init', cwd: ALPHA.path })
+  if (!resumed) send({ type: 'init', cwd: ALPHA.path })
   return session
 }
 
 describe('a request of a Session that still waits for an answer (worfy-polish 417)', () => {
   const NEEDS = (tool: string) => `Needs permission: ${tool}`
-  const world = (options: Parameters<typeof harness>[1] = {}) => {
+  const world = (options: Parameters<typeof harness>[1] = {}, resumed = false) => {
     const h = harness({}, options)
     const { core, stop } = installAttentionCore(h.sources)
     const items = () => core.items(ALPHA.id)
-    return { h, core, stop, s: liveSession(h), items, open: () => items().filter((item) => ['new', 'seen', 'snoozed'].includes(item.state)).map((item) => item.text), states: () => items().map((item) => [item.text, item.state]) }
+    return { h, core, stop, s: liveSession(h, resumed ? 'pending-1' : 's-1', resumed), items, open: () => items().filter((item) => ['new', 'seen', 'snoozed'].includes(item.state)).map((item) => item.text), states: () => items().map((item) => [item.text, item.state]) }
   }
 
   it('the end of the turn stands beside its item; the wait since the end of the turn comes too', () => {
@@ -414,6 +414,17 @@ describe('a request of a Session that still waits for an answer (worfy-polish 41
     // The next turn goes into the items of the day, as before.
     s.ends()
     expect(states()).toEqual([[NEEDS('Bash'), 'closed'], ['Finished its turn', 'new'], ['Waits for you since the end of its turn', 'closed']])
+    stop()
+  })
+
+  it('one after the other, a quiet, a request and the end of the turn are one item of the day', () => {
+    const { h, s, items, stop } = world()
+    s.quiet(h.time.now())
+    s.quiet(null)
+    s.permission('p1')
+    s.settle('p1')
+    s.ends()
+    expect(items()).toMatchObject([{ text: 'Finished its turn', state: 'new', events: 3 }])
     stop()
   })
 
@@ -552,7 +563,19 @@ describe('a request of a Session that still waits for an answer (worfy-polish 41
     stop()
   })
 
-  it('a restart of worfy: the request died with the old process, its item stays until the person or the agent goes on', () => {
+  /** worfy started again over `root`; the person's message to the resumed Session comes before its real id does (pending-…, src/main/agent/session.ts). */
+  const again = (root: string) => {
+    const two = world({ root, start: '2026-11-13T12:05:00Z' }, true)
+    return {
+      ...two,
+      goesOn: () => {
+        two.s.prompt()
+        two.s.renamed('s-1', false)
+      },
+    }
+  }
+
+  it('a restart of worfy: the request died with the old process, its item stays until the agent goes on', () => {
     const root = join(temp, `restart-with-request-${roots++}`)
     const one = world({ root })
     one.s.permission('p1')
@@ -561,10 +584,10 @@ describe('a request of a Session that still waits for an answer (worfy-polish 41
     one.s.settle('p1', 'cancelled')
     one.stop()
 
-    const two = world({ root, start: '2026-11-13T12:05:00Z' })
+    const two = again(root)
     expect(two.open()).toEqual([NEEDS('Bash'), 'Finished its turn'])
-    two.s.prompt()
-    expect(two.open()).toEqual([])
+    two.goesOn()
+    expect(two.open()).toEqual(['Finished its turn'])
     two.stop()
   })
 
@@ -575,9 +598,9 @@ describe('a request of a Session that still waits for an answer (worfy-polish 41
     one.h.quit()
     one.stop()
 
-    const two = world({ root, start: '2026-11-13T12:05:00Z' })
+    const two = again(root)
     expect(two.open()).toEqual(['The turn has gone quiet'])
-    two.s.prompt()
+    two.goesOn()
     expect(two.open()).toEqual([])
     two.stop()
   })
@@ -589,12 +612,44 @@ describe('a request of a Session that still waits for an answer (worfy-polish 41
     one.h.quit()
     one.stop()
 
-    const two = world({ root, start: '2026-11-13T12:05:00Z' })
+    const two = again(root)
+    two.goesOn()
     two.s.permission('p1')
     expect(two.open()).toEqual([NEEDS('Bash')])
     two.s.settle('p1')
     expect(two.open()).toEqual([])
     two.stop()
+  })
+
+  it('a turn told quiet is told once: after a sleep the later time of its quiet is no news, dismissed or snoozed, today or tomorrow', () => {
+    const { h, core, s, items, stop } = world()
+    const quietAgain = () => {
+      h.time.add(24 * 60 * MIN)
+      s.quiet(h.time.now())
+    }
+    s.quiet(h.time.now())
+    for (const state of ['seen', 'snoozed', 'dismissed'] as const) {
+      core.mark(ALPHA.id, items()[0]!.id, state)
+      const before = structuredClone(items())
+      quietAgain()
+      expect(items()).toEqual(before)
+    }
+    // The turn went on and is quiet anew: that is news.
+    s.quiet(null)
+    quietAgain()
+    expect(items().map((item) => item.state)).toEqual(['dismissed', 'new'])
+    stop()
+  })
+
+  it.each(['dismissed', 'snoozed'] as const)('an error the person %s does not take a request of that day; the next error goes into it', (state) => {
+    const { core, s, items, states, stop } = world()
+    s.ends({ isError: true, error: 'overloaded' })
+    core.mark(ALPHA.id, items()[0]!.id, state)
+    s.permission('p1')
+    expect(states()).toEqual([['overloaded', state], [NEEDS('Bash'), 'new']])
+    s.ends({ isError: true, error: 'overloaded again', at: items()[0]!.startedAt + 1 })
+    expect(states()).toEqual([['overloaded again', state], [NEEDS('Bash'), 'new']])
+    stop()
   })
 
   it('dismissed, it does not come back: not at the end of the turn, a message, or the answer to another request', () => {

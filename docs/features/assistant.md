@@ -278,8 +278,11 @@ item of their own beside it, and a message of the user or the answer to another 
 one Session on one day are one item: it names the latest one still open and closes with the last. worfy asks the Session itself
 which requests are open, on Claude Code and on Codex alike. A request withdrawn without an answer (its turn, its
 Subagent or the agent ended) closes only its own item. "The turn has gone quiet" closes when the turn shows a sign of life
-or ends, not when a request is answered. An item the user dismissed or snoozed stays so when another request is
-answered.
+or ends, not when a request is answered. A quiet turn is told once,
+also when the Session dates its quiet anew after the Mac slept. An item the user dismissed or snoozed stays so when
+another request is answered, and a new request does not go into a dismissed or snoozed item about the turn: it gets its
+own. A request open when worfy quit ends with that process: its item closes once the agent of the resumed Session begins
+a turn.
 
 What worfy cannot check itself — the items of Slack, Jira and Autopilot, and the Assistant's proposals of no item — the
 Assistant checks again on the wakes that come anyway (morning, batch, urgent; never for a message of the user, and no
