@@ -176,8 +176,10 @@ that gets one (`curl … | python3 -c '…'`), knows a few more of them (`tcsh`,
 runs, and takes a read behind a wrapper (`env schtasks /query`) for a change; the guard lets these go on. And the rules
 that depend on the roots of a run (`chmod` outside them, sending a file from outside them, other Sessions and worktrees)
 stay with the policy, which knows the roots. A command its parser does not judge (`A=1 sudo …`, `if …; then sudo …`) the
-policy refuses with a hint, where the guard names the rule. A contract test keeps the two lists equal, and the way both
-find the program of a command; it names each difference. The guard reads a command by its words: a script that writes a
+policy refuses with a hint, where the guard names the rule. Of PowerShell the guard reads only what `-Command` or
+`-EncodedCommand` gives, the policy also a command without either. A backslash inside a word of a script (`s\udo`) hides the
+program from the policy, not from the guard. A contract test keeps the two lists equal, and the way both find the program
+of a command, with a row for each of these differences. The guard reads a command by its words: a script that writes a
 file itself passes it. The full list is on [Hooks](skills-agents-and-hooks.md#hooks).
 
 ### Implementation

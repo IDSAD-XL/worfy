@@ -340,8 +340,9 @@ Claude Code. So your first message in the Session goes to a new process without 
 conversation; the message waits until the old process has exited, at most some 8 seconds. While background tasks of the
 run still live, the old process answers with its limits, and a line in the chat says so; your first message after they
 end starts the new one. A task that has just ended still has its report to give: your message waits in the queue until the
-agent has answered it, or 30 seconds when no report comes, and a line in the chat says so. A message you let go with **Send queued** counts as
-yours. Nothing changes before the Session is yours. Any other end closes the Session's process; its Node stays. A worktree with no change, no
+agent has answered it, or 30 seconds when no report comes, and a line in the chat says so. Two tasks give two reports, one
+after the other. Messages held in the queue stay held: yours goes past them by itself. A message you let go with
+**Send queued** counts as yours. Nothing changes before the Session is yours. Any other end closes the Session's process; its Node stays. A worktree with no change, no
 new or ignored file and no commit past its base goes with its branch. Any other worktree stays, and the history line
 says "worktree kept"; so does one where a commit was made on a detached HEAD that no branch or tag holds. A branch with
 commits is never deleted, not even when its line leaves the 50.
