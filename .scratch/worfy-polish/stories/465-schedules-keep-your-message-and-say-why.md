@@ -127,7 +127,7 @@ Code: `src/main/ipc/schedules.ts:80-83` · key lines: 81, 82
 - Почему здесь: `docs/features/schedules.md` обещает, что Schedule Project-а, открытого только на своей машине, на Linked machine не показывается; строка теперь называет такой Project.
 - Без него: id закрытого Project-а уходил бы на другую машину вместе со строкой.
 - Требование: [Что происходит и что делаем](../issues/465-schedules-keep-your-message-and-say-why.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: старая строка без Project-а идёт по Project-у Schedule, как раньше.
+- Риски и пробелы test-ов: старая строка без Project-а идёт по Project-у Schedule, как раньше. То же правило в Needs you (`src/main/asks/sources.ts`) и в Summary Assistant-а (`src/main/assistant/summary/install.ts`): причина run-а из другого Project-а туда не идёт, и в окне на своей машине тоже.
 
 ## 8. Что сознательно не меняли
 
@@ -139,7 +139,7 @@ Code: `src/main/ipc/schedules.ts:80-83` · key lines: 81, 82
 
 - Test-ы модуля: 48 файлов, exit 0. Из новых и изменённых test-ов 17 были красными до исправления.
 - Изменённые test-ы с `--repeats 9`: exit 0; `schedules-view.test.tsx` повторён по именам изменённых test-ов, целиком он при повторах кончает память и на main.
-- `pnpm typecheck`, eslint изменённых файлов, `check-feature-docs`: exit 0. 27 mutant-ов красные.
+- `pnpm typecheck`, eslint изменённых файлов, `check-feature-docs`: exit 0. 35 mutant-ов красные, 8 из них на правки после review.
 
 - Требование: [Готово, когда](../issues/465-schedules-keep-your-message-and-say-why.md#готово-когда)
 

@@ -510,7 +510,7 @@ describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of th
       stateOf: () => h.scheduleState,
       history: () => {
         h.historyReads += 1
-        return []
+        return h.runs
       },
     })
     const h = {
@@ -520,6 +520,8 @@ describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of th
       prGroups: [] as { group: string; rows: unknown[] }[],
       autopilot: null as AutopilotState | null,
       schedules: [] as unknown[],
+      /** The history of every Schedule, newest first. */
+      runs: [] as unknown[],
       scheduleState: 'Active',
       scheduleReads: 0,
       historyReads: 0,
@@ -883,6 +885,19 @@ describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of th
     await pass(0)
     expect([h.scheduleReads, h.historyReads]).toEqual([reads + 1, histories + 1])
     expect(window.sent.at(-1)?.asks.map((ask) => ask.title)).toEqual(['Weekly report'])
+  })
+
+  it.each([
+    ['another Project than its Schedule has now goes without its reason', { projectId: BETA }, 'Paused after 3 failed runs'],
+    ['the Project of its Schedule goes with its reason', { projectId: ALPHA }, 'git fetch failed'],
+    ['a Project its old line does not name goes with its reason', {}, 'git fetch failed'],
+  ])('the Ask of a Schedule paused after a run in %s (worfy-polish ticket 465)', async (_name, line, text) => {
+    const h = standIns()
+    h.schedules = [{ id: 'sch-1', name: 'Nightly audit', projectId: ALPHA, paused: { kind: 'failures' }, consent: null }]
+    h.runs = [{ id: 'run-1', plannedAt: T0 - SECOND, endedAt: T0, outcome: { kind: 'error', reason: 'git fetch failed' }, ...line }]
+    h.scheduleState = 'Paused'
+    const { window } = await start(h)
+    expect((await asks(window, ALPHA)).asks).toEqual([expect.objectContaining({ kind: 'schedule-paused', title: 'Nightly audit', text, since: T0 })])
   })
 
   it('a Session Node a restart cut off gives its Resume Ask (Continue) from its view, until its Session starts again (worfy-project-panel ticket 08)', async () => {

@@ -1660,6 +1660,23 @@ describe('ScheduledRuns: how a run ended is on its line before it has closed (wo
     expect(h.runs.running(SCHEDULE_ID)).toBe(false)
   })
 
+  it('it does so in the Project the run went in, whatever Project its Schedule has by now (worfy-polish ticket 465)', async () => {
+    const cleaned: string[] = []
+    const looked: string[] = []
+    const h = harness({
+      schedule: { projectId: 'other-0002' },
+      project: (id) => ({ name: id, root: `/projects/${id}` }),
+      worktreeInUse: (schedule) => (looked.push(schedule.projectId), Promise.resolve(null)),
+      worktrees: { isRepository: () => Promise.resolve(true), make: () => Promise.reject(new Error('no')), removeIfClean: (root) => (cleaned.push(root), Promise.resolve(true)) },
+    })
+    const failed = { at: PLANNED, outcome: { kind: 'error', reason: 'API Error: 500' } } as const
+    const { line } = await h.runs.afterRestart(SCHEDULE_ID, cutOffLine({ projectId: 'demo-0001', closing: failed }), null)
+    expect(looked).toEqual(['demo-0001'])
+    expect(cleaned).toEqual(['/projects/demo-0001'])
+    expect(line).toMatchObject({ projectId: 'demo-0001', outcome: failed.outcome, worktree: null, branch: null })
+    expect(h.notes).toEqual([expect.objectContaining({ body: 'Failed in demo-0001: API Error: 500', root: '/projects/demo-0001' })])
+  })
+
   it.each([
     ['is still used', () => Promise.resolve('it runs in another program (pid 77)')],
     ['could not be looked at', () => Promise.reject(new Error('ps failed'))],

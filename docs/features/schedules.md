@@ -161,7 +161,8 @@ it), "offline" when the server could not be reached and the run started from the
 
 A line belongs to the Project its run went in. When you give the Schedule another Project, Open Session, the reviews, the PR
 and Remove worktree of the earlier lines still go to the old one. A line written before worfy recorded the Project goes by
-the Project the Schedule has now.
+the Project the Schedule has now. While the last run is one of the old Project, Needs you of the new one says "Paused after 3
+failed runs" in place of the reason of that run, and the Assistant's summary leaves the reason out.
 
 A run that put [reviews into Review mode](#reviews-of-pull-requests) says "Reviewed 4 pull requests" ("Reviewing" while it
 runs, "No review finished" when none is) over a link for each, `owner/name#41`. The link opens the PR in the
