@@ -4,7 +4,7 @@
 // <Project data folder>/images/<id>.<ext> and nowhere else (ADR-0005); its size and type come from
 // its bytes; a deleted image Node takes its file to the trash and back; the files no Node shows are
 // deleted when the app starts.
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
@@ -403,6 +403,24 @@ describe('the start-up sweep of image files', () => {
     vi.advanceTimersByTime(0)
     expect(imagesOnDisk()).toEqual([held.image.file])
     expect(JSON.parse(readFileSync(join(projectDir(), 'layout.json'), 'utf8'))).toMatchObject({ nodes: [] })
+  })
+
+  it('keeps the file a Restore had put back when worfy crashed: its Node is still in the trash, and comes back with it (worfy-polish ticket 445)', async () => {
+    const image = await imageNode('n1')
+    const file = join(imagesDir(), image.file)
+    age(file, 60 * 60 * 1000)
+    const { label } = await put('n1')
+    await saveLayoutNow()
+    // The crash: the file is back in the images folder, layout.json has no Node yet, the entry is there.
+    renameSync(join(trashDir(), label, image.file), file)
+
+    await start()
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(imagesOnDisk()).toEqual([image.file])
+    await restore(label)
+    expect(nodeOf('n1')).toBeDefined()
+    expect(imagesOnDisk()).toEqual([image.file])
+    expect(existsSync(join(trashDir(), label))).toBe(false)
   })
 
   it('leaves a folder in the images folder alone, even one named like an image file', async () => {

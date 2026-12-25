@@ -3,7 +3,7 @@
 // WORFY_DATA_DIR. A deleted Card moves with its files and data to <Project data folder>/trash/<label>/
 // and comes back from there; entries older than three days are deleted when the app starts; nothing
 // outside WORFY_DATA_DIR is ever touched (ADR-0005).
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
@@ -12,8 +12,8 @@ import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channel
 import { TRASH_KEEP_MS, type TrashEntry } from '../../src/shared/ipc/trash'
 import type { LayoutNode, LayoutOpInput } from '../../src/shared/layout/types'
 import { CardDataStore } from '../../src/main/cards/data'
-import type { LayoutStore } from '../../src/main/layout/store'
-import { TrashStore } from '../../src/main/layout/trash'
+import { LayoutStore } from '../../src/main/layout/store'
+import { diskTrashFs, TrashStore } from '../../src/main/layout/trash'
 import { trashReason } from '../../src/renderer/canvas/history'
 import { MOVE_RETRY_MS, moveWhenFree } from '../../src/main/storage/move'
 import { APP_URL, INDEX_HTML } from '../app-url'
@@ -389,6 +389,130 @@ describe('trash: what cannot be deleted', () => {
     expect(await call('trash.restore', { projectId: PROJECT, label: entry.label })).toMatchObject({ ok: false })
     expect(existsSync(cardDir('c4'))).toBe(false)
     expect(await list()).toEqual([entry])
+  })
+})
+
+describe('trash: a restore and the Layout on the disk (worfy-polish ticket 445)', () => {
+  const layoutFile = (dir = projectDir()) => join(dir, 'layout.json')
+  const onDisk = (dir = projectDir()): LayoutNode[] => (JSON.parse(readFileSync(layoutFile(dir), 'utf8')) as { nodes: LayoutNode[] }).nodes
+  /** The Layout and the trash over `dir`, as a start of the app has them; nothing is written by a timer. */
+  function storesOver(dir: string, options: ConstructorParameters<typeof LayoutStore>[1] = {}, removeTree = diskTrashFs.removeTree) {
+    const own = new LayoutStore(() => dir, { delayMs: DAY, maxDelayMs: DAY, ...options })
+    const trash = new TrashStore({
+      dataDirOf: () => dir,
+      cardPaths: (_projectId, cardId) => ({ folder: join(dir, 'cards', cardId), data: join(dir, 'card-data', `${cardId}.json`) }),
+      layout: own,
+      fs: { ...diskTrashFs, removeTree },
+    })
+    return { own, trash }
+  }
+  const note = { id: 'n1', kind: 'note', x: 10, y: 20, w: 220, h: 120, data: { text: 'The only copy' } } as unknown as LayoutNode
+  const opened: LayoutStore[] = []
+  afterEach(() => {
+    // Their timers are a day long: written now, so none is left behind.
+    for (const each of opened.splice(0)) each.flushAll()
+  })
+
+  it('a Note is in layout.json before its entry leaves the trash, whatever the Layout still waited to write', async () => {
+    const { own, trash } = storesOver(projectDir())
+    opened.push(own)
+    own.apply(PROJECT, { op: 'create', node: note })
+    const { label } = trash.put(PROJECT, 'n1')
+    own.apply(PROJECT, { op: 'create', node: { ...note, id: 'other', x: 900 } })
+    const changes: string[] = []
+    own.onChange(({ op }) => void changes.push(`${op.op}: ${onDisk().map((each) => each.id).join()}`))
+    trash.restore(PROJECT, label)
+    // No flush: this is what a crash right after the Restore finds.
+    expect(onDisk().find((each) => each.id === 'n1')).toMatchObject({ x: 10, y: 20, data: { text: 'The only copy' } })
+    expect(onDisk().map((each) => each.id).sort()).toEqual(['n1', 'other'])
+    expect(changes).toEqual(['create: other,n1'])
+    expect(readdirSync(trashDir())).toEqual([])
+  })
+
+  it('a layout.json that cannot be written: the Restore is refused with the reason, and the entry, the Card and its data stay in the trash', async () => {
+    makeCard('c9')
+    const card = await put('c9')
+    create(note as unknown as Record<string, unknown>)
+    const text = await put('n1')
+    layout.flushAll()
+    const before = snapshot(trashDir())
+    // A folder stands where the file goes: no write can replace it, on any system.
+    const aside = join(scratch, 'layout.json')
+    renameSync(layoutFile(), aside)
+    mkdirSync(join(layoutFile(), 'in the way'), { recursive: true })
+    const changes: unknown[] = []
+    const off = layout.onChange((change) => void changes.push(change))
+    for (const entry of [card, text]) {
+      const refused = await call('trash.restore', { projectId: PROJECT, label: entry.label })
+      expect(refused).toMatchObject({ ok: false, error: expect.stringContaining('The Canvas could not be saved, so nothing was changed') })
+    }
+    off()
+    expect(changes).toEqual([])
+    expect(layout.get(PROJECT).layout.nodes).toEqual([])
+    expect(Object.keys(snapshot(trashDir()))).toEqual(Object.keys(before))
+    expect(existsSync(cardDir('c9'))).toBe(false)
+    expect((await list()).map((each) => each.label).sort()).toEqual([card.label, text.label].sort())
+
+    // Once the file can be written, the same entries come back.
+    removeTestTree(layoutFile())
+    renameSync(aside, layoutFile())
+    await restore(card.label)
+    await restore(text.label)
+    expect(onDisk().map((each) => each.id).sort()).toEqual(['c9', 'n1'])
+    expect(readFileSync(join(cardDir('c9'), 'index.html'), 'utf8')).toContain('hello')
+  })
+
+  it.each(['card', 'note'])('a crash at any moment of a Restore of a %s loses nothing: the next start restores the entry or has the Node, never both twice', (kind) => {
+    const crashes: string[] = []
+    /** Copies the data folder as it is now: what the start after a crash at this moment finds. */
+    const crash = () => {
+      const dir = join(scratch, `crash-${crashes.length}`)
+      cpSync(projectDir(), dir, { recursive: true })
+      crashes.push(dir)
+    }
+    let watch = false
+    const { own, trash } = storesOver(
+      projectDir(),
+      {
+        write: (file, value) => {
+          if (watch) crash()
+          writeFileSync(file, JSON.stringify(value))
+          if (watch) crash()
+        },
+      },
+      (path) => {
+        if (watch) crash()
+        removeTestTree(path)
+      },
+    )
+    opened.push(own)
+    if (kind === 'card') {
+      mkdirSync(cardDir('n1'), { recursive: true })
+      writeFileSync(join(cardDir('n1'), 'index.html'), '<title>Mine</title>')
+      mkdirSync(dirname(cardDataFile('n1')), { recursive: true })
+      writeFileSync(cardDataFile('n1'), '{"count":7}')
+    }
+    own.apply(PROJECT, { op: 'create', node: { ...note, kind } })
+    const { label } = trash.put(PROJECT, 'n1')
+    own.flush(PROJECT)
+    watch = true
+    trash.restore(PROJECT, label)
+    watch = false
+    expect(crashes.length).toBeGreaterThanOrEqual(3)
+
+    for (const dir of crashes) {
+      const after = storesOver(dir)
+      opened.push(after.own)
+      const here = () => after.own.get(PROJECT).layout.nodes.filter((each) => each.id === 'n1')
+      if (here().length === 0) after.trash.restore(PROJECT, label)
+      else expect(() => after.trash.restore(PROJECT, label)).toThrow('is on the Canvas again')
+      expect(here()).toHaveLength(1)
+      expect(here()[0]!.data.text).toBe('The only copy')
+      if (kind === 'card') {
+        expect(readFileSync(join(dir, 'cards', 'n1', 'index.html'), 'utf8')).toBe('<title>Mine</title>')
+        expect(readFileSync(join(dir, 'card-data', 'n1.json'), 'utf8')).toBe('{"count":7}')
+      }
+    }
   })
 })
 

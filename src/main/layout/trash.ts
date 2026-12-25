@@ -29,7 +29,7 @@
 // data. So put() makes `<data>\trash\<label>` before the Card is looked at, and restore() and
 // purge() use the trash folder as they find it.
 import { randomBytes } from 'node:crypto'
-import { lstatSync, mkdirSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync } from 'node:fs'
 import * as nativePath from 'node:path'
 import { join } from 'node:path'
 import { z } from 'zod'
@@ -76,7 +76,7 @@ type StoredEntry = z.output<typeof storedEntrySchema>
 export interface TrashLayout {
   get(projectId: string): LayoutState
   /** `screen`: the screen whose gesture or undo this is, handed on in `layout.changed`; null without one. */
-  apply(projectId: string, op: { op: 'remove'; id: string; keep?: string[] } | { op: 'create'; node: LayoutNode }, screen: string | null): LayoutState
+  apply(projectId: string, op: { op: 'remove'; id: string; keep?: string[] } | { op: 'create'; node: LayoutNode }, screen: string | null, options?: { saveFirst?: boolean }): LayoutState
 }
 
 export interface TrashDeps {
@@ -105,7 +105,8 @@ export interface TrashFs {
   removeTree: (path: string) => void
 }
 
-const diskTrashFs: TrashFs = {
+/** The disk: what the trash uses unless a test gives another. */
+export const diskTrashFs: TrashFs = {
   folders: (dir) =>
     readdirSync(dir, { withFileTypes: true })
       .filter((entry) => entry.isDirectory())
@@ -202,6 +203,19 @@ const summaryOf = (label: string, entry: StoredEntry): TrashEntry => ({
   hasFiles: (entry.card !== null && (entry.card.files || entry.card.data)) || entry.image?.moved === true,
 })
 
+/**
+ * The Nodes in the trash of the Project whose data folder is `dataDir`. The start-up sweep of the images
+ * spares what they show: a crash in a restore can leave an image back in its folder while its Node is still here.
+ */
+export function trashedNodes(dataDir: string): LayoutNode[] {
+  const trash = join(dataDir, TRASH_DIR)
+  if (!existsSync(trash)) return []
+  return diskTrashFs
+    .folders(trash)
+    .filter((name) => TRASH_LABEL_PATTERN.test(name))
+    .flatMap((label) => readJsonFile(join(trash, label, ENTRY_FILE), storedEntrySchema)?.node ?? [])
+}
+
 /** The time a label was made at (its first part). */
 const labelTime = (label: string): number => Number(label.slice(0, label.indexOf('-')))
 
@@ -293,8 +307,10 @@ export class TrashStore {
 
   /**
    * Puts an entry back: the Card's folder and data, then the Node with its old id and fields; the
-   * entry folder is deleted. Throws, having changed nothing, when the Node id is in the Layout
-   * again or a Card with the same id was written meanwhile. `screen` as for put().
+   * entry folder is deleted once the Layout with the Node is on the disk, so a crash at any moment
+   * leaves the Node in one of the two. Throws, having changed nothing, when the Node id is in the
+   * Layout again, a Card with the same id was written meanwhile, or the Layout cannot be written.
+   * `screen` as for put().
    */
   restore(projectId: string, label: string, screen: string | null = null): TrashEntry {
     const dir = this.entryDir(projectId, label)
@@ -306,22 +322,24 @@ export class TrashStore {
     }
 
     const back: { from: string; to: string }[] = []
+    /** Adds a move back; none when a restore cut short by a crash has made it: gone from the entry, and in its place. */
+    const bring = (name: string, to: string): 'away' | 'taken' | 'free' => {
+      const place = placeOf(to, this.deps.dataDirOf(projectId))
+      const from = join(dir, name)
+      if (place === 'taken' && !nodeCardFiles.there(from)) return 'free'
+      back.push({ from, to })
+      return place
+    }
     if (card !== null) {
       const paths = this.deps.cardPaths(projectId, card.cardId)
-      if (card.files) back.push({ from: join(dir, CARD_FOLDER), to: paths.folder })
-      if (card.data) back.push({ from: join(dir, CARD_DATA_FILE), to: paths.data })
-      for (const { to } of back) {
-        const place = placeOf(to, this.deps.dataDirOf(projectId))
-        if (place === 'away') throw new Error(`The folder of Card ${card.cardId} leads off this machine, or cannot be checked; the Card is not put back`)
-        if (place === 'taken') throw new Error(`A Card with id ${card.cardId} exists again; delete it before restoring`)
-      }
+      const places = [...(card.files ? [bring(CARD_FOLDER, paths.folder)] : []), ...(card.data ? [bring(CARD_DATA_FILE, paths.data)] : [])]
+      if (places.includes('away')) throw new Error(`The folder of Card ${card.cardId} leads off this machine, or cannot be checked; the Card is not put back`)
+      if (places.includes('taken')) throw new Error(`A Card with id ${card.cardId} exists again; delete it before restoring`)
     }
     if (image?.moved === true) {
-      const to = join(imagesDirOf(this.deps.dataDirOf(projectId)), image.file)
-      const place = placeOf(to, this.deps.dataDirOf(projectId))
+      const place = bring(image.file, join(imagesDirOf(this.deps.dataDirOf(projectId)), image.file))
       if (place === 'away') throw new Error(`The images folder leads off this machine, or cannot be checked; the image ${image.file} is not put back`)
       if (place === 'taken') throw new Error(`An image file ${image.file} exists again; delete it before restoring`)
-      back.push({ from: join(dir, image.file), to })
     }
 
     const done: { from: string; to: string }[] = []
@@ -331,7 +349,7 @@ export class TrashStore {
         this.move(move.from, move.to)
         done.push(move)
       }
-      this.deps.layout.apply(projectId, { op: 'create', node }, screen)
+      this.deps.layout.apply(projectId, { op: 'create', node }, screen, { saveFirst: true })
     } catch (error) {
       for (const { from, to } of done.reverse()) this.move(to, from)
       throw error

@@ -12,7 +12,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import type { EpicMaterial, EpicRead } from '../../src/shared/ipc/epic'
-import type { EpicFile } from '../../src/shared/ipc/epic-edit'
+import { NOT_UTF8, type EpicFile, type EpicSaveAnswer } from '../../src/shared/ipc/epic-edit'
 import { epicOverview, type OverviewSource } from '../../src/shared/workflow/epic-overview'
 import { editSection } from '../../src/shared/workflow/section-edit'
 import { axeViolations } from './jsdom-axe'
@@ -95,6 +95,9 @@ let editRefusal: string | null = null
 let undoRefusal: string | null = null
 /** What `epic.undo` answers instead of the fixture's text. */
 let undoAnswer: EpicFile | null = null
+const SENT: EpicSaveAnswer = { kind: 'sent', files: ['.scratch/shop-checkout/spec.md'], conflicts: [], dropped: [] }
+/** What `epic.save` answers. */
+let saveAnswer: EpicSaveAnswer = SENT
 
 const ok = (value: unknown) => Promise.resolve({ ok: true as const, value })
 
@@ -122,7 +125,7 @@ function install(): void {
         files.set(path!, back)
         return ok(back)
       }
-      if (channel === 'epic.save') return ok({ kind: 'sent', files: ['.scratch/shop-checkout/spec.md'], conflicts: [], dropped: [] })
+      if (channel === 'epic.save') return ok(saveAnswer)
       if (channel === 'sessions.views') return ok({ views: [] })
       return Promise.resolve({ ok: false, error: `no ${channel} here` })
     },
@@ -153,6 +156,7 @@ beforeEach(() => {
   editRefusal = null
   undoRefusal = null
   undoAnswer = null
+  saveAnswer = SENT
   state.readOnly = null
   resetEdits()
   install()
@@ -282,6 +286,46 @@ describe('Full mode', () => {
     expect(off.title).toContain('main no longer has the files')
     fireEvent.click(off)
     expect(callsOf('epic.save')).toHaveLength(1)
+  })
+
+  it('edits sent already: «Send again» beside the answer sends them once more, and only it does (worfy-polish ticket 445)', async () => {
+    setup({ edits: [{ path: SPEC_PATH, shown: `.scratch/${EPIC}/spec.md`, conflict: false }] })
+    const save = screen.getByRole('button', { name: 'Save 1 unsaved edit' })
+    fireEvent.click(save)
+    await screen.findByText('Sent 1 file to the Orchestrator for a docs PR')
+    expect(screen.queryByRole('button', { name: 'Send again' })).toBeNull()
+    saveAnswer = { ...SENT, kind: 'already' }
+    fireEvent.click(save)
+    await screen.findByText('These edits were sent to the Orchestrator already')
+    const again = screen.getByRole('button', { name: 'Send again' })
+    again.focus()
+    saveAnswer = SENT
+    fireEvent.click(again)
+    await screen.findByText('Sent 1 file to the Orchestrator for a docs PR')
+    expect(callsOf('epic.save').map((call) => call.input)).toEqual([{ projectId: PROJECT }, { projectId: PROJECT }, { projectId: PROJECT, again: true }])
+    expect(screen.queryByRole('button', { name: 'Send again' })).toBeNull()
+    // The button that had the focus is gone: the focus is on «Save», not lost.
+    expect(document.activeElement).toBe(save)
+  })
+
+  it('a file that is not UTF-8 text says why it has no «Edit»; an edit kept of it is not counted, and «Undo» takes it away (worfy-polish ticket 445)', async () => {
+    const note = { path: SPEC_PATH, shown: 'spec.md', conflict: false, notUtf8: true }
+    setup({ edits: [note, { path: TICKET_PATH, shown: '01-t1.md', conflict: false }], specFile: { readOnly: NOT_UTF8, pending: { base: MAIN, main: null }, undo: true } })
+    saveAnswer = { ...SENT, notUtf8: ['.scratch/shop-checkout/spec.md'] }
+    fireEvent.click(screen.getByRole('button', { name: 'Save 1 unsaved edit' }))
+    await screen.findByText('Sent 1 file to the Orchestrator for a docs PR; .scratch/shop-checkout/spec.md is not UTF-8 text: not sent')
+    openSpec()
+    expect(screen.getByText(`spec.md is read only: ${NOT_UTF8}`)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /^Edit «/u })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Undo the last edit of spec.md' }))
+    await waitFor(() => expect(callsOf('epic.undo')).toHaveLength(1))
+  })
+
+  it('only edits of files that are not UTF-8 text left: «Save» is inactive and says why (worfy-polish ticket 445)', () => {
+    setup({ edits: [{ path: SPEC_PATH, shown: 'spec.md', conflict: false, notUtf8: true }] })
+    const save = screen.getByRole('button', { name: 'Save' })
+    expect(save.getAttribute('aria-disabled')).toBe('true')
+    expect(save.title).toContain('not UTF-8 text')
   })
 
   it('no unsaved edit: no «Save»', () => {

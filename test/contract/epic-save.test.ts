@@ -14,7 +14,7 @@ import { join, relative } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { accessOf, IPC_CHANNEL_PREFIX, useOf, type IpcResult } from '../../src/shared/ipc/channels'
-import { epicSave, type EpicFile, type EpicSaveAnswer } from '../../src/shared/ipc/epic-edit'
+import { epicSave, NOT_UTF8, type EpicFile, type EpicSaveAnswer } from '../../src/shared/ipc/epic-edit'
 import type { EpicRead } from '../../src/shared/ipc/epic'
 import { epicStatusSchema, type WorkflowModel } from '../../src/shared/workflow/types'
 import type { ProjectLayout } from '../../src/main/workflow/folder'
@@ -27,6 +27,7 @@ const PROJECT_ID = 'repo-00000011'
 const FIXTURES = join(import.meta.dirname, '..', 'fixtures', 'epic-overview')
 const SPEC = '.scratch/demo-shop/spec.md'
 const TICKET = '.scratch/demo-shop/issues/02-checkout.md'
+const NOTES = '.scratch/demo-shop/notes.md'
 
 type Listener = (event: IpcMainInvokeEvent, input: unknown) => unknown
 
@@ -54,7 +55,7 @@ async function ok<T>(channel: string, input: unknown): Promise<T> {
   return result.value as T
 }
 
-const save = (): Promise<EpicSaveAnswer> => ok('epic.save', { projectId: PROJECT_ID })
+const save = (again?: boolean): Promise<EpicSaveAnswer> => ok('epic.save', { projectId: PROJECT_ID, ...(again === undefined ? {} : { again }) })
 const read = (): Promise<EpicRead> => ok('epic.read', { projectId: PROJECT_ID, epic: 'demo-shop' })
 const material = (path: string): Promise<EpicFile> => ok('epic.material', { projectId: PROJECT_ID, epic: 'demo-shop', path: join(repo, path) })
 const edit = (file: EpicFile, heading: string, text: string): Promise<EpicFile> => ok('epic.edit', { projectId: PROJECT_ID, epic: 'demo-shop', path: file.path, version: file.version, heading, text })
@@ -63,7 +64,7 @@ function git(args: string[], input?: string): string {
   return execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false', ...args], { cwd: repo, encoding: 'utf8', input })
 }
 
-function write(path: string, text: string): void {
+function write(path: string, text: string | Buffer): void {
   mkdirSync(join(path, '..'), { recursive: true })
   writeFileSync(path, text)
 }
@@ -238,6 +239,67 @@ describe('«Save» of the Epic overview', () => {
 
     expect(await save()).toStrictEqual({ kind: 'nothing', files: [], conflicts: [SPEC], dropped: [] })
     expect(storedEdits().map((each) => each.text)).toStrictEqual([reverted.text])
+  })
+
+  it('an edit made after main went back to an earlier version is not the one main carried before: a conflict once main moves on, never dropped (worfy-polish ticket 445)', async () => {
+    const before = readFileSync(join(repo, SPEC), 'utf8')
+    const mine = '## Проблема\n\nПравка владельца.\n\n'
+    // The docs PR with the edit is merged, then reverted: B → X → B.
+    const first = await edit(await material(SPEC), '## Проблема', mine)
+    write(join(repo, SPEC), first.text)
+    commitMain('the docs PR')
+    expect((await save()).dropped).toStrictEqual([SPEC])
+    write(join(repo, SPEC), before)
+    const back = commitMain('the docs PR reverted')
+    expect(blobAt(back, SPEC)).toBe(blobAt(main, SPEC))
+    // The owner makes the same edit again, on B; then main changes the file: Y.
+    await edit(await material(SPEC), '## Проблема', mine)
+    write(join(repo, SPEC), before.replace('Оплата идёт одной кнопкой.', 'Оплата идёт одной кнопкой, и чек.'))
+    commitMain('main moves on')
+
+    expect(await save()).toStrictEqual({ kind: 'nothing', files: [], conflicts: [SPEC], dropped: [] })
+    expect(storedEdits().map((each) => each.text)).toStrictEqual([first.text])
+  })
+
+  it('the same edits go again only when the person says so (worfy-polish ticket 445)', async () => {
+    await edit(await material(SPEC), '## Проблема', '## Проблема\n\nПравка.\n\n')
+    expect((await save()).kind).toBe('sent')
+    expect((await save()).kind).toBe('already')
+    expect((await save(false)).kind).toBe('already')
+    expect(sent).toHaveLength(1)
+    expect(await save(true)).toStrictEqual({ kind: 'sent', files: [SPEC], conflicts: [], dropped: [] })
+    expect(sent.map((each) => each.text)).toStrictEqual([sent[0]!.text, sent[0]!.text])
+    expect((await save()).kind).toBe('already')
+  })
+
+  it('an edit kept of a file that is not UTF-8 text is not sent and stays; Undo takes it away (worfy-polish ticket 445)', async () => {
+    await edit(await material(SPEC), '## Проблема', '## Проблема\n\nПравка.\n\n')
+    // As a worfy before this version kept it: the whole text of the file, its Latin-1 bytes already lost.
+    const latin1 = Buffer.from('# Caf\xe9\n\n## Open\n\nNothing.\n\n## Closed\n\nd\xe9j\xe0 vu\n', 'latin1')
+    write(join(repo, NOTES), latin1)
+    const sha = commitMain('notes in Latin-1')
+    const file = join(dataDir, PROJECT_ID, 'epic-edits.json')
+    const state = JSON.parse(readFileSync(file, 'utf8')) as { edits: object[]; kept: object[] }
+    const at = '2026-12-01T00:00:00.000Z'
+    const text = latin1.toString('utf8').replace('Nothing.', 'Mine.')
+    state.edits.push({ path: join(repo, '.scratch', 'demo-shop', 'notes.md'), repoPath: NOTES, base: blobAt(sha, NOTES), text, at })
+    state.kept.push({ mode: 'full', path: join(repo, '.scratch', 'demo-shop', 'notes.md'), edit: null, at })
+    writeFileSync(file, JSON.stringify(state))
+
+    expect((await read()).edits).toStrictEqual([
+      { path: join(repo, '.scratch', 'demo-shop', 'spec.md'), shown: SPEC, conflict: false },
+      { path: join(repo, '.scratch', 'demo-shop', 'notes.md'), shown: NOTES, conflict: false, notUtf8: true },
+    ])
+    expect(await save()).toStrictEqual({ kind: 'sent', files: [SPEC], conflicts: [], dropped: [], notUtf8: [NOTES] })
+    expect(sent[0]!.text).not.toContain('notes.md')
+    expect(sent[0]!.text).not.toContain('\ufffd')
+    expect(storedEdits().map((each) => each.repoPath)).toStrictEqual([SPEC, NOTES])
+
+    const shown = await material(NOTES)
+    expect(shown).toMatchObject({ text, readOnly: NOT_UTF8, pending: { main: null }, undo: true })
+    const undone = await ok<EpicFile>('epic.undo', { projectId: PROJECT_ID, epic: 'demo-shop', path: shown.path, version: shown.version })
+    expect(undone).toMatchObject({ readOnly: NOT_UTF8, pending: null, undo: false })
+    expect(storedEdits().map((each) => each.repoPath)).toStrictEqual([SPEC])
   })
 
   it('no edit: no message', async () => {

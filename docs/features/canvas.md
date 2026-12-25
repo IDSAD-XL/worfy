@@ -393,8 +393,8 @@ never stretched. A photo with EXIF rotation starts with its width and height swa
 If the image cannot be shown, a plate says "Image not available" or "Image too large".
 
 **Lifetime.** The file lives in the Project's data folder. ⌘Z of a paste removes the Node and keeps the file for ⇧⌘Z.
-The Trash moves the file with the entry unless another Node shows it. At app start, a file no Node shows is deleted when
-older than 10 minutes. Nothing is deleted when the Layout cannot be trusted: no `layout.json`, one that does not parse,
+The Trash moves the file with the entry unless another Node shows it. At app start, a file no Node on the Canvas or in the
+Trash shows is deleted when older than 10 minutes. Nothing is deleted when the Layout cannot be trusted: no `layout.json`, one that does not parse,
 or a `layout.json.unreadable-*` next to it.
 
 #### On a Linked machine

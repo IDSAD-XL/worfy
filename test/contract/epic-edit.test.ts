@@ -16,7 +16,7 @@ import { join, relative } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { accessOf, IPC_CHANNEL_PREFIX, useOf, type IpcResult } from '../../src/shared/ipc/channels'
-import { epicDiscard, epicEdit, epicUndo, type EditVersion, type EpicFile } from '../../src/shared/ipc/epic-edit'
+import { epicDiscard, epicEdit, epicUndo, NOT_UTF8, type EditVersion, type EpicFile } from '../../src/shared/ipc/epic-edit'
 import type { EpicRead } from '../../src/shared/ipc/epic'
 import { sectionText } from '../../src/shared/workflow/section-edit'
 import { epicStatusSchema, type WorkflowModel } from '../../src/shared/workflow/types'
@@ -439,6 +439,51 @@ describe('Full mode: the edit lies in the data folder, over the commit of main',
     const file = await material('demo-shop', notes)
     const edited = await ok<EpicFile>('epic.edit', { projectId: PROJECT_ID, epic: 'demo-shop', path: notes, version: file.version, heading: '## Open', text: '## Open\n\nTwo things.\n\n' })
     expect(edited.text).toBe('# Notes\r\n\r\n## Open\r\n\r\nTwo things.\r\n\r\n## Closed\r\n\r\nNone.\r\n')
+  })
+})
+
+describe('Full mode and the encoding of the file (worfy-polish ticket 445)', () => {
+  const notes = (): string => join(repo, 'docs', 'notes.md')
+  const hash = (text: string): string => execFileSync('git', ['hash-object', '--stdin'], { cwd: repo, input: Buffer.from(text, 'utf8'), encoding: 'utf8' }).trim()
+
+  function commitNotes(bytes: Buffer): string {
+    write(notes(), bytes)
+    git(['add', '-A'])
+    git(['commit', '-q', '-m', 'notes'])
+    git(['update-ref', 'refs/remotes/origin/main', 'HEAD'])
+    return git(['rev-parse', 'HEAD:docs/notes.md']).trim()
+  }
+
+  beforeEach(() => {
+    git(['init', '-q', '-b', 'work'])
+    cpSync(join(FIXTURES, 'full', 'demo-shop'), join(repo, '.scratch', 'demo-shop'), { recursive: true })
+  })
+
+  it('a file that is not UTF-8 text is shown read only with the reason; an edit of another section is refused and nothing is kept', async () => {
+    const latin1 = Buffer.from('# Notes\n\n## Open\n\nNothing.\n\n## Closed\n\nCaf\xe9, d\xe9j\xe0 vu.\n', 'latin1')
+    const blob = commitNotes(latin1)
+    expect(await material('demo-shop', notes())).toMatchObject({ readOnly: NOT_UTF8, pending: null, undo: false })
+    const refused = await edit('demo-shop', notes(), { kind: 'main', blob, edit: null }, '## Open', '## Open\n\nMine.\n\n')
+    expect(refused).toMatchObject({ ok: false, error: expect.stringContaining(`cannot be edited: ${NOT_UTF8}`) })
+    expect(existsSync(editsFile())).toBe(false)
+
+    // A window that read that version before main moved on: the text of the version is as lost.
+    commitNotes(Buffer.from('# Notes\n\n## Open\n\nNothing.\n', 'utf8'))
+    const late = await edit('demo-shop', notes(), { kind: 'main', blob, edit: null }, '## Open', '## Open\n\nMine.\n\n')
+    expect(late).toMatchObject({ ok: false, error: expect.stringContaining(`cannot be edited: ${NOT_UTF8}`) })
+    expect(existsSync(editsFile())).toBe(false)
+  })
+
+  it('a file with a BOM and CRLF, and one that holds U+FFFD itself, are edited: every byte outside the section stays', async () => {
+    const text = '\ufeff# Notes\r\n\r\n## Open\r\n\r\nNothing.\r\n\r\n## Closed\r\n\r\nCaf\u00e9 and \ufffd.\r\n'
+    commitNotes(Buffer.from(text, 'utf8'))
+    const file = await material('demo-shop', notes())
+    expect(file).toMatchObject({ readOnly: null, text })
+    const result = await edit('demo-shop', notes(), file.version!, '## Open', '## Open\n\nMine.\n\n')
+    const wanted = text.replace('Nothing.', 'Mine.')
+    expect(result).toMatchObject({ ok: true, value: { text: wanted, readOnly: null } })
+    const [kept] = (JSON.parse(readFileSync(editsFile(), 'utf8')) as { edits: { text: string }[] }).edits
+    expect(hash(kept!.text)).toBe(hash(wanted))
   })
 })
 

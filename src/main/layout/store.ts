@@ -49,7 +49,8 @@
 // Operations change the Layout in memory at once; the file is written after a quiet period
 // (LAYOUT_SAVE_DELAY_MS since the last operation) or, while operations keep coming with no quiet
 // period, LAYOUT_SAVE_MAX_DELAY_MS after the first unsaved one; and right away by flush() — the IPC
-// module calls flushAll() when the app quits. The file's path is asked of the list of Projects at
+// module calls flushAll() when the app quits. A restore from the trash is written before it is applied
+// (ApplyOptions.saveFirst). The file's path is asked of the list of Projects at
 // write time, so projects.remove writes the Layout before the Project leaves the list and forgets
 // it after (worfy-windows ticket 31).
 import { randomUUID } from 'node:crypto'
@@ -309,6 +310,11 @@ export type BrowserKeeper = (projectId: string, nodeId: string) => boolean
 export interface ApplyOptions {
   /** The operation takes a Node off only to put it back at once (see apply): its Session stays, with its Browsers. */
   sessionStays?: boolean
+  /**
+   * layout.json is written before the operation counts: when it cannot be, apply() throws, nothing has changed and no
+   * listener is told. For an operation whose only other copy goes once it is applied (a restore from the trash).
+   */
+  saveFirst?: boolean
 }
 /** Asks the pages of Browsers `nodeIds` whether they hold unsaved changes; resolves once they answered. */
 export type BrowserAsker = (projectId: string, nodeIds: readonly string[]) => Promise<void>
@@ -435,10 +441,23 @@ export class LayoutStore {
     const now = this.now()
     const after = applyOp(entry.layout, parsed.data, now)
     const { layout, sessionsLeft } = options.sessionStays === true ? { layout: after, sessionsLeft: [] } : leaveWithSessions(entry.layout, after, parsed.data, (nodeId) => this.keepsBrowser(projectId, nodeId))
-    entry.layout = touch(layout, touchedBy(parsed.data, screen), now)
+    const next = touch(layout, touchedBy(parsed.data, screen), now)
+    if (options.saveFirst === true) {
+      try {
+        this.write(this.file(projectId), next)
+      } catch (error) {
+        throw new Error(`The Canvas could not be saved, so nothing was changed: ${error instanceof Error ? error.message : String(error)}`, { cause: error })
+      }
+    }
+    entry.layout = next
     entry.revision += 1
-    entry.dirty = true
-    this.schedule(projectId, entry)
+    if (options.saveFirst === true) {
+      LayoutStore.stopTimers(entry)
+      entry.dirty = false
+    } else {
+      entry.dirty = true
+      this.schedule(projectId, entry)
+    }
 
     const state = { projectId, layout: entry.layout, revision: entry.revision }
     // The texts a Note's new one could replace were for the check alone.
