@@ -24,6 +24,7 @@ Source: глубокий review Harness (Opus, Fable; пункт 1 нашли о
 - [x] Test-ы на каждый пункт, красные без исправления; test не даёт gh и git дойти до github.com.
   - evidence: test-run pass · `bash harness/{hooks,bin}/tests/*.test.sh` on 40 files of land, gate, verify and guard exit 0, the 3 changed ones 9 times, 34 of 35 mutants red · mac - · 776509b38815c92317c9f94a38841dab1c4e57e5
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/first-run-windows.test.ts --repeats 9` exit 0, 41 neighbouring vitest files exit 0 · mac - · 776509b38815c92317c9f94a38841dab1c4e57e5
+  - evidence: test-run pass · `bash harness/{hooks,bin}/tests/*.test.sh` after the review on 40 files of land, gate, verify and guard exit 0, the 3 changed ones 9 times, `harness-scripts-{1..4}.test.ts` exit 0, 25 more mutants red · mac - · 860f6ee896ce1ea29415d2b69fd6e94e7b2e44f7
 - [ ] Прежние test-ы land, gate, verify и First run зелёные на bash 5.2 и Windows в CI, mutant-ы красные. Страницы `docs/features` и `harness/bin/TICKETS.md` говорят то же, что код.
 - [ ] CI PR-а зелёный.
 
@@ -43,15 +44,20 @@ Source: глубокий review Harness (Opus, Fable; пункт 1 нашли о
 1. **`land --docs-add`.** Файл читается под main-branch lock-ом, base берётся из HEAD на тот же момент, сброс идёт под тем же lock-ом. Прямо перед сбросом
    байты сверяются. При расхождении: exit 1, правка вынута из очереди, ни один файл не тронут. Файл, названный дважды, ставится в очередь один раз.
 2. **Gate.** Пакет без `name` запускается в своей папке и назван её путём. `package.json`, который не читается, даёт «not verified», код 3, имя файла в причине.
-   Это касается корня и всех пакетов, не только изменённых. BOM в начале файла больше не мешает.
-3. **«Limits from terminal».** Пишется файл, на который ведёт ссылка; ссылка в никуда получает отказ.
+   Это касается корня и всех пакетов, не только изменённых. BOM в начале файла больше не мешает. Зависимость от пакета без имени видна по имени его папки
+   и по пути в версии (`file:`, `link:`, `portal:`, `workspace:`), и для списка проверяемых пакетов, и для cache.
+3. **«Limits from terminal».** Пишется файл, на который ведёт ссылка; ссылка в никуда получает отказ. Два аккаунта с одним файлом получают отказ до вопроса.
 4. **Merge queue.** `land` ждёт `state` `MERGED`: четыре чтения с паузой 10 s, потом PR ждёт как CI. То же для documents PR.
 5. **Отметка `review`.** Diff считается с `--no-ext-diff --no-textconv --no-color --ignore-submodules=none`. Последняя опция сверх ticket-а: `diff.ignoreSubmodules`
-   прятал правку так же, test был красным. Пустой diff отметку не переносит, причина ожидания это говорит.
-6. **`gh-token-env.mjs`.** «no gh login under it» пишется только по словам самого gh. Для ненайденного gh и других сбоев текст и совет свои.
+   прятал правку так же, test был красным. Пустой diff отметку не переносит, причина ожидания это говорит. Diff-ы сравниваются
+   побайтово. Submodule, спрятанный через `.gitmodules`, больше не делает PR или commit «только документами».
+6. **`gh-token-env.mjs`.** «no gh login under it» пишется только по словам самого gh. Для ненайденного gh и других сбоев текст и совет свои; совет начинается с `gh auth status`.
 7. **Test-ы после 433.** Добавлены оба: зависимость вне репозитория не отвечает из cache, папка `..odd` считается внутренней. Код был верен.
 
 **Стало иначе.** PR, который меняет только `.scratch/`, после нового push-а ждёт своего review: раньше отметка переносилась. Репозиторий с нечитаемым
 `package.json` получает «not verified» вместо green.
 
-**Осталось.** Форма переноса старого Harness-а по-прежнему заменяет ссылку `settings.json` файлом. Настоящая merge queue не проверялась. Bash 5.2 и Windows проверит CI.
+**Второй круг.** Review вернул PR с одним замечанием med (пакеты, зависящие от пакета без имени) и девятью low; закрыты все десять. Сверх списка: тот же
+пропуск submodule был в `documentsCommit` (commit в main), исправлен с test-ом.
+
+**Осталось.** Форма переноса старого Harness-а по-прежнему заменяет ссылку `settings.json` файлом. Настоящая merge queue не проверялась. Bash 5.2 и Windows были green в CI на прежнем head-е, новый проверит CI.
