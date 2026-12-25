@@ -53,7 +53,7 @@ import { escapeFoldsDoneStack, foldLastDoneStack } from '../sources/epics'
 import { BINDING_ANCHOR_KIND } from '../sources/workflow-bindings'
 import { addTagOps, normalizeTag, removeTagOps, selectionTags } from '../tags'
 import { useElementSize } from '../use-element-size'
-import { screenChannel, useLayoutOps, type LayoutOps } from '../useLayout'
+import { screenChannel, sessionName, useLayoutOps, type LayoutOps } from '../useLayout'
 import './selection-toolbar.css'
 
 export const order = 20
@@ -227,7 +227,7 @@ const selectionKey = (nodes: readonly LayoutNode[]): string => nodes.map((node) 
 /** Deletes and keeps main's refusals for the Delete section of this selection. */
 function deleteSelection(projectId: string, nodes: readonly LayoutNode[]): void {
   const key = selectionKey(nodes)
-  void deleteToTrash(projectId, nodes, { ...ipcTrash, titleOf: screenChannel(projectId).titleOf }).then((refusals) => useDeleteRefusals.setState({ refusals, key }))
+  void deleteToTrash(projectId, nodes, { ...ipcTrash, titleOf: screenChannel(projectId).titleOf, nameOf: (node) => sessionName(projectId, node) }).then((refusals) => useDeleteRefusals.setState({ refusals, key }))
 }
 
 /**
