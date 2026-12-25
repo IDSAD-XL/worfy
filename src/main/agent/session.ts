@@ -164,7 +164,7 @@ import { rememberTaskOutputs } from '../autopilot/task-output'
 import { shownAttachments } from './attachments'
 import { guardLogFile } from './guard-log'
 import { PermissionGate, UNKNOWN_AGENT } from './permissions'
-import { MessageQueue, type QueueEntry } from './queue'
+import { MessageQueue, promptMarks, type QueuedMarks, type QueueEntry } from './queue'
 import { MaskingUnreadable, NOT_SHOWN, type CarriedMasking, type MessageMasking, type SessionMasker } from './session/masking'
 import { mergeSettings } from './session/models'
 import { EXIT_WAIT_MS, exitOf, HALT_TURN_MS, hasExited, KILL_EXIT_MS, stopWaiting, waitForExit, within } from './session/process'
@@ -572,7 +572,7 @@ export class Session {
    * waits for the new process meanwhile. Throws MaskingUnreadable, and nothing goes, when the Masking settings cannot be
    * read; the chat says so too of a message of worfy's own, which nobody sees refused (worfy-polish ticket 427).
    */
-  send(given: string, attached: readonly Attachment[] = [], { own = false, run, onText, ...choice }: SendOptions = {}): 'sent' | 'queued' {
+  send(given: string, attached: readonly Attachment[] = [], { own = false, run, beside, update, onText, ...choice }: SendOptions = {}): 'sent' | 'queued' {
     this.assertOpen()
     if (given.trim() === '' && attached.length === 0) throw new Error('The message is empty')
     // The one point of Masking (worfy-prompt-privacy ticket 03): the queue, the `prompt` event and the driver all
@@ -593,9 +593,10 @@ export class Session {
     // The choice goes with the message, with the table it was masked by: Send as is opens only by that table.
     const masking: CarriedMasking | undefined =
       choice.override === undefined && (choice.reveal ?? []).length === 0 ? undefined : { ...choice, ...(this.masker === null ? {} : { maskedIn: { masker: this.masker, id: this.maskingId() } }) }
+    const marks = { own, run, beside, update }
     if (this.halted) {
       // The process is about to be closed: the message waits, held, for the Session after it.
-      this.queue.add(text, attachments, masking, own, run)
+      this.queue.add(text, attachments, masking, marks)
       this.queue.pause()
       return 'queued'
     }
@@ -603,14 +604,14 @@ export class Session {
     const behind = this.stateValue === 'starting' && this.queue.first !== undefined
     if (inTurn(this.stateValue) || this.stopping > 0 || behind || this.heldBack || this.holding) {
       // Written behind one that goes past the held messages, it goes after that one.
-      this.queue.add(text, attachments, masking, own, run, this.queue.paused && this.queue.first !== undefined)
+      this.queue.add(text, attachments, masking, marks, this.queue.paused && this.queue.first !== undefined)
       return 'queued'
     }
-    const message = { text, attachments, masking, own, run }
+    const message = { text, attachments, masking, ...marks }
     // Behind a message that waits for a report too. Its wait may be over by the clock and the timer late, as after a sleep of the computer.
     const waits = this.queue.first !== undefined
     if (waits || this.awaitsReport(message)) {
-      this.queue.add(text, attachments, masking, own, run, true)
+      this.queue.add(text, attachments, masking, marks, true)
       if (waits) this.next()
       return 'queued'
     }
@@ -664,6 +665,11 @@ export class Session {
   /** The queue as it is now. */
   queued(): QueueSnapshot {
     return this.queue.snapshot()
+  }
+
+  /** Each queued message, oldest first: whether it is held, and what its `prompt` event will say. */
+  queuedMarks(): QueuedMarks[] {
+    return this.queue.marks
   }
 
   /**
@@ -1296,7 +1302,7 @@ export class Session {
     this.sentAfter = after
     if (this.stateValue === 'error' || this.run === null || this.renewed(this.run, message)) void this.begin()
     // The row shows the text as typed and the attachments by name (worfy-ui ticket 28); placeholders stay.
-    this.emit({ type: 'prompt', text: text.trim() === '' ? '' : text, attachments: shownAttachments(attachments) })
+    this.emit({ type: 'prompt', text: text.trim() === '' ? '' : text, attachments: shownAttachments(attachments), ...promptMarks(message) })
     const run = this.run
     if (run?.handle) this.give(run, run.handle, message)
     else run?.waiting.push(message)
