@@ -2,8 +2,8 @@
 // WorkTab.tsx): the pull requests from the Tickets' `PR:` lines with a link built from the number and the repository's
 // page, the archived Sessions of the Epic as its frame lists them, the links into Run history with the Epic's filter and
 // into the Code stories, the Evidence «N of M verified» of each Ticket with its matrix on demand, the summary of returns
-// from the frame's channel, the parts the Epic does not have named, axe. Opening the tab calls no channel at all: no
-// GitHub, no model.
+// from the frame's channel, the parts the Epic does not have named, axe. Opening the tab calls no channel but
+// `checks.repos`, the names and folders of the Project's repositories: no GitHub, no model.
 //
 // The model is the real pure function of ticket 02 over fixture Tickets; main is a fake preload that keeps every call.
 // The workflow model (the Code stories, the Evidence, the repository's page) is stood in, as in the view's own test.
@@ -19,7 +19,7 @@ import { axeViolations } from './jsdom-axe'
 const PROJECT = { id: 'shop-0a1b2c3d', name: 'shop', path: '/repos/shop', branch: 'main' }
 const EPIC = 'shop-checkout'
 
-const state = vi.hoisted(() => ({ model: undefined as WorkflowModel | undefined }))
+const state = vi.hoisted(() => ({ model: undefined as WorkflowModel | undefined, path: '/repos/shop', repos: null as Promise<unknown> | null }))
 const opened = vi.hoisted(() => ({
   runHistory: vi.fn<(projectId: string, run?: string, epic?: string) => Promise<void>>(() => Promise.resolve()),
   story: vi.fn<(projectId: string, path: string) => Promise<string | undefined>>(() => Promise.resolve(undefined)),
@@ -28,7 +28,7 @@ const opened = vi.hoisted(() => ({
 
 vi.mock('../../src/renderer/projects/useProjects', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/renderer/projects/useProjects')>()),
-  useProjects: () => ({ projects: [{ id: 'shop-0a1b2c3d', name: 'shop', path: '/repos/shop', branch: 'main' }], activeId: 'shop-0a1b2c3d', revision: 1 }),
+  useProjects: () => ({ projects: [{ id: 'shop-0a1b2c3d', name: 'shop', path: state.path, branch: 'main' }], activeId: 'shop-0a1b2c3d', revision: 1 }),
 }))
 vi.mock('../../src/renderer/workflow/useWorkflow', () => ({ useWorkflow: () => ({ model: state.model, error: undefined }) }))
 vi.mock('../../src/renderer/flight-recorder/open', () => ({ openRunHistory: opened.runHistory }))
@@ -162,6 +162,7 @@ function install(): void {
   const bridge: WorfyBridge = {
     invoke: (channel, input) => {
       calls.push({ channel, input })
+      if (channel === 'checks.repos' && state.repos !== null) return state.repos.then((repos) => ({ ok: true, value: { mode: 'full', repos } }))
       if (channel === 'epicReturns.read') return Promise.resolve({ ok: true, value: RETURNS })
       if (channel === 'shell.openExternal') return Promise.resolve({ ok: true, value: undefined })
       if (channel === 'tickets.read') return Promise.resolve({ ok: true, value: { path: `${PROJECT.path}/.scratch/${EPIC}/issues/01-t1.md`, relative: `.scratch/${EPIC}/issues/01-t1.md`, text: '# 01\n' } })
@@ -179,6 +180,8 @@ beforeEach(() => {
   calls = []
   install()
   state.model = modelOf()
+  state.path = PROJECT.path
+  state.repos = null
   publishArchive(PROJECT.id, EMPTY_ARCHIVE)
   opened.runHistory.mockClear()
   opened.story.mockClear()
@@ -197,7 +200,7 @@ const text = (element: Element | null): string => (element?.textContent ?? '').r
 // ── the tab in the view ─────────────────────────────────────────────────────
 
 describe('the Work tab in the overview', () => {
-  it('opens from the tab list and calls no channel: no GitHub, no model, no read of returns', async () => {
+  it('opens from the tab list and calls no channel but the list of repositories: no GitHub, no model, no read of returns', async () => {
     publishSessions([session('n1', 'Implement 01', 1, 2000)])
     render(<EpicOverviewView projectId={PROJECT.id} read={readOf()} onBack={() => {}} />)
     calls = []
@@ -208,7 +211,7 @@ describe('the Work tab in the overview', () => {
     const panel = within(screen.getByRole('tabpanel'))
     expect(panel.getByTestId('epic-work-prs')).toBeTruthy()
     expect(panel.getByTestId('epic-work-returns')).toBeTruthy()
-    expect(calls).toEqual([])
+    expect(calls.filter((call) => call.channel !== 'checks.repos')).toEqual([])
   })
 })
 
@@ -228,9 +231,51 @@ describe('pull requests', () => {
     expect(within(rows[1]!).getByText('billing#7').getAttribute('title')).toMatch(/billing/)
   })
 
-  it('a PR of the repository named by its own `Repo:` line links to that page', () => {
+  it('a PR of the repository named by its own `Repo:` line links to that page', async () => {
     work(readOf([facts(1, 'done', { repo: 'shop', pr: 5 })]))
-    expect(part('epic-work-prs').getByRole('link', { name: 'shop#5' }).getAttribute('href')).toBe('https://github.com/example/shop/pull/5')
+    expect((await part('epic-work-prs').findByRole('link', { name: 'shop#5' })).getAttribute('href')).toBe('https://github.com/example/shop/pull/5')
+  })
+
+  // worfy-polish 471: the repository a PR is of is told by its clone, not by the name it has on GitHub.
+  describe('in a Project over several repositories', () => {
+    // The repositories of a root are kept once answered: every test, and every repeat of one, has a root of its own.
+    let roots = 0
+    const show = (names: string[], own: string, prs: OverviewTicketFacts['prs'], answered: Promise<void> = Promise.resolve(), repos?: string[]) => {
+      state.path = `/repos/several-${(roots += 1)}`
+      const clones = names.map((name) => ({ name, path: name === own ? state.path : `/clones/${name}` }))
+      state.repos = answered.then(() => clones)
+      work(readOf([facts(1, 'done', { prs, ...(repos === undefined ? {} : { repos }) })]))
+    }
+    const hrefs = () => part('epic-work-prs').queryAllByRole('link').map((link) => link.getAttribute('href'))
+    const PAGE = 'https://github.com/example/shop'
+
+    it("the root's own PR is a link when its folder is named otherwise than on GitHub", async () => {
+      show(['storefront', 'lib'], 'storefront', [{ repo: 'storefront', number: 5 }, { repo: 'lib', number: 6 }])
+      await waitFor(() => expect(hrefs()).toEqual([`${PAGE}/pull/5`]))
+    })
+
+    it("a PR of a clone that has the name the root's repository has on GitHub is text, before main answers too", async () => {
+      let answer = (): void => undefined
+      show(['storefront', 'shop'], 'storefront', [{ repo: 'shop', number: 5 }, { repo: 'storefront', number: 6 }], new Promise((resolve) => (answer = resolve)))
+      expect(hrefs()).toEqual([])
+      await act(async () => answer())
+      await waitFor(() => expect(hrefs()).toEqual([`${PAGE}/pull/6`]))
+    })
+
+    // worfy-polish 473: the header does not say which of its repositories the bare one is of.
+    it('a bare `PR: #N` of a Ticket with several `Repo:` lines is text that names them; the one with a repository stays a link', async () => {
+      show(['shop', 'lib'], 'shop', [{ repo: null, number: 5 }, { repo: 'shop', number: 6 }], undefined, ['shop', 'lib'])
+      await waitFor(() => expect(hrefs()).toEqual([`${PAGE}/pull/6`]))
+      expect(part('epic-work-prs').getByText('#5').getAttribute('title')).toBe('The page of #5 is not known: it is of one of the repositories shop, lib')
+    })
+
+    it('a bare `PR: #N` of a Ticket without a `Repo:` line, and of any Ticket in a Project of one repository, is the root\'s', async () => {
+      show(['shop', 'lib'], 'shop', [{ repo: null, number: 5 }])
+      await waitFor(() => expect(hrefs()).toEqual([`${PAGE}/pull/5`]))
+      cleanup()
+      show(['shop'], 'shop', [{ repo: null, number: 5 }], undefined, ['shop', 'lib'])
+      await waitFor(() => expect(hrefs()).toEqual([`${PAGE}/pull/5`]))
+    })
   })
 
   it('without the repository page the PR is text, and an Epic without any PR says so', () => {
@@ -323,8 +368,10 @@ describe('returns', () => {
     expect(callsOf('epicReturns.read')).toEqual([{ channel: 'epicReturns.read', input: { projectId: PROJECT.id, epic: EPIC } }])
     expect(text(screen.getByTestId('epic-returns-sub'))).toBe('2 returns over 3 Tickets')
     expect(text(screen.getByTestId('epic-returns-pair'))).toContain('Agent review → Implementing')
-    // Read again: one more call, never a poll.
+    // Read again: one more call, never a poll. What was read stays meanwhile (worfy-polish 473).
     fireEvent.click(part('epic-work-returns').getByRole('button', { name: 'Read again' }))
+    expect(screen.getAllByTestId('epic-returns-pair')).toHaveLength(1)
+    expect(part('epic-work-returns').getByRole('status').textContent).toBe('Reading the paths of 3 Tickets again…')
     await waitFor(() => expect(callsOf('epicReturns.read')).toHaveLength(2))
   })
 

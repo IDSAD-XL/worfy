@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { DEFAULTS_READS, HARD_HINTS, judge, OS_SETTINGS, OS_SETTINGS_SOME, type PolicyContext } from '../../src/main/agent/auto-approve/policy'
-import { recordRoots, rootsOf, type RootsInput } from '../../src/main/agent/auto-approve/roots'
+import { keyOf as policyKeyOf, recordRoots, rootsOf, type RootsInput } from '../../src/main/agent/auto-approve/roots'
 import { removeTestTree } from '../remove'
 import { scriptNode } from '../script-node'
 
@@ -317,6 +317,14 @@ describe('one table of commands, one hard decision in the policy and in the guar
     const [one, two] = ['/srv/caf\u00e9/a', '/srv/cafe\u0301/a']
     expect(areasLib.keyOf(two, 'darwin')).toBe(areasLib.keyOf(one, 'darwin'))
     expect(areasLib.keyOf(two, 'linux')).not.toBe(areasLib.keyOf(one, 'linux'))
+  })
+
+  it('macOS: the guard and the policy compare a path alike, also where the letter case and the form of a mark differ at once', () => {
+    // A small letter of one character whose capital is two, and a letter that takes one more character without its case.
+    for (const [small, capital] of [['/srv/\u01f0/a', '/srv/J\u030c/a'], ['/srv/\u0390/a', '/srv/\u03aa\u0301/a'], ['/srv/i\u0307/a', '/srv/\u0130/a']] as const) {
+      expect(areasLib.keyOf(capital, 'darwin')).toBe(areasLib.keyOf(small, 'darwin'))
+      for (const path of [small, capital]) expect(policyKeyOf(path, true, 'darwin')).toBe(areasLib.keyOf(path, 'darwin'))
+    }
   })
 
   it('has the os-settings programs of the policy, no more and no fewer, and its reads of defaults', () => {

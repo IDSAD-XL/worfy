@@ -140,7 +140,6 @@ export function ScheduleCard({ schedule, timeZone, projectName, onEdit, onRemove
           <ScheduleHistory
             schedule={schedule}
             timeZone={timeZone}
-            projectKnown={projectName !== undefined}
             onRemoveWorktree={here && onRemoveWorktree !== undefined ? (run) => onRemoveWorktree(schedule, run) : undefined}
           />
         </div>

@@ -85,14 +85,15 @@ export function severityOf(row: { id: CheckId; status: CheckStatus }, facts: Sev
 
 /**
  * The colour of the Health check icon (Q3): `critical` — a critical row is not `ok`; `non-critical` —
- * only non-critical rows are not `ok`; `ok` — every row is; `pending` — no report yet, or "Check
- * again" runs. An `unknown` row never makes it critical, whatever its `severity` says.
+ * only non-critical rows are not `ok`; `ok` — every row is; `pending` — no report yet, "Check
+ * again" runs, or the rows that are not `ok` are still being checked (`running`). An `unknown` row never makes it critical, whatever its `severity` says.
  */
 export type HealthLevel = 'critical' | 'non-critical' | 'ok' | 'pending'
 
-export function worstLevel(report: { readonly checks: readonly Pick<Check, 'status' | 'severity'>[] } | null, checking = false): HealthLevel {
+export function worstLevel(report: { readonly checks: readonly Pick<Check, 'status' | 'severity' | 'running'>[] } | null, checking = false): HealthLevel {
   if (report === null || checking) return 'pending'
   const open = report.checks.filter((check) => check.status !== 'ok')
   if (open.some((check) => check.status !== 'unknown' && check.severity === 'critical')) return 'critical'
-  return open.length > 0 ? 'non-critical' : 'ok'
+  if (open.some((check) => check.running !== true)) return 'non-critical'
+  return open.length > 0 ? 'pending' : 'ok'
 }

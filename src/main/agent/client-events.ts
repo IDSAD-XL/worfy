@@ -6,7 +6,8 @@
 // (isRemoteCall) — gets it masked by the Session's table and the Project's detectors, as it gets the history
 // (HistoryMasker, src/main/agent/session/masking.ts): the output of a tool holds what the agent read itself, which
 // Masking never saw. Nothing is masked while no Linked machine listens. When the masking of an event fails, the event
-// does not go to a Linked machine, the log says so, and every window still gets it.
+// does not go to a Linked machine, the log says so, and every window still gets it. Settings or a table that cannot be read
+// are no such failure: the event goes with NOT_SHOWN for each text, so a permission request is still seen there.
 //
 // A `delta` is a piece of a text still being written, and a value may be cut between two of them, so no piece is masked
 // alone (LinkedBlocks): a Linked machine gets the text by whole lines, masked from the start of the block, the last line
@@ -23,7 +24,7 @@ import type { QuestionPick } from '../../shared/agent/questions'
 import { agentEvent } from '../../shared/ipc/agent'
 import type { EventName, IpcContract } from '../../shared/ipc/channels'
 import { PLACEHOLDER, PlaceholderTable } from '../../shared/masking/placeholders'
-import { isNotMasked, NOT_MASKED } from '../../shared/masking/unreadable'
+import { isNotMasked, NOT_MASKED_THERE } from '../../shared/masking/unreadable'
 import { UNNAMED_VENDOR, VENDOR_IDS } from '../../shared/vendors/vendor'
 import { emit, type EventTarget } from '../ipc/index'
 import { isRemoteCall } from '../link/caller'
@@ -97,7 +98,7 @@ function linkedMasking(sessions: MaskedSessions & { masking: SessionMasking }, s
   const store = id === null ? waiting : sessions.masking.store
   const named = { vendor, id: id ?? '' }
   const masker = historyMaskers({ settings: (cwd) => sessions.masking.settings(cwd, own?.masker.memory), store }, session.cwd)(named)
-  return { masker, values: Object.values(store.table(named).snapshot().values) }
+  return { masker, values: masker.values }
 }
 
 /** `value` of `session`, a record of `shape`, as a Linked machine gets it: masked, and the values found saved in the Session's table. */
@@ -105,8 +106,17 @@ export function maskedForLinked<T>(sessions: MaskedSessions, session: Session, v
   if (!masks(sessions)) return value
   const { masker } = linkedMasking(sessions, session)
   const masked = masker.masked(value, shape)
-  masker.save()
+  keepFound(masker)
   return masked
+}
+
+/** Saves what `masker` found. When that fails the masked text goes all the same: only the chat of this Machine does not know the new names. */
+function keepFound(masker: HistoryMasker): void {
+  try {
+    masker.save()
+  } catch (error) {
+    console.warn('[masking] the values found in a text for a Linked machine were not saved', error)
+  }
 }
 
 export { NOT_SHOWN }
@@ -152,8 +162,10 @@ export function textForLinked(sessions: MaskedSessions, owner: TextOwner, words:
   try {
     if (!masks(sessions)) return words((text) => text)
     const masker = maskerOf(sessions, owner)
+    // Once, not in place of each text among worfy's words.
+    if (masker.showsNothing) return NOT_SHOWN
     const text = words((each, name) => masker.text(each, name))
-    masker.save()
+    keepFound(masker)
     return text
   } catch (error) {
     console.warn('[masking] a text was not sent to a Linked machine', error)
@@ -190,6 +202,7 @@ export function linkedAnswer<T>(sessions: MaskedSessions, make: (textsOf: (owner
           let masker = maskers.get(key)
           if (masker === undefined) maskers.set(key, (masker = maskerOf(sessions, owner)))
           const own = masker
+          if (own.showsNothing) return NOT_SHOWN
           return words((each, name) => own.text(each, name))
         } catch (error) {
           refused = true
@@ -200,14 +213,7 @@ export function linkedAnswer<T>(sessions: MaskedSessions, make: (textsOf: (owner
     }
     return text
   })
-  for (const masker of maskers.values()) {
-    try {
-      masker.save()
-    } catch (error) {
-      // The answer holds the names all the same: only the chat of this Machine does not know the new ones.
-      console.warn('[masking] the values found in an answer for a Linked machine were not saved', error)
-    }
-  }
+  for (const masker of maskers.values()) keepFound(masker)
   return answer
 }
 
@@ -244,10 +250,11 @@ function inProject(sessions: MaskedSessions, path: string): boolean {
  * The error of a call from a Linked machine, as it gets it: masked by the Session the call's input names, else by the
  * Project it names. A call that names neither (`schedules.pause`), or a folder of no Project (a relative one names none),
  * may fail with a text of any of `projects`: it is masked by each in turn. That a message did not go, as the Masking
- * settings cannot be read, is worfy's own to say: without the reason, which names a file of this Machine.
+ * settings cannot be read, is worfy's own to say: without the reason, which names a file of this Machine, and with where to
+ * send it as is, which a Linked machine cannot.
  */
 export function errorTextForLinked(sessions: MaskedSessions, projects: readonly NamedProject[], input: unknown, error: string): string {
-  if (isNotMasked(error)) return NOT_MASKED
+  if (isNotMasked(error)) return NOT_MASKED_THERE
   const fields = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>
   const id = typeof fields.sessionId === 'string' ? fields.sessionId : null
   const project = projects.find((each) => each.id !== undefined && (each.id === fields.projectId || each.id === fields.id))
@@ -297,7 +304,7 @@ function openedAnswer(sessions: MaskedSessions, session: Session, request: OpenR
   if (!masks(sessions) || text.match(PLACEHOLDER) === null) return text
   const { masker } = linkedMasking(sessions, session)
   const shown = JSON.stringify(masker.masked(request, shapeOf(request)))
-  masker.save()
+  keepFound(masker)
   const written = JSON.stringify(request)
   return text.replace(PLACEHOLDER, (placeholder) => (shown.includes(placeholder) && !written.includes(placeholder) ? (masker.valueOf(placeholder) ?? placeholder) : placeholder))
 }
@@ -380,7 +387,12 @@ class LinkedBlocks {
 
   /** Takes each event in its order, before it is sent. */
   take(sessionId: string, event: AgentEvent): void {
-    if (event.type === 'delta') {
+    if (event.type === 'renamed') {
+      // /clear, or the Session learned its id: a Subagent goes on with what it was writing, and its next piece may be the rest of a value.
+      const blocks = this.bySession.get(event.from)
+      this.bySession.delete(event.from)
+      if (blocks !== undefined) this.bySession.set(sessionId, blocks)
+    } else if (event.type === 'delta') {
       let blocks = this.bySession.get(sessionId)
       if (blocks === undefined) this.bySession.set(sessionId, (blocks = new Map()))
       const key = this.key(event.parentToolUseId, event.kind)

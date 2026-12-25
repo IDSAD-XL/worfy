@@ -3,7 +3,7 @@
 // PlaceholderTable. One module without DOM for the renderer (the message box) and main (Session.send).
 import { type CategoryOverrides, enabledCategories, type MaskingCategory, type MaskingLevel, type MaskingMode, VALUE_TYPES, type ValueType } from './categories'
 import { findValues } from './detectors'
-import type { PlaceholderTable } from './placeholders'
+import { placeholderBefore, type PlaceholderTable } from './placeholders'
 
 export interface MaskingSettings {
   level: MaskingLevel
@@ -52,12 +52,24 @@ export function maskText(text: string, settings: MaskingSettings, table: Placeho
   }))
   if (settings.mode === 'detect') return { text, found }
 
+  return { text: replaced(text, found, table), found }
+}
+
+/**
+ * `text` with each value of `found` as its placeholder in `table`, written into it. A `rest` right after another value goes
+ * into the table as one that follows that value (PlaceholderTable.placeholderFor). `spelled`: each spelling of a value gets
+ * a placeholder of its own.
+ */
+export function replaced(text: string, found: readonly MaskedValue[], table: PlaceholderTable, spelled = false): string {
   let masked = ''
   let from = 0
+  let last: MaskedValue | undefined
   for (const value of found) {
-    value.placeholder = table.placeholderFor(value.type, value.value)
+    const after = value.rest !== true ? undefined : last?.end === value.start ? last.placeholder : placeholderBefore(text, value.start)
+    value.placeholder = spelled ? table.spelled(value.type, value.value, after) : table.placeholderFor(value.type, value.value, after)
     masked += text.slice(from, value.start) + value.placeholder
     from = value.end
+    last = value
   }
-  return { text: masked + text.slice(from), found }
+  return masked + text.slice(from)
 }

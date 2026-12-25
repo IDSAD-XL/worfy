@@ -106,6 +106,15 @@ describe('the catalogue', () => {
     expect(asked('integrations.setSecret')).toEqual([])
     expect(onDone).toHaveBeenCalledOnce()
   })
+
+  it('«Use in this Project» main refused says why, without the name of its channel', async () => {
+    main.answers['integrations.setEnabled'] = { ok: false, error: 'integrations.setEnabled failed: the settings cannot be written' }
+    const { onDone } = open({ items: [{ integration: integration('aaaa0001', 'Jira — client A', 'atlassian'), project: null }] })
+    fireEvent.click(screen.getByRole('button', { name: 'Use in this Project' }))
+    await flush()
+    expect(screen.getByRole('alert').textContent).toBe('the settings cannot be written')
+    expect(onDone).not.toHaveBeenCalled()
+  })
 })
 
 // worfy-connector-catalogue ticket 03 (spec, user stories 1, 2, 5 and 8): a search over the name and the description,
@@ -363,6 +372,54 @@ describe('the form of a service', () => {
     expect(asked('integrations.setSecret')).toEqual([])
   })
 
+  it('GitHub: an offer of the gh account`s token that failed says why at the token field, which still takes a token', async () => {
+    main.answers['integrations.ghOffer'] = { ok: false, error: "integrations.ghOffer failed: the Project's GitHub account could not be read from its Profile: no answer" }
+    open()
+    pick('GitHub')
+    await flush()
+    expect(screen.getByTestId('add-integration-gh-problem').textContent).toBe(
+      "The token of the gh account cannot be offered: the Project's GitHub account could not be read from its Profile: no answer",
+    )
+    expect(within(form()).queryByRole('radio', { name: /gh account/u })).toBeNull()
+    fireEvent.change(within(form()).getByLabelText('API token'), { target: { value: 'typed-value' } })
+    await save()
+    expect(asked('integrations.setSecret')).toEqual([{ id: NEW_ID, part: 'access', value: 'typed-value' }])
+  })
+
+  it('a refusal of main reads without the name of its channel', async () => {
+    main.answers['integrations.add'] = { ok: false, error: 'integrations.add failed: the list cannot be written' }
+    open()
+    pick('GitHub')
+    fireEvent.change(within(form()).getByLabelText('API token'), { target: { value: 'typed-value' } })
+    await save()
+    expect(screen.getByTestId('add-integration-problem').textContent).toBe('the list cannot be written')
+  })
+
+  it('GitHub: a refused sign-in with the gh account`s token reads without the name of its channel', async () => {
+    main.answers['integrations.ghOffer'] = { ok: true, value: { offer: { account: 'octo-bot', scopes: ['repo'], warning: 'It has the scopes repo.' } } }
+    main.answers['integrations.ghSignIn'] = { ok: false, error: 'integrations.ghSignIn failed: gh has no token of octo-bot' }
+    open()
+    pick('GitHub')
+    await flush()
+    fireEvent.click(within(form()).getByRole('radio', { name: /The token of the gh account octo-bot/u }))
+    await save()
+    expect(screen.getByTestId('add-integration-result-status').textContent).toBe('gh has no token of octo-bot')
+  })
+
+  it('GitHub: no word of a gh account when the Project has none, nor for a service without the offer', async () => {
+    open()
+    pick('GitHub')
+    await flush()
+    expect(screen.queryByTestId('add-integration-gh-problem')).toBeNull()
+    cleanup()
+    main.answers['integrations.ghOffer'] = { ok: false, error: 'refused' }
+    open()
+    pick('Linear')
+    await flush()
+    expect(asked('integrations.ghOffer')).toHaveLength(1)
+    expect(screen.queryByTestId('add-integration-gh-problem')).toBeNull()
+  })
+
   it('a custom server over http takes an https address, or http on this computer, and a header of its own', async () => {
     open()
     pick('Custom server')
@@ -532,10 +589,10 @@ describe('a row that does not say how it signs in', () => {
   })
 
   it('main could not ask the server: its answer is shown, and the token is the way left', async () => {
-    main.answers['integrations.signInWay'] = { ok: false, error: `${row.server.kind === 'http' ? row.server.url : ''}: the server did not answer` }
+    main.answers['integrations.signInWay'] = { ok: false, error: 'integrations.signInWay failed: the server did not answer' }
     open({ service: row.key })
     await flush()
-    expect(screen.getByTestId('add-integration-way-note').textContent).toMatch(/the server did not answer/u)
+    expect(screen.getByTestId('add-integration-way-note').textContent).toBe('the server did not answer')
     expect(within(form()).getByLabelText('API token')).toBeTruthy()
   })
 

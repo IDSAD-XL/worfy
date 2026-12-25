@@ -5,8 +5,9 @@ import { answerSent, type TicketAnswerSent } from '../../../shared/asks/asks'
 import type { AttentionItem } from '../../../shared/assistant/attention'
 import type { UsageCallInput } from '../../../shared/assistant/budget'
 import type { AutopilotState } from '../../../shared/ipc/autopilot'
-import type { Schedule, ScheduledRun } from '../../../shared/schedules/schedule'
+import { projectOfRun, type Schedule, type ScheduledRun } from '../../../shared/schedules/schedule'
 import { ticketKey, type Epic, type Ticket, type WorkflowDelta, type WorkflowModel } from '../../../shared/workflow/types'
+import { missedReasonWords } from '../../../shared/schedules/schedule'
 import type { MaskedSessions } from '../../agent/client-events'
 import type { SummaryAsk } from '../../vendors/claude/assistant-summary'
 import { followWorkflows, type WaitsHub } from '../../workflow/waits-notify'
@@ -72,13 +73,13 @@ const RUN_OUTCOMES: Readonly<Record<string, string>> = { done: 'done', 'needs-yo
 function scheduleNote(schedule: Schedule, runs: readonly ScheduledRun[], next: number | null): ScheduleNote {
   const running = runs.find((run) => run.startedAt !== null && run.endedAt === null && run.outcome === null)
   const last = runs.find((run) => run.outcome !== null)
-  const reason = last?.outcome != null && 'reason' in last.outcome && typeof last.outcome.reason === 'string' ? last.outcome.reason : null
+  const reason = last?.outcome != null && projectOfRun(schedule, last) === schedule.projectId && 'reason' in last.outcome && typeof last.outcome.reason === 'string' ? last.outcome.reason : null
   return {
     id: schedule.id,
     projectId: schedule.projectId,
     name: schedule.name,
     running: running?.startedAt ?? null,
-    ended: last?.outcome == null ? null : { at: last.endedAt ?? last.plannedAt, outcome: RUN_OUTCOMES[last.outcome.kind] ?? last.outcome.kind, reason },
+    ended: last?.outcome == null ? null : { at: last.endedAt ?? last.plannedAt, outcome: RUN_OUTCOMES[last.outcome.kind] ?? last.outcome.kind, reason: reason === null ? null : missedReasonWords(reason) },
     next,
   }
 }

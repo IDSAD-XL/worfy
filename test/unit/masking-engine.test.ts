@@ -376,6 +376,109 @@ describe('A line NAME=value of an .env file', () => {
     'API_KEY=settings.API_KEY)',
     'PASSWORD=$DB_PASSWORD)',
     '    password=value,other)',
+    // With a digit, code all the same (worfy-polish ticket 459).
+    'API_KEY=config.auth.v2',
+    'API_KEY=process.env.OAUTH2_KEY',
+    'API_KEY=self.token1.value,',
+    'API_KEY=os.environ["OAUTH2_KEY"]',
+    "API_KEY=getenv('OAUTH2_KEY')",
+    'API_KEY="config.auth.v2"',
+    'API_KEY=settings.auth.v2;',
+    // Without a digit or under a name in small letters, as before.
+    'DB_PASSWORD=horse.battery',
+    'DB_PASSWORD="horse.battery"',
+    'password=Tr0u.Kq9',
+    'token=make(x1)',
+  ])('leaves %s as it is', (text) => {
+    expect(mask(text, secrets)).toBe(text)
+  })
+
+  // Worfy-polish ticket 459: a password that looks like a path or a call of code.
+  it.each([
+    ['a full stop', 'Tr0u.Kq9'],
+    ['two full stops', 'aB3.xK.q'],
+    ['a full stop, `_` and `-`', 'q7_W.bZ-4s'],
+    ['a bracket pair', 'ab(c1)x'],
+    ['a square bracket pair', 'ab[c1]x'],
+    ['an index of a name', 'tokens[k1]x'],
+  ])('hides a value with a digit and %s, in quotes too', (_what, value) => {
+    for (const name of ['DB_PASSWORD', 'export API_TOKEN', '- X_KEY']) {
+      for (const after of ['', ' # the old one', '\nA=1']) expect(hidden(`${name}=${value}${after}`)).toEqual([value])
+      for (const quote of ['"', "'"]) expect(hidden(`${name}=${quote}${value}${quote}`)).toEqual([value])
+    }
+  })
+
+  it('hides a value that ends as a call does but for its bracket, which stays as a mark after a value does', () => {
+    expect(mask('DB_PASSWORD=ab(c1)', secrets)).toMatch(/^DB_PASSWORD=\u2039PASSWORD_1\u203a\)?$/)
+    expect(mask('DB_PASSWORD=make(x1) # new', secrets)).not.toContain('x1')
+  })
+
+  it('leaves next to none of the random passwords of letters, digits, `.`, `_` and `-` open', () => {
+    let seed = 459
+    const next = (below: number): number => (seed = (seed * 48_271) % 2_147_483_647) % below
+    const all = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789._-'
+    const open: string[] = []
+    for (let count = 0; count < 2000; count += 1) {
+      const value = Array.from({ length: 16 }, () => all[next(all.length)]).join('')
+      if (/\d/.test(value) && maskText(`DB_PASSWORD=${value}`, secrets, new PlaceholderTable()).text.includes(value.slice(2, 14))) open.push(value)
+    }
+    expect(open).toEqual([])
+  })
+
+  it('says of a value only the lines find that it is no rest, and of what follows one that it is', () => {
+    const found = (text: string) => maskText(text, secrets, new PlaceholderTable()).found.map(({ value, rest }) => [value, rest ?? false])
+    expect(found('DB_PASSWORD=Tr0u.Kq9')).toEqual([['Tr0u.Kq9', false]])
+    expect(found(`DB_PASSWORD=${A}${B}|production`)).toEqual([[`${A}${B}`, false], ['|production', true]])
+  })
+})
+
+describe('`pass` and `*_PASS` (worfy-polish ticket 459)', () => {
+  const secrets = { level: 'secrets' } as const
+  const VALUE = ['Tr0uKq', 'N9wXe2'].join('')
+
+  it.each([
+    [`DB_PASS=${VALUE}`, 'DB_PASS=\u2039PASSWORD_1\u203a'],
+    [`export SMTP_PASS="${VALUE}"`, 'export SMTP_PASS="\u2039PASSWORD_1\u203a"'],
+    [`PASS=${VALUE}`, 'PASS=\u2039PASSWORD_1\u203a'],
+    ['DB_PASS=postgres', 'DB_PASS=\u2039PASSWORD_1\u203a'],
+    [`db_pass: ${VALUE}`, 'db_pass: \u2039PASSWORD_1\u203a'],
+    [`pass: ${VALUE}`, 'pass: \u2039PASSWORD_1\u203a'],
+    [`{ user: 'bob', pass: '${VALUE}' }`, "{ user: 'bob', pass: '\u2039PASSWORD_1\u203a' }"],
+    [`{"user":"bob","pass":"${VALUE}"}`, '{"user":"bob","pass":"\u2039PASSWORD_1\u203a"}'],
+    [`smtp.pass=${VALUE}`, 'smtp.pass=\u2039PASSWORD_1\u203a'],
+    ['pass: v2.1.0kq', 'pass: \u2039PASSWORD_1\u203a'],
+    ['pass: v2kq', 'pass: \u2039PASSWORD_1\u203a'],
+    ['PASS=v2.1.0', 'PASS=\u2039PASSWORD_1\u203a'],
+  ])('hides the value in %s', (text, shown) => {
+    expect(mask(text, secrets)).toBe(shown)
+  })
+
+  it.each([
+    'pass: 12 tests',
+    'pass: 1024/1024',
+    'pass=1024',
+    'pass: 98.5%, fail: 1.5%',
+    'pass: 1m20s',
+    'pass: 2026-12-25',
+    'pass: 2026-12-25T10:00:00Z',
+    'pass: 2026-12-25T10:00:00.123+02:00, fail: none',
+    'pass: v2.1.0',
+    'PASS=12',
+    'PASS: test_login2',
+    'PASS test/unit/a1.test.ts',
+    'pass: test/unit/a1.test.ts',
+    'pass: all green',
+    'node --test --pass',
+    './run --pass 12',
+    'if ok: pass',
+    '    pass  # nothing to do for v2',
+    "const word = ok ? 'pass' : 'fail1'",
+    "{ pass: 'passed', fail: 'failed' }",
+    '{"pass": "green", "skip": "skipped"}',
+    '{"pass": 1024, "fail": 0}',
+    'const pass = 12',
+    'bypass: x1y2z3w4',
+    'compass=n0rth12345',
   ])('leaves %s as it is', (text) => {
     expect(mask(text, secrets)).toBe(text)
   })

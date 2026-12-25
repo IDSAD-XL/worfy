@@ -6,7 +6,7 @@
 // - notePullRequests: a PR the PR inbox sees for the branch of a line goes on that line, once; a line of another
 //   Project, another branch or with a PR already is left as it is; a URL that is not https is not written.
 // No git and no GitHub: the store, the Project and the worktrees are stand-ins.
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { notePullRequests, removeKeptWorktree, type KeptRunDeps, type KeptWorktrees } from '../../src/main/schedules/run'
 import type { Schedule, ScheduledRun } from '../../src/shared/schedules/schedule'
 
@@ -107,6 +107,23 @@ describe('removeKeptWorktree', () => {
     expect(each.written).toEqual([{ id: uuid(1), run: { ...kept, worktree: null, branch: null } }])
   })
 
+  it('the worktree goes from the Project the run went in, and only from there (worfy-polish ticket 465)', async () => {
+    const roots: Record<string, string> = { [SHOP]: ROOT, [DOCS]: '/projects/docs' }
+    const project: KeptRunDeps['project'] = (id) => (roots[id] === undefined ? null : { name: id, root: roots[id] })
+    const moved = line(1, { projectId: DOCS, worktree: '/projects/docs/.claude/worktrees/schedule-audit-20261204-0740' })
+    const foreign = line(2, { projectId: DOCS })
+    const old = line(3)
+    const { git, deps: d } = deps([moved, foreign, old], false, project)
+    await removeKeptWorktree(d, uuid(1), moved.id)
+    await expect(removeKeptWorktree(d, uuid(1), foreign.id)).rejects.toThrow('not a worktree of a scheduled run')
+    // A line of a build before it: the Schedule's Project, as ever.
+    await removeKeptWorktree(d, uuid(1), old.id)
+    expect(git.removed).toMatchObject([{ root: '/projects/docs', path: moved.worktree }, { root: ROOT, path: old.worktree }])
+    const gone = deps([line(4, { projectId: 'gone-0000000c' })], false, project)
+    await expect(removeKeptWorktree(gone.deps, uuid(1), line(4).id)).rejects.toThrow('Project not found')
+    expect(gone.git.removed).toEqual([])
+  })
+
   it('refuses a run under way, a line without a kept worktree, a run that is not there and a Project that is gone', async () => {
     const going = line(1, { outcome: null, endedAt: null })
     const clean = line(2, { worktree: null, branch: null })
@@ -128,6 +145,31 @@ describe('notePullRequests', () => {
     const mine = line(1)
     const each = store([schedule(1)], { [uuid(1)]: [mine, line(2)] })
     notePullRequests(each, SHOP, [{ headRefName: mine.branch!, url: PR }])
+    expect(each.written).toEqual([{ id: uuid(1), run: { ...mine, pr: PR } }])
+  })
+
+  it('goes by the Project the run went in, not by the one its Schedule has now (worfy-polish ticket 465)', () => {
+    const here = line(1, { projectId: SHOP })
+    const elsewhere = line(2, { projectId: DOCS })
+    const each = store([schedule(1), schedule(2, DOCS)], { [uuid(1)]: [elsewhere], [uuid(2)]: [here] })
+    notePullRequests(each, SHOP, [here, elsewhere].map(({ branch }) => ({ headRefName: branch!, url: PR })))
+    expect(each.written).toEqual([{ id: uuid(2), run: { ...here, pr: PR } }])
+  })
+
+  it('a history that cannot be read keeps no other from its PR (worfy-polish ticket 465)', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const mine = line(1)
+    const each = store([schedule(2, DOCS), schedule(1)], { [uuid(1)]: [mine] })
+    const history = (id: string): ScheduledRun[] => {
+      if (id === uuid(2)) throw new Error('EIO: i/o error, read')
+      return each.history(id)
+    }
+    try {
+      notePullRequests({ ...each, history }, SHOP, [{ headRefName: mine.branch!, url: PR }])
+      expect(warn).toHaveBeenCalledOnce()
+    } finally {
+      warn.mockRestore()
+    }
     expect(each.written).toEqual([{ id: uuid(1), run: { ...mine, pr: PR } }])
   })
 

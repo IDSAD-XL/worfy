@@ -3,17 +3,20 @@ import { flushSync } from 'react-dom'
 import { create } from 'zustand'
 import '../../canvas/actions/actions.css'
 import { needYouCount } from '../../../shared/asks/asks'
+import { failureReason } from '../../../shared/ipc/channels'
 import type { LinkState } from '../../../shared/ipc/link'
 import type { ProjectPulse } from '../../../shared/ipc/project-pulse'
-import type { ConnectFolder, ProjectsState, ProjectView } from '../../../shared/ipc/projects'
+import { CANVAS_NOT_SAVED, type ConnectFolder, type ProjectsState, type ProjectView } from '../../../shared/ipc/projects'
 import type { VendorId } from '../../../shared/vendors/vendor'
 import { REMOVED_TEXT } from '../../getting-started/DoneScreen'
 import { useGettingStartedStore } from '../../getting-started/store'
 import { invoke, invokeOn, readableReason, windowMachine } from '../../ipc'
 import { useMachines } from '../../machines/useMachines'
+import { forgetAddProject, keepAddProject, keptAddProject, type ConnectProgress } from '../../projects/connect-progress'
 import { ConnectProject } from '../../projects/ConnectProject'
 import { FolderBrowser } from '../../projects/FolderBrowser'
 import { RemoveProject } from '../../projects/RemoveProject'
+import { RemoveUnsaved } from '../../projects/RemoveUnsaved'
 import { readOnlyHint, writeItem } from '../../projects/read-only'
 import { accountsToChoose, onAddProjectRequest, type AccountChoice } from '../../projects/add-project'
 import { AddProjectAccounts } from '../../projects/ProjectAccount'
@@ -476,8 +479,10 @@ interface ProjectWindowsState {
   settingsFor: { machine: string | null; project: ProjectView } | undefined
   /** The Project whose "Remove project…" dialog is open; always one of this Machine. */
   removing: ProjectView | undefined
-  /** `turn` — the step of "Add project" that opened the window. */
-  connecting: { turn: number; machine: string | null; machineName: string; folder: ConnectFolder; harnessHome: string; vendorAccounts: ChosenAccounts } | undefined
+  /** The Project "Remove from list" was refused for, as its Canvas could not be written: the question whether to lose the changes. */
+  losing: { machine: string | null; project: ProjectView; reason: string } | undefined
+  /** `turn` — the step of "Add project" that opened the window; `saved` — where it stood when the window loaded again. */
+  connecting: { turn: number; machine: string | null; machineName: string; folder: ConnectFolder; harnessHome: string; vendorAccounts?: ChosenAccounts; saved?: ConnectProgress } | undefined
   /** "Add project" before the folder: the Machine step, the account step, or the folders of a Linked machine. */
   picking:
     | { kind: 'machine' }
@@ -486,7 +491,7 @@ interface ProjectWindowsState {
     | undefined
 }
 
-const CLOSED: ProjectWindowsState = { message: undefined, settingsFor: undefined, removing: undefined, connecting: undefined, picking: undefined }
+const CLOSED: ProjectWindowsState = { message: undefined, settingsFor: undefined, removing: undefined, losing: undefined, connecting: undefined, picking: undefined }
 
 /**
  * The windows of the section, kept outside it: View ▸ Toggle Sidebar (⌘B) takes the Sidebar away with its sections,
@@ -508,7 +513,12 @@ const setMessage = (message: Message | undefined): void => {
 }
 const setSettingsFor = (settingsFor: ProjectWindowsState['settingsFor']): void => useProjectWindows.setState({ settingsFor })
 const setRemoving = (removing: ProjectWindowsState['removing']): void => useProjectWindows.setState({ removing })
-const setConnecting = (connecting: ProjectWindowsState['connecting']): void => useProjectWindows.setState({ connecting })
+const setLosing = (losing: ProjectWindowsState['losing']): void => useProjectWindows.setState({ losing })
+const setConnecting = (connecting: ProjectWindowsState['connecting']): void => {
+  // Closed, or its Project added: a load of the window brings it back no more (projects/connect-progress.ts).
+  if (connecting === undefined) forgetAddProject()
+  useProjectWindows.setState({ connecting })
+}
 const setPicking = (picking: ProjectWindowsState['picking']): void => useProjectWindows.setState({ picking })
 
 const fail = (error: string): void => {
@@ -610,11 +620,14 @@ const addProject = async (link: LinkState | undefined): Promise<void> => {
   await chooseAccounts(null, link?.machine?.name ?? 'This Machine')
 }
 
-const remove = async (machine: string | null, project: ProjectView): Promise<void> => {
+/** "Remove from list". Refused because the Canvas cannot be written, it asks whether to lose the changes (`loseCanvas`). */
+const remove = async (machine: string | null, project: ProjectView, loseCanvas = false): Promise<void> => {
   setMessage(undefined)
-  const result = await invokeOn(machine, 'projects.remove', { id: project.id })
-  if (result.ok) acceptMachineProjects(machine, result.value)
-  else fail(result.error)
+  const result = await invokeOn(machine, 'projects.remove', { id: project.id, ...(loseCanvas ? { loseCanvas } : {}) })
+  if (result.ok) return acceptMachineProjects(machine, result.value)
+  const reason = failureReason('projects.remove', result.error)
+  if (reason.startsWith(CANVAS_NOT_SAVED)) setLosing({ machine, project, reason })
+  else fail(reason)
 }
 
 /**
@@ -624,19 +637,24 @@ const remove = async (machine: string | null, project: ProjectView): Promise<voi
  * Sidebar (worfy-polish ticket 406).
  */
 export function ProjectWindows() {
-  const { settingsFor, removing, connecting, picking } = useProjectWindows()
-  const open = settingsFor !== undefined || removing !== undefined || connecting !== undefined || picking !== undefined
+  const { settingsFor, removing, losing, connecting, picking } = useProjectWindows()
+  const open = settingsFor !== undefined || removing !== undefined || losing !== undefined || connecting !== undefined || picking !== undefined
   useFocusAfterWindow(open)
   const link = useMachines()
   useEffect(() => { return onAddProjectRequest(() => void addProject(link)) }, [link])
-  // Gone with the shell, or with a window that failed to render: Reload of the error boundary starts with none open.
-  useEffect(
-    () => () => {
+  // The window loaded again under "Add project", or an error took the shell away: the dialog goes on where it was
+  // (worfy-polish ticket 467). The others are gone with the shell, or with a window that failed to render (AppShell.tsx).
+  useEffect(() => {
+    const kept = keptAddProject(windowMachine())
+    if (kept !== null) {
+      const { machine, machineName, folder, harnessHome, vendorAccounts, progress } = kept
+      setConnecting({ turn, machine, machineName, folder, harnessHome, vendorAccounts, saved: progress })
+    }
+    return () => {
       turn += 1
       useProjectWindows.setState(CLOSED)
-    },
-    [],
-  )
+    }
+  }, [])
   return (
     <>
       {removing ? (
@@ -651,6 +669,18 @@ export function ProjectWindows() {
             setRemoving(undefined)
             acceptMachineProjects(null, state)
             setMessage({ kind: 'notice', text: [`${removing.name} was removed; its folders can be connected again.`, ...notes].join(' ') })
+          }}
+        />
+      ) : null}
+
+      {losing ? (
+        <RemoveUnsaved
+          name={losing.project.name}
+          reason={losing.reason}
+          onCancel={() => setLosing(undefined)}
+          onRemove={() => {
+            setLosing(undefined)
+            void remove(losing.machine, losing.project, true)
           }}
         />
       ) : null}
@@ -690,6 +720,11 @@ export function ProjectWindows() {
           harnessHome={connecting.harnessHome}
           onClose={closeAddProject}
           vendorAccounts={connecting.vendorAccounts}
+          saved={connecting.saved}
+          onProgress={(progress) => {
+            const { machine, machineName, folder, harnessHome, vendorAccounts } = connecting
+            keepAddProject({ window: windowMachine(), machine, machineName, folder, harnessHome, vendorAccounts, progress })
+          }}
           onPickAnother={() => void pickOn(connecting.machine, connecting.machineName, connecting.vendorAccounts)}
           onFirstRun={() => {
             closeAddProject()

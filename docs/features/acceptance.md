@@ -69,7 +69,8 @@ view says "Reading the Tickets…"; with no row in any group it says "No check w
 - **Open Ticket** (the Ticket's card on the Canvas of its Project, which the view selects first) and **Open PR #N**
   when the Ticket has a `PR:` line and the page of the PR's repository is known. In a Project over several repositories
   a bare `PR: #N` is of the repository of the Ticket's one `Repo:` line, and only the page of the Project root's own
-  repository is known: for a PR of another one there is no **Open PR**. **Open Ticket**, then **Open PR** on the card
+  repository is known: for a PR of another one, and for a bare one of a Ticket with several `Repo:` lines, there is no
+  **Open PR**. **Open Ticket**, then **Open PR** on the card
   (while the Ticket's branch has a pull request there), leads to it.
 
 **The decision row**, under the item:
@@ -139,8 +140,8 @@ open, the words typed, the decisions main has not answered yet, and those it ans
 for them. Main marks a decision before it answers, so the window makes such a mark of its own only when main's never
 came, and drops it when main marks the item, an `owner-check` line comes or another item takes the number. Whether Autopilot
 runs comes from `autopilot.state` and `autopilot.changed` for the selected row's Project; the Project's mode from
-`checks.repos`; the Evidence links and previews take the Project's workflow model and the Ticket file's folder, as focus
-mode does. The view opens that model only while it is on screen, and keeps it while the selection moves among the rows
+`checks.repos`; the Evidence links and previews take the Project's workflow model, its repositories and the Ticket file's
+folder, as focus mode does. The view opens that model only while it is on screen, and keeps it while the selection moves among the rows
 of one Project: an open model fetches the Project's main branch
 ([ADR-0107](../adr/0107-workflow-read-from-main-branch.md)). The keyboard focus in the list follows the selection. The
 item's text in the list row and in the Evidence matrix is plain text; the pane draws it as Markdown.

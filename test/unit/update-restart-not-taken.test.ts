@@ -25,7 +25,7 @@ const B = 'b'.repeat(40)
 const A_VERSION = '0.5.0+aaaaaaa'
 const B_VERSION = '0.6.0+bbbbbbb'
 
-const quiet: IdleSignal = { idle: true, recheck: () => true, subscribe: () => () => undefined }
+const quiet: IdleSignal = { idle: true, recheck: () => true, held: () => null, subscribe: () => () => undefined }
 
 let root: string
 let dir: string

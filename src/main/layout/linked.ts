@@ -135,7 +135,8 @@ export class LinkedLayouts {
     }
     const settings = read(() => masking.settings(cwd))
     return (id) => {
-      const tables = read(() => (id === null ? [] : VENDOR_IDS.map((vendor) => masking.store.table({ vendor, id }).snapshot().values)))
+      // The whole table: how a value is looked for (`rests`, `sought`) changes without a new value.
+      const tables = read(() => (id === null ? [] : VENDOR_IDS.map((vendor) => masking.store.table({ vendor, id }).snapshot())))
       return settings === null || tables === null ? null : createHash('sha256').update(JSON.stringify([settings, tables])).digest('hex')
     }
   }

@@ -165,6 +165,37 @@ describe('Remove project: the removal and its refusals', () => {
     expect(view.onRemoved).not.toHaveBeenCalled()
   })
 
+  it('a Canvas that cannot be written (worfy-polish ticket 464): the reason, what would be lost, and the button that removes all the same', async () => {
+    const reason = 'The Canvas of the Project could not be saved: the disk is full. Nothing was removed.'
+    const view = await mount({
+      'projects.removal.preview': () => ready(),
+      'projects.removeProject': (input) => ((input as { loseCanvas?: boolean }).loseCanvas === true ? { status: 'removed', state: AFTER, notes: [] } : { status: 'refused', reason, workflowFolder: null, canvasNotSaved: true }),
+    })
+    await waitFor(() => expect(confirm().disabled).toBe(false))
+    expect(screen.queryByTestId('remove-project-lose')).toBeNull()
+    fireEvent.click(confirm())
+    expect((await screen.findByTestId('remove-project-refused')).textContent).toBe(reason)
+    expect(screen.getByTestId('remove-project-loss').textContent).toContain('everything changed on its Canvas since the last save is lost: the text of notes, new Nodes and where they stand.')
+    expect(view.onRemoved).not.toHaveBeenCalled()
+    // The write may pass by now: asked again, without the loss.
+    expect(confirm().textContent).toBe('Try again')
+    fireEvent.click(confirm())
+    await waitFor(() => expect(view.calls.filter(([channel]) => channel === 'projects.removeProject')).toHaveLength(2))
+    expect(view.calls.at(-1)?.[1]).not.toHaveProperty('loseCanvas')
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove and lose the changes' }))
+    await waitFor(() => expect(view.onRemoved).toHaveBeenCalledWith(AFTER, []))
+    expect(view.calls.at(-1)).toStrictEqual(['projects.removeProject', { id: SHOP.id, confirmed: { profile: 'shop', folderMissing: false, paths: ['/Users/someone/code/shop'] }, loseCanvas: true }])
+  })
+
+  it('another refusal offers no removal that loses the Canvas', async () => {
+    await mount({ 'projects.removal.preview': () => ready(), 'projects.removeProject': () => ({ status: 'refused', reason: 'held', workflowFolder: null }) })
+    await waitFor(() => expect(confirm().disabled).toBe(false))
+    fireEvent.click(confirm())
+    await screen.findByTestId('remove-project-refused')
+    expect(screen.queryByTestId('remove-project-loss')).toBeNull()
+    expect(screen.queryByTestId('remove-project-lose')).toBeNull()
+  })
+
   it('a preview the Harness refuses: its reason, no "Remove project", and "Remove from list" is still the other choice', async () => {
     const view = await mount({ 'projects.removal.preview': () => ({ status: 'refused', reason: 'The Profile pair also covers /w/web, outside /w/api.' }) })
     expect((await screen.findByTestId('remove-project-refused')).textContent).toBe('The Profile pair also covers /w/web, outside /w/api.')

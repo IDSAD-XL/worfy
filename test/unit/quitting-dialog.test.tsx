@@ -84,6 +84,26 @@ describe('the window «Quitting worfy»', () => {
     expect(screen.queryByTestId('quitting-worfy')).toBeNull()
   })
 
+  it.each([
+    ['quit', 'Quit'],
+    ['restart', 'Restart'],
+    ['rollback', 'Roll back'],
+  ] as const)('a Canvas that is not saved (%s): names the Project and the reason, Cancel has the focus, and each button answers main (worfy-polish ticket 472)', async (action, what) => {
+    await mount()
+    change({ stage: 'asking', action, canvases: [{ projectId: 'demo-0a1b2c3d', name: 'demo', reason: 'the disk is full' }] })
+    expect(screen.getByRole('heading', { name: `${what} without saving the Canvas?` })).toBeTruthy()
+    expect(screen.getByTestId('quit-unsaved-canvases').textContent).toBe('demo: the disk is full')
+    const cancel = screen.getByRole('button', { name: 'Cancel' })
+    expect(document.activeElement).toBe(cancel)
+    const answers = () => invoke.mock.calls.filter(([channel]) => channel === 'quitGrace.answer').map(([, input]) => input)
+    fireEvent.click(cancel)
+    fireEvent.click(screen.getByRole('button', { name: `${what} and lose the changes` }))
+    fireEvent.keyDown(cancel, { key: 'Escape' })
+    expect(answers()).toEqual([{ lose: false }, { lose: true }, { lose: false }])
+    change(null)
+    expect(screen.queryByTestId('quit-unsaved')).toBeNull()
+  })
+
   it('a change before the answer to the first read wins over that older answer', async () => {
     let answer: (value: Answer) => void = () => undefined
     stateAnswer = new Promise((done) => (answer = done))

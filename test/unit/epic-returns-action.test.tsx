@@ -149,6 +149,27 @@ describe('Returns of an Epic frame', () => {
     expect(screen.getAllByTestId('epic-returns-pair')).toHaveLength(2)
   })
 
+  // worfy-polish 473.
+  it('keeps the summary it has while it reads again and says that it does; a read that failed leaves it, with the reason', async () => {
+    const button = renderAction()
+    fireEvent.click(button)
+    await act(async () => answer(ANSWER))
+    fireEvent.click(button)
+    fireEvent.click(button)
+    expect(screen.getAllByTestId('epic-returns-pair')).toHaveLength(2)
+    expect(text(screen.getByRole('status'))).toBe('Reading the paths of 5 Tickets again…')
+    await act(async () => answer({ ...ANSWER, summary: { ...ANSWER.summary, pairs: ANSWER.summary.pairs.slice(0, 1) } }))
+    expect(screen.getAllByTestId('epic-returns-pair')).toHaveLength(1)
+    expect(screen.queryByRole('status')).toBeNull()
+
+    fireEvent.click(button)
+    ipc.invoke.mockResolvedValueOnce({ ok: false, error: 'offline' })
+    fireEvent.click(button)
+    await act(async () => undefined)
+    expect(text(screen.getByRole('alert'))).toBe('The paths were not read again: offline')
+    expect(screen.getAllByTestId('epic-returns-pair')).toHaveLength(1)
+  })
+
   it('is a button of the keyboard: in the Tab order, with an accessible name, its popup named', () => {
     const button = renderAction()
     expect(button.tagName).toBe('BUTTON')

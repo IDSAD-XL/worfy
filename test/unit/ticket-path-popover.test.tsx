@@ -9,6 +9,7 @@ import { join } from 'node:path'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { ReactFlow, ReactFlowProvider } from '@xyflow/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { accessOf, useOf } from '../../src/shared/ipc/channels'
 import type { TicketPathStateWire } from '../../src/shared/ipc/ticket-path'
 import type { PipelineColumn, PipelineTicket } from '../../src/shared/ipc/pipeline'
 import { stageId, stageLabel, type PipelineStage } from '../../src/shared/workflow/pipeline'
@@ -262,6 +263,94 @@ describe('the popover «path» of a Ticket', () => {
     fireEvent.click(renderStepper())
     await act(async () => undefined)
     expect(text(screen.getByTestId('path-failed'))).toBe('The path was not read: Mini is unreachable')
+  })
+
+  // worfy-polish 469.
+  describe('Retry of a path a source did not answer for', () => {
+    const missed = (retry?: 'now' | 'later'): TicketPathStateWire => ({ ...READ, problems: ['GitHub did not answer: offline'], ...(retry === undefined ? {} : { retry }) }) as TicketPathStateWire
+    const openWith = async (state: TicketPathStateWire) => {
+      fireEvent.click(renderStepper())
+      await act(async () => answer(state))
+      return screen.getByRole('dialog', { name: 'Path of ep/05' })
+    }
+
+    it('asks main to read it again, keeps the old path meanwhile, and goes once the sources answered', async () => {
+      const dialog = await openWith(missed('later'))
+      expect(getCalls()).toEqual([['ticketPath.get', { projectId: PROJECT, epic: 'ep', num: 5 }]])
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Retry' }))
+      expect(getCalls()[1]).toEqual(['ticketPath.get', { projectId: PROJECT, epic: 'ep', num: 5, retry: true }])
+      expect(text(within(dialog).getByRole('status'))).toBe('Reading the path of ep/05 again…')
+      await act(async () => answer({ state: 'reading' }))
+      expect(text(within(dialog).getByRole('status'))).toBe('Reading the path of ep/05 again…')
+      expect(within(dialog).getByRole('list', { name: 'Attempts' })).toBeTruthy()
+      expect(await axeViolations(dialog)).toEqual([])
+
+      // Read again and missed again: the read is over, and Retry is there for the next one.
+      await act(async () => send({ ...missed('later'), at: at(201) } as TicketPathStateWire))
+      expect(within(dialog).queryByRole('status')).toBeNull()
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Retry' }))
+      await act(async () => answer({ state: 'reading' }))
+      await act(async () => send({ ...READ, at: at(202) } as TicketPathStateWire))
+      expect(within(dialog).queryByRole('status')).toBeNull()
+      expect(within(dialog).queryByTestId('path-problems')).toBeNull()
+      expect(within(dialog).queryByRole('button', { name: 'Retry' })).toBeNull()
+    })
+
+    it('leaves the focus where the person moved it before the path came', async () => {
+      const dialog = await openWith(missed('later'))
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Retry' }))
+      const list = within(dialog).getByRole('list', { name: 'Attempts' })
+      list.tabIndex = -1
+      list.focus()
+      await act(async () => answer({ ...READ, at: at(202) } as TicketPathStateWire))
+      expect(within(dialog).queryByRole('button', { name: 'Retry' })).toBeNull()
+      expect(document.activeElement).toBe(list)
+    })
+
+    it('too soon after GitHub was asked: main gives the same path, and the popover says so', async () => {
+      const dialog = await openWith(missed('later'))
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Retry' }))
+      await act(async () => answer(missed('later')))
+      expect(text(within(dialog).getByRole('status'))).toBe('GitHub was asked less than 5 minutes ago: retry a little later.')
+      expect(within(dialog).getByRole('button', { name: 'Retry' })).toBeTruthy()
+    })
+
+    it('a reason that does not pass by itself has no Retry', async () => {
+      const dialog = await openWith(missed())
+      expect(within(dialog).getByTestId('path-problems')).toBeTruthy()
+      expect(within(dialog).queryByRole('button', { name: 'Retry' })).toBeNull()
+    })
+
+    it('a path that was not read at all has it, and shows the path once it comes', async () => {
+      const dialog = await openWith({ state: 'failed', reason: 'bin/profile exited with 1', at: 0 })
+      const button = within(dialog).getByRole('button', { name: 'Retry' })
+      button.focus()
+      fireEvent.click(button)
+      await act(async () => answer({ state: 'reading' }))
+      expect(text(within(dialog).getByRole('status'))).toBe('Reading the path of ep/05 again…')
+      // The button a person pressed stays under the focus while the read goes on.
+      expect(document.activeElement).toBe(button)
+      await act(async () => send(READ))
+      // The button went with the focus on it: the popover keeps the focus (worfy-polish 473).
+      expect(within(dialog).queryByRole('button', { name: 'Retry' })).toBeNull()
+      expect(document.activeElement).toBe(dialog)
+      expect(within(dialog).queryByTestId('path-failed')).toBeNull()
+      expect(within(dialog).getByRole('list', { name: 'Attempts' })).toBeTruthy()
+    })
+
+    it('a Retry that did not reach the Machine says why and leaves the path on screen', async () => {
+      const dialog = await openWith(missed('later'))
+      ipc.invoke.mockImplementation(() => Promise.resolve({ ok: false, error: 'ticketPath.get: Mini is unreachable' }))
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Retry' }))
+      await act(async () => undefined)
+      expect(text(within(dialog).getByRole('status'))).toBe('Not read again: Mini is unreachable')
+      expect(within(dialog).getByRole('list', { name: 'Attempts' })).toBeTruthy()
+    })
+
+    it('works on a read-only screen: it only reads', () => {
+      expect(useOf('ticketPath.get')).toBe('read')
+      expect(accessOf('ticketPath.get')).toBe('project')
+    })
   })
 
   it('the Ticket and its title are the heading of the popover', async () => {

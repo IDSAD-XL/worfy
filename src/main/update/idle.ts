@@ -10,11 +10,17 @@
 // its Orchestrator, one that stops, and a stopped run that still waits for the background tasks of
 // its Orchestrator are. Terminals do not count: worfy closes their processes on quit anyway.
 //
+// A Canvas that could not be written to the disk holds the restart as work does (worfy-polish ticket 472): nobody is
+// there to agree to the loss of its last changes. The write is tried again by itself (src/main/layout/store.ts), and the
+// restart comes after it. "Restart now" and the roll back ask the person instead (src/main/quit-grace.ts). While that
+// question stands no restart comes by itself either: a Quit the person was asked about does not turn into one.
+//
 // The watch looks again on each `state` and `background_tasks` event of a Session (the registry's
 // observe). Autopilot tells no subscriber of its own, so it is looked at every 2 s
 // (IDLE_POLL_MS), and the scheduled runs with it; the look is a few reads in memory.
 import type { AgentEvent, SessionState } from '../../shared/agent/events'
 import type { AutopilotState } from '../../shared/ipc/autopilot'
+import type { LayoutUnsaved } from '../../shared/ipc/layout'
 import { scheduledRunsInFlight } from '../schedules/scheduler'
 
 /** How often the watch looks at Autopilot, which sends no event it could follow. */
@@ -36,7 +42,16 @@ export interface IdleSources {
   sessions: () => readonly IdleSession[]
   /** Every Autopilot run that goes on; none when Autopilot has stopped. */
   autopilot: () => readonly IdleRun[]
+  /** The Canvases whose last write failed (src/main/layout/unsaved.ts); absent: none. */
+  unsaved?: () => readonly UnsavedCanvas[]
+  /** Writes every Canvas with changes now: a write that is not tried yet may fail too. */
+  saveCanvases?: () => void
+  /** Whether the question about a Canvas that is not saved waits for the person (QuitGrace.asking); absent: no. */
+  asking?: () => boolean
 }
+
+/** What the rule tells of a Canvas that could not be written. */
+export type UnsavedCanvas = Pick<LayoutUnsaved, 'name' | 'reason'>
 
 const inTurn = (state: SessionState): boolean => state === 'busy' || state === 'needs_permission'
 
@@ -46,8 +61,9 @@ const QUIET_WAITS: ReadonlySet<IdleRun['waitingFor']> = new Set(['limits', 'dail
 /** The run sits in a Wait the restart may cut: it is suspended with it and goes on with it after the start. */
 const inQuietWait = (run: IdleRun): boolean => run.status === 'waiting' && !run.stopping && QUIET_WAITS.has(run.waitingFor)
 
-/** Nothing works: spec R6. */
-export function idle({ sessions, autopilot }: IdleSources): boolean {
+/** Nothing works (spec R6), every Canvas is saved, and nobody is being asked about one that is not. */
+export function idle({ sessions, autopilot, unsaved, asking }: IdleSources): boolean {
+  if ((unsaved?.() ?? []).length > 0 || asking?.() === true) return false
   if (sessions().some((session) => inTurn(session.state) || session.backgroundTasks > 0 || (session.openRequests ?? 0) > 0)) return false
   if (scheduledRunsInFlight() > 0) return false
   return autopilot().every(inQuietWait)
@@ -77,8 +93,10 @@ export function autopilotRuns(autopilot: IdleAutopilot, projectIds: readonly str
 export interface IdleSignal {
   /** As last looked at: on the last event, or the last look at Autopilot (at most 2 s ago). */
   readonly idle: boolean
-  /** Looks at the sources now, and tells the subscribers if that changed the answer. */
+  /** Writes the Canvases, looks at the sources now, and tells the subscribers if that changed the answer. */
   recheck(): boolean
+  /** Why no quiet comes though nothing works: a Canvas that is not saved, in words; null while something works, and in a quiet. */
+  held(): string | null
   /** Answers the unsubscribe. */
   subscribe(listener: (idle: boolean) => void): () => void
 }
@@ -106,8 +124,23 @@ export class IdleWatch implements IdleSignal {
   }
 
   recheck(): boolean {
+    try {
+      this.options.sources.saveCanvases?.()
+    } catch (error) {
+      console.warn('[update] the Canvases could not be written before a restart', error)
+    }
     this.update()
     return this.value
+  }
+
+  held(): string | null {
+    const { sessions, autopilot, unsaved } = this.options.sources
+    try {
+      const canvas = unsaved?.()[0]
+      return canvas !== undefined && idle({ sessions, autopilot }) ? `the Canvas of ${canvas.name} could not be saved: ${canvas.reason}` : null
+    } catch {
+      return null
+    }
   }
 
   /** Looks now, then on each Session event that may change the answer and every 2 s; the function returned stops it. */

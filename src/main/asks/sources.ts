@@ -40,6 +40,7 @@ import type { JournalEvent } from '../../shared/autopilot/journal'
 import type { AcceptanceState } from '../../shared/ipc/acceptance'
 import type { AutopilotState } from '../../shared/ipc/autopilot'
 import type { AcceptanceRow } from '../../shared/ipc/acceptance'
+import { projectOfRun } from '../../shared/schedules/schedule'
 import type { SessionRegistry } from '../agent/session'
 import { projectOfPath } from '../assistant/core/sources'
 import type { PrInboxSource } from '../notify'
@@ -322,7 +323,9 @@ export function askSources(parts: AppAskParts): AsksHubSources {
       .map((schedule) => {
         let lastRun: AskSourceSchedule['lastRun'] = null
         try {
-          lastRun = parts.schedules.history(schedule.id)[0] ?? null
+          const run = parts.schedules.history(schedule.id)[0] ?? null
+          // How a run in another Project ended is not told here: a Linked machine may see this Project and not that one.
+          lastRun = run === null || projectOfRun(schedule, run) === projectId ? run : { ...run, outcome: null }
         } catch (error) {
           log(`[asks] the history of ${schedule.id} could not be read`, error)
         }

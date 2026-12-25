@@ -93,10 +93,10 @@ this Machine and every Project open on it:
 | Red | A critical row is not OK: git, the Claude Code sign-in, the Harness, gh while a Project is on GitHub |
 | Yellow | Only non-critical rows are not OK, such as the qmd models or git identity, or a row could not be checked |
 | None | Every row is OK |
-| Grey ring | There is no report yet at this start, or "Check again" runs |
+| Grey ring | There is no report yet at this start, "Check again" runs, or the only rows that are not OK are still being checked |
 
 A row that could not be checked (no network, a timeout) never makes the dot red. The tooltip says "Health check" and why
-the dot is there: "critical: Harness plugin", "non-critical: qmd models", "Couldn't check: <reason>", "everything works".
+the dot is there: "critical: Harness plugin", "non-critical: qmd models", "Couldn't check: <reason>", "checking: Harness on Claude Code", "everything works".
 The button reads the report main already keeps and runs no check itself. There is no toast and no system notification
 about a new red row: only the dot.
 

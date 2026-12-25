@@ -17,6 +17,9 @@
 // so the dialog asks for the end of the same one (`followed`) and shows it as running. When the connection itself breaks
 // off, the dialog says so, and "Try again" or "Connect" first asks how the one before ended.
 //
+// The window may load again under the dialog (worfy-polish ticket 467): `onProgress` tells where it stands
+// (connect-progress.ts), and with `saved` it goes on from there: the same draft and the same write, asked for at once.
+//
 // The look follows the first-run screen (docs/design/F-SPEC.md, "First run"): a dialog over the
 // window on a backdrop of black at 25%, header, scrolling body, footer with the shared action
 // buttons; colours only from the token roles.
@@ -27,13 +30,13 @@
 // draft is changed (worfy-polish ticket 400), the backdrop does not close it, and Esc and Cancel ask in
 // the footer first (useDiscardQuestion.ts); so do "Choose another folder…" and "First-run checks…", and all of them
 // over a draft nobody changed, in words about the draft (ticket 402).
-import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import '../canvas/actions/actions.css'
 import './connect-project.css'
-import { failureReason } from '../../shared/ipc/channels'
+import { failureReason, type InvokeOutput, type IpcResult } from '../../shared/ipc/channels'
 import { LINK_NO_ANSWER, LINK_UNREACHABLE, NOT_KNOWN_THERE } from '../../shared/ipc/linked'
 import { PROFILE_COMMANDS } from '../../shared/ipc/profile-edit'
-import { withGithubAccount, type ConnectFolder, type ConnectMode, type DraftIssue, type GithubChoice, type ProfileDraft, type ProjectsState, type ProjectView } from '../../shared/ipc/projects'
+import { withGithubAccount, type ConnectFolder, type ConnectMode, type DraftIssue, type GithubChoice, type ProfileDraft, type ProjectsState, type ProjectView, type WorkflowFinish } from '../../shared/ipc/projects'
 import { TEMP_FOLDER_LABEL, TEMP_FOLDER_WARNING } from '../../shared/temp-folder'
 import type { VendorId } from '../../shared/vendors/vendor'
 import { followed, invoke, invokeOn, subscribe, subscribeOn } from '../ipc'
@@ -41,6 +44,7 @@ import { Chip, type ChipVariant } from '../theme/Chip'
 import { Dialog } from '../theme/kit/Dialog'
 import { RadioGroup, RadioOption } from '../theme/kit/RadioGroup'
 import { StatusChip } from '../theme/primitives'
+import type { ConnectProgress, ConnectStep } from './connect-progress'
 import { DiscardQuestion } from './DiscardQuestion'
 import { FolderBrowser } from './FolderBrowser'
 import { GithubAccount } from './GithubAccount'
@@ -73,15 +77,11 @@ export interface ConnectProjectProps {
   onFirstRun: () => void
   /** The Vendor accounts the account step of "Add project" chose (worfy-accounts ticket 05); sent with Connect. */
   vendorAccounts?: Partial<Record<VendorId, string>>
+  /** Where the dialog stood when the window loaded again: it goes on from there. Read once, as the dialog opens. */
+  saved?: ConnectProgress
+  /** Where the dialog stands, each time that changes. */
+  onProgress?: (progress: ConnectProgress) => void
 }
-
-type Step =
-  | { kind: 'mode' }
-  | { kind: 'drafting'; draftId: string; activity: string; stopping: boolean }
-  | { kind: 'harness'; reason: string }
-  /** `lost`: the connection went while this draft was written; it may go on there. */
-  | { kind: 'failed'; reason: string; issues: DraftIssue[]; lost?: string }
-  | { kind: 'form' }
 
 const styles = {
   dialog: {
@@ -172,6 +172,17 @@ function fieldsSay(draft: ProfileDraft): string {
   return JSON.stringify([accountOf(draft), ...values.map((value) => (Array.isArray(value) ? list(value, ', ') : text(value).replace(/\r\n?/g, '\n')))])
 }
 
+/** The draft that runs at `step`, or may still run on a Machine whose connection was lost. */
+const draftOf = (step: ConnectStep): string | undefined => (step.kind === 'drafting' ? step.draftId : step.kind === 'failed' ? step.lost : undefined)
+
+/** The step the dialog opens at: the first one, or the one the window loaded again at, where a draft that may still run is asked for. */
+const goingOn = (step: ConnectStep = { kind: 'mode' }): ConnectStep => {
+  const draftId = draftOf(step)
+  return draftId === undefined ? step : { kind: 'drafting', draftId, activity: 'Asking for the draft…', stopping: step.kind === 'drafting' && step.stopping }
+}
+
+type WriteAnswer = IpcResult<InvokeOutput<'projects.connect.write'>>
+
 type ChipTone = 'working' | 'blocked' | 'neutral'
 
 /** The chips of the steps: Running… working, Failed blocked inside its ring, the repository kind neutral with a border and no icon. */
@@ -184,7 +195,7 @@ const CONNECT_CHIP: Record<ChipTone, { variant: ChipVariant; bordered?: true; ic
 /** How long an edit waits for the next one before the Harness checks the draft. */
 export const CHECK_DELAY_MS = 350
 
-export function ConnectProject({ folder, machine, machineName, harnessHome, onClose, onConnected, onPickAnother, onFirstRun, vendorAccounts }: ConnectProjectProps) {
+export function ConnectProject({ folder, machine, machineName, harnessHome, onClose, onConnected, onPickAnother, onFirstRun, vendorAccounts, saved, onProgress }: ConnectProjectProps) {
   const multi = folder.kind === 'multi-repo'
   /** The folder is on a Linked machine. */
   const remote = typeof machine === 'string'
@@ -193,24 +204,27 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
   const call: typeof invoke = machine === undefined ? invoke : (channel, ...args) => invokeOn(machine, channel, ...args)
   /** The Workflow folder is being chosen among the Linked machine's folders. */
   const [browsing, setBrowsing] = useState(false)
-  const [step, setStep] = useState<Step>({ kind: 'mode' })
-  const [mode, setMode] = useState<ConnectMode>('silent')
-  const [workflowFolder, setWorkflowFolder] = useState<string | null>(null)
-  const [draft, setDraft] = useState<ProfileDraft | null>(null)
+  const [step, setStep] = useState<ConnectStep>(() => goingOn(saved?.step))
+  const [mode, setMode] = useState<ConnectMode>(saved?.mode ?? 'silent')
+  const [workflowFolder, setWorkflowFolder] = useState<string | null>(saved?.workflowFolder ?? null)
+  const [draft, setDraft] = useState<ProfileDraft | null>(saved?.draft ?? null)
   /** The draft before the person's edits: as the Session wrote it, with the account the account step chose by itself. */
-  const [drafted, setDrafted] = useState<ProfileDraft | null>(null)
+  const [drafted, setDrafted] = useState<ProfileDraft | null>(saved?.drafted ?? null)
   const [issues, setIssues] = useState<DraftIssue[]>([])
   const [checking, setChecking] = useState(false)
   /** Why the last check could not run: Connect waits for a check that ran. */
   const [checkError, setCheckError] = useState<string | null>(null)
-  const [writing, setWriting] = useState(false)
+  /** The write under way, or the one whose end the connection lost: Connect asks for that before it writes again. */
+  const [writeId, setWriteId] = useState<string | null>(saved?.writeId ?? null)
+  const [writing, setWriting] = useState(writeId !== null)
   /** The GitHub accounts are being read (from the form's start): Connect waits for the account they choose. */
   const [readingAccounts, setReadingAccounts] = useState(true)
+  /** The account the person picked, and the finish they chose with the account it was for: a read of the accounts keeps both. */
+  const [picked, setPicked] = useState(saved?.picked)
+  const [ownFinish, setOwnFinish] = useState<GithubChoice | null>(saved?.ownFinish ?? null)
   const [message, setMessage] = useState<{ error: boolean; text: string } | null>(null)
   const titleId = useId()
   const drafting = step.kind === 'drafting' ? step.draftId : null
-  /** The write whose end the connection lost: Connect asks for it before it writes again. */
-  const lostWrite = useRef<string | null>(null)
   // Whether the dialog is still on screen: a draft the link lost is followed only while it is. A write is to its end: the
   // Project it adds is opened all the same (worfy-polish ticket 402).
   const live = useRef(true)
@@ -220,6 +234,10 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
       live.current = false
     }
   }, [])
+  const tellProgress = useEffectEvent(() => onProgress?.({ step, mode, workflowFolder, draft, drafted, picked, ownFinish, writeId }))
+  useEffect(() => {
+    tellProgress()
+  }, [step, mode, workflowFolder, draft, drafted, picked, ownFinish, writeId])
   // The edit the last check was asked for: an older answer that arrives later is dropped.
   const checkSeq = useRef(0)
 
@@ -244,7 +262,7 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
 
   /** The draft that runs, or may still run on a Machine whose connection was lost. */
   const stopDraft = (): void => {
-    const draftId = step.kind === 'drafting' ? step.draftId : step.kind === 'failed' ? step.lost : undefined
+    const draftId = draftOf(step)
     if (draftId !== undefined) void call('projects.connect.stop', { draftId })
   }
   const stopAndClose = (): void => {
@@ -268,8 +286,16 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
     setMessage(null)
     const draftId = lost ?? crypto.randomUUID()
     setStep({ kind: 'drafting', draftId, activity: lost === undefined ? 'Checking the Harness…' : 'Asking for the draft…', stopping: false })
-    const follow = () => call('projects.connect.draft', { draftId, follow: true })
-    const result = await followed(lost === undefined ? call('projects.connect.draft', { draftId, root: folder.root, mode, workflowFolder }) : follow(), follow, () => live.current)
+    if (lost !== undefined) return draftEnds(draftId, followDraft(draftId), () => startDraft())
+    const lostThere = `worfy was started again on ${otherName} while the draft was written: it is lost.`
+    await draftEnds(draftId, call('projects.connect.draft', { draftId, root: folder.root, mode, workflowFolder }), () => setStep({ kind: 'failed', reason: lostThere, issues: [] }))
+  }
+
+  const followDraft = (draftId: string) => call('projects.connect.draft', { draftId, follow: true })
+
+  /** Shows the end of the draft `draftId`, whose answer is `asked`; `unknown`: it is not known there any more. */
+  const draftEnds = async (draftId: string, asked: ReturnType<typeof followDraft>, unknown: () => void | Promise<void>): Promise<void> => {
+    const result = await followed(asked, () => followDraft(draftId), () => live.current)
     if (!live.current) return
     if (!result.ok) {
       const machineLost = LINK_UNREACHABLE.exec(result.error)?.[1]
@@ -304,8 +330,7 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
         setStep({ kind: 'failed', reason: answer.reason, issues: answer.issues })
         return
       case 'unknown':
-        if (lost !== undefined) await startDraft()
-        else setStep({ kind: 'failed', reason: `worfy was started again on ${otherName} while the draft was written: it is lost.`, issues: [] })
+        await unknown()
     }
   }
 
@@ -332,6 +357,7 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
       const previous = text(draft.profile.name)
       gate = gate.map((entry) => ({ ...entry, profile: value, ...(gate.length === 1 && entry.key === previous ? { key: value } : {}) }))
     }
+    if (path.join('.') === 'profile.workflow.finish') setOwnFinish({ account: accountOf(draft) || null, finish: value as WorkflowFinish })
     const next = path[0] === 'rules' ? { ...draft, rules: String(value) } : { ...draft, profile, gate }
     setDraft(next)
     answerByEdit()
@@ -342,13 +368,25 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
 
   const chooseAccount = (choice: GithubChoice): void => {
     if (draft === null) return
-    const next = withGithubAccount(draft, choice)
+    let next = withGithubAccount(draft, choice)
     // While the accounts are read the choice is the step's own, no edit, unless the person picked an account before.
-    if (!readingAccounts) answerByEdit()
-    else if (drafted !== null && accountOf(draft) === accountOf(drafted)) setDrafted(withGithubAccount(drafted, choice))
+    if (!readingAccounts) {
+      answerByEdit()
+      setPicked(choice.account)
+      setOwnFinish(null)
+      setMessage(null)
+    } else {
+      if (drafted !== null && accountOf(draft) === accountOf(drafted)) setDrafted(withGithubAccount(drafted, choice))
+      if (ownFinish !== null && ownFinish.account === choice.account) next = withGithubAccount(draft, ownFinish)
+    }
     setDraft(next)
-    setMessage(null)
     void check(next)
+  }
+
+  /** "Check again" takes back what the footer said, as an edit does; the first read of the accounts does not. */
+  const readAccounts = (busy: boolean): void => {
+    if (busy) setMessage(null)
+    setReadingAccounts(busy)
   }
 
   const editGate = (index: number, key: 'fast' | 'full', input: string): void => {
@@ -361,24 +399,42 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
     void check(next)
   }
 
+  const followWrite = (id: string) => call('projects.connect.write', { writeId: id, follow: true })
+  /**
+   * How the write `id` asked for before ended; null when nothing was written. When worfy there does not know it any more,
+   * its Harness tells: a folder it knows is put into the list, as step 1 of "Add project" does, and nothing is written twice.
+   */
+  const endOfWrite = async (id: string): Promise<WriteAnswer | null> => {
+    const result = await followed(followWrite(id), () => followWrite(id), () => true)
+    if (!result.ok || result.value.status !== 'unknown') return result
+    const inspected = await call('projects.connect.inspect', { path: folder.root, ...(vendorAccounts === undefined ? {} : { vendorAccounts }) })
+    if (!inspected.ok) return LINK_UNREACHABLE.test(inspected.error) ? inspected : result
+    return inspected.value.status === 'new' ? null : { ok: true, value: inspected.value }
+  }
+
   const connect = async (): Promise<void> => {
     if (draft === null || writing || checking || readingAccounts || checkError !== null || issues.length > 0) return
     setWriting(true)
     setMessage(null)
-    let writeId = lostWrite.current ?? crypto.randomUUID()
-    const follow = () => call('projects.connect.write', { writeId, follow: true })
-    const write = () => followed(call('projects.connect.write', { root: folder.root, draft, writeId, ...(vendorAccounts === undefined ? {} : { vendorAccounts }) }), follow, () => true)
-    let result = await (lostWrite.current === null ? write() : followed(follow(), follow, () => true))
-    // The one before never came there, or worfy was started again since.
-    if (lostWrite.current !== null && result.ok && result.value.status === 'unknown') {
-      writeId = crypto.randomUUID()
-      result = await write()
+    const write = (id: string) => {
+      setWriteId(id)
+      return followed(call('projects.connect.write', { root: folder.root, draft, writeId: id, ...(vendorAccounts === undefined ? {} : { vendorAccounts }) }), () => followWrite(id), () => true)
     }
-    lostWrite.current = null
+    let id = writeId ?? crypto.randomUUID()
+    let result = await (writeId === null ? write(id) : endOfWrite(id))
+    if (result === null) {
+      id = crypto.randomUUID()
+      result = await write(id)
+    }
+    writeEnded(id, result)
+  }
+
+  /** What the dialog says and does at the end of the write `id`. */
+  const writeEnded = (id: string, result: WriteAnswer): void => {
     setWriting(false)
+    const machineLost = result.ok ? undefined : LINK_UNREACHABLE.exec(result.error)?.[1]
+    setWriteId(machineLost === undefined ? null : id)
     if (!result.ok) {
-      const machineLost = LINK_UNREACHABLE.exec(result.error)?.[1]
-      if (machineLost !== undefined) lostWrite.current = writeId
       setMessage({
         error: true,
         text:
@@ -396,6 +452,34 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
     else if (answer.status === 'unknown') setMessage({ error: true, text: `worfy was started again on ${otherName} meanwhile: whether the Project was connected is not known. Look for it in the list of its Projects.` })
     else setMessage({ error: true, text: answer.reason })
   }
+
+  /** The end of the write `id`, under way as the window loaded again. */
+  const askWrite = async (id: string): Promise<void> => {
+    const result = await endOfWrite(id)
+    if (result === null) {
+      setWriting(false)
+      setWriteId(null)
+      setMessage({ error: true, text: `Nothing was written: ${otherName} does not know that Connect any more, and its Harness does not know the folder.` })
+    } else if (result.ok && result.value.status === 'added') {
+      const said = `${result.value.project.name} was connected while this window loaded again.`
+      writeEnded(id, { ok: true, value: { ...result.value, notice: result.value.notice === null ? said : `${said} ${result.value.notice}` } })
+    } else writeEnded(id, result)
+  }
+
+  /** The window loaded again under the dialog: the end of the draft and of the write that may still go on. */
+  const goOn = useEffectEvent((): void => {
+    if (saved === undefined) return
+    if (saved.writeId !== null) void askWrite(saved.writeId)
+    const draftId = draftOf(saved.step)
+    if (draftId === undefined) return
+    // A Stop the cut may have taken away.
+    if (saved.step.kind === 'drafting' && saved.step.stopping) void call('projects.connect.stop', { draftId })
+    const reason = `${otherName} does not know this draft any more: worfy was started again there, or never got it. "Try again" writes a new one.`
+    void draftEnds(draftId, followDraft(draftId), () => setStep({ kind: 'failed', reason, issues: [] }))
+  })
+  useEffect(() => {
+    queueMicrotask(() => goOn())
+  }, [])
 
   const chooseWorkflowFolder = async (): Promise<void> => {
     // A Linked machine's folders: browsed inside worfy; this Machine's: its system picker.
@@ -657,7 +741,7 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
               ))}
             </ul>
           ) : null}
-          <GithubAccount root={folder.root} machine={machine} machineName={machineName} disabled={writing} onChoose={chooseAccount} onBusy={setReadingAccounts} onFirstRun={toFirstRun} />
+          <GithubAccount root={folder.root} machine={machine} machineName={machineName} disabled={writing} initial={picked} onChoose={chooseAccount} onBusy={readAccounts} onFirstRun={toFirstRun} />
           <section style={styles.section} aria-label="Profile">
             <h3 style={styles.sectionTitle}>Profile</h3>
             <div style={styles.grid}>

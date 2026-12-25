@@ -371,7 +371,7 @@ test('Schedules in the footer counts those that need the person and opens the vi
     console.log(`schedules: ${listShots.light} ${listShots.dark}`)
 
     await card('daily-audit').getByRole('button', { name: 'History' }).click()
-    await expect(card('daily-audit').getByTestId('run-outcome')).toHaveText(['Done', 'Needs you: sign in to the registry', 'Error: the API answered 500', 'Missed (2): Mac asleep'])
+    await expect(card('daily-audit').getByTestId('run-outcome')).toHaveText(['Done', 'Needs you: sign in to the registry', 'Error: the API answered 500', 'Missed (2): computer asleep'])
     const historyShots = await snapshotThemes(window, '07-schedules-history')
     console.log(`schedules, a history: ${historyShots.light} ${historyShots.dark}`)
 

@@ -53,6 +53,12 @@
 // (ApplyOptions.saveFirst). The file's path is asked of the list of Projects at
 // write time, so projects.remove writes the Layout before the Project leaves the list and forgets
 // it after (worfy-windows ticket 31).
+//
+// An operation counts before it is on disk, so a write that fails (a full disk, no permission, a busy
+// file) is said once to the listeners of onSaving(), which the windows show as a toast, and tried again
+// by itself after a growing pause (save-retry.ts), besides the write of each further operation. A file
+// busy for a moment on Windows is waited out by the first write that meets it, by a flush() someone
+// asked for and by the quit, whose waits have one limit for all Projects (worfy-polish ticket 464).
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { z } from 'zod'
@@ -65,6 +71,8 @@ import { appNow } from '../clock'
 import { projectStore } from '../projects/store'
 import { readJsonFile, writeJsonFile, type WriteOptions } from '../storage/json-file'
 import { moveWhenFree } from '../storage/move'
+import { sleep } from '../storage/remove'
+import { saveFailure, SaveRetry } from './save-retry'
 import { upgradeLayout, upgradeMessages } from './upgrade'
 
 /** How long the Layout must stay unchanged before it is written. */
@@ -76,7 +84,16 @@ export const LAYOUT_SAVE_DELAY_MS = 250
  */
 export const LAYOUT_SAVE_MAX_DELAY_MS = 1000
 
+/** How long the quit waits, for all Projects together, for files that other programs hold open on Windows. */
+export const QUIT_WAIT_MS = 1000
+
 export const LAYOUT_FILE = 'layout.json'
+
+/**
+ * How the saving of a Project's Layout goes, said on a change only: a write failed (again with another `reason`), a later
+ * one succeeded, or the Project left the list and what was not written is lost.
+ */
+export type LayoutSaving = { projectId: string; state: 'failed'; reason: string } | { projectId: string; state: 'saved' | 'dropped' }
 
 export interface LayoutChange extends LayoutState {
   /** The operation that made this change, after parsing. */
@@ -97,6 +114,8 @@ export interface LayoutStoreOptions {
   maxDelayMs?: number
   /** The clock of `touchedAt` and of an archive's `at`: main's (appNow, src/main/clock.ts) by default; tests pass their own. */
   now?: () => number
+  /** The wait for a file busy on Windows; the thread sleeps by default. */
+  sleep?: (ms: number) => void
 }
 
 interface Entry {
@@ -107,6 +126,10 @@ interface Entry {
   /** The write at the latest: started by the first unsaved operation, not moved by later ones. */
   deadline: ReturnType<typeof setTimeout> | undefined
   dirty: boolean
+  /** Why the last write failed; null when none did since the last one that succeeded. */
+  failure: string | null
+  /** The next try of a write that failed. */
+  retry: SaveRetry
 }
 
 const writeLayoutFile = (file: string, layout: Layout, rename?: WriteOptions['rename']): void => writeJsonFile(file, layoutSchema, layout, { rename })
@@ -358,10 +381,14 @@ export class LayoutStore {
   private readonly forgottenRevisions = new Map<string, number>()
   private readonly listeners = new Set<(change: LayoutChange) => void>()
   private readonly readers = new Set<(projectId: string) => void>()
+  private readonly savingListeners = new Set<(saving: LayoutSaving) => void>()
+  /** What is left of QUIT_WAIT_MS. */
+  private quitWaitLeft = QUIT_WAIT_MS
   private readonly write: NonNullable<LayoutStoreOptions['write']>
   private readonly delayMs: number
   private readonly maxDelayMs: number
   private readonly now: () => number
+  private readonly sleep: (ms: number) => void
   /** Which Browsers of a Session that leaves the Canvas stay with the user; none until setBrowserKeeper. */
   private keepsBrowser: BrowserKeeper = () => false
   /** Asks the pages of Browsers whether they hold unsaved changes; nothing to ask until setBrowserKeeper. */
@@ -379,6 +406,7 @@ export class LayoutStore {
     this.delayMs = options.delayMs ?? LAYOUT_SAVE_DELAY_MS
     this.maxDelayMs = options.maxDelayMs ?? LAYOUT_SAVE_MAX_DELAY_MS
     this.now = options.now ?? appNow
+    this.sleep = options.sleep ?? sleep
   }
 
   file(projectId: string): string {
@@ -397,7 +425,7 @@ export class LayoutStore {
       // After a forget the file is read again: a new state, one revision after the last one handed out.
       const forgotten = this.forgottenRevisions.get(projectId)
       const revision = forgotten === undefined ? 0 : forgotten + 1
-      entry = { layout: upgraded?.layout ?? read, revision, timer: undefined, deadline: undefined, dirty: false }
+      entry = { layout: upgraded?.layout ?? read, revision, timer: undefined, deadline: undefined, dirty: false, failure: null, retry: new SaveRetry(() => this.save(projectId)) }
       this.entries.set(projectId, entry)
       this.forgottenRevisions.delete(projectId)
       if (upgraded) {
@@ -455,7 +483,7 @@ export class LayoutStore {
     entry.revision += 1
     if (options.saveFirst === true) {
       LayoutStore.stopTimers(entry)
-      entry.dirty = false
+      this.saved(projectId, entry)
     } else {
       entry.dirty = true
       this.schedule(projectId, entry)
@@ -488,6 +516,27 @@ export class LayoutStore {
   onChange(listener: (change: LayoutChange) => void): () => void {
     this.listeners.add(listener)
     return () => this.listeners.delete(listener)
+  }
+
+  /** Called when a Project's Layout could not be written, and when that is over. Returns the function that unsubscribes. */
+  onSaving(listener: (saving: LayoutSaving) => void): () => void {
+    this.savingListeners.add(listener)
+    return () => this.savingListeners.delete(listener)
+  }
+
+  /** The Projects whose last write failed, and why. */
+  unsaved(): { projectId: string; reason: string }[] {
+    return [...this.entries].flatMap(([projectId, { failure }]) => (failure === null ? [] : [{ projectId, reason: failure }]))
+  }
+
+  private tell(saving: LayoutSaving): void {
+    for (const listener of this.savingListeners) {
+      try {
+        listener(saving)
+      } catch (error) {
+        console.error('[layout] a listener of the saving threw', error)
+      }
+    }
   }
 
   /**
@@ -528,8 +577,8 @@ export class LayoutStore {
 
   private schedule(projectId: string, entry: Entry): void {
     if (entry.timer !== undefined) clearTimeout(entry.timer)
-    entry.timer = setTimeout(() => this.flush(projectId), this.delayMs)
-    entry.deadline ??= setTimeout(() => this.flush(projectId), this.maxDelayMs)
+    entry.timer = setTimeout(() => this.save(projectId), this.delayMs)
+    entry.deadline ??= setTimeout(() => this.save(projectId), this.maxDelayMs)
   }
 
   private static stopTimers(entry: Entry): void {
@@ -539,36 +588,91 @@ export class LayoutStore {
     entry.deadline = undefined
   }
 
-  /** Writes the Project's Layout now if it has unsaved changes. A failed write is logged and retried on the next change. */
-  flush(projectId: string): void {
+  /** The entry's Layout is on disk. */
+  private saved(projectId: string, entry: Entry): void {
+    entry.dirty = false
+    entry.retry.stop()
+    if (entry.failure === null) return
+    entry.failure = null
+    this.tell({ projectId, state: 'saved' })
+  }
+
+  /**
+   * Writes the Project's Layout now if it has unsaved changes, and answers why it could not; null when nothing is left
+   * unsaved. A failed write is logged, said and tried again by itself. `wait` waits out a file busy on Windows; without
+   * it only the first failure waits: main stands still meanwhile, and edits and tries go on while the file is busy.
+   */
+  private save(projectId: string, wait?: (ms: number) => void): string | null {
     const entry = this.entries.get(projectId)
-    if (!entry) return
+    if (!entry) return null
     LayoutStore.stopTimers(entry)
-    if (!entry.dirty) return
+    if (!entry.dirty) return null
     try {
-      this.write(this.file(projectId), entry.layout)
-      entry.dirty = false
+      const waits = wait !== undefined || entry.failure === null
+      this.write(this.file(projectId), entry.layout, waits ? (from, to) => moveWhenFree(from, to, { wait: wait ?? this.sleep }) : undefined)
+      this.saved(projectId, entry)
+      return null
     } catch (error) {
       console.error(`[layout] could not save the Layout of ${projectId}`, error)
+      const reason = saveFailure(error)
+      entry.retry.failed()
+      if (entry.failure !== reason) {
+        entry.failure = reason
+        this.tell({ projectId, state: 'failed', reason })
+      }
+      return reason
     }
   }
 
+  /** Writes the Project's Layout now if it has unsaved changes; why it could not, else null. */
+  flush(projectId: string): string | null {
+    return this.save(projectId, this.sleep)
+  }
+
+  /**
+   * Writes every Layout with unsaved changes now: the app quits. All the waits together take QUIT_WAIT_MS at most, over all
+   * calls: a part that holds the quit (the shells, the link, the Integrations) quits again, and `will-quit` comes once more.
+   */
   flushAll(): void {
-    for (const projectId of this.entries.keys()) this.flush(projectId)
+    this.quitWaitLeft = this.writeAll(this.quitWaitLeft)
+  }
+
+  /**
+   * Writes every Layout with unsaved changes now and answers those it could not, as unsaved() does: worfy asks before it
+   * quits or restarts (worfy-polish ticket 472). Waits QUIT_WAIT_MS at most, apart from the waits of the quit itself.
+   */
+  saveAll(): { projectId: string; reason: string }[] {
+    this.writeAll(QUIT_WAIT_MS)
+    return this.unsaved()
+  }
+
+  /** Writes every Layout with unsaved changes; all the waits together take `limit` at most. Answers what is left of it. */
+  private writeAll(limit: number): number {
+    let left = limit
+    const wait = (ms: number): void => {
+      const now = Math.min(ms, left)
+      left -= now
+      if (now > 0) this.sleep(now)
+    }
+    for (const projectId of this.entries.keys()) this.save(projectId, wait)
+    return left
   }
 
   /**
    * Drops the Project's Layout from memory, for a Project that has left the list: a later add reads
    * layout.json again, and quitting has nothing of it to write. The caller flushes first, while the
-   * Project is still in the list; a change that write could not save is lost here, and said so.
+   * Project is still in the list; a change that write could not save is lost here, and said so: the
+   * person agreed to it (projects.remove, `loseCanvas`).
    * The revision is kept: a later read goes on after it.
    */
   forget(projectId: string): void {
     const entry = this.entries.get(projectId)
     if (!entry) return
     LayoutStore.stopTimers(entry)
+    entry.retry.stop()
     this.entries.delete(projectId)
     this.forgottenRevisions.set(projectId, entry.revision)
+    if (entry.failure !== null) this.tell({ projectId, state: 'dropped' })
     if (entry.dirty) console.error(`[layout] the Layout of ${projectId} had unsaved changes when its Project left the list; they are lost`)
   }
 }

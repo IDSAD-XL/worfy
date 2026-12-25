@@ -2,7 +2,7 @@
 // src/main/agent/session/masking.ts): what stands after the value in a message must not keep the value out of the
 // Session's table, or a later text shows it. The values are made up and put together when the test runs.
 import { describe, expect, it } from 'vitest'
-import { HistoryMasker } from '../../src/main/agent/session/masking'
+import { HistoryMasker, maskedData } from '../../src/main/agent/session/masking'
 import type { MaskedSession } from '../../src/main/masking/store'
 import { maskText } from '../../src/shared/masking/engine'
 import { PlaceholderTable } from '../../src/shared/masking/placeholders'
@@ -38,6 +38,17 @@ function session(message: string, texts: readonly string[], known = new Placehol
 
 /** `text` with the values of `table` back in place of their placeholders. */
 const restored = (text: string, table: PlaceholderTable): string => text.replace(/\u2039[A-Z_]+_\d+\u203a/g, (placeholder) => table.valueOf(placeholder) ?? placeholder)
+
+/** Numbers of one seed, so a failure repeats (mulberry32). */
+function numbers(seed: number): () => number {
+  let state = seed
+  return () => {
+    state = (state + 0x6d2b79f5) | 0
+    let mixed = Math.imul(state ^ (state >>> 15), 1 | state)
+    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296
+  }
+}
 
 describe('A password of a line NAME=value in the history of a Linked machine', () => {
   it.each([
@@ -137,5 +148,195 @@ describe('A password of a line NAME=value in the history of a Linked machine', (
       const early = `DB_PASSWORD=T0)${PASSWORD}`
       if (after !== '>/') expect(maskText(`${early}${after}\n${early}`, SETTINGS, new PlaceholderTable()).text).toBe(`DB_PASSWORD=\u2039PASSWORD_1\u203a${after}\nDB_PASSWORD=\u2039PASSWORD_1\u203a`)
     }
+  })
+})
+
+describe('What stands after a password in a message, in the history of a Linked machine (worfy-polish ticket 459)', () => {
+  const RESTS = ['|production', ';restart', ',enabled', ';Uid=sa;Pwd=', ';PORT=5432', '&&./run']
+
+  it.each(RESTS)('%s stays readable where it is text, and hidden right after the password', (rest) => {
+    const line = `DB_PASSWORD=${PASSWORD}${rest}`
+    const text = `the job ${rest} is up`
+    const got = session(line, [text, `then ${PASSWORD}${rest}`, line, `then ${NEW} ${rest}`])
+    expect(got.later).toEqual([text, 'then \u2039PASSWORD_1\u203a\u2039PASSWORD_2\u203a', 'DB_PASSWORD=\u2039PASSWORD_1\u203a\u2039PASSWORD_2\u203a', `then ${NEW} ${rest}`])
+    // The table has it all the same: the message is read back whole.
+    expect(restored(got.later[2] ?? '', got.table)).toBe(line)
+  })
+
+  it.each([
+    ['a digit', '|prod7'],
+    ['a number', ';5432'],
+    ['capitals and small letters mixed', '|qWeRtYu'],
+    ['16 characters', '|correcthorsebattery'],
+    ['another mark before it', ')battery'],
+    ['a word with a digit under a name', ';A=x7'],
+    ['a word under the name of a secret', ';Uid=sa;Pwd=hunter'],
+  ])('with %s it may be half a password: it is hidden anywhere, as before', (_what, rest) => {
+    const { later } = session(`DB_PASSWORD=${PASSWORD}${rest}`, [`see ${rest} there`])
+    expect(later).toEqual(['see \u2039PASSWORD_2\u203a there'])
+  })
+
+  it('is hidden behind a password that is a word itself, in another letter case too', () => {
+    // `horse` is not looked for (reach), so nothing else says that the two are one password.
+    const { later } = session('DB_PASSWORD=horse|battery', ['then horse|battery', 'then HORSE|battery', 'a mule|battery'])
+    expect(later).toEqual(['then horse\u2039PASSWORD_2\u203a', 'then HORSE\u2039PASSWORD_2\u203a', 'a mule|battery'])
+  })
+
+  it('is hidden behind any secret the text has hidden, and not behind an own word', () => {
+    const known = new PlaceholderTable()
+    known.placeholderFor('WORD', 'Acme')
+    const { later } = session(`DB_PASSWORD=${PASSWORD}|production`, [`curl -u bob:${NEW}|production https://example.com`, 'for Acme|production', 'for \u2039TOKEN_7\u203a|production'], known)
+    expect(later[0]).not.toMatch(new RegExp(`${NEW}|production`))
+    expect(later[1]).toBe('for \u2039WORD_1\u203a|production')
+    expect(later[2]).toBe('for \u2039TOKEN_7\u203a\u2039PASSWORD_2\u203a')
+  })
+
+  it('is a value like any other once it is found by itself or hidden by hand', () => {
+    const alone = session(`DB_PASSWORD=${PASSWORD}|production`, ['A=1', 'the job |production is up'])
+    expect(alone.later[1]).toBe('the job |production is up')
+    alone.table.placeholderFor('PASSWORD', '|production')
+    expect(session('A=1', ['the job |production is up'], alone.table).later).toEqual(['the job \u2039PASSWORD_2\u203a is up'])
+
+    // Found by itself first, it stays so when a password has it after it.
+    const first = new PlaceholderTable()
+    first.placeholderFor('PASSWORD', '|production')
+    expect(session(`DB_PASSWORD=${PASSWORD}|production`, ['the job |production is up'], first).later).toEqual(['the job \u2039PASSWORD_1\u203a is up'])
+
+    const byHand = session(`DB_PASSWORD=${PASSWORD}|production`, []).table
+    expect(byHand.placeholderOf('|production')).toBe('\u2039PASSWORD_2\u203a')
+    expect(session('A=1', ['the job |production is up'], byHand).later).toEqual(['the job \u2039PASSWORD_2\u203a is up'])
+  })
+
+  it('does not open a secret that stands in it', () => {
+    // By hand, or by a name that ends with KEY: a word is looked for then (reach).
+    const { later } = session(`DB_PASSWORD=${PASSWORD}|kestrel\nX_KEY=kestrel`, ['the job |kestrel is up', `then ${PASSWORD}|kestrel`])
+    expect(later).toEqual(['the job |\u2039SECRET_1\u203a is up', 'then \u2039PASSWORD_1\u203a\u2039PASSWORD_2\u203a'])
+  })
+
+  it('does not come back as a value when a password in the history has it after it', () => {
+    const { later, table } = session('A=1', [`API_TOKEN=${PASSWORD};DB_PASSWORD=${NEW}`, `see ;DB_PASSWORD= and ${NEW}`])
+    expect(later).toEqual(['API_TOKEN=\u2039TOKEN_1\u203a\u2039TOKEN_2\u203a\u2039PASSWORD_1\u203a', 'see ;DB_PASSWORD= and \u2039PASSWORD_1\u203a'])
+    expect(table.valueOf('\u2039TOKEN_2\u203a')).toBe(';DB_PASSWORD=')
+  })
+
+  it('goes on hiding a secret that is found only once the rest is out of the way', () => {
+    // `Dm-)…;PORT=5432` whole reads as code; the detectors see the password when its rest has a placeholder.
+    const odd = ['Dm-)N9;Ep', 'WJ]5'].join('%')
+    const { later } = session(`DB_PASSWORD=${PASSWORD};PORT=5432`, [`password=${odd};PORT=5432`])
+    expect(later[0]).not.toContain(odd)
+  })
+
+  it('leaves no password open that stood alone, whatever stood beside it: generated messages and histories', () => {
+    const next = numbers(459)
+    const pick = <T,>(of: readonly T[]): T => of[Math.floor(next() * of.length)]!
+    const letters = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ'
+    const password = (): string => Array.from({ length: 10 }, (_, at) => (at % 3 === 2 ? pick([...'23456789']) : pick([...letters]))).join('')
+    const names = ['DB_PASSWORD', 'API_TOKEN', 'SQL_SECRET', 'DB_PASS']
+    const rests = [...RESTS, '', ';DB_PASSWORD=', ')', '|DB_PASS=']
+    for (let count = 0; count < 1500; count += 1) {
+      const [first, second, third] = [password(), password(), password()]
+      const line = (value: string): string => `${pick(names)}=${value}${pick(rests)}`
+      const texts = [`login with ${first}${pick(rests)} or ${second}`, `${line(third)}\n${line(second)}`, `${pick(rests)} and ${third}${pick(rests)} beside x${first}`, `the job |production is up`]
+      const got = session(`${line(first)}\n${line(second)}`, texts)
+      const shown = got.later.join('\n')
+      for (const value of [first, second, third]) expect(shown, `${count}: ${texts.join('\n')}`).not.toContain(value)
+      expect(got.later.map((text) => restored(text, got.table))).toEqual(texts)
+      expect(got.later[3]).toBe(texts[3])
+    }
+  })
+})
+
+describe('A password that is a word (worfy-polish ticket 459)', () => {
+  const text = 'the kestrel is up, kestrels are not'
+
+  it.each(['DB_PASS=kestrel', 'DB_PASSWORD=kestrel'])('of %s alone is hidden where it stands, and the word stays in other texts', (line) => {
+    expect(session(line, [line, text]).later).toEqual([line.replace('kestrel', '\u2039PASSWORD_1\u203a'), text])
+  })
+
+  it('is looked for as a secret once it was one as well, in whatever order, under its one placeholder', () => {
+    const shown = 'the \u2039PASSWORD_1\u203a is up, kestrels are not'
+    expect(session('DB_PASS=kestrel\nX_KEY=kestrel', [text]).later).toEqual([shown])
+    expect(session('DB_PASS=kestrel', ['X_KEY=kestrel', text]).later).toEqual(['X_KEY=\u2039PASSWORD_1\u203a', shown])
+    expect(session('X_KEY=kestrel\nDB_PASS=kestrel', [text]).later).toEqual([shown.replace('PASSWORD', 'SECRET')])
+    // By hand (SessionMasker.maskPiece).
+    const byHand = session('DB_PASS=kestrel', []).table
+    expect(byHand.placeholderOf('kestrel')).toBe('\u2039PASSWORD_1\u203a')
+    expect(session('A=1', [text], byHand).later).toEqual([shown])
+    // Another Session of the Node takes it over so.
+    const next = session('DB_PASS=kestrel', []).table
+    next.takeOver(byHand.snapshot())
+    expect(session('A=1', [text], next).later).toEqual([shown])
+  })
+})
+
+describe('A secret a longer value of the table overlaps (worfy-polish ticket 459)', () => {
+  /** `line` by the table alone (Masking is off now), which has `values`. */
+  const byTable = (line: string, values: readonly string[]): { later: string; table: PlaceholderTable } => {
+    let table = new PlaceholderTable()
+    for (const value of values) table.placeholderFor('SECRET', value)
+    const store = { table: () => PlaceholderTable.restore(table.snapshot()), saveTable: (_session: MaskedSession, next: PlaceholderTable) => void (table = next) }
+    const masker = new HistoryMasker(store, SESSION, '/projects/demo', null)
+    const later = masker.text(line)
+    masker.save()
+    return { later, table }
+  }
+
+  it.each([
+    ['before it', `PASS=kestrel;${OTHER};URL=x`, [`kestrel;${OTHER}`, `;${OTHER};URL=x`]],
+    ['after it', `see abcdefghijk;kestrel1 or`, ['abcdefghijk;', 'k;kestrel1']],
+    ['on both sides', `see kestrel1;abcdefghijk;kestrel2 or`, ['kestrel1;a', ';abcdefghijk;', 'k;kestrel2']],
+  ])('is hidden whole with it: its part %s does not stay open', (_where, line, values) => {
+    const { later, table } = byTable(line, values)
+    expect(later).toMatch(/^(?:PASS=|see )\u2039SECRET_\d\u203a(?: or)?$/)
+    expect(restored(later, table)).toBe(line)
+  })
+
+  it('leaves two that only touch each other, and one inside another, with the placeholders they have', () => {
+    expect(byTable('see kestrel1;kestrel22 or', ['kestrel1;', 'kestrel22']).later).toBe('see \u2039SECRET_1\u203a\u2039SECRET_2\u203a or')
+    const inside = byTable('see kestrel1;kestrel22 or kestrel1', ['kestrel1', 'kestrel1;kestrel22'])
+    expect(inside.later).toBe('see \u2039SECRET_2\u203a or \u2039SECRET_1\u203a')
+    expect(Object.keys(inside.table.snapshot().values)).toHaveLength(2)
+  })
+})
+
+describe('A value found inside one the table knows whole (worfy-polish ticket 459)', () => {
+  it('goes into the table by itself: a later text has it alone', () => {
+    const whole = `${PASSWORD}|DB_PASSWORD=${NEW}`
+    let table = new PlaceholderTable()
+    const store = { table: () => PlaceholderTable.restore(table.snapshot()), saveTable: (_session: MaskedSession, next: PlaceholderTable) => void (table = next) }
+    const input = new HistoryMasker(store, SESSION, '/projects/demo', SETTINGS)
+    expect(input.text(whole, 'password')).toBe('\u2039PASSWORD_1\u203a')
+    input.save()
+    const { later } = session('A=1', [`SQL_SECRET=${whole}`, `then ${PASSWORD}`, `then ${NEW}`], table)
+    expect(later[0]).toBe('SQL_SECRET=\u2039PASSWORD_1\u203a')
+    expect(later[1]).not.toContain(PASSWORD)
+    expect(later[2]).not.toContain(NEW)
+  })
+
+  it('gets no second placeholder when the table knows it under another type', () => {
+    const known = new PlaceholderTable()
+    // The word was a password first, and is on the own word list now.
+    known.placeholderFor('PASSWORD', 'Acme4you')
+    const settings = { level: 'secrets', ownWords: ['Acme4you'] } as const
+    const masker = new HistoryMasker({ table: () => PlaceholderTable.restore(known.snapshot()), saveTable: () => undefined }, SESSION, '/projects/demo', settings)
+    expect(masker.text(`DB_PASSWORD=Acme4you-${NEW}`)).toBe('DB_PASSWORD=\u2039PASSWORD_2\u203a')
+    expect(masker.text('for Acme4you')).toBe('for \u2039PASSWORD_1\u203a')
+    expect(masker.values).toEqual(['Acme4you', `Acme4you-${NEW}`])
+  })
+})
+
+describe('The key `pass` of an object the agent made (worfy-polish ticket 459)', () => {
+  const masker = (): HistoryMasker => new HistoryMasker({ table: () => new PlaceholderTable(), saveTable: () => undefined }, SESSION, '/projects/demo', SETTINGS)
+  const input = (value: unknown): unknown => maskedData(value, (text, name) => masker().text(text, name))
+
+  it('hides a password under it, a long number included', () => {
+    expect(input({ pass: PASSWORD })).toEqual({ pass: '\u2039PASSWORD_1\u203a' })
+    expect(input({ pass: 48_151_623 })).toEqual({ pass: '\u2039PASSWORD_1\u203a' })
+    expect(input({ DB_PASS: 4815 })).toEqual({ DB_PASS: '\u2039PASSWORD_1\u203a' })
+  })
+
+  it('leaves a count and a sentence', () => {
+    const report = { pass: 1024, fail: 0, note: { pass: 'All the 12 tests are green' }, list: { pass: [3, 4] } }
+    expect(input(report)).toEqual(report)
   })
 })

@@ -488,7 +488,7 @@ check "a qmd-collections that wrote nothing leaves the profile without a qmd fie
 cat >"$T/bin/qmd-late-fail" <<STUB
 #!/bin/sh
 mkdir -p "$T/qmd"
-printf 'collections:\n  \$1-docs: {}\n' >>"$T/qmd/index.yml"
+printf 'collections:\n  %s-docs: {}\n' "\$1" >>"$T/qmd/index.yml"
 "$T/bin/qmd-collections" "\$1"
 echo "qmd update: refresh.lock is held" >&2
 exit 1
@@ -502,6 +502,26 @@ check "qmd update failing after index.yml was written reports only that" 0 "the 
 check "the profile keeps its qmd field, committed" 0 "q4-docs" git -C "$HARNESS_HOME" show HEAD:projects/q4/profile.json
 [ "$(commits)" -eq $((n_q + 1)) ] && ok "q4 is one commit" || bad "q4 commits: $n_q -> $(commits)"
 [ -z "$(git -C "$HARNESS_HOME" status --porcelain)" ] && ok "nothing left uncommitted after the late qmd failure" || bad "uncommitted: $(git -C "$HARNESS_HOME" status --porcelain)"
+# qmd-collections gives up and writes nothing, while another project gets its collections into index.yml.
+cat >"$T/bin/qmd-gave-up" <<STUB
+#!/bin/sh
+printf '  another-docs: {}\n' >>"$T/qmd/index.yml"
+echo "refresh.lock is held for over 120 s, nothing changed" >&2
+exit 1
+STUB
+chmod +x "$T/bin/qmd-gave-up"
+repo "$T/q7"; repo "$T/q8"
+draft q7 full null "$T/q7" >"$T/q7.json"
+# q8: the draft itself names the collections.
+draft q8 full null "$T/q8" | node -e 'const d = JSON.parse(require("fs").readFileSync(0, "utf8")); d.profile.qmd = { collections: ["q8-docs"] }; process.stdout.write(JSON.stringify(d))' >"$T/q8.json"
+# q9: it names none, in so many words.
+repo "$T/q9"
+draft q9 full null "$T/q9" | node -e 'const d = JSON.parse(require("fs").readFileSync(0, "utf8")); d.profile.qmd = { collections: [] }; process.stdout.write(JSON.stringify(d))' >"$T/q9.json"
+for q in q7 q8 q9; do
+    env PROJECT_CONNECT_QMD="$QMD_STUB" PROJECT_CONNECT_QMD_BIN="$(stub_bin "$T/bin/qmd-gave-up")" "$CONNECT" <"$T/$q.json" >"$T/$q.out" 2>&1
+    grep -qF '"status": "skipped"' "$T/$q.out" && grep -qF 'qmd-collections failed: refresh.lock is held for over 120 s, nothing changed' "$T/$q.out" && grep -q 'another-docs' "$T/qmd/index.yml" \
+        && ok "$q: index.yml written by another project meanwhile is not taken for this one's collections" || bad "$q: $(cat "$T/$q.out")"
+done
 # A Node qmd-collections (the real one is) runs as `node <script>`, not by its #! line, which Windows
 # does not read: this stand-in has no execute bit. "qmd" is node itself here (`node --version`
 # exits 0), so the case runs where the shell stub of qmd cannot start (Windows).

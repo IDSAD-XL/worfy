@@ -553,6 +553,8 @@ describe('the history', () => {
     [{ kind: 'skipped', reason: 'Limits', detail: '5-hour window 84 % ≥ 80 %' }, 'Skipped: Limits (5-hour window 84 % ≥ 80 %)'],
     [{ kind: 'skipped', reason: 'previous run still in progress' }, 'Skipped: previous run still in progress'],
     [{ kind: 'missed', reason: 'worfy closed', count: 3 }, 'Missed (3): worfy closed'],
+    // The words of the history are of the first Machines; no system sees them (worfy-polish ticket 465).
+    [{ kind: 'missed', reason: 'Mac asleep', count: 1 }, 'Missed (1): computer asleep'],
   ])('names the outcome with its reason: %j', async (outcome, words) => {
     await opened([run(1, { outcome })])
     expect(rowText(0, 'outcome')).toBe(words)
@@ -580,6 +582,24 @@ describe('the history', () => {
     expect(useNavigation.getState()).toMatchObject({ view: 'session', opened: { [SHOP]: { nodeId: 'node-1', projectId: SHOP, external: { sessionId: 'session-1' } } } })
     open(1)
     expect(useNavigation.getState().opened[SHOP]).toEqual({ nodeId: 'session:session-2', projectId: SHOP, external: { sessionId: 'session-2' } })
+  })
+
+  it('Open Session looks in the Project the run went in, not in the one its Schedule has now (worfy-polish ticket 465)', async () => {
+    await opened([run(1), run(2, { projectId: SHOP }), run(3, { projectId: GONE })], {}, { projectId: DOCS })
+    const { useNavigation } = await import('../../src/renderer/session/navigation')
+    fireEvent.click(within(rows()[1]!).getByRole('button', { name: 'Open Session' }))
+    expect(useNavigation.getState().opened).toEqual({ [SHOP]: { nodeId: 'session:session-2', projectId: SHOP, external: { sessionId: 'session-2' } } })
+    expect(sent('projects.select')).toEqual([])
+    expect(rows().map((_, n) => rowText(n, 'no-session'))).toEqual([undefined, undefined, 'Session not found'])
+    // A line of a build before it: the Schedule's Project, as ever.
+    fireEvent.click(within(rows()[0]!).getByRole('button', { name: 'Open Session' }))
+    await waitFor(() => expect(sent('projects.select')).toEqual([{ id: DOCS }]))
+  })
+
+  it('a Session is there still when only the Project its Schedule has now is gone (worfy-polish ticket 465)', async () => {
+    await opened([run(1, { projectId: SHOP })], {}, { projectId: GONE })
+    expect(rowText(0, 'no-session')).toBeUndefined()
+    expect(within(rows()[0]!).getByRole('button', { name: 'Open Session' })).toBeTruthy()
   })
 
   it('Open Session opens a Session that worfy runs now live', async () => {
@@ -714,6 +734,13 @@ describe('the history', () => {
       await waitFor(() => expect(useNavigation.getState().view).toBe('pull-requests'))
       expect(sent('projects.select')).toEqual([{ id: DOCS }, { id: DOCS }])
       expect(usePrInboxFocus.getState().focus).toMatchObject({ projectId: DOCS, pr: { repo: 'example/api', number: 7, search: true } })
+    })
+
+    it('leads to the Project the run went in (worfy-polish ticket 465)', async () => {
+      await opened([run(1, { projectId: SHOP, reviews: REVIEWS })], {}, { projectId: DOCS })
+      const { usePrInboxFocus } = await import('../../src/renderer/pr-inbox/usePrInbox')
+      fireEvent.click(within(rows()[0]!).getByRole('button', { name: 'example/api#7' }))
+      await waitFor(() => expect(usePrInboxFocus.getState().focus).toMatchObject({ projectId: SHOP }))
     })
 
     it('a Project that is not in the list has no way there: the names alone', async () => {

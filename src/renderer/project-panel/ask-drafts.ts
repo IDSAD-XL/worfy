@@ -22,6 +22,8 @@ interface ProjectDrafts {
   words: Readonly<Record<string, string>>
   /** Why the last answer did not go, or that it may have been sent, by the Ask's id. */
   problems: Readonly<Record<string, string>>
+  /** The message that did not go, a choice or «Done» too, until the words of the field change. By the Ask's id. */
+  refused: Readonly<Record<string, string>>
   /** How many questions have ended by the Ask's id: a Ticket that asks again, or another thing, has the same id. */
   ended: Readonly<Record<string, number>>
   /** The Asks whose answer is on its way. */
@@ -36,7 +38,7 @@ interface AskDrafts {
 
 const without = <T>(all: Readonly<Record<string, T>>, id: string): Record<string, T> => Object.fromEntries(Object.entries(all).filter(([each]) => each !== id))
 
-const NONE: ProjectDrafts = { chosen: null, words: {}, problems: {}, ended: {}, sending: {} }
+const NONE: ProjectDrafts = { chosen: null, words: {}, problems: {}, refused: {}, ended: {}, sending: {} }
 
 export const useAskDrafts = create<AskDrafts>(() => ({ byProject: {}, picks: {} }))
 
@@ -65,31 +67,37 @@ export function followList(list: AskList, before: AskList | undefined): void {
     const over = new Set((before?.asks ?? []).filter((old) => list.asks.find((ask) => ask.id === old.id)?.text !== old.text).map((ask) => ask.id))
     const words = Object.entries(held.words).filter(([id]) => here.has(id))
     if (chosen === held.chosen && over.size === 0 && words.length === Object.keys(held.words).length) return held
-    const problems = Object.entries(held.problems).filter(([id]) => !over.has(id))
+    const left = (all: Readonly<Record<string, string>>): Record<string, string> => Object.fromEntries(Object.entries(all).filter(([id]) => !over.has(id)))
     const ended = { ...held.ended, ...Object.fromEntries([...over].map((id) => [id, (held.ended[id] ?? 0) + 1])) }
-    return { ...held, chosen, words: Object.fromEntries(words), problems: Object.fromEntries(problems), ended }
+    return { ...held, chosen, words: Object.fromEntries(words), problems: left(held.problems), refused: left(held.refused), ended }
   })
 }
 
 /** The field of an Ask: its words, and what sets them; an empty field is nothing to keep. */
 export function useAskWords(projectId: string, askId: string): [string, (words: string) => void] {
   const words = useAskDrafts((state) => state.byProject[projectId]?.words[askId] ?? '')
-  return [words, (next) => change(projectId, (held) => ({ ...held, words: next === '' ? without(held.words, askId) : { ...held.words, [askId]: next } }))]
+  return [words, (next) => change(projectId, (held) => ({ ...held, words: next === '' ? without(held.words, askId) : { ...held.words, [askId]: next }, refused: without(held.refused, askId) }))]
 }
 
 /**
  * What the last answer of an Ask said when it did not go, or may not have; null: nothing. And what sets it, for the
- * question drawn with it: once that one has ended, what its answer says is dropped.
+ * question drawn with it: once that one has ended, what its answer says is dropped. Last, the message that did not go,
+ * null once the words of the field changed.
  */
-export function useAskProblem(projectId: string, askId: string): [string | null, (problem: string | null) => void] {
+export function useAskProblem(projectId: string, askId: string): [string | null, (problem: string | null, refused?: string) => void, string | null] {
   const problem = useAskDrafts((state) => state.byProject[projectId]?.problems[askId] ?? null)
   const drawn = useAskDrafts((state) => state.byProject[projectId]?.ended[askId] ?? 0)
-  const set = (next: string | null): void =>
+  const refused = useAskDrafts((state) => state.byProject[projectId]?.refused[askId] ?? null)
+  const set = (next: string | null, message?: string): void =>
     change(projectId, (held) => {
       if ((held.ended[askId] ?? 0) !== drawn) return held
-      return { ...held, problems: next === null ? without(held.problems, askId) : { ...held.problems, [askId]: next } }
+      return {
+        ...held,
+        problems: next === null ? without(held.problems, askId) : { ...held.problems, [askId]: next },
+        refused: message === undefined ? without(held.refused, askId) : { ...held.refused, [askId]: message },
+      }
     })
-  return [problem, set]
+  return [problem, set, refused]
 }
 
 /** Whether an answer of an Ask is on its way, and what says so. */

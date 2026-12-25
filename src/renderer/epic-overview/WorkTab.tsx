@@ -2,7 +2,8 @@
 // on one screen — its pull requests, its Sessions, the links into Run history and the Code stories, the Evidence of its
 // Tickets and the summary of their returns. Each part the Epic does not have is named.
 //
-// Opening the tab calls no channel: no GitHub and no model. The PRs are the numbers of the Tickets' `PR:` lines in the
+// Opening the tab calls no channel but `checks.repos`, the names and folders of the Project's repositories, asked once per
+// Project (canvas/badges/use-checks.ts): no GitHub and no model. The PRs are the numbers of the Tickets' `PR:` lines in the
 // overview's model (`epic.read`, ticket 02), and their address is built from the number and the page of the Project's
 // repository. The Code stories, the Evidence and that page are the workflow model the Canvas already holds
 // (workflow/useWorkflow.ts); the Sessions are the Archive list the Canvas publishes, the one the frame's «N sessions»
@@ -17,12 +18,13 @@ import { EpicReturnsPanel } from '../canvas/actions/EpicReturns'
 import { epicHistory, useArchive, type ArchivedSession } from '../canvas/archive-list'
 import { TicketEvidence } from '../canvas/nodes/EvidenceMatrix'
 import { useTicketText } from '../canvas/nodes/ticket-text'
+import { useProjectRepos } from '../canvas/badges/use-checks'
 import { openRunHistory } from '../flight-recorder/open'
 import { invoke } from '../ipc'
 import { useProjects } from '../projects/useProjects'
 import { openSessionInProject } from '../session/open-in-project'
 import { epicStoryPath, openStoryFile, ticketStoryPath } from '../stories/open'
-import { prUrl } from '../workflow/pr-url'
+import { evidenceRepoOf, ticketPrUrl, type ProjectRepositories } from '../workflow/pr-url'
 import { useWorkflow } from '../workflow/useWorkflow'
 import './work-tab.css'
 
@@ -46,7 +48,7 @@ const Empty = ({ children }: { children: ReactNode }) => <p className="w-eo__mut
 
 // ── pull requests ───────────────────────────────────────────────────────────
 
-function PullRequests({ id, tickets, repoUrl }: { id: string; tickets: readonly OverviewTicket[]; repoUrl: string | null | undefined }) {
+function PullRequests({ id, tickets, repoUrl, project }: { id: string; tickets: readonly OverviewTicket[]; repoUrl: string | null | undefined; project: ProjectRepositories | undefined }) {
   const rows = tickets.flatMap((ticket) => ticket.prs.map((pr) => ({ ticket, pr })))
   const open = (event: MouseEvent, url: string) => {
     // The window itself never navigates: the page opens in the system's browser.
@@ -62,12 +64,19 @@ function PullRequests({ id, tickets, repoUrl }: { id: string; tickets: readonly 
       ) : (
         <ul className="w-eo__list w-eo-work__rows">
           {rows.map(({ ticket, pr }) => {
-            const url = prUrl(pr, repoUrl)
+            const url = ticketPrUrl(ticket, pr, repoUrl, project)
             const label = prLabel(pr)
+            const { elsewhere } = evidenceRepoOf(ticket, repoUrl, project)
+            const why =
+              pr.repo !== null
+                ? `The page of repository ${pr.repo} is not known: only the Project's own repository is linked`
+                : elsewhere !== null
+                  ? `The page of ${label} is not known: it is of ${elsewhere}`
+                  : 'The Project has no GitHub page: its origin is not on github.com'
             return (
               <li key={`${ticket.num}:${label}`} className="w-eo-work__row">
                 {url === null ? (
-                  <span className="w-mono" title={pr.repo === null ? 'The Project has no GitHub page: its origin is not on github.com' : `The page of repository ${pr.repo} is not known: only the Project's own repository is linked`}>
+                  <span className="w-mono" title={why}>
                     {label}
                   </span>
                 ) : (
@@ -252,12 +261,13 @@ export function WorkTab({ projectId, read }: { projectId: string; read: EpicRead
   const tickets = read.overview.tickets
   const root = useProjects()?.projects.find((project) => project.id === projectId)?.path
   const { model, error } = useWorkflow(root)
+  const projectRepos = useProjectRepos(root)
   const prefix = useId()
   const own = model?.epics.find((each) => each.epic === epic)
   const modelTickets = useMemo(() => (model?.tickets ?? []).filter((ticket) => ticket.epic === epic), [model, epic])
   return (
     <div className="w-eo-work" data-testid="epic-overview-work">
-      <PullRequests id={`${prefix}-prs`} tickets={tickets} repoUrl={model?.repoUrl} />
+      <PullRequests id={`${prefix}-prs`} tickets={tickets} repoUrl={model?.repoUrl} project={root === undefined || projectRepos === undefined ? undefined : { root, repos: projectRepos.repos }} />
       <Sessions id={`${prefix}-sessions`} projectId={projectId} epic={epic} />
       <Links id={`${prefix}-links`} projectId={projectId} epic={epic} tickets={tickets} stories={own} />
       <Evidence id={`${prefix}-evidence`} projectId={projectId} root={root} tickets={tickets} modelTickets={modelTickets} reading={model === undefined && error === undefined && root !== undefined} />

@@ -390,3 +390,100 @@ describe('Restart when idle', () => {
     stop()
   })
 })
+
+describe('a Canvas that is not saved (worfy-polish ticket 472)', () => {
+  const FULL = { name: 'demo', reason: 'the disk is full' }
+
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+
+  /** The watch over a quiet world and a Canvas whose write fails while `disk.full`; `unsaved` is the write that failed. */
+  function setUp({ tried }: { tried: boolean }) {
+    const world = fakeWorld()
+    const disk = { full: true, failed: tried, saves: 0 }
+    const watch = new IdleWatch({
+      sources: {
+        ...world.sources,
+        unsaved: () => (disk.failed ? [FULL] : []),
+        saveCanvases: () => {
+          disk.saves += 1
+          disk.failed = disk.full
+        },
+      },
+      observe: world.observe,
+    })
+    return { world, disk, watch, stop: watch.start() }
+  }
+
+  it('holds the restart that waits though nothing works; saved, worfy restarts by itself', async () => {
+    const { disk, watch, stop } = setUp({ tried: true })
+    const restartNow = vi.fn(() => Promise.resolve({ outcome: 'quitting' as const }))
+    const intent = new RestartIntent({ idle: watch, restartNow })
+    expect(watch.idle).toBe(false)
+    expect(await intent.arm()).toEqual({ outcome: 'waiting' })
+    await vi.advanceTimersByTimeAsync(20 * IDLE_POLL_MS)
+    expect(restartNow).not.toHaveBeenCalled()
+
+    // The store wrote it at its next try; nobody touches anything.
+    disk.failed = false
+    await vi.advanceTimersByTimeAsync(IDLE_POLL_MS)
+    expect(restartNow).toHaveBeenCalledTimes(1)
+    stop()
+  })
+
+  it('the look right before a restart writes first: a change whose write was not tried yet holds it too', () => {
+    const { disk, watch, stop } = setUp({ tried: false })
+    expect(watch.idle).toBe(true)
+    // The looks every 2 s write nothing.
+    vi.advanceTimersByTime(3 * IDLE_POLL_MS)
+    expect(disk.saves).toBe(0)
+    expect(watch.recheck()).toBe(false)
+    disk.full = false
+    expect(watch.recheck()).toBe(true)
+    stop()
+  })
+
+  it('a store that throws on the write does not stop the look', () => {
+    const world = fakeWorld()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const watch = new IdleWatch({
+      sources: {
+        ...world.sources,
+        saveCanvases: () => {
+          throw new Error('no store')
+        },
+      },
+      observe: world.observe,
+    })
+    expect(watch.recheck()).toBe(true)
+    warn.mockRestore()
+  })
+
+  it('no restart comes by itself while the person is asked, though the Canvas is saved by then; after Cancel it does', async () => {
+    const world = fakeWorld()
+    const question = { stands: true }
+    const watch = new IdleWatch({ sources: { ...world.sources, unsaved: () => [], asking: () => question.stands }, observe: world.observe })
+    const stop = watch.start()
+    const restartNow = vi.fn(() => Promise.resolve({ outcome: 'quitting' as const }))
+    const intent = new RestartIntent({ idle: watch, restartNow })
+    expect(await intent.arm()).toEqual({ outcome: 'waiting' })
+    await vi.advanceTimersByTimeAsync(5 * IDLE_POLL_MS)
+    expect(watch.recheck()).toBe(false)
+    expect(restartNow).not.toHaveBeenCalled()
+    question.stands = false
+    await vi.advanceTimersByTimeAsync(IDLE_POLL_MS)
+    expect(restartNow).toHaveBeenCalledTimes(1)
+    stop()
+  })
+
+  it('names itself as the hold only while nothing works', () => {
+    const { world, disk, watch, stop } = setUp({ tried: true })
+    expect(watch.held()).toBe('the Canvas of demo could not be saved: the disk is full')
+    world.state('s1', 'busy')
+    expect(watch.held()).toBeNull()
+    world.state('s1', 'idle')
+    disk.failed = false
+    expect(watch.held()).toBeNull()
+    stop()
+  })
+})

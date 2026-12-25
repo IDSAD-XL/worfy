@@ -114,8 +114,14 @@ export const projectsSelect = invokeChannel('projects.select', projectId, projec
  */
 export const projectsPause = invokeChannel('projects.pause', z.object({ id: z.string().min(1), paused: z.boolean() }), projectsStateSchema, 'project', 'write')
 
-/** Removes the Project from the list; its data folder stays. */
-export const projectsRemove = invokeChannel('projects.remove', projectId, projectsStateSchema, 'project', 'write')
+/** How projects.remove begins its refusal while the Project's Canvas cannot be written; the reason follows (worfy-polish ticket 464). */
+export const CANVAS_NOT_SAVED = 'The Canvas of the Project could not be saved: '
+
+/**
+ * Removes the Project from the list; its data folder stays. While its Canvas cannot be written it is refused
+ * (CANVAS_NOT_SAVED), unless the person agreed to lose what is not saved (`loseCanvas`).
+ */
+export const projectsRemove = invokeChannel('projects.remove', projectId.extend({ loseCanvas: z.boolean().optional() }), projectsStateSchema, 'project', 'write')
 
 // "Remove project…" (worfy-polish ticket 79, src/main/projects/remove.ts): the Project leaves this
 // Machine's Harness too — its Profile, its gate registry entries, the agents' marks and its qmd
@@ -160,14 +166,15 @@ export const projectsRemovalPreview = invokeChannel('projects.removal.preview', 
 /**
  * Removes the Project from the Harness of this Machine, then from the list. A refusal of the Harness
  * leaves the Project in the list, with the script's words; `workflowFolder` names the default Workflow
- * folder when it holds the project's own files, so the dialog can show it in Finder.
+ * folder when it holds the project's own files, so the dialog can show it in Finder. `canvasNotSaved`: refused, with
+ * nothing removed, because the Project's Canvas could not be written; `loseCanvas` removes it all the same.
  */
 export const projectsRemoveProject = invokeChannel(
   'projects.removeProject',
-  z.object({ id: z.string().min(1), confirmed: removalConfirmedSchema }),
+  z.object({ id: z.string().min(1), confirmed: removalConfirmedSchema, loseCanvas: z.boolean().optional() }),
   z.discriminatedUnion('status', [
     z.object({ status: z.literal('removed'), state: projectsStateSchema, notes: z.array(z.string()) }),
-    z.object({ status: z.literal('refused'), reason: z.string().min(1), workflowFolder: z.string().nullable() }),
+    z.object({ status: z.literal('refused'), reason: z.string().min(1), workflowFolder: z.string().nullable(), canvasNotSaved: z.literal(true).optional() }),
   ]),
   'local',
 )

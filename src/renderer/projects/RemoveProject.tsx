@@ -2,7 +2,9 @@
 // takes from the Harness of this Machine and what stays, then removes. Main does the removal
 // (`projects.removeProject`, src/main/projects/remove.ts, through `project-connect --remove`); the
 // dialog only reads the preview, asks, and shows the answer. "Remove from list" stays a choice here
-// too: the Project leaves worfy's list only, as the menu row of that name does.
+// too: the Project leaves worfy's list only, as the menu row of that name does. While the Project's
+// Canvas cannot be written, main refuses, and the dialog offers to remove it and lose the changes
+// (worfy-polish ticket 464).
 //
 // A modal window of the kit (theme/kit/Dialog.tsx, worfy-ui-kit ticket 05): its focus trap, its Esc
 // and its backdrop. While the removal runs, neither Esc nor the backdrop closes it.
@@ -10,6 +12,7 @@ import { useEffect, useId, useState, type CSSProperties, type ReactNode } from '
 import type { ProjectsState, ProjectView, RemovalPreview } from '../../shared/ipc/projects'
 import { invoke, readableReason } from '../ipc'
 import { Dialog } from '../theme/kit/Dialog'
+import { CANVAS_LOSS, REMOVE_AND_LOSE } from './RemoveUnsaved'
 
 const styles = {
   dialog: {
@@ -34,6 +37,7 @@ const styles = {
   list: { margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 2, overflowWrap: 'anywhere' },
   muted: { margin: 0, color: 'var(--text-secondary)', fontSize: 'var(--text-12)' },
   error: { margin: 0, color: 'var(--blocked-text)', overflowWrap: 'anywhere' },
+  loss: { margin: 0, overflowWrap: 'anywhere' },
   footer: { display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-2)', padding: 'var(--space-3) var(--space-4)', borderTop: '1px solid var(--border)', flexWrap: 'wrap' },
 } satisfies Record<string, CSSProperties>
 
@@ -89,8 +93,8 @@ export function RemoveProject({ project, onCancel, onRemoveFromList, onRemoved }
   const titleId = useId()
   const [phase, setPhase] = useState<Phase>({ kind: 'reading' })
   const [busy, setBusy] = useState(false)
-  /** The refusal of the last try, and the Workflow folder it names when that folder holds the tickets. */
-  const [refusal, setRefusal] = useState<{ reason: string; workflowFolder: string | null } | null>(null)
+  /** The refusal of the last try, the Workflow folder it names when that folder holds the tickets, and whether it is about the Canvas. */
+  const [refusal, setRefusal] = useState<{ reason: string; workflowFolder: string | null; canvasNotSaved?: true } | null>(null)
 
   useEffect(() => {
     let live = true
@@ -106,14 +110,14 @@ export function RemoveProject({ project, onCancel, onRemoveFromList, onRemoved }
   const preview = phase.kind === 'shown' ? phase.preview : null
   const ready = preview?.status === 'ready' ? preview : null
 
-  const remove = async (): Promise<void> => {
+  const remove = async (loseCanvas = false): Promise<void> => {
     if (ready === null) return
     setBusy(true)
     setRefusal(null)
-    const result = await invoke('projects.removeProject', { id: project.id, confirmed: { profile: ready.profile, folderMissing: ready.folderMissing, paths: ready.paths } })
+    const result = await invoke('projects.removeProject', { id: project.id, confirmed: { profile: ready.profile, folderMissing: ready.folderMissing, paths: ready.paths }, ...(loseCanvas ? { loseCanvas } : {}) })
     setBusy(false)
     if (!result.ok) return setRefusal({ reason: readableReason(result.error), workflowFolder: null })
-    if (result.value.status === 'refused') return setRefusal({ reason: result.value.reason, workflowFolder: result.value.workflowFolder })
+    if (result.value.status === 'refused') return setRefusal(result.value)
     onRemoved(result.value.state, result.value.notes)
   }
 
@@ -187,6 +191,11 @@ export function RemoveProject({ project, onCancel, onRemoveFromList, onRemoved }
             {refusal.reason}
           </p>
         ) : null}
+        {refusal?.canvasNotSaved ? (
+          <p style={styles.loss} data-testid="remove-project-loss">
+            {CANVAS_LOSS}
+          </p>
+        ) : null}
       </div>
       <div style={styles.footer}>
         {heldFolder !== null ? (
@@ -200,6 +209,11 @@ export function RemoveProject({ project, onCancel, onRemoveFromList, onRemoved }
         <button type="button" className="w-action" disabled={busy} data-testid="remove-project-list-only" onClick={onRemoveFromList}>
           Remove from list
         </button>
+        {refusal?.canvasNotSaved ? (
+          <button type="button" className="w-action" disabled={busy} data-testid="remove-project-lose" onClick={() => void remove(true)}>
+            {REMOVE_AND_LOSE}
+          </button>
+        ) : null}
         <button
           type="button"
           className="w-action w-action--primary"
@@ -207,7 +221,7 @@ export function RemoveProject({ project, onCancel, onRemoveFromList, onRemoved }
           data-testid="remove-project-confirm"
           onClick={() => void remove()}
         >
-          {busy ? 'Removing…' : 'Remove project'}
+          {busy ? 'Removing…' : refusal?.canvasNotSaved ? 'Try again' : 'Remove project'}
         </button>
       </div>
     </Dialog>

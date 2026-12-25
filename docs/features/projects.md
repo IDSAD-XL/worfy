@@ -318,8 +318,22 @@ Project joins the list there without changing that Machine's active Project, and
 The link waits 30 seconds for an answer. A longer draft or write goes on there, and the dialog waits for its end; Stop
 ends the draft. When the connection is lost the dialog says so: "Try again" takes the same draft, Connect asks how the
 write ended, and a new one starts only when worfy was started again there. A worfy there too old to be asked is named.
-In a window of the Linked machine itself the dialog does not outlive a cut of the link longer than 10 seconds: that window
-loads again without it. A draft then runs to its end over there unseen, and a write may have added the Project all the same.
+
+A window of the Linked machine itself loads again after a cut of the link longer than 10 seconds, and the dialog comes back
+in it at its step. The same happens after any other load of a window, such as View ▸ Reload on this Machine or "Reload
+window" after an error:
+
+- The folder, the mode, the Workflow folder, the accounts and the edits of the Review form are as they were. When gh gives
+  no answer, the form stands without an account until the next answer, which brings back the account the person picked and
+  the finish they chose for it.
+- A draft that was being written is waited for, and no second Session starts. When worfy was started again on that Machine,
+  the dialog says that the draft is gone, and "Try again" writes a new one. The last action of the Session is not shown
+  over a new link.
+- A Connect under way is asked for its end first. When the Project was added meanwhile, the dialog says so and opens it.
+  When nothing was written, it says that, and Connect writes the form.
+
+This is kept for that one window and the Machine it shows, until the dialog is closed or the Project is added. The steps
+before the dialog, choosing the Machine, the accounts and the folder, start from the beginning.
 
 ### How it works
 
@@ -622,12 +636,22 @@ holds worfy up. Removing the Project from the list does not end its pause.
   machine, or one shared read-only, shows the form without Save: a Profile is written only on its own machine.
 - "Process gate queue" is there only when the Project's role in the cross-machine Gate queue is `serve`. It sends the template
   to the Orchestrator of the Project.
-- "Remove from list" acts at once, without a question. The Project leaves the list. If it was the active one, the first of
+- "Remove from list" acts at once, without a question, unless the Project's [Canvas](canvas.md) has changes that cannot be
+  written to the disk (the next item). The Project leaves the list. If it was the active one, the first of
   the rest becomes active, or none. Its data folder stays, so a Project added again finds its settings there. Its Orchestrator closes, and
   so do the shells of its [Terminals](terminal.md). Its other Sessions stay open and are masked on by the settings it had
   last ([Masking](masking.md)). The repository and the Harness Profile are not touched, so the Project's
   paths stay in the gate registry: connecting the same folder again, alone or as one repository of a folder above several,
   is refused with "already in the gate registry".
+- While the Canvas cannot be written, "Remove from list" and "Remove project…" are refused with the reason, and the Project
+  stays in the list. "Remove project…" asks for the write before anything closes and again right before
+  `project-connect --remove`. A dialog, or the one of "Remove project…", then offers "Remove and lose the changes" and names
+  the loss: everything changed on the Canvas since the last save. The Project added again opens with the Canvas as it was
+  last saved. The dialog of "Remove project…" has "Try again" too. A change made while `project-connect` runs, which cannot be
+  written either, leaves the Project in the list without its Profile, and "Remove from list" takes it out.
+- When worfy cannot write its list of Projects either, as on a disk that refuses every file, no removal goes through, not even
+  with the loss of the Canvas. The refusal gives the reason without a path, and the Project and its Canvas stay as they
+  are. "Remove project…" finds this out last, so the reason says that the Harness removed the Profile already.
 - "Remove project…" is there only on the rows of this Machine. It also takes the Project out of this Machine's Harness, so
   its folders can be connected again. A dialog asks first. It lists what goes: the Profile and its folder, the gate registry
   entries with their paths, the agents' marks in `runs/<profile>/`, the qmd collections the Profile names (one that another
@@ -752,7 +776,8 @@ it is refused.
   `src/renderer/projects/ProjectAccount.tsx`: the account step of "Add project" and the field of Project settings.
 - `src/main/projects/remove.ts`: "Remove project…", its preview, the checks before it and the order of its steps;
   `src/main/projects/missing-folder.ts`: the Profile of a folder that is not there, by its path in the gate registry;
-  `src/renderer/projects/RemoveProject.tsx`: its dialog.
+  `src/renderer/projects/RemoveProject.tsx`: its dialog; `src/renderer/projects/RemoveUnsaved.tsx`: the question of
+  "Remove from list" while the Canvas cannot be written.
 - `src/main/agent/app-orchestrators.ts`: follows `onChange` and the holds, and closes the Orchestrator of a removed Project.
 - `src/renderer/projects/useProjects.ts`: the renderer's copy, `openProject` as the one way to open a Project, `groupProjects`
   for the Machines, and `useReadOnly`.
@@ -837,7 +862,8 @@ of the Profile, or `Status` without one; the old `Статус` is read as well.
 Without ADRs the section says "No ADRs in docs/adr/". A file added or removed changes the list without a reload.
 
 **The ADR panel.** A click on a row opens the ADR over the Canvas on the right, at most 680 pixels wide, with the number, the
-title and the status in its header. Esc or Close closes it. An Esc pressed in the message field of the chat beside it closes
+title and the status in its header. Esc or Close closes it, but not the Esc that closes a menu or a list. An Esc pressed
+in the message field of the chat beside it closes
 the panel alone; the next one interrupts the turn. A change of the file shows in the open panel, an ADR that is gone
 hides it until the file is back, and another Project does not show it. "Go to" of the Command palette lists every ADR by title and finds it by
 number too (`12`, `0012`, `adr 0012`). With the sidebar hidden, such a request waits until the sidebar is shown and is carried

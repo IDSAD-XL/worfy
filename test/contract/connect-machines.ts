@@ -1,7 +1,7 @@
 // The two Machines of connect-over-link.test.tsx (worfy-polish ticket 435), linked over a real connection of the link
 // bench. alpha's window connects a folder of beta. beta runs the real `projects` handlers, ProjectConnector and Project
 // store over a real git repository; the claude request of the draft and bin/project-connect are stand-ins that wait for
-// the test. The link waits LINK_WAIT_MS instead of its 30 seconds for the draft and the write; the limit is not touched.
+// the test; the Harness knows the folder once a write of its Profile ended. The link waits LINK_WAIT_MS instead of its 30 seconds for the draft and the write; the limit is not touched.
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
@@ -14,6 +14,7 @@ import type { HandlerModule, InvokeHandler } from '../../src/main/ipc/index'
 import { LinkConnection } from '../../src/main/link/connection'
 import { RemoteCalls } from '../../src/main/link/remote-calls'
 import type { ConnectDeps } from '../../src/main/projects/connect'
+import type { LinkedState } from '../../src/shared/ipc/linked'
 import type { ProfileDraft } from '../../src/shared/ipc/projects'
 import { ms } from '../time-scale'
 import { LinkBench } from './link-bench'
@@ -60,18 +61,23 @@ export async function connectMachines(options: { older?: boolean; /** The channe
   /** The writes that wait in beta's bin/project-connect, how many there were, and the folders put into its list. */
   const waiting: (() => void)[] = []
   const beta = { harnessAsked: 0, writes: 0, added: [] as string[] }
+  /** What each write was given, and whether one ended: only then does the Harness know the folder. */
+  const given: ProfileDraft[] = []
+  let written = false
   let releaseHarness: () => void = () => undefined
   let harnessHeld = Promise.resolve()
   const out = (value: unknown) => ({ code: 0, stdout: JSON.stringify(value), stderr: '' })
   const standIns = (app: ConnectDeps): ConnectDeps => ({
     ...app,
     gh: () => Promise.reject(new Error('no gh')),
-    profile: () => Promise.resolve({ code: 0, stdout: JSON.stringify(draft.profile), stderr: '' }),
+    profile: () => Promise.resolve({ code: written ? 0 : 3, stdout: written ? JSON.stringify(draft.profile) : '', stderr: '' }),
     gateRegistries: () => Promise.resolve([]),
-    connect: async (args: readonly string[]) => {
+    connect: async (args: readonly string[], stdin: string) => {
       if (args.length > 0) return out(args[0] === '--facts' ? { repos: [] } : { ok: true, issues: [] })
       beta.writes++
+      given.push(JSON.parse(stdin) as ProfileDraft)
       await new Promise<void>((resolve) => waiting.push(resolve))
+      written = true
       return out({ ok: true, qmd: { status: 'ok' } })
     },
     harness: async () => {
@@ -116,12 +122,13 @@ export async function connectMachines(options: { older?: boolean; /** The channe
   vi.doMock('../../src/main/harness/script-env', () => ({ harnessScriptEnv: () => Promise.resolve(process.env) }))
   vi.doMock('../../src/main/projects/review-offer', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../src/main/projects/review-offer')>()), offerTeamReviewer: () => Promise.resolve(false) }))
 
-  /** worfy starts on beta: its modules are fresh. Otherwise only its link does. */
-  let fresh = true
+  /** worfy starts on beta: its modules are fresh. Otherwise only its link does, whatever a window of alpha loads again. */
+  let handlers: HandlerModule | undefined
   const load = async (): Promise<HandlerModule> => {
-    if (fresh) vi.resetModules()
-    fresh = false
-    const handlers = (await import('../../src/main/ipc/projects')).default
+    if (handlers === undefined) {
+      vi.resetModules()
+      handlers = (await import('../../src/main/ipc/projects')).default
+    }
     return options.older === true ? older(handlers) : handlers
   }
 
@@ -147,6 +154,10 @@ export async function connectMachines(options: { older?: boolean; /** The channe
     root,
     sessions,
     beta,
+    given,
+    /** What alpha's main knows of beta, and its change. */
+    linked: (): LinkedState['machines'] => calls.machines(),
+    onLinked: (listener: () => void): void => void calls.on('changed', listener),
     /** beta's Harness answers only once releaseHarness is called. */
     holdHarness: (): void => {
       harnessHeld = new Promise((resolve) => (releaseHarness = resolve))
@@ -161,7 +172,7 @@ export async function connectMachines(options: { older?: boolean; /** The channe
     },
     /** The link is back: with the same worfy on beta, or one that `started` again. */
     restoreLink: async (started = false): Promise<void> => {
-      fresh = started
+      if (started) handlers = undefined
       await bench.restart(b)
       onBeta = new RemoteCalls(b.service)
       await shared()
@@ -170,6 +181,7 @@ export async function connectMachines(options: { older?: boolean; /** The channe
       releaseHarness()
       for (const session of sessions) if (session.state === 'running') session.finish()
       waiting.splice(0).forEach((release) => release())
+      calls.removeAllListeners()
       onBeta.removeAllListeners()
       await bench.close()
       for (const path of ['../../src/main/projects/connect', '../../src/main/harness/script-env', '../../src/main/projects/review-offer']) vi.doUnmock(path)

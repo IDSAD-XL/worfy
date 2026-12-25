@@ -155,31 +155,98 @@ function trouble(copy, matches) {
 }
 
 // --- who else reads the folder ---------------------------------------------------------------
-/** The collections of qmd's index.yml: { name, path, update, updateLine: the number of that line, from 0 }. Throws on a line it does not understand: a collection there may read the copy. */
+// `name:` with what follows it: a name in quotes without escapes, or a plain one, which is no list item, anchor, tag,
+// bracket or `---`.
+const KEY = /^(?!---\s)("[^"\\]*"|'(?:[^']|'')*'|(?:[^\s"'#&*!|>%@`{}[\],?:-]|[?:-](?=\S))(?:(?!\s#).)*?)\s*:(?:\s+(.*))?$/
+/**
+ * Reads index.yml, a YAML file, by its lines, without a YAML parser: the one reader of whoever writes the file or asks who
+ * reads a folder. The line numbers are from 0, -1 for none.
+ *   lines               the lines of the text;
+ *   start, end, empty   the `collections:` line, the first line after its block, whether it is `collections: {}`;
+ *   collections         [{ name, path, pathLine, update, updateLine }]; a path or an update that is not one plain or
+ *                       quoted value on one line is null, and its line is there;
+ *   inline              the `collections:` line when it holds any other value;
+ *   unread              the first line that may be anything, a collection too: nothing may be written then;
+ *   kept                the first line that begins a text which takes in the blank lines behind it, or the end of the file: a
+ *                       block added there may change it, and nothing may be written then either;
+ *   opaque              the first line where a collection is plain to see and its path or update is not.
+ */
+function readCollections(text) {
+    const lines = text.split("\n")
+    const read = { lines, collections: [], start: -1, end: -1, empty: false, inline: -1, unread: -1, kept: -1, opaque: -1 }
+    const mark = (what, n) => {
+        if (read[what] < 0) read[what] = n
+    }
+    let top = null // the key at the start of a line that this line is under
+    let marker = -1 // the line `---` before everything
+    let current = null
+    let value = null // the field of the line before, which a deeper line goes on with
+    for (const [n, raw] of lines.entries()) {
+        const line = raw.replace(/\r$/, "")
+        if (line.includes("\r")) mark("unread", n) // a line end of its own in YAML
+        if (/^[ \t]*(?:#|$)/.test(line)) continue // not \s, which takes in a byte order mark
+        const indent = /^ */.exec(line)[0].length
+        const [, key, rest = ""] = KEY.exec(line.slice(indent)) || []
+        const alone = /^(?:#|$)/.test(rest) // nothing on the line behind the name
+        if (indent === 0) {
+            if (read.start >= 0) mark("end", n)
+            current = null
+            if (top === null && marker < 0 && /^---\s*(?:#.*)?$/.test(line)) marker = n
+            else if (key !== undefined) {
+                top = q.unquote(key)
+                if (top !== "collections") continue
+                if (read.start >= 0) mark("unread", n)
+                read.start = n
+                read.empty = /^\{\s*\}\s*$/.test(rest)
+                if (!alone && !read.empty) read.inline = n
+            } else if (top === null || top === "collections" || !/^-\s/.test(line)) mark("unread", n)
+            continue
+        }
+        if (top === null) mark("unread", n)
+        if (top !== "collections") continue
+        const block = /\s[|>]([+\d]*)\s*(?:\s#.*)?$/.exec(line)
+        if (block && (block[1].includes("+") || !text.endsWith("\n"))) mark("kept", n)
+        if (indent === 2 && key !== undefined) {
+            current = { name: q.unquote(key), path: null, pathLine: -1, update: null, updateLine: -1, indent: alone ? 0 : -1 }
+            read.collections.push(current)
+            value = null
+            if (!alone) mark("opaque", n)
+            continue
+        }
+        if (current === null || indent <= 2) {
+            current = null
+            mark("unread", n)
+            continue
+        }
+        if (current.indent === 0) current.indent = indent // of its fields
+        if (current.indent !== 4) mark("opaque", n)
+        else if (indent > 4) {
+            if (value === null) continue
+            current[value] = null
+            mark("opaque", n)
+        } else {
+            // A value in whole quotes, or a plain one without a comment.
+            const field = /^ {4}(path|update):\s+(("|').*\3|(?!.*\s#)[^\s"'>|&*!].*?)\s*$/.exec(line)
+            value = field && field[1]
+            if (field) Object.assign(current, { [field[1]]: q.unquote(field[2]), [`${field[1]}Line`]: n })
+            else if (key === undefined ? !/^ {4}-\s/.test(line) : ["path", "update"].includes(q.unquote(key))) {
+                mark("opaque", n)
+                if (key !== undefined) current[`${q.unquote(key)}Line`] = n
+            }
+        }
+    }
+    if (read.start < 0) mark("unread", marker) // the block would come before it, in a document of its own
+    else mark("end", lines.length)
+    return read
+}
+/** The collections of qmd's index.yml, as readCollections gives them. Throws on a line that is not understood: a collection there may read the copy. */
 function indexCollections() {
     const file = q.indexYml()
     if (!fs.existsSync(file)) return []
-    const found = []
-    let inside = false
-    let value = false // the line before is a path: or an update:, and a deeper line would go on with it
-    for (const [n, line] of fs.readFileSync(file, "utf8").split(/\r?\n/).entries()) {
-        const notUnderstood = () => new Error(`line ${n + 1} of ${file} is not in the form qmd writes, so who reads the folder is not known`)
-        if (/^\s*(?:#|$)/.test(line)) continue
-        if (/^\S/.test(line)) {
-            inside = /^collections:/.test(line)
-            if (inside && !/^collections:\s*(?:\{\s*\}\s*)?$/.test(line)) throw notUnderstood()
-            continue
-        }
-        if (!inside) continue
-        const key = /^ {2}([^ #][^:]*):\s*$/.exec(line)
-        // A value in whole quotes, or a plain one without a comment.
-        const field = /^ {4}(path|update):\s+(("|').*\3|(?!.*\s#)[^\s"'>|&*!].*?)\s*$/.exec(line)
-        if (key) found.push({ name: q.unquote(key[1]), path: "", update: "" })
-        else if (found.length === 0 || !/^ {4}/.test(line) || (value && /^ {5}/.test(line)) || (!field && /^ {4}["']?(?:path|update)\b/.test(line))) throw notUnderstood()
-        else if (field) Object.assign(found[found.length - 1], { [field[1]]: q.unquote(field[2]) }, field[1] === "update" ? { updateLine: n } : {})
-        value = field !== null
-    }
-    return found
+    const { collections, inline, unread, opaque } = readCollections(fs.readFileSync(file, "utf8"))
+    const bad = [inline, unread, opaque].filter((n) => n >= 0)
+    if (bad.length > 0) throw new Error(`line ${Math.min(...bad) + 1} of ${file} is not in the form qmd writes`)
+    return collections.map((c) => ({ ...c, path: c.path ?? "", update: c.update ?? "" }))
 }
 const thrown = (error) => {
     throw error
@@ -224,7 +291,13 @@ function otherReaders(name, copy, own) {
     const readers = []
     const others = readProfiles().filter((each) => each.name !== name)
     for (const other of others) if (within(other.copy, copy)) readers.push(`the project ${other.name}`)
-    for (const c of indexCollections()) {
+    let collections
+    try {
+        collections = indexCollections()
+    } catch (error) {
+        throw new Error(`${error.message}, so who reads the folder is not known`, { cause: error })
+    }
+    for (const c of collections) {
         if (!c.path || !within(c.path.replace(/^~(?=[\\/]|$)/, q.home()), copy)) continue
         const by = others.filter((other) => other.collections.includes(c.name)).map((other) => other.name)
         if (by.length > 0) readers.push(`the project ${by.join(", ")} (collection ${c.name})`)
@@ -400,4 +473,4 @@ function passOver(say) {
     return { QMD_CONFIG_DIR: folder, QMD_INDEX_YML: index }
 }
 
-module.exports = { copyOf, keepFolders, missingFolders, otherReaders, ownCopy, passOver, putClone, realOf, sameRepository, within, withoutUser }
+module.exports = { copyOf, keepFolders, missingFolders, otherReaders, ownCopy, passOver, putClone, readCollections, realOf, sameRepository, within, withoutUser }

@@ -113,9 +113,11 @@ Project is not in this Machine's list.
 - **The calls are synchronous.** The files are small, a window position has to be saved inside a `close` handler, and two
   synchronous read-modify-write cycles cannot interleave in one process.
 - **The Layout and the camera wait for a quiet moment.** They are written 250 ms after the last change, the Layout at
-  most 1 second after the first unsaved one, and both at once when the app quits. A Restore from the Trash, ⌘Z of a
-  deletion included, does not wait: `layout.json` is written first, and only then the entry leaves `trash`. When it cannot
-  be written, the Restore is refused with "The Canvas could not be saved, so nothing was changed" and the reason, and the
+  most 1 second after the first unsaved one, and both at once when the app quits. A write that fails is tried again by
+  itself after 5 seconds, then after pauses that double up to 10 minutes, and with every further change. A failed write of
+  the Layout is also said in a toast ([Canvas](canvas.md)); one of the camera only goes to the log. A Restore from the
+  Trash, ⌘Z of a deletion included, does not wait: `layout.json` is written first, and only then the entry leaves `trash`.
+  When it cannot be written, the Restore is refused with "The Canvas could not be saved, so nothing was changed" and the reason, and the
   entry stays. After a crash in between, the Node is on the Canvas or its entry can be restored, with its Card or image. When
   the crash left the entry of a Card or an image already restored, the next Restore says so and deletes that entry.
 - **A removal does not follow a link.** A link at the path or anywhere below is removed as the link it is, and what it
@@ -139,8 +141,11 @@ entry that cannot be removed does not stop the walk: the others go, and the firs
 Another process, such as an antivirus or the indexer, can hold a file for a moment. So a removal waits up to 5 times, 100
 ms each, half a second at most for the whole removal. A move into the trash and back, of a Card's folder, its data or an
 image, waits in the same steps when it meets `EBUSY`, `EPERM` or `EACCES`, and so does the write of `layout.json` by a
-Restore. Any other rename of a state file, such as the atomic
-write, is one call. On macOS the move of the trash is one call too.
+Restore, by the first save that meets a busy file, and before the Project leaves the list. While the file stays busy,
+the later tries are one call each. When the app quits, the write of each `layout.json` waits too, 1 second at most for all
+Projects together, and so does the write before a quit or a restart asks whether changes may be lost ([Canvas](canvas.md)), with a
+second of its own. Any other rename of a state file, such as the atomic write, is one call. On macOS the move of the
+trash is one call too.
 
 ### Implementation
 

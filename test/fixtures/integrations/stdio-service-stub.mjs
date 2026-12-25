@@ -5,10 +5,12 @@
 // should, and the first folder of its PATH. `slow` answers after `ms` milliseconds with the process id, so a test
 // tells whether the same process answered. With STUB_SPAWN_LOG set, each start appends its process id to that file —
 // a test counts the processes worfy started — and each `slow` call `slow <pid>`. With STUB_INIT_DELAY_MS set, it
-// answers `initialize` that much later: a connection that is still opening. For the quit of worfy (worfy-polish ticket
+// answers `initialize` that much later, with `initialized <pid>` in the log: a connection that is still opening. For the quit of worfy (worfy-polish ticket
 // 440): with STUB_STUBBORN set, it goes on after its stdin closed and after SIGTERM, as a server that holds a browser or a port does,
 // and with STUB_CHILD set, it starts a process of its own, whose id goes to the log as `child <pid>`. Both end by
-// themselves after a minute, so a failed test leaves nothing behind. It prints no secret.
+// themselves after a minute, so a failed test leaves nothing behind. For a connection that fails (ticket 470): with
+// STUB_REFUSE_INIT set, `initialize` is answered with an error, and `whoami` with `fail: true` with one that reads as a
+// failed connection. It prints no secret.
 import { spawn } from 'node:child_process'
 import { appendFileSync } from 'node:fs'
 import { delimiter } from 'node:path'
@@ -40,13 +42,18 @@ const TOOLS = [
 ]
 
 const reply = (id, result) => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', id, result })}\n`)
+const refuse = (id, message) => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', id, error: { code: -32000, message } })}\n`)
 const text = (value) => ({ content: [{ type: 'text', text: value }] })
 
 const answer = (message) => {
   switch (message.method) {
     case 'initialize':
+      if (process.env.STUB_REFUSE_INIT) return refuse(message.id, 'not today')
       if (process.env.STUB_INIT_DELAY_MS) {
-        setTimeout(() => reply(message.id, { protocolVersion: '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: `stdio-stub-${dataset}`, version: '1.0.0' } }), Number(process.env.STUB_INIT_DELAY_MS))
+        setTimeout(() => {
+          if (process.env.STUB_SPAWN_LOG) appendFileSync(process.env.STUB_SPAWN_LOG, `initialized ${process.pid}\n`)
+          reply(message.id, { protocolVersion: '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: `stdio-stub-${dataset}`, version: '1.0.0' } })
+        }, Number(process.env.STUB_INIT_DELAY_MS))
         return undefined
       }
       return reply(message.id, { protocolVersion: '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: `stdio-stub-${dataset}`, version: '1.0.0' } })
@@ -58,6 +65,7 @@ const answer = (message) => {
         setTimeout(() => reply(message.id, text(`slow done pid=${process.pid}`)), Number(message.params.arguments?.ms ?? 0))
         return undefined
       }
+      if (message.params?.arguments?.fail === true) return refuse(message.id, 'the service is away')
       return reply(message.id, text(`dataset ${dataset}; keyInArgs=${keyInArgs}; args=${process.argv.length - 2}; firstPath=${(process.env.PATH ?? '').split(delimiter)[0]}; pid=${process.pid}`))
     default:
       return reply(message.id, {})

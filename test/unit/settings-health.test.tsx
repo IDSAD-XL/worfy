@@ -348,6 +348,29 @@ describe('Settings → Health: the order, the level and Fix (worfy-auth-check ti
     expect(unknown.querySelector('.w-chip')?.classList.contains('w-chip--blocked')).toBe(false)
   })
 
+  it('a reason that says "Couldn\'t check" itself is not told it twice; a row without a reason says "no answer" (worfy-polish 466)', async () => {
+    const unknown = (id: Check['id'], detail: string): Check => ({ id, group: 'Command-line tools', title: id, status: 'unknown', severity: 'non-critical', detail, hint: '', command: null, actions: [] })
+    handlers['firstRun.checks'] = () => ({ ok: true, value: { checkedAt: '2026-12-25T00:00:00.000Z', checks: [unknown('gh', "Couldn't check: gh did not answer within 15 s"), unknown('jq', '')] } })
+    renderApp()
+    const health = await openHealth()
+    expect(rowsOf(health).map((each) => readRow(each).detail)).toEqual(["Couldn't check: gh did not answer within 15 s", "Couldn't check: no answer"])
+  })
+
+  // worfy-polish 473.
+  it('says «Couldn\'t check:» once when main sent the reason with those words, and nothing of it on a row still being checked', async () => {
+    const sent = report()
+    sent.checks = [
+      check('gh-auth', 'GitHub', 'GitHub accounts', { status: 'unknown', severity: 'non-critical', detail: "Couldn't check: gh did not answer within 15 s" }),
+      check('harness-claude', 'Harness', 'Harness on Claude Code', { status: 'unknown', severity: 'non-critical', running: true, detail: '2.1.322 (worfy) · running the checks…' }),
+    ]
+    handlers['firstRun.checks'] = () => ({ ok: true, value: sent })
+    renderApp()
+    const health = await openHealth()
+    expect(readRow(rowOf(health, 'gh-auth'))).toMatchObject({ chip: 'Unknown', detail: "Couldn't check: gh did not answer within 15 s" })
+    expect(readRow(rowOf(health, 'harness-claude'))).toMatchObject({ chip: 'Checking…', detail: '2.1.322 (worfy) · running the checks…' })
+    expect(summaryOf(health)).toBe('1 not checked · 1 being checked')
+  })
+
   it('Fix is the button of a fixable row only: its safe button, named by what it does; the other buttons keep their labels', async () => {
     renderApp()
     const health = await openHealth()

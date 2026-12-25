@@ -5,7 +5,7 @@
 // placeholder; and the preview is the text exactly as the driver gets it, the model's line included, written nowhere.
 // The keys are put together when the test runs: scripts/check-personal.mjs would see a whole one in the file.
 import { describe, expect, it, vi } from 'vitest'
-import { MaskingUnreadable, MODEL_LINE, SessionMasker, type SessionMasking } from '../../src/main/agent/session/masking'
+import { HistoryMasker, MaskingUnreadable, MODEL_LINE, SessionMasker, type SessionMasking } from '../../src/main/agent/session/masking'
 import type { MaskingSettings } from '../../src/shared/masking/engine'
 import { PlaceholderTable } from '../../src/shared/masking/placeholders'
 
@@ -73,6 +73,17 @@ describe('a paste into the input field', () => {
     const b = bench({ level: 'secrets' })
     b.masker.paste(`key ${KEY}`, 'vendor-1')
     expect(b.tables.get('vendor-1')?.valueOf('‹API_KEY_1›')).toBe(KEY)
+  })
+
+  it('notes what stands after a password as its rest: a Linked machine reads the same text elsewhere (worfy-polish ticket 459)', () => {
+    const b = bench({ level: 'secrets' })
+    const password = ['Tr0uKq', 'N9wXe2'].join('')
+    const line = `DB_PASSWORD=${password}|production`
+    const pasted = 'DB_PASSWORD=‹PASSWORD_1›‹PASSWORD_2›'
+    expect(b.masker.paste(line, 'vendor-1')).toBe(pasted)
+    const history = new HistoryMasker(b.deps.store, { vendor: 'claude', id: 'vendor-1' }, CWD, { level: 'secrets' })
+    expect(history.text('the job |production is up')).toBe('the job |production is up')
+    expect(history.text(line)).toBe(pasted)
   })
 })
 

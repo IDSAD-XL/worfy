@@ -283,10 +283,28 @@ describe('what the records say', () => {
     expect(digest).not.toContain('Long ago')
   })
 
+  it('a run that went in another Project than its Schedule has now is told of without its reason (worfy-polish ticket 465)', async () => {
+    const w = await world()
+    w.schedules.push({ id: 'sch', projectId: MOBILE.id, name: 'Nightly audit' } as SummaryWorld['schedules'][number])
+    w.runs.push({ id: 'r', projectId: SHOP.id, plannedAt: NIGHT - HOUR, kind: 'scheduled', startedAt: NIGHT - HOUR, endedAt: NIGHT - HOUR / 2, outcome: { kind: 'needs-you', reason: 'Two findings' } } as SummaryWorld['runs'][number])
+    w.scheduleChanged()
+    const { records, digest } = await asked(w)
+    expect(records).toContainEqual(expect.objectContaining({ kind: 'schedule', project: MOBILE.name, name: 'Nightly audit', state: 'last run: needs the person' }))
+    expect(digest).not.toContain('Two findings')
+  })
+
   it('a Run after a passing 429 of the API waits for no reset of the Limits (worfy-polish ticket 419)', async () => {
     const w = await world()
     w.autopilot({ projectId: SHOP.id, epic: 'cart', wave: 2, status: 'waiting', waitingFor: 'limits', rateLimited: true })
     expect((await asked(w)).records).toContainEqual(expect.objectContaining({ kind: 'autopilot run', state: 'waits for a try again after an API error' }))
+  })
+
+  it('a missed run of a Schedule is «computer asleep», as the window says it, on every system (worfy-polish ticket 473)', async () => {
+    const w = await world()
+    w.schedules.push({ id: 'sch', projectId: MOBILE.id, name: 'Nightly audit' } as SummaryWorld['schedules'][number])
+    w.runs.push({ id: 'r', plannedAt: NIGHT - HOUR, kind: 'scheduled', startedAt: null, endedAt: null, outcome: { kind: 'missed', reason: 'Mac asleep', count: 2 } } as SummaryWorld['runs'][number])
+    w.scheduleChanged()
+    expect((await asked(w)).records).toContainEqual(expect.objectContaining({ kind: 'schedule', name: 'Nightly audit', state: 'last run: missed', reason: 'computer asleep' }))
   })
 
   it('what a Session asks is told once, by its own record', async () => {

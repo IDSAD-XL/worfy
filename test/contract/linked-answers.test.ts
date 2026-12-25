@@ -312,7 +312,7 @@ describe('the runs of a Schedule', () => {
     calls = await callsOf(
       schedulesHandlers({
         store: () => store as unknown as ScheduleStore,
-        projects: () => [{ id: PROJECT, path: repo }],
+        projects: () => [{ id: PROJECT, path: repo }, { id: 'other-1', path: '/other' }],
         sessions: () => stand.sessions,
         machineName: () => undefined,
         runNow: async () => undefined,
@@ -342,6 +342,16 @@ describe('the runs of a Schedule', () => {
       null,
     ])
     expect(await outcomes(calls.here)).toEqual(runs.map((each) => each.outcome))
+  })
+
+  it('a run without a Session is masked by the Project it went in, not by the one its Schedule has now (worfy-polish ticket 465)', async () => {
+    stand.byCwd.set('/other', { level: 'secrets', ownWords: ['osprey'] })
+    const failed = run({ kind: 'error', reason: 'no branch Osprey' }, null)
+    runs = [{ ...failed, projectId: 'other-1' }]
+    expect(await outcomes(calls.there)).toEqual([{ kind: 'error', reason: 'no branch ‹WORD_1›' }])
+    expect(await calls.there('schedules.list', undefined)).toMatchObject({ schedules: [{ lastRun: { outcome: { reason: 'no branch ‹WORD_1›' } } }] })
+    runs = [failed]
+    expect(await outcomes(calls.there)).toEqual([{ kind: 'error', reason: 'no branch Osprey' }])
   })
 
   it('how a run that still closes ended is not sent: it goes there, masked, once it is the outcome (worfy-polish ticket 396)', async () => {

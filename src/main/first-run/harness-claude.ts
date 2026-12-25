@@ -198,7 +198,7 @@ export class HarnessClaudeCheck {
     const key = keyOf(claude.version, version)
     const known = again || this.running.has(key) ? undefined : this.known(key)
     if (known !== undefined) return show(rowOf(copy, label, known, extra))
-    show(make(copy, 'unknown', `${label} · running the checks…`, 'The contract set of the Harness runs on this Claude Code; it takes a few seconds', [], `${TITLE} ${label}: running`))
+    show({ ...make(copy, 'unknown', `${label} · running the checks…`, 'The contract set of the Harness runs on this Claude Code; it takes a few seconds', [], `${TITLE} ${label}: running`), running: true })
     try {
       show(rowOf(copy, label, await this.entry(claude, { dir, version }, copy, again), extra))
     } catch (error) {

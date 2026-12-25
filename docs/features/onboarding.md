@@ -23,8 +23,9 @@ this Machine, in any way.
 
 "worfy version" and the Harness plugin row of a Harness behind this build never count here: they fail, but their signal
 at the start is a toast, not this dialog. Nor do a row of a Project, a row a feature's failure made, or a row checked over
-the network: First run is for setting the Machine up. The rows checked over the network are not even in the report the
-start decides by; they are added after it, and the start does not wait for the network.
+the network: First run is for setting the Machine up. The rows checked over the network are added after the start decides:
+the start does not wait for the network. It decides by the rows the dialog would show: a row checked again while the checks of
+the start ran, such as the Harness installed meanwhile, counts by its newer answer.
 
 New and existing are defined under [Getting started](#getting-started).
 
@@ -50,8 +51,9 @@ from the welcome page, and the offer stays at the top of the Assistant's section
 **The checks.** Each row has a chip (OK, Warning, Failed, Unknown, or Running… while its action runs), what was found, a line
 of what to do, and sometimes a command with "Copy" or an action button. A row not in OK names its level beside its name:
 "Critical" or "Non-critical". A row that could not be checked says "Couldn't check: <reason>" in place of what was found,
-and its chip is grey, not the colour of a failure. A chip at the top sums up the result: "Everything is ready" or
-"2 failed · 1 warning · 1 not checked". While a check runs there is no such chip: the "Check again" button says
+and its chip is grey, not the colour of a failure. A row whose check still runs has the chip "Checking…" and no such
+words. A chip at the top sums up the result: "Everything is ready" or
+"2 failed · 1 warning · 1 not checked · 1 being checked". While a check runs there is no such chip: the "Check again" button says
 "Checking…" with a spinner instead.
 
 **The order.** The rows that matter most come first, in First run and in Settings → Health alike: critical rows not in OK,
@@ -66,7 +68,7 @@ as "Fix", in the primary colour; its tooltip says what it does ("Use alice"). Th
 |---|---|---|---|
 | Claude Code | Sign-in | The account of a Claude Code process, within 60 s | Failed when not signed in, with `claude` to run and then /login, and when there is no answer. With two Claude Code accounts or more the title ends with the first account's label, and the row is critical only while a Project of the list uses that account |
 | Claude Code, Codex | Sign-in · `<label>` | One row per [Vendor account](vendors.md) added after the first: the sign-in read in its folder | Failed when not signed in, with "Sign in…", which opens the account's sign-in Terminal. A Claude Code account's row is critical only while a Project of the list uses it; a Codex account's row is never critical |
-| Codex | MCP sign-ins · `<label>` | With two Codex accounts or more, whether each Codex folder keeps its MCP sign-ins in a file (`mcp_oauth_credentials_store = "file"` in its `config.toml`) | Warning, non-critical, when it does not: the accounts then share them in the system keychain. "Fix" asks first, then writes that line into that folder's `config.toml`; one that is a link stays a link and the file it leads to is written, with its permissions kept |
+| Codex | MCP sign-ins · `<label>` | With two Codex accounts or more, whether each Codex folder keeps its MCP sign-ins in a file (`mcp_oauth_credentials_store = "file"` in its `config.toml`) | Warning, non-critical, when it does not: the accounts then share them in the system keychain. "Fix" asks first, then writes that line into that folder's `config.toml`; one that is a link stays a link and the file it leads to is written, with its permissions kept. When the top level of the file cannot be read (a string or an array without an end) or sets the key twice, nothing is written, and the error names the line to correct by hand |
 | Claude Code | Claude Code in the terminal | `claude --version` against the version this build carries | Warning when missing, older or unreadable, with `claude update` unless it is missing. Sessions in worfy run their own copy either way |
 | Command-line tools | git, gh, jq | `--version` | Failed, with `brew install <tool>`; `unknown`, with nothing to install, when it gave no answer within 15 s |
 | Command-line tools | git identity | `user.name` and `user.email`, asked outside any repository | Warning, with the two `git config --global` commands |
@@ -99,7 +101,7 @@ attempt failed: …", until the next attempt or until the check itself passes.
 - "Install…" on the qmd row runs `npm install -g` for qmd in the login shell. The models are a separate step. When npm ends
   well and qmd is neither on the PATH nor in the global folder of npm, the action fails and names that folder.
 - "Download…" and "Skip…" answer the question of the models. "Set up…" runs the collections script for each Project that lacks
-  them. The install has 10 minutes and the download 2 hours: at the limit worfy ends the command with everything it started,
+  them. The install has 10 minutes, the download 2 hours and the script 30 minutes for each Project: at the limit worfy ends the command with everything it started,
   and the row says which limit passed. Quitting worfy asks them to end: a program that ignores SIGTERM may outlive it, and so may
   one on Windows when `taskkill` does not start in time. After the limit or a quit the models already downloaded stay, and the
   next "Download…" takes a model cut off in the middle from its start, up to 1.2 GiB.

@@ -1,6 +1,12 @@
 // The one coordinator of worfy's quit (worfy-continuity ticket 04, the spec's grace on quit and on Update). A quit,
 // "Restart now" of Update and a shutdown of the system all go through it, in steps:
 //
+// 0. The question (worfy-polish ticket 472): a quit by a person, and "Restart now" and the roll back before their helper
+//    starts (mayLeave), write every Canvas first. When one cannot be written, the window «Quitting worfy» names its
+//    Project and the reason and asks; Cancel keeps worfy as it is, with nothing departed. A quit is the stronger one: it
+//    takes the place of the question of a restart, which is not made then, and no restart takes the place of a quit's.
+//    "Restart when idle" and the restart at a Wave boundary never ask: they wait until the Canvas is saved and no
+//    question stands (src/main/update/idle.ts). A shutdown does not ask either, and ends a question that stands.
 // 1. Departing (depart): the registry sends nothing more — a message waits in its Session's queue, and the end
 //    of a turn sends nothing from it — while the turns under way run on (SessionRegistry.depart). Every Autopilot
 //    Run gets the cycle's `suspend`: it starts no Wave, and its waits (the Limits, a retry, the budget, the Start
@@ -34,7 +40,7 @@ import type { AgentEvent } from '../shared/agent/events'
 import type { LiveSession } from '../shared/agent/live-sessions'
 import { unknownSideEffects } from '../shared/agent/unknown-side-effects'
 import type { SuspendCause } from '../shared/autopilot/journal'
-import { QUIT_GRACE_CALLS_MAX, type QuitGraceView } from '../shared/ipc/quit-grace'
+import { QUIT_GRACE_CALLS_MAX, type QuitGraceView, type QuitQuestion } from '../shared/ipc/quit-grace'
 import type { SessionInfo } from './agent/session/types'
 import { modifiedAtOf, readLinesOf, subagentsBeside, type HeldTicketsDeps } from './autopilot/held-tickets'
 import { ClaudeHomeRegistry } from './claude-home/registry'
@@ -200,6 +206,8 @@ export interface QuitGraceDeps extends QuitSteps {
   calls: Pick<OpenCalls, 'open' | 'observe'>
   /** The calls of their Subagents without a result (subagentOpenCalls); none unless given. */
   subagentCalls?(): Promise<OpenCall[]>
+  /** Writes every Canvas now and answers those it could not, whose last changes a quit loses; none unless given. */
+  unsaved?(): QuitQuestion['canvases']
   /** Shows the window «Quitting worfy» in every window; null closes it. */
   show(view: QuitGraceView): void
   /** The coordinator lets the quit go: the app quits again (app.quit()), and beforeQuit no longer holds it. */
@@ -223,6 +231,10 @@ export class QuitGrace {
   /** Ends the grace's wait at once; null while none runs. */
   private endWait: (() => void) | null = null
   private viewValue: QuitGraceView = null
+  /** The question that waits for the person; null while none does. */
+  private question: { action: QuitQuestion['action']; settle: (lose: boolean) => void } | null = null
+  /** The person agreed to the loss, and the quit comes again. */
+  private lossAgreed = false
   /** Settles once the coordinator has let the quit go. */
   private released: Promise<void> | null = null
   private readonly clock: QuitClock
@@ -238,12 +250,64 @@ export class QuitGrace {
 
   /**
    * The app's `before-quit`, registered first: a quit the coordinator has not let go is held (preventDefault)
-   * and led through the steps, as a quit by a person (`quit`). Once let go, the quit passes.
+   * and led through the steps, as a quit by a person (`quit`), after the question when a Canvas is not saved. Once let
+   * go, the quit passes.
    */
   beforeQuit(event: { preventDefault(): void }): void {
     if (this.stage === 'released') return
     event.preventDefault()
-    void this.leave('quit')
+    if (this.released !== null) return
+    // Asked already: shown again, as its window may be closed or behind another one.
+    if (this.question?.action === 'quit') return this.setView(this.viewValue)
+    // The person was asked about a restart and quits instead: the restart is not made, and the quit asks for itself.
+    this.answer(false)
+    const asked = this.lossAgreed ? null : this.ask('quit')
+    if (asked === null) return void this.leave('quit')
+    void asked.then((lose) => {
+      if (!lose || this.released !== null) return
+      this.lossAgreed = true
+      // As a new quit: the other listeners of `before-quit` stood back while the question was asked.
+      this.deps.quit()
+    })
+  }
+
+  /** Whether the question about a Canvas that is not saved waits for the person: worfy does not quit yet. */
+  get asking(): boolean {
+    return this.question !== null
+  }
+
+  /**
+   * Whether "Restart now" of an Update, or its roll back, may go on: true when every Canvas is saved, else the person's
+   * answer. No while a quit is under way or asks its own question: it does not turn into a restart.
+   */
+  mayLeave(action: 'restart' | 'rollback'): Promise<boolean> {
+    if (this.released !== null || this.question !== null) return Promise.resolve(false)
+    return this.ask(action) ?? Promise.resolve(true)
+  }
+
+  /** The person's answer to the question; nothing without one. */
+  answer(lose: boolean): void {
+    const { question } = this
+    if (question === null) return
+    this.question = null
+    this.setView(null)
+    question.settle(lose)
+  }
+
+  /** Asks about the Canvases that cannot be written, while no question stands; null when there is none. */
+  private ask(action: QuitQuestion['action']): Promise<boolean> | null {
+    let canvases: QuitQuestion['canvases'] = []
+    try {
+      canvases = this.deps.unsaved?.() ?? []
+    } catch (error) {
+      console.error('[quit] could not tell whether every Canvas is saved', error)
+    }
+    if (canvases.length === 0) return null
+    let settle: (lose: boolean) => void = () => undefined
+    const answer = new Promise<boolean>((done) => (settle = done))
+    this.question = { action, settle }
+    this.setView({ stage: 'asking', action, canvases })
+    return answer
   }
 
   /**
@@ -252,6 +316,8 @@ export class QuitGrace {
    */
   leave(cause: SuspendCause): Promise<void> {
     if (this.released !== null) return this.released
+    // A shutdown came before the person's answer; no restart does (mayLeave, src/main/update/idle.ts).
+    this.answer(false)
     this.cause = cause
     this.released = this.steps()
     return this.released
@@ -285,7 +351,7 @@ export class QuitGrace {
     if (!this.shutdownNow) await this.grace()
     if (!this.shutdownNow) {
       this.stage = 'halting'
-      if (this.viewValue !== null) this.setView({ ...this.viewValue, stage: 'stopping', leftMs: 0 })
+      if (this.viewValue?.stage === 'waiting') this.setView({ ...this.viewValue, stage: 'stopping', leftMs: 0 })
       try {
         await this.deps.halt()
       } catch (error) {

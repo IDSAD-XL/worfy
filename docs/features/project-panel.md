@@ -105,7 +105,7 @@ waits. The Asks, in the order of the list:
 | Resume | A Session in error | The error and a field: your message continues the conversation | That Session |
 | Resume | A Session a restart cut off | Why worfy did not continue it, Continue | That Session |
 | Resume | A Ticket a run left to you over unknown side effects | The calls without a result, "Checked, include" | Autopilot, which takes the Ticket back |
-| Resume | A Schedule paused after three failed runs | Its last error, Resume | The Schedules view |
+| Resume | A Schedule paused after three failed runs | Its last error (none of a run that went in another Project), Resume | The Schedules view |
 | Question, Action or Answer | A Ticket of the group Waits for you | Its question whole with its options, or its one step, or — an old Ticket — its `Blocked reason:`; Details, Open Ticket | The Orchestrator, in your words |
 | Answer | A Product Session that ended its turn and waits | Its topic and the first lines of its last message | That Session, which the line opens |
 | Review | The pull requests of Needs my review, Needs my answer and Needs a fix | One Ask for all of them, "N PRs need you" | The Pull requests view |

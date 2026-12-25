@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { changeUpdateState, readUpdateState } from '../../src/main/update/state'
-import { epicInWork, WAVE_BOUNDARY_LIMIT_MS, WaveBoundary, waveBriefOf, type WaveBoundaryProject } from '../../src/main/update/wave-boundary'
+import { epicInWork, WAVE_BOUNDARY_LIMIT_MS, WaveBoundary, waveBriefOf, type WaveBoundaryOptions, type WaveBoundaryProject } from '../../src/main/update/wave-boundary'
 import type { RestartAnswer } from '../../src/shared/ipc/update'
 import { DEFAULT_APP_SETTINGS, defaultAppSettings, installAtWaveBoundaryOf } from '../../src/shared/settings/app-settings'
 import { removeTestTree } from '../remove'
@@ -35,7 +35,7 @@ function ready(sha = SHA, version = '0.6.0+bbbbbbb'): void {
 }
 
 /** The wait over stand-ins: `on` is the setting; `sent` and `restarts` what the Orchestrators and the restart got. */
-function harness(on: { value: boolean }, options: { pending?: () => boolean; send?: (projectId: string) => void } = {}) {
+function harness(on: { value: boolean }, options: { pending?: () => boolean; send?: (projectId: string) => void } & Pick<WaveBoundaryOptions, 'quiet' | 'held' | 'tell'> = {}) {
   const sent: { projectId: string; text: string }[] = []
   const restarts: string[] = []
   const timers: { ms: number; run: () => void; cancelled: boolean }[] = []
@@ -49,6 +49,9 @@ function harness(on: { value: boolean }, options: { pending?: () => boolean; sen
       return Promise.resolve()
     },
     ...(options.pending === undefined ? {} : { pending: options.pending }),
+    ...(options.quiet === undefined ? {} : { quiet: options.quiet }),
+    ...(options.held === undefined ? {} : { held: options.held }),
+    ...(options.tell === undefined ? {} : { tell: options.tell }),
     restart: (when): Promise<RestartAnswer> => {
       restarts.push(when)
       return Promise.resolve(when === 'cancel' ? { outcome: 'cancelled' } : { outcome: 'waiting' })
@@ -165,6 +168,20 @@ describe('the wait and its end (review round 1)', () => {
     told('2026-11-29T02:30:00.000Z', { lastRestart: { ok: false, action: 'install', version: '0.5.9+ccccccc', reason: 'disk full' } })
     await boundary.check()
     expect(restarts).toEqual(['idle'])
+  })
+
+  it.each([
+    ['a Canvas that is not saved alone held the restart: the end names it, not the Wave', 'the Canvas of demo could not be saved: the disk is full', { expired: true, failed: true }],
+    ['work held it: the end names the Wave', null, { expired: true }],
+  ])('%s (worfy-polish ticket 472)', async (_, held, end) => {
+    const told: string[] = []
+    const { boundary, timers } = harness({ value: true }, { quiet: () => false, held: () => held, tell: (reason) => told.push(reason) })
+    ready()
+    await boundary.check()
+    timers[0]?.run()
+    expect(readUpdateState(stateFile).waveBoundary).toEqual(expect.objectContaining(end))
+    expect(readUpdateState(stateFile).waveBoundary?.failed).toBe(held === null ? undefined : true)
+    expect(told).toEqual(held === null ? [] : [held])
   })
 
   it('told more than 3 h ago: the wait is expired at once, with no "Restart when idle"', async () => {

@@ -281,8 +281,8 @@ describe('the pane of an item', () => {
     const PAGE = 'https://github.com/example/shop'
     const ROOT = PROJECTS.projects[0]!.path
     /** `repo`: the `Repo:` line; `own`: the name in the Profile of the repository the root is, among `repos`. */
-    const shown = async (repo: string, repos: string[], own: string | null = null, header: object = {}) => {
-      await view(FULL, {
+    const shown = async (repo: string, repos: string[], own: string | null = null, header: object = {}, rows: AcceptanceState = FULL) => {
+      await view(rows, {
         'checks.repos': () => ({ ok: true, value: { mode: 'full', repos: repos.map((name) => ({ name, path: name === own ? ROOT : `/projects/clones/${name}` })) } }),
         'workflow.open': (input) => ({ ok: true, value: { root: (input as { root: string }).root, epics: [], tickets: [{ ...MODEL_TICKETS[0], repo, pr: 40, ...header }], error: null, branchErrors: [], repoUrl: PAGE } }),
       })
@@ -316,6 +316,18 @@ describe('the pane of an item', () => {
       expect(screen.queryByTestId('acceptance-open-pr')).toBeNull()
     })
 
+    // worfy-polish 473: `PR: #40` does not say which of them it is of.
+    it('of several repositories and a bare `PR:` line: no link to the PR of the root with that number', async () => {
+      await shown('shop', ['shop', 'lib'], 'shop', { repos: ['shop', 'lib'] })
+      expect(screen.queryByTestId('acceptance-open-pr')).toBeNull()
+      expect(screen.getByTestId('acceptance-open-ticket')).toBeTruthy()
+    })
+
+    it('of several repositories and `PR: shop#40`: the PR of the root', async () => {
+      await shown('shop', ['shop', 'lib'], 'shop', { repos: ['shop', 'lib'], prs: [{ repo: 'shop', number: 40 }] })
+      expect(await opened()).toEqual([{ url: `${PAGE}/pull/40` }])
+    })
+
     it('in a Project of one repository `PR: lib#40`: no link to its own PR 40', async () => {
       await shown('lib', ['shop-2'], 'shop-2', { prs: [{ repo: 'lib', number: 40 }] })
       expect(screen.queryByTestId('acceptance-open-pr')).toBeNull()
@@ -324,6 +336,51 @@ describe('the pane of an item', () => {
     it('in a Project of one repository: its PR, whatever the `Repo:` line calls it', async () => {
       await shown('storefront', ['shop-2'], 'shop-2')
       expect(await opened()).toEqual([{ url: `${PAGE}/pull/40` }])
+    })
+
+    // worfy-polish 471: the lines a person decides Pass by.
+    describe('its Evidence', () => {
+      const SHA = 'abcdef1'.repeat(5)
+      const line = { kind: 'review', verdict: 'pass', ref: 'PR #12', platform: '-', copy: '-', sha: SHA, scrub: null, line: 13 } as const
+      const rows = queue({ ready: [item(3, 2, 'Add an item to the cart', { ticket: ticket(3, { pr: 40 }), item: evidenceItem(2, 'Add an item to the cart', { evidence: [line] }) })] })
+      const links = () => within(within(pane()).getByTestId('evidence-matrix')).queryAllByRole('link').map((link) => attrOf(link, 'href'))
+
+      it('of another repository, or of several: text, not the PR 12 of the root', async () => {
+        await shown('lib', ['shop', 'lib'], 'shop', {}, rows)
+        expect(links()).toEqual([])
+        expect(attrOf(within(pane()).getByText('PR #12'), 'title')).toBe('PR #12 of repository lib')
+        cleanup()
+        vi.resetModules()
+        await shown('shop', ['shop', 'lib'], 'shop', { repos: ['shop', 'lib'] }, rows)
+        expect(links()).toEqual([])
+      })
+
+      it('of a Ticket the model does not hold: text in a Project over several repositories, a link in a Project of one', async () => {
+        const none = (repos: string[]): Answers => ({
+          'checks.repos': () => ({ ok: true, value: { mode: 'full', repos: repos.map((name) => ({ name, path: name === 'shop' ? ROOT : `/projects/clones/${name}` })) } }),
+          'workflow.open': (input) => ({ ok: true, value: { root: (input as { root: string }).root, epics: [], tickets: [], error: null, branchErrors: [], repoUrl: PAGE } }),
+        })
+        await view(rows, none(['shop', 'lib']))
+        await waitFor(() => expect(main.calls.some((call) => call.channel === 'workflow.open')).toBe(true))
+        await waitFor(() => expect(textOf(pane())).toContain('Your words go into the repository'))
+        await act(async () => new Promise((resolve) => setTimeout(resolve, 0)))
+        expect(links()).toEqual([])
+        expect(screen.queryByTestId('acceptance-open-pr')).toBeNull()
+        cleanup()
+        vi.resetModules()
+        await view(rows, none(['shop']))
+        await waitFor(() => expect(links()).toEqual([`${PAGE}/commit/${SHA}`, `${PAGE}/pull/12`]))
+        expect(screen.getByTestId('acceptance-open-pr')).toBeTruthy()
+      })
+
+      it("of the root's own repository, or in a Project of one: the page of the root", async () => {
+        await shown('shop-2', ['shop-2', 'lib'], 'shop-2', {}, rows)
+        expect(links()).toEqual([`${PAGE}/commit/${SHA}`, `${PAGE}/pull/12`])
+        cleanup()
+        vi.resetModules()
+        await shown('storefront', ['shop-2'], 'shop-2', {}, rows)
+        expect(links()).toEqual([`${PAGE}/commit/${SHA}`, `${PAGE}/pull/12`])
+      })
     })
   })
 

@@ -12,6 +12,7 @@ import { z } from 'zod'
 import { historyMaskers, MODEL_LINE, SessionMasker } from '../../src/main/agent/session/masking'
 import { FileSecretStore } from '../../src/main/link/secrets'
 import { maskText, type MaskingSettings } from '../../src/shared/masking/engine'
+import { PlaceholderTable } from '../../src/shared/masking/placeholders'
 import { MaskingStore, maskingFile, sessionHistoryLeft, type MaskedSession } from '../../src/main/masking/store'
 import { readProjectSettings, writeProjectSettings } from '../../src/main/projects/settings'
 import { defaultProjectSettings } from '../../src/shared/projects/action-templates'
@@ -70,6 +71,28 @@ describe('the table of a Session', () => {
     expect(maskText(`again ${EMAIL.toUpperCase()}, now ${OTHER_EMAIL}`, { level: 'secretsContacts' }, again).text).toBe('again ‹EMAIL_1›, now ‹EMAIL_3›')
     expect(again.valueOf('‹EMAIL_2›')).toBeUndefined()
     expect(new MaskingStore(maskingFile(data)).table(CODEX_SESSION).valueOf('‹EMAIL_1›')).toBeUndefined()
+  })
+
+  it('says after a restart which values only followed another one, and reads a table saved before as one of whole values (worfy-polish ticket 459)', () => {
+    const password = ['Tr0uKq', 'N9wXe2'].join('')
+    const settings = { level: 'secrets' } as const
+    const store = new MaskingStore(maskingFile(root))
+    const table = store.table(CLAUDE_SESSION)
+    maskText(`DB_PASSWORD=${password}|production`, settings, table)
+    store.saveTable(CLAUDE_SESSION, table)
+    const read = (from: MaskingStore): string => historyMaskers({ settings: () => settings, store: from }, '/projects/demo')(CLAUDE_SESSION).text(`the job |production is up; ${password}|production`)
+    const again = new MaskingStore(maskingFile(root))
+    expect(again.table(CLAUDE_SESSION).snapshot()).toEqual(table.snapshot())
+    expect(read(again)).toBe('the job |production is up; ‹PASSWORD_1›‹PASSWORD_2›')
+
+    const word = again.table(CLAUDE_SESSION)
+    maskText('DB_PASS=kestrel\nX_KEY=kestrel', settings, word)
+    again.saveTable(CLAUDE_SESSION, word)
+    expect(new MaskingStore(maskingFile(root)).table(CLAUDE_SESSION).snapshot().sought).toEqual(['‹PASSWORD_3›'])
+
+    const { values, foreign } = table.snapshot()
+    again.saveTable(CLAUDE_SESSION, PlaceholderTable.restore({ values, foreign }))
+    expect(read(new MaskingStore(maskingFile(root)))).toBe('the job ‹PASSWORD_2› is up; ‹PASSWORD_1›‹PASSWORD_2›')
   })
 
   it('of one Session is apart from the table of another, and a Session with no table gets an empty one', () => {
@@ -248,6 +271,24 @@ describe('the table a Session takes over from the last one of its Node (worfy-po
     again.started('first')
     expect(store.table({ vendor: 'claude', id: 'first' }).snapshot().values).toEqual({ '‹EMAIL_1›': EMAIL, '‹EMAIL_2›': CLARA, '‹EMAIL_3›': CLARA })
     expect(again.paste(`${CLARA} ${EMAIL} ${OTHER_EMAIL}`, 'first')).toBe('‹EMAIL_2› ‹EMAIL_1› ‹EMAIL_4›')
+  })
+
+  it('takes over what only followed another value as that, unless one of the two tables has it by itself or means another value (worfy-polish ticket 459)', () => {
+    const [first, other] = [['Tr0uKq', 'N9wXe2'].join(''), ['q7Wb', 'Zp4s'].join('')]
+    const of = (...texts: string[]): PlaceholderTable => {
+      const table = new PlaceholderTable()
+      for (const text of texts) maskText(text, { level: 'secrets' }, table)
+      return table
+    }
+    const line = `DB_PASSWORD=${first}|production`
+    const rests = (own: PlaceholderTable, taken: PlaceholderTable) => (own.takeOver(taken.snapshot()), own.snapshot().rests)
+    expect(rests(of(), of(line))).toEqual({ '‹PASSWORD_2›': ['‹PASSWORD_1›'] })
+    expect(rests(of(line), of(line, `DB_PASSWORD=${other}|production`))).toEqual({ '‹PASSWORD_2›': ['‹PASSWORD_1›', '‹PASSWORD_3›'] })
+    const alone = of(line)
+    alone.placeholderFor('PASSWORD', '|production')
+    expect(rests(of(line), alone)).toBeUndefined()
+    // ‹PASSWORD_1› is another password here: nothing tells what the rest followed.
+    expect(rests(of(`DB_PASSWORD=${other}`), of(line))).toBeUndefined()
   })
 
   it('holds the foreign placeholders too: no value takes their number', () => {

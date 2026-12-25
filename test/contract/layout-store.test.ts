@@ -5,7 +5,7 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
@@ -14,6 +14,8 @@ import type { LayoutChange, LayoutStore } from '../../src/main/layout/store'
 import { freePlace, freeShift } from '../../src/shared/layout/free-place'
 import { APP_URL, INDEX_HTML } from '../app-url'
 import { removeTestTree, saveLayoutNow } from '../remove'
+import { findScriptNode } from '../script-node'
+import { assertTemporaryStableCopy } from '../update-stub'
 
 const PROJECT = 'demo-0a1b2c3d'
 
@@ -36,6 +38,12 @@ vi.mock('electron', () => ({
 
 // The trash's handlers (worfy-link ticket 07) ask which Node runs a Session; none does here.
 vi.mock('../../src/main/agent/app-node-sessions', () => ({ sharedNodeSessions: () => ({ list: () => [] }) }))
+
+// The real move, wrapped so a test can give it the platform and the renames of Windows.
+vi.mock('../../src/main/storage/move', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/main/storage/move')>()
+  return { ...real, moveWhenFree: vi.fn(real.moveWhenFree) }
+})
 
 type Listener = (event: IpcMainInvokeEvent, input: unknown) => unknown
 
@@ -805,6 +813,438 @@ function crowded(layout: Layout): string[] {
   return pairs
 }
 const card = (id: string, x: number, y: number) => ({ op: 'create', node: { id, kind: 'card', x, y, w: 300, h: 200, data: { title: id } } }) as LayoutOpInput
+
+// worfy-polish ticket 464: an operation counts before layout.json is written, so a write that fails is said and tried again.
+describe('layout store: a Layout that cannot be written', () => {
+  const OTHER = 'other-0e1f2a3b'
+  const WHERE = join('home', 'user', 'data')
+  /** An error of the file system as Node gives it: its text names the file. */
+  const refusal = (code: string) => Object.assign(new Error(`${code}: refused, open '${join(WHERE, 'layout.json')}'`), { code })
+  let logged: MockInstance<typeof console.error>
+
+  beforeEach(() => {
+    logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  })
+  afterEach(() => logged.mockRestore())
+
+  /** A store whose writes of the Projects in `full` fail with ENOSPC; `told` is what it says of its saving. */
+  async function storeOverFull(full: Set<string>) {
+    const { LayoutStore } = await import('../../src/main/layout/store')
+    const started = Date.now()
+    const tries: { at: number; projectId: string }[] = []
+    const written = new Map<string, Layout>()
+    const told: unknown[] = []
+    const local = new LayoutStore((id) => join(dataDir, id), {
+      write: (file, layout) => {
+        const projectId = file.includes(OTHER) ? OTHER : PROJECT
+        tries.push({ at: Date.now() - started, projectId })
+        if (full.has(projectId)) throw refusal('ENOSPC')
+        written.set(projectId, layout)
+      },
+    })
+    local.onSaving((saving) => told.push(saving))
+    return { local, tries, written, told }
+  }
+
+  it('the write is tried again by itself after a growing pause, and the store says the failure once and the save once', async () => {
+    vi.useFakeTimers()
+    const { LAYOUT_SAVE_DELAY_MS } = await import('../../src/main/layout/store')
+    const { SAVE_RETRY_MS } = await import('../../src/main/layout/save-retry')
+    const full = new Set([PROJECT])
+    const { local, tries, written, told } = await storeOverFull(full)
+    local.apply(PROJECT, note('n1'))
+    vi.advanceTimersByTime(LAYOUT_SAVE_DELAY_MS)
+    expect(told).toEqual([{ projectId: PROJECT, state: 'failed', reason: 'the disk is full' }])
+
+    // Nobody touches the Canvas: 5 s, then 10 s, then 20 s.
+    vi.advanceTimersByTime(7 * SAVE_RETRY_MS)
+    expect(tries.map(({ at }) => at)).toEqual([0, 1, 3, 7].map((pauses) => LAYOUT_SAVE_DELAY_MS + pauses * SAVE_RETRY_MS))
+    expect(told).toHaveLength(1)
+
+    full.clear()
+    vi.advanceTimersByTime(8 * SAVE_RETRY_MS)
+    expect(nodeOf(written.get(PROJECT)!, 'n1')).toBeDefined()
+    expect(told).toEqual([{ projectId: PROJECT, state: 'failed', reason: 'the disk is full' }, { projectId: PROJECT, state: 'saved' }])
+    // Written: no further try.
+    const count = tries.length
+    vi.advanceTimersByTime(100 * SAVE_RETRY_MS)
+    expect(tries).toHaveLength(count)
+  })
+
+  it('the pause stops growing at its longest, and an edit in between neither moves the next try nor says the failure again', async () => {
+    vi.useFakeTimers()
+    const { LAYOUT_SAVE_DELAY_MS } = await import('../../src/main/layout/store')
+    const { SAVE_RETRY_MS, SAVE_RETRY_MAX_MS } = await import('../../src/main/layout/save-retry')
+    const { local, tries, told } = await storeOverFull(new Set([PROJECT]))
+    local.apply(PROJECT, note('n1'))
+    vi.advanceTimersByTime(LAYOUT_SAVE_DELAY_MS)
+    for (let n = 0; n < 3; n++) {
+      local.apply(PROJECT, { op: 'move', id: 'n1', x: 1000 * n, y: 0 })
+      vi.advanceTimersByTime(1000)
+    }
+    vi.advanceTimersByTime(SAVE_RETRY_MS - 3000)
+    // The first write, one per edit, and the try 5 s after the first.
+    expect(tries.map(({ at }) => at - LAYOUT_SAVE_DELAY_MS)).toEqual([0, 250, 1250, 2250, SAVE_RETRY_MS])
+    expect(told).toHaveLength(1)
+
+    vi.advanceTimersByTime(6 * SAVE_RETRY_MAX_MS)
+    const last = tries.slice(-2).map(({ at }) => at)
+    expect(last[1]! - last[0]!).toBe(SAVE_RETRY_MAX_MS)
+    local.forget(PROJECT)
+  })
+
+  it('after a save the next failure starts from the first pause again', async () => {
+    vi.useFakeTimers()
+    const { SAVE_RETRY_MS } = await import('../../src/main/layout/save-retry')
+    const full = new Set([PROJECT])
+    const { local, tries } = await storeOverFull(full)
+    local.apply(PROJECT, note('n1'))
+    local.flush(PROJECT)
+    vi.advanceTimersByTime(3 * SAVE_RETRY_MS)
+    full.clear()
+    local.flush(PROJECT)
+    full.add(PROJECT)
+    local.apply(PROJECT, { op: 'move', id: 'n1', x: 900, y: 0 })
+    local.flush(PROJECT)
+    const failedAt = tries.at(-1)!.at
+    vi.advanceTimersByTime(SAVE_RETRY_MS)
+    expect(tries.at(-1)!.at - failedAt).toBe(SAVE_RETRY_MS)
+    local.forget(PROJECT)
+  })
+
+  it('of two Projects only the one whose write fails is said and tried again', async () => {
+    vi.useFakeTimers()
+    const { LAYOUT_SAVE_DELAY_MS } = await import('../../src/main/layout/store')
+    const { SAVE_RETRY_MS } = await import('../../src/main/layout/save-retry')
+    const { local, tries, written, told } = await storeOverFull(new Set([OTHER]))
+    local.apply(PROJECT, note('n1'))
+    local.apply(OTHER, note('n2'))
+    vi.advanceTimersByTime(LAYOUT_SAVE_DELAY_MS + SAVE_RETRY_MS)
+    expect(written.has(PROJECT)).toBe(true)
+    expect(tries.map(({ projectId }) => projectId)).toEqual([PROJECT, OTHER, OTHER])
+    expect(told).toEqual([{ projectId: OTHER, state: 'failed', reason: 'the disk is full' }])
+    expect(local.unsaved()).toEqual([{ projectId: OTHER, reason: 'the disk is full' }])
+    local.forget(OTHER)
+    expect(told.at(-1)).toEqual({ projectId: OTHER, state: 'dropped' })
+    expect(vi.getTimerCount()).toBe(0)
+    expect(local.unsaved()).toEqual([])
+  })
+
+  it('another reason is said anew; a reason never holds the path of the file', async () => {
+    const { saveFailure } = await import('../../src/main/layout/save-retry')
+    const { LayoutStore } = await import('../../src/main/layout/store')
+    let code = 'ENOSPC'
+    const told: { state: string; reason?: string }[] = []
+    const local = new LayoutStore((id) => join(dataDir, id), {
+      write: () => {
+        throw refusal(code)
+      },
+    })
+    local.onSaving((saving) => told.push(saving))
+    local.apply(PROJECT, note('n1'))
+    local.flush(PROJECT)
+    local.flush(PROJECT)
+    code = 'EROFS'
+    local.flush(PROJECT)
+    local.forget(PROJECT)
+    expect(told.map(({ state, reason }) => reason ?? state)).toEqual(['the disk is full', 'the disk is read-only', 'dropped'])
+    for (const each of ['ENOSPC', 'EDQUOT', 'EROFS', 'EACCES', 'EPERM', 'EBUSY', 'EIO']) expect(saveFailure(refusal(each)), each).not.toContain(WHERE)
+    expect(saveFailure(new Error(`refusing to write ${WHERE}`))).toBe('worfy could not write its file')
+  })
+
+  it('a restore from the trash that writes the Layout first ends the failure too', async () => {
+    const full = new Set([PROJECT])
+    const { local, told } = await storeOverFull(full)
+    local.apply(PROJECT, note('n1'))
+    local.flush(PROJECT)
+    full.clear()
+    local.apply(PROJECT, note('n2'), null, { saveFirst: true })
+    expect(told.at(-1)).toEqual({ projectId: PROJECT, state: 'saved' })
+    expect(local.unsaved()).toEqual([])
+  })
+
+  // Windows: the target of the rename is held open by another program.
+  describe('a file busy on Windows', () => {
+    /** A store of this Machine as Windows: the rename of a Project in `busy` is refused as many times as it says; `waits` are the pauses. */
+    async function storeOnWindows(busy: Map<string, number>) {
+      const move = await import('../../src/main/storage/move')
+      const { LayoutStore } = await import('../../src/main/layout/store')
+      const waits: number[] = []
+      const written: string[] = []
+      const rename = (file: string): void => {
+        const left = busy.get(file) ?? 0
+        if (left > 0) {
+          busy.set(file, left - 1)
+          throw refusal('EPERM')
+        }
+        written.push(file)
+      }
+      const real = vi.mocked(move.moveWhenFree).getMockImplementation()!
+      vi.mocked(move.moveWhenFree).mockImplementation((from, to, options) => real(from, to, { ...options, platform: 'win32', rename }))
+      const local = new LayoutStore((id) => id, {
+        write: (file, _layout, moved) => (moved ?? rename)(file, file),
+        sleep: (ms) => waits.push(ms),
+      })
+      return { local, waits, written, move, putBack: () => vi.mocked(move.moveWhenFree).mockImplementation(real) }
+    }
+    const file = (projectId: string) => join(projectId, 'layout.json')
+
+    it('the quit waits until the file is free', async () => {
+      const busy = new Map([[file(PROJECT), 3]])
+      const { local, waits, written, move, putBack } = await storeOnWindows(busy)
+      try {
+        local.apply(PROJECT, note('n1'))
+        local.flushAll()
+        expect(waits).toEqual([move.MOVE_RETRY_MS, move.MOVE_RETRY_MS, move.MOVE_RETRY_MS])
+        expect(written).toEqual([file(PROJECT)])
+      } finally {
+        putBack()
+      }
+    })
+
+    it('the quit waits QUIT_WAIT_MS at most for all Projects together, and tries every one', async () => {
+      const { QUIT_WAIT_MS } = await import('../../src/main/layout/store')
+      const ids = ['a', 'b', 'c', 'd', 'e']
+      const busy = new Map(ids.map((id) => [file(id), Infinity]))
+      const { local, waits, written, putBack } = await storeOnWindows(busy)
+      try {
+        for (const id of [...ids, 'free']) local.apply(id, note('n1'))
+        local.flushAll()
+        expect(waits.reduce((sum, ms) => sum + ms, 0)).toBe(QUIT_WAIT_MS)
+        expect(written).toEqual([file('free')])
+      } finally {
+        for (const id of ids) local.forget(id)
+        putBack()
+      }
+    })
+
+    // The shells, the link and the Integrations each hold the quit and quit again: `will-quit` comes several times.
+    it('the limit holds for the whole quit: a flushAll that comes again waits only what is left, and still tries', async () => {
+      const { QUIT_WAIT_MS } = await import('../../src/main/layout/store')
+      const busy = new Map([[file(PROJECT), Infinity]])
+      const { local, waits, written, move, putBack } = await storeOnWindows(busy)
+      const waited = () => waits.reduce((sum, ms) => sum + ms, 0)
+      try {
+        local.apply(PROJECT, note('n1'))
+        local.flushAll()
+        expect(waited()).toBe(move.MOVE_RETRIES * move.MOVE_RETRY_MS)
+        expect(waited()).toBeLessThan(QUIT_WAIT_MS)
+        for (let n = 0; n < 3; n++) local.flushAll()
+        expect(waited()).toBe(QUIT_WAIT_MS)
+        busy.clear()
+        local.flushAll()
+        expect(written).toEqual([file(PROJECT)])
+      } finally {
+        local.forget(PROJECT)
+        putBack()
+      }
+    })
+
+    it('saveAll before a quit has waits of its own: Cancel leaves the quit after it its whole second (worfy-polish ticket 472)', async () => {
+      const { QUIT_WAIT_MS } = await import('../../src/main/layout/store')
+      const ids = ['a', 'b', 'c']
+      const busy = new Map(ids.map((id) => [file(id), Infinity]))
+      const { local, waits, putBack } = await storeOnWindows(busy)
+      const waited = () => waits.reduce((sum, ms) => sum + ms, 0)
+      try {
+        for (const id of ids) local.apply(id, note('n1'))
+        expect(local.saveAll().map(({ projectId }) => projectId)).toEqual(ids)
+        expect(waited()).toBe(QUIT_WAIT_MS)
+        local.flushAll()
+        expect(waited()).toBe(2 * QUIT_WAIT_MS)
+        busy.clear()
+        expect(local.saveAll()).toEqual([])
+      } finally {
+        putBack()
+      }
+    })
+
+    it('a save waits once for a file held for a moment, so nothing is said; while it lasts, the tries do not wait', async () => {
+      vi.useFakeTimers()
+      const { LAYOUT_SAVE_DELAY_MS } = await import('../../src/main/layout/store')
+      const { SAVE_RETRY_MS } = await import('../../src/main/layout/save-retry')
+      const busy = new Map([[file(PROJECT), 2]])
+      const { local, waits, move, putBack } = await storeOnWindows(busy)
+      const told: string[] = []
+      local.onSaving(({ state }) => told.push(state))
+      try {
+        local.apply(PROJECT, note('n1'))
+        vi.advanceTimersByTime(LAYOUT_SAVE_DELAY_MS)
+        expect(waits).toHaveLength(2)
+        expect(told).toEqual([])
+
+        busy.set(file(PROJECT), Infinity)
+        waits.length = 0
+        local.apply(PROJECT, { op: 'move', id: 'n1', x: 900, y: 0 })
+        vi.advanceTimersByTime(LAYOUT_SAVE_DELAY_MS + 3 * SAVE_RETRY_MS)
+        expect(told).toEqual(['failed'])
+        expect(waits).toHaveLength(move.MOVE_RETRIES)
+      } finally {
+        local.forget(PROJECT)
+        putBack()
+      }
+    })
+  })
+
+  describe('told to the windows', () => {
+    const savings = () => electron.sent.filter(({ channel }) => channel === `${IPC_CHANNEL_PREFIX}layout.saving`).map(({ payload }) => payload)
+    /** The write of layout.json cannot succeed: a folder with a file in it stands in its place. */
+    const block = (projectId: string = PROJECT) => {
+      removeTestTree(layoutFile(projectId))
+      mkdirSync(layoutFile(projectId))
+      writeFileSync(join(layoutFile(projectId), 'in-the-way'), '')
+    }
+
+    it('layout.saving names the Project and the reason, without a path; a window opened later asks; the save is told too', async () => {
+      await applied(note('n1'))
+      block()
+      vi.useFakeTimers()
+      const { SAVE_RETRY_MS } = await import('../../src/main/layout/save-retry')
+      store.flush(PROJECT)
+      expect(savings()).toEqual([{ projectId: PROJECT, state: 'failed', name: 'demo', reason: expect.any(String) }])
+      expect(JSON.stringify(savings())).not.toContain('layout.json')
+      expect(JSON.stringify(savings())).not.toContain('worfy-layout-')
+      expect(await call('layout.unsaved')).toEqual({ ok: true, value: [expect.objectContaining({ projectId: PROJECT, name: 'demo' })] })
+
+      removeTestTree(layoutFile())
+      vi.advanceTimersByTime(SAVE_RETRY_MS)
+      expect(nodeOf(onDisk(), 'n1')).toBeDefined()
+      expect(savings().at(-1)).toEqual({ projectId: PROJECT, state: 'saved', name: 'demo' })
+      expect(await call('layout.unsaved')).toEqual({ ok: true, value: [] })
+    })
+
+    it('a quit writes the change that still waits, asks with the name of the Project when that fails, and asks nothing once it is written (worfy-polish ticket 472)', async () => {
+      const { saveCanvases, unsavedCanvases } = await import('../../src/main/layout/unsaved')
+      const { QuitGrace } = await import('../../src/main/quit-grace')
+      const steps: string[] = []
+      const grace = new QuitGrace({
+        depart: () => void steps.push('depart'),
+        halt: () => Promise.resolve(),
+        record: () => Promise.resolve(),
+        calls: { open: () => [], observe: () => () => undefined },
+        unsaved: saveCanvases,
+        show: () => undefined,
+        quit: () => void steps.push('quit'),
+      })
+      await applied(note('n1'))
+      block()
+      // Not tried yet, so nothing is known to have failed.
+      expect(unsavedCanvases()).toEqual([])
+      grace.beforeQuit({ preventDefault: () => undefined })
+      expect(grace.view).toEqual({ stage: 'asking', action: 'quit', canvases: [{ projectId: PROJECT, name: 'demo', reason: expect.any(String) }] })
+      expect(JSON.stringify(grace.view)).not.toContain('layout.json')
+      expect(unsavedCanvases()).toHaveLength(1)
+      grace.answer(false)
+      expect(steps).toEqual([])
+
+      removeTestTree(layoutFile())
+      grace.beforeQuit({ preventDefault: () => undefined })
+      expect(grace.asking).toBe(false)
+      expect(steps).toEqual(['depart'])
+      expect(nodeOf(onDisk(), 'n1')).toBeDefined()
+    })
+
+    it('a version that cannot write a Canvas is rolled back once the person agrees to the loss (worfy-polish ticket 472)', async () => {
+      const { saveCanvases, unsavedCanvases } = await import('../../src/main/layout/unsaved')
+      const { QuitGrace } = await import('../../src/main/quit-grace')
+      const { IdleWatch } = await import('../../src/main/update/idle')
+      const { helperScript, previousPaths, Restarts } = await import('../../src/main/update/restart')
+      const dir = join(scratch, 'update')
+      const target = join(scratch, 'Applications', process.platform === 'win32' ? 'worfy-stable' : 'worfy-stable.app')
+      assertTemporaryStableCopy(target)
+      const previous = previousPaths(process.platform, target)
+      mkdirSync(previous.copy, { recursive: true })
+      writeFileSync(previous.metadata, JSON.stringify({ commit: 'c'.repeat(40) }))
+      mkdirSync(dirname(helperScript(dir)), { recursive: true })
+      writeFileSync(helperScript(dir), '// stands in for scripts/install-stable.mjs; never run by this test\n')
+      const grace = new QuitGrace({
+        depart: () => undefined,
+        halt: () => Promise.resolve(),
+        record: () => Promise.resolve(),
+        calls: { open: () => [], observe: () => () => undefined },
+        unsaved: saveCanvases,
+        show: () => undefined,
+        quit: () => undefined,
+      })
+      const spawned: string[][] = []
+      const restarts = new Restarts({
+        dir,
+        stateFile: () => join(dir, 'state.json'),
+        target: () => target,
+        pid: 4242,
+        env: () => Promise.resolve({ PATH: dirname(findScriptNode(process.env)), PATHEXT: '.COM;.EXE;.BAT;.CMD' }),
+        running: () => ({ commit: 'a'.repeat(40), version: '0.5.0+aaaaaaa' }),
+        idle: new IdleWatch({
+          sources: { sessions: () => [], autopilot: () => [], unsaved: unsavedCanvases, saveCanvases: () => void saveCanvases(), asking: () => grace.asking },
+          observe: () => () => undefined,
+        }),
+        client: { compare: () => Promise.reject(new Error('a roll back asks GitHub nothing')) },
+        mayLose: (action) => grace.mayLeave(action),
+        quit: () => undefined,
+        spawn: (_file, args) => {
+          spawned.push([...args])
+          return { pid: 777, on: () => undefined, unref: () => undefined }
+        },
+      })
+      await applied(note('n1'))
+      block()
+      const answered = restarts.rollback(() => Promise.resolve(true))
+      await vi.waitFor(() => expect(grace.view).toEqual({ stage: 'asking', action: 'rollback', canvases: [{ projectId: PROJECT, name: 'demo', reason: expect.any(String) }] }))
+      expect(spawned).toEqual([])
+      grace.answer(true)
+      expect(await answered).toEqual({ outcome: 'quitting' })
+      expect(spawned).toHaveLength(1)
+      expect(spawned[0]).toContain('--rollback')
+    })
+
+    it('a Project that left the list is not named among the Canvases that are not saved (worfy-polish ticket 472)', async () => {
+      const { saveCanvases, unsavedCanvases } = await import('../../src/main/layout/unsaved')
+      const { projectStore } = await import('../../src/main/projects/store')
+      await applied(note('n1'))
+      block()
+      expect(saveCanvases()).toEqual([{ projectId: PROJECT, name: 'demo', reason: expect.any(String) }])
+      const find = vi.spyOn(projectStore(), 'find').mockReturnValue(undefined)
+      try {
+        // The store still holds the failed write; only the list has no name for it any more.
+        expect(store.unsaved()).toHaveLength(1)
+        expect(unsavedCanvases()).toEqual([])
+        expect(saveCanvases()).toEqual([])
+      } finally {
+        find.mockRestore()
+      }
+    })
+
+    it('projects.remove is refused with the reason while the Layout cannot be written; the Project and its Canvas stay', async () => {
+      await start({ projects: true })
+      await applied(note('n1'))
+      block()
+      const refused = await call('projects.remove', { id: PROJECT })
+      expect(refused).toEqual({ ok: false, error: expect.stringContaining('The Canvas of the Project could not be saved: ') })
+      expect(JSON.stringify(refused)).not.toContain('layout.json')
+      expect(nodeOf((await value('layout.get', { projectId: PROJECT })).layout, 'n1')).toBeDefined()
+
+      // The disk is back: the removal writes the Canvas and goes through.
+      removeTestTree(layoutFile())
+      expect(await call('projects.remove', { id: PROJECT })).toMatchObject({ ok: true, value: { projects: [] } })
+      expect(nodeOf(onDisk(), 'n1')).toBeDefined()
+    })
+
+    it('projects.remove with loseCanvas removes the Project all the same: the failure is over in the windows, and nothing is tried again', async () => {
+      await start({ projects: true })
+      await applied(note('n1'))
+      block()
+      expect(await call('projects.remove', { id: PROJECT })).toMatchObject({ ok: false })
+      vi.useFakeTimers()
+      const { SAVE_RETRY_MAX_MS } = await import('../../src/main/layout/save-retry')
+      const removed = call('projects.remove', { id: PROJECT, loseCanvas: true })
+      expect(await removed).toMatchObject({ ok: true, value: { projects: [] } })
+      expect(savings().at(-1)).toEqual({ projectId: PROJECT, state: 'dropped' })
+      removeTestTree(layoutFile())
+      vi.advanceTimersByTime(2 * SAVE_RETRY_MAX_MS)
+      expect(existsSync(layoutFile())).toBe(false)
+    })
+  })
+})
 
 describe('layout store: Nodes never overlap (ADR-0038)', () => {
   const OLD = new Date('2026-10-01T00:00:00Z')

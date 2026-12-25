@@ -92,6 +92,18 @@ describe('the record of a run over several repositories', () => {
     expect(read.base).toBeUndefined()
   })
 
+  it('the repositories of a run belong to the Project it went in (worfy-polish ticket 465)', async () => {
+    store.putRun(id, { ...several, projectId: 'docs-0000000b' })
+    const asked: string[] = []
+    const remotes = (folders: readonly string[]): Promise<readonly string[]> => (asked.push(...folders), Promise.resolve([]))
+    await githubOfRuns(store, { id: SHOP, root: scratch }, remotes)
+    expect(asked).toEqual([])
+    notePullRequests(store, SHOP, [{ headRefName: BRANCH, url: WEB_PR, repo: 'example/web' }], github)
+    expect(only().pr).toBeNull()
+    notePullRequests(store, 'docs-0000000b', [{ headRefName: BRANCH, url: WEB_PR, repo: 'example/web' }], github)
+    expect(only().pr).toBe(WEB_PR)
+  })
+
   it('a PR put on a repository meanwhile stays when the run writes the line again without it', () => {
     store.putRun(id, several)
     notePullRequests(store, SHOP, [{ headRefName: BRANCH, url: WEB_PR, repo: 'example/web' }], github)

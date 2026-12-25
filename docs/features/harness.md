@@ -660,7 +660,7 @@ Session and Subagent (see [Hooks](skills-agents-and-hooks.md#hooks)).
 | `qmd-mcp` | Starts the MCP server |
 | `qmd-refresh` | Updates the index when a main branch has moved or a memory or lessons file is newer than the last update |
 | `qmd-sync-main` | Pulls the copy of a Project's main branch that the index reads. A copy of another repository is not pulled but replaced, as `qmd-collections` does it |
-| `qmd-collections` | Adds the three collections of a Project to the index and names them in its Profile, and clones the copy they read when it is gone. `--missing` prints the collections whose folder is gone, as JSON, and changes nothing. Run with another `CLAUDE_CONFIG_DIR` (the Project moved to another Claude Code [Vendor account](vendors.md)), it moves `<project>-memory` to the Project's memory folder there, and the Profile's `qmd.covers` with it; a collection of that name reading any other folder is refused |
+| `qmd-collections` | Adds the three collections of a Project to the index and names them in its Profile, and clones the copy they read when it is gone. Puts back a collection of these three that the Profile names and the index lost. `--missing` prints the collections whose folder is gone, as JSON, and changes nothing. Run with another `CLAUDE_CONFIG_DIR` (the Project moved to another Claude Code [Vendor account](vendors.md)), it moves `<project>-memory` to the Project's memory folder there, and the Profile's `qmd.covers` with it; a collection of that name reading any other folder is refused |
 | `qmd-install` | Installs qmd without the app, only with the user's answer: run with no option it prints the pinned version, the models with their size and the three answers. `--yes` installs qmd, downloads the models and adds the collections of the Profiles named; `--yes --no-models` installs qmd without the models; `--no` installs nothing and says the search goes through grep |
 
 **qmd.** The MCP server starts only after the user agreed to the models, with qmd installed and node 22.14 or newer (23.6 or newer on the 23 line). Otherwise
@@ -680,6 +680,19 @@ copy, and a Project that is being connected gets an error instead of a copy that
 `qmd-collections` exits 1, and `qmd-sync-main` leaves the reason in
 `~/.cache/qmd/sync-failed-<project>`: until it is settled, collections that already read the copy still answer from it. On Windows a copy cannot be
 replaced from inside `qmd update`, and that reason names the command to run: `qmd-collections <project>`.
+`qmd-collections` writes `index.yml` under the same lock: it reads the file again there, so the collections of a Project connected
+meanwhile stay, and a collection that got one of its names meanwhile and reads another folder is refused. The clone of a
+Project that is being connected does not hold the lock. While another update holds it, `qmd-collections` waits up to 2 minutes and
+then exits 1 with nothing written to `index.yml` and the Profile; a run that has nothing to change does not wait. qmd itself
+knows no such lock: a `qmd collection` command typed by hand at that moment may still lose a change.
+When the Profile names `<project>-docs`, `<project>-tickets` or `<project>-memory` and `index.yml` does not have it, `qmd-collections`
+puts it back, clones the copy when it is gone, and updates the index; the Profile stays as it is. It refuses, and changes nothing,
+when a missing collection has any other name, or is `<project>-docs` of a Profile that names no documents any more.
+`qmd-collections` writes nothing into an `index.yml` it does not understand, whether the Project is connected already or for the
+first time: a byte order mark, JSON, another indent, an anchor or a tag before a name. A block added there could stop qmd for
+every Project, so the script exits 1, names the line and leaves the file as it is. It reads a comment behind a name, a name in
+quotes and an `update:` of several lines, and writes beside them; `qmd-refresh` reads the file the same way. A text with `|+`
+is refused too, in words of its own: a block added behind it may change it.
 The token of the Profile's `github.account` goes to `https://github.com` only. For an origin on another server (GitLab, GitHub
 Enterprise) git uses the credentials the person has for it. An update in the background and the check of the Stop hook ask nobody for a
 password: without credentials they fail, and the index stays as it is.
