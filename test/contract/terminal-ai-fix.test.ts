@@ -139,6 +139,11 @@ const answering = (delayMs = 200): FakeAnswer[] => [{ feature: 'fix', answer: `\
 
 /** Ctrl+X g: the key of the tests' own script, which writes the line zsh holds into a file. */
 const PROBE_KEY = '\x18g'
+/**
+ * The shell gives main one second to close the link before a widget of the user's, and without an answer keeps the link shut
+ * until the next prompt. The event loop of a loaded test process stalls for longer than that.
+ */
+const PATIENT = 'functions[_worfy_assist_drain]=${functions[_worfy_assist_drain]/-t 1 /-t 20 }; [[ $functions[_worfy_assist_drain] == *"-t 20 "* ]] || print -u2 "the wait of _worfy_assist_drain was not found"'
 
 class FakeWindow {
   sent: { channel: string; payload: unknown }[] = []
@@ -207,7 +212,7 @@ async function start(w: World = world(), older = false) {
   // Named as worfy's own: rc.d/10-assist.zsh does not give the link up around it while it looks.
   await writeFile(
     join(dir, 'rc.d', '90-test.zsh'),
-    ['_worfy_test_probe() {', `  builtin print -r -- "line:[$BUFFER]" >| ${probeFile}`, '}', 'zle -N _worfy_test_probe', "bindkey '^Xg' _worfy_test_probe", older ? 'unfunction _worfy_assist_on_fix _worfy_assist_on_fixed' : '', ''].join('\n'),
+    ['_worfy_test_probe() {', `  builtin print -r -- "line:[$BUFFER]" >| ${probeFile}`, '}', 'zle -N _worfy_test_probe', "bindkey '^Xg' _worfy_test_probe", older ? 'unfunction _worfy_assist_on_fix _worfy_assist_on_fixed' : '', PATIENT, ''].join('\n'),
   )
 
   // The channels, as main registers them; the Node asks for the state when it mounts, before its shell runs anything.

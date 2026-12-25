@@ -264,9 +264,11 @@ describe('the diff of a pull request', () => {
     })
 
     it('a new head is read again', async () => {
+      const fresh = freshCall()
+      await fresh(changesList, { projectId: 'p', subject: ghPr, scope: { kind: 'all' } })
       pushed(oid('9'))
       const before = start()
-      const [changes] = (await call(changesList, { projectId: 'p', subject: { ...ghPr, headOid: oid('9') }, scope: { kind: 'all' } })).repos
+      const [changes] = (await fresh(changesList, { projectId: 'p', subject: { ...ghPr, headOid: oid('9') }, scope: { kind: 'all' } })).repos
       expect(changes!.files).toHaveLength(3)
       expect(world.calls().length).toBe(before + 1)
     })
@@ -314,14 +316,14 @@ describe('the diff of a pull request', () => {
     })
 
     it('another Project is read again: its account of GitHub may not see what this one saw (review round 1)', async () => {
-      // A head of its own: the commits of `ghPr` are read by the test after this one.
+      const fresh = freshCall()
       const pr9 = { ...ghPr, headOid: oid('9') }
       pushed(oid('9'))
-      await call(changesList, { projectId: 'p', subject: pr9, scope: { kind: 'all' } })
+      await fresh(changesList, { projectId: 'p', subject: pr9, scope: { kind: 'all' } })
       const before = start()
-      await call(changesList, { projectId: 'q', subject: pr9, scope: { kind: 'all' } })
-      await call(changesCommits, { projectId: 'q', subject: pr9, repo: API })
-      await call(changesCommits, { projectId: 'p', subject: pr9, repo: API })
+      await fresh(changesList, { projectId: 'q', subject: pr9, scope: { kind: 'all' } })
+      await fresh(changesCommits, { projectId: 'q', subject: pr9, repo: API })
+      await fresh(changesCommits, { projectId: 'p', subject: pr9, repo: API })
       const after = world.calls().slice(before).map((args) => args[1])
       expect(after.filter((path) => path?.includes('/files'))).toHaveLength(1)
       expect(after.filter((path) => path?.includes('/commits'))).toHaveLength(2)

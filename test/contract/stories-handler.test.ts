@@ -10,7 +10,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, sep } from 'node:path'
+import { basename, join, sep } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { StoryInput } from '../../src/shared/ipc/stories'
 import { storyFileSchema, type StoryFile } from '../../src/shared/stories/schema'
@@ -475,7 +475,8 @@ describe('stories.stop reaches a question (stories.ask) as well as a build: the 
     expect(mocks.requests).toEqual([])
 
     mocks.structured = { answer: 'Cents keep the sum exact.', source: 'story', lines: [] }
-    const ask = { questionId: 'question-4', projectId: 'p1', story: story(), about: { ticket: '04', step: 2, path: 'src/cart.ts', from: 13, to: 14 }, code: 'x', question: 'Why cents?' }
+    // An id of its own for each repeat: main keeps the outcome of a question by its id.
+    const ask = { questionId: `question-4-${basename(mocks.base)}`, projectId: 'p1', story: story(), about: { ticket: '04', step: 2, path: 'src/cart.ts', from: 13, to: 14 }, code: 'x', question: 'Why cents?' }
     expect(await answering(handle('stories.ask', ask) as Promise<unknown>, () => true)).toMatchObject({ status: 'answer' })
     expect(mocks.requests).toHaveLength(1)
     expect(mocks.requests[0]!.prompt).toContain(`No comment of the PR is taken as a review verdict: ${why}`)
