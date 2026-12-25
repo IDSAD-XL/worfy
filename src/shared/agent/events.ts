@@ -399,6 +399,7 @@ export const agentEvent = z.discriminatedUnion('type', [
    * was, once the turn has gone QUIET_MARK_MS without one (src/shared/agent/quiet.ts); null again at the next
    * sign of life or when the turn ends. Main looks once a minute, so it goes out at most that often; and once more
    * after a `state` within the turn that leaves it quiet, since a window ends the quiet at any state but `busy`.
+   * After the computer slept it goes out again, later by that sleep, which is no quiet (worfy-polish ticket 420).
    */
   timed({ type: z.literal('quiet'), quietSince: z.number().nullable() }),
   /**

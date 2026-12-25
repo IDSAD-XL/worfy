@@ -4279,26 +4279,30 @@ export class Autopilot {
    * phase. Only the Orchestrator's own turn counts: a quiet background task is `background-stalled` (tasksTimer).
    * The quiet is the Session's own judgement (src/shared/agent/quiet.ts): an open permission request the turn waits
    * for, a hook that runs, a growing output file of a live task or of the gate, and a held e2e lock are no quiet; a
-   * request of a Subagent in the background, one parked for the owner too, does not put the limit off.
+   * request of a Subagent in the background, one parked for the owner too, does not put the limit off. The computer's
+   * sleep is no quiet either (worfy-polish ticket 420): a timer that is due on waking finds quietSince moved on by it,
+   * and waits for the rest.
    */
   private hungTimer(run: Run): void {
     const clock = this.deps.tasksClock ?? realClock
     if (run.hungTimer !== null) clock.clearTimeout(run.hungTimer)
     run.hungTimer = null
-    const since = run.cycle.phase === 'turn' && run.cycle.suspended !== true ? this.quietSince(run) : null
-    if (since === null) return
-    const hung = (): Promise<void> => (run.cycle.phase === 'turn' && this.quietSince(run) === since ? this.feed(run, { type: 'turn-quiet' }) : Promise.resolve())
-    const left = since + (this.deps.quietHungMs ?? QUIET_HUNG_MS) - this.now()
+    const left = this.quietLeft(run)
+    if (left === null) return
     if (left <= 0) {
-      void run.enqueue(hung)
+      void run.enqueue(() => ((this.quietLeft(run) ?? 1) <= 0 ? this.feed(run, { type: 'turn-quiet' }) : Promise.resolve()))
       return
     }
     const timer = clock.setTimeout(() => {
-      if (run.hungTimer !== timer) return
-      run.hungTimer = null
-      void run.enqueue(hung)
+      if (run.hungTimer === timer) this.hungTimer(run)
     }, left)
     run.hungTimer = timer
+  }
+
+  /** How long the Wave's turn may stay quiet yet before it counts as hung; null when no quiet turn runs. */
+  private quietLeft(run: Run): number | null {
+    const since = run.cycle.phase === 'turn' && run.cycle.suspended !== true ? this.quietSince(run) : null
+    return since === null ? null : since + (this.deps.quietHungMs ?? QUIET_HUNG_MS) - this.now()
   }
 
   /** Since when the turn of the run's Session has been quiet (Session.controls); null when it is not, or cannot tell. */

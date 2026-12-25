@@ -9,7 +9,7 @@ import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import { fakeQueryFactory, type FakeCall } from '../../src/main/agent/fake-query'
 import { restartWouldEndTasks, SessionRegistry, type QueryRequest } from '../../src/main/agent/session'
-import { NO_OUTSIDE_SIGNS, QUIET_LOOK_MS, type QuietPlace, type QuietWatch } from '../../src/main/agent/session/quiet-signs'
+import { defaultQuietWatch, NO_OUTSIDE_SIGNS, QUIET_LOOK_MS, type QuietPlace, type QuietWatch } from '../../src/main/agent/session/quiet-signs'
 import { agentHandlers, everyClientSink } from '../../src/main/ipc/agent'
 import { registerIpc, type IpcMainLike } from '../../src/main/ipc/index'
 import type { AgentEvent, AgentEventEnvelope } from '../../src/shared/agent/events'
@@ -553,7 +553,7 @@ describe('agent channels on the fake agent', () => {
     const start = 1_790_000_000_000
     let now = start
     // test/fixtures/agent-scripts/long-turn.jsonl: the turn says «Hello » and stands until the test releases it.
-    const h = await harness('long-turn', undefined, undefined, { markMs: 10 * 60_000, lookMs: 20, now: () => now, outside: () => Promise.resolve(NO_OUTSIDE_SIGNS) })
+    const h = await harness('long-turn', undefined, undefined, { markMs: 10 * 60_000, lookMs: 20, sleepMs: Infinity, now: () => now, outside: () => Promise.resolve(NO_OUTSIDE_SIGNS) })
     const id = await h.start()
     await vi.waitFor(() => expect(h.states([id])).toEqual(['starting', 'idle']))
     await h.ok('agent.send', { sessionId: id, text: 'hello' })
@@ -600,7 +600,7 @@ describe('agent channels on the fake agent', () => {
         return Promise.resolve(NO_OUTSIDE_SIGNS)
       }
       // test/fixtures/agent-scripts/quiet-hook.jsonl: hook_started, a delta, then the hook runs until the test releases it.
-      const h = await harness('quiet-hook', undefined, undefined, { markMs: 10 * MIN, lookMs: 20, now: () => now, outside })
+      const h = await harness('quiet-hook', undefined, undefined, { markMs: 10 * MIN, lookMs: 20, sleepMs: Infinity, now: () => now, outside })
       const id = await h.start()
       await vi.waitFor(() => expect(h.states([id])).toEqual(['starting', 'idle']))
       await h.ok('agent.send', { sessionId: id, text: 'hello' })
@@ -628,7 +628,7 @@ describe('agent channels on the fake agent', () => {
       let now = start
       // test/fixtures/agent-scripts/quiet-stray-hook.jsonl: after each turn's result a hook starts and never ends,
       // and another hook says something (a `hook` event the test can wait for).
-      const h = await harness('quiet-stray-hook', undefined, undefined, { markMs: 10 * MIN, lookMs: 20, now: () => now, outside: () => Promise.resolve(NO_OUTSIDE_SIGNS) })
+      const h = await harness('quiet-stray-hook', undefined, undefined, { markMs: 10 * MIN, lookMs: 20, sleepMs: Infinity, now: () => now, outside: () => Promise.resolve(NO_OUTSIDE_SIGNS) })
       const id = await h.start()
       await vi.waitFor(() => expect(h.states([id])).toEqual(['starting', 'idle']))
       release('turn')
@@ -654,7 +654,7 @@ describe('agent channels on the fake agent', () => {
         return Promise.resolve(NO_OUTSIDE_SIGNS)
       }
       // test/fixtures/agent-scripts/quiet-tasks.jsonl: task_live runs; a tool result names its output file and that of task_done.
-      const h = await harness('quiet-tasks', undefined, undefined, { markMs: 10 * MIN, lookMs: 20, now: () => now, outside })
+      const h = await harness('quiet-tasks', undefined, undefined, { markMs: 10 * MIN, lookMs: 20, sleepMs: Infinity, now: () => now, outside })
       const id = await h.start()
       await vi.waitFor(() => expect(h.states([id])).toEqual(['starting', 'idle']))
       await h.ok('agent.send', { sessionId: id, text: 'hello' })
@@ -673,6 +673,124 @@ describe('agent channels on the fake agent', () => {
 
       release('turn')
       await vi.waitFor(() => expect(h.states([id]).at(-1)).toBe('idle'))
+    })
+  })
+
+  // The Session knows of a sleep by a look that comes far too late, so the clock goes a minute at a time while the
+  // computer is awake and jumps while it sleeps. The tests above move theirs in jumps of awake time: `sleepMs: Infinity`.
+  describe('the computer’s sleep is no quiet (worfy-polish ticket 420)', () => {
+    const MIN = 60_000
+    const HOUR = 60 * MIN
+    const start = 1_790_000_000_000
+    let now: number
+    let reads: number
+    let outside: () => Promise<typeof NO_OUTSIDE_SIGNS>
+    beforeEach(() => {
+      now = start
+      reads = 0
+      outside = () => Promise.resolve(NO_OUTSIDE_SIGNS)
+    })
+    /** Moves the clock and waits for the look after it. */
+    const move = async (by: number) => {
+      now += by
+      const before = reads
+      await vi.waitFor(() => expect(reads).toBeGreaterThan(before), { interval: 1 })
+    }
+    /** `minutes` awake: a look each minute. */
+    const awake = async (minutes: number) => {
+      for (let minute = 0; minute < minutes; minute += 1) await move(MIN)
+    }
+    /** A turn that says «Hello » and stands until released, watched with the app's own limits but a quick look. */
+    const quietTurn = async () => {
+      const { sleepMs } = defaultQuietWatch()
+      const clock = () => {
+        reads += 1
+        return now
+      }
+      const h = await harness('long-turn', undefined, undefined, { lookMs: 5, sleepMs, now: clock, outside: () => outside() })
+      const id = await h.start()
+      await vi.waitFor(() => expect(h.states([id])).toEqual(['starting', 'idle']))
+      await h.ok('agent.send', { sessionId: id, text: 'hello' })
+      await vi.waitFor(() => expect(ofType(h.eventsOf([id]), 'delta')).toHaveLength(1))
+      const since = async () => (await h.ok<{ quietSince: number | null }>('agent.controls', { sessionId: id })).quietSince
+      const marks = () => ofType(h.eventsOf([id]), 'quiet').map((event) => event.quietSince)
+      const end = async () => {
+        ;(globalThis as { worfyFakeRelease?: (name: string) => void }).worfyFakeRelease?.('turn')
+        await vi.waitFor(() => expect(h.states([id]).at(-1)).toBe('idle'))
+      }
+      return { since, marks, end }
+    }
+
+    it('a sleep before the first look: the turn is marked only once it was quiet for 10 minutes awake', async () => {
+      const turn = await quietTurn()
+      await move(8 * HOUR)
+      await awake(9)
+      expect(turn.marks()).toEqual([])
+      await awake(1)
+      await vi.waitFor(() => expect(turn.marks()).toEqual([start + 8 * HOUR]))
+      await turn.end()
+    })
+
+    it('the quiet before a sleep stays, the sleep is out of it at once, and two sleeps add up', async () => {
+      const turn = await quietTurn()
+      await awake(20)
+      await vi.waitFor(() => expect(turn.marks()).toEqual([start]))
+
+      now += 8 * HOUR
+      // Before any look after the wake too: Autopilot's timer may come first.
+      expect(now - (await turn.since())!).toBe(20 * MIN)
+      await vi.waitFor(() => expect(turn.marks()).toEqual([start, start + 8 * HOUR]))
+      expect(now - (await turn.since())!).toBe(20 * MIN)
+
+      await awake(5)
+      await move(3 * HOUR)
+      await vi.waitFor(() => expect(turn.marks()).toEqual([start, start + 8 * HOUR, start + 11 * HOUR]))
+      expect(now - (await turn.since())!).toBe(25 * MIN)
+      await turn.end()
+      expect(turn.marks().at(-1)).toBeNull()
+    })
+
+    it('a main process busy for seconds is no sleep: looks half a minute late leave the quiet whole', async () => {
+      const turn = await quietTurn()
+      for (let look = 0; look < 8; look += 1) await move(90_000)
+      await vi.waitFor(() => expect(turn.marks()).toEqual([start]))
+      expect(now - (await turn.since())!).toBe(12 * MIN)
+      await turn.end()
+    })
+
+    it('a sleep while the files are read is out of the quiet too', async () => {
+      const turn = await quietTurn()
+      let answer: () => void = () => undefined
+      let asked = false
+      outside = () => {
+        asked = true
+        return new Promise((resolve) => (answer = () => resolve(NO_OUTSIDE_SIGNS)))
+      }
+      await awake(10)
+      await vi.waitFor(() => expect(asked).toBe(true))
+      outside = () => Promise.resolve(NO_OUTSIDE_SIGNS)
+      now += 8 * HOUR
+      answer()
+      await vi.waitFor(() => expect(turn.marks()).toEqual([start + 8 * HOUR]))
+      await turn.end()
+    })
+
+    it('an output file that grew just before a sleep still holds the mark off after it', async () => {
+      const turn = await quietTurn()
+      const wrote = start + 9 * MIN
+      let looked = 0
+      outside = () => {
+        looked += 1
+        return Promise.resolve({ ...NO_OUTSIDE_SIGNS, taskOutputAt: wrote })
+      }
+      await awake(11)
+      await move(8 * HOUR)
+      looked = 0
+      await vi.waitFor(() => expect(looked).toBeGreaterThan(2))
+      expect(turn.marks()).toEqual([])
+      await awake(8)
+      await vi.waitFor(() => expect(turn.marks()).toEqual([wrote + 8 * HOUR]))
+      await turn.end()
     })
   })
 

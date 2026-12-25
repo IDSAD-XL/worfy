@@ -1185,7 +1185,7 @@ describe('a Codex Session: a quiet turn (worfy-stuck-agents ticket 03)', () => {
     let now = start
     const events: AgentEvent[] = []
     const parts: SessionVendorParts = { capabilities: () => Promise.resolve(CODEX_CAPABILITIES), commands: { list: () => Promise.resolve([]) } }
-    const quiet = { markMs: 10 * 60_000, lookMs: 20, now: () => now, outside: () => Promise.resolve(NO_OUTSIDE_SIGNS) }
+    const quiet = { markMs: 10 * 60_000, lookMs: 20, sleepMs: Infinity, now: () => now, outside: () => Promise.resolve(NO_OUTSIDE_SIGNS) }
     const session = new Session(at.root, at.part, (_id, event) => events.push(event), () => undefined, undefined, DEFAULT_SETTINGS, ATTENDED, parts, quiet)
     const ofType = <T extends AgentEvent['type']>(type: T) => events.filter((event): event is Extract<AgentEvent, { type: T }> => event.type === type)
     try {
@@ -1219,11 +1219,41 @@ describe('a Codex Session: a quiet turn (worfy-stuck-agents ticket 03)', () => {
     }
   })
 
+  it('the computer’s sleep is no quiet (worfy-polish ticket 420)', async () => {
+    const at = fake('interrupt')
+    const start = 1_790_000_000_000
+    let now = start
+    const parts: SessionVendorParts = { capabilities: () => Promise.resolve(CODEX_CAPABILITIES), commands: { list: () => Promise.resolve([]) } }
+    // The clock of this test moves in jumps: one over an hour is a sleep.
+    const quiet = { markMs: 10 * 60_000, lookMs: 20, sleepMs: 60 * 60_000, now: () => now, outside: () => Promise.resolve(NO_OUTSIDE_SIGNS) }
+    const marks: (number | null)[] = []
+    const events: AgentEvent[] = []
+    const sink = (_id: string, event: AgentEvent) => {
+      events.push(event)
+      if (event.type === 'quiet') marks.push(event.quietSince)
+    }
+    const session = new Session(at.root, at.part, sink, () => undefined, undefined, DEFAULT_SETTINGS, ATTENDED, parts, quiet)
+    try {
+      session.start()
+      await eventually(() => session.state === 'idle', 'the Session is idle')
+      session.send('Do a long task')
+      await eventually(() => events.some(deltaOf('Starting a long task')), 'the delta')
+      now = start + 20 * 60_000
+      await eventually(() => marks.length === 1, 'the quiet')
+      now += 8 * 60 * 60_000
+      await eventually(() => marks.length === 2, 'the quiet after the sleep')
+      expect(marks).toEqual([start, start + 8 * 60 * 60_000])
+    } finally {
+      session.close()
+      await session.exited()
+    }
+  })
+
   it('the approval the turn itself asks holds the quiet off (worfy-polish ticket 413)', async () => {
     const at = fake('approval')
     let now = 1_790_000_000_000
     const parts: SessionVendorParts = { capabilities: () => Promise.resolve(CODEX_CAPABILITIES), commands: { list: () => Promise.resolve([]) } }
-    const quiet = { markMs: 10 * 60_000, lookMs: 20, now: () => now, outside: () => Promise.resolve(NO_OUTSIDE_SIGNS) }
+    const quiet = { markMs: 10 * 60_000, lookMs: 20, sleepMs: Infinity, now: () => now, outside: () => Promise.resolve(NO_OUTSIDE_SIGNS) }
     const session = new Session(at.root, at.part, () => undefined, () => undefined, undefined, { ...DEFAULT_SETTINGS, permissionMode: 'default' }, ATTENDED, parts, quiet)
     try {
       session.start()
@@ -1257,7 +1287,7 @@ describe('a Codex Session: a quiet turn (worfy-stuck-agents ticket 03)', () => {
     let now = start
     const events: AgentEvent[] = []
     const parts: SessionVendorParts = { capabilities: () => Promise.resolve(CODEX_CAPABILITIES), commands: { list: () => Promise.resolve([]) } }
-    const quiet = { markMs: 10 * 60_000, lookMs: 20, now: () => now, outside: () => Promise.resolve(NO_OUTSIDE_SIGNS) }
+    const quiet = { markMs: 10 * 60_000, lookMs: 20, sleepMs: Infinity, now: () => now, outside: () => Promise.resolve(NO_OUTSIDE_SIGNS) }
     const session = new Session(at.root, at.part, (_id, event) => events.push(event), () => undefined, undefined, { ...DEFAULT_SETTINGS, permissionMode: 'default' }, ATTENDED, parts, quiet)
     try {
       session.start()

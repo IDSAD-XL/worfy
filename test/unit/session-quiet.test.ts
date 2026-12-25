@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync
 import { hostname, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { gateOutputAt, lockHeld, outsideSignsReader, profileLockFolder, taskOutputAt } from '../../src/main/agent/session/quiet-signs'
+import { defaultQuietWatch, gateOutputAt, lockHeld, outsideSignsReader, QUIET_LOOK_MS, profileLockFolder, taskOutputAt } from '../../src/main/agent/session/quiet-signs'
 import { gateTag } from '../../src/main/gate/state'
 import { QUIET_MARK_MS, quietFor, quietSince, type QuietFacts } from '../../src/shared/agent/quiet'
 import { removeTestTree } from '../remove'
@@ -22,6 +22,7 @@ const busy = (ago: number, more: Partial<QuietFacts> = {}): QuietFacts => ({
   taskOutputAt: null,
   gateOutputAt: null,
   e2eLockHeld: false,
+  sleeps: [],
   ...more,
 })
 
@@ -64,6 +65,32 @@ describe('quietFor', () => {
     expect(QUIET_MARK_MS).toBe(10 * MIN)
     expect(quietFor(NOW, busy(30 * MIN, { taskOutputAt: NOW - 9 * MIN }))).toBe(0)
     expect(quietFor(NOW, busy(30 * MIN, { taskOutputAt: NOW - 11 * MIN }))).toBe(11 * MIN)
+  })
+})
+
+describe('the computer’s sleep (worfy-polish ticket 420)', () => {
+  /** A sleep from `from` until `to` ms before NOW. */
+  const slept = (from: number, to: number) => ({ from: NOW - from, to: NOW - to })
+
+  it('is out of the quiet: what was before it and after it stays, and several add up', () => {
+    expect(quietFor(NOW, busy(500 * MIN, { sleeps: [slept(480 * MIN, 0)] }), THRESHOLD)).toBe(20 * MIN)
+    expect(quietFor(NOW, busy(500 * MIN, { sleeps: [slept(490 * MIN, 200 * MIN), slept(190 * MIN, 7 * MIN)] }), THRESHOLD)).toBe(27 * MIN)
+  })
+
+  it('an output file counts by the time awake since it changed: before the sleep, and while the sleep was noticed', () => {
+    const sleeps = [slept(480 * MIN, 0)]
+    expect(quietFor(NOW, busy(500 * MIN, { sleeps, taskOutputAt: NOW - 484 * MIN }), THRESHOLD)).toBe(0)
+    expect(quietFor(NOW, busy(500 * MIN, { sleeps, taskOutputAt: NOW - 486 * MIN }), THRESHOLD)).toBe(6 * MIN)
+    expect(quietFor(NOW, busy(500 * MIN, { sleeps: [slept(480 * MIN, 6 * MIN)], gateOutputAt: NOW - 7 * MIN }), THRESHOLD)).toBe(6 * MIN)
+  })
+
+  it('moves quietSince on, so that the time since then is the quiet; a quiet shorter than the threshold without it has none', () => {
+    expect(quietSince(NOW, busy(500 * MIN, { sleeps: [slept(480 * MIN, 0)] }), THRESHOLD)).toBe(NOW - 20 * MIN)
+    expect(quietSince(NOW, busy(484 * MIN, { sleeps: [slept(480 * MIN, 0)] }), THRESHOLD)).toBeNull()
+  })
+
+  it('the app takes a look one whole look late for a sleep, not a main process busy for seconds', () => {
+    expect(defaultQuietWatch().sleepMs).toBe(2 * QUIET_LOOK_MS)
   })
 })
 
