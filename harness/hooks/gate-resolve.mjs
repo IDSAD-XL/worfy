@@ -235,20 +235,31 @@ for (const file of ALL ? [] : changed) {
 // packages/shared, the gate checked shared, api and web, and demo-bot, which also
 // depends on shared, stayed unchecked and red on typecheck. So all workspaces
 // that depend on the changed ones are added to the scope, transitively.
-// A dependency is the name of another workspace in dependencies/devDependencies/
-// peerDependencies/optionalDependencies with any version (workspace:* or not).
+// A dependency is an entry of dependencies/devDependencies/peerDependencies/optionalDependencies
+// that names another workspace, with any version (workspace:* or not), or whose version is the
+// path of one.
 const DEP_FIELDS = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"]
 const pkgOf = new Map(dirs.map((d) => [d, readPkg(d)]))
-const dirByName = new Map()
-for (const [d, p] of pkgOf) if (p?.name) dirByName.set(p.name, d)
+const hasName = (p) => typeof p?.name === "string" && p.name !== ""
+// The name a workspace is depended on by. One without a name goes by that of its folder, as in npm, with the
+// folder above when that is a scope: «packages/@acme/ui» is @acme/ui.
+const calledBy = (d, p) => (hasName(p) ? p.name : d.split("/").slice(/(^|\/)@[^/]+\/[^/]+$/.test(d) ? -2 : -1).join("/"))
+// Two may go by one name (a folder and a package named so): both count, one too many is only a run more.
+const dirsByName = new Map()
+for (const [d, p] of pkgOf) dirsByName.set(calledBy(d, p), [...(dirsByName.get(calledBy(d, p)) || []), d])
+const dirByPath = new Map(dirs.map((d) => [path.resolve(repoPath, d), d]))
+// The workspace a version leads to as a path: file:, link:, portal:, workspace: or the path alone, from the folder
+// of the package or, as yarn reads workspace:, from the root of the repository.
+function dirOfVersion(version, d) {
+    const at = /^(?:(?:file|link|portal|workspace):|(?=\.{1,2}[\\/]))(.+)$/.exec(version)?.[1]
+    return at && (dirByPath.get(path.resolve(repoPath, d, at)) ?? dirByPath.get(path.resolve(repoPath, at)))
+}
 const depsOf = new Map() // dir -> direct workspace dependencies (dirs)
 for (const [d, p] of pkgOf) {
     const out = new Set()
     for (const f of DEP_FIELDS)
-        for (const name of Object.keys(p?.[f] || {})) {
-            const dd = dirByName.get(name)
-            if (dd && dd !== d) out.add(dd)
-        }
+        for (const [name, version] of Object.entries(p?.[f] || {}))
+            for (const dd of [...(dirsByName.get(name) || []), dirOfVersion(version, d)]) if (dd && dd !== d) out.add(dd)
     depsOf.set(d, out)
 }
 const closure = (d) => {
@@ -302,7 +313,7 @@ for (const dir of [...hit].sort()) {
     const fingerprint = [dir, ...[...closure(dir)].sort()]
     const from = addedFrom.get(dir) || []
     // Without a name the gate runs the scripts in the folder: a package left out here is one nobody checked.
-    const name = typeof pkg?.name === "string" ? pkg.name : ""
+    const name = hasName(pkg) ? pkg.name : ""
     if (scripts.length) console.log(JSON.stringify({ dir, name, scripts, fingerprint, outside, addedFrom: from }))
 }
 

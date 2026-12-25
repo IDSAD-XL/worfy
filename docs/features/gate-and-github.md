@@ -73,7 +73,9 @@ the entry named: a package left out in silence would stand under a green line wi
 `package.json` has no `name` is checked like the others: its scripts run in its folder, since a package manager cannot choose
 it by a name, and the Gate's lines name the folder, as they do for every package.
 
-A narrowed run takes the packages that hold a changed file and the packages that depend on them, transitively. The root
+A narrowed run takes the packages that hold a changed file and the packages that depend on them, transitively. A
+dependency is told by its name (a package without one goes by the name of its folder, as in npm) or by the path in its version
+(`file:`, `link:`, `portal:`, `workspace:../ui`). The root
 scripts run only when `root_if` of the registry entry matches a changed path, or when the entry has no `root_if`. So with a
 `root_if` that leaves documents out, a change of documents alone ends as "nothing ran".
 
@@ -313,7 +315,8 @@ documents PR waits the same way.
 
 **The `review` mark on a new head.** When a PR's head moved after the review, `land` carries the `review` mark over only when the
 PR's diff outside the tickets root is the same on both heads. The comparison does not follow the person's git settings: an external
-diff program, a text conversion, colours and `diff.ignoreSubmodules` are switched off for it. A PR that changes nothing outside
+diff program, a text conversion, colours and `diff.ignoreSubmodules` are switched off for it. It is made byte by byte, spaces and
+line ends at the very end included. A PR that changes nothing outside
 the tickets root has no such diff, so no mark is carried: its new head needs a review of its own.
 
 **Merge only through `land`.** The rules above hold only when the merge goes through `land`, so the guard hook of the
@@ -348,7 +351,9 @@ tickets root (a result section, a block) go into the same queue with
 `land --docs-add <path>… --reason <text> -C <repo>`: the file's bytes are queued, the checkout's copy goes back to
 `HEAD`, and the next flush writes the edit, merged with any later change on the main branch, into the same documents PR.
 The file is read and reset under the main-branch lock, so what is saved while `land` waits for the lock is queued too. A file
-saved again between the two is not reset: the command exits with 1, queues nothing and touches no file.
+saved again between the two is not reset: the command exits with 1, queues nothing and touches no file. The same when git cannot
+reset the files, because another git holds the index for example; when some are reset already, the edit stays queued and the
+message names it.
 A file outside the tickets root is refused, and so is a second edit of a file a queued edit holds. A new file (a new
 Ticket) goes only with `--docs now`: queued, its number would look free to the next Ticket. An edit that does not merge is held (`docs edit a<k> … held: …`) until
 `land --docs-drop a<k>` takes it out, and an edit the next merge needs takes `--docs now`, which flushes the queue in

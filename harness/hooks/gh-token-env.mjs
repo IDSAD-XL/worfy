@@ -16,8 +16,8 @@
 //
 // Nothing to do — exit 0 without output: no $CLAUDE_ENV_FILE, no profile script, no project or no
 // account (profile exit 3 or 4, null, empty), a value that is not a GitHub login.
-// The account is there but gh is missing, has no login under it or gives no token for another reason
-// (a keychain that does not answer) — no line; one line of additionalContext tells the session which of
+// The account is there but gh is missing, says it has no token of it or gives none for another reason
+// (an old gh that does not know -u) — no line; one line of additionalContext tells the session which of
 // the three it is, exit 0: the session is not stopped. A failure inside the
 // hook is one line on stderr and code 0.
 //
@@ -62,7 +62,8 @@ function ghProgram() {
     return override.endsWith(".mjs") ? [process.execPath, [override]] : [override, []]
 }
 
-// gh's own words when it has no login for the account asked. Any other failure says nothing about the login.
+// gh's own words when it finds no token of the account asked. It says them of a keychain that does not answer too, so
+// the advice begins with gh auth status. Any other failure says nothing about the login.
 const NO_LOGIN = /\bno oauth token found\b/
 
 // Tell the session why GH_TOKEN is not set and what the owner does: one line, no token in it. The account is
@@ -104,7 +105,7 @@ async function main() {
     const check = spawnSync(gh, [...ghArgs, "auth", "token", "-u", account], { env, encoding: "utf8", stdio: ["ignore", "ignore", "pipe"], windowsHide: true })
     if (check.error?.code === "ENOENT") return note(account, "gh is not installed", "installs gh and signs in as " + account)
     if (check.error) throw check.error
-    if (check.status !== 0 && NO_LOGIN.test(check.stderr)) return note(account, "no gh login under it", `runs gh auth login for ${account}`)
+    if (check.status !== 0 && NO_LOGIN.test(check.stderr)) return note(account, "no gh login under it", `looks at gh auth status and, when ${account} is not signed in there, runs gh auth login for it`)
     if (check.status !== 0) return note(account, `gh gave no token (${check.signal ? `ended by ${check.signal}` : `exit ${check.status}`}) and did not say that the login is missing`, "looks at gh auth status and puts right what it names")
 
     const line = `export GH_TOKEN="$(gh auth token -u ${account} 2>/dev/null)"`

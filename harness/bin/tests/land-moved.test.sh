@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Tests of what changes under the hands of harness/bin/land, and of an answer that says less than it seems to:
 #   - `--docs-add`: a file saved again, committed or deleted while land waits for the main-branch lock, and one saved again
-#     between the reading of its bytes and the reset of the checkout — no edit is lost, none is queued in an old form;
+#     between the reading of its bytes and the reset of the checkout, and a git that cannot reset them — no edit is lost,
+#     none is queued in an old form;
 #   - `gh pr merge` that exits 0 and merges nothing (a merge queue), and a merge GitHub does not show at once;
-#   - the carry of the `review` mark when the git settings of the person hide the PR's diff, and when the PR has none
-#     outside the tickets root.
+#   - the carry of the `review` mark when the git settings of the person hide the PR's diff, when the change is one of
+#     bytes that are no UTF-8 or of the very end of the diff, and when the PR has no diff outside the tickets root;
+#   - a submodule moved beside documents, hidden by .gitmodules, is no change of documents only.
 # The world is land.test.sh's (land-world.sh): a bare origin with PR refs, a clone as the orchestrator's checkout, node
 # stubs for gh, ticket and the rest. gh is always the stub: no network, no real gh, no credential.
 # Run: bash harness/bin/tests/land-moved.test.sh; exit code 0 — everything passed.
@@ -81,8 +83,27 @@ printf 'L1\nfirst\nL3\n' >"$W/repo/$X"
 [ "$rc" = 0 ] && [ "$(queued)" = "e/issues/05-x.md=L1|first|L3|" ] && [ "$(git -C "$W/repo" status --porcelain -- .scratch)" = "" ] \
     && ok "docs-add: one file named twice -> queued once, the checkout back to HEAD" || bad "docs-add twice: exit $rc: $(one) queue $(queued)"
 
+# Another git holds the lock of the index: git resets nothing, so nothing is queued and every file is as it was
+for held in "$X" .scratch/e/issues/09-n.md; do
+    add_world "index-$(basename "$held" .md)"
+    printf 'mine\n' >"$W/repo/$held"; printf 'M1\nmine\n' >"$W/repo/$Y"
+    git -C "$W/repo" add "$held"
+    printf 'mine\nstill\n' >"$W/repo/$held"
+    : >"$W/repo/.git/index.lock"
+    : >"$GHD/log"
+    "$LAND" --docs-add "$Y" "$held" --reason "a note" -C "$W/repo" --docs now >"$W/out" 2>&1; rc=$?
+    [ "$rc" = 1 ] && grep -q '^land: --docs-add: git .* (exit 128): .*: nothing is queued and no file of the checkout is touched, run the command again$' "$W/out" && [ "$(queued)" = "" ] && [ "$(creates)" = 0 ] \
+        && [ "$(cat "$W/repo/$held")" = "$(printf 'mine\nstill')" ] && [ "$(cat "$W/repo/$Y")" = "$(printf 'M1\nmine')" ] && [ ! -e "$LAND_TEST_LOCK" ] \
+        && ok "docs-add: another git holds the index, $(basename "$held") -> exit 1, nothing queued, no file touched" || bad "docs-add index $held: exit $rc: $(one) queue $(queued) file $(cat "$W/repo/$held" 2>&1)"
+    rm -f "$W/repo/.git/index.lock"
+    "$LAND" --docs-add "$Y" "$held" --reason "a note" -C "$W/repo" --docs now >"$W/out" 2>&1; rc=$?
+    [ "$rc" = 0 ] && [ "$(creates)" = 1 ] && [ "$(git -C "$W/origin.git" show "refs/pull/900/head:$held" | tr '\n' '|')" = "mine|still|" ] && [ "$(git -C "$W/repo" status --porcelain -- .scratch)" = "" ] \
+        && ok "docs-add: ... the lock gone, the same command queues what $(basename "$held") holds" || bad "docs-add index again $held: exit $rc: $(one) status $(git -C "$W/repo" status --porcelain | tr '\n' '|')"
+done
+
 # Saved again after its bytes were read and before the reset. The moment is found by a git that saves $LATE, a file of
-# the checkout, right after land hashed its bytes under the lock; it also writes down whether the lock was held for each reset of the checkout.
+# the checkout, right after land hashed its bytes under the lock ($LATE_DO `gone` — removes it; $LATE_AT `rm` — once git took
+# the new files out of the index); it also writes down whether the lock was held for each reset of the checkout.
 if on_windows; then
     echo "skip a file saved between its reading and the reset: node on Windows starts no shell script as git"
 else
@@ -90,17 +111,14 @@ else
 #!/bin/sh
 real="$(command -v git)"
 held=free; [ ! -e "\$LAND_TEST_LOCK" ] || held=held
-case "\$1" in
-hash-object)
-    if [ "\$held" = held ] && [ -n "\${LATE:-}" ]; then
-        case "\$*" in *"\$LATE")
-            "\$real" "\$@"; code=\$?
-            printf 'later\n' >>"\$CHECKOUT/\$LATE"
-            exit \$code ;;
-        esac
-    fi ;;
-checkout | rm) printf '%s %s\n' "\$1" "\$held" >>"\$GHD/resets" ;;
-esac
+case "\$1" in checkout | rm) printf '%s %s\n' "\$1" "\$held" >>"\$GHD/resets" ;; esac
+if [ "\$1 \$held" = "\${LATE_AT:-hash-object} held" ] && [ -n "\${LATE:-}" ]; then
+    case "\$*" in *"\$LATE")
+        "\$real" "\$@"; code=\$?
+        if [ "\${LATE_DO:-}" = gone ]; then rm -f "\$CHECKOUT/\$LATE"; else printf 'later\n' >>"\$CHECKOUT/\$LATE"; fi
+        exit \$code ;;
+    esac
+fi
 exec "\$real" "\$@"
 EOF
     chmod +x "$STUBS/late-git"
@@ -118,7 +136,22 @@ EOF
     [ "$rc" = 1 ] && grep -qF "$N changed while it was being queued" "$W/out" && [ "$(queued)" = "" ] && [ "$(cat "$W/repo/$N")" = "$(printf '# 09\nlater')" ] \
         && [ "$(cat "$W/repo/$X")" = "$(printf 'L1\nfirst\nL3\nlater')" ] && [ ! -e "$GHD/resets" ] \
         && ok "docs-add: a new file saved after its bytes were read -> not removed, refused" || bad "docs-add late new: exit $rc: $(one) queue $(queued)"
-    # the same command again: both files queued with what they hold now, and the reset runs under the lock
+    # removed instead: it is not put back from HEAD, and nothing is queued
+    add_world late-gone
+    printf 'L1\nfirst\nL3\n' >"$W/repo/$X"; printf 'M1\nmine\n' >"$W/repo/$Y"
+    EVAL_GIT="$STUBS/late-git" LATE="$X" LATE_DO=gone "$LAND" --docs-add "$Y" "$X" --reason "a note" -C "$W/repo" >"$W/out" 2>&1; rc=$?
+    [ "$rc" = 1 ] && grep -qF "$X changed while it was being queued: nothing is queued" "$W/out" && [ "$(queued)" = "" ] && [ ! -e "$W/repo/$X" ] && [ "$(cat "$W/repo/$Y")" = "$(printf 'M1\nmine')" ] && [ ! -e "$GHD/resets" ] \
+        && ok "docs-add: a file removed after its bytes were read -> refused, not put back, nothing queued" || bad "docs-add late gone: exit $rc: $(one) queue $(queued)"
+    # a new file saved when the other one is reset already: it stays on disk, and the message says that the edit is queued
+    add_world late-new
+    printf 'L1\nfirst\nL3\n' >"$W/repo/$X"; printf '# 09\n' >"$W/repo/$N"
+    : >"$GHD/log"
+    EVAL_GIT="$STUBS/late-git" LATE="$N" LATE_AT=rm "$LAND" --docs-add "$X" "$N" --reason "a note" -C "$W/repo" --docs now >"$W/out" 2>&1; rc=$?
+    [ "$rc" = 1 ] && grep -qF "$N changed while it was being queued: the edit a1 is queued, but not every file of the checkout is back to HEAD" "$W/out" && grep -qF -- '--docs-drop a1' "$W/out" \
+        && [ "$(queued)" = "e/issues/05-x.md=L1|first|L3|+e/issues/09-n.md=# 09|" ] && [ "$(cat "$W/repo/$N")" = "$(printf '# 09\nlater')" ] && [ "$(cat "$W/repo/$X")" = "$(printf 'L1\nL2\nL3')" ] && [ "$(creates)" = 0 ] && [ ! -e "$LAND_TEST_LOCK" ] \
+        && ok "docs-add: a new file saved while the others are reset -> kept on disk, the message says the edit is queued" || bad "docs-add late reset: exit $rc: $(one) queue $(queued) file $(tr '\n' '|' <"$W/repo/$N")"
+    # the first command again: both files queued with what they hold now, and the reset runs under the lock
+    W="$T/late"; export GHD="$W/gh" GH_ORIGIN="$W/origin.git" LAND_TEST_LOCK="$W/repo/.git/main.lock" CHECKOUT="$W/repo"; gate_state late
     EVAL_GIT="$STUBS/late-git" "$LAND" --docs-add "$X" "$N" --reason "a note" -C "$W/repo" --docs now >"$W/out" 2>&1; rc=$?
     [ "$rc" = 0 ] && [ "$(creates)" = 1 ] && [ "$(git -C "$W/origin.git" show "refs/pull/900/head:$X" | tr '\n' '|')" = "L1|first|L3|later|" ] \
         && [ "$(git -C "$W/origin.git" show "refs/pull/900/head:$N" | tr '\n' '|')" = "# 09|later|" ] && [ "$(git -C "$W/repo" status --porcelain -- .scratch)" = "" ] \
@@ -219,6 +252,24 @@ echo '{}' >"$GHD/status-$new.json"
 git -C "$W/repo" config diff.ignoreSubmodules all
 not_carried "a submodule moved, and diff.ignoreSubmodules that hides it"
 
+# a change git shows as text, whose bytes read the same as UTF-8 (both are no UTF-8), and one at the very end of the diff
+# bytes_world <name> <text of f1.txt when verified> <its text now>, for printf
+bytes_world() {
+    new_world "$1" 1
+    git -C "$W/seed" config core.autocrlf false
+    git -C "$W/seed" checkout -q pr1 && printf "$2" >"$W/seed/f1.txt" && git -C "$W/seed" commit -qam verified && git -C "$W/seed" push -q -f origin pr1:refs/pull/1/head
+    old="$(head_of 1)"
+    printf "$3" >"$W/seed/f1.txt" && git -C "$W/seed" commit -qam now && git -C "$W/seed" push -q -f origin pr1:refs/pull/1/head
+    state "1:$old"
+    echo '{}' >"$GHD/status-$(head_of 1).json"
+}
+bytes_world latin1 'caf\351\n' 'caf\350\n'
+not_carried "another letter in latin1"
+bytes_world end-spaces 'last\n' 'last  \n'
+not_carried "spaces at the end of the last line"
+bytes_world end-cr 'last\n' 'last\r\n'
+not_carried "a CR at the end of the last line"
+
 # rebased with nothing new, under colours git is told to print always: the same change, carried
 new_world color 1
 git -C "$W/seed" checkout -q pr1 && sed -i.bak '1s/.*/one/' "$W/seed/base.txt" && rm -f "$W/seed/base.txt.bak" && git -C "$W/seed" commit -qam line1 && git -C "$W/seed" push -q -f origin pr1:refs/pull/1/head
@@ -249,6 +300,37 @@ echo '{}' >"$GHD/status-$new.json"
 echo '{"review":"success"}' >"$GHD/status-$new.json"
 "$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
 [ "$rc" = 0 ] && [ "$(merged_of 1)" = 1 ] && ok "review carry: ... with a review of its own the new head merges" || bad "review own: exit $rc: $(one)"
+
+# --- documents only, with a submodule that .gitmodules hides -----------------------------------------------------------
+# hidden_sub: main, and the checkout with it, names the submodule `sub` with ignore = all; bump <message> moves it beside a ticket file
+hidden_sub() {
+    printf '[submodule "sub"]\n\tpath = sub\n\turl = ./sub\n\tignore = all\n' >"$W/seed/.gitmodules"
+    git -C "$W/seed" add .gitmodules && git -C "$W/seed" update-index --add --cacheinfo "160000,$(git -C "$W/seed" rev-parse 'main^{tree}'),sub" && git -C "$W/seed" commit -q -m sub && git -C "$W/seed" push -q origin main
+    git -C "$W/repo" pull -q --ff-only origin main
+}
+bump() {
+    mkdir -p "$W/seed/.scratch" && echo note >"$W/seed/.scratch/n.md" && git -C "$W/seed" add .scratch \
+        && git -C "$W/seed" update-index --cacheinfo "160000,$(git -C "$W/seed" rev-parse main),sub" && git -C "$W/seed" commit -q -m "$1"
+}
+run_of() { printf '{"databaseId":%s,"headSha":"%s","status":"completed","conclusion":"%s","attempt":1,"createdAt":"%s","updatedAt":"%s","url":"https://github.com/o/r/actions/runs/%s"}' "$1" "$2" "$3" "$4" "$4" "$1"; }
+new_world sub-pr 1
+hidden_sub
+git -C "$W/seed" checkout -q -b s2 main && bump "note and sub" && git -C "$W/seed" push -q origin s2:refs/pull/2/head && git -C "$W/seed" checkout -q main
+state 2
+printf '[%s]\n' "$(run_of 1 "$(git -C "$W/seed" rev-parse main)" failure 2026-11-09T10:00:00Z)" >"$GHD/main-runs"
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
+[ "$rc" = 3 ] && [ "$(merges)" = 0 ] && grep -q '^#2 waits: main red since ' "$W/out" \
+    && ok "documents only: a PR that moves a submodule .gitmodules hides is code, it waits while main is red" || bad "sub pr: exit $rc: $(one)"
+# the same in a commit of main: its red push run is a verdict on the code, not on documents
+new_world sub-main 1
+hidden_sub
+green="$(git -C "$W/seed" rev-parse main)"
+bump "note and sub" && git -C "$W/seed" push -q origin main
+state 1
+printf '[%s,%s]\n' "$(run_of 2 "$(git -C "$W/seed" rev-parse main)" failure 2026-11-09T11:00:00Z)" "$(run_of 1 "$green" success 2026-11-09T10:00:00Z)" >"$GHD/main-runs"
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
+[ "$rc" = 3 ] && [ "$(merges)" = 0 ] && grep -q '^#1 waits: main red since ' "$W/out" \
+    && ok "documents only: a commit of main that moves such a submodule is code, its red run holds the next PR" || bad "sub main: exit $rc: $(one)"
 
 home_after="$(real_home_snapshot "$HOME" "$T")"
 [ "$home_before" = "$home_after" ] && ok "the real ~/.claude and ~/.claude/worfy-harness are unchanged" || { bad "the real home changed"; real_home_diff "$home_before" "$home_after"; }

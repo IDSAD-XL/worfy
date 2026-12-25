@@ -17,8 +17,8 @@
 // `--set` with `--expect`), as the switch of Code stories does (src/main/ipc/code-stories-setting.ts);
 // profile-set commits the change in the Harness home. It writes only while that login is still the one
 // gh has that may push to every repository of the Project; never quietly, never another login.
-import { existsSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { existsSync, realpathSync } from 'node:fs'
+import { basename, dirname, join } from 'node:path'
 import { confirmationText, type InstallOutcome, type InstallPlan } from '../harness/install'
 import {
   answerModels,
@@ -128,6 +128,13 @@ const done = (message: string | null = null): Outcome => ({ outcome: 'done', mes
 const failed = (message: string, check?: CheckId): Outcome => ({ outcome: 'failed', message, ...(check === undefined ? {} : { check }) })
 /** The rows one action answers for: a run that did not fail clears the failures of all of them. */
 const ROWS_OF: Partial<Record<RunnableAction, readonly CheckId[]>> = { 'harness-install': ['harness', 'harness-dependencies'] }
+
+/** The file `path` names on disk, through links; one that is not there yet, in the folder it would be in. */
+function fileOnDisk(path: string): string {
+  if (existsSync(path)) return realpathSync.native(path)
+  const folder = dirname(path)
+  return existsSync(folder) ? join(realpathSync.native(folder), basename(path)) : path
+}
 
 const tail = (text: string, lines = 5): string =>
   text
@@ -323,6 +330,7 @@ export class FirstRunActions {
    * the file and the command before and after. Only the statusLine key changes, written as the move
    * form writes it (writeStatusLine); a file changed after the dialog is refused. The settings.json of each Claude Code
    * account other than the first (worfy-accounts ticket 07) gets the same bridge naming its account, in the same dialog.
+   * Two accounts whose settings.json are one file on disk are refused before the dialog: the command names one account.
    */
   private async limitsBridge(): Promise<Outcome> {
     const { limits } = this.deps
@@ -331,6 +339,14 @@ export class FirstRunActions {
     const states = targets.map((target) => ({ target, state: limitsBridgeState({ ...limits, settingsFile: target.settingsFile, account: target.account, exists: existsSync }) }))
     const unavailable = states.find(({ state }) => state.kind === 'unavailable')
     if (unavailable !== undefined && unavailable.state.kind === 'unavailable') return failed(unavailable.state.reason)
+    const seen = new Map<string, string>()
+    for (const { settingsFile } of targets) {
+      const file = fileOnDisk(settingsFile)
+      const other = seen.get(file)
+      if (other !== undefined)
+        return failed(`${other} and ${settingsFile} are one file, ${file}. Its status line names one Claude Code account, so worfy cannot set up both: give each account a settings.json of its own. Nothing was changed`)
+      seen.set(file, settingsFile)
+    }
     const offers = states.flatMap(({ target, state }) => (state.kind === 'offer' ? [{ settingsFile: target.settingsFile, current: state.current, command: state.command }] : []))
     if (offers.length === 0) {
       // The copy is brought up to this build's on the way, as at the start of the app (refreshBridge).

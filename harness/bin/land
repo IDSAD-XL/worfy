@@ -345,8 +345,8 @@ function program(override, usual) {
     if (override.endsWith(".mjs")) return [process.execPath, [override]]
     return [override, []]
 }
-function run([file, pre], args, cwd, input) {
-    const r = spawnSync(file, [...pre, ...args], { cwd, input, encoding: "utf8", windowsHide: true, maxBuffer: 64 << 20 })
+function run([file, pre], args, cwd, input, encoding = "utf8") {
+    const r = spawnSync(file, [...pre, ...args], { cwd, input, encoding, windowsHide: true, maxBuffer: 64 << 20 })
     return { code: r.error ? 127 : (r.status ?? 128 + (SIGNALS[r.signal] || 0)), out: r.stdout || "", err: r.error ? r.error.message : r.stderr || "" }
 }
 const sh = (command, cwd, input) => {
@@ -450,11 +450,12 @@ function save(file, st) {
 }
 
 // --- git and gh ------------------------------------------------------------------------------
-function git(args, cwd, input) {
-    const r = run([GIT, []], args, cwd, input)
+function gitOut(args, cwd, input, encoding) {
+    const r = run([GIT, []], args, cwd, input, encoding)
     if (r.code !== 0) throw unread(`git ${args.join(" ")} (exit ${r.code}): ${firstLine(r.err)}`)
-    return r.out.trim()
+    return r.out
 }
+const git = (args, cwd, input) => gitOut(args, cwd, input).trim()
 function gh(st, args) {
     const r = run(program(process.env.LAND_GH, ["gh", []]), args, st.repo)
     log(`gh ${args.join(" ")} — exit ${r.code}`)
@@ -512,11 +513,13 @@ function ciWorkflowOf(st, head) {
 }
 // The PR's diff from its fork point off the main branch, outside the tickets root, without the `index` lines
 // (blob ids change with a rebase even when the change does not). The options take away what a person's git settings may put
-// in the place of the change: another diff program, a text conversion, colours, a submodule left out.
+// in the place of the change: another diff program, a text conversion, colours, a submodule left out. Read as latin1, one
+// character for each byte, and not trimmed: as UTF-8 two bytes that are no UTF-8 read the same, and a change may lie in the
+// spaces or the CR at the end of the last line.
 function prDiff(st, sha) {
     const remote = st.remote || "origin"
     const base = git(["merge-base", sha, `refs/remotes/${remote}/${st.branch}`], st.repo)
-    const d = git(["diff", "--binary", "--no-ext-diff", "--no-textconv", "--no-color", "--ignore-submodules=none", base, sha, "--", ".", `:(exclude)${st.tickets_root || ".scratch"}`], st.repo)
+    const d = gitOut(["diff", "--binary", "--no-ext-diff", "--no-textconv", "--no-color", "--ignore-submodules=none", base, sha, "--", ".", `:(exclude)${st.tickets_root || ".scratch"}`], st.repo, undefined, "latin1")
     return d
         .split("\n")
         .filter((l) => !l.startsWith("index "))
@@ -619,7 +622,7 @@ function documentsCommit(st, sha) {
     if (st.docs_only || ticketsRoot(st)) {
         try {
             if (haveCommit(st, sha)) {
-                const paths = git(["-c", "core.quotePath=false", "diff-tree", "-r", "--root", "--no-commit-id", "--name-only", "--no-renames", "-z", "-m", "--first-parent", sha], st.repo).split("\0").filter(Boolean)
+                const paths = git(["-c", "core.quotePath=false", "diff-tree", "-r", "--root", "--no-commit-id", "--name-only", "--no-renames", "--ignore-submodules=none", "-z", "-m", "--first-parent", sha], st.repo).split("\0").filter(Boolean)
                 docs = pathsAreDocuments(st, paths, `the commit ${short(sha)}`)
             }
         } catch (e) {
@@ -1135,9 +1138,10 @@ function profileOf(st) {
 }
 const field = (o, ...keys) => keys.reduce((v, k) => (v && typeof v === "object" ? v[k] : undefined), o)
 // The paths a PR changes from its fork point base to head (documentsOnly, verified); -z: a path as it is, not quoted
-// (non-ASCII letters, spaces).
+// (non-ASCII letters, spaces); --ignore-submodules=none: a submodule moved is no change of documents only, whatever the
+// person's git settings or .gitmodules leave out.
 function changedPaths(st, base, head) {
-    return git(["-c", "core.quotePath=false", "diff", "--name-only", "--no-renames", "-z", base, head], st.repo).split("\0").filter(Boolean)
+    return git(["-c", "core.quotePath=false", "diff", "--name-only", "--no-renames", "--ignore-submodules=none", "-z", base, head], st.repo).split("\0").filter(Boolean)
 }
 // The same paths with whether the change is a symbolic link (mode 120000 before or after it) or a submodule (160000), and
 // whether it is plain: a regular file added or changed, not deleted (storyExempt). `git diff --raw -z` gives
@@ -2173,7 +2177,8 @@ function asRead(f) {
 // Under the main-branch lock the files are read, and their bytes and base (the file at the checkout's HEAD) go into the
 // queue as one edit a<k>; then, still under it, the checkout's copies are put back to HEAD (a new file removed, from the
 // index too), so the fast-forward after the flush is not refused. A file whose bytes on disk are no longer the ones read
-// is not reset: exit 1, nothing queued, no file touched. The lock may be waited for long, so nothing read before it is used. `--docs now` flushes the queue in the same run, as --docs-flush does (the edit the next
+// is not reset: exit 1, nothing queued, no file touched. The same when git cannot reset them; if some are reset already, the
+// edit stays queued, and exit 1 says so. The lock may be waited for long, so nothing read before it is used. `--docs now` flushes the queue in the same run, as --docs-flush does (the edit the next
 // merge needs: a trail before a claim, a block epic-status must see).
 async function addOne(argv) {
     let dir = process.cwd()
@@ -2229,9 +2234,21 @@ async function addOne(argv) {
         }
         const fresh = files.filter((f) => f.base === null)
         const known = files.filter((f) => f.base !== null)
-        for (const f of fresh) fs.rmSync(f.abs, { force: true })
-        if (known.length) git(["checkout", "-q", "HEAD", "--", ...known.map((f) => f.file)], top)
-        if (fresh.length) git(["rm", "-q", "--cached", "--ignore-unmatch", "--", ...fresh.map((f) => f.file)], top)
+        try {
+            // git first: when it cannot write its index (another git holds the lock), no file has been touched yet
+            if (fresh.length) git(["rm", "-q", "-f", "--cached", "--ignore-unmatch", "--", ...fresh.map((f) => f.file)], top)
+            if (known.length) git(["checkout", "-q", "HEAD", "--", ...known.map((f) => f.file)], top)
+            for (const f of fresh) {
+                if (!asRead(f)) throw new Error(`${f.file} changed while it was being queued`)
+                fs.rmSync(f.abs)
+            }
+        } catch (e) {
+            if (!files.every(asRead))
+                return (refused = `--docs-add: ${e.message}: the edit ${a.id} is queued, but not every file of the checkout is back to HEAD. Look at git status, then send the edit (land --docs-flush) or take it out (land --docs-drop ${a.id})`)
+            q.edits = editsOf(q).filter((x) => x !== a)
+            save(qf, q)
+            return (refused = `--docs-add: ${e.message}: nothing is queued and no file of the checkout is touched, run the command again`)
+        }
         line = `docs queued: ${a.id} ${a.files.map((f) => f.path).join(", ")} (${reason}); the checkout's copies are back to HEAD; ${pendingOf(q)}`
         log(line)
     })

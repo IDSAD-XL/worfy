@@ -183,8 +183,8 @@ reset_env
 FAKE_GH_LOGGED_IN="someone-else" run; rc=$?
 common "account without login" "$rc"; unchanged "account without login"
 ctx="$(out_ctx)"
-[[ "$ctx" == *octo-org* && "$ctx" == *"no gh login under it"* && "$ctx" == *"gh auth login"* ]] \
-    && ok "account without login: additionalContext names the account and gh auth login" \
+[[ "$ctx" == *octo-org* && "$ctx" == *"no gh login under it"* && "$ctx" == *"gh auth status"*"gh auth login"* ]] \
+    && ok "account without login: additionalContext names the account, gh auth status and gh auth login" \
     || bad "account without login: stdout: $(head -c 300 "$T/out")"
 [ "$(printf '%s' "$ctx" | wc -l | tr -d ' ')" = 0 ] && ok "account without login: context is one line" \
     || bad "account without login: context has several lines"
@@ -200,9 +200,9 @@ ctx="$(out_ctx)"
 [[ "$ctx" == *octo-org* && "$ctx" == *"gh is not installed"* && "$ctx" != *"gh auth login"* ]] && ok "gh not installed: context names the account and gh, and no sign-in" \
     || bad "gh not installed: stdout: $(head -c 300 "$T/out")"
 
-# 3b. gh fails and does not say that the login is missing (a keychain that does not answer, a time limit): the
+# 3b. gh fails and does not say that the login is missing (a config it cannot read, an old gh without -u): the
 # session is told so, not that the sign-in is refused. gh's words are not repeated: the marker in them stays out.
-for says in "failed to read the keychain: $MARK" "context deadline exceeded" "unknown shorthand flag: 'u' in -u"; do
+for says in "failed to read configuration: $MARK" "context deadline exceeded" "unknown shorthand flag: 'u' in -u"; do
     reset_env
     FAKE_GH_LOGGED_IN="someone-else" FAKE_GH_SAYS="$says" FAKE_GH_EXIT=4 run; rc=$?
     common "gh fails [$says]" "$rc"; unchanged "gh fails [$says]"

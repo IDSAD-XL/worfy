@@ -88,7 +88,8 @@ of `land`. For each PR, in the order of the state file, `land`:
   done marks, merged with what the main branch has there by then, in the same documents PR. A file
   outside the tickets root (an ADR, `docs/`, the state file) is refused with exit 1 — it goes by a PR of
   its own. A file saved again while the command queues it is refused with exit 1 too, nothing queued and no
-  file touched: run the command again. **An edit the next merge or dispatch needs on the main branch** — the trail of a ticket before
+  file touched: run the command again. A message that says the edit is queued all the same names what is
+  left to do. **An edit the next merge or dispatch needs on the main branch** — the trail of a ticket before
   its claim, a `ticket block` that `epic-status` must show — takes `--docs now` (with `--watch`, in the
   background as above): queued and flushed in the same run, with whatever else the queue holds. **A new
   file** (a new ticket or spec, a picture) takes `--docs now` too, and without it is refused with exit 1:

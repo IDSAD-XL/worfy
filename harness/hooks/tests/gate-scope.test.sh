@@ -33,6 +33,8 @@
 #   - a workspace whose package.json has no name runs its scripts in its folder and is named by the folder: red
 #     when they fail, not "nothing ran" or green without them; a package.json the gate cannot read is "not
 #     verified", exit 3, with the file as the reason;
+#   - a package that depends on one without a name (by the name of its folder, or by a path: file:, link:, portal:,
+#     workspace:) is in the scope of a change there, and its green is not answered from the cache after one;
 #   - a plan the gate cannot read (the old tab-separated form) is "not verified", exit 3, not green.
 # Run: bash harness/hooks/tests/gate-scope.test.sh; exit code 0 means everything passed.
 # HOOKS_DIR runs the test on another copy of the hooks (for example, on the version before an edit).
@@ -150,6 +152,7 @@ O="$T/rootpkg"      # key "o": the root is a workspace itself, next to apps/web
 B="$T/beside"       # key "b": apps/api depends on a workspace outside the repository
 Z="$T/dots"         # key "z": a workspace in the folder «..odd», next to apps/web
 A="$T/nameless"     # key "a": apps/web has no name in its package.json; it depends on libs/ui
+H="$T/bypath"       # key "h": apps/web depends on packages without a name
 R="$T/rootall"      # key "r": a root script limited by root_if to .ts, checked with GATE_SCOPE=all
 # $1 = repository: workspaces packages/shared and packages/api, api depends on shared ("pkg-shared"),
 # committed; origin/main is that commit.
@@ -172,12 +175,19 @@ newrepo "$A" apps/web apps/api libs/ui
 jq 'del(.name) + {dependencies: {"pkg-ui": "*"}}' "$A/apps/web/package.json" >"$T/web.json" && mv "$T/web.json" "$A/apps/web/package.json"
 commit "$A" "apps/web without a name"
 git -C "$A" update-ref refs/remotes/origin/main HEAD
+newrepo "$H" apps/web apps/api libs/ui packages/kit packages/@acme/ui
+for dir in libs/ui packages/@acme/ui; do
+    jq 'del(.name)' "$H/$dir/package.json" >"$T/lib.json" && mv "$T/lib.json" "$H/$dir/package.json"
+done
+jq '.name = "ui"' "$H/packages/kit/package.json" >"$T/lib.json" && mv "$T/lib.json" "$H/packages/kit/package.json"
+commit "$H" "packages without a name, and one named as a folder"
 # The root of «rootall» has a "check" script and no workspaces.
 newrepo "$R"
 jq '. + {scripts: {check: "true"}}' "$R/package.json" >"$T/rootall-root.json" && mv "$T/rootall-root.json" "$R/package.json"
 git -C "$R" -c user.email=t@t -c user.name=t commit -q -a --amend --no-edit
 git -C "$R" update-ref refs/remotes/origin/main HEAD
-jq -n --arg m "$M" --arg s "$S" --arg q "$Q" --arg u "$U" --arg l "$L" --arg n "$N" --arg e "$E" --arg p "$P" --arg x "$X" --arg y "$Y" --arg d "$D" --arg f "$F" --arg r "$R" --arg w "$W" --arg c "$C" --arg o "$O" --arg g "$G" --arg b "$B" --arg z "$Z" --arg a "$A" '{repos: [
+jq -n --arg m "$M" --arg s "$S" --arg q "$Q" --arg u "$U" --arg l "$L" --arg n "$N" --arg e "$E" --arg p "$P" --arg x "$X" --arg y "$Y" --arg d "$D" --arg f "$F" --arg r "$R" --arg w "$W" --arg c "$C" --arg o "$O" --arg g "$G" --arg b "$B" --arg z "$Z" --arg a "$A" --arg h "$H" '{repos: [
+    {key: "h", match: $h, pm: "npm", root: {}, workspace: {fast: ["check"]}},
     {key: "b", match: $b, pm: "npm", root: {}, workspace: {fast: ["check"]}},
     {key: "z", match: $z, pm: "npm", root: {}, workspace: {fast: ["check"]}},
     {key: "a", match: $a, pm: "npm", root: {}, workspace: {fast: ["check"]}},
@@ -434,7 +444,7 @@ unlisted "the whole file in braces" '{ packages: ["apps/*"] }\n' '{ packages: ["
 answers() {
     gate "$3"
     local line key=c
-    case "$3" in "$O") key=o ;; "$G") key=g ;; "$B") key=b ;; "$Z") key=z ;; esac
+    case "$3" in "$O") key=o ;; "$G") key=g ;; "$B") key=b ;; "$Z") key=z ;; "$H") key=h ;; esac
     line="$(green_line)"
     if [ "$rc" -eq 0 ] && { { [ "$2" = again ] && [[ "${line%% (cache*}" == *" $key/apps/web:check"* ]] && [[ "$line" != *"(cache)" ]]; } ||
         { [ "$2" = cache ] && [[ "$line" == *"cache"*"$key/apps/web:check"* || "$line" == *"$key/apps/web:check"*"(cache)" ]]; }; }; then ok "$1"
@@ -525,11 +535,15 @@ gate "$A"
 if [ "$rc" -eq 0 ] && [[ "$scope" == *"added as dependents: apps/web (from libs/ui)"* ]] && [ "$(green_line)" = "[gate] green (fast): a/apps/web:check a/libs/ui:check" ]; then
     ok "a package without a name that depends on the changed one: in the scope"
 else bad "a package without a name that depends on the changed one: rc=$rc, out: ${out:0:600}"; fi
-# a name that is no text is no name
-echo '{ "name": 7, "scripts": { "check": "true" } }' >"$A/apps/web/package.json"
-gate "$A"
-if [ "$rc" -eq 0 ] && [[ "$(green_line)" == *" a/apps/web:check"* ]]; then ok "a name that is a number: the script of the package runs"
-else bad "a name that is a number: rc=$rc, out: ${out:0:600}"; fi
+# a name that is no text is no name: the script fails only when it runs in the folder of the package
+for name in 7 '""'; do
+    echo "{ \"name\": $name, \"scripts\": { \"check\": \"true\" } }" >"$A/apps/web/package.json"
+    : >"$A/apps/web/fails"
+    gate "$A"
+    if [ "$rc" -eq 2 ] && [[ "$out" == *"[gate] red (fast): a/apps/web:check"* ]]; then ok "the name $name: the script of the package runs in its folder"
+    else bad "the name $name: rc=$rc, out: ${out:0:600}"; fi
+    rm -f "$A/apps/web/fails"
+done
 # a byte order mark, which the package managers read over
 printf '\357\273\277{ "name": "pkg-web", "scripts": { "check": "true" } }\n' >"$A/apps/web/package.json"
 gate "$A"
@@ -557,6 +571,38 @@ unread "an unchanged package with a package.json cut short, another one changed"
 # the package.json of the root, which lists the workspaces
 git -C "$A" checkout -q -- .
 unread "the package.json of the root cut short" package.json '{ "workspaces": ['
+
+# --- 9e. A package that depends on one without a name ----------------------------------------------
+# $1 = description, $2 = the dependencies of apps/web, $3 = the package they lead to. An edit there alone puts apps/web in
+# the scope, so its failure is red (it has no name either, so the npm of this test sees its «fails»); and a green of
+# apps/web does not outlive the next edit there.
+leads() {
+    printf '{ "scripts": { "check": "true" }, "dependencies": %s }\n' "$2" >"$H/apps/web/package.json"
+    : >"$H/apps/web/fails"
+    commit "$H" "$1"
+    git -C "$H" update-ref refs/remotes/origin/main HEAD
+    echo 'export const more = 1' >>"$H/$3/mod.ts"
+    gate "$H"
+    if [ "$rc" -eq 2 ] && [[ "$scope" == *"added as dependents: apps/web (from $3)"* ]] && [[ "$out" == *"[gate] red (fast): h/apps/web:check"* ]] && [[ "${scope#*—}" != *" apps/api"* ]]; then
+        ok "$1: an edit in $3 puts apps/web in the scope, and its failure is red"
+    else bad "$1: rc=$rc, out: ${out:0:600}"; fi
+    rm -f "$H/apps/web/fails"
+    answers "$1: apps/web runs" again "$H"
+    answers "$1: nothing edited, from the cache" cache "$H"
+    echo 'export const last = 1' >>"$H/$3/mod.ts"
+    answers "$1: edited again, apps/web is not answered from the cache" again "$H"
+}
+leads "a dependency by the name of a folder" '{ "ui": "*" }' libs/ui
+leads "a dependency by a name another package has" '{ "ui": "*" }' packages/kit
+leads "a dependency by the name of a folder in a scope" '{ "@acme/ui": "workspace:^" }' packages/@acme/ui
+leads "a dependency by file:" '{ "design": "file:../../libs/ui" }' libs/ui
+leads "a dependency by link:" '{ "design": "link:../../libs/ui/" }' libs/ui
+leads "a dependency by portal:" '{ "design": "portal:../../libs/ui" }' libs/ui
+leads "a dependency by workspace: and a path" '{ "design": "workspace:../../libs/ui" }' libs/ui
+leads "a dependency by workspace: and a path from the root" '{ "design": "workspace:libs/ui" }' libs/ui
+leads "a dependency by a path alone" '{ "design": "../../libs/ui" }' libs/ui
+# a version that is no text breaks nothing, and one that leads to no package adds none
+leads "a dependency by file: among others" '{ "a": 1, "b": null, "c": "file:../../vendor", "design": "file:../../libs/ui" }' libs/ui
 
 # --- 10. A plan the gate cannot read -----------------------------------------------------------------
 # A resolver that prints the old tab-separated plan (an old copy of the hooks), or JSON of another
