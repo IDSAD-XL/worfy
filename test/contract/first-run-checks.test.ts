@@ -1003,7 +1003,7 @@ describe('first-run actions', () => {
    * script with a node.exe, so the real node comes on the PATH after the stand-ins; the rows still find node.cmd first.
    */
   const collectionsEnv = (extra: Record<string, string> = {}): Record<string, string> => loginEnv({ ...(WINDOWS ? { PATH: `${bin};${NODE_DIR}` } : {}), ...extra })
-  /** A stand-in for the Harness script bin/qmd-collections: logs its call and HARNESS_HOME; FAKE_COLLECTIONS_FAIL makes it fail. */
+  /** A stand-in for the Harness script bin/qmd-collections: logs its call and HARNESS_HOME; FAKE_COLLECTIONS_FAIL makes it fail, FAKE_COLLECTIONS_HANG never end for the Project of that name. */
   function collectionsScript(): string {
     const dir = join(harnessHome, 'plugin', 'bin')
     mkdirSync(dir, { recursive: true })
@@ -1015,6 +1015,7 @@ describe('first-run actions', () => {
           [
             'const e = process.env',
             'require("fs").appendFileSync(e.FIRST_RUN_TOOLS_LOG, `qmd-collections ${process.argv.slice(2).join(" ")} home=${e.HARNESS_HOME}\\n`)',
+            'if (e.FAKE_COLLECTIONS_HANG === process.argv[2]) return setInterval(() => {}, 1000)',
             'if (e.FAKE_COLLECTIONS_FAIL) { console.error(e.FAKE_COLLECTIONS_FAIL); process.exit(1) }',
             'console.log("qmd-collections: alpha-docs, alpha-tickets, alpha-memory")',
           ].join('\n'),
@@ -1024,6 +1025,7 @@ describe('first-run actions', () => {
     }
     shellStub(script, [
       'printf \'qmd-collections %s home=%s\\n\' "$*" "$HARNESS_HOME" >>"$FIRST_RUN_TOOLS_LOG"',
+      'if [ "$FAKE_COLLECTIONS_HANG" = "$1" ]; then exec /bin/sleep 600; fi',
       'if [ -n "$FAKE_COLLECTIONS_FAIL" ]; then printf \'%s\\n\' "$FAKE_COLLECTIONS_FAIL" >&2; exit 1; fi',
       "printf 'qmd-collections: alpha-docs, alpha-tickets, alpha-memory\\n'",
     ])
@@ -1064,6 +1066,22 @@ describe('first-run actions', () => {
     expect(result.outcome).toBe('failed')
     expect(checkOf(result.report, 'qmd-collections').status).toBe('fail')
     expect(checkOf(result.report, 'qmd-collections').hint).toContain('index.yml is not writable')
+  })
+
+  it('qmd collections: a script worfy stops at its limit is named with the limit, and the next Project is set up', async () => {
+    tools(...ALL_TOOLS, 'qmd')
+    collectionsScript()
+    // The limit is 30 min: that one timer runs out at once, every other as it was set.
+    const real = globalThis.setTimeout
+    const timers = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((run: (...args: unknown[]) => void, delay?: number, ...args: unknown[]) => real(run, delay === 30 * 60_000 ? 1500 : delay, ...args)) as typeof setTimeout)
+    try {
+      const result = await actions(collectionsEnv({ FAKE_COLLECTIONS_HANG: 'alpha' }), [true], [], [ALPHA, { name: 'beta', profile: 'beta', collections: [] }]).run('qmd-collections')
+      expect(result.outcome).toBe('failed')
+      expect(checkOf(result.report, 'qmd-collections').hint).toBe('The last attempt failed: alpha: qmd-collections did not end within 30 min, and worfy stopped it')
+      expect(calls()).toContain(`qmd-collections beta home=${harnessHome}`)
+    } finally {
+      timers.mockRestore()
+    }
   })
 
   it('runs nothing without "Confirm": a declined qmd install does not call npm', async () => {

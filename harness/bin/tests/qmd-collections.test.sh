@@ -9,6 +9,7 @@
 #   - Silent mode: paths in the Workflow folder, no `update:`; with consent qmd embed starts;
 #   - someone else's collection under one of the names: exit != 0, index.yml and the profile untouched;
 #   - a profile like acme's (collections already named): only `update:` changes, a copy next to it;
+#   - a profile whose own collection index.yml lost: it is put back; another missing name is a refusal;
 #   - what runs a file: a text file without a #! line is not run by node, a binary starts as it is;
 #   - qmd-install --yes <project>: the pinned qmd, the answer file, then these collections;
 #   - the project's repository stays clean (`git status --porcelain` empty) in every case.
@@ -274,7 +275,7 @@ for holder in live young; do
         for _ in $(seq 1 100); do [ -s "$LK/pid" ] && break; sleep 0.1; done
     fi
     collect x & cp_pid=$!
-    for _ in $(seq 1 30); do grep -q "added to" "$C/out" 2>/dev/null && break; sleep 0.2; done
+    for _ in $(seq 1 30); do grep -q "cloned the copy" "$C/out" 2>/dev/null && break; sleep 0.2; done
     sleep 2
     waiting=no; kill -0 "$cp_pid" 2>/dev/null && [ ! -e "$QMD_CALLS" ] && [ -d "$LK" ] && waiting=yes
     : >"$C/holder.go"; rm -rf "$LK"
@@ -293,7 +294,7 @@ HOME="$H" HARNESS_HOME="$HH" PATH="$(onpath "$C/slowbin"):$PATH" QMD_INDEX_YML="
     node "$BIN/qmd-refresh" --force --quiet; rc_refresh=$?
 sleep 1
 collect x & cp_pid=$!
-for _ in $(seq 1 30); do grep -q "added to" "$C/out" 2>/dev/null && break; sleep 0.2; done
+for _ in $(seq 1 30); do grep -q "cloned the copy" "$C/out" 2>/dev/null && break; sleep 0.2; done
 sleep 2
 waiting=no; kill -0 "$cp_pid" 2>/dev/null && [ ! -e "$QMD_CALLS" ] && [ -d "$LK" ] && waiting=yes
 wait "$cp_pid"; rc=$?
@@ -428,14 +429,25 @@ err="$(cat "$C/err")"
     && ok "inline content: one stderr line with the file, nothing changed, the block form and what to do next" \
     || bad "inline content: stderr [$err]"
 
-# The profile already names collections and index.yml has `collections: {}`: the profile's refusal, not the inline one.
-setup named-empty y "$(printf '%s' "$SILENT_Y" | sed 's/"lessons": "profile",/"lessons": "profile", "qmd": {"collections": ["y-docs"]},/')"
+# The profile already names a collection that is not one of the script's own, and index.yml has `collections: {}`: the
+# profile's refusal, not the inline one.
+setup named-empty y "$(printf '%s' "$SILENT_Y" | sed 's/"lessons": "profile",/"lessons": "profile", "qmd": {"collections": ["notes"]},/')"
 mkdir -p "$H/.config/qmd"; printf 'collections: {}\n%s\n' "$MODELS" >"$INDEX"; cp "$INDEX" "$C/index.0"
 collect y; rc=$?
-[ "$rc" -eq 1 ] && grep -qF "the profile names collections that $(printed "$INDEX") does not have: y-docs" "$C/out" && ! grep -q "inline" "$C/out" \
+[ "$rc" -eq 1 ] && grep -qF "the profile names collections that $(printed "$INDEX") does not have: notes" "$C/out" && ! grep -q "inline" "$C/out" \
     && cmp -s "$INDEX" "$C/index.0" && [ "$(copies_of)" = 0 ] \
     && ok "profile names collections, index.yml has collections: {}: the profile's refusal, nothing written" \
     || bad "named-empty: rc=$rc out=[$(cat "$C/out")]"
+# One of its own: put back, that one alone, and the profile stays byte for byte.
+setup named-lost y "$(printf '%s' "$SILENT_Y" | sed 's/"lessons": "profile",/"lessons": "profile", "qmd": {"collections": ["y-docs"]},/')"
+mkdir -p "$H/.config/qmd"; printf 'collections: {}\n%s\n' "$MODELS" >"$INDEX"; cp "$PROFILE" "$C/profile.0"
+collect y; rc=$?
+[ "$rc" -eq 0 ] && [ "$(cat "$INDEX")" = "collections:
+$(printf '%s\n' "$BLOCKS_Y" | head -n 3)
+$MODELS" ] && cmp -s "$PROFILE" "$C/profile.0" \
+    && ok "profile names y-docs, index.yml has collections: {}: y-docs is put back, the profile unchanged" \
+    || bad "named-lost: rc=$rc out=[$(cat "$C/out")] index.yml:
+$(cat "$INDEX")"
 
 # --- what runs a file (scriptCommand of lib/qmd-common.cjs) ----------------------------------
 # A text file without a #! line is not given to node: it is valid JavaScript here, and the marker says whether it ran.

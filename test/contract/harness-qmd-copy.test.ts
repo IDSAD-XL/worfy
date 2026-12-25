@@ -93,6 +93,29 @@ cp.spawnSync = (command, args, options) => {
   return { status: 128, signal: null, stdout: "", stderr: "fatal: unable to access '" + process.env.ASK_URL + "': no route\\n" }
 }
 `
+/**
+ * Loaded into a script before it starts: the code of AT_RUN runs once, at a moment of the script's own work (AT):
+ * `clone` — the clone of its copy is whole and not in its place yet; `lock` — it is about to take the lock of the index
+ * update; `write` — the new index.yml is about to take the place of the old one. The programs it starts get none of it.
+ */
+const AT_MOMENT = `const fs = require("node:fs"), path = require("node:path"), { mkdirSync, renameSync } = fs
+delete process.env.NODE_OPTIONS
+let ran = false
+const at = (moment) => {
+  if (ran || process.env.AT !== moment) return
+  ran = true
+  new Function("require", process.env.AT_RUN)(require)
+}
+fs.renameSync = (from, to) => {
+  if (String(from).includes(".new-")) at("clone")
+  if (path.basename(String(to)) === "index.yml") at("write")
+  return renameSync(from, to)
+}
+fs.mkdirSync = (folder, options) => {
+  if (path.basename(String(folder)) === "refresh.lock") at("lock")
+  return mkdirSync(folder, options)
+}
+`
 
 let root: string
 let home: string
@@ -110,6 +133,7 @@ beforeEach(() => {
   writeFileSync(join(root, 'ssh'), SSH, { mode: 0o755 })
   writeFileSync(join(root, 'at-rename.cjs'), AT_RENAME)
   writeFileSync(join(root, 'at-remote.cjs'), AT_REMOTE)
+  writeFileSync(join(root, 'at-moment.cjs'), AT_MOMENT)
   vi.stubEnv('QMD_COPY_SSH', join(root, 'ssh'))
   vi.stubEnv('STAND_IN_SSH_LOG', join(root, 'ssh.log'))
 })
@@ -148,6 +172,8 @@ interface Run {
 const script = (name: string, ...args: string[]): Promise<Run> => scriptWith({}, name, ...args)
 /** qmd-collections or qmd-sync-main that is cut at the rename of the clone: a failure of it, or an end of the process. */
 const cutAtRename = (how: 'fail' | 'kill', name: string): Promise<Run> => scriptWith({ NODE_OPTIONS: `--require ${slashed(join(root, 'at-rename.cjs'))}`, AT_RENAME: how }, name, 'site')
+/** qmd-collections of `site` with the code `run` at a moment of its work (AT_MOMENT). */
+const collectAt = (moment: 'clone' | 'lock' | 'write', run: string): Promise<Run> => scriptWith({ NODE_OPTIONS: `--require ${slashed(join(root, 'at-moment.cjs'))}`, AT: moment, AT_RUN: run }, 'qmd-collections', 'site')
 /** `qmd update` as a person types it, outside the Harness. */
 const qmdUpdate = (): Promise<Run> => start({}, join(root, 'bin', 'qmd'), 'update')
 const scriptWith = (extra: NodeJS.ProcessEnv, name: string, ...args: string[]): Promise<Run> => start(extra, join(BIN, name), ...args)
@@ -1065,5 +1091,163 @@ describe('sameRepository', () => {
   })
   it('withoutUser takes the user, the password and the token out of the URLs of a text', () => {
     expect(withoutUser(`fatal: unable to access 'https://alice:t0ken@${GITHUB}/a/b.git/': no\ngit@${GITHUB}: Permission denied; ssh://bob@h/x https://h/a.git?private_token=t0ken: no`)).toBe("fatal: unable to access 'https://github.com/a/b.git/': no\ngithub.com: Permission denied; ssh://h/x https://h/a.git no")
+  })
+})
+
+describe('index.yml while another program writes it', () => {
+  const lock = (): string => join(dirname(copy), 'refresh.lock')
+  const names = (): string[] => [...readFileSync(index, 'utf8').matchAll(/^ {2}(\S+):$/gm)].map((found) => found[1]!)
+  const three = (name: string): string[] => ['docs', 'tickets', 'memory'].map((each) => `${name}-${each}`)
+  const named = (name: string): string[] => (JSON.parse(readFileSync(profileOf(name), 'utf8')) as { qmd: { collections: string[] } }).qmd.collections
+  /** The code that puts a collection of its own under the name `name` at the end of index.yml. */
+  const appending = (name: string): string => `require("node:fs").appendFileSync(${JSON.stringify(index)}, ${JSON.stringify(`  ${name}:\n    path: /somewhere/else\n    pattern: "**/*.md"\n`)})`
+  /** The dated copies of index.yml that a write leaves. */
+  const backups = (): string[] => readdirSync(dirname(index)).filter((entry) => entry.startsWith('index.yml.2'))
+  /** Takes collections out of index.yml, as a write over a newer file does. */
+  const lose = (...lost: string[]): void => {
+    const blocks = readFileSync(index, 'utf8').split(/\n(?= {2}\S)/)
+    writeFileSync(index, `${blocks.filter((block) => !lost.some((name) => block.startsWith(`  ${name}:`))).join('\n').trimEnd()}\n`)
+  }
+  async function connected(): Promise<void> {
+    register('site', [repo('client-a').work])
+    register('blog', [repo('client-b').work])
+    for (const name of ['site', 'blog']) expect(await script('qmd-collections', name)).toMatchObject({ code: 0, stderr: '' })
+    expect(names()).toEqual([...three('site'), ...three('blog')])
+  }
+
+  it('a Project connected while another one waits for its clone: both keep their collections and are searched', async () => {
+    register('site', [repo('client-a').work])
+    register('blog', [repo('client-b').work])
+    const other = join(root, 'other.json')
+    const run = await collectAt(
+      'clone',
+      `const run = require("node:child_process").spawnSync(process.execPath, ${JSON.stringify([join(BIN, 'qmd-collections'), 'blog'])}, { encoding: "utf8" })
+      require("node:fs").writeFileSync(${JSON.stringify(other)}, JSON.stringify([run.status, run.stderr]))`,
+    )
+    expect(run.code, run.stderr).toBe(0)
+    expect(JSON.parse(readFileSync(other, 'utf8'))).toEqual([0, ''])
+    expect(names()).toEqual([...three('blog'), ...three('site')])
+    expect([named('site'), named('blog')]).toEqual([three('site'), three('blog')])
+    expect(searched()).toEqual({ 'site-docs': ['decision of client-a'], 'blog-docs': ['decision of client-b'] })
+    expect(existsSync(lock())).toBe(false)
+  })
+
+  it.each([
+    ['of a Project being connected', [] as string[]],
+    ['of a connected Project, whose update: line it brings up to date', ['site-docs']],
+  ])('the write %s is made over the file as it is under the lock, which is held to the end of it', async (_name, collections) => {
+    const { origin, work } = repo('client-a')
+    clone(origin, copy)
+    register('site', [work], { collections })
+    mkdirSync(dirname(index), { recursive: true })
+    writeFileSync(index, collections.length === 0 ? 'collections:\n' : `collections:\n  site-docs:\n    path: ${JSON.stringify(copy)}\n    pattern: "docs/adr/**/*.md"\n    update: qmd-sync-main site\n`)
+    expect((await collectAt('lock', appending('notes'))).code).toBe(0)
+    expect(names()).toEqual(collections.length === 0 ? ['notes', ...three('site')] : ['site-docs', 'notes'])
+    expect(readFileSync(index, 'utf8')).toContain('qmd-sync-main\\" site"')
+
+    const seen = join(root, 'seen')
+    writeFileSync(index, readFileSync(index, 'utf8').replaceAll(/update: .*/g, 'update: qmd-sync-main site'))
+    expect((await collectAt('write', `require("node:fs").writeFileSync(${JSON.stringify(seen)}, String(require("node:fs").readFileSync(${JSON.stringify(join(lock(), 'pid'))}, "utf8") === String(process.pid)))`)).code).toBe(0)
+    expect([readFileSync(seen, 'utf8'), existsSync(lock())]).toEqual(['true', false])
+  })
+
+  it.each(['clone', 'lock'] as const)('a collection of someone else that comes under a name of the Project meanwhile (%s) is refused, nothing changed', async (moment) => {
+    register('site', [repo('client-a').work])
+    mkdirSync(dirname(index), { recursive: true })
+    const before = 'collections:\n  notes:\n    path: /m\n'
+    writeFileSync(index, before)
+    const profile = readFileSync(profileOf('site'), 'utf8')
+    const run = await collectAt(moment, appending('site-tickets'))
+    expect(run).toMatchObject({ code: 1, stderr: expect.stringContaining("site-tickets in") as string })
+    expect(run.stderr).toContain("someone else's, nothing changed")
+    expect([readFileSync(index, 'utf8'), readFileSync(profileOf('site'), 'utf8')]).toEqual([`${before}  site-tickets:\n    path: /somewhere/else\n    pattern: "**/*.md"\n`, profile])
+    expect([backups(), existsSync(lock())]).toEqual([[], false])
+  })
+
+  it('an index.yml that is no longer in the block form under the lock: refused, and the lock is let go', async () => {
+    register('site', [repo('client-a').work])
+    const run = await collectAt('lock', `const fs = require("node:fs"); fs.mkdirSync(${JSON.stringify(dirname(index))}, { recursive: true }); fs.writeFileSync(${JSON.stringify(index)}, "collections: [a]\\n")`)
+    expect(run).toMatchObject({ code: 1, stderr: expect.stringContaining('holds an inline value') as string })
+    expect([readFileSync(index, 'utf8'), existsSync(lock())]).toEqual(['collections: [a]\n', false])
+  })
+
+  it('a run killed while it held the lock does not hold up the next one', async () => {
+    register('site', [repo('client-a').work])
+    expect((await collectAt('write', 'process.kill(process.pid, "SIGKILL")')).code).not.toBe(0)
+    expect([existsSync(lock()), existsSync(index)]).toEqual([true, false])
+    const run = await script('qmd-collections', 'site')
+    expect(run.code, run.stderr).toBe(0)
+    expect(run.stdout).toContain('was left by a holder that is gone: taken')
+    expect([names(), existsSync(lock())]).toEqual([three('site'), false])
+  })
+
+  it('nothing to write: the lock of a running update is not waited for', async () => {
+    await connected()
+    mkdirSync(lock())
+    writeFileSync(join(lock(), 'pid'), String(process.pid))
+    expect((await script('qmd-collections', 'site')).stdout).toContain('nothing to change')
+    expect(readFileSync(join(lock(), 'pid'), 'utf8')).toBe(String(process.pid))
+  })
+
+  it.each([
+    ['all three', three('site'), false],
+    ['one of them', ['site-docs'], false],
+    ['all three, and the copy is gone', three('site'), true],
+    ['one of them, and the copy is gone', ['site-tickets'], true],
+  ])('a connected Project whose collections index.yml lost gets them back, a second run changes nothing: %s', async (_name, lost, withoutCopy) => {
+    await connected()
+    lose(...lost)
+    if (withoutCopy) removeTestTree(copy)
+    const profile = readFileSync(profileOf('site'), 'utf8')
+    const run = await script('qmd-collections', 'site')
+    expect(run.code, run.stderr).toBe(0)
+    expect(run.stdout).toContain(`added to ${index}: ${lost.join(', ')}`)
+    expect(names().sort()).toEqual([...three('site'), ...three('blog')].sort())
+    expect(searched()).toEqual({ 'site-docs': ['decision of client-a'], 'blog-docs': ['decision of client-b'] })
+    expect(readFileSync(profileOf('site'), 'utf8')).toBe(profile)
+
+    const [after, copies] = [readFileSync(index, 'utf8'), backups()]
+    expect((await script('qmd-collections', 'site')).stdout).toContain('nothing to change')
+    expect([readFileSync(index, 'utf8'), readFileSync(profileOf('site'), 'utf8'), backups()]).toEqual([after, profile, copies])
+  })
+
+  it('only the collections the Profile names come back, and the others stay as the person has them', async () => {
+    await connected()
+    amend('site', { qmd: { collections: ['site-docs', 'site-memory'], covers: 'mine' } })
+    lose('site-docs', 'site-tickets')
+    const text = readFileSync(index, 'utf8')
+    writeFileSync(index, text.replace(/( {2}site-memory:\n {4}path: ).*/, '$1/moved/by/hand'))
+    const run = await script('qmd-collections', 'site')
+    expect(run.code, run.stderr).toBe(0)
+    expect(names()).toEqual(['site-memory', ...three('blog'), 'site-docs'])
+    expect(readFileSync(index, 'utf8')).toContain('path: /moved/by/hand')
+    expect([named('site'), readFileSync(profileOf('site'), 'utf8').includes('"covers":"mine"')]).toEqual([['site-docs', 'site-memory'], true])
+  })
+
+  it('a memory collection comes back without a copy that no collection reads; one the Profile does not name keeps its folder', async () => {
+    register('site', [repo('client-a').work], { collections: ['notes', 'site-memory'] })
+    mkdirSync(dirname(index), { recursive: true })
+    writeFileSync(index, `collections:\n  notes:\n    path: ${JSON.stringify(join(root, 'notes'))}\n`)
+    const run = await script('qmd-collections', 'site')
+    expect(run.code, run.stderr).toBe(0)
+    expect([names(), existsSync(copy)]).toEqual([['notes', 'site-memory'], false])
+
+    amend('site', { qmd: { collections: ['notes'] } })
+    const text = readFileSync(index, 'utf8')
+    expect((await scriptWith({ CLAUDE_CONFIG_DIR: join(home, 'work') }, 'qmd-collections', 'site')).stdout).toContain('nothing to change')
+    expect(readFileSync(index, 'utf8')).toBe(text)
+  })
+
+  it.each([
+    ['a collection of the person', { collections: ['site-docs', 'notes'] }, {}, 'site-docs, notes'],
+    ['the docs of a Profile that names none any more', { collections: ['site-docs'] }, { docs: {} }, 'site-docs'],
+  ])('a missing collection it cannot make is refused, nothing changed: %s', async (_name, qmd, fields, missing) => {
+    register('site', [repo('client-a').work], qmd)
+    amend('site', fields)
+    mkdirSync(dirname(index), { recursive: true })
+    writeFileSync(index, 'collections: {}\n')
+    const run = await script('qmd-collections', 'site')
+    expect(run).toMatchObject({ code: 1, stderr: expect.stringContaining(`the profile names collections that ${index} does not have: ${missing} — nothing changed`) as string })
+    expect([readFileSync(index, 'utf8'), existsSync(copy)]).toEqual(['collections: {}\n', false])
   })
 })
