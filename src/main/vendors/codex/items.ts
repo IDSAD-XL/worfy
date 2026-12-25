@@ -283,7 +283,7 @@ export class CodexItems {
    * quiet beside a Subagent's request, as before worfy-polish ticket 413.
    */
   waits(threadId: string): boolean {
-    return [...this.started.values()].some((item) => item.type === 'collabAgentToolCall' && item.tool === 'wait' && item.senderThreadId === threadId)
+    return [...this.started.values()].some(({ item }) => item.type === 'collabAgentToolCall' && item.tool === 'wait' && item.senderThreadId === threadId)
   }
 
   /**

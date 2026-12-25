@@ -24,9 +24,9 @@ Source: review тикетов 407 и 410, scan хранилища (2026-12-24 и
 
 ## Готово, когда
 
-- [ ] Test-ы на три пункта, красные без исправления.
+- [x] Test-ы на три пункта, красные без исправления.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on trash-popover, image-node, screen-channel, history and canvas-images tests: exit 0; 14 of them red without the fix · mac - · eaf5fbbde8b5269a962394812c644e87dbd13696
-- [ ] Прежние test-ы Canvas, Trash и картинок зелёные, mutant-ы красные. Страницы docs/features говорят то же, что код.
+- [x] Прежние test-ы Canvas, Trash и картинок зелёные, mutant-ы красные. Страницы docs/features говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the 176 test files of the Canvas, the Trash, images and the link: exit 0, 15 mutants red, `pnpm lint` exit 0 · mac - · eaf5fbbde8b5269a962394812c644e87dbd13696
 - [ ] CI PR-а зелёный.
 
