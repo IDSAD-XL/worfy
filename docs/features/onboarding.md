@@ -101,7 +101,7 @@ attempt failed: …", until the next attempt or until the check itself passes.
 - "Install…" on the qmd row runs `npm install -g` for qmd in the login shell. The models are a separate step. When npm ends
   well and qmd is neither on the PATH nor in the global folder of npm, the action fails and names that folder.
 - "Download…" and "Skip…" answer the question of the models. "Set up…" runs the collections script for each Project that lacks
-  them. The install has 10 minutes and the download 2 hours: at the limit worfy ends the command with everything it started,
+  them. The install has 10 minutes, the download 2 hours and the script 30 minutes for each Project: at the limit worfy ends the command with everything it started,
   and the row says which limit passed. Quitting worfy asks them to end: a program that ignores SIGTERM may outlive it, and so may
   one on Windows when `taskkill` does not start in time. After the limit or a quit the models already downloaded stay, and the
   next "Download…" takes a model cut off in the middle from its start, up to 1.2 GiB.

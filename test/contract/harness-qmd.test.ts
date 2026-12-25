@@ -645,6 +645,16 @@ describe('setupCollections', () => {
     expect(result).toEqual({ code: 0, output: `args=worfy mark=login-shell hh=${harnessHome}\n` })
   })
 
+  it('a script that ends by a signal of its own was not stopped at the limit', async () => {
+    const scripts = join(root, 'harness-bin')
+    mkdirSync(scripts)
+    writeFileSync(join(scripts, 'qmd-collections'), nodeScript("process.kill(process.pid, 'SIGKILL')"))
+    const result = await setupCollections({ harnessHome, claudeHome, env: scriptsEnv([NODE_DIR], { HOME: home }), binDir: scripts, project: 'worfy' })
+    // Windows has no signals: the script ends there with a code.
+    if (!WINDOWS) expect(result.code).toBeNull()
+    expect([result.code === 0, result.stopped]).toEqual([false, undefined])
+  })
+
   it('no node on the PATH: nothing starts, code null and the reason', async () => {
     const scripts = join(root, 'harness-bin')
     mkdirSync(scripts)

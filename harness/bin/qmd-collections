@@ -41,10 +41,18 @@
 // with that account's CLAUDE_CONFIG_DIR), it is rewritten to the memory folder in CLAUDE_CONFIG_DIR of
 // this run, and qmd.covers with it. A memory collection that reads any other folder is someone else's.
 //
+// A profile that names collections index.yml does not have (another program wrote the file over them): the ones of the
+// three above are put back, those the profile names and no others, and the profile stays. Any other missing name is a
+// refusal, nothing changed: what it read is not known here.
+//
 // The `collections: {}` line qmd writes before it has any collection becomes `collections:` with the blocks under it;
 // any other value on that line is a refusal that says how to put the file into the block form.
 //
-// Every write of index.yml is preceded by a copy next to it, index.yml.<date>. A second run changes
+// Every write of index.yml is made under the lock of the index update, over the file as it is read there: a clone takes
+// minutes, and another project may be connected meanwhile. The clone of a project that is being connected does not hold
+// the lock. Nothing is written into a file with a line that is not understood (another indent, JSON, an anchor before a
+// name, a byte order mark): a block added there could make the file unreadable for qmd, and the search of every project
+// with it. The refusal names the line. A write is preceded by a copy next to it, index.yml.<date>. A second run changes
 // nothing. A collection with one of the names and another path is someone else's: refusal, exit 1,
 // index.yml and the profile untouched. The project's repository is only read (its origin URL).
 //
@@ -59,7 +67,7 @@ const path = require("node:path")
 const os = require("node:os")
 const { spawn, spawnSync } = require("node:child_process")
 const q = require("../lib/qmd-common.cjs")
-const { copyOf, keepFolders, missingFolders, ownCopy, passOver, putClone, within, withoutUser } = require("../lib/qmd-copy.cjs")
+const { copyOf, keepFolders, missingFolders, ownCopy, passOver, putClone, readCollections, within, withoutUser } = require("../lib/qmd-copy.cjs")
 
 const HOME = q.home()
 const CLAUDE = path.join(os.homedir(), ".claude")
@@ -133,57 +141,18 @@ try {
 const PROFILE_FILE = path.join(P._resolved.dir, "profile.json")
 const MODE = P.mode
 
-// --- index.yml: collections are keys indented by 2 under `collections:`, fields by 4 ---------
-// (the same reading as in qmd-refresh). Values in quotes are read as JSON or as a YAML single-quoted string.
-const unquote = q.unquote
+// --- index.yml: read by its lines (readCollections of lib/qmd-copy.cjs) ------------------------
 function readIndex() {
     const text = fs.existsSync(INDEX_YML) ? fs.readFileSync(INDEX_YML, "utf8") : null
-    const lines = text === null ? [] : text.split("\n")
-    const collections = new Map()
-    let start = -1 // the `collections:` line
-    let end = -1 // the first line after the block
-    let current = null
-    let empty = false // the key's line is `collections: {}`
-    for (let i = 0; i < lines.length; i++) {
-        const line = lines[i]
-        if (/^[^ #\s]/.test(line)) {
-            if (start >= 0 && end < 0) end = i
-            if (/^collections:/.test(line)) {
-                // qmd writes `collections: {}` while it has no collection: the key with nothing under it.
-                empty = /^collections:\s*\{\s*\}\s*$/.test(line)
-                if (!empty && !/^collections:\s*$/.test(line))
-                    die(
-                        1,
-                        `${INDEX_YML}: "collections:" holds an inline value — nothing changed; this script edits only the block form: ` +
-                            `"collections:" alone on its line, each collection under it indented by two spaces, its path: and pattern: ` +
-                            `indented by four; rewrite the file that way and run qmd-collections again`,
-                    )
-                start = i
-            }
-            current = null
-            continue
-        }
-        if (start < 0 || end >= 0) continue
-        const key = /^ {2}([^ #][^:]*):\s*$/.exec(line)
-        if (key) {
-            current = { name: key[1], path: null, pathLine: -1, update: null, updateLine: -1, last: i }
-            collections.set(current.name, current)
-            continue
-        }
-        const field = /^ {4}(path|update):(.*)$/.exec(line)
-        if (current && field) {
-            if (field[1] === "path") {
-                current.path = unquote(field[2])
-                current.pathLine = i
-            } else {
-                current.update = unquote(field[2])
-                current.updateLine = i
-            }
-        }
-        if (current && /^ {4}\S/.test(line)) current.last = i
-    }
-    if (start >= 0 && end < 0) end = lines.length
-    return { text, lines, collections, start, end, empty }
+    const index = { text, ...readCollections(text ?? "") }
+    if (index.inline >= 0)
+        die(
+            1,
+            `${INDEX_YML}: "collections:" holds an inline value — nothing changed; this script edits only the block form: ` +
+                `"collections:" alone on its line, each collection under it indented by two spaces, its path: and pattern: ` +
+                `indented by four; rewrite the file that way and run qmd-collections again`,
+        )
+    return { ...index, collections: new Map(index.collections.map((c) => [c.name, c])) }
 }
 const yamlScalar = (v) => (/^[A-Za-z0-9_/.~][A-Za-z0-9_/.,~@+=-]*( [A-Za-z0-9_/.,~@+=-]+)*$/.test(v) ? v : JSON.stringify(v))
 // --- writes ------------------------------------------------------------------------------
@@ -225,10 +194,11 @@ function memoryElsewhere(c) {
     const project = path.dirname(p)
     return path.basename(p) === "memory" && path.basename(project) === path.basename(path.dirname(memoryPath)) && path.basename(path.dirname(project)) === "projects"
 }
-// Rewrites the path: line of <project>-memory to memoryPath; the path it read before, or null.
+// Rewrites the path: line of <project>-memory to memoryPath; the path it read before, or null. Not in a profile that
+// names other collections and not this one.
 function retargetMemory(index, lines) {
     const c = index.collections.get(`${NAME}-memory`)
-    if (!memoryElsewhere(c)) return null
+    if (!memoryElsewhere(c) || (named.length > 0 && !named.includes(c.name))) return null
     lines[c.pathLine] = `    path: ${yamlScalar(memoryPath)}`
     return c.path
 }
@@ -240,6 +210,13 @@ const writeProfile = (raw, before) => {
     fs.renameSync(tmp, PROFILE_FILE)
     return true
 }
+// qmd.covers of a connected project after retargetMemory: the folder it named before, replaced by the new one.
+function followMemory(moved) {
+    const raw = JSON.parse(fs.readFileSync(PROFILE_FILE, "utf8"))
+    const before = JSON.stringify(raw, null, 2) + "\n"
+    if (raw.qmd && typeof raw.qmd.covers === "string") raw.qmd.covers = raw.qmd.covers.split(moved).join(memoryPath)
+    if (writeProfile(raw, before)) say(`qmd.covers of ${PROFILE_FILE} names ${memoryPath}`)
+}
 
 // --- the lock of an index update ------------------------------------------------------------
 // The lock shared with qmd-mcp and qmd-refresh: `qmd update` checks out the shared copies.
@@ -247,6 +224,14 @@ const LOCK = q.lockDir()
 // An abandoned lock (q.abandoned): worfy kills this script with its process group (at a time limit, on
 // quit), and the lock it held stays; qmd-mcp drops such a lock only when it starts.
 const abandoned = q.abandoned
+// Whether this process holds the lock: only then it may let go of it. A refusal under the lock ends the process at
+// once (die), and no `finally` runs then.
+let holding = false
+const letGo = () => {
+    if (holding) q.dropLock()
+    holding = false
+}
+process.on("exit", letGo)
 // Waits for the lock and takes it, with this process's pid in it; ends the script with `then` when it stays held.
 function takeLock(then) {
     fs.mkdirSync(CACHE, { recursive: true })
@@ -255,7 +240,7 @@ function takeLock(then) {
     while (!locked) {
         try {
             fs.mkdirSync(LOCK)
-            locked = true
+            locked = holding = true
         } catch {
             if (abandoned(LOCK)) {
                 // Moved aside under a name of its own before it is deleted: another waiter may have taken the lock
@@ -300,8 +285,35 @@ const withLock = (work) => {
     try {
         return work()
     } finally {
-        q.dropLock()
+        letGo()
     }
+}
+// A line of index.yml that is not understood, or a text a new block may change: nothing is written into the file.
+function refuseUnread({ text, unread, kept }) {
+    if (unread < 0 && kept >= 0)
+        die(1, `line ${kept + 1} of ${INDEX_YML} begins a text that takes in the empty lines behind it or the end of the file, and a collection added there may change it: write it with \`|-\` and run qmd-collections again — nothing changed`)
+    if (unread < 0) return
+    const what = text.startsWith("\uFEFF") ? "begins with a byte order mark: save the file without it" : "is not in the form qmd writes: `collections:` at the start of its line, a collection as its name and a colon indented by two spaces, its fields by four"
+    die(1, `line ${unread + 1} of ${INDEX_YML} ${what}, and run qmd-collections again — nothing changed`)
+}
+// Changes index.yml by `plan`, which gets the file as it is and changes its lines; its answer, with `changed`. The file
+// is read again under the lock and written before the lock is let go: what another run wrote meanwhile stays. Without
+// anything to write the lock is not taken: an index update may hold it for minutes.
+function editIndex(plan) {
+    const read = () => {
+        const index = readIndex()
+        const lines = index.lines.slice()
+        const done = plan(index, lines)
+        const text = lines.join("\n")
+        if (text !== index.text) refuseUnread(index)
+        return { index, done, text }
+    }
+    const first = read()
+    if (first.text === first.index.text) return { ...first.done, changed: false }
+    return withLock(() => {
+        const now = read()
+        return { ...now.done, changed: writeIndex(now.index, now.text) }
+    })
 }
 // Clones the copy where there is none, next to its place: a run that is killed leaves no half of a copy there. Returns
 // the reason when it cannot, else null.
@@ -338,27 +350,21 @@ function checkCopy({ copy, branch, auth }) {
 // --- the profile already names its collections: only the update: paths and the memory folder ---
 const index = readIndex()
 const named = (P.qmd && Array.isArray(P.qmd.collections) && P.qmd.collections) || []
-if (named.length > 0) {
-    const missing = named.filter((n) => !index.collections.has(n))
-    if (missing.length > 0)
-        die(1, `the profile names collections that ${INDEX_YML} does not have: ${missing.join(", ")} — nothing changed`)
-    const lines = index.lines.slice()
-    const fixed = retargetUpdates(index, lines)
-    const moved = named.includes(`${NAME}-memory`) ? retargetMemory(index, lines) : null
-    if ((fixed.length > 0 || moved !== null) && writeIndex(index, lines.join("\n"))) {
+const lost = named.filter((n) => !index.collections.has(n))
+// Whether a collection the profile names, or one of the folders `paths`, is in the folder `copy`.
+const readsCopy = (paths, copy) => [...paths, ...named.map((n) => index.collections.get(n)?.path)].some((p) => p && within(expandHome(p), copy))
+if (named.length > 0 && lost.length === 0) {
+    const { fixed, moved, changed } = editIndex((now, lines) => ({ fixed: retargetUpdates(now, lines), moved: retargetMemory(now, lines) }))
+    if (changed) {
         if (fixed.length > 0) say(`update: of ${fixed.join(", ")} now runs ${SYNC_FOR_UPDATE}`)
         if (moved !== null) {
             say(`${NAME}-memory now reads ${memoryPath}, not ${moved}; qmd indexes it on its next update`)
-            const raw = JSON.parse(fs.readFileSync(PROFILE_FILE, "utf8"))
-            const before = JSON.stringify(raw, null, 2) + "\n"
-            if (raw.qmd && typeof raw.qmd.covers === "string") raw.qmd.covers = raw.qmd.covers.split(moved).join(memoryPath)
-            if (writeProfile(raw, before)) say(`qmd.covers of ${PROFILE_FILE} names ${memoryPath}`)
+            followMemory(moved)
         }
     } else say(`the profile already names ${named.join(", ")}, all in ${INDEX_YML} — nothing to change`)
     if (MODE === "full") {
         const facts = copyFacts()
-        const read = named.map((n) => index.collections.get(n)).some((c) => c.path && within(expandHome(c.path), facts.copy))
-        if (!facts.there && read ? restoreCopy(facts) : checkCopy(facts)) {
+        if (!facts.there && readsCopy([], facts.copy) ? restoreCopy(facts) : checkCopy(facts)) {
             // Without this file the next check of qmd-refresh updates, though the main branch has not moved.
             fs.rmSync(q.indexedFile(), { force: true })
             say("qmd indexes the new copy on its next update")
@@ -376,10 +382,6 @@ if (MODE === "full") {
     facts = copyFacts()
     source = facts.copy
     update = updateLine(NAME)
-    if (!facts.there) {
-        const error = cloneCopy(facts)
-        if (error !== null) die(1, error)
-    }
 } else if (MODE === "silent") {
     const folder = P.workflow && typeof P.workflow.folder === "string" ? path.normalize(expandHome(P.workflow.folder)) : path.join(HARNESS_HOME, "projects", NAME, "workflow")
     if (!fs.existsSync(folder)) die(1, `the Workflow folder ${folder} does not exist`)
@@ -418,65 +420,93 @@ const ticketsPath = path.normalize(path.isAbsolute(ticketsRoot) ? ticketsRoot.re
 const ticketsRelative = path.relative(source, ticketsPath)
 const ticketsInSource = !ticketsRelative.startsWith("..") && !path.isAbsolute(ticketsRelative)
 
-const wanted = []
+let wanted = []
 if (patterns.length > 0) wanted.push({ name: `${NAME}-docs`, path: source, pattern: patterns.join(","), update })
 else say(`the profile names no ADR directory, CONTEXT, HANDOFF or lessons inside ${source}: no ${NAME}-docs collection`)
 wanted.push({ name: `${NAME}-tickets`, path: ticketsPath, pattern: "**/*.md", update: ticketsInSource ? update : null })
 wanted.push({ name: `${NAME}-memory`, path: memoryPath, pattern: "**/*.md", update: null })
 
-// Someone else's collection under one of the names: refuse before writing anything.
-const foreign = wanted.filter((w) => {
-    const c = index.collections.get(w.name)
-    return c && path.resolve(expandHome(c.path || "")) !== path.resolve(w.path) && !(w.name === `${NAME}-memory` && memoryElsewhere(c))
-})
-if (foreign.length > 0)
-    die(1, foreign.map((w) => `collection ${w.name} in ${INDEX_YML} reads ${index.collections.get(w.name).path}, not ${w.path}`).join("; ") + " — someone else's, nothing changed")
+// Before a refusal below names a collection that may be in such a line, and before the clone.
+if (lost.length > 0 || wanted.some((w) => !index.collections.has(w.name))) refuseUnread(index)
 
-const replaced = facts !== null && facts.there && checkCopy(facts) // the copy held another repository
+// A connected project gets back only what index.yml lost of these three; the rest is as the person has it.
+if (named.length > 0) {
+    if (lost.some((n) => !wanted.some((w) => w.name === n)))
+        die(1, `the profile names collections that ${INDEX_YML} does not have: ${lost.join(", ")} — nothing changed`)
+    wanted = wanted.filter((w) => lost.includes(w.name))
+}
+
+// Someone else's collection under one of the names: refuse before writing anything.
+function refuseForeign(now) {
+    const foreign = wanted.filter((w) => {
+        const c = now.collections.get(w.name)
+        return c && path.resolve(expandHome(c.path || "")) !== path.resolve(w.path) && !(w.name === `${NAME}-memory` && memoryElsewhere(c))
+    })
+    if (foreign.length > 0)
+        die(1, foreign.map((w) => `collection ${w.name} in ${INDEX_YML} reads ${now.collections.get(w.name).path ?? "a folder given in a form this script does not read"}, not ${w.path}`).join("; ") + " — someone else's, nothing changed")
+}
+refuseForeign(index)
+
+let replaced = false // the copy held another repository
+if (facts !== null && !facts.there && readsCopy(wanted.map((w) => w.path), facts.copy)) {
+    const error = cloneCopy(facts)
+    if (error !== null) die(1, error)
+} else if (facts !== null) replaced = checkCopy(facts)
 
 // --- index.yml ---------------------------------------------------------------------------
-const lines = index.lines.slice()
 const block = (w) => [
     `  ${w.name}:`,
     `    path: ${yamlScalar(w.path)}`,
     `    pattern: ${yamlScalar(w.pattern)}`,
     ...(w.update ? [`    update: ${yamlScalar(w.update)}`] : []),
 ]
-const fresh = wanted.filter((w) => !index.collections.has(w.name))
-const fixed = retargetUpdates(index, lines)
-const moved = retargetMemory(index, lines)
-if (fresh.length > 0) {
-    const added = fresh.flatMap(block)
-    if (index.start < 0) {
-        const rest = index.text === null || index.text === "" ? [] : lines
-        lines.splice(0, lines.length, "collections:", ...added, ...rest)
-        if (rest.length === 0) lines.push("")
-    } else {
-        let at = index.end
-        while (at > index.start + 1 && lines[at - 1].trim() === "") at--
-        lines.splice(at, 0, ...added)
-        if (index.empty) lines[index.start] = "collections:"
+const {
+    fresh,
+    fixed,
+    moved,
+    changed: indexChanged,
+} = editIndex((now, lines) => {
+    refuseForeign(now) // again: the clone may have taken minutes
+    const fresh = wanted.filter((w) => !now.collections.has(w.name))
+    const fixed = retargetUpdates(now, lines)
+    const moved = retargetMemory(now, lines)
+    if (fresh.length > 0) {
+        const added = fresh.flatMap(block)
+        if (now.start < 0) {
+            const rest = now.text === null || now.text === "" ? [] : lines
+            lines.splice(0, lines.length, "collections:", ...added, ...rest)
+            if (rest.length === 0) lines.push("")
+        } else {
+            let at = now.end
+            while (at > now.start + 1 && /^[ \t\r]*$/.test(lines[at - 1])) at-- // not trim(): a line of one nbsp is text in YAML
+            lines.splice(at, 0, ...added)
+            if (now.empty) lines[now.start] = "collections:"
+        }
     }
-}
-const indexChanged = writeIndex(index, lines.join("\n"))
+    return { fresh, fixed, moved }
+})
 if (fresh.length > 0) say(`added to ${INDEX_YML}: ${fresh.map((w) => w.name).join(", ")}`)
 if (fixed.length > 0) say(`update: of ${fixed.join(", ")} now runs ${SYNC_FOR_UPDATE}`)
 if (moved !== null) say(`${NAME}-memory now reads ${memoryPath}, not ${moved}`)
 
-// --- the profile: only the qmd field -----------------------------------------------------
-const raw = JSON.parse(fs.readFileSync(PROFILE_FILE, "utf8"))
-const names = wanted.map((w) => w.name)
-const where = MODE === "full" ? `the copy of the main branch ${source}` : `the Workflow folder ${source}`
-const covers = [
-    ...(patterns.length > 0 ? [`${NAME}-docs: ADRs, CONTEXT, HANDOFF and lessons (${patterns.join(", ")}) from ${where}`] : []),
-    `${NAME}-tickets: tickets (${ticketsPath})`,
-    `${NAME}-memory: Claude's memory of the project (${memoryPath})`,
-].join("; ")
-const before = JSON.stringify(raw, null, 2) + "\n"
-raw.qmd = raw.qmd && typeof raw.qmd === "object" ? raw.qmd : {}
-raw.qmd.collections = names
-raw.qmd.covers = covers
-if (writeProfile(raw, before)) say(`qmd.collections of ${PROFILE_FILE}: ${names.join(", ")}`)
+// --- the profile: only the qmd field; the one of a connected project keeps what it says ------
+if (named.length > 0) {
+    if (moved !== null) followMemory(moved)
+} else {
+    const raw = JSON.parse(fs.readFileSync(PROFILE_FILE, "utf8"))
+    const names = wanted.map((w) => w.name)
+    const where = MODE === "full" ? `the copy of the main branch ${source}` : `the Workflow folder ${source}`
+    const covers = [
+        ...(patterns.length > 0 ? [`${NAME}-docs: ADRs, CONTEXT, HANDOFF and lessons (${patterns.join(", ")}) from ${where}`] : []),
+        `${NAME}-tickets: tickets (${ticketsPath})`,
+        `${NAME}-memory: Claude's memory of the project (${memoryPath})`,
+    ].join("; ")
+    const before = JSON.stringify(raw, null, 2) + "\n"
+    raw.qmd = raw.qmd && typeof raw.qmd === "object" ? raw.qmd : {}
+    raw.qmd.collections = names
+    raw.qmd.covers = covers
+    if (writeProfile(raw, before)) say(`qmd.collections of ${PROFILE_FILE}: ${names.join(", ")}`)
+}
 keepFolders()
 if (!indexChanged && !replaced) {
     say("index.yml already had these collections — nothing else to do")
@@ -504,19 +534,13 @@ if (P.language && P.language.docs === "ru") qmdEnv.QMD_GENERATE_MODEL = q.RU_GEN
 // HUP to it. With a listener node does not die at once: `qmd update` in the same group ends, spawnSync returns
 // and `finally` lets go of the lock. A signal to this process alone waits for `qmd update` to end; the
 // listener then runs once the synchronous code is done, when `finally` has let go of the lock already and
-// another holder may have it: the listener removes the lock only while this script holds it.
-let holding = true
-const release = (signal) => {
-    if (holding) fs.rmSync(LOCK, { recursive: true, force: true })
-    process.exit(128 + os.constants.signals[signal])
-}
-for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(signal, release)
+// another holder may have it: letGo removes the lock only while this script holds it.
+for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(signal, () => process.exit(128 + os.constants.signals[signal]))
 let updated
 try {
     updated = run(...q.qmdCommand(qmd, ["update"]), { cwd: HOME, stdio: "inherit", env: { ...qmdEnv, ...passOver(say) } })
 } finally {
-    fs.rmSync(LOCK, { recursive: true, force: true })
-    holding = false
+    letGo()
 }
 if (updated.signal) die(1, `qmd update ended by ${updated.signal}`)
 if (updated.status !== 0) die(1, `qmd update: ${failure(updated)}`)

@@ -321,7 +321,7 @@ export class FirstRunActions {
     const errors: string[] = []
     for (const name of names) {
       const result = await setupCollections({ ...this.deps.homes, env, binDir: this.deps.binDir, project: name })
-      if (result.code !== 0) errors.push(`${name}: qmd-collections exited ${String(result.code)}: ${tail(result.output, 3)}`)
+      if (result.code !== 0) errors.push(`${name}: ${result.stopped ?? `qmd-collections exited ${String(result.code)}: ${tail(result.output, 3)}`}`)
     }
     return errors.length === 0 ? done() : failed(errors.join('\n'))
   }

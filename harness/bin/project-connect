@@ -78,6 +78,7 @@ const HOME = process.env.HOME || require("node:os").homedir()
 const HARNESS_HOME = path.resolve(process.env.HARNESS_HOME || path.join(HOME, ".claude", "worfy-harness"))
 const BIN = path.dirname(fs.realpathSync(__filename))
 const { SCHEMA_FILE, loadDraftSchema, validate } = require("../lib/draft-schema.cjs")
+const { indexYml } = require("../lib/qmd-common.cjs")
 const { copyOf, otherReaders } = require("../lib/qmd-copy.cjs")
 const QMD_COLLECTIONS = process.env.PROJECT_CONNECT_QMD_BIN || path.join(BIN, "qmd-collections")
 const QMD = process.env.PROJECT_CONNECT_QMD || "qmd"
@@ -698,15 +699,15 @@ const models = (() => {
         return ""
     }
 })()
-// qmd's index.yml, found as bin/qmd-collections finds it: whether a failed run had written it.
-const INDEX_YML =
-    process.env.QMD_INDEX_YML ||
-    (process.env.QMD_CONFIG_DIR ? path.join(process.env.QMD_CONFIG_DIR, "index.yml") : path.join(process.env.XDG_CONFIG_HOME || path.join(HOME, ".config"), "qmd", "index.yml"))
-const readIndex = () => {
+// Whether a failed qmd-collections had set the collections up: the profile names some, and index.yml has each of them.
+// Not by a change of index.yml, which another project or qmd itself may have written meanwhile.
+const collectionsSetUp = () => {
     try {
-        return fs.readFileSync(INDEX_YML, "utf8")
+        const { qmd } = JSON.parse(fs.readFileSync(path.join(HARNESS_HOME, profileRel), "utf8"))
+        const keys = fs.readFileSync(indexYml(), "utf8").split("\n").map((line) => /^\s+(["']?)([^:]+)\1\s*:/.exec(line)?.[2])
+        return isObject(qmd) && Array.isArray(qmd.collections) && qmd.collections.length > 0 && qmd.collections.every((name) => keys.includes(name))
     } catch {
-        return null
+        return false
     }
 }
 // The qmd field qmd-collections wrote into profile.json joins the connection commit.
@@ -725,15 +726,13 @@ if (noQmd) written.qmd = { status: "skipped", reason: "skipped: --no-qmd" }
 else if (!qmdInstalled()) written.qmd = { status: "skipped", reason: "qmd is not installed" }
 else if (models !== "downloaded") written.qmd = { status: "skipped", reason: 'the qmd models were not downloaded (qmd-models is not "downloaded")' }
 else {
-    const indexBefore = readIndex()
     const [collectionsFile, collectionsArgs] = scriptCommand(QMD_COLLECTIONS, [name])
     const added = spawnSync(collectionsFile, collectionsArgs, { encoding: "utf8", env: { ...process.env, HARNESS_HOME } })
     const last = lastLine(added)
     if (added.status === 0) {
         written.qmd = { status: "added", reason: amendProfile() }
-    } else if (readIndex() !== indexBefore) {
-        // The collections are in index.yml already: only what came after (qmd update) failed. The
-        // profile keeps its qmd field, so the two agree.
+    } else if (collectionsSetUp()) {
+        // Only what came after (qmd update) failed. The profile keeps its qmd field, so it agrees with index.yml.
         written.qmd = { status: "added", reason: [`the collections are set up, but qmd update failed: ${last}`, amendProfile()].filter(Boolean).join("; ") }
     } else {
         spawnSync("git", ["-C", HARNESS_HOME, "checkout", "-q", "--", profileRel])

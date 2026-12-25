@@ -246,12 +246,16 @@ const lastLine = (text: string): string =>
     .filter((line) => line !== '')
     .at(-1) ?? ''
 
+/** What is said of a command that worfy stopped at its limit. */
+function pastLimit(command: string, limitMs: number): string {
+  const minutes = limitMs / 60_000
+  return `${command} did not end within ${minutes % 60 === 0 ? `${minutes / 60} h` : `${minutes} min`}, and worfy stopped it`
+}
+
 /** Why `command` failed: its exit code with the last line of its stderr, or the limit it did not keep. */
 function failure(command: string, run: RunResult, limitMs: number): { status: 'failed'; code: number | null; stderr: string; error: string } {
   const stderr = lastLine(run.stderr)
-  const minutes = limitMs / 60_000
-  const limit = minutes % 60 === 0 ? `${minutes / 60} h` : `${minutes} min`
-  const error = run.timedOut ? `${command} did not end within ${limit}, and worfy stopped it` : `${command} exited ${String(run.code)}: ${stderr}`
+  const error = run.timedOut ? pastLimit(command, limitMs) : `${command} exited ${String(run.code)}: ${stderr}`
   return { status: 'failed', code: run.code, stderr, error }
 }
 
@@ -472,6 +476,8 @@ export interface CollectionsResult {
   code: number | null
   /** The script's output, stdout then stderr. */
   output: string
+  /** The script did not end within its limit and worfy stopped it: that, with the limit. */
+  stopped?: string
 }
 
 /**
@@ -479,13 +485,16 @@ export interface CollectionsResult {
  * HARNESS_HOME: the Project's collections in the global qmd index, their names in its Profile. It
  * starts as every Harness script does, `node <script> <project>` (runHarnessScript, worfy-windows
  * ticket 30): Windows does not run the file by its `#!` line. A script that could not be started
- * gives code null and the reason as its output.
+ * gives code null and the reason as its output; one stopped at the limit, code null and `stopped`.
  */
 export async function setupCollections(options: QmdOptions & { binDir: string; project: string; spawn?: SpawnProcess }): Promise<CollectionsResult> {
   const env = await loginEnv(options)
   try {
     const run = await runHarnessScript(join(options.binDir, 'qmd-collections'), [options.project], { ...env, HARNESS_HOME: options.harnessHome }, { timeoutMs: COLLECTIONS_TIMEOUT_MS, spawn: options.spawn })
-    return { code: run.code, output: `${run.stdout}${run.stderr}` }
+    const output = `${run.stdout}${run.stderr}`
+    // No code and no signal: the runner itself ended it, and only the limit does that here (ProfileRun).
+    const stopped = run.code === null && (run.signal ?? null) === null
+    return { code: run.code, output, ...(stopped ? { stopped: pastLimit('qmd-collections', COLLECTIONS_TIMEOUT_MS) } : {}) }
   } catch (error) {
     return { code: null, output: error instanceof Error ? error.message : String(error) }
   }
