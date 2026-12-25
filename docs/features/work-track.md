@@ -159,7 +159,7 @@ hatched stretch wider than 110 pixels also carries the label `no data · <source
 | Source | Hatched on | Reason |
 |---|---|---|
 | Claude Code transcripts | Session lanes on Claude Code | The part of the period before Claude Code's `cleanupPeriodDays` limit and before the oldest transcript of the Project left: "Claude Code deletes transcripts after N days (cleanupPeriodDays): none is left from this time". |
-| Codex history | Session lanes on Codex | "Codex history did not answer"; "Codex did not give this thread" for one thread. Archived Codex threads are not read: a lane "Codex archived threads", hatched over the whole period, stands for them when the Project has any Codex thread. |
+| Codex history | Session lanes on Codex | "Codex history did not answer"; "Codex did not give this thread" for one thread, until a later read gets it. Archived Codex threads are not read: a lane "Codex archived threads", hatched over the whole period, stands for them when the Project has any Codex thread. |
 | gate logs (`timings.json`) | Gate runs | The part of the period before the later of 31 days ago and the Project's oldest gate record: "Gate logs are kept 31 days: the records of older gate runs are deleted". |
 | Run journals, Wave markers | Autopilot Runs | The source could not be read. |
 | GitHub | the row of CI runs | "GitHub did not answer: <reason>", from the part it did not read to the end of the period. |
@@ -251,11 +251,15 @@ model's text, so it is not used.
 
 **A Wave of a run and its marker are one Wave** when they have the same Epic, overlap in time and share a Ticket, or
 neither names one: the journal's stays, with its run. A marker with no `wave-finished` goes on for a day, then ends at its last row as
-`stopped`. A run goes on while its journal has no stop, it is the Project's newest, and Autopilot works on its Epic.
+`stopped`. A run goes on while its journal has no stop, it is the Project's newest, and Autopilot works on its Epic, for
+a run over a queue of Epics on any Epic of the queue.
 
-**Which Epic.** A run, a Wave and a PR or CI run on a branch `<epic>/<NN>` name their Epic. A turn or a Subagent with no
+**Which Epic.** A run, a Wave and a PR or CI run on a branch `<epic>/<NN>` name their Epic. A run over a queue is named by
+its first Epic, and each of its Waves by the Epic its journal line names. A turn or a Subagent with no
 Epic of its own takes the Epic of what it is nested in: a Subagent the Wave it worked in, a Subagent started by a
 Subagent that one's. A turn or a Subagent of the Session a run's Wave went to, begun inside that Wave, is nested in it.
+The Wave's prompt can reach the transcript just before the journal has the Wave's start, so a turn begun up to 5 seconds
+before counts too, as in Run history; when two Waves fit, it is the later one's.
 With no Epic anywhere up the chain, it is `—`, never a guess.
 
 **Hours** are the union of the intervals of the work in the period, not their sum, as self time is in Run history. A
@@ -267,6 +271,11 @@ its first answer names them in `loading`, and the view asks again, waiting for t
 (one search of the merged PRs) and a day at a time (the CI runs). The first call that fails stops the read: the rest
 of the period is a gap, and what was read before it stays. Over 1000 PRs in a week or 1000 CI runs in a day, the rest
 is not read.
+
+**Codex threads** are read one after another, each by a `codex app-server` of its own, and kept while the thread does not
+change. A failed read is not kept: a read of a period a minute later or more tries that thread again. It tries such
+threads one by one, the one tried longest ago first. The first that fails again ends those tries for a minute, so while
+Codex does not answer they cost one try a minute and not one for each thread.
 
 **Following a period.** Main can follow a Day or a Week that holds now for a window, as Run history follows a live
 run. `workTrack.watch` answers as `workTrack.read` does without waiting, and sends the slow sources as soon as they are
@@ -351,6 +360,7 @@ is a stand-in named by `WORFY_GH` (`test/fixtures/work-track/gh/gh-work-track.mj
 | Test | Covers |
 |---|---|
 | `test/unit/work-track-lanes.test.ts`, `test/unit/work-track-summary.test.ts` | The lanes, the Epic up the chain, the gaps, the rows of CI runs and status changes, a Session's waits and errors and the lanes as before without them; hours without double counting, merges, days. |
+| `test/unit/work-track-wave-parents.test.ts` | The Wave a turn is nested in: its prompt just before the Wave's start, and the later of two Waves. |
 | `test/unit/work-track-status-value.test.ts` | The forms of a `Status:` value. |
 | `test/contract/work-track-transcripts.test.ts` | The transcripts of every Session, names only, the cleanup gap, Codex. |
 | `test/contract/work-track-github.test.ts` | The weekly and daily reads, the answer kept for a minute, the stop on the first failure. |

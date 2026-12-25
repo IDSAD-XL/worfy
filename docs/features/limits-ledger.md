@@ -194,8 +194,10 @@ reads — the Canvas, `limits.json`, `usage.json`, the runs' journals, the live 
 and the Bindings — and gets the finished view back, a few KB; it parses no line of a transcript for the ledger, counts
 none of its responses and sends none: a Claude run is named in the question, and its transcripts are read in the worker
 (`src/main/usage/run-reads.ts`), each run by a question of its own before the view. A run on Codex is read through
-Codex's history in the main process, its facts sent once. With Bindings on the Canvas the main process first asks which
-Sessions the scope's responses are of and where their transcripts are, asks the same worker for the Binding signals of
+Codex's history in the main process, its facts sent once. A finished run with a thread Codex did not give is read again
+once Codex gives that thread: a read of the ledger asks for one thread, and for the next run's only when that one came;
+after one that did not come it asks for none for a minute.
+With Bindings on the Canvas the main process first asks which Sessions the scope's responses are of and where their transcripts are, asks the same worker for the Binding signals of
 those, then asks for the view. Work track gets the facts with no responses. A question the worker
 does not answer within 30 seconds fails, the worker is stopped, and the next question starts a new one; a worker that
 never started leaves the index to the main process, with one warning. The index keeps the names of each folder, the stamp of each file and the parse of each

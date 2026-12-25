@@ -42,6 +42,7 @@ import { connectorCheckDir } from '../../src/main/vendors/claude/connector-check
 import type { CodexRuntime } from '../../src/main/vendors/codex/binary'
 import type { CodexUsageRecord } from '../../src/main/vendors/codex/items'
 import { codexSessions } from '../../src/main/vendors/codex/session'
+import type { HistoryPart } from '../../src/main/vendors/history'
 import type { SessionHandle } from '../../src/main/vendors/session'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import { DEFAULT_SETTINGS } from '../../src/shared/agent/settings'
@@ -50,6 +51,7 @@ import { formatJournalLine, makeRunId, type JournalEvent } from '../../src/share
 import type { ManualBinding } from '../../src/shared/ipc/bindings'
 import { ledgerCacheViewSchema, ledgerViewSchema, type LedgerScope, type LedgerView } from '../../src/shared/ipc/ledger'
 import { newStartEstimate } from '../../src/shared/usage/cache-loss'
+import type { TranscriptEntry } from '../../src/shared/transcript/parse'
 import { costOf } from '../../src/shared/usage/response.mjs'
 import { estimateShare, REASONS, shareOf, type ShareEstimate } from '../../src/shared/usage/share-estimate.mjs'
 import type { Period } from '../../src/shared/work-track/facts'
@@ -651,6 +653,177 @@ describe('the estimate of a Run', () => {
     expect(view.run!.estimate!.share).toBeCloseTo(estimate.share, 12)
     expect(view.run!.notCounted).toBeNull()
     expect(view.ledger.total.responses).toBe(S1_COUNTED.length)
+  })
+})
+
+// worfy-polish ticket 449: the ledger keeps a Run that is over, but not a failed read of its Codex threads.
+describe('a Run on Codex whose threads Codex did not give', () => {
+  const entry = (timestamp: string, event: TranscriptEntry['event']): TranscriptEntry => ({ timestamp, sidechain: false, event })
+  const runs = ['cccccc', 'dddddd'].map((id, index) => ({ run: makeRunId(new Date(`2026-03-04T0${8 + index}:00:00.000Z`), id), thread: `thr_${index + 1}`, hour: `0${8 + index}`, ticket: `0${6 + index}` }))
+  const [first, second] = runs as [(typeof runs)[0], (typeof runs)[0]]
+
+  /** Codex that gives the thread of each Run and of its Subagent `<thread>_sub`, but for those in `failing`. */
+  function flakyCodex() {
+    const failing = new Set<string>()
+    const asked: string[] = []
+    const history: HistoryPart = {
+      list: async () => [],
+      read: async (id) => {
+        asked.push(id)
+        if (failing.has(id)) throw new Error('codex app-server did not answer in 30 s')
+        const { hour, ticket } = runs.find(({ thread }) => id.startsWith(thread))!
+        if (id.endsWith('_sub')) return [entry(`2026-03-04T${hour}:10:00.000Z`, { type: 'notice', kind: 'user', text: `Ticket ${ticket}` })]
+        return [
+          entry(`2026-03-04T${hour}:00:01.000Z`, { type: 'notice', kind: 'user', text: 'Run the Wave' }),
+          entry(`2026-03-04T${hour}:10:00.000Z`, { type: 'subagent', phase: 'started', taskId: `${id}_sub`, toolUseId: 'call-1', description: `impl-${ticket}`, subagentType: null, status: null, summary: null }),
+          entry(`2026-03-04T${hour}:30:00.000Z`, { type: 'subagent', phase: 'finished', taskId: `${id}_sub`, toolUseId: 'call-2', description: null, subagentType: null, status: 'completed', summary: null, result: 'Done' }),
+        ]
+      },
+    }
+    return { failing, asked, history }
+  }
+
+  /** The ledger's service over that Codex, each Run's Subagent with one live response. */
+  async function withRuns() {
+    let now = NOW
+    const store = new LiveUsage(() => NOW)
+    for (const { run, thread, hour, ticket } of runs) {
+      await journal(run, [
+        { at: `2026-03-04T${hour}:00:00.000Z`, kind: 'run-started', vendor: 'codex' },
+        { at: `2026-03-04T${hour}:00:00.000Z`, kind: 'wave-started', wave: 1, tickets: [ticket], session: thread },
+        { at: `2026-03-04T${hour}:50:00.000Z`, kind: 'wave-finished', wave: 1, tickets: [ticket] },
+        { at: `2026-03-04T${hour}:50:00.000Z`, kind: 'run-stopped', reason: 'tickets-done' },
+      ])
+      store.note({ vendor: 'codex', session: thread, subagent: `${thread}_sub`, id: `${thread}:1`, ts: Date.parse(`2026-03-04T${hour}:20:00.000Z`), model: 'gpt-5.5-codex', fast: false, input: 100, output: 20, cacheRead: 300, write5m: 0, write1h: 0, compacted: false, limitsRefused: false }, LEDGER_ROOT)
+    }
+    const codex = flakyCodex()
+    const ledger = service(store, { codex: () => codex.history, now: () => now })
+    /** Reads the ledger `later` ms after the last read: a minute, the pause between two tries of a thread, by default. */
+    const read = async (scope: LedgerScope, later = 60_000) => {
+      now += later
+      codex.asked.length = 0
+      const view = await ledger.read(PROJECT, scope)
+      return { asked: [...codex.asked], implementer: row(view.ledger.roles, 'implementer')?.responses ?? 0 }
+    }
+    return { ...codex, read }
+  }
+
+  it('is read again by the next read of the ledger, then kept', async () => {
+    const { failing, read } = await withRuns()
+    const scope: LedgerScope = { kind: 'run', run: first.run }
+    failing.add(first.thread)
+    expect(await read(scope)).toEqual({ asked: [first.thread], implementer: 0 })
+    // Still not given: asked for once, and the Run stays as it was read.
+    expect(await read(scope)).toEqual({ asked: [first.thread], implementer: 0 })
+    failing.clear()
+    expect((await read(scope)).implementer).toBe(1)
+    expect(await read(scope)).toEqual({ asked: [], implementer: 1 })
+  })
+
+  it('asks for the thread of a Subagent again too', async () => {
+    const { failing, read } = await withRuns()
+    const scope: LedgerScope = { kind: 'run', run: first.run }
+    failing.add(`${first.thread}_sub`)
+    await read(scope)
+    expect((await read(scope)).asked).toEqual([`${first.thread}_sub`])
+    failing.clear()
+    expect((await read(scope)).asked).toContain(`${first.thread}_sub`)
+    expect((await read(scope)).asked).toEqual([])
+  })
+
+  it('costs a read of a period one try while Codex still fails, the next one another Run, and all of them once it answers', async () => {
+    const { failing, read } = await withRuns()
+    const scope: LedgerScope = { kind: 'period', period: WEEK }
+    for (const { thread } of runs) failing.add(thread)
+    const before = await read(scope)
+    expect(before.asked.sort()).toEqual([first.thread, second.thread])
+    const tries = [await read(scope), await read(scope)]
+    expect(tries.map(({ asked }) => asked.length)).toEqual([1, 1])
+    expect(tries.flatMap(({ asked }) => asked).sort()).toEqual([first.thread, second.thread])
+    failing.clear()
+    // Both Runs' Subagents are implementers now, beside the Claude ones of the fixture.
+    expect((await read(scope)).implementer).toBe(before.implementer + 2)
+    expect((await read(scope)).asked).toEqual([])
+  })
+
+  it('is left alone for a minute, and one try in vain ends those of the other Runs for a minute', async () => {
+    const { failing, read } = await withRuns()
+    const scope: LedgerScope = { kind: 'period', period: WEEK }
+    for (const { thread } of runs) failing.add(thread)
+    await read(scope)
+    expect((await read(scope, 59_999)).asked).toEqual([])
+    const [tried] = (await read(scope, 1)).asked
+    expect((await read(scope, 30_000)).asked).toEqual([])
+    const { asked } = await read(scope, 30_000)
+    expect(asked).toHaveLength(1)
+    expect(asked).not.toEqual([tried])
+  })
+
+  it('is asked for by one of two reads at a time', async () => {
+    const { failing, history, read } = await withRuns()
+    failing.add(first.thread)
+    failing.add(second.thread)
+    await read({ kind: 'period', period: WEEK })
+    const whole = history.read
+    let answer = (): void => {}
+    // The first try hangs until the other read of the ledger is over.
+    const started = new Promise<void>((begun) => {
+      history.read = async (id, root) => {
+        history.read = whole
+        await new Promise<void>((done) => {
+          answer = done
+          begun()
+        })
+        return whole(id, root)
+      }
+    })
+    const hanging = read({ kind: 'run', run: first.run })
+    await started
+    expect((await read({ kind: 'run', run: second.run }, 0)).asked).toEqual([])
+    answer()
+    expect((await hanging).asked).toEqual([first.thread])
+  })
+
+  it('that never answers keeps no other thread of its own Run from being asked for', async () => {
+    const { failing, read } = await withRuns()
+    // A Run of two Waves, each in a thread of its own; the first Wave's never answers.
+    const run = makeRunId(new Date('2026-03-04T08:00:00.000Z'), 'eeeeee')
+    await journal(run, [
+      { at: '2026-03-04T08:00:00.000Z', kind: 'run-started', vendor: 'codex' },
+      ...runs.flatMap(({ thread, hour, ticket }, index): { at: string; [key: string]: unknown }[] => [
+        { at: `2026-03-04T${hour}:00:00.000Z`, kind: 'wave-started', wave: index + 1, tickets: [ticket], session: thread },
+        { at: `2026-03-04T${hour}:50:00.000Z`, kind: 'wave-finished', wave: index + 1, tickets: [ticket] },
+      ]),
+      { at: '2026-03-04T09:50:00.000Z', kind: 'run-stopped', reason: 'tickets-done' },
+    ])
+    const scope: LedgerScope = { kind: 'run', run }
+    for (const { thread } of runs) failing.add(thread)
+    expect(await read(scope)).toEqual({ asked: [first.thread, second.thread], implementer: 0 })
+    failing.delete(second.thread)
+    expect(await read(scope)).toEqual({ asked: [first.thread], implementer: 0 })
+    const again = await read(scope)
+    expect(again.asked[0]).toBe(second.thread)
+    expect(again.implementer).toBe(1)
+  })
+
+  it('is no thread at all when the spawn of a Subagent failed: the id of the call is never asked for', async () => {
+    const { failing, history, read } = await withRuns()
+    const whole = history.read
+    // What Codex's history gives of a spawn that failed (src/main/vendors/codex/history.ts): the call's id as the Subagent's.
+    const failed = { type: 'subagent', taskId: 'call-9', toolUseId: 'call-9', description: null, subagentType: null } as const
+    history.read = async (id, root) => [
+      ...(await whole(id, root)),
+      ...(id === first.thread
+        ? [
+            entry('2026-03-04T08:40:00.000Z', { ...failed, phase: 'started', status: null, summary: null }),
+            entry('2026-03-04T08:41:00.000Z', { ...failed, phase: 'finished', status: 'failed', summary: 'no free thread' }),
+          ]
+        : []),
+    ]
+    failing.add('call-9')
+    const scope: LedgerScope = { kind: 'run', run: first.run }
+    expect(await read(scope)).toEqual({ asked: [first.thread, `${first.thread}_sub`], implementer: 1 })
+    expect(await read(scope)).toEqual({ asked: [], implementer: 1 })
   })
 })
 
