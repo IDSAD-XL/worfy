@@ -185,6 +185,11 @@ export const scheduledRunSchema = z.object({
   /** Null while the run goes on, and while what it leaves is put away (`closing`). */
   outcome: runOutcomeSchema.nullable(),
   /**
+   * The Project the run went in (worfy-polish ticket 465): the person may give its Schedule another one later. Absent on a
+   * line of a build before it, and on a date worfy missed. Read it with projectOfRun.
+   */
+  projectId: z.string().min(1).optional(),
+  /**
    * How the run ended, and when, while its Session closes and its worktree and review drafts are put away (worfy-polish
    * ticket 396): written before any of that is waited for, gone once `outcome` has it. A start of worfy that finds it
    * puts away what is left and gives the line this outcome: the run was over, no restart cut it off.
@@ -230,3 +235,6 @@ export const scheduledRunSchema = z.object({
   signInFingerprint: signInFingerprintSchema.optional(),
 })
 export type ScheduledRun = z.output<typeof scheduledRunSchema>
+
+/** The Project whose Canvas, repository and PRs the run of a line belongs to: its own, or that of its Schedule when the line names none. */
+export const projectOfRun = (schedule: Pick<Schedule, 'projectId'>, line: Pick<ScheduledRun, 'projectId'>): string => line.projectId ?? schedule.projectId

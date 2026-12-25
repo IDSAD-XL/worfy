@@ -47,7 +47,7 @@
 import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { nextOccurrences, type RecurrenceRule } from '../../shared/schedules/recurrence'
-import type { Schedule, ScheduledRun } from '../../shared/schedules/schedule'
+import { projectOfRun, type Schedule, type ScheduledRun } from '../../shared/schedules/schedule'
 import type { RunNotice, RunResume, RunStarted } from './run'
 import type { ScheduleStore } from './store'
 
@@ -126,7 +126,7 @@ export interface ScheduleSchedulerDeps {
   log?(message: string, error?: unknown): void
 }
 
-/** Why the dates passed without a run. */
+/** Why the dates passed without a run, as the history keeps it on every system; the window says «computer asleep» (outcomeWords). */
 type MissedReason = 'Mac asleep' | 'worfy closed'
 
 /** What made the scheduler look at the dates. */
@@ -300,7 +300,9 @@ export class ScheduleScheduler {
    * A line a restart cut off: its Session goes on, a run under way from then on, or the line ends Interrupted. The 2
    * hours count from the run's first start: once they are over, it does not go on.
    */
-  private async carryOn(schedule: Schedule, line: ScheduledRun, startedAt: number): Promise<Launch> {
+  private async carryOn(now: Schedule, line: ScheduledRun, startedAt: number): Promise<Launch> {
+    // The run goes on in the Project it went in, whatever one its Schedule has by now.
+    const schedule: Schedule = { ...now, projectId: projectOfRun(now, line) }
     const resume = await this.resumeOf(schedule, line, startedAt)
     if (resume === null) {
       await this.deps.runs.afterRestart(schedule.id, line, null)

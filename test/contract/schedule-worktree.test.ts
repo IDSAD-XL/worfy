@@ -80,8 +80,12 @@ describe('git of a scheduled run', () => {
   })
 
   it('ends at the limit it is given', async () => {
-    // hash-object waits for its input, which nobody gives.
-    await expect(gitRun(gitEnv())(project, ['hash-object', '--stdin'], 300)).rejects.toThrow()
+    // hash-object waits for its input, which nobody gives. Nothing of its arguments is told (worfy-polish ticket 465).
+    await expect(gitRun(gitEnv())(project, ['-c', 'http.extraHeader=SECRET', 'hash-object', '--stdin', '--path=https://user:SECRET@example.com/a'], 300)).rejects.toThrow(
+      /^git hash-object did not answer in 1 second and was stopped \(it may have waited for a credential helper or a key\)$/u,
+    )
+    // One that failed by itself without a word waited for nobody.
+    await expect(gitRun(gitEnv())(project, ['rev-parse', '--verify', '--quiet', 'refs/heads/none'])).rejects.not.toThrow('did not answer')
   })
 })
 

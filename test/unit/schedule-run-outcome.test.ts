@@ -17,13 +17,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ApprovalRequest, Decision } from '../../src/main/agent/auto-approve/policy'
 import { PARK_LIMIT_MS, type ParkEnd, type ParkRequest } from '../../src/main/agent/auto-approve/park'
+import { MessageQueue, type QueueEntry } from '../../src/main/agent/queue'
 import type { SessionLaunch } from '../../src/main/agent/session-settings'
 import type { ScheduleApproval } from '../../src/main/schedules/approval'
 import { ScheduledTurnRefused } from '../../src/main/agent/session/process'
 import { isRunSession } from '../../src/main/schedules/run-sessions'
 import type { ProjectSkills } from '../../src/main/schedules/skills'
 import { TOUCH_MS } from '../../src/main/agent/live-sessions'
-import { canvasRunResume, canvasRunSessions, GIVE_BACK_WAIT_MS, noticeOf, RunWatch, runRecord, scheduleLaunch, ScheduledRuns, worktreeInUse, WRITE_RETRY_MAX_MS, WRITE_RETRY_MS, type RunSession, type RunSessionStart, type ScheduledRunDeps, type ScheduleItem, type ScheduleRunNote } from '../../src/main/schedules/run'
+import { canvasRunResume, canvasRunSessions, GIVE_BACK_WAIT_MS, noticeOf, RunWatch, runRecord, scheduleLaunch, ScheduledRuns, silentGit, worktreeInUse, WRITE_RETRY_MAX_MS, WRITE_RETRY_MS, type RunSession, type RunSessionStart, type ScheduledRunDeps, type ScheduleItem, type ScheduleRunNote } from '../../src/main/schedules/run'
 import { POST_DENIED_MESSAGE, POST_UNANSWERED_MESSAGE, PUSH_DENIED_MESSAGE, scheduledPushGuard } from '../../src/main/vendors/claude/push-guard'
 import { SCHEDULED_RUN_VARIABLE } from '../../src/main/vendors/session'
 import type { AgentEvent } from '../../src/shared/agent/events'
@@ -1247,6 +1248,90 @@ describe('ScheduledRuns: background tasks and a person (worfy-polish ticket 316)
       expect(adopted).toEqual([{ items: [entry], paused: refused || held }])
     }
   })
+
+  describe('an agent that does not answer the give-back in time (worfy-polish ticket 465)', () => {
+    beforeEach(() => void vi.useFakeTimers())
+    afterEach(() => void vi.useRealTimers())
+
+    /** A run's Session over a real queue with one message in it; the test answers the give-back. */
+    async function waiting() {
+      const queue = new MessageQueue(() => undefined)
+      queue.add('Also check the changelog.')
+      const live = {
+        id: 'session-1',
+        state: 'idle',
+        account: null,
+        handOverQueue: () => queue.takeAll(),
+        adoptQueue: (taken: { items: readonly QueueEntry[]; paused: boolean }) => queue.adopt(taken),
+      }
+      let answer: { yes: () => void; no: (error: Error) => void } | undefined
+      const giveBack = (): Promise<void> => new Promise((yes, no) => (answer = { yes, no }))
+      const session = await canvasRunSessions({ startScheduled: () => ({ nodeId: 'node-1', session: live as never, giveBack }) })({ projectId: 'demo-0001', cwd: WORKTREE, vendor: 'claude', model: 'm', launch: scheduleLaunch(approvalStub()), text: PROMPT })
+      const given = session.giveBack().then(
+        () => 'given back',
+        (error: unknown) => (error as Error).message,
+      )
+      return { queue, live, given, answer: answer! }
+    }
+    const held = { items: [{ id: expect.any(String) as string, text: 'Also check the changelog.' }], paused: true }
+
+    it('none at all: at the limit the message is back in the queue, held, and not before', async () => {
+      const { queue } = await waiting()
+      await vi.advanceTimersByTimeAsync(GIVE_BACK_WAIT_MS - 1)
+      expect(queue.snapshot().items).toEqual([])
+      await vi.advanceTimersByTimeAsync(1)
+      expect(queue.snapshot()).toEqual(held)
+      expect(vi.getTimerCount()).toBe(0)
+    })
+
+    it.each(['yes', 'no'] as const)('a late "%s" brings no second copy, and does not let the message go', async (late) => {
+      const { queue, given, answer } = await waiting()
+      await vi.advanceTimersByTimeAsync(GIVE_BACK_WAIT_MS)
+      answer[late](new Error('refused'))
+      expect(await given).toBe(late === 'yes' ? 'given back' : 'refused')
+      expect(queue.snapshot()).toEqual(held)
+    })
+
+    it('a late answer brings nothing back that the person has sent or removed meanwhile', async () => {
+      const { queue, given, answer } = await waiting()
+      await vi.advanceTimersByTimeAsync(GIVE_BACK_WAIT_MS)
+      queue.resume()
+      expect(queue.take()?.text).toBe('Also check the changelog.')
+      answer.yes()
+      await given
+      expect(queue.snapshot().items).toEqual([])
+    })
+
+    it('an answer or a refusal in time: the message is there once, and the limit changes nothing', async () => {
+      for (const early of ['yes', 'no'] as const) {
+        const { queue, given, answer } = await waiting()
+        answer[early](new Error('refused'))
+        await given
+        const now = queue.snapshot()
+        expect(now).toEqual({ ...held, paused: early === 'no' })
+        await vi.advanceTimersByTimeAsync(GIVE_BACK_WAIT_MS)
+        expect(queue.snapshot()).toEqual(now)
+      }
+    })
+
+    it('a Session closed meanwhile takes nothing back', async () => {
+      const { queue, live } = await waiting()
+      live.state = 'closed'
+      await vi.advanceTimersByTimeAsync(GIVE_BACK_WAIT_MS)
+      expect(queue.snapshot().items).toEqual([])
+    })
+  })
+})
+
+describe('what git leaves of itself when it said nothing until its limit (worfy-polish ticket 465)', () => {
+  const GUARD = ['-c', 'core.hooksPath=/data/no-hooks', '-c', 'core.fsmonitor=false']
+  it('names the step and the wait, and nothing of the arguments', () => {
+    const why = 'and was stopped (it may have waited for a credential helper or a key)'
+    expect(silentGit([...GUARD, '-c', 'core.sshCommand=ssh -i /keys/SECRET', 'fetch', '--quiet', 'https://user:SECRET@example.com/shop.git'], 120_000)).toBe(`git fetch did not answer in 2 minutes ${why}`)
+    expect(silentGit([...GUARD, 'ls-remote', '--symref', 'origin', 'HEAD'], 30_000)).toBe(`git ls-remote did not answer in 30 seconds ${why}`)
+    expect(silentGit([...GUARD, 'worktree', 'add', '--quiet', '/projects/demo/wt'], 119_000)).toBe(`git worktree add did not answer in 119 seconds ${why}`)
+    expect(silentGit(['status', '--porcelain'], 1_000)).toBe(`git status did not answer in 1 second ${why}`)
+  })
 })
 
 describe('a Session that refused the message of its run (worfy-polish ticket 427)', () => {
@@ -1356,6 +1441,23 @@ describe('ScheduledRuns: a run that does not start', () => {
     h.session.emit(result())
     expect(await ended).toMatchObject({ outcome: { kind: 'done' } })
     expect(h.removed).toEqual([WORKTREE])
+  })
+
+  it('the line of a run names its Project; after a restart it goes on there, whatever Project its Schedule has by now (worfy-polish ticket 465)', async () => {
+    expect((await harness().runs.start(SCHEDULE_ID, 'scheduled', PLANNED)).line.projectId).toBe('demo-0001')
+    const opened: string[] = []
+    const roots: string[] = []
+    const h = harness({
+      schedule: { projectId: 'other-0002' },
+      project: (id) => ({ name: id, root: `/projects/${id}` }),
+      approval: ({ projectId, root }) => (opened.push(`${projectId} ${root}`), Promise.resolve(approvalStub())),
+      worktrees: { isRepository: () => Promise.resolve(true), make: () => Promise.reject(new Error('no')), removeIfClean: (root) => (roots.push(root), Promise.resolve(true)) },
+    })
+    const { ended } = await h.runs.afterRestart(SCHEDULE_ID, cutOff({ projectId: 'demo-0001' }), () => Promise.resolve(h.session))
+    h.session.emit(result())
+    expect(await ended).toMatchObject({ outcome: { kind: 'done' }, projectId: 'demo-0001' })
+    expect(opened).toEqual(['demo-0001 /projects/demo-0001'])
+    expect(roots).toEqual(['/projects/demo-0001'])
   })
 
   it('a continuation is counted on the line at once, against the cap of ADR-0108; those older than the hour drop off', async () => {

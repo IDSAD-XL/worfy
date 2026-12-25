@@ -805,6 +805,17 @@ describe('the channels', () => {
     expect(((await call('schedules.list', undefined)) as Listed).schedules).toHaveLength(3)
   })
 
+  it('nor a run that went in a Project it does not see, whatever Project its Schedule has now (worfy-polish ticket 465)', async () => {
+    const { id } = store.create(fields(), FORM)
+    const seen = run({ sessionId: 'session-seen' })
+    store.putRun(id, seen)
+    for (const projectId of ['demo-0000000d', 'gone-0000000c']) store.putRun(id, run({ projectId }))
+    expect(await linked('all', 'schedules.history', { id })).toEqual({ ok: true, value: { runs: [seen] } })
+    expect(((await linked('all', 'schedules.list', undefined)) as { value: Listed }).value.schedules[0]?.lastRun).toEqual(seen)
+    // This Machine sees all of them.
+    expect(((await call('schedules.history', { id })) as { runs: ScheduledRun[] }).runs.map(({ projectId }) => projectId)).toEqual(['gone-0000000c', 'demo-0000000d', undefined])
+  })
+
   it('a path in place of an id is refused before a handler runs', async () => {
     for (const id of ['../schedules', '..\\schedules', randomUUID().toUpperCase(), '']) {
       expect(await linked('all', 'schedules.history', { id }), id).toMatchObject({ ok: false, error: expect.stringContaining('invalid input') as string })

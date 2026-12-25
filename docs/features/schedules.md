@@ -153,11 +153,15 @@ is held by Work's window only. There is no cap on the runs of different Schedule
 
 The History of a card holds the last 50 runs of the Schedule, newest first. A line has the planned time, how it came
 ("Scheduled", "Catch-up for 07:40", "Run now"), the duration, the outcome with its reason, **Open Session** ("Session not
-found" when the line has no Session id or the Project is gone), the branch, the PR of the branch ("PR #41", which opens
+found" when the line has no Session id or the Project of the run is gone), the branch, the PR of the branch ("PR #41", which opens
 it), "offline" when the server could not be reached and the run started from the local default branch, and "worktree kept" with
 **Remove worktree** when the run left its worktree. "Without the project's skills: <reason>" says that the Project's
 [own skills](#the-projects-own-skills) could not be read. The PR comes onto the line once the Project's
 [PR inbox](pr-inbox.md) sees an open PR of that branch, and stays there after the PR is merged or closed.
+
+A line belongs to the Project its run went in. When you give the Schedule another Project, Open Session, the reviews, the PR
+and Remove worktree of the earlier lines still go to the old one. A line written before worfy recorded the Project goes by
+the Project the Schedule has now.
 
 A run that put [reviews into Review mode](#reviews-of-pull-requests) says "Reviewed 4 pull requests" ("Reviewing" while it
 runs, "No review finished" when none is) over a link for each, `owner/name#41`. The link opens the PR in the
@@ -180,7 +184,7 @@ beside them. Outcomes:
 | Timed out after 2 hours | The run went past its 2 hours |
 | Interrupted: worfy restarted during the run and did not continue it | See [A restart of worfy](#a-restart-of-worfy) |
 | Skipped: <reason> | No run started: Limits, previous run still in progress, Project not found, model not available, consent lost, Project is paused |
-| Missed (N): Mac asleep / worfy closed | N dates passed without a run |
+| Missed (N): computer asleep / worfy closed | N dates passed without a run |
 
 ### How it works
 
@@ -321,7 +325,9 @@ holds the run to its 2 hours. Only Claude Code tells worfy of background tasks: 
 - you interrupt its turn ("its turn was interrupted");
 - a message you wrote during a turn still waits in the queue when the turn ends ("you wrote in its Session"): it goes once
   the Session is yours, and the agent answers it there. When that turn failed, the reason names the failure too, and a
-  message behind an agent that stopped waits for **Send queued**;
+  message behind an agent that stopped waits for **Send queued**. So does a message behind an agent that refuses the change
+  of hands or does not answer it within a minute: it is back in the queue then, and a later answer neither sends it nor adds
+  a second one;
 - you write while the run waits for its background tasks: the tasks go on in your Session.
 
 The worktree stays, the next date is free at once, and a run you took over is no failure for the pause after three. The
@@ -358,6 +364,7 @@ branch <branch> stays if it has commits." with Cancel and Remove. Remove deletes
 (`git worktree remove --force`, which also forgets this one worktree when its folder is gone already) and deletes the
 branch only while it still points at the run's base; a branch with commits stays, and so does its name on the line. So
 does a branch git lists for a worktree at another path, one moved with `git worktree move`.
+`<Project>` below is the one the run went in.
 Remove is refused, and the refusal stays in the dialog, for a run under way, a worktree a live Session still works in
 (Needs you handed it to a person), a folder outside `<Project>/.claude/worktrees/schedule-…` or a branch outside
 `schedule/`, and a worktree whose HEAD no branch holds (a detached HEAD with commits, or a rebase stopped midway): put
@@ -481,7 +488,9 @@ in the History, the notification, and a search for `owner/name#41` lead to it.
   answer of 5xx or 429, or a connection the server breaks, by the words of git. A refusal counts: no rights, no such
   repository, a host key that does not fit. So does what worfy cannot tell for sure: an expired certificate, a failure the
   server puts in other words, and a git command that worfy stopped at its limit while it said nothing. That may be a silent
-  server, and as well a credential helper or an ssh agent that waits for you, which does not pass by itself. In a Project
+  server, and as well a credential helper or an ssh agent that waits for you, which does not pass by itself. The line names
+  the step and the wait, never the arguments: "git fetch did not answer in 2 minutes and was stopped (it may have waited for
+  a credential helper or a key)". In a Project
   over several repositories a repository that fails for another reason makes the run count.
 - A Project that is paused ([Projects](projects.md)) starts no run of its Schedules at their dates, a catch-up included:
   "Skipped: Project is paused". Run now goes.
@@ -492,7 +501,7 @@ in the History, the notification, and a search for `owner/name#41` lead to it.
 At the start of worfy and when the Machine wakes, the dates that passed since the last one dealt with are dealt with
 once each. When the latest of them is at most 6 hours old, it gets one catch-up run ("Catch-up for 07:40") and the
 others one line "Missed (N)". When it is older, the dates get one line "Missed (N)" and an Attention item, and no run
-starts. The reason is "worfy closed" after a start and "Mac asleep" after a wake; dates that worfy has to try again keep
+starts. The reason is "worfy closed" after a start and "computer asleep" after a wake; dates that worfy has to try again keep
 the reason first found for them.
 
 A date whose run has no line yet when worfy quits (it waits for the run before it, or its checks still go) gets
@@ -512,7 +521,8 @@ within the hour, its 2 hours not over, its Project not paused. It goes on under 
 run whose Project uses another account by then is not continued
 ([ADR-0125](../adr/0125-session-keeps-its-vendor-account.md)). Otherwise it ends Interrupted, with a notification. A run
 that waited for its background tasks is cut off in the same way: the tasks died with worfy, and the agent goes on from
-there. Its folder of temporary files is there as the quit left it; a run that ends Interrupted loses it.
+there. Its folder of temporary files is there as the quit left it; a run that ends Interrupted loses it. All of this goes by
+the Project the run went in, also when its Schedule has another one by then.
 When the last task had ended before the quit and worfy only waited its 2 minutes for a turn after it, the run is
 over instead: it ends as its last turn did. A crash in these 2 minutes cuts it off. Its date was dealt with before it started, so it never gets a second run.
 
@@ -592,7 +602,7 @@ A window on a Linked machine shows that Machine's Schedules of the Projects it s
 while worfy is open there and that machine is awake." It has no New schedule, Edit, Run now, Resume or Delete. With Full
 access a card has Pause, and the pause reads "Paused from <this Machine>"; Resume is only on the Machine of the
 Schedule. With Read only there is no Pause. History opens with either level. A Schedule of a Project kept on its Machine
-only is not shown. The prompt and the reasons in the History show placeholders in place of the values Masking hides
+only is not shown, nor is a run that went in such a Project before the Schedule moved. The prompt and the reasons in the History show placeholders in place of the values Masking hides
 ([Masking](masking.md)); the name of a Schedule goes as it is. A notification of a run that has a Session goes to the
 Linked machines as a note of that Session ([Link](link.md)).
 
