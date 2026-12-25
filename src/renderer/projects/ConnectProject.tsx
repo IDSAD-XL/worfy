@@ -34,6 +34,7 @@ import type { VendorId } from '../../shared/vendors/vendor'
 import { invoke, invokeOn, subscribe, subscribeOn } from '../ipc'
 import { Chip, type ChipVariant } from '../theme/Chip'
 import { Dialog } from '../theme/kit/Dialog'
+import { RadioGroup, RadioOption } from '../theme/kit/RadioGroup'
 import { StatusChip } from '../theme/primitives'
 import { DiscardQuestion } from './DiscardQuestion'
 import { FolderBrowser } from './FolderBrowser'
@@ -104,18 +105,8 @@ const styles = {
   folderLine: { display: 'flex', alignItems: 'center', gap: 'var(--space-2)', flexWrap: 'wrap' },
   repos: { margin: 'var(--space-1) 0 0', padding: 0, listStyle: 'none' },
   modes: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-2)' },
-  modeCard: {
-    display: 'flex',
-    gap: 'var(--space-2)',
-    alignItems: 'flex-start',
-    padding: 'var(--space-2) var(--space-3)',
-    borderWidth: 1,
-    borderStyle: 'solid',
-    borderColor: 'var(--border)',
-    borderRadius: 'var(--radius-button)',
-    background: 'var(--surface)',
-  },
-  modeCardOn: { borderColor: 'var(--accent)', background: 'var(--selected)' },
+  // Both cards of a row are as tall as the taller one.
+  modeCard: { display: 'flex' },
   modeName: { fontWeight: 600 },
   field: fieldStyles.field,
   grid: fieldStyles.grid,
@@ -402,20 +393,19 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
   }
 
   const modeCard = (value: ConnectMode, title: string, about: string, disabledReason: string | null) => (
-    <label style={{ ...styles.modeCard, ...(mode === value ? styles.modeCardOn : {}), ...(disabledReason ? { color: 'var(--text-muted)' } : {}) }} data-testid={`connect-mode-${value}`}>
-      <input type="radio" name="connect-mode" value={value} checked={mode === value} disabled={disabledReason !== null || step.kind !== 'mode'} onChange={() => chooseMode(value)} />
-      <span>
+    <div style={styles.modeCard} data-testid={`connect-mode-${value}`}>
+      <RadioOption card value={value} disabled={disabledReason !== null || step.kind !== 'mode'}>
         <span style={styles.modeName}>{title}</span>
         <br />
         <span style={styles.secondary}>{disabledReason ?? about}</span>
-      </span>
-    </label>
+      </RadioOption>
+    </div>
   )
 
   const modeSection = (
     <section style={styles.section} aria-label="Mode">
       <h3 style={styles.sectionTitle}>Mode</h3>
-      <div style={styles.modes} role="radiogroup" aria-label="Mode">
+      <RadioGroup aria-label="Mode" style={styles.modes} value={mode} onValueChange={chooseMode}>
         {modeCard('silent', 'Silent mode', 'Tickets, specs, ADRs and the state file live in a Workflow folder outside the repository. The repository gets no trace of the workflow.', null)}
         {modeCard(
           'full',
@@ -423,7 +413,7 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
           'The workflow files live in the repository and travel in its branches.',
           multi ? 'Not for a project over several repositories: it is always Silent.' : null,
         )}
-      </div>
+      </RadioGroup>
       {mode === 'silent' ? (
         <div style={{ ...styles.field, marginTop: 'var(--space-3)' }}>
           <span style={styles.label}>Workflow folder</span>

@@ -385,7 +385,7 @@ test('Work track: the summary of the period; a Wave of a Run → its panel → �
     await panel.getByRole('button', { name: 'Open Run' }).click()
     await expect(window.getByTestId('run-history')).toBeVisible()
     await expect(track).toBeHidden()
-    await expect(window.getByTestId('run-history-choose')).toHaveValue(run.id)
+    await expect(window.getByTestId('run-history-choose')).toHaveAttribute('data-value', run.id)
     await expect(window.getByTestId('run-history-epic')).toHaveText(run.epic)
   } finally {
     await launched.close()

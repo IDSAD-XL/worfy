@@ -3,8 +3,8 @@
 // worfy has its own: Select (src/renderer/theme/Select.tsx), Checkbox (theme/kit/Checkbox.tsx) and RadioGroup with
 // RadioOption (theme/kit/RadioGroup.tsx). A native one looks foreign on both themes and takes no token of tokens.css.
 // The rule reads the markup: `<select>`, `<input type="checkbox">` and `<input type="radio">`, the type also in braces,
-// in a template or in a branch of a condition, and the same through createElement. A type kept in a variable or spread
-// from an object is not seen.
+// in a template, in a branch of a condition, on a side of `??`, or with `as const`, and the same through createElement.
+// A type kept in a variable or spread from an object is not seen.
 
 const OWN = {
   select: 'nativeSelect',
@@ -21,7 +21,11 @@ const stringsOf = (node) => {
       return node.expressions.length === 0 ? [node.quasis[0].value.cooked] : []
     case 'ConditionalExpression':
       return [...stringsOf(node.consequent), ...stringsOf(node.alternate)]
+    case 'LogicalExpression':
+      return [...stringsOf(node.left), ...stringsOf(node.right)]
     case 'JSXExpressionContainer':
+    case 'TSAsExpression':
+    case 'TSSatisfiesExpression':
       return stringsOf(node.expression)
     default:
       return []

@@ -15,6 +15,7 @@ import { vendorLabel, type VendorId } from '../../shared/vendors/vendor'
 import { invoke, invokeOn } from '../ipc'
 import { Button } from '../theme/Button'
 import { Dialog } from '../theme/kit/Dialog'
+import { RadioGroup, RadioOption } from '../theme/kit/RadioGroup'
 import { Select } from '../theme/Select'
 import { accountsToChoose, type AccountChoice } from './add-project'
 
@@ -43,9 +44,8 @@ const styles = {
   title: { margin: '0 0 var(--space-1)', fontSize: 'var(--text-20)', fontWeight: 600 },
   hint: { margin: 0, color: 'var(--text-secondary)', fontSize: 'var(--text-12)' },
   body: { display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', padding: 'var(--space-3) var(--space-4)' },
-  group: { margin: 0, padding: 0, border: 'none', display: 'flex', flexDirection: 'column', gap: 'var(--space-1)' },
-  legend: { padding: 0, marginBottom: 'var(--space-1)', fontWeight: 600 },
-  radio: { display: 'flex', alignItems: 'center', gap: 'var(--space-2)' },
+  group: { display: 'flex', flexDirection: 'column', gap: 'var(--space-1)' },
+  legend: { fontWeight: 600 },
   footer: { display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-2)', padding: 'var(--space-3) var(--space-4)', borderTop: '1px solid var(--border)' },
   field: { display: 'flex', flexDirection: 'column', gap: 'var(--space-1)', marginBottom: 'var(--space-3)' },
   label: { fontWeight: 600 },
@@ -84,7 +84,6 @@ export interface AddProjectAccountsProps {
 /** The account step of "Add project". A modal window of the kit (theme/kit/Dialog.tsx). */
 export function AddProjectAccounts({ vendors, onChoose, onCancel }: AddProjectAccountsProps) {
   const titleId = useId()
-  const name = useId()
   const [chosen, setChosen] = useState<Partial<Record<VendorId, string>>>({})
   const complete = vendors.every((each) => chosen[each.vendor] !== undefined)
   return (
@@ -97,21 +96,24 @@ export function AddProjectAccounts({ vendors, onChoose, onCancel }: AddProjectAc
       </div>
       <div style={styles.body}>
         {vendors.map((each) => (
-          <fieldset key={each.vendor} style={styles.group} role="radiogroup" aria-label={accountTitle(each.vendor)} data-testid="add-project-account" data-vendor={each.vendor}>
-            <legend style={styles.legend}>{accountTitle(each.vendor)}</legend>
+          <RadioGroup
+            key={each.vendor}
+            style={styles.group}
+            aria-labelledby={`${titleId}-${each.vendor}`}
+            data-testid="add-project-account"
+            data-vendor={each.vendor}
+            value={chosen[each.vendor] ?? null}
+            onValueChange={(id) => setChosen({ ...chosen, [each.vendor]: id })}
+          >
+            <span id={`${titleId}-${each.vendor}`} style={styles.legend}>
+              {accountTitle(each.vendor)}
+            </span>
             {each.accounts.map((account) => (
-              <label key={account.id} style={styles.radio}>
-                <input
-                  type="radio"
-                  name={`${name}-${each.vendor}`}
-                  value={account.id}
-                  checked={chosen[each.vendor] === account.id}
-                  onChange={() => setChosen({ ...chosen, [each.vendor]: account.id })}
-                />
+              <RadioOption key={account.id} value={account.id}>
                 {accountName(account)}
-              </label>
+              </RadioOption>
             ))}
-          </fieldset>
+          </RadioGroup>
         ))}
       </div>
       <div style={styles.footer}>

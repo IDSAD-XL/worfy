@@ -1,5 +1,7 @@
 // Checkbox and RadioOption of the kit (worfy-polish ticket 363, ADR-0106): the own fields that stand in place of the
 // native checkbox and radio. The mouse, Space, disabled, the name a screen reader reads; the test id lands on the control.
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -91,5 +93,21 @@ describe('RadioOption', () => {
     expect([checked(token), checked(page)]).toEqual(['true', 'false'])
     fireEvent.click(screen.getByText('Sign in with the server'))
     expect([checked(token), checked(page)]).toEqual(['false', 'true'])
+  })
+
+  // worfy-polish ticket 365: the modes of Connect project and the GitHub accounts.
+  it('`card` draws it as a card, named by all of its text; choosing it changes only colours, so nothing moves', () => {
+    render(
+      <RadioGroup aria-label="Mode" value="silent" onValueChange={() => undefined}>
+        <RadioOption card value="silent" className="own">
+          Silent mode
+        </RadioOption>
+        <RadioOption value="full">Full mode</RadioOption>
+      </RadioGroup>,
+    )
+    expect(screen.getAllByRole('radio').map((radio) => radio.className)).toEqual(['w-choice w-choice--card own', 'w-choice'])
+    const css = readFileSync(join(import.meta.dirname, '../../src/renderer/theme/kit/choice.css'), 'utf8')
+    const chosen = /\.w-choice--card\[aria-checked='true'\] \{([^}]*)\}/u.exec(css)?.[1] ?? ''
+    expect([...chosen.matchAll(/^\s*([a-z-]+):/gmu)].map((found) => found[1])).toEqual(['border-color', 'background'])
   })
 })

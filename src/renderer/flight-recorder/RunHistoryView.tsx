@@ -19,6 +19,7 @@ import type { Span } from '../../shared/flight-recorder/spans'
 import type { RunListItem, RunView } from '../../shared/ipc/runs'
 import { leaveReturnable, setView, useNavigation } from '../session/navigation'
 import { layerOf, openLayers } from '../theme/open-layers'
+import { Select } from '../theme/Select'
 import { actualNote, chooseRun, formatDuration, formatLocal, leaveRunHistory, useRunHistory } from './store'
 import { DetailPanel, GithubNotice } from './DetailPanel'
 import { LimitsBlock } from './LimitsBlock'
@@ -87,13 +88,7 @@ function stopWords(view: RunView, run: Span | undefined): string {
 function Header({ view, runs, run: chosen }: { view: RunView | undefined; runs: readonly RunListItem[]; run: string }) {
   const epic = useRunHistory((state) => state.epic)
   const picker = (
-    <select className="w-fr-select" aria-label="Run" value={chosen} onChange={(event) => void chooseRun(event.target.value)} data-testid="run-history-choose">
-      {runs.map((each) => (
-        <option key={each.run} value={each.run}>
-          {runOption(each)}
-        </option>
-      ))}
-    </select>
+    <Select aria-label="Run" value={chosen} options={runs.map((each) => ({ value: each.run, label: runOption(each) }))} onChange={(run) => void chooseRun(run)} data-testid="run-history-choose" />
   )
   if (view === undefined || view.run !== chosen)
     return (

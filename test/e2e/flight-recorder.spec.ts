@@ -8,7 +8,7 @@ import { projectDirName } from '../../src/main/claude-home/registry'
 import { formatJournalLine, makeRunId, type JournalEvent } from '../../src/shared/autopilot/journal'
 import { catScript } from '../harness-node'
 import { ms } from '../time-scale'
-import { launchApp, viewButton, type LaunchedApp } from './helpers'
+import { chooseOption, launchApp, viewButton, type LaunchedApp } from './helpers'
 import { relocatedJsonText } from './relocate-fixture'
 
 // The Run history screen (worfy-flight-recorder ticket 18) in the built app on the fake agent.
@@ -387,7 +387,7 @@ test('openRunHistory shows a Run over the whole main area: header, zoom, rows, l
     await expect(window.locator('[data-testid="run-history-row"][data-kind="ticket"]').first().locator('.w-fr-bar--thin').first()).toBeVisible()
 
     // Another Run of the Project: the one that stopped on a block.
-    await window.getByTestId('run-history-choose').selectOption(BLOCKED_RUN)
+    await chooseOption(window.getByTestId('run-history-choose'), BLOCKED_RUN)
     await expect(window.getByTestId('run-history-epic')).toHaveText('demo-blocks')
     await expect(window.getByTestId('run-history-by')).toHaveText('Started by a command in a chat')
     // The guard's refusals of the Run: the line after the stop reason and the block under the details, by their time.
@@ -411,7 +411,7 @@ test('openRunHistory shows a Run over the whole main area: header, zoom, rows, l
     await snapshots(window, 'block')
 
     // The Run whose Journal ends without run-stopped: its open spans are cut off; the long reason has no room.
-    await window.getByTestId('run-history-choose').selectOption(CUT_RUN)
+    await chooseOption(window.getByTestId('run-history-choose'), CUT_RUN)
     await expect(window.getByTestId('run-history-epic')).toHaveText('demo-cut-off')
     await expect(window.getByTestId('run-history-reason')).toHaveText('no stop in the Journal')
     await expect(window.locator('.w-fr-bar.is-cut-off').first()).toBeVisible()
@@ -422,7 +422,7 @@ test('openRunHistory shows a Run over the whole main area: header, zoom, rows, l
 
     // The Run in the Run mode Start window: the header names the mode and sets the forecast beside the actual;
     // its wait for the window is on the Wait lane, named by its cause (worfy-resource-planner ticket 11).
-    await window.getByTestId('run-history-choose').selectOption(PLAN_RUN)
+    await chooseOption(window.getByTestId('run-history-choose'), PLAN_RUN)
     await expect(window.getByTestId('run-history-epic')).toHaveText('demo-plan')
     await expect(window.getByTestId('run-history-mode')).toHaveText('Mode Start window')
     await expect(window.getByTestId('run-history-forecast')).toHaveText('Forecast 18–31% · actual 24%')
@@ -437,9 +437,9 @@ test('openRunHistory shows a Run over the whole main area: header, zoom, rows, l
 
     // The Run over a queue of Epics (worfy-autopilot-queue ticket 18): the header names three Epics and «+1»; its
     // wait for the busy Orchestrator is on the Wait lane as «Orchestrator busy»; each Wave is named by its Epic.
-    await window.getByTestId('run-history-choose').selectOption(QUEUE_RUN)
+    await chooseOption(window.getByTestId('run-history-choose'), QUEUE_RUN)
     await expect(window.getByTestId('run-history-epic')).toHaveText('demo-faults → demo-retry → demo-guide +1')
-    await expect(window.locator(`[data-testid="run-history-choose"] option[value="${QUEUE_RUN}"]`)).toHaveText(/ · demo-faults → demo-retry → demo-guide \+1$/)
+    await expect(window.getByTestId('run-history-choose')).toHaveText(/ · demo-faults → demo-retry → demo-guide \+1$/)
     const busyBar = window.locator('[data-testid="run-history-bar"][data-span-id="wait:orchestrator-busy:1"]').first()
     await expect(busyBar).toBeVisible()
     const busyTitle = (await busyBar.getAttribute('title')) ?? ''
@@ -453,7 +453,7 @@ test('openRunHistory shows a Run over the whole main area: header, zoom, rows, l
 
     // The Run with its Orchestrator's transcript and limits.json (worfy-limits-ledger ticket 08): the total with the
     // Journal's actual, «Not counted», and the tabs.
-    await window.getByTestId('run-history-choose').selectOption(LEDGER_RUN)
+    await chooseOption(window.getByTestId('run-history-choose'), LEDGER_RUN)
     await expect(window.getByTestId('run-history-epic')).toHaveText('demo-ledger')
     await expect(limits.getByTestId('run-history-limits-total')).toHaveText('≈15% of the week by tokens · actual 24% (journal)')
     await expect(limits.getByTestId('run-history-limits-not-counted')).toHaveText('Not counted (journal − estimate) ≈9%')
@@ -492,7 +492,7 @@ test('the Runs View button (in the footer by default) opens the Run history of t
     await viewButton(window, 'history').click()
     await expect(view).toBeVisible()
     await expect(window.getByTestId('run-history-epic')).toHaveText('demo-plan')
-    await expect(window.getByTestId('run-history-choose')).toHaveValue(PLAN_RUN)
+    await expect(window.getByTestId('run-history-choose')).toHaveAttribute('data-value', PLAN_RUN)
     await expect(viewButton(window, 'history')).toHaveAttribute('aria-pressed', 'true')
     await expect(tabs.getByRole('button', { name: 'Canvas' })).toHaveAttribute('aria-pressed', 'false')
 

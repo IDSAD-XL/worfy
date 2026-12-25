@@ -41,6 +41,7 @@ import { KIND_LABELS, pictureKey, resultAge, tileLabel } from '../project-panel/
 import type { WorkDetail } from '../project-panel/work-sections'
 import { Dialog } from '../theme/kit/Dialog'
 import { ToggleGroup, ToggleGroupItem } from '../theme/kit/ToggleGroup'
+import { Select } from '../theme/Select'
 import { closeLibrary, useLibrary } from './library-store'
 import './library.css'
 
@@ -442,22 +443,16 @@ export function LibraryView({ projectId, results, initialFilter, initialEpic = n
                 </ToggleGroupItem>
               ))}
             </ToggleGroup>
-            <select
+            <Select
               className="w-library__epic"
               aria-label="Epic"
               value={epic ?? ''}
-              onChange={(event) => {
-                setEpic(event.target.value === '' ? null : event.target.value)
+              options={[{ value: '', label: 'All Epics' }, ...epics.map((each) => ({ value: each, label: each }))]}
+              onChange={(value) => {
+                setEpic(value === '' ? null : value)
                 setLimit(LIBRARY_PAGE)
               }}
-            >
-              <option value="">All Epics</option>
-              {epics.map((each) => (
-                <option key={each} value={each}>
-                  {each}
-                </option>
-              ))}
-            </select>
+            />
           </div>
           <div ref={watchList} className="w-library__body">
             <NearContext.Provider value={watch}>

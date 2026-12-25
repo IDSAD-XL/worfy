@@ -2,7 +2,7 @@
 // drawn in React Flow in jsdom with the profiles and main faked (worfy-browser ticket 14): it takes
 // the focus when it opens, so Escape closes it before anything is clicked, and the question before a
 // delete names how many Browser Nodes of the Canvas use the profile — Browser Nodes only.
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { ReactFlow, ReactFlowProvider, type Node } from '@xyflow/react'
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -20,12 +20,15 @@ vi.mock('../../src/renderer/browser/profiles', () => ({
   useBrowserProfiles: (projectId: string | undefined) => (projectId === PROJECT.id ? profiles : undefined),
 }))
 
+/** Why the screen is read-only, when a test says so. */
+const screenState = vi.hoisted(() => ({ readOnly: null as string | null }))
+
 const main = vi.hoisted(() => ({ invoke: vi.fn<(channel: string, input: unknown) => Promise<unknown>>(() => Promise.resolve({ ok: true, value: {} })) }))
 vi.mock('../../src/renderer/ipc', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../src/renderer/ipc')>()), invoke: main.invoke }))
 
 vi.mock('../../src/renderer/projects/useProjects', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/renderer/projects/useProjects')>()),
-  useReadOnly: () => null,
+  useReadOnly: () => screenState.readOnly,
 }))
 
 const Dummy = () => null
@@ -65,6 +68,7 @@ describe('the window «Browser profiles…»', () => {
   afterEach(() => {
     if (!hadObserver) delete (globalThis as { ResizeObserver?: unknown }).ResizeObserver
     main.invoke.mockClear()
+    screenState.readOnly = null
   })
 
   it('takes the focus when it opens, so Escape closes it before anything is clicked', async () => {
@@ -72,6 +76,16 @@ describe('the window «Browser profiles…»', () => {
     expect(document.activeElement).toBe(window)
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
     expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('«Available to Autopilot» is active, and inactive on a read-only screen', async () => {
+    const tick = (): HTMLButtonElement => screen.getByTestId<HTMLButtonElement>('browser-profile-autopilot')
+    await openWindow([])
+    expect(tick().disabled).toBe(false)
+    cleanup()
+    screenState.readOnly = 'Read only: another Machine'
+    await openWindow([])
+    expect(tick().disabled).toBe(true)
   })
 
   it('names in the question before a delete how many Browsers of the Canvas use the profile: Browser Nodes only', async () => {

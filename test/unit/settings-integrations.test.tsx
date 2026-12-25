@@ -222,7 +222,39 @@ describe('«On in» and «Accounts» in Settings → Integrations', () => {
     await flush()
     expect(main.calls.filter((call) => call.channel === 'integrations.setOnIn').map((call) => call.input)).toEqual([{ id: oauth.id, onIn: 'all' }])
     expect(main.calls.filter((call) => call.channel === 'integrations.setAccounts').map((call) => call.input)).toEqual([{ id: oauth.id, vendor: 'claude', accounts: ['claude-first', 'work-0000a1b2'] }])
-    expect(screen.getByTestId('integration-accounts-hint')).toBeTruthy()
+  })
+
+  // worfy-polish ticket 365.
+  const listOf = (integrations: object[], accounts: object[]): Answer => ({
+    ok: true,
+    value: { items: integrations.map((integration) => ({ integration, status: { state: 'signed-in' }, projects: [] })), dangling: [], setAside: null, accounts },
+  })
+
+  it('the hint at «Accounts» stands once, above the rows; with an account a Vendor there is none', async () => {
+    const two = [oauth, { ...oauth, id: 'ssss0006', label: 'Jira — client B' }]
+    main.answers['integrations.machine'] = listOf(two, ACCOUNTS)
+    render(<IntegrationsSection />)
+    await flush()
+    const rows = screen.getAllByTestId('settings-integration')
+    expect(rows).toHaveLength(2)
+    expect(screen.getByTestId('integration-accounts-hint').nextElementSibling?.contains(rows[0]!)).toBe(true)
+    cleanup()
+    main.answers['integrations.machine'] = listOf(two, [ACCOUNTS[0]!, ACCOUNTS[2]!])
+    render(<IntegrationsSection />)
+    await flush()
+    expect(screen.queryByTestId('integration-accounts-hint')).toBeNull()
+  })
+
+  it.each([
+    ['its accounts are gone and the other Vendor is limited too', { claude: ['gone-0000ffff'], codex: ['gone-0000eeee'] }, ACCOUNTS, true],
+    ['one of its accounts is still here', { claude: ['gone-0000ffff', 'work-0000a1b2'], codex: ['gone-0000eeee'] }, ACCOUNTS, false],
+    ['another Vendor has All', { claude: ['gone-0000ffff'] }, ACCOUNTS, false],
+    ['the Machine says no accounts', { claude: ['gone-0000ffff'], codex: ['gone-0000eeee'] }, [], false],
+  ])('a row no account is allowed in says so: %s', async (_name, accounts, machineAccounts, shown) => {
+    main.answers['integrations.machine'] = listOf([{ ...oauth, accounts }], machineAccounts)
+    render(<IntegrationsSection />)
+    await flush()
+    expect(screen.queryByTestId('settings-integration-no-account')?.textContent).toBe(shown ? 'Not available to any account: tick one under Accounts.' : undefined)
   })
 })
 

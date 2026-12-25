@@ -50,6 +50,7 @@ import '../changes/changes.css'
 import { invoke, subscribe } from '../ipc'
 import { ApprovalsChip } from '../pr-inbox/ApprovalsChip'
 import { layerOf } from '../theme/open-layers'
+import { Checkbox } from '../theme/kit/Checkbox'
 import { ToggleGroup, ToggleGroupItem } from '../theme/kit/ToggleGroup'
 import { showToast } from '../toast/toasts'
 import { FinishReviewDialog } from './FinishReviewDialog'
@@ -473,10 +474,9 @@ export function ReviewMode({ projectId, row, readOnly, onRefresh, viewer = null 
   }
   const renderHeadEnd = (entry: FileEntry): ReactNode =>
     local && draft !== null ? (
-      <label className="w-changes__check nodrag">
-        <input type="checkbox" checked={isViewed(draft, entry)} data-testid="pr-review-viewed" data-path={entry.file.path} onChange={() => toggleViewed(entry)} />
+      <Checkbox className="nodrag" checked={isViewed(draft, entry)} data-testid="pr-review-viewed" data-path={entry.file.path} onCheckedChange={() => toggleViewed(entry)}>
         Viewed
-      </label>
+      </Checkbox>
     ) : null
 
   const viewedCount = allEntries.filter((entry) => isViewed(draft, entry)).length
@@ -644,14 +644,14 @@ export function ReviewMode({ projectId, row, readOnly, onRefresh, viewer = null 
             Side by side
           </ToggleGroupItem>
         </ToggleGroup>
-        <label className="w-changes__check">
-          <input type="checkbox" checked={wrap} onChange={(event) => setWrap(event.target.checked)} />
-          Wrap
-        </label>
-        <label className="w-changes__check">
-          <input type="checkbox" checked={hideWhitespace} onChange={(event) => setHideWhitespace(event.target.checked)} />
-          Hide whitespace
-        </label>
+        <span className="w-changes__checks">
+          <Checkbox checked={wrap} onCheckedChange={setWrap}>
+            Wrap
+          </Checkbox>
+          <Checkbox checked={hideWhitespace} onCheckedChange={setHideWhitespace}>
+            Hide whitespace
+          </Checkbox>
+        </span>
         <span className="w-changes__spacer" />
         <span className="w-changes__muted w-pr-review__keys">j / k file · n / p hunk{local ? ' · v Viewed · c comment' : ''} · Esc close</span>
       </div>

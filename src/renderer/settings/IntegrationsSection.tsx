@@ -20,6 +20,7 @@ import type { IpcResult } from '../../shared/ipc/channels'
 import type { IntegrationAccountChoice, MachineIntegration, SignInVia } from '../../shared/ipc/integrations'
 import type { VendorId } from '../../shared/vendors/vendor'
 import { IntegrationReach } from '../integrations/IntegrationsSection'
+import { ACCOUNTS_HINT, accountsHintNeeded, noAccountAllowed } from '../integrations/model'
 import { useSignIns } from '../integrations/sign-in'
 import { SignInLines } from '../integrations/SignInLines'
 import { invoke, invokeOn } from '../ipc'
@@ -114,65 +115,77 @@ export default function IntegrationsSection() {
           No Integrations on this Machine yet: add one in a Project&apos;s settings.
         </p>
       ) : (
-        <ul className="w-int__rows">
-          {items.map(({ integration, status, projects, kept }) => {
-            const used = projects.filter((project) => project.enabled)
-            const off = projects.filter((project) => !project.enabled)
-            const everywhere = integrationOnIn(integration) === 'all'
-            const signingIn = signIns.running[integration.id] !== undefined
-            const signsIn = integration.auth === 'oauth' && (status.state === 'needs-sign-in' || status.state === 'error')
-            return (
-              <li key={integration.id} className="w-int__mrow" data-testid="settings-integration" data-id={integration.id}>
-                <div className="w-int__main">
-                  <div className="w-int__title">
-                    <span className="w-int__label">{integration.label}</span>
-                    <span className={`w-int__flag w-int__flag--${signingIn ? 'checking' : status.state}`} data-testid="settings-integration-status">
-                      {signingIn ? 'Signing in' : STATUS_TEXT[status.state]}
-                    </span>
+        <>
+          {accountsHintNeeded(accounts) ? (
+            <p className="w-int__note" data-testid="integration-accounts-hint">
+              {ACCOUNTS_HINT}
+            </p>
+          ) : null}
+          <ul className="w-int__rows">
+            {items.map(({ integration, status, projects, kept }) => {
+              const used = projects.filter((project) => project.enabled)
+              const off = projects.filter((project) => !project.enabled)
+              const everywhere = integrationOnIn(integration) === 'all'
+              const signingIn = signIns.running[integration.id] !== undefined
+              const signsIn = integration.auth === 'oauth' && (status.state === 'needs-sign-in' || status.state === 'error')
+              return (
+                <li key={integration.id} className="w-int__mrow" data-testid="settings-integration" data-id={integration.id}>
+                  <div className="w-int__main">
+                    <div className="w-int__title">
+                      <span className="w-int__label">{integration.label}</span>
+                      <span className={`w-int__flag w-int__flag--${signingIn ? 'checking' : status.state}`} data-testid="settings-integration-status">
+                        {signingIn ? 'Signing in' : STATUS_TEXT[status.state]}
+                      </span>
+                    </div>
+                    <div className="w-int__sub">{serviceEntry(integration.service)?.name ?? integration.service}</div>
+                    {status.state === 'error' ? (
+                      <div className="w-int__sub w-int__sub--bad" data-testid="settings-integration-error">
+                        {status.message}
+                      </div>
+                    ) : null}
+                    {noAccountAllowed(integration, accounts) ? (
+                      <div className="w-int__sub w-int__sub--bad" data-testid="settings-integration-no-account">
+                        Not available to any account: tick one under Accounts.
+                      </div>
+                    ) : null}
                   </div>
-                  <div className="w-int__sub">{serviceEntry(integration.service)?.name ?? integration.service}</div>
-                  {status.state === 'error' ? (
-                    <div className="w-int__sub w-int__sub--bad" data-testid="settings-integration-error">
-                      {status.message}
-                    </div>
-                  ) : null}
-                </div>
-                <span className="w-int__acts">
-                  {signsIn ? (
-                    <Button
-                      variant="primary"
-                      disabled={used[0] === undefined || signingIn}
-                      title={used[0] === undefined ? 'Turn it on in a Project first: a sign-in goes through a Project that uses it' : undefined}
-                      onClick={() => (used[0] === undefined ? undefined : void signIn(integration.id, used[0].id))}
-                    >
-                      {signingIn ? 'Signing in…' : 'Sign in'}
+                  <span className="w-int__acts">
+                    {signsIn ? (
+                      <Button
+                        variant="primary"
+                        disabled={used[0] === undefined || signingIn}
+                        title={used[0] === undefined ? 'Turn it on in a Project first: a sign-in goes through a Project that uses it' : undefined}
+                        onClick={() => (used[0] === undefined ? undefined : void signIn(integration.id, used[0].id))}
+                      >
+                        {signingIn ? 'Signing in…' : 'Sign in'}
+                      </Button>
+                    ) : null}
+                    <Button disabled={status.state === 'needs-sign-in' && kept !== true} onClick={() => void signOut(integration.id)}>
+                      Sign out
                     </Button>
-                  ) : null}
-                  <Button disabled={status.state === 'needs-sign-in' && kept !== true} onClick={() => void signOut(integration.id)}>
-                    Sign out
-                  </Button>
-                  <Button variant="danger" quiet onClick={() => void remove(integration.id, false)}>
-                    Remove
-                  </Button>
-                </span>
-                <SignInLines id={integration.id} signIns={signIns} machine={null} onUseWindow={() => (used[0] === undefined ? undefined : void signIn(integration.id, used[0].id, 'window'))} />
-                <IntegrationReach
-                  integration={integration}
-                  accounts={accounts}
-                  usedIn={
-                    <div data-testid="settings-integration-used">
-                      {everywhere ? 'All Projects' : used.length === 0 ? 'Not used in any Project' : used.map((project) => project.name).join(', ')}
-                      {off.length === 0 ? null : <div className="w-int__note">Off in {off.map((project) => project.name).join(', ')}</div>}
-                    </div>
-                  }
-                  disabled={false}
-                  onOnIn={(onIn) => void setOnIn(integration.id, onIn)}
-                  onAccounts={(vendor, allowed) => void setAllowed(integration.id, vendor, allowed)}
-                />
-              </li>
-            )
-          })}
-        </ul>
+                    <Button variant="danger" quiet onClick={() => void remove(integration.id, false)}>
+                      Remove
+                    </Button>
+                  </span>
+                  <SignInLines id={integration.id} signIns={signIns} machine={null} onUseWindow={() => (used[0] === undefined ? undefined : void signIn(integration.id, used[0].id, 'window'))} />
+                  <IntegrationReach
+                    integration={integration}
+                    accounts={accounts}
+                    usedIn={
+                      <div data-testid="settings-integration-used">
+                        {everywhere ? 'All Projects' : used.length === 0 ? 'Not used in any Project' : used.map((project) => project.name).join(', ')}
+                        {off.length === 0 ? null : <div className="w-int__note">Off in {off.map((project) => project.name).join(', ')}</div>}
+                      </div>
+                    }
+                    disabled={false}
+                    onOnIn={(onIn) => void setOnIn(integration.id, onIn)}
+                    onAccounts={(vendor, allowed) => void setAllowed(integration.id, vendor, allowed)}
+                  />
+                </li>
+              )
+            })}
+          </ul>
+        </>
       )}
       {confirm === null ? null : (
         <div className="w-int__warnline" role="group" aria-label="Remove the Integration" data-testid="settings-integration-confirm">

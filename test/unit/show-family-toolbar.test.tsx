@@ -117,6 +117,25 @@ describe('Tags and Pin in the selection toolbar', () => {
     expect(screen.queryByRole('textbox', { name: 'New tag' })).toBeNull()
   })
 
+  it('Delete on the Canvas is its own; on a tick or an answer option of a Node it is not (worfy-polish ticket 365)', () => {
+    // jsdom lays nothing out: the Canvas is on screen.
+    const laidOut = vi.spyOn(HTMLElement.prototype, 'offsetParent', 'get').mockReturnValue(document.body)
+    try {
+      drawToolbar([flowNode('note:n', 'note', [], 0, true)])
+      const canvas = document.querySelector('.react-flow')!
+      const taken = (role: string | null): boolean => {
+        const place = canvas.appendChild(document.createElement('button'))
+        if (role !== null) place.setAttribute('role', role)
+        return !fireEvent.keyDown(place, { key: 'Delete' })
+      }
+      expect(taken('radio')).toBe(false)
+      expect(taken('checkbox')).toBe(false)
+      expect(taken(null)).toBe(true)
+    } finally {
+      laidOut.mockRestore()
+    }
+  })
+
   it('pins only the unpinned Nodes of a mixed selection, leaving the pinned one where it is', async () => {
     const pinned: Node = { ...flowNode('note:a', 'note', [], 0, true), data: { node: { ...layoutNode('note:a', 'note', []), pinned: true } } }
     const apply = drawToolbar([pinned, flowNode('note:b', 'note', [], 300, true)], { x: 0, y: 0, zoom: 2 })
