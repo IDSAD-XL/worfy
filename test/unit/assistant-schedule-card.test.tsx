@@ -341,6 +341,28 @@ describe("a prompt that calls a private skill of the Project (worfy-polish 369)"
   })
 })
 
+describe('a Schedule on Codex (worfy-polish 430)', () => {
+  const line = (shown: HTMLElement): string | undefined => within(shown).queryByTestId('schedule-codex-tools')?.textContent ?? undefined
+  const cards: [string, ScheduleProposal, string][] = [
+    ['a new Schedule', { kind: 'new', fields: { ...FIELDS, vendor: 'codex', model: 'gpt-5.5-codex' } }, 'schedules.create'],
+    ['a change of the Vendor', { kind: 'change', scheduleId: ID, action: 'edit', fields: { vendor: 'codex', model: 'gpt-5.5-codex' } }, 'schedules.accept'],
+  ]
+
+  it.each(cards)('%s: the card says that a run calls MCP tools without asking, and Accept goes', async (_what, of, channel) => {
+    const shown = await card(of)
+    await active(shown)
+    expect(line(shown)).toBe('A run on Codex calls MCP tools without asking, also of integrations “Available to Autopilot”.')
+    fireEvent.click(button(shown, 'Accept'))
+    await waitFor(() => expect(sent(channel)).toMatchObject([{ fields: { vendor: 'codex' } }]))
+  })
+
+  it.each(cards)('%s on Claude Code: nothing to say', async (_what, of) => {
+    const shown = await card({ ...of, fields: { ...of.fields, vendor: 'claude', model: 'claude-opus-5-6' } } as ScheduleProposal)
+    await active(shown)
+    expect(line(shown)).toBeUndefined()
+  })
+})
+
 describe('a Project over several repositories (worfy-polish 343)', () => {
   const BROKEN = 'A run cannot work in this project: apps/web is not a git repository with a commit.'
   const several: Record<string, Answer> = { 'schedules.place': () => ({ ok: true, value: { ok: true, repositories: ['api', 'apps/web'] } }) }

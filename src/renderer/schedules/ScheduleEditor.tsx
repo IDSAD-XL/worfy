@@ -12,6 +12,8 @@
 //   in all of them, so there is nothing to choose (worfy-polish ticket 343).
 // - A prompt that calls a private skill of the Project, with Vendor Codex: a line says that a run there does not have it
 //   (CodexSkills; worfy-polish ticket 369). It holds no Accept.
+// - With Vendor Codex a line under the field says that a run calls MCP tools without asking (CodexTools; worfy-polish
+//   ticket 430). It asks nothing, and holds neither the Accept nor a run.
 // - An inactive Accept or Save says why right above the buttons, and names that line in aria-describedby (WhyInactive;
 //   worfy-polish ticket 341); the check is scheduleRefusal (src/shared/schedules/acceptance.ts).
 // - A change of Prompt, Project, Vendor or Model needs a new Accept (Q3): the line «This change needs a new Accept» and
@@ -25,7 +27,7 @@
 //   ticket 397); without edits they close at once. A press beside the window never closes it.
 import { useId, useState, type ReactNode } from 'react'
 import type { ScheduleView } from '../../shared/ipc/schedules'
-import { codexSkillsLine, NOT_A_SHARE, runsInLine, type SchedulePlace } from '../../shared/schedules/acceptance'
+import { codexSkillsLine, codexToolsLine, NOT_A_SHARE, runsInLine, type SchedulePlace } from '../../shared/schedules/acceptance'
 import { formatRrule, RULE_DAYS, type RuleDay } from '../../shared/schedules/recurrence'
 import { SCHEDULE_NAME_MAX, SCHEDULE_PROMPT_MAX, type ScheduledRun, type ScheduleFields } from '../../shared/schedules/schedule'
 import { scheduleThresholdsOf } from '../../shared/settings/app-settings'
@@ -109,6 +111,16 @@ export function CodexSkills({ of, place, className = '' }: { of: Pick<ScheduleFi
   )
 }
 
+/** That a run on Codex calls MCP tools without asking; nothing on Claude Code. */
+export function CodexTools({ of, className = '' }: { of: Pick<ScheduleFields, 'vendor'>; className?: string }) {
+  const line = codexToolsLine(of)
+  return line === null ? null : (
+    <p className={`w-sch-muted ${className}`.trim()} data-testid="schedule-codex-tools">
+      {line}
+    </p>
+  )
+}
+
 /** The fields of a Schedule, the editor's and those of the card in the Assistant's chat (ticket 09). */
 export function ScheduleFormFields({ state, timeZone }: { state: ScheduleForm; timeZone: string }) {
   const globalFiveHour = useAppSettings((settings) => scheduleThresholdsOf(settings).fiveHour)
@@ -138,6 +150,7 @@ export function ScheduleFormFields({ state, timeZone }: { state: ScheduleForm; t
           <Select id={id} className="w-sch-input" value={form.vendor} options={VENDOR_IDS.map((vendor) => ({ value: vendor, label: vendorLabel(vendor) }))} onChange={(vendor) => set('vendor', vendor)} />
         )}
       </Field>
+      <CodexTools of={form} />
       <Field label="Model" hint="The exact model id; Accept consents to this model.">
         {(id) => <input id={id} className="w-sch-input w-sch-input--mono" value={form.model} spellCheck={false} onChange={(event) => set('model', event.target.value)} />}
       </Field>
