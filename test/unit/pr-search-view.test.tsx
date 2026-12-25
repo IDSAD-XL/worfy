@@ -626,6 +626,32 @@ describe('the saved searches', () => {
     await waitFor(() => expect(calls.filter((call) => call.channel === 'prSearch.forget').map((call) => call.input)).toEqual([{ projectId: PROJECT, id: 'new' }]))
     await waitFor(() => expect(screen.getByTestId('pr-search-save').textContent).not.toContain('Saved'))
   })
+
+  // Japanese and Chinese input: the Enter that takes the word being composed is not the user's Enter.
+  it('an Enter that confirms a composition does not search', async () => {
+    await view()
+    fireEvent.change(field(), { target: { value: '再試行' } })
+    const typed = fireEvent.keyDown(field(), { key: 'Enter', isComposing: true })
+    await act(async () => Promise.resolve())
+    expect(typed).toBe(true)
+    expect(runs()).toEqual([])
+    fireEvent.keyDown(field(), { key: 'Enter' })
+    await waitFor(() => expect(runs()).toHaveLength(1))
+  })
+
+  it('an Enter that confirms a composition does not save the search', async () => {
+    await view({ 'prSearch.save': () => ({ ok: true, value: { searches: [] } }) })
+    await search('retry author:dev-bo')
+    fireEvent.click(screen.getByTestId('pr-search-save'))
+    const name = await screen.findByTestId('pr-search-save-name')
+    fireEvent.change(name, { target: { value: '再試行' } })
+    const saves = (): unknown[] => calls.filter((call) => call.channel === 'prSearch.save')
+    fireEvent.keyDown(name, { key: 'Enter', isComposing: true })
+    await act(async () => Promise.resolve())
+    expect(saves()).toEqual([])
+    fireEvent.keyDown(name, { key: 'Enter' })
+    await waitFor(() => expect(saves()).toHaveLength(1))
+  })
 })
 
 describe('on a read-only screen of a Linked machine', () => {

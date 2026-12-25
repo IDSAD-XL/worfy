@@ -68,6 +68,12 @@ export function maskedCounts(text: string, reveal: ReadonlySet<string>): { total
   return { total: seen.size, byCategory }
 }
 
+/** What a message of `text` sends as is once `more` join `now`: of those only the ones that still stand in it (worfy-polish ticket 432). */
+export function asIsIn(text: string, now: Iterable<string>, more: readonly string[]): string[] {
+  const standing = new Set(maskedPieces(text).map((piece) => piece.placeholder))
+  return [...new Set([...[...now].filter((each) => standing.has(each)), ...more])]
+}
+
 /**
  * The selected piece «Mask» would mask: trimmed; null for none, a blank one, one with a placeholder's mark in it, or
  * one that starts or ends inside a placeholder: Mask never cuts a placeholder.
@@ -104,8 +110,8 @@ export interface InputMasking {
   /** The placeholders this message sends as is. */
   reveal: ReadonlySet<string>
   toggleReveal(placeholder: string): void
-  /** Puts `placeholders` on the list this message sends as is (the review sheet, ticket 07). */
-  keepAsIs(placeholders: readonly string[]): void
+  /** Puts `placeholders` on the list this message sends as is (the review sheet, ticket 07), whose text is `text` by then (asIsIn). */
+  keepAsIs(placeholders: readonly string[], text: string): void
   /** The real values of the Session's table, by placeholder. */
   values: Readonly<Record<string, string>>
   /**
@@ -308,7 +314,7 @@ export function useInputMasking(sessionId: string | null, conversation: string |
     reveal,
     toggleReveal: (placeholder) => reveals((now) => (now.includes(placeholder) ? now.filter((each) => each !== placeholder) : [...now, placeholder])),
     values: mine?.values ?? {},
-    keepAsIs: (placeholders) => reveals((now) => [...new Set([...now, ...placeholders])]),
+    keepAsIs: (placeholders, text) => reveals((now) => asIsIn(text, now, placeholders)),
     paste: async (text, by) => {
       if (sessionId === null || !ready) return text
       const settings = by ?? override

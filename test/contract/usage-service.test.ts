@@ -335,6 +335,21 @@ describe('the window of the Project Vendor account', () => {
       expect(view.last).toMatchObject({ at: Date.parse('2026-03-03T09:50:05.000Z') })
       expect((await cache(PROJECT, MOVED)).last).toMatchObject({ at: Date.parse('2026-03-05T09:00:00.000Z') })
     })
+
+    it('the lines before a cache loss are read from the start of the window, not over the last seven days', async () => {
+      // The window began on 2026-03-02, seven days before now is 2026-02-27: both Sessions answered in between.
+      const LONG = 'cdcd0011-0000-4000-8000-000000000011'
+      const GONE = 'cdcd0012-0000-4000-8000-000000000012'
+      const file = (session: string) => join(workFolder, 'projects', projectDirName(LEDGER_ROOT), `${session}.jsonl`)
+      await put(file(LONG), transcriptLine(LONG, '2026-02-28T09:00:00.000Z', response('msg-long-1', { input: 3, write: 9000 })) + transcriptLine(LONG, '2026-03-05T10:00:00.000Z', response('msg-long-2', { input: 5, write: 400 })))
+      await put(file(GONE), transcriptLine(GONE, '2026-02-28T10:00:00.000Z', response('msg-gone', { input: 3, write: 800 })))
+      const cache = async (session: string) => ledgerCacheViewSchema.parse(await service(undefined, twoAccounts()).cache(ON_WORK, session))
+      expect((await cache(GONE)).last).toBeNull()
+      const { last, newStart } = await cache(LONG)
+      expect(last).toMatchObject({ at: Date.parse('2026-03-05T10:00:00.000Z') })
+      // The latest Session of the window by its first response there: this one.
+      expect(newStart).toMatchObject({ tokens: 5 + 400 })
+    })
   })
 })
 
@@ -689,6 +704,24 @@ describe('the first response of a period in a conversation begun before it', () 
     expect(view.cacheLosses.total).toMatchObject({ losses: 1, tokens: 5100 })
     expect(cause(view, 'idle')).toBe(1)
     expect(view.ledger.total.responses).toBe(1)
+  })
+
+  it('a response between the start of the Run and the Wave its Session got is judged by, and is not in the sum of the Run', async () => {
+    // The person worked in S8 by hand while the first Wave ran in S1; then the second Wave went to S8.
+    await journal(RUN, [
+      { at: '2026-03-03T09:00:00.000Z', kind: 'run-started' },
+      { at: '2026-03-03T09:00:00.000Z', kind: 'wave-started', wave: 1, tickets: ['05'], session: S1 },
+      { at: '2026-03-03T10:00:00.000Z', kind: 'wave-finished', wave: 1, tickets: ['05'] },
+      { at: '2026-03-03T10:00:00.000Z', kind: 'wave-started', wave: 2, tickets: ['06'], session: S8 },
+      { at: '2026-03-03T11:00:00.000Z', kind: 'wave-finished', wave: 2, tickets: ['06'] },
+      { at: '2026-03-03T11:00:00.000Z', kind: 'run-stopped', reason: 'tickets-done', actual: { ...ACTUAL, waves: 2, counted: 2 } },
+    ])
+    await put(transcriptFile(S8), transcriptLine(S8, '2026-03-03T09:20:00.000Z', response('msg_81', { input: 3, write: 5000 })) + transcriptLine(S8, '2026-03-03T10:05:00.000Z', response('msg_82', { input: 3, write: 5100 })))
+    const view = await read({ kind: 'run', run: RUN })
+    expect(row(view.ledger.sessions, S8)).toMatchObject({ responses: 1 })
+    expect(view.ledger.total.responses).toBe(S1_COUNTED.length + 1)
+    // The loss of the Wave's first response is still found by it.
+    expect(cause(view, 'idle')).toBe(1)
   })
 })
 

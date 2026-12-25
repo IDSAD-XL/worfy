@@ -107,7 +107,8 @@ function release(screen: Screen): void {
 /**
  * How a subscription's root is told apart on the Linked machine. `as-sent`: by the string the
  * window sent (claudeHome, src/main/ipc/claude-home.ts keys by client and root as sent; docs, whose
- * root is a Project id, not a path: src/main/docs/watch.ts keys by Project id and client). `resolved`:
+ * root is a Project id, not a path: src/main/docs/watch.ts keys by Project id and client; so the Results, the
+ * Ticket paths and the Work track; a Run and an Epic are named by two such fields). `resolved`:
  * by the folder it names (workflow and pipeline: their hubs key by client and path.resolve of the
  * real path, src/main/workflow/watch.ts, stages.ts), so `P` and `P/`, or `C:/p` and `C:\p`, are one
  * subscription there.
@@ -116,9 +117,14 @@ function release(screen: Screen): void {
  */
 type Spelling = 'as-sent' | 'resolved' | 'whole'
 
-/** A subscribing call: the call that ends it, the input field naming the root in both, and how roots compare. */
+/** The input fields both calls name a subscription by: one, or several strings taken as sent. */
+type KeyOf<Open extends InvokeName, Close extends InvokeName> = keyof InvokeInput<Open> & keyof InvokeInput<Close> & string
+
+/** A subscribing call: the call that ends it, the input field (or fields) naming the root in both, and how roots compare. */
 type SubscribingRules = {
-  [Open in InvokeName]?: { [Close in InvokeName]: { close: Close; key: keyof InvokeInput<Open> & keyof InvokeInput<Close> & string; spelling: Spelling } }[InvokeName]
+  [Open in InvokeName]?: {
+    [Close in InvokeName]: { close: Close; key: KeyOf<Open, Close>; spelling: Spelling } | { close: Close; key: readonly KeyOf<Open, Close>[]; spelling: 'as-sent' }
+  }[InvokeName]
 }
 
 /**
@@ -127,9 +133,11 @@ type SubscribingRules = {
  * src/main/link/ipc-adapter.ts) and keys these subscriptions by client and root, so it cannot tell
  * two windows apart: the close of one window would end the subscription of every window
  * (worfy-windows tickets 64 and 69). So the windows are counted here, and a close goes to the Linked machine
- * only when the last window lets go.
+ * only when the last window lets go. A subscription missing here outlives a window that loads another
+ * page, until the link ends (worfy-polish ticket 438): test/contract/linked-shared-subscriptions.test.ts
+ * holds the list against every closing call open to a Linked machine.
  */
-const SUBSCRIBING = {
+export const SUBSCRIBING = {
   'claudeHome.sessions': { close: 'claudeHome.close', key: 'projectRoot', spelling: 'as-sent' },
   'workflow.open': { close: 'workflow.close', key: 'root', spelling: 'resolved' },
   'pipeline.get': { close: 'pipeline.close', key: 'root', spelling: 'resolved' },
@@ -138,11 +146,17 @@ const SUBSCRIBING = {
   'claudeHome.watchSubagents': { close: 'claudeHome.unwatchSubagents', key: 'projectRoot', spelling: 'whole' },
   'bindings.watchSignals': { close: 'bindings.unwatchSignals', key: 'projectRoot', spelling: 'whole' },
   'checks.watch': { close: 'checks.unwatch', key: 'root', spelling: 'whole' },
+  'ticketPath.open': { close: 'ticketPath.close', key: 'projectId', spelling: 'as-sent' },
+  'results.get': { close: 'results.close', key: 'projectId', spelling: 'as-sent' },
+  'runs.open': { close: 'runs.close', key: ['projectId', 'run'], spelling: 'as-sent' },
+  // One period of a Project at a time, whichever it is: its close names the Project alone.
+  'workTrack.watch': { close: 'workTrack.unwatch', key: 'projectId', spelling: 'as-sent' },
+  'epic.watch': { close: 'epic.unwatch', key: ['projectId', 'epic'], spelling: 'as-sent' },
 } as const satisfies SubscribingRules
 
 interface Rule {
   close: string
-  key: string
+  key: string | readonly string[]
   spelling: Spelling
 }
 const RULE_OF_OPEN: ReadonlyMap<string, Rule> = new Map(Object.entries(SUBSCRIBING))
@@ -176,7 +190,14 @@ const subscriptions = new Map<string, Subscription>()
 /** The subscription a call names when it opens or closes one, by its rule and the root it sent. */
 function subscriptionOf(machine: string, rule: Rule, input: unknown): { id: string; root: string; close: unknown } | undefined {
   if (typeof input !== 'object' || input === null) return undefined
-  const root = (input as Record<string, unknown>)[rule.key]
+  const fields = input as Record<string, unknown>
+  if (typeof rule.key !== 'string') {
+    const named = rule.key.map((key) => [key, fields[key]] as const)
+    if (named.some(([, value]) => typeof value !== 'string')) return undefined
+    const root = JSON.stringify(named)
+    return { id: `${machine}\0${rule.close}\0${root}`, root, close: Object.fromEntries(named) }
+  }
+  const root = fields[rule.key]
   if (typeof root !== 'string') return undefined
   const key = rule.spelling === 'resolved' ? resolvedKey(root) : rule.spelling === 'whole' ? JSON.stringify(input) : root
   return { id: `${machine}\0${rule.close}\0${key}`, root, close: rule.spelling === 'whole' ? input : { [rule.key]: root } }

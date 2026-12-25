@@ -74,10 +74,17 @@ export const MAX_MASKED_INPUT = 1_000_000
 const placeholderSchema = z.string().regex(/^‹[A-Z][A-Z_]{0,40}_[0-9]{1,9}›$/u)
 
 /**
- * The person's Masking choices for one message of the input field (worfy-prompt-privacy ticket 06): the level,
- * categories and mode the shield's menu chose in place of the Project's, and the placeholders sent as is.
+ * The most values one message sends as is by way of a paste: the review sheet refuses one that would pass it
+ * (MaskingSheet.tsx, worfy-polish ticket 432). main opens them one by one over the whole text, so they are not without end.
  */
-export const messageMaskingSchema = z.object({ override: projectMaskingSchema.optional(), reveal: z.array(placeholderSchema).max(500).default([]) })
+export const MAX_SENT_AS_IS = 2_000
+
+/**
+ * The person's Masking choices for one message of the input field (worfy-prompt-privacy ticket 06): the level,
+ * categories and mode the shield's menu chose in place of the Project's, and the placeholders sent as is: more than a
+ * paste may bring, so that one more by hand, or a refused message back in the field, is not refused at the send.
+ */
+export const messageMaskingSchema = z.object({ override: projectMaskingSchema.optional(), reveal: z.array(placeholderSchema).max(2 * MAX_SENT_AS_IS).default([]) })
 export type MessageMaskingChoice = z.input<typeof messageMaskingSchema>
 
 export const agentStart = invokeChannel(

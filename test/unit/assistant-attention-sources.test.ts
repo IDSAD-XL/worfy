@@ -834,9 +834,12 @@ describe('the stop of an Autopilot Run (ticket 23)', () => {
     const { core, stop } = installAttentionCore(h.sources)
     h.journalLine(runStopped('2026-11-13T11:00:00.000Z', 'main-red'))
     h.journalLine({ ...runStopped('2026-11-13T11:30:00.000Z', 'tickets-done'), run: 'run-2' } as JournalEvent)
+    // Also after 24 h of passing 429s, which are not the Limits (worfy-polish ticket 425).
+    h.journalLine({ ...runStopped('2026-11-13T11:40:00.000Z', 'limits-timeout'), run: 'run-3' } as JournalEvent)
     expect(core.items(ALPHA.id).map((item) => [item.subject.id, item.kind, item.stopReason, item.text])).toEqual([
       [RUN, 'run-stopped', 'main-red', 'worfy-x: main was red, so the stuck Ticket was not continued (main-red)'],
       ['run-2', 'run-finished', 'tickets-done', 'worfy-x: every Ticket of the Run is done (tickets-done)'],
+      ['run-3', 'run-stopped', 'limits-timeout', 'worfy-x: the wait for the Limits or the API ended (limits-timeout)'],
     ])
     stop()
   })

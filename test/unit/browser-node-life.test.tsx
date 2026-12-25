@@ -2,7 +2,7 @@
 // ticket 05): «Over the Live limit» while main says the Browser is Live beyond the limit, gone once
 // main says it is within it again; «Unsaved changes» likewise. Drawn in React Flow in jsdom with the
 // real frame and the real store of lives (src/renderer/browser/lives.ts); main (ipc) is faked.
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { ReactFlow, ReactFlowProvider, type Node } from '@xyflow/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useFollowBrowserLives } from '../../src/renderer/browser/lives'
@@ -84,6 +84,19 @@ describe('the marks on the frame of a Live Browser', () => {
     act(() => main.changed?.({ projectId: PROJECT, lives: [life({ overLimit: false })] }))
     await waitFor(() => expect(screen.queryByTestId('browser-over-limit')).toBeNull())
     expect(screen.queryByTestId('browser-unsaved')).toBeNull()
+  })
+
+  it('Enter in the address sends it, but not the one that ends an input method’s composition (worfy-polish ticket 432)', async () => {
+    drawBrowser()
+    const address = await screen.findByLabelText<HTMLInputElement>('Address')
+    await waitFor(() => expect(address.readOnly).toBe(false))
+    act(() => address.focus())
+    fireEvent.change(address, { target: { value: 'http://' } })
+    fireEvent.keyDown(address, { key: 'Enter', isComposing: true })
+    expect(address.getAttribute('aria-invalid')).not.toBe('true')
+    // Tried now, and refused: it is no whole address.
+    fireEvent.keyDown(address, { key: 'Enter' })
+    expect(address.getAttribute('aria-invalid')).toBe('true')
   })
 
   it('«Unsaved changes» while its page has a beforeunload handler; no mark on an Asleep frame', async () => {

@@ -1,6 +1,6 @@
 # Orchestrator modes
 
-> Перевод [английской версии](../orchestrator-modes.md), commit `same-pr`.
+> Перевод [английской версии](../orchestrator-modes.md), commit `ee1f15a5`.
 
 Один Feature. **Orchestrator modes** — три настройки Project-а, которые меняют то, как работает его Orchestrator: Eco
 mode, Auto-approval и Auto-continue. Они собраны в одной кнопке под полем ввода Orchestrator-а, «Modes». Эта страница
@@ -24,8 +24,10 @@ mode, Auto-approval и Auto-continue. Они собраны в одной кно
   пунктам, Enter и Space выбирают, Esc закрывает меню и возвращает фокус на кнопку, Tab закрывает. Выбор пункта меню не
   закрывает: в нём видно новое состояние.
 - Пункт, состояние которого ещё читается, недоступен, и его tooltip говорит «Reading …»; пункт, состояние которого
-  прочитать не удалось, недоступен с причиной. Если запись не прошла, toast называет причину, а пункт читает состояние
-  заново.
+  прочитать не удалось, недоступен с причиной. Пока пункт недоступен по этой или любой другой причине, причина стоит и
+  текстом в меню, с переносом по ширине меню: под Eco mode, под заголовком Auto-approval, под Auto-continue. Screen reader
+  читает её как описание пункта или каждого положения Auto-approval. Если запись не прошла, toast называет причину, а
+  пункт читает состояние заново.
 
 #### Eco mode
 
@@ -33,6 +35,12 @@ Eco mode пишет два поля Profile Project-а: `workflow.agents` со �
 для каждой роли агента. Выключение убирает оба поля, а прежние модели ролей не возвращаются. Действует со следующего
 Ticket-а. Если Profile изменили вне worfy после того, как меню его прочитало, ничего не пишется: toast говорит об этом, а
 пункт показывает Profile таким, какой он сейчас.
+
+В «Edit profile…» ([Projects](projects.md)) model и effort каждой роли — поля формы. Значение, сохранённое там при
+включённом Eco mode, заменяет для этой роли значение самого Eco mode и оставляет Eco mode включённым. Включение Eco mode
+заменяет значения всех ролей, а выключение их очищает: об этом говорят tooltip пункта и форма. Ни одна сторона не пишет
+поверх того, что другая записала после её собственного чтения этих полей: меню показывает toast, описанный выше, а форма
+отказывает в Save.
 
 #### Auto-approval
 
@@ -42,8 +50,10 @@ Ticket-а. Если Profile изменили вне worfy после того, �
   записывает поверх неё собственное состояние worfy.
 - Пока worfy запущен с открытым debugging port или pipe (`--remote-debugging-port`, `--remote-debugging-pipe`) или Node
   inspector (`--inspect`), Auto-approval в Off, что бы ни было сохранено: любая программа на Machine могла бы тогда
-  управлять окном worfy. Меню показывает Off, три положения недоступны, а их tooltip называет причину и сохранённый mode,
-  который снова действует после старта без них. Сохранённый mode из меню в это время не меняется. В собранном worfy
+  управлять окном worfy. Меню показывает Off, и три положения недоступны. Текст под заголовком называет причину, говорит
+  перезапустить worfy без этого и называет сохранённый mode, если это не Off; tooltip каждого положения тоже называет
+  причину и сохранённый mode. Сохранённый mode снова действует после старта без них. Сохранённый mode из меню в
+  это время не меняется. В собранном worfy
   Electron fuses RunAsNode и EnableNodeCliInspectArguments выключены (`electronFuses` в `electron-builder.yml`): он
   игнорирует `--inspect` и родственные флаги, `kill -USR1` не открывает inspector (сигнал завершает worfy), а
   `ELECTRON_RUN_AS_NODE=1` запускает worfy, а не Node. Запуск для разработки (`pnpm dev`) — обычный Electron, и в нём
@@ -76,6 +86,8 @@ Ticket-а. Если Profile изменили вне worfy после того, �
   пробует снова каждые 30 минут, не дольше 24 часов. Потом он шлёт то же продолжение, что run шлёт после Limits. На Codex
   окна сначала читаются заново, как их читает run (бесплатно, без токенов модели): пока какое-то ещё исчерпано, ничего не
   уходит, и ожидание длится до нового сброса этого окна. Turn, который прервал человек, никогда не продолжается.
+  После временного 429 от API («not your usage limit») он тоже пробует снова каждые 30 минут и окон не читает
+  ([Временный 429](autopilot-faults.md#ожидание-limits)).
 - На Orchestrator-е Codex вид ошибки — собственный вид Codex: `serverOverloaded`, `internalServerError`, упавшее соединение
   или поток ответа и `responseTooManyFailedAttempts` временные; любая из них с HTTP status 429 — нет (Codex уже потратил
   свои повторы на rate limit). Ошибку, которую Codex повторяет сам (её строка кончается на «It tries again»), worfy
@@ -85,8 +97,9 @@ Ticket-а. Если Profile изменили вне worfy после того, �
   `worfy: API error 529, retry 2 of 5 at 14:20`, `worfy: sent "continue" (retry 2 of 5)`, ``worfy: not retried: `git
   push origin main` may or may not have run``, `worfy: not retried: gave up after 5 retries`, `worfy: waiting for the
   Limits, resumes 14:20` (без времени сброса `…, no reset time reported, next try at 14:20`), `worfy: sent "continue"
-  after the Limits wait`, `worfy: not continued: …` (квота или 24 часа без времени сброса), `worfy: Auto-continue is
-  off; nothing was sent` и `worfy: a turn is under way; nothing was sent, its end decides`. Время местное; время другого
+  after the Limits wait`, `worfy: API error (rate limited), next try at 14:20` и `worfy: sent "continue" after the wait:
+  API error (rate limited)` после временного 429, `worfy: not continued: …` (квота или 24 часа без времени сброса),
+  `worfy: Auto-continue is off; nothing was sent` и `worfy: a turn is under way; nothing was sent, its end decides`. Время местное; время другого
   дня идёт с датой. Эти строки живут, только пока работает приложение: worfy не пишет их в файл transcript-а, и после
   перезапуска их нет.
 - Сообщение человека во время ожидания занимает место продолжения; сообщение, поставленное в очередь во время turn-а,
@@ -95,14 +108,20 @@ Ticket-а. Если Profile изменили вне worfy после того, �
   Session или выход из приложения отменяют ожидание, и ничего не уходит. Пока Orchestrator-ом владеет run Autopilot,
   повторяет только run. Вне run-а worfy не держит Mac бодрствующим ради ожидания: Mac, проспавший время, продолжает,
   когда проснётся. С выключенным Auto-continue turn вне run-а останавливается на ошибке API или Limits, как раньше.
+- В [Project-е на паузе](projects.md#the-pause-of-a-project) ожидание вне run-а по-прежнему отсчитывает время, но, когда оно
+  приходит, ничего не отправляется: transcript показывает `worfy: the Project is paused; the continuation goes when it is
+  resumed`. Когда паузу снимают, продолжение уходит сразу, при тех же условиях, что и в своё время. То, что заканчивает
+  ожидание, заканчивает и ожидание, которое держит пауза.
 
 #### Обратный отсчёт
 
 - Пока Orchestrator ждёт продолжения — от своего run-а Autopilot, когда тот ждёт, иначе после ручного turn-а, — строка над
   его полем ввода отсчитывает время по секундам: `API error 529 (overloaded) · retry 2 of 5 in 4:12` с **Retry now** и
   **Cancel**, `Limits: 7-day window · resumes 14:20 (in 2:13:05)` или `Limits: no reset time reported · next try in
-  27:40` только с **Cancel**. Окно названо меткой, которая есть у окна Vendor-а (`5-hour`, `7-day`, собственная у Codex);
-  время местное, на другой день — с датой. У обычной Session такой строки нет.
+  27:40` только с **Cancel**, и так же `API error (rate limited) · next try in 27:40` после временного 429. Окно названо
+  меткой, которая есть у окна Vendor-а (`5-hour`, `7-day`, собственная у Codex); время местное, на другой день — с датой.
+  У обычной Session такой строки нет. Ожидание, которое держит пауза Project-а, кончается на
+  `held while the Project is paused` вместо времени, с теми же кнопками; Retry now работает.
 - Retry now сразу отправляет продолжение того же повтора, и его таймер после этого ничего не шлёт. Cancel заканчивает
   ожидание, и ничего не уходит, даже когда его время прошло: ручной turn остаётся таким, каким закончился, со строкой
   `worfy: the wait was cancelled; nothing was sent`; run останавливается так, как остановился бы без Auto-continue
@@ -117,8 +136,10 @@ Ticket-а. Если Profile изменили вне worfy после того, �
   read-only доступом иконки и меню показывают состояния, каждый пункт недоступен с подсказкой read-only; Machine Project-а
   такую запись тоже отклоняет. Смена на одной Machine сразу видна в открытом меню другой. Если ответ на запись не пришёл,
   toast называет причину, а пункт читает состояние заново; пока чтение не удаётся, пункт недоступен с причиной.
-- Пока worfy на Machine окна запущен с debugging port или Node inspector, Auto-approval там недоступен с причиной, и с этой
-  Machine уходит только Off; Eco mode и Auto-continue меняются.
+- Причина, по которой пункт недоступен, называет Machine Project-а по имени — «On studio worfy runs with a debugging port
+  open …» — и говорит «this Machine» только о Machine окна. Пока имя неизвестно, там стоит «the Machine of the Project».
+- Пока worfy на Machine окна запущен с debugging port или Node inspector, Auto-approval там недоступен с причиной, в меню и
+  в tooltip-ах, и с этой Machine уходит только Off; Eco mode и Auto-continue по-прежнему меняются.
 - Обратный отсчёт показывает ожидание Orchestrator-а Project-а на его Machine. В окне с read-only доступом его кнопки
   видны и ничего не делают.
 
@@ -149,6 +170,7 @@ Ticket-а. Если Profile изменили вне worfy после того, �
 | Кнопка и меню Modes | `src/renderer/session/composer/Modes.tsx` |
 | Eco mode | `src/main/ipc/eco-mode.ts`, `src/shared/ipc/eco-mode.ts`, `src/shared/agent/plan-preset.ts`, `src/renderer/session/modes/eco-mode.ts` |
 | Auto-approval | `src/main/ipc/auto-approve.ts`, `src/shared/ipc/auto-approve.ts`, `src/main/settings/store.ts`, `src/renderer/session/modes/auto-approval.ts` |
+| Как причина называет Machine Project-а | `src/renderer/session/modes/project-machine.ts` |
 | Auto-continue, настройка и каналы ожидания | `src/main/ipc/auto-continue.ts`, `src/shared/ipc/auto-continue.ts`, `src/main/settings/store.ts`, `src/shared/settings/app-settings.ts`, `src/renderer/session/modes/auto-continue.ts` |
 | Продолжение ручного turn-а | `src/main/agent/orchestrator-continue.ts`, подключён в `src/main/agent/app-orchestrators.ts` |
 | План повтора и какая ошибка временная (общие с run-ом) | `src/shared/agent/continue-plan.ts`, `src/shared/agent/turn-failure.ts`, `src/main/autopilot/turn-retry.ts`, `src/main/autopilot/limits-wait.ts` |
@@ -164,12 +186,12 @@ Ticket-а. Если Profile изменили вне worfy после того, �
 
 | Test | Что покрывает |
 |---|---|
-| `test/unit/modes-menu.test.tsx` | Кнопка и меню Modes: только у Orchestrator-а, иконки в постоянном порядке и постоянной ширины, клавиатура, пункты Eco mode, Auto-approval и Auto-continue, их чтение, запись, toast-ы и недоступные состояния. |
+| `test/unit/modes-menu.test.tsx` | Кнопка и меню Modes: только у Orchestrator-а, иконки в постоянном порядке и постоянной ширины, клавиатура, пункты Eco mode, Auto-approval и Auto-continue, их чтение, запись, toast-ы и недоступные состояния, причина текстом в меню и Machine, которую она называет. |
 | `test/contract/auto-continue-setting.test.ts` | Настройка в `app-settings.json` и каналы обратного отсчёта: ожидание run-а раньше ручного, метка окна, Retry now и Cancel тому, кто ждёт, read-only доступ. |
-| `test/contract/orchestrator-continue.test.ts` | Ручной turn: 529 и одно продолжение с его строками, выключенный переключатель, сообщение человека во время ожидания, переключатель, выключенный во время него, и закрытая Session, push без результата (и через разрешение, отвеченное посреди turn-а), turn, который прервал человек, сообщение, поставленное в очередь во время turn-а, отказ Limits, два Project-а, подключение в приложении, run Autopilot на той же Session и Retry now обратного отсчёта (одно продолжение, и после двойного клика, и после таймера) и Cancel (ничего не отправлено, и когда срабатывает таймер). |
+| `test/contract/orchestrator-continue.test.ts` | Ручной turn: 529 и одно продолжение с его строками, выключенный переключатель, сообщение человека во время ожидания, переключатель, выключенный во время него, и закрытая Session, push без результата (и через разрешение, отвеченное посреди turn-а), turn, который прервал человек, сообщение, поставленное в очередь во время turn-а, отказ Limits, два Project-а, подключение в приложении, run Autopilot на той же Session и Retry now обратного отсчёта (одно продолжение, и после двойного клика, и после таймера) и Cancel (ничего не отправлено, и когда срабатывает таймер). Временный 429 дважды подряд. |
 | `test/contract/app-orchestrators-continue.test.ts` | Подключение в приложении на Codex: окна, как их прочитали последний раз, и бесплатное чтение Limits доходят до ручного продолжения. |
 | `test/contract/codex-auto-continue.test.ts` | Auto-continue на Orchestrator-е Codex поверх fake app-server, в run-е и в ручном turn-е: `serverOverloaded` и одно продолжение, ошибка, которую Codex повторяет сам, квота, вызов Subagent-а без результата и окна, прочитанные заново при сбросе (ещё исчерпано, потом открыто). |
-| `test/unit/continue-countdown.test.tsx` | Три вида строки и формат обратного отсчёта. |
+| `test/unit/continue-countdown.test.tsx` | Виды строки, в том числе после временного 429, и формат обратного отсчёта. |
 | `test/contract/modes-linked.test.ts` | Три режима с Linked machine: полный доступ пишет на Machine Project-а, read-only доступ получает отказ, смена видна на другой Machine, обрыв link-а или смена уровня доступа посреди записи, обе Machine пишут одновременно, debugging port на любой из Machine. |
 | `test/contract/auto-approve-setting.test.ts` | Mode Auto-approval в `app-settings.json` (перечислено на странице [Auto-approval](auto-approval.md#test-ы)). |
 | `test/e2e/auto-continue.spec.ts` | Обратный отсчёт в собранном приложении: строка после 529, Retry now и Cancel. |

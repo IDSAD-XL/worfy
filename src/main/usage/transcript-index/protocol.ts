@@ -9,11 +9,11 @@
 // folders of the Machine (`homes`, worfy-polish ticket 455): the questions after it are answered from those. The questions of Subagents and Bindings (worfy-perf ticket 04) carry the
 // version of the answer the main process has, and get no answer back when it is current (agents.ts). The question of an
 // old turn (worfy-agent-turn ticket 04) gets the finished model of the turn, read here from the Session's files (turns.ts).
-import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import type { AgentSignals } from '../../../shared/binding/resolve'
 import type { AgentTurnAnswer, TurnQuestion } from '../../../shared/ipc/claude-home'
 import type { LedgerCacheView, LedgerView } from '../../../shared/ipc/ledger'
+import { newestFirst } from '../../claude-home/newest-copy'
 import { isInsidePath, projectDirName } from '../../claude-home/project-dir'
 import { RunTimelines, type RunTimelinesPort } from '../../flight-recorder/run-timelines'
 import { claudeHome } from '../../storage/paths'
@@ -88,12 +88,12 @@ function ledgerTranscripts(index: IndexAnswers, runs: RunReads, homes: readonly 
 }
 
 /**
- * The transcript of a Session of a Run of the Project, as readRunTranscripts finds it: in the first of the Claude Code folders
- * `homes` that has it; the first folder's path when none does.
+ * The transcript of a Session of a Run of the Project, as readRunTranscripts finds it: the newest in the Claude Code folders
+ * `homes`; the first folder's path when none has it.
  */
-export function runFile(homes: readonly string[], root: string, session: string): string {
+export async function runFile(homes: readonly string[], root: string, session: string): Promise<string> {
   const paths = homes.map((home) => join(home, 'projects', projectDirName(root), `${session}.jsonl`))
-  return paths.find((path) => existsSync(path)) ?? paths[0] ?? ''
+  return (await newestFirst(paths))[0] ?? paths[0] ?? ''
 }
 
 /**

@@ -10,7 +10,7 @@ import { describe, expect, it, vi } from 'vitest'
 const electron = vi.hoisted(() => {
   const sent: { to: string; channel: string }[] = []
   const window = (name: string, shown = true) => {
-    const contents = { name, send: (channel: string) => sent.push({ to: name, channel }), isDestroyed: () => false, once: () => undefined }
+    const contents = { name, send: (channel: string) => sent.push({ to: name, channel }), isDestroyed: () => false, isCrashed: () => false, isLoadingMainFrame: () => false, once: () => undefined }
     return {
       name,
       webContents: contents,

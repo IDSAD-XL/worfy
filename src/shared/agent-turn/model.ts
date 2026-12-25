@@ -356,8 +356,11 @@ export function agentTurns(events: readonly AgentEvent[], options: TurnOptions =
         if (quiet === undefined) break
         const last = quiet.at(-1)
         const open = last !== undefined && last.end === null ? last : undefined
-        if (event.quietSince !== null && open === undefined) quiet.push({ start: event.quietSince, end: null })
-        else if (event.quietSince === null && open !== undefined) open.end = at ?? open.start
+        if (event.quietSince === null) {
+          if (open !== undefined) open.end = at ?? open.start
+        } else if (open === undefined) quiet.push({ start: event.quietSince, end: null })
+        // Told again within the stretch: the Session left a sleep of the machine out of the silence (session.ts).
+        else open.start = event.quietSince
         break
       }
       default:

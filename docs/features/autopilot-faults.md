@@ -39,7 +39,8 @@ pause to HANDOFF. worfy does not write that entry itself.
 reads no window: one used up earlier, for another model say, neither prolongs the wait nor stops the run. The status line
 says `API error (rate limited) · next try 14:20`, the journal has a `waiting-until` with `cause: "rate-limited"` and no
 `limits-hit`, and the message to the Orchestrator says that the pause was not for the Limits. Past the 24 hours the run
-stops with `limits-timeout`, and the tooltip says since when the API limited requests. Auto-continue does not change this
+stops with `limits-timeout`, and the tooltip says since when the API limited requests; when the Limits refused in the same
+wait too, it names both. Auto-continue does not change this
 wait, and the 1 to 60 minute retries below do not take it.
 
 #### Retry after an API error
@@ -390,7 +391,7 @@ and the blocked Ticket as a red `!` with its `Blocked reason` and `Waits`.
 | `no-progress` | The next ready Wave is the same set of Tickets as the one just finished, after its Tickets had 2 continuations each and the Orchestrator was asked to set them aside ([a Ticket that stays in work](#a-ticket-that-stays-in-work)). |
 | `wave-unfinished` | A Ticket of the Wave stayed in work past the 10 minutes after the turn, after its 2 continuations and the set-aside turn. |
 | `main-red` | Main was red (the `land` marker) when a stuck Ticket was due for a continuation or a set-aside. The whole run stops, also in a queue of Epics. |
-| `background-stalled` | Background tasks gave no event for an hour, and none of their output files changed in it. |
+| `background-stalled` | Background tasks gave no event for an hour, and none of their output files changed in it. The time the computer slept is no part of the hour. |
 | `turn-hung` | The Orchestrator's own turn gave no sign of life for 30 minutes. A sign of life is any event of its agent, hidden ones such as a hook or thinking included. An open permission request the turn waits for, a hook still running, a change of the output file of a live background task or of the gate in the Session's worktree, and an e2e lock whose holder runs are no quiet either. A request of a Subagent in the background, one parked for the owner too, does not put the stop off. The 30 minutes leave out the time the computer slept, so a turn that goes on after the wake does not stop the run. Nothing is interrupted: the Session goes back to the person as after any other stop, with its turn and its background tasks still running. The quiet of a background task alone is `background-stalled`, not this. |
 | `limits-timeout` | The wait for the Limits would pass 24 hours (with Auto-continue on, only when no reset time is known), the API limited requests for 24 hours, Auto-continue was switched off during a wait for a reset more than 24 hours away, or the wait was cancelled with Cancel in the Orchestrator's chat. |
 | `vendor-quota` | Codex refused a turn by its Limits, and no window is used up, so nothing will reset. Codex's error text is the message of the run's state (the status line's tooltip) and `message` of the `limits-hit` line. |

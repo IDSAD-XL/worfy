@@ -12,7 +12,7 @@ import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import type { LimitsState } from '../../src/shared/agent/limits'
-import { CLOSED_ACTIONS, CONTINUE_SESSION_TEXT, continueSessionText, WAKE_ORCHESTRATOR_TEXT, type ActionRequest } from '../../src/shared/assistant/actions'
+import { CLOSED_ACTIONS, CONTINUE_SESSION_RATE_LIMITED_TEXT, CONTINUE_SESSION_TEXT, continueSessionText, WAKE_ORCHESTRATOR_TEXT, type ActionRequest } from '../../src/shared/assistant/actions'
 import type { DutyActionMode, ShownItem } from '../../src/shared/assistant/duties'
 import { RESUME_MARGIN_MS } from '../../src/shared/autopilot/resume-at'
 import { AUTO_LOOK_MS, runClosedListAuto, type ClosedListAuto } from '../../src/main/assistant/actions/auto'
@@ -120,6 +120,7 @@ function world(start = REFUSED_AT - 30 * MIN, options: { journal?: ActionJournal
     return () => void (timer.cancelled = true)
   }
   const waits = new LimitsWaits({ observe, isOrchestrator: (id) => id === ORCH, session: (id) => sessions.get(id) ?? null, limits: () => limits, now, schedule })
+  duties.useWaits((id) => waits.wait(id))
   const escalated: string[] = []
   const journal = options.journal ?? actionJournalFile(actionJournalPath(root), now)
   const shown = (): readonly ShownItem[] => duties.look([...core.items(null), ...core.items(PROJECT)]).shown
@@ -203,10 +204,10 @@ function world(start = REFUSED_AT - 30 * MIN, options: { journal?: ActionJournal
       emit(sessionId, { type: 'state', state: 'busy', error: null })
     },
     /** The turn of `sessionId` is refused by the 5-hour window, as Claude Code tells it: the status, then the result. */
-    refuse: (sessionId: string, resetS = RESET_S) => {
+    refuse: (sessionId: string, resetS = RESET_S, error = LIMIT_TEXT) => {
       emit(sessionId, { type: 'limits', vendor: 'claude', windows: [], status: { text: 'rejected', state: null, windowId: 'five_hour', resetsAt: resetS } })
       limits = { windows: { five_hour: { utilization: 1, resetsAt: resetS, status: 'rejected', receivedAt: at, source: 'sdk' } } }
-      result(sessionId, LIMIT_TEXT)
+      result(sessionId, error)
       emit(sessionId, { type: 'state', state: 'idle', error: null })
     },
     endTurn: (sessionId: string, error: string | null = null) => {
@@ -506,6 +507,40 @@ describe('continue a Session on the Canvas after the reset of the Limits', () =>
     expect(w.waits.wait(CANVAS)).toMatchObject({ window: null, until: REFUSED_AT + 30 * MIN })
     await Promise.resolve()
     expect(w.session(CANVAS).notices).toEqual([expect.stringMatching(/^worfy: API error \(rate limited\), next try at \d\d:\d\d$/u)])
+  })
+
+  it('after a passing 429 the Session is told of the API, not of Limits that have reset, and the proposal shows that text (worfy-polish ticket 425)', () => {
+    const w = world()
+    w.mode('continue-session', 'self')
+    const loop = auto(w)
+    w.open(CANVAS)
+    w.set(REFUSED_AT)
+    w.endTurn(CANVAS, 'API Error: Server is temporarily limiting requests (not your usage limit) · Rate limited')
+    expect(w.itemOf(CANVAS)!.text).toContain('temporarily limiting requests')
+    const proposed = w.shown().find((each) => each.item.subject.id === CANVAS)?.proposals.find((each) => each.action === 'continue-session')?.text
+    w.set(REFUSED_AT + 31 * MIN)
+    w.runTimers()
+    loop.look()
+    const [sent] = w.session(CANVAS).sent
+    expect(sent).toBe(`${CONTINUE_SESSION_RATE_LIMITED_TEXT}\nPause while the API limited requests: from ${new Date(REFUSED_AT).toISOString()} until ${new Date(w.now()).toISOString()}.`)
+    expect(sent).not.toMatch(/have reset|Pause for the Limits/u)
+    expect(proposed).toBe(CONTINUE_SESSION_RATE_LIMITED_TEXT)
+  })
+
+  it('a turn the Limits refused whose error reads as a passing 429: the proposal speaks of the Limits, as the text sent does (worfy-polish ticket 425)', () => {
+    const w = world()
+    w.mode('continue-session', 'self')
+    const loop = auto(w)
+    w.open(CANVAS)
+    w.set(REFUSED_AT)
+    w.refuse(CANVAS, RESET_S, 'API Error: 429 rate limit exceeded')
+    const proposed = w.shown().find((each) => each.item.subject.id === CANVAS)?.proposals.find((each) => each.action === 'continue-session')?.text
+    w.set(RESET_S * 1000 + 3 * MIN)
+    w.setLimits({ windows: {} })
+    w.runTimers()
+    loop.look()
+    expect(w.session(CANVAS).sent[0]).toContain(`${CONTINUE_SESSION_TEXT}\nPause for the Limits: `)
+    expect(proposed).toBe(CONTINUE_SESSION_TEXT)
   })
 
   it('while it waits, the wait is seen — in its chat and through the closed list; at the reset, at night, main continues it by the mode of the duty', () => {

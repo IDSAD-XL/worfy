@@ -583,3 +583,36 @@ describe('what the terminal leaves alone', () => {
     expect(hosts()).toEqual([])
   })
 })
+
+describe('terminals run before a /clear (worfy-polish ticket 439)', () => {
+  const earlier = (exit: SnippetTerminal['exit'] = null): SnippetTerminal => ({ snippetId: 'gone@0', command: 'pnpm dev', run: 1, exit, earlier: true })
+
+  it('stand under the chat, which has none of their blocks: collapsed, with Stop and Close for the Session of now', async () => {
+    kept = [earlier()]
+    render(chat([says('Hello')], 's2'))
+    const strip = await screen.findByRole('region', { name: 'Terminals from before /clear' })
+    expect(hosts()).toHaveLength(1)
+    expect(strip.contains(hosts()[0]!)).toBe(true)
+    expect(box().getByText('pnpm dev')).toBeTruthy()
+    expect(status()).toBe('running')
+    expect(xterms).toHaveLength(0)
+    await press('Expand')
+    expect(sent('terminal.snippet.attach')).toMatchObject([{ projectId: 'p1', sessionId: 's2', snippetId: 'gone@0' }])
+    await press('Stop')
+    await press('Close')
+    expect([sent('terminal.snippet.stop'), sent('terminal.snippet.close')]).toEqual([[{ projectId: 'p1', sessionId: 's2', snippetId: 'gone@0' }], [{ projectId: 'p1', sessionId: 's2', snippetId: 'gone@0' }]])
+    await changed([], 's2')
+    expect(screen.queryByTestId('snippets-earlier')).toBeNull()
+  })
+
+  it('a block the window still draws after /clear does not show its terminal twice; one run now is under its block alone', async () => {
+    render(chat([says(fence('make'))]))
+    const id = `${quoteAnchor('m1', fence('make'))}@0`
+    await changed([{ snippetId: id, command: 'make', run: 1, exit: null, earlier: true }])
+    expect(hosts()).toHaveLength(1)
+    expect(screen.getByTestId('snippets-earlier').contains(hosts()[0]!)).toBe(true)
+    await changed([{ snippetId: id, command: 'make', run: 1, exit: null }])
+    expect(hosts()).toHaveLength(1)
+    expect(screen.queryByTestId('snippets-earlier')).toBeNull()
+  })
+})

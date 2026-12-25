@@ -20,7 +20,9 @@
 //   compaction, which drops the injected messages, the list counts as the start's again.
 // - setModel, setEffort, setPermissionPreset: what the next `turn/start` takes — only what changed
 //   since the thread was last told (the stable surface: a change does not reach a running turn). null
-//   — "Default" — is the model `model/list` marks as default, and that model's default effort.
+//   — "Default" — is the model `model/list` marks as default, and the effort the thread's start or resume
+//   named (`model_reasoning_effort` of the user's config.toml, or perhaps the last turn's after a resume)
+//   when the model has it, else that model's default effort (codexDefaultLevel).
 // - a message that starts with a command of the slash menu (commands.ts, ticket 22): `/compact` →
 //   `thread/compact/start`, `/review` → `review/start` inline, a skill → its `$name` and a `skill` item
 //   in the input of the turn. The skills are those of `skills/list`, asked once per process and again
@@ -32,8 +34,8 @@
 //   waits for a person: at Auto-approval Off it declines every approval at once and reports it through
 //   `refused`; at Shadow and On the run's approval policy judges it (worfy-auto-approve ticket 05), and the
 //   app-server process gets the run's variables (SessionStart.environment).
-// - Limits (ticket 26): `account/rateLimits/updated` → a `limits` event, whose windows also go to the
-//   app's LimitsTracker for the Limits panel; a turn refused by the Limits (`usageLimitExceeded`) →
+// - Limits (ticket 26): `account/rateLimits/updated`, merged into the windows last read → a `limits` event,
+//   whose windows also go to the app's LimitsTracker for the Limits panel; a turn refused by the Limits (`usageLimitExceeded`) →
 //   `limit_reached` (limits.ts, decision 09) before the error that ends the turn.
 // - MCP servers (worfy-mcp-live ticket 06, mcp.ts): `mcpServer/startupStatus/updated` of the thread → an
 //   `mcp` event with the changed row; once no server is starting, `mcpServerStatus/list {threadId}` → the
@@ -103,7 +105,7 @@ import {
 } from './approvals'
 import type { CodexRuntime } from './binary'
 import compactionRules from '../../../../harness/hooks/rules/compaction.md?raw'
-import { codexModelOptions, codexPermissionPreset, codexPresetFor, codexSandboxPolicy, codexSettings, type CodexModelSource } from './capabilities'
+import { codexDefaultLevel, codexModelOptions, codexPermissionPreset, codexPresetFor, codexSandboxPolicy, codexSettings, type CodexModelSource } from './capabilities'
 import { codexCommandOf, codexSlashCommands, CODEX_BUILT_IN_COMMANDS, slashName, type CodexCommand, type CodexSkillSource } from './commands'
 import { boundedText, CodexItems, type CodexUsageRecord } from './items'
 import { CODEX_VENDOR, codexLimitReachedEvent, codexLimitsEvent } from './limits'
@@ -145,6 +147,12 @@ export interface CodexServerOptions {
   log?: (line: string) => void
   /** Where the windows of each `limits` event of the Session go: the app's LimitsTracker; nowhere by default. */
   limits?: (windows: readonly LimitWindow[]) => void
+  /**
+   * The windows last read, whoever read them (the poll, this or another Session): what a sparse update is merged into;
+   * null when there are none, before the first read or once a sign-out forgot them. Without it the Session's own last
+   * windows are.
+   */
+  knownLimits?: () => readonly LimitWindow[] | null
   /**
    * Where each model response of the Session and its Subagents goes, with the Session's folder (worfy-limits-ledger
    * ticket 07): the Limits ledger's live records (src/main/usage/service.ts); nowhere by default.
@@ -309,6 +317,8 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
   private done = false
   /** The turn that runs, once Codex named it; null between turns. */
   private activeTurn: string | null = null
+  /** Whether a `turn/start` waits for its answer: a turn that starts meanwhile is that one. */
+  private startingTurn = false
   /** The turn that ended last: its `turn/start` answer, if late, does not make it run again. */
   private lastEnded: string | null = null
   /** The sends so far, one after the other; never rejects. */
@@ -323,6 +333,11 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
   private modelList: Promise<Model[]> | null = null
   /** The skills of `skills/list` for the Session's folder; null until asked, and again after `skills/changed`. */
   private skillList: Promise<SkillMetadata[]> | null = null
+  /**
+   * The effort the thread runs at while none is picked, as its start named it; null: Codex named none (the model's
+   * default), or the level may be a pick of an earlier process (attach).
+   */
+  private threadEffort: string | null = null
   /** The model the thread runs on, as Codex last named it. */
   private model = ''
   /** The version of Codex that runs the thread, as the thread names it. */
@@ -367,6 +382,8 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
     private readonly mcpLoginTimeoutMs: number = MCP_LOGIN_TIMEOUT_MS,
     /** Where each model response goes (CodexServerOptions.usage); none — no record is made. */
     recordUsage?: (record: CodexUsageRecord, cwd: string) => void,
+    /** The windows last read (CodexServerOptions.knownLimits). */
+    private readonly knownLimits?: () => readonly LimitWindow[] | null,
   ) {
     // Effort is not part of thread/start: the thread starts on Codex's own, and the first turn names the Session's.
     this.told = { model: opts.settings.model, effort: null, preset }
@@ -397,11 +414,15 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
     this.mcpIntegrations = integrations
   }
 
-  /** The thread answered: the Session takes messages, and the end of the process ends the events. */
-  attach(response: ThreadStartResponse, outputAfterExitMs: number): void {
+  /**
+   * The thread answered: the Session takes messages, and the end of the process ends the events. A resumed thread may
+   * name the effort of its last turn: with a level picked, that is no word on what "Default" runs at.
+   */
+  attach(response: ThreadStartResponse, outputAfterExitMs: number, resumed: boolean): void {
     const server = this.server as CodexAppServer
     this.threadId = response.thread.id
     this.model = response.model
+    this.threadEffort = resumed && this.opts.settings.effort !== null ? null : (response.reasoningEffort ?? null)
     this.version = typeof response.thread.cliVersion === 'string' ? response.thread.cliVersion : null
     const child = server.process
     const closed = new Promise<void>((resolve) => child.once('close', () => resolve()))
@@ -454,13 +475,20 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
     return null
   }
 
+  /** The windows last read. The app's answer holds, null too: after a sign-out those of this Session are the former account's. */
+  private lastWindows(): readonly LimitWindow[] {
+    return this.knownLimits === undefined ? this.limitWindows : (this.knownLimits() ?? [])
+  }
+
   /**
    * Codex's windows changed (`account/rateLimits/updated`, during a turn): a `limits` event, and the
    * windows go to the Limits panel (CodexServerOptions.limits). The notification names no thread: the
-   * windows are the account's.
+   * windows are the account's. It is sparse, so it is merged into the windows last read; the quota of one
+   * model changes none of them (codexLimitsEvent).
    */
   private limitsUpdated(params: AccountRateLimitsUpdatedNotification): void {
-    const event = codexLimitsEvent(params, Date.now())
+    const event = codexLimitsEvent(params, Date.now(), this.lastWindows())
+    if (event === null) return
     this.limitWindows = event.windows
     this.out.push(event)
     try {
@@ -479,7 +507,7 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
     const { threadId } = notification.params
     const server = this.server
     if (server !== null && (this.threadId === '' || threadId === this.threadId)) {
-      const decided = await codexLimitReachedEvent(server, notification.params, this.limitWindows)
+      const decided = await codexLimitReachedEvent(server, notification.params, this.lastWindows())
       if (decided !== null && !this.done) this.out.push(decided.event)
     }
     if (!this.done) this.notified(notification)
@@ -535,7 +563,7 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
 
   async models(): Promise<ModelOption[]> {
     try {
-      return codexModelOptions(await this.codexModels())
+      return codexModelOptions(await this.codexModels(), this.threadEffort)
     } catch (error) {
       console.warn(`[codex] model/list of thread ${this.threadId} failed`, error)
       return []
@@ -659,7 +687,8 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
       return
     }
     const answer = await this.request<ReviewStartResponse>('review/start', { threadId: this.threadId, target: command.target, delivery: 'inline' })
-    if (answer.turn.id !== this.lastEnded) this.activeTurn = answer.turn.id
+    this.items.reviewStarted(answer.turn.id)
+    this.activeTurn = answer.turn.id === this.lastEnded ? null : answer.turn.id
   }
 
   /**
@@ -733,6 +762,7 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
     this.told = told
     this.model = model
     let answer: TurnStartResponse
+    this.startingTurn = true
     try {
       answer = await this.request<TurnStartResponse>('turn/start', { threadId: this.threadId, input, ...params })
     } catch (error) {
@@ -740,6 +770,8 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
       this.told = before.told
       this.model = before.model
       throw error
+    } finally {
+      this.startingTurn = false
     }
     if (answer.turn.id !== this.lastEnded) this.activeTurn = answer.turn.id
   }
@@ -762,8 +794,9 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
     // the turn's `init` names that model of `model/list`, so the header shows what the Session runs on.
     if (model === '') model = (await this.listed()).find((each) => each.isDefault)?.model ?? ''
     if (wanted.effort !== told.effort) {
-      const effort = wanted.effort ?? (await this.listed()).find((each) => each.model === model)?.defaultReasoningEffort
-      if (effort !== undefined) {
+      const row = wanted.effort === null ? (await this.listed()).find((each) => each.model === model) : undefined
+      const effort = wanted.effort ?? (row === undefined ? null : codexDefaultLevel(row, this.threadEffort))
+      if (effort !== null) {
         params.effort = effort
         told.effort = wanted.effort
       }
@@ -807,7 +840,8 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
       if (notification.method === 'thread/closed') this.subagentOver(threadId, null)
       return
     }
-    if (notification.method === 'turn/started') this.activeTurn = notification.params.turn.id
+    // The inner turn of a review that is over: no turn of the Session runs, unless worfy started one.
+    if (notification.method === 'turn/started' && !this.startingTurn && notification.params.turn.id !== this.activeTurn && this.items.lateInner(notification.params.turn)) return
     // A compaction keeps the thread's developerInstructions and drops what inject_items added: the next turn tells
     // the Habits again when they differ from those of the start (worfy-habits ticket 03).
     if (notification.method === 'item/completed' && notification.params.item.type === 'contextCompaction') this.habitsTold = this.habitsAtThread
@@ -816,6 +850,8 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
       if (event.type === 'result' && this.items.lastEnded !== null) this.turnEnded(this.items.lastEnded)
       this.out.push(event)
     }
+    // The turn a review runs inside its own is the review's: Codex takes requests for that one, and completes it.
+    if (notification.method === 'turn/started') this.activeTurn = this.items.turnOf(notification.params.turn.id)
   }
 
   private turnEnded(turn: string): void {
@@ -1103,7 +1139,7 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
 async function open(options: CodexServerOptions, opts: SessionStart, resume: string | undefined): Promise<SessionHandle> {
   const preset = codexPresetFor(opts.settings.permissionMode)
   if (preset === undefined) throw new Error(`${opts.settings.permissionMode} is no permission preset of Codex`)
-  const session = new CodexSession(opts, preset.id, options.limits, options.openUrl, options.mcpLoginTimeoutMs, options.usage)
+  const session = new CodexSession(opts, preset.id, options.limits, options.openUrl, options.mcpLoginTimeoutMs, options.usage, options.knownLimits)
   const { CodexAppServer, OUTPUT_AFTER_EXIT_MS } = await import('./app-server')
   const spawnProcess = options.spawnProcess ?? spawn
   // The servers' token goes to the process through its environment only (mcp.ts, MCP_TOKEN_ENV). profile_propose asks
@@ -1184,7 +1220,7 @@ async function open(options: CodexServerOptions, opts: SessionStart, resume: str
       resume === undefined
         ? await server.request<ThreadStartResponse, 'thread/start'>('thread/start', params)
         : await server.request<ThreadStartResponse, 'thread/resume'>('thread/resume', { threadId: resume, ...params })
-    session.attach(response, OUTPUT_AFTER_EXIT_MS)
+    session.attach(response, OUTPUT_AFTER_EXIT_MS, resume !== undefined)
   } catch (error) {
     session.close()
     mcp?.close()
@@ -1215,6 +1251,7 @@ export async function appServerOptions(): Promise<CodexServerOptions> {
     appPath: app.getAppPath(),
     clientVersion: app.getVersion(),
     limits: (windows) => appLimits().setWindows(CODEX_VENDOR, windows),
+    knownLimits: () => appLimits().windowsOf(CODEX_VENDOR),
     usage: (record, cwd) => appLiveUsage.note(record, cwd),
     mcp: appCodexMcp,
     ghToken: appGhToken,

@@ -71,13 +71,14 @@ export function codexPresetFor(setting: string): CodexPermissionPreset | undefin
 }
 
 /** Codex's effort levels lowest first, as far as worfy knows them; a level it does not know goes after them. */
-const EFFORT_ORDER = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh']
+const EFFORT_ORDER = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
 
 /**
  * A Session's settings in Codex's terms (SessionPart.settingsFor): a permission mode of Claude Code
- * becomes the Codex preset that stands for it, an effort level Codex has no such name for (Claude
- * Code's `max`) the model's default. A setting that names neither a preset nor a mode stays, and the
- * start refuses it.
+ * becomes the Codex preset that stands for it, an effort level Codex has no such name for the model's
+ * default. Every level of Claude Code has one: Codex names `max` itself (codex-messages/account.jsonl),
+ * so a saved `max` stays through a restart and a Resume (worfy-polish ticket 434). A setting that names
+ * neither a preset nor a mode stays, and the start refuses it.
  */
 export function codexSettings(settings: SessionSettings): SessionSettings {
   const preset = codexPresetFor(settings.permissionMode)
@@ -162,17 +163,30 @@ export function capabilitiesWithModels(models: readonly Model[]): Capabilities {
 /** The levels of a model the picker offers: those a Session's settings take (a level worfy has no name for is left out). */
 const pickerEfforts = (model: Model): string[] => effortsOf(model).filter(isEffortSetting)
 
-/** The level `model` runs at while none is picked, for the Session header (worfy-polish 52); none when Codex names none. */
-const defaultEffortOf = (model: Model): { defaultEffort?: string } => (typeof model.defaultReasoningEffort === 'string' && model.defaultReasoningEffort !== '' ? { defaultEffort: model.defaultReasoningEffort } : {})
+/**
+ * The level "Default" is for `model`: the one Codex named for the thread (`threadEffort`) when the model has it, else the
+ * model's own default; null when Codex names none.
+ */
+export function codexDefaultLevel(model: Model, threadEffort: string | null): string | null {
+  const effort = threadEffort !== null && effortsOf(model).includes(threadEffort) ? threadEffort : model.defaultReasoningEffort
+  return typeof effort === 'string' && effort !== '' ? effort : null
+}
+
+/** That level in a row of the picker, for the Session header (worfy-polish 52); nothing when Codex names none. */
+const defaultEffortOf = (model: Model, threadEffort: string | null): { defaultEffort?: string } => {
+  const effort = codexDefaultLevel(model, threadEffort)
+  return effort === null ? {} : { defaultEffort: effort }
+}
 
 /**
  * The model picker's rows of `model/list`: "Default" (value null) for the model Codex marks as its
- * default, then each model it does not hide; each with the level it runs at while none is picked.
+ * default, then each model it does not hide; each with the level it runs at while none is picked
+ * (`threadEffort`: the one the Session's thread named, null when it named none).
  */
-export function codexModelOptions(models: readonly Model[]): ModelOption[] {
+export function codexModelOptions(models: readonly Model[], threadEffort: string | null = null): ModelOption[] {
   const fallback = models.find((model) => model.isDefault)
-  const rows = shownModels(models).map((model) => ({ value: model.model, displayName: model.displayName, efforts: pickerEfforts(model), ...defaultEffortOf(model) }))
-  return fallback === undefined ? rows : [{ value: null, displayName: `Default (${fallback.displayName})`, efforts: pickerEfforts(fallback), ...defaultEffortOf(fallback) }, ...rows]
+  const rows = shownModels(models).map((model) => ({ value: model.model, displayName: model.displayName, efforts: pickerEfforts(model), ...defaultEffortOf(model, threadEffort) }))
+  return fallback === undefined ? rows : [{ value: null, displayName: `Default (${fallback.displayName})`, efforts: pickerEfforts(fallback), ...defaultEffortOf(fallback, threadEffort) }, ...rows]
 }
 
 /** What a live Codex Session tells of the running version: the models of its `model/list`. */

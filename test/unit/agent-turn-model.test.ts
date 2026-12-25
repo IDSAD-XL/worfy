@@ -362,6 +362,22 @@ describe('a live Session', () => {
     )
     expect(file?.quiet).toEqual([{ start: 10, end: 10 + 11 * minute }])
   })
+
+  it('a sleep of the machine inside a quiet stretch is no part of it: the open stretch starts where the last `quiet` says (worfy-polish ticket 425)', () => {
+    const minute = 60_000
+    const night = 480 * minute
+    const events: AgentEvent[] = [
+      { type: 'prompt', text: 'Run the tests.', at: 0 },
+      init(1),
+      { type: 'quiet', quietSince: 2 * minute, at: 12 * minute },
+      // The Session moves the last sign of life past the sleep and says so (Session, SLEEP_GAP_MS).
+      { type: 'quiet', quietSince: 2 * minute + night, at: 13 * minute + night },
+      { type: 'quiet', quietSince: null, at: 27 * minute + night },
+      resultAt(28 * minute + night),
+    ]
+    expect(agentTurns(events.slice(0, 4))[0]?.quiet).toEqual([{ start: 2 * minute + night, end: null }])
+    expect(agentTurns(events)[0]?.quiet).toEqual([{ start: 2 * minute + night, end: 27 * minute + night }])
+  })
 })
 
 describe('Codex', () => {

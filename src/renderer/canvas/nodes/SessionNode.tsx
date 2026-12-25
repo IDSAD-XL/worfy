@@ -571,7 +571,7 @@ function LiveSessionNode({
   const [draft, setDraft] = useDraft(draftId)
   // Its text may have been sent already: the link lost the answer to its send (worfy-polish ticket 319).
   const doubted = useMayBeSent(draftId)
-  const [problem, setProblem] = useFieldProblem(draft)
+  const [problem, setProblem] = useFieldProblem(draftId, draft)
   // The attachments are the draft's too (worfy-polish ticket 368).
   const files = useAttachments(draftId)
   const { chips, check } = files
@@ -628,7 +628,11 @@ function LiveSessionNode({
   const send = async (event: FormEvent): Promise<void> => {
     event.preventDefault()
     const text = draft.trim()
-    if (readOnly !== null || sending.current || (text === '' && files.now().length === 0)) return
+    if (readOnly !== null || sending.current) return
+    // Sent now, it would go without the file still being attached (worfy-polish ticket 432).
+    const wait = files.waitFor()
+    if (wait !== undefined) return setProblem(wait)
+    if (text === '' && files.now().length === 0) return
     // A side question (worfy-polish ticket 181) is refused before anything is started for it; main refuses it too.
     if (sideQuestionIn(text) !== null) return setProblem(SIDE_QUESTION_ELSEWHERE)
     // The message leaves the field at once, as in the Session view's field: what is typed, dropped

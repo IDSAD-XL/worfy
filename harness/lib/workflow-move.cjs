@@ -19,7 +19,10 @@
 //     tree; a folder that is not a git repository of its own or has no branch checked out; uncommitted or
 //     untracked files in the repository or the Workflow folder; files under the workflow paths that git ignores
 //     on the side they would leave (only tracked files move: these would stay behind unseen; the refusal names
-//     them); a workflow path with files there of which git lists none under that name; a file of the move already at its new place; an open PR of a ticket's branch (gh unable to tell is a
+//     them); a workflow path with files there of which git lists none under that name, or some under a name that
+//     differs only in case; on the way to Silent mode, a repository behind the main branch the window shows in Full
+//     mode (behindMain): the older versions would move and the newer ones stay in that branch's history, unseen; a
+//     file of the move already at its new place; an open PR of a ticket's branch (gh unable to tell is a
 //     refusal too; gh is asked under the GH_TOKEN of the profile's github.account, `gh auth token -u <account>`,
 //     and under the caller's own without one). `resolved` is `bin/profile --json`'s `_resolved`. plan.ignored: the files the receiving side's .gitignore ignores; the
 //     move adds them all the same (`git add -f`), so nothing is left out of its commit. The files a system leaves in
@@ -201,6 +204,90 @@ function atPlaceOf(root, file) {
     return null
 }
 
+/**
+ * The main branch worfy shows a Full mode project from, picked as the app picks it: `origin/HEAD`, else
+ * `origin/<main>`; the local `<main>` with workflow.finish "local-green". `<main>` is worktree.base, else `main`.
+ * { sha, name, bring }: its commit, its short name and the command that brings it into a folder; null when there is none.
+ */
+function mainBranch(repo, profile) {
+    const base = at(profile, "worktree.base")
+    const named = (typeof base === "string" ? base.trim() : "").replace(/^refs\/(?:heads|remotes\/origin)\//, "").replace(/^origin\//, "") || "main"
+    const local = at(profile, "workflow.finish") === "local-green"
+    for (const ref of local ? [`refs/heads/${named}`] : ["refs/remotes/origin/HEAD", `refs/remotes/origin/${named}`]) {
+        const commit = git(repo, ["rev-parse", "-q", "--verify", `${ref}^{commit}`])
+        if (commit.status !== 0) continue
+        // origin/HEAD points to the branch to name.
+        const points = git(repo, ["symbolic-ref", "-q", ref])
+        const name = (points.status === 0 ? points.stdout.trim() : ref).replace(/^refs\/(?:heads|remotes)\//, "")
+        return { sha: commit.stdout.trim(), name, bring: local ? `git merge ${name}` : `git pull --no-rebase origin ${name.replace(/^origin\//, "")}` }
+    }
+    return null
+}
+
+/** The files under `rels` in the commit `sha`: path → blob. */
+function filesAt(repo, sha, rels) {
+    const listed = must(git(repo, ["--literal-pathspecs", "ls-tree", "-r", "-z", "--full-tree", sha, "--", ...rels]), `git ls-tree in ${repo}`)
+    return new Map(
+        listed
+            .split("\0")
+            .filter(Boolean)
+            .map((entry) => [entry.slice(entry.indexOf("\t") + 1), entry.slice(0, entry.indexOf("\t")).split(" ")[2]]),
+    )
+}
+
+/**
+ * The versions the files under `rels` got in the commits of `range`: path → its blobs, undefined among them for a
+ * commit that deleted it. `own`: only the branch's own line (--first-parent), without the steps of what was merged in.
+ */
+function versionsIn(repo, range, rels, own) {
+    // The person's log.* settings would change what is printed.
+    const settings = ["-c", "log.showSignature=false", "-c", "log.diffMerges=separate"]
+    const printed = ["--format=", "--raw", "-m", "-z", "--no-abbrev", "--no-renames", ...(own ? ["--first-parent"] : [])]
+    const parts = must(git(repo, ["--literal-pathspecs", ...settings, "log", ...printed, range, "--", ...rels]), `git log in ${repo}`).split("\0")
+    const versions = new Map()
+    for (let i = 0; i < parts.length; i++) {
+        // `:<mode> <mode> <blob before> <blob after> <status>`, then the path.
+        const blob = /^\s*:\d+ \d+ [0-9a-f]+ ([0-9a-f]+) [A-Z]/.exec(parts[i])?.[1]
+        if (blob === undefined) continue
+        const file = parts[++i]
+        if (!versions.has(file)) versions.set(file, new Set())
+        versions.get(file).add(/^0+$/.test(blob) ? undefined : blob)
+    }
+    return versions
+}
+
+/**
+ * The files under `rels` of which the main branch has a version the branch checked out in `repo` never had, or left
+ * behind: { main, files }, null without a main branch. The move takes the files of the checkout, and Full mode shows
+ * those of main. A file that is the same in both is not behind. One that differs is not either when
+ *   - main's version is in this branch's past (at the merge base, or in a commit since: a branch merged by squash and
+ *     continued), so the difference is this branch's own work, not merged yet,
+ *   - and the version here is not one main itself had since the merge base and changed again (a squashed ticket whose
+ *     change main took back).
+ * A file absent on one side is a version like any other. Without a common commit every difference counts. The main
+ * branch is the one of the last fetch: nothing is fetched here.
+ */
+function behindMain(repo, profile, rels) {
+    const main = mainBranch(repo, profile)
+    if (main === null || rels.length === 0) return null
+    const head = headOf(repo)
+    const here = head === null ? new Map() : filesAt(repo, head, rels)
+    const there = filesAt(repo, main.sha, rels)
+    const differ = [...new Set([...there.keys(), ...here.keys()])].filter((f) => here.get(f) !== there.get(f))
+    if (differ.length === 0 || head === null) return { main, files: differ }
+    const common = git(repo, ["merge-base", "--all", head, main.sha])
+    // Exit 1: no common commit.
+    if (common.status !== 1) must(common, `git merge-base in ${repo}`)
+    const bases = common.stdout.split("\n").filter(Boolean)
+    if (bases.length === 0) return { main, files: differ }
+    const atBases = bases.map((sha) => filesAt(repo, sha, rels))
+    const ofMain = versionsIn(repo, `${head}..${main.sha}`, rels, true)
+    const ofHead = versionsIn(repo, `${main.sha}..${head}`, rels, false)
+    const has = (versions, file, blob) => versions.get(file)?.has(blob) ?? false
+    const knows = (file, blob) => atBases.some((files) => files.get(file) === blob) || has(ofHead, file, blob)
+    return { main, files: differ.filter((f) => has(ofMain, f, here.get(f)) || !knows(f, there.get(f))) }
+}
+
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 /** The branches of the tickets under `ticketsRoot`: their `Branch:` lines and the profile's branch template for each epic. */
 function ticketBranches(ticketsRoot, template) {
@@ -380,6 +467,10 @@ function planMove({ profile, resolved, to, folder, profileDir, gh }) {
                 problems.push(`git lists no file under ${pair.rel} in ${sourceSide}, though files are there: the move would leave them behind. Its name in git differs in case, or a link leads there: make the path in git and in the Profile the same`)
             continue
         }
+        // Files of the same path under another case (docs/ADR beside docs/adr): a disk that takes both for one shows one folder.
+        const twin = listFiles(source, `:(icase,literal)${pair.rel}`).find((f) => f !== pair.rel && !f.startsWith(`${pair.rel}/`))
+        if (twin !== undefined)
+            problems.push(`git lists files under ${pair.rel} and under ${twin.slice(0, pair.rel.length)} in ${sourceSide}, names that differ only in case: the move would leave the second ones behind. Bring them under one name in git, the one in the Profile`)
         const there = (file) => path.join(target, ...file.split("/"))
         // A system file takes no place, but the move does not write over one either: the rollback would delete it.
         const taken = isTaken(there(pair.to)) ? pair.to : files.map((f) => pair.to + f.slice(pair.rel.length)).find((f) => fs.existsSync(there(f)))
@@ -392,6 +483,18 @@ function planMove({ profile, resolved, to, folder, profileDir, gh }) {
         problems.push(`git ignores workflow files in ${sourceSide}, and the move would leave them behind (${shown(loose)}): add them to git (git add -f) and commit, or take them out of there`)
     if (nested.length > 0)
         problems.push(`git ignores repositories of their own among the workflow files in ${sourceSide}, and the move would leave them behind (${shown(nested)}): take these folders out of there`)
+    if (to === "silent") {
+        try {
+            const behind = behindMain(repo, profile, pairs.map((p) => p.rel))
+            if (behind !== null && behind.files.length > 0) {
+                const { main, files } = behind
+                const have = files.length === 1 ? "1 workflow file has" : `${files.length} workflow files have`
+                problems.push(`the repository's folder is behind ${main.name}: ${have} a version there that is not in this folder (${shown(files)}), and the move would take the older one. Bring ${main.name} into this folder (${main.bring}), then move again`)
+            }
+        } catch (e) {
+            problems.push(`whether the repository's folder is behind the main branch cannot be told: ${e.message}`)
+        }
+    }
     // The files the receiving side's .gitignore would leave out of its commit: added all the same, and said.
     let ignored = []
     const all = moves.flatMap((m) => m.files.map((f) => targetName(moves, f)))

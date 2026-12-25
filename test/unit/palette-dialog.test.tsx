@@ -198,6 +198,10 @@ describe('a command that opens a window of the kit', () => {
     await openFromPlane()
     fireEvent.change(field(), { target: { value: query } })
     expect(within(palette()!).getAllByTestId('palette-option')[0]!.getAttribute('data-command')).toBe(command)
+    // Enter that ends an input method's composition is the input method's (worfy-polish ticket 432).
+    fireEvent.keyDown(field(), { key: 'Enter', isComposing: true })
+    await flush()
+    expect(palette()).not.toBeNull()
     fireEvent.keyDown(field(), { key: 'Enter' })
     await flush()
     expect(palette()).toBeNull()

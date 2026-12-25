@@ -1,6 +1,6 @@
 # Autopilot
 
-> Перевод [английской версии](../autopilot.md), commit `6244e105`.
+> Перевод [английской версии](../autopilot.md), commit `ee1f15a5`.
 
 Autopilot ведёт Wave-ы одного Epic-а одну за другой, без человека у Orchestrator-а. Он отправляет Wave, ждёт её конца,
 отправляет следующую готовую Wave и останавливается, когда готовой Wave нет или что-то пошло не так. Один такой проход
@@ -58,23 +58,28 @@ machine с доступом read-only команда неактивна.
   причину и кнопку, и старт спрашивает снова. У `autopilot_start` агента такой кнопки нет: worfy запускает его очередь
   после ответа, и отказ получает Session, которая просила.
 
-Старт с отказом не пишет journal и не держит экран включённым. «Start anyway» запускает run, хотя оба run-а будут брать
-одни и те же Ticket-ы. Другого пути мимо этого отказа нет, и он действует на весь run: об Epic-е, который добавили в его
-очередь позже, тоже не спрашивают. Linked machine, которая не подключена или не ответила за 3 секунды, старт не
+Старт, которому отказали эти проверки, не пишет journal и не держит экран включённым. «Start anyway» запускает run, хотя
+оба run-а будут брать одни и те же Ticket-ы. Другого пути мимо этого отказа нет, и он действует на весь run: об Epic-е, который
+добавили в его очередь позже, тоже не спрашивают. Linked machine, которая не подключена или не ответила за 3 секунды, старт не
 блокирует: chip «on <Machine>» называет её в своём tooltip. Project без remote `origin` никого не спрашивает.
 
 **Пока Orchestrator занят** — в turn-е, с живыми background task-ами или с сообщениями в очереди — старт не получает
 отказ. Run начинается сразу, его journal открывается строками `run-started` и `orchestrator-busy`, а строка состояния говорит
 `waiting for the Orchestrator · 4 min`. Первую Wave run отправляет, когда Orchestrator свободен: turn кончился, очередь
-пуста, живых background task-ов нет, и за две минуты после конца последней задачи не начался новый turn. Сообщение,
-отправленное во время ожидания, ожидание продлевает. Затем проверки из списка выше идут заново: отказ в этот момент
-останавливает run с `start-refused` и причиной — в journal и notice-ом в Session, которая просила старт из чата.
-keep-awake включается только при настоящем старте. **Stop** (и Force stop) на ожидающем run-е его отменяет:
+пуста, живых background task-ов нет, а после конца последнего task-а новый turn прошёл до конца или за две минуты не
+начался. Сообщение, отправленное во время ожидания, ожидание продлевает. Придержанная очередь (после Interrupt, падения
+агента или перезапуска worfy) тоже считается, и никакой turn сам её не освобождает: run ждёт, пока человек не нажмёт
+«Send queued», не удалит сообщения кнопкой × в chip-е «N queued» или не нажмёт **Start now**, который сохраняет их для
+Session человека после run-а. Затем проверки из списка выше идут заново: отказ в этот момент
+останавливает run с `start-refused` и причиной — в journal и notice-ом в Session, которая просила старт из чата; run,
+продолженный после перезапуска приложения, вместо этого
+[остаётся оборванным](autopilot-faults.md#после-перезапуска-приложения). keep-awake включается только при
+настоящем старте. **Stop** (и Force stop) на ожидающем run-е его отменяет:
 `start-cancelled`, Orchestrator не трогается. **Start now** (канал `autopilot.startNow`) не ждёт: останавливает turn и
 background task-и Orchestrator-а, пишет их в journal как `tasks-killed` с причиной `start-now` и сразу запускает run.
 Проверки из списка выше идут и здесь, так что Start now тоже может закончить run с `start-refused`.
-Сообщения очереди run-у не уходят: они возвращаются в Session человека после run-а, придержанными
-([ADR-0099](../../adr/0099-run-waits-for-orchestrator.md)).
+Сообщения очереди run-у не уходят: они возвращаются в Session человека после run-а, придержанными, и тогда, когда worfy
+закрывается во время run-а ([ADR-0099](../../adr/0099-run-waits-for-orchestrator.md)).
 
 На Canvas рядом со строкой состояния ожидающего run-а стоят **Start now** и **Cancel**. **Cancel** отменяет run сразу,
 без подтверждения, как Stop, и toast говорит `Autopilot cancelled; the Orchestrator was not touched`. **Start now**
@@ -109,6 +114,7 @@ toast ошибки с причиной.
 | `Wave 2 · 4 background tasks` | То же, и у Orchestrator-а четыре живых background task-а. |
 | `Wave 4 · continuing 05 (1 of 2)` | Wave продолжает Ticket 05, который остался в работе после прошлой Wave: это его первое продолжение из двух ([Ticket, который остаётся в работе](autopilot-faults.md#ticket-который-остаётся-в-работе)). |
 | `waiting for limits · resumes 14:20` | Limits отказали turn-у. Run продолжит в это время. |
+| `API error (rate limited) · next try 14:20` | API ненадолго ограничил запросы и сообщил, что это не ваш usage limit. Run попробует снова в это время. |
 | `API error · retry 2/5 · 14:20` | Turn закончился временной ошибкой API, и Auto-continue включён: второй повтор из пяти уходит в это время. |
 | `today's share used · resumes 00:00` | Бюджет остановил следующую Wave. |
 | `5-hour limits full · resumes 02:12` | Бюджет остановил следующую Wave: доля дня осталась, окно на 5 часов заполнено. |
@@ -116,7 +122,7 @@ toast ошибки с причиной.
 | `wave too long for window · resumes 23:00` | Run mode — Start window: следующая Wave обычно идёт дольше, чем осталось от окна. |
 | `stopping · 2 tickets in work` | Пришёл Stop. Два Ticket-а текущей Wave в работе. Если таких нет, строка говорит `stopping`. |
 | `stopped: no ready wave` | Run окончен, с причиной (см. [Почему run останавливается](autopilot-faults.md#почему-run-останавливается)). |
-| `cut off by restart · 14:05` | Перезапуск приложения оборвал run в 14:05, и тот сам не пошёл дальше: обрыв был больше часа назад, или run уже дважды продолжался за этот час. Рядом стоят **Resume** и **Discard**, и кнопка Autopilot ждёт их ([после перезапуска приложения](autopilot-faults.md#после-перезапуска-приложения)). Те же две кнопки стоят в его Ask-е Resume в Needs you Project panel. |
+| `cut off by restart · 14:05` | Перезапуск приложения оборвал run в 14:05, и тот сам не пошёл дальше: обрыв был больше часа назад, или run уже дважды продолжался за этот час. Рядом стоят **Resume** и **Discard**, и кнопка Autopilot ждёт их ([после перезапуска приложения](autopilot-faults.md#после-перезапуска-приложения)). Те же две кнопки стоят в его Ask-е Resume в Needs you Project panel. Если в конце стоит `· goes on`, решать никому не нужно: run скоро сам пойдёт дальше, как только у Linked machines будет время подключиться. |
 | `stopped: turn error · 2 background tasks still run` | Run окончен и сразу отдал Orchestrator человеку; две его фоновые задачи ещё идут там. |
 | `Epic 2/3: checkout · Wave 1 · running` | Run над очередью из трёх Epic-ов идёт по второму, `checkout`. Любая строка выше получает такое начало, когда в очереди больше одного Epic-а, и после остановки тоже. |
 
@@ -166,8 +172,10 @@ Epic-е, который ждёт входа в очередь, отменяет 
 каждый убранный Epic — `epic-finished` с `removed`; такой Epic никогда не стартует. Изменение, которое ещё не внесено,
 когда run останавливается, отбрасывается. Изменение, которое ещё ждёт, когда worfy закрылся или упал, не теряется: оно
 в journal-е с момента клика (`queue-edited`) и вносится, когда run
-[идёт дальше после перезапуска](autopilot-faults.md#после-перезапуска-приложения). Этих пунктов нет после того, как попросили Stop, и они неактивны на экране
-read-only. Отказ (в очереди уже 10 Epic-ов, Epic не из этого Project-а, run по названным Ticket-ам) — это toast ошибки и
+[идёт дальше после перезапуска](autopilot-faults.md#после-перезапуска-приложения). Во время turn-а «Process gate queue»,
+последнего в run-е, когда Wave у него больше не осталось, оба пункта получают отказ: с этим turn-ом run кончается, и toast
+говорит запустить Autopilot снова, когда он остановится. Этих пунктов нет после того, как попросили Stop, и они неактивны на
+экране read-only. Отказ (в очереди уже 10 Epic-ов, Epic не из этого Project-а, run по названным Ticket-ам) — это toast ошибки и
 tooltip «⋯». Идущую очередь меняет только человек: команда в чате и инструмент `autopilot_start` получают отказ, пока
 идёт run.
 
@@ -232,7 +240,11 @@ Wave окончена, когда верно всё это:
 1. Turn Wave закончился без ошибки и без прерывания.
 2. Session простаивает, и у неё нет живых background task-ов.
 3. В свежем чтении workflow ни один Ticket Wave не в работе: `claimed` или открыт с веткой worktree, которую не удалось
-   прочитать и которая ещё может держать claim.
+   прочитать и которая ещё может держать claim. Ticket, чей PR влил `land` и чья отметка done ждёт в docs queue
+   (`merged (done pending #N)` в `epic-status`), не в работе: его код уже в ветке main, поэтому он считается выполненным для
+   зависящих от него Ticket-ов и номеров их Wave, а также для `tickets-done` run-а по названным Ticket-ам. Если его claim до
+   ветки main не дошёл, строка статуса по-прежнему говорит `open`: ни одна Wave его снова не берёт. Flush этой очереди
+   меняет только его строку статуса, поэтому run его никогда не ждёт.
 
 Затем run заново вычисляет готовую Wave. Если это тот же набор Ticket-ов, что и у только что оконченной Wave, run
 отправляет её снова как продолжение, не больше двух раз на Ticket, потом просит Orchestrator отложить эти Ticket-ы и
@@ -281,7 +293,7 @@ Codex, показывают прогноз по тем же образцам Cod
 Каждый run пишет journal: один текстовый файл, в каждой строке один объект JSON. Это запись того, что произошло: каждая
 Wave с отправленным текстом, пропущенные Ticket-ы, изменения статуса Ticket-ов, диалоги с отказом, действия человека с
 Session, ожидания, background task-и, отказы guard hook-а Harness и причина остановки. Run с отказом показывает
-`Guard · N refused` в своём заголовке и блок Guard в [Run history](../flight-recorder.md#the-guard-block): когда, кто, какое
+`Guard · N refused` в своём заголовке и блок Guard в [Run history](flight-recorder.md#блок-guard): когда, кто, какое
 правило и какая команда, так что владелец видит, что пытался сделать агент и что его остановило.
 Экран [Run history](flight-recorder.md) рисует run по его journal
 и другим источникам. Наблюдатель вне worfy может дописать строку `human-input` через `>>` — для действия, которое видно
@@ -340,7 +352,8 @@ Limits: [Autopilot faults and recovery](autopilot-faults.md#how-it-works).
 ключа могут оба получить отказ, но оба не пойдут. Machine, которая не подключена или не ответила за 3 секунды, считается
 `unasked`, и тогда оба run-а могут идти. Вопрос идёт независимо от того, включён ли доступ для Linked machines: ответ
 несёт только Epic и ключ каждого run-а. Очередь спрашивает обо всех своих Epic-ах на старте и о каждом следующем Epic-е
-ещё раз, когда run до него доходит: другой run мог за это время стартовать.
+ещё раз, когда run до него доходит: другой run мог за это время стартовать. Run, который
+[идёт дальше после перезапуска приложения](autopilot-faults.md#после-перезапуска-приложения), тоже спрашивает снова.
 
 **Очередь в одном run-е.** Run по нескольким Epic-ам — всё равно один run: один journal, один Run mode, один
 Orchestrator, взятый один раз. Правило, которое переводит его к следующему Epic-у, — чистая функция причины остановки и
@@ -386,6 +399,7 @@ Ticket-а ([ADR-0046](../../adr/0046-autopilot-narrow-round-without-owner.md)). 
 | `src/main/autopilot/power.ts` | `KeepAwake` поверх `powerSaveBlocker` из Electron. |
 | `src/main/autopilot/origin.ts` | Ключ remote `origin`. |
 | `src/main/link/autopilot-runs.ts` | Вопрос о run-ах между Linked machines, два служебных сообщения link. |
+| `src/main/link/first-connection.ts` | Ожидание первого подключения Linked machines, прежде чем run, оборванный перезапуском, сам пойдёт дальше. |
 | `src/main/autopilot/harness-drift.ts` | Новее ли Harness в `main`, чем в этой сборке. Только чтение, без `git fetch`. Только packaged-сборки. |
 | `src/main/mcp/browser-server.ts` | Что Session в Autopilot может делать с Browser. |
 | `src/main/ipc/card-api.ts` | Отказ `session.ask` от Card для unattended Session. |
@@ -423,7 +437,10 @@ Ticket-а ([ADR-0046](../../adr/0046-autopilot-narrow-round-without-owner.md)). 
    Session, которая начинает turn или ставит его в очередь, и привязывает Session к Epic-у.
 4. События Session (`prompt`, `result`, `state`, `background_tasks`, `refused_dialog`) и изменения workflow становятся
    событиями цикла, каждое со свежим чтением workflow, где циклу оно нужно. Каждый эффект идёт в journal или в Session.
-5. `end` пишет `run-stopped`, убирает сообщения run-а из очереди и возвращает Orchestrator через `setUnattended`. Если turn
+   Всё, что отправляет run, несёт его id (`SendOptions.run`). Шаг, который останавливает цикл, сразу убирает сообщения с
+   этим id из очереди Session, раньше любой строки или чтения при завершении (`dropQueued`), поэтому ни одно из них за это
+   время не уходит.
+5. `end` пишет `run-stopped` и возвращает Orchestrator через `setUnattended`. Если turn
    или task живы, остановка по причине самого run-а отдаёт его на ходу (`giveBackAsItRuns`: `Session.becomeAttended`
    переводит живой процесс в настройки Node), сразу пишет `orchestrator-returned`, а `watchReturned` держит keep-awake и
    счёт task-ов в строке состояния до их конца. После Stop autopilot (`waitForWork`) или при отказе в этой смене возврат
@@ -444,16 +461,16 @@ run-а — время старта в UTC и шесть шестнадцатер
 
 | Kind | Когда пишется |
 |---|---|
-| `run-started` | Run начался. Есть `origin`, а также `override` или `unasked`, когда они применимы. `by` говорит, кто его запустил: `button`, `command` или `tool`. `tickets` называет Ticket-ы run-а по названным Ticket-ам. `epics` перечисляет очередь по порядку, только когда в ней больше одного Epic-а. `mode` — Run mode: `fastest`, `budget-aware` или `start-window`. `vendor` — Vendor Orchestrator-а, `claude` или `codex`; строка без него — run на Claude Code. `autoApproval` — Auto-approval mode на старте, `shadow` или `on`, либо `off`, если policy не смогла запуститься и run шёл как при Off; строка без него — run при Off. |
+| `run-started` | Run начался. Есть `origin`, а также `override` или `unasked`, когда они применимы. `by` говорит, кто его запустил: `button`, `command` или `tool`. `tickets` называет Ticket-ы run-а по названным Ticket-ам. `epics` перечисляет очередь по порядку, только когда в ней больше одного Epic-а. `mode` — Run mode: `fastest`, `budget-aware` или `start-window`. `vendor` — Vendor Orchestrator-а, `claude` или `codex`; строка без него — run на Claude Code. `account` — аккаунт Vendor-а у Session Orchestrator-а, `signInFingerprint` — fingerprint его входа, когда он известен; строка без них — первый аккаунт Vendor-а. `autoApproval` — Auto-approval mode на старте, `shadow` или `on`, либо `off`, если policy не смогла запуститься и run шёл как при Off; строка без него — run при Off. |
 | `orchestrator-busy` | Run ждёт занятый Orchestrator: `turn`, `queued` (сообщения в очереди) и `tasks`, в начале ожидания и при каждом изменении. |
 | `orchestrator-free` | Ожидание Orchestrator-а кончилось; run берёт его сейчас. |
 | `epic-started` | Run начинает следующий Epic своей очереди: `index` (с 1) и `of`. Эта строка и строки после неё несут этот Epic. У первого Epic-а такой строки нет. |
-| `epic-finished` | Epic очереди закончился, и run идёт дальше: `outcome` — `done`, `waits-owner` (с `tickets` владельца), `elsewhere` (не начат), `no-tickets` (в Project-е больше нет ни одного Ticket-а этого Epic-а) или `removed` (убран, не начат). У Epic-а, на котором run останавливается, такой строки нет, кроме последнего Epic-а без Ticket-ов и последнего Epic-а, ждущего владельца: `waits-owner`, затем `run-stopped` с `waits-owner`. Run по одному Epic-у таких строк не пишет. |
+| `epic-finished` | Epic очереди закончился, и run идёт дальше: `outcome` — `done`, `waits-owner` (с `tickets` владельца), `elsewhere` (не начат), `no-tickets` (в Project-е больше нет ни одного Ticket-а этого Epic-а) или `removed` (убран, не начат). У Epic-а, на котором run останавливается, такой строки нет, кроме последнего Epic-а без Ticket-ов и последнего Epic-а, ждущего владельца: `waits-owner`, затем `run-stopped` с `waits-owner`. Сборка, которая ещё не знает `no-tickets`, строку с ним пропускает. Run по одному Epic-у таких строк не пишет. |
 | `queue-changed` | Очередь изменили: `added`, `removed`. Пишется сразу между Wave-ами, а для изменения, сделанного во время Wave, — после `wave-finished`, а для оборванного перезапуском — после `run-continued`. |
 | `queue-edited` | Очередь изменили во время Wave, и изменение ждёт её конца: в `add` и `remove` — все изменения, которые ждут сейчас; оба пусты, когда последнее взяли назад. Сборка старше этой строки её пропускает, и изменение теряется при перезапуске такой сборки. |
 | `harness-behind` | Harness в `main` новее: после `run-started` и перед `wave-started`, когда счётчик изменился. |
 | `forecast` | Epic forecast на старте, один раз, после `run-started` и `harness-behind`, перед первой `wave-started`: Run mode, оставшиеся Wave и Ticket-ы, образцы, `low` и `high` (p10 и p90 доли недели, `null` при числе образцов меньше 5), `fit` (сколько Wave помещается до сброса окна на 7 дней с учётом резерва; только когда у run-а есть рекомендация, в Budget-aware или в Start window с включённым бюджетом, иначе `null`), `week` (число окна на 7 дней на старте), p90 длительности Wave с числом её образцов и `window` в Start window. Journal-ы, которые не читаются, дают `samples: 0`; run продолжается. В run-е на Codex `samples`, `fit` и `week` относятся к самому длинному окну Codex и только к прошлым Wave-ам на Codex. |
-| `wave-started`, `wave-finished` | Wave ушла или окончена. В `wave-started` есть отправленный текст, пропущенные Ticket-ы и `session` — id SDK session Orchestrator-а, в которую ушла Wave (имя её transcript-а). В обеих может быть `limits`: `{five_hour, seven_day}` в run-е на Claude Code, `{windows}` с окнами Codex в run-е на Codex. |
+| `wave-started`, `wave-finished` | Wave ушла или окончена. В `wave-started` есть отправленный текст, пропущенные Ticket-ы и `session` — id SDK session Orchestrator-а, в которую ушла Wave (имя её transcript-а), а также `account` и `signInFingerprint`, как в `run-started`. В обеих может быть `limits`: `{five_hour, seven_day}` в run-е на Claude Code, `{windows}` с окнами Codex в run-е на Codex. |
 | `ticket-status` | `Status:` Ticket-а Epic-а этого run-а изменился во время run-а: это видно по изменению, о котором сообщил watch workflow, или при последнем чтении прямо перед `run-stopped` (не при Force stop). Ticket, чей файл появился во время run-а, получает статус, с которым его увидели впервые. Есть `state` (`claimed`, `blocked`, `done`, `open`), а также `statusAt`, `reason` и `waits`, когда у Ticket-а есть такие строки ([ADR-0092](../../adr/0092-run-history.md)). |
 | `narrow-round` | Состояние узкого круга исправления в PR Ticket-а Wave, один раз на Ticket и исход. |
 | `ticket-continued` | Ticket, который держал Wave, продолжается в следующей Wave: `ticket`, `attempt` (с 1), `of` (потолок, 2) и `cause` (`wave-unfinished` или `no-progress`). Идёт прямо перед `wave-started` продолжения, у которого есть `continuation` (`attempt`, `of`, `cause`). |
@@ -461,7 +478,7 @@ run-а — время старта в UTC и шесть шестнадцатер
 | `start-window` | Start window задержал следующую Wave: `reason` — `outside` или `wave-too-long`. Дальше идёт `waiting-until`. |
 | `budget-stop` | Бюджет остановил следующую Wave. Дальше идёт `waiting-until`. |
 | `limits-hit` | Limits отказали turn-у. Отказ Codex-а, при котором ни одно окно не израсходовано, имеет `reason: "quota"` и `message`, и дальше идёт `run-stopped` с `vendor-quota`. |
-| `waiting-until`, `resumed` | Ожидание началось или кончилось. У ожидания Limits в `waiting-until` есть `window` — окно, которого ждут, и `far`, когда ждать дольше 24 часов: такое ожидание держит только Auto-continue. `resumed` идёт ещё и после `turn-retry`, когда продолжение ушло или когда turn заканчивает ожидание. |
+| `waiting-until`, `resumed` | Ожидание началось или кончилось. У ожидания Limits в `waiting-until` есть `window` — окно, которого ждут, и `far`, когда ждать дольше 24 часов: такое ожидание держит только Auto-continue. После временного 429 от API в ней есть `cause: "rate-limited"` и `message` — первые 300 символов текста ошибки, и `limits-hit` перед ней не стоит; сборка старше этого поля читает её как ожидание Limits до того же времени. `resumed` идёт ещё и после `turn-retry`, когда продолжение ушло или когда turn заканчивает ожидание. |
 | `turn-retry` | Turn закончился временной ошибкой API, и Auto-continue включён. Есть `attempt` и `of` (1 из 5 …), `error` (`api-500`, `overloaded`, `connection`, …), `message` (первые 300 символов текста ошибки) и `until` — когда уходит продолжение. |
 | `retry-refused` | Auto-continue включён, а turn с ошибкой не повторяется. `reason` — `not-transient`, `in-flight` или `cap`; при `in-flight` в `actions` есть каждый вызов без результата (`git push origin main`): команда shell-вызова, как её написала модель, сводка worfy для другого инструмента, секреты заменены на `***`, как в `auto-approval` (`--token ***`). Дальше идут `session-error` и `run-stopped` с `turn-error`. |
 | `session-error` | Session упала. |
@@ -511,7 +528,7 @@ run-а — время старта в UTC и шесть шестнадцатер
 | `test/contract/codex-orchestrator.test.ts` | Run на Orchestrator-е Codex поверх fake app-server: Full access, отказ, пока hook-и не одобрены, перед следующей Wave и перед gate queue, ожидание окна Codex, `vendor-quota`, бюджет по окнам Codex. |
 | `test/unit/autopilot-vendor-limits.test.ts` | Окно бюджета Codex, его образцы и прогноз, обе формы `limits` в journal. |
 | `test/contract/autopilot-journal.test.ts` | Файлы journal, строка, дописанная снаружи, отсутствие записи вне папки данных. |
-| `test/contract/autopilot-wiring.test.ts` | Связка новой session на Wave в `sharedAutopilot`. |
+| `test/contract/autopilot-wiring.test.ts` | Связка `sharedAutopilot`: новая session на Wave, собственные продолжения run-а после ожидания с пометкой, что они от worfy, journal-ы всех Project-ов, прочитанные раньше, чем первый оборванный run пойдёт дальше. |
 | `test/e2e/autopilot.spec.ts` | Собранное приложение: run, ожидание Limits, бюджет, background task-и, Force stop, узкий круг исправления. |
 | `test/contract/autopilot-wait.test.ts` | Run, принятый, пока Orchestrator занят: ожидание его turn-а, очереди и task-ов, повторные проверки, Start now, Cancel. |
 | `test/unit/autopilot-wait-line.test.ts` | Строка ожидающего run-а и остановленного run-а, чьи task-и ещё идут у человека. |
@@ -523,7 +540,7 @@ run-а — время старта в UTC и шесть шестнадцатер
 | `test/e2e/autopilot-wait.spec.ts` | Собранное приложение: строка ожидания, Start now через его окно и Cancel. |
 | `test/unit/epic-queue.test.ts` | Правило очереди: каждый случай следующего Epic-а, Epic-а, пропущенного ради владельца или без Ticket-ов, и остановки; Ticket считается выполненным ровно тогда, когда и для готовой Wave, и для run-а по названным Ticket-ам. |
 | `test/unit/accepted-epics.test.ts` | Какие Epic-и приняты и в каком порядке. |
-| `test/contract/autopilot-queue.test.ts` | Run над очередью на fake agent: следующий Epic, пропуски, Epic, переименованный или удалённый во время run-а (`no-tickets`), пропавшая папка Ticket-ов (run останавливается), влитые Ticket-ы с отметкой done в docs queue, остановки (`waits-owner` на последнем Epic-е), `epic-started` и `epic-finished`, изменения между Wave-ами, Start anyway очереди. |
+| `test/contract/autopilot-queue.test.ts` | Run над очередью на fake agent: следующий Epic, пропуски, Epic, переименованный или удалённый во время run-а (`no-tickets`), пропавшая папка Ticket-ов (run останавливается), влитые Ticket-ы с отметкой done в docs queue, остановки (`waits-owner` на последнем Epic-е), `epic-started` и `epic-finished`, изменения между Wave-ами, Start anyway очереди. Add to queue и Remove from queue во время turn-а gate queue получают отказ. |
 | `test/unit/autopilot-queue-line.test.ts` | Строка run-а над очередью (`Epic 2/3: …`), chip каждого статуса Epic-а очереди, очередь в tooltip и какие из Add to queue и Remove from queue предлагает «⋯». |
 | `test/e2e/autopilot-queue.spec.ts` | Собранное приложение: Run all accepted из «⋯», run над двумя Epic-ами (`Epic 1/2`), Add to queue во время Wave, внесённое в её конце (`Epic 1/3`), Remove from queue, который оставляет Epic не начатым, с `queue-changed` в journal. |
 | `test/e2e/linked-autopilot.spec.ts` | Два связанных приложения: отказ, Start anyway, Stop на двух экранах. |

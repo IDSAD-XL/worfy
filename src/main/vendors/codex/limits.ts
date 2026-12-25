@@ -20,6 +20,9 @@ import type { RateLimitSnapshot } from './protocol/ts/v2/RateLimitSnapshot'
 
 export const CODEX_VENDOR = 'codex'
 
+/** The `limitId` of the plan's ordinary Limits, the windows worfy shows; another id is the quota of one model. */
+const CODEX_LIMIT_ID = 'codex'
+
 /** Where a window came from: the answer of `account/rateLimits/read`, or `account/rateLimits/updated`. */
 export type CodexLimitsSource = 'read' | 'updated'
 
@@ -76,15 +79,31 @@ export function codexLimitWindows(snapshot: RateLimitSnapshot, receivedAt: numbe
 }
 
 /**
- * The `limits` event of an `account/rateLimits/updated` notification: its windows, and as the status
- * the `rateLimitReachedType` Codex named, if any (it names no window and no reset time).
+ * The windows `known` with those of a sparse update merged in, as the protocol asks (AccountRateLimitsUpdatedNotification):
+ * a window the update leaves out stays as it was read, and so do the length and the reset time it leaves out.
  */
-export function codexLimitsEvent(params: AccountRateLimitsUpdatedNotification, receivedAt: number): Extract<AgentEvent, { type: 'limits' }> {
+function mergedWindows(known: readonly LimitWindow[], updated: readonly LimitWindow[]): LimitWindow[] {
+  return (['primary', 'secondary'] as const).flatMap((id): LimitWindow[] => {
+    const before = known.find((window) => window.id === id)
+    const now = updated.find((window) => window.id === id)
+    if (now === undefined) return before === undefined ? [] : [before]
+    const windowMinutes = now.windowMinutes ?? before?.windowMinutes ?? null
+    return [{ ...now, windowMinutes, label: codexWindowLabel(windowMinutes, id), resetsAt: now.resetsAt ?? before?.resetsAt ?? null }]
+  })
+}
+
+/**
+ * The `limits` event of an `account/rateLimits/updated` notification: the windows known before it (`known`, those last
+ * read) with its own merged in, and as the status the `rateLimitReachedType` Codex named, if any (it names no window and
+ * no reset time). Null for the quota of one model (another `limitId`), which says nothing of the plan's windows.
+ */
+export function codexLimitsEvent(params: AccountRateLimitsUpdatedNotification, receivedAt: number, known: readonly LimitWindow[]): Extract<AgentEvent, { type: 'limits' }> | null {
+  if ((params.rateLimits.limitId ?? CODEX_LIMIT_ID) !== CODEX_LIMIT_ID) return null
   const reachedType = params.rateLimits.rateLimitReachedType ?? null
   return {
     type: 'limits',
     vendor: CODEX_VENDOR,
-    windows: codexLimitWindows(params.rateLimits, receivedAt, 'updated'),
+    windows: mergedWindows(known, codexLimitWindows(params.rateLimits, receivedAt, 'updated')),
     status: reachedType === null ? null : { text: reachedType, state: 'reached', windowId: null, resetsAt: null },
   }
 }

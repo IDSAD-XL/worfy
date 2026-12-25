@@ -90,7 +90,7 @@ interface Harness {
 }
 
 /** A reader over a fake bin/profile (`gate`: the printed cross_machine_gate, or an exit code) and a fake gh. */
-function harness(gate: unknown, options: { ghFails?: () => boolean; ghError?: () => string | null; authError?: string; account?: string | null; prs?: unknown; health?: GithubHealth } = {}): Harness {
+function harness(gate: unknown, options: { ghFails?: () => boolean; ghError?: () => string | null; authError?: string; account?: string | null; accountRun?: () => ProfileRun | null; prs?: unknown; health?: GithubHealth } = {}): Harness {
   let now = NOW
   const gh: Harness['gh'] = []
   const profile: Harness['profile'] = []
@@ -98,7 +98,8 @@ function harness(gate: unknown, options: { ghFails?: () => boolean; ghError?: ()
   const answer = (code: number, stdout = ''): ProfileRun => ({ code, stdout, stderr: code === 0 ? '' : 'profile: no such field' })
   const reader = new GateQueueReader({
     claudeHome: '/home/.claude',
-    env: () => Promise.resolve({ PATH: '/bin' }),
+    // The registry bin/profile reads: any file that is there.
+    env: () => Promise.resolve({ PATH: '/bin', CLAUDE_GATE_CONFIG: import.meta.filename }),
     now: () => now,
     log: (line) => logs.push(line),
     ...(options.health === undefined ? {} : { health: options.health }),
@@ -107,6 +108,8 @@ function harness(gate: unknown, options: { ghFails?: () => boolean; ghError?: ()
       expect(cwd).toBe(ROOT)
       const field = args[args.indexOf('--field') + 1]
       if (field === 'cross_machine_gate') return Promise.resolve(typeof gate === 'number' ? answer(gate) : answer(0, `${JSON.stringify(gate)}\n`))
+      const accountRun = field === 'github.account' ? (options.accountRun?.() ?? null) : null
+      if (accountRun !== null) return Promise.resolve(accountRun)
       if (field === 'github.account') return Promise.resolve(options.account === null ? answer(4) : answer(0, `${options.account ?? 'mac-bot'}\n`))
       return Promise.resolve(answer(4))
     },
@@ -281,6 +284,23 @@ describe('Health check (worfy-auth-check ticket 07)', () => {
     h.wait(GATE_QUEUE_INTERVAL_MS)
     await h.reader.read(ROOT)
     expect(calls).toEqual(['fail github-access worfy-1 gate queue: gh: Bad credentials (HTTP 401)', 'ok github-access worfy-1'])
+  })
+
+  it('an account that could not be read is a failed read: gh is not asked, no PR with a red report waits again, and the next read asks anew (worfy-polish 429)', async () => {
+    const { calls, health } = recorder()
+    let broken = false
+    const h = harness(GATE, { health, accountRun: () => (broken ? { code: null, stdout: '', stderr: '' } : null) })
+    const before = await h.reader.read(ROOT)
+    const asked = h.gh.length
+    broken = true
+    h.wait(GATE_QUEUE_INTERVAL_MS)
+    const read = await h.reader.read(ROOT)
+    expect(read).toMatchObject({ role: 'serve', waiting: [], gh: { state: 'failed', reason: expect.stringContaining('GitHub account could not be read from its Profile: the profile script did not answer') } })
+    expect(h.gh).toHaveLength(asked)
+    expect(calls).toEqual([])
+    broken = false
+    h.wait(2 * GATE_QUEUE_INTERVAL_MS)
+    expect((await h.reader.read(ROOT)).waiting.map((pr) => pr.number)).toEqual(before.waiting.map((pr) => pr.number))
   })
 
   it('no gh login for the account is reported with the account named', async () => {

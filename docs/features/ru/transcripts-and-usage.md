@@ -1,6 +1,6 @@
 # Transcripts and usage
 
-> Перевод [английской версии](../transcripts-and-usage.md), commit `same-pr`.
+> Перевод [английской версии](../transcripts-and-usage.md), commit `cbdc7e0f`.
 
 Четыре Feature вокруг [Session](sessions.md). **Transcript** — запись Session на экране. **Claude home** — то, что worfy читает
 из собственной папки Claude Code. **Memory** — объём памяти собственных процессов worfy, а не память Claude. **Limits** — окна
@@ -85,8 +85,9 @@ Session. Sequence не спрашивает модель: нет ни сводк
 
 **Masked values.** События Session несут placeholder-ы, которые Masking поставил вместо скрытых значений (`‹API_KEY_1›`),
 такими, какими их получила модель. Transcript показывает вместо них настоящие значения — в prompt-ах, тексте агента (и в
-прозе, и в коде) и thinking, каждое с пунктирным подчёркиванием и своим placeholder-ом в tooltip-е. Вызовы tools показывают
-то, что запустил агент, вместе с placeholder-ами, и ссылка тоже: адрес, который она показывает, — тот, который она
+прозе, и в коде) и thinking, а также на карточке вопроса с его ответом, каждое с пунктирным подчёркиванием и своим
+placeholder-ом в tooltip-е. Имя приложенного файла тоже показывает их, без подчёркивания. Вызовы tools показывают то,
+что запустил агент, вместе с placeholder-ами, и ссылка тоже: адрес, который она показывает, — тот, который она
 открывает. «As the model saw it» над логом, видная, пока в Transcript-е есть masked values, показывает placeholder-ы; Copy
 берёт сообщение таким, каким оно показано. Комментарий к цитате хранит цитату с placeholder-ами, и в черновике тоже:
 выделение, которое начинается или кончается внутри показанного значения, берёт значение целиком. Значения берутся из таблицы
@@ -120,11 +121,19 @@ snippet-ом в 120 символов, в пределах 200 transcript-ов и
 
 **Read-only view.** Session, запущенная в другом месте, открывается в том же view с пометкой «Read-only: started in terminal» или
 «Read-only: started in Claude desktop». Transcript Subagent-а открывается как «Read-only: Subagent transcript». Без файла view пишет
-«No transcript of this Session yet». Session, которую worfy запускал на Session Node, Product Session тоже, открывается здесь, пока
-она не работает, например после перезапуска worfy. Источник у неё — «worfy», строка — «Not running — Resume to continue», рядом
-кнопка Resume. Resume продолжает Session на её Node с Vendor и kind этого Node, как Resume самого Node, и view становится
-live. Отказ Resume виден рядом с кнопкой. Пока worfy эту Session запускает, строка — «Running in worfy», и Open показывает
-live view. Thread Codex, запущенный вне worfy, тоже открывается здесь: его transcript читается из Codex целиком, его ответы
+«No transcript of this Session yet». Session, которую запускал worfy, в том числе Product Session и прежний разговор
+Orchestrator-а, открывается здесь, пока она не работает, например после перезапуска worfy или из «In transcripts». Источник у
+неё — «worfy», строка — «Not running — Resume to continue», рядом
+кнопка Resume. Resume продолжает Session на её Node с Vendor и kind этого Node, как Resume самого Node, или на новом Node,
+когда её не называет ни один, и view становится
+live. Отказ Resume виден рядом с кнопкой. Пока worfy ведёт эту Session, строка — «Running in worfy», и Open показывает
+live view. Текущий разговор Orchestrator-а, пока он не работает, пишет «The Orchestrator's conversation», а Open ведёт к
+Orchestrator-у. Session worfy, которую ведёт процесс вне worfy, пишет «Still running in terminal» или «Still running in Claude
+desktop», и Resume у неё нет, пока этот процесс не закончится. Где Session запущена, определяет правило истории
+([Sessions](sessions.md)). Пока Node-ы Canvas и live Session не прочитаны, строка — «Read-only», без кнопки. У thread-а Codex,
+который запустил worfy, есть Resume, пока его называет какой-то Node, в том числе read-only; без Node он пишет «Read-only:
+started in worfy», а его Resume — в истории. Thread Codex, запущенный вне worfy, тоже открывается здесь:
+его transcript читается из Codex целиком, его ответы
 подписаны `codex`, а его chip пишет `unknown`, потому что Codex не говорит, идёт ли thread ещё. Пока открыт transcript
 Subagent-а, стрелка назад или ⌘[ ведёт к тому, кто его запустил.
 
@@ -180,7 +189,7 @@ Subagent-а, стрелка назад или ⌘[ ведёт к тому, кт�
 | Masked values | `src/renderer/session/transcript-view.ts`, `src/shared/ipc/agent.ts`, `src/main/ipc/agent.ts`, `src/main/masking/store.ts`, `src/main/ipc/claude-home.ts`, `src/main/ipc/bindings.ts`, `src/main/agent/session/masking.ts` |
 | Поиск по Project | `src/main/claude-home/search.ts`, `src/renderer/palette/CommandPalette.tsx` |
 | Transcript thread-а Codex | `src/main/vendors/codex/history.ts`, `src/main/vendors/codex/sessions-on-canvas.ts`, `src/main/ipc/claude-home.ts` |
-| Read-only view | `src/renderer/session/ExternalSessionPanel.tsx`, `src/renderer/session/read-only-line.ts` |
+| Read-only view | `src/renderer/session/ExternalSessionPanel.tsx`, `src/renderer/session/read-only-line.ts`, `src/renderer/session/session-source.ts` |
 | Загрузка файла и слежение за ним | `src/renderer/claude-home/useClaudeHome.ts` |
 
 **Поток данных.** Renderer просит у `claudeHome.transcript` последнее окно. Main читает строки, разбирает их и отвечает событиями и
@@ -188,7 +197,7 @@ Subagent-а, стрелка назад или ⌘[ ведёт к тому, кт�
 события файла с live-событиями, а `foldTranscript` превращает их в строки.
 
 **Главные test-ы.** `test/contract/transcript-parse.test.ts`, `test/contract/transcript-find.test.ts`,
-`test/unit/transcript-find.test.ts`, `test/unit/transcript-hide-tools.test.tsx`, `test/unit/sequence-view.test.tsx`, `test/contract/agent-turn-run-history.test.ts`, `test/unit/sequence-live.test.tsx`, `test/unit/sequence-live-script.test.ts`, `test/contract/main-thread-budget.test.ts` (большой ход), `test/e2e/frame-budget.spec.ts` (части `sequence` и `live-turn`), `test/unit/session-find.test.tsx`, `test/unit/session-read-only-resume.test.tsx`,
+`test/unit/transcript-find.test.ts`, `test/unit/transcript-hide-tools.test.tsx`, `test/unit/sequence-view.test.tsx`, `test/contract/agent-turn-run-history.test.ts`, `test/unit/sequence-live.test.tsx`, `test/unit/sequence-live-script.test.ts`, `test/contract/main-thread-budget.test.ts` (большой ход), `test/e2e/frame-budget.spec.ts` (части `sequence` и `live-turn`, report-only: печатаются, но не оцениваются), `test/unit/session-find.test.tsx`, `test/unit/session-read-only-resume.test.tsx`,
 `test/contract/session-history-tail.test.tsx`, `test/e2e/session-history-tail.spec.ts`, `test/e2e/external-session.spec.ts`,
 `test/contract/codex-history.test.ts`, `test/e2e/codex-transcript-search.spec.ts`.
 
@@ -428,7 +437,8 @@ Limits ledger считает, что работа этой Machine заняла 
   `statusline-limits.json` папки данных, как до аккаунтов, любой другой — в `limits-<id>.json` и
   `statusline-limits-<id>.json`, названных по id аккаунта, никогда по его e-mail
   ([ADR-0005](../../adr/0005-worfy-own-state-inventory.md), Amendment от 2026-12-09). `rate_limit_event` Session идёт
-  аккаунту Project-а, в папке которого она работает. Status line папки аккаунта называет аккаунт скрипту
+  аккаунту Project-а, в котором она работает, в том числе в worktree вне корня Project-а.
+  Status line папки аккаунта называет аккаунт скрипту
   (`--worfy-account <id>`); «Set up…» в «Limits from terminal» направляет status line каждой существующей папки аккаунта,
   после того же согласия. Usage-запрос и опрос Codex для аккаунта, отличного от первого, идут в папке этого аккаунта и
   только пока его использует какой-то Project.

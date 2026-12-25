@@ -438,6 +438,41 @@ describe('the start-up sweep of image files', () => {
     expect(JSON.parse(readFileSync(join(projectDir(), 'layout.json'), 'utf8'))).toMatchObject({ nodes: [] })
   })
 
+  it('keeps the file a Restore had put back when worfy crashed: its Node is still in the trash, and comes back with it (worfy-polish ticket 445)', async () => {
+    const image = await imageNode('n1')
+    const file = join(imagesDir(), image.file)
+    age(file, 60 * 60 * 1000)
+    const { label } = await put('n1')
+    await saveLayoutNow()
+    // The crash: the file is back in the images folder, layout.json has no Node yet, the entry is there.
+    renameSync(join(trashDir(), label, image.file), file)
+
+    await start()
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(imagesOnDisk()).toEqual([image.file])
+    await restore(label)
+    expect(nodeOf('n1')).toBeDefined()
+    expect(imagesOnDisk()).toEqual([image.file])
+    expect(existsSync(join(trashDir(), label))).toBe(false)
+  })
+
+  it('deletes a second copy of an image whose own copy is in its trash entry: the restart a refused Restore asks for lets it through (worfy-polish ticket 445)', async () => {
+    const image = await imageNode('n1')
+    const file = join(imagesDir(), image.file)
+    const bytes = readFileSync(file)
+    const { label } = await put('n1')
+    await saveLayoutNow()
+    writeFileSync(file, 'another')
+    age(file, 60 * 60 * 1000)
+    expect(await call('trash.restore', { projectId: PROJECT, label })).toMatchObject({ ok: false, error: expect.stringContaining('restart worfy') })
+
+    await start()
+    await vi.waitFor(() => expect(imagesOnDisk()).toEqual([]))
+    await restore(label)
+    expect(nodeOf('n1')?.data).toEqual(image)
+    expect(readFileSync(file)).toEqual(bytes)
+  })
+
   it('leaves a folder in the images folder alone, even one named like an image file', async () => {
     const { sweepImages } = await import('../../src/main/layout/images')
     mkdirSync(join(imagesDir(), `${'b'.repeat(32)}.png`), { recursive: true })

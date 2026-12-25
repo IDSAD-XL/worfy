@@ -121,6 +121,16 @@ Session's own card and are answered the same way as in that Session. An Ask of t
 click scrolls the conversation to its card, so the same question is never drawn twice on one screen; its Ask without a
 card (its Session in error) opens the Orchestrator, which is started again if it is down.
 
+**The Ask you are at stays open.** Without a choice of yours the first Ask answered in the panel is the open one, and a
+question that comes first takes its place. A click on a line is your choice, and so is the focus or an input in the open
+Ask: the Asks that come later are lines and close nothing. The choice ends when its Ask goes, or when its answer reads
+"Sent"; then the first of the others opens. What you typed and did not send — an answer to a Ticket, a
+message to a Session in error — stays while another Ask, another tab of the panel, the details of a row or another
+Project is shown, and goes with its Ask; a new window starts without it. The options picked in a question and its "Other"
+stay too, and are the same in the chat of its Session ([Questions](sessions.md)). A question that comes while no Ask is
+open and nothing has the focus takes it, so 1–4 and Enter work at once. One that opens in place of another Ask, because
+that one was answered here or elsewhere, does not: the keys you press next answer no question you did not open.
+
 **An answer to a Ticket.** A Ticket blocked with `Waits: owner` says what it asks of you in its header, and its Ask takes
 one of three forms; its line starts with the form's word.
 
@@ -265,7 +275,7 @@ at any access ([Results and Library](results.md)).
 | The channels `asks.get`, `asks.changed`, `asks.answerSent`, `asks.dismissRun` | `src/shared/ipc/asks.ts`, `src/main/ipc/asks.ts` |
 | The Asks in a window | `src/renderer/project-panel/asks-store.ts` |
 | The panel, its tabs, its place, the strip | `src/renderer/project-panel/ProjectPanel.tsx`, `src/renderer/project-panel/place.ts`, `src/renderer/project-panel/tab.ts`, `src/renderer/project-panel/project-panel.css` |
-| Needs you, the answer to a Ticket, the Resume Asks | `src/renderer/project-panel/NeedsYou.tsx`, `src/renderer/project-panel/needs-you.ts`, `src/renderer/project-panel/needs-you-actions.ts`, `src/renderer/project-panel/ResumeAsk.tsx` |
+| Needs you, the answer to a Ticket, the Resume Asks | `src/renderer/project-panel/NeedsYou.tsx`, `src/renderer/project-panel/needs-you.ts`, `src/renderer/project-panel/needs-you-actions.ts`, `src/renderer/project-panel/ask-drafts.ts`, `src/renderer/project-panel/ResumeAsk.tsx` |
 | The toast held back while Work is open | `src/renderer/project-panel/work-shown.ts`, `src/renderer/session/question-toast.ts` |
 | Waiting | `src/renderer/project-panel/Waiting.tsx` |
 | In work | `src/renderer/project-panel/InWork.tsx`, `src/renderer/project-panel/in-work.ts`, `src/renderer/project-panel/in-work-sources.ts`, `src/renderer/project-panel/in-work-actions.ts` |

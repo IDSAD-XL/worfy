@@ -78,6 +78,22 @@ describe('the window «Browser profiles…»', () => {
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
+  it('Enter creates or saves a profile, but not the one that ends an input method’s composition (worfy-polish ticket 432)', async () => {
+    await openWindow([])
+    const written = () => main.invoke.mock.calls.map(([channel]) => channel)
+    for (const [field, channel] of [['browser-profiles-new-name', 'browser.profiles.create'], ['browser-profile-name-input', 'browser.profiles.update']] as const) {
+      main.invoke.mockClear()
+      const input = screen.getByTestId(field)
+      fireEvent.change(input, { target: { value: '管理' } })
+      fireEvent.keyDown(input, { key: 'Enter', isComposing: true })
+      await flush()
+      expect(written()).toEqual([])
+      fireEvent.keyDown(input, { key: 'Enter' })
+      await flush()
+      expect(written()).toEqual([channel])
+    }
+  })
+
   it('«Available to Autopilot» is active, and inactive on a read-only screen', async () => {
     const tick = (): HTMLButtonElement => screen.getByTestId<HTMLButtonElement>('browser-profile-autopilot')
     await openWindow([])

@@ -124,8 +124,8 @@ export class LimitsWait {
   private windowValue: string | null = null
   private farValue = false
   private rateLimitedValue = false
-  /** Whether every refusal since `since` was a passing 429: what the continuation calls the pause. */
-  private onlyRateLimited = false
+  /** What refused since `since`: the Limits, a passing 429 of the API, or both; the continuation and the reason of a stop name it. */
+  private refusedBy = { limits: false, api: false }
   private readonly now: () => number
   private readonly schedule: (at: number, fire: () => void) => () => void
 
@@ -210,9 +210,11 @@ export class LimitsWait {
   plan(hit: LimitsHit, farReset = false): ResumePlan {
     const now = this.now()
     this.rateLimitedValue = hit.rateLimited === true
-    this.onlyRateLimited = this.rateLimitedValue && (this.since === null || this.onlyRateLimited)
+    if (this.since === null) this.refusedBy = { limits: false, api: false }
+    this.refusedBy[this.rateLimitedValue ? 'api' : 'limits'] = true
     this.since ??= now
-    const plan = resumeAt({ hit, limits: this.deps.state(this.projectId), now, since: this.since, ...(farReset ? { farReset: 'wait' as const } : {}) })
+    const mixed = this.refusedBy.limits && this.refusedBy.api
+    const plan = resumeAt({ hit, limits: this.deps.state(this.projectId), now, since: this.since, ...(mixed ? { mixed } : {}), ...(farReset ? { farReset: 'wait' as const } : {}) })
     this.windowValue = plan.kind === 'at' ? plan.window : null
     this.farValue = plan.kind === 'at' && plan.far === true
     return plan
@@ -260,7 +262,7 @@ export class LimitsWait {
    */
   resume(): string {
     const now = this.now()
-    const text = continueText(this.since ?? now, now, this.onlyRateLimited)
+    const text = continueText(this.since ?? now, now, this.refusedBy.api && !this.refusedBy.limits)
     if (this.farValue) this.since = null
     this.cancel()
     return text

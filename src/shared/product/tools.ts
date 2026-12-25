@@ -40,7 +40,8 @@ export const mindMapToolShapes = {
   mind_map_update: { topic, id: mindMapNodeIdSchema, text: text.optional(), kind: kind.optional(), source: text.optional(), advice: z.boolean().optional() },
   mind_map_decide: { topic, id: mindMapNodeIdSchema, status, reason: text, replaces: mindMapNodeIdSchema.optional() },
   mind_map_remove: { topic, id: mindMapNodeIdSchema },
-  product_save: {},
+  /** `again`: the same changes once more, when the owner says the first message came to nothing. */
+  product_save: { again: z.boolean().optional() },
 } satisfies Record<string, z.ZodRawShape>
 
 export type MindMapToolName = keyof typeof mindMapToolShapes
@@ -70,5 +71,5 @@ export const mindMapToolDescriptions: Record<MindMapToolName, string> = {
     ANSWER,
   mind_map_decide: 'Make a node a Decision: status accepted | rejected and the reason; its earlier status and reason go to history. replaces: the Decision it overturns.' + ANSWER,
   mind_map_remove: 'Remove a node added by mistake: only one without children, never a Decision (reject it with mind_map_decide instead).',
-  product_save: 'The owner asked to save: asks the Project\'s Orchestrator to save the changed docs/product files with a docs PR. You never use git yourself.',
+  product_save: 'The owner asked to save: asks the Project\'s Orchestrator to save the changed docs/product files with a docs PR. The same changes are asked for once; again: true sends them once more, only when the owner says so. You never use git yourself.',
 }

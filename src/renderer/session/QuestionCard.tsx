@@ -3,6 +3,7 @@ import type { AgentEvent } from '../../shared/agent/events'
 import { pickAnswers, type Question, type QuestionPick } from '../../shared/agent/questions'
 import { invoke } from '../ipc'
 import { Markdown } from '../markdown/Markdown'
+import { keepPicks, useQuestionPicks } from '../project-panel/ask-drafts'
 import { writeAction } from '../projects/read-only'
 import { useReadOnly } from '../projects/useProjects'
 import { Button } from '../theme/Button'
@@ -39,6 +40,10 @@ import './question-card.css'
 // the real values behind them the way a message does (MaskingContext, worfy-polish ticket 290). What goes to main is the
 // option's label as the agent wrote it. The draft of a Habit is asked for with the placeholders — a model writes it —
 // and what the person typed is put back into it in this window.
+//
+// The options picked and the «Other» texts live by the request's id in the store of Needs you (project-panel/ask-drafts.ts,
+// worfy-polish ticket 428): the card comes back with them after a Subagent's window or another view, and the chat and
+// Needs you show the same. Needs you lets no card that took the place of another Ask take the focus (`takesFocus`).
 
 type Resolution = Extract<AgentEvent, { type: 'question_resolved' }>
 
@@ -47,6 +52,8 @@ export interface QuestionCardProps {
   /** The live Session the request belongs to. */
   sessionId: string | null
   projectId?: string | undefined
+  /** False: the card does not take the focus when it appears, even while nothing has it. */
+  takesFocus?: boolean
 }
 
 const OUTCOME: Record<Resolution['outcome'], string> = {
@@ -159,17 +166,18 @@ function resolvedRow({ requestId, questions, answers, outcome }: ResolvedQuestio
   )
 }
 
-export function QuestionCard({ request, sessionId, projectId }: QuestionCardProps) {
+export function QuestionCard({ request, sessionId, projectId, takesFocus = true }: QuestionCardProps) {
   const resolution = useResolution(sessionId, request.requestId)
   const readOnly = useReadOnly()
   const masking = useContext(MaskingContext)
   const { questions } = request
-  const [picks, setPicks] = useState<QuestionPick[]>(() => questions.map(() => EMPTY))
+  const picks = useQuestionPicks(request.requestId) ?? questions.map(() => EMPTY)
   const [step, setStep] = useState(0)
   const [pointed, setPointed] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
-  const firstOption = useRef<HTMLButtonElement>(null)
+  const startOption = useRef<HTMLButtonElement>(null)
+  const otherField = useRef<HTMLInputElement>(null)
   const previewBox = useRef<HTMLDivElement>(null)
   const open = resolution === null && sessionId !== null
   const question = questions[step] ?? questions[0]!
@@ -177,17 +185,22 @@ export function QuestionCard({ request, sessionId, projectId }: QuestionCardProp
   const answered = questions.map((each, index) => pickAnswers(each, picks[index]))
   const complete = answered.every(Boolean)
   const last = step === questions.length - 1
+  // What the card stands on when it takes the focus: the answer Enter would send, else the first option.
+  const pickedAt = question.options.findIndex((option) => pick.selected.includes(option.label))
+  const startAt = Math.max(0, pickedAt)
+  const startsInOther = pickedAt === -1 && (pick.other ?? '').trim() !== ''
 
-  // A question that arrives while nothing has the focus takes it, so 1–4 and Enter work at once;
+  // A question that arrives while nothing has the focus takes it, so 1–4 and Enter work at once — on
+  // what is picked already when the card comes back (worfy-polish ticket 428);
   // it never takes the focus from the message field or anything else, and never scrolls the
   // transcript to the card (the transcript keeps the reader where they are).
   useEffect(() => {
-    if (open && readOnly === null && document.activeElement === document.body) firstOption.current?.focus({ preventScroll: true })
+    if (takesFocus && open && readOnly === null && document.activeElement === document.body) (startsInOther ? otherField : startOption).current?.focus({ preventScroll: true })
     // Only when the card first appears.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const change = (next: QuestionPick): void => setPicks((all) => all.map((each, index) => (index === step ? next : each)))
+  const change = (next: QuestionPick): void => keepPicks(request.requestId, picks.map((each, index) => (index === step ? next : each)))
 
   const go = (to: number): void => {
     setStep(to)
@@ -301,7 +314,7 @@ export function QuestionCard({ request, sessionId, projectId }: QuestionCardProp
                     return (
                       <button
                         key={option.label}
-                        ref={index === 0 ? firstOption : undefined}
+                        ref={index === startAt ? startOption : undefined}
                         type="button"
                         {...optionProps(option.label, chosen)}
                         role="checkbox"
@@ -325,7 +338,7 @@ export function QuestionCard({ request, sessionId, projectId }: QuestionCardProp
                   {question.options.map((option, index) => (
                     <Radio
                       key={option.label}
-                      ref={index === 0 ? firstOption : undefined}
+                      ref={index === startAt ? startOption : undefined}
                       value={option.label}
                       {...optionProps(option.label, pick.selected.includes(option.label))}
                       // The choice goes through the group; writeAction gives the read-only marks and tooltip.
@@ -339,6 +352,7 @@ export function QuestionCard({ request, sessionId, projectId }: QuestionCardProp
               <label className="w-question__other">
                 <span className="w-question__other-label">Other</span>
                 <input
+                  ref={otherField}
                   type="text"
                   className="w-question__other-input"
                   data-testid="question-other"

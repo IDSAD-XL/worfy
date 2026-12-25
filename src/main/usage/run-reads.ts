@@ -20,6 +20,8 @@
 //   and whatever other reads go on beside it.
 //
 // Nothing here writes anywhere (ADR 0005), and no Electron module is loaded.
+import { join } from 'node:path'
+import { projectDirName } from '../claude-home/project-dir'
 import { readNewLines, type TailCursor } from '../claude-home/tail'
 import { TailLines } from '../flight-recorder/tail-lines'
 import { readRunTranscripts, streamLines, type ReadLines, type RunTranscripts, type TranscriptRun } from '../flight-recorder/transcripts'
@@ -85,7 +87,6 @@ interface KeptAnswer {
   live: boolean
   waited: boolean
   homes: readonly string[] | undefined
-  whole: boolean
   answer: Promise<RunTranscripts>
 }
 
@@ -156,7 +157,7 @@ class RunFiles {
       this.asked.push(prompt)
       return this.prompts.times(prompt)
     }
-    const transcripts = await readRunTranscripts(run, { env: where.env, homes: where.homes, platform, readLines: this.readLines, parses: this.lines.parses, prompts })
+    const transcripts = await readRunTranscripts(run, { env: where.env, homes: where.homes, platform, readLines: this.readLines, stat: (file) => this.stamp(file), parses: this.lines.parses, prompts })
     this.lines.settle()
     for (const file of this.metas.keys()) if (!this.seen.has(file)) this.metas.delete(file)
     return transcripts
@@ -204,7 +205,7 @@ export class RunReads {
   private readonly tails = new Map<string, Tail>()
   /**
    * The ledger's last answer of each Run, by Journal file, the one asked for last at the end; `waited`: read for a
-   * question not answered yet; `homes`: the folders it was read from; `whole`: every Wave of it had its transcript.
+   * question not answered yet; `homes`: the folders it stands for.
    */
   private readonly answers = new Map<string, KeptAnswer>()
   private readonly fs: RunFs
@@ -216,31 +217,41 @@ export class RunReads {
   }
 
   /**
-   * What the transcripts of the Run hold, as of `source.version` or later; an answer that failed is not kept. One that
-   * missed the transcript of a Wave is read again once the folders are others: it may lie in the new one (worfy-polish
-   * ticket 455). One that missed none stands: another folder changes nothing in it.
+   * What the transcripts of the Run hold, as of `source.version` or later; an answer that failed is not kept. Once the
+   * folders are others it stands only when they change nothing in it (overOthers).
    */
   read(source: RunSource, platform: NodeJS.Platform): Promise<RunTranscripts> {
     const known = this.answers.get(source.file)
     const homes = this.options.homes?.()
     this.answers.delete(source.file)
-    if (known !== undefined && known.version >= source.version && (known.whole || known.homes === homes)) {
+    const current = known !== undefined && known.version >= source.version
+    if (current && known.homes === homes) {
       known.waited = true
       this.answers.set(source.file, known)
       return known.answer
     }
-    const answer = this.compute(source, platform)
-    const kept: KeptAnswer = { version: source.version, live: source.live, waited: true, homes, whole: false, answer }
-    this.answers.set(source.file, kept)
-    answer.then(
-      ({ lost }) => {
-        kept.whole = lost.length === 0
-      },
-      () => {
-        if (this.answers.get(source.file)?.answer === answer) this.answers.delete(source.file)
-      },
-    )
+    const answer = current ? this.overOthers(known, homes ?? [], source, platform) : this.compute(source, platform)
+    this.answers.set(source.file, { version: current ? known.version : source.version, live: source.live, waited: true, homes, answer })
+    answer.catch(() => {
+      if (this.answers.get(source.file)?.answer === answer) this.answers.delete(source.file)
+    })
     return answer
+  }
+
+  /**
+   * The answer `known` over another list of folders (worfy-polish ticket 455), read again when a Wave of it had no
+   * transcript — it may lie in a new folder — or a new folder has a copy of a Session of it, which may be the newer one
+   * (ADR-0124, point 3). Any other new folder changes nothing in it.
+   */
+  private async overOthers(known: KeptAnswer, homes: readonly string[], source: RunSource, platform: NodeJS.Platform): Promise<RunTranscripts> {
+    const before = await known.answer.catch(() => null)
+    if (before === null || before.lost.length > 0) return this.compute(source, platform)
+    const { root, waves } = source.run
+    const sessions = new Set([...waves, ...before.turns].flatMap(({ session }) => session ?? []))
+    const added = homes.filter((home) => known.homes?.includes(home) !== true)
+    this.fs.begin?.()
+    const copies = await Promise.all(added.flatMap((home) => [...sessions].map((session) => this.fs.stat(join(home, 'projects', projectDirName(root), `${session}.jsonl`)))))
+    return copies.some((stamp) => stamp !== null) ? this.compute(source, platform) : before
   }
 
   /**
@@ -267,7 +278,7 @@ export class RunReads {
     // The folder is listed anew: this answer is kept, and a transcript whose event was lost would be missing from it for good.
     const list = (dir: string): Promise<string[]> => (this.fs.again?.(dir), this.fs.list(dir))
     const prompts = new WavePrompts({ list, stat: (file) => this.fs.stat(file) }, this.options.tail)
-    return readRunTranscripts(run, { env: this.options.env, homes: this.options.homes?.(), platform, prompts: (prompt) => prompts.times(prompt) })
+    return readRunTranscripts(run, { env: this.options.env, homes: this.options.homes?.(), platform, stat: (file) => this.fs.stat(file), prompts: (prompt) => prompts.times(prompt) })
   }
 
   /** The Flight Recorder lets the tail of a Run go: no window holds it open, or it is over. The ledger's stays. */

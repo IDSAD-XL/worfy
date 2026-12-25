@@ -368,8 +368,8 @@ describe('a Run in the second Claude Code folder', () => {
     await writeFile(transcriptIn(second, RUN_SESSION), response)
   })
 
-  it('runFile gives the path in the folder that has the transcript, though it is not the first', () => {
-    expect(runFile([first, second], CWD, RUN_SESSION)).toBe(transcriptIn(second, RUN_SESSION))
+  it('runFile gives the path in the folder that has the transcript, though it is not the first', async () => {
+    expect(await runFile([first, second], CWD, RUN_SESSION)).toBe(transcriptIn(second, RUN_SESSION))
   })
 
   it('the ledger asked through the index of both folders finds the Run and its Session in the second', async () => {

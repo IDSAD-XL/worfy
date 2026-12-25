@@ -193,7 +193,8 @@ A read costs what the transcripts grew by since the last one, not their size. Th
 folders of the Claude home are read by the transcript index (`src/main/usage/transcript-index/`), which runs in a worker
 thread of its own. The list of the Claude Code folders is asked before each question: the index goes on with a list that
 changed — an account added, a folder the login shell named late —, reads the files of the new folder only, and keeps what
-it has of the others. A finished run is read again then only when the transcript of one of its Waves was missing. The ledger is counted there too (`src/main/usage/ledger-view.ts`): the main process sends what only it
+it has of the others. A finished run is read again then only when the transcript of one of its Waves was missing, or
+the new folder has a copy of one of its Sessions: the newest copy is the one read. The ledger is counted there too (`src/main/usage/ledger-view.ts`): the main process sends what only it
 reads — the Canvas, `limits.json`, `usage.json`, the runs' journals, the live Codex responses, the Codex threads' facts
 and the Bindings — and gets the finished view back, a few KB; it parses no line of a transcript for the ledger, counts
 none of its responses and sends none: a Claude run is named in the question, and its transcripts are read in the worker

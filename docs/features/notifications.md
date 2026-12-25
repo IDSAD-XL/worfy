@@ -44,7 +44,7 @@ The rules:
   thread on the user's own PR when that comment is someone else's. The user's own reply gives nothing. Replies in several threads
   of one PR in one read give one note. Two Projects of this Machine that read the same repository notify an event once. What
   the first read of a Project holds gives nothing, and a Project whose inbox was switched off starts again from such a first
-  read. A first read that ended with an error — a GitHub rate-limit pause between pages of PRs — does not count as that
+  read; a Project removed from worfy's list is forgotten, and holds back no event of another one. A first read that ended with an error — a GitHub rate-limit pause between pages of PRs — does not count as that
   first read: the next read without one does, so PRs the cut-short read did not reach give nothing either. An event that came while a window had focus or while the switch was off gives nothing either: it never comes later. A request asked again after the user's review notifies
   again. The text never carries a word of a comment, only the kind of event, `owner/name#N` and the PR's title, cut to 80
   characters.
@@ -127,6 +127,8 @@ The Machine of a Project decides what to notify about and hands each note to two
 - A note goes to a Linked machine that is connected now and has access: "Linked machines can work with my Projects" on, and its
   own level `read` or `all`. Read-only access gets the notes. A Machine that is not connected misses the note, and nothing is
   kept for it.
+- A note of a Session or a Ticket of the Demo project stays on its own Machine: for a Linked machine that Project does not exist
+  ([Onboarding](onboarding.md#on-a-linked-machine-2), "Demo project").
 - The note of a Session goes there with placeholders in place of the values Masking hides, and is shown here with the
   values ([Masking](masking.md), "Masking"). So does the reason in the note of a Ticket.
 - Every Machine shows a note by its own rules: the focus of its own window, its own 10 seconds, its own system's Focus mode.

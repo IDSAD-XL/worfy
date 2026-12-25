@@ -25,16 +25,16 @@
 // The reads go through the read channel's reader (src/main/ipc/epic.ts), not a second one. No model call, no GitHub.
 import { chmod, readFile, rename, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
-import { epicDiscard, epicEdit, epicSave, epicUndo, type EditVersion, type EpicFile, type EpicSaveAnswer } from '../../shared/ipc/epic-edit'
+import { epicDiscard, epicEdit, epicSave, epicUndo, NOT_UTF8, type EditVersion, type EpicFile, type EpicSaveAnswer } from '../../shared/ipc/epic-edit'
 import { insideBoundary, liesIn } from '../../shared/workflow/epic-materials'
 import { editSection, sectionText, type SectionEditRefusal } from '../../shared/workflow/section-edit'
 import { appSaveSignal, blobId, mainChanges, type MainChange, type OverviewSave, type SaveSignal } from '../product/save-signal'
 import { projectStore } from '../projects/store'
 import { readEpicEdits, writeEpicEdits, type EpicEdits, type KeptVersion, type StoredEdit } from '../storage/epic-edits'
 import { removeFile } from '../storage/remove'
-import { projectLayouts } from '../workflow/folder'
-import { runGit, type MainRef, type RefGitRunner } from '../workflow/main-ref'
-import { BINARY, decodeText, diskVersion, editMark, EPIC_FILE_MAX, mainFiles, notInMain, overMain, paths, readingOf, readOnlyReason, repoPathOf, sha256, silentUndo, type EpicDeps, type MainFile, type Reading } from './epic'
+import { layoutFailure, projectLayouts } from '../workflow/folder'
+import { mainBranchName, resolveSource, runGit, type MainRef, type RefGitRunner } from '../workflow/main-ref'
+import { BINARY, decodeText, diskVersion, editMark, EPIC_FILE_MAX, isWhole, mainFiles, notInMain, overMain, paths, readingOf, readOnlyReason, repoPathOf, sha256, silentUndo, type EpicDeps, type MainFile, type Reading } from './epic'
 import { defineHandler, type HandlerModule } from './index'
 import { resolveProjectFile } from './shell'
 
@@ -60,6 +60,7 @@ const REFUSALS: Record<SectionEditRefusal, string> = {
   header: 'the edit would change the header of the Ticket, which only bin/ticket writes',
 }
 
+const notUtf8 = (path: string): Error => new Error(`${path} cannot be edited: ${NOT_UTF8}`)
 const changedOnDisk = (path: string): Error => new Error(`${path} changed on disk since it was read: nothing was written; read it again to see both versions`)
 /** The same of an unsaved edit of Full mode; the window tells both by «since it was read» (SectionEditor.tsx). */
 const changedEdit = (path: string): Error => new Error(`${path}: the unsaved edit changed since it was read: nothing was kept or taken away; read it again to see both versions`)
@@ -132,6 +133,7 @@ async function editFull(reading: Reading & { ref: MainRef }, dataDir: string, ta
   const version = mainVersion(target)
   const state = readEpicEdits(dataDir)
   const { rel, main, current } = await shownOf(reading, path, state, git)
+  if (main !== null && !main.utf8) throw notUtf8(target.path)
   let base: { text: string; blob: string }
   if (sawAnother(version, current) || (current !== null && version.blob !== current.base)) {
     // Another window kept, undid or discarded an edit since this one read the file. The edit goes over the text of now
@@ -146,6 +148,7 @@ async function editFull(reading: Reading & { ref: MainRef }, dataDir: string, ta
     // Made on a version main has moved past, or of a file main no longer has: kept over that version, and the read says so.
     const text = await blobText(reading.ref, version.blob, git)
     if (text === null) throw new Error(`${target.path}: the version ${version.blob} is no blob of the repository`)
+    if (!isWhole(text, version.blob)) throw notUtf8(target.path)
     base = { text, blob: version.blob }
   }
   const text = edited(base.text, target.heading, target.text, ticket, target.path)
@@ -190,40 +193,116 @@ async function discardFull(reading: Reading & { ref: MainRef }, dataDir: string,
 }
 
 /**
- * The unsaved edits as «Save» hands them over, against the newest main. An edit main carries leaves the data folder:
- * one whose text main has now, and one whose text main had after the edit's version and changed since (the docs PR merged, then main moved
- * on) — no conflict, nothing of it left to save. Of the rest, those whose file main changed after their version are
- * conflicts.
+ * `edits` against the commit `ref`: its files, the edits whose file it changed after their version, and whether it
+ * carries an edit — has its text now, or had it after the edit's version and changed it since (the docs PR merged, then
+ * main moved on).
  */
-async function toSave(reading: Reading & { ref: MainRef }, dataDir: string, git: RefGitRunner | undefined): Promise<{ save: OverviewSave; dropped: string[] }> {
-  const { ref } = reading
-  const state = readEpicEdits(dataDir)
+async function againstMain(
+  ref: MainRef,
+  edits: readonly StoredEdit[],
+  git: RefGitRunner | undefined,
+): Promise<{ mains: Map<string, MainFile>; moved: Set<StoredEdit>; carried: (edit: StoredEdit) => boolean }> {
   const mains = await mainFiles(
     ref,
-    state.edits.map((edit) => edit.repoPath),
+    edits.map((edit) => edit.repoPath),
     git,
   )
-  const moved = new Set(state.edits.filter((edit) => mains.get(edit.repoPath)?.text !== edit.text && mains.get(edit.repoPath)?.blob !== edit.base))
+  const moved = new Set(edits.filter((edit) => mains.get(edit.repoPath)?.text !== edit.text && mains.get(edit.repoPath)?.blob !== edit.base))
   const run = (args: readonly string[]): Promise<string> => (git ?? runGit)(ref.top, [...args])
   const history = moved.size === 0 ? new Map<string, MainChange[]>() : await mainChanges(run, ref.top, ref, [...new Set([...moved].map((edit) => edit.repoPath))])
   // Only main's versions after the one the edit was made on: a text main had before it (an edit back to an older text)
   // was never carried, and dropping it would lose the edit (review of PR #2836).
   const hadSince = (edit: StoredEdit): boolean => {
     const changes = history.get(edit.repoPath) ?? []
-    const since = changes.findIndex((change) => change.after === edit.base)
+    // The last time main had it: main may have come back to an earlier version (a docs PR reverted), and what it had
+    // between the two is no merge of an edit made after.
+    const since = changes.findLastIndex((change) => change.after === edit.base)
     const blob = blobId(edit.text, edit.base)
     return since !== -1 && changes.slice(since + 1).some((change) => change.after === blob)
   }
-  const carried = (edit: StoredEdit): boolean => mains.get(edit.repoPath)?.text === edit.text || (moved.has(edit) && hadSince(edit))
+  return { mains, moved, carried: (edit) => mains.get(edit.repoPath)?.text === edit.text || (moved.has(edit) && hadSince(edit)) }
+}
+
+/** The unsaved edits a move to Silent mode would take out of sight (src/main/ipc/profile-edit.ts, worfy-polish ticket 416). */
+export interface EditsNotInMain {
+  /** Their files in the repository; `gone`: main no longer has the file; `notUtf8`: it is not UTF-8 text, so «Save» does not send the edit. */
+  files: { path: string; gone: boolean; notUtf8?: true }[]
+  /**
+   * The command after which the overview shows them, null when it does now: it shows none while the folder is read in
+   * place of main — `local-green` with the folder on main or a Ticket's branch (`offBranch`), or no main branch found.
+   */
+  showWith: string | null
+  /** That command takes the folder off its branch, which the move needs checked out. */
+  offBranch: boolean
+}
+
+/**
+ * The edits kept in `dataDir` that the main branch of the Project at `root` does not carry (Full mode). Where the folder
+ * is read in place of main, they are held against its commit, and against the local main with `local-green`.
+ */
+export async function editsNotInMain(root: string, layoutOf: EpicDeps['layout'], dataDir: string): Promise<EditsNotInMain> {
+  let { edits } = readEpicEdits(dataDir)
+  const none: EditsNotInMain = { files: [], showWith: null, offBranch: false }
+  if (edits.length === 0) return none
+  const layout = await layoutOf(root)
+  if (layout.failed) throw new Error(layoutFailure(layout))
+  const source = await resolveSource(layout.root, layout, { details: false })
+  const local = source.kind === 'tree' && source.reason === null
+  // Silent mode, or Tickets outside the repository: no edit is over main there.
+  if (layout.mode === 'silent' || (local && layout.finish !== 'local-green')) return none
+  const main = mainBranchName(layout.mainBranch)
+  const names = local ? [`refs/heads/${main}`, 'HEAD'] : ['HEAD']
+  const refs = source.kind === 'ref' ? [source] : await commitsOf(layout.root, names)
+  const gone = new Set<StoredEdit>()
+  const lossy = new Set<StoredEdit>()
+  for (const [index, ref] of refs.entries()) {
+    const { mains, carried } = await againstMain(ref, edits, undefined)
+    edits = edits.filter((edit) => !carried(edit))
+    if (index > 0) continue
+    for (const edit of edits) {
+      const file = mains.get(edit.repoPath)
+      if (file === undefined) gone.add(edit)
+      else if (!file.utf8) lossy.add(edit)
+    }
+  }
+  // Leaves every file as it is; worfy then reads the local main (main-ref.ts).
+  const leave = 'git checkout --detach'
+  const bring = layout.finish === 'local-green' ? `git branch ${main} origin/${main}` : 'git fetch origin'
+  return {
+    files: edits.map((edit) => ({ path: edit.repoPath, gone: gone.has(edit), ...(lossy.has(edit) ? { notUtf8: true as const } : {}) })),
+    showWith: source.kind === 'ref' ? null : local ? leave : bring,
+    offBranch: local,
+  }
+}
+
+/** The commits `names` stand for in the repository at `root`, each to read files from; a name that does not resolve is left out. */
+async function commitsOf(root: string, names: readonly string[]): Promise<MainRef[]> {
+  const top = (await runGit(root, ['rev-parse', '--show-toplevel'])).trim()
+  const shas = await Promise.all(names.map((name) => runGit(root, ['rev-parse', '--verify', '--quiet', `${name}^{commit}`]).then((out) => out.trim(), () => '')))
+  return names.flatMap((ref, index) => (shas[index] === '' ? [] : [{ kind: 'ref' as const, ref, sha: shas[index]!, committedAt: 0, top, ticketsRel: '', rootRel: '', fetchBranch: null }]))
+}
+
+/**
+ * The unsaved edits as «Save» hands them over, against the newest main. An edit main carries (againstMain) leaves the
+ * data folder: no conflict, nothing of it left to save. Of the rest, those whose file main changed after their version
+ * are conflicts; an edit of a file that is not UTF-8 text is not sent (its text has lost bytes of the file).
+ */
+async function toSave(reading: Reading & { ref: MainRef }, dataDir: string, git: RefGitRunner | undefined): Promise<{ save: OverviewSave; dropped: string[]; notUtf8: string[] }> {
+  const { ref } = reading
+  const state = readEpicEdits(dataDir)
+  const { mains, moved, carried } = await againstMain(ref, state.edits, git)
   const open = state.edits.filter((edit) => !carried(edit))
   if (open.length < state.edits.length) writeEpicEdits(dataDir, { edits: open, kept: state.kept })
+  const current = open.filter((edit) => !moved.has(edit))
+  const whole = (edit: StoredEdit): boolean => mains.get(edit.repoPath)?.utf8 === true
   return {
     save: {
       main: { ref: ref.ref, sha: ref.sha, fetchBranch: ref.fetchBranch },
-      edits: open.filter((edit) => !moved.has(edit)).map((edit) => ({ path: edit.repoPath, base: edit.base, text: edit.text })),
+      edits: current.filter(whole).map((edit) => ({ path: edit.repoPath, base: edit.base, text: edit.text })),
       conflicts: open.filter((edit) => moved.has(edit)).map((edit) => ({ path: edit.repoPath, base: edit.base, main: mains.get(edit.repoPath)?.blob ?? null })),
     },
     dropped: state.edits.filter(carried).map((edit) => edit.repoPath),
+    notUtf8: current.filter((edit) => !whole(edit)).map((edit) => edit.repoPath),
   }
 }
 
@@ -268,7 +347,7 @@ async function editSilent(reading: Reading, dataDir: string, target: SectionTarg
   const { path, ticket } = await editable(reading, target)
   const { bytes, mode } = await checked(path, target.version, target.path)
   const decoded = decodeText(bytes)
-  if (decoded === null) throw new Error(`${target.path} cannot be edited: not UTF-8 text`)
+  if (decoded === null) throw notUtf8(target.path)
   const out = Buffer.concat([decoded.bom, Buffer.from(edited(decoded.text, target.heading, target.text, ticket, target.path), 'utf8')])
   const state = readEpicEdits(dataDir)
   // The version before the write is kept first; dropped again when the write does not happen.
@@ -336,7 +415,7 @@ export function epicEditHandlers(deps: EpicDeps, signal: () => Pick<SaveSignal, 
         return discardFull(reading, dataDir, target, deps.git)
       }),
     ),
-    defineHandler(epicSave, async ({ projectId }): Promise<EpicSaveAnswer> => {
+    defineHandler(epicSave, async ({ projectId, again }): Promise<EpicSaveAnswer> => {
       // The data folder is read and pruned in the Project's queue; the send, which may start the Orchestrator, after it.
       const collected = await serially(projectId, async () => {
         const { root, dataDir } = project(projectId)
@@ -344,7 +423,8 @@ export function epicEditHandlers(deps: EpicDeps, signal: () => Pick<SaveSignal, 
         return hasRef(reading) ? toSave(reading, dataDir, deps.git) : null
       })
       if (collected === null) return { kind: 'silent', files: [], conflicts: [], dropped: [] }
-      return { ...(await signal().saveOverview(projectId, collected.save)), dropped: collected.dropped }
+      const { save, dropped, notUtf8 } = collected
+      return { ...(await signal().saveOverview(projectId, save, { again: again === true })), dropped, ...(notUtf8.length === 0 ? {} : { notUtf8 }) }
     }),
   ]
 }

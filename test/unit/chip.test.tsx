@@ -162,7 +162,7 @@ describe('the look of the variants (chip.css)', () => {
 
   it('no rule of chip.css sets an opacity: a read-only screen dims a chip as everything else (projects/read-only.css)', () => {
     for (const rule of rules(css)) expect(rule.body, rule.selectors.join(', ')).not.toMatch(/opacity\s*:/)
-    expect(source('projects/read-only.css')).toMatch(/\[data-read-only\]\s*\{\s*opacity:\s*0\.5;/)
+    expect(source('projects/read-only.css')).toMatch(/\[data-read-only=''\]\s*\{\s*opacity:\s*0\.5;/)
   })
 
   it('the chip rules live in chip.css only: primitives.css no longer styles .w-chip', () => {

@@ -382,8 +382,18 @@ describe('the popover', () => {
     select('m1#0', 'the lint step')
     fireEvent.click(await screen.findByTestId('quote-button'))
     const popover = await screen.findByTestId('quote-popover')
-    fireEvent.paste(within(popover).getByTestId('quote-popover-text'), { clipboardData: { files: [new File(['x'], 'pasted.png', { type: 'image/png' })] } })
+    fireEvent.paste(within(popover).getByTestId('quote-popover-text'), { clipboardData: { files: [new File(['x'], 'pasted.png', { type: 'image/png' })], getData: () => '' } })
     await waitFor(() => expect(within(popover).getAllByTestId('quote-popover-image')).toHaveLength(1))
+  })
+
+  it('leaves the text of copied cells to the field, though a picture of them is beside it (worfy-polish ticket 432)', async () => {
+    render(<Harness />)
+    select('m1#0', 'the lint step')
+    fireEvent.click(await screen.findByTestId('quote-button'))
+    const field = within(await screen.findByTestId('quote-popover')).getByTestId('quote-popover-text')
+    const cells = { files: [new File(['x'], 'image.png', { type: 'image/png' })], getData: (type: string) => (type === 'text/plain' ? 'North\t120\n' : '') }
+    expect(fireEvent.paste(field, { clipboardData: cells })).toBe(true)
+    expect(attached).toEqual([])
   })
 })
 

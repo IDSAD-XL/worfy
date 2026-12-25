@@ -533,7 +533,8 @@ which checks the mark and the level and runs the same handler a window would, wi
 is how `src/main/link/caller.ts` tells a remote call from a window. The answer comes back, is parsed with this side's
 schema, and reaches the window. M's broadcasts reach its `project` client as event frames and arrive as
 `linked.event`. Windows subscribed to one root on M are counted in `src/main/ipc/linked.ts`, because M sees one client
-for all of them: the close goes to M only when the last window lets go.
+for all of them: the close goes to M only when the last window lets go. A window that closes or loads another page lets go
+of everything it subscribed to there with a call that has a closing one, such as Results, Runs, the Work track, an Epic overview and the Ticket paths.
 
 **Tests.**
 

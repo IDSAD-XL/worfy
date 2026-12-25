@@ -1,6 +1,6 @@
 # Auto-approval
 
-> Перевод [английской версии](../auto-approval.md), commit `same-pr`.
+> Перевод [английской версии](../auto-approval.md), commit `d0946a82`.
 
 Как worfy отвечает на запрос разрешения от агента run-а [Autopilot](autopilot.md): режимы Off, Shadow и On, approval
 policy, запрос, который ждёт владельца в park, и где смотреть решения. Если термины незнакомы, начните с
@@ -39,8 +39,10 @@ Approval policy оценивает каждый запрос в заданном
   Запрос ждёт на Session Orchestrator-а не дольше 60 минут, как описано в разделе [Во время run-а](#во-время-run-а).
 - **hard deny**: отказ в любом mode, его не снимает никакой ответ. Секреты и настройки домашней папки (`~/.claude`,
   `~/.codex`, `~/.ssh`, `~/.gnupg`, `~/.config/gh`, `~/.gitconfig`, `~/.config/git`, `~/.npmrc`, файлы shell rc,
-  `~/Library`), `%APPDATA%` и папка данных worfy (кроме временной папки run-а) — на запись, удаление и чтение; запись в
-  Harness home, в папки других живых Session и в другие worktree; программы, которые меняют настройки системы или
+  `~/Library`), папки [Vendor accounts](vendors.md) и папки Claude Code и Codex, с которыми работает Session
+  (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`), где открыты те же `projects/*/memory` и `plans`, что и в `~/.claude`, а также
+  `%APPDATA%` и папка данных worfy (кроме временной папки run-а) — на запись, удаление и чтение; запись в Harness home, в
+  папки других живых Session и в другие worktree; программы, которые меняют настройки системы или
   приложений (`sudo`, `launchctl`, `security`, `crontab`, `defaults write` и подобные); `chmod` и `chown` вне root-ов;
   force push, push с удалением, push в ветку по умолчанию или в ветку другого worktree, а также удаление, checkout и
   commit в такой ветке; запуск скачанного (`curl … | sh`); отправка наружу файла вне root-ов.
@@ -63,6 +65,10 @@ deny 1, would park 0`. Переключить Shadow на On может толь
   человек, уходит в park: он открывается на Session Orchestrator-а как permission card с rule и путями, с Allow и Deny,
   но без Always allow, так что один ответ покрывает один запрос. Во время собственного turn-а Orchestrator-а Session
   показывает, что ей нужно разрешение; запрос в park от background task-а оставляет Session в покое, если она idle.
+  Конец turn-а не кончает park фонового Subagent-а: запрос ждёт дальше свои 60 минут, в том числе во время следующих
+  turn-ов, если только сам Subagent не закончится раньше ([Sessions](sessions.md), «A request of a Subagent in the
+  background»). Остановку зависшего turn-а (`turn-hung`, [Autopilot faults](autopilot-faults.md)) он не задерживает, и
+  эта остановка кончает park.
   Уходит notification «Parked: `<tool>` in `<folder name>`», остальные Subagent-ы продолжают работу. Ответ владельца —
   это ответ агенту. Без ответа за 60 минут, или когда run останавливается, запрос получает отказ с hint-ом. Пока run
   останавливается, запрос не уходит в park, а сразу получает отказ. Запрос в park не даёт считать его background task
@@ -79,8 +85,9 @@ deny 1, would park 0`. Переключить Shadow на On может толь
   если был hard deny, и обе, сначала On, если mode переключили во время run-а. Конец park второй раз не считается. Run
   без решений строки не получает. Run history перечисляет решения
   ([Flight Recorder](flight-recorder.md#блок-auto-approval)).
-  На Orchestrator-е Codex запрос — это approval Codex-а для команды или изменения файла, а ответ — `accept` или
-  `decline`: в ответе Codex-а нет текста, поэтому hint rule доходит только до journal. Команда оценивается в папке,
+  На Orchestrator-е Codex запрос — это approval Codex-а для команды, изменения файла или вызова MCP tool, а ответ —
+  `accept` или `decline`: в ответе Codex-а нет текста, поэтому hint rule доходит только до journal. Команда оценивается в
+  папке,
   которую Codex для неё назвал. Codex оборачивает каждую команду в login shell (`/bin/zsh -lc '<script>'`). Обёртка из
   `zsh`, `bash` или `sh` — по имени или из `/bin`, `/usr/bin`, `/usr/local/bin` или `/opt/homebrew/bin` — с `-lc` или
   `-c` и одним словом скрипта в кавычках, после которого ничего нет (в одинарных кавычках или в двойных, где каждый `$` и
@@ -101,7 +108,14 @@ deny 1, would park 0`. Переключить Shadow на On может толь
   Accept, Decline и «Decline and stop the turn»; card показывает и причину Codex-а, а для доступа к сети — host.
   Изменение файла с `grantRoot` в park не предлагает Accept: Codex принял бы его как запись в эту папку до конца Session,
   а агент может спросить снова о каждом файле. Выбор владельца — ответ Codex-у, park без выбора заканчивается
-  `decline`. Запрос, который Codex отозвал или который Interrupt отменил, пока его оценивают, на Codex не получает строки
+  `decline`. На запрос Codex-а одобрить вызов MCP tool ([Vendors](vendors.md)) worfy отвечает так же: в Off и Shadow —
+  `decline`; в On запрос уходит в park с rule `unknown-tool`, потому что policy не знает ни одного MCP tool, на Claude
+  Code тоже, с Accept и Decline. В scheduled run вызов tool-а Integration, о котором спрашивает Codex, вместо этого
+  сразу получает отказ с rule `scheduled-write`. Сейчас Codex не спрашивает: у run-а без человека Full access, где Codex
+  делает вызов без запроса, поэтому этот отказ не закрывает run-у ни одну Integration. Её закрывает переключатель
+  «Available to Autopilot»: Session без человека не получает Integration, у которой он выключен. Journal называет tool и
+  никогда — его аргументы. Запрос, который Codex отозвал или который Interrupt отменил, пока его оценивают, на Codex не
+  получает строки
   journal и не уходит в park; на Claude Code строку получает каждый оценённый запрос. Unattended Codex работает в Full
   access, поэтому пока ни о чём не спрашивает. Каждый запрос оценивается в окружении, с которым стартовал процесс
   агента: во всём окружении его shell. Поэтому `CDPATH`, `BASH_ENV`, `ZDOTDIR`, `ENV`, `IFS` или переменная `GIT_` в нём
@@ -175,8 +189,9 @@ Policy видит только те запросы, которые агент з
 | `test/unit/auto-approve-run.test.ts` | Policy run-а: его git-окружение и что он читает из репозитория, контекст каждого запроса, команда и цели в том виде, в каком их хранит journal, driver Claude по mode, и ни одной записи в Project. |
 | `test/unit/auto-approve-park.test.ts` | Park: ожидание на gate, предел 60 минут, остановка run-а (в том числе пока запрос идёт к gate), notification. |
 | `test/unit/auto-approve-summary.test.ts` | Решения run-а в его journal, их счётчики для Run history и строка в чате Orchestrator-а в конце run-а. |
+| `test/contract/permissions-background.test.ts` | Запрос фонового Subagent-а в park после конца turn-а: ответ владельца, 60 минут, Force stop и graceful stop. |
 | `test/contract/auto-approve-claude.test.ts` | Auto-approval unattended Session Claude Code: Off без изменений байт в байт, Shadow, On, переключение во время run-а, окружение run-а, policy, которая не стартует или бросает исключение, запрос background task-а в park, Stop во время park. |
-| `test/contract/auto-approve-codex.test.ts` | То же на Codex поверх fake app-server: Off, Shadow, On, переменные, закреплённые в shell Codex-а, и `include_only` владельца, который может их отбросить, обёртка login shell, запрос, закрытый во время оценки, park и его концы, изменение файла с `grantRoot`. |
+| `test/contract/auto-approve-codex.test.ts` | То же на Codex поверх fake app-server: Off, Shadow, On, переменные, закреплённые в shell Codex-а, и `include_only` владельца, который может их отбросить, обёртка login shell, запрос, закрытый во время оценки, park и его концы, изменение файла с `grantRoot`; вызов MCP tool в каждом mode и в scheduled run. |
 | `test/contract/auto-approve-setting.test.ts` | Mode в `app-settings.json`: по Project-ам, мусор читается как Off, запись только через свой канал, правка, сделанная вне worfy, Linked machine, debugging port и inspector. |
 | `test/contract/guard-policy-parity.test.ts` | Защищённые области и rule id guard-а Harness равны областям и id policy на Linux, macOS и Windows, а таблица команд получает от обоих одно и то же hard-решение. |
 | `harness/hooks/tests/guard-areas.test.sh` | Защищённые области guard-а в каждом permission mode: отказы, вопрос в ручной Session, что остаётся открытым. |

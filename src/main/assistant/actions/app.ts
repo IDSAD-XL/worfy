@@ -69,6 +69,8 @@ export function startClosedList(options: { escalate?: (itemId: string) => void; 
     limits: (sessionId) => sessionLimits(sessionId).snapshot(),
     now: appNow,
   })
+  // The proposal to continue a Session names what refused its turn by the same wait as the message sent.
+  appDuties().useWaits((sessionId) => waits.wait(sessionId))
   const list = new ClosedList({
     now: appNow,
     shown,
@@ -99,6 +101,7 @@ export function startClosedList(options: { escalate?: (itemId: string) => void; 
   return () => {
     loop.stop()
     waits.stop()
+    appDuties().useWaits(null)
     running = null
   }
 }

@@ -98,6 +98,7 @@ import { cutMasked, endMasked } from './agent/session/masking'
 import { createFocusCheck, foregroundPid } from './foreground'
 import { emit } from './ipc/index'
 import { workflowHub } from './ipc/workflow'
+import { localProjectIn } from './link/caller'
 import { pendingOpens, type PendingOpens } from './notify-pending'
 import { projectStore } from './projects/store'
 import { quietWindows, type QuietWindows } from './quiet-windows'
@@ -462,13 +463,17 @@ export class Notifier {
     this.cwds.delete(from)
   }
 
-  /** A note this Machine decided on: shown here by its own rules, and sent to the Linked machines whatever they are. */
+  /**
+   * A note this Machine decided on: shown here by its own rules, and sent to the Linked machines whatever they are.
+   * One of a Project local to this Machine (the Demo project) stays here: for them that Project does not exist, as
+   * for its events (src/main/link/ipc-adapter.ts).
+   */
   private notify(note: SaidNote): void {
     const { title, body, cwd, review, ...rest } = note
     const here = (text: NoteText): string => (typeof text === 'string' ? text : text((quoted) => quoted))
     this.display.show({ title: here(title), body: clip(here(body)), ...rest, ...(review === undefined ? {} : { review }) })
     const { link } = this
-    if (link === undefined) return
+    if (link === undefined || localProjectIn('note', { sessionId: rest.sessionId, cwd, root: rest.projectRoot }) !== null) return
     const owner: TextOwner = { id: rest.sessionId, cwd }
     const there = (text: NoteText): string => (typeof text === 'string' ? text : textForLinked(link.sessions, owner, text))
     link.send(() => ({ title: there(title), body: clip(there(body), cutMasked), ...rest }))
@@ -567,6 +572,8 @@ export class TicketNotes {
     const project = this.projects().find((each) => each.path === note.projectRoot)
     if (project?.id === undefined) return true
     const { id, name } = project
+    // A Project local to this Machine does not exist for a Linked machine, as in Notifier.notify.
+    if (localProjectIn('ticket-note', { projectId: id }) !== null) return true
     // Without its match key the note does not go to the Linked machines: a guessed key could make a
     // Machine with the same repository show it twice, or one with another drop it. Missing it is the
     // loss of a Machine that is not connected (ADR-0079); the Ticket's next wait reads the key again.
@@ -746,7 +753,8 @@ function prInboxEvents(snapshot: PrInboxSnapshot): { row: PrInboxRow; kind: PrIn
  * read holds it. What the first read of a Project without an error holds is not new; neither is an event seen while a window had
  * focus or while `prInboxNotify` was off: it never comes later. A snapshot not read yet changes nothing; one of a
  * reader that is off (the reader tells of it when it goes off) forgets the Project, so a reader on again starts
- * from its next read.
+ * from its next read. A Project removed from the list is forgotten too (`keep`): nobody reads it, so what it saw last
+ * would hold back the notes of another Project of its repository for good.
  */
 export class PrInboxNotices {
   /** The keys of the events of each Project's last read, by Project id. */
@@ -757,6 +765,11 @@ export class PrInboxNotices {
     /** `prInboxNotify` of the app settings; on by default. */
     private readonly enabled: () => boolean = () => true,
   ) {}
+
+  /** Forgets every Project that is not in `listed`, worfy's list. */
+  keep(listed: readonly { id: string }[]): void {
+    for (const id of this.seen.keys()) if (!listed.some((project) => project.id === id)) this.seen.delete(id)
+  }
 
   read(project: { id: string; name: string }, snapshot: PrInboxSnapshot): void {
     if (!snapshot.enabled) {
@@ -804,7 +817,9 @@ export function installPrInboxNotifications(
 ): () => void {
   const notices = new PrInboxNotices(deps, enabled)
   return source.onChange((projectId) => {
-    const project = projects().find((each) => each.id === projectId)
+    const listed = projects()
+    notices.keep(listed)
+    const project = listed.find((each) => each.id === projectId)
     if (project === undefined) return
     try {
       notices.read(project, source.snapshot(projectId))

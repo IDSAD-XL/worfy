@@ -3,6 +3,7 @@ import { machineLabel } from '../../shared/cards/bridge'
 import { attachmentImageUrl } from '../../shared/images'
 import { SHORTCUTS } from '../../shared/shortcuts'
 import { windowMachine } from '../ipc'
+import { pastedImages } from '../session/attach-files'
 import { linesLabel, type CodeComment, type CommentImage } from '../session/quote-comments'
 import { imageDataOf } from '../session/quote-store'
 import { matches as matchesShortcut } from '../shortcuts/match'
@@ -105,7 +106,7 @@ export function LineCommentPopover({
   }
   const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
     if (onFiles === undefined) return
-    const images = [...event.clipboardData.files].filter((file) => file.type.startsWith('image/'))
+    const images = pastedImages(event.clipboardData)
     if (images.length === 0) return
     event.preventDefault()
     onFiles(images)

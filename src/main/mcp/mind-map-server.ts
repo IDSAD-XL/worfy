@@ -233,8 +233,8 @@ export interface MindMapContext {
   productFolder: string | null
   /** The uuid of the chat message call `name` with `args` came in, when known; taken once. */
   messageOf?: (name: MindMapToolName, args: unknown) => string | null
-  /** The save signal (src/main/product/save-signal.ts): what product_save answers. */
-  save: () => Promise<string>
+  /** The save signal (src/main/product/save-signal.ts): what product_save answers; `again` sends the same changes once more. */
+  save: (again: boolean) => Promise<string>
   writer?: MindMapWriter
   /** A new node id; a short random one by default. */
   newId?: () => string
@@ -383,7 +383,7 @@ function handlers(context: MindMapContext): Handlers {
         return { map: { ...map, nodes: map.nodes.filter((each) => each.id !== node.id) }, answer: { removed: node.id } }
       }),
 
-    product_save: () => context.save(),
+    product_save: ({ again }) => context.save(again === true),
   }
 }
 
@@ -502,7 +502,7 @@ export interface MindMapDeps {
   /** The repository root of a folder outside every Project root (a linked worktree elsewhere). */
   repositoryRoot?: (folder: string) => Promise<string | null>
   /** The save signal's answer for Project `projectId`; the app's save signal by default. */
-  save?: (projectId: string) => Promise<string>
+  save?: (projectId: string, again: boolean) => Promise<string>
   /** The root of the documents of the Project at `path` (docsRoot of src/main/ipc/docs.ts) by default. */
   documentsRoot?: (path: string) => Promise<string>
   /** The path rules, links and file calls of the topics; replaced in tests. */
@@ -525,7 +525,7 @@ export async function mindMapForSession(request: MindMapRequest, deps: MindMapDe
   }
   if (project === undefined) return null
   const projectId = project.id
-  const save = deps.save ?? (async (id: string) => saveAnswer(await appSaveSignal().signal(id)))
+  const save = deps.save ?? (async (id: string, again: boolean) => saveAnswer(await appSaveSignal().signal(id, { again })))
   const messages = new CallMessages()
   // The same root the screen reads the topics from (product.topic): the Workflow folder in Silent mode.
   const root = await (deps.documentsRoot ?? appDocumentsRoot)(project.path).catch((error: unknown) => {
@@ -539,7 +539,7 @@ export async function mindMapForSession(request: MindMapRequest, deps: MindMapDe
       ...(deps.files === undefined ? {} : { files: deps.files }),
       ...(deps.writer === undefined ? {} : { writer: deps.writer }),
       messageOf: (name, args) => messages.take(name, args),
-      save: () => save(projectId),
+      save: (again) => save(projectId, again),
     }),
   )
   return {

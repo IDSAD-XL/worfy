@@ -8,6 +8,7 @@ import { MenuItem as KitMenuItem, MenuSeparator } from '../theme/kit/Menu'
 import { Popover as KitPopover, type AnchorBox, type DismissReason } from '../theme/kit/Popover'
 import { PreviewCard } from '../theme/kit/PreviewCard'
 import { matches as matchesShortcut } from '../shortcuts/match'
+import { pastedImages } from './attach-files'
 import { clockOf, squash, type CommentImage, type QuoteComment, type SentQuote } from './quote-comments'
 import { imageDataOf } from './quote-store'
 import './quote-comments.css'
@@ -318,7 +319,7 @@ export function CommentPopover({
     }
   }
   const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
-    const images = [...event.clipboardData.files].filter((file) => file.type.startsWith('image/'))
+    const images = pastedImages(event.clipboardData)
     if (images.length === 0) return
     event.preventDefault()
     onFiles(images)

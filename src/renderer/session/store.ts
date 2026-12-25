@@ -65,6 +65,7 @@ import { withoutModelLine } from '../../shared/masking/model-line'
 import { AGENT_TOOLS, WORKFLOW_TOOL } from '../../shared/transcript/subagents'
 import type { CacheLifetime } from '../../shared/usage/cache-loss'
 import { invoke, subscribe } from '../ipc'
+import { dropPicks } from '../project-panel/ask-drafts'
 import { quietMinutes } from './format'
 import { draftMaskingRenamed } from './drafts'
 import { isTemporaryId, quotesRenamed } from './quote-store'
@@ -482,6 +483,8 @@ function sameConversationGuess(from: string): boolean {
 export function acceptAgentEvent({ sessionId, event: received }: AgentEventEnvelope): void {
   // A live event carries no time of its own: the row shows when it arrived (ticket 14).
   const event: AgentEvent = received.at === undefined ? { ...received, at: Date.now() } : received
+  // What was picked in a question and not sent goes with it (worfy-polish ticket 428).
+  if (event.type === 'question_resolved') dropPicks(event.requestId)
   if (event.type === 'renamed') {
     // The Session view's «Hide tools» choice goes with the Session to its new id (worfy-ui ticket 25).
     toolsHiddenRenamed(event.from, sessionId)

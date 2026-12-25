@@ -4,13 +4,14 @@
 // the worker thread or, where that cannot start, in this one: Work track shows the Sessions of the new folder, the
 // ledger counts their responses, and a Run whose Wave went to one of them has its transcript. What the index has read
 // is not read again.
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { projectDirName } from '../../src/main/claude-home/project-dir'
 import { readNewLines } from '../../src/main/claude-home/tail'
 import type { LedgerQuestion, LedgerRun } from '../../src/main/usage/ledger-view'
+import { RunReads } from '../../src/main/usage/run-reads'
 import { SessionChanges, type TranscriptChange } from '../../src/main/usage/transcript-index/changes'
 import type { TranscriptIndexPort } from '../../src/main/usage/transcript-index/client'
 import { TranscriptIndex } from '../../src/main/usage/transcript-index/index'
@@ -236,7 +237,7 @@ describe('the index takes another list of folders', () => {
     index.close()
   })
 
-  it('a finished Run is read again only when a Wave of it had no transcript, and its Session is read from the new folder', async () => {
+  it('a finished Run is read again when a Wave of it had no transcript, and not when the new folder has nothing of it', async () => {
     const index = new SavedIndex({ homes: [first], folder: join(first, '..', 'usage-index') })
     const answers = answersOf(index)
     const whole = async (session: string) => (await answers.ledgerSessions(runQuestion(session))).map((each) => each.session)
@@ -248,6 +249,34 @@ describe('the index takes another list of folders', () => {
     expect(await whole(OLD)).toEqual([OLD])
     expect(await whole(NEW)).toEqual([NEW])
     index.close()
+  })
+
+  it('a finished Run is read again when the new folder has a newer copy of its Session (ADR-0124, point 3)', async () => {
+    let homes = [first]
+    const reads = new RunReads({ env: {}, homes: () => homes })
+    // The Session the Wave names, and one found by the prompt of a Wave that names none.
+    const named = runQuestion(OLD).runs[0]!.source!
+    const byPrompt = { ...named, file: 'journal-of-a-prompt', run: { ...named.run, waves: named.run.waves.map(({ session: _, ...wave }) => ({ ...wave, text: 'Go' })) } }
+    const responses = async () => [(await reads.read(named, 'linux')).usage.length, (await reads.read(byPrompt, 'linux')).usage.length]
+    expect(await responses()).toEqual([1, 1])
+    // The folder was copied, and the Session went on in the copy within the Run.
+    const copy = transcript(second, ROOT, OLD)
+    const usage = { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
+    const more = { type: 'assistant', cwd: ROOT, sessionId: OLD, isSidechain: false, timestamp: '2026-03-04T09:20:00.000Z', message: { id: 'msg-more', model: 'claude-opus-5-5', role: 'assistant', content: [], usage } }
+    appendFileSync(copy, `${JSON.stringify(more)}\n`)
+    utimesSync(copy, new Date('2040-01-01T00:00:00.000Z'), new Date('2040-01-01T00:00:00.000Z'))
+    homes = [first, second]
+    expect(await responses()).toEqual([2, 2])
+  })
+
+  it('a finished Run whose Wave names no Session is read again for one the new folder has', async () => {
+    let homes = [join(first, '..', 'claude-empty')]
+    const reads = new RunReads({ env: {}, homes: () => homes })
+    const { run, ...source } = runQuestion(NEW).runs[0]!.source!
+    const byPrompt = { ...source, run: { ...run, waves: run.waves.map(({ session: _, ...wave }) => ({ ...wave, text: 'Go' })) } }
+    expect((await reads.read(byPrompt, 'linux')).lost).not.toEqual([])
+    homes = [...homes, second]
+    expect(await reads.read(byPrompt, 'linux')).toMatchObject({ lost: [], usage: [{ session: NEW }] })
   })
 
   it('the files of a Subagent in the new folder are known by its events, as those of the first', async () => {

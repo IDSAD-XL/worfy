@@ -258,6 +258,17 @@ describe('the shell of the Terminals in Project settings', () => {
     expect(screen.getByLabelText('Terminal shell')).toBeTruthy()
   })
 
+  it('Enter in a template field saves, but not the one that ends an input method’s composition (worfy-polish ticket 432)', async () => {
+    main.answers['terminal.shells'] = { ok: true, value: [] }
+    await open()
+    const field = screen.getAllByRole('textbox')[0]!
+    const enter = (isComposing: boolean) => act(async () => void fireEvent.keyDown(field, { key: 'Enter', isComposing }))
+    await enter(true)
+    expect(saved()).toBeUndefined()
+    await enter(false)
+    expect(saved()).toEqual({ id: PROJECT.id, settings: { actionTemplates: TEMPLATES } })
+  })
+
   it('on a Linked machine that shares the Project read-only, shows the settings with the reason and saves nothing (worfy-link ticket 25)', async () => {
     main.readOnly = { 'mini-machine': 'Mini gives this Machine read-only access' }
     main.answers['terminal.shells'] = { ok: true, value: [] }

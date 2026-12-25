@@ -53,14 +53,16 @@ const EMPTY_SEARCHES = 3
 export interface PushedTranscript {
   /**
    * Where it is, found by `find` and kept while the file is there: an answer is read again at every change of it. A fresh
-   * read finds it anew, and has the transcript index look at its files anew.
+   * read finds it anew, and has the transcript index look at its files anew. So does a read of a Machine with `several`
+   * Claude Code folders when the file kept was not written since its last look: the change may be of a copy of it in
+   * another folder, which is the newest then (ADR-0124, point 3).
    */
   path(root: RegistryRoot, fresh: boolean): Promise<string | null>
   /** Its safety tick, by when it was last written. */
   safetyMs(): number
 }
 
-export function pushedTranscript(find: (root: RegistryRoot) => Promise<string | null>): PushedTranscript {
+export function pushedTranscript(find: (root: RegistryRoot) => Promise<string | null>, several: () => Promise<boolean>): PushedTranscript {
   let known: string | null = null
   /** When it was last written, by its last look; null — there is none. */
   let writtenAt: number | null = null
@@ -68,8 +70,9 @@ export function pushedTranscript(find: (root: RegistryRoot) => Promise<string | 
   let empty = 0
   return {
     async path(root, fresh) {
+      const before = writtenAt
       if (known !== null) writtenAt = await fileTime(known)
-      if (fresh || writtenAt === null) {
+      if (fresh || writtenAt === null || (writtenAt === before && (await several()))) {
         known = await find(root)
         writtenAt = known === null ? null : await fileTime(known)
       }

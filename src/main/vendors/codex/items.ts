@@ -6,7 +6,11 @@
 //
 // - `item/agentMessage/delta` → `delta` (text); `item/reasoning/summaryTextDelta` → `delta` (thinking);
 // - a completed `agentMessage` → `text`, and so a completed `exitedReviewMode` (the review of `/review`,
-//   ticket 22): each is the turn's answer; a completed `reasoning` with a summary → `thinking`;
+//   ticket 22): each is the turn's answer; a completed `reasoning` with a summary → `thinking`. Codex gives the review
+//   again as an `agentMessage` right after (codex-messages/review.jsonl:31,33): the same text is shown once;
+// - `/review` runs a turn inside its own: `turn/started` names the inner one, with the review's as its `rootTurnId`,
+//   while the answer to `review/start`, the items and `turn/completed` name the review's (review.jsonl:1,9,35). worfy
+//   knows the review by its own turn alone (turnOf);
 // - `commandExecution`, `fileChange`, `mcpToolCall` and `collabAgentToolCall` (a call about the turn's
 //   Subagents: spawn, wait, send…; worfy-retry ticket 08) → `tool_use` when they start and `tool_result`
 //   when they complete (a tool that completes without having started gets both then);
@@ -240,6 +244,16 @@ export class CodexItems {
   private readonly usages = new Map<string, Usage>()
   /** Turns whose `result` was already given (by an `error`): their `turn/completed` gives none. */
   private readonly ended = new Set<string>()
+  /** The turn of the `/review` that runs, until its `result`; null between reviews (reviewStarted). */
+  private review: string | null = null
+  /** The turns of the reviews so far: the inner turn of one that is over may still start late. */
+  private readonly reviews = new Set<string>()
+  /** The turn that started last with a root other than itself: it may be the inner one of a review not known yet. */
+  private lastRooted: { id: string; root: string } | null = null
+  /** The text of that review once Codex gave it: the agent message that repeats it is not shown again. */
+  private reviewText: string | null = null
+  /** The turns Codex ran inside a review, each with the review's own turn. */
+  private readonly innerTurns = new Map<string, string>()
   /** The turn the last `result` ended. */
   private endedLast: string | null = null
   /** The hook runs shown as running (Stop), by their id: their end closes the row. */
@@ -254,6 +268,33 @@ export class CodexItems {
   /** The turn the latest `result` ended, whichever notification gave it; null before any. */
   get lastEnded(): string | null {
     return this.endedLast
+  }
+
+  /** The turn a request names for the turn `id` of a notification: the review's for the turn Codex runs inside a review, else `id`. */
+  turnOf(id: string): string {
+    return this.innerTurns.get(id) ?? id
+  }
+
+  /**
+   * The turn `id` is a review: the answer to `review/start` names it, and so does its `enteredReviewMode` item, whichever
+   * comes first. A turn inside it that started before either is its inner turn too.
+   */
+  reviewStarted(id: string): void {
+    this.reviews.add(id)
+    if (this.lastRooted?.root === id) this.innerTurns.set(this.lastRooted.id, id)
+    if (id === this.review || id === this.endedLast) return
+    this.review = id
+    this.reviewText = null
+  }
+
+  /**
+   * Whether `turn`, which starts, was to run inside a review that is over: an Interrupt right after `/review` completes the
+   * review before its inner turn starts, and nothing completes that one. It is kept as the review's.
+   */
+  lateInner({ id, rootTurnId }: Turn): boolean {
+    if (typeof rootTurnId !== 'string' || rootTurnId === id || rootTurnId === this.review || !this.reviews.has(rootTurnId)) return false
+    this.innerTurns.set(id, rootTurnId)
+    return true
   }
 
   /** The item `id` while it runs. */
@@ -323,9 +364,15 @@ export class CodexItems {
     this.endCalls(notification)
     if (notification.method === 'item/started' || notification.method === 'item/completed') this.rememberModel(notification.params.item)
     switch (notification.method) {
-      case 'turn/started':
-        this.startedTurns.add(notification.params.turn.id)
+      case 'turn/started': {
+        const { id, rootTurnId } = notification.params.turn
+        this.startedTurns.add(id)
+        if (typeof rootTurnId === 'string' && rootTurnId !== id) {
+          this.lastRooted = { id, root: rootTurnId }
+          if (rootTurnId === this.review) this.innerTurns.set(id, rootTurnId)
+        }
         return [this.init()]
+      }
       case 'turn/completed':
         return this.completed(notification.params.turn)
       case 'error':
@@ -419,6 +466,7 @@ export class CodexItems {
 
   /** A tool's start is its `tool_use`; any other item says what it is when it completes. */
   private itemStarted({ item, threadId, turnId }: ItemStartedNotification): AgentEvent[] {
+    if (item.type === 'enteredReviewMode') this.reviewStarted(turnId)
     const use = toolUse(item)
     if (use === null) return []
     this.started.set(item.id, { item, threadId, turnId })
@@ -430,10 +478,12 @@ export class CodexItems {
     switch (item.type) {
       case 'agentMessage':
         this.answers.set(turnId, item.text)
+        if (turnId === this.review && item.text === this.reviewText) return []
         return [{ type: 'text', text: item.text, messageId: item.id, parentToolUseId: null, synthetic: false }]
       case 'exitedReviewMode':
         // The review of `/review` (review/start): Codex gives its findings in this item, not in an agent message.
         this.answers.set(turnId, item.review)
+        if (turnId === this.review) this.reviewText = item.review
         return [{ type: 'text', text: item.review, messageId: item.id, parentToolUseId: null, synthetic: false }]
       case 'reasoning': {
         const summary = (item.summary ?? []).filter((part) => part.trim() !== '').join('\n\n')
@@ -458,27 +508,38 @@ export class CodexItems {
   private error(params: ErrorNotification): AgentEvent[] {
     const message = textOf(params.error) ?? 'Codex reported an error.'
     if (params.willRetry) return [{ type: 'notice', kind: 'notification', text: boundedText(`Codex: ${message} It tries again.`) }]
-    if (this.ended.has(params.turnId)) return []
-    this.ended.add(params.turnId)
-    return [this.result(params.turnId, { subtype: 'error', error: message, terminalReason: errorKind(params.error) ?? 'error', interrupted: false, durationMs: 0 })]
+    const turn = this.turnOf(params.turnId)
+    if (this.ended.has(turn) || this.reviewOver(params.turnId)) return []
+    this.ended.add(turn)
+    return [this.result(turn, { subtype: 'error', error: message, terminalReason: errorKind(params.error) ?? 'error', interrupted: false, durationMs: 0 })]
+  }
+
+  /** Whether `id` is the inner turn of a review that already had its `result`: what comes late for it ends no other turn. */
+  private reviewOver(id: string): boolean {
+    return this.innerTurns.has(id) && this.innerTurns.get(id) !== this.review
   }
 
   private completed(turn: Turn): AgentEvent[] {
-    if (this.ended.delete(turn.id)) return []
+    const id = this.turnOf(turn.id)
+    if (this.reviewOver(turn.id)) return []
+    // The recorded Codex completes the review's own turn, never the inner one. Were the inner one to end first, the
+    // review is over with it, and the `turn/completed` of its own turn gives nothing more.
+    if (turn.id !== id) this.ended.add(id)
+    else if (this.ended.delete(id)) return []
     const durationMs = typeof turn.durationMs === 'number' ? turn.durationMs : 0
     switch (turn.status) {
       case 'completed':
-        return [this.result(turn.id, { subtype: 'success', error: null, terminalReason: 'completed', interrupted: false, durationMs })]
+        return [this.result(id, { subtype: 'success', error: null, terminalReason: 'completed', interrupted: false, durationMs })]
       case 'interrupted':
-        return [this.result(turn.id, { subtype: 'interrupted', error: textOf(turn.error) ?? 'The turn was interrupted.', terminalReason: 'interrupted', interrupted: true, durationMs })]
+        return [this.result(id, { subtype: 'interrupted', error: textOf(turn.error) ?? 'The turn was interrupted.', terminalReason: 'interrupted', interrupted: true, durationMs })]
       case 'failed':
-        return [this.result(turn.id, { subtype: 'error', error: textOf(turn.error) ?? 'The turn failed.', terminalReason: errorKind(turn.error) ?? 'failed', interrupted: false, durationMs })]
+        return [this.result(id, { subtype: 'error', error: textOf(turn.error) ?? 'The turn failed.', terminalReason: errorKind(turn.error) ?? 'failed', interrupted: false, durationMs })]
       default: {
         // A status worfy does not know (`inProgress`, or one of a later Codex): the turn ended all the same.
         // Its error, when it has one, says how; without one the answer stands, as of a completed turn.
         const status = String(turn.status)
         const error = textOf(turn.error)
-        return [this.result(turn.id, { subtype: error === null ? 'success' : 'error', error, terminalReason: errorKind(turn.error) ?? status, interrupted: false, durationMs })]
+        return [this.result(id, { subtype: error === null ? 'success' : 'error', error, terminalReason: errorKind(turn.error) ?? status, interrupted: false, durationMs })]
       }
     }
   }
@@ -509,6 +570,7 @@ export class CodexItems {
     this.answers.delete(turnId)
     this.usages.delete(turnId)
     this.endedLast = turnId
+    if (turnId === this.review) this.review = null
     return {
       type: 'result',
       subtype: end.subtype,

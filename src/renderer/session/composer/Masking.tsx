@@ -163,9 +163,10 @@ export default function Shield({ text, masking }: ComposerItemProps) {
 /**
  * «Mask» for a selection of the field: the piece gets its placeholder in main, and stands as it wherever it is in the
  * field outside a placeholder, in the field's text when main answers. The press keeps the field's selection (no focus
- * move).
+ * move). `hold` holds Send from the press until the answer, else the message goes with the open value (worfy-polish
+ * ticket 432); it gives back what lets Send go.
  */
-export function MaskSelection({ text, start, end, masking, update, onError }: { text: string; start: number; end: number; masking: InputMasking; update: (change: (current: string) => string) => void; onError: (error: string | null) => void }) {
+export function MaskSelection({ text, start, end, masking, update, onError, hold }: { text: string; start: number; end: number; masking: InputMasking; update: (change: (current: string) => string) => void; onError: (error: string | null) => void; hold: () => () => void }) {
   const value = selectedPiece(text, start, end)
   if (!masking.ready || value === null) return null
   return (
@@ -175,16 +176,20 @@ export function MaskSelection({ text, start, end, masking, update, onError }: { 
       data-testid="masking-mask-selection"
       title="Mask the selected text: the model gets a placeholder in its place"
       onMouseDown={(event) => event.preventDefault()}
-      onClick={() =>
-        void masking.maskPiece(value).then((answer) => {
-          if ('error' in answer) {
-            onError(answer.error)
-            return
-          }
-          onError(null)
-          update((current) => maskEverywhere(current, value, answer.placeholder))
-        })
-      }
+      onClick={() => {
+        const release = hold()
+        void masking
+          .maskPiece(value)
+          .then((answer) => {
+            if ('error' in answer) {
+              onError(answer.error)
+              return
+            }
+            onError(null)
+            update((current) => maskEverywhere(current, value, answer.placeholder))
+          })
+          .finally(release)
+      }}
     >
       Mask
     </button>

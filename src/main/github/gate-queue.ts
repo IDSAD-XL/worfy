@@ -19,7 +19,7 @@
 //   GATE_QUEUE_MAX_INTERVAL_MS; the first success brings it back.
 import { z } from 'zod'
 import type { GateQueueGh, GateQueueView } from '../../shared/ipc/gate-queue'
-import { readGithubAccount, type ProfileEnv, type ProfileRunner } from '../workflow/profile'
+import { accountForGh, readGithubAccount, type ProfileEnv, type ProfileRunner } from '../workflow/profile'
 import { NO_GITHUB_HEALTH, type GithubHealth } from './github-health'
 import { accountAuth, type GhRunner } from './prs'
 
@@ -242,9 +242,11 @@ export class GateQueueReader {
       return state.last
     }
     // The Project's account, read once for both the token and rule 1. Its reason is the PR badges' to log.
-    const { account } = await readGithubAccount({ root, claudeHome: this.options.claudeHome, env: await this.options.env(), run: this.options.profile, log: () => undefined })
-    const auth = accountAuth({ account: () => Promise.resolve(account), run: this.options.run })
+    const read = await readGithubAccount({ root, claudeHome: this.options.claudeHome, env: await this.options.env(), run: this.options.profile, log: () => undefined })
     try {
+      // Not read: a failed read. Without the account no red report would count, and every labelled PR would wait again.
+      const account = accountForGh(read)
+      const auth = accountAuth({ account: () => Promise.resolve(account), run: this.options.run })
       const env = await auth(root)
       const stdout = await this.options.run(['pr', 'list', '--state', 'open', '--label', gate.label, '--limit', String(GATE_QUEUE_LIMIT), '--json', GATE_QUEUE_FIELDS], root, env)
       const prs = prListSchema.parse(JSON.parse(stdout))
