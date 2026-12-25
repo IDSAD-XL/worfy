@@ -5,9 +5,12 @@
 //   <changed paths, NUL-separated> | gate-resolve.mjs <repoPath> <profile> <key>
 //                                            -> one JSON object per line, one line per package:
 //                                               {"dir", "name", "scripts": [...],
-//                                                "fingerprint": [paths], "addedFrom": [dirs]}
+//                                                "fingerprint": [paths],
+//                                                "outside": [pathspecs], "addedFrom": [dirs]}
 //                                               (dir "." and name "" = the repository root;
-//                                                the root has no last two fields)
+//                                                the root has no last three fields)
+//                                               Exit code 5, the reason on stderr: the list of
+//                                               workspaces holds something this file cannot read.
 //                                               The scope also includes the workspaces that depend
 //                                               on the changed ones (transitively).
 //   GATE_ALL=1 ... gate-resolve.mjs <repoPath> <profile> <key>
@@ -113,51 +116,99 @@ const rootApplies = ALL || !rootIf || changed.some((f) => rootIf.test(f))
 const wsWanted = pick(rc.workspace)
 
 // --- where the workspaces live -----------------------------------------------
-// Entries are literal ("shared") or with a trailing star ("apps/*"). Nothing
-// more complex than a star at the end is parsed here — our repositories have
-// no such entries, and a full glob would drag a dependency into the hook.
-function workspaceGlobs() {
-    const yaml = path.join(repoPath, "pnpm-workspace.yaml")
-    if (fs.existsSync(yaml)) {
-        const out = []
-        let inList = false
-        for (const raw of fs.readFileSync(yaml, "utf8").split("\n")) {
-            if (/^packages:\s*$/.test(raw)) {
-                inList = true
-                continue
-            }
-            if (inList) {
-                const m = raw.match(/^\s+-\s*['"]?([^'"#\s]+)['"]?\s*$/)
-                if (m) out.push(m[1])
-                else if (/^\S/.test(raw)) inList = false
-            }
-        }
-        return out
-    }
-    const root = readPkg(path.join(repoPath, "package.json"))
-    const ws = root?.workspaces
-    return Array.isArray(ws) ? ws : ws?.packages || []
+// Entries are literal ("shared") or with a star as the last folder ("apps/*"); one that starts
+// with "!" takes folders away. Nothing more complex is read here: a full glob or a YAML parser would
+// drag a dependency into the hook. What cannot be read ends the run (code 5): a workspace dropped in
+// silence is a package whose scripts nobody runs under a green line.
+function notRead(file, what) {
+    process.stderr.write(`gate-resolve: the workspaces are not known, ${file} holds an entry the gate cannot read: ${what.trim()}\n`)
+    process.exit(5)
 }
 
+const PNPM_LIST = "pnpm-workspace.yaml"
+// A YAML string on one line, in double or single quotes or plain. The plain one ends before a comment
+// (a "#" after a space) and holds no ": "; `ends` are the characters that end it as well.
+const yamlString = (ends) =>
+    `(?:"([^"\\\\]*)"|'([^']*)'|([^\\s\\-?:,[\\]{}#&*!|>'"%@\`](?:[^\\s#:${ends}]|(?<=\\S)[#:](?=\\S)|[ \\t]+(?=[^\\s#]))*))`
+const YAML_ITEM = new RegExp(`^\\s*-[ \\t]+${yamlString("")}(?:[ \\t]+#.*|[ \\t]*)$`)
+// Spaces, line breaks and comments between the entries of a list in brackets. A comment goes to the end of its
+// line and no less: cut short, its tail would be read as an entry, and one with many "#" in many ways.
+const YAML_GAP = "(?:\\s|(?<=\\s)#[^\\n]*(?=\\n|$))*"
+
+// The "packages" list of pnpm-workspace.yaml: an entry per line, indented or not, or a list in
+// brackets; comments may stand anywhere. A file without this key (settings alone) has no workspaces.
+function pnpmPackages(text) {
+    const rows = text.replace(/^\uFEFF/, "").split(/\r?\n/)
+    const blank = (row) => /^\s*(#.*)?$/.test(row)
+    // The keys stand at the start of a line, unless the file is one value in braces or indented as a whole.
+    const first = rows.find((row) => !blank(row) && !/^(---|%)/.test(row))
+    if (first && /^[\s{]/.test(first)) notRead(PNPM_LIST, first)
+    const at = rows.findIndex((row) => /^(packages|"packages"|'packages')\s*:(\s|$)/.test(row))
+    if (at === -1) return []
+    const value = rows[at].slice(rows[at].indexOf(":") + 1)
+    const found = []
+    if (blank(value)) {
+        for (const row of rows.slice(at + 1)) {
+            if (blank(row)) continue
+            const item = YAML_ITEM.exec(row)
+            if (item) found.push(item[1] ?? item[2] ?? item[3])
+            else if (/^[^\s-]/.test(row)) break // the next key
+            else notRead(PNPM_LIST, row)
+        }
+        return found
+    }
+    const list = [value, ...rows.slice(at + 1)].join("\n")
+    const open = /\s*\[/y
+    const entry = new RegExp(`${YAML_GAP}${yamlString(",[\\]{}")}${YAML_GAP}(?:,|(?=\\]))`, "y")
+    const close = new RegExp(`${YAML_GAP}\\](?:[ \\t]+#.*|[ \\t]*)(?:\\n|$)`, "y")
+    if (!open.test(list)) notRead(PNPM_LIST, rows[at])
+    entry.lastIndex = close.lastIndex = open.lastIndex
+    for (let item; (item = entry.exec(list)); close.lastIndex = entry.lastIndex) found.push((item[1] ?? item[2] ?? item[3]).trim())
+    if (!close.test(list)) notRead(PNPM_LIST, rows[at])
+    return found
+}
+
+// [the file that lists the workspaces, its entries]
+function workspaceGlobs() {
+    const yaml = path.join(repoPath, PNPM_LIST)
+    if (fs.existsSync(yaml)) return [PNPM_LIST, pnpmPackages(fs.readFileSync(yaml, "utf8"))]
+    const root = readPkg(path.join(repoPath, "package.json"))
+    const ws = root?.workspaces
+    return ["package.json", Array.isArray(ws) ? ws : ws?.packages || []]
+}
+
+// The folders an entry with "!" takes away, "**" in it being any folders: "!**/test/**".
+const STARS = { "/**": "(?:/.*)?", "**/": "(?:.*/)?", "**": ".*", "*": "[^/]*" }
+const excludes = (glob) => new RegExp(`^${glob.replace(/[.+^$|\\]/g, "\\$&").replace(/\/\*\*$|\*\*\/|\*\*|\*/g, (stars) => STARS[stars])}$`)
+
 function workspaceDirs() {
-    const dirs = []
-    for (const g of workspaceGlobs()) {
-        if (g.endsWith("/*")) {
-            const parent = g.slice(0, -2)
-            let entries = []
-            try {
-                entries = fs.readdirSync(path.join(repoPath, parent), { withFileTypes: true })
-            } catch {}
-            for (const e of entries) {
-                if (!e.isDirectory()) continue
-                const d = `${parent}/${e.name}`
-                if (fs.existsSync(path.join(repoPath, d, "package.json"))) dirs.push(d)
-            }
-        } else if (fs.existsSync(path.join(repoPath, g, "package.json"))) {
-            dirs.push(g)
+    const dirs = new Set()
+    const without = []
+    const [file, globs] = workspaceGlobs()
+    const hasPackage = (d) => fs.existsSync(path.join(repoPath, d, "package.json"))
+    for (const entry of globs) {
+        // "./apps/*" and "apps/*/" are "apps/*": the changed paths carry neither
+        const g = entry.replace(/^(!?)(?:\.\/)+(?=.)/, "$1").replace(/(?<=.)\/+$/, "")
+        if (g.startsWith("!")) {
+            if (/[?{[(]/.test(g)) notRead(file, JSON.stringify(entry))
+            without.push(excludes(g.slice(1)))
+            continue
+        }
+        const star = /^(?:(.*)\/)?\*$/.exec(g)
+        const literal = star ? (star[1] ?? "") : g
+        if (!star && hasPackage(g)) dirs.add(g)
+        else if (/[*?{[(]/.test(literal)) notRead(file, JSON.stringify(entry))
+        if (!star) continue
+        let entries = []
+        try {
+            entries = fs.readdirSync(path.join(repoPath, literal), { withFileTypes: true })
+        } catch {}
+        for (const e of entries) {
+            const d = literal ? `${literal}/${e.name}` : e.name
+            if (e.isDirectory() && hasPackage(d)) dirs.add(d)
         }
     }
-    return dirs.sort((a, b) => b.length - a.length) // the longest path first
+    return [...dirs].filter((d) => !without.some((glob) => glob.test(d))).sort((a, b) => b.length - a.length) // the longest path first
 }
 
 const dirs = wsWanted.length ? workspaceDirs() : []
@@ -215,6 +266,13 @@ if (!ALL) {
     }
 }
 
+// The files that lie in no workspace, as git pathspecs: a script of a package may read them (a root
+// tsconfig, a lock file), so they count in its cache too. Documents and tickets do not: a script
+// that reads them is rare, and an edit of one would run every package again. A workspace outside the
+// repository ("../shared") is not named: git refuses such a path, and no package would be cached.
+const inside = dirs.filter((d) => d !== "." && !/^\.\.(?:[\\/]|$)/.test(path.normalize(d)))
+const outside = [".", ...inside.map((d) => `:(exclude,literal)${d}`), ":(exclude,icase)*.md", ":(exclude).scratch"]
+
 // --- output -------------------------------------------------------------------
 if (rootWanted.length && rootApplies) {
     const pkg = readPkg(path.join(repoPath, "package.json"))
@@ -234,7 +292,7 @@ for (const dir of [...hit].sort()) {
     // from as a dependent (empty if it changed itself).
     const fingerprint = [dir, ...[...closure(dir)].sort()]
     const from = addedFrom.get(dir) || []
-    if (scripts.length) console.log(JSON.stringify({ dir, name: String(pkg.name), scripts, fingerprint, addedFrom: from }))
+    if (scripts.length) console.log(JSON.stringify({ dir, name: String(pkg.name), scripts, fingerprint, outside, addedFrom: from }))
 }
 
 // The root scripts cover the whole repository, so a file that belongs to no workspace is a problem

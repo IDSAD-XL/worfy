@@ -69,7 +69,8 @@ Source: …
   and the time of the claim named and nothing written — two sessions would otherwise work on one ticket, the second
   claim silently replacing the first. The same `--branch` claims it again (a session resuming its own ticket);
   `--force` takes it over on purpose. The branch is read as `epic-status` reads it: the last `Branch:` line outside
-  code blocks, bold markers and backticks dropped. The check sees only the ticket file it writes: in Silent mode
+  code blocks, bold markers and backticks dropped. The claim writes that same line, and `Repo:` in the header only
+  (below): an example in a code block, or a `Repo:` line of a later section, is left as it is. The check sees only the ticket file it writes: in Silent mode
   (the Workflow folder) and in one shared checkout that is every session's copy, but in Full mode with a worktree
   per session each ticket branch has its own copy of the file, and a claim in another worktree is not seen.
 - `Who: <who does it>` — optional: `agent`, or `owner` for a ticket the owner does himself (an acceptance), the
