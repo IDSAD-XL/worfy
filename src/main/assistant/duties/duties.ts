@@ -12,7 +12,7 @@
 //   (still open IGNORED_AFTER_MS after it was first shown). Ignored proposals and dislikes in a row pause the duty after
 //   `pauseAfter` (DEFAULT_PAUSE_AFTER); a paused duty shows nothing until resume().
 import { randomUUID } from 'node:crypto'
-import { CONTINUE_SESSION_RATE_LIMITED_TEXT, CONTINUE_SESSION_TEXT, WAKE_ORCHESTRATOR_TEXT } from '../../../shared/assistant/actions'
+import { CONTINUE_SESSION_RATE_LIMITED_TEXT, CONTINUE_SESSION_TEXT, WAKE_ORCHESTRATOR_TEXT, type SessionLimitsWait } from '../../../shared/assistant/actions'
 import type { AttentionEvent, AttentionItem } from '../../../shared/assistant/attention'
 import {
   BUILTIN_DUTIES,
@@ -34,7 +34,6 @@ import {
   type ProjectRule,
   type ShownItem,
 } from '../../../shared/assistant/duties'
-import { isPassingRateLimit } from '../../../shared/autopilot/resume-at'
 import { ATTENTION_KEEP_DAYS } from '../core/attention-core'
 import { assistantMemorySchema, type AssistantMemory, type DutyState, type MemoryStore } from './memory'
 
@@ -93,8 +92,8 @@ function fixText(item: AttentionItem): string {
   return `The CI of the ${branch} branch of ${repo} is red since ${cause}. Find the check that fails and its cause, fix it on a new branch and open a PR.`
 }
 
-/** The text of an action on an item; null when the action does not fit the item. */
-function proposalText(action: DutyAction, item: AttentionItem): string | null {
+/** The text of an action on an item, `wait` being the Limits wait of the item's Session; null when the action does not fit the item. */
+function proposalText(action: DutyAction, item: AttentionItem, wait: SessionLimitsWait | null): string | null {
   switch (action) {
     case 'open':
       return `Open ${item.subject.label}`
@@ -102,8 +101,8 @@ function proposalText(action: DutyAction, item: AttentionItem): string | null {
     case 'wake-orchestrator':
       return item.subject.kind === 'session' ? WAKE_ORCHESTRATOR_TEXT : null
     case 'continue-session':
-      // The item of a turn that failed carries the text of its error (core/sources.ts): a passing 429 is told by it.
-      return item.subject.kind === 'session' ? (isPassingRateLimit(item.text) ? CONTINUE_SESSION_RATE_LIMITED_TEXT : CONTINUE_SESSION_TEXT) : null
+      // By the wait, as the message sent is (ClosedList); with no wait nothing is sent.
+      return item.subject.kind === 'session' ? (wait?.rateLimited === true ? CONTINUE_SESSION_RATE_LIMITED_TEXT : CONTINUE_SESSION_TEXT) : null
     case 'fix-session':
       return item.source === 'ci' ? fixText(item) : null
     case 'pr-follow':
@@ -117,7 +116,15 @@ export class Duties {
   private memory: AssistantMemory | undefined
   private readonly listeners = new Set<() => void>()
 
+  /** The Limits wait of a Session now; null while the closed list, which keeps the waits, is not running. */
+  private waitOf: ((sessionId: string) => SessionLimitsWait | null) | null = null
+
   constructor(private readonly options: DutiesOptions) {}
+
+  /** The closed list of actions gives its Limits waits as it starts and takes them back, with null, as it stops. */
+  useWaits(waitOf: ((sessionId: string) => SessionLimitsWait | null) | null): void {
+    this.waitOf = waitOf
+  }
 
   private load(): AssistantMemory {
     this.memory ??= this.options.store.read() ?? { duties: {}, rules: [], items: {} }
@@ -396,7 +403,7 @@ export class Duties {
     const modes = { ...definition.actions, ...this.load().duties[definition.id]?.modes }
     const proposals: DutyProposal[] = []
     for (const [action, mode] of Object.entries(modes) as [DutyAction, DutyActionMode][]) {
-      const text = proposalText(action, item)
+      const text = proposalText(action, item, this.waitOf?.(item.subject.id) ?? null)
       if (text !== null) proposals.push({ action, mode, text })
     }
     return proposals

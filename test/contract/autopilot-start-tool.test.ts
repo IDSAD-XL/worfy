@@ -723,9 +723,35 @@ describe("autopilot_start: the ask goes to a window of the Project's Machine, ne
     expect(hidden.calls).toEqual(['show'])
   })
 
-  it('no window at all: null', () => {
+  it.each(['crashed', 'loading'] as const)('a window whose page is %s is passed over while another one hears the ask, also a hidden one (worfy-polish ticket 425)', (state) => {
+    const dead = localWindow('dead')
+    dead.its.now = state
+    const alive = localWindow('alive')
+    app.windows = [dead, alive]
+    app.focused = dead
+    expect(confirm.dialogOwner()).toBe(alive)
+    app.focused = null
+    expect(confirm.dialogOwner()).toBe(alive)
+    expect(alive.calls).toEqual([])
+    const hidden = localWindow('hidden', { visible: false })
+    app.windows = [dead, hidden]
+    app.focused = dead
+    expect(confirm.dialogOwner()).toBe(hidden)
+    expect(hidden.calls).toEqual(['show'])
+    expect(dead.calls).toEqual([])
+  })
+
+  it('no window that hears the ask: null, and none is brought back', () => {
     app.windows = []
     expect(confirm.dialogOwner()).toBeNull()
+    const crashed = localWindow('crashed')
+    crashed.its.now = 'crashed'
+    const loading = localWindow('loading', { minimized: true })
+    loading.its.now = 'loading'
+    app.windows = [crashed, loading]
+    app.focused = crashed
+    expect(confirm.dialogOwner()).toBeNull()
+    expect([...crashed.calls, ...loading.calls]).toEqual([])
   })
 })
 
@@ -1056,6 +1082,20 @@ describe("autopilot_start: the app's wiring (appDeps().autopilotStart, appAutopi
     expect(result.isError).toBe(true)
     expect(textOf(result)).toBe(confirm.NO_WINDOW_MESSAGE)
     expect(w.startFromChat).not.toHaveBeenCalled()
+  })
+
+  it('the focused window has crashed and a second one is alive: the second gets the ask, and its answer counts (worfy-polish ticket 425)', async () => {
+    const { starter } = appWorld()
+    const crashed = localWindow('crashed')
+    crashed.its.now = 'crashed'
+    const second = localWindow('second')
+    app.windows = [crashed, second]
+    app.focused = crashed
+    const call = (await connect(NODE_SESSION, starter)).call('autopilot_start', { epic: EPIC, tickets: ['07'] })
+    await vi.waitFor(() => expect(asksOf(second)).toHaveLength(1))
+    expect(asksOf(crashed)).toEqual([])
+    await answerFrom(second, asksOf(second)[0]!.id, 'fastest')
+    expect(textOf(await call)).toBe(`Autopilot started Ticket 07 of Epic ${EPIC}.`)
   })
 
   it("asks the window of this Machine, brought back first, with the Project from the list and the workflow of its root; that window's answer goes to the app's ChatStarts", async () => {

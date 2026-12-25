@@ -67,14 +67,39 @@ Code: `src/shared/agent-turn/model.ts:353-365` · key lines: 363
 - Требование: [Что происходит и что делаем](../issues/425-autopilot-rest-of-sleep-and-asks.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: если признак жизни придёт раньше первой проверки после сна, Session закончит тишину, не сказав о сдвиге. Это поведение Session, здесь оно не менялось.
 
-## 4. Кого спрашивают и до какого времени
+## 4. Вопрос уходит в окно, которое его услышит
 
-Code: `src/main/autopilot/chat-confirm.ts:183-200` · key lines: 185, 197
+Code: `src/main/autopilot/chat-confirm.ts:272-284` · key lines: 275, 276
+
+```ts
+export function dialogOwner(windows: LocalWindows = BrowserWindow): BrowserWindow | null {
+  const onScreen = (window: BrowserWindow): boolean => window.isVisible() && !window.isMinimized()
+  const focused = windows.getFocusedWindow()
+  if (focused !== null && hears(focused) && !isSignInContents(focused.webContents) && onScreen(focused)) return focused
+  const live = appWindows(windows.getAllWindows()).filter(hears)
+  const shown = live.find(onScreen)
+  if (shown !== undefined) return shown
+  const [first] = live
+  if (first === undefined) return null
+  if (first.isMinimized()) first.restore()
+  first.show()
+  return first
+}
+```
+
+- Что делает: выбирает окно только среди тех, чья страница загружена и не упала (`hears`). Первым идёт окно в фокусе, затем видимое, затем скрытое. Если таких нет, ответ `null`.
+- Почему здесь: окно для вопроса и раньше выбирала эта функция. Проверка страницы стояла только после выбора, в `ask`.
+- Без него: при упавшем окне в фокусе агент снова и снова получал бы `no-window`, хотя рядом открыто живое окно.
+- Требование: [Что происходит и что делаем](../issues/425-autopilot-rest-of-sleep-and-asks.md#что-происходит-и-что-делаем)
+- Риски и пробелы test-ов: страница может упасть между выбором и вопросом. Тогда `ask` ответит `no-window`, и агент спросит снова.
+
+## 5. Кого спрашивают и до какого времени
+
+Code: `src/main/autopilot/chat-confirm.ts:189-203` · key lines: 190, 202
 
 ```ts
   ask(owner: AskWindow, prompt: AutopilotPrompt, refused: Promise<string | null> = Promise.resolve(null)): Promise<Confirmation> {
-    if (owner.isDestroyed() || owner.webContents.isDestroyed()) return Promise.resolve('no-window')
-    if (owner.webContents.isCrashed() || owner.webContents.isLoadingMainFrame()) return Promise.resolve('no-window')
+    if (!hears(owner)) return Promise.resolve('no-window')
     this.made += 1
     const id = `ask-${this.made}`
     return new Promise<Confirmation>((resolve) => {
@@ -88,8 +113,6 @@ Code: `src/main/autopilot/chat-confirm.ts:183-200` · key lines: 185, 197
       const onClosed = (): void => finish('no-window')
       const cancelTimer = wallTimer()(Date.now() + this.waitMs, () => {
         if (!owner.webContents.isDestroyed()) emit(owner.webContents, autopilotConfirmClose, { id })
-        finish('timeout')
-      })
 ```
 
 - Что делает: упавшей или ещё загружающейся странице вопрос не посылается, агент сразу получает `no-window`. Срок ответа идёт по настенным часам.
@@ -98,7 +121,7 @@ Code: `src/main/autopilot/chat-confirm.ts:183-200` · key lines: 185, 197
 - Требование: [Что происходит и что делаем](../issues/425-autopilot-rest-of-sleep-and-asks.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: настоящая упавшая страница Electron не проверялась, только её замена в test-е. После пробуждения main замечает срок в пределах минуты.
 
-## 5. Время вышло, когда так сказал main
+## 6. Время вышло, когда так сказал main
 
 Code: `src/renderer/autopilot/StartAutopilotModal.tsx:367-369` · key lines: 368
 
@@ -114,7 +137,7 @@ Code: `src/renderer/autopilot/StartAutopilotModal.tsx:367-369` · key lines: 368
 - Требование: [Что происходит и что делаем](../issues/425-autopilot-rest-of-sleep-and-asks.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: если человек нажмёт Start на 0:00 после решения main, он увидит toast с отказом.
 
-## 6. Modes читаются с Machine того Project-а, о котором спросили
+## 7. Modes читаются с Machine того Project-а, о котором спросили
 
 Code: `src/renderer/session/modes/project-machine.ts:29-34` · key lines: 30, 33
 
@@ -133,7 +156,7 @@ export function useModesPlace(onThisMachine: boolean): ModesPlace {
 - Требование: [Что происходит и что делаем](../issues/425-autopilot-rest-of-sleep-and-asks.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: ссылка «change in Modes» в таком окне отменяет вопрос, но меню не открывает. Это не менялось.
 
-## 7. Причина остановки называет обоих
+## 8. Причина остановки называет обоих
 
 Code: `src/main/autopilot/limits-wait.ts:210-221` · key lines: 214, 216
 
@@ -158,7 +181,7 @@ Code: `src/main/autopilot/limits-wait.ts:210-221` · key lines: 214, 216
 - Требование: [Что происходит и что делаем](../issues/425-autopilot-rest-of-sleep-and-asks.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: ожидание, восстановленное после рестарта, начинает счёт со следующего отказа, как и раньше.
 
-## 8. Пауза после 429 — не Limits wait
+## 9. Пауза после 429 — не Limits wait
 
 Code: `src/shared/flight-recorder/journal-walk.mjs:153-166` · key lines: 157, 158
 
@@ -185,7 +208,7 @@ Code: `src/shared/flight-recorder/journal-walk.mjs:153-166` · key lines: 157, 1
 - Требование: [Что происходит и что делаем](../issues/425-autopilot-rest-of-sleep-and-asks.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: отдельной строки для пауз 429 в отчёте скрипта нет.
 
-## 9. Session на Canvas узнаёт настоящую причину паузы
+## 10. Session на Canvas узнаёт настоящую причину паузы
 
 Code: `src/shared/assistant/actions.ts:46-50` · key lines: 48
 
@@ -201,20 +224,21 @@ export function continueSessionText(from: number, until: number, rateLimited = f
 - Почему здесь: рядом с прежним текстом, который назван в ticket-е. Образец — `CONTINUE_RATE_LIMITED_TEXT` у Autopilot.
 - Без него: агент получал бы «the Limits refused your previous turn, and they have reset», хотя Limits не отказывали.
 - Требование: [Что происходит и что делаем](../issues/425-autopilot-rest-of-sleep-and-asks.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: предложение в окне Assistant-а выбирает текст по тексту ошибки. Если в том же ходе пришёл отказ Limits, а текст был общим, предложение и посланный текст могут разойтись.
+- Риски и пробелы test-ов: предложение в окне Assistant-а выбирает текст по тому же ожиданию, что и отправка (`Duties.useWaits`). Без ожидания предложение говорит о Limits, но тогда и посылать нечего.
 
-## 10. Что сознательно не меняли
+## 11. Что сознательно не меняли
 
 - Срок `wait.grace` и `settleTimer` run-а по-прежнему идут по обычному таймеру, и сон может в них войти.
 - Третья такая же `modifiedAtOf` осталась в `src/main/agent/app-orchestrators.ts`: ticket называет две.
 - Строка чата «not waiting for the Limits: …» после 24 часов одних 429 осталась прежней.
 
-## 11. Как проверено
+## 12. Как проверено
 
 - Новые test-ы были красными до исправления, кроме test-а на файл, дописанный между `run-started` и `wave-started`: код уже вёл себя верно.
-- Изменённые test-файлы с `--repeats 9`: exit 0. Test-файлы затронутых модулей, `pnpm typecheck`, `pnpm lint`: exit 0.
+- После review добавлены test-ы на выбор живого окна, на текст предложения и на файл, изменённый до сна. Их пять файлов: exit 0, 10 mutant-ов этих строк красные.
+- До review: изменённые test-файлы с `--repeats 9`: exit 0. Test-файлы затронутых модулей, `pnpm typecheck`, `pnpm lint`: exit 0.
 - gate fast остановлен до вердикта: он запустил весь suite на загруженной машине. Полный run делает CI.
-- 21 mutant, все красные. Один сначала выжил, для него добавлен test.
+- 21 mutant до review, все красные. Один сначала выжил, для него добавлен test.
 - Настоящий сон, упавшая страница Electron, e2e и окно приложения не проверялись.
 
 ## Проверить себя
