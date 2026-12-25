@@ -128,10 +128,10 @@ export function EditableDoc({ file: given, shown, render }: EditableDocProps) {
   }
 
   const open = (heading: string, initial?: string, over: EpicFile = file) => {
-    if (over.version === null) return
+    if (over.version === null || target === null) return
     const base = lf(sectionText(over.text, heading) ?? '')
     setError(null)
-    openSection(file.path, { heading, base, version: over.version }, initial ?? base)
+    openSection(target.projectId, file.path, { heading, base, version: over.version }, initial ?? base)
   }
   const close = (heading: string) => {
     focusEdit.current = heading
@@ -206,15 +206,16 @@ export function EditableDoc({ file: given, shown, render }: EditableDocProps) {
   /** A refused write in both versions, with what to do about it. */
   const clashView = (clash: Clash) => {
     const { heading } = clash
+    const disk = clash.disk ?? file
     return (
       <section key={heading} className="w-eo-ed__clash" aria-label={`Both versions of «${headingWords(heading)}»`}>
         <p className="w-eo-ed__error" role="alert">
           {full ? `The unsaved edit of ${name} changed since you opened this section, in another window or by Undo: your text is not kept yet.` : `${name} changed on disk since it was read: nothing was written.`}
         </p>
-        <BothVersions left="Your text" right={theirs(clash.disk)} pairs={[{ key: heading, mine: clash.mine, main: lf(sectionText(clash.disk.text, heading) ?? '') }]} />
+        <BothVersions left="Your text" right={theirs(disk)} pairs={[{ key: heading, mine: clash.mine, main: lf(sectionText(disk.text, heading) ?? '') }]} />
         <div className="w-eo-ed__actions">
           {writable && editing === null && present(heading) ? (
-            <button type="button" className="w-eo-ed__button" onClick={() => open(heading, clash.mine, clash.disk)}>
+            <button type="button" className="w-eo-ed__button" onClick={() => open(heading, clash.mine, disk)}>
               {full ? 'Edit again over that version' : 'Edit again over the version on disk'}
             </button>
           ) : null}

@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { mcpShownName, type McpServerAction, type McpServerRow, type McpServerSource } from '../../shared/agent/mcp-status'
-import { failureReason, type IpcResult } from '../../shared/ipc/channels'
+import { type InvokeOutput, type IpcResult } from '../../shared/ipc/channels'
 import type { SignInVia } from '../../shared/ipc/integrations'
+import { LINK_LOST_ANSWER } from '../../shared/ipc/linked'
 import { UNNAMED_VENDOR, vendorLabel } from '../../shared/vendors/vendor'
 import { useOrchestratorViews } from '../canvas/nodes/orchestrator-view'
-import { useSignIns } from '../integrations/sign-in'
+import { integrationReason, signInReason, useSignIns } from '../integrations/sign-in'
 import { SignInLines } from '../integrations/SignInLines'
-import { invoke, subscribe, windowMachine } from '../ipc'
+import { followed, invoke, subscribe, windowMachine } from '../ipc'
 import { useMachineName } from '../machines/useMachines'
 import { writeAction } from '../projects/read-only'
 import { useProjects, useReadOnly } from '../projects/useProjects'
@@ -53,6 +54,10 @@ import './mcp-chip.css'
 // its rows have no button and no error line. A row's name is shown whole and wraps rather than being cut; a
 // claude.ai connector drops the «claude.ai » its source column says (mcpShownName), and the full name is the
 // name's tooltip. «Allow all» is the one primary button of the popover; a row's Allow is the secondary Button.
+//
+// An action of a Session on a Linked machine may take longer than the link waits for an answer — a sign-in up to 10
+// minutes — and goes on there (worfy-polish ticket 435): its row waits, and the chip asks for the end of the same action
+// (`followed`) as long as it is on screen.
 //
 // Project settings show the same status beside each name of the Profile's MCP list (EditProfile.tsx,
 // McpProfileStatus): the rows of the newest Session of the Project on this Machine.
@@ -378,6 +383,14 @@ export function McpChip({ sessionId, rows, autopilot, projectId = null, vendor =
   /** Why the last Restart Session of the group «not started» failed; kept under its heading as Allow all's is. */
   const [restartFailure, setRestartFailure] = useState<string | null>(null)
   const runningNow = useRef(new Set<string>())
+  /** The chip is still on screen: only then is an action the link gave up asked for again. */
+  const live = useRef(true)
+  useEffect(() => {
+    live.current = true
+    return () => {
+      live.current = false
+    }
+  }, [])
   /** The sign-ins of the Integrations of this Session, and the Machine their pages open on (null: this one). */
   const signIns = useSignIns(invoke)
   const machineName = useMachineName(windowMachine())
@@ -390,15 +403,15 @@ export function McpChip({ sessionId, rows, autopilot, projectId = null, vendor =
   const [seen, setSeen] = useState(rows)
   if (rows !== seen) {
     setSeen(rows)
-    const over = new Set((rows ?? []).filter((row) => row.integrationId !== undefined && row.status === 'connected').map((row) => row.name))
+    const over = new Set((rows ?? []).filter((row) => row.status === 'connected').map((row) => row.name))
     const left = Object.entries(failures).filter(([name, { action }]) => action !== 'sign-in' || !over.has(name))
     if (left.length < Object.keys(failures).length) setFailures(Object.fromEntries(left))
   }
   const { forget } = signIns
   useEffect(() => {
     for (const row of rows ?? []) {
-      if (row.integrationId === undefined || row.status !== 'connected') continue
-      forget(row.integrationId)
+      if (row.status !== 'connected') continue
+      if (row.integrationId !== undefined) forget(row.integrationId)
       dismissToast(toastKey(sessionId, row.name, 'sign-in'))
     }
   }, [rows, sessionId, forget])
@@ -440,6 +453,16 @@ export function McpChip({ sessionId, rows, autopilot, projectId = null, vendor =
     }
   }, [place, close])
 
+  /** `agent.mcpAction`: its answer, or its end once the link stopped waiting for it. */
+  const mcpAction = (id: string, name: string, action: McpServerAction): Promise<IpcResult<InvokeOutput<'agent.mcpAction'>>> => {
+    const actionId = crypto.randomUUID()
+    return followed(
+      invoke('agent.mcpAction', { sessionId: id, name, action, actionId }),
+      () => invoke('agent.mcpAction', { sessionId: id, actionId, follow: true }),
+      () => live.current,
+    )
+  }
+
   const act = (row: McpServerRow, action: McpServerAction, via: SignInVia = 'browser'): void => {
     if (sessionId === null || runningNow.current.has(row.name)) return
     runningNow.current.add(row.name)
@@ -468,8 +491,12 @@ export function McpChip({ sessionId, rows, autopilot, projectId = null, vendor =
               if (rows.ok && rows.value.servers !== null) acceptMcpServers(sessionId, rows.value.servers)
               failed(null)
             })
-        : invoke('agent.mcpAction', { sessionId, name: row.name, action }).then((result) => {
-            if (!result.ok) return failed(failureReason('agent.mcpAction', result.error))
+        : mcpAction(sessionId, row.name, action).then((result) => {
+            if (!result.ok) {
+              // The chip is gone and asks no more: a lost answer says nothing of how the action ended.
+              if (!live.current && LINK_LOST_ANSWER.test(result.error)) return
+              return failed((action === 'sign-in' ? signInReason : integrationReason)('agent.mcpAction', result.error))
+            }
             if (result.value.servers !== null) acceptMcpServers(sessionId, result.value.servers)
             failed(result.value.error)
           })
@@ -501,7 +528,7 @@ export function McpChip({ sessionId, rows, autopilot, projectId = null, vendor =
     }
     void call(sessionId)
       .then((result) => {
-        if (!result.ok) return failed(failureReason(channel, result.error))
+        if (!result.ok) return failed(integrationReason(channel, result.error))
         if (result.value.servers !== null) acceptMcpServers(sessionId, result.value.servers)
         failed(result.value.error)
       })
@@ -525,7 +552,7 @@ export function McpChip({ sessionId, rows, autopilot, projectId = null, vendor =
    * name of the row `name`; every row of the group waits meanwhile.
    */
   const restartAll = (names: readonly string[], name: string): void =>
-    runGroup({ names, action: 'restart', label: ACTION_LABELS.restart, channel: 'agent.mcpAction', call: (id) => invoke('agent.mcpAction', { sessionId: id, name, action: 'restart' }), setFailure: setRestartFailure })
+    runGroup({ names, action: 'restart', label: ACTION_LABELS.restart, channel: 'agent.mcpAction', call: (id) => mcpAction(id, name, 'restart'), setFailure: setRestartFailure })
 
   if (rows === null || rows.length === 0) return null
   const { connected, total, warn } = mcpCount(rows)

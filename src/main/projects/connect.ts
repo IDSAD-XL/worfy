@@ -47,6 +47,7 @@ import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import type { HarnessStatus } from '../../shared/ipc/harness'
 import type { ConnectFolder, ConnectMode, DraftIssue, GithubAccountsStep, ProfileDraft } from '../../shared/ipc/projects'
+import { FollowedCalls } from '../followed-calls'
 import { readGithubAccounts } from '../github/accounts'
 import { defaultAttribution } from '../harness/attribution'
 import type { GhRunner } from '../github/prs'
@@ -439,8 +440,10 @@ const describeIssues = (issues: readonly DraftIssue[]): string =>
     .join('; ') + (issues.length > 3 ? `; and ${issues.length - 3} more` : '')
 
 export class ProjectConnector {
-  /** The draft Sessions running now, by the dialog's draftId. */
+  /** The drafts being written now, by the dialog's draftId. */
   private readonly running = new Map<string, { stop: AbortController }>()
+  /** For the dialog of a Linked machine whose wait for a draft the link gave up. */
+  private readonly drafts = new FollowedCalls<DraftOutcome>()
 
   constructor(private readonly deps: ConnectDeps) {}
 
@@ -509,7 +512,25 @@ export class ProjectConnector {
   /** Steps 2–4: the choice, the Harness, then the draft Session. */
   async draft(input: DraftInput, onActivity: (text: string) => void): Promise<DraftOutcome> {
     if (this.running.has(input.draftId)) return { status: 'failed', reason: `A draft ${input.draftId} is already being written.`, issues: [] }
+    // Registered before the first wait: a Stop ends the draft at whatever step it is.
+    const stop = new AbortController()
+    this.running.set(input.draftId, { stop })
+    try {
+      return await this.drafts.run(input.draftId, () => this.writeDraft(input, stop.signal, onActivity))
+    } finally {
+      this.running.delete(input.draftId)
+    }
+  }
+
+  /** How the draft `draftId` asked for before ends, or ended; null when none is known. Starts nothing (worfy-polish 435). */
+  followDraft(draftId: string): Promise<DraftOutcome> | null {
+    return this.drafts.follow(draftId)
+  }
+
+  private async writeDraft(input: DraftInput, signal: AbortSignal, onActivity: (text: string) => void): Promise<DraftOutcome> {
+    const stopped = (): boolean => signal.aborted
     const inspected = await inspectFolder(input.root, this.deps.git)
+    if (stopped()) return { status: 'stopped' }
     if (!inspected.ok) return { status: 'refused', reason: inspected.reason }
     const folder = inspected.folder
     if (folder.kind === 'multi-repo' && input.mode === 'full') return { status: 'refused', reason: MULTI_REPO_FULL }
@@ -520,12 +541,9 @@ export class ProjectConnector {
     } catch (error) {
       blocker = `The Harness could not be checked: ${error instanceof Error ? error.message : String(error)}`
     }
+    if (stopped()) return { status: 'stopped' }
     if (blocker !== null) return { status: 'harness', reason: blocker }
 
-    // Registered before the facts, so a Stop while they are read ends the draft too.
-    const run = { stop: new AbortController() }
-    const stopped = (): boolean => run.stop.signal.aborted
-    this.running.set(input.draftId, run)
     let raw: unknown
     try {
       onActivity('Reading the repositories')
@@ -549,28 +567,27 @@ export class ProjectConnector {
         readOnlyTools: DRAFT_TOOLS,
         outputSchema: sessionSchema(this.deps.draftSchema()),
         onActivity,
-        signal: run.stop.signal,
+        signal,
       })
       if (stopped()) return { status: 'stopped' }
       raw = answer.structured
     } catch (error) {
       if (stopped()) return { status: 'stopped' }
       return { status: 'failed', reason: `The draft Session failed: ${error instanceof Error ? error.message : String(error)}`, issues: [] }
-    } finally {
-      this.running.delete(input.draftId)
     }
 
     try {
       const shape = await this.script(['--schema-only'], raw)
       if (!shape.ok) return { status: 'failed', reason: `The draft does not match the schema: ${describeIssues(shape.issues)}`, issues: shape.issues }
       const draft = applyChoices(raw as ProfileDraft, { folder, mode: input.mode, workflowFolder: input.workflowFolder })
-      return { status: 'draft', draft, issues: (await this.script(['--check'], draft)).issues }
+      const { issues } = await this.script(['--check'], draft)
+      return stopped() ? { status: 'stopped' } : { status: 'draft', draft, issues }
     } catch (error) {
       return { status: 'failed', reason: error instanceof Error ? error.message : String(error), issues: [] }
     }
   }
 
-  /** "Stop": ends the draft Session; false when none runs under `draftId`. */
+  /** "Stop": ends the draft; false when none runs under `draftId`. */
   stop(draftId: string): boolean {
     const run = this.running.get(draftId)
     if (run === undefined) return false
