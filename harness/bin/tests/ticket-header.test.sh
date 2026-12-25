@@ -357,6 +357,22 @@ out="$(mt claim mr 07 --branch fix/old 2>&1)"; rc=$?
     && ok "claim reads the branch epic-status shows (the last Branch: line): another branch is refused" || bad "claim last Branch line: epic-status $(cat "$T/b07"), exit $rc, $out"
 out="$(mt claim mr 07 --branch fix/b 2>&1)"; rc=$?
 [ "$rc" -eq 0 ] && ok "claim with the branch epic-status shows is allowed" || bad "claim fix/b: exit $rc, $out"
+# A Branch: or Repo: line in a code block is an example, and a Repo: line of a later section is text: claim writes the
+# header and leaves them, so a second claim from another branch is refused.
+printf '%s\n' '# 17 — a ticket' '' 'Type: task' 'Status: open' 'Blocked by: —' '' '## What to build' '' '```' 'Branch: main' 'Repo: example' '```' '' 'Repo: the library we copy from' >"$ME/17-t.md"
+sed '1,/^## /d' "$ME/17-t.md" >"$T/m17"
+out="$(mt claim mr 17 --branch fix/x --repo api 2>&1)"; rc=$?
+[ "$rc" -eq 0 ] && [ "$(hdr 17)" = "Status: claimed T|Branch: fix/x|Repo: api|Blocked by: —|" ] && sed '1,/^## /d' "$ME/17-t.md" | cmp -s "$T/m17" - \
+    && ok "claim over examples of Branch: and Repo: below the header writes the header and leaves them" || bad "claim over examples: exit $rc, $out, file $(cat "$ME/17-t.md")"
+[ "$("$STATUS" --json --root "$M" | jq -c '.tickets[] | select(.epic == "mr" and .num == 17) | [.branch, .repo, .repos]')" = '["fix/x","api",null]' ] \
+    && ok "epic-status shows the branch and the repository claim wrote" || bad "epic-status of 17: $("$STATUS" --json --root "$M" | jq -c '.tickets[] | select(.epic == "mr" and .num == 17)')"
+cp "$ME/17-t.md" "$T/m17"
+out="$(mt claim mr 17 --branch fix/y 2>&1)"; rc=$?
+[ "$rc" -eq 1 ] && [[ "$out" == *"by branch fix/x"* ]] && cmp -s "$T/m17" "$ME/17-t.md" \
+    && ok "a second claim of it from another branch -> exit 1, nothing written" || bad "second claim of 17: exit $rc, $out"
+out="$(mt claim mr 17 --branch fix/x --repo web 2>&1)"; rc=$?
+[ "$rc" -eq 0 ] && [ "$(hdr 17)" = "Status: claimed T|Branch: fix/x|Repo: web|Blocked by: —|" ] && [ "$(grep -c '^Repo:' "$ME/17-t.md")" = 3 ] \
+    && ok "claim --repo again replaces the Repo: line of the header" || bad "claim --repo web on 17: exit $rc, $out, header $(hdr 17)"
 out="$(mt open mr 05 --force 2>&1)"; rc=$?
 [ "$rc" -eq 1 ] && [[ "$out" == *"--force goes only with claim"* ]] && ok "--force with another command -> exit 1" || bad "open --force: exit $rc, $out"
 mt open mr 05 >/dev/null 2>&1

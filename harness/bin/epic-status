@@ -282,8 +282,8 @@ function refTree(entries, gitDir) {
 //   the FIRST Status line in any spelling is statusRaw; the state comes from it only when it is the only
 //   Status line of the file and has the new form, otherwise the state is none (with statusError "old header"
 //   when there was a Status line); the first Blocked reason / Waits / PR line of the header;
-//   the LAST Blocked by / Branch / Repo line wins (repos keeps every Repo line, each name once; prs and releases
-//   every PR: and Release: line of the header); lines inside ``` and ~~~ fences are skipped (lib/code-fence.cjs:
+//   the LAST Blocked by / Branch line wins, and the last Repo line of the header (repos keeps every Repo line of the
+//   header, each name once; prs and releases every PR: and Release: line of it); lines inside ``` and ~~~ fences are skipped (lib/code-fence.cjs:
 //   a fence closes only with a line of the same character, at least as long as the one that opened it, and nothing
 //   after it);
 //   a trailing \r is stripped; a byte order mark at the start of the file is dropped; the title is the first H1
@@ -332,7 +332,7 @@ function parse(epic, file, text) {
     let blocked = ""
     let branchV = ""
     let repo = ""
-    const repoLines = [] // every Repo line, in file order; repo above is the last of them
+    const repoLines = [] // every Repo line of the header, in file order; repo above is the last of them
     const prLines = [] // every PR: and Release: line of the header, in file order
     const releaseLines = []
     const isCode = codeLines()
@@ -385,7 +385,7 @@ function parse(epic, file, text) {
             }
         } else if (m[1] === "blocked by") blocked = v
         else if (m[1] === "branch") branchV = v
-        else {
+        else if (hdr) {
             repo = v
             repoLines.push(v)
         }
