@@ -577,11 +577,10 @@ function scriptOf(name: string, args: readonly string[]): string[][] {
     const names = (word: string, options: readonly string[]): boolean => word.length > 1 && options.some((option) => option.startsWith(word.toLowerCase()))
     for (let i = 0; i < args.length; i++) {
       const word = args[i] ?? ''
-      // The first word that is no option: the file pwsh runs, or the command of powershell.
+      // The first word that is no option: the file of -File or of pwsh, or the command of powershell.
       if (!word.startsWith('-')) return commandLines(args.slice(i))
       if (names(word, ['-command'])) return commandLines(args.slice(i + 1))
       if (/^-ec$/i.test(word) || names(word, ['-encodedcommand'])) return commandLines([Buffer.from(args[i + 1] ?? '', 'base64').toString('utf16le')])
-      if (names(word, ['-file'])) return []
       if (names(word, POWERSHELL_VALUED) || /^-(ep|wd)$/i.test(word)) i++
     }
     return []

@@ -182,7 +182,9 @@ function runOf(vendor: Vendor, scripts: readonly string[] = SCRIPTS[vendor], hel
   const texts = (): string[][] => processes().map((each) => each.texts)
   const notices = (): string[] => events.flatMap((event) => (event.type === 'notice' ? [event.text] : []))
   const results = (): number => events.filter((event) => event.type === 'result').length
-  return { session, processes, texts, notices, results, releases, requests, up: () => up() }
+  /** How many background tasks lived, at each change. */
+  const taskLists = (): number[] => events.flatMap((event) => (event.type === 'background_tasks' ? [event.tasks.length] : []))
+  return { session, processes, texts, notices, results, taskLists, releases, requests, up: () => up() }
 }
 
 const idle = (session: Session) => vi.waitFor(() => expect(session.state).toBe('idle'), UNTIL)
@@ -313,11 +315,16 @@ describe('a run a person took over while its background tasks live', () => {
     expect(notices()).toHaveLength(2)
   })
 
-  /** A run given back after a turn in which its task ended; the report has not come. */
-  async function endedInTurn(script = 'given-back-task-ended') {
+  /** A run given back after a turn in which its task ended, `longer` ms after that; the report has not come. */
+  async function endedInTurn(script = 'given-back-task-ended', longer = 0) {
     const run = runOf('claude', [script, 'masking-three-turns'])
     await idle(run.session)
     run.session.send('Audit.', [], { own: true })
+    if (longer > 0) {
+      await vi.waitFor(() => expect(run.taskLists()).toEqual([1, 0]), UNTIL)
+      vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + longer })
+    }
+    run.releases.release('turn')
     await vi.waitFor(() => expect(run.results()).toBe(1), UNTIL)
     await idle(run.session)
     expect(run.session.backgroundTasks()).toEqual([])
@@ -336,6 +343,16 @@ describe('a run a person took over while its background tasks live', () => {
     await vi.waitFor(() => expect(texts()).toEqual([['Audit.'], ['Push it.']]), UNTIL)
     expect(results()).toBeGreaterThanOrEqual(2)
     expect(processes()[1]).toMatchObject({ unattended: false, alone: true })
+  })
+
+  it('a turn that went on after the task ended takes nothing off the wait', async () => {
+    try {
+      const { session, processes } = await endedInTurn('given-back-task-ended', 2 * REPORT_WAIT_MS)
+      expect(session.send('Push it.')).toBe('queued')
+      expect(processes()).toHaveLength(1)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('a report that never comes holds the message for its 30 seconds alone', async () => {

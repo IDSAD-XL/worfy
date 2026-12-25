@@ -873,6 +873,7 @@ describe('the program a command runs is judged, not its arguments', () => {
     'find . -name sudo',
     'dash -c "grep -rn sudo docs"',
     'dash -c "echo \'a; sudo b\'"',
+    'bash -c "node build/x.js # then; sudo b"',
     'cmd //c "schtasks /query"',
     'pwsh -File scripts/check.ps1 -Command reg',
     'pwsh ./label.ps1 security',
@@ -919,6 +920,7 @@ describe('the program a command runs is judged, not its arguments', () => {
     'env bash -c \'su"do" true\'',
     'find a -exec find b -exec sudo true ";"',
     'env csh -c "sudo true"',
+    'env sh -c "nice sh -c \'sudo true\'"',
   ])('stays a hard deny: %s', (command) => {
     expect(run(command)).toMatchObject({ outcome: 'hard-deny', rule: 'hard:os-settings' })
   })

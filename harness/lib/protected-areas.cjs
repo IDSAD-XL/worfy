@@ -84,7 +84,7 @@ const DEFAULTS_READS = ["read", "read-type", "domains", "find", "help"]
 const foldsCase = (platform) => platform === "win32" || platform === "darwin"
 
 // A path as it is compared: "/"-separated, a Git Bash drive (/c/…) read as C:/… on Windows, no doubled or trailing
-// "/", the letter case folded where the file system ignores it. macOS also takes a letter with a mark (é, й) for the same
+// "/", the letter case folded where the file system ignores it. macOS also takes a letter with a mark (é) for the same
 // written as one character or as two, and the disk may keep the one while a call names the other. Null for a path that is not absolute.
 function keyOf(file, platform) {
     if (typeof file !== "string" || file === "") return null
