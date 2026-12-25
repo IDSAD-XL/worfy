@@ -18,10 +18,14 @@ Source: глубокий review Masking и Link, 2026-12-25 (Opus, Fable); по�
 
 ## Готово, когда
 
-- [ ] Test-ы на каждый пункт, красные без исправления; скорость на длинной истории не хуже прежней больше чем на 10 %, число в отчёте.
-- [ ] Прежние test-ы Masking и link зелёные, mutant-ы красные. `docs/features/masking.md` говорит то же, что код.
-- [ ] Уровень, категория или режим в `masking` файла settings.json, которых эта сборка не знает, — те же настройки, которые не прочитать: тот же отказ и «Send as is», что в 427. Без ключа `masking` действует умолчание (`src/shared/projects/action-templates.ts:429`; добавлено после review 427).
-- [ ] Test держит отказ для Habit (`src/main/agent/session.ts`, `habits` в `begin()`): settings.json повреждён, в Habit есть своё слово, и до fake agent не доходит ничего из него; то же с нечитаемым `masking/store.json`.
+- [x] Test-ы на каждый пункт, красные без исправления; скорость на длинной истории не хуже прежней больше чем на 10 %, число в отчёте.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` over the 10 changed test files exit 0, each new case red before its fix; time of a 1.9 MB history 0.97 to 1.04 of the old one · mac - · cb687fba3adbae9c7d49a919c33e827ef908f7a2
+- [x] Прежние test-ы Masking и link зелёные, mutant-ы красные. `docs/features/masking.md` говорит то же, что код.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 117 test files of the touched modules exit 0; 26 mutants red; the pages read against the code · mac - · cb687fba3adbae9c7d49a919c33e827ef908f7a2
+- [x] Уровень, категория или режим в `masking` файла settings.json, которых эта сборка не знает, — те же настройки, которые не прочитать: тот же отказ и «Send as is», что в 427. Без ключа `masking` действует умолчание (`src/shared/projects/action-templates.ts:429`; добавлено после review 427).
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-settings.test.ts test/contract/masking-unreadable.test.ts` exit 0 · mac - · cb687fba3adbae9c7d49a919c33e827ef908f7a2
+- [x] Test держит отказ для Habit (`src/main/agent/session.ts`, `habits` в `begin()`): settings.json повреждён, в Habit есть своё слово, и до fake agent не доходит ничего из него; то же с нечитаемым `masking/store.json`.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-unreadable.test.ts` exit 0; the refusal taken out of the Habits is red · mac - · cb687fba3adbae9c7d49a919c33e827ef908f7a2
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -32,3 +36,27 @@ Source: глубокий review Masking и Link, 2026-12-25 (Opus, Fable); по�
 
 - The own words of Masking in `masking/store.json`: when that file cannot be read it is put aside today, the words are empty and messages go without them. By the owner's answer Q1 of 2026-12-25 (Masking settings that cannot be read: do not send, show the reason with «Send as is») it is refused the same way as ticket 427 refuses the settings. Same words, same button, same Linked machine answer; the page docs/features/masking.md that writes the opposite changes with it.
 - The card of a question (`QuestionCard.tsx`) shows the refusal of ticket 427 and has no «Send as is»: add it (428, PR #3433, changed the same file: read it first).
+
+## Итог
+
+Все пункты воспроизведены красными test-ами до исправления.
+
+- **Значение вокруг известного слова.** Detectors читают исходный текст, пересечения с известными значениями объединяются и прячутся целиком: `DB_PASSWORD=‹PASSWORD_1›`, а не `‹WORD_1›-2024-prod`. То же для email, живых событий, прочих текстов и истории.
+- **Секрет в аргументах tool-а.** Строка объекта проверяется вместе с ключом, во вложенных объектах и массивах тоже; найденное попадает в таблицу Session. Обход один, `maskedData`; `notify.ts` пользуется им же. Codex отдаёт аргументы объектом через тот же путь, правок в `items.ts` не понадобилось.
+- **Own words в повреждённом `masking/store.json`.** Сообщение не уходит, причина называет файл, рядом «Send as is»; Linked machine читает «Not shown here…». Так до Save в Project settings, пустой список тоже считается. Project-ы, которые own words не прячут (Off, Own words выключены, Detect only), и добавленные позже не задеты.
+- **Незнакомый уровень, категория или режим** в settings.json — тот же отказ. Когда worfy сам пишет в этот файл, выбор остаётся в копии рядом.
+- **Карточка вопроса** показывает «Send as is» при этом отказе; в окне Linked machine кнопки нет, и main такой ответ оттуда не принимает.
+- **Habit** с own word не доходит до агента, пока настройки не читаются, и рядом с «Send as is» тоже.
+
+Что стоит знать:
+
+- Если `store.json` не JSON, по нему не видно, у кого были слова: Save один раз попросит каждый Project, который прячет own words.
+- Не прячутся: имя и значение в разных полях, список аргументов (`["--password", "…"]`), объект под именем секрета, остаток пароля вокруг placeholder-а, который написал сам агент. Записано в `docs/features/masking.md`.
+- Имена вроде `pass` и `DB_PASS` detector не знает ни в тексте, ни в объекте.
+- Ответ на вопрос из «Needs you» получает отказ без кнопки: отправить как есть можно с карточки в chat.
+
+Скорость на истории 1,9 MB: от 0,97 до 1,04 прежнего времени. Сравнение с прежним кодом на 180 000 случайных склеек: в 0,04 % случаев прежний код прятал больше, это неестественные склейки вроде таблицы и ключа PEM на одной строке.
+
+Проверено: 117 test-файлов изменённых модулей, 10 изменённых файлов с `--repeats 9`, `pnpm typecheck`, eslint изменённых файлов — exit 0; 26 mutant-ов красные. gate fast не запускался: полный run делает CI.
+
+Не проверено: e2e, окно приложения, настоящие Claude Code и Codex, Windows.
