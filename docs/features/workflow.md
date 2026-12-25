@@ -434,7 +434,11 @@ Only the names of Stages and reasons are shown, never the text of a verdict or a
 reader for the path again. A Ticket in work has it from the 5-minute read. A Ticket in Done is read when the popover opens
 (at most 2 `gh` calls, then kept in memory until the Ticket's status changes or worfy quits), and `Reading the path of <epic>/<NN>…` shows until it is. A
 source that did not answer is named under the path, GitHub also when the Profile's account could not be read (`gh` does not
-run then); a path that could not be read at all says why. A window on a Linked
+run then); a path that could not be read at all says why. Where the reason may pass — GitHub, the Profile or git did not
+answer — **Retry** stands under it, on a read-only screen too, and an opening of the popover reads such a path again once 5
+minutes have passed since its last read; the old path stays on screen meanwhile. When GitHub was asked less than 5 minutes
+ago, Retry asks nothing and says so; when no `gh` ran, it reads at once. A Project over several repositories, a Tickets
+root outside git and a deleted branch have no Retry: they do not pass by themselves. A window on a Linked
 machine opens the path the same way, from that Machine. The returns of all the Tickets of an Epic, counted by pair
 «from → to», are under **Returns** in the header of its frame ([Epic frames](epic-frames.md)). A Ticket of an Autopilot
 run has the same row of Stages in [Run history](flight-recorder.md#the-detail-panel).
@@ -561,7 +565,9 @@ list, because it notified of it itself. A click on a Linked machine's note opens
   is outside that budget and costs at most 2 calls a Ticket. A path is kept with the state and the time of the `Status:`
   line its Ticket had. When the workflow model has others — a Ticket read in Queued went through its work while no window
   showed the Project — the next request reads the path again, and the Returns of an Epic read again only the Tickets that
-  changed. Paths are kept in memory while worfy runs and nothing is written to disk
+  changed. A path that a source which may answer later did not answer for (`retry` of its state) is read again too, when
+  asked and no sooner than 5 minutes after its last read; the poll skips a Ticket for which GitHub failed on such a
+  request within the interval. Paths are kept in memory while worfy runs and nothing is written to disk
   ([ADR-0092](../adr/0092-run-history.md) holds: computed when opened). A Project over several repositories reads only the `Status:` history, and a Tickets root outside git only the current `Status:` line; the
   path says so.
 - **A Profile that cannot be read** gives the default Pipeline and a reason in the snapshot.
@@ -614,7 +620,8 @@ them while nothing changes.
 - `test/unit/notify.test.ts`: the notes of waits and whom they reach.
 - `test/unit/ticket-path.test.ts`: the path from events: returns and their count, each reason, `reason unknown`, `≈`.
 - `test/contract/ticket-path-reader.test.ts`, `test/contract/ticket-path-ipc.test.ts`: the reader on a fake `gh` and
-  git: calls per Ticket, the cache, the poll of Tickets in work only, the budget of an hour; the channels.
+  git: calls per Ticket, the cache, the poll of Tickets in work only, the budget of an hour, the read again after a
+  source did not answer; the channels.
 - `test/unit/ticket-path-popover.test.tsx`, `test/e2e/ticket-path-popover.spec.ts`: the popover «path» on the Card.
 
 ## Binding

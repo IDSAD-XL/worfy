@@ -128,6 +128,8 @@ function world(tickets: TicketRef[], options: WorldOptions = {}): World {
   const gitStandIn: GitRunner = async (cwd, args) => {
     if (args.includes('--show-toplevel')) return { code: 0, stdout: `${ROOT}\n.scratch/\n` }
     if (args.includes('log')) return { code: 0, stdout: '' }
+    // A repository, with no commit under any name asked for.
+    if (args.includes('--git-dir')) return { code: 0, stdout: '.git\n' }
     return { code: 1, stdout: '' }
   }
   const reader = new TicketPathReader({
@@ -205,6 +207,55 @@ describe('the summary of an Epic, read by the reader', () => {
 
     expect(w.gh).toEqual([])
     expect(paths.every((item) => item.state.state === 'read' && item.state.problems.includes(SEVERAL_REPOS))).toBe(true)
+  })
+
+  // worfy-polish 469.
+  it('GitHub did not answer for some Tickets: the next summary reads only them again, once the interval passed', async () => {
+    let offline = false
+    const w = world(EPIC_28, {
+      hook: async () => {
+        if (offline) throw new Error('gh: could not resolve host')
+      },
+    })
+    // Tickets 01 to 18 are read well one by one, the rest by a summary with GitHub offline.
+    for (const ref of EPIC_28.slice(0, 18)) await w.reader.read(PROJECT, ref)
+    offline = true
+    const first = await w.reader.readEpic(PROJECT, EPIC)
+    const missed = first.filter((item) => item.state.state === 'read' && item.state.problems.length > 0).map((item) => item.ticket)
+    expect(missed).toEqual(EPIC_28.slice(18).map((ref) => `ep/${pad(ref.num)}`))
+
+    offline = false
+    w.gh.length = 0
+    w.later(POLL_INTERVAL_MS - 1)
+    await w.reader.readEpic(PROJECT, EPIC)
+    expect(w.gh).toEqual([])
+    w.later(1)
+    const second = await w.reader.readEpic(PROJECT, EPIC)
+    // One search and the runs of 19 to 24, the ones of the ten with a PR: within 1 + N.
+    expect(kinds(w.gh)).toEqual(['pr list search', ...Array.from({ length: 6 }, () => 'run list branch')])
+    expect(second.every((item) => item.state.state === 'read' && item.state.problems.length === 0)).toBe(true)
+    expect(second.slice(0, 18).map((item) => item.state)).toEqual(first.slice(0, 18).map((item) => item.state))
+  })
+
+  it('a path whose interval ends while the summary is read is taken as it was kept: at most 1 + N calls', async () => {
+    let offline = true
+    let spend = (): void => undefined
+    const w = world([ticket(1, 'done'), ticket(2, 'done')], {
+      hook: async () => {
+        if (offline) throw new Error('gh: could not resolve host')
+        spend()
+      },
+    })
+    await w.reader.read(PROJECT, ticket(1, 'done'))
+    w.later(2 * MINUTE)
+    const kept = await w.reader.read(PROJECT, ticket(2, 'done'))
+    offline = false
+    w.gh.length = 0
+    w.later(3 * MINUTE)
+    spend = () => w.later(2 * MINUTE)
+    const paths = await w.reader.readEpic(PROJECT, EPIC)
+    expect(kinds(w.gh)).toEqual(['pr list search', 'run list branch'])
+    expect(paths[1]?.state).toBe(kept)
   })
 
   it('keeps the paths it read: the second summary runs no gh', async () => {

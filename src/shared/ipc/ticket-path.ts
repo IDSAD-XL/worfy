@@ -53,18 +53,25 @@ export const ticketPathSchema = z.object({
   journal: z.null(),
 })
 
-/** What is known of a Ticket's path: being read the first time, read (with the sources that did not answer), or failed. */
+/**
+ * What is known of a Ticket's path: being read the first time, read (with the sources that did not answer), or failed.
+ * `retry` of a path read — one of those sources may answer another time: `now` — «Retry» reads at once, `later` — no
+ * sooner than 5 minutes after `at`, since GitHub was asked; absent — nothing to retry, or a Machine that does not say.
+ */
 export const ticketPathStateSchema = z.discriminatedUnion('state', [
   z.object({ state: z.literal('reading') }),
-  z.object({ state: z.literal('read'), path: ticketPathSchema, at: z.number(), problems: z.array(z.string()) }),
+  z.object({ state: z.literal('read'), path: ticketPathSchema, at: z.number(), problems: z.array(z.string()), retry: z.enum(['now', 'later']).optional() }),
   z.object({ state: z.literal('failed'), reason: z.string(), at: z.number() }),
 ])
 export type TicketPathStateWire = z.infer<typeof ticketPathStateSchema>
 
 const ticketRef = z.object({ projectId, epic: epicNameSchema, num: count })
 
-/** The path of a Ticket of the Project's workflow model: kept in main, or `reading` while the read this call starts goes on. */
-export const ticketPathGet = invokeChannel('ticketPath.get', ticketRef, ticketPathStateSchema, 'project', 'read')
+/**
+ * The path of a Ticket of the Project's workflow model: kept in main, or `reading` while the read this call starts goes on.
+ * With `retry` (a person's «Retry») `reading` whenever the path is read again; the kept path when it is too soon for that.
+ */
+export const ticketPathGet = invokeChannel('ticketPath.get', ticketRef.extend({ retry: z.boolean().optional() }), ticketPathStateSchema, 'project', 'read')
 
 /**
  * The calling window watches the Project: its Tickets in work are read again every 5 minutes, and every path read of the

@@ -105,7 +105,8 @@ Project panel, and **View all in Library** opens the [Library](results.md#librar
 - **Evidence**: for each Ticket with items in its done section, `N of M verified`, its manual items, and **Show the
   matrix**, the Ticket's [Evidence](evidence.md) matrix.
 - **Returns**: the summary of the frame's [Returns](epic-frames.md#epic-frame), from the same read. It is read only when
-  **Read returns** is pressed; **Read again** reads once more.
+  **Read returns** is pressed; **Read again** reads once more: only the Tickets that changed, and those a source did not
+  answer for 5 minutes ago or more.
 
 A part with nothing in it says so: `No pull requests`, `No archived Sessions of this Epic.`, `No Code story yet.`,
 `No Evidence`, and an Epic without Tickets has no returns to read.

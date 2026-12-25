@@ -46,11 +46,11 @@ export function ticketPathHandlers(service: () => Promise<TicketPathService>): H
     return reader
   }
   return [
-    defineHandler(ticketPathGet, async ({ projectId, epic, num }) => {
+    defineHandler(ticketPathGet, async ({ projectId, epic, num, retry }) => {
       const reader = await service()
       const ref = await reader.lookup(projectId, epic, num)
       if (ref === null) return { state: 'failed', reason: `no Ticket ${epic}/${String(num).padStart(2, '0')} in the workflow of the Project`, at: appNow() }
-      return wire(reader.get(projectId, ref))
+      return wire(reader.get(projectId, ref, { retry: retry === true }))
     }),
     defineHandler(ticketPathOpen, async ({ projectId }, { event }) => {
       const client = clientOf(event)

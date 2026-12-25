@@ -45,8 +45,8 @@ function stubReader() {
       calls.push(`lookup ${projectId} ${epic}/${num}`)
       return epic === REF.epic && num === REF.num ? REF : null
     },
-    get: (projectId, ref) => {
-      calls.push(`get ${projectId} ${ref.epic}/${ref.num}`)
+    get: (projectId, ref, options) => {
+      calls.push(`get ${projectId} ${ref.epic}/${ref.num}${options?.retry === true ? ' retry' : ''}`)
       return { state: 'reading' }
     },
     watch: (projectId) => {
@@ -110,6 +110,14 @@ describe('the ticketPath channels', () => {
     expect(await machine.call('ticketPath.close', { projectId: PROJECT })).toEqual({ ok: true, value: { closed: false } })
     expect(machine.stub.watching.get(PROJECT)).toBe(0)
     expect(machine.stub.calls).toEqual([`watch ${PROJECT}`, `lookup ${PROJECT} ep/3`, `get ${PROJECT} ep/3`, `unwatch ${PROJECT}`])
+  })
+
+  // worfy-polish 469: Retry is a read, so read-only access is enough.
+  it('Retry from a Linked machine with read-only access reaches the reader as one, and whether a source may answer later comes with the path', async () => {
+    const machine = await linked('read')
+    expect(await machine.call('ticketPath.get', { projectId: PROJECT, epic: 'ep', num: 3, retry: true })).toEqual({ ok: true, value: { state: 'reading' } })
+    expect(machine.stub.calls.at(-1)).toBe(`get ${PROJECT} ep/3 retry`)
+    expect(ticketPathStateSchema.parse({ ...READ, path: { ...PATH, journal: null }, retry: 'later' })).toMatchObject({ retry: 'later' })
   })
 
   it('a Ticket the workflow model does not hold is a failed read that names it', async () => {

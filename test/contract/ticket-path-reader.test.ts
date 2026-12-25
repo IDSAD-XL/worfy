@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { RunProfile } from '../../src/main/flight-recorder/service'
-import { GH_CALLS_PER_TICKET, POLL_GH_CALLS, POLL_INTERVAL_MS, SEVERAL_REPOS, TicketPathReader, type TicketPathReaderOptions, type TicketPathState, type TicketRef } from '../../src/main/flight-recorder/ticket-path-reader'
+import { GH_CALLS_PER_TICKET, GIT_NO_ANSWER, NO_HISTORY, POLL_GH_CALLS, POLL_INTERVAL_MS, SEVERAL_REPOS, TicketPathReader, type TicketPathReaderOptions, type TicketPathState, type TicketRef } from '../../src/main/flight-recorder/ticket-path-reader'
 import type { GitRunner } from '../../src/main/workflow/stages'
 import type { TicketState } from '../../src/shared/workflow/types'
 import { DEFAULT_PIPELINE } from '../../src/shared/workflow/pipeline'
@@ -516,6 +516,175 @@ describe('a Ticket that moved on since its path was read', () => {
     await vi.waitFor(() => expect(w.reader.polling()).toBe(false))
     stop()
     expect(told.filter((line) => line.startsWith('ep/03'))).toEqual(['ep/03 true'])
+  })
+})
+
+// worfy-polish 469: a source that did not answer is asked again; a reason that does not pass by itself is not.
+describe('a path a source did not answer for', () => {
+  const OFFLINE = 'GitHub did not answer: gh: could not resolve host'
+  /** A world whose gh fails while `net.offline`; `net.took` moves the clock on by the time a call takes. */
+  function shaky(tickets: TicketRef[], options: WorldOptions = {}) {
+    const net: { offline: boolean; took: () => void } = { offline: true, took: () => undefined }
+    const w = world(tickets, {
+      ...options,
+      hold: async () => {
+        net.took()
+        if (net.offline) throw new Error('gh: could not resolve host')
+      },
+    })
+    return { ...w, net }
+  }
+  const problemsOf = (state: TicketPathState): string[] => (state.state === 'read' ? state.problems : [state.state])
+
+  it('a Ticket in Done: read again when asked once the interval passed, not before, and kept once GitHub answered', async () => {
+    const w = shaky([ticket(3, 'done')])
+    const first = await w.reader.read(PROJECT, ticket(3, 'done'))
+    expect(first).toMatchObject({ state: 'read', problems: [OFFLINE], retry: 'later' })
+    expect(readPath(first).returns).toEqual([])
+
+    w.net.offline = false
+    w.later(POLL_INTERVAL_MS - 1)
+    expect(w.reader.get(PROJECT, ticket(3, 'done'))).toBe(first)
+    expect(await w.reader.read(PROJECT, ticket(3, 'done'))).toBe(first)
+    expect(w.gh).toHaveLength(1)
+
+    w.later(1)
+    // The old path stays on screen while it is read again.
+    expect(w.reader.get(PROJECT, ticket(3, 'done'))).toBe(first)
+    const second = await w.reader.read(PROJECT, ticket(3, 'done'))
+    expect(problemsOf(second)).toEqual([])
+    expect(second).not.toHaveProperty('retry')
+    expect(readPath(second).returns.map((item) => item.label)).toContain('Gate REJECTED')
+    expect(w.gh).toHaveLength(3)
+
+    w.later(2 * HOUR)
+    expect(await w.reader.read(PROJECT, ticket(3, 'done'))).toBe(second)
+    expect(w.gh).toHaveLength(3)
+  })
+
+  it('a GitHub that goes on failing is asked at most once an interval, by an opening and by Retry alike', async () => {
+    const w = shaky([ticket(3, 'done')])
+    await w.reader.read(PROJECT, ticket(3, 'done'))
+    for (let interval = 1; interval <= 3; interval++) {
+      for (const step of [0, POLL_INTERVAL_MS / 2]) {
+        w.later(step)
+        w.reader.get(PROJECT, ticket(3, 'done'), { retry: true })
+        w.reader.get(PROJECT, ticket(3, 'done'))
+        await w.reader.read(PROJECT, ticket(3, 'done'))
+        expect(w.gh).toHaveLength(interval)
+      }
+      w.later(POLL_INTERVAL_MS / 2)
+    }
+  })
+
+  it('Retry: the kept path when it is too soon, «reading» once it is read again', async () => {
+    const w = shaky([ticket(3, 'done')])
+    const first = await w.reader.read(PROJECT, ticket(3, 'done'))
+    expect(w.reader.get(PROJECT, ticket(3, 'done'), { retry: true })).toBe(first)
+    w.net.offline = false
+    w.later(POLL_INTERVAL_MS)
+    expect(w.reader.get(PROJECT, ticket(3, 'done'), { retry: true })).toEqual({ state: 'reading' })
+    // Pressed again meanwhile: the same read.
+    expect(w.reader.get(PROJECT, ticket(3, 'done'), { retry: true })).toEqual({ state: 'reading' })
+    expect(problemsOf(await w.reader.read(PROJECT, ticket(3, 'done')))).toEqual([])
+    expect(w.gh).toHaveLength(1 + GH_CALLS_PER_TICKET)
+  })
+
+  it('a Ticket in work no window shows: read again when asked', async () => {
+    const w = shaky([ticket(4, 'work')])
+    const first = await w.reader.read(PROJECT, ticket(4, 'work'))
+    expect(problemsOf(first)).toEqual([OFFLINE])
+    w.net.offline = false
+    w.later(POLL_INTERVAL_MS)
+    expect(problemsOf(await w.reader.read(PROJECT, ticket(4, 'work')))).toEqual([])
+  })
+
+  it('the poll does not ask a failing GitHub again within the interval of a read a window asked for, and goes on after it', async () => {
+    const w = shaky([ticket(4, 'work')])
+    const stop = w.reader.watch(PROJECT)
+    await vi.waitFor(() => expect(w.reader.polling()).toBe(false))
+    expect(w.gh).toHaveLength(1)
+    // A step of the timer that came late: a window asked in between.
+    w.later(POLL_INTERVAL_MS + MINUTE)
+    await w.reader.read(PROJECT, ticket(4, 'work'))
+    expect(w.gh).toHaveLength(2)
+    w.later(2 * MINUTE)
+    await w.timer.tick?.()
+    expect(w.gh).toHaveLength(2)
+    w.later(POLL_INTERVAL_MS)
+    w.net.took = () => w.later(MINUTE / 2)
+    await w.timer.tick?.()
+    expect(w.gh).toHaveLength(3)
+    // Its own read ended half a minute after that step: the next step reads again all the same.
+    w.later(POLL_INTERVAL_MS - MINUTE / 2)
+    await w.timer.tick?.()
+    expect(w.gh).toHaveLength(4)
+    stop()
+  })
+
+  it("the Profile's account that could not be read costs no gh: Retry reads at once, an opening after the interval", async () => {
+    const options: WorldOptions = { profile: { ...FULL, account: null, accountReason: 'registry is broken', accountUnread: 'registry is broken' } }
+    const w = world([ticket(3, 'done')], options)
+    const first = await w.reader.read(PROJECT, ticket(3, 'done'))
+    expect(first).toMatchObject({ problems: ['GitHub did not answer: registry is broken'], retry: 'now' })
+    options.profile = FULL
+    expect(w.reader.get(PROJECT, ticket(3, 'done'))).toBe(first)
+    expect(w.gh).toEqual([])
+    expect(w.reader.get(PROJECT, ticket(3, 'done'), { retry: true })).toEqual({ state: 'reading' })
+    expect(problemsOf(await w.reader.read(PROJECT, ticket(3, 'done')))).toEqual([])
+    expect(w.gh).toHaveLength(GH_CALLS_PER_TICKET)
+  })
+
+  it('a Profile that could not be read: Retry reads at once', async () => {
+    const w = world([ticket(3, 'done')], { profileFailsOnce: true })
+    expect((await w.reader.read(PROJECT, ticket(3, 'done'))).state).toBe('failed')
+    expect(w.reader.get(PROJECT, ticket(3, 'done')).state).toBe('failed')
+    expect(w.reader.get(PROJECT, ticket(3, 'done'), { retry: true })).toEqual({ state: 'reading' })
+    expect((await w.reader.read(PROJECT, ticket(3, 'done'))).state).toBe('read')
+  })
+
+  it('a reason that does not pass by itself is not read again, by Retry neither: several repositories, a Tickets root outside git, a branch that is gone', async () => {
+    const several = world([ticket(3, 'done')], { severalRepos: true })
+    const calls = { gh: 0, git: 0 }
+    const readerOf = (code: number | null, silent: boolean) =>
+      new TicketPathReader({
+        projectRoot: () => ROOT,
+        profile: async () => (silent ? { ...FULL, mode: 'silent' } : FULL),
+        gh: async (_root, args) => {
+          calls.gh += 1
+          return JSON.stringify(args[0] === 'pr' ? [prOf(3, true)] : runsOf(3))
+        },
+        git: async (_cwd, args) => {
+          calls.git += 1
+          return { code: args.includes('--git-dir') ? 0 : code, stdout: '' }
+        },
+        tickets: async () => [ticket(3, 'done')],
+        harnessHome: '/harness',
+        now: () => now,
+      })
+    let now = START + 3 * HOUR
+    const gone = readerOf(128, true)
+    const outside = readerOf(128, false)
+    for (const [reader, problems, later] of [
+      [several.reader, [SEVERAL_REPOS], several.later],
+      [outside, [NO_HISTORY], (ms: number) => void (now += ms)],
+      [gone, [NO_HISTORY, 'branch deleted'], (ms: number) => void (now += ms)],
+    ] as const) {
+      const first = await reader.read(PROJECT, ticket(3, 'done'))
+      expect(problemsOf(first)).toEqual(problems)
+      expect(first).not.toHaveProperty('retry')
+      const spent = [several.gh.length, several.git.length, calls.gh, calls.git]
+      later(2 * HOUR)
+      expect(reader.get(PROJECT, ticket(3, 'done'), { retry: true })).toBe(first)
+      expect(await reader.read(PROJECT, ticket(3, 'done'))).toBe(first)
+      expect([several.gh.length, several.git.length, calls.gh, calls.git]).toEqual(spent)
+    }
+    expect(several.gh).toEqual([])
+    expect(calls.gh).toBe(GH_CALLS_PER_TICKET)
+
+    // git that gave no answer at all does not say that the Tickets root is outside git: that passes.
+    const silent = await readerOf(null, false).read(PROJECT, ticket(3, 'done'))
+    expect(silent).toMatchObject({ problems: [GIT_NO_ANSWER], retry: 'later' })
   })
 })
 
