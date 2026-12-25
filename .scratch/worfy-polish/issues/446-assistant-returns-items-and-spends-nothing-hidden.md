@@ -18,12 +18,44 @@ Source: глубокий review Assistant и Schedules (Opus, Fable; пункт 
 4. Уведомление о том же срочном пункте приходит заново после каждого перезапуска worfy (`window/notices.ts:33`), а `assistant.md:686-689` обещает обратное. Рассказанные id хранятся рядом с `card.told`, список не растёт без конца.
 5. Scheduled run с Auto-approval передан человеку как Needs you, агент работает дальше, а папка `TMPDIR` уже удалена (`src/main/schedules/run.ts:1258-1264`, `approval.ts:144`, `:175-177`). При Needs you папка живёт до конца Session, остатки убираются при следующем старте worfy; удаляются только папки, которые создал worfy. Done — как сейчас.
 
+Добавлено Orchestrator-ом 2026-12-25 (глубокое чтение Schedules и Update, находки 1 и 3):
+
+6. Выход из worfy или «Restart now» удаляет временную папку run-а, который после старта продолжается: `cutOff` → `approval.close()` → `removeTreeAsync(runTemp)`. Выход закрывает policy и папку оставляет; удаляет её только настоящий конец run-а, в том числе Interrupted после старта.
+7. Конец run-а удаляет worktree, в котором человек работает через «Fork from here»: `putAway` → `cleanUp` → `git worktree remove`. worfy сначала спрашивает живые Session-ы о каждой папке run-а; есть живая — «worktree kept».
+
 ## Готово, когда
 
-- [ ] Test-ы на каждый пункт, красные без исправления.
-- [ ] Прежние test-ы Assistant, Schedules и PR inbox зелёные, mutant-ы красные. `docs/features/assistant.md`, `schedules.md` говорят то же, что код.
+- [x] Test-ы на каждый пункт, красные без исправления.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on the changed test files of the Assistant, Settings and Schedules exit 0; each item was red before its fix · mac - · 438765de85ab34dc365f1c4d89d7b82e7e9a7f55
+- [x] Файл во временной папке run-а цел после выхода из worfy и продолжения run-а; Interrupted и конец run-а папку удаляют. Test красный без исправления.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/schedule-several-repositories.test.ts -t "what a quit and a person leave"` exit 0 · mac - · 438765de85ab34dc365f1c4d89d7b82e7e9a7f55
+- [x] Чистый worktree остаётся, пока в любой папке run-а работает вторая живая Session. Test красный без исправления.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-window.test.ts test/unit/schedule-run-outcome.test.ts` exit 0 · mac - · 438765de85ab34dc365f1c4d89d7b82e7e9a7f55
+- [x] Прежние test-ы Assistant, Schedules и PR inbox зелёные, mutant-ы красные. `docs/features/assistant.md`, `schedules.md` говорят то же, что код.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` on 100 test files of the Assistant, Schedules, the PR inbox and Settings exit 0, 24 mutants red · mac - · 438765de85ab34dc365f1c4d89d7b82e7e9a7f55
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
 
 - `src/main/assistant/core/`, `wake/`, `sources/`, `schedule/`, `window/notices.ts`, `src/main/schedules/run.ts`, `approval.ts`
+
+## Итог
+
+Все семь пунктов подтвердились красными test-ами.
+
+- **Пункт возвращается.** PR, у которого CI снова упал, строка Health check и окно Limits открывают свой пункт заново, даже если `updatedAt` тот же. Закрытый человеком пункт в тот же день остаётся закрытым. Пока GitHub отвечает `UNKNOWN`, пункт «нужно исправить» не закрывается и не возвращается.
+- **Скрытое не будит**, ни пачкой, ни срочно, и не попадает в первое сообщение пробуждения. Показанный снова пункт ждёт, как любой другой. Пункты без Duty будят, как раньше. Check Slack и Jira идёт, только пока включена его Duty.
+- **Limits.** Удержанный check не запускается и провалом не считается, срок — конец ожидания. В Settings стоит «Slack waits for the Limits, next check at 13:00». Check now отвечает отказом, только когда Limits исчерпаны; автоматический check ждёт и выше 80 % пятичасового окна, как пробуждения.
+- **Уведомления.** Рассказанные id лежат в `assistant/window.json` рядом с `card.told`; остаются только id пунктов, которые у worfy ещё есть.
+- **Временная папка run-а.** При Needs you живёт, пока Session не закрылась и её процесс не вышел. Выход из worfy её не трогает, и run продолжается со своими файлами. Done, Error, Timed out и Interrupted её удаляют. Остатки уходят при старте: только папки с id run-а в имени, не ссылки; если историю прочитать нельзя, не удаляется ничего.
+- **Worktree под живой Session** остаётся, строка истории говорит «worktree kept». Позже его удаляет человек через Remove worktree в History, когда закроет свою Session: сам worfy к нему не возвращается. У run-а по нескольким репозиториям живая Session в одной папке оставляет все.
+
+Что стоит знать:
+
+- Duty на паузе скрывает пункты и никого не будит, но её check Slack или Jira продолжает идти: ticket просит остановить его только при выключенной Duty.
+- Если worfy ещё не знает, что Limits исчерпаны (ни одна Session об этом не сказала), check всё равно упадёт и посчитается провалом.
+- Окно Limits, которое несколько раз переходит от предупреждения к норме и обратно, теперь каждый раз возвращает свой пункт.
+- worfy узнаёт живую Session по её рабочей папке. Session, открытую глубже, в подпапке worktree, он не видит; так же работает и Remove worktree.
+- Пункт Session моложе порога Duty по-прежнему может разбудить: это не «скрыто человеком», поведение прежнее.
+
+Проверено: 24 mutant-а красные, среди них прежнее поведение каждого пункта. 100 файлов test-ов Assistant, Schedules, PR inbox и Settings прошли, изменённые — ещё и с `--repeats 9`; у `schedule-several-repositories.test.ts` с повторами шли только новые test-ы. `pnpm typecheck` и eslint изменённых файлов — exit 0. Не проверялись окно Electron, Windows, настоящие Slack, Jira, Claude Code и Codex. gate fast не запускался: полный run делает CI.
