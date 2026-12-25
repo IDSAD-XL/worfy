@@ -164,15 +164,16 @@ const KEY = /^(?!---\s)("[^"\\]*"|'(?:[^']|'')*'|(?:[^\s"'#&*!|>%@`{}[\],?:-]|[?
  *   lines               the lines of the text;
  *   start, end, empty   the `collections:` line, the first line after its block, whether it is `collections: {}`;
  *   collections         [{ name, path, pathLine, update, updateLine }]; a path or an update that is not one plain or
- *                       quoted value on one line is null;
+ *                       quoted value on one line is null, and its line is there;
  *   inline              the `collections:` line when it holds any other value;
- *   unread              the first line that may be anything, a collection too, or that a block added behind it would change:
- *                       nothing may be written then;
+ *   unread              the first line that may be anything, a collection too: nothing may be written then;
+ *   kept                the first line that begins a text which takes in the blank lines behind it, or the end of the file: a
+ *                       block added there may change it, and nothing may be written then either;
  *   opaque              the first line where a collection is plain to see and its path or update is not.
  */
 function readCollections(text) {
     const lines = text.split("\n")
-    const read = { lines, collections: [], start: -1, end: -1, empty: false, inline: -1, unread: -1, opaque: -1 }
+    const read = { lines, collections: [], start: -1, end: -1, empty: false, inline: -1, unread: -1, kept: -1, opaque: -1 }
     const mark = (what, n) => {
         if (read[what] < 0) read[what] = n
     }
@@ -203,9 +204,8 @@ function readCollections(text) {
         }
         if (top === null) mark("unread", n)
         if (top !== "collections") continue
-        // The text of such a value takes in the blank lines behind it, or the end of the file.
         const block = /\s[|>]([+\d]*)\s*(?:\s#.*)?$/.exec(line)
-        if (block && (block[1].includes("+") || !text.endsWith("\n"))) mark("unread", n)
+        if (block && (block[1].includes("+") || !text.endsWith("\n"))) mark("kept", n)
         if (indent === 2 && key !== undefined) {
             current = { name: q.unquote(key), path: null, pathLine: -1, update: null, updateLine: -1, indent: alone ? 0 : -1 }
             read.collections.push(current)
@@ -229,7 +229,10 @@ function readCollections(text) {
             const field = /^ {4}(path|update):\s+(("|').*\3|(?!.*\s#)[^\s"'>|&*!].*?)\s*$/.exec(line)
             value = field && field[1]
             if (field) Object.assign(current, { [field[1]]: q.unquote(field[2]), [`${field[1]}Line`]: n })
-            else if (key === undefined ? !/^ {4}-\s/.test(line) : ["path", "update"].includes(q.unquote(key))) mark("opaque", n)
+            else if (key === undefined ? !/^ {4}-\s/.test(line) : ["path", "update"].includes(q.unquote(key))) {
+                mark("opaque", n)
+                if (key !== undefined) current[`${q.unquote(key)}Line`] = n
+            }
         }
     }
     if (read.start < 0) mark("unread", marker) // the block would come before it, in a document of its own

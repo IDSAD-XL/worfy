@@ -288,8 +288,10 @@ const withLock = (work) => {
         letGo()
     }
 }
-// A line of index.yml that is not understood: nothing is written into the file.
-function refuseUnread({ text, unread }) {
+// A line of index.yml that is not understood, or a text a new block may change: nothing is written into the file.
+function refuseUnread({ text, unread, kept }) {
+    if (unread < 0 && kept >= 0)
+        die(1, `line ${kept + 1} of ${INDEX_YML} begins a text that takes in the empty lines behind it or the end of the file, and a collection added there may change it: write it with \`|-\` and run qmd-collections again — nothing changed`)
     if (unread < 0) return
     const what = text.startsWith("\uFEFF") ? "begins with a byte order mark: save the file without it" : "is not in the form qmd writes: `collections:` at the start of its line, a collection as its name and a colon indented by two spaces, its fields by four"
     die(1, `line ${unread + 1} of ${INDEX_YML} ${what}, and run qmd-collections again — nothing changed`)
@@ -476,7 +478,7 @@ const {
             if (rest.length === 0) lines.push("")
         } else {
             let at = now.end
-            while (at > now.start + 1 && lines[at - 1].trim() === "") at--
+            while (at > now.start + 1 && /^[ \t\r]*$/.test(lines[at - 1])) at-- // not trim(): a line of one nbsp is text in YAML
             lines.splice(at, 0, ...added)
             if (now.empty) lines[now.start] = "collections:"
         }

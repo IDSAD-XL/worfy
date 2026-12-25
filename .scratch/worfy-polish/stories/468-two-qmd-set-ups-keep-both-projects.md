@@ -10,7 +10,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 468 · PR: - · Language: ru
 
 ## 2. Файл читается заново под lock-ом
 
-Code: `harness/bin/qmd-collections:300-315` · key lines: 312, 313
+Code: `harness/bin/qmd-collections:302-317` · key lines: 314, 315
 
 ```js
 function editIndex(plan) {
@@ -60,7 +60,7 @@ process.on("exit", letGo)
 
 ## 4. Потерянные collections возвращаются
 
-Code: `harness/bin/qmd-collections:430-435` · key lines: 432, 434
+Code: `harness/bin/qmd-collections:432-437` · key lines: 434, 436
 
 ```js
 // A connected project gets back only what index.yml lost of these three; the rest is as the person has it.
@@ -79,21 +79,23 @@ if (named.length > 0) {
 
 ## 5. Непонятный файл не пишется
 
-Code: `harness/bin/qmd-collections:292-296` · key lines: 293, 295
+Code: `harness/bin/qmd-collections:292-298` · key lines: 293, 295
 
 ```js
-function refuseUnread({ text, unread }) {
+function refuseUnread({ text, unread, kept }) {
+    if (unread < 0 && kept >= 0)
+        die(1, `line ${kept + 1} of ${INDEX_YML} begins a text that takes in the empty lines behind it or the end of the file, and a collection added there may change it: write it with \`|-\` and run qmd-collections again — nothing changed`)
     if (unread < 0) return
     const what = text.startsWith("\uFEFF") ? "begins with a byte order mark: save the file without it" : "is not in the form qmd writes: `collections:` at the start of its line, a collection as its name and a colon indented by two spaces, its fields by four"
     die(1, `line ${unread + 1} of ${INDEX_YML} ${what}, and run qmd-collections again — nothing changed`)
 }
 ```
 
-- Что делает: `readCollections` из `qmd-copy.cjs` разбирает файл по строкам и отмечает первую, которую не поняла (`unread`). Если такая есть, запись не делается: exit 1 с номером строки.
+- Что делает: `readCollections` из `qmd-copy.cjs` разбирает файл по строкам и отмечает первую, которую не поняла (`unread`), и текст с `|+`, который новый блок мог бы изменить (`kept`). Если такие есть, запись не делается: exit 1 с номером строки.
 - Почему здесь: `editIndex` зовёт эту проверку перед каждой записью, до lock-а и под ним, поэтому обойти её не может ни первое подключение, ни правка `update:`. Ещё раз она стоит до clone, чтобы не клонировать зря.
 - Без него: в файле с BOM появлялся второй `collections:`, exit был 0, и qmd не видел collections остальных Project-ов.
 - Требование: [Итог](../issues/468-two-qmd-set-ups-keep-both-projects.md#итог)
-- Риски и пробелы test-ов: форму «файл понят» проверяет таблица из 38 файлов: каждый либо отвергнут и не изменён, либо после записи прочитан YAML parser-ом так же, как до неё. Parser в test-е — `js-yaml`, а не тот, что у qmd (`yaml`).
+- Риски и пробелы test-ов: форму «файл понят» проверяет таблица из 39 файлов: каждый либо отвергнут и не изменён, либо после записи прочитан YAML parser-ом так же, как до неё. Parser в test-е — `js-yaml`, а не тот, что у qmd (`yaml`).
 
 ## 6. «Add project» не говорит «added» зря
 
@@ -151,6 +153,7 @@ Lock нового вида не заведён, и clone пропавшей ко
 - `pnpm typecheck`: exit 0; `eslint` на изменённых файлах: exit 0. 14 mutant-ов красные.
 - После review: те же test-ы и shell test-ы ещё раз, exit 0. Ещё 10 mutant-ов красные.
 - После второго review: таблица форм `index.yml`; на прежних скриптах красные 29 test-ов. Ещё 21 mutant красный.
+- После третьего review: строка из одного nbsp, `update:` на двух строках, `qmd-refresh` на формах человека; 6 mutant-ов красные.
 
 - Требование: [Готово, когда](../issues/468-two-qmd-set-ups-keep-both-projects.md#готово-когда)
 
@@ -158,7 +161,7 @@ Lock нового вида не заведён, и clone пропавшей ко
 
 ### 1. Почему первое чтение в `editIndex` делается без lock-а?
 Ответ: чтобы запуск, которому нечего менять, не ждал чужого обновления индекса, которое может держать lock минутами.
-Строки: `harness/bin/qmd-collections:309-310`
+Строки: `harness/bin/qmd-collections:311-312`
 
 ### 2. Что останется после отказа под lock-ом, если убрать обработчик `exit`?
 Ответ: папка lock-а. Отказ кончает процесс через `process.exit`, и `finally` не выполняется.
@@ -166,4 +169,4 @@ Lock нового вида не заведён, и clone пропавшей ко
 
 ### 3. Почему у подключённого Project-а не возвращаются все три collections?
 Ответ: Profile мог назвать не все, а остальные человек убрал или поправил сам. Возвращается только названное и потерянное.
-Строки: `harness/bin/qmd-collections:430-435`
+Строки: `harness/bin/qmd-collections:432-437`

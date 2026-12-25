@@ -1329,7 +1329,7 @@ describe('index.yml in a form of a person: qmd reads every other collection as b
   ])('refused with the line, the file is as it was: %s', async (_name, text, line) => {
     const run = await connect(text)
     expect(run).toMatchObject({ code: 1, stderr: expect.stringContaining(`line ${line} of ${index} `) as string })
-    expect([run.stderr.includes('nothing changed'), run.stderr.includes('byte order mark')]).toEqual([true, text.startsWith('\uFEFF')])
+    expect([run.stderr.includes('nothing changed'), run.stderr.includes('byte order mark'), run.stderr.includes('begins a text that takes in')]).toEqual([true, text.startsWith('\uFEFF'), /update: \|/.test(text)])
     expect([readFileSync(index, 'utf8'), readdirSync(dirname(index)), existsSync(join(home, '.cache', 'qmd', 'refresh.lock'))]).toEqual([text, ['index.yml'], false])
   })
 
@@ -1351,6 +1351,7 @@ describe('index.yml in a form of a person: qmd reads every other collection as b
     ['lists of a person', `ignore:\n- a\n- b: c\ncollections:\n${notes}    ignore:\n    - "x/**"\n`],
     ['text that looks like the key', `about: |\n  collections:\n    notes:\ncollections:\n${notes}`],
     ['line ends of Windows', `collections:\n${notes}${models}`.replaceAll('\n', '\r\n')],
+    ['a text whose last line is one nbsp', `collections:\n${notes}    context: |-\n      mine\n      \u00A0\n`],
     ['no last line end', `collections:\n${notes}`.trimEnd()],
   ])('written, and the rest is read as before: %s', async (_name, text) => {
     const run = await connect(text)
@@ -1366,12 +1367,26 @@ describe('index.yml in a form of a person: qmd reads every other collection as b
     expect(readFileSync(index, 'utf8')).toBe(text)
   })
 
-  /** qmd-collections of a Silent mode Project that is not connected yet, over index.yml with `text`: no copy, and a qmd that does nothing. */
-  async function connect(text: string): Promise<Run> {
+  it('an update: of the Project itself that goes on in the next line is a command of the person: not written over', async () => {
+    const text = 'collections:\n  site-tickets:\n    path: /m\n    update: qmd-sync-main site\n      && ./build\n'
+    const run = await connect(text, ['site-tickets'])
+    expect(run).toMatchObject({ code: 0, stderr: '', stdout: expect.stringContaining('nothing to change') as string })
+    expect(readFileSync(index, 'utf8')).toBe(text)
+  })
+
+  it('a text that keeps the empty lines behind it does not hide who reads a folder', async () => {
+    mkdirSync(dirname(index), { recursive: true })
+    writeFileSync(index, `collections:\n  mine:\n    path: ${JSON.stringify(join(root, 'gone'))}\n    update: git pull\n    context: |+\n      a\n\n`)
+    register('site', [root])
+    expect((await script('qmd-collections', '--missing')).stdout).toContain('mine: its folder')
+  })
+
+  /** qmd-collections of a Silent mode Project that is not connected yet, or has `collections`, over index.yml with `text`: no copy, and a qmd that does nothing. */
+  async function connect(text: string, collections: string[] = []): Promise<Run> {
     const folder = join(root, 'workflow')
     mkdirSync(folder)
     mkdirSync(join(root, 'work'))
-    register('site', [join(root, 'work')])
+    register('site', [join(root, 'work')], { collections })
     amend('site', { mode: 'silent', workflow: { folder } })
     writeFileSync(join(root, 'bin', 'qmd'), '#!/usr/bin/env node\n', { mode: 0o755 })
     mkdirSync(dirname(index), { recursive: true })

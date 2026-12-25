@@ -56,6 +56,7 @@ const path = require("node:path")
 const { spawnSync } = require("node:child_process")
 const { git: GIT } = require("../hooks/eval-env.cjs")
 const q = require("../lib/qmd-common.cjs")
+const { readCollections } = require("../lib/qmd-copy.cjs")
 
 logFailure = (error) => fs.appendFileSync(q.logFile(), `${q.timestamp()} qmd-refresh: ${error && error.message}\n`)
 
@@ -142,37 +143,17 @@ const QMD = q.findQmd()
 if (!QMD) die(127, `qmd not found, the index is not updated; ${q.GREP_FALLBACK}`, "stderr")
 if (indexText === undefined) die(1, `no ${INDEX_YML}`)
 
-// Parsing index.yml: collections are keys indented by 2 under `collections:`, their fields are indented by 4.
 const MIRRORS = [] // profile of each git copy
 const LOCAL_DIRS = [] // path of each local collection
 {
-    let inside = false
-    let current = null
-    const flush = () => {
-        if (current) {
-            const profile = q.syncProfile(current.update)
-            if (profile) {
-                if (!MIRRORS.includes(profile)) MIRRORS.push(profile)
-            } else if (!current.update && current.path) LOCAL_DIRS.push(current.path)
-        }
-        current = null
+    const { lines, collections } = readCollections(indexText)
+    for (const { path: dir, update, updateLine } of collections) {
+        // A command the reader does not take (a comment behind it, several lines) is looked at as the line has it.
+        const profile = q.syncProfile(update ?? (lines[updateLine] ?? "").replaceAll('\\"', '"'))
+        if (profile) {
+            if (!MIRRORS.includes(profile)) MIRRORS.push(profile)
+        } else if (updateLine < 0 && dir) LOCAL_DIRS.push(dir)
     }
-    for (const line of indexText.split(/\r?\n/)) {
-        if (/^[^ #]/.test(line)) {
-            flush()
-            inside = /^collections:/.test(line)
-            continue
-        }
-        if (!inside) continue
-        if (/^ {2}[^ #][^:]*:\s*$/.test(line)) {
-            flush()
-            current = { path: "", update: "" }
-            continue
-        }
-        const field = /^ {4}(path|update):(.*)$/.exec(line)
-        if (current && field) current[field[1]] = q.unquote(field[2])
-    }
-    flush()
 }
 
 // Copy, branch, account of each git copy — from the profile via qmd-sync-main --describe.

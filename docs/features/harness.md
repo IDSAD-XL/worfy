@@ -691,7 +691,8 @@ when a missing collection has any other name, or is `<project>-docs` of a Profil
 `qmd-collections` writes nothing into an `index.yml` it does not understand, whether the Project is connected already or for the
 first time: a byte order mark, JSON, another indent, an anchor or a tag before a name. A block added there could stop qmd for
 every Project, so the script exits 1, names the line and leaves the file as it is. It reads a comment behind a name, a name in
-quotes and an `update:` of several lines, and writes beside them.
+quotes and an `update:` of several lines, and writes beside them; `qmd-refresh` reads the file the same way. A text with `|+`
+is refused too, in words of its own: a block added behind it may change it.
 The token of the Profile's `github.account` goes to `https://github.com` only. For an origin on another server (GitLab, GitHub
 Enterprise) git uses the credentials the person has for it. An update in the background and the check of the Stop hook ask nobody for a
 password: without credentials they fail, and the index stays as it is.

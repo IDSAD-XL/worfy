@@ -129,6 +129,21 @@ out="$(run_refresh)"; rc=$?
     && ok "refresh: an update line that starts with a node's full path is read as a git copy" || bad "refresh, update line with a full node path: out=${out:0:300}"
 grep -qx update "$T/qmd.calls" 2>/dev/null && ok "refresh (manual): qmd update still ran" || bad "refresh manual: qmd update not called"
 
+# The forms of a person that qmd-collections writes beside: each copy is found.
+cat >"$T/index-forms.yml" <<EOF
+"collections" : # mine
+  commented: # my notes
+    path: $T/x
+    update: "node \"/x/qmd-sync-main\" commented" # each hour
+  'quoted' :
+    path: $T/y
+    update: /x/qmd-sync-main quoted
+      && ./build
+EOF
+out="$(HOME="$H" PATH="$FAKEBIN:$PATH" QMD_INDEX_YML="$T/index-forms.yml" QMD_REFRESH_SYNC="$T/sync" node "$BIN/qmd-refresh" --wait 2>&1)"; rc=$?
+[ "$rc" -eq 1 ] && [[ "$out" == *"profile commented not resolved"* ]] && [[ "$out" == *"profile quoted not resolved"* ]] \
+    && ok "refresh: git copies are found in an index.yml in a person's form" || bad "refresh, a person's form: rc=$rc out=${out:0:300}"
+
 # A profile warning on the stderr of --describe (bin/profile warns and still answers): the copy is
 # used, the warning passes through, and it is not read as part of the copy path.
 node_stub "$T/sync-warn" 'if (A[0] !== "--describe") process.exit(0)
