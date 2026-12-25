@@ -14,8 +14,9 @@
 //
 // Ticket 10: `gettingStarted.removeDemo` asks with a native dialog on the window that called, and
 // removes the demo through DemoRemover (src/main/getting-started/remove.ts), wired here to the app's
-// Project list, Layouts, Orchestrators, Sessions, Terminals and Harness.
-import { BrowserWindow, dialog } from 'electron'
+// Project list, Layouts, Orchestrators, Sessions, Terminals and Harness. The creation uses the same
+// wiring to remove what one cut short left (worfy-polish ticket 454), with a dialog of its own.
+import { app, BrowserWindow, dialog } from 'electron'
 import { homedir, tmpdir } from 'node:os'
 import {
   gettingStartedChanged,
@@ -40,9 +41,9 @@ import type { Orchestrators } from '../agent/orchestrator'
 import type { SessionRegistry } from '../agent/session'
 import { SessionSettingsStore } from '../agent/session-settings'
 import { toEveryWindow } from '../broadcast'
-import { DemoCostSwitch, DemoCreator, demoGit, gateRegistryRepos, type CostDeps } from '../getting-started/demo'
+import { DemoCostSwitch, DemoCreator, DemoQueue, demoGit, gateRegistryRepos, type ConfirmFolder, type CostDeps } from '../getting-started/demo'
 import { GettingStartedProgress } from '../getting-started/progress'
-import { DemoRemover, removeConfirmation, type RemoveDeps } from '../getting-started/remove'
+import { DemoRemover, recreateConfirmation, removeConfirmation, removeUnfinished, type RemoveDeps } from '../getting-started/remove'
 import { gettingStartedState, type GettingStartedState } from '../getting-started/state'
 import { harnessHomes, locateHarness } from '../harness/locate'
 import { layoutStore, type LayoutStore } from '../layout/store'
@@ -58,17 +59,17 @@ import { workflowHub } from './workflow'
 
 /**
  * The handlers over a creation of the Demo project, a state, a cost switch and a removal; tests pass
- * their own. The removal gets the confirmation of the window that asked.
+ * their own. The creation and the removal get the confirmation of the window that asked.
  */
 export function gettingStartedHandlers(
-  createDemo: () => Promise<CreateDemoResult>,
+  createDemo: (confirm: ConfirmFolder) => Promise<CreateDemoResult> = (confirm) => appCreator().create(confirm),
   state: () => Pick<GettingStartedState, 'read' | 'setSection' | 'noticeSeen' | 'hintSeen'> = gettingStartedState,
   setCost: (cost: DemoCost) => Promise<GettingStartedSnapshot> = (cost) => appCostSwitch().set(cost),
-  removeDemo: (confirm: RemoveDeps['confirm']) => Promise<RemoveDemoResult> = (confirm) => appRemover().remove(confirm),
+  removeDemo: (confirm: ConfirmFolder) => Promise<RemoveDemoResult> = (confirm) => appRemover().remove(confirm),
 ): HandlerModule {
   return [
-    defineHandler(gettingStartedCreateDemo, () => createDemo()),
-    defineHandler(gettingStartedRemoveDemo, (_input, { event }) => removeDemo((folder) => confirmRemoval(BrowserWindow.fromWebContents(event.sender), folder))),
+    defineHandler(gettingStartedCreateDemo, (_input, { event }) => createDemo((...asked) => confirmFolder(BrowserWindow.fromWebContents(event.sender), recreateConfirmation(...asked)))),
+    defineHandler(gettingStartedRemoveDemo, (_input, { event }) => removeDemo((...asked) => confirmFolder(BrowserWindow.fromWebContents(event.sender), removeConfirmation(...asked)))),
     defineHandler(gettingStartedStateChannel, () => state().read()),
     defineHandler(gettingStartedSetSection, ({ section }) => state().setSection(section)),
     defineHandler(gettingStartedNoticeSeen, () => state().noticeSeen()),
@@ -138,26 +139,52 @@ async function gitEnv(): Promise<Record<string, string | undefined>> {
   return env
 }
 
+let quitting: AbortController | undefined
+
+/**
+ * Aborted when the app quits: a bin/project-connect of the demo still running then is killed, and none
+ * is started, as for "Add project" (src/main/ipc/projects.ts). Subscribed on the first run of the script.
+ */
+function quitSignal(): AbortSignal {
+  if (quitting === undefined) {
+    const controller = new AbortController()
+    app.on('will-quit', () => controller.abort())
+    quitting = controller
+  }
+  return quitting.signal
+}
+
+/** `bin/project-connect` of the Harness on the machine, for the creation and the removal. */
+const appConnect = () => connectScriptRunner({ harness: () => locateHarness(harnessHomes(claudeHome())), env: async () => (await agentEnv()).env, signal: quitSignal })
+
+/** `bin/profile -C <folder> --name` of the Harness on the machine. */
+const appProfileName: RemoveDeps['profileName'] = async (folder) => profileRunner(claudeHome(), (await agentEnv()).env)(folder, ['-C', folder, '--name'])
+
+/** One for the creator and the remover, so neither runs into the other. */
+const demoQueue = new DemoQueue()
+
 let creator: DemoCreator | null = null
 
 /** The app's creator, made on the first call: importing this module does no I/O. */
 function appCreator(): DemoCreator {
-  creator ??= new DemoCreator(() => ({
+  creator ??= new DemoCreator((confirm) => ({
     home: homedir(),
     tmpdir: tmpdir(),
     git: async (args, cwd) => demoGit(await gitEnv())(args, cwd),
-    connect: connectScriptRunner({ harness: () => locateHarness(harnessHomes(claudeHome())), env: async () => (await agentEnv()).env }),
+    connect: appConnect(),
     projects: projectStore(),
     openOrchestrator: (projectId, firstSettings) => sharedOrchestrators().open(projectId, { firstSettings }),
     state: gettingStartedState(),
+    removeUnfinished: (left, untouched) => removeUnfinished(appRemoveDeps(confirm), left, untouched),
     registeredRepos: gateRegistryRepos(() => locateHarness(harnessHomes(claudeHome())).gateDir),
+    profileName: appProfileName,
     progress: (step) => toEveryWindow((client) => emit(client, gettingStartedCreateProgress, { step })),
-  }))
+  }), demoQueue)
   return creator
 }
 
-/** The native dialog of the removal, on the window that asked; only "Confirm" (button 0) removes. */
-async function confirmRemoval(owner: BrowserWindow | null, folder: string): Promise<boolean> {
+/** The native dialog before a folder of the demo is deleted, on the window that asked; only "Confirm" (button 0) deletes. */
+async function confirmFolder(owner: BrowserWindow | null, text: { message: string; detail: string }): Promise<boolean> {
   const options = {
     type: 'warning' as const,
     buttons: ['Confirm', 'Cancel'],
@@ -165,7 +192,7 @@ async function confirmRemoval(owner: BrowserWindow | null, folder: string): Prom
     defaultId: 1,
     cancelId: 1,
     title: 'Getting started',
-    ...removeConfirmation(folder),
+    ...text,
     noLink: true,
   }
   const { response } = owner ? await dialog.showMessageBox(owner, options) : await dialog.showMessageBox(options)
@@ -227,17 +254,15 @@ export function stopAndHold(
   }
 }
 
-let remover: DemoRemover | null = null
-
-/** The app's remover, made on the first call: importing this module does no I/O. */
-function appRemover(): DemoRemover {
-  remover ??= new DemoRemover((confirm) => ({
+/** RemoveDeps over the app. */
+function appRemoveDeps(confirm: ConfirmFolder): RemoveDeps {
+  return {
     home: homedir(),
     dataRoot: dataRoot(),
     confirm,
-    profileName: async (folder) => profileRunner(claudeHome(), (await agentEnv()).env)(folder, ['-C', folder, '--name']),
+    profileName: appProfileName,
     registeredRepos: gateRegistryRepos(() => locateHarness(harnessHomes(claudeHome())).gateDir),
-    connect: connectScriptRunner({ harness: () => locateHarness(harnessHomes(claudeHome())), env: async () => (await agentEnv()).env }),
+    connect: appConnect(),
     projects: {
       find: (id) => projectStore().find(id),
       // As projects.remove does: the Layout written while the Project is listed, forgotten once it is out.
@@ -252,7 +277,14 @@ function appRemover(): DemoRemover {
     sessions: sessionPlaces(sharedRegistry()),
     terminals: terminalPlaces(terminalNodeRegistry(), (projectId) => projectStore().find(projectId)?.path ?? null),
     state: gettingStartedState(),
-  }))
+  }
+}
+
+let remover: DemoRemover | null = null
+
+/** The app's remover, made on the first call: importing this module does no I/O. */
+function appRemover(): DemoRemover {
+  remover ??= new DemoRemover(appRemoveDeps, demoQueue)
   return remover
 }
 
@@ -312,4 +344,4 @@ export function startGettingStarted(): () => Promise<void> {
   }
 }
 
-export default gettingStartedHandlers(() => appCreator().create()) satisfies HandlerModule
+export default gettingStartedHandlers() satisfies HandlerModule

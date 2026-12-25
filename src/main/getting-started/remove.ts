@@ -7,8 +7,12 @@
 //     worfy's data folder or a folder inside or above it (protectedReason);
 //   - `bin/profile -C <folder> --name` answers `worfy-demo`, and that Profile is the demo's: every gate
 //     registry entry of it names this folder (profileIsOurs of demo.ts, the check of its forget()).
-// Otherwise the answer is a refusal and nothing is touched. Then:
-//   1. the native dialog with the text of the spec and the folder; Cancel — nothing;
+// Otherwise the answer is a refusal and nothing is touched. One case has no Profile to ask: a removal
+// cut short in step 3 or after it (worfy closed in the middle). When the Harness has no Profile for the
+// folder, no gate registry entry of that name is over another one, and the folder still holds the demo's
+// repository, the removal goes on without step 3 (profileGone; worfy-polish ticket 454). Then:
+//   1. the native dialog with the text of the spec, the folder and the git worktrees elsewhere, which lose
+//      their repository; Cancel — nothing;
 //   2. the demo's Orchestrator stops, and every Session and Terminal whose folder is inside the demo's,
 //      or is a git worktree of its repository elsewhere (worfy-polish ticket 305), is closed and waited
 //      for: Windows refuses to delete a folder a process works in, and a worktree is left without its
@@ -23,12 +27,15 @@
 //      record names it, and a watched folder is busy on Windows;
 //   6. the folder is deleted, tried again after a pause while it stays (on Windows files are let go
 //      a moment after their process ends). What stays is named in the answer, with the reason.
+// removeUnfinished is the same removal for what a creation cut short left (clearUnfinished of demo.ts).
+// Its dialog is asked only when the folder is not as the creation left it or something works in it; the
+// worfy data folder stays, since the demo created next at that path takes it up, and there is no record.
 // Claude Code's transcripts in ~/.claude/projects stay: they are Claude Code's data, not worfy's.
 //
 // Everything that reaches outside comes in through RemoveDeps, so the contract test runs it over
 // temporary folders (src/main/ipc/getting-started.ts wires the app's).
-import { existsSync, readdirSync } from 'node:fs'
-import { isAbsolute, parse } from 'node:path'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { dirname, isAbsolute, join, parse, resolve } from 'node:path'
 import type { RemoveDemoResult } from '../../shared/ipc/getting-started'
 import { isInsidePath } from '../claude-home/registry'
 import type { ConnectScript } from '../projects/connect'
@@ -36,21 +43,33 @@ import { projectOfFolder } from '../projects/project-of-folder'
 import { realpathOrSelf } from '../projects/real-path'
 import { removeTree } from '../storage/remove'
 import { claudeConfigKey } from '../vendors/claude/project-mcp'
-import { DEMO_PROFILE, profileIsOurs, removeDemoProfile, type DemoDeps } from './demo'
-import type { DemoRecord, GettingStartedState } from './state'
+import { DEMO_PROFILE, holdsDemo, profileIsOurs, profileMissing, removeDemoProfile, type ConfirmFolder, type DemoDeps, type DemoQueue, type UnfinishedDemo } from './demo'
+import type { GettingStartedState } from './state'
 
 /** How many times a folder is asked to go, with FOLDER_PAUSE_MS between two tries. */
 export const FOLDER_TRIES = 5
 export const FOLDER_PAUSE_MS = 1000
 
-/** The confirmation of the spec, section "Texts (draft)", screen Done. */
-export function removeConfirmation(folder: string): {
+/** What a confirmation says of the git worktrees elsewhere, with a space after it; empty when there are none. */
+const worktreesLose = (worktrees: readonly string[]): string =>
+  worktrees.length === 0 ? '' : `Git worktrees of its repository in other folders stop working, and their files stay: ${worktrees.join(', ')}. `
+
+/** The confirmation of the spec, section "Texts (draft)", screen Done, with the git worktrees that lose their repository. */
+export function removeConfirmation(folder: string, worktrees: readonly string[]): {
   message: string
   detail: string
 } {
   return {
     message: 'Remove the demo project?',
-    detail: `worfy closes the demo's Sessions, then deletes the folder ${folder}, and its worfy settings. This cannot be undone.`,
+    detail: `worfy closes the demo's Sessions, then deletes the folder ${folder}, and its worfy settings. ${worktreesLose(worktrees)}This cannot be undone.`,
+  }
+}
+
+/** The question of "Create demo project" before the folder of an unfinished creation goes with what the user put there. */
+export function recreateConfirmation(folder: string, worktrees: readonly string[]): { message: string; detail: string } {
+  return {
+    message: 'Create the demo project again?',
+    detail: `worfy was closed before it finished creating the demo in ${folder}. That folder changed since, or a Session or Terminal works in it. worfy closes them, deletes the folder with everything in it, and creates the demo again. ${worktreesLose(worktrees)}This cannot be undone.`,
   }
 }
 
@@ -60,9 +79,8 @@ export interface RemoveDeps {
   /** worfy's data folder (dataRoot()). */
   dataRoot: string
   /** The native dialog; true only for "Confirm". */
-  confirm: (folder: string) => Promise<boolean>
-  /** `bin/profile -C <folder> --name`; rejects only when it cannot be started. */
-  profileName: (folder: string) => Promise<{ code: number | null; stdout: string }>
+  confirm: ConfirmFolder
+  profileName: DemoDeps['profileName']
   registeredRepos: DemoDeps['registeredRepos']
   /** `bin/project-connect` of the Harness on the machine. */
   connect: ConnectScript
@@ -141,6 +159,32 @@ async function notOurs(deps: RemoveDeps, folder: string): Promise<string | null>
 }
 
 /**
+ * Whether an earlier removal took the Profile and was cut short before the record went: the Harness has
+ * no Profile for the folder, no gate registry entry of that name is over another one, and the folder
+ * still holds the demo's repository. An entry over this folder (project-connect was killed before it
+ * took it out) stays: the next creation says what to do with it.
+ */
+async function profileGone(deps: RemoveDeps, folder: string): Promise<boolean> {
+  if (!holdsDemo(folder) || !(await profileMissing(deps, folder))) return false
+  return (await deps.registeredRepos(DEMO_PROFILE)).length === 0 || (await profileIsOurs(deps, { profile: DEMO_PROFILE, path: folder }))
+}
+
+/** The git worktrees of the repository in `folder` that lie outside it and are there: git keeps the place of each in its folder. */
+function worktreesElsewhere(folder: string): string[] {
+  const kept = join(folder, '.git', 'worktrees')
+  if (!existsSync(kept)) return []
+  return readdirSync(kept).flatMap((name) => {
+    try {
+      const worktree = dirname(resolve(kept, name, readFileSync(join(kept, name, 'gitdir'), 'utf8').trim()))
+      return existsSync(worktree) && !within(worktree, folder) ? [worktree] : []
+    } catch {
+      // No place is written: git does not know it either.
+      return []
+    }
+  })
+}
+
+/**
  * Whether `cwd` is inside the demo's `folder` or in a git worktree of its repository elsewhere, one removed since
  * included (projectOfFolder). The folder is the record's, so a demo that left the list is found too.
  */
@@ -154,11 +198,18 @@ function ofDemo(cwd: string, folder: string): boolean {
   return projectOfFolder(demo, cwd, new Map()) !== undefined
 }
 
-/** Closes every Session and Terminal of the demo in `folder` (ofDemo), and waits for them. Asks git's files, so before the deletion. */
-async function closeInside(deps: RemoveDeps, folder: string): Promise<void> {
+/** The Sessions and Terminals of the demo in `folder` (ofDemo). Asks git's files, so before the deletion. */
+function liveInside(deps: RemoveDeps, folder: string) {
   const inside = (cwd: string | null): boolean => cwd !== null && ofDemo(cwd, folder)
-  const sessions = deps.sessions.list().filter((session) => inside(session.cwd))
-  const terminals = deps.terminals.list().filter((terminal) => inside(terminal.cwd))
+  return {
+    sessions: deps.sessions.list().filter((session) => inside(session.cwd)),
+    terminals: deps.terminals.list().filter((terminal) => inside(terminal.cwd)),
+  }
+}
+
+/** Closes every Session and Terminal of the demo in `folder`, and waits for them. */
+async function closeInside(deps: RemoveDeps, folder: string): Promise<void> {
+  const { sessions, terminals } = liveInside(deps, folder)
   const closing = [...sessions.map((session) => deps.sessions.close(session.sessionId)), ...terminals.map((terminal) => deps.terminals.close(terminal.key))]
   for (const result of await Promise.allSettled(closing)) {
     // Gone already, or not closable: the deletion below says what stays and why.
@@ -217,39 +268,64 @@ async function removeChecked(deps: RemoveDeps): Promise<RemoveDemoResult> {
   const folder = record.path
   const guarded = protectedReason(folder, deps)
   if (guarded !== null) return refused(`worfy does not delete it: ${guarded}.`)
-  const foreign = await notOurs(deps, folder)
+  const gone = await profileGone(deps, folder)
+  const foreign = gone ? null : await notOurs(deps, folder)
   if (foreign !== null) return refused(`Nothing was removed: ${foreign}.`)
-  if (!(await deps.confirm(folder))) return { removed: false, reason: null }
+  if (!(await deps.confirm(folder, worktreesElsewhere(folder)))) return { removed: false, reason: null }
+  return held(deps, record.projectId, () => removeConfirmed(deps, record, { profile: !gone, record: true }))
+}
 
+/**
+ * Removes what a creation that was cut short left in `left.path` (see the top of this file), with the
+ * same guards and proof as removeDemo. Asks first unless the folder is `untouched` and nothing works in it.
+ */
+export async function removeUnfinished(deps: RemoveDeps, left: UnfinishedDemo, untouched: boolean): Promise<RemoveDemoResult> {
+  const guarded = protectedReason(left.path, deps)
+  if (guarded !== null) return refused(`worfy does not delete it: ${guarded}.`)
+  const foreign = await notOurs(deps, left.path)
+  if (foreign !== null) return refused(`Nothing was removed: ${foreign}.`)
+  const { sessions, terminals } = liveInside(deps, left.path)
+  const ask = !untouched || sessions.length > 0 || terminals.length > 0
+  if (ask && !(await deps.confirm(left.path, worktreesElsewhere(left.path)))) return { removed: false, reason: null }
+  return held(deps, left.projectId, () => removeConfirmed(deps, left, { profile: true, record: false }))
+}
+
+/** Runs `removal` with the Orchestrator of the Project stopped and held closed. */
+async function held(deps: RemoveDeps, projectId: string | null, removal: () => Promise<RemoveDemoResult>): Promise<RemoveDemoResult> {
   // Held until the folder is gone: a window that opens meanwhile would start the Orchestrator's
   // Session in the folder again.
-  const release = deps.stopOrchestrator(record.projectId)
+  const release = projectId === null ? () => undefined : deps.stopOrchestrator(projectId)
   try {
-    return await removeConfirmed(deps, record)
+    return await removal()
   } finally {
     release()
   }
 }
 
-/** Steps 2–6 of the top of this file, once the user has confirmed. */
-async function removeConfirmed(deps: RemoveDeps, record: DemoRecord): Promise<RemoveDemoResult> {
-  const folder = record.path
+/**
+ * Steps 2–6 of the top of this file, once the user has confirmed. `has.profile`: whether there is a
+ * Profile to remove. `has.record`: whether it is the demo of the record, whose data folder and record go.
+ */
+async function removeConfirmed(deps: RemoveDeps, demo: UnfinishedDemo, has: { profile: boolean; record: boolean }): Promise<RemoveDemoResult> {
+  const { path: folder, projectId } = demo
   await closeInside(deps, folder)
-  const failed = await removeDemoProfile(deps, DEMO_PROFILE)
+  const failed = has.profile ? await removeDemoProfile(deps, DEMO_PROFILE) : null
   if (failed !== null)
     return refused(`The demo's Sessions were closed, but its Profile ${DEMO_PROFILE} could not be removed, so nothing was deleted: ${failed}`)
-  if (deps.projects.find(record.projectId) !== undefined) deps.projects.remove(record.projectId)
+  if (projectId !== null && deps.projects.find(projectId) !== undefined) deps.projects.remove(projectId)
 
   const left: string[] = []
-  const data = deps.projects.dataDir(record.projectId)
-  // The data folder of one Project lies inside worfy's data folder, never is it.
-  if (within(data, deps.dataRoot) && !within(deps.dataRoot, data)) {
-    const stays = await removeWithRetries(deps, data)
-    if (stays !== null) left.push(`its worfy settings: ${stays}`)
-  } else {
-    left.push(`its worfy settings in ${data}, which is not inside ${deps.dataRoot}`)
+  if (has.record && projectId !== null) {
+    const data = deps.projects.dataDir(projectId)
+    // The data folder of one Project lies inside worfy's data folder, never is it.
+    if (within(data, deps.dataRoot) && !within(deps.dataRoot, data)) {
+      const stays = await removeWithRetries(deps, data)
+      if (stays !== null) left.push(`its worfy settings: ${stays}`)
+    } else {
+      left.push(`its worfy settings in ${data}, which is not inside ${deps.dataRoot}`)
+    }
+    deps.state.forgetDemo()
   }
-  deps.state.forgetDemo()
   const stays = await removeWithRetries(deps, folder)
   if (stays !== null) left.unshift(stays)
   if (left.length === 0) return { removed: true }
@@ -258,15 +334,18 @@ async function removeConfirmed(deps: RemoveDeps, record: DemoRecord): Promise<Re
   )
 }
 
-/** One removal at a time: a call while one runs gets that one's answer. */
+/** One removal at a time: a call while one runs gets that one's answer. It waits for a creation that runs (`queue`). */
 export class DemoRemover {
   private running: Promise<RemoveDemoResult> | null = null
 
   /** `deps` is asked on each removal, so building the remover does no I/O. */
-  constructor(private readonly deps: (confirm: RemoveDeps['confirm']) => RemoveDeps) {}
+  constructor(
+    private readonly deps: (confirm: ConfirmFolder) => RemoveDeps,
+    private readonly queue: DemoQueue,
+  ) {}
 
-  remove(confirm: RemoveDeps['confirm']): Promise<RemoveDemoResult> {
-    this.running ??= removeDemo(this.deps(confirm)).finally(() => {
+  remove(confirm: ConfirmFolder): Promise<RemoveDemoResult> {
+    this.running ??= this.queue.run(() => removeDemo(this.deps(confirm))).finally(() => {
       this.running = null
     })
     return this.running
