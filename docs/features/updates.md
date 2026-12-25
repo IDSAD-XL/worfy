@@ -143,8 +143,11 @@ After the continue the Orchestrator goes on by "How to resume a wave" of the ski
 continuity hold: a restart asked more than an hour before the start continues nothing, and at most two such
 continuations come within the hour (see [Sessions](sessions.md)). In a [paused
 Project](projects.md#the-pause-of-a-project) the continue waits for the lift, however long the pause lasts; once the user
-works in that Orchestrator meanwhile, or lets its held queue go with "Send queued", it is not sent at all. What worfy sends
-there by itself is no such work: the message about the turn cut off, the queue behind it, and the "continue" of Auto-continue.
+works in that Orchestrator meanwhile, or lets its held queue go with "Send queued", it is not sent at all. A message of the
+user that still waits in the queue holds the continue back, after the lift too: once it goes, the continue is not sent; once
+the user takes it out of the queue, the continue goes. When worfy goes down while that message waits, the next start gives the message back and
+sends no continue. What worfy sends there by itself is no such work: the message about the turn cut off, the queue behind it, the
+"continue" of Auto-continue, and the request to save `docs/product` or the edits of the Epic overview.
 So a pause pressed again right after them only holds the continue until the next lift, and when worfy goes down before the
 continue went, the next start sends it. The word of a newer Update, "Update <version> is ready", does take its place: the
 restart into that Update brings the continue.

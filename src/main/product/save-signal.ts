@@ -568,7 +568,8 @@ export function appSaveSignal(): SaveSignal {
       const [{ sharedOrchestrators }, { sharedRegistry }] = await Promise.all([import('../agent/app-orchestrators'), import('../agent/app-registry')])
       const view = await sharedOrchestrators().open(projectId)
       if (view.sessionId === null) throw new Error('the Orchestrator has no Session')
-      sharedRegistry().get(view.sessionId).send(text)
+      // Not `own`: one whose turn has not begun when worfy quits or the agent dies would be lost, and nobody asks again.
+      sharedRegistry().get(view.sessionId).send(text, [], { beside: true })
     },
   })
   return shared

@@ -76,8 +76,8 @@ export interface WaveBoundaryOptions {
   enabled: () => boolean
   /** The Projects with an Epic in work whose Orchestrator a person runs (no Run holds it), with that Epic. */
   projects: () => Promise<readonly WaveBoundaryProject[]>
-  /** Sends `text` to the Project's Orchestrator Session; a busy one queues it. */
-  send: (projectId: string, text: string) => Promise<void>
+  /** Sends `text`, the word of the Update `version`, to the Project's Orchestrator Session; a busy one queues it. */
+  send: (projectId: string, text: string, version: string) => Promise<void>
   /** The wish of "Restart when idle", or its cancel (Restarts.restart); never the owner's press, which goes through ownerAsked. */
   restart: (when: 'idle' | 'cancel') => Promise<RestartAnswer>
   /** Whether a wish of "Restart when idle" waits already (Restarts.pending): one the owner pressed stays the owner's. */
@@ -236,7 +236,7 @@ export class WaveBoundary {
     for (const project of await this.options.projects()) {
       if (this.stopped) return
       try {
-        await this.options.send(project.projectId, waveBoundaryText(ready.version))
+        await this.options.send(project.projectId, waveBoundaryText(ready.version), ready.version)
       } catch (error) {
         this.log(`the Orchestrator of ${project.projectId} was not told to finish its Wave: ${messageOf(error)}`)
         continue

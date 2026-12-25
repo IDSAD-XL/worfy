@@ -12,26 +12,40 @@
 // message as Claude Code will get its text (messageText), without the bytes of its images.
 import { randomUUID } from 'node:crypto'
 import { messageText, type Attachment } from '../../shared/agent/attachments'
-import type { QueuedMessage, QueueSnapshot } from '../../shared/agent/events'
+import type { AgentEvent, QueuedMessage, QueueSnapshot } from '../../shared/agent/events'
 import type { CarriedMasking } from './session/masking'
 
 export type { QueuedMessage, QueueSnapshot }
 
-/** A message in the queue, as it will be sent. */
-export interface QueueEntry {
-  id: string
-  text: string
-  attachments: readonly Attachment[]
-  /** The input field's Masking choice (worfy-prompt-privacy ticket 06); `text` keeps the placeholders of Send as is. */
-  masking?: CarriedMasking | undefined
+/** Whose message it is, and what for. */
+export interface MessageMarks {
   /** worfy's own message, not a person's (SendOptions.own). */
   own?: boolean | undefined
   /** The Autopilot run that sent it (SendOptions.run). */
   run?: string | undefined
   /** A person let it go with "Send queued": it goes as their message, whoever wrote it. */
   asked?: boolean | undefined
-  /** It waited in the queue of before a restart, and worfy gives it back (deliverRestart, continuity.ts): a person's message, but not sent by them now. */
-  restored?: boolean | undefined
+  /**
+   * A person's, kept as theirs when it does not go, but one worfy sends beside the work the Session has: it waited in the
+   * queue of before a restart (deliverRestart, continuity.ts), or asks to save docs/product (SendOptions.beside).
+   */
+  beside?: boolean | undefined
+  /** The version of the Update it is the word of (SendOptions.update). */
+  update?: string | undefined
+}
+
+/** What the `prompt` event says of a message beside its text: `own`, worfy goes on with the work the Session has, and the Update it tells of. */
+export type PromptMarks = Pick<Extract<AgentEvent, { type: 'prompt' }>, 'own' | 'update'>
+export const promptMarks = ({ own, beside, run, asked, update }: MessageMarks): PromptMarks =>
+  (own === true || beside === true) && run === undefined && asked !== true ? { own: true, ...(update === undefined ? {} : { update }) } : {}
+
+/** A message in the queue, as it will be sent. */
+export interface QueueEntry extends MessageMarks {
+  id: string
+  text: string
+  attachments: readonly Attachment[]
+  /** The input field's Masking choice (worfy-prompt-privacy ticket 06); `text` keeps the placeholders of Send as is. */
+  masking?: CarriedMasking | undefined
   /** Not held with the messages before it: written after them, when a message goes at once, it waits only for a report (Session.awaitsReport). */
   goes?: boolean | undefined
 }
@@ -55,9 +69,14 @@ export class MessageQueue {
     return { items: this.items.map((item) => ({ id: item.id, text: messageText(item.text, item.attachments), ...(item.run === undefined ? {} : { run: item.run }) })), paused: this.held }
   }
 
+  /** What the `prompt` event of each message will say, oldest first. */
+  get marks(): PromptMarks[] {
+    return this.items.map(promptMarks)
+  }
+
   /** Puts a message at the end of the queue. */
-  add(text: string, attachments: readonly Attachment[] = [], masking?: CarriedMasking, own = false, run?: string, goes = false): QueuedMessage {
-    const item: QueueEntry = { id: randomUUID(), text, attachments: [...attachments], ...(masking === undefined ? {} : { masking }), ...(own ? { own } : {}), ...(run === undefined ? {} : { run }), ...(goes ? { goes } : {}) }
+  add(text: string, attachments: readonly Attachment[] = [], masking?: CarriedMasking, marks: MessageMarks = {}, goes = false): QueuedMessage {
+    const item: QueueEntry = { id: randomUUID(), text, attachments: [...attachments], ...(masking === undefined ? {} : { masking }), ...marks, ...(goes ? { goes } : {}) }
     this.items = [...this.items, item]
     this.changed()
     return { id: item.id, text: messageText(text, attachments) }

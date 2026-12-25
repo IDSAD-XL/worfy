@@ -1,6 +1,7 @@
 // One process of a Session's agent (session.ts) and how a settings change reaches it.
 import type { SessionSettings } from '../../../shared/agent/settings'
 import type { SessionHandle, SessionMessage } from '../../vendors/session'
+import type { MessageMarks } from '../queue'
 import type { CarriedMasking, MessageMasking } from './masking'
 
 export const STDERR_KEEP = 20
@@ -9,14 +10,8 @@ export const STDERR_KEEP = 20
  * A message masked as the queue keeps it, with the person's Masking choice for it (worfy-prompt-privacy ticket 06):
  * the values of Send as is are opened only in what the driver gets.
  */
-export interface MaskedOutgoing extends SessionMessage {
+export interface MaskedOutgoing extends SessionMessage, MessageMarks {
   masking?: CarriedMasking | undefined
-  own?: boolean | undefined
-  run?: string | undefined
-  /** A person let it go with "Send queued" (QueueEntry.asked). */
-  asked?: boolean | undefined
-  /** Given back after a restart (QueueEntry.restored). */
-  restored?: boolean | undefined
 }
 
 /** What Session.send takes beside the message: the Masking choice, and whose message it is. */
@@ -32,6 +27,13 @@ export interface SendOptions extends MessageMasking {
    * takes it out when it stops, and no Session after this one gets it (worfy-polish ticket 298).
    */
   run?: string
+  /**
+   * worfy asks it for a person, beside the work the Session has (to save docs/product): it is kept as a person's message is,
+   * unlike `own`, but does not take the place of a Wave that waits (worfy-polish ticket 462).
+   */
+  beside?: boolean
+  /** Beside `own`: the version of the Update it is the word of, which Masking may change in the text (worfy-polish ticket 462). */
+  update?: string
   /** Hears the text as the queue and the `prompt` event have it, masked: what a sender finds its message by (worfy-polish ticket 359). */
   onText?: (text: string) => void
 }

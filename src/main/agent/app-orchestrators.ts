@@ -33,8 +33,7 @@ import { readdir, readFile, stat } from 'node:fs/promises'
 import { app, type BrowserWindow } from 'electron'
 import type { Mask, ProjectStatusFacts } from '../../shared/agent/app-status'
 import { codexRequestWords } from '../../shared/agent/codex-request'
-import { waveBoundaryVersion } from '../../shared/agent/continue-plan'
-import type { AgentEvent, OpenRequestEvent } from '../../shared/agent/events'
+import type { OpenRequestEvent } from '../../shared/agent/events'
 import type { LiveSession } from '../../shared/agent/live-sessions'
 import type { SessionSettings } from '../../shared/agent/settings'
 import { whoWaits } from '../../shared/asks/who-waits'
@@ -79,6 +78,7 @@ import { appNextConversation } from './next-conversation'
 import { Orchestrators } from './orchestrator'
 import { clockText, OrchestratorContinue } from './orchestrator-continue'
 import { readTranscriptFacts, type TranscriptFacts } from './orchestrator-transcript'
+import type { PromptMarks } from './queue'
 import { SessionSettingsStore } from './session-settings'
 
 /** Projects whose Orchestrator may not be opened for now, with how many holds each has. */
@@ -575,10 +575,8 @@ export async function continueAfterRestart(): Promise<void> {
    * Whether a message goes on with the work the Orchestrator has, so it takes no Wave's place. The word of an Update does
    * for the Wave of that Update alone: after a newer one's the Orchestrator starts no Wave before the next restart.
    */
-  const carriesOn = (projectId: string, { own, text }: Extract<AgentEvent, { type: 'prompt' }>): boolean => {
-    const told = waveBoundaryVersion(text)
-    return own === true && (told === null || heldWaves(updateStateFile()).some((held) => held.projectId === projectId && held.version === told))
-  }
+  const carriesOn = (projectId: string, { own, update }: PromptMarks): boolean =>
+    own === true && (update === undefined || heldWaves(updateStateFile()).some((held) => held.projectId === projectId && held.version === update))
   const settleHeldWave = (projectId: string): void => {
     try {
       settleWave(updateStateFile(), projectId)
@@ -587,6 +585,12 @@ export async function continueAfterRestart(): Promise<void> {
     }
   }
   const observe = (): (() => void) => sharedRegistry().observe((sessionId, event) => {
+    if (event.type === 'queue') {
+      const projectId = projectOf(sessionId)
+      // One about to go is out of the queue already: its `prompt` comes before the lift.
+      if (projectId !== undefined && continuity.queueChanged(projectId)) queueMicrotask(() => lift(projectId))
+      return
+    }
     const working = event.type === 'prompt' || (event.type === 'state' && event.state === 'busy')
     const idle = event.type === 'state' && event.state === 'idle'
     if (!working && !idle) return
@@ -621,6 +625,7 @@ export async function continueAfterRestart(): Promise<void> {
       const node = layoutStore().get(projectId).layout.nodes.find((each) => each.kind === ORCHESTRATOR_KIND)
       return node !== undefined && readOrchestratorData(node.data).sessionId === sessionId
     },
+    outrun: (projectId) => sharedOrchestrators().liveSession(projectId)?.queuedMarks().some((marks) => !carriesOn(projectId, marks)) === true,
     hold: (projectId, record) => tellLiveSessions((watcher) => watcher.hold(projectId, record)),
     release: (projectId, nodeId) => tellLiveSessions((watcher) => watcher.release(projectId, nodeId)),
     projects: () => projects.list().map((project) => ({ id: project.id, root: project.path, dataDir: projects.dataDir(project.id) })),
