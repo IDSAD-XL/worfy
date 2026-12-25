@@ -668,6 +668,7 @@ describe('the calls of the Subagents (worfy-continuity ticket 07)', () => {
   function openCallsOver(open: typeof subagentOpenCalls, paths: typeof path.posix, projects: string, root: string): Promise<OpenCall[]> {
     const line = (agentId: string, content: object[], role = 'assistant') => JSON.stringify({ type: role, isSidechain: true, agentId, sessionId: 'sdk-1', timestamp: '2026-11-18T10:00:00.000Z', message: { id: `m-${agentId}`, role, content } })
     const folder = paths.join(projects, 'sdk-1', 'subagents')
+    const workflows = paths.join(folder, 'workflows')
     const files: Record<string, { lines: string[]; at: number }> = {
       [paths.join(folder, 'agent-a.jsonl')]: { lines: [line('a', [{ type: 'tool_use', id: 't-a', name: 'Bash', input: { command: 'gh pr merge 41 --squash' } }])], at: 2_000 },
       [paths.join(folder, 'agent-b.jsonl')]: {
@@ -676,6 +677,8 @@ describe('the calls of the Subagents (worfy-continuity ticket 07)', () => {
       },
       // Cut off by an earlier process of worfy: it never gets a result now.
       [paths.join(folder, 'agent-old.jsonl')]: { lines: [line('old', [{ type: 'tool_use', id: 't-old', name: 'Bash', input: { command: 'git push origin old' } }])], at: 500 },
+      // An agent of a workflow script: its file lies in the folder of its run (ADR-0035).
+      [paths.join(workflows, 'wf_7', 'agent-w.jsonl')]: { lines: [line('w', [{ type: 'tool_use', id: 't-w', name: 'Bash', input: { command: 'gh pr merge 42 --squash' } }])], at: 2_000 },
     }
     return open({
       sessions: () => [
@@ -685,14 +688,17 @@ describe('the calls of the Subagents (worfy-continuity ticket 07)', () => {
       ],
       transcriptPath: (_root, id) => Promise.resolve(id === 'sdk-1' ? paths.join(projects, 'sdk-1.jsonl') : null),
       since: 1_000,
-      listFiles: (dir) => Promise.resolve(dir === folder ? ['agent-a.jsonl', 'agent-b.jsonl', 'agent-old.jsonl', 'notes.txt'] : []),
+      listFiles: (dir) => Promise.resolve({ [folder]: ['agent-a.jsonl', 'agent-b.jsonl', 'agent-old.jsonl', 'notes.txt', 'workflows'], [workflows]: ['wf_7', 'notes'], [paths.join(workflows, 'wf_7')]: ['agent-w.jsonl', 'journal.jsonl'] }[dir] ?? []),
       readLines: (file) => Promise.resolve(files[file]?.lines ?? null),
       modifiedAt: (file) => Promise.resolve(files[file]?.at ?? null),
     })
   }
-  const OPEN_MERGE: OpenCall[] = [{ sessionId: 's1', toolUseId: 't-a', description: 'gh pr merge 41' }]
+  const OPEN_MERGE: OpenCall[] = [
+    { sessionId: 's1', toolUseId: 't-a', description: 'gh pr merge 41' },
+    { sessionId: 's1', toolUseId: 't-w', description: 'gh pr merge 42' },
+  ]
 
-  it('subagentOpenCalls: the calls without a result of each Session\'s Subagents written since the start; an older file, a finished call and a Session without a transcript give none', async () => {
+  it('subagentOpenCalls: the calls without a result of each Session\'s Subagents and workflow agents written since the start; an older file, a finished call and a Session without a transcript give none', async () => {
     expect(await openCallsOver(subagentOpenCalls, path, path.join(path.sep, 'p'), path.join(path.sep, 'work', 'demo'))).toEqual(OPEN_MERGE)
   })
 

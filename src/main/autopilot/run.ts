@@ -149,10 +149,11 @@
 //   share of the week against the estimate of the Wave (limits-estimate.ts), by the journals of the
 //   Project's recent runs (deps.budget). When it does not fit, or the 5-hour window is full, the Wave
 //   does not go: `budget-stop` and `waiting-until` go to the journal, the run is `waiting` with the
-//   reason in words, and at the time the step that sends the Wave runs again (`resumed` first), with
-//   the check again. A Stop during that wait ends the run at once with `user-stop` (no Wave is in
-//   work); Force stop and the quit end it with their own reasons and no Tickets; every end cancels
-//   the wait's timer.
+//   reason in words, and at the time the cycle decides on that Wave again by a fresh read (`resumed`
+//   first; `wait-over`, worfy-polish ticket 444), with the check again. A Stop during that wait ends the
+//   run at once with `user-stop` (no Wave is in work); Force stop and the quit end it with their own
+//   reasons. None of them names a Ticket, but one the last Wave left claimed whose continuation waits
+//   here (waitingContinuation). Every end cancels the wait's timer.
 // - The Run mode (worfy-resource-planner ticket 05, ADR-0093, src/shared/autopilot/run-mode.ts): a
 //   start names it (`mode`), else the default of Settings → Autopilot at the start; run-started
 //   carries it. It acts only before "Run wave", where the budget did, never inside a Wave:
@@ -386,7 +387,15 @@ export interface RunJournalLike {
   readonly run: string
   /** `epic`: the Epic the line is about (worfy-autopilot-queue ticket 14); absent, the run's first. */
   append(fields: JournalEventFields, epic?: string): Promise<void>
+  /** Marks that the run is alive now (journal.ts, RunJournal.alive); absent: no mark is kept. */
+  alive?(): Promise<void>
 }
+
+/**
+ * How often a run marks that it is alive (worfy-polish ticket 444): rare for the disk, and far under the hour after
+ * which a cut-off Run waits for a person (RESTART_HOUR_MS).
+ */
+const ALIVE_EVERY_MS = 5 * 60_000
 
 export interface AutopilotDeps {
   /** The Project's repository root; throws for a Project that is not in the list. */
@@ -537,6 +546,10 @@ export interface AutopilotDeps {
    * 06): a Run a restart cut off goes on there. Without it no cut-off Run is continued (continueCutOff does nothing).
    */
   reopenJournal?(run: string): Promise<RunJournalLike>
+  /** When worfy last marked the run alive (journal.ts, readAlive), read for the Project's last Run; absent: only its lines say it. */
+  aliveAt?(run: string): Promise<string | null>
+  /** How often a run marks that it is alive (default ALIVE_EVERY_MS). */
+  aliveEveryMs?: number
   /** Whether the Project is paused now (ProjectStore.paused, worfy-polish ticket 183): a Run a restart cut off is not continued by itself then. */
   paused?(projectId: string): boolean
   /**
@@ -910,13 +923,25 @@ function waveTicketCounts(run: Run): { done: number; blocked: number } {
 }
 
 /**
- * The Tickets of the cut-off Wave of a continued Run that ends with `reason` before it sent a Wave: nobody works on them
- * since the restart, so the next Run takes them, also after a graceful Stop (worfy-polish ticket 323). Its run-stopped
- * names them, and checkpoint.ts gives them back by the same rule (leavesCutOffWave). None for a Run cut off before its
- * first Wave: what it was given stays resumable as in a run no restart overtook (resumableOf, ticket 333).
+ * The Tickets the last Wave left claimed whose continuation is asked and has not gone: it waits for the Start window or
+ * the budget, say. Their turn is over, so nobody works on them (worfy-polish ticket 444). None for a continuation after
+ * `no-progress`: those are open, and any run takes them.
+ */
+function waitingContinuation(run: Run): readonly number[] {
+  const asked = run.cycle.asked
+  return asked?.kind === 'continue' && asked.continuation.cause === 'wave-unfinished' ? (run.continuation?.tickets ?? []) : []
+}
+
+/**
+ * The Tickets nobody works on that a Run which ends with `reason` leaves, so that the next Run takes them, also after a
+ * graceful Stop: those of the cut-off Wave of a continued Run that has sent no Wave since the restart (worfy-polish
+ * ticket 323), and those whose continuation has not gone (waitingContinuation). Its run-stopped names them, and
+ * checkpoint.ts gives them back by the same rule (leavesCutOffWave). None for a Run cut off before its first Wave: what
+ * it was given stays resumable as in a run no restart overtook (resumableOf, ticket 333).
  */
 function cutOffWave(run: Run, reason: AutopilotStopReason | null): readonly number[] {
-  return run.firstWave > 0 && run.cycle.wave === run.firstWave && reason !== null && leavesCutOffWave(reason) ? run.given : []
+  if (reason === null || !leavesCutOffWave(reason)) return []
+  return run.firstWave > 0 && run.cycle.wave === run.firstWave ? run.given : waitingContinuation(run)
 }
 
 /** `tickets` of the run's `run-stopped`: those its stop names, else those of the cut-off Wave (cutOffWave); absent without any. */
@@ -935,7 +960,7 @@ function resumableOf(run: Run): number[] {
   // A run that sent no Wave took none of the Tickets it was given: they stay resumable, whatever
   // ended it (a Stop during the wait for the Start window, worfy-resource-planner ticket 05). A continued Run counts
   // its Waves on from the cut-off one's (worfy-continuity ticket 06), when there was one, and leaves what its run-stopped names.
-  const given = run.firstWave > 0 ? cutOffWave(run, run.cycle.reason) : run.cycle.wave === run.firstWave ? run.given : []
+  const given = run.cycle.wave === 0 ? run.given : cutOffWave(run, run.cycle.reason)
   // A Ticket given back by Checked, include that no Wave carried is resumable; a marked one never (worfy-continuity ticket 07).
   const marked = new Set(run.marks.filter((mark) => mark.epic === run.epic).map((mark) => mark.ticket))
   return [...new Set([...given, ...run.interrupted, ...run.carried, ...(run.cycle.included ?? []), ...run.givenBack])].filter((num) => !marked.has(num)).sort((a, b) => a - b)
@@ -1078,6 +1103,8 @@ class Run {
   tasksTimer: { timer: unknown; looks: ReturnType<typeof setInterval> } | null = null
   /** The limit of a quiet turn (phase `turn`, worfy-stuck-agents ticket 09): set while the Session's turn is quiet. */
   hungTimer: unknown = null
+  /** Marks the run alive every ALIVE_EVERY_MS from its first line on (Autopilot.markAlive). */
+  aliveTimer: ReturnType<typeof setInterval> | null = null
   /** The output files of the Session's tasks, by task id, as the tool results that started them name them (task-output.ts). */
   readonly taskOutputs = new Map<string, string>()
   /** Turns of the Orchestrator's Session the run has seen start: one per `prompt` event. */
@@ -2345,8 +2372,19 @@ export class Autopilot {
     }
     // Newest first as read: the newest is the Run that may be cut off, the older ones say what it was given.
     const [newest, ...older] = runs
-    const checkpoint = newest === undefined ? null : runCheckpoint(newest, { before: resumableAfter([...older].reverse()) })
+    const aliveAt = newest?.[0] === undefined ? null : await this.aliveAt(projectId, newest[0].run)
+    const checkpoint = newest === undefined ? null : runCheckpoint(newest, { before: resumableAfter([...older].reverse()), aliveAt })
     return newest === undefined || checkpoint === null ? null : { checkpoint, events: newest }
+  }
+
+  /** When `run` was last marked alive; null when nothing says it. */
+  private async aliveAt(projectId: string, run: string): Promise<string | null> {
+    try {
+      return (await this.deps.aliveAt?.(run)) ?? null
+    } catch (error) {
+      console.warn(`[autopilot] ${projectId}: could not read when the Run ${run} was last alive`, error)
+      return null
+    }
   }
 
   /** Reads the Project's journals for a Run a restart cut off, once per launch of the app: into `cutOffs`, or what the last Run left into the state. */
@@ -3076,13 +3114,14 @@ export class Autopilot {
 
   /**
    * The Wave in work in the run's Epic, for `run-suspended`: its number (0 before the first) and its Tickets not
-   * `done` or `blocked` by the last read of their statuses; no Tickets between Waves.
+   * `done` or `blocked` by the last read of their statuses; no Tickets between Waves, but those whose continuation has
+   * not gone (waitingContinuation).
    */
   private waveInWork(run: Run): { wave: number; tickets: string[] } {
     const cycle = run.cycle
     const inWave = cycle.phase === 'turn' || cycle.phase === 'tasks' || cycle.phase === 'settling'
-    if (!inWave || cycle.wave === 0 || run.gateQueue !== null) return { wave: cycle.wave, tickets: [] }
-    const held = cycle.phase === 'settling' ? (cycle.holding ?? cycle.tickets) : cycle.tickets
+    if (cycle.wave === 0 || run.gateQueue !== null) return { wave: cycle.wave, tickets: [] }
+    const held = !inWave ? waitingContinuation(run) : cycle.phase === 'settling' ? (cycle.holding ?? cycle.tickets) : cycle.tickets
     const left = held.filter((num) => {
       const key = run.statuses.get(num)
       const state = key === undefined ? null : (JSON.parse(key) as [TicketStatusState | null])[0]
@@ -3232,9 +3271,9 @@ export class Autopilot {
    * Reads the workflow model fresh and feeds the cycle an event made of its Tickets. A read that
    * fails after a turn stops the run (`onError: 'stop'`): without it the end of the Wave cannot be
    * told. After a workflow change it is skipped: the next change reads again. `statuses`: the read
-   * of the watch, which journals the Tickets' changes of status first (ticket-status).
+   * of the watch, which journals the Tickets' changes of status first (ticket-status). `make` answers null: no event.
    */
-  private async readAndFeed(run: Run, onError: 'stop' | 'ignore', make: (tickets: WorkflowModel['tickets']) => CycleEvent, statuses = false): Promise<void> {
+  private async readAndFeed(run: Run, onError: 'stop' | 'ignore', make: (tickets: WorkflowModel['tickets']) => CycleEvent | null, statuses = false): Promise<void> {
     // A suspended run reads nothing more: the quit halts its turn, and its cycle takes no event.
     if (run.cycle.phase === 'stopped' || run.cycle.suspended === true) return
     let model: WorkflowModel
@@ -3252,7 +3291,8 @@ export class Autopilot {
       return
     }
     if (statuses) for (const fields of statusChanges(run, model.tickets)) await this.write(run, fields)
-    await this.feed(run, make(model.tickets))
+    const event = make(model.tickets)
+    if (event !== null) await this.feed(run, event)
   }
 
   /** The Tickets of a fresh read of the workflow model; none when it cannot be read (a Stop still goes). */
@@ -3465,6 +3505,8 @@ export class Autopilot {
    * worfy's continuation line goes with its text. Its `wave-started` carries `continuation` (the cycle's).
    */
   private async continueTickets(run: Run, effect: Extract<CycleEffect, { kind: 'continue-tickets' }>): Promise<void> {
+    // The last continuation is over: a stop before this one is journaled names none of its Tickets.
+    run.continuation = null
     if (await this.mainIsRed(run)) {
       await this.feed(run, { type: 'main-red' })
       return
@@ -3803,9 +3845,10 @@ export class Autopilot {
   }
 
   /**
-   * The run waits before the next Wave until `until`, and the step that sends the Wave runs again
-   * then. The cycle stays `sending`; the finished Wave's Tickets leave it, so a Force stop during the
-   * wait names none. A wait still set is replaced: one wait at a time.
+   * The run waits before the next Wave until `until`, and the cycle decides on that Wave again then (boundaryResume).
+   * The cycle stays `sending`; the finished Wave's Tickets leave it, so a Force stop during the wait names none; those
+   * whose continuation waits here the run-stopped names by itself (cutOffWave). A wait still set is replaced: one wait
+   * at a time.
    */
   private waitAtBoundary(run: Run, wait: { until: number; cause: BoundaryCause; reason?: WindowWaitReason; text: string }): void {
     run.cycle = { ...run.cycle, tickets: [] }
@@ -3820,7 +3863,12 @@ export class Autopilot {
     this.publish(run.projectId)
   }
 
-  /** The wait `id` before a Wave is over: `resumed`, and the step that sends the Wave again. A wait cancelled or replaced since resumes nothing. */
+  /**
+   * The wait `id` before a Wave is over: `resumed`, and the cycle decides on a fresh read what goes, as at the end of a
+   * Wave: its Tickets may have been closed meanwhile (worfy-polish ticket 444). The edits of the queue that waited for
+   * that end are made first: with nothing left to send the next Epic begins. A wait cancelled or replaced since resumes
+   * nothing.
+   */
   private async boundaryResume(run: Run, id: number): Promise<void> {
     // Every way out of phase `sending` is a stop, and every stop cancels the wait (stopTimers) in the
     // step that ends the run, ahead of this one: a wait still current is one in `sending`.
@@ -3829,10 +3877,14 @@ export class Autopilot {
     this.cancelBoundary(run)
     await this.write(run, { kind: 'resumed' })
     this.publish(run.projectId)
-    // The wait a continued Run went on with ends as the start of a run: the cycle decides on a fresh read
-    // (worfy-continuity ticket 06).
-    if (restored) await this.readAndFeed(run, 'stop', (tickets) => ({ type: 'start', tickets, resume: run.resume }))
-    else await this.sendWave(run)
+    await this.applyEdits(run)
+    await this.readAndFeed(run, 'stop', (tickets) => {
+      // A Stop clicked meanwhile ends the run here, and a Force stop or the quit by its own step behind this one (sendWave).
+      if (run.stopRequested) return { type: 'stop', reason: 'user-stop' }
+      if (run.rushed) return null
+      // The wait a continued Run went on with ends as the start of a run (worfy-continuity ticket 06).
+      return { type: restored ? 'start' : 'wait-over', tickets, resume: run.resume }
+    })
   }
 
   /** Cancels the timer of the wait before a Wave, and its words in `message`. */
@@ -4852,8 +4904,23 @@ export class Autopilot {
     }
   }
 
-  /** Clears the settle, tasks, quiet-turn, PR and Limits timers of the run. */
+  /**
+   * Marks the run alive every ALIVE_EVERY_MS while it goes on, also through a wait of hours that writes no line: after a
+   * crash the mark says when the run was cut off (checkpoint.ts). A timer of real time, not the waits' own: while the
+   * computer sleeps it does not fire, so the sleep is not marked.
+   */
+  private markAlive(run: Run): void {
+    if (run.aliveTimer !== null || run.cycle.phase === 'stopped' || run.cycle.suspended === true) return
+    run.aliveTimer = setInterval(() => {
+      run.journal?.alive?.().catch((error: unknown) => console.warn(`[autopilot] ${run.projectId}: could not mark the run alive`, error))
+    }, this.deps.aliveEveryMs ?? ALIVE_EVERY_MS)
+    run.aliveTimer.unref()
+  }
+
+  /** Clears the settle, tasks, quiet-turn, PR and Limits timers of the run, and the one that marks it alive. */
   private stopTimers(run: Run): void {
+    if (run.aliveTimer !== null) clearInterval(run.aliveTimer)
+    run.aliveTimer = null
     if (run.prsTimer !== null) (this.deps.prsClock ?? realClock).clearTimeout(run.prsTimer)
     run.prsTimer = null
     if (run.settleTimer !== null) clearTimeout(run.settleTimer)
@@ -4895,6 +4962,7 @@ export class Autopilot {
   private async write(run: Run, fields: JournalEventFields, epic = run.epic): Promise<void> {
     // After the last line of a quit nothing more: run-suspended is the run's last line until a start continues it.
     if (run.journal === null || run.sealed) return
+    this.markAlive(run)
     if (fields.kind === 'run-stopped') return (run.stopLine ??= this.append(run, run.journal, fields, epic))
     return this.append(run, run.journal, fields, epic)
   }

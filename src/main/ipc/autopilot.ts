@@ -59,7 +59,7 @@ import { refreshAppUsage } from '../agent/limits-usage'
 import { ChatStarts } from '../autopilot/chat-start'
 import { harnessDriftWatch } from '../autopilot/harness-drift'
 import { heldTickets } from '../autopilot/held-tickets'
-import { openRun, readRecentRuns, reopenRun } from '../autopilot/journal'
+import { openRun, readAlive, readRecentRuns, reopenRun } from '../autopilot/journal'
 import { KeepAwake } from '../autopilot/power'
 import { readOriginKey } from '../autopilot/origin'
 import { Autopilot, NO_RUN_MESSAGE, RunningElsewhere, selfProjectRefusal, type AutopilotDeps } from '../autopilot/run'
@@ -257,6 +257,8 @@ export function sharedAutopilot(): Autopilot {
     // A Run a restart cut off goes on in its own journal (worfy-continuity ticket 06), its cut-off Wave's external
     // calls read first from the transcripts of the Claude home.
     reopenJournal: (run) => reopenRun(run),
+    // A Run that waited for hours wrote no line: the mark beside its journal says when it was last alive (worfy-polish ticket 444).
+    aliveAt: (run) => readAlive(run),
     paused: (projectId) => projectStore().paused(projectId),
     heldTickets: (cut) => heldTickets({ transcriptPath: (root, sessionId) => new ClaudeHomeRegistry({ homes: claudeHomes }).transcriptPath({ path: root, local: true }, sessionId) }, cut),
     harness: () => currentHarness().kind,

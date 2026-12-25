@@ -5,7 +5,12 @@
 // worfy writes nowhere but its data folder (ADR-0005): not to a Project's repository, not to
 // ~/.claude. A line is appended with one appendFile call (O_APPEND), so a line the observer
 // appends from outside lands between two lines of worfy, never inside one.
-import { appendFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
+//
+// Beside a journal without its run-stopped lies `<run>.alive`: the time worfy last had the run going (RunJournal.alive,
+// worfy-polish ticket 444). A run that waits writes no line for hours, so after a crash the later of that time and the
+// last line's says when it was cut off (checkpoint.ts). No line of the journal: it says nothing of the run, and a line
+// every few minutes would bury the ones that do.
+import { appendFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { randomBytes } from 'node:crypto'
 import { join } from 'node:path'
 import {
@@ -41,6 +46,9 @@ export interface JournalOptions {
 export function journalDir(env: Env = process.env): string {
   return join(dataRoot(env), 'autopilot')
 }
+
+/** The file of the mark that the run is alive, beside its journal. */
+const aliveFile = (journal: string): string => journal.replace(/\.jsonl$/u, '.alive')
 
 function isCode(error: unknown, code: string): boolean {
   return error instanceof Error && 'code' in error && error.code === code
@@ -78,6 +86,8 @@ export class RunJournal {
   private tail: Promise<void> = Promise.resolve()
   /** The last write failed and may have left part of its line: the next one ends that part first (worfy-polish ticket 273). */
   private failed = false
+  /** Its run-stopped is written: the run is not marked alive any more. */
+  private ended = false
 
   constructor(
     readonly run: string,
@@ -110,6 +120,11 @@ export class RunJournal {
       this.failed = true
       await appendFile(this.file, `${newline}${line}`)
       this.failed = false
+      // An ended run is never cut off: its mark goes.
+      if (fields.kind === 'run-stopped') {
+        this.ended = true
+        await rm(aliveFile(this.file), { force: true }).catch(() => undefined)
+      }
       // The listeners hear the line as written: the parsed event, without the keys the format dropped.
       const event = JSON.parse(line) as JournalEvent
       for (const listener of lineListeners) {
@@ -119,6 +134,15 @@ export class RunJournal {
           console.warn('[autopilot] a journal line listener failed', error)
         }
       }
+    })
+    this.tail = write.catch(() => undefined)
+    return write
+  }
+
+  /** Marks that the run is alive now, after the lines appended before; the mark before it is overwritten. Nothing once the run has ended. */
+  alive(): Promise<void> {
+    const write = this.tail.then(async () => {
+      if (!this.ended) await writeFile(aliveFile(this.file), `${this.now().toISOString()}\n`)
     })
     this.tail = write.catch(() => undefined)
     return write
@@ -217,6 +241,13 @@ export async function reopenRun(run: string, options: JournalOptions = {}): Prom
   if (first === undefined) throw new Error(`the journal of ${run} has no readable line`)
   if (text !== '' && !text.endsWith('\n')) await appendFile(file, '\n')
   return new RunJournal(run, file, first.project, first.epic, options.now ?? (() => new Date()))
+}
+
+/** When worfy last marked the run alive (RunJournal.alive), ISO time; null without a mark, or with one that does not read. */
+export async function readAlive(run: string, options: Pick<JournalOptions, 'env'> = {}): Promise<string | null> {
+  if (!isRunId(run)) throw new Error(`not a run id: ${JSON.stringify(run)}`)
+  const at = Date.parse((await readIfPresent(aliveFile(join(journalDir(options.env), journalFileName(run)))))?.trim() ?? '')
+  return Number.isFinite(at) ? new Date(at).toISOString() : null
 }
 
 export interface RunSummary {

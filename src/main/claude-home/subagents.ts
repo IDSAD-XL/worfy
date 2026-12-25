@@ -19,7 +19,7 @@
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { WORKFLOW_RUN_ID, type SubagentFile, type SubagentSignal } from '../../shared/transcript/subagents'
-import { AGENT_ID, KnownTrees, lazyAgentIndex, localAgentIndex, MAX_WORKFLOW_RUNS, transcriptSessionId, WORKFLOWS, type AgentIndexPort } from '../usage/transcript-index/agents'
+import { AGENT_ID, KnownTrees, lazyAgentIndex, localAgentIndex, transcriptSessionId, WORKFLOWS, type AgentIndexPort } from '../usage/transcript-index/agents'
 import { processState } from './registry'
 
 export { transcriptSessionId }
@@ -42,20 +42,48 @@ export interface SessionSubagents {
 const isMissing = (error: unknown): boolean =>
   typeof error === 'object' && error !== null && 'code' in error && (error.code === 'ENOENT' || error.code === 'ENOTDIR')
 
-/** The names of the entries of `dir` that `keep` accepts; empty when there is no such folder. */
-async function entriesOf(dir: string, keep: (entry: { isFile(): boolean; isDirectory(): boolean; name: string }) => boolean): Promise<string[]> {
+/** The names in `dir`; empty when there is no such folder. */
+async function namesIn(dir: string): Promise<string[]> {
   try {
-    return (await readdir(dir, { withFileTypes: true })).filter(keep).map((entry) => entry.name)
+    return await readdir(dir)
   } catch (error) {
     if (isMissing(error)) return []
     throw error
   }
 }
 
-/** The run folders of a Session's workflow scripts (`subagents/workflows/wf_*`), by name, at most MAX_WORKFLOW_RUNS. */
-async function workflowRuns(folder: string): Promise<string[]> {
-  const names = await entriesOf(join(folder, WORKFLOWS), (entry) => entry.isDirectory() && WORKFLOW_RUN_ID.test(entry.name))
-  return names.sort().slice(0, MAX_WORKFLOW_RUNS)
+/** The run folders of a Session's workflow scripts (`subagents/workflows/wf_*`), by name. */
+async function workflowRuns(folder: string, names: (dir: string) => Promise<string[]>): Promise<string[]> {
+  return (await names(join(folder, WORKFLOWS))).filter((name) => WORKFLOW_RUN_ID.test(name)).sort()
+}
+
+/** The transcript of one Subagent, and the folder of its workflow run when a workflow script started it. */
+export interface SubagentTranscript {
+  agentId: string
+  file: string
+  run: string | null
+}
+
+/**
+ * The transcripts of the Subagents of the Session whose transcript is at `sessionTranscript`: those in its `subagents/`,
+ * then those of its workflow runs (`subagents/workflows/wf_<id>/`), each folder in name order. The one listing for
+ * everything that asks what the Subagents of a Session did last (src/main/autopilot/held-tickets.ts, the quit,
+ * src/main/agent/continuity.ts): an agent of a workflow script pushes and merges as any other (worfy-polish ticket 444).
+ * Every run is listed, past the MAX_WORKFLOW_RUNS of the tree too: a push left out here would be made twice. `names`: the
+ * names in a folder, none when it is not there.
+ */
+export async function subagentTranscripts(sessionTranscript: string, names: (dir: string) => Promise<string[]>): Promise<SubagentTranscript[]> {
+  const folder = join(dirname(sessionTranscript), transcriptSessionId(sessionTranscript), 'subagents')
+  const found: SubagentTranscript[] = []
+  const list = async (dir: string, run: string | null): Promise<void> => {
+    for (const name of (await names(dir)).sort()) {
+      const agentId = /^agent-(.+)\.jsonl$/u.exec(name)?.[1]
+      if (agentId !== undefined) found.push({ agentId, file: join(dir, name), run })
+    }
+  }
+  await list(folder, null)
+  for (const runId of await workflowRuns(folder, names)) await list(join(folder, WORKFLOWS, runId), join(folder, WORKFLOWS, runId))
+  return found
 }
 
 export interface SubagentReaderOptions {
@@ -171,7 +199,7 @@ export async function subagentTranscriptPath(sessionTranscript: string, agentId:
   const folder = join(dirname(sessionTranscript), sessionId, 'subagents')
   const name = `agent-${agentId}.jsonl`
   if (await isFileAt(join(folder, name))) return join(folder, name)
-  for (const runId of await workflowRuns(folder)) {
+  for (const runId of await workflowRuns(folder, namesIn)) {
     const path = join(folder, WORKFLOWS, runId, name)
     if (await isFileAt(path)) return path
   }

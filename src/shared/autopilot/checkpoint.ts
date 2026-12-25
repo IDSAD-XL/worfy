@@ -1,7 +1,9 @@
 // The checkpoint of an Autopilot Run: the state its journal (journal.ts, the format) holds, read back
-// (worfy-continuity ticket 02). The journal is the Run's only record that outlives the app: worfy
-// writes no other file for a Run, so what a restart of the app must know of it is read here, from the
-// lines alone. Pure: the caller reads the file (src/main/autopilot/journal.ts) and gives its events.
+// (worfy-continuity ticket 02). The journal is the Run's only record that outlives the app, so what a
+// restart of the app must know of it is read here, from the lines. One time comes from elsewhere: when worfy
+// last marked the Run alive (`aliveAt`, a file beside the journal; worfy-polish ticket 444), since a Run that
+// waits writes no line for hours. Pure: the caller reads the files (src/main/autopilot/journal.ts) and gives
+// the events and that time.
 //
 // - The queue: the Epics in order (run-started, queue-changed, epic-started, as runEpics of
 //   journal-walk.mjs reads them), those that ended (epic-finished), and the Epic the Run is on: the
@@ -29,7 +31,8 @@
 //   (run-suspended), or the app was killed (the Flight Recorder
 //   gives such a Run the outcome `cut-off`, src/shared/flight-recorder/facts.ts). A run-suspended after its
 //   run-stopped (a quit during the end of a Force stop, before worfy-polish ticket 315) does not make it one. `cutOff` says so,
-//   with what a continuation goes on after: the suspension's cause, or `crash`. A run-continued after
+//   with what a continuation goes on after: the suspension's cause, or `crash`, and since when: the suspension's
+//   line, or after a crash the later of the last line and `aliveAt`. A run-continued after
 //   the run-suspended means the Run went on, unless a continue-refused follows it: the Run is cut off since the time
 //   and by the cause that line names, not since the refusal (worfy-polish ticket 287).
 // - `resumable`: the Tickets the next Run of the Epic takes into its first Wave if still in work
@@ -39,7 +42,9 @@
 //   Epic it stopped on, all it was given. A Run that went on after a restart and stopped before it sent a Wave
 //   (`noWaveSince`) leaves the Tickets of its cut-off Wave, whatever ended it, a graceful Stop included: their
 //   implementers died with the restart. Its run-stopped names them (worfy-polish ticket 323); a line of a build
-//   before that ticket has none and leaves none. What a Run was given is what the Run before it left, when
+//   before that ticket has none and leaves none. So does a Run that stopped while the continuation of a Ticket left
+//   claimed had not gone yet (a ticket-continued of `wave-unfinished`), waiting for the Start window or the budget say:
+//   the turn of that Ticket is over and nobody works on it (worfy-polish ticket 444). What a Run was given is what the Run before it left, when
 //   that one was on the same Epic: resumableAfter() reads a Project's journals in order for it. A
 //   cut-off Run leaves none until it is continued or discarded.
 // - `given`: what of it no Wave of this Run could carry yet — all of it before its first Wave, on the Epic it began with —
@@ -64,7 +69,8 @@ const STOPPED_ON: ReadonlySet<string> = new Set(['blocked-tickets', 'waits-owner
 
 /**
  * Whether a Run that went on after a restart and stops with `reason` before it sent a Wave leaves the Tickets of its
- * cut-off Wave to the next Run (worfy-polish ticket 323): its run-stopped names them, and `resumable` reads them there.
+ * cut-off Wave to the next Run (worfy-polish ticket 323), and one that stops before the continuation it asked has gone
+ * the Tickets to continue (worfy-polish ticket 444): its run-stopped names them, and `resumable` reads them there.
  */
 export const leavesCutOffWave = (reason: string): boolean => !STOPPED_ON.has(reason)
 
@@ -98,7 +104,10 @@ export interface RunCheckpoint {
   wave: number
   /** The Tickets of that Wave still in work; none once it finished. */
   inWork: string[]
-  /** The Run went on after a restart and has sent no Wave since: `inWork` are the Tickets of the cut-off Wave. */
+  /**
+   * The Run went on after a restart, or asked to continue Tickets left claimed, and has sent no Wave since: `inWork` are
+   * the Tickets of the last Wave nobody works on.
+   */
   noWaveSince: boolean
   /** The wait the Run is in; null when none. */
   waiting: { kind: RunWaitKind; until: string | null; window?: string; far?: true; rateLimited?: true } | null
@@ -110,7 +119,10 @@ export interface RunCheckpoint {
   stopping: string | null
   /** The Run's run-stopped; null without one. */
   stopped: { reason: string; tickets: string[]; at: string } | null
-  /** The Run is cut off by a restart: what a continuation goes on after, and the time of the last line before it; a refused continuation changes neither. */
+  /**
+   * The Run is cut off by a restart: what a continuation goes on after, and the last time the Run is known to have been
+   * alive — that of its last line, or after a crash of a later mark (`aliveAt`); a refused continuation changes neither.
+   */
   cutOff: { after: ContinuedAfter; at: string } | null
   /**
    * The marks of Unknown side effects still open (worfy-continuity ticket 07): the Tickets left to a person, each with
@@ -133,9 +145,10 @@ const byNumber = (a: string, b: string): number => Number(a) - Number(b) || a.lo
 
 /**
  * The checkpoint of one Run from the events of its journal, in file order; null when it has none. `before`: what
- * the Run before it left (resumableAfter), for the Tickets this one was given; none — it was given none.
+ * the Run before it left (resumableAfter), for the Tickets this one was given; none — it was given none. `aliveAt`: when
+ * worfy last marked the Run alive (journal.ts, readAlive); null or absent without a mark.
  */
-export function runCheckpoint(events: readonly JournalEvent[], options: { skipped?: number; before?: LeftOver | null } = {}): RunCheckpoint | null {
+export function runCheckpoint(events: readonly JournalEvent[], options: { skipped?: number; before?: LeftOver | null; aliveAt?: string | null } = {}): RunCheckpoint | null {
   const head = events[0]
   if (head === undefined) return null
   const start = events.find((event): event is Extract<JournalEvent, { kind: 'run-started' }> => event.kind === 'run-started')
@@ -210,6 +223,7 @@ export function runCheckpoint(events: readonly JournalEvent[], options: { skippe
         break
       case 'ticket-continued':
         rung(event.epic, event.ticket).continued += 1
+        if (event.cause === 'wave-unfinished') noWaveSince = true
         break
       case 'ticket-set-aside':
         rung(event.epic, event.ticket).setAside = true
@@ -278,7 +292,9 @@ export function runCheckpoint(events: readonly JournalEvent[], options: { skippe
   }
 
   const last = events[events.length - 1]!
-  const cutOff: RunCheckpoint['cutOff'] = stopped === null ? (suspended ?? { after: 'crash', at: last.at }) : null
+  const aliveAt = options.aliveAt ?? null
+  const seenAt = aliveAt !== null && Date.parse(aliveAt) > Date.parse(last.at) ? aliveAt : last.at
+  const cutOff: RunCheckpoint['cutOff'] = stopped === null ? (suspended ?? { after: 'crash', at: seenAt }) : null
 
   const left = before !== null && before.epic === first ? [...before.resumable] : []
   const given = wave === 0 && epic === first ? left : []

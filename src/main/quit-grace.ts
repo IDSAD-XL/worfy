@@ -10,10 +10,10 @@
 //    continue-plan.ts with `done: false`), the quit waits for its result, GRACE_MS at most. A call of the Session's own
 //    comes from the registry's events (OpenCalls); a call of one of its Subagents — whose events a background
 //    Subagent never sends there — from the Subagent's own transcript (worfy-continuity ticket 07: unknownSideEffects
-//    of ticket 16 over `<session>/subagents/agent-<id>.jsonl`, read again every SUBAGENT_LOOK_MS; only the files
-//    written since the app started, so a Subagent an earlier process left cut off holds nothing). Every window shows
-//    «Quitting worfy» meanwhile: the calls, the time left and Quit now, which ends the wait at once. Without such a
-//    call the quit goes on at once, with no window.
+//    of ticket 16 over `<session>/subagents/agent-<id>.jsonl` and the folders of its workflow scripts' runs, read again
+//    every SUBAGENT_LOOK_MS; only the files written since the app started, so a Subagent an earlier process left cut
+//    off holds nothing). Every window shows «Quitting worfy» meanwhile: the calls, the time left and Quit now, which
+//    ends the wait at once. Without such a call the quit goes on at once, with no window.
 // 3. The halt: each stopped Run that still waited for its background tasks journals them as killed — before its
 //    Session closes, which it would read as given back (Autopilot.recordKilled) — the record of live Sessions stops
 //    (live-sessions.ts keeps what was under way for the start after), every Session's turn is interrupted (its end waited for QUIT_HALT_TURN_MS at most in the app) and the Session
@@ -159,7 +159,7 @@ export async function subagentOpenCalls(deps: SubagentCallsDeps): Promise<OpenCa
     if (info.sdkSessionId === null) continue
     const path = await deps.transcriptPath(info.cwd, info.sdkSessionId)
     if (path === null) continue
-    const subagents = await subagentsBeside(deps, path, info.sdkSessionId, async (file) => ((await modifiedAt(file)) ?? 0) >= deps.since)
+    const subagents = await subagentsBeside(deps, path, async (file) => ((await modifiedAt(file)) ?? 0) >= deps.since)
     if (subagents.length === 0) continue
     // unknownSideEffects reads only the Node of the record; the Session's own calls are OpenCalls'.
     const session: LiveSession = { nodeId: info.sessionId, kind: 'session-node', vendor: 'claude', vendorSessionId: info.sdkSessionId, state: 'busy', queue: { items: [], held: false }, runId: null, lastEventAt: 0, continuedAt: [] }

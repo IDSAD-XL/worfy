@@ -128,7 +128,9 @@ such a run off before its first Wave, the run that goes on takes them into that 
 or discarded before it, it leaves them to the next run. A run that went on after a
 restart and ends before it has sent a Wave leaves the Tickets of its cut-off Wave to the next run, whatever ended it, a graceful Stop
 included: their implementers died with the restart. Its `run-stopped` names them in `tickets`; a Ticket with unknown side
-effects stays out. The start reads this list from the
+effects stays out. The same holds for a Ticket a Wave left claimed whose continuation has not gone yet, because it waits
+for the budget or the Start window: the turn that worked on it is over, so whatever ends the run then, a graceful Stop
+included, `run-stopped` names the Ticket and the next run takes it. The start reads this list from the
 journals of the Project's runs, not from memory, so it survives a restart of the app (see [the journal as the run's
 checkpoint](#the-journal-as-the-runs-checkpoint)).
 
@@ -143,19 +145,22 @@ the system. The quit goes in four steps:
 2. The quit waits for the external calls that have no result yet: a top-level `git push`, `gh pr merge`, a call of an
    MCP server or a Subagent of a Session's turn (the same calls a retry counts as in flight, see `in-flight` above), and
    the same calls of the Sessions' Subagents. A Subagent's calls are read from its own transcript
-   (`<session>/subagents/agent-<id>.jsonl`), once a second during the wait; a Subagent file not written since worfy
-   started belongs to an earlier process and holds nothing. It waits 60 seconds at most. Meanwhile every window shows **Quitting worfy** with those calls and the time left, and
-   **Quit now** ends the wait at once. Without such calls there is no wait and no window.
+   (`<session>/subagents/agent-<id>.jsonl`, and `<session>/subagents/workflows/<runId>/agent-<id>.jsonl` for an agent of
+   a workflow script), once a second during the wait; a Subagent file not written since worfy started belongs to an
+   earlier process and holds nothing. It waits 60 seconds at most. Meanwhile every window shows **Quitting worfy** with
+   those calls and the time left, and **Quit now** ends the wait at once. Without such calls there is no wait and no
+   window.
 3. The turns are halted: each Session gets an interrupt, then its process gets 7.5 seconds to exit, then SIGKILL and 2
    seconds more (ADR-0064, how a Session ends). The record of live Sessions stops first, so it keeps the Sessions the quit cut off.
    Before any Session closes, a run that has already stopped but still waits for its Orchestrator's background tasks
    writes `tasks-killed` with the tasks alive then and lets keep-awake go: those tasks end with the halt.
 4. Each suspended run writes `run-suspended` with the cause (`quit`, `update` or `shutdown`), its Wave, the Wave's
-   Tickets still in work and its open wait with the end time. A run a person had stopped is not suspended: a **Stop
-   autopilot** whose run still waited for the turn or the tasks, and a Force stop still under way, end here with their own
-   `run-stopped` (`user-stop`; `user-force-stop` with the Tickets of the Wave), so does a run whose wait a person cancelled
-   (`limits-timeout`, `turn-error`), and the run does not go on after the start. `run-stopped` with `app-quit` is no longer written; the
-   reason stays for the journals of older builds.
+   Tickets still in work (a Ticket whose continuation waits among them) and its open wait with the end time. A run a
+   person had stopped is not suspended: a **Stop autopilot** whose run still waited for the turn or the tasks, and a
+   Force stop still under way, end here with their own `run-stopped` (`user-stop`; `user-force-stop` with the Tickets of
+   the Wave), so does a run whose wait a person cancelled (`limits-timeout`, `turn-error`), and the run does not go on
+   after the start. `run-stopped` with `app-quit` is no longer written; the reason stays for the journals of older
+   builds.
 
 A shutdown of the system skips the wait and the halt: the run is suspended and written at once, with the cause
 `shutdown`, a stopped run still waiting for its background tasks writes their `tasks-killed`, and the Sessions end with the app. A shutdown during the wait ends the wait the same way. The Orchestrator is
@@ -164,7 +169,10 @@ not started again in any of these cases.
 #### The journal as the run's checkpoint
 
 The run's journal is the only record of the run that outlives the app, so whatever a restart needs to know about the run is
-read back from its lines alone (`src/shared/autopilot/checkpoint.ts`). The reader gives:
+read back from its lines (`src/shared/autopilot/checkpoint.ts`). One time comes from outside them. A run that waits writes
+no line for hours, so every 5 minutes worfy writes the time into a small file beside the journal,
+`<WORFY_DATA_DIR>/autopilot/<run>.alive`, and removes the file with the run's `run-stopped`. It is no line of the journal
+and does not appear in the Run history. While the computer sleeps the file is not written. The reader gives:
 
 - the queue of Epics and the Epic the run is on, the named Tickets, the Run mode, the Vendor and Auto-approval;
 - the number of the Wave and its Tickets still in work;
@@ -176,7 +184,9 @@ read back from its lines alone (`src/shared/autopilot/checkpoint.ts`). The reade
 - the Tickets the run before left to it, while it has sent no Wave;
 - how the run ended, and the Tickets the next run of the Epic takes along (`resumable`).
 
-A run is **cut off** when its journal has no `run-stopped`: the last line is `run-suspended`, or the app was killed. A cut-off run leaves nothing resumable until it is continued or discarded.
+A run is **cut off** when its journal has no `run-stopped`: the last line is `run-suspended`, or the app was killed. The time
+of the cut is that of `run-suspended`; after a crash it is the later of the last line and the time in the `.alive` file.
+A cut-off run leaves nothing resumable until it is continued or discarded.
 
 A start that fails after its `run-started` (the watch of the workflow cannot open, for example) writes `run-stopped` with
 `start-refused` and the error in `message`, so the next start of the app does not continue a run that never began.
@@ -244,8 +254,9 @@ When worfy starts, any other newest cut-off run of a Project goes on by itself, 
    stays `claimed` for a person, with the mark of [unknown side effects](#unknown-side-effects). A call of the
    Orchestrator itself, or of a Subagent bound to no Ticket, holds every Ticket of the Wave. Of the Subagents, only those
    that wrote to their transcript after the Wave began (`wave-started`) count: one cut off in the same session before the
-   Wave holds nothing. When the time of the transcript or of the Wave cannot be read, the Subagent counts. Only Claude
-   Code transcripts are read: on a Codex Orchestrator no Ticket is held.
+   Wave holds nothing. The agents of a workflow script count as Subagents here: their transcripts lie in
+   `<session>/subagents/workflows/<runId>/`. When the time of the transcript or of the Wave cannot be read, the Subagent
+   counts. Only Claude Code transcripts are read: on a Codex Orchestrator no Ticket is held.
 5. The checks of a start come first. A busy Orchestrator is waited for (`orchestrator-busy`) as at any start. On Codex
    with the Harness's hooks not approved, the run is refused as a start is, and stays cut off with that reason. So it is
    while the same Epic of the same repository, or a later Epic of the run's queue, runs or is starting on a Linked

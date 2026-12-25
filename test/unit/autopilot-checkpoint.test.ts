@@ -326,6 +326,42 @@ describe('a Run that went on after a restart and stopped before it sent a Wave (
   })
 })
 
+describe('a Run that stopped while a continuation waited to go (worfy-polish ticket 444)', () => {
+  const start = line('demo', { kind: 'run-started' }) + line('demo', { kind: 'wave-started', wave: 1, tickets: ['01', '02'] })
+  const asked = (cause: 'wave-unfinished' | 'no-progress') => line('demo', { kind: 'ticket-continued', ticket: '01', attempt: 1, of: 2, cause })
+  const stopped = (reason: string) => line('demo', { kind: 'run-stopped', reason, tickets: ['01'] })
+  const read = (...lines: string[]) => runCheckpoint(events(start + lines.join('')))
+
+  it('leaves the Ticket its run-stopped names, whatever ended it; not the ones it stopped on', () => {
+    for (const reason of ['user-stop', 'user-force-stop', 'session-error', 'session-closed', 'send-failed']) expect(read(asked('wave-unfinished'), stopped(reason))?.resumable, reason).toEqual(['01'])
+    expect(read(asked('wave-unfinished'), stopped('blocked-tickets'))?.resumable).toEqual([])
+  })
+
+  it('no more once the continuation has gone, and never for a Wave that came back the same: its Tickets are open', () => {
+    expect(read(asked('wave-unfinished'), line('demo', { kind: 'wave-started', wave: 2, tickets: ['01'] }), stopped('user-stop'))?.resumable).toEqual([])
+    expect(read(asked('no-progress'), stopped('user-stop'))?.resumable).toEqual([])
+  })
+})
+
+describe('when a crashed Run was last alive (worfy-polish ticket 444)', () => {
+  const journal = events(line('demo', { kind: 'run-started' }) + line('demo', { kind: 'waiting-until', until: '2026-11-04T08:00:00.000Z' }))
+  const lineAt = journal.at(-1)!.at
+  const after = new Date(Date.parse(lineAt) + 3 * 3_600_000).toISOString()
+  const cutOff = (aliveAt: string | null, more: JournalEvent[] = []) => runCheckpoint([...journal, ...more], { aliveAt })?.cutOff
+
+  it('the later of its last line and its mark', () => {
+    expect(cutOff(after)).toEqual({ after: 'crash', at: after })
+    expect(cutOff(new Date(Date.parse(lineAt) - 1).toISOString())).toEqual({ after: 'crash', at: lineAt })
+    expect(cutOff(null)).toEqual({ after: 'crash', at: lineAt })
+  })
+
+  it('the mark says nothing of a Run that was suspended, or stopped', () => {
+    const suspended = events(line('demo', { kind: 'run-suspended', cause: 'quit', wave: 0, tickets: [], wait: null }))
+    expect(cutOff(after, suspended)).toEqual({ after: 'quit', at: suspended[0]!.at })
+    expect(cutOff(after, events(line('demo', { kind: 'run-stopped', reason: 'user-stop' })))).toBeNull()
+  })
+})
+
 describe('parseJournal and a later build', () => {
   it('skips a line of a kind it does not know and counts it, the lines around it read (risk 7)', () => {
     second = 0

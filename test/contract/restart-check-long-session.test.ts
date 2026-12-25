@@ -269,6 +269,45 @@ describe('claudeTranscript of a long Session', () => {
   })
 })
 
+describe('claudeTranscript: the agents of a workflow script (ADR-0035)', () => {
+  /** A Session with one Subagent cut off and a workflow run of `agents`, and the run's journal unless it has none. */
+  function session(agents: Record<string, string[]>, journal: object[] | null): string {
+    const transcript = join(scratch, 'S.jsonl')
+    writeFileSync(transcript, `${[said('the last task', 30), filler(1, 29)].join('\n')}\n`)
+    const run = join(scratch, 'S', 'subagents', 'workflows', 'wf_1')
+    mkdirSync(run, { recursive: true })
+    for (const [id, lines] of Object.entries(agents)) writeFileSync(join(run, `agent-${id}.jsonl`), `${lines.join('\n')}\n`)
+    if (journal !== null) writeFileSync(join(run, 'journal.jsonl'), `${journal.map((line) => JSON.stringify(line)).join('\n')}\n`)
+    return transcript
+  }
+  /** An agent that gave its answer: its transcript ends with a StructuredOutput result, no `end_turn`. */
+  const answered = (): string[] => [
+    own({ type: 'user', message: { role: 'user', content: 'Review .scratch/demo/issues/03-x.md' } }, 29),
+    own({ type: 'assistant', message: { id: 'out', role: 'assistant', content: [{ type: 'tool_use', id: 'out-1', name: 'StructuredOutput', input: {} }] } }, 20),
+    own({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'out-1', content: 'ok' }] } }, 20),
+  ]
+
+  it.each([
+    ['read whole', fullRead],
+    ['read from its end', { ...fullRead, last: readLast, modifiedAt: async (path: string) => statSync(path).mtimeMs }],
+  ])('one cut in git push holds the Session, one its run\'s journal ends is left out: %s', async (_name, read) => {
+    const transcript = session({ cut: cutSubagent(1), done: answered() }, [
+      { type: 'started', agentId: 'cut' },
+      { type: 'started', agentId: 'done' },
+      { type: 'result', agentId: 'done', result: 'fine' },
+    ])
+    const result = await claudeTranscript(async () => transcript, read)
+    expect(result?.subagents.map((subagent) => subagent.agentId)).toEqual(['cut'])
+    expect(await verdict(async () => result)).toEqual({ go: false, reason: '`git push origin demo/05` (Subagent cut) may or may not have run' })
+  })
+
+  it('without the journal of the run the transcripts of its agents decide', async () => {
+    const transcript = session({ cut: cutSubagent(1), done: finishedSubagent(1) }, null)
+    const result = await claudeTranscript(async () => transcript, fullRead)
+    expect(await verdict(async () => result)).toEqual({ go: false, reason: '`git push origin demo/05` (Subagent cut) may or may not have run' })
+  })
+})
+
 describe('claudeTranscript: the Subagents of a long cut-off turn', () => {
   /** The Session's transcript, its turn begun 30 minutes ago, and its Subagents' files by id. */
   function session(subagents: Record<string, string[]>): string {
