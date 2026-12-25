@@ -97,7 +97,8 @@ Project panel, and **View all in Library** opens the [Library](results.md#librar
 
 - **Pull requests**: one row per `PR:` line of its Tickets, with the Ticket. The PR links to `<repository page>/pull/<N>`,
   built from the number and the `origin` of the Project. A PR of another repository, or of a Project without a GitHub
-  page, is plain text.
+  page, is plain text. Whether a named repository is the Project's own is told by its folder, not by its name on GitHub;
+  until worfy knows the Project's repositories, a PR with a repository's name is plain text.
 - **Sessions**: the archived Sessions of the Epic and of its Tickets, the list of the frame's «N sessions». A click opens
   the Session read-only from its transcript.
 - **Run history and Code story**: [Run history](flight-recorder.md) with the list of runs kept to this Epic, and the

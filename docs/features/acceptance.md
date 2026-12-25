@@ -139,8 +139,8 @@ open, the words typed, the decisions main has not answered yet, and those it ans
 for them. Main marks a decision before it answers, so the window makes such a mark of its own only when main's never
 came, and drops it when main marks the item, an `owner-check` line comes or another item takes the number. Whether Autopilot
 runs comes from `autopilot.state` and `autopilot.changed` for the selected row's Project; the Project's mode from
-`checks.repos`; the Evidence links and previews take the Project's workflow model and the Ticket file's folder, as focus
-mode does. The view opens that model only while it is on screen, and keeps it while the selection moves among the rows
+`checks.repos`; the Evidence links and previews take the Project's workflow model, its repositories and the Ticket file's
+folder, as focus mode does. The view opens that model only while it is on screen, and keeps it while the selection moves among the rows
 of one Project: an open model fetches the Project's main branch
 ([ADR-0107](../adr/0107-workflow-read-from-main-branch.md)). The keyboard focus in the list follows the selection. The
 item's text in the list row and in the Evidence matrix is plain text; the pane draws it as Markdown.
