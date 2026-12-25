@@ -154,6 +154,14 @@ describe('the Evidence rules of the Harness and of worfy agree', () => {
       expect(evidenceItems(markdown).map((item) => itemTextHash(item.text)), form).toEqual(['fb8fe79099968323'])
       expect(harness.parseDoneSection(markdown).map((item) => harness.itemTextHash(item.text)), form).toEqual(['fb8fe79099968323'])
     }
+    // A letter written as two code points (U+0438 U+0306) and as one (U+0439), escaped so that no editor joins them: both
+    // sides hash the text as it is, neither joins the letter first.
+    for (const [text, hash] of [
+      ['(вручную) Настро\u0438\u0306ки', '739814fabe7147d9'],
+      ['(вручную) Настро\u0439ки', '2b32059596e65aaa'],
+    ] as const) {
+      expect([itemTextHash(text), harness.itemTextHash(text)], JSON.stringify(text)).toEqual([hash, hash])
+    }
     for (const name of tickets) {
       const markdown = readFileSync(join(FIXTURES, name), 'utf8')
       expect(evidenceItems(markdown).map((item) => itemTextHash(item.text)), name).toEqual(harness.parseDoneSection(markdown).map((item) => harness.itemTextHash(item.text)))

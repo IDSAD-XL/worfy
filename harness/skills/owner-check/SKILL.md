@@ -63,15 +63,30 @@ suggest `/worfy:connect-project`, and stop. Take `_resolved.mode`, `worktree.roo
 - **Full mode** (`full`): the lines of one day go into one documents PR, branch
   `owner-check/<YYYY-MM-DD>`. Look for its open PR:
   `gh pr list --head "owner-check/<YYYY-MM-DD>" --state open --json number; echo "EXIT=$?"`.
-  An open PR — add a commit to it: `git fetch origin owner-check/<YYYY-MM-DD>`, then its worktree
+  An open PR — add a commit to it: `git fetch origin`, then its worktree
   `<worktree.root>/owner-check-<YYYY-MM-DD>` (`git worktree add` with that branch, or `git pull
-  --ff-only` in the one already there). None open — a new branch from a fresh base:
+  --ff-only` in the one already there), then the fresh base into the branch, with the block below.
+  None open — a new branch from a fresh base:
   `git fetch origin`, then `git worktree add -b owner-check/<YYYY-MM-DD> <worktree.root>/owner-check-<YYYY-MM-DD> <worktree.base>`;
   when that branch name is taken (a PR of that day already merged or closed), add `-2`, `-3` to the
   branch and the folder. Never write into the main checkout or into a worktree of another branch.
   Run the block of section 3 from that worktree.
 - **Silent mode** (`silent`): `ticket` writes into the ticket file in the Workflow folder from any
-  folder of the project, and the branch gets nothing. Run the block from the project root.
+  folder of the project, and the branch gets nothing. Run the block of section 3 from the project root.
+
+The base into the branch of an open PR, from its worktree: the owner decided on the tickets of the
+base, and an older branch has other text or numbers.
+
+```bash
+# owner-check: the base into the day's branch
+B='<worktree.base>'
+if git merge-base --is-ancestor "$B" HEAD; then echo "the branch has $B already"
+else git merge --no-edit "$B" || { git merge --abort; false; }
+fi; echo "EXIT=$?"
+```
+
+Not 0 — a conflict, or changes in the way: record nothing, tell the owner what git printed, and
+stop. Never a rebase, never a force push: the PR is open.
 
 ## 3. Record the decision
 

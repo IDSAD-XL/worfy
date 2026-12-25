@@ -317,7 +317,7 @@ describe('Sent', () => {
     await vi.waitFor(() => expect(rowOf(window.sent.at(-1), 'Beta 02.1')).toMatchObject({ sent: null }), { timeout: ms(15_000), interval: 50 })
   })
 
-  it('says that the item changed when another item takes its number or its text is rewritten, and a new decision replaces the mark (worfy-polish ticket 457)', async () => {
+  it('says that the item changed when another item takes its number, and a new decision replaces the mark (worfy-polish ticket 457)', async () => {
     const service = makeService()
     await register(service)
     const window = makeWindow(1)
@@ -338,12 +338,67 @@ describe('Sent', () => {
     const moved = rowOf(window.sent.at(-1), 'Alpha 01.2')
     expect(moved?.kind === 'item' ? moved.sent : null).toEqual({ verdict: 'fail', at: '2026-11-23T12:00:00.000Z', state: 'sent' })
 
-    // Its text rewritten in place: the decision was on the text before.
-    writeFileSync(file, readFileSync(file, 'utf8').replace(CHIP, '- [ ] (manual) The chip shows the port.'))
-    await vi.waitFor(() => expect(rowOf(window.sent.at(-1), 'Alpha 01.2')).toMatchObject({ item: { text: '(manual) The chip shows the port.' }, sent: { verdict: 'fail', state: 'not-recorded', changed: true } }), { timeout: ms(15_000), interval: 50 })
-    // The skill had written the line before the text changed: the mark goes with it.
-    writeFileSync(file, readFileSync(file, 'utf8').replace('The chip shows the port.', `The chip shows the port.\n${OWNER_FAIL}`))
+    // The skill had written the line before the item moved: the mark goes with it.
+    writeFileSync(file, readFileSync(file, 'utf8').replace(CHIP, `${CHIP}\n${OWNER_FAIL}`))
     await vi.waitFor(() => expect(rowOf(window.sent.at(-1), 'Alpha 01.2')).toMatchObject({ sent: null }), { timeout: ms(15_000), interval: 50 })
+  })
+
+  describe('a decision shows on its own item or on none (worfy-polish ticket 457)', () => {
+    const manual = (text: string) => `- [ ] (manual) ${text}`
+    const [A, B, C] = [manual('Check A.'), manual('Check B.'), manual('Check C.')] as [string, string, string]
+    const file = () => join(alpha, '.scratch', 'demo', 'issues', '01-first.md')
+    const write = (...done: string[]) => writeFileSync(file(), ticketText(1, 'done 2026-11-22T10:00Z', done))
+    /** Text and mark of each item of the Ticket, in order. */
+    const marks = (state: AcceptanceState | undefined) =>
+      (state?.groups ?? [])
+        .flatMap((group) => group.rows)
+        .flatMap((row) => (row.kind === 'item' && row.ticket.projectId === ALPHA && row.ticket.num === 1 ? [row] : []))
+        .sort((one, other) => one.item.index - other.item.index)
+        .map((row) => [row.item.text.replace('(manual) ', ''), row.sent === null ? null : `${row.sent.verdict} ${row.sent.state}${row.sent.changed === true ? ' changed' : ''}`])
+    const opened = async (...done: string[]) => {
+      write(...done)
+      const service = makeService()
+      await register(service)
+      const window = makeWindow(1)
+      await get(window)
+      const decide = (item: number, verdict: 'pass' | 'fail') => service.markSent(ALPHA, { epic: 'demo', num: 1, item, verdict })
+      const shows = (expected: [string, string | null][]) => vi.waitFor(() => expect(marks(window.sent.at(-1))).toEqual(expected), { timeout: ms(15_000), interval: 50 })
+      return { decide, shows }
+    }
+
+    it('the item decided on is removed: the one that takes its number carries no mark, and the decision is kept no more', async () => {
+      const { decide, shows } = await opened(A, B, C)
+      decide(2, 'pass')
+      write(A, C)
+      await shows([['Check A.', null], ['Check C.', null]])
+      expect(JSON.parse(readFileSync(join(data, ALPHA, 'acceptance-sent.json'), 'utf8'))).toEqual({ sent: [] })
+    })
+
+    it('the text of the item is rewritten in place: nothing is said on the new text', async () => {
+      const { decide, shows } = await opened(A, B)
+      decide(2, 'pass')
+      write(A, manual('Check B again.'))
+      await shows([['Check A.', null], ['Check B again.', null]])
+    })
+
+    it('an item above is removed after decisions on it and on the next: the next keeps its own, and none is left once its line comes', async () => {
+      const { decide, shows } = await opened(A, B)
+      decide(1, 'pass')
+      decide(2, 'fail')
+      write(B)
+      await shows([['Check B.', 'fail not-recorded changed']])
+      write(B, OWNER_FAIL)
+      await shows([['Check B.', null]])
+    })
+
+    it('two items with one text, both decided on, one is left: it shows the latest decision', async () => {
+      const { decide, shows } = await opened(A, A)
+      decide(1, 'pass')
+      decide(2, 'fail')
+      await shows([['Check A.', 'pass sent'], ['Check A.', 'fail sent']])
+      write(A)
+      await shows([['Check A.', 'fail not-recorded changed']])
+    })
   })
 
   it('refuses to mark an item that does not wait for the owner', async () => {

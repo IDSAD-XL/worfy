@@ -420,6 +420,30 @@ describe('a decision stays with its item (worfy-polish ticket 457)', () => {
     expect(buttons()).toEqual(['false', 'false'])
   })
 
+  it('another item takes the number before the answer of the call: it is not Sent', async () => {
+    let answer!: (result: IpcResult<unknown>) => void
+    await view(queue({ ready: [item(3, 2, 'Check it')] }), { 'actions.ownerCheck': () => new Promise((resolve) => (answer = resolve)) })
+    await fail()
+    act(() => main.emit('acceptance.changed', queue({ ready: [item(3, 2, 'A new check'), item(3, 3, 'Check it')] })))
+    await act(async () => answer({ ok: true, value: { sessionId: 's-1', text: 't', delivery: 'sent' } }))
+    fireEvent.click(screen.getAllByTestId('acceptance-row')[0]!)
+    await waitFor(() => expect(attrOf(screen.getByTestId('acceptance-pass'), 'title')).not.toBe('Sending…'))
+    expect(attrOf(screen.getByTestId('acceptance-pass'), 'aria-disabled')).toBe('false')
+    expect(textOf(screen.getAllByTestId('acceptance-row')[0])).not.toContain('Sent')
+  })
+
+  it('Send again: the old Not recorded mark of main during the call is not the mark of this decision, so the window makes its own', async () => {
+    const old = { verdict: 'pass', at, state: 'not-recorded' } as const
+    let answer!: (result: IpcResult<unknown>) => void
+    await view(queue({ ready: [item(3, 2, 'Check it', { sent: old })] }), { 'actions.ownerCheck': () => new Promise((resolve) => (answer = resolve)) })
+    fireEvent.click(await screen.findByTestId('acceptance-send-again'))
+    await waitFor(() => expect(ownerChecks()).toHaveLength(1))
+    act(() => main.emit('acceptance.changed', queue({ ready: [item(3, 2, 'Check it', { sent: old, stable: IN })] })))
+    act(() => main.emit('acceptance.changed', queue({ ready: [item(3, 2, 'Check it')] })))
+    await act(async () => answer({ ok: true, value: { sessionId: 's-1', text: 't', delivery: 'sent' } }))
+    await waitFor(() => expect(textOf(screen.getByTestId('acceptance-status'))).toContain('Sent · waits for the line (pass)'))
+  })
+
   it("the window's own mark, with none of main, goes when the item's owner-check line comes, and stays on an unrelated change", async () => {
     await view(queue({ ready: [item(3, 2, 'Check it')] }))
     await fail()
@@ -445,7 +469,7 @@ describe('a decision stays with its item (worfy-polish ticket 457)', () => {
     act(() => main.emit('acceptance.changed', queue({ ready: [item(3, 2, 'A new check')] })))
     const kept = await screen.findByTestId('acceptance-kept-words')
     expect(textOf(kept)).toContain('No badge')
-    expect(textOf(kept)).toContain('“Check it”')
+    expect(textOf(kept)).toContain('Item 2 changed. This comment was for “Check it”, not for this item:')
     expect((screen.getByTestId('acceptance-words') as HTMLTextAreaElement).value).toBe('')
     // Fail asks for words about this item; Pass goes without the other item's.
     expect(attrOf(screen.getByTestId('acceptance-fail'), 'title')).toBe('Write what is wrong: Fail needs a comment')

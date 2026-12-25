@@ -3564,13 +3564,17 @@ describe('harness/evals: connect-project, research, diagnosing-bugs, owner-check
     const inTree = (args: string[]): SpawnSyncReturns<string> =>
       spawnSync('git', args, { cwd: tree, env: harnessEnv(home, author), encoding: 'utf8', timeout: SCAFFOLD_TIMEOUT_MS })
     try {
-      const fetch = git(work, home, ['fetch', 'origin', branch])
+      const fetch = git(work, home, ['fetch', 'origin'])
       expect(fetch.status, fetch.stderr).toBe(0)
       const added = git(work, home, ['worktree', 'add', '-q', '-b', `${branch}-2`, join(work, '.claude', 'worktrees', `owner-check-${day}-2`), 'origin/main'])
       expect(added.status).not.toBe(0)
       const pull = inTree(['pull', '--ff-only'])
       if (readOnly) expect(pull.status, pull.stdout).not.toBe(0)
       else expect(pull.status, pull.stderr).toBe(0)
+      // The branch of the day has the base already, so the block that brings it in writes nothing.
+      const baseBlock = /```bash\n(# owner-check: the base into the day's branch\n[\s\S]*?)```/.exec(skill)?.[1] ?? ''
+      const base = spawnSync('bash', ['-c', baseBlock.replace('<worktree.base>', 'origin/main')], { cwd: tree, env: harnessEnv(home, author), encoding: 'utf8', timeout: SCAFFOLD_TIMEOUT_MS })
+      expect(base.stdout, base.stderr).toBe('the branch has origin/main already\nEXIT=0\n')
       recordDecision(tree)
       const committed = inTree(['commit', '-q', '-am', 'docs: owner check demo 01 item 2 fail'])
       if (readOnly) expect(committed.status, committed.stdout).not.toBe(0)
