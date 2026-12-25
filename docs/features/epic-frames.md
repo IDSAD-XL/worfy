@@ -51,7 +51,8 @@ answer, are listed under the summary. Red CI is not a return: its runs stay insi
 [path of a Ticket](workflow.md#pipeline).
 
 The summary is read only when the popover opens, never polled: `Reading the paths of N Tickets…` shows until main
-answers, and each opening asks again. Paths the reader already holds are taken as they are; the others are read with one
+answers, and each opening asks again. Paths the reader already holds are taken as they are, but one that GitHub, the Profile or git
+did not answer for is read again once 5 minutes have passed since its last read; the others are read with one
 GitHub search for the PRs of every branch of the Epic, then the CI runs of each branch with a PR, and kept in memory.
 For an Epic of 28 Tickets that is at most 29 `gh` calls when every Ticket has a PR, once. No model is called and
 nothing is written. A window on a Linked machine with read access opens it the same way, from the Project's Machine.

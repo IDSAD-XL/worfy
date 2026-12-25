@@ -21,6 +21,10 @@
 //   had: once the workflow model has others, the next request reads it again (worfy-polish 456) — a Ticket read in Queued
 //   may go through its whole work while no window shows the Project and nothing is polled. While a Ticket is read for the
 //   first time, or again after such a move, it is «reading», not an empty or an old path.
+// - A path a source did not answer for (gh, the Profile's account, git) is read again when asked once POLL_INTERVAL_MS
+//   have passed, as a failed read is, and stays on screen meanwhile (worfy-polish 469). A reason that does not pass by
+//   itself (SEVERAL_REPOS, NO_HISTORY, a source that is gone) is no cause to read again. A person's «Retry» waits for the
+//   interval too when the read asked gh, so a failing GitHub is asked for a Ticket at most once an interval.
 // - The summary of an Epic (ticket 06) reads the paths of all its Tickets when asked (`readEpic`): one gh search for the
 //   PRs of every branch of the Epic, then the runs of each branch with a PR; never by the poll.
 // - gh failing gives the path of the local sources and the reason; reads run one after another, so a poll does not
@@ -52,6 +56,8 @@ export const TIMER_EARLY_MS = 1000
 export const HISTORY_SINCE = '2001-01-01T00:00:00.000Z'
 /** Why a path has only the current Status line. */
 export const NO_HISTORY = 'the Tickets root is not in a git repository: only the current Status line is known'
+/** Why the same, when git itself gave no answer (it did not start, or ran out of time): the next read may have the history. */
+export const GIT_NO_ANSWER = 'the history of its Status line was not read: git did not answer'
 /**
  * Why a path of a Project over several repositories has no GitHub facts: its root holds the repositories and is none
  * itself, so gh, the marks and the reflog are not read there (ADR-0045; the checks read each repository on its own).
@@ -64,8 +70,12 @@ export type TicketRef = Pick<Ticket, 'epic' | 'num' | 'branch' | 'state' | 'stat
 export type TicketPathState =
   /** The first read of the Ticket goes on. */
   | { state: 'reading' }
-  /** `problems`: the sources that did not answer, in words («GitHub did not answer: …», «branch deleted»). */
-  | { state: 'read'; path: TicketPath; at: number; problems: string[] }
+  /**
+   * `problems`: the sources that did not answer, in words («GitHub did not answer: …», «branch deleted»). `retry` is there
+   * when one of them may answer another time: `now` — the read ran no gh, so a person's «Retry» reads at once; `later` —
+   * it did, so the path is read again no sooner than POLL_INTERVAL_MS after this read.
+   */
+  | { state: 'read'; path: TicketPath; at: number; problems: string[]; retry?: 'now' | 'later' }
   /** The Project or its Profile could not be read; asked again after POLL_INTERVAL_MS. */
   | { state: 'failed'; reason: string; at: number }
 
@@ -102,12 +112,20 @@ interface Entry {
   running: Promise<Settled> | null
   /** Where the Ticket stands in the read that goes on. */
   runningStanding: string | null
+  /** Whether the poll made the last read; its own reads are an interval apart by its timer. */
+  polled: boolean
 }
 
 /** A Ticket of an Epic and its path, read or failed (`readEpic`). */
 export interface EpicTicketPath {
   ticket: string
   state: Settled
+}
+
+/** The sources that did not answer for a path, in words, and whether one of them may answer another time. */
+interface Unread {
+  problems: string[]
+  passing: boolean
 }
 
 /** What the Tickets of one read of an Epic share: the Profile, read once, and GitHub, one search for every branch. */
@@ -202,14 +220,21 @@ export class TicketPathReader {
     return (await this.lookup(projectId, ref.epic, ref.num).catch(() => null)) ?? ref
   }
 
-  /** The path of the Ticket as known now: kept, or «reading» while the read this call starts goes on. */
-  get(projectId: string, ref: TicketRef): TicketPathState {
+  /**
+   * The path of the Ticket as known now: kept, or «reading» while the read this call starts goes on. `retry` — a person
+   * asks again for a path a source did not answer for: «reading» when it is read again, the kept path when it is too soon.
+   */
+  get(projectId: string, ref: TicketRef, { retry = false }: { retry?: boolean } = {}): TicketPathState {
     const entry = this.entries.get(this.key(projectId, ref))
-    // A path stays while the poll reads its Ticket again.
-    if (entry?.state?.state === 'read' && entry.standing === standingOf(ref)) return entry.state
-    if (!entry?.running && entry?.state && !this.stale(entry, ref)) return entry.state
-    void this.read(projectId, ref)
-    return READING
+    // A path stays while its Ticket is read again, by the poll or by this call.
+    const kept = !retry && entry?.state?.state === 'read' && entry.standing === standingOf(ref) ? entry.state : READING
+    if (entry?.running) {
+      if (kept === READING) void this.read(projectId, ref)
+      return kept
+    }
+    if (entry?.state && !this.stale(entry, ref, retry)) return entry.state
+    void this.fetch(projectId, ref)
+    return kept
   }
 
   /** The path of the Ticket: kept, else read now. */
@@ -263,6 +288,13 @@ export class TicketPathReader {
       // The search holds the branches unread at the start only, as they stood then: a path forgotten by the poll, failed
       // and gone stale, or of a Ticket that moved on while this loop ran is read by its own branch.
       const own = unread.includes(listed) && standingOf(ref) === standingOf(listed) ? shared : undefined
+      // Kept at the start: the interval of a source that did not answer may end while this loop runs, and a read by its
+      // own branch then would pass 1 + N calls.
+      const kept = unread.includes(listed) ? undefined : this.entries.get(this.key(projectId, ref))
+      if (kept?.running === null && kept.state?.state === 'read' && kept.standing === standingOf(ref)) {
+        paths.push({ ticket: ticketIdOf(ref), state: kept.state })
+        continue
+      }
       paths.push({ ticket: ticketIdOf(ref), state: await this.settled(projectId, ref, own) })
     }
     return paths
@@ -377,8 +409,11 @@ export class TicketPathReader {
       const ref = await this.current(item.projectId, item.ref)
       // Out of work since this poll began: its end is read when asked.
       if (!inWork(ref)) continue
+      const entry = this.entries.get(this.key(item.projectId, ref))
+      // GitHub did not answer for it when it was asked for within the interval: this poll does not ask again.
+      if (entry?.state?.state === 'read' && entry.state.retry === 'later' && !entry.polled && !this.stale(entry, ref)) continue
       this.left -= GH_CALLS_PER_TICKET
-      await (this.entries.get(this.key(item.projectId, ref))?.running ?? this.fetch(item.projectId, ref))
+      await (entry?.running ?? this.fetch(item.projectId, ref, undefined, true))
     }
   }
 
@@ -406,12 +441,16 @@ export class TicketPathReader {
   }
 
   /**
-   * Whether what is kept does not hold for the Ticket any more: it stands elsewhere now, or the read failed the poll's
-   * interval ago. Any other path is read again only by the poll.
+   * Whether what is kept does not hold for the Ticket any more: it stands elsewhere now, or the read failed, or missed a
+   * source that may answer now, the poll's interval ago — at once when a person asks (`byHand`) and that read ran no gh.
+   * Any other path is read again only by the poll.
    */
-  private stale(entry: Entry, ref: TicketRef): boolean {
+  private stale(entry: Entry, ref: TicketRef, byHand = false): boolean {
     if (entry.standing !== standingOf(ref)) return true
-    return entry.state?.state === 'failed' && this.now() - entry.state.at >= POLL_INTERVAL_MS
+    if (entry.state === null) return false
+    const retry = entry.state.state === 'failed' ? 'now' : entry.state.retry
+    if (retry === undefined) return false
+    return (byHand && retry === 'now') || this.now() - entry.state.at >= POLL_INTERVAL_MS
   }
 
   /**
@@ -423,15 +462,16 @@ export class TicketPathReader {
     return entry !== undefined && entry.state !== null && entry.standing !== standingOf(ref)
   }
 
-  private fetch(projectId: string, ref: TicketRef, shared?: SharedRead): Promise<Settled> {
+  private fetch(projectId: string, ref: TicketRef, shared?: SharedRead, polled = false): Promise<Settled> {
     const key = this.key(projectId, ref)
-    const entry = this.entries.get(key) ?? { state: null, standing: null, running: null, runningStanding: null }
+    const entry = this.entries.get(key) ?? { state: null, standing: null, running: null, runningStanding: null, polled }
     this.entries.set(key, entry)
     const standing = standingOf(ref)
     const running = this.compute(projectId, ref, this.moved(projectId, ref), shared).then((state) => {
       entry.state = state
       entry.standing = standing
       entry.running = null
+      entry.polled = polled
       for (const listener of this.listeners) listener(projectId, ticketIdOf(ref), state)
       return state
     })
@@ -441,7 +481,7 @@ export class TicketPathReader {
   }
 
   /** The changes of the Ticket file's Status line, from the git repository its Tickets root is in. */
-  private async statusEvents(root: string, ref: TicketRef, ticket: string, problems: string[]): Promise<StageEventFact[]> {
+  private async statusEvents(root: string, ref: TicketRef, ticket: string, unread: Unread): Promise<StageEventFact[]> {
     const events: StageEventFact[] = []
     const ticketsRoot = this.options.ticketsRoot === undefined ? join(root, '.scratch') : await this.options.ticketsRoot(root)
     const where = await this.git(ticketsRoot, ['rev-parse', '--show-toplevel', '--show-prefix'])
@@ -454,9 +494,13 @@ export class TicketPathReader {
           if (change.epic === ref.epic && Number(change.ticket) === ref.num) events.push({ ticket, at: change.at, source: 'git', event: 'status', state: change.to })
         }
       } catch (error) {
-        problems.push(`the history of its Status line was not read: ${messageOf(error)}`)
+        unread.problems.push(`the history of its Status line was not read: ${messageOf(error)}`)
+        unread.passing = true
       }
-    } else problems.push(NO_HISTORY)
+    } else if (where.code === null) {
+      unread.problems.push(GIT_NO_ANSWER)
+      unread.passing = true
+    } else unread.problems.push(NO_HISTORY)
     const current = modelStatus(ticket, ref, events.at(-1))
     if (current !== null) events.push(current)
     return events
@@ -473,19 +517,23 @@ export class TicketPathReader {
     try {
       const root = this.options.projectRoot(projectId)
       const profile = shared?.profile ?? (await this.options.profile(root))
-      const problems: string[] = []
-      const events = await this.statusEvents(root, ref, ticket, problems)
+      const unread: Unread = { problems: [], passing: false }
+      const { problems } = unread
+      const events = await this.statusEvents(root, ref, ticket, unread)
 
       // GitHub, for a Project whose Tickets end with a PR; null — gh did not answer, so no Ticket is known to have no PR.
       const branch = branchOfTicket(ref)
       let withPr: boolean | null = false
+      let asked = false
       if (shared?.several ?? (await this.several(root))) {
         problems.push(SEVERAL_REPOS)
         withPr = null
       } else if (asksGithub(profile)) {
+        asked = profile.accountUnread === undefined
         const read = profile.accountUnread === undefined ? await (shared?.github ?? this.github.read(root, [branch], { retry })) : { answer: null, error: profile.accountUnread }
         if (read.answer === null) {
           problems.push(`GitHub did not answer: ${read.error}`)
+          unread.passing = true
           withPr = null
         } else {
           const facts = githubFacts(read.answer, { tickets: [{ ticket, branch }], window: { start: HISTORY_SINCE, end: null }, account: profile.account, crossMachineGate: profile.crossMachineGate })
@@ -510,7 +558,7 @@ export class TicketPathReader {
       }
 
       const now = this.now()
-      return { state: 'read', path: ticketPath({ ticket, events, pipeline: profile.pipeline, now: new Date(now).toISOString() }), at: now, problems }
+      return { state: 'read', path: ticketPath({ ticket, events, pipeline: profile.pipeline, now: new Date(now).toISOString() }), at: now, problems, ...(unread.passing ? { retry: asked ? 'later' : 'now' } : {}) }
     } catch (error) {
       return { state: 'failed', reason: messageOf(error), at: this.now() }
     }

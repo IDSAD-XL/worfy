@@ -9,7 +9,9 @@ import { classifyLink } from '../../markdown/links'
 import { StatusChip, type Status } from '../../theme/primitives'
 import { showRevealed } from '../../toast/revealed'
 import { dismissToast, showToast } from '../../toast/toasts'
+import { evidenceRepoOf, type EvidenceRepo } from '../../workflow/pr-url'
 import { useWorkflow } from '../../workflow/useWorkflow'
+import { useProjectRepos } from '../badges/use-checks'
 import { evidencePathOf, previewKindOf } from './evidence-files'
 import { EvidencePreview, ShownFile, type EvidenceFile } from './EvidencePreview'
 import { linkFolderOf, type TicketText } from './ticket-text'
@@ -23,7 +25,8 @@ import '../badges/evidence.css'
 //
 // The links open the source itself, through main: the SHA `<repoUrl>/commit/<sha>`, `PR #N` `<repoUrl>/pull/<N>`,
 // an https:// URL as it is — all with `shell.openExternal`; without the repository's page (`repoUrl` null)
-// the SHA and the PR are text. A path in backticks (a screenshot, a text file) resolves from the Ticket file's
+// the SHA and the PR are text. So they are for a Ticket of another repository of the Project than the root's, and their
+// tooltip names it (evidenceRepoOf of workflow/pr-url.ts, worfy-polish ticket 471). A path in backticks (a screenshot, a text file) resolves from the Ticket file's
 // folder and opens in the system's default program with `shell.openInEditor`; on a Linked machine it shows
 // "File is on <Machine>" instead, as the Ticket's own links do. Under a `screenshot` or `video` line whose file
 // lies in `<epic>/evidence/` the matrix shows it too (EvidencePreview.tsx, worfy-evidence ticket 12): a thumbnail
@@ -35,7 +38,7 @@ import '../badges/evidence.css'
 // without checkbox items has no matrix.
 
 /** What the ref of an Evidence line opens. */
-type RefTarget = { kind: 'external'; url: string; label: string } | { kind: 'file'; path: string; label: string } | { kind: 'text'; label: string }
+type RefTarget = { kind: 'external'; url: string; label: string } | { kind: 'file'; path: string; label: string } | { kind: 'text'; label: string; title?: string }
 
 const PR = /^PR #(\d+)$/
 /** Only https://: a ref is proof someone looks up, and F-SPEC draws an http:// one as text (markdown links take http:// too since worfy-polish ticket 101). */
@@ -50,9 +53,9 @@ const page = (repoUrl: string): string => repoUrl.replace(/\/+$/, '')
  * relative to `baseDir` (the Ticket file's folder, relative to the Project root, as classifyLink takes it);
  * anything else — a command with its exit code, an http:// address, a path before the file is read — is text.
  */
-function refTarget(ref: string, repoUrl: string | null, baseDir: string | undefined): RefTarget {
+function refTarget(ref: string, { repoUrl, elsewhere }: EvidenceRepo, baseDir: string | undefined): RefTarget {
   const pr = PR.exec(ref)
-  if (pr) return repoUrl === null ? { kind: 'text', label: ref } : { kind: 'external', url: `${page(repoUrl)}/pull/${pr[1]}`, label: ref }
+  if (pr) return repoUrl === null ? { kind: 'text', label: ref, ...(elsewhere === null ? {} : { title: `${ref} of ${elsewhere}` }) } : { kind: 'external', url: `${page(repoUrl)}/pull/${pr[1]}`, label: ref }
   if (URL_REF.test(ref)) {
     const link = classifyLink(ref)
     return link.kind === 'external' ? { kind: 'external', url: link.url, label: ref } : { kind: 'text', label: ref }
@@ -144,8 +147,10 @@ export interface EvidenceMatrixProps {
   /** The Ticket's epic: the ref of a screenshot or a clip resolves from `<epic>/issues/` to the file below the Tickets root. */
   epic: string
   items: readonly EvidenceItem[]
-  /** The page of the Project's repository (`https://github.com/<owner>/<repo>`); null without one. */
+  /** The page of the Ticket's repository (`https://github.com/<owner>/<repo>`), by evidenceRepoOf; null without one. */
   repoUrl: string | null
+  /** Whose the SHAs and the PRs are when the page is not known because the Ticket is of another repository (evidenceRepoOf). */
+  elsewhere?: string | null
   /** The Ticket file's folder relative to the Project root; undefined until the file is read. */
   baseDir: string | undefined
   /**
@@ -155,7 +160,7 @@ export interface EvidenceMatrixProps {
   commit?: string | null
 }
 
-export function EvidenceMatrix({ projectId, epic, items, repoUrl, baseDir, commit = null }: EvidenceMatrixProps) {
+export function EvidenceMatrix({ projectId, epic, items, repoUrl, elsewhere = null, baseDir, commit = null }: EvidenceMatrixProps) {
   const file = useFileElsewhere()
   if (!items.length) return null
   const { verified, total } = evidenceSummary(items)
@@ -178,7 +183,7 @@ export function EvidenceMatrix({ projectId, epic, items, repoUrl, baseDir, commi
     const short = line.sha.slice(0, 7)
     const url = commitUrl(repoUrl, line.sha)
     return url === null ? (
-      <span title={line.sha}>{short}</span>
+      <span title={elsewhere === null ? line.sha : `${line.sha} of ${elsewhere}`}>{short}</span>
     ) : (
       <Link href={url} title={url} onOpen={() => openExternal(url)} testId="evidence-sha">
         {short}
@@ -187,7 +192,7 @@ export function EvidenceMatrix({ projectId, epic, items, repoUrl, baseDir, commi
   }
   /** The file under a screenshot or video line that main serves, and how it shows; null for any other line. */
   const previewOf = (line: EvidenceLine) => {
-    const target = refTarget(line.ref, repoUrl, baseDir)
+    const target = refTarget(line.ref, { repoUrl, elsewhere }, baseDir)
     if (target.kind !== 'file') return null
     const kind = previewKindOf(line.kind, target.path)
     const evidencePath = evidencePathOf(epic, target.label)
@@ -195,7 +200,7 @@ export function EvidenceMatrix({ projectId, epic, items, repoUrl, baseDir, commi
   }
   /** The ref of a line; `shown` is the address its preview shows, null without one. */
   const ref = (line: EvidenceLine, shown: string | null) => {
-    const target = refTarget(line.ref, repoUrl, baseDir)
+    const target = refTarget(line.ref, { repoUrl, elsewhere }, baseDir)
     switch (target.kind) {
       case 'external':
         return (
@@ -210,7 +215,7 @@ export function EvidenceMatrix({ projectId, epic, items, repoUrl, baseDir, commi
           </Link>
         )
       case 'text':
-        return <span>{target.label}</span>
+        return <span title={target.title}>{target.label}</span>
     }
   }
   /** A line, and under it the thumbnail or the clip of its file; none on a Linked machine. */
@@ -275,8 +280,10 @@ export function EvidenceMatrix({ projectId, epic, items, repoUrl, baseDir, commi
   )
 }
 
-/** The matrix of a focused Ticket: its items, the repository's page from the workflow model, the folder of its file. */
+/** The matrix of a focused Ticket: its items, its repository's page from the workflow model, the folder of its file. */
 export function TicketEvidence({ projectId, root, ticket, read }: { projectId: string; root: string; ticket: Ticket; read: TicketText }) {
   const { model } = useWorkflow(root)
-  return <EvidenceMatrix projectId={projectId} epic={ticket.epic} items={ticket.evidence ?? []} repoUrl={model?.repoUrl ?? null} baseDir={linkFolderOf(read)} commit={evidenceCommitOf(model?.source)} />
+  const projectRepos = useProjectRepos(root)
+  const repo = evidenceRepoOf(ticket, model?.repoUrl, projectRepos && { root, repos: projectRepos.repos })
+  return <EvidenceMatrix projectId={projectId} epic={ticket.epic} items={ticket.evidence ?? []} {...repo} baseDir={linkFolderOf(read)} commit={evidenceCommitOf(model?.source)} />
 }

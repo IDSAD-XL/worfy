@@ -111,7 +111,11 @@ orchestrator's (tickets outside the repository)`.
 **On the Canvas.** A Ticket card shows the chip `Evidence n/m`: green when every item is verified, red when an item failed,
 neutral otherwise, with the three counts in its tooltip. In Focus mode the Evidence matrix above the Ticket's text shows a
 row per item with its state and its lines, and each link opens its source: the SHA its commit and `PR #N` its pull request
-on the page of the Project's `origin`, an `https://` URL as it is (an `http://` one stays plain text), a path in the system's default program. A Ticket without checkbox
+on the page of the Project's `origin`, an `https://` URL as it is (an `http://` one stays plain text), a path in the system's default program.
+In a Project over several repositories the SHA and `PR #N` are links only for a Ticket of the repository at the Project root:
+one without a `Repo:` line, or whose one `Repo:` line names that repository by its folder in the Project. For a Ticket of another
+repository, and for one with several `Repo:` lines, they are plain text whose tooltip names the repositories; so they are until
+worfy knows the Project's repositories. The [Acceptance](acceptance.md) view shows the same. A Ticket without checkbox
 items in its done section has neither. The chip opens nothing. The card, the chip's place and the matrix row by row are on
 [Workflow](workflow.md#ticket-and-epic-on-the-canvas); screenshots and clips in the matrix are under
 [Screenshots and clips](#screenshots-and-clips).

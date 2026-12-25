@@ -6,7 +6,7 @@
 // without the repository's page. The card gets a line of room for the chip, and the repository's page
 // survives a workflow delta. A file that does not open outside, or differs on the disk from the one shown, says so in a
 // toast, and a new commit of the main branch leaves an open screenshot and a clip alone (worfy-polish ticket 415).
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { ReactFlowProvider } from '@xyflow/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { handlerFailure } from '../../src/shared/ipc/channels'
@@ -25,11 +25,13 @@ import { applyWorkflowDelta } from '../../src/renderer/workflow/useWorkflow'
 
 type Result = { ok: true; value: unknown } | { ok: false; error: string }
 
-const ipc = vi.hoisted(() => ({ machine: null as string | null, text: '', status: 'missing', model: null as unknown, refused: null as string | null, outcome: 'opened', differs: false }))
+const ipc = vi.hoisted(() => ({ machine: null as string | null, text: '', status: 'missing', model: null as unknown, refused: null as string | null, outcome: 'opened', differs: false, repos: null as Promise<unknown> | null }))
 const invoke = vi.hoisted(() =>
   vi.fn<(channel: string, input?: unknown) => Promise<Result>>((channel) => {
     // The workflow model of a focused Ticket (TicketEvidence), when a test gives one.
     if (channel === 'workflow.open' && ipc.model !== null) return Promise.resolve({ ok: true, value: ipc.model })
+    // The repositories of the Project, when a test gives them.
+    if (channel === 'checks.repos' && ipc.repos !== null) return ipc.repos.then((repos) => ({ ok: true, value: { mode: 'full', repos } }))
     if (channel === 'shell.openExternal') return Promise.resolve({ ok: true, value: { url: 'opened' } })
     if (channel === 'shell.openInEditor') return Promise.resolve(ipc.refused === null ? { ok: true, value: { path: 'opened', outcome: ipc.outcome } } : { ok: false, error: handlerFailure(channel, ipc.refused) })
     if (channel === 'images.differsOnDisk') return Promise.resolve({ ok: true, value: ipc.differs })
@@ -85,6 +87,7 @@ beforeEach(() => {
   ipc.refused = null
   ipc.outcome = 'opened'
   ipc.differs = false
+  ipc.repos = null
   ipc.text = DONE
   invoke.mockClear()
   resetToasts()
@@ -580,6 +583,79 @@ const inTile = (t: Ticket) => (
     </FocusTileContext.Provider>
   </ReactFlowProvider>
 )
+
+// worfy-polish 471: `PR #N` and the SHA of another repository of the Project are not those of the root's.
+describe('the Evidence of a Ticket with a `Repo:` line', () => {
+  // The repositories of a root are kept once answered: every test, and every repeat of one, has a root of its own.
+  let roots = 0
+  const clone = (name: string) => ({ name, path: `/clones/${name}` })
+  /** The matrix of a Ticket `over`, in a Project whose root `own` is among the repositories `names`. */
+  const shown = (over: Partial<Ticket>, names: string[], own: string, answered?: Promise<void>) => {
+    const root = `/w/evidence-repo-${(roots += 1)}`
+    const repos = names.map((name) => (name === own ? { name, path: root } : clone(name)))
+    ipc.model = { root, epics: [], tickets: [], error: null, branchErrors: [], repoUrl: REPO }
+    ipc.repos = (answered ?? Promise.resolve()).then(() => repos)
+    render(<TicketEvidence projectId={PROJECT} root={root} ticket={base({ evidence: items(), ...over })} read={{ path: `/w/${RELATIVE}`, relative: RELATIVE, text: DONE, error: undefined }} />)
+  }
+  const first = () => screen.getAllByTestId('evidence-item')[0]!
+  const links = () => within(first()).queryAllByRole('link').map((link) => link.getAttribute('href'))
+  const OWN = [`${REPO}/commit/${SHA}`, `${REPO}/commit/${SHA}`, `${REPO}/pull/1330`]
+  /** Main answered both calls and the window drew the answers. */
+  const answeredAll = async () => {
+    await waitFor(() => expect(calls('checks.repos')).toHaveLength(1))
+    await waitFor(() => expect(calls('workflow.open')).toHaveLength(1))
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)))
+  }
+
+  it("of the root's repository: its commit and its PR, also when its folder is named otherwise than on GitHub", async () => {
+    shown({ repo: 'storefront' }, ['storefront', 'lib'], 'storefront')
+    await waitFor(() => expect(links()).toEqual(OWN))
+  })
+
+  it('of another repository: text that names it, and no address of the root', async () => {
+    shown({ repo: 'lib' }, ['demo', 'lib'], 'demo')
+    await answeredAll()
+    expect(links()).toEqual([])
+    expect(within(first()).getByText('PR #1330').getAttribute('title')).toBe('PR #1330 of repository lib')
+    expect(within(first()).getAllByText('3f2a1b9').map((sha) => sha.getAttribute('title'))).toEqual([`${SHA} of repository lib`, `${SHA} of repository lib`])
+    // An address the line itself gives is not the Project's to know.
+    expect(screen.getByRole('link', { name: 'https://github.com/example/demo/actions/runs/42' })).toBeTruthy()
+  })
+
+  it("of a clone that has the name the root's repository has on GitHub: text", async () => {
+    shown({ repo: 'demo' }, ['storefront', 'demo'], 'storefront')
+    await answeredAll()
+    expect(links()).toEqual([])
+  })
+
+  it('of several repositories: text, since a line does not say whose the PR is', async () => {
+    shown({ repo: 'demo', repos: ['demo', 'lib'] }, ['demo', 'lib'], 'demo')
+    await answeredAll()
+    expect(links()).toEqual([])
+    expect(within(first()).getByText('PR #1330').getAttribute('title')).toBe('PR #1330 of one of the repositories demo, lib')
+  })
+
+  it('has no link until main said which repositories the Project has; a Ticket without the line has it at once', async () => {
+    let answer = (): void => undefined
+    const answered = new Promise<void>((resolve) => (answer = resolve))
+    shown({ repo: 'demo' }, ['demo', 'lib'], 'demo', answered)
+    await answeredAll()
+    expect(links()).toEqual([])
+    await act(async () => answer())
+    await waitFor(() => expect(links()).toEqual(OWN))
+  })
+
+  it('without a `Repo:` line, and in a Project of one repository whatever the line says: the page of the root', async () => {
+    shown({}, ['demo', 'lib'], 'demo', new Promise(() => undefined))
+    await waitFor(() => expect(links()).toEqual(OWN))
+    cleanup()
+    shown({ repo: 'lib' }, [], 'demo')
+    await waitFor(() => expect(links()).toEqual(OWN))
+    cleanup()
+    shown({ repo: 'lib', repos: ['lib', 'web'] }, ['demo'], 'demo')
+    await waitFor(() => expect(links()).toEqual(OWN))
+  })
+})
 
 describe('the focused Ticket', () => {
   it('shows the matrix above its text, with the chip on its card; the file’s folder resolves a screenshot', async () => {

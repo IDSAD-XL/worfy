@@ -36,7 +36,7 @@ import { layerOf } from '../theme/open-layers'
 import { Select } from '../theme/Select'
 import { showToast } from '../toast/toasts'
 import { installUpdateTelling, useUpdate } from '../update/store'
-import { prUrl } from '../workflow/pr-url'
+import { evidenceRepoOf, prUrl } from '../workflow/pr-url'
 import { useWorkflow } from '../workflow/useWorkflow'
 import { openAcceptanceOrchestrator, openAcceptanceTicket } from './open'
 import { GROUP_TITLES, moveSelection, rowKey, selectRow, keptWords, refusalOf, sendDecision, sentOf, toggleGroup, typedFor, typeWords, useAcceptance, useAutopilotRuns, useProjectMode, type CheckedIn } from './useAcceptance'
@@ -306,7 +306,11 @@ function ItemPane({ row, root, model }: { row: AcceptanceItemRow; root: string |
   // The queue carries the number alone: the repository it is in is said by the model's Ticket.
   const single = projectRepos !== undefined && projectRepos.repos.length < 2
   const pr = ticketPrsOf({ ...full, pr: ticket.pr }, single).find((each) => each.number === ticket.pr)
-  const prPage = pr === undefined ? null : prUrl(pr, repoUrl, root === undefined || projectRepos === undefined ? undefined : { root, repos: projectRepos.repos })
+  const project = root === undefined || projectRepos === undefined ? undefined : { root, repos: projectRepos.repos }
+  const prPage = pr === undefined ? null : prUrl(pr, repoUrl, project)
+  // Pass is decided by these links: none to the root's repository for a Ticket of another one, nor for one whose `Repo:`
+  // is not known, as the model does not hold it.
+  const evidenceRepo = evidenceRepoOf(full ?? {}, full === undefined && !single ? null : repoUrl, project)
   const prepared = row.prepared.filter((each) => each.state === 'verified').length
   const needs = item.needs === null ? null : `needs ${item.needs.platform}${item.needs.copy === null ? '' : ` ${item.needs.copy}`}`
   return (
@@ -320,7 +324,7 @@ function ItemPane({ row, root, model }: { row: AcceptanceItemRow; root: string |
       <div className="w-acc-pane__text" data-testid="acceptance-text">
         <Markdown text={shownText(item)} projectId={ticket.projectId} baseDir={baseDir} />
       </div>
-      <EvidenceMatrix projectId={ticket.projectId} epic={ticket.epic} items={[{ ...item, text: plainText(item) }]} repoUrl={repoUrl} baseDir={baseDir} commit={evidenceCommitOf(model?.source)} />
+      <EvidenceMatrix projectId={ticket.projectId} epic={ticket.epic} items={[{ ...item, text: plainText(item) }]} {...evidenceRepo} baseDir={baseDir} commit={evidenceCommitOf(model?.source)} />
       {row.prepared.length > 0 ? (
         <section className="w-acc-prepared" data-testid="acceptance-prepared">
           <h3 className="w-acc-pane__subtitle">
