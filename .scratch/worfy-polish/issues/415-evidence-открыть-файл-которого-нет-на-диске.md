@@ -58,3 +58,11 @@ Red test-ы: `scans/pictures/zz-probe-pic-evidence.test.tsx` и `zz-probe-pic-ca
 
 Проверено: новые test-ы красные без исправления, 23 mutant-а красные; ещё одно условие mutant показал лишним, оно убрано. 99 файлов test-ов вокруг Evidence, Results, картинок, Acceptance и IPC
 зелёные. gate fast не запускался: полный run делает CI. Не проверялись окно Electron, e2e и Windows.
+
+**Раунд 1 (REJECTED, одно med и три low).**
+
+- Toast больше не показывает имя канала и id: удалённый Project назван «the Project is no longer in worfy». Fake в test-ах отвечает через `handlerFailure`, как main.
+- Ссылка строки сравнивает диск с тем файлом, который показывает превью, а не с файлом последнего commit-а.
+- Contact sheet, закрытый из-за отказа клипа, не открывается сам при следующем commit-е.
+- Строка различается по виду и ref, а не по месту: Evidence, добавленная выше в том же пункте, не закрывает скриншот.
+- 4 test-а красные без исправления, 5 mutant-ов красные. Прогнаны только изменённые test-ы, typecheck и lint изменённых файлов.

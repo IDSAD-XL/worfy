@@ -1,4 +1,4 @@
-import { useState, type MouseEvent } from 'react'
+import { useState, type MouseEvent, type ReactNode } from 'react'
 import { EVIDENCE_FILE_LIMIT_BYTES } from '../../../shared/images'
 import type { ImageStatus } from '../../../shared/ipc/images'
 import { contactSheetOf, evidenceFileAt } from '../../../shared/workflow/evidence'
@@ -35,11 +35,43 @@ const FAILURE: Readonly<Record<ImageStatus, string>> = {
   'too-large': `File over ${EVIDENCE_FILE_LIMIT_BYTES / 1024 / 1024} MB`,
 }
 
+/** The file of an Evidence line as the matrix shows it. */
+export interface EvidenceFile {
+  /** The address it shows from, with the commit it was first shown at. */
+  src: string
+  /** Why it did not load; null while it shows. */
+  failure: string | null
+  /** The address did not load: asks main why. */
+  failed: () => void
+}
+
+/**
+ * Which file a line shows, given to `children`: of the commit it was drawn with, until that does not load. It holds the
+ * line and its preview together, so the path of the line speaks of the file the preview shows.
+ */
+export function ShownFile({ projectId, evidencePath, commit, children }: { projectId: string; evidencePath: string; commit: string | null; children: (file: EvidenceFile | null) => ReactNode }) {
+  const [shownCommit, setShownCommit] = useState(commit)
+  /** The address that did not load, and why. */
+  const [failure, setFailure] = useState<{ src: string; reason: string } | null>(null)
+  const src = evidenceFileAt(projectId, evidencePath, shownCommit)
+  const reason = failure !== null && failure.src === src ? failure.reason : null
+  // Another try in the new commit for a file that did not load; and a preview drawn from the folder, before the
+  // workflow model said which commit its lines are of, goes to that commit.
+  if (shownCommit !== commit && (reason !== null || shownCommit === null)) setShownCommit(commit)
+  if (src === null) return children(null)
+  const failed = () => {
+    void imageFailure(src).then((status) => setFailure({ src, reason: FAILURE[status] }))
+  }
+  return children({ src, failure: reason, failed })
+}
+
 export interface EvidencePreviewProps {
   projectId: string
   kind: PreviewKind
   /** The file below the Tickets root, `<epic>/evidence/…` (evidencePathOf). */
   evidencePath: string
+  /** What of it is shown (ShownFile). */
+  file: EvidenceFile
   /** The main branch commit the lines are read from now; null: the files are on the disk. */
   commit: string | null
   /** The file relative to the Project root, as `shell.openInEditor` takes it (the ref's link). */
@@ -69,39 +101,28 @@ export function ClipOverlay({ src, name, onClose }: { src: string; name: string;
 /** What is open over the window: the screenshot, or the clip's contact sheet. */
 type Overlay = { src: string; name: string; path: string } | null
 
-export function EvidencePreview({ projectId, kind, evidencePath, commit, path, label, onOpen }: EvidencePreviewProps) {
-  /** The commit whose file is shown: the one the preview was drawn with, until its file does not load. */
-  const [shownCommit, setShownCommit] = useState(commit)
-  /** The address that did not load, and why. */
-  const [failure, setFailure] = useState<{ src: string; reason: string } | null>(null)
+export function EvidencePreview({ projectId, kind, evidencePath, file: { src, failure, failed }, commit, path, label, onOpen }: EvidencePreviewProps) {
   const [overlay, setOverlay] = useState<Overlay>(null)
   /** Why the picture over the window did not load, and the file it was: shown next to the preview once it closed. */
   const [overlayFailure, setOverlayFailure] = useState<{ src: string; reason: string; path: string } | null>(null)
   const [lastCommit, setLastCommit] = useState(commit)
-  const src = evidenceFileAt(projectId, evidencePath, shownCommit)
-  const notShown = failure !== null && failure.src === src
   if (lastCommit !== commit) {
     setLastCommit(commit)
     setOverlayFailure(null)
   }
-  // Another try in the new commit for a file that did not load; and a preview drawn from the folder, before the
-  // workflow model said which commit its lines are of, goes to that commit.
-  if (shownCommit !== commit && (notShown || shownCommit === null)) setShownCommit(commit)
-  if (src === null) return null
+  // What was open over the window goes with a preview that does not show: the next commit does not open it again.
+  if (failure !== null && overlay !== null) setOverlay(null)
 
-  const failed = () => {
-    void imageFailure(src).then((status) => setFailure({ src, reason: FAILURE[status] }))
-  }
   const openDefault = (file: string, shown: string) => (event: MouseEvent) => {
     // The window itself never navigates: the file opens through main.
     event.preventDefault()
     onOpen(file, shown)
   }
 
-  if (notShown) {
+  if (failure !== null) {
     return (
       <div className="w-evidence__preview w-evidence__preview--failed" data-testid="evidence-preview-failed">
-        <span data-testid="evidence-preview-reason">{failure.reason}</span>
+        <span data-testid="evidence-preview-reason">{failure}</span>
         {' · '}
         <a href={path} onClick={openDefault(path, src)} data-testid="evidence-open-default">
           Open in default app

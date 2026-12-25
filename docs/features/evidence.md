@@ -310,12 +310,14 @@ main branch the matrix shows. worfy writes no copy of that one to the disk, so i
 message that stays until you close it. A file that is not in the folder: "12-shot.png is not in the Project folder, which
 seems to lag behind the main branch. Pull the main branch there, then open the file again." Another file at that path: it
 opens, and the message says that it differs from the one shown and to pull the main branch if the folder lags behind. Any
-other refusal shows its reason. Where the Tickets are read from the folder, the two are one file, and a missing one is only
+other refusal shows its reason. The file on the disk is compared with the one the preview shows, also when a newer commit has
+another. Where the Tickets are read from the folder, the two are one file, and a missing one is only
 "not in the Project folder".
 
-**When the main branch moves.** A new commit leaves an open image and a clip alone: the preview keeps the commit it was
-drawn with. A file the new commit changed shows at the next opening of the matrix. Only a file that did not load is looked
-for in the new commit at once; "Contact sheet" always opens the sheet of the newest commit.
+**When the main branch moves.** A new commit leaves an open image and a clip alone while the Ticket still has their line in
+the same item: the preview keeps the commit it was drawn with, and Evidence lines added around it change nothing. A file
+the new commit changed shows at the next opening of the matrix. A file that did not load is looked for in the new commit at
+once; "Contact sheet" opens the sheet of the newest commit. A clip that does not load closes its open contact sheet.
 
 **In Results.** A `screenshot` or `video` line that passed makes its file a Result of the Project: a tile of Results in
 the Project panel and of the Library, and the picture of its Ticket's row in In work. The screenshots of one Ticket are one

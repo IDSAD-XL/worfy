@@ -9,6 +9,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { ReactFlowProvider } from '@xyflow/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { handlerFailure } from '../../src/shared/ipc/channels'
 import { evidenceItems } from '../../src/shared/workflow/evidence'
 import type { EvidenceItem, Ticket, WorkflowModel } from '../../src/shared/workflow/types'
 import Evidence from '../../src/renderer/canvas/badges/Evidence'
@@ -30,7 +31,7 @@ const invoke = vi.hoisted(() =>
     // The workflow model of a focused Ticket (TicketEvidence), when a test gives one.
     if (channel === 'workflow.open' && ipc.model !== null) return Promise.resolve({ ok: true, value: ipc.model })
     if (channel === 'shell.openExternal') return Promise.resolve({ ok: true, value: { url: 'opened' } })
-    if (channel === 'shell.openInEditor') return Promise.resolve(ipc.refused === null ? { ok: true, value: { path: 'opened', outcome: ipc.outcome } } : { ok: false, error: ipc.refused })
+    if (channel === 'shell.openInEditor') return Promise.resolve(ipc.refused === null ? { ok: true, value: { path: 'opened', outcome: ipc.outcome } } : { ok: false, error: handlerFailure(channel, ipc.refused) })
     if (channel === 'images.differsOnDisk') return Promise.resolve({ ok: true, value: ipc.differs })
     if (channel === 'images.status') return Promise.resolve({ ok: true, value: ipc.status })
     if (channel === 'tickets.read') return Promise.resolve({ ok: true, value: { path: `/w/${RELATIVE}`, relative: RELATIVE, text: ipc.text } })
@@ -402,6 +403,10 @@ describe('opening a file outside worfy says what a person must know (worfy-polis
     openShotOutside()
     // One toast: the next answer replaces the one before.
     await waitFor(() => expect(toastTexts()).toEqual(['12-shot.png could not be opened: No application knows how to open the file']))
+    // A Project removed from worfy meanwhile: main names it by its id, the toast does not.
+    ipc.refused = `No Project with id ${PROJECT}`
+    openShotOutside()
+    await waitFor(() => expect(toastTexts()).toEqual(['12-shot.png could not be opened: the Project is no longer in worfy']))
   })
 
   it('another file on the disk than the one shown: it opens, and the toast says it differs', async () => {
@@ -422,6 +427,13 @@ describe('opening a file outside worfy says what a person must know (worfy-polis
       { url: `${STORE}/demo%2Fevidence%2F12-clip.webm?commit=${COMMIT}` },
       { url: `${STORE}/demo%2Fevidence%2F12-clip.sheet.png?commit=${COMMIT}` },
     ])
+  })
+
+  it('the path of a line is compared with the file its preview shows, not with that of a newer commit', async () => {
+    const { rerender } = render(matrixAt(COMMIT))
+    rerender(matrixAt(NEXT))
+    fireEvent.click(within(shotRow()).getByRole('link', { name: '../evidence/12-shot.png' }))
+    await waitFor(() => expect(calls('images.differsOnDisk')).toEqual([{ url: `${STORE}/demo%2Fevidence%2F12-shot.png?commit=${COMMIT}` }]))
   })
 
   it('the same file on the disk opens with no toast, and takes away the toast of the try before', async () => {
@@ -475,6 +487,27 @@ describe('the main branch moves while a person looks at the Evidence (worfy-poli
     expect(within(shotRow()).getAllByTestId('evidence-line')).toHaveLength(2)
     expect(within(clipRow()).getByTestId('evidence-video')).toBe(clip)
     expect(screen.queryByTestId('image-overlay')).not.toBeNull()
+  })
+
+  it('stays open when a line is added above it in the same item, or one with the same path below', () => {
+    const { rerender } = render(matrixAt(COMMIT))
+    fireEvent.click(within(shotRow()).getByTestId('evidence-thumb'))
+    const line = '  - evidence: screenshot pass · `../evidence/12-shot.png` · mac dev · bacbbcef · scrub: 2026-11-04'
+    rerender(matrixAt(NEXT, evidenceItems(MEDIA.replace(line, `  - evidence: review pass · PR #7 · - - · bacbbcef\n${line}\n${line}`))))
+    expect(within(shotRow()).getAllByTestId('evidence-line')).toHaveLength(3)
+    expect(within(shotRow()).getAllByTestId('evidence-thumb')).toHaveLength(2)
+    expect(screen.queryByTestId('image-overlay')).not.toBeNull()
+  })
+
+  it('a contact sheet closed by the failure of its clip does not open by itself at the next commit', async () => {
+    const { rerender } = render(matrixAt(COMMIT))
+    fireEvent.click(within(clipRow()).getByRole('link', { name: 'Contact sheet' }))
+    fireEvent.error(within(clipRow()).getByTestId('evidence-video'))
+    await waitFor(() => expect(within(clipRow()).getByTestId('evidence-preview-reason').textContent).toBe('File not found'))
+    expect(screen.queryByTestId('image-overlay')).toBeNull()
+    rerender(matrixAt(NEXT))
+    expect(clipSrc()).toBe(`${STORE}/demo%2Fevidence%2F12-clip.webm?commit=${NEXT}`)
+    expect(screen.queryByTestId('image-overlay')).toBeNull()
   })
 
   it('after «File not found» a new commit gives the preview another try, also when the reason comes after the commit (worfy-results ticket 04)', async () => {

@@ -12,7 +12,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 415 · PR: - · Language: ru
 
 ## 2. Человек узнаёт, почему файл не открылся
 
-Code: `src/renderer/canvas/nodes/EvidenceMatrix.tsx:102-117` · key lines: 106, 109, 116
+Code: `src/renderer/canvas/nodes/EvidenceMatrix.tsx:103-121` · key lines: 106, 111, 118
 
 ```ts
 async function openEvidenceFile(projectId: string, path: string, commit: string | null, shown: string | null): Promise<void> {
@@ -20,7 +20,10 @@ async function openEvidenceFile(projectId: string, path: string, commit: string 
   dismissToast(OPEN_TOAST)
   const result = await invoke('shell.openInEditor', { projectId, path })
   if (!result.ok) {
-    if (!result.error.endsWith(FILE_MISSING)) tellOpen(`${name} could not be opened: ${result.error}`)
+    const reason = failureReason('shell.openInEditor', result.error)
+    // A Project removed from worfy meanwhile: main's reason holds its id, which says nothing to a person.
+    if (reason.includes(`id ${projectId}`)) tellOpen(`${name} could not be opened: the Project is no longer in worfy`)
+    else if (!reason.endsWith(FILE_MISSING)) tellOpen(`${name} could not be opened: ${reason}`)
     else if (commit === null) tellOpen(`${name} is not in the Project folder.`)
     else tellOpen(`${name} is not in the Project folder, which seems to lag behind the main branch. Pull the main branch there, then open the file again.`)
     return
@@ -33,7 +36,7 @@ async function openEvidenceFile(projectId: string, path: string, commit: string 
 }
 ```
 
-- Что делает: открывает файл с диска и показывает toast в двух случаях: main отказал или на диске не тот файл, что показан. Отказ «does not exist» переводит в совет сделать pull, если матрица читает main.
+- Что делает: открывает файл с диска и показывает toast в двух случаях: main отказал или на диске не тот файл, что показан. Причина идёт без имени канала и без id Project-а. Отказ «does not exist» переводит в совет сделать pull, если матрица читает main.
 - Почему здесь: ticket называет `openFile` этого файла. Через неё идут и overlay, и ссылка строки.
 - Без него: overlay закрывался, и больше ничего не происходило.
 - Требование: [Что делаем](../issues/415-evidence-открыть-файл-которого-нет-на-диске.md#что-делаем)
@@ -62,24 +65,22 @@ export async function differsOnDisk(handler: (request: ImageRequest) => Promise<
 
 ## 4. Новый commit не трогает то, на что человек смотрит
 
-Code: `src/renderer/canvas/nodes/EvidencePreview.tsx:80-89` · key lines: 81, 89
+Code: `src/renderer/canvas/nodes/EvidencePreview.tsx:53-60` · key lines: 53, 57, 60
 
 ```ts
-  const [lastCommit, setLastCommit] = useState(commit)
+  const [shownCommit, setShownCommit] = useState(commit)
+  /** The address that did not load, and why. */
+  const [failure, setFailure] = useState<{ src: string; reason: string } | null>(null)
   const src = evidenceFileAt(projectId, evidencePath, shownCommit)
-  const notShown = failure !== null && failure.src === src
-  if (lastCommit !== commit) {
-    setLastCommit(commit)
-    setOverlayFailure(null)
-  }
+  const reason = failure !== null && failure.src === src ? failure.reason : null
   // Another try in the new commit for a file that did not load; and a preview drawn from the folder, before the
   // workflow model said which commit its lines are of, goes to that commit.
-  if (shownCommit !== commit && (notShown || shownCommit === null)) setShownCommit(commit)
+  if (shownCommit !== commit && (reason !== null || shownCommit === null)) setShownCommit(commit)
 ```
 
-- Что делает: превью помнит commit, с которым его нарисовали. На новый переходит, только если файл не загрузился или commit раньше не был известен.
+- Что делает: строка и её превью помнят commit, с которым их нарисовали, поэтому ссылка строки сравнивает диск с тем файлом, что виден. На новый commit переходят, только если файл не загрузился или commit раньше не был известен.
 - Почему здесь: ticket называет этот файл. Раньше commit входил в `key` превью, и React создавал его заново.
-- Без него: любой commit в main закрывал бы скриншот и начинал клип сначала; а без условия `notShown` пропала бы вторая попытка после «File not found».
+- Без него: любой commit в main закрывал бы скриншот и начинал клип сначала; а без условия `reason !== null` пропала бы вторая попытка после «File not found».
 - Требование: [Что делаем](../issues/415-evidence-открыть-файл-которого-нет-на-диске.md#что-делаем)
 - Риски и пробелы test-ов: файл, изменённый новым commit-ом, виден только при следующем открытии матрицы. Настоящее воспроизведение клипа проверяется не здесь: test смотрит, что элемент `<video>` и его адрес те же.
 
@@ -109,7 +110,7 @@ Code: `src/main/results/card-pictures.ts:588-591` · key lines: 591
 
 ### 2. Commit пришёл, пока main ещё выясняет, почему файл прошлого commit-а не загрузился. Что покажет превью?
 Ответ: попробует файл нового commit-а. Причина приходит вместе с адресом, к которому относится; превью видит, что показанный commit уже не последний, и переходит на новый.
-Строки: `src/renderer/canvas/nodes/EvidencePreview.tsx:80-89`
+Строки: `src/renderer/canvas/nodes/EvidencePreview.tsx:53-60`
 
 ### 3. Почему о картинке сообщает `capture`, а не конец работы?
 Ответ: работа кончается раньше, если страница исчезла во время записи, и второй конец ничего не делает. А файл уже на диске.

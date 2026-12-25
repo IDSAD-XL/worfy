@@ -1,6 +1,7 @@
 import type { MouseEvent, ReactNode } from 'react'
+import { failureReason } from '../../../shared/ipc/channels'
 import { FILE_MISSING } from '../../../shared/ipc/shell'
-import { evidenceCommitOf, evidenceFileAt, evidenceSummary } from '../../../shared/workflow/evidence'
+import { evidenceCommitOf, evidenceSummary } from '../../../shared/workflow/evidence'
 import type { EvidenceItem, EvidenceLine, Ticket } from '../../../shared/workflow/types'
 import { invoke } from '../../ipc'
 import { useFileElsewhere } from '../../machines/useFileElsewhere'
@@ -10,7 +11,7 @@ import { showRevealed } from '../../toast/revealed'
 import { dismissToast, showToast } from '../../toast/toasts'
 import { useWorkflow } from '../../workflow/useWorkflow'
 import { evidencePathOf, previewKindOf } from './evidence-files'
-import { EvidencePreview } from './EvidencePreview'
+import { EvidencePreview, ShownFile, type EvidenceFile } from './EvidencePreview'
 import { linkFolderOf, type TicketText } from './ticket-text'
 import '../badges/evidence.css'
 
@@ -104,7 +105,10 @@ async function openEvidenceFile(projectId: string, path: string, commit: string 
   dismissToast(OPEN_TOAST)
   const result = await invoke('shell.openInEditor', { projectId, path })
   if (!result.ok) {
-    if (!result.error.endsWith(FILE_MISSING)) tellOpen(`${name} could not be opened: ${result.error}`)
+    const reason = failureReason('shell.openInEditor', result.error)
+    // A Project removed from worfy meanwhile: main's reason holds its id, which says nothing to a person.
+    if (reason.includes(`id ${projectId}`)) tellOpen(`${name} could not be opened: the Project is no longer in worfy`)
+    else if (!reason.endsWith(FILE_MISSING)) tellOpen(`${name} could not be opened: ${reason}`)
     else if (commit === null) tellOpen(`${name} is not in the Project folder.`)
     else tellOpen(`${name} is not in the Project folder, which seems to lag behind the main branch. Pull the main branch there, then open the file again.`)
     return
@@ -114,6 +118,12 @@ async function openEvidenceFile(projectId: string, path: string, commit: string 
   const differs = await invoke('images.differsOnDisk', { url: shown })
   if (!differs.ok) console.error('images.differsOnDisk failed:', differs.error)
   else if (differs.value) tellOpen(`${name} in the Project folder differs from the one shown here, which comes from the main branch. If the folder lags behind, pull the main branch there.`)
+}
+
+/** A line by its kind and ref, and which of those alike it is: a line added above it, in any item, leaves it the same. */
+function lineKey(lines: readonly EvidenceLine[], at: number): string {
+  const alike = (line: EvidenceLine) => line.kind === lines[at]!.kind && line.ref === lines[at]!.ref
+  return `${lines[at]!.kind} ${lines[at]!.ref} ${lines.slice(0, at).filter(alike).length}`
 }
 
 function Link({ href, title, onOpen, testId, children }: { href: string; title: string; onOpen: () => void; testId: string; children: ReactNode }) {
@@ -183,7 +193,8 @@ export function EvidenceMatrix({ projectId, epic, items, repoUrl, baseDir, commi
     const evidencePath = evidencePathOf(epic, target.label)
     return kind === null || evidencePath === null ? null : { kind, evidencePath, path: target.path, label: target.label }
   }
-  const ref = (line: EvidenceLine) => {
+  /** The ref of a line; `shown` is the address its preview shows, null without one. */
+  const ref = (line: EvidenceLine, shown: string | null) => {
     const target = refTarget(line.ref, repoUrl, baseDir)
     switch (target.kind) {
       case 'external':
@@ -192,23 +203,38 @@ export function EvidenceMatrix({ projectId, epic, items, repoUrl, baseDir, commi
             {target.label}
           </Link>
         )
-      case 'file': {
-        const previewed = previewOf(line)
+      case 'file':
         return (
-          <Link href={target.path} title={target.path} onOpen={() => openFile(target.path, previewed && evidenceFileAt(projectId, previewed.evidencePath, commit))} testId="evidence-ref">
+          <Link href={target.path} title={target.path} onOpen={() => openFile(target.path, shown)} testId="evidence-ref">
             {target.label}
           </Link>
         )
-      }
       case 'text':
         return <span>{target.label}</span>
     }
   }
-  /** The thumbnail or the clip under a line; none on a Linked machine. */
-  const preview = (line: EvidenceLine) => {
+  /** A line, and under it the thumbnail or the clip of its file; none on a Linked machine. */
+  const lineOf = (line: EvidenceLine) => {
     const found = file.elsewhere ? null : previewOf(line)
-    // Not keyed by the commit: a new one leaves the picture a person looks at alone (EvidencePreview).
-    return found && <EvidencePreview key={`${projectId}:${found.evidencePath}`} projectId={projectId} commit={commit} onOpen={openFile} {...found} />
+    const draw = (shown: EvidenceFile | null) => (
+      <>
+        {line.kind} {line.verdict}
+        {machineOf(line) === null ? null : ` · ${machineOf(line)}`}
+        {' · '}
+        {sha(line)}
+        {' · '}
+        {ref(line, shown && shown.src)}
+        {line.scrub === null ? null : ` · scrub: ${line.scrub}`}
+        {found && shown && <EvidencePreview projectId={projectId} commit={commit} onOpen={openFile} file={shown} {...found} />}
+      </>
+    )
+    if (found === null) return draw(null)
+    // Not keyed by the commit: a new one leaves the picture a person looks at alone.
+    return (
+      <ShownFile key={`${projectId}:${found.evidencePath}`} projectId={projectId} evidencePath={found.evidencePath} commit={commit}>
+        {draw}
+      </ShownFile>
+    )
   }
 
   return (
@@ -230,17 +256,9 @@ export function EvidenceMatrix({ projectId, epic, items, repoUrl, baseDir, commi
               </div>
               {item.evidence.length || item.errors.length ? (
                 <ul className="w-evidence__lines">
-                  {/* By its place in the item, not its line in the file: a line added above moves that one. */}
                   {item.evidence.map((line, at) => (
-                    <li key={at} className="w-mono w-evidence__line" data-testid="evidence-line">
-                      {line.kind} {line.verdict}
-                      {machineOf(line) === null ? null : ` · ${machineOf(line)}`}
-                      {' · '}
-                      {sha(line)}
-                      {' · '}
-                      {ref(line)}
-                      {line.scrub === null ? null : ` · scrub: ${line.scrub}`}
-                      {preview(line)}
+                    <li key={lineKey(item.evidence, at)} className="w-mono w-evidence__line" data-testid="evidence-line">
+                      {lineOf(line)}
                     </li>
                   ))}
                   {item.errors.map((error) => (
