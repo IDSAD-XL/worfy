@@ -66,6 +66,11 @@ export class MessageQueue {
     return true
   }
 
+  /** The message take() gives next, left in the queue; none while the queue is held or empty. */
+  get first(): QueueEntry | undefined {
+    return this.held ? undefined : this.items[0]
+  }
+
   /** The oldest message, taken out of the queue; nothing while the queue is held or empty. */
   take(): QueueEntry | undefined {
     if (this.held) return undefined

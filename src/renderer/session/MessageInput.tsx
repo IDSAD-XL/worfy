@@ -2,6 +2,7 @@ import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type
 import type { Attachment, AttachResult } from '../../shared/agent/attachments'
 import type { MessageMaskingChoice } from '../../shared/ipc/agent'
 import { MAY_HAVE_BEEN_SENT, mayHaveBeenSent, PREVIOUS_MAY_HAVE_BEEN_SENT } from '../../shared/ipc/linked'
+import { isNotMasked } from '../../shared/masking/unreadable'
 import { SHORTCUTS } from '../../shared/shortcuts'
 import { invoke, windowMachine } from '../ipc'
 import { writeAction } from '../projects/read-only'
@@ -19,7 +20,7 @@ import { MaskingSheet } from './MaskingSheet'
 import { chipOf, GONE_NOT_SENT, mustRead, readChips, type Chip } from './draft-attachments'
 import { imageSrc } from './image-src'
 import { ImageGallery } from './MessageAttachments'
-import { opensSheet, pieceAt, useInputMasking, useMaskingPreview, type HeldPaste, type MaskedPiece } from './composer/masking-input'
+import { MASKING_OFF, opensSheet, pieceAt, useInputMasking, useMaskingPreview, type HeldPaste, type MaskedPiece } from './composer/masking-input'
 import { formatSize } from './attachment-format'
 import { ApartMessages } from './ApartMessage'
 import { clearDraft, draftHolder, giveBack, keepPlace, listen, placeNow, putAt, readMayBeSent, textAround, useAttachments, useDraft, useFieldKey, useFieldProblem, useMayBeSent, whereBack, type FieldAttachments } from './drafts'
@@ -83,6 +84,8 @@ import { useSlashMenu } from './SlashMenu'
 // what the driver gets. The send carries the shield's level and the placeholders sent as is and takes them out of the
 // field at once; they live with the draft (drafts.ts, worfy-polish ticket 309) and come back with a failed send. A paste
 // from LONG_PASTE characters opens the review sheet first (MaskingSheet.tsx, ticket 07), which puts it in or nothing.
+// A message main refused because the Masking settings cannot be read is back in the field with the reason and «Send as
+// is», which sends all of it unmasked (worfy-polish ticket 427).
 // Under the attachments stand the boundary hints (MaskingBoundary, ticket 09): a pasted image is not checked, and a
 // file named with `@` is read by the agent itself, without Masking.
 
@@ -313,6 +316,8 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
   // The text in the field may have been sent already: the link lost the answer to its send.
   const doubted = useMayBeSent(key)
   const [sending, setSending] = useState(false)
+  // The key of the field a message Masking could not check came back into: «Send as is» stands there beside the refusal.
+  const [unmasked, setUnmasked] = useState<string | null>(null)
   const files = useAttachments(key)
   const { chips, check } = files
   const field = useRef<HTMLTextAreaElement>(null)
@@ -461,7 +466,8 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
     void attachFiles(picked, 'dropped')
   }
 
-  const send = async () => {
+  /** `asIs`: the whole message goes unmasked, which the person chose after a refusal; a placeholder in it stays closed. */
+  const send = async ({ asIs = false } = {}) => {
     const message = text
     if (disabled || sending) return
     const wait = files.waitFor()
@@ -477,6 +483,7 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
     const earlier = readMayBeSent(key)
     // Its Masking choices go with it: what the person chooses from now on is the next message's.
     const taken = masking.take()
+    const choice: MessageMaskingChoice | undefined = asIs ? { reveal: [], ...taken.choice, override: MASKING_OFF } : taken.choice
     setText('')
     const outgoing = files.take()
     clearDraft(key)
@@ -489,7 +496,7 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
     }
     const failure = attached.some(mustRead)
       ? GONE_NOT_SENT
-      : await onSend({ text: message, attachments: attached.map((chip) => chip.attachment), ...(taken.choice === undefined ? {} : { masking: taken.choice }) })
+      : await onSend({ text: message, attachments: attached.map((chip) => chip.attachment), ...(choice === undefined ? {} : { masking: choice }) })
     setSending(false)
     // With the Node gone its drafts went, and nothing comes back to them.
     if (failure === null || outgoing.gone()) {
@@ -505,6 +512,8 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
     const marked = giveBack(back, { text: message, chips: attached, turn: outgoing.turn, lost, earlier })
     outgoing.settle()
     if (offeredIn !== null && before !== undefined) markField(offeredIn, before)
+    // A window of a Linked machine chooses no level: main refuses it.
+    setUnmasked(isNotMasked(failure) && !pickHere ? back.key : null)
     setError(!lost ? failure : message !== '' && !back.text ? PREVIOUS_MAY_HAVE_BEEN_SENT : marked ? null : MAY_HAVE_BEEN_SENT)
   }
 
@@ -721,6 +730,11 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
     problems.length > 0 ? (
       <div className="w-composer__error" role="alert" data-testid="input-error">
         {problems.join('\n')}
+        {unmasked === key && error !== null && isNotMasked(error) ? (
+          <Button className="w-composer__as-is" data-testid="input-send-as-is" disabled={!canSend} title="Send the message without Masking: the model gets the text as it stands here" onClick={() => void send({ asIs: true })}>
+            Send as is
+          </Button>
+        ) : null}
       </div>
     ) : null
   const apart = <ApartMessages draft={key} onPutBack={masking.putBack} />

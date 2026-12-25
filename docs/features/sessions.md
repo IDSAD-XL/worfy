@@ -565,7 +565,7 @@ restart in a Session that had no turn yet, which gets another id. A placeholder 
 chosen in, also once that one gets another id; in another Session it goes to the agent as a placeholder. A field with
 nothing in it goes by the Project's settings in the next Session. Preview for the model shows over the field the text exactly as
 the driver would get it, the line for the model included. A click inside a placeholder opens its menu: "Send as is"
-gives the model the real value of that placeholder in this message, the others stay masked. Only the driver gets the
+gives the model the real value of that placeholder in this message, in every spelling the message has of it; the others stay masked. Only the driver gets the
 value: worfy's `prompt` event, queue and draft keep the placeholder. The agent's own transcript holds what the model
 got, the value included, and the chat reads earlier rows from that transcript as they are. A queued message handed to
 the next Session of the Node opens the same value there: that Session took the table over ([Masking](masking.md), "The next

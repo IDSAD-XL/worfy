@@ -155,7 +155,7 @@ import { shownAttachments } from './attachments'
 import { guardLogFile } from './guard-log'
 import { PermissionGate, UNKNOWN_AGENT } from './permissions'
 import { MessageQueue, type QueueEntry } from './queue'
-import type { CarriedMasking, MessageMasking, SessionMasker } from './session/masking'
+import { MaskingUnreadable, NOT_SHOWN, type CarriedMasking, type MessageMasking, type SessionMasker } from './session/masking'
 import { mergeSettings } from './session/models'
 import { EXIT_WAIT_MS, exitOf, HALT_TURN_MS, hasExited, KILL_EXIT_MS, stopWaiting, waitForExit, within } from './session/process'
 import { defaultQuietWatch, NO_OUTSIDE_SIGNS, sleptBetween, type OutsideSigns, type QuietWatch } from './session/quiet-signs'
@@ -541,7 +541,8 @@ export class Session {
   /**
    * Sends one user message: at once, or into the queue while a turn runs. A Session in `error` is
    * started again with `resume` first, once the process it closed has exited (begin()); the message
-   * waits for the new process meanwhile.
+   * waits for the new process meanwhile. Throws MaskingUnreadable, and nothing goes, when the Masking settings cannot be
+   * read; the chat says so too of a message of worfy's own, which nobody sees refused (worfy-polish ticket 427).
    */
   send(given: string, attached: readonly Attachment[] = [], { own = false, run, onText, ...choice }: SendOptions = {}): 'sent' | 'queued' {
     this.assertOpen()
@@ -549,7 +550,14 @@ export class Session {
     // The one point of Masking (worfy-prompt-privacy ticket 03): the queue, the `prompt` event and the driver all
     // get the masked message. `choice`: the input field's shield and Send as is (ticket 06); the values of Send as
     // is are opened only in what the driver gets (forDriver).
-    const { text, attachments, notices } = this.masked(given, attached, choice)
+    let masked: ReturnType<Session['masked']>
+    try {
+      masked = this.masked(given, attached, choice)
+    } catch (error) {
+      if (own && error instanceof MaskingUnreadable) this.notice(`worfy: ${error.message}`)
+      throw error
+    }
+    const { text, attachments, notices } = masked
     // An attached file Masking could not cover is left out, and the person is told; nothing left: no message.
     if (text.trim() === '' && attachments.length === 0) throw new Error(notices.join('\n'))
     for (const notice of notices) this.notice(notice)
@@ -573,10 +581,16 @@ export class Session {
 
   /**
    * `text` as send() gives it to the agent, masked by the Project's Masking (worfy-prompt-privacy ticket 03): what a
-   * sender journals or looks for in the `prompt` event. A text already masked comes back as it is.
+   * sender journals or looks for in the `prompt` event. A text already masked comes back as it is; one send() would refuse,
+   * as the Masking settings cannot be read, is not shown.
    */
   agentText(text: string): string {
-    return this.masked(text, []).text
+    try {
+      return this.masked(text, []).text
+    } catch (error) {
+      if (error instanceof MaskingUnreadable) return NOT_SHOWN
+      throw error
+    }
   }
 
   /**
@@ -805,7 +819,7 @@ export class Session {
 
   /** `other`, typed into the "Other" field of a question, as the agent gets it. */
   maskedAnswer(other: string | null): string | null {
-    return other === null || this.masker === null ? other : this.masker.paste(other, this.maskingId())
+    return other === null || this.masker === null ? other : this.masker.answer(other, this.maskingId())
   }
 
   /**
@@ -1323,6 +1337,14 @@ export class Session {
   /** Sends the next queued message, unless the queue is held or empty, or the Session is halted, being stopped or held (hold()). */
   private next(): void {
     if (this.halted || this.stopping || this.holding) return
+    // Masked when it was queued, but the settings it was masked by cannot be read now: the queue waits, and the chat says why.
+    const first = this.queue.first
+    const refusal = first === undefined ? null : (this.masker?.unreadable(first.masking?.override) ?? null)
+    if (refusal !== null) {
+      this.queue.pause()
+      this.notice(`worfy: ${refusal}. The queue is held`)
+      return
+    }
     const item = this.queue.take()
     if (item !== undefined) this.deliver(item)
   }
@@ -1365,8 +1387,9 @@ export class Session {
       // Turned off for this Session (worfy-mcp-live ticket 03): every process starts without them.
       ...(this.mcpOff.size === 0 ? {} : { mcpOff: [...this.mcpOff.keys()] }),
       // Read at each prompt, so a Habit turned on or off reaches the next message (worfy-habits ticket 03), and masked
-      // as a message of the Session is: every text worfy gives the agent goes through agentText (worfy-prompt-privacy).
-      ...(this.habitsOf === null ? {} : { habits: () => (this.habitsOf?.(this.cwd) ?? []).map((line) => this.agentText(line)) }),
+      // as a message of the Session is: every text worfy gives the agent is masked (worfy-prompt-privacy). With Masking
+      // settings that cannot be read it throws, and the prompt goes without them.
+      ...(this.habitsOf === null ? {} : { habits: () => (this.habitsOf?.(this.cwd) ?? []).map((line) => this.masked(line, []).text) }),
     }
     // Object.assign, not a spread: a spread would copy `unattended` once instead of keeping its getter.
     const startNow = (): Promise<SessionHandle> =>
@@ -1546,7 +1569,7 @@ export class Session {
     this.signOfLife(event)
     // The turn of what was given has begun, or the agent answered without one: it does not come back to the queue.
     if ((event.type === 'init' || event.type === 'result') && this.run !== null) this.run.given = []
-    if (event.type === 'init') this.masker?.turnBegan(this.maskingId())
+    if (event.type === 'init') this.masker?.turnBegan(this.maskingId(), this.sdkSessionId !== null && this.sdkSessionId !== event.sdkSessionId)
     // Without an `init` before it the agent refused the message (Codex, turn/start), and its model never saw it.
     if (event.type === 'result') this.masker?.turnNeverBegan()
     switch (event.type) {

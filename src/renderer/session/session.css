@@ -2098,6 +2098,10 @@
 .w-composer__error {
   white-space: pre-line;
 }
+/* «Send as is» after the reason a message did not go: the Masking settings cannot be read (worfy-polish ticket 427). */
+.w-composer__as-is {
+  margin-left: var(--space-2);
+}
 
 /* The messages that were not sent and wait beside the field (worfy-polish ticket 377, ApartMessage.tsx). */
 .w-aparts {

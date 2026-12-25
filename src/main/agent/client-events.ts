@@ -23,12 +23,13 @@ import type { QuestionPick } from '../../shared/agent/questions'
 import { agentEvent } from '../../shared/ipc/agent'
 import type { EventName, IpcContract } from '../../shared/ipc/channels'
 import { PLACEHOLDER, PlaceholderTable } from '../../shared/masking/placeholders'
+import { isNotMasked, NOT_MASKED } from '../../shared/masking/unreadable'
 import { UNNAMED_VENDOR, VENDOR_IDS } from '../../shared/vendors/vendor'
 import { emit, type EventTarget } from '../ipc/index'
 import { isRemoteCall } from '../link/caller'
 import { sharedRegistry } from './app-registry'
 import type { EventSink, Session, SessionRegistry } from './session'
-import { EVENT_SHAPE, historyMaskers, newMaskingMemory, type HistoryMasker, type HistoryMasking, type HistoryShape, type SessionMasking } from './session/masking'
+import { EVENT_SHAPE, historyMaskers, newMaskingMemory, NOT_SHOWN, settingsToShow, type HistoryMasker, type HistoryMasking, type HistoryShape, type SessionMasking } from './session/masking'
 
 /** Sends one event to every client of the app; tests pass their own clients. */
 export type Broadcast = (send: (target: EventTarget) => void) => void
@@ -43,7 +44,7 @@ const live = (keep: readonly string[], nested: Readonly<Record<string, HistorySh
 const SETTINGS_SHAPE = record(['model', 'effort', 'permissionMode'])
 const QUEUED_SHAPE = record(['id'])
 /** The rows of a Session's MCP servers (mcpServerRowSchema). */
-const MCP_ROWS_SHAPE = record(['status', 'source', 'integrationId'])
+const MCP_ROWS_SHAPE = record(['status', 'source', 'integrationId', 'actions'])
 /** The shape of the answers of `agent.mcp` and of the actions on a server: the rows, and the Vendor's error. */
 export const MCP_ANSWER_SHAPE = record([], { servers: MCP_ROWS_SHAPE })
 /** The shape of a text, or of a record whose every field is one: a side answer, an error. */
@@ -53,20 +54,22 @@ export const CONTROLS_SHAPE = record([], { settings: SETTINGS_SHAPE, queue: reco
 
 /**
  * What stays of the events only a live Session sends: the ids a Linked machine answers with, and worfy's own words,
- * which the event's schema would refuse as placeholders. Every other text of them is masked, as in EVENT_SHAPE.
+ * which the event's schema would refuse as placeholders; and each record that schema names, whose keys are worfy's. Every
+ * other text of them is masked, as in EVENT_SHAPE, and so are the keys of a tool's `input` and of `answers`.
  */
 const LIVE_SHAPES: Partial<Record<AgentEvent['type'], HistoryShape>> = {
   queue: live([], { items: QUEUED_SHAPE }),
   settings: live([], { settings: SETTINGS_SHAPE }),
-  context: live([], { usage: record([], { breakdown: record([], { parts: record(['part']) }) }) }),
+  context: live([], { usage: record([], { breakdown: record([], { parts: record(['part'], { items: record([], { items: record([]) }) }) }) }) }),
   cache: live(['lifetime']),
   mcp: live([], { servers: MCP_ROWS_SHAPE }),
-  permission_request: live([], { options: record(['id', 'kind']) }),
+  permission_request: live([], { options: record(['id', 'kind']), suggestions: record([]), parked: record([]), productWrite: record([]) }),
+  question_request: live([], { questions: record([], { options: record([]) }) }),
   permission_resolved: live(['decision']),
   question_resolved: live(['outcome']),
   refused_dialog: live(['dialog']),
   auto_approval: live(['mode', 'outcome', 'rule', 'answer']),
-  init: live(['sdkSessionId']),
+  init: live(['sdkSessionId'], { plugins: record([]), pluginErrors: record([]) }),
   renamed: live(['from']),
   limits: live([], { windows: record(['vendor', 'provider', 'id', 'state']), status: record(['state', 'windowId']) }),
   limit_reached: live(['windowId', 'reason']),
@@ -106,8 +109,7 @@ export function maskedForLinked<T>(sessions: MaskedSessions, session: Session, v
   return masked
 }
 
-/** What a Linked machine reads in place of a text that could not be masked. */
-export const NOT_SHOWN = 'Not shown here: worfy could not mask this text'
+export { NOT_SHOWN }
 
 /** Whose text it is: the Session's id, null for a text of no Session, and its folder, which names the Project; null when not known. */
 export interface TextOwner {
@@ -133,8 +135,8 @@ export function maskerOf(sessions: MaskedSessions & { masking: SessionMasking },
   const { store } = sessions.masking
   let { settings } = sessions.masking
   if (id === null) {
-    // Read here, where a failure is a failure: historyMaskers would go on by the level of secrets.
-    const own = settings(cwd)
+    // Read here, where a failure is a failure: the masker of historyMaskers would answer NOT_SHOWN for each text.
+    const own = settingsToShow(cwd, () => settings(cwd))
     settings = () => own
   }
   const tables = id === null ? [] : VENDOR_IDS.map((vendor) => store.table({ vendor, id }))
@@ -241,9 +243,11 @@ function inProject(sessions: MaskedSessions, path: string): boolean {
 /**
  * The error of a call from a Linked machine, as it gets it: masked by the Session the call's input names, else by the
  * Project it names. A call that names neither (`schedules.pause`), or a folder of no Project (a relative one names none),
- * may fail with a text of any of `projects`: it is masked by each in turn.
+ * may fail with a text of any of `projects`: it is masked by each in turn. That a message did not go, as the Masking
+ * settings cannot be read, is worfy's own to say: without the reason, which names a file of this Machine.
  */
 export function errorTextForLinked(sessions: MaskedSessions, projects: readonly NamedProject[], input: unknown, error: string): string {
+  if (isNotMasked(error)) return NOT_MASKED
   const fields = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>
   const id = typeof fields.sessionId === 'string' ? fields.sessionId : null
   const project = projects.find((each) => each.id !== undefined && (each.id === fields.projectId || each.id === fields.id))

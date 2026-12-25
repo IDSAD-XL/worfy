@@ -328,7 +328,7 @@ export interface RunSession {
    * Session is gone. Marked `own`, one whose turn never began does not go back to the queue; `run`: the run it is of,
    * by which the run finds it in queued() (worfy-polish ticket 298).
    */
-  send(text: string, attached?: readonly Attachment[], options?: { own?: boolean; run?: string }): unknown
+  send(text: string, attached?: readonly Attachment[], options?: { own?: boolean; run?: string; onText?: (text: string) => void }): unknown
   /**
    * The text as send() gives it to the agent, masked (Session.agentText, worfy-prompt-privacy ticket 03): what the
    * journal keeps and the `prompt` event shows. Absent: the text as it is.
@@ -3390,7 +3390,8 @@ export class Autopilot {
     run.promptsWhileSending.clear()
     try {
       await this.write(run, { kind: 'gate-queue', text: masked })
-      run.session.send(text, [], ownOf(run))
+      // As send() masked it: the turn is found by the `prompt` event, which has that text (worfy-polish ticket 427).
+      run.session.send(text, [], { ...ownOf(run), onText: (given) => (run.wavePrompt = messageText(given, [])) })
     } catch (error) {
       // The Session is gone: the run stops as it was going to.
       console.warn(`[autopilot] ${run.projectId}: could not send the gate queue to the Orchestrator`, error)
