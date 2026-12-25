@@ -19,7 +19,8 @@ Source: scan harness, 2026-12-25; все пункты показаны крас�
 
 ## Готово, когда
 
-- [ ] Test-ы на каждый пункт в `harness/test`, красные без исправления; прежние test-ы guard, ticket, gate и verify зелёные; mutant-ы красные.
+- [x] Test-ы на каждый пункт в `harness/test`, красные без исправления; прежние test-ы guard, ticket, gate и verify зелёные; mutant-ы красные.
+  - evidence: test-run pass · `bash harness/{hooks,bin}/tests/*.test.sh` on 40 files of gate, guard, ticket, epic-status and verify exit 0, the 4 changed ones 9 times, 37 mutants red · mac - · 1a55f97be
 - [ ] Test-ы проходят на bash 5.2 и на Windows (Git Bash) в CI.
 - [ ] Страницы `docs/features`, `harness/bin/TICKETS.md` говорят то же, что код. CI PR-а зелёный.
 
@@ -27,3 +28,24 @@ Source: scan harness, 2026-12-25; все пункты показаны крас�
 
 - `harness/hooks/guard.mjs`, `gate-resolve.mjs`, `gate.mjs`, `harness/bin/ticket`
 - test-ы scan-а и пробные исправления: `scans/harness/`, `fixes.diff`
+
+## Итог
+
+1. **Guard.** `git checkout` и `git switch` с `-f`, `--force`, `--discard-changes` получают отказ, также в склейке (`-qf`). Имя branch-а с `-f`, `-b fix/x`,
+   `-bfix/x`, `--force-create` и имя файла после `--` отказа не дают. `git checkout -f -- <файл>` тоже получает отказ: ticket называет `-f` без исключений,
+   а без `-f` та же команда проходит.
+2. **`ticket claim`.** `Branch:` пишется в ту строку, которую читает `branchOf`: последнюю вне code block. `Repo:` пишется только в header. Для этого же
+   поправлен `harness/bin/epic-status`: он брал последнюю строку `Repo:` всего файла и показал бы текст раздела вместо только что записанного репозитория.
+3. **Список пакетов.** Читаются список без отступа, комментарии, список в скобках на одной и нескольких строках, `./apps/*/`. Исключения с `!` применяются,
+   раньше они пропускались. Запись, которую gate не читает (`packages/**`, `{a,b}/*`, YAML alias), даёт «not verified», код 3; запись названа в выводе и в
+   `reason` verdict-а.
+4. **Cache.** Fingerprint пакета учитывает незакоммиченные правки и новые файлы вне всех пакетов. `*.md` и `.scratch/` вне пакетов не учитываются.
+
+**Стало иначе для проектов.** Репозиторий с записью вида `packages/**` раньше получал green по остальным пакетам, теперь получает «not verified», пока запись
+не станет простой.
+
+**Изменённые прежние test-ы.** Два случая в `gate-verdict.test.sh` закрепляли старое поведение cache: правка вне пакета оставляла пакет в cache. Они переписаны
+по пункту 4, добавлен случай с документом. Test про правку зависимого пакета в `gate-scope.test.sh` проходил и при ответе из cache; теперь не проходит.
+
+**Осталось.** Правка другого пакета, от которого пакет не объявил зависимость, cache не сбрасывает, как и раньше. На bash 5.2 и на Windows test-ы локально не
+запускались, это проверит CI.
