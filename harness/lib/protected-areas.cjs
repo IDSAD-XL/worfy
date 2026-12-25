@@ -94,8 +94,9 @@ function keyOf(file, platform) {
     if (p.length > 1) p = p.replace(/\/+$/, "")
     if (/^[A-Za-z]:$/.test(p)) p += "/"
     if (!(p.startsWith("/") || /^[A-Za-z]:\//.test(p))) return null
-    if (platform === "darwin") p = p.normalize("NFC")
-    return foldsCase(platform) ? p.toLowerCase() : p
+    // Composed again after the case is folded: a small letter may have a form of one character its capital lacks (ǰ).
+    const composed = (s) => platform === "darwin" ? s.normalize("NFC") : s
+    return foldsCase(platform) ? composed(composed(p).toLowerCase()) : p
 }
 
 const within = (key, area) => key === area || key.startsWith(area.endsWith("/") ? area : `${area}/`)

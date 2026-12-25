@@ -18,7 +18,7 @@
 // where the path really leads, and is itself a reason not to allow, wherever it leads (a link put in a
 // root can be pointed elsewhere after the decision). Only the links on the configured path of a root
 // are taken as given (macOS /tmp and /var). A target is judged by both its written and its real form:
-// a hard-deny area in either wins. Among the areas that hold a path the longest wins, so the Run's
+// a hard-deny area in either wins. Among the areas that hold a path the deepest wins, so the Run's
 // folder inside worfy's data folder is a root, and a hard area and a root of the same path are hard.
 //
 // A glob target (`<folder>/*.log`, the last component only, as shell.ts writes it) is judged by every
@@ -457,17 +457,17 @@ function walk(path: string, roots: Roots): Walked {
 
 type Match = { kind: 'root'; root: Root; exact: boolean } | { kind: 'hard'; area: HardArea } | null
 
-/** The area that holds `path` (a key form is made here): the longest; a hard one on a tie. */
+/** The area that holds `path` (a key form is made here): the deepest; a hard one on a tie. */
 function matchOf(path: string, roots: Roots, use: TargetUse): Match {
   const win = roots.platform === 'win32'
   const caseless = win || roots.platform === 'darwin'
-  const found: { best: Match; length: number } = { best: null, length: -1 }
+  const found: { best: Match; depth: number } = { best: null, depth: -1 }
   const consider = (area: string, ci: boolean, match: Exclude<Match, null>): void => {
     if (!within(path, area, ci, roots.platform)) return
-    const length = lengthOf(area, roots.platform)
-    if (length > found.length || (length === found.length && match.kind === 'hard')) {
+    const depth = depthOf(area, roots.platform)
+    if (depth > found.depth || (depth === found.depth && match.kind === 'hard')) {
       found.best = match
-      found.length = length
+      found.depth = depth
     }
   }
   roots.allowed.forEach((root, n) => {
@@ -498,16 +498,16 @@ function rootBelow(path: string, roots: Roots): Root | undefined {
   return roots.allowed.find((root, n) => [root.path, roots.realAllowed[n] ?? null].some((each) => each !== null && !same(each, path, win, roots.platform) && within(each, path, win, roots.platform)))
 }
 
-/** The root that holds the real path `real` by its real path recorded at the start of the Run; the longest. */
+/** The root that holds the real path `real` by its real path recorded at the start of the Run; the deepest. */
 function rootOfReal(real: string, roots: Roots): { root: Root; exact: boolean } | null {
   const win = roots.platform === 'win32'
   let best: { root: Root; exact: boolean } | null = null
-  let length = -1
+  let depth = -1
   for (const [n, root] of roots.allowed.entries()) {
     const area = roots.realAllowed[n] ?? ''
-    if (roots.moved[n] === true || !within(real, area, win, roots.platform) || lengthOf(area, roots.platform) <= length) continue
+    if (roots.moved[n] === true || !within(real, area, win, roots.platform) || depthOf(area, roots.platform) <= depth) continue
     best = { root, exact: same(real, area, win, roots.platform) }
-    length = lengthOf(area, roots.platform)
+    depth = depthOf(area, roots.platform)
   }
   return best
 }
@@ -650,8 +650,8 @@ export function realPathOf(path: string, roots: Roots): string | null {
 /** Matches every name the pattern may match under any shell option: dot files too, any case, on macOS in either spelling (keyOf). */
 function globMatcher(pattern: string, platform: NodeJS.Platform): { test(name: string): boolean } {
   const written = globPattern(pattern)
-  const composed = globPattern(keyOf(pattern, false, platform))
-  return { test: (name) => written.test(name) || composed.test(keyOf(name, false, platform)) }
+  const composed = globPattern(keyOf(pattern, true, platform))
+  return { test: (name) => written.test(name) || composed.test(keyOf(name, true, platform)) }
 }
 
 function globPattern(pattern: string): RegExp {
@@ -737,15 +737,18 @@ function prefixes(path: string, win: boolean): string[] {
   return out
 }
 
-/** `path` as it is compared on `platform`, never as it is opened: on macOS with its accents composed, with `ci` without case. */
+/**
+ * `path` as it is compared on `platform`, never as it is opened: on macOS with its accents composed, with `ci` without
+ * case. Composed once more after the case is folded: a small letter may have a form of one character its capital lacks.
+ */
 export function keyOf(path: string, ci: boolean, platform: NodeJS.Platform): string {
-  const one = platform === 'darwin' ? path.normalize('NFC') : path
-  return ci ? one.toLowerCase() : one
+  const composed = (text: string): string => (platform === 'darwin' ? text.normalize('NFC') : text)
+  return ci ? composed(composed(path).toLowerCase()) : composed(path)
 }
 
-/** How long `path` is as it is compared, to tell the deeper of two areas that hold one path: a name with its accents as characters of their own is no deeper. */
-function lengthOf(path: string, platform: NodeJS.Platform): number {
-  return keyOf(path, false, platform).length
+/** How many folders deep `path` is, to tell the inner of two areas that hold one path: its characters depend on the spelling. */
+function depthOf(path: string, platform: NodeJS.Platform): number {
+  return componentsOf(path, platform === 'win32').length
 }
 
 function same(a: string, b: string, ci: boolean, platform: NodeJS.Platform): boolean {

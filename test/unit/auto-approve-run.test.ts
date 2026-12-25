@@ -1373,4 +1373,28 @@ describe('a folder with \u0439 in its name, written as one character or as two',
     expect(await judged(two)).toMatchObject({ outcome: 'deny', rule: 'symlink-on-path' })
     await approval.close()
   })
+
+  // git may print the main checkout as the disk keeps it and a worktree with its letters composed: the main one is then
+  // the longer path, though the worktree lies in it.
+  it.skipIf(process.platform === 'win32')('git in a worktree is judged by the config of that worktree, however long the path of the main checkout is written', async () => {
+    const [short, long] = ['\u0439'.repeat(40), '\u0438\u0306'.repeat(40)]
+    const main = join(scratch, long)
+    const wt = join(scratch, short, 'wt')
+    mkdirSync(main)
+    git(main, 'init', '-q')
+    git(main, 'commit', '-q', '--allow-empty', '-m', 'demo')
+    git(main, 'config', 'extensions.worktreeConfig', 'true')
+    git(main, 'worktree', 'add', '-q', '-b', 'demo/01', wt)
+    const hooks = join(wt, 'own-hooks')
+    mkdirSync(hooks)
+    writeFileSync(join(hooks, 'pre-commit'), '#!/bin/sh\ntrue\n', { mode: 0o755 })
+    git(wt, 'config', '--worktree', 'core.hooksPath', hooks)
+    expect((await readCheckouts(main, gitEnv()))?.map(({ path }) => path)).toEqual([main, wt])
+    const approval = await openRunApproval({ root: main, epic: 'demo', dataDir: join(scratch, 'data'), harnessHome: join(scratch, 'harness'), shellEnv: { HOME: homedir() }, gitEnv: gitEnv(), sessions: { list: () => [] }, platform: 'darwin' })
+    approval.setWave(['01'])
+    const judged = (command: string) => approval.judge({ tool: 'Bash', input: { command } }, { cwd: wt, scratchpad: null, sessionId: 's', started: approval.environment })
+    expect(await judged('git commit -m x')).toMatchObject({ outcome: 'park', rule: 'git-hooks' })
+    expect(await judged(`rm -rf '${join(hooks, 'pre-commit')}'`)).toMatchObject({ outcome: 'deny', rule: 'git-files' })
+    await approval.close()
+  })
 })

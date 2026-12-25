@@ -171,6 +171,11 @@ if [ "$(uname)" = Darwin ]; then
         expect "a Project with a composed letter, folder ${#from} and file ${#to} characters long -> allow" allow "$(at "$CLOUD/$from" "$(write "$CLOUD/$to/src/new.ts")")"
     done; done
     rule "the folder next to it -> deny by library" library "$(at "$CLOUD/$ONE" "$(write "$CLOUD/other/a.ts")")"
+    # A letter with a mark whose capital has no form of one character: the case and the form differ at once.
+    SMALL="$(printf '\307\260')" CAPITAL="$(printf 'J\314\214')"
+    E=(CLAUDE_CONFIG_DIR="$T/cfg-$SMALL")
+    rule "a protected folder named with the capital of its letter with a mark -> deny by its area" claude-home "$(write "$T/cfg-$CAPITAL/settings.json")"
+    E=()
 fi
 
 # --- the folders of the Vendor accounts ---------------------------------------------------------------------------

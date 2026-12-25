@@ -10,16 +10,16 @@ macOS считает букву со знаком («й», «é») одной, �
 
 ## 2. Одно имя для двух написаний
 
-Code: `src/main/agent/auto-approve/roots.ts:741-744` · key lines: 742
+Code: `src/main/agent/auto-approve/roots.ts:744-747` · key lines: 745, 746
 
 ```ts
 export function keyOf(path: string, ci: boolean, platform: NodeJS.Platform): string {
-  const one = platform === 'darwin' ? path.normalize('NFC') : path
-  return ci ? one.toLowerCase() : one
+  const composed = (text: string): string => (platform === 'darwin' ? text.normalize('NFC') : text)
+  return ci ? composed(composed(path).toLowerCase()) : composed(path)
 }
 ```
 
-- Что делает: приводит путь к одной форме для сравнения и только на macOS. Открывается файл всегда по исходному пути.
+- Что делает: приводит путь к одной форме для сравнения и только на macOS. После перевода в строчные приводит ещё раз: у «ǰ» заглавная буква одним символом не записывается. Открывается файл всегда по исходному пути.
 - Почему здесь: ticket называет `keyOf` в `roots.ts` и просит сделать как в `harness/lib/protected-areas.cjs`.
 - Без него: запись в `.scratch` такого Project-а получала бы hard deny, а запретная папка, названная вторым написанием, могла сойти за обычную.
 - Требование: [Что происходит и что делаем](../issues/463-paths-with-accents-and-short-leftovers.md#что-происходит-и-что-делаем)
@@ -32,19 +32,19 @@ Code: `src/main/agent/auto-approve/roots.ts:465-472` · key lines: 467, 468
 ```ts
   const consider = (area: string, ci: boolean, match: Exclude<Match, null>): void => {
     if (!within(path, area, ci, roots.platform)) return
-    const length = lengthOf(area, roots.platform)
-    if (length > found.length || (length === found.length && match.kind === 'hard')) {
+    const depth = depthOf(area, roots.platform)
+    if (depth > found.depth || (depth === found.depth && match.kind === 'hard')) {
       found.best = match
-      found.length = length
+      found.depth = depth
     }
   }
 ```
 
-- Что делает: выбирает из областей, в которых лежит путь, самую глубокую. Глубина считается по приведённой длине, при равенстве побеждает запретная.
+- Что делает: выбирает из областей, в которых лежит путь, самую глубокую. Глубина — это число папок в пути, при равенстве побеждает запретная.
 - Почему здесь: прежнее правило «побеждает длинная область» сравнивало длины строк, а разложенная буква длиннее на знак.
 - Без него: корень с десятком таких букв оказался бы длиннее запретной папки внутри него, и запись туда прошла бы.
 - Требование: [Готово, когда](../issues/463-paths-with-accents-and-short-leftovers.md#готово-когда)
-- Риски и пробелы test-ов: случай держат два test-а со всеми сочетаниями написаний корня, запретной папки, запроса и диска.
+- Риски и пробелы test-ов: случай держат три test-а с разными сочетаниями написаний корня, запретной папки, запроса и диска.
 
 ## 4. Корень записывается один раз
 
@@ -104,7 +104,7 @@ Code: `test/contract/harness-plugin.test.ts:239-243` · key lines: 240
 
 - `node scripts/vitest-electron.mjs --repeats 9` на пяти изменённых файлах test-ов — exit 0.
 - Соседние test-ы политики, включая `guard-policy-parity.test.ts`, — exit 0; `guard-areas.test.sh` — exit 0.
-- Десять новых test-ов первого пункта были красными до исправления; 15 mutant-ов красные.
+- Десять новых test-ов первого пункта были красными до исправления; 15 mutant-ов красные. После review добавлены ещё test-ы, и красные ещё девять mutant-ов.
 - `pnpm typecheck` — exit 0.
 
 ## Проверить себя
@@ -115,7 +115,7 @@ Code: `test/contract/harness-plugin.test.ts:239-243` · key lines: 240
 
 ### 2. Почему на Linux написания не приводятся к одному?
 Ответ: там это две разные папки. Приведение разрешило бы запись в чужую папку, похожую именем на корень.
-Строки: `src/main/agent/auto-approve/roots.ts:742-742`
+Строки: `src/main/agent/auto-approve/roots.ts:745-745`
 
 ### 3. Что случилось бы, если бы корень записывался отдельно для каждого написания?
 Ответ: папку, подменённую ссылкой, запрос назвал бы вторым написанием, и новым настоящим местом корня стала бы цель ссылки.

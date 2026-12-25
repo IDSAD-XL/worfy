@@ -618,7 +618,7 @@ describe('a letter with a mark written as one character or as two', () => {
       }
   })
 
-  // The longest area wins, and an accent of its own character makes a path longer, not deeper.
+  // The deepest area wins, and an accent of its own character makes a path longer, not deeper.
   it('macOS: a hard area inside a root, or at its place, wins over the root in every spelling', () => {
     const wt = `/work/${'\u0439'.repeat(12)}`
     for (const root of FORMS)
@@ -650,11 +650,38 @@ describe('a letter with a mark written as one character or as two', () => {
     }
   })
 
-  it('macOS: a link on the configured path of a root is the machine\'s own in either spelling', () => {
-    for (const asked of FORMS) {
-      const mac = rootsOf({ ...project('NFC'), worktrees: ['/l\u0439/wt'], scratch: null, fs: macDisk({ '/l\u0439': '-> /real', '/real/wt/a': 'file' }, 'NFD') })
-      expect(kind('/l\u0439/wt/a'.normalize(asked), 'write', mac)).toBe('inside:worktree')
-    }
+  it('macOS: a link on the configured path of a root is the machine\'s own, whatever the spelling of the root and of the target', () => {
+    for (const root of FORMS)
+      for (const asked of FORMS) {
+        const mac = rootsOf({ ...project('NFC'), worktrees: ['/l\u0439/wt'.normalize(root)], scratch: null, fs: macDisk({ '/l\u0439': '-> /real', '/real/wt/a': 'file' }, 'NFD') })
+        expect(kind('/l\u0439/wt/a'.normalize(asked), 'write', mac), `root ${root}, target ${asked}`).toBe('inside:worktree')
+      }
+  })
+
+  it('macOS: a root recorded before its folder was made is the same root when the disk keeps the other spelling', () => {
+    for (const root of FORMS)
+      for (const kept of FORMS) {
+        const path = '/w/\u0439'.normalize(root)
+        // Nothing was there when the Run started: the real path is the one written.
+        const mac = rootsOfRecorded({ ...project('NFC'), worktrees: [path], scratch: null, recorded: { [path]: path }, fs: macDisk({ '/w/\u0439/a': 'file' }, kept) })
+        expect(kind(`${path}/a`, 'write', mac), `root ${root}, disk ${kept}`).toBe('inside:worktree')
+      }
+  })
+
+  it('macOS: a hard area is hard where the letter case and the form of a mark differ at once', () => {
+    // The small letter is one character, its capital two; without its case the dotted capital I is two characters, not one.
+    for (const [small, capital] of [['\u01f0', 'J\u030c'], ['\u0390', '\u03aa\u0301'], ['i\u0307', '\u0130']] as const)
+      for (const [area, asked] of [[small, capital], [capital, small]] as const) {
+        const mac = rootsOf({ ...base, platform: 'darwin', otherWorktrees: [`/work/${area}/07`] })
+        expect(kind(`/work/${asked}/07/a.ts`, 'write', mac), asked).toBe('hard:other-worktree')
+        const wt = `/work/${asked.repeat(12)}`
+        const nested = rootsOf({ ...base, platform: 'darwin', worktrees: [wt], otherWorktrees: [`/work/${area.repeat(12)}/n`] })
+        expect(kind(`${wt}/n/a.ts`, 'write', nested), asked).toBe('hard:other-worktree')
+        expect(kind(`${wt}/a.ts`, 'write', nested), asked).toBe('inside:worktree')
+        // A glob takes a name in any case, as a shell may be set to.
+        const linked = rootsOf({ ...project('NFC'), worktrees: ['/w/wt'], scratch: null, fs: treeFs({ [`/w/wt/${area}l`]: '-> /w/out', '/w/out/x': 'file' }) })
+        expect(kind(`/w/wt/${asked}*`, 'delete', linked), asked).toBe('symlink-on-path')
+      }
   })
 
   it('macOS: a glob matches an entry in either spelling, so a link among them is seen; Linux tells them apart', () => {
