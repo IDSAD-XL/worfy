@@ -562,23 +562,8 @@ export async function continueAfterRestart(): Promise<void> {
   const projectOf = (sessionId: string): string | undefined => projects.list().find(({ id }) => sharedOrchestrators().liveSession(id)?.id === sessionId)?.id
   /** The Projects whose Orchestrator got a message or began a turn since this start, whichever its Session was then. */
   const worked = new Set<string>()
-  /** Of these, the Projects where that work takes the place of the Wave a restart cut off: not what `finishing` tells of. */
-  const ledElsewhere = new Set<string>()
-  /**
-   * The Projects whose Orchestrator finishes the Wave before the one that waits (wavesGoOn), or goes on with what the
-   * restart cut off, with the texts of the messages worfy gives back to it for that (Continuity's goesOn): these, and
-   * the turns no message began, are not the work that takes the place of the Wave.
-   */
-  const finishing = new Map<string, string[]>()
-  /** Whether `text` is worfy's word of an Update, or one of those given back; each counts once. */
-  const partOfTheWave = (projectId: string, text: string): boolean => {
-    if (waveBoundaryVersion(text) !== null) return true
-    const texts = finishing.get(projectId) ?? []
-    const index = texts.indexOf(text)
-    if (index < 0) return false
-    texts.splice(index, 1)
-    return true
-  }
+  /** The Projects of wavesGoOn whose Wave waits (a pause, a Run): the turns that finish the Wave before it are not the work that takes its place. */
+  const finishing = new Set<string>()
   const settleHeldWave = (projectId: string): void => {
     try {
       settleWave(updateStateFile(), projectId)
@@ -593,10 +578,9 @@ export async function continueAfterRestart(): Promise<void> {
     const projectId = projectOf(sessionId)
     if (projectId === undefined) return
     if (working) {
-      if (finishing.has(projectId) && (event.type !== 'prompt' || partOfTheWave(projectId, event.text))) return
+      if (finishing.has(projectId) && (event.type !== 'prompt' || waveBoundaryVersion(event.text) !== null)) return
+      if (worked.has(projectId)) return
       worked.add(projectId)
-      if (ledElsewhere.has(projectId)) return
-      ledElsewhere.add(projectId)
       // The Wave of a restart is not its to get any more, at a later start either.
       settleHeldWave(projectId)
     }
@@ -610,9 +594,8 @@ export async function continueAfterRestart(): Promise<void> {
     paused: (projectId) => projects.paused(projectId),
     untouched: (projectId, nodeId, sessionId) => {
       if (nodeId !== null) return sharedNodeSessions().keepsRestart(nodeId)
-      // A Wave has no session of its own; it waits behind the turn of the record.
-      if (sessionId === null) return !ledElsewhere.has(projectId)
       if (worked.has(projectId)) return false
+      if (sessionId === null) return true
       // "New Orchestrator Session" during the pause: the Session cut off is no longer the Orchestrator's.
       const node = layoutStore().get(projectId).layout.nodes.find((each) => each.kind === ORCHESTRATOR_KIND)
       return node !== undefined && readOrchestratorData(node.data).sessionId === sessionId
@@ -642,10 +625,6 @@ export async function continueAfterRestart(): Promise<void> {
       const session = sharedOrchestrators().liveSession(projectId)
       return session !== null && (session.unattended || session.sdkId !== sessionId)
     },
-    goesOn: (projectId, texts) => {
-      worked.add(projectId)
-      finishing.set(projectId, [...(finishing.get(projectId) ?? []), ...texts])
-    },
     ...restartCheckParts(claude),
     orchestrator: (projectId) => sharedOrchestrators().openSession(projectId),
     node: (projectId, nodeId, sessionId) => sharedNodeSessions().started(projectId, nodeId, sessionId),
@@ -674,7 +653,7 @@ export async function continueAfterRestart(): Promise<void> {
       held: () => heldWaves(updateStateFile()),
       hold: (held) => {
         holdWave(updateStateFile(), held)
-        if (ledElsewhere.has(held.projectId)) settleHeldWave(held.projectId)
+        if (worked.has(held.projectId)) settleHeldWave(held.projectId)
       },
       release: (projectId) => releaseWave(updateStateFile(), projectId),
       settle: settleHeldWave,
@@ -738,8 +717,8 @@ export async function continueAfterRestart(): Promise<void> {
       .catch(() => undefined)
       .then(async () => {
         // What it did before its Wave was let go is no reason to keep it from going on; what waits here of this start keeps its own.
-        if (!continuity.heldProjects().includes(projectId)) ledElsewhere.delete(projectId)
-        if (!finishing.has(projectId)) finishing.set(projectId, [])
+        if (!continuity.heldProjects().includes(projectId)) worked.delete(projectId)
+        finishing.add(projectId)
         report(await continuity.goOn(projectId))
       })
       .catch((error: unknown) => console.error(`[continuity] the Orchestrator of ${projectId} does not go on without the Update`, error))
