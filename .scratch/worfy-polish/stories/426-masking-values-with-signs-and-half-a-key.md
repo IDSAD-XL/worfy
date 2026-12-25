@@ -10,7 +10,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 426 · PR: - · Language: ru
 
 ## 2. Значение строки NAME= читается целиком
 
-Code: `src/shared/masking/detectors.ts:436-448` · key lines: 439, 443, 448
+Code: `src/shared/masking/detectors.ts:438-452` · key lines: 441, 447, 452
 
 ```ts
   for (const match of text.matchAll(LINE_ASSIGNMENT)) {
@@ -20,23 +20,25 @@ Code: `src/shared/masking/detectors.ts:436-448` · key lines: 439, 443, 448
     if (!type) continue
     // A quote or a backtick at the end closes one opened on a line before; a cut text ends with an ellipsis.
     const inner = trimEnd(read, `${MARKS_AT_END}\u2026`)
-    const value = /["'`]/.test(inner.slice(-1)) ? trimEnd(inner, '"\'`') : trimEnd(read, '\u2026')
-    if (value.length < 4) continue
+    const whole = /["'`]/.test(inner.slice(-1)) ? trimEnd(inner, '"\'`') : trimEnd(read, '\u2026')
+    if (whole.length < 4) continue
+    const bare = trimEnd(whole, SEPARATORS)
+    const value = bare.length < 4 ? whole : bare
     const end = match.index + line.length
     const cutBySpace = /^[ \t]+[^\s#]/.test(text.slice(end, end + 64))
     const start = end - read.length
     if (!isLineOfCode(name, read, upper, cutBySpace)) found.push({ start, end: start + value.length, type })
 ```
 
-- Что делает: берёт каждую строку, которая начинается с имени секрета, и читает значение до пробела. Кавычку или `…` в конце оставляет в тексте, код и ссылки пропускает.
+- Что делает: берёт каждую строку, которая начинается с имени секрета, и читает значение до пробела. Знаки, кавычку и `…` в конце оставляет в тексте, код и ссылки пропускает.
 - Почему здесь: файл назван в ticket-е. Прежний поиск присваиваний остался без изменений.
 - Без него: от `DB_PASSWORD=Tr0u)…` скрывалась бы только часть до `)`, а при знаке среди первых четырёх — ничего.
 - Требование: [Что происходит и что делаем](../issues/426-masking-values-with-signs-and-half-a-key.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: значение вида `слово.слово` по-прежнему читается как код и не скрыто.
+- Риски и пробелы test-ов: у пароля, который сам кончается на `;` или `)`, этот знак виден. Значение вида `слово.слово` по-прежнему читается как код и не скрыто.
 
 ## 3. Что в такой строке остаётся текстом
 
-Code: `src/shared/masking/detectors.ts:416-430` · key lines: 417, 421, 428, 430
+Code: `src/shared/masking/detectors.ts:418-432` · key lines: 419, 423, 430, 432
 
 ```ts
   const whole = trimEnd(value, ',;!')
@@ -50,8 +52,8 @@ Code: `src/shared/masking/detectors.ts:416-430` · key lines: 417, 421, 428, 430
   if (upper) return false
   // In code, a form body or a connection string a name in lower case may start a line too: `token=make(x)`,
   // `password=pw,`, `password=abc1&user=bob`. A name with a dot is of a .properties file, unless its value is a word.
-  if (/^[A-Za-z_]+$/.test(word) || /[,;&|][A-Za-z_][\w.-]*=/.test(value)) return true
-  if (name.includes('.')) return false
+  if (/^[A-Za-z_]+$/.test(word) || /[,;&|][A-Za-z_][\w.-]*=/.test(value) || /^\{\w+:/.test(value)) return true
+  if (name.includes('.') && !/^(?:this|self)\./.test(name)) return false
   const head = /^[^,;&|)}]*/.exec(value)?.[0] ?? ''
   return /[([]|^[{<]/.test(value) || /^[A-Za-z_]+!*$/.test(head) || isCode(head)
 ```
@@ -62,24 +64,35 @@ Code: `src/shared/masking/detectors.ts:416-430` · key lines: 417, 421, 428, 430
 - Требование: [Что происходит и что делаем](../issues/426-masking-values-with-signs-and-half-a-key.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: правила угадывают по виду. Сравнение на 26 689 файлах лишних находок не дало, но это одна проверка, не test.
 
-## 4. Новые находки только добавляются к прежним
+## 4. Новое правило берёт только то, что осталось от прежних
 
-Code: `src/shared/masking/detectors.ts:886-887` · key lines: 886, 887
+Code: `src/shared/masking/detectors.ts:860-872` · key lines: 865, 866, 867
 
 ```ts
-  const joined = categories.has('secrets') ? [...findCommandForms(text, bareEnd), ...JOINED_DETECTORS.flatMap((detector) => detector.find(text, bareEnd))] : []
-  const forms = joined.filter(({ start, end }) => !taken.subarray(start, end).includes(1))
+function untakenParts(text: string, taken: Uint8Array, more: readonly Found[]): Found[] {
+  const parts: Found[] = []
+  for (const { start, end, type } of more) {
+    for (let at = start; at < end; at++) {
+      const from = at
+      while (at < end && taken[at] === 0) at++
+      if (MARKS_ONLY.test(text.slice(from, at))) continue
+      parts.push({ start: from, end: at, type })
+      taken.fill(1, from, at)
+    }
+  }
+  return parts
+}
 ```
 
-- Что делает: находки новых правил соединяются с теми, которые они пересекают. Ни одна прежняя находка из-за них не пропадает.
-- Почему здесь: review показал, что новая находка, задев начало номера карты, отменяла её находку целиком.
-- Без него: в `A_TOKEN=…;CARD=4111 1111 1111 1111` три последние группы номера ушли бы модели.
+- Что делает: из находки нового правила берёт части, которых нет в прежних находках и в placeholder-ах. Одни знаки препинания находкой не считает.
+- Почему здесь: review показал, что таблица Session получала только `пароль;сосед`, и история Linked machine открывала пароль, который прежний код скрывал.
+- Без него: после `export DB_PASSWORD=…;./run` строка `login with … was refused` показала бы пароль.
 - Требование: [Итог](../issues/426-masking-values-with-signs-and-half-a-key.md#итог)
-- Риски и пробелы test-ов: соединённая находка получает один placeholder, и модель не видит, что там было два значения.
+- Риски и пробелы test-ов: у пароля со знаком в середине два placeholder-а, и модель видит два значения рядом.
 
 ## 5. Ключ без конца: кусок за куском
 
-Code: `src/shared/masking/detectors.ts:650-665` · key lines: 650, 652, 657, 661
+Code: `src/shared/masking/detectors.ts:657-672` · key lines: 657, 659, 664, 668
 
 ```ts
   let end = keyLinesEnd(text, start, pgp, false)
@@ -100,7 +113,7 @@ Code: `src/shared/masking/detectors.ts:650-665` · key lines: 650, 652, 657, 661
 }
 ```
 
-- Что делает: сначала идёт по строкам, которые сами похожи на ключ. Потом ищет следующий длинный кусок base64, что бы ни стояло между ними. Последнюю короткую строку узнаёт по тому же тексту перед ней.
+- Что делает: сначала идёт по строкам, которые сами похожи на ключ. Потом ищет следующий длинный кусок base64, что бы ни стояло между ними. Последнюю короткую строку узнаёт по такому же тексту перед ней: число или слово с цифрой может быть другим.
 - Почему здесь: ticket просит, чтобы оборванный ключ был скрыт; review нашёл ключи из `grep -n`, логов контейнера и с `[...]` в середине.
 - Без него: ключ из `grep -n -A3 BEGIN a.pem` ушёл бы модели почти целиком.
 - Требование: [Итог](../issues/426-masking-values-with-signs-and-half-a-key.md#итог)
@@ -108,7 +121,7 @@ Code: `src/shared/masking/detectors.ts:650-665` · key lines: 650, 652, 657, 661
 
 ## 6. Как далеко ищется следующий кусок
 
-Code: `src/shared/masking/detectors.ts:630-635` · key lines: 631, 632
+Code: `src/shared/masking/detectors.ts:634-639` · key lines: 635, 636
 
 ```ts
 function nextKeyPiece(text: string, from: number, limit: number): number {
@@ -127,7 +140,7 @@ function nextKeyPiece(text: string, from: number, limit: number): number {
 
 ## 7. Конец блока ищется до следующего заголовка
 
-Code: `src/shared/masking/detectors.ts:675-682` · key lines: 679, 680
+Code: `src/shared/masking/detectors.ts:682-689` · key lines: 686, 687
 
 ```ts
   for (let match = header.exec(text); match; match = header.exec(text)) {
@@ -154,9 +167,9 @@ Code: `src/shared/masking/detectors.ts:675-682` · key lines: 679, 680
 
 ## 9. Как проверено
 
-- `node scripts/vitest-electron.mjs` на двух изменённых файлах test-ов с `--repeats 9`: exit 0. Без исправления красные 71 test первой версии; 33 test-а второго круга красные на первой.
-- `pnpm typecheck`: exit 0; `pnpm lint`: exit 0. Ещё 27 mutant-ов кода второго круга красные.
-- 747 текстов review на прежнем и новом коде: ни одного секрета, который раньше был скрыт, а теперь открыт.
+- `node scripts/vitest-electron.mjs` на трёх изменённых файлах test-ов с `--repeats 9`: exit 0. Без исправления красные 71 test первой версии, 33 test-а второго круга на первой и test-ы истории на второй.
+- `pnpm typecheck`: exit 0; `pnpm lint`: exit 0. Красные 27 mutant-ов кода второго круга и 21 mutant третьего.
+- 747 текстов review и 200 000 составленных на прежнем и новом коде: ни одного секрета, который раньше был скрыт, а теперь открыт, ни в сообщении, ни в таблице.
 
 - Требование: [Готово, когда](../issues/426-masking-values-with-signs-and-half-a-key.md#готово-когда)
 
@@ -164,12 +177,12 @@ Code: `src/shared/masking/detectors.ts:675-682` · key lines: 679, 680
 
 ### 1. Почему `password=abc1&user=bob` скрыто не так, как `DB_PASSWORD=abc1&user=bob`?
 Ответ: имя строчными буквами бывает в теле формы и в коде, поэтому пара `&имя=` после значения оставляет его прежнему поиску.
-Строки: `src/shared/masking/detectors.ts:424-427`
+Строки: `src/shared/masking/detectors.ts:426-429`
 
 ### 2. Что скроется, если фраза называет заголовок ключа, а через 100 знаков стоит base64 из 64 знаков?
 Ответ: всё от заголовка до конца base64, вместе со словами между ними: отличить это от ключа с чужим текстом между строками нельзя.
-Строки: `src/shared/masking/detectors.ts:630-635`
+Строки: `src/shared/masking/detectors.ts:634-639`
 
 ### 3. Почему новые находки не могут открыть то, что раньше было скрыто?
-Ответ: прежние находки выбираются без них, а новые только соединяются с ними или добавляются.
-Строки: `src/shared/masking/detectors.ts:886-887`
+Ответ: прежние находки выбираются без них, а новое правило берёт только то, что они оставили.
+Строки: `src/shared/masking/detectors.ts:919-923`

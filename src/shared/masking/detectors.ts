@@ -388,8 +388,8 @@ function findDeclarations(text: string, bareEnd: BareEnd): Found[] {
 
 /**
  * `NAME=value` that starts a line, as in an `.env` file, maybe after `export` or the mark of a diff, a list, a comment or
- * a quotation. The value goes up to a space or the end of the line, so a mark ASSIGNMENT stops at is a part of it. A
- * `-` right before the name is the mark of a removed line, not of an option.
+ * a quotation. The value goes up to a space or the end of the line, so a mark ASSIGNMENT stops at is a part of it, but
+ * for the marks at its end. A `-` right before the name is the mark of a removed line, not of an option.
  */
 const LINE_ASSIGNMENT = /^[ \t>#+*-]{0,64}(?<!.-)(?:export[ \t]{1,16})?([A-Za-z_][A-Za-z0-9_.-]{0,127})=([^\s"'`]\S*)/gm
 /** `$(cmd …`, `${X:-y}`, `$'…'`, `{{ x }}`, `f"…"`, `=="…"`, `redis://user:password@host`: left to the other patterns, which know their ends. */
@@ -400,6 +400,8 @@ const SHELL_GOES_ON = /^([^;&|]*)(?:;|&&|\|\|?)(?:[A-Za-z_./-]*$|[A-Za-z_]\w*=)/
 const CALL = /^[A-Za-z_][\w.]*(?:\[[^[\]]*\]$|\([^()]*\)$|[([]["'`])/
 /** Marks that may follow a value; `!` is the non-null assertion of TypeScript. */
 const MARKS_AT_END = ',;&|)}!'
+/** The marks ASSIGNMENT stops at: at the end of a value they stay in the text, so `x;` and `x` are one value. */
+const SEPARATORS = ',;&|)}]'
 
 /** `value` without the characters of `marks` at its end. */
 function trimEnd(value: string, marks: string): string {
@@ -424,13 +426,13 @@ function isLineOfCode(name: string, value: string, upper: boolean, cutBySpace: b
   if (upper) return false
   // In code, a form body or a connection string a name in lower case may start a line too: `token=make(x)`,
   // `password=pw,`, `password=abc1&user=bob`. A name with a dot is of a .properties file, unless its value is a word.
-  if (/^[A-Za-z_]+$/.test(word) || /[,;&|][A-Za-z_][\w.-]*=/.test(value)) return true
-  if (name.includes('.')) return false
+  if (/^[A-Za-z_]+$/.test(word) || /[,;&|][A-Za-z_][\w.-]*=/.test(value) || /^\{\w+:/.test(value)) return true
+  if (name.includes('.') && !/^(?:this|self)\./.test(name)) return false
   const head = /^[^,;&|)}]*/.exec(value)?.[0] ?? ''
   return /[([]|^[{<]/.test(value) || /^[A-Za-z_]+!*$/.test(head) || isCode(head)
 }
 
-/** The values of the lines `NAME=value`, each read whole. */
+/** The values of the lines `NAME=value`, each read whole but for the SEPARATORS at its end. */
 function findLineAssignments(text: string): Found[] {
   const found: Found[] = []
   for (const match of text.matchAll(LINE_ASSIGNMENT)) {
@@ -440,8 +442,10 @@ function findLineAssignments(text: string): Found[] {
     if (!type) continue
     // A quote or a backtick at the end closes one opened on a line before; a cut text ends with an ellipsis.
     const inner = trimEnd(read, `${MARKS_AT_END}\u2026`)
-    const value = /["'`]/.test(inner.slice(-1)) ? trimEnd(inner, '"\'`') : trimEnd(read, '\u2026')
-    if (value.length < 4) continue
+    const whole = /["'`]/.test(inner.slice(-1)) ? trimEnd(inner, '"\'`') : trimEnd(read, '\u2026')
+    if (whole.length < 4) continue
+    const bare = trimEnd(whole, SEPARATORS)
+    const value = bare.length < 4 ? whole : bare
     const end = match.index + line.length
     const cutBySpace = /^[ \t]+[^\s#]/.test(text.slice(end, end + 64))
     const start = end - read.length
@@ -634,9 +638,12 @@ function nextKeyPiece(text: string, from: number, limit: number): number {
   return -1
 }
 
-/** `gap`, the text between two lines of a key, as a pattern for the next one: other numbers and as many spaces as it takes. */
+/**
+ * `gap`, the text between two lines of a key, as a pattern for the next one: another word where one has a digit (a line
+ * number, a time, a commit) and as many spaces as it takes.
+ */
 function sameGap(gap: string): RegExp {
-  const source = gap.replace(/\d+|[ \t]+|[^\w\s]/g, (part) => (/\d/.test(part) ? '\\d{1,20}' : /\s/.test(part) ? '[ \\t]{1,64}' : `\\${part}`))
+  const source = gap.replace(/\w+|[ \t]+|[^\w\s]/g, (part) => (/^\w/.test(part) ? (/\d/.test(part) ? '\\w{1,64}' : part) : /\s/.test(part) ? '[ \\t]{1,64}' : `\\${part}`))
   return new RegExp(source, 'y')
 }
 
@@ -791,8 +798,8 @@ const DETECTORS: readonly Detector[] = [
   byPattern('HEX', /(?<![0-9A-Za-z])[0-9a-f]{20,}(?![0-9A-Za-z])/dgi, 0, (value) => /[a-f]/i.test(value) && hasDigit(value)),
 ]
 
-/** Detectors of Secrets whose finds are joined with those of DETECTORS they overlap: they only widen or add to them (findValues). */
-const JOINED_DETECTORS: readonly Detector[] = [
+/** Detectors of Secrets that only add to the finds of the others: what they read past one is a find of its own (findValues). */
+const ADDING_DETECTORS: readonly Detector[] = [
   { type: 'SECRET', find: findLineAssignments },
   { type: 'SECRET', find: findDeclarations },
   { type: 'SECRET', find: findDefines },
@@ -846,6 +853,24 @@ function joinFinds(found: readonly Found[], more: readonly Found[]): Found[] {
   return joined
 }
 
+/** What stands after a value, not a piece of one: `;`, `.`, `)/`. */
+const MARKS_ONLY = /^[,;&|)}\]>/.:!\u2026]*$/
+
+/** The parts of `more` that no flag of `taken` covers, each a find; their flags are set. */
+function untakenParts(text: string, taken: Uint8Array, more: readonly Found[]): Found[] {
+  const parts: Found[] = []
+  for (const { start, end, type } of more) {
+    for (let at = start; at < end; at++) {
+      const from = at
+      while (at < end && taken[at] === 0) at++
+      if (MARKS_ONLY.test(text.slice(from, at))) continue
+      parts.push({ start: from, end: at, type })
+      taken.fill(1, from, at)
+    }
+  }
+  return parts
+}
+
 /** The Project's own words, each as a whole word in any case; spaces inside an entry match any spaces. */
 function findWords(text: string, words: readonly string[]): Found[] {
   const found: Found[] = []
@@ -863,8 +888,9 @@ function findWords(text: string, words: readonly string[]): Found[] {
 /**
  * The values of the enabled categories in `text`, in text order, none overlapping another. Of two finds that
  * overlap, a dump column's value (dumps.ts) wins, then the one of the earlier detector, then the longer one. A
- * placeholder ‹TYPE_N› is never part of a find. A find of command-forms.ts or of JOINED_DETECTORS is joined with those it
- * overlaps, so `A_TOKEN=1234;CARD=4111 1111 …` hides the whole card number.
+ * placeholder ‹TYPE_N› is never part of a find. A find of command-forms.ts is joined with those it overlaps. One of
+ * ADDING_DETECTORS leaves them as they are and takes the rest of its value: `DB_PASSWORD=ab12)cd` is `ab12` and `)cd`. The
+ * table then has `ab12` alone too, and HistoryMasker finds it in a later text.
  */
 export function findValues(text: string, categories: ReadonlySet<MaskingCategory>, ownWords: readonly string[]): Found[] {
   const bareEnd = bareEnds(text)
@@ -883,13 +909,16 @@ export function findValues(text: string, categories: ReadonlySet<MaskingCategory
   // every kept find, quadratic on a text of thousands of finds.
   const taken = new Uint8Array(text.length)
   for (const match of text.matchAll(PLACEHOLDER)) taken.fill(1, match.index, match.index + match[0].length)
-  const joined = categories.has('secrets') ? [...findCommandForms(text, bareEnd), ...JOINED_DETECTORS.flatMap((detector) => detector.find(text, bareEnd))] : []
-  const forms = joined.filter(({ start, end }) => !taken.subarray(start, end).includes(1))
+  const forms = categories.has('secrets') ? findCommandForms(text, bareEnd).filter(({ start, end }) => !taken.subarray(start, end).includes(1)) : []
   const found: Found[] = []
   for (const { start, end, type } of candidates) {
     if (taken.subarray(start, end).includes(1)) continue
     taken.fill(1, start, end)
     found.push({ start, end, type })
   }
-  return joinFinds(found, forms)
+  const joined = joinFinds(found, forms)
+  if (!categories.has('secrets')) return joined
+  for (const { start, end } of joined) taken.fill(1, start, end)
+  const more = ADDING_DETECTORS.flatMap((detector) => detector.find(text, bareEnd))
+  return [...joined, ...untakenParts(text, taken, more)].sort((a, b) => a.start - b.start)
 }

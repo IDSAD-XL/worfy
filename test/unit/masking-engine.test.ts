@@ -260,29 +260,54 @@ describe('A line NAME=value of an .env file', () => {
   const secrets = { level: 'secrets' } as const
   // Made up, and put together here.
   const [A, B] = [['Tr0u', 'Kq'].join(''), ['N9w', 'Xe2'].join('')]
-  const hidden = (text: string): string[] => maskText(text, secrets, new PlaceholderTable()).found.map((found) => found.value)
+  const PLACE = '\u2039PASSWORD_1\u203a'
+  /** The hidden pieces of `text`: a value may be two finds that touch, its first part and the rest from the mark on. */
+  const hidden = (text: string): string[] => {
+    const pieces: string[] = []
+    let last = -1
+    for (const { start, end, value } of maskText(text, secrets, new PlaceholderTable()).found) {
+      if (start === last) pieces.push(`${pieces.pop()}${value}`)
+      else pieces.push(value)
+      last = end
+    }
+    return pieces
+  }
 
   describe.each([')', '&', ',', ';', '|', '}'])('with %s in the value', (mark) => {
     it.each([
       ['at its start', `${mark}${A}${B}`],
       ['among its first characters', `T0${mark}${A}${B}`],
       ['in the middle', `${A}${mark}${B}`],
-      ['at its end', `${A}${B}${mark}`],
       ['twice', `${mark}${A}${mark}${mark}${B}`],
     ])('hides the value whole with the mark %s', (_where, value) => {
       for (const name of ['DB_PASSWORD', 'export DB_PASSWORD', '  DB_PASSWORD', '+DB_PASSWORD', '-DB_PASSWORD', '      - DB_PASSWORD', '#DB_PASSWORD', 'spring.datasource.password']) {
         const text = (shown: string): string => `DB_HOST=db\n${name}=${shown}\nDB_USER=app\n`
         expect(hidden(text(value))).toEqual([value])
-        expect(mask(text(value), secrets)).toBe(text('\u2039PASSWORD_1\u203a'))
+        expect([text(PLACE), text(`${PLACE}\u2039PASSWORD_2\u203a`)]).toContain(mask(text(value), secrets))
         expect(hidden(text(value).replaceAll('\n', '\r\n'))).toEqual([value])
       }
       expect(hidden(`DB_PASSWORD=${value} # the old one`)).toEqual([value])
       expect(hidden(`DB_PASSWORD=${value} ./run`)).toEqual([value])
     })
+
+    it('hides the value before the mark at its end, and the mark stays', () => {
+      for (const value of [`${A}${B}`, `T0${mark}${A}`, `${mark}${A}${mark}${B}`]) {
+        for (const after of [mark, mark + mark, `${mark}\u2026`]) {
+          for (const rest of ['', '\nA=1', '\r\nA=1', ' # old', ' ./run']) {
+            const shown = mask(`DB_PASSWORD=${value}${after}${rest}`, secrets)
+            expect(hidden(`DB_PASSWORD=${value}${after}${rest}`)).toEqual([value])
+            expect(shown.endsWith(`\u203a${after}${rest}`)).toBe(true)
+          }
+        }
+      }
+      // Too short without its marks to be known as a value: hidden with them.
+      expect(hidden(`DB_PASSWORD=${mark}x7${mark}`)).toEqual([`${mark}x7${mark}`])
+    })
   })
 
   it('hides a quote or a bracket inside the value too, and not a quote or an ellipsis after it', () => {
-    for (const value of [`${A}'${B}`, `${A}"${B})`, `${A}\`${B}`, `${A}(${B}`, `{${A}${B}`, `$ecr3t)${B}`, `${A}.${B};x9`, `${A}.${B};run`, `${A}${B}>/`]) expect(hidden(`DB_PASSWORD=${value}\nA=1`)).toEqual([value])
+    for (const value of [`${A}'${B}`, `${A}"${B})x`, `${A}\`${B}`, `${A}(${B}`, `{${A}${B}`, `$ecr3t)${B}`, `${A}.${B};x9`, `${A}.${B};run`, `${A}${B}>/x`]) expect(hidden(`DB_PASSWORD=${value}\nA=1`)).toEqual([value])
+    expect(hidden(`DB_PASSWORD=${A}"${B})\nA=1`)).toEqual([`${A}"${B}`])
     // A comment after it is no second argument of a call.
     expect(hidden(`DB_PASSWORD=${A}(${B} # the old one`)).toEqual([`${A}(${B}`])
     expect(hidden(`"A=1\nDB_PASSWORD=${A}${B}",`)).toEqual([`${A}${B}`])
@@ -291,23 +316,24 @@ describe('A line NAME=value of an .env file', () => {
   })
 
   it('hides A=1;B=2 whole where the first name is a secret one', () => {
-    expect(mask(`API_TOKEN=${A};DB_HOST=db`, secrets)).toBe('API_TOKEN=\u2039TOKEN_1\u203a')
-    // After a placeholder of an earlier message the next value is still found.
-    expect(mask(`API_TOKEN=\u2039TOKEN_1\u203a;DB_PASSWORD=${A}${B}`, secrets)).toBe('API_TOKEN=\u2039TOKEN_1\u203a;DB_PASSWORD=\u2039PASSWORD_1\u203a')
+    expect(hidden(`API_TOKEN=${A}1;DB_HOST=db`)).toEqual([`${A}1;DB_HOST=db`])
+    // The same after a placeholder that stands for the first value already, and a mark after one is no value.
+    expect(mask('API_TOKEN=\u2039TOKEN_1\u203a;DB_HOST=db', secrets)).toBe('API_TOKEN=\u2039TOKEN_1\u203a\u2039TOKEN_2\u203a')
+    for (const after of [';', '.', '),', '>/', '!']) expect(mask(`API_TOKEN=\u2039TOKEN_1\u203a${after}`, secrets)).toBe(`API_TOKEN=\u2039TOKEN_1\u203a${after}`)
   })
 
-  it('joins a value with one it overlaps, so nothing of the later one stays', () => {
+  it('hides a value it overlaps too, so nothing of the later one stays', () => {
     const everything = { level: 'allPersonal', ownWords: ['Northwind Traders'] } as const
     for (const next of ['CARD=4111 1111 1111 1111', 'IBAN=DE89 3704 0044 0532 0130 00', 'PHONE=+1 202 555 0143', 'NAME=Northwind Traders']) {
-      for (const mark of [';', ')', ',']) expect(mask(`A_TOKEN=${A}1${mark}${next}\nB=2`, everything)).toMatch(/^A_TOKEN=\u2039TOKEN_1\u203a\nB=2$/)
-      expect(mask(`x --client-secret ${A}1;${next}\nB=2`, everything)).toBe('x --client-secret \u2039SECRET_1\u203a\nB=2')
+      for (const mark of [';', ')', ',']) expect(mask(`A_TOKEN=${A}1${mark}${next}\nB=2`, everything)).toMatch(/^A_TOKEN=\u2039TOKEN_1\u203a\u2039TOKEN_2\u203a\u2039[A-Z]+_1\u203a\nB=2$/)
+      expect(mask(`x --client-secret ${A}1;${next}\nB=2`, everything)).toMatch(/^x --client-secret \u2039SECRET_1\u203a\u2039[A-Z]+_1\u203a\nB=2$/)
     }
-    expect(mask(`A_TOKEN=${A}1)B_PASSWORD="two ${B}"`, secrets)).toBe('A_TOKEN=\u2039TOKEN_1\u203a"')
+    expect(mask(`A_TOKEN=${A}1)B_PASSWORD="two ${B}"`, secrets)).toBe('A_TOKEN=\u2039TOKEN_1\u203a\u2039TOKEN_2\u203a\u2039PASSWORD_1\u203a"')
   })
 
   it('reads a name with a dot as one of a .properties file, also with letters before the mark', () => {
     for (const value of [`hunter)${B}`, `hunter,${B}`, `Tr0u(${B}`, `[${A}${B}`]) expect(hidden(`spring.datasource.password=${value}`)).toEqual([value])
-    for (const text of ['this.password=value;', 'this.token=make(x1);', 'this.token=config.token1;']) expect(mask(text, secrets)).toBe(text)
+    for (const text of ['this.password=value;', 'this.token=make(x1);', 'this.token=config.token1;', 'this.token=parse(x1).token;', 'state.token={id:1}', 'self.token=resp.json()["access"]']) expect(mask(text, secrets)).toBe(text)
   })
 
   it('ends a value at its mark as before where the line starts with something else, and in a form body', () => {
@@ -398,6 +424,8 @@ describe('A private key', () => {
     ['nl', (line, at) => `     ${at + 1}. ${line}`],
     ['nl with spaces', (line, at) => `${String(at + 8).padStart(6)}  ${line}`],
     ['container logs', (line) => `web-1  | ${line}`],
+    ['git blame', (line, at) => `${['3fa9c1d2', 'b07e55aa', '91cc0de4', '4d5e6f70'][at]} (Anna 2026-12-2${at} 01:02:03 +0200 ${at + 9}) ${line}`],
+    ['a log with a request id', (line, at) => `[req ${['3fa9c1', 'b07e55', 'c1d2e3', 'f00d42'][at]}] ${line}`],
     ['a log with the time', (line, at) => `2026-12-25T01:02:0${at}Z ${line}`],
     ['comments', (line) => `# ${line}`],
     ['comments of code', (line) => `// ${line}`],
@@ -453,6 +481,7 @@ describe('A private key', () => {
       expect(mask(near + rest, secrets)).toBe(near + rest)
     }
     // Close to it the text between them is hidden too, and what stands after is not.
+    expect(mask(`${near}${'. '.repeat(225)}${LINE} is no key`, secrets)).toBe(`expected ${HIDDEN} is no key`)
     expect(mask(`${near}: ${LINE} is no key`, secrets)).toBe(`expected ${HIDDEN} is no key`)
   })
 

@@ -41,13 +41,17 @@ the mark stays in the text, and the table holds the password alone. A mark in th
 inline code is a part of the password, and so is one at the end when the password has a `{` or `<` of its own.
 
 **A line `NAME=value`.** Where a secret name starts a line, as in an `.env` file, with no space around `=`, the value
-goes up to a space or the end of the line, so `)`, `&`, `,`, `;`, `|` and `}` are a part of it at its start, in the
-middle and at its end, and so are `>` and `/` at its end. `export`, spaces and the mark of a diff, a list, a comment or a
-quotation may stand before the name. A quote, a backtick or `…` at the end stays in the text. `A_TOKEN=1234;B=2` is hidden whole, and so is a value that
-starts inside it and goes on after a space, such as `A_TOKEN=1234;CARD=4111 1111 …`. For a name in lower case, as in a
-form body, `password=…&user=bob` ends before `&user=`; and as such a line may be code, the value is not hidden when it has
-letters only before the first mark (`password=value,other)`) or a bracket that opens. A name with a dot, as in a
-`.properties` file, has the first of these two rules only. References and code stay: `TOKEN=$X;export TOKEN`,
+goes up to a space or the end of the line, so `)`, `&`, `,`, `;`, `|` and `}` are a part of it at its start and in the
+middle. At its end they stay in the text, as `]`, a quote, a backtick and `…` do: `X;` and `X` get one placeholder, and a
+password that really ends with such a mark shows the mark. `export`, spaces and the mark of a diff, a list, a comment or a
+quotation may stand before the name. A value with a mark in the middle is two values of the table, each with its own
+placeholder: the part before the first mark, when it has 4 characters or more, and the rest from the mark on. So the
+history a Linked machine reads hides the first part alone too: after `DB_PASSWORD=X;./run` it hides `login with X`.
+`A_TOKEN=1234;B=2` is hidden whole in the same way, and so is a value that starts inside it and goes on after a space,
+such as `A_TOKEN=1234;CARD=4111 1111 …`. For a name in lower case, as in a form body, `password=…&user=bob` ends before
+`&user=`; and as such a line may be code, the value is not hidden when it has letters only before the first mark
+(`password=value,other)`) or a bracket that opens. A name with a dot, as in a `.properties` file, has the first of these
+two rules only, unless it starts with `this.` or `self.`. References and code stay: `TOKEN=$X;export TOKEN`,
 `API_KEY=os.environ["API_KEY"]`. Anywhere else a value without quotes after a name ends at the first of those marks.
 
 **A private key.** A block with its end line is hidden whole. Without one, as in a cut paste, the header is hidden with
