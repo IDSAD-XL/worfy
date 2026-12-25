@@ -92,13 +92,13 @@ edits?» на месте кнопок, как [Edit profile](projects.md): «Dis
 | У Project-а нет git-репозитория, и его Profile ни одного не называет (только Accept) | «Schedules need a git repository: each run works in its own worktree.» |
 | Папка Project-а — git-репозиторий без commit-а (только Accept) | «This repository has no commit yet: a run needs one to start from.» |
 | Папка Project-а лежит внутри другого git-репозитория, и его Profile ни одного не называет (только Accept) | «This folder is inside another git repository: add that repository's own folder as the project.» |
-| Репозитория, который называет его Profile, нет, или run в нём работать не может (только Accept) | Тот, которого не хватает, по его месту: «A run cannot work in this project: apps/web is not the top of a git repository.» Profile, который не удалось прочитать, назван в той же строке. worfy смотрит снова, когда его окно получает фокус |
+| Репозитория, который называет его Profile, нет, или run в нём работать не может (только Accept) | Строка называет этот репозиторий по его пути в Project-е: «A run cannot work in this project: apps/web is not the top of a git repository.» Profile, который не удалось прочитать, назван в той же строке. worfy смотрит снова, когда его окно получает фокус |
 | worfy дольше 0,3 с ещё смотрит, где работал бы run этого Project-а (только Accept) | «Reading the repositories of the project…» |
 | Project-а больше нет в списке worfy (только Accept) | «Choose a project of this machine for this schedule.» |
 | Поле пустое | «Fill in Name, Model and Prompt.», с именами пустых полей |
 | Правилу отказано | Текст правила, тот же, что под полем |
 | Порог не от 1 до 100 % | «A threshold is a share from 1 to 100 %.» |
-| Все даты правила в прошлом | «This rule has no dates after now: choose a later date.» Save она держит, только когда поменялось правило, поэтому Schedule в состоянии Finished по-прежнему можно переименовать |
+| Все даты правила в прошлом | «This rule has no dates after now: choose a later date.» Save из-за неё неактивен, только когда поменялось правило, поэтому Schedule в состоянии Finished по-прежнему можно переименовать |
 
 #### В чате Assistant-а
 
@@ -142,7 +142,7 @@ Vendor отказывает, держит run при любом пороге; н
 того, что Limits перешли порог, пока он шёл. Окно короче суток стоит под порогом 5-часового окна, окно от суток и длиннее —
 под недельным: у Claude это 5-часовое и 7-дневное окна, у Codex — его primary и secondary по их длине. Недельное окно
 одной модели Claude не стоит ни под одним. Окна берутся у того аккаунта Vendor-а, который называет Project Schedule-а
-([Projects](projects.md)): Project на «Work» держит только окно Work. Предела на одновременные run-ы разных Schedule-ов нет.
+([Projects](projects.md)): run-ы Project-а на «Work» может задержать только окно Work. Предела на одновременные run-ы разных Schedule-ов нет.
 
 #### История
 
@@ -201,7 +201,7 @@ Schedule-ы и их история — собственное состояние
 | Хранилище, отпечаток, состояние, 20 Active | `src/main/schedules/store.ts` |
 | Порог Limits перед run-ом | `src/main/schedules/limits.ts` поверх `src/main/agent/limits-gate.ts`; поле `scheduleLimits` в `src/shared/settings/app-settings.ts` |
 | Можно ли принять Schedule и почему нет: одна проверка для редактора, карточек и tool-ов Assistant-а | `src/shared/schedules/acceptance.ts` |
-| Где работал бы run Project-а или почему нигде: то же, что run смотрит на старте | `schedulePlace` в `src/main/schedules/repositories.ts` |
+| Где работал бы run Project-а или почему нигде: та же проверка, которую run делает на старте | `schedulePlace` в `src/main/schedules/repositories.ts` |
 | Каналы: list, history, pause, create, update, accept, resume, delete, run now, remove worktree, next runs, place | `src/shared/ipc/schedules.ts`, `src/main/ipc/schedules.ts` |
 | Вид, карточка, история и её диалог Remove worktree, слова | `src/renderer/schedules/SchedulesView.tsx`, `src/renderer/schedules/ScheduleCard.tsx`, `src/renderer/schedules/ScheduleHistory.tsx`, `src/renderer/schedules/words.ts` |
 | Редактор и его форма | `src/renderer/schedules/ScheduleEditor.tsx`, `src/renderer/schedules/schedule-form.ts` |
@@ -261,7 +261,7 @@ hooks](skills-agents-and-hooks.md)). Без Harness-а run на Codex не де�
 
 - комментарий, ревью, merge, правка или закрытие pull request-а, issue, release: любая команда `gh`, про которую worfy не
   знает, что она только читает, в том числе alias или расширение;
-- `gh api` с пишущим методом или с телом и вызов GraphQL, который не явно query, в том числе query, к которому shell
+- `gh api` с пишущим методом или с телом и вызов GraphQL, по которому не ясно, что это query, в том числе query, к которому shell
   дописывает текст переменной (`'query { … }'$MORE`); переменная как значение внутри query допустима;
 - `curl`, `wget` и веб-команды PowerShell, когда они пишут в github.com.
 
@@ -314,19 +314,19 @@ Worktree остаётся, следующая дата свободна сраз
 **После run-а.** Needs you отдаёт Session человеку как есть, в её worktree, с её background task-ами и очередью: её
 approval policy закрывается, режим разрешений — тот, что у её Node, и дальше это обычная Session, а не scheduled
 run. Любой другой конец закрывает процесс Session; её Node остаётся. Worktree без правок, без новых или игнорируемых
-файлов и без коммитов сверх базы удаляется вместе с веткой. Любой другой worktree остаётся, и строка истории говорит
+файлов и без commit-ов сверх базы удаляется вместе с веткой. Любой другой worktree остаётся, и строка истории говорит
 «worktree kept»; остаётся и тот, где commit сделан на detached HEAD, который не держит ни ветка, ни tag. Ветку с
-коммитами worfy не удаляет никогда, даже когда её строка уходит за 50.
+commit-ами worfy не удаляет никогда, даже когда её строка уходит за 50.
 
 **Remove worktree** в такой строке сначала спрашивает: «Remove the worktree <папка>? Its uncommitted changes are lost; the
 branch <ветка> stays if it has commits.» с кнопками Cancel и Remove. Remove удаляет папку вместе с незакоммиченными
 правками (`git worktree remove --force`, который забывает этот один worktree и тогда, когда папки уже нет) и удаляет
-ветку, только пока она указывает на базу run-а; ветка с коммитами остаётся, и её имя остаётся в строке. Остаётся и
-ветка, которую git числит за worktree по другому пути, перенесённым через `git worktree move`. Remove получает
+ветку, только пока она указывает на базу run-а; ветка с commit-ами остаётся, и её имя остаётся в строке. Остаётся и
+ветка, которую git числит за worktree по другому пути, если тот перенесли через `git worktree move`. Remove получает
 отказ, и отказ остаётся в диалоге, для run-а, который ещё идёт, для worktree, в котором ещё работает живая Session
 (Needs you отдал её человеку), для папки вне `<Project>/.claude/worktrees/schedule-…` или ветки вне `schedule/`, и для
-worktree, чей HEAD не держит ни одна ветка (detached HEAD с коммитами или rebase, остановленный на полпути): сначала
-положите эти коммиты на ветку. Диалог run-а [над несколькими репозиториями](#project-над-несколькими-репозиториями)
+worktree, чей HEAD не держит ни одна ветка (detached HEAD с commit-ами или rebase, остановленный на полпути): сначала
+положите эти commit-ы на ветку. Диалог run-а [над несколькими репозиториями](#project-над-несколькими-репозиториями)
 называет всё, что удалится. Кнопка есть только в окне этой Machine: канал `local`.
 
 #### Project над несколькими репозиториями
@@ -345,7 +345,7 @@ worktree, чей HEAD не держит ни одна ветка (detached HEAD 
   пауза Schedule; Profile, который не удалось прочитать, в том числе когда нет самого script-а, — Error.
 - **Корни** — worktree-ы, папка временных файлов и scratchpad; простая папка над worktree-ами корнем не является. Push
   оценивается по репозиторию, из которого он уходит: в его основную ветку — отказ, в любую другую — ждёт владельца.
-- **Инструкции Project-а.** Claude Code читает `CLAUDE.md` папки Project-а из папок выше. Codex выше папки без git не
+- **Инструкции Project-а.** Claude Code ищет `CLAUDE.md` и в папках выше своей и так находит файл папки Project-а. Codex выше папки без git не
   смотрит, поэтому run на Codex получает копию `AGENTS.override.md` и `AGENTS.md` Project-а (`CLAUDE.md`, если `AGENTS.md`
   нет). То, что Claude Code привязывает к самой папке Project-а, до run-а не доходит: её `.claude/settings.json`, Claude
   memory Project-а и server-ы, добавленные там через `claude mcp add`.

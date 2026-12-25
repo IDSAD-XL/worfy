@@ -14,9 +14,9 @@ Project-а. Пока worfy читает, он ничего не пишет в р
 
 Предмет чтения — Ticket или pull request ([A pull request](#a-pull-request)). В каждом репозитории Project-а Changes
 читает worktree Ticket-а: тот worktree, ветка которого называет Ticket (`<epic>/<NN>` или ветка из его строки
-`Branch:`). Это может быть и сам checkout, когда ветка Ticket-а выбрана там (`parallel: single`). Когда выбраны ветки
+`Branch:`). Это может быть и сам checkout, когда ветка Ticket-а checked out там (`parallel: single`). Когда checked out ветки
 обоих видов, читается ветка из строки `Branch:`. Без worktree Changes читает ветку Ticket-а: локальную ветку, которая
-называет Ticket и нигде не выбрана. Worktree, папка которого удалена вручную, считается отсутствующим, хотя git
+называет Ticket и нигде не checked out. Worktree, папка которого удалена вручную, считается отсутствующим, хотя git
 перечисляет его до `git worktree prune`: читается его ветка, с commit-ами. Папка, которую нельзя прочитать, остаётся
 worktree Ticket-а, и ответ несёт ошибку. Checkout, git-папка которого лежит в другом месте (submodule,
 `git init --separate-git-dir`), читается как любой другой. Project над несколькими репозиториями даёт по ответу на
@@ -24,7 +24,7 @@ worktree Ticket-а, и ответ несёт ошибку. Checkout, git-пап�
 ветки, в ответ не попадает, как и папка вне git.
 
 Пока git остановился посреди rebase, на конфликте или на шаге, на котором останавливается interactive rebase, в worktree
-не выбрана никакая ветка (его `HEAD` detached), а ветка всё ещё указывает на commit-ы до rebase. Changes всё равно
+не checked out ни одна ветка (его `HEAD` detached), а ветка всё ещё указывает на commit-ы до rebase. Changes всё равно
 читает этот worktree, под именем ветки, которую rebase вернёт, вместе с Uncommitted и конфликтами, которые сейчас
 разрешают. Head, который он называет, — это `HEAD`, до которого дошёл rebase, а база — merge-base с этим `HEAD`: уже
 перенесённые commit-ы показаны, а те, что ещё предстоит перенести, не показаны, пока rebase не продолжится. Worktree с
@@ -58,7 +58,7 @@ to read», только когда git ответил в каждом репоз
 | Commit | Один commit Ticket-а из списка commit-ов после merge-base (от новых к старым, не больше 500); merge commit — против его первого родителя | у любого Ticket-а |
 | Compare against | All changes, где вместо базы любая локальная или удалённая ветка | у любого Ticket-а |
 
-У ветки, которая нигде не выбрана, нет рабочего дерева, поэтому нет scope-а Uncommitted, а её All changes — это её
+У ветки, которая нигде не checked out, нет рабочего дерева, поэтому нет scope-а Uncommitted, а её All changes — это её
 commit-ы. Какие scope-ы есть у репозитория, входит в его ответ.
 
 #### Files and limits
