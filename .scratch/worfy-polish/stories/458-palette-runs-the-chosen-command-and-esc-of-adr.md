@@ -10,13 +10,14 @@ Kind: pr · Epic: worfy-polish · Ticket: 458 · PR: - · Language: ru
 
 ## 2. Выделена команда, а не строка
 
-Code: `src/renderer/palette/CommandPalette.tsx:490-495` · key lines: 490, 491, 493, 495
+Code: `src/renderer/palette/CommandPalette.tsx:490-496` · key lines: 490, 491, 494, 496
 
 ```tsx
-  const select = (index: number) => setPicked({ key: keys[index]!, title: rows[index]!.title })
+  const select = (index: number) => setPicked({ key: keys[index]!, id: rows[index]!.id, title: rows[index]!.title })
   if (picked === null && rows.length > 0) select(0)
-  // -1 when no row is selected: the command selected before has left the list.
-  const current = picked === null ? -1 : keys.indexOf(picked.key)
+  // -1 when no row is selected: the command selected before has left the list. Of two rows of one id the
+  // one that stays takes the plain id as its key, so the selection looks for that one too.
+  const current = picked === null ? -1 : keys.indexOf(keys.includes(picked.key) ? picked.key : picked.id)
   // Not while a command picked here runs: a row may go because of it ("Ship ticket" takes the Ticket).
   const gone = picked !== null && current === -1 && !running && problem === null ? picked : null
 ```
@@ -29,7 +30,7 @@ Code: `src/renderer/palette/CommandPalette.tsx:490-495` · key lines: 490, 491, 
 
 ## 3. Щелчок по строке, которая сдвинулась
 
-Code: `src/renderer/palette/CommandPalette.tsx:538-545` · key lines: 541, 543, 544
+Code: `src/renderer/palette/CommandPalette.tsx:539-546` · key lines: 542, 544, 545
 
 ```tsx
   const onListClick = (event: ReactMouseEvent<HTMLUListElement>) => {
@@ -50,7 +51,7 @@ Code: `src/renderer/palette/CommandPalette.tsx:538-545` · key lines: 541, 543, 
 
 ## 4. Ответ команды после закрытия палитры
 
-Code: `src/renderer/palette/CommandPalette.tsx:518-526` · key lines: 519, 522, 523, 524
+Code: `src/renderer/palette/CommandPalette.tsx:519-527` · key lines: 520, 523, 524, 525
 
 ```tsx
       const ended = (failure: string | undefined) => {
@@ -72,7 +73,7 @@ Code: `src/renderer/palette/CommandPalette.tsx:518-526` · key lines: 519, 522, 
 
 ## 5. Старый успех не закрывает новую палитру
 
-Code: `src/renderer/palette/CommandPalette.tsx:692-692` · key lines: 692
+Code: `src/renderer/palette/CommandPalette.tsx:693-693` · key lines: 693
 
 ```tsx
   const close = useCallback(() => setOpening((shown) => (shown === opening ? null : shown)), [opening])
@@ -110,19 +111,19 @@ export function escapeBelongsToPopup(field: Element): boolean {
 
 - `node scripts/vitest-electron.mjs --repeats 9` на четырёх изменённых файлах test-ов — exit 0. Без исправления в них было 11 красных test-ов.
 - Test-ы палитры, ADR, поля ввода, sidebar, kit и focus mode — exit 0; `pnpm typecheck` и eslint изменённых файлов — exit 0.
-- 21 mutant, все красные.
+- 24 mutant-а, все красные.
 - Снимки строки «Running…», строки о пропавшей команде и toast-а в обеих темах просмотрены. По ним снята подсветка hover в палитре: после сдвига списка она выглядела вторым выделением.
 
 ## Проверить себя
 
 ### 1. Почему закрытие палитры сверяет номер открытия, а не то, что содержимое ещё на странице?
 Ответ: «Switch to project» меняет Project до ответа, и содержимое пересоздаётся. Проверка по странице оставила бы палитру открытой.
-Строки: `src/renderer/palette/CommandPalette.tsx:692-692`
+Строки: `src/renderer/palette/CommandPalette.tsx:693-693`
 
 ### 2. Почему строка о пропавшей команде не появляется, пока идёт команда из этой же палитры?
 Ответ: строка могла исчезнуть как раз из-за этой команды: «Ship ticket» занимает Ticket.
-Строки: `src/renderer/palette/CommandPalette.tsx:490-495`
+Строки: `src/renderer/palette/CommandPalette.tsx:490-496`
 
 ### 3. Что будет с отказом, если палитру закрыли и открыли снова до ответа?
 Ответ: он придёт toast-ом. Палитра, из которой запускали, уже снята со страницы, а новая его не показывает.
-Строки: `src/renderer/palette/CommandPalette.tsx:518-526`
+Строки: `src/renderer/palette/CommandPalette.tsx:519-527`

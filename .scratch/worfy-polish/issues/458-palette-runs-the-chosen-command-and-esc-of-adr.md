@@ -20,6 +20,7 @@ Source: глубокий review рамки приложения, 2026-12-25 (п�
 
 - [x] Test-ы на каждый пункт, красные без исправления: для 1 `rerender` с новой командой выше выделенной и без выделенной; для 2 работающая Session, focus в поле, Esc дважды; для 3 команда с незавершённым promise, Esc, снова ⌘K, затем отказ и отдельно успех.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/palette-choice.test.tsx test/unit/palette-groups.test.tsx test/unit/composer-popovers.test.tsx test/unit/open-layers.test.tsx` exit 0 · mac - · 1388caa3914359398fe8b5cd634d1d7faad0af46
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/palette-choice.test.tsx test/unit/palette-groups.test.tsx test/unit/composer-popovers.test.tsx test/unit/open-layers.test.tsx` exit 0 · mac - · 5fde8184b6b1b00fa4eb87876cb403605884eb47
 - [x] Прежние test-ы палитры, ADR и поля ввода зелёные, mutant-ы красные. `docs/features/app-shell.md` говорит то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/palette test/unit/composer-popovers.test.tsx test/unit/open-layers.test.tsx test/unit/adr-section.test.tsx test/unit/sidebar test/unit/kit- test/unit/focus` exit 0 · mac - · 1388caa3914359398fe8b5cd634d1d7faad0af46
 - [ ] CI PR-а зелёный.
@@ -27,7 +28,7 @@ Source: глубокий review рамки приложения, 2026-12-25 (п�
 ## Где в коде
 
 - `src/renderer/palette/CommandPalette.tsx`, `src/renderer/shell/sidebar/AdrSection.tsx`, `src/renderer/theme/open-layers.ts`
-- `src/renderer/palette/running.ts` (новый), `src/renderer/palette/palette.css`
+- `src/renderer/palette/running.ts` (новый), `src/renderer/palette/palette.css`, `src/renderer/palette/commands.ts`
 - `test/unit/palette-choice.test.tsx` (новый), `composer-popovers.test.tsx`, `open-layers.test.tsx`, `palette-groups.test.tsx`
 
 ## Итог
@@ -47,8 +48,10 @@ Source: глубокий review рамки приложения, 2026-12-25 (п�
   под окнами, и для `Dialog` это была бы неправда. У неё своя метка `data-window-escape`, её читает только поле ввода.
 - Остальные обработчики Esc просмотрены: другой панели, которая закрывается по Esc из поля чата и при этом прерывает агента, нет. Popover и карточка комментария к цитате пропускают Esc
   к полю намеренно (`data-kit-pass-escape`).
-- Ключ идущей команды — Project и id: «New session» двух Project-ов — две команды.
+- Известный предел: выделение, поставленное само при открытии или после набора, закреплено. Лучшее совпадение, которое пришло в список позже, его не перехватывает. Так решено.
+- Ключ идущей команды — Project и id: «New session» двух Project-ов — две команды. «Update worfy», «Restart now» и «Reconnect machine…» от Project-а не зависят и помечены в `commands.ts`
+  (`anyProject`): после смены Project второй раз не запускаются.
 - Один pull request двух Ticket-ов даёт две строки «Fix checks» с одним id. Чтобы ↑ и ↓ проходили обе, ключ строки — id с номером повтора.
 - Подсветка hover в палитре снята: указатель и так выделяет строку, по которой движется, а после сдвига списка hover оставался вторым выделением на чужой строке.
 - Щелчок со сдвигом списка проверен и настоящей мышью в chromium: нажата `06`, при отпускании под указателем `05`, запущена `06`.
-- 21 mutant, все красные. e2e с палитрой прочитаны, менять нечего; локально e2e не запускались.
+- 24 mutant-а, все красные. e2e с палитрой прочитаны, менять нечего; локально e2e не запускались.
