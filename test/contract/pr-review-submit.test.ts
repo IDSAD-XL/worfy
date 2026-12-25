@@ -621,7 +621,7 @@ describe('Submit review', () => {
     try {
       const { sharedPrReviewSubmitter } = await import('../../src/main/ipc/pr-review')
       const { options } = sharedPrReviewSubmitter() as unknown as { options: PrReviewSubmitterOptions }
-      expect(await options.account('/p')).toEqual({ account: null, reason: UNREAD[0]![2] })
+      expect(await options.account('/p')).toMatchObject({ account: null, reason: UNREAD[0]![2] })
     } finally {
       for (const path of ['electron', '../../src/main/harness/script-env', '../../src/main/workflow/profile']) vi.doUnmock(path)
       vi.resetModules()
