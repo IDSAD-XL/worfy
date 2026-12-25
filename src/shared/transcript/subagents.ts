@@ -360,6 +360,8 @@ export function readWorkflowJournal(lines: readonly string[], agents: Map<string
     if (record.type !== 'started' && record.type !== 'result' && record.type !== 'failed') continue
     const agent = agents.get(record.agentId) ?? { label: null, phase: null, end: null, result: null }
     if (record.type === 'started') {
+      // One that began again after its end works again.
+      agent.end = null
       agent.label = shortOf(record.label) ?? agent.label
       agent.phase = shortOf(record.phase) ?? agent.phase
     } else if (record.type === 'result') {

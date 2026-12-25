@@ -13,7 +13,7 @@ workflow-скрипта не видели ни выход, ни старт worfy
 
 ## 2. После ожидания решает cycle, а не прежнее решение
 
-Code: `src/main/autopilot/run.ts:3891-3893` · key lines: 3891, 3893
+Code: `src/main/autopilot/run.ts:3894-3896` · key lines: 3894, 3896
 
 ```ts
     await this.applyEdits(run)
@@ -83,7 +83,7 @@ Code: `src/shared/autopilot/checkpoint.ts:224-227` · key lines: 226
 
 ## 6. Отметка «Run жив»
 
-Code: `src/main/autopilot/run.ts:4918-4924` · key lines: 4920
+Code: `src/main/autopilot/run.ts:4921-4927` · key lines: 4923
 
 ```ts
   private markAlive(run: Run): void {
@@ -188,7 +188,7 @@ export function endedInWorkflow(lines: (path: string) => Promise<string[] | null
 
 ### 2. Mac уснул в 22:00 с живым Run-ом и разрядился. Утром worfy стартует. Продолжится ли Run сам?
 Ответ: нет. Во сне таймер не срабатывает, отметка осталась до 22:00, и прошло больше часа.
-Строки: `src/main/autopilot/run.ts:4918-4924`
+Строки: `src/main/autopilot/run.ts:4921-4927`
 
 ### 3. Почему для Ticket-ов с причиной `no-progress` правило не действует?
 Ответ: они открыты, а не `claimed`. Любой следующий Run возьмёт их как ready.

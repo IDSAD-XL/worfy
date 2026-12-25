@@ -669,8 +669,8 @@ describe('the calls of the Subagents (worfy-continuity ticket 07)', () => {
     const line = (agentId: string, content: object[], role = 'assistant') => JSON.stringify({ type: role, isSidechain: true, agentId, sessionId: 'sdk-1', timestamp: '2026-11-18T10:00:00.000Z', message: { id: `m-${agentId}`, role, content } })
     const folder = paths.join(projects, 'sdk-1', 'subagents')
     const workflows = paths.join(folder, 'workflows')
-    const ended = paths.join(workflows, 'wf_7', 'agent-ended.jsonl')
-    const files:Record<string, { lines: string[]; at: number }> = {
+    const ended = ['ended', 'failed'].map((id) => paths.join(workflows, 'wf_7', `agent-${id}.jsonl`))
+    const files: Record<string, { lines: string[]; at: number }> = {
       [paths.join(folder, 'agent-a.jsonl')]: { lines: [line('a', [{ type: 'tool_use', id: 't-a', name: 'Bash', input: { command: 'gh pr merge 41 --squash' } }])], at: 2_000 },
       [paths.join(folder, 'agent-b.jsonl')]: {
         lines: [line('b', [{ type: 'tool_use', id: 't-b', name: 'Bash', input: { command: 'git push origin main' } }]), line('b', [{ type: 'tool_result', tool_use_id: 't-b', content: 'ok' }], 'user')],
@@ -680,10 +680,19 @@ describe('the calls of the Subagents (worfy-continuity ticket 07)', () => {
       [paths.join(folder, 'agent-old.jsonl')]: { lines: [line('old', [{ type: 'tool_use', id: 't-old', name: 'Bash', input: { command: 'git push origin old' } }])], at: 500 },
       // An agent of a workflow script: its file lies in the folder of its run (ADR-0035).
       [paths.join(workflows, 'wf_7', 'agent-w.jsonl')]: { lines: [line('w', [{ type: 'tool_use', id: 't-w', name: 'Bash', input: { command: 'gh pr merge 42 --squash' } }])], at: 2_000 },
-      // One its run's journal ended: its transcript is not even read (readLines below refuses it).
-      [ended]: { lines: [line('ended', [{ type: 'tool_use', id: 't-ended', name: 'Bash', input: { command: 'git push origin ended' } }])], at: 2_000 },
+      // Two their run's journal ended, with a result and as failed: their transcripts are not even read (readLines below refuses them).
+      ...Object.fromEntries(ended.map((file) => [file, { lines: [], at: 2_000 }])),
+      // The agent `w` failed and began again: it works.
       [paths.join(workflows, 'wf_7', 'journal.jsonl')]: {
-        lines: [{ type: 'started', agentId: 'w' }, { type: 'started', agentId: 'ended' }, { type: 'result', agentId: 'ended', result: 'ok' }].map((each) => JSON.stringify(each)),
+        lines: [
+          { type: 'started', agentId: 'w' },
+          { type: 'started', agentId: 'ended' },
+          { type: 'started', agentId: 'failed' },
+          { type: 'result', agentId: 'ended', result: 'ok' },
+          { type: 'failed', agentId: 'failed' },
+          { type: 'failed', agentId: 'w' },
+          { type: 'started', agentId: 'w' },
+        ].map((each) => JSON.stringify(each)),
         at: 2_000,
       },
       // A run whose journal cannot be read: the transcript decides.
@@ -697,8 +706,8 @@ describe('the calls of the Subagents (worfy-continuity ticket 07)', () => {
       ],
       transcriptPath: (_root, id) => Promise.resolve(id === 'sdk-1' ? paths.join(projects, 'sdk-1.jsonl') : null),
       since: 1_000,
-      listFiles: (dir) => Promise.resolve({ [folder]: ['agent-a.jsonl', 'agent-b.jsonl', 'agent-old.jsonl', 'notes.txt', 'workflows'], [workflows]: ['wf_7', 'wf_8', 'notes'], [paths.join(workflows, 'wf_7')]: ['agent-ended.jsonl', 'agent-w.jsonl', 'journal.jsonl'], [paths.join(workflows, 'wf_8')]: ['agent-x.jsonl'] }[dir] ?? []),
-      readLines: (file) => (file === ended ? Promise.reject(new Error('the transcript of an ended agent was read')) : Promise.resolve(files[file]?.lines ?? null)),
+      listFiles: (dir) => Promise.resolve({ [folder]: ['agent-a.jsonl', 'agent-b.jsonl', 'agent-old.jsonl', 'notes.txt', 'workflows'], [workflows]: ['wf_7', 'wf_8', 'notes'], [paths.join(workflows, 'wf_7')]: ['agent-ended.jsonl', 'agent-failed.jsonl', 'agent-w.jsonl', 'journal.jsonl'], [paths.join(workflows, 'wf_8')]: ['agent-x.jsonl'] }[dir] ?? []),
+      readLines: (file) => (ended.includes(file) ? Promise.reject(new Error('the transcript of an ended agent was read')) : Promise.resolve(files[file]?.lines ?? null)),
       modifiedAt: (file) => Promise.resolve(files[file]?.at ?? null),
     })
   }

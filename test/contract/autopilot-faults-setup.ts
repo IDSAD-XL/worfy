@@ -656,12 +656,18 @@ export function faultRun(options: FaultRunOptions = {}) {
   const failWorkflow = (message: string): void => {
     unreadable = message
   }
+  /** Called as each read of the workflow by the run begins (onWorkflowRead). */
+  let workflowRead: () => void = () => undefined
+  const onWorkflowRead = (listener: () => void): void => {
+    workflowRead = listener
+  }
   const deps: AutopilotDeps = {
     paused: () => paused,
     projectRoot: () => repo,
     selfRefusal: () => Promise.resolve(null),
     // Each read is kept in workflowReads until it settles.
     workflow: (root) => {
+      workflowRead()
       const read = unreadable === null ? workflow(root) : Promise.reject(new Error(unreadable))
       workflowReads.add(read)
       const settled = (): void => void workflowReads.delete(read)
@@ -865,6 +871,8 @@ export function faultRun(options: FaultRunOptions = {}) {
     setMarks,
     /** Every later read of the workflow by the run fails with this message. */
     failWorkflow,
+    /** Calls the listener as each later read of the workflow by the run begins. */
+    onWorkflowRead,
     /** Puts land's main-red marker in place now, in the middle of the run (`mainRed`: from its start). */
     redMain,
     watchers,

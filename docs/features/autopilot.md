@@ -275,7 +275,9 @@ When the wait is over, the run reads the workflow again before it sends anything
 have changed without it. With a Wave to send it goes on. With nothing left to send, because the last ready Ticket was
 closed meanwhile, the Epic ends as after its last Wave: the next Epic of the queue begins, and without one the run stops
 with `no-ready-wave`, `blocked-tickets` or `tickets-done`. A Stop or a Force stop clicked just then ends the run with its
-own reason. Changes of the queue that waited for the end of the Wave are made first.
+own reason. Two clicks come too late for that, and the run stops with one of those three: one while the run already ends
+because the last Epic has nothing left to send, and one while the finished Epic is written to the journal, before the next
+one begins (it does not begin). Changes of the queue that waited for the end of the Wave are made first.
 [Run planning](run-planning.md#run-mode-and-epic-forecast) describes the modes, the Start window, the budget and the Epic
 forecast.
 

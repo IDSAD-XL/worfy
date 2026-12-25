@@ -1958,7 +1958,8 @@ export class Autopilot {
    * Epic — the rule says stop, the workflow cannot be read, the last Epic is done — or `waits-owner` with the
    * owner's Tickets when the Epic it stays on waits only for the owner (ticket 21): the last of the queue, or one
    * after which no Epic begins. A last Epic without Tickets (`no-tickets`) gets its `epic-finished` too, and the run
-   * stops with `effect`. A run of one Epic asks no rule: its Epic waiting for the owner is `blocked-tickets`.
+   * stops with `effect`. A run of one Epic asks no rule: its Epic waiting for the owner is `blocked-tickets`. A Stop or
+   * a Force stop clicked during the fresh read, with more Epics to come, is the stop the run ends with.
    */
   private async moveOn(run: Run, effect: { reason: AutopilotStopReason; tickets?: number[] }): Promise<true | { reason: AutopilotStopReason; tickets?: number[] }> {
     if (run.stopRequested || run.rushed || this.quitting) return effect
@@ -1973,6 +1974,8 @@ export class Autopilot {
     if (outcome.kind === 'stop') return effect
     // The last Epic done: the run stops with its cycle's reason, as before ticket 21.
     if (last && outcome.outcome === 'done') return effect
+    // A click during that read keeps the rest of the queue from going: the run ends with the click's reason.
+    if (!last && (run.stopRequested || run.forceRequested)) return { reason: run.stopRequested ? 'user-stop' : 'user-force-stop' }
     await this.journalNarrow(run, await this.lastPrs(run))
     for (const fields of statusChanges(run, model.tickets)) await this.write(run, fields)
     run.outcomes.set(run.epic, outcome.outcome)

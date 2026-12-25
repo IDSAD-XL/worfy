@@ -173,6 +173,25 @@ describe('a Run whose last ready Ticket is closed while it waits before the Wave
     expect(waves(h)).toHaveLength(1)
   })
 
+  // With nothing left to send the run reads the workflow once more to judge the Epic, and then begins the next one.
+  it.each(['user-stop', 'user-force-stop'] as const)('a click during that read stops the queue with its own reason: %s', async (reason) => {
+    const h = run({ secondEpic: true, marks: 'done' })
+    await wave2Waits(h, [EPIC, EPIC_B])
+    h.setStatus(3, DONE)
+    await h.untilRun(1, () => statusLines(h.journal(1), '03').length === 1, 'done of 03 in the journal')
+    let reads = 0
+    h.onWorkflowRead(() => {
+      reads += 1
+      if (reads === 2) void (reason === 'user-stop' ? h.autopilot.stop(PROJECT) : h.autopilot.forceStop(PROJECT))
+    })
+    h.clock.advanceTo(OPENS_AT)
+    await h.stopped(1)
+    expect(end(h)).toMatchObject({ reason })
+    expect(h.state()).toMatchObject({ reason })
+    expect(waves(h)).toHaveLength(1)
+    expect(ofKind(h.journal(1), 'epic-started')).toEqual([])
+  })
+
   it.each(['user-stop', 'user-force-stop'] as const)('a click just as the wait ends keeps its reason when the workflow does not read then: %s', async (reason) => {
     const h = run({ marks: 'done' })
     await wave2Waits(h)
