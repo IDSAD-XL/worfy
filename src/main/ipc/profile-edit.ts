@@ -325,8 +325,10 @@ function unsavedReason({ files, showWith, offBranch }: EditsNotInMain): string {
   const what = files.length === 1 ? '1 unsaved edit of an Epic is' : `${files.length} unsaved edits of Epics are`
   const names = files.slice(0, 5).map((file) => file.path).join(', ') + (files.length > 5 ? ` and ${files.length - 5} more` : '')
   const gone = files.filter((file) => file.gone).length
+  const lossy = files.filter((file) => file.notUtf8 === true).length
   const save = `Save ${it} there and wait for the merge, or Undo ${it}`
-  const act = gone === files.length ? 'Press Discard edit there' : gone > 0 ? `${save} (Discard edit where main no longer has the file)` : save
+  const where = [...(gone > 0 ? ['main no longer has the file'] : []), ...(lossy > 0 ? [`${gone > 0 ? 'it' : 'the file'} is not UTF-8 text`] : [])].join(' or ')
+  const act = gone + lossy === files.length ? 'Press Discard edit there' : where !== '' ? `${save} (Discard edit where ${where})` : save
   const see = showWith === null ? 'The Epic overview shows' : `Run ${showWith} in the repository: the Epic overview then shows`
   const back = offBranch ? 'check your branch out again and ' : ''
   return `${what} not in the main branch, and Silent mode does not show ${it}: ${names}. ${see} ${it}. ${act}, then ${back}move the files`

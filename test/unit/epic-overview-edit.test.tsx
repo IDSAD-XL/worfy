@@ -95,6 +95,8 @@ let editRefusal: string | null = null
 let undoRefusal: string | null = null
 /** What `epic.undo` answers instead of the fixture's text. */
 let undoAnswer: EpicFile | null = null
+/** What `epic.discard` answers instead of a file main no longer has. */
+let discardAnswer: EpicFile | null = null
 const SENT: EpicSaveAnswer = { kind: 'sent', files: ['.scratch/shop-checkout/spec.md'], conflicts: [], dropped: [] }
 /** What `epic.save` answers. */
 let saveAnswer: EpicSaveAnswer = SENT
@@ -119,7 +121,7 @@ function install(): void {
         return ok(after)
       }
       if ((channel === 'epic.undo' || channel === 'epic.discard') && undoRefusal !== null) return Promise.resolve({ ok: false, error: undoRefusal })
-      if (channel === 'epic.discard') return ok({ ...files.get(path!)!, text: '', version: null, pending: null, undo: true })
+      if (channel === 'epic.discard') return ok(discardAnswer ?? { ...files.get(path!)!, text: '', version: null, pending: null, undo: true })
       if (channel === 'epic.undo') {
         const back = undoAnswer ?? { ...files.get(path!)!, text: path === SPEC_PATH ? SPEC : TICKET, pending: null, undo: false }
         files.set(path!, back)
@@ -157,6 +159,7 @@ beforeEach(() => {
   undoRefusal = null
   undoAnswer = null
   saveAnswer = SENT
+  discardAnswer = null
   state.readOnly = null
   resetEdits()
   install()
@@ -319,6 +322,43 @@ describe('Full mode', () => {
     expect(screen.queryByRole('button', { name: /^Edit «/u })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Undo the last edit of spec.md' }))
     await waitFor(() => expect(callsOf('epic.undo')).toHaveLength(1))
+  })
+
+  it('two clicks in a row on «Send again» send once (worfy-polish ticket 445)', async () => {
+    setup({ edits: [{ path: SPEC_PATH, shown: `.scratch/${EPIC}/spec.md`, conflict: false }] })
+    saveAnswer = { ...SENT, kind: 'already' }
+    fireEvent.click(screen.getByRole('button', { name: 'Save 1 unsaved edit' }))
+    const again = await screen.findByRole('button', { name: 'Send again' })
+    saveAnswer = SENT
+    fireEvent.click(again)
+    fireEvent.click(again)
+    await screen.findByText('Sent 1 file to the Orchestrator for a docs PR')
+    expect(callsOf('epic.save').map((call) => call.input)).toEqual([{ projectId: PROJECT }, { projectId: PROJECT, again: true }])
+  })
+
+  it('«Discard edit» takes the edit of a file that is not UTF-8 text away whole, however many edits it had, and «Undo» stays (worfy-polish ticket 445)', async () => {
+    const version = { kind: 'main' as const, blob: MAIN, edit: 'e'.repeat(64) }
+    const file = fileOf(SPEC_PATH, SPEC.replace('The till is slow.', 'Mine.'), 'full', { version, readOnly: NOT_UTF8, pending: { base: MAIN, main: null }, undo: true })
+    files.set(SPEC_PATH, file)
+    const { onEdited } = setup({ edits: [{ path: SPEC_PATH, shown: 'spec.md', conflict: false, notUtf8: true }], specFile: file })
+    openSpec()
+    discardAnswer = { ...file, text: SPEC, version: { ...version, edit: null }, pending: null }
+    const discard = screen.getByRole('button', { name: 'Discard edit of spec.md' })
+    discard.focus()
+    fireEvent.click(discard)
+    await waitFor(() => expect(within(specText()).getByText('The till is slow.')).toBeTruthy())
+    expect(callsOf('epic.discard').map((call) => call.input)).toEqual([{ projectId: PROJECT, epic: EPIC, path: SPEC_PATH, version }])
+    expect(onEdited).toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: 'Discard edit of spec.md' })).toBeNull()
+    // The button that had the focus is gone: the focus is on the way back.
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Undo the last edit of spec.md' }))
+  })
+
+  it('an unsaved edit of a file that can be edited has no «Discard edit»: «Undo» is its way back', () => {
+    setup({ specFile: { pending: { base: MAIN, main: null }, undo: true } })
+    openSpec()
+    expect(screen.getByRole('button', { name: 'Undo the last edit of spec.md' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /^Discard edit/u })).toBeNull()
   })
 
   it('only edits of files that are not UTF-8 text left: «Save» is inactive and says why (worfy-polish ticket 445)', () => {

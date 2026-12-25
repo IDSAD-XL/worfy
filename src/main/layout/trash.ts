@@ -310,7 +310,8 @@ export class TrashStore {
    * entry folder is deleted once the Layout with the Node is on the disk, so a crash at any moment
    * leaves the Node in one of the two. Throws, having changed nothing, when the Node id is in the
    * Layout again, a Card with the same id was written meanwhile, or the Layout cannot be written.
-   * `screen` as for put().
+   * `screen` as for put(). An entry a crash left behind after its restore — the Node on the Canvas,
+   * its files no longer in the entry — is deleted, and the throw says that the Node is restored already.
    */
   restore(projectId: string, label: string, screen: string | null = null): TrashEntry {
     const dir = this.entryDir(projectId, label)
@@ -318,6 +319,11 @@ export class TrashStore {
     if (!entry) throw new Error(`The Trash no longer has entry ${label}: it was restored, or deleted after 3 days`)
     const { node, card, image } = entry
     if (this.deps.layout.get(projectId).layout.nodes.some((each) => each.id === node.id)) {
+      const files = [...(card?.files === true ? [CARD_FOLDER] : []), ...(card?.data === true ? [CARD_DATA_FILE] : []), ...(image?.moved === true ? [image.file] : [])]
+      if (files.length > 0 && !files.some((name) => nodeCardFiles.there(join(dir, name)))) {
+        this.fs.removeTree(dir)
+        throw new Error(`Node ${node.id} is restored already and is on the Canvas; its old entry has left the Trash`)
+      }
       throw new Error(`Node ${node.id} is on the Canvas again; delete it, then restore this one from the Trash`)
     }
 

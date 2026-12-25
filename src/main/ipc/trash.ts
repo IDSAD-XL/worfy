@@ -62,9 +62,12 @@ export default [
     return entry
   }),
   defineHandler(trashRestore, ({ projectId, label, screen }) => {
-    const entry = store.restore(projectId, label, screen ?? null)
-    changed(projectId)
-    return entry
+    try {
+      return store.restore(projectId, label, screen ?? null)
+    } finally {
+      // Also when it is refused: an entry of a Node restored already is gone from the trash.
+      changed(projectId)
+    }
   }),
   defineHandler(trashList, ({ projectId }) => ({ entries: store.list(projectId) })),
 ] satisfies HandlerModule

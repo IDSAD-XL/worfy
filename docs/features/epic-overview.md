@@ -159,7 +159,8 @@ the text as `Your text`. It is kept in the window only, not across a restart of 
   with its tests and the gate;
 - a file not in UTF-8, since worfy keeps the encoding of a file it writes, in both modes: `<name> is read only: not UTF-8
   text: worfy keeps the encoding of a file it writes`. An unsaved edit an earlier worfy kept of such a file stays, is not
-  counted and not sent by **Save**, which names the file, and **Undo** takes it away;
+  counted and not sent by **Save**, which names the file, and **Undo** or
+  **Discard edit** takes it away: the second one whole, however many edits it had;
 - in Silent mode, a file inside a repository of the Project;
 - in Full mode, every file while the main branch does not resolve;
 - text and code materials, which are shown read only.

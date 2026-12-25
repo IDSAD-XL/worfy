@@ -33,6 +33,8 @@ export interface WriteOptions {
    * deeply nested value would take hundreds of times its size on disk. Without it the file is indented by two spaces.
    */
   compact?: boolean
+  /** Moves the temporary file over the target; renameSync by default. moveWhenFree (move.ts) waits out a target busy on Windows. */
+  rename?: (from: string, to: string) => void
 }
 
 function isMissing(error: unknown): boolean {
@@ -109,7 +111,8 @@ export function writeJsonFile<S extends z.ZodType>(file: string, schema: S, valu
   const temporary = join(directory, `.${basename(file)}.${process.pid}.${temporaryCounter++}.tmp`)
   try {
     writeFileSync(temporary, `${JSON.stringify(parsed.data, null, options.compact ? undefined : 2)}\n`)
-    renameSync(temporary, file)
+    const rename = options.rename ?? renameSync
+    rename(temporary, file)
   } catch (error) {
     removeFile(temporary)
     throw error

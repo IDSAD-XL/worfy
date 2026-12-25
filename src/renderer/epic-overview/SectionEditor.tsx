@@ -103,6 +103,7 @@ export function EditableDoc({ file: given, shown, render }: EditableDocProps) {
   const edited = useEditedSections((store) => store.byPath[file.path])
   const busy = useRef(false)
   const done = useRef<HTMLButtonElement>(null)
+  const undoButton = useRef<HTMLButtonElement>(null)
   const root = useRef<HTMLDivElement>(null)
   const focusEdit = useRef<string | null>(null)
   const givenNow = useRef(given)
@@ -125,6 +126,8 @@ export function EditableDoc({ file: given, shown, render }: EditableDocProps) {
   // Also of a file that is not UTF-8 text: an edit an earlier worfy kept of it is taken away so.
   const undoable = target !== null && readOnly === null && file.version !== null && file.undo
   const notUtf8 = file.readOnly === NOT_UTF8
+  // «Undo» goes back ten edits; an edit «Save» never sends needs a way out whatever their number.
+  const discardable = undoable && full && notUtf8 && file.pending != null
   const keep = (next: EpicFile) => {
     setLocal({ from: givenNow.current, file: next })
     fileRead(file.path, next)
@@ -175,12 +178,13 @@ export function EditableDoc({ file: given, shown, render }: EditableDocProps) {
     setError(reason)
   }
 
-  const undo = async () => {
+  /** «Undo», and «Discard edit» of a file that is not UTF-8 text. */
+  const takeBack = async (channel: 'epic.undo' | 'epic.discard') => {
     if (target === null || file.version === null || busy.current) return
     busy.current = true
-    const result = await invoke('epic.undo', { projectId: target.projectId, epic: target.epic, path: file.path, version: file.version })
+    const result = await invoke(channel, { projectId: target.projectId, epic: target.epic, path: file.path, version: file.version })
     if (!result.ok) {
-      const reason = failureReason('epic.undo', result.error)
+      const reason = failureReason(channel, result.error)
       // Another window's edit is newer: shown now, so the next «Undo» is of what the person sees.
       const now = isStale(reason) ? await invoke('epic.material', { projectId: target.projectId, epic: target.epic, path: file.path }) : null
       busy.current = false
@@ -195,6 +199,8 @@ export function EditableDoc({ file: given, shown, render }: EditableDocProps) {
     keep(result.value)
     forgetEdited(file.path)
     setError(null)
+    // «Discard edit» goes with the edit; the focus stays on the way back.
+    if (channel === 'epic.discard') undoButton.current?.focus()
     target.onEdited()
   }
 
@@ -239,8 +245,13 @@ export function EditableDoc({ file: given, shown, render }: EditableDocProps) {
           ) : null}
           {notUtf8 ? <span className="w-eo-ed__note">{`${name} is read only: ${NOT_UTF8}`}</span> : null}
           {undoable ? (
-            <button type="button" className="w-eo-ed__button" aria-label={`Undo the last edit of ${name}`} onClick={() => void undo()}>
+            <button type="button" ref={undoButton} className="w-eo-ed__button" aria-label={`Undo the last edit of ${name}`} onClick={() => void takeBack('epic.undo')}>
               Undo
+            </button>
+          ) : null}
+          {discardable ? (
+            <button type="button" className="w-eo-ed__button" aria-label={`Discard edit of ${name}`} onClick={() => void takeBack('epic.discard')}>
+              Discard edit
             </button>
           ) : null}
         </div>

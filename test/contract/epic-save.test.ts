@@ -302,6 +302,25 @@ describe('«Save» of the Epic overview', () => {
     expect(storedEdits().map((each) => each.repoPath)).toStrictEqual([SPEC])
   })
 
+  it('Discard takes away an edit of a file that is not UTF-8 text when Undo no longer reaches its beginning (worfy-polish ticket 445)', async () => {
+    const latin1 = Buffer.from('# Caf\xe9\n\n## Open\n\nNothing.\n', 'latin1')
+    write(join(repo, NOTES), latin1)
+    const sha = commitMain('notes in Latin-1')
+    const path = join(repo, '.scratch', 'demo-shop', 'notes.md')
+    const at = '2026-12-01T00:00:00.000Z'
+    // Twelve edits of an earlier worfy: the ten versions kept start from the second one.
+    const editOf = (n: number) => ({ path, repoPath: NOTES, base: blobAt(sha, NOTES), text: latin1.toString('utf8').replace('Nothing.', `Mine ${n}.`), at })
+    const kept = Array.from({ length: 10 }, (_, index) => ({ mode: 'full', path, edit: editOf(index + 2), at }))
+    writeFileSync(join(dataDir, PROJECT_ID, 'epic-edits.json'), JSON.stringify({ edits: [editOf(12)], kept }))
+
+    const shown = await material(NOTES)
+    const gone = await ok<EpicFile>('epic.discard', { projectId: PROJECT_ID, epic: 'demo-shop', path: shown.path, version: shown.version })
+    expect(gone).toMatchObject({ readOnly: NOT_UTF8, pending: null, undo: true })
+    expect(storedEdits()).toStrictEqual([])
+    const back = await ok<EpicFile>('epic.undo', { projectId: PROJECT_ID, epic: 'demo-shop', path: gone.path, version: gone.version })
+    expect(back.text).toContain('Mine 12.')
+  })
+
   it('no edit: no message', async () => {
     expect(await save()).toStrictEqual({ kind: 'nothing', files: [], conflicts: [], dropped: [] })
     expect(sent).toStrictEqual([])

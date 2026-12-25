@@ -225,8 +225,8 @@ async function againstMain(
 
 /** The unsaved edits a move to Silent mode would take out of sight (src/main/ipc/profile-edit.ts, worfy-polish ticket 416). */
 export interface EditsNotInMain {
-  /** Their files in the repository; `gone`: main no longer has the file. */
-  files: { path: string; gone: boolean }[]
+  /** Their files in the repository; `gone`: main no longer has the file; `notUtf8`: it is not UTF-8 text, so «Save» does not send the edit. */
+  files: { path: string; gone: boolean; notUtf8?: true }[]
   /**
    * The command after which the overview shows them, null when it does now: it shows none while the folder is read in
    * place of main — `local-green` with the folder on main or a Ticket's branch (`offBranch`), or no main branch found.
@@ -254,16 +254,22 @@ export async function editsNotInMain(root: string, layoutOf: EpicDeps['layout'],
   const names = local ? [`refs/heads/${main}`, 'HEAD'] : ['HEAD']
   const refs = source.kind === 'ref' ? [source] : await commitsOf(layout.root, names)
   const gone = new Set<StoredEdit>()
+  const lossy = new Set<StoredEdit>()
   for (const [index, ref] of refs.entries()) {
     const { mains, carried } = await againstMain(ref, edits, undefined)
     edits = edits.filter((edit) => !carried(edit))
-    if (index === 0) for (const edit of edits) if (!mains.has(edit.repoPath)) gone.add(edit)
+    if (index > 0) continue
+    for (const edit of edits) {
+      const file = mains.get(edit.repoPath)
+      if (file === undefined) gone.add(edit)
+      else if (!file.utf8) lossy.add(edit)
+    }
   }
   // Leaves every file as it is; worfy then reads the local main (main-ref.ts).
   const leave = 'git checkout --detach'
   const bring = layout.finish === 'local-green' ? `git branch ${main} origin/${main}` : 'git fetch origin'
   return {
-    files: edits.map((edit) => ({ path: edit.repoPath, gone: gone.has(edit) })),
+    files: edits.map((edit) => ({ path: edit.repoPath, gone: gone.has(edit), ...(lossy.has(edit) ? { notUtf8: true as const } : {}) })),
     showWith: source.kind === 'ref' ? null : local ? leave : bring,
     offBranch: local,
   }

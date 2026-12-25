@@ -15,7 +15,7 @@ import { CardDataStore } from '../../src/main/cards/data'
 import { LayoutStore } from '../../src/main/layout/store'
 import { diskTrashFs, TrashStore } from '../../src/main/layout/trash'
 import { trashReason } from '../../src/renderer/canvas/history'
-import { MOVE_RETRY_MS, moveWhenFree } from '../../src/main/storage/move'
+import { MOVE_RETRIES, MOVE_RETRY_MS, moveWhenFree, type MoveOptions } from '../../src/main/storage/move'
 import { APP_URL, INDEX_HTML } from '../app-url'
 import { removeTestTree, saveLayoutNow } from '../remove'
 
@@ -505,7 +505,7 @@ describe('trash: a restore and the Layout on the disk (worfy-polish ticket 445)'
       opened.push(after.own)
       const here = () => after.own.get(PROJECT).layout.nodes.filter((each) => each.id === 'n1')
       if (here().length === 0) after.trash.restore(PROJECT, label)
-      else expect(() => after.trash.restore(PROJECT, label)).toThrow('is on the Canvas again')
+      else expect(() => after.trash.restore(PROJECT, label)).toThrow(kind === 'card' ? 'is restored already' : 'is on the Canvas again')
       expect(here()).toHaveLength(1)
       expect(here()[0]!.data.text).toBe('The only copy')
       if (kind === 'card') {
@@ -513,6 +513,54 @@ describe('trash: a restore and the Layout on the disk (worfy-polish ticket 445)'
         expect(readFileSync(join(dir, 'card-data', 'n1.json'), 'utf8')).toBe('{"count":7}')
       }
     }
+  })
+})
+
+describe('trash: a layout.json another process holds for a moment, on Windows (worfy-polish ticket 445)', () => {
+  /** The moves of this test are those of Windows; the rename onto layout.json meets a busy file `times` times. */
+  async function busyLayout(times: number) {
+    const real = await vi.importActual<typeof import('../../src/main/storage/move')>('../../src/main/storage/move')
+    const waits: number[] = []
+    let left = times
+    const options: MoveOptions = {
+      platform: 'win32',
+      wait: (ms) => void waits.push(ms),
+      rename: (from, to) => {
+        if (to === join(projectDir(), 'layout.json') && left-- > 0) throw Object.assign(new Error(`EPERM: operation not permitted, rename '${from}'`), { code: 'EPERM' })
+        renameSync(from, to)
+      },
+    }
+    vi.mocked(moveWhenFree).mockImplementation((from, to) => real.moveWhenFree(from, to, options))
+    return { waits, put: () => vi.mocked(moveWhenFree).mockImplementation(real.moveWhenFree) }
+  }
+
+  it('a Restore waits it out in the steps of the other moves of the trash, and is done', async () => {
+    makeCard('c1')
+    const { label } = await put('c1')
+    const busy = await busyLayout(2)
+    try {
+      await restore(label)
+    } finally {
+      busy.put()
+    }
+    expect(busy.waits).toEqual([MOVE_RETRY_MS, MOVE_RETRY_MS])
+    expect(JSON.parse(readFileSync(join(projectDir(), 'layout.json'), 'utf8'))).toMatchObject({ nodes: [{ id: 'c1' }] })
+    expect(await list()).toEqual([])
+  })
+
+  it('one held for longer refuses the Restore after a bounded wait; the entry stays whole and no temporary file is left', async () => {
+    makeCard('c1')
+    const entry = await put('c1')
+    const busy = await busyLayout(Infinity)
+    try {
+      expect(await call('trash.restore', { projectId: PROJECT, label: entry.label })).toMatchObject({ ok: false, error: expect.stringContaining('The Canvas could not be saved') })
+    } finally {
+      busy.put()
+    }
+    expect(busy.waits).toEqual(Array.from({ length: MOVE_RETRIES }, () => MOVE_RETRY_MS))
+    expect(await list()).toEqual([entry])
+    expect(existsSync(join(trashDir(), entry.label, 'card', 'index.html'))).toBe(true)
+    expect(readdirSync(projectDir()).filter((name) => name.endsWith('.tmp'))).toEqual([])
   })
 })
 
@@ -542,6 +590,28 @@ describe('trash: what a refusal says', () => {
       main: `trash.restore failed: The Trash no longer has entry ${entry.label}: it was restored, or deleted after 3 days`,
       shown: 'The Trash no longer has Note “Buy milk”: it was restored, or deleted after 3 days',
     })
+  })
+
+  it('an entry a crash left after its Restore: the Card is said to be restored already, and the entry goes from the trash and from every window', async () => {
+    makeCard('c7')
+    const entry = await put('c7')
+    const stale = join(trashDir(), entry.label, 'entry.json')
+    const text = readFileSync(stale, 'utf8')
+    await restore(entry.label)
+    mkdirSync(dirname(stale), { recursive: true })
+    writeFileSync(stale, text)
+    electron.sent.length = 0
+    const files = snapshot(cardDir('c7'))
+
+    expect(await refusal('trash.restore', { label: entry.label }, { entry })).toEqual({
+      main: 'trash.restore failed: Node c7 is restored already and is on the Canvas; its old entry has left the Trash',
+      shown: 'Card “Card c7” is restored already and is on the Canvas; its old entry has left the Trash',
+    })
+    expect(await list()).toEqual([])
+    expect(electron.sent.filter((message) => message.channel === `${IPC_CHANNEL_PREFIX}trash.changed`)).toHaveLength(1)
+    expect(nodeOf('c7')).toBeDefined()
+    expect(snapshot(cardDir('c7'))).toEqual(files)
+    expect(existsSync(cardDataFile('c7'))).toBe(true)
   })
 
   it('so do a running Session, a locked Node and a Card written again', async () => {

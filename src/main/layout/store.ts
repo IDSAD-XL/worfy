@@ -63,7 +63,8 @@ import { shownOnCanvas } from '../../shared/layout/derived'
 import { EMPTY_LAYOUT, isArchived, layoutOpSchema, layoutSchema, replacesUnseen, type Layout, type LayoutNode, type LayoutOp, type LayoutOpInput, type LayoutState } from '../../shared/layout/types'
 import { appNow } from '../clock'
 import { projectStore } from '../projects/store'
-import { readJsonFile, writeJsonFile } from '../storage/json-file'
+import { readJsonFile, writeJsonFile, type WriteOptions } from '../storage/json-file'
+import { moveWhenFree } from '../storage/move'
 import { upgradeLayout, upgradeMessages } from './upgrade'
 
 /** How long the Layout must stay unchanged before it is written. */
@@ -90,8 +91,8 @@ export interface LayoutChange extends LayoutState {
 }
 
 export interface LayoutStoreOptions {
-  /** Writes a Layout to its file; tests pass a recorder. */
-  write?: (file: string, layout: Layout) => void
+  /** Writes a Layout to its file; tests pass a recorder. `rename` as in WriteOptions. */
+  write?: (file: string, layout: Layout, rename?: WriteOptions['rename']) => void
   delayMs?: number
   maxDelayMs?: number
   /** The clock of `touchedAt` and of an archive's `at`: main's (appNow, src/main/clock.ts) by default; tests pass their own. */
@@ -108,7 +109,7 @@ interface Entry {
   dirty: boolean
 }
 
-const writeLayoutFile = (file: string, layout: Layout): void => writeJsonFile(file, layoutSchema, layout)
+const writeLayoutFile = (file: string, layout: Layout, rename?: WriteOptions['rename']): void => writeJsonFile(file, layoutSchema, layout, { rename })
 
 /**
  * The Node at `index` of `nodes`, put where it keeps the gap from every other Node on the plane
@@ -357,7 +358,7 @@ export class LayoutStore {
   private readonly forgottenRevisions = new Map<string, number>()
   private readonly listeners = new Set<(change: LayoutChange) => void>()
   private readonly readers = new Set<(projectId: string) => void>()
-  private readonly write: (file: string, layout: Layout) => void
+  private readonly write: NonNullable<LayoutStoreOptions['write']>
   private readonly delayMs: number
   private readonly maxDelayMs: number
   private readonly now: () => number
@@ -444,7 +445,8 @@ export class LayoutStore {
     const next = touch(layout, touchedBy(parsed.data, screen), now)
     if (options.saveFirst === true) {
       try {
-        this.write(this.file(projectId), next)
+        // No later write tries again, as after a failed flush: a file busy for a moment on Windows is waited out here.
+        this.write(this.file(projectId), next, (from, to) => moveWhenFree(from, to))
       } catch (error) {
         throw new Error(`The Canvas could not be saved, so nothing was changed: ${error instanceof Error ? error.message : String(error)}`, { cause: error })
       }
