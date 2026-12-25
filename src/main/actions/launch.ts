@@ -19,7 +19,8 @@
 // - Run wave: the text goes to the Project's Orchestrator; while a turn runs it waits in the
 //   Orchestrator's queue (ticket 19). Autopilot (worfy-daily ticket 04) sends its Waves the same
 //   way (autopilotWave); while it runs in a Project, "Run wave" by hand is refused there, so a
-//   person's click does not put a second Wave on top of the run's. Autopilot's text must name the
+//   person's click does not put a second Wave on top of the run's. A click on an Epic whose Wave, sent by hand, still
+//   waits in the queue or runs is refused too (./sent-waves.ts, worfy-polish ticket 452). Autopilot's text must name the
 //   Wave's Tickets ({tickets}, ADR-0033); the text, those Tickets and the skipped ones come from
 //   one read of the workflow model, so the run's journal names exactly what went. A run after a
 //   Stop passes the interrupted Wave's Tickets (worfy-week ticket 17): those still in work join it.
@@ -96,6 +97,7 @@ import { UNNAMED_VENDOR, type VendorId } from '../../shared/vendors/vendor'
 import type { WorkflowModel } from '../../shared/workflow/types'
 import type { Session } from '../agent/session'
 import { workflowIdentifiers } from '../agent/session/masking'
+import { SentWaves, type WaveDeps } from './sent-waves'
 
 /**
  * The live Session an action talks to, as far as it needs it. `keepUnmasked` and `agentText` (worfy-prompt-privacy
@@ -137,6 +139,8 @@ export interface LaunchDeps {
    */
   pollMs?: number
   waitMs?: number
+  /** The Orchestrators' Sessions and their events, by which a second "Run wave" is refused; without it none is. */
+  waves?: WaveDeps
   /** What "Fix checks", "Resolve conflicts" and "Address comments" read and start; without it they are refused. */
   prFollow?: PrFollowDeps
   /**
@@ -250,6 +254,14 @@ export function waveBriefText(epic: string, text: string): string {
 /** Why "Run wave" by hand is refused while Autopilot runs in the Project. */
 export const AUTOPILOT_RUNNING_HINT = 'Autopilot is running in this Project: stop it to run a Wave by hand'
 
+/** Why "Run wave" of `epic` is refused while the Wave the last click sent is on its way, waits in the queue or runs. */
+export function waveUnderWayHint(epic: string, now: 'sending' | 'queued' | 'running'): string {
+  if (now === 'sending') return `A Wave of ${epic} is already being sent to the Orchestrator`
+  return now === 'queued'
+    ? `A Wave of ${epic} already waits in the Orchestrator's queue: remove it there to send it again`
+    : `The Orchestrator is busy with a Wave of ${epic}: run the next one when it ends`
+}
+
 /** Why "Process gate queue" by hand is refused while Autopilot runs in the Project. */
 export const GATE_QUEUE_AUTOPILOT_HINT = 'Autopilot is running in this Project: it processes the gate queue itself'
 
@@ -314,12 +326,17 @@ export class ActionLauncher {
   private readonly starting = new Set<string>()
   /** Actions on a pull request between the click and the Session that takes the text, by Project and PR. */
   private readonly following = new Set<string>()
+  /** "Run wave" clicks between the click and the send, by Project and Epic. */
+  private readonly sendingWaves = new Set<string>()
+  private readonly waves: SentWaves | null
   private revision = 0
   private watching = false
   /** Whether Autopilot runs in a Project now; "Run wave" by hand is refused meanwhile. */
   private autopilot: { running(projectId: string): boolean } | null = null
 
-  constructor(private readonly deps: LaunchDeps) {}
+  constructor(private readonly deps: LaunchDeps) {
+    this.waves = deps.waves === undefined ? null : new SentWaves(deps.waves)
+  }
 
   /** Autopilot tells the launcher where it runs, once it exists (src/main/ipc/autopilot.ts). */
   attachAutopilot(autopilot: { running(projectId: string): boolean }): void {
@@ -480,8 +497,17 @@ export class ActionLauncher {
 
   async runWave(projectId: string, epic: string): Promise<RunWaveResult> {
     if (this.autopilot?.running(projectId) === true) throw new Error(AUTOPILOT_RUNNING_HINT)
-    const { sessionId, text, delivery } = await this.sendWave(projectId, epic, false)
-    return { sessionId, text, delivery }
+    const key = JSON.stringify([projectId, epic])
+    const now = this.sendingWaves.has(key) ? 'sending' : (this.waves?.underWay(projectId, epic) ?? null)
+    if (now !== null) throw new Error(waveUnderWayHint(epic, now))
+    // Taken before the first await: of two clicks that arrive together one sends.
+    this.sendingWaves.add(key)
+    try {
+      const { sessionId, text, delivery } = await this.sendWave(projectId, epic, false)
+      return { sessionId, text, delivery }
+    } finally {
+      this.sendingWaves.delete(key)
+    }
   }
 
   /**
@@ -594,9 +620,11 @@ export class ActionLauncher {
     session.keepUnmasked?.(workflowIdentifiers(epic, root, model.tickets))
     // Autopilot's Wave is worfy's own: one whose turn never began is not left in the queue for a person (worfy-polish 279).
     const delivery = session.send(text, [], { own: autopilot, ...(run === undefined ? {} : { run }) })
-    this.bindWhenKnown(projectId, session, { kind: 'epic', epic })
     // The text as the agent got it, masked: what Autopilot journals and finds in the `prompt` event.
-    return { sessionId: view.sessionId, text: session.agentText?.(text) ?? text, delivery, tickets: state.tickets, skipped: state.skipped }
+    const agentText = session.agentText?.(text) ?? text
+    if (!autopilot) this.waves?.sent(projectId, epic, agentText, delivery)
+    this.bindWhenKnown(projectId, session, { kind: 'epic', epic })
+    return { sessionId: view.sessionId, text: agentText, delivery, tickets: state.tickets, skipped: state.skipped }
   }
 
   /** Settles when every Binding started so far is written or given up; for tests. */

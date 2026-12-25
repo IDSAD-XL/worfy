@@ -269,6 +269,9 @@ describe('worfy starts gh only through WORFY_GH', () => {
   })
 
   it('the first-run checks get WORFY_GH', () => {
-    expect(readFileSync(join(REPO, 'src', 'main', 'ipc', 'first-run.ts'), 'utf8')).toMatch(/runChecks\(\{[^}]*\bgh: ghOverride\(process\.env\)/)
+    const source = readFileSync(join(REPO, 'src', 'main', 'ipc', 'first-run.ts'), 'utf8')
+    // One place makes what both the whole run and the re-check of GitHub accounts read.
+    expect(source).toMatch(/function checkDeps\(\)[^}]*\bgh: ghOverride\(process\.env\)/)
+    for (const check of ['runChecks', 'ghAuthCheck']) expect(source).toContain(`${check}(await checkDeps())`)
   })
 })

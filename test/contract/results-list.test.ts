@@ -499,6 +499,34 @@ describe('results.changed: the events of the sources', () => {
     expect(lastOf(window)!.results[0]!.id).toBe('saved-story:owner/name#41')
   })
 
+  // worfy-polish 452: the kept stories are read once while the list is followed; a read nobody follows any more kept them.
+  it('left while the first read runs, then a story made by the button: it is in the list the next open answers', async () => {
+    let layoutRead: () => void = () => undefined
+    const answer = parts.layout
+    parts.layout = async (at) => {
+      await new Promise<void>((resolve) => (layoutRead = resolve))
+      return answer(at)
+    }
+    const window = makeWindow(1)
+    const first = list(window)
+    await vi.waitFor(() => expect(hub.reads).toBe(1), { timeout: ms(3000), interval: 20 })
+    expect(await call('results.close', window, { projectId: PROJECT })).toMatchObject({ ok: true })
+    parts.layout = answer
+    layoutRead()
+    // Nobody waits for that answer any more; the read itself has ended.
+    await first.catch(() => undefined)
+    expect(hub.followed).toEqual([])
+    saveStory(dataDir, 'owner/name#41', { story: prStory('The list, told'), colleague: false }, new Date())
+    expect(byId(await list(window), 'saved-story:owner/name#41')).toMatchObject({ title: 'The list, told' })
+  })
+
+  it('one Result asked for with no window on the list (results.file), then a story made by the button: it is in the list too', async () => {
+    expect(await hub.find(PROJECT, 'saved-story:owner/name#41')).toBeNull()
+    saveStory(dataDir, 'owner/name#41', { story: prStory('The list, told'), colleague: false }, new Date())
+    expect(await hub.find(PROJECT, 'saved-story:owner/name#41')).toMatchObject({ title: 'The list, told' })
+    expect(byId(await list(makeWindow(1)), 'saved-story:owner/name#41')).toBeDefined()
+  })
+
   it('sends an unchanged list no second time, and reads a Project at most once per gap however many events come', async () => {
     const first = makeWindow(1)
     const second = makeWindow(2)

@@ -47,6 +47,7 @@ import { FirstRunActions, type Confirmation } from '../first-run/actions'
 import {
   ACCOUNT_TIMEOUT_MS,
   askAccount,
+  ghAuthCheck,
   ghOverride,
   githubAccessRow,
   githubAccessRows,
@@ -200,9 +201,11 @@ export const askSignedInAccount = async (signal?: AbortSignal, folder?: string):
  */
 const updateDep: NonNullable<CheckDeps['update']> = () => ({ snapshot: appUpdate().snapshot(), version: bundledHarnessVersion() ?? app.getVersion(), number: appBuildNumber() })
 
-async function checks(): Promise<FirstRunReport> {
+/** What the checks read of the app: every row, and GitHub accounts alone (ghAuthCheck). */
+async function checkDeps(): Promise<CheckDeps> {
   const env = await loginEnv()
-  return runChecks({
+  const limits = limitsBridgeDeps()
+  return {
     env,
     gh: ghOverride(process.env),
     scriptEnv: harnessScriptEnv,
@@ -212,14 +215,18 @@ async function checks(): Promise<FirstRunReport> {
     legacyHarness: () => oldHarnessPresent(planOptions()),
     homes: { harnessHome: harnessHome(), claudeHome: claudeHome() },
     projects: () => projectProfiles(env),
-    limitsBridge: limitsBridgeDeps().bridge,
-    limitsBridgeSource: limitsBridgeDeps().source,
+    limitsBridge: limits.bridge,
+    limitsBridgeSource: limits.source,
+    limitsAccounts: limits.accounts,
+    limitsLabel: limits.label,
     update: updateDep,
     // The Codex sign-in (worfy-auth-check ticket 08) and the rows of the Vendor accounts (worfy-accounts ticket 10).
     vendorRows: appVendorRows,
     claudeAccountUse: async () => claudeFirstAccountUse(await appAccountDeps()),
-  })
+  }
 }
+
+const checks = async (): Promise<FirstRunReport> => runChecks(await checkDeps())
 
 /**
  * `bin/profile-set` of the Harness found on the machine, with the Harness scripts' environment, as the
@@ -260,7 +267,7 @@ function appActions(): FirstRunActions {
     installHarness: (confirm) => appInstaller().install(confirm),
     projects: async () => projectProfiles(await loginEnv()),
     binDir: join(harnessHome(), 'plugin', 'bin'),
-    limits: limitsBridgeDeps(),
+    limits: limitsBridgeDeps,
     githubAccount: {
       candidate: async (projectId) => {
         const project = (await githubProjects()).find((each) => each.id === projectId && each.repos.length > 0)
@@ -303,6 +310,8 @@ const health = healthReports()
 health.subscribe((report) => toEveryWindow((client) => emit(client, firstRunReportChanged, report)))
 // A window that gets the focus checks again the rows not in `ok`, last checked over 5 minutes ago (Q8).
 app.on('browser-window-focus', () => void health.focus())
+// GitHub accounts on the focus too: a sign-in in a terminal, or a gh that gave no answer in time (worfy-polish ticket 452).
+health.registerRecheck('gh-auth', async () => ghAuthCheck(await checkDeps()))
 // GitHub access of each Project on GitHub (worfy-auth-check ticket 05): after the local checks, and again
 // after a feature's failure or on the focus. The re-check never rejects: a Project gone, or no longer on
 // GitHub, drops its row (null); one whose repositories cannot be read is `unknown`.

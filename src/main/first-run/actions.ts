@@ -67,9 +67,10 @@ export interface ActionDeps {
   /**
    * What the Limits action (Windows, worfy-windows ticket 13) changes: Claude Code's settings.json,
    * the bridge in the Harness home (null in a development build), the app's Resources it is copied
-   * from (worfy-harness-standalone ticket 04; unset: none) and the system the command is for.
+   * from (worfy-harness-standalone ticket 04; unset: none) and the system the command is for. Read at each click: a
+   * Claude Code account may have been added since the last one.
    */
-  limits?: {
+  limits?: () => {
     settingsFile: string
     bridge: string | null
     source?: string | null
@@ -325,7 +326,7 @@ export class FirstRunActions {
    * account other than the first (worfy-accounts ticket 07) gets the same bridge naming its account, in the same dialog.
    */
   private async limitsBridge(): Promise<Outcome> {
-    const { limits } = this.deps
+    const limits = this.deps.limits?.()
     if (limits === undefined) return failed('this build does not set up the status line')
     const targets = [{ settingsFile: limits.settingsFile, account: null as string | null }, ...(limits.accounts ?? [])]
     const states = targets.map((target) => ({ target, state: limitsBridgeState({ ...limits, settingsFile: target.settingsFile, account: target.account, exists: existsSync }) }))

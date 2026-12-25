@@ -114,13 +114,16 @@ function runTool(name, args) {
     const stderr = run.stderr ?? ""
     const code = run.error?.code
     if (code === "ENOENT" || code === "EACCES") return { code: null, stdout, stderr, missing: true }
-    if (code === "ETIMEDOUT") return { code: null, stdout: "", stderr: `${name} did not answer within ${Math.round(TOOL_TIMEOUT_MS / 1000)} s`, missing: false }
+    if (code === "ETIMEDOUT") return { code: null, stdout: "", stderr: `${name} did not answer within ${Math.round(TOOL_TIMEOUT_MS / 1000)} s`, missing: false, timedOut: true }
     if (run.error) return { code: null, stdout, stderr: stderr || run.error.message, missing: false }
     if (run.status === 0) return { code: 0, stdout, stderr, missing: false }
     return { code: run.status, stdout, stderr: stderr || `Command failed: ${[name, ...args].join(" ")}`, missing: false }
 }
 
 const row = (status, detail, hint = "", command = null) => ({ status, detail, hint, command })
+
+/** The row of a tool that gave no answer in time: a slow machine, not a broken tool, so there is nothing to reinstall. */
+const unanswered = (run) => row("unknown", `Couldn't check: ${lastLine(run.stderr)}`)
 
 function claudeVersion() {
     const run = runTool("claude", ["--version"])
@@ -143,6 +146,7 @@ function tool(name) {
     const optional = WINDOWS && name === "jq"
     const status = optional ? "warn" : "fail"
     if (run.missing) return row(status, NOT_FOUND, optional ? JQ_WINDOWS_HINT : "worfy does not install it: run the command in a terminal", install)
+    if (run.timedOut) return unanswered(run)
     if (run.code !== 0) return row(status, `${name} --version failed: ${lastLine(run.stderr) || `exit ${String(run.code)}`}`, optional ? `Reinstall it. ${JQ_WINDOWS_HINT}` : "Reinstall it", install)
     return row("ok", firstLine(run.stdout))
 }
@@ -151,6 +155,7 @@ function node() {
     const run = runTool("node", ["--version"])
     const install = installCommand("node")
     if (run.missing) return row("fail", NOT_FOUND, `The Harness scripts need node ${MIN_NODE_MAJOR} or newer`, install)
+    if (run.timedOut) return unanswered(run)
     const found = semver(run.stdout)
     if (run.code !== 0 || found === null) return row("fail", `node --version failed: ${lastLine(run.stderr) || `exit ${String(run.code)}`}`, "Reinstall it", install)
     const version = found.join(".")
@@ -244,6 +249,8 @@ const variableHome = () => (WINDOWS ? "your user variables (setx)" : "your shell
 function ghAuth() {
     const run = runTool("gh", ["auth", "status"])
     if (run.missing) return row("fail", "gh is not installed", `Install gh first (${installCommand("gh")}), then sign in`)
+    // No answer of gh (a timeout) says nothing about a sign-in.
+    if (run.code === null) return unanswered(run)
     const text = `${run.stdout}\n${run.stderr}`
     const entries = authEntries(text)
     const stored = entries.filter((entry) => entry.login !== null && !isTokenVariable(entry.source))
