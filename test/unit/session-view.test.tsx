@@ -1495,7 +1495,7 @@ describe('SessionPanel', () => {
       expect(model()).toBe('—')
       emit('thr-1', { type: 'settings', settings: { model: null, effort: null, permissionMode: 'bypassPermissions' } })
       await vi.waitFor(() => expect(shown()).toBe('medium, default'))
-      expect(effort().parentElement?.title).toMatch(/Codex runs the level of its config\.toml, or the model's default level/)
+      expect(effort().parentElement?.title).toBe("The default: no level is picked. The level Codex named when the Session started or resumed, or the model's default level")
       expect(effort().parentElement?.title).not.toMatch(/Claude Code/)
       emit('thr-1', init(''))
       expect(model()).toBe('—')

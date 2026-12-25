@@ -92,9 +92,10 @@ one that blocked, failed or said something stays, as a hook of Claude Code does.
 - Model: the models the running Codex lists, first "Default (<model>)", the model Codex marks as its default. A change holds
   from the next turn on. On "Default" the header names the model Codex marks as its default once a turn starts.
 - Effort: the levels the picked model lists, lowest first. With no level picked the header shows, in muted text, the level
-  Codex runs the Session at: `model_reasoning_effort` of the user's `config.toml` when it names one, else the model's default
-  level from Codex's list. A tooltip says so. "Default" picked after a level goes back to that level. After a resume with a
-  level picked, "Default" is the model's default level: Codex may name the level of the last turn then.
+  Codex named when the Session started or resumed, if the model has it, else the model's default level from Codex's list; a
+  tooltip says so. At a start the named level is `model_reasoning_effort` of the user's `config.toml`; at a resume it may be the
+  level of the last turn. "Default" picked after a level goes back to the level shown before. After a resume with a level
+  picked, "Default" is the model's default level.
 - Permissions: three presets in Codex's words, with the description as the tooltip of each row.
 
 | Preset | Description |

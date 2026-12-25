@@ -10,17 +10,20 @@ import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
 import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import type { LimitWindow } from '../../src/shared/agent/limits'
 import { DEFAULT_SETTINGS } from '../../src/shared/agent/settings'
 import { hasExited } from '../../src/main/agent/session/process'
 import type { CodexRuntime } from '../../src/main/vendors/codex/binary'
-import { codexSessions } from '../../src/main/vendors/codex/session'
+import { appAccountLimits, appLimits } from '../../src/main/agent/limits'
+import { appServerOptions, codexSessions } from '../../src/main/vendors/codex/session'
 import type { SessionHandle } from '../../src/main/vendors/session'
 import { removeTestTree } from '../remove'
 import { scriptNode } from '../script-node'
 import { ms } from '../time-scale'
+
+vi.mock('electron', () => ({ app: { isPackaged: false, getAppPath: () => '/app', getVersion: () => '9.9.9', on: () => undefined } }))
 
 const REPO = join(import.meta.dirname, '..', '..')
 const RUNTIME: CodexRuntime = { packaged: false, resourcesPath: '/Resources', platform: process.platform, arch: process.arch }
@@ -41,7 +44,7 @@ afterEach(async () => {
 })
 
 /** A Session on the fake playing `script`: its events, the windows it recorded, and what worfy sent. */
-async function session(script: string, known?: readonly LimitWindow[], env: Record<string, string> = {}) {
+async function session(script: string, known?: readonly LimitWindow[] | (() => readonly LimitWindow[] | null), env: Record<string, string> = {}) {
   const root = mkdtempSync(join(realpathSync(tmpdir()), 'worfy-codex-session-limits-'))
   roots.push(root)
   const log = join(root, 'codex.log')
@@ -59,7 +62,7 @@ async function session(script: string, known?: readonly LimitWindow[], env: Reco
       },
       log: () => undefined,
       limits: (windows: readonly LimitWindow[]) => recorded.push(windows),
-      ...(known === undefined ? {} : { knownLimits: () => known }),
+      ...(known === undefined ? {} : { knownLimits: typeof known === 'function' ? known : () => known }),
     }),
   )
   const handle = await part.start({
@@ -152,7 +155,7 @@ describe('the Limits of a Codex Session', () => {
     writeFileSync(join(scripts, 'sparse.jsonl'), [...lines.slice(0, at), ...sparse, ...lines.slice(at)].join('\n'))
     // What the app last read; it stays the same here, as this Session's `limits` goes to the test alone.
     const read = windows(18, 41).map((window) => ({ ...window, source: 'read' as const, receivedAt: 1 }))
-    const shares = async (known?: readonly LimitWindow[]) => {
+    const shares = async (known?: readonly LimitWindow[] | (() => readonly LimitWindow[] | null)) => {
       const { handle, events, recorded } = await session('sparse', known, { WORFY_CODEX_SCRIPTS: scripts })
       await handle.send({ text: 'Go on', attachments: [] })
       await until(events, (event) => event.type === 'result', 'the result')
@@ -161,6 +164,27 @@ describe('the Limits of a Codex Session', () => {
     }
     expect(await shares(read)).toEqual([['primary 93', 'secondary 41'], ['primary 18', 'secondary 44']])
     expect(await shares()).toEqual([['primary 93'], ['primary 93', 'secondary 44']])
+    // The app forgot the windows (a sign-out): those this Session was told are the former account's.
+    let asked = 0
+    expect(await shares(() => (asked++ === 0 ? read : null))).toEqual([['primary 93', 'secondary 41'], ['secondary 44']])
+  })
+
+  // The app's data folder is the test's own (test/setup-contract.ts).
+  it('the app gives a Codex Session the windows of its LimitsTracker, null once the user signed out, and records the Session\'s there', async () => {
+    try {
+      const { limits, knownLimits } = await appServerOptions()
+      expect(knownLimits?.()).toBeNull()
+      const [read, told] = [windows(18, 41), windows(20, 41)]
+      appLimits().setWindows('codex', read)
+      expect(knownLimits?.()).toBe(read)
+      limits?.(told)
+      expect(appLimits().windowsOf('codex')).toBe(told)
+      expect(knownLimits?.()).toBe(told)
+      appLimits().setWindows('codex', null)
+      expect(knownLimits?.()).toBeNull()
+    } finally {
+      appAccountLimits().stop()
+    }
   })
 
   it('a turn the Limits do not refuse gives no Limits events and records nothing', async () => {

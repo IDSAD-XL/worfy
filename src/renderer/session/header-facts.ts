@@ -5,9 +5,9 @@ import { invoke } from '../ipc'
 
 // The Model and Effort of the Session header (SessionView.tsx; worfy-polish 52). The model is the one
 // the last system/init named, or the one picked since; an empty name reads as unknown, as none does.
-// The effort is the level worfy asked for. A Codex Session with no level picked runs the level of the
-// user's config.toml, else its model's default level, as Codex names them (`agent.models`,
-// ModelOption.defaultEffort): the header shows that level, marked as the default by a muted value and its tooltip. A mark in the text,
+// The effort is the level worfy asked for. For a Codex Session with no level picked the header shows the one
+// Codex named for it when it started or resumed, else its model's default level (`agent.models`,
+// ModelOption.defaultEffort): marked as the default by a muted value and its tooltip. A mark in the text,
 // such as « (default)», would take the width the model's name has at the default 1280 px window.
 // Claude Code reports no level, so a Claude Session with none picked shows «—», as before.
 
@@ -42,7 +42,7 @@ const CLAUDE_EFFORT_TITLE = 'The level worfy asked for: Claude Code does not rep
 export function headerEffort(effort: string | null, vendor: string | null, defaultEffort: string | null): HeaderFact {
   if (vendor !== 'codex') return { text: effort ?? '—', title: CLAUDE_EFFORT_TITLE, isDefault: false }
   if (effort !== null) return { text: effort, title: 'The level worfy asked Codex for', isDefault: false }
-  if (defaultEffort !== null) return { text: defaultEffort, title: "The default: no level is picked, so Codex runs the level of its config.toml, or the model's default level when it names none", isDefault: true }
+  if (defaultEffort !== null) return { text: defaultEffort, title: "The default: no level is picked. The level Codex named when the Session started or resumed, or the model's default level", isDefault: true }
   return { text: '—', title: "No level is picked: Codex runs the model's default level", isDefault: false }
 }
 

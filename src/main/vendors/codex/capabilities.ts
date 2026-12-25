@@ -164,13 +164,18 @@ export function capabilitiesWithModels(models: readonly Model[]): Capabilities {
 const pickerEfforts = (model: Model): string[] => effortsOf(model).filter(isEffortSetting)
 
 /**
- * The level `model` runs at while none is picked, for the Session header (worfy-polish 52): the one Codex runs the
- * thread at whatever its model (`threadEffort`: `model_reasoning_effort` of config.toml), else the model's own default;
- * none when Codex names none.
+ * The level "Default" is for `model`: the one Codex named for the thread (`threadEffort`) when the model has it, else the
+ * model's own default; null when Codex names none.
  */
+export function codexDefaultLevel(model: Model, threadEffort: string | null): string | null {
+  const effort = threadEffort !== null && effortsOf(model).includes(threadEffort) ? threadEffort : model.defaultReasoningEffort
+  return typeof effort === 'string' && effort !== '' ? effort : null
+}
+
+/** That level in a row of the picker, for the Session header (worfy-polish 52); nothing when Codex names none. */
 const defaultEffortOf = (model: Model, threadEffort: string | null): { defaultEffort?: string } => {
-  const effort = threadEffort ?? model.defaultReasoningEffort
-  return typeof effort === 'string' && effort !== '' ? { defaultEffort: effort } : {}
+  const effort = codexDefaultLevel(model, threadEffort)
+  return effort === null ? {} : { defaultEffort: effort }
 }
 
 /**

@@ -152,6 +152,21 @@ describe('the events of a turn (items.ts), on the scripts of the fake', () => {
       expect(kinds([...over, item('item/started', 'r2', { type: 'enteredReviewMode', id: 'e2', review: 'x' }), ...late])).toEqual(['init', 'result completed'])
     })
 
+    it('the inner turn that starts before Codex says the review began is the review\'s, and its late end ends no later turn', () => {
+      const early = [turn('turn/started', 'inner', 'r'), item('item/started', 'r', { type: 'enteredReviewMode', id: 'e', review: 'x' })]
+      expect(kinds([...early, turn('turn/completed', 'r', 'r'), turn('turn/started', 'next', 'next'), turn('turn/completed', 'inner', 'r')])).toEqual(['init', 'result completed', 'init'])
+    })
+
+    it('lateInner: only a turn whose root is a review that is over', () => {
+      const items = new CodexItems(CONTEXT)
+      const started = (id: string, root: string | null) => ({ id, rootTurnId: root, items: [], status: 'inProgress' }) as unknown as Parameters<CodexItems['lateInner']>[0]
+      items.reviewStarted('r')
+      expect(items.lateInner(started('inner', 'r'))).toBe(false)
+      items.take(turn('turn/completed', 'r', 'r'))
+      expect([started('r', 'r'), started('own', null), started('child', 'other'), started('late', 'r')].map((each) => items.lateInner(each))).toEqual([false, false, false, true])
+      expect(items.turnOf('late')).toBe('r')
+    })
+
     it('a turn outside a review is its own, whatever its root', () => {
       const items = new CodexItems(CONTEXT)
       for (const notification of [turn('turn/started', 'child', 'root'), ...begun, turn('turn/completed', 'r', 'r'), turn('turn/started', 'later', 'r')]) items.take(notification)

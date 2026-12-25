@@ -195,8 +195,9 @@ describe('the models of model/list', () => {
       { value: 'a', displayName: 'A', efforts: ['xhigh', 'minimal', 'none'], defaultEffort: 'xhigh' },
     ])
     expect(codexModelOptions(models.filter((each) => !each.isDefault))[0]?.value).toBe('b')
-    // The thread runs at a level of its own (config.toml), whatever the model (worfy-polish 434).
-    expect(codexModelOptions(models, 'low').map((row) => row.defaultEffort)).toEqual(['low', 'low', 'low'])
+    // The level Codex named for the thread, for each model that has it (worfy-polish 434).
+    expect(codexModelOptions(models, 'low').map((row) => row.defaultEffort)).toEqual(['xhigh', 'low', 'xhigh'])
+    expect(codexModelOptions(models, 'ultra').map((row) => row.defaultEffort)).toEqual(['xhigh', 'ultra', 'xhigh'])
   })
 
   it('asks a Codex Session for its models: the static capabilities without one, when it fails and when it lists none', async () => {

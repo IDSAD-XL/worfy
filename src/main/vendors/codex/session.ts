@@ -20,8 +20,9 @@
 //   compaction, which drops the injected messages, the list counts as the start's again.
 // - setModel, setEffort, setPermissionPreset: what the next `turn/start` takes — only what changed
 //   since the thread was last told (the stable surface: a change does not reach a running turn). null
-//   — "Default" — is the model `model/list` marks as default, and the effort the thread's start named
-//   (`model_reasoning_effort` of the user's config.toml), else that model's default effort.
+//   — "Default" — is the model `model/list` marks as default, and the effort the thread's start or resume
+//   named (`model_reasoning_effort` of the user's config.toml, or perhaps the last turn's after a resume)
+//   when the model has it, else that model's default effort (codexDefaultLevel).
 // - a message that starts with a command of the slash menu (commands.ts, ticket 22): `/compact` →
 //   `thread/compact/start`, `/review` → `review/start` inline, a skill → its `$name` and a `skill` item
 //   in the input of the turn. The skills are those of `skills/list`, asked once per process and again
@@ -104,7 +105,7 @@ import {
 } from './approvals'
 import type { CodexRuntime } from './binary'
 import compactionRules from '../../../../harness/hooks/rules/compaction.md?raw'
-import { codexModelOptions, codexPermissionPreset, codexPresetFor, codexSandboxPolicy, codexSettings, type CodexModelSource } from './capabilities'
+import { codexDefaultLevel, codexModelOptions, codexPermissionPreset, codexPresetFor, codexSandboxPolicy, codexSettings, type CodexModelSource } from './capabilities'
 import { codexCommandOf, codexSlashCommands, CODEX_BUILT_IN_COMMANDS, slashName, type CodexCommand, type CodexSkillSource } from './commands'
 import { boundedText, CodexItems, type CodexUsageRecord } from './items'
 import { CODEX_VENDOR, codexLimitReachedEvent, codexLimitsEvent } from './limits'
@@ -147,8 +148,9 @@ export interface CodexServerOptions {
   /** Where the windows of each `limits` event of the Session go: the app's LimitsTracker; nowhere by default. */
   limits?: (windows: readonly LimitWindow[]) => void
   /**
-   * The windows last read, whoever read them (the poll, another Session): what a sparse update is merged into. Without
-   * it, or when it answers null, the Session's own last windows are.
+   * The windows last read, whoever read them (the poll, this or another Session): what a sparse update is merged into;
+   * null when there are none, before the first read or once a sign-out forgot them. Without it the Session's own last
+   * windows are.
    */
   knownLimits?: () => readonly LimitWindow[] | null
   /**
@@ -315,6 +317,8 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
   private done = false
   /** The turn that runs, once Codex named it; null between turns. */
   private activeTurn: string | null = null
+  /** Whether a `turn/start` waits for its answer: a turn that starts meanwhile is that one. */
+  private startingTurn = false
   /** The turn that ended last: its `turn/start` answer, if late, does not make it run again. */
   private lastEnded: string | null = null
   /** The sends so far, one after the other; never rejects. */
@@ -379,7 +383,7 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
     /** Where each model response goes (CodexServerOptions.usage); none — no record is made. */
     recordUsage?: (record: CodexUsageRecord, cwd: string) => void,
     /** The windows last read (CodexServerOptions.knownLimits). */
-    private readonly knownLimits: () => readonly LimitWindow[] | null = () => null,
+    private readonly knownLimits?: () => readonly LimitWindow[] | null,
   ) {
     // Effort is not part of thread/start: the thread starts on Codex's own, and the first turn names the Session's.
     this.told = { model: opts.settings.model, effort: null, preset }
@@ -471,6 +475,11 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
     return null
   }
 
+  /** The windows last read. The app's answer holds, null too: after a sign-out those of this Session are the former account's. */
+  private lastWindows(): readonly LimitWindow[] {
+    return this.knownLimits === undefined ? this.limitWindows : (this.knownLimits() ?? [])
+  }
+
   /**
    * Codex's windows changed (`account/rateLimits/updated`, during a turn): a `limits` event, and the
    * windows go to the Limits panel (CodexServerOptions.limits). The notification names no thread: the
@@ -478,7 +487,7 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
    * model changes none of them (codexLimitsEvent).
    */
   private limitsUpdated(params: AccountRateLimitsUpdatedNotification): void {
-    const event = codexLimitsEvent(params, Date.now(), this.knownLimits() ?? this.limitWindows)
+    const event = codexLimitsEvent(params, Date.now(), this.lastWindows())
     if (event === null) return
     this.limitWindows = event.windows
     this.out.push(event)
@@ -498,7 +507,7 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
     const { threadId } = notification.params
     const server = this.server
     if (server !== null && (this.threadId === '' || threadId === this.threadId)) {
-      const decided = await codexLimitReachedEvent(server, notification.params, this.limitWindows)
+      const decided = await codexLimitReachedEvent(server, notification.params, this.lastWindows())
       if (decided !== null && !this.done) this.out.push(decided.event)
     }
     if (!this.done) this.notified(notification)
@@ -678,7 +687,8 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
       return
     }
     const answer = await this.request<ReviewStartResponse>('review/start', { threadId: this.threadId, target: command.target, delivery: 'inline' })
-    if (answer.turn.id !== this.lastEnded) this.activeTurn = answer.turn.id
+    this.items.reviewStarted(answer.turn.id)
+    this.activeTurn = answer.turn.id === this.lastEnded ? null : answer.turn.id
   }
 
   /**
@@ -752,6 +762,7 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
     this.told = told
     this.model = model
     let answer: TurnStartResponse
+    this.startingTurn = true
     try {
       answer = await this.request<TurnStartResponse>('turn/start', { threadId: this.threadId, input, ...params })
     } catch (error) {
@@ -759,6 +770,8 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
       this.told = before.told
       this.model = before.model
       throw error
+    } finally {
+      this.startingTurn = false
     }
     if (answer.turn.id !== this.lastEnded) this.activeTurn = answer.turn.id
   }
@@ -781,8 +794,9 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
     // the turn's `init` names that model of `model/list`, so the header shows what the Session runs on.
     if (model === '') model = (await this.listed()).find((each) => each.isDefault)?.model ?? ''
     if (wanted.effort !== told.effort) {
-      const effort = wanted.effort ?? this.threadEffort ?? (await this.listed()).find((each) => each.model === model)?.defaultReasoningEffort
-      if (effort !== undefined) {
+      const row = wanted.effort === null ? (await this.listed()).find((each) => each.model === model) : undefined
+      const effort = wanted.effort ?? (row === undefined ? null : codexDefaultLevel(row, this.threadEffort))
+      if (effort !== null) {
         params.effort = effort
         told.effort = wanted.effort
       }
@@ -826,6 +840,8 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
       if (notification.method === 'thread/closed') this.subagentOver(threadId, null)
       return
     }
+    // The inner turn of a review that is over: no turn of the Session runs, unless worfy started one.
+    if (notification.method === 'turn/started' && !this.startingTurn && notification.params.turn.id !== this.activeTurn && this.items.lateInner(notification.params.turn)) return
     // A compaction keeps the thread's developerInstructions and drops what inject_items added: the next turn tells
     // the Habits again when they differ from those of the start (worfy-habits ticket 03).
     if (notification.method === 'item/completed' && notification.params.item.type === 'contextCompaction') this.habitsTold = this.habitsAtThread

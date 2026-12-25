@@ -244,8 +244,12 @@ export class CodexItems {
   private readonly usages = new Map<string, Usage>()
   /** Turns whose `result` was already given (by an `error`): their `turn/completed` gives none. */
   private readonly ended = new Set<string>()
-  /** The turn of the `/review` that runs, from its `enteredReviewMode` item to its `result`; null between reviews. */
+  /** The turn of the `/review` that runs, until its `result`; null between reviews (reviewStarted). */
   private review: string | null = null
+  /** The turns of the reviews so far: the inner turn of one that is over may still start late. */
+  private readonly reviews = new Set<string>()
+  /** The turn that started last with a root other than itself: it may be the inner one of a review not known yet. */
+  private lastRooted: { id: string; root: string } | null = null
   /** The text of that review once Codex gave it: the agent message that repeats it is not shown again. */
   private reviewText: string | null = null
   /** The turns Codex ran inside a review, each with the review's own turn. */
@@ -269,6 +273,28 @@ export class CodexItems {
   /** The turn a request names for the turn `id` of a notification: the review's for the turn Codex runs inside a review, else `id`. */
   turnOf(id: string): string {
     return this.innerTurns.get(id) ?? id
+  }
+
+  /**
+   * The turn `id` is a review: the answer to `review/start` names it, and so does its `enteredReviewMode` item, whichever
+   * comes first. A turn inside it that started before either is its inner turn too.
+   */
+  reviewStarted(id: string): void {
+    this.reviews.add(id)
+    if (this.lastRooted?.root === id) this.innerTurns.set(this.lastRooted.id, id)
+    if (id === this.review || id === this.endedLast) return
+    this.review = id
+    this.reviewText = null
+  }
+
+  /**
+   * Whether `turn`, which starts, was to run inside a review that is over: an Interrupt right after `/review` completes the
+   * review before its inner turn starts, and nothing completes that one. It is kept as the review's.
+   */
+  lateInner({ id, rootTurnId }: Turn): boolean {
+    if (typeof rootTurnId !== 'string' || rootTurnId === id || rootTurnId === this.review || !this.reviews.has(rootTurnId)) return false
+    this.innerTurns.set(id, rootTurnId)
+    return true
   }
 
   /** The item `id` while it runs. */
@@ -341,7 +367,10 @@ export class CodexItems {
       case 'turn/started': {
         const { id, rootTurnId } = notification.params.turn
         this.startedTurns.add(id)
-        if (this.review !== null && rootTurnId === this.review && id !== this.review) this.innerTurns.set(id, this.review)
+        if (typeof rootTurnId === 'string' && rootTurnId !== id) {
+          this.lastRooted = { id, root: rootTurnId }
+          if (rootTurnId === this.review) this.innerTurns.set(id, rootTurnId)
+        }
         return [this.init()]
       }
       case 'turn/completed':
@@ -437,10 +466,7 @@ export class CodexItems {
 
   /** A tool's start is its `tool_use`; any other item says what it is when it completes. */
   private itemStarted({ item, threadId, turnId }: ItemStartedNotification): AgentEvent[] {
-    if (item.type === 'enteredReviewMode') {
-      this.review = turnId
-      this.reviewText = null
-    }
+    if (item.type === 'enteredReviewMode') this.reviewStarted(turnId)
     const use = toolUse(item)
     if (use === null) return []
     this.started.set(item.id, { item, threadId, turnId })

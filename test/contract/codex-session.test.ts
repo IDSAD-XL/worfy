@@ -691,24 +691,28 @@ describe('a Codex Session: model, effort and preset', () => {
 
   // worfy-polish ticket 434: `model_reasoning_effort` of config.toml, which the thread's start names (`reasoningEffort`).
   describe('a thread that runs at a level of its own', () => {
-    const settingsScript = (method: 'thread/start' | 'thread/resume'): ScriptStep[] =>
-      scriptOf('settings').map((step) => (step['expect'] === 'thread/start' ? { ...step, expect: method, result: { ...(step['result'] as ScriptStep), reasoningEffort: 'xhigh' } } : step))
+    const settingsScript = (method: 'thread/start' | 'thread/resume', reasoningEffort = 'xhigh'): ScriptStep[] =>
+      scriptOf('settings').map((step) => (step['expect'] === 'thread/start' ? { ...step, expect: method, result: { ...(step['result'] as ScriptStep), reasoningEffort } } : step))
     const efforts = (at: Fake) => at.requests('turn/start').map((request) => request.params?.['effort'])
     const defaults = async (session: Live) => (await session.handle.models()).map((row) => row.defaultEffort)
 
-    it('is shown while none is picked, whatever the model, and Default after a pick goes back to it', async () => {
-      const at = fakeOf(settingsScript('thread/start'))
+    // The script's gpt-5.5-codex has xhigh, its gpt-5.4 has not; neither has ultra.
+    it.each([
+      ['is shown while none is picked, for a model that has it, and Default after a pick goes back to it', 'xhigh', ['xhigh', 'xhigh', 'low'], 'xhigh'],
+      ['that the model does not have is neither shown nor sent: Default is the model\'s own', 'ultra', ['medium', 'medium', 'low'], 'medium'],
+    ])('%s', async (_case, level, shown, sent) => {
+      const at = fakeOf(settingsScript('thread/start', level))
       const session = await live(at)
       await session.handle.send(message('One'))
       await session.until(isResult, 'the first result')
-      expect(await defaults(session)).toEqual(['xhigh', 'xhigh', 'xhigh'])
+      expect(await defaults(session)).toEqual(shown)
       await session.handle.setEffort('high')
       await session.handle.send(message('Two'))
       await eventually(() => session.events.filter(isResult).length === 2, 'the second result')
       await session.handle.setEffort(null)
       await session.handle.send(message('Three'))
       await eventually(() => session.events.filter(isResult).length === 3, 'the third result')
-      expect(efforts(at)).toEqual([undefined, 'high', 'xhigh'])
+      expect(efforts(at)).toEqual([undefined, 'high', sent])
     })
 
     it('of a resumed thread counts with none picked; with a pick it may be that pick, so Default stays the model\'s', async () => {
@@ -726,7 +730,7 @@ describe('a Codex Session: model, effort and preset', () => {
         await eventually(() => session.events.filter(isResult).length === 3, 'the third result')
         return { shown, sent: efforts(at) }
       }
-      expect(await resumed(null)).toEqual({ shown: ['xhigh', 'xhigh', 'xhigh'], sent: [undefined, 'low', 'xhigh'] })
+      expect(await resumed(null)).toEqual({ shown: ['xhigh', 'xhigh', 'low'], sent: [undefined, 'low', 'xhigh'] })
       expect(await resumed('high')).toEqual({ shown: ['medium', 'medium', 'low'], sent: ['high', 'low', 'medium'] })
     })
   })
@@ -1500,6 +1504,55 @@ describe('a Codex Session: the slash menu (worfy-multi-vendor ticket 22)', () =>
       await session.handle.send(message('Go on'))
       await eventually(() => results(session.events) === 2, 'the next turn')
       expect(at.requests('turn/steer')).toEqual([])
+    })
+
+    const innerStarted = steps.slice(4, 13).find((step) => step['notify'] === 'turn/started') as ScriptStep
+    const interrupted = [{ expect: 'turn/interrupt', result: {} }, completed('turn_r1', 'interrupted')]
+
+    it('Interrupt right after /review: the inner turn that starts once the review is over starts no turn, and the next message does', async () => {
+      const at = fakeOf([...start, ...reviews[0].slice(0, 3), ...interrupted, innerStarted, answers['model/list'], ...turn('turn_2')])
+      const session = await live(at)
+      await session.handle.send(message('/review'))
+      await session.handle.interrupt()
+      await session.until(isResult, 'the end of the review')
+      // Its answer comes after the late turn/started.
+      await session.handle.models()
+      expect(session.events.filter((event) => event.type === 'init')).toEqual([])
+      await session.handle.send(message('Go on'))
+      await eventually(() => results(session.events) === 2, 'the next turn')
+      expect(at.requests('turn/start')).toHaveLength(1)
+      expect(at.requests('turn/steer')).toEqual([])
+    })
+
+    it('an inner turn that starts before the enteredReviewMode item is the review\'s too', async () => {
+      const [asked, entered, enteredWhole, begun, listed, ...rest] = reviews[0] as [ScriptStep, ScriptStep, ScriptStep, ScriptStep, ScriptStep, ...ScriptStep[]]
+      const at = fakeOf([...start, asked, begun, listed, entered, enteredWhole, ...rest, ...turn('turn_2')])
+      const session = await live(at)
+      await session.handle.send(message('/review'))
+      await session.handle.models()
+      await session.until(isResult, 'the review')
+      await session.handle.send(message('Go on'))
+      await eventually(() => results(session.events) === 2, 'the next turn')
+      expect(at.requests('turn/start')).toHaveLength(1)
+      expect(at.requests('turn/steer')).toEqual([])
+    })
+
+    it('a turn worfy started after the review runs, though Codex names the review as its root, and an inner turn that starts then changes nothing', async () => {
+      const [asked, started] = turn('turn_2') as [ScriptStep, ScriptStep]
+      const params = started['params'] as { turn: ScriptStep }
+      // Codex says the turn started before it answers turn/start: worfy does not know its id yet.
+      const rooted = { ...started, after: 'turn/start', params: { ...params, turn: { ...params.turn, rootTurnId: 'turn_r1' } } }
+      const at = fakeOf([...start, ...reviews[0].slice(0, 3), ...interrupted, rooted, asked, { ...innerStarted, after: 'model/list' }, answers['model/list'], { expect: 'turn/interrupt', result: {} }, completed('turn_2', 'interrupted')])
+      const session = await live(at)
+      await session.handle.send(message('/review'))
+      await session.handle.interrupt()
+      await session.until(isResult, 'the end of the review')
+      await session.handle.send(message('Go on'))
+      await session.handle.models()
+      expect(session.events.filter((event) => event.type === 'init')).toHaveLength(1)
+      await session.handle.interrupt()
+      await eventually(() => results(session.events) === 2, 'the end of the next turn')
+      expect(at.requests('turn/interrupt').map((request) => request.params?.['turnId'])).toEqual(['turn_r1', 'turn_2'])
     })
 
     it('a turn/completed that comes late for the turn inside the review ends no later turn', async () => {
