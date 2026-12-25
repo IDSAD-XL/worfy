@@ -1019,6 +1019,16 @@ describe('the system notifications of the Assistant', () => {
       expect(store.read().notices?.told).toEqual(after.w.core.items(SHOP).map((item) => item.id))
     })
 
+    it('keeps only what it told of: an item that is not urgent is none', () => {
+      const store = memoryWindowState()
+      const { w, look } = run(store)
+      w.core.ingest(ciRed())
+      w.core.ingest(runStopped())
+      look()
+      expect(w.core.items(SHOP)).toHaveLength(2)
+      expect(store.read().notices?.told).toEqual(w.core.items(SHOP).flatMap((item) => (item.source === 'autopilot' ? [item.id] : [])))
+    })
+
     it('a file that cannot be written costs the memory of a restart, not the notification, which still comes once', () => {
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
       const kept = memoryWindowState()

@@ -39,9 +39,11 @@ const { removeTree } = await import('../../src/main/storage/remove')
 const power = { on: () => undefined, removeListener: () => undefined }
 const HOUR = 60 * 60_000
 const stops: (() => void)[] = []
+/** The day of the test, one later each time: the files of the data folder outlive a repeat. */
+let day = 0
 
 beforeEach(() => {
-  vi.useFakeTimers({ now: Date.UTC(2026, 11, 23, 12, 0) })
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 23 + day++, 12, 0) })
   app.limits = { windows: {} }
   app.items = []
 })
@@ -75,16 +77,18 @@ it('a stopped Run of a duty that is off wakes nobody; the duty turned on, it wak
   const loop = startAssistantWake((wake) => void wakes.push(wake), power)!
   stops.push(() => loop.stop())
   await vi.advanceTimersByTimeAsync(1000)
-  app.items = [stopped('run-1')]
+  const id = `run-${day}`
+  app.items = [stopped(id)]
   await vi.advanceTimersByTimeAsync(2 * HOUR)
   expect(wakes).toEqual([])
   appDuties().configure('work-stalled', { enabled: true })
   await vi.advanceTimersByTimeAsync(0)
-  expect(wakes.map((wake) => [wake.reason, wake.items.map((item) => item.id)])).toEqual([['urgent', ['run-1']]])
+  expect(wakes.map((wake) => [wake.reason, wake.items.map((item) => item.id)])).toEqual([['urgent', [id]]])
 })
 
 it('the check of Slack waits for the Limits of the app and goes when they let it, only while its duty is enabled', async () => {
   appSettingsStore().set({ assistant: { on: true }, assistantSchedule: { checks: { slack: { enabled: true, sleepOutsideWorkHours: false } } } })
+  appDuties().configure('source:slack', { enabled: true })
   const resetsAt = Date.now() / 1000 + 5 * 3600
   app.limits = { windows: { five_hour: { utilization: 0.9, resetsAt, status: 'allowed', receivedAt: Date.now(), source: 'sdk' } } }
   const run = vi.fn(() => Promise.resolve())

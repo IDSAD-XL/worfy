@@ -1124,6 +1124,8 @@ describe('ScheduledRuns: background tasks and a person (worfy-polish ticket 316)
       expect(h.runs.running(SCHEDULE_ID)).toBe(false)
       expect(h.lines).toHaveLength(1)
       expect(h.notes).toEqual([])
+      // Only a run that was over leaves no temporary files: a run cut off goes on with them (worfy-polish 446).
+      expect(h.approval).toMatchObject({ closed: true, tempGone: h.lines[0]?.closing !== undefined })
       return structuredClone(h.lines[0]!)
     }
 
