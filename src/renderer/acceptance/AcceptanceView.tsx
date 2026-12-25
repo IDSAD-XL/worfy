@@ -265,8 +265,9 @@ function ItemPane({ row, root, model }: { row: AcceptanceItemRow; root: string |
   const repoUrl = model?.repoUrl ?? null
   const projectRepos = useProjectRepos(root)
   // The queue carries the number alone: the repository it is in is said by the model's Ticket.
-  const pr = ticketPrsOf({ ...full, pr: ticket.pr }).find((each) => each.number === ticket.pr)
-  const prPage = pr === undefined ? null : prUrl(pr, repoUrl, projectRepos !== undefined && projectRepos.repos.length < 2)
+  const single = projectRepos !== undefined && projectRepos.repos.length < 2
+  const pr = ticketPrsOf({ ...full, pr: ticket.pr }, single).find((each) => each.number === ticket.pr)
+  const prPage = pr === undefined ? null : prUrl(pr, repoUrl, root === undefined || projectRepos === undefined ? undefined : { root, repos: projectRepos.repos })
   const prepared = row.prepared.filter((each) => each.state === 'verified').length
   const needs = item.needs === null ? null : `needs ${item.needs.platform}${item.needs.copy === null ? '' : ` ${item.needs.copy}`}`
   return (

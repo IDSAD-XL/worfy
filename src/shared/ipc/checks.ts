@@ -256,6 +256,9 @@ export function pullOfTicket(snapshot: ChecksSnapshot, ticket: TicketLike): Pull
  */
 const comparable = (path: string): string => (isWindowsAbsolutePath(path) ? path.replaceAll('\\', '/').toLowerCase() : path)
 
+/** Whether two paths are of one folder. */
+export const sameFolder = (a: string, b: string): boolean => comparable(a) === comparable(b)
+
 /** Whether `path` is `folder` or lies under it; both are `comparable`. */
 const inside = (path: string, folder: string): boolean => path === folder || path.startsWith(folder.endsWith('/') ? folder : `${folder}/`)
 

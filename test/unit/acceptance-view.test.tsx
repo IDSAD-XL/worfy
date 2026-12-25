@@ -279,10 +279,12 @@ describe('the pane of an item', () => {
 
   describe('Open PR of a Ticket with a `Repo:` line (worfy-polish 436)', () => {
     const PAGE = 'https://github.com/example/shop'
-    const shown = async (repo: string, repos: string[]) => {
+    const ROOT = PROJECTS.projects[0]!.path
+    /** `repo`: the `Repo:` line; `own`: the name in the Profile of the repository the root is, among `repos`. */
+    const shown = async (repo: string, repos: string[], own: string | null = null, header: object = {}) => {
       await view(FULL, {
-        'checks.repos': () => ({ ok: true, value: { mode: 'full', repos: repos.map((name) => ({ name, path: `/projects/demo/${name}` })) } }),
-        'workflow.open': (input) => ({ ok: true, value: { root: (input as { root: string }).root, epics: [], tickets: [{ ...MODEL_TICKETS[0], repo, pr: 40 }], error: null, branchErrors: [], repoUrl: PAGE } }),
+        'checks.repos': () => ({ ok: true, value: { mode: 'full', repos: repos.map((name) => ({ name, path: name === own ? ROOT : `/projects/clones/${name}` })) } }),
+        'workflow.open': (input) => ({ ok: true, value: { root: (input as { root: string }).root, epics: [], tickets: [{ ...MODEL_TICKETS[0], repo, pr: 40, ...header }], error: null, branchErrors: [], repoUrl: PAGE } }),
       })
       // "Item 2 of 3": the model is read. The mode line: checks.repos is answered.
       await waitFor(() => expect(textOf(pane())).toContain('Item 2 of 3'))
@@ -294,18 +296,33 @@ describe('the pane of an item', () => {
     }
 
     it('of another repository than the root: no link to a PR of the root with the same number', async () => {
-      await shown('lib', ['shop', 'lib'])
+      await shown('lib', ['shop', 'lib'], 'shop')
       expect(screen.queryByTestId('acceptance-open-pr')).toBeNull()
       expect(screen.getByTestId('acceptance-open-ticket')).toBeTruthy()
     })
 
     it("of the root's own repository: its PR", async () => {
-      await shown('shop', ['shop', 'lib'])
+      await shown('shop', ['shop', 'lib'], 'shop')
       expect(await opened()).toEqual([{ url: `${PAGE}/pull/40` }])
     })
 
+    it("of the root's own repository whose name in the Profile is not the one on GitHub: its PR", async () => {
+      await shown('shop-2', ['shop-2', 'lib'], 'shop-2')
+      expect(await opened()).toEqual([{ url: `${PAGE}/pull/40` }])
+    })
+
+    it("of another clone that has the name the root's repository has on GitHub: no link", async () => {
+      await shown('shop', ['shop-2', 'shop'], 'shop-2')
+      expect(screen.queryByTestId('acceptance-open-pr')).toBeNull()
+    })
+
+    it('in a Project of one repository `PR: lib#40`: no link to its own PR 40', async () => {
+      await shown('lib', ['shop-2'], 'shop-2', { prs: [{ repo: 'lib', number: 40 }] })
+      expect(screen.queryByTestId('acceptance-open-pr')).toBeNull()
+    })
+
     it('in a Project of one repository: its PR, whatever the `Repo:` line calls it', async () => {
-      await shown('storefront', [])
+      await shown('storefront', ['shop-2'], 'shop-2')
       expect(await opened()).toEqual([{ url: `${PAGE}/pull/40` }])
     })
   })

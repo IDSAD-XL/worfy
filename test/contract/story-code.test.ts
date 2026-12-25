@@ -314,6 +314,26 @@ describe('the story file and its code through the source of the workflow (ADR-01
     expect(asked).toHaveLength(1)
   })
 
+  it('in a Project of one repository, named by its folder, a bare `PR: #N` is read at its root whatever `Repo:` says, and `PR: lib#N` is not read there (worfy-polish 436)', async () => {
+    const repo = join(dir, 'silent-repo')
+    const { base, squash } = mainWithSquash(repo)
+    const layout: ProjectLayout = { ...silentWithStory(repo, fixture('pr-en.md').replace('PR: #212', 'PR: -')), repos: [{ name: 'silent-repo', path: repo }] as unknown as ProjectLayout['repos'] }
+    const cart = fragmentsOf('pr-en.md').find((fragment) => fragment.path === 'src/cart.ts' && fragment.startLine === 10)!
+    const asked: string[] = []
+    const prCommits = (folder: string, pr: number) => {
+      asked.push(`${folder} #${String(pr)}`)
+      return Promise.resolve({ merge: squash, head: base })
+    }
+    const at = { path: 'demo-cart/stories/04-cart-total.md', pr: null }
+    const read = (ticket: object, of = layout) => storyFragmentCode(of, at, cart, { git: runner, prCommits, ticketPr: ticketPrFromModel(() => Promise.resolve({ tickets: [{ epic: 'demo-cart', num: 4, pr: 212, ...ticket }] })) })
+    expect(await read({ repo: 'demo-cart' })).toMatchObject({ startLine: 13, reason: null })
+    expect(await read({ prs: [{ repo: 'silent-repo', number: 212 }] })).toMatchObject({ startLine: 13, reason: null })
+    expect(asked).toEqual([`${repo} #212`, `${repo} #212`])
+    expect(await read({ prs: [{ repo: 'lib', number: 212 }] })).toMatchObject({ fromHead: true, reason: 'no-anchor' })
+    expect(await read({ prs: [{ repo: 'lib', number: 212 }] }, { ...layout, repos: [] })).toMatchObject({ fromHead: true, reason: 'no-anchor' })
+    expect(asked).toHaveLength(2)
+  })
+
   it('asks gh once per PR: thirty fragments of a story share one answer, an open PR is asked again after PR_HEAD_TTL_MS, a merged one never, a failure at once', async () => {
     const repo = join(dir, 'silent-repo')
     const { base, squash } = mainWithSquash(repo)

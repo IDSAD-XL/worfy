@@ -494,6 +494,14 @@ describe('prSearch.run: what GitHub refuses', () => {
     expect(bench.searchCalls()).toEqual([])
   })
 
+  it.each(['gh not found (gh)', 'gh gave no answer in 30 s'])('%s while the account gives its token: the search failed, not the sign-in (worfy-polish 436)', async (reason) => {
+    const bench = setUp()
+    const search = new PrSearch({ run: () => Promise.reject(new Error(reason)), account: async () => ME, repos: async () => [API], inboxRow: () => null, rates: bench.inbox, now: () => bench.clock.now })
+    const result = await search.run(bench.project, { text: 'retry', scope: 'project' })
+    expect(result.notices).toEqual([{ kind: 'failed', text: `gh auth token -u ${ME} failed: ${reason}`, url: null }])
+    expect(result.rows).toEqual([])
+  })
+
   it('a Project without a repository on GitHub searches nothing in its scopes', async () => {
     const bench = setUp()
     const search = new PrSearch({ run: bench.gh.run, account: async () => ME, repos: async () => [], inboxRow: () => null, rates: bench.inbox, now: () => bench.clock.now })
@@ -504,6 +512,19 @@ describe('prSearch.run: what GitHub refuses', () => {
 })
 
 describe('prSearch.pull: one PR of the results', () => {
+  it.each([
+    ['gh not found (gh)', 'failed', `gh auth token -u ${ME} failed: gh not found (gh)`],
+    ['gh gave no answer in 30 s', 'failed', `gh auth token -u ${ME} failed: gh gave no answer in 30 s`],
+    [`no oauth token found for github.com account ${ME}`, 'sign-in', `GitHub refused the sign-in: no gh login for ${ME}`],
+  ])('%s while the account gives its token: %s (worfy-polish 436)', async (reason, kind, text) => {
+    const bench = setUp([stubPull(WEB, 5)])
+    const search = new PrSearch({ run: () => Promise.reject(new Error(reason)), account: async () => ME, repos: async () => [API], inboxRow: () => null, rates: bench.inbox, now: () => bench.clock.now })
+    const read = await search.pull(bench.project, { repo: WEB, number: 5 })
+    expect(read).toMatchObject({ row: null, readAt: null })
+    expect(read.notices.map((each) => each.kind)).toEqual([kind])
+    expect(read.notices[0]!.text).toContain(text)
+  })
+
   it('outside the inbox: read once, kept by its updatedAt, read again on refresh; nothing is marked seen', async () => {
     const bench = setUp([stubPull(WEB, 5)])
     const first = await bench.search.pull(bench.project, { repo: WEB, number: 5 })

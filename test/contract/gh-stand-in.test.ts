@@ -70,9 +70,10 @@ describe('ghRunner over a program that is a .mjs script', () => {
     await expect(run(['pr', 'list'], scratch)).rejects.toThrow(/^error connecting to api\.github\.com$/)
   })
 
-  it('when nothing could be started, the reason names the program worfy was told to run, not the Node that runs it', async () => {
+  it('a folder that is not there is said to be missing, not gh (worfy-polish 436)', async () => {
+    const folder = join(scratch, 'no-such-folder')
     const run = ghRunner({ command: SCRIPT, env: () => Promise.resolve(appEnv()), timeoutMs: 10_000 })
-    await expect(run(['pr', 'list'], join(scratch, 'no-such-folder'))).rejects.toThrow(`gh not found (${SCRIPT})`)
+    await expect(run(['pr', 'list'], folder)).rejects.toThrow(new Error(`the folder ${folder} does not exist: gh cannot run there`))
   })
 
   it('a relative script path is found from worfy\'s own folder, though gh runs in the Project root', async () => {

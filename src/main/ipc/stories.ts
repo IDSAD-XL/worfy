@@ -67,7 +67,7 @@ import { remoteRepos } from '../github/inbox'
 import { readProjectSettings } from '../projects/settings'
 import { projectStore } from '../projects/store'
 import { claudeHome, dataRoot } from '../storage/paths'
-import { cachedPrCommits, repoFolderOf, storyFragmentCode, storyPathParts, ticketPrFromModel, type PrCommits, type TicketPr } from '../stories/code'
+import { cachedPrCommits, isSingleRepo, repoFolderOf, storyFragmentCode, storyPathParts, ticketPrFromModel, type PrCommits, type TicketPr } from '../stories/code'
 import type { StoryFile } from '../../shared/stories/schema'
 import type { WorkflowModel } from '../../shared/workflow/types'
 import { askFolder, gatherMaterial, StoryAsker, storyHeadOf, type AskSources } from '../stories/ask'
@@ -285,9 +285,10 @@ export function committedPrSources(gh: Pick<AskSources, 'prView' | 'prDiff'>, ti
   let clone: string | null = null
   return {
     ticketPr: async (folder, epic, num) => {
-      const pr = await ticketPr(folder, epic, num)
+      const where = await layout(folder)
+      const pr = await ticketPr(folder, epic, num, isSingleRepo(where))
       if (pr === null) return null
-      clone = repoFolderOf(await layout(folder), pr.repo)
+      clone = repoFolderOf(where, pr.repo)
       return clone === null ? null : pr.number
     },
     prView: (folder, pr) => gh.prView(clone ?? folder, pr),
@@ -316,7 +317,7 @@ const asker = (): StoryAsker =>
       const sources: AskSources =
         root === undefined
           ? { ...committedPrSources(await ghSources(), ticketPr, (folder) => projectLayouts().get(folder)), ticketFile: ticketFileOf, account: projectAccount }
-          : { ...(await ghSources(request.made?.repo ?? null)), ticketPr: async (_folder, epic, num) => (await ticketPr(root, epic, num))?.number ?? null, ticketFile: (_folder, epic, ticket) => ticketFileOf(root, epic, ticket), account: () => projectAccount(root) }
+          : { ...(await ghSources(request.made?.repo ?? null)), ticketPr: async (_folder, epic, num) => (await ticketPr(root, epic, num, false))?.number ?? null, ticketFile: (_folder, epic, ticket) => ticketFileOf(root, epic, ticket), account: () => projectAccount(root) }
       return gatherMaterial(request.folder, request.story, request.about, sources)
     },
     commit: headOf,
