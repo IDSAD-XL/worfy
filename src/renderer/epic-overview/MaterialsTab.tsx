@@ -42,7 +42,7 @@ import { Select } from '../theme/Select'
 import { askAboutFile } from './ask-about'
 import { fenced, materialFileLink, materialGroups, materialKey, materialView, namedIn, notFoundReason, type MaterialView } from './materials'
 import { EditableDoc } from './SectionEditor'
-import { fileLinkOf, specBody } from './spec-text'
+import { fileLinkOf, specBody, titleOf } from './spec-text'
 import './materials-tab.css'
 
 type OverviewTicket = EpicRead['overview']['tickets'][number]
@@ -274,7 +274,7 @@ function MaterialViewer({ projectId, read, material, beside, onBeside, onClose }
               className="w-eo-mat__select"
               aria-label="Beside a Ticket"
               value={beside?.kind === 'ticket' ? String(beside.num) : ''}
-              options={[{ value: '', label: 'Beside a Ticket…' }, ...tickets.map((ticket) => ({ value: String(ticket.num), label: `${nn(ticket.num)} ${ticket.title}` }))]}
+              options={[{ value: '', label: 'Beside a Ticket…' }, ...tickets.map((ticket) => ({ value: String(ticket.num), label: `${nn(ticket.num)} ${titleOf(ticket)}` }))]}
               onChange={(value) => onBeside(value === '' ? null : { kind: 'ticket', num: Number(value) })}
             />
           ) : null}

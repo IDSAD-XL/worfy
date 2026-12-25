@@ -27,7 +27,7 @@ import { MaterialsTab } from './MaterialsTab'
 import { useEpicOverview } from './open'
 import { EditContext, type EditTarget } from './edits-store'
 import { EditableDoc, SaveEdits } from './SectionEditor'
-import { fileLinkOf, firstParagraph, plainTitle, specBody } from './spec-text'
+import { fileLinkOf, firstParagraph, plainTitle, specBody, titleOf } from './spec-text'
 import { WorkTab } from './WorkTab'
 import { TicketsTab } from './TicketsTab'
 import './epic-overview.css'
@@ -61,9 +61,6 @@ const KIND_WORDS: Readonly<Record<EpicMaterial['kind'], readonly [string, string
 
 const nn = (num: number): string => String(num).padStart(2, '0')
 const counted = (count: number, [one, many]: readonly [string, string]): string => `${count} ${count === 1 ? one : many}`
-
-/** A Ticket's title without the number epic-status may put before it («03 — Receipt» → «Receipt»). */
-const titleOf = (ticket: Pick<OverviewTicket, 'num' | 'title'>): string => ticket.title.replace(/^\s*0*(\d+)\s*[—–:.-]\s*/u, (all, num: string) => (Number(num) === ticket.num ? '' : all)) || ticket.title
 
 // ── the header ──────────────────────────────────────────────────────────────
 

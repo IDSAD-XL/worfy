@@ -326,6 +326,7 @@ describe('an inactive Accept says why beside it (worfy-polish 341)', () => {
     const { ScheduleEditor } = await import('../../src/renderer/schedules/ScheduleEditor')
     render(<ScheduleEditor schedule={schedule(1, { projectId: 'gone-0000000d', state: 'Needs Accept', next: null })} timeZone="Europe/Berlin" onClose={() => undefined} />)
     await waitFor(() => expect(whyOf('Accept')).toBe('Choose a project of this machine for this schedule.'))
+    expect(field('Project').textContent).toBe('Project not found')
     await inactive()
   })
 
@@ -546,6 +547,13 @@ describe('Edit', () => {
     expect(isTicked(within(dialog()).getByRole('checkbox', { name: 'Use global threshold (80 %)' }))).toBe(false)
     expect(field('5-hour window threshold').value).toBe('70')
     expect(field('Weekly threshold').value).toBe('')
+  })
+
+  it('a time zone the list of the system does not have stands among the choices', async () => {
+    await editor(schedule(1, { rule: { freq: 'DAILY', interval: 1, byHour: [6], byMinute: 5, start: '2026-11-02T06:05', timeZone: 'US/Eastern' } }))
+    const labels = optionLabels(field('Time zone'))
+    expect(labels[0]).toBe('US/Eastern')
+    expect(labels).toContain('Europe/Berlin')
   })
 
   it('Review and Accept of a Schedule in Needs Accept accepts it as it is', async () => {

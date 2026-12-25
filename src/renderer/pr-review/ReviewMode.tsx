@@ -644,12 +644,14 @@ export function ReviewMode({ projectId, row, readOnly, onRefresh, viewer = null 
             Side by side
           </ToggleGroupItem>
         </ToggleGroup>
-        <Checkbox checked={wrap} onCheckedChange={setWrap}>
-          Wrap
-        </Checkbox>
-        <Checkbox checked={hideWhitespace} onCheckedChange={setHideWhitespace}>
-          Hide whitespace
-        </Checkbox>
+        <span className="w-changes__checks">
+          <Checkbox checked={wrap} onCheckedChange={setWrap}>
+            Wrap
+          </Checkbox>
+          <Checkbox checked={hideWhitespace} onCheckedChange={setHideWhitespace}>
+            Hide whitespace
+          </Checkbox>
+        </span>
         <span className="w-changes__spacer" />
         <span className="w-changes__muted w-pr-review__keys">j / k file · n / p hunk{local ? ' · v Viewed · c comment' : ''} · Esc close</span>
       </div>

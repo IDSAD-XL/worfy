@@ -23,7 +23,7 @@ import { closeLibrary, useLibrary } from '../../src/renderer/results/library-sto
 import { draftKey, readDraft } from '../../src/renderer/session/drafts'
 import { setView, useNavigation } from '../../src/renderer/session/navigation'
 import { axeViolations } from './jsdom-axe'
-import { chooseOption } from './own-fields'
+import { chooseOption, optionLabels } from './own-fields'
 
 const PROJECT = 'shop-0a1b2c3d'
 const ROOT = '/repos/shop'
@@ -511,6 +511,8 @@ describe('two columns', () => {
   it('a material beside a Ticket: its full text read with tickets.read', async () => {
     await tab()
     await open(NOTE.shown)
+    // The number once: epic-status puts it before the title too.
+    expect(optionLabels(within(viewer()).getByRole('combobox', { name: 'Beside a Ticket' }))).toEqual(['Beside a Ticket…', '01 The till', '02 The receipt'])
     chooseOption(within(viewer()).getByRole('combobox', { name: 'Beside a Ticket' }), '2')
     await settle()
     expect(callsOf('tickets.read').map((call) => call.input)).toEqual([{ projectId: PROJECT, epic: EPIC, num: 2, slug: 't2' }])

@@ -38,7 +38,7 @@ import { useProjects } from '../../projects/useProjects'
 import { usePipeline } from '../../pipeline/usePipeline'
 import { useTicketReturns } from '../../pipeline/useTicketReturns'
 import { usePrInbox } from '../../pr-inbox/usePrInbox'
-import { isTextTarget } from '../../shortcuts/match'
+import { isFieldTarget } from '../../shortcuts/match'
 import { openLayers } from '../../theme/open-layers'
 import { useWorkflow } from '../../workflow/useWorkflow'
 import { limitsLinesOf, useLimitsLedger } from '../badges/limits-share'
@@ -179,7 +179,7 @@ export function escapeFoldsDoneStack(event: EscapePress, selected: number, doc: 
   if (event.key !== 'Escape' || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return false
   if (selected > 0) return false
   // A field, as the Canvas's other keys see it.
-  if (isTextTarget(event.target)) return false
+  if (isFieldTarget(event.target)) return false
   return openLayers(doc).length === 0
 }
 

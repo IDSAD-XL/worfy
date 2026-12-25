@@ -29,7 +29,7 @@ import { drawnUnderTagFilter, useCanvasRequests } from '../../find/canvas-reques
 import { focusModeActive } from '../../focus/focus-state'
 import { writeAction } from '../../projects/read-only'
 import { activeProject, useProjects, useReadOnly } from '../../projects/useProjects'
-import { isTextTarget, matches } from '../../shortcuts/match'
+import { isFieldTarget, matches } from '../../shortcuts/match'
 import { useEdgeFocus } from '../edge-focus'
 import { familyOf } from '../family'
 import { deletableNodes, deleteToTrash, grouped, historyOf } from '../history'
@@ -89,9 +89,9 @@ function useCanvasKeys(projectId: string | undefined): void {
     }
     const selectedNodes = () => flow.getNodes().filter((node) => node.selected && !node.hidden)
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
-      // In a place to type ⌘Z, Delete and Backspace belong to the text. The other modifier (Ctrl on
+      // In a field ⌘Z, Delete and Backspace belong to it. The other modifier (Ctrl on
       // macOS, the Windows key on Windows) and Alt make another combination (matches).
-      if (event.defaultPrevented || isTextTarget(event.target)) return
+      if (event.defaultPrevented || isFieldTarget(event.target)) return
       if (!onCanvas(event)) return
       const undo = matches(event, SHORTCUTS.undo)
       if (undo || matches(event, SHORTCUTS.redo)) {

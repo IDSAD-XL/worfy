@@ -4,6 +4,10 @@
 import type { EpicMaterial, EpicRead } from '../../shared/ipc/epic'
 
 type OverviewSpec = NonNullable<EpicRead['overview']['spec']>
+type OverviewTicket = EpicRead['overview']['tickets'][number]
+
+/** A Ticket's title without the number epic-status may put before it («03 — Receipt» → «Receipt»). */
+export const titleOf = (ticket: Pick<OverviewTicket, 'num' | 'title'>): string => ticket.title.replace(/^\s*0*(\d+)\s*[—–:.-]\s*/u, (all, num: string) => (Number(num) === ticket.num ? '' : all)) || ticket.title
 
 /** The text of a section title as it reads: code marks, emphasis and links reduced to their words. */
 export function plainTitle(title: string): string {

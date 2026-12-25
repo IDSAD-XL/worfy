@@ -22,7 +22,7 @@ import { launchApp } from './helpers'
 //
 // worfy-integrations ticket 09: Sign in with OAuth against the OAuth stub
 // (test/fixtures/integrations/oauth-stub.ts), an Integration turned on while a Session runs reaching it on Restart, and
-// a refused refresh read as «Sign-in needed» in the row, in the chip «MCP n/m» and in Settings → Health.
+// a refused refresh read as «Sign-in needed» in the row and in Settings → Health, and as «Sign in to use it here» in the chip «MCP n/m».
 //
 // worfy-polish ticket 364: Sign in opens the person's default browser, which a stand-in plays here (browserOf): no
 // browser opens. «Use a worfy window» closes the listener of the browser's sign-in and signs in in a worfy window.
@@ -219,7 +219,7 @@ test('Add integration signs in to a custom server, a second Project signs in to 
   }
 })
 
-test('Sign in with OAuth in the default browser; Restart gives the Integration to the running Session; a refused refresh is «Sign-in needed» in the row, the chip and Settings → Health', async () => {
+test('Sign in with OAuth in the default browser; Restart gives the Integration to the running Session; a refused refresh is said in the row, the chip and Settings → Health', async () => {
   const oauth = await startOAuthStub()
   const env = { WORFY_DATA_DIR: dataDir, WORFY_CLAUDE_HOME: claudeHome, WORFY_AGENT_SCRIPT: 'session-mcp' }
   const app = await launchApp({ env })
@@ -291,10 +291,10 @@ test('Sign in with OAuth in the default browser; Restart gives the Integration t
     await again.getByRole('button', { name: 'Close' }).click()
     await expect(again).toHaveCount(0)
 
-    // The chip says so, and its Sign in is worfy's, not Claude Code's.
+    // The chip says it to the person (the agent's tools get the text for it), and its Sign in is worfy's, not Claude Code's.
     await chip.click()
     await expect(tracker.getByTestId('mcp-row-status')).toHaveText('needs auth')
-    await expect(tracker.getByTestId('mcp-row-error')).toHaveText('Sign-in needed: Tracker A. Ask the user to sign in in worfy.')
+    await expect(tracker.getByTestId('mcp-row-error')).toHaveText('Sign in to use it here')
     await expect(tracker.getByRole('button', { name: 'Sign in' })).toBeVisible()
     await shoot(window, popover, 'chip-sign-in-needed', '09')
     await popover.press('Escape')

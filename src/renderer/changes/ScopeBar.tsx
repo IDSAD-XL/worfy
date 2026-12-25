@@ -166,8 +166,10 @@ export function ScopeBar({ scopes, commits, lists, scope, onScope, onRefresh, la
             Side by side
           </ToggleGroupItem>
         </ToggleGroup>
-        <Check label="Wrap" checked={wrap} onChange={onWrap} testId="changes-wrap" />
-        <Check label="Hide whitespace" checked={hideWhitespace} onChange={onHideWhitespace} testId="changes-hide-whitespace" />
+        <span className="w-changes__checks">
+          <Check label="Wrap" checked={wrap} onChange={onWrap} testId="changes-wrap" />
+          <Check label="Hide whitespace" checked={hideWhitespace} onChange={onHideWhitespace} testId="changes-hide-whitespace" />
+        </span>
         <span className="w-changes__spacer" />
         {compareRepos.length > 0 ? (
           <>

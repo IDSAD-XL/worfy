@@ -20,9 +20,9 @@ const COST_OPTIONS: readonly { cost: DemoCost; text: string }[] = [
 ]
 
 const styles = {
-  group: { margin: '6px 0 0', minWidth: 0 },
-  label: { fontSize: 'var(--text-11)', lineHeight: '14px', fontWeight: 600, color: 'var(--text-muted)' },
-  options: { display: 'flex', flexDirection: 'column', marginTop: 2 },
+  group: { margin: '4px 0 0', minWidth: 0 },
+  label: { display: 'block', fontSize: 'var(--text-11)', lineHeight: '14px', fontWeight: 600, color: 'var(--text-muted)' },
+  options: { display: 'flex', flexDirection: 'column', margin: '-2px 0' },
   error: { margin: '4px 0 0', fontSize: 'var(--text-12)', lineHeight: '16px', color: 'var(--blocked-text)', overflowWrap: 'anywhere' },
 } satisfies Record<string, CSSProperties>
 
