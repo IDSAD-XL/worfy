@@ -1094,7 +1094,9 @@ test.describe('dev run of the unpacked build', () => {
   })
   test('pnpm build copies harness/ into out/harness with the build version, and leaves harness/ untouched', () => {
     const version = expectHarnessCopy(join(repoRoot, 'out', 'harness'))
-    expect(version).toBe(buildVersion(repoRoot))
+    // git gives a commit id as few digits as tell it apart, and the checkout of the build may hold other commits than this one.
+    const [built, here] = [version, buildVersion(repoRoot)].map((each) => /^(.+\+)([0-9a-f]{7})[0-9a-f]*(\.dirty)?$/.exec(each)!.slice(1))
+    expect(built).toEqual(here)
     expect(spawnSync('git', ['-C', repoRoot, 'diff', '--quiet', '--', 'harness']).status).toBe(0)
     expect(readJson(join(repoRoot, 'harness', '.claude-plugin', 'plugin.json'))).not.toHaveProperty('version')
   })

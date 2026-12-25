@@ -29,7 +29,7 @@ Code: `src/shared/actions/render-template.ts:258-261` · key lines: 260
 
 ## 3. Skill отказывает, если под номером другой пункт
 
-Code: `harness/skills/owner-check/SKILL.md:132-134` · key lines: 134
+Code: `harness/skills/owner-check/record.cjs:37-39` · key lines: 39
 
 ```js
 const first = itemOf(epic, nn, Number(itemArg))
@@ -38,7 +38,7 @@ if (hash !== "-" && itemTextHash(first.it.text) !== hash) stop(`item ${itemArg} 
 ```
 
 - Что делает: берёт пункт по номеру из свежего файла Ticket-а и сравнивает hash его текста с тем, что пришёл в команде. Не совпал: `refused`, код выхода 1, до любой записи.
-- Почему здесь: ticket называет `harness/skills/owner-check/SKILL.md`; проверка стоит до слов владельца и до `ticket evidence`, поэтому файл не тронут.
+- Почему здесь: ticket называет `harness/skills/owner-check/SKILL.md`, а его блок запускает этот файл; проверка стоит до слов владельца и до `ticket evidence`, поэтому файл не тронут.
 - Без него: непроверенный пункт получил бы `owner-check pass` и `[x]`, а при Fail появился бы rework Ticket с чужим текстом.
 - Требование: [Что происходит и что делаем](../issues/457-acceptance-decision-stays-with-its-item.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: в открытую ветку дня skill до этого вливает базу, иначе hash сравнивался бы со старым текстом. Test исполняет оба блока в bash и zsh; как агент заполняет блок по тексту skill-а, не проверено.
