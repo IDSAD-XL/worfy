@@ -68,10 +68,10 @@ as "Fix", in the primary colour; its tooltip says what it does ("Use alice"). Th
 | Claude Code, Codex | Sign-in · `<label>` | One row per [Vendor account](vendors.md) added after the first: the sign-in read in its folder | Failed when not signed in, with "Sign in…", which opens the account's sign-in Terminal. A Claude Code account's row is critical only while a Project of the list uses it; a Codex account's row is never critical |
 | Codex | MCP sign-ins · `<label>` | With two Codex accounts or more, whether each Codex folder keeps its MCP sign-ins in a file (`mcp_oauth_credentials_store = "file"` in its `config.toml`) | Warning, non-critical, when it does not: the accounts then share them in the system keychain. "Fix" asks first, then writes that line into that folder's `config.toml`; one that is a link stays a link and the file it leads to is written, with its permissions kept |
 | Claude Code | Claude Code in the terminal | `claude --version` against the version this build carries | Warning when missing, older or unreadable, with `claude update` unless it is missing. Sessions in worfy run their own copy either way |
-| Command-line tools | git, gh, jq | `--version` | Failed, with `brew install <tool>` |
+| Command-line tools | git, gh, jq | `--version` | Failed, with `brew install <tool>`; `unknown`, with nothing to install, when it gave no answer within 15 s |
 | Command-line tools | git identity | `user.name` and `user.email`, asked outside any repository | Warning, with the two `git config --global` commands |
-| Command-line tools | node | Version 22 or newer | Failed, with `brew install node` |
-| GitHub | GitHub accounts | `gh auth status` | Failed when gh is missing, and when no account is signed in, with "Sign in…" |
+| Command-line tools | node | Version 22 or newer | Failed, with `brew install node`; `unknown`, with nothing to install, when it gave no answer within 15 s |
+| GitHub | GitHub accounts | `gh auth status` | Failed when gh is missing, and when no account is signed in, with "Sign in…"; `unknown`, without a button, when gh gave no answer within 15 s |
 | worfy | worfy version | The Update state of this copy; only where Update is on (the packaged Stable copy, or `WORFY_UPDATE=1`) | Failed with "<version> available" while an Update waits (not after a roll back from it), with "update failed", the last line of the build log and "Show log" after a failed build, and with "<tool> not found" and its install command when the build did not find git, node or pnpm |
 | Harness | Harness plugin | The installer's state | Failed when not installed ("Install"), on an installer error ("Retry"), and when an older version is installed ("Update"). Warning when disabled, with `claude plugin enable worfy@worfy-harness`, or when the same version from another build is installed ("Replace"); that one fails with "Update" once GitHub says the installed build is the older one. Passed, as `<SHA> from <source>` with "Replace", when the Harness was installed by hand from GitHub or a clone; failed as `not installed, the marketplace from <source>` with "Replace" when only its marketplace was added by hand ([Harness](harness.md#a-harness-installed-by-hand)) |
 | Harness | Plugin dependencies | The plugins the Harness plugin needs | Failed when one is missing, with "Install…". Warning when they could not be checked yet |
@@ -119,8 +119,8 @@ Machine has its `origin` on GitHub. A row that could not be checked (no network,
 critical. A feature that fails on a row says so to the report, and the row is out of `ok` at once, with no request to the
 network. One check of that row follows, at most once a minute per Project. The same feature working again takes the row
 back to `ok` without a check. When a worfy window gets the focus, the rows not in `ok` whose last check is over 5 minutes
-old are checked again. Only a row with a check of its own is checked this way; the Machine's rows wait for "Check again"
-or Settings → Health. There is no timer. Every change of the report goes to the windows.
+old are checked again. Only a row with a check of its own is checked this way, GitHub accounts among them; the other rows of the
+Machine wait for "Check again" or Settings → Health. There is no timer. Every change of the report goes to the windows.
 
 The Harness row is also checked again after each install of the Harness from worfy. Of two answers for a row the one whose
 check began later stays: a check of all rows that began before the install does not put the old version back, at the start
@@ -135,7 +135,7 @@ The list is the same, with these differences. The first line of the dialog says 
 on the PATH of the environment worfy builds for a Session, not of a login shell. A missing tool's command is `winget install`
 with `Git.Git`, `GitHub.cli`, `jqlang.jq` or `OpenJS.NodeJS.LTS`. A tool that does not answer has its whole process tree ended.
 
-- jq is not required: missing or broken, it is a Warning.
+- jq is not required: missing, broken or without an answer in time, it is a Warning.
 - **Git Bash** (Command-line tools): found as Sessions find it. Failed when it is not found, and when
   `CLAUDE_CODE_GIT_BASH_PATH` names a missing file or a file under the Windows folder, such as the WSL launcher.
 - **Windows version** (group Windows): build 19044, Windows 10 21H2, or newer, else Failed. An unreadable build is a Warning.
@@ -144,9 +144,10 @@ with `Git.Git`, `GitHub.cli`, `jqlang.jq` or `OpenJS.NodeJS.LTS`. A tool that do
 - **PowerShell** (group Windows): OK with PowerShell 7. With Windows PowerShell only, a Warning with
   `winget install Microsoft.PowerShell`.
 - **Limits from terminal** (Claude Code): whether the status line of Claude Code runs the Limits bridge in the Harness home
-  (`~/.claude/worfy-harness/statusline-bridge.mjs` on Windows), with its file there, else a Warning. "Set up…" copies the
-  bridge from the app into the Harness home and changes only that one setting, after a dialog that shows the command now and
-  the new one. A development build has no bridge of its own, and the row has no button.
+  (`~/.claude/worfy-harness/statusline-bridge.mjs` on Windows), with its file there, in the folder of every Claude
+  Code account, else a Warning that names each account without it. "Set up…" reads the accounts at the click, copies the
+  bridge from the app into the Harness home and changes only that one setting in each folder, after a dialog that shows the
+  command now and the new one. A development build has no bridge of its own, and the row has no button.
 
 #### On a Linked machine
 

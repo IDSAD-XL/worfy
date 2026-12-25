@@ -8,14 +8,15 @@
 // - Claude Code in the terminal: `claude --version` against the version this build carries (Q20).
 //   Older or missing is a warning with `claude update`; worfy runs its own copy either way.
 // - git, gh, node 22 or newer, jq: `--version`. Missing is `fail` with `brew install <tool>`; worfy
-//   installs none of them (Q22).
+//   installs none of them (Q22). One that gave no answer in time is `unknown` (worfy-polish ticket 452).
 // - git identity: `git config --get user.name` and `user.email`, run in the temporary folder, outside
 //   any repository, so a repository's own config (worfy started from a Terminal in one) does not count;
 //   the system and global config and their includes do. A missing value warns with the two
 //   `git config --global` commands: git then makes up an author from the account and host name, and
 //   the agents' commits carry it. Only a warning — the author may be set in the repository itself.
 // - GitHub accounts: `gh auth status`. None signed in is `fail` with the `gh auth login` action,
-//   which the user goes through in a Terminal Node.
+//   which the user goes through in a Terminal Node; a gh that gave no answer in time is `unknown`. Checked again
+//   on the focus of a window too (ghAuthCheck, worfy-polish ticket 452).
 // - worfy version (worfy-update ticket 08; spec, "Texts", "Health"): only where Update is on (the
 //   packaged Stable copy, or WORFY_UPDATE=1). OK without an Update; fails with an Available update
 //   that is not quiet, with a failed build (the last line of build.log, "Show log"), and with the
@@ -54,8 +55,8 @@
 // - PowerShell: the shell a Terminal Node starts (terminalShell, ticket 10); Windows PowerShell
 //   without pwsh warns with `winget install Microsoft.PowerShell`.
 // - Limits from terminal: whether statusLine of settings.json runs the Limits bridge in the Harness
-//   home (src/main/harness/status-line.ts; worfy-harness-standalone ticket 04); a warning with an
-//   action that copies the bridge there and points statusLine at it.
+//   home (src/main/harness/status-line.ts; worfy-harness-standalone ticket 04), in the folder of every Claude
+//   Code account; a warning with an action that copies the bridge there and points statusLine at it.
 // The system, its os.release(), its architecture and the answers of the tools come in through
 // CheckDeps, so a test checks Windows on any machine.
 //
@@ -86,6 +87,7 @@ import { accountAuth, GhExitError, type GhEnv, type GhRunner } from '../github/p
 import type { GitRunner } from '../projects/store'
 import type { GithubAccount } from '../workflow/profile'
 import { redactSecrets } from '../../shared/terminal-ai/redact'
+import { DEFAULT_FIRST_ACCOUNT_LABEL } from '../../shared/vendors/account'
 import type { HarnessStatus } from '../../shared/ipc/harness'
 import { severityOf } from '../../shared/health/severity'
 import { githubLoginSchema, type Check, type CheckGroup, type CheckId, type CheckProject, type FirstRunAction, type FirstRunReport } from '../../shared/ipc/first-run'
@@ -156,6 +158,13 @@ export interface CheckDeps {
   limitsBridge?: string | null
   /** The app's Resources, which "Set up…" copies the bridge from; unset or null: none. */
   limitsBridgeSource?: string | null
+  /**
+   * The settings.json of each Claude Code account other than the first whose folder exists, with its id and label
+   * (limitsBridgeDeps of src/main/harness/status-line-app.ts): the same row looks at each. None when unset.
+   */
+  limitsAccounts?: readonly { settingsFile: string; account: string; label: string }[] | undefined
+  /** The label of the first Claude Code account, which the row names it by when there are others. */
+  limitsLabel?: string
   /**
    * Update of this copy (worfy-update ticket 08): its snapshot (src/main/ipc/update.ts) and the build
    * version that runs, with its build number when it has one (ticket 14). Unset, or `enabled: false` (a dev build without WORFY_UPDATE=1): no "worfy
@@ -404,12 +413,16 @@ function runGh(args: readonly string[], deps: CheckDeps, machine: Machine, timeo
   return machine.probes.run(start.file, [...start.args, ...args], { ...own, ...deps.env, ...start.env }, timeoutMs)
 }
 
+/** The row of a tool that gave no answer in time: a slow machine, not a broken tool, so there is nothing to reinstall. */
+const unanswered = (run: ToolRun): Row => row('unknown', `Couldn't check: ${redactSecrets(lastLine(run.stderr))}`)
+
 async function tool(name: 'git' | 'gh' | 'jq', deps: CheckDeps, machine: Machine, timeoutMs: number): Promise<Row> {
   const run = name === 'gh' ? await runGh(['--version'], deps, machine, timeoutMs) : await machine.probes.run(name, ['--version'], deps.env, timeoutMs)
   const install = installCommand(machine.windows, name)
   // On Windows jq is not required (owner's decision of 2026-10-09): missing or broken, it warns.
   const optional = machine.windows && name === 'jq'
   if (run.missing) return row(optional ? 'warn' : 'fail', notFound(machine), optional ? JQ_WINDOWS_HINT : 'worfy does not install it: run the command in a terminal', install)
+  if (run.timedOut) return optional ? { ...unanswered(run), status: 'warn', hint: JQ_WINDOWS_HINT } : unanswered(run)
   if (run.code !== 0) return row(optional ? 'warn' : 'fail', `${name} --version failed: ${lastLine(run.stderr) || `exit ${String(run.code)}`}`, optional ? `Reinstall it. ${JQ_WINDOWS_HINT}` : 'Reinstall it', install)
   return row('ok', firstLine(run.stdout))
 }
@@ -450,6 +463,7 @@ async function node(deps: CheckDeps, machine: Machine, timeoutMs: number): Promi
   const run = await machine.probes.run('node', ['--version'], deps.env, timeoutMs)
   const install = installCommand(machine.windows, 'node')
   if (run.missing) return row('fail', notFound(machine), `The Harness scripts need node ${MIN_NODE_MAJOR} or newer`, install)
+  if (run.timedOut) return unanswered(run)
   const found = semver(run.stdout)
   if (run.code !== 0 || found === null) return row('fail', `node --version failed: ${lastLine(run.stderr) || `exit ${String(run.code)}`}`, 'Reinstall it', install)
   const version = found.join('.')
@@ -524,18 +538,23 @@ function powershell(deps: CheckDeps, machine: Machine): Row {
   return row('warn', 'Terminal uses Windows PowerShell', 'Terminal Nodes start PowerShell 7 (pwsh) once it is installed', `winget install ${WINGET_IDS.pwsh}`)
 }
 
-/** Whether statusLine of settings.json runs the Limits bridge of this build (src/main/harness/status-line.ts). */
+/**
+ * Whether statusLine of settings.json runs the Limits bridge of this build (src/main/harness/status-line.ts), in the
+ * folder of every Claude Code account; with several, each one that does not is named. "Set up…" sets them all up in one
+ * go and writes none while one cannot be, so the row has no button then.
+ */
 function limits(deps: CheckDeps, machine: Machine): Row {
-  const state = limitsBridgeState({
-    platform: machine.system.platform,
-    settingsFile: join(deps.homes.claudeHome, 'settings.json'),
-    bridge: deps.limitsBridge ?? null,
-    source: deps.limitsBridgeSource ?? null,
-    exists: machine.probes.exists,
+  const others = deps.limitsAccounts ?? []
+  const targets = [{ settingsFile: join(deps.homes.claudeHome, 'settings.json'), account: null, label: deps.limitsLabel ?? DEFAULT_FIRST_ACCOUNT_LABEL }, ...others]
+  const open = targets.flatMap(({ settingsFile, account, label }) => {
+    const state = limitsBridgeState({ platform: machine.system.platform, settingsFile, account, bridge: deps.limitsBridge ?? null, source: deps.limitsBridgeSource ?? null, exists: machine.probes.exists })
+    return state.kind === 'bridged' ? [] : [{ detail: others.length === 0 ? state.detail : `${label}: ${state.detail}`, reason: state.kind === 'unavailable' ? state.reason : null }]
   })
-  if (state.kind === 'bridged') return row('ok', 'statusLine runs the bridge in the Harness home')
-  if (state.kind === 'unavailable') return row('warn', state.detail, state.reason)
-  return row('warn', state.detail, 'Limits of Claude Code in a terminal reach worfy only through its bridge; the dialog shows the new statusLine first', null, [action('limits-bridge', 'Set up…')])
+  if (open.length === 0) return row('ok', 'statusLine runs the bridge in the Harness home')
+  const detail = open.map((each) => each.detail).join('; ')
+  const reason = open.find((each) => each.reason !== null)?.reason
+  if (reason != null) return row('warn', detail, reason)
+  return row('warn', detail, 'Limits of Claude Code in a terminal reach worfy only through its bridge; the dialog shows the new statusLine first', null, [action('limits-bridge', 'Set up…')])
 }
 
 /**
@@ -544,11 +563,13 @@ function limits(deps: CheckDeps, machine: Machine): Row {
  * environment (`(GH_TOKEN)`) wins over the stored accounts for every call that does not pass the
  * Profile's account (src/main/github/auth-diagnosis.ts): the row names the variable, never its value,
  * and fails when that token does not work, as gh's exit code 1 says — even with a stored account that
- * does. A timeout of GitHub on the token gh uses is `unknown`.
+ * does. A timeout of GitHub on the token gh uses is `unknown`, and so is a gh that gave no answer in time.
  */
 async function ghAuth(deps: CheckDeps, machine: Machine, timeoutMs: number): Promise<Row> {
   const run = await runGh(['auth', 'status'], deps, machine, timeoutMs)
   if (run.missing) return row('fail', 'gh is not installed', `Install gh first (${installCommand(machine.windows, 'gh')}), then sign in`)
+  // No answer of gh says nothing about a sign-in.
+  if (run.code === null) return unanswered(run)
   const text = `${run.stdout}\n${run.stderr}`
   const entries = parseAuthEntries(text)
   const stored = entries.filter((entry): entry is AuthEntry & { login: string } => entry.login !== null && !isTokenVariable(entry.source))
@@ -1066,16 +1087,35 @@ export async function harnessCheck(deps: Pick<CheckDeps, 'harness' | 'update'>, 
   return { id, group, title, ...answered, severity: severityOf({ id, status: answered.status }, { githubProject: true }) }
 }
 
-/** Every check, in the screen's order. Writes nothing. */
-export async function runChecks(deps: CheckDeps): Promise<FirstRunReport> {
-  const timeoutMs = deps.toolTimeoutMs ?? TOOL_TIMEOUT_MS
+/** The machine the checks describe and ask: this one, but for what `deps` says of it. */
+function machineOf(deps: Pick<CheckDeps, 'env' | 'system' | 'probes'>): Machine {
   const platform = deps.system?.platform ?? process.platform
   const system: SystemInfo = { platform, release: osRelease(), arch: (platform === 'win32' ? windowsNativeArch(deps.env) : null) ?? osArch(), ...deps.system }
-  const machine: Machine = {
+  return {
     system,
     probes: { run: (name, args, env, ms, cwd) => runTool(name, args, env, ms, { platform: system.platform, cwd }), exists: fileOrAlias, ...deps.probes },
     windows: system.platform === 'win32',
   }
+}
+
+/** Whether a Project is on GitHub; a list that cannot be read counts as one: gh then stays critical rather than hide. */
+const anyOnGithub = (projects: CheckDeps['projects']): Promise<boolean> =>
+  projects().then(
+    (list) => list.some((project) => project.github === true),
+    () => true,
+  )
+
+/** The row `gh-auth` alone: checked again on the focus of a window (worfy-polish ticket 452). Never rejects. */
+export async function ghAuthCheck(deps: CheckDeps): Promise<Check> {
+  const { id, group, title } = CHECKS.find((check) => check.id === 'gh-auth')!
+  const [answered, githubProject] = await Promise.all([guarded(() => ghAuth(deps, machineOf(deps), deps.toolTimeoutMs ?? TOOL_TIMEOUT_MS)), anyOnGithub(deps.projects)])
+  return { id, group, title, ...answered, severity: severityOf({ id, status: answered.status }, { githubProject }) }
+}
+
+/** Every check, in the screen's order. Writes nothing. */
+export async function runChecks(deps: CheckDeps): Promise<FirstRunReport> {
+  const timeoutMs = deps.toolTimeoutMs ?? TOOL_TIMEOUT_MS
+  const machine = machineOf(deps)
   // One read of the Projects feeds the qmd collections and the level of gh and gh-auth.
   const readProjects = deps.projects
   let projectsRead: Promise<readonly ProjectProfile[]> | undefined
@@ -1119,11 +1159,7 @@ export async function runChecks(deps: CheckDeps): Promise<FirstRunReport> {
     'qmd-collections': guarded(async () => (await qmdAll).collections),
   }
   const answered = await Promise.all(listed.map(async ({ id, group, title }) => ({ id, group, title, ...(await (rows[id] ?? Promise.resolve(row('fail', 'the check did not run')))) })))
-  // A list that cannot be read counts as a Project on GitHub: gh then stays critical rather than hide.
-  const githubProject = await projects().then(
-    (list) => list.some((project) => project.github === true),
-    () => true,
-  )
+  const githubProject = await anyOnGithub(projects)
   // One account of Claude Code: no label and no answer of who uses it, the sign-in row stays critical.
   const firstAccount = await Promise.resolve()
     .then(() => deps.claudeAccountUse?.() ?? null)

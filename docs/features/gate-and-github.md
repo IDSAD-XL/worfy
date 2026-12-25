@@ -926,7 +926,8 @@ there. When gh takes a token from a variable it says so: `alice (keyring), GH_TO
 When that token does not work the row fails — gh itself exits 1 then — even though a stored account works, and gives the
 command that removes the variable (`launchctl unsetenv GH_TOKEN` on macOS, `[Environment]::SetEnvironmentVariable('GH_TOKEN',
 $null, 'User')` on Windows) to copy. worfy never changes an environment variable itself. A timeout of GitHub on the token gh
-uses makes the row `unknown`.
+uses makes the row `unknown`, and so does a gh that gave no answer at all within 15 s: it says nothing about a sign-in, so
+the row asks for none. A row that is not `ok` is checked again on the focus of a window, as GitHub access is.
 
 **The GitHub access row.** Settings → Health has one `GitHub access` row per Project of this Machine with its `origin` on
 github.com, in the group Projects. It is checked after the other rows, without holding up the start, on "Check again", and

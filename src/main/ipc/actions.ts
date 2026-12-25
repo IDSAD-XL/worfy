@@ -101,6 +101,7 @@ export function sharedLauncher(): ActionLauncher {
     bindings: { setLaunch: (projectId, agent, target) => bindingStore().setLaunch(projectId, agent, target) },
     gateRole: (root) => sharedGateQueue().role(root),
     onLaunchesChange: broadcast,
+    waves: { session: (projectId) => sharedOrchestrators().liveSession(projectId), observe: (listener) => sharedRegistry().observe(listener) },
     prFollow: appPrFollow,
     // Loaded at the call, as the PR inbox is: the Acceptance service stays out of this module's imports.
     acceptance: {

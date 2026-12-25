@@ -180,8 +180,11 @@ export class ResultSources implements ResultsSources {
   private readonly times = new Map<string, { key: string; times: Promise<CommitTimes> }>()
   /** What was read of each prototype file, by its path and the size and time it had. */
   private readonly prototypes = new Map<string, PrototypeRead>()
-  /** The stories made by the button, by data folder, until one is kept there. */
-  private readonly saved = new Map<string, SavedStoryFact[]>()
+  /**
+   * The stories made by the button, by the data folder of each followed Project, until one is kept there; null — not read
+   * yet. A read that ends when nobody follows the Project keeps nothing: no event would drop what it kept.
+   */
+  private readonly saved = new Map<string, SavedStoryFact[] | null>()
   /** The listing of each followed Project's topic folders, as last seen. */
   private readonly listings = new Map<string, string>()
   private readonly polling = new Set<string>()
@@ -254,6 +257,7 @@ export class ResultSources implements ResultsSources {
     } catch (error) {
       console.warn(`[results] the Cards of ${projectId} could not be watched`, error)
     }
+    this.saved.set(project.dataDir, null)
     const stops = [
       this.parts.cards.onChange((info) => {
         if (info.projectId === projectId) changed()
@@ -263,7 +267,7 @@ export class ResultSources implements ResultsSources {
       }),
       (this.parts.onStorySaved ?? appOnStorySaved)((dataDir) => {
         if (!same(dataDir, project.dataDir)) return
-        this.saved.delete(project.dataDir)
+        this.saved.set(project.dataDir, null)
         changed()
       }),
       this.parts.pictures?.onChange((pictured) => {
@@ -445,11 +449,10 @@ export class ResultSources implements ResultsSources {
   }
 
   private savedOf(dataDir: string): SavedStoryFact[] {
-    let facts = this.saved.get(dataDir)
-    if (facts === undefined) {
-      facts = savedFacts(dataDir)
-      this.saved.set(dataDir, facts)
-    }
+    const kept = this.saved.get(dataDir)
+    if (kept != null) return kept
+    const facts = savedFacts(dataDir)
+    if (kept === null) this.saved.set(dataDir, facts)
     return facts
   }
 

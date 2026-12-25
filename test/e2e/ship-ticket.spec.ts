@@ -12,6 +12,7 @@ import { onThePlane } from '../../src/shared/layout/derived'
 import { canvasReady, launchApp } from './helpers'
 import { settled } from './wait'
 import { catScript } from '../harness-node'
+import { waveUnderWayHint } from '../../src/main/actions/launch'
 import { ms } from '../time-scale'
 
 // "Ship ticket", "Run wave" and "Open PR" (ticket 23) in the built app on the fake agent, which
@@ -19,7 +20,7 @@ import { ms } from '../time-scale'
 // repository with the Epic `worfy-mvp`; `epic-status` is a script under the temporary Claude home
 // that prints a fixed answer, and `gh` is test/fixtures/gh/gh over a prs.json. The fake agent plays
 // `orchestrator`: its first turn holds until it is interrupted, so the Orchestrator stays busy
-// after the first wave and the second one waits in its queue.
+// after the first wave and a second click on "Run wave" is refused.
 //
 // The Epic's plan (every Ticket open): wave 1 — 01, 10, 11; wave 2 — 02; wave 3 — 07, 09; wave 4 — 08.
 // Now 01 and 02 are done, 10 and 11 claimed: the ready Wave is 07 and 09, Wave 3 of the plan.
@@ -265,12 +266,13 @@ test('Ship ticket, Run wave and Open PR send the Project\'s templates, bind what
       .poll(() => (JSON.parse(readFileSync(bindingsFile, 'utf8')) as { bindings: Stored[] }).bindings.filter((binding) => binding.target.kind === 'epic'))
       .toEqual([{ sessionId: expect.any(String) as unknown as string, agentId: null, target: { kind: 'epic', epic: EPIC }, source: 'launch' }])
 
-    // The Orchestrator is busy: the next wave waits in its queue.
-    const second = await bridgeCall(window, 'actions.runWave', { projectId: PROJECT, epic: EPIC })
-    expect(second).toMatchObject({ ok: true, value: { delivery: 'queued', text: `/epic-wave Ticket-ы 07, 09 эпика ${EPIC}` } })
-    const orchestratorSession = (second.value as { sessionId: string }).sessionId
-    const controls = await bridgeCall(window, 'agent.controls', { sessionId: orchestratorSession })
-    expect((controls.value as { queue: { items: { text: string }[] } }).queue.items.map((item) => item.text)).toEqual([`/epic-wave Ticket-ы 07, 09 эпика ${EPIC}`])
+    // The Orchestrator is busy with that Wave: a second click is refused with the reason, and the text goes once (worfy-polish 452).
+    await expect(runWave).toHaveAttribute('aria-disabled', 'false')
+    await runWave.click()
+    await expect(runWave).toHaveAttribute('data-error', waveUnderWayHint(EPIC, 'running'))
+    const orchestrator = await bridgeCall(window, 'orchestrator.open', { projectId: PROJECT })
+    const controls = await bridgeCall(window, 'agent.controls', { sessionId: (orchestrator.value as { sessionId: string }).sessionId })
+    expect((controls.value as { queue: { items: unknown[] } }).queue.items).toEqual([])
     expect(messages(log).filter((text) => text.startsWith('/epic-wave'))).toHaveLength(1)
 
     // Open PR: the GitHub address opens; another address is refused on the button.
