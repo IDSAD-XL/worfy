@@ -14,7 +14,13 @@
 // 4. The restart record (restart.json) of any install of that build while the wait runs ("Restart now" too) carries the
 //    Projects told; the start
 //    after continues their Orchestrators with "worfy updated to <version>; continue <epic>" and the Epic's
-//    wave-brief (src/main/agent/continuity.ts, waveRestart below), even an Orchestrator that was idle.
+//    wave-brief (src/main/agent/continuity.ts, waveRestart below), even an Orchestrator that was idle. An install that did
+//    not take effect leaves them standing as well: they get the same with "worfy was not updated to <version>"
+//    (worfy-polish ticket 447). A message that still waited in the queue when worfy went down tells of a restart that is
+//    over: the start after drops it (boundaryMessageOver).
+// 5. A newer commit is built in the place of the build told, and that build fails: the restart does not come either. The
+//    Projects told go over to the continuations of their Waves (`waveHeld`) with «worfy was not updated», and go on at
+//    once (goOn), or at the next start when worfy goes down first (worfy-polish ticket 447).
 //
 // A worfy that starts again before the restart (a crash, a quit) with the same build ready goes on waiting for the
 // rest of the limit, without a second message; one whose install of that build failed (the helper started the old
@@ -24,13 +30,13 @@
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { waveBoundaryText } from '../../shared/agent/continue-plan'
+import { waveBoundaryText, waveBoundaryVersion } from '../../shared/agent/continue-plan'
 import type { HeldWave } from '../agent/continuity'
 import type { RestartAnswer, UpdateState } from '../../shared/ipc/update'
 import type { WorkflowModel } from '../../shared/workflow/types'
 import { inWork } from '../../shared/workflow/waves'
 import { readJsonFile } from '../storage/json-file'
-import { restartFile, restartRecordSchema, sameCommit } from './restart'
+import { restartFile, restartRecordSchema, sameCommit, type RestartRecord } from './restart'
 import { changeUpdateState, readUpdateState } from './state'
 
 /** How long after the message the restart may wait for the quiet; then the owner is told, and nothing restarts. */
@@ -76,6 +82,8 @@ export interface WaveBoundaryOptions {
   refusal?: () => string | null
   /** Tells the owner that worfy does not restart by itself any more, and why, unless a reason is told already (Restarts.tellRefused). */
   tell?: (reason: string) => void
+  /** The Waves of these Projects, kept in the state's `waveHeld`, go on now: no restart comes for them (wavesGoOn of app-orchestrators.ts). */
+  goOn?: (projectIds: readonly string[]) => void
   /** Hears a change of the state's `waveBoundary` (the snapshot goes to the windows). */
   onChange?: () => void
   now?: () => Date
@@ -156,12 +164,13 @@ export class WaveBoundary {
     }
     const state = readUpdateState(this.options.stateFile())
     const ready = readyBuild(state)
+    const told = state.waveBoundary
     if (ready === null) {
       // The build went (installed, set aside, replaced by a newer one): its wait ends with it.
       this.drop()
+      if (state.build.phase === 'failed' && told !== null && !told.expired) this.letGo(told)
       return
     }
-    const told = state.waveBoundary
     if (failedInstall(state, ready.version)) {
       // The helper refused the swap and started this copy again: a new wish would run it again at the first quiet.
       this.drop()
@@ -216,6 +225,26 @@ export class WaveBoundary {
     }
     this.options.onChange?.()
     this.wait(ready.sha, WAVE_BOUNDARY_LIMIT_MS)
+  }
+
+  /**
+   * The build that took the place of the one told has failed: no restart comes, so the Orchestrators told go on with
+   * their Epics. The record goes in the same write that keeps their Waves, so each is told once, over a crash too.
+   */
+  private letGo({ version, projects }: NonNullable<UpdateState['waveBoundary']>): void {
+    const at = this.now().getTime()
+    const ids = projects.map((project) => project.projectId)
+    changeUpdateState(
+      (state) => ({
+        ...state,
+        waveBoundary: null,
+        waveHeld: [...state.waveHeld.filter((each) => !ids.includes(each.projectId)), ...projects.map((project) => ({ ...project, version, at, failed: true as const }))],
+      }),
+      this.options.stateFile(),
+    )
+    this.log(`the build that replaced ${version} failed: no restart at a Wave boundary comes, ${ids.length} Orchestrator(s) told of it go on`)
+    this.options.onChange?.()
+    if (ids.length > 0) this.options.goOn?.(ids)
   }
 
   /** Keeps a wish of "Restart when idle" for `sha`, at most `ms`; then expire. One the owner pressed already is left the owner's. */
@@ -296,27 +325,51 @@ function readyBuild(state: UpdateState): { sha: string; version: string } | null
   return build.phase === 'ready' && build.sha !== undefined && build.version !== undefined ? { sha: build.sha, version: build.version } : null
 }
 
-/** The last restart, when it was the one at a Wave boundary and this copy is the build it installed. */
+/** The last restart, when it was the one at a Wave boundary. */
 export interface WaveRestart {
+  /** The Update it was to install. */
   version: string
+  /** Another commit than that build runs: the install did not take effect. */
+  failed?: true
   /** When the restart was asked (restart.json `at`), in ms. */
   at: number
   projects: readonly WaveBoundaryProject[]
 }
 
+/** The last restart of worfy into an Update, as restart.json in `dir` has it; undefined without one, and for a roll back. */
+function lastInstall(dir: string): RestartRecord | undefined {
+  const file = restartFile(dir)
+  const record = existsSync(file) ? readJsonFile(file, restartRecordSchema) : undefined
+  return record?.action === 'install' ? record : undefined
+}
+
 /**
  * The restart at a Wave boundary that started this copy (restart.json in `dir`): an install that carries the Projects
- * told, into the commit that runs now (`running`). Null for any other restart, a record that does not read, or an
- * install that did not take effect (another commit runs).
+ * told; `failed` when another commit than the one it installed runs now (`running`). Null for any other restart, a
+ * record that does not read, or a running commit that is not known.
  */
 export function waveRestart(dir: string, running: string): WaveRestart | null {
-  const file = restartFile(dir)
-  if (!existsSync(file)) return null
-  const record = readJsonFile(file, restartRecordSchema)
-  if (record === undefined || record.action !== 'install' || record.waveBoundary === undefined) return null
-  if (!sameCommit(running, record.sha)) return null
+  const record = lastInstall(dir)
+  if (record?.waveBoundary === undefined || running === '') return null
   const at = Date.parse(record.at)
-  return Number.isFinite(at) ? { version: record.version, at, projects: record.waveBoundary } : null
+  if (!Number.isFinite(at)) return null
+  return { version: record.version, at, projects: record.waveBoundary, ...(sameCommit(running, record.sha) ? {} : { failed: true as const }) }
+}
+
+/**
+ * Whether a message of a queue of before the start is the word of an Update at a Wave boundary (waveBoundaryText) whose
+ * restart does not come any more: only the Update worfy still waits to restart into has one that holds. Its wait ends
+ * with the switch and the 3 hours, and with the install of that build, whatever came of it.
+ */
+export function boundaryMessageOver(dir: string, stateFile: string): (text: string) => boolean {
+  const wait = readUpdateState(stateFile).waveBoundary
+  const install = lastInstall(dir)
+  const installed = wait !== null && install !== undefined && sameCommit(install.sha, wait.sha) && Date.parse(install.at) >= Date.parse(wait.at)
+  const holds = wait === null || wait.expired || installed ? null : wait.version
+  return (text) => {
+    const version = waveBoundaryVersion(text)
+    return version !== null && version !== holds
+  }
 }
 
 /** When worfy continued the Project's Orchestrator after a restart at a Wave boundary, within the last hour before `now`. */

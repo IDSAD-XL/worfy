@@ -18,7 +18,8 @@ import type { UpdateGitHub } from '../../src/main/update/github'
 import type { IdleSignal } from '../../src/main/update/idle'
 import { helperScript, restartFile, restartRecordSchema, Restarts, type SpawnDetached } from '../../src/main/update/restart'
 import { changeUpdateState, readUpdateState } from '../../src/main/update/state'
-import { heldWaves, holdWave, noteWaveContinued, releaseWave, settleWave, WAVE_BOUNDARY_LIMIT_MS, WaveBoundary, waveContinuedOf, waveRestart, type WaveBoundaryProject } from '../../src/main/update/wave-boundary'
+import { boundaryMessageOver, heldWaves, holdWave, noteWaveContinued, releaseWave, settleWave, WAVE_BOUNDARY_LIMIT_MS, WaveBoundary, waveContinuedOf, waveRestart, type WaveBoundaryProject } from '../../src/main/update/wave-boundary'
+import { waveBoundaryText } from '../../src/shared/agent/continue-plan'
 import { parseLiveSessions } from '../../src/shared/agent/live-sessions'
 import { maskedSession } from './masked-session'
 import { removeTestTree } from '../remove'
@@ -111,6 +112,8 @@ function updateAtBoundary(idle: IdleSignal, github: { offline: boolean } = { off
   })
   const timers: { ms: number; run: () => void }[] = []
   const sent: string[] = []
+  /** The Projects whose Waves the wait let go, one list per time. */
+  const wentOn: (readonly string[])[] = []
   /** The setting "Install updates at a Wave boundary", and how far the clock of the wait is ahead. */
   const world = { on: true, ahead: 0 }
   const boundary = new WaveBoundary({
@@ -126,6 +129,7 @@ function updateAtBoundary(idle: IdleSignal, github: { offline: boolean } = { off
     quiet: () => idle.recheck(),
     refusal: () => restarts.intent.refusal,
     tell: (reason) => restarts.tellRefused(reason),
+    goOn: (projectIds) => wentOn.push(projectIds),
     now: () => new Date(START + world.ahead),
     timer: (run, ms) => {
       timers.push({ ms, run })
@@ -149,7 +153,12 @@ function updateAtBoundary(idle: IdleSignal, github: { offline: boolean } = { off
     changeUpdateState((state) => ({ ...state, build: { phase: 'ready', sha, version, appPath, log: 'build.log' } }), stateFile)
     await boundary.check()
   }
-  return { dir, stateFile, restarts, boundary, service, spawned, quits, timers, sent, pauses, world, nextReady }
+  /** Another build in the place of the one before is at `phase`, and the wait looks. */
+  const nextIs = async (phase: 'building' | 'failed' | 'idle'): Promise<void> => {
+    changeUpdateState((state) => ({ ...state, build: phase === 'idle' ? { phase } : { phase, sha: NEXT_SHA, version: '0.7.0+ddddddd' } }), stateFile)
+    await boundary.check()
+  }
+  return { dir, stateFile, restarts, boundary, service, spawned, quits, timers, sent, pauses, world, nextReady, nextIs, wentOn }
 }
 
 /** Lets the restart's awaits (the environment, the comparison) run. */
@@ -632,15 +641,16 @@ describe('the restart at a Wave boundary', () => {
 // ── the start after the restart ─────────────────────────────────────────────────────────────────
 
 /** The Orchestrator Session the continuation opens: what it was sent and told. */
-function orchestratorSession(): ContinuedSession & { sent: string[]; own: boolean[]; notices: string[] } {
+function orchestratorSession(): ContinuedSession & { sent: string[]; own: boolean[]; notices: string[]; queues: { texts: string[]; paused: boolean }[] } {
   const sent: string[] = []
   const own: boolean[] = []
   const notices: string[] = []
-  return { sent, own, notices, send: (text, _attached, options) => own.push(options?.own === true) && sent.push(text), notice: (text) => notices.push(text), adoptQueue: () => undefined }
+  const queues: { texts: string[]; paused: boolean }[] = []
+  return { sent, own, notices, queues, send: (text, _attached, options) => own.push(options?.own === true) && sent.push(text), notice: (text) => notices.push(text), adoptQueue: ({ items, paused }) => queues.push({ texts: items.map((item) => item.text), paused }) }
 }
 
 /** One start of worfy at `startedAt` over the Update folder: a Project with no live-sessions.json (its Orchestrator was idle). */
-function startAfter(dir: string, stateFile: string, startedAt: number, live: string | null = null, wave: Partial<ContinuityDeps['wave']> = {}) {
+function startAfter(dir: string, stateFile: string, startedAt: number, live: string | null = null, wave: Partial<ContinuityDeps['wave']> = {}, given: Partial<ContinuityDeps> = {}) {
   const session = orchestratorSession()
   const briefs: string[] = []
   /** The pause of the Project (worfy-polish ticket 183): on now; pressed while the wave-brief is read; the Orchestrator worked in since. */
@@ -677,8 +687,10 @@ function startAfter(dir: string, stateFile: string, startedAt: number, live: str
         pause.on ||= pause.duringBrief
         return Promise.resolve(`Epic      demo-epic: 3/7 done\nNext wave 04, 05`)
       },
+      over: () => boundaryMessageOver(dir, stateFile),
       ...wave,
     },
+    ...given,
   }
   return { continuity: new Continuity(deps), session, briefs, pause }
 }
@@ -988,11 +1000,252 @@ describe('the continuation after the restart at a Wave boundary', () => {
     void dir
   })
 
-  it('a restart into a commit that does not run now, or one not at a Wave boundary, continues nothing by it', async () => {
+  it('a restart not at a Wave boundary, or a copy whose commit is not known, continues nothing by it', async () => {
     const dir = join(scratch, 'update')
     waveRecord(dir, Date.now() - MINUTE)
-    expect(waveRestart(dir, RUNNING_SHA)).toBeNull()
+    expect(waveRestart(dir, '')).toBeNull()
     writeFileSync(restartFile(dir), JSON.stringify({ action: 'install', version: VERSION, sha: BUILT_SHA, from: { sha: RUNNING_SHA, version: '0.5.0+aaaaaaa' }, harness: true, cause: 'update', at: new Date().toISOString() }))
     expect(waveRestart(dir, BUILT_SHA)).toBeNull()
+  })
+})
+
+describe('the word of the Update that still waited in the queue when worfy went down (worfy-polish ticket 447)', () => {
+  const NOW = Date.now()
+  const RESTARTED = 'worfy restarted at 04:10 (it quit or crashed), which cut off your previous turn before it finished.'
+  const CONTINUE = `worfy updated to ${VERSION}; continue demo-epic.`
+  const firstLines = (session: { sent: string[] }): string[] => session.sent.map((text) => text.split('\n')[0] ?? '')
+  /** A transcript that keeps nothing from going on; null: one that cannot be read, so the turn cut off does not go on. */
+  const read = (value: { entries: []; subagents: [] } | null): Partial<ContinuityDeps> => ({ transcript: () => Promise.resolve(value) })
+  const FINE = read({ entries: [], subagents: [] })
+  /** What live-sessions.json holds of the Orchestrator: its state and the texts of its queue. */
+  const live = (state: 'busy' | 'idle', texts: readonly string[], held = false): string =>
+    JSON.stringify({
+      version: 1,
+      sessions: [
+        { nodeId: 'orchestrator-node', kind: 'orchestrator', vendor: 'claude', vendorSessionId: 'c0000000-0000-4000-8000-0000000000c7', state, queue: { items: texts.map((text) => ({ text, files: [], images: [] })), held }, runId: null, lastEventAt: NOW - MINUTE, continuedAt: [] },
+      ],
+    })
+  /** The state of the wait for `sha`, begun at `at`. */
+  const waits = (stateFile: string, at: number, wait: { sha?: string; version?: string; expired?: boolean } = {}): void =>
+    void changeUpdateState((state) => ({ ...state, waveBoundary: { sha: BUILT_SHA, version: VERSION, at: new Date(at).toISOString(), projects: TOLD, expired: false, ...wait } }), stateFile)
+  const files = () => ({ dir: join(scratch, 'update'), stateFile: join(scratch, 'update', 'state.json') })
+
+  it('"Restart now" installed it: the message is dropped, the person’s stays, and the continue goes behind the message of the turn cut off, once', async () => {
+    const { dir, stateFile } = files()
+    waveRecord(dir, NOW - MINUTE)
+    const queue = live('busy', [waveBoundaryText(VERSION), 'then the docs'])
+    const start = startAfter(dir, stateFile, NOW, queue, {}, FINE)
+    expect((await start.continuity.run()).map(({ from, outcome }) => [from, outcome])).toEqual([[undefined, 'continued'], ['wave', 'continued']])
+    expect(firstLines(start.session)).toEqual([RESTARTED, CONTINUE])
+    expect(start.session.queues).toEqual([{ texts: ['then the docs'], paused: false }])
+
+    // worfy crashes, and starts again within the hour: the Wave has its continue already.
+    const again = startAfter(dir, stateFile, NOW + MINUTE, live('busy', []), {}, FINE)
+    await again.continuity.run()
+    expect(firstLines(again.session)).toEqual([RESTARTED])
+  })
+
+  it('the turn cut off does not go on: no continue passes it by, and only the person’s message is back, held', async () => {
+    const { dir, stateFile } = files()
+    waveRecord(dir, NOW - MINUTE)
+    const start = startAfter(dir, stateFile, NOW, live('busy', [waveBoundaryText(VERSION), 'then the docs']), {}, read(null))
+    expect((await start.continuity.run()).map(({ from, outcome }) => [from, outcome])).toEqual([[undefined, 'interrupted'], ['wave', 'skipped']])
+    expect(start.session.sent).toEqual([])
+    expect(start.session.queues).toEqual([{ texts: ['then the docs'], paused: true }])
+  })
+
+  it('nothing else waited in the queue of an idle Orchestrator: only the continue goes', async () => {
+    const { dir, stateFile } = files()
+    waveRecord(dir, NOW - MINUTE)
+    const start = startAfter(dir, stateFile, NOW, live('idle', [waveBoundaryText(VERSION)], true))
+    await start.continuity.run()
+    expect(firstLines(start.session)).toEqual([CONTINUE])
+    expect(start.session.queues).toEqual([])
+  })
+
+  it('a crash while worfy still waits for the Wave: the message stays, and only that one; no wait, nor its end, keeps one', async () => {
+    const { dir, stateFile } = files()
+    const older = waveBoundaryText('0.5.9+eeeeeee')
+    // The Update before was installed hours ago; the one that waits is newer.
+    waveRecord(dir, NOW - 5 * HOUR)
+    waits(stateFile, NOW - 10 * MINUTE, { sha: NEXT_SHA, version: '0.6.1+ddddddd' })
+    const waiting = waveBoundaryText('0.6.1+ddddddd')
+    const start = startAfter(dir, stateFile, NOW, live('busy', [older, waiting]), {}, FINE)
+    await start.continuity.run()
+    expect(start.session.queues).toEqual([{ texts: [waiting], paused: false }])
+    expect(firstLines(start.session)).toEqual([RESTARTED])
+
+    waits(stateFile, NOW - 10 * MINUTE, { sha: NEXT_SHA, version: '0.6.1+ddddddd', expired: true })
+    expect(boundaryMessageOver(dir, stateFile)(waiting)).toBe(true)
+    // The build that waits is the one of the restart: asked after the wait began, its install is behind us, whatever came of it.
+    waits(stateFile, NOW - 10 * MINUTE)
+    expect(boundaryMessageOver(dir, stateFile)(waveBoundaryText(VERSION))).toBe(false)
+    waveRecord(dir, NOW - MINUTE)
+    expect(boundaryMessageOver(dir, stateFile)(waveBoundaryText(VERSION))).toBe(true)
+    expect(boundaryMessageOver(dir, stateFile)('Update the docs is ready: finish this Wave')).toBe(false)
+  })
+
+  it('a paused Project: both wait for the lift, the turn first; a turn refused at the lift takes the continue with it', async () => {
+    const { dir, stateFile } = files()
+    waveRecord(dir, NOW - MINUTE)
+    let entries: { entries: []; subagents: [] } | null = { entries: [], subagents: [] }
+    const begin = () => startAfter(dir, stateFile, NOW, live('busy', []), {}, { transcript: () => Promise.resolve(entries) })
+    const start = begin()
+    start.pause.on = true
+    await start.continuity.run()
+    expect(start.session.sent).toEqual([])
+    expect(heldWaves(stateFile)).toHaveLength(1)
+    const second = begin()
+    second.pause.on = true
+    await second.continuity.run()
+    start.pause.on = false
+    await start.continuity.resume(PROJECT)
+    expect(firstLines(start.session)).toEqual([RESTARTED, CONTINUE])
+    expect(heldWaves(stateFile)).toEqual([])
+
+    changeUpdateState((state) => ({ ...state, waveContinued: [] }), stateFile)
+    entries = null
+    second.pause.on = false
+    expect((await second.continuity.resume(PROJECT)).map(({ outcome }) => outcome)).toEqual(['interrupted', 'skipped'])
+    expect(second.session.sent).toEqual([])
+  })
+})
+
+describe('the build that replaced the Update told of has failed (worfy-polish ticket 447)', () => {
+  const NOT_UPDATED = `worfy was not updated to ${VERSION}; continue demo-epic.`
+  const OTHER: WaveBoundaryProject = { projectId: 'demo-00000008', epic: 'other-epic' }
+  const firstLines = (session: { sent: string[] }): string[] => session.sent.map((text) => text.split('\n')[0] ?? '')
+  const noRestart = { restart: () => Promise.resolve(null) }
+
+  it('while it builds nothing is sent; once it failed each Project told gets one message that worfy was not updated, and the record is cleared', async () => {
+    const update = updateAtBoundary(quietSignal(false), { offline: false }, () => [...TOLD, OTHER])
+    await update.boundary.check()
+    expect(update.sent).toHaveLength(2)
+    await update.nextIs('building')
+    expect(heldWaves(update.stateFile)).toEqual([])
+    expect(update.wentOn).toEqual([])
+    await update.nextIs('failed')
+    await update.boundary.check()
+    expect(update.wentOn).toEqual([[PROJECT, OTHER.projectId]])
+    expect(readUpdateState(update.stateFile).waveBoundary).toBeNull()
+
+    const both = [PROJECT, OTHER.projectId].map((id) => ({ id, root: join(scratch, 'repo'), dataDir: join(scratch, 'data', id) }))
+    const app = startAfter(update.dir, update.stateFile, START + MINUTE, null, noRestart, { projects: () => both })
+    for (const id of update.wentOn.flat()) expect(await app.continuity.goOn(id)).toMatchObject([{ projectId: id, from: 'wave', outcome: 'continued' }])
+    expect(firstLines(app.session)).toEqual([NOT_UPDATED, `worfy was not updated to ${VERSION}; continue other-epic.`])
+    expect(app.session.own).toEqual([true, true])
+    expect(app.session.notices).toContain(`worfy: not updated to ${VERSION} at 04:10 (Wave boundary), sent "continue demo-epic"`)
+    // Neither a second look nor a later start sends it again.
+    for (const id of [PROJECT, OTHER.projectId]) expect(await app.continuity.goOn(id)).toEqual([])
+    const later = startAfter(update.dir, update.stateFile, START + 2 * MINUTE, null, noRestart, { projects: () => both })
+    expect(await later.continuity.run()).toEqual([])
+    // The messages of the Update are the two of the beginning.
+    expect(update.sent).toHaveLength(2)
+  })
+
+  it('worfy starts again while it builds: the failure after that sends the one message; a start after the failure, before the message went, sends it itself', async () => {
+    const update = updateAtBoundary(quietSignal(false))
+    await update.boundary.check()
+    await update.nextIs('building')
+    update.boundary.stop()
+    const again = updateAtBoundary(quietSignal(false))
+    // UpdateBuilder.recover: the build cut off is idle, and begins anew.
+    await again.nextIs('idle')
+    expect(again.wentOn).toEqual([])
+    await again.nextIs('building')
+    await again.nextIs('failed')
+    expect(again.wentOn).toEqual([[PROJECT]])
+    expect(again.sent).toEqual([])
+
+    const start = startAfter(again.dir, again.stateFile, START + MINUTE, null, noRestart)
+    await start.continuity.run()
+    expect(firstLines(start.session)).toEqual([NOT_UPDATED])
+    expect(await start.continuity.goOn(PROJECT)).toEqual([])
+    expect(start.session.sent).toHaveLength(1)
+  })
+
+  it('the build that failed is followed by one that is ready: it goes its usual way, and the restart into it is the only one that continues', async () => {
+    const idle = quietSignal(false)
+    const update = updateAtBoundary(idle)
+    await update.boundary.check()
+    await update.nextReady(NEXT_SHA, '0.7.0+ddddddd')
+    expect(update.wentOn).toEqual([])
+    expect(heldWaves(update.stateFile)).toEqual([])
+    idle.set(true)
+    await settle()
+    expect(update.quits).toEqual([1])
+  })
+
+  it('a wait that was over, or a build that failed with nobody told, lets nothing go', async () => {
+    const update = updateAtBoundary(quietSignal(false))
+    await update.boundary.check()
+    update.timers[0]?.run()
+    await update.nextIs('failed')
+    expect(update.wentOn).toEqual([])
+    expect(readUpdateState(update.stateFile).waveBoundary).toMatchObject({ expired: true })
+    expect(heldWaves(update.stateFile)).toEqual([])
+
+    const alone = updateAtBoundary(quietSignal(false), { offline: false }, () => [])
+    await alone.nextReady('e'.repeat(40), '0.8.0+eeeeeee')
+    await alone.nextIs('failed')
+    expect(alone.wentOn).toEqual([])
+    expect(readUpdateState(alone.stateFile).waveBoundary).toBeNull()
+  })
+
+  it('a paused Project: it waits for the lift, over a start too, though the last restart at a Wave boundary was one before it', async () => {
+    const update = updateAtBoundary(quietSignal(false))
+    await update.boundary.check()
+    await update.nextIs('failed')
+    // The last restart: 30 min before, continued then.
+    waveRecord(update.dir, START - 30 * MINUTE)
+    noteWaveContinued(update.stateFile, PROJECT, START - 29 * MINUTE)
+    const app = startAfter(update.dir, update.stateFile, START + MINUTE)
+    app.pause.on = true
+    expect(await app.continuity.goOn(PROJECT)).toMatchObject([{ outcome: 'interrupted' }])
+    expect(app.session.sent).toEqual([])
+    const next = startAfter(update.dir, update.stateFile, START + 2 * MINUTE)
+    next.pause.on = true
+    await next.continuity.run()
+    expect(await next.continuity.goOn(PROJECT)).toEqual([])
+    next.pause.on = false
+    await next.continuity.resume(PROJECT)
+    expect(firstLines(next.session)).toEqual([NOT_UPDATED])
+    expect(heldWaves(update.stateFile)).toEqual([])
+  })
+})
+
+describe('the install at a Wave boundary did not take effect (worfy-polish ticket 447)', () => {
+  const failed = (dir: string): Partial<ContinuityDeps['wave']> => ({ restart: () => Promise.resolve(waveRestart(dir, RUNNING_SHA)) })
+
+  it('the Orchestrator told of it hears that worfy was not updated and goes on with its Epic, once; worfy does not try again', async () => {
+    const dir = join(scratch, 'update')
+    const stateFile = join(dir, 'state.json')
+    const now = Date.now()
+    waveRecord(dir, now - MINUTE)
+    const start = startAfter(dir, stateFile, now, null, failed(dir))
+    expect((await start.continuity.run()).map((outcome) => outcome.outcome)).toEqual(['continued'])
+    expect(start.session.sent).toHaveLength(1)
+    const text = start.session.sent[0] ?? ''
+    expect(text.split('\n')[0]).toBe(`worfy was not updated to ${VERSION}; continue demo-epic.`)
+    expect(text).toContain('Next wave 04, 05')
+    expect(text).not.toContain('new copy')
+    expect(start.session.notices).toEqual([`worfy: not updated to ${VERSION} at 04:10 (Wave boundary), sent "continue demo-epic"`])
+
+    const again = startAfter(dir, stateFile, now + MINUTE, null, failed(dir))
+    expect((await again.continuity.run()).map((outcome) => outcome.outcome)).toEqual(['skipped'])
+    expect(again.session.sent).toEqual([])
+  })
+
+  it('held for the pause over another start, it still says so', async () => {
+    const dir = join(scratch, 'update')
+    const stateFile = join(dir, 'state.json')
+    const now = Date.now()
+    waveRecord(dir, now - MINUTE)
+    const start = startAfter(dir, stateFile, now, null, failed(dir))
+    start.pause.on = true
+    await start.continuity.run()
+    const next = startAfter(dir, stateFile, now + MINUTE, null, { restart: () => Promise.resolve(null) })
+    await next.continuity.run()
+    expect(next.session.sent.map((text) => text.split('\n')[0])).toEqual([`worfy was not updated to ${VERSION}; continue demo-epic.`])
   })
 })

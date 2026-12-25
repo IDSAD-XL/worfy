@@ -21,6 +21,7 @@ import { SessionSettingsStore } from '../../src/main/agent/session-settings'
 import { continueText } from '../../src/main/autopilot/limits-wait'
 import { openRun, readRun } from '../../src/main/autopilot/journal'
 import { Autopilot } from '../../src/main/autopilot/run'
+import { projectDirName } from '../../src/main/claude-home/registry'
 import { LayoutStore } from '../../src/main/layout/store'
 import { readWorkflow, type EpicStatusRunner } from '../../src/main/workflow/reader'
 import { MAX_RETRIES, RETRY_DELAYS_MS, retryText } from '../../src/shared/agent/continue-plan'
@@ -185,8 +186,14 @@ function harness(options: HarnessOptions) {
   const paused = new Set<string>()
   const pauseListeners = new Set<() => void>()
   const moduleTimers = timers()
+  /** The module's own sink of the Sessions' events. */
+  let emit: ((sessionId: string, event: AgentEvent) => void) | undefined
   const continuer = new OrchestratorContinue({
-    observe: (sink) => registry.observe(sink),
+    observe: (sink) => {
+      // The first is the module's; the others follow the Limits of a Session.
+      emit ??= sink
+      return registry.observe(sink)
+    },
     session: (sessionId) => {
       const live = registry.get(sessionId)
       return {
@@ -279,13 +286,15 @@ function harness(options: HarnessOptions) {
   const setState = (value: SessionState | null): void => {
     forceState = value
   }
+  /** The module hears that the Session is in `state`, without a turn behind it. */
+  const emitState = (state: SessionState): void => emit?.(sessionId(), { type: 'state', state, error: null })
   /** The person pauses the Project, or lifts the pause. */
   const setPaused = (value: boolean, projectId = PROJECT): void => {
     if (value) paused.add(projectId)
     else paused.delete(projectId)
     for (const listener of pauseListeners) listener()
   }
-  return { registry, tracker, orchestrators, continuer, setPaused, open, write, session, sessionId, messages, notices, results, timers: moduleTimers, setOn, setOnSilently, touchSettings, setUnattended, setState, releases, windowEvents, dataRoot }
+  return { registry, tracker, orchestrators, continuer, setPaused, open, write, session, sessionId, messages, notices, results, timers: moduleTimers, setOn, setOnSilently, touchSettings, setUnattended, setState, emitState, releases, windowEvents, dataRoot }
 }
 
 /** The local clock time of `at`, as the lines in the transcript show it. */
@@ -1015,6 +1024,78 @@ describe('a paused Project (worfy-polish ticket 183)', () => {
   })
 })
 
+describe('a wait for the Limits over a restart worfy makes itself (worfy-polish ticket 447)', () => {
+  const AT = RESET_MS + RESUME_MARGIN_MS
+  /** The wait of a run of the app before this one, as its module told it. */
+  const waited = async () => {
+    const before = harness({ script: 'orchestrator-continue-limits' })
+    await before.open()
+    expect(before.continuer.limitsWaits()).toEqual([])
+    before.write(PERSON)
+    await until(() => before.timers.live().length === 1, 'the wait for the Limits')
+    const [record] = before.continuer.limitsWaits()
+    expect(record).toEqual({ projectId: PROJECT, sessionId: before.sessionId(), vendor: 'claude', until: AT, since: START_MS, window: 'seven_day', far: false, rateLimited: false })
+    before.continuer.stop()
+    before.registry.closeAll()
+    return record!
+  }
+
+  it('the next run waits on: the same line and countdown, and one continuation that names the whole pause', async () => {
+    const record = await waited()
+    const h = harness({ script: 'orchestrator' })
+    await h.open()
+    clock = START_MS + 60_000
+    expect(h.continuer.restoreLimitsWait(record)).toBe(true)
+    // Once: the wait goes on already.
+    expect(h.continuer.restoreLimitsWait(record)).toBe(false)
+    expect(h.continuer.wait(PROJECT)).toEqual({ kind: 'limits', window: 'seven_day', until: AT })
+    await tick()
+    expect(h.notices()).toEqual([`worfy: waiting for the Limits, resumes ${hhmm(AT)}`])
+    expect(h.messages()).toEqual([])
+    clock = AT
+    const timer = h.timers.live()[0]!
+    timer.fire()
+    timer.fire()
+    await until(() => h.messages().length > 0, 'the continuation')
+    await tick()
+    expect(h.messages()).toEqual([continueText(START_MS, AT)])
+  })
+
+  it('its time comes before the Session has started: the continuation goes once the Session takes messages', async () => {
+    const record = await waited()
+    const h = harness({ script: 'orchestrator' })
+    await h.open()
+    h.setState('starting')
+    h.continuer.restoreLimitsWait(record)
+    clock = AT
+    h.timers.live()[0]!.fire()
+    await tick()
+    expect(h.messages()).toEqual([])
+    expect(h.continuer.wait(PROJECT)).not.toBeNull()
+    h.setState(null)
+    h.emitState('idle')
+    await until(() => h.messages().length > 0, 'the continuation')
+    await tick()
+    expect(h.messages()).toEqual([continueText(START_MS, AT)])
+  })
+
+  it('Auto-continue off by now, a run that has the Session, a turn under way, or a Project not open: nothing waits', async () => {
+    const record = await waited()
+    const h = harness({ script: 'orchestrator' })
+    expect(h.continuer.restoreLimitsWait(record)).toBe(false)
+    await h.open()
+    h.setOn(false)
+    expect(h.continuer.restoreLimitsWait(record)).toBe(false)
+    h.setOn(true)
+    h.setUnattended(true)
+    expect(h.continuer.restoreLimitsWait(record)).toBe(false)
+    h.setUnattended(false)
+    h.emitState('busy')
+    expect(h.continuer.restoreLimitsWait(record)).toBe(false)
+    expect(h.timers.live()).toEqual([])
+  })
+})
+
 // ── the app's wiring ─────────────────────────────────────────────────────────
 
 describe("the app's wiring (app-orchestrators.ts): the switch of app-settings.json, the Orchestrators' views, the quit", () => {
@@ -1022,7 +1103,7 @@ describe("the app's wiring (app-orchestrators.ts): the switch of app-settings.js
    * The app's Orchestrators and Auto-continue over a data folder of the test, the registry on the fake
    * agent; the wall clock starts at `now` (START_MS: a morning, so a retry minutes later is on the same day).
    */
-  async function app(now = START_MS) {
+  async function app(now = START_MS, script = 'orchestrator-continue-overloaded') {
     const data = join(scratch, 'app-data')
     mkdirSync(join(data, PROJECT), { recursive: true })
     mkdirSync(join(scratch, 'claude-home'), { recursive: true })
@@ -1031,7 +1112,7 @@ describe("the app's wiring (app-orchestrators.ts): the switch of app-settings.js
     vi.stubEnv('WORFY_DATA_DIR', data)
     vi.stubEnv('WORFY_CLAUDE_HOME', join(scratch, 'claude-home'))
     const calls: FakeCall[] = []
-    const registry = new SessionRegistry(fakeQueryFactory({ scriptsDir: fixtures, script: 'orchestrator-continue-overloaded', record: (call) => calls.push(call) }))
+    const registry = new SessionRegistry(fakeQueryFactory({ scriptsDir: fixtures, script, record: (call) => calls.push(call) }))
     registries.push(registry)
     stand.registry = registry
     const events: AgentEvent[] = []
@@ -1055,6 +1136,90 @@ describe("the app's wiring (app-orchestrators.ts): the switch of app-settings.js
     }
     return { wiring, store: appSettingsStore(), session, messages, notices, results, quit }
   }
+
+  describe('a wait for the Limits, and worfy quits (worfy-polish ticket 447)', () => {
+    /** The app at `now` until its Orchestrator waits for the Limits, then a quit: for an Update, or a person's. */
+    const quitWaiting = async (update: boolean) => {
+      const a = await app(START_MS, 'orchestrator-continue-limits')
+      a.store.setAutoContinue(PROJECT, true)
+      a.session().send(PERSON)
+      await until(() => a.notices().length === 1, 'the line of the wait')
+      const sessionId = a.session().sdkId!
+      if (update) {
+        const { setAppQuitGrace } = await import('../../src/main/quit-grace')
+        setAppQuitGrace({ leave: () => Promise.resolve() } as never)
+        const { quitForUpdate } = await import('../../src/main/ipc/update')
+        quitForUpdate()
+      }
+      a.quit()
+      ;(stand.registry as SessionRegistry).closeAll()
+      const { layoutStore } = await import('../../src/main/layout/store')
+      layoutStore().flushAll()
+      // The fake agent writes no transcript; without one the session is not resumed.
+      const dir = join(scratch, 'claude-home', 'projects', projectDirName(repo))
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(join(dir, `${sessionId}.jsonl`), `${JSON.stringify({ type: 'user', cwd: repo, sessionId, isSidechain: false, message: { role: 'user', content: PERSON } })}\n`)
+      return sessionId
+    }
+    /** The start after, its Orchestrator closed, as one of a Project that is not active. */
+    const startAgain = async () => {
+      const calls: FakeCall[] = []
+      const registry = new SessionRegistry(fakeQueryFactory({ scriptsDir: fixtures, script: 'orchestrator', record: (call) => calls.push(call) }))
+      registries.push(registry)
+      stand.registry = registry
+      vi.resetModules()
+      const wiring = await import('../../src/main/agent/app-orchestrators')
+      return { wiring, messages: () => calls.flatMap((call) => (call.kind === 'message' ? [call.text] : [])), wait: () => wiring.sharedOrchestratorContinue().wait(PROJECT) }
+    }
+
+    it('for an Update: the start after opens the Orchestrator, waits on, and sends the continuation at the reset, once; a start after that has nothing to wait for', async () => {
+      const sessionId = await quitWaiting(true)
+      const next = await startAgain()
+      await next.wiring.continueAfterRestart()
+      expect(next.wiring.sharedOrchestrators().liveSession(PROJECT)?.sdkId).toBe(sessionId)
+      expect(next.wait()).toEqual({ kind: 'limits', window: 'seven_day', until: RESET_MS + RESUME_MARGIN_MS })
+      expect(next.messages()).toEqual([])
+      const third = await startAgain()
+      await third.wiring.continueAfterRestart()
+      expect(third.wait()).toBeNull()
+    })
+
+    it('for an Update, and the reset passes meanwhile: the continuation goes as soon as the Session is ready', async () => {
+      await quitWaiting(true)
+      vi.setSystemTime(RESET_MS + RESUME_MARGIN_MS + 1000)
+      const { changeUpdateState, updateStateFile } = await import('../../src/main/update/state')
+      // worfy went down shortly before the reset.
+      changeUpdateState((state) => ({ ...state, limitsWaits: { ...state.limitsWaits!, at: RESET_MS } }), updateStateFile())
+      const next = await startAgain()
+      await next.wiring.continueAfterRestart()
+      await until(() => next.messages().length > 0, 'the continuation')
+      await tick(100)
+      expect(next.messages()).toHaveLength(1)
+      expect(next.messages()[0]).toMatch(/^Continue from where you stopped/u)
+    })
+
+    it('a person who quits ends the wait; so do an hour before the next start, Auto-continue turned off, and another session by then', async () => {
+      const sessionId = await quitWaiting(false)
+      const { changeUpdateState, readUpdateState, updateStateFile } = await import('../../src/main/update/state')
+      expect(readUpdateState(updateStateFile()).limitsWaits).toBeUndefined()
+      const kept = (at: number, id = sessionId) =>
+        void changeUpdateState((state) => ({ ...state, limitsWaits: { at, waits: [{ projectId: PROJECT, vendor: 'claude' as const, sessionId: id, until: Date.now() + 60_000, since: null, window: null, far: false, rateLimited: false }] } }), updateStateFile())
+      for (const change of [() => kept(Date.now() - 61 * 60_000), () => kept(Date.now(), 'cccccccc-cccc-4ccc-8ccc-cccccccccccc')]) {
+        change()
+        const next = await startAgain()
+        await next.wiring.continueAfterRestart()
+        expect(next.wait()).toBeNull()
+        expect(readUpdateState(updateStateFile()).limitsWaits).toBeUndefined()
+      }
+      const off = await startAgain()
+      const { appSettingsStore } = await import('../../src/main/settings/store')
+      appSettingsStore().setAutoContinue(PROJECT, false)
+      kept(Date.now())
+      await off.wiring.continueAfterRestart()
+      expect(off.wait()).toBeNull()
+      expect(off.wiring.sharedOrchestrators().liveSession(PROJECT)).toBeNull()
+    })
+  })
 
   it('off in app-settings.json: the 529 waits for nothing, and nothing goes even two hours later', async () => {
     const a = await app()

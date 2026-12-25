@@ -4,6 +4,7 @@
 // change. Every channel is `local`: each Machine updates its own Stable copy, and a Linked machine
 // never sees this one's.
 import { z } from 'zod'
+import { vendorIdSchema } from '../vendors/vendor'
 import { eventChannel, invokeChannel } from './channels'
 
 const sha = z.string().regex(/^[0-9a-f]{7,40}$/u)
@@ -154,11 +155,39 @@ export const updateStateSchema = z.object({
    * The continuations after a restart at a Wave boundary that wait for the lift of their Project's pause (worfy-polish
    * ticket 183), one per Project: the Epic, and the version and the time (ms) of the restart that caused them. `settled`:
    * it will not go (a person worked in the Orchestrator meanwhile); kept so that its restart does not bring it back.
+   * `failed`: that restart did not install the Update, or the build that replaced it failed and no restart came (`at`:
+   * when that was seen); the continuation says so (worfy-polish ticket 447).
    */
   waveHeld: z
-    .array(z.object({ projectId: z.string().min(1), epic: z.string().min(1), version: z.string().min(1), at: z.number().int().nonnegative(), settled: z.literal(true).optional() }))
+    .array(z.object({ projectId: z.string().min(1), epic: z.string().min(1), version: z.string().min(1), at: z.number().int().nonnegative(), settled: z.literal(true).optional(), failed: z.literal(true).optional() }))
     .default([])
     .catch([]),
+  /**
+   * The Orchestrators that waited for the Limits by Auto-continue when worfy restarted itself, and when that was (ms; worfy-polish
+   * ticket 447; src/main/update/limits-waits.ts): the start after waits on for each. Absent after any other quit, and
+   * once taken; a value that does not read is dropped, not the state.
+   */
+  limitsWaits: z
+    .object({
+      at: z.number().int().nonnegative(),
+      waits: z.array(
+        z.object({
+          projectId: z.string().min(1),
+          vendor: vendorIdSchema,
+          /** The Vendor's id of the session that was refused: no other one gets the continuation. */
+          sessionId: z.string().min(1),
+          /** When the continuation goes, and since when the Orchestrator waits (null: not known), in ms. */
+          until: z.number(),
+          since: z.number().nullable(),
+          /** As LimitsWait has them: the window that resets (null: none reported), a reset far away, a passing 429. */
+          window: z.string().nullable(),
+          far: z.boolean(),
+          rateLimited: z.boolean(),
+        }),
+      ),
+    })
+    .optional()
+    .catch(undefined),
 })
 export type UpdateState = z.output<typeof updateStateSchema>
 

@@ -1121,9 +1121,14 @@ export function waveBoundaryText(version: string): string {
   ].join('\n')
 }
 
+/** The version of the Update a message told of, when `text` is waveBoundaryText of any build of worfy; else null. */
+export const waveBoundaryVersion = (text: string): string | null => /^Update (\S+) is ready: finish this Wave, start no new one\.(?:\n|$)/u.exec(text)?.[1] ?? null
+
 export interface WaveContinueTextInput {
-  /** The version worfy runs now. */
+  /** The version of the Update: the one worfy runs now, or with `failed` the one it did not become. */
   version: string
+  /** The Update was not installed, or its restart never came: worfy runs as before (worfy-polish ticket 447). */
+  failed?: boolean
   epic: string
   /** What `wave-brief <epic>` printed; null when it could not be read. */
   brief: string | null
@@ -1134,10 +1139,12 @@ export interface WaveContinueTextInput {
  * src/main/agent/continuity.ts), whether it was idle before the restart or not: the Epic to go on with and its
  * wave-brief, which worfy ran so the Session starts from it. Like restartText it carries no text of the model.
  */
-export function waveContinueText({ version, epic, brief }: WaveContinueTextInput): string {
+export function waveContinueText({ version, failed = false, epic, brief }: WaveContinueTextInput): string {
   const lines = [
-    `worfy updated to ${version}; continue ${epic}.`,
-    `Go on as the skill epic-wave says in "How to resume a wave", then take the next Wave of ${epic}. From now on this Session runs under the Harness of the new copy of worfy.`,
+    failed ? `worfy was not updated to ${version}; continue ${epic}.` : `worfy updated to ${version}; continue ${epic}.`,
+    `Go on as the skill epic-wave says in "How to resume a wave", then take the next Wave of ${epic}. ${
+      failed ? 'worfy runs as before and does not try this Update again by itself: wait for no restart.' : 'From now on this Session runs under the Harness of the new copy of worfy.'
+    }`,
   ]
   if (brief === null || brief.trim() === '') lines.push(`The wave-brief of ${epic} could not be read: run \`wave-brief ${epic}\` before anything else.`)
   else lines.push(`The wave-brief of ${epic}, as worfy ran it after the start:`, '```', brief.trimEnd(), '```')

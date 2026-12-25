@@ -483,6 +483,8 @@ export class Orchestrators {
         // stop of the run ends it as the limit would (worfy-auto-approve ticket 07).
         session?.releaseParked()
         if (options.waitForWork === true || session === null || !(await this.attendInPlace(entry, session))) {
+          // Closed while the change was tried: there is nothing to give back.
+          if (this.entries.get(projectId) !== entry) return null
           entry.wanted = ATTENDED
           // The turn and the tasks may have ended while the change was tried: nothing would start the wait's relaunch then.
           // The last task ending meanwhile gets the grace time for its task-notification turn, as on its own event.
@@ -1021,7 +1023,13 @@ export class Orchestrators {
             return
           }
         }
-        if (event.state === 'closed' && this.entries.get(entry.projectId) === entry) this.entries.delete(entry.projectId)
+        if (event.state === 'closed') {
+          if (this.entries.get(entry.projectId) === entry) this.entries.delete(entry.projectId)
+          // Whoever closed it wants no Session: the give-back that waited, its grace time included, is off (worfy-polish
+          // ticket 447). The next open() starts one, under the Project's account of then.
+          this.cancelGrace(entry)
+          entry.wanted = null
+        }
         if ((event.state === 'idle' || event.state === 'error') && entry.wanted !== null) this.relaunchLater(entry, run)
         break
       case 'settings':

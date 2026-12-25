@@ -26,8 +26,8 @@
 // account, kept by LimitsByAccount. The first account of each Vendor — the folder the Vendor uses now — keeps the files
 // above, so a Machine with one account per Vendor reads and writes what it did before; every other account has its own
 // pair, `limits-<id>.json` and `statusline-limits-<id>.json`, which the bridge run from that account's folder writes
-// (its `statusLine` names the account: `--worfy-account <id>`). A Session's `rate_limit_event` goes to the account of the
-// Project it runs in; a Codex account's windows to that account's tracker. The ids of the accounts name files here and
+// (its `statusLine` names the account: `--worfy-account <id>`). A Session's `rate_limit_event` goes to the account it was
+// started under, its Project's when it records none; a Codex account's windows to that account's tracker. The ids of the accounts name files here and
 // nothing more: no e-mail, organisation or token is ever written by this module (ADR-0005, Amendment 2026-12-09).
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, isAbsolute, join } from 'node:path'
@@ -388,7 +388,7 @@ export interface LimitsByAccountOptions extends Omit<LimitsTrackerOptions, 'acco
  * The Limits of every Vendor account of the Machine (worfy-accounts ticket 07): a LimitsTracker per account, made on first
  * use. The first account of each Vendor shares one tracker — the one the app had before accounts, over limits.json —, so
  * Claude's state and the windows of the other Vendors' first accounts stay where they were. Nothing here picks an
- * account by itself: the caller names it, or the Project of a Session's folder does (observe).
+ * account by itself: the caller names it, or a Session does, or the Project of its folder (observe).
  */
 export class LimitsByAccount {
   private readonly first: LimitsTracker
@@ -479,13 +479,14 @@ export class LimitsByAccount {
   }
 
   /**
-   * The same factory, whose queries report every message to the Limits of the account `accountOf` names for the folder
-   * the Session starts in (the Claude Code account of its Project); the first account's when it names none. A failure
-   * to record is logged and never reaches the Session.
+   * The same factory, whose queries report every message to the Limits of the account the Session runs under
+   * (QueryRequest.account): its Project may name another one by now (worfy-polish ticket 447). For a Session that records
+   * none, of the account `accountOf` names for the folder it starts in (its Project's); the first account's when that
+   * names none. A failure to record is logged and never reaches the Session.
    */
   observe(factory: QueryFactory, accountOf: (cwd: string) => string | null): QueryFactory {
     return async (request) => {
-      const limits = this.of(accountOf(request.cwd))
+      const limits = this.of(request.account ?? accountOf(request.cwd))
       return observeMessages(await factory(request), (message) => {
         try {
           limits.recordSdkMessage(message)

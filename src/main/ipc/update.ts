@@ -48,6 +48,7 @@ import { UpdateBuilder, updateBuildOverride, updateRepo, type UpdateBuilds } fro
 import { checkForUpdate, UpdateChecks } from '../update/check'
 import { updateGitHub, type UpdateGitHub } from '../update/github'
 import { autopilotRuns, IdleWatch, type IdleRun, type IdleSession } from '../update/idle'
+import { keepLimitsWaits } from '../update/limits-waits'
 import { Restarts } from '../update/restart'
 import { epicInWork, WaveBoundary, type WaveBoundaryProject } from '../update/wave-boundary'
 import { readStableMetadata, runningOf, runsFromStableCopy, stableCopyPath, updateEnabled } from '../update/stable-copy'
@@ -419,6 +420,11 @@ function appWaveBoundary(restarts: Restarts, idle: IdleWatch): WaveBoundary {
     quiet: () => idle.recheck(),
     refusal: () => restarts.intent.refusal,
     tell: (reason) => restarts.tellRefused(reason),
+    goOn: (projectIds) =>
+      void import('../agent/app-orchestrators').then(
+        ({ wavesGoOn }) => wavesGoOn(projectIds),
+        (error: unknown) => console.error('[update] the Orchestrators told of the Update do not go on', error),
+      ),
     onChange: () => broadcast(appUpdate().snapshot()),
   })
 }
@@ -482,8 +488,12 @@ export function appUpdate(): UpdateService {
   return shared
 }
 
-/** Quits for the restart helper through the quit's coordinator, with the cause `update`; app.quit() without one (tests). */
+/**
+ * Quits for the restart helper through the quit's coordinator, with the cause `update`; app.quit() without one (tests).
+ * The waits for the Limits are kept first: the quit ends them, and the start after goes on with them (worfy-polish ticket 447).
+ */
 export function quitForUpdate(): void {
+  keepLimitsWaits(updateStateFile())
   const grace = appQuitGrace()
   if (grace === null) app.quit()
   else void grace.leave('update')

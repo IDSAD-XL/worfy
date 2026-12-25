@@ -17,7 +17,9 @@
 // A message of a person during the wait (a `prompt`; worfy's own continuation has ended its wait before it
 // goes) takes the continuation's place: the wait ends, and that turn's end decides. A turn under way when
 // the timer fires (a background task's task-notification) does the same. The switch turned off, the
-// Session closed or the app quit cancel the wait; nothing goes out.
+// Session closed or the app quit cancel the wait; nothing goes out. Only a restart worfy makes itself, into an Update,
+// keeps the waits for the Limits (limitsWaits, src/main/update/limits-waits.ts), and the start after waits on
+// (restoreLimitsWait; worfy-polish ticket 447).
 //
 // A turn starts with the Session going `busy`, or with its `prompt` just before: a turn Claude Code starts
 // itself (a task-notification) has no `prompt`. Each start drops the calls and the Limits news of the turn
@@ -95,6 +97,18 @@ export type ContinueWait =
    */
   | { kind: 'limits'; window: string | null; until: number; rateLimited?: true }
 
+/** A wait for the Limits as another run of the app goes on with it. */
+export interface LimitsWaitRecord {
+  projectId: string
+  vendor: VendorId
+  /** When the continuation goes, and since when the Orchestrator waits (null: not known), in ms. */
+  until: number
+  since: number | null
+  window: string | null
+  far: boolean
+  rateLimited: boolean
+}
+
 /** One Project's Orchestrator: its current Session and what waits on it. */
 interface Entry {
   projectId: string
@@ -105,7 +119,10 @@ interface Entry {
   unwatch: () => void
   /** A turn of the Session goes on: it started (`prompt` or `busy`) and has not ended. */
   inTurn: boolean
-  /** The wait whose time came while the Project was paused, by its id: the lift of the pause fires it once more. */
+  /**
+   * The wait whose time came while the Project was paused, or before its Session was ready after a start of worfy, by its
+   * id: the lift of the pause, or the ready Session, fires it once more.
+   */
   held: Wait | null
 }
 
@@ -229,6 +246,27 @@ export class OrchestratorContinue {
     return true
   }
 
+  /** The waits for the Limits that go on now, each with the Session of this run that waits (`sessionId`). */
+  limitsWaits(): (LimitsWaitRecord & { sessionId: string })[] {
+    return [...this.entries.values()].flatMap(({ projectId, sessionId, vendor, limits }) =>
+      limits.until === null ? [] : [{ projectId, sessionId, vendor, until: limits.until, since: limits.began, window: limits.window, far: limits.far, rateLimited: limits.rateLimited }],
+    )
+  }
+
+  /**
+   * Waits on for the Limits as before a restart worfy made itself; the Project's Orchestrator is open on the session that
+   * was refused. A time that has passed meanwhile fires at once. Answers false, and changes nothing, when Auto-continue
+   * is off by now, a run owns the Session, or it works or waits already.
+   */
+  restoreLimitsWait(record: LimitsWaitRecord): boolean {
+    const entry = this.entries.get(record.projectId)
+    if (entry === undefined || entry.inTurn || this.waiting(entry) || this.owned(entry) || !this.deps.enabled(record.projectId)) return false
+    entry.limits.restore(record.window, record.far, record.rateLimited, record.since)
+    this.waitForLimits(entry, record.until, record.window !== null)
+    this.tell()
+    return true
+  }
+
   /** Cancels every wait and follows nothing more. */
   stop(): void {
     for (const cleanup of this.cleanups.splice(0)) cleanup()
@@ -293,6 +331,13 @@ export class OrchestratorContinue {
       case 'state':
         if (event.state === 'busy' && !entry.inTurn) this.turnStarted(entry)
         else if (event.state === 'idle' || event.state === 'error' || event.state === 'starting') entry.inTurn = false
+        // The Session is ready, or did not start: what waited for that is decided on, after this event.
+        if ((event.state === 'idle' || event.state === 'error') && entry.held !== null) {
+          queueMicrotask(() => {
+            this.pauseChanged()
+            this.tell()
+          })
+        }
         return
       case 'result':
         entry.inTurn = false
@@ -367,13 +412,18 @@ export class OrchestratorContinue {
       this.notice(entry, `worfy: not continued: ${plan.reason}`)
       return
     }
-    const id = entry.limits.wait(plan.at, () => {
+    this.waitForLimits(entry, plan.at, plan.kind === 'at')
+  }
+
+  /** Sets the timer of a Limits wait and tells of it; `reset`: `until` goes by a reset the Vendor reported. */
+  private waitForLimits(entry: Entry, until: number, reset: boolean): void {
+    const id = entry.limits.wait(until, () => {
       this.limitsFired(entry, id)
       this.tell()
     })
-    const at = clockText(plan.at, this.now())
+    const at = clockText(until, this.now())
     const why = entry.limits.rateLimited ? RATE_LIMITED_WORDS : 'waiting for the Limits, no reset time reported'
-    this.notice(entry, plan.kind === 'at' ? `worfy: waiting for the Limits, resumes ${at}` : `worfy: ${why}, next try at ${at}`, () => this.waiting(entry))
+    this.notice(entry, reset ? `worfy: waiting for the Limits, resumes ${at}` : `worfy: ${why}, next try at ${at}`, () => this.waiting(entry))
   }
 
   private retryFired(entry: Entry, id: number): void {
@@ -415,8 +465,8 @@ export class OrchestratorContinue {
   /**
    * The Session a fired wait sends to, or null: the wait ends without a message when the Session is
    * gone, a run owns it, the switch is off, or a turn is under way (that turn's end decides). While the Project
-   * is paused the wait `wait` is held, not ended: the lift of the pause fires it once more (pauseChanged). Null
-   * for a continuation a person asked for, which the pause does not hold.
+   * is paused, or its Session is still being started, the wait `wait` is held, not ended: the lift of the pause, or the
+   * end of the start, fires it once more (pauseChanged). Null for a continuation a person asked for, which nothing holds.
    */
   private ready(entry: Entry, wait: Wait | null): ReturnType<OrchestratorContinueDeps['session']> | null {
     let session: ReturnType<OrchestratorContinueDeps['session']>
@@ -435,6 +485,10 @@ export class OrchestratorContinue {
       this.notice(entry, 'worfy: Auto-continue is off; nothing was sent')
       return null
     }
+    if (session.state === 'starting' && wait !== null) {
+      entry.held = wait
+      return null
+    }
     if (session.state !== 'idle') {
       entry.retry.cancel()
       entry.limits.cancel()
@@ -449,7 +503,7 @@ export class OrchestratorContinue {
     return session
   }
 
-  /** A Project was paused or resumed: the wait whose time came during a pause that is lifted now fires once more, if it still goes on. */
+  /** A Project was paused or resumed, or a Session has started: the wait whose time came meanwhile fires once more, if it still goes on. */
   private pauseChanged(): void {
     for (const entry of this.entries.values()) {
       const held = entry.held

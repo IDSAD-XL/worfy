@@ -71,6 +71,8 @@ const waves = vi.hoisted(() => ({
   closed: new Set<string>(),
   /** The Projects whose open Orchestrator a Run has made unattended. */
   unattended: new Set<string>(),
+  /** The Projects whose Waves went on without the Update (wavesGoOn). */
+  wentOn: [] as string[],
 }))
 
 vi.mock('../../src/main/update/wave-boundary', async (importOriginal) => {
@@ -89,6 +91,7 @@ vi.mock('../../src/main/agent/app-orchestrators', () => ({
     liveSession: (projectId: string) => (waves.closed.has(projectId) ? null : { send: () => undefined }),
     isUnattended: (projectId: string) => waves.unattended.has(projectId),
   }),
+  wavesGoOn: (projectIds: readonly string[]) => waves.wentOn.push(...projectIds),
 }))
 
 // Every Project's workflow has one Epic in work: a claimed Ticket of `epic-a`.
@@ -205,6 +208,13 @@ describe('appUpdate()', { shuffle: false }, () => {
       // The wait's end does not say it a second time.
       tell?.('told by the wait')
       expect(restarts.refused?.reason).toEqual(reason)
+    })
+
+    it('the Waves let go without a restart go on through the Orchestrators (worfy-polish ticket 447)', async () => {
+      waves.wentOn.length = 0
+      appUpdate()
+      ;(waves.options[0] as WaveBoundaryOptions).goOn?.(['alpha', 'beta'])
+      await vi.waitFor(() => expect(waves.wentOn).toEqual(['alpha', 'beta']))
     })
 
     it('leaves out the Orchestrator a starting Autopilot run holds, though the run has not made it unattended yet', async () => {

@@ -878,6 +878,7 @@ export function claudeSessions(factory: QueryFactory, given: Partial<UserDefault
     const folders = opts.unattended && opts.approval !== undefined ? new ToolUseFolders() : undefined
     await handle.open(factory, {
       cwd: opts.cwd,
+      ...(opts.account === undefined ? {} : { account: opts.account.account }),
       resume,
       sessionId: resume === undefined ? sessionId : undefined,
       stderr: opts.stderr,
@@ -916,8 +917,8 @@ let appPart: SessionPart | null = null
 
 /**
  * The app's Claude Sessions: queryFactoryFromEnv — the SDK, or the fake agent under WORFY_AGENT=fake —
- * with every Session's rate_limit_event feeding the Limits (ticket 22) of the Claude Code account of the Project the
- * Session runs in (worfy-accounts ticket 07), made at the first start.
+ * with every Session's rate_limit_event feeding the Limits (ticket 22) of the Claude Code account the Session runs under,
+ * its Project's where it records none (worfy-accounts ticket 07), made at the first start.
  */
 async function app(): Promise<SessionPart> {
   if (appPart === null) {

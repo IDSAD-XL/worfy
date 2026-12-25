@@ -147,6 +147,8 @@ describe("the Orchestrator's Session records its account and is checked before e
     await h.orchestrators.setUnattended(PROJECT, true)
     await vi.waitFor(() => expect(requests).toHaveLength(2))
     expect(requests[1]).toMatchObject({ resume: SAVED, unattended: true })
+    // What the Limits of its events go by (LimitsByAccount.observe).
+    expect(requests.map((request) => request.account)).toEqual([WORK_ID, WORK_ID])
     expect(h.orchestrators.liveSession(PROJECT)?.account).toEqual({ account: WORK_ID, signInFingerprint: WORK_PRINT })
     expect(h.orchestrators.runsUnder(PROJECT)).toEqual({ account: WORK_ID, signInFingerprint: WORK_PRINT })
 
