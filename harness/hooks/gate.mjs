@@ -29,7 +29,8 @@
 //       unknown profile (see "The profile argument" below), which writes nothing;
 //   3 — not verified: neither green nor red. The line «[gate] not verified: …»
 //       names the reason: the project is not registered in gate/config.json; the registry
-//       cannot be read or the resolver crashed; node was not found (that one is said by
+//       cannot be read or the resolver crashed; the list of workspaces holds an entry the
+//       resolver cannot read; node was not found (that one is said by
 //       gate.sh, see "Without node" below). The code does not block hooks
 //       (only 2 blocks). The gate leaves a marker per tree and session; stop.mjs
 //       tells the model about it at most once per session per repository
@@ -226,7 +227,7 @@ const say = (text) => process.stdout.write(`${text}\n`)
 const complain = (text) => process.stderr.write(`${text}\n`)
 const lines = (text) => (text ? text.split("\n") : [])
 // The plan of gate-resolve.mjs: one JSON object per line, one line per package — its folder (`dir`),
-// its name, its scripts, the paths of its fingerprint and what it was added from. null when a line is
+// its name, its scripts, the paths of its fingerprint, those outside every package and what it was added from. null when a line is
 // not such an object: a plan the gate cannot read must not pass for a short one.
 const readPlan = (text) => {
     const list = (value) => value === undefined || (Array.isArray(value) && value.every((item) => typeof item === "string"))
@@ -237,7 +238,7 @@ const readPlan = (text) => {
             .map((line) => JSON.parse(line))
         // A workspace runs as `--workspace <name>`, so only the root may have an empty name.
         const named = (p) => typeof p.name === "string" && (p.name !== "" || p.dir === ".")
-        const valid = (p) => typeof p?.dir === "string" && named(p) && Array.isArray(p.scripts) && list(p.scripts) && list(p.fingerprint) && list(p.addedFrom)
+        const valid = (p) => typeof p?.dir === "string" && named(p) && Array.isArray(p.scripts) && list(p.scripts) && list(p.fingerprint) && list(p.outside) && list(p.addedFrom)
         return plan.every(valid) ? plan : null
     } catch {
         return null
@@ -1127,12 +1128,14 @@ async function main() {
         // NUL-separated, as git printed them: a path may hold a line break or a space at its edge
         input: changed.map((file) => `${file}\0`).join(""),
         encoding: "utf8",
-        stdio: ["pipe", "pipe", "inherit"],
         env: { ...process.env, GATE_ALL: scopeWhy ? "1" : "0" },
         maxBuffer: GIT_OUTPUT_MAX,
         windowsHide: true,
     })
     await stopIfTold(outsideSignal(planned))
+    // Code 5: the list of workspaces holds an entry the resolver cannot read, and the line it wrote is the reason.
+    const unread = planned.status === 5 ? planned.stderr.trim().replace(/^gate-resolve: /, "").replaceAll("\n", " ") : ""
+    if (planned.stderr && !unread) process.stderr.write(planned.stderr)
     const plan = planned.status === 0 ? readPlan(planned.stdout) : null
     if (!plan) {
         // A crashed resolver would give an empty plan, and an empty plan reads as "nothing
@@ -1141,11 +1144,11 @@ async function main() {
         const ended = planned.status === 0 ? "printed a plan the gate cannot read" : howEnded(planned)
         const byCode = planned.status !== 0 && !planned.signal && !tooMuchOutput(planned)
         await settle(3)
-        writeMarker(unverifiedMarker, `Profile ${PROFILE}, repository ${KEY}. Could not verify: the plan resolver ${ended}.\n`)
-        writeVerdict("unverified", 3, `the plan resolver gate-resolve.mjs ${ended}`)
+        writeMarker(unverifiedMarker, `Profile ${PROFILE}, repository ${KEY}. Could not verify: ${unread || `the plan resolver ${ended}`}.\n`)
+        writeVerdict("unverified", 3, unread || `the plan resolver gate-resolve.mjs ${ended}`)
         complain(
             "[gate] not verified: " +
-                (byCode ? "the plan resolver gate-resolve.mjs exited with code " + (planned.status ?? 1) : `the plan resolver gate-resolve.mjs ${ended}`) +
+                (unread || (byCode ? "the plan resolver gate-resolve.mjs exited with code " + (planned.status ?? 1) : `the plan resolver gate-resolve.mjs ${ended}`)) +
                 " — nothing was checked, this is not green."
         )
         return 3
@@ -1182,8 +1185,9 @@ async function main() {
     const logs = [] // [log file name, output] of each script that ran
     const failures = [] // [label, log file name, lines of its GATE_FAILURES_FILE, ms] of each script that failed; the output is in `logs`
     const logDir = runLogDir(STATE, tag) // named by the time the scripts start, written at the end
+    let around // the fingerprint of the files outside every package, the same for each of them; counted once
     const greens = [] // [cache file, fingerprint] of each package whose scripts all passed
-    for (const { dir: wsdir, name: pkgname = "", scripts, fingerprint: fpscope = [] } of plan) {
+    for (const { dir: wsdir, name: pkgname = "", scripts, fingerprint: fpscope = [], outside } of plan) {
         if (!scripts.length) continue
         const scriptList = scripts.join(" ")
         const where = `${KEY}/${shown(wsdir)}` // the package in the labels of its scripts
@@ -1197,8 +1201,11 @@ async function main() {
         const cacheFile = path.join(CACHE, `${cacheName}__${sha1(`${wsdir}\n${scriptList}`).slice(0, 8)}`)
         // The cache of green runs is keyed by the fingerprint of the package itself and its workspace
         // dependencies: an uncommitted edit in packages/shared must change the fingerprint of every
-        // package that depends on it. null (no commit yet) is no fingerprint: such a run is not cached.
-        const fp = treeFingerprint(repo, fpscope.length ? fpscope : [wsdir])
+        // package that depends on it. The files outside every package count too (`outside`): a script may
+        // read a root tsconfig. null (no commit yet) is no fingerprint: such a run is not cached.
+        const own = treeFingerprint(repo, fpscope.length ? fpscope : [wsdir])
+        if (outside && around === undefined) around = treeFingerprint(repo, outside)
+        const fp = !outside ? own : own && around ? sha1(`${own}\n${around}`) : null
         // Before the cache answers and before a script starts: a gate that was told to stop
         // starts nothing.
         await stopIfTold()
