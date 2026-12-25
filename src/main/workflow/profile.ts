@@ -19,7 +19,7 @@
 //
 // Nothing here writes: the script runs with the Project as cwd and only reads.
 import { execFile, spawn, type ChildProcess, type ChildProcessWithoutNullStreams, type SpawnOptionsWithoutStdio } from 'node:child_process'
-import { constants } from 'node:fs'
+import { constants, existsSync } from 'node:fs'
 import { access, open, stat, type FileHandle } from 'node:fs/promises'
 import { basename, delimiter, isAbsolute, join } from 'node:path'
 import { z } from 'zod'
@@ -28,7 +28,7 @@ import type { DocHeadings } from '../../shared/workflow/doc-headings'
 import { DEFAULT_MCP_SERVERS } from '../../shared/workflow/mcp-servers'
 import { redactSecrets } from '../../shared/terminal-ai/redact'
 import { isAbsolutePath, isWindowsAbsolutePath } from '../../shared/paths'
-import { harnessHomes, locateHarness, scriptEnv } from '../harness/locate'
+import { harnessHomes, locateHarness, profileRegistryFiles, scriptEnv } from '../harness/locate'
 import type { HarnessScriptEnv } from '../harness/script-env'
 
 /** The script's environment, for example the login shell's from src/main/agent/env.ts. */
@@ -686,7 +686,7 @@ export interface GithubAccount {
   account: string | null
   /** Why there is no account; null when there is one. */
   reason: string | null
-  /** The Profile could not be read (no answer in time, a script that failed): whether it names an account is not known. */
+  /** The Harness has a registry and the Profile could not be read (no answer in time, a script that failed): whether it names an account is not known. */
   unread?: true
 }
 
@@ -705,8 +705,9 @@ export async function readGithubAccount(options: ReadProfileOptions): Promise<Gi
   }
 
   const field = await readField(options, GITHUB_ACCOUNT_FIELD)
-  // A Profile without the field was read (exit code 4), though its miss is of the kind `failed`.
-  if (!field.ok) return none(field.reason, field.miss === 'failed' && !accountUnset(field.reason))
+  // A Profile without the field was read (exit code 4), though its miss is of the kind `failed`. A Harness without a
+  // registry yet has no Profile to name an account, and its bin/profile fails with exit code 1 (as in profileKnows).
+  if (!field.ok) return none(field.reason, field.miss === 'failed' && !accountUnset(field.reason) && hasRegistry(options))
   // A string field prints bare; a JSON-quoted one is taken too.
   let value = field.stdout
   if (value.startsWith('"')) {
@@ -728,6 +729,9 @@ const ACCOUNT_UNSET = /^(?:the Profile has no github\.account field|github\.acco
 
 /** Whether `reason` of readGithubAccount says that the Profile sets no account, and not that it could not be read or used. */
 export const accountUnset = (reason: string): boolean => ACCOUNT_UNSET.test(reason)
+
+/** Whether a gate registry `bin/profile` reads is on disk (profileRegistryFiles). */
+const hasRegistry = ({ claudeHome, env }: ReadProfileOptions): boolean => profileRegistryFiles(scriptEnv(locateHarness(harnessHomes(claudeHome)), env)).some((file) => existsSync(file))
 
 /**
  * The account a read of GitHub runs gh as; null is gh's own, when the Profile was read and names none, or there is no

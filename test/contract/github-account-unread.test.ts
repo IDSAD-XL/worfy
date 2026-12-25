@@ -3,7 +3,7 @@
 // files Viewed on github.com at Start review (src/main/ipc/pr-review.ts) and a pull request in Changes
 // (src/main/ipc/changes.ts). The PR inbox, the PR badges and the gate queue have the same in their own files.
 // gh is the stand-in, bin/profile a canned answer; owners, repositories and logins are invented.
-import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
@@ -34,13 +34,16 @@ function app(answer: ProfileRun): { gh: GhWorld; root: string } {
   temps.push(base)
   const root = join(base, 'project')
   mkdirSync(root)
+  // The registry bin/profile reads is there: a Harness without one names no account.
+  const config = join(base, 'config.json')
+  writeFileSync(config, '{}')
   const gh = ghWorld(join(base, 'gh'), { accounts: [{ login: ME, token: 'tok-me' }] })
   for (const name of ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN']) vi.stubEnv(name, undefined)
   for (const [name, value] of Object.entries(gh.env)) vi.stubEnv(name, value)
   vi.stubEnv('WORFY_GH', gh.command)
   vi.resetModules()
   vi.doMock('electron', () => ({ app: { on: () => undefined, getPath: () => base }, BrowserWindow: { getAllWindows: () => [], getFocusedWindow: () => null } }))
-  vi.doMock('../../src/main/harness/script-env', () => ({ harnessScriptEnv: () => Promise.resolve({}) }))
+  vi.doMock('../../src/main/harness/script-env', () => ({ harnessScriptEnv: () => Promise.resolve({ CLAUDE_GATE_CONFIG: config }) }))
   vi.doMock('../../src/main/workflow/profile', async (importOriginal) => {
     const real = await importOriginal<typeof import('../../src/main/workflow/profile')>()
     return { ...real, readGithubAccount: (options: ReadProfileOptions) => real.readGithubAccount({ ...options, run: () => Promise.resolve(answer) }) }

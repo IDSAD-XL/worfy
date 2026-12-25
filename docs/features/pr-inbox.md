@@ -428,7 +428,7 @@ a notification read, push, or post anything without the click on **Send** or **S
   once and is checked again; the line follows the row. **Open Health check** opens Settings → Health. In a window on a
   Linked machine, whose gh was refused, "Check the gh sign-in on <name>, in its Health check" stands in its place. The next read that
   answers takes the row back to `ok`. A Project whose Profile names no `github.account` reads with gh's own account, and
-  main logs why once per Project. A Profile that could not be read (`bin/profile` gave no answer within 15 s, or failed) is a
+  main logs why once per Project. A Profile that could not be read (`bin/profile` gave no answer within 15 s, or failed, while the Harness has a registry) is a
   failed read instead: the rows stay as last read, the line says "The last read failed: the Project's GitHub account could not be
   read from its Profile: <reason>", GitHub is not asked as another account, and the next search comes at its usual time. The
   search fails with the same reason, and a review draft started then has no file marked Viewed from github.com;

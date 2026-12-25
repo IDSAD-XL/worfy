@@ -1712,13 +1712,15 @@ describe('the Profile of the Project could not be read', () => {
   const ANSWER = { me: { code: 0, stdout: `${ME}\n`, stderr: '' }, own: { code: 0, stdout: `${OWN}\n`, stderr: '' }, timeout: { code: null, stdout: '', stderr: '' } } satisfies Record<string, ProfileRun>
 
   /** bin/profile answers `profile.answer`; gh with the token of ME finds API#7, with any other sign-in API#8. */
-  function setup(answer: ProfileRun) {
+  function setup(answer: ProfileRun, registry = true) {
+    const config = join(tempDir(), 'config.json')
+    if (registry) writeFileSync(config, '{}')
     const mine = world([stubPull(API, 7, { author: ANA, requested: [ME] })])
     const own = ghWorld(join(tempDir(), 'gh-own'), { accounts: [{ login: OWN, token: 'tok-own' }] })
     writeFileSync(join(own.dir, 'graphql.json'), JSON.stringify({ viewer: OWN, pulls: [stubPull(API, 8, { author: ANA, requested: [OWN], reviewRequested: true })] }))
     const profile = { answer }
     const logged: string[] = []
-    const account = accountOncePerProject((root) => readGithubAccount({ root, claudeHome: '/nowhere', env: {}, log: () => undefined, run: async () => profile.answer }), (line) => void logged.push(line))
+    const account = accountOncePerProject((root) => readGithubAccount({ root, claudeHome: '/nowhere', env: { CLAUDE_GATE_CONFIG: config }, log: () => undefined, run: async () => profile.answer }), (line) => void logged.push(line))
     const run: PrInboxOptions['run'] = (args, cwd, env) => (args.includes(ME) || env?.GH_TOKEN === 'tok-me' ? mine : own).run(args, cwd, env)
     const inbox = reader(mine, [project('p1', [API])], { account, run })
     const tick = async (): Promise<PrInboxSnapshot> => {
@@ -1776,13 +1778,14 @@ describe('the Profile of the Project could not be read', () => {
     expect(rowsOf(await tick())).toEqual([`${API}#7`])
   })
 
-  it.each<[string, ProfileRun]>([
+  it.each<[string, ProfileRun, boolean?]>([
     ['a Profile without the field', { code: 4, stdout: '', stderr: 'no such field\n' }],
     ['a field that is null', { code: 0, stdout: 'null\n', stderr: '' }],
     ['an empty field', { code: 0, stdout: '\n', stderr: '' }],
     ['a Project without a Profile', { code: 3, stdout: '', stderr: 'not registered\n' }],
-  ])("%s reads with gh's own account, as before, and says so in the log once", async (_name, answer) => {
-    const { tick, logged } = setup(answer)
+    ['a Harness without a registry yet', { code: 1, stdout: '', stderr: 'gate-resolve: registry cannot be read: ENOENT\n' }, false],
+  ])("%s reads with gh's own account, as before, and says so in the log once", async (_name, answer, registry = true) => {
+    const { tick, logged } = setup(answer, registry)
     await tick()
     const read = await tick()
     expect(read).toMatchObject({ viewer: OWN, error: null })

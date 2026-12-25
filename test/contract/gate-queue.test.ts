@@ -98,7 +98,8 @@ function harness(gate: unknown, options: { ghFails?: () => boolean; ghError?: ()
   const answer = (code: number, stdout = ''): ProfileRun => ({ code, stdout, stderr: code === 0 ? '' : 'profile: no such field' })
   const reader = new GateQueueReader({
     claudeHome: '/home/.claude',
-    env: () => Promise.resolve({ PATH: '/bin' }),
+    // The registry bin/profile reads: any file that is there.
+    env: () => Promise.resolve({ PATH: '/bin', CLAUDE_GATE_CONFIG: import.meta.filename }),
     now: () => now,
     log: (line) => logs.push(line),
     ...(options.health === undefined ? {} : { health: options.health }),

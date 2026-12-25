@@ -806,6 +806,8 @@ describe("gh with the Project's GitHub account", () => {
     ['exit code 4 (no such field)', { code: 4, stderr: 'profile: field "github.account" is absent' }, /no github\.account field \(profile exit code 4\)/],
     ['a field that is null', { code: 0, stdout: 'null\n' }, /github\.account is null/],
     ['no script', 'no script', /no profile script at /],
+    // No registry in the world's home: a Harness without a Project yet, whose bin/profile exits 1.
+    ['a failing script', { code: 1, stderr: 'registry is broken' }, /failed with exit code 1: registry is broken/],
   ])('no account (%s): gh runs as before, without a GH_TOKEN of worfy, and the reason is one log line', async (_case, profile, reason) => {
     const world = await accountWorld(profile, { token: TOKEN })
     let now = 0
@@ -835,6 +837,8 @@ describe("gh with the Project's GitHub account", () => {
     const good = await tracker.read(world.root, [])
     expect(good.pulls.map((each) => each.number)).toEqual([1])
     const calls = (await world.calls()).length
+    await mkdir(join(world.dir, '.claude', 'gate'), { recursive: true })
+    await writeFile(join(world.dir, '.claude', 'gate', 'config.json'), '{"repos":[')
     const script = join(world.home, 'bin', 'profile')
     await writeFile(`${script}.code`, '1')
     await writeFile(`${script}.err`, 'registry is broken')
