@@ -22,9 +22,12 @@ Source: глубокий review Orchestrator-а и перезапусков (Opu
 
 ## Готово, когда
 
-- [ ] Test-ы на каждый пункт, красные без исправления; сообщение и «continue» уходят не больше одного раза.
-- [ ] Сборка, вытеснившая объявленный Update, упала: сообщение для X, затем `building` и `failed` для Y дают ровно одно сообщение каждому Project-у, которому сказали, и с перезапуском worfy между ними тоже.
-- [ ] Прежние test-ы continuity, Orchestrator-а, Update и Limits зелёные, mutant-ы красные. `docs/features/sessions.md`, `updates.md`, `orchestrator-modes.md`, `projects.md` говорят то же, что код.
+- [x] Test-ы на каждый пункт, красные без исправления; сообщение и «continue» уходят не больше одного раза.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 <changed test files>` 275 tests green, `update-wiring.test.ts` without repeats exit 0 · mac - · ccf6049b0cbbe4c86b5711c4e9f64a68256f6c21
+- [x] Сборка, вытеснившая объявленный Update, упала: сообщение для X, затем `building` и `failed` для Y дают ровно одно сообщение каждому Project-у, которому сказали, и с перезапуском worfy между ними тоже.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/update-wave-boundary.test.ts test/contract/app-orchestrators-pause.test.ts test/contract/continuity.test.ts` exit 0 · mac - · ccf6049b0cbbe4c86b5711c4e9f64a68256f6c21
+- [x] Прежние test-ы continuity, Orchestrator-а, Update и Limits зелёные, mutant-ы красные. `docs/features/sessions.md`, `updates.md`, `orchestrator-modes.md`, `projects.md` говорят то же, что код.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs <113 test files of the touched modules>` exit 0, 31 mutants red, `node scripts/check-feature-docs.mjs` exit 0 · mac - · ccf6049b0cbbe4c86b5711c4e9f64a68256f6c21
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
