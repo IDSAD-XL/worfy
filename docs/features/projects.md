@@ -837,7 +837,8 @@ of the Profile, or `Status` without one; the old `Статус` is read as well.
 Without ADRs the section says "No ADRs in docs/adr/". A file added or removed changes the list without a reload.
 
 **The ADR panel.** A click on a row opens the ADR over the Canvas on the right, at most 680 pixels wide, with the number, the
-title and the status in its header. Esc or Close closes it. An Esc pressed in the message field of the chat beside it closes
+title and the status in its header. Esc or Close closes it, but not the Esc that closes a menu or a list. An Esc pressed
+in the message field of the chat beside it closes
 the panel alone; the next one interrupts the turn. A change of the file shows in the open panel, an ADR that is gone
 hides it until the file is back, and another Project does not show it. "Go to" of the Command palette lists every ADR by title and finds it by
 number too (`12`, `0012`, `adr 0012`). With the sidebar hidden, such a request waits until the sidebar is shown and is carried

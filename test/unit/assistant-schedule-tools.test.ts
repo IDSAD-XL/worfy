@@ -91,7 +91,7 @@ async function world(over: Partial<Schedule> = {}) {
   const store = {
     list: () => schedules.map((each) => structuredClone(each)),
     stateOf: (each: Schedule) => states.get(each.id) ?? 'Active',
-    history: (id: string) => (id === ID ? [run(1, { kind: 'done' }), run(2, { kind: 'error', reason: 'The agent stopped' })] : []),
+    history: (id: string) => (id === ID ? [run(1, { kind: 'done' }), run(2, { kind: 'error', reason: 'The agent stopped' }), run(3, { kind: 'missed', reason: 'Mac asleep', count: 2 }), run(4, { kind: 'missed', reason: 'worfy closed', count: 1 })] : []),
     projectOf: (id: string) => Promise.resolve(PLACES[id] === undefined ? undefined : { place: PLACES[id] }),
     ...writers,
   }
@@ -330,7 +330,13 @@ describe('schedules_list', () => {
       paused: null,
       next: ['2026-11-30T07:30 Europe/Berlin', '2026-12-01T07:30 Europe/Berlin', '2026-12-02T07:30 Europe/Berlin'],
     })
-    expect((active?.lastRuns as { outcome: unknown }[]).map((each) => each.outcome)).toEqual([{ kind: 'done' }, { kind: 'error', reason: 'The agent stopped' }])
+    // «computer asleep», as the window says it on every system; the history keeps «Mac asleep» (worfy-polish 473).
+    expect((active?.lastRuns as { outcome: unknown }[]).map((each) => each.outcome)).toEqual([
+      { kind: 'done' },
+      { kind: 'error', reason: 'The agent stopped' },
+      { kind: 'missed', reason: 'computer asleep', count: 2 },
+      { kind: 'missed', reason: 'worfy closed', count: 1 },
+    ])
     // A paused Schedule has no next date.
     expect(paused).toMatchObject({ state: 'Paused', paused: 'by you', next: [] })
   })

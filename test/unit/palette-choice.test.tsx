@@ -196,7 +196,7 @@ describe('the selected command when the list is built again', () => {
 describe('a command that still runs when the palette closes', () => {
   const project = (id: string) => ({ id, name: id, path: `/repo/${id}`, branch: 'main' })
   const projects = (activeId: string): ProjectsState => ({ projects: [project('p1'), project('p2')], activeId, revision: 1 })
-  /** What `sessions.new`, `projects.select` and `update.check` were asked, each to be answered by the test. */
+  /** What `sessions.new`, `projects.select` and the actions of Update were asked, each to be answered by the test. */
   let asked: { channel: string; answer: (result: IpcResult<unknown>) => void }[] = []
   /** Update is on and knows of no newer version: "Update worfy" checks (`update.check`). */
   const UPDATE = updateSnapshotSchema.parse({ enabled: true, checking: false, running: { commit: 'a'.repeat(40), version: '1.4.0+aaaaaaa' } })
@@ -219,7 +219,7 @@ describe('a command that still runs when the palette closes', () => {
     globals.worfy = {
       invoke: (channel: string) => {
         if (channel === 'projects.list') return Promise.resolve({ ok: true, value: projects('p1') })
-        if (!['sessions.new', 'projects.select', 'update.check'].includes(channel)) return Promise.resolve({ ok: false, error: 'not in this test' })
+        if (!['sessions.new', 'projects.select', 'update.check', 'update.install', 'update.restart'].includes(channel)) return Promise.resolve({ ok: false, error: 'not in this test' })
         return new Promise((answer) => asked.push({ channel, answer }))
       },
       on: () => 0,
@@ -294,15 +294,37 @@ describe('a command that still runs when the palette closes', () => {
   it('"Update worfy" is one command in every Project: it does not start again after a change of Project', async () => {
     act(() => useUpdateStore.setState({ snapshot: UPDATE }))
     await open('update worfy')
-    expect(active()).toBe('update-worfy')
+    expect(active()).toBe('update-check')
     enter()
     await close()
     act(() => acceptProjectsState(projects('p2')))
     await open('update worfy')
-    expect(option('update-worfy')!.getAttribute('aria-disabled')).toBe('true')
+    expect(option('update-check')!.getAttribute('aria-disabled')).toBe('true')
     enter()
     expect(calls('update.check')).toHaveLength(1)
     act(() => useUpdateStore.setState({ snapshot: null }))
+  })
+
+  // worfy-polish 473: the row is titled "Update worfy" in every state of an Update, and does another thing in each.
+  it('"Update worfy" that became another action is selected no more: Enter for a check restarts nothing', async () => {
+    const available = { sha: 'b'.repeat(40), version: '1.5.0+bbbbbbb', quiet: false }
+    act(() => useUpdateStore.setState({ snapshot: UPDATE }))
+    try {
+      await open('update worfy')
+      expect(active()).toBe('update-check')
+      act(() => useUpdateStore.setState({ snapshot: { ...UPDATE, available } }))
+      expect(option('update-install')).not.toBeNull()
+      enter()
+      act(() => useUpdateStore.setState({ snapshot: { ...UPDATE, available, idle: true, build: { phase: 'ready', sha: available.sha, version: available.version } } }))
+      expect(option('update-restart')).not.toBeNull()
+      enter()
+      expect(asked).toEqual([])
+      expect(screen.getByTestId('palette-gone').textContent).toBe('“Update worfy: check for a new version” is no longer in the list. Select another command.')
+      fireEvent.keyDown(field(), { key: 'ArrowDown' })
+      expect(active()).toBe('update-restart')
+    } finally {
+      act(() => useUpdateStore.setState({ snapshot: null }))
+    }
   })
 
   it('a refusal while the palette is still open stands in it, with no toast', async () => {

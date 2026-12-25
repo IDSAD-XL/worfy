@@ -130,7 +130,7 @@ test('"Check now" shows the Available update; with "Update automatically" off no
     const palette = window.getByTestId('command-palette')
     await expect(palette).toBeVisible()
     await window.getByTestId('palette-input').fill('update')
-    const row = palette.locator('[data-testid="palette-option"][data-command="update-worfy"]')
+    const row = palette.locator('[data-testid="palette-option"][data-command="update-install"]')
     await expect(row).toContainText('Update worfy')
     await expect(row).toContainText(`worfy 9.9.9+${NEWER.slice(0, 7)} available`)
     await snapshotThemes(window, '09-updates-palette-available')
@@ -185,7 +185,7 @@ test('"Check now" shows the Available update; with "Update automatically" off no
     await settings.getByRole('button', { name: 'Close' }).click()
     await window.keyboard.press('ControlOrMeta+k')
     await window.getByTestId('palette-input').fill('update')
-    await expect(palette.locator('[data-testid="palette-option"][data-command="update-worfy"]')).toContainText('ready — restart when idle')
+    await expect(palette.locator('[data-testid="palette-option"][data-command="update-restart"]')).toContainText('ready — restart when idle')
     await expect(palette.locator('[data-testid="palette-option"][data-command="update-restart-now"]')).toContainText('Restart now')
     await snapshotThemes(window, '09-updates-palette-ready')
   } finally {
@@ -217,7 +217,7 @@ test('"Roll back to previous version" asks the native dialog first; Cancel chang
     await window.keyboard.press('ControlOrMeta+k')
     const palette = window.getByTestId('command-palette')
     await window.getByTestId('palette-input').fill('update')
-    await expect(palette.locator('[data-testid="palette-option"][data-command="update-worfy"]')).toContainText('check for a new version')
+    await expect(palette.locator('[data-testid="palette-option"][data-command="update-check"]')).toContainText('check for a new version')
     await window.keyboard.press('Escape')
     await expect(palette).toHaveCount(0)
 

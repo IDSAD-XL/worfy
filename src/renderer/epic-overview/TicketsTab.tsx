@@ -17,6 +17,7 @@
 import { memo, startTransition, useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import type { EpicRead } from '../../shared/ipc/epic'
 import { invoke } from '../ipc'
+import { useProjectRepos } from '../canvas/badges/use-checks'
 import { TicketBody } from '../canvas/nodes/TicketBody'
 import { linkFolderOf, useTicketText } from '../canvas/nodes/ticket-text'
 import { Markdown } from '../markdown/Markdown'
@@ -24,6 +25,7 @@ import { useTicketAgentLine } from '../canvas/ticket-agent-line'
 import { useProjects } from '../projects/useProjects'
 import { SubagentStatusLine } from '../session/SubagentStatusLine'
 import { ensureProject } from '../session/node-sessions'
+import { ticketPrUrl, type ProjectRepositories } from '../workflow/pr-url'
 import { useWorkflow } from '../workflow/useWorkflow'
 import { useEpicFile } from './edits-store'
 import { EditableDoc } from './SectionEditor'
@@ -66,29 +68,39 @@ const resultWords = (text: string): string =>
 /** The Ticket's file in the Epic folder, as the materials name the files that link them. */
 const fileOf = (ticket: Pick<OverviewTicket, 'num' | 'slug'>): string => `issues/${nn(ticket.num)}-${ticket.slug}.md`
 
-/** The page of the Project's repository on GitHub, from the workflow model; null when there is none or it is not read yet. */
-function useRepoUrl(projectId: string): string | null {
-  const path = useProjects()?.projects.find((project) => project.id === projectId)?.path
-  const { model } = useWorkflow(path)
-  return model?.repoUrl ?? null
+/** Where the PRs of the Tickets are: the page of the Project's own repository on GitHub, from the workflow model, and its repositories. */
+interface PrPages {
+  /** null when there is none or it is not read yet. */
+  repoUrl: string | null
+  /** undefined until main has said which they are. */
+  project: ProjectRepositories | undefined
 }
 
-function PrLinks({ prs, repoUrl }: { prs: OverviewTicket['prs']; repoUrl: string | null }) {
-  if (prs.length === 0) return null
+function usePrPages(projectId: string): PrPages {
+  const root = useProjects()?.projects.find((project) => project.id === projectId)?.path
+  const { model } = useWorkflow(root)
+  const repoUrl = model?.repoUrl ?? null
+  const answer = useProjectRepos(root)
+  // One object while nothing changed: each row is drawn again when it does.
+  return useMemo(() => ({ repoUrl, project: root === undefined || answer === undefined ? undefined : { root, repos: answer.repos } }), [repoUrl, root, answer])
+}
+
+function PrLinks({ ticket, pages }: { ticket: OverviewTicket; pages: PrPages }) {
+  if (ticket.prs.length === 0) return null
   return (
     <span className="w-eo-t__prs">
-      {prs.map((pr) => {
+      {ticket.prs.map((pr) => {
         const label = `${pr.repo ?? ''}#${pr.number}`
         // shortcut: a PR of another repository of the Project (`PR: <repo>#N`) is its number alone, redo when the
         // overview knows the page of each repository of a multi-repository Project.
-        if (pr.repo !== null || repoUrl === null) {
+        const url = ticketPrUrl(ticket, pr, pages.repoUrl, pages.project)
+        if (url === null) {
           return (
             <span key={label} className="w-mono" data-testid="epic-overview-ticket-pr">
               {label}
             </span>
           )
         }
-        const url = `${repoUrl.replace(/\/+$/u, '')}/pull/${pr.number}`
         return (
           <button
             key={label}
@@ -158,7 +170,7 @@ interface RowProps {
   epic: string
   ticket: OverviewTicket
   read: EpicRead
-  repoUrl: string | null
+  pages: PrPages
   /** The Ticket's place in the whole list, in the order of the waves. */
   index: number
   onFocusRow: (index: number) => void
@@ -171,7 +183,7 @@ interface RowProps {
  * One Ticket of the list. Drawn again only when its own props change: a new part of the list draws its own rows, not
  * the rows drawn before it (the parent's callbacks are stable).
  */
-const TicketRow = memo(function TicketRow({ projectId, epic, ticket, read, repoUrl, index, onFocusRow, onKeyDown, startsOpen }: RowProps) {
+const TicketRow = memo(function TicketRow({ projectId, epic, ticket, read, pages, index, onFocusRow, onKeyDown, startsOpen }: RowProps) {
   const [open, setOpen] = useState(startsOpen)
   const id = useId()
   const title = titleOf(ticket)
@@ -210,7 +222,7 @@ const TicketRow = memo(function TicketRow({ projectId, epic, ticket, read, repoU
         </button>
       </div>
       <div className="w-eo-t__meta">
-        <PrLinks prs={ticket.prs} repoUrl={repoUrl} />
+        <PrLinks ticket={ticket} pages={pages} />
         {result?.at != null ? (
           <span className="w-mono" data-testid="epic-overview-ticket-result-at" title={`Result written ${result.at}, by ${result.atFrom === 'commit' ? 'its commit on main' : "the file's time"}`}>
             {result.at.slice(0, 10)}
@@ -239,7 +251,7 @@ const TicketRow = memo(function TicketRow({ projectId, epic, ticket, read, repoU
 export function TicketsTab({ projectId, read, openTicket = null }: { projectId: string; read: EpicRead; openTicket?: number | null | undefined }) {
   const { overview } = read
   const epic = overview.header.name
-  const repoUrl = useRepoUrl(projectId)
+  const pages = usePrPages(projectId)
   const end = useRef<HTMLDivElement>(null)
   const list = useRef<HTMLDivElement>(null)
   const focusLast = useRef(false)
@@ -334,7 +346,7 @@ export function TicketsTab({ projectId, read, openTicket = null }: { projectId: 
             <h2 className="w-eo__h">{`${name} · ${wave.done} of ${wave.total} done`}</h2>
             <ul className="w-eo-tickets__list">
               {drawn.map((ticket, at) => (
-                <TicketRow key={ticket.num} projectId={projectId} epic={epic} ticket={ticket} read={read} repoUrl={repoUrl} index={wave.start + at} onFocusRow={onFocusRow} onKeyDown={onKeyDown} startsOpen={ticket.num === openTicket} />
+                <TicketRow key={ticket.num} projectId={projectId} epic={epic} ticket={ticket} read={read} pages={pages} index={wave.start + at} onFocusRow={onFocusRow} onKeyDown={onKeyDown} startsOpen={ticket.num === openTicket} />
               ))}
             </ul>
           </section>

@@ -7,6 +7,7 @@ import type { UsageCallInput } from '../../../shared/assistant/budget'
 import type { AutopilotState } from '../../../shared/ipc/autopilot'
 import type { Schedule, ScheduledRun } from '../../../shared/schedules/schedule'
 import { ticketKey, type Epic, type Ticket, type WorkflowDelta, type WorkflowModel } from '../../../shared/workflow/types'
+import { missedReasonWords } from '../../../shared/schedules/schedule'
 import type { MaskedSessions } from '../../agent/client-events'
 import type { SummaryAsk } from '../../vendors/claude/assistant-summary'
 import { followWorkflows, type WaitsHub } from '../../workflow/waits-notify'
@@ -78,7 +79,7 @@ function scheduleNote(schedule: Schedule, runs: readonly ScheduledRun[], next: n
     projectId: schedule.projectId,
     name: schedule.name,
     running: running?.startedAt ?? null,
-    ended: last?.outcome == null ? null : { at: last.endedAt ?? last.plannedAt, outcome: RUN_OUTCOMES[last.outcome.kind] ?? last.outcome.kind, reason },
+    ended: last?.outcome == null ? null : { at: last.endedAt ?? last.plannedAt, outcome: RUN_OUTCOMES[last.outcome.kind] ?? last.outcome.kind, reason: reason === null ? null : missedReasonWords(reason) },
     next,
   }
 }

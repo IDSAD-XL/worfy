@@ -108,6 +108,22 @@ describe('the Health check button: its dot', () => {
     expect(reason()).toBe("Couldn't check: GitHub answered 503 (GitHub access (alpha))")
   })
 
+  // worfy-polish 473: main says «Couldn't check:» itself in most of its reasons.
+  it('says «Couldn\'t check:» once, whether main sent the reason with those words or without', async () => {
+    await draw(reportOf(row('gh-auth', { title: 'GitHub accounts', status: 'unknown', detail: "Couldn't check: gh did not answer within 15 s" }), row('qmd', { title: 'qmd', status: 'unknown' })))
+    expect(reason()).toBe("Couldn't check: gh did not answer within 15 s (GitHub accounts) · Couldn't check: no answer (qmd)")
+  })
+
+  it('a row still being checked is no failure: a grey ring and «checking: <row>», beside a row that failed too', async () => {
+    const running = row('harness-claude', { title: 'Harness on Claude Code', status: 'unknown', running: true, detail: '2.1.322 (worfy) · running the checks…' })
+    await draw(reportOf(running, row('git', { severity: 'critical' })))
+    expect(tone()).toBe('pending')
+    expect(reason()).toBe('checking: Harness on Claude Code')
+    change(reportOf(running, row('jq', { title: 'jq', status: 'warn' })))
+    expect(tone()).toBe('warning')
+    expect(reason()).toBe('non-critical: jq · checking: Harness on Claude Code')
+  })
+
   it('follows every report main sends, with no check of its own; a late answer to the first call does not undo a newer report', async () => {
     let answer: (value: unknown) => void = () => undefined
     ;(globalThis as { worfy?: { invoke: (channel: string) => Promise<unknown> } }).worfy!.invoke = (channel: string) => {

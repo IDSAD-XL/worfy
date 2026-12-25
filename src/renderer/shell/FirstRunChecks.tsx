@@ -18,7 +18,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { create } from 'zustand'
 import '../canvas/actions/actions.css'
 import { failureReason } from '../../shared/ipc/channels'
-import { checkState, type Check, type CheckGroup, type CheckStatus, type FirstRunAction } from '../../shared/ipc/first-run'
+import { checkState, uncheckedText, type Check, type CheckGroup, type CheckStatus, type FirstRunAction } from '../../shared/ipc/first-run'
 import { applyLayoutOp } from '../canvas/useLayout'
 import { focusCanvasNode } from '../find/canvas-requests'
 import MigrationForm from '../harness/MigrationForm'
@@ -263,8 +263,9 @@ function CheckRow({ check, busy, since, checking, locked, projectName, onAction 
   // A row a `safe` button repairs (spec: the repair) offers it as "Fix"; the tooltip names what it does.
   const fixable = checkState(check) === 'fixable'
   const rank = rowRank(check)
-  // What could not be checked says why (Q2), in place of what was found.
-  const detail = check.status === 'unknown' ? `Couldn't check: ${check.detail === '' ? 'no answer' : check.detail}` : check.detail
+  // What could not be checked says why (Q2), in place of what was found; a row still being checked says so itself.
+  const underWay = check.running === true
+  const detail = check.status === 'unknown' && !underWay ? uncheckedText(check.detail) : check.detail
   return (
     <li
       style={styles.row}
@@ -275,7 +276,7 @@ function CheckRow({ check, busy, since, checking, locked, projectName, onAction 
       aria-busy={busy !== null || checking ? 'true' : undefined}
     >
       <div style={styles.line}>
-        <StatusChip state={busy !== null ? 'running' : checking ? 'checking' : check.status} />
+        <StatusChip state={busy !== null ? 'running' : checking || underWay ? 'checking' : check.status} />
         <span style={styles.name}>{check.title}</span>
         {/* The level of a row not in `ok`; an `ok` row keeps the room empty, so the columns stay in line. */}
         <span style={rank === 0 ? styles.critical : styles.level} data-testid="check-level">
@@ -640,9 +641,10 @@ export function FirstRunChecks({ onTerminalOpened, checkOnShow = false, children
   const checks = report?.checks ?? []
   const failed = checks.filter((each) => each.status === 'fail').length
   const warned = checks.filter((each) => each.status === 'warn').length
-  const unchecked = checks.filter((each) => each.status === 'unknown').length
-  const counts = [failed > 0 ? `${failed} failed` : null, warned > 0 ? `${warned} ${warned === 1 ? 'warning' : 'warnings'}` : null, unchecked > 0 ? `${unchecked} not checked` : null]
-  const summary = checking || report === null ? '' : failed + warned + unchecked === 0 ? 'Everything is ready' : counts.filter(Boolean).join(' · ')
+  const unchecked = checks.filter((each) => each.status === 'unknown' && each.running !== true).length
+  const underWay = checks.filter((each) => each.running === true).length
+  const counts = [failed > 0 ? `${failed} failed` : null, warned > 0 ? `${warned} ${warned === 1 ? 'warning' : 'warnings'}` : null, unchecked > 0 ? `${unchecked} not checked` : null, underWay > 0 ? `${underWay} being checked` : null].filter(Boolean)
+  const summary = checking || report === null ? '' : counts.length === 0 ? 'Everything is ready' : counts.join(' · ')
   const locked = running !== null || checking
   const isError = message?.error || failure !== null
   // Another screen chose the worfy window for the sign-in started here: this one follows it (integrations/sign-in.ts).
@@ -663,7 +665,7 @@ export function FirstRunChecks({ onTerminalOpened, checkOnShow = false, children
       {children({
         summary:
           summary !== '' ? (
-            <Chip {...FIRST_RUN_CHIP[failed > 0 ? 'fail' : warned > 0 ? 'warn' : unchecked > 0 ? 'unknown' : 'ok']} icon={null} data-testid="first-run-summary" label={summary} />
+            <Chip {...FIRST_RUN_CHIP[failed > 0 ? 'fail' : warned > 0 ? 'warn' : counts.length > 0 ? 'unknown' : 'ok']} icon={null} data-testid="first-run-summary" label={summary} />
           ) : null,
         list: checkBlocks(checks).map(({ key, title, rows }) => {
           return (

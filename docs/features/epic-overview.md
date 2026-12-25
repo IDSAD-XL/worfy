@@ -59,7 +59,7 @@ the overview found; any other is shown as not found and opens nothing. An Epic w
 spec.md.`
 
 **Tickets tab.** The Tickets by wave, each with its number, title, state, the PRs of its `PR:` lines (a PR of the
-Project's repository opens its GitHub page in the browser) and the first paragraph of its result as plain words (no
+Project's own repository opens its GitHub page in the browser, by the rule of the Work tab) and the first paragraph of its result as plain words (no
 links or formatting; the opened text has them), cut to three lines, with the date of the result. A Ticket without one
 says `No result yet`. A click, Enter or Space on a Ticket opens its full text in place: only then is that one file read,
 and closing it drops the text. While an agent works on a Ticket, its row shows the same status line as its card. The
@@ -98,7 +98,8 @@ Project panel, and **View all in Library** opens the [Library](results.md#librar
 - **Pull requests**: one row per `PR:` line of its Tickets, with the Ticket. The PR links to `<repository page>/pull/<N>`,
   built from the number and the `origin` of the Project. A PR of another repository, or of a Project without a GitHub
   page, is plain text. Whether a named repository is the Project's own is told by its folder, not by its name on GitHub;
-  until worfy knows the Project's repositories, a PR with a repository's name is plain text.
+  until worfy knows the Project's repositories, a PR with a repository's name is plain text. A bare `PR: #N` of a Ticket
+  with several `Repo:` lines does not say which of them it is of, so it is plain text too.
 - **Sessions**: the archived Sessions of the Epic and of its Tickets, the list of the frame's «N sessions». A click opens
   the Session read-only from its transcript.
 - **Run history and Code story**: [Run history](flight-recorder.md) with the list of runs kept to this Epic, and the
@@ -107,7 +108,7 @@ Project panel, and **View all in Library** opens the [Library](results.md#librar
   matrix**, the Ticket's [Evidence](evidence.md) matrix.
 - **Returns**: the summary of the frame's [Returns](epic-frames.md#epic-frame), from the same read. It is read only when
   **Read returns** is pressed; **Read again** reads once more: only the Tickets that changed, and those a source did not
-  answer for 5 minutes ago or more.
+  answer for 5 minutes ago or more. The summary on screen stays while it is read again.
 
 A part with nothing in it says so: `No pull requests`, `No archived Sessions of this Epic.`, `No Code story yet.`,
 `No Evidence`, and an Epic without Tickets has no returns to read.

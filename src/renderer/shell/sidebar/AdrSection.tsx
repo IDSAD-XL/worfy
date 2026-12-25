@@ -123,7 +123,8 @@ function AdrPanel({ projectId, adr, onClose }: AdrPanelProps) {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
+      // One press, one action: a menu or a list has closed with this one.
+      if (event.key !== 'Escape' || event.defaultPrevented) return
       event.preventDefault()
       onClose()
     }

@@ -188,6 +188,8 @@ export const checkSchema = z.object({
    * run is for setting the Machine up, a later break is told by the Health check icon.
    */
   opensFirstRun: z.literal(false).optional(),
+  /** The check of an `unknown` row still runs: its answer comes as a change of the report (the rows "Harness on Claude Code"). */
+  running: z.literal(true).optional(),
 })
 export type Check = z.infer<typeof checkSchema>
 
@@ -201,6 +203,11 @@ export function checkState(check: Pick<Check, 'status' | 'actions'>): CheckState
   if (check.status === 'ok' || check.status === 'unknown') return check.status
   return check.actions.some((each) => each.safe === true) ? 'fixable' : 'needs-user'
 }
+
+const UNCHECKED = "Couldn't check:"
+
+/** The `detail` of a row that could not be checked, with "Couldn't check:" said once: main sends the reason with those words or without. */
+export const uncheckedText = (detail: string): string => (detail.startsWith(UNCHECKED) ? detail : `${UNCHECKED} ${detail === '' ? 'no answer' : detail}`)
 
 export const firstRunReportSchema = z.object({
   checks: z.array(checkSchema),

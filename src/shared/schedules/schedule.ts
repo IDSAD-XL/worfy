@@ -173,6 +173,9 @@ const runOutcomeSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('missed'), reason: z.enum(['Mac asleep', 'worfy closed']), count: z.int().min(1) }),
 ])
 
+/** A reason of `missed` in the words of the window: the history says «Mac asleep» on every system. */
+export const missedReasonWords = (reason: string): string => (reason === 'Mac asleep' ? 'computer asleep' : reason)
+
 /** A scheduled run: one line of the history of a Schedule. */
 export const scheduledRunSchema = z.object({
   id: z.uuid(),

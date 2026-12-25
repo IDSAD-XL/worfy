@@ -1,5 +1,5 @@
 // The page on GitHub of a PR a Ticket names, for the views that build it from the number (the Work tab of the Epic
-// overview, the Acceptance view), and the page the `PR #N` and the SHAs of a Ticket's Evidence are on.
+// overview and its Tickets tab, the Acceptance view), and the page the `PR #N` and the SHAs of a Ticket's Evidence are on.
 import { sameFolder, type ProjectRepoView } from '../../shared/ipc/checks'
 import { repoFactsOf, type Ticket, type TicketPr } from '../../shared/workflow/types'
 
@@ -52,4 +52,14 @@ export function evidenceRepoOf(ticket: Pick<Ticket, 'repo' | 'repos'>, repoUrl: 
   if (name === undefined || (project !== undefined && project.repos.length < 2)) return own
   if (repos.length > 1) return { repoUrl: null, elsewhere: `one of the repositories ${repos.join(', ')}` }
   return project !== undefined && isRoot(name, (repoUrl ?? '').replace(/\/+$/u, ''), project) ? own : { repoUrl: null, elsewhere: `repository ${name}` }
+}
+
+/**
+ * The page of a PR of `ticket`. One without a repository is of the repository the Ticket's Evidence is of (evidenceRepoOf),
+ * so of none that is known when the Ticket has several. A named one is by `prUrl`, once main has said which repositories
+ * the Project has: until then it is not told from the root's.
+ */
+export function ticketPrUrl(ticket: Pick<Ticket, 'repo' | 'repos'>, pr: TicketPr, repoUrl: string | null | undefined, project: ProjectRepositories | undefined): string | null {
+  if (pr.repo === null) return prUrl(pr, evidenceRepoOf(ticket, repoUrl, project).repoUrl)
+  return project === undefined ? null : prUrl(pr, repoUrl, project)
 }

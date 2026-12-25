@@ -302,10 +302,12 @@ describe('Health: Harness on Claude Code — live rows, the stop and the cache',
       ['harness-claude', 'unknown', '2.1.322 (worfy) · running the checks…'],
       ['harness-claude-terminal', 'unknown', '2.1.330 (terminal) · running the checks…'],
     ])
+    // The window tells such a row from one that could not be checked by this (worfy-polish 473).
+    expect(health.current()?.checks.map((each) => each.running)).toEqual([true, true])
     finish()
     finish({ outcomes: withOutcome('guard-reset-hard', { status: 'failed', reason: 'the edit was wiped' }), warnings: [] })
     await vi.waitFor(() => expect(events.at(-1)).toEqual([`harness-claude:ok:${ALL} of ${ALL} checks`, 'harness-claude-terminal:fail:guard-reset-hard: the edit was wiped']))
-    expect(health.current()?.checks.every((each) => each.opensFirstRun === false)).toBe(true)
+    expect(health.current()?.checks.every((each) => each.opensFirstRun === false && each.running === undefined)).toBe(true)
     // A second network check with the answers known runs nothing and waits for nothing.
     await health.checkNetwork()
     expect(runSet).toHaveBeenCalledTimes(2)
