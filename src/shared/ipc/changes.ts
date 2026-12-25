@@ -168,6 +168,8 @@ export const changesRepoListSchema = z.object({
   source: source.optional(),
   /** GitHub listed only this many files of the pull request (3,000 of `pulls/{n}/files`, 300 of a compare); null when it listed all. */
   truncatedAt: count.nullable().optional(),
+  /** The commit GitHub listed the files of when it was not the head asked for: the files are not in the answer, `error` says so. */
+  otherHead: text.nullable().optional(),
 })
 
 export const changesCommitSchema = z.object({ sha: text, short: text, author: text, date: text, subject: text })

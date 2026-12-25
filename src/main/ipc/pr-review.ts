@@ -14,6 +14,7 @@ import {
   prReviewDiscard,
   prReviewDraft,
   prReviewDrafts,
+  prReviewReadPull,
   prReviewSaveComment,
   prReviewSetViewed,
   prReviewStart,
@@ -38,6 +39,7 @@ import { claudeHome } from '../storage/paths'
 import { accountForGh, HARNESS_SCRIPT_TIMEOUT_MS, readGithubAccount, readProfileFolder, runHarnessScript, type GithubAccount } from '../workflow/profile'
 import { defineHandler, emit, type HandlerModule } from './index'
 import { sharedPrInbox } from './pr-inbox'
+import { inboxRow } from './pr-search'
 
 /** The review drafts of a Project's PRs, by the Project's id. */
 export interface PrReviewDraftsAccess {
@@ -50,8 +52,10 @@ export interface PrReviewDraftsAccess {
   agent?: () => Pick<PrReviewAgent, 'start' | 'stop' | 'settled'>
   /** Submit review and the check of its dialog; absent — they are refused. */
   submitter?: () => Pick<PrReviewSubmitter, 'check' | 'submit'>
-  /** The PR inbox, which reads a PR again once GitHub has its review (the approvals chip of its row); absent — none. */
+  /** The PR inbox, which reads a PR again once GitHub has its review (the approvals chip of its row), and when Review mode met a head its row does not know; absent — none. */
   inbox?: () => Pick<PrInbox, 'refresh'>
+  /** Whether the PR is in the Project's PR inbox; absent — it is not. */
+  inInbox?: (projectId: string, repo: string, number: number) => boolean
 }
 
 /** The handlers over the drafts; tests pass their own. */
@@ -84,6 +88,12 @@ export function prReviewHandlers(access: PrReviewDraftsAccess = sharedAccess): H
           .refresh(repo, number)
           .catch((error: unknown) => console.warn('[pr-review] reading the PR again after Submit failed', error))
       return answer
+    }),
+    defineHandler(prReviewReadPull, async ({ projectId, repo, number }) => {
+      // The inbox would take a PR it lacks in: that one is the search's to read.
+      if (access.inbox === undefined || access.inInbox?.(projectId, repo, number) !== true) return { read: false }
+      await access.inbox().refresh(repo, number)
+      return { read: true }
     }),
   ]
 }
@@ -183,6 +193,6 @@ export function projectGithub(root: string): GhCall {
   return sharedGithub(root)
 }
 
-const sharedAccess: PrReviewDraftsAccess = { drafts: sharedPrReviewDrafts, root: (projectId) => projectStore().get(projectId).path, github: (projectId) => projectGithub(projectStore().get(projectId).path), agent: sharedPrReviewAgent, submitter: sharedPrReviewSubmitter, inbox: sharedPrInbox }
+const sharedAccess: PrReviewDraftsAccess = { drafts: sharedPrReviewDrafts, root: (projectId) => projectStore().get(projectId).path, github: (projectId) => projectGithub(projectStore().get(projectId).path), agent: sharedPrReviewAgent, submitter: sharedPrReviewSubmitter, inbox: sharedPrInbox, inInbox: (projectId, repo, number) => inboxRow(projectId, repo, number) !== null }
 
 export default prReviewHandlers() satisfies HandlerModule

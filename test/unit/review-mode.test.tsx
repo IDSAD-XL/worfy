@@ -109,6 +109,8 @@ interface Fake {
   draft: ReviewDraft | null
   commits: string[]
   emit: (channel: string, payload: unknown) => void
+  /** The answers of `channel` come only after `until`. */
+  hold?: { channel: string; until: Promise<void> }
 }
 
 let main: Fake
@@ -160,7 +162,8 @@ function preload(start: { draft?: ReviewDraft | null; commits?: string[]; answer
   const bridge: WorfyBridge = {
     invoke: (channel, input) => {
       fake.calls.push({ channel, input: input as Record<string, unknown> })
-      return Promise.resolve(answer(channel, input as Record<string, unknown>) as never)
+      const given = answer(channel, input as Record<string, unknown>) as never
+      return fake.hold?.channel === channel ? fake.hold.until.then(() => given) : Promise.resolve(given)
     },
     on: (channel, handler) => {
       next += 1
@@ -195,6 +198,8 @@ async function mountReview(options: { how?: 'myself' | 'agent'; readOnly?: strin
   const onRefresh = vi.fn()
   const view = render(<mode.ReviewMode projectId={PROJECT} row={options.row ?? row()} readOnly={readOnly} onRefresh={onRefresh} />)
   await waitFor(() => expect(screen.getAllByTestId('changes-tree-file')).toHaveLength(2))
+  // The files are on the screen before the effect that gives them to the keys has run.
+  await act(async () => Promise.resolve())
   return { mode, onRefresh, view }
 }
 
@@ -426,6 +431,157 @@ describe('Review mode', () => {
     fireEvent.click(screen.getByTestId('pr-review-refresh'))
     await waitFor(() => expect(calls('prReview.start')).toHaveLength(1))
     expect((calls('prReview.start')[0]!.files as unknown[]).length).toBe(2)
+  })
+
+  describe('Start review refused once (worfy-polish 431)', () => {
+    const REFUSED = 'The Project has no Profile folder, where review drafts live: the profile script did not answer within 15 s'
+    /** prReview.start refused while `refuse` says so. */
+    const refusing = (refuse: () => boolean) => ({
+      'prReview.start': (input: Record<string, unknown>): IpcResult<unknown> => {
+        if (refuse()) return { ok: false, error: REFUSED }
+        main.draft ??= draftOf({ startedOn: input.head as string })
+        return { ok: true, value: { repo: REPO, pr: NUMBER, draft: main.draft, problem: null } }
+      },
+    })
+
+    it('Refresh asks again: the draft, the one Session of Agent review, and the notice goes', async () => {
+      let refuse = true
+      preload({ answers: refusing(() => refuse) })
+      await mountReview({ how: 'agent' })
+      await waitFor(() => expect(screen.getByTestId('pr-review-notice').textContent).toContain('did not answer within 15 s'))
+      expect(screen.queryByTestId('pr-review-bar')).toBeNull()
+      // Refused again: the notice stays, no Session is asked.
+      fireEvent.click(screen.getByTestId('pr-review-refresh'))
+      await waitFor(() => expect(calls('prReview.start')).toHaveLength(2))
+      await waitFor(() => expect(screen.getByTestId('pr-review-notice').textContent).toContain('did not answer within 15 s'))
+      expect(calls('prReview.agentReview')).toEqual([])
+
+      refuse = false
+      fireEvent.click(screen.getByTestId('pr-review-refresh'))
+      fireEvent.click(screen.getByTestId('pr-review-refresh'))
+      await waitFor(() => expect(screen.getByTestId('pr-review-bar')).toBeTruthy())
+      await waitFor(() => expect(calls('prReview.agentReview')).toHaveLength(1))
+      expect(screen.queryByTestId('pr-review-notice')).toBeNull()
+      // Refresh of a review that started starts nothing.
+      const read = calls('changes.list').length
+      fireEvent.click(screen.getByTestId('pr-review-refresh'))
+      await waitFor(() => expect(calls('changes.list')).toHaveLength(read + 1))
+      await waitFor(() => expect(screen.getAllByTestId('changes-tree-file')).toHaveLength(2))
+      expect(calls('prReview.start')).toHaveLength(3)
+      expect(calls('prReview.agentReview')).toHaveLength(1)
+    })
+
+    it('Refresh while the second Start review runs asks no third one', async () => {
+      let refuse = true
+      preload({ answers: refusing(() => refuse) })
+      await mountReview()
+      await screen.findByTestId('pr-review-notice')
+      refuse = false
+      let release = (): void => undefined
+      main.hold = { channel: 'prReview.start', until: new Promise<void>((resolve) => (release = resolve)) }
+      fireEvent.click(screen.getByTestId('pr-review-refresh'))
+      await waitFor(() => expect(calls('prReview.start')).toHaveLength(2))
+      const read = calls('changes.list').length
+      fireEvent.click(screen.getByTestId('pr-review-refresh'))
+      await waitFor(() => expect(calls('changes.list')).toHaveLength(read + 1))
+      await waitFor(() => expect(screen.getAllByTestId('changes-tree-file')).toHaveLength(2))
+      await act(async () => release())
+      await screen.findByTestId('pr-review-bar')
+      expect(calls('prReview.start')).toHaveLength(2)
+    })
+  })
+
+  describe('GitHub lists the files of another head (worfy-polish 431)', () => {
+    /** `changes.list` that gives the files only once `ready`, else the head it has the files of; `readPull` answers `read`. */
+    const behind = (ready: () => boolean, read: boolean) => ({
+      'changes.list': (input: Record<string, unknown>): IpcResult<unknown> => {
+        const ok = ready()
+        return { ok: true, value: { repos: [{ repo: REPO, kind: 'pr', branch: `#${NUMBER}`, scope: 'all', base: null, headSha: (input.subject as { headOid: string }).headOid, workTree: false, files: ok ? FILES : [], additions: 0, deletions: 0, error: ok ? null : 'GitHub lists the files of 7d0e4b2', source: 'github', truncatedAt: null, otherHead: ok ? null : NEW_HEAD }] } }
+      },
+      'prReview.readPull': (): IpcResult<unknown> => ({ ok: true, value: { read } }),
+    })
+    const mount = async (readOnly: string | null = null) => {
+      const mode = { ...(await import('../../src/renderer/pr-review/ReviewMode')), ...(await import('../../src/renderer/pr-review/review-store')) }
+      mode.openReviewMode({ projectId: PROJECT, repo: REPO, number: NUMBER }, 'myself', readOnly !== null)
+      const onRefresh = vi.fn()
+      render(<mode.ReviewMode projectId={PROJECT} row={row()} readOnly={readOnly} onRefresh={onRefresh} />)
+      return { onRefresh, wait: async () => act(async () => void (await vi.advanceTimersByTimeAsync(mode.OTHER_HEAD_RETRY_MS))) }
+    }
+    beforeEach(() => void vi.useFakeTimers({ shouldAdvanceTime: true }))
+    afterEach(() => void vi.useRealTimers())
+
+    it('GitHub is behind the row: the files are asked for once more after a delay, and the review starts', async () => {
+      let ready = false
+      preload({ answers: behind(() => ready, true) })
+      const { wait } = await mount()
+      await screen.findByTestId('pr-review-other-head')
+      expect(calls('changes.list')).toHaveLength(1)
+      ready = true
+      await wait()
+      await waitFor(() => expect(screen.getAllByTestId('changes-tree-file')).toHaveLength(2))
+      expect(calls('changes.list')).toHaveLength(2)
+      await screen.findByTestId('pr-review-bar')
+    })
+
+    it('GitHub stays behind: one more time and no more, until Refresh', async () => {
+      preload({ answers: behind(() => false, true) })
+      const { wait } = await mount()
+      await screen.findByTestId('pr-review-other-head')
+      await wait()
+      await waitFor(() => expect(calls('changes.list')).toHaveLength(2))
+      await screen.findByTestId('pr-review-other-head')
+      for (let at = 0; at < 4; at++) await wait()
+      expect(calls('changes.list')).toHaveLength(2)
+      fireEvent.click(screen.getByTestId('pr-review-refresh'))
+      await waitFor(() => expect(calls('changes.list')).toHaveLength(3))
+    })
+
+    it('the PR is read on GitHub now, not by the read of the inbox that waits; a PR of the search, and a Linked machine, by theirs', async () => {
+      preload({ answers: behind(() => false, true) })
+      const inInbox = await mount()
+      await waitFor(() => expect(calls('prReview.readPull')).toEqual([{ projectId: PROJECT, repo: REPO, number: NUMBER }]))
+      await act(async () => Promise.resolve())
+      expect(inInbox.onRefresh).toHaveBeenCalledTimes(1)
+      cleanup()
+      preload({ answers: behind(() => false, false) })
+      const found = await mount()
+      await waitFor(() => expect(found.onRefresh).toHaveBeenCalledTimes(2))
+      expect(calls('prReview.readPull')).toHaveLength(1)
+      cleanup()
+      preload({ answers: behind(() => false, true) })
+      const linked = await mount('Review on the machine of the Project')
+      await waitFor(() => expect(linked.onRefresh).toHaveBeenCalledTimes(2))
+      expect(calls('prReview.readPull')).toEqual([])
+    })
+  })
+
+  it('a push the row does not know yet: no diff and no Start review on the old head, a line says so, the PR is read again; the comments stay listed (worfy-polish 431)', async () => {
+    const list = (input: Record<string, unknown>): IpcResult<unknown> => {
+      const head = (input.subject as { headOid: string }).headOid
+      const old = head === HEAD
+      return { ok: true, value: { repos: [{ repo: REPO, kind: 'pr', branch: `#${NUMBER}`, scope: 'all', base: null, headSha: head, workTree: false, files: old ? [] : FILES, additions: 0, deletions: 0, error: old ? 'GitHub lists the files of 7d0e4b2' : null, source: 'github', truncatedAt: null, otherHead: old ? NEW_HEAD : null }] } }
+    }
+    const comment = { path: 'src/net/retry.ts', line: 2, side: 'RIGHT' as const, body: 'Why these two?' }
+    preload({ answers: { 'changes.list': list, 'prReview.readPull': () => ({ ok: true, value: { read: true } }) }, draft: draftOf({ payload: { body: '', comments: [comment] }, anchors: [{ text: 'const WAIT = [100, 400]', by: 'person' }] }) })
+    const mode = { ...(await import('../../src/renderer/pr-review/ReviewMode')), ...(await import('../../src/renderer/pr-review/review-store')) }
+    mode.openReviewMode({ projectId: PROJECT, repo: REPO, number: NUMBER }, 'myself', false)
+    const onRefresh = vi.fn()
+    const view = render(<mode.ReviewMode projectId={PROJECT} row={row()} readOnly={null} onRefresh={onRefresh} />)
+    await waitFor(() => expect(screen.getByTestId('pr-review-other-head').textContent).toContain('GitHub has the files of 7d0e4b2, not of 3f2a9c1'))
+    // Once for the head it did not know; not again and again.
+    await waitFor(() => expect(calls('prReview.readPull')).toHaveLength(1))
+    await waitFor(() => expect(screen.getByTestId('pr-review-off-lines').textContent).toContain('Why these two?'))
+    expect(screen.queryAllByTestId('changes-tree-file')).toEqual([])
+    expect(calls('prReview.start')).toEqual([])
+
+    view.rerender(<mode.ReviewMode projectId={PROJECT} row={row({ headRefOid: NEW_HEAD })} readOnly={null} onRefresh={onRefresh} />)
+    await waitFor(() => expect(screen.getAllByTestId('changes-tree-file')).toHaveLength(2))
+    expect(screen.queryByTestId('pr-review-other-head')).toBeNull()
+    expect(calls('prReview.readPull')).toHaveLength(1)
+    expect(onRefresh).toHaveBeenCalledTimes(1)
+    // The draft stays on the commit its lines are of.
+    expect(screen.getByTestId('pr-review-new-commits').textContent).toContain('you started on 3f2a9c1, the head is 7d0e4b2')
+    expect(screen.getByTestId('pr-review-off-lines').textContent).toContain('Why these two?')
   })
 
   it('more files than a draft keeps marks for (local git lists them all): Start review sends the first 3,000', async () => {

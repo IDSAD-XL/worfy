@@ -49,6 +49,9 @@ export const REVIEW_REFRESH_MS = 2 * 60_000
 /** A read older than this is read again when the window gets the focus. */
 export const REVIEW_STALE_MS = 60_000
 
+/** How long Review mode waits before it asks once more for the files of a head GitHub did not list yet. */
+export const OTHER_HEAD_RETRY_MS = 5_000
+
 /** The PR Review mode is open on, how it was started, and whether this window may change its draft. */
 export interface ReviewOpen {
   projectId: string

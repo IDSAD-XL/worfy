@@ -450,7 +450,10 @@ is off checks nothing.
   does not make a red branch green. A check that was renamed or removed stops counting with the first commit where the
   same GitHub Actions workflow ran to its end without it, unless that run skipped a job the red commit did not have: a
   matrix skipped as a whole goes by another name. When the workflow itself is gone, the check counts until its commit is
-  no longer among the last 20. Cancelled runs and the marks of agents (`review`, `check/*`, `deploy`) do not count. Once
+  no longer among the last 20. When a commit has two runs of a workflow, a cancelled one that a newer one replaced
+  does not count at all, and of one check in both the later one counts: a failure that passed when it was run again is
+  not red. In both cases the newer run must have started no earlier than the cancelled or failed check ended; a run that
+  went beside it changes nothing. A later check that was skipped or cancelled changes nothing. Cancelled runs and the marks of agents (`review`, `check/*`, `deploy`) do not count. Once
   the branch has been red for the duty's threshold, an item comes; it closes when a check reads the branch green.
 
 **Work hours.** General has "Work days", "Work hours" from and to, in half hours, and "Time zone" ("This Mac's zone" or

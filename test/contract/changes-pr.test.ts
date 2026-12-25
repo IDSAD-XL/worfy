@@ -14,7 +14,7 @@ import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { GITHUB_FILES_MAX, ghApiGet } from '../../src/main/changes/github'
 import { changesGitRunner, type ChangesGit } from '../../src/main/changes/git'
 import { changesHandlers } from '../../src/main/ipc/changes'
@@ -79,18 +79,19 @@ const ghPr = { kind: 'pr', repo: API, number: 7, headOid: oid('b'), baseOid: oid
 const REVIEWED = oid('a')
 const COMMIT = oid('d')
 
-/** What the stand-in answers: the PR of acme/api, a PR of 3,000 files and more, a commit, Since my review. */
-function restAnswers(): Record<string, unknown> {
+/** What the stand-in answers: the PR of acme/api, its files of `head`, a PR of 3,000 files and more, a commit, Since my review. */
+function restAnswers(head = oid('b')): Record<string, unknown> {
   const files = (repo: string, number: number, page: number) => `repos/${repo}/pulls/${number}/files?per_page=100&page=${page}`
+  const at = (filename: string, fields: Record<string, unknown> = {}) => ghFile(API, filename, { blob_url: `https://github.com/${API}/blob/${head}/${filename}`, ...fields })
   const answers: Record<string, unknown> = {
-    [files(API, 7, 1)]: [ghFile(API, 'src/net/retry.ts'), ghFile(API, 'data/big.json', { patch: undefined, additions: 30_000, deletions: 0, changes: 30_000 }), ghFile(API, 'img/logo.png', { status: 'modified', patch: undefined, additions: 0, deletions: 0, changes: 0 })],
+    [files(API, 7, 1)]: [at('src/net/retry.ts'), at('data/big.json', { patch: undefined, additions: 30_000, deletions: 0, changes: 30_000 }), at('img/logo.png', { status: 'modified', patch: undefined, additions: 0, deletions: 0, changes: 0 })],
     [`repos/${API}/pulls/7/commits?per_page=100&page=1`]: [
       { sha: oid('1'), commit: { message: 'First step\n\nbody', author: { name: 'Ana', date: '2026-11-19T10:00:00Z' } } },
       { sha: oid('2'), commit: { message: 'Second step', author: { name: 'Bob', date: '2026-11-19T11:00:00Z' } } },
     ],
     [`repos/${API}/commits/${COMMIT}?per_page=100&page=1`]: { sha: COMMIT, files: [ghFile(API, 'src/only-in-commit.ts')] },
     [`repos/${API}/compare/${REVIEWED}...${oid('b')}`]: { merge_base_commit: { sha: REVIEWED }, files: [ghFile(API, 'src/since-review.ts')] },
-    [files(WEB, 6, 1)]: [ghFile(WEB, 'not-fetched.ts')],
+    [files(WEB, 6, 1)]: [ghFile(WEB, 'not-fetched.ts', { blob_url: `https://github.com/${WEB}/blob/${oid('f')}/not-fetched.ts` })],
     [`repos/${WEB}/commits/${REVIEWED}?per_page=100&page=1`]: { sha: REVIEWED, files: [ghFile(WEB, 'only-in-commit.ts')] },
   }
   for (let page = 1; page <= 31; page++) answers[files(BIG, 9, page)] = Array.from({ length: 100 }, (_, i) => ghFile(BIG, `f/${page}-${i}.ts`))
@@ -223,6 +224,11 @@ describe('the diff of a pull request', () => {
 
   describe('from GitHub', () => {
     const start = () => world.calls().length
+    /** GitHub has `head` as the head of the PR of acme/api now. */
+    const pushed = (head: string): void => writeFileSync(join(world.dir, 'rest.json'), JSON.stringify(restAnswers(head)))
+    beforeEach(() => pushed(oid('b')))
+    /** Handlers of its own: the answers of GitHub are kept while they live, and a repeat has to ask again. */
+    const freshCall = () => caller(changesHandlers({ project: async () => ({ root: repo, layout: fullLayout(repo) }), git: changesGitRunner(), gh: () => ghApiGet(world.run, async () => ({}), repo) }))
 
     it('names the PR with its base commit, read from GitHub; asks gh nothing for that', async () => {
       const before = start()
@@ -258,10 +264,45 @@ describe('the diff of a pull request', () => {
     })
 
     it('a new head is read again', async () => {
+      pushed(oid('9'))
       const before = start()
       const [changes] = (await call(changesList, { projectId: 'p', subject: { ...ghPr, headOid: oid('9') }, scope: { kind: 'all' } })).repos
       expect(changes!.files).toHaveLength(3)
       expect(world.calls().length).toBe(before + 1)
+    })
+
+    // `pulls/{n}/files` lists the files of the head GitHub has now, whichever head the screen shows (worfy-polish 431).
+    it('a push the screen does not know yet: the files of the new head are not given for the old one, in the list or alone; the commit is named', async () => {
+      const fresh = freshCall()
+      const old = { ...ghPr, headOid: oid('7') }
+      const [changes] = (await fresh(changesList, { projectId: 'p', subject: old, scope: { kind: 'all' } })).repos
+      expect(changes).toMatchObject({ files: [], additions: 0, headSha: oid('7'), otherHead: oid('b') })
+      expect(changes!.error).toBe(`GitHub lists the files of bbbbbbb for ${API}#7, not of 7777777`)
+      await expect(fresh(changesFile, { projectId: 'p', subject: old, repo: API, scope: { kind: 'all' }, path: 'src/net/retry.ts' })).rejects.toThrow(/not of 7777777/u)
+      // Nothing of it is kept: once GitHub has that head, its files come.
+      pushed(oid('7'))
+      expect((await fresh(changesList, { projectId: 'p', subject: old, scope: { kind: 'all' } })).repos[0]!.files).toHaveLength(3)
+      // And those stay readable after the next push: they were kept while they were the head's.
+      pushed(oid('b'))
+      const [kept] = (await fresh(changesList, { projectId: 'p', subject: old, scope: { kind: 'all' } })).repos
+      expect(kept).toMatchObject({ error: null })
+      expect(kept!.files).toHaveLength(3)
+    })
+
+    it('a push between two pages is seen; a removed file, which links to the base, and a file without a link say nothing', async () => {
+      const fresh = freshCall()
+      const page = (n: number) => `repos/${API}/pulls/7/files?per_page=100&page=${n}`
+      const linked = (sha: string, name: string, fields: Record<string, unknown> = {}) => ghFile(API, name, { blob_url: `https://github.com/${API}/blob/${sha}/${name}`, ...fields })
+      const answer = (pages: unknown[][]): void => writeFileSync(join(world.dir, 'rest.json'), JSON.stringify(Object.fromEntries(pages.map((files, i) => [page(i + 1), files]))))
+      const subject = { ...ghPr, headOid: oid('5') }
+      const read = async () => (await fresh(changesList, { projectId: 'p', subject, scope: { kind: 'all' } })).repos[0]!
+      const first = Array.from({ length: 100 }, (_, i) => linked(oid('5'), `a/${i}.ts`))
+      answer([first, [linked(oid('6'), 'z.ts')]])
+      expect(await read()).toMatchObject({ files: [], otherHead: oid('6') })
+      answer([[linked(oid('c'), 'gone.ts', { status: 'removed' }), linked(oid('5'), 'renamed.ts', { status: 'renamed', previous_filename: 'was.ts' }), ghFile(API, 'module', { blob_url: null, patch: undefined })]])
+      const list = await read()
+      expect(list.error).toBeNull()
+      expect(list.files.map((file) => file.path)).toEqual(['gone.ts', 'module', 'renamed.ts'])
     })
 
     it('a new base — the PR retargeted without a push — is read again (review round 1)', async () => {
@@ -275,6 +316,7 @@ describe('the diff of a pull request', () => {
     it('another Project is read again: its account of GitHub may not see what this one saw (review round 1)', async () => {
       // A head of its own: the commits of `ghPr` are read by the test after this one.
       const pr9 = { ...ghPr, headOid: oid('9') }
+      pushed(oid('9'))
       await call(changesList, { projectId: 'p', subject: pr9, scope: { kind: 'all' } })
       const before = start()
       await call(changesList, { projectId: 'q', subject: pr9, scope: { kind: 'all' } })

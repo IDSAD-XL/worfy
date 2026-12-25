@@ -3,7 +3,9 @@
 // instead of git — and never fetches. Only GETs through `gh api <path>`, only while the screen asks:
 //
 // - All changes: `repos/{o}/{r}/pulls/{n}/files?per_page=100&page=<k>`, page after page until one is short; GitHub
-//   lists at most GITHUB_FILES_MAX files of a PR (30 pages), and the answer says when it stopped there.
+//   lists at most GITHUB_FILES_MAX files of a PR (30 pages), and the answer says when it stopped there. These are the
+//   files of the head GitHub has now, whichever head the screen shows: a list of another head is refused (OtherHeadError,
+//   worfy-polish ticket 431), so no line is commented under the number it has in another commit.
 // - Commit: `repos/{o}/{r}/commits/{sha}?per_page=100&page=<k>`, its `files` the same way.
 // - Since my review (the scope `compare` with a commit as `ref`): `repos/{o}/{r}/compare/{a}...{head}` — a three-dot
 //   diff, as the local one; GitHub lists at most COMPARE_FILES_MAX files there, in one answer.
@@ -74,6 +76,31 @@ export interface PrFile {
 export interface PrListing {
   files: PrFile[]
   truncatedAt: number | null
+}
+
+/** GitHub lists the files of `head` for the PR, not of the head asked for: a push the asker does not know yet. */
+export class OtherHeadError extends Error {
+  constructor(
+    pr: ChangesPrRef,
+    readonly head: string,
+  ) {
+    super(`GitHub lists the files of ${head.slice(0, 7)} for ${pr.repo}#${pr.number}, not of ${pr.headOid.slice(0, 7)}`)
+  }
+}
+
+/** The commit in a file's link, `https://<host>/<owner>/<name>/blob/<sha>/<path>`. */
+const LINKED_COMMIT = /^https?:\/\/[^/]+\/[^/]+\/[^/]+\/blob\/([0-9a-f]{40,64})\//u
+
+/**
+ * The head the listed files are of, when it is not `headOid`; null when it is, or no file says. Each file links to its
+ * head, so pages read before and after a push are told apart; a removed file links to the base and says nothing.
+ */
+function otherHead(files: readonly PrFile[], headOid: string): string | null {
+  for (const { file } of files) {
+    const head = file.status === 'D' ? undefined : LINKED_COMMIT.exec(file.url ?? '')?.[1]
+    if (head !== undefined && head !== headOid.toLowerCase()) return head
+  }
+  return null
 }
 
 const STATUSES: Readonly<Record<string, ChangeStatus>> = { added: 'A', removed: 'D', modified: 'M', renamed: 'R', copied: 'A', changed: 'T', unchanged: 'M' }
@@ -181,7 +208,10 @@ export class PrDiffs {
       case 'all':
         return this.keep(reader, pr, 'all', async () => {
           const read = await pages(get, `${base}/pulls/${pr.number}/files`, GITHUB_FILES_MAX, filesOf)
-          return listing(read.items, read.full ? GITHUB_FILES_MAX : null)
+          const list = listing(read.items, read.full ? GITHUB_FILES_MAX : null)
+          const other = otherHead(list.files, pr.headOid)
+          if (other !== null) throw new OtherHeadError(pr, other)
+          return list
         })
       case 'commit':
         if (!SHA.test(scope.sha)) return Promise.reject(new Error(`No commit ${scope.sha} in ${pr.repo}`))
