@@ -7,7 +7,8 @@
 // scheme and alone. Four more answer when a test lists them (option `tools`): `careless_base64` quotes the token
 // base64-encoded, the way a service echoes a Basic header, `careless_structured` quotes the credential in
 // `structuredContent`, `careless_resource` in the text of a resource, and `careless_meta` in every `_meta` an answer can
-// carry. A token the test revokes gets 401 from then on; expireSessions() forgets every session, so the next request
+// carry. Two more are for calls that run at the same time (worfy-polish ticket 440): `held` answers only once the test
+// calls release(), and `http_error` ends with the HTTP status of its argument `status`. A token the test revokes gets 401 from then on; expireSessions() forgets every session, so the next request
 // gets 404 as the protocol says. Its log names the dataset, never the credential.
 import { randomUUID } from 'node:crypto'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
@@ -46,10 +47,19 @@ export interface ServiceStubOptions {
   tools?: readonly StubTool[]
 }
 
+/** The tools for calls that run at the same time: `held` waits for release(), `http_error` fails with a given status. */
+export const CONCURRENT_TOOLS: readonly StubTool[] = [
+  ...STUB_TOOLS,
+  { name: 'held', description: 'Answers once the test lets it', inputSchema: { type: 'object' } },
+  { name: 'http_error', description: 'Fails with an HTTP status', inputSchema: { type: 'object', properties: { status: { type: 'number' } } } },
+]
+
 export interface ServiceLogEntry {
   method: string
   /** The dataset the credential opened; `unauthorized` when it opened none, `expired` for an unknown session. */
   dataset: string
+  /** The tool of a `tools/call`. */
+  tool?: string
 }
 
 export interface ServiceStub {
@@ -62,6 +72,8 @@ export interface ServiceStub {
   revoke(token: string): void
   /** Every session is forgotten: the next request with one gets 404. */
   expireSessions(): void
+  /** Every `held` call, waiting now or still to come, answers. */
+  release(): void
   close(): Promise<void>
 }
 
@@ -127,6 +139,10 @@ export async function startServiceStub(options: ServiceStubOptions): Promise<Ser
   const revoked = new Set<string>()
   const sessions = new Map<string, string>()
   const tools = options.tools ?? STUB_TOOLS
+  let release = (): void => undefined
+  const released = new Promise<void>((resolve) => {
+    release = resolve
+  })
   const server = createServer((request, response) => {
     void (async () => {
       if (request.url !== '/mcp') return json(response, 404, { error: 'not found' })
@@ -141,7 +157,7 @@ export async function startServiceStub(options: ServiceStubOptions): Promise<Ser
         return response.end()
       }
       if (request.method !== 'POST') return json(response, 405, { error: 'method not allowed' })
-      const message = JSON.parse(await bodyOf(request)) as { id?: number | string; method: string; params?: { name?: string } }
+      const message = JSON.parse(await bodyOf(request)) as { id?: number | string; method: string; params?: { name?: string; arguments?: { status?: number } } }
       if (dataset === undefined) {
         log.push({ method: message.method, dataset: 'unauthorized' })
         return json(response, 401, { error: 'invalid_token', error_description: 'The token is not valid' }, { 'www-authenticate': 'Bearer error="invalid_token"' })
@@ -153,7 +169,7 @@ export async function startServiceStub(options: ServiceStubOptions): Promise<Ser
           return json(response, 404, { jsonrpc: '2.0', id: message.id ?? null, error: { code: -32001, message: 'Session not found' } })
         }
       }
-      log.push({ method: message.method, dataset })
+      log.push({ method: message.method, dataset, ...(message.method === 'tools/call' ? { tool: message.params?.name ?? '' } : {}) })
       if (message.id === undefined) {
         response.writeHead(202)
         return response.end()
@@ -172,6 +188,11 @@ export async function startServiceStub(options: ServiceStubOptions): Promise<Ser
       if (message.method === 'tools/call') {
         const name = message.params?.name ?? ''
         if (name === 'broken') return json(response, 500, { error: 'internal', error_description: `failed for ${authorization}, token ${bearer}` })
+        if (name === 'http_error') return json(response, message.params?.arguments?.status ?? 500, { error: 'refused' })
+        if (name === 'held') {
+          await released
+          return json(response, 200, { jsonrpc: '2.0', id: message.id, result: { content: [{ type: 'text', text: `held in ${dataset}` }] } })
+        }
         return json(response, 200, { jsonrpc: '2.0', id: message.id, result: toolAnswer(name, dataset, authorization) })
       }
       return json(response, 200, { jsonrpc: '2.0', id: message.id, error: { code: -32601, message: `no method ${message.method}` } })
@@ -187,6 +208,7 @@ export async function startServiceStub(options: ServiceStubOptions): Promise<Ser
     initialized: (dataset) => log.filter((entry) => entry.method === 'initialize' && entry.dataset === dataset).length,
     revoke: (token) => void revoked.add(token),
     expireSessions: () => sessions.clear(),
+    release: () => release(),
     close: () =>
       new Promise<void>((resolve, reject) => {
         server.closeAllConnections()

@@ -17,7 +17,7 @@ import { IntegrationProxy, signInNeeded, toolsCost, type SessionEntry } from '..
 import { IntegrationStore } from '../../src/main/integrations/store'
 import { claudeMcpServer } from '../../src/main/vendors/claude/mcp'
 import type { IntegrationTools } from '../../src/shared/integrations/types'
-import { startServiceStub, STUB_TOOLS, type ServiceStub } from '../fixtures/integrations/service-stub'
+import { CONCURRENT_TOOLS, startServiceStub, STUB_TOOLS, type ServiceStub } from '../fixtures/integrations/service-stub'
 import { scriptNode } from '../script-node'
 import { ms } from '../time-scale'
 
@@ -239,6 +239,54 @@ describe('one call that ends early', () => {
     expect(spawned(log)).toHaveLength(1)
     expect(proxy.status(id)?.status).toEqual({ state: 'signed-in' })
   }, ms(20_000))
+})
+
+describe('a call that fails beside another Session`s call (worfy-polish ticket 440)', () => {
+  /** Two Sessions of one Integration, A with a call the service holds. */
+  async function heldCall() {
+    await stub.close()
+    stub = await startServiceStub({ bearer: { [TOKEN_A]: 'alpha' }, tools: CONCURRENT_TOOLS })
+    const id = addHttp('Acme — alpha', TOKEN_A)
+    const a = await session(id, 'acme-alpha')
+    const b = await session(id, 'acme-alpha')
+    await Promise.all([a.listTools(), b.listTools()])
+    const held = call(a, 'held')
+    await vi.waitFor(() => expect(heldCalls()).toBe(1), { timeout: ms(5_000) })
+    return { id, a, b, held }
+  }
+  const heldCalls = () => stub.log.filter((entry) => entry.tool === 'held').length
+
+  it.each([400, 403, 429, 500, 503])('HTTP %i to one call leaves the other running: it gets its answer, and the service ran it once', async (status) => {
+    const { b, held } = await heldCall()
+    const refused = await call(b, 'http_error', { status })
+    expect(refused.isError).toBe(true)
+    expect(textOf(refused)).toMatch(/^Acme — alpha: /u)
+    stub.release()
+    const answer = await held
+    expect(textOf(answer)).toBe('held in alpha')
+    expect(answer.isError).not.toBe(true)
+    expect(heldCalls()).toBe(1)
+    // Neither did worfy send the refused call again.
+    expect(stub.log.filter((entry) => entry.tool === 'http_error')).toHaveLength(1)
+  })
+
+  it('a session the service forgot is opened again for the call that met it; the call still running gets its answer', async () => {
+    const { b, held } = await heldCall()
+    stub.expireSessions()
+    expect(textOf(await call(b, 'whoami'))).toBe('dataset alpha')
+    stub.release()
+    expect(textOf(await held)).toBe('held in alpha')
+    expect(heldCalls()).toBe(1)
+  })
+
+  it('after an HTTP error the next call opens a new connection: a service that lost the session may answer 400 for ever', async () => {
+    const { b, held } = await heldCall()
+    await call(b, 'http_error', { status: 400 })
+    expect(textOf(await call(b, 'whoami'))).toBe('dataset alpha')
+    expect(stub.initialized('alpha')).toBe(2)
+    stub.release()
+    await held
+  })
 })
 
 describe('a changed sign-in', () => {

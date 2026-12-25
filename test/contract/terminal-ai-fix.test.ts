@@ -23,7 +23,8 @@ import { ShellIntegration } from '../../src/main/terminal/shell-integration'
 import { AssistService, type AssistBackend } from '../../src/main/terminal-ai/assist'
 import { fakeAssistBackend, type FakeAnswer, type FakeLogEntry } from '../../src/main/terminal-ai/fake-backend'
 import { clockText } from '../../src/main/terminal-ai/features/command-request'
-import { FailedCommands, runFix } from '../../src/main/terminal-ai/fix'
+import { FailedCommands, runFix, type FixContext } from '../../src/main/terminal-ai/fix'
+import { FIX_ID_FIRST } from '../../src/main/terminal-ai/protocol'
 import { ShellLink } from '../../src/main/terminal-ai/shell-link'
 import { TerminalAiSettingsStore } from '../../src/main/terminal-ai/settings'
 import type { LimitWindowState } from '../../src/shared/agent/limits'
@@ -165,9 +166,10 @@ type Listener = (event: IpcMainInvokeEvent, input: unknown) => unknown
 /**
  * A registry with the shell integration over the temporary HOME, the link of Terminal AI with no
  * feature of its own, the assist service of `w`, one zsh Terminal connected to the link, a Terminal
- * on /bin/sh beside it, and the channels of the button over both.
+ * on /bin/sh beside it, and the channels of the button over both. `older` — the zsh knows neither `fix` nor
+ * `fixed`, as one an older worfy started.
  */
-async function start(w: World = world()) {
+async function start(w: World = world(), older = false) {
   const integration = new ShellIntegration()
   integrations.push(integration)
   const link = new ShellLink({
@@ -203,7 +205,7 @@ async function start(w: World = world()) {
   // Named as worfy's own: rc.d/10-assist.zsh does not give the link up around it while it looks.
   await writeFile(
     join(dir, 'rc.d', '90-test.zsh'),
-    ['_worfy_test_probe() {', `  builtin print -r -- "line:[$BUFFER]" >| ${probeFile}`, '}', 'zle -N _worfy_test_probe', "bindkey '^Xg' _worfy_test_probe", ''].join('\n'),
+    ['_worfy_test_probe() {', `  builtin print -r -- "line:[$BUFFER]" >| ${probeFile}`, '}', 'zle -N _worfy_test_probe', "bindkey '^Xg' _worfy_test_probe", older ? 'unfunction _worfy_assist_on_fix _worfy_assist_on_fixed' : '', ''].join('\n'),
   )
 
   // The channels, as main registers them; the Node asks for the state when it mounts, before its shell runs anything.
@@ -264,10 +266,21 @@ async function start(w: World = world()) {
     await vi.waitFor(() => expect(existsSync(probeFile) && readFileSync(probeFile, 'utf8').endsWith(']\n')).toBe(true), WAIT)
     return /^line:\[(.*)\]\n$/s.exec(readFileSync(probeFile, 'utf8'))?.[1] ?? '<no probe>'
   }
-  return { ...w, registry, link, window, state, fix, run, type, typed, written, line, count }
+  return { ...w, registry, link, window, state, fix, run, type, typed, written, line, count, output: () => chunks.join('') }
 }
 
 const last = (window: FakeWindow) => window.changes().at(-1)
+
+/** Presses Fix and waits until the model is asked and the zsh has read what main sent it before that. */
+async function asking(s: Awaited<ReturnType<typeof start>>): Promise<{ answer: Promise<IpcResult<unknown>> }> {
+  const request = vi.spyOn(s.service, 'request')
+  const answer = s.fix()
+  await vi.waitFor(() => expect(request).toHaveBeenCalled(), WAIT)
+  // Two keys, one after another: between them zsh looks at the link.
+  await s.line()
+  await s.line()
+  return { answer }
+}
 
 // ---- the failed command --------------------------------------------------------------------------------
 
@@ -301,12 +314,13 @@ describe('runFix', () => {
   it('an answer that comes after the failed command stopped being the last one is not pushed, even without a signal', async () => {
     const failed = new FailedCommands()
     failed.event('t', { type: 'command-finished', command: 'ls /x', exitCode: 1 })
-    const push = vi.fn(() => true)
+    const push = vi.fn<FixContext['push']>(() => true)
     const result = await runFix(
       {
         shellState: () => state,
         push,
         failed,
+        id: FIX_ID_FIRST,
         assist: () =>
           Promise.resolve({
             request: () => {
@@ -319,7 +333,8 @@ describe('runFix', () => {
       't',
     )
     expect(result).toEqual({ ok: false, message: 'Cancelled' })
-    expect(push).not.toHaveBeenCalled()
+    // The shell was told of the Fix, and never of an answer.
+    expect(push.mock.calls).toEqual([['t', { type: 'fix', id: FIX_ID_FIRST }]])
   })
 
   it('a shell that does not wait for input, or a full-screen program, is busy: the model is not asked', async () => {
@@ -327,7 +342,7 @@ describe('runFix', () => {
     failed.event('t', { type: 'command-finished', command: 'ls /x', exitCode: 1 })
     const request = vi.fn()
     for (const over of [{ awaitingInput: false }, { altScreen: true }, { commandRunning: true }]) {
-      const result = await runFix({ shellState: () => ({ ...state, ...over }), push: () => true, failed, assist: () => Promise.resolve({ request }) }, 't')
+      const result = await runFix({ shellState: () => ({ ...state, ...over }), push: () => true, failed, id: FIX_ID_FIRST, assist: () => Promise.resolve({ request }) }, 't')
       expect(result, JSON.stringify(over)).toEqual({ ok: false, message: 'Terminal is busy' })
     }
     expect(request).not.toHaveBeenCalled()
@@ -489,6 +504,132 @@ describe('the channels of the Fix button', () => {
     await sleep(1500)
     expect(await s.line()).toBe('')
     expect(s.requests().filter((entry) => !entry.cancelled)).toEqual([])
+  })
+
+  it('a line the user changed while Fix was asking stays as typed: the Fix is cancelled at once, and the button stays', async (context) => {
+    needsZsh(context)
+    const s = await start()
+    s.answers(answering(ms(4_000)))
+    await s.run(FAILING)
+    await vi.waitFor(() => expect(last(s.window)).toMatchObject({ available: true }), WAIT)
+    const pending = await asking(s)
+    s.type('git st')
+    expect(await pending.answer).toEqual({ ok: true, value: { ok: false, message: 'Cancelled' } })
+    // The model was cut off, not left to its answer; one that had not begun yet is in no log.
+    expect(s.requests().filter((entry) => !entry.cancelled)).toEqual([])
+    expect(await s.line()).toBe('git st')
+    expect(await s.state()).toEqual({ ok: true, value: { available: true } })
+  })
+
+  it('a line typed before the button was pressed, and left alone since, is replaced by the answer', async (context) => {
+    needsZsh(context)
+    const s = await start()
+    s.answers(answering())
+    await s.run(FAILING)
+    await vi.waitFor(() => expect(last(s.window)).toMatchObject({ available: true }), WAIT)
+    s.type('ls')
+    expect(await s.line()).toBe('ls')
+    expect(await s.fix()).toEqual({ ok: true, value: { ok: true } })
+    await vi.waitFor(async () => expect(await s.line()).toBe(ANSWER), WAIT)
+  })
+
+  it('what the shell says of a changed line is the id of the Fix alone', async (context) => {
+    needsZsh(context)
+    const s = await start()
+    s.answers(answering(ms(4_000)))
+    await s.run(FAILING)
+    await vi.waitFor(() => expect(last(s.window)).toMatchObject({ available: true }), WAIT)
+    const cancelled: unknown[][] = []
+    s.link.onFixCancel((...said) => cancelled.push(said))
+    const pending = await asking(s)
+    s.type('git st')
+    await pending.answer
+    await sleep(200)
+    // Once, whatever is typed after it.
+    expect(cancelled).toEqual([[KEY, FIX_ID_FIRST]])
+  })
+
+  it('a change made while the link was closed for a moment is told after the next hello', async (context) => {
+    needsZsh(context)
+    const s = await start()
+    s.answers(answering(ms(4_000)))
+    // A widget of the user's that changes the line and edits it itself, as a search of the history does: worfy gives
+    // the link up around it, and zsh draws the changed line inside.
+    await s.run("_users_widget() { BUFFER='from history'; zle recursive-edit }; zle -N _users_widget; bindkey '^Xh' _users_widget")
+    await s.run(FAILING)
+    await vi.waitFor(() => expect(last(s.window)).toMatchObject({ available: true }), WAIT)
+    const pending = await asking(s)
+    s.type('\x18h')
+    // The line as the widget sees it; then a key that ends its editing.
+    expect(await s.line()).toBe('from history')
+    s.type('\r')
+    expect(await pending.answer).toEqual({ ok: true, value: { ok: false, message: 'Cancelled' } })
+    expect(await s.line()).toBe('from history')
+  })
+
+  it('a button pressed while the link was closed for a moment reaches the shell with the next hello', async (context) => {
+    needsZsh(context)
+    const s = await start()
+    s.answers(answering(ms(4_000)))
+    const inside = join(scratch, 'inside')
+    await s.run(`_users_widget() { : >| ${inside}; zle recursive-edit }; zle -N _users_widget; bindkey '^Xh' _users_widget`)
+    await s.run(FAILING)
+    await vi.waitFor(() => expect(last(s.window)).toMatchObject({ available: true }), WAIT)
+    s.type('\x18h')
+    await vi.waitFor(() => expect(existsSync(inside)).toBe(true), WAIT)
+    const pending = await asking(s)
+    s.type('\r')
+    await s.line()
+    await s.line()
+    s.type('git st')
+    expect(await pending.answer).toEqual({ ok: true, value: { ok: false, message: 'Cancelled' } })
+    expect(await s.line()).toBe('git st')
+  })
+
+  it('an answer that crossed the change of the line on its way is dropped, and the line says so', async (context) => {
+    needsZsh(context)
+    const s = await start()
+    await s.run(FAILING)
+    await vi.waitFor(() => expect(last(s.window)).toMatchObject({ available: true }), WAIT)
+    // What main sends, as it would before it has read the shell's cancel.
+    s.link.push(KEY, { type: 'fix', id: FIX_ID_FIRST })
+    await s.line()
+    await s.line()
+    s.type('git st')
+    expect(await s.line()).toBe('git st')
+    s.link.push(KEY, { type: 'fixed', id: FIX_ID_FIRST })
+    s.link.push(KEY, { type: 'insert', text: ANSWER })
+    await vi.waitFor(() => expect(s.output()).toContain('Fix cancelled: the line changed'), WAIT)
+    expect(await s.line()).toBe('git st')
+    // The next insert is the panel's: it is taken as before.
+    s.link.push(KEY, { type: 'insert', text: 'pwd' })
+    await vi.waitFor(async () => expect(await s.line()).toBe('pwd'), WAIT)
+  })
+
+  it('an answer to a Fix the shell never heard of goes into an empty line only', async (context) => {
+    needsZsh(context)
+    const s = await start()
+    await vi.waitFor(() => expect(s.link.push(KEY, { type: 'fixed', id: FIX_ID_FIRST })).toBe(true), WAIT)
+    s.link.push(KEY, { type: 'insert', text: 'pwd' })
+    await vi.waitFor(async () => expect(await s.line()).toBe('pwd'), WAIT)
+    s.link.push(KEY, { type: 'fixed', id: FIX_ID_FIRST })
+    s.link.push(KEY, { type: 'insert', text: ANSWER })
+    await vi.waitFor(() => expect(s.output()).toContain('Fix cancelled: the line changed'), WAIT)
+    expect(await s.line()).toBe('pwd')
+  })
+
+  it('a zsh of an older worfy, which knows neither `fix` nor `fixed`, drops them without a word and takes the answer', async (context) => {
+    needsZsh(context)
+    const s = await start(world(), true)
+    s.answers(answering())
+    await s.run(FAILING)
+    await vi.waitFor(() => expect(last(s.window)).toMatchObject({ available: true }), WAIT)
+    const pending = await asking(s)
+    const from = s.output().length
+    s.type('git st')
+    expect(await pending.answer).toEqual({ ok: true, value: { ok: true } })
+    await vi.waitFor(async () => expect(await s.line()).toBe(ANSWER), WAIT)
+    expect(s.output().slice(from)).not.toMatch(/not found|error|Fix cancelled/u)
   })
 
   it('the log of main and of the service holds neither the command, nor its output, nor the answer', async (context) => {

@@ -5,6 +5,7 @@ import {
   decodeField,
   encodeField,
   encodeMessage,
+  FIX_ID_FIRST,
   parseMainMessage,
   parseShellMessage,
   type MainMessage,
@@ -22,6 +23,7 @@ const SHELL_MESSAGES: ShellMessage[] = [
   { type: 'ask', id: 2147483647, feature: 'next-command', line: '' },
   { type: 'ask', id: 7, feature: 'request', line: HARD },
   { type: 'cancel', id: 7 },
+  { type: 'cancel', id: FIX_ID_FIRST },
 ]
 
 const MAIN_MESSAGES: MainMessage[] = [
@@ -32,6 +34,8 @@ const MAIN_MESSAGES: MainMessage[] = [
   { type: 'status', id: 9, text: '' },
   { type: 'insert', text: 'git status' },
   { type: 'insert', text: HARD },
+  { type: 'fix', id: FIX_ID_FIRST },
+  { type: 'fixed', id: FIX_ID_FIRST },
   { type: 'config', features: ['history', 'suggest', 'next', 'request', 'fix'] },
   { type: 'config', features: [] },
 ]
