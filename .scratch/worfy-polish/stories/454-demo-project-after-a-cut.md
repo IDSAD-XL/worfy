@@ -10,11 +10,11 @@ Kind: pr · Epic: worfy-polish · Ticket: 454 · PR: - · Language: ru
 
 ## 2. Запись о создании до Profile
 
-Code: `src/main/getting-started/demo.ts:456-459` · key lines: 457
+Code: `src/main/getting-started/demo.ts:475-478` · key lines: 476
 
 ```ts
   made.creatingBefore = deps.state.creatingDemo()
-  deps.state.setCreatingDemo({ path: folder, content: contentOf(folder) })
+  deps.state.setCreatingDemo({ path: folder, content })
   await connectDemo(deps, folder)
   made.profile = DEMO_PROFILE
 ```
@@ -27,7 +27,7 @@ Code: `src/main/getting-started/demo.ts:456-459` · key lines: 457
 
 ## 3. Остатки создания снимаются по двум подтверждениям
 
-Code: `src/main/getting-started/demo.ts:361-375` · key lines: 363, 368, 369
+Code: `src/main/getting-started/demo.ts:378-392` · key lines: 380, 385, 386
 
 ```ts
 async function clearUnfinished(deps: DemoDeps): Promise<void> {
@@ -55,12 +55,12 @@ async function clearUnfinished(deps: DemoDeps): Promise<void> {
 
 ## 4. Что считается нетронутой папкой
 
-Code: `src/main/getting-started/demo.ts:345-354` · key lines: 347, 349
+Code: `src/main/getting-started/demo.ts:362-371` · key lines: 364, 366
 
 ```ts
 async function untouched(deps: DemoDeps, creating: CreatingDemo): Promise<boolean> {
   try {
-    if (contentOf(creating.path) !== creating.content) return false
+    if ((await contentOf(creating.path, creating.content))?.digest !== creating.content.digest) return false
     const status = await deps.git(['--no-optional-locks', 'status', '--porcelain'], creating.path)
     return status.code === 0 && status.stdout.trim() === ''
   } catch {
@@ -70,7 +70,7 @@ async function untouched(deps: DemoDeps, creating: CreatingDemo): Promise<boolea
 }
 ```
 
-- Что делает: сравнивает digest всей папки вместе с `.git` с записанным при создании, а index проверяет через `git status`. Любое отличие или ошибка чтения означает «спросить человека».
+- Что делает: сравнивает digest всей папки вместе с `.git` с записанным при создании, а index проверяет через `git status`. Число записей и размер сверяются раньше содержимого, поэтому большая папка целиком не читается. Любое отличие или ошибка чтения означает «спросить человека».
 - Почему здесь: по ticket-у файлы человека не удаляются молча. Review показал, что прежнее сравнение с template пропускало работу внутри `.git`.
 - Без него: файл, commit, stash или hook, появившийся в папке после обрыва, пропал бы без вопроса.
 - Требование: [Что происходит и что делаем](../issues/454-demo-project-after-a-cut.md#что-происходит-и-что-делаем)
@@ -95,7 +95,7 @@ async function profileGone(deps: RemoveDeps, folder: string): Promise<boolean> {
 
 ## 6. Demo, потерявший Profile
 
-Code: `src/main/getting-started/demo.ts:259-274` · key lines: 260, 261, 264
+Code: `src/main/getting-started/demo.ts:260-275` · key lines: 261, 262, 265
 
 ```ts
 async function reopen(deps: DemoDeps, record: DemoRecord): Promise<CreateDemoResult> {
@@ -167,7 +167,7 @@ export function gettingStartedHandlers(
 
 ## 9. Создание и удаление по очереди
 
-Code: `src/main/getting-started/demo.ts:507-515` · key lines: 511
+Code: `src/main/getting-started/demo.ts:526-534` · key lines: 530
 
 ```ts
 export class DemoQueue {
@@ -190,7 +190,7 @@ export class DemoQueue {
 ## 10. Как проверено
 
 - `node scripts/vitest-electron.mjs` на трёх файлах test-ов demo с `--repeats 9`: exit 0.
-- `pnpm typecheck`: exit 0; ESLint изменённых файлов: exit 0. После review добавлен 31 mutant, все красные.
+- `pnpm typecheck`: exit 0; ESLint изменённых файлов: exit 0. После review добавлено 40 mutant-ов, все красные.
 
 - Требование: [Готово, когда](../issues/454-demo-project-after-a-cut.md#готово-когда)
 
@@ -198,12 +198,12 @@ export class DemoQueue {
 
 ### 1. Почему одной записи `creatingDemo` мало, чтобы удалить папку?
 Ответ: запись переживает и отказ, и ручную уборку, а в папке за это время может оказаться чужое; поэтому Profile должен назвать ту же папку.
-Строки: `src/main/getting-started/demo.ts:363-363`
+Строки: `src/main/getting-started/demo.ts:380-380`
 
 ### 2. `project-connect` убит, когда Profile уже записан, а папку откат удалил. Что сделает следующее создание?
 Ответ: запись осталась, потому что Profile ещё называет эту папку; следующий вызов снимет Profile и создаст demo.
-Строки: `src/main/getting-started/demo.ts:417-419`
+Строки: `src/main/getting-started/demo.ts:434-436`
 
 ### 3. Почему нечитаемый gate registry не принимается за снятый Profile?
 Ответ: `bin/profile` отвечает на него кодом 1, а продолжение разрешает только код 3 — «папка не зарегистрирована» или «Profile из её записи нет».
-Строки: `src/main/getting-started/demo.ts:229-229`
+Строки: `src/main/getting-started/demo.ts:230-230`

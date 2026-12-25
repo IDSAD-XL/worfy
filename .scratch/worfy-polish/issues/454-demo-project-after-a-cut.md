@@ -21,9 +21,11 @@ Source: глубокий review «Projects и старт», 2026-12-25 (Opus и 
 - [x] Test-ы на каждый пункт, красные без исправления: для 1 и 2 с временным Harness home и настоящим `project-connect`, обрыв до и после каждого шага; для 1 ещё чужой Profile с тем же именем и файл человека в папке.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on getting-started-remove, -demo and -quit-wiring.test.ts: exit 0; 28 of the new tests red without the fix, all three items among them · mac - · a3c53af837716dd037112874b29e10b6725f7204
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on getting-started-wiring, -remove and -demo.test.ts: exit 0, 87 passed; the dialog of the creation and the creation during a removal red without the fix · mac - · 98b661bf1c11d3b244c370c6e0aa73a14f5392fe
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on getting-started-wiring, -remove and -demo.test.ts: exit 0, 94 passed · mac - · 12cac4739d3489880b68e592978b129ed9ae7dea
 - [x] Прежние test-ы Getting started зелёные, mutant-ы красные. `docs/features/onboarding.md` говорит то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 9 more test files of Getting started and Remove project: exit 0; 34 mutants red, `pnpm typecheck` and `pnpm lint` exit 0 · mac - · a3c53af837716dd037112874b29e10b6725f7204
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 9 more test files of Getting started and Remove project: exit 0, 166 passed; 31 more mutants red, `pnpm typecheck` and ESLint on the changed files exit 0 · mac - · 98b661bf1c11d3b244c370c6e0aa73a14f5392fe
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 9 more test files of Getting started and Remove project: exit 0, 166 passed; 9 more mutants red, `pnpm typecheck` and ESLint on the changed files exit 0 · mac - · 12cac4739d3489880b68e592978b129ed9ae7dea
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -59,4 +61,10 @@ Source: глубокий review «Projects и старт», 2026-12-25 (Opus и 
 - **Найдено test-ом по дороге.** Если `--remove` убит до своего commit-а, прежний Profile остаётся в git Harness home, и такой же новый Profile отказывал каждый раз с «nothing to commit». Теперь в правилах Profile demo последней строкой стоит время подключения, и тексты всегда разные.
 - Не обработан `index.lock`, который остаётся в Harness home после убитого git: `project-connect` отказывает словами git.
 
-Проверено: test-ы с временными домашней папкой и Harness home, настоящие git и `project-connect`; `--repeats 9`, `pnpm typecheck`, ESLint; mutant-ы красные: 34 до review и 31 после. Не проверялись окно Electron, e2e и Windows; gate fast не запускался, полный run делает CI.
+### После review (второй круг)
+
+- **Большая папка.** Содержимое читается, только если число записей и общий размер те же, что оставило создание; обход останавливается на первой лишней записи. Чтение асинхронное, окна worfy не ждут.
+- **Очередь.** Test держит `catch` в `DemoQueue`: ошибка до начала одного действия не останавливает следующие.
+- **Ссылка человека** внутри `.git`, другое место ссылки из git template и другой файл того же размера вызывают вопрос: на каждый случай есть test.
+
+Проверено: test-ы с временными домашней папкой и Harness home, настоящие git и `project-connect`; `--repeats 9`, `pnpm typecheck`, ESLint; mutant-ы красные: 34 до review и 40 после. Не проверялись окно Electron, e2e и Windows; gate fast не запускался, полный run делает CI.
