@@ -192,6 +192,14 @@ closed shadow root and a page that moves the focus away, because none of them ca
 a text area or an editable element takes the text. A Session never signs in; see
 [Browser profile](#browser-profile).
 
+#### After `/clear`
+
+`/clear` begins another conversation on the same Session or Orchestrator Node, and its Browsers stay with the Node: the
+new conversation is the opener of those the one before opened, drives what that one drove, and a Browser the user took
+over waits for "Return control to Claude" as before. A call that runs meanwhile goes on. The old conversation resumed on
+another Node gets none of them. An Orchestrator Session started anew begins without them, as without the Binding
+([Workflow](workflow.md)). A Browser brought back from the Trash or by ⌘Z keeps the opener it left with.
+
 #### When a Session leaves the Canvas
 
 An operation that takes the last Node of a Session off the Canvas also removes the Browsers that Session opened, in the
@@ -292,6 +300,7 @@ and its modifiers go to the page as they are.
 | The IPC contract of the `browser` domain | `src/shared/ipc/browser.ts` |
 | Handlers; which guest a window may hand to main | `src/main/ipc/browser.ts` |
 | Life, control and owner of each Browser | `src/main/browser/live.ts` |
+| The Browsers of a Session after `/clear` | `src/main/browser/carry.ts`, `src/main/agent/next-conversation.ts` |
 | The rules of sleep and the limit; which window draws the page, as plain functions | `src/main/browser/sleep.ts`, `src/main/browser/owner.ts` |
 | The CDP session on one page; frames for other screens | `src/main/browser/cdp.ts`, `src/main/browser/screencast.ts` |
 | Origin rules | `src/main/browser/origins.ts` |
@@ -324,6 +333,7 @@ sends `browser.input` and `browser.navigate`.
 - `test/e2e/browser-mcp.spec.ts`, `test/contract/browser-tools.test.ts`: the tools, origins, passwords, takeover,
   sign-in.
 - `test/contract/browser-lifecycle.test.ts`, `test/e2e/browser-family.spec.ts`: leaving with a Session, ⌘Z, Family.
+- `test/contract/session-clear-carries.test.ts`, `test/contract/browser-lifecycle.test.ts`: `/clear`.
 - `test/e2e/browser-screens.spec.ts`, `test/e2e/linked-browser.spec.ts`, `test/contract/browser-frames.test.ts`,
   `test/unit/browser-owner.test.ts`: several windows, frames and a Linked machine.
 - `test/e2e/browser-webview-guard.spec.ts`, `test/unit/browser-editing-commands.test.ts`: the attach check and

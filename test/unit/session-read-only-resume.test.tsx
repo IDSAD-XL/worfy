@@ -6,7 +6,7 @@
 // started goes by the rule of History (session-source.ts, ticket 375): the Orchestrator's conversations are
 // worfy's, the current one opens the Orchestrator, and a Session that runs outside worfy offers no Resume. The
 // panel is rendered against a fake bridge: no main process, no ~/.claude.
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import { readOnlyLine, worfyNodeOf } from '../../src/renderer/session/read-only-line'
@@ -58,12 +58,12 @@ afterEach(() => {
   delete (globalThis as { worfy?: WorfyBridge }).worfy
 })
 
-/** Opens the read-only view of SESSION as the sidebar does, on `nodeId`, and renders it. */
-async function openReadOnly(nodeId = NODE) {
+/** Opens the read-only view of SESSION (or of a Subagent of it) as the sidebar does, on `nodeId`, and renders it. */
+async function openReadOnly(nodeId = NODE, agentId?: string) {
   const navigation = await import('../../src/renderer/session/navigation')
   const { ExternalSessionPanel } = await import('../../src/renderer/session/ExternalSessionPanel')
   navigation.openSession({ nodeId, projectId: PROJECT, external: { sessionId: SESSION } })
-  render(<ExternalSessionPanel projectId={PROJECT} nodeId={nodeId} sessionId={SESSION} />)
+  render(<ExternalSessionPanel projectId={PROJECT} nodeId={nodeId} sessionId={SESSION} {...(agentId === undefined ? {} : { agentId })} />)
   // The Layout, the history and the views answer.
   await act(async () => {
     await new Promise((done) => setTimeout(done, 0))
@@ -108,6 +108,35 @@ describe('the line under the read-only transcript (read-only-line.ts)', () => {
     expect(worfyNodeOf([external, PRODUCT_NODE] as never, `session:${SESSION}`, SESSION)?.id).toBe(NODE)
     expect(worfyNodeOf([external] as never, `session:${SESSION}`, SESSION)).toBeUndefined()
     expect(worfyNodeOf(undefined, NODE, SESSION)).toBeUndefined()
+  })
+})
+
+describe('a Session with no transcript: closed after a /clear, before the next message (worfy-polish ticket 439)', () => {
+  const REF = { projectId: PROJECT, sessionId: SESSION, snippetId: 'gone@0' }
+  beforeEach(() => {
+    for (const channel of ['claudeHome.transcript', 'claudeHome.subagentTranscript']) {
+      answers[channel] = () => ({ found: false, events: [], reset: false, more: false, cursor: { offset: 0, fileId: null } })
+    }
+    answers['terminal.snippet.list'] = () => [{ snippetId: REF.snippetId, command: 'pnpm dev', run: 1, exit: null, earlier: true }]
+    answers['terminal.snippet.close'] = () => undefined
+  })
+
+  it('shows the terminals run before the /clear, which may hold a port, and closes them', async () => {
+    await openReadOnly()
+    const missing = screen.getByTestId('session-transcript-missing')
+    expect(missing.textContent).toBe('No transcript of this Session yet')
+    const strip = screen.getByRole('region', { name: 'Terminals from before /clear' })
+    expect(missing.contains(strip)).toBe(false)
+    const box = within(screen.getByTestId('snippet-terminal').shadowRoot as unknown as HTMLElement)
+    expect(box.getByText('pnpm dev')).toBeTruthy()
+    fireEvent.click(box.getByRole('button', { name: 'Close' }))
+    expect(asked.filter((call) => call.channel === 'terminal.snippet.close').map((call) => call.input)).toEqual([REF])
+  })
+
+  it("a Subagent's view asks for none: they are the Session's", async () => {
+    await openReadOnly(NODE, 'agent-1')
+    expect(screen.getByTestId('session-transcript-missing').textContent).toBe('No transcript of this Subagent yet')
+    expect(asked.some((call) => call.channel === 'terminal.snippet.list')).toBe(false)
   })
 })
 

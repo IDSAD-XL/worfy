@@ -297,12 +297,13 @@ export function ExternalSessionPanel({ projectId, nodeId, sessionId, agentId, bl
               back={turnBack(projectId, turn)}
             />
           ) : null}
-          {empty !== null ? (
-            <div className="w-session__empty" data-testid="session-transcript-missing">
-              {empty}
-            </div>
-          ) : (
-            <SnippetRuns projectId={projectId} sessionId={agentId === undefined ? sessionId : null}>
+          {/* Without a transcript too: after a `/clear` with no message since, the terminals run before it are there to close (worfy-polish ticket 439). */}
+          <SnippetRuns projectId={projectId} sessionId={agentId === undefined ? sessionId : null}>
+            {empty !== null ? (
+              <div className="w-session__empty" data-testid="session-transcript-missing">
+                {empty}
+              </div>
+            ) : (
               <div className="w-session__transcript-slot" hidden={sequence}>
               <Transcript
                 events={transcript.events}
@@ -321,8 +322,8 @@ export function ExternalSessionPanel({ projectId, nodeId, sessionId, agentId, bl
                 onJump={modes.onJump}
               />
               </div>
-            </SnippetRuns>
-          )}
+            )}
+          </SnippetRuns>
           <div className="w-composer" style={styles.composer}>
             <span data-testid="session-read-only">{line.text}</span>
             {line.action === 'resume' ? (
