@@ -196,6 +196,8 @@ describe.each(['claude', 'codex'] as const)('a message between two processes of 
     expect(queue(session)).toEqual({ items: ['delete the old migrations'], paused: true })
     // Whoever follows the turn (the chat, an Autopilot run) hears its end, as of any interrupted one.
     expect(events.filter((event) => event.type === 'result')).toEqual([expect.objectContaining({ interrupted: true })])
+    // And so does who looks at the Session instead (an Agent review, worfy-polish ticket 496).
+    expect(session.turnsEnded).toEqual({ count: 1, failure: 'The turn was interrupted' })
     up()
     await idle(session)
     await settle()
@@ -206,6 +208,7 @@ describe.each(['claude', 'codex'] as const)('a message between two processes of 
     await vi.waitFor(() => expect(events.filter((event) => event.type === 'result')).toHaveLength(2), UNTIL)
     expect(received()).toEqual([['delete the old migrations']])
     expect(events.filter((event) => event.type === 'result').at(-1)).toMatchObject({ interrupted: false })
+    expect(session.turnsEnded).toEqual({ count: 2, failure: null })
     expect(queue(session)).toEqual({ items: [], paused: false })
   })
 
