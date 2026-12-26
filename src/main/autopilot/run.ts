@@ -1338,8 +1338,11 @@ class Run {
 /** The Autopilot runs of the app, one per Project at most. */
 export class Autopilot {
   private readonly runs = new Map<string, Run>()
-  /** Projects whose run is between the click and its first state, with the Epic and, once read, the origin key. */
-  private readonly starting = new Map<string, { epic: string; origin: string | null }>()
+  /**
+   * Projects whose run is between the click and its first state, with the Epic and, once read, the origin key; and the run
+   * a start has made, which `runs` holds only once the Orchestrator is its own.
+   */
+  private readonly starting = new Map<string, { epic: string; origin: string | null; run?: Run }>()
   /** Set by stopAll(): a start still asking the Linked machines does not go. */
   private quitting = false
   /** Stopped runs whose Orchestrator still waits for its background tasks; each one's app-quit. */
@@ -1502,7 +1505,7 @@ export class Autopilot {
     const cut = this.cutOffs.get(projectId)
     if (cut !== undefined) throw new Error(cutOffWaits(cut.checkpoint.epic))
     const queue = startQueue(epic, options.epics, options.tickets)
-    const starting = { epic, origin: null as string | null }
+    const starting: { epic: string; origin: string | null; run?: Run } = { epic, origin: null }
     this.starting.set(projectId, starting)
     try {
       const { root, model } = await this.ownChecks(projectId, queue, options.tickets)
@@ -1523,6 +1526,8 @@ export class Autopilot {
       run.unasked = check.unasked
       run.override = options.override === true
       run.onLateRefusal = options.onLateRefusal ?? null
+      // Before the marks are read: a Checked, include from now on reaches this run too (includeInNext).
+      starting.run = run
       // The Wave the last Force stop of this Epic interrupted goes along with the first Wave (worfy-week tickets 17, 18).
       // A run over named Tickets takes only those of its list, and keeps the rest resumable (ADR-0091).
       const last = await this.leftOver(projectId)
@@ -1530,7 +1535,9 @@ export class Autopilot {
       run.resume = last?.epic === epic ? [...last.resumable] : []
       run.given = run.resume
       // The marks the Run before left open on this Epic stay, until Checked, include (worfy-continuity ticket 07).
-      run.marks = last?.epic === epic ? (last.unknownSideEffects ?? []).filter((mark) => mark.epic === epic).map((mark) => ({ ...mark, actions: [...mark.actions] })) : []
+      // One given back while they were read is not among them (includeInNext).
+      const open = last?.epic === epic ? (last.unknownSideEffects ?? []).filter((mark) => mark.epic === epic && run.cycle.included?.includes(mark.ticket) !== true) : []
+      run.marks = open.map((mark) => ({ ...mark, actions: [...mark.actions] }))
       const named = options.tickets
       if (named !== undefined) run.carried = run.resume.filter((num) => !named.includes(num))
       // The first read of the statuses: a status from before the run is not a change of it.
@@ -2922,8 +2929,21 @@ export class Autopilot {
     const rest: AutopilotState = { ...last, resumable: epic === last.epic ? [...new Set([...last.resumable, ticket])].sort((a, b) => a - b) : last.resumable }
     delete rest.unknownSideEffects
     this.last.set(projectId, { ...rest, ...marksField(marks) })
+    this.includeInNext(projectId, epic, ticket)
     this.publish(projectId)
     return this.state(projectId)
+  }
+
+  /**
+   * The same answer for the run that took the mark over from the last one meanwhile (worfy-polish ticket 495): one that
+   * starts from another machine, whose Orchestrator is still opening, or that went on while the journal was written. Its
+   * journal needs no line: it is read after that of the Run before, which has it.
+   */
+  private includeInNext(projectId: string, epic: string, ticket: number): void {
+    const next = this.starting.get(projectId)?.run ?? this.runs.get(projectId)
+    if (next === undefined) return
+    next.marks = next.marks.filter((mark) => mark.epic !== epic || mark.ticket !== ticket)
+    if (next.epic === epic) next.cycle = step(next.cycle, { type: 'include', ticket }).state
   }
 
   /** deps.heldTickets over the cut-off Wave of `cut`; none without it, without a Wave in work, or when it throws. */
