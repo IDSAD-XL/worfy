@@ -1,6 +1,6 @@
 # Документация Feature-ов worfy
 
-> Перевод [английской версии](../README.md), commit `33d32550`.
+> Перевод [английской версии](../README.md), commit `same-pr`.
 
 Постоянная документация worfy в его нынешнем виде: как ведёт себя каждый Feature, по каким принципам работает и как
 реализован. Feature — это возможность продукта, которой пользуется разработчик: Canvas, Terminal, Autopilot. Feature
@@ -21,7 +21,7 @@ Epic-ам и Ticket-ам.
 | [Autopilot](autopilot.md) | Autopilot |
 | [Autopilot faults and recovery](autopilot-faults.md) | Ожидания, остановки и восстановление: ожидание Limits, повтор после ошибки API, причины остановки, Fault scenario-и |
 | [Starting Autopilot from a chat](autopilot-chat.md) | Команда `/worfy:epic-wave`, набранная в чате, canvas-инструмент `autopilot_start` и его просьба |
-| [Auto-approval](auto-approval.md) | Auto-approval: режимы Off, Shadow и On, approval policy, park |
+| [Auto-approval](auto-approval.md) | Auto-approval: режимы Off, Shadow, On и All, approval policy, park |
 | [Run planning](run-planning.md) | Run mode и Epic forecast: Start window, budget Limits |
 | [Flight Recorder](flight-recorder.md) | Run history: шкала времени run-а Autopilot |
 | [Work track](work-track.md) | Work track: вся работа Project-а за Day, Week или Month |

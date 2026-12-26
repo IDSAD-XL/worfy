@@ -1,10 +1,10 @@
 # Auto-approval
 
-> Перевод [английской версии](../auto-approval.md), commit `aa66545b`.
+> Перевод [английской версии](../auto-approval.md), commit `same-pr`.
 
 Как worfy отвечает на запрос разрешения от агента run-а [Autopilot](autopilot.md): режимы Off, Shadow и On, approval
-policy, запрос, который ждёт владельца в park, и где смотреть решения. Если термины незнакомы, начните с
-[Concepts](concepts.md).
+policy, запрос, который ждёт владельца в park, и где смотреть решения; а также режим All, который отвечает «да» на каждый
+запрос разрешения в каждой Session Project-а. Если термины незнакомы, начните с [Concepts](concepts.md).
 
 ## Auto-approval
 
@@ -15,13 +15,15 @@ policy, запрос, который ждёт владельца в park, и г�
 Auto-approval решает, что worfy отвечает, когда агент run-а просит разрешения. Он задаётся для Project-а на Machine
 Project-а, в меню Modes Orchestrator-а ([Orchestrator modes](orchestrator-modes.md)), и стоит в Off, пока его не задали. Mode хранится в
 собственном `app-settings.json` worfy, а не в Profile, который агент мог бы поменять сам. Пока worfy запущен с debugging
-port или открытым Node inspector, действует Off, что бы ни было сохранено. Run читает mode при каждом запросе.
+port или открытым Node inspector, действует Off, что бы ни было сохранено. Run читает mode при каждом запросе. Off, Shadow и
+On действуют только в Session без человека; All действует в каждой Session Project-а ([ниже](#all)).
 
 | Mode | Что получает агент | Что получает journal |
 |---|---|---|
 | Off | Отказ unattended Session, как без Auto-approval. Policy не спрашивается. | `refused-dialog` |
 | Shadow | Тот же отказ, что при Off: без hint-а и без park. | `auto-approval` с тем, что policy сделала бы: `would-allow`, `would-deny`, `would-park` или `hard-deny`. |
 | On | Решение policy (ниже). | `auto-approval` с `allow`, `deny`, `park` или `hard-deny`; у park, когда он кончается, ещё `park-answered` или `park-expired`. |
+| All | «Да». Policy не спрашивается; на вопрос или план ответ тот же, что при On. | `auto-approval` с mode `all`: `allow` и rule `mode-all` для запроса разрешения, исход и rule policy для вопроса или плана. |
 
 Approval policy оценивает каждый запрос в заданном порядке и даёт один исход с rule, которое его решило:
 
@@ -37,7 +39,7 @@ Approval policy оценивает каждый запрос в заданном
   внутри root-ов. Push не одобряется никогда.
 - **park**: запрос разобран, но решить его может только человек — например, push или tool, которого policy не знает.
   Запрос ждёт на Session Orchestrator-а не дольше 60 минут, как описано в разделе [Во время run-а](#во-время-run-а).
-- **hard deny**: отказ в любом mode, его не снимает никакой ответ. Секреты и настройки домашней папки (`~/.claude`,
+- **hard deny**: отказ при Shadow и On, его не снимает никакой ответ. Секреты и настройки домашней папки (`~/.claude`,
   `~/.codex`, `~/.ssh`, `~/.gnupg`, `~/.config/gh`, `~/.gitconfig`, `~/.config/git`, `~/.npmrc`, файлы shell rc,
   `~/Library`), папки [Vendor accounts](vendors.md) и папки Claude Code и Codex, с которыми работает Session
   (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`), где открыты те же `projects/*/memory` и `plans`, что и в `~/.claude`, а также
@@ -65,6 +67,47 @@ Approval policy оценивает каждый запрос в заданном
 Project-а, накопленными до сих пор ([Flight Recorder](flight-recorder.md#блок-auto-approval)). Когда run окончен, чат
 Orchestrator-а получает одну строку: `Auto-approval: allowed 3, denied 1, parked 0` или `Shadow: would allow 2, would
 deny 1, would park 0`. Переключить Shadow на On может только владелец: сам worfy mode не меняет.
+
+#### All
+
+All отвечает «да» на каждый запрос разрешения каждой Session Project-а на этой Machine: Session-ов, которые запустили вы, и
+их Subagent-ов, run-а Autopilot и [Schedules](schedules.md), на Claude Code и на Codex. Session принадлежит тому Project-у, в
+папке которого она работает; worktree этой папки тоже считается. Mode читается при каждом запросе, поэтому переключение
+действует со следующего; mode, который не удалось прочитать, считается Off. All — для владельца, который берёт
+ответственность на себя: approval policy не спрашивается, поэтому ни её hard deny, ни её park здесь не действуют.
+
+- **Что получает «да»:** каждый запрос, который иначе Vendor показал бы как permission card, а в run-е получил бы отказ. На
+  Claude Code: команда, запись, вызов tool-а Integration, вопрос guard hook-а в Session с человеком и запись Schedule в
+  GitHub. На Codex: его approval для команды, для изменения файла (и с `grantRoot`, по которому Codex может писать в эту папку
+  до конца Session) и для вызова MCP tool, а также его запрос дополнительных разрешений sandbox, которые даются до конца
+  turn-а; в других режимах worfy отвечает на этот последний запрос ошибкой. В режиме Plan only Claude Code запрос на запись —
+  тоже запрос разрешения и получает «да»; сам план ждёт вас.
+- **Product Session тоже:** её запись вне её папки, о которой иначе она спрашивает в любом режиме разрешений, получает «да»,
+  только на эту одну запись. Этот чат не показывает вызовы tool-ов, поэтому у записи в нём своя строка: tool, путь и отметка
+  `auto-approved` ([Product Session](product-session.md)).
+- **По одному запросу.** Каждое «да» покрывает один запрос. В список Always allow ничего не попадает, в настройки Vendor-а не
+  пишется ни одного правила, а ответа «accept for this Session» нет никогда. После переключения на другой mode следующий запрос
+  снова задаётся.
+- **Что остаётся за вами:** вопрос с вариантами ответа, план на одобрение, предложенное изменение Profile, вопрос Card, окно
+  Start Autopilot, которое открывает агент, и ввод, который просит MCP-сервер. Это выбор, а не разрешение. В Session без
+  человека на них отвечают так же, как при On.
+- **Что по-прежнему получает отказ:** то, в чём отказывает hook, потому что это не запрос: отказы guard-а, push scheduled run-а
+  на Codex, merge в обход `land`. См. [hard deny без запроса](#how-it-works).
+- **Включение** один раз спрашивает подтверждение в меню Modes ([Orchestrator modes](orchestrator-modes.md#auto-approval)), а
+  затем отвечает «да» на permission card-ы, которые сейчас открыты в Session-ах Project-а, в том числе на запрос run-а в park.
+  Вопросы и планы остаются открытыми. Остаётся и изменение файла Codex-а с `grantRoot` в park, у чьей card нет Accept: агент
+  спросит снова.
+- **Где это видно:** у вызова есть отметка `auto-approved` в transcript-е; она стоит и в строке свёрнутых вызовов, и в строке
+  Subagent-а с числом его вызовов. Отметки держит только открытое окно, и нигде они не сохраняются: в окне, которое закрыли и
+  открыли снова или перезагрузили, их нет у прежних вызовов, а Schedule, который шёл, когда ни одно окно не было открыто, их не
+  оставляет. В transcript-е, прочитанном из файла, их тоже нет. Run ещё пишет строку journal из таблицы выше, считает её в Run
+  history и добавляет `Auto-approval All: allowed 5` в строку в конце; то, чему policy отказала или что отправила в park, то есть
+  вопрос или план, названо там, только когда такое было: `Auto-approval All: allowed 5, denied 2`. У Schedule такого journal нет.
+
+Агент не может включить All: этого mode нет в Profile, и его не пишет ни один tool worfy, ни одна Card и ни один Schedule.
+worfy старше этого режима читает его как Off для этого Project-а и сохраняет остальные настройки; такую строку journal он
+пропускает. Окно более старого worfy на Linked machine показывает mode как недоступный. Это окно не может включить там All:
+toast говорит, что worfy на той Machine ещё не знает этого режима и что тот worfy нужно обновить.
 
 #### Во время run-а
 
@@ -146,7 +189,7 @@ deny 1, would park 0`. Переключить Shadow на On может толь
   неизвестными hook-ами: команда, которую может изменить hook или config, не одобряется. Запись в config-файл, который
   читает git, — в том числе в тот, который называют `include.path` или `includeIf`, и ещё до того, как он появился, —
   не одобряется никогда, как запись в `.git/config`.
-- В Shadow и On агент run-а (Claude Code или app-server Codex-а) стартует с собственной временной папкой run-а как
+- В Shadow, On и All агент run-а (Claude Code или app-server Codex-а) стартует с собственной временной папкой run-а как
   `TMPDIR` (`<data folder>/autopilot-tmp/<run>`) и с git-окружением. `GIT_CONFIG_PARAMETERS` выключает
   `log.showSignature` и `format.pretty` владельца и не даёт git открыть bare repository выше папки, а
   `GIT_NO_LAZY_FETCH=1` не даёт partial clone скачивать объекты через `core.sshCommand`, пока в репозитории есть hook-и
@@ -163,7 +206,9 @@ deny 1, would park 0`. Переключить Shadow на On может толь
 
 Policy видит только те запросы, которые агент задаёт. В `bypassPermissions` Claude Code исполняет большинство команд
 без вопроса, поэтому Auto-approval не делает run опаснее, чем `bypassPermissions`: он только говорит «да» части того, что
-раньше получало «нет». Решение и его причины записаны в [ADR-0098](../../adr/0098-approval-policy.md).
+раньше получало «нет». All — шаг владельца дальше этого, Amendment от 2026-12-26 к тому же ADR: mode читается на gate
+Session, в единственном месте, через которое проходит каждый запрос разрешения обоих Vendor-ов, раньше policy и card. Решение
+и его причины записаны в [ADR-0098](../../adr/0098-approval-policy.md).
 
 **Hard deny держится и без запроса.** Guard hook Harness, который Claude Code и Codex запускают на каждый вызов
 инструмента в любом permission mode, отказывает в записи и удалении в тех же областях, с теми же id: секреты и
@@ -176,7 +221,7 @@ Policy видит только те запросы, которые агент з
 |---|---|
 | Без человека: run Autopilot, любая unattended Session, которую запускает worfy (`WORFY_UNATTENDED=1`) | Отказ |
 | Любая Session Codex, ручная тоже | Отказ: Codex не принимает вопрос от hook-а |
-| Ручная Session Claude Code, в worfy или в терминале | Claude Code спрашивает человека, даже в `bypassPermissions` |
+| Ручная Session Claude Code, в worfy или в терминале | Claude Code спрашивает человека, даже в `bypassPermissions`; в worfy при Auto-approval All «да» отвечает worfy |
 
 От policy отличаются четыре вещи. Guard не отказывает в чтении, потому что агенты читают правила Harness; policy
 по-прежнему отказывает в чтении секрета там, где видит запрос. Память и планы Claude Code, папки Card-ов и собственный
@@ -210,10 +255,13 @@ Policy видит только те запросы, которые агент з
 | `test/unit/auto-approve-run.test.ts` | Policy run-а: его git-окружение и что он читает из репозитория, контекст каждого запроса, команда и цели в том виде, в каком их хранит journal, driver Claude по mode, и ни одной записи в Project. |
 | `test/unit/auto-approve-park.test.ts` | Park: ожидание на gate, предел 60 минут, остановка run-а (в том числе пока запрос идёт к gate), notification. |
 | `test/unit/auto-approve-summary.test.ts` | Решения run-а в его journal, их счётчики для Run history и строка в чате Orchestrator-а в конце run-а. |
+| `test/contract/approve-all.test.ts` | All на gate Session и в Session-ах Claude Code с человеком: команда, запись Subagent-а, MCP tool, что остаётся за человеком, card-ы, открытые в момент включения, mode, который не удалось прочитать. |
+| `test/contract/app-registry-approve-all.test.ts` | Session-ы приложения читают All у Project-а своей папки. |
+| `test/unit/transcript-approved.test.tsx` | Отметка `auto-approved` в transcript-е: вызов, свёрнутые вызовы, шаги Subagent-а и его строка; строка о записи Product Session; одобрения не занимают места в истории. |
 | `test/contract/permissions-background.test.ts` | Запрос фонового Subagent-а в park после конца turn-а: ответ владельца, 60 минут, Force stop и graceful stop. |
-| `test/contract/auto-approve-claude.test.ts` | Auto-approval unattended Session Claude Code: Off без изменений байт в байт, Shadow, On, переключение во время run-а, окружение run-а, policy, которая не стартует или бросает исключение, запрос background task-а в park, Stop во время park. |
-| `test/contract/auto-approve-codex.test.ts` | То же на Codex поверх fake app-server: Off, Shadow, On, переменные, закреплённые в shell Codex-а, и `include_only` владельца, который может их отбросить, обёртка login shell, запрос, закрытый во время оценки, park и его концы, изменение файла с `grantRoot`; вызов MCP tool в каждом mode и в scheduled run. |
-| `test/contract/auto-approve-setting.test.ts` | Mode в `app-settings.json`: по Project-ам, мусор читается как Off, запись только через свой канал, правка, сделанная вне worfy, Linked machine, debugging port и inspector. |
+| `test/contract/auto-approve-claude.test.ts` | Auto-approval unattended Session Claude Code: Off без изменений байт в байт, Shadow, On, All, переключение во время run-а, окружение run-а, policy, которая не стартует или бросает исключение, запрос background task-а в park, Stop во время park. |
+| `test/contract/auto-approve-codex.test.ts` | То же на Codex поверх fake app-server: Off, Shadow, On, All (и с человеком), переменные, закреплённые в shell Codex-а, и `include_only` владельца, который может их отбросить, обёртка login shell, запрос, закрытый во время оценки, park и его концы, изменение файла с `grantRoot`; вызов MCP tool в каждом mode и в scheduled run. |
+| `test/contract/auto-approve-setting.test.ts` | Mode в `app-settings.json`: по Project-ам, мусор читается как Off, запись только через свой канал, mode, которого не знает более старый worfy, правка, сделанная вне worfy, Linked machine, debugging port и inspector. |
 | `test/contract/guard-policy-parity.test.ts` | Защищённые области и rule id guard-а Harness равны областям и id policy на Linux, macOS и Windows, а таблица команд получает от обоих одно и то же hard-решение. |
 | `harness/hooks/tests/guard-areas.test.sh` | Защищённые области guard-а в каждом permission mode: отказы, вопрос в ручной Session, что остаётся открытым. |
 | `test/e2e/auto-approve.spec.ts` | Собранное приложение под debugging port Playwright: меню Modes показывает действующий Off с причиной, сохранённый mode читается на старте, ничего не пишется. |

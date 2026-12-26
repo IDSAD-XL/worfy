@@ -1,6 +1,6 @@
 # Flight Recorder
 
-> Перевод [английской версии](../flight-recorder.md), commit `ddb31032`.
+> Перевод [английской версии](../flight-recorder.md), commit `same-pr`.
 
 Flight Recorder показывает на одной оси времени, что происходило за один run Autopilot-а: его Wave-ы, Ticket-ы, Stage-ы,
 агентов, CI run-ы, gate run-ы, повторы, ожидания и блокировки, а над ними — на что ушло больше всего времени. Экран
@@ -152,7 +152,7 @@ ledger](limits-ledger.md).
    Время `until` у ожидания — местное, как и остальное время на экране, в tooltip и в панели деталей.
 2. Дорожка **Orchestrator**: turn-ы Orchestrator-а. Turn связан с Ticket-ами, которых он касался, и не вложен в них.
    Отметка `i` стоит за каждый отклонённый диалог и за каждый раз, когда вмешался человек, в том числе за `Start now`
-   ждущего run-а. Запрос, на который approval policy ответила в Shadow или On, — это строка `auto-approval`, а не
+   ждущего run-а. Запрос, на который Auto-approval ответил в Shadow, On или All, — это строка `auto-approval`, а не
    отклонённый диалог, и отметки у него нет.
 3. Дерево: Run → Wave → Ticket → Stage → работа. Работа — это агент (implementer, verifier или другой), CI run, gate run
    или скрипт. Ticket, который прошёл через несколько Wave, — одна строка под Wave, в которой он начался, с одной частью
@@ -232,7 +232,8 @@ ledger](limits-ledger.md).
 run-а без них (Off или ни одного запроса) блока нет. В блоке:
 
 - счётчики каждого режима, в котором у run-а есть решения: `On: allow · deny · park · hard-deny`, а для Shadow —
-  `would-allow · would-deny · would-park · hard-deny`. Запрос, чей park закончился (`park-answered`, `park-expired`),
+  `would-allow · would-deny · would-park · hard-deny`. All показывает `allow`, а `deny`, `park` и `hard-deny` — только когда
+  они были: вопрос или план и при All идёт к policy. Запрос, чей park закончился (`park-answered`, `park-expired`),
   есть в списке, но второй раз не считается;
 - при решении Shadow в run-е — `Shadow: N decisions so far`: решения Shadow всех run-ов Project-а, чтобы владелец мог
   понять, когда список `would-allow` достаточно длинный, чтобы переключиться на On;

@@ -1,6 +1,6 @@
 # Code stories
 
-> Перевод [английской версии](../code-stories.md), commit `8a3ba848`.
+> Перевод [английской версии](../code-stories.md), commit `same-pr`.
 
 **Code story** — короткий рассказ о готовом изменении для того, кто отвечает за код. Он состоит из **шагов** (Story
 step): ключевой фрагмент diff-а с отмеченными главными строками, что делает код, зачем он здесь, что сломается без него,
@@ -236,7 +236,7 @@ opens from an Epic, a Ticket or a pull request.»
 |---|---|
 | **Code story** на рамке Epic-а, рядом с кнопкой его архивных Session-ов | Открывает `story.md` Epic-а; без него собирает по кнопке story Epic-а на сейчас |
 | **Code story** в **⋯** рамки Epic-а | Открывает `story.md`; есть, только пока он у Epic-а есть |
-| **Code story** на карточке Ticket-а, справа от **Open PR** | Открывает story PR Ticket-а; без неё и при строке `PR:` собирает её по кнопке. Неактивна, с причиной, у done Ticket-а без PR; нет кнопки у Ticket-а, который не done и у которого нет ни PR, ни story. В Project-е с несколькими репозиториями PR читается в репозитории, который называет строка `PR: <repo>#N`, а PR из строки `PR: #N` без имени репозитория — в репозитории из строки `Repo:` Ticket-а; в Project-е с одним репозиторием `PR: #N` без имени — всегда PR этого репозитория |
+| **Code story** на карточке Ticket-а, справа от **Open PR** | Открывает story PR Ticket-а; без неё и при строке `PR:` собирает её по кнопке. Неактивна, с причиной, у done Ticket-а без PR; нет кнопки у Ticket-а, который не done и у которого нет ни PR, ни story. В Project-е с несколькими репозиториями PR читается в репозитории, который называет строка `PR: <repo>#N`, а PR из строки `PR: #N` без имени репозитория — в репозитории из строки `Repo:` Ticket-а; в Project-е с одним репозиторием `PR: #N` без имени — всегда PR этого репозитория. Story по кнопке не получает никакого Ticket-а, когда этот номер есть только у Ticket-а другого репозитория, например такого, которого нет на GitHub |
 | **Code story** у pull request в [Pull requests](pr-inbox.md) | Открывает story Ticket-а этого PR, когда она есть в Tickets root; иначе собирает story PR по кнопке или открывает сохранённую раньше. **Rebuild story**, когда story сохранена, собирает её заново |
 | **Open code story** в Command palette (группа View) | По строке на каждый Epic со `story.md` и на каждый Ticket со story PR |
 | Toast «The Code story of Epic <epic> is ready» с **Open** | Открывает story Epic-а |
@@ -262,7 +262,8 @@ Toast появляется, когда worfy впервые видит `story.md
 
 - **Где читается код.** У закоммиченной story в Full mode — commit, который добавил story в main branch (`HEAD` папки
   Tickets, когда main branch origin-а не находится). В Silent mode — merge commit PR story или его head до merge; story,
-  в шапке которой ещё `PR -`, берёт PR из строки `PR:` Ticket-а. У story по кнопке — head её PR или head каждой главы.
+  в шапке которой ещё `PR -`, берёт PR из строки `PR:` Ticket-а. `<repo>` в этой строке — имя из Profile или имя
+  репозитория на GitHub (его `origin`), когда папка называется иначе. У story по кнопке — head её PR или head каждой главы.
 - Фрагмент ищется по своему коду в этом commit-е, ближайший к номерам строк story, и показывается с номерами строк этого
   commit-а.
 - Когда commit больше не содержит фрагмент в таком виде, вид показывает код самой story: «The code of the PR head: the
@@ -284,8 +285,10 @@ tickets, Summary, Check и Check yourself, если в story есть вопро
 - **Из чего собирается.** Для PR — его diff и текст, прочитанные через `gh`; файл его Ticket-а, когда строка `PR:`
   Ticket-а называет этот PR; вердикты review собственного GitHub-аккаунта Project-а (логина Pull requests, если Project
   аккаунта не называет), последние 20. Для Epic-а до его конца — его spec и по каждому Ticket-у по порядку story его
-  влитого PR с head этого PR; Ticket без PR или без story — неготовая глава, а `Start` заканчивается списком таких
-  Ticket-ов. Пустой diff отвергается: `PR #N changes nothing: its diff is empty.` Если GitHub-аккаунт из Profile не
+  влитого PR с head этого PR, прочитанные в репозитории, который называют строки `PR:` и `Repo:` Ticket-а; Ticket без PR
+  или без story или Ticket, чей PR — в репозитории, которого у Project-а на GitHub нет, — неготовая глава, а `Start`
+  заканчивается списком таких Ticket-ов. Пустой diff отвергается:
+  `PR #N changes nothing: its diff is empty.` Если GitHub-аккаунт из Profile не
   прочитался, сборка кончается как «Failed» с этой причиной ещё до запроса: тогда неизвестно, чьи комментарии считать
   вердиктами.
 - **Progress bar.** На Canvas — панель под кнопкой, поверх рамки и карточек; в Pull requests он встаёт на место кнопки.

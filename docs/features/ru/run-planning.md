@@ -1,6 +1,6 @@
 # Run planning
 
-> Перевод [английской версии](../run-planning.md), commit `ddb31032`.
+> Перевод [английской версии](../run-planning.md), commit `same-pr`.
 
 Как Autopilot перед каждой Wave Run-а решает, начать следующую Wave сейчас или ждать, и что он говорит человеку о
 Limits недели до старта Run-а. Сам Run описан на странице [Autopilot](autopilot.md). Если термины незнакомы, начните с
@@ -26,7 +26,8 @@ Wave в работе он никогда не останавливает и не
 Run берёт режим по умолчанию из Settings → Autopilot (**Default run mode**). Команда
 `/worfy:epic-wave`, набранная в чате, и **Start anyway** на рамке Epic-а всегда стартуют в этом режиме. Режим одного Run-а выбирают в окне **Start
 Autopilot**: его открывает кнопка **Autopilot** и canvas-инструмент `autopilot_start`, когда агент просит о Run-е. В окне —
-**Fastest**, **Budget-aware** и **Start window**, режим по умолчанию помечен «(default)» и выбран. Фокус — на
+**Fastest**, **Budget-aware** и **Start window**, режим по умолчанию помечен «(default)» и выбран (в окне на Linked
+machine — только когда прочитаны факты той Machine: [Autopilot](autopilot.md)). Фокус — на
 **Cancel**, поэтому Enter сам по себе ничего не запускает, а Esc — Cancel.
 
 Настройки и окно читаются заново перед каждой Wave. Изменение Settings во время Run-а меняет окно и budget его
@@ -162,6 +163,11 @@ duration: every Wave may start inside the window`.
 
 Рекомендация — только слова. Run в Budget-aware ведёт дневной budget, поэтому tooltip может сказать «Recommended:
 2 Waves now», а budget всё равно остановит Run на доле дня после первой Wave.
+
+В окне на Linked machine Run идёт на той Machine, поэтому в tooltip есть только строка 2 — по выборкам и числу недели,
+которые прислала та Machine. Число недели прочитано, когда кнопка появилась или когда у Run-а последний раз сменилось
+состояние: когда оно старше 30 минут или та Machine его не прислала, в строке совсем нет `Used now`. Режим, reserve и
+часы окна не присылаются, поэтому строк 1, 3 и 4 нет.
 
 Просьба `autopilot_start` несёт прогноз, по строке на режим, какой бы режим человек потом ни выбрал; окно показывает
 строку выбранного режима под режимами:
@@ -315,6 +321,7 @@ Codex, и считаются только прошлые Wave на Codex ([Autop
 | `test/unit/autopilot-limits-estimate.test.ts` | Оценку одной Wave. |
 | `test/unit/autopilot-run.test.ts` | Строку `forecast` на старте и `actual` в конце. |
 | `test/unit/canvas-actions.test.tsx` | Прогноз в tooltip кнопки и строки состояния окна. |
+| `test/unit/autopilot-linked-machine.test.tsx` | Tooltip кнопки в окне на Linked machine. |
 | `test/unit/settings-autopilot.test.tsx` | Settings → Autopilot. |
 | `test/contract/autopilot-limits.test.ts` | Ожидания budget и Start window, `window-too-short`, окно на 5 часов и его отсутствие, с часами, которые двигает test. |
 | `test/contract/autopilot-start-tool.test.ts` | Режим по умолчанию и строки прогноза в просьбе, и режим, который отвечает окно. |
