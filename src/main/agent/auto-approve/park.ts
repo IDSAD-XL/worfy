@@ -15,7 +15,7 @@
 // answer — an Interrupt, the Session's close, the Vendor withdrawing the request, the end of the turn or the
 // Subagent that asked. The end of a turn does not end the park of a Subagent in the background (worfy-polish ticket 408).
 import type { PermissionOption, PermissionOptionKind } from '../../../shared/agent/events'
-import type { PermissionAsker } from '../../vendors/session'
+import { NOT_STARTED, type PermissionAsker } from '../../vendors/session'
 
 /** How long a parked request waits for the owner (Q3). */
 export const PARK_LIMIT_MS = 60 * 60 * 1000
@@ -57,6 +57,8 @@ export interface ParkRequest {
   agent?: string | null
   /** The request asks the person to decide, not to permit (PermissionAsk.choice): Auto-approval All leaves it waiting. */
   choice?: boolean
+  /** The call runs already and asks in the middle of it (`begun` of the event). */
+  begun?: true
   /** The Vendor's own withdrawal of the request. */
   signal: AbortSignal
   /**
@@ -66,8 +68,11 @@ export interface ParkRequest {
   waits?: (() => boolean) | undefined
 }
 
-/** How a park ended: the owner picked an option, or it ended without an answer (the limit, a stop, a cancel). */
-export type ParkEnd = { outcome: 'answered'; option: string; kind: PermissionOptionKind } | { outcome: 'expired' } | { outcome: 'stopped' }
+/**
+ * How a park ended: the owner picked an option, or it ended without an answer (the limit, a stop, a cancel). `not-started`:
+ * the owner allowed it, and worfy could not let the call start (NOT_STARTED of the gate).
+ */
+export type ParkEnd = { outcome: 'not-started' } | { outcome: 'answered'; option: string; kind: PermissionOptionKind } | { outcome: 'expired' } | { outcome: 'stopped' }
 
 export type Parker = (request: ParkRequest) => Promise<ParkEnd>
 
@@ -101,6 +106,7 @@ export function createParker(asker: PermissionAsker, { limitMs = PARK_LIMIT_MS, 
         parked: { rule: request.rule, targets: [...request.targets] },
         agent: request.agent ?? null,
         ...(request.choice === true ? { choice: true } : {}),
+        ...(request.begun === undefined ? {} : { begun: request.begun }),
         signal: wait.signal,
       })
       // The gate opened it synchronously: a run that began to stop since the policy decided takes it off now.
@@ -109,6 +115,7 @@ export function createParker(asker: PermissionAsker, { limitMs = PARK_LIMIT_MS, 
         wait.abort()
       }
       const picked = await asked
+      if (picked === NOT_STARTED) return { outcome: 'not-started' }
       const option = picked === null ? undefined : options.find((each) => each.id === picked)
       if (option !== undefined) return { outcome: 'answered', option: option.id, kind: option.kind }
       return stopped ? { outcome: 'stopped' } : { outcome: 'expired' }

@@ -172,7 +172,7 @@ import { mergeSettings } from './session/models'
 import { EXIT_WAIT_MS, exitOf, HALT_TURN_MS, hasExited, KILL_EXIT_MS, stopWaiting, waitForExit, within } from './session/process'
 import { defaultQuietWatch, NO_OUTSIDE_SIGNS, sleptBetween, type OutsideSigns, type QuietWatch } from './session/quiet-signs'
 import { pushSettings, STDERR_KEEP, type MaskedOutgoing, type Run, type SendOptions } from './session/run'
-import type { EventSink, SessionApprovesAll, SessionControls, SessionHabits, SessionInfo } from './session/types'
+import type { EventSink, SessionApprovesAll, SessionBeforeYes, SessionControls, SessionHabits, SessionInfo } from './session/types'
 import { ATTENDED, launchSettings, settingsChangeRefusal, type SessionLaunch } from './session-settings'
 
 // What the importers of this module read from it lives in src/main/agent/session/; it stays importable from here.
@@ -368,6 +368,7 @@ export class Session {
     (pending) => this.permissionsChanged(pending),
     (agent) => this.worksBeside(agent),
     () => this.allApproved(),
+    (toolUseId, over) => this.beforeYes?.(toolUseId, over) ?? null,
   )
   /** The requests that were open when the running turn began: none of them is one the turn waits for. */
   private openBefore: ReadonlySet<string> = new Set()
@@ -433,6 +434,8 @@ export class Session {
     private readonly vendor: VendorId = 'claude',
     /** Whether Auto-approval of the Project a folder is in is All (worfy-polish ticket 497); null: never. */
     private readonly approvesAll: SessionApprovesAll | null = null,
+    /** What must be done before the agent gets a person's "yes" (worfy-polish ticket 504); null: nothing. */
+    private readonly beforeYes: SessionBeforeYes | null = null,
   ) {
     this.quietWatch = { ...defaultQuietWatch(), ...quiet }
     this.guardLog = guardLogFolder === null ? null : guardLogFile(guardLogFolder)
@@ -976,6 +979,11 @@ export class Session {
    */
   releaseParked(): void {
     this.permissions.releaseParked()
+  }
+
+  /** Cancels each "yes" its agent has not got yet: worfy stops its agents to quit (worfy-polish ticket 504). */
+  dropYes(): void {
+    this.permissions.dropYes()
   }
 
   /**

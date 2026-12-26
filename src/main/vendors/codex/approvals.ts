@@ -21,7 +21,7 @@ import { isDeepStrictEqual } from 'node:util'
 import type { PermissionOption } from '../../../shared/agent/events'
 import { visible } from '../../../shared/visible'
 import type { ApprovalRequest, Decision } from '../../agent/auto-approve/policy'
-import type { PermissionAsk } from '../session'
+import { NOT_STARTED, type PermissionAsk, type PermissionPick } from '../session'
 import type { ServerRequest } from './protocol/ts/ServerRequest'
 import type { McpServerElicitationRequestResponse } from './protocol/ts/v2/McpServerElicitationRequestResponse'
 import type { PermissionsRequestApprovalResponse } from './protocol/ts/v2/PermissionsRequestApprovalResponse'
@@ -111,6 +111,8 @@ const rememberKey = (...parts: readonly unknown[]): string => JSON.stringify(par
  * - a file change: the subject is the files, in the order the item lists them, one that moves as `<from> → <to>`; the
  *   input the changes. An answer for the Session remembers the files, where each one moves to (move_path) and the folder
  *   it asks writes under (grantRoot).
+ * A request for input, for network access, or one of several inside one command (`approvalId`) comes from a command that
+ * runs already: `begun` (worfy-polish ticket 504).
  * One whose command or files neither the request nor its item names (an item worfy never saw) is named by
  * its item's id, so no key the gate remembered answers it, and is offered no answer for the Session.
  */
@@ -124,10 +126,13 @@ export function approvalAsk(request: CodexApprovalRequest, item: ThreadItem | un
   if (request.method === 'item/commandExecution/requestApproval') {
     const command = text(request.params.command) ?? (item?.type === 'commandExecution' ? text(item.command) : null)
     const cwd = text(request.params.cwd) ?? (item?.type === 'commandExecution' ? text(item.cwd) : null)
-    const { kind, environmentId, networkApprovalContext: network } = request.params
+    const { kind, environmentId, approvalId, networkApprovalContext: network } = request.params
     const stdin = kind === 'writeStdin'
+    // An older Codex names no kind of a command; a kind worfy does not know is read the safe way.
+    const begun = ((kind as string | undefined) ?? 'command') !== 'command' || (network ?? null) !== null || (approvalId ?? null) !== null
     return {
       ...common,
+      ...(begun ? { begun } : {}),
       subject: command ?? `a command (item ${request.params.itemId})`,
       ...(command === null ? {} : { remember: rememberKey(kind ?? 'command', command, cwd, environmentId, network?.host, network?.protocol) }),
       options: options(command !== null),
@@ -281,8 +286,10 @@ export function parkedCard(ask: Omit<PermissionAsk, 'signal'>, grantRoot: string
 }
 
 /** The decision for the option picked: null (the request was cancelled) is `cancel`; an id Codex does not offer, `decline`. */
-export function decisionOf(picked: string | null): CodexDecision {
+export function decisionOf(picked: PermissionPick): CodexDecision {
   if (picked === null) return 'cancel'
+  // Codex takes no words with a decision; the turn goes on, and the person has the notice of the gate.
+  if (picked === NOT_STARTED) return 'decline'
   return (CODEX_DECISIONS as readonly string[]).includes(picked) ? (picked as CodexDecision) : 'decline'
 }
 

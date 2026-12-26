@@ -22,10 +22,14 @@
 //    Subagent never sends there — from the Subagent's own transcript (worfy-continuity ticket 07: unknownSideEffects
 //    of ticket 16 over `<session>/subagents/agent-<id>.jsonl` and the folders of its workflow scripts' runs, read again
 //    every SUBAGENT_LOOK_MS; only the files written since the app started, so a Subagent an earlier process left cut
-//    off holds nothing, and not those of agents whose workflow run says they ended). Every window shows «Quitting
+//    off holds nothing, and not those of agents whose workflow run says they ended). A call that waits for a person's
+//    permission has not started and holds nothing either, the Session's own or a Subagent's (WaitingCalls, worfy-polish
+//    ticket 504): the window would stand over the very card that asks. Answered with a "yes" meanwhile, it is waited for
+//    like the others; the call of the Subagent it was made in holds the quit all along. Every window shows «Quitting
 //    worfy» meanwhile: the calls, the time left and Quit now, which ends the wait at once. Without such a call the
 //    quit goes on at once, with no window.
-// 3. The halt: each stopped Run that still waited for its background tasks journals them as killed — before its
+// 3. The halt: no "yes" reaches an agent any more (SessionRegistry.refuseYes), so no call starts only to be cut off;
+//    each stopped Run that still waited for its background tasks journals them as killed — before its
 //    Session closes, which it would read as given back (Autopilot.recordKilled) — the record of live Sessions stops
 //    (live-sessions.ts keeps what was under way for the start after), every Session's turn is interrupted (its end waited for QUIT_HALT_TURN_MS at most in the app) and the Session
 //    closed, and its processes are waited for: EXIT_WAIT_MS, then SIGKILL and KILL_EXIT_MS more
@@ -46,6 +50,7 @@ import { unknownSideEffects } from '../shared/agent/unknown-side-effects'
 import type { SuspendCause } from '../shared/autopilot/journal'
 import { QUIT_GRACE_CALLS_MAX, type QuitGraceView, type QuitQuestion } from '../shared/ipc/quit-grace'
 import type { SessionInfo } from './agent/session/types'
+import { WaitingCalls } from './agent/waiting-calls'
 import { modifiedAtOf, readLinesOf, subagentsBeside, type HeldTicketsDeps } from './autopilot/held-tickets'
 import { ClaudeHomeRegistry } from './claude-home/registry'
 import { endedInWorkflow } from './claude-home/subagents'
@@ -89,10 +94,13 @@ export interface OpenCall {
  * The calls of every Session's current turn, followed from the registry's events (SessionRegistry.observe), and
  * which of them may act outside the machine and have no result yet. A turn's calls go at its end (`result`), at
  * the next turn's `prompt`, when the Session closes and when its process is gone (state `error`: no result comes
- * any more); a Session renamed takes its calls along.
+ * any more); a Session renamed takes its calls along. A call that waits for a person's permission is not open: it has not
+ * started (worfy-polish ticket 504).
  */
 export class OpenCalls {
   private readonly turns = new Map<string, AgentEvent[]>()
+  /** The calls of each Session, and of its Subagents, that wait for a person: they outlive a turn, as a Subagent does. */
+  private readonly waiting = new Map<string, WaitingCalls>()
   private readonly listeners = new Set<() => void>()
 
   /** Every event of every Session: the sink SessionRegistry.observe takes. */
@@ -106,18 +114,32 @@ export class OpenCalls {
         break
       }
       case 'renamed': {
+        const waiting = this.waiting.get(event.from)
+        if (waiting !== undefined) {
+          this.waiting.delete(event.from)
+          this.waiting.set(sessionId, waiting)
+        }
         const turn = this.turns.get(event.from)
         if (turn === undefined) return
         this.turns.delete(event.from)
         this.turns.set(sessionId, turn)
         return
       }
+      case 'permission_request':
+      case 'permission_resolved': {
+        const waiting = this.waiting.get(sessionId) ?? new WaitingCalls()
+        this.waiting.set(sessionId, waiting)
+        if (!waiting.take(event)) return
+        break
+      }
       case 'prompt':
       case 'result':
         if (!this.turns.delete(sessionId)) return
         break
       case 'state':
-        if ((event.state !== 'closed' && event.state !== 'error') || !this.turns.delete(sessionId)) return
+        if (event.state !== 'closed' && event.state !== 'error') return
+        this.waiting.delete(sessionId)
+        if (!this.turns.delete(sessionId)) return
         break
       default:
         return
@@ -131,11 +153,14 @@ export class OpenCalls {
     }
   }
 
-  /** The calls without a result now, Session by Session, each in the order it was made. */
+  /** Whether the call `toolUseId` of the Session, or of a Subagent of it, waits for a person's permission: it has not started. */
+  readonly waits = (sessionId: string, toolUseId: string): boolean => this.waiting.get(sessionId)?.has(toolUseId) === true
+
+  /** The calls that started and have no result now, Session by Session, each in the order it was made. */
   open(): OpenCall[] {
     return [...this.turns].flatMap(([sessionId, events]) =>
       externalActions(events)
-        .filter((action) => !action.done)
+        .filter((action) => !action.done && !this.waits(sessionId, action.toolUseId))
         .map((action) => ({ sessionId, toolUseId: action.toolUseId, description: action.description })),
     )
   }
@@ -207,7 +232,7 @@ export interface QuitSteps {
 
 export interface QuitGraceDeps extends QuitSteps {
   /** The calls of the Sessions (OpenCalls). */
-  calls: Pick<OpenCalls, 'open' | 'observe'>
+  calls: Pick<OpenCalls, 'open' | 'observe'> & Partial<Pick<OpenCalls, 'waits'>>
   /** The calls of their Subagents without a result (subagentOpenCalls); none unless given. */
   subagentCalls?(): Promise<OpenCall[]>
   /** Writes every Canvas now and answers those it could not, whose last changes a quit loses; none unless given. */
@@ -421,6 +446,12 @@ export class QuitGrace {
     }
   }
 
+  /** The calls the grace waits for now: the Sessions' own, and those of `subagents` that do not wait for a person. */
+  private running(subagents: readonly OpenCall[]): OpenCall[] {
+    const { calls } = this.deps
+    return [...calls.open(), ...subagents.filter((call) => calls.waits?.(call.sessionId, call.toolUseId) !== true)]
+  }
+
   /**
    * Step 2: waits while calls without a result are left — the Sessions' own and their Subagents', the latter read again
    * every SUBAGENT_LOOK_MS — graceMs at most or until Quit now; the window meanwhile.
@@ -429,7 +460,7 @@ export class QuitGrace {
     // Without a reader of the Subagents nothing is awaited: Quit now right after the quit still finds the wait.
     let subagents = this.deps.subagentCalls === undefined ? [] : await this.subagentCalls()
     // A shutdown or Quit now that came during the read ends the grace before its wait began.
-    if (this.shutdownNow || this.quitAsked || (this.deps.calls.open().length === 0 && subagents.length === 0)) return
+    if (this.shutdownNow || this.quitAsked || this.running(subagents).length === 0) return
     await new Promise<void>((done) => {
       const until = this.clock.now() + (this.deps.graceMs ?? GRACE_MS)
       let unobserve: () => void = () => undefined
@@ -455,7 +486,7 @@ export class QuitGrace {
       }
       const look = (): void => {
         if (this.endWait !== finish) return
-        const calls = [...this.deps.calls.open(), ...subagents]
+        const calls = this.running(subagents)
         if (calls.length === 0) return finish()
         this.setView({
           stage: 'waiting',
@@ -484,7 +515,7 @@ export class QuitGrace {
 
 /** The parts of the app the steps act on; each may be missing — a quit before it was made acts on nothing of it. */
 export interface QuitParts {
-  registry?: { depart(): void; haltAll(haltTurnMs?: number): Promise<void> } | null | undefined
+  registry?: { depart(): void; refuseYes?(): void; haltAll(haltTurnMs?: number): Promise<void> } | null | undefined
   /** The record of live Sessions (live-sessions.ts): stopped before the halt, so that it keeps what was under way. */
   live?: { stop(): void; settled(): Promise<void> } | null | undefined
   autopilot?: { suspendAll(): void; recordKilled(): Promise<void>; recordQuit(cause: SuspendCause): Promise<void> } | null | undefined
@@ -505,6 +536,8 @@ export function quitSteps(parts: () => QuitParts): QuitSteps {
     },
     halt: async () => {
       const { registry, live, autopilot, haltTurnMs } = parts()
+      // First, and at once after the grace: a "yes" given later would start a command only to be cut off (worfy-polish ticket 504).
+      registry?.refuseYes?.()
       // Before any Session closes: a stopped Run would read its Session's close as given back, not killed. A failure
       // here does not keep the Sessions from being halted.
       try {

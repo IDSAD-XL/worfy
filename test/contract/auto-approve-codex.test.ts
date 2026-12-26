@@ -24,7 +24,7 @@ import { hasExited } from '../../src/main/agent/session/process'
 import type { CodexRuntime } from '../../src/main/vendors/codex/binary'
 import { codexScript, UNATTENDED_DECLINED_MESSAGE } from '../../src/main/vendors/codex/approvals'
 import { CODEX_COMPACT_PROMPT, codexSessions } from '../../src/main/vendors/codex/session'
-import type { ApprovalDecided, ApprovalWhere, PermissionAsk, PermissionAsker, RefusalDetails, SessionApproval, SessionHandle } from '../../src/main/vendors/session'
+import { NOT_STARTED, NOT_STARTED_MESSAGE, type ApprovalDecided, type ApprovalWhere, type PermissionAsk, type PermissionAsker, type PermissionPick, type RefusalDetails, type SessionApproval, type SessionHandle } from '../../src/main/vendors/session'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import { DEFAULT_SETTINGS } from '../../src/shared/agent/settings'
 import type { AutoApprovalMode } from '../../src/shared/settings/app-settings'
@@ -243,7 +243,7 @@ interface RunOptions {
   /** The approvals of the turn; approvals() by default. */
   steps?: Step[]
   /** The owner's answer to a request on the Session's gate; without it the gate rejects, as an unattended Session's did. */
-  pick?: (ask: PermissionAsk) => Promise<string | null>
+  pick?: (ask: PermissionAsk) => Promise<PermissionPick>
   /** Whether a parked request may wait for the owner (SessionApproval.parks); absent: the policy has no such check. */
   parks?: () => boolean
   /** Lines the fake writes to worfy when the test calls inject() (PRELOAD). */
@@ -468,6 +468,8 @@ describe('Auto-approval of an unattended Codex Session (worfy-auto-approve ticke
     expect(on.asked).toHaveLength(9)
     expect(on.asked.map((ask) => ask.parked)).toEqual(parks.map((each) => ({ rule: each.rule, targets: each.targets })))
     expect(on.decided.filter((each) => each.outcome === 'park-answered').every((each) => each.answer === 'deny')).toBe(true)
+    // Input and network access are asked for by a command that runs already (worfy-polish ticket 504).
+    expect(on.asked.map((ask) => ask.begun)).toEqual(parks.map((each) => (each.tool === 'writeStdin' || each.tool === 'networkAccess' ? true : undefined)))
     // A file change with a grantRoot is offered no Accept: it would let Codex write under the root until the Session ends.
     const ids = (n: number): string[] | undefined => on.asked[n]?.options.map((option) => option.id)
     expect(ids(0)).toEqual(['accept', 'decline', 'cancel'])
@@ -564,6 +566,16 @@ describe('Auto-approval of an unattended Codex Session (worfy-auto-approve ticke
       expect(on.asked[0]?.options.map((option) => option.id)).toEqual(['accept', 'decline', 'cancel'])
       expect(on.asked[0]?.parked).toEqual({ rule: on.decided[0]?.rule, targets: on.decided[0]?.targets })
       expect(on.asked[0]?.toolName).toBe('commandExecution')
+    })
+
+    it('the owner accepts and worfy cannot let the call start: declined, told as answered with the reason, not as unanswered (worfy-polish ticket 504)', async () => {
+      const on = await codexRun({ mode: 'on', steps: outsideStep(), pick: () => Promise.resolve(NOT_STARTED) })
+      expect(on.answers()).toEqual(['decline'])
+      expect(on.decided.map((each) => [each.outcome, each.answer])).toEqual([
+        ['park', undefined],
+        ['park-answered', 'allow'],
+      ])
+      expect(on.decided[1]?.reason).toBe(NOT_STARTED_MESSAGE)
     })
 
     it('the owner picks "Decline and stop the turn": Codex is told cancel', async () => {

@@ -210,9 +210,12 @@ let appRegistry: SessionRegistry | null = null
 let appSessionStates: SessionStatesJournal | null = null
 let appLiveSessions: LiveSessions | null = null
 
-/** The watcher that writes live-sessions.json of `registry`, over the Projects' data folders. */
+/**
+ * The watcher that writes live-sessions.json of `registry`, over the Projects' data folders. The Sessions' agents get a
+ * person's "yes" only once it says so (LiveSessions.beforeYes, worfy-polish ticket 504).
+ */
 export function liveSessionsOf(registry: SessionRegistry, dirOf: (projectId: string) => string): LiveSessions {
-  return new LiveSessions({
+  const live = new LiveSessions({
     observe: (sink) => registry.observe(sink),
     observeInput: (listener) => registry.observeInput(listener),
     session: (sessionId) => {
@@ -224,6 +227,8 @@ export function liveSessionsOf(registry: SessionRegistry, dirOf: (projectId: str
     },
     dirOf,
   })
+  registry.holdYes((toolUseId, over) => live.beforeYes(toolUseId, over))
+  return live
 }
 
 /**

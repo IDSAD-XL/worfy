@@ -31,6 +31,16 @@ it, and it stops when worfy quits. The quit first lets the Sessions' external ca
 `git push` or `gh pr merge`, for 60 seconds at most. Meanwhile every window shows **Quitting worfy** with those calls and
 **Quit now**, and a message sent to a Session waits in its queue. Then each turn is interrupted, and a process that does not
 exit within 7.5 seconds is killed. Restart now of an Update quits the same way; a shutdown of the system does not wait.
+A call that waits for your permission has not started, so the quit does not wait for it, a Subagent's or Codex's
+included. Allow it while the quit still waits for another one, and the quit waits for it too. Once the wait is over, an
+Allow starts nothing. The call that started a Subagent has begun itself: the quit waits for it also while
+the Subagent waits for a permission.
+
+**An Allow that worfy could not save.** Before the agent gets your Allow, worfy takes the call out of its record of the
+Session (`live-sessions.json`, below), so that a crash right after it cannot name a running command as one that never ran.
+When another program holds that file or the disk is full, worfy tries for ten seconds; Interrupt, Clear, Close and a quit end the
+wait at once. If it still fails, the command is not started and the turn goes on: a notice in the chat names the command and
+says why, and the agent reads that nothing was run and that it can ask again. Codex takes no words, so it gets a decline.
 
 **After a restart.** worfy records, as it works, which Sessions are in a turn or have queued messages (`live-sessions.json`
 in the Project's data folder). When worfy starts again after a quit, an Update, a shutdown or a crash, each such Session
@@ -60,7 +70,9 @@ restore leaves it to the next start. One that went on is not continued again for
 A Session does not go on by itself in these cases:
 
 - its cut-off turn, or one of its Interrupted Subagents, has a call that may have acted outside and has no result, such
-  as a `git push` or `gh pr merge`;
+  as a `git push` or `gh pr merge`. A call that still waited for your permission does not count: it never ran. Codex
+  keeps a command it was cut off in as still in progress: that is a call without a result, and in the chat it ends with
+  "Cut off before it had a result: it may or may not have run.";
 - it was cut off more than an hour before the start;
 - worfy already continued it twice within the hour;
 - its previous Claude Code process still runs under another program;
@@ -1003,7 +1015,7 @@ for a process also asks the system.
 | Copy on a code block; the icons, the check and "Copied" | `src/renderer/markdown/CodeBlock.tsx`, `src/renderer/markdown/copy-action.ts`, `src/renderer/markdown/markdown.css` (`.w-md__code`, `.w-icon-action`) |
 | Run on a command block, the Snippet terminal under it | `src/shared/terminal/snippet.ts` (which block, what runs), `src/renderer/markdown/CodeBlock.tsx`, `src/renderer/session/SnippetTerminal.tsx`, `src/renderer/session/snippet-terminals.ts`, `src/main/terminal/snippets.ts` |
 | Live Session Nodes, Orchestrator | `src/main/agent/node-sessions.ts`, `src/main/agent/orchestrator.ts` |
-| Continuation after a restart: the record, the rules, the message, the chip | `src/main/agent/live-sessions.ts`, `src/main/agent/continuity.ts`, `src/shared/agent/continue-plan.ts` (`restartText`), `src/renderer/canvas/nodes/SessionNode.tsx` |
+| Continuation after a restart: the record, the calls that wait for a permission, the rules, the message, the chip | `src/main/agent/live-sessions.ts`, `src/main/agent/waiting-calls.ts`, `src/main/agent/continuity.ts`, `src/shared/agent/continue-plan.ts` (`restartText`), `src/renderer/canvas/nodes/SessionNode.tsx` |
 | Mind map tools and the save signal of a Product Session | `src/shared/product/tools.ts`, `src/main/mcp/mind-map-server.ts`, `src/main/product/save-signal.ts` |
 | The share of accepted advice | `src/shared/product/share.ts`, `src/main/ipc/product.ts`, `src/renderer/session/ProductSessionPanel.tsx` |
 | Attachments, the copies of a draft's images | `src/main/agent/attachments.ts`, `src/main/agent/draft-images.ts`, `src/shared/agent/attachments.ts` |

@@ -114,7 +114,7 @@ import { productToolDecision, type ProductToolDecision, type ProductWriteAsker, 
 import type { ToolUseFacts } from '../../agent/session/types'
 import { bundledHarnessDir } from '../../harness/bundled'
 import { HARNESS_PLUGIN_NAME } from '../../harness/locate'
-import { EPIC_VARIABLE, guardVariables } from '../session'
+import { EPIC_VARIABLE, guardVariables, NOT_STARTED_MESSAGE } from '../session'
 import { sdkServerConfig, type ClaudeMcpServer } from './mcp'
 import { allowedMcpEntries, type McpAddresses } from './mcp-addresses'
 
@@ -686,6 +686,8 @@ export function productGuard(productFolder: string | null, cwd: string, platform
         return { allow: false, reason: productWriteDeniedMessage(target.path) }
       case 'cancelled':
         return { allow: false, reason: `The question about writing ${target.path} was cancelled: the user interrupted the turn, cleared the conversation or closed the Session.` }
+      case 'not-started':
+        return { allow: false, reason: NOT_STARTED_MESSAGE }
       case 'unattended':
         return { allow: false, reason: `${decision.reason} No one is at this Session to allow a write outside it, so it is refused.` }
     }

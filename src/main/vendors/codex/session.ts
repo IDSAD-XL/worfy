@@ -80,7 +80,7 @@ import { approvalMode, reportedOutcome } from '../../agent/auto-approve/mode'
 import { createParker, type ParkEnd } from '../../agent/auto-approve/park'
 import type { Decision } from '../../agent/auto-approve/policy'
 import { profileChangeAsker } from '../../agent/profile-change'
-import { EPIC_VARIABLE, guardVariables, type ApprovalDecided, type PermissionAsk, type SessionApproval, type SessionHandle, type SessionMessage, type SessionPart, type SessionStart } from '../session'
+import { EPIC_VARIABLE, guardVariables, NOT_STARTED_MESSAGE, type ApprovalDecided, type PermissionAsk, type SessionApproval, type SessionHandle, type SessionMessage, type SessionPart, type SessionStart } from '../session'
 import type { CodexAppServer } from './app-server'
 import {
   approvalAsk,
@@ -975,6 +975,7 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
             options: card.options,
             note: card.note,
             agent: ask.agent ?? null,
+            ...(ask.begun === undefined ? {} : { begun: ask.begun }),
             signal: pending.signal,
             waits: () => approval.parks?.() ?? true,
           }).catch((): ParkEnd => ({ outcome: 'expired' }))
@@ -984,7 +985,7 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
             return
           }
           this.answer(request.id, 'decline')
-          report({ ...line, outcome: 'park-expired' })
+          report(end.outcome === 'not-started' ? { ...line, outcome: 'park-answered', answer: 'allow', reason: NOT_STARTED_MESSAGE } : { ...line, outcome: 'park-expired' })
           return
         }
         const answered = mode !== 'shadow' && final.outcome === 'allow' ? 'accept' : 'decline'

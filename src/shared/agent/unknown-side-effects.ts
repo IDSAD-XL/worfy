@@ -7,6 +7,9 @@
 // the calls — no second copy of the classification here — and a call without its `tool_result` is in flight. A
 // script (`node <file>`) reads as local there and so stays unseen here too (spec, risk 9).
 //
+// A call that waited for a person's permission (`waitingCalls` of the record, worfy-polish ticket 504) had not started,
+// so it is none of them, whether the Session made it or a Subagent.
+//
 // Pure and read-only: it decides nothing (continue or not is tickets 05 and 06, the mark and the toast ticket 07)
 // and writes nothing. The caller reads the files: the Session's record in `live-sessions.json` (ticket 03), the
 // events of its own thread, and the lines of each Interrupted Subagent's own transcript.
@@ -66,16 +69,14 @@ export interface UnknownSideEffects {
 /** The external and unclassified calls without a result of the Session and of each of its Interrupted Subagents. */
 export function unknownSideEffects({ session, events, subagents, workflow }: UnknownSideEffectsInput): UnknownSideEffects {
   const found: SubagentSideEffects[] = []
+  const waiting = new Set(session.waitingCalls)
+  /** The calls externalActions reports that have no result: the ones retryDecision refuses as `in-flight`; not those that never started. */
+  const inFlight = (of: readonly AgentEvent[]): ExternalAction[] => externalActions(of).filter((action) => !action.done && !waiting.has(action.toolUseId))
   for (const subagent of subagents) {
     const calls = inFlight(subagentEvents(subagent.lines))
     if (calls.length > 0) found.push({ agentId: subagent.agentId, ticket: ticketOf(subagent, workflow), calls })
   }
   return { nodeId: session.nodeId, session: inFlight(events), subagents: found }
-}
-
-/** The calls externalActions reports that have no result: the ones retryDecision refuses as `in-flight`. */
-function inFlight(events: readonly AgentEvent[]): ExternalAction[] {
-  return externalActions(events).filter((action) => !action.done)
 }
 
 /**

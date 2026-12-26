@@ -328,10 +328,13 @@ const SAFE_WORD = /^[\w./#:@+?&=%~-]{1,80}$/
 /** Longest summary kept of an action. */
 const DESCRIPTION_MAX = 160
 
-/** The external and unclassified calls of a turn, given its events, in the order they were called. */
+/**
+ * The external and unclassified calls of a turn, given its events, in the order they were called. A call that was cut off
+ * (`cutOff` of its result) has no result: nobody knows what it did.
+ */
 export function externalActions(events: readonly AgentEvent[]): ExternalAction[] {
   const results = new Set<string>()
-  for (const event of events) if (event.type === 'tool_result') results.add(event.toolUseId)
+  for (const event of events) if (event.type === 'tool_result' && event.cutOff !== true) results.add(event.toolUseId)
   const actions: ExternalAction[] = []
   const seen = new Set<string>()
   for (const event of events) {
