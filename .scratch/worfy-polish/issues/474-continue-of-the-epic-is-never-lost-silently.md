@@ -26,7 +26,9 @@ Source: review 462 (раунды 2 и 3), 2026-12-25; пункты 1–6 пок�
 ## Готово, когда
 
 - [ ] Test на каждый пункт 1–7 через настоящую сборку приложения (`test/contract/app-orchestrators-pause.test.ts`), красный без исправления; пункты 1, 2, 5 на обоих Vendor-ах.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/app-orchestrators-pause.test.ts test/unit/agent-queue.test.ts --repeats 9` exit 0; 21 of the 25 new tests red on the base · mac - · 6e3cc19bf1ae74cfa399848047aec965d5d724d7
 - [ ] Прежние test-ы Continuity, Update и Limits зелёные; ни в одном из случаев «continue» не уходит дважды и Epic не стоит без слова в чате.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs <218 test files around the touched modules>` exit 0, 34 mutants red, `node scripts/check-feature-docs.mjs` exit 0 · mac - · 6e3cc19bf1ae74cfa399848047aec965d5d724d7
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
