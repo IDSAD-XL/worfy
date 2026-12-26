@@ -13,11 +13,11 @@ Kind: pr · Epic: worfy-polish · Ticket: 481 · PR: - · Language: ru
 Code: `src/main/agent/queue.ts:66-67` · key lines: 67
 
 ```ts
-/** The mark of an Interrupt for a queue put together of `queues`: kept when one held any of them. */
-export const interruptIn = (queues: readonly Pick<QueueSnapshot, 'interrupted'>[]): Pick<QueueSnapshot, 'interrupted'> => (queues.some((queue) => queue.interrupted === true) ? { interrupted: true } : {})
+/** The mark of an Interrupt for a queue put together of `queues`: kept when one held any of them that brings messages. */
+export const interruptIn = (queues: readonly (Pick<QueueSnapshot, 'interrupted'> & { items: readonly unknown[] })[]): Pick<QueueSnapshot, 'interrupted'> => (queues.some((queue) => queue.interrupted === true && queue.items.length > 0) ? { interrupted: true } : {})
 ```
 
-- Что делает: даёт отметку Interrupt, если она была хотя бы у одной из очередей; иначе не добавляет ничего.
+- Что делает: даёт отметку Interrupt, если она была хотя бы у одной из очередей, в которой есть сообщения; иначе не добавляет ничего.
 - Почему здесь: ticket просит одну общую функцию вместо четырёх правил. Тип очереди и её отметки описаны в этом же файле.
 - Без него: каждое место складывает по-своему, и новое место снова забудет отметку.
 - Требование: [Что происходит и что делаем](../issues/481-a-joined-queue-keeps-why-it-waits.md#что-происходит-и-что-делаем)

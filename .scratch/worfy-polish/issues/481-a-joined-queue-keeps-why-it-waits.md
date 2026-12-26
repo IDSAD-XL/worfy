@@ -19,6 +19,7 @@ Source: остатки review ticket-ов 474, 478 и 480, перечитаны 
 
 - [ ] Test на каждый пункт, красный без исправления (пункт 3 — красный на названном mutant-е).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on the 6 changed test files exit 0; 15 of the new tests were red on the base (points 1, 2, 4), point 3 red on the named mutant; 15 mutants red · mac - · f3601d9d52ccca799d48c8e407d73f195efd62a7
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` on the 7 test files of the joined queue exit 0; the test of the review finding was red first · mac - · 4a1484a37f59cfc77cf41793da8275817c161548
 - [ ] Прежние test-ы очередей, перезапуска и Orchestrator-а зелёные; `docs/features/updates.md` и `docs/features/sessions.md` говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` on 165 test files of the touched modules and their callers exit 0, `node scripts/check-feature-docs.mjs` exit 0 · mac - · f3601d9d52ccca799d48c8e407d73f195efd62a7
 - [ ] CI PR-а зелёный.
@@ -36,7 +37,7 @@ Masking (`src/main/agent/session/masking.ts`, `src/shared/masking/`, `src/main/m
 
 Подтвердились все четыре пункта.
 
-1. **Сложенная очередь помнит Interrupt.** Правило одно: `interruptIn` (`src/main/agent/queue.ts:67`) — отметка остаётся, если она была хотя бы у одной из очередей.
+1. **Сложенная очередь помнит Interrupt.** Правило одно: `interruptIn` (`src/main/agent/queue.ts:67`) — отметка остаётся, если она была хотя бы у одной из очередей, в которой есть сообщения.
    Его берут `heldQueue` (записи живых Session-ов), `joined` в `node-sessions.ts` и Orchestrator: `keep`, `giveKept`, `relaunch`. `runQueuesApart` и `withWaiting` складывают через `heldQueue`.
    Очередь, которую отложил Start now (`SetAside`), теперь несёт отметку сама, и её запись в `live-sessions.json` тоже.
 2. **Чат больше не говорит две вещи сразу.** Цепочка достижима: человек придержал Epic, worfy перезапустилась, Project на паузе, человек написал и его ход идёт, Update не удался и отпустил новую Wave, человек поставил второе сообщение.
@@ -54,6 +55,8 @@ Masking (`src/main/agent/session/masking.ts`, `src/shared/masking/`, `src/main/m
 - `MessageQueue.adopt` складывает по своему правилу: отметка принятой очереди считается, только если та удержана. Не менялось.
 
 Вне списка файлов: `queue.ts` и `node-sessions.ts` (общая функция), `src/main/workflow/profile.ts` и `src/main/first-run/checks.ts` (причина и совет), `docs/features/vendors.md` и `storage-and-diagnostics.md` (строка GitHub access краснеет и при непрочитанном Profile, а страницы об этом молчали).
+
+**После review:** пустая очередь свою отметку больше не передаёт. Перезапуск убирал из прерванной очереди слово Update-а, и «Held after Interrupt» вставал над сообщением, которое никто не прерывал. Test был красным до исправления.
 
 Проверено:
 
