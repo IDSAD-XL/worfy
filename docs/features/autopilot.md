@@ -14,7 +14,7 @@ pass over an Epic, or over a queue of Epics one after another, is a **run**. New
 The frame of an Epic on the Canvas has an **Autopilot** button. The button is hidden only when every Ticket of the Epic is
 done and the Epic has no run going on, no status line of a past run, no stop on its way and no "running on <Machine>"
 refusal. So after a finished run it stays, inactive, until the app restarts or the Project runs another Epic. A frame
-without the button still has the "⋯" menu, with **Run history** only, when the Epic has past runs. The button is active
+without the button still has the "⋯" menu, with **Run history** when the Epic has past runs and **Code story** when it has one. The button is active
 when "Run wave" could run now and the Project's "Run wave" template names the Wave's Tickets with `{tickets}`. Its tooltip
 says what it does, that the display stays on until the run ends, the Run mode the button starts in (the default of
 Settings → Autopilot), and the Epic forecast of what is left of the Epic. [Run planning](run-planning.md) gives these
@@ -493,6 +493,8 @@ it cannot read.
 | `gate-queue` | The run sent "Process gate queue". |
 | `gate-queue-finished` | The turn of "Process gate queue" ended. `run-stopped` follows. |
 | `run-stopped` | The run ended, with its reason. `tickets` for `blocked-tickets` and `waits-owner`, and for `user-force-stop` and `session-error` after the first Wave; for a run that went on after a restart and ended before it sent a Wave, the Tickets of its cut-off Wave, with any other reason too. `lastText` for a stop for want of a Wave. `actual` once a Wave has finished, on a Force stop and a quit too: the growth of the 7-day share over the run's Waves (`share`; in a run on Codex, of the longest Codex window), the Waves finished (`waves`) and how many of them counted (`counted`; a Wave with a stale number or a week reset inside does not). `cutAt` when the app was killed after a person had stopped the run: the start of the app writes the line then, and Run history ends the run at `cutAt`, its last line before the crash. |
+| `run-suspended`, `run-continued`, `continue-refused` | The app's restart cut the run off, the run goes on after it, or going on was refused: see [the journal as the checkpoint](autopilot-faults.md#the-journal-as-the-runs-checkpoint). |
+| `unknown-side-effects`, `side-effects-checked` | A Ticket has calls whose effect is not known, or a person checked them: see [Unknown side effects](autopilot-faults.md#unknown-side-effects). |
 | `orchestrator-returned` | The Orchestrator is a person's Session again, after a stop that had to wait, or after a Force stop. A stop for a reason of the run itself, not Stop or Force stop, gives it back at once, without a restart: `tasks` then lists the background tasks that go on in the person's Session. |
 | `tasks-killed` | Tasks the run waited for ended with the process, on a quit or a Force stop. With the reason `start-now`: the tasks of the Orchestrator that Start now stopped. |
 

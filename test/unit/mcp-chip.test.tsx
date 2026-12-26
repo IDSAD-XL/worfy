@@ -949,6 +949,23 @@ describe('the rows of Integrations', () => {
     expect(main.calls.find((call) => call.channel === 'agent.mcpAction')?.input).toEqual({ sessionId: 's', name: 'linear', action: 'restart', actionId: expect.any(String) })
   })
 
+  // The one heading said «Allowed in this Project, but Claude Code did not start them» of the Integration too (worfy-polish ticket 441).
+  it('beside a server of the list that did not start, each row has its own reason under its name, and the heading claims none', () => {
+    const joined = 'Enabled in this Project after this Session started.'
+    const generic = 'Allowed in this Project, but Claude Code did not start it in this Session.'
+    const unstarted = (name: string, overrides: Partial<McpServerRow>) => row(name, { status: 'not-started', tools: null, actions: ['restart'], ...overrides })
+    const late = unstarted('linear', { source: 'integration', label: 'Linear', integrationId: 'int-linear-1', error: joined })
+    const listed = unstarted('claude.ai Example Board', { source: 'claudeai', error: generic })
+    render(<McpChip sessionId="s" projectId="alpha-0000000a" rows={[row('example-notes'), listed, late]} autopilot={false} />)
+    const group = within(open()).getByTestId('mcp-not-started')
+    expect(within(group).getAllByRole('heading').map((each) => each.textContent)).toEqual(['Not started in this Session.'])
+    const reason = (name: string) => within(rowOf(group, name)).queryByTestId('mcp-row-error')?.textContent ?? null
+    expect(reason('linear')).toBe(joined)
+    expect(reason('claude.ai Example Board')).toBe(generic)
+    // One Restart helps both: it stays in the heading, and the rows have none.
+    expect(buttonsOf(group)).toEqual(['Restart Session'])
+  })
+
   it('an Integration’s server that replaces a server of the user’s config says so under its row', () => {
     const noted = row('jira-client-a', { source: 'integration', label: 'Jira — client A', integrationId: 'int-jira-a1', note: 'Replaces the server jira-client-a of your config.toml in this Session.' })
     render(<McpChip sessionId="s" projectId="p" rows={[noted]} autopilot={false} />)

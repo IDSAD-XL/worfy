@@ -574,7 +574,7 @@ describe('the Project\'s instructions', () => {
 
 describe('after the run', () => {
   const remove = (line: ScheduledRun, live: readonly string[] = []): Promise<ScheduledRun> =>
-    removeKeptWorktree({ store, project: () => ({ name: 'shop', root: project }), worktrees: worktrees(), sessionLiveIn: (path) => live.includes(path) }, SCHEDULE_ID, line.id)
+    removeKeptWorktree({ store, project: () => ({ name: 'shop', root: project }), worktrees: worktrees(), sessionLiveIn: (path) => live.includes(path), messageWaits: () => false }, SCHEDULE_ID, line.id)
 
   it('both clean: the worktrees go with their branches, and the run\'s folder with them', async () => {
     const line = await ran()
@@ -702,7 +702,7 @@ describe('after the run', () => {
 
 describe('the spelling of the worktrees', () => {
   const remove = (line: ScheduledRun): Promise<ScheduledRun> =>
-    removeKeptWorktree({ store, project: () => ({ name: 'shop', root: project }), worktrees: worktrees(), sessionLiveIn: () => false }, SCHEDULE_ID, line.id)
+    removeKeptWorktree({ store, project: () => ({ name: 'shop', root: project }), worktrees: worktrees(), sessionLiveIn: () => false, messageWaits: () => false }, SCHEDULE_ID, line.id)
   /** The checkout of the last repository fails: the worktrees of those before it are taken back. */
   const breakLast = (place: string, root: string): void => {
     commit(join(scratch, `origin-${place.replaceAll('/', '-')}`), '.gitattributes', 'a.txt filter=broken\n')
@@ -778,7 +778,7 @@ describe('the spelling of the worktrees', () => {
 
 describe('the empty folders between the run\'s folder and its worktrees', () => {
   const remove = (line: ScheduledRun): Promise<ScheduledRun> =>
-    removeKeptWorktree({ store, project: () => ({ name: 'shop', root: project }), worktrees: worktrees(), sessionLiveIn: () => false }, SCHEDULE_ID, line.id)
+    removeKeptWorktree({ store, project: () => ({ name: 'shop', root: project }), worktrees: worktrees(), sessionLiveIn: () => false, messageWaits: () => false }, SCHEDULE_ID, line.id)
 
   it('one behind a link is never removed: neither after the run nor by Remove worktree', async () => {
     const core = repository('libs/ui/core', 'main')
@@ -840,7 +840,7 @@ describe('a restart in the middle of the run', () => {
     const { line: last } = await runs().afterRestart(SCHEDULE_ID, { ...line, closing: { at: PLANNED, outcome: { kind: 'done' } } }, null)
     expect(last).toMatchObject({ worktree: runFolder(), branch: NAMED })
     expect(last.repositories?.map(({ worktree }) => worktree)).toEqual([join(runFolder(), 'api'), null])
-    const removed = await removeKeptWorktree({ store, project: () => ({ name: 'shop', root: project }), worktrees: worktrees(), sessionLiveIn: () => false }, SCHEDULE_ID, last.id)
+    const removed = await removeKeptWorktree({ store, project: () => ({ name: 'shop', root: project }), worktrees: worktrees(), sessionLiveIn: () => false, messageWaits: () => false }, SCHEDULE_ID, last.id)
     expect(removed).toMatchObject({ worktree: null, branch: null })
     nothingLeft(api, web)
   })

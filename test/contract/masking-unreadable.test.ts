@@ -812,7 +812,7 @@ const ATTACHMENTS = [
 /** An event of every type, with every field its schema has: a type or a field added later fails here until it is in. */
 const SAMPLES: { [T in AgentEvent['type']]: Extract<AgentEvent, { type: T }> } = {
   prompt: { type: 'prompt', at: 1, text: OWN.words, attachments: ATTACHMENTS, own: true, update: '0.8.0' },
-  queue: { type: 'queue', at: 1, items: [{ id: 'q1', text: OWN.words, run: 'r1' }], paused: true },
+  queue: { type: 'queue', at: 1, items: [{ id: 'q1', text: OWN.words, run: 'r1' }], paused: true, interrupted: true },
   settings: { type: 'settings', at: 1, settings: { model: 'claude-opus-5-6', effort: 'high', permissionMode: 'plan' } },
   context: {
     type: 'context',
@@ -927,6 +927,7 @@ const SAMPLES: { [T in AgentEvent['type']]: Extract<AgentEvent, { type: T }> } =
     usage: { inputTokens: 1, outputTokens: 1, cacheCreationInputTokens: 1, cacheReadInputTokens: 1 },
     terminalReason: OWN.words,
     interrupted: false,
+    beforeAgent: true,
   },
   state: { type: 'state', at: 1, state: 'busy', error: OWN.words },
   unknown: { type: 'unknown', at: 1, sdkType: 'rate_limit_event' },

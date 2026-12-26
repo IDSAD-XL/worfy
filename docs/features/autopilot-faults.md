@@ -106,7 +106,7 @@ Session's queue (the first case below).
   continuation does not go.
 
 **Force stop** is in the "⋯" menu right of the button while this Epic's run goes on, also while a graceful Stop goes on. The
-other item of that menu is **Run history**. Force stop does not wait. It
+menu also has **Run history** and, when the Epic has one, **Code story**. Force stop does not wait. It
 interrupts the turn (up to 15 seconds), closes the Claude Code process and with it every background task, cancels any wait,
 and gives the Orchestrator back to the person. Worktrees and branches stay. A message a person queued stays, held, in the
 new Session's queue. The run's own messages leave it, also one the halt put back.

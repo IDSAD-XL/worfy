@@ -80,7 +80,7 @@ waits for it as described under "While the Orchestrator is busy" ([Autopilot, St
 - a Product Session: its canvas server is built without the tool's starter, and the tool answers "A Product Session
   does not start Autopilot: …" (`src/main/mcp/canvas-server.ts`);
 - a Session worfy cannot find. The Assistant's Session is not on the Canvas, but worfy knows it: its action **Start
-  Autopilot again** ([Assistant](assistant.md#duties)) opens the same window, with the same refusals below;
+  Autopilot again** ([Assistant](assistant.md#duties-and-action-modes)) opens the same window, with the same refusals below;
 - a Project with a run under way: the same refusal as the command's, with the hint to stop it or use "Add to queue…"; the
   tool never adds an Epic to a running queue, and the journal gets nothing;
 - an Epic (of the queue too) or a Ticket the Project does not have, or a workflow that cannot be read;

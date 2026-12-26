@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { catalogueEntry, type CatalogueEntry } from '../../src/shared/integrations/catalogue'
 import { CLAUDE_PLUGINS_CATALOGUE } from '../../src/shared/integrations/plugin-catalogue'
 import type { Integration } from '../../src/shared/integrations/types'
+import { handlerFailure } from '../../src/shared/ipc/channels'
 import type { IntegrationListItem, MachineIntegration } from '../../src/shared/ipc/integrations'
 import { flush } from './kit-window'
 
@@ -469,7 +470,7 @@ describe('the form of a service', () => {
   })
 
   it('asks the service nothing when keeping the token failed', async () => {
-    main.answers['integrations.setSecret'] = { ok: false, error: 'the secret store could not be written' }
+    main.answers['integrations.setSecret'] = { ok: false, error: handlerFailure('integrations.setSecret', 'the secret store could not be written') }
     open()
     pick('Linear')
     fireEvent.change(within(form()).getByLabelText('API token'), { target: { value: 'typed-value' } })
@@ -695,13 +696,13 @@ describe('«Add to claude.ai»', () => {
     expect(screen.getByTestId('add-to-claude-ai-result').textContent).toMatch(/claude\.ai is open.*Connect.*Work · dev@example\.com/u)
 
     cleanup()
-    main.answers['integrations.addToClaudeAi'] = { ok: false, error: 'the Project runs on Codex: a claude.ai connector does not reach Codex Sessions' }
+    main.answers['integrations.addToClaudeAi'] = { ok: false, error: 'integrations.addToClaudeAi failed: the Project runs on Codex: a claude.ai connector does not reach Codex Sessions' }
     open()
     await flush()
     fireEvent.click(screen.getByTestId('add-integration-claude-ai-add'))
     fireEvent.click(screen.getByTestId('add-to-claude-ai-run'))
     await flush()
-    expect(screen.getByTestId('add-to-claude-ai-problem').textContent).toMatch(/Codex/u)
+    expect(screen.getByTestId('add-to-claude-ai-problem').textContent).toBe('the Project runs on Codex: a claude.ai connector does not reach Codex Sessions')
   })
 
   it('a sign-in not confirmed yet is named as such', async () => {

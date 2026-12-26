@@ -235,4 +235,32 @@ describe('the line over the input field once the cache is gone (worfy-limits-led
     })
     expect(line()).toBeNull()
   })
+
+  // Session.interrupt while the agent is still being started ends the turn with a `result` of worfy's own (worfy-polish
+  // tickets 443 and 477): no request was made, so what the line knows of the cache stays. The events are a real Session's.
+  describe('a turn interrupted before its agent started', () => {
+    async function interrupted(): Promise<AgentEvent[]> {
+      const path: string = '../contract/interrupted-start'
+      const events = await ((await import(/* @vite-ignore */ path)) as { interruptedStart: () => Promise<AgentEvent[]> }).interruptedStart()
+      expect(events.filter((event) => event.type === 'result')).toEqual([expect.objectContaining({ interrupted: true })])
+      return events
+    }
+
+    it('the line of a pause longer than the cache lives stays', async () => {
+      facts = fiveMinutes(20 * MINUTE)
+      await mount([context(CONTEXT), result(NOW - 20 * MINUTE), ...(await interrupted())], { node: 'claude' })
+      expect(line()).toBe('Not cached any more: the next message re-reads ≈210K tokens')
+    })
+
+    it('so does what the hook of a resume said', async () => {
+      await mount([{ type: 'cache', source: 'resume', contextTokens: 150_000, warm: false, sinceLastResponseMs: 3 * MINUTE, lifetime: null, model: 'claude-opus-5-5', at: NOW }, ...(await interrupted())])
+      expect(line()).toBe('Not cached any more: the next message re-reads ≈150K tokens')
+    })
+
+    it('a turn interrupted while the agent answered is a response', async () => {
+      facts = fiveMinutes(20 * MINUTE)
+      await mount([context(CONTEXT), result(NOW - 20 * MINUTE), { ...result(NOW), interrupted: true, numTurns: 0 } as AgentEvent], { node: 'claude' })
+      expect(line()).toBeNull()
+    })
+  })
 })

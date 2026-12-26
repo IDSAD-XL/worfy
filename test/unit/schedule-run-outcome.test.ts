@@ -1225,7 +1225,7 @@ describe('ScheduledRuns: background tasks and a person (worfy-polish ticket 316)
     expect((await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED + 24 * HOUR)).line.outcome).toBeNull()
   })
 
-  it('the queue leaves the Session until it is attended, and stays held when it cannot be, or when an Interrupt held it', async () => {
+  it('the queue is held in the Session until it is attended, and stays held when it cannot be, or when an Interrupt held it', async () => {
     for (const { refused, held } of [{ refused: false, held: false }, { refused: true, held: false }, { refused: false, held: true }]) {
       const entry = { id: 'q1', text: 'Go on.', attachments: [] }
       const steps: string[] = []
@@ -1234,6 +1234,7 @@ describe('ScheduledRuns: background tasks and a person (worfy-polish ticket 316)
         id: 'session-1',
         state: 'idle',
         account: null,
+        queued: () => ({ items: [entry], paused: true }),
         handOverQueue: () => (steps.push('taken'), { items: [entry], paused: held }),
         adoptQueue: (taken: { items: readonly unknown[]; paused: boolean }) => (steps.push('back'), adopted.push(taken)),
       }
@@ -1241,11 +1242,12 @@ describe('ScheduledRuns: background tasks and a person (worfy-polish ticket 316)
       const start = canvasRunSessions({ startScheduled: () => ({ nodeId: 'node-1', session: live as never, giveBack }) })
       const session = await start({ projectId: 'demo-0001', cwd: WORKTREE, vendor: 'claude', model: 'm', launch: scheduleLaunch(approvalStub()), text: PROMPT })
       const given = session.giveBack()
-      expect(steps[0]).toBe('taken')
+      expect(steps).toEqual(['taken', 'back', 'attended'])
+      expect(adopted).toEqual([{ items: [entry], paused: true }])
       if (refused) await expect(given).rejects.toThrow('refused')
       else await given
-      expect(steps).toEqual(['taken', 'attended', 'back'])
-      expect(adopted).toEqual([{ items: [entry], paused: refused || held }])
+      // Held for the change of hands alone, it goes after it.
+      expect(adopted.slice(1)).toEqual(refused || held ? [] : [{ items: [entry], paused: false }])
     }
   })
 
@@ -1254,13 +1256,14 @@ describe('ScheduledRuns: background tasks and a person (worfy-polish ticket 316)
     afterEach(() => void vi.useRealTimers())
 
     /** A run's Session over a real queue with one message in it; the test answers the give-back. */
-    async function waiting() {
+    async function waiting({ empty = false } = {}) {
       const queue = new MessageQueue(() => undefined)
-      queue.add('Also check the changelog.')
+      if (!empty) queue.add('Also check the changelog.')
       const live = {
         id: 'session-1',
         state: 'idle',
         account: null,
+        queued: () => queue.snapshot(),
         handOverQueue: () => queue.takeAll(),
         adoptQueue: (taken: { items: readonly QueueEntry[]; paused: boolean }) => queue.adopt(taken),
       }
@@ -1275,10 +1278,10 @@ describe('ScheduledRuns: background tasks and a person (worfy-polish ticket 316)
     }
     const held = { items: [{ id: expect.any(String) as string, text: 'Also check the changelog.' }], paused: true }
 
-    it('none at all: at the limit the message is back in the queue, held, and not before', async () => {
+    it('none at all: the message stands in the queue, held, before the limit and after it', async () => {
       const { queue } = await waiting()
       await vi.advanceTimersByTimeAsync(GIVE_BACK_WAIT_MS - 1)
-      expect(queue.snapshot().items).toEqual([])
+      expect(queue.snapshot()).toEqual(held)
       await vi.advanceTimersByTimeAsync(1)
       expect(queue.snapshot()).toEqual(held)
       expect(vi.getTimerCount()).toBe(0)
@@ -1289,6 +1292,28 @@ describe('ScheduledRuns: background tasks and a person (worfy-polish ticket 316)
       await vi.advanceTimersByTimeAsync(GIVE_BACK_WAIT_MS)
       answer[late](new Error('refused'))
       expect(await given).toBe(late === 'yes' ? 'given back' : 'refused')
+      expect(queue.snapshot()).toEqual(held)
+    })
+
+    it('an answer in time lets the message go; one the person removed meanwhile is not back', async () => {
+      const { queue, given, answer } = await waiting()
+      answer.yes()
+      expect(await given).toBe('given back')
+      expect(queue.snapshot()).toEqual({ ...held, paused: false })
+
+      const other = await waiting()
+      other.queue.remove(other.queue.snapshot().items[0]!.id)
+      other.answer.yes()
+      await other.given
+      expect(other.queue.snapshot()).toEqual({ items: [], paused: false })
+    })
+
+    it('a message the person wrote and held in that time stays held', async () => {
+      const { queue, given, answer } = await waiting({ empty: true })
+      queue.add('Also check the changelog.')
+      queue.pause()
+      answer.yes()
+      await given
       expect(queue.snapshot()).toEqual(held)
     })
 
@@ -1314,11 +1339,14 @@ describe('ScheduledRuns: background tasks and a person (worfy-polish ticket 316)
       }
     })
 
-    it('a Session closed meanwhile takes nothing back', async () => {
-      const { queue, live } = await waiting()
+    it('a Session closed meanwhile takes nothing back: its queue is asked for no more', async () => {
+      const { live, given, answer } = await waiting()
       live.state = 'closed'
-      await vi.advanceTimersByTimeAsync(GIVE_BACK_WAIT_MS)
-      expect(queue.snapshot().items).toEqual([])
+      live.adoptQueue = () => {
+        throw new Error('Session session-1 is closed')
+      }
+      answer.yes()
+      expect(await given).toBe('given back')
     })
   })
 })

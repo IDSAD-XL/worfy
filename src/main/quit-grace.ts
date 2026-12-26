@@ -6,7 +6,11 @@
 //    Project and the reason and asks; Cancel keeps worfy as it is, with nothing departed. A quit is the stronger one: it
 //    takes the place of the question of a restart, which is not made then, and no restart takes the place of a quit's.
 //    "Restart when idle" and the restart at a Wave boundary never ask: they wait until the Canvas is saved and no
-//    question stands (src/main/update/idle.ts). A shutdown does not ask either, and ends a question that stands.
+//    question stands (src/main/update/idle.ts). A shutdown does not ask either, and ends a question that stands. So
+//    does the write that saves the last of the Canvases (canvasesChanged, worfy-polish ticket 476): nothing is left to agree
+//    to, and what the person asked for is not made without their yes. While it stands, the window lists the Canvases as
+//    they are now, and a yes is to the list the person saw: with another Canvas unsaved by then the question stays, with
+//    the new list (worfy-polish ticket 478).
 // 1. Departing (depart): the registry sends nothing more — a message waits in its Session's queue, and the end
 //    of a turn sends nothing from it — while the turns under way run on (SessionRegistry.depart). Every Autopilot
 //    Run gets the cycle's `suspend`: it starts no Wave, and its waits (the Limits, a retry, the budget, the Start
@@ -208,6 +212,8 @@ export interface QuitGraceDeps extends QuitSteps {
   subagentCalls?(): Promise<OpenCall[]>
   /** Writes every Canvas now and answers those it could not, whose last changes a quit loses; none unless given. */
   unsaved?(): QuitQuestion['canvases']
+  /** The Canvases whose last write failed, without a new one; none unless given. */
+  stillUnsaved?(): QuitQuestion['canvases']
   /** Shows the window «Quitting worfy» in every window; null closes it. */
   show(view: QuitGraceView): void
   /** The coordinator lets the quit go: the app quits again (app.quit()), and beforeQuit no longer holds it. */
@@ -232,7 +238,9 @@ export class QuitGrace {
   private endWait: (() => void) | null = null
   private viewValue: QuitGraceView = null
   /** The question that waits for the person; null while none does. */
-  private question: { action: QuitQuestion['action']; settle: (lose: boolean) => void } | null = null
+  private question: { action: QuitQuestion['action']; canvases: QuitQuestion['canvases']; settle: (lose: boolean) => void } | null = null
+  /** A yes is being checked: the Canvases are written once more, and what changes meanwhile is not the end of the question. */
+  private checking = false
   /** The person agreed to the loss, and the quit comes again. */
   private lossAgreed = false
   /** Settles once the coordinator has let the quit go. */
@@ -285,27 +293,61 @@ export class QuitGrace {
     return this.ask(action) ?? Promise.resolve(true)
   }
 
-  /** The person's answer to the question; nothing without one. */
-  answer(lose: boolean): void {
+  /**
+   * The person's answer to the question; nothing without one. `seen`: the Projects of the list a yes was given to (absent:
+   * the list now). A Canvas that is not among them and cannot be written keeps the question open, with the new list.
+   */
+  answer(lose: boolean, seen?: readonly string[]): void {
     const { question } = this
     if (question === null) return
+    if (lose) {
+      const known = new Set(seen ?? question.canvases.map(({ projectId }) => projectId))
+      this.checking = true
+      const canvases = this.unsaved()
+      this.checking = false
+      if (canvases.some(({ projectId }) => !known.has(projectId))) return this.ofCanvases(question, canvases)
+    }
     this.question = null
     this.setView(null)
     question.settle(lose)
   }
 
-  /** Asks about the Canvases that cannot be written, while no question stands; null when there is none. */
-  private ask(action: QuitQuestion['action']): Promise<boolean> | null {
-    let canvases: QuitQuestion['canvases'] = []
+  /**
+   * A Canvas was written or could not be, or its Project left the list: the question lists what is unsaved now. With none
+   * left it goes, as one nobody answered.
+   */
+  canvasesChanged(): void {
+    const { question } = this
+    if (question === null || this.checking) return
+    const canvases = this.deps.stillUnsaved?.() ?? []
+    if (canvases.length === 0) this.answer(false)
+    else this.ofCanvases(question, canvases)
+  }
+
+  /** The question stands on, about `canvases`; the windows hear of it when the list is another one. */
+  private ofCanvases(question: NonNullable<QuitGrace['question']>, canvases: QuitQuestion['canvases']): void {
+    if (JSON.stringify(canvases) === JSON.stringify(question.canvases)) return
+    question.canvases = canvases
+    this.setView({ stage: 'asking', action: question.action, canvases })
+  }
+
+  /** Writes every Canvas and answers those it could not; none when that cannot be told: it holds no quit. */
+  private unsaved(): QuitQuestion['canvases'] {
     try {
-      canvases = this.deps.unsaved?.() ?? []
+      return this.deps.unsaved?.() ?? []
     } catch (error) {
       console.error('[quit] could not tell whether every Canvas is saved', error)
+      return []
     }
+  }
+
+  /** Asks about the Canvases that cannot be written, while no question stands; null when there is none. */
+  private ask(action: QuitQuestion['action']): Promise<boolean> | null {
+    const canvases = this.unsaved()
     if (canvases.length === 0) return null
     let settle: (lose: boolean) => void = () => undefined
     const answer = new Promise<boolean>((done) => (settle = done))
-    this.question = { action, settle }
+    this.question = { action, canvases, settle }
     this.setView({ stage: 'asking', action, canvases })
     return answer
   }

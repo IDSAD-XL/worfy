@@ -4,7 +4,7 @@
 // test/contract/app-settings.test.ts.
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ViewButtons } from '../../src/shared/layout/view-buttons'
+import { DEFAULT_VIEW_BUTTONS, type ViewButtonId, type ViewButtons } from '../../src/shared/layout/view-buttons'
 import type { IpcResult, WorfyBridge } from '../../src/shared/ipc/channels'
 import type { AppSettings } from '../../src/shared/settings/app-settings'
 
@@ -58,7 +58,18 @@ async function mount(state: AppSettings): Promise<FakeMain> {
 
 const reset = (): HTMLButtonElement => screen.getByRole<HTMLButtonElement>('button', { name: 'Reset layout' })
 
+/** What the row calls each View button: its label in the window. */
+const NAMES: Record<ViewButtonId, string> = { canvas: 'Canvas', session: 'Session', pipeline: 'Pipeline', history: 'Runs', 'pull-requests': 'Pull requests', acceptance: 'Acceptance', schedules: 'Schedules' }
+
 describe('Settings → General, Reset layout of the View buttons', () => {
+  // The row named Pipeline and Runs only, and the button put Schedules back too (worfy-polish ticket 441).
+  it('names every button of the default layout with the zone the button puts it back in', async () => {
+    await mount(settings(1))
+    const list = (ids: readonly ViewButtonId[]): string => `${ids.slice(0, -1).map((id) => NAMES[id]).join(', ')} and ${NAMES[ids.at(-1)!]}`
+    const { header, rail, footer } = DEFAULT_VIEW_BUTTONS
+    expect(screen.getByTestId('settings-view-buttons-row').textContent).toContain(`Puts ${list(header)} back in the header, ${list(rail)} on the sidebar, ${list(footer)} in the footer.`)
+  })
+
   it('is inactive while the layout is the default one', async () => {
     await mount(settings(1))
     expect(screen.getByTestId('settings-view-buttons-row').textContent).toContain('View buttons')

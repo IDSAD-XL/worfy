@@ -99,9 +99,21 @@ describe('the window «Quitting worfy»', () => {
     fireEvent.click(cancel)
     fireEvent.click(screen.getByRole('button', { name: `${what} and lose the changes` }))
     fireEvent.keyDown(cancel, { key: 'Escape' })
-    expect(answers()).toEqual([{ lose: false }, { lose: true }, { lose: false }])
+    const seen = ['demo-0a1b2c3d']
+    expect(answers()).toEqual([{ lose: false, seen }, { lose: true, seen }, { lose: false, seen }])
     change(null)
     expect(screen.queryByTestId('quit-unsaved')).toBeNull()
+  })
+
+  it('another Canvas that cannot be written meanwhile joins the list, and the answer names the ones on the screen (worfy-polish ticket 478)', async () => {
+    await mount()
+    const demo = { projectId: 'demo-0a1b2c3d', name: 'demo', reason: 'the disk is full' }
+    const shop = { projectId: 'shop-0a1b2c3d', name: 'shop', reason: 'no rights' }
+    change({ stage: 'asking', action: 'quit', canvases: [demo] })
+    change({ stage: 'asking', action: 'quit', canvases: [demo, shop] })
+    expect(screen.getByTestId('quit-unsaved-canvases').textContent).toBe('demo: the disk is fullshop: no rights')
+    fireEvent.click(screen.getByRole('button', { name: 'Quit and lose the changes' }))
+    expect(invoke.mock.calls.filter(([channel]) => channel === 'quitGrace.answer').map(([, input]) => input)).toEqual([{ lose: true, seen: ['demo-0a1b2c3d', 'shop-0a1b2c3d'] }])
   })
 
   it('a change before the answer to the first read wins over that older answer', async () => {

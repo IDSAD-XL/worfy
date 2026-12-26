@@ -1,7 +1,7 @@
 // What the Schedules view says of a Schedule and of its runs (worfy-schedules ticket 07; spec.md,
 // its sections on the view and on a scheduled run): the words, without a component.
 import type { ScheduleView } from '../../shared/ipc/schedules'
-import { pauseReasonText, type RunRepositoryLine, type RunReview, type ScheduledRun } from '../../shared/schedules/schedule'
+import { missedReasonWords, pauseReasonText, type RunRepositoryLine, type RunReview, type ScheduledRun } from '../../shared/schedules/schedule'
 
 const PARTS = { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } as const
 
@@ -76,8 +76,7 @@ export function outcomeWords(outcome: ScheduledRun['outcome']): string {
     case 'skipped':
       return `Skipped: ${outcome.reason}${outcome.detail === undefined ? '' : ` (${outcome.detail})`}`
     case 'missed':
-      // The history of every system says 'Mac asleep': files and Linked machines of other versions hold it.
-      return `Missed (${outcome.count}): ${outcome.reason === 'Mac asleep' ? 'computer asleep' : outcome.reason}`
+      return `Missed (${outcome.count}): ${missedReasonWords(outcome.reason)}`
   }
 }
 

@@ -520,9 +520,9 @@ in `/worfy:epic-wave` and `worfy:implementer`.
 | Part | What it holds |
 |---|---|
 | Agents | The four roles, see [Agents](skills-agents-and-hooks.md#agents) |
-| Skills | Thirteen procedures of worfy and twenty skills copied from Matt Pocock's, see [Skills](skills-agents-and-hooks.md#skills) |
+| Skills | Fifteen procedures of worfy and twenty skills copied from Matt Pocock's, see [Skills](skills-agents-and-hooks.md#skills) |
 | Hooks | The commands Claude Code runs on its events and the rule texts, see [Hooks](skills-agents-and-hooks.md#hooks) |
-| Scripts | The 28 programs below |
+| Scripts | The 32 programs below |
 | Profile contract | The description of a Profile and the schema of its draft |
 | MCP server | `qmd`, the search over documents |
 
@@ -641,7 +641,7 @@ Session and Subagent (see [Hooks](skills-agents-and-hooks.md#hooks)).
 | `preflight` | The check before a Ticket or a Wave. Its last line is `GO` or `BLOCKED: <reasons>`, and it prints the next free ADR and migration numbers |
 | `wave-gate` | One Gate full for the set of a Wave's ready PRs, then their merge |
 | `land` | Merges ready PRs one by one and queues the closing of their Tickets; `land --docs-flush` closes every queued Ticket in one documents PR, `land --docs-drop` takes an entry out of the queue. `land --check <N>` answers for one PR whether it is ready and writes nothing |
-| `wave-brief` | The short summary of an Epic's Waves that a new Orchestrator reads first. Read-only |
+| `wave-brief` | The short summary of an Epic's Waves that a new Orchestrator reads first. Read-only. Its count of a PR's CI checks leaves out a cancelled run that a newer one replaced, by the rule of the CI chip ([Gate and GitHub](gate-and-github.md)) |
 | `decision-log` | Adds one row to the log of a Wave: its start and end markers, and each decision made without a person |
 | `silent-check` | Looks for traces of the workflow in a text or a diff, see [Full mode and Silent mode](projects.md) |
 | `review-draft-lint` | Checks a review draft before a person sees it: the length of each comment by its tier, traces of the workflow in any mode, AI authorship lines, personal data and the project's forbidden words. With `--skill`, checks that every rule of a generated review skill points at a section of its `research.md`. With `--reply`, checks the draft of replies of skill `pr-reply`: the same rules for each reply still in draft, named `items[<i>]`, an empty reply, one length limit for every reply (the largest tier of `--rules`, else of the template's `lint.json`), and exit 2 for a file of the wrong shape; `--reply -` reads the draft from stdin |
@@ -654,6 +654,8 @@ Session and Subagent (see [Hooks](skills-agents-and-hooks.md#hooks)).
 | `evidence-check` | The privacy check of what a branch adds to the Tickets root before it reaches the repository: text line by line, and the metadata of images and clips (not their pixels or frames) |
 | `code-map` | The code map of a repository, kept next to the Profile, with a commit for each folder |
 | `worktree-lock` | The advisory lock on a working tree, see [Hooks](skills-agents-and-hooks.md#hooks) |
+| `verify` | One answer about the Gate check of a worktree as it is now: `green`, `red`, `unverified`, `none`, `interrupted`, `stale` or `missing`. Starts nothing. Exit 0 is green and current, 2 is red, 3 is anything else |
+| `machine-check` | Checks what the Harness needs on this machine, for use without the app. Only reads. Exit 0 is ready, 1 is not |
 | `start-context` | Estimates each agent's starting context in tokens, see [Agents](skills-agents-and-hooks.md#agents) |
 | `gate-failures` | The failure records of the Gate: which tests failed in which runs, on which computer. Each subcommand is a module of its own |
 | `loop-log` | The loops the call log saw: each case of an agent that repeated a call a fourth time, and the count of cases |

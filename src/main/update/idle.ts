@@ -13,7 +13,8 @@
 // A Canvas that could not be written to the disk holds the restart as work does (worfy-polish ticket 472): nobody is
 // there to agree to the loss of its last changes. The write is tried again by itself (src/main/layout/store.ts), and the
 // restart comes after it. "Restart now" and the roll back ask the person instead (src/main/quit-grace.ts). While that
-// question stands no restart comes by itself either: a Quit the person was asked about does not turn into one.
+// question stands no restart comes by itself either: a Quit the person was asked about does not turn into one. It goes by
+// itself once the last Canvas is saved (QuitGrace.canvasesChanged), so it holds no restart longer than the Canvas does.
 //
 // The watch looks again on each `state` and `background_tasks` event of a Session (the registry's
 // observe). Autopilot tells no subscriber of its own, so it is looked at every 2 s
@@ -33,6 +34,11 @@ export interface IdleSession {
   backgroundTasks: number
   /** The number of its open permission requests and questions (Session.openRequests()); absent: none. */
   openRequests?: number
+  /**
+   * A message in its queue goes by itself, without "Send queued": one that waits for the report of a background task
+   * (Session.awaitsReport), 30 seconds at most. A restart would lose that report. Absent: none.
+   */
+  messageGoes?: boolean
 }
 
 /** What the rule needs of an Autopilot run that goes on (AutopilotState); a start under way, or a stopped run still waiting for its tasks, is `running`. */
@@ -64,7 +70,7 @@ const inQuietWait = (run: IdleRun): boolean => run.status === 'waiting' && !run.
 /** Nothing works (spec R6), every Canvas is saved, and nobody is being asked about one that is not. */
 export function idle({ sessions, autopilot, unsaved, asking }: IdleSources): boolean {
   if ((unsaved?.() ?? []).length > 0 || asking?.() === true) return false
-  if (sessions().some((session) => inTurn(session.state) || session.backgroundTasks > 0 || (session.openRequests ?? 0) > 0)) return false
+  if (sessions().some((session) => inTurn(session.state) || session.backgroundTasks > 0 || (session.openRequests ?? 0) > 0 || session.messageGoes === true)) return false
   if (scheduledRunsInFlight() > 0) return false
   return autopilot().every(inQuietWait)
 }

@@ -83,7 +83,7 @@ import { INTERRUPT_NOTICE, mainThreadEvents, type TranscriptEntry } from '../../
 import { subagentFile } from '../../shared/transcript/subagents'
 import { endedInWorkflow, subagentTranscripts } from '../claude-home/subagents'
 import { CONTINUED_WINDOW_MS, TOUCH_MS } from './live-sessions'
-import type { QueueEntry } from './queue'
+import type { QueueEntry, TakenQueue } from './queue'
 import { EXIT_WAIT_MS, KILL_EXIT_MS } from './session/process'
 import type { SendOptions } from './session/run'
 
@@ -243,7 +243,7 @@ export function restartCause(updateAt: number | null, lastEventAt: number, start
 }
 
 /** The queue of a record as the Session takes it back (Session.adoptQueue); the bytes of its images were not kept. */
-export function queueEntries(queue: LiveSession['queue']): { items: QueueEntry[]; paused: boolean; lostImages: number } {
+export function queueEntries(queue: LiveSession['queue']): TakenQueue & { items: QueueEntry[]; lostImages: number } {
   return {
     items: queue.items.map((item) => ({
       id: randomUUID(),
@@ -251,15 +251,22 @@ export function queueEntries(queue: LiveSession['queue']): { items: QueueEntry[]
       attachments: item.files.map((path) => ({ kind: 'file' as const, name: baseName(path), path, size: 0, copied: false })),
     })),
     paused: queue.held,
+    ...(queue.interrupted === undefined ? {} : { interrupted: queue.interrupted }),
     lostImages: queue.items.reduce((count, item) => count + item.images.length, 0),
   }
 }
+
+/** The messages of a queue of before a restart with something to send: one of images alone has nothing left (lostImages). */
+export const sendable = (items: readonly QueueEntry[]): QueueEntry[] => items.filter((item) => item.text.trim() !== '' || item.attachments.length > 0)
+
+/** What the chat says of the images that went. */
+export const lostImagesLine = (count: number): string => `worfy: ${count} image${count === 1 ? '' : 's'} of the queue did not survive the restart`
 
 /** What a Session is given when it goes on after the restart: by continuity itself, or by Continue on its Node. */
 export interface RestartDelivery {
   /** restartText, for a Session that was in a turn; null for one that only had a queue. */
   text: string | null
-  queue: { items: QueueEntry[]; paused: boolean; lostImages: number }
+  queue: ReturnType<typeof queueEntries>
   /** The `notice` lines before the message (why it was not continued by itself), and after it. */
   before: string[]
   after: string[]
@@ -269,7 +276,7 @@ export interface RestartDelivery {
 export interface ContinuedSession {
   send(text: string, attached?: readonly Attachment[], options?: SendOptions): unknown
   notice(text: string): void
-  adoptQueue(taken: { items: readonly QueueEntry[]; paused: boolean }): void
+  adoptQueue(taken: TakenQueue): void
   /** Names Masking leaves as they are in the Session's messages (Session.keepUnmasked, worfy-prompt-privacy 03). */
   keepUnmasked?(names: readonly string[]): void
 }
@@ -292,18 +299,17 @@ export function deliverRestart(session: ContinuedSession, delivery: RestartDeliv
     }
   }
   const { text, queue } = delivery
-  // A message of images alone has nothing left to send: they are counted in lostImages.
-  const items = queue.items.filter((item) => item.text.trim() !== '' || item.attachments.length > 0)
+  const items = sendable(queue.items)
   for (const line of delivery.before) tell(line)
   try {
     if (text !== null) session.send(text, [], { own: true })
-    if (items.length > 0) session.adoptQueue({ items: items.map((item) => ({ ...item, beside: true })), paused: queue.paused })
+    if (items.length > 0) session.adoptQueue({ ...queue, items: items.map((item) => ({ ...item, beside: true })) })
   } catch (error) {
     const reason = messageOf(error)
     return { reason, rest: queueAlone(delivery, [`worfy: not given after the restart: ${reason}`]) }
   }
   for (const line of delivery.after) tell(line)
-  if (queue.lostImages > 0) tell(`worfy: ${queue.lostImages} image${queue.lostImages === 1 ? '' : 's'} of the queue did not survive the restart`)
+  if (queue.lostImages > 0) tell(lostImagesLine(queue.lostImages))
   return null
 }
 
@@ -319,6 +325,8 @@ export interface RestartMark {
    */
   sessionId: string | null
   delivery: RestartDelivery
+  /** The queue of a scheduled run that did not go on (src/main/schedules/run-queue.ts), not a record of continuity's. */
+  run?: true
 }
 
 export interface ContinuityProject {

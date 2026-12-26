@@ -349,7 +349,7 @@ sentences, the self-check — is the part `writing`, which follows `common` ever
 gets `common` and `writing`: its `agent_type` there is its own (`default`), and it names the Harness agents `worfy-implementer` and
 `worfy-scout`, neither of them on that list. `common` also names the language of reports as a
 value: the section "Language of this session" holds what `bin/profile` resolves for the Session's folder (the user's
-`user.json` first, then the Profile), and in a folder no Profile covers, the user's own setting alone; with neither, the
+`user.json`, else English), and in a folder no Profile covers, the user's own setting alone; with neither, the
 section is left out. Claude Code cuts one such text above 10,000 characters
 to a preview, so `common` with the user's rules stays within that limit: a longer rules file is cut after a whole line,
 and a closing line names the file. A file that cannot be read costs one line on stderr, and the part arrives without it.

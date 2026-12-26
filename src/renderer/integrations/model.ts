@@ -8,6 +8,7 @@ import { integrationAccounts, type Integration, type IntegrationAccounts, type I
 import type { ClaudeAiAccount } from '../../shared/ipc/integrations'
 import { VENDOR_IDS, VENDOR_LABELS, type VendorId } from '../../shared/vendors/vendor'
 import { invoke } from '../ipc'
+import { integrationReason } from './sign-in'
 
 /** Whether the Integration signs in with secrets typed into worfy: a token, a header or secret variables, not OAuth. */
 export const usesToken = (integration: Integration): boolean => integration.auth !== 'oauth'
@@ -33,7 +34,7 @@ export async function keepSecrets(id: string, secrets: readonly { part: Integrat
   const ordered = [...secrets.filter((secret) => secret.part !== 'access'), ...secrets.filter((secret) => secret.part === 'access')]
   for (const secret of ordered) {
     const result = await invoke('integrations.setSecret', { id, part: secret.part, value: secret.value })
-    if (!result.ok) return { problem: result.error }
+    if (!result.ok) return { problem: integrationReason('integrations.setSecret', result.error) }
     status = result.value.status
   }
   return { status }

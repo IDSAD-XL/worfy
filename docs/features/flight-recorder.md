@@ -13,7 +13,7 @@ work of a Project over a Day, a Week or a Month. New to the terms: start with [C
 #### Opening the screen
 
 Run history takes the whole main area of the window, in place of the Canvas. It opens
-from five places:
+from:
 
 - The **Runs** View button, in the footer by default ([App shell](app-shell.md)): the screen at the newest run of the
   active Project, with the runs of all its Epics in the list. The button is the pressed one while the screen is open,
@@ -30,8 +30,10 @@ from five places:
   that run. It goes away when the next run starts.
 - **Run history** in the "⋯" menu right of the Autopilot button: the screen with the list of runs kept to this Epic,
   at its newest run. The item is always there, also on a read-only screen. An Epic whose Tickets are all done draws no
-  Autopilot button, but still has "⋯" with this one item when it has past runs.
+  Autopilot button, but still has "⋯" with this item when it has past runs, and with **Code story** when it has one.
 - **Open Run history** in the Command palette: the screen at the newest run of the active Project.
+- **Run history of <epic>** on the Work tab of the Epic overview: the list of runs kept to that Epic.
+- **Open Run** of the Work track panel: the screen at that run.
 
 Over the screen is the switch `Run history | Work track` of the Runs view ([Work track](work-track.md)). A Project shows
 Run history until Work track is chosen for it. While the app runs, the view then shows Work track for that Project.

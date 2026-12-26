@@ -3,10 +3,23 @@
 // Session items of the attention core (src/main/assistant/core/sources.ts) leave them out until the run ends and a
 // person may lead the Session. A module of its own, so that neither of those two imports the run.
 const ids = new Set<string>()
+/** The Sessions a run that ended gave to a person: unattended still until their agent took the change of hands. */
+const given = new Set<string>()
 
 /** The Session `id` is a scheduled run's from now on. */
 export function markRunSession(id: string): void {
   ids.add(id)
+}
+
+/** The run ended and its Session goes to a person, under every id it had: theirs from now on, whatever its agent answers. */
+export function giveRunSession(...known: readonly string[]): void {
+  unmarkRunSession(...known)
+  for (const id of known) given.add(id)
+}
+
+/** Whether a run that ended gave the Session `id` to a person. */
+export function isRunSessionGiven(id: string): boolean {
+  return given.has(id)
 }
 
 /** The Session took the id its Vendor gave it: both ids count, so an event under either is left out. */

@@ -89,7 +89,8 @@ focus mode ends.
 - **The last Node leaving the Canvas.**
 - **Another Project becoming active.**
 - **A request to the main area.** Carried out under the layer, it would look ignored, so focus mode leaves on it. The
-  requests are: the Session view or the Pipeline view; a click on an Epic or a Session in the sidebar; "Go to" of the Command palette; a new Node;
+  requests are: any view other than the Canvas (a Session, Pipeline, Runs, Pull requests, Acceptance, Schedules, Changes, a
+  Code story, an Epic overview); a click on an Epic or a Session in the sidebar; "Go to" of the Command palette; a new Node;
   "Tidy up", "Arrange by Epic" and "Re-pack"; a tag filter set or taken off; an ADR opened.
 
 Where the keyboard focus decides what Esc does:

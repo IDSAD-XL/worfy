@@ -37,7 +37,8 @@
 // ⌘Z of such a step brings all of it back (owner decision 2026-10-22, ADR-0078 Amendments): the
 // Session's own inverse first, then each Browser main removed, at its former place, and `openedBy`
 // for each it left with the user, with the user's takeover when they had one (browsersBack); not for
-// a Session that does not come back, gone from the Layout or archived again since (broughtBack). ⇧⌘Z
+// a Session that does not come back, its Node gone from the Layout or archived again since (broughtBack). The Session
+// is known by its Node: `/clear` gives a hidden one another conversation, which gets the Browsers. ⇧⌘Z
 // sends the operation again with `keep`, so the same Browsers stay with the user. The step reads
 // main's own Layout and takeovers before the operation (MainNow), not the window's copy. Deleting a Session Node to the trash is the same `remove` in main, and
 // its ⌘Z — restoring the entry — brings the Browsers back the same way (trashRecorded).
@@ -446,10 +447,10 @@ export async function holdTakeover(projectId: string, nodeId: string, sessionId:
 
 /** The Browsers an operation took off the Canvas with their Session, and those main left with the user. */
 export interface BrowsersBack {
-  /** Each Browser main removed, as it was before: at its former place. */
-  removed: LayoutNode[]
-  /** Each Browser main left with the user without its Session: that Session, and whether the user had it taken over. */
-  kept: { id: string; session: string; takenOver: boolean }[]
+  /** Each Browser main removed, as it was before: at its former place; `from`, the Nodes of its Session the operation took. */
+  removed: { node: LayoutNode; from: string[] }[]
+  /** Each Browser main left with the user without its Session: that Session and its Nodes, and whether the user had it taken over. */
+  kept: { id: string; session: string; from: string[]; takenOver: boolean }[]
 }
 
 /**
@@ -460,27 +461,49 @@ export interface BrowsersBack {
  */
 export function browsersBack(before: Layout, after: Layout, sent: LayoutOpInput, takenOver: ReadonlySet<string> = new Set()): BrowsersBack {
   const back: BrowsersBack = { removed: [], kept: [] }
-  const sessions = new Set(
-    takenOff(sent).flatMap((id) => {
-      const session = nodeOf(before, id)?.data.sessionId
-      return typeof session === 'string' && session !== '' ? [session] : []
-    }),
-  )
-  if (sessions.size === 0) return back
+  const sessions = new Map<string, string[]>()
+  for (const id of takenOff(sent)) {
+    const session = conversationOf(nodeOf(before, id))
+    if (session !== undefined) sessions.set(session, [...(sessions.get(session) ?? []), id])
+  }
   for (const node of before.nodes) {
     const session = node.data.openedBy
-    if (node.kind !== BROWSER_KIND || typeof session !== 'string' || !sessions.has(session)) continue
+    if (node.kind !== BROWSER_KIND || typeof session !== 'string') continue
+    const from = sessions.get(session)
+    if (from === undefined) continue
     const now = nodeOf(after, node.id)
-    if (now === undefined) back.removed.push(node)
-    else if (typeof now.data.openedBy !== 'string') back.kept.push({ id: node.id, session, takenOver: takenOver.has(node.id) })
+    if (now === undefined) back.removed.push({ node, from })
+    else if (typeof now.data.openedBy !== 'string') back.kept.push({ id: node.id, session, from, takenOver: takenOver.has(node.id) })
   }
   return back
 }
 
-/** What of `back` an undo that made `layout` brings back: the Browsers of the Sessions that are there again. */
+/** The conversation Node `node` shows. */
+function conversationOf(node: LayoutNode | undefined): string | undefined {
+  const session = node?.data.sessionId
+  return typeof session === 'string' && session !== '' ? session : undefined
+}
+
+/**
+ * What of `back` an undo that made `layout` brings back: the Browsers of the Sessions whose Node is there again, each
+ * for the conversation that Node shows now — another one after a `/clear` meanwhile. A Node that shows none any more has
+ * no Session to give a Browser to: a removed one goes to main as it was, which puts it back as the user's own
+ * (nodePutBack, src/main/browser/carry.ts), and a kept one stays the user's.
+ */
 function broughtBack({ removed, kept }: BrowsersBack, layout: Layout): BrowsersBack {
-  const here = (session: unknown): boolean => layout.nodes.some((node) => node.data.sessionId === session && !isArchived(node))
-  return { removed: removed.filter((node) => here(node.data.openedBy)), kept: kept.filter(({ session }) => here(session)) }
+  const here = (from: readonly string[]): LayoutNode[] => layout.nodes.filter((node) => from.includes(node.id) && !isArchived(node))
+  const now = (from: readonly string[]): string | undefined => here(from).map(conversationOf).find((session) => session !== undefined)
+  return {
+    removed: removed.flatMap(({ node, from }) => {
+      if (here(from).length === 0) return []
+      const session = now(from)
+      return [{ node: session === undefined ? node : { ...node, data: { ...node.data, openedBy: session } }, from }]
+    }),
+    kept: kept.flatMap((browser) => {
+      const session = now(browser.from)
+      return session === undefined ? [] : [{ ...browser, session }]
+    }),
+  }
 }
 
 /** Where the Browsers of a step are brought back: main's Layout, and the takeover of Browsers. */
@@ -499,7 +522,7 @@ async function bringBack(back: BrowsersBack, to: BringBackTo): Promise<void> {
     if (refusal !== undefined) console.error(`undo could not bring back Browser ${id}:`, refusal)
     return refusal !== undefined
   }
-  for (const node of back.removed) refused(node.id, refusalOf(await to.send({ op: 'create', node })))
+  for (const { node } of back.removed) refused(node.id, refusalOf(await to.send({ op: 'create', node })))
   for (const { id, session, takenOver } of back.kept) {
     if (refused(id, refusalOf(await to.send({ op: 'patchData', id, data: { openedBy: session } })))) continue
     if (takenOver) await to.hold?.(id, session)

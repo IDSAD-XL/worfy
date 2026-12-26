@@ -1,5 +1,5 @@
 // The toast of a Canvas main could not write to the disk (worfy-polish ticket 464; `layout.saving`, src/main/layout/store.ts):
-// what a person changes there looks saved, and is lost when worfy closes. An error toast, which stays until it is closed:
+// what a person changes there looks saved, and is lost once worfy has quit; the quit asks first (src/main/quit-grace.ts). An error toast, which stays until it is closed:
 // one per Project, whichever Project the window shows, with the reason. main tries the write again by itself; when it
 // succeeds, the same toast says so and goes away by itself, also after the person closed the error.
 //
@@ -19,7 +19,7 @@ function show(saving: LayoutSavingEvent): void {
   if (saving.state === 'dropped') return dismissToast(key)
   const toast = { key, testId: CANVAS_NOT_SAVED_TEST_ID }
   if (saving.state === 'saved') showToast({ ...toast, kind: 'success', text: `The Canvas of ${saving.name} is saved.` })
-  else showToast({ ...toast, kind: 'error', text: `The Canvas of ${saving.name} could not be saved: ${saving.reason}. worfy tries again by itself; until then, closing worfy loses the last changes.` })
+  else showToast({ ...toast, kind: 'error', text: `The Canvas of ${saving.name} could not be saved: ${saving.reason}. worfy tries again by itself; until then, quitting worfy asks first, as the last changes would be lost.` })
 }
 
 /** Subscribes the window; returns the unsubscribe. */

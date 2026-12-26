@@ -242,7 +242,7 @@ function ViewButtonsRow() {
       label="View buttons"
       description={
         problem === undefined ? (
-          'Puts Canvas and Session back in the header, Pull requests and Acceptance on the sidebar, Pipeline and Runs in the footer.'
+          'Puts Canvas and Session back in the header, Pull requests and Acceptance on the sidebar, Pipeline, Runs and Schedules in the footer.'
         ) : (
           <span role="alert" data-testid="settings-view-buttons-problem">
             Not saved: {problem}

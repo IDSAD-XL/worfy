@@ -23,8 +23,8 @@ Wave в работе он никогда не останавливает и не
 | **Budget-aware** | Дневной budget Limits с reserve, включён **Daily budget of the Limits** или нет. |
 | **Start window** | Новая Wave начинается только внутри Start window. После окна проверяется и budget, если **Daily budget of the Limits** включён. |
 
-Run берёт режим по умолчанию из Settings → Autopilot (**Default run mode**). Кнопка **Autopilot** и команда
-`/worfy:epic-wave`, набранная в чате, всегда стартует в этом режиме. Режим одного Run-а выбирают в окне **Start
+Run берёт режим по умолчанию из Settings → Autopilot (**Default run mode**). Команда
+`/worfy:epic-wave`, набранная в чате, и **Start anyway** на рамке Epic-а всегда стартуют в этом режиме. Режим одного Run-а выбирают в окне **Start
 Autopilot**: его открывает кнопка **Autopilot** и canvas-инструмент `autopilot_start`, когда агент просит о Run-е. В окне —
 **Fastest**, **Budget-aware** и **Start window**, режим по умолчанию помечен «(default)» и выбран. Фокус — на
 **Cancel**, поэтому Enter сам по себе ничего не запускает, а Esc — Cancel.

@@ -502,7 +502,7 @@ Changes view, which shows a Ticket. A row of the PR inbox without its head or ba
 - **Read locally when it can be.** When the PR's repository is the `origin` of a checkout of the Project and every
   commit the read names is in that checkout — the head, the base, and in Commit and Since my review the commit of the
   scope — the diff is read with the same reading git as a Ticket's: the PR is a branch checked
-  out nowhere whose base is the PR's base commit. «Show whole file» works. worfy never fetches: a commit that is not
+  out nowhere whose base is the PR's base commit. Changes never fetches: a commit that is not
   in the checkout sends the read to GitHub instead. So after a force-push Since my review comes from GitHub when the
   reviewed commit was never fetched, while All changes is still read locally.
 - **Else read from GitHub.** The files come from GitHub's list of the PR's files, page after page. GitHub lists at

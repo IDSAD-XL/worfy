@@ -34,8 +34,11 @@ const stringMap = z.custom<Record<string, string>>(
 export const queuedMessageSchema = z.object({ id: z.string().min(1), text: z.string(), run: z.string().min(1).optional() })
 export type QueuedMessage = z.output<typeof queuedMessageSchema>
 
-/** A Session's queue: its messages, oldest first, and whether it is held (after Interrupt). */
-export const queueSnapshotSchema = z.object({ items: z.array(queuedMessageSchema), paused: z.boolean() })
+/**
+ * A Session's queue: its messages, oldest first, and whether it is held; `interrupted`: by an Interrupt. Without it the
+ * queue is held for another reason: a crash, a restart of worfy, a change of hands.
+ */
+export const queueSnapshotSchema = z.object({ items: z.array(queuedMessageSchema), paused: z.boolean(), interrupted: z.literal(true).optional() })
 export type QueueSnapshot = z.output<typeof queueSnapshotSchema>
 
 /**
@@ -181,7 +184,7 @@ export const agentEvent = z.discriminatedUnion('type', [
    */
   timed({ type: z.literal('prompt'), text: z.string(), attachments: z.array(messageAttachmentSchema).optional(), own: z.literal(true).optional(), update: z.string().optional() }),
   /** The Session's message queue (src/main/agent/queue.ts) changed; the whole queue, oldest first. */
-  timed({ type: z.literal('queue'), items: z.array(queuedMessageSchema), paused: z.boolean() }),
+  timed({ type: z.literal('queue'), ...queueSnapshotSchema.shape }),
   /** The model, effort and permission mode the Session now runs with, as worfy set them. */
   timed({ type: z.literal('settings'), settings: sessionSettingsSchema }),
   /**
@@ -467,6 +470,8 @@ export const agentEvent = z.discriminatedUnion('type', [
     terminalReason: nullableString,
     /** The turn was stopped by agent.interrupt. */
     interrupted: z.boolean(),
+    /** worfy ended the turn before its agent had started (Session.interruptStart): no request was made, so it is no response of the model. */
+    beforeAgent: z.literal(true).optional(),
   }),
   timed({ type: z.literal('state'), state: sessionState, error: nullableString }),
   /**

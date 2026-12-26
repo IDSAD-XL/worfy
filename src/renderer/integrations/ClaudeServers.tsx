@@ -26,6 +26,7 @@ import { useSessionNodeViews } from '../session/node-sessions'
 import { useLatestMcp } from '../session/store'
 import { Button } from '../theme/Button'
 import { serviceOfServer } from './model'
+import { integrationReason } from './sign-in'
 
 const FIELD = 'mcp.allowed'
 
@@ -86,7 +87,7 @@ export function ClaudeServers({ path, remote, readOnly, enabledServices, onAddAs
   const reread = useCallback(async (): Promise<ProfileEditRead | undefined> => {
     const result = await call('profileEdit.read', { root: path })
     if (!result.ok) {
-      setProblem(result.error)
+      setProblem(integrationReason('profileEdit.read', result.error))
       return undefined
     }
     setRead(result.value)
@@ -99,7 +100,7 @@ export function ClaudeServers({ path, remote, readOnly, enabledServices, onAddAs
     void call('profileEdit.read', { root: path }).then((result) => {
       if (!active) return
       if (result.ok) setRead(result.value)
-      else setProblem(result.error)
+      else setProblem(integrationReason('profileEdit.read', result.error))
     })
     return () => {
       active = false
@@ -139,7 +140,7 @@ export function ClaudeServers({ path, remote, readOnly, enabledServices, onAddAs
       const next = allow ? [...new Set([...current, name])] : current.filter((each) => each !== name)
       const result = await call('profileEdit.write', { root: path, values: { ...now.values, [FIELD]: next }, expected: now.fingerprint })
       if (!result.ok) {
-        setProblem(result.error)
+        setProblem(integrationReason('profileEdit.write', result.error))
         break
       }
       if (result.value.status === 'saved') {

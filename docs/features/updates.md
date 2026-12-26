@@ -39,7 +39,7 @@ Without sign-in GitHub allows 60 requests an hour from one address, and a check 
 |---|---|
 | Version chip | The app version at the right end of the footer ([App shell](app-shell.md#footer)) gets an amber dot, unless the Harness needs the user and the dot is red ([Harness](harness.md)); a quiet Available update gives no dot. The chip's tooltip starts with its name, `worfy v<version> — <what the dot is for>`, then says "worfy <version> is available", "Building worfy <version>…", "worfy <version> is ready — restart to update" or "The update to <version> failed — see Settings → Health"; when the chip shows a number, the last line of the tooltip is the build version of this copy with its commit. A press on the chip opens its popover. Its first row is the version with the state of the Update ("update <version> available", "building <version>…", "update <version> ready", "the update to <version> failed — see Settings → Health") and its buttons: "Update worfy" (once built, "Restart now", or while something works "Restart when idle" and "Restart now"; during a build, an inactive "Building worfy <version>…") and "What's new". A press on an action closes the popover; Esc or a press outside closes it too. While an Update is under way the chip says so without a hover (see "While it builds") |
 | Toasts | See the next table |
-| Settings → General | The block of three rows "Updates", "Update automatically" and "Roll back to previous version" |
+| Settings → General | The block of four rows "Updates", "Update automatically", "Install updates at a Wave boundary" and "Roll back to previous version" |
 | Settings → Health | The row "worfy version" of the group "worfy": "<version>, up to date", "<version> available", "update failed" with "Show log", or "<tool> not found". Its failures do not open First run by themselves |
 | Command palette | "Update worfy" in the group Action, with the detail "worfy <version> available", "ready — restart", "ready — restart when idle" (while something works) or "check for a new version". While something works, "Restart now" with the detail "restart into worfy <version>" stands next to it |
 
@@ -201,7 +201,8 @@ again by itself: the next new commit of `main` is built as usual, and "Update wo
 **The restart.** A built Update is installed by a press of "Restart now" or "Restart when idle", in the toast, the
 version popover, Settings or the Command palette, or at a Wave boundary when that switch is on (above). "Restart now" is always offered; while something works, "Restart when idle"
 stands next to it. Nothing works when no Session is in a turn (busy or waiting for a permission), no Session has a
-background task or a request that waits for the person, no scheduled run is under way and no Autopilot run is at work. A scheduled run
+background task or a request that waits for the person, no message in a Session's queue goes by itself (one that waits up to
+30 seconds for the report of a background task; a held queue does not count), no scheduled run is under way and no Autopilot run is at work. A scheduled run
 ([Schedules](schedules.md)) is under way from its date to its end, also while no Session of it is in a turn: its worktree
 is made (a slow `git fetch` takes up to 2 minutes), its Session starts or closes, its worktree is put away. Each of these
 steps has its limit and the run its 2 hours, so the wait ends; a run that ended Needs you is over, and its Session counts
@@ -230,7 +231,9 @@ is not saved and the reason. "Restart and lose the changes" restarts, also when 
 meanwhile; when another Update became ready by then, the press is refused and says so. Cancel or Esc leaves worfy open; the wait at a Wave
 boundary then goes on, but a "Restart when idle" pressed before is gone. The roll back asks the same after its own dialog
 (below), and so does a quit, see [Canvas](canvas.md). A quit pressed while the question of a restart stands takes its
-place, and the restart is not made; no restart comes by itself while a question stands. On a disk that refuses every file of worfy no restart into an Update is possible, as `restart.json` cannot be written either.
+place, and the restart is not made; no restart comes by itself while a question stands. Once worfy
+has written every Canvas after all, the question closes by itself, as if you had pressed Cancel: what you asked for is not
+made, so press it again, and a restart that waits goes on. On a disk that refuses every file of worfy no restart into an Update is possible, as `restart.json` cannot be written either.
 
 Right before the restart worfy asks GitHub's comparison again whether the build is ahead of the commit that runs now: the
 copy that runs may have changed since the build began. A build that is that commit, behind it, diverged from it or

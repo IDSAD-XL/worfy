@@ -16,6 +16,7 @@ both: a speech card next to its rail icon and a system notification titled "worf
 | It waits for a permission answer | Its folder name | "Needs permission: `<tool>` `<input>`" | The Session |
 | Its Autopilot run parked a permission request for the owner (Auto-approval On) | Its folder name | "Parked: `<tool>` in `<folder name>`", without the command | The Session |
 | It asks a question | Its folder name | "Asks: `<first question>`" | The Session |
+| A scheduled run failed, needs you or left review drafts ([Schedules](schedules.md)) | The Schedule's name | What happened, with the Project's name, never the prompt | The run's Session; the first pull request with a review draft when the run left some; without a Session nothing: it raises the window |
 | A Session of a terminal or Claude Desktop went from busy to idle | Its name, else its folder name | "Finished its turn" | The Session |
 | A Ticket came to wait for the owner or this Machine | `<epic> NN` is waiting for you | Its Blocked reason, else `<epic> NN — <title>` | The [Acceptance](acceptance.md) view on that Ticket when its queue holds it, else the Pipeline board of its Project |
 | A PR with the cross-machine gate's label waited over an hour | The Project's name | The PR and what to do next | Nothing: it raises the window |
@@ -23,7 +24,8 @@ both: a speech card next to its rail icon and a system notification titled "worf
 | Someone else replied in an unresolved thread of the user's own PR | The Project's name | "New reply: `owner/name#N` `<PR title>`" | The Pull requests view on that PR |
 | Too many pairing attempts failed within an hour | Link a machine is paused | How many, from which addresses, until when | Nothing: it raises the window |
 
-A turn the user interrupted gives no notification. The text of a Session's note is cut to 160 characters. For Bash the input is
+While a scheduled run drives a Session, that Session's own turns, permission requests and questions give no notification: the run
+tells of them itself. A turn the user interrupted gives no notification. The text of a Session's note is cut to 160 characters. For Bash the input is
 the command, for a file change of Codex that moves a file it is the old and the new path, each cut at its start to 50
 characters, with the number of the other files, and for another tool it is the input as JSON. A Codex request that is not to
 run its command says what it asks for in place of the tool and the input: "Input to a running command: `<text>`" or "Network

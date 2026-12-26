@@ -37,7 +37,8 @@ first 8 hex characters of the SHA-256 of its path. So the id follows the path. T
 data and keeps its settings. A repository moved to another path and added again is a new Project with default settings,
 and the old subfolder stays where it was.
 
-Removing a Project from the list keeps its subfolder and drops its saved camera. Only the removal of the Demo project
+Removing a Project from the list keeps its subfolder, except the pictures of its Cards (`card-pictures`), and drops its saved
+camera. Only the removal of the Demo project
 deletes a Project's subfolder. When the app starts, entries older than 3 days are deleted from the trash of each Project
 in the list.
 
@@ -75,8 +76,9 @@ slip does not reach it.
 
 #### Windows
 
-Both folders are in the user's roaming application data. worfy quits when its last window closes, so it does not keep running
-there with every window closed.
+Both folders are in the user's roaming application data. worfy quits when its last window closes. The exception is
+"Keep worfy running in the background while schedules are active" in Settings → General: while it is on and a Schedule is Active or a
+scheduled run still goes, worfy stays with a tray icon ([Schedules](schedules.md)).
 
 #### On a Linked machine
 
@@ -100,9 +102,9 @@ Project is not in this Machine's list.
 - **A write is all or nothing.** A write goes to a temporary file in the same folder, which is then renamed over the
   target. A crash leaves the old file or the new one. A value outside its schema throws before anything is written.
 - **A read gives the parsed value.** Keys the schema does not declare are dropped, unless the schema is loose. Roll back
-  ([ADR-0089](../adr/0089-update-builds-main-in-own-clone.md)) runs the previous copy on the same data folder, so three
-  files that a newer build may have written have loose schemas: `getting-started.json`, `limits.json` and
-  `link/settings.json`. An older build reads them with keys it does not know, is not set aside for them, and its next
+  ([ADR-0089](../adr/0089-update-builds-main-in-own-clone.md)) runs the previous copy on the same data folder, so five
+  kinds of files that a newer build may have written have loose schemas: `getting-started.json`, `limits.json`,
+  `link/settings.json`, `schedules/schedules.json` and `schedules/runs/<id>.json`. An older build reads them with keys it does not know, is not set aside for them, and its next
   write keeps them. In `limits.json` a window the older build updates gets its own new value, without the old value's
   unknown keys, and a source of a window it does not know is kept as written. A `link/settings.json` of a version later
   than 2 is not set aside either. Its rules may narrow what the known fields say, so the older build leaves access off
@@ -187,8 +189,14 @@ folder:
 | `viewports.json` | The camera of each Canvas, by Project id or `<machine id>/<project id>` | `src/main/layout/viewports.ts` |
 | `limits.json` | The last known Limits | `src/main/agent/limits.ts` |
 | `statusline-limits.json` | The Limits of the status line, written by the bridge script | `scripts/statusline-bridge.mjs` |
+| `limits-<id>.json`, `statusline-limits-<id>.json` | The same two files for each Vendor account the user added | `src/main/agent/limits.ts` |
+| `vendor-accounts.json` | The Vendor accounts of the Machine: label, folder and who is signed in; no secret | `src/main/vendors/accounts-store.ts` |
 | `first-run.json` | When the First run screen was closed and which checks failed then | `src/main/ipc/first-run.ts` |
 | `getting-started.json` | The state of Getting started and the record of the Demo project | `src/main/getting-started/state.ts` |
+| `harness-claude.json` | The answers of the Harness checks on Claude Code, one per pair of a Claude Code version and a Harness version | `src/main/first-run/harness-claude.ts` |
+| `harness-codex.json` | The record of the Harness install in Codex; another Codex account has a file of its own | `src/main/harness/codex-install.ts` |
+| `harness-dependencies.json` | The plugin dependencies worfy installed for the Harness | `src/main/harness/dependency-cleanup.ts` |
+| `habits.json` | The Habits of every Project | `src/main/habits/store.ts` |
 | `terminal-ai.json` | Terminal AI settings | `src/main/terminal-ai/settings.ts` |
 | `terminal-ai` (folder) | The empty folder where Terminal AI requests, the Limits refresh, the Project profile draft, the Code story request and a question about its lines run, so none of them becomes a Session of a Project | `src/main/terminal-ai/options.ts` |
 | `attachments` (folder) | `images/<sha256>.<ext>`, the copies of sent images and of images in a draft; `drafts/<sha256>.<ext>.<window storage>`, a mark per copy that only drafts have; and `<id>/<name>`, copies of files attached outside every Project | `src/main/agent/attachments.ts`, `src/main/agent/draft-images.ts` |
@@ -199,6 +207,12 @@ folder:
 | `assistant` (folder) | `usage.json`, the Assistant's usage ledger: its automatic wakes, the tokens and cost of each of its calls, checks of sources and requests of Summary, and the cost of other Sessions' turns summed per hour; nothing older than 8 days; `items.json`, the attention core's items of the Machine itself, not of one Project (Limits, a Health check row), with the keys of the events already taken; an item with no event for 14 days is dropped; `wake.json`, what the decision to wake the Assistant has handed to it: each item with the number of its events, when each item not handed over yet began to wait, the items waiting for an urgent wake, the last wake, the day of the last morning wake and when it first ran; `memory.json`, the Assistant's memory: the duties as the user set them, their counters and pause, the rules drawn from dislikes, the open proposals, the Assistant's commitments and the user's answers — each new Session of the Assistant gets it in its first message; `journal.json`, the journal of the actions of the closed list: one line per action done, refused or escalated, with the item that caused it; nothing older than 14 days; `window.json`, the Assistant's section: the snoozed items, the likes and dislikes of the Assistant's messages, the conversation, at most 200 messages and 1,000 ratings, and the last text of Summary with its hidden values as placeholders; `chat.json`, the chat with the Assistant beside its messages: the id of its Claude Code Session, its running cost, the size of its context, when the user wrote last and whether it was compacted since, digests of the memory entries it was told, and the texts of the Assistant's wakes it was not told yet (at most 20), no message of the user; `intro.json`, the introduction: what the user did with the one offer to turn the Assistant on, whether the message after an update was shown, and whether the introduction is owed or done; `session`, the empty folder the Sessions of the Assistant run in, outside every Project; Claude Code keeps the transcript of the chat under its own config folder, and none of a wake | `src/main/assistant/budget/ledger.ts`, `src/main/assistant/core/store.ts`, `src/main/assistant/wake/loop.ts`, `src/main/assistant/duties/memory.ts`, `src/main/assistant/actions/journal.ts`, `src/main/assistant/window/store.ts`, `src/main/assistant/session/chat-store.ts`, `src/main/assistant/intro/intro.ts`, `src/main/vendors/claude/assistant-session.ts` |
 | `assistant-check-marks.json` | For each kind of source check (Slack, Jira): when it last started, when it last succeeded and how many times in a row it failed; absent while no check is on | `src/main/assistant/schedule/app.ts` |
 | `assistant-sources` (folder) | The empty folder each check of a source through a claude.ai connector runs in, outside every Project | `src/main/vendors/claude/connector-check.ts` |
+| `integrations` (folder) | `integrations.json`, the Machine's Integrations, and `secrets.json`, their secrets | `src/main/integrations/store.ts` |
+| `masking` (folder) | `store.json`, the values Masking hid, by placeholder and Session, and the own words of each Project; mode 0600 | `src/main/masking/store.ts` |
+| `schedules` (folder) | `schedules.json`, every Schedule, and `runs/<id>.json`, the last 50 runs of one | `src/main/schedules/store.ts` |
+| `schedule-tmp`, `autopilot-tmp` (folders) | The temporary files of a scheduled run and of an Autopilot run | `src/main/schedules/approval.ts`, `src/main/agent/auto-approve/run-approval.ts` |
+| `update` (folder) | `state.json`, `restart.json`, `result.json`, `build.log` and `repo`, the clone an Update is built in | `src/main/update/state.ts` |
+| `linked-prototypes` (folder) | The cache of a Linked machine's prototypes, cleared when worfy starts | `src/main/results/linked-prototypes.ts` |
 | `link` (folder) | `machine.json`, `linked.json`, `settings.json`, `secrets.json` and `link.log` | `src/main/link/` ([Link](link.md)) |
 | `logs` (folder) | `process-gone.jsonl` and `hang-<time>-<pid>.txt` | See [Diagnostics](#diagnostics) |
 | `diagnostics` (folder) | `main-thread.log` and `renderer-frames.log` with their rotated files, and the `cpu-<time>-main.cpuprofile` and `cpu-<time>-renderer.cpuprofile` of each CPU profile recorded | See [Diagnostics](#diagnostics) |
@@ -221,6 +235,13 @@ The subfolder of a Project:
 | `assistant-items.json` | The attention core's items of this Project for the Assistant, with the keys of the events already taken; an item with no event for 14 days is dropped | `src/main/assistant/core/store.ts` |
 | `hidden-subagents.json` | The Subagent entries the user hid, by Session | `src/main/claude-home/hidden-subagents.ts` |
 | `browser-profiles.json` | The Browser profiles; their sign-ins are in the `persist:` partitions | `src/main/browser/profiles.ts` |
+| `acceptance-sent.json` | The decisions sent from the Acceptance view that no Ticket records yet: ids, the verdict and the time, never the words | `src/main/acceptance/sent-store.ts` |
+| `asks.json` | The answers to Tickets that the Ticket does not show yet, and the failed Runs whose request the user dismissed | `src/main/asks/store.ts` |
+| `habits.json` | The Habits of this Project | `src/main/habits/store.ts` |
+| `epic-edits.json` | The unsaved edits of the Epic overview, and the versions Undo puts back | `src/main/storage/epic-edits.ts` |
+| `pinned-card.json` | The pinned Card | `src/main/projects/pinned-card.ts` |
+| `pr-searches.json` | The saved searches of the Pull requests view | `src/main/github/pr-search.ts` |
+| `card-pictures` (folder) | The pictures of the Cards | `src/main/results/card-pictures.ts` |
 | `cards` (folder) | `<id>/`, the files of each Card | `src/main/cards/store.ts` |
 | `card-data` (folder) | `<id>.json`, the data of each Card | `src/main/cards/data.ts` |
 | `images` (folder) | `<id>.<ext>`, the images on the Canvas | `src/main/layout/images.ts` |

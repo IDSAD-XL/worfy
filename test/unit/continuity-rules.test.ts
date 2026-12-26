@@ -218,6 +218,12 @@ describe('queueEntries: the queue as it comes back', () => {
     ])
     expect(new Set(queue.items.map((item) => item.id)).size).toBe(2)
   })
+
+  it('an Interrupt that held it is known after the restart; a record that does not say is held alone (worfy-polish ticket 478)', () => {
+    const items = [{ text: 'thanks', files: [], images: [] }]
+    expect(queueEntries({ items, held: true, interrupted: true })).toMatchObject({ paused: true, interrupted: true })
+    expect(queueEntries({ items, held: true })).not.toHaveProperty('interrupted')
+  })
 })
 
 describe('a record whose agent had not named its session yet', () => {

@@ -202,7 +202,10 @@ after 5 seconds and then after pauses that double up to 10 minutes, and with eve
 written, the toast changes to `The Canvas of <Project> is saved.` and goes away. Until then quitting worfy loses the last
 changes, so a quit writes every Canvas first and asks when one cannot be written: "Quit without saving the Canvas?", with
 each Project and the reason, in every window. When no window is open, worfy opens one; a window whose page crashed is loaded again. "Quit and lose the changes" quits;
-Cancel or Esc leaves worfy open. A shutdown of the system does not ask. A restart into an Update asks or waits, see
+Cancel or Esc leaves worfy open. While the question stands, its list follows: another Canvas that cannot be written joins it,
+one that is written leaves it. A press of "Quit and lose the changes" counts for the Canvases you saw in the list; when one
+more cannot be written by then, the question stays, with the new list. When worfy writes every Canvas after all while the question stands, the question closes by
+itself and worfy stays open too. A shutdown of the system does not ask. A restart into an Update asks or waits, see
 [Updates](updates.md). Removing the Project asks first, see [Projects](projects.md). A window
 on a Linked machine shows no such toast and no such question.
 
