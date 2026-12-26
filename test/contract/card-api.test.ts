@@ -16,7 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fakeQueryFactory } from '../../src/main/agent/fake-query'
 import { SessionRegistry, type Session } from '../../src/main/agent/session'
 import { ASK_PAUSE_MS, ASK_WAIT_MS, CardAsk, type AskQuestion, type Asker } from '../../src/main/cards/ask'
-import { confirmCardMessage, NO_HUMAN_MESSAGE, refuseUnattended, sendFromCard, type SessionLookup } from '../../src/main/ipc/card-api'
+import cardApiHandlers, { confirmCardMessage, NO_HUMAN_MESSAGE, refuseUnattended, sendFromCard, type SessionLookup } from '../../src/main/ipc/card-api'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import { DEFAULT_SETTINGS } from '../../src/shared/agent/settings'
 import { cardApiAskFinish, cardApiAskPrepare, cardApiConfirm } from '../../src/shared/ipc/card-api'
@@ -343,6 +343,60 @@ describe('cardApi.confirm: the message box on the screen\'s own Machine', () => 
     expect(await shown(forged)).toEqual({ message, detail: `Card: ${forged}\n\nhi` })
     // A Linked machine with an older worfy sends its title as it is.
     expect(await shown('Not\u202ees\u200b\n\nnothing\u{e0041} else')).toEqual({ message, detail: 'Card: Notes nothing else\n\nhi' })
+  })
+})
+
+describe('the dialog of a page that is gone (worfy-polish ticket 492)', () => {
+  const prompt = { cardTitle: 'Release notes', recipientLabel: 'the Orchestrator', message: 'ship it' }
+  const confirm = cardApiHandlers.find((each) => each.channel.name === 'cardApi.confirm')!
+
+  /** Electron's message box: it waits for a click, or its signal closes it as a Cancel. */
+  function boxes() {
+    const open: { click: (response: number) => void }[] = []
+    electron.fromWebContents.mockReturnValue({ id: 3 })
+    electron.showMessageBox.mockImplementation((_owner: BrowserWindow, { signal }: MessageBoxOptions) => {
+      return new Promise((resolve) => {
+        const box = { click: (response: number) => (open.splice(open.indexOf(box), 1), resolve({ response, checkboxChecked: false })) }
+        open.push(box)
+        signal?.addEventListener('abort', () => box.click(1))
+      })
+    })
+    return open
+  }
+  const ask = (window: Asker) => Promise.resolve(confirm.handle(confirm.channel.input.parse(prompt) as never, { event: { sender: window } as never }))
+
+  it.each([
+    ['the window loads again once its Linked machine is back', ['did-navigate']],
+    ['the load fails', ['did-fail-provisional-load', {}, -102, 'ERR_CONNECTION_REFUSED', 'app://worfy/', true]],
+    ['the page crashes', ['render-process-gone']],
+  ] as const)('%s: the dialog closes, for its Send would reach nobody', async (_name, [event, ...args]) => {
+    const open = boxes()
+    const window = screen(3)
+    const answer = ask(window)
+    await vi.waitFor(() => expect(open).toHaveLength(1))
+    window.emit(event, ...args)
+    expect(open).toHaveLength(0)
+    expect(await answer).toEqual({ send: false })
+
+    // The new page asks in a dialog of its own, which its Send answers.
+    const next = ask(window)
+    await vi.waitFor(() => expect(open).toHaveLength(1))
+    open[0]!.click(0)
+    expect(await next).toEqual({ send: true })
+  })
+
+  it('another window that loads again closes nothing, and many dialogs add no listeners to their window', async () => {
+    const open = boxes()
+    const [window, other] = [screen(3), screen(4)]
+    for (let n = 0; n < 3; n += 1) {
+      const answer = ask(window)
+      await vi.waitFor(() => expect(open).toHaveLength(1))
+      other.emit('did-navigate')
+      expect(open).toHaveLength(1)
+      open[0]!.click(0)
+      expect(await answer).toEqual({ send: true })
+    }
+    expect(window.listenerCount('did-navigate')).toBe(1)
   })
 })
 

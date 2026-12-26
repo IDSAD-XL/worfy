@@ -6,6 +6,7 @@
 // the Machine of the screen, which shows the message box on the window that asked. When the
 // recipient Session runs unattended (Autopilot, worfy-daily ticket 02) no one would answer it:
 // askPrepare refuses before any dialog, and the Session's subscribers get a `refused_dialog` event.
+// The dialog goes with the page that asked (worfy-polish ticket 492).
 import { BrowserWindow, dialog, type Dialog } from 'electron'
 import { shownTitle } from '../../shared/cards/bridge'
 import { cardApiAskFinish, cardApiAskPrepare, cardApiConfirm, cardApiDataChanged, cardApiDataGet, cardApiDataSet, type CardPrompt } from '../../shared/ipc/card-api'
@@ -16,7 +17,7 @@ import { toEveryWindow } from '../broadcast'
 import { CardAsk, type AskQuestion } from '../cards/ask'
 import { cardDataStore } from '../cards/data'
 import { cardStore } from '../cards/store'
-import { clientOf } from '../clients'
+import { clientOf, onNewDocument, onPageGone, type NavigatingClient } from '../clients'
 import { layoutStore } from '../layout/store'
 import { defineHandler, emit, type HandlerModule } from './index'
 
@@ -49,9 +50,10 @@ export function refuseUnattended(question: AskQuestion, session: SessionLookup =
 /**
  * The confirmation of `session.ask`: a message box on the window that asked, on the Machine of that
  * window. Button 0 is "Send"; true only for it. Cancel is the default button, so a stray Enter sends
- * nothing. The title is the Card's own words: it stays out of the main line, which is worfy's.
+ * nothing. The title is the Card's own words: it stays out of the main line, which is worfy's. `signal` closes the box
+ * as a Cancel.
  */
-export async function confirmCardMessage(owner: BrowserWindow | null, prompt: CardPrompt, box: Pick<Dialog, 'showMessageBox'> = dialog): Promise<boolean> {
+export async function confirmCardMessage(owner: BrowserWindow | null, prompt: CardPrompt, box: Pick<Dialog, 'showMessageBox'> = dialog, signal?: AbortSignal): Promise<boolean> {
   const options = {
     type: 'question' as const,
     buttons: ['Send', 'Cancel'],
@@ -61,9 +63,38 @@ export async function confirmCardMessage(owner: BrowserWindow | null, prompt: Ca
     message: `A Card wants to send a message to ${prompt.recipientLabel}.`,
     detail: `Card: ${shownTitle(prompt.cardTitle)}\n\n${prompt.message}`,
     noLink: true,
+    ...(signal === undefined ? {} : { signal }),
   }
   const { response } = owner ? await box.showMessageBox(owner, options) : await box.showMessageBox(options)
   return response === 0
+}
+
+/** The dialogs open for the page of each window. */
+const pageDialogs = new WeakMap<object, Set<AbortController>>()
+
+/**
+ * Runs `show` with a signal that fires once the page of `window` is gone: a new document in it, as after the drop of a
+ * link, or its crash. A native dialog outlives the page, and its "Send" would then reach nobody and say nothing.
+ */
+async function whilePageLives<T>(window: NavigatingClient, show: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  let dialogs = pageDialogs.get(window)
+  if (dialogs === undefined) {
+    const own = new Set<AbortController>()
+    const close = (): void => {
+      for (const each of own) each.abort()
+    }
+    onNewDocument(window, close)
+    onPageGone(window, close)
+    pageDialogs.set(window, own)
+    dialogs = own
+  }
+  const dialog = new AbortController()
+  dialogs.add(dialog)
+  try {
+    return await show(dialog.signal)
+  } finally {
+    dialogs.delete(dialog)
+  }
 }
 
 /**
@@ -104,6 +135,8 @@ export default [
   }),
   defineHandler(cardApiAskPrepare, ({ projectId, cardId, text }, { event }) => cardAsk().prepare(projectId, cardId, text, clientOf(event))),
   // `local`: only a window of this Machine calls it, so the sender is a window's webContents.
-  defineHandler(cardApiConfirm, async (prompt, { event }) => ({ send: await confirmCardMessage(BrowserWindow.fromWebContents(event.sender), prompt) })),
+  defineHandler(cardApiConfirm, async (prompt, { event }) => ({
+    send: await whilePageLives(event.sender, (signal) => confirmCardMessage(BrowserWindow.fromWebContents(event.sender), prompt, dialog, signal)),
+  })),
   defineHandler(cardApiAskFinish, ({ projectId, askId, send }, { event }) => cardAsk().finish(projectId, askId, send, clientOf(event))),
 ] satisfies HandlerModule
