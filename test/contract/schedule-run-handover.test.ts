@@ -674,6 +674,23 @@ describe('a message written while the agent answers the change of hands (worfy-p
       expect(world.session().queued()).toMatchObject({ items: [{ text: WORDS }], paused: true, interrupted: true })
     })
 
+    for (const removed of ['before they write', 'after the first message'] as const) {
+      it(`${vendor}: the held message is taken out ${removed}: nothing holds what they write any more, and it goes in its order`, async () => {
+        const { world, answer, prompts } = await handing(vendor, [WORDS])
+        const takeOut = () => expect(world.session().removeQueued(world.session().queued().items[0]!.id)).toBe(true)
+        if (removed === 'before they write') takeOut()
+        expect(world.session().send(MORE)).toBe('queued')
+        if (removed === 'after the first message') takeOut()
+        expect(world.session().send('Then the docs')).toBe('queued')
+        await settle()
+        expect(prompts).toEqual([])
+        answer()
+        await expectHandedOver(world, 'its turn was interrupted')
+        await vi.waitFor(() => expect(prompts).toEqual([{ text: MORE, unattended: false }]), { timeout: WAIT_MS })
+        expect(world.session().queued()).toMatchObject({ items: [{ text: 'Then the docs' }], paused: false })
+      })
+    }
+
     it(`${vendor}: Send queued meanwhile waits for the Session to be theirs too`, async () => {
       const { world, answer, prompts } = await handing(vendor, [WORDS])
       world.session().sendQueued()
@@ -700,8 +717,41 @@ describe('a message written while the agent answers the change of hands (worfy-p
     })
   }
 
+  const linesOf = (script: string): string[] => readFileSync(join(AGENT_SCRIPTS, `${script}.jsonl`), 'utf8').split(/\r?\n/u).filter((line) => line !== '')
+  const HOLDS = {
+    'the agent dies': async (world: World) => {
+      world.releases.release('dies')
+      await vi.waitFor(() => expect(world.session().state).toBe('error'), { timeout: WAIT_MS })
+    },
+    'the Session is halted': async (world: World) => void (await world.session().halt()),
+  }
+  for (const [holds, make] of Object.entries(HOLDS)) {
+    it(`${holds} after it: it stays held once the Session is theirs`, async () => {
+      const { world, answer, prompts } = await handing('claude', [], { lines: [...linesOf('interrupt'), '{"fake": "wait_release", "name": "dies"}', '{"fake": "crash", "error": "Claude Code died"}'] })
+      expect(world.session().send(WORDS)).toBe('queued')
+      const session = world.session()
+      await make(world)
+      answer()
+      expect((await world.ended).outcome).toEqual({ kind: 'needs-you', reason: 'its turn was interrupted' })
+      await settle()
+      expect(session.unattended).toBe(false)
+      expect(prompts).toEqual([])
+      expect(session.queued()).toMatchObject({ items: [{ text: WORDS }], paused: true })
+    })
+  }
+
+  it('the agent dies after it, and they write once more: the second one goes past it, as to any Session whose agent died', async () => {
+    const { world, answer, prompts } = await handing('claude', [], { lines: [...linesOf('interrupt'), '{"fake": "wait_release", "name": "dies"}', '{"fake": "crash", "error": "Claude Code died"}'] })
+    expect(world.session().send(WORDS)).toBe('queued')
+    await HOLDS['the agent dies'](world)
+    expect(world.session().send(MORE)).toBe('queued')
+    answer()
+    await expectHandedOver(world, 'its turn was interrupted')
+    await vi.waitFor(() => expect(prompts).toEqual([{ text: MORE, unattended: false }]), { timeout: WAIT_MS })
+    expect(world.session().queued()).toMatchObject({ items: [{ text: WORDS }], paused: true })
+  })
+
   it('an Interrupt after it, of a turn the agent began by itself, holds it', async () => {
-    const linesOf = (script: string): string[] => readFileSync(join(AGENT_SCRIPTS, `${script}.jsonl`), 'utf8').split(/\r?\n/u).filter((line) => line !== '')
     const { world, answer, prompts } = await handing('claude', [], { lines: [...linesOf('interrupt'), '{"fake": "wait_release", "name": "report"}', ...linesOf('interrupt').slice(1), '{"fake": "wait_message"}'] })
     expect(world.session().send(WORDS)).toBe('queued')
     world.releases.release('report')

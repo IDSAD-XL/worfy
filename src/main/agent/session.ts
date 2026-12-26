@@ -310,7 +310,7 @@ export class Session {
   private stopUnderWay: Promise<void> | null = null
   /** Set by hold() while worfy quits: nothing more goes into the process; the queue stays as it is. */
   private holding = false
-  /** Set while the agent answers the change of hands (startHandOver()): nothing goes into the process. `held`: the queue was held before that. */
+  /** Set while the agent answers the change of hands (startHandOver()): nothing goes into the process. `held`: something else holds the queue too. */
   private handing: { held: boolean } | null = null
   /** The queue entries, held, that stood there when the last message went past them: takeBackWaiting() puts it behind them. */
   private sentAfter: ReadonlySet<string> = new Set()
@@ -605,6 +605,8 @@ export class Session {
       return 'queued'
     }
     if (this.occupied) {
+      // What was held before the change of hands is out of the queue: it holds nothing that comes now.
+      if (this.handing !== null && !this.queue.paused) this.handing.held = false
       // Written behind one that goes past the held messages, it goes after that one. Held for the change of hands alone, all of them go then.
       const past = this.queue.paused && (this.queue.first !== undefined || (this.handing !== null && this.heldByPerson(this.handing)))
       this.queue.add(text, attachments, masking, marks, past)
@@ -764,7 +766,13 @@ export class Session {
     }
   }
 
-  /** Whether more than the change of hands holds the queue: it was held before, or an Interrupt came meanwhile. */
+  /** Holds the queue for "Send queued", also past the end of a change of hands under way. */
+  private holdQueue(): void {
+    if (this.handing !== null) this.handing.held = true
+    this.queue.pause()
+  }
+
+  /** Whether more than the change of hands holds the queue: it was held before, the process ended (holdQueue), or an Interrupt came meanwhile. */
   private heldByPerson(handing: { held: boolean }): boolean {
     return handing.held || this.queued().interrupted === true
   }
@@ -865,7 +873,7 @@ export class Session {
     if (this.closing) return false
     this.halted = true
     this.takeBackWaiting()
-    this.queue.pause()
+    this.holdQueue()
     this.permissions.cancelAll()
     const handle = this.run?.handle
     if (!inTurn(this.stateValue) || !handle) return false
@@ -1745,7 +1753,7 @@ export class Session {
     this.resetTasks()
     this.returnUnbegun(run)
     // What waits in the queue goes when the user asks ("Send queued"), not into a new process by itself.
-    this.queue.pause()
+    this.holdQueue()
     this.setState('error', error)
     // The agent is gone: nobody waits for these answers any more.
     this.permissions.cancelAll()
