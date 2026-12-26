@@ -195,7 +195,9 @@ under them. It finds any pull request the Project's GitHub account can see, not 
   behind single sign-on, part of the results when GitHub timed out, the first 1,000 only, the search paused until a
   time by GitHub's rate limit (the search then runs again by itself at that time, also when GitHub refused only the
   details of its rows, unless another search or Clear
-  comes first; a Load more it refuses keeps the pages shown), a refused sign-in (with **Open Health check**, or the line that names the Linked machine, as in the status line). GitHub's own words of a search it cannot
+  comes first; the rows shown, the selected result and an open Review mode stay while it runs and when GitHub refuses
+  it again; a Load more it refuses keeps the pages shown, and **Load more** is inactive until the page that waits has been
+  asked for again), a refused sign-in (with **Open Health check**, or the line that names the Linked machine, as in the status line). GitHub's own words of a search it cannot
   parse (422) stand under the field instead, and the field is framed red until the text changes.
 
 On a read-only screen of a Linked machine the search works through the Project machine, as reads do; **☆ Save** is
@@ -232,7 +234,8 @@ files. The draft waits until the files of the PR are read without an error: afte
 limit) **Refresh** reads them and starts it. When the start itself is refused (the Profile did not answer in time), the
 reason stands above the diff, and **Refresh** asks again, with the Agent review when that was chosen; the reason goes
 once the draft is there. A PR has one draft whatever the letter case of its repository's name: one begun under a name
-typed in another case is the draft of that PR. After that the marks live only in
+typed in another case is the draft of that PR. A repository renamed on GitHub is another name: a PR opened by the old
+name keeps it and the draft begun under it, and the same PR found by a search has the new name and a draft of its own. After that the marks live only in
 worfy and are never written to GitHub. A mark belongs to the blob of the file's new side: a push that changes the file
 shows it not Viewed again.
 

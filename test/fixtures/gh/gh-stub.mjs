@@ -44,6 +44,7 @@
 //     of more PRs than `detailsMax` fails with HTTP 504, as GitHub times out on a heavy page. `rateLimit` goes
 //     into every answer. A details query gets the page of `reviewThreads` and `comments` it asks for, with `totalCount`
 //     and `pageInfo`; past a `$cursor` too (worfy-polish 339).
+//     A pull of graphql.json with `"formerly"` is found by that name of its repository too, as GitHub finds a renamed one.
 //     A pull of graphql.json with `"hidden": true` sits in a repository the token cannot see: its alias is null and
 //     the error is "Could not resolve to a Repository with the name …", as GitHub answers for a private one.
 //     A pull with `"internalError": {"message"?, "always"?}` fails every details query that asks for it: the body is
@@ -332,7 +333,7 @@ function graphql() {
     for (const key of aliases) {
       const n = key.slice(1)
       const slug = `${vars[`o${n}`]}/${vars[`n${n}`]}`
-      const pull = world.pulls.find((each) => sameName(each.repo, slug) && each.number === Number(vars[key]))
+      const pull = world.pulls.find((each) => (sameName(each.repo, slug) || (each.formerly !== undefined && sameName(each.formerly, slug))) && each.number === Number(vars[key]))
       if (pull?.hidden === true) {
         data[`p${n}`] = null
         errors.push({ type: 'NOT_FOUND', path: [`p${n}`], message: `Could not resolve to a Repository with the name '${slug}'.` })

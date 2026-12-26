@@ -497,7 +497,10 @@ export class PrSearch {
     for (const [n, each] of page.entries()) {
       const key = pullKeyOf(account, each.repo, each.number)
       const answered = data[`p${n}`] as { nameWithOwner?: unknown; pullRequest?: unknown } | null | undefined
-      const pull = readPull(typeof answered?.nameWithOwner === 'string' ? answered.nameWithOwner : each.repo, answered?.pullRequest, !light)
+      // GitHub's spelling of the name asked. Another name is a repository renamed since: the row keeps the name asked,
+      // under which a review draft of the PR may lie.
+      const spelled = typeof answered?.nameWithOwner === 'string' && answered.nameWithOwner.toLowerCase() === each.repo.toLowerCase() ? answered.nameWithOwner : each.repo
+      const pull = readPull(spelled, answered?.pullRequest, !light)
       if (pull === null) {
         this.pulls.delete(key)
         if (page.length === 1) notices.push(this.unreadable(answer, errors.map((error) => error.message).join(' '), each, account))

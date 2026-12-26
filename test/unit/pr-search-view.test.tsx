@@ -735,6 +735,171 @@ describe('review round 1: pages, the pull memory, the window focus, the pause', 
     expect(screen.queryByTestId('pr-search-results')).toBeNull()
   }, ms(10_000))
 
+  describe('rows and `pausedUntil` in one answer: GitHub refused the rest of the rows (worfy-polish 489)', () => {
+    const until = (): string => new Date(Date.now() + 1000).toISOString()
+    const [RETRY_ROW, OTHER_ROW] = [searchRow(RETRY, false), searchRow(OTHER, false)]
+    /** `prSearch.run` whose nth call answers `answers[n]`, the last one from then on; `release` lets a held call answer. */
+    function held(...answers: (() => PrSearchResult)[]) {
+      let asked = 0
+      return { 'prSearch.run': () => ({ ok: true as const, value: answers[Math.min(asked++, answers.length - 1)]!() }) }
+    }
+    const partial = (over: Partial<PrSearchResult> = {}) => (): PrSearchResult => result([OTHER_ROW], { issueCount: 2, pausedUntil: until(), notices: [PAUSE], ...over })
+    const whole = (over: Partial<PrSearchResult> = {}) => (): PrSearchResult => result([RETRY_ROW, OTHER_ROW], over)
+    const refusal = (): PrSearchResult => result([], { issueCount: 0, pausedUntil: until(), notices: [PAUSE] })
+    let watcher: MutationObserver | null = null
+    afterEach(() => watcher?.disconnect())
+    /** What the list held at each change of the view, without repeats. */
+    function seenLists(): string[] {
+      const seen = [keys().join(' ')]
+      const look = (): void => {
+        const list = screen.queryAllByTestId('pr-inbox-row').map((each) => `${each.dataset.repo}#${each.dataset.number}`).join(' ')
+        if (seen.at(-1) !== list) seen.push(list)
+      }
+      watcher = new MutationObserver(look)
+      watcher.observe(document, { subtree: true, childList: true })
+      return seen
+    }
+    const [ONE, BOTH] = ['other-org/tools#5', `${WEB}#77 other-org/tools#5`]
+
+    /** The bridge answers `prSearch.run` only when `go` is called, from the second call on. */
+    async function heldView(...answers: (() => PrSearchResult)[]): Promise<{ go: () => void; waiting: () => boolean }> {
+      const shown = held(...answers)
+      await view(shown)
+      const bridge = (globalThis as { worfy?: WorfyBridge }).worfy!
+      const invoke = bridge.invoke
+      let first = true
+      let open: (() => void) | null = null
+      bridge.invoke = (channel, input) => {
+        const answer = invoke(channel, input)
+        if (channel !== 'prSearch.run') return answer
+        if (first) {
+          first = false
+          return answer
+        }
+        return new Promise((resolve) => {
+          open = () => resolve(answer)
+        })
+      }
+      const go = (): void => {
+        const release = open
+        open = null
+        release?.()
+      }
+      return { go, waiting: () => open !== null }
+    }
+
+    it('the repeat keeps the rows until its answer, and its answer brings the rest; the pane stays on its PR', async () => {
+      const main = await heldView(partial(), whole())
+      await search('retry')
+      const seen = seenLists()
+      await waitFor(() => expect(main.waiting()).toBe(true), { timeout: ms(4000) })
+      await act(async () => Promise.resolve())
+      expect(keys().join(' ')).toBe(ONE)
+      expect(screen.getByTestId('pr-search-heading').textContent).toBe('Search · 2 results')
+      await act(async () => main.go())
+      await waitFor(() => expect(keys().join(' ')).toBe(BOTH))
+      expect(seen).toEqual([ONE, BOTH])
+      expect(screen.queryAllByTestId('pr-search-notice')).toHaveLength(0)
+      // The PR read before the answer came stays the selected one, though it is no more the first.
+      expect(selected()).toEqual(['other-org/tools#5'])
+      // A search the person starts selects its first result, as before.
+      fireEvent.click(screen.getByTestId('pr-search-refresh'))
+      await waitFor(() => expect(main.waiting()).toBe(true))
+      expect(screen.queryAllByTestId('pr-inbox-row')).toHaveLength(0)
+      await act(async () => main.go())
+      await waitFor(() => expect(selected()).toEqual([`${WEB}#77`]))
+    }, ms(10_000))
+
+    it('a repeat refused in its turn keeps the rows, their count and says the new time; the next one brings the rest', async () => {
+      const LATER: PrSearchNotice = { ...PAUSE, text: 'Search paused until 13:01 (GitHub rate limit)' }
+      await view(held(partial(), () => ({ ...refusal(), notices: [LATER] }), whole()))
+      await search('retry')
+      const seen = seenLists()
+      await waitFor(() => expect(screen.getAllByTestId('pr-search-notice').map((each) => each.textContent)).toEqual([LATER.text]), { timeout: ms(4000) })
+      expect(keys().join(' ')).toBe(ONE)
+      expect(screen.getByTestId('pr-search-heading').textContent).toBe('Search · 2 results')
+      await waitFor(() => expect(keys().join(' ')).toBe(BOTH), { timeout: ms(4000) })
+      expect(seen).toEqual([ONE, BOTH])
+      expect(runs()).toHaveLength(3)
+    }, ms(15_000))
+
+    it('a repeat refused for its rows alone, with a next page to come, keeps the rows too', async () => {
+      await view(held(partial({ cursor: 'c1' }), () => ({ ...refusal(), issueCount: 2, cursor: 'c1' }), whole({ cursor: 'c1' })))
+      await search('retry')
+      const seen = seenLists()
+      await waitFor(() => expect(keys().join(' ')).toBe(BOTH), { timeout: ms(6000) })
+      expect(seen).toEqual([ONE, BOTH])
+    }, ms(15_000))
+
+    it('a repeat GitHub answers in part keeps a row shown that the answer lacks; a whole answer without it takes it away', async () => {
+      await view(held(partial(), () => result([RETRY_ROW], { issueCount: 2, pausedUntil: until(), notices: [PAUSE] }), () => result([RETRY_ROW])))
+      await search('retry')
+      const seen = seenLists()
+      await waitFor(() => expect(runs()).toHaveLength(3), { timeout: ms(6000) })
+      await waitFor(() => expect(screen.queryAllByTestId('pr-search-notice')).toHaveLength(0))
+      expect(seen).toEqual([ONE, BOTH, `${WEB}#77`])
+    }, ms(15_000))
+
+    it('a repeat that fails in worfy itself keeps the rows, says so in place of the pause, and Load more works again', async () => {
+      let asked = 0
+      await view({ 'prSearch.run': () => (asked++ === 0 ? { ok: true, value: partial({ cursor: 'c1' })() } : { ok: false, error: 'the link is down' }) })
+      await search('retry')
+      await waitFor(() => expect(screen.getAllByTestId('pr-search-notice').map((each) => each.textContent)).toEqual(['The search failed: the link is down']), { timeout: ms(4000) })
+      expect(keys().join(' ')).toBe(ONE)
+      expect((screen.getByTestId('pr-search-load-more') as HTMLButtonElement).disabled).toBe(false)
+    }, ms(10_000))
+
+    it('Review mode open on a result is not mounted anew by the repeat, refused or not', async () => {
+      await view(held(partial(), refusal, whole()))
+      await search('retry')
+      fireEvent.click(within(pane()).getByRole('button', { name: /Start review/ }))
+      const review = await screen.findByTestId('pr-review-mode')
+      expect(review.dataset.number).toBe('5')
+      await waitFor(() => expect(runs()).toHaveLength(3), { timeout: ms(6000) })
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 50)))
+      expect(screen.getByTestId('pr-review-mode')).toBe(review)
+    }, ms(15_000))
+
+    it('Load more during the pause asks for the page not read to the end first: no row of it is lost', async () => {
+      const second = row(API, 9, { title: 'Second page', author: BO })
+      const byCursor: Record<string, (() => PrSearchResult)[]> = {
+        first: [partial({ issueCount: 3, cursor: 'c1' }), refusal, whole({ issueCount: 3, cursor: 'c1' })],
+        c1: [() => result([searchRow(second, false)], { issueCount: 3 })],
+      }
+      await view({ 'prSearch.run': (input) => { const left = byCursor[(input as { cursor: string | null }).cursor ?? 'first']!; return { ok: true, value: (left.length > 1 ? left.shift()! : left[0]!)() } } })
+      await search('retry')
+      expect((screen.getByTestId('pr-search-load-more') as HTMLButtonElement).disabled).toBe(true)
+      fireEvent.click(screen.getByTestId('pr-search-load-more'))
+      await waitFor(() => expect(keys().join(' ')).toBe(BOTH), { timeout: ms(4000) })
+      fireEvent.click(screen.getByTestId('pr-search-load-more'))
+      await waitFor(() => expect(keys().join(' ')).toBe(`${BOTH} ${API}#9`))
+      expect(runs().map((input) => (input as { cursor: string | null }).cursor)).toEqual([null, null, null, 'c1'])
+      expect(screen.queryAllByTestId('pr-search-notice')).toHaveLength(0)
+    }, ms(10_000))
+  })
+
+  it('a second search has a PR as it is now: the pane shows that, not its read from before the search (worfy-polish 489)', async () => {
+    const at = (time: number, ci: PrInboxRow['ci']): PrSearchRow => ({ ...searchRow({ ...RETRY, ci }, false), title: `Retry at ${time}` })
+    let time = 0
+    await view({
+      'prSearch.run': () => ({ ok: true, value: result([at(time, time === 0 ? 'running' : 'failing')], { searchedAt: new Date(NOW + time).toISOString() }) }),
+      'prSearch.pull': () => ({ ok: true, value: { row: at(time, time === 0 ? 'running' : 'failing'), readAt: new Date(NOW + time).toISOString(), notices: [] } }),
+    })
+    const title = (): string | null => within(pane()).getByTestId('pr-inbox-pane-title').textContent
+    await search('retry')
+    await waitFor(() => expect(pulls()).toHaveLength(1))
+    expect(title()).toContain('Retry at 0')
+    time = 2 * MIN
+    await search('retry 429')
+    expect(title()).toContain(`Retry at ${2 * MIN}`)
+    expect(pulls()).toHaveLength(1)
+    // A read later than the search is the newer one.
+    time = 5 * MIN
+    vi.setSystemTime(NOW + time)
+    fireEvent.focus(window)
+    await waitFor(() => expect(title()).toContain(`Retry at ${5 * MIN}`))
+  })
+
   it('a new search that finds the same PR updated reads it again, and the pane never shows a read older than the result', async () => {
     const NEWER = { ...RETRY, title: 'Retry on 429 and 503', updatedAt: ago(MIN) }
     await view({

@@ -671,12 +671,25 @@ const REFUSALS: ReadonlySet<PrSearchNotice['kind']> = new Set(['rate-limit', 'fa
 /** A page main refused: no rows, no next page, and a pause or a refusal that says why (not just the end of the results). */
 const refused = (page: PrSearchResult): boolean => page.rows.length === 0 && page.cursor === null && (page.pausedUntil !== null || page.notices.some((each) => REFUSALS.has(each.kind)))
 
-/** The notices of the pages shown and of a new one, each once; a new rate-limit notice replaces an old one. */
+/** The notices without the one of the rate limit: its time is over once GitHub was asked again. */
+const unpaused = (notices: readonly PrSearchNotice[]): PrSearchNotice[] => notices.filter((each) => each.kind !== 'rate-limit')
+
+/** The notices of the pages shown and of a new one, each once. */
 function joined(before: readonly PrSearchNotice[], added: readonly PrSearchNotice[]): PrSearchNotice[] {
-  const pause = added.some((each) => each.kind === 'rate-limit')
-  const kept = before.filter((each) => !(pause && each.kind === 'rate-limit'))
+  const kept = unpaused(before)
   const seen = new Set(kept.map((each) => `${each.kind}:${each.text}`))
   return [...kept, ...added.filter((each) => !seen.has(`${each.kind}:${each.text}`))]
+}
+
+/**
+ * The first page after its repeat at the end of a pause: the answer, but what is on screen stays while GitHub still
+ * refuses — all of it when the search itself is refused, the rows the answer lacks when only its rows are.
+ */
+function repeated(shown: PrSearchResult, answer: PrSearchResult): PrSearchResult {
+  if (refused(answer)) return { ...shown, pausedUntil: answer.pausedUntil, notices: joined(shown.notices, answer.notices) }
+  if (answer.pausedUntil === null) return answer
+  const read = new Set(answer.rows.map(rowKey))
+  return { ...answer, rows: [...answer.rows, ...shown.rows.filter((each) => !read.has(rowKey(each)))] }
 }
 
 /**
@@ -707,7 +720,7 @@ export function usePrSearch(projectId: string): PrSearch {
 
   /** The search that waits for the end of a rate-limit pause, and `send` as of the last render, which it calls. */
   const pending = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const again = useRef<(shown: ShownSearch, cursor: string | null) => void>(() => undefined)
+  const again = useRef<(shown: ShownSearch, cursor: string | null, repeat: boolean) => void>(() => undefined)
   const wake = useCallback(() => {
     if (pending.current === null) return
     clearTimeout(pending.current)
@@ -715,16 +728,20 @@ export function usePrSearch(projectId: string): PrSearch {
   }, [])
   useEffect(() => wake, [wake])
 
+  // `repeat`: the timer runs the search, not the person, who may be reading its rows (a diff in Review mode too): they
+  // stay until the answer, and after it when GitHub refuses again.
   const send = useCallback(
-    (shown: ShownSearch, cursor: string | null) => {
+    (shown: ShownSearch, cursor: string | null, repeat = false) => {
       wake()
       const request = ++asked.current
       current.current = { ...current.current, scope: shown.scope }
-      setState((before) => ({ ...before, scope: shown.scope, shown, running: true, failure: null, result: cursor === null ? null : before.result }))
+      setState((before) => ({ ...before, scope: shown.scope, shown, running: true, failure: null, result: cursor === null && !repeat ? null : before.result }))
       void invoke('prSearch.run', { projectId, text: shown.text, scope: shown.scope, cursor }).then((answer) => {
         if (asked.current !== request) return
         if (!answer.ok) {
-          setState((before) => ({ ...before, running: false, failure: `The search failed: ${readableReason(answer.error)}` }))
+          // Nothing waits for the end of a pause any more: its time goes, or Load more would stay inactive.
+          const settled = (result: PrSearchResult | null) => (result === null || result.pausedUntil === null ? result : { ...result, pausedUntil: null, notices: unpaused(result.notices) })
+          setState((before) => ({ ...before, running: false, result: settled(before.result), failure: `The search failed: ${readableReason(answer.error)}` }))
           return
         }
         // A search refused for the rate limit runs again by itself when the pause ends, unless another search or
@@ -734,11 +751,12 @@ export function usePrSearch(projectId: string): PrSearch {
           wake()
           pending.current = setTimeout(() => {
             pending.current = null
-            if (asked.current === request) again.current(shown, cursor)
+            if (asked.current === request) again.current(shown, cursor, true)
           }, Math.max(PAUSE_MIN_MS, until - Date.now()))
         }
         setState((before) => {
-          if (cursor === null || before.result === null) return { ...before, running: false, result: answer.value }
+          if (before.result === null) return { ...before, running: false, result: answer.value }
+          if (cursor === null) return { ...before, running: false, result: repeated(before.result, answer.value) }
           // A page main refused (the pause, a failure) brings no rows and no cursor: the pages shown keep their count,
           // their cursor and their notices, and its own notices join them.
           if (refused(answer.value)) return { ...before, running: false, result: { ...before.result, pausedUntil: answer.value.pausedUntil, notices: joined(before.result.notices, answer.value.notices) } }

@@ -201,6 +201,11 @@ describe('prSearch.run: the name of one PR (worfy-polish 372)', () => {
     expect(bench.detailsCalls()).toHaveLength(2)
   })
 
+  it('typed by a name the repository had before GitHub renamed it: the row keeps the name typed, where a draft begun under it lies (worfy-polish 489)', async () => {
+    const bench = setUp([stubPull('demo-org/web-new', 5, { formerly: 'demo-org/web-old' })])
+    expect((await run(bench, 'demo-org/web-old#5')).rows.map((row) => [row.repo, row.number])).toEqual([['demo-org/web-old', 5]])
+  })
+
   it('the name inside other words is an ordinary search', async () => {
     const bench = setUp([stubPull(WEB, 5)])
     bench.answers([])
@@ -277,23 +282,23 @@ describe('prSearch.run: the rows', () => {
 
   describe('a PR in memory whose updatedAt stays, by the rule of the PR inbox (worfy-polish 489)', () => {
     /** `stubPull` of WEB with the state of CI, of mergeability and of the PR itself. */
-    const inState = (number: number, { ci = 'SUCCESS', merge = 'CLEAN', state = 'OPEN' }: { ci?: string; merge?: string; state?: string } = {}) => {
+    const inState = (number: number, { ci = 'SUCCESS', merge = 'CLEAN', state = 'OPEN' }: { ci?: string; merge?: string | null; state?: string } = {}) => {
       const pull = stubPull(WEB, number)
-      return { ...pull, pull: { ...pull.pull, state, mergeStateStatus: merge, commits: { nodes: [{ commit: { author: { user: { login: 'dev-ana' } }, statusCheckRollup: { state: ci } } }] } } }
+      return { ...pull, pull: { ...pull.pull, state, mergeStateStatus: merge as string, commits: { nodes: [{ commit: { author: { user: { login: 'dev-ana' } }, statusCheckRollup: { state: ci } } }] } } }
     }
     const world = (bench: Bench, pulls: ReturnType<typeof stubPull>[]) => writeFileSync(join(bench.gh.dir, 'graphql.json'), JSON.stringify({ viewer: ME, pulls }))
-    const asked = (bench: Bench): (string | undefined)[][] => bench.detailsCalls().map((args) => ['k0', 'k1', 'k2', 'k3'].map((name) => varOf(args, name)).filter((each) => each !== undefined))
+    const asked = (bench: Bench): (string | undefined)[][] => bench.detailsCalls().map((args) => ['k0', 'k1', 'k2', 'k3', 'k4'].map((name) => varOf(args, name)).filter((each) => each !== undefined))
 
     it('whose CI ran or whose mergeability GitHub had not computed is read again; a settled or a merged one is not', async () => {
       // GitHub computes no mergeability of a merged PR: UNKNOWN is its last word.
       const others = [inState(7), inState(8, { merge: 'UNKNOWN', state: 'MERGED' })]
-      const bench = setUp([inState(5, { ci: 'PENDING' }), inState(6, { merge: 'UNKNOWN' }), ...others])
-      bench.answers([{ q: PROJECT_Q, nodes: [5, 6, 7, 8].map((number) => node(WEB, number)) }])
-      expect((await run(bench, 'retry')).rows.map((row) => [row.ci, row.mergeStateStatus])).toEqual([['running', 'CLEAN'], ['passing', 'UNKNOWN'], ['passing', 'CLEAN'], ['passing', 'UNKNOWN']])
-      world(bench, [inState(5, { ci: 'FAILURE' }), inState(6, { merge: 'DIRTY' }), ...others])
+      const bench = setUp([inState(5, { ci: 'PENDING' }), inState(6, { merge: 'UNKNOWN' }), ...others, inState(9, { merge: null })])
+      bench.answers([{ q: PROJECT_Q, nodes: [5, 6, 7, 8, 9].map((number) => node(WEB, number)) }])
+      expect((await run(bench, 'retry')).rows.map((row) => [row.ci, row.mergeStateStatus])).toEqual([['running', 'CLEAN'], ['passing', 'UNKNOWN'], ['passing', 'CLEAN'], ['passing', 'UNKNOWN'], ['passing', null]])
+      world(bench, [inState(5, { ci: 'FAILURE' }), inState(6, { merge: 'DIRTY' }), ...others, inState(9, { merge: 'BEHIND' })])
       bench.clock.now += 61_000
-      expect((await run(bench, 'retry')).rows.map((row) => [row.ci, row.mergeStateStatus])).toEqual([['failing', 'CLEAN'], ['passing', 'DIRTY'], ['passing', 'CLEAN'], ['passing', 'UNKNOWN']])
-      expect(asked(bench)).toEqual([['5', '6', '7', '8'], ['5', '6']])
+      expect((await run(bench, 'retry')).rows.map((row) => [row.ci, row.mergeStateStatus])).toEqual([['failing', 'CLEAN'], ['passing', 'DIRTY'], ['passing', 'CLEAN'], ['passing', 'UNKNOWN'], ['passing', 'BEHIND']])
+      expect(asked(bench)).toEqual([['5', '6', '7', '8', '9'], ['5', '6', '9']])
       // All settled now: no further call.
       bench.clock.now += 61_000
       await run(bench, 'retry')
