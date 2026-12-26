@@ -1,6 +1,6 @@
 # Vendors
 
-> Перевод [английской версии](../vendors.md), commit `8a3ba848`.
+> Перевод [английской версии](../vendors.md), commit `d6e58642`.
 
 Один Feature. **Vendor** — производитель агента, на котором идёт [Session](sessions.md): Claude Code (Anthropic) или Codex
 (OpenAI). Страница описывает, как пользователь выбирает Vendor-а и входит в него, что есть и чего нет у Session Codex, как
@@ -220,8 +220,10 @@ Node с transcript, прочитанным у Codex, и Resume продолжа�
 этого аккаунта или не удалось прочитать Profile, Session всё равно стартует. Её transcript открывается notice-ом о том, что GitHub
 этой Session недоступен и
 почему, со ссылкой «Open Health check»; в окне на Linked machine на её месте строка «Open Health check on <name>», которая
-называет ту Machine. Когда в gh нет входа для аккаунта или GitHub ему отказал, строка GitHub access её Project-а сразу падает в
-Health check и там проверяется снова; когда gh не установлен или не ответил вовремя, строка остаётся как была. Ни
+называет ту Machine. Когда в gh нет входа для аккаунта, GitHub ему отказал или не удалось прочитать Profile, строка
+GitHub access её Project-а сразу падает в Health check и там проверяется снова. Для непрочитанного Profile совет строки
+зависит от причины, как его даёт эта проверка (см. [Gate and GitHub](gate-and-github.md)). Когда gh не установлен или не
+ответил вовремя, строка остаётся как была. Ни
 notice, ни строка, ни log не содержат token-а.
 
 **Вход в Codex в Health check.** В Health check есть строка «Codex sign-in» в группе Codex, всегда non-critical, потому что
