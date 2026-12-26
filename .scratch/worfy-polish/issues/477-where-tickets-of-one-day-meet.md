@@ -19,8 +19,10 @@ Source: совместное чтение всего, что влито в worfy
 
 ## Готово, когда
 
-- [ ] Test на каждый пункт, красный без исправления, на настоящем коде обеих сторон стыка.
-- [ ] Прежние test-ы тронутых модулей и shell test-ы Harness, которые читают `wave-brief`, зелёные; страницы docs говорят то же, что код.
+- [x] Test на каждый пункт, красный без исправления, на настоящем коде обеих сторон стыка.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` over the 10 changed test files exit 0; 27 of their tests red before the fix; 40 mutants red · mac - · 50c17ab01c58b6a08c215741a2f19f9b0d4266bb
+- [x] Прежние test-ы тронутых модулей и shell test-ы Harness, которые читают `wave-brief`, зелёные; страницы docs говорят то же, что код.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 320 test files of the touched modules: 2 expectations of a new field corrected, those files again exit 0; `sh harness/bin/tests/wave-brief.test.sh` exit 0; `node scripts/check-feature-docs.mjs` exit 0 · mac - · 50c17ab01c58b6a08c215741a2f19f9b0d4266bb
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
