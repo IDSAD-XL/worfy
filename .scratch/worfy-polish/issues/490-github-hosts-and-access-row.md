@@ -20,8 +20,10 @@ Source: scan модулей GitHub, 2026-12-26, `d6e58642a`, пункты 2 и 3
 
 - [ ] Test на каждый пункт, красный без исправления; test не запускает настоящий `ssh` и не читает `~/.ssh`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/github-health.test.ts test/unit/read-checks.test.ts test/unit/ssh-host.test.ts test/contract/github-prs.test.ts test/contract/flight-recorder-github.test.ts test/contract/github-accounts.test.ts` exit 0 · mac - · 12a0ac63063ccbea1d527852b4dfadd34b8a9849
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/github-health.test.ts test/unit/github-health-app.test.ts test/unit/read-checks.test.ts test/unit/ssh-host.test.ts` after review round 1, exit 0 · mac - · ec02e8369f6ac97a7cd4654e34ceb281d334f2b6
 - [ ] Test-ы Add project, PR inbox, PR badges и Health check зелёные; страницы `docs/features/` говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 21 files of Add project, PR inbox, PR badges, Health check, Flight recorder and Schedules, exit 0; `node scripts/check-feature-docs.mjs` exit 0 · mac - · 12a0ac63063ccbea1d527852b4dfadd34b8a9849
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 24 files after review round 1, exit 0; `node scripts/check-feature-docs.mjs` exit 0 · mac - · ec02e8369f6ac97a7cd4654e34ceb281d334f2b6
 - [ ] CI PR-а зелёный.
 
 ## Итог
@@ -33,6 +35,13 @@ Source: scan модулей GitHub, 2026-12-26, `d6e58642a`, пункты 2 и 3
 3. **Строка идёт за ответами gh**. Flight recorder сообщает об ответе, только когда была хотя бы одна ветка. Тот же отказ считается повтором, только пока строка `fail`. После `ok` и `warn` прежние отказы забыты, после `unknown` остаются.
 
 Дополнение к пункту 3: `PrTracker` между запусками gh отдаёт прежнюю ошибку каждому чтению badges. Без отметки времени она снова красила бы строку сразу после «Check again». Поэтому `PrRead` получил поле `failedAt` (`src/main/github/prs.ts`, вне списка файлов ticket-а).
+
+### После review (head `a27e8080b`)
+
+- **Строка мигала у Project-а из нескольких репозиториев.** Badges читают и общую папку Project-а, которой нет в `layout.repos`. Её отказ снимался ответом репозитория, а следующее чтение приносило ту же ошибку с тем же `failedAt` как новую. Теперь время последнего сообщённого запуска gh хранится отдельно от отказа (`reportedAt`), и один запуск сообщается один раз.
+- **Send и Submit review без `github.account`** не трогают строку, которая уже `warn` по этой причине.
+- Добавлены test-ы на папки из layout-а, на непрочитанный layout, на `git+ssh://` и `ssh+git://`; условие про текст при том же времени убрано.
+- Осталось: пока sign-in потерян, а у репозитория ещё показан прежний ответ gh (до минуты), этот ответ снимает отказ общей папки. Строка один раз станет `ok` и вернётся в `fail` со следующим запуском gh.
 
 ### Кто зовёт `failed`, `signInFailed` и `answered`
 

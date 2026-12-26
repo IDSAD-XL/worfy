@@ -35,28 +35,31 @@ export async function remoteOnGithub(url: string, isGithub: (host: string) => bo
 
 ## 3. Когда отказ новый
 
-Code: `src/main/github/github-health.ts:123-138` · key lines: 131, 134, 135
+Code: `src/main/github/github-health.ts:134-152` · key lines: 141, 148, 149
 
 ```ts
   const report = (root: string, reason: string, folder: string = root, at?: number): void => {
     const project = options.project(root)
     if (project === undefined) return
     const text = `${options.feature}: ${firstLine(reason)}`
-    const folders = refused.get(project.id) ?? new Map<string, { text: string; at: number | undefined }>()
-    refused.set(project.id, folders)
     const key = folderKey(folder)
-    const last = folders.get(key)
-    if (at !== undefined && last?.at === at && last.text === text) return
+    if (at !== undefined) {
+      const run = `${project.id}\u0000${key}`
+      if (reportedAt.get(run) === at) return
+      reportedAt.set(run, at)
+    }
+    const folders = refused.get(project.id) ?? new Map<string, string>()
+    refused.set(project.id, folders)
     const status = accessRow(options.reports.current(), project.id)?.status
     // The sign-in was good meanwhile (`warn`: gh works without a github.account): what was refused before is over.
     if (status === 'ok' || status === 'warn') folders.clear()
-    const told = status !== 'unknown' && [...folders.values()].some((each) => each.text === text)
-    folders.set(key, { text, at })
+    const told = (status !== 'unknown' && [...folders.values()].includes(text)) || (status === 'warn' && NO_ACCOUNT.test(text))
+    folders.set(key, text)
     if (!told) options.reports.reportFailure('github-access', project, text, stepOf(options.feature))
   }
 ```
 
-- Что делает: хранит отказ по папке. Тот же текст считается повтором, только пока строка красная. Отказ с тем же временем запуска gh уже сообщён, и строку он не трогает.
+- Что делает: хранит отказ по папке. Тот же текст считается повтором, только пока строка красная. Один запуск gh сообщается один раз, даже когда его отказ уже снят. Строку `warn` «нет `github.account`» такой же отказ Send не трогает.
 - Почему здесь: ticket называет этот файл и правило «отказ — повтор, только пока строка красная». Время нужно потому, что `PrTracker` до следующего запуска gh отдаёт прежнюю ошибку.
 - Без него: после «Check again» новый отказ не виден, а без времени прежняя ошибка красит уже исправленную строку.
 - Требование: [Что происходит и что делаем](../issues/490-github-hosts-and-access-row.md#что-происходит-и-что-делаем)
@@ -64,7 +67,7 @@ Code: `src/main/github/github-health.ts:123-138` · key lines: 131, 134, 135
 
 ## 4. Когда строка снова зелёная
 
-Code: `src/main/github/github-health.ts:140-154` · key lines: 144, 151, 153
+Code: `src/main/github/github-health.ts:154-171` · key lines: 158, 168, 170
 
 ```ts
   const over = (project: CheckProject, is: (key: string) => boolean): void => {
@@ -75,7 +78,10 @@ Code: `src/main/github/github-health.ts:140-154` · key lines: 144, 151, 153
     refused.delete(project.id)
     options.reports.reportOk('github-access', project)
   }
-  /** A repository taken out of the Project is read no more, so nothing else would end its refusal. */
+  /**
+   * A repository taken out of the Project is read no more, so nothing else would end its refusal. Nor would it end for the
+   * common folder of a Project over several, which the badges read too: once the sign-in is back, gh finds no repository there.
+   */
   const forgetGone = async (project: CheckProject): Promise<void> => {
     const now = await options.folders?.(project).catch(() => null)
     if (now == null) return
@@ -84,11 +90,11 @@ Code: `src/main/github/github-health.ts:140-154` · key lines: 144, 151, 153
   }
 ```
 
-- Что делает: ответ снимает отказ своей папки, и `reportOk` идёт, когда отказов не осталось. Отказ папки, которой в Project-е уже нет, снимает следующий ответ любой другой.
+- Что делает: ответ снимает отказ своей папки, и `reportOk` идёт, когда отказов не осталось. Отказ папки, которая не репозиторий Project-а (убрана из него или его общая папка), снимает следующий ответ любой другой.
 - Почему здесь: ticket требует, чтобы строка не застревала красной, когда репозиторий убран.
 - Без него: `api` ответил, и строка зелёная, хотя `web` закрыт.
 - Требование: [Что происходит и что делаем](../issues/490-github-hosts-and-access-row.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: `foldersOf`, который берёт папки из layout-а приложения, своего test-а не имеет.
+- Риски и пробелы test-ов: ответ репозитория, полученный до потери sign-in, до минуты ещё показан и снимает отказ общей папки. Строка один раз станет `ok` и вернётся в `fail` со следующим запуском gh. Test-а на это нет.
 
 ## 5. Что сознательно не меняли
 
@@ -101,8 +107,8 @@ ticket-е не назван. Submit review и Send читают GitHub от ко
 
 ### 1. Зачем `PrRead` получил `failedAt`, если текст ошибки и так известен?
 Ответ: между запусками gh трекер отдаёт ту же ошибку каждому чтению. Без времени она выглядела бы новым отказом и красила бы строку, которую только что вернула «Check again».
-Строки: `src/main/github/github-health.ts:123-138`
+Строки: `src/main/github/github-health.ts:134-152`
 
 ### 2. Почему после `ok` прежние отказы забываются, а после `unknown` нет?
 Ответ: `ok` значит, что проверка дошла до всех репозиториев Project-а. `unknown` значит, что она до GitHub не дошла и об отказе ничего не говорит.
-Строки: `src/main/github/github-health.ts:123-138`
+Строки: `src/main/github/github-health.ts:134-152`
