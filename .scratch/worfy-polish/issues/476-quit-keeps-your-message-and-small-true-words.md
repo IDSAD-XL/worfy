@@ -21,7 +21,9 @@ Source: reviews 465, 470 и 472, 2026-12-25 (мелочи вне diff-а)
 ## Готово, когда
 
 - [ ] Test на каждый пункт, красный без исправления.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on the changed tests of 7 files exit 0, 15 mutants red; point 5 is a shared function with no red test · mac - · 5a7a671b8567ecaa68eca81c8d683837fa4911ae
 - [ ] Страницы `docs/features/schedules.md`, `updates.md`, `canvas.md` говорят то же, что код.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` on the 115 test files of the touched modules exit 0, `node scripts/check-feature-docs.mjs` exit 0 · mac - · 5a7a671b8567ecaa68eca81c8d683837fa4911ae
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
