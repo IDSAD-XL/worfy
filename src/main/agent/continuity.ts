@@ -975,7 +975,7 @@ export class Continuity {
    * A person held the Wave when worfy went down, by a message in the queue or an Interrupt: nothing is sent, and the chat
    * says that it does not go by itself, as it was told before the restart that taking the message out would do
    * (worfy-polish ticket 474). In a paused Project at the lift: nothing is opened before; a Wave an Update let go meanwhile
-   * is decided on in this one's place. Only once the chat was told is the Wave marked as settled: an Orchestrator that does
+   * is decided on in this one's place, and nothing is said of one the next Update waits with. Only once the chat was told is the Wave marked as settled: an Orchestrator that does
    * not open rejects, and the next start tries again. `mayOpen`: false where the record of the Orchestrator has decided
    * whether it opens, or a Run does.
    */
@@ -988,6 +988,8 @@ export class Continuity {
     }
     if (mayOpen && this.paused(projectId)) {
       const again = async (opens: boolean): Promise<ContinuityOutcome> => {
+        // Kept no more: they had let it go, and the next Update took it into its wait. Its restart, or its failure, continues it.
+        if (this.keptWave(projectId) === undefined) return waveOutcome(projectId, 'skipped', WAVE_GONE_REASON)
         const now = newer()
         // One the person does not hold: they went on since, before it was let go.
         if (now !== undefined && now.outrun !== true) return this.oneWave(wave, now, this.deps.now(), true)

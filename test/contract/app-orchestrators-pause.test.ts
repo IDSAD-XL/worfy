@@ -2160,6 +2160,59 @@ describe('the continuation after a restart in a paused Project (worfy-polish tic
     })
   }
 
+  for (const comes of [true, false]) {
+    it(`a person held the Epic when worfy went down, an Update lets a Wave go in the paused Project, they take their message out, and the next Update takes that Wave into its wait: the chat says nothing at the lift, and the Epic goes once, ${comes ? 'after the restart into that Update' : 'as that Update fails'} (worfy-polish ticket 484)`, async () => {
+      const { holdWave, heldWaves, WaveBoundary } = await import('../../src/main/update/wave-boundary')
+      const { changeUpdateState, readUpdateState, updateStateFile } = await import('../../src/main/update/state')
+      const h = await startAfterRestart(true, {
+        state: 'idle',
+        beforeRun: async () => (await withRunKnown(), holdWave(updateStateFile(), { projectId: PROJECT, epic: 'demo-epic', version: '0.7.0', at: Date.now() - 60_000, failed: true, settled: true, outrun: true })),
+      })
+      await h.reported(HELD)
+      await h.open()
+      const end = longTurn()
+      h.orchestrator()!.send('Fix the login page.')
+      await vi.waitFor(() => expect(h.prompts).toEqual(['Fix the login page.']), UNTIL)
+      const lines = epicLines()
+      await secondUpdateFails()
+      h.orchestrator()!.send(STOP)
+      await vi.waitFor(() => expect(lines).toEqual([HELD_LINE]), UNTIL)
+      h.orchestrator()!.removeQueued(h.orchestrator()!.queued().items[0]!.id)
+      const build = (phase: 'ready' | 'failed') => changeUpdateState((state) => ({ ...state, build: { phase, sha: 'd'.repeat(40), version: '0.9.0' } }))
+      // Of the start under way: each one loads the module anew.
+      const { wavesGoOn } = await import('../../src/main/agent/app-orchestrators')
+      const boundary = new WaveBoundary({ stateFile: updateStateFile, enabled: () => true, projects: () => Promise.resolve([]), send: () => Promise.resolve(), restart: () => new Promise(() => undefined), timer: () => () => undefined, goOn: wavesGoOn })
+      build('ready')
+      await boundary.check()
+      expect(readUpdateState(updateStateFile())).toMatchObject({ waveBoundary: { version: '0.9.0', projects: [{ projectId: PROJECT, epic: 'demo-epic' }] }, waveHeld: [] })
+      end()
+      await h.idle()
+
+      const before = h.reports().length
+      h.setPaused(false)
+      await vi.waitFor(() => expect(h.reports().length).toBeGreaterThan(before), UNTIL)
+      await aMoment()
+      expect(lines).toEqual([HELD_LINE])
+      expect(h.prompts).toEqual(['Fix the login page.'])
+      expect(heldWaves(updateStateFile())).toEqual([])
+      if (comes) {
+        await crash()
+        waveRestarted(true, '0.9.0', Date.now())
+        const next = await startAfterRestart(false, { state: 'idle', beforeRun: withRunKnown })
+        await vi.waitFor(() => expect(next.prompts).toEqual([continueOf('0.9.0', true)]), UNTIL)
+        await aMoment()
+        expect(next.prompts).toHaveLength(1)
+      } else {
+        build('failed')
+        await boundary.check()
+        await vi.waitFor(() => expect(h.prompts).toEqual(['Fix the login page.', continueOf('0.9.0', false)]), UNTIL)
+        await aMoment()
+        expect(h.prompts).toHaveLength(2)
+      }
+      expect(lines).toEqual([HELD_LINE, SENT_LINE])
+    })
+  }
+
   for (const paused of [false, true]) {
     for (const state of ['idle', 'busy'] as const) it(`a person held the Epic when worfy went down, and the Orchestrator, ${state === 'busy' ? 'cut off in a turn' : 'idle then'}, does not open at ${paused ? 'the lift' : 'the start'}: the next start says that the Epic does not go by itself, the one after nothing (worfy-polish ticket 474)`, async () => {
       const { holdWave } = await import('../../src/main/update/wave-boundary')
