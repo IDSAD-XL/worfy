@@ -63,6 +63,8 @@ export interface StoryMakerDeps {
   project(projectId: string): { root: string; dataDir: string; vendor: VendorId }
   /** The Project's GitHub repositories, its own first: one per clone the Profile lists (the root for one repository). */
   repos(root: string): Promise<StoryRepo[]>
+  /** The names of every clone the Profile lists, on GitHub or not, its first first (as StoryRepo.name; one null without a list). */
+  clones(root: string): Promise<(string | null)[]>
   pr(repo: StoryRepo, number: number): Promise<PrRead>
   diff(repo: StoryRepo, number: number): Promise<string>
   /** The worktree of `repo` where `branch` is checked out; the clone itself when none is. */
@@ -184,9 +186,20 @@ function repoNamed(repos: readonly StoryRepo[], asked: string | null): StoryRepo
   )
 }
 
-/** Whether `ticket` names PR `number` of `repo`: by its `PR: <repo>#N`, or a bare `PR: #N` in its one `Repo:` repository, else in the Project's first (its only one, whatever `Repo:` says). */
-function ticketNamesPr(ticket: Ticket, repo: StoryRepo, repos: readonly StoryRepo[], number: number): boolean {
-  return ticketPrsOf(ticket, repos.length === 1).some((pr) => pr.number === number && repoNamed(repos, pr.repo) === repo)
+/**
+ * Whether `ticket` names PR `number` of `repo`: by its `PR: <repo>#N`, or a bare `PR: #N` in its one `Repo:` repository,
+ * else in the Project's first (its only one, whatever `Repo:` says). `clones` — every clone of the Project by its name:
+ * a PR of one that is not on GitHub is none of `repos`.
+ */
+function ticketNamesPr(ticket: Ticket, repo: StoryRepo, repos: readonly StoryRepo[], clones: readonly (string | null)[], number: number): boolean {
+  const single = clones.length < 2
+  const clone = (name: string | null): StoryRepo | null => repos.find((one) => one.name?.toLowerCase() === name?.toLowerCase()) ?? null
+  const repoOf = (named: string | null): StoryRepo | null => {
+    if (single) return repoNamed(repos, named)
+    if (named === null) return clone(clones[0]!)
+    return clones.some((one) => one?.toLowerCase() === named.toLowerCase()) ? clone(named) : repoNamed(repos, named)
+  }
+  return ticketPrsOf(ticket, single).some((pr) => pr.number === number && repoOf(pr.repo) === repo)
 }
 
 /** Where a press's story is kept: its key, and for a PR its repository and the Project's; or how it failed before. */
@@ -361,10 +374,11 @@ export class StoryMaker {
     })
     stopIf(signal)
     if (diff.trim() === '') throw new Error(`PR #${String(number)} changes nothing: its diff is empty.`)
-    // The Ticket whose `PR:` line names this PR (ticketNamesPr).
+    // The Ticket whose `PR:` line names this PR (ticketNamesPr); none rather than one of another clone's PR.
     const model = await this.deps.workflow(root).catch(() => null)
+    const clones = await this.deps.clones(root).catch(() => null)
     stopIf(signal)
-    const ticket = model?.tickets.find((one) => ticketNamesPr(one, repo, repos, number)) ?? null
+    const ticket = clones === null ? null : (model?.tickets.find((one) => ticketNamesPr(one, repo, repos, clones, number)) ?? null)
     const ticketFile = ticket === null ? null : await this.deps.ticketFile(root, ticket).catch(() => null)
     stopIf(signal)
     const viewer = await this.deps.viewer(projectId).catch(() => null)

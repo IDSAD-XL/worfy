@@ -218,6 +218,7 @@ const appMaker = (): StoryMaker =>
       return { root: project.path, dataDir, vendor: readProjectSettings(dataDir).defaultVendor ?? 'claude' }
     },
     repos: projectRepos,
+    clones: async (root) => (await repoFolders(root)).map((repo) => repo.name),
     pr: async (repo, number): Promise<PrRead> => {
       const fields = 'title,body,author,headRefOid,headRefName,comments'
       const parsed = prViewSchema.parse(JSON.parse(await repoGh(repo, ['pr', 'view', String(number), '--json', fields])))
