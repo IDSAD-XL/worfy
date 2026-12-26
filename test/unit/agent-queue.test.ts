@@ -183,11 +183,15 @@ describe('Session queue', () => {
     h.session.send('save docs/product', [], { beside: true })
     h.session.send('Update', [], { own: true, update: '0.8.0' })
     expect(h.session.queuedMarks().map(({ own, update }) => ({ own, update }))).toEqual([{ own: true }, { own: true }, {}, {}, { own: true }, { own: true, update: '0.8.0' }])
+    expect(h.session.queuedMarks().map(({ run }) => run === true)).toEqual([false, false, true, false, false, false])
     await vi.waitFor(() => expect(h.results()).toHaveLength(7))
     await idle(h.session)
     expect(own()).toEqual(['continue: true', 'then the docs: true', 'continue, queued: true', 'next Wave: undefined', 'then the docs: undefined', 'save docs/product: true', 'Update: true'])
 
-    h.session.adoptQueue({ items: [{ id: 'before', text: 'and the tests', attachments: [], beside: true }], paused: true })
+    h.session.adoptQueue({ items: [{ id: 'before', text: 'and the tests', attachments: [], beside: true }, { id: 'asked', text: 'next Wave', attachments: [], own: true, run: 'run-1', asked: true }], paused: true })
+    // Let go by a person with "Send queued": theirs, not the run's.
+    expect(h.session.queuedMarks()).toEqual([{ id: 'before', held: true, own: true }, { id: 'asked', held: true }])
+    h.session.removeQueued('asked')
     h.session.sendQueued()
     await vi.waitFor(() => expect(own().at(-1)).toBe('and the tests: undefined'))
     h.registry.closeAll()

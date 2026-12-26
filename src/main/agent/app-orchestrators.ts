@@ -567,13 +567,16 @@ export async function continueAfterRestart(): Promise<void> {
   /** Of these, the Projects where a message takes the place of the Wave a restart cut off (not carriesOn); true: a person's. */
   const ledElsewhere = new Map<string, boolean>()
   /**
+   * What is older than a Project's Wave and so no answer to it, as it was let go: the ids of the messages held in the queue of
+   * its Orchestrator and of the Interrupt before it, and the versions of the Updates whose word waited there, held or not.
+   */
+  const stood = new Map<string, ReadonlySet<string>>()
+  /**
    * Whether a message goes on with the work the Orchestrator has, so it takes no Wave's place. The word of an Update does
-   * for the Wave of that Update alone: after a newer one's the Orchestrator starts no Wave before the next restart.
+   * for the Wave of that Update or a later one alone: after a newer one's the Orchestrator starts no Wave before the next restart.
    */
   const carriesOn = (projectId: string, { own, update }: PromptMarks): boolean =>
-    own === true && (update === undefined || heldWaves(updateStateFile()).some((held) => held.projectId === projectId && held.version === update))
-  /** The messages that stood held in the queue of a Project's Orchestrator when its Wave was let go, and the Interrupt before it: older than the Wave, they are no answer to it. */
-  const stood = new Map<string, ReadonlySet<string>>()
+    own === true && (update === undefined || stood.get(projectId)?.has(update) === true || heldWaves(updateStateFile()).some((held) => held.projectId === projectId && held.version === update))
   /** The messages and Interrupts of a person that held a Wave: they hold the Wave of a later Update too, never `stood`. */
   const heldWave = new Set<string>()
   const observe = (): (() => void) => sharedRegistry().observe((sessionId, event) => {
@@ -613,13 +616,21 @@ export async function continueAfterRestart(): Promise<void> {
       const session = sharedOrchestrators().liveSession(projectId)
       if (session === null) return null
       const old = (id: string): boolean => stood.get(projectId)?.has(id) === true
-      const messages = session.queuedMarks().filter((each) => !(each.held && old(each.id)) && !carriesOn(projectId, each)).map((each) => each.id)
+      const messages = session.queuedMarks().filter((each) => !(each.held && old(each.id)) && !carriesOn(projectId, each))
+      const theirs = messages.filter((each) => each.update === undefined && each.run !== true).map((each) => each.id)
       const interrupt = session.interruptId !== null && !old(session.interruptId) ? [session.interruptId] : []
-      if (continuity.waveWaits(projectId)) for (const id of [...interrupt, ...messages]) heldWave.add(id)
-      return interrupt.length > 0 ? 'interrupt' : messages.length > 0 ? 'message' : session.sendsNow ? null : 'turn'
+      if (continuity.waveWaits(projectId)) for (const id of [...interrupt, ...theirs]) heldWave.add(id)
+      if (interrupt.length > 0) return 'interrupt'
+      if (theirs.length > 0) return 'message'
+      if (messages.length > 0) return messages.some((each) => each.update !== undefined) ? 'update' : 'run'
+      return session.sendsNow ? null : 'turn'
     },
-    // Not from within the event of the queue.
-    tell: (projectId, line) => queueMicrotask(() => sharedOrchestrators().liveSession(projectId)?.notice(line)),
+    tell: (projectId, line) => {
+      const session = sharedOrchestrators().liveSession(projectId)
+      // Not from within the event of the queue.
+      if (session !== null) queueMicrotask(() => session.notice(line))
+      return session !== null
+    },
     hold: (projectId, record) => tellLiveSessions((watcher) => watcher.hold(projectId, record)),
     release: (projectId, nodeId) => tellLiveSessions((watcher) => watcher.release(projectId, nodeId)),
     projects: () => projects.list().map((project) => ({ id: project.id, root: project.path, dataDir: projects.dataDir(project.id) })),
@@ -734,7 +745,8 @@ export async function continueAfterRestart(): Promise<void> {
     working += 1
     if (followed.length === 0) followed = follow()
     const session = sharedOrchestrators().liveSession(projectId)
-    const before = session === null ? [] : [...session.queuedMarks().filter((each) => each.held).map((each) => each.id), ...(session.interruptId === null ? [] : [session.interruptId])]
+    const before = (session?.queuedMarks() ?? []).flatMap(({ id, held, update }) => [...(held ? [id] : []), ...(update === undefined ? [] : [update])])
+    if (session !== null && session.interruptId !== null) before.push(session.interruptId)
     stood.set(projectId, new Set(before.filter((id) => !heldWave.has(id))))
     void ran
       .catch(() => undefined)

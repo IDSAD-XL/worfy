@@ -42,6 +42,8 @@ export const promptMarks = ({ own, beside, run, asked, update }: MessageMarks): 
 export interface QueuedMarks extends PromptMarks {
   id: string
   held: boolean
+  /** A message of an Autopilot run, unless a person let it go with "Send queued". */
+  run?: true | undefined
 }
 
 /** A message in the queue, as it will be sent. */
@@ -74,10 +76,10 @@ export class MessageQueue {
     return { items: this.items.map((item) => ({ id: item.id, text: messageText(item.text, item.attachments), ...(item.run === undefined ? {} : { run: item.run }) })), paused: this.held }
   }
 
-  /** Each message, oldest first: whether it is held, and what its `prompt` event will say. */
+  /** Each message, oldest first: whether it is held, whether a run sent it, and what its `prompt` event will say. */
   get marks(): QueuedMarks[] {
     const held = this.heldIds()
-    return this.items.map((item) => ({ id: item.id, held: held.has(item.id), ...promptMarks(item) }))
+    return this.items.map((item) => ({ id: item.id, held: held.has(item.id), ...promptMarks(item), ...(item.run === undefined || item.asked === true ? {} : { run: true as const }) }))
   }
 
   /** Puts a message at the end of the queue. */

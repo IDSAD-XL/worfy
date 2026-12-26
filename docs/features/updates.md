@@ -157,7 +157,7 @@ The user comes before the Epic, and the chat says so once for each continue:
   it was not sent, and that "continue <epic>" written by hand goes on with the Epic.
 
 What held the continue holds that of a later Update too. A message that stood in the held queue before the continue came to
-wait, and an Interrupt from before it, do not hold it: the continue goes past them. When worfy goes down while the user holds
+wait, an Interrupt from before it, and the word of an earlier Update do not hold it. When worfy goes down while the user holds
 the continue, the next start gives their message back and sends no continue, also when they then take the message out; the chat
 says that the Epic does not go on by itself.
 

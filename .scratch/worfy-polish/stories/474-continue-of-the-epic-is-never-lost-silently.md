@@ -34,7 +34,7 @@ Code: `src/main/agent/session.ts:623-633` · key lines: 625, 633
 
 ## 3. Одно место решает, можно ли сейчас
 
-Code: `src/main/agent/continuity.ts:1032-1043` · key lines: 1033, 1039, 1041, 1043
+Code: `src/main/agent/continuity.ts:1057-1068` · key lines: 1058, 1064, 1066, 1068
 
 ```ts
     const waveStops = (): string | null => {
@@ -59,7 +59,7 @@ Code: `src/main/agent/continuity.ts:1032-1043` · key lines: 1033, 1039, 1041, 1
 
 ## 4. Ушло — только после отправки агенту
 
-Code: `src/main/agent/continuity.ts:1049-1063` · key lines: 1050, 1054, 1057, 1063
+Code: `src/main/agent/continuity.ts:1074-1088` · key lines: 1075, 1079, 1082, 1088
 
 ```ts
         const session = await this.deps.orchestrator(projectId)
@@ -87,28 +87,63 @@ Code: `src/main/agent/continuity.ts:1049-1063` · key lines: 1050, 1054, 1057, 1
 
 ## 5. Что держит Epic
 
-Code: `src/main/agent/app-orchestrators.ts:612-619` · key lines: 617, 618, 619
+Code: `src/main/agent/app-orchestrators.ts:615-626` · key lines: 620, 621, 622, 623, 625
 
 ```ts
     behind: (projectId) => {
       const session = sharedOrchestrators().liveSession(projectId)
       if (session === null) return null
       const old = (id: string): boolean => stood.get(projectId)?.has(id) === true
-      const messages = session.queuedMarks().filter((each) => !(each.held && old(each.id)) && !carriesOn(projectId, each)).map((each) => each.id)
+      const messages = session.queuedMarks().filter((each) => !(each.held && old(each.id)) && !carriesOn(projectId, each))
+      const theirs = messages.filter((each) => each.update === undefined && each.run !== true).map((each) => each.id)
       const interrupt = session.interruptId !== null && !old(session.interruptId) ? [session.interruptId] : []
-      if (continuity.waveWaits(projectId)) for (const id of [...interrupt, ...messages]) heldWave.add(id)
-      return interrupt.length > 0 ? 'interrupt' : messages.length > 0 ? 'message' : session.sendsNow ? null : 'turn'
+      if (continuity.waveWaits(projectId)) for (const id of [...interrupt, ...theirs]) heldWave.add(id)
+      if (interrupt.length > 0) return 'interrupt'
+      if (theirs.length > 0) return 'message'
+      if (messages.length > 0) return messages.some((each) => each.update !== undefined) ? 'update' : 'run'
+      return session.sendsNow ? null : 'turn'
 ```
 
-- Что делает: Interrupt человека держит Epic так же, как его новое сообщение. Id того, что держало Wave, запоминается в `heldWave`.
+- Что делает: Interrupt человека держит Epic так же, как его новое сообщение. Id того, чем человек держал Wave, запоминается в `heldWave`. Слово нового Update-а и сообщение Run-а отделены от сообщений человека.
 - Почему здесь: `behind` и `stood` названы в ticket-е. `Interrupt` и сообщение отличаются от старых записок одним способом: по id.
 - Без него: «continue» уходит сразу после Interrupt. После второго сорванного Update-а сообщение человека считается старой запиской, и Epic идёт мимо него.
 - Требование: [Что происходит и что делаем](../issues/474-continue-of-the-epic-is-never-lost-silently.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: Restart MCP-серверов тоже прерывает ход, но Epic не держит: человек работу не останавливал.
 
-## 6. Конец хода, в том числе смертью агента
+## 6. Что об этом помнит файл состояния
 
-Code: `src/main/agent/app-orchestrators.ts:581-596` · key lines: 581, 588, 596
+Code: `src/main/agent/continuity.ts:649-666` · key lines: 654, 657, 665
+
+```ts
+  queueChanged(projectId: string): boolean {
+    const { wave } = this.deps
+    try {
+      const kept = this.keptWave(projectId)
+      const behind = this.deps.behind?.(projectId) ?? null
+      const byPerson = behind === 'message' || behind === 'interrupt'
+      if (byPerson || behind === 'update') {
+        if (kept === undefined || (kept.settled === true ? !this.outrun.has(projectId) : !this.waveWaits(projectId))) return false
+        if (kept.settled !== true || (kept.outrun === true) !== byPerson) wave?.hold?.({ ...kept, settled: true, outrun: byPerson ? true : undefined })
+        this.outrun.add(projectId)
+        if (!byPerson) return false
+        if (!this.wasTold(kept, behind)) this.deps.tell?.(projectId, HOLDS_LINE[behind](kept.epic))
+        this.told.add(toldKey(kept, behind))
+        return false
+      }
+      if (!this.outrun.delete(projectId) || kept?.settled !== true) return false
+      wave?.hold?.({ ...kept, settled: undefined, outrun: undefined })
+      return true
+```
+
+- Что делает: пока Epic держит человек, Wave в файле отложена (`settled`) и помечена `outrun`. Слово нового Update-а только откладывает. Сообщение Run-а в файле не отмечено.
+- Почему здесь: `queueChanged` назван в ticket-е. Сюда приходит каждое изменение очереди и конец хода.
+- Без него: слово «Update is ready» записано как человек: после «Restart now» Epic стоит, а чат говорит о сообщении, которого не было. Это нашёл review.
+- Требование: [Что происходит и что делаем](../issues/474-continue-of-the-epic-is-never-lost-silently.md#что-происходит-и-что-делаем)
+- Риски и пробелы test-ов: сообщение Run-а в test-е подано в очередь напрямую, без настоящего Run-а.
+
+## 7. Конец хода, в том числе смертью агента
+
+Code: `src/main/agent/app-orchestrators.ts:584-599` · key lines: 584, 591, 599
 
 ```ts
     const over = event.type === 'state' && (event.state === 'idle' || event.state === 'error')
@@ -135,34 +170,42 @@ Code: `src/main/agent/app-orchestrators.ts:581-596` · key lines: 581, 588, 596
 - Требование: [Что происходит и что делаем](../issues/474-continue-of-the-epic-is-never-lost-silently.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: ход, начатый без сообщения, места Wave больше не занимает никогда; раньше это зависело от того, было ли до него сообщение worfy.
 
-## 7. После перезапуска чат не держит старых обещаний
+## 8. После перезапуска чат не держит старых обещаний
 
-Code: `src/main/agent/continuity.ts:956-969` · key lines: 958, 962, 965
+Code: `src/main/agent/continuity.ts:973-994` · key lines: 980, 982, 991, 993
 
 ```ts
   private async staysWithPerson(wave: WaveContinuation, each: HeldWave, mayOpen: boolean): Promise<ContinuityOutcome> {
     const { projectId, epic } = each
+    /** What the state keeps in this one's place by now. */
+    const newer = (): HeldWave | undefined => {
+      const now = this.keptWave(projectId)
+      return now !== undefined && now.at > each.at ? now : undefined
+    }
     if (mayOpen && this.paused(projectId)) {
-      this.held.push({ projectId, nodeId: '', kind: 'orchestrator', sessionId: null, queue: null, tellsOnly: true, again: () => this.staysWithPerson(wave, each, true) })
+      const again = async (opens: boolean): Promise<ContinuityOutcome> => {
+        const now = newer()
+        // One the person does not hold: they went on since, before it was let go.
+        if (now !== undefined && now.outrun !== true) return this.oneWave(wave, now, this.deps.now(), true)
+        return this.staysWithPerson(wave, now ?? each, opens)
+      }
+      this.held.push({ projectId, nodeId: '', kind: 'orchestrator', sessionId: null, queue: null, tellsOnly: true, again })
       return waveOutcome(projectId, 'interrupted', PAUSED_REASON)
     }
-    wave.hold?.({ ...each, settled: true, outrun: undefined })
-    try {
-      if (mayOpen) await this.deps.orchestrator(projectId)
-      this.deps.tell?.(projectId, STAYS_LINE(epic))
-    } catch (error) {
-      this.log(`worfy: the Orchestrator of ${projectId} was not told that ${epic} does not go on by itself: ${messageOf(error)}`)
-    }
+    if (mayOpen) await this.deps.orchestrator(projectId)
+    if (this.deps.tell?.(projectId, STAYS_LINE(epic)) === false) throw new Error('its Orchestrator is not open')
+    // One let go while the Orchestrator opened has its own way (goOn).
+    if (newer() === undefined) wave.hold?.({ ...each, settled: true, outrun: undefined })
     return waveOutcome(projectId, 'skipped', STAYS_REASON)
 ```
 
-- Что делает: Wave, которую держал человек, помечена в файле `outrun`. Старт её не шлёт и один раз говорит, что Epic сам не пойдёт. На паузе — при её снятии.
+- Что делает: Wave, которую держал человек, помечена в файле `outrun`. Старт её не шлёт и один раз говорит, что Epic сам не пойдёт. На паузе — при её снятии, и тогда Wave читается из файла заново. Отметка снимается после самих слов.
 - Почему здесь: правило 462 оставлено: после перезапуска вернувшееся сообщение не отличить от остальных, из двух ошибок выбрана безопасная.
 - Без него: чат обещал «removing it lets the Epic go on», человек убрал сообщение, а Epic стоит.
 - Требование: [Что происходит и что делаем](../issues/474-continue-of-the-epic-is-never-lost-silently.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: если Orchestrator не открылся, строки нет, только запись в log.
+- Риски и пробелы test-ов: если Orchestrator не открылся, строки в этот раз нет, её скажет следующий старт.
 
-## 8. Следующий Update помнит, что Epic держит человек
+## 9. Следующий Update помнит, что Epic держит человек
 
 Code: `src/main/update/wave-boundary.ts:266-266` · key lines: 266
 
@@ -176,15 +219,15 @@ Code: `src/main/update/wave-boundary.ts:266-266` · key lines: 266
 - Требование: [Что происходит и что делаем](../issues/474-continue-of-the-epic-is-never-lost-silently.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: не записаны.
 
-## 9. Что сознательно не меняли
+## 10. Что сознательно не меняли
 
 - Правила 462 прежние. Сообщение, которое вернулось после перезапуска и о котором чат уже сказал, Wave ещё более позднего Update-а не держит.
 - Epic, который не продолжен из-за правила часа или двух продолжений в час, в чате по-прежнему не назван: в пунктах ticket-а этого нет.
 
-## 10. Как проверено
+## 11. Как проверено
 
-- `node scripts/vitest-electron.mjs test/contract/app-orchestrators-pause.test.ts test/unit/agent-queue.test.ts --repeats 9`: exit 0. На базе красные 21 из 25 новых test-ов, на каждый пункт 1–7.
-- 34 mutant-а красные. Шесть из них сначала выжили, для них test-ы дополнены.
+- `node scripts/vitest-electron.mjs test/contract/app-orchestrators-pause.test.ts test/unit/agent-queue.test.ts --repeats 9`: exit 0. На базе красные 21 из 25 test-ов первого раунда, на каждый пункт 1–7. На `50eb011b7` красные 13 из 16 test-ов раунда review.
+- 34 mutant-а первого раунда и 30 второго красные. Семь из них сначала выжили, для них test-ы дополнены.
 - 218 test-файлов вокруг изменённых модулей, typecheck, eslint изменённых файлов, `check-feature-docs`: exit 0.
 
 ## Проверить себя
@@ -195,8 +238,8 @@ Code: `src/main/update/wave-boundary.ts:266-266` · key lines: 266
 
 ### 2. Зачем спрашивать «можно ли» три раза?
 Ответ: между вопросами есть ожидание. `wave-brief` длится до минуты, открытие Orchestrator-а — секунды, и за это время человек может написать, прервать ход или нажать паузу.
-Строки: `src/main/agent/continuity.ts:1032-1043`
+Строки: `src/main/agent/continuity.ts:1057-1068`
 
 ### 3. Человек прервал ход, потом Update отпустил Wave. Пойдёт ли Epic?
 Ответ: да. Этот Interrupt старше Wave и попадает в `stood`. Держит только Interrupt, нажатый, пока Wave ждала; он держит и Wave следующего Update-а.
-Строки: `src/main/agent/app-orchestrators.ts:612-619`
+Строки: `src/main/agent/app-orchestrators.ts:615-626`

@@ -398,14 +398,14 @@ describe('the continuation after a restart in a paused Project (worfy-polish tic
   }
 
   const [BUILT, BEFORE] = ['b'.repeat(40), 'a'.repeat(40)]
-  /** The last restart was one at a Wave boundary into 0.6.0, half a minute ago; `installed`: that build runs now. */
-  const waveRestarted = (installed: boolean): void => {
+  /** The last restart was one at a Wave boundary into `version`, at `at`; `installed`: that build runs now. */
+  const waveRestarted = (installed: boolean, version = '0.6.0', at = Date.now() - 30_000): void => {
     const copy = join(scratch, 'worfy-stable')
     vi.stubEnv('WORFY_UPDATE_STABLE', copy)
     writeFileSync(`${copy}.json`, JSON.stringify({ commit: installed ? BUILT : BEFORE }))
-    mkdirSync(join(data, 'update'))
+    mkdirSync(join(data, 'update'), { recursive: true })
     const waveBoundary = [{ projectId: PROJECT, epic: 'demo-epic' }]
-    writeFileSync(join(data, 'update', 'restart.json'), JSON.stringify({ action: 'install', version: '0.6.0', sha: BUILT, from: { sha: BEFORE, version: '0.5.0' }, harness: true, cause: 'update', waveBoundary, at: new Date(Date.now() - 30_000).toISOString() }))
+    writeFileSync(join(data, 'update', 'restart.json'), JSON.stringify({ action: 'install', version, sha: BUILT, from: { sha: BEFORE, version: '0.5.0' }, harness: true, cause: 'update', waveBoundary, at: new Date(at).toISOString() }))
   }
   for (const installed of [true, false]) {
     for (const opened of [true, false]) {
@@ -1763,15 +1763,15 @@ describe('the continuation after a restart in a paused Project (worfy-polish tic
     expect(heldWaves(updateStateFile())).toMatchObject([{ version: '0.6.0', settled: true }])
   })
 
-  /** The wait for 0.8.0 with this Project told of it, its build failed by now. */
-  const secondUpdateFails = async () => {
+  /** The wait for 0.8.0 with this Project told of it in its Wave of `epic`, its build failed by now. */
+  const secondUpdateFails = async (epic = 'demo-epic') => {
     const { WaveBoundary } = await import('../../src/main/update/wave-boundary')
     const { changeUpdateState, updateStateFile } = await import('../../src/main/update/state')
     const { wavesGoOn } = await import('../../src/main/agent/app-orchestrators')
     changeUpdateState((state) => ({
       ...state,
       build: { phase: 'failed', sha: 'c'.repeat(40), version: '0.9.0' },
-      waveBoundary: { sha: 'b'.repeat(40), version: '0.8.0', at: new Date().toISOString(), projects: [{ projectId: PROJECT, epic: 'demo-epic' }], expired: false },
+      waveBoundary: { sha: 'b'.repeat(40), version: '0.8.0', at: new Date().toISOString(), projects: [{ projectId: PROJECT, epic }], expired: false },
     }))
     await new WaveBoundary({ stateFile: updateStateFile, enabled: () => true, projects: () => Promise.resolve([]), send: () => Promise.resolve(), restart: () => Promise.reject(new Error('no restart in this test')), goOn: wavesGoOn }).check()
   }
@@ -1894,5 +1894,251 @@ describe('the continuation after a restart in a paused Project (worfy-polish tic
     const request = h.orchestrator()!.openRequests()[0]!
     h.orchestrator()!.answerPermission(request.requestId, 'allow')
     await vi.waitFor(() => expect(h.prompts).toEqual([CONTINUE, 'Wave 1', CONTINUE_07]), UNTIL)
+  })
+
+  // Only a person holds the Wave over a restart: the word of a newer Update and a message of a Run in the queue do not.
+
+  const continueOf = (version: string, updated: boolean) => expect.stringContaining(`worfy ${updated ? 'updated' : 'was not updated'} to ${version}; continue demo-epic.`)
+  const wordOf = async (version: string): Promise<string> => (await import('../../src/shared/agent/continue-plan')).waveBoundaryText(version)
+  const wavesKept = async () => {
+    const { heldWaves } = await import('../../src/main/update/wave-boundary')
+    const { updateStateFile } = await import('../../src/main/update/state')
+    return () => heldWaves(updateStateFile()).map(({ settled, outrun }) => ({ settled: settled === true, outrun: outrun === true }))
+  }
+  /** The Epic of 0.6.0 waits for the end of the turn that went on, and the word of 0.8.0 waits in the queue. */
+  const wordWaits = async () => {
+    const long = await epicWaits('claude')
+    const word = await wordOf('0.8.0')
+    expect(long.h.orchestrator()!.send(word, [], { own: true, update: '0.8.0' })).toBe('queued')
+    return { ...long, word, waves: await wavesKept() }
+  }
+
+  for (const failed of [false, true]) {
+    it(`the word of a newer Update waits in the queue behind the turn, and worfy ${failed ? 'crashes; that build has failed by the next start' : 'restarts into that Update by "Restart now"'}: the Epic goes once, and the chat says nothing of a person (worfy-polish ticket 474)`, async () => {
+      const { h, end, lines, waves } = await wordWaits()
+      expect(waves()).toEqual([{ settled: true, outrun: false }])
+      expect(lines).toEqual([])
+      const queue = (await h.kept())[0]!.queue
+      expect(queue.items).toHaveLength(1)
+      await crash()
+      end()
+      if (!failed) waveRestarted(true, '0.8.0', Date.now())
+      const told = epicLines()
+      const next = await startAfterRestart(false, { queue, beforeRun: async () => (await withRunKnown(), failed ? secondUpdateFails() : undefined) })
+      await vi.waitFor(() => expect(next.prompts).toEqual([WENT_ON, continueOf('0.8.0', !failed)]), UNTIL)
+      await next.idle()
+      expect(told).toEqual([SENT_LINE])
+      await crash()
+      const last = await startAfterRestart(false, { state: 'idle', beforeRun: withRunKnown })
+      await last.open()
+      await aMoment()
+      expect(last.prompts).toEqual([])
+      expect(told).toEqual([SENT_LINE])
+    })
+  }
+
+  it('the word of a newer Update and a message of a person wait in the queue: the person holds the Epic while theirs is there, over a restart too (worfy-polish ticket 474)', async () => {
+    const { h, end, waves } = await wordWaits()
+    h.orchestrator()!.send(STOP)
+    const idOf = (text: string): string => h.orchestrator()!.queued().items.find((item) => item.text === text)!.id
+    expect(waves()).toEqual([{ settled: true, outrun: true }])
+    h.orchestrator()!.removeQueued(idOf(STOP))
+    expect(waves()).toEqual([{ settled: true, outrun: false }])
+    h.orchestrator()!.send(STOP)
+    expect(waves()).toEqual([{ settled: true, outrun: true }])
+    const queue = (await h.kept())[0]!.queue
+    await crash()
+    end()
+    waveRestarted(true, '0.8.0', Date.now())
+    const next = await startAfterRestart(false, { state: 'idle', queue: { ...queue, held: true }, beforeRun: withRunKnown })
+    await next.reported(STAYED)
+    await aMoment()
+    expect(next.prompts).toEqual([])
+    expect(next.orchestrator()!.queued()).toMatchObject({ items: [{ text: STOP }], paused: true })
+  })
+
+  it('the word of a newer Update is taken out of the queue: the Epic goes at the end of the turn (worfy-polish ticket 474)', async () => {
+    const { h, end, waves } = await wordWaits()
+    h.orchestrator()!.removeQueued(h.orchestrator()!.queued().items[0]!.id)
+    expect(waves()).toEqual([{ settled: false, outrun: false }])
+    end()
+    await vi.waitFor(() => expect(h.prompts).toEqual([UPDATED, EPIC]), UNTIL)
+  })
+
+  it('a message of a person holds the Epic past the word of one Update, and they take it out while the word of the next one waits: the restart into that one does not take the Epic for held by them (worfy-polish ticket 474)', async () => {
+    const { h, letGo, queued } = await withOldNote()
+    const waves = await wavesKept()
+    const end = longTurn()
+    h.orchestrator()!.send('Wave 3')
+    letGo()
+    await h.reported(TURN_RUNS)
+    h.orchestrator()!.send(STOP)
+    end()
+    await vi.waitFor(() => expect(h.reports()).toContain(OUTRUN), UNTIL)
+    await h.work(await wordOf('0.8.0'), { own: true, update: '0.8.0' })
+    await h.reported(SKIPPED)
+    const endNext = longTurn()
+    h.orchestrator()!.send('continue', [], { own: true })
+    h.orchestrator()!.send(await wordOf('0.9.0'), [], { own: true, update: '0.9.0' })
+    expect(waves()).toEqual([{ settled: true, outrun: true }])
+    h.orchestrator()!.removeQueued(queued().items.find((item) => item.text === STOP)!.id)
+    expect(waves()).toEqual([{ settled: true, outrun: false }])
+    endNext()
+  })
+
+  it('a message of a Run waits in the queue, and worfy crashes: it is not in the queue given back, and the Epic goes at the next start (worfy-polish ticket 474)', async () => {
+    const { h, end, lines } = await epicWaits('claude')
+    const waves = await wavesKept()
+    expect(h.orchestrator()!.send('Wave 2', [], { own: true, run: 'run-1' })).toBe('queued')
+    expect(waves()).toEqual([{ settled: false, outrun: false }])
+    const queue = (await h.kept())[0]!.queue
+    expect(queue.items).toEqual([])
+    await crash()
+    end()
+    const next = await startAfterRestart(false, { queue, beforeRun: withRunKnown })
+    await vi.waitFor(() => expect(next.prompts).toEqual([WENT_ON, EPIC]), UNTIL)
+    expect(lines).toEqual([SENT_LINE])
+  })
+
+  for (const held of [false, true]) {
+    it(`the word of an Update waits in the queue${held ? ', held behind an old note' : ''}, and the Wave of a later Update is let go: that word does not hold it (worfy-polish ticket 474)`, async () => {
+      const { h, letGo, queued, waves } = await withOldNote()
+      if (!held) h.orchestrator()!.removeQueued(queued().items[0]!.id)
+      const lines = epicLines()
+      const end = longTurn()
+      h.orchestrator()!.send('Wave 3')
+      letGo()
+      await h.reported(TURN_RUNS)
+      const word = await wordOf('0.8.0')
+      h.orchestrator()!.send(word, [], { own: true, update: '0.8.0' })
+      expect(waves()).toMatchObject([{ version: '0.7.0', settled: true }])
+      expect(h.orchestrator()!.queuedMarks().at(-1)).toMatchObject({ update: '0.8.0', held })
+      letGo('0.9.0')
+      end()
+      await vi.waitFor(() => expect(h.prompts.slice(3)).toEqual(['Wave 3', ...(held ? [] : [word]), continueOf('0.9.0', false)]), UNTIL)
+      expect(lines).toEqual([SENT_LINE])
+    })
+  }
+
+  for (const theirs of [false, true]) {
+    it(`a person held the Epic when worfy went down, the Project is paused, and an Update lets a Wave of another Epic go before the lift: ${theirs ? 'they hold that one too, and the chat names it' : 'they had written since, and that one goes'} (worfy-polish ticket 474)`, async () => {
+      const { holdWave, heldWaves } = await import('../../src/main/update/wave-boundary')
+      const { updateStateFile } = await import('../../src/main/update/state')
+      const h = await startAfterRestart(true, {
+        state: 'idle',
+        beforeRun: async () => (await withRunKnown(), holdWave(updateStateFile(), { projectId: PROJECT, epic: 'demo-epic', version: '0.7.0', at: Date.now() - 60_000, failed: true, settled: true, outrun: true })),
+      })
+      await h.reported(HELD)
+      if (!theirs) {
+        await h.open()
+        await h.work('Fix the login page.')
+      }
+      const notices: string[] = []
+      registry.observe((_sessionId, event) => void (event.type === 'notice' && notices.push(event.text)))
+      await secondUpdateFails('other-epic')
+      expect(heldWaves(updateStateFile())).toMatchObject([{ epic: 'other-epic', version: '0.8.0' }])
+      h.setPaused(false)
+      if (theirs) {
+        await h.reported(STAYED)
+        await vi.waitFor(() => expect(notices).toEqual([STAYS_LINE.replaceAll('demo-epic', 'other-epic')]), UNTIL)
+        expect(h.prompts).toEqual([])
+        expect(heldWaves(updateStateFile())).toMatchObject([{ epic: 'other-epic', version: '0.8.0', settled: true }])
+      } else {
+        await vi.waitFor(() => expect(h.prompts).toEqual(['Fix the login page.', expect.stringMatching(/^worfy was not updated to 0\.8\.0; continue other-epic\./u)]), UNTIL)
+        await vi.waitFor(() => expect(heldWaves(updateStateFile())).toEqual([]), UNTIL)
+      }
+    })
+  }
+
+  for (const paused of [false, true]) {
+    for (const state of ['idle', 'busy'] as const) it(`a person held the Epic when worfy went down, and the Orchestrator, ${state === 'busy' ? 'cut off in a turn' : 'idle then'}, does not open at ${paused ? 'the lift' : 'the start'}: the next start says that the Epic does not go by itself, the one after nothing (worfy-polish ticket 474)`, async () => {
+      const { holdWave } = await import('../../src/main/update/wave-boundary')
+      const { updateStateFile } = await import('../../src/main/update/state')
+      const lines = epicLines()
+      const refuses = async (): Promise<void> => {
+        await withRunKnown()
+        const orchestrators = (await import('../../src/main/agent/app-orchestrators')).sharedOrchestrators()
+        vi.spyOn(orchestrators, 'openSession').mockRejectedValue(new Error('no agent here'))
+        holdWave(updateStateFile(), { projectId: PROJECT, epic: 'demo-epic', version: '0.7.0', at: Date.now() - 60_000, failed: true, settled: true, outrun: true })
+      }
+      const h = await startAfterRestart(paused, { state, beforeRun: refuses })
+      if (paused) {
+        await h.reported(HELD)
+        h.setPaused(false)
+      }
+      // Where the turn cut off did not go on either, nothing is opened for the word of the Epic alone.
+      await h.reported(state === 'busy' ? 'skipped: its Orchestrator is not open' : 'skipped: no agent here')
+      const waves = await wavesKept()
+      expect(waves()).toEqual([{ settled: true, outrun: true }])
+      await crash()
+      for (const line of [1, 2]) {
+        const next = await startAfterRestart(false, { state: 'idle', beforeRun: withRunKnown })
+        await next.open()
+        await vi.waitFor(() => expect(lines).toEqual([STAYS_LINE]), UNTIL)
+        await aMoment()
+        expect([line, next.prompts]).toEqual([line, []])
+        await crash()
+      }
+      expect(lines).toEqual([STAYS_LINE])
+    })
+  }
+
+  it('a person interrupted the turn before worfy went down, and an Update lets a Wave of another Epic go while the Orchestrator opens for the word of it: that one is not lost (worfy-polish ticket 474)', async () => {
+    const { holdWave } = await import('../../src/main/update/wave-boundary')
+    const { updateStateFile } = await import('../../src/main/update/state')
+    const lines = epicLines()
+    const h = await startAfterRestart(false, {
+      state: 'idle',
+      beforeRun: async () => {
+        await withRunKnown()
+        const orchestrators = (await import('../../src/main/agent/app-orchestrators')).sharedOrchestrators()
+        const openSession = orchestrators.openSession.bind(orchestrators)
+        vi.spyOn(orchestrators, 'openSession').mockImplementationOnce(async (projectId) => {
+          await secondUpdateFails('other-epic')
+          return openSession(projectId)
+        })
+        holdWave(updateStateFile(), { projectId: PROJECT, epic: 'demo-epic', version: '0.7.0', at: Date.now() - 60_000, failed: true, settled: true, outrun: true })
+      },
+    })
+    await vi.waitFor(() => expect(h.prompts).toEqual([expect.stringContaining('worfy was not updated to 0.8.0; continue other-epic.')]), UNTIL)
+    expect(lines).toEqual([STAYS_LINE])
+  })
+
+  it('a Run gave the Orchestrator back in its turn, and a request to save docs/product waits for the report of its background task: the Epic does not lie behind it, and the chat says it was sent only then (worfy-polish ticket 474)', async () => {
+    const script = join(scratch, 'agent-scripts', 'turns.jsonl')
+    const turns = readFileSync(script, 'utf8')
+    const h = await startAfterRestart(false, { state: 'idle', beforeRun: withRunKnown })
+    // Whether the Harness's hooks run in Claude Code is not this test's.
+    const { vendorDriver } = await import('../../src/main/vendors/registry')
+    Object.assign(vendorDriver('claude'), { harnessHooks: undefined })
+    await h.open()
+    writeFileSync(script, readFileSync(join(FIXTURES, 'agent-scripts', 'given-back-task-ended.jsonl'), 'utf8'))
+    await h.orchestrators.setUnattended(PROJECT, true)
+    await h.idle()
+    const end = longTurn()
+    const tasks: number[] = []
+    registry.observe((_sessionId, event) => void (event.type === 'background_tasks' && tasks.push(event.tasks.length)))
+    h.orchestrator()!.send('Wave 1', [], { own: true, run: 'run-1' })
+    // The agent waits for the end of this turn, its background task over; only the report after it waits for `report`.
+    await vi.waitFor(() => expect(tasks).toEqual([1, 0]), UNTIL)
+    await h.orchestrators.setUnattended(PROJECT, false)
+    writeFileSync(script, turns)
+    const report = longTurn()
+    end()
+    await h.idle()
+    const lines = epicLines()
+    expect(h.orchestrator()!.send('Save docs/product.', [], { beside: true })).toBe('queued')
+    const { wavesGoOn } = await import('../../src/main/agent/app-orchestrators')
+    const { holdWave, heldWaves } = await import('../../src/main/update/wave-boundary')
+    const { updateStateFile } = await import('../../src/main/update/state')
+    holdWave(updateStateFile(), { projectId: PROJECT, epic: 'demo-epic', version: '0.7.0', at: Date.now(), failed: true })
+    wavesGoOn([PROJECT])
+    await vi.waitFor(() => expect(h.reports().includes(TURN_RUNS) || lines.length > 0).toBe(true), UNTIL)
+    expect(lines).toEqual([])
+    expect(heldWaves(updateStateFile())).toMatchObject([{ version: '0.7.0' }])
+    expect(h.orchestrator()!.queued().items.map((item) => item.text)).toEqual(['Save docs/product.'])
+    report()
+    await vi.waitFor(() => expect(h.prompts).toEqual(['Wave 1', 'Save docs/product.', CONTINUE_07]), UNTIL)
+    expect(lines).toEqual([SENT_LINE])
   })
 })
