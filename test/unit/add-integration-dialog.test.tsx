@@ -695,13 +695,13 @@ describe('«Add to claude.ai»', () => {
     expect(screen.getByTestId('add-to-claude-ai-result').textContent).toMatch(/claude\.ai is open.*Connect.*Work · dev@example\.com/u)
 
     cleanup()
-    main.answers['integrations.addToClaudeAi'] = { ok: false, error: 'the Project runs on Codex: a claude.ai connector does not reach Codex Sessions' }
+    main.answers['integrations.addToClaudeAi'] = { ok: false, error: 'integrations.addToClaudeAi failed: the Project runs on Codex: a claude.ai connector does not reach Codex Sessions' }
     open()
     await flush()
     fireEvent.click(screen.getByTestId('add-integration-claude-ai-add'))
     fireEvent.click(screen.getByTestId('add-to-claude-ai-run'))
     await flush()
-    expect(screen.getByTestId('add-to-claude-ai-problem').textContent).toMatch(/Codex/u)
+    expect(screen.getByTestId('add-to-claude-ai-problem').textContent).toBe('the Project runs on Codex: a claude.ai connector does not reach Codex Sessions')
   })
 
   it('a sign-in not confirmed yet is named as such', async () => {

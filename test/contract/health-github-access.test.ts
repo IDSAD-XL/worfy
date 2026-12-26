@@ -12,7 +12,7 @@ import { FirstRunActions, type ActionDeps } from '../../src/main/first-run/actio
 import { githubAccessRow, githubAccessRows, githubAccessUnknown, runChecks, runTool, useLoginCandidate, type CheckDeps, type GithubAccessDeps, type GithubProject } from '../../src/main/first-run/checks'
 import { HealthReports } from '../../src/main/first-run/health-reports'
 import { ghRunner } from '../../src/main/github/prs'
-import type { ProfileRun } from '../../src/main/workflow/profile'
+import { accountForGh, type GithubAccount, type ProfileRun } from '../../src/main/workflow/profile'
 import { checkState, firstRunReportSchema, type Check, type FirstRunReport } from '../../src/shared/ipc/first-run'
 import { removeTestTree } from '../remove'
 import { scriptNode } from '../script-node'
@@ -209,10 +209,29 @@ describe('GitHub access of a Project', () => {
     expect(checked).toMatchObject({ status: 'unknown', severity: 'non-critical', detail: "Couldn't check: GitHub answered HTTP 503" })
   })
 
-  it('a Profile that does not read: the row says so, and offers no write', async () => {
-    const checked = await rowOf({ accounts: [ALICE], repos: { 'acme/app': { alice: true } }, reason: 'the profile script failed with exit code 1' })
+  it('a github.account that is no login: gh goes as without an account, and the row offers no write', async () => {
+    const checked = await rowOf({ accounts: [ALICE], repos: { 'acme/app': { alice: true } }, reason: 'github.account is not a GitHub login: "a b"' })
     expect(checked).toMatchObject({ status: 'warn', actions: [] })
-    expect(checked.detail).toContain('the Profile could not be read (the profile script failed with exit code 1)')
+    expect(checked.detail).toContain('the Profile could not be read (github.account is not a GitHub login: "a b")')
+  })
+
+  // What goes as the Project's account runs no gh for this Profile (accountForGh), so the row does not say that gh works
+  // (worfy-polish ticket 477): checked again a moment after a feature told of it, it says the same as the feature.
+  it('a Profile that could not be read: the row fails with that reason and the advice to repair it, runs no gh, and the check after a failure keeps it', async () => {
+    const reason = 'the profile script failed with exit code 1: registry is broken'
+    const { deps } = world({ accounts: [ALICE], repos: { 'acme/app': { alice: true } } })
+    const unread: GithubAccount = { account: null, reason, unread: true }
+    expect(() => accountForGh(unread)).toThrow(reason)
+    const gh = vi.fn(deps.gh)
+    const health = new HealthReports()
+    health.registerRecheck('github-access', () => githubAccessRow(project, { ...deps, gh, account: () => Promise.resolve(unread) }))
+    const row = () => health.current()?.checks.find((each) => each.id === 'github-access')
+    // As a Codex Session reports it (appGithubFailure of src/main/vendors/codex/session.ts).
+    health.reportFailure('github-access', { id: project.id, name: project.name }, 'A Codex Session started without GH_TOKEN', "Repair the Project's Profile, then start the Codex Session again")
+    await vi.waitFor(() => expect(row()?.detail).toBe(`the Project's GitHub account could not be read from its Profile: ${reason}`))
+    expect(row()).toMatchObject({ status: 'fail', severity: 'critical', opensFirstRun: false, actions: [] })
+    expect(row()?.hint).toMatch(/^Repair the Project's Profile/u)
+    expect(gh).not.toHaveBeenCalled()
   })
 
   it('never rejects: an account that cannot be read is unknown; a Project without a GitHub repository has no row', async () => {

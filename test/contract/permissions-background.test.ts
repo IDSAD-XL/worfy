@@ -136,7 +136,7 @@ describe('a request of a Subagent in the background waits on after the end of th
     await endTurn(session)
     expect(open(session)).toEqual([first.requestId, second.requestId])
     // The Session itself is idle and takes a message; it is not free for a restart.
-    expect(sessionsOf(registry)).toEqual([{ state: 'idle', backgroundTasks: 2, openRequests: 2 }])
+    expect(sessionsOf(registry)).toEqual([{ state: 'idle', backgroundTasks: 2, openRequests: 2, messageGoes: false }])
 
     expect(session.answerPermission(second.requestId, 'allow')).toBe(true)
     await vi.waitFor(() => expect(second.answer()).toEqual({ behavior: 'allow', updatedInput: { command: 'rm -rf two' } }))

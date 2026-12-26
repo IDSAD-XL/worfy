@@ -64,6 +64,11 @@ describe('idle (spec R6)', () => {
     expect(idle({ ...quiet, sessions: () => [{ state: 'idle', backgroundTasks: 0, openRequests: 0 }] })).toBe(true)
   })
 
+  it('is false while a message waits in the queue of an idle Session and goes by itself (worfy-polish ticket 477)', () => {
+    expect(idle({ ...quiet, sessions: () => [{ state: 'idle', backgroundTasks: 0, messageGoes: true }] })).toBe(false)
+    expect(idle({ ...quiet, sessions: () => [{ state: 'idle', backgroundTasks: 0, messageGoes: false }] })).toBe(true)
+  })
+
   it('is false while an Autopilot run has a Wave in work', () => {
     expect(idle({ ...quiet, autopilot: () => [WAVE] })).toBe(false)
   })

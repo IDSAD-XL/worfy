@@ -991,7 +991,7 @@ show. A feature tells the same failure once; its first answer after it takes the
 GitHub 5xx and its rate limit are not the sign-in's fault and change no row. There is no toast and no notification: only the
 icon and the line at the place of the failure.
 
-For this check a Profile that cannot be read leaves gh going as without an account; when gh works so, the warn row says the Profile could not be read, and offers no `Use <login>`. A row of a Project never opens First
+A Profile that could not be read makes the row `fail`, critical, without running gh: it gives that reason and says to repair the Profile, as the features that then read nothing from GitHub do. A `github.account` that is no login leaves gh going as without an account here; when gh works so, the warn row says the Profile could not be read, and offers no `Use <login>`. A row of a Project never opens First
 run at the start; the Health check icon tells about it.
 
 **Use \<login\>.** A click writes the Project's `github.account` — one field, through the Harness's

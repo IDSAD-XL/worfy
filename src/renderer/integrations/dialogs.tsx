@@ -20,6 +20,7 @@ import { Checkbox } from '../theme/kit/Checkbox'
 import { Dialog } from '../theme/kit/Dialog'
 import { costOf, tokensText } from './cost'
 import { claudeAiAccountText, keepSecrets, sameLabel, secretFields, secretsOf } from './model'
+import { integrationReason } from './sign-in'
 
 interface SmallProps {
   title: string
@@ -295,7 +296,7 @@ export function AddToClaudeAi({
     setBusy(true)
     const result = await call('integrations.addToClaudeAi', { projectId: project.id, service: entry.key })
     setBusy(false)
-    if (!result.ok) return setProblem(result.error)
+    if (!result.ok) return setProblem(integrationReason('integrations.addToClaudeAi', result.error))
     setAdded(result.value)
   }
   return (

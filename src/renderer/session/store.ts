@@ -582,7 +582,9 @@ export function acceptAgentEvent({ sessionId, event: received }: AgentEventEnvel
           ...(steps === undefined ? {} : { steps }),
           echo: event.type === 'result' ? null : log.echo,
           modelPick: event.type === 'init' ? null : log.modelPick,
-          ...(event.type === 'result' ? { narration: NO_NARRATION, cache: null, resultAt: event.at ?? Date.now() } : {}),
+          ...(event.type === 'result' ? { narration: NO_NARRATION } : {}),
+          // No response of the model without an agent: what is known of the cache stays.
+          ...(event.type === 'result' && event.beforeAgent !== true ? { cache: null, resultAt: event.at ?? Date.now() } : {}),
           ...(event.type === 'state' && event.state !== 'busy' ? { quietSince: null } : {}),
         }
       }

@@ -339,7 +339,7 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
       if (!active) return
       if (!list.ok || !status.ok) {
         // Nothing is asked of a service after a failed read.
-        setFailure(list.ok ? (status.ok ? undefined : status.error) : list.error)
+        setFailure(list.ok ? (status.ok ? undefined : integrationReason('integrations.status', status.error)) : integrationReason('integrations.list', list.error))
         return
       }
       setFailure(undefined)
@@ -373,27 +373,27 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
   }
 
   /** A change of the Project's entry, shown when main took it. */
-  const change = async (id: string, apply: () => Promise<IpcResult<{ project: ProjectIntegration }>>): Promise<void> => {
+  const change = async (id: string, channel: string, apply: () => Promise<IpcResult<{ project: ProjectIntegration }>>): Promise<void> => {
     const result = await apply()
     if (!result.ok) {
-      setProblem(result.error)
+      setProblem(integrationReason(channel, result.error))
       return
     }
     setProblem(undefined)
     setItems((was) => was?.map((item) => (item.integration.id === id ? { ...item, project: result.value.project } : item)))
     if (result.value.project.enabled && tools[id] === undefined && statuses[id]?.state !== 'needs-sign-in') void test(id)
   }
-  const setEnabled = (id: string, enabled: boolean): Promise<void> => change(id, () => call('integrations.setEnabled', { projectId: project.id, id, enabled }))
-  const setAutopilot = (id: string, autopilot: boolean): Promise<void> => change(id, () => call('integrations.setAutopilot', { projectId: project.id, id, autopilot }))
-  const setFilter = (id: string, filter: IntegrationTools): Promise<void> => change(id, () => call('integrations.setTools', { projectId: project.id, id, tools: filter }))
+  const setEnabled = (id: string, enabled: boolean): Promise<void> => change(id, 'integrations.setEnabled', () => call('integrations.setEnabled', { projectId: project.id, id, enabled }))
+  const setAutopilot = (id: string, autopilot: boolean): Promise<void> => change(id, 'integrations.setAutopilot', () => call('integrations.setAutopilot', { projectId: project.id, id, autopilot }))
+  const setFilter = (id: string, filter: IntegrationTools): Promise<void> => change(id, 'integrations.setTools', () => call('integrations.setTools', { projectId: project.id, id, tools: filter }))
 
   /**
    * A change of «On in» or «Accounts» (worfy-mcp-accounts ticket 01), shown when main took it. The Project's entry and the
    * accounts it is not allowed for follow from both, so the list is read again; a failed read keeps main's answer alone.
    */
-  const changeIntegration = async (id: string, apply: () => Promise<IpcResult<{ integration: Integration }>>): Promise<void> => {
+  const changeIntegration = async (id: string, channel: string, apply: () => Promise<IpcResult<{ integration: Integration }>>): Promise<void> => {
     const result = await apply()
-    if (!result.ok) return setProblem(result.error)
+    if (!result.ok) return setProblem(integrationReason(channel, result.error))
     setProblem(undefined)
     setItems((was) => was?.map((item) => (item.integration.id === id ? { ...item, integration: result.value.integration } : item)))
     // Two changes in a row: only the read of the last one is shown, whichever answer comes first.
@@ -405,9 +405,9 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
     const now = list.value.items.find((item) => item.integration.id === id)
     if (now?.project?.enabled === true && tools[id] === undefined && statuses[id]?.state !== 'needs-sign-in') void test(id)
   }
-  const setOnIn = (id: string, onIn: IntegrationOnIn): Promise<void> => changeIntegration(id, () => call('integrations.setOnIn', { projectId: project.id, id, onIn }))
+  const setOnIn = (id: string, onIn: IntegrationOnIn): Promise<void> => changeIntegration(id, 'integrations.setOnIn', () => call('integrations.setOnIn', { projectId: project.id, id, onIn }))
   const setAccountsOf = (id: string, vendor: VendorId, allowed: IntegrationAccounts): Promise<void> =>
-    changeIntegration(id, () => call('integrations.setAccounts', { projectId: project.id, id, vendor, accounts: allowed }))
+    changeIntegration(id, 'integrations.setAccounts', () => call('integrations.setAccounts', { projectId: project.id, id, vendor, accounts: allowed }))
 
   /** After the sign-in of Integration `id`: its tools are asked, or, when it failed or was cancelled, the row is as before it. */
   const settle = async (id: string, outcome: SignInOutcome): Promise<void> => {
@@ -435,7 +435,7 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
   const signIn = async (id: string, via: SignInVia = 'browser'): Promise<void> => settle(id, await signIns.signIn(project.id, id, via))
   const signOut = async (id: string): Promise<void> => {
     const result = await signIns.signOut(id, () => invoke('integrations.signOut', { id }))
-    if (!result.ok) return setProblem(result.error)
+    if (!result.ok) return setProblem(integrationReason('integrations.signOut', result.error))
     setStatuses((was) => ({ ...was, [id]: result.value.status }))
     noteKept(id, false)
     dropTools(id)
@@ -443,7 +443,7 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
 
   const remove = async (id: string, confirmed: boolean): Promise<void> => {
     const result = await invoke('integrations.remove', { projectId: project.id, id, confirmed })
-    if (!result.ok) return setProblem(result.error)
+    if (!result.ok) return setProblem(integrationReason('integrations.remove', result.error))
     if (result.value.status === 'confirm') {
       setOpen({ kind: 'remove', id, projects: result.value.projects })
       return
@@ -729,7 +729,7 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
           onClose={() => setOpen(null)}
           onRename={async (label) => {
             const result = await call('integrations.rename', { projectId: project.id, id: open.id, label })
-            if (!result.ok) return result.error
+            if (!result.ok) return integrationReason('integrations.rename', result.error)
             setItems((was) => was?.map((item) => (item.integration.id === open.id ? { ...item, integration: result.value.integration } : item)))
             setOpen(null)
             return null

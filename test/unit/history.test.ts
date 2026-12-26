@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { applyRecorded, browsersBack, deleteToTrash, grouped, History, historyOf, HISTORY_DEPTH, inverseOf, resetHistories, trashReason, trashRecorded, type Group, type LayoutChannel, type Send, type StepOutcome, type TrashClient } from '../../src/renderer/canvas/history'
 import { resetToasts, TOAST_MS, toasts } from '../../src/renderer/toast/toasts'
 import { screenId } from '../../src/renderer/canvas/screen'
+import { carryBrowsers, nodePutBack } from '../../src/main/browser/carry'
 import { LayoutStore, type LayoutChange } from '../../src/main/layout/store'
 import { handlerFailure, type WorfyBridge } from '../../src/shared/ipc/channels'
 import type { TrashEntry } from '../../src/shared/ipc/trash'
@@ -494,6 +495,56 @@ describe('history: a Session’s Browsers come back with it (owner decision 2026
     expect(browsers()).toEqual(['b1', 'mine'])
   })
 
+  // `/clear` in a Session whose Node is hidden (worfy-polish ticket 477): the Node goes on with another conversation.
+  describe('when the hidden Session went on with another conversation meanwhile', () => {
+    /** The channel with main's own answer to a `create` (src/main/ipc/layout.ts): a Browser of a conversation on no Node comes without it. */
+    const app: LayoutChannel = { ...mainChannel, send: (op) => channel.send(op.op === 'create' ? { ...op, node: nodePutBack(layout(), op.node) } : op) }
+    /** What main does on `/clear` (src/main/agent/node-sessions.ts): the Browsers on the Canvas, then the Node's conversation. */
+    const clear = (nodeId: string, from: string, to: string): void => {
+      carryBrowsers({ layout: store, live: { nextConversation: () => undefined, letGo: () => undefined } }, PROJECT, from, to)
+      agent({ op: 'patchData', id: nodeId, data: { sessionId: to } })
+    }
+
+    it('⌘Z brings its Browsers back to the conversation it has now, the taken-over one with its takeover; the next ⇧⌘Z and ⌘Z too', async () => {
+      takenOver.add('a2')
+      store.setBrowserKeeper((_projectId, nodeId) => takenOver.has(nodeId))
+      const before = nodeOf('a1')
+      await applyRecorded(PROJECT, ops[0]![1], app)
+      expect(browsers()).toEqual(['a2', 'b1', 'mine'])
+      clear('session:a', 'a', 'a-next')
+
+      expect(await history().undo()).toBe(true)
+      expect(browsers()).toEqual(['a1', 'a2', 'b1', 'mine'])
+      expect(nodeOf('a1')).toMatchObject({ x: before?.x, y: before?.y, w: before?.w, h: before?.h, data: { openedBy: 'a-next' } })
+      expect(nodeOf('a2')?.data).toMatchObject({ openedBy: 'a-next' })
+      expect(held).toEqual([['a2', 'a-next']])
+      expect(nodeOf('b1')?.data).toMatchObject({ openedBy: 'b' })
+
+      expect(await history().redo()).toBe(true)
+      expect(browsers()).toEqual(['a2', 'b1', 'mine'])
+      clear('session:a', 'a-next', 'a-last')
+      expect(await history().undo()).toBe(true)
+      expect(nodeOf('a1')?.data).toMatchObject({ openedBy: 'a-last' })
+      expect(refusedText()).toBeUndefined()
+    })
+
+    it('the old conversation resumed on another Node gets none of them', async () => {
+      await applyRecorded(PROJECT, ops[0]![1], app)
+      clear('session:a', 'a', 'a-next')
+      session('session:resumed', 'a', 8000)
+      expect(await history().undo()).toBe(true)
+      expect(nodeOf('a1')?.data).toMatchObject({ openedBy: 'a-next' })
+    })
+
+    it('a Node that names no conversation any more: its Browser comes back as the user’s own', async () => {
+      await applyRecorded(PROJECT, ops[0]![1], app)
+      agent({ op: 'patchData', id: 'session:a', data: { sessionId: null } })
+      expect(await history().undo()).toBe(true)
+      expect(browsers()).toEqual(['a1', 'a2', 'b1', 'mine'])
+      expect(nodeOf('a1')?.data).not.toHaveProperty('openedBy')
+    })
+  })
+
   it('browsersBack: nothing for an operation that takes no Session off the Canvas, nor for a Session that keeps another Node there', () => {
     const now = layout()
     const none = { removed: [], kept: [] }
@@ -503,7 +554,7 @@ describe('history: a Session’s Browsers come back with it (owner decision 2026
     expect(browsersBack(now, now, { op: 'hide', id: 'session:a', hidden: true })).toEqual(none)
     // Another Session's Browser that went meanwhile is not this step's.
     const after = { ...now, nodes: now.nodes.filter((node) => node.id !== 'b1' && node.id !== 'a1') }
-    expect(browsersBack(now, after, { op: 'hide', id: 'session:a', hidden: true })).toEqual({ removed: [now.nodes.find((node) => node.id === 'a1')], kept: [] })
+    expect(browsersBack(now, after, { op: 'hide', id: 'session:a', hidden: true })).toEqual({ removed: [{ node: now.nodes.find((node) => node.id === 'a1'), from: ['session:a'] }], kept: [] })
   })
 })
 

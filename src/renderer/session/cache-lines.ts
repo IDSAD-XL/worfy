@@ -8,11 +8,12 @@
 // What a line reads:
 // - the context: the Session's last `context` event; a `cache` event that came after the last response (a hook of a
 //   resume or of a model switch) tells a newer one; else the context of the last response the ledger found;
-// - when the cache runs out: the last response — the latest of the Session's `result` events and the ledger's last
-//   response — plus the life of the cache its last write went to (5 minutes or an hour: PostModelSwitch names it, and
-//   the store keeps what it named past the next response; else the ledger's last response). While the life is not
-//   known, no line says the cache ran out by the clock, and no line names a share of the week. A resume whose
-//   SessionStart hook says the cache is likely gone, and a model switch, need no clock;
+// - when the cache runs out: the last response — the latest of the Session's `result` events (not one of worfy's own,
+//   `beforeAgent`: no request was made) and the ledger's last response — plus the life of the cache its last write went
+//   to (5 minutes or an hour: PostModelSwitch names it, and the store keeps what it named past the next response; else
+//   the ledger's last response). While the life is not known, no line says the cache ran out by the clock, and no line
+//   names a share of the week. A resume whose SessionStart hook says the cache is likely gone, and a model switch, need
+//   no clock;
 // - the Vendor: the weights, the cache lifetimes and `k` are Claude's, so a Session of another Vendor (Codex) gets no
 //   line at all — not in the picker, not over the field, not on Auto-continue;
 // - the weights: rereadEstimate of src/shared/usage/cache-loss.ts, the ledger's own, so the numbers agree with the
@@ -235,7 +236,7 @@ export function useCacheState(sessionId: string | null, facts: CacheFacts): Cach
   let initModel: string | null = null
   for (let index = events.length - 1; index >= 0 && (resultAt === null || initModel === null); index--) {
     const event = events[index]
-    if (event?.type === 'result' && resultAt === null) resultAt = event.at ?? null
+    if (event?.type === 'result' && event.beforeAgent !== true && resultAt === null) resultAt = event.at ?? null
     if (event?.type === 'init' && initModel === null) initModel = event.model
   }
   const hook = log.cache ?? null

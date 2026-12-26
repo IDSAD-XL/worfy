@@ -223,9 +223,10 @@ keeps them from the archive, but not from a Hide or a Remove. Three kinds of Bro
 
 Showing the Session again or a Restore does not bring the Browsers back. ⌘Z of the user's Hide, Remove, Delete or
 "Archive finished sessions now" does: the Session returns with its Browsers at their former places, those that stayed get
-their opener back, and a taken-over one gets the takeover back. When only some of the archived Sessions come back, because
-one was removed or archived again since, only theirs do. ⇧⌘Z repeats the step and leaves the same Browsers with
-the user. The archive's own timer makes no step of ⌘Z.
+their opener back, and a taken-over one gets the takeover back. The Session is known by its Node: when a `/clear` began
+another conversation there while it was off the Canvas, that conversation is the opener they get. When only some of the
+archived Sessions come back, because one was removed or archived again since, only theirs do. ⇧⌘Z repeats the step and
+leaves the same Browsers with the user. The archive's own timer makes no step of ⌘Z.
 
 While all its Nodes are off the Canvas, a Session opens and drives no Browser. A Session with no Node at all, an agent
 the Canvas does not show, is not off the Canvas. A click or typing running when the Session leaves stops before its next
