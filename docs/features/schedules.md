@@ -537,7 +537,7 @@ there over any number of restarts, and at an archived Node too; a Node you remov
 Session you had opened on that Node waits there as well, **Continue** gives both queues, held, in front the one whose Session was active longer ago: mostly the run's. If worfy gets
 to the second of them only after you pressed **Continue**, that queue comes to the open Session then, held too, in front of what
 is there, and everything there is held with it until **Send queued**. A Session you opened
-there yourself before that gets the message at once, held. While a message waits, the worktree of a run that was over as
+on that Node before worfy brought the message back gets it at once, held. While a message waits, the worktree of a run that was over as
 worfy went stays. Of an image only the name was kept, as in any Session ([Sessions](sessions.md)).
 
 When the last task had ended before the quit and worfy only waited its 2 minutes for a turn after it, the run is

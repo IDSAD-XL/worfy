@@ -677,7 +677,7 @@ The computer is `<Harness home>/gate/machine.json`.
 Chips on the workflow Nodes. A Ticket shows them as the details of its Stage. A Session shows only the Gate of its worktree. An
 Epic frame shows none. Chips wrap onto a second line and are not cut. The colours are the status colours, always with a label.
 
-| Chip | When | Meaning |
+| Chip | Shown on | Meaning |
 |---|---|---|
 | `gate green` | Ticket, Session | The Gate's outcome is green. |
 | `gate red` | Ticket, Session | The Gate's outcome is red. |
