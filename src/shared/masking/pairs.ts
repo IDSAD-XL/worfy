@@ -1,6 +1,8 @@
 // The pairs of a secret's name and a value that detectors.ts takes for code (worfy-polish ticket 475): `password: Tr0u.Kq9` and
 // `"password": "ab(c1)"`, a value after a tag of YAML, the marks of a value on a line of its own, a line with the number the
-// agent's tool for reading files puts before it. What is found here is only added to the finds of detectors.ts, none of which
+// agent's tool for reading files puts before it. And three forms of a pair detectors.ts does not know at all (worfy-polish
+// ticket 482): a value in a block of YAML, on the line under `password: |`; one after a name in bold or as inline code of
+// Markdown; YAML with its quotes escaped, in a string of JSON. What is found here is only added to the finds of detectors.ts, none of which
 // changes. No DOM, no Node API, as in detectors.ts.
 //
 // A masked text is read as it was: a placeholder counts as one mark that says nothing of the text around it, and the search
@@ -10,6 +12,7 @@ import {
   bareEnds,
   CODE_WITH_DIGIT,
   DOTTED_IDENTIFIER,
+  FILE_OR_VERSION_OR_TIME,
   findValues,
   type Found,
   HAS_OWN_END,
@@ -119,6 +122,9 @@ const CODE_WORDS = new Set(
 const isPathOfCode = (value: string): boolean =>
   !hasBrokenWord(value) && value.split(/[._$0-9]+|(?<=[a-z])(?=[A-Z])/).some((word) => CODE_WORDS.has(word.toLowerCase()))
 
+/** A type or a variable of code, or a word of a text. */
+const LETTERS_ONLY = /^[A-Za-z_]+!*$/
+
 /** What the text around the hidden parts of `value` says: with a word for each of them, and without them. */
 const around = (value: string): string => value.replaceAll(HIDDEN, 'word')
 const beside = (value: string): string => value.replaceAll(HIDDEN, '')
@@ -139,10 +145,19 @@ interface Pair {
 function isSecretOf({ name, environment, separator, before }: Pair, value: string, quoted: boolean, tagged: boolean): boolean {
   const read = around(value)
   if (value.length < 4 || isHidden(value) || isNameOrFolder(name, value) || isWordPass(name, value, quoted, environment, before)) return false
-  if (tagged && plausibleSecret(read, quoted)) return quoted || !/^[A-Za-z_]+!*$/.test(value)
+  if (tagged && plausibleSecret(read, quoted)) return quoted || !LETTERS_ONLY.test(value)
   const bare = trimEnd(read, '!')
   if (!hasDigit(beside(value)) || !(DOTTED_IDENTIFIER.test(bare) || (quoted && looksLikeCode(read, true)))) return false
   return !isCodeOfPair(name, bare, environment) && (quoted || environment || (separator === ':' && !isPathOfCode(bare)))
+}
+
+/**
+ * Whether `value` in quotes, after a name without them in a string of JSON, is a secret: as detectors.ts takes one in `name: value`,
+ * or by its marks. A word of letters alone is code or a message: `token: \"extends\"` of a source map.
+ */
+function isSecretInString(pair: Pair, value: string, tagged: boolean): boolean {
+  if (value.length < 4 || isHidden(value) || isNameOrFolder(pair.name, value) || isWordPass(pair.name, value, true, false, pair.before)) return false
+  return (plausibleSecret(around(value), true) && !LETTERS_ONLY.test(value)) || (isSecretOf(pair, value, true, tagged) && !isPathOfCode(around(value)))
 }
 
 // ---- where a pair stands ----
@@ -154,6 +169,8 @@ const INDENT = /[ \t>#+*-]{0,64}/y
 /** The rest of a line up to its end, which `.` knows as `^` does, and the end itself. */
 const LINE_REST = /.*/y
 const LINE_END = /\r\n|[\n\r\u2028\u2029]/y
+/** What stands before the text of a line that is indented by spaces: them, and maybe a mark of a diff, a comment or a quotation. */
+const SPACES = /^[+>#-]?[ \t]+$/
 /** A line that opens a type of code whose fields stand under it, with no bracket at its end (Python). */
 const OPENS_TYPE = /(?:class|def|interface|struct)[ \t]/y
 
@@ -224,6 +241,16 @@ class Lines {
     const next = this.read(readOn(this.text, line.end, LINE_END))
     return next.start > line.end && endsWithOneOf(this.text[next.textStart] ?? '', '})]')
   }
+
+  /** Where the text of the next line starts when it is indented more than the one `at` stands on; null when it is not. */
+  startUnder(at: number): number | null {
+    const line = this.lineOf(at)
+    const next = this.read(readOn(this.text, line.end, LINE_END))
+    let start = next.textStart
+    // A mark right before the text is of the text: `-Tr0u`.
+    while (start > next.indentStart && !/[ \t]/.test(this.text[start - 1] ?? '')) start--
+    return next.start > line.end && start - next.indentStart > indentOf(line) && SPACES.test(this.text.slice(next.indentStart, start)) ? start : null
+  }
 }
 
 const indentOf = ({ indentStart, textStart }: Line): number => textStart - indentStart
@@ -239,9 +266,10 @@ const AFTER_NAME = new RegExp(String.raw`(\\{0,15}["'])?(?:([ \t]{0,64}(?:${TYPE
 /**
  * After a name: a value of letters, digits and marks no detector takes for code or ends a value at, all of which detectors.ts
  * reads, a path without a digit, or a value that is hidden whole. There is nothing to look for in it, and most values are such.
+ * Not the `>` of a block of YAML, nor a quote with a backslash after a name without one, which detectors.ts does not read.
  */
 const PLAIN_VALUE =
-  /(?:\\{0,15}["'])?[ \t]{0,64}(?::(?!=)|=)[ \t]{0,64}(?:(\\{0,15}["'])(?:\uFFFC|[^\s"'`\\.([\uFFFC]{0,256})\1|(?:\uFFFC|[^\s"'`,;&|(){}[\]<.\\!\uFFFC]{1,256}|[A-Za-z_$.]{1,256}[,;)}]{0,3})(?=[\n\r]|$|[ \t]+[^ \t=|]))/y
+  /(?:\\{0,15}["'][ \t]{0,64}(?::(?!=)|=)[ \t]{0,64}|[ \t]{0,64}(?::(?!=)|=)[ \t]{0,64}(?!\\))(?!>)(?:(\\{0,15}["'])(?:\uFFFC|[^\s"'`\\.([\uFFFC]{0,256})\1|(?:\uFFFC|[^\s"'`,;&|(){}[\]<.\\!\uFFFC]{1,256}|[A-Za-z_$.]{1,256}[,;)}]{0,3})(?=[\n\r]|$|[ \t]+[^ \t=|]))/y
 /** An anchor and a type of YAML before a value: `password: &db_password !!str …`. Another `!!word` is a value. */
 const YAML_TAGS = /(?:(?:&[\w.-]{1,64}|!!(?:str|int|float|bool|null|binary|timestamp))[ \t]{1,8}){1,2}/y
 /** After a tag: the next name, so the pair has no value. The `=` at the end of Base64 ends no name. */
@@ -254,6 +282,21 @@ const BARE_REST = /[^\s"'`,;&|})\]]*/y
 const VALUE_OF_LINE = /[^\s"'`&]\S*/y
 /** What may stand after it: a comment. */
 const AFTER_VALUE = /(?:[ \t]+(?:#.*)?)?(?=[\n\r\u2028\u2029]|$)/y
+/** The end of a line, with nothing but spaces before it. */
+const REST_IS_EMPTY = /[ \t]*(?=[\n\r\u2028\u2029]|$)/y
+/** `|` or `>` in place of a value, which stands on the next line: `|`, `>-`, `|2+`. */
+const BLOCK = /[|>](?:[1-9][+-]?|[+-][1-9]?)?(?=\s)/y
+/** What a line of such a block is when it is another setting: `NODE_ENV=production1`, `url:port1`; `Kq9=` may end a password. */
+const OTHER_SETTING = /^[A-Za-z][A-Za-z_-]*[=:](?!=*$)/
+/** After a name in bold (`**password**: …`) or as inline code. */
+const AFTER_MARKDOWN = /(\*\*|`):[ \t]{1,8}/y
+/** A value of Markdown: not a list, a link, a text in bold or in quotes, a tag, an address, a path or a price. */
+const MARKDOWN_VALUE = /(?!(?:[.~]{0,2}\/|[A-Za-z][A-Za-z0-9+.-]{0,31}:\/\/|\$\d))[^\s"'`&*[(<\\][^\s`\\]*/y
+/**
+ * `4096`, `45.2k`, `~1.2M`, `98.5%`, `10:30`, `2026-12-25`: an amount, a share, a time, in a string of code too (`45.2k'],`);
+ * a longer number may be a password.
+ */
+const AMOUNT = /^[~<>=+\u2248-]{0,2}\d{1,5}(?:[.,:/x-]\d{1,5})*(?:ms|min|sec|h|[smdkbx%]|[kmg]b?)?["'\])},;*]*$/i
 /** What findAssignments of detectors.ts takes for code, or ends a value at. */
 const HAS_MARK = /["'`,;&|(){}[\]<.]/
 /** A list or a map of YAML on one line, the start of a template, a type cast. */
@@ -284,6 +327,41 @@ function isSecretLine(name: string, read: string): boolean {
   // `user1.password||x`: what the value starts with says whether it is code.
   const head = trimEnd(/^[^,;&|)}]*/.exec(around(read))?.[0] ?? '', '!"\'`\u2026')
   return (!isCodeOfPair(name, head) || plausibleSecret(head)) && !isCallWithNumbers(around(read)) && !TYPE_OR_NUMBER.test(around(read))
+}
+
+/** Whether `value`, alone on a line, is a secret of `name`: detectors.ts would take it after `name: `, or isSecretLine. */
+function isSecretWord(name: string, value: string): boolean {
+  if (HAS_MARK.test(value)) return isSecretLine(name, value)
+  return !isHidden(value) && plausibleSecret(around(value)) && !LETTERS_ONLY.test(value) && !isNameOrFolder(name, value) && !isWordPass(name, value, false, false)
+}
+
+/** Where the value of a block of YAML stands that starts at `start`: one word, alone on its line. */
+function valueOfBlock(text: string, name: string, start: number): Span | null {
+  const end = readOn(text, start, VALUE_OF_LINE)
+  const read = text.slice(start, end)
+  const value = valueOfLine(read)
+  return matchesAt(text, REST_IS_EMPTY, end) && !OTHER_SETTING.test(read) && isSecretWord(name, value) ? { start, end: start + value.length } : null
+}
+
+/**
+ * The value after the name in Markdown whose last characters are `text.slice(at, nameEnd)`: one word with a digit that ends
+ * its line. Without a digit, or with other text after it, it is what a page says of the name.
+ */
+function valueInMarkdown(text: string, at: number, nameEnd: number): Found | null {
+  AFTER_MARKDOWN.lastIndex = nameEnd
+  const after = AFTER_MARKDOWN.exec(text)
+  const nameAt = after && nameStart(text, at, nameEnd)
+  if (!after || nameAt === null || !text.endsWith(after[1] ?? '', nameAt)) return null
+  const name = text.slice(nameAt, nameEnd)
+  const type = secretType(name, false)
+  // `**pass**: run2` is of a report.
+  if (type === null || /^pass$/i.test(name)) return null
+  const start = nameEnd + after[0].length
+  const end = readOn(text, start, MARKDOWN_VALUE)
+  const read = trimEnd(text.slice(start, end), '.')
+  const value = trimEnd(valueOfLine(read), '.')
+  if (!matchesAt(text, REST_IS_EMPTY, end) || !hasDigit(beside(value))) return null
+  return !AMOUNT.test(value) && !FILE_OR_VERSION_OR_TIME.test(value) && isSecretWord(name, value) ? { start, end: start + value.length, type } : null
 }
 
 /** The start of the name whose last characters are `text.slice(at, end)`; null when they are part of no name. */
@@ -341,8 +419,16 @@ function findPairs(text: string): Found[] {
     if (word.index < readTo || matchesAt(text, PLAIN_VALUE, nameEnd)) continue
     AFTER_NAME.lastIndex = nameEnd
     const after = AFTER_NAME.exec(text)
-    const start = after && nameStart(text, word.index, nameEnd)
-    if (!after || start === null) continue
+    if (!after) {
+      const inMarkdown = valueInMarkdown(text, word.index, nameEnd)
+      if (inMarkdown === null) continue
+      found.push(inMarkdown)
+      hiddenEnds.add(inMarkdown.end)
+      readTo = inMarkdown.end
+      continue
+    }
+    const start = nameStart(text, word.index, nameEnd)
+    if (start === null) continue
     const [whole, closing = '', typed, spaceBefore = '', separator = ':', spaceAfter = ''] = after
     if (closing !== '' && !text.endsWith(closing, start)) continue
     const name = text.slice(start, nameEnd)
@@ -362,12 +448,25 @@ function findPairs(text: string): Found[] {
     const tagged = at > afterName
     if (tagged && matchesAt(text, NEXT_NAME, at)) continue
 
+    if (separator === ':' && spaceAfter !== '' && matchesAt(text, BLOCK, at)) {
+      const headEnd = BLOCK.lastIndex
+      if (startOfLine(text, pairStart)?.[2] !== '' || !matchesAt(text, AFTER_VALUE, headEnd) || lines.isInCode(start)) continue
+      const under = lines.startUnder(start)
+      const value = under === null ? null : valueOfBlock(text, name, under)
+      add(value)
+      readTo = value?.end ?? readTo
+      continue
+    }
+
     QUOTED_VALUE.lastIndex = at
     const quoted = QUOTED_VALUE.exec(text)
     if (quoted) {
-      const [, slashes = '', , value = ''] = quoted
+      const [, slashes = '', quote, value = ''] = quoted
       const from = at + slashes.length + 1
-      if (slashes.length === Math.max(0, closing.length - 1) && isSecretOf(pair, value, true, tagged)) add({ start: from, end: from + value.length })
+      // `\"`, `\\\"`: a quote in a string of JSON, and in one inside another.
+      const inString = closing === '' && quote === '"' && separator === ':' && typed === undefined && spaceAfter !== '' && [1, 3, 7].includes(slashes.length)
+      const secret = inString ? isSecretInString(pair, value, tagged) : slashes.length === Math.max(0, closing.length - 1) && isSecretOf(pair, value, true, tagged)
+      if (secret) add({ start: from, end: from + value.length })
       continue
     }
 

@@ -356,6 +356,8 @@ type KeyText = (key: string, at: number) => string
 /** A made-up value no detector finds by itself: what it is found under is a name of a secret. */
 const NO_VALUE = 'Zx81Qm4wTr7b'
 const SECRETS: ReadonlySet<MaskingCategory> = new Set(['secrets'])
+/** A whole number of fewer digits than this is a line, a size or a count; a card, a phone and a password of digits have more. */
+const MIN_DIGITS = 7
 /** The name that is a word of a test report as well (isWordPass in src/shared/masking/detectors.ts). */
 const WORD_PASS = /^pass$/i
 
@@ -388,15 +390,19 @@ function saysSecret(name: string): boolean {
   return says
 }
 
+const isLongNumber = (value: number): boolean => Number.isInteger(value) && Math.abs(value) >= 10 ** (MIN_DIGITS - 1)
+
 /**
  * `value`, data of the agent's such as a tool's input, with each string and key in it passed through `mask`, at any depth;
- * a string, or the strings of an array, with the key it stands under. A number only under a name of a secret, and not a
- * count of what passed (`{ pass: 1024 }`). Copied.
+ * a string, or the strings of an array, with the key it stands under. A number stays one unless `mask` hides a part of it
+ * as a text, and is asked about only under a name of a secret, when it is no count of what passed (`{ pass: 1024 }`), or
+ * when it is whole and long enough for a card number (worfy-polish ticket 482). One of no object stays: it is a field of
+ * worfy's own record, whose schema wants a number. Copied.
  * `keyed`: what a key becomes, in place of `mask`.
  */
 export function maskedData(value: unknown, mask: MaskText, name?: string, keyed: KeyText = (key) => mask(key)): unknown {
   if (typeof value === 'string') return mask(value, name)
-  if (typeof value === 'number' && name !== undefined && saysSecret(name) && !(WORD_PASS.test(name) && value < 100_000)) {
+  if (typeof value === 'number' && name !== undefined && (isLongNumber(value) || (saysSecret(name) && !(WORD_PASS.test(name) && value < 100_000)))) {
     const masked = mask(String(value), name)
     return masked === String(value) ? value : masked
   }
@@ -1023,7 +1029,7 @@ export function historyMaskers(deps: HistoryMasking, cwd: string): (session: Mas
 export class SessionMasker {
   /** The table while the store has none: the Session does not know its Vendor id yet, or the file cannot be read (saveOrHold). */
   private pending: PlaceholderTable | null = null
-  /** The Vendor id the table was last saved under; null while `pending` waits to be. */
+  /** The Vendor id the table is under in the store, though it may have none there yet; null before the first id and while `pending` waits to be saved. */
   private savedAs: string | null = null
   /** The table of the Node's last Session is in this one's (takeOver); true from the start for a Session of no Node. */
   private tookOver: boolean
@@ -1325,8 +1331,9 @@ export class SessionMasker {
     if (this.savedAs === id) return
     const table = this.savedAs === null ? this.pending : this.tableOf(this.savedAs)
     if (table === null || empty(table)) {
+      // A read for a Linked machine may fill the table under this id: after /clear it moves from here (worfy-polish ticket 482).
       this.pending = null
-      if (this.savedAs !== null) this.savedAs = id
+      this.savedAs = id
     } else this.saveOrHold(id, table)
   }
 

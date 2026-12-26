@@ -717,6 +717,52 @@ describe('a secret in the arguments of a tool, by the name it stands under (worf
     expect(inputOf(secrets, input).input).toEqual({ password: '‹PASSWORD_1›', token: '‹TOKEN_5›' })
   })
 
+  describe('a number the detectors know as a text (worfy-polish ticket 482)', () => {
+    const CARD = 4111111111111111
+    const MOMENT = 1_766_735_580_123
+    /** `input` of an MCP call as the driver of each Vendor gives it, for a Linked machine. */
+    const shown = (vendor: 'claude' | 'codex', input: unknown, seed?: (table: PlaceholderTable) => void): unknown => {
+      const item = { type: 'mcpToolCall', id: 'c1', server: 'db', tool: 'connect', status: 'inProgress', arguments: input } as unknown as ThreadItem
+      const event = vendor === 'codex' ? toolUse(item)! : call(input)
+      const table = new PlaceholderTable()
+      seed?.(table)
+      const store = { table: () => table, saveTable: () => undefined }
+      return (historyMaskers({ settings: () => ({ level: 'secretsContacts' }), store }, CWD)({ vendor, id: 'session-1' }).masked(event, EVENT_SHAPE) as { input: unknown }).input
+    }
+
+    it.each(['claude', 'codex'] as const)('goes as its placeholder on %s, and the rest of the object as it was', (vendor) => {
+      expect(shown(vendor, { card: CARD, order: { cards: [CARD, 5555555555554444, 7], paid: true, note: null } })).toEqual({
+        card: '\u2039CARD_1\u203a',
+        order: { cards: ['\u2039CARD_1\u203a', '\u2039CARD_2\u203a', 7], paid: true, note: null },
+      })
+      // A phone has no separators as a number: it is known by the table alone, as the same digits in a text are.
+      expect(shown(vendor, { phone: 15550100199 }, (table) => void table.placeholderFor('PHONE', '+1 555 010 0199'))).toEqual({ phone: '\u2039PHONE_1\u203a' })
+    })
+
+    it.each(['claude', 'codex'] as const)('stays when it is a line, a size, a time or a share on %s', (vendor) => {
+      const input = { offset: 1200, limit: 4096, bytes: 5_368_709_120, at: MOMENT, seconds: 1_766_735_580, micros: 1_766_735_580_123_456, ratio: 0.4111111111111111, share: 41.11111111111111, zero: 0, below: -12, rows: [1, 20, 300] }
+      expect(shown(vendor, input)).toEqual(input)
+      // Not even when the table has the same few digits, from a password or a word of the list.
+      expect(shown(vendor, input, (table) => {
+        table.placeholderFor('PASSWORD', '4096')
+        table.placeholderFor('WORD', '1200')
+      })).toEqual(input)
+    })
+
+    it('is known by seven digits, and stays when it has a fraction', () => {
+      const seed = (table: PlaceholderTable): void => {
+        table.placeholderFor('PASSWORD', '4821335')
+        table.placeholderFor('PHONE', '+1 555 010 0199')
+      }
+      expect(shown('claude', { pin: 4821335, amount: 1555010.0199 }, seed)).toEqual({ pin: '\u2039PASSWORD_1\u203a', amount: 1555010.0199 })
+    })
+
+    it('stays a number in worfy\u2019s own fields of a record, whatever the table has', () => {
+      const event: AgentEvent = { type: 'result', subtype: 'success', isError: false, error: null, text: null, costUsd: 1, durationMs: CARD, numTurns: 1, usage: { inputTokens: CARD, outputTokens: 1, cacheCreationInputTokens: 0, cacheReadInputTokens: 0 }, terminalReason: null, interrupted: false }
+      expect(bench(secrets, (table) => void table.placeholderFor('CARD', String(CARD))).maskers(SESSION).masked(event, EVENT_SHAPE)).toEqual(event)
+    })
+  })
+
   it('does so for a call of an MCP tool from Codex, as its item gives the arguments', () => {
     const item = { type: 'mcpToolCall', id: 'c1', server: 'db', tool: 'connect', status: 'inProgress', arguments: { user: 'app', password: PASSWORD } } as unknown as ThreadItem
     const event = toolUse(item)!

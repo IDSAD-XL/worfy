@@ -779,6 +779,46 @@ describe('a table the disk refuses (worfy-polish ticket 475)', () => {
   })
 })
 
+describe('a table only a Linked machine\u2019s read has filled (worfy-polish ticket 482)', () => {
+  const settings = (): MaskingSettings => ({ level: 'secretsContacts' })
+
+  describe.each([CLAUDE_SESSION, CODEX_SESSION])('of a new Session on $vendor', (session) => {
+    const setUp = () => {
+      const store = new MaskingStore(maskingFile(root))
+      const masker = new SessionMasker({ settings, store, copiesDir: join(root, 'masked') }, session.vendor, '/projects/demo', undefined)
+      const linked = (id: string) => historyMaskers({ settings, store }, '/projects/demo')({ vendor: session.vendor, id })
+      masker.rekey(session.id)
+      const read = linked(session.id)
+      expect(read.text(`the tool said ${EMAIL}`)).toBe('the tool said \u2039EMAIL_1\u203a')
+      read.save()
+      return { store, masker, linked }
+    }
+
+    it('goes on under the id after /clear: its placeholder stands for no other value', () => {
+      const { store, masker, linked } = setUp()
+      masker.rekey('cleared-1')
+      expect(masker.values('cleared-1')).toEqual({ '\u2039EMAIL_1\u203a': EMAIL })
+      expect(masker.message(`mail ${OTHER_EMAIL}`, [], 'cleared-1').text).toBe('mail \u2039EMAIL_2\u203a')
+      expect(linked('cleared-1').text(`${EMAIL}, ${OTHER_EMAIL}`)).toBe('\u2039EMAIL_1\u203a, \u2039EMAIL_2\u203a')
+      // The conversation before keeps its own, and the model of the new one has had no line.
+      expect(store.table(session).snapshot().values).toEqual({ '\u2039EMAIL_1\u203a': EMAIL })
+      expect(store.lineDue({ vendor: session.vendor, id: 'cleared-1' })).toBe(true)
+    })
+
+    it('goes on after two /clear in a row, and one before it was filled', () => {
+      const { masker, linked } = setUp()
+      masker.rekey('cleared-1')
+      masker.rekey('cleared-2')
+      expect(masker.values('cleared-2')).toEqual({ '\u2039EMAIL_1\u203a': EMAIL })
+
+      const other = new SessionMasker({ settings, store: new MaskingStore(maskingFile(root)), copiesDir: join(root, 'masked') }, session.vendor, '/projects/demo', undefined)
+      for (const id of ['empty-1', 'empty-2']) other.rekey(id)
+      expect(other.values('empty-2')).toEqual({})
+      expect(linked('empty-2').values).toEqual([])
+    })
+  })
+})
+
 describe('the own word list of a Project', () => {
   it('is kept in the same file, read after a restart, and never reaches worfy’s settings', () => {
     const data = join(root, 'data')

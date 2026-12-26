@@ -187,6 +187,68 @@ describe('what was hidden before ticket 475', () => {
   })
 })
 
+/** Values that need no mark to be read, in the three forms main did not know (worfy-polish ticket 482). */
+describe('a block of YAML, a name of Markdown and YAML in a string of JSON', () => {
+  const VALUES = ['Summer2024', 'hunter22', '48213355', 'q7Wx-Lm4z', '!!Summer2024', '@Kq9xWm4z', 'Kq9xWm4z/x+2', 'Tr0u:Kq9x', 'Kq9x=Wm4z', 'QWxhZGRpbg1=', '$ecr3t!x9']
+  it.each(['password: |\n  ~', 'db:\n  password: >-\n    ~\n  port: 1', '**password**: ~', '- `password`: ~\n- `port`: 1', '{"body":"password: \\"~\\""}'])('hide each password in %j', (form) => {
+    for (const value of VALUES) expect(readable(withPassword(form, value), value), value).toEqual([])
+  })
+
+  it.each([
+    ['password: |\n  Tr0u.Kq9\nport: 1', 'password: |\n  \u2039PASSWORD_1\u203a\nport: 1'],
+    // A line more of the block is not read, nor is one with a space in it.
+    ['password: >\n  Tr0u.Kq9\n  and more2', 'password: >\n  \u2039PASSWORD_1\u203a\n  and more2'],
+    ['password: |\n  Tr0u.Kq9 and more', 'password: |\n  Tr0u.Kq9 and more'],
+    ['password: |\n  -Tr0u.Kq9', 'password: |\n  \u2039PASSWORD_1\u203a'],
+    // Under a name in a list the value stands deeper than the name does.
+    ['- password: |\n    Tr0u.Kq9', '- password: |\n    \u2039PASSWORD_1\u203a'],
+    ['- password: |\n  Tr0u.Kq9', '- password: |\n  Tr0u.Kq9'],
+    ['password: |\n\n  Tr0u.Kq9', 'password: |\n\n  Tr0u.Kq9'],
+    ['user: app, password: |\n  Tr0u.Kq9', 'user: app, password: |\n  Tr0u.Kq9'],
+    ['password: |2 x\n  Tr0u.Kq9', 'password: |2 x\n  Tr0u.Kq9'],
+    // Another setting: what of it is a secret its own name says.
+    ['secrets: |\n  API_TOKEN=Tr0u.Kq9', 'secrets: |\n  API_TOKEN=\u2039TOKEN_1\u203a'],
+    ['**password**: Tr0u.Kq9.', '**password**: \u2039PASSWORD_1\u203a.'],
+    ['(`password`: Tr0u.Kq9)', '(`password`: \u2039PASSWORD_1\u203a)'],
+    ['password**: Tr0u.Kq9', 'password**: Tr0u.Kq9'],
+    ['**password**: Tr0u.Kq9 for the staging', '**password**: Tr0u.Kq9 for the staging'],
+    ['**`password`: Tr0u.Kq9** and **`token`: 4096**', '**`password`: Tr0u.Kq9** and **`token`: 4096**'],
+    ['password: |\n  x1', 'password: |\n  x1'],
+    ['pass: |\n  12345', 'pass: |\n  12345'],
+    ['db_password1: |\n  db-password1', 'db_password1: |\n  db-password1'],
+    ['password: |\n  \u2039PASSWORD_1\u203a-x1', 'password: |\n  \u2039PASSWORD_1\u203a-x1'],
+    ['password: |\n  CorrectHorse', 'password: |\n  CorrectHorse'],
+    ['**password**: **Tr0u.Kq9**', '**password**: **Tr0u.Kq9**'],
+    ['**password**: correct-horse', '**password**: correct-horse'],
+    ['"password: \\"Tr0u.Kq9\\", port: 1"', '"password: \\"\u2039PASSWORD_1\u203a\\", port: 1"'],
+    ['"password: \\\\"Tr0u.Kq9\\\\""', '"password: \\\\"Tr0u.Kq9\\\\""'],
+    ['"password: \\"correct-horse\\""', '"password: \\"\u2039PASSWORD_1\u203a\\""'],
+    // An address keeps its host.
+    ['api_token: |\n  redis://app1:Tr0uKq9x@cache.example.com', 'api_token: |\n  redis://app1:\u2039PASSWORD_1\u203a@cache.example.com'],
+  ])('only the value of %j', (text, masked) => {
+    expect(mask(text)).toBe(masked)
+  })
+
+  it.each([
+    ['blocks of YAML', 'password: |\n  Tr0u.Kq9\n'],
+    ['names with a comment full of names', `password: | # ${'password: | # '.repeat(64)}\n`],
+    ['names of Markdown', '`token`: a1.b2 '],
+    ['strings of JSON', 'token: \\"a1.b2\\" '],
+    ['a block with one long value', 'token:a1b.'],
+  ])('take a time that grows with the text: %s', (_name, piece) => {
+    const text = (size: number): string => (piece.startsWith('token:') && !piece.includes(' ') ? 'password: |\n  ' : '') + piece.repeat(Math.ceil(size / piece.length))
+    const [whole, part] = [text(320_000), text(20_000)]
+    const time = (run: () => void): number => Math.min(...[1, 2, 3].map(() => {
+      const from = performance.now()
+      run()
+      return performance.now() - from
+    }))
+    mask(part)
+    // Sixteen times the text: sixteen times the time, or 256 were it quadratic.
+    expect(time(() => mask(whole))).toBeLessThan(5 * time(() => { for (let i = 0; i < 16; i++) mask(part) }) + 5)
+  })
+})
+
 it('leaves the last field of a long type of code as it is', () => {
   const text = `interface Options {\n${'  /** One more. */\n'.repeat(150)}  token: make(x1)\n  port: number\n}`
   expect(mask(text)).toBe(text)
