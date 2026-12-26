@@ -332,6 +332,9 @@ describe('full access', () => {
     expect(await onB('autoApproval.read', { projectId: PROJECT })).toMatchObject({ ok: true, value: { mode: 'on' } })
     expect(await onB('autoContinue.read', { projectId: PROJECT })).toEqual({ ok: true, value: { on: true } })
     expect(await ecoOnB()).toMatchObject({ on: true })
+    // Auto-approval All too (worfy-polish ticket 497).
+    expect(await onB('autoApproval.set', { projectId: PROJECT, mode: 'all' })).toEqual({ ok: true, value: { mode: 'all', saved: 'all', blocked: null } })
+    expect(settingsOnB()).toMatchObject({ autoApproval: { [PROJECT]: 'all' } })
   })
 })
 
@@ -347,6 +350,7 @@ describe('read-only access (risk 4: a read-only Machine writing past its window)
     const { fingerprint } = await ecoOnB()
     const refused = { ok: false, error: readOnlyRefusal('beta') }
     expect(await onB('autoApproval.set', { projectId: PROJECT, mode: 'off' })).toEqual(refused)
+    expect(await onB('autoApproval.set', { projectId: PROJECT, mode: 'all' })).toEqual(refused)
     expect(await onB('autoContinue.set', { projectId: PROJECT, on: false })).toEqual(refused)
     expect(await onB('ecoMode.set', { root: repo, on: true, expected: fingerprint })).toEqual(refused)
     // Refused before the input is parsed: an input outside the schema gets the same answer.
@@ -497,6 +501,7 @@ describe('a debugging port open on the Machine of the Project', () => {
     const refused = { ok: false, error: `autoApproval.set failed: Auto-approval stays off: ${DEBUG}, so any program on this Machine could call this channel` }
     expect(await onB('autoApproval.set', { projectId: PROJECT, mode: 'on' })).toEqual(refused)
     expect(await onB('autoApproval.set', { projectId: PROJECT, mode: 'shadow' })).toEqual(refused)
+    expect(await onB('autoApproval.set', { projectId: PROJECT, mode: 'all' })).toEqual(refused)
     expect(store.writes).toBe(writes)
     expect(settingsOnB().autoApproval).toEqual({ [PROJECT]: 'on' })
     // The read says why, and Off is the mode in force while the saved one waits.
@@ -516,6 +521,7 @@ describe('risk 5: a debugging port open on the calling Machine', () => {
     const refused = { ok: false, error: `autoApproval.set failed: Auto-approval stays off: ${DEBUG}, so any program on this Machine could call this channel` }
     expect(await onB('autoApproval.set', { projectId: PROJECT, mode: 'on' })).toEqual(refused)
     expect(await onB('autoApproval.set', { projectId: PROJECT, mode: 'shadow' })).toEqual(refused)
+    expect(await onB('autoApproval.set', { projectId: PROJECT, mode: 'all' })).toEqual(refused)
     // An input A cannot read is refused too: only a plain Off passes.
     expect(await onB('autoApproval.set', { projectId: PROJECT, mode: 'Off' })).toEqual(refused)
     expect(await onB('autoApproval.set', { projectId: PROJECT })).toEqual(refused)

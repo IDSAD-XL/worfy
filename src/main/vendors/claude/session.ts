@@ -31,6 +31,8 @@
 // on the Session's gate (worfy-auto-approve ticket 07, src/main/agent/auto-approve/park.ts). Which of the two
 // answers is chosen at each call (SessionStart.unattended): a stopped run gives its Session back to a person
 // without a new process (worfy-autopilot-queue ticket 08), and from then on the person is asked.
+// Before either, Auto-approval All (worfy-polish ticket 497) lets the call through on the Session's gate
+// (PermissionAsker.approveAll); a question and a plan (isChoice) are no permission and go on as in the other modes.
 //
 // `null` — "Default" in the pickers — is the user's own model and effort from ~/.claude/settings.json
 // (worfy-daily ticket 23; user-model.ts): setModel(null) on a live query calls setModel with that
@@ -71,7 +73,7 @@ import { ASK_USER_QUESTION, parseQuestions } from '../../../shared/agent/questio
 import { isSelectableModel, PERMISSION_MODES, type EffortChoice, type ModelOption, type PermissionModeChoice, type SessionSettings } from '../../../shared/agent/settings'
 import { CANVAS_SERVER_NAME } from '../../../shared/canvas/tools'
 import { contextUsageOf, initMcpServers, isCompactBoundary, sdkMessageToEvents } from '../../../shared/vendors/claude/events'
-import type { ApprovalWhere, AskServer, PermissionAsker, RefusalDetails, SessionApproval, SessionHandle, SessionMessage, SessionPart, SessionStart } from '../session'
+import type { ApprovalWhere, AskServer, PermissionAsk, PermissionAsker, RefusalDetails, SessionApproval, SessionHandle, SessionMessage, SessionPart, SessionStart } from '../session'
 import { claudeSignedIn } from './account'
 import { mcpToolName } from './connector-check'
 import { harnessLoadProblems, harnessNotice } from './harness-hooks'
@@ -269,6 +271,35 @@ function suggestionSummaries(suggestions: readonly unknown[] | undefined): { typ
   })
 }
 
+/** The tool that asks the person to approve a plan. */
+const EXIT_PLAN_MODE = 'ExitPlanMode'
+
+/** Whether a call asks the person to decide, not to permit: a question, in a form worfy cannot read too, or a plan. */
+const isChoice = (toolName: string): boolean => toolName === ASK_USER_QUESTION || toolName === EXIT_PLAN_MODE
+
+/** A call of canUseTool as a permission request of the Session's gate, with Claude's options (claudeCanUseTool). */
+function permissionAsk(toolName: string, input: Record<string, unknown>, options: PermissionRequestOptions, integrations: IntegrationServers): PermissionAsk {
+  const scope = options.suppressAlwaysAllowRule === true ? null : claudeAlwaysScope(toolName, input)
+  const offered = CLAUDE_PERMISSION_OPTIONS.flatMap((option) => (option.kind !== 'allow_always' ? [{ ...option }] : scope === null ? [] : [{ ...option, label: scope.label }]))
+  const server = askServer(toolName, integrations)
+  return {
+    subject: toolName,
+    remember: scope?.key ?? null,
+    ...(server === undefined ? {} : { server }),
+    toolName,
+    toolUseId: text(options.toolUseID),
+    input,
+    title: text(options.title),
+    description: text(options.description),
+    blockedPath: text(options.blockedPath),
+    suggestions: suggestionSummaries(options.suggestions),
+    options: offered,
+    agent: text(options.agentID),
+    ...(isChoice(toolName) ? { choice: true } : {}),
+    signal: options.signal,
+  }
+}
+
 /**
  * canUseTool of an attended Session: each call becomes a neutral permission request of the Session's
  * gate `asker`, with the tool as its subject and Claude's options; "Always allow" remembers the call's
@@ -287,24 +318,7 @@ export function claudeCanUseTool(asker: PermissionAsker, integrations: () => Int
       if (reply.outcome === 'answered') return { behavior: 'allow', updatedInput: { ...input, answers: reply.answers } }
       return reply.outcome === 'declined' ? { behavior: 'deny', message: QUESTION_DECLINED_MESSAGE } : CANCELLED
     }
-    const scope = options.suppressAlwaysAllowRule === true ? null : claudeAlwaysScope(toolName, input)
-    const offered = CLAUDE_PERMISSION_OPTIONS.flatMap((option) => (option.kind !== 'allow_always' ? [{ ...option }] : scope === null ? [] : [{ ...option, label: scope.label }]))
-    const server = askServer(toolName, integrations())
-    const picked = await asker.ask({
-      subject: toolName,
-      remember: scope?.key ?? null,
-      ...(server === undefined ? {} : { server }),
-      toolName,
-      toolUseId: text(options.toolUseID),
-      input,
-      title: text(options.title),
-      description: text(options.description),
-      blockedPath: text(options.blockedPath),
-      suggestions: suggestionSummaries(options.suggestions),
-      options: offered,
-      agent: text(options.agentID),
-      signal: options.signal,
-    })
+    const picked = await asker.ask(permissionAsk(toolName, input, options, integrations()))
     if (picked === null) return CANCELLED
     const kind = CLAUDE_PERMISSION_OPTIONS.find((option) => option.id === picked)?.kind ?? 'deny'
     return kind === 'deny' ? { behavior: 'deny', message: DENIED_MESSAGE } : { behavior: 'allow', updatedInput: input }
@@ -364,7 +378,8 @@ export class ToolUseFolders {
  *   after Claude Code's reason; park waits for the owner through `park` (worfy-auto-approve ticket 07):
  *   the owner's Allow lets the call through, Deny refuses it, and no answer (the wait limit, a stop of
  *   the run) refuses it with PARK_EXPIRED_HINT, then the rule's own hint, if any; each end is told as
- *   `park-answered` (with the answer) or `park-expired`. Without `park` it refuses with HINTS.parkPending.
+ *   `park-answered` (with the answer) or `park-expired`. Without `park` it refuses with HINTS.parkPending;
+ * - All: liveCanUseTool let every permission through before; a question or a plan gets here and is answered as in On.
  * `folders` gives where the shell stood for the call (the PreToolUse hook, ToolUseFolders).
  */
 export function unattendedCanUseTool(
@@ -400,6 +415,7 @@ export function unattendedCanUseTool(
         targets: decision.targets,
         options: CLAUDE_PERMISSION_OPTIONS,
         agent,
+        ...(isChoice(toolName) ? { choice: true } : {}),
         signal: options.signal,
         waits: () => approval.parks?.() ?? true,
       })
@@ -427,14 +443,18 @@ export const PROFILE_PROPOSE_CALL = mcpToolName(CANVAS_SERVER_NAME, 'profile_pro
  * canUseTool of one process: the unattended answer while `opts.unattended` holds, the person's once it no longer
  * does — read at each call, since a stopped run gives the Session back to a person as it runs (Session.becomeAttended,
  * worfy-autopilot-queue ticket 08). A call of profile_propose passes in both: one card per proposal, and an unattended
- * Session's agent reads the tool's own refusal, which tells it to put the change into its report.
+ * Session's agent reads the tool's own refusal, which tells it to put the change into its report. With Auto-approval All
+ * an unattended Session's permission is given here, before its mode's own answer; an attended one's by the gate's ask().
  */
 function liveCanUseTool(opts: SessionStart, folders: ToolUseFolders | undefined, integrations: () => IntegrationServers): CanUseToolHandler {
   const unattended = unattendedCanUseTool(opts.refused, opts.approval, folders, createParker(opts.permissions))
   const attended = claudeCanUseTool(opts.permissions, integrations)
   return (toolName, input, options) => {
     if (toolName === PROFILE_PROPOSE_CALL) return Promise.resolve({ behavior: 'allow', updatedInput: input })
-    return (opts.unattended ? unattended : attended)(toolName, input, options)
+    if (!opts.unattended) return attended(toolName, input, options)
+    const approved = opts.permissions.approveAll?.(permissionAsk(toolName, input, options, integrations())) ?? null
+    if (approved !== null) return Promise.resolve({ behavior: 'allow', updatedInput: input })
+    return unattended(toolName, input, options)
   }
 }
 

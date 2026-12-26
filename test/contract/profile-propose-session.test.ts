@@ -188,7 +188,7 @@ interface Started {
  * A Session of the sandbox Project through the app's Claude driver: claudeSessions over sdkQueryFactory, whose canvas
  * is the real canvasForSession; only query() is the fake agent's (`script`), which keeps the options it was given.
  */
-async function startSession(input: { launch?: SessionLaunch; mode?: PermissionModeChoice; script?: string } = {}): Promise<Started> {
+async function startSession(input: { launch?: SessionLaunch; mode?: PermissionModeChoice; script?: string; approvesAll?: true } = {}): Promise<Started> {
   const calls: FakeCall[] = []
   const options: { mcpServers?: Record<string, { type: string; instance?: unknown }> }[] = []
   const factory: QueryFactory = async (request) => {
@@ -222,7 +222,7 @@ async function startSession(input: { launch?: SessionLaunch; mode?: PermissionMo
     },
     resume: (id, opts) => claude.resume(id, opts),
   }
-  const registry = new Registry(part)
+  const registry = new Registry(part, undefined, undefined, {}, null, null, null, () => input.approvesAll === true)
   registries.push(registry)
   const events: AgentEvent[] = []
   const session = registry.start(repo, undefined, (_id, event) => events.push(event), { ...DEFAULT_SETTINGS, permissionMode: input.mode ?? 'default' }, input.launch)
@@ -378,6 +378,21 @@ describe('a proposal is a permission request of the Session', () => {
     const request = await opened(started)
     started.session.answerPermission(request.requestId, 'deny')
     expect(textOf(await answer)).toBe(PROFILE_CHANGE_DECLINED)
+  })
+})
+
+describe('Auto-approval All (worfy-polish ticket 497)', () => {
+  it('never answers a proposal: its card waits for the person, one open as All is turned on too', async () => {
+    const started = await startSession({ approvesAll: true })
+    const before = profileText()
+    const answer = started.propose()
+    const request = await opened(started)
+    started.registry.approveOpen()
+    expect(started.session.openRequests()).toHaveLength(1)
+    expect(started.events.filter((event) => event.type === 'auto_approval')).toEqual([])
+    started.session.answerPermission(request.requestId, 'deny')
+    expect(textOf(await answer)).toBe(PROFILE_CHANGE_DECLINED)
+    expect(profileText()).toBe(before)
   })
 })
 

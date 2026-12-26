@@ -12,7 +12,7 @@ import { Session, STATIC_CLAUDE_PARTS, type SessionVendorParts } from '../sessio
 import type { SessionLaunch } from '../session-settings'
 import { SessionMasker, type SessionMasking } from './masking'
 import type { QuietWatch } from './quiet-signs'
-import type { EventSink, InputListener, QueryFactory, SessionHabits, SessionInfo } from './types'
+import type { EventSink, InputListener, QueryFactory, SessionApprovesAll, SessionHabits, SessionInfo } from './types'
 
 /**
  * The session part of each Vendor's driver, asked for when a Session of that Vendor starts: the app's
@@ -59,6 +59,8 @@ export class SessionRegistry {
     readonly masking: SessionMasking | null = null,
     /** The owner's Habits every Session gives its agent beside each prompt (worfy-habits ticket 03); null: none. */
     readonly habits: SessionHabits | null = null,
+    /** Whether Auto-approval of a Session's Project is All, asked at each permission request (worfy-polish ticket 497); null: never. */
+    readonly approvesAll: SessionApprovesAll | null = null,
   ) {
     if (typeof sessions !== 'function' && 'sessionsOf' in sessions) {
       this.starters = sessions
@@ -151,6 +153,7 @@ export class SessionRegistry {
       masker,
       this.habits,
       vendor,
+      this.approvesAll,
     )
     this.sessions.set(session.id, session)
     this.vendors.set(session, vendor)
@@ -195,6 +198,11 @@ export class SessionRegistry {
       if (models.length > 0) return models
     }
     return []
+  }
+
+  /** Auto-approval of a Project was turned to All: each live Session answers the permission cards it covers (Session.approveOpen). */
+  approveOpen(): void {
+    for (const session of this.live()) session.approveOpen()
   }
 
   closeAll(): void {

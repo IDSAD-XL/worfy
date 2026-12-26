@@ -95,6 +95,8 @@ import {
   mcpToolAsk,
   mcpToolResponse,
   parkedCard,
+  permissionsAsk,
+  permissionsGranted,
   policyRequestOf,
   SCHEDULED_INTEGRATION_REFUSED,
   UNATTENDED_DECLINED_MESSAGE,
@@ -870,6 +872,10 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
       this.out.push({ type: 'notice', kind: 'notification', text: boundedText(mcpInputNotice(request.params.serverName)) })
       return
     }
+    if (request.method === 'item/permissions/requestApproval' && (this.opts.permissions.approveAll?.(permissionsAsk(request, this.threadId)) ?? null) !== null) {
+      server.respond(request.id, permissionsGranted(request))
+      return
+    }
     if (!elicitation && !isApprovalRequest(request)) {
       server.respondError(request.id, METHOD_NOT_FOUND, `worfy does not answer ${request.method}`)
       this.out.push({ type: 'unknown', sdkType: request.method })
@@ -880,6 +886,12 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
     const agent = this.threadId !== '' && threadId !== this.threadId ? threadId : null
     const ask = { ...(elicitation ? mcpToolAsk(request, this.items.mcpCalls(threadId)) : approvalAsk(request, this.items.item(request.params.itemId))), agent }
     if (this.opts.unattended) {
+      // Auto-approval All (worfy-polish ticket 497): "yes" to this one request, before the policy or a refusal.
+      const approved = this.opts.permissions.approveAll?.({ ...ask, signal: new AbortController().signal }) ?? null
+      if (approved !== null) {
+        server.respond(request.id, responseOf(request)(decisionOf(approved)))
+        return
+      }
       const approval = this.opts.approval
       const mode = approvalMode(approval, 'codex')
       if (approval === undefined || mode === 'off') {
@@ -948,7 +960,7 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
             console.warn('[codex] could not report an Auto-approval decision', error)
           }
         }
-        if (mode === 'on' && final.outcome === 'park') {
+        if (mode !== 'shadow' && final.outcome === 'park') {
           // Codex withdrew the request, or the turn was interrupted: nothing to park, nothing is reported.
           if (!this.approvals.has(request.id)) return
           report({ ...line, outcome: 'park' })
@@ -975,7 +987,7 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
           report({ ...line, outcome: 'park-expired' })
           return
         }
-        const answered = mode === 'on' && final.outcome === 'allow' ? 'accept' : 'decline'
+        const answered = mode !== 'shadow' && final.outcome === 'allow' ? 'accept' : 'decline'
         // Codex withdrew the request, or the turn was interrupted: the agent got no decision, nothing is reported.
         if (!this.answer(request.id, answered)) return
         report({ ...line, outcome: reportedOutcome(mode, final.outcome) })

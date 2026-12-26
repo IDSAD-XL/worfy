@@ -24,6 +24,7 @@ import type { ApprovalRequest, Decision } from '../../agent/auto-approve/policy'
 import type { PermissionAsk } from '../session'
 import type { ServerRequest } from './protocol/ts/ServerRequest'
 import type { McpServerElicitationRequestResponse } from './protocol/ts/v2/McpServerElicitationRequestResponse'
+import type { PermissionsRequestApprovalResponse } from './protocol/ts/v2/PermissionsRequestApprovalResponse'
 import type { ThreadItem } from './protocol/ts/v2/ThreadItem'
 
 /** The decisions worfy sends back; both kinds of approval take each of them. */
@@ -58,6 +59,36 @@ export type CodexApprovalRequest = Extract<ServerRequest, { method: 'item/comman
 
 export function isApprovalRequest(request: ServerRequest): request is CodexApprovalRequest {
   return request.method === 'item/commandExecution/requestApproval' || request.method === 'item/fileChange/requestApproval'
+}
+
+/** Codex's request for more permissions of its sandbox (network, folders) for the turn. */
+export type CodexPermissionsRequest = Extract<ServerRequest, { method: 'item/permissions/requestApproval' }>
+
+/**
+ * That request as a permission request, for Auto-approval All alone (worfy-polish ticket 497): worfy has no card for it, so
+ * in every other mode it is answered with an error, as before. `thread`: the Session's own.
+ */
+export function permissionsAsk({ params }: CodexPermissionsRequest, thread: string): PermissionAsk {
+  return {
+    subject: 'more permissions',
+    remember: null,
+    toolName: 'requestPermissions',
+    toolUseId: params.itemId,
+    input: { ...params.permissions, cwd: params.cwd },
+    title: null,
+    description: text(params.reason),
+    blockedPath: null,
+    suggestions: [],
+    options: CODEX_UNNAMED_APPROVAL_OPTIONS.map((option) => ({ ...option })),
+    agent: thread !== '' && params.threadId !== thread ? params.threadId : null,
+    signal: new AbortController().signal,
+  }
+}
+
+/** The "yes" to it: what was asked for, until the turn ends and no longer. */
+export function permissionsGranted({ params }: CodexPermissionsRequest): PermissionsRequestApprovalResponse {
+  const { network, fileSystem } = params.permissions
+  return { permissions: { ...(network === null ? {} : { network }), ...(fileSystem === null ? {} : { fileSystem }) }, scope: 'turn' }
 }
 
 const text = (value: unknown): string | null => (typeof value === 'string' && value.trim() !== '' ? value : null)

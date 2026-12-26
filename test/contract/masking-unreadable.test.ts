@@ -857,7 +857,7 @@ const SAMPLES: { [T in AgentEvent['type']]: Extract<AgentEvent, { type: T }> } =
   },
   question_resolved: { type: 'question_resolved', at: 1, requestId: 'u1', outcome: 'answered', answers: { [OWN.words]: OWN.path, [OWN.path]: OWN.words } },
   refused_dialog: { type: 'refused_dialog', at: 1, dialog: 'card_ask', subject: OWN.words, message: OWN.words, agent: OWN.words, reason: OWN.words },
-  auto_approval: { type: 'auto_approval', at: 1, mode: 'on', outcome: 'park-answered', rule: 'push', tool: 'Bash', targets: [OWN.path], command: OWN.words, agent: OWN.words, reason: OWN.words, answer: 'allow' },
+  auto_approval: { type: 'auto_approval', at: 1, mode: 'on', outcome: 'park-answered', rule: 'push', tool: 'Bash', targets: [OWN.path], command: OWN.words, agent: OWN.words, reason: OWN.words, answer: 'allow', toolUseId: 'toolu_1' },
   init: {
     type: 'init',
     at: 1,

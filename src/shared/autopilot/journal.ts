@@ -51,9 +51,11 @@
 //                                    `claude`, as in every line written before that ticket. A
 //                                    `vendor` this build does not know reads as none, the line stays
 //                  autoApproval?     the Auto-approval mode of the Project when the run started
-//                                    (worfy-auto-approve ticket 04): `shadow` or `on`; `off` when
-//                                    it was Shadow or On but the run could not read what the
-//                                    policy needs (git), so the policy is off for the whole run;
+//                                    (worfy-auto-approve ticket 04): `shadow`, `on` or `all`; `off`
+//                                    when it was Shadow or On but the run could not read what the
+//                                    policy needs (git), so the policy is off for the whole run
+//                                    (All asks no policy); a build before worfy-polish ticket 497
+//                                    reads `all` as none, the line stays;
 //                                    absent when it was Off, as in every line written before the
 //                                    ticket. A mode switched later counts from the next request,
 //                                    and each auto-approval line names the mode it was judged in
@@ -322,8 +324,11 @@
 //                                    worfy-polish ticket 26 have neither field
 //   auto-approval  session, agent?,  the approval policy judged a permission request of the run's
 //                  vendor, mode,     Session (worfy-auto-approve ticket 04) while Auto-approval was
-//                  outcome, rule,    Shadow or On; mode: `shadow` or `on`, as it was at the request;
-//                  tool, targets,    outcome: `allow`, `deny`, `park`, `hard-deny`, in Shadow
+//                  outcome, rule,    Shadow or On, or worfy answered it at All (worfy-polish ticket
+//                  tool, targets,    497); mode: `shadow`, `on` or `all`, as it was at the request;
+//                                    at All only `allow`, its rule `mode-all`, and a build before
+//                                    that ticket skips the line;
+//                                    outcome: `allow`, `deny`, `park`, `hard-deny`, in Shadow
 //                  command?          `would-allow`, `would-deny`, `would-park` (a hard-deny stays
 //                                    `hard-deny`), and `park-answered`, `park-expired` once a parked
 //                                    request ends (ticket 07); rule: the id of the rule that decided;
@@ -706,7 +711,7 @@ const event = <K extends JournalEventKind, F extends z.ZodRawShape>(kind: K, fie
   z.object({ ...common, kind: z.literal(kind), ...fields })
 
 export const journalEventSchema = z.discriminatedUnion('kind', [
-  event('run-started', { epics: z.array(text).min(2).optional(), origin: text.optional(), override: z.literal(true).optional(), unasked: z.array(text).optional(), by: z.enum(RUN_STARTED_BY).optional().catch(undefined), tickets: z.array(text).optional(), mode: z.enum(RUN_MODES).optional().catch(undefined), vendor: vendorIdSchema.optional().catch(undefined), autoApproval: z.enum(['off', 'shadow', 'on']).optional().catch(undefined), ...accountFields }),
+  event('run-started', { epics: z.array(text).min(2).optional(), origin: text.optional(), override: z.literal(true).optional(), unasked: z.array(text).optional(), by: z.enum(RUN_STARTED_BY).optional().catch(undefined), tickets: z.array(text).optional(), mode: z.enum(RUN_MODES).optional().catch(undefined), vendor: vendorIdSchema.optional().catch(undefined), autoApproval: z.enum(['off', 'shadow', 'on', 'all']).optional().catch(undefined), ...accountFields }),
   event('orchestrator-busy', { turn: z.boolean(), queued: count, tasks }),
   event('orchestrator-free', {}),
   event('harness-behind', { harness: text, main: text, commits: z.number().int().positive() }),

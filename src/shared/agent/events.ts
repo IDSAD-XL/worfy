@@ -264,6 +264,10 @@ export const agentEvent = z.discriminatedUnion('type', [
    * that decided; `tool`; `targets`: the paths judged; `command`: the Bash command as asked, null for
    * another tool; `agent` and `reason` as in `refused_dialog`. The journal of an Autopilot run records
    * it as `auto-approval`, cleaned (journalCommand).
+   *
+   * In mode `all` (worfy-polish ticket 497) it comes from any Session, one with a person at it too: a permission request
+   * was answered "yes" without the policy (src/main/agent/permissions.ts, approveAll). `toolUseId`: the call it was about,
+   * by which the transcript marks that call.
    */
   timed({
     type: z.literal('auto_approval'),
@@ -276,6 +280,7 @@ export const agentEvent = z.discriminatedUnion('type', [
     agent: z.string().min(1).optional(),
     reason: z.string().min(1).optional(),
     answer: z.enum(['allow', 'deny']).optional(),
+    toolUseId: z.string().min(1).optional(),
   }),
   /** system/init: arrives at the start of every turn with the current model and mode. */
   timed({
