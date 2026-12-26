@@ -210,6 +210,21 @@ describe('a block of YAML, a name of Markdown and YAML in a string of JSON', () 
     ['secrets: |\n  API_TOKEN=Tr0u.Kq9', 'secrets: |\n  API_TOKEN=\u2039TOKEN_1\u203a'],
     ['**password**: Tr0u.Kq9.', '**password**: \u2039PASSWORD_1\u203a.'],
     ['(`password`: Tr0u.Kq9)', '(`password`: \u2039PASSWORD_1\u203a)'],
+    // The bracket at the end is a password's own, or closes the text around it; a type is told by it.
+    ['**password**: Tr0u.Kq9)', '**password**: \u2039PASSWORD_1\u203a)'],
+    ['**password**: q7W)bZ4s', '**password**: \u2039PASSWORD_1\u203a'],
+    ['**password**: Kq9x(1)Wm,', '**password**: \u2039PASSWORD_1\u203a,'],
+    ['**`password`: Summer2024**', '**`password`: \u2039PASSWORD_1\u203a'],
+    ['password: |\n  Tr0u.Kq9)', 'password: |\n  \u2039PASSWORD_1\u203a)'],
+    ['password: |\n  q7W)bZ4s', 'password: |\n  \u2039PASSWORD_1\u203a'],
+    ['password: |\n  Kq9x(1)Wm', 'password: |\n  \u2039PASSWORD_1\u203a'],
+    ["x = ['- **password**: Tr0u.Kq9'],", "x = ['- **password**: \u2039PASSWORD_1\u203a],"],
+    ['password: |\n  Kq9x(1)Wm,', 'password: |\n  \u2039PASSWORD_1\u203a,'],
+    ['password: |\n  varchar(255).', 'password: |\n  varchar(255).'],
+    ['((**token**: uint256))', '((**token**: uint256))'],
+    // The names of types are of Markdown alone, and whole.
+    ['password: |\n  sha256', 'password: |\n  \u2039PASSWORD_1\u203a'],
+    ['**password**: sha256x9', '**password**: \u2039PASSWORD_1\u203a'],
     ['password**: Tr0u.Kq9', 'password**: Tr0u.Kq9'],
     ['**password**: Tr0u.Kq9 for the staging', '**password**: Tr0u.Kq9 for the staging'],
     ['**`password`: Tr0u.Kq9** and **`token`: 4096**', '**`password`: Tr0u.Kq9** and **`token`: 4096**'],
@@ -235,6 +250,7 @@ describe('a block of YAML, a name of Markdown and YAML in a string of JSON', () 
     ['names of Markdown', '`token`: a1.b2 '],
     ['strings of JSON', 'token: \\"a1.b2\\" '],
     ['a block with one long value', 'token:a1b.'],
+    ['a block with one long value of brackets', 'token:a1)]'],
   ])('take a time that grows with the text: %s', (_name, piece) => {
     const text = (size: number): string => (piece.startsWith('token:') && !piece.includes(' ') ? 'password: |\n  ' : '') + piece.repeat(Math.ceil(size / piece.length))
     const [whole, part] = [text(320_000), text(20_000)]

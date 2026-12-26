@@ -297,6 +297,9 @@ const MARKDOWN_VALUE = /(?!(?:[.~]{0,2}\/|[A-Za-z][A-Za-z0-9+.-]{0,31}:\/\/|\$\d
  * a longer number may be a password.
  */
 const AMOUNT = /^[~<>=+\u2248-]{0,2}\d{1,5}(?:[.,:/x-]\d{1,5})*(?:ms|min|sec|h|[smdkbx%]|[kmg]b?)?["'\])},;*]*$/i
+/** What a page of Markdown says a value is, with a digit in its name: a type, a hash, an encoding. A closed list: a password looks the same. */
+const TYPE_IN_MARKDOWN =
+  /^(?:(?:u?int(?:8|16|32|64|128|256)|[iu]128)(?:\[\])?|float(?:16|32|64)|bytes(?:16|32|64)|sha-?(?:1|256|384|512)|[hrep]s(?:256|384|512)|aes-?(?:128|256)|base(?:32|58|64)|utf-?(?:8|16)|oauth-?[12](?:\.0)?|uuidv?[1-7]|ed25519|x\.?509|argon2(?:id?)?|pbkdf2)$/i
 /** What findAssignments of detectors.ts takes for code, or ends a value at. */
 const HAS_MARK = /["'`,;&|(){}[\]<.]/
 /** A list or a map of YAML on one line, the start of a template, a type cast. */
@@ -329,9 +332,32 @@ function isSecretLine(name: string, read: string): boolean {
   return (!isCodeOfPair(name, head) || plausibleSecret(head)) && !isCallWithNumbers(around(read)) && !TYPE_OR_NUMBER.test(around(read))
 }
 
-/** Whether `value`, alone on a line, is a secret of `name`: detectors.ts would take it after `name: `, or isSecretLine. */
-function isSecretWord(name: string, value: string): boolean {
-  if (HAS_MARK.test(value)) return isSecretLine(name, value)
+const CLOSERS = ')]}'
+const CLOSES_TEXT = `${CLOSERS}.,;*"'\`\u2026`
+
+/**
+ * `read` without what closes the text around it: the marks of a sentence, a quote, a bracket opened before it. The bracket of
+ * its own stays, which tells `varchar(255)` from a password.
+ */
+function wordOf(read: string): string {
+  if (!endsWithOneOf(read.slice(-1), CLOSES_TEXT)) return read
+  const open = new Map([...CLOSERS].map((close, at) => [close, read.split(close).length - read.split('([{'[at] ?? '').length]))
+  let end = read.length
+  for (; end > 0; end--) {
+    const last = read[end - 1] ?? ''
+    const unopened = open.get(last) ?? 0
+    if (unopened > 0) open.set(last, unopened - 1)
+    else if (CLOSERS.includes(last) || !CLOSES_TEXT.includes(last)) break
+  }
+  return read.slice(0, end)
+}
+
+/**
+ * Whether `value`, alone on a line where `word` stands (wordOf), is a secret of `name`: detectors.ts would take it after
+ * `name: `, or isSecretLine.
+ */
+function isSecretWord(name: string, value: string, word: string): boolean {
+  if (HAS_MARK.test(value)) return isSecretLine(name, word)
   return !isHidden(value) && plausibleSecret(around(value)) && !LETTERS_ONLY.test(value) && !isNameOrFolder(name, value) && !isWordPass(name, value, false, false)
 }
 
@@ -340,7 +366,7 @@ function valueOfBlock(text: string, name: string, start: number): Span | null {
   const end = readOn(text, start, VALUE_OF_LINE)
   const read = text.slice(start, end)
   const value = valueOfLine(read)
-  return matchesAt(text, REST_IS_EMPTY, end) && !OTHER_SETTING.test(read) && isSecretWord(name, value) ? { start, end: start + value.length } : null
+  return matchesAt(text, REST_IS_EMPTY, end) && !OTHER_SETTING.test(read) && isSecretWord(name, value, wordOf(read)) ? { start, end: start + value.length } : null
 }
 
 /**
@@ -361,7 +387,10 @@ function valueInMarkdown(text: string, at: number, nameEnd: number): Found | nul
   const read = trimEnd(text.slice(start, end), '.')
   const value = trimEnd(valueOfLine(read), '.')
   if (!matchesAt(text, REST_IS_EMPTY, end) || !hasDigit(beside(value))) return null
-  return !AMOUNT.test(value) && !FILE_OR_VERSION_OR_TIME.test(value) && isSecretWord(name, value) ? { start, end: start + value.length, type } : null
+  if (AMOUNT.test(value) || FILE_OR_VERSION_OR_TIME.test(value)) return null
+  const word = wordOf(read)
+  if (TYPE_IN_MARKDOWN.test(word) || !isSecretWord(name, value, word)) return null
+  return { start, end: start + value.length, type }
 }
 
 /** The start of the name whose last characters are `text.slice(at, end)`; null when they are part of no name. */

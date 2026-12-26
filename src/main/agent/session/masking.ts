@@ -1070,13 +1070,13 @@ export class SessionMasker {
   }
 
   /**
-   * The Session starts under `id`: its table takes over the one of the Node's last Session now, so whoever reads it from
-   * the store finds it whole. A failure is logged only: the next use of the table tries again (tableFor).
+   * The Session starts under `id`: a table that a read for a Linked machine fills there moves with it to the id of its Codex
+   * thread. It takes over the one of the Node's last Session now, so whoever reads it from the store finds it whole. A failure is logged only: the next use of the table tries again (tableFor).
    */
   started(id: string): void {
-    if (this.node === undefined) return
     try {
-      this.tableFor(id)
+      if (this.node === undefined) this.moveTo(id)
+      else this.tableFor(id)
     } catch (error) {
       console.warn('[masking] could not read the table of the Node’s last Session', error)
     }

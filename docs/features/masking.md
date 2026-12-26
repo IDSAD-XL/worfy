@@ -97,9 +97,14 @@ Three more forms of a pair are read (`…` is the value):
 - **A name in bold or as inline code in Markdown**: `**password**: …` and `` `password`: … ``. The value is hidden when it
   is one word with a digit, without quotes, that ends its line; a full stop or a bracket at its end stays in the text. An
   amount, a share, a date and a time (`` `max_token`: 4096 ``, `**token**: 45.2k`), a link, a path, the name of a file and
-  what stands under `**pass**` stay.
+  what stands under `**pass**` stay. So do the usual names of a type, a hash or an encoding with a digit (`uint256`,
+  `sha256`, `base64`, `OAuth2`): a closed list, so any other word with a digit is hidden (`jwt2`), and a password that is
+  such a name is not.
 - **YAML in a string of JSON or of code**, its double quotes written with a backslash: `"password: \"…\""`. A word of letters
   alone stays (`token: \"await\"`), and so does a path of words usual in code.
+
+In a block and in Markdown a type and a call with whole numbers (`varchar(255)`, `list[Token2]`, `{8,64}`) stay, as they do
+after `password: `.
 
 A placeholder in a pair says nothing of the text around it: what stands beside it is hidden when it would be hidden
 beside a common word, so a masked text masked again gives nothing new. Two forms keep the older rule, that what stands
