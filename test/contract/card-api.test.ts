@@ -257,6 +257,28 @@ describe('askPrepare → askFinish on the Machine of the Project', () => {
     await expect(ask.prepare('demo', 'card-3', 'late', asker)).rejects.toThrow(/screen that asked is gone/)
   })
 
+  it.each(['did-navigate', 'render-process-gone'])('the waiting question goes with the page that asked (%s): a question from the new page works at once (worfy-polish ticket 492)', async (event) => {
+    const session = await startSession(false)
+    const ask = cardAsk(session.id)
+    const window = screen(13)
+    const old = await ask.prepare('demo', 'card-1', 'ship it', window)
+    window.emit(event)
+    expect(ask.pending).toBe(0)
+    const next = await ask.prepare('demo', 'card-1', 'again', window)
+    expect(() => ask.finish('demo', old.askId, true, window)).toThrow(/no longer waiting/)
+    expect(ask.finish('demo', next.askId, true, window)).toEqual({ sent: true, recipient: 'orchestrator' })
+  })
+
+  it('the page loads again while its question is being prepared: no question is left waiting (worfy-polish ticket 492)', async () => {
+    const session = await startSession(false)
+    const ask = cardAsk(session.id)
+    const window = screen(14)
+    const old = ask.prepare('demo', 'card-1', 'ship it', window)
+    window.emit('did-navigate')
+    await expect(old).rejects.toThrow(/screen that asked is gone/)
+    await expect(ask.prepare('demo', 'card-1', 'again', window)).resolves.toMatchObject({ cardTitle: 'Release notes' })
+  })
+
   it('the waiting question goes after ten minutes without an answer', async () => {
     const session = await startSession(false)
     vi.useFakeTimers()

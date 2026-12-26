@@ -226,7 +226,7 @@ shows the Card's title on a line of its own and the exact text. Nothing is sent 
 - **A pause after `Cancel`.** For 10 seconds after an answer other than `Send`, or a dialog that failed, a new
   `worfy.ask` of the same Card is refused without a dialog.
 - **One question per Card.** A second `worfy.ask` is refused while the first waits. A question stops waiting when it is
-  answered, when the window that asked goes away, or after 10 minutes.
+  answered, when the window that asked goes away or its page loads again or crashes, or after 10 minutes.
 - **The dialog goes with its page.** When the page of the window loads again while the dialog is open (as after the link to
   a Linked machine was lost and came back) or crashes, the dialog closes and nothing is sent: the Card that asked is gone
   too, and its `Send` would reach nobody.
