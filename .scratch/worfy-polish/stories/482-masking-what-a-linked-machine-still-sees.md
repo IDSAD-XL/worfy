@@ -12,7 +12,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 482 · PR: - · Language: ru
 
 ## 2. Таблица переезжает с `/clear`
 
-Code: `src/main/agent/session/masking.ts:1333-1338` · key lines: 1336
+Code: `src/main/agent/session/masking.ts:1333-1337` · key lines: 1336
 
 ```ts
     if (table === null || empty(table)) {
@@ -20,16 +20,41 @@ Code: `src/main/agent/session/masking.ts:1333-1338` · key lines: 1336
       this.pending = null
       this.savedAs = id
     } else this.saveOrHold(id, table)
-  }
 ```
 
 - Что делает: запоминает id Session в store и тогда, когда своей таблицы ещё нет. При следующей смене id таблица читается из-под этого id и переносится.
 - Почему здесь: ticket называет `moveTo` и случай с пустым `savedAs`.
 - Без него: значение, которое положило в store чтение для Linked machine, остаётся под старым id, и `‹PASSWORD_1›` может встать за другое значение. Из-за этого же Subagent во время `/clear` уходил без части таблицы.
 - Требование: [Что происходит и что делаем](../issues/482-masking-what-a-linked-machine-still-sees.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: test-ы на обоих Vendor-ах и отдельный для Subagent-а. Смена id до первого хода после смерти процесса (`newSessionId()`) не проверена и не менялась.
+- Риски и пробелы test-ов: test-ы на обоих Vendor-ах и отдельный для Subagent-а. Новый id после смерти процесса — следующий шаг.
 
-## 3. Длинное целое число проверяется как текст
+## 3. Новый id до первого хода
+
+Code: `src/main/agent/session.ts:1634-1646` · key lines: 1639
+
+```ts
+  private newSessionId(): string {
+    if (this.processes > 0) {
+      const from = this.current
+      this.current = randomUUID()
+      // Before anyone hears of the new id: a read for a Linked machine would begin another table under it (worfy-polish ticket 482).
+      this.masker?.rekey(this.current)
+      this.onRenamed(from, this.current)
+      // No Vendor session to resume: no conversation has begun.
+      this.emit({ type: 'renamed', from, newConversation: false })
+    }
+    this.processes += 1
+    return this.current
+  }
+```
+
+- Что делает: когда процесс умер до первого хода, Session берёт новый id, и таблица сразу переезжает под него, до события `renamed`.
+- Почему здесь: review показало: чтение для Linked machine между новым id и `init` заводит под ним вторую таблицу.
+- Без него: `‹PASSWORD_1›` стоит за два значения, а второй пароль в следующих текстах виден.
+- Требование: [Что происходит и что делаем](../issues/482-masking-what-a-linked-machine-still-sees.md#что-происходит-и-что-делаем)
+- Риски и пробелы test-ов: test на обоих Vendor-ах читает в самом событии `renamed` и после `init`. Session без Node на Codex узнаёт первый id в `SessionMasker.started`, на это отдельный test.
+
+## 4. Длинное целое число проверяется как текст
 
 Code: `src/main/agent/session/masking.ts:403-408` · key lines: 405, 406, 407
 
@@ -48,16 +73,16 @@ export function maskedData(value: unknown, mask: MaskText, name?: string, keyed:
 - Требование: [Что происходит и что делаем](../issues/482-masking-what-a-linked-machine-still-sees.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: размер от 13 цифр, случайно похожий на карту, будет скрыт. Карта больше 2^53 округлена ещё в `JSON.parse` и не узнаётся.
 
-## 4. Блок YAML: значение на следующей строке
+## 5. Блок YAML: значение на следующей строке
 
-Code: `src/shared/masking/pairs.ts:339-344` · key lines: 343
+Code: `src/shared/masking/pairs.ts:365-370` · key lines: 369
 
 ```ts
 function valueOfBlock(text: string, name: string, start: number): Span | null {
   const end = readOn(text, start, VALUE_OF_LINE)
   const read = text.slice(start, end)
   const value = valueOfLine(read)
-  return matchesAt(text, REST_IS_EMPTY, end) && !OTHER_SETTING.test(read) && isSecretWord(name, value) ? { start, end: start + value.length } : null
+  return matchesAt(text, REST_IS_EMPTY, end) && !OTHER_SETTING.test(read) && isSecretWord(name, value, wordOf(read)) ? { start, end: start + value.length } : null
 }
 ```
 
@@ -67,9 +92,34 @@ function valueOfBlock(text: string, name: string, start: number): Span | null {
 - Требование: [Что происходит и что делаем](../issues/482-masking-what-a-linked-machine-still-sees.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: следующие строки блока, пустая строка перед значением и значение с пробелом не читаются; это названо в `masking.md`.
 
-## 5. Имя в Markdown
+## 6. Слово целиком, со своей скобкой
 
-Code: `src/shared/masking/pairs.ts:350-365` · key lines: 354, 363, 364
+Code: `src/shared/masking/pairs.ts:342-353` · key lines: 344, 349, 350
+
+```ts
+function wordOf(read: string): string {
+  if (!endsWithOneOf(read.slice(-1), CLOSES_TEXT)) return read
+  const open = new Map([...CLOSERS].map((close, at) => [close, read.split(close).length - read.split('([{'[at] ?? '').length]))
+  let end = read.length
+  for (; end > 0; end--) {
+    const last = read[end - 1] ?? ''
+    const unopened = open.get(last) ?? 0
+    if (unopened > 0) open.set(last, unopened - 1)
+    else if (CLOSERS.includes(last) || !CLOSES_TEXT.includes(last)) break
+  }
+  return read.slice(0, end)
+}
+```
+
+- Что делает: убирает с конца прочитанного то, что закрывает текст вокруг: знаки предложения, кавычку, скобку, открытую раньше. Своя скобка слова остаётся.
+- Почему здесь: review показало: без неё проверки типа и вызова не срабатывают.
+- Без него: `varchar(255)` и `list[Token2]` в описании параметра скрыты как пароль, а потом и в SQL следующих текстов.
+- Требование: [Что происходит и что делаем](../issues/482-masking-what-a-linked-machine-still-sees.md#что-происходит-и-что-делаем)
+- Риски и пробелы test-ов: слово с непарной скобкой внутри (`q7W)bZ4s`) остаётся паролем; 24 вида типов и вызовов стоят в `VISIBLE_PAIRS`.
+
+## 7. Имя в Markdown
+
+Code: `src/shared/masking/pairs.ts:376-394` · key lines: 380, 389, 390, 392
 
 ```ts
 function valueInMarkdown(text: string, at: number, nameEnd: number): Found | null {
@@ -86,17 +136,20 @@ function valueInMarkdown(text: string, at: number, nameEnd: number): Found | nul
   const read = trimEnd(text.slice(start, end), '.')
   const value = trimEnd(valueOfLine(read), '.')
   if (!matchesAt(text, REST_IS_EMPTY, end) || !hasDigit(beside(value))) return null
-  return !AMOUNT.test(value) && !FILE_OR_VERSION_OR_TIME.test(value) && isSecretWord(name, value) ? { start, end: start + value.length, type } : null
+  if (AMOUNT.test(value) || FILE_OR_VERSION_OR_TIME.test(value)) return null
+  const word = wordOf(read)
+  if (TYPE_IN_MARKDOWN.test(word) || !isSecretWord(name, value, word)) return null
+  return { start, end: start + value.length, type }
 }
 ```
 
-- Что делает: после `**password**: ` или `` `password`: `` берёт одно слово с цифрой, которое кончает строку. Суммы, время, версии и файлы пропускает `AMOUNT` и `FILE_OR_VERSION_OR_TIME`.
+- Что делает: после `**password**: ` или `` `password`: `` берёт одно слово с цифрой, которое кончает строку. Суммы, время, версии и файлы пропускают `AMOUNT` и `FILE_OR_VERSION_OR_TIME`, имена типов вроде `uint256` — закрытый список `TYPE_IN_MARKDOWN`.
 - Почему здесь: форму называет ticket; он же требует, чтобы обычный текст остался виден. В Markdown так описывают и параметры (`` `max_token`: 4096 ``).
 - Без него: пароль в списке Markdown виден, а без проверок были бы скрыты числа и описания параметров.
 - Требование: [Что происходит и что делаем](../issues/482-masking-what-a-linked-machine-still-sees.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: пароль без цифры, в кавычках или с текстом после него остаётся виден.
 
-## 6. YAML в строке JSON
+## 8. YAML в строке JSON
 
 Code: `src/shared/masking/pairs.ts:158-161` · key lines: 160
 
@@ -113,19 +166,19 @@ function isSecretInString(pair: Pair, value: string, tagged: boolean): boolean {
 - Требование: [Что происходит и что делаем](../issues/482-masking-what-a-linked-machine-still-sees.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: пароль из одних букв в этой форме виден.
 
-## 7. Что сознательно не меняли
+## 9. Что сознательно не меняли
 
 - `layout.get`: имя чужой Session уже шло через Masking с ticket-а 424, это держит `test/contract/layout-linked-names.test.ts`.
 - `src/main/agent/client-events.ts`: случай с Subagent-ом исправлен в `moveTo`.
 - Находки main: `findAllValues` только добавляет, замороженная копия detectors не менялась.
 
-## 8. Как проверено
+## 10. Как проверено
 
 - До исправления 24 красных test-а. С исправлением пять изменённых test-файлов с `--repeats 9`: exit 0.
 - Test-ы Masking и того, что его вызывает, 51 файл: exit 0. `pnpm typecheck`, eslint, `check-feature-docs`, `check-personal`: exit 0.
-- 31 mutant новых правил, все красные.
-- Скан 45 487 файлов репозитория и `node_modules`: потерянных находок 0, новых две, обе — примеры в ticket-ах.
-- 1 MB обычного текста 81 и 81 ms, кода 81 и 82 ms (main и новый код); рост на 2 и 4 MB линейный.
+- 43 mutant-а новых правил, все красные.
+- Скан 45 492 файлов репозитория и `node_modules`: потерянных находок 0, новых три, все — примеры в ticket-ах и в этом файле.
+- 1 MB обычного текста 82 и 81 ms, кода 78 и 78 ms (main и новый код); рост на 2 и 4 MB линейный.
 - Не запускались e2e, окно приложения, настоящие Claude Code и Codex, Windows, gate fast.
 
 ## Проверить себя
@@ -136,8 +189,8 @@ function isSecretInString(pair: Pair, value: string, tagged: boolean): boolean {
 
 ### 2. Почему `moveTo` запоминает id, под которым ничего не сохраняла?
 Ответ: под этим id таблицу могло завести чтение истории для Linked machine. Если id забыть, при `/clear` переносить будет нечего.
-Строки: `src/main/agent/session/masking.ts:1333-1338`
+Строки: `src/main/agent/session/masking.ts:1333-1337`
 
 ### 3. Почему в Markdown нужна цифра и конец строки, хотя в YAML хватает слова?
 Ответ: в Markdown после имени чаще стоит описание параметра, чем значение. Цифра и конец строки отделяют пароль от текста; цена — пароль без цифры виден.
-Строки: `src/shared/masking/pairs.ts:350-365`
+Строки: `src/shared/masking/pairs.ts:376-394`
