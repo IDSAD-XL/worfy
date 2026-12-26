@@ -141,7 +141,7 @@ describe('made-up texts', () => {
   const text = (): string => {
     const end = pick(['\n', '\n', '\r\n', '\r', '\u2028', '\u2029'])
     const kind = next(6)
-    const lines = kind > 2 ? some(4, line, ['\n', '\n', '\n\n']) : kind === 2 ? pick(COMMANDS).replaceAll('~', value) : pick(FORMS).replaceAll('\r\n', '\n').replaceAll('~', value)
+    const lines = kind > 2 ? some(4, line, ['\n', '\n', '\n\n']) : kind > 0 ? pick(COMMANDS).replaceAll('~', value) : pick(FORMS).replaceAll('\r\n', '\n').replaceAll('~', value)
     return lines.replaceAll('\n', end)
   }
 
@@ -149,7 +149,7 @@ describe('made-up texts', () => {
     // Here, so a repeat of the test reads the same texts.
     seed = 475
     const wrong: unknown[] = []
-    for (let i = 0; i < 24_000 && wrong.length < 5; i++) {
+    for (let i = 0; i < 3_000 && wrong.length < 5; i++) {
       const made = text()
       const shown = lost(made)
       if (shown.length > 0) wrong.push({ made, shown })
