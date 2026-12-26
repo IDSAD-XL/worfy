@@ -20,8 +20,10 @@ Source: review PR-ов 3510, 3511, 3512 и 3513 (ticket-ы 493, 496, 497 и 494)
 
 ## Готово, когда
 
-- [ ] Test на каждый подтверждённый пункт, красный без исправления или без сторожимой строки.
-- [ ] Прежние test-ы тронутых модулей зелёные; страницы `docs/features/` говорят то же, что код.
+- [x] Test на каждый подтверждённый пункт, красный без исправления или без сторожимой строки.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs <6 changed test files> --repeats 9 -t "worfy-polish 499|…"` exit 0; 11 mutants red · mac - · b60bd2bd6bf1055bf7c6c906b31c213a239f0612
+- [x] Прежние test-ы тронутых модулей зелёные; страницы `docs/features/` говорят то же, что код.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs <105 test files of the touched modules and their callers>` exit 0; `node scripts/check-feature-docs.mjs` exit 0 · mac - · b60bd2bd6bf1055bf7c6c906b31c213a239f0612
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -58,5 +60,5 @@ Source: review PR-ов 3510, 3511, 3512 и 3513 (ticket-ы 493, 496, 497 и 494)
 
 - Найдено рядом, не менялось: комментарий, который человек попросил у Session-а бывшего run-а, окно само не показывает (пункт 3).
   Submit такой комментарий без показа не отправит (ticket 496).
-- 12 mutant-ов, все красные. Один сначала выжил (прежний журнал, Stop во время ожидания продолжения): на него добавлен test.
+- 11 mutant-ов, все красные. Один сначала выжил (прежний журнал, Stop во время ожидания продолжения): на него добавлен test.
 - gate fast, e2e и окно Electron не запускались.
