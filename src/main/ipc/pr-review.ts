@@ -150,7 +150,7 @@ export function sharedPrReviewAgent(): PrReviewAgent {
     drafts: sharedPrReviewDrafts(),
     profileDir: async (root) => readProfileFolder({ root, claudeHome: claudeHome(), env: await harnessScriptEnv(), log: () => undefined }),
     sessions: { create: (projectId, near, vendor) => sharedNodeSessions().create(projectId, near, vendor) },
-    registry: { find: (sessionId) => sharedRegistry().find(sessionId), get: (sessionId) => sharedRegistry().get(sessionId) },
+    registry: { find: (sessionId) => sharedRegistry().find(sessionId), get: (sessionId) => sharedRegistry().get(sessionId), observe: (listener) => sharedRegistry().observe(listener) },
     changed: (input) => toEveryWindow((client) => emit(client, prReviewChanged, input)),
   })
   sharedAgent = agent

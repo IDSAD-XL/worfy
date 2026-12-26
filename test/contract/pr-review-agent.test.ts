@@ -16,7 +16,7 @@
 // Nothing reaches GitHub: no gh is given at all.
 import { pbkdf2 } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -29,6 +29,7 @@ import { appUrlMatcher, registerIpc, type IpcMainLike, type ModuleLoader } from 
 import { prReviewHandlers } from '../../src/main/ipc/pr-review'
 import { createLinkIpc, LinkPeer } from '../../src/main/link/ipc-adapter'
 import { privateFolder, reviewerSkill } from '../../src/main/projects/review-offer'
+import { REASON_MAX } from '../../src/shared/autopilot/journal'
 import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
 import { prReviewAgentReview, prReviewChanged, prReviewStopAgent, TEXTS_LOCKED, UNCONFIRMED, type PrReviewDraftAnswer, type ReviewDraft } from '../../src/shared/ipc/pr-review'
 import type { VendorId } from '../../src/shared/vendors/vendor'
@@ -69,6 +70,10 @@ interface Setup {
   failing: () => number
   /** The next `n` marks of the end, of an Agent review or a run, fail before they are taken, as a read of the file under them may. */
   failMarks: (n: number) => void
+  /** The next `n` changes of the draft (changeNow) are not written, as on a full disk. */
+  failChanges: (n: number) => void
+  /** How many listeners PrReviewAgent has on the events of the Sessions now. */
+  observing: () => number
   /** What PrReviewAgent put into the log. */
   warned: string[]
   call: <T>(channel: string, input: unknown) => Promise<IpcResult<T>>
@@ -109,6 +114,8 @@ async function setup(options: SetupOptions = {}): Promise<Setup> {
   let failing = 0
   let reading = 0
   let failingMarks = 0
+  let failingChanges = 0
+  let observing = 0
   const warned: string[] = []
   const agent = new PrReviewAgent({
     drafts: {
@@ -137,7 +144,11 @@ async function setup(options: SetupOptions = {}): Promise<Setup> {
         await options.step?.('marked')
         return answer
       },
-      changeNow: (...args) => drafts.changeNow(...args),
+      changeNow: async (...args) => {
+        if (failingChanges === 0) return drafts.changeNow(...args)
+        failingChanges--
+        return { ...(await drafts.draft(args[0], args[1], args[2])), problem: 'The review draft could not be written: ENOSPC' }
+      },
       startForRun: (...args) => drafts.startForRun(...args),
       // The first thing the end of a run does to a draft.
       removeIf: async (...args) => {
@@ -156,7 +167,14 @@ async function setup(options: SetupOptions = {}): Promise<Setup> {
         return { nodeId: `node-${++nodes}`, sessionId: session.id }
       },
     },
-    registry: { find: (sessionId) => registry.find(sessionId), get: (sessionId) => registry.get(sessionId) },
+    registry: { find: (sessionId) => registry.find(sessionId), get: (sessionId) => registry.get(sessionId), observe: (listener) => {
+        const stop = registry.observe(listener)
+        observing++
+        return () => {
+          stop()
+          observing--
+        }
+      } },
     changed: (input) => changed.push(input),
     pollMs: options.pollMs ?? 50,
     ...(options.tasksGraceMs === undefined ? {} : { tasksGraceMs: options.tasksGraceMs }),
@@ -168,7 +186,7 @@ async function setup(options: SetupOptions = {}): Promise<Setup> {
   await registerIpc(ipc, { modules: { './pr-review.ts': async () => prReviewHandlers({ drafts: () => drafts, root: () => root, agent: () => agent }) }, isTrustedSender: appUrlMatcher({ indexHtml: INDEX_HTML }) })
   const call = async <T,>(channel: string, input: unknown) => (await handlers.get(`${IPC_CHANNEL_PREFIX}${channel}`)!({ senderFrame: { url: APP_URL } } as unknown as IpcMainInvokeEvent, input)) as IpcResult<T>
   const file = reviewDraftFilePath(profileDir, API, PR)
-  return { root, profileDir, file, agent, calls, vendors, changed, registry, releases, failLooks: (n) => void (failing = n), failing: () => failing, failMarks: (n) => void (failingMarks = n), warned, reading: () => reading, call, onDisk: () => JSON.parse(readFileSync(file, 'utf8')) as ReviewDraft }
+  return { root, profileDir, file, agent, calls, vendors, changed, registry, releases, failLooks: (n) => void (failing = n), failing: () => failing, failMarks: (n) => void (failingMarks = n), failChanges: (n) => void (failingChanges = n), observing: () => observing, warned, reading: () => reading, call, onDisk: () => JSON.parse(readFileSync(file, 'utf8')) as ReviewDraft }
 }
 
 function ok<T>(result: IpcResult<T>): T {
@@ -489,10 +507,18 @@ describe('how the turn of an Agent review ended', () => {
 
   it('a long reason is cut: the bar has one line for it', { timeout: ms(30_000) }, async () => {
     const { s, sessionId } = await inTurn('pr-review-agent-failed')
-    vi.spyOn(s.registry.get(sessionId), 'turnsEnded', 'get').mockReturnValue({ count: 1, failure: 'x'.repeat(301) })
+    vi.spyOn(s.registry.get(sessionId), 'turnsEnded', 'get').mockReturnValue({ count: 1, failure: 'x'.repeat(REASON_MAX + 1) })
     s.releases.release('end')
     await vi.waitFor(() => expect(s.agent.watching()).toBe(0), { timeout: ms(10_000) })
-    expect(s.onDisk().agent).toEqual({ sessionId, state: 'stopped', reason: `${'x'.repeat(300)}…` })
+    expect(s.onDisk().agent).toEqual({ sessionId, state: 'stopped', reason: 'x'.repeat(REASON_MAX) })
+  })
+
+  it('the home folder in the reason is written ~', { timeout: ms(30_000) }, async () => {
+    const { s, sessionId } = await inTurn('pr-review-agent-failed')
+    vi.spyOn(s.registry.get(sessionId), 'turnsEnded', 'get').mockReturnValue({ count: 1, failure: `EACCES: ${join(homedir(), 'notes')}` })
+    s.releases.release('end')
+    await vi.waitFor(() => expect(s.agent.watching()).toBe(0), { timeout: ms(10_000) })
+    expect(s.onDisk().agent?.reason).toBe(`EACCES: ${join('~', 'notes')}`)
   })
 
   it('a turn a person interrupted: stopped, and the reason says so', { timeout: ms(30_000) }, async () => {
@@ -552,6 +578,7 @@ describe('how the turn of an Agent review ended', () => {
     s.releases.release('end')
     await vi.waitFor(() => expect(s.onDisk().agent?.state).toBe('stopped'), { timeout: ms(10_000) })
     // As worfy left it in an earlier run, with that Session in a turn again: watched from now on.
+    await s.agent.closeAll()
     await agentWrites(s.file, (draft) => {
       draft.agent = { sessionId, state: 'writing' }
     })
@@ -562,6 +589,172 @@ describe('how the turn of an Agent review ended', () => {
     session.close()
     await vi.waitFor(() => expect(s.agent.watching()).toBe(0), { timeout: ms(10_000) })
     expect(s.onDisk().agent).toEqual({ sessionId, state: 'stopped' })
+  })
+})
+
+// worfy-polish ticket 496: the script refused every comment of that turn, naming a Stop nobody pressed.
+describe('the person goes on in the Session of an Agent review that stopped by itself', () => {
+  const COMMENT = { path: 'src/upload.ts', line: 3, side: 'RIGHT' as const, body: 'A magic number.' }
+  const LIMIT = "You've hit your limit · resets 7:10am (UTC)"
+  /** Long enough for several looks. */
+  const someLooks = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 400))
+
+  /** An Agent review whose turn hit the usage limit. */
+  async function limited(options: SetupOptions = {}): Promise<{ s: Setup; sessionId: string }> {
+    const s = await setup({ script: 'pr-review-agent-failed', ...options })
+    const { sessionId } = ok(await s.call<Started>('prReview.agentReview', { ...pull, head: HEAD, fill: 'new' }))
+    s.releases.release('end')
+    await vi.waitFor(() => expect(s.onDisk().agent).toEqual({ sessionId, state: 'stopped', reason: LIMIT }), { timeout: ms(10_000) })
+    return { s, sessionId }
+  }
+
+  /** The turn after the stop: the review is written in it, and its end marks it. */
+  async function goesOn(s: Setup, sessionId: string): Promise<void> {
+    await vi.waitFor(() => expect(s.onDisk().agent).toEqual({ sessionId, state: 'writing' }), { timeout: ms(10_000) })
+    expect(s.agent.watching()).toBe(1)
+    const told = s.changed.length
+    await agentWrites(s.file, (draft) => {
+      draft.payload.comments.push(COMMENT)
+      draft.anchors.push({ text: 'const tries = 3', by: 'agent' })
+    })
+    await vi.waitFor(() => expect(s.changed.length).toBeGreaterThan(told), { timeout: ms(10_000) })
+    s.releases.release('next')
+    await vi.waitFor(() => expect(s.agent.watching()).toBe(0), { timeout: ms(10_000) })
+    expect(s.onDisk()).toMatchObject({ payload: { comments: [COMMENT] } })
+    expect(s.onDisk().agent).toEqual({ sessionId, state: 'done' })
+  }
+
+  it('"continue" after the usage limit: written again, without the reason, and the end of that turn finishes it', { timeout: ms(30_000) }, async () => {
+    const { s, sessionId } = await limited()
+    await someLooks()
+    s.registry.get(sessionId).send('continue')
+    await goesOn(s, sessionId)
+  })
+
+  it('a message after an Interrupt, later than one look: the same', { timeout: ms(30_000) }, async () => {
+    const s = await setup({ script: 'pr-review-agent-interrupted' })
+    const { sessionId } = ok(await s.call<Started>('prReview.agentReview', { ...pull, head: HEAD, fill: 'new' }))
+    const session = s.registry.get(sessionId)
+    await vi.waitFor(() => expect(session.state).toBe('busy'), { timeout: ms(10_000) })
+    await session.interrupt()
+    await vi.waitFor(() => expect(s.onDisk().agent?.reason).toBe('The turn was interrupted'), { timeout: ms(10_000) })
+    await someLooks()
+    session.send('Only look at src')
+    await goesOn(s, sessionId)
+  })
+
+  it('a message to an agent that died: written again with its new process, until that dies too', { timeout: ms(30_000) }, async () => {
+    let marks = 0
+    const s = await setup({ script: 'crash', step: async (what) => void (what === 'marked' && marks++) })
+    const { sessionId } = ok(await s.call<Started>('prReview.agentReview', { ...pull, head: HEAD, fill: 'new' }))
+    await vi.waitFor(() => expect(s.onDisk().agent).toMatchObject({ state: 'stopped', reason: expect.stringMatching(/\S/u) as string }), { timeout: ms(10_000) })
+    await someLooks()
+    expect(marks).toBe(2)
+    s.registry.get(sessionId).send('continue')
+    // The end is marked only on a review that is written.
+    await vi.waitFor(() => expect(marks).toBe(3), { timeout: ms(10_000) })
+    expect(s.onDisk().agent).toMatchObject({ sessionId, state: 'stopped', reason: expect.stringMatching(/\S/u) as string })
+  })
+
+  it('with one more message in the queue: the turn it starts goes on writing, and its end is the end', { timeout: ms(30_000) }, async () => {
+    const s = await setup({ script: 'pr-review-agent-interrupted' })
+    const { sessionId } = ok(await s.call<Started>('prReview.agentReview', { ...pull, head: HEAD, fill: 'new' }))
+    const session = s.registry.get(sessionId)
+    await vi.waitFor(() => expect(session.state).toBe('busy'), { timeout: ms(10_000) })
+    await session.interrupt()
+    await vi.waitFor(() => expect(s.onDisk().agent?.state).toBe('stopped'), { timeout: ms(10_000) })
+    session.send('Only look at src')
+    await vi.waitFor(() => expect(s.onDisk().agent?.state).toBe('writing'), { timeout: ms(10_000) })
+    expect(session.send('And the tests')).toBe('queued')
+    s.releases.release('next')
+    await vi.waitFor(() => expect(messages(s.calls).at(-1)).toBe('And the tests'), { timeout: ms(10_000) })
+    await someLooks()
+    expect(s.onDisk().agent).toEqual({ sessionId, state: 'writing' })
+    s.releases.release('last')
+    await vi.waitFor(() => expect(s.onDisk().agent).toEqual({ sessionId, state: 'done' }), { timeout: ms(10_000) })
+  })
+
+  it('the start of the turn does it, not the next look: the script may write at once', { timeout: ms(60_000) }, async () => {
+    const { s, sessionId } = await limited({ pollMs: ms(5_000) })
+    s.registry.get(sessionId).send('continue')
+    await vi.waitFor(() => expect(s.onDisk().agent?.state).toBe('writing'), { timeout: ms(2_000) })
+  })
+
+  it('a message sent while the mark of the stop is written: the same', { timeout: ms(60_000) }, async () => {
+    const marks: (() => void)[] = []
+    const s = await setup({ script: 'pr-review-agent-failed', pollMs: ms(5_000), step: async (what) => void (what === 'marked' && marks.shift()?.()) })
+    let at = 0
+    marks.push(() => undefined, () => {
+      s.registry.get(sessionId).send('continue')
+      at = Date.now()
+    })
+    const { sessionId } = ok(await s.call<Started>('prReview.agentReview', { ...pull, head: HEAD, fill: 'new' }))
+    s.releases.release('end')
+    await vi.waitFor(() => expect(at).toBeGreaterThan(0), { timeout: ms(20_000), interval: 5 })
+    await vi.waitFor(() => expect(s.onDisk().agent?.state).toBe('writing'), { timeout: ms(2_000) })
+  })
+
+  it.each(['Stop', 'Take over'])('after %s the review stays stopped, also once the view read the draft again', { timeout: ms(30_000) }, async (button) => {
+    // Stop while the agent writes, Take over once it stopped by itself: both are prReview.stopAgent.
+    const { s, sessionId } = button === 'Stop' ? await limited().then(async (each) => {
+      each.s.registry.get(each.sessionId).send('continue')
+      await vi.waitFor(() => expect(each.s.onDisk().agent?.state).toBe('writing'), { timeout: ms(10_000) })
+      return each
+    }) : await limited()
+    ok(await s.call('prReview.stopAgent', pull))
+    ok(await s.call('prReview.draft', pull))
+    const session = s.registry.get(sessionId)
+    await vi.waitFor(() => expect(session.state).toBe('idle'), { timeout: ms(10_000) })
+    session.send('Why is this a bug?')
+    expect(session.state).toBe('busy')
+    await someLooks()
+    expect(s.onDisk().agent).toEqual({ sessionId, state: 'stopped' })
+    expect(s.agent.watching()).toBe(0)
+  })
+
+  it.each<[string, (draft: ReviewDraft) => void]>([
+    ['submitted', (draft) => void (draft.state = 'submitted')],
+    ['being submitted', (draft) => void (draft.state = 'submitting')],
+    ['sent by a Submit GitHub did not confirm', (draft) => void (draft.error = UNCONFIRMED)],
+    ['of another Session', (draft) => void (draft.agent!.sessionId = 'another')],
+  ])('a draft %s stays as it is', { timeout: ms(30_000) }, async (_name, change) => {
+    const { s, sessionId } = await limited()
+    await agentWrites(s.file, change)
+    const before = s.onDisk()
+    s.registry.get(sessionId).send('continue')
+    await someLooks()
+    expect(s.onDisk()).toEqual(before)
+    expect(s.agent.watching()).toBe(0)
+    expect(s.warned).toEqual([])
+  })
+
+  it('a mark that could not be written is tried again at the next looks, with one line in the log', { timeout: ms(30_000) }, async () => {
+    const { s, sessionId } = await limited()
+    s.failChanges(3)
+    s.registry.get(sessionId).send('continue')
+    await goesOn(s, sessionId)
+    expect(s.warned).toEqual([expect.stringContaining('ENOSPC')])
+  })
+
+  it('after a restart of worfy: the same, once the view read the draft with that Session open', { timeout: ms(30_000) }, async () => {
+    const { s, sessionId } = await limited()
+    await s.agent.closeAll()
+    s.registry.closeAll()
+    const next = await setup({ after: s, script: 'pr-review-agent-failed' })
+    const session = next.registry.start(s.root, sessionId, () => undefined)
+    ok(await next.call('prReview.draft', pull))
+    session.send('continue')
+    await vi.waitFor(() => expect(next.onDisk().agent).toEqual({ sessionId, state: 'writing' }), { timeout: ms(10_000) })
+  })
+
+  it('a Session that closes meanwhile leaves the review stopped, and nothing in the log', { timeout: ms(30_000) }, async () => {
+    const { s, sessionId } = await limited()
+    expect(s.observing()).toBe(1)
+    s.registry.get(sessionId).close()
+    await someLooks()
+    expect(s.warned).toEqual([])
+    expect(s.observing()).toBe(0)
+    expect(s.onDisk().agent).toEqual({ sessionId, state: 'stopped', reason: LIMIT })
   })
 })
 
@@ -599,6 +792,17 @@ describe('a comment the agent adds after the review is done', () => {
     // It is no Agent review again: nothing says it is written, and the end of that turn marks nothing.
     expect(s.agent.watching()).toBe(0)
     expect(s.onDisk().agent).toEqual({ sessionId, state: 'done' })
+  })
+
+  it('also after a review the agent itself said is done, in the same turn', { timeout: ms(30_000) }, async () => {
+    const s = await setup({ script: 'pr-review-agent-turn' })
+    ok(await s.call<Started>('prReview.agentReview', { ...pull, head: HEAD, fill: 'new' }))
+    await agentWrites(s.file, (draft) => void (draft.agent!.state = 'done'))
+    await vi.waitFor(() => expect(s.agent.watching()).toBe(0), { timeout: ms(10_000) })
+    await someLooks()
+    const told = s.changed.length
+    await agentWrites(s.file, comment(5, 'Second.'))
+    await vi.waitFor(() => expect(s.changed.length).toBeGreaterThan(told), { timeout: ms(10_000) })
   })
 
   it('also when that turn is over before the next look; the draft is not read while the Session rests', { timeout: ms(30_000) }, async () => {
@@ -646,6 +850,35 @@ describe('a comment the agent adds after the review is done', () => {
     s.registry.get(sessionId).send('Why is this a bug?')
     await someLooks()
     expect(reads()).toBe(rested)
+  })
+
+  it.each<[string, (s: Setup) => Promise<void>]>([
+    ['submitted', (s) => agentWrites(s.file, (draft) => void (draft.state = 'submitted'))],
+    ['discarded', (s) => retried(() => unlinkSync(s.file))],
+  ])('a review %s since is read once more in the next turn, and then no more', { timeout: ms(30_000) }, async (_name, change) => {
+    const { s, sessionId, reads } = await finished('pr-review-agent-turn')
+    await someLooks()
+    const rested = reads()
+    await change(s)
+    s.registry.get(sessionId).send('Why is this a bug?')
+    await someLooks()
+    expect(reads()).toBe(rested + 1)
+  })
+
+  it('a view that reads the draft again and again starts no other watch of it', { timeout: ms(30_000) }, async () => {
+    const { s, reads } = await finished('pr-review-agent-quick')
+    await someLooks()
+    const rested = reads()
+    for (let read = 0; read < 3; read++) ok(await s.call('prReview.draft', pull))
+    await someLooks()
+    expect(reads()).toBe(rested)
+  })
+
+  it('it is over with its Session: nothing in the log', { timeout: ms(30_000) }, async () => {
+    const { s, sessionId } = await finished('pr-review-agent-quick')
+    s.registry.get(sessionId).close()
+    await someLooks()
+    expect(s.warned).toEqual([])
   })
 })
 

@@ -1351,6 +1351,8 @@ export class Session {
       if (this.stateValue === 'idle') this.next()
       return false
     }
+    // An interrupt without an answer, or none sent (stopWork): the turn ends with its process, and no result tells of it.
+    if (inTurn(this.stateValue)) this.turnEnds(TURN_INTERRUPTED)
     this.returnUnbegun(run)
     // The old process is closed first: begin() then only waits for its exit, never kills it at the limit.
     this.run = null

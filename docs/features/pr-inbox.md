@@ -331,7 +331,10 @@ comments and summary as they are.
 When the turn of its Session failed (Limits, an error of the API, an agent that died) or you interrupted it there, the
 review is not finished: the bar says "Agent stopped" and why, for example "You've hit your limit · resets 7:10am (UTC)".
 The comments written so far stay in the draft, **Finish review** works, and **Ask the agent to add comments** starts a new
-Session for the rest; worfy does not repeat the turn by itself.
+Session for the rest; worfy does not repeat the turn by itself. Or go on in the same Session: write "continue" once the
+limit is over, or "Only look at src" after your Interrupt. The bar says "Agent is writing the review…" again, the comments
+of that turn come into the draft, and its end finishes the review. After a restart of worfy this works once Review mode was
+opened on the pull request with that Session open; before that the Session is told that the review was stopped.
 A review is still being written while the Session has a background task, such as a Subagent that checks something after the
 Session's turn ended. When the last task ends, worfy waits up to 2 minutes for the turn it starts. A task that never ends
 does not hold you: Stop and Take over work, and closing the Session ends the review.
@@ -339,7 +342,8 @@ Stop and Take over end the turn and the background tasks, and the agent does not
 ended. When the Session had background tasks, worfy starts its agent again with the same conversation, which can take a few
 seconds. You can go on in that Session: ask it why something is a bug, and your next message reaches the agent. Messages
 that were in its queue wait for **Send queued**. Stopped before its agent has started, the Session shows the turn as
-interrupted, as after an Interrupt. The Session can change nothing in the review any more.
+interrupted, as after an Interrupt. The Session can change nothing in the review any more, whatever you write to it: the
+bar stays at "Agent stopped", without a reason.
 After a finished review you may ask its Session for one more comment ("Also comment on line 3"), without Take over: the
 comment comes to its line in Review mode while the Session works, as during the review, and the bar counts it.
 When worfy quit, updated or crashed while the agent wrote, nobody writes that review any more: the next time Review mode

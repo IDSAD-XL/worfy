@@ -24,9 +24,13 @@
 //   ticket 496). So a finished review is followed on while its Session lives (followLate, lookLate): the draft is read only
 //   while the Session works, a change is sent as `prReview.changed`, and no mark is written. A finished review of an
 //   earlier run of worfy is followed from the first read of the view. Submit refuses a comment no window showed by itself.
+// - A review that stopped by itself (its mark has the `reason`) is followed the same way: when the person goes on in its
+//   Session ("continue" after the Limits, a message after an Interrupt), the draft becomes `writing` again, so the script
+//   writes and the end of that turn marks it as usual (writeOn). The event of the turn's start does it, in the same step as
+//   the message goes to the agent: a look every AGENT_POLL_MS could come after the agent's first command.
 // - Stop and Take over (`prReview.stopAgent`): the work of the Session is stopped (Session.stopWork) — its turn
 //   interrupted, its background tasks ended, its queue held — and the draft is marked `stopped`, keeping what the agent
-//   wrote. The person may go on in that Session; bin/pr-review-draft refuses a stopped review.
+//   wrote. The person may go on in that Session, but not in the review: no `reason`, and bin/pr-review-draft refuses.
 // - worfy quit, updated or crashed while the Session wrote: the draft still says `writing`, and nobody writes. A read of
 //   the draft for the view (`settled`) marks it `stopped` then, as Stop does. A Session the person continued that is in
 //   a turn at that read writes on: it is watched again. An Agent review of this run is left alone: its Session is known
@@ -38,13 +42,15 @@
 //   draft alone: the run goes on with its other pull requests.
 // Nothing here reaches GitHub; the Session's own writes there are refused by the skill's text and the guard hook.
 import { existsSync } from 'node:fs'
+import { homedir } from 'node:os'
 import type { SessionState } from '../../shared/agent/events'
 import { submitPending, TEXTS_LOCKED, untouchedRunDraft, unwrittenRunDraft, type AgentReviewState, type PrReviewDraftAnswer, type ReviewDraft } from '../../shared/ipc/pr-review'
 import { TASKS_GRACE_MS } from '../../shared/autopilot/cycle'
+import { journalReason } from '../../shared/autopilot/journal'
 import { AGENT_REVIEW_VENDOR, agentReviewText } from '../../shared/projects/action-templates'
 import type { RunReview } from '../../shared/schedules/schedule'
 import type { VendorId } from '../../shared/vendors/vendor'
-import type { Session } from '../agent/session'
+import type { EventSink, Session } from '../agent/session'
 import { privateFolder, reviewerSkill } from '../projects/review-offer'
 import { ReviewDraftRefusal, RunDraftRefusal, type PrReviewDrafts } from './pr-review-draft'
 
@@ -62,8 +68,8 @@ export interface PrReviewAgentDeps {
   profileDir: (root: string) => Promise<{ dir: string | null; reason: string | null }>
   /** "New session" on Claude Code: a new Session Node of the Project (src/main/agent/node-sessions.ts). */
   sessions: { create(projectId: string, near: undefined, vendor: VendorId): { nodeId: string; sessionId: string } }
-  /** The app's live Sessions: `find` also by the Vendor's session id, `get` by a former id; `get` throws for an id that is not live. */
-  registry: { find(sessionId: string): AgentSession | undefined; get(sessionId: string): AgentSession }
+  /** The app's live Sessions: `find` also by the Vendor's session id, `get` by a former id; `get` throws for an id that is not live. `observe` — their events. */
+  registry: { find(sessionId: string): AgentSession | undefined; get(sessionId: string): AgentSession; observe(listener: EventSink): () => void }
   /** The draft of `repo`#`number` changed: `prReview.changed` to every window. */
   changed: (input: { projectId: string; repo: string; number: number }) => void
   pollMs?: number
@@ -111,27 +117,29 @@ interface Watch {
   /** The mark of the end failed, and the log says so. */
   told: boolean
   /**
-   * The review is done, and its Session lives: a person may ask it for one more comment (lookLate). `due` — the Session
-   * worked since the draft was last read, so it is read again. Null while the review is written.
+   * The review is over, and its Session lives: a person may go on in it (lookLate). `due` — the Session worked since the
+   * draft was last read, so it is read again; `stopped` — the review stopped, so a new turn makes it written again
+   * (writeOn), not only read. Null while the review is written.
    */
-  late: { due: boolean } | null
+  late: { due: boolean; stopped: boolean } | null
+  /** Ends the watch for the events of the Sessions, which tell at once that a turn of a stopped review's Session began. */
+  unobserve: () => void
 }
 
 const keyOf = (root: string, repo: string, pr: number): string => `${root}\0${repo.toLowerCase()}#${pr}`
 /** Thrown inside a change of a draft that has nothing to change: the file stays as it is, and that is no failure. */
 const LEAVE = new ReviewDraftRefusal('nothing to change')
 const IN_TURN: ReadonlySet<SessionState> = new Set(['busy', 'needs_permission'])
-/** The longest reason of a stopped review the bar shows, in characters. */
-const REASON_TEXT = 300
 
 /**
- * The mark of an Agent review; `failure` — why its Session's last turn failed: its first line is the reason in the bar.
+ * The mark of an Agent review; `failure` — why its Session's last turn failed: its first line is the reason in the bar,
+ * the home folder in it written `~` and its length limited as in the journal (journalReason).
  * `reason` is named in every mark, since PrReviewDrafts.setAgent keeps the fields a mark does not name: the reason of the
  * review before goes, as undefined is not written into the file.
  */
 function markOf(sessionId: string, state: AgentReviewState, failure: string | null = null): { sessionId: string; state: AgentReviewState; reason: string | undefined } {
   const line = failure?.trim().split(/\r?\n/u, 1)[0] ?? ''
-  return { sessionId, state, reason: line === '' ? undefined : line.length > REASON_TEXT ? `${line.slice(0, REASON_TEXT)}…` : line }
+  return { sessionId, state, reason: line === '' ? undefined : journalReason(line, homedir()) }
 }
 
 export class PrReviewAgent {
@@ -188,8 +196,8 @@ export class PrReviewAgent {
    * `read`, the draft as it was just read for the view, without a mark `writing` left by an earlier run of worfy: when
    * no Agent review of this run writes it and its Session is in no turn, the draft becomes `stopped`, with what the
    * agent wrote. Two windows reading at once, a start or the agent's `done` meanwhile: the mark is changed only while
-   * the file still names that Session as writing. A finished review whose Session lives is followed from here on
-   * (followLate): an earlier run of worfy finished it.
+   * the file still names that Session as writing. A review that is over is followed from here on while its Session lives
+   * (followLate): an earlier run of worfy ended it.
    */
   async settled(pull: ReviewPull, read: PrReviewDraftAnswer): Promise<PrReviewDraftAnswer> {
     const { projectId, root, repo, number } = pull
@@ -197,9 +205,11 @@ export class PrReviewAgent {
     if (agent === undefined || read.draft?.state !== 'draft') return read
     const { sessionId, run } = agent
     if (run !== undefined && this.runs.has(run)) return read
-    if (agent.state === 'done') this.followLate(pull, sessionId, read.draft)
-    if (agent.state !== 'writing') return read
-    if (this.begun.has(sessionId) || [...this.watches.values()].some((watch) => watch.late === null && watch.sessionId === sessionId)) return read
+    if (agent.state !== 'writing') {
+      this.followLate(pull, sessionId, read.draft)
+      return read
+    }
+    if (this.begun.has(sessionId) || [...this.watches.values()].some((watch) => watch.sessionId === sessionId)) return read
     // The Session of a run that is over may be a person's by now: its turn writes no draft of the run.
     if (run === undefined && this.inTurn(sessionId)) {
       await this.follow(pull, sessionId, { turned: true })
@@ -414,7 +424,7 @@ export class PrReviewAgent {
     const key = keyOf(pull.root, pull.repo, pull.number)
     const ended = this.endedTurns(sessionId)
     await this.end(key)
-    const entry: Watch = { sessionId, run, ended, turned, tasksAt: null, ending: false, unread: 0, told: false, seen: null, timer: null, late: null }
+    const entry: Watch = { sessionId, run, ended, turned, tasksAt: null, ending: false, unread: 0, told: false, seen: null, timer: null, late: null, unobserve: () => undefined }
     this.watches.set(key, entry)
     // Before the Session's first word: what it writes afterwards differs from this first state.
     const first = await this.deps.drafts.draft(pull.root, pull.repo, pull.number)
@@ -423,13 +433,25 @@ export class PrReviewAgent {
     this.poll(key, pull, entry)
   }
 
-  /** Follows a finished review, `draft` as the view has it, while its Session lives; nothing when it is followed already. */
+  /**
+   * Follows a review that is over, `draft` as the view has it, while its Session lives. Nothing when it is
+   * followed already, or was a scheduled run's: the script refuses to write there.
+   */
   private followLate(pull: ReviewPull, sessionId: string, draft: ReviewDraft): void {
     const key = keyOf(pull.root, pull.repo, pull.number)
-    if (this.watches.has(key) || !this.live(sessionId)) return
-    const entry: Watch = { sessionId, run: null, ended: this.endedTurns(sessionId), turned: false, tasksAt: null, ending: false, unread: 0, told: false, seen: JSON.stringify(draft), timer: null, late: { due: true } }
+    if (this.watches.has(key) || draft.agent?.run !== undefined) return
+    const stopped = draft.agent?.state === 'stopped'
+    const entry: Watch = { sessionId, run: null, ended: this.endedTurns(sessionId), turned: false, tasksAt: null, ending: false, unread: 0, told: false, seen: JSON.stringify(draft), timer: null, late: { due: true, stopped }, unobserve: () => undefined }
     this.watches.set(key, entry)
     this.poll(key, pull, entry)
+    if (!stopped) return
+    // The script refuses a stopped review, so the mark goes back as the turn begins, in the same step as the message goes
+    // to the agent (Session.send), whose first command comes after an answer of the model: a next look may be later than that.
+    entry.unobserve = this.deps.registry.observe((_sessionId, event) => {
+      if (event.type === 'state') void this.look(key, pull, entry)
+    })
+    // The turn may have begun while the mark `stopped` was written.
+    void this.look(key, pull, entry)
   }
 
   private poll(key: string, pull: ReviewPull, entry: Watch): void {
@@ -499,7 +521,7 @@ export class PrReviewAgent {
     const mine = entry.run === null ? draft?.agent?.sessionId === entry.sessionId : draft?.agent?.run === entry.run
     if (!mine || draft?.agent?.state !== 'writing' || draft.state !== 'draft') {
       await this.end(key)
-      if (mine && entry.run === null && draft?.agent?.state === 'done' && draft.state === 'draft') this.followLate(pull, entry.sessionId, draft)
+      if (draft !== null) this.followLate(pull, entry.sessionId, draft)
       return
     }
     if (over === null) return
@@ -515,18 +537,20 @@ export class PrReviewAgent {
       return
     }
     await this.end(key)
-    if (over === 'done' && marked.draft !== null) this.followLate(pull, entry.sessionId, marked.draft)
+    if (marked.draft !== null) this.followLate(pull, entry.sessionId, marked.draft)
     this.deps.changed({ projectId: pull.projectId, repo: pull.repo, number: pull.number })
   }
 
   /**
-   * A look at a finished review: a person may have asked its Session for one more comment, which the script still writes.
-   * The draft is read only while the Session works and once after that; a change goes to every window, no mark is written.
-   * Over once the Session closed, or the draft is not that finished review any more (stopped, submitted, discarded).
+   * A look at a review that is over. Finished: a person may have asked its Session for one more comment, which the script
+   * still writes. The draft is read only while the Session works and once after that; a change goes to every window, no
+   * mark is written. Stopped: written again once a turn of its Session began (writeOn).
+   * Over once the Session closed, or the draft is not that review any more (submitted, discarded).
    */
-  private async lookLate(key: string, pull: ReviewPull, entry: Watch, late: { due: boolean }): Promise<void> {
+  private async lookLate(key: string, pull: ReviewPull, entry: Watch, late: { due: boolean; stopped: boolean }): Promise<void> {
     if (this.watches.get(key) !== entry) return
     if (!this.live(entry.sessionId)) return this.end(key)
+    if (late.stopped) return this.inTurn(entry.sessionId) ? this.writeOn(key, pull, entry, late) : undefined
     const session = this.session(entry.sessionId)
     const works = IN_TURN.has(session.state) || session.backgroundTasks().length > 0
     const { count } = session.turnsEnded
@@ -543,7 +567,41 @@ export class PrReviewAgent {
     const seen = JSON.stringify(draft)
     if (seen !== entry.seen) this.deps.changed({ projectId: pull.projectId, repo: pull.repo, number: pull.number })
     entry.seen = seen
-    if (draft?.agent?.sessionId !== entry.sessionId || draft.agent.state !== 'done' || draft.state !== 'draft') await this.end(key)
+    if (draft?.agent?.state !== 'done' || draft.state !== 'draft') await this.end(key)
+  }
+
+  /**
+   * The Session of a review that stopped by itself (its draft has the `reason`) is in a turn again: the review is
+   * written again, and the watch goes on as before the stop, so the end of that turn marks it. A review the person stopped
+   * or took over has no reason and stays; so does one of another Session, one submitted, and one whose Submit may be on
+   * GitHub.
+   */
+  private async writeOn(key: string, pull: ReviewPull, entry: Watch, late: NonNullable<Watch['late']>): Promise<void> {
+    // From here on, so that a view reading the mark finds its watch, and no look ends the watch before the mark is there.
+    entry.late = null
+    entry.ending = true
+    try {
+      const answer = await this.deps.drafts.changeNow(
+        pull.root,
+        pull.repo,
+        pull.number,
+        (draft) => {
+          if (draft?.agent?.sessionId !== entry.sessionId || draft.agent.reason === undefined || draft.state !== 'draft' || submitPending(draft)) throw LEAVE
+          return { ...draft, agent: markOf(entry.sessionId, 'writing') }
+        },
+        { orDrop: true },
+      )
+      if (answer.problem !== null) throw new Error(answer.problem)
+      entry.unobserve()
+    } catch (error) {
+      if (error === LEAVE) return this.end(key)
+      // The next look tries again, while the turn runs.
+      entry.late = late
+      if (!entry.told) this.warn(`[pr-review] the Agent review of ${pull.repo}#${pull.number} goes on, its draft is not marked writing yet: ${String(error)}`)
+      entry.told = true
+    } finally {
+      entry.ending = false
+    }
   }
 
   /** Ends the watch of `key`; with `run`, only that run's. */
@@ -552,5 +610,6 @@ export class PrReviewAgent {
     if (entry === undefined || (run !== undefined && entry.run !== run)) return
     this.watches.delete(key)
     if (entry.timer !== null) clearInterval(entry.timer)
+    entry.unobserve()
   }
 }
