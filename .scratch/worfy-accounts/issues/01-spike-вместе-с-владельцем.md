@@ -64,3 +64,8 @@ Spike без постоянных test-ов: каждая проверка за�
 - [ ] (вручную) Владелец вошёл в оба аккаунта на Windows и прошёл проверки вместе с агентом.
   - needs: windows
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+- **Подготовка** — скрипты проверок 1–7 и формулы Keychain, инструкция владельца и шаблон этой таблицы: папка `spike/`
+  ветки `worfy-accounts/01` (`spike/README.ru.md`, `spike/results-template.md`). Spike ещё не проводился.
