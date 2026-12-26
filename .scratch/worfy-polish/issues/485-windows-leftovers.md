@@ -23,8 +23,10 @@ Source: остатки прежних review и scan-ов, перечитаны 
 
 ## Готово, когда
 
-- [ ] Test на каждый подтверждённый пункт, красный без исправления.
-- [ ] Прежние test-ы этих окон зелёные; страницы `docs/features/` говорят то же, что код.
+- [x] Test на каждый подтверждённый пункт, красный без исправления.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs <9 changed test files> --repeats 9 -t <changed titles>` exit 0 · mac - · b80b28e9f67eb4283791077c9c5837de26334652
+- [x] Прежние test-ы этих окон зелёные; страницы `docs/features/` говорят то же, что код.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs <16 test files of the touched modules and their callers>` exit 0; `node scripts/check-feature-docs.mjs` exit 0 · mac - · b80b28e9f67eb4283791077c9c5837de26334652
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -34,3 +36,35 @@ Source: остатки прежних review и scan-ов, перечитаны 
 ## Чего не делаем
 
 `src/main/agent/`, `src/main/autopilot/` (484), Harness и Link (486). Русские страницы.
+
+## Итог
+
+Все шесть пунктов подтвердились: на базе d6e58642a новые test-ы красные (18 штук), по одному commit-у на пункт.
+
+1. **Клик по уведомлению.** Session, которой нет, ищется прежние 10 секунд, потом toast «The Session of this
+   notification was not found. It may be closed or deleted.». Чтобы не обещать лишнего, текст один для закрытой и
+   удалённой. Нет Project-а — «The Project of this notification is no longer in worfy.»: у Ticket-а и PR сразу, у Session
+   после ожидания. Список Project-ов не загрузился или открыть не вышло — «The notification could not be opened: …».
+2. **Evidence.** Файл, который читается из папки и не загрузился, окно спрашивает у main каждые 5 секунд и рисует, когда он
+   появился. Файл из commit-а не спрашивается: он не изменится. Повторное открытие contact sheet убирает прежнюю причину.
+3. **Popover комментария.** Закрывается с toast-ом «The comment on <файл>:<строка> was deleted or changed elsewhere.»; если
+   текст был набран — ещё «Your text was not saved.» и кнопка «Copy your text». Чтобы другое окно узнало об удалении, main
+   теперь шлёт `prReview.changed` остальным окнам после Save и Delete комментария (`src/main/ipc/pr-review.ts`: этого
+   файла в пункте не было). Черновик на другом commit-е или уже отправленный popover не закрывает, как и раньше.
+4. **Картинка Linked machine.** Пока Machine на связи, но промолчала, main спрашивает её о картинке каждые 30 секунд;
+   chip стоит до ответа.
+5. **Code story в Silent mode.** Имя, которого нет среди папок Profile-а, ищется среди `origin` clone-ов. Имя, которое
+   подходит двум репозиториям разных владельцев, anchor-а не даёт.
+6. **Story по PR.** Ticket сверяется со всеми clone-ами Profile-а, а не только с теми, что на GitHub. Ticket clone-а не
+   на GitHub не берётся: story строится без Ticket-а.
+
+Что стоит знать:
+
+- 16 mutant-ов, все красные. Три из них сначала выжили: на них добавлены test-ы.
+- Скриншотов нет: jsdom не рисует, страницы вроде Storybook в проекте не нашлось, Electron запускать нельзя. Новые места
+  — это toast-ы приложения, своих стилей у них нет.
+- e2e, gate fast и две настоящие машины не запускались: молчание Linked machine показано только в test-ах.
+- Main спрашивают о незагруженном файле, только пока матрица открыта; опрос кончается вместе с ней.
+- Новые и изменённые test-ы повторены по десять раз, как в CI: 29 зелёных. Целые файлы `stories-handler.test.ts` и
+  `permission-card.test.tsx` десять раз в одном процессе не проходят: первый зависает на старом test-е с постоянным id
+  вопроса, на базе тоже; второму не хватает памяти: на базе ещё хватало, с четырьмя новыми test-ами нет. CI целые файлы не повторяет.
