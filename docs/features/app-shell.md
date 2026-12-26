@@ -838,8 +838,8 @@ settings are applied in worfy on the Machine of the Project.
 | The list of sections, their groups and icons: each `*Section.tsx` exports `order`, `title`, `group` and `icon` | `src/renderer/settings/sections.ts`, `src/renderer/settings/icons.tsx` |
 | The scale on `<html>` | `src/renderer/settings/interface-scale.ts` |
 
-A section is one file `src/renderer/settings/<Name>Section.tsx` that default-exports a component and exports `order` and
-`title`. Adding the file is all it takes: the window finds it with `import.meta.glob`, and a file without those exports stops
+A section is one file `src/renderer/settings/<Name>Section.tsx` that default-exports a component and exports `order`,
+`title`, `group` and `icon`. Adding the file is all it takes: the window finds it with `import.meta.glob`, and a file without those exports stops
 the renderer with its path. The rows share `src/renderer/settings/controls.tsx`.
 
 Main tests: `test/contract/app-settings.test.ts`, `test/unit/use-app-settings.test.tsx`, `test/unit/settings-dialog.test.tsx`,

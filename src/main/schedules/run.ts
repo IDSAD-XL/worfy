@@ -89,7 +89,7 @@ import { basename, dirname, join, resolve as resolvePath } from 'node:path'
 import type { AgentEvent, QueueSnapshot } from '../../shared/agent/events'
 import type { LiveSession } from '../../shared/agent/live-sessions'
 import { TASKS_GRACE_MS } from '../../shared/autopilot/cycle'
-import { projectOfRun, SCHEDULE_HISTORY_MAX, scheduledRunSchema, type RunReview, type Schedule, type ScheduledRun } from '../../shared/schedules/schedule'
+import { projectOfRun, SCHEDULE_HISTORY_MAX, scheduledRunSchema, scheduleOfRun, type RunReview, type Schedule, type ScheduledRun } from '../../shared/schedules/schedule'
 import { sessionAccountFields, type SessionAccount } from '../../shared/vendors/account'
 import { vendorLabel, type VendorId } from '../../shared/vendors/vendor'
 import { PARK_LIMIT_MS } from '../agent/auto-approve/park'
@@ -850,6 +850,7 @@ export interface ScheduledRunDeps {
   /**
    * Why the worktree of a run that was over as worfy went stays at the start after: the process of its Session runs still
    * (waited for, and stopped, as for a run that goes on), or a Session works in it. Null when nobody is in it (worktreeInUse).
+   * `schedule` has the Project and the Vendor of the run (scheduleOfRun).
    */
   worktreeInUse(schedule: Schedule, line: ScheduledRun): Promise<string | null>
   /**
@@ -1004,7 +1005,7 @@ export class ScheduledRuns {
    */
   async start(scheduleId: string, kind: ScheduledRun['kind'], plannedAt: number, lineId: string = randomUUID()): Promise<RunStarted> {
     const schedule = this.deps.store.get(scheduleId)
-    const line: ScheduledRun = { id: lineId, plannedAt, kind, startedAt: null, endedAt: null, outcome: null, projectId: schedule.projectId, sessionId: null, nodeId: null, worktree: null, branch: null, pr: null }
+    const line: ScheduledRun = { id: lineId, plannedAt, kind, startedAt: null, endedAt: null, outcome: null, projectId: schedule.projectId, vendor: schedule.vendor, sessionId: null, nodeId: null, worktree: null, branch: null, pr: null }
     if (this.busy.has(scheduleId)) return this.skipped(schedule, null, line, { kind: 'skipped', reason: 'previous run still in progress' })
     this.busy.add(scheduleId)
     try {
@@ -1052,9 +1053,8 @@ export class ScheduledRuns {
    */
   async afterRestart(scheduleId: string, line: ScheduledRun, resume: RunResume | null): Promise<RunStarted> {
     const ended = (last: ScheduledRun): RunStarted => ({ line: last, ended: Promise.resolve(last) })
-    const found = this.deps.store.get(scheduleId)
-    // The run goes on, or is put away, where it went, whatever Project its Schedule has by now.
-    const schedule: Schedule = { ...found, projectId: projectOfRun(found, line) }
+    // The run goes on, or is put away, where it went and on its Vendor, whatever its Schedule has by now.
+    const schedule = scheduleOfRun(this.deps.store.get(scheduleId), line)
     const project = this.deps.project(schedule.projectId)
     const made = line.repositories === undefined && line.worktree !== null && line.branch !== null && line.base !== undefined ? { path: line.worktree, branch: line.branch, base: line.base } : null
     if (line.closing !== undefined) {
@@ -1814,7 +1814,7 @@ export interface KeptRunDeps {
   worktrees: KeptWorktrees
   /** Whether a live Session works in the folder: a Needs you run a person goes on with. */
   sessionLiveIn(path: string): boolean
-  /** Whether a message a person wrote to the run before a restart waits at its Node (RunQueues.waits): Continue needs the folder. */
+  /** Whether a message a person wrote to the run, or to its Session once it was theirs, waits at its Node since a restart (LiveSessions.messageWaits): Continue needs the folder. */
   messageWaits(projectId: string, nodeId: string): boolean
 }
 

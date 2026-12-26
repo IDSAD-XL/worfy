@@ -15,7 +15,7 @@ import type { RestartMark } from '../../src/main/agent/continuity'
 import { fakeQueryFactory } from '../../src/main/agent/fake-query'
 import { NodeSessions, type NodeSessionsDeps } from '../../src/main/agent/node-sessions'
 import { Orchestrators } from '../../src/main/agent/orchestrator'
-import { SessionRegistry, type QueryRequest } from '../../src/main/agent/session'
+import { Session, SessionRegistry, type QueryRequest } from '../../src/main/agent/session'
 import { PRODUCT_MODEL_MESSAGE, SessionSettingsStore } from '../../src/main/agent/session-settings'
 import { BindingStore } from '../../src/main/layout/bindings'
 import { LayoutStore, type LayoutChange } from '../../src/main/layout/store'
@@ -69,7 +69,7 @@ interface Claude {
 }
 
 /** One run of the app: a Layout store over the data folder, a registry on the fake agent, the Node Sessions. */
-function harness(options: { script?: string | ((request: QueryRequest) => string); claude?: Claude; narrator?: NodeSessionsDeps['narrator'] } = {}) {
+function harness(options: { script?: string | ((request: QueryRequest) => string); claude?: Claude; narrator?: NodeSessionsDeps['narrator']; restartAge?: NodeSessionsDeps['restartAge'] } = {}) {
   const layout = new LayoutStore((projectId) => join(scratch, 'data', projectId), { delayMs: 0 })
   const requests: QueryRequest[] = []
   const fake = fakeQueryFactory({ scriptsDir, script: options.script ?? 'turn' })
@@ -83,6 +83,8 @@ function harness(options: { script?: string | ((request: QueryRequest) => string
   const published: SessionNodeView[] = []
   /** Events and views in the order main sent them: `event:<type>` (`event:state:<state>`), `view:<state>`. */
   const order: string[] = []
+  /** What restartSettled was told, in order: whether something of the mark waits on, and whether it is a run's. */
+  const settled: [boolean, boolean][] = []
   const settings = new SessionSettingsStore((projectId) => join(scratch, 'data', projectId))
   const bindings = new BindingStore((projectId) => join(scratch, 'data', projectId))
   const sessions = new NodeSessions({
@@ -101,6 +103,8 @@ function harness(options: { script?: string | ((request: QueryRequest) => string
       published.push(view)
       order.push(`view:${view.state}`)
     },
+    restartSettled: (_projectId, _nodeId, rest, run) => settled.push([rest, run]),
+    ...(options.restartAge === undefined ? {} : { restartAge: options.restartAge }),
     ...(options.narrator === undefined ? {} : { narrator: options.narrator }),
   })
   const nodes = (): LayoutNode[] => layout.get(PROJECT).layout.nodes
@@ -115,7 +119,7 @@ function harness(options: { script?: string | ((request: QueryRequest) => string
     return found
   }
   const until = (nodeId: string, state: SessionNodeView['state']) => vi.waitFor(() => expect(view(nodeId).state).toBe(state), { timeout: ms(2000) })
-  return { layout, bindings, registry, requests, claude, broadcast, published, order, settings, sessions, nodes, node, view, until }
+  return { layout, bindings, registry, requests, claude, broadcast, published, order, settled, settings, sessions, nodes, node, view, until }
 }
 
 /** A read-only Node of ticket 14 for a Session started in a terminal. */
@@ -576,6 +580,146 @@ describe('the views main sends (worfy-polish ticket 217)', () => {
     expect(h.view('node-run').restart).toBeDefined()
     await h.sessions.start(PROJECT, 'node-run')
     expect(texts()).toStrictEqual(['to the run'])
+  })
+})
+
+describe('two restart marks on a Node without a live Session (worfy-polish ticket 480)', () => {
+  const marked = (text: string, more: Partial<RestartMark['delivery']> = {}): RestartMark => ({
+    at: 1000,
+    reason: `reason of ${text}`,
+    sessionId: FINISHED,
+    delivery: { text: null, queue: { items: [{ id: text, text, attachments: [] }], paused: false, lostImages: 0 }, before: [`worfy: not continued: ${text}`], after: [], ...more },
+  })
+  const ofRun = (text: string): RestartMark => {
+    const mark = marked(text)
+    return { ...mark, run: true, delivery: { ...mark.delivery, queue: { ...mark.delivery.queue, paused: true } } }
+  }
+  /** `ages`: when the Session of the run, and the person's, was last active; none — their records do not say. */
+  const cutOff = (ages?: { run: number; session: number }) => {
+    savedLayout([{ id: 'node-run', kind: 'session', x: 0, y: 0, w: 340, h: 220, data: { origin: 'worfy', sessionId: FINISHED } }])
+    const restartAge: NodeSessionsDeps['restartAge'] = (_projectId, _nodeId, run) => (ages === undefined ? null : run ? ages.run : ages.session)
+    const h = harness({ claude: { live: [], history: [{ sessionId: FINISHED, cwd: worktree }] }, restartAge })
+    const queued = () => h.registry.get(h.view('node-run').sessionId).queued()
+    return { h, texts: () => queued().items.map((item) => item.text), queued }
+  }
+
+  // The order the marks come in is that of the scheduler and continuity.ts at this start, and says nothing of the messages.
+  it.each([
+    ['the run is older', { run: 1, session: 2 }, true],
+    ['the Session is older: its run went on after it, and was cut off again', { run: 2, session: 1 }, false],
+    ['no record says', undefined, true],
+  ] as const)('Continue gives the queues of both, the older one first whichever mark came first, held; the file lets go of both (%s)', async (_case, ages, runFirst) => {
+    for (const runComesFirst of [true, false]) {
+      const { h, texts, queued } = cutOff(ages)
+      const marks = [ofRun('to the run'), marked('to the Session')]
+      if (!runComesFirst) marks.reverse()
+      for (const mark of marks) h.sessions.interrupted(PROJECT, 'node-run', mark)
+      await h.sessions.start(PROJECT, 'node-run')
+      expect(texts()).toStrictEqual(runFirst ? ['to the run', 'to the Session'] : ['to the Session', 'to the run'])
+      expect(queued().paused).toBe(true)
+      expect(h.settled).toStrictEqual(runFirst ? [[false, true], [false, false]] : [[false, false], [false, true]])
+      expect(h.sessions.keepsRestart('node-run')).toBe(false)
+    }
+  })
+
+  // A person presses Continue on the chip of the run before continuity.ts got to the record of the Session.
+  it.each([true, false])('the mark of the Session that comes once the run`s was given is not lost: its queue, held, without the message of the restart, and once (the Session runs still: %s)', async (runs) => {
+    const { h, texts, queued } = cutOff()
+    const late = marked('to the Session', { text: 'worfy was restarted: go on.' })
+    h.sessions.interrupted(PROJECT, 'node-run', ofRun('to the run'))
+    await h.sessions.start(PROJECT, 'node-run')
+    expect(texts()).toStrictEqual(['to the run'])
+    if (!runs) {
+      h.sessions.close('node-run')
+      await h.until('node-run', 'closed')
+    }
+    h.sessions.interrupted(PROJECT, 'node-run', late)
+    if (!runs) {
+      expect(h.view('node-run').restart).toBeDefined()
+      expect(h.settled).toStrictEqual([[false, true]])
+      await h.sessions.start(PROJECT, 'node-run')
+    }
+    const given = runs ? ['to the Session', 'to the run'] : ['to the Session']
+    expect(texts()).toStrictEqual(given)
+    expect(queued().paused).toBe(true)
+    expect(h.settled).toStrictEqual([[false, true], [false, false]])
+    // Each kind once.
+    h.sessions.interrupted(PROJECT, 'node-run', late)
+    h.sessions.interrupted(PROJECT, 'node-run', ofRun('to the run'))
+    expect(texts()).toStrictEqual(given)
+    expect(h.broadcast.some(({ event }) => event.type === 'prompt')).toBe(false)
+  })
+
+  it('a mark that comes while the Session refused the other kind waits with it for the next start', async () => {
+    const { h, texts, queued } = cutOff()
+    h.sessions.interrupted(PROJECT, 'node-run', ofRun('to the run'))
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const adopt = vi.spyOn(Session.prototype, 'adoptQueue').mockImplementation(() => {
+      throw new Error('Not taken')
+    })
+    try {
+      await h.sessions.start(PROJECT, 'node-run')
+      h.sessions.interrupted(PROJECT, 'node-run', marked('to the Session', { text: 'worfy was restarted: go on.' }))
+    } finally {
+      adopt.mockRestore()
+      warn.mockRestore()
+    }
+    expect(h.settled).toStrictEqual([[true, true]])
+    h.sessions.close('node-run')
+    await h.until('node-run', 'closed')
+    await h.sessions.start(PROJECT, 'node-run')
+    expect(texts()).toStrictEqual(['to the run', 'to the Session'])
+    expect(queued().paused).toBe(true)
+    expect(h.settled.slice(1)).toStrictEqual([[false, true], [false, false]])
+    expect(h.broadcast.some(({ event }) => event.type === 'prompt')).toBe(false)
+  })
+
+  it('a second mark of the same origin still takes the place of the first', async () => {
+    const { h, texts } = cutOff()
+    h.sessions.interrupted(PROJECT, 'node-run', ofRun('to the run'))
+    h.sessions.interrupted(PROJECT, 'node-run', marked('to the Session'))
+    h.sessions.interrupted(PROJECT, 'node-run', marked('to the Session'))
+    await h.sessions.start(PROJECT, 'node-run')
+    expect(texts()).toStrictEqual(['to the run', 'to the Session'])
+  })
+
+  it('a Session that refuses them leaves both to the next start, with one line that says why and without the message of the restart', async () => {
+    const { h, texts, queued } = cutOff()
+    h.sessions.interrupted(PROJECT, 'node-run', ofRun('to the run'))
+    h.sessions.interrupted(PROJECT, 'node-run', marked('to the Session', { text: 'worfy was restarted: go on.' }))
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const adopt = vi.spyOn(Session.prototype, 'adoptQueue').mockImplementation(() => {
+      throw new Error('Not taken')
+    })
+    try {
+      await h.sessions.start(PROJECT, 'node-run')
+    } finally {
+      adopt.mockRestore()
+      warn.mockRestore()
+    }
+    expect(h.settled).toStrictEqual([[true, true], [true, false]])
+    // The turn of the message, which the Session took before it refused the queues.
+    await h.until('node-run', 'idle')
+    h.sessions.close('node-run')
+    await h.until('node-run', 'closed')
+    expect(h.sessions.keepsRestart('node-run')).toBe(true)
+    const said = h.broadcast.length
+    await h.sessions.start(PROJECT, 'node-run')
+    expect(texts()).toStrictEqual(['to the run', 'to the Session'])
+    expect(queued().paused).toBe(true)
+    const since = h.broadcast.slice(said).map(({ event }) => event)
+    expect(since.flatMap((event) => (event.type === 'notice' ? [event.text] : []))).toStrictEqual(['worfy: not given after the restart: Not taken'])
+    expect(since.some((event) => event.type === 'prompt')).toBe(false)
+    expect(h.settled.slice(2)).toStrictEqual([[false, true], [false, false]])
+  })
+
+  it('Resume from History gives what was written to the run alone, and the file lets go of both', async () => {
+    const { h, texts } = cutOff()
+    h.sessions.interrupted(PROJECT, 'node-run', ofRun('to the run'))
+    h.sessions.interrupted(PROJECT, 'node-run', marked('to the Session'))
+    await h.sessions.resume(PROJECT, FINISHED)
+    expect(texts()).toStrictEqual(['to the run'])
+    expect(h.settled).toStrictEqual([[false, false], [false, true]])
   })
 })
 

@@ -785,6 +785,21 @@ describe('ScheduleScheduler: a run a restart cut off (worfy-schedules ticket 16;
     expect(projects).toEqual([PROJECT])
   })
 
+  it.each([
+    ['claude', 'codex'],
+    ['codex', 'claude'],
+  ] as const)('a run on %s is checked and continued as one, its Schedule being on %s by now; an earlier line goes by its Schedule (worfy-polish ticket 480)', async (ran, now) => {
+    for (const recorded of [true, false]) {
+      const id = scheduleAt(DATE + 10 * MINUTE, { name: `audit ${recorded}`, vendor: now })
+      cutOff(id, DATE, recorded ? { vendor: ran } : {})
+      const asked: string[] = []
+      startScheduler(storeFor(), (schedule) => (asked.push(schedule.vendor), Promise.resolve(null)))
+      await vi.advanceTimersByTimeAsync(0)
+      scheduler?.stop()
+      expect(asked).toEqual([recorded ? ran : now])
+    }
+  })
+
   it('a date that comes while the continued run goes on is «Skipped: previous run still in progress»', async () => {
     const id = scheduleAt(Date.parse('2026-12-04T06:40:00Z'), { rule: HOURLY })
     cutOff(id, Date.parse('2026-12-04T06:00:00Z'))

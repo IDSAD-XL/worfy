@@ -368,8 +368,8 @@ branch only while it still points at the run's base; a branch with commits stays
 does a branch git lists for a worktree at another path, one moved with `git worktree move`.
 `<Project>` below is the one the run went in.
 Remove is refused, and the refusal stays in the dialog, for a run under way, a worktree a live Session still works in
-(Needs you handed it to a person), a run whose Session a message you wrote before a restart still waits for (open it with
-**Continue** on its Node first, see [A restart of worfy](#a-restart-of-worfy)), a folder outside `<Project>/.claude/worktrees/schedule-…` or a branch outside
+(Needs you handed it to a person), a run whose Session a message you wrote before a restart still waits for, during the run or
+once the Session was yours (open it with **Continue** on its Node first, see [A restart of worfy](#a-restart-of-worfy)), a folder outside `<Project>/.claude/worktrees/schedule-…` or a branch outside
 `schedule/`, and a worktree whose HEAD no branch holds (a detached HEAD with commits, or a rebase stopped midway): put
 those commits on a branch first. The dialog of a run [over several repositories](#a-project-over-several-repositories)
 names everything that goes. Only a window of this Machine has the button: the channel is `local`.
@@ -525,14 +525,18 @@ run whose Project uses another account by then is not continued
 ([ADR-0125](../adr/0125-session-keeps-its-vendor-account.md)). Otherwise it ends Interrupted, with a notification. A run
 that waited for its background tasks is cut off in the same way: the tasks died with worfy, and the agent goes on from
 there. Its folder of temporary files is there as the quit left it; a run that ends Interrupted loses it. All of this goes by
-the Project the run went in, also when its Schedule has another one by then.
+the Project the run went in and the Vendor it started on, also when its Schedule has others by then; a line written before
+worfy recorded the Vendor goes by the one the Schedule has.
 
 A message you wrote in the Session during the turn, which still waited in the queue as worfy went — a quit, an Update or a
 crash, on Claude Code or Codex — is not lost and never goes twice. When the run goes on, the message is back in the queue,
 and the run ends as without the restart: "you wrote in its Session", the Session is yours, and only then the message goes.
 When the run does not go on, or is over, nothing is sent: the Session's Node shows "Interrupted by restart", and its
 **Continue** opens the Session as yours, in the worktree of the run, with the message held until **Send queued**. It waits
-there over any number of restarts, and at an archived Node too; a Node you remove takes it with it. A Session you opened
+there over any number of restarts, and at an archived Node too; a Node you remove takes it with it. When a message to a
+Session you had opened on that Node waits there as well, **Continue** gives both queues, held, in front the one whose Session was active longer ago: mostly the run's. If worfy gets
+to the second of them only after you pressed **Continue**, that queue comes to the open Session then, held too, in front of what
+is there. A Session you opened
 there yourself before that gets the message at once, held. While a message waits, the worktree of a run that was over as
 worfy went stays. Of an image only the name was kept, as in any Session ([Sessions](sessions.md)).
 

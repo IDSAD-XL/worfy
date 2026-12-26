@@ -730,6 +730,32 @@ const ACCOUNT_UNSET = /^(?:the Profile has no github\.account field|github\.acco
 /** Whether `reason` of readGithubAccount says that the Profile sets no account, and not that it could not be read or used. */
 export const accountUnset = (reason: string): boolean => ACCOUNT_UNSET.test(reason)
 
+/** Whether `reason` of readGithubAccount says that the Profile was read, and its `github.account` is no login. */
+export const accountNoLogin = (reason: string): boolean => reason.startsWith(`${GITHUB_ACCOUNT_FIELD} is not a GitHub login`)
+
+/**
+ * What kept a Profile from being read; `crash`: the script, or the resolver it asks, broke on its own code; `profile`: the
+ * script itself refused, a broken registry or profile.json for one.
+ */
+export type UnreadCause = 'node' | 'timeout' | 'signal' | 'start' | 'crash' | 'folder' | 'profile'
+
+/**
+ * A crash of node, by its Error line (scriptFailureDetail), or of the resolver, which keeps bin/profile's wrapping as its
+ * own refusals do not (resolverReason); what git did not answer may stand before that.
+ */
+const CRASHED = /^the profile script failed with exit code \d+: (?:(?:[A-Z][A-Za-z]*)?Error\b.*:|(?:profile: git did not answer .*? — )?profile: resolver .+? failed \(exit )/u
+
+/** The cause of an unread Profile (GithubAccount.unread), by the reasons of runProfile from their first word: what they quote says nothing. */
+export function unreadCause(reason: string): UnreadCause {
+  if (reason.startsWith(PROJECT_FOLDER_NOT_FOUND)) return 'folder'
+  if (reason.startsWith('the profile script did not answer within ')) return 'timeout'
+  // 134: an abort where there is no signal for it, as in the Harness scripts row of Health check.
+  if (/^the profile script (?:was ended by the signal |failed with exit code 134\b)/u.test(reason)) return 'signal'
+  if (reason === `the profile script could not be run: ${NODE_NOT_FOUND}` || /^the profile script failed with exit code 12[67]\b/u.test(reason)) return 'node'
+  if (reason.startsWith('the profile script could not be run: ')) return 'start'
+  return CRASHED.test(reason) ? 'crash' : 'profile'
+}
+
 /** Whether a gate registry `bin/profile` reads is on disk (profileRegistryFiles). */
 const hasRegistry = ({ claudeHome, env }: ReadProfileOptions): boolean => profileRegistryFiles(scriptEnv(locateHarness(harnessHomes(claudeHome)), env)).some((file) => existsSync(file))
 
