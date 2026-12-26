@@ -10,7 +10,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 495 · PR: - · Language: ru
 
 ## 2. «Checked, include» доходит до Run-а, который стартует
 
-Code: `src/main/autopilot/run.ts:2942-2947` · key lines: 2943, 2945, 2946
+Code: `src/main/autopilot/run.ts:2944-2949` · key lines: 2945, 2947, 2948
 
 ```ts
   private includeInNext(projectId: string, epic: string, ticket: number): void {
@@ -25,7 +25,7 @@ Code: `src/main/autopilot/run.ts:2942-2947` · key lines: 2943, 2945, 2946
 - Почему здесь: ticket называет `run.ts` и требует, чтобы ответ дошёл до нового Run-а или человек прочитал отказ. Почему выбран первый путь — не записано.
 - Без него: метка исчезла бы у прежнего Run-а и появилась снова у нового.
 - Требование: [Что происходит и что делаем](../issues/495-answers-and-starts-from-two-machines.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: если journal дописан уже после первой Wave нового Run-а и сразу затем worfy упал, Ticket останется claimed без метки. Test-а на это нет.
+- Риски и пробелы test-ов: если journal дописан уже после первой Wave нового Run-а, а Run остановлен раньше, чем взял Ticket в следующую, Ticket останется claimed без метки, и новый старт его не возьмёт. Хватает обычного Force stop, падение worfy не нужно. Test-а на это нет.
 
 ## 3. Отказ называет Epic, который стартует
 
@@ -63,22 +63,22 @@ export function answerSent(sent: TicketAnswerSent | undefined, ticket: Pick<Tick
 
 ## 5. Файл не пришёл: спросить ещё, но не без конца
 
-Code: `src/renderer/project-panel/result-files.ts:58-63` · key lines: 58, 59, 61
+Code: `src/renderer/project-panel/result-files.ts:59-64` · key lines: 59, 60, 62
 
 ```ts
-  const mayCome = again && (status === 'missing' || status === 'unreachable' || (status === 'ok' && !reloaded))
-  useAskAgain(mayCome && asked < FILE_RETRIES ? failure!.src : null, FILE_RETRY_MS, (answer) => {
+  const mayCome = again && (status === 'missing' || status === 'unreachable' || status === 'ok')
+  useAskAgain(mayCome && asked < FILE_RETRIES && !(status === 'ok' && reloaded) ? failure!.src : null, FILE_RETRY_MS, (answer) => {
     setAsked((count) => count + 1)
     if (answer === 'ok') setReloaded(true)
     setFailure((current) => (answer === 'ok' || current === null ? null : { ...current, status: answer }))
   })
 ```
 
-- Что делает: спрашивает main о файле раз в 30 секунд, десять раз подряд, и рисует его, когда он появился. Файл больше 8 MB не спрашивается; тот, что пришёл и не рисуется, грузится второй раз и всё.
+- Что делает: спрашивает main о файле раз в 30 секунд, десять раз подряд, и рисует его, когда он появился. Файл больше 8 MB не спрашивается; тот, что пришёл и не рисуется, грузится ещё раз и всё, до возвращения человека в окно.
 - Почему здесь: правило одно для плитки и для снимка поверх окна, а ticket называет оба файла. Повтор взят у Evidence matrix (ticket 485).
 - Без него: плитка стояла бы с «Preview on the other Machine», пока её не нарисуют заново.
 - Требование: [Что происходит и что делаем](../issues/495-answers-and-starts-from-two-machines.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: счёт начинается заново, когда человек вернулся в окно; если он не уходил, после десяти раз плитка больше не спрашивает.
+- Риски и пробелы test-ов: всё начинается заново, когда человек вернулся в окно; если он не уходил, после десяти раз плитка больше не спрашивает, а после двух коротких потерь связи остаётся с «File cannot be shown».
 
 ## 6. Что сознательно не меняли
 
@@ -89,18 +89,18 @@ Code: `src/renderer/project-panel/result-files.ts:58-63` · key lines: 58, 59, 6
 
 - На базе новые test-ы красные; с исправлением зелёные, по десять раз каждый (exit 0).
 - Test-ы затронутых модулей и их вызывающих: contract 1375, unit 1757, exit 0. Typecheck, eslint изменённых файлов и `check-feature-docs` — exit 0.
-- 20 mutant-ов, все красные. Gate fast, e2e и две настоящие машины не запускались.
+- 20 mutant-ов до review и 6 после него, все красные. Gate fast, e2e и две настоящие машины не запускались.
 
 ## Проверить себя
 
 ### 1. Почему новому Run-у не нужна своя строка `side-effects-checked` в journal?
 Ответ: journal-ы читаются по порядку, а строка есть в journal-е прежнего Run-а, который читается раньше.
-Строки: `src/main/autopilot/run.ts:2937-2941`
+Строки: `src/main/autopilot/run.ts:2937-2943`
 
 ### 2. Что будет с ответом, записанным прежней версией worfy, если у Ticket-а сменился только вопрос?
 Ответ: в записи нет поля `asked`, вопрос не сравнивается, и строка остаётся «Sent», как раньше.
 Строки: `src/shared/asks/asks.ts:315-316`
 
 ### 3. Почему файл, который main отдаёт, а окно не рисует, не грузится каждые 30 секунд?
-Ответ: после первого повтора `reloaded` стоит, и вопросов больше нет: иначе файл каждый раз шёл бы по связи целиком.
-Строки: `src/renderer/project-panel/result-files.ts:58-61`
+Ответ: после первого повтора `reloaded` стоит, и вопросов больше нет, пока человек не вернётся в окно: иначе файл каждый раз шёл бы по связи целиком.
+Строки: `src/renderer/project-panel/result-files.ts:59-62`

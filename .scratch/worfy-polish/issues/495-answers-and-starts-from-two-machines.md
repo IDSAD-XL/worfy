@@ -17,8 +17,10 @@ Source: чтение main aff3e52b1, 2026-12-26: Evidence и вопросы на
 
 - [ ] Test-ы на пункты 1–4 красные на коде до правки, зелёные после; для пункта 2 есть test со старой записью без нового поля.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-two-machines.test.ts test/contract/asks-hub.test.ts test/unit/asks.test.ts test/unit/result-file-failed.test.tsx --repeats 9` exit 0 · mac - · a02229eb42f378c52f489f220c0e2d5b76ef801d
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-two-machines.test.ts test/contract/asks-hub.test.ts test/unit/asks.test.ts test/unit/result-file-failed.test.tsx --repeats 9` exit 0 · mac - · 4e63533fdb2b4b09cde4d9dae028afec2e999304
 - [ ] Страницы `docs/features/` и `docs/guide/` говорят то же, что код; `node scripts/check-feature-docs.mjs` exit 0.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · a02229eb42f378c52f489f220c0e2d5b76ef801d
+  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 4e63533fdb2b4b09cde4d9dae028afec2e999304
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -47,13 +49,15 @@ Source: чтение main aff3e52b1, 2026-12-26: Evidence и вопросы на
    или идёт Resume. В `continueRun` неверного имени не бывает: туда приходит только второе продолжение того же Run-а.
 4. **Файл Result-а не пришёл.** Плитка Linked machine и снимок поверх окна говорят причину: «The other Machine is not
    reachable», «File not found», «File over 8 MB», «File cannot be shown». Main спрашивают раз в 30 секунд, десять раз
-   подряд, и ещё десять после возвращения в окно. Clip поверх окна — так же.
+   подряд, и ещё десять после возвращения в окно. Clip поверх окна — так же. Esc возвращает focus на плитку и после неудачи.
 
 Что стоит знать:
 
-- Вне списка файлов: `src/renderer/project-panel/result-files.ts` (общее правило плитки и окна) и необязательный
-  `onError` у `ClipOverlay` в `src/renderer/canvas/nodes/EvidencePreview.tsx`.
+- Вне списка файлов: `src/renderer/project-panel/result-files.ts` (общее правило плитки и окна) и `ClipOverlay`,
+  который из `src/renderer/canvas/nodes/EvidencePreview.tsx` ушёл в `ResultOverlay.tsx`: снимок, clip и причина — одно окно.
+- Пробел: строка «Checked, include» легла в journal после первой Wave нового Run-а, и его остановили (хватает Force stop)
+  раньше следующей Wave — Ticket остаётся claimed без метки.
 - Папки `docs/guide/` на базе нет: проверены только страницы `docs/features/`.
-- 20 mutant-ов, все красные. Скриншотов нет: Electron запускать нельзя. Новый стиль один — белый текст причины на тёмном
+- 20 mutant-ов до review и 6 после него, все красные. Скриншотов нет: Electron запускать нельзя. Новый стиль один — белый текст причины на тёмном
   фоне поверх окна.
 - Gate fast, e2e и две настоящие машины не запускались.
