@@ -20,7 +20,7 @@
 # is never switched; clean removes raw/ and nothing else; upgrade puts the template's read-only step 1 and the line of
 # step 3 into an installed skill built before them, keeps the file before in previous/, and changes no rule; put writes
 # every name of its closed list and refuses any other, `..`, an absolute path and a symbolic link with nothing on the disk;
-# install puts the draft of raw/ in place and keeps the files before; stats names no login; profiles/README.md names the folder.
+# install puts the draft of raw/ in place and keeps the files before; a text or a file that is not JSON is told by its line and column, none of it repeated; stats names no login; profiles/README.md names the folder.
 # Run: bash harness/bin/tests/review-history.test.sh; exit code 0 — everything passed.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -547,7 +547,10 @@ bad_text() { # <what> <name> <text> <part of the reason>
 bad_text "an empty text: the command before the pipe failed" research.md "" "no text"
 bad_text "a .json that is not JSON" raw/stats.json '{"a":' "not valid JSON"
 bad_text "a .jsonl with a line that is not JSON" raw/analysis/src-1.jsonl '{"a":1}
-half' "line 2 is not valid JSON"
+half' "src-1.jsonl is not valid JSON at line 2, column 1$"
+# The line names the place, never the text: the parser's own reason quotes it, and what a script prints stays in the transcript.
+bad_text "a comment that is not JSON, without a word of it" raw/lint-out.json '{"body": zebra crossing}' "raw/lint-out.json is not valid JSON at line 1, column 10$"
+grep -q zebra "$T/err" && bad "put repeats the refused text: $(cat "$T/err")" || ok "put does not repeat the refused text"
 bad_text "an empty text for a .jsonl that has lines: the command before the pipe failed" raw/analysis/src-1.jsonl "" "no text"
 cmp -s "$Q/research.md" "$T/text.md" && [ "$(cat "$Q/raw/stats.json")" = '{"a":1}' ] && ok "put: a refused text leaves the file before" || bad "put replaced a file by a refused text"
 rh put "$T/fx-put" put research.md --from "$T/none.md"; rc=$?
@@ -577,6 +580,9 @@ for text in '{"counts":{},"kept_at":"y"}' '{}' '[]' 'null'; do
 done
 mv "$Q/meta.json" "$T/meta-away.json"; put_ meta.json '{"kept_at":"y"}'; rc=$?
 [ "$rc" -eq 1 ] && grep -q "run review-history fetch first" "$T/err" && [ ! -e "$Q/meta.json" ] && ok "put meta.json without a meta.json: refused, none is made" || bad "put meta.json without one: exit $rc $(cat "$T/err")"
+printf '{\n  "kept_at": zebra crossing\n}\n' >"$Q/meta.json"; put_ meta.json '{"kept_at":"y"}'; rc=$?
+[ "$rc" -eq 1 ] && grep -q "meta.json is not valid JSON at line 2, column 14$" "$T/err" && ! grep -q zebra "$T/err" && ok "a broken meta.json: the place, not a piece of its text" || bad "broken meta.json: exit $rc $(cat "$T/err")"
+rm -f "$Q/meta.json"
 mv "$T/meta-away.json" "$Q/meta.json"
 put_ raw/x.json '{}' ; rh put "$T/fx-put" clean
 put_ raw/x.json '{}'; rc=$?

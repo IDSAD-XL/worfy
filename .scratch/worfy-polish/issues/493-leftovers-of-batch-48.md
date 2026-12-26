@@ -1,7 +1,8 @@
 # 493 — Остатки review batch-а 48: недостающие test-ы, текст файла в ошибке review-history, PR глав Epic-а
 
 Type: task
-Status: open
+Status: claimed 2026-12-26T14:26Z
+Branch: worfy-polish/493
 Blocked by: None — can start immediately
 Source: review PR-ов 3501, 3502 и 3503, 2026-12-26
 
