@@ -87,7 +87,7 @@ Code: `src/main/ipc/runs.ts:89-90` · key lines: 90
 
 ## 6. Merge ищется в этой ветке
 
-Code: `src/main/flight-recorder/service.ts:612-612` · key lines: 612
+Code: `src/main/flight-recorder/service.ts:615-615` · key lines: 615
 
 ```ts
       local = await readLocalVerdicts({ repo: root, tickets: localTickets, marksFile: inFile && profile.name !== null ? { harnessHome: this.options.harnessHome, project: profile.name } : null, mainBranch: profile.mainBranch, git: this.git })
