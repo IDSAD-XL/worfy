@@ -29,7 +29,7 @@ function upToMark(read: string, word: string, marks: RegExp): string {
 
 ## 3. Блок YAML
 
-Code: `src/shared/masking/pairs.ts:372-379` · key lines: 376, 377, 378
+Code: `src/shared/masking/pairs.ts:372-380` · key lines: 376, 377, 379
 
 ```ts
 function valueOfBlock(text: string, name: string, start: number): Span | null {
@@ -38,11 +38,12 @@ function valueOfBlock(text: string, name: string, start: number): Span | null {
   const word = wordOf(read)
   const hasStar = read[word.length] === '*' && WORD_BEFORE_STAR.test(word) && !NOT_A_SECRET.test(word) && !isNameOrFolder(name, word)
   if (!matchesAt(text, REST_IS_EMPTY, end) || OTHER_SETTING.test(read) || !isSecretWord(name, hasStar ? `${word}*` : word)) return null
-  return { start, end: start + valueOfLine(upToMark(read, word, /["'`]/)).length }
+  // A bracket the value opens takes the one of the text for its own: `['Tr0u[Kq9xWm']` leaves the quote.
+  return { start, end: start + trimEnd(valueOfLine(upToMark(read, word, /["'`]/)), '"\'`').length }
 }
 ```
 
-- Что делает: если после слова из букв или `$слова` стоит `*`, спрашивает о слове вместе со звёздочкой, как detectors читают его на одной строке. Типы и само имя (`string*`, `password*`) остаются.
+- Что делает: если после слова из букв или `$слова` стоит `*`, спрашивает о слове вместе со звёздочкой, как detectors читают его на одной строке. Кавычку на конце самого значения снимает ещё раз: скобка пароля `Tr0u[Kq9xWm` забирает себе `]` текста. Типы и само имя (`string*`, `password*`) остаются.
 - Почему здесь: ticket называет эту форму и строку `password: Summer*`, где то же значение скрыто.
 - Без него: `Summer*` и `$ecret*` под `password: |` видны.
 - Требование: [Что происходит и что делаем](../issues/487-masking-three-small-leftovers.md#что-происходит-и-что-делаем)
@@ -73,10 +74,10 @@ export function maskedData(value: unknown, mask: MaskText, name?: string, keyed:
 
 ## 5. Как проверено
 
-- Против кода `d6e58642a` красных test-ов 19. С исправлением пять test-файлов Masking с `--repeats 9`: exit 0.
+- Против кода `d6e58642a` красных test-ов 25. С исправлением пять test-файлов Masking с `--repeats 9`: exit 0.
 - 30 test-файлов Masking и того, что его вызывает, `pnpm typecheck`, eslint, `check-feature-docs`: exit 0.
-- 27 612 придуманных текстов против `d6e58642a`: все буквы и цифры, которые он скрывал, скрыты. Скан 46 177 файлов репозитория и `node_modules`: разницы нет.
-- 18 mutant-ов, все красные. Время растёт линейно, обычный текст и код без потери.
+- 35 490 придуманных текстов против `d6e58642a`: все буквы и цифры, которые он скрывал, скрыты. Скан 46 182 файла репозитория и `node_modules`: разницы нет.
+- 28 mutant-ов, все красные. Время растёт линейно, обычный текст и код без потери.
 - Не запускались e2e, окно приложения, настоящие Claude Code и Codex, Windows, gate fast.
 
 ## Проверить себя
