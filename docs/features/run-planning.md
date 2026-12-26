@@ -24,7 +24,8 @@ the run waits for the reset, as the [Autopilot faults and recovery](autopilot-fa
 A run takes the default mode of Settings → Autopilot (**Default run mode**). The command
 `/worfy:epic-wave` typed in a chat and **Start anyway** on the Epic frame always start in that mode. The **Start Autopilot** window, which the **Autopilot**
 button opens and the canvas tool `autopilot_start` opens when an agent asks for a run, lets the person choose the mode of
-one run: **Fastest**, **Budget-aware** or **Start window**, the default marked "(default)" and chosen. The focus is on
+one run: **Fastest**, **Budget-aware** or **Start window**, the default marked "(default)" and chosen (in a window on a
+Linked machine only once the facts of that Machine are read: [Autopilot](autopilot.md)). The focus is on
 **Cancel**, so Enter alone starts nothing, and Esc is Cancel.
 
 The settings and the window are read again before each Wave. A change in Settings during a run changes the window and
@@ -161,6 +162,11 @@ duration: every Wave may start inside the window`.
 
 The recommendation is words only. The run in Budget-aware is led by the daily budget, so the tooltip may say
 "Recommended: 2 Waves now" and the budget may still stop the run on today's share after the first Wave.
+
+In a window on a Linked machine the run goes on that Machine, so the tooltip has line 2 alone, over the samples and the
+week that Machine sent. The week was read when the button appeared or the run last changed its status: once its number
+is older than 30 minutes, or when that Machine sent none, the line has no `Used now` at all. The mode, the reserve and the
+hours of the window are not sent, so lines 1, 3 and 4 are left out.
 
 The ask of `autopilot_start` carries the forecast, one line per mode, whichever mode the person then chooses; the
 window shows the line of the chosen mode under the modes:
@@ -316,6 +322,7 @@ zone for the days the clocks change.
 | `test/unit/autopilot-limits-estimate.test.ts` | The estimate of one Wave. |
 | `test/unit/autopilot-run.test.ts` | The `forecast` line at the start and `actual` at the end. |
 | `test/unit/canvas-actions.test.tsx` | The forecast in the tooltip of the button, and the status lines of the window. |
+| `test/unit/autopilot-linked-machine.test.tsx` | The tooltip of the button in a window on a Linked machine. |
 | `test/unit/settings-autopilot.test.tsx` | Settings → Autopilot. |
 | `test/contract/autopilot-limits.test.ts` | The waits for the budget and the Start window, `window-too-short`, the 5-hour window and its absence, with a clock the test moves. |
 | `test/contract/autopilot-start-tool.test.ts` | The default mode and the forecast lines of the ask, and the mode the window answers. |

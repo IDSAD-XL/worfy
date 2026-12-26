@@ -17,7 +17,7 @@ refusal. So after a finished run it stays, inactive, until the app restarts or t
 without the button still has the "⋯" menu, with **Run history** when the Epic has past runs and **Code story** when it has one. The button is active
 when "Run wave" could run now and the Project's "Run wave" template names the Wave's Tickets with `{tickets}`. Its tooltip
 says what it does, that the display stays on until the run ends, the Run mode the button starts in (the default of
-Settings → Autopilot), and the Epic forecast of what is left of the Epic. [Run planning](run-planning.md) gives these
+Settings → Autopilot; not in a window on a Linked machine), and the Epic forecast of what is left of the Epic. [Run planning](run-planning.md) gives these
 lines.
 
 A click on the button does not start the run: it opens the **Start Autopilot** window inside worfy
@@ -26,7 +26,9 @@ the Vendor and Session of the Orchestrator, the forecast against the budget, the
 Auto-approval, Auto-continue) with a "change in Modes" link to the Orchestrator's Modes menu ([Orchestrator modes](orchestrator-modes.md)). Main reads these facts on
 the channel `autopilot.prepare`, from the same sources and with the same forecast lines as the `autopilot_start` dialog.
 Below them the person picks the Run mode: Fastest, Budget-aware or Start window, the default of Settings → Autopilot
-marked "(default)" and chosen. The focus is on **Cancel**, Esc is Cancel, ⌘↩ (Ctrl+Enter on Windows) is the main
+marked "(default)" and chosen. In a window on a Linked machine the default and the hours of the Start window are that
+Machine's. Until its facts are read, or when they cannot be, no mode is marked or chosen, and a start without a choice
+names no mode: that Machine takes the default of its own Settings. The focus is on **Cancel**, Esc is Cancel, ⌘↩ (Ctrl+Enter on Windows) is the main
 button. The main button is **Start Autopilot**, or **Start when free** while the Orchestrator is busy: the window then
 says what keeps it busy. The window closes once main answers; a refusal is the toast and the button's tooltip, as
 below. **Start anyway** starts at once, in the default mode, without the window.
@@ -538,6 +540,7 @@ a replaced `powerSaveBlocker`, and not what the display does.
 | `test/unit/autopilot-wait-line.test.ts` | The line of a waiting run, and of a stopped run whose tasks still run at the person's. |
 | `test/contract/autopilot-prepare.test.ts` | `autopilot.prepare`: the same lines as the ask, a Codex Orchestrator, a busy one, an Epic or Ticket the Project does not have. |
 | `test/unit/start-autopilot-modal.test.tsx` | The Start Autopilot window: the facts, the default Run mode, the keys and the focus, Start when free, the agent's ask and its countdown. |
+| `test/unit/autopilot-linked-machine.test.tsx` | The window and the tooltip of the button in a window on a Linked machine: that Machine's Run mode and Limits, never this computer's. |
 | `test/unit/queue-list.test.tsx` | The queue in the window: Run all accepted, ticks, drag, ⌥↑/⌥↓, the forecast of the ticked Epics, Start anyway after a refusal for a run elsewhere, none for an agent's ask. |
 | `test/unit/start-now-modal.test.tsx` | Start now and Cancel in the line of a waiting run, and the "Start now?" window. |
 | `test/e2e/autopilot-start-modal.spec.ts` | The built app: the button opens the window, Start Autopilot, and Start when free with the Orchestrator in a turn; Run all accepted refused for an Epic in another Project, then Start anyway; a queue stopped with `waits-owner` on its last Epic. |

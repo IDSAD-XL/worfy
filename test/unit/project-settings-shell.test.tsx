@@ -19,6 +19,8 @@ const main = vi.hoisted(() => ({
   shells: undefined as (() => Promise<Answer>) | undefined,
   /** The read-only hint by Machine ('' — this Machine), as useReadOnly() answers it (worfy-link ticket 25). */
   readOnly: {} as Record<string, string>,
+  /** The Linked machine the window shows; null — this Machine. */
+  window: null as string | null,
 }))
 const answer = (machine: string | null | undefined, channel: string, input: unknown): Promise<Answer> => {
   main.calls.push({ machine, channel, input })
@@ -28,7 +30,7 @@ const answer = (machine: string | null | undefined, channel: string, input: unkn
 vi.mock('../../src/renderer/ipc', () => ({
   invoke: (channel: string, input?: unknown) => answer(undefined, channel, input),
   invokeOn: (machine: string | null, channel: string, input?: unknown) => answer(machine, channel, input),
-  windowMachine: () => null,
+  windowMachine: () => main.window,
   subscribe: () => () => undefined,
   showSubscribeError: () => undefined,
   hasPreloadBridge: () => (globalThis as { worfy?: unknown }).worfy !== undefined,
@@ -82,6 +84,7 @@ beforeEach(() => {
   main.calls.length = 0
   main.shells = undefined
   main.readOnly = {}
+  main.window = null
   main.answers = {
     'projects.settings.get': { ok: true, value: { actionTemplates: TEMPLATES } },
     'projects.settings.set': { ok: true, value: { actionTemplates: TEMPLATES } },
@@ -112,6 +115,22 @@ describe('the templates of Fix checks, Resolve conflicts and Address comments in
     fireEvent.change(screen.getByLabelText('Address comments'), { target: { value: '/worfy:pr-fix comments {head}' } })
     await save()
     expect(saved()).toBeUndefined()
+  })
+})
+
+// worfy-polish ticket 491: the shells and the Profile folder are those of the Project's Machine.
+describe('the Machine the words of Project settings speak of', () => {
+  it.each([
+    ['this Machine, in its own window', null, {}, 'this machine'],
+    ['this Machine, in a window on a Linked machine', 'mini-machine', { machine: null }, 'this machine'],
+    ['a Linked machine, as the sidebar names it', null, { machine: 'mini-machine' }, 'the Linked machine'],
+    ['the Linked machine the window shows', 'mini-machine', {}, 'the Linked machine'],
+  ] as const)('a Project of %s', async (_whose, shown, props, words) => {
+    main.window = shown
+    main.answers['terminal.shells'] = { ok: true, value: [WINDOWS_SHELLS[0], { ...WINDOWS_SHELLS[1], found: false }] }
+    await open(props)
+    expect(shellOptions()).toEqual(['PowerShell (pwsh)', `Git Bash — not found on ${words}`])
+    expect(screen.getByTestId('team-reviewer').textContent).toContain(`Its files stay in the Profile folder on ${words}.`)
   })
 })
 

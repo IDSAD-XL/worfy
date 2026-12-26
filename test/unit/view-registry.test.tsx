@@ -85,6 +85,18 @@ describe('the View buttons of the toolbar', () => {
     expect(buttons.every((button) => button.getAttribute('aria-disabled') === null)).toBe(true)
   })
 
+  it('in a window on a Linked machine the tooltip and the palette row of Schedules speak of that Machine (worfy-polish ticket 491)', () => {
+    const detail = () => viewRows(context()).find((row) => row.id === 'view:schedules')?.detail
+    expect(detail()).toBe('Sessions that start by time on this machine')
+    window.history.replaceState(null, '', '/?machine=studio')
+    try {
+      expect(renderToolbar({ project: PROJECT }).getByRole('button', { name: 'Schedules' }).title).toBe('Schedules — sessions that start by time on the Linked machine')
+      expect(detail()).toBe('Sessions that start by time on the Linked machine')
+    } finally {
+      window.history.replaceState(null, '', '/')
+    }
+  })
+
   it('without a Project, Runs and Pull requests are inactive and their tooltip says why; the others stay usable', () => {
     const tabs = renderToolbar({})
     // Inactive is `aria-disabled`, not native `disabled`, so that it can be dragged (worfy-layout ticket 06).

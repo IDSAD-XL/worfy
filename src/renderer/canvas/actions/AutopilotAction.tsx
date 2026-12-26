@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { create } from 'zustand'
-import type { LimitsState } from '../../../shared/agent/limits'
+import { emptyLimits, type LimitsState } from '../../../shared/agent/limits'
 import { vendorLimitsOf, type VendorLimits } from '../../../shared/autopilot/budget-window'
 import { epicForecast, remainingWaves, type EpicForecast } from '../../../shared/autopilot/forecast'
-import { fitBeforeReset, forecastLine, modeLine, recommendationLine, warningLine, windowLine } from '../../../shared/autopilot/forecast-lines'
+import { fitBeforeReset, forecastLine, modeLine, recommendationLine, warningLine, weekNow, windowLine } from '../../../shared/autopilot/forecast-lines'
 import type { RunMode, StartWindow } from '../../../shared/autopilot/run-mode'
 import { MAX_QUEUE_EPICS } from '../../../shared/autopilot/epic-queue'
 import {
@@ -25,7 +25,7 @@ import { failureReason } from '../../../shared/ipc/channels'
 import { askStart, runAllAccepted } from '../../autopilot/start-modal'
 import { StartNowModal, type OrchestratorBusy } from '../../autopilot/StartNowModal'
 import { takeMarks, toastNewMarks, useSideEffectsMarks, type SideEffectsMark } from '../../autopilot/unknown-side-effects'
-import { invoke, subscribe } from '../../ipc'
+import { invoke, subscribe, windowMachine } from '../../ipc'
 import { autopilotBudgetOf, autopilotRunOf } from '../../../shared/settings/app-settings'
 import { openRunHistory } from '../../flight-recorder/open'
 import { epicStoryPath, openStoryFile } from '../../stories/open'
@@ -148,7 +148,9 @@ import { hasRunWave, useRunWaveState } from './gates'
 // recommendation and the warning need — are the live state the toolbar shows (useLimits), not the
 // window in that answer: an idle canvas asks main nothing for hours. An answer that does not parse
 // leaves the hint with the mode line alone. The bootstrap runs again only when the samples or the
-// Tickets change; the lines whenever the Limits, Settings or the minute do.
+// Tickets change; the lines whenever the Limits, Settings or the minute do. In a window on a Linked machine the run goes
+// there, and the hint has only the forecast line over what that Machine sent, its week included while it is fresh
+// (linkedHint, worfy-polish ticket 491).
 //
 // A run over a queue of Epics (worfy-autopilot-queue ticket 17; the queue of the state, ticket 14, ADR-0100):
 // - The line, on the frame of the Epic the run is on, puts its place in the queue first: "Epic 2/3: checkout ·
@@ -349,9 +351,9 @@ function machineTitle(state: AutopilotState, name: string): string {
   return `${name} runs Autopilot over ${state.epic ?? ''}${asked}`
 }
 
-/** The title of "Start anyway". */
+/** The title of "Start anyway"; in a window on a Linked machine the run goes there. */
 const startAnywayTitle = (epic: string, machine: string): string =>
-  `Start Autopilot over ${epic} here although ${machine} runs it: both runs take the same Tickets`
+  `Start Autopilot over ${epic} ${windowMachine() === null ? 'here' : 'on the Linked machine'} although ${machine} runs it: both runs take the same Tickets`
 
 /**
  * "Start anyway": the shared action button, 18px tall to fit the chip row under the header's
@@ -619,6 +621,17 @@ function forecastHint(answer: AutopilotEstimateAnswer | null, forecast: EpicFore
 }
 
 /**
+ * The end of the hint in a window on a Linked machine (worfy-polish ticket 491): the forecast line alone, over the
+ * samples and the week that Machine sent. The Settings and the Limits this window reads are this computer's, so the
+ * mode, the recommendation or warning, and the Start window, which that Machine does not send, are not said.
+ */
+function linkedHint(answer: AutopilotEstimateAnswer | null, forecast: EpicForecast | null, now: number): string[] {
+  if (answer === null || forecast === null) return []
+  const vendor = answer.vendor === undefined ? undefined : vendorLimitsOf(answer.vendor, null)
+  return [forecastLine({ forecast, limits: emptyLimits(), now, week: weekNow(answer.sevenDay, now), ...(vendor === undefined ? {} : { vendor }) })]
+}
+
+/**
  * The Project's estimate answer, asked once per `key`; null until main answers or when it fails. The
  * hint reads its samples and Wave duration only: the Limits are live (useLimits).
  */
@@ -698,10 +711,12 @@ function Autopilot({ projectId, root, epic, tickets }: Extract<SlotProps['subjec
   const samples = estimate?.samples ?? null
   // The bootstrap of FORECAST_DRAWS draws: once per change of the samples or the Tickets, not on every redraw.
   const forecast = useMemo(() => (samples === null ? null : epicForecast({ samples, waves: remainingWaves(tickets, epic.epic) })), [samples, tickets, epic.epic])
-  const hint = useMemo(
-    () => (wave.enabled ? forecastHint(estimate, forecast, limits, { mode, window: { from: windowFrom, to: windowTo }, budgetOn, reserve: reservePercent / 100 }, now, vendor) : null),
-    [wave.enabled, estimate, forecast, limits, mode, windowFrom, windowTo, budgetOn, reservePercent, now, vendor],
-  )
+  const linked = windowMachine() !== null
+  const hint = useMemo(() => {
+    if (!wave.enabled) return []
+    if (linked) return linkedHint(estimate, forecast, now)
+    return forecastHint(estimate, forecast, limits, { mode, window: { from: windowFrom, to: windowTo }, budgetOn, reserve: reservePercent / 100 }, now, vendor)
+  }, [wave.enabled, linked, estimate, forecast, limits, mode, windowFrom, windowTo, budgetOn, reservePercent, now, vendor])
   // Nothing to start, stop or say: the button is not drawn, and "⋯" only for an Epic with past Runs.
   const hidden = !hasRunWave(epic.epic, tickets) && !(mine && running) && line === null && pending === undefined && refused === undefined && chip === null
   const pastRuns = usePastRuns(projectId, epic.epic, hidden)
@@ -773,7 +788,7 @@ function Autopilot({ projectId, root, epic, tickets }: Extract<SlotProps['subjec
             : running
             ? `Autopilot is ${stopping ? 'stopping' : 'running'} Epic ${state?.epic ?? ''}`
             : wave.enabled
-              ? `Run the Waves of ${epic.epic} one after another, without a person. ${DISPLAY_STAYS_ON}${hint === null ? '' : `. ${hint.join('. ')}`}`
+              ? `Run the Waves of ${epic.epic} one after another, without a person. ${[DISPLAY_STAYS_ON, ...hint].join('. ')}`
               : wave.reason
         }
         run={() => askStart({ projectId, epics: [epic.epic], from: 'canvas', start: (chosen) => start(projectId, epic.epic, false, chosen) })}

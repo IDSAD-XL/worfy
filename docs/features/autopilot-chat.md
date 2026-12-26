@@ -55,7 +55,8 @@ user in the same **Start Autopilot** window as the button, in its "Agent asks" v
 `Asked by Session "<first 8 characters of the Session id>" in a chat · answer within 9:59` and counts down 10 minutes;
 the last minute is in the blocked colours. For the Assistant's ask it says `Asked by the Assistant · answer within 9:59`.
 The facts, the Modes and the Run mode are as for the button, read on this
-Machine also when the window shows a Linked machine, and the
+Machine also when the window shows a Linked machine (such a window has no "change in Modes" for the ask: it can open the
+Orchestrator of the Linked machine only), and the
 person chooses the Run mode of this one run there. The focus is on **Cancel**, Esc is Cancel, ⌘↩ (Ctrl+Enter on
 Windows) is **Start Autopilot**. [Run planning](run-planning.md) gives the forecast lines. The window opens on one
 window of the Project's Machine, the Machine that runs the Session: the focused window, else one on screen, else a
