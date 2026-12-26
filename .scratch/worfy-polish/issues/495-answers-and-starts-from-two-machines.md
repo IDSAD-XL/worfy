@@ -16,7 +16,9 @@ Source: чтение main aff3e52b1, 2026-12-26: Evidence и вопросы на
 ## Готово, когда
 
 - [ ] Test-ы на пункты 1–4 красные на коде до правки, зелёные после; для пункта 2 есть test со старой записью без нового поля.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-two-machines.test.ts test/contract/asks-hub.test.ts test/unit/asks.test.ts test/unit/result-file-failed.test.tsx --repeats 9` exit 0 · mac - · a02229eb42f378c52f489f220c0e2d5b76ef801d
 - [ ] Страницы `docs/features/` и `docs/guide/` говорят то же, что код; `node scripts/check-feature-docs.mjs` exit 0.
+  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · a02229eb42f378c52f489f220c0e2d5b76ef801d
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -29,3 +31,29 @@ Source: чтение main aff3e52b1, 2026-12-26: Evidence и вопросы на
 ## Чего не делаем
 
 Очередь нажатий между машинами, повтор файла больше 8 MB, preview в Evidence matrix чужой машины.
+
+## Итог
+
+Пункты 1–4 подтвердились красными test-ами на базе aff3e52b1; по одному commit-у на пункт. Для Continue пункты 1 и 3 не
+воспроизводятся: код не тронут, доказано test-ами.
+
+1. **«Checked, include» во время старта.** Доходит до нового Run-а: метки у него нет, Ticket идёт в его следующую Wave. Так
+   же после перезапуска worfy, во время чтения journal-ов и когда запись в journal закончилась уже после старта. Старт
+   другого Epic-а этот Ticket не берёт. Continue: Run держит метки сам, ответ в это время не терялся и раньше.
+2. **Новый вопрос.** Запись в `asks.json` хранит вопрос или шаг (`asked`, необязательное); другой вопрос, шаг или
+   их отсутствие снимает «Sent». Запись без поля ведёт себя как раньше. Digest Assistant-а читает то же правило.
+   Amendment — в ADR-0119.
+3. **Отказ второго старта.** Называет Epic, который стартует, и тогда, когда до него был остановлен Run другого Epic-а
+   или идёт Resume. В `continueRun` неверного имени не бывает: туда приходит только второе продолжение того же Run-а.
+4. **Файл Result-а не пришёл.** Плитка Linked machine и снимок поверх окна говорят причину: «The other Machine is not
+   reachable», «File not found», «File over 8 MB», «File cannot be shown». Main спрашивают раз в 30 секунд, десять раз
+   подряд, и ещё десять после возвращения в окно. Clip поверх окна — так же.
+
+Что стоит знать:
+
+- Вне списка файлов: `src/renderer/project-panel/result-files.ts` (общее правило плитки и окна) и необязательный
+  `onError` у `ClipOverlay` в `src/renderer/canvas/nodes/EvidencePreview.tsx`.
+- Папки `docs/guide/` на базе нет: проверены только страницы `docs/features/`.
+- 20 mutant-ов, все красные. Скриншотов нет: Electron запускать нельзя. Новый стиль один — белый текст причины на тёмном
+  фоне поверх окна.
+- Gate fast, e2e и две настоящие машины не запускались.
