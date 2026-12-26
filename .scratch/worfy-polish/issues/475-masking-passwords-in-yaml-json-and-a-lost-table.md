@@ -20,8 +20,10 @@ Source: review 459, 2026-12-25 (находки вне diff-а, стояли и �
 
 - [x] Test на каждый пункт, красный без исправления; в пункте 1 — таблица скрываемых и нескрываемых строк, не меньше пятнадцати каждого вида, на обоих Vendor-ах.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` of masking-pairs, masking-store, masking-link, masking-engine, masking-send exit 0; against the code of main 76 red · mac - · a90be8236c4f1e6971e090a806a8f475b8689c67
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` of masking-pairs, masking-store, masking-quit, masking-engine exit 0; against the code of main 99 red, against the first version 70 · mac - · c574414b9dbc6a2582d8bbe79fd571d783d516a8
 - [x] Прежние test-ы Masking зелёные, замер скорости назван в «Итоге»; `docs/features/masking.md` говорит то же, что код.
   - evidence: test-run pass · 97 test files of Masking and its docs exit 0; `pnpm typecheck` exit 0; eslint exit 0 · mac - · a90be8236c4f1e6971e090a806a8f475b8689c67
+  - evidence: test-run pass · 126 test files of Masking, the registry and the docs exit 0; `pnpm typecheck` exit 0; eslint exit 0 · mac - · c574414b9dbc6a2582d8bbe79fd571d783d516a8
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -32,7 +34,7 @@ Source: review 459, 2026-12-25 (находки вне diff-а, стояли и �
 
 ## Итог
 
-Все три пункта подтвердились красными test-ами: пять test-файлов против кода main дают 99 красных test-ов, с исправлением все зелёные. Из них 70 красные против первой версии этого PR-а: это находки review (раздел «После review»).
+Все три пункта подтвердились красными test-ами: пять test-файлов против кода main дают 99 красных test-ов, с исправлением все зелёные. Против первой версии этого PR-а красных 70: это находки review (раздел «После review»).
 
 - **YAML и JSON.** Значение с цифрой под именем секрета больше не считается кодом из-за точки или скобки: `password: Tr0u.Kq9`, `"password": "Tr0u.Kq9"`, `{password: 'ab(c1)'}`, JSON в строке JSON, объект TypeScript, docker-compose, workflow GitHub. Значение без кавычек на отдельной строке читается до пробела или конца строки, со знаками внутри (`q7W)bZ4s`), как в `.env`.
 - **Таблица строк** лежит в `test/masking-pairs.ts`: 40 скрываемых форм (27 с паролями с точкой, 13 с паролями со знаками) и 50 нескрываемых. Она проверяет engine и то, что уходит driver-у Claude Code и Codex. Из 173 сочетаний формы и пароля не открыто ни одно; нескрываемые строки не меняются.
