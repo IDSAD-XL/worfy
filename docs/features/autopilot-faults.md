@@ -383,7 +383,8 @@ after the turn (`wave-unfinished`), and the next ready Wave being the same set o
 Before a continuation or a set-aside goes, the run reads whether main is red: the marker that `land` keeps in the gate's state
 folder (`main-red-<key>.json`) while the main branch's CI is red. With the marker there, the whole run stops with `main-red`,
 and nothing is continued or set aside: the stuck Ticket would only meet the same red main. The Tickets left claimed that were
-due for a continuation are named in `run-stopped`, and the next run takes them along. A marker that cannot be read counts
+due for a continuation are named in `run-stopped`, and the next run takes them along. A Stop or a Force stop pressed
+while the run reads the marker ends it with its own reason, not with `main-red`. A marker that cannot be read counts
 as no marker.
 
 `background-stalled` names no Ticket and stays a stop. So does `turn-hung`: the Orchestrator's turn went quiet, and a

@@ -3512,6 +3512,15 @@ export class Autopilot {
     }
   }
 
+  /** Main is red: the run stops with `main-red`, or as the person asked with a Stop or a Force stop clicked while main was read. */
+  private async stoppedOnRedMain(run: Run): Promise<boolean> {
+    if (!(await this.mainIsRed(run))) return false
+    if (run.stopRequested) await this.feed(run, { type: 'stop', reason: 'user-stop' })
+    // The step of a Force stop or of the app's quit waits behind this one and ends the run with its own reason.
+    else if (!run.rushed) await this.feed(run, { type: 'main-red' })
+    return true
+  }
+
   /** The Project's mode for the set-aside message; Full without the dep or when its read throws. */
   private async projectMode(run: Run): Promise<ProjectMode> {
     const read = this.deps.projectMode
@@ -3535,10 +3544,7 @@ export class Autopilot {
     // Before main is read: a red one stops the run with these Tickets still claimed and nobody at work on them, and its
     // run-stopped names them for the next run (cutOffWave; worfy-polish ticket 484).
     run.continuation = { tickets: nums, attempt: Math.max(...effect.tickets.map((each) => each.attempt)), of: effect.of, cause: effect.cause }
-    if (await this.mainIsRed(run)) {
-      await this.feed(run, { type: 'main-red' })
-      return
-    }
+    if (await this.stoppedOnRedMain(run)) return
     for (const each of effect.tickets) await this.write(run, { kind: 'ticket-continued', ticket: ticketNumber(each.num), attempt: each.attempt, of: effect.of, cause: effect.cause })
     run.resume = [...new Set([...run.resume, ...nums])]
     await this.sendWave(run)
@@ -3552,10 +3558,7 @@ export class Autopilot {
    * the run as the Session's failure does.
    */
   private async setAside(run: Run, effect: Extract<CycleEffect, { kind: 'set-aside' }>): Promise<void> {
-    if (await this.mainIsRed(run)) {
-      await this.feed(run, { type: 'main-red' })
-      return
-    }
+    if (await this.stoppedOnRedMain(run)) return
     for (const num of effect.tickets) await this.write(run, { kind: 'ticket-set-aside', ticket: ticketNumber(num), cause: effect.cause, attempts: effect.attempts })
     const tool = this.deps.ticketTool?.()
     // The worktree branch each Ticket's claim was read from, so the message names where the block goes (worfy-polish 138).

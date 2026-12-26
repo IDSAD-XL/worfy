@@ -665,6 +665,11 @@ export function faultRun(options: FaultRunOptions = {}) {
   const onWorkflowRead = (listener: () => void): void => {
     workflowRead = listener
   }
+  /** Called as each read of land's main-red marker by the run begins (onMainRead). */
+  let mainRead: () => void = () => undefined
+  const onMainRead = (listener: () => void): void => {
+    mainRead = listener
+  }
   const deps: AutopilotDeps = {
     paused: () => paused,
     projectRoot: () => repo,
@@ -708,7 +713,10 @@ export function faultRun(options: FaultRunOptions = {}) {
     onChange: (state) => states.push(state),
     settleMs: options.settleMs ?? 60_000,
     ...(options.settleOnClock === true ? { settleClock: clock } : {}),
-    mainRed: (root) => readMainRed(gateDir, root),
+    mainRed: (root) => {
+      mainRead()
+      return readMainRed(gateDir, root)
+    },
     ticketTool: () => 'ticket',
     projectMode: () => Promise.resolve(options.silent === true ? 'silent' : 'full'),
     limits: {
@@ -878,6 +886,8 @@ export function faultRun(options: FaultRunOptions = {}) {
     failWorkflow,
     /** Calls the listener as each later read of the workflow by the run begins. */
     onWorkflowRead,
+    /** Calls the listener as each later read of the main-red marker by the run begins. */
+    onMainRead,
     /** Puts land's main-red marker in place now, in the middle of the run (`mainRed`: from its start). */
     redMain,
     watchers,

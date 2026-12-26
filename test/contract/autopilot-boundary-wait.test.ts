@@ -411,6 +411,28 @@ describe('a continuation that waits before its Wave (worfy-polish ticket 444)', 
     expect(ofKind(h.journal(1), 'ticket-continued')).toEqual([])
   })
 
+  // A Force stop names every Ticket of the Wave it ended, as anywhere; the next run takes those still in work.
+  it.each([
+    ['user-stop', ['01'], [1]],
+    ['user-force-stop', ['01', '02'], [1, 2]],
+  ] as const)('%s clicked while the run reads that main is red: the run ends as the person asked, and the next one takes its Ticket (worfy-polish 493)', async (reason, tickets, resumable) => {
+    const h = run({ marks: 'claimed' })
+    await wave1(h, {})
+    h.setMarks('none')
+    h.setStatus(2, DONE)
+    await h.untilRun(1, () => statusLines(h.journal(1), '02').length === 2, 'done of 02 in the journal')
+    h.redMain()
+    let stopped: Promise<unknown> | undefined
+    h.onMainRead(() => (stopped ??= reason === 'user-stop' ? h.autopilot.stop(PROJECT) : h.autopilot.forceStop(PROJECT)))
+    h.releases.release(WAVE_1_TURN)
+    await h.stopped(1)
+    await stopped
+    expect(end(h)).toMatchObject({ reason, tickets })
+    expect(h.state().resumable).toEqual(resumable)
+    expect(ofKind(h.journal(1), 'ticket-continued')).toEqual([])
+    expect(waves(h)).toHaveLength(1)
+  })
+
   it('a red main when a Wave came back the same: its Tickets are open, so the run names none', async () => {
     const h = run({ marks: 'none' })
     await wave1Goes(h)
