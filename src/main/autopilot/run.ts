@@ -931,7 +931,7 @@ function waveTicketCounts(run: Run): { done: number; blocked: number } {
 
 /**
  * The Tickets the last Wave left claimed whose continuation is asked and has not gone: it waits for the Start window or
- * the budget, say. Their turn is over, so nobody works on them (worfy-polish ticket 444). None for a continuation after
+ * the budget, or main is red (worfy-polish ticket 484). Their turn is over, so nobody works on them (worfy-polish ticket 444). None for a continuation after
  * `no-progress`: those are open, and any run takes them.
  */
 function waitingContinuation(run: Run): readonly number[] {
@@ -3522,20 +3522,20 @@ export class Autopilot {
 
   /**
    * The cycle continues stuck Tickets (worfy-stuck-agents ticket 05): on a red main the run stops with `main-red`
-   * and continues nothing. Otherwise each Ticket gets its `ticket-continued` line, and the next Wave goes as
+   * and continues nothing; those left claimed go to the next run. Otherwise each Ticket gets its `ticket-continued` line, and the next Wave goes as
    * "Run wave" does after a Force stop: the stuck Tickets still in work join it as resumable (runWaveState), and
    * worfy's continuation line goes with its text. Its `wave-started` carries `continuation` (the cycle's).
    */
   private async continueTickets(run: Run, effect: Extract<CycleEffect, { kind: 'continue-tickets' }>): Promise<void> {
-    // The last continuation is over: a stop before this one is journaled names none of its Tickets.
-    run.continuation = null
+    const nums = effect.tickets.map((each) => each.num)
+    // Before main is read: a red one stops the run with these Tickets still claimed and nobody at work on them, and its
+    // run-stopped names them for the next run (cutOffWave; worfy-polish ticket 484).
+    run.continuation = { tickets: nums, attempt: Math.max(...effect.tickets.map((each) => each.attempt)), of: effect.of, cause: effect.cause }
     if (await this.mainIsRed(run)) {
       await this.feed(run, { type: 'main-red' })
       return
     }
     for (const each of effect.tickets) await this.write(run, { kind: 'ticket-continued', ticket: ticketNumber(each.num), attempt: each.attempt, of: effect.of, cause: effect.cause })
-    const nums = effect.tickets.map((each) => each.num)
-    run.continuation = { tickets: nums, attempt: Math.max(...effect.tickets.map((each) => each.attempt)), of: effect.of, cause: effect.cause }
     run.resume = [...new Set([...run.resume, ...nums])]
     await this.sendWave(run)
   }

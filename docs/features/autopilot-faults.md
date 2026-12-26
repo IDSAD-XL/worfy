@@ -130,7 +130,8 @@ restart and ends before it has sent a Wave leaves the Tickets of its cut-off Wav
 included: their implementers died with the restart. Its `run-stopped` names them in `tickets`; a Ticket with unknown side
 effects stays out. The same holds for a Ticket a Wave left claimed whose continuation has not gone yet, because it waits
 for the budget or the Start window: the turn that worked on it is over, so whatever ends the run then, a graceful Stop
-included, `run-stopped` names the Ticket and the next run takes it. The start reads this list from the
+included, `run-stopped` names the Ticket and the next run takes it. So it does when main was red as the continuation came
+due, and the run stopped with `main-red`. The start reads this list from the
 journals of the Project's runs, not from memory, so it survives a restart of the app (see [the journal as the run's
 checkpoint](#the-journal-as-the-runs-checkpoint)).
 
@@ -380,7 +381,8 @@ after the turn (`wave-unfinished`), and the next ready Wave being the same set o
 
 Before a continuation or a set-aside goes, the run reads whether main is red: the marker that `land` keeps in the gate's state
 folder (`main-red-<key>.json`) while the main branch's CI is red. With the marker there, the whole run stops with `main-red`,
-and nothing is continued or set aside: the stuck Ticket would only meet the same red main. A marker that cannot be read counts
+and nothing is continued or set aside: the stuck Ticket would only meet the same red main. The Tickets left claimed that were
+due for a continuation are named in `run-stopped`, and the next run takes them along. A marker that cannot be read counts
 as no marker.
 
 `background-stalled` names no Ticket and stays a stop. So does `turn-hung`: the Orchestrator's turn went quiet, and a
@@ -401,7 +403,7 @@ and the blocked Ticket as a red `!` with its `Blocked reason` and `Waits`.
 | `waits-owner` | A run over a queue of Epics reached its last Epic, and only Tickets for the owner are left in it (`blocked` with `Waits: owner`, `blocked` with no `Waits:` line — a Ticket that waits for a release, a date or the owner's later word — no status, or blocked only by such Tickets). The line says `stopped: waits for owner`; `tickets` names them. A run of one Epic stops with `blocked-tickets` then. |
 | `no-progress` | The next ready Wave is the same set of Tickets as the one just finished, after its Tickets had 2 continuations each and the Orchestrator was asked to set them aside ([a Ticket that stays in work](#a-ticket-that-stays-in-work)). |
 | `wave-unfinished` | A Ticket of the Wave stayed in work past the 10 minutes after the turn, after its 2 continuations and the set-aside turn. The time the computer slept is no part of the 10 minutes. |
-| `main-red` | Main was red (the `land` marker) when a stuck Ticket was due for a continuation or a set-aside. The whole run stops, also in a queue of Epics. |
+| `main-red` | Main was red (the `land` marker) when a stuck Ticket was due for a continuation or a set-aside. The whole run stops, also in a queue of Epics. `tickets` names the claimed Tickets due for a continuation, which the next run takes along. |
 | `background-stalled` | Background tasks gave no event for an hour, and none of their output files changed in it. The time the computer slept is no part of the hour. |
 | `turn-hung` | The Orchestrator's own turn gave no sign of life for 30 minutes. A sign of life is any event of its agent, hidden ones such as a hook or thinking included. An open permission request the turn waits for, a hook still running, a change of the output file of a live background task or of the gate in the Session's worktree, and an e2e lock whose holder runs are no quiet either. A request of a Subagent in the background, one parked for the owner too, does not put the stop off. The 30 minutes leave out the time the computer slept, so a turn that goes on after the wake does not stop the run. Nothing is interrupted: the Session goes back to the person as after any other stop, with its turn and its background tasks still running. The quiet of a background task alone is `background-stalled`, not this. |
 | `limits-timeout` | The wait for the Limits would pass 24 hours (with Auto-continue on, only when no reset time is known), the API limited requests for 24 hours, Auto-continue was switched off during a wait for a reset more than 24 hours away, or the wait was cancelled with Cancel in the Orchestrator's chat. |

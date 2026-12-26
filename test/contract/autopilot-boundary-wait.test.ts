@@ -81,6 +81,12 @@ async function wave1(h: FaultRun, options: AutopilotStartOptions): Promise<void>
   await h.untilRun(1, () => statusLines(h.journal(1), '01').length === 1 && statusLines(h.journal(1), '02').length === 1, 'the Tickets of Wave 1')
 }
 
+/** Starts the run; Wave 1 goes, its turn held, with no Ticket claimed. */
+async function wave1Goes(h: FaultRun): Promise<void> {
+  await h.autopilot.start(PROJECT, EPIC, {})
+  await h.untilRun(1, () => waves(h).length === 1, 'Wave 1')
+}
+
 /** Wave 1 finishes both its Tickets, and Wave 2, of 03, waits for the Start window. */
 async function wave2Waits(h: FaultRun, epics?: string[]): Promise<void> {
   await wave1(h, { mode: 'start-window', ...(epics === undefined ? {} : { epics }) })
@@ -352,7 +358,30 @@ describe('a continuation that waits before its Wave (worfy-polish ticket 444)', 
     await h.autopilot.forceStop(PROJECT)
   })
 
-  it('a red main at its second continuation: that one was not asked, so the run names no Ticket', async () => {
+  it.each([false, true])('a red main stops the run before the first continuation: the next run takes its Ticket (worfy-polish ticket 484; after a restart of worfy: %s)', async (restart) => {
+    const h = run({ marks: 'claimed' })
+    await wave1(h, {})
+    h.setMarks('none')
+    h.setStatus(2, DONE)
+    await h.untilRun(1, () => statusLines(h.journal(1), '02').length === 2, 'done of 02 in the journal')
+    h.redMain()
+    h.releases.release(WAVE_1_TURN)
+    await nextRunTakes01(h, 'main-red', restart)
+    expect(ofKind(h.journal(1), 'ticket-continued')).toEqual([])
+  })
+
+  it('a red main when a Wave came back the same: its Tickets are open, so the run names none', async () => {
+    const h = run({ marks: 'none' })
+    await wave1Goes(h)
+    h.redMain()
+    h.releases.release(WAVE_1_TURN)
+    await h.stopped(1)
+    expect(end(h)).toMatchObject({ reason: 'main-red' })
+    expect(end(h)).not.toHaveProperty('tickets')
+    expect(h.state().resumable).toEqual([])
+  })
+
+  it('a red main at its second continuation: that one does not go, and the run names its Ticket', async () => {
     const h = run({ scripts: [HELD, heldUntil(LATER_TURN)], marks: 'claimed' })
     await wave1(h, {})
     h.setMarks('none')
@@ -364,9 +393,8 @@ describe('a continuation that waits before its Wave (worfy-polish ticket 444)', 
     h.releases.release(LATER_TURN)
     await h.stopped(1)
     expect(ofKind(h.journal(1), 'ticket-continued')).toHaveLength(1)
-    expect(end(h)).toMatchObject({ reason: 'main-red' })
-    expect(end(h)).not.toHaveProperty('tickets')
-    expect(h.state().resumable).toEqual([])
+    expect(end(h)).toMatchObject({ reason: 'main-red', tickets: ['01'] })
+    expect(h.state().resumable).toEqual([1])
   })
 
   it('a wait with no continuation leaves none: Force stop before Wave 2 names no Ticket', async () => {
