@@ -330,7 +330,8 @@ does not hold you: Stop and Take over work, and closing the Session ends the rev
 Stop and Take over end the turn and the background tasks, and the agent does not go on by itself, also when a task had just
 ended. When the Session had background tasks, worfy starts its agent again with the same conversation, which can take a few
 seconds. You can go on in that Session: ask it why something is a bug, and your next message reaches the agent. Messages
-that were in its queue wait for **Send queued**. The Session can change nothing in the review any more.
+that were in its queue wait for **Send queued**. Stopped before its agent has started, the Session shows the turn as
+interrupted, as after an Interrupt. The Session can change nothing in the review any more.
 When worfy quit, updated or crashed while the agent wrote, nobody writes that review any more: the next time Review mode
 reads the draft, the bar says "Agent stopped", the comments the agent wrote stay, and **Finish review** works. If you
 continue that Session later, it can add nothing to the review (worfy tells it the review was stopped): click **Ask the

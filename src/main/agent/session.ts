@@ -803,13 +803,20 @@ export class Session {
 
   /**
    * Interrupt while the process is still being started (worfy-polish ticket 443): the message has reached none, so it goes
-   * back to the queue, held, as stopWork() puts it. The `result` is worfy's own, no agent has one to give: who follows the
-   * turn (the chat, an Autopilot run) hears its end as of any interrupted turn. It tells no cost (0).
+   * back to the queue, held, as stopWork() puts it.
    */
   private interruptStart(): void {
     this.takeBackWaiting()
     this.queue.pause(true)
     this.permissions.cancelAll()
+    this.endBeforeAgent()
+  }
+
+  /**
+   * Ends a turn whose message has reached no process, which is still being started. The `result` is worfy's own, no agent has
+   * one to give: who follows the turn (the chat, an Autopilot run) hears its end as of any interrupted turn. It tells no cost (0).
+   */
+  private endBeforeAgent(): void {
     this.emit({
       type: 'result',
       subtype: 'interrupted',
@@ -886,8 +893,8 @@ export class Session {
     this.permissions.cancelAll()
     const run = this.run
     if (!run?.handle) {
-      // No turn runs: the process is still being started, and what waited for it is back in the queue.
-      if (inTurn(this.stateValue)) this.setState('starting')
+      // The process is still being started, and what waited for it is back in the queue.
+      if (inTurn(this.stateValue)) this.endBeforeAgent()
       return
     }
     if (inTurn(this.stateValue)) {
