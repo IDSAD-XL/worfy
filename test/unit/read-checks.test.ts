@@ -86,6 +86,26 @@ describe('readChecks and Health check (worfy-auth-check ticket 07)', () => {
     expect(calls).toEqual(['fail github-access worfy-1 PR badges: gh: Bad credentials (HTTP 401)', 'ok github-access worfy-1'])
   })
 
+  it('the row stays red while GitHub refuses one of the repositories of the Project, whatever the others answer (worfy-polish 490)', async () => {
+    const SAML = 'GraphQL: Resource protected by organization SAML enforcement. (repository)'
+    const { calls, health } = recorder(null)
+    const refused = new Set([`${ROOT}/web`])
+    const checks: ChecksService = {
+      ...service().service,
+      health,
+      prs: { read: (root: string) => Promise.resolve({ pulls: [], gh: { available: !refused.has(root), error: refused.has(root) ? SAML : null, intervalMs: 60_000 } }) } as unknown as PrTracker,
+    }
+    const readBoth = async (): Promise<void> => {
+      for (const name of ['web', 'api']) await readChecks(checks, `${ROOT}/${name}`, [], () => false, ROOT)
+    }
+    await readBoth()
+    await readBoth()
+    expect(calls).toEqual([`fail github-access worfy-1 PR badges: ${SAML}`])
+    refused.clear()
+    await readBoth()
+    expect(calls).toEqual([`fail github-access worfy-1 PR badges: ${SAML}`, 'ok github-access worfy-1'])
+  })
+
   it('gh failing for another reason is no sign-in: no mark, nothing reported', async () => {
     const { calls, health } = recorder(null)
     const snapshot = await readChecks({ ...withGh(() => ({ available: false, error: 'error connecting to api.github.com' })), health }, ROOT, [])

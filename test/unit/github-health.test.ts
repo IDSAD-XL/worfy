@@ -1,8 +1,12 @@
 // What the GitHub features tell Health check (worfy-auth-check ticket 07, src/main/github/github-health.ts): which of
 // gh's reasons are a refused sign-in, the Project of a folder, one report per failure and an ok only after one.
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, sep } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { accessDetail, githubHealth, isConnectionFailure, isSignInFailure, projectOfFolder } from '../../src/main/github/github-health'
 import type { FirstRunReport } from '../../src/shared/ipc/first-run'
+import { removeTestTree } from '../remove'
 
 describe('isSignInFailure', () => {
   it.each([
@@ -131,6 +135,94 @@ describe('githubHealth', () => {
     health.failed('/elsewhere', 'gh: Bad credentials (HTTP 401)')
     expect(calls).toHaveLength(1)
     expect(calls[0]?.[3]).toContain('names no GitHub account')
+  })
+
+  // worfy-polish 490: a Project over several repositories.
+  describe('by the folder of the repository', () => {
+    const REFUSED = 'gh: Bad credentials (HTTP 401)'
+
+    function several(folders?: () => Promise<readonly string[] | null>) {
+      const calls: string[] = []
+      const health = githubHealth({
+        feature: 'PR badges',
+        reports: { reportFailure: (_id, project, reason) => void calls.push(`fail ${project?.id} ${reason}`), reportOk: (_id, project) => void calls.push(`ok ${project?.id}`), current: () => null },
+        project: (root) => ({ id: root, name: root }),
+        ...(folders === undefined ? {} : { folders }),
+      })
+      return { calls, health }
+    }
+    const settled = async (): Promise<void> => {
+      for (let turn = 0; turn < 5; turn += 1) await Promise.resolve()
+    }
+
+    it('the row is ok only when no repository is refused any more; one reason for two of them is told once', async () => {
+      const { calls, health } = several(async () => ['/p/api', '/p/web', '/p/ops'])
+      health.failed('/p', REFUSED, '/p/api')
+      health.failed('/p', REFUSED, '/p/web')
+      health.answered('/p', '/p/ops')
+      health.answered('/p', '/p/api')
+      await settled()
+      expect(calls).toEqual([`fail /p PR badges: ${REFUSED}`])
+      // Another Project has its own.
+      health.failed('/q', REFUSED, '/q/api')
+      health.answered('/q', '/q/api')
+      expect(calls.slice(1)).toEqual([`fail /q PR badges: ${REFUSED}`, 'ok /q'])
+      health.answered('/p', '/p/web')
+      expect(calls.at(-1)).toBe('ok /p')
+      expect(calls).toHaveLength(4)
+    })
+
+    it('a repository the Project no longer has holds the row no longer', async () => {
+      let folders: readonly string[] | null = null
+      const { calls, health } = several(async () => folders)
+      health.failed('/p', REFUSED, '/p/web')
+      // The layout could not be read: nothing is known to be gone.
+      health.answered('/p', '/p/api')
+      await settled()
+      expect(calls).toHaveLength(1)
+      folders = ['/p/api', '/p/web']
+      health.answered('/p', '/p/api')
+      await settled()
+      expect(calls).toHaveLength(1)
+      folders = ['/p/api']
+      health.answered('/p', '/p/api')
+      health.answered('/p', '/p/api')
+      await settled()
+      expect(calls.slice(1)).toEqual(['ok /p'])
+      // Added again, it is told again.
+      health.failed('/p', REFUSED, '/p/web')
+      expect(calls).toHaveLength(3)
+    })
+
+    it('a refusal that comes while the folders are read stays, and folders that cannot be read change nothing', async () => {
+      let answer: (folders: readonly string[]) => void = () => undefined
+      const late = several(() => new Promise((resolve) => (answer = resolve)))
+      late.health.failed('/p', REFUSED, '/p/web')
+      late.health.answered('/p', '/p/api')
+      late.health.failed('/p', 'gh: Bad credentials (HTTP 401) again', '/p/api')
+      answer(['/p/api'])
+      await settled()
+      expect(late.calls.filter((call) => call.startsWith('ok'))).toEqual([])
+      const broken = several(() => Promise.reject(new Error('no layout')))
+      broken.health.failed('/p', REFUSED, '/p/web')
+      broken.health.answered('/p', '/p/api')
+      await settled()
+      expect(broken.calls).toHaveLength(1)
+    })
+
+    it('one folder in two spellings is one', () => {
+      const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-github-health-')))
+      try {
+        mkdirSync(join(base, 'web'))
+        symlinkSync(base, join(base, 'link'), 'junction')
+        const { calls, health } = several()
+        health.failed('/p', REFUSED, join(base, 'link', 'web'))
+        health.answered('/p', `${join(base, 'web')}${sep}`)
+        expect(calls.at(-1)).toBe('ok /p')
+      } finally {
+        removeTestTree(base)
+      }
+    })
   })
 
   it('reason is the detail of the Project\'s GitHub access row while it is not ok', () => {

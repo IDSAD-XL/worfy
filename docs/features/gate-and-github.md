@@ -992,7 +992,9 @@ without any token, an organization's SAML enforcement. Send and Submit review al
 names no `github.account`, or when it could not be read, each with its own reason. The Project's row turns `fail` at once, with
 the feature's name and the first line of the reason, before any check runs, so the Health check icon turns red with no call to
 GitHub. Then the row is checked again, and its reason is what the PR inbox and the PR badge
-show. A feature tells the same failure once; its first answer after it takes the row back to `ok`. No network, a timeout,
+show. A feature tells the same failure once; its first answer after it takes the row back to `ok`. The PR badges read the
+repositories of a Project over several one by one: an answer for one of them leaves the row as it is while GitHub refuses
+another, and a repository taken out of the Project counts no longer from the next answer on. No network, a timeout,
 GitHub 5xx and its rate limit are not the sign-in's fault and change no row. There is no toast and no notification: only the
 icon and the line at the place of the failure.
 

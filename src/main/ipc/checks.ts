@@ -61,17 +61,20 @@ export async function readChecks(service: ChecksService, root: string, branches:
   const [gated, prs] = await Promise.all([service.gate.read(root, worktrees), service.prs.read(root, [...new Set([...branches, ...worktreeBranches])])])
   // A worktree in %TEMP% carries a sign on its gate badge: Storage Sense may delete its files.
   const insideTemp = service.insideTemp ?? insideUserTemp
-  return { root, worktrees: gated.map((worktree) => (insideTemp(worktree.path) ? { ...worktree, insideTemp: true as const } : worktree)), pulls: prs.pulls, gh: ghHealth(service.health ?? NO_GITHUB_HEALTH, prs.gh, projectRoot) }
+  return { root, worktrees: gated.map((worktree) => (insideTemp(worktree.path) ? { ...worktree, insideTemp: true as const } : worktree)), pulls: prs.pulls, gh: ghHealth(service.health ?? NO_GITHUB_HEALTH, prs.gh, projectRoot, root) }
 }
 
-/** gh's state as the badges show it, told to Health check: a refused sign-in names the reason of the Project's GitHub access row. */
-function ghHealth(health: GithubHealth, gh: ChecksSnapshot['gh'], projectRoot: string): ChecksSnapshot['gh'] {
+/**
+ * gh's state in the repository `folder` as the badges show it, told to Health check: a refused sign-in names the reason of
+ * the Project's GitHub access row.
+ */
+function ghHealth(health: GithubHealth, gh: ChecksSnapshot['gh'], projectRoot: string, folder: string): ChecksSnapshot['gh'] {
   if (gh.available) {
-    health.answered(projectRoot)
+    health.answered(projectRoot, folder)
     return gh
   }
   if (gh.error === null || !isSignInFailure(gh.error)) return gh
-  health.failed(projectRoot, gh.error)
+  health.failed(projectRoot, gh.error, folder)
   return { ...gh, error: health.reason(projectRoot) ?? gh.error, signInFailed: true }
 }
 
