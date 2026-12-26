@@ -157,6 +157,7 @@ function worfy(over: { vendor?: 'claude' | 'codex'; lines?: ScheduledRun[]; pull
       get: (id) => {
         throw new Error(`no live Session ${id}`)
       },
+      observe: () => () => undefined,
     },
     changed: ({ number }) => void changed.push(number),
     pollMs: 20,
@@ -313,6 +314,13 @@ describe('a scheduled run writes its reviews into Review mode', () => {
       value: { problem: null, draft: { payload: { body: 'One question.', comments: [{ path: 'src/cart.ts', line: 2, body: 'Why three?' }] }, bodyBy: 'agent', state: 'draft', agent: { state: 'done' } } },
     })
     expect(await call('prReview.drafts', { projectId: PROJECT })).toMatchObject({ ok: true, value: { drafts: [{ repo: REPO, pr: 1, comments: 1, startedOn: head, state: 'draft' }] } })
+
+    // The script refuses to write into it, so nothing follows it: not even while its Session, a person's by now, works.
+    w.live.set('session-1', { state: 'busy', turnsEnded: { count: 1, failure: null }, backgroundTasks: () => [] } as unknown as AgentSession)
+    const reads = vi.spyOn(w.drafts, 'draft')
+    expect(await call('prReview.draft', { projectId: PROJECT, repo: REPO, number: 1 })).toMatchObject({ ok: true })
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(reads).toHaveBeenCalledTimes(1)
 
     // One query of GitHub, and it is a query.
     expect(RUN_PULL_QUERY).toMatch(/^query\(/)

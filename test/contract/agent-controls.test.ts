@@ -851,6 +851,8 @@ describe('Session.stopWork: a person goes on in the stopped Session', () => {
     expect(Date.now() - started).toBeLessThan(5000)
     await vi.waitFor(() => expect(session.state).toBe('idle'))
     expect(starts()).toBe(2)
+    // No result tells of that turn: an Agent review would take it for finished (worfy-polish ticket 496).
+    expect(session.turnsEnded).toEqual({ count: 1, failure: 'The turn was interrupted' })
     expect(session.sdkId).toBe(conversation)
     session.send('why is this a bug?')
     await vi.waitFor(() => expect(messages()).toEqual(['review', 'why is this a bug?']))
@@ -893,6 +895,8 @@ describe('Session.stopWork: a person goes on in the stopped Session', () => {
     releases.release('task')
     await vi.waitFor(() => expect(session.backgroundTasks()).toEqual([]))
     await session.stopWork()
+    // The process was replaced between two turns: no turn ended with it.
+    expect(session.turnsEnded).toEqual({ count: 1, failure: null })
     releases.release('notified')
     await new Promise((done) => setTimeout(done, 50))
     expect(session.state).toBe('idle')

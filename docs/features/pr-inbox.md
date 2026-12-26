@@ -293,7 +293,9 @@ stop it").
 GitHub account. When the head of the PR moved since the draft started, the dialog says "Your comments are on 3f2a9c1;
 the head is 7d0e4b2." and the button becomes **Submit on 3f2a9c1**: the comments go on the lines they were written on. A
 comment that is not on a changed line of that commit stops the whole Submit until it is removed or moved: GitHub would
-refuse the review with it. GitHub took it: a toast "Review sent to example-org/web#41 · Approve · 2 comments", the PR is
+refuse the review with it. So does a comment written since the dialog opened, by the agent or in another window: "Not
+submitted: the draft has a comment this dialog did not show — src/upload.ts:4. Close the dialog and press Finish review
+again to see it". Nothing is sent, and the comment stays in the draft; one you took out with **Remove** stops nothing. GitHub took it: a toast "Review sent to example-org/web#41 · Approve · 2 comments", the PR is
 read again (its approvals chip counts the approval), and Review mode closes, unless you opened another PR in it while the
 Submit ran: that one stays as it is; when GitHub had that review already,
 the toast says "GitHub had this review of example-org/web#41 already: it is marked submitted, nothing was posted
@@ -336,6 +338,13 @@ on their lines as it writes them. The bar at the bottom says "Agent is writing t
 by the agent) · The agent suggests: Request changes" with **Take over**: the Session stops and its comments stay. A
 person's draft has **Ask the agent to add comments** instead: a Session adds its comments and leaves the person's
 comments and summary as they are.
+When the turn of its Session failed (Limits, an error of the API, an agent that died) or you interrupted it there, the
+review is not finished: the bar says "Agent stopped" and why, for example "You've hit your limit · resets 7:10am (UTC)".
+The comments written so far stay in the draft, **Finish review** works, and **Ask the agent to add comments** starts a new
+Session for the rest; worfy does not repeat the turn by itself. Or go on in the same Session: write "continue" once the
+limit is over, or "Only look at src" after your Interrupt. The bar says "Agent is writing the review…" again, the comments
+of that turn come into the draft, and its end finishes the review. After a restart of worfy this works once Review mode was
+opened on the pull request with that Session open; before that the Session is told that the review was stopped.
 A review is still being written while the Session has a background task, such as a Subagent that checks something after the
 Session's turn ended. When the last task ends, worfy waits up to 2 minutes for the turn it starts. A task that never ends
 does not hold you: Stop and Take over work, and closing the Session ends the review.
@@ -343,7 +352,10 @@ Stop and Take over end the turn and the background tasks, and the agent does not
 ended. When the Session had background tasks, worfy starts its agent again with the same conversation, which can take a few
 seconds. You can go on in that Session: ask it why something is a bug, and your next message reaches the agent. Messages
 that were in its queue wait for **Send queued**. Stopped before its agent has started, the Session shows the turn as
-interrupted, as after an Interrupt. The Session can change nothing in the review any more.
+interrupted, as after an Interrupt. The Session can change nothing in the review any more, whatever you write to it: the
+bar stays at "Agent stopped", without a reason.
+After a finished review you may ask its Session for one more comment ("Also comment on line 3"), without Take over: the
+comment comes to its line in Review mode while the Session works, as during the review, and the bar counts it.
 When worfy quit, updated or crashed while the agent wrote, nobody writes that review any more: the next time Review mode
 reads the draft, the bar says "Agent stopped", the comments the agent wrote stay, and **Finish review** works. If you
 continue that Session later, it can add nothing to the review (worfy tells it the review was stopped): click **Ask the

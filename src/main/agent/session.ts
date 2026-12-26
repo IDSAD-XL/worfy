@@ -208,6 +208,12 @@ export const STATIC_CLAUDE_PARTS: SessionVendorParts = {
   mcp: claudeMcp,
 }
 
+/** How many turns of a Session ended, a process that died counted as one, and why the last one failed; null: it did not. */
+export interface TurnsEnded {
+  count: number
+  failure: string | null
+}
+
 /** What an action on an MCP server may need beyond the Session (worfy-mcp-live ticket 05). */
 export interface McpActionDeps {
   /** Puts the server on the Profile's list of the Session's Project (Allow); rejects with the reason it was not written. */
@@ -291,6 +297,8 @@ export const REPORT_WAIT_MS = 30_000
 export const REPORT_COMING = 'worfy: a background task of the run has just ended. Your message waits in the queue until the agent has answered its report, or 30 seconds when no report comes.'
 /** The same, when messages are held in the queue. */
 export const REPORT_COMING_PAST_HELD = `${REPORT_COMING} It goes by itself then; the messages held before it stay held.`
+/** Why a turn a person interrupted, or worfy did for them, failed (TurnsEnded): the Vendor's own words tell a person nothing. */
+const TURN_INTERRUPTED = 'The turn was interrupted'
 /** The longest refusal of the agent's own shown, in characters. */
 const REFUSAL_TEXT = 200
 
@@ -300,6 +308,7 @@ export class Session {
   private current: string
   private sdkSessionId: string | null
   private stateValue: SessionState = 'starting'
+  private turnsEndedValue: TurnsEnded = { count: 0, failure: null }
   private run: Run | null = null
   private interrupted = false
   /** See interruptId. */
@@ -479,6 +488,11 @@ export class Session {
 
   get state(): SessionState {
     return this.stateValue
+  }
+
+  /** The turns that ended so far, for who looks at the Session instead of following its events (an Agent review). */
+  get turnsEnded(): TurnsEnded {
+    return this.turnsEndedValue
   }
 
   /** The Vendor session (Claude: the SDK session) this one runs or will resume, once known. */
@@ -845,7 +859,12 @@ export class Session {
       interrupted: true,
       beforeAgent: true,
     })
+    this.turnEnds(TURN_INTERRUPTED)
     this.setState('starting')
+  }
+
+  private turnEnds(failure: string | null): void {
+    this.turnsEndedValue = { count: this.turnsEndedValue.count + 1, failure }
   }
 
   /**
@@ -1357,6 +1376,8 @@ export class Session {
       if (this.stateValue === 'idle') this.next()
       return false
     }
+    // An interrupt without an answer, or none sent (stopWork): the turn ends with its process, and no result tells of it.
+    if (inTurn(this.stateValue)) this.turnEnds(TURN_INTERRUPTED)
     this.returnUnbegun(run)
     // The old process is closed first: begin() then only waits for its exit, never kills it at the limit.
     this.run = null
@@ -1779,6 +1800,7 @@ export class Session {
     this.returnUnbegun(run)
     // What waits in the queue goes when the user asks ("Send queued"), not into a new process by itself.
     this.holdQueue()
+    this.turnEnds(error)
     this.setState('error', error)
     // The agent is gone: nobody waits for these answers any more.
     this.permissions.cancelAll()
@@ -1904,16 +1926,19 @@ export class Session {
         if (this.stateValue === 'idle' || this.stateValue === 'starting') this.turnBegins()
         return
       }
-      case 'result':
+      case 'result': {
         // A failed turn after agent.interrupt counts as interrupted even when the Vendor gives no
         // abort reason; a turn that finished normally despite the request does not.
-        this.emit({ ...event, interrupted: event.interrupted || (this.interrupted && event.isError) })
+        const interrupted = event.interrupted || (this.interrupted && event.isError)
+        this.turnEnds(interrupted ? TURN_INTERRUPTED : event.isError ? (event.error ?? 'The turn ended with an error') : null)
+        this.emit({ ...event, interrupted })
         this.interrupted = false
         // A turn that ended leaves no request of its own to answer; a Subagent in the background still waits for its answer.
         this.permissions.cancelOf((agent) => agent === null || !this.subagentsMayLive())
         this.setState('idle')
         this.next()
         return
+      }
       default:
         this.emit(event)
         if (isTaskEvent(event)) this.takeTasks(event)

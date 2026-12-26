@@ -26,7 +26,7 @@ import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NO_GITHUB_HEALTH } from '../../src/main/github/github-health'
 import { PrReviewDrafts, reviewDraftFilePath, type PrReviewDraftsOptions } from '../../src/main/github/pr-review-draft'
-import { AGENT_WRITING, NO_ACCOUNT, NOT_LISTED_YET, OWN_PULL, PrReviewSubmitter, submitLintArgs, UNCONFIRMED, type PrReviewSubmitterOptions } from '../../src/main/github/pr-review-submit'
+import { AGENT_WRITING, NO_ACCOUNT, NOT_LISTED_YET, OWN_PULL, PrReviewSubmitter, submitLintArgs, UNCONFIRMED, unseenReason, type PrReviewSubmitterOptions } from '../../src/main/github/pr-review-submit'
 import { appUrlMatcher, registerIpc, type IpcMainLike } from '../../src/main/ipc/index'
 import { prReviewHandlers } from '../../src/main/ipc/pr-review'
 import { createLinkIpc } from '../../src/main/link/ipc-adapter'
@@ -199,7 +199,7 @@ async function setup(draft: ReviewDraft, world: World = {}, over: Partial<PrRevi
 
 const POST = ['api', '--method', 'POST', `repos/${API}/pulls/${PR}/reviews`, '--input']
 const isPost = (args: readonly string[]): boolean => POST.every((word, at) => args[at] === word) && args.length === 6
-const shown = (input: { event: ReviewEvent; body: string; comments: ReviewComment[]; commit?: string; head?: string }) => ({ commit: START, head: START, ...input })
+const shown = (input: { event: ReviewEvent; body: string; comments: ReviewComment[]; removed?: ReviewComment[]; commit?: string; head?: string }) => ({ commit: START, head: START, ...input })
 
 function ok<T>(result: IpcResult<T>): T {
   if (!result.ok) throw new Error(`refused: ${result.error}`)
@@ -470,7 +470,7 @@ describe('Submit review', () => {
     const comments = [on(2, 'One.'), on(3, 'Two.'), on(4, 'Three.')]
     const draft = draftOf(comments.map((comment, at) => ({ comment, by: at === 1 ? 'agent' : 'person' })))
     const s = await setup(draft, { reviews: { status: 422, message: 'Validation Failed' } })
-    const refused = await s.submitter.submit(s.root, API, PR, shown({ event: 'COMMENT', body: '', comments: [comments[0]!, comments[2]!] }))
+    const refused = await s.submitter.submit(s.root, API, PR, shown({ event: 'COMMENT', body: '', comments: [comments[0]!, comments[2]!], removed: [comments[1]!] }))
     expect(refused.outcome).toBe('failed')
     const after = s.onDisk()
     expect(after.state).toBe('draft')
@@ -489,7 +489,7 @@ describe('Submit review', () => {
         writeFileSync(file, text)
       },
     })
-    const send = () => s.submitter.submit(s.root, API, PR, shown({ event: 'APPROVE', body: 'Body.', comments: [comments[0]!] }))
+    const send = () => s.submitter.submit(s.root, API, PR, shown({ event: 'APPROVE', body: 'Body.', comments: [comments[0]!], removed: comments.slice(1) }))
     const refused = await send()
     expect(refused).toMatchObject({ outcome: 'refused', reason: 'Not submitted: the draft could not be marked before the POST: The review draft could not be written: ENOSPC: no space left on device' })
     expect(s.writes()).toEqual([])
@@ -562,7 +562,7 @@ describe('Submit review', () => {
       { suggestedEvent: 'REQUEST_CHANGES', agent: { sessionId: 's-1', state: 'done' }, bodyBy: 'agent', payload: { body: 'The agent summary.', comments: [mine, kept, removed] } },
     )
     const s = await setup(draft)
-    const answer = await s.submitter.submit(s.root, API, PR, shown({ event: 'COMMENT', body: 'The agent summary.', comments: [mine, kept] }))
+    const answer = await s.submitter.submit(s.root, API, PR, shown({ event: 'COMMENT', body: 'The agent summary.', comments: [mine, kept], removed: [removed] }))
     expect(answer.outcome, answer.reason ?? '').toBe('submitted')
     const request = s.posted()[0]!.request
     expect(request.event).toBe('COMMENT')
@@ -598,6 +598,46 @@ describe('Submit review', () => {
     const answer = await s.submitter.submit(s.root, API, PR, shown({ event: 'COMMENT', body: '', comments: [on(2, 'One, edited elsewhere.')] }))
     expect(answer.outcome).toBe('refused')
     expect(s.gh.calls()).toEqual([])
+  })
+
+  it('a comment of the draft the dialog did not show (the agent added it since) refuses Submit by its lines, and stays in the draft; one removed in the dialog does not (worfy-polish 496)', { timeout: ms(60_000) }, async () => {
+    const [first, taken, late] = [on(2, 'First.'), on(3, 'Removed.'), on(4, 'Second.')] as const
+    const draft = draftOf([first, taken, late].map((comment) => ({ comment, by: 'agent' })), { agent: { sessionId: 's-1', state: 'done' } })
+    const s = await setup(draft)
+    const submit = (over: { comments: ReviewComment[]; removed?: ReviewComment[] }) => s.call<PrReviewSubmitAnswer>('prReview.submit', { projectId: PROJECT, repo: API, number: PR, ...shown({ event: 'COMMENT', body: '', ...over }) })
+    const refused = ok(await submit({ comments: [first], removed: [taken] }))
+    expect(refused).toMatchObject({ outcome: 'refused', reason: unseenReason([late]) })
+    expect(refused.reason).toContain(`${FILE}:4`)
+    expect(s.gh.calls()).toEqual([])
+    expect(s.onDisk()).toEqual(draft)
+    // Without a word of what was removed, both are unknown to the dialog.
+    expect(ok(await submit({ comments: [first] })).reason).toBe(unseenReason([taken, late]))
+    // Opened again the dialog shows it.
+    expect(ok(await submit({ comments: [first, late], removed: [taken] })).outcome).toBe('submitted')
+    expect(s.posted().map((each) => each.request.comments)).toEqual([[first, late]])
+  })
+
+  it('two comments the same in the draft, one shown: the other is not taken for it', { timeout: ms(60_000) }, async () => {
+    const twice = on(2, 'Once.')
+    const s = await setup(draftOf([{ comment: twice, by: 'agent' }, { comment: twice, by: 'agent' }]))
+    expect((await s.submitter.submit(s.root, API, PR, shown({ event: 'COMMENT', body: '', comments: [twice] }))).reason).toBe(unseenReason([twice]))
+    expect((await s.submitter.submit(s.root, API, PR, shown({ event: 'COMMENT', body: '', comments: [twice], removed: [twice] }))).outcome).toBe('submitted')
+  })
+
+  it('a comment that lands while Submit checks the texts refuses it too, before the POST', { timeout: ms(60_000) }, async () => {
+    const comment = on(2, 'First.')
+    const late = on(4, 'Second.')
+    const s: Setup = await setup(draftOf([{ comment, by: 'agent' }]), {}, {
+      lint: async () => {
+        const draft = s.onDisk()
+        writeFileSync(s.file, JSON.stringify({ ...draft, payload: { ...draft.payload, comments: [comment, late] }, anchors: [...draft.anchors, { text: 'x', by: 'agent' }] }))
+        return { code: 0, stdout: 'clean (1 text)', stderr: '' }
+      },
+    })
+    const answer = await s.submitter.submit(s.root, API, PR, shown({ event: 'COMMENT', body: '', comments: [comment] }))
+    expect(answer).toMatchObject({ outcome: 'refused', reason: unseenReason([late]) })
+    expect(s.writes()).toEqual([])
+    expect(s.onDisk()).toMatchObject({ state: 'draft', payload: { comments: [comment, late] } })
   })
 
   it('a comment not on a changed line of the diff GitHub has, or a range across hunks: refused, no POST', { timeout: ms(60_000) }, async () => {

@@ -80,9 +80,10 @@ export const reviewDraftSchema = z
     /**
      * The Agent review of the draft: the id of its Session (the app's id) and its state. `run` — the id of the scheduled
      * run that started the draft (worfy-polish ticket 372); `touched` — the person changed that draft or stopped its
-     * agent, so no later run replaces it. An Agent review the person starts over the draft drops both.
+     * agent, so no later run replaces it. An Agent review the person starts over the draft drops both. `reason` — why an
+     * Agent review stopped by itself, one line for the bar: its last turn failed or was interrupted (worfy-polish ticket 496).
      */
-    agent: z.object({ sessionId: z.string(), state: z.enum(AGENT_REVIEW_STATES), run: z.string().optional(), touched: z.literal(true).optional() }).loose().optional(),
+    agent: z.object({ sessionId: z.string(), state: z.enum(AGENT_REVIEW_STATES), run: z.string().optional(), touched: z.literal(true).optional(), reason: z.string().optional() }).loose().optional(),
     /** The files marked Viewed: path → the blob sha it was viewed at. */
     viewed: z.record(z.string(), z.string()),
     state: z.enum(REVIEW_DRAFT_STATES),
@@ -310,9 +311,11 @@ export type PrReviewSubmitAnswer = z.infer<typeof prReviewSubmitAnswerSchema>
  * Submit review (ticket 11, ADR-0112): one POST of the review on the person's click in the Finish review dialog, with
  * exactly the texts it shows. `commit` — the commit the comments are drawn and numbered on (the draft's `anchoredOn`,
  * else `startedOn`), which the review goes on; `head` — the head of the PR the dialog showed: a head that moved since
- * is refused, with the head now. Local: the draft lives on this machine, and only its account posts.
+ * is refused, with the head now. `removed` — the comments the person removed in the dialog; absent — none. A comment of
+ * the draft that is in neither list was not shown, and the Submit is refused. Local: the draft lives on this machine, and
+ * only its account posts.
  */
-export const prReviewSubmit = invokeChannel('prReview.submit', pullInput.merge(reviewSubmittedTextsSchema).extend({ commit: shaSchema, head: shaSchema }), prReviewSubmitAnswerSchema, 'local')
+export const prReviewSubmit = invokeChannel('prReview.submit', pullInput.merge(reviewSubmittedTextsSchema).extend({ removed: z.array(reviewCommentSchema).optional(), commit: shaSchema, head: shaSchema }), prReviewSubmitAnswerSchema, 'local')
 
 /**
  * Reads the PR on GitHub now, past the inbox's wait after its last read: Review mode met a head its row does not know
