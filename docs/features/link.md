@@ -317,12 +317,13 @@ over there) or `<name> is no longer linked to this Machine` (the link was remove
 **When the answer to a message is lost.** The link can break off, or 30 seconds can pass, after a message left and before
 its answer came. worfy cannot tell then whether the Session took it. A text typed in a field stays there, under the line
 "May have been sent: check the transcript before sending again". This holds for the Session view, the field of a Session
-on the Canvas, the answers in Needs you, the comments in the Changes view, and "Ask the Session to rewrite" of a drafted
-reply to a review. In the first two the line is kept with the draft and is there again after the window loads again. It
+on the Canvas, the answers in Needs you, the comments in the Changes view, "Ask the Session to rewrite" of a drafted
+reply to a review, and Pass and Fail in [Acceptance](acceptance.md#on-a-linked-machine). In the first two the line is kept with the draft and is there again after the window loads again. It
 goes with the next send, or once none of the words of that message is left in the field. When another text was typed
 there before the answer was lost, the line starts with "Previous message:" and goes when the field is emptied or the
 window loads again. In the other places it goes when the window loads again. worfy never takes the text out by itself:
-the transcript does not name the send a prompt came from, so an equal prompt there may be another one. The line also
+the transcript does not name the send a prompt came from, so an equal prompt there may be another one. Acceptance alone
+does: there the Sent mark of the item says that the decision has gone. The line also
 shows for a message sent while the Machine was already known to be unreachable, which did not go. A refusal of the
 Session reads as its own reason.
 

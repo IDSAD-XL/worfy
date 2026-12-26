@@ -126,8 +126,10 @@ update this Machine.
 
 When the link loses the answer to a decision (none in 30 seconds, or the connection closed), the decision may still go to
 the Orchestrator there. The row then says "May have been sent: check the transcript before sending again", as Needs you
-does, and the words stay in the field. Pass and Fail stay active: when the first decision has gone, the Machine refuses
-the second one (below, "Sent"), and the row reads Sent as soon as its mark comes.
+does, and the words stay in the field. Both last until the window loads again, as it does by itself when the connection
+was lost for longer than a short drop ([Link](link.md)). Pass and Fail stay active: when the first decision has gone, the
+Machine refuses the second one (below, "Sent"), and the row reads Sent as soon as its mark comes. The words that went
+with the decision then leave the field; words changed since stay, and so do those of a decision with the other verdict.
 
 An item whose `needs:` line names another platform than this Machine's shows the build of the Linked machine of that
 platform: `PC build: <build> (<name>)` on a Mac while the PC is connected (`Mac build: …` and `Linux machine build: …`
