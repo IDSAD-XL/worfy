@@ -1357,6 +1357,15 @@ describe('a paused Project (worfy-polish ticket 183)', () => {
     }
   }
 
+  it('a person interrupted a turn with only the word of an Update queued, and the restart drops that word: the queue that waited, which nobody interrupted, says nothing of one (worfy-polish ticket 481)', async () => {
+    const word = 'Update 0.8.0 is ready'
+    writeRecords([{ ...ORCH, state: 'idle', queue: { items: [item(word)], held: true, interrupted: true } }, WAITING])
+    const { state, deps } = pause()
+    const wave: ContinuityDeps['wave'] = { restart: () => Promise.resolve(null), over: () => (text) => text === word, continued: () => [], note: () => undefined, brief: () => Promise.resolve(null) }
+    await continuity(app('interrupt'), { ...deps, wave }).run()
+    expect(state.kept.at(-1)?.queue).toEqual({ items: [item('next')], held: true })
+  })
+
   const CUT_OFF = 'an Autopilot run a restart cut off waits for Resume or Discard'
   const TOOK = 'an Autopilot run took the Orchestrator over; what the restart cut off is not continued'
   const RESTARTED = expect.stringMatching(/^worfy restarted at/u)

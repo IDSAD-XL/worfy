@@ -420,7 +420,7 @@ export class LiveSessions {
         ...sessionAccountFields(account),
         vendorSessionId: sessionId,
         state: 'idle',
-        queue: { items: persons.map((item) => recorded(messageText(item.text, item.attachments))), held: true, ...interruptIn([{ interrupted }]) },
+        queue: { items: persons.map((item) => recorded(messageText(item.text, item.attachments))), held: true, ...interruptIn([{ items: persons, interrupted }]) },
         runId: null,
         lastEventAt: this.now(),
         continuedAt: [],
