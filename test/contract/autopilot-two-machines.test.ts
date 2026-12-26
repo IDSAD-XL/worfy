@@ -79,6 +79,14 @@ function slowOrchestrator(h: FaultRun): Held {
   return { asked: () => asked, open: () => open() }
 }
 
+/** Another Epic of the Project, with its Ticket 01 claimed and 02 open. */
+function addEpic(h: FaultRun, epic: string): void {
+  const folder = join(h.repo, '.scratch', epic)
+  mkdirSync(join(folder, 'issues'), { recursive: true })
+  writeFileSync(join(folder, 'spec.md'), `# ${epic}\n`)
+  for (const num of ['01', '02']) writeFileSync(join(folder, 'issues', `${num}-bill.md`), `# ${num} — Bill\n\nType: task\nStatus: ${num === '01' ? 'claimed' : 'open'}\nBlocked by: —\n`)
+}
+
 const wavesStarted = (h: FaultRun, n: number): JournalEvent[] => h.journal(n).filter((event) => event.kind === 'wave-started')
 
 describe('«Checked, include» while a start of another machine is under way (worfy-polish ticket 495)', () => {
@@ -161,15 +169,35 @@ describe('«Checked, include» while a start of another machine is under way (wo
 
   it('a start of another Epic takes no Ticket of this one', async () => {
     const h = await stoppedWithMark()
-    mkdirSync(join(h.repo, '.scratch', 'billing', 'issues'), { recursive: true })
-    writeFileSync(join(h.repo, '.scratch', 'billing', 'spec.md'), '# billing\n')
-    for (const num of ['01', '02']) writeFileSync(join(h.repo, '.scratch', 'billing', 'issues', `${num}-bill.md`), `# ${num} — Bill\n\nType: task\nStatus: ${num === '01' ? 'claimed' : 'open'}\nBlocked by: —\n`)
+    addEpic(h, 'billing')
     const slow = slowOrchestrator(h)
     const starting = h.autopilot.start(PROJECT, 'billing')
     await until(slow.asked, 'the Orchestrator to be asked for')
     expect((await h.autopilot.includeChecked(PROJECT, EPIC, 1)).unknownSideEffects).toBeUndefined()
     slow.open()
     await starting
+    await until(() => wavesStarted(h, 2).length === 1, 'the Wave of the new Run')
+    expect(wavesStarted(h, 2)).toMatchObject([{ epic: 'billing', tickets: ['02'] }])
+    await h.autopilot.forceStop(PROJECT)
+  })
+
+  it('the Run before left a Ticket 01 of two Epics of its queue: the start of the second one keeps the mark of its own', async () => {
+    const h = await stoppedWithMark()
+    addEpic(h, 'billing')
+    // The same Run as it would have gone on to billing, and was discarded there with a push of its Ticket 01 without a result.
+    const journal = await depsOf(h.autopilot).reopenJournal!(h.state().run!)
+    await journal.append({ kind: 'epic-started', index: 2, of: 2 }, 'billing')
+    await journal.append({ kind: 'unknown-side-effects', ticket: '01', actions: ['git push origin billing/01'] }, 'billing')
+    await journal.append({ kind: 'run-stopped', reason: 'discarded', tickets: ['01'] }, 'billing')
+    const own = { epic: 'billing', ticket: 1, actions: ['git push origin billing/01'] }
+    h.restartApp()
+    expect(await h.autopilot.continueCutOff(PROJECT)).toMatchObject({ epic: 'billing', unknownSideEffects: [MARK, own] })
+    const slow = slowOrchestrator(h)
+    const starting = h.autopilot.start(PROJECT, 'billing')
+    await until(slow.asked, 'the Orchestrator to be asked for')
+    expect((await h.autopilot.includeChecked(PROJECT, EPIC, 1)).unknownSideEffects).toEqual([own])
+    slow.open()
+    expect((await starting).unknownSideEffects).toEqual([own])
     await until(() => wavesStarted(h, 2).length === 1, 'the Wave of the new Run')
     expect(wavesStarted(h, 2)).toMatchObject([{ epic: 'billing', tickets: ['02'] }])
     await h.autopilot.forceStop(PROJECT)

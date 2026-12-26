@@ -117,17 +117,26 @@ describe('a tile of a Linked machine whose file did not come', () => {
     expect(asked).toHaveLength(1)
   })
 
-  it('a file that comes and does not draw is loaded a second time only, also once the window is in front again', async () => {
+  it('a file that comes and does not draw is loaded once more only, and once more after the window is in front again', async () => {
     status = 'ok'
     show(SHOT)
     await fail(picture()!)
     await wait(HALF_MINUTE)
     expect(picture()).not.toBeNull()
     await fail(picture()!)
-    fireEvent.focus(window)
     await wait(5 * HALF_MINUTE)
     expect(screen.getByTestId('result-elsewhere').textContent).toBe('File cannot be shown')
     expect(asked).toHaveLength(3)
+
+    // Two short losses of the link look the same: the file is there, and draws the next time.
+    fireEvent.focus(window)
+    await wait(HALF_MINUTE)
+    expect(screen.queryByTestId('result-elsewhere')).toBeNull()
+    expect(asked).toHaveLength(4)
+    await fail(picture()!)
+    await wait(5 * HALF_MINUTE)
+    expect(screen.getByTestId('result-elsewhere').textContent).toBe('File cannot be shown')
+    expect(asked).toHaveLength(5)
   })
 
   it('the dark shot that did not load is the one asked about', async () => {
@@ -171,5 +180,40 @@ describe('over the window', () => {
     expect(screen.getByTestId('result-overlay-failed').textContent).toContain('File not found')
     fireEvent.click(screen.getByTestId('image-overlay-close'))
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('a click on the screenshot closes it, a click on the clip is the player’s', () => {
+    show(CLIP)
+    fireEvent.click(screen.getByTestId('result-tile'))
+    fireEvent.click(screen.getByTestId('clip-overlay-video'))
+    expect(screen.queryByRole('dialog')).not.toBeNull()
+    cleanup()
+    show(SHOT)
+    fireEvent.click(screen.getByTestId('result-tile'))
+    fireEvent.click(screen.getByTestId('image-overlay-image'))
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it.each([
+    ['a screenshot that failed', SHOT, 'image-overlay-image', false],
+    ['a clip that failed', CLIP, 'clip-overlay-video', false],
+    ['a screenshot that failed and came back', SHOT, 'image-overlay-image', true],
+    ['a clip that failed and came back', CLIP, 'clip-overlay-video', true],
+  ] as const)('%s: Esc gives the focus back to the tile', async (_name, result, testId, cameBack) => {
+    show(result)
+    const tile = screen.getByTestId('result-tile')
+    tile.focus()
+    expect(document.activeElement).toBe(tile)
+    fireEvent.click(tile)
+    await fail(screen.getByTestId(testId))
+    if (cameBack) {
+      status = 'ok'
+      await wait(HALF_MINUTE)
+      expect(screen.queryByTestId(testId)).not.toBeNull()
+    }
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+    await wait(0)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(tile)
   })
 })

@@ -2937,7 +2937,9 @@ export class Autopilot {
   /**
    * The same answer for the run that took the mark over from the last one meanwhile (worfy-polish ticket 495): one that
    * starts from another machine, whose Orchestrator is still opening, or that went on while the journal was written. Its
-   * journal needs no line: it is read after that of the Run before, which has it.
+   * journal gets no line: it is read after that of the Run before, which has it. That holds until its first Wave. When the
+   * line is written after that Wave and the run is stopped, by a Force stop say, before it takes the Ticket in a next one,
+   * a start that reads the journals neither takes the Ticket along nor shows its mark.
    */
   private includeInNext(projectId: string, epic: string, ticket: number): void {
     const next = this.starting.get(projectId)?.run ?? this.runs.get(projectId)

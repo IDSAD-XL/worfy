@@ -61,7 +61,7 @@ A Machine whose worfy sends no such files yet shows "Preview on the other Machin
 does not come says why in its place, on the tile and over the window: "The other Machine is not reachable", "File not
 found", "File over 8 MB" or "File cannot be shown". worfy asks for it again every 30 seconds, ten times in a row and ten
 more each time you come back to the window, and shows it once it is there. A file over 8 MB is not asked for again. One the
-window cannot draw is loaded a second time only. A screenshot or a clip of this Machine that does not load over the window
+window cannot draw is loaded once more, and once more each time you come back to the window. A screenshot or a clip of this Machine that does not load over the window
 says why and comes back the same way; its tile stays drawn, with the title. The link itself is on [Link](link.md).
 
 ### How it works

@@ -31,7 +31,7 @@ const FAILURE: Readonly<Record<ImageStatus, string>> = {
 
 /** How long after an answer main is asked for the file again: as long as it waits for an answer over the link. */
 export const FILE_RETRY_MS = 30_000
-/** How often in a row; the window coming back to the front starts the count anew. */
+/** How often in a row; the window coming back to the front starts anew. */
 export const FILE_RETRIES = 10
 
 /** Whether a file of a Result shows, and why not. */
@@ -46,24 +46,28 @@ export interface ResultFileState {
 
 /**
  * Follows one file of a Result. One that did not load is asked of main again every FILE_RETRY_MS, FILE_RETRIES times, and
- * loads once more when main has it. Not one over the limit; and one main serves that does not draw loads a second time
- * only: the file would come whole over the link each time. `again` false: it stays as it failed, and main is not asked.
+ * loads once more when main has it. Not one over the limit; and one main serves that does not draw loads once more only:
+ * the file would come whole over the link each time. The window coming back to the front starts both anew: a link lost
+ * twice for a moment looks like a file that does not draw. `again` false: it stays as it failed, and main is not asked.
  */
 export function useResultFile(again: boolean): ResultFileState {
   const [failure, setFailure] = useState<{ src: string; status: ImageStatus | null } | null>(null)
   const [asked, setAsked] = useState(0)
-  /** Main had the file after a failure, so it was loaded again. */
+  /** Main had the file after a failure, so it was loaded again; until the window comes back to the front. */
   const [reloaded, setReloaded] = useState(false)
   const status = failure?.status ?? null
-  const mayCome = again && (status === 'missing' || status === 'unreachable' || (status === 'ok' && !reloaded))
-  useAskAgain(mayCome && asked < FILE_RETRIES ? failure!.src : null, FILE_RETRY_MS, (answer) => {
+  const mayCome = again && (status === 'missing' || status === 'unreachable' || status === 'ok')
+  useAskAgain(mayCome && asked < FILE_RETRIES && !(status === 'ok' && reloaded) ? failure!.src : null, FILE_RETRY_MS, (answer) => {
     setAsked((count) => count + 1)
     if (answer === 'ok') setReloaded(true)
     setFailure((current) => (answer === 'ok' || current === null ? null : { ...current, status: answer }))
   })
   useEffect(() => {
     if (!mayCome) return
-    const anew = (): void => setAsked(0)
+    const anew = (): void => {
+      setAsked(0)
+      setReloaded(false)
+    }
     window.addEventListener('focus', anew)
     return () => window.removeEventListener('focus', anew)
   }, [mayCome])
