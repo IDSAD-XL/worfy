@@ -782,6 +782,59 @@ describe('an Edit or a Move open while another comment is deleted or moved (worf
       expect((await shownToasts()).map((toast) => toast.text)).toEqual([`The comment on ${RETRY}:2 was deleted or changed elsewhere. Your text was not saved.`])
     })
 
+    describe('the comment a Move waits with (worfy-polish 493)', () => {
+      const LOST = `The comment on ${RETRY}:40 was deleted or changed elsewhere.`
+      const moving = async () => {
+        preload({ draft: withComments([{ comment: on(40, 'Off.'), by: 'agent' }, { comment: on(41, 'Off too.'), by: 'agent' }]) })
+        await mountReview()
+        await screen.findByTestId('pr-review-not-on-line')
+      }
+
+      it.each([
+        ['deleted', [on(41, 'Off too.')]],
+        ['changed', [on(40, 'Off, by another window.'), on(41, 'Off too.')]],
+      ])('%s there: the Move ends with the toast of a closed Edit, and the next «+» writes a new comment', async (_how, comments) => {
+        await moving()
+        press(box('Off.'), 'move')
+        await elsewhere(comments)
+        expect(screen.queryByTestId('pr-review-moving')).toBeNull()
+        expect((await shownToasts()).map((toast) => [toast.kind, toast.text])).toEqual([['info', LOST]])
+        fireEvent.click(within(line(3)).getByTestId('changes-line-plus'))
+        expect(await screen.findByTestId('changes-comment-popover')).toBeTruthy()
+        expect(calls('prReview.saveComment')).toEqual([])
+      })
+
+      it('another comment deleted there: the Move goes on', async () => {
+        await moving()
+        press(box('Off.'), 'move')
+        await elsewhere([on(40, 'Off.')])
+        expect(screen.getByTestId('pr-review-moving').textContent).toContain(`${RETRY}:40`)
+        expect(await shownToasts()).toEqual([])
+      })
+
+      it('its Edit open too, with text typed: one toast, with the text', async () => {
+        await moving()
+        await editing(box('Off.'), 'Off, new.')
+        press(box('Off.'), 'move')
+        await elsewhere([on(41, 'Off too.')])
+        expect(screen.queryByTestId('changes-comment-popover')).toBeNull()
+        expect(screen.queryByTestId('pr-review-moving')).toBeNull()
+        expect((await shownToasts()).map((toast) => toast.text)).toEqual([`${LOST} Your text was not saved.`])
+      })
+
+      it('its text saved here meanwhile: the Move takes the comment as saved', async () => {
+        await moving()
+        await editing(box('Off.'), 'Off, new.')
+        press(box('Off.'), 'move')
+        saveKey()
+        await waitFor(() => expect(screen.queryByTestId('changes-comment-popover')).toBeNull())
+        await settle()
+        expect(await shownToasts()).toEqual([])
+        fireEvent.click(within(line(3)).getByTestId('changes-line-plus'))
+        await waitFor(() => expect(main.draft!.payload.comments).toEqual([on(3, 'Off, new.'), on(41, 'Off too.')]))
+      })
+    })
+
     it('its own Move is not another window\'s, also when the draft is read before the answer', async () => {
       preload({ draft: withComments([{ comment: on(40, 'Off.'), by: 'agent' }]) })
       await mountReview()
