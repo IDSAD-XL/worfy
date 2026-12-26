@@ -62,13 +62,14 @@ export interface StartRequest {
   agent?: { id: string; session: string; assistant: boolean; deadline: number }
   /**
    * Starts the run in `mode` over `epics`: the Epics the person left ticked in the window, in its order
-   * (`epics` of the request when the window shows no queue). Resolves to main's reason when the start was
-   * refused, undefined when it went (or waits for the Orchestrator); RunsElsewhere when an Epic runs elsewhere
-   * and the request has startAnyway.
+   * (`epics` of the request when the window shows no queue). `mode` undefined: the person chose none and the
+   * default of the Linked machine is not known here, so that Machine decides (worfy-polish ticket 491).
+   * Resolves to main's reason when the start was refused, undefined when it went (or waits for the
+   * Orchestrator); RunsElsewhere when an Epic runs elsewhere and the request has startAnyway.
    */
-  start(mode: RunMode, epics: readonly string[]): Promise<string | RunsElsewhere | undefined>
+  start(mode: RunMode | undefined, epics: readonly string[]): Promise<string | RunsElsewhere | undefined>
   /** "Start anyway" after RunsElsewhere: the same start past the check of other runs (`override`). Absent: no such button. */
-  startAnyway?(mode: RunMode, epics: readonly string[]): Promise<string | undefined>
+  startAnyway?(mode: RunMode | undefined, epics: readonly string[]): Promise<string | undefined>
   /** Told when the window closes without a start (Cancel, Esc, "change in Modes"); absent: nothing to tell. */
   cancel?(): void
 }
@@ -136,7 +137,8 @@ export function askFromAgent(ask: AutopilotConfirmAsk, now: () => number = Date.
     from: 'agent',
     agent: { id: ask.id, session: ask.session, assistant: ask.assistant === true, deadline: now() + ask.waitMs },
     start: async (mode, chosen) => {
-      const reason = await answerAsk(ask.id, mode, ask.epics === undefined ? undefined : chosen)
+      // The window always has a mode for an ask of this Machine; without one, the default main sent with the ask.
+      const reason = await answerAsk(ask.id, mode ?? ask.mode, ask.epics === undefined ? undefined : chosen)
       // No projectId: such a toast shows only while its Project is the active one, and an ask comes from any Project.
       if (reason !== undefined) showToast({ kind: 'error', key: `${START_REFUSED_TOAST}:${ask.projectId}`, testId: START_REFUSED_TOAST, text: `Autopilot did not start in ${ask.project}: ${reason}` })
       return reason
@@ -161,22 +163,22 @@ function refused(projectId: string, reason: string): string {
 }
 
 /**
- * Starts a run over `epics` of the Project, in order, in `mode`, past the check of other runs with `override`;
- * resolves to main's reason when it was refused (a toast says it too), to RunsElsewhere — no toast, the window
- * says it — when an Epic of the queue runs elsewhere. The Autopilot line of the Epic frame learns the run from
- * main's `autopilot.changed`.
+ * Starts a run over `epics` of the Project, in order, in `mode` (undefined: the default of the Machine that runs it),
+ * past the check of other runs with `override`; resolves to main's reason when it was refused (a toast says it too),
+ * to RunsElsewhere — no toast, the window says it — when an Epic of the queue runs elsewhere. The Autopilot line of
+ * the Epic frame learns the run from main's `autopilot.changed`.
  */
-export async function startQueue(projectId: string, epics: readonly string[], mode: RunMode, override = false): Promise<string | RunsElsewhere | undefined> {
+export async function startQueue(projectId: string, epics: readonly string[], mode: RunMode | undefined, override = false): Promise<string | RunsElsewhere | undefined> {
   const [epic] = epics
   if (epic === undefined) return 'No Epic is ticked'
-  const result = await invoke('autopilot.start', { projectId, epic, ...(epics.length > 1 ? { epics: [...epics] } : {}), mode, ...(override ? { override } : {}) })
+  const result = await invoke('autopilot.start', { projectId, epic, ...(epics.length > 1 ? { epics: [...epics] } : {}), ...(mode === undefined ? {} : { mode }), ...(override ? { override } : {}) })
   if (!result.ok) return refused(projectId, failureReason('autopilot.start', result.error))
   if ('runningElsewhere' in result.value) return { elsewhere: result.value.runningElsewhere.message }
   return undefined
 }
 
 /** "Start anyway" of the window: startQueue with `override`; main never answers it runningElsewhere, a toast would say so. */
-async function startQueueAnyway(projectId: string, epics: readonly string[], mode: RunMode): Promise<string | undefined> {
+async function startQueueAnyway(projectId: string, epics: readonly string[], mode: RunMode | undefined): Promise<string | undefined> {
   const result = await startQueue(projectId, epics, mode, true)
   return typeof result === 'object' ? refused(projectId, result.elsewhere) : result
 }

@@ -1,7 +1,8 @@
 # 491 — Окно Linked machine: Autopilot берёт Run mode, Limits и меню Modes этого компьютера
 
 Type: task
-Status: open
+Status: claimed 2026-12-26T14:27Z
+Branch: worfy-polish/491
 Blocked by: None — can start immediately
 Source: scan окна Linked machine, 2026-12-26, `d6e58642a`, пункты 1, 3 и 4; каждый показан красным test-ом
 

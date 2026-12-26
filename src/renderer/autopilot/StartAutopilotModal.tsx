@@ -12,6 +12,9 @@
 // - Mode: Fastest, Budget-aware and Start window, the default of Settings → Autopilot marked
 //   "(default)" and chosen; under them a line on the chosen mode, with its forecast line when main has
 //   one (the recommendation, the Fastest warning, the Start window line of the autopilot_start dialog).
+//   In a window on a Linked machine the default and the hours are that Machine's, from its facts alone: until they are
+//   read no mode is chosen or marked, and a start then names none, so that Machine takes its own default (worfy-polish
+//   ticket 491). The settings this window reads itself are this computer's.
 // - The Orchestrator busy (a turn, queued messages, background tasks): a notice in the blocked colours,
 //   and the main button is "Start when free" — the run is accepted and waits for it (ticket 07).
 // - Keys: the focus is on Cancel when the window opens, Tab and Shift+Tab go round the window's
@@ -54,7 +57,7 @@ import { autopilotPrepareAnswerSchema, type AutopilotPrepareAnswer } from '../..
 import { failureReason } from '../../shared/ipc/channels'
 import { autopilotRunOf } from '../../shared/settings/app-settings'
 import { vendorLabel } from '../../shared/vendors/vendor'
-import { hasPreloadBridge, invoke, invokeOn, readableReason, subscribe } from '../ipc'
+import { hasPreloadBridge, invoke, invokeOn, readableReason, subscribe, windowMachine } from '../ipc'
 import { isMac, isPrimary } from '../platform'
 import { AUTO_APPROVAL_LABELS, AUTO_APPROVAL_TITLES, useAutoApproval } from '../session/modes/auto-approval'
 import { useAutoContinue } from '../session/modes/auto-continue'
@@ -74,6 +77,9 @@ const MODE_HINTS: Readonly<Record<RunMode, string>> = {
   'budget-aware': 'The daily budget of the Limits, with the reserve.',
   'start-window': 'New Waves start only inside the window; the daily budget too, when it is on.',
 }
+
+/** That line in a window on a Linked machine while nobody chose a mode and the default of that Machine is not known (worfy-polish ticket 491). */
+const NO_MODE_HINT = 'No mode chosen: the Linked machine starts in the default Run mode of its own Settings.'
 
 /** The words of the notice while the Orchestrator is busy, as the prototype has them. */
 function busyText(busy: NonNullable<AutopilotPrepareAnswer['busy']>): string {
@@ -353,24 +359,28 @@ function StartWindow({ open }: { open: OpenStart }) {
   const settingsMode = useAppSettings((settings) => autopilotRunOf(settings).mode)
   const windowFrom = useAppSettings((settings) => autopilotRunOf(settings).window.from)
   const windowTo = useAppSettings((settings) => autopilotRunOf(settings).window.to)
-  const defaultMode = answer?.mode ?? settingsMode
+  // The app settings are this computer's: they stand in for facts not read only when the run goes here.
+  const goesHere = open.from === 'agent' || windowMachine() === null
+  const defaultMode = answer?.mode ?? (goesHere ? settingsMode : null)
   const [picked, setPicked] = useState<RunMode | null>(null)
+  // Null: nobody chose a mode, and the default of the Linked machine is not known; the start then names none.
   const mode = picked ?? defaultMode
   const [starting, setStarting] = useState(false)
   // The start refused for a run elsewhere: main's words, and the queue and mode it was asked with.
-  const [refusedElsewhere, setRefusedElsewhere] = useState<{ text: string; mode: RunMode; epics: readonly string[] } | null>(null)
+  const [refusedElsewhere, setRefusedElsewhere] = useState<{ text: string; mode: RunMode | null; epics: readonly string[] } | null>(null)
   const cancelButton = useRef<HTMLButtonElement>(null)
   const titleId = useId()
   const busy = answer?.busy ?? null
-  const hours = answer?.window ?? { from: windowFrom, to: windowTo }
+  const hours = answer?.window ?? (goesHere ? { from: windowFrom, to: windowTo } : null)
   const seconds = useSecondsLeft(open.agent?.deadline ?? null)
   // An agent's ask whose time is up, as main says (the countdown only shows it): nothing can be chosen any more.
   const timeUp = open.agent !== undefined && !starting && open.timeUp === true
   const off = starting || timeUp
   const empty = ticked.length === 0
   const tickedWaves = ticked.map((epic) => known[epic]?.waves)
-  // "Start anyway" stands for the queue and mode refused only.
-  const elsewhere = refusedElsewhere !== null && refusedElsewhere.mode === mode && refusedElsewhere.epics.join('\n') === ticked.join('\n') ? refusedElsewhere : null
+  // "Start anyway" stands for the queue and mode refused only; a start without a mode stands until the person picks one.
+  const sameMode = refusedElsewhere !== null && (refusedElsewhere.mode === null ? picked === null : refusedElsewhere.mode === mode)
+  const elsewhere = sameMode && refusedElsewhere.epics.join('\n') === ticked.join('\n') ? refusedElsewhere : null
 
   const cancel = (): void => {
     if (off) return
@@ -381,7 +391,7 @@ function StartWindow({ open }: { open: OpenStart }) {
   const start = (): void => {
     if (off || empty) return
     setStarting(true)
-    void open.start(mode, ticked).then((result) => {
+    void open.start(mode ?? undefined, ticked).then((result) => {
       if (typeof result !== 'object' || open.startAnyway === undefined) {
         open.settle(typeof result === 'object' ? result.elsewhere : result)
         return
@@ -393,7 +403,7 @@ function StartWindow({ open }: { open: OpenStart }) {
   const startAnyway = (): void => {
     if (off || elsewhere === null || open.startAnyway === undefined) return
     setStarting(true)
-    void open.startAnyway(elsewhere.mode, elsewhere.epics).then((reason) => open.settle(reason), failed)
+    void open.startAnyway(elsewhere.mode ?? undefined, elsewhere.epics).then((reason) => open.settle(reason), failed)
   }
   const changeModes = (): void => {
     if (off) return
@@ -417,7 +427,7 @@ function StartWindow({ open }: { open: OpenStart }) {
     return () => clearTimeout(timer)
   }, [timeUp, settle])
 
-  const hint = [MODE_HINTS[mode], ...(answer === null ? [] : [modeLine(answer.forecast.lines, mode)])].filter((line): line is string => line !== null).join(' ')
+  const hint = mode === null ? NO_MODE_HINT : [MODE_HINTS[mode], ...(answer === null ? [] : [modeLine(answer.forecast.lines, mode)])].filter((line): line is string => line !== null).join(' ')
   const label = busy === null ? 'Start Autopilot' : 'Start when free'
   return (
     <Dialog
@@ -495,7 +505,7 @@ function StartWindow({ open }: { open: OpenStart }) {
             {RUN_MODES.map((each) => (
               <Radio key={each} value={each} data-testid={`start-autopilot-mode-${each}`} disabled={timeUp}>
                 {RUN_MODE_LABELS[each]}
-                {each === 'start-window' ? ` (${hourText(hours.from)}–${hourText(hours.to)})` : ''}
+                {each === 'start-window' && hours !== null ? ` (${hourText(hours.from)}–${hourText(hours.to)})` : ''}
                 {each === defaultMode ? <span className="w-apstart__muted"> (default)</span> : null}
               </Radio>
             ))}
