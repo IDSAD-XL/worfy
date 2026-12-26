@@ -105,7 +105,7 @@ import { placeNewNode } from '../layout/place'
 import type { HarnessHooksPart } from '../vendors/harness-hooks'
 import type { SetAside } from './live-sessions'
 import type { TranscriptFacts } from './orchestrator-transcript'
-import type { QueueEntry } from './queue'
+import { interruptIn, type TakenQueue } from './queue'
 import { closeRefusal } from './resume'
 import { EXIT_WAIT_MS, HALT_TURN_MS, type EventSink, type Session, type SessionRegistry } from './session'
 import { ATTENDED, type SessionLaunch } from './session-settings'
@@ -650,7 +650,7 @@ export class Orchestrators {
       }
       for (const task of session.backgroundTasks()) killed.set(task.taskId, task)
       // Taken here, while the Session is the current one: relaunch hands an empty queue over.
-      if (entry.run?.session === session) this.keep(entry, session.handOverQueue().items)
+      if (entry.run?.session === session) this.keep(entry, session.handOverQueue())
     }
     entry.wanted = null
     this.cancelGrace(entry)
@@ -662,10 +662,12 @@ export class Orchestrators {
   }
 
   /** Adds a halted Session's queue to the one kept for the person's Session; its record follows at once, before anything is written. */
-  private keep(entry: Entry, queue: readonly QueueEntry[]): void {
-    if (queue.length === 0) return
+  private keep(entry: Entry, queue: TakenQueue): void {
+    if (queue.items.length === 0) return
     const { projectId, nodeId, vendor, account, savedSessionId } = entry
-    const aside: SetAside = { projectId, nodeId, vendor, account, sessionId: savedSessionId, items: [...(this.kept.get(projectId)?.items ?? []), ...queue] }
+    const before = this.kept.get(projectId)
+    const joined = before === undefined ? [queue] : [before, queue]
+    const aside: SetAside = { projectId, nodeId, vendor, account, sessionId: savedSessionId, items: joined.flatMap(({ items }) => items), ...interruptIn(joined) }
     this.kept.set(projectId, aside)
     this.deps.setAside?.(aside)
   }
@@ -680,10 +682,10 @@ export class Orchestrators {
 
   /** The queue kept for the person's Session goes into `session`, first and held; it stays kept when the Session refuses it. */
   private giveKept(entry: Entry, session: Session): void {
-    const items = this.kept.get(entry.projectId)?.items
-    if (items === undefined) return
+    const kept = this.kept.get(entry.projectId)
+    if (kept === undefined) return
     try {
-      session.adoptQueue({ items, paused: true })
+      session.adoptQueue({ items: kept.items, paused: true, ...interruptIn([kept]) })
       this.forgetKept(entry.projectId)
     } catch (error) {
       console.warn(`[orchestrator] could not give the queue kept aside back to the Session of ${entry.projectId}`, error)
@@ -1125,8 +1127,8 @@ export class Orchestrators {
     const old = entry.run
     let queue = old?.session?.handOverQueue() ?? { items: [], paused: false }
     // Back to a person: the messages Start now kept aside come first, held (worfy-autopilot-queue ticket 07).
-    const kept = launch.unattended ? undefined : this.kept.get(entry.projectId)?.items
-    if (kept !== undefined) queue = { ...queue, items: [...kept, ...queue.items], paused: true }
+    const kept = launch.unattended ? undefined : this.kept.get(entry.projectId)
+    if (kept !== undefined) queue = { items: [...kept.items, ...queue.items], paused: true, ...interruptIn([kept, queue]) }
     let oldExit: Promise<void> | undefined
     if (old) {
       old.current = false

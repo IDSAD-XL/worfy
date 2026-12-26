@@ -681,16 +681,17 @@ function signInAs(login: string, variable: string | null, platform: NodeJS.Platf
 /** Who a repository answered: the account, the variable, or gh's active account. */
 const whoOf = (source: TokenSource): string => (source.kind === 'account' ? source.login : source.kind === 'environment' ? `the token of ${source.variable}` : "gh's active account")
 
-/** What to do about a Profile that could not be read, by its cause: the steps of HARNESS_SCRIPT_HINTS, for this row. */
-const UNREAD_STEPS: Readonly<Record<UnreadCause, string>> = {
-  node: 'Put node on the PATH of your login shell, then check again',
-  timeout: 'The Harness script took too long: a busy machine or a slow disk; check again',
-  signal: 'The system ended the Harness script, for example when it ran out of memory; check again, and report what the script says if it happens again',
-  start: 'Install the Harness plugin again, then check again',
-  crash: 'Install the Harness plugin again, or report what the script says',
-  folder: "Bring the Project's folder back, or remove the Project from worfy, then check again",
-  profile: "Repair the Project's Profile, then check again",
-}
+/** What to do about a Profile that could not be read, by its cause, and what to do `again` then: the steps of HARNESS_SCRIPT_HINTS, for this row. */
+export const unreadStep = (cause: UnreadCause, again: string): string =>
+  ({
+    node: `Put node on the PATH of your login shell, then ${again}`,
+    timeout: `The Harness script took too long: a busy machine or a slow disk; ${again}`,
+    signal: `The system ended the Harness script, for example when it ran out of memory; ${again}, and report what the script says if it happens again`,
+    start: `Install the Harness plugin again, then ${again}`,
+    crash: 'Install the Harness plugin again, or report what the script says',
+    folder: `Bring the Project's folder back, or remove the Project from worfy, then ${again}`,
+    profile: `Repair the Project's Profile, then ${again}`,
+  })[cause]
 
 /** The row of a Project, without its id, group and level. */
 async function githubAccess(project: GithubProject, deps: GithubAccessDeps, platform: NodeJS.Platform): Promise<{ found: Row; environmentTokenOnly: boolean }> {
@@ -698,7 +699,7 @@ async function githubAccess(project: GithubProject, deps: GithubAccessDeps, plat
   const profile = await deps.account(project.root)
   // It may name an account, so nothing goes to GitHub as another one (accountForGh), and gh is not asked here either.
   const failedRead = accountUnreadReason(profile)
-  if (failedRead !== null) return result(row('fail', failedRead, `${UNREAD_STEPS[unreadCause(profile.reason ?? '')]}. Until then worfy reads nothing from GitHub for this Project`))
+  if (failedRead !== null) return result(row('fail', failedRead, `${unreadStep(unreadCause(profile.reason ?? ''), 'check again')}. Until then worfy reads nothing from GitHub for this Project`))
   const login = profile.account
   const variable = environmentToken(await deps.ghEnv(), platform)
   // A value that is no login: the Profile was read, gh goes as without an account, and the row offers no write over it.

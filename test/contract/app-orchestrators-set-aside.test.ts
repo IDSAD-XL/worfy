@@ -195,6 +195,7 @@ async function start({ owned = false }: { owned?: boolean } = {}) {
   }
 }
 
+type Started = Awaited<ReturnType<typeof start>>
 const HELD = (...items: string[]) => ({ items, paused: true })
 
 /** From the first version of the file that has `text` on, each has it exactly once: a crash at any moment neither loses nor doubles it. */
@@ -408,6 +409,67 @@ describe('the queue Start now puts aside, over a quit of worfy (worfy-polish tic
       }
     })
   }
+
+  // Its list says "Held after Interrupt" again, and not only "Held" (worfy-polish ticket 481).
+  for (const [name, end] of [
+    ['by a new start', (h: Started) => h.endRun()],
+    ['as it runs', async (h: Started) => (await h.wave(), void (await h.orchestrators.setUnattended(PROJECT, false)))],
+    ['by the next Session, after its own closed', async (h: Started) => {
+      h.session().close()
+      await vi.waitFor(() => expect(h.orchestrators.liveSession(PROJECT)).toBeNull(), UNTIL)
+      await h.orchestrators.open(PROJECT)
+      await h.state('idle')
+    }],
+    ['after a quit in the Run', async (h: Started) => {
+      await h.quit()
+      const second = await start({ owned: true })
+      await second.endRun()
+      await vi.waitFor(() => expect(second.queue()).toEqual(HELD('then the docs')), UNTIL)
+      return second
+    }],
+  ] as const) {
+    for (const interrupted of [true, false]) {
+      it(`${interrupted ? 'a person interrupted the turn before Start now' : 'nobody interrupted'}, and the queue is given back ${name}: it ${interrupted ? 'still says so' : 'is only held'}`, async () => {
+        const first = await start()
+        await first.turnWithQueue('then the docs')
+        if (interrupted) {
+          await first.session().interrupt()
+          await first.state('idle')
+        }
+        await first.startNow()
+        const after = (await end(first)) ?? first
+        expect(after.queue()).toEqual(HELD('then the docs'))
+        expect(after.session().queued().interrupted).toBe(interrupted ? true : undefined)
+      })
+    }
+  }
+
+  it('a person interrupts the turn of the Run with a message of theirs queued: given back behind the queue put aside, the Interrupt is kept (worfy-polish ticket 481)', async () => {
+    const first = await start()
+    await first.turnWithQueue('then the docs')
+    await first.startNow()
+    await first.wave()
+    first.session().send('how is it going?')
+    await first.session().interrupt()
+    await first.state('idle')
+    await first.orchestrators.giveBackNow(PROJECT)
+    await first.state('idle')
+    expect(first.session().queued()).toMatchObject({ items: [{ text: 'then the docs' }, { text: 'how is it going?' }], paused: true, interrupted: true })
+  })
+
+  it('Start now a second time puts a queue nobody interrupted behind one after an Interrupt: the Interrupt is kept (worfy-polish ticket 481)', async () => {
+    const first = await start()
+    await first.turnWithQueue('then the docs')
+    await first.session().interrupt()
+    await first.state('idle')
+    await first.startNow()
+    await first.wave()
+    first.session().send('how is it going?')
+    await first.startNow()
+    expect(await first.written()).toMatchObject([{ queue: { items: [{ text: 'then the docs' }, { text: 'how is it going?' }], held: true, interrupted: true } }])
+    await first.endRun()
+    expect(first.session().queued()).toMatchObject({ items: [{ text: 'then the docs' }, { text: 'how is it going?' }], paused: true, interrupted: true })
+  })
 
   it('Start now a second time, over the queue the first one put aside and gave back: one record, in order', async () => {
     const first = await start()

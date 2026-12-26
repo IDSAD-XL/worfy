@@ -159,7 +159,8 @@ The user comes before the Epic, and the chat says so once for each continue:
 What held the continue holds that of a later Update too. A message that stood in the held queue before the continue came to
 wait, an Interrupt from before it, and the word of an earlier Update do not hold it. When worfy goes down while the user holds
 the continue, the next start gives their message back and sends no continue, also when they then take the message out; the chat
-says that the Epic does not go on by itself.
+says that the Epic does not go on by itself. In a paused Project the chat says so at the lift, unless a later Update lets the
+Wave go before it and the user holds that continue since: that one follows the rules above.
 
 What worfy sends there by itself does not take the place of the continue: the message about the turn cut off, the queue behind it, the
 "continue" of Auto-continue, and the request to save `docs/product` or the edits of the Epic overview.

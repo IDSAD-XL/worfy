@@ -1328,6 +1328,35 @@ describe('a paused Project (worfy-polish ticket 183)', () => {
     expect(fresh.state.given).toEqual([expect.stringMatching(/^worfy restarted at/u), 'held queue: next, mine', expect.stringMatching(/sent "continue"$/u)])
   })
 
+  // Either of the two may be the one a person interrupted; neither, and nothing says so (worfy-polish ticket 481).
+  for (const [name, mine, waited] of [
+    ['the queue of the turn', true, false],
+    ['the queue that waited', false, true],
+    ['neither', false, false],
+  ] as const) {
+    const held = (text: string, interrupted: boolean): LiveSession['queue'] => ({ items: [item(text)], held: true, ...(interrupted ? { interrupted: true } : {}) })
+    for (const [whose, own] of [
+      ['of a Run', RUN_RECORD],
+      ['of a turn of the person', ORCH],
+    ] as const) {
+      it(`two queues of an Orchestrator put together, the record ${whose}, an Interrupt held ${name}: the one queue ${mine || waited ? 'keeps that' : 'says nothing of one'}`, async () => {
+        writeTranscript([said('go on', 3)])
+        writeRecords([{ ...own, queue: held('mine', mine) }, { ...WAITING, queue: held('next', waited) }])
+        const { state, deps } = pause()
+        const taken: unknown[] = []
+        const orchestrator = async () => ({ ...(await deps.orchestrator()), adoptQueue: (queue: unknown) => void taken.push(queue) })
+        const made = continuity(app('interrupt'), { ...deps, orchestrator })
+        await made.run()
+        const kept481 = mine || waited ? { interrupted: true } : {}
+        expect(state.kept.at(-1)?.queue).toEqual({ items: [item('next'), item('mine')], held: true, ...kept481 })
+        state.paused = false
+        await made.resume(PROJECT)
+        expect(taken).toEqual([expect.objectContaining({ paused: true, items: [expect.objectContaining({ text: 'next' }), expect.objectContaining({ text: 'mine' })], ...kept481 })])
+        if (!mine && !waited) expect(taken[0]).not.toHaveProperty('interrupted')
+      })
+    }
+  }
+
   const CUT_OFF = 'an Autopilot run a restart cut off waits for Resume or Discard'
   const TOOK = 'an Autopilot run took the Orchestrator over; what the restart cut off is not continued'
   const RESTARTED = expect.stringMatching(/^worfy restarted at/u)

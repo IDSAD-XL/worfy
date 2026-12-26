@@ -281,7 +281,8 @@ is removed or the file is there again.
 then. Messages go one per turn, each after the `result` of the previous turn. The chip "N queued" opens the list, where ×
 removes a message; Esc or a click elsewhere closes the list. An Interrupt or a crash holds the queue, and nothing
 goes until "Send queued". The list title is "Held after Interrupt" then, or "Held" when nobody interrupted: after a crash, a
-restart of worfy, or while a scheduled run gives you its Session. A queue an older worfy left says "Held". One message goes all the same: yours to a run you took over, when it waits for the report of a
+restart of worfy, or while a scheduled run gives you its Session. Two queues put together, for example yours after an Autopilot run and the
+one from before it, say "Held after Interrupt" when an Interrupt held one of them. A queue an older worfy left says "Held". One message goes all the same: yours to a run you took over, when it waits for the report of a
 background task (see [Schedules](schedules.md)). When worfy cannot send the queue or remove a message, a toast says why. An empty queue is never held. A queue does not outlive its Session, with two exceptions. The
 Orchestrator's queue moves to the new process when Autopilot gives it back. A queue cut off by a restart of worfy comes
 back with its Session (see "After a restart" above): its texts and files, but not the images, which a notice line counts. A message that held only images is not sent.

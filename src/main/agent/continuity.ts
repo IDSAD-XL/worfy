@@ -82,7 +82,7 @@ import { emptySignalState, extendSignals } from '../../shared/binding/signals'
 import { INTERRUPT_NOTICE, mainThreadEvents, type TranscriptEntry } from '../../shared/transcript/parse'
 import { subagentFile } from '../../shared/transcript/subagents'
 import { endedInWorkflow, subagentTranscripts } from '../claude-home/subagents'
-import { CONTINUED_WINDOW_MS, TOUCH_MS } from './live-sessions'
+import { CONTINUED_WINDOW_MS, heldQueue, TOUCH_MS } from './live-sessions'
 import type { QueueEntry, TakenQueue } from './queue'
 import { EXIT_WAIT_MS, KILL_EXIT_MS } from './session/process'
 import type { SendOptions } from './session/run'
@@ -457,7 +457,7 @@ interface Held {
   queue: WaitingQueue | null
   /** Its continuation failed: the chip of the Session Node says why from now on. */
   failed?(reason: string): void
-  /** Of a Wave: nothing is sent, the chat is only told that it does not go by itself (staysWithPerson). */
+  /** Of a Wave a person held before the restart: the chat is only told that it does not go by itself (staysWithPerson), unless an Update lets a newer one go before the lift. */
   tellsOnly?: true
 }
 
@@ -517,10 +517,10 @@ function runQueuesApart(records: readonly LiveSession[]): LiveSession[] {
   return records.flatMap((record): LiveSession[] => {
     if (queueOnly(record) && records.some((each) => queued(each) && each.nodeId === record.nodeId)) return []
     if (!queued(record)) return [record]
-    const waited = records.find((each) => queueOnly(each) && each.nodeId === record.nodeId)?.queue.items ?? []
+    const joined = [...records.filter((each) => queueOnly(each) && each.nodeId === record.nodeId), record]
     return [
       { ...record, queue: { items: [], held: false } },
-      { ...record, runId: null, state: 'idle', paused: true, queue: { items: [...waited, ...record.queue.items], held: true } },
+      { ...record, runId: null, state: 'idle', paused: true, queue: heldQueue(joined.flatMap((each) => each.queue.items), joined) },
     ]
   })
 }
@@ -535,7 +535,7 @@ function withWaiting(records: readonly LiveSession[]): LiveSession[] {
     if (queueOnly(record) && ownOf(record) !== undefined) return []
     const queue = record.runId !== null ? undefined : records.find((each) => queueOnly(each) && ownOf(each) === record)
     if (queue === undefined) return [record]
-    return [{ ...record, vendorSessionId: record.vendorSessionId ?? queue.vendorSessionId, queue: { items: [...queue.queue.items, ...record.queue.items], held: true } }]
+    return [{ ...record, vendorSessionId: record.vendorSessionId ?? queue.vendorSessionId, queue: heldQueue([...queue.queue.items, ...record.queue.items], [queue, record]) }]
   })
 }
 
@@ -737,7 +737,8 @@ export class Continuity {
     for (const { each, ...judgement } of judged) {
       const { nodeId, kind } = each
       const { again, why } = nodeId === '' && turnRefused && each.tellsOnly !== true ? { again: null, why: RECORD_DECIDED_REASON } : judgement
-      if (nodeId === '' && again !== null && each.tellsOnly !== true) {
+      // One let go in this run of worfy that a person holds by now is asked about like any other: the chat has told them so (queueChanged).
+      if (nodeId === '' && again !== null && (each.tellsOnly !== true || this.outrun.has(projectId))) {
         const reason = this.behind(projectId)
         if (reason !== null) this.held.push(each)
         // Asked in both cases: the Orchestrator may run another Session by now, without that queue.
