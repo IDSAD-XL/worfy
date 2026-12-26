@@ -143,6 +143,30 @@ describe('the draft through the prReview channels', () => {
     expect(windows.map((window) => window.got)).toEqual([[], [told, told]])
   })
 
+  it("the app's own handlers tell the other windows too (worfy-polish 493)", async () => {
+    const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-pr-review-app-')))
+    temps.push(base)
+    // What the app adds to the drafts: its quit, the Project's root and the folder bin/profile names.
+    vi.resetModules()
+    vi.doMock('electron', () => ({ app: { isPackaged: false, getAppPath: () => '/nowhere', on: () => undefined } }))
+    vi.doMock('../../src/main/projects/store', () => ({ projectStore: () => ({ get: () => ({ path: base }) }) }))
+    vi.doMock('../../src/main/harness/script-env', () => ({ harnessScriptEnv: () => Promise.resolve({}) }))
+    vi.doMock('../../src/main/workflow/profile', async (original) => ({ ...(await original<object>()), readProfileFolder: () => Promise.resolve({ dir: join(base, 'profile'), reason: null }) }))
+    try {
+      const { default: app } = await import('../../src/main/ipc/pr-review')
+      const call = (channel: string, input: unknown) => app.find((each) => each.channel.name === channel)!.handle(input as never, { event: { sender: windows[0] } } as never)
+      const told = ['worfy:prReview.changed', pull]
+      await call('prReview.saveComment', save(12, 'Why three tries?'))
+      expect(windows.map((window) => window.got)).toEqual([[], [told]])
+      await call('prReview.deleteComment', { ...pull, ref: { index: 0, path: 'src/upload.ts', line: 12, side: 'RIGHT', body: 'Why three tries?' } })
+      expect(windows.map((window) => window.got)).toEqual([[], [told, told]])
+      ;(await import('../../src/main/ipc/pr-review')).sharedPrReviewDrafts().flushSync()
+    } finally {
+      for (const module of ['electron', '../../src/main/projects/store', '../../src/main/harness/script-env', '../../src/main/workflow/profile']) vi.doUnmock(module)
+      vi.resetModules()
+    }
+  })
+
   it('a change, Viewed and a delete land in the file; a delete of a comment that is not there is refused', async () => {
     // A clock that never moves would hold every write after the first; this one is moved by hand.
     let now = 0
