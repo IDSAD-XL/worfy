@@ -16,7 +16,9 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fakeQueryFactory, type FakeCall } from '../../src/main/agent/fake-query'
 import { fakePreToolUse } from '../../src/main/vendors/claude/query'
+import { Continuity } from '../../src/main/agent/continuity'
 import { FakeReleases } from '../../src/main/agent/fake-releases'
+import { LiveSessions } from '../../src/main/agent/live-sessions'
 import { NodeSessions } from '../../src/main/agent/node-sessions'
 import { Session, SessionRegistry } from '../../src/main/agent/session'
 import { hasExited } from '../../src/main/agent/session/process'
@@ -57,6 +59,7 @@ let scratch: string
 let worktree: string
 let registry: SessionRegistry | null = null
 const children: ChildProcess[] = []
+const watchers: LiveSessions[] = []
 
 beforeEach(() => {
   scratch = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-sch316-')))
@@ -77,6 +80,10 @@ afterEach(async () => {
     const exited = new Promise<void>((done) => child.once('exit', () => done()))
     child.kill('SIGKILL')
     await exited
+  }
+  for (const live of watchers.splice(0)) {
+    live.stop()
+    await live.settled()
   }
   vi.unstubAllEnvs()
   removeTestTree(scratch)
@@ -154,6 +161,7 @@ async function startRun(vendor: VendorId, script: string, { lines, tasksGraceMs,
   })
   const sessions = new SessionRegistry({ sessionsOf: (each) => (each === 'claude' ? claude : codex) })
   registry = sessions
+  const live = liveSessions(sessions)
   const layout = new LayoutStore((projectId) => join(scratch, 'data', projectId), { delayMs: 0 })
   const settings = new SessionSettingsStore((projectId) => join(scratch, 'data', projectId))
   const nodes = new NodeSessions({
@@ -164,7 +172,7 @@ async function startRun(vendor: VendorId, script: string, { lines, tasksGraceMs,
     claude: () => Promise.resolve({ live: [], history: [] }),
     isDirectory: async (path) => (await stat(path).catch(() => null))?.isDirectory() === true,
     broadcast: () => undefined,
-    publish: () => undefined,
+    publish: (view) => live.node(view),
   })
   const events: AgentEvent[] = []
   sessions.observe((_id, event) => events.push(event))
@@ -229,7 +237,68 @@ async function startRun(vendor: VendorId, script: string, { lines, tasksGraceMs,
       .map((line) => JSON.parse(line) as { method?: string; params?: never })
       .filter((message) => message.method === method)
       .map((message) => message.params as never)
-  return { runs, ended: started.ended, session, events, results, calls, releases, removed, codexCalls, pickAsk, pushOfSubagent, policyClosed: () => policyClosed }
+  /** worfy quits, as src/main/quit-grace.ts does it: the record of live Sessions stops, then the Sessions close. */
+  const quit = async (): Promise<void> => {
+    sessions.depart()
+    live.stop()
+    await live.settled()
+    layout.flushAll()
+    sessions.closeAll()
+  }
+  return { runs, nodeId, quit, ended: started.ended, session, events, results, calls, releases, removed, codexCalls, pickAsk, pushOfSubagent, policyClosed: () => policyClosed }
+}
+
+/** The watcher of live Sessions of one start of worfy, over the data folder of the test. */
+function liveSessions(sessions: SessionRegistry): LiveSessions {
+  const live = new LiveSessions({
+    observe: (sink) => sessions.observe(sink),
+    observeInput: (listener) => sessions.observeInput(listener),
+    session: (id) => sessions.find(id) ?? null,
+    dirOf: ((dir: string) => () => dir)(join(scratch, 'data', PROJECT)),
+  })
+  watchers.push(live)
+  return live
+}
+
+/** The next start of worfy: what the quit left goes on by itself (continuity.ts); answers the Session of `nodeId` then. */
+async function nextStart(nodeId: string): Promise<{ session: Session; sent: string[] }> {
+  const calls: FakeCall[] = []
+  const claude = claudeSessions(fakeQueryFactory({ scriptsDir: AGENT_SCRIPTS, script: 'interrupt', record: (call) => calls.push(call) }))
+  const sessions = new SessionRegistry({ sessionsOf: () => claude })
+  registry = sessions
+  const live = liveSessions(sessions)
+  const nodes = new NodeSessions({
+    layout: new LayoutStore((projectId) => join(scratch, 'data', projectId), { delayMs: 0 }),
+    projectPath: () => join(scratch, 'repo'),
+    registry: sessions,
+    settings: new SessionSettingsStore((projectId) => join(scratch, 'data', projectId)),
+    claude: () => Promise.resolve({ live: [], history: live.before(PROJECT).map((record) => ({ sessionId: record.vendorSessionId ?? '', cwd: worktree })) }),
+    isDirectory: async (path) => (await stat(path).catch(() => null))?.isDirectory() === true,
+    broadcast: () => undefined,
+    publish: (view) => live.node(view),
+  })
+  const outcomes = await new Continuity({
+    projects: () => [{ id: PROJECT, root: join(scratch, 'repo'), dataDir: join(scratch, 'data', PROJECT) }],
+    before: (project) => live.before(project.id),
+    decided: (projectId, id) => live.decided(projectId, id),
+    release: (projectId, id) => live.release(projectId, id),
+    transcript: () => Promise.reject(new Error('no turn was cut off')),
+    previous: () => Promise.resolve(null),
+    exited: () => Promise.resolve(true),
+    kill: () => undefined,
+    orchestrator: () => Promise.reject(new Error('no Orchestrator in this test')),
+    node: (projectId, id, sessionId) => nodes.started(projectId, id, sessionId),
+    keptSession: (projectId, id) => nodes.keptSessionOf(projectId, id),
+    interrupted: (projectId, id, mark) => nodes.interrupted(projectId, id, mark),
+    noteContinued: () => undefined,
+    updatedAt: () => Promise.resolve(null),
+    now: () => Date.now(),
+    clock: () => '07:40',
+    log: () => undefined,
+  }).run()
+  expect(outcomes).toMatchObject([{ nodeId, kind: 'session-node', outcome: 'continued', reason: null }])
+  const view = nodes.list(PROJECT).find((each) => each.nodeId === nodeId)
+  return { session: sessions.get(view?.sessionId ?? ''), sent: calls.flatMap((call) => (call.kind === 'message' ? [call.text] : [])) }
 }
 
 type World = Awaited<ReturnType<typeof startRun>>
@@ -465,6 +534,30 @@ describe('a scheduled run whose agent hangs as its Session goes to a person (wor
       await resultsCome(world, 2)
       expect(sent()).toBe(1)
       expect(world.session().queued().items).toEqual([])
+    })
+  }
+
+  for (const quits of ['while worfy waits for the agent', 'after the limit', 'after the agent refused'] as const) {
+    it(`worfy quits ${quits}: the message they wrote is back after the start, in the same Session, once, held for Send queued (worfy-polish ticket 476)`, async () => {
+      vi.spyOn(Session.prototype, 'becomeAttended').mockImplementation(() => (quits === 'after the agent refused' ? Promise.reject(new Error('refused')) : new Promise(() => undefined)))
+      const world = await startRun('claude', 'masking-three-turns')
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      expect(world.session().send(WORDS)).toBe('queued')
+      await resultsCome(world, 1)
+      if (quits === 'after the limit') await vi.advanceTimersByTimeAsync(GIVE_BACK_WAIT_MS)
+      vi.useRealTimers()
+      await settle()
+      const held = { items: [{ text: WORDS }], paused: true }
+      // In the queue of the chat meanwhile too.
+      expect(world.session().queued()).toMatchObject(held)
+      const { sdkId } = world.session()
+      await world.quit()
+      vi.restoreAllMocks()
+
+      const { session, sent } = await nextStart(world.nodeId)
+      expect(session).toMatchObject({ sdkId, cwd: worktree, unattended: false })
+      expect(session.queued()).toMatchObject(held)
+      expect([...world.calls.flatMap((call) => (call.kind === 'message' ? [call.text] : [])), ...sent]).toEqual([PROMPT])
     })
   }
 })

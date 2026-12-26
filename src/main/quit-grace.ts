@@ -6,7 +6,9 @@
 //    Project and the reason and asks; Cancel keeps worfy as it is, with nothing departed. A quit is the stronger one: it
 //    takes the place of the question of a restart, which is not made then, and no restart takes the place of a quit's.
 //    "Restart when idle" and the restart at a Wave boundary never ask: they wait until the Canvas is saved and no
-//    question stands (src/main/update/idle.ts). A shutdown does not ask either, and ends a question that stands.
+//    question stands (src/main/update/idle.ts). A shutdown does not ask either, and ends a question that stands. So
+//    does the write that saves the last of the Canvases (canvasSaved, worfy-polish ticket 476): nothing is left to agree
+//    to, and what the person asked for is not made without their yes.
 // 1. Departing (depart): the registry sends nothing more — a message waits in its Session's queue, and the end
 //    of a turn sends nothing from it — while the turns under way run on (SessionRegistry.depart). Every Autopilot
 //    Run gets the cycle's `suspend`: it starts no Wave, and its waits (the Limits, a retry, the budget, the Start
@@ -208,6 +210,8 @@ export interface QuitGraceDeps extends QuitSteps {
   subagentCalls?(): Promise<OpenCall[]>
   /** Writes every Canvas now and answers those it could not, whose last changes a quit loses; none unless given. */
   unsaved?(): QuitQuestion['canvases']
+  /** The Canvases whose last write failed, without a new one; none unless given. */
+  stillUnsaved?(): QuitQuestion['canvases']
   /** Shows the window «Quitting worfy» in every window; null closes it. */
   show(view: QuitGraceView): void
   /** The coordinator lets the quit go: the app quits again (app.quit()), and beforeQuit no longer holds it. */
@@ -292,6 +296,11 @@ export class QuitGrace {
     this.question = null
     this.setView(null)
     question.settle(lose)
+  }
+
+  /** A Canvas was written, or its Project left the list: with none left unsaved the question goes, as one nobody answered. */
+  canvasSaved(): void {
+    if (this.question !== null && (this.deps.stillUnsaved?.() ?? []).length === 0) this.answer(false)
   }
 
   /** Asks about the Canvases that cannot be written, while no question stands; null when there is none. */

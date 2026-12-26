@@ -327,8 +327,9 @@ holds the run to its 2 hours. Only Claude Code tells worfy of background tasks: 
 - a message you wrote during a turn still waits in the queue when the turn ends ("you wrote in its Session"): it goes once
   the Session is yours, and the agent answers it there. When that turn failed, the reason names the failure too, and a
   message behind an agent that stopped waits for **Send queued**. So does a message behind an agent that refuses the change
-  of hands or does not answer it within a minute: it is back in the queue then, and a later answer neither sends it nor adds
-  a second one;
+  of hands or does not answer it within a minute: it stays in the queue, held, and a later answer neither sends it nor adds
+  a second one. When worfy quits meanwhile, the message is back in the queue of the same Session after the start, held, by the
+  rules of [Sessions](sessions.md);
 - you write while the run waits for its background tasks: the tasks go on in your Session.
 
 The worktree stays, the next date is free at once, and a run you took over is no failure for the pause after three. The

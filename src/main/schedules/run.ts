@@ -103,7 +103,7 @@ import type { MayStart } from './limits'
 import { reaches, serverFails, ServerFailed } from './reach'
 import { basePlaces, namedAfter, removeKeptRepositories, repositoryRoot, type BasePlace, type RepositoryGit, type SeveralWorktrees, type WorktreeRemoved } from './repositories'
 import type { ReviewingRun, RunReviews } from './reviews'
-import { markRunSession, renameRunSession, unmarkRunSession } from './run-sessions'
+import { giveRunSession, markRunSession, renameRunSession, unmarkRunSession } from './run-sessions'
 import { sameFolder, straightBelow } from './same-folder'
 import type { ProjectSkills } from './skills'
 import { causeOf } from './scheduler'
@@ -809,8 +809,9 @@ export interface RunSession {
   observe(listener: (sessionId: string, event: AgentEvent) => void): () => void
   /**
    * Gives the live Session to a person: attended from now on, in the Node's own picks. What waits in its queue as this is
-   * called goes only after that, so no message of theirs starts an unattended turn. An agent that refuses, or does not
-   * answer in GIVE_BACK_WAIT_MS, leaves them in the queue, held for "Send queued"; a later answer changes no queue.
+   * called goes only after that, so no message of theirs starts an unattended turn: it is held in the queue meanwhile, where
+   * the record of live Sessions keeps it over a quit (live-sessions.ts). An agent that refuses, or does not answer in
+   * GIVE_BACK_WAIT_MS, leaves it there, held for "Send queued"; a later answer changes no queue.
    */
   giveBack(): Promise<void>
   /** The Vendor account the Session runs under (Session.account, worfy-accounts ticket 06); absent or null: none recorded. */
@@ -1344,7 +1345,7 @@ export class ScheduledRuns {
     if (outcome.kind === 'needs-you') {
       // A person goes on in the Session and its worktree: it is no scheduled run any more. Asked for before anything is
       // awaited: at the end of a turn the Session sends the next message of its queue right after this event.
-      unmarkRunSession(...run.ids)
+      giveRunSession(...run.ids)
       given = session.giveBack().catch((error: unknown) => this.log(`[schedules] ${schedule.id}: the Session of run ${run.line.id} was not given back`, error))
     }
     // A person goes on in the Session: its process has the run's folder for its TMPDIR until it exits (worfy-polish 446).
@@ -1730,15 +1731,13 @@ async function runSessionOf(start: (events: ScheduledStart['events']) => ReturnT
       return () => listeners.delete(listener)
     },
     giveBack: async () => {
-      const waiting = session.handOverQueue()
+      const { items, paused } = session.handOverQueue()
+      if (session.state !== 'closed') session.adoptQueue({ items, paused: true })
       const answer = (async () => started.giveBack())()
-      let given = false
-      try {
-        given = await within(answer, GIVE_BACK_WAIT_MS)
-      } finally {
-        // Refused, or an agent that hangs: the Session is unattended still, and the messages stay, held for "Send queued".
-        if (session.state !== 'closed') session.adoptQueue({ items: waiting.items, paused: waiting.paused || !given })
-      }
+      // Refused, or an agent that hangs: the Session is unattended still, and the messages stay, held for "Send queued".
+      const given = await within(answer, GIVE_BACK_WAIT_MS)
+      // Held for this wait alone, they go now.
+      if (given && !paused && items.length > 0 && session.state !== 'closed') session.adoptQueue({ items: session.handOverQueue().items, paused: false })
       // An answer after the limit gives the Session back all the same; the queue is there already, once.
       await answer
     },

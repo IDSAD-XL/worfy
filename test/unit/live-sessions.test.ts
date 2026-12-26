@@ -13,7 +13,7 @@ import type { AgentEvent } from '../../src/shared/agent/events'
 import { LIVE_SESSIONS_FILE, LIVE_SESSIONS_VERSION, parseLiveSessions, type LiveSession } from '../../src/shared/agent/live-sessions'
 import type { OrchestratorView } from '../../src/shared/ipc/orchestrator'
 import type { SessionNodeView } from '../../src/shared/ipc/sessions'
-import { markRunSession, unmarkRunSession } from '../../src/main/schedules/run-sessions'
+import { giveRunSession, markRunSession, unmarkRunSession } from '../../src/main/schedules/run-sessions'
 import type { SessionAccount } from '../../src/shared/vendors/account'
 import { removeTestTree } from '../remove'
 
@@ -619,6 +619,18 @@ describe('LiveSessions', () => {
     registry.queue('run-1', ['next'])
     await live.settled()
     expect(recordsOf().map((each) => each.nodeId)).toEqual(['node-1', 'node-run'])
+  })
+
+  it('a Session its run gave to a person has a record, also while its agent has not answered that and it is unattended still (worfy-polish ticket 476)', async () => {
+    const { registry, live } = watcher()
+    registry.sessions.set('run-given', { sdkId: 'sdk-run', unattended: true })
+    live.node(nodeView('run-given', 'node-run'))
+    markRunSession('run-given')
+    registry.state('run-given', 'idle')
+    giveRunSession('run-given')
+    registry.queue('run-given', ['next'], true)
+    await live.settled()
+    expect(recordsOf()).toMatchObject([{ nodeId: 'node-run', vendorSessionId: 'sdk-run', state: 'idle', queue: { items: [{ text: 'next' }], held: true } }])
   })
 
   it("a run's Session resumed after a restart gets no record before the run marks it, and the file of the launch before survives (worfy-schedules ticket 16)", async () => {

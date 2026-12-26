@@ -62,7 +62,7 @@ const flush = async (): Promise<void> => {
 }
 
 /** A coordinator over steps that log what they do, the open calls of `calls`, and the test's clock. */
-function coordinator(options: { halt?: () => Promise<void>; subagentCalls?: () => Promise<OpenCall[]>; unsaved?: () => QuitQuestion['canvases'] } = {}) {
+function coordinator(options: { halt?: () => Promise<void>; subagentCalls?: () => Promise<OpenCall[]>; unsaved?: () => QuitQuestion['canvases']; stillUnsaved?: () => QuitQuestion['canvases'] } = {}) {
   const clock = new TestClock()
   const calls = new OpenCalls()
   const log: string[] = []
@@ -81,6 +81,7 @@ function coordinator(options: { halt?: () => Promise<void>; subagentCalls?: () =
     clock,
     ...(options.subagentCalls === undefined ? {} : { subagentCalls: options.subagentCalls }),
     ...(options.unsaved === undefined ? {} : { unsaved: options.unsaved }),
+    ...(options.stillUnsaved === undefined ? {} : { stillUnsaved: options.stillUnsaved }),
   }
   const grace = new QuitGrace(deps)
   return { grace, clock, calls, log, views }
@@ -316,6 +317,31 @@ describe('a Canvas that is not saved (worfy-polish ticket 472)', () => {
     grace.answer(true)
     await flush()
     expect(log).toEqual(['depart', 'record shutdown', 'quit'])
+  })
+
+  it.each(['quit', 'restart', 'rollback'] as const)('the question of a %s goes once the last Canvas is saved: no answer, so nothing goes on (worfy-polish ticket 476)', async (action) => {
+    let canvases = [...FULL, { projectId: 'shop-0a1b2c3d', name: 'shop', reason: 'the disk is full' }]
+    const { grace, log, views } = coordinator({ unsaved: () => canvases, stillUnsaved: () => canvases })
+    grace.canvasSaved()
+    expect(views).toEqual([])
+    const asked = action === 'quit' ? null : grace.mayLeave(action)
+    if (action === 'quit') grace.beforeQuit(quitEvent())
+    canvases = canvases.slice(1)
+    grace.canvasSaved()
+    expect(grace.asking).toBe(true)
+    canvases = []
+    grace.canvasSaved()
+    expect(grace.asking).toBe(false)
+    expect(views.at(-1)).toBeNull()
+    if (asked !== null) expect(await asked).toBe(false)
+    // The person's click on the window that has just gone.
+    grace.answer(true)
+    await flush()
+    expect(log).toEqual([])
+    // The next quit has nothing to ask.
+    grace.beforeQuit(quitEvent())
+    await flush()
+    expect(log).toEqual(STEPS)
   })
 
   it('a look at the Canvases that fails holds no quit', async () => {
