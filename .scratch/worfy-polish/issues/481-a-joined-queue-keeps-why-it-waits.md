@@ -29,3 +29,34 @@ Source: остатки review ticket-ов 474, 478 и 480, перечитаны 
 ## Чего не делаем
 
 Masking (`src/main/agent/session/masking.ts`, `src/shared/masking/`, `src/main/masking/`): его меняет 482. Русские страницы.
+
+## Итог
+
+Подтвердились все четыре пункта.
+
+1. **Сложенная очередь помнит Interrupt.** Правило одно: `interruptIn` (`src/main/agent/queue.ts:67`) — отметка остаётся, если она была хотя бы у одной из очередей.
+   Его берут `heldQueue` (записи живых Session-ов), `joined` в `node-sessions.ts` и Orchestrator: `keep`, `giveKept`, `relaunch`. `runQueuesApart` и `withWaiting` складывают через `heldQueue`.
+   Очередь, которую отложил Start now (`SetAside`), теперь несёт отметку сама, и её запись в `live-sessions.json` тоже.
+2. **Чат больше не говорит две вещи сразу.** Цепочка достижима: человек придержал Epic, worfy перезапустилась, Project на паузе, человек написал и его ход идёт, Update не удался и отпустил новую Wave, человек поставил второе сообщение.
+   Чат говорил «removing it lets the Epic go on», а при снятии паузы «does not go by itself after the restart», и снятое сообщение Epic не отпускало. То же с Interrupt вместо второго сообщения.
+   Теперь `resume` (`src/main/agent/continuity.ts:741`) спрашивает о такой Wave то же, что об остальных: пока человек держит, она ждёт; сняли сообщение — уходит через `oneWave`.
+   Wave, которую держат только с прошлого запуска worfy, по-прежнему решает человек: на это есть test ticket-а 474, он зелёный.
+3. **`heldWave` держит только сообщение и Interrupt человека.** Код верен, добавлен test: сообщение Run-а, которое ждало при прежней Wave, не держит Wave следующего Update-а. На названном mutant-е он красный.
+4. **Совет Codex идёт от причины.** `AccountUnreadError` несёт причину (`unreadCause`), а текст даёт `unreadStep` (`src/main/first-run/checks.ts:685`), общий со строкой Health; различается только конец: «check again» или «start the Codex Session again».
+
+**Где ещё очередь собирается заново:**
+
+- `live-sessions.ts`: `withUndecided` (два места) и `waiting` брали отметку у прежних записей, но не у отложенной Start now. Исправлено.
+- Копируют очередь целиком, отметка была и осталась: `without`, `queueAlone` (в двух файлах), `keepQueue`, `queueEntries`, `workedAgain`, `startOver`, `handOverQueue`, `run-queue.ts`, первая передача в `giveBack` (`src/main/schedules/run.ts`).
+- `giveBack`, вторая передача: очередь отпускается, и только если Interrupt не было. Отметка не нужна.
+- `MessageQueue.adopt` складывает по своему правилу: отметка принятой очереди считается, только если та удержана. Не менялось.
+
+Вне списка файлов: `queue.ts` и `node-sessions.ts` (общая функция), `src/main/workflow/profile.ts` и `src/main/first-run/checks.ts` (причина и совет), `docs/features/vendors.md` и `storage-and-diagnostics.md` (строка GitHub access краснеет и при непрочитанном Profile, а страницы об этом молчали).
+
+Проверено:
+
+- На прежнем коде красные 15 новых test-ов: пункт 1 — 10, пункт 2 — 2, пункт 4 — 3.
+- 15 mutant-ов красные. Два сначала выжили (`relaunch` без отметки самой Session и `joined` в `node-sessions.ts`), на них добавлены test-ы; на прежнем коде эти test-ы зелёные.
+- Шесть изменённых test-файлов с `--repeats 9`, 165 test-файлов затронутых модулей и тех, кто их вызывает, typecheck, eslint изменённых файлов, `check-feature-docs`, `check-personal`: exit 0.
+
+Не проверено: окно приложения, e2e, настоящие Claude Code и Codex, Windows и Linux (их проверит CI). Весь набор test-ов и gate fast по брифу не запускались.
