@@ -2,6 +2,7 @@
 
 Type: task
 Status: claimed 2026-12-26T10:24Z
+PR: #3503
 Branch: worfy-polish/484
 Blocked by: None — can start immediately
 Source: остатки прежних review и scan-ов, перечитаны в коде 2026-12-26 на `d6e58642a`
