@@ -814,7 +814,7 @@ export interface RunSession {
   queued?(): QueueSnapshot
   /**
    * Gives the live Session to a person: attended from now on, in the Node's own picks. What waits in its queue as this is
-   * called goes only after that, so no message of theirs starts an unattended turn: it is held in the queue meanwhile, where
+   * called, or is written meanwhile, goes only after that, so no message of theirs starts an unattended turn: it is held in the queue, where
    * the record of live Sessions keeps it over a quit (live-sessions.ts). An agent that refuses, or does not answer in
    * GIVE_BACK_WAIT_MS, leaves it there, held for "Send queued"; a later answer changes no queue. So does a person's
    * Interrupt meanwhile (worfy-polish ticket 478).
@@ -1768,13 +1768,10 @@ async function runSessionOf(start: (events: ScheduledStart['events']) => ReturnT
       return () => listeners.delete(listener)
     },
     giveBack: async () => {
-      const queue = session.handOverQueue()
-      if (session.state !== 'closed') session.adoptQueue({ ...queue, paused: true })
+      const handedOver = session.startHandOver()
       const answer = (async () => started.giveBack())()
       // Refused, or an agent that hangs: the Session is unattended still, and the messages stay, held for "Send queued".
-      const given = await within(answer, GIVE_BACK_WAIT_MS)
-      // Held for this wait alone, they go now; an Interrupt of the person meanwhile holds them on.
-      if (given && !queue.paused && queue.items.length > 0 && session.state !== 'closed' && session.queued().interrupted !== true) session.adoptQueue({ items: session.handOverQueue().items, paused: false })
+      handedOver(await within(answer, GIVE_BACK_WAIT_MS).catch(() => false))
       // An answer after the limit gives the Session back all the same; the queue is there already, once.
       await answer
     },
