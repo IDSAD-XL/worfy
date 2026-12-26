@@ -1,6 +1,6 @@
 # Canvas
 
-> Перевод [английской версии](../canvas.md), commit `ddb31032`.
+> Перевод [английской версии](../canvas.md), commit `aff3e52b`.
 
 Три Feature одной плоскости. **Node и Layout** — объекты на плоскости и то, как их двигают. **Find** ищет то, что есть на
 Canvas. **Вставка изображений** кладёт на него картинку. Epic frame и Done shelf описаны на отдельной странице,
@@ -429,7 +429,7 @@ Restore, прерванного сбоем. Ничего не удаляется
 появляется «Images can't be added to a Linked machine's canvas yet: paste or drop them on this machine's canvas». main тоже отказывает на такой вызов.
 Изображения, которые уже есть на этом Canvas, показываются, без resize handle, и Delete их не трогает. Если Machine недоступна, на плашке написано
 «Image not available: the Linked machine is not reachable», а когда link с этой Machine возвращается, изображение само
-загружается снова.
+загружается снова. Machine, которая не ответила при работающем link, worfy спрашивает снова каждые 30 секунд.
 
 #### Windows
 

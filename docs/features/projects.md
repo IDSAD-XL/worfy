@@ -227,6 +227,12 @@ no `gh auth token -u`, so the step fails with its version and the command that u
 `winget upgrade GitHub.cli`); so does a text that names no account while gh exits with 0, asking for gh 2.81 or later.
 Without gh at all the step names `brew install gh`, on Windows `winget install GitHub.cli`.
 
+An `origin` by a name of your ssh config, as `git@github.com-work:owner/repo.git` for a second account, counts as one on
+github.com when that name stands for it: worfy asks `ssh -G <name>`, which prints the settings and connects to nothing, and
+keeps the answer for a minute. `ssh.github.com`, GitHub's ssh server on port 443, is github.com too. The PR inbox, the
+`GitHub access` row and the other views that list a Project's repositories on GitHub go by the same rule. An `https` address
+is taken as it stands, and so is an ssh name when ssh is missing or gives no answer within 10 seconds.
+
 The write access of each account is asked with that account's own token. For a repository on a GitHub Enterprise Server
 host the token goes to gh as `GH_ENTERPRISE_TOKEN`: gh reads `GH_TOKEN` only for github.com, and without it would ask
 as the host's active account. A `GH_TOKEN` or `GITHUB_TOKEN` in the login
@@ -380,7 +386,8 @@ before the dialog, choosing the Machine, the accounts and the folder, start from
   `harnessBlocker` is step 3, `applyChoices` sets what worfy owns. `src/main/harness/attribution.ts`: the default attribution.
 - `src/main/ipc/projects.ts`, `src/shared/ipc/projects.ts`: the `projects.connect.*` channels.
 - `src/renderer/projects/ConnectProject.tsx`: the dialog. `src/renderer/projects/GithubAccount.tsx`,
-  `src/main/github/accounts.ts`: the account step; `src/main/github/auth-text.ts` reads the text output of `gh auth status`,
+  `src/main/github/accounts.ts`: the account step; `src/main/github/ssh-host.ts`: the host behind a name of the ssh config;
+  `src/main/github/auth-text.ts` reads the text output of `gh auth status`,
   for this step and for the Health check. `src/renderer/projects/FolderBrowser.tsx`, `src/main/projects/browse.ts`: the
   folders of a Linked machine. `src/main/projects/temp-folder.ts`: the `%TEMP%` rule.
 - `src/main/workflow/reader.ts`, `src/main/workflow/watch.ts`: read and watch by the layout; a failed layout is asked again

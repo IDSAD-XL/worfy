@@ -8,4 +8,7 @@ export const AUTO_APPROVAL_OUTCOMES = ['allow', 'deny', 'park', 'hard-deny', 'wo
 export type AutoApprovalOutcome = (typeof AUTO_APPROVAL_OUTCOMES)[number]
 
 /** The modes of Auto-approval a decision is told in; Off tells none. */
-export const AUTO_APPROVAL_LINE_MODES = ['shadow', 'on'] as const
+export const AUTO_APPROVAL_LINE_MODES = ['shadow', 'on', 'all'] as const
+
+/** The rule a request answered "yes" by mode All is told with: the policy did not judge it (worfy-polish ticket 497). */
+export const APPROVE_ALL_RULE = 'mode-all'

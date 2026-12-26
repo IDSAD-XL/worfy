@@ -16,7 +16,7 @@
 // screen, so «GitHub did not answer» goes once gh answers.
 //
 // Under the panel, whatever is selected, the block «Auto-approval» of the Run (worfy-auto-approve ticket 08): the
-// counters of its decisions by mode (`would-*` for Shadow), with Shadow «Shadow: N decisions so far» over every
+// counters of its decisions by mode (`would-*` for Shadow, for All each but `allow` only when there was one), with Shadow «Shadow: N decisions so far» over every
 // Run of the Project, and the list — time, outcome, rule, tool, targets, the command as the Journal masked it.
 // No block for a Run without a decision.
 //
@@ -25,7 +25,7 @@
 // words, the tool and the command as the Journal masked it. No block for a Run without a refusal.
 import { useState, type ReactNode } from 'react'
 import { create } from 'zustand'
-import { autoApprovalCounts, ON_COUNTERS, SHADOW_COUNTERS } from '../../shared/autopilot/auto-approval-summary'
+import { allNamed, autoApprovalCounts, ON_COUNTERS, SHADOW_COUNTERS, type AutoApprovalLineMode } from '../../shared/autopilot/auto-approval-summary'
 import { guardCountText, guardRuleText } from '../../shared/autopilot/guard-deny'
 import { type FactSource, type Span } from '../../shared/flight-recorder/spans'
 import { selfTime } from '../../shared/flight-recorder/summary'
@@ -419,12 +419,14 @@ function Source({ span, view }: { span: Span; view: RunView }) {
   )
 }
 
-/** «allow 3 · deny 1 · park 0 · hard-deny 0»: one mode's counters, in the order the chat names them. */
-function Counters({ mode, counts }: { mode: 'on' | 'shadow'; counts: Readonly<Record<string, number>> }) {
-  const names = mode === 'on' ? ON_COUNTERS : SHADOW_COUNTERS
+const MODE_LABELS: Record<AutoApprovalLineMode, string> = { on: 'On', all: 'All', shadow: 'Shadow' }
+
+/** «On: allow 3 · deny 1 · park 0 · hard-deny 0»: the counters `names` of one mode, in the order the chat names them. */
+function Counters({ mode, names, counts }: { mode: AutoApprovalLineMode; names: readonly string[]; counts: Readonly<Record<string, number>> }) {
+  const label = MODE_LABELS[mode]
   return (
     <span data-testid={`run-history-auto-approval-${mode}`}>
-      {mode === 'on' ? 'On' : 'Shadow'}:{' '}
+      {label}:{' '}
       {names.map((name, index) => (
         <span key={name}>
           {index > 0 ? ' · ' : ''}
@@ -438,14 +440,18 @@ function Counters({ mode, counts }: { mode: 'on' | 'shadow'; counts: Readonly<Re
 /** The block «Auto-approval» of the Run; nothing for a Run without a decision. */
 export function AutoApprovalBlock({ view }: { view: RunView }) {
   const approval = view.autoApproval
-  if (approval === undefined || approval.decisions.length === 0) return null
-  const { on, shadow } = autoApprovalCounts(approval.decisions)
+  if (approval === undefined) return null
+  // What was decided at All comes apart from the rest (runAutoApprovalSchema); the list is one, by time.
+  const decisions = approval.all === undefined ? approval.decisions : [...approval.decisions, ...approval.all].sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
+  if (decisions.length === 0) return null
+  const { on, shadow, all } = autoApprovalCounts(decisions)
   return (
     <section className="w-fr-approval" data-testid="run-history-auto-approval" aria-label="Auto-approval">
       <div className="w-fr-approval__head">
         <b>Auto-approval</b>
-        {on !== null ? <Counters mode="on" counts={on} /> : null}
-        {shadow !== null ? <Counters mode="shadow" counts={shadow} /> : null}
+        {on !== null ? <Counters mode="on" names={ON_COUNTERS} counts={on} /> : null}
+        {all !== undefined ? <Counters mode="all" names={allNamed(all)} counts={all} /> : null}
+        {shadow !== null ? <Counters mode="shadow" names={SHADOW_COUNTERS} counts={shadow} /> : null}
         {approval.shadowSoFar !== null ? (
           <span className="w-fr-muted" data-testid="run-history-auto-approval-so-far" title="Every Run of the Project so far: switch to On once the would-allow list looks right">
             Shadow: {approval.shadowSoFar} decisions so far
@@ -464,7 +470,7 @@ export function AutoApprovalBlock({ view }: { view: RunView }) {
           </tr>
         </thead>
         <tbody>
-          {approval.decisions.map((decision, index) => (
+          {decisions.map((decision, index) => (
             <tr key={index} data-testid="run-history-auto-approval-decision">
               <td>{clock(Date.parse(decision.at))}</td>
               <td>{decision.outcome}</td>

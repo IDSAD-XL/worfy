@@ -5,7 +5,7 @@
 // of its Result, or a drawn tile while there is none (ResultPicture.tsx). When nothing with a picture came in 7 days,
 // no tiles show: the heading with «View all» and the line of Code stories stay. A window of a Linked machine shows the
 // pictures of that Machine, each file fetched by its Result (ticket 13, result-files.ts); a tile says «Preview on the other
-// Machine» only when that Machine's worfy sends no such files or the file does not come. The tiles are buttons, reached with Tab; a screen reader hears the kind, the title and the time of each.
+// Machine» only when that Machine's worfy sends no such files; a file that does not come says why. The tiles are buttons, reached with Tab; a screen reader hears the kind, the title and the time of each.
 // The heading's «View all» opens Library (ticket 06, results/Library.tsx); under the tiles, the line «N Code stories since
 // yesterday →» — counted from the start of yesterday, absent when none came — opens it on Code stories only.
 // What it shows is results-tiles.ts; the list, results-store.ts; how a tile opens, open-result.tsx and

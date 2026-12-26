@@ -1,6 +1,6 @@
 # Orchestrator modes
 
-> Перевод [английской версии](../orchestrator-modes.md), commit `053d5a4f`.
+> Перевод [английской версии](../orchestrator-modes.md), commit `same-pr`.
 
 Один Feature. **Orchestrator modes** — три настройки Project-а, которые меняют то, как работает его Orchestrator: Eco
 mode, Auto-approval и Auto-continue. Они собраны в одной кнопке под полем ввода Orchestrator-а, «Modes». Эта страница
@@ -17,12 +17,12 @@ mode, Auto-approval и Auto-continue. Они собраны в одной кно
 
 - Кнопка стоит только под полем ввода Orchestrator-а; у обычной Session её нет. Она всегда показывает по иконке на режим
   в постоянном порядке — Eco mode, Auto-approval, потом Auto-continue: яркую, когда режим включён, приглушённую, когда
-  выключен, контур для Auto-approval Shadow, бледную, пока состояние неизвестно. Ширина кнопки от состояний не меняется;
-  когда в строке тесно, первой пропадает её подпись.
-- Клик, Enter, Space или ArrowDown открывают меню над ней: Eco mode (вкл. или выкл.), Auto-approval с тремя положениями
-  Off, Shadow и On, потом Auto-continue (вкл. или выкл.), у каждого строка рядом и tooltip. Стрелки, Home и End ходят по
+  выключен, контур для Auto-approval Shadow, оранжевую для Auto-approval All, бледную, пока состояние неизвестно. Ширина
+  кнопки от состояний не меняется; когда в строке тесно, первой пропадает её подпись.
+- Клик, Enter, Space или ArrowDown открывают меню над ней: Eco mode (вкл. или выкл.), Auto-approval с четырьмя положениями
+  Off, Shadow, On и All, потом Auto-continue (вкл. или выкл.), у каждого строка рядом и tooltip. Стрелки, Home и End ходят по
   пунктам, Enter и Space выбирают, Esc закрывает меню и возвращает фокус на кнопку, Tab закрывает. Выбор пункта меню не
-  закрывает: в нём видно новое состояние.
+  закрывает: в нём видно новое состояние. Только Auto-approval All закрывает меню и сначала спрашивает.
 - Пункт, состояние которого ещё читается, недоступен, и его tooltip говорит «Reading …»; пункт, состояние которого
   прочитать не удалось, недоступен с причиной. Пока пункт недоступен по этой или любой другой причине, причина стоит и
   текстом в меню, с переносом по ширине меню: под Eco mode, под заголовком Auto-approval, под Auto-continue. Screen reader
@@ -50,7 +50,7 @@ Ticket-а. Если Profile изменили вне worfy после того, �
   записывает поверх неё собственное состояние worfy.
 - Пока worfy запущен с открытым debugging port или pipe (`--remote-debugging-port`, `--remote-debugging-pipe`) или Node
   inspector (`--inspect`), Auto-approval в Off, что бы ни было сохранено: любая программа на Machine могла бы тогда
-  управлять окном worfy. Меню показывает Off, и три положения недоступны. Текст под заголовком называет причину, говорит
+  управлять окном worfy. Меню показывает Off, и четыре положения недоступны. Текст под заголовком называет причину, говорит
   перезапустить worfy без этого и называет сохранённый mode, если это не Off; tooltip каждого положения тоже называет
   причину и сохранённый mode. Сохранённый mode снова действует после старта без них. Сохранённый mode из меню в
   это время не меняется. В собранном worfy
@@ -60,6 +60,12 @@ Ticket-а. Если Profile изменили вне worfy после того, �
   оба остаются.
 - В run-е Autopilot mode решает ответ на запрос разрешения: Off отказывает, Shadow отказывает и записывает, что сделала бы
   approval policy, On отвечает по policy ([Auto-approval](auto-approval.md)).
+- All отвечает «да» на каждый запрос разрешения в каждой Session Project-а, в том числе с человеком
+  ([Auto-approval, All](auto-approval.md#all)). Его выбор открывает вопрос «Allow everything in this Project?», который
+  говорит, что будет разрешено (любая команда, запись и удаление вне Project-а, `git push`, вызовы Integrations), в каких
+  Session-ах и на какой Machine, и что worfy не может отменить то, что агенты с этим сделают. «Allow everything» включает
+  All; Cancel, на котором стоит фокус, Esc и клик мимо оставляют mode прежним. Вопрос исчезает сам, когда этот mode больше
+  нельзя выбрать или All включили в другом месте. Другой mode после All выбирается без вопроса.
 
 #### Auto-continue
 
@@ -173,7 +179,7 @@ Ticket-а. Если Profile изменили вне worfy после того, �
 
 | Что | Где |
 | ---- | ----- |
-| Кнопка и меню Modes | `src/renderer/session/composer/Modes.tsx` |
+| Кнопка и меню Modes, вопрос перед All | `src/renderer/session/composer/Modes.tsx`, `src/renderer/session/modes/ApproveAllDialog.tsx` |
 | Eco mode | `src/main/ipc/eco-mode.ts`, `src/shared/ipc/eco-mode.ts`, `src/shared/agent/plan-preset.ts`, `src/renderer/session/modes/eco-mode.ts` |
 | Auto-approval | `src/main/ipc/auto-approve.ts`, `src/shared/ipc/auto-approve.ts`, `src/main/settings/store.ts`, `src/renderer/session/modes/auto-approval.ts` |
 | Как причина называет Machine Project-а | `src/renderer/session/modes/project-machine.ts` |
@@ -192,7 +198,7 @@ Ticket-а. Если Profile изменили вне worfy после того, �
 
 | Test | Что покрывает |
 |---|---|
-| `test/unit/modes-menu.test.tsx` | Кнопка и меню Modes: только у Orchestrator-а, иконки в постоянном порядке и постоянной ширины, клавиатура, пункты Eco mode, Auto-approval и Auto-continue, их чтение, запись, toast-ы и недоступные состояния, причина текстом в меню и Machine, которую она называет. |
+| `test/unit/modes-menu.test.tsx` | Кнопка и меню Modes: только у Orchestrator-а, иконки в постоянном порядке и постоянной ширины, клавиатура, пункты Eco mode, Auto-approval и Auto-continue, их чтение, запись, toast-ы и недоступные состояния, вопрос перед Auto-approval All, причина текстом в меню и Machine, которую она называет. |
 | `test/contract/auto-continue-setting.test.ts` | Настройка в `app-settings.json` и каналы обратного отсчёта: ожидание run-а раньше ручного, метка окна, Retry now и Cancel тому, кто ждёт, read-only доступ. |
 | `test/contract/orchestrator-continue.test.ts` | Ручной turn: 529 и одно продолжение с его строками, выключенный переключатель, сообщение человека во время ожидания, переключатель, выключенный во время него, и закрытая Session, push без результата (и через разрешение, отвеченное посреди turn-а), turn, который прервал человек, сообщение, поставленное в очередь во время turn-а, отказ Limits, два Project-а, подключение в приложении, run Autopilot на той же Session и Retry now обратного отсчёта (одно продолжение, и после двойного клика, и после таймера) и Cancel (ничего не отправлено, и когда срабатывает таймер). Временный 429 дважды подряд. |
 | `test/contract/app-orchestrators-continue.test.ts` | Подключение в приложении на Codex: окна, как их прочитали последний раз, и бесплатное чтение Limits доходят до ручного продолжения. |

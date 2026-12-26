@@ -401,6 +401,31 @@ describe('Sent', () => {
     })
   })
 
+  it('takes no second decision on an item while its mark reads Sent; after 24 hours, and for an item that moved, it does (worfy-polish ticket 492)', async () => {
+    const service = makeService()
+    await register(service)
+    const window = makeWindow(1)
+    await get(window)
+    const CHIP = '(manual) The chip shows the server.'
+    const check = (item: number, verdict: 'pass' | 'fail') => () => service.checkDecision(ALPHA, { epic: 'demo', num: 1, item, itemText: CHIP, verdict })
+    expect(check(1, 'pass')).not.toThrow()
+    service.markSent(ALPHA, { epic: 'demo', num: 1, item: 1, verdict: 'pass' })
+    for (const verdict of ['pass', 'fail'] as const) expect(check(1, verdict)).toThrow('The decision on item 1 of demo 01 is already sent (pass): it waits for its line in the Ticket')
+    now += 24 * HOUR - 1
+    expect(check(1, 'pass')).toThrow(/already sent/)
+    // "Not recorded yet": Send again goes.
+    now += 1
+    expect(check(1, 'pass')).not.toThrow()
+
+    // Sent again, then the item moves: the skill refuses that decision, so the owner decides once more.
+    service.markSent(ALPHA, { epic: 'demo', num: 1, item: 1, verdict: 'pass' })
+    expect(check(1, 'pass')).toThrow(/already sent/)
+    const file = join(alpha, '.scratch', 'demo', 'issues', '01-first.md')
+    writeFileSync(file, readFileSync(file, 'utf8').replace(`- [ ] ${CHIP}`, `- [ ] (manual) A new check.\n- [ ] ${CHIP}`))
+    await vi.waitFor(() => expect(rowOf(window.sent.at(-1), 'Alpha 01.2')).toMatchObject({ sent: { changed: true } }), { timeout: ms(15_000), interval: 50 })
+    expect(check(2, 'pass')).not.toThrow()
+  })
+
   it('refuses to mark an item that does not wait for the owner', async () => {
     const service = makeService()
     await register(service)

@@ -1,6 +1,6 @@
 // The `autoApproval` domain (worfy-auto-approve ticket 06): the Auto-approval switch in the bar under
 // the Orchestrator's input field (src/renderer/session/modes/auto-approval.ts). The mode of a
-// Project — Off, Shadow or On — is a setting of this Machine in app-settings.json of worfy's data
+// Project — Off, Shadow, On or All — is a setting of this Machine in app-settings.json of worfy's data
 // folder (`autoApproval` of src/shared/settings/app-settings.ts), not a field of the Profile: an agent
 // rewrites a Profile with a plain command, and the mode decides whether worfy answers the agent's
 // permission requests (spec of the Epic, "decided without the owner", item 3; "security", item 5).
@@ -34,7 +34,7 @@ export type AutoApprovalState = z.infer<typeof autoApprovalStateSchema>
 /** The mode of Project `projectId`: Off while it has none. Writes nothing. */
 export const autoApprovalRead = invokeChannel('autoApproval.read', z.object({ projectId: autoApprovalProjectIdSchema }), autoApprovalStateSchema, 'project', 'read')
 
-/** Sets the mode of Project `projectId`: the click of the switch. Shadow and On are refused while `blocked`. Answers the state after it. */
+/** Sets the mode of Project `projectId`: the click of the switch. All but Off is refused while `blocked`. Answers the state after it. */
 export const autoApprovalSet = invokeChannel(
   'autoApproval.set',
   z.object({ projectId: autoApprovalProjectIdSchema, mode: autoApprovalModeSchema }),
@@ -47,13 +47,13 @@ export const autoApprovalSet = invokeChannel(
 export const autoApprovalChanged = eventChannel('autoApproval.changed', z.object({ projectId: autoApprovalProjectIdSchema, state: autoApprovalStateSchema }), 'project', 'read')
 
 /**
- * Why a window of this Machine cannot set Shadow or On on a Linked machine: this run of worfy has a
+ * Why a window of this Machine cannot set any mode but Off on a Linked machine: this run of worfy has a
  * debugging port or the Node inspector open (debugAccess()); null — nothing. `local`: it is this
  * Machine's own run, asked by a window that shows a Linked machine.
  */
 export const autoApprovalBlockedHere = invokeChannel('autoApproval.blockedHere', z.void(), z.object({ blocked: z.string().nullable() }), 'local')
 
-/** Why Shadow and On are refused while `blocked`: the text of both Machines' refusals. */
+/** Why all but Off is refused while `blocked`: the text of both Machines' refusals. */
 export const autoApprovalDebugRefusal = (blocked: string): string => `Auto-approval stays off: ${blocked}, so any program on this Machine could call this channel`
 
 declare module './channels' {

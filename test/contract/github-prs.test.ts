@@ -570,7 +570,11 @@ describe('PrTracker over the gh stub', () => {
     expect((await tracker.read('/r', ['demo/02'])).pulls.map((each) => each.number)).toEqual([1, 2])
     listFails = true
     now = 60_000
-    expect(await tracker.read('/r', ['demo/02'])).toEqual({ pulls: [], gh: { available: false, error: 'no network', intervalMs: 120_000 } })
+    const failed = { pulls: [], gh: { available: false, error: 'no network', intervalMs: 120_000 }, failedAt: 60_000 }
+    expect(await tracker.read('/r', ['demo/02'])).toEqual(failed)
+    // Read again before the next list: the same failure, of the same time.
+    now = 90_000
+    expect(await tracker.read('/r', ['demo/02'])).toEqual(failed)
   })
 
   it('runs gh at most once per interval, however often it is asked, and one read at a time', async () => {
@@ -598,7 +602,7 @@ describe('PrTracker over the gh stub', () => {
     const tracker = new PrTracker({ run, now: () => now })
 
     const first = await tracker.read(root, ['demo/01'])
-    expect(first).toEqual({ pulls: [], gh: { available: false, error: 'gh not found (/nonexistent/worfy/gh)', intervalMs: 120_000 } })
+    expect(first).toEqual({ pulls: [], gh: { available: false, error: 'gh not found (/nonexistent/worfy/gh)', intervalMs: 120_000 }, failedAt: 0 })
     expect(count).toBe(1) // no branch search while gh fails
 
     now = 60_000

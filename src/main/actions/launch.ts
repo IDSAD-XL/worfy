@@ -153,7 +153,7 @@ export interface LaunchDeps {
    * Without it "Record owner check" is refused.
    */
   acceptance?: {
-    /** Throws, with the reason, when the item is not a manual item waiting for the owner or its text is not `itemText`. */
+    /** Throws, with the reason, when the item is not a manual item waiting for the owner, its text is not `itemText`, or a decision on it is already sent. */
     check(projectId: string, decision: Pick<SeenOwnerCheck, 'epic' | 'num' | 'item' | 'itemText' | 'verdict'>): void | Promise<void>
     markSent(projectId: string, decision: Pick<OwnerCheckDecision, 'epic' | 'num' | 'item' | 'verdict'>): void | Promise<void>
   }
@@ -352,6 +352,8 @@ export class ActionLauncher {
   private readonly following = new Set<string>()
   /** "Run wave" clicks between the click and the send, by Project and Epic. */
   private readonly sendingWaves = new Set<string>()
+  /** The last decision of "Record owner check" between its check and its Sent mark: the next one waits, so its check sees the mark. */
+  private deciding: Promise<unknown> = Promise.resolve()
   private readonly waves: SentWaves | null
   private revision = 0
   private watching = false
@@ -552,10 +554,10 @@ export class ActionLauncher {
   /**
    * "Record owner check": the owner's decision on one manual item to the Project's Orchestrator. Refused, with the
    * reason and nothing sent, while Autopilot runs in the Project, when the template is empty or does not render, and
-   * when the Acceptance service does not take the decision (the item is not a manual item waiting for the owner, or its
-   * text changed since the owner saw it). Autopilot is asked again after the last await: a Run may start meanwhile. The
-   * decision is kept as "Sent" only after the send: a Session closed meanwhile (a relaunch, a Stop) throws, and the item
-   * does not read "Sent" for a decision that never went.
+   * when the Acceptance service does not take the decision (the item is not a manual item waiting for the owner, its
+   * text changed since the owner saw it, or a decision on it is already sent). Autopilot is asked again after the last
+   * await: a Run may start meanwhile. The decision is kept as "Sent" only after the send: a Session closed meanwhile (a
+   * relaunch, a Stop) throws, and the item does not read "Sent" for a decision that never went.
    */
   async ownerCheck(projectId: string, decision: SeenOwnerCheck): Promise<OwnerCheckResult> {
     if (this.autopilot?.running(projectId) === true) throw new Error(OWNER_CHECK_AUTOPILOT_HINT)
@@ -565,23 +567,28 @@ export class ActionLauncher {
     const itemHash = itemTextHash(decision.itemText)
     const state = ownerCheckState({ template: this.deps.settings(projectId).actionTemplates.ownerCheck, decision: { ...decision, itemHash } })
     if (!state.enabled) throw new Error(state.reason)
-    const view = await this.deps.orchestrators.open(projectId)
-    if (view.sessionId === null) throw new Error('The Orchestrator has no Session')
-    const session = this.deps.registry.get(view.sessionId)
-    const { epic, num, item, itemText, verdict } = decision
-    await acceptance.check(projectId, { epic, num, item, itemText, verdict })
-    if (this.autopilot?.running(projectId) === true) throw new Error(OWNER_CHECK_AUTOPILOT_HINT)
-    // The Epic's and the Ticket's names and the Project's path go to the agent unmasked (worfy-prompt-privacy 03), and
-    // so does the hash: masked, it would match no item.
-    session.keepUnmasked?.([...workflowIdentifiers(epic, this.deps.projectRoot(projectId), [{ epic, num, slug: '' }]), itemHash])
-    const delivery = session.send(state.text)
-    try {
-      await acceptance.markSent(projectId, { epic, num, item, verdict })
-    } catch (error) {
-      // The text has gone: the skill writes the line whatever the mark. Without the mark the row shows no "Sent".
-      console.warn(`[actions] ${projectId}: ${epic} ${ticketNumber(num)} item ${item} sent, but not kept as Sent`, error)
+    const { sessionId } = await this.deps.orchestrators.open(projectId)
+    if (sessionId === null) throw new Error('The Orchestrator has no Session')
+    const send = async (): Promise<OwnerCheckResult> => {
+      const session = this.deps.registry.get(sessionId)
+      const { epic, num, item, itemText, verdict } = decision
+      await acceptance.check(projectId, { epic, num, item, itemText, verdict })
+      if (this.autopilot?.running(projectId) === true) throw new Error(OWNER_CHECK_AUTOPILOT_HINT)
+      // The Epic's and the Ticket's names and the Project's path go to the agent unmasked (worfy-prompt-privacy 03), and
+      // so does the hash: masked, it would match no item.
+      session.keepUnmasked?.([...workflowIdentifiers(epic, this.deps.projectRoot(projectId), [{ epic, num, slug: '' }]), itemHash])
+      const delivery = session.send(state.text)
+      try {
+        await acceptance.markSent(projectId, { epic, num, item, verdict })
+      } catch (error) {
+        // The text has gone: the skill writes the line whatever the mark. Without the mark the row shows no "Sent".
+        console.warn(`[actions] ${projectId}: ${epic} ${ticketNumber(num)} item ${item} sent, but not kept as Sent`, error)
+      }
+      return { sessionId, text: state.text, delivery }
     }
-    return { sessionId: view.sessionId, text: state.text, delivery }
+    const sent = this.deciding.then(send)
+    this.deciding = sent.catch(() => undefined)
+    return sent
   }
 
   /**

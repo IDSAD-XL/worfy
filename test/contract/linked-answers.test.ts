@@ -424,7 +424,7 @@ describe('a Run of Autopilot', () => {
     profileReason: `no profile: ${TOKEN}`,
     skippedLines: 0,
     error: `EACCES ${TOKEN}`,
-    autoApproval: { decisions: [{ at: 't', mode: 'on', outcome: 'allow', rule: 'outside', tool: 'Bash', targets: [`/tmp/${BY_HAND}`], command: `echo ${TOKEN}` }], shadowSoFar: null },
+    autoApproval: { decisions: [{ at: 't', mode: 'on', outcome: 'allow', rule: 'outside', tool: 'Bash', targets: [`/tmp/${BY_HAND}`], command: `echo ${TOKEN}` }], shadowSoFar: null, all: [{ at: 't', mode: 'all', outcome: 'allow', rule: 'mode-all', tool: 'Bash', targets: [`/tmp/${BY_HAND}`], command: `rm ${TOKEN}` }] },
     guard: [{ at: 't', rule: 'r', tool: 'Bash', command: `rm ${BY_HAND}` }],
     rev: 1,
   }
@@ -437,7 +437,7 @@ describe('a Run of Autopilot', () => {
     github: { reason: 'gh: ‹API_KEY_1›' },
     profileReason: 'no profile: ‹API_KEY_1›',
     error: 'EACCES ‹API_KEY_1›',
-    autoApproval: { decisions: [{ targets: ['/tmp/‹SECRET_1›'], command: 'echo ‹API_KEY_1›' }] },
+    autoApproval: { decisions: [{ targets: ['/tmp/‹SECRET_1›'], command: 'echo ‹API_KEY_1›' }], all: [{ targets: ['/tmp/‹SECRET_1›'], command: 'rm ‹API_KEY_1›' }] },
     guard: [{ command: 'rm ‹SECRET_1›' }],
   }
   let calls: Calls

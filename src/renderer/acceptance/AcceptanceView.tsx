@@ -16,6 +16,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { linkedBuildLine, linkedCommit, olderWorfyText, type BuildMachine } from '../../shared/acceptance/linked-build'
 import { OWNER_CHECK_AUTOPILOT_HINT } from '../../shared/actions/render-template'
 import { MAIN_WAITS_FOR_CI, NO_UPDATE_CHECK, UPDATE_NOT_HERE, type AcceptanceGroupName, type AcceptanceItemRow, type AcceptanceRow, type AcceptanceSent, type AcceptanceStable, type AcceptanceTicket } from '../../shared/ipc/acceptance'
+import { MAY_HAVE_BEEN_SENT } from '../../shared/ipc/linked'
 import { OWNER_CHECK_COPIES, OWNER_CHECK_PLATFORMS, OWNER_CHECK_SHA, type OwnerCheckCopy, type OwnerCheckPlatform, type OwnerCheckVerdict } from '../../shared/projects/action-templates'
 import type { EvidenceItem } from '../../shared/workflow/types'
 import { evidenceCommitOf } from '../../shared/workflow/evidence'
@@ -92,7 +93,7 @@ interface ListRowProps {
   row: AcceptanceRow
   selected: boolean
   sent: AcceptanceSent | null
-  /** Why main did not take the last decision of the row; undefined when it did, or none was sent. */
+  /** Why main did not take the last decision of the row, or MAY_HAVE_BEEN_SENT; undefined when it did, or none was sent. */
   refusal: string | undefined
 }
 
@@ -102,7 +103,7 @@ function ListRow({ group, row, selected, sent, refusal }: ListRowProps) {
   else if (refusal !== undefined)
     side = (
       <span className="w-acc-error" title={refusal} data-testid="acceptance-row-refused">
-        Refused
+        {refusal === MAY_HAVE_BEEN_SENT ? 'May have been sent' : 'Refused'}
       </span>
     )
   else if (sent !== null) side = 'Not recorded'

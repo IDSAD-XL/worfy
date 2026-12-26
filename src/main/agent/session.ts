@@ -74,6 +74,8 @@
 // permission request at once. At Auto-approval Off it refuses each, and each refusal reaches its
 // subscribers as a `refused_dialog` event; at Shadow and On the driver asks the run's approval policy
 // (SessionLaunch.approval, worfy-auto-approve ticket 04), and each decision is an `auto_approval` event.
+// At All (worfy-polish ticket 497) the gate says "yes" to every permission request, in any Session of the Project, one
+// with a person too: the Session reads the mode at each request (allApproved()), and the driver reads no settings.
 // A stopped run gives such a Session back to a person as it runs (becomeAttended, worfy-autopilot-queue
 // ticket 08): the same process goes on in the Node's own permission setting, its background tasks live,
 // and the driver asks the person from the next permission request on. The variables of the run stay in its environment,
@@ -170,7 +172,7 @@ import { mergeSettings } from './session/models'
 import { EXIT_WAIT_MS, exitOf, HALT_TURN_MS, hasExited, KILL_EXIT_MS, stopWaiting, waitForExit, within } from './session/process'
 import { defaultQuietWatch, NO_OUTSIDE_SIGNS, sleptBetween, type OutsideSigns, type QuietWatch } from './session/quiet-signs'
 import { pushSettings, STDERR_KEEP, type MaskedOutgoing, type Run, type SendOptions } from './session/run'
-import type { EventSink, SessionControls, SessionHabits, SessionInfo } from './session/types'
+import type { EventSink, SessionApprovesAll, SessionControls, SessionHabits, SessionInfo } from './session/types'
 import { ATTENDED, launchSettings, settingsChangeRefusal, type SessionLaunch } from './session-settings'
 
 // What the importers of this module read from it lives in src/main/agent/session/; it stays importable from here.
@@ -183,6 +185,7 @@ export type {
   QueryFactory,
   QueryHandle,
   QueryRequest,
+  SessionApprovesAll,
   SessionControls,
   SessionHabits,
   SessionInfo,
@@ -203,6 +206,12 @@ export const STATIC_CLAUDE_PARTS: SessionVendorParts = {
   capabilities: () => Promise.resolve(CLAUDE_CAPABILITIES),
   commands: { list: (handle) => handle.commands() },
   mcp: claudeMcp,
+}
+
+/** How many turns of a Session ended, a process that died counted as one, and why the last one failed; null: it did not. */
+export interface TurnsEnded {
+  count: number
+  failure: string | null
 }
 
 /** What an action on an MCP server may need beyond the Session (worfy-mcp-live ticket 05). */
@@ -288,6 +297,8 @@ export const REPORT_WAIT_MS = 30_000
 export const REPORT_COMING = 'worfy: a background task of the run has just ended. Your message waits in the queue until the agent has answered its report, or 30 seconds when no report comes.'
 /** The same, when messages are held in the queue. */
 export const REPORT_COMING_PAST_HELD = `${REPORT_COMING} It goes by itself then; the messages held before it stay held.`
+/** Why a turn a person interrupted, or worfy did for them, failed (TurnsEnded): the Vendor's own words tell a person nothing. */
+const TURN_INTERRUPTED = 'The turn was interrupted'
 /** The longest refusal of the agent's own shown, in characters. */
 const REFUSAL_TEXT = 200
 
@@ -297,6 +308,7 @@ export class Session {
   private current: string
   private sdkSessionId: string | null
   private stateValue: SessionState = 'starting'
+  private turnsEndedValue: TurnsEnded = { count: 0, failure: null }
   private run: Run | null = null
   private interrupted = false
   /** See interruptId. */
@@ -355,6 +367,7 @@ export class Session {
     (event) => this.emit(event),
     (pending) => this.permissionsChanged(pending),
     (agent) => this.worksBeside(agent),
+    () => this.allApproved(),
   )
   /** The requests that were open when the running turn began: none of them is one the turn waits for. */
   private openBefore: ReadonlySet<string> = new Set()
@@ -418,6 +431,8 @@ export class Session {
     private readonly habitsOf: SessionHabits | null = null,
     /** Whose agent runs the Session. */
     private readonly vendor: VendorId = 'claude',
+    /** Whether Auto-approval of the Project a folder is in is All (worfy-polish ticket 497); null: never. */
+    private readonly approvesAll: SessionApprovesAll | null = null,
   ) {
     this.quietWatch = { ...defaultQuietWatch(), ...quiet }
     this.guardLog = guardLogFolder === null ? null : guardLogFile(guardLogFolder)
@@ -473,6 +488,11 @@ export class Session {
 
   get state(): SessionState {
     return this.stateValue
+  }
+
+  /** The turns that ended so far, for who looks at the Session instead of following its events (an Agent review). */
+  get turnsEnded(): TurnsEnded {
+    return this.turnsEndedValue
   }
 
   /** The Vendor session (Claude: the SDK session) this one runs or will resume, once known. */
@@ -839,7 +859,12 @@ export class Session {
       interrupted: true,
       beforeAgent: true,
     })
+    this.turnEnds(TURN_INTERRUPTED)
     this.setState('starting')
+  }
+
+  private turnEnds(failure: string | null): void {
+    this.turnsEndedValue = { count: this.turnsEndedValue.count + 1, failure }
   }
 
   /**
@@ -951,6 +976,25 @@ export class Session {
    */
   releaseParked(): void {
     this.permissions.releaseParked()
+  }
+
+  /**
+   * Whether Auto-approval All answers this Session's permission requests now (worfy-polish ticket 497): the mode the run
+   * gave its launch, or the one of the Project its folder is in, which a Session with a person has alone. One that cannot
+   * be read is Off.
+   */
+  private allApproved(): boolean {
+    try {
+      return this.launch.approval?.mode() === 'all' || this.approvesAll?.(this.cwd) === true
+    } catch (error) {
+      console.warn(`[agent] Session ${this.current}: could not read the Auto-approval mode, the request is answered as at Off`, error)
+      return false
+    }
+  }
+
+  /** Answers the open permission requests Auto-approval All covers, once it was turned on; questions and plans stay open. */
+  approveOpen(): void {
+    this.permissions.approveOpen()
   }
 
   /** The open requests the approval policy parked for the owner (worfy-auto-approve ticket 07). */
@@ -1332,6 +1376,8 @@ export class Session {
       if (this.stateValue === 'idle') this.next()
       return false
     }
+    // An interrupt without an answer, or none sent (stopWork): the turn ends with its process, and no result tells of it.
+    if (inTurn(this.stateValue)) this.turnEnds(TURN_INTERRUPTED)
     this.returnUnbegun(run)
     // The old process is closed first: begin() then only waits for its exit, never kills it at the limit.
     this.run = null
@@ -1754,6 +1800,7 @@ export class Session {
     this.returnUnbegun(run)
     // What waits in the queue goes when the user asks ("Send queued"), not into a new process by itself.
     this.holdQueue()
+    this.turnEnds(error)
     this.setState('error', error)
     // The agent is gone: nobody waits for these answers any more.
     this.permissions.cancelAll()
@@ -1879,16 +1926,19 @@ export class Session {
         if (this.stateValue === 'idle' || this.stateValue === 'starting') this.turnBegins()
         return
       }
-      case 'result':
+      case 'result': {
         // A failed turn after agent.interrupt counts as interrupted even when the Vendor gives no
         // abort reason; a turn that finished normally despite the request does not.
-        this.emit({ ...event, interrupted: event.interrupted || (this.interrupted && event.isError) })
+        const interrupted = event.interrupted || (this.interrupted && event.isError)
+        this.turnEnds(interrupted ? TURN_INTERRUPTED : event.isError ? (event.error ?? 'The turn ended with an error') : null)
+        this.emit({ ...event, interrupted })
         this.interrupted = false
         // A turn that ended leaves no request of its own to answer; a Subagent in the background still waits for its answer.
         this.permissions.cancelOf((agent) => agent === null || !this.subagentsMayLive())
         this.setState('idle')
         this.next()
         return
+      }
       default:
         this.emit(event)
         if (isTaskEvent(event)) this.takeTasks(event)

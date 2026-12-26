@@ -18,7 +18,7 @@
 // - Two records are its own (store.ts): the answers to Tickets the owner sent («Sent»), and the failed Runs dismissed.
 //   They are kept in the Project's data folder, so they live through a restart; nothing is written into a repository
 //   (ADR-0005).
-import { ANSWER_RECORD_MS, asksOf, type Ask, type AskList, type AskSources, type AskWords } from '../../shared/asks/asks'
+import { ANSWER_RECORD_MS, answerSent, asksOf, ticketAsked, type Ask, type AskList, type AskSources, type AskWords } from '../../shared/asks/asks'
 import { waitsForYou } from '../../shared/acceptance/queue'
 import { readAskRecords, writeAskRecords, type AskRecords } from './store'
 
@@ -144,7 +144,7 @@ export class AsksHub {
 
   /**
    * Keeps an answer the owner sent to a Ticket that waits for them: its Ask reads «Sent», out of the count, until the
-   * Ticket's `Status:` or `Blocked reason:` changes, and «Not recorded yet» after ANSWER_RECORD_MS without a change.
+   * Ticket's `Status:`, `Blocked reason:` or question changes, and «Not recorded yet» after ANSWER_RECORD_MS without a change.
    * A second answer replaces the first. Throws when the Ticket does not wait for the owner's answer.
    */
   async markSent(projectId: string, ticket: { epic: string; num: number }): Promise<void> {
@@ -160,9 +160,9 @@ export class AsksHub {
     const pending = records.ticketAnswers.filter((answer) => {
       if (answer.epic === ticket.epic && answer.num === ticket.num) return false
       const its = sources.tickets.find((each) => each.epic === answer.epic && each.num === answer.num)
-      return its === undefined || (answer.state === its.state && answer.statusAt === (its.statusAt ?? null) && answer.blockedReason === (its.blockedReason ?? null))
+      return its === undefined || answerSent(answer, its, now) !== null
     })
-    pending.push({ epic: ticket.epic, num: ticket.num, at: now, state: waiting.state, statusAt: waiting.statusAt ?? null, blockedReason: waiting.blockedReason ?? null })
+    pending.push({ epic: ticket.epic, num: ticket.num, at: now, state: waiting.state, statusAt: waiting.statusAt ?? null, blockedReason: waiting.blockedReason ?? null, asked: ticketAsked(waiting) })
     this.keepRecords(projectId, kept, { ...records, ticketAnswers: pending })
   }
 

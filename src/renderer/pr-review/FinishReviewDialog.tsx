@@ -5,7 +5,8 @@
 //   verdict is a line beside it, never chosen by itself — and every comment exactly as it goes: `path:line` and its
 //   text, «by the agent» on a comment the agent wrote and the person did not edit, Remove on each (the comment stays
 //   in the draft until a Submit takes the rest).
-// - The dialog keeps the texts it opened with: a change of the draft while it is open does not change what goes. One
+// - The dialog keeps the texts it opened with: a change of the draft while it is open does not change what goes, and main
+//   refuses the Submit when the draft got a comment the dialog did not show (worfy-polish ticket 496). One
 //   change it takes: GitHub did not confirm a Submit (of this dialog, or of one closed before its answer), and the texts
 //   that went are locked, or they are free again. A summary typed since stands under the one that went (worfy-polish 354).
 // - Inactive: Approve and Request changes on the person's own PR; Comment and Request changes without a summary and
@@ -178,7 +179,9 @@ export function FinishReviewDialog({ projectId, repo, number, draft, current, he
     setReason(null)
     const sentEvent = event
     const count = comments.length
-    void invoke('prReview.submit', { projectId, repo, number, event, body: summary, comments, commit: opened.commit, head: headNow })
+    // Main refuses a comment of the draft it is not told of: one written since the dialog opened.
+    const left = opened.comments.filter((each) => removed.has(each.index)).map((each) => each.comment)
+    void invoke('prReview.submit', { projectId, repo, number, event, body: summary, comments, ...(left.length === 0 ? {} : { removed: left }), commit: opened.commit, head: headNow })
       .then((answer) => {
         if (!answer.ok) {
           setReason(failureReason('prReview.submit', answer.error))

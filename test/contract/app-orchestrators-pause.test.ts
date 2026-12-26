@@ -2228,6 +2228,25 @@ describe('the continuation after a restart in a paused Project (worfy-polish tic
     })
   }
 
+  it('a person held the Epic when worfy went down, and the next Update tells the Orchestrator of the paused Project to finish its Wave: the Wave is still kept, so the lift says that the Epic does not go by itself (worfy-polish ticket 493)', async () => {
+    const { boundaryWaits, holdWave, heldWaves, WaveBoundary } = await import('../../src/main/update/wave-boundary')
+    const { changeUpdateState, updateStateFile } = await import('../../src/main/update/state')
+    const lines = epicLines()
+    const h = await startAfterRestart(true, {
+      state: 'idle',
+      beforeRun: async () => (await withRunKnown(), holdWave(updateStateFile(), { projectId: PROJECT, epic: 'demo-epic', version: '0.7.0', at: Date.now() - 60_000, failed: true, settled: true, outrun: true })),
+    })
+    await h.reported(HELD)
+    changeUpdateState((state) => ({ ...state, build: { phase: 'ready', sha: 'd'.repeat(40), version: '0.9.0' } }))
+    await new WaveBoundary({ stateFile: updateStateFile, enabled: () => true, projects: () => Promise.resolve([{ projectId: PROJECT, epic: 'demo-epic' }]), send: () => Promise.resolve(), restart: () => new Promise(() => undefined), timer: () => () => undefined }).check()
+    expect(boundaryWaits(updateStateFile(), PROJECT)).toBe(true)
+    expect(heldWaves(updateStateFile())).toMatchObject([{ version: '0.7.0', outrun: true }])
+    h.setPaused(false)
+    await h.reported(STAYED)
+    await vi.waitFor(() => expect(lines).toEqual([STAYS_LINE]), UNTIL)
+    expect(h.prompts).toEqual([])
+  })
+
   for (const paused of [false, true]) {
     for (const state of ['idle', 'busy'] as const) it(`a person held the Epic when worfy went down, and the Orchestrator, ${state === 'busy' ? 'cut off in a turn' : 'idle then'}, does not open at ${paused ? 'the lift' : 'the start'}: the next start says that the Epic does not go by itself, the one after nothing (worfy-polish ticket 474)`, async () => {
       const { holdWave } = await import('../../src/main/update/wave-boundary')

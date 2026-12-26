@@ -15,7 +15,7 @@ worfy command, no Card, no Autopilot run. New to the terms: start with [Concepts
 
 | Where | What |
 |---|---|
-| The **Schedules** View button | The Schedules view: every Schedule of the Machine. By default the button stands in the footer, after Runs, and moves like the other View buttons ([App shell](app-shell.md#view-buttons)). Its tooltip is "Schedules — sessions that start by time on this machine" |
+| The **Schedules** View button | The Schedules view: every Schedule of the Machine. By default the button stands in the footer, after Runs, and moves like the other View buttons ([App shell](app-shell.md#view-buttons)). Its tooltip is "Schedules — sessions that start by time on this machine", "… on the Linked machine" in a window on one |
 | Its badge | The Schedules of every Project that wait for an Accept or are paused after failed runs |
 | Command palette | The row "Schedules" in the group View; it is found by "scheduled sessions", "scheduled runs", "cron" and "timer" too |
 | The Project panel | Needs you lists a Schedule that needs Accept (Review) and one paused after three failed runs (Resume); both open the Schedules view ([Project panel](project-panel.md)). The "+" of the panel has "Scheduled tasks", which opens the view too |
@@ -272,16 +272,17 @@ The branch has no upstream, so a plain `git push` leads nowhere by itself. No gi
 the repository. A new Session Node appears on the Project's Canvas: a Session of the Schedule's Vendor and model, with its
 folder in the worktree, without a person, whose first message is the Schedule's prompt.
 
-The Session runs with the Project's Auto-approval as it is: Off, Shadow or On ([Auto-approval](auto-approval.md)). Its
+The Session runs with the Project's Auto-approval as it is: Off, Shadow, On or All ([Auto-approval](auto-approval.md)). Its
 roots are the run's worktree, its folder of temporary files and the Session's scratchpad; the Project's working copy and
 its `.scratch` are not. A Session without a person does not change its permission mode. It does not start Autopilot:
 `autopilot_start` is refused in an unattended Session ([Starting Autopilot from a chat](autopilot-chat.md)).
 
 **What a run writes to GitHub waits for the owner.** `git push`, `gh pr create` and every other write to GitHub of a run
-never go out by themselves, on Claude Code and on Codex by one rule. On Claude Code they wait for the owner's Allow or Deny
-in park, through Bash, PowerShell and Monitor alike, in every Auto-approval mode, with an Attention item and a
+never go out by themselves, on Claude Code and on Codex by one rule; the owner lifts it on Claude Code with Auto-approval
+All, where they go out without a question. In every other Auto-approval mode they wait on Claude Code for the owner's Allow
+or Deny in park, through Bash, PowerShell and Monitor alike, with an Attention item and a
 notification; no answer within 60 minutes refuses them. Codex has no way to wait, so the Harness guard refuses them at
-once: the run leaves its commits on its branch and shows in its last message the text it would have posted
+once, at All too: the run leaves its commits on its branch and shows in its last message the text it would have posted
 ([Skills, agents and hooks](skills-agents-and-hooks.md)). Without the Harness nothing holds a run on Codex. What counts as a
 write:
 

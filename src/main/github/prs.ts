@@ -509,6 +509,8 @@ export interface BranchError {
 export interface PrRead {
   pulls: TrackedPull[]
   gh: GhStatus
+  /** When the list failed; every read until the next list gives the same failure again. Absent when it answered. */
+  failedAt?: number
   /** The asked branches whose last lookup failed; absent when there are none or the list itself failed. */
   branchErrors?: BranchError[]
 }
@@ -635,7 +637,7 @@ export class PrTracker {
     }
 
     const gh: GhStatus = { available: state.error === null, error: state.error, intervalMs: state.intervalMs }
-    if (!gh.available) return { pulls: [], gh }
+    if (!gh.available) return { pulls: [], gh, failedAt: state.listedAt }
     const branchErrors = missing.flatMap((branch): BranchError[] => {
       const error = state.searched.get(branch)?.error
       return error == null ? [] : [{ branch, error }]

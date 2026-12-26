@@ -1,5 +1,7 @@
 // What both Vendor drivers do with the Auto-approval mode of an unattended Session (worfy-auto-approve tickets 04
 // and 05): read it at each request, Off when it cannot be read; and the outcome Shadow reports for a decision.
+// In All (worfy-polish ticket 497) the Session's gate says "yes" to each permission request before the driver asks the
+// policy (src/main/agent/permissions.ts, approveAll); what is left, a question or a plan, the driver answers as in On.
 import type { AutoApprovalMode } from '../../../shared/settings/app-settings'
 import type { Decision } from './policy'
 

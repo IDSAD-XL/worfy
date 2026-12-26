@@ -1,6 +1,6 @@
 # Autopilot
 
-> Перевод [английской версии](../autopilot.md), commit `ddb31032`.
+> Перевод [английской версии](../autopilot.md), commit `same-pr`.
 
 Autopilot ведёт Wave-ы одного Epic-а одну за другой, без человека у Orchestrator-а. Он отправляет Wave, ждёт её конца,
 отправляет следующую готовую Wave и останавливается, когда готовой Wave нет или что-то пошло не так. Один такой проход
@@ -18,15 +18,19 @@ Autopilot ведёт Wave-ы одного Epic-а одну за другой, б
 run-а она остаётся неактивной, пока приложение не перезапустят или Project не запустит другой Epic. На рамке без кнопки
 всё равно есть меню «⋯»: с **Run history**, если у Epic-а есть прошлые run-ы, и с **Code story**, если она у него есть. Кнопка активна, когда мог бы
 сработать «Run wave» и шаблон «Run wave» Project-а называет Ticket-ы Wave через `{tickets}`. Её tooltip говорит, что она
-делает, что экран останется включённым до конца run-а, в каком Run mode стартует кнопка (режим по умолчанию из Settings →
-Autopilot), и Epic forecast для того, что осталось от Epic-а. Эти строки приводит страница [Run planning](run-planning.md).
+делает, что экран останется включённым до конца run-а, в каком Run mode стартует кнопка (режим по умолчанию из Settings
+→ Autopilot; в окне на Linked machine его там нет), и Epic forecast для того, что осталось от Epic-а. Эти строки
+приводит страница [Run planning](run-planning.md).
 
 Клик по кнопке run не запускает: он открывает окно **Start Autopilot** внутри worfy
 (`src/renderer/autopilot/StartAutopilotModal.tsx`). Окно показывает Project, Epic, его Ticket-ы и сколько Wave осталось,
 Vendor и Session Orchestrator-а, прогноз против бюджета, Limits сейчас и Modes (Eco mode, Auto-approval, Auto-continue)
 со ссылкой «change in Modes» на меню Modes Orchestrator-а ([Orchestrator modes](orchestrator-modes.md)). Эти факты main читает по каналу `autopilot.prepare`, из тех же
 источников и с теми же строками прогноза, что и диалог `autopilot_start`. Ниже человек выбирает Run mode: Fastest,
-Budget-aware или Start window; режим по умолчанию из Settings → Autopilot помечен «(default)» и выбран. Фокус стоит на
+Budget-aware или Start window; режим по умолчанию из Settings → Autopilot помечен «(default)» и выбран. В окне на Linked
+machine режим по умолчанию и часы Start window — той Machine. Пока её факты не прочитаны или когда прочитать их нельзя,
+ни один режим не помечен и не выбран, а старт без выбора режима не называет: та Machine берёт режим по умолчанию из
+своих Settings. Фокус стоит на
 **Cancel**, Esc — это Cancel, ⌘↩ (Ctrl+Enter на Windows) — главная кнопка. Главная кнопка — **Start Autopilot**, а пока
 Orchestrator занят — **Start when free**; окно тогда говорит, чем он занят. Окно закрывается, как только main ответил;
 отказ — это toast и tooltip кнопки, как сказано ниже. **Start anyway** стартует сразу, в режиме по умолчанию, без окна.
@@ -207,7 +211,7 @@ tooltip «⋯». Идущую очередь меняет только чело�
 - Запрос разрешения, вопрос с вариантами ответа и `session.ask` от Card сразу получают отказ: отвечать некому. Approval,
   о котором Codex всё же спрашивает, получает `decline`. Каждый отказ идёт в journal. Если Claude Code назвал причину
   запроса разрешения, модель получает эту причину и может изменить команду.
-- Auto-approval mode Project-а меняет судьбу запроса разрешения на обоих Vendor-ах, а в Shadow и On агент run-а
+- Auto-approval mode Project-а меняет судьбу запроса разрешения на обоих Vendor-ах, а в Shadow, On и All агент run-а
   стартует с собственной временной папкой run-а и git-окружением:
   [Auto-approval, Во время run-а](auto-approval.md#во-время-run-а).
 - «Run wave» и «Process gate queue» вручную и «New Orchestrator Session» получают отказ.
@@ -230,7 +234,7 @@ tooltip «⋯». Идущую очередь меняет только чело�
 
 #### Auto-approval
 
-Что worfy отвечает, когда агент run-а просит разрешения (режимы Off, Shadow и On, approval policy, запрос, который
+Что worfy отвечает, когда агент run-а просит разрешения (режимы Off, Shadow, On и All, approval policy, запрос, который
 ждёт владельца в park, и где смотреть решения), описано на странице [Auto-approval](auto-approval.md).
 
 #### Когда Wave окончена
@@ -252,7 +256,8 @@ Wave окончена, когда верно всё это:
 открытым и ветку которого удалось прочитать, Wave не держит.
 
 Если после turn-а Ticket ещё в работе, run ждёт до 10 минут. Каждое изменение workflow проверяет заново, а новый turn
-Orchestrator-а ждёт своего результата. После этого run продолжает Ticket в следующей Wave по той же лестнице: два
+Orchestrator-а ждёт своего результата. Время, которое компьютер спал, в эти 10 минут не входит. После этого run
+продолжает Ticket в следующей Wave по той же лестнице: два
 продолжения, просьба отложить, затем остановка с `wave-unfinished`. Красный main вместо этого останавливает run с
 `main-red` ([Ticket, который остаётся в работе](autopilot-faults.md#ticket-который-остаётся-в-работе)).
 
@@ -472,7 +477,7 @@ run-а — время старта в UTC и шесть шестнадцатер
 
 | Kind | Когда пишется |
 |---|---|
-| `run-started` | Run начался. Есть `origin`, а также `override` или `unasked`, когда они применимы. `by` говорит, кто его запустил: `button`, `command` или `tool`. `tickets` называет Ticket-ы run-а по названным Ticket-ам. `epics` перечисляет очередь по порядку, только когда в ней больше одного Epic-а. `mode` — Run mode: `fastest`, `budget-aware` или `start-window`. `vendor` — Vendor Orchestrator-а, `claude` или `codex`; строка без него — run на Claude Code. `account` — аккаунт Vendor-а у Session Orchestrator-а, `signInFingerprint` — fingerprint его входа, когда он известен; строка без них — первый аккаунт Vendor-а. `autoApproval` — Auto-approval mode на старте, `shadow` или `on`, либо `off`, если policy не смогла запуститься и run шёл как при Off; строка без него — run при Off. |
+| `run-started` | Run начался. Есть `origin`, а также `override` или `unasked`, когда они применимы. `by` говорит, кто его запустил: `button`, `command` или `tool`. `tickets` называет Ticket-ы run-а по названным Ticket-ам. `epics` перечисляет очередь по порядку, только когда в ней больше одного Epic-а. `mode` — Run mode: `fastest`, `budget-aware` или `start-window`. `vendor` — Vendor Orchestrator-а, `claude` или `codex`; строка без него — run на Claude Code. `account` — аккаунт Vendor-а у Session Orchestrator-а, `signInFingerprint` — fingerprint его входа, когда он известен; строка без них — первый аккаунт Vendor-а. `autoApproval` — Auto-approval mode на старте, `shadow`, `on` или `all`, либо `off`, если policy не смогла запуститься и run шёл как при Off; строка без него — run при Off. |
 | `orchestrator-busy` | Run ждёт занятый Orchestrator: `turn`, `queued` (сообщения в очереди) и `tasks`, в начале ожидания и при каждом изменении. |
 | `orchestrator-free` | Ожидание Orchestrator-а кончилось; run берёт его сейчас. |
 | `epic-started` | Run начинает следующий Epic своей очереди: `index` (с 1) и `of`. Эта строка и строки после неё несут этот Epic. У первого Epic-а такой строки нет. |
@@ -495,7 +500,7 @@ run-а — время старта в UTC и шесть шестнадцатер
 | `session-error` | Session упала. |
 | `refused-dialog` | Unattended Session отказала запросу. Есть Subagent и причина, если они известны, и никогда нет команды. Домашняя папка пишется как `~`. |
 | `guard-deny` | Guard hook Harness отказал вызову инструмента Session run-а или одного из её Subagent-ов. Есть Session, `rule` guard-а, инструмент, `command` в том виде, в каком journal хранит команды (секреты скрыты, домашняя папка как `~`), `refusedAt`, а также Subagent и его Ticket, когда guard их знал. Копируется из log-а отказов Session в конце turn-а, при смене background task-ов и когда run отдаёт Session обратно, только отказы с того момента, как run её взял. |
-| `auto-approval` | Approval policy оценила запрос разрешения в Shadow или On. Есть Session, Subagent, если он известен, Vendor, `mode`, `outcome`, `rule`, инструмент, `targets` и, для команды shell, `command`, обрезанная до 200 символов, с секретами, заменёнными на `***`: значения переменных, опций и ключей JSON с именем секрета, пароли в URL, после `-u` у curl, `-p` у mysql, docker login и sshpass, `password` из `.netrc`, заголовки с именем секрета и известные формы token-ов. Несколько команд, которые только похожи на них, сохраняют свой текст: `sort --key=2`, сообщение `git commit -m "auth: …"`, слово поиска без кавычек или шаблон grep и rg в кавычках из одних букв (`grep -rn password src/`, `rg "apiKey: string"`) и числовой `docker run -u 1000:1000` до имени образа. В каждом из `targets` секреты заменяются так же (`touch <worktree>/ghp_…` даёт target `<worktree>/***`). Домашняя папка пишется как `~`. |
+| `auto-approval` | Approval policy оценила запрос разрешения в Shadow или On, или worfy ответил на него при All (`mode` `all`): запрос разрешения разрешён (`outcome` `allow`, `rule` `mode-all`), а у вопроса или плана — `outcome` и `rule` policy, как в On. Есть Session, Subagent, если он известен, Vendor, `mode`, `outcome`, `rule`, инструмент, `targets` и, для команды shell, `command`, обрезанная до 200 символов, с секретами, заменёнными на `***`: значения переменных, опций и ключей JSON с именем секрета, пароли в URL, после `-u` у curl, `-p` у mysql, docker login и sshpass, `password` из `.netrc`, заголовки с именем секрета и известные формы token-ов. Несколько команд, которые только похожи на них, сохраняют свой текст: `sort --key=2`, сообщение `git commit -m "auth: …"`, слово поиска без кавычек или шаблон grep и rg в кавычках из одних букв (`grep -rn password src/`, `rg "apiKey: string"`) и числовой `docker run -u 1000:1000` до имени образа. В каждом из `targets` секреты заменяются так же (`touch <worktree>/ghp_…` даёт target `<worktree>/***`). Домашняя папка пишется как `~`. |
 | `human-input` | Вмешался человек. `source` — `worfy` или `observer`. |
 | `background-tasks` | Изменился набор живых background task-ов. |
 | `run-stopping` | Graceful Stop пришёл во время turn-а или task-ов, в том числе у «Process gate queue» (тогда без Ticket-ов), или между Wave (тоже без Ticket-ов). Её пишет и Cancel ожидания в чате Orchestrator-а, с `limits-timeout` или `turn-error`. На run — одна. Run с этой строкой после перезапуска приложения дальше не идёт: следует `run-stopped` с той же причиной, при выходе или при следующем старте. Сборка до этой пропускает строку, у которой Wave — 0. |
@@ -547,6 +552,7 @@ run-а — время старта в UTC и шесть шестнадцатер
 | `test/unit/autopilot-wait-line.test.ts` | Строка ожидающего run-а и остановленного run-а, чьи task-и ещё идут у человека. |
 | `test/contract/autopilot-prepare.test.ts` | `autopilot.prepare`: те же строки, что у просьбы, Orchestrator на Codex, занятый Orchestrator, Epic или Ticket, которого у Project-а нет. |
 | `test/unit/start-autopilot-modal.test.tsx` | Окно Start Autopilot: факты, Run mode по умолчанию, клавиши и фокус, Start when free, просьба агента и её обратный отсчёт. |
+| `test/unit/autopilot-linked-machine.test.tsx` | Окно и tooltip кнопки в окне на Linked machine: Run mode и Limits той Machine, а не этого компьютера. |
 | `test/unit/queue-list.test.tsx` | Очередь в окне: Run all accepted, отметки, перетаскивание, ⌥↑/⌥↓, прогноз отмеченных Epic-ов, Start anyway после отказа из-за run-а в другом месте и её отсутствие у просьбы агента. |
 | `test/unit/start-now-modal.test.tsx` | Start now и Cancel в строке ожидающего run-а и окно «Start now?». |
 | `test/e2e/autopilot-start-modal.spec.ts` | Собранное приложение: кнопка открывает окно, Start Autopilot и Start when free, когда Orchestrator в turn-е; отказ Run all accepted из-за Epic-а в другом Project-е, затем Start anyway; очередь, остановленная с `waits-owner` на последнем Epic-е. |

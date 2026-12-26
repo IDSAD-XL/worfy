@@ -122,6 +122,26 @@ const saved = (): ReviewDraft => reviewDraftSchema.parse(JSON.parse(readFileSync
 const leftovers = (): string[] => (existsSync(folder) ? readdirSync(folder).filter((name) => name !== 'example-org-app-118.json') : [])
 
 describe('pr-review-draft', () => {
+  it('the pull request named in another letter case than its draft: the same file is written, no second one (worfy-polish 489)', { timeout: ms(30_000) }, () => {
+    reset(draft())
+    const run = draftCli([`Example-Org/App#${PR}`, 'comment', 'src/cart.ts', '3', 'Three is a magic number here.'])
+    expect(run.status, run.stdout + run.stderr).toBe(0)
+    expect(run.stdout).toBe(`pr-review-draft: wrote ${file}: a comment on src/cart.ts:3\n`)
+    expect(saved()).toMatchObject({ repo: REPO, payload: { comments: [{ line: 2 }, { line: 3 }] } })
+    expect(readdirSync(folder)).toEqual(['example-org-app-118.json'])
+    // Another repository is still refused.
+    reset(draft({ repo: 'example-org/app-x' }))
+    expect(draftCli([SLUG, 'done']).status).toBe(2)
+  })
+
+  it('two drafts on a disk that tells the letter cases apart: each name writes its own (worfy-polish 489)', { timeout: ms(30_000) }, (test) => {
+    reset(draft())
+    const other = join(folder, 'Example-Org-App-118.json')
+    test.skip(existsSync(other), 'the disk does not tell letter cases apart: there is one file')
+    writeFileSync(other, JSON.stringify(draft({ repo: 'Example-Org/App' })))
+    for (const [slug, path] of [[SLUG, file], [`Example-Org/App#${PR}`, other]] as const) expect(draftCli([slug, 'done']).stdout).toBe(`pr-review-draft: wrote ${path}: the end of the Agent review\n`)
+  })
+
   it('comment: adds a comment of the agent with the text of its lines at the head, after the person’s, whose comments stay as they are', { timeout: ms(30_000) }, () => {
     reset(draft())
     const one = draftCli([SLUG, 'comment', 'src/cart.ts', '3', 'Three is a magic number here.'])

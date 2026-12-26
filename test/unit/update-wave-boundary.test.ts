@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { changeUpdateState, readUpdateState } from '../../src/main/update/state'
-import { epicInWork, WAVE_BOUNDARY_LIMIT_MS, WaveBoundary, waveBriefOf, type WaveBoundaryOptions, type WaveBoundaryProject } from '../../src/main/update/wave-boundary'
+import { boundaryWaits, epicInWork, WAVE_BOUNDARY_LIMIT_MS, WaveBoundary, waveBriefOf, type WaveBoundaryOptions, type WaveBoundaryProject } from '../../src/main/update/wave-boundary'
 import type { RestartAnswer } from '../../src/shared/ipc/update'
 import { DEFAULT_APP_SETTINGS, defaultAppSettings, installAtWaveBoundaryOf } from '../../src/shared/settings/app-settings'
 import { removeTestTree } from '../remove'
@@ -265,6 +265,19 @@ describe('the wait and its end (review round 1)', () => {
     expect(sent).toEqual([])
     expect(restarts).toEqual([])
     expect(readUpdateState(stateFile).waveBoundary).toBeNull()
+  })
+})
+
+describe('whether an Update waits with the Wave of a Project (boundaryWaits, worfy-polish ticket 493)', () => {
+  const told = (expired: boolean) => changeUpdateState((state) => ({ ...state, waveBoundary: { sha: SHA, version: '0.6.0+bbbbbbb', at: '2026-11-29T02:30:00.000Z', projects: [PROJECTS[0]!], expired } }), stateFile)
+
+  it('only of a Project told, and only until the end of the wait', () => {
+    expect(boundaryWaits(stateFile, PROJECTS[0]!.projectId)).toBe(false)
+    told(false)
+    expect(boundaryWaits(stateFile, PROJECTS[0]!.projectId)).toBe(true)
+    expect(boundaryWaits(stateFile, PROJECTS[1]!.projectId)).toBe(false)
+    told(true)
+    expect(boundaryWaits(stateFile, PROJECTS[0]!.projectId)).toBe(false)
   })
 })
 

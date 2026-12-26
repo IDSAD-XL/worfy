@@ -43,8 +43,8 @@ const DIE = 'die'
 /** How long a run settles before it continues a Ticket still in work: short, real time (autopilot-faults-ladder.test.ts). */
 const SETTLE_MS = ms(150)
 
-/** SCRIPT up to the end of its first turn, held before its result until `turn`; then Claude Code dies, idle, at DIE. */
-const heldUntil = (turn: string): FaultScript => {
+/** SCRIPT with its first turn held before its result until `turn`; then Claude Code dies, idle, at DIE, or with `goesOn` plays the rest of SCRIPT. */
+const heldUntil = (turn: string, goesOn = false): FaultScript => {
   const lines = readFileSync(join(AGENT_SCRIPTS, `${SCRIPT}.jsonl`), 'utf8')
     .split('\n')
     .filter((line) => line.trim() !== '')
@@ -54,8 +54,7 @@ const heldUntil = (turn: string): FaultScript => {
     ...lines.slice(0, result),
     { fake: 'wait_release', name: turn },
     lines[result]!,
-    { fake: 'wait_release', name: DIE },
-    { fake: 'crash', error: 'Claude Code process exited with code 1' },
+    ...(goesOn ? lines.slice(result + 1) : [{ fake: 'wait_release', name: DIE }, { fake: 'crash', error: 'Claude Code process exited with code 1' }]),
   ]
 }
 const HELD = heldUntil(WAVE_1_TURN)
@@ -409,6 +408,88 @@ describe('a continuation that waits before its Wave (worfy-polish ticket 444)', 
     h.releases.release(WAVE_1_TURN)
     await nextRunTakes01(h, 'main-red', restart)
     expect(ofKind(h.journal(1), 'ticket-continued')).toEqual([])
+  })
+
+  /** Wave 1 leaves 01 claimed; the run reads that main is red, and `click` comes during that read. Answers once the run has ended. */
+  async function clickedOnRedMain(h: FaultRun, click: () => Promise<unknown>): Promise<void> {
+    await wave1(h, {})
+    h.setMarks('none')
+    h.setStatus(2, DONE)
+    await h.untilRun(1, () => statusLines(h.journal(1), '02').length === 2, 'done of 02 in the journal')
+    h.redMain()
+    let clicked: Promise<unknown> | undefined
+    h.onMainRead(() => (clicked ??= click()))
+    h.releases.release(WAVE_1_TURN)
+    await h.stopped(1)
+    await clicked
+    expect(ofKind(h.journal(1), 'ticket-continued')).toEqual([])
+    expect(waves(h)).toHaveLength(1)
+  }
+
+  // A Force stop names every Ticket of the Wave it ended, as anywhere; the next run takes those still in work.
+  it.each([
+    ['user-stop', ['01'], [1], false],
+    ['user-stop', ['01'], [1], true],
+    ['user-force-stop', ['01', '02'], [1, 2], false],
+    ['user-force-stop', ['01', '02'], [1, 2], true],
+  ] as const)('%s clicked while the run reads that main is red: the run ends as the person asked, names %j, and the next one takes its Ticket (worfy-polish 493; resumable %j, after a restart of worfy: %s)', async (reason, tickets, resumable, restart) => {
+    const h = run({ marks: 'claimed' })
+    await clickedOnRedMain(h, () => (reason === 'user-stop' ? h.autopilot.stop(PROJECT) : h.autopilot.forceStop(PROJECT)))
+    expect(end(h)).toMatchObject({ reason, tickets })
+    expect(h.state().resumable).toEqual(resumable)
+    if (restart) h.restartApp()
+    expect(await h.start()).toEqual({ refusal: null })
+    await h.untilRun(2, () => waves(h, 2).length === 1, 'the Wave of the next run')
+    expect(waves(h, 2)).toEqual([{ epic: EPIC, tickets: ['01'] }])
+    await h.autopilot.forceStop(PROJECT)
+  })
+
+  it('that Ticket blocked by a person before the next run: it is not taken (worfy-polish 493)', async () => {
+    const h = run({ marks: 'claimed' })
+    await clickedOnRedMain(h, () => h.autopilot.stop(PROJECT))
+    h.setStatus(1, 'blocked 2026-11-05T10:00Z', { reason: 'taken by hand', waits: 'owner' })
+    await h.start()
+    await h.stopped(2)
+    expect(waves(h, 2)).toEqual([])
+  })
+
+  it('Stop during a Wave: its Tickets are a person\'s, and the next run takes none of them (worfy-polish 493)', async () => {
+    // The second turn of the Session answers worfy's words about the Stop.
+    const h = run({ scripts: [heldUntil(WAVE_1_TURN, true), SCRIPT], marks: 'claimed' })
+    await wave1(h, {})
+    const stopped = h.autopilot.stop(PROJECT)
+    h.releases.release(WAVE_1_TURN)
+    await stopped
+    await h.stopped(1)
+    expect(end(h)).toMatchObject({ reason: 'user-stop' })
+    expect(end(h)).not.toHaveProperty('tickets')
+    await h.start()
+    await h.stopped(2)
+    expect(waves(h, 2)).toEqual([])
+  })
+
+  it('Stop clicked while the run reads that main is red before a set-aside: the run ends with user-stop, and nothing is set aside (worfy-polish 493)', async () => {
+    const h = run({ scripts: [HELD, SCRIPT], marks: 'claimed' })
+    await wave1(h, {})
+    h.setMarks('none')
+    h.setStatus(2, DONE)
+    await h.untilRun(1, () => statusLines(h.journal(1), '02').length === 2, 'done of 02 in the journal')
+    // Main is read before each of the two continuations, then before the set-aside: only that read finds it red.
+    let reads = 0
+    let stopped: Promise<unknown> | undefined
+    h.onMainRead(() => {
+      reads += 1
+      if (reads < 3) return
+      h.redMain()
+      stopped ??= h.autopilot.stop(PROJECT)
+    })
+    h.releases.release(WAVE_1_TURN)
+    await h.stopped(1)
+    await stopped
+    expect(reads).toBe(3)
+    expect(ofKind(h.journal(1), 'ticket-continued')).toHaveLength(2)
+    expect(h.kinds(1)).not.toContain('ticket-set-aside')
+    expect(end(h)).toMatchObject({ reason: 'user-stop' })
   })
 
   it('a red main when a Wave came back the same: its Tickets are open, so the run names none', async () => {

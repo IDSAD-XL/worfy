@@ -27,6 +27,7 @@ import {
 } from '../../shared/autopilot/journal'
 import type { RunMode } from '../../shared/autopilot/run-mode'
 import { runEpics } from '../../shared/flight-recorder/journal-walk.mjs'
+import type { AutoApprovalMode } from '../../shared/settings/app-settings'
 import { sessionAccountFields, type SessionAccount } from '../../shared/vendors/account'
 import type { VendorId } from '../../shared/vendors/vendor'
 import { dataRoot } from '../storage/paths'
@@ -172,7 +173,7 @@ export interface RunStart {
   /** The Vendor account of the run's Orchestrator (worfy-accounts ticket 06); absent in a start that does not say, read as the first. */
   account?: SessionAccount
   /** The Auto-approval mode at the start (worfy-auto-approve ticket 04); absent at Off. */
-  autoApproval?: 'off' | 'shadow' | 'on'
+  autoApproval?: AutoApprovalMode
   /**
    * The run id to open the journal under: the one the run's folder for temporary files is named by
    * (worfy-auto-approve ticket 04). Absent: a new one. A file of that id already there is an error.

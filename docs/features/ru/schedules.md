@@ -1,6 +1,6 @@
 # Schedules
 
-> Перевод [английской версии](../schedules.md), commit `d6e58642`.
+> Перевод [английской версии](../schedules.md), commit `same-pr`.
 
 **Schedule** — правило, какую Session и когда запускать: Project, Vendor и модель, точный текст prompt-а и повтор или
 одна дата. Один его запуск — **scheduled run**: новая Session без человека (unattended) на Canvas Project-а, в своём git
@@ -16,7 +16,7 @@ Machine не спит. Он стартует Session и ничего больш�
 
 | Где | Что |
 |---|---|
-| View button **Schedules** | Вид Schedules: все Schedule-ы Machine. По умолчанию кнопка стоит в footer после Runs и переносится, как другие View button-ы ([App shell](app-shell.md#view-buttons)). Tooltip — «Schedules — sessions that start by time on this machine» |
+| View button **Schedules** | Вид Schedules: все Schedule-ы Machine. По умолчанию кнопка стоит в footer после Runs и переносится, как другие View button-ы ([App shell](app-shell.md#view-buttons)). Tooltip — «Schedules — sessions that start by time on this machine», а в окне на Linked machine — «… on the Linked machine» |
 | Её badge | Schedule-ы всех Project-ов, которые ждут Accept или стоят на паузе после неудачных run-ов |
 | Command palette | Строка «Schedules» в группе View; её находят и по «scheduled sessions», «scheduled runs», «cron» и «timer» |
 | Project panel | Needs you показывает Schedule, которому нужен Accept (Review), и Schedule на паузе после трёх неудачных run-ов (Resume); оба открывают вид Schedules ([Project panel](project-panel.md)). В «+» панели есть «Scheduled tasks», он тоже открывает вид |
@@ -268,15 +268,16 @@ Schedule-а на Claude Code берётся как записана: Claude Code
 репозитория. На Canvas Project-а появляется новый Node Session: Session Vendor-а и модели Schedule, с папкой в worktree,
 без человека, её первое сообщение — prompt Schedule.
 
-Session идёт с Auto-approval Project-а как есть: Off, Shadow или On ([Auto-approval](auto-approval.md)). Её корни — worktree
+Session идёт с Auto-approval Project-а как есть: Off, Shadow, On или All ([Auto-approval](auto-approval.md)). Её корни — worktree
 run-а, его папка временных файлов и scratchpad Session; рабочая копия Project-а и его `.scratch` корнями не являются.
 Session без человека не меняет свой режим разрешений. Autopilot она не стартует: `autopilot_start` в unattended Session
 отклоняется ([Запуск Autopilot из чата](autopilot-chat.md)).
 
 **То, что run пишет в GitHub, ждёт владельца.** `git push`, `gh pr create` и любая другая запись run-а в GitHub никогда не
-уходят сами, на Claude Code и на Codex по одному правилу. На Claude Code они ждут Allow или Deny владельца в park, через
-Bash, PowerShell и Monitor одинаково, в любом режиме Auto-approval, с Attention item-ом и уведомлением; без ответа за 60
-минут им отказывают. Codex ждать не умеет, поэтому guard Harness-а отказывает им сразу: run оставляет свои commit-ы на
+уходят сами, на Claude Code и на Codex по одному правилу; на Claude Code владелец снимает его режимом Auto-approval All, где
+они уходят без вопроса. В любом другом режиме Auto-approval они на Claude Code ждут Allow или Deny владельца в park, через
+Bash, PowerShell и Monitor одинаково, с Attention item-ом и уведомлением; без ответа за 60 минут им отказывают. Codex ждать
+не умеет, поэтому guard Harness-а отказывает им сразу, и при All тоже: run оставляет свои commit-ы на
 своей ветке и показывает в последнем сообщении текст, который он бы отправил ([Skills, agents and
 hooks](skills-agents-and-hooks.md)). Без Harness-а run на Codex не держит ничто. Записью считается:
 
@@ -323,7 +324,8 @@ run ждёт те же 2 минуты; ход, в котором не шло н�
   уходит, когда Session стала вашей, и агент отвечает на него там. Если этот ход упал, причина называет и сбой, а сообщение
   к агенту, который остановился, ждёт **Send queued**. Так же ждёт сообщение к агенту, который отказывает в передаче
   Session или не отвечает на неё минуту: оно остаётся в очереди, удержанное, и более поздний ответ ни отправляет его, ни
-  добавляет второго. Ваш Interrupt в эту минуту тоже его удерживает. Если worfy за это время закрылся, после старта
+  добавляет второго. Ваш Interrupt в эту минуту тоже его удерживает. Сообщение, которое вы написали в эту минуту, ждёт
+  так же. Если worfy за это время закрылся, после старта
   сообщение снова в очереди той же Session, удержанное, по правилам [Sessions](sessions.md);
 - вы написали, пока run ждёт свои background task-и: task-и продолжаются в вашей Session.
 

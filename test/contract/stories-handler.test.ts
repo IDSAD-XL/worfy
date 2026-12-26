@@ -36,6 +36,8 @@ const mocks = vi.hoisted(() => ({
   clients: [] as { id: number; got: { channel: string; payload: unknown }[] }[],
   /** What the read of the Profile's `github.account` answers. */
   account: { account: null, reason: 'no Profile' } as GithubAccount,
+  /** The Tickets of the workflow model; null — the model is read as the app does. */
+  tickets: null as Ticket[] | null,
 }))
 
 vi.mock('electron', () => ({ app: { isPackaged: false, getAppPath: () => '/nowhere', on: () => undefined } }))
@@ -74,6 +76,11 @@ vi.mock('../../src/main/ipc/checks', () => ({
     },
   }),
 }))
+
+vi.mock('../../src/main/workflow/reader', async (original) => {
+  const real = await original<typeof import('../../src/main/workflow/reader')>()
+  return { ...real, readWorkflow: (options: Parameters<typeof real.readWorkflow>[0]) => (mocks.tickets === null ? real.readWorkflow(options) : Promise.resolve({ model: { tickets: mocks.tickets, epics: [] } })) }
+})
 
 // The Profile's GitHub account, as bin/profile answers it: none by default, and no script of this Machine is asked.
 vi.mock('../../src/main/workflow/profile', async (original) => ({
@@ -121,6 +128,7 @@ beforeEach(async () => {
   mocks.structured = undefined
   mocks.waiting = []
   mocks.account = { account: null, reason: 'no Profile' }
+  mocks.tickets = null
   mkdirSync(mocks.root, { recursive: true })
   git(mocks.root, 'init', '-q', '-b', 'main')
   writeFileSync(join(mocks.root, 'a.txt'), 'a')
@@ -380,6 +388,32 @@ describe('stories.stop and a story made by the button (stories.make)', () => {
     // git prints worktree paths with forward slashes on Windows too, while join() gives backslashes there.
     const slashes = (path: string): string => path.replace(/\\/g, '/')
     expect((mocks.requests[0]!.opts.readFolders as string[]).map(slashes)).toEqual([slashes(own)])
+  })
+
+  // The app's own `clones`: by the repositories on GitHub alone the Project would be one of a single repository.
+  it.each([
+    ['lib', false],
+    ['app', true],
+  ])('a Project of two clones, one on GitHub: a Ticket of `Repo: %s` with `PR: #212` is the PR\'s: %s (worfy-polish 493)', async (repo, its) => {
+    git(mocks.root, 'remote', 'add', 'origin', 'https://github.com/shop/app.git')
+    const lib = join(mocks.base, 'lib')
+    mkdirSync(lib)
+    git(lib, 'init', '-q', '-b', 'main')
+    mocks.repos = [
+      { name: 'app', path: mocks.root },
+      { name: 'lib', path: lib },
+    ]
+    mocks.tickets = [{ epic: 'demo-cart', num: 4, slug: 'cart-total', title: 'Cart total', state: 'done', pr: 212, repo } as unknown as Ticket]
+    const making = handle('stories.make', { storyId: 'by-button', projectId: 'p1', target: { kind: 'pr', repo: null, number: 212 } }) as Promise<unknown>
+    await vi.waitFor(() => {
+      for (const call of mocks.waiting.splice(0)) {
+        call.answer(call.args[1] === 'diff' ? 'diff --git a/a.txt b/a.txt\n' : JSON.stringify({ title: 'Cart total in cents', body: '', author: { login: 'dev-me' }, headRefOid: 'a'.repeat(40), headRefName: 'feat', comments: [] }))
+      }
+      expect(mocks.requests).toHaveLength(1)
+    }, ms(5_000))
+    await making
+    expect(mocks.gh[0]).toEqual(expect.arrayContaining(['--repo', 'shop/app']))
+    expect(mocks.requests[0]!.prompt.includes('PR #212 (Ticket 04 of the Epic demo-cart)')).toBe(its)
   })
 
   it('the lines and the end of a build by the button reach every client, not only the window that pressed', () => {

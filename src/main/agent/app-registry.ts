@@ -23,6 +23,7 @@ import { CATEGORIES, enabledCategories, LEVELS } from '../../shared/masking/cate
 import type { ReadMaskingSettings } from '../../shared/masking/unreadable'
 import { DEFAULT_MASKING } from '../../shared/projects/action-templates'
 import { isArchived } from '../../shared/layout/types'
+import type { AutoApprovalMode } from '../../shared/settings/app-settings'
 import { appHabitStore, type HabitStore } from '../habits/store'
 import { layoutStore } from '../layout/store'
 import { appMaskingStore, sessionHistoryLeft, type HistoryHomes, type MaskedNode, type MaskingStore } from '../masking/store'
@@ -30,12 +31,13 @@ import { exposeBrowserToolsToFakeAgent } from '../mcp/browser-server'
 import { projectForCwd, projectOfFolder } from '../projects/project-of-folder'
 import { projectMaskingSettings, writeProjectWords } from '../projects/settings'
 import { projectStore, type StoredProject } from '../projects/store'
+import { autoApprovalMode } from '../settings/store'
 import { dataRoot } from '../storage/paths'
 import { claudeHomes, codexHomes, homesKnown } from '../storage/vendor-homes'
 import { vendorDriver } from '../vendors/registry'
 import { makeGuardLogFolder } from './guard-log'
 import { LiveSessions } from './live-sessions'
-import { SessionRegistry, type SessionHabits } from './session'
+import { SessionRegistry, type SessionApprovesAll, type SessionHabits } from './session'
 import type { SessionMasking } from './session/masking'
 import { journalSessionStates, type SessionStatesJournal } from './session-states'
 import { turnCostObserver } from './turn-cost'
@@ -168,6 +170,18 @@ export function appSessionHabits(): SessionHabits {
   return sessionHabitsOf(() => projectStore().list(), { list: (projectId) => appHabitStore().list(projectId) })
 }
 
+/**
+ * Whether Auto-approval of a Session's Project is All (worfy-polish ticket 497), the one seam every Session learns it
+ * through: the mode of the Project its cwd is in (projectOfFolder, as for its Habits), a worktree of it included, read at
+ * each call. False in a folder of no Project, of one taken off the list too.
+ */
+export function sessionApprovesAll(projects: () => readonly StoredProject[], mode: (projectId: string) => AutoApprovalMode): SessionApprovesAll {
+  return (cwd) => {
+    const project = projectOfFolder(projects(), cwd)
+    return project !== undefined && mode(project.id) === 'all'
+  }
+}
+
 /** Whether the Node may have a draft: it is on the Canvas, not archived. Throws for a Project that is not in the list. */
 const onCanvas = ({ projectId, nodeId }: MaskedNode): boolean => layoutStore().get(projectId).layout.nodes.some((node) => node.id === nodeId && !isArchived(node))
 
@@ -231,6 +245,7 @@ export function sharedRegistry(): SessionRegistry {
       makeGuardLogFolder(),
       appSessionMasking(),
       appSessionHabits(),
+      sessionApprovesAll(() => projectStore().list(), (projectId) => autoApprovalMode(projectId)),
     )
     void pruneMaskingTables(appMaskingStore())
     const live = liveSessionsOf(registry, (projectId) => {

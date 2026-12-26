@@ -1,6 +1,6 @@
 # Project panel
 
-> Перевод [английской версии](../project-panel.md), commit `aa66545b`.
+> Перевод [английской версии](../project-panel.md), commit `same-pr`.
 
 Где открывается окно и что стоит рядом с разговором Orchestrator-а. Два Feature. **Старт окна** — вид, на котором
 открывается окно: разговор Orchestrator-а Project-а или Canvas. **Project panel** стоит справа от этого разговора и
@@ -161,7 +161,8 @@ check the transcript before sending again»; она уходит и со сле�
   строку `human-input`, как для сообщения, набранного в разговоре ([Autopilot](autopilot.md)). Pass и Fail из Acceptance
   во время run-а неактивны; этот ответ — нет.
 - После Send Ask читается «Sent» («Sent. The Orchestrator records it in the Ticket.») и выходит из числа, пока у
-  Ticket-а не изменятся `Status:` или `Blocked reason:`.
+  Ticket-а не изменятся `Status:` или `Blocked reason:` или пока Ticket не задаст другой вопрос или не попросит о другом
+  шаге.
 - Сутки без такого изменения — и он читается «Not recorded yet», с **Send again**, как Pass и Fail в Acceptance.
 - Когда отметку «Sent» сохранить не удалось, причина стоит под полем, и Ask не читается «Sent». Когда Orchestrator не
   работает, ответ получает отказ: «The Orchestrator is not running: open it and send again».
@@ -259,7 +260,7 @@ Unpin неактивны при любом доступе ([Results and Library]
   больший revision, а окно держит список с большим revision. Модель не спрашивают.
 - **Своих записей у него две**: ответы на Ticket-ы, которые вы отправили («Sent»), и неудачные run-ы, которые вы
   отклонили. Они лежат в `asks.json` в папке данных Project-а, поэтому переживают перезапуск; ответ хранится как Ticket и
-  его `Status:` и `Blocked reason:` на тот момент, никогда как ваши слова. В репозиторий ничего не пишется
+  его `Status:`, `Blocked reason:` и вопрос или шаг на тот момент, никогда как ваши слова. В репозиторий ничего не пишется
   ([ADR-0005](../../adr/0005-worfy-own-state-inventory.md)).
 - **Одно правило «кого ждёт Ticket»**: владельца, Machine, team, агента или никого — по его Stage, его `Status:` и его
   строке `Waits:`. Его читают точка Pipeline, уведомления, Acceptance и Needs you, каждое место со своим смыслом: Needs

@@ -1,7 +1,8 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { AUTO_APPROVAL_MODES, type AutoApprovalMode } from '../../../shared/settings/app-settings'
 import { useOrchestratorViews } from '../../canvas/nodes/orchestrator-view'
 import { Menu, MenuCheckboxItem, MenuRadioGroup, MenuRadioItem, MenuSeparator } from '../../theme/kit/Menu'
+import { ApproveAllDialog } from '../modes/ApproveAllDialog'
 import { AUTO_APPROVAL_DETAILS, AUTO_APPROVAL_LABELS, AUTO_APPROVAL_TITLES, useAutoApproval } from '../modes/auto-approval'
 import { useAutoContinue } from '../modes/auto-continue'
 import { useEcoMode } from '../modes/eco-mode'
@@ -13,7 +14,7 @@ import type { ComposerItemProps } from './index'
 // 02) — in one menu, where two switches stood before: a third switch would push Send off the pickers'
 // line at the window's usual width (test/e2e/session-controls.spec.ts).
 // The button shows the state of every item as an icon, always all of them and in a fixed order: bright
-// when on, muted when off, an outline for Auto-approval Shadow, faint while not known. Each icon has a
+// when on, muted when off, an outline for Auto-approval Shadow, orange for All, faint while not known. Each icon has a
 // slot of a fixed width, so the button is as wide in every combination of states; only its caption
 // «Modes» goes when the bar is short of room (Pickers.tsx, the caption step `modes`).
 //
@@ -23,6 +24,8 @@ import type { ComposerItemProps } from './index'
 // a Linked machine shows the modes of that Machine's Project (worfy-retry ticket 13): with full access
 // every item changes them there, with read-only access every item shows its state and is unavailable with
 // the read-only hint. A change made on either Machine shows in an open menu at once.
+// Auto-approval All is the one choice that asks first (worfy-polish ticket 497): the menu closes, and
+// ApproveAllDialog says what will be allowed; only its button writes the mode.
 // Why an item cannot be chosen stands as text in the menu — under the heading of Auto-approval
 // (worfy-polish ticket 270), under Eco mode and Auto-continue (ticket 283) — and describes the item, or
 // each position of Auto-approval, to a screen reader.
@@ -31,7 +34,7 @@ import type { ComposerItemProps } from './index'
 export const order = 15
 
 /** How an item's icon on the button looks. */
-type IconState = 'on' | 'off' | 'shadow' | 'unknown'
+type IconState = 'on' | 'off' | 'shadow' | 'all' | 'unknown'
 
 function LeafIcon() {
   return (
@@ -83,12 +86,26 @@ function Reason({ id, text }: { id: string; text: string | null }) {
   )
 }
 
+/**
+ * Ignores Enter and Space that a held key repeats, on the button, in the menu and in the question alike: each step moves
+ * the focus to the next one, so a key held on All would answer the question, open the menu again and switch Eco mode with
+ * every repeat (worfy-polish ticket 497). One press is one choice.
+ */
+function onePress(event: KeyboardEvent): void {
+  if (!event.repeat || (event.key !== 'Enter' && event.key !== ' ')) return
+  event.preventDefault()
+  event.stopPropagation()
+}
+
 /** The menu of the Orchestrator of Project `projectId`. */
 function ModesMenu({ projectId }: { projectId: string }) {
   const eco = useEcoMode(projectId)
   const auto = useAutoApproval(projectId)
   const cont = useAutoContinue(projectId)
   const [open, setOpen] = useState(false)
+  /** The question before All is open. */
+  const [asking, setAsking] = useState(false)
+  const button = useRef<HTMLButtonElement>(null)
   const ecoReasonId = useId()
   const autoReasonId = useId()
   const contReasonId = useId()
@@ -100,9 +117,27 @@ function ModesMenu({ projectId }: { projectId: string }) {
   // The states are in the button's name, not only in its tooltip: a screen reader says them with it.
   const summary = `Modes: Eco mode ${stateWords(ecoState, eco)}, Auto-approval ${stateWords(autoState, auto)}, Auto-continue ${stateWords(contState, cont)}`
 
+  const chooseAuto = (mode: AutoApprovalMode): void => {
+    if (mode !== 'all') return auto.choose(mode)
+    if (auto.busy) return
+    // The question takes the focus, and that closes the menu (theme/kit/Menu.tsx). A menu closed here, the focus still in
+    // it, would give it to the button after the question took it: off Cancel, behind the window.
+    setAsking(true)
+  }
+
+  // No question with nothing to choose: All is in force already or was set elsewhere, or access went read-only.
+  if (asking && (auto.unavailable !== null || auto.mode === 'all')) setAsking(false)
+
+  // The menu the question came from is gone, so once the question went, however it did, the focus goes to its button.
+  const asked = useRef(false)
+  useEffect(() => {
+    if (asked.current && !asking) button.current?.focus()
+    asked.current = asking
+  }, [asking])
+
   const autoChecked = (mode: string): boolean => auto.mode === mode
   const trigger = (
-    <button type="button" className="w-modes" aria-label={summary} aria-busy={eco.busy || auto.busy || cont.busy ? 'true' : undefined} title={summary} data-testid="modes" data-read-only={readOnly ? '' : undefined}>
+    <button ref={button} type="button" className="w-modes" aria-label={summary} aria-busy={eco.busy || auto.busy || cont.busy ? 'true' : undefined} title={summary} data-testid="modes" data-read-only={readOnly ? '' : undefined}>
       <span className="w-modes__label">Modes</span>
       <span className="w-modes__slot" data-mode-item="eco" data-state={ecoState}>
         <LeafIcon />
@@ -118,70 +153,83 @@ function ModesMenu({ projectId }: { projectId: string }) {
   // Over the button: the bar stands at the bottom of the Session view. On the layer of a menu over a
   // dialog: the composer is in a Session window and in focus mode too.
   return (
-    <Menu open={open} onOpenChange={setOpen} trigger={trigger} label="Modes" className="w-modes__menu" testId="modes-menu" side="top" align="start" loopFocus={false} layer="dialogMenu">
-      <MenuCheckboxItem
-        className="w-modes__item"
-        data-item="eco"
-        checked={eco.on === true}
-        onCheckedChange={eco.toggle}
-        // Inactive, not disabled: the item keeps the focus and its tooltip (aria-disabled, read-only.ts).
-        disabled={eco.unavailable !== null}
-        aria-busy={eco.busy ? 'true' : undefined}
-        title={eco.title}
-        aria-describedby={eco.unavailable === null ? undefined : ecoReasonId}
-        data-read-only={eco.readOnly ? '' : undefined}
-      >
-        <span className="w-modes__check">{eco.on === true ? <CheckMark /> : null}</span>
-        <span className="w-modes__item-label">Eco mode</span>
-        <span className="w-modes__item-detail">Fewer agents, Sonnet</span>
-      </MenuCheckboxItem>
-      <Reason id={ecoReasonId} text={eco.unavailable} />
-      <MenuSeparator className="w-modes__separator" />
-      <MenuRadioGroup
-        heading="Auto-approval"
-        headingClassName="w-modes__heading"
-        value={auto.mode}
-        onValueChange={(mode) => auto.choose(mode as AutoApprovalMode)}
-        aria-busy={auto.busy ? 'true' : undefined}
-        className="w-modes__group"
-        data-item="auto-approval"
-      >
-        <Reason id={autoReasonId} text={auto.reason} />
-        {AUTO_APPROVAL_MODES.map((mode) => (
-          <MenuRadioItem
-            key={mode}
-            value={mode}
-            className="w-modes__item"
-            data-mode={mode}
-            disabled={auto.unavailable !== null}
-            title={auto.unavailable ?? AUTO_APPROVAL_TITLES[mode]}
-            aria-describedby={auto.reason === null ? undefined : autoReasonId}
-            data-read-only={auto.readOnly ? '' : undefined}
-          >
-            <span className="w-modes__check">{autoChecked(mode) ? <CheckMark /> : null}</span>
-            <span className="w-modes__item-label">{AUTO_APPROVAL_LABELS[mode]}</span>
-            <span className="w-modes__item-detail">{AUTO_APPROVAL_DETAILS[mode]}</span>
-          </MenuRadioItem>
-        ))}
-      </MenuRadioGroup>
-      <MenuSeparator className="w-modes__separator" />
-      <MenuCheckboxItem
-        className="w-modes__item"
-        data-item="auto-continue"
-        checked={cont.on === true}
-        onCheckedChange={cont.toggle}
-        disabled={cont.unavailable !== null}
-        aria-busy={cont.busy ? 'true' : undefined}
-        title={cont.title}
-        aria-describedby={cont.unavailable === null ? undefined : contReasonId}
-        data-read-only={cont.readOnly ? '' : undefined}
-      >
-        <span className="w-modes__check">{cont.on === true ? <CheckMark /> : null}</span>
-        <span className="w-modes__item-label">Auto-continue</span>
-        <span className="w-modes__item-detail">Retry after API errors and Limits</span>
-      </MenuCheckboxItem>
-      <Reason id={contReasonId} text={cont.unavailable} />
-    </Menu>
+    // The menu and the question are drawn elsewhere in the page, but their keys come through here: React's tree, not the page's.
+    <span style={{ display: 'contents' }} onKeyDownCapture={onePress}>
+      <Menu open={open} onOpenChange={setOpen} trigger={trigger} label="Modes" className="w-modes__menu" testId="modes-menu" side="top" align="start" loopFocus={false} layer="dialogMenu">
+        <MenuCheckboxItem
+          className="w-modes__item"
+          data-item="eco"
+          checked={eco.on === true}
+          onCheckedChange={eco.toggle}
+          // Inactive, not disabled: the item keeps the focus and its tooltip (aria-disabled, read-only.ts).
+          disabled={eco.unavailable !== null}
+          aria-busy={eco.busy ? 'true' : undefined}
+          title={eco.title}
+          aria-describedby={eco.unavailable === null ? undefined : ecoReasonId}
+          data-read-only={eco.readOnly ? '' : undefined}
+        >
+          <span className="w-modes__check">{eco.on === true ? <CheckMark /> : null}</span>
+          <span className="w-modes__item-label">Eco mode</span>
+          <span className="w-modes__item-detail">Fewer agents, Sonnet</span>
+        </MenuCheckboxItem>
+        <Reason id={ecoReasonId} text={eco.unavailable} />
+        <MenuSeparator className="w-modes__separator" />
+        <MenuRadioGroup
+          heading="Auto-approval"
+          headingClassName="w-modes__heading"
+          value={auto.mode}
+          onValueChange={(mode) => chooseAuto(mode as AutoApprovalMode)}
+          aria-busy={auto.busy ? 'true' : undefined}
+          className="w-modes__group"
+          data-item="auto-approval"
+        >
+          <Reason id={autoReasonId} text={auto.reason} />
+          {AUTO_APPROVAL_MODES.map((mode) => (
+            <MenuRadioItem
+              key={mode}
+              value={mode}
+              className="w-modes__item"
+              data-mode={mode}
+              disabled={auto.unavailable !== null}
+              title={auto.unavailable ?? AUTO_APPROVAL_TITLES[mode]}
+              aria-describedby={auto.reason === null ? undefined : autoReasonId}
+              data-read-only={auto.readOnly ? '' : undefined}
+            >
+              <span className="w-modes__check">{autoChecked(mode) ? <CheckMark /> : null}</span>
+              <span className="w-modes__item-label">{AUTO_APPROVAL_LABELS[mode]}</span>
+              <span className="w-modes__item-detail">{AUTO_APPROVAL_DETAILS[mode]}</span>
+            </MenuRadioItem>
+          ))}
+        </MenuRadioGroup>
+        <MenuSeparator className="w-modes__separator" />
+        <MenuCheckboxItem
+          className="w-modes__item"
+          data-item="auto-continue"
+          checked={cont.on === true}
+          onCheckedChange={cont.toggle}
+          disabled={cont.unavailable !== null}
+          aria-busy={cont.busy ? 'true' : undefined}
+          title={cont.title}
+          aria-describedby={cont.unavailable === null ? undefined : contReasonId}
+          data-read-only={cont.readOnly ? '' : undefined}
+        >
+          <span className="w-modes__check">{cont.on === true ? <CheckMark /> : null}</span>
+          <span className="w-modes__item-label">Auto-continue</span>
+          <span className="w-modes__item-detail">Retry after API errors and Limits</span>
+        </MenuCheckboxItem>
+        <Reason id={contReasonId} text={cont.unavailable} />
+      </Menu>
+      {asking ? (
+        <ApproveAllDialog
+          machine={auto.machine}
+          onCancel={() => setAsking(false)}
+          onConfirm={() => {
+            setAsking(false)
+            auto.choose('all')
+          }}
+        />
+      ) : null}
+    </span>
   )
 }
 

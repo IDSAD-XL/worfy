@@ -64,7 +64,8 @@
 //   answers after that. The next run of the Epic
 //   takes those Tickets, if still in work, into its first Wave (`resumable`); after a graceful Stop
 //   it takes none, unless the Run went on after a restart and had sent no Wave since: then, whatever ended it, the
-//   Tickets of its cut-off Wave (cutOffWave, worfy-polish ticket 323). The start reads them from the journals of the Project's runs (deps.pastRuns,
+//   Tickets of its cut-off Wave (cutOffWave, worfy-polish ticket 323), or a claimed Ticket was to be continued and the
+//   continuation had not gone (worfy-polish tickets 444, 484, 493). The start reads them from the journals of the Project's runs (deps.pastRuns,
 //   src/shared/autopilot/checkpoint.ts, worfy-continuity ticket 02), so a restart of the app keeps
 //   them; a run cut off by the restart leaves none until it is continued or discarded, and one cut off before its first
 //   Wave still takes, once continued, those it was given (worfy-polish ticket 333). A Session in
@@ -1338,8 +1339,11 @@ class Run {
 /** The Autopilot runs of the app, one per Project at most. */
 export class Autopilot {
   private readonly runs = new Map<string, Run>()
-  /** Projects whose run is between the click and its first state, with the Epic and, once read, the origin key. */
-  private readonly starting = new Map<string, { epic: string; origin: string | null }>()
+  /**
+   * Projects whose run is between the click and its first state, with the Epic and, once read, the origin key; and the run
+   * a start has made, which `runs` holds only once the Orchestrator is its own.
+   */
+  private readonly starting = new Map<string, { epic: string; origin: string | null; run?: Run }>()
   /** Set by stopAll(): a start still asking the Linked machines does not go. */
   private quitting = false
   /** Stopped runs whose Orchestrator still waits for its background tasks; each one's app-quit. */
@@ -1496,13 +1500,13 @@ export class Autopilot {
     // A read that fails holds no start: continueCutOff tells of it.
     if (this.deps.reopenJournal !== undefined && !this.looked.has(projectId)) await this.look(projectId).catch(() => undefined)
     // Taken before the next await: two starts that arrive together do not both pass.
-    const live = this.runs.get(projectId)
-    if (this.starting.has(projectId) || live?.running === true) throw new Error(alreadyRunning(live?.epic ?? epic))
+    const running = this.runningEpic(projectId)
+    if (running !== null) throw new Error(alreadyRunning(running))
     // A Run a restart cut off goes on in its own journal, or ends with Discard, before a new one begins (I6).
     const cut = this.cutOffs.get(projectId)
     if (cut !== undefined) throw new Error(cutOffWaits(cut.checkpoint.epic))
     const queue = startQueue(epic, options.epics, options.tickets)
-    const starting = { epic, origin: null as string | null }
+    const starting: { epic: string; origin: string | null; run?: Run } = { epic, origin: null }
     this.starting.set(projectId, starting)
     try {
       const { root, model } = await this.ownChecks(projectId, queue, options.tickets)
@@ -1523,6 +1527,8 @@ export class Autopilot {
       run.unasked = check.unasked
       run.override = options.override === true
       run.onLateRefusal = options.onLateRefusal ?? null
+      // Before the marks are read: a Checked, include from now on reaches this run too (includeInNext).
+      starting.run = run
       // The Wave the last Force stop of this Epic interrupted goes along with the first Wave (worfy-week tickets 17, 18).
       // A run over named Tickets takes only those of its list, and keeps the rest resumable (ADR-0091).
       const last = await this.leftOver(projectId)
@@ -1530,7 +1536,9 @@ export class Autopilot {
       run.resume = last?.epic === epic ? [...last.resumable] : []
       run.given = run.resume
       // The marks the Run before left open on this Epic stay, until Checked, include (worfy-continuity ticket 07).
-      run.marks = last?.epic === epic ? (last.unknownSideEffects ?? []).filter((mark) => mark.epic === epic).map((mark) => ({ ...mark, actions: [...mark.actions] })) : []
+      // One given back while they were read is not among them (includeInNext).
+      const open = last?.epic === epic ? (last.unknownSideEffects ?? []).filter((mark) => mark.epic === epic && run.cycle.included?.includes(mark.ticket) !== true) : []
+      run.marks = open.map((mark) => ({ ...mark, actions: [...mark.actions] }))
       const named = options.tickets
       if (named !== undefined) run.carried = run.resume.filter((num) => !named.includes(num))
       // The first read of the statuses: a status from before the run is not a change of it.
@@ -2922,8 +2930,23 @@ export class Autopilot {
     const rest: AutopilotState = { ...last, resumable: epic === last.epic ? [...new Set([...last.resumable, ticket])].sort((a, b) => a - b) : last.resumable }
     delete rest.unknownSideEffects
     this.last.set(projectId, { ...rest, ...marksField(marks) })
+    this.includeInNext(projectId, epic, ticket)
     this.publish(projectId)
     return this.state(projectId)
+  }
+
+  /**
+   * The same answer for the run that took the mark over from the last one meanwhile (worfy-polish ticket 495): one that
+   * starts from another machine, whose Orchestrator is still opening, or that went on while the journal was written. Its
+   * journal gets no line: it is read after that of the Run before, which has it. That holds until its first Wave. When the
+   * line is written after that Wave and the run is stopped, by a Force stop say, before it takes the Ticket in a next one,
+   * a start that reads the journals neither takes the Ticket along nor shows its mark.
+   */
+  private includeInNext(projectId: string, epic: string, ticket: number): void {
+    const next = this.starting.get(projectId)?.run ?? this.runs.get(projectId)
+    if (next === undefined) return
+    next.marks = next.marks.filter((mark) => mark.epic !== epic || mark.ticket !== ticket)
+    if (next.epic === epic) next.cycle = step(next.cycle, { type: 'include', ticket }).state
   }
 
   /** deps.heldTickets over the cut-off Wave of `cut`; none without it, without a Wave in work, or when it throws. */
@@ -3512,6 +3535,15 @@ export class Autopilot {
     }
   }
 
+  /** Main is red: the run stops with `main-red`, or as the person asked with a Stop or a Force stop clicked while main was read. */
+  private async stoppedOnRedMain(run: Run): Promise<boolean> {
+    if (!(await this.mainIsRed(run))) return false
+    if (run.stopRequested) await this.feed(run, { type: 'stop', reason: 'user-stop' })
+    // The step of a Force stop or of the app's quit waits behind this one and ends the run with its own reason.
+    else if (!run.rushed) await this.feed(run, { type: 'main-red' })
+    return true
+  }
+
   /** The Project's mode for the set-aside message; Full without the dep or when its read throws. */
   private async projectMode(run: Run): Promise<ProjectMode> {
     const read = this.deps.projectMode
@@ -3535,10 +3567,7 @@ export class Autopilot {
     // Before main is read: a red one stops the run with these Tickets still claimed and nobody at work on them, and its
     // run-stopped names them for the next run (cutOffWave; worfy-polish ticket 484).
     run.continuation = { tickets: nums, attempt: Math.max(...effect.tickets.map((each) => each.attempt)), of: effect.of, cause: effect.cause }
-    if (await this.mainIsRed(run)) {
-      await this.feed(run, { type: 'main-red' })
-      return
-    }
+    if (await this.stoppedOnRedMain(run)) return
     for (const each of effect.tickets) await this.write(run, { kind: 'ticket-continued', ticket: ticketNumber(each.num), attempt: each.attempt, of: effect.of, cause: effect.cause })
     run.resume = [...new Set([...run.resume, ...nums])]
     await this.sendWave(run)
@@ -3552,10 +3581,7 @@ export class Autopilot {
    * the run as the Session's failure does.
    */
   private async setAside(run: Run, effect: Extract<CycleEffect, { kind: 'set-aside' }>): Promise<void> {
-    if (await this.mainIsRed(run)) {
-      await this.feed(run, { type: 'main-red' })
-      return
-    }
+    if (await this.stoppedOnRedMain(run)) return
     for (const num of effect.tickets) await this.write(run, { kind: 'ticket-set-aside', ticket: ticketNumber(num), cause: effect.cause, attempts: effect.attempts })
     const tool = this.deps.ticketTool?.()
     // The worktree branch each Ticket's claim was read from, so the message names where the block goes (worfy-polish 138).
@@ -4782,8 +4808,8 @@ export class Autopilot {
 
   /**
    * Opens the policy's side of the run (AutopilotDeps.approval, worfy-auto-approve ticket 04); answers
-   * what run-started says of it: nothing at Off, the mode at Shadow and On, `off` at Shadow or On when it
-   * could not open — the run then goes without a policy, as at Off.
+   * what run-started says of it: nothing at Off, the mode at Shadow, On and All, `off` at Shadow or On when it
+   * could not open — the run then goes without a policy, as at Off; All asks none and stays.
    */
   private async openApproval(run: Run): Promise<{ autoApproval?: AutoApprovalMode }> {
     const approval = this.deps.approval
@@ -4795,7 +4821,7 @@ export class Autopilot {
       console.warn(`[autopilot] ${run.projectId}: Auto-approval is off for this run, its policy could not start: ${messageOf(error)}`)
     }
     if (mode === 'off') return {}
-    return { autoApproval: run.approval === null ? 'off' : mode }
+    return { autoApproval: run.approval === null && mode !== 'all' ? 'off' : mode }
   }
 
   /** The Project's Auto-approval mode now; Off when it cannot be read. */

@@ -28,7 +28,7 @@ import * as nativePath from 'node:path'
 import { fragmentTooLarge, type FragmentCode, type StoryCodeAt } from '../../shared/ipc/stories'
 import { sameRepo } from '../../shared/pr-inbox/rows'
 import type { StoryFragment } from '../../shared/stories/schema'
-import { ticketPrsOf, type Ticket, type TicketPr as PrOfTicket } from '../../shared/workflow/types'
+import { ticketPrOf, type Ticket, type TicketPr as PrOfTicket } from '../../shared/workflow/types'
 import type { ProjectLayout } from '../workflow/folder'
 import { refTree, resolveSource, runGit, type CatFileRunner, type RefGitRunner } from '../workflow/main-ref'
 
@@ -188,7 +188,7 @@ export function cachedPrCommits(prCommits: PrCommits, now: () => number = Date.n
 }
 
 /**
- * The PR of Ticket `ticket` of Epic `epic` of the Project at `root`, with its repository (ticketPrsOf; `single`: the
+ * The PR of Ticket `ticket` of Epic `epic` of the Project at `root`, with its repository (ticketPrOf; `single`: the
  * Project has one repository); null without a `PR:` line.
  */
 export type TicketPr = (root: string, epic: string, ticket: number, single: boolean) => Promise<PrOfTicket | null>
@@ -242,9 +242,7 @@ export function ticketPrFromModel(
   return (root, epic, ticket, single) =>
     recent.get(`${root}\0${epic}\0${String(ticket)}\0${String(single)}`, async () => {
       const found = (await read(root)).tickets.find((one) => one.epic === epic && one.num === ticket)
-      if (found === undefined) return null
-      const prs = ticketPrsOf(found, single)
-      return prs.find((one) => one.number === found.pr) ?? prs[0] ?? null
+      return found === undefined ? null : ticketPrOf(found, single)
     })
 }
 

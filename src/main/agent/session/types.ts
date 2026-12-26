@@ -120,6 +120,12 @@ export interface QueryHandle extends AsyncIterable<unknown> {
  */
 export type SessionHabits = (cwd: string) => readonly string[]
 
+/**
+ * Whether Auto-approval of the Project folder `cwd` is in is All now (worfy-polish ticket 497; src/main/agent/app-registry.ts
+ * sessionApprovesAll); false when the folder is in no Project. May throw: the request is then answered as at Off.
+ */
+export type SessionApprovesAll = (cwd: string) => boolean
+
 export interface QueryRequest {
   /**
    * The user's messages: ClaudeUserMessage, as the Claude driver writes them.

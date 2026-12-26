@@ -14,9 +14,11 @@
 //   none of the notices of a failure or of missing results is kept (worfy-polish 339): the user who searches again after
 //   one asks GitHub again.
 // - The name of one PR, `owner/name#N`, is no search of GitHub's: it is read as a PR of the results (`one`; worfy-polish 372).
+//   Its row has the repository's name as GitHub spells it, whatever was typed: the review draft of the PR goes by it.
 // - Rows: a PR the Project's inbox holds takes the inbox's row, a PR read before with the same `updatedAt` takes the
-//   one in memory, and only the rest is read with the inbox's details query (detailsArgs, PULL_FIELDS) and made into
-//   a row by its rowOf: one PR is never read twice. Up to PR_SEARCH_PULLS_MAX PRs stay in memory, never on disk
+//   one in memory unless the inbox would read it again (rereadDue: its CI ran, or the read is 30 minutes old), and
+//   only the rest is read with the inbox's details query (detailsArgs, PULL_FIELDS) and made into
+//   a row by its rowOf: a PR of the inbox is not read a second time. Up to PR_SEARCH_PULLS_MAX PRs stay in memory, never on disk
 //   (ADR-0105, point 6), and Mark seen is never written for them. GitHub's internal error on that query (worfy-polish
 //   235: the rulesets' required reviewers of some repositories) is met as the inbox meets it: each repository of the
 //   page again, one that still fails once more with the light query, and that repository is read so at once after
@@ -37,7 +39,7 @@ import { PR_SEARCH_SCOPES, buildSearch, type PrSearchScope } from '../../shared/
 import { redactSecrets } from '../../shared/terminal-ai/redact'
 import { readJsonFile, writeJsonFile } from '../storage/json-file'
 import { isSignInFailure } from './github-health'
-import { INBOX_DETAILS_PAGE, RATE_LIMIT_FLOOR, byRepository, detailsArgs, isGithubInternalError, readPull, rowOf, type PullRef } from './inbox'
+import { INBOX_DETAILS_PAGE, RATE_LIMIT_FLOOR, byRepository, detailsArgs, isGithubInternalError, readPull, rereadDue, rowOf, type CachedRead, type PullRef } from './inbox'
 import { RATE_LIMIT_PAUSE_MS, firstJson, parseNotificationsAnswer } from './inbox-notifications'
 import { GhExitError, accountAuth, type GhEnv, type GhRunner } from './prs'
 
@@ -249,9 +251,8 @@ export interface PrPullInput {
 /** A search that is the name of one PR: `owner/name#N`. */
 const ONE_PULL = /^([A-Za-z0-9-]+\/[A-Za-z0-9._-]+)#([1-9]\d{0,8})$/u
 
-interface KeptPull {
+interface KeptPull extends CachedRead {
   row: PrInboxRow
-  readAt: number
 }
 
 interface Found {
@@ -368,7 +369,7 @@ export class PrSearch {
       cursor: cursorOf(next, built.queries),
       viewer,
       rate,
-      pausedUntil: null,
+      pausedUntil: this.pausedUntil(account, notices),
       searchedAt: new Date(now).toISOString(),
       fromMemory: false,
       notices,
@@ -381,7 +382,6 @@ export class PrSearch {
   private async one(project: PrSearchProject, pull: { repo: string; number: number }): Promise<PrSearchResult> {
     const { row, notices } = await this.pull(project, pull)
     const account = await this.options.account(project.root)
-    const paused = notices.some(({ kind }) => kind === 'rate-limit') ? this.options.rates.accountPause(account) : null
     return {
       queries: [`${pull.repo}#${pull.number}`],
       rows: row === null ? [] : [row],
@@ -389,11 +389,17 @@ export class PrSearch {
       cursor: null,
       viewer: this.viewers.get(account ?? '') ?? null,
       rate: null,
-      pausedUntil: paused === null ? null : new Date(paused.until).toISOString(),
+      pausedUntil: this.pausedUntil(account, notices),
       searchedAt: new Date(this.now()).toISOString(),
       fromMemory: false,
       notices,
     }
+  }
+
+  /** When rows GitHub refused for its rate limit, as `notices` say, can be read again; null when none were. */
+  private pausedUntil(account: string | null, notices: readonly PrSearchNotice[]): string | null {
+    const paused = notices.some(({ kind }) => kind === 'rate-limit') ? this.options.rates.accountPause(account) : null
+    return paused === null ? null : new Date(paused.until).toISOString()
   }
 
   /** One PR of the results: the inbox's row, the one in memory, or a read of it. */
@@ -428,7 +434,8 @@ export class PrSearch {
   private async rowsOf(project: PrSearchProject, found: readonly Found[], viewer: string | null, env: GhEnv, account: string | null, notices: PrSearchNotice[]): Promise<PrSearchRow[]> {
     const wanted = found.filter((each) => {
       if (this.options.inboxRow(project.id, each.repo, each.number) !== null) return false
-      return this.pulls.get(pullKeyOf(account, each.repo, each.number))?.row.updatedAt !== each.updatedAt
+      const kept = this.pulls.get(pullKeyOf(account, each.repo, each.number))
+      return kept === undefined || kept.row.updatedAt !== each.updatedAt || rereadDue(kept, this.now())
     })
     for (let at = 0; at < wanted.length; at += INBOX_DETAILS_PAGE) {
       if (!(await this.read(wanted.slice(at, at + INBOX_DETAILS_PAGE), project.root, env, account, viewer, notices))) break
@@ -489,13 +496,17 @@ export class PrSearch {
     const errors = parsed.success ? (parsed.data.errors ?? []) : []
     for (const [n, each] of page.entries()) {
       const key = pullKeyOf(account, each.repo, each.number)
-      const pull = readPull(each.repo, (data[`p${n}`] as { pullRequest?: unknown } | null | undefined)?.pullRequest, !light)
+      const answered = data[`p${n}`] as { nameWithOwner?: unknown; pullRequest?: unknown } | null | undefined
+      // GitHub's spelling of the name asked. Another name is a repository renamed since: the row keeps the name asked,
+      // under which a review draft of the PR may lie.
+      const spelled = typeof answered?.nameWithOwner === 'string' && answered.nameWithOwner.toLowerCase() === each.repo.toLowerCase() ? answered.nameWithOwner : each.repo
+      const pull = readPull(spelled, answered?.pullRequest, !light)
       if (pull === null) {
         this.pulls.delete(key)
         if (page.length === 1) notices.push(this.unreadable(answer, errors.map((error) => error.message).join(' '), each, account))
         continue
       }
-      this.keep(key, { row: rowOf(pull, false, viewer, null), readAt: this.now() })
+      this.keep(key, { row: rowOf(pull, false, viewer, null), pull, again: false, readAt: this.now() })
     }
     return true
   }

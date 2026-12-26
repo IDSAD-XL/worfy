@@ -12,6 +12,9 @@
 // - Mode: Fastest, Budget-aware and Start window, the default of Settings → Autopilot marked
 //   "(default)" and chosen; under them a line on the chosen mode, with its forecast line when main has
 //   one (the recommendation, the Fastest warning, the Start window line of the autopilot_start dialog).
+//   In a window on a Linked machine the default and the hours are that Machine's, from its facts alone: until they are
+//   read no mode is chosen or marked, and a start then names none, so that Machine takes its own default (worfy-polish
+//   ticket 491). The settings this window reads itself are this computer's.
 // - The Orchestrator busy (a turn, queued messages, background tasks): a notice in the blocked colours,
 //   and the main button is "Start when free" — the run is accepted and waits for it (ticket 07).
 // - Keys: the focus is on Cancel when the window opens, Tab and Shift+Tab go round the window's
@@ -30,7 +33,9 @@
 //   An ask of the Assistant says «Asked by the Assistant», and at the end «time is up — nothing started»: no
 //   Session the person could look up asked. The window stays until main started the run or refused it, the refusal
 //   is a toast (start-modal.ts); a click before the deadline is not "time up" while main works on it.
-//   The facts and the Modes of such an ask are read on this Machine, whichever Machine the window shows.
+//   The facts and the Modes of such an ask are read on this Machine, whichever Machine the window shows. In a window on a
+//   Linked machine the ask has no "change in Modes": the Orchestrator it would open is that Machine's (worfy-polish
+//   ticket 491).
 // - The "Queue" view (worfy-autopilot-queue ticket 16): "Run all accepted" of the Command palette, and an
 //   agent's ask with a list of Epics. The title counts the ticked Epics and their Waves ("Start Autopilot ·
 //   3 Epics, 6 Waves"); under it "N Epics are accepted and waiting…" (or the agent's "Asked by …"); the
@@ -54,7 +59,7 @@ import { autopilotPrepareAnswerSchema, type AutopilotPrepareAnswer } from '../..
 import { failureReason } from '../../shared/ipc/channels'
 import { autopilotRunOf } from '../../shared/settings/app-settings'
 import { vendorLabel } from '../../shared/vendors/vendor'
-import { hasPreloadBridge, invoke, invokeOn, readableReason, subscribe } from '../ipc'
+import { hasPreloadBridge, invoke, invokeOn, readableReason, subscribe, windowMachine } from '../ipc'
 import { isMac, isPrimary } from '../platform'
 import { AUTO_APPROVAL_LABELS, AUTO_APPROVAL_TITLES, useAutoApproval } from '../session/modes/auto-approval'
 import { useAutoContinue } from '../session/modes/auto-continue'
@@ -74,6 +79,9 @@ const MODE_HINTS: Readonly<Record<RunMode, string>> = {
   'budget-aware': 'The daily budget of the Limits, with the reserve.',
   'start-window': 'New Waves start only inside the window; the daily budget too, when it is on.',
 }
+
+/** That line in a window on a Linked machine while nobody chose a mode and the default of that Machine is not known (worfy-polish ticket 491). */
+const NO_MODE_HINT = 'No mode chosen: the Linked machine starts in the default Run mode of its own Settings.'
 
 /** The words of the notice while the Orchestrator is busy, as the prototype has them. */
 function busyText(busy: NonNullable<AutopilotPrepareAnswer['busy']>): string {
@@ -242,7 +250,8 @@ function ModeChip({ label, on, title }: { label: string; on: boolean | null; tit
   return <Chip variant={MODE_CHIP[`${on}`]} icon={<span className="w-chip__dot" aria-hidden="true" />} label={label} title={title} data-on={on === null ? undefined : String(on)} />
 }
 
-function ModesFact({ projectId, onThisMachine, onChange, off }: { projectId: string; onThisMachine: boolean; onChange: () => void; off: boolean }) {
+/** `onChange` null: no "change in Modes", the window cannot show the Orchestrator the Modes are of. */
+function ModesFact({ projectId, onThisMachine, onChange, off }: { projectId: string; onThisMachine: boolean; onChange: (() => void) | null; off: boolean }) {
   const eco = useEcoMode(projectId, onThisMachine)
   const auto = useAutoApproval(projectId, onThisMachine)
   const cont = useAutoContinue(projectId, onThisMachine)
@@ -254,14 +263,16 @@ function ModesFact({ projectId, onThisMachine, onChange, off }: { projectId: str
       <ModeChip label={`Eco ${word(eco.on, eco.reading)}`} on={eco.on} title={eco.unavailable ?? eco.title} />
       <ModeChip label={`Auto-approval ${auto.mode === null ? unknown(auto.reading) : AUTO_APPROVAL_LABELS[auto.mode]}`} on={auto.mode === null ? null : auto.mode !== 'off'} title={auto.unavailable ?? (auto.mode === null ? 'Auto-approval' : AUTO_APPROVAL_TITLES[auto.mode])} />
       <ModeChip label={`Auto-continue ${word(cont.on, cont.reading)}`} on={cont.on} title={cont.unavailable ?? cont.title} />
-      <button type="button" className="w-link w-apstart__link" data-testid="start-autopilot-change-modes" disabled={off} onClick={onChange}>
-        change in Modes
-      </button>
+      {onChange === null ? null : (
+        <button type="button" className="w-link w-apstart__link" data-testid="start-autopilot-change-modes" disabled={off} onClick={onChange}>
+          change in Modes
+        </button>
+      )}
     </Fact>
   )
 }
 
-function FactsGrid({ facts, open, queue, empty, onChangeModes, off }: { facts: Facts; open: OpenStart; queue: boolean; empty: boolean; onChangeModes: () => void; off: boolean }) {
+function FactsGrid({ facts, open, queue, empty, onChangeModes, off }: { facts: Facts; open: OpenStart; queue: boolean; empty: boolean; onChangeModes: (() => void) | null; off: boolean }) {
   const answer = facts.answer
   const pending = <span className="w-apstart__muted">{facts.kind === 'reading' ? '…' : '—'}</span>
   // The queue view lists its Epics in the queue below, not here.
@@ -353,24 +364,30 @@ function StartWindow({ open }: { open: OpenStart }) {
   const settingsMode = useAppSettings((settings) => autopilotRunOf(settings).mode)
   const windowFrom = useAppSettings((settings) => autopilotRunOf(settings).window.from)
   const windowTo = useAppSettings((settings) => autopilotRunOf(settings).window.to)
-  const defaultMode = answer?.mode ?? settingsMode
+  // The app settings are this computer's: they stand in for facts not read only when the run goes here.
+  const goesHere = open.from === 'agent' || windowMachine() === null
+  /** Where the run goes, in the words of "Start anyway". */
+  const runsOn = goesHere ? 'here' : 'on the Linked machine'
+  const defaultMode = answer?.mode ?? (goesHere ? settingsMode : null)
   const [picked, setPicked] = useState<RunMode | null>(null)
+  // Null: nobody chose a mode, and the default of the Linked machine is not known; the start then names none.
   const mode = picked ?? defaultMode
   const [starting, setStarting] = useState(false)
   // The start refused for a run elsewhere: main's words, and the queue and mode it was asked with.
-  const [refusedElsewhere, setRefusedElsewhere] = useState<{ text: string; mode: RunMode; epics: readonly string[] } | null>(null)
+  const [refusedElsewhere, setRefusedElsewhere] = useState<{ text: string; mode: RunMode | null; epics: readonly string[] } | null>(null)
   const cancelButton = useRef<HTMLButtonElement>(null)
   const titleId = useId()
   const busy = answer?.busy ?? null
-  const hours = answer?.window ?? { from: windowFrom, to: windowTo }
+  const hours = answer?.window ?? (goesHere ? { from: windowFrom, to: windowTo } : null)
   const seconds = useSecondsLeft(open.agent?.deadline ?? null)
   // An agent's ask whose time is up, as main says (the countdown only shows it): nothing can be chosen any more.
   const timeUp = open.agent !== undefined && !starting && open.timeUp === true
   const off = starting || timeUp
   const empty = ticked.length === 0
   const tickedWaves = ticked.map((epic) => known[epic]?.waves)
-  // "Start anyway" stands for the queue and mode refused only.
-  const elsewhere = refusedElsewhere !== null && refusedElsewhere.mode === mode && refusedElsewhere.epics.join('\n') === ticked.join('\n') ? refusedElsewhere : null
+  // "Start anyway" stands for the queue and mode refused only; a start without a mode stands until the person picks one.
+  const sameMode = refusedElsewhere !== null && (refusedElsewhere.mode === null ? picked === null : refusedElsewhere.mode === mode)
+  const elsewhere = sameMode && refusedElsewhere.epics.join('\n') === ticked.join('\n') ? refusedElsewhere : null
 
   const cancel = (): void => {
     if (off) return
@@ -381,7 +398,7 @@ function StartWindow({ open }: { open: OpenStart }) {
   const start = (): void => {
     if (off || empty) return
     setStarting(true)
-    void open.start(mode, ticked).then((result) => {
+    void open.start(mode ?? undefined, ticked).then((result) => {
       if (typeof result !== 'object' || open.startAnyway === undefined) {
         open.settle(typeof result === 'object' ? result.elsewhere : result)
         return
@@ -393,8 +410,10 @@ function StartWindow({ open }: { open: OpenStart }) {
   const startAnyway = (): void => {
     if (off || elsewhere === null || open.startAnyway === undefined) return
     setStarting(true)
-    void open.startAnyway(elsewhere.mode, elsewhere.epics).then((reason) => open.settle(reason), failed)
+    void open.startAnyway(elsewhere.mode ?? undefined, elsewhere.epics).then((reason) => open.settle(reason), failed)
   }
+  // An agent's ask is about this Machine; in a window on a Linked machine every Session view is that Machine's.
+  const modesShownHere = open.from !== 'agent' || windowMachine() === null
   const changeModes = (): void => {
     if (off) return
     open.cancel?.()
@@ -417,7 +436,7 @@ function StartWindow({ open }: { open: OpenStart }) {
     return () => clearTimeout(timer)
   }, [timeUp, settle])
 
-  const hint = [MODE_HINTS[mode], ...(answer === null ? [] : [modeLine(answer.forecast.lines, mode)])].filter((line): line is string => line !== null).join(' ')
+  const hint = mode === null ? NO_MODE_HINT : [MODE_HINTS[mode], ...(answer === null ? [] : [modeLine(answer.forecast.lines, mode)])].filter((line): line is string => line !== null).join(' ')
   const label = busy === null ? 'Start Autopilot' : 'Start when free'
   return (
     <Dialog
@@ -469,7 +488,7 @@ function StartWindow({ open }: { open: OpenStart }) {
             <p>
               <span className="w-apstart__notice-title">Runs elsewhere:</span> {elsewhere.text}
             </p>
-            <p className="w-apstart__notice-sub">&quot;Start anyway&quot; starts this queue here too, for every Epic of it: both runs take the same Tickets.</p>
+            <p className="w-apstart__notice-sub">&quot;Start anyway&quot; starts this queue {runsOn} too, for every Epic of it: both runs take the same Tickets.</p>
           </div>
         )}
         {facts.kind === 'failed' ? (
@@ -477,7 +496,7 @@ function StartWindow({ open }: { open: OpenStart }) {
             Could not read the facts of this start: {facts.reason}
           </p>
         ) : null}
-        <FactsGrid facts={facts} open={open} queue={queue} empty={empty} onChangeModes={changeModes} off={off} />
+        <FactsGrid facts={facts} open={open} queue={queue} empty={empty} onChangeModes={modesShownHere ? changeModes : null} off={off} />
         {queue ? (
           <div className="w-apstart__section">
             <h3>
@@ -495,7 +514,7 @@ function StartWindow({ open }: { open: OpenStart }) {
             {RUN_MODES.map((each) => (
               <Radio key={each} value={each} data-testid={`start-autopilot-mode-${each}`} disabled={timeUp}>
                 {RUN_MODE_LABELS[each]}
-                {each === 'start-window' ? ` (${hourText(hours.from)}–${hourText(hours.to)})` : ''}
+                {each === 'start-window' && hours !== null ? ` (${hourText(hours.from)}–${hourText(hours.to)})` : ''}
                 {each === defaultMode ? <span className="w-apstart__muted"> (default)</span> : null}
               </Radio>
             ))}
@@ -518,7 +537,7 @@ function StartWindow({ open }: { open: OpenStart }) {
             type="button"
             className="w-apstart__button w-apstart__button--danger"
             data-testid="start-autopilot-anyway"
-            title="Start Autopilot over this queue here although another run has an Epic of it: both runs take the same Tickets"
+            title={`Start Autopilot over this queue ${runsOn} although another run has an Epic of it: both runs take the same Tickets`}
             disabled={off}
             onClick={startAnyway}
           >

@@ -408,7 +408,7 @@ describe('the records of the hub: «Sent» and Dismiss', () => {
 
     const file = join(dataDir(ALPHA), 'asks.json')
     expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({
-      ticketAnswers: [{ epic: 'worfy-memory', num: 4, at: T0, state: 'blocked', statusAt: '2026-12-04T09:00Z', blockedReason: 'Which database?' }],
+      ticketAnswers: [{ epic: 'worfy-memory', num: 4, at: T0, state: 'blocked', statusAt: '2026-12-04T09:00Z', blockedReason: 'Which database?', asked: null }],
       dismissedRuns: ['run-7'],
     })
 
@@ -434,6 +434,33 @@ describe('the records of the hub: «Sent» and Dismiss', () => {
 
     expect(snapshot(join(scratch, 'repos'))).toEqual(repos)
     expect(readdirSync(dataDir(ALPHA))).toEqual(['asks.json'])
+  })
+
+  it('keeps what the Ticket asked with the answer: the next question is asked, not «Sent»; a record without it reads as before (worfy-polish ticket 495)', async () => {
+    state.set(ALPHA, { ...empty(), tickets: [ticket(4, { question: 'Which store?' }), ticket(5, { action: 'Create the key' })] })
+    const window = makeWindow(1)
+    await asks(window, ALPHA)
+    await hub.markSent(ALPHA, { epic: 'worfy-memory', num: 4 })
+    await hub.markSent(ALPHA, { epic: 'worfy-memory', num: 5 })
+    await pass(SECOND)
+    expect(window.sent.at(-1)?.asks.map((ask) => ask.sent?.state)).toEqual(['sent', 'sent'])
+    const file = join(dataDir(ALPHA), 'asks.json')
+    const kept = JSON.parse(readFileSync(file, 'utf8')) as { ticketAnswers: { num: number; asked?: string | null }[]; dismissedRuns: string[] }
+    expect(kept.ticketAnswers.map((answer) => [answer.num, answer.asked])).toEqual([[4, 'Which store?'], [5, 'Create the key']])
+
+    change(ALPHA, (sources) => (sources.tickets = [ticket(4, { question: 'Postgres of which version?' }), ticket(5, { action: 'Create the key' })]))
+    await pass(SECOND)
+    expect(window.sent.at(-1)?.asks.map((ask) => [ask.text, ask.sent?.state])).toEqual([['Postgres of which version?', undefined], ['Create the key', 'sent']])
+    // The answer whose question is gone leaves the file with the next one sent.
+    await hub.markSent(ALPHA, { epic: 'worfy-memory', num: 5 })
+    expect((JSON.parse(readFileSync(file, 'utf8')) as typeof kept).ticketAnswers.map((answer) => answer.num)).toEqual([5])
+
+    // The file of an older worfy: no `asked`.
+    window.destroy()
+    hub.close()
+    writeFileSync(file, JSON.stringify({ ...kept, ticketAnswers: kept.ticketAnswers.map((answer) => ({ ...answer, asked: undefined })) }))
+    hub = new Hub(sources())
+    expect((await asks(makeWindow(2), ALPHA)).asks.map((ask) => ask.sent?.state)).toEqual(['sent', 'sent'])
   })
 
   it('asks.answerSent from a window keeps «Sent» (worfy-project-panel ticket 07); a Project kept on this Machine does not exist for a Linked machine', async () => {

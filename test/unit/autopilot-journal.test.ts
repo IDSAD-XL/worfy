@@ -479,6 +479,7 @@ describe('parseJournal', () => {
   })
 
   it('reads run-started with autoApproval, and an unknown value of it as a line without the field', () => {
+    expect(parseJournal(line({ ...started, autoApproval: 'all' })).events).toEqual([{ ...started, autoApproval: 'all' }])
     const shadow = { ...started, autoApproval: 'shadow' }
     const unknown = { ...started, autoApproval: 'sometimes' }
     expect(parseJournal(`${JSON.stringify(shadow)}\n${JSON.stringify(unknown)}\n`)).toEqual({ events: [shadow, started], skipped: 0 })

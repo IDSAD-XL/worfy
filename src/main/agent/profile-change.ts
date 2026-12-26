@@ -50,6 +50,8 @@ export function profileChangeAsker(opts: Pick<SessionStart, 'permissions' | 'una
       options: PROFILE_CHANGE_OPTIONS.map((option) => ({ ...option })),
       // A canvas tool is not told which thread called it: it may be a Subagent in the background (worfy-polish ticket 408).
       agent: UNKNOWN_AGENT,
+      // The Profile is the owner's: Auto-approval All leaves the proposal to them (worfy-polish ticket 497).
+      choice: true,
       signal,
     })
     if (picked === null) return 'cancelled'

@@ -1,6 +1,6 @@
 # Notifications
 
-> Перевод [английской версии](../notifications.md), commit `ddb31032`.
+> Перевод [английской версии](../notifications.md), commit `aff3e52b`.
 
 worfy сообщает пользователю двумя способами. **Системное уведомление** — баннер операционной системы на случай, когда worfy не на
 переднем плане. **Toast** — короткое сообщение внутри окна. Этот Feature входит в [App shell](app-shell.md), а своя страница у него из-за
@@ -61,6 +61,12 @@ worfy сообщает пользователю двумя способами. *
 
 Клик поднимает окно и восстанавливает его, если оно свёрнуто. На macOS worfy живёт и без окон, тогда клик открывает новое. Уведомление ждёт
 страницу своего окна до 30 секунд, а потом перезагрузка уже ничего не открывает.
+
+Клик, которому нечего открыть, говорит об этом в toast. «The Session of this notification was not found. It may be closed or
+deleted.» появляется, когда окно не нашло Session за 10 секунд: до этого она может ещё загружаться. «The Project of this
+notification is no longer in worfy.» для уведомления Ticket-а и pull request-а появляется сразу, а для Session из терминала или
+Claude Desktop — после тех же 10 секунд. Когда список Project-ов не загрузился или Project не открылся, toast начинается с «The
+notification could not be opened:» и называет причину. О pull request-е, которого в inbox больше нет, говорит сам вид Pull requests.
 
 ### Toast-ы
 

@@ -155,7 +155,7 @@ describe('the Finish review dialog', () => {
     expect(within(dialog()).getByTestId('pr-review-dialog-count').textContent).toBe('2 comments will be posted on 3f2a9c1, exactly as below')
     fireEvent.click(submit())
     await waitFor(() => expect(calls('prReview.submit')).toHaveLength(1))
-    expect(calls('prReview.submit')[0]).toEqual({ projectId: PROJECT, repo: REPO, number: NUMBER, event: 'COMMENT', body: '', comments: [mine, agents], commit: START, head: START })
+    expect(calls('prReview.submit')[0]).toEqual({ projectId: PROJECT, repo: REPO, number: NUMBER, event: 'COMMENT', body: '', comments: [mine, agents], removed: [removed], commit: START, head: START })
   })
 
   it('a comment not on a changed line keeps Submit inactive until it is removed', async () => {

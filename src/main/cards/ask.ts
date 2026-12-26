@@ -9,7 +9,7 @@
 // unattended one, and keeps the question waiting under an id. The screen's own Machine shows the
 // dialog (`cardApi.confirm`, src/main/ipc/card-api.ts). finish() runs on the Machine of the Project
 // again and sends the message, or not. A Card has one question waiting at a time; a waiting
-// question goes when it is finished, when the screen that asked leaves (its client is destroyed),
+// question goes when it is finished, when the screen that asked leaves (its client is destroyed, or its page is gone),
 // or after ASK_WAIT_MS, so the Card is never left with a question nobody will answer. After a Cancel
 // the Card may not ask for ASK_PAUSE_MS: a careless page does not show one dialog after another.
 import { randomUUID } from 'node:crypto'
@@ -17,7 +17,7 @@ import { CARD_KIND } from '../../shared/canvas/tools'
 import { shownTitle } from '../../shared/cards/bridge'
 import type { LayoutNode } from '../../shared/layout/types'
 import type { SessionInfo } from '../agent/session'
-import type { Client } from '../clients'
+import { onNewDocument, onPageGone, type Client, type NavigatingClient } from '../clients'
 
 /** How long a question waits for the screen's answer. */
 export const ASK_WAIT_MS = 10 * 60_000
@@ -77,7 +77,7 @@ export interface AskResult {
 }
 
 /** The screen that asked: the client that made the call (src/main/clients.ts). */
-export type Asker = Pick<Client, 'id' | 'once' | 'isDestroyed'>
+export type Asker = Pick<Client, 'id' | 'once' | 'isDestroyed'> & Pick<NavigatingClient, 'on'>
 
 interface Waiting {
   key: string
@@ -111,8 +111,8 @@ export class CardAsk {
   private readonly expired = new Map<string, Waiting>()
   /** The Cards that got a Cancel less than ASK_PAUSE_MS ago, each with the timer that ends its pause. */
   private readonly paused = new Map<string, unknown>()
-  /** The screens whose leaving is watched: one listener per client object. */
-  private readonly watched = new WeakSet<object>()
+  /** The screens whose leaving is watched, each with how many times it left: one listener per client object. */
+  private readonly left = new WeakMap<object, number>()
   private readonly newId: () => string
   private readonly setTimer: (run: () => void, ms: number) => unknown
   private readonly clearTimer: (timer: unknown) => void
@@ -145,6 +145,8 @@ export class CardAsk {
     if (this.busy.has(key)) throw new Error('This Card already has a question waiting for the user')
     if (this.paused.has(key)) throw new Error(`This Card asked too soon after a Cancel: wait ${ASK_PAUSE_MS / 1000} seconds`)
     if (asker?.isDestroyed() === true) throw new Error('The screen that asked is gone')
+    if (asker !== undefined) this.watch(asker)
+    const left = asker === undefined ? 0 : this.left.get(asker)
     this.busy.add(key)
     try {
       const cardTitle = shownTitle((await this.deps.cardTitle(projectId, cardId)) ?? '') || cardId
@@ -155,11 +157,10 @@ export class CardAsk {
       const question: AskQuestion = { cardId, cardTitle, recipient, recipientLabel, message }
       this.deps.refuseUnattended(question)
       // The screen may have left while the recipient was looked up.
-      if (asker?.isDestroyed() === true) throw new Error('The screen that asked is gone')
+      if (asker !== undefined && (asker.isDestroyed() || this.left.get(asker) !== left)) throw new Error('The screen that asked is gone')
       const askId = this.newId()
       const timer = this.setTimer(() => this.expire(askId), ASK_WAIT_MS)
       this.waiting.set(askId, { key, projectId, question, asker, timer })
-      if (asker !== undefined) this.watch(asker)
       return { askId, cardTitle, recipientLabel, message }
     } catch (error) {
       this.busy.delete(key)
@@ -216,13 +217,17 @@ export class CardAsk {
     this.clearTimer(waiting.timer)
   }
 
-  /** When `asker` leaves, every question it left waiting goes. */
+  /** When `asker` leaves, every question it left waiting goes. So does it when its page is gone (a reload, a crash): the dialog went with it. */
   private watch(asker: Asker): void {
-    if (this.watched.has(asker)) return
-    this.watched.add(asker)
-    asker.once('destroyed', () => {
+    if (this.left.has(asker)) return
+    this.left.set(asker, 0)
+    const leave = (): void => {
+      this.left.set(asker, (this.left.get(asker) ?? 0) + 1)
       for (const [askId, waiting] of [...this.waiting]) if (waiting.asker === asker) this.drop(askId)
       for (const [askId, waiting] of [...this.expired]) if (waiting.asker === asker) this.expired.delete(askId)
-    })
+    }
+    asker.once('destroyed', leave)
+    onNewDocument(asker, leave)
+    onPageGone(asker, leave)
   }
 }

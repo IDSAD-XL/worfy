@@ -22,8 +22,8 @@ export const asksChanged = eventChannel('asks.changed', askListSchema, 'project'
 
 /**
  * The owner's answer to a Ticket of Waits for you went to the Orchestrator (worfy-project-panel ticket 07): its Ask reads
- * «Sent», out of the count, until the Ticket's `Status:` or `Blocked reason:` changes, and «Not recorded yet» after 24
- * hours without a change (src/main/asks/hub.ts, markSent). Refused for a Ticket that does not wait for the owner's
+ * «Sent», out of the count, until the Ticket's `Status:`, `Blocked reason:` or question changes, and «Not recorded yet»
+ * after 24 hours without a change (src/main/asks/hub.ts, markSent). Refused for a Ticket that does not wait for the owner's
  * answer. A write: a read-only Linked machine is refused.
  */
 export const asksAnswerSent = invokeChannel(

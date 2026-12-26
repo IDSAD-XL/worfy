@@ -163,6 +163,17 @@ describe('the filter chips (spec, implementation decisions 1)', () => {
     expect(chipsOf('retry is:pr')).toEqual({})
   })
 
+  it.each([
+    ['involves', 'involves'],
+    ['reviewedBy', 'reviewed-by'],
+    ['reviewInvolves', 'review-involves'],
+  ] as const)('the chip %s is about me: `%s:` of another login does not mark it, and a press leaves that word in the field (worfy-polish 489)', (id, key) => {
+    expect(chipsOf(`retry ${key}:dev-ana`)).toEqual({})
+    expect(chipsOf(`${key}:dev-ana ${key}:@Me`)).toEqual({ [id]: [`${key}:@Me`] })
+    expect(setChip(`${key}:dev-ana retry`, id, [`${key}:@me`])).toBe(`${key}:dev-ana retry ${key}:@me`)
+    expect(setChip(`${key}:dev-ana retry ${key}:@me`, id, [])).toBe(`${key}:dev-ana retry`)
+  })
+
   it('setChip replaces the chip\'s qualifiers in the field and leaves the rest of the text as it was', () => {
     expect(setChip('retry is:open author:@me', 'state', ['is:merged'])).toBe('retry author:@me is:merged')
     expect(setChip('retry is:open author:@me', 'state', [])).toBe('retry author:@me')

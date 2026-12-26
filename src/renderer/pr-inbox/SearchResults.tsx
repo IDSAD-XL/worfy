@@ -104,9 +104,11 @@ export function SearchResults({ search, rows, savedHit, pullNotices, renderRow, 
           )}
         </div>
       ) : null}
+      {/* Inactive while a page waits for the end of a rate-limit pause (the notice above says until when): the next page
+          would take the place of its repeat, and the rows GitHub refused would be lost. */}
       {result !== null && result.cursor !== null ? (
         <div className="w-pr-search-results__more">
-          <Button data-testid="pr-search-load-more" className="w-pr-search__button" disabled={running} onClick={search.loadMore}>
+          <Button data-testid="pr-search-load-more" className="w-pr-search__button" disabled={running || result.pausedUntil !== null} onClick={search.loadMore}>
             {running ? 'Loading…' : 'Load more'}
           </Button>
         </div>

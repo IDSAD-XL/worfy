@@ -96,6 +96,12 @@ export class LinkedRun {
   private changed(of: Changed, masked: Masked): Changed {
     const { github, profileReason, error, autoApproval, guard } = of
     const text = (words: string | null): string | null => (words === null ? null : masked(words))
+    const decision = <D extends { tool: string; targets: readonly string[]; command?: string | undefined }>(each: D): D => ({
+      ...each,
+      tool: masked(each.tool),
+      targets: each.targets.map((target) => masked(target)),
+      ...(each.command === undefined ? {} : { command: masked(each.command) }),
+    })
     return {
       ...(github === undefined ? {} : { github: github.state === 'answered' ? { ...github, accountReason: text(github.accountReason) } : { ...github, reason: masked(github.reason) } }),
       ...(profileReason === undefined ? {} : { profileReason: text(profileReason) }),
@@ -105,12 +111,8 @@ export class LinkedRun {
         : {
             autoApproval: {
               ...autoApproval,
-              decisions: autoApproval.decisions.map((each) => ({
-                ...each,
-                tool: masked(each.tool),
-                targets: each.targets.map((target) => masked(target)),
-                ...(each.command === undefined ? {} : { command: masked(each.command) }),
-              })),
+              decisions: autoApproval.decisions.map(decision),
+              ...(autoApproval.all === undefined ? {} : { all: autoApproval.all.map(decision) }),
             },
           }),
       ...(guard === undefined ? {} : { guard: guard.map((each) => ({ ...each, tool: masked(each.tool), command: masked(each.command) })) }),

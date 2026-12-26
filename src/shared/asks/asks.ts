@@ -102,6 +102,12 @@ export function ticketForm(ticket: Pick<Ticket, 'question' | 'action'>): TicketF
   return 'legacy'
 }
 
+/** What the Ticket asks in its own line: its question or its step; null for `legacy`. */
+export function ticketAsked(ticket: Pick<Ticket, 'question' | 'action'>): string | null {
+  const form = ticketForm(ticket)
+  return (form === 'question' ? ticket.question : form === 'action' ? ticket.action : null) ?? null
+}
+
 /**
  * A Waiting Ticket: `blocked` with no `Waits:` line — it waits for a release, a date or the owner's later word, and
  * asks nothing now. It is no Ask and not counted; the tab Work lists it in its own folded section (Waiting.tsx).
@@ -214,7 +220,7 @@ export interface AskSourceAutopilot {
 
 /**
  * An answer to a Ticket the owner sent (the record in the Project's data folder, ADR-0119, item 5): when, and the
- * Ticket's `Status:` and `Blocked reason:` at that moment. It reads «Sent» until either changes.
+ * Ticket's `Status:`, `Blocked reason:` and question or step at that moment. It reads «Sent» until one of them changes.
  */
 export interface TicketAnswerSent {
   epic: string
@@ -223,6 +229,8 @@ export interface TicketAnswerSent {
   state: Ticket['state']
   statusAt: string | null
   blockedReason: string | null
+  /** ticketAsked of the Ticket (worfy-polish ticket 495); absent from a record of before it, which then says nothing of it. */
+  asked?: string | null | undefined
 }
 
 export type AskSourceSchedule = Pick<ScheduleView, 'id' | 'name' | 'state' | 'paused' | 'acceptedAt' | 'lastRun'>
@@ -297,13 +305,14 @@ export function productWaits(turn: ProductTurn): boolean {
 }
 
 /**
- * The «Sent» mark of an answer to `ticket`: null when none was sent, or when the Ticket's `Status:` or `Blocked
- * reason:` changed since (the Orchestrator recorded it, or the Ticket moved on); after ANSWER_RECORD_MS without a
- * change, `not-recorded` (Send again).
+ * The «Sent» mark of an answer to `ticket`: null when none was sent, or when the Ticket's `Status:`, its `Blocked
+ * reason:` or what it asks changed since (the Orchestrator recorded it, or the Ticket moved on, to its next question
+ * say); after ANSWER_RECORD_MS without a change, `not-recorded` (Send again).
  */
-export function answerSent(sent: TicketAnswerSent | undefined, ticket: Pick<Ticket, 'state' | 'statusAt' | 'blockedReason'>, now: number): AskSent | null {
+export function answerSent(sent: TicketAnswerSent | undefined, ticket: Pick<Ticket, 'state' | 'statusAt' | 'blockedReason' | 'question' | 'action'>, now: number): AskSent | null {
   if (sent === undefined) return null
   if (sent.state !== ticket.state || sent.statusAt !== (ticket.statusAt ?? null) || sent.blockedReason !== (ticket.blockedReason ?? null)) return null
+  if (sent.asked !== undefined && sent.asked !== ticketAsked(ticket)) return null
   return { at: sent.at, state: now - sent.at >= ANSWER_RECORD_MS ? 'not-recorded' : 'sent' }
 }
 
@@ -434,7 +443,7 @@ export function asksOf(sources: AskSources, words: AskWords = plainWords): Ask[]
     // The line says what the Ticket asks: its question, its step, or — an old Ticket — its Blocked reason. The panel
     // takes the whole question from the workflow model (NeedsYou.tsx): this text is cut to ASK_TEXT_MAX.
     const form = ticketForm(ticket)
-    const asked = form === 'question' ? ticket.question : form === 'action' ? ticket.action : ticket.blockedReason
+    const asked = ticketAsked(ticket) ?? ticket.blockedReason
     push({
       id: `ticket:${ticket.epic}/${nn(ticket.num)}:answer`,
       kind: 'ticket',

@@ -121,8 +121,9 @@ export const autopilotStateSchema = z.object({
    * whatever its reason (worfy-flight-recorder ticket 21, ADR-0091). A run that sent no Wave (a Stop
    * during the wait for the Start window, worfy-resource-planner ticket 05) leaves the Tickets it was
    * given; one that went on after a restart and sent no Wave since, the Tickets of its cut-off Wave (worfy-polish
-   * ticket 323); one that `main-red` stopped, the claimed Tickets it was to continue (worfy-polish ticket 484). Empty
-   * while running and after any other stop, the graceful Stop (`user-stop`) included.
+   * ticket 323); one that ended before the continuation of a claimed Ticket had gone, by `main-red`, a Stop or any other way, that
+   * Ticket (worfy-polish tickets 444, 484, 493). Empty while running and after any other stop, a graceful Stop
+   * (`user-stop`) during a Wave included.
    */
   resumable: z.array(ticketNumSchema),
   /**

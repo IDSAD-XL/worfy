@@ -61,7 +61,7 @@ import { bearsOnAnswer, commentsOf, decisionOf, groupPulls, lastActivityOf, mayH
 import { NO_GITHUB_HEALTH, isConnectionFailure, isSignInFailure, type GithubHealth } from './github-health'
 import { NotificationsTrigger, type NotificationsAccount } from './inbox-notifications'
 import { accountAuth, type GhEnv, type GhRunner } from './prs'
-import { parseRemote } from './remote'
+import { remoteOnGithub, type SshHost } from './ssh-host'
 
 export const INBOX_SEARCH_INTERVAL_MS = 5 * 60_000
 export const INBOX_MAX_INTERVAL_MS = 30 * 60_000
@@ -172,7 +172,7 @@ export function byRepository<T>(page: readonly T[], repoOf: (pull: T) => string)
 export function detailsArgs(page: readonly PullRef[], reviewers = true): string[] {
   const declared = page.map((_, n) => `$o${n}: String!, $n${n}: String!, $k${n}: Int!`).join(', ')
   const pull = reviewers ? PULL_FIELDS : PULL_FIELDS_LIGHT
-  const fields = page.map((_, n) => `p${n}: repository(owner: $o${n}, name: $n${n}) { pullRequest(number: $k${n}) { ${pull} } }`).join(' ')
+  const fields = page.map((_, n) => `p${n}: repository(owner: $o${n}, name: $n${n}) { nameWithOwner pullRequest(number: $k${n}) { ${pull} } }`).join(' ')
   const vars = page.flatMap((ref, n) => ['-f', `o${n}=${ref.owner}`, '-f', `n${n}=${ref.name}`, '-F', `k${n}=${ref.number}`])
   return ['api', 'graphql', '-f', `query=query(${declared}) { ${RATE} ${fields} }`, ...vars]
 }
@@ -454,8 +454,17 @@ const messageOf = (error: unknown): string => redactSecrets(error instanceof Err
 /** gh's reason for a GraphQL NOT_FOUND: a PR or repository of the page GitHub cannot resolve, which fails the whole call. */
 const UNRESOLVED = /\bCould not resolve to a (?:PullRequest|Repository)\b/u
 
-/** Whether a cached PR is read again though its `updatedAt` stays: CI runs, mergeability is not computed yet, or the rest of it did not read. */
-const unsettled = ({ pull, again }: CachedPull): boolean => again || pull.ci === 'running' || pull.mergeStateStatus === null || pull.mergeStateStatus === 'UNKNOWN'
+/** What a cached PR's next read depends on while its `updatedAt` stays (rereadDue). */
+export type CachedRead = Pick<CachedPull, 'readAt' | 'again'> & { pull: Pick<InboxPull, 'state' | 'ci' | 'mergeStateStatus'> }
+
+/**
+ * Whether a cached PR may have changed though its `updatedAt` stays: CI runs, mergeability is not computed yet (GitHub
+ * computes none of a PR that is not open), or the rest of it did not read.
+ */
+const unsettled = ({ pull, again }: CachedRead): boolean => again || pull.ci === 'running' || (pull.state === 'OPEN' && (pull.mergeStateStatus === null || pull.mergeStateStatus === 'UNKNOWN'))
+
+/** Whether a cached PR is read again though its `updatedAt` stays: it is unsettled, or was read INBOX_REREAD_MS ago. The PR search has the same rule. */
+export const rereadDue = (cached: CachedRead, now: number): boolean => unsettled(cached) || now - cached.readAt >= INBOX_REREAD_MS
 
 // ── the reader ───────────────────────────────────────────────────────────────
 
@@ -890,7 +899,7 @@ export class PrInbox {
         const movedKeys = new Set(moved.map(([key]) => key))
         const unmoved = [...state.members].filter(([key]) => !movedKeys.has(key)).map(([key]) => [key, cache!.pulls.get(key)!] as const)
         const settling = unmoved.filter(([, cached]) => unsettled(cached))
-        const quiet = unmoved.filter(([, cached]) => !unsettled(cached) && now - cached.readAt >= INBOX_REREAD_MS).sort(([, a], [, b]) => a.readAt - b.readAt)
+        const quiet = unmoved.filter(([, cached]) => !unsettled(cached) && rereadDue(cached, now)).sort(([, a], [, b]) => a.readAt - b.readAt)
         const stale = [...moved, ...[...settling, ...quiet].slice(0, INBOX_DETAILS_PAGE)]
         const repos = new Map(stale.map(([key]) => [key, this.repoOfKey(key, state)]))
         const refs = stale.map(([key]) => refOf(key, repos.get(key)!))
@@ -1126,9 +1135,9 @@ export function rowOf(pull: ReadPull, viaTeam: boolean, viewer: string | null, s
  * `origin`, or with one elsewhere, is left out.
  */
 // shortcut: github.com only; a GitHub Enterprise remote is left out, since its gh calls would need `--hostname`; add it when a Project on such a server asks for the inbox.
-export async function remoteRepos(folders: readonly string[], git: GitRunner = gitRunner): Promise<string[]> {
+export async function remoteRepos(folders: readonly string[], git: GitRunner = gitRunner, sshHost?: SshHost): Promise<string[]> {
   const repos: string[] = []
-  for (const { host, repo: slug } of await remoteHosts(folders, git)) {
+  for (const { host, repo: slug } of await remoteHosts(folders, git, sshHost)) {
     if (host === GITHUB_HOST && !repos.some((repo) => repo.toLowerCase() === slug.toLowerCase())) repos.push(slug)
   }
   return repos
@@ -1136,12 +1145,15 @@ export async function remoteRepos(folders: readonly string[], git: GitRunner = g
 
 export const GITHUB_HOST = 'github.com'
 
-/** The `origin` of each of `folders` that has one, whatever its server: its host and `owner/name`. */
-export async function remoteHosts(folders: readonly string[], git: GitRunner = gitRunner): Promise<{ host: string; repo: string }[]> {
+/**
+ * The `origin` of each of `folders` that has one, whatever its server: its host and `owner/name`. A name of the ssh config
+ * that stands for github.com is github.com (worfy-polish 490).
+ */
+export async function remoteHosts(folders: readonly string[], git: GitRunner = gitRunner, sshHost?: SshHost): Promise<{ host: string; repo: string }[]> {
   const hosts: { host: string; repo: string }[] = []
   for (const folder of folders) {
     const origin = await git(folder, ['remote', 'get-url', 'origin']).catch(() => null)
-    const remote = origin?.code === 0 ? parseRemote(origin.stdout) : null
+    const remote = origin?.code === 0 ? await remoteOnGithub(origin.stdout, (host) => host === GITHUB_HOST, sshHost) : null
     if (remote !== null) hosts.push({ host: remote.host, repo: `${remote.owner}/${remote.repo}` })
   }
   return hosts

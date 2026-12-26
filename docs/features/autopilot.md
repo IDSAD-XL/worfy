@@ -17,7 +17,7 @@ refusal. So after a finished run it stays, inactive, until the app restarts or t
 without the button still has the "⋯" menu, with **Run history** when the Epic has past runs and **Code story** when it has one. The button is active
 when "Run wave" could run now and the Project's "Run wave" template names the Wave's Tickets with `{tickets}`. Its tooltip
 says what it does, that the display stays on until the run ends, the Run mode the button starts in (the default of
-Settings → Autopilot), and the Epic forecast of what is left of the Epic. [Run planning](run-planning.md) gives these
+Settings → Autopilot; not in a window on a Linked machine), and the Epic forecast of what is left of the Epic. [Run planning](run-planning.md) gives these
 lines.
 
 A click on the button does not start the run: it opens the **Start Autopilot** window inside worfy
@@ -26,7 +26,9 @@ the Vendor and Session of the Orchestrator, the forecast against the budget, the
 Auto-approval, Auto-continue) with a "change in Modes" link to the Orchestrator's Modes menu ([Orchestrator modes](orchestrator-modes.md)). Main reads these facts on
 the channel `autopilot.prepare`, from the same sources and with the same forecast lines as the `autopilot_start` dialog.
 Below them the person picks the Run mode: Fastest, Budget-aware or Start window, the default of Settings → Autopilot
-marked "(default)" and chosen. The focus is on **Cancel**, Esc is Cancel, ⌘↩ (Ctrl+Enter on Windows) is the main
+marked "(default)" and chosen. In a window on a Linked machine the default and the hours of the Start window are that
+Machine's. Until its facts are read, or when they cannot be, no mode is marked or chosen, and a start without a choice
+names no mode: that Machine takes the default of its own Settings. The focus is on **Cancel**, Esc is Cancel, ⌘↩ (Ctrl+Enter on Windows) is the main
 button. The main button is **Start Autopilot**, or **Start when free** while the Orchestrator is busy: the window then
 says what keeps it busy. The window closes once main answers; a refusal is the toast and the button's tooltip, as
 below. **Start anyway** starts at once, in the default mode, without the window.
@@ -203,7 +205,7 @@ While a run goes on:
 - A permission request, a question with answer options and a Card's `session.ask` are refused at once, because no one is
   there to answer. An approval Codex still asks for gets `decline`. Each refusal goes to the journal. When Claude Code gave a reason for a permission request, the model
   gets that reason so it can change the command.
-- On either Vendor the Project's Auto-approval mode changes what happens to a permission request, and in Shadow and On
+- On either Vendor the Project's Auto-approval mode changes what happens to a permission request, and in Shadow, On and All
   the run's agent starts with the run's own temporary folder and git environment:
   [Auto-approval, During a run](auto-approval.md#during-a-run).
 - "Run wave" and "Process gate queue" by hand and "New Orchestrator Session" are refused.
@@ -227,7 +229,7 @@ While a run goes on:
 
 #### Auto-approval
 
-What worfy answers when the agent of a run asks for a permission (the modes Off, Shadow and On, the approval policy, a
+What worfy answers when the agent of a run asks for a permission (the modes Off, Shadow, On and All, the approval policy, a
 request parked for the owner and where to see the decisions) is on the [Auto-approval](auto-approval.md) page.
 
 #### When a Wave is over
@@ -463,7 +465,7 @@ it cannot read.
 
 | Kind | Written when |
 |---|---|
-| `run-started` | The run began. Has `origin`, and `override` or `unasked` when they apply. `by` says who started it: `button`, `command` or `tool`. `tickets` names the Tickets of a run over named Tickets. `epics` lists the queue in order, only when it holds more than one Epic. `mode` is the Run mode: `fastest`, `budget-aware` or `start-window`. `vendor` is the Vendor of the Orchestrator, `claude` or `codex`; a line without it is a run on Claude Code. `account` is the Vendor account of the Orchestrator's Session and `signInFingerprint` the fingerprint of its sign-in when known; a line without them is the Vendor's first account. `autoApproval` is the Auto-approval mode at the start, `shadow` or `on`, or `off` when the policy could not start, and the run went on as at Off; a line without it is a run at Off. |
+| `run-started` | The run began. Has `origin`, and `override` or `unasked` when they apply. `by` says who started it: `button`, `command` or `tool`. `tickets` names the Tickets of a run over named Tickets. `epics` lists the queue in order, only when it holds more than one Epic. `mode` is the Run mode: `fastest`, `budget-aware` or `start-window`. `vendor` is the Vendor of the Orchestrator, `claude` or `codex`; a line without it is a run on Claude Code. `account` is the Vendor account of the Orchestrator's Session and `signInFingerprint` the fingerprint of its sign-in when known; a line without them is the Vendor's first account. `autoApproval` is the Auto-approval mode at the start, `shadow`, `on` or `all`, or `off` when the policy could not start, and the run went on as at Off; a line without it is a run at Off. |
 | `orchestrator-busy` | The run waits for the busy Orchestrator: `turn`, `queued` (messages in its queue) and `tasks`, at the start of the wait and on each change. |
 | `orchestrator-free` | The wait for the Orchestrator ended; the run takes it now. |
 | `epic-started` | The run begins the next Epic of its queue: `index` (from 1) and `of`. The line and the lines after it carry that Epic. The first Epic has none. |
@@ -486,7 +488,7 @@ it cannot read.
 | `session-error` | A Session failed. |
 | `refused-dialog` | An unattended Session refused a request. Has the Subagent and the reason when given, and never the command. The home folder is written as `~`. |
 | `guard-deny` | The Harness's guard hook refused a tool call of the run's Session or of one of its Subagents. Has the Session, the guard's `rule`, the tool, the `command` as the journal keeps commands (secrets hidden, the home folder as `~`), `refusedAt`, and the Subagent and its Ticket when the guard knew them. Copied from the Session's refusal log at the end of a turn, at a change of the background tasks and when the run gives the Session back, only the refusals since the run took it. |
-| `auto-approval` | The approval policy judged a permission request in Shadow or On. Has the Session, the Subagent when given, the Vendor, the `mode`, the `outcome`, the `rule`, the tool, the `targets` and, for a shell command, the `command` cut to 200 characters with secrets replaced by `***`: the values of secret-named variables, options and JSON keys, passwords in URLs, after curl's `-u`, the `-p` of mysql, docker login and sshpass, and `password` of `.netrc`, secret-named headers and known token forms. A few commands that only look like these keep their text: `sort --key=2`, a `git commit -m "auth: …"` message, a bare search word or a letters-only quoted pattern of grep and rg (`grep -rn password src/`, `rg "apiKey: string"`), and a numeric `docker run -u 1000:1000` given before the image. Each of the `targets` has its secrets replaced the same way (`touch <worktree>/ghp_…` gives the target `<worktree>/***`). The home folder is written as `~`. |
+| `auto-approval` | The approval policy judged a permission request in Shadow or On, or worfy answered it at All (`mode` `all`): a permission request is allowed (`outcome` `allow`, `rule` `mode-all`), a question or a plan has the policy's `outcome` and `rule`, as in On. Has the Session, the Subagent when given, the Vendor, the `mode`, the `outcome`, the `rule`, the tool, the `targets` and, for a shell command, the `command` cut to 200 characters with secrets replaced by `***`: the values of secret-named variables, options and JSON keys, passwords in URLs, after curl's `-u`, the `-p` of mysql, docker login and sshpass, and `password` of `.netrc`, secret-named headers and known token forms. A few commands that only look like these keep their text: `sort --key=2`, a `git commit -m "auth: …"` message, a bare search word or a letters-only quoted pattern of grep and rg (`grep -rn password src/`, `rg "apiKey: string"`), and a numeric `docker run -u 1000:1000` given before the image. Each of the `targets` has its secrets replaced the same way (`touch <worktree>/ghp_…` gives the target `<worktree>/***`). The home folder is written as `~`. |
 | `human-input` | A person stepped in. `source` is `worfy` or `observer`. |
 | `background-tasks` | The set of live background tasks changed. |
 | `run-stopping` | A graceful Stop came during a turn or tasks, also those of "Process gate queue" (then with no Tickets), or between Waves (no Tickets either). Cancel of a wait in the Orchestrator's chat writes it too, with `limits-timeout` or `turn-error`. One per run. A run with it does not go on after a restart of the app: `run-stopped` with the same reason follows, at the quit or at the next start. A build before this one skips a line whose Wave is 0. |
@@ -538,6 +540,7 @@ a replaced `powerSaveBlocker`, and not what the display does.
 | `test/unit/autopilot-wait-line.test.ts` | The line of a waiting run, and of a stopped run whose tasks still run at the person's. |
 | `test/contract/autopilot-prepare.test.ts` | `autopilot.prepare`: the same lines as the ask, a Codex Orchestrator, a busy one, an Epic or Ticket the Project does not have. |
 | `test/unit/start-autopilot-modal.test.tsx` | The Start Autopilot window: the facts, the default Run mode, the keys and the focus, Start when free, the agent's ask and its countdown. |
+| `test/unit/autopilot-linked-machine.test.tsx` | The window and the tooltip of the button in a window on a Linked machine: that Machine's Run mode and Limits, never this computer's. |
 | `test/unit/queue-list.test.tsx` | The queue in the window: Run all accepted, ticks, drag, ⌥↑/⌥↓, the forecast of the ticked Epics, Start anyway after a refusal for a run elsewhere, none for an agent's ask. |
 | `test/unit/start-now-modal.test.tsx` | Start now and Cancel in the line of a waiting run, and the "Start now?" window. |
 | `test/e2e/autopilot-start-modal.spec.ts` | The built app: the button opens the window, Start Autopilot, and Start when free with the Orchestrator in a turn; Run all accepted refused for an Epic in another Project, then Start anyway; a queue stopped with `waits-owner` on its last Epic. |

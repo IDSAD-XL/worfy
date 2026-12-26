@@ -359,6 +359,14 @@ describe('Review mode', () => {
     await waitFor(() => expect(calls('prReview.stopAgent')).toEqual([{ projectId: PROJECT, repo: REPO, number: NUMBER }]))
     await waitFor(() => expect(screen.getByTestId('pr-review-bar').dataset.state).toBe('person'))
     expect(screen.getByTestId('pr-review-bar').textContent).toContain('Agent stopped')
+    expect(screen.queryByTestId('pr-review-agent-reason')).toBeNull()
+
+    // Its turn failed (worfy-polish 496): the bar says why, beside what the agent had written.
+    main.draft = draftOf({ agent: { sessionId: 's-2', state: 'stopped', reason: 'You’ve hit your limit · resets 7:10am (UTC)' } })
+    act(() => main.emit('prReview.changed', { projectId: PROJECT, repo: REPO, number: NUMBER }))
+    await waitFor(() => expect(screen.getByTestId('pr-review-agent-reason').textContent).toBe('You’ve hit your limit · resets 7:10am (UTC)'))
+    expect(screen.getByTestId('pr-review-bar').textContent).toContain('Agent stopped')
+    expect(screen.getByTestId('pr-review-ask-agent')).toBeTruthy()
 
     main.draft = draftOf({ agent: { sessionId: 's-2', state: 'writing' } })
     act(() => main.emit('prReview.changed', { projectId: PROJECT, repo: REPO, number: NUMBER }))

@@ -995,6 +995,14 @@ describe("the question about a Product Session's write outside its folder", () =
   const question = (signal = new AbortController().signal, alwaysOffered = true) => ({ toolName: 'Write', toolUseId: 'toolu_w', input: { file_path: target.path, content: 'x' }, target, alwaysOffered, signal })
   const opened = (events: AgentEvent[]) => events.filter((event): event is Extract<AgentEvent, { type: 'permission_request' }> => event.type === 'permission_request')
 
+  it('at Auto-approval All is a yes for this one write, told with the file and its folder; no card, and the list learns nothing (worfy-polish ticket 497)', async () => {
+    const events: AgentEvent[] = []
+    const gate = new PermissionGate((event) => events.push(event), () => undefined, undefined, () => true)
+    expect(await claudeProductWriteAsker({ permissions: gate, unattended: false })(question())).toBe('once')
+    expect(events).toEqual([{ type: 'auto_approval', mode: 'all', outcome: 'allow', rule: 'mode-all', tool: 'Write', targets: [target.path], command: null, toolUseId: 'toolu_w', productWrite: target }])
+    expect(gate.alwaysAllowed()).toEqual([])
+  })
+
   it('opens a permission request with the three answers, the file and productWrite; each answer maps to its own', async () => {
     for (const [optionId, expected] of [['allow', 'once'], ['always_allow_folder', 'always'], ['deny', 'deny']] as const) {
       const events: AgentEvent[] = []

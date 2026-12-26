@@ -137,6 +137,12 @@ export function ticketPrsOf(ticket: Parameters<typeof repoFactsOf>[0], single = 
   return repos.length === 1 && !single ? prs.map((pr) => (pr.repo === null ? { ...pr, repo: repos[0]! } : pr)) : prs
 }
 
+/** The PR a Ticket's Code story is of: its bare `PR: #N`, else its first `PR:` line, with its repository (ticketPrsOf); null without one. */
+export function ticketPrOf(ticket: Parameters<typeof ticketPrsOf>[0], single = false): TicketPr | null {
+  const prs = ticketPrsOf(ticket, single)
+  return prs.find((one) => one.number === ticket.pr) ?? prs[0] ?? null
+}
+
 /** The whole answer of `epic-status --json [--ref <branch>]`. Unknown keys are dropped. */
 export const epicStatusSchema = z.object({
   ref: z.string(),

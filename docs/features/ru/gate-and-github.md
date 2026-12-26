@@ -1,6 +1,6 @@
 # Gate и GitHub
 
-> Перевод [английской версии](../gate-and-github.md), commit `d6e58642`.
+> Перевод [английской версии](../gate-and-github.md), commit `same-pr`.
 
 Шесть Feature. **Gate** — проверка, готовы ли изменения в worktree. **Gate full** — полная форма этой проверки и случаи,
 когда она нужна. **Failure records** — то, что red run Gate оставляет о каждом упавшем test-е или шаге, и команда, которая это
@@ -949,7 +949,7 @@ GitHub пользователя ускоряют это: когда уведом
 
 **Чей token берёт gh.** gh использует один token на вызов, и вызовы worfy выбирают его не одинаково:
 
-1. Вызов, который идёт от аккаунта Project-а, — PR inbox, PR badges, gate queue, предложение ревью, token Session Codex —
+1. Вызов, который идёт от аккаунта Project-а, — PR inbox, PR badges, gate queue, предложение Team reviewer, token Session Codex —
    получает `GH_TOKEN` из `gh auth token -u <github.account>`, token, который gh хранит для этого логина. Он сильнее любой
    переменной окружения.
 2. Без аккаунта gh берёт из своего окружения `GH_TOKEN`, затем `GITHUB_TOKEN`, когда переменная задана и не пуста, и только
@@ -959,7 +959,7 @@ GitHub пользователя ускоряют это: когда уведом
 
 Profile, который не удалось прочитать, — это не второй случай: он может называть аккаунт, поэтому фича, которая идёт от аккаунта
 Project-а, не запускает gh от другого. PR inbox, PR badges, Run history и путь Ticket-а показывают неудачное чтение с этой причиной;
-проверка, можно ли предложить ревью, не запускается; Session Codex стартует без token-а и говорит об этом ([Vendors](vendors.md)). У
+probe предложения Team reviewer не запускается; Session Codex стартует без token-а и говорит об этом ([Vendors](vendors.md)). У
 Harness, где registry ещё нет, нет и Profile, и gh работает, как во втором случае.
 
 Окружение — login shell-а на macOS и собранное из registry на Windows. На macOS переменная, заданная через `launchctl setenv`,
@@ -991,14 +991,21 @@ Profile-а, берёт token этого аккаунта так же, как PR 
 | Нет доступа (HTTP 404, другой 4xx, кроме 403 rate limit-а) | fail: `no access to <repo> as <login>` | critical | `Use <login>`, когда `github.account` пуст и push может делать ровно один логин gh |
 | Нет сети, timeout, GitHub 5xx или его rate limit (429, или 403 с `Retry-After`, осталось меньше 10 % лимита, или сообщение, называющее rate limit, — так, как читает PR inbox) | unknown: `Couldn't check: <reason>` | non-critical | — |
 
-**Сбой фичи.** PR inbox, PR badges, gate queue, Flight recorder, Ticket path, проверка, можно ли предложить ревью, Submit review и Send черновиков
-ответов сообщают
-Health check, когда GitHub отказывает им во входе: в gh нет входа для `github.account`, HTTP 401, у gh нет никакого token-а,
-организация требует SAML. Send и Submit review сообщают и тогда, когда Profile не называет `github.account` или когда его не удалось
+**Сбой фичи.** PR inbox, PR badges, gate queue, Flight recorder, Ticket path, probe предложения Team reviewer, Submit
+review и Send черновиков ответов сообщают Health check, когда GitHub отказывает им во входе:
+в gh нет входа для `github.account`, HTTP 401, у gh нет никакого token-а, организация требует SAML. Send и Submit
+review сообщают и тогда, когда Profile не называет `github.account` или когда его не удалось
 прочитать, каждый случай — со своей причиной. Строка Project-а сразу становится
 `fail` — с именем фичи и первой строкой причины — ещё до любой проверки, поэтому иконка Health check краснеет без обращения к GitHub.
-Затем строка проверяется снова, и её причину показывают PR inbox и PR badge. Фича сообщает об одном и том же сбое один раз; её
-первый ответ после него возвращает строку в `ok`. Нет сети, timeout, GitHub 5xx и его rate limit — не вина входа и ни одной
+Затем строка проверяется снова, и её причину показывают PR inbox и PR badge. Фича сообщает об одном и том же сбое один раз,
+пока строка стоит в `fail`; если проверка тем временем вывела строку из `fail`, следующий отказ GitHub снова делает её `fail`.
+Первый ответ фичи после сбоя возвращает строку в `ok`; Run без Ticket-ов, для которого gh не запускается, ответом не
+считается. Строка, которая стоит в `warn`, потому что нет `github.account`, остаётся такой, когда Send или Submit review
+получает отказ по той же причине. PR badges читают репозитории Project-а над несколькими репозиториями по одному: ответ для
+одного из них не меняет строку, пока GitHub отказывает другому. Отказ в папке, которая не входит в эти репозитории, — убранной
+из Project-а или общей папке Project-а, — кончается со следующим ответом для любого из них. Badges показывают сбой до следующего
+запуска gh, а о каждом запуске gh сообщается один раз, поэтому старый сбой не делает исправленную строку
+снова `fail`. Нет сети, timeout, GitHub 5xx и его rate limit — не вина входа и ни одной
 строки не меняют. Toast-а и уведомления нет: только иконка и строка на месте сбоя.
 
 Profile, который не удалось прочитать, делает строку `fail`, critical, без запуска gh: строка называет эту причину, как и
@@ -1044,6 +1051,7 @@ Profile, который не удалось прочитать, делает с�
 **Главные test-ы.** `test/contract/health-github-access.test.ts`: случаи таблицы на stand-in-е gh, `Use <login>` через
 записывающий `bin/profile-set`, `GitHub accounts` с `GH_TOKEN` и поиск известного token-а в каждой строке, сообщении и строке
 log-а. `test/unit/auth-diagnosis.test.ts` и `test/unit/gh-auth-text.test.ts`: ответы, которые печатал gh 2.97, в
-`test/fixtures/gh-auth/`. `test/unit/github-health.test.ts`: какие причины — отказ во входе. Сообщение фичи:
+`test/fixtures/gh-auth/`. `test/unit/github-health.test.ts`: какие причины — отказ во входе и когда отказ
+кончился; `test/unit/github-health-app.test.ts`: репозитории по layout-у. Сообщение фичи:
 `test/contract/pr-inbox.test.ts`, `test/contract/gate-queue.test.ts`, `test/contract/flight-recorder-github.test.ts`,
 `test/contract/pr-inbox-send.test.ts`, `test/contract/review-offer.test.ts`, `test/unit/read-checks.test.ts`.

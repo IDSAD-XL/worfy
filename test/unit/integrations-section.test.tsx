@@ -498,6 +498,23 @@ describe('a Linked machine', () => {
     project([{ integration: A, project: entry(A.id), status: { state: 'signed-in' } }])
   })
 
+  it.each([
+    ['this Machine', { machine: null }, 'mac-b'],
+    ['Beta', { machine: 'mac-b' }, null],
+    ['Beta', {}, 'mac-b'],
+    ["the Project's Machine", { machine: 'mac-c' }, null],
+  ] as const)('the hints say the Integrations are kept on %s (%o, a window on %s) (worfy-polish ticket 491)', async (name, props, shown) => {
+    main.windowMachine = shown
+    project([{ integration: integration('eeee0005', 'Mail', { onIn: 'all' }), project: entry('eeee0005'), status: { state: 'signed-in' } }])
+    await open(props)
+    expect(screen.getByTestId('integrations-section').textContent).toContain(`one per service and account, kept on ${name}. Sessions of`)
+    expect(screen.getByLabelText('Off here: Mail').title).toBe(`On in every Project of ${name}: tick to turn it off in this one.`)
+    cleanup()
+    project([])
+    await open(props)
+    expect(screen.getByTestId('integrations-empty').textContent).toContain(`An account already on ${name} turns on here`)
+  })
+
   it('with read-only access shows the list and the status, and every change is off', async () => {
     main.readOnly['mac-b'] = 'Shared read-only by mac-b.'
     await open({ machine: 'mac-b' })
