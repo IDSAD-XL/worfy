@@ -362,7 +362,8 @@ after the turn (`wave-unfinished`), and the next ready Wave being the same set o
    work join the Wave as resumed ones. The Wave command gets one more line of worfy's own, after the command line, so the skill
    still expands: `Continuation 1 of 2 for ticket 05: still claimed 10 min after the turn ended.` For `no-progress` it says
    `… came back as the same wave.` The line carries only worfy's facts: Ticket numbers, the attempt, the cause and the minutes.
-   The Orchestrator's last words never go back to it. The Wave goes to a new SDK session, as every Wave after the first does.
+   The Orchestrator's last words never go back to it. A Ticket closed while the continuation waited for the budget or the Start
+   window is not named in it. The Wave goes to a new SDK session, as every Wave after the first does.
    While it runs, the status line says `Wave 4 · continuing 05 (1 of 2)`. A Ticket gets at most 2 continuations in one run; a
    new run counts from 0.
 2. **Set aside.** After its 2 continuations, the run asks the Orchestrator to set the Ticket aside:

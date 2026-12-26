@@ -3341,6 +3341,10 @@ export class Autopilot {
     for (const effect of effects) {
       switch (effect.kind) {
         case 'send-wave':
+          // One closed during the wait is out of worfy's line about the continuation and of the status (worfy-polish ticket 484).
+          if (effect.continued !== undefined && run.continuation !== null && state.asked?.kind === 'continue') {
+            run.continuation = { ...run.continuation, tickets: effect.continued, attempt: state.asked.continuation.attempt }
+          }
           // The gate queue's turn ended and the Tickets changed meanwhile: the run still stops as it was going to.
           if (run.gateQueue !== null) await this.endGateQueue(run, null)
           else await this.sendWave(run)

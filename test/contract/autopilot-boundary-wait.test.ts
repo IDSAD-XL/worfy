@@ -243,6 +243,23 @@ describe('a continuation that waits before its Wave (worfy-polish ticket 444)', 
     await h.autopilot.forceStop(PROJECT)
   })
 
+  it('one of its two Tickets done meanwhile: the line names the one that goes, and so does the status (worfy-polish ticket 484)', async () => {
+    const h = run({ marks: 'claimed' })
+    await wave1(h, { mode: 'start-window' })
+    h.setMarks('none')
+    h.clock.advanceTo(CLOSED_AT)
+    h.releases.release(WAVE_1_TURN)
+    await h.untilRun(1, () => h.state().status === 'waiting' && h.kinds(1).at(-1) === 'waiting-until', 'the wait of the continuation')
+    expect(ofKind(h.journal(1), 'ticket-continued').map((event) => event.ticket)).toEqual(['01', '02'])
+    h.setStatus(2, DONE)
+    h.clock.advanceTo(OPENS_AT)
+    await h.untilRun(1, () => waves(h).length === 2, 'the continuation')
+    expect(waves(h).at(-1)).toMatchObject({ epic: EPIC, tickets: ['01'], continuation: { attempt: 1 } })
+    expect(h.messages().at(-1)).toContain('Continuation 1 of 2 for ticket 01: still claimed')
+    expect(h.state().continuing).toEqual({ tickets: [1], attempt: 1, of: 2 })
+    await h.autopilot.forceStop(PROJECT)
+  })
+
   it('its Ticket done meanwhile: what it held back goes as a Wave of its own, no continuation', async () => {
     const h = run({ marks: 'claimed' })
     await continuationWaits(h)
