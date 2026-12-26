@@ -1,6 +1,6 @@
 # Schedules
 
-> Перевод [английской версии](../schedules.md), commit `d9627d16`.
+> Перевод [английской версии](../schedules.md), commit `ddb31032`.
 
 **Schedule** — правило, какую Session и когда запускать: Project, Vendor и модель, точный текст prompt-а и повтор или
 одна дата. Один его запуск — **scheduled run**: новая Session без человека (unattended) на Canvas Project-а, в своём git
@@ -62,7 +62,9 @@ New schedule и Edit открывают один редактор. Он рабо
   такого Project-а [над несколькими репозиториями](#project-над-несколькими-репозиториями) строка говорит, куда идёт run:
   «Runs in: api, apps/web»; run берёт их все, поэтому выбирать нечего. У любого другого Project-а причина стоит под полем,
   и Accept неактивен.
-- **Vendor** — Claude Code или Codex.
+- **Vendor** — Claude Code или Codex. При Codex строка под полем говорит: «A run on Codex calls MCP tools without asking,
+  also of integrations “Available to Autopilot”.» Это только текст: он ничего не спрашивает и не держит ни Accept, ни run.
+  Чтобы Integration в run не попала, выключите у неё этот переключатель ([Integrations](integrations.md)).
 - **Model** — точный id модели, его вводят руками. Accept даёт согласие именно на этот id.
 - **Prompt** — точный текст, который Session каждого run-а получит первым сообщением, в моноширинном поле, до 20 000
   символов. Ничто его не обрезает и не меняет. Skill Project-а он вызывает по имени, `/human-review`. Когда Vendor —
@@ -104,16 +106,16 @@ edits?» на месте кнопок, как [Edit profile](projects.md): «Dis
 
 Assistant предлагает Schedule карточкой с полями редактора и тремя датами, которые посчитал main. Пользователь может
 поменять любое поле на карточке и нажать Accept; Edit… открывает редактор с тем, что заполнено на карточке, вместе с
-полем, которое ещё не верно, и его ошибкой. Имена собственных skill-ов Project-а Assistant-у даёт main, поэтому он пишет в
-prompt `/human-review`, а не путь к файлу; на карточке с Codex стоит та же строка, что в редакторе. Правка Schedule, а также
-Pause, Resume или Delete, приходит карточкой «было → станет»; до щелчка пользователя Schedule идёт по-старому.
-Неактивный Accept карточки говорит причину над кнопками, как в редакторе, а на карточке, Accept которой даёт согласие,
-для Project-а над несколькими репозиториями есть строка «Runs in:». Schedule, который пользователь не смог бы принять, —
-в Project-е, где run не находит git-репозитория или находит не каждый из названных в Profile, или без оставшихся дат, —
-карточкой не становится: tool Assistant-а отказывает с той же причиной, чтобы Assistant сказал её пользователю. Правке,
-которой новый Accept не нужен, отказывают только за новое правило без дат. Assistant
-только предлагает: сам он Schedule не создаёт, не меняет, не ставит на паузу, не возобновляет и не удаляет. Карточки
-описаны на странице [Assistant](assistant.md).
+полем, которое ещё не верно, и его ошибкой. Имена собственных skill-ов Project-а Assistant-у даёт main, поэтому он пишет
+в prompt `/human-review`, а не путь к файлу; на карточке с Codex стоят те же две строки, что в редакторе, и на правке,
+которой нужен новый Accept, тоже. Правка Schedule, а также Pause, Resume или Delete, приходит карточкой «было → станет»;
+до щелчка пользователя Schedule идёт по-старому. Неактивный Accept карточки говорит причину над кнопками, как в
+редакторе, а на карточке, Accept которой даёт согласие, для Project-а над несколькими репозиториями есть строка «Runs
+in:». Schedule, который пользователь не смог бы принять, — в Project-е, где run не находит git-репозитория или находит
+не каждый из названных в Profile, или без оставшихся дат, — карточкой не становится: tool Assistant-а отказывает с той
+же причиной, чтобы Assistant сказал её пользователю. Правке, которой новый Accept не нужен, отказывают только за новое
+правило без дат. Assistant только предлагает: сам он Schedule не создаёт, не меняет, не ставит на паузу, не возобновляет
+и не удаляет. Карточки описаны на странице [Assistant](assistant.md).
 
 #### Правило и пояс
 
@@ -147,12 +149,17 @@ Vendor отказывает, держит run при любом пороге; н
 #### История
 
 History карточки хранит 50 последних run-ов Schedule, новые сверху. В строке — плановое время, откуда run взялся
-(«Scheduled», «Catch-up for 07:40», «Run now»), длительность, исход с причиной, **Open Session** («Session not found», если у
-строки нет id Session или Project-а больше нет), ветка, PR этой ветки («PR #41», открывает его), «offline», если
-до сервера не удалось достучаться и run начат от локальной основной ветки, и «worktree kept» с **Remove worktree**, если
-run оставил свой worktree. «Without the project's skills: <причина>» говорит, что [собственные
+(«Scheduled», «Catch-up for 07:40», «Run now»), длительность, исход с причиной, **Open Session** («Session not found»,
+если у строки нет id Session или Project-а этого run-а больше нет), ветка, PR этой ветки («PR #41», открывает его),
+«offline», если до сервера не удалось достучаться и run начат от локальной основной ветки, и «worktree kept» с **Remove
+worktree**, если run оставил свой worktree. «Without the project's skills: <причина>» говорит, что [собственные
 skill-ы](#собственные-skill-ы-project-а) Project-а не удалось прочитать. PR попадает в строку, как только [PR
 inbox](pr-inbox.md) Project-а видит открытый PR этой ветки, и остаётся в ней после merge или закрытия PR.
+
+Строка относится к Project-у, в котором шёл её run. Когда вы даёте Schedule другой Project, Open Session, ревью, PR и
+Remove worktree прежних строк по-прежнему ведут в старый. Строка, записанная до того, как worfy стал записывать Project,
+идёт по Project-у, который у Schedule сейчас. Пока последний run — ещё из старого Project-а, Needs you нового говорит
+«Paused after 3 failed runs» вместо причины этого run-а, а Summary Assistant-а причину не называет.
 
 Run, который поставил [ревью в Review mode](#ревью-pull-request-ов), говорит «Reviewed 4 pull requests» («Reviewing», пока
 идёт, «No review finished», если ни одно не закончено) над ссылкой на каждое, `owner/name#41`. Ссылка открывает PR в [виде
@@ -175,7 +182,7 @@ left». «files kept in its folder» рядом с Remove worktree говори�
 | Timed out after 2 hours | Run шёл дольше 2 часов |
 | Interrupted: worfy restarted during the run and did not continue it | См. [Перезапуск worfy](#перезапуск-worfy) |
 | Skipped: <причина> | Run не стартовал: Limits, previous run still in progress, Project not found, model not available, consent lost, Project is paused |
-| Missed (N): Mac asleep / worfy closed | N дат прошли без run-а |
+| Missed (N): computer asleep / worfy closed | N дат прошли без run-а |
 
 ### How it works
 
@@ -230,18 +237,32 @@ Limits. Модель Schedule-а на Codex должна быть в списк�
 run — «Skipped: model not available»; пока ни одна Session Codex не идёт, списка нет, и id берётся как записан. Модель
 Schedule-а на Claude Code берётся как записана: Claude Code перечисляет свои псевдонимы (opus, sonnet), а не каждый id,
 который он запускает.
-Потом он делает fetch основной ветки и worktree на новой ветке:
+Потом он делает fetch ветки, от которой стартует, и worktree на новой ветке. В Project-е из одного репозитория он стартует
+от ветки, которую называет Profile (`worktree.base`), иначе от основной ветки:
 
 - ветка `schedule/<slug>/<YYYY-MM-DD-HHmm>`, дата в поясе правила;
 - папка `<Project>/.claude/worktrees/schedule-<slug>-<YYYYMMDD-HHmm>`, с `-2`, `-3`, если имя уже занято;
 - база `origin/<основная ветка>` — ветка, которую `origin/HEAD` называет в вашем clone. Если её fetch не удался, worfy
-  спрашивает сервер ещё раз. Ветку, которой на сервере больше нет (`main` переименовали в `trunk`), сменяет нынешняя
-  основная ветка сервера, а для той, что ещё есть, fetch делается снова; ваш `origin/HEAD` и настройки репозитория
-  остаются как есть. Если до сервера не достучаться, а также в репозитории без `origin`, база — локальная основная ветка,
-  и строка говорит «offline». Если сервер на месте, но отказывает, или не удался и второй fetch, run — Error, который
-  называет ветку. Всё это занимает не больше трёх минут с небольшим. Два отказа всё ещё читаются как «offline»: отказ
-  сервера за proxy и отказ сервера, ssh-псевдоним которого есть только в config-файле, названном в вашем собственном
-  `core.sshCommand` (`ssh -F`). Базовую ветку из Profile (`worktree.base`) run не читает.
+  спрашивает сервер ещё раз. Основную ветку, которой на сервере больше нет (`main` переименовали в `trunk`), сменяет
+  нынешняя основная ветка сервера, а для той, что ещё есть, fetch делается снова; ваш `origin/HEAD` и настройки
+  репозитория остаются как есть. Если до сервера не достучаться, а также в репозитории без `origin`, база — локальная
+  ветка, и строка говорит «offline». Если сервер на месте, но отказывает или [сбоит](#время), или не удался и второй
+  fetch, run — Error, который называет ветку. Всё это занимает не больше трёх минут с небольшим. Два отказа всё ещё
+  читаются как «offline»: отказ сервера за proxy и отказ сервера, ssh-псевдоним которого есть только в config-файле,
+  названном в вашем собственном `core.sshCommand` (`ssh -F`);
+- fetch пишет `origin/<ветка>` вашего clone, и в clone с `--depth` или `--single-branch` тоже: иначе там остался бы старый
+  commit. Если в этот же момент это имя держит другой fetch, worfy делает fetch снова и берёт commit, который называет
+  сервер;
+- с `worktree.base` в Profile всё сказанное выше относится к этой ветке, одинаково для `origin/develop` и `develop`, и
+  никакая другая её не заменяет: ветка, которой на сервере нет, — это Error «origin has no branch develop, which
+  worktree.base of the Profile names». worfy читает Profile на каждом старте, поэтому ей следует и Schedule, принятый
+  раньше. Project без Profile или с Profile, который не называет ветку, стартует от основной ветки; Profile, который
+  есть, но не читается, — это Error. Push run-а в эту ветку получает отказ сразу, как и push в основную. В Project-е
+  [над несколькими репозиториями](#project-над-несколькими-репозиториями) `worktree.base` не читается.
+- `upstream/dev` в `worktree.base`, в clone с remote `upstream`, — это `dev` того remote, если только у `origin` нет
+  ветки с полным именем `upstream/dev`: тогда первой идёт она. Когда `origin` не отвечает, она идёт первой, только если
+  есть в вашем clone. Offline `dev` из `upstream` — та, что пришла с последним fetch, и никогда не ваша локальная `dev`.
+  Push в `dev` run-у не разрешён ни в одном remote.
 
 У ветки нет upstream, поэтому простой `git push` сам по себе никуда не ведёт. Ни одна git-команда run-а не запускает hook
 репозитория. На Canvas Project-а появляется новый Node Session: Session Vendor-а и модели Schedule, с папкой в worktree,
@@ -300,7 +321,10 @@ run ждёт те же 2 минуты; ход, в котором не шло н�
 - вы прервали её ход («its turn was interrupted»);
 - сообщение, которое вы написали во время хода, ещё ждёт в очереди, когда ход кончается («you wrote in its Session»): оно
   уходит, когда Session стала вашей, и агент отвечает на него там. Если этот ход упал, причина называет и сбой, а сообщение
-  к агенту, который остановился, ждёт **Send queued**;
+  к агенту, который остановился, ждёт **Send queued**. Так же ждёт сообщение к агенту, который отказывает в передаче
+  Session или не отвечает на неё минуту: оно остаётся в очереди, удержанное, и более поздний ответ ни отправляет его, ни
+  добавляет второго. Ваш Interrupt в эту минуту тоже его удерживает. Если worfy за это время закрылся, после старта
+  сообщение снова в очереди той же Session, удержанное, по правилам [Sessions](sessions.md);
 - вы написали, пока run ждёт свои background task-и: task-и продолжаются в вашей Session.
 
 Worktree остаётся, следующая дата свободна сразу, а run, который вы взяли на себя, не считается сбоем для паузы после
@@ -312,19 +336,34 @@ Worktree остаётся, следующая дата свободна сраз
 сообщение не отправлено снова.
 
 **После run-а.** Needs you отдаёт Session человеку как есть, в её worktree, с её background task-ами и очередью: её
-approval policy закрывается, режим разрешений — тот, что у её Node, и дальше это обычная Session, а не scheduled
-run. Любой другой конец закрывает процесс Session; её Node остаётся. Worktree без правок, без новых или игнорируемых
-файлов и без commit-ов сверх базы удаляется вместе с веткой. Любой другой worktree остаётся, и строка истории говорит
-«worktree kept»; остаётся и тот, где commit сделан на detached HEAD, который не держит ни ветка, ни tag. Ветку с
-commit-ами worfy не удаляет никогда, даже когда её строка уходит за 50.
+approval policy закрывается, режим разрешений — тот, что у её Node, и дальше это обычная Session, а не scheduled run. У
+процесса агента ещё остаются переменные run-а без человека (`WORFY_SCHEDULED_RUN`, `WORFY_UNATTENDED`), по которым guard
+Harness-а отказывает в push на Codex и никого не спрашивает на Claude Code. Поэтому ваше первое сообщение в Session
+уходит в новый процесс без них, который продолжает тот же разговор; сообщение ждёт, пока старый процесс не вышел, не
+больше примерно 8 секунд. Пока ещё живы background task-и run-а, отвечает старый процесс со своими ограничениями, и
+строка в чате говорит об этом; новый запускает ваше первое сообщение после их конца. Task, которая только что кончилась,
+ещё должна отдать свой отчёт: ваше сообщение ждёт в очереди, пока агент на него не ответит, или 30 секунд, если отчёт не
+пришёл, и строка в чате говорит об этом. Две task-и дают два отчёта, один за другим. Сообщения, удержанные в очереди,
+остаются удержанными: ваше проходит мимо них само. Сообщение, которое вы отпустили через **Send queued**, считается
+вашим. Пока Session не ваша, ничего не меняется. Её папка временных файлов (`TMPDIR`) остаётся, пока эта Session не
+закроется и её процесс не выйдет. Любой другой конец закрывает процесс Session и удаляет эту папку; её Node остаётся.
+То, что осталось от таких папок после выхода или падения, удаляется при следующем старте worfy, кроме папки run-а,
+который продолжается ([Перезапуск worfy](#перезапуск-worfy)); worfy удаляет только папки, которые сделал для run-а.
+Worktree без правок, без новых или игнорируемых файлов и без commit-ов сверх базы удаляется вместе с веткой. Любой
+другой worktree остаётся, и строка истории говорит «worktree kept»; остаётся и тот, где commit сделан на detached HEAD,
+который не держит ни ветка, ни tag. Чистый worktree остаётся и тогда, когда в нём работает другая Session, например та,
+которую вы открыли через «Fork from here» в Session run-а: worfy к нему не возвращается, поэтому удалите его через
+Remove worktree, когда закроете ту Session. Ветку с commit-ами worfy не удаляет никогда, даже когда её строка уходит за 50.
 
-**Remove worktree** в такой строке сначала спрашивает: «Remove the worktree <папка>? Its uncommitted changes are lost; the
-branch <ветка> stays if it has commits.» с кнопками Cancel и Remove. Remove удаляет папку вместе с незакоммиченными
+**Remove worktree** в такой строке сначала спрашивает: «Remove the worktree <папка>? Its uncommitted changes are lost;
+the branch <ветка> stays if it has commits.» с кнопками Cancel и Remove. Remove удаляет папку вместе с незакоммиченными
 правками (`git worktree remove --force`, который забывает этот один worktree и тогда, когда папки уже нет) и удаляет
 ветку, только пока она указывает на базу run-а; ветка с commit-ами остаётся, и её имя остаётся в строке. Остаётся и
-ветка, которую git числит за worktree по другому пути, если тот перенесли через `git worktree move`. Remove получает
-отказ, и отказ остаётся в диалоге, для run-а, который ещё идёт, для worktree, в котором ещё работает живая Session
-(Needs you отдал её человеку), для папки вне `<Project>/.claude/worktrees/schedule-…` или ветки вне `schedule/`, и для
+ветка, которую git числит за worktree по другому пути, если тот перенесли через `git worktree move`. `<Project>` ниже —
+тот, в котором шёл run. Remove получает отказ, и отказ остаётся в диалоге, для run-а, который ещё идёт, для worktree, в
+котором ещё работает живая Session (Needs you отдал её человеку), для run-а, Session которого ещё ждёт сообщение,
+написанное вами до перезапуска (сначала откройте её через **Continue** на её Node, см. [Перезапуск
+worfy](#перезапуск-worfy)), для папки вне `<Project>/.claude/worktrees/schedule-…` или ветки вне `schedule/`, и для
 worktree, чей HEAD не держит ни одна ветка (detached HEAD с commit-ами или rebase, остановленный на полпути): сначала
 положите эти commit-ы на ветку. Диалог run-а [над несколькими репозиториями](#project-над-несколькими-репозиториями)
 называет всё, что удалится. Кнопка есть только в окне этой Machine: канал `local`.
@@ -336,9 +375,10 @@ worktree, чей HEAD не держит ни одна ветка (detached HEAD 
 репозиторий, которого к тому времени нет, делает run Error-ом.
 
 - **Worktree в каждом.** `<Project>/.claude/worktrees/schedule-<slug>-<YYYYMMDD-HHmm>` тогда простая папка, а worktree
-  репозитория `apps/web` лежит в ней по пути `apps/web`. Session стартует в простой папке, поэтому соседи лежат рядом так
-  же, как в Project-е. Имя ветки одно во всех репозиториях, и имя, занятое в одном из них, получает `-2` во всех. База,
-  fetch и «offline» у каждого репозитория свои; строка говорит «offline», когда offline хотя бы один.
+  репозитория `apps/web` лежит в ней по пути `apps/web`. Session стартует в простой папке, поэтому соседи лежат рядом
+  так же, как в Project-е. Имя ветки одно во всех репозиториях, и имя, занятое в одном из них, получает `-2` во всех.
+  База (основная ветка каждого, а не `worktree.base` из Profile), fetch и «offline» у каждого репозитория свои; строка
+  говорит «offline», когда offline хотя бы один.
 - **Всё или ничего.** Если сбой в одном репозитории, run не стартует, уже сделанные для него worktree-ы и ветки удаляются, а
   строка — Error, который называет репозиторий. Так же отказывают репозиторию вне папки Project-а, за ссылкой, внутри
   другого из списка или указанному дважды. Profile, который не называет ни одного репозитория, — это «Project not found» и
@@ -350,7 +390,8 @@ worktree, чей HEAD не держит ни одна ветка (detached HEAD 
   нет). То, что Claude Code привязывает к самой папке Project-а, до run-а не доходит: её `.claude/settings.json`, Claude
   memory Project-а и server-ы, добавленные там через `claude mcp add`.
 - **После run-а** каждый worktree проверяется сам по себе: чистые удаляются вместе со своими ветками, остальные остаются, а
-  простая папка удаляется, когда в ней ничего не осталось. Remove worktree удаляет каждый оставшийся worktree, а потом
+  простая папка удаляется, когда в ней ничего не осталось. Пока в простой папке или в одном из worktree-ов работает другая
+  Session, остаются они все. Remove worktree удаляет каждый оставшийся worktree, а потом
   файлы рядом с ними; тот, которому отказано, остаётся и назван с причиной, а остальные удаляются. Git-репозиторий,
   созданный в простой папке во время run-а, не удаляется никогда, как и ссылка, поставленная на место одной из её папок, и
   всё, что за ней.
@@ -445,16 +486,25 @@ run-а, worfy пробует прочитать около 5 секунд; то�
 - Три run-а подряд с исходом Error или Timed out ставят Schedule на паузу «after 3 failed runs». Done, Needs you и
   Interrupted прерывают серию; строки Skipped и Missed в неё не входят и её не прерывают. Resume начинает счёт заново:
   run-ы, которые кончились до него, больше не считаются.
+- **Сбой git-сервера в эти три не входит.** В истории это Error, с причиной и уведомлением, но серию он не продолжает и
+  не прерывает, поэтому ежечасный Schedule идёт дальше сам, когда сервер вернулся. Сбой — это ответ 5xx или 429 или
+  соединение, которое сервер оборвал, по словам git. Отказ считается: нет прав, нет такого репозитория, не подходит host
+  key. Считается и то, чего worfy не может сказать наверняка: истёкший сертификат, сбой, о котором сервер сказал другими
+  словами, и git-команда, которую worfy остановил на её пределе, пока она молчала. За таким молчанием может стоять
+  сервер, который не отвечает, а может credential helper или ssh agent, который ждёт вас, и само это не пройдёт. Строка
+  называет шаг и ожидание, но никогда аргументы: «git fetch did not answer in 2 minutes and was stopped (it may have
+  waited for a credential helper or a key)». В Project-е над несколькими репозиториями run считается, если какой-то
+  репозиторий упал по другой причине.
 - Project на паузе ([Projects](projects.md)) не стартует run-ов своих Schedule-ов в их даты, catch-up тоже: «Skipped:
   Project is paused». Run now идёт.
 - Пока идёт run, worfy не даёт Machine уснуть; между run-ами — нет.
 
 #### Сон и закрытый worfy
 
-При старте worfy и при пробуждении Machine даты, прошедшие с последней обработанной, обрабатываются по одному разу.
-Если самая поздняя из них не старше 6 часов, она получает один catch-up run («Catch-up for 07:40»), а остальные — одну
-строку «Missed (N)». Если старше, даты получают одну строку «Missed (N)» и Attention item, и run не стартует. Причина —
-«worfy closed» после старта и «Mac asleep» после пробуждения; даты, которые worfy приходится пробовать снова, сохраняют
+При старте worfy и при пробуждении Machine даты, прошедшие с последней обработанной, обрабатываются по одному разу. Если
+самая поздняя из них не старше 6 часов, она получает один catch-up run («Catch-up for 07:40»), а остальные — одну строку
+«Missed (N)». Если старше, даты получают одну строку «Missed (N)» и Attention item, и run не стартует. Причина — «worfy
+closed» после старта и «computer asleep» после пробуждения; даты, которые worfy приходится пробовать снова, сохраняют
 причину, найденную для них первой.
 
 Дата, у run-а которой ещё нет строки, когда worfy закрывается (она ждёт run перед ней, или её проверки ещё идут), при
@@ -474,9 +524,22 @@ Run, который оборвал перезапуск worfy, после ста
 его 2 часа не истекли, его Project не на паузе. Он идёт дальше под тем аккаунтом Vendor-а, который записан в его строке;
 run, Project которого к этому времени на другом аккаунте, не продолжается
 ([ADR-0125](../../adr/0125-session-keeps-its-vendor-account.md)). Иначе исход — Interrupted, с уведомлением. Run, который
-ждал свои background task-и, обрывается так же: task-и умерли вместе с worfy, и агент продолжает с этого места. Если
-последняя task кончилась до выхода и worfy только ждал свои 2 минуты хода после неё, run уже кончился: он кончается так же,
-как его последний ход. Падение worfy в эти 2 минуты его обрывает. Его дата обработана до старта,
+ждал свои background task-и, обрывается так же: task-и умерли вместе с worfy, и агент продолжает с этого места. Его папка
+временных файлов на месте, какой её оставил выход; run, который кончается Interrupted, её теряет. Всё это идёт по
+Project-у, в котором шёл run, и тогда, когда у его Schedule к этому времени другой.
+
+Сообщение, которое вы написали в Session во время хода и которое ещё ждало в очереди, когда worfy ушёл — выход, Update
+или падение, на Claude Code или Codex, — не теряется и никогда не уходит дважды. Если run продолжается, сообщение снова
+в очереди, и run кончается так же, как без перезапуска: «you wrote in its Session», Session ваша, и только тогда
+сообщение уходит. Если run не продолжается или уже кончился, ничего не отправляется: Node Session показывает
+«Interrupted by restart», а его **Continue** открывает Session как вашу, в worktree run-а, с сообщением, удержанным до
+**Send queued**. Оно ждёт там сколько угодно перезапусков, и у Node в архиве тоже; Node, который вы удалили, забирает
+его с собой. Session, которую вы до этого открыли там сами, получает сообщение сразу, удержанным. Пока сообщение ждёт,
+worktree run-а, который кончился к уходу worfy, остаётся. От картинки сохраняется только имя, как в любой Session
+([Sessions](sessions.md)).
+
+Если последняя task кончилась до выхода и worfy только ждал свои 2 минуты хода после неё, run уже кончился: он кончается
+так же, как его последний ход. Падение worfy в эти 2 минуты его обрывает. Его дата обработана до старта,
 поэтому второго run-а у неё не бывает.
 
 Run, который кончился, никогда не Interrupted, как бы worfy ни ушёл: выход, Update или падение. Чем он кончился,
@@ -532,9 +595,11 @@ run-а и остаётся полным при выходе worfy, на нём �
 | Prompt, Project, Vendor или модель поменялись без Accept | Needs Accept | Skipped: consent lost, один раз до следующего Accept | Да | Да |
 | Сбой worktree (из нескольких репозиториев — любого) или старта Session | Уже сделанные worktree-ы удаляются | Error (причина) | — | Да |
 | Три сбоя подряд | Schedule встаёт на паузу | — | Да | Да |
-| До сервера `origin` не достучаться | Worktree от локальной основной ветки | Строка говорит «offline» | — | — |
-| Основную ветку на сервере переименовали | Worktree от новой | — | — | — |
-| Сервер на месте, но fetch основной ветки не удался | Run-а нет | Error (ветка и причина от git) | — | Да |
+| До сервера `origin` не достучаться | Worktree от локальной ветки | Строка говорит «offline» | — | — |
+| Основную ветку на сервере переименовали, а Profile ветку не называет | Worktree от новой | — | — | — |
+| Ветки из Profile (`worktree.base`) на сервере нет | Run-а нет | Error (ветка) | — | Да |
+| Сервер отказывает в ветке | Run-а нет | Error (ветка и причина от git) | — | Да |
+| Сервер сбоит | Run-а нет; в три сбоя не входит | Error (ветка и причина от git) | — | Да |
 
 Пояснения к таблице:
 
@@ -554,10 +619,9 @@ run-а и остаётся полным при выходе worfy, на нём �
 <name> while worfy is open there and that machine is awake.» В нём нет New schedule, Edit, Run now, Resume и Delete. При
 Full access у карточки есть Pause, и пауза читается «Paused from <эта Machine>»; Resume — только на Machine самого
 Schedule. При Read only Pause нет. History открывается при любом уровне. Schedule Project-а, который хранится только на
-своей Machine, не показан. В prompt-е и в причинах истории на месте значений, которые скрывает Masking, стоят
-placeholder-ы ([Masking](masking.md)); имя Schedule идёт как есть. Уведомление run-а, у которого есть Session, уходит на
-Linked machine-ы как заметка этой
-Session ([Link](link.md)).
+своей Machine, не показан, как и run, который шёл в таком Project-е до переезда Schedule. В prompt-е и в причинах
+истории на месте значений, которые скрывает Masking, стоят placeholder-ы ([Masking](masking.md)); имя Schedule идёт как
+есть. Уведомление run-а, у которого есть Session, уходит на Linked machine-ы как заметка этой Session ([Link](link.md)).
 
 #### Windows
 
@@ -608,6 +672,8 @@ Session стартует через seam Vendor-ов ([ADR-0094](../../adr/0094-
 | Сборка в приложении, PR inbox, за которым она следит | `src/main/schedules/app.ts`, его запускает `src/main/index.ts`; `appPrInboxSource` в `src/main/ipc/pr-inbox.ts` |
 | Waits for you, которая показывает пункты | `BUILTIN_DUTIES` в `src/shared/assistant/duties.ts` |
 | Run в Project-е над несколькими репозиториями: его worktree-ы, их удаление, инструкции для Codex | `src/main/schedules/repositories.ts` |
+| Ветка, которую называет Profile; на месте ли сервер `origin` и не сбоит ли он | `readBaseBranch` и `basePlaces` в `src/main/schedules/repositories.ts`; `src/main/schedules/reach.ts` |
+| Строка про MCP tools у run-а на Codex | `codexToolsLine` в `src/shared/schedules/acceptance.ts` |
 | Называют ли два пути одну папку run-а | `src/main/schedules/same-folder.ts` |
 | Approval policy run-а, его push и другие его записи в GitHub | `src/main/schedules/approval.ts`, `src/main/vendors/claude/push-guard.ts`, `scheduledRunCommand` в `src/main/agent/product-guard.ts`; на Codex — `harness/hooks/guard.mjs` с `harness/lib/scheduled-run-command.mjs` |
 | Черновики ревью run-а: что он может назвать, предел 10, их конец | `src/main/schedules/reviews.ts`; сами черновики — `startForRun` в `src/main/github/pr-review-draft.ts`, `src/main/github/pr-review-agent.ts` |
@@ -625,10 +691,10 @@ Session стартует через seam Vendor-ов ([ADR-0094](../../adr/0094-
 `test/unit/schedule-approval-roots.test.ts`, `test/unit/schedule-windows-background.test.ts`,
 `test/unit/schedule-skills.test.ts`, `test/unit/product-guard.test.ts`, `test/unit/scheduled-rule-build.test.ts`,
 `test/contract/scheduled-run-writes.test.ts`, `test/contract/schedule-accept-place.test.ts`,
-`test/contract/schedule-worktree.test.ts`, `test/contract/schedule-several-repositories.test.ts`,
+`test/contract/schedule-worktree.test.ts`, `test/contract/schedule-base-branch.test.ts`,
+`test/unit/schedule-reach.test.ts`, `test/contract/schedule-several-repositories.test.ts`,
 `test/unit/schedule-several-approval.test.ts`, `test/unit/schedule-several-lines.test.ts`,
-`test/contract/schedule-claude-push.test.ts`,
-`test/contract/schedule-run-handover.test.ts`, `test/contract/schedule-codex-start.test.ts`,
-`test/contract/schedule-tray-wiring.test.ts`, `test/contract/schedule-review-drafts.test.ts`,
-`test/contract/schedule-review-tool.test.ts`,
+`test/contract/schedule-claude-push.test.ts`, `test/contract/schedule-run-handover.test.ts`,
+`test/contract/schedule-codex-start.test.ts`, `test/contract/schedule-tray-wiring.test.ts`,
+`test/contract/schedule-review-drafts.test.ts`, `test/contract/schedule-review-tool.test.ts`,
 `test/contract/schedules-linked.test.ts`, `test/e2e/schedules-missed.spec.ts`, `test/e2e/schedules-linked.spec.ts`.

@@ -1,6 +1,6 @@
 # Vendors
 
-> Перевод [английской версии](../vendors.md), commit `d0946a82`.
+> Перевод [английской версии](../vendors.md), commit `8a3ba848`.
 
 Один Feature. **Vendor** — производитель агента, на котором идёт [Session](sessions.md): Claude Code (Anthropic) или Codex
 (OpenAI). Страница описывает, как пользователь выбирает Vendor-а и входит в него, что есть и чего нет у Session Codex, как
@@ -94,8 +94,11 @@ Session в main checkout репозитория, не в linked worktree, нап
 - Model: модели, которые называет запущенный Codex; первой — «Default (<model>)», модель, которую Codex отмечает как модель
   по умолчанию. Смена действует со следующего хода. На «Default» заголовок называет модель, которую Codex отмечает как модель по
   умолчанию, как только начинается ход.
-- Effort: уровни выбранной модели, от низшего. Если уровень не выбран, заголовок показывает уровень модели по умолчанию из списка
-  Codex приглушённым текстом, с tooltip-ом, который так и говорит.
+- Effort: уровни выбранной модели, от низшего. Если уровень не выбран, заголовок показывает приглушённым текстом уровень,
+  который Codex назвал при старте или Resume Session, если он есть у модели, иначе уровень модели по умолчанию из списка
+  Codex; tooltip так и говорит. При старте названный уровень — это `model_reasoning_effort` из `config.toml` пользователя, при
+  Resume это может быть уровень последнего хода. «Default», выбранный после уровня, возвращает уровень, показанный раньше. После
+  Resume с выбранным уровнем «Default» — это уровень модели по умолчанию.
 - Permissions: три preset-а словами Codex; описание — tooltip каждой строки.
 
 | Preset | Описание |
@@ -105,8 +108,9 @@ Session в main checkout репозитория, не в linked worktree, нап
 | Full access | Codex edits any file and runs any command, with network access, without asking. Когда hook-и Harness подтверждены, его guard всё равно отказывает в записи в защищённые места домашней папки, в `.git/hooks/` и в `.git/config`, в команде, которая меняет настройки ОС, и в скачанном скрипте, который запускает shell ([Skills, agents and hooks](skills-agents-and-hooks.md)). |
 
 Новая Session Codex переводит сохранённый выбор в термины Codex: Bypass permissions, режим по умолчанию, — это Full access;
-Accept edits — Auto; Ask before tools и Plan only — Read only. Уровень effort `max` у Claude Code — значение модели по
-умолчанию. Выбор сохраняется у Node, как у Claude Code.
+Accept edits — Auto; Ask before tools и Plan only — Read only. Каждый уровень effort Claude Code есть и у Codex, включая `max`;
+вместо уровня, для которого у Codex нет имени, берётся уровень модели по умолчанию. Выбор сохраняется у Node, как у Claude Code,
+и остаётся после перезапуска worfy и после Resume.
 
 **Запросы подтверждения Session Codex.** Codex спрашивает перед командой, правкой файлов или вызовом MCP tool-а (ниже), и в
 transcript появляется та же карточка, что у Claude Code, с заголовком «Permission request». Команда показана целиком с папкой,
@@ -160,7 +164,9 @@ request was declined.»
 **Slash-меню Session Codex.** «/» открывает то же меню, что у Claude Code. В нём две команды, которые выполняет app server
 Codex, `/compact` и `/review`, затем включённые skills Codex, каждый со своим описанием. `/review` делает ревью
 незакоммиченных изменений или следует инструкциям, набранным после команды. `/compact` и `/review` выполняются только между
-ходами: отправленные во время хода, они возвращаются notice с просьбой отправить снова, когда ход закончится. Сообщение,
+ходами: отправленные во время хода, они возвращаются notice с просьбой отправить снова, когда ход закончится. Ревью — такой же
+ход, как любой другой: Interrupt его останавливает, его текст показывается один раз, а сообщение, отправленное за это время,
+ждёт в очереди и начинает следующий ход. Сообщение,
 которое начинается с имени skill-а, вызывает этот skill. Последняя строка меню, «Not every command is listed», неактивна; её
 tooltip говорит, что остальные команды Codex работают только в его собственном терминале.
 
@@ -199,7 +205,9 @@ Codex Code story не начинается, вопрос тоже, а progress b
 текстом: Claude Code не прикладывает к нему файл (`src/main/vendors/claude/attachments.ts`).
 
 **Limits по Vendor-ам.** В панели Limits на toolbar раздел на каждого Vendor-а: окна Claude Code, 5 часов и 7 дней, и, пока
-выполнен вход в Codex, окна, которые сообщает его план, с подписью по длине (`5h`, `weekly`), которую toolbar сокращает (`weekly` показывается как `7d`). Подробности — в
+выполнен вход в Codex, окна, которые сообщает его план, с подписью по длине (`5h`, `weekly`), которую toolbar сокращает (`weekly`
+показывается как `7d`).
+Отдельная квота, которую Codex ведёт для одной модели, не показывается и ни одно из этих окон не меняет. Подробности — в
 [Limits](transcripts-and-usage.md#limits).
 
 **Session-ы Codex на Canvas.** Thread-ы Codex этого Project-а, начатые в worfy или в терминале, есть в истории Session-ов как
@@ -209,9 +217,11 @@ Node с transcript, прочитанным у Codex, и Resume продолжа�
 
 **GitHub в Session Codex.** Hook Codex не может задать окружение Session, поэтому worfy кладёт `GH_TOKEN` аккаунта
 `github.account` Profile-а в окружение процесса Codex. Когда этот token получить нельзя, например потому что в gh нет входа для
-этого аккаунта, Session всё равно стартует. Её transcript открывается notice-ом о том, что GitHub этой Session недоступен и
+этого аккаунта или не удалось прочитать Profile, Session всё равно стартует. Её transcript открывается notice-ом о том, что GitHub
+этой Session недоступен и
 почему, со ссылкой «Open Health check»; в окне на Linked machine на её месте строка «Open Health check on <name>», которая
-называет ту Machine. Строка GitHub access её Project-а сразу падает в Health check и там проверяется снова. Ни
+называет ту Machine. Когда в gh нет входа для аккаунта или GitHub ему отказал, строка GitHub access её Project-а сразу падает в
+Health check и там проверяется снова; когда gh не установлен или не ответил вовремя, строка остаётся как была. Ни
 notice, ни строка, ни log не содержат token-а.
 
 **Вход в Codex в Health check.** В Health check есть строка «Codex sign-in» в группе Codex, всегда non-critical, потому что

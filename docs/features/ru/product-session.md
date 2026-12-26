@@ -1,6 +1,6 @@
 # Product Session
 
-> Перевод [английской версии](../product-session.md), commit `33d32550`.
+> Перевод [английской версии](../product-session.md), commit `053d5a4f`.
 
 Product Session — Session, которая не пишет код, а советует Product owner-у: предлагает, спорит с планом, пишет черновики
 Epic-ов и записывает разговор на Mind map. Решает человек. На странице три раздела: Product Session описывает саму Session и
@@ -127,9 +127,9 @@ Product Session предлагает и никогда не ставит Epic в
   советник пишет тем временем. Несколько сообщений стоят в порядке отправки. Когда ход кончается, worfy отдаёт
   следующее советнику, и оно становится обычным сообщением со своим номером. «×» убирает сообщение из очереди до отправки.
 - Interrupt или падение процесса агента держат очередь: её сообщения подписаны «queued · held», а «Send queued» под
-  последним из них отпускает очередь. Сообщение, отправленное после Interrupt, уходит сразу и удержанные не отпускает.
-  Когда Session закрыта, сообщения из её очереди не уходят никогда: они остаются последними в чате, уже не приглушённые, с
-  красной надписью «not sent».
+  последним из них отпускает очередь; когда worfy не может этого сделать, toast говорит почему. Сообщение, отправленное
+  после Interrupt, уходит сразу и удержанные не отпускает. Когда Session закрыта, сообщения из её очереди не уходят
+  никогда: они остаются последними в чате, уже не приглушённые, с красной надписью «not sent».
 
 **Чего она не делает.** Product Session не меняет код, не берёт Ticket-ы, не запускает Autopilot и не меняет репозиторий через git. Это
 держат три слоя, все — для Claude Code:
@@ -146,11 +146,13 @@ Product Session предлагает и никогда не ставит Epic в
 - Запись файла вне этой папки — вопрос, а не отказ: в чате карточка разрешения «Product Session wants to write <путь>» с
   **Allow once**, **Always allow in <папка>** и **Deny**, в любом режиме разрешений, и в `bypassPermissions`. Allow once
   пропускает эту запись; Deny отклоняет, и агент читает, что владелец отказал. Always allow in <папка> пропускает её и
-  добавляет папку файла (не весь репозиторий) в список Project-а «Product Session may also write here»; следующая
-  запись ниже этой папки идёт без вопроса, в соседнюю — снова с вопросом. Список лежит в собственных настройках worfy
-  для Project-а (`<папка данных Project-а>/settings.json`), не в Profile; Project settings показывает его — строка на
-  папку с кнопкой Remove, удаление действует после Save. Путь судится по тому, куда он ведёт на самом деле: `..` или
-  ссылка из папки списка наружу спрашивается там, куда приводит.
+  добавляет папку файла (не весь репозиторий) в список Project-а «Product Session may also write here»; следующая запись
+  ниже этой папки идёт без вопроса, в соседнюю — снова с вопросом. Для файла прямо в папке Project-а, в папке над ней
+  или в корне любого репозитория или worktree в карточке только Allow once и Deny: такая папка открыла бы весь
+  репозиторий. Если такая папка уже была в списке раньше, она остаётся там до Remove. Список лежит в собственных
+  настройках worfy для Project-а (`<папка данных Project-а>/settings.json`), не в Profile; Project settings показывает
+  его — строка на папку с кнопкой Remove, удаление действует после Save. Путь судится по тому, куда он ведёт на самом
+  деле: `..` или ссылка из папки списка наружу спрашивается там, куда приводит.
 - Без вопроса, всегда отказом с причиной: запись вне папки Product Session в `.git` любого репозитория, в папку данных
   worfy (обеих сборок, `worfy` и `worfy-dev`) и в `~/.claude` (вместе с Harness в ней); Always allow их в список не
   добавляет. Путь, записанный на macOS как `/System/Volumes/Data/…`, — то же место, и он тоже отклоняется. В саму папку
@@ -192,10 +194,16 @@ Orchestrator-а. Они задают процесс: карта темы — `wo
 | Full mode, файлы под `docs/product/` отличаются от main-ветки | Orchestrator Project-а получает сообщение: эти файлы, их темы, просьба сохранить ровно их обычным docs PR, не трогая другие изменения, и команды, которые после merge переводят checkout на main. Занятый Orchestrator получает его после своего хода | `Asked the Orchestrator to save …` со списком файлов |
 | Файл равен прежней версии main, а main с тех пор его изменил или удалил | Сообщение называет его отдельно, «Older than main, do not save», чтобы старая копия не откатила правку. Копия остаётся на диске | `… Older than main, not asked to be saved: …` со списком файлов |
 | Main-ветка неизвестна (нет `origin`) или не прочиталась | Сообщение называет все изменённые файлы и говорит «Could not compare these files with main» с причиной; команд в нём нет | `Asked the Orchestrator to save …` со списком файлов |
-| Те же файлы с тем же содержимым уже просили сохранить | Повторно ничего не уходит | `The Orchestrator was already asked to save these changes; nothing new to save.` |
+| Те же файлы с тем же содержимым уже просили сохранить | Повторно ничего не уходит, если только агент не зовёт `product_save` с `again: true`: владелец говорит, что сообщение убрали из очереди Orchestrator-а или что docs PR по нему не сделан | `The Orchestrator was already asked to save these changes; nothing was sent again. …` и как отправить ещё раз |
 | Изменений нет, или каждый изменённый файл равен main | Ничего не уходит | `nothing to save` |
 | Silent mode | Ничего не уходит: папка вне git | `Silent mode: nothing to save` |
-| Autopilot ведёт Orchestrator | Ничего не уходит | `Autopilot runs the Orchestrator now: nothing was sent. …` |
+| Autopilot ведёт Orchestrator | Ничего не уходит. После Close или Archive владелец видит ответ как notice | `Autopilot runs the Orchestrator now: nothing was sent. …` |
+| Сигнал не удался: Profile Project-а не ответил, git вернул ошибку, сообщение не дошло до Orchestrator-а | Ничего не уходит. После Close или Archive владелец видит ответ как notice | `Could not check docs/product for changes: … Nothing was sent.` с причиной |
+
+При Close и Archive нет агента, который услышал бы ответ. Поэтому в двух последних случаях каждое окно показывает toast
+ошибки «The Product Session ended, and its files may not be saved. …» с ответом, пока активен её Project и пока toast не
+закроют, а log получает ту же причину. На Linked machine причина уходит замаскированной. В остальных случаях не
+показывается ничего. Чтобы попросить снова, продолжите Session через Resume и скажите «сохранить».
 
 ### How it works
 
@@ -270,6 +278,7 @@ checkout-а, если сообщение, чей скрипт запущен, е
 | `src/main/vendors/claude/query.ts` | Папка Product Session Project-а, Mind map server только для Product Session |
 | `src/main/mcp/canvas-server.ts` | Отказ `autopilot_start` в Product Session |
 | `src/main/product/save-signal.ts` | `SaveSignal`: чтение `git status`, сравнение с main-веткой, сообщение Orchestrator-у с командами для checkout-а, ответы |
+| `src/main/agent/app-node-sessions.ts`, `src/renderer/product/not-saved-toast.ts` | `product.notSaved`: notice, когда Close или Archive не смогли попросить о сохранении |
 | `src/shared/product/paths.ts` | `productFolder` и имена в папке темы |
 | `src/renderer/shell/sidebar/SessionsSection.tsx`, `src/renderer/palette/commands.ts` | Два входа «New Product Session» |
 | `src/renderer/session/SessionView.tsx`, `src/renderer/session/ProductSessionPanel.tsx` | Шапка, тело, заголовок чата и полоса агентов |
@@ -294,6 +303,8 @@ checkout-а, если сообщение, чей скрипт запущен, е
 - `test/contract/canvas-tools.test.ts`: `autopilot_start` в Product Session, папка Product Session по режиму.
 - `test/contract/product-save-signal.test.ts`: сигнал сохранения и его ответы, в том числе при Close и архиве; какие
   файлы названы относительно main, и команды сообщения, запущенные в репозитории с `origin`.
+- `test/contract/product-save-said.test.ts`, `test/unit/product-not-saved-toast.test.tsx`: notice после Close или Archive,
+  которые ничего не отправили, когда его нет, и его текст на Linked machine.
 - `test/unit/product-transcript.test.tsx`, `test/unit/session-view.test.tsx`: какие строки чат показывает и прячет,
   пузыри, строка статуса, сообщения очереди, поиск, шапка и строка ввода против обычной Session.
 - `test/unit/advisor-status.test.tsx`: строка статуса для каждого вида шага, короткие аргументы, её время и когда оно
@@ -488,7 +499,7 @@ map, показывает его и обводит рамкой сообщени
 | `src/main/mcp/agent-instructions-mind-map.md` | Что агенту говорят о Mind map |
 | `src/main/product/topic.ts` | `readTopic`: карта, её Ticket-ы и узлы темы |
 | `src/main/docs/watch.ts` | Слежение за папками тем |
-| `src/shared/ipc/product.ts`, `src/main/ipc/product.ts` | `product.topic`, `product.changed`, `product.layout` и `product.share` |
+| `src/shared/ipc/product.ts`, `src/main/ipc/product.ts` | `product.topic`, `product.changed`, `product.layout`, `product.share` и `product.notSaved` |
 | `src/renderer/product/useMindMap.ts` | Одна тема, которую окно держит свежей |
 | `src/renderer/product/MindMap.tsx`, `src/renderer/product/mind-map-layout.ts` | Карта, карточка, перетаскивание и сворачивание, раскладка |
 | `src/renderer/product/NodeChips.tsx`, `src/renderer/product/node-chips.ts`, `src/renderer/session/Transcript.tsx` | Чипы под сообщением, подсветка на Mind map |

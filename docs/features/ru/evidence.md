@@ -1,6 +1,6 @@
 # Evidence
 
-> Перевод [английской версии](../evidence.md), commit `d0946a82`.
+> Перевод [английской версии](../evidence.md), commit `aa66545b`.
 
 Три близких Feature. **Evidence** — строка под пунктом раздела «готово» Ticket-а: чем пункт доказан и где проверен; worfy
 показывает состояние каждого пункта на карточке и в Focus mode. **Privacy check** не пускает личные данные в то, что ветка
@@ -90,13 +90,16 @@ Profile-а (`## Done when` без Profile-а), ручная пометка — `
 | `video` | Тот, кто записал | После проверки каждого кадра contact sheet. У клипа fixture-сборки эту проверку может сделать сам агент, а владелец смотрит такие клипы выборочно; любой другой клип ждёт человека |
 
 Implementer не пишет строк под ручным пунктом, кроме той строки `video` клипа fixture-сборки. Skill `owner-check`
-(`/worfy:owner-check <epic> <NN> <item> <pass|fail> <platform> <copy> <sha|->`, комментарий владельца — абзацем «Owner's
-words:» после команды) отказывает, если пункт — не ручной пункт этого Ticket-а, и никогда не пишет строку, которую владелец
-не дал. То же решение, отправленное снова, второй строки не добавляет. При Pass он отмечает пункт `[x]`. При Fail он
+(`/worfy:owner-check <epic> <NN> <item> <pass|fail> <platform> <copy> <sha|-> [hash]`, комментарий владельца — абзацем
+«Owner's words:» после команды) отказывает, если пункт — не ручной пункт этого Ticket-а, и никогда не пишет строку, которую
+владелец не дал. Hash добавляет worfy: это 16 hex-цифр от текста пункта, о котором решил владелец. С ним
+skill отказывает и тогда, когда под этим номером теперь стоит другой текст; без него пункт определяется только номером. То же решение,
+отправленное снова, второй строки не добавляет. При Pass он отмечает пункт `[x]`. При Fail он
 заводит Ticket доработки в том же Epic-е, без блокеров: его строка `Source:` называет Epic, Ticket, пункт и дату, а раздел
 «готово, когда» — тот же ручной пункт со строкой `needs:`. Pass на этом пункте записывает `owner-check pass` и пункту,
 который он дорабатывает, и отмечает его. В Full mode строки одного дня идут в один documents PR, после `evidence-check
---changed`; в Silent mode — в Workflow folder. Ревьюер строк не пишет: он
+--changed`; если этот PR уже открыт, skill сначала делает merge базы в его ветку, а конфликт останавливает skill, и ничего не
+записывается; в Silent mode — в Workflow folder. Ревьюер строк не пишет: он
 проверяет, что каждый ref существует, SHA есть в ветке и `needs` совпадает.
 
 `review` и `ci-check` пишутся при закрытии, а не в ветке: строка в ветке после CI дала бы новый head и ещё один CI run. В Full
@@ -107,7 +110,11 @@ documents PR до `ticket done`. В Silent mode documents PR нет: Orchestrato
 **На Canvas.** Карточка Ticket-а показывает chip `Evidence n/m`: зелёный, когда проверены все пункты, красный, когда есть пункт в состоянии
 Failed, нейтральный в остальных случаях; в tooltip — три счёта. В Focus mode над текстом Ticket-а матрица Evidence показывает
 строку на каждый пункт с его состоянием и строками, и каждая ссылка открывает свой источник: SHA — свой commit, `PR #N` — свой
-pull request на странице `origin` Project-а, URL `https://` — как есть (URL `http://` остаётся простым текстом), путь — в программе системы по умолчанию. У Ticket-а без
+pull request на странице `origin` Project-а, URL `https://` — как есть (URL `http://` остаётся простым текстом), путь — в программе системы по умолчанию.
+В Project-е из нескольких репозиториев SHA и `PR #N` — ссылки только у Ticket-а того репозитория, который лежит в корне
+Project-а: у Ticket-а без строки `Repo:` или с одной строкой `Repo:`, которая называет этот репозиторий по его папке в
+Project-е. У Ticket-а другого репозитория и у Ticket-а с несколькими строками `Repo:` это простой текст, и его tooltip
+называет репозитории; так же, пока worfy не знает репозиториев Project-а. Вид [Acceptance](acceptance.md) показывает то же. У Ticket-а без
 checkbox-пунктов в разделе «готово» нет ни chip-а, ни матрицы. Chip ничего не открывает. Карточка, место chip-а и матрица по
 строкам — на странице [Workflow](workflow.md#ticket-и-epic-на-canvas); снимки и клипы в матрице — в разделе
 [Снимки и клипы](#снимки-и-клипы).
@@ -133,7 +140,7 @@ worfy не сверяет строку с источником. Он не спр
 | Грамматика и правила состояния, копия Harness | `harness/lib/evidence.cjs` |
 | `ticket evidence`, предупреждение `ticket done` | `harness/bin/ticket`; описание для людей — `harness/bin/TICKETS.md`, «Evidence» |
 | Строки закрытия, `prs[].evidence` | `harness/bin/land` |
-| Кто пишет какую строку | `harness/skills/ship-ticket/implementer-finish.md`, `harness/skills/ship-ticket/step-6-manual-gui-checks.md`, `harness/skills/ship-ticket/step-9-merge.md`, `harness/skills/epic-wave/step-4-land.md`, `harness/skills/epic-wave/step-4-land-run-and-set.md` (Silent mode), `harness/agents/reviewer.md`, `harness/skills/owner-check/SKILL.md` |
+| Кто пишет какую строку | `harness/skills/ship-ticket/implementer-finish.md`, `harness/skills/ship-ticket/step-6-manual-gui-checks.md`, `harness/skills/ship-ticket/step-9-merge.md`, `harness/skills/epic-wave/step-4-land.md`, `harness/skills/epic-wave/step-4-land-run-and-set.md` (Silent mode), `harness/agents/reviewer.md`, `harness/skills/owner-check/SKILL.md`, блок которого запускает `harness/skills/owner-check/record.cjs` |
 | Грамматика и правила состояния, копия worfy; модель | `src/shared/workflow/evidence.ts`, `src/shared/workflow/types.ts` |
 | Чтение пунктов вместе с Ticket-ом | `src/main/workflow/reader.ts` |
 | Chip и матрица | `src/renderer/canvas/badges/Evidence.tsx`, `src/renderer/canvas/nodes/EvidenceMatrix.tsx` |
@@ -147,7 +154,7 @@ worfy не сверяет строку с источником. Он не спр
 - `harness/bin/tests/land.test.sh`: строки `prs[].evidence` и проверка до push.
 - `harness/bin/tests/agents-text.test.sh`: тексты агентов и skills держат правила, кто пишет какую строку.
 - `harness/bin/tests/owner-check.test.sh`: блок skill-а `owner-check` на временных Ticket-ах: одна строка на решение,
-  отметка `[x]`, отказ для пункта, который не ручной, Ticket доработки, подстановки в словах владельца.
+  отметка `[x]`, отказ для пункта, который не ручной или не тот, о котором решали, Ticket доработки, подстановки в словах владельца.
 - `test/unit/evidence.test.ts` и `test/contract/evidence-rules-agree.test.ts` (на общих случаях
   `harness/bin/tests/fixtures/evidence/grammar.json`): копия worfy и её согласие с копией Harness.
 - `test/unit/evidence-matrix.test.tsx`, `test/e2e/ticket-evidence.spec.ts`: chip, матрица и куда ведут её ссылки.

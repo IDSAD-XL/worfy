@@ -1,6 +1,6 @@
 # MCP servers of a Session
 
-> Перевод [английской версии](../mcp-servers.md), commit `d0946a82`.
+> Перевод [английской версии](../mcp-servers.md), commit `ddb31032`.
 
 Один Feature. **MCP servers of a Session** — серверы, чьи tool-ы получает агент работающей Session: собственные серверы
 пользователя (из его конфигурации, из `.mcp.json` Project-а или connector-ы claude.ai) и серверы worfy (`worfy-canvas`,
@@ -208,7 +208,9 @@ Machine, его Orchestrator-е или Session Node, чьи строки при�
 - При read-only доступе chip и popover показывают строки Machine, на которой работает Session, а каждая кнопка действия
   неактивна, с tooltip-ом, который объясняет почему; та Machine тоже отклоняет действие. Открытие popover-а всё равно
   просит строки так, как просит человек: на Machine Session main может подхватить новый сервер и запускает инвентарь.
-- Sign in открывает страницу входа в браузере той Machine, на которой работает Session.
+- Sign in открывает страницу входа в браузере той Machine, на которой работает Session. Действие, которое длится дольше 30
+  секунд ожидания link-а, окно ждёт до конца. Когда соединение потеряно или более старый worfy на той Machine нельзя
+  спросить, строка говорит «The sign-in may still go on there.»; надпись уходит, когда сервер подключён.
 - Edit profile Project-а Linked machine не показывает статуса рядом с именами.
 
 ### How it works
@@ -291,6 +293,7 @@ transcript-а. Chip один раз спрашивает `agent.mcp`, пока �
 | `test/contract/claude-mcp-addresses.test.ts` | Адреса хранятся только в main, старт Session берёт их, список по адресу, причина строки «not started». |
 | `test/contract/claude-mcp-allow.test.ts` | Allow и Allow all через stub `bin/profile-set`: два Allow сразу, список, изменённый между чтением и записью, отклонённая запись, сервер, которого нет в перезапущенном процессе, ключ очереди worktree-а, отказ Turn off у worfy-canvas через IPC. |
 | `test/contract/claude-mcp-sign-in.test.ts` | Sign in, connector claude.ai, ничего в log-е, Claude Code без входа. |
+| `test/contract/mcp-over-link.test.tsx` | Sign in и Restart Session через настоящий link, который ждёт меньше, чем они длятся: одна страница, конец того же действия, потерянное соединение, более старый worfy, worfy, запущенный заново. |
 | `test/contract/codex-mcp-status.test.ts` | Session Codex на fake app-server: уведомления, список, Reconnect, Sign in, отклонённые действия. |
 | `test/contract/integrations-codex.test.ts` | Integration-ы Session Codex на fake app-server: их ключи в `thread/start`, две на одном адресе, каждая отвечает своими данными, фильтр tool-ов на `tools/list` и `tools/call` endpoint-а, Autopilot, вне Project-а, их строки, token сервиса не виден ни Codex, ни log-у. |
 | `test/contract/sdk-compat.test.ts` | В SDK всё ещё есть метод входа, который зовёт worfy. |

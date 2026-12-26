@@ -1,6 +1,6 @@
 # Canvas
 
-> Перевод [английской версии](../canvas.md), commit `ee1f15a5`.
+> Перевод [английской версии](../canvas.md), commit `ddb31032`.
 
 Три Feature одной плоскости. **Node и Layout** — объекты на плоскости и то, как их двигают. **Find** ищет то, что есть на
 Canvas. **Вставка изображений** кладёт на него картинку. Epic frame и Done shelf описаны на отдельной странице,
@@ -71,7 +71,10 @@ Esc. В Command palette те же команды, а «New …» оттуда с
 - **Pin или Unpin.**
 - **Теги.** «Add tag» принимает до 40 символов. Enter добавляет, Esc отменяет, уход из поля отправляет, × удаляет. У тега,
   который есть только у части выделения, показано, у скольких он есть.
-- **Delete.** Неактивна с tooltip «This cannot be deleted», когда из выделенного удалить нечего. Отказы видны в toolbar.
+- **Delete.** Неактивна с tooltip «This cannot be deleted», когда из выделенного удалить нечего.
+- Pin и Add tag относятся к Node-ам, которые хранит Layout. Когда выделены только Ticket-ы или Epic frame-ы, они неактивны, с
+  tooltip «This cannot be pinned» и «This cannot be tagged»; в смешанном выделении они берут остальные Node-ы.
+- Отказ main на Delete, Pin или тег виден в toolbar, пока выделены те же Node-ы.
 - **Show family.** При одном выделенном Node с Family камера показывает всю Family, не увеличивая zoom. Участников, скрытых
   фильтром по тегу, она пропускает. Работает и на read-only экране.
 
@@ -96,7 +99,11 @@ zoom. Он рисуется поверх других Node-ов, возвращ�
 нельзя перетащить: его открепляют, двигают и закрепляют снова. Закрепление и открепление не сдвигают его на экране.
 
 **Теги.** Теги Node видны на полоске. `Show only tag <tag>` в Command palette скрывает все Node-ы без этого тега и линии к ним, а chip
-внизу по центру говорит `Only tag <tag>` и даёт «Show all». Фильтр принадлежит окну и не сохраняется.
+внизу по центру говорит `Only tag <tag>` и даёт «Show all». Скрытый Node нельзя выделить, а включение фильтра снимает
+выделение с Node-ов, которые он скрывает, поэтому Delete, Pin, теги, перетаскивание и focus mode действуют только на
+нарисованные Node-ы. «Show all» не выделяет их снова. У Ticket-ов и Epic frame-ов тегов нет, поэтому фильтр скрывает их
+все: агент, брошенный туда, не привязывается, а клик по Epic-у в sidebar ставит в центр его скрытую рамку и говорит об
+этом в toast. Фильтр принадлежит окну и не сохраняется.
 
 **Tidy up.** Укладывает все Layout Node-ы на плоскости в порядке чтения от левого верхнего угла их текущего охватывающего
 прямоугольника, с зазором 24 по сетке 8. Session и её дерево Subagent-ов считаются одним прямоугольником. Размеры не меняются.
@@ -184,6 +191,22 @@ Trash, Archive и история Ticket-а или Epic-а — это popover-ы.
 закрывает. Когда в окне нет места, popover переходит на другую сторону своей кнопки или сдвигается вдоль края. Нажатие внутри истории
 Ticket-а или Epic-а оставляет этот Node активным.
 
+**Canvas, который не удаётся сохранить.** Всё, что вы делаете на Canvas, действует сразу, а на диск записывается чуть
+позже. Когда диск отказывает в записи, потому что он полон или доступен только для чтения либо потому что worfy не может
+туда писать, toast говорит `The Canvas of <Project> could not be saved`, с причиной и без пути. Он один на Project, виден
+в каждом окне Machine этого Project-а, какой бы Project ни был показан, и остаётся, пока вы его не закроете. worfy пробует
+снова сам: через 5 секунд, затем с паузами, которые удваиваются до 10 минут, и при каждом следующем изменении. Когда
+Canvas записан, toast меняется на `The Canvas of <Project> is saved.` и исчезает. До этого выход из worfy теряет последние
+изменения, поэтому при выходе worfy сначала записывает каждый Canvas и спрашивает, если какой-то записать нельзя: «Quit
+without saving the Canvas?», с каждым Project-ом и причиной, в каждом окне. Если ни одно окно не открыто, worfy открывает
+его; окно, страница которого упала, загружается заново. «Quit and lose the changes» завершает worfy; Cancel или Esc
+оставляет worfy открытым. Пока вопрос на экране, его список обновляется: ещё один Canvas, который нельзя записать, в него
+добавляется, а записанный уходит. Нажатие «Quit and lose the changes» относится к тем Canvas, которые вы видели в списке;
+если к этому моменту нельзя записать ещё один, вопрос остаётся, с новым списком. Если worfy всё же записал все Canvas,
+пока вопрос на экране, вопрос закрывается сам, и worfy тоже остаётся открытым. При выключении системы вопроса нет.
+Перезапуск в Update спрашивает или ждёт, см. [Updates](updates.md). Удаление Project-а сначала спрашивает, см.
+[Projects](projects.md). Окно на Linked machine не показывает ни такого toast, ни такого вопроса.
+
 **Камера.** Сдвиг и zoom сохраняются на Project и на Machine, общие для всех окон, и только если изменились.
 
 **Minimap.** Стоит внизу справа, 200 × 150, Node-ы окрашены по типу. Перетаскивание двигает Canvas, клик ставит туда центр. View ▸
@@ -230,6 +253,7 @@ Linked machine ([ADR-0066](../../adr/0066-read-only-access-for-a-linked-machine.
 | `src/shared/layout/free-place.ts` | Правило неперекрытия: `NODE_GAP`, ближайший свободный сдвиг, как останавливается resize |
 | `src/shared/layout/derived.ts` | Какие Node-ы на плоскости, и id Derived Node-ов |
 | `src/main/layout/store.ts` | `LayoutStore`: применяет операции, отказывает, расставляет Node-ы, сохраняет `layout.json` |
+| `src/main/layout/save-retry.ts` | Следующая попытка неудавшейся записи, для Layout-а и камеры, и текст причины |
 | `src/main/layout/upgrade.ts` | Что чтение старого `layout.json` убирает или сдвигает, один раз |
 | `src/main/layout/place.ts` | Место нового Node |
 | `src/main/layout/viewports.ts` | Камера на Project и Machine, в `viewports.json` |
@@ -239,6 +263,9 @@ Linked machine ([ADR-0066](../../adr/0066-read-only-access-for-a-linked-machine.
 | `src/main/ipc/layout.ts`, `src/shared/ipc/layout.ts` | IPC Layout-а и сохранение при выходе |
 | `src/renderer/canvas/Canvas.tsx` | Поверхность React Flow, жесты и клавиши zoom |
 | `src/renderer/canvas/useLayout.ts` | Хранилище Layout-а в окне, оптимистичные операции |
+| `src/renderer/canvas/not-saved-toast.ts` | Toast о Canvas, который не удалось записать |
+| `src/main/layout/unsaved.ts` | Canvas, которые не удалось записать, по именам их Project-ов |
+| `src/main/quit-grace.ts`, `src/renderer/shell/QuittingDialog.tsx` | Вопрос перед выходом, при котором потерялись бы изменения |
 | `src/renderer/canvas/flow-nodes.ts` | Превращает Layout в Node-ы React Flow, сохраняет выделение и геометрию занятых Node-ов |
 | `src/renderer/canvas/nodes/index.ts` | Registry типов Node-ов и неизвестный тип |
 | `src/renderer/canvas/extensions.ts` | Registry overlay-ев, линий и источников Node-ов |
@@ -275,7 +302,9 @@ localStorage окна вместе с текстами, поверх котор�
 
 **Главные test-ы:**
 
-- `test/contract/layout-store.test.ts`, `test/contract/layout-pin-tag.test.ts`: операции и отказы.
+- `test/contract/layout-store.test.ts`, `test/contract/layout-pin-tag.test.ts`: операции и отказы. Первый проверяет и Layout,
+  который нельзя записать, а `test/unit/canvas-not-saved-toast.test.tsx` — toast о нём. Вопрос перед выходом проверяют
+  `test/unit/quit-grace.test.ts` и `test/unit/quitting-dialog.test.tsx`.
 - `test/unit/free-place.test.ts`: правило неперекрытия.
 - `test/unit/snapping.test.ts`, `test/e2e/snapping.spec.ts`: прилипание.
 - `test/unit/wheel-router.test.ts`, `test/e2e/wheel-over-nodes.spec.ts`: колёсико.
@@ -348,6 +377,7 @@ Ctrl+F открывает панель. Внутри Terminal Node Ctrl+F при
 | `src/renderer/find/search-index.ts` | Индекс, нормализованный запрос, предел, порядок чтения и фрагмент текста |
 | `src/renderer/find/canvas-requests.ts` | Запросы из Command palette |
 | `src/renderer/find/node-rect.ts` | Где совпадение на плоскости, с chip-ом Epic-а на Done shelf |
+| `src/renderer/canvas/centre-on.ts` | Центрирование по текущему размеру Canvas, для Find, Go to и Epic-а или Session из sidebar |
 | `src/renderer/canvas/overlays/CanvasFind.tsx` | Её место на Canvas |
 | `src/renderer/palette/commands.ts` | Строки Go to и команды раскладки |
 | `src/renderer/shortcuts/match.ts` | Правило Terminal Node |
@@ -362,8 +392,10 @@ Ctrl+F открывает панель. Внутри Terminal Node Ctrl+F при
 ### Behaviour
 
 **Вставка и перетаскивание.** ⌘V кладёт изображение из буфера обмена на Canvas, пока Canvas на экране, а фокус на нём или нигде и не в
-текстовом месте. Оно встаёт под указателем, если указатель над Canvas, иначе в середине. Перетаскивание работает только на пустую плоскость:
-файл, брошенный на Node, принадлежит Node, а Session берёт его вложением. Само окно брошенный файл или брошенную ссылку никогда не открывает.
+текстовом месте. Focus mode закрывает Canvas, поэтому там вставка ничего на него не кладёт. Изображение встаёт под
+указателем, если указатель над Canvas, иначе в середине. Перетаскивание работает только на пустую плоскость: файл,
+брошенный на Node, принадлежит Node, а Session берёт его вложением. Само окно брошенный файл или брошенную ссылку никогда
+не открывает.
 
 **Размер на Canvas.** Изображение начинает с натурального размера, уменьшенного так, чтобы длинная сторона была не больше 480, и никогда не
 увеличивается. Каждая сторона не меньше 48. Первое изображение центрируется в точке, следующие идут каскадом с шагом 32. Несколько изображений
@@ -386,8 +418,10 @@ Ctrl+F открывает панель. Внутри Terminal Node Ctrl+F при
 «Image not available» или «Image too large».
 
 **Срок жизни.** Файл лежит в папке данных Project-а. ⌘Z вставки убирает Node и оставляет файл для ⇧⌘Z. Trash переносит файл вместе с записью, если
-его не показывает другой Node. При старте приложения файл, который не показывает ни один Node, удаляется, если он старше 10 минут. Ничего не удаляется,
-если Layout-у нельзя доверять: нет `layout.json`, он не разбирается или рядом лежит `layout.json.unreadable-*`.
+его не показывает другой Node. При старте приложения файл, который не показывает ни один Node на Canvas, удаляется, если
+он старше 10 минут. Файл, который показывает Node в Trash, остаётся, если в записи Trash нет его копии, как бывает после
+Restore, прерванного сбоем. Ничего не удаляется, если Layout-у нельзя доверять: нет `layout.json`, он не разбирается или
+рядом лежит `layout.json.unreadable-*`.
 
 #### On a Linked machine
 
