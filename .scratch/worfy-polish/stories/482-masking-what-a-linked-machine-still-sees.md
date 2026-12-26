@@ -75,14 +75,14 @@ export function maskedData(value: unknown, mask: MaskText, name?: string, keyed:
 
 ## 5. Блок YAML: значение на следующей строке
 
-Code: `src/shared/masking/pairs.ts:365-370` · key lines: 369
+Code: `src/shared/masking/pairs.ts:362-367` · key lines: 366
 
 ```ts
 function valueOfBlock(text: string, name: string, start: number): Span | null {
   const end = readOn(text, start, VALUE_OF_LINE)
   const read = text.slice(start, end)
   const value = valueOfLine(read)
-  return matchesAt(text, REST_IS_EMPTY, end) && !OTHER_SETTING.test(read) && isSecretWord(name, value, wordOf(read)) ? { start, end: start + value.length } : null
+  return matchesAt(text, REST_IS_EMPTY, end) && !OTHER_SETTING.test(read) && isSecretWord(name, wordOf(read)) ? { start, end: start + value.length } : null
 }
 ```
 
@@ -115,11 +115,11 @@ function wordOf(read: string): string {
 - Почему здесь: review показало: без неё проверки типа и вызова не срабатывают.
 - Без него: `varchar(255)` и `list[Token2]` в описании параметра скрыты как пароль, а потом и в SQL следующих текстов.
 - Требование: [Что происходит и что делаем](../issues/482-masking-what-a-linked-machine-still-sees.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: слово с непарной скобкой внутри (`q7W)bZ4s`) остаётся паролем; 24 вида типов и вызовов стоят в `VISIBLE_PAIRS`.
+- Риски и пробелы test-ов: знаки и форма ищутся в одном и том же слове, поэтому пароль с точкой или кавычкой после него скрыт; слово с непарной скобкой внутри (`q7W)bZ4s`) остаётся паролем; 24 вида типов и вызовов стоят в `VISIBLE_PAIRS`.
 
 ## 7. Имя в Markdown
 
-Code: `src/shared/masking/pairs.ts:376-394` · key lines: 380, 389, 390, 392
+Code: `src/shared/masking/pairs.ts:373-391` · key lines: 377, 386, 387, 389
 
 ```ts
 function valueInMarkdown(text: string, at: number, nameEnd: number): Found | null {
@@ -134,11 +134,11 @@ function valueInMarkdown(text: string, at: number, nameEnd: number): Found | nul
   const start = nameEnd + after[0].length
   const end = readOn(text, start, MARKDOWN_VALUE)
   const read = trimEnd(text.slice(start, end), '.')
-  const value = trimEnd(valueOfLine(read), '.')
+  const value = trimEnd(valueOfLine(read), '."\'')
   if (!matchesAt(text, REST_IS_EMPTY, end) || !hasDigit(beside(value))) return null
   if (AMOUNT.test(value) || FILE_OR_VERSION_OR_TIME.test(value)) return null
   const word = wordOf(read)
-  if (TYPE_IN_MARKDOWN.test(word) || !isSecretWord(name, value, word)) return null
+  if (TYPE_IN_MARKDOWN.test(word) || !isSecretWord(name, word)) return null
   return { start, end: start + value.length, type }
 }
 ```
@@ -193,4 +193,4 @@ function isSecretInString(pair: Pair, value: string, tagged: boolean): boolean {
 
 ### 3. Почему в Markdown нужна цифра и конец строки, хотя в YAML хватает слова?
 Ответ: в Markdown после имени чаще стоит описание параметра, чем значение. Цифра и конец строки отделяют пароль от текста; цена — пароль без цифры виден.
-Строки: `src/shared/masking/pairs.ts:376-394`
+Строки: `src/shared/masking/pairs.ts:373-391`
