@@ -992,7 +992,14 @@ without any token, an organization's SAML enforcement. Send and Submit review al
 names no `github.account`, or when it could not be read, each with its own reason. The Project's row turns `fail` at once, with
 the feature's name and the first line of the reason, before any check runs, so the Health check icon turns red with no call to
 GitHub. Then the row is checked again, and its reason is what the PR inbox and the PR badge
-show. A feature tells the same failure once; its first answer after it takes the row back to `ok`. No network, a timeout,
+show. A feature tells the same failure once while the row is `fail`; when a check has taken the row out of `fail` meanwhile, the
+next refusal of GitHub turns it `fail` again. The feature's first answer after a failure takes the row back to `ok`; a Run
+without Tickets, for which gh does not run, is no answer. A row that says `warn` for want of a `github.account` stays so when
+Send or Submit review is refused for the same reason. The PR badges read the repositories of a Project over several one by one: an
+answer for one of them leaves the row as it is while GitHub refuses another. A refusal in a folder that is none of these
+repositories, one taken out of the Project or the common folder of the Project, ends with the next answer for any of them.
+The badges show a failure until gh runs again, and each run of gh is told once, so an old failure turns no repaired row
+`fail` again. No network, a timeout,
 GitHub 5xx and its rate limit are not the sign-in's fault and change no row. There is no toast and no notification: only the
 icon and the line at the place of the failure.
 
@@ -1034,6 +1041,7 @@ or, when `GH_TOKEN` stands in the way, unsets it so gh uses the login of its key
 **Main tests.** `test/contract/health-github-access.test.ts`: the cases of the table on the gh stand-in, `Use <login>` through a
 recording `bin/profile-set`, `GitHub accounts` with `GH_TOKEN`, and a known token looked for in every row, message and log line.
 `test/unit/auth-diagnosis.test.ts` and `test/unit/gh-auth-text.test.ts`: the answers gh 2.97 printed, in `test/fixtures/gh-auth/`.
-`test/unit/github-health.test.ts`: which reasons are a refused sign-in. A feature's message: `test/contract/pr-inbox.test.ts`,
+`test/unit/github-health.test.ts`: which reasons are a refused sign-in, and when a refusal is over;
+`test/unit/github-health-app.test.ts`: the repositories by the layout. A feature's message: `test/contract/pr-inbox.test.ts`,
 `test/contract/gate-queue.test.ts`, `test/contract/flight-recorder-github.test.ts`, `test/contract/pr-inbox-send.test.ts`,
 `test/contract/review-offer.test.ts`, `test/unit/read-checks.test.ts`.

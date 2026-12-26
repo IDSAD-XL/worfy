@@ -61,7 +61,7 @@ import { bearsOnAnswer, commentsOf, decisionOf, groupPulls, lastActivityOf, mayH
 import { NO_GITHUB_HEALTH, isConnectionFailure, isSignInFailure, type GithubHealth } from './github-health'
 import { NotificationsTrigger, type NotificationsAccount } from './inbox-notifications'
 import { accountAuth, type GhEnv, type GhRunner } from './prs'
-import { parseRemote } from './remote'
+import { remoteOnGithub, type SshHost } from './ssh-host'
 
 export const INBOX_SEARCH_INTERVAL_MS = 5 * 60_000
 export const INBOX_MAX_INTERVAL_MS = 30 * 60_000
@@ -1126,9 +1126,9 @@ export function rowOf(pull: ReadPull, viaTeam: boolean, viewer: string | null, s
  * `origin`, or with one elsewhere, is left out.
  */
 // shortcut: github.com only; a GitHub Enterprise remote is left out, since its gh calls would need `--hostname`; add it when a Project on such a server asks for the inbox.
-export async function remoteRepos(folders: readonly string[], git: GitRunner = gitRunner): Promise<string[]> {
+export async function remoteRepos(folders: readonly string[], git: GitRunner = gitRunner, sshHost?: SshHost): Promise<string[]> {
   const repos: string[] = []
-  for (const { host, repo: slug } of await remoteHosts(folders, git)) {
+  for (const { host, repo: slug } of await remoteHosts(folders, git, sshHost)) {
     if (host === GITHUB_HOST && !repos.some((repo) => repo.toLowerCase() === slug.toLowerCase())) repos.push(slug)
   }
   return repos
@@ -1136,12 +1136,15 @@ export async function remoteRepos(folders: readonly string[], git: GitRunner = g
 
 export const GITHUB_HOST = 'github.com'
 
-/** The `origin` of each of `folders` that has one, whatever its server: its host and `owner/name`. */
-export async function remoteHosts(folders: readonly string[], git: GitRunner = gitRunner): Promise<{ host: string; repo: string }[]> {
+/**
+ * The `origin` of each of `folders` that has one, whatever its server: its host and `owner/name`. A name of the ssh config
+ * that stands for github.com is github.com (worfy-polish 490).
+ */
+export async function remoteHosts(folders: readonly string[], git: GitRunner = gitRunner, sshHost?: SshHost): Promise<{ host: string; repo: string }[]> {
   const hosts: { host: string; repo: string }[] = []
   for (const folder of folders) {
     const origin = await git(folder, ['remote', 'get-url', 'origin']).catch(() => null)
-    const remote = origin?.code === 0 ? parseRemote(origin.stdout) : null
+    const remote = origin?.code === 0 ? await remoteOnGithub(origin.stdout, (host) => host === GITHUB_HOST, sshHost) : null
     if (remote !== null) hosts.push({ host: remote.host, repo: `${remote.owner}/${remote.repo}` })
   }
   return hosts

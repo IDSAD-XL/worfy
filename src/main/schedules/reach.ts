@@ -3,7 +3,8 @@
 // for a repository that is not there, and tells them apart only in words, which differ by version and language. So worfy
 // looks for itself: a TCP connection to the server is there, or it is not. Nothing is sent over it.
 //
-// - An ssh name may be an alias of the person's ssh config: `ssh -G` prints the host and the port it stands for.
+// - An ssh name may be an alias of the person's ssh config: `ssh -G` prints the host and the port it stands for
+//   (sshAddress, src/main/github/ssh-host.ts).
 // - A remote on the disk is there while something is at its path: an unplugged disk or a share that is not mounted is
 //   what a lost network is for a server.
 //
@@ -13,11 +14,11 @@
 // network; nor is an ssh config that the person's own ssh command names (`ssh -F` in core.sshCommand), so an alias found
 // only there reads as no such host. Redo through the proxy, or with that command, when a Project that has one says
 // "offline" while its server refuses.
-import { execFile } from 'node:child_process'
 import { lstat } from 'node:fs/promises'
 import { connect } from 'node:net'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { sshAddress } from '../github/ssh-host'
 import { isLocalRemote } from '../workflow/fetch'
 
 /**
@@ -37,21 +38,10 @@ export class ServerFailed extends Error {}
 export const serverFails = (words: string): boolean =>
   /returned error: (?:5\d\d|429)\b|Empty reply from server|Recv failure|SSL_ERROR_SYSCALL|transfer closed with|not closed cleanly|Operation timed out|Connection (?:closed|reset) by|Connection timed out|closed by remote host|Internal Server Error/u.test(words)
 
-/** How long the server, or ssh reading its config, may take to answer. */
+/** How long the server may take to answer. */
 const REACH_TIMEOUT_MS = 10_000
 
 const PORTS: Record<string, number> = { 'http:': 80, 'https:': 443, 'git:': 9418 }
-const SSH_PORT = 22
-
-/** Host and port `ssh` connects to for `name`, which `--` keeps from being an option; the name itself where ssh does not say. */
-function sshAddress(name: string): Promise<{ host: string; port: number }> {
-  return new Promise((done) => {
-    execFile('ssh', ['-G', '--', name], { timeout: REACH_TIMEOUT_MS, windowsHide: true, encoding: 'utf8' }, (error, stdout) => {
-      const value = (key: string): string | undefined => (error === null ? new RegExp(`^${key} (\\S+)`, 'mu').exec(stdout)?.[1] : undefined)
-      done({ host: value('hostname') ?? name, port: Number(value('port') ?? SSH_PORT) })
-    })
-  })
-}
 
 /** Where a fetch of `url` connects to: `scheme://host[:port]/…` or ssh's `[user@]host:path`; null for another form. */
 async function addressOf(url: string): Promise<{ host: string; port: number } | null> {

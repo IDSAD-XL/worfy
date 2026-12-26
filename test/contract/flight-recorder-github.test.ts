@@ -330,4 +330,31 @@ describe('Health check (worfy-auth-check ticket 07)', () => {
     expect((await reader.read('/projects/night', BRANCHES)).error).toContain('api.github.com')
     expect(calls).toEqual([])
   })
+
+  it('a Run without Tickets, for which gh never ran, takes no refusal back (worfy-polish 490)', async () => {
+    const calls: string[] = []
+    const health = githubHealth({
+      feature: 'Flight recorder',
+      reports: { reportFailure: () => void calls.push('fail'), reportOk: () => void calls.push('ok'), current: () => null },
+      project: () => ({ id: 'night', name: 'night' }),
+    })
+    let refused = true
+    let ran = 0
+    const reader = new GithubReader({
+      gh: async () => {
+        ran += 1
+        if (refused) throw new Error('gh: Bad credentials (HTTP 401)')
+        return '[]'
+      },
+      health,
+    })
+    await reader.read('/projects/night', BRANCHES)
+    expect(await reader.read('/projects/night', [])).toMatchObject({ answer: { prs: [] }, error: null })
+    expect(ran).toBe(1)
+    expect(calls).toEqual(['fail'])
+    // One answered call is enough, with no PR in it.
+    refused = false
+    await reader.read('/projects/night', BRANCHES.slice(0, 1))
+    expect(calls).toEqual(['fail', 'ok'])
+  })
 })
