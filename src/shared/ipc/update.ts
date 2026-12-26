@@ -157,10 +157,12 @@ export const updateStateSchema = z.object({
    * it will not go (a person worked in the Orchestrator meanwhile); kept so that its restart does not bring it back.
    * `failed`: that restart did not install the Update, or no restart came, as WaveBoundary.letGo of
    * src/main/update/wave-boundary.ts has it (`at`: when that was seen); the continuation says so (worfy-polish ticket 447). `until`: no restart came, and from
-   * then on (ms) nothing goes; absent once a pause has held it.
+   * then on (ms) nothing goes; absent once a pause has held it. One stands here from before it is sent until it went, so that
+   * a crash in between loses none. `outrun`, beside `settled`: a person holds it, by a message in the queue or an Interrupt;
+   * the start after sends nothing, and says so (worfy-polish ticket 474).
    */
   waveHeld: z
-    .array(z.object({ projectId: z.string().min(1), epic: z.string().min(1), version: z.string().min(1), at: z.number().int().nonnegative(), settled: z.literal(true).optional(), failed: z.literal(true).optional(), until: z.number().int().nonnegative().optional() }))
+    .array(z.object({ projectId: z.string().min(1), epic: z.string().min(1), version: z.string().min(1), at: z.number().int().nonnegative(), settled: z.literal(true).optional(), failed: z.literal(true).optional(), until: z.number().int().nonnegative().optional(), outrun: z.literal(true).optional() }))
     .default([])
     .catch([]),
   /**

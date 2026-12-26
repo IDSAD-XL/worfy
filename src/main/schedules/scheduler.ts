@@ -47,7 +47,7 @@
 import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { nextOccurrences, type RecurrenceRule } from '../../shared/schedules/recurrence'
-import { projectOfRun, type Schedule, type ScheduledRun } from '../../shared/schedules/schedule'
+import { scheduleOfRun, type Schedule, type ScheduledRun } from '../../shared/schedules/schedule'
 import type { RunNotice, RunResume, RunStarted } from './run'
 import type { ScheduleStore } from './store'
 
@@ -117,6 +117,7 @@ export interface ScheduleSchedulerDeps {
   /**
    * The checks of ADR-0108 for the Session of a run a restart cut off, at `startedAt` (the start of main): the
    * continuation of its Session when they let it go on, null when not. Without it, no run goes on after a restart.
+   * `schedule` has the Project and the Vendor of the run (scheduleOfRun).
    */
   restart?(schedule: Schedule, line: ScheduledRun, startedAt: number): Promise<RunResume | null>
   /** Subscribes to the changes of the store; answers the unsubscribe. */
@@ -301,8 +302,8 @@ export class ScheduleScheduler {
    * hours count from the run's first start: once they are over, it does not go on.
    */
   private async carryOn(now: Schedule, line: ScheduledRun, startedAt: number): Promise<Launch> {
-    // The run goes on in the Project it went in, whatever one its Schedule has by now.
-    const schedule: Schedule = { ...now, projectId: projectOfRun(now, line) }
+    // The run goes on in the Project it went in and on its Vendor, whatever its Schedule has by now.
+    const schedule = scheduleOfRun(now, line)
     const resume = await this.resumeOf(schedule, line, startedAt)
     if (resume === null) {
       await this.deps.runs.afterRestart(schedule.id, line, null)

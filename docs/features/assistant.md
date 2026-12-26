@@ -748,7 +748,7 @@ Main tests: `test/unit/assistant-speech.test.tsx`, `test/unit/assistant-speech-c
 
 Six boundaries hold in code, not only in the Assistant's rules: its only tools are those of `worfy-app` (no Bash, no
 file writes, no network); text from outside reaches it only as a data block with its source and author; by itself it
-does only the closed list, whose text main sets; a Session with its text starts only on the user's click, after the user
+does only the closed list, whose text main sets, and a Session with its text starts only on the user's click, after the user
 saw the text; the only way out is the user's Send; the Projects of a Linked machine are read-only; and each action is a
 journal row with its item and the user's like and dislike ([ADR-0114](../adr/0114-assistant-app-session.md), point 5).
 

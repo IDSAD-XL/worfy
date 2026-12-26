@@ -1,6 +1,6 @@
 # Flight Recorder
 
-> Перевод [английской версии](../flight-recorder.md), commit `ee1f15a5`.
+> Перевод [английской версии](../flight-recorder.md), commit `ddb31032`.
 
 Flight Recorder показывает на одной оси времени, что происходило за один run Autopilot-а: его Wave-ы, Ticket-ы, Stage-ы,
 агентов, CI run-ы, gate run-ы, повторы, ожидания и блокировки, а над ними — на что ушло больше всего времени. Экран
@@ -47,6 +47,11 @@ Run history занимает всю главную область окна вм�
 только его не забирает диалог, меню или текстовое поле. Если экран открыли из Command palette или из toast-а
 остановленного Run-а, Esc возвращает на Canvas. Открытие другого Run-а с самого экрана не меняет, куда ведёт Esc. Выбор
 другого Project-а в боковой панели тоже возвращает на Canvas.
+
+Возврат на экран из вида, открытого поверх него (**← Run history** в Sequence, Esc из Code story), снова подхватывает run:
+всё, что за это время изменилось, уже на экране, живой run продолжает меняться, а выбранный span, открытые строки и
+отрезок времени остаются. Если run больше нельзя прочитать, notice «The timeline stopped following the Run: <reason>»
+стоит над шкалой времени, которая остаётся прежней.
 
 #### Заголовок
 
@@ -273,6 +278,9 @@ transcript-а ещё нет, говорит `transcript not found yet`. Когд
 из локальных источников. **Retry** сразу спрашивает GitHub. Project в Silent mode или с `local-green` GitHub не
 спрашивает: его вердикты и merge-и берутся из файла отметок и git.
 
+Когда Profile не удалось прочитать, его аккаунт неизвестен, и `gh` не запускается под другим: на том же месте стоит та же
+строка, с этой причиной. **Retry** читает Profile снова; открытый живой run перечитывает его сам, не чаще раза в минуту.
+
 #### Что хранится и сколько
 
 Run history не хранит копий. Run живёт, пока живут его источники:
@@ -447,7 +455,8 @@ transcript run-а, и вычисляет заново только тогда, �
    `Shadow: N decisions so far`. Когда шкала времени готова, окно спрашивает `ledger.read` о ledger-е run-а, и снова —
    когда run на экране останавливается.
 3. Пока run живой и окно его держит, сервис вычисляет заново при росте его файлов и шлёт то, что изменилось,
-   `runs.patched`. `runs.close` отпускает run, когда окно показывает другой run или уходит из view.
+   `runs.patched`. `runs.close` отпускает run, когда окно показывает другой run или уходит из view; окно снова
+   спрашивает `runs.open`, когда возвращается во view с этим run-ом.
 4. `runs.retry` сразу спрашивает GitHub и отвечает новой шкалой времени.
 5. Toast остановки приходит из `autopilot.changed`: остановленное состояние несёт id run-а и его счётчики.
 
@@ -470,7 +479,7 @@ transcript run-а, и вычисляет заново только тогда, �
 | `test/unit/flight-recorder-summary.test.ts`, `test/unit/flight-recorder-summary-waits.test.ts` | Self time и сводку; ожидание background tasks без работы. |
 | `test/unit/flight-recorder-journal.test.ts`, `test/unit/flight-recorder-transcript.test.ts`, `test/unit/flight-recorder-github.test.ts`, `test/unit/flight-recorder-gate.test.ts` | Факты каждого источника. |
 | `test/unit/flight-recorder-sources.test.ts` | Разбор, общий со `scripts/critical-path.mjs`. |
-| `test/unit/flight-recorder-view.test.tsx`, `test/unit/flight-recorder-detail.test.tsx` | Экран над ночным run-ом: заголовок, сводку, `#N`, блокировки, панель; изменения живого run-а; ряд Stages Ticket-а с дугами в панели и под Rounds без вызова main. |
+| `test/unit/flight-recorder-view.test.tsx`, `test/unit/flight-recorder-detail.test.tsx` | Экран над ночным run-ом: заголовок, сводку, `#N`, блокировки, панель; изменения живого run-а; уход с экрана и возврат на него; ряд Stages Ticket-а с дугами в панели и под Rounds без вызова main. |
 | `test/unit/ticket-path.test.ts` | Путь Ticket-а и ряд Stages, который дают Stage spans run-а: те же Stages, попытки и дуги, что у пути из тех же событий; порядок Pipeline-а и цель дуги, когда span-ы обрезаны или выброшены. |
 | `test/unit/view-return.test.tsx` | Куда Esc возвращает с экрана — по тому, откуда его открыли. |
 | `test/unit/flight-recorder-reason-words.test.tsx` | `until` в причине ожидания по местному времени, в фиксированном часовом поясе и в день перевода часов. |

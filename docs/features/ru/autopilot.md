@@ -1,6 +1,6 @@
 # Autopilot
 
-> Перевод [английской версии](../autopilot.md), commit `ee1f15a5`.
+> Перевод [английской версии](../autopilot.md), commit `ddb31032`.
 
 Autopilot ведёт Wave-ы одного Epic-а одну за другой, без человека у Orchestrator-а. Он отправляет Wave, ждёт её конца,
 отправляет следующую готовую Wave и останавливается, когда готовой Wave нет или что-то пошло не так. Один такой проход
@@ -273,7 +273,16 @@ prompt ещё и велит Orchestrator-у выполнить `wave-brief <epic
 
 Каждый run идёт в одном Run mode, который фиксируется на старте: **Fastest**, **Budget-aware** или **Start window**. Перед
 каждой Wave, но никогда внутри неё, режим решает, начать следующую Wave сейчас или ждать: дневного бюджета Limits или
-Start window. Отказ Limits внутри Wave в любом режиме остаётся жёстким пределом. Режимы, Start window, бюджет и Epic
+Start window. Отказ Limits внутри Wave в любом режиме остаётся жёстким пределом.
+
+Когда ожидание кончилось, run снова читает workflow, прежде чем что-то отправить: прошли часы, и Ticket-ы могли измениться
+без него. Если есть Wave для отправки, он идёт дальше. Если отправлять больше нечего, потому что последний готовый Ticket
+за это время закрыли, Epic кончается так же, как после своей последней Wave: начинается следующий Epic очереди, а без него
+run останавливается с `no-ready-wave`, `blocked-tickets` или `tickets-done`. Stop или Force stop, нажатый как раз в этот
+момент, завершает run со своей причиной. Два клика для этого опаздывают, и run останавливается с одной из тех трёх причин:
+клик, когда run уже кончается, потому что у последнего Epic-а отправлять нечего, и клик, когда оконченный Epic
+записывается в journal, до начала следующего (тот не начинается). Изменения очереди, которые ждали конца Wave, вносятся
+раньше. Режимы, Start window, бюджет и Epic
 forecast описаны на странице [Run planning](run-planning.md#run-mode-and-epic-forecast).
 
 Run на Orchestrator-е Codex взвешивает бюджет по окнам Codex. Самое длинное окно занимает место окна на 7 дней. Каждое
@@ -443,8 +452,10 @@ Ticket-а ([ADR-0046](../../adr/0046-autopilot-narrow-round-without-owner.md)). 
 5. `end` пишет `run-stopped` и возвращает Orchestrator через `setUnattended`. Если turn
    или task живы, остановка по причине самого run-а отдаёт его на ходу (`giveBackAsItRuns`: `Session.becomeAttended`
    переводит живой процесс в настройки Node), сразу пишет `orchestrator-returned`, а `watchReturned` держит keep-awake и
-   счёт task-ов в строке состояния до их конца. После Stop autopilot (`waitForWork`) или при отказе в этой смене возврат
-   ждёт их конца, а `linger` следит за этим для journal. Force stop идёт вместо этого через `interruptAndGiveBack`.
+   счёт task-ов в строке состояния до их конца. Первое сообщение человека после них запускает новый процесс, который
+   продолжает разговор без переменных run-а ([Schedules](schedules.md#что-делает-run), «После run-а»). После Stop
+   autopilot (`waitForWork`) или при отказе в этой смене возврат ждёт их конца, а `linger` следит за этим для journal.
+   Force stop идёт вместо этого через `interruptAndGiveBack`.
 6. Каждое новое состояние идёт во все окна как `autopilot.changed`. Клиент оставляет состояние с наибольшей revision.
 
 Остальные каналы — `autopilot.stop`, `autopilot.forceStop`, `autopilot.state` и `autopilot.estimate`. Запрос состояния
@@ -491,6 +502,8 @@ run-а — время старта в UTC и шесть шестнадцатер
 | `gate-queue` | Run отправил «Process gate queue». |
 | `gate-queue-finished` | Turn «Process gate queue» закончился. Дальше идёт `run-stopped`. |
 | `run-stopped` | Run окончен, с причиной. `tickets` — для `blocked-tickets` и `waits-owner`, а также для `user-force-stop` и `session-error` после первой Wave; у run-а, который продолжился после перезапуска и кончился до новой Wave, — Ticket-ы оборванной Wave, и с любой другой причиной. `lastText` — для остановки из-за отсутствия Wave. `actual` — когда хотя бы одна Wave окончена, в том числе при Force stop и выходе: рост доли окна на 7 дней за Wave run-а (`share`; в run-е на Codex — доли самого длинного окна Codex), оконченные Wave (`waves`) и сколько из них учтено (`counted`; Wave с устаревшим числом или со сбросом недели внутри не учитывается). `cutAt` — когда приложение упало после того, как человек остановил run: строку тогда пишет старт приложения, и Run history кончает run в `cutAt`, на последней строке до падения. |
+| `run-suspended`, `run-continued`, `continue-refused` | Перезапуск приложения оборвал run, run идёт дальше после него или в продолжении отказано: см. [journal как checkpoint](autopilot-faults.md#journal-как-checkpoint-run-а). |
+| `unknown-side-effects`, `side-effects-checked` | У Ticket-а есть вызовы, эффект которых неизвестен, или человек их проверил: см. [Unknown side effects](autopilot-faults.md#unknown-side-effects). |
 | `orchestrator-returned` | Orchestrator снова Session человека, после остановки, которой пришлось ждать, или после Force stop. Остановка по причине самого run-а, не Stop и не Force stop, отдаёт его сразу, без перезапуска: тогда `tasks` перечисляет фоновые задачи, которые идут дальше в Session человека. |
 | `tasks-killed` | Task-и, которых ждал run, закончились вместе с процессом, при выходе или Force stop. С причиной `start-now` — task-и Orchestrator-а, которые остановил Start now. |
 

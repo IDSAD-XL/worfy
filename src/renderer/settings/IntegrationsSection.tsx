@@ -21,7 +21,7 @@ import type { IntegrationAccountChoice, MachineIntegration, SignInVia } from '..
 import type { VendorId } from '../../shared/vendors/vendor'
 import { IntegrationReach } from '../integrations/IntegrationsSection'
 import { ACCOUNTS_HINT, accountsHintNeeded, noAccountAllowed } from '../integrations/model'
-import { useSignIns } from '../integrations/sign-in'
+import { integrationReason, useSignIns } from '../integrations/sign-in'
 import { SignInLines } from '../integrations/SignInLines'
 import { invoke, invokeOn } from '../ipc'
 import { Button } from '../theme/Button'
@@ -56,7 +56,7 @@ export default function IntegrationsSection() {
     let active = true
     void invoke('integrations.machine').then((result) => {
       if (!active) return
-      if (!result.ok) return setProblem(result.error)
+      if (!result.ok) return setProblem(integrationReason('integrations.machine', result.error))
       setProblem(undefined)
       setItems(result.value.items)
       setAccounts(result.value.accounts ?? [])
@@ -75,12 +75,12 @@ export default function IntegrationsSection() {
 
   const signOut = async (id: string): Promise<void> => {
     const result = await signIns.signOut(id, () => invoke('integrations.signOut', { id }))
-    if (!result.ok) return setProblem(result.error)
+    if (!result.ok) return setProblem(integrationReason('integrations.signOut', result.error))
     load()
   }
   const remove = async (id: string, confirmed: boolean): Promise<void> => {
     const result = await invoke('integrations.remove', { id, confirmed })
-    if (!result.ok) return setProblem(result.error)
+    if (!result.ok) return setProblem(integrationReason('integrations.remove', result.error))
     if (result.value.status === 'confirm') return setConfirm({ id, projects: result.value.projects })
     setConfirm(null)
     load()
@@ -93,17 +93,17 @@ export default function IntegrationsSection() {
    * «On in» or «Accounts» changed (worfy-mcp-accounts ticket 01): the row shows main's answer, and the Machine's list is
    * read again, since «Used in» follows «On in».
    */
-  const changed = (result: IpcResult<{ integration: Integration }>): void => {
-    if (!result.ok) return setProblem(result.error)
+  const changed = (channel: string, result: IpcResult<{ integration: Integration }>): void => {
+    if (!result.ok) return setProblem(integrationReason(channel, result.error))
     setProblem(undefined)
     setItems((was) => was?.map((item) => (item.integration.id === result.value.integration.id ? { ...item, integration: result.value.integration } : item)))
     load()
   }
-  const setOnIn = async (id: string, onIn: IntegrationOnIn): Promise<void> => changed(await invokeOn(null, 'integrations.setOnIn', { id, onIn }))
-  const setAllowed = async (id: string, vendor: VendorId, allowed: IntegrationAccounts): Promise<void> => changed(await invokeOn(null, 'integrations.setAccounts', { id, vendor, accounts: allowed }))
+  const setOnIn = async (id: string, onIn: IntegrationOnIn): Promise<void> => changed('integrations.setOnIn', await invokeOn(null, 'integrations.setOnIn', { id, onIn }))
+  const setAllowed = async (id: string, vendor: VendorId, allowed: IntegrationAccounts): Promise<void> => changed('integrations.setAccounts', await invokeOn(null, 'integrations.setAccounts', { id, vendor, accounts: allowed }))
   const cleanUp = async (): Promise<void> => {
     const result = await invoke('integrations.cleanUp')
-    if (!result.ok) return setProblem(result.error)
+    if (!result.ok) return setProblem(integrationReason('integrations.cleanUp', result.error))
     load()
   }
 

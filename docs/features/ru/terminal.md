@@ -1,6 +1,6 @@
 # Terminal
 
-> Перевод [английской версии](../terminal.md), commit `481364c5`.
+> Перевод [английской версии](../terminal.md), commit `8a3ba848`.
 
 Два Feature. **Terminal** — Node с интерактивным shell-ом пользователя. **Terminal AI** — помощь модели Claude в строке
 ввода этого shell-а. Термины объяснены в [Concepts](concepts.md).
@@ -28,7 +28,8 @@ Shell завершается в таких случаях:
 - Node уходит из Layout любым путём.
 - Project уходит из списка.
 - Закрывается последнее окно или соединение, которое открыло shell.
-- worfy завершается. Выход ждёт, пока завершатся все shell-ы, но не больше 3 секунд.
+- worfy завершается. Выход ждёт, пока завершатся все shell-ы, но не больше 3 секунд. Если shell завис, а server-ы
+  [Integrations](integrations.md) тоже закрываются дольше этого, выход ждёт shell ещё раз: всего до 7 секунд.
 
 После перезапуска worfy Node запускает новый shell в той же папке. Старого вывода уже нет.
 
@@ -189,7 +190,9 @@ Resume; Session, которую main не знает, и Session, чью пап�
 этого завершения, как и Close и выход из worfy. Каналы `terminal.snippet.*` обслуживают только окна этой Machine: они `local`,
 поэтому Linked machine не может их вызвать, а у Card и у агента пути к ним нет. Main — единственный подписчик каждого такого
 shell-а, поэтому терминал переживает любой view; у сохранённого вывода тот же предел, что у Terminal-а. Удалённый Project
-завершает свои Snippet terminals, а выход из worfy — все.
+завершает свои Snippet terminals, а выход из worfy — все. `/clear` не завершает ни одного: терминалы Session переходят в её
+новый разговор вместе с shell-ами и выводом, с пометкой `earlier`, и чат показывает их под транскриптом, потому что их блоков в
+нём нет.
 
 Диалог «Sign in with gh» на шаге аккаунта использует тот же класс registry с самим `gh` в качестве процесса, без shell-а и без
 integration. Этот registry находится в `src/main/github/accounts.ts`, диалог — в `src/renderer/projects/GithubAccount.tsx`, а его
@@ -204,7 +207,7 @@ handler-ы и экземпляр registry — в `src/main/ipc/projects.ts`.
 - `test/unit/terminal-osc.test.ts`, `test/unit/terminal-replay.test.ts`: разбор последовательностей и replay.
 - `test/contract/link-access.test.ts`, `test/e2e/linked-read-only.spec.ts`: доступ Linked machine.
 - `test/unit/snippet-command.test.ts`, `test/unit/terminal-run.test.ts`, `test/contract/terminal-snippet.test.ts`,
-  `test/unit/snippet-terminal.test.tsx`: Snippet terminals.
+  `test/unit/snippet-terminal.test.tsx`, `test/contract/session-clear-carries.test.ts`: Snippet terminals.
 - Windows: `test/contract/terminal-windows.test.ts`, `test/contract/terminal-git-bash-close.test.ts`,
   `test/unit/terminal-shell.test.ts`, `test/unit/terminal-console.test.ts`, `test/unit/console-request.test.ts`,
   `test/unit/terminal-git-bash-close.test.ts`.
@@ -270,7 +273,7 @@ shell-а (Restart на любом экране), выключения Command re
 | Limits reached until 14:20 | Limits отвергают запрос. Другой день называется. |
 | Terminal AI is off | Функция выключена в Settings. |
 | Terminal is busy | Идёт команда, или полноэкранная программа занимает Terminal. Программа, которая умерла, не выйдя из alternate screen, например когда ssh потерял соединение, занимает его только до конца своей команды. |
-| Cancelled | В Terminal-е началась команда, место запроса занял более новый или Node ушёл с экрана. |
+| Cancelled | В Terminal-е началась команда, место запроса занял более новый, Node ушёл с экрана или, для Fix, изменилась строка. |
 | Claude did not answer in time | Истекли 30 секунд. |
 | Claude had no command for that | Ответ оказался пустым. |
 | Claude could not answer | Любой другой сбой. |
@@ -278,7 +281,9 @@ shell-а (Restart на любом экране), выключения Command re
 
 **Fix.** После команды с exit code не 0 в заголовке Node-а появляется кнопка Fix, пока zsh подключён к Terminal AI и Fix включён в
 Settings. Она остаётся, пока не начнётся новая команда. Команда, начатая с пробела, кнопку не вызывает. Нажатие запрашивает
-исправленную команду и ставит её в строку. Фокус возвращается в терминал, так что Enter её запускает, а кнопка исчезает на всех
+исправленную команду и ставит её в строку. Строка, которая изменилась, пока Fix спрашивает, остаётся как набрана: Fix сразу пишет
+«Cancelled», а кнопка остаётся для новой попытки. Фокус возвращается в терминал, так что Enter её запускает, а кнопка исчезает на
+всех
 экранах. Если пользователь перешёл в другое поле, пока Fix спрашивал, фокус остаётся там. Нажатие кнопки забирает фокус из поля вне
 этого Node-а, чтобы ничего из набираемого там не попало в строку. Поле собственной панели этого Terminal-а фокус сохраняет. Пока
 идёт запрос, на кнопке написано «Fixing…». Отказ показывается в error toast-е с именем Terminal-а, пока его не
@@ -394,7 +399,7 @@ Terminal, Machine которого работает на Windows, никогда
 | Чтение набранной строки с экрана | `src/renderer/canvas/nodes/terminal-line.ts` |
 | Раздел Settings | `src/renderer/settings/TerminalAiSection.tsx`, `src/renderer/settings/useTerminalAi.ts`, `src/main/ipc/terminal-ai.ts`, `src/shared/ipc/terminal-ai.ts` |
 | Связь и серый текст в zsh | `src/main/terminal/zsh/rc.d/10-assist.zsh` |
-| Suggestion, Next command и Command request в zsh | `src/main/terminal/zsh/rc.d/20-suggest-ai.zsh`, `src/main/terminal/zsh/rc.d/30-next-command.zsh`, `src/main/terminal/zsh/rc.d/40-command-request.zsh` |
+| Suggestion, Next command, Command request и Fix в zsh | `src/main/terminal/zsh/rc.d/20-suggest-ai.zsh`, `src/main/terminal/zsh/rc.d/30-next-command.zsh`, `src/main/terminal/zsh/rc.d/40-command-request.zsh`, `src/main/terminal/zsh/rc.d/50-fix.zsh` |
 | Fake backend для test-ов | `src/main/terminal-ai/fake-backend.ts` |
 
 Новая функция, о которой спрашивает shell, добавляет свой переключатель в настройках, свой предел времени, prompt и title в
@@ -408,7 +413,10 @@ handler-у `suggest`, который строит input из `ShellState` и в�
 
 **Поток данных Fix.** `FailedCommands` хранит упавшую команду каждого Terminal-а по событиям shell-а. `terminalAi.fix.state` и
 `terminalAi.fix.changed` сообщают Node-у, есть ли кнопка. `terminalAi.fix.run` вызывает `runFix`, и ответ идёт в shell как `insert`. Ответ,
-пришедший после старта новой команды, отбрасывается.
+пришедший после старта новой команды, отбрасывается. Строку видит только shell, поэтому `runFix` сообщает ему о нажатии через
+`fix <id>` и повторяет это после каждого `hello`, пока спрашивает. Когда строка меняется, shell отвечает `cancel <id>`, без
+содержимого строки. `fixed <id>` перед `insert` помечает ответ: ответ, который разминулся с этим `cancel`, тоже отбрасывается, а
+строка показывает серым «Fix cancelled: the line changed».
 
 **Каналы.** `terminalAi.state`, `terminalAi.setSettings` и `terminalAi.changed` — `local`. Каналы `terminalAi.fix.*` и
 `terminalAi.request*` — `project`, поэтому работают с Terminal-ом Project-а.

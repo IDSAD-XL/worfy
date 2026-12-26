@@ -1,6 +1,6 @@
 # Assistant
 
-> Перевод [английской версии](../assistant.md), commit `ee1f15a5`.
+> Перевод [английской версии](../assistant.md), commit `8a3ba848`.
 
 **Assistant** — собственный агент worfy: по одному на Machine, над всеми Project-ами этой Machine. Он замечает, что
 работа стоит или ждёт пользователя, объясняет почему и готовит следующий шаг. Сам он делает только короткий закрытый
@@ -167,8 +167,9 @@ a new Accept» (с названиями меняющихся полей); до A
 сохраняет изменённые поля, а Schedule остаётся в Needs Accept до Review and Accept там. У карточки удаления вместо Accept —
 Delete, который задаёт тот же вопрос, что и вид Schedules («Delete schedule "<name>"? Its history goes too; worktrees and
 branches stay.»). После щелчка карточка уходит; Accept записывается как пришедший из чата, с предложением. Карточки
-стоят в Chat после разговора и среди Proposal-ов Waits. Сам Schedule, его вид и его run-ы — на странице
-[Schedules](schedules.md).
+стоят в Chat после разговора и среди Proposal-ов Waits; то, что пользователь поменял на карточке нового Schedule, видно
+на обеих и остаётся, пока Proposal ждёт, до закрытия или перезагрузки окна. Сам Schedule, его вид и его run-ы — на
+странице [Schedules](schedules.md).
 
 **Summary** считает последние 16 часов по Project-ам этой Machine — сам worfy, без модели: сколько пунктов пришло,
 сколько сделано само, сколько Run-ов остановилось, сколько пунктов ждёт. Ниже: **What goes on now** — короткий текст,
@@ -270,8 +271,12 @@ Read only так же, как с Full access, а с Off — нет ([Link](link.
 добавляет, а события одного предмета за один день склеиваются в один пункт; каждый scheduled run, которому нужен
 пользователь, — отдельный предмет. «Ничего не произошло» — тоже пункт: Session
 закончила ход и молчит 15 минут. Пункт закрывается, когда причина ушла (пользователь ответил в Session, Ticket больше не
-ждёт, PR ушёл из групп, которые ждут пользователя). worfy перепроверяет это на чтениях, которые и так делает, без своего
-таймера и своих вызовов:
+ждёт, PR ушёл из групп, которые ждут пользователя, строка Health check проходит, окно Limits позволяет работать).
+Причина, которая ушла и вернулась, открывает пункт снова, и тогда, когда читается так же, как раньше: PR, чьи checks
+прошли заново и снова упали, строка Health check, которая упала ещё раз. Пункт, который пользователь отклонил в этот
+день, остаётся отклонённым. Пока GitHub отвечает `UNKNOWN` на вопрос, можно ли смержить PR, worfy ждёт его ответа: PR,
+которому нужна была правка, не закрывается и не возвращается. Ушла ли причина, worfy проверяет на чтениях, которые и так
+делает, без своего таймера и своих вызовов:
 
 - PR смержен или закрыт: после удачного чтения PR inbox с полным поиском (каждый из двух поисков нашёл меньше 100 PR)
   пункт PR, которого поиск больше не нашёл, закрывается. Неудачное чтение, поиск, заполнивший свою страницу, или PR,
@@ -367,7 +372,9 @@ requests](pr-inbox.md)). У них только Ask me и Leave to me: запу�
   Session, которой владеет Run Autopilot-а, — ждёт их сброса, и в её чате строка «worfy: waiting for the Limits, they
   reset at 06:02». Сообщение пользователя снимает ожидание. При On its own или Pre-approved worfy отправляет Session
   фиксированный текст, когда сброс прошёл («Continue from where you stopped: the Limits refused your previous turn, and
-  they have reset.»). Orchestrator вместо этого продолжает Auto-continue ([Orchestrator modes](orchestrator-modes.md)).
+  they have reset.»). После временного 429 от API ([Временный 429](autopilot-faults.md#ожидание-limits)) он пробует снова
+  через 30 минут, и строка в чате, и текст говорят тогда об API, а не о Limits. Orchestrator вместо этого продолжает
+  Auto-continue ([Orchestrator modes](orchestrator-modes.md)).
 - **Wake the Orchestrator.** При On its own или Pre-approved Orchestrator, который idle, у которого нет живой background
   task, которым не владеет Run, продолжения которого не ждёт Auto-continue и чьи Limits позволяют работать, получает
   фиксированный текст worfy: Limits сейчас позволяют работать; проверь остановившиеся Subagent-ы и продолжи каждого
@@ -396,9 +403,11 @@ requests](pr-inbox.md)). У них только Ask me и Leave to me: запу�
 
 **Пауза.** После 5 проигнорированных Proposal-ов или dislike-ов подряд («Pause a duty after»: экран предлагает 3, 5, 10
 или 20 подряд) Duty встаёт на паузу, и её пункты не показываются: «Paused at 14:20: its suggestions were ignored too
-many times in a row. Its items are not shown.», с Resume. Снимает паузу только пользователь. Proposal проигнорирован,
-когда его пункт всё ещё открыт через сутки после первого показа и реакции не было. Like, Open, Start или Dismiss
-обрывают серию. Dismiss считается отказом.
+many times in a row. Its items are not shown.», с Resume. Снимает паузу только пользователь. Пункт, который сейчас не
+показывает ни одна Duty (его Duty выключена, на паузе или сужена до других Project-ов, или его вид скрывает dislike),
+Assistant-а тоже не будит ([Пробуждения](#пробуждения-дневной-предел-и-расход)). Proposal проигнорирован, когда его
+пункт всё ещё открыт через сутки после первого показа и реакции не было. Like, Open, Start или Dismiss обрывают серию.
+Dismiss считается отказом.
 
 **Memory.** Settings → Assistant → Memory показывает правила, которые Assistant записал из dislike-ов: «It follows them;
 delete one and its items show again.»
@@ -454,6 +463,9 @@ Limits, ожиданий, Project-ов (пауза — тоже изменени
   изменение: новая задача, комментарий, смена статуса, исполнителя, приоритета, срока или другого поля. Изменения самого
   пользователя не сообщаются. Срочно: задача блокирует другие или с наивысшим приоритетом, или изменение просит
   пользователя о чём-то сегодня. Open ведёт к задаче.
+
+  Проверки Slack и Jira стоят token-ов, поэтому каждая работает, только пока включены и её переключатель, и её Duty
+  («Slack», «Jira»).
 - **CI of the main branch** — каждого репозитория каждого Project-а на github.com, читается аккаунтом GitHub, которым
   Project читает свои PR. Работает, только пока включены и её переключатель, и Duty «CI of the main branch is red».
   Ветка красная с commit-а, где упал check, и до тех пор, пока каждый упавший check не прошёл в более позднем commit-е.
@@ -461,7 +473,11 @@ Limits, ожиданий, Project-ов (пауза — тоже изменени
   не делает красную ветку зелёной. Check, который переименовали или убрали, перестаёт считаться с первого commit-а, где тот
   же workflow GitHub Actions дошёл до конца без него, если только этот run не пропустил job, которого у красного commit-а
   не было: matrix, пропущенная целиком, идёт под другим именем. Когда нет уже самого workflow, check считается, пока его
-  commit входит в последние 20. Отменённые run-ы и отметки агентов (`review`, `check/*`, `deploy`) не считаются. Когда
+  commit входит в последние 20. Когда у commit-а два run-а одного workflow, отменённый, который сменился более новым, не
+  считается совсем, а из одного и того же check-а в обоих считается более поздний: падение, которое прошло при повторном
+  run-е, — не красное. В обоих случаях более новый run должен начаться не раньше, чем кончился отменённый или упавший
+  check; run, который шёл рядом с ним, ничего не меняет. Более поздний check, который пропущен или отменён, ничего не
+  меняет. Отменённые run-ы и отметки агентов (`review`, `check/*`, `deploy`) не считаются. Когда
   ветка красная дольше порога Duty, приходит пункт; он закрывается, когда проверка читает ветку зелёной.
 
 **Work hours.** В General есть «Work days», «Work hours» с и до, по получасам, и «Time zone» («This Mac's zone» или
@@ -482,9 +498,17 @@ Limits, ожиданий, Project-ов (пауза — тоже изменени
 Connectors; если Claude Code не назвал ни одного для источника, она называет и сеть. Ошибка по пути названа шагом — список connectors, запуск Claude Code, чтение контекста вызова,
 запись пунктов — и своим кодом или именем, например «starting Claude Code failed (exit code 1)», но не текстом. После 3 неудач подряд проверка ждёт дольше: два своих интервала, потом четыре и так далее, до
 суток (Slack: 20 минут, 40, 80…; Jira: 2 часа, 4…). Успех обнуляет счёт, как и выключение и включение проверки или смена
-её интервала; перезапуск worfy счёт сохраняет. Check now не запускает проверку, пока Assistant выключен, проверка
-выключена (кнопка тогда неактивна) или она уже идёт; toast называет причину. У CI основной ветки backoff-а нет: её
-чтение — бесплатный запрос к GitHub, а красную основную ветку нужно увидеть вскоре после того, как сеть вернулась.
+её интервала; перезапуск worfy счёт сохраняет. Check now не запускает проверку, пока Assistant выключен, выключена
+проверка или её Duty (при выключенной проверке кнопка неактивна), Limits отказывают вызову или проверка уже идёт, в том
+числе когда её Duty за это время выключили и включили; toast называет причину.
+
+**Limits.** Проверка Slack или Jira перед стартом спрашивает Limits, как автоматическое пробуждение: она ждёт, пока они не
+дают работать, 5-часовое окно использовано больше чем на 80 % или какое-то окно предупреждает. Проверка, которая ждёт, —
+не неудача: она идёт, когда ждать больше не нужно, а строка в Settings говорит «Slack waits for the Limits, next check at
+13:00», с датой, если это другой день. Проверка, которой Limits отказали по пути, тоже не неудача, если worfy знает об
+отказе. Check now останавливается, только пока Limits отказывают. У CI основной ветки backoff-а нет: её чтение —
+бесплатный запрос к GitHub, а красную основную ветку нужно увидеть вскоре после того, как сеть вернулась; Limits она не
+ждёт.
 
 ### How it works
 
@@ -513,6 +537,7 @@ GitHub GraphQL на репозиторий, по последним 20 commit-а
 | Проверка через connector, форма её ответа | `src/main/vendors/claude/connector-check.ts`, `src/main/assistant/sources/connector-check.ts`, `src/shared/assistant/source-items.ts` |
 | Рецепты Slack и Jira | `src/main/assistant/sources/slack.ts`, `src/main/assistant/sources/jira.ts` |
 | CI основной ветки | `src/main/github/main-ci.ts`, `src/main/assistant/duties/main-ci-check.ts`, `src/main/assistant/duties/main-ci.ts` |
+| Проверка, которая работает, только пока включена её Duty | `src/main/assistant/duties/while-enabled.ts` |
 
 Основные test-ы: `test/unit/assistant-check-scheduler.test.ts`, `test/unit/assistant-work-hours.test.ts`,
 `test/unit/assistant-source-check.test.ts`, `test/unit/connector-check-options.test.ts`,
@@ -533,8 +558,11 @@ GitHub GraphQL на репозиторий, по последним 20 commit-а
 | Сообщение пользователя | Сразу, в любой час |
 
 Пункт уходит Assistant-у один раз; новое событие в нём снова делает его ждущим. Пункты, которые пользователь видел,
-отложил или отклонил, его не будят. Сообщение Slack или Jira с пометкой срочности срочное в списке и в уведомлениях, но
-ждёт пакета.
+отложил или отклонил, его не будят. Не будят и пункты, скрытые от пользователя, срочные или нет: пункты Duty, которая
+выключена, на паузе или сужена до других Project-ов, и те, что скрывает dislike. Показанные снова, они ждут, как любые
+другие, а срочный будит сразу. Пока настройки Project-а не читаются, пункты его собственных правил ждут; они уходят в
+течение часа после того, как worfy смог их прочитать. Пункт, который не принадлежит ни одной Duty, будит, как раньше.
+Сообщение Slack или Jira с пометкой срочности срочное в списке и в уведомлениях, но ждёт пакета.
 
 **Проверки перед пробуждением.** Перед каждым пробуждением, кроме сообщения пользователя, worfy спрашивает Limits и
 дневной предел. Несрочное ждёт, пока 5-часовое окно использовано больше чем на 80 % или какое-то окно предупреждает;
@@ -663,14 +691,15 @@ worfy. Оценку завышает Claude, которым пользуются
 | MCP-сервер `worfy-app` и его правила | `src/main/mcp/app-server.ts`, `src/shared/assistant/app-tools.ts`, `src/main/mcp/agent-instructions-app.md` |
 
 Основные test-ы: `test/unit/assistant-wake-planner.test.ts`, `test/unit/assistant-wake-loop.test.ts`,
-`test/unit/assistant-wake-gate.test.ts`, `test/unit/assistant-usage-ledger.test.ts`,
-`test/unit/assistant-session.test.ts`, `test/unit/assistant-session-options.test.ts`,
-`test/unit/assistant-chat.test.ts`, `test/unit/assistant-chat-app.test.ts`, `test/unit/assistant-query.test.ts`,
-`test/unit/own-sessions.test.ts`, `test/contract/assistant-session-claude.test.ts`,
-`test/contract/worfy-app-tools.test.ts`; test-ы Summary: `test/unit/assistant-summary.test.ts`,
-`test/unit/assistant-summary-digest.test.ts`, `test/unit/assistant-summary-sessions.test.ts`,
-`test/unit/assistant-summary-request.test.ts`, `test/unit/assistant-summary-text.test.tsx`,
-`test/unit/assistant-summary-app.test.ts`, `test/contract/assistant-summary.test.ts`.
+`test/unit/assistant-wake-app.test.ts`, `test/unit/assistant-wake-gate.test.ts`,
+`test/unit/assistant-usage-ledger.test.ts`, `test/unit/assistant-session.test.ts`,
+`test/unit/assistant-session-options.test.ts`, `test/unit/assistant-chat.test.ts`,
+`test/unit/assistant-chat-app.test.ts`, `test/unit/assistant-query.test.ts`, `test/unit/own-sessions.test.ts`,
+`test/contract/assistant-session-claude.test.ts`, `test/contract/worfy-app-tools.test.ts`; test-ы Summary:
+`test/unit/assistant-summary.test.ts`, `test/unit/assistant-summary-digest.test.ts`,
+`test/unit/assistant-summary-sessions.test.ts`, `test/unit/assistant-summary-request.test.ts`,
+`test/unit/assistant-summary-text.test.tsx`, `test/unit/assistant-summary-app.test.ts`,
+`test/contract/assistant-summary.test.ts`.
 
 ## Уведомления
 
@@ -700,9 +729,9 @@ worfy. Оценку завышает Claude, которым пользуются
   складывается никогда: карточка говорит о первом срочном, а под ним «N more in Assistant».
 - **Системные уведомления**, когда worfy не на переднем плане: только о срочном пункте, только в work hours, с
   заголовком «worfy Assistant» и текстом «<Project>: <пункт>». Щелчок поднимает окно worfy и открывает раздел. Одно
-  уведомление на пункт; пункт, увиденный, пока worfy был впереди, позже не приходит, а пришедший вне work hours ждёт их
-  начала. Переключатель «System notifications» (по умолчанию включён) их выключает; пункт, пришедший, пока они были
-  выключены, после включения не сообщается.
+  уведомление на пункт, и после перезапуска или обновления worfy тоже; пункт, увиденный, пока worfy был впереди, позже
+  не приходит, а пришедший вне work hours ждёт их начала. Переключатель «System notifications» (по умолчанию включён) их
+  выключает; пункт, пришедший, пока они были выключены, после включения не сообщается.
 
 Пункты Linked machine никогда не уведомляют.
 
@@ -764,7 +793,7 @@ Duty.
 | `assistant/journal.json` | Журнал действий, 14 дней |
 | `assistant/wake.json` | Что решение о пробуждении уже передало Assistant-у |
 | `assistant/usage.json` | Журнал расхода, 8 дней |
-| `assistant/window.json` | Отложенные пункты, оценки и разговор раздела, о чём сказала карточка-реплика, и последний текст Summary, где скрытые значения стоят placeholder-ами |
+| `assistant/window.json` | Отложенные пункты, оценки и разговор раздела, о чём сказала карточка-реплика, о каких пунктах системному уведомлению уже не нужно говорить снова (только пункты, которые у worfy ещё есть), и последний текст Summary, где скрытые значения стоят placeholder-ами |
 | `assistant/chat.json` | Session чата, сколько она уже стоила, какой она длины, digest-ы записей памяти, которые ей сообщили, и тексты пробуждений, которые ей ещё не сообщили |
 | `assistant/intro.json` | Предложение и знакомство |
 | `assistant/session` | Пустая папка, в которой идут его Session-ы |

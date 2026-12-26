@@ -152,6 +152,30 @@ describe('Settings → Integrations', () => {
     expect(main.calls.filter((call) => call.channel === 'integrations.signOut').map((call) => call.input)).toEqual(kept === true ? [{ id: oauth.id }] : [])
   })
 
+  // worfy-polish ticket 480: the reason in main's own words, as a Project's Integrations show it.
+  it.each([
+    ['integrations.machine', undefined],
+    ['integrations.signOut', 'Sign out'],
+    ['integrations.remove', 'Remove'],
+    ['integrations.cleanUp', 'Clean up'],
+    ['integrations.setOnIn', undefined],
+    ['integrations.setAccounts', undefined],
+  ])('a refusal of %s says why, without the name of the channel', async (channel, button) => {
+    const accounts = ['claude-first', 'work-0000a1b2'].map((id) => ({ id, vendor: 'claude', label: id }))
+    const machine: Answer = {
+      ok: true,
+      value: { items: [{ integration: oauth, status: { state: 'signed-in' }, projects: [] }], dangling: [{ projectId: 'beta-0000000b', name: 'beta', count: 1 }], setAside: null, accounts },
+    }
+    main.answers = { 'integrations.machine': machine, [channel]: { ok: false, error: `${channel} failed: the disk is full` } }
+    render(<IntegrationsSection />)
+    await flush()
+    if (button !== undefined) fireEvent.click(screen.getByRole('button', { name: button }))
+    else if (channel === 'integrations.setOnIn') chooseOnIn('All Projects')
+    else if (channel === 'integrations.setAccounts') fireEvent.click(screen.getByLabelText(`Claude Code, all accounts: ${oauth.label}`))
+    await flush()
+    expect(screen.getByRole('alert').textContent).toBe('the disk is full')
+  })
+
   it('an Integration added from a row of Claude plugins shows the server`s name, not its key (worfy-connector-catalogue ticket 03)', async () => {
     const row = CLAUDE_PLUGINS_CATALOGUE.find((each) => each.key.split(':').length === 3)
     if (row?.server.kind !== 'http') throw new Error('the catalogue has no row of a plugin with several servers')

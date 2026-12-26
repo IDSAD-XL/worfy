@@ -137,6 +137,13 @@ export function sharedNodeSessions(): NodeSessions {
           // Refused, it waits on as it is.
           if (!rest) live.releaseRun(projectId, nodeId)
         }),
+      restartAge: (projectId, nodeId, run) => {
+        let at: number | null = null
+        tellLiveSessions((live) => {
+          at = live.leftAt(projectId, nodeId, run)
+        })
+        return at
+      },
       productEnded: (projectId) => void saveOfEnded(projectId),
       narrator: (emit) => appNarrator(emit),
       fork: { copier: (vendor) => vendorDriver(vendor).history.fork, live: (sessionId) => sharedRegistry().find(sessionId), tables: appMaskingStore() },
