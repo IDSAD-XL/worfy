@@ -78,13 +78,15 @@
 //   the start after (worfy-schedules ticket 16): the time of the Session's last event (at most once in TOUCH_MS), the
 //   id its Vendor gave it and the continuations within the hour; runRecord gives it to continuity.ts's checks. A
 //   Session closed while worfy quits (ScheduledRunDeps.departing) ends nothing: the line stays cut off.
+// - What a person wrote in the Session before that restart (worfy-polish ticket 478; run-queue.ts) goes on with the run and
+//   ends it as without the restart; where the run does not go on, it waits at the Session's Node, held.
 //
 // The log names the ids of the Schedule and the run and the outcome; never the text of the prompt.
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { lstat, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, join, resolve as resolvePath } from 'node:path'
-import type { AgentEvent } from '../../shared/agent/events'
+import type { AgentEvent, QueueSnapshot } from '../../shared/agent/events'
 import type { LiveSession } from '../../shared/agent/live-sessions'
 import { TASKS_GRACE_MS } from '../../shared/autopilot/cycle'
 import { projectOfRun, SCHEDULE_HISTORY_MAX, scheduledRunSchema, type RunReview, type Schedule, type ScheduledRun } from '../../shared/schedules/schedule'
@@ -103,6 +105,7 @@ import type { MayStart } from './limits'
 import { reaches, serverFails, ServerFailed } from './reach'
 import { basePlaces, namedAfter, removeKeptRepositories, repositoryRoot, type BasePlace, type RepositoryGit, type SeveralWorktrees, type WorktreeRemoved } from './repositories'
 import type { ReviewingRun, RunReviews } from './reviews'
+import type { RunQueues } from './run-queue'
 import { giveRunSession, markRunSession, renameRunSession, unmarkRunSession } from './run-sessions'
 import { sameFolder, straightBelow } from './same-folder'
 import type { ProjectSkills } from './skills'
@@ -807,11 +810,14 @@ export interface RunSession {
   sessionId(): string
   /** Gets each event of the Session from now on, with the id it comes under; answers the function that stops it. */
   observe(listener: (sessionId: string, event: AgentEvent) => void): () => void
+  /** The queue of the Session as it is now; absent: empty. */
+  queued?(): QueueSnapshot
   /**
    * Gives the live Session to a person: attended from now on, in the Node's own picks. What waits in its queue as this is
    * called goes only after that, so no message of theirs starts an unattended turn: it is held in the queue meanwhile, where
    * the record of live Sessions keeps it over a quit (live-sessions.ts). An agent that refuses, or does not answer in
-   * GIVE_BACK_WAIT_MS, leaves it there, held for "Send queued"; a later answer changes no queue.
+   * GIVE_BACK_WAIT_MS, leaves it there, held for "Send queued"; a later answer changes no queue. So does a person's
+   * Interrupt meanwhile (worfy-polish ticket 478).
    */
   giveBack(): Promise<void>
   /** The Vendor account the Session runs under (Session.account, worfy-accounts ticket 06); absent or null: none recorded. */
@@ -872,6 +878,8 @@ export interface ScheduledRunDeps {
     resolve(scheduleId: string, projectId: string, run: string): void
   }
   notify(note: ScheduleRunNote): void
+  /** What persons wrote in the Sessions of runs before this start (run-queue.ts); absent: nothing. */
+  queues?: Pick<RunQueues, 'waits' | 'hold'>
   now(): number
   /**
    * Whether worfy quits (SessionRegistry.isDeparting): a Session that closes or fails now is closed by the quit, and
@@ -1052,7 +1060,10 @@ export class ScheduledRuns {
     if (line.closing !== undefined) {
       // Before the wait: a view that reads one of its drafts meanwhile must not find it left by nobody (PrReviewAgent.settled).
       const reviews = this.leftReviews(schedule, project, line)
-      const free = line.closing.outcome.kind === 'needs-you' || line.worktree === null || (await this.nobodyIn(schedule, line))
+      // What a person wrote waits for the Session, which goes on in the worktree.
+      const written = line.nodeId !== null && this.deps.queues?.waits(schedule.projectId, line.nodeId) === true
+      this.holdQueue(schedule, line)
+      const free = line.closing.outcome.kind === 'needs-you' || line.worktree === null || (!written && (await this.nobodyIn(schedule, line)))
       return ended(await this.putAway(schedule, project, { ...line, closing: line.closing }, made, reviews, line.sessionId, { keep: !free }))
     }
     const several = severalOf(line)
@@ -1100,12 +1111,18 @@ export class ScheduledRuns {
   /** A run a restart cut off and worfy did not continue: Interrupted, with a notification; nobody writes its review drafts any more. */
   private async interrupted(schedule: Schedule, project: RunProject | null, line: ScheduledRun, opened: RunReviews | null = null): Promise<ScheduledRun> {
     const reviews = opened ?? this.leftReviews(schedule, project, line)
+    this.holdQueue(schedule, line)
     // The quit left it for the run to go on with.
     await this.deps.removeTemp(line.id).catch((error: unknown) => this.log(`[schedules] ${schedule.id}: the folder for temporary files of run ${line.id} was not removed`, error))
     const ended: ScheduledRun = { ...(await this.endReviews(line, reviews, 'stopped')), endedAt: this.deps.now(), outcome: { kind: 'interrupted' } }
     this.closeItem(schedule, line.id)
     this.settle(schedule, ended, () => this.alert(schedule, project, { kind: 'interrupted' }, line.sessionId, ended.id, undefined, draftsLeft(ended.reviews)))
     return ended
+  }
+
+  /** The run of `line` does not go on: what a person wrote in its Session waits at the Session's Node. */
+  private holdQueue(schedule: Schedule, { nodeId }: ScheduledRun): void {
+    if (nodeId !== null) this.deps.queues?.hold(schedule.projectId, nodeId)
   }
 
   /**
@@ -1278,6 +1295,9 @@ export class ScheduledRuns {
         this.put(schedule, run.line)
       }
       run.unobserve = session.observe((sessionId, event) => this.event(run, sessionId, event))
+      // The queue it had before the restart came back as it started, before the run watched it.
+      const queue = session.queued?.()
+      if (queue !== undefined && queue.items.length > 0) this.event(run, id, { type: 'queue', ...queue })
     })
   }
 
@@ -1700,10 +1720,26 @@ export interface RunResumed {
   text: string
 }
 
-/** The continuation of a run's Session on its Node (NodeSessions.resumeScheduled), with the launch the run gives it. */
-export function canvasRunResume(nodes: Pick<NodeSessions, 'resumeScheduled'>, resumed: RunResumed): RunResume {
+/**
+ * The continuation of a run's Session on its Node (NodeSessions.resumeScheduled), with the launch the run gives it, and
+ * what a person wrote in it before the restart (`queues`). A Session that refuses that does not go on: the run ends, and
+ * the message waits at the Node.
+ */
+export function canvasRunResume(nodes: Pick<NodeSessions, 'resumeScheduled'>, resumed: RunResumed, queues?: Pick<RunQueues, 'give'>): RunResume {
   const { projectId, ...rest } = resumed
-  return (launch) => runSessionOf((events) => nodes.resumeScheduled(projectId, { ...rest, launch, events }))
+  return (launch) =>
+    runSessionOf((events) => {
+      const started = nodes.resumeScheduled(projectId, { ...rest, launch, events })
+      try {
+        // In the step that sent worfy's message, whose turn runs from then on: a queue given to an idle Session would start an
+        // unattended turn.
+        queues?.give(projectId, rest.nodeId, started.session)
+      } catch (error) {
+        started.session.close()
+        throw error
+      }
+      return started
+    })
 }
 
 /**
@@ -1726,18 +1762,19 @@ async function runSessionOf(start: (events: ScheduledStart['events']) => ReturnT
     nodeId: started.nodeId,
     account: session.account,
     sessionId: () => session.id,
+    queued: () => session.queued(),
     observe: (listener) => {
       listeners.add(listener)
       return () => listeners.delete(listener)
     },
     giveBack: async () => {
-      const { items, paused } = session.handOverQueue()
-      if (session.state !== 'closed') session.adoptQueue({ items, paused: true })
+      const queue = session.handOverQueue()
+      if (session.state !== 'closed') session.adoptQueue({ ...queue, paused: true })
       const answer = (async () => started.giveBack())()
       // Refused, or an agent that hangs: the Session is unattended still, and the messages stay, held for "Send queued".
       const given = await within(answer, GIVE_BACK_WAIT_MS)
-      // Held for this wait alone, they go now.
-      if (given && !paused && items.length > 0 && session.state !== 'closed') session.adoptQueue({ items: session.handOverQueue().items, paused: false })
+      // Held for this wait alone, they go now; an Interrupt of the person meanwhile holds them on.
+      if (given && !queue.paused && queue.items.length > 0 && session.state !== 'closed' && session.queued().interrupted !== true) session.adoptQueue({ items: session.handOverQueue().items, paused: false })
       // An answer after the limit gives the Session back all the same; the queue is there already, once.
       await answer
     },
@@ -1777,6 +1814,8 @@ export interface KeptRunDeps {
   worktrees: KeptWorktrees
   /** Whether a live Session works in the folder: a Needs you run a person goes on with. */
   sessionLiveIn(path: string): boolean
+  /** Whether a message a person wrote to the run before a restart waits at its Node (RunQueues.waits): Continue needs the folder. */
+  messageWaits(projectId: string, nodeId: string): boolean
 }
 
 /** Whether `path` is a folder a run makes: `<root>/.claude/worktrees/schedule-…`, directly in it. */
@@ -1790,8 +1829,8 @@ function isRunWorktree(root: string, path: string): boolean {
  * Remove worktree of a history line, after the person confirmed it (the spec's history line «worktree kept»; the
  * Amendment of ADR-0005): the worktree goes with its uncommitted changes, the branch only while it has no commit past
  * its base. Refused for a run under way, a line with no worktree kept, a folder outside `<root>/.claude/worktrees/
- * schedule-…` or a branch outside `schedule/`, and a worktree a live Session still works in; a HEAD no branch holds is
- * refused by KeptWorktrees.removeKept. Answers the line as written: without the
+ * schedule-…` or a branch outside `schedule/`, a worktree a live Session still works in, and one whose Session a
+ * message of the person waits for since a restart; a HEAD no branch holds is refused by KeptWorktrees.removeKept. Answers the line as written: without the
  * worktree, and without the branch when it went too. Of a run over several repositories each worktree left goes, and
  * then the run's folder; those that refuse stay on the line, and the call rejects with all their reasons.
  */
@@ -1823,6 +1862,8 @@ async function removeKeptOnce(deps: KeptRunDeps, scheduleId: string, runId: stri
   if (line.branch !== null && !line.branch.startsWith('schedule/')) throw new Error(`${line.branch} is not a branch of a scheduled run: it stays`)
   const { repositories } = line
   if (foldersOf(line).some((folder) => deps.sessionLiveIn(folder))) throw new Error('A Session still works in this worktree: close it first')
+  // The Session is resumed in this folder; without it nobody could read the message any more.
+  if (line.nodeId !== null && deps.messageWaits(projectOfRun(schedule, line), line.nodeId)) throw new Error('A message you wrote still waits for the Session of this run: open it with Continue on its Node first')
   if (repositories !== undefined) {
     const { places, refused } = await removeKeptRepositories(deps.worktrees, project.root, line.worktree, { ...line, repositories })
     const kept: ScheduledRun = { ...line, ...places }

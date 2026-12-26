@@ -1102,7 +1102,7 @@ export class Orchestrators {
     this.forgetSession(entry)
     this.launch(entry, undefined, { model: null, statusBlock: null })
     try {
-      entry.run?.session?.adoptQueue({ items: queue.items, paused: true })
+      entry.run?.session?.adoptQueue({ ...queue, paused: true })
     } catch (error) {
       console.warn(`[orchestrator] could not carry the queue of ${entry.projectId} over`, error)
     }
@@ -1126,7 +1126,7 @@ export class Orchestrators {
     let queue = old?.session?.handOverQueue() ?? { items: [], paused: false }
     // Back to a person: the messages Start now kept aside come first, held (worfy-autopilot-queue ticket 07).
     const kept = launch.unattended ? undefined : this.kept.get(entry.projectId)?.items
-    if (kept !== undefined) queue = { items: [...kept, ...queue.items], paused: true }
+    if (kept !== undefined) queue = { ...queue, items: [...kept, ...queue.items], paused: true }
     let oldExit: Promise<void> | undefined
     if (old) {
       old.current = false

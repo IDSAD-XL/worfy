@@ -14,7 +14,7 @@
 // there to agree to the loss of its last changes. The write is tried again by itself (src/main/layout/store.ts), and the
 // restart comes after it. "Restart now" and the roll back ask the person instead (src/main/quit-grace.ts). While that
 // question stands no restart comes by itself either: a Quit the person was asked about does not turn into one. It goes by
-// itself once the last Canvas is saved (QuitGrace.canvasSaved), so it holds no restart longer than the Canvas does.
+// itself once the last Canvas is saved (QuitGrace.canvasesChanged), so it holds no restart longer than the Canvas does.
 //
 // The watch looks again on each `state` and `background_tasks` event of a Session (the registry's
 // observe). Autopilot tells no subscriber of its own, so it is looked at every 2 s

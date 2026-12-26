@@ -444,9 +444,7 @@ function installQuitGrace(calls: OpenCalls, openWindow: () => void): QuitGrace {
     quit: () => app.quit(),
   })
   setAppQuitGrace(grace)
-  layoutStore().onSaving(({ state }) => {
-    if (state !== 'failed') grace.canvasSaved()
-  })
+  layoutStore().onSaving(() => grace.canvasesChanged())
   app.on('before-quit', (event) => grace.beforeQuit(event))
   return grace
 }

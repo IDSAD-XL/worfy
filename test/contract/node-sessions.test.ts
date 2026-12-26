@@ -557,6 +557,26 @@ describe('the views main sends (worfy-polish ticket 217)', () => {
     expect(h.published.slice(sent).map((view) => view.restart?.at)).toStrictEqual([1000, 2000])
     expect(h.view(created.nodeId)).toStrictEqual(h.published.at(-1))
   })
+
+  it.each([true, false])('a Node whose Session got a restart mark already (it runs still: %s) gets no second one, but what a person wrote to its scheduled run (worfy-polish ticket 478)', async (runs) => {
+    savedLayout([{ id: 'node-run', kind: 'session', x: 0, y: 0, w: 340, h: 220, data: { origin: 'worfy', sessionId: FINISHED } }])
+    const h = harness({ claude: { live: [], history: [{ sessionId: FINISHED, cwd: worktree }] } })
+    await h.sessions.start(PROJECT, 'node-run')
+    const queued = (text: string): RestartMark => ({ ...mark(1000), delivery: { text: null, queue: { items: [{ id: text, text, attachments: [] }], paused: true, lostImages: 0 }, before: [], after: [] } })
+    const texts = (): string[] => h.registry.get(h.view('node-run').sessionId).queued().items.map((item) => item.text)
+    h.sessions.interrupted(PROJECT, 'node-run', queued('of continuity'))
+    expect(texts()).toStrictEqual(['of continuity'])
+    if (!runs) {
+      h.sessions.close('node-run')
+      await h.until('node-run', 'closed')
+    }
+    h.sessions.interrupted(PROJECT, 'node-run', queued('of continuity once more'))
+    h.sessions.interrupted(PROJECT, 'node-run', { ...queued('to the run'), run: true })
+    if (runs) return expect(texts()).toStrictEqual(['to the run', 'of continuity'])
+    expect(h.view('node-run').restart).toBeDefined()
+    await h.sessions.start(PROJECT, 'node-run')
+    expect(texts()).toStrictEqual(['to the run'])
+  })
 })
 
 describe('the picks of a Session Node (worfy-daily ticket 23)', () => {

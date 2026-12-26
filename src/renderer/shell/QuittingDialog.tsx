@@ -8,6 +8,7 @@
 //
 // Before the quit begins the same window asks when a Canvas could not be written to the disk (worfy-polish ticket 472):
 // which Project, why, and what is lost. "Restart now" of an Update and the roll back ask here too. Cancel, or Esc, leaves worfy open.
+// Main keeps the list as it is now, and the answer names the Canvases that were on the screen: a yes loses no other (ticket 478).
 import { useEffect, useId, useRef, useState, type CSSProperties } from 'react'
 import type { QuitGraceView, QuitProgress, QuitQuestion } from '../../shared/ipc/quit-grace'
 import { hasPreloadBridge, invoke, showSubscribeError, subscribe } from '../ipc'
@@ -173,7 +174,7 @@ export function QuittingDialog() {
     return () => clearInterval(timer)
   }, [waiting, at])
   if (view === null) return null
-  if (view.stage === 'asking') return <UnsavedQuestion question={view} onAnswer={(lose) => void invoke('quitGrace.answer', { lose })} />
+  if (view.stage === 'asking') return <UnsavedQuestion question={view} onAnswer={(lose) => void invoke('quitGrace.answer', { lose, seen: view.canvases.map(({ projectId }) => projectId) })} />
   const secondsLeft = (view.leftMs - Math.max(0, now - at)) / 1000
   return <QuittingDialogView view={view} secondsLeft={secondsLeft} onQuitNow={() => void invoke('quitGrace.quitNow')} />
 }

@@ -8,6 +8,10 @@
 // the key, as a resumed one runs under a temporary `pending-…` id until its first init. The Binding of a Session is
 // not copied here: it is read again from the transcripts at start (ADR-0002).
 //
+// What a person wrote in the Session of a scheduled run that is under way stands apart, in `runs` (worfy-polish ticket
+// 478): the run goes on with it after a restart, never continuity.ts, which takes `sessions` for a person's own. A build
+// that does not know the field leaves it out as it reads.
+//
 // A build older than the one that wrote the file may read it (after a rollback to the previous copy): the file
 // carries `version`, and a reader that does not know it reads nothing.
 import { z } from 'zod'
@@ -46,8 +50,8 @@ export const liveSessionSchema = z.object({
   vendorSessionId: z.string().min(1).nullable(),
   /** `busy` or `needs_permission` while a turn runs; any other state while only the queue keeps the record. */
   state: sessionState.exclude(['closed']),
-  /** The queue, oldest first; `held` after Interrupt, until "Send queued". */
-  queue: z.object({ items: z.array(liveQueuedMessageSchema), held: z.boolean() }),
+  /** The queue, oldest first; `held` until "Send queued", `interrupted` when an Interrupt held it (absent from an older build, which did not say). */
+  queue: z.object({ items: z.array(liveQueuedMessageSchema), held: z.boolean(), interrupted: z.literal(true).optional() }),
   /** The Autopilot Run that owns the Session (its Journal's id); null when a person does. */
   runId: runIdSchema.nullable(),
   /** When main last saw the Session do something, in milliseconds since the epoch. */
@@ -65,36 +69,42 @@ export type LiveSession = z.output<typeof liveSessionSchema>
 export const liveSessionsFileSchema = z.object({
   version: z.literal(LIVE_SESSIONS_VERSION),
   sessions: z.array(liveSessionSchema),
+  /** The Sessions of scheduled runs with a person's message in their queue; absent when there is none. */
+  runs: z.array(liveSessionSchema).optional(),
 })
 export type LiveSessionsFile = z.output<typeof liveSessionsFileSchema>
 
+/** The records of a `live-sessions.json` whose text is `text` (parseLiveSessionsFile), without those of scheduled runs. */
+export const parseLiveSessions = (text: string | null, log: (line: string) => void): LiveSession[] => parseLiveSessionsFile(text, log).sessions
+
 /**
- * The records of a `live-sessions.json` whose text is `text`; `null` when there is no file. A file that is empty,
+ * What a `live-sessions.json` whose text is `text` holds; `null` when there is no file. A file that is empty,
  * is not JSON, has a version this build does not know or does not match the format gives no records, and `log`
  * gets one line that says why. Reads nothing itself.
  */
-export function parseLiveSessions(text: string | null, log: (line: string) => void): LiveSession[] {
-  if (text === null) return []
+export function parseLiveSessionsFile(text: string | null, log: (line: string) => void): { sessions: LiveSession[]; runs: LiveSession[] } {
+  const none = { sessions: [], runs: [] }
+  if (text === null) return none
   if (text.trim() === '') {
     log(`worfy: ${LIVE_SESSIONS_FILE} is empty; no Session is continued from it`)
-    return []
+    return none
   }
   let value: unknown
   try {
     value = JSON.parse(text)
   } catch (error) {
     log(`worfy: ${LIVE_SESSIONS_FILE} is not JSON (${error instanceof Error ? error.message : String(error)}); no Session is continued from it`)
-    return []
+    return none
   }
   const version = typeof value === 'object' && value !== null && 'version' in value ? value.version : undefined
   if (version !== LIVE_SESSIONS_VERSION) {
     log(`worfy: ${LIVE_SESSIONS_FILE} has version ${JSON.stringify(version ?? null)}, this build reads ${LIVE_SESSIONS_VERSION}; no Session is continued from it`)
-    return []
+    return none
   }
   const parsed = liveSessionsFileSchema.safeParse(value)
   if (!parsed.success) {
     log(`worfy: ${LIVE_SESSIONS_FILE} does not match its format (${z.prettifyError(parsed.error).replace(/\s*\n\s*/gu, ' ')}); no Session is continued from it`)
-    return []
+    return none
   }
-  return parsed.data.sessions
+  return { sessions: parsed.data.sessions, runs: parsed.data.runs ?? [] }
 }

@@ -322,15 +322,15 @@ describe('a Canvas that is not saved (worfy-polish ticket 472)', () => {
   it.each(['quit', 'restart', 'rollback'] as const)('the question of a %s goes once the last Canvas is saved: no answer, so nothing goes on (worfy-polish ticket 476)', async (action) => {
     let canvases = [...FULL, { projectId: 'shop-0a1b2c3d', name: 'shop', reason: 'the disk is full' }]
     const { grace, log, views } = coordinator({ unsaved: () => canvases, stillUnsaved: () => canvases })
-    grace.canvasSaved()
+    grace.canvasesChanged()
     expect(views).toEqual([])
     const asked = action === 'quit' ? null : grace.mayLeave(action)
     if (action === 'quit') grace.beforeQuit(quitEvent())
     canvases = canvases.slice(1)
-    grace.canvasSaved()
+    grace.canvasesChanged()
     expect(grace.asking).toBe(true)
     canvases = []
-    grace.canvasSaved()
+    grace.canvasesChanged()
     expect(grace.asking).toBe(false)
     expect(views.at(-1)).toBeNull()
     if (asked !== null) expect(await asked).toBe(false)
@@ -342,6 +342,79 @@ describe('a Canvas that is not saved (worfy-polish ticket 472)', () => {
     grace.beforeQuit(quitEvent())
     await flush()
     expect(log).toEqual(STEPS)
+  })
+
+  describe('another Canvas cannot be written while the question stands (worfy-polish ticket 478)', () => {
+    const SHOP = { projectId: 'shop-0a1b2c3d', name: 'shop', reason: 'the disk is full' }
+    const saw = (canvases: readonly { projectId: string }[]) => canvases.map(({ projectId }) => projectId)
+
+    it.each(['quit', 'restart', 'rollback'] as const)('the window of a %s lists it as well, and leaves out one saved meanwhile; the same list is not shown again', async (action) => {
+      let canvases = FULL
+      const { grace, views } = coordinator({ unsaved: () => canvases, stillUnsaved: () => canvases })
+      if (action === 'quit') grace.beforeQuit(quitEvent())
+      else void grace.mayLeave(action)
+      canvases = [...FULL, SHOP]
+      grace.canvasesChanged()
+      grace.canvasesChanged()
+      canvases = [SHOP]
+      grace.canvasesChanged()
+      expect(views).toEqual([FULL, [...FULL, SHOP], [SHOP]].map((list) => ({ stage: 'asking', action, canvases: list })))
+      expect(grace.asking).toBe(true)
+      // A yes to what is on the screen now.
+      grace.answer(true, saw([SHOP]))
+      expect(grace.asking).toBe(false)
+    })
+
+    it.each(['quit', 'restart', 'rollback'] as const)('a yes of a %s to the list before it loses nothing: the question stays with the new list, and a yes to that one goes on', async (action) => {
+      let canvases = FULL
+      const { grace, log } = coordinator({ unsaved: () => canvases, stillUnsaved: () => canvases })
+      const asked = action === 'quit' ? null : grace.mayLeave(action)
+      if (action === 'quit') grace.beforeQuit(quitEvent())
+      canvases = [...FULL, SHOP]
+      grace.canvasesChanged()
+      grace.answer(true, saw(FULL))
+      await flush()
+      expect(log).toEqual([])
+      expect(grace.view).toEqual({ stage: 'asking', action, canvases: [...FULL, SHOP] })
+      grace.answer(true, saw([...FULL, SHOP]))
+      await flush()
+      if (asked === null) expect(log).toEqual(['quit'])
+      else expect(await asked).toBe(true)
+    })
+
+    it('a change not written yet at the click is written first: refused by the disk, it keeps the question, now with its Canvas', async () => {
+      let canvases = FULL
+      const { grace, log } = coordinator({
+        // The write of the yes tells of itself, as the store does.
+        unsaved: () => {
+          grace.canvasesChanged()
+          return canvases
+        },
+        stillUnsaved: () => [],
+      })
+      grace.beforeQuit(quitEvent())
+      canvases = [...FULL, SHOP]
+      grace.answer(true, saw(FULL))
+      await flush()
+      expect(log).toEqual([])
+      expect(grace.view).toEqual({ stage: 'asking', action: 'quit', canvases: [...FULL, SHOP] })
+      // Written by the time of the next yes: the write itself does not end the question, the yes does.
+      canvases = []
+      grace.answer(true, saw([...FULL, SHOP]))
+      await flush()
+      expect(log).toEqual(['quit'])
+    })
+
+    it('a no needs no look at the Canvases', async () => {
+      let canvases = FULL
+      const { grace, log } = coordinator({ unsaved: () => canvases, stillUnsaved: () => canvases })
+      grace.beforeQuit(quitEvent())
+      canvases = [...FULL, SHOP]
+      grace.answer(false, saw(FULL))
+      await flush()
+      expect(grace.asking).toBe(false)
+      expect(log).toEqual([])
+    })
   })
 
   it('a look at the Canvases that fails holds no quit', async () => {

@@ -11,7 +11,7 @@ export default [
   defineHandler(quitGraceQuitNow, () => {
     appQuitGrace()?.quitNow()
   }),
-  defineHandler(quitGraceAnswer, ({ lose }) => {
-    appQuitGrace()?.answer(lose)
+  defineHandler(quitGraceAnswer, ({ lose, seen }) => {
+    appQuitGrace()?.answer(lose, seen)
   }),
 ] satisfies HandlerModule

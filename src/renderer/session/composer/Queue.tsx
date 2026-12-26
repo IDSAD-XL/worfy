@@ -9,7 +9,7 @@ import type { ComposerItemProps } from './index'
 
 // The Session's message queue in the input field (ticket 19): a chip "N queued" opens the list,
 // where each message can be removed before it is sent. After Interrupt the queue is held and
-// "Send queued" lets it go. The queue itself lives in main (src/main/agent/queue.ts); this only
+// "Send queued" lets it go; one held for another reason (a crash, a restart of worfy) says "Held" alone. The queue itself lives in main (src/main/agent/queue.ts); this only
 // shows it and asks main to change it. On a read-only screen (worfy-link ticket 25) the list shows
 // and its actions are inactive. The first message of a queue that a foreground command holds up has «Move to background»
 // (worfy-polish ticket 205).
@@ -56,7 +56,7 @@ export default function Queue({ sessionId }: ComposerItemProps) {
           </button>
         }
       >
-        <div className="w-queue__title">{queue.paused ? 'Held after Interrupt' : 'Sent one per turn, after the running one'}</div>
+        <div className="w-queue__title">{queue.paused ? (queue.interrupted === true ? 'Held after Interrupt' : 'Held') : 'Sent one per turn, after the running one'}</div>
         <ol className="w-queue__items">
           {queue.items.map((item, index) => (
             <li key={item.id} className="w-queue__item" data-testid="queue-item">

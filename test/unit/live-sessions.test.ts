@@ -2,6 +2,7 @@
 // an unknown version, broken JSON, an empty file — and the watcher of src/main/agent/live-sessions.ts over a fake
 // registry: a write that crashes halfway leaves the file as it was and no temporary file; changes made while a
 // write runs wait for it and end in the latest state; a resumed Session keeps its record through its rename.
+import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -10,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LiveSessions, TOUCH_MS, withUndecided, type LiveSessionsFs } from '../../src/main/agent/live-sessions'
 import type { EventSink, InputListener, Session } from '../../src/main/agent/session'
 import type { AgentEvent } from '../../src/shared/agent/events'
-import { LIVE_SESSIONS_FILE, LIVE_SESSIONS_VERSION, parseLiveSessions, type LiveSession } from '../../src/shared/agent/live-sessions'
+import { LIVE_SESSIONS_FILE, LIVE_SESSIONS_VERSION, liveSessionsFileSchema, parseLiveSessions, parseLiveSessionsFile, type LiveSession } from '../../src/shared/agent/live-sessions'
 import type { OrchestratorView } from '../../src/shared/ipc/orchestrator'
 import type { SessionNodeView } from '../../src/shared/ipc/sessions'
 import { giveRunSession, markRunSession, unmarkRunSession } from '../../src/main/schedules/run-sessions'
@@ -88,8 +89,8 @@ class FakeRegistry {
     this.emit(sessionId, { type: 'state', state, error: null })
   }
 
-  queue(sessionId: string, texts: readonly string[], paused = false): void {
-    this.emit(sessionId, { type: 'queue', items: texts.map((text, index) => ({ id: `q${index}`, text })), paused })
+  queue(sessionId: string, texts: readonly string[], paused = false, interrupted = false): void {
+    this.emit(sessionId, { type: 'queue', items: texts.map((text, index) => ({ id: `q${index}`, text })), paused, ...(interrupted ? { interrupted } : {}) })
   }
 }
 
@@ -619,6 +620,96 @@ describe('LiveSessions', () => {
     registry.queue('run-1', ['next'])
     await live.settled()
     expect(recordsOf().map((each) => each.nodeId)).toEqual(['node-1', 'node-run'])
+  })
+
+  describe('what a person wrote in the Session of a scheduled run (worfy-polish ticket 478)', () => {
+    // The list of the runs' Sessions outlives a test: an id of its own each time.
+    let run: string
+    beforeEach(() => {
+      run = `run-${randomUUID()}`
+    })
+    const readFile = () => parseLiveSessionsFile(readFileSync(fileOf(), 'utf8'), (line) => expect.fail(line))
+    const ofRun: LiveSession = { ...record, nodeId: 'node-run', vendorSessionId: 'sdk-run' }
+    const left = (runs: LiveSession[], sessions: LiveSession[] = []) => writeFileSync(fileOf(), JSON.stringify({ version: LIVE_SESSIONS_VERSION, sessions, runs }))
+
+    it('stands apart from the records of persons, marked by the run or not yet; given to the person, it is one of them; the file never has it twice', async () => {
+      const { registry, live } = watcher()
+      registry.sessions.set(run, { sdkId: 'sdk-run', unattended: true })
+      live.node(nodeView(run, 'node-run'))
+      registry.state(run, 'busy')
+      await live.settled()
+      expect(existsSync(fileOf())).toBe(false)
+      registry.queue(run, ['next'])
+      await live.settled()
+      expect(readFile()).toMatchObject({ sessions: [], runs: [{ nodeId: 'node-run', vendorSessionId: 'sdk-run', state: 'busy', queue: { items: [{ text: 'next' }], held: false }, runId: null }] })
+      const once = readFileSync(fileOf(), 'utf8')
+      markRunSession(run)
+      registry.state(run, 'busy')
+      await live.settled()
+      expect(readFileSync(fileOf(), 'utf8')).toBe(once)
+      giveRunSession(run)
+      registry.queue(run, ['next'], true)
+      await live.settled()
+      expect(JSON.parse(readFileSync(fileOf(), 'utf8'))).toMatchObject({ sessions: [{ nodeId: 'node-run', queue: { held: true } }] })
+      expect(JSON.parse(readFileSync(fileOf(), 'utf8'))).not.toHaveProperty('runs')
+    })
+
+    it('taken out of the queue by the person, it is gone from the file', async () => {
+      const { registry, live } = watcher()
+      registry.sessions.set(run, { sdkId: 'sdk-run', unattended: true })
+      live.node(nodeView(run, 'node-run'))
+      registry.state(run, 'busy')
+      registry.queue(run, ['next'])
+      await live.settled()
+      registry.queue(run, [])
+      await live.settled()
+      expect(readFile()).toEqual({ sessions: [], runs: [] })
+    })
+
+    it('of the run before is no record of continuity, waits at its Node through the writes of others, and goes once it was taken', async () => {
+      left([ofRun])
+      const { registry, live } = watcher()
+      expect(live.before('p1')).toEqual([])
+      expect(live.runQueues('p1')).toEqual([ofRun])
+      expect(live.runQueue('p1', 'node-run')).toEqual(ofRun)
+      expect(live.runQueue('p1', 'node-1')).toBeNull()
+      expect(live.waitingNodes('p1')).toEqual(new Set(['node-run']))
+      registry.sessions.set('s2', { sdkId: 'sdk-2', unattended: false })
+      live.node(nodeView('s2', 'node-2'))
+      registry.state('s2', 'busy')
+      await live.settled()
+      expect(readFile()).toMatchObject({ sessions: [{ nodeId: 'node-2' }], runs: [ofRun] })
+      live.releaseRun('p1', 'node-1')
+      live.releaseRun('p1', 'node-run')
+      await live.settled()
+      expect(readFile()).toMatchObject({ sessions: [{ nodeId: 'node-2' }], runs: [] })
+      expect(live.waitingNodes('p1')).toEqual(new Set())
+    })
+
+    it('a build that does not know the field reads the records of persons as before', () => {
+      left([ofRun], [record])
+      const older = liveSessionsFileSchema.omit({ runs: true })
+      expect(older.parse(JSON.parse(readFileSync(fileOf(), 'utf8')))).toEqual({ version: LIVE_SESSIONS_VERSION, sessions: [record] })
+      // And its own file has no runs.
+      expect(parseLiveSessionsFile(JSON.stringify({ version: LIVE_SESSIONS_VERSION, sessions: [record] }), (line) => expect.fail(line))).toEqual({ sessions: [record], runs: [] })
+    })
+  })
+
+  it('an Interrupt that held the queue is in its record; a queue held for another reason has no word of one (worfy-polish ticket 478)', async () => {
+    const { registry, live } = watcher()
+    registry.sessions.set('s1', { sdkId: 'sdk-1', unattended: false })
+    live.node(nodeView('s1'))
+    registry.queue('s1', ['next'], true)
+    await live.settled()
+    expect(recordsOf()[0]?.queue).toEqual({ items: [{ text: 'next', files: [], images: [] }], held: true })
+    registry.queue('s1', ['next'], true, true)
+    await live.settled()
+    expect(recordsOf()[0]?.queue).toMatchObject({ held: true, interrupted: true })
+    // And survives the queue of before the restart that goes before it.
+    const own = recordsOf()[0]!
+    const before: LiveSession = { ...record, state: 'idle' }
+    expect(withUndecided([before], [own])[0]?.queue).toMatchObject({ held: true, interrupted: true })
+    expect(withUndecided([{ ...before, queue: { ...before.queue, held: true } }], [{ ...own, queue: { ...own.queue, held: false, interrupted: undefined } }])[0]?.queue).not.toHaveProperty('interrupted')
   })
 
   it('a Session its run gave to a person has a record, also while its agent has not answered that and it is unattended still (worfy-polish ticket 476)', async () => {
