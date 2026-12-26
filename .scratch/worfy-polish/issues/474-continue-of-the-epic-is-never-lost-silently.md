@@ -1,7 +1,8 @@
 # 474 — «continue <epic>» не теряется молча
 
 Type: task
-Status: claimed 2026-12-26T01:18Z
+Status: done 2026-12-26T04:30Z
+PR: #3493
 Branch: worfy-polish/474
 Blocked by: 462
 Source: review 462 (раунды 2 и 3), 2026-12-25; пункты 1–6 показаны probe-ом reviewer-а
@@ -28,10 +29,13 @@ Source: review 462 (раунды 2 и 3), 2026-12-25; пункты 1–6 пок�
 - [ ] Test на каждый пункт 1–7 через настоящую сборку приложения (`test/contract/app-orchestrators-pause.test.ts`), красный без исправления; пункты 1, 2, 5 на обоих Vendor-ах.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/app-orchestrators-pause.test.ts test/unit/agent-queue.test.ts --repeats 9` exit 0; 21 of the 25 new tests red on the base · mac - · 6e3cc19bf1ae74cfa399848047aec965d5d724d7
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/app-orchestrators-pause.test.ts test/unit/agent-queue.test.ts --repeats 9` exit 0; 13 of the 16 tests of review round 1 red on 50eb011b7 · mac - · b12cc9a5bb4d2089e3663d9c3a9077c76fabb848
+  - evidence: review pass · PR #3489 · - - · 2f0dc6de9fdc9fb6a28c300aaa27fe718c245926
 - [ ] Прежние test-ы Continuity, Update и Limits зелёные; ни в одном из случаев «continue» не уходит дважды и Epic не стоит без слова в чате.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <218 test files around the touched modules>` exit 0, 34 mutants red, `node scripts/check-feature-docs.mjs` exit 0 · mac - · 6e3cc19bf1ae74cfa399848047aec965d5d724d7
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <218 test files around the touched modules>` exit 0, 30 mutants of review round 1 red, `node scripts/check-feature-docs.mjs` exit 0 · mac - · b12cc9a5bb4d2089e3663d9c3a9077c76fabb848
+  - evidence: review pass · PR #3489 · - - · 2f0dc6de9fdc9fb6a28c300aaa27fe718c245926
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3489 · - - · 2f0dc6de9fdc9fb6a28c300aaa27fe718c245926
 
 ## Где в коде
 

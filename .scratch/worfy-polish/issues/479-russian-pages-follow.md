@@ -1,7 +1,8 @@
 # 479 — Русские страницы docs/features говорят то же, что английские
 
 Type: task
-Status: claimed 2026-12-26T03:27Z
+Status: done 2026-12-26T04:30Z
+PR: #3493
 Blocked by: None — can start immediately
 Source: `node scripts/feature-docs-lag.mjs`, 2026-12-26 на `ddb310323`: 43 страницы отстали от английских
 
@@ -13,7 +14,9 @@ Source: `node scripts/feature-docs-lag.mjs`, 2026-12-26 на `ddb310323`: 43 с�
 
 - [ ] `node scripts/feature-docs-lag.mjs` называет только `updates.md` и `masking.md`, `node scripts/check-feature-docs.mjs` exit 0.
   - evidence: test-run pass · `node scripts/feature-docs-lag.mjs` names masking.md and updates.md only, `node scripts/check-feature-docs.mjs` exit 0 · mac - · ddb3103234e6521e8cf589f5625d65f192f75f38
+  - evidence: review pass · PR #3491 · - - · 2f0dc6de9fdc9fb6a28c300aaa27fe718c245926
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3491 · - - · 2f0dc6de9fdc9fb6a28c300aaa27fe718c245926
 
 ## Где в коде
 

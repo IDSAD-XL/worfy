@@ -1,7 +1,8 @@
 # 480 — Запуск Schedule после перезапуска идёт дальше таким, каким начался, и четыре мелкие неправды
 
 Type: task
-Status: claimed 2026-12-26T03:24Z
+Status: done 2026-12-26T04:30Z
+PR: #3493
 Branch: worfy-polish/480
 Blocked by: None — can start immediately
 Source: остатки review ticket-ов 465, 477 и 478, перечитаны в коде 2026-12-26 на `ddb310323`
@@ -21,10 +22,13 @@ Source: остатки review ticket-ов 465, 477 и 478, перечитаны 
 - [ ] Test на каждый пункт, красный без исправления; пункт 1 на обоих Vendor-ах и для смены Project.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on the 6 changed test files exit 0; points 1 (Vendor), 2, 3 and 5 were red on the base (19 tests), point 4 by a mutant, the Project half of point 1 was green on the base; 6 mutants red · mac - · 88898b32fc3bd478845a48d0b006fa12745c1368
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on the 6 changed test files exit 0; the three findings of the review were red first (13 tests), 3 more mutants red · mac - · 2d4e23c728a2db2bb1abf94e90413313739922bc
+  - evidence: review pass · PR #3492 · - - · 2f0dc6de9fdc9fb6a28c300aaa27fe718c245926
 - [ ] Прежние test-ы Schedules, Node Sessions, Health и Integrations зелёные; `docs/features/schedules.md` говорит то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` on 77 test files of the touched modules exit 0, `node scripts/check-feature-docs.mjs` exit 0 · mac - · 88898b32fc3bd478845a48d0b006fa12745c1368
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` on 79 test files of the touched modules exit 0, `node scripts/check-feature-docs.mjs` exit 0 · mac - · 2d4e23c728a2db2bb1abf94e90413313739922bc
+  - evidence: review pass · PR #3492 · - - · 2f0dc6de9fdc9fb6a28c300aaa27fe718c245926
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3492 · - - · 2f0dc6de9fdc9fb6a28c300aaa27fe718c245926
 
 ## Где в коде
 
