@@ -769,6 +769,7 @@ export class Session {
       usage: { inputTokens: 0, outputTokens: 0, cacheCreationInputTokens: 0, cacheReadInputTokens: 0 },
       terminalReason: 'interrupted',
       interrupted: true,
+      beforeAgent: true,
     })
     this.setState('starting')
   }

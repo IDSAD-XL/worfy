@@ -18,7 +18,8 @@
 //              branch <epic>/<NN>[-…] (local or of a remote), makes it "in work"
 //   Open PRs   the epic's open PRs (a branch <epic>/…, a ticket's `Branch:` line or `PR:` line): number,
 //              <epic>/<NN> (`?` for a branch of the epic no ticket matches), branch, head, labels, the commit
-//              statuses (`review`, `check/<name>`) and a count of the CI check runs. Not read with
+//              statuses (`review`, `check/<name>`) and a count of the CI check runs, without those of a cancelled run a
+//              newer run of its workflow replaced (withoutReplacedRuns). Not read with
 //              workflow.finish `local-green`; a gh that fails — one line saying so. A project of several
 //              repositories (the profile's _resolved.repos) reads the open PRs of each repository and
 //              names each PR `<repo>#N`: PR numbers repeat across repositories, so a PR is matched to a ticket by
@@ -299,6 +300,45 @@ const waitLines = [
 ]
 const unread = tickets.filter((t) => t.state === "none")
 
+const FAILED = ["FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"]
+const conc = (c) => String(c.conclusion || "").toUpperCase()
+// A time of gh in ms; NaN when there is none: absent, empty, or gh's zero time of the year 1.
+const timeOf = (t) => (typeof t === "string" && !t.startsWith("0001-") ? Date.parse(t) : NaN)
+// Whether a run ended because it was cancelled: a check of it is CANCELLED, and none failed by itself. A job that sums up
+// the others runs after a cancel and fails because of it: the only failure, begun after every other check of the run ended.
+function cancelledOnly(checks) {
+    if (!checks.some((c) => conc(c) === "CANCELLED")) return false
+    const [failed, ...more] = checks.filter((c) => conc(c) !== "CANCELLED" && FAILED.includes(conc(c)))
+    return more.length === 0 && (failed === undefined || checks.every((c) => c === failed || timeOf(c.completedAt) < timeOf(failed.startedAt)))
+}
+// The check runs without those of a cancelled run that a newer run of its workflow replaced: GitHub lists the checks of both
+// on one commit, and the CI is that of the newer one. The whole run goes, only when it failed by the cancel alone and the newer
+// run began no earlier than its cancelled checks ended (a job stopped by its time limit is CANCELLED too, and a run that went
+// beside it did not replace it). A check with no run in its link, no workflow or no start neither replaces nor goes.
+// The worfy app shows the CI of a PR by the same rule, and a test of its repository holds the two copies together.
+function withoutReplacedRuns(checks) {
+    const runs = new Map()
+    for (const c of checks) {
+        const id = /\/actions\/runs\/(\d+)(?:\/|$)/.exec(c.detailsUrl || "")?.[1]
+        const start = timeOf(c.startedAt)
+        if (id === undefined || !c.workflowName || Number.isNaN(start)) continue
+        const r = runs.get(id) || { id: Number(id), workflow: c.workflowName, start, checks: [] }
+        r.start = Math.min(r.start, start)
+        r.checks.push(c)
+        runs.set(id, r)
+    }
+    const all = [...runs.values()]
+    const replaced = all.filter((r) => {
+        if (!cancelledOnly(r.checks)) return false
+        // NaN when one of them has no end, and then no run is late enough.
+        const end = Math.max(...r.checks.filter((c) => conc(c) === "CANCELLED").map((c) => timeOf(c.completedAt)))
+        // GitHub gives whole seconds: of two runs begun in one, the one made later has the larger id.
+        return all.some((o) => o.workflow === r.workflow && o.start >= end && (o.start > r.start || (o.start === r.start && o.id > r.id)))
+    })
+    const gone = new Set(replaced.flatMap((r) => r.checks))
+    return checks.filter((c) => !gone.has(c))
+}
+
 const prLines = mine.map(([p, t]) => {
     const parts = [`${prName(p)} ${epic}/${t.num !== null ? pad2(t.num) : "?"} · branch ${p.headRefName} @ ${short(p.headRefOid)}`]
     const labels = (p.labels || []).map((l) => l && l.name).filter(Boolean)
@@ -306,10 +346,9 @@ const prLines = mine.map(([p, t]) => {
     const roll = Array.isArray(p.statusCheckRollup) ? p.statusCheckRollup.filter(Boolean) : []
     const marks = roll.filter((c) => c.__typename === "StatusContext" || (c.context && !c.name)).map((c) => `${c.context}=${String(c.state || "").toLowerCase()}`)
     parts.push(marks.length ? `marks: ${marks.join(" ")}` : "marks: none")
-    const checks = roll.filter((c) => c.__typename === "CheckRun" || (c.name && !c.context))
+    const checks = withoutReplacedRuns(roll.filter((c) => c.__typename === "CheckRun" || (c.name && !c.context)))
     if (checks.length) {
-        const conc = (c) => String(c.conclusion || "").toUpperCase()
-        const failed = checks.filter((c) => ["FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"].includes(conc(c)))
+        const failed = checks.filter((c) => FAILED.includes(conc(c)))
         const pending = checks.filter((c) => String(c.status || "").toUpperCase() !== "COMPLETED")
         let ci = `CI: ${checks.length - failed.length - pending.length} done, ${pending.length} pending, ${failed.length} failed`
         if (failed.length) ci += ` (${cut(failed.map((c) => c.name).join(", "), 80)})`

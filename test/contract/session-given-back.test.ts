@@ -24,6 +24,8 @@ import { codexSessions } from '../../src/main/vendors/codex/session'
 import { SCHEDULED_RUN_VARIABLE, UNATTENDED_VARIABLE } from '../../src/main/vendors/session'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import { DEFAULT_SETTINGS } from '../../src/shared/agent/settings'
+import { sessionsOf } from '../../src/main/ipc/update'
+import { idle as nothingWorks } from '../../src/main/update/idle'
 import { removeTestTree } from '../remove'
 import { scriptNode } from '../script-node'
 import { ms } from '../time-scale'
@@ -184,7 +186,7 @@ function runOf(vendor: Vendor, scripts: readonly string[] = SCRIPTS[vendor], hel
   const results = (): number => events.filter((event) => event.type === 'result').length
   /** How many background tasks lived, at each change. */
   const taskLists = (): number[] => events.flatMap((event) => (event.type === 'background_tasks' ? [event.tasks.length] : []))
-  return { session, processes, texts, notices, results, taskLists, releases, requests, up: () => up() }
+  return { registry, session, processes, texts, notices, results, taskLists, releases, requests, up: () => up() }
 }
 
 const idle = (session: Session) => vi.waitFor(() => expect(session.state).toBe('idle'), UNTIL)
@@ -407,6 +409,20 @@ describe('a run a person took over while its background tasks live', () => {
       expect(run.session.queued()).toMatchObject({ items: [{ text: 'Old.' }], paused: true })
       return run
     }
+
+    it('"Restart when idle" waits for the message that waits for the report, and not for the held one (worfy-polish ticket 477)', async () => {
+      const { registry, session, texts, releases } = await withHeld()
+      const quiet = (): boolean => nothingWorks({ sessions: () => sessionsOf(registry), autopilot: () => [] })
+      expect(texted(session)).toEqual(['Old.'])
+      expect(quiet()).toBe(true)
+      expect(session.send('Push it.')).toBe('queued')
+      expect(session.state).toBe('idle')
+      expect(quiet()).toBe(false)
+      releases.release('report')
+      await vi.waitFor(() => expect(texts()).toEqual([['Audit.'], ['Push it.']]), UNTIL)
+      await vi.waitFor(() => expect(quiet()).toBe(true), UNTIL)
+      expect(texted(session)).toEqual(['Old.'])
+    })
 
     it('held by an Interrupt: after the report the messages go in their order, and the held one only with "Send queued"', async () => {
       const { session, texts, notices, releases } = await withHeld()

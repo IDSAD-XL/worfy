@@ -1500,3 +1500,97 @@ describe('«On in» and «Accounts»', () => {
     expect((within(row(A.id)).getByLabelText(`Claude Code, all accounts: ${A.label}`) as HTMLButtonElement).disabled).toBe(true)
   })
 })
+
+// A person never reads the name of a channel of worfy (worfy-polish ticket 477): every refusal here is main's own words, as
+// invoke() gives it ("<channel> failed: <reason>"), and a Machine out of reach is named.
+describe('what main refused', () => {
+  const REASON = 'the settings cannot be written'
+  const refuse = (channel: string): void => void (main.answers[channel] = { ok: false, error: `${channel} failed: ${REASON}` })
+  const values = (allowed: string[]): Answer => ({
+    ok: true,
+    value: { available: true, name: 'demo', values: { 'mcp.allowed': allowed }, fixed: {}, fixedFingerprint: 'f1', interrupted: false, severalRepos: false, fingerprint: 'f2' },
+  })
+  const menu = async (item: string): Promise<void> => {
+    fireEvent.click(within(row(A.id)).getByTestId('integration-more'))
+    fireEvent.click(await screen.findByRole('menuitem', { name: item }))
+    await flush()
+  }
+  const alerts = (): (string | null)[] => screen.queryAllByRole('alert').map((each) => each.textContent)
+
+  beforeEach(() => {
+    project([{ integration: A, project: entry(A.id), status: { state: 'signed-in' } }])
+    main.rows = [{ name: 'linear', status: 'connected', tools: 3, error: null, source: 'user', sourceWord: null, actions: [] }]
+    main.answers['profileEdit.read'] = values([])
+  })
+
+  it.each(['integrations.list', 'integrations.status'])('%s: the list says why it could not be read', async (channel) => {
+    refuse(channel)
+    await open()
+    expect(screen.getByTestId('integrations-failure').textContent).toBe(`Integrations could not be read: ${REASON}`)
+  })
+
+  const ACTIONS: [string, () => Promise<void> | void][] = [
+    ['integrations.setEnabled', () => void fireEvent.click(screen.getByLabelText(`Enabled in this Project: ${A.label}`))],
+    ['integrations.setAutopilot', () => void fireEvent.click(screen.getByLabelText(`Available to Autopilot: ${A.label}`))],
+    [
+      'integrations.setTools',
+      async () => {
+        fireEvent.click(within(row(A.id)).getByTestId('integration-filter'))
+        fireEvent.click(await screen.findByRole('menuitemradio', { name: /Read only/u }))
+      },
+    ],
+    [
+      'integrations.setOnIn',
+      () => {
+        fireEvent.click(within(row(A.id)).getByLabelText(`On in: ${A.label}`))
+        fireEvent.click(screen.getByRole('option', { name: 'All Projects' }))
+      },
+    ],
+    ['integrations.setAccounts', () => void fireEvent.click(within(row(A.id)).getByLabelText(`Claude Code, all accounts: ${A.label}`))],
+    ['integrations.signOut', () => menu('Sign out')],
+    ['integrations.remove', () => menu('Remove from Machine…')],
+    [
+      'integrations.rename',
+      async () => {
+        await menu('Rename')
+        const dialog = screen.getByTestId('integration-rename-dialog')
+        fireEvent.change(within(dialog).getByLabelText('Label'), { target: { value: 'Tracker — client B' } })
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Rename' }))
+      },
+    ],
+    ['profileEdit.write', () => void fireEvent.click(within(screen.getByTestId('claude-server')).getByRole('button', { name: 'Allow' }))],
+  ]
+  it.each(ACTIONS)('%s: the reason alone', async (channel, act) => {
+    refuse(channel)
+    // The accounts of the Machine, for the line «Accounts».
+    const list = main.answers['integrations.list'] as { ok: true; value: object }
+    main.answers['integrations.list'] = { ok: true, value: { ...list.value, accounts: [{ vendor: 'claude', id: 'work', label: 'Work' }, { vendor: 'claude', id: 'personal', label: 'Personal' }] } }
+    await open({ path: true })
+    expect(alerts()).toEqual([])
+    await act()
+    await flush()
+    expect(asked(channel)).toHaveLength(1)
+    expect(alerts()).toEqual([REASON])
+  })
+
+  it('profileEdit.read: the reason alone, at the first read and before a change', async () => {
+    refuse('profileEdit.read')
+    await open({ path: true })
+    expect(alerts()).toEqual([REASON])
+    cleanup()
+    main.answers['profileEdit.read'] = values([])
+    await open({ path: true })
+    refuse('profileEdit.read')
+    fireEvent.click(within(screen.getByTestId('claude-server')).getByRole('button', { name: 'Allow' }))
+    await flush()
+    expect(alerts()).toEqual([REASON])
+  })
+
+  it('a Machine out of reach is named, as the sign-in names it', async () => {
+    main.answers['integrations.setEnabled'] = { ok: false, error: 'integrations.setEnabled: Beta is unreachable' }
+    await open({ machine: 'mac-b' })
+    fireEvent.click(screen.getByLabelText(`Enabled in this Project: ${A.label}`))
+    await flush()
+    expect(alerts()).toEqual(['The connection to Beta was lost.'])
+  })
+})

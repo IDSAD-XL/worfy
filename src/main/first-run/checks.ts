@@ -75,7 +75,7 @@ import { DEPENDENCY_MARKETPLACE_SOURCE, unorderedWhy } from '../harness/install'
 import { harnessHomes, locateHarness } from '../harness/locate'
 import type { HarnessScriptEnvSource } from '../harness/script-env'
 import { claudeSignedIn } from '../vendors/claude/account'
-import { accountUnset, environmentExit, harnessScriptRunner, HarnessScriptStartError, HARNESS_SCRIPT_TIMEOUT_MS, NODE_NOT_FOUND, scriptFailureDetail } from '../workflow/profile'
+import { accountUnreadReason, accountUnset, environmentExit, harnessScriptRunner, HarnessScriptStartError, HARNESS_SCRIPT_TIMEOUT_MS, NODE_NOT_FOUND, scriptFailureDetail } from '../workflow/profile'
 import { hasLegacyHarness, type PlanOptions } from '../harness/migrate/plan'
 import { MIN_NODE_MAJOR, missingFolders, modelPlan, profileDocsLanguages, QMD_NODE_NEED, QMD_VERSION, qmdState, type QmdHomes } from '../harness/qmd'
 import { programStart } from '../program'
@@ -685,9 +685,12 @@ const whoOf = (source: TokenSource): string => (source.kind === 'account' ? sour
 async function githubAccess(project: GithubProject, deps: GithubAccessDeps, platform: NodeJS.Platform): Promise<{ found: Row; environmentTokenOnly: boolean }> {
   const result = (found: Row, environmentTokenOnly = false): { found: Row; environmentTokenOnly: boolean } => ({ found, environmentTokenOnly })
   const profile = await deps.account(project.root)
+  // It may name an account, so nothing goes to GitHub as another one (accountForGh), and gh is not asked here either.
+  const failedRead = accountUnreadReason(profile)
+  if (failedRead !== null) return result(row('fail', failedRead, "Repair the Project's Profile, then check again: until then worfy reads nothing from GitHub for this Project"))
   const login = profile.account
   const variable = environmentToken(await deps.ghEnv(), platform)
-  // A Profile that does not read: gh goes as without an account, and nothing can be written to it.
+  // A value that is no login: gh goes as without an account, and nothing can be written to it.
   const unread = login === null && profile.reason !== null && !accountUnset(profile.reason) ? `the Profile could not be read (${redactSecrets(profile.reason)})` : null
   let extra: GhEnv = {}
   if (login !== null) {

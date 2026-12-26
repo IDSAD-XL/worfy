@@ -798,7 +798,8 @@ them asks anything or holds the action back.
   went to the 1-hour cache): `Not cached any more: the next message re-reads ≈210K tokens (≈1.6% of the week)`. After a
   model switch, until the next response: `New model, nothing cached yet: …`. The Orchestrator's line has the button
   "New Orchestrator Session · starts with ≈30K": the first response of the Orchestrator's latest Session, else of the
-  Project's latest Session. No line while a turn runs.
+  Project's latest Session. No line while a turn runs. An Interrupt before the agent has started is no response: the line
+  comes back as it was.
 - On the Auto-continue countdown, when the cache is gone by the time the continuation goes:
   `the continuation re-reads ≈210K tokens (≈1.6% of the week)`.
 

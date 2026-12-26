@@ -331,14 +331,16 @@ export function sessionsOf(registry: SessionRegistryView): IdleSession[] {
   return registry.list().map((info) => {
     let backgroundTasks = 0
     let openRequests = 0
+    let messageGoes = false
     try {
       const session = registry.get(info.sessionId)
       backgroundTasks = session.backgroundTasks().length
       openRequests = session.openRequests().length
+      messageGoes = session.queuedMarks().some((message) => !message.held)
     } catch {
       // Closed since the list was taken.
     }
-    return { state: info.state, backgroundTasks, openRequests }
+    return { state: info.state, backgroundTasks, openRequests, messageGoes }
   })
 }
 

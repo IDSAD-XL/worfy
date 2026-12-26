@@ -927,6 +927,7 @@ const SAMPLES: { [T in AgentEvent['type']]: Extract<AgentEvent, { type: T }> } =
     usage: { inputTokens: 1, outputTokens: 1, cacheCreationInputTokens: 1, cacheReadInputTokens: 1 },
     terminalReason: OWN.words,
     interrupted: false,
+    beforeAgent: true,
   },
   state: { type: 'state', at: 1, state: 'busy', error: OWN.words },
   unknown: { type: 'unknown', at: 1, sdkType: 'rate_limit_event' },
