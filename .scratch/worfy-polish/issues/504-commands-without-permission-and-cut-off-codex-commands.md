@@ -18,8 +18,10 @@ Source: чтение кода на `92edfe298`, 2026-12-26; test-ы `scans/asks5
 
 - [x] Test на каждый подтверждённый пункт, красный без исправления; для пункта 3 и test на падение сразу после «да».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 <12 changed test files>` exit 0 · mac - · 14a71ec9241dd8c94473d8b0397fb847f7826bd9
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 <6 test files changed after the review>` exit 0 · mac - · d9c657b905ffc6ce30823f15eea109b8b8c00126
 - [x] Прежние test-ы тронутых модулей зелёные; страницы `docs/features/` говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <112 test files of the touched modules>` exit 0 · mac - · 14a71ec9241dd8c94473d8b0397fb847f7826bd9
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs <212 test files of the touched modules>` exit 0 · mac - · d9c657b905ffc6ce30823f15eea109b8b8c00126
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
