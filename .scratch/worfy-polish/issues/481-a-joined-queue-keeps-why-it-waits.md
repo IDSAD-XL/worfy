@@ -18,7 +18,9 @@ Source: остатки review ticket-ов 474, 478 и 480, перечитаны 
 ## Готово, когда
 
 - [ ] Test на каждый пункт, красный без исправления (пункт 3 — красный на названном mutant-е).
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on the 6 changed test files exit 0; 15 of the new tests were red on the base (points 1, 2, 4), point 3 red on the named mutant; 15 mutants red · mac - · f3601d9d52ccca799d48c8e407d73f195efd62a7
 - [ ] Прежние test-ы очередей, перезапуска и Orchestrator-а зелёные; `docs/features/updates.md` и `docs/features/sessions.md` говорят то же, что код.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` on 165 test files of the touched modules and their callers exit 0, `node scripts/check-feature-docs.mjs` exit 0 · mac - · f3601d9d52ccca799d48c8e407d73f195efd62a7
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
