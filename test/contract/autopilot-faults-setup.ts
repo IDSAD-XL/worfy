@@ -341,6 +341,7 @@ const runner: EpicStatusRunner = (cwd) => {
         const match = /^(\d+)-(.*)\.md$/.exec(name)!
         const reason = field('Blocked reason')
         const waits = field('Waits')
+        const statusAt = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z/u.exec(status ?? '')?.[0]
         return {
           epic,
           num: Number(match[1]),
@@ -353,6 +354,7 @@ const runner: EpicStatusRunner = (cwd) => {
           blockedParsed: true,
           ...(reason === null ? {} : { blockedReason: reason }),
           ...(waits === null ? {} : { waits }),
+          ...(statusAt === undefined ? {} : { statusAt }),
         }
       })
   })

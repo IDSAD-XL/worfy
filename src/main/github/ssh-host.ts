@@ -49,8 +49,11 @@ function sshNameOf(url: string): string | null {
   return /^(?:[^@/\s]+@)?([^:/\s]+):/u.exec(trimmed)?.[1] ?? null
 }
 
-/** `ssh.github.com` is github.com on port 443, for a network that lets no ssh out on port 22. */
-const serverOf = (host: string): string => (host.toLowerCase() === 'ssh.github.com' ? 'github.com' : host.toLowerCase())
+/** A host as links and comparisons name it. `ssh.github.com` is github.com on port 443, for a network that lets no ssh out on port 22; a dot at the end is the same name written in full. */
+const serverOf = (host: string): string => {
+  const name = host.toLowerCase().replace(/\.$/u, '')
+  return name === 'ssh.github.com' ? 'github.com' : name
+}
 
 /**
  * parseRemote with the ssh name of a GitHub host resolved: the remote on that host when `isGithub` knows it, else the
@@ -67,8 +70,11 @@ export async function remoteOnGithub(url: string, isGithub: (host: string) => bo
   return isGithub(host) ? { ...remote, host } : remote
 }
 
-/** A server's own name: a domain whose last part has no dash, or an IP address. `github.com-work` and `work` are none. */
-const SERVER_NAME = /^(?:(?:[a-z0-9_-]+\.)+(?:[a-z]+|\d+|xn--[a-z0-9-]+)|\[[0-9a-f:.]+\])$/iu
+/**
+ * A server's own name: a domain whose last part has letters and digits alone (`git.dc1` of an inner network) or is one of
+ * another alphabet (`xn--…`), or an IP address. `github.com-work` and `work` are none.
+ */
+const SERVER_NAME = /^(?:(?:[a-z0-9_-]+\.)+(?:[a-z0-9]+|xn--[a-z0-9-]+)|\[[0-9a-f:.]+\])$/iu
 
 /**
  * The page of the repository of a remote URL (repoPageUrl) on the server its ssh name stands for (worfy-polish 498). A
@@ -82,12 +88,12 @@ export async function remotePageUrl(url: string, sshHost: SshHost = appSshHost):
   const name = own === null ? null : sshNameOf(url)
   if (own === null || name === null) return own
   const page = new URL(own)
-  const named = page.hostname
-  if (serverOf(named) !== 'github.com') {
+  const named = serverOf(page.hostname)
+  page.hostname = named
+  if (named !== 'github.com') {
     const host = serverOf(await sshHost(name))
     if (host === 'github.com' || !SERVER_NAME.test(named)) page.hostname = host
     if (page.hostname === named && named.includes('.') && !SERVER_NAME.test(named)) return null
   }
-  page.hostname = serverOf(page.hostname)
   return page.href
 }

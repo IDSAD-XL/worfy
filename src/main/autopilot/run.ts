@@ -65,7 +65,7 @@
 //   takes those Tickets, if still in work, into its first Wave (`resumable`); after a graceful Stop
 //   it takes none, unless the Run went on after a restart and had sent no Wave since: then, whatever ended it, the
 //   Tickets of its cut-off Wave (cutOffWave, worfy-polish ticket 323), or a claimed Ticket was to be continued and the
-//   continuation had not gone (worfy-polish tickets 444, 484, 493). The start reads them from the journals of the Project's runs (deps.pastRuns,
+//   continuation had not gone (worfy-polish tickets 444, 484, 493) or still waited in the Session's queue (503). The start reads them from the journals of the Project's runs (deps.pastRuns,
 //   src/shared/autopilot/checkpoint.ts, worfy-continuity ticket 02), so a restart of the app keeps
 //   them; a run cut off by the restart leaves none until it is continued or discarded, and one cut off before its first
 //   Wave still takes, once continued, those it was given (worfy-polish ticket 333). A Session in
@@ -642,6 +642,13 @@ export const END_READ_MS = 1000
 export const LINK_WAIT_MS = 5000
 
 /** A task as the journal writes it. */
+/** The words of a run that finds no Wave to send while it holds Tickets for a live background task (Run.held). */
+function heldText(nums: readonly number[], tasks: readonly BackgroundTask[]): string {
+  const names = tasks.flatMap((task) => task.description ?? task.taskType ?? []).map((name) => `"${name.length > 80 ? `${name.slice(0, 79)}…` : name}"`)
+  const which = `${nums.length === 1 ? 'Ticket' : 'Tickets'} ${nums.map(ticketNumber).join(', ')} ${nums.length === 1 ? 'is' : 'are'} held`
+  return `${which}: a background task of the Orchestrator's Session still runs and may work on ${nums.length === 1 ? 'it' : 'them'}${names.length === 0 ? '' : ` (${names.join(', ')})`}`
+}
+
 const journalTasks = (tasks: readonly BackgroundTask[]) => tasks.map((task) => ({ id: task.taskId, type: task.taskType, description: task.description }))
 
 /** The `orchestrator-busy` line of what keeps the Orchestrator busy (worfy-autopilot-queue ticket 07). */
@@ -908,8 +915,33 @@ function statusChanges(run: Run, tickets: WorkflowModel['tickets']): JournalEven
     const before = run.statuses.get(ticket.num)
     run.statuses.set(ticket.num, key)
     if (before !== key && state !== null) lines.push({ kind: 'ticket-status', ticket: ticketNumber(ticket.num), state, ...fields })
+    // Somebody took it up, or closed it: it is not held any more.
+    if (before !== key) unhold(run, ticket.num)
   }
   return lines
+}
+
+/** Ticket `num` is not held any more (Run.held): a Wave took it, or its status changed. */
+function unhold(run: Run, num: number): void {
+  if (run.held.delete(num)) setIncluded(run, (run.cycle.included ?? []).filter((each) => each !== num))
+}
+
+/** The Tickets the next Wave of the cycle takes along (CycleState.included). */
+function setIncluded(run: Run, nums: number[]): void {
+  const cycle = { ...run.cycle }
+  if (nums.length === 0) delete cycle.included
+  else cycle.included = nums
+  run.cycle = cycle
+}
+
+/** Those of `nums` claimed at the last read of the statuses, each with its status then. */
+function claimedOf(run: Run, nums: readonly number[]): Map<number, string> {
+  const claimed = new Map<number, string>()
+  for (const num of nums) {
+    const status = run.statuses.get(num)
+    if (status !== undefined && (JSON.parse(status) as [TicketStatusState | null])[0] === 'claimed') claimed.set(num, status)
+  }
+  return claimed
 }
 
 /**
@@ -940,16 +972,22 @@ function waitingContinuation(run: Run): readonly number[] {
   return asked?.kind === 'continue' && asked.continuation.cause === 'wave-unfinished' ? (run.continuation?.tickets ?? []) : []
 }
 
+/** The claimed Tickets of a Wave still in the Session's queue (Run.queued); one whose status changed since, a new claim say, is somebody's. */
+const queuedClaimed = (run: Run): readonly number[] => [...run.queued].flatMap(([num, status]) => (run.statuses.get(num) === status ? [num] : []))
+
 /**
  * The Tickets nobody works on that a Run which ends with `reason` leaves, so that the next Run takes them, also after a
  * graceful Stop: those of the cut-off Wave of a continued Run that has sent no Wave since the restart (worfy-polish
- * ticket 323), and those whose continuation has not gone (waitingContinuation). Its run-stopped names them, and
+ * ticket 323), those whose continuation has not gone (waitingContinuation), and after a Stop those of a Wave still in the
+ * Session's queue (queuedClaimed, worfy-polish ticket 503). Its run-stopped names them, and
  * checkpoint.ts gives them back by the same rule (leavesCutOffWave). None for a Run cut off before its first Wave: what
  * it was given stays resumable as in a run no restart overtook (resumableOf, ticket 333).
  */
 function cutOffWave(run: Run, reason: AutopilotStopReason | null): readonly number[] {
   if (reason === null || !leavesCutOffWave(reason)) return []
-  return run.firstWave > 0 && run.cycle.wave === run.firstWave ? run.given : waitingContinuation(run)
+  if (run.firstWave > 0 && run.cycle.wave === run.firstWave) return run.given
+  const waiting = waitingContinuation(run)
+  return waiting.length === 0 && reason === 'user-stop' ? queuedClaimed(run) : waiting
 }
 
 /** `tickets` of the run's `run-stopped`: those its stop names, else those of the cut-off Wave (cutOffWave); absent without any. */
@@ -962,7 +1000,7 @@ function stoppedTickets(run: Run, reason: AutopilotStopReason, named: readonly n
 /**
  * What a stopped run leaves resumable (AutopilotState.resumable): after a Force stop or a Session in
  * error the Tickets of the Wave it interrupted, in a run over named Tickets those of the last Force stop it did not take,
- * and in a run that sent no Wave the Tickets it was given; in number order.
+ * those still held for a background task (Run.held), and in a run that sent no Wave the Tickets it was given; in number order.
  */
 function resumableOf(run: Run): number[] {
   // A run that sent no Wave took none of the Tickets it was given: they stay resumable, whatever
@@ -971,7 +1009,7 @@ function resumableOf(run: Run): number[] {
   const given = run.cycle.wave === 0 ? run.given : cutOffWave(run, run.cycle.reason)
   // A Ticket given back by Checked, include that no Wave carried is resumable; a marked one never (worfy-continuity ticket 07).
   const marked = new Set(run.marks.filter((mark) => mark.epic === run.epic).map((mark) => mark.ticket))
-  return [...new Set([...given, ...run.interrupted, ...run.carried, ...(run.cycle.included ?? []), ...run.givenBack])].filter((num) => !marked.has(num)).sort((a, b) => a - b)
+  return [...new Set([...given, ...run.interrupted, ...run.carried, ...(run.cycle.included ?? []), ...run.held, ...run.givenBack])].filter((num) => !marked.has(num)).sort((a, b) => a - b)
 }
 
 /** `actual` of the run's `run-stopped`: what its finished Waves took of the week; none without one. */
@@ -1131,6 +1169,11 @@ class Run {
   wavePrompt: string | null = null
   /** The turn the current Wave's prompt started; null while the Wave waits in the Session's queue. */
   waveTurn: number | null = null
+  /**
+   * While the current Wave waits in the Session's queue: the claimed Tickets it takes along — of a continuation, or left by
+   * the run before — each with its status then (Run.statuses). Nobody works on them before its turn; empty from that on.
+   */
+  queued: ReadonlyMap<number, string> = new Map()
   /** What the current Wave's "Run wave" sent: its text and the skipped Tickets go to `wave-started`. */
   sent: AutopilotWaveResult | null = null
   /** The Limits right before that "Run wave" went: `limits` of its `wave-started`. */
@@ -1147,6 +1190,12 @@ class Run {
   continuation: { tickets: number[]; attempt: number; of: number; cause: ContinuationCause } | null = null
   /** The Tickets the run was given at its start to take along (`resume` before any Wave): resumable again if no Wave goes. */
   given: readonly number[] = []
+  /**
+   * Of those, the claimed ones no Wave takes along while a background task of the Session it took over is alive: the task may
+   * work on one of them (worfy-polish ticket 503). Once none is, the next Wave of this run takes them (weighHeld), else the
+   * next run: each wave-started names them (`held`). One whose status changes is somebody's and leaves (unhold).
+   */
+  held = new Set<number>()
   /** Set at the click on Stop (Autopilot.stop, through requestStop), before its step runs: no new Wave goes from then on. */
   stopRequested = false
   /** Set at the click on Force stop (Autopilot.forceStop), before its step runs: a quit meanwhile ends the run with it (endAsked). */
@@ -2540,7 +2589,7 @@ export class Autopilot {
     }
     this.cutOffs.delete(projectId)
     const included = checkpoint.included.filter((each) => each.epic === checkpoint.epic).map((each) => Number(each.ticket))
-    this.stoppedState(projectId, checkpoint, { reason: 'discarded', resumable: [...[...checkpoint.given, ...checkpoint.carried, ...checkpoint.inWork].map(Number), ...included], marks: [...marksOf(checkpoint), ...added] })
+    this.stoppedState(projectId, checkpoint, { reason: 'discarded', resumable: [...[...checkpoint.given, ...checkpoint.held, ...checkpoint.carried, ...checkpoint.inWork].map(Number), ...included], marks: [...marksOf(checkpoint), ...added] })
     return this.state(projectId)
   }
 
@@ -2717,7 +2766,8 @@ export class Autopilot {
       const cutOffTickets = [...new Set([...inWork.filter((num) => !marked.has(num)), ...included])]
       // Cut off before its first Wave: what the Run before left to it still goes along with that Wave, as at its start (worfy-polish
       // ticket 333). A marked Ticket is not among it (checkpoint.ts, resumableAfter).
-      const resume = [...new Set([...checkpoint.given.map(Number), ...cutOffTickets])]
+      // So does one it held for a background task (worfy-polish ticket 503): the restart ended the task.
+      const resume = [...new Set([...checkpoint.given.map(Number), ...checkpoint.held.map(Number), ...cutOffTickets])]
       const run = new Run(projectId, checkpoint.epic, root, named, startedLine?.by ?? 'button', queue)
       run.index = index
       for (const each of checkpoint.finished) if (each.outcome !== 'removed') run.outcomes.set(each.epic, each.outcome)
@@ -2981,13 +3031,18 @@ export class Autopilot {
   /**
    * The run begins its cycle once it has its Orchestrator: a continued Run's wait cut off by the restart goes on to its
    * until first (worfy-continuity ticket 06) — a wait before the Wave, which a Stop ends at once; any other run, and one
-   * whose wait is over or has no until, gets `start`.
+   * whose wait is over or has no until, gets `start`. A Session taken over with the tasks a stopped run left alive in it:
+   * one of them may work on a Ticket that run left, so none goes along until they have ended (Run.held).
    */
   private async go(run: Run, tickets: WorkflowModel['tickets']): Promise<void> {
     const wait = run.restoredWait
     run.restoredWait = null
     // A Stop or the quit came first: no wait begins.
     if (run.cycle.phase !== 'starting' || run.cycle.suspended === true) return
+    if (this.liveTasks(run).length > 0) {
+      run.held = new Set([...claimedOf(run, run.resume).keys()].filter((num) => !run.carried.includes(num)))
+      run.resume = []
+    }
     const until = wait === null || wait.until === null ? Number.NaN : Date.parse(wait.until)
     if (wait !== null && Number.isFinite(until) && until > this.now()) {
       if (wait.kind === 'limits' && run.limits !== null) return this.limitsRestored(run, run.limits, until, wait)
@@ -3218,7 +3273,10 @@ export class Autopilot {
         run.limits?.turnStarted()
         run.retry?.turnStarted()
         if (run.sending) run.promptsWhileSending.set(run.turns, event.text)
-        else if (run.waveTurn === null && run.wavePrompt !== null && event.text === run.wavePrompt) run.waveTurn = run.turns
+        else if (run.waveTurn === null && run.wavePrompt !== null && event.text === run.wavePrompt) {
+          run.waveTurn = run.turns
+          run.queued = new Map()
+        }
         return
       case 'result': {
         // Which turn ended is known now, in the order of the Session's events; whether it is the
@@ -3352,9 +3410,27 @@ export class Autopilot {
     return []
   }
 
+  /**
+   * The held Tickets (Run.held) as the cycle is to see them now: with no background task of the Session alive the next Wave
+   * takes them along, as a Ticket given back by Checked, include; with one alive no Wave does.
+   */
+  private weighHeld(run: Run): void {
+    if (run.held.size === 0) return
+    const others = (run.cycle.included ?? []).filter((num) => !run.held.has(num))
+    setIncluded(run, this.liveTasks(run).length > 0 ? others : [...others, ...run.held])
+  }
+
+  /** The run found no Wave to send while Tickets are held (Run.held): `message` says which, and for what task. A queue ends there too, for they are claimed (epicOutcome). */
+  private sayHeld(run: Run): void {
+    if (run.held.size === 0) return
+    const text = heldText([...run.held], this.liveTasks(run))
+    run.message = run.message === null ? text : `${run.message}. ${text}`
+  }
+
   /** One cycle step and its effects, in order. */
   private async feed(run: Run, event: CycleEvent): Promise<void> {
     const before = run.cycle.phase
+    this.weighHeld(run)
     const { state, effects } = step(run.cycle, event)
     run.cycle = state
     // No Ticket of the continuation that waited is left to send: the status line does not say `continuing` if the Wave waits again.
@@ -3385,6 +3461,7 @@ export class Autopilot {
           const sent = run.sent
           await this.journalHarness(run)
           const tickets = effect.tickets.map(ticketNumber)
+          for (const num of effect.tickets) unhold(run, num)
           // A Wave without a continuation ends the last one: the status line stops saying `continuing`.
           if (effect.continuation === undefined) run.continuation = null
           // Their worktrees are the policy's roots from now on (worfy-auto-approve ticket 04).
@@ -3400,6 +3477,7 @@ export class Autopilot {
             // The account of the Session the Wave goes to (worfy-accounts ticket 06).
             ...sessionAccountFields(run.session?.account),
             ...(effect.continuation === undefined ? {} : { continuation: effect.continuation }),
+            ...(run.held.size === 0 ? {} : { held: [...run.held].map(ticketNumber) }),
           })
           for (const num of effect.tickets) run.waveTickets.add(num)
           this.pollPrs(run)
@@ -3431,6 +3509,7 @@ export class Autopilot {
             await this.endGateQueue(run, effect)
             break
           }
+          if (effect.reason === 'no-ready-wave' || effect.reason === 'blocked-tickets') this.sayHeld(run)
           const stop = await this.moveOn(run, effect)
           if (stop === true) break
           // The last Epic of the queue waits for the owner: the state says the run's reason, not its cycle's.
@@ -3690,6 +3769,7 @@ export class Autopilot {
       break
     }
     run.promptsWhileSending.clear()
+    run.queued = run.waveTurn === null ? claimedOf(run, resume) : new Map()
     // Stop was clicked while "Run wave" was on its way: the cycle notes it now (phase `sending`), so
     // the Wave goes out stopping, ahead of any step queued behind this one.
     if (run.stopRequested && !run.cycle.stopping) await this.feed(run, { type: 'graceful-stop', tickets: await this.freshTickets(run) })

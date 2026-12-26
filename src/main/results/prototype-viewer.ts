@@ -14,11 +14,11 @@
 //   never reaches the window; main sees it first (`before-input-event`) and tells the window (`results.prototype.escape`);
 // - the page's `prefers-color-scheme` is worfy's theme, and follows a change of it while the viewer is open (drawIn).
 // A window may hold several viewers — one over Results and one over Library — each its own record, named by its token.
-// They go with the page that opened them: a window that loads again (View ▸ Reload) keeps its web contents, but no
-// dialog of its old page, so its viewers are forgotten as when the window is gone (worfy-polish ticket 500).
+// They go with the page that opened them: a window that loads again (View ▸ Reload) or whose page crashed keeps its web
+// contents, but no dialog of the old page, so its viewers are forgotten as when the window is gone (worfy-polish tickets 500, 503).
 // A Linked machine's window opens a prototype of that Machine's Project here too (worfy-results ticket 13): main fetches
 // it with `results.file` into a cache folder of this viewer (linked-prototypes.ts), and the same handler, CSP, walls
-// and theme serve it from there; the copy goes when the viewer closes or its window is gone.
+// and theme serve it from there; the copy goes when the viewer closes, or its window loads again, crashes or is gone.
 // The Materials tab of the Epic overview opens a prototype `.html` of the Epic's materials here too (worfy-epic-overview
 // ticket 08; ADR-0121, Amendment of 2026-12-09), named by its path: main reads it inside the read boundary of the `epic`
 // channels (`material`, src/main/ipc/epic.ts) and serves it at an address that names its viewer, with the files of its
@@ -32,7 +32,7 @@ import { machineLabel } from '../../shared/cards/bridge'
 import type { PictureTheme } from '../../shared/images'
 import { isPrototypeFile } from '../../shared/results/rules'
 import { VIEWER_PARTITION } from '../browser/attach-policy'
-import { onNewDocument, type NavigatingClient } from '../clients'
+import { onNewDocument, onPageGone, type NavigatingClient } from '../clients'
 import { drawIn } from './card-pictures'
 import { cachedMaterialPrototype, dropLinkedPrototype, keepLinkedPrototype, type LinkedMaterialRequest, type LinkedPrototypeRequest } from './linked-prototypes'
 import {
@@ -87,7 +87,7 @@ export interface ViewerHost {
   readonly id: number
   isDestroyed(): boolean
   once(event: 'destroyed', listener: () => void): void
-  /** Its navigations: a new document in it leaves the viewers of the old one (onNewDocument, src/main/clients.ts). */
+  /** Its navigations and the crash of its page: either leaves the viewers of the old one (onNewDocument, onPageGone of src/main/clients.ts). */
   on?: NavigatingClient['on']
   send(channel: string, ...args: unknown[]): void
 }
@@ -273,7 +273,7 @@ export class PrototypeViewers {
     return this.keep({ host, token, src, serves: { kind: 'material', material }, guest: null, cached })
   }
 
-  /** Forgets the viewers of `host` whenever its page leaves it: a new document, the window gone. Answers which page it shows now. */
+  /** Forgets the viewers of `host` whenever its page leaves it: a new document, a crash, the window gone. Answers which page it shows now. */
   private watch(host: ViewerHost): number {
     if (!this.left.has(host)) {
       this.left.set(host, 0)
@@ -283,6 +283,7 @@ export class PrototypeViewers {
       }
       host.once('destroyed', leave)
       onNewDocument(host, leave)
+      onPageGone(host, leave)
     }
     return this.left.get(host) ?? 0
   }
