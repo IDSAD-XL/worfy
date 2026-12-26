@@ -17,9 +17,21 @@ Source: scan окна Linked machine, 2026-12-26, `d6e58642a`, пункт 2 (к�
 ## Готово, когда
 
 - [ ] Test на каждый подтверждённый пункт, красный без исправления; для пунктов 1 и 2 — с двумя Machine, как в `scans/link2/`.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-linked.test.ts test/contract/actions-owner-check.test.ts test/contract/card-api.test.ts test/unit/acceptance-view.test.tsx` exit 0 · mac - · 3848d9e02670ff04f19f89f8c98d84a8ff0a347a
 - [ ] Прежние test-ы Acceptance, Needs you и Card зелёные; `docs/features/acceptance.md` говорит то же, что код.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 42 test files of Acceptance, Needs you, Cards and their callers exit 0, `node scripts/check-feature-docs.mjs` exit 0 · mac - · 3848d9e02670ff04f19f89f8c98d84a8ff0a347a
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
 
 - `src/renderer/acceptance/useAcceptance.ts`, `src/main/acceptance/service.ts`, `src/renderer/canvas/overlays/CardBridge.tsx`
+
+## Итог
+
+Все три пункта подтвердились красными test-ами на прежнем коде.
+
+1. При потерянном ответе строка и панель говорят «May have been sent: check the transcript before sending again», в списке — «May have been sent» вместо «Refused»; слова остаются в поле. Pass и Fail остаются активными, как поле в Needs you: решение могло и не уйти. Если отметка Sent пришла раньше, чем ответ потерялся, решение считается ушедшим. Слова об отказе или потере уходят, когда отметка main по этому пункту приходит или снимается.
+2. `checkDecision` отвечает «The decision on item N of … is already sent (pass): it waits for its line in the Ticket», пока отметка читается Sent. «Send again» после 24 часов и решение по сдвинувшемуся пункту идут, как раньше. Одной проверки мало: первое решение ставит отметку только после отправки, и два нажатия, которые ждут один старт Orchestrator-а, обе проверки проходили. Поэтому в `src/main/actions/launch.ts` (файла не было в «Где в коде») проверка, отправка и отметка идут по одному решению за раз.
+3. Диалог `cardApi.confirm` — системное окно main, страница его не держит: после перезагрузки окна Send отвечал странице, которой нет. Из `CardBridge.tsx` это не исправить, его код уходит вместе со страницей; исправлено в `src/main/ipc/card-api.ts`: диалог закрывается вместе со страницей, как вопрос Autopilot (ticket 421). В настоящем Electron не смотрели, message box в test-е поддельный.
+
+Worfy на той Machine без этого исправления второе решение по-прежнему примет: остаётся только предупреждение в строке.
