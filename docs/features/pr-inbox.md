@@ -246,7 +246,9 @@ lines. Text typed on while a Save runs is kept: the popover stays open on the co
 that comment. A Save ends only its own popover: one opened on another comment meanwhile stays as it is.
 A popover opened before the head moved keeps its lines and saves on that commit. When its comment cannot be
 saved — the draft was discarded, submitted, is being submitted, or is on another commit now — the popover says why and
-keeps the text. A comment on a line the PR's diff does not have (an agent took a wrong line), or on a range across hunks, stands in "Not on a changed line"
+keeps the text. When the comment of an open Edit is deleted or changed elsewhere — in another window, or by an Agent
+review — the popover closes and a toast says "The comment on `file:line` was deleted or changed elsewhere."; with text
+typed and not saved it adds "Your text was not saved." and stays until closed, with the button **Copy your text**. A comment on a line the PR's diff does not have (an agent took a wrong line), or on a range across hunks, stands in "Not on a changed line"
 above the diff — GitHub would refuse it — with **Move to line** (the comment goes on the next line whose **+** is
 clicked, or the lines picked with **c**) and **Delete**.
 
@@ -558,7 +560,8 @@ draft: Start review is inactive there, and Review mode opens read only through *
   answer carries `problem` beside the draft, and Review mode reads the draft as often. A folder that refuses the lock of the draft
   file is tried for a second (`REFUSED_MS`) before the write counts as failed: an antivirus or an indexer may have the folder
   for a moment. At quit that second is one for all the drafts that wait. The reason of a draft file that is not JSON gives its size, never its text. Viewed is `prReview.setViewed`; Agent review, Ask the agent to add comments, Stop and Take over are
-  `prReview.agentReview` and `prReview.stopAgent`; an Agent review's writes come as `prReview.changed`. Which PR Review
+  `prReview.agentReview` and `prReview.stopAgent`; an Agent review's writes come as `prReview.changed`, and so does a comment
+  saved or deleted, to every window but the one that did it. Which PR Review
   mode is open on lives in the renderer's store of the view (`review-store.ts`).
 - Submit review (ADR-0112, the third write of main after ADR-0105's two): the dialog asks `prReview.check` (`local`)
   for the lint of its texts, 400 ms after they stop changing; Submit is `prReview.submit` (`local`). Main reads the
