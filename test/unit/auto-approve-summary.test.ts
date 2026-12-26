@@ -103,8 +103,15 @@ describe('the decisions of a Run in its Journal', () => {
     expect(autoApprovalCounts(read(started, decision('22:01', 'on', 'park-expired')).autoApproval)).toEqual({ on: null, shadow: null })
   })
 
+  it('All (worfy-polish ticket 497): its lines count by themselves, not as Shadow', () => {
+    const facts = read(started, decision('22:01', 'on', 'deny'), decision('22:02', 'all', 'allow', { rule: 'mode-all' }), decision('22:03', 'all', 'allow', { rule: 'mode-all' }))
+    expect(facts.skipped).toBe(0)
+    expect(autoApprovalCounts(facts.autoApproval)).toEqual({ on: { allow: 0, deny: 1, park: 0, 'hard-deny': 0 }, shadow: null, all: { allow: 2 } })
+    expect(facts.autoApproval.filter(isShadowDecision)).toEqual([])
+  })
+
   it('reaches a window as Run history gets it — a Linked machine too — through the schema of the view, which keeps every field', () => {
-    const decisions = read(started, decision('22:01', 'on', 'allow', { agent: 'agent-impl-01' }), decision('22:02', 'shadow', 'would-deny', { command: undefined })).autoApproval
+    const decisions = read(started, decision('22:01', 'on', 'allow', { agent: 'agent-impl-01' }), decision('22:02', 'shadow', 'would-deny', { command: undefined })).autoApproval.flatMap((each) => (each.mode === 'all' ? [] : [{ ...each, mode: each.mode }]))
     const view = {
       projectId: 'repo-1a2b3c4d',
       run: RUN,
@@ -123,11 +130,18 @@ describe('the decisions of a Run in its Journal', () => {
 })
 
 describe('the line in the Orchestrator\'s chat at the end of a Run', () => {
-  const judged = (mode: 'on' | 'shadow', ...outcomes: string[]) => outcomes.map((outcome) => ({ mode, outcome }) as Parameters<typeof autoApprovalChatLine>[0][number])
+  const judged = (mode: 'on' | 'shadow' | 'all', ...outcomes: string[]) => outcomes.map((outcome) => ({ mode, outcome }) as Parameters<typeof autoApprovalChatLine>[0][number])
 
   it('is none without a decision', () => {
     expect(autoApprovalChatLine([])).toBeNull()
     expect(autoApprovalChatLine(judged('on', 'park-answered', 'park-expired'))).toBeNull()
+  })
+
+  it('All: what was allowed, by itself after a switch of the mode', () => {
+    expect(autoApprovalChatLine(judged('all', 'allow', 'allow'))).toBe('Auto-approval All: allowed 2')
+    expect(autoApprovalChatLine([...judged('shadow', 'would-allow'), ...judged('all', 'allow'), ...judged('on', 'deny')])).toBe(
+      'Auto-approval: allowed 0, denied 1, parked 0 · Auto-approval All: allowed 1 · Shadow: would allow 1, would deny 0, would park 0',
+    )
   })
 
   it('On: what was allowed, denied and parked', () => {
