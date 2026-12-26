@@ -90,8 +90,8 @@ export function prReviewHandlers(access: PrReviewDraftsAccess = sharedAccess): H
     defineHandler(prReviewAgentReview, ({ projectId, repo, number, head, fill }) => agentOf(access).start({ projectId, root: access.root(projectId), repo, number, head, fill })),
     defineHandler(prReviewStopAgent, ({ projectId, repo, number }) => agentOf(access).stop({ projectId, root: access.root(projectId), repo, number })),
     defineHandler(prReviewCheck, ({ projectId, repo, number, event, body, comments }) => submitterOf(access).check(access.root(projectId), repo, number, { event, body, comments })),
-    defineHandler(prReviewSubmit, async ({ projectId, repo, number, event, body, comments, commit, head }) => {
-      const answer = await submitterOf(access).submit(access.root(projectId), repo, number, { event, body, comments, commit, head })
+    defineHandler(prReviewSubmit, async ({ projectId, repo, number, event, body, comments, removed, commit, head }) => {
+      const answer = await submitterOf(access).submit(access.root(projectId), repo, number, { event, body, comments, removed, commit, head })
       // GitHub has the review: the PR inbox reads the PR now, not at its next turn, so its approvals chip counts it.
       if (answer.outcome === 'submitted' || answer.outcome === 'already-submitted')
         void access

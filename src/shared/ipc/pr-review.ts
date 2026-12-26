@@ -311,9 +311,11 @@ export type PrReviewSubmitAnswer = z.infer<typeof prReviewSubmitAnswerSchema>
  * Submit review (ticket 11, ADR-0112): one POST of the review on the person's click in the Finish review dialog, with
  * exactly the texts it shows. `commit` — the commit the comments are drawn and numbered on (the draft's `anchoredOn`,
  * else `startedOn`), which the review goes on; `head` — the head of the PR the dialog showed: a head that moved since
- * is refused, with the head now. Local: the draft lives on this machine, and only its account posts.
+ * is refused, with the head now. `removed` — the comments the person removed in the dialog; absent — none. A comment of
+ * the draft that is in neither list was not shown, and the Submit is refused. Local: the draft lives on this machine, and
+ * only its account posts.
  */
-export const prReviewSubmit = invokeChannel('prReview.submit', pullInput.merge(reviewSubmittedTextsSchema).extend({ commit: shaSchema, head: shaSchema }), prReviewSubmitAnswerSchema, 'local')
+export const prReviewSubmit = invokeChannel('prReview.submit', pullInput.merge(reviewSubmittedTextsSchema).extend({ removed: z.array(reviewCommentSchema).optional(), commit: shaSchema, head: shaSchema }), prReviewSubmitAnswerSchema, 'local')
 
 /**
  * Reads the PR on GitHub now, past the inbox's wait after its last read: Review mode met a head its row does not know

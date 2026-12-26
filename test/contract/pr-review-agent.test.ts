@@ -557,6 +557,90 @@ describe('how the turn of an Agent review ended', () => {
   })
 })
 
+// worfy-polish ticket 496: the watch was gone, so the open Review mode did not show it, and Submit dropped it.
+describe('a comment the agent adds after the review is done', () => {
+  const comment = (line: number, body: string): ((draft: ReviewDraft) => void) => (draft) => {
+    draft.payload.comments.push({ path: 'src/upload.ts', line, side: 'RIGHT', body })
+    draft.anchors.push({ text: 'const tries = 3', by: 'agent' })
+  }
+
+  /** A finished Agent review whose Session is idle and lives; `reads` — how often the draft was read since. */
+  async function finished(script: string, options: SetupOptions = {}): Promise<{ s: Setup; sessionId: string; reads: () => number }> {
+    let reads = 0
+    const s = await setup({ script, step: async (what) => void (what === 'read' && reads++), ...options })
+    const { sessionId } = ok(await s.call<Started>('prReview.agentReview', { ...pull, head: HEAD, fill: 'new' }))
+    s.releases.release('end')
+    await vi.waitFor(() => expect(s.agent.watching()).toBe(0), { timeout: ms(10_000) })
+    expect(s.onDisk().agent).toEqual({ sessionId, state: 'done' })
+    return { s, sessionId, reads: () => reads }
+  }
+
+  /** Long enough for several looks. */
+  const someLooks = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 400))
+
+  it('every window is told while the turn the person asked for runs', { timeout: ms(30_000) }, async () => {
+    const { s, sessionId } = await finished('pr-review-agent-turn')
+    const session = s.registry.get(sessionId)
+    session.send('Also comment on line 5.')
+    expect(session.state).toBe('busy')
+    await someLooks()
+    const told = s.changed.length
+    await agentWrites(s.file, comment(5, 'Second.'))
+    await vi.waitFor(() => expect(s.changed.length).toBeGreaterThan(told), { timeout: ms(10_000) })
+    expect(s.changed.at(-1)).toEqual(pull)
+    // It is no Agent review again: nothing says it is written, and the end of that turn marks nothing.
+    expect(s.agent.watching()).toBe(0)
+    expect(s.onDisk().agent).toEqual({ sessionId, state: 'done' })
+  })
+
+  it('also when that turn is over before the next look; the draft is not read while the Session rests', { timeout: ms(30_000) }, async () => {
+    const { s, sessionId, reads } = await finished('pr-review-agent-quick')
+    await someLooks()
+    const rested = reads()
+    const told = s.changed.length
+    await agentWrites(s.file, comment(5, 'Second.'))
+    await someLooks()
+    expect(reads()).toBe(rested)
+    expect(s.changed).toHaveLength(told)
+    s.registry.get(sessionId).send('Also comment on line 5.')
+    await vi.waitFor(() => expect(s.changed).toHaveLength(told + 1), { timeout: ms(10_000) })
+  })
+
+  it('a draft that cannot be read for a moment is read again, and the window is told', { timeout: ms(30_000) }, async () => {
+    const { s, sessionId } = await finished('pr-review-agent-quick')
+    await someLooks()
+    const told = s.changed.length
+    s.failLooks(3)
+    await agentWrites(s.file, comment(5, 'Second.'))
+    s.registry.get(sessionId).send('Also comment on line 5.')
+    await vi.waitFor(() => expect(s.changed).toHaveLength(told + 1), { timeout: ms(10_000) })
+    expect(s.failing()).toBe(0)
+  })
+
+  it('after a restart of worfy: a finished draft read for the view is followed while its Session lives', { timeout: ms(30_000) }, async () => {
+    const { s, sessionId } = await finished('pr-review-agent-turn')
+    await s.agent.closeAll()
+    s.registry.closeAll()
+    const next = await setup({ after: s, script: 'pr-review-agent-turn' })
+    const session = next.registry.start(s.root, sessionId, () => undefined)
+    ok(await next.call('prReview.draft', pull))
+    session.send('Also comment on line 5.')
+    await agentWrites(s.file, comment(5, 'Second.'))
+    await vi.waitFor(() => expect(next.changed).toEqual([pull]), { timeout: ms(10_000) })
+    expect(next.onDisk().agent?.state).toBe('done')
+  })
+
+  it('Take over ends it: the turns after that are the person’s own', { timeout: ms(30_000) }, async () => {
+    const { s, sessionId, reads } = await finished('pr-review-agent-turn')
+    ok(await s.call('prReview.stopAgent', pull))
+    await someLooks()
+    const rested = reads()
+    s.registry.get(sessionId).send('Why is this a bug?')
+    await someLooks()
+    expect(reads()).toBe(rested)
+  })
+})
+
 // worfy-polish ticket 409: the turn ended while a Subagent went on, and the review was shown as finished.
 describe('an Agent review whose Session has a background task', () => {
   /** The Session's turn ended, its background task lives; each look since then has seen both. */

@@ -20,6 +20,10 @@
 //   Session lives: its end starts one more turn, waited for TASKS_GRACE_MS at most (worfy-polish ticket 409). A mark of
 //   the end that failed is tried again at the next look; a draft that cannot be read then is given END_LOOKS looks
 //   (worfy-polish ticket 378).
+// - After `done` a person may ask the Session for one more comment, which bin/pr-review-draft still writes (worfy-polish
+//   ticket 496). So a finished review is followed on while its Session lives (followLate, lookLate): the draft is read only
+//   while the Session works, a change is sent as `prReview.changed`, and no mark is written. A finished review of an
+//   earlier run of worfy is followed from the first read of the view. Submit refuses a comment no window showed by itself.
 // - Stop and Take over (`prReview.stopAgent`): the work of the Session is stopped (Session.stopWork) — its turn
 //   interrupted, its background tasks ended, its queue held — and the draft is marked `stopped`, keeping what the agent
 //   wrote. The person may go on in that Session; bin/pr-review-draft refuses a stopped review.
@@ -95,7 +99,7 @@ interface Watch {
   sessionId: string
   /** The scheduled run that writes the draft: its Session tells nothing of this draft. Null for an Agent review. */
   run: string | null
-  /** How many turns of the Session had ended when the watch began: one more is a turn of this review, however short. */
+  /** How many turns of the Session had ended when the watch began, or at the last look once `late`: one more is a turn since, however short. */
   ended: number
   /** The Session was seen in a turn, or one of its turns ended: idle, its work is over. */
   turned: boolean
@@ -106,6 +110,11 @@ interface Watch {
   unread: number
   /** The mark of the end failed, and the log says so. */
   told: boolean
+  /**
+   * The review is done, and its Session lives: a person may ask it for one more comment (lookLate). `due` — the Session
+   * worked since the draft was last read, so it is read again. Null while the review is written.
+   */
+  late: { due: boolean } | null
 }
 
 const keyOf = (root: string, repo: string, pr: number): string => `${root}\0${repo.toLowerCase()}#${pr}`
@@ -179,15 +188,18 @@ export class PrReviewAgent {
    * `read`, the draft as it was just read for the view, without a mark `writing` left by an earlier run of worfy: when
    * no Agent review of this run writes it and its Session is in no turn, the draft becomes `stopped`, with what the
    * agent wrote. Two windows reading at once, a start or the agent's `done` meanwhile: the mark is changed only while
-   * the file still names that Session as writing.
+   * the file still names that Session as writing. A finished review whose Session lives is followed from here on
+   * (followLate): an earlier run of worfy finished it.
    */
   async settled(pull: ReviewPull, read: PrReviewDraftAnswer): Promise<PrReviewDraftAnswer> {
     const { projectId, root, repo, number } = pull
     const agent = read.draft?.agent
-    if (agent?.state !== 'writing' || read.draft?.state !== 'draft') return read
+    if (agent === undefined || read.draft?.state !== 'draft') return read
     const { sessionId, run } = agent
     if (run !== undefined && this.runs.has(run)) return read
-    if (this.begun.has(sessionId) || [...this.watches.values()].some((watch) => watch.sessionId === sessionId)) return read
+    if (agent.state === 'done') this.followLate(pull, sessionId, read.draft)
+    if (agent.state !== 'writing') return read
+    if (this.begun.has(sessionId) || [...this.watches.values()].some((watch) => watch.late === null && watch.sessionId === sessionId)) return read
     // The Session of a run that is over may be a person's by now: its turn writes no draft of the run.
     if (run === undefined && this.inTurn(sessionId)) {
       await this.follow(pull, sessionId, { turned: true })
@@ -345,9 +357,9 @@ export class PrReviewAgent {
     return answer
   }
 
-  /** How many drafts are watched now. */
+  /** How many drafts are being written now; a finished one that is still followed is none. */
   watching(): number {
-    return this.watches.size
+    return [...this.watches.values()].filter((watch) => watch.late === null).length
   }
 
   /** Every watch ends: worfy quits. The drafts stay as they are; the next run settles them when it reads them. */
@@ -402,12 +414,25 @@ export class PrReviewAgent {
     const key = keyOf(pull.root, pull.repo, pull.number)
     const ended = this.endedTurns(sessionId)
     await this.end(key)
-    const entry: Watch = { sessionId, run, ended, turned, tasksAt: null, ending: false, unread: 0, told: false, seen: null, timer: null }
+    const entry: Watch = { sessionId, run, ended, turned, tasksAt: null, ending: false, unread: 0, told: false, seen: null, timer: null, late: null }
     this.watches.set(key, entry)
     // Before the Session's first word: what it writes afterwards differs from this first state.
     const first = await this.deps.drafts.draft(pull.root, pull.repo, pull.number)
     if (this.watches.get(key) !== entry) return
     if (first.draft !== null || first.problem === null) entry.seen = JSON.stringify(first.draft)
+    this.poll(key, pull, entry)
+  }
+
+  /** Follows a finished review, `draft` as the view has it, while its Session lives; nothing when it is followed already. */
+  private followLate(pull: ReviewPull, sessionId: string, draft: ReviewDraft): void {
+    const key = keyOf(pull.root, pull.repo, pull.number)
+    if (this.watches.has(key) || !this.live(sessionId)) return
+    const entry: Watch = { sessionId, run: null, ended: this.endedTurns(sessionId), turned: false, tasksAt: null, ending: false, unread: 0, told: false, seen: JSON.stringify(draft), timer: null, late: { due: true } }
+    this.watches.set(key, entry)
+    this.poll(key, pull, entry)
+  }
+
+  private poll(key: string, pull: ReviewPull, entry: Watch): void {
     entry.timer = setInterval(() => void this.look(key, pull, entry), this.deps.pollMs ?? AGENT_POLL_MS)
     entry.timer.unref?.()
   }
@@ -420,7 +445,7 @@ export class PrReviewAgent {
   /** Ends the watch when the review is over: the draft says so, or the Session's work ended or it closed. */
   private async look(key: string, pull: ReviewPull, entry: Watch): Promise<void> {
     try {
-      await this.lookNow(key, pull, entry)
+      await (entry.late === null ? this.lookNow(key, pull, entry) : this.lookLate(key, pull, entry, entry.late))
     } catch (error) {
       this.warn(`[pr-review] the Agent review of ${pull.repo}#${pull.number} was not looked at: ${String(error)}`)
     }
@@ -474,12 +499,14 @@ export class PrReviewAgent {
     const mine = entry.run === null ? draft?.agent?.sessionId === entry.sessionId : draft?.agent?.run === entry.run
     if (!mine || draft?.agent?.state !== 'writing' || draft.state !== 'draft') {
       await this.end(key)
+      if (mine && entry.run === null && draft?.agent?.state === 'done' && draft.state === 'draft') this.followLate(pull, entry.sessionId, draft)
       return
     }
     if (over === null) return
     entry.ending = true
+    let marked: PrReviewDraftAnswer
     try {
-      await this.deps.drafts.setAgent(pull.root, pull.repo, pull.number, { agent: markOf(entry.sessionId, over, failure) })
+      marked = await this.deps.drafts.setAgent(pull.root, pull.repo, pull.number, { agent: markOf(entry.sessionId, over, failure) })
     } catch (error) {
       // Not taken, so nothing writes it later (a write the disk refused is taken, and drafts tries it again): the next look does.
       entry.ending = false
@@ -488,7 +515,35 @@ export class PrReviewAgent {
       return
     }
     await this.end(key)
+    if (over === 'done' && marked.draft !== null) this.followLate(pull, entry.sessionId, marked.draft)
     this.deps.changed({ projectId: pull.projectId, repo: pull.repo, number: pull.number })
+  }
+
+  /**
+   * A look at a finished review: a person may have asked its Session for one more comment, which the script still writes.
+   * The draft is read only while the Session works and once after that; a change goes to every window, no mark is written.
+   * Over once the Session closed, or the draft is not that finished review any more (stopped, submitted, discarded).
+   */
+  private async lookLate(key: string, pull: ReviewPull, entry: Watch, late: { due: boolean }): Promise<void> {
+    if (this.watches.get(key) !== entry) return
+    if (!this.live(entry.sessionId)) return this.end(key)
+    const session = this.session(entry.sessionId)
+    const works = IN_TURN.has(session.state) || session.backgroundTasks().length > 0
+    const { count } = session.turnsEnded
+    if (!works && count === entry.ended && !late.due) return
+    entry.ended = count
+    late.due = true
+    const { draft, problem } = await this.deps.drafts.draft(pull.root, pull.repo, pull.number)
+    if (this.watches.get(key) !== entry) return
+    const unread = draft === null && problem !== null
+    // Read again at the next look, END_LOOKS times at most; then the view reads it and shows why it cannot be read.
+    if (unread && ++entry.unread < END_LOOKS) return
+    entry.unread = 0
+    late.due = works
+    const seen = JSON.stringify(draft)
+    if (seen !== entry.seen) this.deps.changed({ projectId: pull.projectId, repo: pull.repo, number: pull.number })
+    entry.seen = seen
+    if (draft?.agent?.sessionId !== entry.sessionId || draft.agent.state !== 'done' || draft.state !== 'draft') await this.end(key)
   }
 
   /** Ends the watch of `key`; with `run`, only that run's. */

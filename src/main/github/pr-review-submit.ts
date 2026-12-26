@@ -6,7 +6,8 @@
 // 1. The draft as the file has it (pr-review-draft.ts). Nothing while the Session of an Agent review writes it, nor
 //    for a review submitted already. The texts shown must be the file's: the verdict and the summary the person chose
 //    (the summary may be new — it goes into the file with the mark), and each comment shown one of the file's, as it
-//    is; a comment the person removed in the dialog, or one the dialog did not show, is not posted. A draft whose
+//    is. A comment the person removed in the dialog (`removed`) is not posted; one of the file the dialog did not show, as
+//    the agent asked for one more wrote it since, refuses the Submit, which would drop it (worfy-polish ticket 496). A draft whose
 //    Submit GitHub did not confirm (submitPending: the mark `submitting` left by a crash, or the words of UNCONFIRMED)
 //    takes exactly the texts that went and no others. The commit the dialog says the comments go on must be the
 //    draft's (`anchoredOn`, else `startedOn`): the lines of each comment are numbered on it, so the review goes on it —
@@ -87,6 +88,13 @@ export interface SubmittedTexts {
   comments: readonly ReviewComment[]
 }
 
+/** What Submit gets from the dialog: the texts, and the comments it showed that the person removed there; absent — none. */
+type SubmitInput = SubmittedTexts & { removed?: readonly ReviewComment[] | undefined; commit: string; head: string }
+
+/** The refusal of a Submit whose dialog did not show `comments` of the draft: the Submit would take them out of it unread. */
+export const unseenReason = (comments: readonly ReviewComment[]): string =>
+  `Not submitted: the draft has ${comments.length === 1 ? 'a comment' : `${comments.length} comments`} this dialog did not show — ${comments.map(whereOf).join('; ')}. Close the dialog and press Finish review again to see ${comments.length === 1 ? 'it' : 'them'}`
+
 export interface PrReviewSubmitterOptions {
   /** gh, as the PR inbox runs it; WORFY_GH points it at a stand-in in tests. */
   run: GhRunner
@@ -127,7 +135,7 @@ export class PrReviewSubmitter {
   }
 
   /** Submit, on the person's click: see the head of the file. One at a time per PR. */
-  submit(root: string, repo: string, pr: number, input: SubmittedTexts & { commit: string; head: string }): Promise<PrReviewSubmitAnswer> {
+  submit(root: string, repo: string, pr: number, input: SubmitInput): Promise<PrReviewSubmitAnswer> {
     const key = `${root}\n${repo.toLowerCase()}#${pr}`
     const before = this.queues.get(key) ?? Promise.resolve()
     const next = before.then(
@@ -142,7 +150,7 @@ export class PrReviewSubmitter {
     return next
   }
 
-  private async submitNow(root: string, repo: string, pr: number, input: SubmittedTexts & { commit: string; head: string }): Promise<PrReviewSubmitAnswer> {
+  private async submitNow(root: string, repo: string, pr: number, input: SubmitInput): Promise<PrReviewSubmitAnswer> {
     const answer = async (outcome: PrReviewSubmitAnswer['outcome'], reason: string | null, extra: { reviewUrl?: string | null; head?: string | null } = {}): Promise<PrReviewSubmitAnswer> => ({
       outcome,
       reason,
@@ -213,7 +221,7 @@ export class PrReviewSubmitter {
         pr,
         (current) => {
           before = current
-          return markSubmitting(current, texts, commit, new Date().toISOString())
+          return markSubmitting(current, texts, input.removed, commit, new Date().toISOString())
         },
         { orDrop: true },
       )
@@ -384,9 +392,9 @@ export class PrReviewSubmitter {
 
 /**
  * The texts that go, checked against the draft: a draft submitted or written by the agent now, a commit or a text the
- * file does not hold, a verdict GitHub refuses without a text — refused.
+ * file does not hold, a comment of the file the dialog did not show, a verdict GitHub refuses without a text — refused.
  */
-function textsOf(draft: ReviewDraft, input: SubmittedTexts & { commit: string }): SubmittedTexts {
+function textsOf(draft: ReviewDraft, input: SubmitInput): SubmittedTexts {
   if (draft.state === 'submitted') throw new Refusal(`Submitted already${draft.reviewUrl === undefined ? '' : `: ${draft.reviewUrl}`}`)
   if (draft.agent?.state === 'writing') throw new Refusal(AGENT_WRITING)
   const commit = draftCommitOf(draft)
@@ -406,11 +414,26 @@ function textsOf(draft: ReviewDraft, input: SubmittedTexts & { commit: string })
     if (at === -1) throw new Refusal(`Not submitted: the draft changed meanwhile — ${whereOf(comment)} is not in it as shown. Look at it again`)
     taken.add(at)
   }
+  refuseUnseen(draft, input.comments, input.removed)
   return texts
 }
 
+/**
+ * Refuses when the draft has a comment that is neither among those that go nor among those the person removed in the
+ * dialog: an agent asked for one more comment, or another window, wrote it since (worfy-polish ticket 496).
+ */
+function refuseUnseen(draft: ReviewDraft, comments: readonly ReviewComment[], removed: readonly ReviewComment[] = []): void {
+  const shown = [...comments, ...removed]
+  const unseen = draft.payload.comments.filter((comment) => {
+    const at = shown.findIndex((each) => sameComment(each, comment))
+    if (at !== -1) shown.splice(at, 1)
+    return at === -1
+  })
+  if (unseen.length > 0) throw new Refusal(unseenReason(unseen))
+}
+
 /** The draft marked `submitting`, holding exactly the texts that go: the comments shown, in their order, with their anchors. */
-function markSubmitting(current: ReviewDraft | null, texts: SubmittedTexts, commit: string, at: string): ReviewDraft {
+function markSubmitting(current: ReviewDraft | null, texts: SubmittedTexts, removed: readonly ReviewComment[] | undefined, commit: string, at: string): ReviewDraft {
   if (current === null) throw new Refusal('There is no review draft')
   if (current.state === 'submitted') throw new Refusal('Submitted already')
   if (current.agent?.state === 'writing') throw new Refusal(AGENT_WRITING)
@@ -424,6 +447,8 @@ function markSubmitting(current: ReviewDraft | null, texts: SubmittedTexts, comm
     taken.add(index)
     anchors.push(anchor)
   }
+  // Again, on the file as it is now: the checks since the first look took seconds.
+  refuseUnseen(current, texts.comments, removed)
   const next: ReviewDraft = {
     ...current,
     state: 'submitting',

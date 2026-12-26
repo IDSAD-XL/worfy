@@ -283,7 +283,9 @@ stop it").
 GitHub account. When the head of the PR moved since the draft started, the dialog says "Your comments are on 3f2a9c1;
 the head is 7d0e4b2." and the button becomes **Submit on 3f2a9c1**: the comments go on the lines they were written on. A
 comment that is not on a changed line of that commit stops the whole Submit until it is removed or moved: GitHub would
-refuse the review with it. GitHub took it: a toast "Review sent to example-org/web#41 · Approve · 2 comments", the PR is
+refuse the review with it. So does a comment written since the dialog opened, by the agent or in another window: "Not
+submitted: the draft has a comment this dialog did not show — src/upload.ts:4. Close the dialog and press Finish review
+again to see it". Nothing is sent, and the comment stays in the draft; one you took out with **Remove** stops nothing. GitHub took it: a toast "Review sent to example-org/web#41 · Approve · 2 comments", the PR is
 read again (its approvals chip counts the approval), and Review mode closes, unless you opened another PR in it while the
 Submit ran: that one stays as it is; when GitHub had that review already,
 the toast says "GitHub had this review of example-org/web#41 already: it is marked submitted, nothing was posted
@@ -338,6 +340,8 @@ ended. When the Session had background tasks, worfy starts its agent again with 
 seconds. You can go on in that Session: ask it why something is a bug, and your next message reaches the agent. Messages
 that were in its queue wait for **Send queued**. Stopped before its agent has started, the Session shows the turn as
 interrupted, as after an Interrupt. The Session can change nothing in the review any more.
+After a finished review you may ask its Session for one more comment ("Also comment on line 3"), without Take over: the
+comment comes to its line in Review mode while the Session works, as during the review, and the bar counts it.
 When worfy quit, updated or crashed while the agent wrote, nobody writes that review any more: the next time Review mode
 reads the draft, the bar says "Agent stopped", the comments the agent wrote stay, and **Finish review** works. If you
 continue that Session later, it can add nothing to the review (worfy tells it the review was stopped): click **Ask the
