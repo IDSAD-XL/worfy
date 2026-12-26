@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AutopilotEstimateAnswer } from '../../src/shared/ipc/autopilot'
 import type { AutopilotPrepareAnswer } from '../../src/shared/ipc/autopilot-prepare'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
-import type { LayoutState } from '../../src/shared/ipc/layout'
+import type { LayoutState } from '../../src/shared/layout/types'
 import { ORCHESTRATOR_KIND } from '../../src/shared/ipc/orchestrator'
 import { DEFAULT_ACTION_TEMPLATES } from '../../src/shared/projects/action-templates'
 import { defaultAppSettings } from '../../src/shared/settings/app-settings'
@@ -215,7 +215,8 @@ describe('the Start Autopilot window on a Linked machine', () => {
     expect(starts()).toEqual([{ projectId: PROJECT, epic: 'demo', mode: 'budget-aware' }])
   })
 
-  it('"Start anyway" after a start without a mode carries none either, and stays when the facts come only then', async () => {
+  /** The window of "Run all accepted" whose start without a mode was refused for a run elsewhere; its facts come only then. */
+  async function refusedElsewhere(): Promise<HTMLElement> {
     let answer: (value: unknown) => void = () => undefined
     prepared = new Promise((resolve) => {
       answer = resolve
@@ -232,6 +233,18 @@ describe('the Start Autopilot window on a Linked machine', () => {
     expect(within(dialog).getByTestId('start-autopilot-elsewhere').textContent).toContain('demo runs on Studio')
     answer({ ok: true, value: PREPARED })
     await vi.waitFor(() => expect(dialog.getAttribute('data-facts')).toBe('read'))
+    return dialog
+  }
+
+  it('a mode picked after the refusal of a start without one takes "Start anyway" away', async () => {
+    const dialog = await refusedElsewhere()
+    expect(within(dialog).queryByTestId('start-autopilot-anyway')).toBeTruthy()
+    fireEvent.click(within(dialog).getByTestId('start-autopilot-mode-fastest'))
+    expect(within(dialog).queryByTestId('start-autopilot-anyway')).toBeNull()
+  })
+
+  it('"Start anyway" after a start without a mode carries none either, and stays when the facts come only then', async () => {
+    const dialog = await refusedElsewhere()
     fireEvent.click(within(dialog).getByTestId('start-autopilot-anyway'))
     await settle()
     expect(starts()).toEqual([
