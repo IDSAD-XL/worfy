@@ -166,7 +166,8 @@ under them. It finds any pull request the Project's GitHub account can see, not 
   or reviewed. A chip writes its qualifier into the field (State → `is:open`, Review requested → `review-requested:@me`
   or `user-review-requested:@me`, Asked or reviewed → `review-involves:@me`, …) and searches. The field is the one source
   of truth: a chip shows the qualifier the field holds, whoever typed it, with its value (`Author: dev-ana`). Involves
-  me, Reviewed by me and Asked or reviewed switch on a press; the others open a menu of their qualifiers and **Remove
+  me, Reviewed by me and Asked or reviewed switch on a press, and are marked for `@me` alone: `reviewed-by:dev-ana` typed
+  into the field stays there and marks no chip; the others open a menu of their qualifiers and **Remove
   the filter**. Author offers Me and the authors of the rows shown, and **Type a login…**; Label offers **Type a
   label…**: both put `author:` or `label:` at the end of the field for the name to be typed.
 - **The results** stand in the left pane in place of the groups: "Search · N results" (GitHub's count) and the name of

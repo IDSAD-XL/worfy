@@ -308,6 +308,19 @@ describe('the filter chips', () => {
     expect(chip('involves').getAttribute('aria-pressed')).toBe('false')
   })
 
+  it('a qualifier about another person: the chips about me are not marked, the others show the login (worfy-polish 489)', async () => {
+    await view()
+    fireEvent.change(field(), { target: { value: 'reviewed-by:dev-bo involves:dev-bo review-involves:dev-bo review-requested:dev-bo' } })
+    expect(['reviewedBy', 'involves', 'reviewInvolves'].map((id) => [chip(id).textContent, chip(id).getAttribute('aria-pressed')])).toEqual([
+      ['Reviewed by me', 'false'],
+      ['Involves me', 'false'],
+      ['Asked or reviewed', 'false'],
+    ])
+    expect(chip('reviewRequested').textContent).toContain('dev-bo')
+    fireEvent.click(chip('involves'))
+    expect(field().value).toBe('reviewed-by:dev-bo involves:dev-bo review-involves:dev-bo review-requested:dev-bo involves:@me')
+  })
+
   it('a qualifier typed into the field shows on its chip, with its value', async () => {
     await view()
     fireEvent.change(field(), { target: { value: 'retry author:dev-bo label:"needs review" draft:false' } })
