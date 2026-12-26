@@ -15,12 +15,12 @@ in a run is on [Auto-approval](auto-approval.md), and how a run waits and retrie
 
 - The button stands under the Orchestrator's input field only; a regular Session has none. It always shows one icon per
   mode, in a fixed order — Eco mode, Auto-approval, then Auto-continue: bright when on, muted when off, an outline for
-  Auto-approval Shadow, faint while the state is not known. Its width does not change with the states; only its caption
-  goes first when the bar is short of room.
-- A click, or Enter, Space or ArrowDown, opens the menu over it: Eco mode (on or off), Auto-approval with its three
-  positions Off, Shadow and On, then Auto-continue (on or off), each with a line next to it and a tooltip. The arrows,
+  Auto-approval Shadow, orange for Auto-approval All, faint while the state is not known. Its width does not change with the
+  states; only its caption goes first when the bar is short of room.
+- A click, or Enter, Space or ArrowDown, opens the menu over it: Eco mode (on or off), Auto-approval with its four
+  positions Off, Shadow, On and All, then Auto-continue (on or off), each with a line next to it and a tooltip. The arrows,
   Home and End move through the items, Enter and Space choose, Esc closes the menu back to the button, Tab closes it.
-  Choosing an item does not close the menu: it shows the new state.
+  Choosing an item does not close the menu: it shows the new state. Only Auto-approval All closes it and asks first.
 - An item whose state is still being read is unavailable with "Reading …" in its tooltip; one whose state could not be
   read is unavailable with the reason. While an item is unavailable, for these or any other reason, the reason also
   stands as text in the menu, wrapped to the menu's width: under Eco mode, under the Auto-approval heading, under
@@ -47,7 +47,7 @@ its own read of these fields: the menu shows the toast above, and the form refus
   of the Machine writes worfy's own state back over it.
 - While worfy runs with a debugging port or pipe (`--remote-debugging-port`, `--remote-debugging-pipe`) or the Node
   inspector (`--inspect`) open, Auto-approval is Off whatever is saved: any program on the Machine could script worfy's
-  window then. The menu shows Off and its three positions are unavailable. The text under the heading names the reason,
+  window then. The menu shows Off and its four positions are unavailable. The text under the heading names the reason,
   says to restart worfy without it, and names the saved mode unless that is Off; the tooltip of each position names the
   reason and the saved mode too. The saved mode applies again after a start without them. The saved mode cannot be
   changed from the menu meanwhile. The packaged worfy has the Electron fuses RunAsNode and EnableNodeCliInspectArguments
@@ -56,6 +56,12 @@ its own read of these fields: the menu shows the toast above, and the form refus
   stock Electron and keeps both.
 - In an Autopilot run the mode decides the answer to a permission request: Off refuses it, Shadow refuses it and
   records what the approval policy would have done, On answers by the policy ([Auto-approval](auto-approval.md)).
+- All says yes to every permission request in every Session of the Project, one with a person too
+  ([Auto-approval, All](auto-approval.md#all)). Choosing it opens the question "Allow everything in this Project?", which
+  says what will be allowed (any command, writes and deletes outside the Project, `git push`, calls of the Integrations),
+  in which Sessions and on which Machine, and that worfy cannot undo what the agents do with it. "Allow everything" turns
+  it on; Cancel, which has the focus, Esc and a click outside leave the mode as it was. The question goes away by itself
+  when the mode can no longer be chosen or All was turned on elsewhere. Another mode is chosen from All without a question.
 
 #### Auto-continue
 
@@ -172,7 +178,7 @@ its own read of these fields: the menu shows the toast above, and the form refus
 
 | What | Where |
 | ---- | ----- |
-| The Modes button and menu | `src/renderer/session/composer/Modes.tsx` |
+| The Modes button and menu, the question before All | `src/renderer/session/composer/Modes.tsx`, `src/renderer/session/modes/ApproveAllDialog.tsx` |
 | Eco mode | `src/main/ipc/eco-mode.ts`, `src/shared/ipc/eco-mode.ts`, `src/shared/agent/plan-preset.ts`, `src/renderer/session/modes/eco-mode.ts` |
 | Auto-approval | `src/main/ipc/auto-approve.ts`, `src/shared/ipc/auto-approve.ts`, `src/main/settings/store.ts`, `src/renderer/session/modes/auto-approval.ts` |
 | How a reason names the Machine of the Project | `src/renderer/session/modes/project-machine.ts` |
@@ -192,7 +198,7 @@ state.
 
 | Test | Covers |
 |---|---|
-| `test/unit/modes-menu.test.tsx` | The Modes button and menu: only on the Orchestrator, the icons in a fixed order and a fixed width, the keyboard, Eco mode, Auto-approval and Auto-continue items, their reads, writes, toasts and unavailable states, the reason as text in the menu and the Machine it names. |
+| `test/unit/modes-menu.test.tsx` | The Modes button and menu: only on the Orchestrator, the icons in a fixed order and a fixed width, the keyboard, Eco mode, Auto-approval and Auto-continue items, their reads, writes, toasts and unavailable states, the question before Auto-approval All, the reason as text in the menu and the Machine it names. |
 | `test/contract/auto-continue-setting.test.ts` | The setting in `app-settings.json` and the countdown's channels: the run's wait before a manual one, the window's label, Retry now and Cancel to whoever waits, read-only access. |
 | `test/contract/orchestrator-continue.test.ts` | A manual turn: a 529 and one continuation with its lines, the switch off, a person's message during the wait, the switch turned off and the Session closed during it, a push without its result (also across a permission answered mid-turn), a turn the person interrupted, a message queued during the turn, a refusal by the Limits, two Projects, the app's wiring, an Autopilot run on the same Session, and the countdown's Retry now (one continuation, also after a double click and the timer) and Cancel (nothing sent, also when the timer fires). A passing 429 twice in a row. |
 | `test/contract/app-orchestrators-continue.test.ts` | The app's wiring on Codex: the windows as last read and the free read of the Limits reach the manual continuation. |

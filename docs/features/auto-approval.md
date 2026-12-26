@@ -1,8 +1,8 @@
 # Auto-approval
 
 How worfy answers a permission request of the agent of an [Autopilot](autopilot.md) run: the modes Off, Shadow and On,
-the approval policy, a request parked for the owner and where to see the decisions. New to the terms: start with
-[Concepts](concepts.md).
+the approval policy, a request parked for the owner and where to see the decisions; and the mode All, which says yes to
+every permission request in every Session of the Project. New to the terms: start with [Concepts](concepts.md).
 
 ## Auto-approval
 
@@ -13,13 +13,15 @@ the approval policy, a request parked for the owner and where to see the decisio
 Auto-approval decides what worfy answers when the agent of a run asks for a permission. It is set per Project on the
 Machine of the Project, in the Orchestrator's Modes menu ([Orchestrator modes](orchestrator-modes.md)), and is Off until set. The mode is
 kept in worfy's own `app-settings.json`, not in the Profile, which the agent could change itself. While worfy runs with
-a debugging port or the Node inspector open, Off applies whatever is saved. A run reads the mode at each request.
+a debugging port or the Node inspector open, Off applies whatever is saved. A run reads the mode at each request. Off,
+Shadow and On act only in a Session without a person; All acts in every Session of the Project ([below](#all)).
 
 | Mode | What the agent gets | What the journal gets |
 |---|---|---|
 | Off | The refusal of an unattended Session, as without Auto-approval. The policy is not asked. | `refused-dialog` |
 | Shadow | The same refusal as at Off: no hint, no park. | `auto-approval` with what the policy would have done: `would-allow`, `would-deny`, `would-park`, or `hard-deny`. |
 | On | The policy's decision (below). | `auto-approval` with `allow`, `deny`, `park` or `hard-deny`; a park also gets `park-answered` or `park-expired` when it ends. |
+| All | Yes. The policy is not asked; a question or a plan is answered as at On. | `auto-approval` with `allow` and the rule `mode-all`. |
 
 The approval policy judges each request in a fixed order and gives one outcome with the rule that decided it:
 
@@ -36,7 +38,7 @@ The approval policy judges each request in a fixed order and gives one outcome w
   NotebookEdit (Claude Code) or a file change (Codex) inside the roots. A push is never allowed.
 - **park**: parsed, but only a person can decide, such as a push or a tool the policy does not know. The request waits
   on the Orchestrator's Session for at most 60 minutes, as described under [During a run](#during-a-run).
-- **hard deny**: refused in every mode, and no answer lifts it. The secrets and settings of the home folder
+- **hard deny**: refused at Shadow and On, and no answer lifts it. The secrets and settings of the home folder
   (`~/.claude`, `~/.codex`, `~/.ssh`, `~/.gnupg`, `~/.config/gh`, `~/.gitconfig`, `~/.config/git`, `~/.npmrc`, the shell
   rc files, `~/Library`), the folders of the [Vendor accounts](vendors.md) and the Claude Code and Codex folders the
   Session runs with (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`), with the same `projects/*/memory` and `plans` open as in
@@ -66,6 +68,42 @@ Where to see the decisions: Run history lists them in its Auto-approval block, w
 Project's Shadow decisions so far ([Flight Recorder](flight-recorder.md#the-auto-approval-block)). When the run is over
 the Orchestrator's chat gets one line, `Auto-approval: allowed 3, denied 1, parked 0` or `Shadow: would allow 2, would
 deny 1, would park 0`. A switch from Shadow to On is the owner's: worfy never changes the mode itself.
+
+#### All
+
+All answers yes to every permission request of every Session of the Project on this Machine: the Sessions you started and
+their Subagents, an Autopilot run and [Schedules](schedules.md), on Claude Code and on Codex. A Session belongs to the
+Project whose folder it works in, a worktree of it included. The mode is read at each request, so a switch counts from
+the next one; a mode that cannot be read counts as Off. It is for an owner who takes the responsibility: the approval
+policy is not asked, so neither its hard deny nor its park holds here.
+
+- **What gets a yes:** every request a Vendor would otherwise show as a permission card or, in a run, refuse. On Claude
+  Code: a command, a write, a call of an Integration's tool, a question of the guard hook in a Session with a person, and
+  the write of a Schedule to GitHub. On Codex: its approval of a command, of a file change (one with a `grantRoot` too, by
+  which Codex may write under that folder until the Session ends) and of a call of an MCP tool, and its request for more
+  permissions of the sandbox, which is granted until the turn ends; in the other modes worfy answers that last one with an
+  error.
+- **One request at a time.** Each yes covers one request. Nothing goes to the Always allow list, no rule is written to the
+  Vendor's settings, and "accept for this Session" is never the answer. After a switch to another mode the next request is
+  asked again.
+- **What stays with you:** a question with answer options, a plan to approve, a proposed Profile change, a Card's question
+  and the input an MCP server asks for. These are choices, not permissions. In a Session without a person they are answered
+  as at On.
+- **What stays refused:** what a hook refuses, since that is no request: the guard's refusals, a push of a scheduled run on
+  Codex, a merge past `land`. See [the hard deny without a request](#how-it-works).
+- **Turning it on** asks once in the Modes menu ([Orchestrator modes](orchestrator-modes.md#auto-approval)), and then
+  answers yes to the permission cards open now in the Project's Sessions, a parked request of a run too. Questions and
+  plans stay open. So does the parked file change of Codex with a `grantRoot`, whose card has no Accept: the agent asks
+  again.
+- **Where to see it:** the call has the mark `auto-approved` in the transcript, on the line of the folded calls and on a
+  Subagent's row with the number of its calls. The mark lives while the app runs, as a permission card does; a transcript
+  read from its file has none. A run also writes the journal line of the table above, counts it in Run history, and adds
+  `Auto-approval All: allowed 5` to the line at the end. A Schedule has no such journal: its marks are in the transcript
+  of the Session it started.
+
+The agent cannot turn All on: the mode is not in the Profile, and no tool of worfy, no Card and no Schedule writes it. A
+worfy older than this mode reads it as Off for that Project and keeps the other settings; it skips such a journal line. A
+window of an older worfy on a Linked machine shows the mode as not available, and this window cannot turn All on there.
 
 #### During a run
 
@@ -144,7 +182,7 @@ While a run goes on:
   names a git folder other than the Project's, or cannot be read, is judged as git whose hooks are not known: a command
   a hook or the config could change is not approved. Writing a config file git reads — one an
   `include.path` or `includeIf` names too, also before it exists — is never approved, as writing `.git/config`.
-- In Shadow and On the run's agent (Claude Code, or Codex's app-server) starts with the run's own temporary folder as `TMPDIR`
+- In Shadow, On and All the run's agent (Claude Code, or Codex's app-server) starts with the run's own temporary folder as `TMPDIR`
   (`<data folder>/autopilot-tmp/<run>`) and a git environment: `GIT_CONFIG_PARAMETERS` turns off the owner's
   `log.showSignature` and `format.pretty` and keeps git from opening a bare repository above the folder, and
   `GIT_NO_LAZY_FETCH=1` keeps a partial clone from fetching through `core.sshCommand` while the repository has hooks or
@@ -160,6 +198,8 @@ While a run goes on:
 
 The policy sees only the requests the agent asks. In `bypassPermissions` Claude Code runs most commands without asking,
 so Auto-approval makes a run no less safe than `bypassPermissions` is: it only says yes to part of what used to get no.
+All is the owner's step beyond that, an Amendment of 2026-12-26 to the same ADR: the mode is read on the Session's gate,
+the one place every permission request of either Vendor passes, before the policy or a card.
 The decision and its reasons are recorded in [ADR-0098](../adr/0098-approval-policy.md).
 
 **The hard deny holds without a request too.** The guard hook of the Harness, which Claude Code and Codex run on every
@@ -173,7 +213,7 @@ these hold in `bypassPermissions` and in Codex's Full access, where the policy s
 |---|---|
 | No person at it: an Autopilot run, any unattended Session worfy starts (`WORFY_UNATTENDED=1`) | Refused |
 | Any Codex Session, a manual one too | Refused: Codex takes no question from a hook |
-| A manual Claude Code Session, in worfy or in a terminal | Claude Code asks the person, even in `bypassPermissions` |
+| A manual Claude Code Session, in worfy or in a terminal | Claude Code asks the person, even in `bypassPermissions`; in worfy at Auto-approval All worfy says yes |
 
 Four things differ from the policy. The guard does not refuse reads, since agents read the rules of the Harness; the
 policy still refuses a read of a secret where it sees the request. Claude Code's memory and plans, the Card folders and
@@ -206,10 +246,13 @@ and those of the counters of a run's decisions on the [Flight Recorder](flight-r
 | `test/unit/auto-approve-run.test.ts` | The policy of a run: its git environment and what it reads of the repository, the context of each request, the command and the targets as the journal keeps them, the Claude driver by mode, and no write into the Project. |
 | `test/unit/auto-approve-park.test.ts` | Park: the wait on the gate, the 60-minute limit, a stop of the run (also while the request is on its way), the notification. |
 | `test/unit/auto-approve-summary.test.ts` | The decisions of a run in its journal, their counters for Run history and the line in the Orchestrator's chat at the end of a run. |
+| `test/contract/approve-all.test.ts` | All on the Session's gate and in Claude Code Sessions with a person: a command, a Subagent's write, an MCP tool, what stays with the person, the cards open when it is turned on, a mode that cannot be read. |
+| `test/contract/app-registry-approve-all.test.ts` | The app's Sessions read All from the Project of their folder. |
+| `test/unit/transcript-approved.test.tsx` | The mark `auto-approved` in the transcript: a call, folded calls, a Subagent's steps and its row. |
 | `test/contract/permissions-background.test.ts` | A parked request of a background Subagent after the end of the turn: the owner's answer, the 60 minutes, a Force stop and a graceful one. |
-| `test/contract/auto-approve-claude.test.ts` | Auto-approval of an unattended Claude Code Session: Off unchanged byte for byte, Shadow, On, a switch during the run, the run's environment, a policy that cannot start or throws, a parked request of a background task, a Stop during a park. |
-| `test/contract/auto-approve-codex.test.ts` | The same on Codex over the fake app-server: Off, Shadow, On, the variables pinned in Codex's shell and the owner's `include_only` that may drop them, the login-shell wrapper, a request closed while judged, a park and its ends, a file change with a `grantRoot`; a call of an MCP tool in each mode and in a scheduled run. |
-| `test/contract/auto-approve-setting.test.ts` | The mode in `app-settings.json`: per Project, garbage read as Off, writes only through its channel, an edit made outside worfy, a Linked machine, the debugging port and the inspector. |
+| `test/contract/auto-approve-claude.test.ts` | Auto-approval of an unattended Claude Code Session: Off unchanged byte for byte, Shadow, On, All, a switch during the run, the run's environment, a policy that cannot start or throws, a parked request of a background task, a Stop during a park. |
+| `test/contract/auto-approve-codex.test.ts` | The same on Codex over the fake app-server: Off, Shadow, On, All (with a person too), the variables pinned in Codex's shell and the owner's `include_only` that may drop them, the login-shell wrapper, a request closed while judged, a park and its ends, a file change with a `grantRoot`; a call of an MCP tool in each mode and in a scheduled run. |
+| `test/contract/auto-approve-setting.test.ts` | The mode in `app-settings.json`: per Project, garbage read as Off, writes only through its channel, a mode an older worfy does not know, an edit made outside worfy, a Linked machine, the debugging port and the inspector. |
 | `test/contract/guard-policy-parity.test.ts` | The protected areas and rule ids of the Harness's guard equal those of the policy on Linux, macOS and Windows, and a table of commands gets the same hard decision from both. |
 | `harness/hooks/tests/guard-areas.test.sh` | The guard's protected areas in every permission mode: refusals, the question in a manual Session, what stays open. |
 | `test/e2e/auto-approve.spec.ts` | The built app under Playwright's debugging port: the Modes menu shows Off in force with the reason, the saved mode is read at start, nothing is written. |

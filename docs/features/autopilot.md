@@ -203,7 +203,7 @@ While a run goes on:
 - A permission request, a question with answer options and a Card's `session.ask` are refused at once, because no one is
   there to answer. An approval Codex still asks for gets `decline`. Each refusal goes to the journal. When Claude Code gave a reason for a permission request, the model
   gets that reason so it can change the command.
-- On either Vendor the Project's Auto-approval mode changes what happens to a permission request, and in Shadow and On
+- On either Vendor the Project's Auto-approval mode changes what happens to a permission request, and in Shadow, On and All
   the run's agent starts with the run's own temporary folder and git environment:
   [Auto-approval, During a run](auto-approval.md#during-a-run).
 - "Run wave" and "Process gate queue" by hand and "New Orchestrator Session" are refused.
@@ -227,7 +227,7 @@ While a run goes on:
 
 #### Auto-approval
 
-What worfy answers when the agent of a run asks for a permission (the modes Off, Shadow and On, the approval policy, a
+What worfy answers when the agent of a run asks for a permission (the modes Off, Shadow, On and All, the approval policy, a
 request parked for the owner and where to see the decisions) is on the [Auto-approval](auto-approval.md) page.
 
 #### When a Wave is over
@@ -486,7 +486,7 @@ it cannot read.
 | `session-error` | A Session failed. |
 | `refused-dialog` | An unattended Session refused a request. Has the Subagent and the reason when given, and never the command. The home folder is written as `~`. |
 | `guard-deny` | The Harness's guard hook refused a tool call of the run's Session or of one of its Subagents. Has the Session, the guard's `rule`, the tool, the `command` as the journal keeps commands (secrets hidden, the home folder as `~`), `refusedAt`, and the Subagent and its Ticket when the guard knew them. Copied from the Session's refusal log at the end of a turn, at a change of the background tasks and when the run gives the Session back, only the refusals since the run took it. |
-| `auto-approval` | The approval policy judged a permission request in Shadow or On. Has the Session, the Subagent when given, the Vendor, the `mode`, the `outcome`, the `rule`, the tool, the `targets` and, for a shell command, the `command` cut to 200 characters with secrets replaced by `***`: the values of secret-named variables, options and JSON keys, passwords in URLs, after curl's `-u`, the `-p` of mysql, docker login and sshpass, and `password` of `.netrc`, secret-named headers and known token forms. A few commands that only look like these keep their text: `sort --key=2`, a `git commit -m "auth: …"` message, a bare search word or a letters-only quoted pattern of grep and rg (`grep -rn password src/`, `rg "apiKey: string"`), and a numeric `docker run -u 1000:1000` given before the image. Each of the `targets` has its secrets replaced the same way (`touch <worktree>/ghp_…` gives the target `<worktree>/***`). The home folder is written as `~`. |
+| `auto-approval` | The approval policy judged a permission request in Shadow or On, or worfy allowed it at All (`mode` `all`, `outcome` `allow`, `rule` `mode-all`). Has the Session, the Subagent when given, the Vendor, the `mode`, the `outcome`, the `rule`, the tool, the `targets` and, for a shell command, the `command` cut to 200 characters with secrets replaced by `***`: the values of secret-named variables, options and JSON keys, passwords in URLs, after curl's `-u`, the `-p` of mysql, docker login and sshpass, and `password` of `.netrc`, secret-named headers and known token forms. A few commands that only look like these keep their text: `sort --key=2`, a `git commit -m "auth: …"` message, a bare search word or a letters-only quoted pattern of grep and rg (`grep -rn password src/`, `rg "apiKey: string"`), and a numeric `docker run -u 1000:1000` given before the image. Each of the `targets` has its secrets replaced the same way (`touch <worktree>/ghp_…` gives the target `<worktree>/***`). The home folder is written as `~`. |
 | `human-input` | A person stepped in. `source` is `worfy` or `observer`. |
 | `background-tasks` | The set of live background tasks changed. |
 | `run-stopping` | A graceful Stop came during a turn or tasks, also those of "Process gate queue" (then with no Tickets), or between Waves (no Tickets either). Cancel of a wait in the Orchestrator's chat writes it too, with `limits-timeout` or `turn-error`. One per run. A run with it does not go on after a restart of the app: `run-stopped` with the same reason follows, at the quit or at the next start. A build before this one skips a line whose Wave is 0. |

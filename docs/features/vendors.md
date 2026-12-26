@@ -150,7 +150,8 @@ does not tell either, the card names the server alone. The answers:
   for a refused MCP call.
 
 A request of a Subagent ends with the turn of that Subagent, as its other requests do. An unattended Session answers by
-[Auto-approval](auto-approval.md#during-a-run).
+[Auto-approval](auto-approval.md#during-a-run). With Auto-approval at All worfy accepts each request of any Codex Session
+of the Project, for that one request ([Auto-approval](auto-approval.md#all)).
 
 An MCP server can also ask the person for input itself, with a form to fill in or a page to open. worfy has no form for it: the
 request is declined, and the Session says "The MCP server <server> asked for input, which worfy does not show here: the

@@ -155,3 +155,30 @@ Attended Session-ы не меняются. Новое правило allow — �
     Папки hook-ов и файлы настроек git закрыты для записи у всех репозиториев run-а.
   - Не прочитался хотя бы один репозиторий — не одобряется ничего, как у Project-а с одним.
   Корни Run-а Autopilot и run-а в одном репозитории не меняются.
+- 2026-12-26 — **четвёртое положение, All: «да» на каждый запрос разрешения** (`worfy-polish` 497). Решение владельца
+  того же дня: режим, который одобряет «прям вообще все реквесты, для юзеров которые понимают ответственность». Что
+  меняется в этом ADR:
+  - Пункт 1: положений четыре. Off, Shadow и On не меняются и действуют только в Session без человека. All действует во
+    всех Session-ах Project-а на этой Machine: ручных, их Subagent-ах, Run-е Autopilot-а, Schedules, на Claude Code и на
+    Codex. Поэтому «Attended Session-ы не меняются» («Последствия») верно для Off, Shadow и On.
+  - Пункты 2, 5 и 6 и фраза «ослабить hard deny нельзя никаким режимом»: в All политика не зовётся, её hard deny и park
+    не действуют. Правила политики, её корни и порядок проверки прежние, и в On hard deny не снимает ни один ответ.
+  - Отклонённый вариант «одобрять всё внутри Project-а без park»: отклонён он остаётся как поведение On. All берёт на себя
+    владелец, одним подтверждением в меню Modes, для одного Project-а; по умолчанию Off.
+  - Пункт 7: строка `auto-approval` с режимом `all`, исходом `allow` и правилом `mode-all` есть и у All; в чате —
+    «Auto-approval All: allowed 5». В transcript-е у вызова стоит отметка `auto-approved`, у ручной Session это
+    единственный след.
+  - Amendment 2026-12-02 (scheduled run): «Push никогда не allow» верно для Off, Shadow и On. В All вопрос о записи в
+    GitHub на Claude Code получает «да».
+
+  Чего All не снимает. Отказ hook-а — не запрос: Harness guard с `deny` (все Session-ы Codex-а и Session-ы без человека),
+  отказ в push scheduled run-у на Codex, merge мимо `land`. Выбор — не разрешение: вопрос с вариантами, подтверждение
+  плана, `profile_propose`, вопрос Card-а и ввод для MCP server-а остаются человеку, а в Session без человека отвечаются
+  как в On. Пункт 8 в силе: режим лежит в данных worfy, агент его не переключает, debugging port и Node inspector держат
+  Off. Ответ — на один запрос: ни `updatedPermissions`, ни `acceptForSession`, список Always allow не меняется; у запроса
+  Codex-а с `grantRoot` само «да» по смыслу Codex-а действует до конца Session-а, и другого «да» на него нет.
+
+  Место в коде одно: `PermissionGate.approveAll` (`src/main/agent/permissions.ts`), gate Session-а, через который проходит
+  каждый запрос обоих Vendor-ов. Session узнаёт режим своего Project-а снаружи (`sessionApprovesAll` в
+  `src/main/agent/app-registry.ts`), при каждом запросе; не прочитался — Off. Worfy до этого Ticket-а читает `all` в
+  `app-settings.json` как Off для этого Project-а и остальных настроек не теряет.

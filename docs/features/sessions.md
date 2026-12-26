@@ -442,7 +442,10 @@ owner's Habits of the Session's Project ([Habits](habits.md#the-habits-chip)).
 
 The choice is saved per Node. A damaged saved field falls back to its default.
 
-**Permissions.** Outside Bypass permissions, Claude Code asks before a tool and a card appears in the transcript.
+**Permissions.** Outside Bypass permissions, Claude Code asks before a tool and a card appears in the transcript. In Bypass
+permissions a few calls still ask, such as one the Harness's guard asks about. With the Project's Auto-approval at All no
+card appears: worfy says yes to the request, and its call has the mark `auto-approved`
+([Auto-approval](auto-approval.md#all)). Questions, plans and proposed Profile changes still come to you.
 
 - Allow: this one call.
 - Always allow: this operation, for the rest of this Session. The button says what it remembers:
