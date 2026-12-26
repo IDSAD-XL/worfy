@@ -17,7 +17,7 @@ import { revokeMachine, useMachines } from './useMachines'
 
 export interface RemoveMachineDialogProps {
   machine: { id: string; name: string }
-  /** It is the only Linked machine: removed, this computer stops listening for links (service.ts, the reason `linked`). */
+  /** It is the only Linked machine: removed, this computer soon stops listening for links (service.ts, REFUSE_REMOVED_MS). */
   last: boolean
   onClose: () => void
 }
@@ -56,7 +56,7 @@ export function RemoveMachineDialog({ machine, last, onClose }: RemoveMachineDia
       <p style={dialogStyles.text}>
         {`${machine.name} will be forgotten here now, and on ${machine.name} the next time it connects to this computer.`}
         {last
-          ? ` It is the last linked machine, so this computer stops listening for links: ${machine.name} shows this computer as Offline until you remove it there too, or open Link a machine here.`
+          ? ` It is the last linked machine, so this computer stops listening for links within two minutes. If ${machine.name} does not connect before that, it shows this computer as Offline until you remove it there too, or open Link a machine here.`
           : ''}
         {' To link it again, use Link a machine with a new code.'}
       </p>
