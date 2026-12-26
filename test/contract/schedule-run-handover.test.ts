@@ -622,6 +622,160 @@ describe('an Interrupt while the agent answers the change of hands (worfy-polish
   }
 })
 
+describe('a message written while the agent answers the change of hands (worfy-polish ticket 484)', () => {
+  const MORE = 'And look at the second finding'
+  /** A run of `vendor` that ends as its turn is interrupted, with the messages of `queued` held then; the agent answers the change of hands once `answer` is called. */
+  const handing = async (vendor: VendorId, queued: readonly string[] = [], { refuses = false, lines }: { refuses?: boolean; lines?: readonly string[] } = {}): Promise<{ world: World; answer: () => void; prompts: { text: string; unattended: boolean }[] }> => {
+    let answer: () => void = () => undefined
+    const answered = new Promise<void>((done) => (answer = done))
+    const attended = Session.prototype.becomeAttended
+    vi.spyOn(Session.prototype, 'becomeAttended').mockImplementation(async function (this: Session, settings) {
+      await answered
+      if (refuses) throw new Error('refused')
+      return attended.call(this, settings)
+    })
+    const world = await startRun(vendor, lines === undefined ? 'interrupt' : 'interrupt-twice', lines === undefined ? {} : { lines })
+    world.pickAsk()
+    await vi.waitFor(() => expect(world.events.some((event) => event.type === 'delta')).toBe(true), { timeout: WAIT_MS })
+    for (const text of queued) expect(world.session().send(text)).toBe('queued')
+    await world.session().interrupt()
+    await vi.waitFor(() => expect(world.session().state).toBe('idle'), { timeout: WAIT_MS })
+    await settle()
+    /** The messages given to the agent from now on, and whether the rules of the run answered for the person then. */
+    const prompts: { text: string; unattended: boolean }[] = []
+    registry!.observe((_id, event) => {
+      if (event.type === 'prompt') prompts.push({ text: event.text, unattended: world.session().unattended })
+    })
+    return { world, answer, prompts }
+  }
+
+  for (const vendor of ['claude', 'codex'] as const) {
+    it(`${vendor}: it waits until the Session is theirs, then goes by itself, once`, async () => {
+      const { world, answer, prompts } = await handing(vendor)
+      expect(world.session().send(WORDS)).toBe('queued')
+      expect(world.session().send(MORE)).toBe('queued')
+      await settle()
+      expect(world.session().unattended).toBe(true)
+      expect(prompts).toEqual([])
+      answer()
+      await expectHandedOver(world, 'its turn was interrupted')
+      await vi.waitFor(() => expect(prompts).toEqual([{ text: WORDS, unattended: false }]), { timeout: WAIT_MS })
+      expect(world.session().queued()).toMatchObject({ items: [{ text: MORE }], paused: false })
+    })
+
+    it(`${vendor}: it goes past the message their Interrupt held, which stays held`, async () => {
+      const { world, answer, prompts } = await handing(vendor, [WORDS])
+      expect(world.session().send(MORE)).toBe('queued')
+      await settle()
+      expect(prompts).toEqual([])
+      answer()
+      await expectHandedOver(world, 'its turn was interrupted')
+      await vi.waitFor(() => expect(prompts).toEqual([{ text: MORE, unattended: false }]), { timeout: WAIT_MS })
+      expect(world.session().queued()).toMatchObject({ items: [{ text: WORDS }], paused: true, interrupted: true })
+    })
+
+    for (const removed of ['before they write', 'after the first message'] as const) {
+      it(`${vendor}: the held message is taken out ${removed}: nothing holds what they write any more, and it goes in its order`, async () => {
+        const { world, answer, prompts } = await handing(vendor, [WORDS])
+        const takeOut = () => expect(world.session().removeQueued(world.session().queued().items[0]!.id)).toBe(true)
+        if (removed === 'before they write') takeOut()
+        expect(world.session().send(MORE)).toBe('queued')
+        if (removed === 'after the first message') takeOut()
+        expect(world.session().send('Then the docs')).toBe('queued')
+        await settle()
+        expect(prompts).toEqual([])
+        answer()
+        await expectHandedOver(world, 'its turn was interrupted')
+        await vi.waitFor(() => expect(prompts).toEqual([{ text: MORE, unattended: false }]), { timeout: WAIT_MS })
+        expect(world.session().queued()).toMatchObject({ items: [{ text: 'Then the docs' }], paused: false })
+      })
+    }
+
+    it(`${vendor}: Send queued meanwhile waits for the Session to be theirs too`, async () => {
+      const { world, answer, prompts } = await handing(vendor, [WORDS])
+      world.session().sendQueued()
+      expect(world.session().send(MORE)).toBe('queued')
+      await settle()
+      expect(prompts).toEqual([])
+      answer()
+      await expectHandedOver(world, 'its turn was interrupted')
+      await vi.waitFor(() => expect(prompts).toEqual([{ text: WORDS, unattended: false }]), { timeout: WAIT_MS })
+      expect(world.session().queued()).toMatchObject({ items: [{ text: MORE }], paused: false })
+    })
+  }
+
+  for (const queued of [[], [WORDS]]) {
+    it(`the agent refuses, ${queued.length === 0 ? 'nothing' : 'a message'} held before: it stays, held for Send queued`, async () => {
+      const { world, answer, prompts } = await handing('claude', queued, { refuses: true })
+      expect(world.session().send(MORE)).toBe('queued')
+      answer()
+      expect((await world.ended).outcome).toEqual({ kind: 'needs-you', reason: 'its turn was interrupted' })
+      await settle()
+      expect(prompts).toEqual([])
+      expect(world.session().queued()).toMatchObject({ items: [...queued, MORE].map((text) => ({ text })), paused: true })
+      expect(world.session().queuedMarks().every((mark) => mark.held)).toBe(true)
+    })
+  }
+
+  const linesOf = (script: string): string[] => readFileSync(join(AGENT_SCRIPTS, `${script}.jsonl`), 'utf8').split(/\r?\n/u).filter((line) => line !== '')
+  const HOLDS = {
+    'the agent dies': async (world: World) => {
+      world.releases.release('dies')
+      await vi.waitFor(() => expect(world.session().state).toBe('error'), { timeout: WAIT_MS })
+    },
+    'the Session is halted': async (world: World) => void (await world.session().halt()),
+  }
+  for (const [holds, make] of Object.entries(HOLDS)) {
+    it(`${holds} after it: it stays held once the Session is theirs`, async () => {
+      const { world, answer, prompts } = await handing('claude', [], { lines: [...linesOf('interrupt'), '{"fake": "wait_release", "name": "dies"}', '{"fake": "crash", "error": "Claude Code died"}'] })
+      expect(world.session().send(WORDS)).toBe('queued')
+      const session = world.session()
+      await make(world)
+      answer()
+      expect((await world.ended).outcome).toEqual({ kind: 'needs-you', reason: 'its turn was interrupted' })
+      await settle()
+      expect(session.unattended).toBe(false)
+      expect(prompts).toEqual([])
+      expect(session.queued()).toMatchObject({ items: [{ text: WORDS }], paused: true })
+    })
+  }
+
+  it('the agent dies after it, and they write once more: the second one goes past it, as to any Session whose agent died', async () => {
+    const { world, answer, prompts } = await handing('claude', [], { lines: [...linesOf('interrupt'), '{"fake": "wait_release", "name": "dies"}', '{"fake": "crash", "error": "Claude Code died"}'] })
+    expect(world.session().send(WORDS)).toBe('queued')
+    await HOLDS['the agent dies'](world)
+    expect(world.session().send(MORE)).toBe('queued')
+    answer()
+    await expectHandedOver(world, 'its turn was interrupted')
+    await vi.waitFor(() => expect(prompts).toEqual([{ text: MORE, unattended: false }]), { timeout: WAIT_MS })
+    expect(world.session().queued()).toMatchObject({ items: [{ text: WORDS }], paused: true })
+  })
+
+  it('an Interrupt after it, of a turn the agent began by itself, holds it', async () => {
+    const { world, answer, prompts } = await handing('claude', [], { lines: [...linesOf('interrupt'), '{"fake": "wait_release", "name": "report"}', ...linesOf('interrupt').slice(1), '{"fake": "wait_message"}'] })
+    expect(world.session().send(WORDS)).toBe('queued')
+    world.releases.release('report')
+    await vi.waitFor(() => expect(world.session().state).toBe('busy'), { timeout: WAIT_MS })
+    await world.session().interrupt()
+    await resultsCome(world, 2)
+    answer()
+    await expectHandedOver(world, 'its turn was interrupted')
+    await settle()
+    expect(prompts).toEqual([])
+    expect(world.session().queued()).toMatchObject({ items: [{ text: WORDS }], paused: true, interrupted: true })
+  })
+
+  it('worfy quits meanwhile: it is back after the start, held for Send queued', async () => {
+    const { world } = await handing('claude')
+    expect(world.session().send(WORDS)).toBe('queued')
+    await world.quit()
+    vi.restoreAllMocks()
+    const { session, sent } = await nextStart(world.nodeId)
+    expect(session.queued()).toMatchObject({ items: [{ text: WORDS }], paused: true })
+    expect(sent).toEqual([])
+  })
+})
+
 describe('a message in the Session of a run that worfy goes under (worfy-polish ticket 478)', () => {
   const FILE = (): string => join(scratch, 'data', PROJECT, 'live-sessions.json')
   const recorded = (): { sessions: { nodeId: string }[]; runs?: { nodeId: string; queue: { items: { text: string }[]; held: boolean } }[] } => JSON.parse(readFileSync(FILE(), 'utf8')) as never

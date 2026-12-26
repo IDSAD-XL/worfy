@@ -369,6 +369,11 @@ const realClock: TasksClock = {
   clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
 }
 
+/** A limit under way (Autopilot.awakeLimit): `cancel` ends it with nothing done. */
+interface AwakeLimit {
+  cancel: () => void
+}
+
 /** A run as Linked machines are told about it: its Epic and the key of its origin (origin.ts). */
 export interface RunKey {
   epic: string
@@ -577,7 +582,9 @@ export interface AutopilotDeps {
   quietHungMs?: number
   /** The clock of those three waits (default: the real timers). */
   tasksClock?: TasksClock
-  /** How often the run looks whether the computer slept during the wait for its background tasks, and after how long without a look it did (default QUIET_LOOK_MS and SLEEP_GAP_MS, as a Session). */
+  /** The clock of the wait for a Ticket still in work after the turn (`settleMs`; default: the real timers). */
+  settleClock?: TasksClock
+  /** How often the run looks whether the computer slept during those waits, and after how long without a look it did (default QUIET_LOOK_MS and SLEEP_GAP_MS, as a Session). */
   sleepWatch?: Pick<QuietWatch, 'lookMs' | 'sleepMs'>
   /** How long Stop waits for the interrupted turn before the Orchestrator's process is closed (default HALT_TURN_MS of session.ts). */
   haltTurnMs?: number
@@ -924,7 +931,7 @@ function waveTicketCounts(run: Run): { done: number; blocked: number } {
 
 /**
  * The Tickets the last Wave left claimed whose continuation is asked and has not gone: it waits for the Start window or
- * the budget, say. Their turn is over, so nobody works on them (worfy-polish ticket 444). None for a continuation after
+ * the budget, or main is red (worfy-polish ticket 484). Their turn is over, so nobody works on them (worfy-polish ticket 444). None for a continuation after
  * `no-progress`: those are open, and any run takes them.
  */
 function waitingContinuation(run: Run): readonly number[] {
@@ -1098,9 +1105,10 @@ class Run {
    * the linger observer comes, so no event reaches both (worfy-auto-approve ticket 08).
    */
   unobserveSession: () => void = () => undefined
-  settleTimer: ReturnType<typeof setTimeout> | null = null
+  /** The wait for the Tickets still in work after the turn (phase `settling`). */
+  settleTimer: AwakeLimit | null = null
   /** The wait for background tasks (phase `tasks`): their limit, or the grace time after the last one. */
-  tasksTimer: { timer: unknown; looks: ReturnType<typeof setInterval> } | null = null
+  tasksTimer: AwakeLimit | null = null
   /** The limit of a quiet turn (phase `turn`, worfy-stuck-agents ticket 09): set while the Session's turn is quiet. */
   hungTimer: unknown = null
   /** Marks the run alive every ALIVE_EVERY_MS from its first line on (Autopilot.markAlive). */
@@ -1205,7 +1213,7 @@ class Run {
    * it busy as last journaled, since when (ms), the unsubscribe of the Sessions' events, and the grace
    * timer after its last background task; null once the run has taken the Orchestrator, or never waited.
    */
-  wait: { busy: OrchestratorBusy; since: number; unobserve: () => void; grace: unknown } | null = null
+  wait: { busy: OrchestratorBusy; since: number; unobserve: () => void; grace: AwakeLimit | null } | null = null
   /** The start went with "Start anyway": the checks made again when the Orchestrator is free go past a run elsewhere too. */
   override = false
   /** Told the refusal of the checks made again once the Orchestrator was free (AutopilotStartOptions.onLateRefusal). */
@@ -1699,9 +1707,8 @@ export class Autopilot {
     const wait = run.wait
     if (wait === null || run.done || run.cycle.phase === 'stopped') return
     const busy = this.deps.orchestrators.busy?.(run.projectId) ?? null
-    const clock = this.deps.tasksClock ?? realClock
     if (busy !== null) {
-      if (wait.grace !== null) clock.clearTimeout(wait.grace)
+      wait.grace?.cancel()
       wait.grace = null
       if (sameBusy(busy, wait.busy)) return
       wait.busy = busy
@@ -1716,14 +1723,14 @@ export class Autopilot {
       // This read comes after the events that led to it, so the turn of the last task's task-notification may have
       // started and ended before it (worfy-polish ticket 65): the Orchestrator is free then, with no grace time to wait.
       if (this.deps.orchestrators.turnSinceLastTask?.(run.projectId) !== true) {
-        const timer = clock.setTimeout(() => {
+        const grace = this.awakeLimit(this.deps.tasksGraceMs ?? TASKS_GRACE_MS, () => {
           void run.enqueue(async () => {
-            if (run.wait !== wait || wait.grace !== timer) return
+            if (run.wait !== wait || wait.grace !== grace) return
             wait.grace = null
             await this.recheck(run)
           })
-        }, this.deps.tasksGraceMs ?? TASKS_GRACE_MS)
-        wait.grace = timer
+        })
+        wait.grace = grace
         this.publish(run.projectId)
         return
       }
@@ -1838,7 +1845,7 @@ export class Autopilot {
     if (wait === null) return
     run.wait = null
     wait.unobserve()
-    if (wait.grace !== null) (this.deps.tasksClock ?? realClock).clearTimeout(wait.grace)
+    wait.grace?.cancel()
   }
 
   /**
@@ -3334,6 +3341,10 @@ export class Autopilot {
     for (const effect of effects) {
       switch (effect.kind) {
         case 'send-wave':
+          // One closed during the wait is out of worfy's line about the continuation and of the status (worfy-polish ticket 484).
+          if (effect.continued !== undefined && run.continuation !== null && state.asked?.kind === 'continue') {
+            run.continuation = { ...run.continuation, tickets: effect.continued, attempt: state.asked.continuation.attempt }
+          }
           // The gate queue's turn ended and the Tickets changed meanwhile: the run still stops as it was going to.
           if (run.gateQueue !== null) await this.endGateQueue(run, null)
           else await this.sendWave(run)
@@ -3515,20 +3526,20 @@ export class Autopilot {
 
   /**
    * The cycle continues stuck Tickets (worfy-stuck-agents ticket 05): on a red main the run stops with `main-red`
-   * and continues nothing. Otherwise each Ticket gets its `ticket-continued` line, and the next Wave goes as
+   * and continues nothing; those left claimed go to the next run. Otherwise each Ticket gets its `ticket-continued` line, and the next Wave goes as
    * "Run wave" does after a Force stop: the stuck Tickets still in work join it as resumable (runWaveState), and
    * worfy's continuation line goes with its text. Its `wave-started` carries `continuation` (the cycle's).
    */
   private async continueTickets(run: Run, effect: Extract<CycleEffect, { kind: 'continue-tickets' }>): Promise<void> {
-    // The last continuation is over: a stop before this one is journaled names none of its Tickets.
-    run.continuation = null
+    const nums = effect.tickets.map((each) => each.num)
+    // Before main is read: a red one stops the run with these Tickets still claimed and nobody at work on them, and its
+    // run-stopped names them for the next run (cutOffWave; worfy-polish ticket 484).
+    run.continuation = { tickets: nums, attempt: Math.max(...effect.tickets.map((each) => each.attempt)), of: effect.of, cause: effect.cause }
     if (await this.mainIsRed(run)) {
       await this.feed(run, { type: 'main-red' })
       return
     }
     for (const each of effect.tickets) await this.write(run, { kind: 'ticket-continued', ticket: ticketNumber(each.num), attempt: each.attempt, of: effect.of, cause: effect.cause })
-    const nums = effect.tickets.map((each) => each.num)
-    run.continuation = { tickets: nums, attempt: Math.max(...effect.tickets.map((each) => each.attempt)), of: effect.of, cause: effect.cause }
     run.resume = [...new Set([...run.resume, ...nums])]
     await this.sendWave(run)
   }
@@ -4305,16 +4316,17 @@ export class Autopilot {
     }
   }
 
-  /** Starts the settle time-out when the run begins settling, clears it when it stops. */
+  /** Starts the settle time-out when the run begins settling, clears it when it stops; the computer's sleep is no part of it (awakeLimit). */
   private settleTimer(run: Run, before: CycleState['phase']): void {
     const now = run.cycle.phase
     if (now === 'settling' && before !== 'settling') {
-      run.settleTimer = setTimeout(() => {
+      const due = (): void => {
         run.settleTimer = null
         void run.enqueue(() => this.feed(run, { type: 'settle-timeout' }))
-      }, this.deps.settleMs ?? SETTLE_MS)
-    } else if (now !== 'settling' && run.settleTimer !== null) {
-      clearTimeout(run.settleTimer)
+      }
+      run.settleTimer = this.awakeLimit(this.deps.settleMs ?? SETTLE_MS, due, this.deps.settleClock ?? realClock)
+    } else if (now !== 'settling') {
+      run.settleTimer?.cancel()
       run.settleTimer = null
     }
   }
@@ -4334,31 +4346,8 @@ export class Autopilot {
     const ms = live.length > 0 ? (this.deps.backgroundStallMs ?? BACKGROUND_STALL_MS) : (this.deps.tasksGraceMs ?? TASKS_GRACE_MS)
     // The output files of the live tasks as the limit starts; none in the grace time, when no task lives.
     const marks: OutputMarks | null = live.length > 0 ? outputMarks(run.taskOutputs, live) : null
-    this.startTasksTimer(run, ms, marks)
-  }
-
-  /**
-   * Starts the limit of tasksTimer. The computer's sleep is no part of it (worfy-polish ticket 425), by the rule of a
-   * quiet turn (sleptBetween): a limit that is due on waking starts again for the rest of `ms`.
-   */
-  private startTasksTimer(run: Run, ms: number, marks: OutputMarks | null): void {
-    const { lookMs, sleepMs } = this.deps.sleepWatch ?? { lookMs: QUIET_LOOK_MS, sleepMs: SLEEP_GAP_MS }
-    const began = this.now()
-    let awakeAt = began
-    let slept = 0
-    const look = (): void => {
-      const now = this.now()
-      slept += sleptBetween(awakeAt, now, sleepMs)
-      awakeAt = now
-    }
-    const looks = setInterval(look, lookMs)
-    looks.unref()
-    const timer = (this.deps.tasksClock ?? realClock).setTimeout(() => {
-      if (run.tasksTimer?.timer !== timer) return
-      this.clearTasksTimer(run)
-      look()
-      const left = ms - (awakeAt - began - slept)
-      if (slept > 0 && left > 0) return this.startTasksTimer(run, left, marks)
+    run.tasksTimer = this.awakeLimit(ms, () => {
+      run.tasksTimer = null
       // A task whose request waits parked for the owner is waiting, not stalled: the limit starts over.
       if ((run.session?.parkedRequests?.() ?? 0) > 0) return this.tasksTimer(run, false)
       void run.enqueue(() => {
@@ -4370,15 +4359,46 @@ export class Autopilot {
           return { type: 'tasks-timeout', tasks: this.liveTasks(run).length, tickets }
         })
       })
-    }, ms)
-    run.tasksTimer = { timer, looks }
+    })
   }
 
-  /** Ends the limit of tasksTimer, with its looks for a sleep. */
+  /**
+   * Calls `due` once `ms` have passed on `clock`. The computer's sleep is no part of them (worfy-polish tickets 425 and
+   * 484), by the rule of a quiet turn (sleptBetween): a limit that is due on waking starts again for the rest.
+   */
+  private awakeLimit(ms: number, due: () => void, clock: TasksClock = this.deps.tasksClock ?? realClock): AwakeLimit {
+    const { lookMs, sleepMs } = this.deps.sleepWatch ?? { lookMs: QUIET_LOOK_MS, sleepMs: SLEEP_GAP_MS }
+    let cancel = (): void => undefined
+    const start = (rest: number): void => {
+      const began = this.now()
+      let awakeAt = began
+      let slept = 0
+      const look = (): void => {
+        const now = this.now()
+        slept += sleptBetween(awakeAt, now, sleepMs)
+        awakeAt = now
+      }
+      const looks = setInterval(look, lookMs)
+      looks.unref()
+      const timer = clock.setTimeout(() => {
+        clearInterval(looks)
+        look()
+        const left = rest - (awakeAt - began - slept)
+        if (slept > 0 && left > 0) start(left)
+        else due()
+      }, rest)
+      cancel = () => {
+        clock.clearTimeout(timer)
+        clearInterval(looks)
+      }
+    }
+    start(ms)
+    return { cancel: () => cancel() }
+  }
+
+  /** Ends the limit of tasksTimer. */
   private clearTasksTimer(run: Run): void {
-    if (run.tasksTimer === null) return
-    ;(this.deps.tasksClock ?? realClock).clearTimeout(run.tasksTimer.timer)
-    clearInterval(run.tasksTimer.looks)
+    run.tasksTimer?.cancel()
     run.tasksTimer = null
   }
 
@@ -4933,7 +4953,7 @@ export class Autopilot {
     run.aliveTimer = null
     if (run.prsTimer !== null) (this.deps.prsClock ?? realClock).clearTimeout(run.prsTimer)
     run.prsTimer = null
-    if (run.settleTimer !== null) clearTimeout(run.settleTimer)
+    run.settleTimer?.cancel()
     run.settleTimer = null
     this.clearTasksTimer(run)
     if (run.hungTimer !== null) (this.deps.tasksClock ?? realClock).clearTimeout(run.hungTimer)

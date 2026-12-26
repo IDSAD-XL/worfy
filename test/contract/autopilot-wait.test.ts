@@ -163,6 +163,8 @@ interface HarnessOptions {
   linked?: LinkedRuns[]
   /** A run in the Run mode Start window, over this window, with the Limits' clock at `now()`. */
   window?: { from: number; to: number; now: () => number }
+  /** The clock the run tells a sleep of the computer by (the Limits'); without it and `window` the wall clock. */
+  now?: () => number
   /** The script of the run's unattended Orchestrator. */
   unattended?: 'autopilot-waves' | 'autopilot-waves-held'
   /** Auto-approval On: each run opens a fake policy (fakeApproval), and its folder is the Session's TMPDIR. */
@@ -265,6 +267,7 @@ function harness(options: HarnessOptions = {}) {
     heldEvents = null
     for (const deliver of held) deliver()
   }
+  const limitsAt = (now: () => number) => ({ state: emptyLimits, observeSession: () => () => undefined, send: (sessionId: string, text: string) => void registry.get(sessionId).send(text), now, schedule: () => () => undefined })
   const autopilot = new Autopilot({
     projectRoot: () => repo,
     selfRefusal: () => Promise.resolve(null),
@@ -283,11 +286,12 @@ function harness(options: HarnessOptions = {}) {
     haltTurnMs: HALT_MS,
     ...(options.approval === true ? { approval: { mode: () => 'on' as const, open: () => Promise.resolve(fakeApproval(approvals)) } } : {}),
     ...(linked === undefined ? {} : { origin: () => Promise.resolve(ORIGIN), linkedRuns: () => Promise.resolve(linked) }),
+    ...(options.now === undefined ? {} : { limits: limitsAt(options.now) }),
     ...(window === undefined
       ? {}
       : {
           runSettings: () => ({ mode: 'start-window' as const, window: { from: window.from, to: window.to } }),
-          limits: { state: emptyLimits, observeSession: () => () => undefined, send: (sessionId: string, text: string) => void registry.get(sessionId).send(text), now: window.now, schedule: () => () => undefined },
+          limits: limitsAt(window.now),
         }),
   })
   autopilots.push(autopilot)
@@ -416,13 +420,14 @@ describe('a run accepted while the Orchestrator is busy waits for it (worfy-auto
     expect(h.calls.filter((call) => call.kind === 'close')).toEqual([])
   })
 
-  it('after the last task the run waits the grace time for its task-notification turn, and goes on without that turn once the time is out', async () => {
+  it.each(['awake', 'asleep'] as const)('after the last task the run waits the grace time for its task-notification turn, and goes on without that turn once the time is out; the computer %s meanwhile', async (computer) => {
     // The last task ends, and its task-notification turn never comes.
     const lines = readFileSync(join(scriptsDir, 'autopilot-wait-tasks.jsonl'), 'utf8').trim().split('\n')
     const lastChange = lines.findLastIndex((line) => line.includes('"background_tasks_changed"'))
     writeFileSync(join(scriptsDir, 'autopilot-wait-late.jsonl'), `${[...lines.slice(0, lastChange + 1), '{"fake":"wait_release","name":"never"}'].join('\n')}\n`)
     holdWaveTurn()
-    const h = harness({ attended: 'autopilot-wait-late', unattended: 'autopilot-waves-held' })
+    let now = Date.now()
+    const h = harness({ attended: 'autopilot-wait-late', unattended: 'autopilot-waves-held', now: () => now })
     const session = await personInTurn(h, 'start the helpers')
     await until(() => session.backgroundTasks().length === 2, 'the two helpers')
     for (const text of ['first queued', 'second queued', 'third queued']) session.send(text)
@@ -435,6 +440,16 @@ describe('a run accepted while the Orchestrator is busy waits for it (worfy-auto
     expect(h.state()).toMatchObject({ status: 'waiting', waitingFor: 'orchestrator', busy: { turn: false, queued: 0, tasks: [] } })
     expect(await h.kinds()).not.toContain('orchestrator-free')
     expect(h.requests.map((request) => request.unattended)).toEqual([false])
+    if (computer === 'asleep') {
+      // The grace time comes due during the sleep: its timer fires at once on waking, and the turn may still come
+      // (worfy-polish ticket 484).
+      now += 8 * 60 * 60_000
+      h.clock.fire(GRACE_MS)
+      await new Promise((done) => setTimeout(done, 50))
+      expect(await h.kinds()).not.toContain('orchestrator-free')
+      expect(h.clock.pending()).toContain(GRACE_MS)
+    }
+    now += GRACE_MS
     h.clock.fire(GRACE_MS)
     await waveOne(h)
     expect(h.requests.map((request) => request.unattended)).toEqual([false, true])

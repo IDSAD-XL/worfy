@@ -328,7 +328,7 @@ holds the run to its 2 hours. Only Claude Code tells worfy of background tasks: 
   the Session is yours, and the agent answers it there. When that turn failed, the reason names the failure too, and a
   message behind an agent that stopped waits for **Send queued**. So does a message behind an agent that refuses the change
   of hands or does not answer it within a minute: it stays in the queue, held, and a later answer neither sends it nor adds
-  a second one. An Interrupt of yours in that minute holds it too. When worfy quits meanwhile, the message is back in the queue of the same Session after the start, held, by the
+  a second one. An Interrupt of yours in that minute holds it too. A message you write in that minute waits in the same way. When worfy quits meanwhile, the message is back in the queue of the same Session after the start, held, by the
   rules of [Sessions](sessions.md);
 - you write while the run waits for its background tasks: the tasks go on in your Session.
 
