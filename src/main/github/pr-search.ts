@@ -369,7 +369,7 @@ export class PrSearch {
       cursor: cursorOf(next, built.queries),
       viewer,
       rate,
-      pausedUntil: null,
+      pausedUntil: this.pausedUntil(account, notices),
       searchedAt: new Date(now).toISOString(),
       fromMemory: false,
       notices,
@@ -382,7 +382,6 @@ export class PrSearch {
   private async one(project: PrSearchProject, pull: { repo: string; number: number }): Promise<PrSearchResult> {
     const { row, notices } = await this.pull(project, pull)
     const account = await this.options.account(project.root)
-    const paused = notices.some(({ kind }) => kind === 'rate-limit') ? this.options.rates.accountPause(account) : null
     return {
       queries: [`${pull.repo}#${pull.number}`],
       rows: row === null ? [] : [row],
@@ -390,11 +389,17 @@ export class PrSearch {
       cursor: null,
       viewer: this.viewers.get(account ?? '') ?? null,
       rate: null,
-      pausedUntil: paused === null ? null : new Date(paused.until).toISOString(),
+      pausedUntil: this.pausedUntil(account, notices),
       searchedAt: new Date(this.now()).toISOString(),
       fromMemory: false,
       notices,
     }
+  }
+
+  /** When rows GitHub refused for its rate limit, as `notices` say, can be read again; null when none were. */
+  private pausedUntil(account: string | null, notices: readonly PrSearchNotice[]): string | null {
+    const paused = notices.some(({ kind }) => kind === 'rate-limit') ? this.options.rates.accountPause(account) : null
+    return paused === null ? null : new Date(paused.until).toISOString()
   }
 
   /** One PR of the results: the inbox's row, the one in memory, or a read of it. */

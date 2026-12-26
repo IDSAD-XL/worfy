@@ -10,6 +10,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { INBOX_REREAD_MS, PrInbox, type PrInboxProject } from '../../src/main/github/inbox'
 import { BUILT_IN_SEARCHES, PR_SEARCHES_MAX, PrSearch, prSearchesPath, saveSearch } from '../../src/main/github/pr-search'
+import { GhExitError, type GhRunner } from '../../src/main/github/prs'
 import { prSearchHandlers } from '../../src/main/ipc/pr-search'
 import { createLinkIpc, LinkPeer, readOnlyRefusal } from '../../src/main/link/ipc-adapter'
 import { prInboxStatePath, prInboxSetting } from '../../src/main/projects/pr-inbox-state'
@@ -484,6 +485,36 @@ describe('prSearch.run: the rate limit, shared with the PR inbox', () => {
     expect(result.pausedUntil).toBe(new Date(START + 120_000).toISOString())
     expect(result.rows).toEqual([])
     expect(bench.inbox.accountPause(ME)?.until).toBe(START + 120_000)
+  })
+
+  /** The search of `bench` over a gh that refuses each details query with the secondary rate limit while `refused.now`. */
+  function refusingRows(bench: Bench) {
+    const refused = { now: true }
+    const gh: GhRunner = (args, ...rest) =>
+      refused.now && args.some((arg) => arg.startsWith('k0='))
+        ? Promise.reject(new GhExitError('gh: You have exceeded a secondary rate limit (HTTP 403)', 'HTTP/2.0 403 Forbidden\r\nRetry-After: 60\r\n\r\n{"message":"You have exceeded a secondary rate limit"}'))
+        : bench.gh.run(args, ...rest)
+    const search = new PrSearch({ run: gh, account: async () => ME, repos: async () => [API, WEB], inboxRow: () => null, rates: bench.inbox, now: () => bench.clock.now })
+    return { refused, ask: () => search.run(bench.project, { text: 'retry', scope: 'project' }) }
+  }
+
+  it('a refusal of the rows, not of the search: it says until when too, so the view searches again then, and that search has the rows (worfy-polish 489)', async () => {
+    const bench = setUp([stubPull(WEB, 5)])
+    bench.answers([{ q: PROJECT_Q, nodes: [node(WEB, 5)] }])
+    const { refused, ask } = refusingRows(bench)
+    const paused = await ask()
+    expect(paused).toMatchObject({ rows: [], pausedUntil: new Date(START + 60_000).toISOString() })
+    expect(paused.notices.map((each) => each.kind)).toEqual(['rate-limit'])
+    refused.now = false
+    bench.clock.now = Date.parse(paused.pausedUntil!)
+    expect(await ask()).toMatchObject({ rows: [{ number: 5 }], pausedUntil: null, notices: [] })
+  })
+
+  it('a limit found low by an answer that has every row: nothing is to be searched again (worfy-polish 489)', async () => {
+    const bench = setUp([stubPull(WEB, 5)])
+    bench.answers([{ q: PROJECT_Q, nodes: [node(WEB, 5)] }], { limit: 5000, remaining: 120, resetAt: '2026-11-20T09:40:00Z' })
+    expect(await run(bench, 'retry')).toMatchObject({ rows: [{ number: 5 }], pausedUntil: null, notices: [] })
+    expect(bench.inbox.accountPause(ME)).not.toBeNull()
   })
 })
 

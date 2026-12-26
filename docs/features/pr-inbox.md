@@ -192,7 +192,8 @@ under them. It finds any pull request the Project's GitHub account can see, not 
 - **Notices** of section 10 of the spec stand above the results: a repository the account cannot see, a token not
   authorized for an organization's single sign-on (with **Authorize**, GitHub's link), results some organizations hide
   behind single sign-on, part of the results when GitHub timed out, the first 1,000 only, the search paused until a
-  time by GitHub's rate limit (the search then runs again by itself at that time, unless another search or Clear
+  time by GitHub's rate limit (the search then runs again by itself at that time, also when GitHub refused only the
+  details of its rows, unless another search or Clear
   comes first; a Load more it refuses keeps the pages shown), a refused sign-in (with **Open Health check**, or the line that names the Linked machine, as in the status line). GitHub's own words of a search it cannot
   parse (422) stand under the field instead, and the field is framed red until the text changes.
 
