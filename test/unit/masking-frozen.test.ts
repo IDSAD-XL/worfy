@@ -131,7 +131,7 @@ describe('made-up texts', () => {
     'const password: string = "~"',
     "DB_PASSWORD=$'~\\'x'",
     // Known forms of keys, in two parts: no scanner takes them for real ones.
-    'curl -H "X-Auth: Bearer a1B2c3D4e5F6g7H8~"',
+    `curl -H "X-Auth: ${'Bea'}rer a1B2c3D4e5F6g7H8~"`,
     `use ${'gh'}p_a1B2c3D4e5F6g7H8i9J0k1 ~`,
     `use ${'s'}k-proj-a1B2c3D4e5F6g7H8 ~`,
     `use ${'ey'}JhbGciOiJI.eyJzdWIiOiIx.c2lnbmF0dXJl ~`,
