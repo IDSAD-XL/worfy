@@ -1,6 +1,6 @@
 # Sessions
 
-> Перевод [английской версии](../sessions.md), commit `d6e58642`.
+> Перевод [английской версии](../sessions.md), commit `same-pr`.
 
 Два Feature. **Session** — один разговор с агентом одного Vendor-а, Claude Code или Codex. **Subagent** — агент, которого
 запустила Session. Transcript, Claude home, Memory и Limits описаны на странице [Transcripts and usage](transcripts-and-usage.md).
@@ -108,7 +108,7 @@ worfy. Более близкое сообщение всё ещё считает
 Session, которую пользователь запустил вручную и ничего в неё не написал, идёт по правилам выше. Session Node, которому они
 не дают продолжить, получает тогда только свою очередь, придержанную. Так же и Orchestrator, в котором пользователь или run
 Autopilot-а начал тем временем другую сессию; при run-е — когда run кончится. Orchestrator, который не продолжает,
-только записывается в лог и получает свою очередь обратно придержанной. Тот, который не открылся и очереди не имел,
+только записывается в log и получает свою очередь обратно придержанной. Тот, который не открылся и очереди не имел,
 пробуется снова при следующем старте worfy. Пока он не может (не открывается, его сессию ведёт другая программа, его занял run
 Autopilot-а), очередь ждёт в `live-sessions.json` снятия паузы, конца run-а или следующего старта worfy. Тот, чей агент ещё
 не назвал свою сессию, получает свою очередь обратно придержанной и никакого сообщения. Так же и Orchestrator, который
@@ -122,8 +122,8 @@ Claude Code не
 только час считается до старта, а не до снятия паузы. Session, в которой пользователь тем временем работал, сообщения не
 получает; Orchestrator среди них получает обратно свою очередь, какой она была до перезапуска, придержанной, — и только
 когда там нет run-а Autopilot-а, который идёт, ждёт или был оборван перезапуском. Пока оборванный run ждёт Resume или
-Discard, turn и очередь Orchestrator-а остаются придержанными, и лог приложения об этом говорит. После Discard они
-продолжают, как описано выше. После Resume run забирает Orchestrator: turn не продолжается, о чём тоже говорит лог, а
+Discard, turn и очередь Orchestrator-а остаются придержанными, и log приложения об этом говорит. После Discard они
+продолжают, как описано выше. После Resume run забирает Orchestrator: turn не продолжается, о чём тоже говорит log, а
 очередь возвращается, придержанной, когда run кончится. Очередь Orchestrator-а, который не смог продолжить при снятии
 паузы, возвращается так же. То, что ждёт, остаётся в `live-sessions.json`, поэтому оно ждёт и через второй перезапуск во
 время паузы. Следующая Wave Orchestrator-а после Update на границе Wave ждёт снятия паузы и Discard так же, хранясь в
@@ -468,7 +468,10 @@ Project-а этой Session ([Habits](habits.md#the-habits-chip)).
 
 Выбор сохраняется для каждого Node. Повреждённое сохранённое поле откатывается к значению по умолчанию.
 
-**Разрешения.** Вне Bypass permissions Claude Code спрашивает перед tool, и в transcript-е появляется карточка.
+**Разрешения.** Вне Bypass permissions Claude Code спрашивает перед tool, и в transcript-е появляется карточка. В Bypass
+permissions несколько вызовов всё равно спрашивают, например тот, о котором спрашивает guard Harness-а. Когда Auto-approval
+Project-а стоит в All, карточки нет: worfy отвечает на запрос «да», а у его вызова стоит отметка `auto-approved`
+([Auto-approval](auto-approval.md#all)). Вопросы, планы и предложенные изменения Profile по-прежнему приходят к вам.
 
 - Allow: только этот вызов.
 - Always allow: эта операция до конца этой Session. Кнопка говорит, что она запоминает:
@@ -752,7 +755,7 @@ Ticket, который ждёт вашего ответа, показывает 
 сначала слова worfy (Ticket, его `Blocked reason:`, указание записать ответ в Ticket и вернуть его в open; во время run-а
 Autopilot-а ещё — не начинать его в этой Wave), затем ваши слова без изменений. Во время run-а под полем стоит строка
 «Autopilot runs: your answer waits in its queue and changes the run». Затем Ask читается «Sent» и выходит из числа, пока у
-Ticket-а не изменятся `Status:` или `Blocked reason:`; сутки без изменения — и он читается «Not recorded yet», с Send
+Ticket-а не изменится `Status:`, `Blocked reason:` или вопрос; сутки без изменения — и он читается «Not recorded yet», с Send
 again. Когда отметку «Sent» сохранить не удалось, причина стоит под полем, и Ask не читается «Sent». Ask-и Resume тоже
 раскрываются на месте. Run Autopilot-а, оборванный перезапуском, говорит, чем и когда его оборвало, с Resume и Discard,
 как его строка на Canvas. Run, кончившийся сбоем, даёт причину из своего journal-а, с «Start again…» (окно Start Autopilot
@@ -798,7 +801,7 @@ Orchestrator-а, — «Open in the Orchestrator»: вкладка Session с о�
 виде и в focus mode — у края окна.
 Каждая другая Session, кроме Product Session, — и Session только для чтения
 тоже — несёт «← Orchestrator» в начале шапки, на месте значка Session; кнопка открывает разговор Orchestrator-а, как
-«Go to Orchestrator» палитры. При ширине меньше 1400 пикселей шапка показывает одну стрелку и не теряет на неё места;
+«Go to Orchestrator» в Command palette. При ширине меньше 1400 пикселей шапка показывает одну стрелку и не теряет на неё места;
 имя кнопки и её tooltip всё равно говорят, куда она ведёт. Окно Subagent-а вместо неё сохраняет свою стрелку назад к
 родителю.
 
@@ -917,7 +920,7 @@ summary, решает Harness: его правила сжатия идут в Cl
   предыдущего Epic-а, пока run не запустит новую сессию для одной из следующих Wave.
 
 **Уведомления.** Системное уведомление уходит, когда Session заканчивает turn, просит разрешение или задаёт вопрос, а фокуса
-нет ни в одном окне worfy. Session, которую ведёт run по расписанию, — исключение: уведомление шлёт сам run
+нет ни в одном окне worfy. Session, которую ведёт scheduled run, — исключение: уведомление шлёт сам run
 ([Schedules](schedules.md)). Session из терминала или Claude desktop уведомляет, когда её статус переходит из busy в idle. Одна
 Session шлёт не больше одного уведомления за 10 секунд. Клик открывает эту Session. Session другого Project-а сначала
 переключает окно на этот Project; так же делает «Open» на toast-е вопроса от Session, которой нет на экране. Когда этот
@@ -1067,6 +1070,7 @@ transcript-ов ([Vendors](vendors.md)). События идут всем кли
 или его дерево говорит, что он кончился (live Session Codex не шлёт события о конце Subagent-а), а все списки — когда
 Session закрывается или останавливается с ошибкой; хранятся списки не больше 20 Subagent-ов, и первым уходит тот, кто
 шагал давнее всех. Его собственные вызовы Agent и Workflow и ответы на них есть в обоих местах — для дерева Subagent-ов.
+Одобрение режима Auto-approval All тоже не входит в эти 5000: id одобренных вызовов store хранит рядом с ними, для отметок.
 События `queue`, `settings`, `context` и `cache` не строки transcript-а: store хранит только последнее из каждого вида, а
 событие `cache` — только до следующего `result`. Потоковые события `delta` ждут следующего кадра анимации и дают одно
 обновление store за кадр, или через 100 ms в окне, которое кадров не рисует (скрытом; там этот таймер может опоздать до
@@ -1234,6 +1238,7 @@ Subagent-а Session на Codex файла нет, и отметки он не п
 | Состояние в renderer, свёртка, подписи | `src/renderer/claude-home/subagents.ts` |
 | Строка статуса работающего Subagent-а | `src/renderer/session/agent-status.ts`, `src/renderer/session/SubagentStatusLine.tsx`, `src/renderer/claude-home/subagents.ts` (`useSubagentLine`), `src/main/vendors/codex/items.ts` (`follow`) |
 | Шаги работающего Subagent-а | `src/renderer/session/store.ts` (`steps`), `src/renderer/session/fold.ts` (`subagentSteps`), `src/renderer/session/Transcript.tsx` |
+| Вызовы, которые пропустил Auto-approval All | `src/renderer/session/approved-calls.ts`, `src/renderer/session/store.ts` (`approved`) |
 | Rail | `src/renderer/session/rail/SubagentsRail.tsx` |
 | Canvas | `src/renderer/canvas/sources/subagents.ts`, `src/renderer/canvas/nodes/SubagentNode.tsx` |
 

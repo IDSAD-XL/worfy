@@ -1,6 +1,6 @@
 # App shell
 
-> Перевод [английской версии](../app-shell.md), commit `d6e58642`.
+> Перевод [английской версии](../app-shell.md), commit `same-pr`.
 
 То, что окружает Canvas в каждом окне и на каждом Project-е. Девять Feature: **Sidebar**, **View buttons**, **Footer**,
 **Command palette**, **Shortcuts**, **Menu**, **Settings**, **worfy Guide** и **Theme**. У десятой,
@@ -281,7 +281,7 @@ Alt+← и Alt+→, а на rail Alt+↑ и Alt+↓ двигают кнопку.
 
 Окно на Project-е Linked machine показывает layout этого компьютера, и перемещение в нём меняет layout этого компьютера:
 настройки приложения читаются и пишутся здесь, а не на Linked machine. Его badge-и считают то, что показывают его
-собственные виды.
+собственные виды, а tooltip кнопки Schedules говорит «on the Linked machine»: её вид показывает Schedule-ы той Machine.
 
 ### How it works
 
@@ -550,7 +550,7 @@ wave, Run all accepted, Ship ticket, Fix checks, Resolve conflicts и Address co
 | Canvas | Drag without snapping | ⌘ + drag | Ctrl + drag |
 | Focus mode | Open the selection in focus mode | ⌘↩ | Ctrl+Enter |
 | Focus mode | Leave focus mode | Esc | Esc |
-| Find | Find on the Canvas или in the Session | ⌘F | Ctrl+F |
+| Find | Find on the Canvas, а также в Session | ⌘F | Ctrl+F |
 | Find | Next match, Previous match | Enter, ⇧Enter | Enter, Shift+Enter |
 | Find | Close the find bar | Esc | Esc |
 | Session | Back to what started the Subagent | ⌘[ | Ctrl+[ |

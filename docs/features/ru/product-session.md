@@ -1,6 +1,6 @@
 # Product Session
 
-> Перевод [английской версии](../product-session.md), commit `cd9f70f3`.
+> Перевод [английской версии](../product-session.md), commit `same-pr`.
 
 Product Session — Session, которая не пишет код, а советует Product owner-у: предлагает, спорит с планом, пишет черновики
 Epic-ов и записывает разговор на Mind map. Решает человек. На странице три раздела: Product Session описывает саму Session и
@@ -143,8 +143,11 @@ Product Session предлагает и никогда не ставит Epic в
 - Каждый отказ несёт причину, которую читает агент. Hook отказывает в любом режиме разрешений, и в `bypassPermissions`.
 - Папка Product Session — `docs/product/` Project-а в Full mode и `<Workflow folder>/product/` в Silent mode. Если её
   не удалось найти, отклоняется любая запись файла.
-- Запись файла вне этой папки — вопрос, а не отказ: в чате карточка разрешения «Product Session wants to write <путь>» с
-  **Allow once**, **Always allow in <папка>** и **Deny**, в любом режиме разрешений, и в `bypassPermissions`. Allow once
+- Запись файла вне этой папки — вопрос, а не отказ, если только Auto-approval Project-а не стоит в All: в чате карточка
+  разрешения «Product Session wants to write <путь>» с **Allow once**, **Always allow in <папка>** и **Deny**, в любом режиме
+  разрешений, и в `bypassPermissions`. При Auto-approval All карточки нет: worfy разрешает эту одну запись, папку в список не
+  добавляет, а чат показывает одну строку с tool-ом, путём и `auto-approved`, пока окно не закроют или не перезагрузят
+  ([Auto-approval](auto-approval.md#all)). Allow once
   пропускает эту запись; Deny отклоняет, и агент читает, что владелец отказал. Always allow in <папка> пропускает её и
   добавляет папку файла (не весь репозиторий) в список Project-а «Product Session may also write here»; следующая запись
   ниже этой папки идёт без вопроса, в соседнюю — снова с вопросом. Для файла прямо в папке Project-а, в папке над ней

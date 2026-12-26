@@ -1,6 +1,6 @@
 # Starting Autopilot from a chat
 
-> Перевод [английской версии](../autopilot-chat.md), commit `ddb31032`.
+> Перевод [английской версии](../autopilot-chat.md), commit `same-pr`.
 
 Как run [Autopilot](autopilot.md) запускается из чата Session: командой `/worfy:epic-wave`, которую набирает человек,
 или canvas-инструментом `autopilot_start`, который агент вызывает, когда его просят словами. Если термины незнакомы,
@@ -57,8 +57,9 @@ Epic-и в их порядке (`epics` в `autopilot.confirm.answer`), и run �
 пользователя в том же окне **Start Autopilot**, что и кнопка, в его виде «Agent asks»: под заголовком —
 `Asked by Session "<first 8 characters of the Session id>" in a chat · answer within 9:59` и обратный отсчёт 10 минут;
 последняя минута — цветом блокировки. Для просьбы Assistant-а там стоит `Asked by the Assistant · answer within 9:59`.
-Факты, Modes и Run mode — как у кнопки, но прочитаны на этой Machine и тогда, когда окно показывает Linked machine.
-Человек выбирает там Run mode этого
+Факты, Modes и Run mode — как у кнопки, но прочитаны на этой Machine и тогда, когда окно показывает Linked machine (в
+таком окне у этой просьбы нет «change in Modes»: оно может открыть только Orchestrator той Linked machine). Человек
+выбирает там Run mode этого
 одного run-а. Фокус — на **Cancel**, Esc — Cancel, ⌘↩ (Ctrl+Enter на Windows) — **Start Autopilot**. Строки прогноза
 приводит страница [Run planning](run-planning.md). Окно открывается в одном окне Machine Project-а, то есть Machine, на
 которой идёт Session: в окне с фокусом, иначе в окне на экране, иначе в свёрнутом или скрытом окне, которое сначала

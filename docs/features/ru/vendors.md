@@ -1,6 +1,6 @@
 # Vendors
 
-> Перевод [английской версии](../vendors.md), commit `d6e58642`.
+> Перевод [английской версии](../vendors.md), commit `same-pr`.
 
 Один Feature. **Vendor** — производитель агента, на котором идёт [Session](sessions.md): Claude Code (Anthropic) или Codex
 (OpenAI). Страница описывает, как пользователь выбирает Vendor-а и входит в него, что есть и чего нет у Session Codex, как
@@ -151,7 +151,8 @@ tool <tool> of the MCP server <server>» и показывает аргумен�
   останавливает.
 
 Запрос Subagent-а кончается вместе с ходом этого Subagent-а, как и другие его запросы. Unattended Session отвечает через
-[Auto-approval](auto-approval.md#во-время-run-а).
+[Auto-approval](auto-approval.md#во-время-run-а). При Auto-approval All worfy принимает каждый запрос любой Session Codex этого
+Project-а, каждый раз только этот один запрос ([Auto-approval](auto-approval.md#all)).
 
 MCP-сервер может и сам попросить у человека ввод: форму для заполнения или страницу, которую надо открыть. Формы для этого у
 worfy нет: запрос отклоняется, а Session говорит «The MCP server <server> asked for input, which worfy does not show here: the
