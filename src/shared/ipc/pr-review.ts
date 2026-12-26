@@ -80,9 +80,10 @@ export const reviewDraftSchema = z
     /**
      * The Agent review of the draft: the id of its Session (the app's id) and its state. `run` — the id of the scheduled
      * run that started the draft (worfy-polish ticket 372); `touched` — the person changed that draft or stopped its
-     * agent, so no later run replaces it. An Agent review the person starts over the draft drops both.
+     * agent, so no later run replaces it. An Agent review the person starts over the draft drops both. `reason` — why an
+     * Agent review stopped by itself, one line for the bar: its last turn failed or was interrupted (worfy-polish ticket 496).
      */
-    agent: z.object({ sessionId: z.string(), state: z.enum(AGENT_REVIEW_STATES), run: z.string().optional(), touched: z.literal(true).optional() }).loose().optional(),
+    agent: z.object({ sessionId: z.string(), state: z.enum(AGENT_REVIEW_STATES), run: z.string().optional(), touched: z.literal(true).optional(), reason: z.string().optional() }).loose().optional(),
     /** The files marked Viewed: path → the blob sha it was viewed at. */
     viewed: z.record(z.string(), z.string()),
     state: z.enum(REVIEW_DRAFT_STATES),

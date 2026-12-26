@@ -5,7 +5,8 @@
 //   suggests; Take over on the agent's draft, Ask the agent to add comments on the person's; Discard, which asks
 //   «Discard N pending comments?» first, and with no comment is active only once the head moved past the draft (nothing
 //   can be commented on then until it goes, worfy-polish ticket 327); Finish review, which opens the dialog of Submit review (ticket 11,
-//   FinishReviewDialog.tsx; ⌘⇧↵ too). A Submit GitHub did not confirm or refused leaves its reason on the bar.
+//   FinishReviewDialog.tsx; ⌘⇧↵ too). A Submit GitHub did not confirm or refused leaves its reason on the bar, and so
+//   does an Agent review whose last turn failed or was interrupted, beside «Agent stopped» (worfy-polish ticket 496).
 // - A Submit that did not finish (worfy quit while it ran: «Submitting did not finish»), or that GitHub did not confirm:
 //   the texts that went stay as they are — no Ask the agent, no Take over — and Finish review submits them again; main
 //   first looks whether GitHub has them. Discard stays, warning that the review may be on GitHub already: the lookup
@@ -119,6 +120,11 @@ export function ReviewBar({ draft, count, canChange, moved, finishWhy, onStop, o
           {pending ? 'Finish review submits it again: worfy first looks whether GitHub has it already.' : words}
         </span>
         {draft.agent?.state === 'stopped' ? <span className="w-pr-review-flag">Agent stopped</span> : null}
+        {draft.agent?.state === 'stopped' && draft.agent.reason !== undefined ? (
+          <span className="w-pr-review-bar__error" data-testid="pr-review-agent-reason">
+            {draft.agent.reason}
+          </span>
+        ) : null}
         {draft.suggestedEvent !== undefined ? (
           <span data-testid="pr-review-suggests">
             · The agent suggests: <b>{EVENT_WORDS[draft.suggestedEvent]}</b>

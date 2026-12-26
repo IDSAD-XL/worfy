@@ -459,6 +459,76 @@ describe('the watch of an Agent review', () => {
   })
 })
 
+// worfy-polish ticket 496: any idle Session after a turn counted as a finished review.
+describe('how the turn of an Agent review ended', () => {
+  const COMMENT = { path: 'src/upload.ts', line: 3, side: 'RIGHT' as const, body: 'A magic number.' }
+
+  /** An Agent review in its turn, one comment written. */
+  async function inTurn(script: string): Promise<{ s: Setup; sessionId: string }> {
+    const s = await setup({ script })
+    const { sessionId } = ok(await s.call<Started>('prReview.agentReview', { ...pull, head: HEAD, fill: 'new' }))
+    await vi.waitFor(() => expect(s.registry.get(sessionId).state).toBe('busy'), { timeout: ms(10_000) })
+    await agentWrites(s.file, (draft) => {
+      draft.payload.comments.push(COMMENT)
+      draft.anchors.push({ text: 'const tries = 3', by: 'agent' })
+    })
+    // Two whole looks of the watch see the turn running.
+    s.failLooks(2)
+    await vi.waitFor(() => expect(s.failing()).toBe(0), { timeout: ms(10_000) })
+    return { s, sessionId }
+  }
+
+  it('a turn that failed (the usage limit): stopped, with the first line of the reason; the comments stay', { timeout: ms(30_000) }, async () => {
+    const { s, sessionId } = await inTurn('pr-review-agent-failed')
+    s.releases.release('end')
+    await vi.waitFor(() => expect(s.agent.watching()).toBe(0), { timeout: ms(10_000) })
+    expect(s.onDisk()).toMatchObject({ state: 'draft', payload: { comments: [COMMENT] } })
+    expect(s.onDisk().agent).toEqual({ sessionId, state: 'stopped', reason: "You've hit your limit · resets 7:10am (UTC)" })
+    expect(s.changed.at(-1)).toEqual(pull)
+  })
+
+  it('a turn a person interrupted: stopped, and the reason says so', { timeout: ms(30_000) }, async () => {
+    const { s, sessionId } = await inTurn('interrupt')
+    await s.registry.get(sessionId).interrupt()
+    await vi.waitFor(() => expect(s.agent.watching()).toBe(0), { timeout: ms(10_000) })
+    expect(s.onDisk().payload.comments).toEqual([COMMENT])
+    expect(s.onDisk().agent).toEqual({ sessionId, state: 'stopped', reason: 'The turn was interrupted' })
+  })
+
+  it('an agent that died: stopped, with the reason', { timeout: ms(30_000) }, async () => {
+    const s = await setup({ script: 'crash' })
+    const { sessionId } = ok(await s.call<Started>('prReview.agentReview', { ...pull, head: HEAD, fill: 'new' }))
+    await vi.waitFor(() => expect(s.agent.watching()).toBe(0), { timeout: ms(10_000) })
+    expect(s.registry.get(sessionId).state).toBe('error')
+    expect(s.onDisk().agent).toMatchObject({ sessionId, state: 'stopped' })
+    expect(s.onDisk().agent?.reason).toMatch(/\S/u)
+    expect(s.onDisk().agent?.reason).not.toContain('\n')
+  })
+
+  it('a turn that failed with a message of the person in the queue: the next turn goes on writing, and its end is the end', { timeout: ms(30_000) }, async () => {
+    const { s, sessionId } = await inTurn('pr-review-agent-failed')
+    s.registry.get(sessionId).send('Go on')
+    s.releases.release('end')
+    await vi.waitFor(() => expect(messages(s.calls).at(-1)).toBe('Go on'), { timeout: ms(10_000) })
+    s.failLooks(2)
+    await vi.waitFor(() => expect(s.failing()).toBe(0), { timeout: ms(10_000) })
+    expect(s.onDisk().agent?.state).toBe('writing')
+    s.releases.release('next')
+    await vi.waitFor(() => expect(s.agent.watching()).toBe(0), { timeout: ms(10_000) })
+    expect(s.onDisk().agent).toEqual({ sessionId, state: 'done' })
+  })
+
+  it('the reason goes with its review: a new Agent review over the draft and its Stop have none', { timeout: ms(30_000) }, async () => {
+    const { s } = await inTurn('pr-review-agent-failed')
+    s.releases.release('end')
+    await vi.waitFor(() => expect(s.onDisk().agent?.reason).toBeDefined(), { timeout: ms(10_000) })
+    const next = ok(await s.call<Started>('prReview.agentReview', { ...pull, head: HEAD, fill: 'add' }))
+    expect(s.onDisk().agent).toEqual({ sessionId: next.sessionId, state: 'writing' })
+    ok(await s.call('prReview.stopAgent', pull))
+    expect(s.onDisk().agent).toEqual({ sessionId: next.sessionId, state: 'stopped' })
+  })
+})
+
 // worfy-polish ticket 409: the turn ended while a Subagent went on, and the review was shown as finished.
 describe('an Agent review whose Session has a background task', () => {
   /** The Session's turn ended, its background task lives; each look since then has seen both. */

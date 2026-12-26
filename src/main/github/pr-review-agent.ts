@@ -14,7 +14,8 @@
 //   depend on the file events of the OS. Not a poll of the file's stat (chokidar `usePolling`, fs.watchFile): that poll
 //   takes its first state from a stat that runs later, on the thread pool, and a write landing before it was never seen.
 //   It ends when the draft says the agent is done or stopped, when the Session's work ends (the draft is then marked
-//   done) or the Session closes (stopped), and on Stop. The work ends with a turn, but not while a background task of the
+//   done, or stopped with the reason when the last turn failed or was interrupted, worfy-polish ticket 496) or the
+//   Session closes (stopped), and on Stop. The work ends with a turn, but not while a background task of the
 //   Session lives: its end starts one more turn, waited for TASKS_GRACE_MS at most (worfy-polish ticket 409). A mark of
 //   the end that failed is tried again at the next look; a draft that cannot be read then is given END_LOOKS looks
 //   (worfy-polish ticket 378).
@@ -33,7 +34,7 @@
 // Nothing here reaches GitHub; the Session's own writes there are refused by the skill's text and the guard hook.
 import { existsSync } from 'node:fs'
 import type { SessionState } from '../../shared/agent/events'
-import { submitPending, TEXTS_LOCKED, untouchedRunDraft, unwrittenRunDraft, type PrReviewDraftAnswer, type ReviewDraft } from '../../shared/ipc/pr-review'
+import { submitPending, TEXTS_LOCKED, untouchedRunDraft, unwrittenRunDraft, type AgentReviewState, type PrReviewDraftAnswer, type ReviewDraft } from '../../shared/ipc/pr-review'
 import { TASKS_GRACE_MS } from '../../shared/autopilot/cycle'
 import { AGENT_REVIEW_VENDOR, agentReviewText } from '../../shared/projects/action-templates'
 import type { RunReview } from '../../shared/schedules/schedule'
@@ -47,8 +48,8 @@ export const AGENT_POLL_MS = 500
 /** This many looks in a row at the draft of a review that is over may fail to read it; then it stays without the mark. */
 export const END_LOOKS = 10
 
-/** What a Session of an Agent review needs: its first message, its stop, its state and background tasks. */
-export type AgentSession = Pick<Session, 'send' | 'stopWork' | 'state' | 'backgroundTasks'>
+/** What a Session of an Agent review needs: its first message, its stop, its state, how its turns ended and its background tasks. */
+export type AgentSession = Pick<Session, 'send' | 'stopWork' | 'state' | 'turnsEnded' | 'backgroundTasks'>
 
 export interface PrReviewAgentDeps {
   drafts: Pick<PrReviewDrafts, 'draft' | 'setAgent' | 'changeNow' | 'startForRun' | 'removeIf'>
@@ -108,6 +109,18 @@ const keyOf = (root: string, repo: string, pr: number): string => `${root}\0${re
 /** Thrown inside a change of a draft that has nothing to change: the file stays as it is, and that is no failure. */
 const LEAVE = new ReviewDraftRefusal('nothing to change')
 const IN_TURN: ReadonlySet<SessionState> = new Set(['busy', 'needs_permission'])
+/** The longest reason of a stopped review the bar shows, in characters. */
+const REASON_TEXT = 300
+
+/**
+ * The mark of an Agent review; `failure` — why its Session's last turn failed: its first line is the reason in the bar.
+ * `reason` is named in every mark, since PrReviewDrafts.setAgent keeps the fields a mark does not name: the reason of the
+ * review before goes, as undefined is not written into the file.
+ */
+function markOf(sessionId: string, state: AgentReviewState, failure: string | null = null): { sessionId: string; state: AgentReviewState; reason: string | undefined } {
+  const line = failure?.trim().split(/\r?\n/u, 1)[0] ?? ''
+  return { sessionId, state, reason: line === '' ? undefined : line.length > REASON_TEXT ? `${line.slice(0, REASON_TEXT)}…` : line }
+}
 
 export class PrReviewAgent {
   private readonly watches = new Map<string, Watch>()
@@ -143,7 +156,7 @@ export class PrReviewAgent {
       const view = this.deps.sessions.create(projectId, undefined, AGENT_REVIEW_VENDOR)
       begun = view.sessionId
       this.begun.add(begun)
-      const marked = await this.deps.drafts.setAgent(root, repo, number, { head, agent: { sessionId: view.sessionId, state: 'writing' } })
+      const marked = await this.deps.drafts.setAgent(root, repo, number, { head, agent: markOf(view.sessionId, 'writing') })
       // Nothing is sent then: the Session Node stays, idle, and the person may close it.
       if (marked.problem !== null || marked.draft === null) throw new Error(`Agent review did not start: ${marked.problem ?? 'the draft was not written'}`)
       // The commit of the draft, not `head`: after a push since the draft started they differ, and the script reads the
@@ -208,7 +221,7 @@ export class PrReviewAgent {
     } catch {
       // The Session is gone already (its Node closed): nothing to stop.
     }
-    const answer = await this.deps.drafts.setAgent(root, repo, number, { agent: { sessionId: agent.sessionId, state: 'stopped' } })
+    const answer = await this.deps.drafts.setAgent(root, repo, number, { agent: markOf(agent.sessionId, 'stopped') })
     if (answer.problem !== null && answer.draft === null) throw new Error(answer.problem)
     this.deps.changed({ projectId, repo, number })
     return answer
@@ -405,10 +418,12 @@ export class PrReviewAgent {
     if (this.watches.get(key) !== entry || entry.ending) return
     let state: SessionState | null = null
     let tasks = 0
+    let failure: string | null = null
     try {
       const session = this.session(entry.sessionId)
       state = session.state
       tasks = session.backgroundTasks().length
+      failure = session.turnsEnded.failure
     } catch {
       // Gone: its Node closed.
     }
@@ -418,7 +433,8 @@ export class PrReviewAgent {
     }
     if (tasks > 0) entry.tasksAt = Date.now()
     // A scheduled run writes several drafts in its turns: closeRun says when they are over.
-    const over = entry.run !== null ? null : state === null || state === 'closed' || state === 'error' ? 'stopped' : state === 'idle' && this.workOver(entry) ? 'done' : null
+    const over =
+      entry.run !== null ? null : state === null || state === 'closed' || state === 'error' ? 'stopped' : state === 'idle' && this.workOver(entry) ? (failure === null ? 'done' : 'stopped') : null
     const { draft, problem } = await this.deps.drafts.draft(pull.root, pull.repo, pull.number)
     if (this.watches.get(key) !== entry || entry.ending) return
     if (draft === null && problem !== null) {
@@ -446,7 +462,7 @@ export class PrReviewAgent {
     if (over === null) return
     entry.ending = true
     try {
-      await this.deps.drafts.setAgent(pull.root, pull.repo, pull.number, { agent: { sessionId: entry.sessionId, state: over } })
+      await this.deps.drafts.setAgent(pull.root, pull.repo, pull.number, { agent: markOf(entry.sessionId, over, failure) })
     } catch (error) {
       // Not taken, so nothing writes it later (a write the disk refused is taken, and drafts tries it again): the next look does.
       entry.ending = false

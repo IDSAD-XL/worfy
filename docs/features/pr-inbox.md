@@ -326,6 +326,10 @@ on their lines as it writes them. The bar at the bottom says "Agent is writing t
 by the agent) · The agent suggests: Request changes" with **Take over**: the Session stops and its comments stay. A
 person's draft has **Ask the agent to add comments** instead: a Session adds its comments and leaves the person's
 comments and summary as they are.
+When the turn of its Session failed (Limits, an error of the API, an agent that died) or you interrupted it there, the
+review is not finished: the bar says "Agent stopped" and why, for example "You've hit your limit · resets 7:10am (UTC)".
+The comments written so far stay in the draft, **Finish review** works, and **Ask the agent to add comments** starts a new
+Session for the rest; worfy does not repeat the turn by itself.
 A review is still being written while the Session has a background task, such as a Subagent that checks something after the
 Session's turn ended. When the last task ends, worfy waits up to 2 minutes for the turn it starts. A task that never ends
 does not hold you: Stop and Take over work, and closing the Session ends the review.
