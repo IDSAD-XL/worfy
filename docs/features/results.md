@@ -277,6 +277,8 @@ https, as a Card on the Canvas may. It gets no storage and no API of worfy, open
 permission and never leaves the prototype's address (an anchor inside it stays). It follows worfy's theme, a change of it
 included.
 
+A window that loads again (View ▸ Reload) closes its viewers. A prototype opened after that is read or fetched anew.
+
 A prototype of an Epic's materials may also load the files beside it: the pictures, CSS, scripts and fonts in its folder
 and in the folders under it. They are read the way the Epic overview reads its materials: in Full mode from the same
 commit of the main branch, in Silent mode from the Workflow folder, and only inside the Tickets root and the Workflow
@@ -288,7 +290,7 @@ elsewhere — gets nothing. A prototype of a Product Session topic opened from R
 
 A prototype of a Linked machine's Project opens in the viewer of this Machine. worfy keeps a copy of its file in its own
 data folder while the viewer is open (at most 8 MB; a larger prototype does not open there), removes it when the viewer
-closes and clears any left at its start. "Open in the default program" there shows "File is on <Machine>". A prototype
+closes, its window closes or its window loads again, and clears any left at its start. "Open in the default program" there shows "File is on <Machine>". A prototype
 of an Epic's materials comes the same way, with that Machine's `epic.material`, and is served without the files beside
 it.
 
@@ -303,7 +305,10 @@ it.
   of the prototype's folder. main reads the prototype and each file beside it inside the read bounds of the `epic`
   channels and serves only the kinds a Card may serve.
 - **Several viewers at once.** Each viewer has its own token, so a viewer over Results and one over the Library live side
-  by side, and closing one leaves the other.
+  by side, and closing one leaves the other. Two viewers of one topic prototype share its address, also in two windows. For
+  a Linked machine's prototype each keeps its own copy, and the page is served the newest copy still open.
+- **A window that loads again** keeps its web contents, and its old page closes nothing. main forgets that page's viewers
+  when the new document comes, and a prototype still being read or fetched for the old page is not opened.
 - **Esc inside the page** is caught by main before the page gets it, and sent to the window, which closes the viewer.
 
 ### Implementation
@@ -317,9 +322,10 @@ it.
 | The channels `results.prototype.open`, `results.prototype.close`, `results.prototype.escape` | `src/shared/ipc/results.ts`, `src/main/ipc/results.ts` |
 | The Dialog | `src/renderer/results/PrototypeViewer.tsx`, `src/renderer/results/prototype-viewer.css` |
 
-**Main tests:** `test/contract/prototype-viewer.test.ts` (two viewers in one window, a late answer, the network over https
-only, Esc inside the page, the theme, the copy of a Linked machine's prototype removed, a prototype of an Epic's materials
-in Full and Silent mode with the files beside it served and a path out refused), `test/contract/prototype-scheme.test.ts`
+**Main tests:** `test/contract/prototype-viewer.test.ts` (two viewers in one window, two viewers of one
+prototype, a window that loads again, a late answer, the network over https only, Esc inside the page, the theme, the
+copy of a Linked machine's prototype removed, a prototype of an Epic's materials in Full and Silent mode with the files
+beside it served and a path out refused), `test/contract/prototype-scheme.test.ts`
 (the addresses of a prototype of an Epic's materials), `test/e2e/results-prototype-viewer.spec.ts` (opening from Results,
 from the Library and from the Materials tab, what the page may not do, Esc inside it, the theme).
 

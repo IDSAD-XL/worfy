@@ -14,6 +14,8 @@
 //   never reaches the window; main sees it first (`before-input-event`) and tells the window (`results.prototype.escape`);
 // - the page's `prefers-color-scheme` is worfy's theme, and follows a change of it while the viewer is open (drawIn).
 // A window may hold several viewers — one over Results and one over Library — each its own record, named by its token.
+// They go with the page that opened them: a window that loads again (View ▸ Reload) keeps its web contents, but no
+// dialog of its old page, so its viewers are forgotten as when the window is gone (worfy-polish ticket 500).
 // A Linked machine's window opens a prototype of that Machine's Project here too (worfy-results ticket 13): main fetches
 // it with `results.file` into a cache folder of this viewer (linked-prototypes.ts), and the same handler, CSP, walls
 // and theme serve it from there; the copy goes when the viewer closes or its window is gone.
@@ -30,6 +32,7 @@ import { machineLabel } from '../../shared/cards/bridge'
 import type { PictureTheme } from '../../shared/images'
 import { isPrototypeFile } from '../../shared/results/rules'
 import { VIEWER_PARTITION } from '../browser/attach-policy'
+import { onNewDocument, type NavigatingClient } from '../clients'
 import { drawIn } from './card-pictures'
 import { cachedMaterialPrototype, dropLinkedPrototype, keepLinkedPrototype, type LinkedMaterialRequest, type LinkedPrototypeRequest } from './linked-prototypes'
 import {
@@ -84,6 +87,8 @@ export interface ViewerHost {
   readonly id: number
   isDestroyed(): boolean
   once(event: 'destroyed', listener: () => void): void
+  /** Its navigations: a new document in it leaves the viewers of the old one (onNewDocument, src/main/clients.ts). */
+  on?: NavigatingClient['on']
   send(channel: string, ...args: unknown[]): void
 }
 
@@ -193,10 +198,12 @@ interface OpenViewer {
 export class PrototypeViewers {
   /**
    * The open viewers by token. A window may hold several at once — one over Results and one over Library — and each
-   * has a record of its own, so a later `show` never replaces an earlier one, whichever answers first.
+   * has a record of its own, so a later `show` never replaces an earlier one, whichever answers first. In the order
+   * they were kept: the newest copy is the last.
    */
   private readonly open = new Map<string, OpenViewer>()
-  private readonly watched = new WeakSet<ViewerHost>()
+  /** How many times the page of each watched window left it: a `show` of a page that left meanwhile keeps no viewer. */
+  private readonly left = new WeakMap<ViewerHost, number>()
   /** The viewer whose <webview> was just let attach: its guest is the next one made (installWebPolicy). */
   private attachingTo: OpenViewer | null = null
   private guarded = false
@@ -217,6 +224,7 @@ export class PrototypeViewers {
     const address = src === null ? null : parsePrototypeUrl(src)
     if (src === null || address === null) throw new Error(`${topic}/${file} is not a prototype`)
     const token = randomUUID()
+    const page = this.watch(host)
     let topicDir: string | null
     if (machine === undefined) {
       topicDir = await this.deps.topicFolder(projectId, topic)
@@ -231,7 +239,7 @@ export class PrototypeViewers {
       throw new Error(reason)
     }
     if (topicDir === null || (await resolvePrototypeFile(topicDir, file, { paths: this.deps.paths })) === null) return refuse(`${topic}/${file} is not a prototype of the Project`)
-    if (host.isDestroyed()) return refuse('the window is gone')
+    if (this.pageLeft(host, page)) return refuse('the window is gone')
     return this.keep({ host, token, src, serves: { kind: 'topic', file, page: { projectLabel: address.projectLabel, machineLabel: address.machineLabel, topic, topicDir } }, guest: null, cached })
   }
 
@@ -245,6 +253,7 @@ export class PrototypeViewers {
     const name = lastPart(path)
     if (!isPrototypeFile(name)) throw new Error(`${path} is not a prototype`)
     const token = randomUUID()
+    const page = this.watch(host)
     let material: MaterialPrototype
     if (machine === undefined) {
       if (this.deps.material === undefined) throw new Error('a prototype of an Epic’s materials is not shown here')
@@ -257,24 +266,37 @@ export class PrototypeViewers {
     }
     const cached = machine !== undefined
     const src = materialPrototypeUrl(token, material.name)
-    if (src === null || host.isDestroyed()) {
+    if (src === null || this.pageLeft(host, page)) {
       if (cached) await dropLinkedPrototype(this.deps.linked!.cacheDir(), token)
       throw new Error(src === null ? `${path} is not a prototype` : 'the window is gone')
     }
     return this.keep({ host, token, src, serves: { kind: 'material', material }, guest: null, cached })
   }
 
-  /** Keeps `viewer` open, its walls up and its window watched: the page to draw. */
+  /** Forgets the viewers of `host` whenever its page leaves it: a new document, the window gone. Answers which page it shows now. */
+  private watch(host: ViewerHost): number {
+    if (!this.left.has(host)) {
+      this.left.set(host, 0)
+      const leave = (): void => {
+        this.left.set(host, (this.left.get(host) ?? 0) + 1)
+        for (const each of [...this.open.values()]) if (each.host === host) this.forget(each)
+      }
+      host.once('destroyed', leave)
+      onNewDocument(host, leave)
+    }
+    return this.left.get(host) ?? 0
+  }
+
+  /** Whether the page `page` (watch) of `host` is there no more: nobody would draw its viewer, nor close it. */
+  private pageLeft(host: ViewerHost, page: number): boolean {
+    return host.isDestroyed() || this.left.get(host) !== page
+  }
+
+  /** Keeps `viewer` open and its walls up: the page to draw. */
   private keep(viewer: OpenViewer): ViewerPage {
-    const { host, token, src } = viewer
+    const { token, src } = viewer
     this.guard()
     this.open.set(token, viewer)
-    if (!this.watched.has(host)) {
-      this.watched.add(host)
-      host.once('destroyed', () => {
-        for (const each of [...this.open.values()]) if (each.host === host) this.forget(each)
-      })
-    }
     return { token, partition: VIEWER_PARTITION, src }
   }
 
@@ -311,9 +333,12 @@ export class PrototypeViewers {
     this.attachingTo = this.waiting(hostId, src) ?? null
   }
 
-  /** The page the handler serves for `address`: a prototype some window has open, null for any other. */
+  /**
+   * The page the handler serves for `address`: a prototype some window has open, null for any other. Viewers of one
+   * prototype share its address, and each of a Linked machine's has a copy of its own: the newest is served.
+   */
   page(address: PrototypeAddress): SnapshotPrototypePage | null {
-    for (const { serves } of this.open.values()) {
+    for (const { serves } of [...this.open.values()].reverse()) {
       if (serves.kind !== 'topic') continue
       const { page } = serves
       if (page.projectLabel === address.projectLabel && (page.machineLabel ?? null) === address.machineLabel && page.topic === address.topic && serves.file === address.file) return page

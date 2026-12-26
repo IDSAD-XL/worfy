@@ -550,6 +550,7 @@ export class TicketPathReader {
           repo: root,
           tickets: [{ ticket, epic: ref.epic, num: ref.num, branch }],
           marksFile: inFile && profile.name !== null ? { harnessHome: this.options.harnessHome, project: profile.name } : null,
+          mainBranch: profile.mainBranch,
           git: this.git,
           ...(this.options.log === undefined ? {} : { log: this.options.log }),
         })

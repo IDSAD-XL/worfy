@@ -908,6 +908,8 @@ export interface PipelineProfile {
   mode: 'full' | 'silent'
   /** `workflow.finish`: how a Ticket ends — a PR with green CI, or green local checks; null when the Profile names neither. */
   finish: 'pr-green-ci' | 'local-green' | null
+  /** `worktree.base` (`origin/master`): the main branch the Tickets merge into; left out when the Profile names none. */
+  mainBranch?: string
   /** `_resolved.pipeline`; the default Pipeline when the Harness gives none or one that does not read. */
   pipeline: readonly PipelineStage[]
   /** Why `pipeline` is the default although the Harness answered; null otherwise. */
@@ -925,11 +927,12 @@ const pipelineProfileSchema = z.object({
     pipeline: z.unknown().optional(),
   }),
   workflow: z.object({ e2e_lock: z.string().nullish().catch(null), finish: z.enum(['pr-green-ci', 'local-green']).nullish().catch(null) }).loose().nullish().catch(null),
+  worktree: mainSchema.shape.worktree,
 })
 
 /**
- * `_resolved.name`, `mode`, `repos` and `pipeline`, `workflow.e2e_lock` and `workflow.finish` of `bin/profile -C <root> --json`,
- * or why there are none (any exit code but 0, output that is not the expected JSON). A Harness from
+ * `_resolved.name`, `mode`, `repos` and `pipeline`, `workflow.e2e_lock`, `workflow.finish` and `worktree.base` of
+ * `bin/profile -C <root> --json`, or why there are none (any exit code but 0, output that is not the expected JSON). A Harness from
  * before the Pipeline has no `_resolved.pipeline`: the default Pipeline, and `pipelineReason` says so.
  * A relative lock path is not taken: it would depend on worfy's own cwd. Nothing is logged here.
  */
@@ -958,8 +961,9 @@ export async function readPipelineProfile(options: ReadProfileOptions): Promise<
     else pipelineReason = `_resolved.pipeline is not a Pipeline: ${stages.error.issues[0]?.message ?? ''}`
   }
   const lock = parsed.data.workflow?.e2e_lock ?? null
+  const mainBranch = parsed.data.worktree?.base
   return {
     ok: true,
-    profile: { name, mode, finish: parsed.data.workflow?.finish ?? null, pipeline, pipelineReason, e2eLock: lock !== null && isAbsolutePath(lock) ? lock : null, repos: repos.map(({ name: repo, path }) => ({ name: repo, path })) },
+    profile: { name, mode, finish: parsed.data.workflow?.finish ?? null, ...(mainBranch ? { mainBranch } : {}), pipeline, pipelineReason, e2eLock: lock !== null && isAbsolutePath(lock) ? lock : null, repos: repos.map(({ name: repo, path }) => ({ name: repo, path })) },
   }
 }
