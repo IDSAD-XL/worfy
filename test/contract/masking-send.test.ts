@@ -36,6 +36,7 @@ import { CARD_KIND } from '../../src/shared/canvas/tools'
 import type { LayoutNode } from '../../src/shared/layout/types'
 import type { MaskingSettings } from '../../src/shared/masking/engine'
 import type { VendorId } from '../../src/shared/vendors/vendor'
+import { DOTTED_PASSWORDS, HIDDEN_LINES, HIDDEN_PAIRS, MARKED_PASSWORDS, VISIBLE_PAIRS, withPassword } from '../masking-pairs'
 import { removeTestTree } from '../remove'
 import { scriptNode } from '../script-node'
 import { ms } from '../time-scale'
@@ -280,6 +281,48 @@ describe.each(['claude', 'codex'] as const)('Session.send masks every text for t
     expect(h.table().snapshot()).toEqual({ values: {}, foreign: [] })
     expect(() => statSync(join(scratch, 'data', 'masking', 'store.json'))).toThrow()
   })
+})
+
+describe.each(['claude', 'codex'] as const)('a password of YAML, JSON and code (worfy-polish ticket 475) on %s', (vendor) => {
+  const value = DOTTED_PASSWORDS[0]
+
+  it('reaches the driver only as a placeholder, in every row of the table of hidden ones', async () => {
+    const h = harness(vendor, SECRETS)
+    const rows = [...HIDDEN_PAIRS.map((row) => [...row, value] as const), ...HIDDEN_LINES.map((row, i) => [...row, MARKED_PASSWORDS[i % MARKED_PASSWORDS.length]!] as const)]
+    // Three turns are all the script has: a third of the rows in each, an empty line and a word between two of them.
+    const text = (part: number): string => rows.filter((_, i) => i % 3 === part).map(([name, row, password]) => `${name}:\n\n${withPassword(row, password)}\n\nend`).join('\n')
+    for (const part of [0, 1, 2]) await h.turn(() => h.session.send(text(part)))
+    const got = h.sent().join('\n')
+    expect(got).toContain('password: ‹PASSWORD_1›')
+    expect([...DOTTED_PASSWORDS, ...MARKED_PASSWORDS].filter((each) => got.includes(each) || JSON.stringify(h.events).includes(each))).toEqual([])
+    expect(h.table().valueOf('‹PASSWORD_1›')).toBe(value)
+  })
+
+  it('leaves code and ordinary text as they are, in every row of the table of visible ones', async () => {
+    const h = harness(vendor, SECRETS)
+    const text = VISIBLE_PAIRS.map(([name, row]) => `${name}:\n\n${row}\n\nend`).join('\n')
+    await h.turn(() => h.session.send(text))
+    expect(h.sent()).toEqual([text])
+  })
+})
+
+it.each(['claude', 'codex'] as const)('a new Session on %s whose table the disk refuses goes on, and a placeholder keeps its value (worfy-polish ticket 475)', async (vendor) => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+  const h = harness(vendor, SECRETS)
+  // Codex names its thread only with the first turn: the table moves to that id then. Claude Code goes by the id it is given.
+  const own = h.session.id
+  const saveTable = h.store.saveTable.bind(h.store)
+  const save = vi.spyOn(h.store, 'saveTable').mockImplementation((of, table, lineGiven) => {
+    if (of.id !== own) throw new Error('ENOSPC')
+    saveTable(of, table, lineGiven)
+  })
+  await h.turn(() => h.session.send(`deploy with ${KEY}`))
+  save.mockRestore()
+  await h.turn(() => h.session.send(`and ${NPM_KEY}, then ${KEY}`))
+  expect(h.sent().map((text) => text.replace(`\n\n${MODEL_LINE}`, ''))).toEqual([`deploy with ${MASKED_KEY}`, `and ‹API_KEY_2›, then ${MASKED_KEY}`])
+  expect(new MaskingStore(join(scratch, 'data', 'masking', 'store.json')).table({ vendor, id: h.session.sdkId! }).snapshot().values).toEqual({ [MASKED_KEY]: KEY, '‹API_KEY_2›': NPM_KEY })
+  expect(warn.mock.calls.some(([text]) => String(text).includes('could not save the table'))).toBe(vendor === 'codex')
+  expect(JSON.stringify(warn.mock.calls.map((call) => call.map(String)))).not.toContain(KEY)
 })
 
 describe('an answer typed into "Other" of a question (worfy-polish ticket 290)', () => {

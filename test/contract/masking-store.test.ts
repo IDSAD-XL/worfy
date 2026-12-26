@@ -323,6 +323,218 @@ describe('the table a Session takes over from the last one of its Node (worfy-po
   })
 })
 
+describe('a table the disk refuses (worfy-polish ticket 475)', () => {
+  const CLARA = 'clara.made-up@example.net'
+  const warned = vi.fn<(...args: unknown[]) => void>()
+
+  beforeEach(() => {
+    warned.mockReset()
+    vi.spyOn(console, 'warn').mockImplementation(warned)
+  })
+  afterEach(() => {
+    // The log says what failed, and no value of the table.
+    expect(JSON.stringify(warned.mock.calls.map((call) => call.map(String)))).not.toContain('made-up')
+    vi.restoreAllMocks()
+  })
+
+  /** A store whose file takes no table until `accept`. */
+  function refusing() {
+    const secrets = new FileSecretStore(maskingFile(root), 'masking')
+    const set = secrets.set.bind(secrets)
+    const refuse = (): void => {
+      secrets.set = (key, value) => {
+        if (key.startsWith('table:')) throw new Error('ENOSPC')
+        set(key, value)
+      }
+    }
+    refuse()
+    return { store: new MaskingStore(maskingFile(root), { secrets }), secrets, refuse, accept: () => void (secrets.set = set) }
+  }
+  const maskerOn = (store: MaskingStore, { vendor }: MaskedSession, resume?: string): SessionMasker =>
+    new SessionMasker({ settings: () => ({ level: 'secretsContacts' }), store, copiesDir: join(root, 'masked') }, vendor, '/projects/demo', resume)
+  const history = (store: MaskingStore, session: MaskedSession) => historyMaskers({ settings: () => ({ level: 'secretsContacts' }), store }, '/projects/demo')(session)
+  /** What a worfy started now reads from the file. */
+  const onDisk = (session: MaskedSession): Record<string, string> => new MaskingStore(maskingFile(root)).table(session).snapshot().values
+
+  describe.each([CLAUDE_SESSION, CODEX_SESSION])('of a new Session on $vendor', (session) => {
+    it('keeps its placeholders in memory when the Session gets its id, and is written at the next use', () => {
+      const { store, accept } = refusing()
+      const masker = maskerOn(store, session)
+      expect(masker.message(`mail ${EMAIL}`, [], null).text).toBe('mail ‹EMAIL_1›')
+      // The Session goes on: the message is already with the agent.
+      masker.rekey(session.id)
+      expect(onDisk(session)).toEqual({})
+      expect(masker.values(session.id)).toEqual({ '‹EMAIL_1›': EMAIL })
+
+      accept()
+      expect(masker.message(`now ${OTHER_EMAIL}, not ${EMAIL}`, [], session.id).text).toBe('now ‹EMAIL_2›, not ‹EMAIL_1›')
+      expect(onDisk(session)).toEqual({ '‹EMAIL_1›': EMAIL, '‹EMAIL_2›': OTHER_EMAIL })
+    })
+
+    it('is written by a use that finds no new value too', () => {
+      const { store, accept } = refusing()
+      const masker = maskerOn(store, session)
+      masker.message(`mail ${EMAIL}`, [], null)
+      masker.rekey(session.id)
+      accept()
+      expect(masker.values(session.id)).toEqual({ '‹EMAIL_1›': EMAIL })
+      expect(onDisk(session)).toEqual({ '‹EMAIL_1›': EMAIL })
+    })
+
+    it('stays whole while the disk goes on refusing: a message with a new value is refused, one with a known value goes', () => {
+      const { store, accept } = refusing()
+      const masker = maskerOn(store, session)
+      masker.message(`mail ${EMAIL}`, [], null)
+      masker.rekey(session.id)
+      for (let i = 0; i < 2; i++) expect(() => masker.message(`mail ${OTHER_EMAIL}`, [], session.id)).toThrow(/Masking/)
+      expect(masker.message(`again ${EMAIL}`, [], session.id).text).toBe('again ‹EMAIL_1›')
+      accept()
+      // Nothing of the refused message stayed: the next value has the next number.
+      expect(masker.message(`mail ${CLARA}`, [], session.id).text).toBe('mail ‹EMAIL_2›')
+      expect(onDisk(session)).toEqual({ '‹EMAIL_1›': EMAIL, '‹EMAIL_2›': CLARA })
+    })
+
+    it('is read by a Linked machine meanwhile, and what that read finds is written with the rest', () => {
+      const { store, accept } = refusing()
+      const masker = maskerOn(store, session)
+      masker.message(`mail ${EMAIL}`, [], null)
+      masker.rekey(session.id)
+      for (let i = 0; i < 2; i++) {
+        const linked = history(store, session)
+        expect(linked.text(`${EMAIL} wrote to ${CLARA}`)).toBe('‹EMAIL_1› wrote to ‹EMAIL_2›')
+        linked.save()
+      }
+      accept()
+      expect(masker.message(`mail ${OTHER_EMAIL}`, [], session.id).text).toBe('mail ‹EMAIL_3›')
+      expect(onDisk(session)).toEqual({ '‹EMAIL_1›': EMAIL, '‹EMAIL_2›': CLARA, '‹EMAIL_3›': OTHER_EMAIL })
+    })
+
+    it('has the line for the model due as before', () => {
+      const { store, accept } = refusing()
+      const masker = maskerOn(store, session)
+      masker.message(`mail ${EMAIL}`, [], null)
+      masker.rekey(session.id)
+      expect(store.lineDue(session)).toBe(true)
+      expect(masker.forDriver('mail ‹EMAIL_1›', [], session.id)).toContain(MODEL_LINE)
+      masker.turnBegan(session.id)
+      accept()
+      masker.message(`and ${OTHER_EMAIL}`, [], session.id)
+      expect(store.lineDue(session)).toBe(false)
+      expect(maskerOn(new MaskingStore(maskingFile(root)), session, session.id).preview('mail ‹EMAIL_1›', session.id)).toBe('mail ‹EMAIL_1›')
+    })
+  })
+
+  it('of a conversation after /clear keeps its placeholders, and the conversation before keeps its own on the disk', () => {
+    const { store, refuse, accept } = refusing()
+    accept()
+    const masker = maskerOn(store, CLAUDE_SESSION)
+    masker.message(`mail ${EMAIL}`, [], CLAUDE_SESSION.id)
+    refuse()
+    masker.rekey('cleared-1')
+    expect(masker.message(`again ${EMAIL}`, [], 'cleared-1').text).toBe('again ‹EMAIL_1›')
+    accept()
+    expect(masker.message(`now ${OTHER_EMAIL}`, [], 'cleared-1').text).toBe('now ‹EMAIL_2›')
+    expect(onDisk({ vendor: 'claude', id: 'cleared-1' })).toEqual({ '‹EMAIL_1›': EMAIL, '‹EMAIL_2›': OTHER_EMAIL })
+    expect(onDisk(CLAUDE_SESSION)).toEqual({ '‹EMAIL_1›': EMAIL })
+  })
+
+  it('that cannot be read either stops no Session: the table waits, and joins what the file has', () => {
+    const { store, secrets, accept } = refusing()
+    const masker = maskerOn(store, CODEX_SESSION)
+    masker.message(`mail ${EMAIL}`, [], null)
+    const get = vi.spyOn(secrets, 'get').mockImplementation(() => {
+      throw new Error('EIO')
+    })
+    masker.rekey(CODEX_SESSION.id)
+    get.mockRestore()
+    accept()
+    const there = store.table(CODEX_SESSION)
+    there.placeholderFor('PHONE', '+1 555 0100')
+    store.saveTable(CODEX_SESSION, there)
+    expect(masker.values(CODEX_SESSION.id)).toEqual({ '‹EMAIL_1›': EMAIL, '‹PHONE_1›': '+1 555 0100' })
+    expect(onDisk(CODEX_SESSION)).toEqual({ '‹EMAIL_1›': EMAIL, '‹PHONE_1›': '+1 555 0100' })
+  })
+
+  it('found in a text for a Linked machine is kept in memory: the next read gives each value the same placeholder', () => {
+    const { store, refuse, accept } = refusing()
+    accept()
+    // The table on the disk, which the one in memory goes before.
+    history(store, CLAUDE_SESSION).save()
+    maskerOn(store, CLAUDE_SESSION).message(`mail ${CLARA}`, [], CLAUDE_SESSION.id)
+    refuse()
+    const first = history(store, CLAUDE_SESSION)
+    expect(first.text(`mail ${EMAIL}`)).toBe('mail ‹EMAIL_2›')
+    first.save()
+    const second = history(store, CLAUDE_SESSION)
+    expect(second.text(`${OTHER_EMAIL}, then ${EMAIL}`)).toBe('‹EMAIL_3›, then ‹EMAIL_2›')
+    accept()
+    second.save()
+    expect(onDisk(CLAUDE_SESSION)).toEqual({ '‹EMAIL_1›': CLARA, '‹EMAIL_2›': EMAIL, '‹EMAIL_3›': OTHER_EMAIL })
+  })
+
+  it('of the last Session of the Node is written into the resumed one at the next use, one with no new value too', () => {
+    const { store, refuse, accept } = refusing()
+    const node = { projectId: 'demo-0000000d', nodeId: 'node-1' }
+    const on = (resume?: string): SessionMasker =>
+      new SessionMasker({ settings: () => ({ level: 'secretsContacts' }), store, copiesDir: join(root, 'masked') }, 'claude', '/projects/demo', resume, node)
+    accept()
+    on().paste(EMAIL, 'last')
+    refuse()
+    const resumed = on('resumed')
+    resumed.started('resumed')
+    accept()
+    expect(resumed.values('resumed')).toEqual({ '‹EMAIL_1›': EMAIL })
+    expect(onDisk({ vendor: 'claude', id: 'resumed' })).toEqual({ '‹EMAIL_1›': EMAIL })
+  })
+
+  it('of the conversation before /clear that cannot be read stops no Session: the next use reads it again', () => {
+    const { store, secrets, accept } = refusing()
+    accept()
+    const masker = maskerOn(store, CLAUDE_SESSION)
+    masker.message(`mail ${EMAIL}`, [], CLAUDE_SESSION.id)
+    const get = vi.spyOn(secrets, 'get').mockImplementation(() => {
+      throw new Error('EIO')
+    })
+    masker.rekey('cleared-1')
+    get.mockRestore()
+    expect(warned).toHaveBeenCalledWith(expect.stringContaining('could not read the table'), expect.any(Error))
+    expect(masker.message(`${OTHER_EMAIL}, ${EMAIL}`, [], 'cleared-1').text).toBe('‹EMAIL_2›, ‹EMAIL_1›')
+  })
+
+  it('has the line for the model due as the saved one had it, or as its Session says', () => {
+    const { store, accept } = refusing()
+    const table = new PlaceholderTable()
+    table.placeholderFor('EMAIL', EMAIL)
+    store.holdTable(CODEX_SESSION, table, true)
+    expect(store.lineDue(CODEX_SESSION)).toBe(false)
+    accept()
+    store.saveTable(CLAUDE_SESSION, table)
+    store.lineGiven(CLAUDE_SESSION)
+    store.holdTable(CLAUDE_SESSION, table)
+    expect(store.lineDue(CLAUDE_SESSION)).toBe(false)
+  })
+
+  it('is held only until one is saved, goes to a fork, and is dropped with its Session', () => {
+    const { store, accept } = refusing()
+    const held = new PlaceholderTable()
+    held.placeholderFor('EMAIL', EMAIL)
+    store.holdTable(CLAUDE_SESSION, held)
+    const fork = store.copyTable(CLAUDE_SESSION)
+    accept()
+    fork('fork-1')
+    expect(onDisk({ vendor: 'claude', id: 'fork-1' })).toEqual({ '‹EMAIL_1›': EMAIL })
+
+    store.dropTable(CLAUDE_SESSION)
+    expect(store.table(CLAUDE_SESSION).snapshot().values).toEqual({})
+
+    store.holdTable(CLAUDE_SESSION, held)
+    const saved = new PlaceholderTable()
+    saved.placeholderFor('EMAIL', OTHER_EMAIL)
+    store.saveTable(CLAUDE_SESSION, saved)
+    expect(store.table(CLAUDE_SESSION).snapshot().values).toEqual({ '‹EMAIL_1›': OTHER_EMAIL })
+  })
+})
+
 describe('the own word list of a Project', () => {
   it('is kept in the same file, read after a restart, and never reaches worfy’s settings', () => {
     const data = join(root, 'data')

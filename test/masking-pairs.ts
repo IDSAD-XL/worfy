@@ -1,0 +1,93 @@
+// The pairs "name of a secret: value" of YAML, JSON and code that Masking hides and those it leaves as they are
+// (worfy-polish ticket 475), for the engine's test and for what reaches each Vendor. The passwords are made up for this
+// table and stand on no service. In a hidden text each `~` is a password, and nothing of it may stay readable.
+
+/** Values that read as a path of code: words, digits and full stops. */
+export const DOTTED_PASSWORDS = ['Tr0u.Kq9', 'aB3.xK.q', 'horse.battery1', 'x7Kq_m.P2'] as const
+/** Values that read as a call or an index, or have a mark in the middle. */
+export const MARKED_PASSWORDS = ['ab(c1)x', 'Tr[0u]Kq9', 'q7W)bZ4s', 'Kq9;xR2t', 'mP2&Lw8d'] as const
+
+/** A pair whose value stands in quotes, or without quotes beside other text: every DOTTED_PASSWORDS is hidden there. */
+export const HIDDEN_PAIRS: readonly (readonly [string, string])[] = [
+  ['a line of YAML', 'password: ~'],
+  ['YAML in double quotes', 'password: "~"'],
+  ['YAML in single quotes', "password: '~'"],
+  ['YAML with the name in quotes', '"password": ~'],
+  ['nested YAML', 'db:\n  host: db.example.com\n  password: ~\n  port: 5432'],
+  ['YAML with a comment', 'smtp:\n  pass: ~ # the old one'],
+  ['YAML with the line ends of Windows', 'db:\r\n  password: ~\r\n  port: 5432\r\n'],
+  ['a YAML list', 'users:\n  - name: app\n    password: ~\n  - password: ~'],
+  ['a YAML map on one line', 'db: {user: app, password: ~, port: 5432}'],
+  ['an anchor and a tag of YAML', 'password: &db_password !!str ~\n'],
+  ['docker-compose', 'services:\n  db:\n    image: postgres:16\n    environment:\n      POSTGRES_USER: app\n      POSTGRES_PASSWORD: ~\n    ports:\n      - "5432:5432"'],
+  ['a GitHub workflow', 'jobs:\n  build:\n    env:\n      NPM_TOKEN: ~\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          token: "~"'],
+  ['a line of a diff', '@@ -1,3 +1,3 @@\n db:\n-  password: ~\n+  password: ~'],
+  ['a header', 'X-Api-Key: ~'],
+  ['JSON on one line', '{"user":"app","password":"~","port":5432}'],
+  ['JSON on several lines', '{\n  "user": "app",\n  "password": "~",\n  "apiKey": "~"\n}'],
+  ['JSON in a string of JSON', '{"body":"{\\"user\\":\\"app\\",\\"password\\":\\"~\\"}"}'],
+  ['JSON in a string of JSON twice', '{"a":"{\\"b\\":\\"{\\\\\\"password\\\\\\":\\\\\\"~\\\\\\"}\\"}"}'],
+  ['a TypeScript object', "const db = {\n  user: 'app',\n  password: '~',\n  token: \"~\",\n}"],
+  ['a TypeScript object on one line', "connect({ user: 'app', password: '~' })"],
+  ['a Python dictionary', "db = {'user': 'app', 'password': '~'}"],
+  ['a declaration with a type', "const password: string = '~'"],
+  ['a sentence', 'The db password: ~, and the port is 5432'],
+  ['inline code', 'Set `password: ~` in the file'],
+]
+
+/** A line of settings of its own, where a value without quotes is read to its end: MARKED_PASSWORDS are hidden there too. */
+export const HIDDEN_LINES: readonly (readonly [string, string])[] = [
+  ['a line of YAML', 'password: ~'],
+  ['nested YAML', 'db:\n  host: db.example.com\n  password: ~\n  port: 5432'],
+  ['a comment after it', 'db:\n  password: ~ # the old one\n'],
+  ['docker-compose', 'services:\n  db:\n    environment:\n      POSTGRES_PASSWORD: ~\n      POSTGRES_USER: app'],
+  ['a YAML list', 'users:\n  - name: app\n    api_token: ~\n'],
+  ['a line of a diff', ' db:\n-  password: ~\n+  password: ~'],
+  ['the name in quotes', '"password": ~'],
+  ['the line ends of Windows', 'db:\r\n  password: ~\r\n'],
+]
+
+/** Ordinary text and code: Masking leaves every one as it is. */
+export const VISIBLE_PAIRS: readonly (readonly [string, string])[] = [
+  ['a type', 'password: string'],
+  ['an optional type', 'token?: string | undefined'],
+  ['a type of two words', 'password: string|null'],
+  ['a path of code', 'token: user.token'],
+  ['a path of code with a digit', 'const next = {\n  token: user1.token,\n  password: form2.password\n}'],
+  ['a path of code on one line', 'login({ user, password: creds2.value, token: req.body.auth2 })'],
+  ['a path of code that names the secret again', 'password: form2.password'],
+  ['a path of settings', 'secret: process.env.SECRET'],
+  ['a path of settings with a digit', 'secret: process.env.OAUTH2_SECRET'],
+  ['a path of settings in quotes', '"password": "config.password"'],
+  ['a path of settings with a digit in quotes', '"password": "config.db1.password"'],
+  ['an interface', 'interface Login {\n  user: string\n  token: api.TokenV2\n  secret: types.Secret2\n}'],
+  ['a type alias', 'type Login = { password: string; token: auth.Oauth2Token }'],
+  ['the arguments of a function', 'function login(password: string, token: auth.Token2): void'],
+  ['a schema of zod', 'const login = z.object({\n  password: z.string().min(8),\n  token: z.string().length(32)\n})'],
+  ['a line of a schema', '+  password: z.string().min(8)'],
+  ['a column of a schema', 'password: varchar(64)'],
+  ['a class of Python', 'class Login(BaseModel):\n    user: str\n    token: models.Token2\n    password: str'],
+  ['a call', 'const user = {\n  name,\n  password: hash(input1),\n  token: make(x1)\n}'],
+  ['a call with a number', 'token: randomBytes(16)'],
+  ['an index', 'token: tokens[0]'],
+  ['keys of an i18n file', '{\n  "password": "Password",\n  "password_hint": "At least 8 characters",\n  "passwordLabel": "login.step2.label"\n}'],
+  ['a key of an i18n file as the value', "{ password: 'login.step2.password', token: 'form.v2.tokenHint' }"],
+  ['docker-compose', 'environment:\n  POSTGRES_PASSWORD: ${DB2_PASSWORD}\n  API_TOKEN: ${API_TOKEN:-}\n  POSTGRES_PASSWORD_FILE: db1.txt'],
+  ['a GitHub workflow', 'env:\n  NPM_TOKEN: ${{ secrets.NPM_TOKEN }}\nwith:\n  token: ${{secrets.GH_TOKEN2}}\n  password: ${{ steps.step1.outputs.password }}'],
+  ['a Helm template', 'password: {{ .Values.db1.password }}\ntoken: "{{ .Values.auth2.token }}"'],
+  ['a Helm template without spaces', 'password: {{.Values.db1.password}}'],
+  ['a reference of Python', 'password: %(db1)s'],
+  ['a list of YAML', 'token: [auth1.token]'],
+  ['a type cast', 'token: <string>user1.name'],
+  ['two paths of code', 'token: user1.token||other1.token'],
+  ['a caption in an .env file', 'HINT_TOKEN="Enter the code (step 2)"'],
+  ['a key of a path with a word that has a digit', '"password": "i18n.k8s.password"'],
+  ['the name of a file', 'private_key: deploy2.pem\n"privateKey": "id_ed25519.pem"'],
+  ['a block of YAML', 'secrets:\n  db_password:\n    file: ./db1.txt\n  api_token:\n    external: true'],
+  ['a placeholder in brackets', 'password: <your-password1>\ntoken: "[REDACTED]"'],
+  ['a report of tests', 'pass: 12 tests\npass: suite1.test.ts\npass: 1m20s'],
+  ['an empty value', 'password: null\ntoken: ""\nsecret: none'],
+]
+
+/** `text` with each `~` as `value`. */
+export const withPassword = (text: string, value: string): string => text.replaceAll('~', () => value)
