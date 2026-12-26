@@ -377,6 +377,12 @@ export class LiveSessions {
     return waiting.some((record) => record.nodeId === nodeId && record.queue.items.length > 0)
   }
 
+  /** When the Session the run before left on Node `nodeId` was last active, by its record that still waits (`run`: a scheduled run's); null without one. */
+  leftAt(projectId: string, nodeId: string, run: boolean): number | null {
+    const records = run ? this.runQueues(projectId) : [...(this.held.get(projectId)?.values() ?? []), ...this.before(projectId)]
+    return records.find((record) => record.nodeId === nodeId)?.lastEventAt ?? null
+  }
+
   /** Whether the Session of Node `nodeId` got a message or began a turn since this start of the app, whoever started it. */
   worked(nodeId: string): boolean {
     return this.workedNodes.has(nodeId)

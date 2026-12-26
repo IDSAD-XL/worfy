@@ -534,7 +534,9 @@ and the run ends as without the restart: "you wrote in its Session", the Session
 When the run does not go on, or is over, nothing is sent: the Session's Node shows "Interrupted by restart", and its
 **Continue** opens the Session as yours, in the worktree of the run, with the message held until **Send queued**. It waits
 there over any number of restarts, and at an archived Node too; a Node you remove takes it with it. When a message to a
-Session you had opened on that Node waits there as well, **Continue** gives both queues, held, the one that waited there first in front. A Session you opened
+Session you had opened on that Node waits there as well, **Continue** gives both queues, held, in front the one whose Session was active longer ago: mostly the run's. If worfy gets
+to the second of them only after you pressed **Continue**, that queue comes to the open Session then, held too, in front of what
+is there. A Session you opened
 there yourself before that gets the message at once, held. While a message waits, the worktree of a run that was over as
 worfy went stays. Of an image only the name was kept, as in any Session ([Sessions](sessions.md)).
 

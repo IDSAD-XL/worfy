@@ -7,6 +7,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } fro
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { PAUSE_FILE } from '../../src/main/projects/pause'
 import { DEFAULT_ACTION_TEMPLATES } from '../../src/shared/projects/action-templates'
 import { removeTestTree, saveLayoutNow } from '../remove'
 import { ms } from '../time-scale'
@@ -80,7 +81,15 @@ it('waits at the Node after the start of the Schedules, held once its Session is
 
 // worfy-polish ticket 480: a run a restart cut off waits its turn, and a person opens its Node by hand and writes there; worfy
 // goes before that turn comes. The file then has two records of one Node, and the start after makes a mark of each.
-it('a message to the run and one to the Session a person opened on its Node both wait there after the next start, in this order, and both leave the file', async () => {
+// Which of the two gets to its record first depends on what waits in the scheduler and on what continuity.ts checks; the person
+// may press Continue between them.
+it.each([
+  ['the scheduler gets to its record first', 'run'],
+  ['continuity.ts gets to its record first', 'session'],
+  ['the run went on after the Session was opened, so its message is the younger one', 'younger run'],
+  ['the person presses Continue between the two', 'continue between'],
+  ['the person presses Continue between the two, the Project is paused', 'continue between, paused'],
+] as const)('a message to the run and one to the Session a person opened on its Node both wait there after the next start, together the older one first, and both leave the file (%s)', async (_case, how) => {
   const { layoutStore } = await import('../../src/main/layout/store')
   const { nodes: made } = layoutStore().apply(PROJECT, { op: 'create', node: { kind: 'session', x: 0, y: 0, w: 400, h: 300, data: { origin: 'worfy', vendor: 'claude', sessionId: SESSION } } }).layout
   const nodeId = made[0]!.id
@@ -113,22 +122,37 @@ it('a message to the run and one to the Session a person opened on its Node both
   } finally {
     await before.quit()
   }
-  // worfy was closed for more than an hour.
+  // worfy was closed for more than an hour, or the pause keeps what is younger.
+  const paused = how === 'continue between, paused'
+  const between = paused || how === 'continue between'
+  if (paused) writeFileSync(join(scratch, 'data', PROJECT, PAUSE_FILE), '')
   const kept = left()
-  writeFileSync(file(), JSON.stringify({ ...kept, sessions: kept.sessions.map((each) => ({ ...each, lastEventAt: 1 })) }))
+  const at = (records: (typeof record)[], lastEventAt: number) => records.map((each) => ({ ...each, lastEventAt }))
+  writeFileSync(file(), JSON.stringify({ ...kept, sessions: at(kept.sessions, paused ? Date.now() : 2), runs: at(kept.runs ?? [], how === 'younger run' ? 3 : 1) }))
   vi.resetModules()
 
   const after = await app()
   const { startSchedules } = await import('../../src/main/schedules/app')
   const { continueAfterRestart } = await import('../../src/main/agent/app-orchestrators')
+  if (how === 'session') await continueAfterRestart()
   const stop = startSchedules({ on: () => undefined })
   try {
-    await continueAfterRestart()
-    expect(after.nodes.list(PROJECT)).toMatchObject([{ nodeId, state: 'closed', restart: {} }])
-    await after.nodes.start(PROJECT, nodeId)
-    expect(after.session().queued()).toMatchObject({ items: [{ text: 'to the run' }, { text: 'to the Session' }], paused: true })
+    if (between) await after.nodes.start(PROJECT, nodeId)
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    if (how !== 'session') await continueAfterRestart()
+    expect(warned.mock.calls.flat().some((line) => String(line).endsWith('was not continued: the Project is paused'))).toBe(paused)
+    warned.mockRestore()
+    if (!between) {
+      expect(after.nodes.list(PROJECT)).toMatchObject([{ nodeId, state: 'closed', restart: {} }])
+      await after.nodes.start(PROJECT, nodeId)
+    }
+    const items = [{ text: 'to the run' }, { text: 'to the Session' }]
+    // The one that comes to a Session that has the other already stands in front of it, as any queue given back does.
+    if (how === 'younger run' || between) items.reverse()
+    expect(after.session().queued()).toMatchObject({ items, paused: true })
+    expect(after.session().queued().items).toHaveLength(2)
     // One record holds both by now, the live Session's own.
-    await vi.waitFor(() => expect(left()).toMatchObject({ sessions: [{ queue: { items: [{ text: 'to the run' }, { text: 'to the Session' }] } }] }), { timeout: ms(5_000) })
+    await vi.waitFor(() => expect(left()).toMatchObject({ sessions: [{ queue: { items } }] }), { timeout: ms(5_000) })
     expect(left()).not.toHaveProperty('runs')
     expect(left().sessions).toHaveLength(1)
   } finally {

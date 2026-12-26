@@ -687,6 +687,7 @@ const UNREAD_STEPS: Readonly<Record<UnreadCause, string>> = {
   timeout: 'The Harness script took too long: a busy machine or a slow disk; check again',
   signal: 'The system ended the Harness script, for example when it ran out of memory; check again, and report what the script says if it happens again',
   start: 'Install the Harness plugin again, then check again',
+  crash: 'Install the Harness plugin again, or report what the script says',
   folder: "Bring the Project's folder back, or remove the Project from worfy, then check again",
   profile: "Repair the Project's Profile, then check again",
 }

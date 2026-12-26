@@ -149,6 +149,11 @@ export interface NodeSessionsDeps {
    * run (RestartMark.run; LiveSessions.releaseRun). Called at once, before anything else is written.
    */
   restartSettled?(projectId: string, nodeId: string, rest: boolean, run: boolean): void
+  /**
+   * When the Session of a mark of the Node (`run`: a scheduled run's) was last active before the restart, by its record in
+   * live-sessions.json (LiveSessions.leftAt); null when no record says. The queue of the older one goes first.
+   */
+  restartAge?(projectId: string, nodeId: string, run: boolean): number | null
   /** What «Fork from here» asks (fork(), worfy-polish ticket 180). Absent: every fork is refused. */
   fork?: ForkDeps
 }
@@ -306,6 +311,12 @@ export function signInRefusal(
   }
 }
 
+/** Whether two marks are of one kind: what continuity.ts kept of a Session, or what a person wrote to a scheduled run. */
+const sameKind = (one: RestartMark, other: RestartMark): boolean => (one.run === true) === (other.run === true)
+
+/** The kind of a mark of a Node, as NodeSessions.settled has it. */
+const kindOf = (nodeId: string, run: boolean): string => `${run ? 'run' : 'session'} ${nodeId}`
+
 /** What the marks of one Node give its Session at once: their queues one behind the other, held when one of them is. */
 function joined(deliveries: readonly RestartDelivery[]): RestartDelivery {
   const queues = deliveries.map((delivery) => delivery.queue)
@@ -334,12 +345,15 @@ export class NodeSessions {
    */
   private readonly inFlight = new Map<string, Promise<SessionNodeView>>()
   /**
-   * What each Node a restart cut off, and worfy did not continue, gets when its Session starts (interrupted()), as it came:
-   * at most one mark of continuity.ts and one of a scheduled run (RestartMark.run), each a record of its own in
-   * live-sessions.json (worfy-polish ticket 480).
+   * What each Node a restart cut off, and worfy did not continue, gets when its Session starts (interrupted()), the older
+   * first (oldestFirst): at most one mark of continuity.ts and one of a scheduled run (RestartMark.run), each a record of
+   * its own in live-sessions.json (worfy-polish ticket 480).
    */
   private readonly marks = new Map<string, readonly RestartMark[]>()
-  /** The Nodes whose mark was given, or dropped by a Resume from History: a mark that comes late gives nothing twice. */
+  /**
+   * The marks that were given, or dropped by a Resume from History, by their Node and kind (kindOf): one of that kind that
+   * comes late gives nothing twice, and one of the other kind is not lost with it.
+   */
   private readonly settled = new Set<string>()
   private version = 0
 
@@ -441,29 +455,38 @@ export class NodeSessions {
   /**
    * A restart of worfy cut off the Session of the Node and worfy did not continue it by itself (continuity.ts): its
    * view, closed, carries `restart` — the Node shows «Interrupted by restart» and Continue — until it starts again.
-   * A Session that runs already, started by hand, gets the queue alone, held, and the line that says why. A Node that got
-   * its mark gets no other. Throws for a Node that is gone or archived: it shows no chip. What a person wrote to a scheduled
-   * run (`mark.run`) waits at an archived Node too, for the day it is back, and a Session that got a mark before gets it as well.
-   * A Node without a live Session keeps a mark of each kind; a second one of a kind takes the place of the first.
+   * A Session that runs already, started by hand, gets the queue alone, held, and the line that says why; so does the next
+   * one of a Node that got its mark of the other kind. A Node that got its mark gets no other of that kind, and one without
+   * a live Session keeps a mark of each; a second one of a kind takes the place of the first. Throws for a Node that is gone
+   * or archived: it shows no chip. What a person wrote to a scheduled run (`mark.run`) waits at an archived Node too, for
+   * the day it is back.
    */
   interrupted(projectId: string, nodeId: string, mark: RestartMark): void {
-    // A mark still there is what a Session refused, or goes to the one that is starting (start()): that settles it.
-    if (this.marks.has(nodeId) && (this.settled.has(nodeId) || this.runs.has(nodeId))) return
-    if (this.settled.has(nodeId) && mark.run !== true) {
-      this.deps.restartSettled?.(projectId, nodeId, false, false)
+    const kept = this.marks.get(nodeId) ?? []
+    const given = (run: boolean): boolean => this.settled.has(kindOf(nodeId, run))
+    if (given(mark.run === true)) {
+      // One still there is what its Session refused: it waits for the next start.
+      if (!kept.some((each) => sameKind(each, mark))) this.deps.restartSettled?.(projectId, nodeId, false, mark.run === true)
       return
     }
-    if (this.runs.has(nodeId)) {
-      this.marks.set(nodeId, [{ ...mark, delivery: queueAlone(mark.delivery, mark.delivery.before) }])
-      this.deliverMark(projectId, nodeId)
+    const live = this.runs.has(nodeId)
+    // On its way to the Session that is starting (start()).
+    if (live && kept.some((each) => sameKind(each, mark))) return
+    // A person went on there since the restart: its message comes too late.
+    const wentOn = live || given(mark.run !== true)
+    const now = wentOn ? { ...mark, delivery: queueAlone(mark.delivery, mark.delivery.before) } : mark
+    const marks = this.oldestFirst(projectId, nodeId, [...kept.filter((each) => !sameKind(each, mark)), now])
+    if (live) {
+      this.marks.set(nodeId, marks)
+      // Beside what this Session refused, it waits for the next one too.
+      if (!given(mark.run !== true) || kept.length === 0) this.deliverMark(projectId, nodeId)
       return
     }
     const node = this.nodeOnCanvas(projectId, nodeId, mark.run === true)
     const saved = keptSession(node) ?? mark.sessionId
     const vendor = node.data.vendor === undefined ? UNNAMED_VENDOR : knownVendor(String(node.data.vendor))
     const kind = typeof node.data.kind === 'string' ? knownKind(node.data.kind) : undefined
-    const kept = this.marks.get(nodeId) ?? []
-    this.marks.set(nodeId, kept.some((each) => each.run === mark.run) ? kept.map((each) => (each.run === mark.run ? mark : each)) : [...kept, mark])
+    this.marks.set(nodeId, marks)
     this.setView({
       projectId,
       nodeId,
@@ -477,6 +500,19 @@ export class NodeSessions {
       cwd: this.deps.projectPath(projectId),
       model: null,
       restart: { at: mark.at, reason: mark.reason },
+    })
+  }
+
+  /**
+   * The marks of one Node, that of the Session active longer ago first (restartAge): mostly the run's, as a person opens its
+   * Node after the restart that cut it off, but a run may go on after that and be cut off again. The run's first when no
+   * record says. The order they come in is only that of the checks at this start.
+   */
+  private oldestFirst(projectId: string, nodeId: string, marks: readonly RestartMark[]): RestartMark[] {
+    const age = (mark: RestartMark): number | null => this.deps.restartAge?.(projectId, nodeId, mark.run === true) ?? null
+    return [...marks].sort((one, other) => {
+      const [first, second] = [age(one), age(other)]
+      return (first === null || second === null ? 0 : first - second) || Number(other.run === true) - Number(one.run === true)
     })
   }
 
@@ -508,7 +544,7 @@ export class NodeSessions {
     const last = marks?.at(-1)
     if (marks === undefined || last === undefined || session === null || session === undefined) return
     this.marks.delete(nodeId)
-    this.settled.add(nodeId)
+    for (const mark of marks) this.settled.add(kindOf(nodeId, mark.run === true))
     const refused = deliverRestart(session, joined(marks.map((mark) => mark.delivery)))
     for (const mark of marks) this.deps.restartSettled?.(projectId, nodeId, refused !== null, mark.run === true)
     if (refused === null) return
@@ -539,7 +575,7 @@ export class NodeSessions {
     if (ofRun.length < marks.length) {
       this.marks.delete(view.nodeId)
       if (ofRun.length > 0) this.marks.set(view.nodeId, ofRun)
-      this.settled.add(view.nodeId)
+      this.settled.add(kindOf(view.nodeId, false))
       this.deps.restartSettled?.(projectId, view.nodeId, false, false)
     }
     this.deliverMark(projectId, view.nodeId)
