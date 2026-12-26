@@ -86,6 +86,8 @@ interface FakeHost extends ViewerHost {
   destroy(): void
   /** The window loads its page again (View ▸ Reload, a broken link): a new document, the same web contents. */
   reload(): void
+  /** The page of the window crashed: the web contents stays, its page is gone until the window loads again. */
+  crash(): void
   /** A load of the window's main frame that ended with `errorCode` before its commit. */
   failLoad(errorCode: number): void
 }
@@ -108,6 +110,7 @@ function fakeHost(id: number): FakeHost {
       for (const listener of listeners) listener()
     },
     reload: () => emit('did-navigate'),
+    crash: () => emit('render-process-gone'),
     failLoad: (errorCode) => emit('did-fail-provisional-load', {}, errorCode, '', '', true),
   }
 }
@@ -452,6 +455,18 @@ describe('the prototype viewer of main', () => {
     expect(escapes).toEqual([{ host: 1, token: page.token }])
   })
 
+  // worfy-polish ticket 503: no document follows a crash until the window loads again, and `destroyed` does not come.
+  it('a window whose page crashed has no viewer of it: nothing served, nothing attached, and its web contents opens one after', async () => {
+    const host = fakeHost(1)
+    const page = await viewers.show(host, { projectId: PROJECT, topic: 'look', file: 'board.html' })
+    host.crash()
+    expect((await get(page.src)).status).toBe(404)
+    expect(attach(host, page.src)).toBeNull()
+    host.reload()
+    const after = await viewers.show(host, { projectId: PROJECT, topic: 'look', file: 'board.html' })
+    expect((await get(after.src)).status).toBe(200)
+  })
+
   it('a <webview> let attach just before its window loaded again gets no page', async () => {
     const host = fakeHost(1)
     const page = await viewers.show(host, { projectId: PROJECT, topic: 'look', file: 'board.html' })
@@ -565,6 +580,18 @@ describe('the prototype viewer of main', () => {
       await refused
       expect(cached()).toEqual([])
       expect(viewers.expectedSrc(1, prototypeUrl(PROJECT, 'look', 'board.html', machineLabel(MACHINE))!)).toBeNull()
+    })
+
+    it('a prototype still on its way when the page of its window crashes is not opened, and no copy stays, of one open before either (worfy-polish ticket 503)', async () => {
+      const host = fakeHost(1)
+      await open(host)
+      let arrive!: (bytes: Uint8Array) => void
+      answer = () => new Promise((resolve) => (arrive = resolve))
+      const refused = expect(open(host)).rejects.toThrow('the window is gone')
+      host.crash()
+      arrive(Buffer.from(LINKED))
+      await refused
+      await vi.waitFor(() => expect(cached()).toEqual([]), { timeout: ms(2000), interval: 10 })
     })
 
     // worfy-polish ticket 500: the two viewers have one address, so the page of either gets the copy that came last.

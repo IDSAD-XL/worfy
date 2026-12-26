@@ -16,6 +16,7 @@
 // Nothing is written: git only reads (`log`, `rev-parse`, `merge-base`), the marks file is read.
 import { branchEvents, markEvents, parseReflog, REFLOG_FORMAT, type ReflogEntry } from '../../shared/flight-recorder/from-gate'
 import type { LostFact, StageEventFact } from '../../shared/flight-recorder/facts'
+import { basePlaces } from '../schedules/repositories'
 import { ancestryFor, type GitAncestry } from '../workflow/git-ancestry'
 import { SilentMarks } from '../workflow/marks'
 import { gitRunner, type GitRunner } from '../workflow/stages'
@@ -39,7 +40,7 @@ export interface LocalVerdictOptions {
   tickets: readonly LocalTicket[]
   /** The marks file to read, when the marks of the Project live there (Silent mode; local-green without `origin`). */
   marksFile?: { harnessHome: string; project: string } | null
-  /** The main branch the Tickets merge into; `main` by default. */
+  /** The main branch the Tickets merge into, which may name its remote (`upstream/main`); `main` by default (localMain). */
   mainBranch?: string
   git?: GitRunner
   log?: (message: string) => void
@@ -54,6 +55,21 @@ export interface LocalVerdictFacts {
 async function reflog(git: GitRunner, repo: string, ref: string): Promise<ReflogEntry[]> {
   const out = await git(repo, ['log', '-g', '--date=iso-strict', `--format=${REFLOG_FORMAT}`, ref, '--'])
   return out.code === 0 ? parseReflog(out.stdout) : []
+}
+
+/**
+ * The local branch the Tickets merge into, for the main branch `base` (worfy-polish ticket 503): of its whole name, else
+ * of its name on the remote it begins with (basePlaces); for `main` in a repository without it `master`, as the Harness
+ * preflight takes it. The whole name when there is none of them.
+ */
+async function localMain(git: GitRunner, repo: string, base: string): Promise<string> {
+  const remotes = (await git(repo, ['remote'])).stdout.split(/\r?\n/u).filter((name) => name !== '')
+  const [own, other] = basePlaces(base, remotes)
+  const names = [own.branch, ...(other === undefined ? [] : [other.branch])]
+  for (const name of names.includes('main') ? [...names, 'master'] : names) {
+    if ((await git(repo, ['rev-parse', '-q', '--verify', `refs/heads/${name}^{commit}`])).code === 0) return name
+  }
+  return own.branch
 }
 
 /** When `head` went into the main branch, or null when it did not. */
@@ -96,11 +112,11 @@ async function mergeOf(ancestry: GitAncestry, repo: string, head: string, main: 
 export async function readLocalVerdicts(options: LocalVerdictOptions): Promise<LocalVerdictFacts> {
   const ancestry = ancestryFor(options.git ?? gitRunner)
   const { git } = ancestry
-  const main = options.mainBranch ?? 'main'
   const marks = options.marksFile ? new SilentMarks({ harnessHome: options.marksFile.harnessHome, project: options.marksFile.project, log: options.log }) : null
   const ticketEvents: StageEventFact[] = []
   const lost: LostFact[] = []
   const inGit = (await git(options.repo, ['rev-parse', '--git-dir'])).code === 0
+  const main = inGit ? await localMain(git, options.repo, options.mainBranch ?? 'main') : ''
   for (const item of options.tickets) {
     if (marks !== null) ticketEvents.push(...markEvents(item.ticket, await marks.read(item.epic, item.num)))
     if (!inGit) continue

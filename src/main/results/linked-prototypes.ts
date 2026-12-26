@@ -5,7 +5,8 @@
 // of this Machine's data folder, `<data root>/linked-prototypes/<viewer token>/<file>`, while that viewer is open. The
 // viewer's handler serves the copy as it serves a prototype of this Machine (prototype-pages.ts, PROTOTYPE_VIEWER_CSP),
 // at an address that names the Linked machine. Nothing else of the Linked machine is written here: the copy goes when
-// its viewer closes or its window is gone, and the whole cache when worfy starts (clearLinkedPrototypes).
+// its viewer closes, when its window loads again, crashes or is gone, and the whole cache when worfy starts
+// (clearLinkedPrototypes).
 // A prototype of an Epic's materials of a Linked machine's Project (worfy-epic-overview ticket 08) is fetched the same way
 // into the same cache, with that Machine's `epic.material`, by the path the Materials tab names.
 import { mkdir, readFile, writeFile } from 'node:fs/promises'

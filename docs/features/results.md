@@ -277,7 +277,7 @@ https, as a Card on the Canvas may. It gets no storage and no API of worfy, open
 permission and never leaves the prototype's address (an anchor inside it stays). It follows worfy's theme, a change of it
 included.
 
-A window that loads again (View ▸ Reload) closes its viewers. A prototype opened after that is read or fetched anew.
+A window that loads again (View ▸ Reload) closes its viewers, and so does one whose page crashed. A prototype opened after that is read or fetched anew.
 
 A prototype of an Epic's materials may also load the files beside it: the pictures, CSS, scripts and fonts in its folder
 and in the folders under it. They are read the way the Epic overview reads its materials: in Full mode from the same

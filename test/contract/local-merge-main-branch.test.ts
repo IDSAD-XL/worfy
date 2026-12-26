@@ -1,6 +1,7 @@
 // A Ticket without a PR merged into a main branch that is not `main` (worfy-polish ticket 500): `worktree.base` of the
 // Profile names `master`, the Ticket is merged there by a local merge, and both readers of a Ticket's life see it — Run
 // history (src/main/flight-recorder/service.ts) and the Ticket's path (src/main/flight-recorder/ticket-path-reader.ts).
+// A Profile whose `worktree.base` is a branch of another remote, or that has none, is read by the branches there are (ticket 503).
 // The repository is a real one in a temporary folder; gh is not asked, and nothing here reaches GitHub.
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
@@ -18,6 +19,13 @@ const PROFILE: RunProfile = { name: 'shop', mode: 'full', finish: 'local-green',
 
 let dir: string
 let repo: string
+const git = (at: string, ...args: string[]): string =>
+  execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false', '-c', 'maintenance.auto=false', ...args], {
+    cwd: repo,
+    env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_AUTHOR_DATE: at, GIT_COMMITTER_DATE: at },
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  }).trim()
 
 beforeEach(() => {
   dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-local-merge-')))
@@ -27,13 +35,6 @@ beforeEach(() => {
   vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1')
   repo = join(dir, 'project')
   mkdirSync(repo)
-  const git = (at: string, ...args: string[]): string =>
-    execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false', '-c', 'maintenance.auto=false', ...args], {
-      cwd: repo,
-      env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_AUTHOR_DATE: at, GIT_COMMITTER_DATE: at },
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-    }).trim()
   git(T('09:00'), 'init', '-q', '-b', 'master')
   writeFileSync(join(repo, 'a.txt'), 'a\n')
   git(T('09:00'), 'add', '-A')
@@ -89,12 +90,31 @@ describe('a Ticket without a PR merged into `master`', () => {
 
   it('Run history: the Stage «Gate & merge» ends with the merge into the main branch the Profile names', async () => {
     expect(await mergedInRun({ ...PROFILE, mainBranch: 'master' })).toBe(T('11:00'))
-    // A Profile that names no other branch: `main`, which this repository does not have.
-    expect(await mergedInRun(PROFILE)).toBeNull()
+    // A branch this repository does not have.
+    expect(await mergedInRun({ ...PROFILE, mainBranch: 'trunk' })).toBeNull()
   })
 
   it('the path of the Ticket ends «Gate & merge» with it too', async () => {
     expect(await mergedInPath({ ...PROFILE, mainBranch: 'master' })).toBe(T('11:00'))
-    expect(await mergedInPath(PROFILE)).toBeNull()
+    expect(await mergedInPath({ ...PROFILE, mainBranch: 'trunk' })).toBeNull()
+  })
+
+  it('a Profile that names no main branch: `main`, or `master` in a repository without it (worfy-polish ticket 503)', async () => {
+    expect(await mergedInRun(PROFILE)).toBe(T('11:00'))
+    // What appProfile gives for no `worktree.base`.
+    expect(await mergedInPath({ ...PROFILE, mainBranch: 'main' })).toBe(T('11:00'))
+    git(T('11:10'), 'branch', '-q', 'main', 'master~2')
+    expect(await mergedInRun(PROFILE)).toBeNull()
+  })
+
+  it('a main branch of another remote: the local branch of its name, unless one has the whole name (worfy-polish ticket 503)', async () => {
+    const profile = { ...PROFILE, mainBranch: 'upstream/master' }
+    // No such remote: `upstream/master` is a name like any other.
+    expect(await mergedInRun(profile)).toBeNull()
+    git(T('11:10'), 'remote', 'add', 'upstream', join(dir, 'nowhere.git'))
+    expect(await mergedInRun(profile)).toBe(T('11:00'))
+    expect(await mergedInPath(profile)).toBe(T('11:00'))
+    git(T('11:10'), 'branch', '-q', 'upstream/master', 'master~2')
+    expect(await mergedInRun(profile)).toBeNull()
   })
 })

@@ -375,8 +375,8 @@
 //                                    Cancel of a wait (`limits-timeout`, `turn-error`). left: the
 //                                    claimed Tickets nobody works on that the run-stopped to come names
 //                                    for the next run (worfy-polish ticket 499), so that a crash before
-//                                    it does not lose them; absent without any, as at a Stop during a
-//                                    Wave, and in older journals. One per run
+//                                    it does not lose them; absent without any, as at a Stop once
+//                                    the turn of a Wave has begun, and in older journals. One per run
 //   gate-queue     text              the run had no Wave to send (it was to stop with `no-ready-wave`
 //                                    or `blocked-tickets`, or `waits-owner` since worfy-autopilot-queue
 //                                    ticket 21) on the machine with the role `serve` of

@@ -132,7 +132,11 @@ effects stays out. The same holds for a Ticket a Wave left claimed whose continu
 for the budget or the Start window: the turn that worked on it is over, so whatever ends the run then, a graceful Stop
 included, `run-stopped` names the Ticket and the next run takes it. So it does when main was red as the continuation came
 due, and the run stopped with `main-red`, or with `user-stop` because Stop was clicked while the run read the marker of a red
-main. The start reads this list from the
+main. And so it does after a Stop while the Wave with such a Ticket still waits in the Session's queue, behind a turn a person
+started say: the turn of that Wave never began. A Ticket whose status changed while it waited there, claimed again by a person,
+is not named. When the next run takes over the Session of a stopped run with a background task still alive, it takes none of
+those Tickets along: the task may work on one of them. They stay for the run after it only if it sends no Wave; once it
+sends one, they are a person's. The start reads this list from the
 journals of the Project's runs, not from memory, so it survives a restart of the app (see [the journal as the run's
 checkpoint](#the-journal-as-the-runs-checkpoint)).
 
@@ -231,7 +235,7 @@ the crash (`cutAt`), not at this start. A click is lost only when the crash come
 a Wave is being sent, the Orchestrator's old process exits or an earlier step of the run is still under way.
 The hour rule and the pause of the Project below do not matter for it, and nobody has to decide. As after any
 graceful Stop, the Tickets left in work are a person's, and no Wave goes until a person starts a run. A claimed Ticket nobody
-worked on at the Stop, such as one due for a continuation while main was red, stands in `left` of `run-stopping`:
+worked on at the Stop, such as one due for a continuation while main was red or one of a Wave still in the Session's queue, stands in `left` of `run-stopping`:
 `run-stopped` names it then too, and the next run takes it along. When the line cannot
 be written, the run stays cut off with the error beside Resume and Discard, and the next start of the app tries again.
 

@@ -47,7 +47,8 @@
 //   claimed had not gone yet (a ticket-continued of `wave-unfinished`), waiting for the Start window or the budget say:
 //   the turn of that Ticket is over and nobody works on it (worfy-polish ticket 444). A Run that stopped because main was
 //   red leaves the claimed Tickets it was to continue, which its run-stopped names too (worfy-polish ticket 484), also when
-//   a Stop clicked while main was read ended it with `user-stop` (worfy-polish ticket 493). A Stop during a Wave names no
+//   a Stop clicked while main was read ended it with `user-stop` (worfy-polish ticket 493), and so does a Stop while the Wave
+//   with such Tickets waits in the Session's queue (worfy-polish ticket 503). A Stop once the turn of a Wave has begun names no
 //   Ticket and leaves none: those still in work are a person's (ADR-0051). What a Run was given is what the Run before it left, when
 //   that one was on the same Epic: resumableAfter() reads a Project's journals in order for it. A
 //   cut-off Run leaves none until it is continued or discarded.
@@ -69,7 +70,7 @@ import type { VendorId } from '../vendors/vendor'
  * The stops whose run-stopped names Tickets the next Run takes along: their implementers died, the Run was discarded, or
  * main was red when they were due for a continuation (worfy-polish ticket 484). The last may end with `user-stop` too, when
  * the Stop was clicked while main was read (worfy-polish ticket 493). A `user-stop` names only Tickets nobody works on
- * (run.ts, cutOffWave); that of a Stop during a Wave names none.
+ * (run.ts, cutOffWave); that of a Stop once the turn of a Wave has begun names none.
  */
 const RESUMABLE_STOPS: ReadonlySet<string> = new Set(['user-force-stop', 'session-error', 'discarded', 'main-red', 'user-stop'])
 
