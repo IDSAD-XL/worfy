@@ -1,6 +1,6 @@
 # App shell
 
-> Перевод [английской версии](../app-shell.md), commit `ddb31032`.
+> Перевод [английской версии](../app-shell.md), commit `same-pr`.
 
 То, что окружает Canvas в каждом окне и на каждом Project-е. Девять Feature: **Sidebar**, **View buttons**, **Footer**,
 **Command palette**, **Shortcuts**, **Menu**, **Settings**, **worfy Guide** и **Theme**. У десятой,
@@ -66,7 +66,7 @@ Projects, а не на Assistant-е над ними.
 оценка. Prepare показывает точный текст Session до старта; ничего не стартует до Start. Пока Assistant включён, его
 собственное уведомление — карточка у его иконки в rail, его цветом, одна за раз, остальное — число на иконке; когда worfy
 не впереди, системное уведомление с заголовком «worfy Assistant» приходит только о срочном и только в work hours, а щелчок
-открывает секцию. Settings → Assistant → Notifications сужает их (worfy-assistant, Ticket 25): карточка в окне сообщает о
+открывает секцию. Settings → Assistant → General → Notifications сужает их (worfy-assistant, Ticket 25): карточка в окне сообщает о
 срочных пунктах и пунктах, собранных в пачку, только о срочных или ни о каких (число на иконке и список остаются), а
 системное уведомление можно выключить. Под применённой карточкой Assistant-а «before → after» Undo возвращает её
 настройки, если только одна из них не изменилась после Apply.
@@ -826,7 +826,7 @@ Pipeline показывает Pipeline той Machine только для чте
 | Список разделов, их группы и иконки: каждый `*Section.tsx` экспортирует `order`, `title`, `group` и `icon` | `src/renderer/settings/sections.ts`, `src/renderer/settings/icons.tsx` |
 | Масштаб на `<html>` | `src/renderer/settings/interface-scale.ts` |
 
-Раздел — это один файл `src/renderer/settings/<Name>Section.tsx`, который экспортирует компонент по умолчанию, `order` и `title`.
+Раздел — это один файл `src/renderer/settings/<Name>Section.tsx`, который экспортирует компонент по умолчанию, `order`, `title`, `group` и `icon`.
 Достаточно добавить файл: окно находит его через `import.meta.glob`, а файл без этих экспортов останавливает renderer с указанием своего
 пути. Строки используют `src/renderer/settings/controls.tsx`.
 
