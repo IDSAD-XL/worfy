@@ -145,7 +145,7 @@ export interface MaskingStoreOptions {
 export class MaskingStore {
   private readonly secrets: ListedSecretStore
   private readonly now: () => number
-  /** The entries of tables the disk refused, by key (holdTable), and of Nodes named by such a one (noteNode): they are written after any other write (set). */
+  /** The entries of tables the disk refused, by key (holdTable), and the last Sessions of Nodes that wait with one or were refused too (noteNode): they are written after any other write (set). */
   private readonly held = new Map<string, string>()
   /** performance.now() of the last write of `held` that failed. */
   private refusedAt = 0

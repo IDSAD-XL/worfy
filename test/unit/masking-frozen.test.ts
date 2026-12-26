@@ -130,6 +130,12 @@ describe('made-up texts', () => {
     'redis://:~@example.com',
     'const password: string = "~"',
     "DB_PASSWORD=$'~\\'x'",
+    // Known forms of keys, in two parts: no scanner takes them for real ones.
+    'curl -H "X-Auth: Bearer a1B2c3D4e5F6g7H8~"',
+    `use ${'gh'}p_a1B2c3D4e5F6g7H8i9J0k1 ~`,
+    `use ${'s'}k-proj-a1B2c3D4e5F6g7H8 ~`,
+    `use ${'ey'}JhbGciOiJI.eyJzdWIiOiIx.c2lnbmF0dXJl ~`,
+    `-----BEGIN ${'PRIV'}ATE KEY-----\n${'MIIEvQ'.repeat(8)}\n-----END ${'PRIV'}ATE KEY-----\n~`,
   ]
   /** Whole lines of random pairs, a command, or a row of the table of pairs, with random values. */
   const text = (): string => {

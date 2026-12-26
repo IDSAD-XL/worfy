@@ -1439,7 +1439,7 @@ export class SessionMasker {
     this.tookOver = true
   }
 
-  /** The Node names this Session as its last one with a table; a failure is logged, and the next use tries again. */
+  /** The Node names this Session as its last one with a table. The store keeps what the disk refused; a file that cannot be read is logged, and the next use tries again. */
   private noteNode(id: string, table: PlaceholderTable): void {
     if (this.node === undefined || !this.tookOver || this.notedAs === id || empty(table)) return
     try {

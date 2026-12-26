@@ -339,8 +339,8 @@ What the detectors find is hidden whole there, also around a value the table kno
 value of a line `NAME=value` with a mark in the middle goes as two placeholders there too, as in a message, and a new
 password beside one the table knows is hidden: `DB_PASSWORD=X;API_TOKEN=Y` shows neither when only `X` is known. When a
 new password gets one placeholder together with what stands beside it, the table holds the password alone too, so a later
-text that repeats it is masked, and so is a password found inside a value the table knows whole. The rest of such a line
-is in the table to be put back in place of its placeholder. When it reads as the next command or setting (`|production`,
+text that repeats it is masked, and so is a password found inside a value the table knows whole. The rest of such a line,
+and of a pair `password: value`, is in the table to be put back in place of its placeholder. When it reads as the next command or setting (`|production`,
 `;restart`, `,enabled`, `;Uid=sa;Pwd=`, `;PORT=5432`), it is hidden only right behind the value it followed or behind
 another secret, and `the job |production is up` stays as it is; a value of the table inside it is hidden all the same. Any
 other may be the second half of a password and is hidden wherever it stands: with a digit in it, with capitals and small
