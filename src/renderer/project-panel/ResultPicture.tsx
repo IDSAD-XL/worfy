@@ -5,14 +5,15 @@
 // taken from (CardSnapshot.tsx); after a change of its data alone, its last picture of the same files under that page;
 // after two failures, the drawn tile alone. A prototype's tile does the same (ticket 08), from a page of 1280×800 laid
 // out in the tile. A window of a Linked machine shows the pictures of that Machine (ticket 13, result-files.ts) and
-// takes none; a Linked machine whose worfy sends no pictures, or whose file does not come: «Preview on the other Machine».
-import { useSyncExternalStore, useState } from 'react'
+// takes none; a Linked machine whose worfy sends no pictures: «Preview on the other Machine»; a file that does not come
+// says why there, and is asked for again (useResultFile, worfy-polish ticket 495).
+import { useSyncExternalStore, useState, type SyntheticEvent } from 'react'
 import { CARD_PICTURE_FILE_PATTERN, cardPictureUrl, pictureAtWidth, resultFileUrl, TILE_PICTURE_WIDTH, type PictureTheme } from '../../shared/images'
 import type { Result } from '../../shared/results/result'
 import { prototypeOf } from '../../shared/results/rules'
 import { evidenceFileAt } from '../../shared/workflow/evidence'
 import { CardSnapshot } from './CardSnapshot'
-import { linkedMachineLabel } from './result-files'
+import { linkedMachineLabel, useResultFile } from './result-files'
 import { DARK_THEME, resultAge } from './results-tiles'
 import type { ResultsActions } from './results-actions'
 
@@ -59,11 +60,11 @@ function Drawn({ result }: { result: Result }) {
   )
 }
 
-/** The tile of a Result whose files this window cannot show: those of a Linked machine that sends none. */
-function Elsewhere() {
+/** The tile of a Result whose file does not show here, on a Linked machine: why, once main has told. */
+function Elsewhere({ reason }: { reason: string | null }) {
   return (
     <span className="w-results__elsewhere" data-testid="result-elsewhere">
-      Preview on the other Machine
+      {reason ?? 'Preview on the other Machine'}
     </span>
   )
 }
@@ -72,17 +73,19 @@ function Elsewhere() {
  * The picture of a Result: its Evidence file — the screenshot of worfy's theme, the first frame of a clip with ▶ — the
  * picture of a Card or a prototype, the placeholder of a Linked machine's window, or the drawn tile. A file that does
  * not load leaves the drawn tile. In a Linked machine's window every file comes from that Machine (result-files.ts):
- * there a file that does not load leaves the placeholder — the worfy of that Machine may not know `results.file` yet.
+ * there a file that does not load leaves the placeholder with the reason, and is asked for again (useResultFile).
  */
 export function ResultPicture({ projectId, result }: { projectId: string; result: Result }) {
-  const [broken, setBroken] = useState(false)
   const theme = usePictureTheme()
   // The window's Machine never changes: another Machine loads the window again (useFileElsewhere.ts).
   const [label] = useState(linkedMachineLabel)
+  const { failed: broken, reason, onError } = useResultFile(typeof label === 'string')
+  // The address that did not load: of a screenshot, that of the theme shown (its `source`).
+  const imageError = ({ currentTarget }: SyntheticEvent<HTMLImageElement | HTMLVideoElement>): void => onError(currentTarget.currentSrc || currentTarget.src)
   const { image } = result
   // A Linked machine whose worfy sends no pictures (older than worfy-results ticket 13), one whose file did not come, and
   // one without a machine label.
-  if ((image.status === 'none' && image.reason === 'other-machine') || label === undefined || (label !== null && broken)) return <Elsewhere />
+  if ((image.status === 'none' && image.reason === 'other-machine') || label === undefined || (label !== null && broken)) return <Elsewhere reason={reason} />
   if (image.status === 'picture') {
     const name = theme === 'dark' ? image.dark : image.light
     // The whole picture, no `?width=` copy: it is taken at the size of the Node, and its name holds the version of the
@@ -100,7 +103,7 @@ export function ResultPicture({ projectId, result }: { projectId: string; result
       return (
         <>
           <picture className="w-results__picture" data-testid="result-picture">
-            <img className="w-results__image" src={src} alt="" onError={() => setBroken(true)} />
+            <img className="w-results__image" src={src} alt="" onError={imageError} />
           </picture>
           {snapshot}
         </>
@@ -123,7 +126,7 @@ export function ResultPicture({ projectId, result }: { projectId: string; result
   if (result.kind === 'clip') {
     return (
       <span className="w-results__clip" data-testid="result-clip">
-        <video className="w-results__image" src={src} muted preload="metadata" aria-hidden="true" tabIndex={-1} onError={() => setBroken(true)} />
+        <video className="w-results__image" src={src} muted preload="metadata" aria-hidden="true" tabIndex={-1} onError={imageError} />
         <span className="w-results__play" data-testid="result-play" aria-hidden="true">
           ▶
         </span>
@@ -144,7 +147,7 @@ export function ResultPicture({ projectId, result }: { projectId: string; result
     <picture className="w-results__picture" data-testid="result-picture">
       {dark === null ? null : <source media={DARK_THEME} srcSet={sized(dark)} />}
       {/* Decoded off the main thread, so a scroll past large screenshots does not wait for them (worfy-polish ticket 225). */}
-      <img className="w-results__image" src={sized(src)} alt="" decoding="async" loading="lazy" onError={() => setBroken(true)} />
+      <img className="w-results__image" src={sized(src)} alt="" decoding="async" loading="lazy" onError={imageError} />
     </picture>
   )
 }

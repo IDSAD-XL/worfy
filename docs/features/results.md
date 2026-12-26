@@ -57,8 +57,12 @@ A window on a Project of a Linked machine shows the same pictures as a window of
 details and the rows of In work. It takes no picture itself. The Machine of the Project sends each file over the link by
 the Result it belongs to, never by a path, at Read only access too. A screenshot or a clip opens over the window there as
 well, and a prototype in the viewer of this Machine. A screenshot of a Linked machine comes whole, with no 480-pixel copy.
-A Machine whose worfy sends no such files yet, and a file that does not come, show "Preview on the other Machine" in place
-of the picture. The link itself is on [Link](link.md).
+A Machine whose worfy sends no such files yet shows "Preview on the other Machine" in place of the picture. A file that
+does not come says why in its place, on the tile and over the window: "The other Machine is not reachable", "File not
+found", "File over 8 MB" or "File cannot be shown". worfy asks for it again every 30 seconds, ten times in a row and ten
+more each time you come back to the window, and shows it once it is there. A file over 8 MB is not asked for again. One the
+window cannot draw is loaded a second time only. A screenshot or a clip of this Machine that does not load over the window
+says why and comes back the same way; its tile stays drawn, with the title. The link itself is on [Link](link.md).
 
 ### How it works
 
@@ -348,6 +352,7 @@ pictures, a Card's details and a prototype is reading: it works at Read only acc
 
 **Main tests:** `test/contract/results-file.test.ts` (the refusals, whole pieces, Evidence from a commit, ranges, Read only
 and Full access over a real link), `test/unit/link-access.test.ts` (`results.file` is a read),
+`test/unit/result-file-failed.test.tsx` (the reason in place of a file that did not come, and how often it is asked for),
 `test/e2e/results-linked.spec.ts` (two worfy linked: the Library, a Card's details and a prototype of the other Machine).
 
 ## Pinned Card
