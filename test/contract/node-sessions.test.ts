@@ -622,6 +622,17 @@ describe('two restart marks on a Node without a live Session (worfy-polish ticke
     }
   })
 
+  it.each(['to the run', 'to the Session', null])('an Interrupt that held one of the two queues is kept in the one Continue gives (it held: %s; worfy-polish ticket 481)', async (held) => {
+    const { h, queued } = cutOff()
+    for (const mark of [ofRun('to the run'), marked('to the Session')]) {
+      const { queue } = mark.delivery
+      h.sessions.interrupted(PROJECT, 'node-run', { ...mark, delivery: { ...mark.delivery, queue: { ...queue, paused: true, ...(queue.items[0]?.text === held ? { interrupted: true } : {}) } } })
+    }
+    await h.sessions.start(PROJECT, 'node-run')
+    expect(queued().items).toHaveLength(2)
+    expect(queued().interrupted).toBe(held === null ? undefined : true)
+  })
+
   // A person presses Continue on the chip of the run before continuity.ts got to the record of the Session.
   it.each([true, false])('the mark of the Session that comes once the run`s was given is not lost: its queue, held, without the message of the restart, and once (the Session runs still: %s)', async (runs) => {
     const { h, texts, queued } = cutOff()

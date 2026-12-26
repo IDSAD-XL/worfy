@@ -2021,6 +2021,25 @@ describe('the continuation after a restart in a paused Project (worfy-polish tic
     })
   }
 
+  it('a message of a Run waits behind an old note while a Wave waits, and the Wave of a later Update is let go: only what a person wrote holds that one too (worfy-polish ticket 481)', async () => {
+    const { h, letGo, waves } = await withOldNote()
+    const end = longTurn()
+    h.orchestrator()!.send('Wave 3')
+    letGo()
+    await h.reported(TURN_RUNS)
+    h.orchestrator()!.send('Wave 4', [], { own: true, run: 'run-1' })
+    expect(h.orchestrator()!.queuedMarks()).toMatchObject([{ held: true }, { run: true, held: true }])
+    // Asked while that message waits.
+    const before = h.reports().length
+    h.setPaused(true)
+    h.setPaused(false)
+    await vi.waitFor(() => expect(h.reports().slice(before)).toContain(OUTRUN), UNTIL)
+    letGo('0.9.0')
+    end()
+    await vi.waitFor(() => expect(h.prompts.slice(3)).toEqual(['Wave 3', continueOf('0.9.0', false)]), UNTIL)
+    expect(waves()).toEqual([])
+  })
+
   for (const theirs of [false, true]) {
     it(`a person held the Epic when worfy went down, the Project is paused, and an Update lets a Wave of another Epic go before the lift: ${theirs ? 'they hold that one too, and the chat names it' : 'they had written since, and that one goes'} (worfy-polish ticket 474)`, async () => {
       const { holdWave, heldWaves } = await import('../../src/main/update/wave-boundary')
@@ -2048,6 +2067,50 @@ describe('the continuation after a restart in a paused Project (worfy-polish tic
         await vi.waitFor(() => expect(h.prompts).toEqual(['Fix the login page.', expect.stringMatching(/^worfy was not updated to 0\.8\.0; continue other-epic\./u)]), UNTIL)
         await vi.waitFor(() => expect(heldWaves(updateStateFile())).toEqual([]), UNTIL)
       }
+    })
+  }
+
+  for (const by of ['message', 'interrupt'] as const) {
+    it(`a person held the Epic when worfy went down and went on in the paused Project, an Update lets a Wave go, and they hold that one by ${by === 'message' ? 'a second message' : 'an Interrupt'}: at the lift the chat promises one thing, and ${by === 'message' ? 'taking the message out lets the Epic go' : 'their next message takes its place'} (worfy-polish ticket 481)`, async () => {
+      const { holdWave, heldWaves } = await import('../../src/main/update/wave-boundary')
+      const { updateStateFile } = await import('../../src/main/update/state')
+      const h = await startAfterRestart(true, {
+        state: 'idle',
+        beforeRun: async () => (await withRunKnown(), holdWave(updateStateFile(), { projectId: PROJECT, epic: 'demo-epic', version: '0.7.0', at: Date.now() - 60_000, failed: true, settled: true, outrun: true })),
+      })
+      await h.reported(HELD)
+      await h.open()
+      const end = longTurn()
+      h.orchestrator()!.send('Fix the login page.')
+      await vi.waitFor(() => expect(h.prompts).toEqual(['Fix the login page.']), UNTIL)
+      const lines = epicLines()
+      await secondUpdateFails()
+      if (by === 'message') h.orchestrator()!.send(STOP)
+      else {
+        await h.orchestrator()!.interrupt()
+        end()
+      }
+      const line = by === 'message' ? HELD_LINE : INTERRUPT_LINE
+      await vi.waitFor(() => expect(lines).toEqual([line]), UNTIL)
+      const before = h.reports().length
+      h.setPaused(false)
+      await vi.waitFor(() => expect(h.reports().length).toBeGreaterThan(before), UNTIL)
+      await aMoment()
+      expect(lines).toEqual([line])
+      expect(new Set(h.reports().slice(before))).toEqual(new Set([by === 'message' ? OUTRUN : INTERRUPTED]))
+      expect(heldWaves(updateStateFile())).toMatchObject([{ version: '0.8.0', settled: true, outrun: true }])
+      if (by === 'message') h.orchestrator()!.removeQueued(h.orchestrator()!.queued().items[0]!.id)
+      end()
+      await h.idle()
+      if (by === 'message') {
+        await vi.waitFor(() => expect(h.prompts).toEqual(['Fix the login page.', continueOf('0.8.0', false)]), UNTIL)
+        expect(lines).toEqual([line, SENT_LINE])
+        return
+      }
+      await h.work('Now the docs.')
+      await aMoment()
+      expect(h.prompts).toEqual(['Fix the login page.', 'Now the docs.'])
+      expect(lines).toEqual([line])
     })
   }
 

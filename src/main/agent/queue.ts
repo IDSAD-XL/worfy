@@ -63,6 +63,9 @@ export interface TakenQueue extends Pick<QueueSnapshot, 'paused' | 'interrupted'
   items: readonly QueueEntry[]
 }
 
+/** The mark of an Interrupt for a queue put together of `queues`: kept when one held any of them that brings messages. */
+export const interruptIn = (queues: readonly (Pick<QueueSnapshot, 'interrupted'> & { items: readonly unknown[] })[]): Pick<QueueSnapshot, 'interrupted'> => (queues.some((queue) => queue.interrupted === true && queue.items.length > 0) ? { interrupted: true } : {})
+
 export class MessageQueue {
   private items: QueueEntry[] = []
   private held = false

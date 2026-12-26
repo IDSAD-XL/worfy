@@ -59,7 +59,7 @@ import type { SessionNodeView } from '../../shared/ipc/sessions'
 import { sessionAccountFields, type SessionAccount } from '../../shared/vendors/account'
 import type { VendorId } from '../../shared/vendors/vendor'
 import { isRunSession, isRunSessionGiven } from '../schedules/run-sessions'
-import type { QueueEntry } from './queue'
+import { interruptIn, type QueueEntry } from './queue'
 import type { EventSink, InputListener, Session } from './session'
 
 /** How often the time of the last event alone rewrites a record. */
@@ -114,6 +114,8 @@ export interface SetAside {
   sessionId: string | null
   /** Oldest first. */
   items: readonly QueueEntry[]
+  /** An Interrupt held it, or one of the queues it was put together of. */
+  interrupted?: true | undefined
 }
 
 /** What a view says of the Session behind a Node. */
@@ -152,7 +154,7 @@ function recorded(text: string): LiveQueuedMessage {
 const queueAlone = (record: LiveSession): LiveSession | null => (record.queue.items.length === 0 ? null : { ...record, state: 'idle', queue: { ...record.queue, held: true } })
 
 /** `items` held; after an Interrupt when one held any of the queues of `from` they come out of. */
-const heldQueue = (items: LiveQueuedMessage[], from: readonly LiveSession[]): LiveSession['queue'] => ({ items, held: true, ...(from.some(({ queue }) => queue.interrupted === true) ? { interrupted: true } : {}) })
+export const heldQueue = (items: LiveQueuedMessage[], from: readonly LiveSession[]): LiveSession['queue'] => ({ items, held: true, ...interruptIn(from.map(({ queue }) => queue)) })
 
 /**
  * `now`, the records of this run of the app, with `left`, those of the run before that no decision was made on yet. A Node
@@ -173,9 +175,10 @@ export function withUndecided(left: readonly LiveSession[], now: readonly LiveSe
     const aside = of(now).find(waits)
     const [oldest] = before
     if (oldest === undefined || (own === undefined && aside === undefined)) return before
-    const items = [...before, ...(aside === undefined ? [] : [aside])].flatMap((record) => record.queue.items)
+    const waited = [...before, ...(aside === undefined ? [] : [aside])]
+    const items = waited.flatMap((record) => record.queue.items)
     if (own === undefined || own.runId !== null) {
-      const queue: LiveSession = { ...(aside ?? oldest), runId: null, state: 'idle', paused: true, queue: heldQueue(items, before) }
+      const queue: LiveSession = { ...(aside ?? oldest), runId: null, state: 'idle', paused: true, queue: heldQueue(items, waited) }
       return [...(own === undefined ? [] : [own]), ...(items.length === 0 ? [] : [queue])]
     }
     const goesOn = (record: LiveSession): boolean => record.runId === null && (own.vendorSessionId === null || record.vendorSessionId === null || record.vendorSessionId === own.vendorSessionId)
@@ -187,7 +190,7 @@ export function withUndecided(left: readonly LiveSession[], now: readonly LiveSe
         vendorSessionId: own.vendorSessionId ?? oldest.vendorSessionId,
         // The turn cut off keeps its age.
         ...(turn === undefined ? {} : { state: turn.state, lastEventAt: turn.lastEventAt, ...(turn.paused === undefined ? {} : { paused: turn.paused }) }),
-        queue: held && items.length + own.queue.items.length > 0 ? heldQueue([...items, ...own.queue.items], [...before, own]) : { items: [...items, ...own.queue.items], held: false },
+        queue: held && items.length + own.queue.items.length > 0 ? heldQueue([...items, ...own.queue.items], [...waited, own]) : { items: [...items, ...own.queue.items], held: false },
         continuedAt: [...new Set([...before.flatMap((record) => record.continuedAt), ...own.continuedAt])],
       },
     ]
@@ -406,7 +409,7 @@ export class LiveSessions {
   }
 
   /** The person's queue Start now put aside is this one from now on, or was given back: no items. */
-  setAside({ projectId, nodeId, vendor, account, sessionId, items }: SetAside): void {
+  setAside({ projectId, nodeId, vendor, account, sessionId, items, interrupted }: SetAside): void {
     const persons = items.filter((item) => item.own !== true)
     if (persons.length === 0) this.aside.delete(projectId)
     else {
@@ -417,7 +420,7 @@ export class LiveSessions {
         ...sessionAccountFields(account),
         vendorSessionId: sessionId,
         state: 'idle',
-        queue: { items: persons.map((item) => recorded(messageText(item.text, item.attachments))), held: true },
+        queue: { items: persons.map((item) => recorded(messageText(item.text, item.attachments))), held: true, ...interruptIn([{ items: persons, interrupted }]) },
         runId: null,
         lastEventAt: this.now(),
         continuedAt: [],
@@ -588,7 +591,7 @@ export class LiveSessions {
       const running = now === undefined ? null : (this.deps.session(now)?.sdkId ?? null)
       return [...held, { ...aside, vendorSessionId: running ?? aside.vendorSessionId }]
     }
-    return held.map((record) => (record === before ? { ...record, queue: heldQueue([...record.queue.items, ...aside.queue.items], [record]) } : record))
+    return held.map((record) => (record === before ? { ...record, queue: heldQueue([...record.queue.items, ...aside.queue.items], [record, aside]) } : record))
   }
 
   /**

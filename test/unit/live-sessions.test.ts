@@ -295,6 +295,25 @@ describe('the queue Start now puts aside (worfy-polish ticket 302)', () => {
     expect(recordsOf().map((each) => each.queue.items.map((item) => item.text))).toEqual([record.queue.items.map((item) => item.text), ['later']])
   })
 
+  it('an Interrupt that held it is in its record, also beside a queue of before a restart, and of a Session that works (worfy-polish ticket 481)', async () => {
+    const { registry, live } = watcher()
+    live.setAside({ ...aside, items: [entry('one')], interrupted: true })
+    await live.settled()
+    expect(recordsOf()[0]?.queue).toMatchObject({ held: true, interrupted: true })
+    const waits = recordsOf()[0]!
+    // The records of the run before, not decided on yet.
+    const before: LiveSession = { ...HELD, state: 'idle' }
+    expect(withUndecided([before], [waits])[0]?.queue).toMatchObject({ held: true, interrupted: true })
+    expect(withUndecided([before], [waits, { ...HELD, state: 'busy' }])[0]?.queue).toMatchObject({ held: true, interrupted: true })
+    live.hold('p1', HELD)
+    await live.settled()
+    expect(recordsOf()[0]?.queue).toMatchObject({ items: [...HELD.queue.items, { text: 'one' }], held: true, interrupted: true })
+    registry.sessions.set('o1', { sdkId: 'sdk-o', unattended: false })
+    live.setAside({ ...aside, items: [entry('one')] })
+    await live.settled()
+    expect(recordsOf()[0]?.queue).not.toHaveProperty('interrupted')
+  })
+
   it("leaves out worfy's own messages, and writes nothing for a queue of them alone", async () => {
     const { live } = watcher()
     live.setAside({ ...aside, items: [entry('continue demo', true)] })
