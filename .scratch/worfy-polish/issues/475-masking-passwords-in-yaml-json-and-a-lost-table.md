@@ -1,7 +1,8 @@
 # 475 — Masking: пароль в YAML и JSON, таблица при сбое записи
 
 Type: task
-Status: claimed 2026-12-26T01:14Z
+Status: done 2026-12-26T06:09Z
+PR: #3494
 Branch: worfy-polish/475
 Blocked by: 459
 Source: review 459, 2026-12-25 (находки вне diff-а, стояли и до него)
@@ -29,6 +30,7 @@ Source: review 459, 2026-12-25 (находки вне diff-а, стояли и �
   - evidence: test-run pass · 127 test files of Masking, the registry and the docs exit 0; `pnpm typecheck` exit 0; eslint exit 0 · mac - · aadc5f9f87dfc36133dc5bf2c1598c9d7d351511
   - evidence: test-run pass · 127 test files of Masking, the registry and the docs exit 0; `pnpm typecheck`, eslint and check-feature-docs exit 0 · mac - · a2935faa62103efad98629abff25eda2a92f122f
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3486 · - - · b08c7503a9d448fb44fed732779de4aabe7cbfd3
 
 ## Где в коде
 
