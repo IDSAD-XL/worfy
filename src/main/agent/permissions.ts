@@ -51,10 +51,16 @@
 // gives (Session.allApproved). The answer is the request's own `allow` option, told as an `auto_approval` event; nothing
 // opens, nothing is remembered. A question and a request marked `choice` go to the person as before. approveOpen()
 // answers the requests that wait when the mode is turned on.
+//
+// The "yes" to a request that was open goes to the agent only after `beforeYes` (worfy-polish ticket 504): the record of
+// live Sessions names the calls that wait for their permission as not started (live-sessions.ts), and the call must be out
+// of it on the disk before it can start, or a crash right after the answer would call a command that runs one that never
+// began. It refuses once worfy stops the agents to quit: the request then ends as cancelled.
 import { randomUUID } from 'node:crypto'
 import type { AgentEvent, OpenRequestEvent, PermissionOption } from '../../shared/agent/events'
 import { APPROVE_ALL_RULE } from '../../shared/agent/auto-approval'
 import { formatAnswers, type Question, type QuestionPick } from '../../shared/agent/questions'
+import type { SessionBeforeYes } from './session/types'
 import type { AskServer, PermissionAsk, PermissionAsker, QuestionAsk, QuestionReply } from '../vendors/session'
 import { fileToolField } from './tool-targets'
 
@@ -124,12 +130,14 @@ export class PermissionGate implements PermissionAsker {
    * requests each time it changes, so the Session can show `needs_permission`. `beside`: whether the main thread
    * goes on while the Subagent `agent` waits (worfy-polish ticket 413); the request's event says it (`background`).
    * `allApproved`: whether Auto-approval of the Session's Project is All now, asked at each request (worfy-polish ticket 497).
+   * `beforeYes`: what must be done before the call of an answered request may start (worfy-polish ticket 504).
    */
   constructor(
     private readonly emit: (event: AgentEvent) => void,
     private readonly changed: (pending: number) => void,
     private readonly beside: (agent: string) => boolean = () => false,
     private readonly allApproved: () => boolean = () => false,
+    private readonly beforeYes: SessionBeforeYes = () => null,
   ) {}
 
   /** What the event of a request of `agent` says of the turn: nothing unless it goes on without the answer. */
@@ -223,6 +231,7 @@ export class PermissionGate implements PermissionAsker {
       ...(request.parked === undefined ? {} : { parked: { rule: request.parked.rule, targets: [...request.parked.targets] } }),
       ...(request.productWrite === undefined ? {} : { productWrite: { ...request.productWrite } }),
       ...this.background(request.agent),
+      ...(request.begun === undefined ? {} : { begun: request.begun }),
     }
     return new Promise<string | null>((resolve) => {
       const onAbort = () => this.settle(requestId, CANCELLED)
@@ -240,7 +249,17 @@ export class PermissionGate implements PermissionAsker {
           signal.removeEventListener('abort', onAbort)
           const picked = outcome.kind === 'option' ? outcome.id : null
           this.emit({ type: 'permission_resolved', requestId, decision: picked ?? 'cancelled' })
-          resolve(picked)
+          const yes = picked !== null && request.options.find((option) => option.id === picked)?.kind !== 'deny'
+          const before = yes ? this.beforeYes(request.toolUseId) : null
+          if (before === null) return resolve(picked)
+          before.then(
+            // Withdrawn meanwhile by its Vendor: the answer comes too late, as one to a request that is gone.
+            (may) => resolve(may && !signal.aborted ? picked : null),
+            (error: unknown) => {
+              console.error('[agent] a permission was not passed on: what comes before it failed', error)
+              resolve(null)
+            },
+          )
         },
       })
       signal.addEventListener('abort', onAbort, { once: true })

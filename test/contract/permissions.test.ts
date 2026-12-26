@@ -646,6 +646,88 @@ describe('PermissionGate', () => {
     gate.cancelAll()
   })
 
+  describe('what comes before a "yes" (worfy-polish ticket 504)', () => {
+    /** A gate whose "yes" waits for `finish`, with one request open for the call `t1`. */
+    const held = () => {
+      const events: AgentEvent[] = []
+      const asked: (string | null)[] = []
+      let finish: (may: boolean | Error) => void = () => undefined
+      const gate = new PermissionGate((event) => events.push(event), () => undefined, undefined, undefined, (toolUseId) => {
+        // The record of live Sessions has the end of the request by now: it follows the events.
+        expect(events.at(-1)).toMatchObject({ type: 'permission_resolved' })
+        asked.push(toolUseId)
+        return new Promise((resolve, reject) => {
+          finish = (may) => (may instanceof Error ? reject(may) : resolve(may))
+        })
+      })
+      const withdrawn = new AbortController()
+      let given: string | null = null
+      const answer = claudeCanUseTool(gate)('Bash', { command: 'git push' }, { signal: withdrawn.signal, toolUseID: 't1' })
+      void answer.then((result) => (given = result.behavior))
+      const request = events.find((event) => event.type === 'permission_request')
+      return { gate, asked, withdrawn, answer, requestId: request?.requestId ?? '', given: () => given, finish: (may: boolean | Error) => finish(may) }
+    }
+    const turns = () => new Promise((done) => setTimeout(done, 5))
+
+    it('the agent gets the "yes" only once that is done', async () => {
+      const at = held()
+      expect(at.gate.answer(at.requestId, 'allow')).toBe(true)
+      expect(at.gate.pending).toBe(0)
+      await turns()
+      expect(at.asked).toEqual(['t1'])
+      expect(at.given()).toBeNull()
+      at.finish(true)
+      expect(await at.answer).toEqual({ behavior: 'allow', updatedInput: { command: 'git push' } })
+    })
+
+    it('"Always allow" waits for it too; a "Deny" and a cancel wait for nothing', async () => {
+      const always = held()
+      always.gate.answer(always.requestId, 'always_allow')
+      await turns()
+      expect(always.asked).toEqual(['t1'])
+      expect(always.given()).toBeNull()
+
+      const denied = held()
+      denied.gate.answer(denied.requestId, 'deny')
+      expect(await denied.answer).toEqual({ behavior: 'deny', message: DENIED_MESSAGE })
+      const cancelled = held()
+      cancelled.gate.cancelAll()
+      expect(await cancelled.answer).toMatchObject({ behavior: 'deny', message: CANCELLED_MESSAGE })
+      expect([...denied.asked, ...cancelled.asked]).toEqual([])
+    })
+
+    it('refused, failed, or done after the Vendor withdrew the request: the call does not start', async () => {
+      const refused = held()
+      refused.gate.answer(refused.requestId, 'allow')
+      refused.finish(false)
+      expect(await refused.answer).toMatchObject({ behavior: 'deny', message: CANCELLED_MESSAGE })
+
+      const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+      const failed = held()
+      failed.gate.answer(failed.requestId, 'allow')
+      failed.finish(new Error('the disk is gone'))
+      expect(await failed.answer).toMatchObject({ behavior: 'deny', message: CANCELLED_MESSAGE })
+      expect(error).toHaveBeenCalledTimes(1)
+      error.mockRestore()
+
+      const late = held()
+      late.gate.answer(late.requestId, 'allow')
+      late.withdrawn.abort()
+      late.finish(true)
+      expect(await late.answer).toMatchObject({ behavior: 'deny', message: CANCELLED_MESSAGE })
+    })
+  })
+
+  it('tells of a request from the middle of a call in its event (worfy-polish ticket 504)', () => {
+    const events: AgentEvent[] = []
+    const gate = new PermissionGate((event) => events.push(event), () => undefined)
+    const ask = { subject: 'npm login', toolName: 'Bash', toolUseId: 't1', input: {}, title: null, description: null, blockedPath: null, suggestions: [], options: [{ id: 'allow', label: 'Allow', kind: 'allow' as const }], signal: new AbortController().signal }
+    void gate.ask({ ...ask, begun: true })
+    void gate.ask(ask)
+    expect(events.map((event) => (event.type === 'permission_request' ? event.begun : 'other'))).toEqual([true, undefined])
+    gate.cancelAll()
+  })
+
   it('does not offer "Always allow" when Claude Code says it must not, and refuses that answer', async () => {
     const events: AgentEvent[] = []
     const gate = new PermissionGate((event) => events.push(event), () => undefined)

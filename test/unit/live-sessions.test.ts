@@ -858,6 +858,173 @@ describe('LiveSessions', () => {
   })
 })
 
+// The record names the calls that wait for a permission as not started, so no "yes" may reach an agent while the file on
+// the disk still says it: a crash right after the answer would call a command that runs one that never began.
+describe('the calls that wait for a permission (worfy-polish ticket 504)', () => {
+  const asks = (requestId: string, toolUseId: string): AgentEvent => ({
+    type: 'permission_request',
+    requestId,
+    subject: 'Bash',
+    toolName: 'Bash',
+    toolUseId,
+    input: {},
+    title: null,
+    description: null,
+    blockedPath: null,
+    suggestions: [],
+    options: [{ id: 'allow', label: 'Allow', kind: 'allow' }],
+  })
+  const allowed = (requestId: string): AgentEvent => ({ type: 'permission_resolved', requestId, decision: 'allow' })
+  /** A Session in a turn whose call `t1` waits, as the file says. */
+  const waiting = async (fs?: LiveSessionsFs) => {
+    const made = watcher(fs)
+    made.live.node(nodeView('s1'))
+    made.registry.state('s1', 'needs_permission')
+    made.registry.emit('s1', asks('r1', 't1'))
+    await made.live.settled()
+    return made
+  }
+  /** Which calls the file names now; null: there is no file. */
+  const named = (): string[] | null => (existsSync(fileOf()) ? recordsOf().flatMap((each) => each.waitingCalls ?? []) : null)
+
+  it('are in the record while their request is open, and out of it once it is answered; a record without any has no field', async () => {
+    const { registry, live } = await waiting()
+    expect(recordsOf()).toMatchObject([{ state: 'needs_permission', waitingCalls: ['t1'] }])
+    registry.emit('s1', asks('r2', 't2'))
+    await live.settled()
+    expect(named()).toEqual(['t1', 't2'])
+    registry.emit('s1', allowed('r1'))
+    await live.settled()
+    expect(named()).toEqual(['t2'])
+    registry.emit('s1', { type: 'permission_resolved', requestId: 'r2', decision: 'deny' })
+    await live.settled()
+    expect(recordsOf()[0]).not.toHaveProperty('waitingCalls')
+  })
+
+  it('a file of a build without the field reads as before, and one with it reads back as written', () => {
+    const fail = (line: string): never => expect.fail(line)
+    expect(parseLiveSessions(JSON.stringify({ version: LIVE_SESSIONS_VERSION, sessions: [record] }), fail)).toEqual([record])
+    const asked: LiveSession = { ...record, state: 'needs_permission', waitingCalls: ['t1'] }
+    expect(parseLiveSessions(JSON.stringify({ version: LIVE_SESSIONS_VERSION, sessions: [asked] }), fail)).toEqual([asked])
+  })
+
+  it('stay with the turn the run before left until it is decided on', () => {
+    const left: LiveSession = { ...record, waitingCalls: ['t1'] }
+    expect(withUndecided([left], [{ ...record, state: 'idle', queue: { items: [], held: false } }])).toMatchObject([{ state: 'busy', waitingCalls: ['t1'] }])
+  })
+
+  it('no "yes" waits for a call no file names: one of no call, one never recorded, one written out already', async () => {
+    const { registry, live } = await waiting()
+    expect(live.beforeYes(null)).toBeNull()
+    expect(live.beforeYes('t9')).toBeNull()
+    registry.emit('s1', allowed('r1'))
+    await live.settled()
+    expect(live.beforeYes('t1')).toBeNull()
+  })
+
+  it('the "yes" waits until the file on the disk does not name the call', async () => {
+    const { registry, live } = await waiting()
+    registry.emit('s1', allowed('r1'))
+    expect(named()).toEqual(['t1'])
+    const yes = live.beforeYes('t1')
+    expect(yes).not.toBeNull()
+    expect(await yes?.then((may) => ({ may, named: named() }))).toEqual({ may: true, named: [] })
+  })
+
+  it('also when the write that names the call is still under way at the answer', async () => {
+    const gates: (() => void)[] = []
+    const fs: LiveSessionsFs = {
+      ...realFs,
+      rename: async (from, to) => {
+        await new Promise<void>((done) => gates.push(done))
+        await realFs.rename(from, to)
+      },
+    }
+    const { registry, live } = watcher(fs)
+    live.node(nodeView('s1'))
+    registry.state('s1', 'needs_permission')
+    registry.emit('s1', asks('r1', 't1'))
+    await vi.waitFor(() => expect(gates).toHaveLength(1))
+    registry.emit('s1', allowed('r1'))
+    let may: boolean | null = null
+    const yes = live.beforeYes('t1')
+    expect(yes).not.toBeNull()
+    void yes?.then((answer) => (may = answer))
+    gates.shift()?.()
+    await vi.waitFor(() => expect(gates).toHaveLength(1))
+    // The first write named the call; the second, without it, is not on the disk yet.
+    expect(named()).toEqual(['t1'])
+    expect(may).toBeNull()
+    gates.shift()?.()
+    await vi.waitFor(() => expect(may).toBe(true))
+    expect(named()).toEqual([])
+  })
+
+  /** The disk as a test breaks it: how many more writes fail, and whether the file can be removed. */
+  const breaking = () => {
+    const disk = { failing: 0, stuck: false }
+    const fs: LiveSessionsFs = {
+      ...realFs,
+      writeFile: async (file, text) => {
+        if (disk.failing === 0) return realFs.writeFile(file, text)
+        disk.failing -= 1
+        throw new Error('no space left')
+      },
+      rm: async (file) => {
+        if (disk.stuck && file === fileOf()) throw new Error('not permitted')
+        await realFs.rm(file)
+      },
+    }
+    return { disk, fs }
+  }
+
+  it('a write that fails once is tried again before the "yes"', async () => {
+    const { disk, fs } = breaking()
+    const { registry, live } = await waiting(fs)
+    disk.failing = 1
+    registry.emit('s1', allowed('r1'))
+    expect(await live.beforeYes('t1')).toBe(true)
+    expect(named()).toEqual([])
+  })
+
+  it('writes that go on failing: the file is removed before the "yes", and the next change writes it again', async () => {
+    const { disk, fs } = breaking()
+    const { registry, live } = await waiting(fs)
+    disk.failing = Number.POSITIVE_INFINITY
+    registry.emit('s1', allowed('r1'))
+    expect(await live.beforeYes('t1')).toBe(true)
+    expect(named()).toBeNull()
+    // No file, so nothing to wait for any more.
+    expect(live.beforeYes('t1')).toBeNull()
+    disk.failing = 0
+    registry.state('s1', 'busy')
+    await live.settled()
+    expect(recordsOf()).toMatchObject([{ state: 'busy' }])
+  })
+
+  it('a file that can be neither written nor removed: no "yes"', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const { disk, fs } = breaking()
+    const { registry, live } = await waiting(fs)
+    disk.failing = Number.POSITIVE_INFINITY
+    disk.stuck = true
+    registry.emit('s1', allowed('r1'))
+    expect(await live.beforeYes('t1')).toBe(false)
+    expect(named()).toEqual(['t1'])
+    expect(error).toHaveBeenCalledTimes(1)
+  })
+
+  it('once stopped for the quit the file stays as it is, so there is no "yes", to one that waits for the write either', async () => {
+    const { registry, live } = await waiting()
+    registry.emit('s1', allowed('r1'))
+    const yes = live.beforeYes('t1')
+    live.stop()
+    expect(await yes).toBe(false)
+    expect(await live.beforeYes('t1')).toBe(false)
+    expect(await live.beforeYes(null)).toBe(false)
+  })
+})
+
 // worfy-accounts ticket 06 (ADR-0125): the record names the Vendor account of the Session beside its Vendor, as the live
 // Session runs under it; a Session that records none (an app of before the ticket) gets none, and such a file still reads.
 describe('the Vendor account of a record', () => {

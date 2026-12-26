@@ -14,6 +14,10 @@
 // the record's queue, before the rest, and holds it: the file may be older than the process that got the message, and
 // a start after a crash must not send it a second time. Such a record is in no turn: there is none to continue.
 //
+// The record names the calls whose permission request is open (WaitingCalls, worfy-polish ticket 504): a start after a
+// crash knows that they never began. The file must never say so of a call that began, so the agent gets the "yes" only
+// once no file has the call any more (beforeYes): written without it, or, when the disk refuses, removed.
+//
 // What an Autopilot run queued (SendOptions.run) is in no record: after a restart the run goes on by its Journal and
 // sends its own again, and the queue of its Orchestrator goes back to the person (continuity.ts, worfy-polish ticket 298).
 //
@@ -61,12 +65,17 @@ import type { VendorId } from '../../shared/vendors/vendor'
 import { isRunSession, isRunSessionGiven } from '../schedules/run-sessions'
 import { interruptIn, type QueueEntry } from './queue'
 import type { EventSink, InputListener, Session } from './session'
+import { WaitingCalls } from './waiting-calls'
 
 /** How often the time of the last event alone rewrites a record. */
 export const TOUCH_MS = 30_000
 
 /** How long an automatic continuation counts against the cap of ticket 05. */
 export const CONTINUED_WINDOW_MS = 60 * 60_000
+
+/** How often, and how long apart, a write the disk refuses is tried again before a "yes" goes to an agent (beforeYes). */
+const YES_WRITES = 3
+const YES_WRITE_PAUSE_MS = 100
 
 /** The file operations of a write; tests pass ones that fail or wait. */
 export interface LiveSessionsFs {
@@ -133,12 +142,15 @@ interface Track {
   lastEventAt: number
   /** It got a message or began a turn. */
   worked: boolean
+  /** The calls that wait for a person's permission. */
+  waiting: WaitingCalls
 }
 
-/** The file of one Project: what it should hold, what it holds, the write under way. */
+/** The file of one Project: what it should hold, what it holds, what a write puts there now, the write under way. */
 interface Slot {
   wanted: string | null
   written: string | null
+  underWay: string | null
   writing: Promise<void> | null
 }
 
@@ -189,7 +201,7 @@ export function withUndecided(left: readonly LiveSession[], now: readonly LiveSe
         ...own,
         vendorSessionId: own.vendorSessionId ?? oldest.vendorSessionId,
         // The turn cut off keeps its age.
-        ...(turn === undefined ? {} : { state: turn.state, lastEventAt: turn.lastEventAt, ...(turn.paused === undefined ? {} : { paused: turn.paused }) }),
+        ...(turn === undefined ? {} : { state: turn.state, lastEventAt: turn.lastEventAt, ...(turn.paused === undefined ? {} : { paused: turn.paused }), ...(turn.waitingCalls === undefined ? {} : { waitingCalls: turn.waitingCalls }) }),
         queue: held && items.length + own.queue.items.length > 0 ? heldQueue([...items, ...own.queue.items], [...waited, own]) : { items: [...items, ...own.queue.items], held: false },
         continuedAt: [...new Set([...before.flatMap((record) => record.continuedAt), ...own.continuedAt])],
       },
@@ -445,6 +457,40 @@ export class LiveSessions {
     }
   }
 
+  /**
+   * The person's "yes" to the call `toolUseId`, whose `permission_resolved` this watcher has had: null when no file names the
+   * call as one that waits, so the agent may get the answer at once; else a promise of whether it may, once no file does.
+   * No once the record is stopped: the quit keeps the file as it is and stops the agents. Never rejects.
+   */
+  beforeYes(toolUseId: string | null): Promise<boolean> | null {
+    if (this.stopped) return Promise.resolve(false)
+    if (toolUseId === null) return null
+    const named = JSON.stringify(toolUseId)
+    const slots = [...this.slots].filter(([, slot]) => [slot.written, slot.underWay].some((text) => text?.includes(named)))
+    if (slots.length === 0) return null
+    return Promise.all(slots.map(([projectId, slot]) => this.forgotten(projectId, slot, named))).then((all) => !this.stopped && all.every(Boolean))
+  }
+
+  /** Whether the Project's file no longer has `named`: a write that fails is tried again, then the file is removed. */
+  private async forgotten(projectId: string, slot: Slot, named: string): Promise<boolean> {
+    for (let write = 1; ; write++) {
+      if (slot.writing !== null) await slot.writing
+      if (slot.written?.includes(named) !== true) return true
+      if (write === YES_WRITES) break
+      await new Promise((done) => setTimeout(done, YES_WRITE_PAUSE_MS))
+      slot.writing ??= this.drain(projectId, slot)
+    }
+    try {
+      await this.fs.rm(join(this.deps.dirOf(projectId), LIVE_SESSIONS_FILE))
+      // The next change writes the records again.
+      slot.written = null
+      return true
+    } catch (error) {
+      console.error(`[agent] a permission was not passed on: ${LIVE_SESSIONS_FILE} of ${projectId} can be neither written nor removed, and it says the call never began`, error)
+      return false
+    }
+  }
+
   private own(given: string | null, owner: Owner): void {
     const sessionId = given === null ? null : this.current(given)
     const before = this.nodeSessions.get(owner.nodeId)
@@ -478,7 +524,7 @@ export class LiveSessions {
     }
     let track = this.tracks.get(sessionId)
     if (track === undefined) {
-      track = { state: 'starting', queue: { items: [], paused: false }, lastEventAt: now, worked: false }
+      track = { state: 'starting', queue: { items: [], paused: false }, lastEventAt: now, worked: false, waiting: new WaitingCalls() }
       this.tracks.set(sessionId, track)
     }
     if (event.type === 'state' && event.state !== 'closed') track.state = event.state
@@ -487,7 +533,8 @@ export class LiveSessions {
       track.worked = true
       this.noteWorked(sessionId)
     }
-    if (!CHANGES.has(event.type) && now - track.lastEventAt < TOUCH_MS) return
+    const waits = track.waiting.take(event)
+    if (!waits && !CHANGES.has(event.type) && now - track.lastEventAt < TOUCH_MS) return
     track.lastEventAt = now
     this.scheduleOf(sessionId)
   }
@@ -554,6 +601,7 @@ export class LiveSessions {
       const unconfirmed = session?.unconfirmed?.() ?? []
       const run = owner.kind === 'orchestrator' && session?.unattended === true ? (this.runs.get(projectId) ?? null) : null
       const into = ofRun ? runs : records
+      const waitingCalls = track.waiting.ids()
       into.push({
         nodeId: owner.nodeId,
         kind: owner.kind,
@@ -570,6 +618,7 @@ export class LiveSessions {
         runId: run,
         lastEventAt: track.lastEventAt,
         continuedAt: this.continuedOf(owner.nodeId),
+        ...(waitingCalls.length === 0 ? {} : { waitingCalls }),
       })
     }
     records.push(...this.waiting(projectId))
@@ -608,7 +657,7 @@ export class LiveSessions {
   /** Writes the Project's file when it should hold something else; `always`: also when this run has no record of its own yet. */
   private schedule(projectId: string, always = false): void {
     if (this.stopped) return
-    const slot = this.slots.get(projectId) ?? { wanted: null, written: null, writing: null }
+    const slot = this.slots.get(projectId) ?? { wanted: null, written: null, underWay: null, writing: null }
     this.slots.set(projectId, slot)
     const { sessions, runs } = this.records(projectId)
     // The file of the run before stays until this run has a record to write there.
@@ -631,6 +680,7 @@ export class LiveSessions {
     try {
       while (slot.wanted !== null && slot.wanted !== slot.written) {
         const text = slot.wanted
+        slot.underWay = text
         await writeAtomically(this.fs, join(this.deps.dirOf(projectId), LIVE_SESSIONS_FILE), text)
         slot.written = text
       }
@@ -638,6 +688,7 @@ export class LiveSessions {
       // The next change tries again.
       console.warn(`[agent] ${LIVE_SESSIONS_FILE} of ${projectId} could not be written`, error)
     } finally {
+      slot.underWay = null
       slot.writing = null
     }
   }

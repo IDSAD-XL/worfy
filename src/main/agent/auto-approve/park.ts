@@ -57,6 +57,8 @@ export interface ParkRequest {
   agent?: string | null
   /** The request asks the person to decide, not to permit (PermissionAsk.choice): Auto-approval All leaves it waiting. */
   choice?: boolean
+  /** The call runs already and asks in the middle of it (`begun` of the event). */
+  begun?: true
   /** The Vendor's own withdrawal of the request. */
   signal: AbortSignal
   /**
@@ -101,6 +103,7 @@ export function createParker(asker: PermissionAsker, { limitMs = PARK_LIMIT_MS, 
         parked: { rule: request.rule, targets: [...request.targets] },
         agent: request.agent ?? null,
         ...(request.choice === true ? { choice: true } : {}),
+        ...(request.begun === undefined ? {} : { begun: request.begun }),
         signal: wait.signal,
       })
       // The gate opened it synchronously: a run that began to stop since the policy decided takes it off now.

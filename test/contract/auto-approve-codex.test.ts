@@ -468,6 +468,8 @@ describe('Auto-approval of an unattended Codex Session (worfy-auto-approve ticke
     expect(on.asked).toHaveLength(9)
     expect(on.asked.map((ask) => ask.parked)).toEqual(parks.map((each) => ({ rule: each.rule, targets: each.targets })))
     expect(on.decided.filter((each) => each.outcome === 'park-answered').every((each) => each.answer === 'deny')).toBe(true)
+    // Input and network access are asked for by a command that runs already (worfy-polish ticket 504).
+    expect(on.asked.map((ask) => ask.begun)).toEqual(parks.map((each) => (each.tool === 'writeStdin' || each.tool === 'networkAccess' ? true : undefined)))
     // A file change with a grantRoot is offered no Accept: it would let Codex write under the root until the Session ends.
     const ids = (n: number): string[] | undefined => on.asked[n]?.options.map((option) => option.id)
     expect(ids(0)).toEqual(['accept', 'decline', 'cancel'])

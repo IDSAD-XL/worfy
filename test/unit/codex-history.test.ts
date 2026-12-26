@@ -6,10 +6,12 @@
 import { describe, expect, it } from 'vitest'
 import { oneLineTitle } from '../../src/main/claude-home/registry'
 import { codexCommandOf, codexSlashCommands, CODEX_BUILT_IN_COMMANDS, slashName } from '../../src/main/vendors/codex/commands'
-import { codexHistorySessions, codexOldTurn, codexTranscript } from '../../src/main/vendors/codex/history'
+import { codexHistorySessions, codexOldTurn, codexTranscript, CUT_OFF_TEXT } from '../../src/main/vendors/codex/history'
 import type { Thread } from '../../src/main/vendors/codex/protocol/ts/v2/Thread'
 import type { SkillMetadata } from '../../src/main/vendors/codex/protocol/ts/v2/SkillMetadata'
 import { userInput } from '../../src/main/vendors/codex/session'
+import { externalActions } from '../../src/shared/agent/continue-plan'
+import { agentEvent } from '../../src/shared/agent/events'
 
 /** A thread as `thread/list` gives it, with the fields a test names. */
 function thread(fields: Partial<Thread> & Pick<Thread, 'id' | 'cwd'>): Thread {
@@ -160,6 +162,60 @@ describe('a thread of thread/read as transcript entries', () => {
       { uuid: 'cc1', timestamp: at, sidechain: false, event: { type: 'notice', kind: 'notification', text: 'Context compacted' } },
       { uuid: 'u2', sidechain: false, event: { type: 'notice', kind: 'user', text: '$triage' } },
     ])
+  })
+})
+
+// A command worfy was killed in the middle of read as one that ended, so a restart went on without a word of it.
+describe('a call Codex never ended (worfy-polish ticket 504)', () => {
+  const kinds = {
+    commandExecution: { type: 'commandExecution', command: 'git push origin main', commandActions: [], cwd: '/p', exitCode: null, aggregatedOutput: null, durationMs: null },
+    fileChange: { type: 'fileChange', changes: [{ path: 'a.md', kind: { type: 'add' }, diff: '' }] },
+    mcpToolCall: { type: 'mcpToolCall', server: 'tracker', tool: 'close', arguments: { id: 1 }, result: null, error: null, durationMs: null },
+  }
+  const read = (item: object, status: string, over: { turn?: string; later?: boolean } = {}) =>
+    codexTranscript(
+      thread({
+        id: 'thr_1',
+        cwd: '/p',
+        turns: [
+          { id: 'turn_1', items: [{ ...item, id: 'c1', status, startedAtMs: 1793000001000, completedAtMs: null }], status: over.turn ?? 'interrupted', error: null, startedAt: 1793000000, completedAt: null, durationMs: null },
+          ...(over.later === true ? [{ id: 'turn_2', items: [], status: 'inProgress', error: null, startedAt: 1793000100, completedAt: null, durationMs: null }] : []),
+        ] as unknown as Thread['turns'],
+      }),
+    ).map((entry) => entry.event)
+
+  for (const [kind, item] of Object.entries(kinds)) {
+    it(`${kind}: its end says it was cut off, and it counts as a call without a result`, () => {
+      const events = read(item, 'inProgress')
+      expect(events).toMatchObject([
+        { type: 'tool_use', id: 'c1' },
+        { type: 'tool_result', toolUseId: 'c1', isError: true, cutOff: true },
+      ])
+      expect(events[1]).toMatchObject({ content: expect.stringContaining(CUT_OFF_TEXT) })
+      expect(agentEvent.parse(events[1])).toEqual(events[1])
+      // A change of files is local, as every edit of a file is.
+      if (kind !== 'fileChange') expect(externalActions(events)).toMatchObject([{ toolUseId: 'c1', done: false }])
+    })
+
+    for (const status of ['completed', 'failed', 'declined']) {
+      it(`${kind}, ${status}: a result as before`, () => {
+        const events = read(item, status)
+        expect(events).toMatchObject([{ type: 'tool_use' }, { type: 'tool_result', isError: status !== 'completed' }])
+        expect(events[1]).not.toHaveProperty('cutOff')
+        expect(externalActions(events).filter((action) => !action.done)).toEqual([])
+      })
+    }
+  }
+
+  it('in the turn that runs now the call runs: no end at all; in an older turn Codex left open it was cut off', () => {
+    const running = read(kinds.commandExecution, 'inProgress', { turn: 'inProgress' })
+    expect(running).toMatchObject([{ type: 'tool_use', id: 'c1' }])
+    expect(externalActions(running)).toMatchObject([{ done: false }])
+    expect(read(kinds.commandExecution, 'inProgress', { turn: 'inProgress', later: true })).toMatchObject([{ type: 'tool_use' }, { cutOff: true }])
+  })
+
+  it('what it had put out so far stays, before the words', () => {
+    expect(read({ ...kinds.commandExecution, aggregatedOutput: 'Writing objects\n' }, 'inProgress')[1]).toMatchObject({ content: `Writing objects\n${CUT_OFF_TEXT}` })
   })
 })
 

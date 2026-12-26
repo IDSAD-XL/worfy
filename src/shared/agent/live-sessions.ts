@@ -63,6 +63,12 @@ export const liveSessionSchema = z.object({
    * the next start does not count the time of the pause as its age. Absent otherwise.
    */
   paused: z.literal(true).optional(),
+  /**
+   * The calls whose permission request was open, by their `toolUseId` (worfy-polish ticket 504): they had not started, so
+   * after a restart they are none of those that may or may not have run. A call leaves the file before its agent gets the
+   * "yes". Absent when there is none, and from a build that does not know the field: each call without a result counts then.
+   */
+  waitingCalls: z.array(z.string().min(1)).optional(),
 })
 export type LiveSession = z.output<typeof liveSessionSchema>
 

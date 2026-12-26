@@ -975,6 +975,7 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
             options: card.options,
             note: card.note,
             agent: ask.agent ?? null,
+            ...(ask.begun === undefined ? {} : { begun: ask.begun }),
             signal: pending.signal,
             waits: () => approval.parks?.() ?? true,
           }).catch((): ParkEnd => ({ outcome: 'expired' }))

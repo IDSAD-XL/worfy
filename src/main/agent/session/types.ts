@@ -126,6 +126,13 @@ export type SessionHabits = (cwd: string) => readonly string[]
  */
 export type SessionApprovesAll = (cwd: string) => boolean
 
+/**
+ * What must be done before the agent gets the "yes" to an open permission request about the call `toolUseId`, null when the
+ * request names none (worfy-polish ticket 504; LiveSessions.beforeYes, src/main/agent/live-sessions.ts): null when nothing
+ * must, else a promise of whether the call may start.
+ */
+export type SessionBeforeYes = (toolUseId: string | null) => Promise<boolean> | null
+
 export interface QueryRequest {
   /**
    * The user's messages: ClaudeUserMessage, as the Claude driver writes them.

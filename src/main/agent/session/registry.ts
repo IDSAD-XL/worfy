@@ -12,7 +12,7 @@ import { Session, STATIC_CLAUDE_PARTS, type SessionVendorParts } from '../sessio
 import type { SessionLaunch } from '../session-settings'
 import { SessionMasker, type SessionMasking } from './masking'
 import type { QuietWatch } from './quiet-signs'
-import type { EventSink, InputListener, QueryFactory, SessionApprovesAll, SessionHabits, SessionInfo } from './types'
+import type { EventSink, InputListener, QueryFactory, SessionApprovesAll, SessionBeforeYes, SessionHabits, SessionInfo } from './types'
 
 /**
  * The session part of each Vendor's driver, asked for when a Session of that Vendor starts: the app's
@@ -34,6 +34,8 @@ export class SessionRegistry {
   private readonly inputObservers = new Set<InputListener>()
   /** Set by depart(): every Session, also one started later, sends nothing more (Session.hold). */
   private departing = false
+  /** What every Session waits for before its agent gets a "yes" (holdYes); null: nothing. */
+  private beforeYes: SessionBeforeYes | null = null
   /** What starts the agent of each Session, by its Vendor. */
   private readonly starters: VendorSessions
   /** The Vendor of each Session started here (modelsOf). */
@@ -154,6 +156,7 @@ export class SessionRegistry {
       this.habits,
       vendor,
       this.approvesAll,
+      (toolUseId) => this.beforeYes?.(toolUseId) ?? null,
     )
     this.sessions.set(session.id, session)
     this.vendors.set(session, vendor)
@@ -216,6 +219,19 @@ export class SessionRegistry {
   depart(): void {
     this.departing = true
     for (const session of this.live()) session.hold()
+  }
+
+  /** From now on every Session, also one that runs, asks `before` before its agent gets a person's "yes" (worfy-polish ticket 504). */
+  holdYes(before: SessionBeforeYes): void {
+    this.beforeYes = before
+  }
+
+  /**
+   * worfy quits and waits for no call any more (step 3 of quit-grace.ts): a "yes" given from now on starts nothing, as the
+   * agent is stopped a moment later, in the middle of the command.
+   */
+  refuseYes(): void {
+    this.beforeYes = () => Promise.resolve(false)
   }
 
   /** Whether worfy quits (depart() was called): a Session closed now is closed by the quit (the attention core). */

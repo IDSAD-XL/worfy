@@ -34,7 +34,7 @@ import type { HistoryPart, HistorySession, HistoryTokens, HistoryUsage } from '.
 import { codexHomes, codexThere } from '../../storage/vendor-homes'
 import { turnForWindow } from '../../usage/transcript-index/turns'
 import { appCodexStarter, CODEX_ASK_TIMEOUT_MS, withCodex, type CodexAsk, type StartCodex } from './account'
-import { CodexItems } from './items'
+import { CodexItems, toolResult, toolUse } from './items'
 import type { CollabAgentStatus } from './protocol/ts/v2/CollabAgentStatus'
 import type { CollabAgentTool } from './protocol/ts/v2/CollabAgentTool'
 import type { GetAccountTokenUsageResponse } from './protocol/ts/v2/GetAccountTokenUsageResponse'
@@ -178,17 +178,33 @@ function subagentEvents(item: ThreadItem): { at: number | null | undefined; even
   })
 }
 
+/** What the chat shows in place of the output of a call that was cut off. */
+export const CUT_OFF_TEXT = 'Cut off before it had a result: it may or may not have run.'
+
+/** Whether Codex has no end of the item, whatever kind of tool it is: `inProgress` is the same word in each status. */
+const unfinished = (item: ThreadItem): boolean => 'status' in item && item.status === 'inProgress'
+
+/** The end of a call of a turn that is over (`cutOff`), with the output Codex has of it: the chat does not show it as running for ever. */
+function cutOffResult(item: ThreadItem): AgentEvent[] {
+  const result = toolResult(item)
+  return result === null ? [] : [{ ...result, content: result.content === '' ? CUT_OFF_TEXT : `${result.content.trimEnd()}\n${CUT_OFF_TEXT}`, isError: true, cutOff: true }]
+}
+
 /**
  * The transcript entries of a thread read with its turns: per item, the events a live Session gives
  * when the item completes (items.ts), each with the item's id and the item's own time — its start for
  * a message of the user and a tool call, its end for the rest — else the time its turn started. The
  * items about Subagents give `subagent` events (subagentEvents), which the Flight Recorder builds an
  * agent's spans from (worfy-multi-vendor ticket 40).
+ *
+ * A tool call Codex never ended (`inProgress`: worfy, Codex or an Interrupt cut it off) has no result (worfy-polish
+ * ticket 504): in the last turn while that runs it is a call that still works, in any other a call that was cut off,
+ * whose end says so (cutOffResult). Either way a restart counts it among the calls that may or may not have run.
  */
 export function codexTranscript(thread: Thread): TranscriptEntry[] {
   // Only item/completed goes in: the context is asked for a turn's init and result, which a read never gives.
   const items = new CodexItems({ threadId: () => thread.id, cwd: () => thread.cwd, version: () => thread.cliVersion, model: () => thread.model ?? '', preset: () => '' })
-  return (thread.turns ?? []).flatMap((turn: Turn) => {
+  return (thread.turns ?? []).flatMap((turn: Turn, index, turns) => {
     const turnStart = isoOf(turn.startedAt)
     const entry = (item: ThreadItem, event: AgentEvent, ms: number | null | undefined): TranscriptEntry => {
       const timestamp = isoOfMs(ms) ?? turnStart
@@ -198,6 +214,11 @@ export function codexTranscript(thread: Thread): TranscriptEntry[] {
       if (item.type === 'userMessage') return [entry(item, { type: 'notice', kind: 'user', text: userText(item) }, item.startedAtMs)]
       const ofSubagents = subagentEvents(item)
       if (ofSubagents !== null) return ofSubagents.map(({ at, event }) => entry(item, event, at))
+      const use = unfinished(item) ? toolUse(item) : null
+      if (use !== null) {
+        const runs = turn.status === 'inProgress' && index === turns.length - 1
+        return [entry(item, use, item.startedAtMs), ...(runs ? [] : cutOffResult(item).map((event) => entry(item, event, item.completedAtMs ?? item.startedAtMs)))]
+      }
       const events = items.take({ method: 'item/completed', params: { threadId: thread.id, turnId: turn.id, item, completedAtMs: 0 } })
       return events.map((event) => entry(item, event, event.type === 'tool_use' ? item.startedAtMs : (item.completedAtMs ?? item.startedAtMs)))
     })

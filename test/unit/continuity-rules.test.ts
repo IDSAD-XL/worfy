@@ -426,6 +426,33 @@ describe('runRestartChecks: the checks of a scheduled run a restart cut off (wor
     expect(await runRestartChecks(checks({}, pushed), PROJECT, RECORD, START, '14:05')).toEqual({ go: false, reason: '`git push origin main` may or may not have run' })
   })
 
+  it('a call that waited for its permission does not; a record of an older build, without the calls, keeps it from going on as before (worfy-polish ticket 504)', async () => {
+    const pushed = parseTranscriptLines([userLine('Audit the modules.', 1), useLine('t-1', 'git push origin main', 2)])
+    expect((await runRestartChecks(checks({}, pushed), PROJECT, { ...RECORD, waitingCalls: ['t-1'] }, START, '14:05')).go).toBe(true)
+    expect((await runRestartChecks(checks({}, pushed), PROJECT, { ...RECORD, waitingCalls: ['t-0'] }, START, '14:05')).go).toBe(false)
+    expect((await runRestartChecks(checks({}, pushed), PROJECT, RECORD, START, '14:05')).go).toBe(false)
+  })
+
+  it('a command of Codex cut off in the middle keeps it from going on (worfy-polish ticket 504)', async () => {
+    const thread = {
+      id: 'thr1',
+      cwd: '/projects/demo',
+      cliVersion: '0.166.0',
+      model: 'm',
+      turns: [
+        {
+          id: 'turn1',
+          status: 'interrupted',
+          items: [
+            { type: 'userMessage', id: 'u1', content: [{ type: 'text', text: 'ship it' }], startedAtMs: START - 5 * MINUTE },
+            { type: 'commandExecution', id: 'c1', command: 'git push origin main', cwd: '/projects/demo', status: 'inProgress', aggregatedOutput: null, exitCode: null, startedAtMs: START - 4 * MINUTE },
+          ],
+        },
+      ],
+    } as unknown as Thread
+    expect(await runRestartChecks(checks({}, codexTranscript(thread)), PROJECT, { ...RECORD, vendor: 'codex' }, START, '14:05')).toEqual({ go: false, reason: '`git push origin main` may or may not have run' })
+  })
+
   it('a transcript that cannot be read keeps it from going on, before the previous process is looked at', async () => {
     const previous = vi.fn(() => Promise.resolve(null))
     expect(await runRestartChecks(checks({ transcript: () => Promise.resolve(null), previous }), PROJECT, RECORD, START, '14:05')).toEqual({ go: false, reason: 'its transcript could not be read, so its last commands are not known' })

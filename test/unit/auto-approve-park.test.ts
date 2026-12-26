@@ -101,6 +101,14 @@ const parkRequest = (overrides: Partial<ParkRequest> = {}): ParkRequest => ({
 const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0))
 
 describe('park: the request waits on the gate for the owner', () => {
+  it('says that the call runs already, when the request says so (worfy-polish ticket 504)', () => {
+    const g = gate()
+    const park = createParker(g.permissions, { clock: fakeClock().clock })
+    void park(parkRequest({ begun: true }))
+    void park(parkRequest())
+    expect(g.requests().map((request) => request.begun)).toEqual([true, undefined])
+  })
+
   it('opens a parked request with the rule and the targets, without "Always allow", and the Session needs permission', async () => {
     const g = gate()
     const park = createParker(g.permissions, { clock: fakeClock().clock })

@@ -41,6 +41,20 @@ class TestClock implements QuitClock {
 
 const use = (id: string, command: string, parent: string | null = null): AgentEvent => ({ type: 'tool_use', id, name: 'Bash', input: { command }, parentToolUseId: parent })
 const done = (id: string, parent: string | null = null): AgentEvent => ({ type: 'tool_result', toolUseId: id, content: 'ok', isError: false, parentToolUseId: parent })
+const asks = (requestId: string, toolUseId: string): AgentEvent => ({
+  type: 'permission_request',
+  requestId,
+  subject: 'Bash',
+  toolName: 'Bash',
+  toolUseId,
+  input: {},
+  title: null,
+  description: null,
+  blockedPath: null,
+  suggestions: [],
+  options: [{ id: 'allow', label: 'Allow', kind: 'allow' }],
+})
+const answered = (requestId: string, decision = 'allow'): AgentEvent => ({ type: 'permission_resolved', requestId, decision })
 const result = (): AgentEvent =>
   ({
     type: 'result',
@@ -474,6 +488,94 @@ describe('the open calls of the Sessions', () => {
   })
 })
 
+// The window «Quitting worfy» stood over the card that asked, for a command nobody had allowed.
+describe('a call that waits for a permission holds no quit (worfy-polish ticket 504)', () => {
+  it('the quit goes at once, with no window', async () => {
+    const { grace, calls, log, views } = coordinator()
+    calls.sink('s1', use('t1', 'git push origin main'))
+    calls.sink('s1', asks('r1', 't1'))
+    await grace.leave('quit')
+    expect(log).toEqual(['depart', 'halt', 'halted', 'record quit', 'quit'])
+    expect(views).toEqual([])
+  })
+
+  for (const decision of ['allow', 'deny', 'cancelled']) {
+    it(`answered "${decision}" before the quit, the call is waited for until its result`, async () => {
+      const { grace, calls, log } = coordinator()
+      calls.sink('s1', use('t1', 'git push origin main'))
+      calls.sink('s1', asks('r1', 't1'))
+      calls.sink('s1', answered('r1', decision))
+      const left = grace.leave('quit')
+      await flush()
+      expect(log).toEqual(['depart'])
+      calls.sink('s1', done('t1'))
+      await left
+      expect(log.at(-1)).toBe('quit')
+    })
+  }
+
+  it('beside a command that runs the wait names that one alone; allowed meanwhile, the other is waited for too', async () => {
+    const { grace, calls, log, views } = coordinator()
+    calls.sink('s1', use('t1', 'git push origin main'))
+    calls.sink('s1', asks('r1', 't1'))
+    calls.sink('s2', use('t2', 'gh pr merge 7'))
+    const left = grace.leave('quit')
+    await flush()
+    expect(views.at(-1)).toMatchObject({ stage: 'waiting', calls: [{ id: 't2' }], total: 1 })
+    calls.sink('s1', answered('r1'))
+    expect(views.at(-1)).toMatchObject({ calls: [{ id: 't1' }, { id: 't2' }], total: 2 })
+    calls.sink('s2', done('t2'))
+    await flush()
+    expect(log).toEqual(['depart'])
+    calls.sink('s1', done('t1'))
+    await left
+    expect(log.at(-1)).toBe('quit')
+  })
+
+  it('a call whose request comes a moment after the quit ends the wait', async () => {
+    const { grace, calls, log } = coordinator()
+    calls.sink('s1', use('t1', 'git push origin main'))
+    const left = grace.leave('quit')
+    await flush()
+    expect(log).toEqual(['depart'])
+    calls.sink('s1', asks('r1', 't1'))
+    await left
+    expect(log.at(-1)).toBe('quit')
+  })
+
+  it("a Subagent's call too, after the turn that started it has ended and its Session was renamed; allowed, it holds the quit", async () => {
+    const push: OpenCall = { sessionId: 'sdk-1', toolUseId: 't-sub', description: 'git push origin main' }
+    const asking = (): ReturnType<typeof coordinator> => {
+      const made = coordinator({ subagentCalls: () => Promise.resolve([push]) })
+      made.calls.sink('pending-1', asks('r1', 't-sub'))
+      made.calls.sink('sdk-1', { type: 'renamed', from: 'pending-1' })
+      made.calls.sink('sdk-1', result())
+      made.calls.sink('sdk-1', { type: 'prompt', text: 'next' })
+      return made
+    }
+    const waits = asking()
+    await waits.grace.leave('quit')
+    expect(waits.views).toEqual([])
+
+    const allowed = asking()
+    allowed.calls.sink('sdk-1', answered('r1'))
+    void allowed.grace.leave('quit')
+    await flush()
+    expect(allowed.log).toEqual(['depart'])
+    expect(allowed.views.at(-1)).toMatchObject({ calls: [{ id: 't-sub' }] })
+  })
+
+  it('the same id in another Session is another call', async () => {
+    const { calls } = coordinator()
+    calls.sink('s1', asks('r1', 't1'))
+    calls.sink('s2', use('t1', 'git push'))
+    expect(calls.waits('s1', 't1')).toBe(true)
+    expect(calls.open()).toMatchObject([{ sessionId: 's2', toolUseId: 't1' }])
+    calls.sink('s1', { type: 'state', state: 'closed', error: null })
+    expect(calls.waits('s1', 't1')).toBe(false)
+  })
+})
+
 describe('the shutdown of the system', () => {
   it('on macOS and Linux: powerMonitor `shutdown`, its preventDefault asked; no window event', () => {
     for (const platform of ['darwin', 'linux'] as const) {
@@ -506,7 +608,7 @@ describe('the steps over the app', () => {
   it('stops the record of live Sessions and waits for its write before the halt; the records after it', async () => {
     const log: string[] = []
     const steps = quitSteps(() => ({
-      registry: { depart: () => void log.push('registry depart'), haltAll: async (ms) => void log.push(`haltAll ${ms}`) },
+      registry: { depart: () => void log.push('registry depart'), refuseYes: () => void log.push('refuse yes'), haltAll: async (ms) => void log.push(`haltAll ${ms}`) },
       live: { stop: () => void log.push('live stop'), settled: async () => void log.push('live settled') },
       autopilot: {
         suspendAll: () => void log.push('suspendAll'),
@@ -520,7 +622,8 @@ describe('the steps over the app', () => {
     await steps.halt()
     await steps.record('update')
     // The background tasks of a stopped Run are journaled as killed before any Session is halted and closed.
-    expect(log).toEqual(['registry depart', 'suspendAll', 'continue stop', 'recordKilled', 'live stop', 'live settled', 'haltAll 50', 'recordQuit update'])
+    // No "yes" starts a command from the first step of the halt on (worfy-polish ticket 504).
+    expect(log).toEqual(['registry depart', 'suspendAll', 'continue stop', 'refuse yes', 'recordKilled', 'live stop', 'live settled', 'haltAll 50', 'recordQuit update'])
   })
 
   it('a failure to journal the killed tasks does not keep the Sessions from being halted', async () => {

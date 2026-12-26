@@ -782,6 +782,18 @@ describe('approvals (approvals.ts), on the requests of the fake', () => {
     }
   })
 
+  // The quit and the record of live Sessions take a call that waits for its permission for one that has not started.
+  it('a request from the middle of a command says that it runs; the first one of a command or of a file change does not (worfy-polish ticket 504)', () => {
+    const [command, patch] = approvalsOf('approval')
+    const asking = (params: Record<string, unknown>) => approvalAsk({ ...command!.request, params: { ...command!.request.params, ...params } } as CodexApprovalRequest, command!.item)
+    expect(asking({ kind: 'writeStdin' }).begun).toBe(true)
+    expect(asking({ kind: 'somethingNew' }).begun).toBe(true)
+    expect(asking({ networkApprovalContext: { host: 'one.example', protocol: 'https' } }).begun).toBe(true)
+    expect(asking({ approvalId: 'a-1' }).begun).toBe(true)
+    for (const first of [{}, { kind: undefined }, { kind: 'command', approvalId: null, networkApprovalContext: null }]) expect(asking(first)).not.toHaveProperty('begun')
+    expect(approvalAsk(patch!.request, patch!.item)).not.toHaveProperty('begun')
+  })
+
   it('a file change without its item or files is named by its item\'s id, with no answer for the Session; one of several files, and one asking for a folder', () => {
     const [, patch] = approvalsOf('approval')
     expect(approvalAsk(patch!.request, undefined)).toMatchObject({ subject: 'file changes (item patch_1)', input: { changes: [] }, options: UNNAMED_OPTIONS })
