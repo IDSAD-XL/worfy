@@ -1,7 +1,8 @@
 # 500 — Prototype после перезагрузки окна и локальный merge в ветку, которая не main
 
 Type: task
-Status: claimed 2026-12-26T19:00Z
+Status: done 2026-12-26T20:38Z
+PR: #3519
 Branch: worfy-polish/500
 Blocked by: None — can start immediately
 Source: чтение кода на `ae189bc28`, 2026-12-26
@@ -18,9 +19,12 @@ Source: чтение кода на `ae189bc28`, 2026-12-26
 
 - [ ] Test на каждый подтверждённый пункт, красный без исправления: перезагрузка окна и повторное открытие с новой версией и рабочим Esc; два viewer-а; merge в `master`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/prototype-viewer.test.ts test/contract/local-merge-main-branch.test.ts test/contract/workflow-stages.test.ts test/contract/github-account-unread.test.ts --repeats 9` exit 0 · mac - · 37cf8c49fac9bb6f743397a39a7954a0be3a7ec2
+  - evidence: review pass · PR #3515 · - - · e55c00630a4127561ef50f76d2be5bc77abfdf69
 - [ ] Прежние test-ы тронутых модулей зелёные; страницы `docs/features/` (`results.md`, `flight-recorder.md`) говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 52 test files of the touched modules (results, flight recorder, ticket path, workflow profile and stages) exit 0 · mac - · 37cf8c49fac9bb6f743397a39a7954a0be3a7ec2
+  - evidence: review pass · PR #3515 · - - · e55c00630a4127561ef50f76d2be5bc77abfdf69
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3515 · - - · e55c00630a4127561ef50f76d2be5bc77abfdf69
 
 ## Итог
 

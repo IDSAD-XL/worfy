@@ -1,7 +1,8 @@
 # 499 — Остатки Agent review, Stop при красном main и режима All
 
 Type: task
-Status: claimed 2026-12-26T19:01Z
+Status: done 2026-12-26T20:38Z
+PR: #3519
 Branch: worfy-polish/499
 Blocked by: None — can start immediately
 Source: review PR-ов 3510, 3511, 3512 и 3513 (ticket-ы 493, 496, 497 и 494), 2026-12-26
@@ -22,9 +23,12 @@ Source: review PR-ов 3510, 3511, 3512 и 3513 (ticket-ы 493, 496, 497 и 494)
 
 - [x] Test на каждый подтверждённый пункт, красный без исправления или без сторожимой строки.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <6 changed test files> --repeats 9 -t "worfy-polish 499|…"` exit 0; 11 mutants red · mac - · b60bd2bd6bf1055bf7c6c906b31c213a239f0612
+  - evidence: review pass · PR #3516 · - - · e55c00630a4127561ef50f76d2be5bc77abfdf69
 - [x] Прежние test-ы тронутых модулей зелёные; страницы `docs/features/` говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <105 test files of the touched modules and their callers>` exit 0; `node scripts/check-feature-docs.mjs` exit 0 · mac - · b60bd2bd6bf1055bf7c6c906b31c213a239f0612
+  - evidence: review pass · PR #3516 · - - · e55c00630a4127561ef50f76d2be5bc77abfdf69
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3516 · - - · e55c00630a4127561ef50f76d2be5bc77abfdf69
 
 ## Где в коде
 

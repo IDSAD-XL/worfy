@@ -1,7 +1,8 @@
 # 501 — Правки после обрыва связи в Add project и закрытая страница входа в Codex
 
 Type: task
-Status: claimed 2026-12-26T19:00Z
+Status: done 2026-12-26T20:38Z
+PR: #3519
 Branch: worfy-polish/501
 Blocked by: None — can start immediately
 Source: чтение кода на `ae189bc28`, 2026-12-26
@@ -20,10 +21,13 @@ Source: чтение кода на `ae189bc28`, 2026-12-26
 - [ ] Test на каждый подтверждённый пункт, красный без исправления.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/connect-project.test.tsx test/contract/connect-over-link.test.tsx test/contract/vendors-ipc.test.ts test/contract/codex-account.test.ts test/unit/settings-health.test.tsx --repeats 9` exit 0, `bash harness/bin/tests/project-connect.test.sh` exit 0 · mac - · c5711986bfedbe897ac85b7caa793c18c9e31e94
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/connect-project.test.tsx test/contract/connect-over-link.test.tsx test/contract/vendors-ipc.test.ts test/contract/codex-account.test.ts test/unit/settings-health.test.tsx --repeats 9` exit 0, `bash harness/bin/tests/project-connect.test.sh` exit 0 · mac - · f46eea188a4c67cb11bad33837b786648dc015b8
+  - evidence: review pass · PR #3517 · - - · e55c00630a4127561ef50f76d2be5bc77abfdf69
 - [ ] Прежние test-ы тронутых модулей зелёные; страницы `docs/features/` говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 54 test files of the touched modules exit 0, `profile-set*.test.sh` exit 0, `node scripts/check-feature-docs.mjs` exit 0 · mac - · c5711986bfedbe897ac85b7caa793c18c9e31e94
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 54 test files of the touched modules exit 0, `profile-set*.test.sh` exit 0, `node scripts/check-feature-docs.mjs` exit 0 · mac - · f46eea188a4c67cb11bad33837b786648dc015b8
+  - evidence: review pass · PR #3517 · - - · e55c00630a4127561ef50f76d2be5bc77abfdf69
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3517 · - - · e55c00630a4127561ef50f76d2be5bc77abfdf69
 
 ## Где в коде
 
