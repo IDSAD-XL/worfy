@@ -540,6 +540,41 @@ describe('a quiet turn of the Orchestrator (worfy-stuck-agents ticket 09)', () =
     expect(checkRecovery(h.recovery({ stop: 'background-stalled', waves: 1 }))).toEqual([])
   })
 
+  it('the computer’s sleep is no part of the 10 minutes for a Ticket still in work: its continuation is asked only after the rest of them awake (worfy-polish ticket 484)', async () => {
+    const minute = 60_000
+    const h = faultRun({ scripts: [HELD, SCRIPT], marks: 'claimed', settleMs: 10 * minute, settleOnClock: true, prs: false })
+    await stuckOn01(h)
+    await until(() => h.clock.pending().some((timer) => timer.ms === 10 * minute), 'the wait for 01')
+
+    h.clock.advance(4 * minute)
+    // The run looks before the clock moves again: until then all that passes is part of the sleep.
+    await pause()
+    h.clock.advance(8 * 60 * minute)
+    await pause()
+    h.clock.advance(5 * minute)
+    await pause()
+    expect(h.kinds(1)).not.toContain('ticket-continued')
+    h.clock.advance(minute)
+    await h.untilRun(1, () => waveCommands(h).length === 2, 'the continuation')
+    expect(ofKind(h.journal(1), 'ticket-continued')).toMatchObject([{ ticket: '01', cause: 'wave-unfinished' }])
+    await h.autopilot.forceStop(PROJECT)
+  })
+
+  it('a run that ends after the computer slept in that wait leaves no timer for the rest of it (worfy-polish ticket 484)', async () => {
+    const minute = 60_000
+    const h = faultRun({ scripts: [HELD, SCRIPT], marks: 'claimed', settleMs: 10 * minute, settleOnClock: true, prs: false })
+    await stuckOn01(h)
+    await until(() => h.clock.pending().some((timer) => timer.ms === 10 * minute), 'the wait for 01')
+    h.clock.advance(4 * minute)
+    await pause()
+    h.clock.advance(8 * 60 * minute)
+    const rest = (): boolean => h.clock.pending().some((timer) => timer.ms === 6 * minute)
+    await until(rest, 'the rest of the wait')
+    await h.autopilot.forceStop(PROJECT)
+    await h.stopped(1)
+    expect(rest()).toBe(false)
+  })
+
   it('a task that wrote its output before the sleep and sent no event is at work: the limit starts over when the rest of the hour is up (worfy-polish ticket 425)', async () => {
     const minute = 60_000
     const stallMs = 60 * minute

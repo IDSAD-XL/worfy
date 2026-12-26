@@ -249,7 +249,7 @@ again as a continuation, up to twice per Ticket, then asks the Orchestrator to s
 branch read, does not hold the Wave.
 
 A Ticket still in work after the turn makes the run wait up to 10 minutes. Each change of the workflow checks again, and a
-new turn of the Orchestrator waits for its own result. After that the run continues the Ticket in the next Wave, the same
+new turn of the Orchestrator waits for its own result. The time the computer slept is no part of the 10 minutes. After that the run continues the Ticket in the next Wave, the same
 ladder: two continuations, a set-aside, then the stop with `wave-unfinished`. A red main stops the run with `main-red`
 instead ([a Ticket that stays in work](autopilot-faults.md#a-ticket-that-stays-in-work)).
 
