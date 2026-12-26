@@ -19,7 +19,9 @@ Source: review 459, 2026-12-25 (находки вне diff-а, стояли и �
 ## Готово, когда
 
 - [x] Test на каждый пункт, красный без исправления; в пункте 1 — таблица скрываемых и нескрываемых строк, не меньше пятнадцати каждого вида, на обоих Vendor-ах.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` of masking-pairs, masking-store, masking-link, masking-engine, masking-send exit 0; against the code of main 76 red · mac - · a90be8236c4f1e6971e090a806a8f475b8689c67
 - [x] Прежние test-ы Masking зелёные, замер скорости назван в «Итоге»; `docs/features/masking.md` говорит то же, что код.
+  - evidence: test-run pass · 97 test files of Masking and its docs exit 0; `pnpm typecheck` exit 0; eslint exit 0 · mac - · a90be8236c4f1e6971e090a806a8f475b8689c67
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
