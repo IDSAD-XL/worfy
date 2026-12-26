@@ -1,7 +1,8 @@
 # 477 — Места, где разошлись изменения одного дня
 
 Type: task
-Status: claimed 2026-12-26T01:41Z
+Status: done 2026-12-26T02:57Z
+PR: #3490
 Branch: worfy-polish/477
 Blocked by: 431, 439, 442, 443, 447, 460, 461
 Source: совместное чтение всего, что влито в worfy-polish 425–473, 2026-12-26; каждый пункт 1–5 показан красным test-ом
@@ -24,6 +25,7 @@ Source: совместное чтение всего, что влито в worfy
 - [x] Прежние test-ы тронутых модулей и shell test-ы Harness, которые читают `wave-brief`, зелёные; страницы docs говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 320 test files of the touched modules: 2 expectations of a new field corrected, those files again exit 0; `sh harness/bin/tests/wave-brief.test.sh` exit 0; `node scripts/check-feature-docs.mjs` exit 0 · mac - · 50c17ab01c58b6a08c215741a2f19f9b0d4266bb
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3487 · - - · 77778cc946d03b8228c8b8f40ebdcbf2e57f9ae3
 
 ## Где в коде
 

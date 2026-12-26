@@ -1,7 +1,8 @@
 # 476 — Выход из worfy не теряет сообщение в Schedule, и окно говорит правду
 
 Type: task
-Status: claimed 2026-12-26T01:14Z
+Status: done 2026-12-26T02:57Z
+PR: #3490
 Branch: worfy-polish/476
 Blocked by: 465, 472
 Source: reviews 465, 470 и 472, 2026-12-25 (мелочи вне diff-а)
@@ -22,9 +23,12 @@ Source: reviews 465, 470 и 472, 2026-12-25 (мелочи вне diff-а)
 
 - [ ] Test на каждый пункт, красный без исправления.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on the changed tests of 7 files exit 0, 15 mutants red; point 5 is a shared function with no red test · mac - · 5a7a671b8567ecaa68eca81c8d683837fa4911ae
+  - evidence: review pass · PR #3485 · - - · 77778cc946d03b8228c8b8f40ebdcbf2e57f9ae3
 - [ ] Страницы `docs/features/schedules.md`, `updates.md`, `canvas.md` говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` on the 115 test files of the touched modules exit 0, `node scripts/check-feature-docs.mjs` exit 0 · mac - · 5a7a671b8567ecaa68eca81c8d683837fa4911ae
+  - evidence: review pass · PR #3485 · - - · 77778cc946d03b8228c8b8f40ebdcbf2e57f9ae3
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3485 · - - · 77778cc946d03b8228c8b8f40ebdcbf2e57f9ae3
 
 ## Где в коде
 

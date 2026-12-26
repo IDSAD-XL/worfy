@@ -1,7 +1,8 @@
 # 478 — Сообщение в Session идущего запуска Schedule переживает выход из worfy
 
 Type: task
-Status: claimed 2026-12-26T01:47Z
+Status: done 2026-12-26T02:57Z
+PR: #3490
 Branch: worfy-polish/478
 Blocked by: 476
 Source: «Итог» ticket-а 476, 2026-12-26 (прочитано в коде, test-а нет)
@@ -25,11 +26,15 @@ Source: «Итог» ticket-а 476, 2026-12-26 (прочитано в коде, 
 
 - [ ] Test-ы на выход, падение и Update, красные без исправления; сообщение приходит один раз и не уходит само без хозяина.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on the 11 changed test files exit 0; the tests of quit and crash were red on the base (9 of 39), 18 mutants red; the Update is tested as the quit it is · mac - · b37546352df47c9560175559d2324798ed7d4efe
+  - evidence: review pass · PR #3488 · - - · 77778cc946d03b8228c8b8f40ebdcbf2e57f9ae3
 - [ ] Test на каждый из пунктов 5–7, красный без исправления.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on the 11 changed test files exit 0; points 5 and 7 were red without the code, point 6 with the title of the base · mac - · b37546352df47c9560175559d2324798ed7d4efe
+  - evidence: review pass · PR #3488 · - - · 77778cc946d03b8228c8b8f40ebdcbf2e57f9ae3
 - [ ] Прежние test-ы Schedules и Continuity зелёные; `docs/features/schedules.md` говорит то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` on 208 test files of the touched modules exit 0, `node scripts/check-feature-docs.mjs` exit 0 · mac - · b37546352df47c9560175559d2324798ed7d4efe
+  - evidence: review pass · PR #3488 · - - · 77778cc946d03b8228c8b8f40ebdcbf2e57f9ae3
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3488 · - - · 77778cc946d03b8228c8b8f40ebdcbf2e57f9ae3
 
 ## Где в коде
 
