@@ -215,7 +215,8 @@ A click on a bar or a row opens the panel at the bottom, with three tabs:
   nothing. The Stages and the reasons are text for a screen reader; the arcs are a picture.
 - **Links**: the PR and the commit, the transcript, the Tickets, the verdict, the agent id and the Session id, those the
   span has. The PR and the commit open in the system's browser, on the page of the repository that remote `origin` of
-  the Project names, on the host of that remote. Without such a remote they are text, and their tooltip says why. The transcript
+  the Project names, on the host of that remote or the one its ssh alias stands for ([Projects](projects.md)).
+  Without such a remote they are text, and their tooltip says why. The transcript
   opens where worfy shows it already, read-only from the file: an agent's in the Subagent's view, the Orchestrator's in
   the Session view. An Orchestrator turn and an agent also have **Open in Sequence**: the Orchestrator's Session in
   its Sequence view ([Transcripts and usage](transcripts-and-usage.md)), on the turn the span's start falls in, scrolled

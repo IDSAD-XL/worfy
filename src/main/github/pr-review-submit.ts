@@ -44,7 +44,7 @@ import type { ChangesPrRef, DiffHunk } from '../../shared/changes/types'
 import { LISTING_WAIT_MS, markAge, submitPending, UNCONFIRMED, type PrReviewSubmitAnswer, type ReviewComment, type ReviewDraft, type ReviewEvent } from '../../shared/ipc/pr-review'
 import { PrDiffs, patchHunks, type GhReader } from '../changes/github'
 import type { GithubAccount } from '../workflow/profile'
-import { NO_GITHUB_HEALTH, type GithubHealth } from './github-health'
+import { isSignInFailure, NO_GITHUB_HEALTH, type GithubHealth } from './github-health'
 import { lintRulesPath, noAccountReason, type LintRun } from './pr-reply-send'
 import { reviewPayloadOf, type PrReviewDrafts } from './pr-review-draft'
 import { accountAuth, GhExitError, type GhEnv, type GhRunner } from './prs'
@@ -107,6 +107,8 @@ export interface PrReviewSubmitterOptions {
   lint: (draft: string, root: string, rules: string | null) => Promise<LintRun>
   /** What a Submit tells Health check, as Send does. Nothing by default. */
   health?: GithubHealth
+  /** The folder Health check keeps GitHub's refusals of the repository `repo` by (repoFolder, ./inbox.ts). The Project's root by default. */
+  folder?: (root: string, repo: string) => Promise<string>
 }
 
 /** A refusal before any POST, with the reason the dialog shows. */
@@ -173,9 +175,11 @@ export class PrReviewSubmitter {
       try {
         env = await accountAuth({ account: () => Promise.resolve(account), run: this.options.run })(root)
       } catch (error) {
-        this.health.failed(root, messageOf(error))
+        // Of the account, whatever the repository.
+        if (isSignInFailure(messageOf(error))) this.health.signInFailed(root, messageOf(error))
         throw new Refusal(`Not submitted: ${messageOf(error)}`)
       }
+      const folder = (await this.options.folder?.(root, repo)) ?? root
       const get = async (path: string): Promise<string> => this.options.run(['api', path], root, env)
       const commit = draftCommitOf(draft)
       // 3. A Submit that may have landed looks on GitHub first, before any other check: found, it is only marked.
@@ -184,12 +188,12 @@ export class PrReviewSubmitter {
         try {
           found = await this.posted(get, repo, pr, account, commit, draft)
         } catch (error) {
-          this.health.failed(root, messageOf(error))
+          this.health.failed(root, messageOf(error), folder)
           throw new Refusal(`Not submitted: ${UNCONFIRMED} before, and worfy could not look whether it is on GitHub now: ${firstLine(messageOf(error))}`)
         }
         if (found !== null) {
           const marked = await this.markSubmitted(root, repo, pr, found.url)
-          this.health.answered(root)
+          this.health.answered(root, folder)
           return answer('already-submitted', marked, { reviewUrl: found.url })
         }
         // GitHub lists none. Soon after the mark that is no proof: GitHub may list a review late. Later, this Submit
@@ -205,7 +209,7 @@ export class PrReviewSubmitter {
       try {
         pull = pullSchema.parse(JSON.parse(await get(`repos/${repo}/pulls/${pr}`)))
       } catch (error) {
-        this.health.failed(root, messageOf(error))
+        this.health.failed(root, messageOf(error), folder)
         throw new Refusal(`Not submitted: worfy could not read ${repo}#${pr} on GitHub: ${firstLine(messageOf(error))}`)
       }
       if (input.event !== 'COMMENT' && pull.user?.login?.toLowerCase() === account.toLowerCase()) throw new Refusal(OWN_PULL)
@@ -228,7 +232,7 @@ export class PrReviewSubmitter {
       const marked = (await this.options.drafts.draft(root, repo, pr)).draft
       if (marking.problem !== null || marked === null || marked.state !== 'submitting' || before === null)
         throw new Refusal(`Not submitted: the draft could not be marked before the POST${marking.problem === null ? '' : `: ${marking.problem}`}`)
-      return await this.post(root, repo, pr, env, marked, before, answer)
+      return await this.post(root, repo, pr, folder, env, marked, before, answer)
     } catch (error) {
       if (error instanceof Refusal) return answer('refused', error.message, { head: error.head })
       return answer('refused', `Not submitted: ${messageOf(error)}`)
@@ -244,6 +248,7 @@ export class PrReviewSubmitter {
     root: string,
     repo: string,
     pr: number,
+    folder: string,
     env: GhEnv,
     marked: ReviewDraft,
     before: ReviewDraft,
@@ -251,15 +256,15 @@ export class PrReviewSubmitter {
   ): Promise<PrReviewSubmitAnswer> {
     const payload = reviewPayloadOf(marked)
     const body = JSON.stringify({ commit_id: draftCommitOf(marked), event: payload.event, body: payload.body, comments: payload.comments })
-    const folder = await mkdtemp(join(tmpdir(), 'worfy-review-'))
+    const temp = await mkdtemp(join(tmpdir(), 'worfy-review-'))
     try {
-      const file = join(folder, 'review.json')
+      const file = join(temp, 'review.json')
       await writeFile(file, body)
       let printed: string
       try {
         printed = await this.options.run(['api', '--method', 'POST', `repos/${repo}/pulls/${pr}/reviews`, '--input', file], root, env, 'all')
       } catch (error) {
-        this.health.failed(root, messageOf(error))
+        this.health.failed(root, messageOf(error), folder)
         const refused = refusedByGithub(error)
         const reason = refused !== null ? `GitHub refused the review: ${refused}` : `${UNCONFIRMED}: ${firstLine(messageOf(error))}. Submit again: worfy first looks whether it is on GitHub already`
         await this.options.drafts
@@ -273,11 +278,11 @@ export class PrReviewSubmitter {
           .catch(() => undefined)
         return answer('failed', reason)
       }
-      this.health.answered(root)
+      this.health.answered(root, folder)
       const url = urlOf(printed)
       return answer('submitted', await this.markSubmitted(root, repo, pr, url), { reviewUrl: url })
     } finally {
-      await rm(folder, { recursive: true, force: true })
+      await rm(temp, { recursive: true, force: true })
     }
   }
 

@@ -164,6 +164,38 @@ describe('pr-reply-draft', () => {
     expect(saved().items).toEqual([items[0], items[1], items[2], { ...items[3], state: 'discarded' }, items[4], conversation('New three.'), thread('PRRT_plain', 'New four.')])
   })
 
+  // GitHub's names have no letter case.
+  it('the pull request named in another letter case than its draft: the same file is merged, no second one', { timeout: ms(30_000) }, () => {
+    reset(null)
+    const other = join(drafts, 'Example-Org-App-118.json')
+    writeFileSync(other, JSON.stringify(replies([thread('PRRT_a', 'The person wrote this.', { edited: true })], { repo: 'Example-Org/App' })))
+    try {
+      const run = write(replies([thread('PRRT_a', 'New model text.'), thread('PRRT_b', 'New draft.')]))
+      expect(run.status, run.stdout + run.stderr).toBe(0)
+      expect(run.stdout).toContain(`wrote ${other}: 1 new, 1 kept as edited, 0 discarded\n`)
+      expect(readdirSync(drafts)).toEqual(['Example-Org-App-118.json'])
+      const after = JSON.parse(readFileSync(other, 'utf8')) as { repo: string; items: Item[] }
+      expect(after.repo).toBe('example-org/app')
+      expect(after.items.map((item) => item.body)).toEqual(['The person wrote this.', 'New draft.'])
+    } finally {
+      removeTestTree(other)
+    }
+  })
+
+  it('two drafts on a disk that tells the letter cases apart: each name writes its own', { timeout: ms(30_000) }, (test) => {
+    reset(replies([thread('PRRT_a', 'Mine.')]))
+    const other = join(drafts, 'Example-Org-App-118.json')
+    test.skip(existsSync(other), 'the disk does not tell letter cases apart: there is one file')
+    writeFileSync(other, JSON.stringify(replies([thread('PRRT_a', 'Other.')], { repo: 'Example-Org/App' })))
+    try {
+      const run = write(replies([thread('PRRT_a', 'New.')]))
+      expect(run.stdout).toContain(`wrote ${file}:`)
+      expect((JSON.parse(readFileSync(other, 'utf8')) as { items: Item[] }).items[0]?.body).toBe('Other.')
+    } finally {
+      removeTestTree(other)
+    }
+  })
+
   it('nothing waits: marks the drafts of an earlier file discarded, keeps sent ones, and writes no file when there is none', { timeout: ms(30_000) }, () => {
     reset(null)
     const none = write(replies([]))

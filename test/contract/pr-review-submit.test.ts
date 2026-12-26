@@ -24,7 +24,7 @@ import { tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { NO_GITHUB_HEALTH } from '../../src/main/github/github-health'
+import { githubHealth, NO_GITHUB_HEALTH } from '../../src/main/github/github-health'
 import { PrReviewDrafts, reviewDraftFilePath, type PrReviewDraftsOptions } from '../../src/main/github/pr-review-draft'
 import { AGENT_WRITING, NO_ACCOUNT, NOT_LISTED_YET, OWN_PULL, PrReviewSubmitter, submitLintArgs, UNCONFIRMED, unseenReason, type PrReviewSubmitterOptions } from '../../src/main/github/pr-review-submit'
 import { appUrlMatcher, registerIpc, type IpcMainLike } from '../../src/main/ipc/index'
@@ -650,6 +650,80 @@ describe('Submit review', () => {
     }
   })
 
+  // worfy-polish ticket 498.
+  it('GitHub refuses the sign-in in one repository of the Project and takes a review in another: the refusal of the first stays', { timeout: ms(60_000) }, async () => {
+    const calls: string[] = []
+    const health = githubHealth({
+      feature: 'Submit review',
+      reports: { reportFailure: (_id, _project, reason) => void calls.push(`fail ${reason}`), reportOk: () => void calls.push('ok'), current: () => null },
+      project: () => ({ id: PROJECT, name: 'shop' }),
+      folders: async () => ['/shop/api', '/shop/web'],
+    })
+    const WEB = 'demo-org/web'
+    let refused = true
+    const comments = [on(2, 'One.')]
+    const world: { run?: PrReviewSubmitterOptions['run'] } = {}
+    const s = await setup(draftOf([{ comment: comments[0]!, by: 'person' }]), {}, {
+      health,
+      folder: async (_root, repo) => `/shop/${repo.split('/')[1]!}`,
+      run: (args, ...rest) => {
+        const web = args.some((arg) => arg.includes(WEB))
+        if (web && refused) return Promise.reject(new Error('gh: Resource protected by organization SAML enforcement (HTTP 403)'))
+        return world.run!(web ? args.map((arg) => arg.replace(WEB, API)) : args, ...rest)
+      },
+    })
+    world.run = s.gh.run
+    writeFileSync(reviewDraftFilePath(s.profileDir, WEB, PR), JSON.stringify(draftOf([{ comment: comments[0]!, by: 'person' }], { repo: WEB })))
+    const input = shown({ event: 'COMMENT', body: '', comments })
+    expect((await s.submitter.submit(s.root, WEB, PR, input)).outcome).toBe('refused')
+    expect(calls).toHaveLength(1)
+    expect((await s.submitter.submit(s.root, API, PR, input)).outcome).toBe('submitted')
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(calls).toHaveLength(1)
+    refused = false
+    expect((await s.submitter.submit(s.root, WEB, PR, input)).outcome).toBe('submitted')
+    expect(calls.slice(1)).toEqual(['ok'])
+  })
+
+  it('a Submit GitHub did not confirm, the look for it refused, and the one that finds it are told of the repository', { timeout: ms(60_000) }, async () => {
+    const comments = [on(2, 'One.')]
+    const told: unknown[][] = []
+    const health = { ...NO_GITHUB_HEALTH, failed: (...args: unknown[]) => void told.push(['failed', args[2]]), answered: (...args: unknown[]) => void told.push(['answered', args[1]]) }
+    const world: { run?: PrReviewSubmitterOptions['run']; lost: boolean } = { lost: false }
+    const s = await setup(draftOf([{ comment: comments[0]!, by: 'person' }]), { reviews: { status: 502, landed: true } }, {
+      health,
+      folder: async () => '/shop/api',
+      run: (args, ...rest) => (world.lost && args[0] === 'api' ? Promise.reject(new Error('gh: Bad credentials (HTTP 401)')) : world.run!(args, ...rest)),
+    })
+    world.run = s.gh.run
+    const input = shown({ event: 'COMMENT', body: '', comments })
+    expect((await s.submitter.submit(s.root, API, PR, input)).outcome).toBe('failed')
+    world.lost = true
+    expect((await s.submitter.submit(s.root, API, PR, input)).outcome).toBe('refused')
+    world.lost = false
+    expect((await s.submitter.submit(s.root, API, PR, input)).outcome).toBe('already-submitted')
+    expect(told).toEqual([['failed', '/shop/api'], ['failed', '/shop/api'], ['answered', '/shop/api']])
+  })
+
+  it('no gh login for the account is told of the Project, not of one repository', { timeout: ms(60_000) }, async () => {
+    const comments = [on(2, 'One.')]
+    const reported: unknown[][] = []
+    const health = { ...NO_GITHUB_HEALTH, failed: (...args: unknown[]) => void reported.push(['failed', ...args]), signInFailed: (...args: unknown[]) => void reported.push(['signInFailed', ...args]) }
+    const s = await setup(draftOf([{ comment: comments[0]!, by: 'person' }]), {}, { account: async () => ({ account: 'dev-nobody', reason: null }), health, folder: async () => '/shop/api' })
+    expect((await s.submitter.submit(s.root, API, PR, shown({ event: 'COMMENT', body: '', comments }))).outcome).toBe('refused')
+    expect(reported).toEqual([['signInFailed', s.root, expect.stringContaining('no gh login for dev-nobody')]])
+  })
+
+  it.each(['gh not found', 'gh gave no answer in 30 s'])('no token of the account because of "%s": refused, Health check is not told', { timeout: ms(60_000) }, async (why) => {
+    const comments = [on(2, 'One.')]
+    const reported: unknown[][] = []
+    const health = { ...NO_GITHUB_HEALTH, failed: (...args: unknown[]) => void reported.push(['failed', ...args]), signInFailed: (...args: unknown[]) => void reported.push(['signInFailed', ...args]) }
+    const s = await setup(draftOf([{ comment: comments[0]!, by: 'person' }]), {}, { health, run: () => Promise.reject(new Error(why)) })
+    const answer = await s.submitter.submit(s.root, API, PR, shown({ event: 'COMMENT', body: '', comments }))
+    expect(answer).toMatchObject({ outcome: 'refused', reason: expect.stringContaining(why) })
+    expect(reported).toEqual([])
+  })
+
   it('no account named in the Profile: refused before any gh call', { timeout: ms(60_000) }, async () => {
     const comments = [on(2, 'One.')]
     const s = await setup(draftOf([{ comment: comments[0]!, by: 'person' }]), {}, { account: async () => ({ account: null, reason: 'the Profile has no github.account field (profile exit code 4)' }) })
@@ -680,8 +754,14 @@ describe('Submit review', () => {
     expect(await s.submitter.submit(s.root, API, PR, shown({ event: 'COMMENT', body: '', comments }))).toMatchObject({ outcome: 'refused', reason: NO_ACCOUNT })
   })
 
-  it("the app's Submit gets the reason with the account", async () => {
+  it("the app's Submit gets the reason with the account, and the folder of the repository", async () => {
     vi.resetModules()
+    const WEB_REPO = 'demo-org/web'
+    vi.doMock('../../src/main/workflow/folder', () => ({ projectLayouts: () => ({ get: async () => ({ repos: [{ path: '/p/api' }, { path: '/p/web' }] }) }) }))
+    vi.doMock('../../src/main/workflow/stages', async (importOriginal) => ({
+      ...(await importOriginal<typeof import('../../src/main/workflow/stages')>()),
+      gitRunner: async (cwd: string) => ({ code: 0, stdout: `https://github.com/demo-org/${cwd.slice('/p/'.length)}.git\n` }),
+    }))
     vi.doMock('electron', () => ({ app: { on: () => undefined }, BrowserWindow: { getAllWindows: () => [], getFocusedWindow: () => null } }))
     vi.doMock('../../src/main/harness/script-env', () => ({ harnessScriptEnv: () => Promise.resolve({}) }))
     vi.doMock('../../src/main/workflow/profile', async (importOriginal) => ({
@@ -692,8 +772,9 @@ describe('Submit review', () => {
       const { sharedPrReviewSubmitter } = await import('../../src/main/ipc/pr-review')
       const { options } = sharedPrReviewSubmitter() as unknown as { options: PrReviewSubmitterOptions }
       expect(await options.account('/p')).toMatchObject({ account: null, reason: UNREAD[0]![2] })
+      expect(await options.folder?.('/p', WEB_REPO)).toBe('/p/web')
     } finally {
-      for (const path of ['electron', '../../src/main/harness/script-env', '../../src/main/workflow/profile']) vi.doUnmock(path)
+      for (const path of ['electron', '../../src/main/harness/script-env', '../../src/main/workflow/profile', '../../src/main/workflow/folder', '../../src/main/workflow/stages']) vi.doUnmock(path)
       vi.resetModules()
     }
   })

@@ -726,7 +726,14 @@ export function usePrSearch(projectId: string): PrSearch {
     clearTimeout(pending.current)
     pending.current = null
   }, [])
-  useEffect(() => wake, [wake])
+  // Closed, the view asks no more: a search still on its way would start its repeat after the unmount (worfy-polish 498).
+  useEffect(
+    () => () => {
+      asked.current += 1
+      wake()
+    },
+    [wake],
+  )
 
   // `repeat`: the timer runs the search, not the person, who may be reading its rows (a diff in Review mode too): they
   // stay until the answer, and after it when GitHub refuses again.

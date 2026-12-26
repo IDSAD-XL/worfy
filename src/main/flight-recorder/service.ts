@@ -49,12 +49,13 @@ import type { PipelineStage } from '../../shared/workflow/pipeline'
 import { journalDir, listRuns } from '../autopilot/journal'
 import { appNow } from '../clock'
 import type { GithubHealth } from '../github/github-health'
+import { remotePageUrl, type SshHost } from '../github/ssh-host'
 import type { ClientId } from '../clients'
 import type { readNewLines } from '../claude-home/tail'
 import { workerStopped } from '../usage/transcript-index/client'
 import { marksInFile, gitRunner, type GitRunner } from '../workflow/stages'
 import { readGateLogs } from './gate-logs'
-import { GITHUB_READ_INTERVAL_MS, GithubReader, repoPageUrl } from './github'
+import { GITHUB_READ_INTERVAL_MS, GithubReader } from './github'
 import { JournalTail, projectOfLines } from './journal-tail'
 import { readLocalVerdicts, type LocalTicket } from './local-verdicts'
 import { localRunTimelines, type RunTimelinesPort, type TimelineQuestion } from './run-timelines'
@@ -114,6 +115,8 @@ export interface FlightRecorderOptions {
   /** The branch of each Ticket of the Epic by number (the Ticket's `Branch:` line, else `<epic>/<NN>`). */
   branches?: (root: string, epic: string) => Promise<ReadonlyMap<number, string>>
   git?: GitRunner
+  /** The host behind the ssh name of remote `origin` (ssh-host.ts); `ssh -G` by default. */
+  sshHost?: SshHost
   /** The clock, in ms; main's (appNow, src/main/clock.ts) by default. */
   now?: () => number
   /** Starts the live timer: `tick` every `ms`; answers the stop. setInterval by default. */
@@ -637,7 +640,7 @@ export class FlightRecorder {
       timeline = applyTimeline(before.timeline, timelinePatch)
     }
     const read = await originOf()
-    const repoUrl = read.url === null ? null : repoPageUrl(read.url)
+    const repoUrl = read.url === null ? null : await remotePageUrl(read.url, this.options.sshHost)
     const view: RunView = { projectId, run, epic: journal.epic, ...(journal.epics.length > 1 ? { epics: journal.epics } : {}), timeline, summary: answer.summary, github: githubState, repoUrl, profileReason: profile.reason, skippedLines: journal.skipped, error: null }
     const autoApproval = await this.autoApproval(projectId, run, journal)
     if (autoApproval !== null) view.autoApproval = autoApproval

@@ -390,6 +390,9 @@ describe('the timeline of the night Run', () => {
     expect(asked).toContain(`${NIGHT_ROOT}: remote get-url origin`)
     const https = await (await nightRecorder(world.gh, profileOf(), { git: origin('https://ghe.example.com/team/app.git') })).view(NIGHT_PROJECT, NIGHT_RUN)
     expect(https.repoUrl).toBe('https://ghe.example.com/team/app')
+    // worfy-polish 498: an alias of the ssh config is the host it stands for.
+    const alias = await (await nightRecorder(world.gh, profileOf(), { git: origin('git@github.com-worfy-test:someone/worfy.git'), sshHost: async () => 'github.com' })).view(NIGHT_PROJECT, NIGHT_RUN)
+    expect(alias.repoUrl).toBe('https://github.com/someone/worfy')
     // No remote origin (git fails), or one that is a folder: no address, the screen shows the PR and the commit as text.
     expect((await (await nightRecorder(world.gh)).view(NIGHT_PROJECT, NIGHT_RUN)).repoUrl).toBeNull()
     expect((await (await nightRecorder(world.gh, profileOf(), { git: origin('/srv/git/worfy.git') })).view(NIGHT_PROJECT, NIGHT_RUN)).repoUrl).toBeNull()

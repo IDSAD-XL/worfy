@@ -229,6 +229,27 @@ describe('githubHealth', () => {
       expect(calls.slice(3)).toEqual(['ok /p', `fail /p PR badges: ${REFUSED}`])
     })
 
+    it('one run of gh in a repository two Projects share is told to each', () => {
+      const { calls, health } = several()
+      health.failed('/p', REFUSED, '/shared/api', 1_000)
+      health.failed('/q', REFUSED, '/shared/api', 1_000)
+      health.failed('/p', REFUSED, '/shared/api', 1_000)
+      expect(calls).toEqual([`fail /p PR badges: ${REFUSED}`, `fail /q PR badges: ${REFUSED}`])
+    })
+
+    // worfy-polish 498: an account that is not there is refused in every repository, and good again in every one.
+    it('a refusal of the account itself is over with the answer of any repository, also when the root is one', async () => {
+      const { calls, health } = several(async () => ['/p', '/p/api', '/p/web'])
+      health.signInFailed('/p', 'no gh login for dev-me')
+      health.answered('/p', '/p/api')
+      expect(calls.slice(1)).toEqual(['ok /p'])
+      health.failed('/p', REFUSED, '/p/web')
+      health.signInFailed('/p', 'no gh login for dev-me')
+      health.answered('/p', '/p/api')
+      await settled()
+      expect(calls.filter((call) => call.startsWith('ok'))).toHaveLength(1)
+    })
+
     it('a folder of the Project named by another path than the refused one is not gone', async () => {
       const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-github-health-')))
       try {
