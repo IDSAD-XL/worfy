@@ -153,7 +153,7 @@ export function bareEnds(text: string): BareEnd {
 }
 
 /** Words that stand where a secret would, in examples, types and empty settings. */
-const NOT_A_SECRET = /^(?:null|none|nil|undefined|true|false|string|number|boolean|bool|any|unknown|object|str|int|bytes|required|optional|x{3,}|\*+|\.+)$/i
+export const NOT_A_SECRET = /^(?:null|none|nil|undefined|true|false|string|number|boolean|bool|any|unknown|object|str|int|bytes|required|optional|x{3,}|\*+|\.+)$/i
 /** `config.webhookSecret`, `process.env.API_KEY`: an expression of code, not a value. */
 export const DOTTED_IDENTIFIER = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+$/
 

@@ -23,6 +23,7 @@ import {
   isWordPass,
   looksLikeCode,
   MARKS_AT_END,
+  NOT_A_SECRET,
   plausibleSecret,
   readOn,
   secretType,
@@ -352,18 +353,30 @@ function wordOf(read: string): string {
   return read.slice(0, end)
 }
 
+/** `read` up to the first of `marks` behind its `word` (wordOf): what closes the text around it begins there (worfy-polish ticket 487). */
+function upToMark(read: string, word: string, marks: RegExp): string {
+  const at = read.slice(word.length).search(marks)
+  return at === -1 ? read : read.slice(0, word.length + at)
+}
+
 /** Whether `word`, alone on a line (wordOf), is a secret of `name`: detectors.ts would take it after `name: `, or isSecretLine. */
 function isSecretWord(name: string, word: string): boolean {
   if (HAS_MARK.test(word)) return isSecretLine(name, word)
   return !isHidden(word) && plausibleSecret(around(word)) && !LETTERS_ONLY.test(word) && !isNameOrFolder(name, word) && !isWordPass(name, word, false, false)
 }
 
+/** A word that is code or text by itself, and with a `*` behind it a password: `Summer*`, `$ecret*`, as detectors.ts reads one after `name: `. */
+const WORD_BEFORE_STAR = /^(?:[A-Za-z_]+!*|\$\w+)$/
+
 /** Where the value of a block of YAML stands that starts at `start`: one word, alone on its line. */
 function valueOfBlock(text: string, name: string, start: number): Span | null {
   const end = readOn(text, start, VALUE_OF_LINE)
   const read = text.slice(start, end)
-  const value = valueOfLine(read)
-  return matchesAt(text, REST_IS_EMPTY, end) && !OTHER_SETTING.test(read) && isSecretWord(name, wordOf(read)) ? { start, end: start + value.length } : null
+  const word = wordOf(read)
+  const hasStar = read[word.length] === '*' && WORD_BEFORE_STAR.test(word) && !NOT_A_SECRET.test(word) && !isNameOrFolder(name, word)
+  if (!matchesAt(text, REST_IS_EMPTY, end) || OTHER_SETTING.test(read) || !isSecretWord(name, hasStar ? `${word}*` : word)) return null
+  // A bracket the value opens takes the one of the text for its own: `['Tr0u[Kq9xWm']` leaves the quote.
+  return { start, end: start + trimEnd(valueOfLine(upToMark(read, word, /["'`]/)), '"\'`').length }
 }
 
 /**
@@ -387,7 +400,7 @@ function valueInMarkdown(text: string, at: number, nameEnd: number): Found | nul
   if (AMOUNT.test(value) || FILE_OR_VERSION_OR_TIME.test(value)) return null
   const word = wordOf(read)
   if (TYPE_IN_MARKDOWN.test(word) || !isSecretWord(name, word)) return null
-  return { start, end: start + value.length, type }
+  return { start, end: start + trimEnd(valueOfLine(upToMark(read, word, /["'*]/)), '*."\'').length, type }
 }
 
 /** The start of the name whose last characters are `text.slice(at, end)`; null when they are part of no name. */
