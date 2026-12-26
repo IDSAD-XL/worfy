@@ -19,7 +19,9 @@ Source: остатки review ticket-ов 465, 477 и 478, перечитаны 
 ## Готово, когда
 
 - [ ] Test на каждый пункт, красный без исправления; пункт 1 на обоих Vendor-ах и для смены Project.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on the 6 changed test files exit 0; points 1 (Vendor), 2, 3 and 5 were red on the base (19 tests), point 4 by a mutant, the Project half of point 1 was green on the base; 6 mutants red · mac - · 88898b32fc3bd478845a48d0b006fa12745c1368
 - [ ] Прежние test-ы Schedules, Node Sessions, Health и Integrations зелёные; `docs/features/schedules.md` говорит то же, что код.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` on 77 test files of the touched modules exit 0, `node scripts/check-feature-docs.mjs` exit 0 · mac - · 88898b32fc3bd478845a48d0b006fa12745c1368
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -32,3 +34,39 @@ Source: остатки review ticket-ов 465, 477 и 478, перечитаны 
 ## Чего не делаем
 
 `continuity.ts`, `session.ts`, `app-orchestrators.ts` и Masking: их сейчас меняют 474 и 475. Русские страницы: их обновляет 479.
+
+## Итог
+
+Подтвердились пункты 2, 3, 4, 5 и половина пункта 1 про Vendor. Половина про Project не подтвердилась: её исправил ticket 465.
+
+1. **Запуск идёт дальше на своём Vendor-е.** Строка истории хранит необязательное поле `vendor`; у строки без него берётся Vendor Schedule, как раньше.
+   `scheduleOfRun` (`src/shared/schedules/schedule.ts`) даёт Schedule с Project и Vendor-ом запуска. Без исправления test-ы красные на обоих Vendor-ах.
+   Project: `restartRun` и `appWorktreeInUse` и раньше получали Schedule с Project запуска, его подставляли `carryOn` и `afterRestart`. Test-ы на смену Project есть, но на прежнем коде они зелёные.
+2. **Remove worktree видит сообщение отданной Session.** `messageWaits` спрашивает новый `LiveSessions.messageWaits`: записи `sessions`, `runs` и те, что ждут снятия паузы Project. Отказ тот же, что в ticket-е 478.
+3. **Очереди двух меток складываются, первая раньше.** Две метки на одном Node в приложении бывают: перезапуск прервал запуск, тот ждёт своей очереди, человек сам открыл его Node и написал там,
+   и worfy закрылась ещё раз. В файле у одного Node две записи, в `runs` и в `sessions`, и следующий старт делает метку из каждой. Это показано test-ом на настоящих `startSchedules` и `continueAfterRestart`.
+   Node хранит не больше одной метки каждого рода; Session получает обе очереди сразу, удержанными; каждая запись файла закрывается отдельно.
+4. **Совет строки Health идёт от причины**: нет node, скрипт не ответил вовремя, его завершила система, он не запустился, нет папки Project, испорчен Profile.
+   Значение `github.account`, которое не login, строка теперь так и называет: «github.account is not a GitHub login», а не «the Profile could not be read».
+5. **Settings → Integrations** пропускает отказы через `integrationReason`. Мест не пять, а шесть: чтение списка, Sign out, Remove, Clean up и общее место для «On in» и «Accounts».
+
+**Где идущий или прерванный запуск читает `schedule.vendor` и `schedule.projectId`:**
+
+- `scheduler.ts`, `carryOn` → `resumeOf`: пауза Project и `deps.restart`. Теперь через `scheduleOfRun`.
+- `run.ts`, `afterRestart`: Project, правила разрешений, `worktreeInUse`, `holdQueue`, черновики review и skills (только у Claude Code), подпись Vendor-а в `RunWatch`, уведомления, закрытие. Через `scheduleOfRun`.
+- `app.ts`, `restartRun` (`runRecord`, `canvasRunResume`) и `appWorktreeInUse`: получают Schedule от этих двух.
+- `removeKeptWorktree`, `runsIn`, `holdOverRuns`, `src/main/ipc/schedules.ts` и `ScheduleHistory.tsx` читают только Project и уже шли через `projectOfRun`.
+- Запуск, который идёт без перезапуска, держит Schedule, взятый при старте. `limits.ts` и `vendorModel` читаются только до старта.
+
+Вне списка файлов ticket-а:
+
+- `src/main/agent/live-sessions.ts` — записи, которые ждут снятия паузы, снаружи не видны, поэтому вопрос задаёт сам класс;
+- `src/main/workflow/profile.ts` — причина разбирается рядом с текстами, которые её называют, как уже сделано в `accountUnset`;
+- по просьбе orchestrator-а исправлены неточности в `docs/features/app-shell.md`, `assistant.md` и `product-session.md`. В `assistant.md` слово «Six» верно: в ADR-0114, пункт 5, границ шесть, а текст делил третью надвое.
+
+Осталось:
+
+- `src/main/vendors/codex/session.ts:1276` даёт тот же совет «Repair the Project's Profile» при любой причине. Держится он до следующей проверки строки Health. Файл вне ticket-а, не тронут.
+- Session, прерванная посреди хода с пустой очередью, Remove worktree по-прежнему не останавливает: ticket говорит об очереди.
+
+Не проверено: окно приложения, e2e, настоящие Claude Code и Codex, Windows и Linux (их проверит CI). Весь набор test-ов и gate fast по брифу не запускались.
