@@ -1,8 +1,9 @@
 // The GitHub host behind an ssh name (src/main/github/ssh-host.ts; worfy-polish 490): the second account of a person
 // stands as an alias in the ssh config. No real ssh runs here and no ssh config is read: the program is a stand-in.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { remoteRepos, remoteHosts } from '../../src/main/github/inbox'
-import { rememberedSshHosts, remoteOnGithub, sshAddress } from '../../src/main/github/ssh-host'
+import { join } from 'node:path'
+import { remoteRepos, remoteHosts, repoFolder } from '../../src/main/github/inbox'
+import { rememberedSshHosts, remoteOnGithub, remotePageUrl, sshAddress } from '../../src/main/github/ssh-host'
 import type { GitRunner } from '../../src/main/workflow/stages'
 
 const { execFile } = vi.hoisted(() => ({ execFile: vi.fn() }))
@@ -13,6 +14,9 @@ const CONFIG: Record<string, string> = {
   'github.com-work': 'user git\nhostname github.com\nport 22\n',
   'Work-443': 'user git\r\nhostname SSH.github.com\r\nport 443\r\n',
   'gitlab-work': 'user git\nhostname gitlab.com\nport 22\n',
+  'ghe-work': 'user git\nhostname ghe.example.com\nport 22\n',
+  // No such name in the config: ssh prints the name itself, in small letters.
+  'GitHub.com-Old': 'user git\nhostname github.com-old\nport 22\n',
 }
 
 beforeEach(() => {
@@ -85,6 +89,46 @@ describe('remoteOnGithub', () => {
   })
 })
 
+// worfy-polish 498: the links of Run history and of a Ticket.
+describe('remotePageUrl', () => {
+  const pageOf = (url: string): Promise<string | null> => remotePageUrl(url, rememberedSshHosts())
+
+  it.each([
+    ['an alias in the scp form', 'git@github.com-work:demo-org/api.git', 'https://github.com/demo-org/api'],
+    ['an alias in an ssh address', 'ssh://git@github.com-work/demo-org/api.git', 'https://github.com/demo-org/api'],
+    ['an alias that goes over port 443', 'git@Work-443:demo-org/api.git', 'https://github.com/demo-org/api'],
+    ['an alias of a GitHub Enterprise server', 'git@ghe-work:team/app.git', 'https://ghe.example.com/team/app'],
+  ])('is the page on the real host for %s', async (_name, url, page) => {
+    expect(await pageOf(url)).toBe(page)
+    expect(asked()).toHaveLength(1)
+  })
+
+  it.each([
+    ['ssh does not answer', 'git@github.com-home:demo-org/api.git'],
+    ['the name has no dot either', 'git@work:demo-org/api.git'],
+    ['ssh knows no other host for it', 'git@GitHub.com-Old:demo-org/api.git'],
+  ])('is null for a name that is no server when %s', async (_name, url) => {
+    expect(await pageOf(url)).toBeNull()
+    expect(asked()).toHaveLength(1)
+  })
+
+  it('keeps the host of a GitHub Enterprise server, also when ssh does not answer', async () => {
+    expect(await pageOf('git@ghe.example.com:team/app.git')).toBe('https://ghe.example.com/team/app')
+    expect(await pageOf('git@10.0.0.5:team/app.git')).toBe('https://10.0.0.5/team/app')
+    // A credential left in the host reaches no page.
+    expect(await pageOf(`a@${'tok'}@ghe.example.com:team/app.git`)).toBe('https://ghe.example.com/team/app')
+  })
+
+  it('starts no ssh for github.com, its server on port 443, an https address and a folder', async () => {
+    const server = 'ssh.github.com'
+    expect(await pageOf('git@github.com:demo-org/api.git')).toBe('https://github.com/demo-org/api')
+    expect(await pageOf(`ssh://git@${server}:443/demo-org/api.git`)).toBe('https://github.com/demo-org/api')
+    expect(await pageOf('https://ghe-work/team/app.git')).toBe('https://ghe-work/team/app')
+    expect(await pageOf('/srv/git/api.git')).toBeNull()
+    expect(asked()).toEqual([])
+  })
+})
+
 describe('rememberedSshHosts', () => {
   it('asks once a minute for a name, no answer included, and each name on its own', async () => {
     let now = 1_000
@@ -114,5 +158,15 @@ describe('the repositories of the PR inbox', () => {
       { host: 'github.com', repo: 'demo-org/api' },
       { host: 'gitlab-work', repo: 'demo-org/ops' },
     ])
+  })
+
+  // worfy-polish 498: a refusal of GitHub is told for the repository a review or a reply goes to.
+  it('the folder of one, whatever the letter case of its name; for a repository of none, a folder the Project does not have', async () => {
+    const origins = git({ '/shop/api': 'git@github.com-work:demo-org/api.git', '/shop/web': 'https://github.com/demo-org/web.git' })
+    const folderOf = (repo: string): Promise<string> => repoFolder('/shop', ['/shop/api', '/shop/web'], repo, origins, rememberedSshHosts())
+    expect(await folderOf('Demo-Org/Api')).toBe('/shop/api')
+    expect(await folderOf('demo-org/web')).toBe('/shop/web')
+    expect(await folderOf('Other-Org/tools')).toBe(join('/shop', 'other-org', 'tools'))
+    expect(await repoFolder('/shop/api', ['/shop/api'], 'other-org/tools', origins, rememberedSshHosts())).not.toBe('/shop/api')
   })
 })

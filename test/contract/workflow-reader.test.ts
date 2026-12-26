@@ -470,6 +470,18 @@ describe('workflow reader', () => {
     expect((await readCheckout(ssh, epicStatusRunner(home, ownEnv))).repoUrl).toBe(`https://${GITHUB}/example-owner/example-repo`)
   })
 
+  // worfy-polish 498: the origin of a person's second account names an alias of the ssh config.
+  it('gives the page on the host an ssh alias stands for, and none for an alias ssh does not know', async () => {
+    // No name a real ssh config may hold: the machine's own must not answer in place of the stand-in.
+    const repo = makeRepo(join(dir, 'alias'))
+    git(repo, 'remote', 'add', 'origin', `git@${GITHUB}-worfy-test:example-owner/example-repo.git`)
+    const other = makeRepo(join(dir, 'unknown'))
+    git(other, 'remote', 'add', 'origin', `git@${GITHUB}-home:example-owner/example-repo.git`)
+    const sshHost = async (name: string): Promise<string> => (name === `${GITHUB}-worfy-test` ? GITHUB : name)
+    expect(await repoUrlOf(repo, 1_000_000, sshHost)).toBe(`https://${GITHUB}/example-owner/example-repo`)
+    expect(await repoUrlOf(other, 1_000_000, sshHost)).toBeNull()
+  })
+
   it('runs git for the origin of a root once and takes it as read for REPO_URL_TTL_MS', async () => {
     const repo = makeRepo(dir)
     git(repo, 'remote', 'add', 'origin', `git@${GITHUB}:example-owner/example-repo.git`)

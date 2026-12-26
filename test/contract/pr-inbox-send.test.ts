@@ -870,6 +870,62 @@ describe('Health check (worfy-auth-check ticket 07)', () => {
     expect(calls).toEqual([calls[0], `ok github-access ${PROJECT}`])
   })
 
+  // worfy-polish ticket 498.
+  it('a refusal in one repository of the Project stays when GitHub takes a reply in another', async () => {
+    const calls: string[] = []
+    const health = githubHealth({
+      feature: 'Send of replies',
+      reports: { reportFailure: (_id, _project, reason) => void calls.push(`fail ${reason}`), reportOk: () => void calls.push('ok'), current: () => null },
+      project: () => ({ id: PROJECT, name: 'shop' }),
+      folders: async () => ['/shop/api', '/shop/web'],
+    })
+    const WEB = 'demo-org/web'
+    let refused = true
+    const world: { run?: PrReplySenderOptions['run'] } = {}
+    const body = 'Thanks, renamed.'
+    const s = await setup([conversationItem(body)], {
+      over: {
+        health,
+        repos: async () => [API, WEB],
+        folder: async (_root, repo) => `/shop/${repo.split('/')[1]!}`,
+        run: (args, ...rest) => {
+          const web = args.some((arg) => arg.includes(WEB))
+          if (web && refused) return Promise.reject(new Error('gh: Resource protected by organization SAML enforcement (HTTP 403)'))
+          return world.run!(web ? args.map((arg) => arg.replace(WEB, API)) : args, ...rest)
+        },
+      },
+    })
+    world.run = s.gh.run
+    const drafts = (repo: string): string => JSON.stringify({ schema: 1, repo, pr: PR, headOid: HEAD, items: [conversationItem(body)] })
+    const send = async (repo: string): Promise<string> => (await s.sender.send(s.root, repo, PR, [{ index: 0, kind: 'conversation', threadId: null, base: body, body }])).results[0]!.outcome
+    writeFileSync(draftFilePath(s.profileDir, WEB, PR), drafts(WEB))
+    expect(await send(WEB)).toBe('failed')
+    expect(calls).toHaveLength(1)
+    expect(await send(API)).toBe('sent')
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(calls).toHaveLength(1)
+    refused = false
+    writeFileSync(draftFilePath(s.profileDir, WEB, PR), drafts(WEB))
+    expect(await send(WEB)).toBe('sent')
+    expect(calls.slice(1)).toEqual(['ok'])
+  })
+
+  it('a thread that could not be read is told of the repository, no gh login of the Project', async () => {
+    const told: unknown[][] = []
+    const health: GithubHealth = { failed: (...args) => void told.push(['failed', args[2]]), signInFailed: (...args) => void told.push(['signInFailed', ...args]), answered: () => undefined, reason: () => null }
+    const over = { health, folder: async () => '/shop/api' }
+    const body = 'The server drops one try.'
+    const item = { index: 0, kind: 'thread' as const, threadId: THREAD, base: body, body }
+    const refusing = await setup([threadItem(body)], { over })
+    const { options } = refusing.sender as unknown as { options: PrReplySenderOptions }
+    const read = new PrReplySender({ ...options, run: (args, ...rest) => (args[0] === 'api' ? Promise.reject(new Error('gh: Bad credentials (HTTP 401)')) : refusing.gh.run(args, ...rest)) })
+    expect((await read.send(refusing.root, API, PR, [item])).results[0]!.outcome).toBe('failed')
+    expect(told).toEqual([['failed', '/shop/api']])
+    const nobody = new PrReplySender({ ...options, account: async () => ({ account: 'dev-nobody', reason: null }) })
+    expect((await nobody.send(refusing.root, API, PR, [item])).results[0]!.outcome).toBe('failed')
+    expect(told.slice(1)).toEqual([['signInFailed', refusing.root, expect.stringContaining('no gh login for dev-nobody')]])
+  })
+
   it('no gh login for the account: the row names it, and nothing is posted', async () => {
     const { calls, health } = recorder()
     const s = await setup([threadItem('ok')], { over: { health, account: async () => ({ account: 'dev-nobody', reason: null }) } })
@@ -913,8 +969,14 @@ describe('Health check (worfy-auth-check ticket 07)', () => {
     expect(JSON.stringify(sent)).not.toContain(token)
   })
 
-  it("the app's Send gets the reason with the account", async () => {
+  it("the app's Send gets the reason with the account, and the folder of the repository", async () => {
     vi.resetModules()
+    const WEB_REPO = 'demo-org/web'
+    vi.doMock('../../src/main/workflow/folder', () => ({ projectLayouts: () => ({ get: async () => ({ repos: [{ path: '/p/api' }, { path: '/p/web' }] }) }) }))
+    vi.doMock('../../src/main/workflow/stages', async (importOriginal) => ({
+      ...(await importOriginal<typeof import('../../src/main/workflow/stages')>()),
+      gitRunner: async (cwd: string) => ({ code: 0, stdout: `https://github.com/demo-org/${cwd.slice('/p/'.length)}.git\n` }),
+    }))
     vi.doMock('electron', () => ({ app: { on: () => undefined }, BrowserWindow: { getAllWindows: () => [], getFocusedWindow: () => null } }))
     vi.doMock('../../src/main/harness/script-env', () => ({ harnessScriptEnv: () => Promise.resolve({}) }))
     vi.doMock('../../src/main/workflow/profile', async (importOriginal) => ({
@@ -925,8 +987,9 @@ describe('Health check (worfy-auth-check ticket 07)', () => {
       const { sharedPrReplySender } = await import('../../src/main/ipc/pr-inbox')
       const { options } = sharedPrReplySender() as unknown as { options: PrReplySenderOptions }
       expect(await options.account('/p')).toMatchObject({ account: null, reason: UNREAD[0]![2] })
+      expect(await options.folder?.('/p', WEB_REPO)).toBe('/p/web')
     } finally {
-      for (const path of ['electron', '../../src/main/harness/script-env', '../../src/main/workflow/profile']) vi.doUnmock(path)
+      for (const path of ['electron', '../../src/main/harness/script-env', '../../src/main/workflow/profile', '../../src/main/workflow/folder', '../../src/main/workflow/stages']) vi.doUnmock(path)
       vi.resetModules()
     }
   })
@@ -936,5 +999,20 @@ describe('Health check (worfy-auth-check ticket 07)', () => {
     const s = await setup([threadItem('The server drops one try.')], { replies: { status: 500 }, over: { health } })
     ok(await s.call<SendAnswer>('prInbox.send', { ...pull, items: [{ ...threadRef(), body: 'The server drops one try.' }] }))
     expect(calls).toEqual([])
+  })
+})
+
+// GitHub's names have no letter case; harness/bin/pr-reply-draft goes by the same rule (worfy-polish ticket 498).
+describe('a draft file kept under the name in another letter case', () => {
+  it('is read, changed and sent under its own name, no second file', async () => {
+    const s = await setup([])
+    const folder = dirname(s.file)
+    removeTestTree(s.file)
+    const kept = join(folder, 'Demo-Org-Api-118.json')
+    writeFileSync(kept, JSON.stringify({ schema: 1, repo: 'Demo-Org/Api', pr: PR, headOid: HEAD, items: [conversationItem('Thanks.')] }))
+    expect((await s.sender.drafts(s.root, API, PR)).items.map((item) => item.body)).toEqual(['Thanks.'])
+    await s.sender.save(s.root, API, PR, { index: 0, kind: 'conversation', threadId: null, base: 'Thanks.' }, 'Thanks, renamed.')
+    expect(readdirSync(folder)).toEqual(['Demo-Org-Api-118.json'])
+    expect((JSON.parse(readFileSync(kept, 'utf8')) as { items: { body: string }[] }).items[0]!.body).toBe('Thanks, renamed.')
   })
 })

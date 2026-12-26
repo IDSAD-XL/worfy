@@ -1,8 +1,8 @@
 // The repository of a git remote URL: its host, owner and name (parseRemote), and the address of its page
-// (repoPageUrl). No imports, nothing run: src/main/github/accounts.ts (the account step of connecting a Project),
-// src/main/flight-recorder/github.ts (Run history) and src/main/workflow/reader.ts (the workflow model's
-// repoUrl) share it, and the reader is loaded by e2e specs outside vite, where the terminal modules that
-// accounts.ts brings cannot load (test/contract/reader-imports.test.ts).
+// (repoPageUrl). No imports, nothing run: src/main/github/accounts.ts (the account step of connecting a Project) and
+// src/main/github/ssh-host.ts (remotePageUrl: the links of Run history and the workflow model's repoUrl) share it, and
+// src/main/workflow/reader.ts, which takes the latter, is loaded by e2e specs outside vite, where the terminal modules
+// that accounts.ts brings cannot load (test/contract/reader-imports.test.ts).
 
 /** A remote on a host: `owner/repo` there. */
 export interface RemoteRepo {
@@ -47,8 +47,8 @@ export function parseRemote(url: string): RemoteRepo | null {
  * The address of a repository's page from its remote URL (`git remote get-url origin` of the Project root,
  * the repository gh reads the PRs of): `https://<host>/<owner>/<repo>` for an https, ssh or scp-like remote
  * (`git@host:owner/repo.git`), without `.git`; null for a folder or any other form. The host is the
- * remote's own, so a GitHub Enterprise server gives its pages. The Run history screen opens
- * `<it>/pull/<N>` and `<it>/commit/<sha>` from it (worfy-flight-recorder ticket 19).
+ * remote's own, so a GitHub Enterprise server gives its pages. An ssh alias in it leads nowhere: a link takes
+ * remotePageUrl (./ssh-host.ts), which puts the host behind the alias in its place.
  */
 export function repoPageUrl(remote: string): string | null {
   const repo = parseRemote(remote)

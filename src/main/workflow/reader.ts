@@ -28,7 +28,7 @@ import { join, resolve } from 'node:path'
 import { accepted, DEFAULT_DOC_HEADINGS, docHeadings, escapeRegExp, OLD_DOC_HEADINGS, sectionHeadings, type DocHeadings } from '../../shared/workflow/doc-headings'
 import { codeLines, evidenceItems } from '../../shared/workflow/evidence'
 import { manualChecks } from '../../shared/workflow/manual-checks'
-import { repoPageUrl } from '../github/remote'
+import { remotePageUrl, type SshHost } from '../github/ssh-host'
 import { versionOf } from '../docs/watch'
 import { branchNamesTicket, parseTicketBranch } from '../../shared/workflow/ticket-ref'
 import { harnessHomes, locateHarness, notFoundPaths, scriptEnv, type HarnessLocation } from '../harness/locate'
@@ -674,16 +674,16 @@ export const REPO_URL_TTL_MS = 5 * 60_000
 const repoUrls = new Map<string, { at: number; url: Promise<string | null> }>()
 
 /**
- * The page of the repository of a Project root: `git remote get-url origin` there through `repoPageUrl`, as the
+ * The page of the repository of a Project root: `git remote get-url origin` there through `remotePageUrl`, as the
  * Run history reads it (src/main/flight-recorder/service.ts); null without git, outside a repository, without
- * `origin`, or for an `origin` that is no repository page (a folder). One run of git per root and REPO_URL_TTL_MS:
+ * `origin`, or for an `origin` that is no repository page (a folder, an ssh alias of no known host). One run of git per root and REPO_URL_TTL_MS:
  * a save of a Ticket file costs no more processes than before, and the first read after that time asks again.
  */
-export function repoUrlOf(root: string, now: number = Date.now()): Promise<string | null> {
+export function repoUrlOf(root: string, now: number = Date.now(), sshHost?: SshHost): Promise<string | null> {
   const cached = repoUrls.get(root)
   if (cached !== undefined && now - cached.at < REPO_URL_TTL_MS) return cached.url
   const url = git(root, ['remote', 'get-url', 'origin']).then(
-    (stdout) => repoPageUrl(stdout.trim()),
+    (stdout) => remotePageUrl(stdout.trim(), sshHost),
     () => null,
   )
   repoUrls.set(root, { at: now, url })

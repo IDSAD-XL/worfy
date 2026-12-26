@@ -14,7 +14,7 @@ import { agentEnv } from '../agent/env'
 import { toEveryWindow } from '../broadcast'
 import { healthReports } from '../first-run/health-reports'
 import { appGithubHealth } from '../github/github-health'
-import { PrInbox, remoteHosts, remoteRepos, type PrInboxProject } from '../github/inbox'
+import { PrInbox, remoteHosts, remoteRepos, repoFolder, type PrInboxProject } from '../github/inbox'
 import { PrInboxDigest } from '../github/inbox-digest'
 import { PrReplySender } from '../github/pr-reply-send'
 import type { PrInboxSource } from '../notify'
@@ -82,6 +82,9 @@ async function repoFolders(root: string): Promise<string[]> {
 
 /** The servers of the Project's repositories and their names there, one not on github.com included. */
 export const projectRemotes = async (root: string): Promise<{ host: string; repo: string }[]> => remoteHosts(await repoFolders(root))
+
+/** The folder of the Project's repository `repo`, by which Send and Submit review tell Health check of a refusal of GitHub (worfy-polish 498). */
+export const projectRepoFolder = async (root: string, repo: string): Promise<string> => repoFolder(root, await repoFolders(root), repo)
 
 let shared: PrInbox | undefined
 let sharedSender: PrReplySender | undefined
@@ -163,6 +166,7 @@ export function sharedPrReplySender(): PrReplySender {
     // With the reason for none: the refusal of Send says it.
     account: readAccount,
     health: appGithubHealth('Send of replies'),
+    folder: projectRepoFolder,
     // The reason for no folder goes to the view with the drafts, not to the log on each look.
     profileDir: async (root) => readProfileFolder({ root, claudeHome: claudeHome(), env: await harnessScriptEnv(), log: () => undefined }),
     repos: async (root) => remoteRepos(await repoFolders(root)),

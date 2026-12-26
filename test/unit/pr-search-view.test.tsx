@@ -849,6 +849,40 @@ describe('review round 1: pages, the pull memory, the window focus, the pause', 
       expect((screen.getByTestId('pr-search-load-more') as HTMLButtonElement).disabled).toBe(false)
     }, ms(10_000))
 
+    it('a repeat GitHub answers in part with a row already shown keeps one of it (worfy-polish 498)', async () => {
+      await view(held(partial(), () => result([RETRY_ROW, OTHER_ROW], { issueCount: 3, pausedUntil: new Date(Date.now() + HOUR).toISOString(), notices: [PAUSE] })))
+      await search('retry')
+      const seen = seenLists()
+      await waitFor(() => expect(keys().join(' ')).toBe(BOTH), { timeout: ms(4000) })
+      expect(seen).toEqual([ONE, BOTH])
+    }, ms(10_000))
+
+    it.each([
+      ['the call fails in worfy', (): IpcResult<unknown> => ({ ok: false, error: 'the link is down' })],
+      ['GitHub gives no answer', (): IpcResult<unknown> => ({ ok: true, value: result([], { issueCount: 0, notices: [{ kind: 'failed', text: 'The search failed: no network', url: null }] }) })],
+    ])('a repeat refused, then the next one lost with the network (%s): Load more works (worfy-polish 498)', async (_how, lost) => {
+      const second = row(API, 9, { title: 'Second page', author: BO })
+      const first = [(): IpcResult<unknown> => ({ ok: true, value: partial({ cursor: 'c1' })() }), (): IpcResult<unknown> => ({ ok: true, value: refusal() }), lost]
+      await view({ 'prSearch.run': (input) => ((input as { cursor: string | null }).cursor === null ? first.shift()!() : { ok: true, value: result([searchRow(second, false)], { issueCount: 2 }) }) })
+      await search('retry')
+      await waitFor(() => expect(first).toHaveLength(0), { timeout: ms(6000) })
+      await waitFor(() => expect((screen.getByTestId('pr-search-load-more') as HTMLButtonElement).disabled).toBe(false))
+      expect(keys().join(' ')).toBe(ONE)
+      fireEvent.click(screen.getByTestId('pr-search-load-more'))
+      await waitFor(() => expect(keys().join(' ')).toBe(`${ONE} ${API}#9`))
+    }, ms(15_000))
+
+    it('the view closed while a search runs: its answer starts no repeat at the end of the pause (worfy-polish 498)', async () => {
+      const main = await heldView(partial(), refusal)
+      await search('retry')
+      fireEvent.click(screen.getByTestId('pr-search-refresh'))
+      await waitFor(() => expect(main.waiting()).toBe(true))
+      cleanup()
+      await act(async () => main.go())
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 1500)))
+      expect(runs()).toHaveLength(2)
+    }, ms(10_000))
+
     it('Review mode open on a result is not mounted anew by the repeat, refused or not', async () => {
       await view(held(partial(), refusal, whole()))
       await search('retry')

@@ -49,6 +49,7 @@
 // Read-only: a read runs only `gh auth token -u <account>` and `gh api graphql` with a `query`, never `--method`,
 // never a `mutation` (ADR-0105: nothing reaches GitHub without the user's click). Texts of comments stay in this
 // memory; `pr-inbox.json` (src/main/projects/pr-inbox-state.ts) gets ids, a sha and a time, and only on a mark.
+import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { z } from 'zod'
 import type { CiState } from '../../shared/ipc/checks'
@@ -1141,6 +1142,15 @@ export async function remoteRepos(folders: readonly string[], git: GitRunner = g
     if (host === GITHUB_HOST && !repos.some((repo) => repo.toLowerCase() === slug.toLowerCase())) repos.push(slug)
   }
   return repos
+}
+
+/**
+ * The folder of `folders` whose repository on github.com is `repo`. For a repository of none of them (a PR the search found
+ * elsewhere) a path under `root` the Project has no repository at, so that Health check takes it for none of its own.
+ */
+export async function repoFolder(root: string, folders: readonly string[], repo: string, git: GitRunner = gitRunner, sshHost?: SshHost): Promise<string> {
+  for (const folder of folders) if ((await remoteRepos([folder], git, sshHost)).some((each) => each.toLowerCase() === repo.toLowerCase())) return folder
+  return join(root, ...repo.toLowerCase().split('/'))
 }
 
 export const GITHUB_HOST = 'github.com'

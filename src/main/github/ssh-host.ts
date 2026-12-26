@@ -2,9 +2,11 @@
 // one in the ssh config (`Host github.com-work`, `HostName github.com`), so the origin is `git@github.com-work:owner/repo`:
 // a repository on GitHub whose address names no GitHub host. `ssh -G` prints the host such a name stands for and connects
 // to nothing. Asked by the account step of Add project (./accounts.ts), the PR inbox and every other reader of a Project's
-// repositories (./inbox.ts, remoteHosts), and by the look for a server that git could not reach (src/main/schedules/reach.ts).
+// repositories (./inbox.ts, remoteHosts), by the links to a repository's page (remotePageUrl: Run history and the workflow
+// reader, worfy-polish 498), and by the look for a server that git could not reach (src/main/schedules/reach.ts). The reader
+// is loaded by e2e specs outside vite: nothing here may bring in a module that needs vite (test/contract/reader-imports.test.ts).
 import { execFile } from 'node:child_process'
-import { parseRemote, type RemoteRepo } from './remote'
+import { parseRemote, repoPageUrl, type RemoteRepo } from './remote'
 
 /** How long ssh may take to read its config. */
 const SSH_TIMEOUT_MS = 10_000
@@ -63,4 +65,26 @@ export async function remoteOnGithub(url: string, isGithub: (host: string) => bo
   if (isGithub(named)) return { ...remote, host: named }
   const host = serverOf(await sshHost(name))
   return isGithub(host) ? { ...remote, host } : remote
+}
+
+/** A name a server can have: an IP address, or a domain whose last part has no dash. An alias as `github.com-work` or `work` is none. */
+const SERVER_NAME = /^(?:[a-z0-9_-]+\.)+(?:[a-z]+|\d+|xn--[a-z0-9-]+)$/iu
+
+/**
+ * The page of the repository of a remote URL (repoPageUrl) on the server its ssh name stands for (worfy-polish 498), a
+ * GitHub Enterprise one too. Null as well for an ssh name that ssh gives no other host for and that is no name of a server:
+ * a link to it would be dead. ssh runs for no https address and not for github.com.
+ */
+export async function remotePageUrl(url: string, sshHost: SshHost = appSshHost): Promise<string | null> {
+  const own = repoPageUrl(url)
+  const name = own === null ? null : sshNameOf(url)
+  if (own === null || name === null) return own
+  const page = new URL(own)
+  if (serverOf(page.hostname) !== 'github.com') {
+    const host = await sshHost(name)
+    if (host.toLowerCase() !== name.toLowerCase()) page.hostname = host
+    else if (!SERVER_NAME.test(page.hostname)) return null
+  }
+  page.hostname = serverOf(page.hostname)
+  return page.href
 }

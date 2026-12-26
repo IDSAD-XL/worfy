@@ -10,8 +10,9 @@
 // - Once per failure: the same reason of a feature for a Project is reported once, so a view that asks every few
 //   seconds does not start a re-check each time; the first answer after it reports the success once. It is a repeat only
 //   while the row is red: once "Check again" has taken the row out of `fail`, the next refusal counts as new.
-// - A Project over several repositories is refused repository by repository (worfy-polish 490): the row goes back to
-//   `ok` when none of its folders is refused any more. A folder the Project no longer has counts no longer.
+// - A Project over several repositories is refused repository by repository (worfy-polish 490; Send and Submit review:
+//   498): the row goes back to `ok` when none of its folders is refused any more. A folder the Project no longer has counts
+//   no longer. A refusal of the account itself (signInFailed) is of no folder: any answer ends it.
 // - The reason is gh's first line with the feature's name, through redactSecrets(), as HealthReports passes it
 //   again: a login, a variable's name, an organization's name — never a token.
 // - A folder of no Project of this Machine reports nothing.
@@ -87,7 +88,7 @@ export interface GithubHealth {
    * gh ran, for a feature that keeps a failure and shows it again: that run is reported once, whatever became of the row.
    */
   failed(root: string, reason: string, folder?: string, at?: number): void
-  /** The feature cannot work for a reason of the sign-in that is not gh's words (Send without `github.account`). */
+  /** The account itself is refused, whatever the repository (Send without `github.account` or without a gh login for it): any answer ends it. */
   signInFailed(root: string, reason: string): void
   /** gh answered as the Project's account: the row goes back to `ok` when this feature reported it and no other folder is refused. */
   answered(root: string, folder?: string): void
@@ -114,6 +115,9 @@ export interface GithubHealthOptions {
  */
 const NO_ACCOUNT = /\bnames no GitHub account\b|\bgithub\.account is not a GitHub login\b/u
 
+/** The key of a refusal of the account itself, in place of a folder's. */
+const ACCOUNT = ''
+
 /** One folder is one key, whatever path names it. */
 const folderKey = (folder: string): string => realpathOrSelf(resolve(folder))
 
@@ -131,11 +135,10 @@ export function githubHealth(options: GithubHealthOptions): GithubHealth {
    * failure again until its next run of gh, also after an answer elsewhere or a check has taken the row back.
    */
   const reportedAt = new Map<string, number>()
-  const report = (root: string, reason: string, folder: string = root, at?: number): void => {
+  const report = (root: string, reason: string, key: string, at?: number): void => {
     const project = options.project(root)
     if (project === undefined) return
     const text = `${options.feature}: ${firstLine(reason)}`
-    const key = folderKey(folder)
     if (at !== undefined) {
       const run = `${project.id}\u0000${key}`
       if (reportedAt.get(run) === at) return
@@ -170,15 +173,15 @@ export function githubHealth(options: GithubHealthOptions): GithubHealth {
     over(project, (key) => !known.has(key))
   }
   return {
-    failed: (root, reason, folder, at) => {
-      if (isSignInFailure(reason)) report(root, reason, folder, at)
+    failed: (root, reason, folder = root, at) => {
+      if (isSignInFailure(reason)) report(root, reason, folderKey(folder), at)
     },
-    signInFailed: (root, reason) => report(root, reason),
+    signInFailed: (root, reason) => report(root, reason, ACCOUNT),
     answered: (root, folder = root) => {
       const project = options.project(root)
       if (project === undefined || !refused.has(project.id)) return
       const answered = folderKey(folder)
-      over(project, (key) => key === answered)
+      over(project, (key) => key === answered || key === ACCOUNT)
       if (refused.has(project.id)) void forgetGone(project)
     },
     reason: (root) => {
@@ -211,8 +214,9 @@ export function projectOfFolder(projects: readonly { id: string; name: string; p
 /** The folders of the Project's repositories by its layout, or its root for a Project of one; null when the layout could not be read. */
 async function foldersOf({ id }: CheckProject): Promise<readonly string[] | null> {
   const { path } = projectStore().get(id)
-  const { failed, repos } = await projectLayouts().get(path)
-  if (failed) return null
+  // A `reason` without `failed` is the Full-mode fallback: it lists no repositories, and there may be some.
+  const { failed, reason, repos } = await projectLayouts().get(path)
+  if (failed || reason !== null) return null
   return repos.length > 0 ? repos.map((repo) => repo.path) : [path]
 }
 

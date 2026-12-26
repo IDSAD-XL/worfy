@@ -195,7 +195,7 @@ under them. It finds any pull request the Project's GitHub account can see, not 
   behind single sign-on, part of the results when GitHub timed out, the first 1,000 only, the search paused until a
   time by GitHub's rate limit (the search then runs again by itself at that time, also when GitHub refused only the
   details of its rows, unless another search or Clear
-  comes first; the rows shown, the selected result and an open Review mode stay while it runs and when GitHub refuses
+  comes first, or the view is closed; the rows shown, the selected result and an open Review mode stay while it runs and when GitHub refuses
   it again; a Load more it refuses keeps the pages shown, and **Load more** is inactive until the page that waits has been
   asked for again), a refused sign-in (with **Open Health check**, or the line that names the Linked machine, as in the status line). GitHub's own words of a search it cannot
   parse (422) stand under the field instead, and the field is framed red until the text changes.
@@ -379,7 +379,8 @@ Review mode read only: the diff and the threads, "Read only" in the head, no Vie
 **Draft replies** on the selected PR starts a new Session Node of the Project on Claude Code, with a person, whose first
 message is the Project's "Draft replies" template filled in with the PR (`/worfy:pr-reply owner/repo#N` by default).
 The skill reads the PR, its diff and its open threads, and writes a draft reply for each thread that waits for an
-answer into a file on this machine, in the Profile folder (`state/pr-inbox/drafts/`). It posts nothing. The row says
+answer into a file on this machine, in the Profile folder (`state/pr-inbox/drafts/`), one for a PR whatever the letter case
+of its repository's name. It posts nothing. The row says
 "A Session drafts the replies: they appear under their threads", or why the Session did not start.
 
 **A draft under its thread.** The selected PR's drafts are read when it is selected, every 5 seconds while it stays

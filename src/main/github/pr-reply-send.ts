@@ -27,14 +27,14 @@
 // - Nothing else ever: no resolve, no review request, no review, no pending review, no "read" mark, no push.
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { basename, dirname, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
 import { PR_REPLY_STATES, type PrReplyDrafts, type PrReplyItem, type PrReplyRef, type PrReplySendResult } from '../../shared/ipc/pr-inbox'
 import { redactSecrets } from '../../shared/terminal-ai/redact'
 import { accountUnset, type GithubAccount } from '../workflow/profile'
-import { NO_GITHUB_HEALTH, type GithubHealth } from './github-health'
+import { isSignInFailure, NO_GITHUB_HEALTH, type GithubHealth } from './github-health'
 import { accountAuth, type GhEnv, type GhRunner } from './prs'
 
 /** GitHub's limit of posts that create content, per minute (docs.github.com, "secondary rate limits"). */
@@ -56,6 +56,13 @@ const ITEM_FIELDS = ['kind', 'threadId', 'replyTo', 'label', 'body', 'fixPlan', 
 export function draftFilePath(profileDir: string, repo: string, pr: number): string {
   const [owner, name] = repo.split('/')
   return join(profileDir, 'state', 'pr-inbox', 'drafts', `${owner}-${name}-${pr}.json`)
+}
+
+/** The draft file `file`, or the one kept under its name in another letter case: GitHub's names have none, and pr-reply-draft goes by the same rule. */
+async function keptFile(file: string): Promise<string> {
+  const names = await readdir(dirname(file)).catch((): string[] => [])
+  const name = basename(file)
+  return join(dirname(file), names.includes(name) ? name : (names.find((each) => each.toLowerCase() === name.toLowerCase()) ?? name))
 }
 
 /** The limits of the Project's team reviewer, when it is built: pr-reply-draft checks with them too. */
@@ -194,6 +201,8 @@ export interface PrReplySenderOptions {
    * GitHub took takes it back. Nothing by default.
    */
   health?: GithubHealth
+  /** The folder of the repository `repo` of the Project (repoFolder, ./inbox.ts): Health check keeps GitHub's refusals by it. The root by default. */
+  folder?: (root: string, repo: string) => Promise<string>
 }
 
 interface SendContext {
@@ -202,6 +211,8 @@ interface SendContext {
   pr: number
   file: string
   rules: string | null
+  /** The folder of the repository, which GitHub's refusals and answers are told to Health check of. */
+  folder: string
 }
 
 export class PrReplySender {
@@ -226,7 +237,7 @@ export class PrReplySender {
     const empty: PrReplyDrafts = { repo, pr, headOid: null, items: [], problem: null }
     const folder = await this.folder(root)
     if (folder.dir === null) return { ...empty, problem: `The Project has no Profile folder, where drafts live: ${folder.reason ?? 'unknown'}` }
-    const file = draftFilePath(folder.dir, repo, pr)
+    const file = await keptFile(draftFilePath(folder.dir, repo, pr))
     try {
       const text = await this.read(file)
       return text === null ? empty : this.view(parseFile(text, file, repo, pr), repo, pr)
@@ -282,6 +293,7 @@ export class PrReplySender {
       this.health.signInFailed(root, refusal)
       throw new DraftRefusal(refusal)
     }
+    if (this.options.folder !== undefined) context.folder = await this.options.folder(root, repo)
     let token: Promise<GhEnv> | undefined
     const auth = (): Promise<GhEnv> => (token ??= accountAuth({ account: () => Promise.resolve(account), run: this.options.run })(root))
     return this.exclusive(context.file, async () => {
@@ -351,7 +363,8 @@ export class PrReplySender {
     try {
       env = await auth()
     } catch (error) {
-      this.health.failed(context.root, messageOf(error))
+      // Of the account, whatever the repository.
+      if (isSignInFailure(messageOf(error))) this.health.signInFailed(context.root, messageOf(error))
       return refuse('failed', `Not sent: ${messageOf(error)}`)
     }
 
@@ -364,7 +377,7 @@ export class PrReplySender {
         found = await this.comments(context, item, env)
       } catch (error) {
         const why = messageOf(error)
-        this.health.failed(context.root, why)
+        this.health.failed(context.root, why, context.folder)
         return refuse('failed', again ? `Not sent: ${UNCONFIRMED} before, and worfy could not look whether it is on GitHub now: ${why}` : `Not sent: worfy could not read the thread on GitHub: ${why}`)
       }
       if (item.kind === 'thread' && found.first !== item.replyTo)
@@ -402,10 +415,10 @@ export class PrReplySender {
       this.posts.push(this.now())
       answer = await this.options.run(['api', '--method', 'POST', path, '-f', `body=${body}`], context.root, env)
     } catch (error) {
-      this.health.failed(context.root, messageOf(error))
+      this.health.failed(context.root, messageOf(error), context.folder)
       return refuse('failed', `${UNCONFIRMED}: ${firstLine(messageOf(error))}. Send again: worfy first looks whether it is on GitHub already`)
     }
-    this.health.answered(context.root)
+    this.health.answered(context.root, context.folder)
     const url = urlOf(answer)
     const marked = await this.markSent(context, ref, body, url)
     return result('sent', marked, url)
@@ -488,7 +501,7 @@ export class PrReplySender {
     const folder = await this.folder(root)
     if (folder.dir === null) throw new DraftRefusal(`The Project has no Profile folder, where drafts live: ${folder.reason ?? 'unknown'}`)
     const rules = lintRulesPath(folder.dir)
-    return { root, repo, pr, file: draftFilePath(folder.dir, repo, pr), rules: existsSync(rules) ? rules : null }
+    return { root, repo, pr, file: await keptFile(draftFilePath(folder.dir, repo, pr)), rules: existsSync(rules) ? rules : null, folder: root }
   }
 
   /** The Project's Profile folder; one found is kept FOLDER_TTL_MS, none is asked again each time. */
