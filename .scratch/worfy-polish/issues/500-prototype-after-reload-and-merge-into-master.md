@@ -17,7 +17,9 @@ Source: чтение кода на `ae189bc28`, 2026-12-26
 ## Готово, когда
 
 - [ ] Test на каждый подтверждённый пункт, красный без исправления: перезагрузка окна и повторное открытие с новой версией и рабочим Esc; два viewer-а; merge в `master`.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/prototype-viewer.test.ts test/contract/local-merge-main-branch.test.ts test/contract/workflow-stages.test.ts test/contract/github-account-unread.test.ts --repeats 9` exit 0 · mac - · 37cf8c49fac9bb6f743397a39a7954a0be3a7ec2
 - [ ] Прежние test-ы тронутых модулей зелёные; страницы `docs/features/` (`results.md`, `flight-recorder.md`) говорят то же, что код.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 52 test files of the touched modules (results, flight recorder, ticket path, workflow profile and stages) exit 0 · mac - · 37cf8c49fac9bb6f743397a39a7954a0be3a7ec2
 - [ ] CI PR-а зелёный.
 
 ## Итог
