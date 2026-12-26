@@ -1,7 +1,8 @@
 # 492 — Потерянный ответ Linked machine: второй Pass в Acceptance и вопрос от Card
 
 Type: task
-Status: open
+Status: claimed 2026-12-26T14:27Z
+Branch: worfy-polish/492
 Blocked by: None — can start immediately
 Source: scan окна Linked machine, 2026-12-26, `d6e58642a`, пункт 2 (красный test) и одна мелочь по коду
 

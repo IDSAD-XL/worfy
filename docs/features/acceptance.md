@@ -208,8 +208,9 @@ Inside a group the rows go by Project, in the order of the Project list, then by
 **Sent.** A decision the owner sends on an item (Pass or Fail) is marked "Sent" on that item until the Ticket file in
 the checkout has a new `owner-check` line with the same verdict; then the mark goes. An older line with the same
 verdict does not count: a Fail sent on an item that already failed waits for a new fail line. 24 hours after it was
-sent without the line, the mark reads "Not recorded yet". A second decision on the item replaces the first. The mark
-also goes when the item no longer waits for the owner, or no item of the Ticket has its text any
+sent without the line, the mark reads "Not recorded yet". While it reads "Sent", main refuses a second decision on the
+item from any window ("The decision on item 2 of shop 07 is already sent (pass): it waits for its line in the Ticket")
+and sends nothing; later, or once the item has another number, a second decision replaces the first. The mark also goes when the item no longer waits for the owner, or no item of the Ticket has its text any
 more. A restart of worfy keeps the marks.
 
 A decision is made on the item the owner saw. Its message may wait in the Orchestrator's queue while the Ticket file

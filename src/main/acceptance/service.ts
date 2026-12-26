@@ -196,14 +196,29 @@ export class AcceptanceService {
 
   /**
    * Checks, keeping nothing, that a decision the owner made may go (worfy-acceptance ticket 03): the item is a manual item
-   * that waits for the owner, and its text is still the one the owner saw. Throws, with the reason, otherwise.
+   * that waits for the owner, its text is still the one the owner saw, and no decision on it is on its way: one whose
+   * mark reads "Sent" (a window whose answer the link lost asks again, worfy-polish ticket 492). Throws, with the reason, otherwise.
    */
   checkDecision(projectId: string, decision: SeenDecision): void {
     const item = this.followed.get(projectId)?.model?.tickets.find((each) => each.epic === decision.epic && each.num === decision.num)?.evidence?.find((each) => each.index === decision.item)
     if (item !== undefined && item.text !== decision.itemText) {
       throw new Error(`Item ${decision.item} of ${decision.epic} ${nn(decision.num)} has changed since you looked at it: reload the Acceptance view`)
     }
-    this.waitingItem(projectId, decision)
+    const waiting = this.waitingItem(projectId, decision)
+    const sent = this.sentOn(projectId, waiting.ticket, waiting.item, this.timing.now())
+    if (sent?.state === 'sent') {
+      throw new Error(`The decision on item ${decision.item} of ${decision.epic} ${nn(decision.num)} is already sent (${sent.verdict}): it waits for its line in the Ticket`)
+    }
+  }
+
+  /** The mark the item shows for the decision sent on it; null when none was. */
+  private sentOn(projectId: string, ticket: Ticket, item: EvidenceItem, now: number): AcceptanceSent | null {
+    // The latest of several: of two items with one text, each decided on, one may be left.
+    const decision = (this.sent.get(projectId) ?? []).findLast((each) => each.epic === ticket.epic && each.num === ticket.num && itemOf(ticket, each)?.item.index === item.index)
+    if (decision === undefined) return null
+    const { verdict, at } = decision
+    if (itemOf(ticket, decision)!.changed) return { verdict, at, state: 'not-recorded', changed: true }
+    return { verdict, at, state: now - Date.parse(at) >= NOT_RECORDED_AFTER_MS ? 'not-recorded' : 'sent' }
   }
 
   /** The Ticket and the item a decision is on, when it is a manual item that waits for the owner; throws, with the reason, otherwise. */
@@ -311,14 +326,6 @@ export class AcceptanceService {
       }
       projects.push({ projectId: project.id, name: project.name, model })
     }
-    const sentOf = (projectId: string, ticket: Ticket, item: EvidenceItem): AcceptanceSent | null => {
-      // The latest of several: of two items with one text, each decided on, one may be left.
-      const decision = (this.sent.get(projectId) ?? []).findLast((each) => each.epic === ticket.epic && each.num === ticket.num && itemOf(ticket, each)?.item.index === item.index)
-      if (decision === undefined) return null
-      const { verdict, at } = decision
-      if (itemOf(ticket, decision)!.changed) return { verdict, at, state: 'not-recorded', changed: true }
-      return { verdict, at, state: now - Date.parse(at) >= NOT_RECORDED_AFTER_MS ? 'not-recorded' : 'sent' }
-    }
     const line = this.stableLine
     const stableOf =
       line === null
@@ -329,7 +336,7 @@ export class AcceptanceService {
           }
     const stableCommit = line?.stableCommit() ?? null
     const next: AcceptanceState = {
-      groups: acceptanceQueue(projects, { now, sent: sentOf, ...(stableOf === undefined ? {} : { stable: stableOf }) }),
+      groups: acceptanceQueue(projects, { now, sent: (projectId, ticket, item) => this.sentOn(projectId, ticket, item, now), ...(stableOf === undefined ? {} : { stable: stableOf }) }),
       ...(stableCommit === null ? {} : { stableCommit }),
     }
     this.recheckAt(now)
