@@ -67,17 +67,25 @@ What stays visible as code or text:
 - what starts as settings do, and references: `secret: process.env.OAUTH2_SECRET`, `${DB_PASSWORD}`,
   `${{ secrets.NPM_TOKEN }}`;
 - a path whose last word names the secret again, a variable or a key of an i18n file: `form2.password`,
-  `"login.step2.password"`;
+  `"login.step2.password"`, and one that ends as such a key does (`"auth.step2.title"`);
 - the name of a file (`deploy2.pem`), and what stands under a name that says something about a secret:
-  `passwordLabel`, `POSTGRES_PASSWORD_FILE`;
+  `passwordLabel`, `passwordPattern`, `POSTGRES_PASSWORD_FILE`;
+- a type (`u8[32]`, `list[Token2]`) and a number (`12,345`) alone on a line;
 - without quotes and beside other text, a path of words usual in code: `{ token: req.body.auth2 }`.
 
 Without quotes on a line of its own, as YAML has it, such a value is read up to a space or the end of the line, its marks
 included (`password: q7W)bZ4s`), as in a line `NAME=value`; a comment may follow it. The line is code, and only the list
 above and the first marks decide, when it ends with `,` or `;`, when it is indented and the line before it ends so, when
-a bracket or a class opens its block or a bracket closes it on the next line. A call with whole numbers alone
+a bracket or a class opens its block (looked for up to 200 lines above) or a bracket closes it on the next line. A call with whole numbers alone
 (`z.string().min(8)`, `varchar(64)`) stays too. The price: `password: make(x1)` and `token: user1.state` alone on a line are hidden, and so is a
 type with a digit in the middle of a word (`privateKey: asn1js.OctetString`).
+
+An anchor and a type of YAML before the value (`&db`, `!!str`, `!!int`, `!!binary` and the like) are not taken for it;
+any other word with `!!` is the value. The numbers an agent's tool for reading a file puts before the lines change
+nothing in either form of a line. A name in upper case with `=` is read as in an `.env` file wherever it stands:
+`- "POSTGRES_PASSWORD=Tr0u.Kq9"` of docker-compose, `docker run -e DB_PASSWORD=Tr0u.Kq9`; past the start of a line its
+value still ends at the first mark. A placeholder in such a pair says nothing of the text around it, so a masked
+text is read as it was. In a line `NAME=value` what stands beside a placeholder is hidden too.
 
 **A private key.** A block with its end line is hidden whole. Without one, as in a cut paste, the header is hidden with
 the lines after it that read as a key: base64 and the fields of an encrypted key. The key goes on to the next piece of
@@ -368,7 +376,8 @@ when it is shorter than eight characters. A password is looked for so too once i
 - **Some passwords of a pair `name: value`.** One without a digit that reads as a path (`password: horse.battery`), or
   that names the secret again (`password: admin1.password`). Without quotes beside other text a password ends at its first
   `,`, `;`, `&`, `|`, `)`, `]` or `}`, so the rest of `{password: q7Wx)bZ4s}` stays visible, and one with a bracket that opens is
-  read as code. Not found either is a value on the line after its name (`password: |`), in a list (`[…]`), and after
+  read as code. The same holds for a line that ends with `;` or `,` (`password: q7W)bZ4s;`) and for a list of variables on
+  one line (`"Env":["DB_PASSWORD=ab(c1)x"]`). Not found either is a value on the line after its name (`password: |`), in a list (`[…]`), and after
   `password =` with spaces and without quotes when it reads as a path.
 - **The key `dbPass`.** Only `pass` by itself or after `_`, `-` or a full stop is read as the name of a password.
 - **A secret in a tool's input that no key names.** An object tells a secret by the key right above it. Not found on a
@@ -426,8 +435,10 @@ when it is shorter than eight characters. A password is looked for so too once i
   found as `‹SECRET_N›`: the table does not tell it from one hidden by hand, so an own word shares it.
 - **A table the disk refuses waits in memory.** When a new Session gets its id from Claude Code or Codex, or `/clear` begins
   a conversation, its table is saved under that id. If the write fails, the Session goes on: the table stays in memory,
-  a Linked machine reads it there, each placeholder keeps its value, and the next use of the table writes it. The same
-  holds for the values found in a text for a Linked machine. Only a restart of worfy before that loses them.
+  a Linked machine reads it there, and each placeholder keeps its value. The same holds for the values found in a text
+  for a Linked machine. worfy writes what waits right after anything else it saves in that file, when the table is used
+  or read again (at most one try in five seconds), and when it quits. What the disk refuses then too is lost. The
+  Session that comes next to the Node takes the table over only when it was written while the Session before it ran.
 - **A table lives as long as its history.** A Session's table goes once Claude Code or Codex no longer keeps the
   Session's transcript; a table saved within the last hour is kept whatever its history says. The table of a fork is
   saved anew and goes with the transcript of the fork, not with that of its source. The table of the last Session on a
@@ -466,7 +477,7 @@ when it is shorter than eight characters. A password is looked for so too once i
 | The errors of a Linked machine's calls | `src/main/link/caller.ts`, `src/main/link/ipc-adapter.ts`, `src/main/push/handlers.ts` |
 | The app's Masking of Sessions: the Project of a folder, its settings and word list | `src/main/agent/app-registry.ts`, `src/main/projects/project-of-folder.ts` |
 | The store of tables and word lists | `src/main/masking/store.ts` |
-| A table the disk refuses | `src/main/agent/session/masking.ts` (`saveOrHold`), `src/main/masking/store.ts` (`holdTable`) |
+| A table the disk refuses | `src/main/agent/session/masking.ts` (`saveOrHold`), `src/main/masking/store.ts` (`holdTable`, `saveHeld`), `src/main/agent/app-registry.ts` (`sharedRegistry`, at the quit) |
 | The table of a fork | `src/main/masking/store.ts` (`copyTable`), `src/main/agent/node-sessions.ts` (`fork`) |
 | The table of a Node's next Session, and which Session was the last | `src/main/agent/session/masking.ts` (`takeOver`), `src/main/masking/store.ts` (`sessionOfNode`, `noteNode`), `src/main/agent/app-registry.ts` (`pruneMaskingTables`) |
 | The Project's settings and the default | `src/shared/projects/action-templates.ts`, `src/main/projects/settings.ts` |

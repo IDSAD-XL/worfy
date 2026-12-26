@@ -1009,7 +1009,7 @@ export function historyMaskers(deps: HistoryMasking, cwd: string): (session: Mas
   return (session) => {
     try {
       const table = readToShow(TABLES, () => deps.store.table(session))
-      const store: HistoryMasking['store'] = { table: () => table, saveTable: (of, next) => deps.store.saveTable(of, next), holdTable: (of, next) => deps.store.holdTable?.(of, next) }
+      const store: HistoryMasking['store'] = { table: () => table, saveTable: (of, next) => deps.store.saveTable(of, next), holdTable: (of, next) => deps.store.holdTable?.(of, next) ?? false }
       return new HistoryMasker(store, session, cwd, detect)
     } catch (error) {
       console.warn('[masking] could not read the table of a Session; a Linked machine is shown no text of it', error)
@@ -1020,7 +1020,7 @@ export function historyMaskers(deps: HistoryMasking, cwd: string): (session: Mas
 
 /** The Masking of one Session: its table, the identifiers it keeps, and whether the model has had MODEL_LINE. */
 export class SessionMasker {
-  /** The table while it is in no file: the Session does not know its Vendor id yet, or the disk refused it (saveOrHold). */
+  /** The table while the store has none: the Session does not know its Vendor id yet, or the file cannot be read (saveOrHold). */
   private pending: PlaceholderTable | null = null
   /** The Vendor id the table was last saved under; null while `pending` waits to be. */
   private savedAs: string | null = null
@@ -1314,7 +1314,7 @@ export class SessionMasker {
     }
   }
 
-  /** The table goes under `id`, or waits in memory while the disk refuses it (saveOrHold). Throws when the one to move cannot be read. */
+  /** The table goes under `id` (saveOrHold). Throws when the one to move cannot be read. */
   private moveTo(id: string): void {
     if (this.savedAs === id) return
     const table = this.savedAs === null ? this.pending : this.tableOf(this.savedAs)
@@ -1326,7 +1326,8 @@ export class SessionMasker {
 
   /**
    * Saves `table` under `id`. When that fails the table is not lost (worfy-polish ticket 475): a placeholder it gave would
-   * stand for another value next. It waits here for the next use, and in the store for whoever reads it there.
+   * stand for another value next. The store holds it and writes it later; while the file cannot even be read it waits here
+   * for the next use, and false is answered.
    */
   private saveOrHold(id: string, table: PlaceholderTable): boolean {
     const whole = PlaceholderTable.restore(table.snapshot())
@@ -1336,11 +1337,11 @@ export class SessionMasker {
       this.save(id, whole)
       return true
     } catch (error) {
-      console.warn('[masking] could not save the table of the Session; it stays in memory until its next use', error)
-      this.pending = whole
-      this.savedAs = null
-      this.deps.store.holdTable?.({ vendor: this.vendor, id }, whole, this.line === 'given')
-      return false
+      console.warn('[masking] could not save the table of the Session; it stays in memory for now', error)
+      const held = this.deps.store.holdTable?.({ vendor: this.vendor, id }, whole, this.line === 'given') === true
+      this.pending = held ? null : whole
+      this.savedAs = held ? id : null
+      return held
     }
   }
 
@@ -1436,8 +1437,7 @@ export class SessionMasker {
   private noteNode(id: string, table: PlaceholderTable): void {
     if (this.node === undefined || !this.tookOver || this.pending !== null || this.notedAs === id || empty(table)) return
     try {
-      this.deps.store.noteNode?.(this.node, { vendor: this.vendor, id })
-      this.notedAs = id
+      if (this.deps.store.noteNode?.(this.node, { vendor: this.vendor, id }) !== false) this.notedAs = id
     } catch (error) {
       console.warn('[masking] could not note the Session on its Node', error)
     }

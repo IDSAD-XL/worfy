@@ -33,6 +33,9 @@ export const HIDDEN_PAIRS: readonly (readonly [string, string])[] = [
   ['a declaration with a type', "const password: string = '~'"],
   ['a sentence', 'The db password: ~, and the port is 5432'],
   ['inline code', 'Set `password: ~` in the file'],
+  ['a list of docker-compose in quotes', 'environment:\n  - "POSTGRES_PASSWORD=~"\n  - "POSTGRES_USER=app"'],
+  ['the settings of a container', '"Env":["PATH=/usr/bin","POSTGRES_PASSWORD=~"]'],
+  ['an option of docker', 'docker run -e DB_PASSWORD=~ postgres:16'],
 ]
 
 /** A line of settings of its own, where a value without quotes is read to its end: MARKED_PASSWORDS are hidden there too. */
@@ -45,6 +48,11 @@ export const HIDDEN_LINES: readonly (readonly [string, string])[] = [
   ['a line of a diff', ' db:\n-  password: ~\n+  password: ~'],
   ['the name in quotes', '"password": ~'],
   ['the line ends of Windows', 'db:\r\n  password: ~\r\n'],
+  ['the line ends of an old Mac', 'db:\r  password: ~\r'],
+  ['a file as the agent reads it', '     1\u2192db:\n     2\u2192  password: ~\n     3\u2192  port: 5432'],
+  ['a file read with tabs after the numbers', '9\tdb:\n10\t  password: ~\n11\t  port: 5432'],
+  ['a list of docker-compose in quotes', 'environment:\n  - "POSTGRES_PASSWORD=~"\n  - "POSTGRES_USER=app"'],
+  ['an .env file with numbers of lines', '     1\u2192DB_USER=app\n     2\u2192DB_PASSWORD=~'],
 ]
 
 /** Ordinary text and code: Masking leaves every one as it is. */
@@ -86,6 +94,18 @@ export const VISIBLE_PAIRS: readonly (readonly [string, string])[] = [
   ['a block of YAML', 'secrets:\n  db_password:\n    file: ./db1.txt\n  api_token:\n    external: true'],
   ['a placeholder in brackets', 'password: <your-password1>\ntoken: "[REDACTED]"'],
   ['a report of tests', 'pass: 12 tests\npass: suite1.test.ts\npass: 1m20s'],
+  ['a field after another with the line ends of Windows', '  id: 1,\r\n  token: make(x1)\r\n  name: x'],
+  ['the end of an object with the line ends of Windows', '  token: make(x1)\r\n}\r\n'],
+  ['the end of an object as the agent reads it', '    11\u2192  token: make(x1)\n    12\u2192}'],
+  ['a number', 'token: 12,345'],
+  ['a pattern', 'passwordPattern: ^[a-zA-Z0-9]{8,}$\npasswordFormat: a1.b2'],
+  ['types with a digit', 'privateKey: u8[32]\ntoken: list[Token2]\nsecret: Buffer|Uint8Array'],
+  ['a path of code with a common word', 'accept({ token: invite1.code })'],
+  ['a path a compiler wrote', 'privateKey: messages_1.Messages.X'],
+  ['a title of an i18n file', '{ "password": "auth.step2.title" }'],
+  ['a key of Apple', 'private_key: AuthKey_X1.p8'],
+  ['code as the agent reads it', '     8\u2192const user = {\n     9\u2192  name\n    10\u2192  token: make(x1)\n    11\u2192  id: 1\n    12\u2192}'],
+  ['code read with tabs after the numbers', '9\tclass Login:\n10\t    user: str\n11\t    token: models(Token2)x'],
   ['an empty value', 'password: null\ntoken: ""\nsecret: none'],
 ]
 

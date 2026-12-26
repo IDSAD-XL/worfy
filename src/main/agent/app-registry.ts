@@ -241,6 +241,8 @@ export function sharedRegistry(): SessionRegistry {
     app.on('will-quit', () => {
       live.stop()
       registry.closeAll()
+      // The tables the disk refused so far: the last chance to keep what their placeholders stand for.
+      appMaskingStore().saveHeld()
     })
     registry.observe(turnCostObserver())
     // The Project of each Session's folder is looked up as the Session starts (its first `settings`), through its Masking,

@@ -110,6 +110,106 @@ describe('a line `name: value` in code', () => {
   })
 })
 
+describe('a tag of YAML', () => {
+  it.each([
+    // An `!!word` that is no type of YAML is the value.
+    ['password: !!Summer2024 # staging', 'password: ‹PASSWORD_1› # staging'],
+    ['the staging password: !!Summer2024 for bob', 'the staging password: ‹PASSWORD_1› for bob'],
+    ['password: !!Summer2024 token: Kq9xWm4z', 'password: ‹PASSWORD_1› token: ‹TOKEN_1›'],
+    // An anchor or a type with no value before the next name.
+    ['password: &db token: Kq9xWm4z', 'password: &db token: ‹TOKEN_1›'],
+    ["password: &db 'API_TOKEN':Kq9xWm4z", "password: &db 'API_TOKEN':‹TOKEN_1›"],
+    ['password: &db API_TOKEN=Kq9xWm4z', 'password: &db API_TOKEN=‹TOKEN_1›'],
+    ['password: !!null\nport: 1', 'password: ‹PASSWORD_1›\nport: 1'],
+    ['password: !!int 48213355', 'password: !!int ‹PASSWORD_1›'],
+    ['password: !!binary QWxhZGRpbg==', 'password: !!binary ‹PASSWORD_1›'],
+  ])('is no value, and hides none: %j', (text, masked) => {
+    expect(mask(text)).toBe(masked)
+  })
+})
+
+/** Values the code before ticket 475 hid in each of the forms below: none of them may show again. */
+describe('what was hidden before ticket 475', () => {
+  const VALUES = ['Summer2024', 'hunter22', 'q7Wx-Lm4z', '!!Summer2024', '!Summer2024', '*Summer2024', '@Kq9xWm4z', '48213355', 'Kq9xWm4z/x+2', 'Tr0u:Kq9x', 'Kq9x=Wm4z', '$ecr3t!x9', '%Kq9xWm4z']
+  const FORMS = [
+    'password: ~',
+    'password: ~ # staging',
+    'the password: ~ for bob',
+    'password: ~ token: ~',
+    '{password: ~, port: 1}',
+    '"password": "~"',
+    "'password': '~'",
+    '{\\"password\\": \\"~\\"}',
+    'const password = "~"',
+    "const password: string = '~'",
+    'password := "~"',
+    'DB_PASSWORD=~',
+    'DB_PASSWORD="~"',
+    'export DB_PASSWORD=~ && run',
+    '-e DB_PASSWORD=~ x',
+    'password=~',
+    'db:\n  password: ~\n  port: 1',
+    'const x = {\n  password: "~",\n}',
+    '- password: ~',
+    '+  password: ~',
+  ]
+  it.each(FORMS)('stays hidden in %j', (form) => {
+    for (const value of VALUES) expect(readable(withPassword(form, value), value), value).toEqual([])
+  })
+
+  it('stays hidden under the name it is made of', () => {
+    expect(mask('DB2_PASSWORD="db2.password"')).toBe('DB2_PASSWORD="‹PASSWORD_1›"')
+  })
+})
+
+it('leaves the last field of a long type of code as it is', () => {
+  const text = `interface Options {\n${'  /** One more. */\n'.repeat(150)}  token: make(x1)\n  port: number\n}`
+  expect(mask(text)).toBe(text)
+})
+
+describe('a text masked twice', () => {
+  const WORD = 'Northwind'
+  /** `text` masked by one table over and over, as a paste is masked and then the message with it. */
+  const passes = (text: string, ownWords: string[], known: string[]): string[] => {
+    const table = new PlaceholderTable()
+    for (const value of known) table.placeholderFor('SECRET', value)
+    const once = maskText(text, { level: 'secrets', ownWords }, table).text
+    const twice = maskText(once, { level: 'secrets', ownWords }, table).text
+    return [once, twice]
+  }
+  const KNOWN = '‹SECRET_1›'
+
+  it.each([...HIDDEN_PAIRS, ...HIDDEN_LINES])('is as masked once: %s', (_name, form) => {
+    for (const value of [...DOTTED_PASSWORDS, ...MARKED_PASSWORDS]) {
+      for (const piece of [WORD, KNOWN]) {
+        for (const whole of [value, `${piece}.${value}`, `${piece})${value}`, `${value}.${piece}.${value}`, `${value}.${piece}`, `${value})${piece}`, `${piece}.settings`, `${piece}(settings)`, piece]) {
+          const [once, twice] = passes(withPassword(form, whole), [WORD], ['Kq9xWm4z'])
+          // A line \`NAME=value\` is of ticket 459: the text around a placeholder is hidden there whatever it is.
+          if (form.includes('=~') && (whole.includes('settings') || whole.startsWith(KNOWN))) continue
+          expect(twice, whole).toBe(once)
+        }
+      }
+    }
+  })
+
+  it.each(VISIBLE_PAIRS)('stays as it is but for the own words: %s', (_name, text) => {
+    for (const word of ['user', 'user1', 'form2', 'auth', 'config', 'tokens', 'step2', 'db1', 'secrets', 'Login', 'hash', 'models', 'Buffer', 'token', 'password']) {
+      const [once, twice] = passes(text, [word], [])
+      expect(twice, word).toBe(once)
+    }
+  })
+
+  it('hides a password whole under a name that is only about one, the first time as the second', () => {
+    expect(passes('passwordLabel: hunter22)x7Kq', [WORD], [])).toEqual(['passwordLabel: ‹PASSWORD_1›‹PASSWORD_2›', 'passwordLabel: ‹PASSWORD_1›‹PASSWORD_2›'])
+  })
+
+  it('hides nothing beside a placeholder that is no part of a password', () => {
+    for (const text of ['secret: ‹WORD_1›.settings', 'secret: ‹WORD_12›(settings)', 'token: ‹WORD_1›)x', 'const token: string = "‹WORD_1›.settings"']) expect(mask(text)).toBe(text)
+    // With a digit of its own it may be one.
+    expect(mask('password: ‹WORD_1›)bZ4s')).toBe('password: ‹WORD_1›‹PASSWORD_1›')
+  })
+})
+
 describe('random passwords', () => {
   /** A generator with a seed: the same values on every run. */
   const random = (seed: number) => (): number => {

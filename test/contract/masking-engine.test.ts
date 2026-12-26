@@ -837,6 +837,27 @@ describe('Masking time on long lines', () => {
     expect(cpuTime(() => mask(whole)) / parts).toBeLessThan(LINEAR_AT_MOST)
   })
 
+  // The patterns start a line after any line end of the language, so what looks at the lines above one goes by the same: a
+  // text without one \n has a million lines too.
+  it.each([
+    ['CR', '\r'],
+    ['U+2028', '\u2028'],
+    ['U+2029', '\u2029'],
+    ['CR LF', '\r\n'],
+  ])('masks lines of YAML that end with %s in linear time', (_name, end) => {
+    const text = (length: number): string => `  password: ab(c1)x${end}  port: 5432${end}`.repeat(Math.ceil(length / 32))
+    const mask = (each: string) => maskText(each, { level: 'secrets' }, new PlaceholderTable())
+    const time = (length: number, times: number): number =>
+      cpuTime(() => {
+        for (let i = 0; i < times; i++) mask(text(length))
+      })
+    time(100_000, 1)
+    // The same characters in four texts, in two and in one: a quadratic reader takes four times longer for the last.
+    const small = time(100_000, 4)
+    expect(time(200_000, 2) / small).toBeLessThan(2.5)
+    expect(time(400_000, 1) / small).toBeLessThan(2.5)
+  })
+
   // One value, one key or one name goes on over the whole megabyte: the unit follows its start once.
   it.each([
     ['a value of an .env line', 'A_TOKEN=', 'x9);'],
