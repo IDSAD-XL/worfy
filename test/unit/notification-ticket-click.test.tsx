@@ -121,20 +121,22 @@ describe('a click on a notification of a Ticket that waits for the owner (worfy-
     expect(main.calls.filter((call) => call.channel === 'projects.select')).toEqual([])
   })
 
-  it('of a Project no longer in the list: nothing opens', async () => {
+  it.each<[string, Record<string, unknown>]>([
+    ['a Ticket', { view: 'pipeline', projectRoot: '/projects/gone', epic: 'e', num: 1 }],
+    ['a PR', { view: 'pull-requests', projectId: 'gone-00000003', repo: 'example-org/app', number: 41 }],
+  ])('of %s of a Project no longer in the list: nothing opens, and a toast says why (worfy-polish ticket 485)', async (_what, note) => {
     preload({
       projects: PROJECTS,
       pipelines: {},
       models: {},
-      answers: { 'sessions.views': () => ({ views: [] }), 'notify.pending': () => ({ note: { view: 'pipeline', projectRoot: '/projects/gone', epic: 'e', num: 1 } }) },
+      answers: { 'sessions.views': () => ({ views: [] }), 'notify.pending': () => ({ note }) },
     })
-    const error = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     const { default: NotificationTarget } = await import('../../src/renderer/canvas/overlays/NotificationTarget')
     const { useNavigation } = await import('../../src/renderer/session/navigation')
     const { usePendingNote } = await import('../../src/renderer/session/notification-target')
+    const { toasts } = await import('../../src/renderer/toast/toasts')
     render(<NotificationTarget />)
-    await waitFor(() => expect(main.calls.some((call) => call.channel === 'projects.list')).toBe(true))
-    await waitFor(() => expect(error).toHaveBeenCalled())
+    await waitFor(() => expect(toasts.getState().toasts.map((toast) => [toast.kind, toast.text])).toEqual([['info', 'The Project of this notification is no longer in worfy.']]))
     expect(usePendingNote.getState().pending).toBeNull()
     expect(useNavigation.getState().view).toBe('canvas')
     expect(main.calls.filter((call) => call.channel === 'projects.select')).toEqual([])

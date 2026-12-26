@@ -831,6 +831,48 @@ describe('the notification overlay', () => {
     expect(h.opened().opened).toEqual({})
   })
 
+  describe('a note of what worfy no longer has says so in a toast (worfy-polish ticket 485)', () => {
+    const shownTexts = async () => (await import('../../src/renderer/toast/toasts')).toasts.getState().toasts.map((toast) => [toast.kind, toast.text])
+    /** The overlay with a note whose wait ends in 30 ms. */
+    async function waitedOut(note: Record<string, unknown>) {
+      answers['notify.pending'] = () => ({ note: null })
+      const h = await mountOverlay()
+      act(() => h.target.holdNote(note as never, Date.now() - h.target.NOTE_WAIT_MS + 30))
+      expect(await shownTexts()).toEqual([])
+      await vi.waitFor(() => expect(h.target.usePendingNote.getState().pending).toBeNull())
+      return h
+    }
+
+    it('a Session no Project of the window knows', async () => {
+      answers['projects.list'] = () => PROJECTS
+      const h = await waitedOut({ sessionId: 'sdk-gone', projectRoot: null })
+      expect(await shownTexts()).toEqual([['info', 'The Session of this notification was not found. It may be closed or deleted.']])
+      expect(h.opened().opened).toEqual({})
+    })
+
+    it('a Session from the registry whose Project is no longer in the list', async () => {
+      answers['projects.list'] = () => PROJECTS
+      await waitedOut({ sessionId: 'ext-gone', projectRoot: '/Users/test/gone' })
+      expect(await shownTexts()).toEqual([['info', 'The Project of this notification is no longer in worfy.']])
+    })
+
+    it('the Projects never came: the toast does not call anything gone', async () => {
+      await waitedOut({ sessionId: 'sdk-7', projectRoot: null })
+      expect(await shownTexts()).toEqual([['error', 'The notification could not be opened: the list of Projects did not load.']])
+    })
+
+    it('a Session whose view arrives while the note waits opens with no toast', async () => {
+      answers['projects.list'] = () => PROJECTS
+      answers['notify.pending'] = () => ({ note: { sessionId: 'sdk-7', projectRoot: null } })
+      const h = await mountOverlay()
+      await vi.waitFor(() => expect(handlers.has('sessions.changed')).toBe(true))
+      expect(await shownTexts()).toEqual([])
+      act(() => handlers.get('sessions.changed')?.(nodeView({ state: 'busy' })))
+      await vi.waitFor(() => expect(h.opened().view).toBe('session'))
+      expect(await shownTexts()).toEqual([])
+    })
+  })
+
   describe('a note of a Linked machine', () => {
     const OF_A = { projects: [{ id: 'beta', name: 'beta', path: '/Users/test/beta', branch: 'main' }, { id: 'gamma', name: 'gamma', path: '/Users/test/gamma', branch: 'main' }], activeId: 'beta', revision: 3 }
 
