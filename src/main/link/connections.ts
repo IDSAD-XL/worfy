@@ -37,7 +37,7 @@ export interface SeenAddress {
 export interface LinkConnectionsOptions {
   /** The pause before the first retry; 1 s by default. */
   firstDelayMs?: number
-  /** The longest pause between retries; 30 s by default. */
+  /** The longest pause between retries; MAX_RETRY_DELAY_MS by default. */
   maxDelayMs?: number
   /** Where Bonjour sees Linked machine `id` now (discovery.ts, lastSeen); none by default. */
   seenAt?: (id: string) => SeenAddress | undefined
@@ -55,6 +55,9 @@ export interface DialFailure {
    */
   otherProtocol: boolean
 }
+
+/** The longest pause between two dials to a Linked machine that does not answer. */
+export const MAX_RETRY_DELAY_MS = 30_000
 
 interface Peer {
   timer: NodeJS.Timeout | null
@@ -85,7 +88,7 @@ export class LinkConnections extends EventEmitter<{ changed: [] }> {
   ) {
     super()
     this.firstDelayMs = options.firstDelayMs ?? 1_000
-    this.maxDelayMs = options.maxDelayMs ?? 30_000
+    this.maxDelayMs = options.maxDelayMs ?? MAX_RETRY_DELAY_MS
     this.seenAt = options.seenAt ?? (() => undefined)
     this.log = options.log ?? ((message) => console.log(message))
   }

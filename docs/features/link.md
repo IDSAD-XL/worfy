@@ -28,6 +28,7 @@ move a Node in the other.
 | At least one Linked machine | Until the last one is removed |
 | "Link a machine" is open in a window of this Machine | Until the last such window closes it, or too many attempts fail |
 | This Machine is linking itself to another one | For the length of that attempt, so the other side learns a port that answers |
+| A Machine was removed here and has not answered that | Under two minutes (`REFUSE_REMOVED_MS`), the longest time between two dials of the other side. The server only refuses: nobody can link or connect, and Bonjour does not announce it |
 
 **The port.** The operating system picks a port on the first listen. worfy keeps it and asks for it again on the next
 start, so a Linked machine finds this one where it was. If that port is taken, the system picks a new one, and the new
@@ -125,8 +126,8 @@ opening and every address, close linking and pause it until the oldest of the te
 - The window says `Linking is paused until <time> after repeated failed attempts. Restart worfy to link sooner.`
 - The Machine shows one notification with the count and the addresses the attempts came from.
 - A worfy that tries to link during the pause learns that linking is paused, and not until when, if this Machine still
-  listens, as it does while it has a Linked machine or is linking to another one itself. Otherwise the port is closed,
-  and it gets "could not reach".
+  listens, as it does while it has a Linked machine, is linking to another one itself, or for up to two minutes after
+  "Remove". Otherwise the port is closed, and it gets "could not reach".
 - When the pause ends, an open window opens linking again by itself.
 
 The count is kept in memory, so a restart lifts the pause. Machines already linked are not affected.
@@ -195,7 +196,8 @@ no answer is shown in the window as a refusal, and the address and the open conn
 
 **Remove** always asks first, and the focus starts on Cancel. It forgets the Machine here at once, including its
 access level and tokens. The other side loses the link at once when connected, otherwise on its next connection, when
-it gets a refusal and forgets this Machine too. Removing the last Linked machine stops the server, so the other side
+it gets a refusal and forgets this Machine too. After the last Linked machine is removed the server stays open for under
+two minutes, only to give that refusal; quitting worfy does not wait for it. A Machine that is off or away for longer
 shows this computer as Offline until it removes it too or "Link a machine" opens here. Linking again takes a new code.
 
 "Certificate changed" clears when the remembered certificate answers again, for example when another worfy had taken
@@ -547,6 +549,7 @@ of everything it subscribed to there with a call that has a closing one, such as
   (a late last message, a link not confirmed, the window closed on the typing side), `test/contract/link-by-name.test.ts`
   (names, also with several addresses), `test/contract/link-server.test.ts` (the
   certificate, the checks before the handshake, revoke, the heartbeat, size limits),
+  `test/contract/link-remove-unaware.test.ts` (Remove of a Machine that is not connected),
   `test/contract/link-connections.test.ts` (keeping the connection, the switches, Bonjour, retry timing, quit),
   `test/contract/link-access.test.ts` (levels and refusals), `test/contract/link-reconnect.test.ts` (dials, names, the
   Windows firewall hint, "Certificate changed" and Health check), `test/contract/link-window-state.test.ts` (new

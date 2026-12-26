@@ -435,7 +435,8 @@ Images cannot be added, whatever the level of access. With Read only, a paste or
 toast. With Full access it shows "Images can't be added to a Linked machine's canvas yet: paste or drop them on this
 machine's canvas". main refuses such a call as well. The images already on that Canvas are shown, with no resize
 handles, and Delete leaves them. If the Machine is out of reach, the plate says "Image not available: the Linked machine
-is not reachable", and the image loads again by itself once the link to the Machine is back.
+is not reachable", and the image loads again by itself once the link to the Machine is back. A Machine that did not answer
+while the link held is asked again every 30 seconds.
 
 #### Windows
 

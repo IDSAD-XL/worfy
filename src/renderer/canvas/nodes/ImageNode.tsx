@@ -6,6 +6,7 @@ import { activeProject, useLinked, useProjects } from '../../projects/useProject
 import { IMAGE_MIN_SIDE } from '../image-drop'
 import { NodeResizeClamp } from '../NodeResizeClamp'
 import { useLayoutOps } from '../useLayout'
+import { useAskAgain } from './ask-again'
 import type { CanvasNodeProps } from './index'
 import { imageFailure, imageSrc, imagesOfLinkedMachine } from './image-url'
 import './ImageNode.css'
@@ -23,7 +24,8 @@ import './ImageNode.css'
 //
 // After a short drop of the link the window goes on without loading again (the epoch stays,
 // src/main/link/remote-calls.ts), so an image that failed in it loads again here, when `linked.changed`
-// tells that something of the link changed and the Machine is there (worfy-polish ticket 412).
+// tells that something of the link changed and the Machine is there (worfy-polish ticket 412). A Machine that was silent
+// while the link held gives no such news: main asks it for the image again every SILENT_RETRY_MS (ticket 485).
 // IMAGE_NODE_KIND of src/shared/ipc/canvas-images.ts; a literal, as the registry's files have it.
 export const kind = 'image'
 export const defaultWidth = 240
@@ -37,6 +39,9 @@ const IMAGE_FAILURE_TEXT: Readonly<Record<ImageStatus, string>> = {
   'too-large': 'Image too large',
   unreachable: 'Image not available: the Linked machine is not reachable',
 }
+
+/** How long after a silent Machine's failure it is asked for the image again: as long as main waits for an answer over the link. */
+const SILENT_RETRY_MS = 30_000
 
 /** Fitted whole and centred, at any size of the card: never stretched. */
 const FIT = { width: '100%', height: '100%', objectFit: 'contain', objectPosition: 'center' } as const
@@ -52,8 +57,11 @@ export default function ImageNode({ id, data, selected }: CanvasNodeProps) {
   const [failed, setFailed] = useState<{ src: string; status: ImageStatus | 'again'; revision: number | undefined } | null>(null)
   // `ok` counts too: the second load may have failed as the link broke off again.
   const lostLink = failed !== null && (failed.status === 'unreachable' || failed.status === 'ok')
-  if (lostLink && failed.revision !== linked?.revision && linked?.machines.some((each) => each.id === windowMachine() && each.online && each.sharing !== 'no')) setFailed(null)
+  const there = linked?.machines.some((each) => each.id === windowMachine() && each.online && each.sharing !== 'no') === true
+  if (lostLink && failed.revision !== linked?.revision && there) setFailed(null)
   const plate = failed !== null && failed.src === src && failed.status !== 'again' ? failed.status : null
+  // Silent, with the link held: its return is no news of the link.
+  useAskAgain(plate === 'unreachable' && there ? src : null, SILENT_RETRY_MS, (status) => setFailed((current) => (status === 'ok' || current === null ? null : { ...current, status })))
   const shown = src !== null && plate === null
   const failure = IMAGE_FAILURE_TEXT[plate ?? 'missing']
   const onError = (address: string) => {

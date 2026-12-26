@@ -4,6 +4,7 @@ import { create } from 'zustand'
 import { shownReason } from '../../../shared/ipc/channels'
 import { replacesUnseen, type Layout, type LayoutNode } from '../../../shared/layout/types'
 import { invoke, windowMachine } from '../../ipc'
+import { offerCopy } from '../../toast/offer-copy'
 import { showToast } from '../../toast/toasts'
 import { acceptLayoutState, applyLayoutOp, currentLayout } from '../useLayout'
 
@@ -148,11 +149,6 @@ function textIn(layout: Layout | undefined, nodeId: string): string | undefined 
   return typeof node.data.text === 'string' ? node.data.text : ''
 }
 
-function offerCopy(key: string, text: string): void {
-  const copy = () => void navigator.clipboard.writeText(text).catch(() => offerCopy(key, text))
-  showToast({ kind: 'action', key: `note-deleted:${key}`, text: 'A note was deleted before its last text was saved', actions: [{ label: 'Copy text', run: copy }] })
-}
-
 /**
  * main has the text of `note`, or had it. The window's copy of the Layout may still have an older text of it: a worfy
  * that started again counts its revisions anew, and useLayout.ts takes none of them until the window loads again. The
@@ -173,7 +169,7 @@ async function resend(projectId: string, nodeId: string, layout: Layout): Promis
   const now = textIn(layout, nodeId)
   if (now === undefined) {
     drop(key)
-    if (note.text !== '') offerCopy(key, note.text)
+    if (note.text !== '') offerCopy({ key: `note-deleted:${key}`, text: 'A note was deleted before its last text was saved', label: 'Copy text' }, note.text)
     return
   }
   if (now === note.text || taken(note, nodeIn(layout, nodeId))) return saved(projectId, nodeId, note)

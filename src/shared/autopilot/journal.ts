@@ -397,7 +397,9 @@
 //                                    run that went on after a restart and sent no Wave since,
 //                                    the Tickets of its cut-off Wave, which the next Run takes
 //                                    along (worfy-polish ticket 323; a build before it does not
-//                                    read them there); lastText: with `no-progress`,
+//                                    read them there), and with `main-red` the Tickets left
+//                                    claimed that were due for a continuation (worfy-polish
+//                                    ticket 484); lastText: with `no-progress`,
 //                                    `no-ready-wave`, `blocked-tickets`, `waits-owner` and `tickets-done`
 //                                    (worfy-flight-recorder ticket 21), the first 1000
 //                                    characters of the Orchestrator's last answer in the turns of

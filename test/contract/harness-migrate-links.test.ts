@@ -104,6 +104,153 @@ describe('a Harness file or folder that is a relative link', () => {
   })
 })
 
+describe('a link inside a Profile that moves', () => {
+  const profile = (...rel: string[]): string => join(sandbox.claudeHome, 'profiles', 'worfy', ...rel)
+  const moved = (...rel: string[]): string => join(sandbox.harnessHome, 'projects', 'worfy', ...rel)
+  /** Writes a link into the old Profile, its text as given. */
+  const link = (rel: string, text: string, type: 'file' | 'dir' = 'file'): void => {
+    mkdirSync(dirname(profile(rel)), { recursive: true })
+    symlinkSync(text, profile(rel), type)
+  }
+  const outside = (...rel: string[]): string => {
+    const path = join(sandbox.home, 'dotfiles', ...rel)
+    mkdirSync(dirname(path), { recursive: true })
+    writeFileSync(path, `the file ${rel.join('/')}\n`)
+    return path
+  }
+
+  it('leads to the same file after the move: inside the Profile to its new place, outside to where it led', async (context) => {
+    needsLinks(context)
+    outside('deploy.md')
+    outside('notes', 'a.md')
+    writeFileSync(profile('kept.md'), 'kept\n')
+    link('inside.md', 'rules.md')
+    link(join('lessons', 'up.md'), join('..', 'kept.md'))
+    link(join('lessons', 'whole.md'), profile('kept.md'))
+    link('here', '.', 'dir')
+    link('deploy.md', join('..', '..', '..', 'dotfiles', 'deploy.md'))
+    link('notes', join('..', '..', '..', 'dotfiles', 'notes'), 'dir')
+    link('absolute.md', join(sandbox.home, 'dotfiles', 'deploy.md'))
+    link('registry.json', join('..', '..', 'gate', 'config.json'))
+    link('other.json', join('..', 'bazaar', 'profile.json'))
+    const before = treeOf(sandbox.claudeHome)
+    expect((await applyMigration(selection(plan()), applyOptions())).outcome).toBe('done')
+    expect(existsSync(profile())).toBe(false)
+
+    expect([linkOf(moved('inside.md')), linkOf(moved('lessons', 'up.md')), linkOf(moved('here'))]).toEqual(['rules.md', join('..', 'kept.md'), '.'])
+    expect(read(moved('inside.md'))).toBe(read(moved('rules.md')))
+    expect([read(moved('lessons', 'up.md')), read(moved('lessons', 'whole.md')), read(moved('here', 'kept.md'))]).toEqual(['kept\n', 'kept\n', 'kept\n'])
+    expect([read(moved('deploy.md')), read(moved('notes', 'a.md')), read(moved('absolute.md'))]).toEqual(['the file deploy.md\n', 'the file notes/a.md\n', 'the file deploy.md\n'])
+    expect(linkOf(moved('lessons', 'whole.md'))).toBe(moved('kept.md'))
+    expect(linkOf(moved('absolute.md'))).toBe(join(sandbox.home, 'dotfiles', 'deploy.md'))
+    // The Gate registry and the other Profile moved too.
+    expect(realpathSync(moved('registry.json'))).toBe(realpathSync(join(sandbox.harnessHome, 'gate', 'config.json')))
+    expect(realpathSync(moved('other.json'))).toBe(realpathSync(join(sandbox.harnessHome, 'projects', 'bazaar', 'profile.json')))
+
+    expect(restore().status).toBe(0)
+    expect(treeOf(sandbox.claudeHome)).toEqual(before)
+  })
+
+  it('leads to a Profile that stays where it is', async (context) => {
+    needsLinks(context)
+    link('other.json', join('..', 'bazaar', 'profile.json'))
+    expect((await applyMigration(selection(plan(), (id) => (id === 'profile:bazaar' ? 'keep' : undefined)), applyOptions())).outcome).toBe('done')
+    expect(realpathSync(moved('other.json'))).toBe(realpathSync(join(sandbox.claudeHome, 'profiles', 'bazaar', 'profile.json')))
+  })
+
+  it('rules.md itself: the new Profile gets the text, also of a file the move takes away', async (context) => {
+    needsLinks(context)
+    rmSync(profile('rules.md'))
+    link('rules.md', join('..', 'README.md'))
+    link('again.md', 'rules.md')
+    const text = read(profile('rules.md'))
+    expect((await applyMigration(selection(plan()), applyOptions())).outcome).toBe('done')
+    expect(linkOf(moved('rules.md'))).toBe('not a link')
+    expect(read(moved('rules.md')).split('\n')).toHaveLength(text.split('\n').length)
+    expect(read(moved('again.md'))).toBe(read(moved('rules.md')))
+  })
+
+  it('that led nowhere before the move still leads nowhere, and does not stop it', async (context) => {
+    needsLinks(context)
+    link('gone.md', join('..', '..', '..', 'no-such-file.md'))
+    link('gone-with-the-skill.md', join('..', '..', 'skills', 'ship-ticket', 'no-such-file.md'))
+    expect((await applyMigration(selection(plan()), applyOptions())).outcome).toBe('done')
+    expect(linkOf(moved('gone.md'))).toBe(join('..', '..', '..', '..', 'no-such-file.md'))
+  })
+
+  // epic-status goes in a step of its own, the last one.
+  it.skipIf(!RELATIVE_LINKS).each(['ticket', 'epic-status'])('to a file the move takes away (%s): the move is refused before it asks, and nothing is written', async (name) => {
+    link(join('bin', 'status'), join('..', '..', '..', 'bin', name))
+    const before = treeOf(sandbox.root, everything)
+    let asked = false
+    const confirm = (): Promise<boolean> => {
+      asked = true
+      return Promise.resolve(true)
+    }
+    const result = await applyMigration(selection(plan()), applyOptions({ confirm }))
+    expect(result).toEqual({
+      outcome: 'refused',
+      reason: `${join('profiles', 'worfy', 'bin', 'status')} is a link to ${join('bin', name)}, which the move takes away: it would lead nowhere. Keep that file, or remove or change the link`,
+    })
+    expect(asked).toBe(false)
+    expect(treeOf(sandbox.root, everything)).toEqual(before)
+    // The way out the text names.
+    expect((await applyMigration(selection(plan(), (id) => (id === `file:${join('bin', name)}` ? 'keep' : undefined)), applyOptions())).outcome).toBe('done')
+    expect(realpathSync(moved('bin', 'status'))).toBe(realpathSync(join(sandbox.claudeHome, 'bin', name)))
+  })
+
+  // The person's own link in ~/.claude is no part of the Harness: it is only a step on the way to a Harness file.
+  it.skipIf(!RELATIVE_LINKS).each(['a file', 'itself a link into dotfiles'])('to a link of the person to a file the move takes away (%s): refused as well', async (kind) => {
+    if (kind !== 'a file') stow('bin', 'ticket')
+    symlinkSync(join('bin', 'ticket'), join(sandbox.claudeHome, 'my-ticket'))
+    link('status', join('..', '..', 'my-ticket'))
+    const before = treeOf(sandbox.root, everything)
+    expect(await applyMigration(selection(plan()), applyOptions())).toEqual({
+      outcome: 'refused',
+      reason: `${join('profiles', 'worfy', 'status')} is a link to ${join('bin', 'ticket')}, which the move takes away: it would lead nowhere. Keep that file, or remove or change the link`,
+    })
+    expect(treeOf(sandbox.root, everything)).toEqual(before)
+    expect((await applyMigration(selection(plan(), (id) => (id === `file:${join('bin', 'ticket')}` ? 'keep' : undefined)), applyOptions())).outcome).toBe('done')
+    expect(realpathSync(moved('status'))).toBe(realpathSync(join(sandbox.claudeHome, 'bin', 'ticket')))
+  })
+
+  it('to a link outside that leads back into a Profile: leads to the new place', async (context) => {
+    needsLinks(context)
+    writeFileSync(profile('kept.md'), 'kept\n')
+    mkdirSync(join(sandbox.home, 'dotfiles'))
+    symlinkSync(profile(), join(sandbox.home, 'dotfiles', 'current'), 'dir')
+    symlinkSync(profile('kept.md'), join(sandbox.home, 'dotfiles', 'kept.md'))
+    link('by-folder.md', join('..', '..', '..', 'dotfiles', 'current', 'kept.md'))
+    link('by-file.md', join('..', '..', '..', 'dotfiles', 'kept.md'))
+    expect((await applyMigration(selection(plan()), applyOptions())).outcome).toBe('done')
+    expect([linkOf(moved('by-folder.md')), linkOf(moved('by-file.md'))]).toEqual(['kept.md', 'kept.md'])
+    expect([read(moved('by-folder.md')), read(moved('by-file.md'))]).toEqual(['kept\n', 'kept\n'])
+  })
+
+  it('that names a moved Profile in another letter case leads to the new place', async (context) => {
+    needsLinks(context)
+    context.skip(!existsSync(join(sandbox.claudeHome, 'PROFILES')), 'the file system tells case apart: another case is another folder')
+    link('mine.md', join(sandbox.claudeHome, 'Profiles', 'worfy', 'rules.md'))
+    expect((await applyMigration(selection(plan()), applyOptions())).outcome).toBe('done')
+    expect(realpathSync(moved('mine.md'))).toBe(realpathSync(moved('rules.md')))
+  })
+
+  it('that names a file the move takes away in another letter case: the move is refused', async (context) => {
+    needsLinks(context)
+    context.skip(!existsSync(join(sandbox.claudeHome, 'PROFILES')), 'the file system tells case apart: another case is another folder')
+    link('status', join(sandbox.claudeHome, 'Bin', 'ticket'))
+    const result = await applyMigration(selection(plan()), applyOptions())
+    expect(result.outcome === 'refused' ? result.reason : result.outcome).toContain(`is a link to ${join('bin', 'ticket')}, which the move takes away`)
+  })
+
+  it('the Gate registry kept in a folder of dotfiles as a relative link leads there from its new place', async (context) => {
+    needsLinks(context)
+    stow('gate', 'config.json')
+    expect((await applyMigration(selection(plan()), applyOptions())).outcome).toBe('done')
+    expect(realpathSync(join(sandbox.harnessHome, 'gate', 'config.json'))).toBe(realpathSync(join(sandbox.home, 'dotfiles', 'gate', 'config.json')))
+  })
+})
+
 describe('~/.claude itself is a link', () => {
   /** ~/.claude becomes a link to a folder of another name; on Windows a junction. */
   function linkClaudeHome(): string {
@@ -132,6 +279,17 @@ describe('~/.claude itself is a link', () => {
     expect(restore().status).toBe(0)
     expect(lstatSync(sandbox.claudeHome).isSymbolicLink()).toBe(true)
     expect(treeOf(real)).toEqual(before)
+  })
+
+  it('a link of a Profile that names it, by the link or by the real folder, leads to the new place', async (context) => {
+    needsLinks(context)
+    const real = linkClaudeHome()
+    const old = join(real, 'profiles', 'worfy')
+    symlinkSync(join(sandbox.claudeHome, 'profiles', 'worfy', 'rules.md'), join(old, 'by-link.md'))
+    symlinkSync(join(realpathSync(real), 'profiles', 'worfy', 'rules.md'), join(old, 'by-folder.md'))
+    expect((await applyMigration(selection(plan()), applyOptions())).outcome).toBe('done')
+    const now = join(realpathSync(real), 'worfy-harness', 'projects', 'worfy')
+    expect([realpathSync(join(now, 'by-link.md')), realpathSync(join(now, 'by-folder.md'))]).toEqual([join(now, 'rules.md'), join(now, 'rules.md')])
   })
 
   it('a hook that names the real folder has its row, and goes with its file', async () => {

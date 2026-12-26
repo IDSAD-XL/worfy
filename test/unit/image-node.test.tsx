@@ -218,11 +218,72 @@ describe('an image of a Linked machine that did not load while the Machine was o
     expect(picture()).not.toBeNull()
   })
 
-  it('without news of the link it is not asked again: one failure, one question to main', async () => {
+  it('one failure, one question to main at once', async () => {
     renderNode(200, 100)
     await failLoad()
     expect(screen.getByRole('img', { name: PLATE })).toBeTruthy()
     expect(imageMain.asked).toHaveLength(1)
+  })
+
+  describe('the Machine was silent and the link held, so no news of the link comes (worfy-polish ticket 485)', () => {
+    beforeEach(() => {
+      vi.useFakeTimers()
+    })
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+    const wait = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms))
+
+    it('main is asked again every 30 seconds, the plate stays meanwhile, and the image loads once the Machine answers', async () => {
+      renderNode(200, 100)
+      await failLoad()
+      await wait(29_000)
+      expect(imageMain.asked).toHaveLength(1)
+      await wait(31_000)
+      expect(imageMain.asked).toHaveLength(3)
+      expect(screen.getByRole('img', { name: PLATE })).toBeTruthy()
+      imageMain.status = 'ok'
+      await wait(30_000)
+      expect(picture()).not.toBeNull()
+      // It shows: nothing more is asked.
+      await wait(90_000)
+      expect(imageMain.asked).toHaveLength(4)
+    })
+
+    it('the Machine answers that the image is gone: the plate says so, and nothing more is asked', async () => {
+      renderNode(200, 100)
+      await failLoad()
+      imageMain.status = 'missing'
+      await wait(30_000)
+      expect(screen.getByRole('img', { name: 'Image not available' })).toBeTruthy()
+      await wait(90_000)
+      expect(imageMain.asked).toHaveLength(2)
+    })
+
+    it('a question still open when the link brought the image back is not heard, and starts no other', async () => {
+      let say: (status: ImageStatus) => void = () => undefined
+      renderNode(200, 100)
+      await failLoad()
+      imageMain.pending.push(new Promise<ImageStatus>((resolve) => (say = resolve)))
+      await wait(30_000)
+      tell()
+      expect(picture()).not.toBeNull()
+      await act(async () => {
+        say('unreachable')
+        await Promise.resolve()
+      })
+      expect(picture()).not.toBeNull()
+      await wait(90_000)
+      expect(imageMain.asked).toHaveLength(2)
+    })
+
+    it('a Machine that is offline is not asked: its return is news of the link', async () => {
+      renderNode(200, 100)
+      tell({ online: false })
+      await failLoad()
+      await wait(90_000)
+      expect(imageMain.asked).toHaveLength(1)
+    })
   })
 
   it('a Machine that is online but stopped sharing its Projects is not asked', async () => {

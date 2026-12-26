@@ -22,7 +22,7 @@ import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { LOCK_STALE_MS, PrReviewDrafts, REFUSED_MS, reviewDraftFilePath, SUBMITTED_KEEP_MS, WRITE_INTERVAL_MS, type PrReviewDraftsOptions } from '../../src/main/github/pr-review-draft'
 import { appUrlMatcher, registerIpc, type IpcMainLike, type ModuleLoader } from '../../src/main/ipc/index'
-import { prReviewHandlers } from '../../src/main/ipc/pr-review'
+import { prReviewHandlers, tellOtherWindows } from '../../src/main/ipc/pr-review'
 import { createLinkIpc, LinkPeer } from '../../src/main/link/ipc-adapter'
 import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
 import { LISTING_WAIT_MS, prReviewDeleteComment, prReviewDiscard, prReviewDraft, prReviewDrafts, prReviewSaveComment, prReviewSetViewed, prReviewStart, TEXTS_LOCKED, UNCONFIRMED, type PrReviewDraftAnswer, type ReviewDraft } from '../../src/shared/ipc/pr-review'
@@ -37,8 +37,13 @@ const HEAD = 'a1b2c3d4e5f6'
 const PROJECT = 'demo-0000000d'
 const DAY = 24 * 60 * 60 * 1000
 
+/** The windows of the app (src/main/broadcast.ts stood in); the first one makes the calls. */
+const windows = vi.hoisted(() => [1, 2].map((id) => ({ id, got: [] as [string, unknown][], send(channel: string, payload: unknown) { this.got.push([channel, payload]) } })))
+vi.mock('../../src/main/broadcast', () => ({ toEveryWindow: (send: (client: unknown) => void) => windows.forEach(send) }))
+
 const temps: string[] = []
 afterEach(() => {
+  for (const window of windows) window.got.length = 0
   for (const dir of temps.splice(0)) removeTestTree(dir)
 })
 
@@ -63,8 +68,8 @@ async function setup(over: Partial<PrReviewDraftsOptions> = {}, world?: GhWorld)
   const drafts = new PrReviewDrafts({ profileDir: async () => ({ dir: profileDir, reason: null }), wrote: () => void writes.push(Date.now()), warn: () => undefined, ...over })
   const handlers = new Map<string, (event: IpcMainInvokeEvent, input: unknown) => unknown>()
   const ipc: IpcMainLike = { handle: (channel, listener) => void handlers.set(channel, listener) }
-  await registerIpc(ipc, { modules: { './pr-review.ts': async () => prReviewHandlers({ drafts: () => drafts, root: () => root, ...(world === undefined ? {} : { github: () => (args) => world.run(args, root) }) }) }, isTrustedSender: appUrlMatcher({ indexHtml: INDEX_HTML }) })
-  const call = async <T,>(channel: string, input: unknown) => (await handlers.get(`${IPC_CHANNEL_PREFIX}${channel}`)!({ senderFrame: { url: APP_URL } } as unknown as IpcMainInvokeEvent, input)) as IpcResult<T>
+  await registerIpc(ipc, { modules: { './pr-review.ts': async () => prReviewHandlers({ drafts: () => drafts, root: () => root, changed: tellOtherWindows, ...(world === undefined ? {} : { github: () => (args) => world.run(args, root) }) }) }, isTrustedSender: appUrlMatcher({ indexHtml: INDEX_HTML }) })
+  const call = async <T,>(channel: string, input: unknown) => (await handlers.get(`${IPC_CHANNEL_PREFIX}${channel}`)!({ sender: windows[0], senderFrame: { url: APP_URL } } as unknown as IpcMainInvokeEvent, input)) as IpcResult<T>
   const file = reviewDraftFilePath(profileDir, API, PR)
   return { profileDir, file, drafts, writes, call, onDisk: () => (existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as ReviewDraft) : null) }
 }
@@ -124,6 +129,18 @@ describe('the draft through the prReview channels', () => {
     expect(s.onDisk()).toEqual({ schema: 1, repo: API, pr: PR, startedOn: HEAD, payload: { body: '', comments: [comment(12, 'Why three tries?')] }, anchors: [{ text: 'line 12', by: 'person' }], viewed: {}, state: 'draft' })
     expect(answer.draft).toEqual(s.onDisk())
     expect(ok(await s.call('prReview.drafts', { projectId: PROJECT }))).toEqual({ drafts: [{ repo: API, pr: PR, comments: 1, startedOn: HEAD, state: 'draft' }], problem: null })
+  })
+
+  it('a comment saved or deleted is told to the other windows, not to the one that did it; a refused change to none (worfy-polish 485)', async () => {
+    const s = await setup()
+    const told = ['worfy:prReview.changed', pull]
+    ok(await s.call('prReview.saveComment', save(12, 'Why three tries?')))
+    expect(windows.map((window) => window.got)).toEqual([[], [told]])
+    const ref = { index: 0, path: 'src/upload.ts', line: 12, side: 'RIGHT', body: 'Why three tries?' }
+    ok(await s.call('prReview.deleteComment', { ...pull, ref }))
+    expect(windows.map((window) => window.got)).toEqual([[], [told, told]])
+    expect((await s.call('prReview.deleteComment', { ...pull, ref })).ok).toBe(false)
+    expect(windows.map((window) => window.got)).toEqual([[], [told, told]])
   })
 
   it('a change, Viewed and a delete land in the file; a delete of a comment that is not there is refused', async () => {

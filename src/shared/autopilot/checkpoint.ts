@@ -44,7 +44,8 @@
 //   implementers died with the restart. Its run-stopped names them (worfy-polish ticket 323); a line of a build
 //   before that ticket has none and leaves none. So does a Run that stopped while the continuation of a Ticket left
 //   claimed had not gone yet (a ticket-continued of `wave-unfinished`), waiting for the Start window or the budget say:
-//   the turn of that Ticket is over and nobody works on it (worfy-polish ticket 444). What a Run was given is what the Run before it left, when
+//   the turn of that Ticket is over and nobody works on it (worfy-polish ticket 444). A Run that stopped because main was
+//   red leaves the claimed Tickets it was to continue, which its run-stopped names too (worfy-polish ticket 484). What a Run was given is what the Run before it left, when
 //   that one was on the same Epic: resumableAfter() reads a Project's journals in order for it. A
 //   cut-off Run leaves none until it is continued or discarded.
 // - `given`: what of it no Wave of this Run could carry yet — all of it before its first Wave, on the Epic it began with —
@@ -61,8 +62,11 @@ import { runEpics } from '../flight-recorder/journal-walk.mjs'
 import { MAX_WAIT_MS } from './resume-at'
 import type { VendorId } from '../vendors/vendor'
 
-/** The stops whose run-stopped names Tickets the next Run takes along: their implementers died, or the Run was discarded. */
-const RESUMABLE_STOPS: ReadonlySet<string> = new Set(['user-force-stop', 'session-error', 'discarded'])
+/**
+ * The stops whose run-stopped names Tickets the next Run takes along: their implementers died, the Run was discarded, or
+ * main was red when they were due for a continuation (worfy-polish ticket 484).
+ */
+const RESUMABLE_STOPS: ReadonlySet<string> = new Set(['user-force-stop', 'session-error', 'discarded', 'main-red'])
 
 /** The stops whose run-stopped names the Tickets the Run stopped on: none of its given ones is in work then. */
 const STOPPED_ON: ReadonlySet<string> = new Set(['blocked-tickets', 'waits-owner'])

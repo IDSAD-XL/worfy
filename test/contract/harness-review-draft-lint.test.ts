@@ -445,6 +445,19 @@ describe('review-draft-lint', () => {
       expect(lint(['--reply', file(replies([conversation('', { state: 'discarded' })]))], outside).status).toBe(0)
     })
 
+    // The reason of the parser quotes the text around the place, and stderr stays in the transcript.
+    it('names the place where a draft or lint.json stops being JSON, never its text', { timeout: ms(30_000) }, () => {
+      const broken = file('{\n  "items": [\n    Private words of a reply\n  ]\n}')
+      const draft = lint(['--reply', broken], outside)
+      expect(draft.status, draft.stdout + draft.stderr).toBe(2)
+      // The path is not compared: the script masks a user name in it.
+      expect(draft.stderr).toMatch(/^review-draft-lint: the draft of replies .* is not JSON at line 3, column 5\n$/)
+      const rules = file('{"forbidden": ["Private words"', 'lint.json')
+      const run = lint(['--reply', file(replies([])), '--rules', rules], outside)
+      expect(run.status, run.stdout + run.stderr).toBe(2)
+      expect(run.stderr).toMatch(/^review-draft-lint: lint\.json .* is not JSON at line 1, column 31\n$/)
+    })
+
     it.each<[string, unknown]>([
       ['not JSON', '{ "schema": 1,'],
       ['a list', []],
@@ -658,9 +671,9 @@ describe('review-draft-lint', () => {
       })
 
       it('gives exit 2 for a prs.jsonl that does not read as JSON lines', { timeout: ms(30_000) }, () => {
-        const run = lint(['--skill', skill(FULL, RESEARCH), '--prs', file('{"repo": "acme/shop"\n', 'prs.jsonl')], outside)
+        const run = lint(['--skill', skill(FULL, RESEARCH), '--prs', file('\n{"body": Private words}\n', 'prs.jsonl')], outside)
         expect(run.status, run.stdout + run.stderr).toBe(2)
-        expect(run.stderr).toContain('prs.jsonl')
+        expect(run.stderr).toMatch(/^review-draft-lint: prs\.jsonl .*prs\.jsonl:2 is not JSON at column 10\n$/)
       })
     })
   })

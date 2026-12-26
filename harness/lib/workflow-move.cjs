@@ -33,7 +33,7 @@
 //     files of each path to the other side, commits them there, removes them on this side with `git rm` and
 //     commits that. Each commit's message names where the files went or came from. A failure undoes what was
 //     done (undoMove) and throws, with `undoProblems` on the error when the undo itself left something
-//     behind. `failAt` (tests only): copy | to-commit | from-commit — fail as that step starts; `killAt` —
+//     behind. A file git could not delete on this side is a failure too: git rm says nothing of it. `failAt` (tests only): copy | to-commit | from-commit — fail as that step starts; `killAt` —
 //     end the process there, as a kill would. `alive` is called before each step and every 200 copied files
 //     (profile-set touches its lock with it).
 //   undoMove(state) → problems
@@ -553,7 +553,7 @@ function messages(plan) {
 /** Runs the plan; a failure undoes what was done and throws. */
 function runMove(plan, { failAt = "", killAt = "", alive = () => {} } = {}) {
     const files = plan.moves.flatMap((m) => m.files)
-    const state = { plan, files, made: false, initialized: false, copied: [], toHead: null, fromHead: null, toCommitted: false, removed: false, fromCommitted: false }
+    const state = { plan, files, made: false, initialized: false, copied: [], staged: false, toHead: null, fromHead: null, toCommitted: false, removed: false, fromCommitted: false }
     const step = (name, fn) => {
         // A kill (tests only): the process ends here, the marker and what was done so far left as they are.
         if (killAt === name) process.exit(137)
@@ -597,6 +597,7 @@ function runMove(plan, { failAt = "", killAt = "", alive = () => {} } = {}) {
             // tracked where it came from is, and is added by its own name.
             const notSystem = SYSTEM_FILES.map((name) => `:(exclude,icase,glob)**/${name}`)
             must(git(plan.target, ["add", "-f", "--", ...targetRels, ...notSystem]), "git add of the moved files")
+            state.staged = true
             const system = state.copied.filter(isSystemFile)
             if (system.length > 0)
                 must(gitIn(plan.target, ["--literal-pathspecs", "add", "-f", "--pathspec-from-file=-", "--pathspec-file-nul"], system.join("\0")), "git add of the moved files")
@@ -606,6 +607,9 @@ function runMove(plan, { failAt = "", killAt = "", alive = () => {} } = {}) {
         step("from-commit", () => {
             must(git(plan.source, ["rm", "-r", "-q", "--", ...rels]), "git rm of the moved files")
             state.removed = true
+            // git rm takes the files it can and exits 0: one it could not delete would stay behind, untracked.
+            const stayed = files.filter((f) => atPlaceOf(plan.source, f) === f)
+            if (stayed.length > 0) throw new Error(`git could not delete the moved files in ${plan.source} (${shown(stayed)}): the folder may not be written, or another program holds them`)
             must(git(plan.source, [...commitArgs(plan.source), "commit", "-q", "--no-verify", "-m", text.from]), `git commit in ${plan.source}`)
             state.fromCommitted = true
         })
@@ -664,7 +668,8 @@ function undoMove(state) {
             must(git(plan.target, state.toHead ? ["reset", "-q", "--soft", state.toHead] : ["update-ref", "-d", "HEAD"]), "git reset --soft"),
         )
     }
-    if (targetOk && state.copied.length > 0 && fs.existsSync(path.join(plan.target, ".git"))) {
+    // Nothing staged: git took no copy (its index is locked, or may not be written) and need not give one back.
+    if (targetOk && state.staged && state.copied.length > 0 && fs.existsSync(path.join(plan.target, ".git"))) {
         targetOk = tryStep("unstaging the copies in " + plan.target, () =>
             must(gitIn(plan.target, ["rm", "-q", "--cached", "--ignore-unmatch", "--pathspec-from-file=-", "--pathspec-file-nul"], state.copied.join("\0")), "git rm --cached"),
         )
@@ -908,6 +913,8 @@ function recoverMove(profileDir, profile, { alive = () => {} } = {}) {
         made: plan.createFolder === "make",
         initialized: Boolean(plan.createFolder),
         copied: copies,
+        // The move may have been killed with the copies in the index.
+        staged: true,
         toHead: marker.toHead,
         fromHead: marker.fromHead,
         toCommitted: to.at === "committed",

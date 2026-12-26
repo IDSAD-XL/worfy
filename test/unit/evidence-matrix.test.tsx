@@ -8,7 +8,7 @@
 // toast, and a new commit of the main branch leaves an open screenshot and a clip alone (worfy-polish ticket 415).
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { ReactFlowProvider } from '@xyflow/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { handlerFailure } from '../../src/shared/ipc/channels'
 import { evidenceItems } from '../../src/shared/workflow/evidence'
 import type { EvidenceItem, Ticket, WorkflowModel } from '../../src/shared/workflow/types'
@@ -463,6 +463,86 @@ describe('opening a file outside worfy says what a person must know (worfy-polis
     await Promise.resolve()
     expect(calls('images.differsOnDisk')).toEqual([])
     expect(toastTexts()).toEqual([])
+  })
+})
+
+describe('a file that comes to the Project folder while the matrix is open (worfy-polish ticket 485)', () => {
+  const matrix = (commit: string | null = null) => <EvidenceMatrix projectId={PROJECT} epic="demo" items={items()} repoUrl={REPO} baseDir={FOLDER} commit={commit} />
+  const failed = () => screen.queryByTestId('evidence-preview-reason')?.textContent
+  /** The thumbnail does not load, and main has said why. */
+  const failThumb = async () => {
+    fireEvent.error(within(screen.getByTestId('evidence-thumb')).getByRole('img'))
+    await act(async () => vi.advanceTimersByTimeAsync(0))
+  }
+  const wait = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms))
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    cleanup()
+    vi.useRealTimers()
+  })
+
+  it.each([
+    ['missing', 'File not found'],
+    ['too-large', 'File over 8 MB'],
+  ])('%s: the reason stands until main serves the file, then the picture shows by itself', async (status, reason) => {
+    ipc.status = status
+    render(matrix())
+    await failThumb()
+    expect(failed()).toBe(reason)
+    await wait(20_000)
+    expect(failed()).toBe(reason)
+    ipc.status = 'ok'
+    await wait(5000)
+    expect(failed()).toBeUndefined()
+    expect(screen.getByTestId('evidence-thumb')).toBeTruthy()
+    // Nothing is asked of a picture that shows.
+    const asked = calls('images.status').length
+    await wait(20_000)
+    expect(calls('images.status')).toHaveLength(asked)
+  })
+
+  it('a file that is there and does not draw may be half written: it is drawn once more, and not again and again', async () => {
+    ipc.status = 'ok'
+    render(matrix())
+    await failThumb()
+    expect(failed()).toBe('File cannot be shown')
+    await wait(5000)
+    expect(failed()).toBeUndefined()
+    await failThumb()
+    expect(failed()).toBe('File cannot be shown')
+    const asked = calls('images.status').length
+    await wait(20_000)
+    expect(failed()).toBe('File cannot be shown')
+    expect(calls('images.status')).toHaveLength(asked)
+  })
+
+  it('a file of a commit does not come to it: main is asked once', async () => {
+    render(matrix(SHA))
+    await failThumb()
+    await wait(20_000)
+    expect(calls('images.status')).toHaveLength(1)
+  })
+
+  it('the matrix closed asks no more', async () => {
+    const { unmount } = render(matrix())
+    await failThumb()
+    unmount()
+    await wait(20_000)
+    expect(calls('images.status')).toHaveLength(1)
+  })
+
+  it('the contact sheet opened again takes its old reason away', async () => {
+    const clip = evidenceItems(DONE.replace('screenshot pass · `../evidence/06-chip-light.png`', 'video pass · `../evidence/06-chip.webm`'))
+    render(<EvidenceMatrix projectId={PROJECT} epic="demo" items={clip} repoUrl={REPO} baseDir={FOLDER} />)
+    fireEvent.click(screen.getByTestId('evidence-sheet'))
+    fireEvent.error(document.querySelector('.w-image-overlay img')!)
+    await wait(0)
+    expect(screen.getByTestId('evidence-overlay-reason').textContent).toBe('File not found')
+    fireEvent.click(screen.getByTestId('evidence-sheet'))
+    expect(screen.queryByTestId('evidence-overlay-reason')).toBeNull()
   })
 })
 

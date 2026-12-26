@@ -113,7 +113,8 @@ becomes ready before the restart and before the end of the 3 hours, the wait beg
 get their continue after its restart too, though their Waves have ended. A restart after the end of the wait is an ordinary one.
 
 After the restart at a Wave boundary the Orchestrator of each Project told gets "worfy updated to <version>; continue
-<epic>.", with the text `wave-brief <epic>` of the Harness printed in the Project, and the `notice` line "worfy: updated
+<epic>.", with the text `wave-brief <epic>` of the Harness printed in the Project (its gh asks as the GitHub account of the Project's
+Profile; when that account cannot be read or gh has no login for it, as gh's own account), and the `notice` line "worfy: updated
 to <version> at 14:05 (Wave boundary), sent "continue <epic>"" in its Session view. It gets this even when it was idle
 before the restart. One that "Restart now" cut off in a turn gets it behind the message about that turn, and not at all when that turn
 does not go on (see [Sessions](sessions.md)). When the install failed, the message says "worfy was not updated to <version>;
@@ -160,7 +161,9 @@ What held the continue holds that of a later Update too. A message that stood in
 wait, an Interrupt from before it, and the word of an earlier Update do not hold it. When worfy goes down while the user holds
 the continue, the next start gives their message back and sends no continue, also when they then take the message out; the chat
 says that the Epic does not go on by itself. In a paused Project the chat says so at the lift; but when the
-user went on there and a later Update then lets the Wave go, that continue goes at the lift, or waits by the rules above while the user holds it too.
+user went on there and a later Update then lets the Wave go, that continue goes at the lift, or waits by the rules above while the user holds it too. When one more
+Update is ready before the lift and that Wave waits for its restart, the chat says nothing at the lift: the restart into that Update brings the continue. After the 3 hours of that wait nothing brings
+it, and the chat says at the lift that the Epic does not go on by itself.
 
 What worfy sends there by itself does not take the place of the continue: the message about the turn cut off, the queue behind it, the
 "continue" of Auto-continue, and the request to save `docs/product` or the edits of the Epic overview.

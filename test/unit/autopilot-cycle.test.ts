@@ -387,7 +387,7 @@ describe('the wait before a Wave is over (worfy-polish ticket 444)', () => {
 
   it('a continuation goes while its Ticket is still in work, with no other Ticket ready', () => {
     const next = run([{ type: 'wait-over', tickets: stuck, resume: [1] }], continuing())
-    expect(next.effects).toEqual([{ kind: 'send-wave' }])
+    expect(next.effects).toEqual([{ kind: 'send-wave', continued: [1] }])
     expect(run([{ type: 'wave-sent', tickets: [1] }], next.state).effects).toEqual([{ kind: 'wave-started', wave: 2, tickets: [1], continuation: { attempt: 1, of: 2, cause: 'wave-unfinished' } }])
   })
 
@@ -398,6 +398,17 @@ describe('the wait before a Wave is over (worfy-polish ticket 444)', () => {
     const over = run([{ type: 'wait-over', tickets: ALL_DONE, resume: [1] }], continuing())
     expect(over.effects).toEqual([{ kind: 'stopped', reason: 'no-ready-wave' }])
     expect(over.state).not.toHaveProperty('asked')
+  })
+
+  it('one of the Tickets to continue closed meanwhile: the continuation names the others, with their own attempt (worfy-polish ticket 484)', () => {
+    // 01 is on its second continuation, 02 on its first.
+    const both = run([ok([t(1, 'work'), t(2, 'work'), t(3, 'open', [1, 2])]), { type: 'settle-timeout' }], { ...inWave1(), maxContinuations: 2, continued: { 1: 1 } }).state
+    expect(both.asked).toMatchObject({ continuation: { attempt: 2 } })
+    const next = run([{ type: 'wait-over', tickets: [t(1, 'done'), t(2, 'work'), t(3, 'open', [1, 2])], resume: [1, 2] }], both)
+    expect(next.effects).toEqual([{ kind: 'send-wave', continued: [2] }])
+    expect(next.state.asked).toEqual({ kind: 'continue', continuation: { attempt: 1, of: 2, cause: 'wave-unfinished' } })
+    // Waiting once more, 01 claimed again by then: it is named again.
+    expect(run([{ type: 'wait-over', tickets: [t(1, 'work'), t(2, 'work')], resume: [1, 2] }], next.state)).toMatchObject({ effects: [{ kind: 'send-wave', continued: [1, 2] }], state: { asked: { continuation: { attempt: 2 } } } })
   })
 
   it('a Ticket given back by Checked, include keeps the Wave', () => {

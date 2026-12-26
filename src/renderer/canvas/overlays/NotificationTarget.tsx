@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import { sameProjectRoot } from '../../../shared/paths'
 import { openAcceptance } from '../../acceptance/open'
 import { useAcceptanceKnown } from '../../acceptance/useAcceptance'
-import { invoke, subscribe, windowMachine } from '../../ipc'
+import { invoke, readableReason, subscribe, windowMachine } from '../../ipc'
 import { activeProject, addressFor, navigation, openProject, useProjects } from '../../projects/useProjects'
 import { openPipelineOf } from '../../pipeline/open'
 import { openPrInboxOf } from '../../pr-inbox/open'
@@ -21,6 +21,7 @@ import {
   usePendingNote,
   type PendingNote,
 } from '../../session/notification-target'
+import { showToast } from '../../toast/toasts'
 import { useOrchestratorViews } from '../nodes/orchestrator-view'
 
 // Opens the Session a click on a macOS notification is about (ticket 21, src/main/notify.ts);
@@ -42,7 +43,19 @@ import { useOrchestratorViews } from '../nodes/orchestrator-view'
 // note it carried across the load; on the note's Machine the Session is looked for in every Project
 // of it, and its Project becomes the one the window shows. A note of this Machine in a window on a
 // Linked machine brings the window back to this Machine the same way.
+//
+// A note that opens nothing says so in a toast (worfy-polish ticket 485): its Session was not found within the note's
+// wait (closed, deleted), its Project is no longer in the list, or the list never came.
 export const order = 1000
+
+/** The one toast of a note that opened nothing: the next such note replaces it. */
+const NOTE_TOAST = 'notification-target'
+const PROJECT_GONE = 'The Project of this notification is no longer in worfy.'
+const SESSION_NOT_FOUND = 'The Session of this notification was not found. It may be closed or deleted.'
+
+const sayGone = (text: string): void => void showToast({ kind: 'info', key: NOTE_TOAST, text })
+const sayNotOpened = (reason: string): void => void showToast({ kind: 'error', key: NOTE_TOAST, text: `The notification could not be opened: ${reason}` })
+const NO_PROJECTS = 'the list of Projects did not load.'
 
 export default function NotificationTarget() {
   const projects = useProjects()
@@ -87,18 +100,29 @@ export default function NotificationTarget() {
       })
       return
     }
+    /** Lets the note go once its wait is over and calls `then`; the answer ends the wait. */
+    const afterWait = (then: () => void): (() => void) => {
+      const timer = setTimeout(() => {
+        dropNote(pending)
+        then()
+      }, Math.max(0, pending.until - Date.now()))
+      return () => clearTimeout(timer)
+    }
     // A PR of the PR inbox (worfy-pr-inbox ticket 07): the Pull requests view of its Project on that PR, once this
     // window knows its Projects.
     if ('view' in note && note.view === 'pull-requests') {
       if (projects !== undefined) {
         dropNote(pending)
+        if (!projects.projects.some((each) => each.id === note.projectId)) {
+          sayGone(PROJECT_GONE)
+          return
+        }
         void openPrInboxOf(note.projectId, projects.activeId ?? undefined, { repo: note.repo, number: note.number, ...(note.search === true ? { search: true as const } : {}) }).then((problem) => {
-          if (problem !== undefined) console.error('a notification could not open the Pull requests view of its Project:', problem)
+          if (problem !== undefined) sayNotOpened(readableReason(problem))
         })
         return
       }
-      const timer = setTimeout(() => dropNote(pending), Math.max(0, pending.until - Date.now()))
-      return () => clearTimeout(timer)
+      return afterWait(() => sayNotOpened(NO_PROJECTS))
     }
     // A Ticket that waits for the owner (worfy-pipeline ticket 06): the Acceptance view on it when the queue holds it
     // (worfy-acceptance ticket 06), else the Pipeline board of its Project, once this window knows its Projects and
@@ -110,18 +134,17 @@ export default function NotificationTarget() {
         if (projects === undefined) return
         dropNote(pending)
         const target = pipelineProjectOf(note, projects.projects)
-        if (target === undefined) console.warn(`a notification of ${note.epic} ${note.num}: ${note.projectRoot ?? note.projectId} is no longer in the list of Projects`)
+        if (target === undefined) sayGone(PROJECT_GONE)
         else if (!queueKnown || !openAcceptance({ projectId: target.id, epic: note.epic, num: note.num }))
           void openPipelineOf(target.id, projects.activeId ?? undefined).then((problem) => {
-            if (problem !== undefined) console.error('a notification could not open the Pipeline of its Project:', problem)
+            if (problem !== undefined) sayNotOpened(readableReason(problem))
           })
       }
       if (projects !== undefined && acceptanceKnown) {
         open(true)
         return
       }
-      const timer = setTimeout(() => (projects === undefined ? dropNote(pending) : open(false)), Math.max(0, pending.until - Date.now()))
-      return () => clearTimeout(timer)
+      return afterWait(() => (projects === undefined ? sayNotOpened(NO_PROJECTS) : open(false)))
     }
     // A Session from the registry is looked for in the Project of its root, whichever is active.
     const root = note.projectRoot
@@ -145,8 +168,10 @@ export default function NotificationTarget() {
     // The Session Nodes of the Projects may not have asked for their views yet; the Session may be
     // in any Project of the window's Machine.
     for (const each of projects?.projects ?? []) ensureProject(each.id)
-    const timer = setTimeout(() => dropNote(pending), Math.max(0, pending.until - Date.now()))
-    return () => clearTimeout(timer)
+    return afterWait(() => {
+      if (projects === undefined) sayNotOpened(NO_PROJECTS)
+      else sayGone(root !== null && !projects.projects.some((each) => sameProjectRoot(each.path, root)) ? PROJECT_GONE : SESSION_NOT_FOUND)
+    })
   }, [pending, projects, project, sessionViews, orchestratorViews, acceptanceKnown])
   return null
 }

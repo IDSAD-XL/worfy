@@ -17,7 +17,7 @@
 //   `crash` directive, not a signal.
 // - The clock: one clock of the test (FaultClock) is the Limits' clock and timer, the PR tracker's
 //   clock, the clock of the run's PR reads and of its background-task limits. Nothing on it moves
-//   unless the test moves it. The settle limit (`settleMs`) and the journal's times stay real.
+//   unless the test moves it. The settle limit (`settleMs`, without `settleOnClock`) and the journal's times stay real.
 // - GitHub: the run reads PRs through its own PrTracker over the gh stand-in (gh-world.ts), so every
 //   gh call lands in the stand-in's log for I2. `prs: false` gives the run no PR reads at all.
 // - The Vendor: `claude` (default) or `codex` — the Project's Orchestrator then runs on the fake
@@ -105,7 +105,8 @@ export const EPIC_B = 'demo-b'
 export const LIMITS_RESET_MS = 1791184200 * 1000
 /**
  * A jump of the test's clock longer than two hours is a sleep of the computer, for the Sessions' watch for a quiet turn
- * (worfy-polish ticket 420) and for the run's wait for its background tasks (worfy-polish ticket 425).
+ * (worfy-polish ticket 420) and for the run's waits for its background tasks (worfy-polish ticket 425) and for the
+ * Tickets still in work after the turn (worfy-polish ticket 484).
  */
 const SLEEP_WATCH = { lookMs: 20, sleepMs: 2 * 60 * 60_000 }
 
@@ -154,6 +155,8 @@ export interface FaultRunOptions {
   codexScripts?: readonly string[]
   /** How long a run settles before wave-unfinished, real time (default 60 s). */
   settleMs?: number
+  /** That limit runs on the test's clock, so that a test can put the computer to sleep during it. */
+  settleOnClock?: boolean
   /** The background-task limits on the test's clock (AutopilotDeps.backgroundStallMs, tasksGraceMs). */
   backgroundStallMs?: number
   tasksGraceMs?: number
@@ -704,6 +707,7 @@ export function faultRun(options: FaultRunOptions = {}) {
     keepAwake: () => ({ start: () => undefined, stop: () => undefined }),
     onChange: (state) => states.push(state),
     settleMs: options.settleMs ?? 60_000,
+    ...(options.settleOnClock === true ? { settleClock: clock } : {}),
     mainRed: (root) => readMainRed(gateDir, root),
     ticketTool: () => 'ticket',
     projectMode: () => Promise.resolve(options.silent === true ? 'silent' : 'full'),

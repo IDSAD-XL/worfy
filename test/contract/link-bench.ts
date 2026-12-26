@@ -25,7 +25,7 @@ export interface BenchMachine {
 }
 
 /** What one bench machine says of itself, or does, unlike the others. */
-export type MachineOverrides = Partial<Pick<LinkServiceOptions, 'buildVersion' | 'platform' | 'pairingStepTimeoutMs' | 'addressesOf'>>
+export type MachineOverrides = Partial<Pick<LinkServiceOptions, 'buildVersion' | 'platform' | 'pairingStepTimeoutMs' | 'addressesOf' | 'refuseRemovedMs'>>
 
 const CONSOLE_METHODS = ['log', 'info', 'warn', 'error', 'debug'] as const
 

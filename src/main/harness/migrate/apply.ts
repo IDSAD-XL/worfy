@@ -21,7 +21,7 @@
 import { execFileSync } from 'node:child_process'
 import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, dirname, join, parse, resolve, sep } from 'node:path'
+import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { HarnessState } from '../../../shared/ipc/harness'
 import type { MigrationChoice, MigrationResult, MigrationSelection, MigrationStep, ProfileFields } from '../../../shared/ipc/harness-migration'
@@ -313,7 +313,15 @@ interface Actions {
 interface StateCopy {
   from: string
   to: string
+  /** Of a link: what the new one says, and what it leads to, which Windows keeps in the link itself. */
+  link?: { text: string; type: 'file' | 'dir' }
   profile?: { name: string; fields: ProfileFields }
+}
+
+/** The name of a Profile's file the move writes anew, a link among them as a file with what it leads to; null for any other copy. */
+function rewrittenFile({ to, profile }: StateCopy): 'profile.json' | 'rules.md' | null {
+  const name = profile === undefined ? '' : to.split(sep).slice(2).join(sep)
+  return name === 'profile.json' || name === 'rules.md' ? name : null
 }
 
 /** What the backup step fixes for the steps after it, so a file appearing meanwhile changes nothing. */
@@ -368,6 +376,8 @@ async function run(selection: MigrationSelection, options: ApplyOptions): Promis
     refuseLinks(claudeHome, options.claudeJson, actions)
     touched = touchedPaths(actions)
     for (const rel of touched) under(claudeHome, rel)
+    // Before the user is asked: a link that would lead nowhere refuses the move (movedLink).
+    stateCopies([claudeHome, options.claudeHome], harnessHome, actions)
   } catch (error) {
     if (error instanceof Refusal) return { outcome: 'refused', reason: error.message }
     throw error
@@ -428,7 +438,7 @@ async function run(selection: MigrationSelection, options: ApplyOptions): Promis
   let fixed: Fixed = { copies: [], stateFiles: [] }
   try {
     await step('backup', () => {
-      fixed = backup(backupDir, manifest, actions)
+      fixed = backup(backupDir, manifest, actions, [claudeHome, options.claudeHome])
     })
     await step('settings', () => {
       // The bridge goes into the Harness home before the status line names it (worfy-harness-standalone
@@ -552,37 +562,92 @@ function touchedPaths(actions: Actions): string[] {
   return [...new Set(out)]
 }
 
+/**
+ * What a link to the living `target` leads through: `target`, the path after each further link on the way (a folder's
+ * too), and the end as the disk spells it, which another letter case or an 8.3 short name hides until then.
+ */
+function wayTo(target: string): string[] {
+  const way = [target]
+  for (let at = target; ; way.push(at)) {
+    const { root } = parse(at)
+    const steps = at.slice(root.length).split(sep)
+    const link = steps.map((_, n) => join(root, ...steps.slice(0, n + 1))).find((path) => lstatSync(path).isSymbolicLink())
+    if (link === undefined) return [...way, realpathOnDisk(target)]
+    at = resolve(dirname(link), readlinkSync(link), relative(link, at))
+  }
+}
+
+/**
+ * The link at `path` as the move writes it at `newPath`: it leads where it led, or to the new place of what the move
+ * takes along, also when it gets there through another link. The text stays when it says that from there too; a
+ * relative one stays relative. Refused when it leads to, or through, a file the move takes away. `claudeHomes`: the
+ * real folder, then the form's spelling, which an absolute link may use.
+ */
+function movedLink(path: string, newPath: string, claudeHomes: readonly [string, ...string[]], harnessHome: string, actions: Actions): { text: string; type: 'file' | 'dir' } {
+  const text = readlinkSync(path)
+  const target = resolve(dirname(path), text)
+  const alive = existsSync(path)
+  const type = alive && statSync(path).isDirectory() ? 'dir' : 'file'
+  const homes = [...claudeHomes, realpathOnDisk(claudeHomes[0])]
+  /** The rest of `full` under `rel` of the Claude home, '' for `rel` itself; null when it is elsewhere. */
+  const within = (rel: string, full: string): string | null =>
+    homes.map((home) => (resolve(home, rel) === full ? '' : inside(join(home, rel), full))).find((rest) => rest !== null) ?? null
+  const removed = [...actions.removeFiles, ...(actions.removeMarker ? [LEGACY_MARKER] : [])]
+  let newTarget = target
+  for (const at of alive ? wayTo(target) : [target]) {
+    if (alive && removed.some((rel) => within(rel, at) !== null)) {
+      const name = (full: string): string => homes.map((home) => inside(home, full)).find((rel) => rel !== null) ?? full
+      throw new Refusal(`${name(path)} is a link to ${name(at)}, which the move takes away: it would lead nowhere. Keep that file, or remove or change the link`)
+    }
+    const taken = [...actions.states, ...actions.profiles].flatMap(({ from, to }) => {
+      const rest = within(from, at)
+      return rest === null ? [] : [join(harnessHome, to, rest)]
+    })[0]
+    if (taken === undefined) continue
+    // What lies further on this way is the business of the moved file itself.
+    newTarget = taken
+    break
+  }
+  if (resolve(dirname(newPath), text) === newTarget) return { text, type }
+  return { text: isAbsolute(text) ? newTarget : relative(dirname(newPath), newTarget), type }
+}
+
 /** The files the state step writes under the Harness home, and the state files it takes them from. */
-function stateCopies(claudeHome: string, harnessHome: string, actions: Actions): Fixed {
+function stateCopies(claudeHomes: readonly [string, ...string[]], harnessHome: string, actions: Actions): Fixed {
+  const [claudeHome] = claudeHomes
   const copies: StateCopy[] = []
+  const add = (copy: StateCopy): void => {
+    const link = rewrittenFile(copy) === null && lstatSync(copy.from).isSymbolicLink() ? { link: movedLink(copy.from, join(harnessHome, copy.to), claudeHomes, harnessHome, actions) } : {}
+    copies.push({ ...copy, ...link })
+  }
   const stateFiles: string[] = []
   for (const state of actions.states) {
     const source = join(claudeHome, state.from)
     if (!lstatSync(source).isDirectory()) {
-      copies.push({ from: source, to: state.to })
+      add({ from: source, to: state.to })
       stateFiles.push(state.from)
       continue
     }
     for (const rel of filesOf(source)) {
       stateFiles.push(join(state.from, rel))
       if (state.merge && existsSync(join(harnessHome, state.to, rel))) continue
-      copies.push({ from: join(source, rel), to: join(state.to, rel) })
+      add({ from: join(source, rel), to: join(state.to, rel) })
     }
   }
   for (const profile of actions.profiles) {
     const source = join(claudeHome, profile.from)
     for (const rel of filesOf(source)) {
       stateFiles.push(join(profile.from, rel))
-      copies.push({ from: join(source, rel), to: join(profile.to, rel), profile: { name: profile.name, fields: profile.fields } })
+      add({ from: join(source, rel), to: join(profile.to, rel), profile: { name: profile.name, fields: profile.fields } })
     }
   }
   return { copies, stateFiles }
 }
 
-function backup(backupDir: string, manifest: Manifest, actions: Actions): Fixed {
+function backup(backupDir: string, manifest: Manifest, actions: Actions, claudeHomes: readonly [string, ...string[]]): Fixed {
   const { claudeHome, harnessHome } = manifest
   mkdirSync(backupDir)
-  const fixed = stateCopies(claudeHome, harnessHome, actions)
+  const fixed = stateCopies(claudeHomes, harnessHome, actions)
   for (const rel of manifest.claude) {
     const source = join(claudeHome, rel)
     if (!present(source)) continue
@@ -706,12 +771,14 @@ function moveState(backupDir: string, manifest: Manifest, copies: StateCopy[], h
     const target = under(harnessHome, copy.to)
     if (existsSync(target)) throw new Error(`${target} appeared during the move`)
     mkdirSync(dirname(target), { recursive: true })
-    const top = copy.profile === undefined ? null : copy.to.split(sep).slice(2).join(sep)
-    if (copy.profile !== undefined && top === 'profile.json') {
+    const rewritten = rewrittenFile(copy)
+    if (copy.profile !== undefined && rewritten === 'profile.json') {
       const before = JSON.parse(readFileSync(copy.from, 'utf8')) as Json
       writeFileSync(target, jsonText(profileToSchema2(before, copy.profile.fields, homes)))
-    } else if (copy.profile !== undefined && top === 'rules.md') {
+    } else if (rewritten === 'rules.md') {
       writeFileSync(target, rewriteHarnessPaths(readFileSync(copy.from, 'utf8'), homes))
+    } else if (copy.link !== undefined) {
+      symlinkSync(copy.link.text, target, copy.link.type)
     } else {
       cpSync(copy.from, target, { verbatimSymlinks: true })
     }

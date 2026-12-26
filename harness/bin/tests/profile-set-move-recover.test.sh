@@ -6,8 +6,9 @@
 # the caller's config (GIT_CONFIG_GLOBAL kept, so a rollback writes the bytes the caller's git expects), and a
 # move killed at each step: the marker it leaves (the Product Session folder docs/product, at another path in the
 # Workflow folder, among its files), `--read` printing interrupted, the next move rolling it back
-# (or closing it when the profile was written), a refusal naming the marker once a side moved on since, and system
-# files (.DS_Store, Thumbs.db) left on either side, which stop nothing.
+# (or closing it when the profile was written), a refusal naming the marker once a side moved on since, system
+# files (.DS_Store, Thumbs.db) left on either side, which stop nothing, and a side that takes no change (a locked
+# index, a folder without the right to write), where a refused move leaves no copy.
 # Run: bash harness/bin/tests/profile-set-move-recover.test.sh; exit code 0 — everything passed.
 #
 # Everything runs in a temporary HOME and HARNESS_HOME; gh is always a node stand-in ($PROFILE_SET_GH) that
@@ -535,6 +536,54 @@ run "$SET" -C "$R" --expect "$(fp)" --move silent >/dev/null 2>"$T/err"
 check "a marker of another shape: refused with what to do" grep -q "cannot be read (it is not the marker of a move).*then delete the marker" "$T/err"
 rm -f "$MARKER"
 check "no move left under way" absent "$MARKER"
+
+# --- a side that takes no change: nothing of the move stays there --------------------------------------------------
+mkdir -p "$T/held/docs"
+g -C "$T/held" init -q
+printf 'mine\n' >"$T/held/docs/own.txt"
+g -C "$T/held" add -A
+g -C "$T/held" commit -q -m init
+repo_head="$(git -C "$R" rev-parse HEAD)"
+held_head="$(git -C "$T/held" rev-parse HEAD)"
+# refused_whole <name>: the last move (its exit code in $code) was refused, and both sides are as they were.
+refused_whole() {
+    check "$1: refused" [ "$code" -eq 1 ]
+    check "$1: said to be rolled back, with no exception" grep -q "the move was rolled back [^,]" "$T/err"
+    check "$1: no copy stays, tracked or not" clean "$R" "$T/held"
+    check "$1: both sides at the commit they were at" [ "$(git -C "$R" rev-parse HEAD) $(git -C "$T/held" rev-parse HEAD)" = "$repo_head $held_head" ]
+    check "$1: the files are in the repository" present "$R/docs/adr/0001-a.md" "$R/HANDOFF.md"
+    check "$1: no marker is left" absent "$MARKER"
+}
+# A lock another git left: the copies are written, and git takes none of them, nor takes one back.
+: >"$T/held/.git/index.lock"
+run "$SET" -C "$R" --expect "$(fp)" --move silent --folder "$T/held" >"$T/out" 2>"$T/err"
+code=$?
+rm -f "$T/held/.git/index.lock"
+refused_whole "a locked index in the Workflow folder"
+# Folders that may not be written. Windows and root write there all the same: nothing to test then.
+no_write() { chmod a-w "$1" && ! { : >"$1/probe"; } 2>/dev/null; }
+if no_write "$T/held/.git"; then
+    run "$SET" -C "$R" --expect "$(fp)" --move silent --folder "$T/held" >"$T/out" 2>"$T/err"
+    code=$?
+    chmod u+w "$T/held/.git"
+    refused_whole "a Workflow folder git may not write in"
+    no_write "$T/held"
+    run "$SET" -C "$R" --expect "$(fp)" --move silent --folder "$T/held" >"$T/out" 2>"$T/err"
+    code=$?
+    chmod u+w "$T/held"
+    refused_whole "a Workflow folder that takes no file"
+    # git rm takes the files it can and is content: this one would stay, untracked, beside the moved ones.
+    no_write "$R/docs/adr"
+    run "$SET" -C "$R" --expect "$(fp)" --move silent --folder "$T/held" >"$T/out" 2>"$T/err"
+    code=$?
+    chmod u+w "$R/docs/adr"
+    refused_whole "a folder of the repository that gives no file away"
+    check "a folder of the repository that gives no file away: the reason names a file" grep -q "docs/adr/0001-a.md" "$T/err"
+else
+    chmod u+w "$T/held/.git"
+    rm -f "$T/held/.git/probe"
+    echo "skip folders that may not be written: this system or user writes there"
+fi
 
 # --- a file the receiving side's .gitignore ignores -------------------------------------------------------------
 mkdir -p "$T/own"

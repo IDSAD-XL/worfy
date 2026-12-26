@@ -209,6 +209,26 @@ describe.each(['claude', 'codex'] as const)('a message between two processes of 
     expect(queue(session)).toEqual({ items: [], paused: false })
   })
 
+  it('Stop while the process starts tells of the interrupted turn as an Interrupt does, once (worfy-polish ticket 484)', async () => {
+    const { received, start, up } = vendorOf(vendor, [scripts.turn, scripts.turn], 1)
+    const { session, events } = start()
+    const told = () => events.filter((event) => event.type === 'result')
+    // No turn runs: there is nothing to tell of.
+    await session.stopWork()
+    expect(told()).toEqual([])
+    session.send('review the change')
+    await Promise.all([session.stopWork(), session.stopWork()])
+    await session.stopWork()
+    expect(await session.interrupt()).toBe(false)
+    expect(told()).toEqual([expect.objectContaining({ subtype: 'interrupted', interrupted: true, beforeAgent: true, error: 'The turn was interrupted before the agent started.' })])
+    expect(queue(session)).toEqual({ items: ['review the change'], paused: true })
+    up()
+    await idle(session)
+    await settle()
+    expect(told()).toHaveLength(1)
+    expect(received().flat()).toEqual([])
+  })
+
   it.each(['interrupt', 'stopWork', 'halt'] as const)('a second message in the same start, taken back by %s: the queue keeps the order they were sent in', async (press) => {
     const { received, start, up } = vendorOf(vendor, [scripts.turn], 1)
     const { session } = start()

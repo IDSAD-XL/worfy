@@ -60,6 +60,13 @@ The rules:
 A click raises the window and restores it if minimized. On macOS worfy lives on without windows, and then a click opens a new
 one. The note waits for its window's page for up to 30 seconds, and after that a reload opens nothing.
 
+A click that finds nothing to open says so in a toast. "The Session of this notification was not found. It may be closed or
+deleted." comes when the window has not found the Session within 10 seconds: until then it may still be loading. "The Project of
+this notification is no longer in worfy." comes for a Ticket's and a pull request's note at once, and for a Session of a terminal
+or Claude Desktop after those 10 seconds. When the list of Projects did not load, or the Project refused to open, the toast
+starts with "The notification could not be opened:" and gives the reason. A pull request the inbox no longer has is told by
+the Pull requests view itself.
+
 ### Toasts
 
 Toasts stand at the right edge of a window, above everything else in it, the Settings window included. While the window

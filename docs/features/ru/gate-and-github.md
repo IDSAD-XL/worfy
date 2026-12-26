@@ -1,6 +1,6 @@
 # Gate и GitHub
 
-> Перевод [английской версии](../gate-and-github.md), commit `same-pr`.
+> Перевод [английской версии](../gate-and-github.md), commit `d6e58642`.
 
 Шесть Feature. **Gate** — проверка, готовы ли изменения в worktree. **Gate full** — полная форма этой проверки и случаи,
 когда она нужна. **Failure records** — то, что red run Gate оставляет о каждом упавшем test-е или шаге, и команда, которая это

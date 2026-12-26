@@ -93,10 +93,12 @@ Three more forms of a pair are read (`…` is the value):
 - **A block of YAML**: `password: |` or `>` (`|-`, `>2` and the like, a comment after it too), and the value on the next
   line, indented more than the name. The name starts its line. The value is hidden as it would be after `password: `, when
   it is one word alone on its line. A text (`At least 8 characters`), a reference and another setting
-  (`secrets: |` over `NODE_ENV=production1`) stay, and so does what stands on further lines of the block.
+  (`secrets: |` over `NODE_ENV=production1`) stay, and so does what stands on further lines of the block. A word of letters
+  with a `*` at its end is a password there as on one line; `string*` and `required*` stay. A quote behind the value stays
+  in the text.
 - **A name in bold or as inline code in Markdown**: `**password**: …` and `` `password`: … ``. The value is hidden when it
-  is one word with a digit, without quotes, that ends its line; a full stop or a bracket at its end stays in the text. An
-  amount, a share, a date and a time (`` `max_token`: 4096 ``, `**token**: 45.2k`), a link, a path, the name of a file and
+  is one word with a digit, without quotes, that ends its line; a full stop, a bracket, a quote or a `*` at its end stays
+  in the text, so the `**` that closes ``**`password`: …**`` does. An amount, a share, a date and a time (`` `max_token`: 4096 ``, `**token**: 45.2k`), a link, a path, the name of a file and
   what stands under `**pass**` stay. So do the usual names of a type, a hash or an encoding with a digit (`uint256`,
   `sha256`, `base64`, `OAuth2`): a closed list, so any other word with a digit is hidden (`jwt2`), and a password that is
   such a name is not.
@@ -368,8 +370,8 @@ secret (`;Pwd=hunter`). In a table saved by an earlier version each rest is hidd
 that overlap in a text are hidden as one.
 A value in the input of a tool, or in another object an agent wrote, is read with the key it stands under: the
 `password` of an MCP call `{"user": "app", "password": "…"}` is hidden, with one placeholder whatever marks it has, in a
-nested object or a list too, and a number under such a key. Under any other key a whole number of seven digits or more is
-hidden when the same digits in a text would be: a card number, or a phone the Session's table knows. A line, a size and a
+nested object or a list too, and a number under such a key. Under any other key, and in a list that is the whole input, a
+whole number of seven digits or more is hidden when the same digits in a text would be: a card number, or a phone the Session's table knows. A line, a size and a
 time stay numbers. A reference such as `$DB_PASSWORD` or `<your key>` stays, as
 in a text.
 

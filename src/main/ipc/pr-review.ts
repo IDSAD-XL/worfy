@@ -56,6 +56,8 @@ export interface PrReviewDraftsAccess {
   inbox?: () => Pick<PrInbox, 'refresh'>
   /** Whether the PR is in the Project's PR inbox; absent — it is not. */
   inInbox?: (projectId: string, repo: string, number: number) => boolean
+  /** Tells every window but `by`, whose person did it, that a comment of the draft was saved or deleted; absent — none. */
+  changed?: (pull: { projectId: string; repo: string; number: number }, by: unknown) => void
 }
 
 /** The handlers over the drafts; tests pass their own. */
@@ -65,8 +67,17 @@ export function prReviewHandlers(access: PrReviewDraftsAccess = sharedAccess): H
       const root = access.root(projectId)
       return settledOf(access, { projectId, root, repo, number }, await access.drafts().draft(root, repo, number))
     }),
-    defineHandler(prReviewSaveComment, ({ projectId, repo, number, head, ref, comment, anchor }) => access.drafts().saveComment(access.root(projectId), repo, number, { head, ref, comment, anchor })),
-    defineHandler(prReviewDeleteComment, ({ projectId, repo, number, ref }) => access.drafts().deleteComment(access.root(projectId), repo, number, ref)),
+    // The other windows read the draft again: a popover open there on a comment changed or deleted here closes.
+    defineHandler(prReviewSaveComment, async ({ projectId, repo, number, head, ref, comment, anchor }, { event }) => {
+      const answer = await access.drafts().saveComment(access.root(projectId), repo, number, { head, ref, comment, anchor })
+      access.changed?.({ projectId, repo, number }, event.sender)
+      return answer
+    }),
+    defineHandler(prReviewDeleteComment, async ({ projectId, repo, number, ref }, { event }) => {
+      const answer = await access.drafts().deleteComment(access.root(projectId), repo, number, ref)
+      access.changed?.({ projectId, repo, number }, event.sender)
+      return answer
+    }),
     defineHandler(prReviewSetViewed, ({ projectId, repo, number, head, path, blob }) => access.drafts().setViewed(access.root(projectId), repo, number, head, path, blob)),
     defineHandler(prReviewDiscard, ({ projectId, repo, number }) => access.drafts().discard(access.root(projectId), repo, number)),
     defineHandler(prReviewDrafts, ({ projectId }) => access.drafts().list(access.root(projectId))),
@@ -193,6 +204,12 @@ export function projectGithub(root: string): GhCall {
   return sharedGithub(root)
 }
 
-const sharedAccess: PrReviewDraftsAccess = { drafts: sharedPrReviewDrafts, root: (projectId) => projectStore().get(projectId).path, github: (projectId) => projectGithub(projectStore().get(projectId).path), agent: sharedPrReviewAgent, submitter: sharedPrReviewSubmitter, inbox: sharedPrInbox, inInbox: (projectId, repo, number) => inboxRow(projectId, repo, number) !== null }
+/** `prReview.changed` to every window but `by`: that one has the draft in the answer to its own call. */
+export const tellOtherWindows: NonNullable<PrReviewDraftsAccess['changed']> = (pull, by) =>
+  toEveryWindow((client) => {
+    if (client !== by) emit(client, prReviewChanged, pull)
+  })
+
+const sharedAccess: PrReviewDraftsAccess = { changed: tellOtherWindows, drafts: sharedPrReviewDrafts, root: (projectId) => projectStore().get(projectId).path, github: (projectId) => projectGithub(projectStore().get(projectId).path), agent: sharedPrReviewAgent, submitter: sharedPrReviewSubmitter, inbox: sharedPrInbox, inInbox: (projectId, repo, number) => inboxRow(projectId, repo, number) !== null }
 
 export default prReviewHandlers() satisfies HandlerModule

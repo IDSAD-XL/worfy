@@ -254,8 +254,11 @@ export type CycleEvent =
   | { type: 'include'; ticket: number }
 
 export type CycleEffect =
-  /** Send "Run wave" to the Orchestrator; answer with `wave-sent` or `send-failed`. */
-  | { kind: 'send-wave' }
+  /**
+   * Send "Run wave" to the Orchestrator; answer with `wave-sent` or `send-failed`. `continued`: after `wait-over`, those
+   * of the Tickets to continue that this Wave still takes along, when it is a continuation.
+   */
+  | { kind: 'send-wave'; continued?: number[] }
   /** `continuation`: the Wave continues stuck Tickets (after `continue-tickets`). */
   | { kind: 'wave-started'; wave: number; tickets: number[]; continuation?: Continuation }
   /**
@@ -512,9 +515,14 @@ export function step(state: CycleState, event: CycleEvent): CycleStep {
     case 'wait-over': {
       if (state.phase !== 'sending') return stay(state)
       const next = nextWave(state, event.tickets, event.resume)
+      if (state.asked?.kind !== 'continue') return next.length === 0 ? nothingReady(state, event.tickets) : { state, effects: [{ kind: 'send-wave' }] }
+      const { continuation } = state.asked
+      const left = event.resume.filter((num) => next.includes(num))
       // None of the Tickets to continue is left to send: what goes now is a Wave as any other, and no stop names them.
-      const asked = state.asked?.kind === 'continue' && !event.resume.some((num) => next.includes(num)) ? unask(state) : state
-      return next.length === 0 ? nothingReady(asked, event.tickets) : { state: asked, effects: [{ kind: 'send-wave' }] }
+      if (left.length === 0) return next.length === 0 ? nothingReady(unask(state), event.tickets) : { state: unask(state), effects: [{ kind: 'send-wave' }] }
+      // The others are continued, each with its own attempt: one closed meanwhile is not named (worfy-polish ticket 484).
+      const attempt = Math.max(...left.map((num) => state.continued?.[num] ?? 1))
+      return { state: { ...state, asked: { kind: 'continue', continuation: { ...continuation, attempt } } }, effects: [{ kind: 'send-wave', continued: left }] }
     }
     case 'wave-sent': {
       if (state.phase !== 'sending') return stay(state)

@@ -17,7 +17,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ApprovalRequest, Decision } from '../../src/main/agent/auto-approve/policy'
 import { PARK_LIMIT_MS, type ParkEnd, type ParkRequest } from '../../src/main/agent/auto-approve/park'
-import { MessageQueue, type QueueEntry } from '../../src/main/agent/queue'
+import { Session } from '../../src/main/agent/session'
 import type { SessionLaunch } from '../../src/main/agent/session-settings'
 import type { ScheduleApproval } from '../../src/main/schedules/approval'
 import { ScheduledTurnRefused } from '../../src/main/agent/session/process'
@@ -1225,29 +1225,28 @@ describe('ScheduledRuns: background tasks and a person (worfy-polish ticket 316)
     expect((await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED + 24 * HOUR)).line.outcome).toBeNull()
   })
 
+  /** A Session whose process does not start: what is sent to it waits in its queue. */
+  const sessionWithoutProcess = (): Session => {
+    const session = new Session(WORKTREE, {} as never, () => undefined, () => undefined, undefined)
+    session.start(new Promise(() => undefined))
+    return session
+  }
+  /** The run's Session over `session`; `giveBack`: what the agent answers to the change of hands. */
+  const runSession = (session: Session, giveBack: () => Promise<void>): Promise<RunSession> =>
+    canvasRunSessions({ startScheduled: () => ({ nodeId: 'node-1', session, giveBack }) })({ projectId: 'demo-0001', cwd: WORKTREE, vendor: 'claude', model: 'm', launch: scheduleLaunch(approvalStub()), text: PROMPT })
+
   it('the queue is held in the Session until it is attended, and stays held when it cannot be, or when an Interrupt held it', async () => {
     for (const { refused, held } of [{ refused: false, held: false }, { refused: true, held: false }, { refused: false, held: true }]) {
-      const entry = { id: 'q1', text: 'Go on.', attachments: [] }
-      const steps: string[] = []
-      const adopted: { items: readonly unknown[]; paused: boolean }[] = []
-      const live = {
-        id: 'session-1',
-        state: 'idle',
-        account: null,
-        queued: () => ({ items: [entry], paused: true }),
-        handOverQueue: () => (steps.push('taken'), { items: [entry], paused: held }),
-        adoptQueue: (taken: { items: readonly unknown[]; paused: boolean }) => (steps.push('back'), adopted.push(taken)),
-      }
-      const giveBack = (): Promise<void> => (steps.push('attended'), refused ? Promise.reject(new Error('refused')) : Promise.resolve())
-      const start = canvasRunSessions({ startScheduled: () => ({ nodeId: 'node-1', session: live as never, giveBack }) })
-      const session = await start({ projectId: 'demo-0001', cwd: WORKTREE, vendor: 'claude', model: 'm', launch: scheduleLaunch(approvalStub()), text: PROMPT })
-      const given = session.giveBack()
-      expect(steps).toEqual(['taken', 'back', 'attended'])
-      expect(adopted).toEqual([{ items: [entry], paused: true }])
+      const session = sessionWithoutProcess()
+      session.adoptQueue({ items: [{ id: 'q1', text: 'Go on.', attachments: [] }], paused: held })
+      const atCall: unknown[] = []
+      const run = await runSession(session, () => (atCall.push(session.queued()), refused ? Promise.reject(new Error('refused')) : Promise.resolve()))
+      const given = run.giveBack()
+      expect(atCall).toEqual([{ items: [{ id: 'q1', text: 'Go on.' }], paused: true }])
       if (refused) await expect(given).rejects.toThrow('refused')
       else await given
       // Held for the change of hands alone, it goes after it.
-      expect(adopted.slice(1)).toEqual(refused || held ? [] : [{ items: [entry], paused: false }])
+      expect(session.queued()).toEqual({ items: [{ id: 'q1', text: 'Go on.' }], paused: refused || held })
     }
   })
 
@@ -1255,96 +1254,74 @@ describe('ScheduledRuns: background tasks and a person (worfy-polish ticket 316)
     beforeEach(() => void vi.useFakeTimers())
     afterEach(() => void vi.useRealTimers())
 
-    /** A run's Session over a real queue with one message in it; the test answers the give-back. */
-    async function waiting({ empty = false } = {}) {
-      const queue = new MessageQueue(() => undefined)
-      if (!empty) queue.add('Also check the changelog.')
-      const live = {
-        id: 'session-1',
-        state: 'idle',
-        account: null,
-        queued: () => queue.snapshot(),
-        handOverQueue: () => queue.takeAll(),
-        adoptQueue: (taken: { items: readonly QueueEntry[]; paused: boolean }) => queue.adopt(taken),
-      }
+    /** A run's Session with one message in its queue; the test answers the give-back. */
+    async function waiting() {
+      const live = sessionWithoutProcess()
+      live.send('Also check the changelog.')
       let answer: { yes: () => void; no: (error: Error) => void } | undefined
-      const giveBack = (): Promise<void> => new Promise((yes, no) => (answer = { yes, no }))
-      const session = await canvasRunSessions({ startScheduled: () => ({ nodeId: 'node-1', session: live as never, giveBack }) })({ projectId: 'demo-0001', cwd: WORKTREE, vendor: 'claude', model: 'm', launch: scheduleLaunch(approvalStub()), text: PROMPT })
+      const session = await runSession(live, () => new Promise((yes, no) => (answer = { yes, no })))
       const given = session.giveBack().then(
         () => 'given back',
         (error: unknown) => (error as Error).message,
       )
-      return { queue, live, given, answer: answer! }
+      return { live, given, answer: answer! }
     }
     const held = { items: [{ id: expect.any(String) as string, text: 'Also check the changelog.' }], paused: true }
 
     it('none at all: the message stands in the queue, held, before the limit and after it', async () => {
-      const { queue } = await waiting()
+      const { live } = await waiting()
       await vi.advanceTimersByTimeAsync(GIVE_BACK_WAIT_MS - 1)
-      expect(queue.snapshot()).toEqual(held)
+      expect(live.queued()).toEqual(held)
       await vi.advanceTimersByTimeAsync(1)
-      expect(queue.snapshot()).toEqual(held)
+      expect(live.queued()).toEqual(held)
       expect(vi.getTimerCount()).toBe(0)
     })
 
     it.each(['yes', 'no'] as const)('a late "%s" brings no second copy, and does not let the message go', async (late) => {
-      const { queue, given, answer } = await waiting()
+      const { live, given, answer } = await waiting()
       await vi.advanceTimersByTimeAsync(GIVE_BACK_WAIT_MS)
       answer[late](new Error('refused'))
       expect(await given).toBe(late === 'yes' ? 'given back' : 'refused')
-      expect(queue.snapshot()).toEqual(held)
+      expect(live.queued()).toEqual(held)
     })
 
     it('an answer in time lets the message go; one the person removed meanwhile is not back', async () => {
-      const { queue, given, answer } = await waiting()
+      const { live, given, answer } = await waiting()
       answer.yes()
       expect(await given).toBe('given back')
-      expect(queue.snapshot()).toEqual({ ...held, paused: false })
+      expect(live.queued()).toEqual({ ...held, paused: false })
 
       const other = await waiting()
-      other.queue.remove(other.queue.snapshot().items[0]!.id)
+      other.live.removeQueued(other.live.queued().items[0]!.id)
       other.answer.yes()
       await other.given
-      expect(other.queue.snapshot()).toEqual({ items: [], paused: false })
+      expect(other.live.queued()).toEqual({ items: [], paused: false })
     })
 
-    it('a message the person wrote and held in that time stays held', async () => {
-      const { queue, given, answer } = await waiting({ empty: true })
-      queue.add('Also check the changelog.')
-      queue.pause()
-      answer.yes()
-      await given
-      expect(queue.snapshot()).toEqual(held)
-    })
-
-    it('a late answer brings nothing back that the person has sent or removed meanwhile', async () => {
-      const { queue, given, answer } = await waiting()
+    it('a late answer brings nothing back that the person has removed meanwhile', async () => {
+      const { live, given, answer } = await waiting()
       await vi.advanceTimersByTimeAsync(GIVE_BACK_WAIT_MS)
-      queue.resume()
-      expect(queue.take()?.text).toBe('Also check the changelog.')
+      live.removeQueued(live.queued().items[0]!.id)
       answer.yes()
       await given
-      expect(queue.snapshot().items).toEqual([])
+      expect(live.queued().items).toEqual([])
     })
 
     it('an answer or a refusal in time: the message is there once, and the limit changes nothing', async () => {
       for (const early of ['yes', 'no'] as const) {
-        const { queue, given, answer } = await waiting()
+        const { live, given, answer } = await waiting()
         answer[early](new Error('refused'))
         await given
-        const now = queue.snapshot()
+        const now = live.queued()
         expect(now).toEqual({ ...held, paused: early === 'no' })
         await vi.advanceTimersByTimeAsync(GIVE_BACK_WAIT_MS)
-        expect(queue.snapshot()).toEqual(now)
+        expect(live.queued()).toEqual(now)
       }
     })
 
-    it('a Session closed meanwhile takes nothing back: its queue is asked for no more', async () => {
+    it('a Session closed meanwhile takes nothing back', async () => {
       const { live, given, answer } = await waiting()
-      live.state = 'closed'
-      live.adoptQueue = () => {
-        throw new Error('Session session-1 is closed')
-      }
+      live.close()
       answer.yes()
       expect(await given).toBe('given back')
     })

@@ -337,6 +337,11 @@ describe('a Run that stopped while a continuation waited to go (worfy-polish tic
     expect(read(asked('wave-unfinished'), stopped('blocked-tickets'))?.resumable).toEqual([])
   })
 
+  it('a red main stopped the Run before it asked the continuation: leaves the Ticket its run-stopped names; a line of a build before ticket 484 names none', () => {
+    expect(read(stopped('main-red'))).toMatchObject({ noWaveSince: false, resumable: ['01'] })
+    expect(read(line('demo', { kind: 'run-stopped', reason: 'main-red' }))?.resumable).toEqual([])
+  })
+
   it('no more once the continuation has gone, and never for a Wave that came back the same: its Tickets are open', () => {
     expect(read(asked('wave-unfinished'), line('demo', { kind: 'wave-started', wave: 2, tickets: ['01'] }), stopped('user-stop'))?.resumable).toEqual([])
     expect(read(asked('no-progress'), stopped('user-stop'))?.resumable).toEqual([])

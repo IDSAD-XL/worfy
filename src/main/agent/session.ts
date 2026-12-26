@@ -310,6 +310,8 @@ export class Session {
   private stopUnderWay: Promise<void> | null = null
   /** Set by hold() while worfy quits: nothing more goes into the process; the queue stays as it is. */
   private holding = false
+  /** Set while the agent answers the change of hands (startHandOver()): nothing goes into the process. `held`: something else holds the queue too. */
+  private handing: { held: boolean } | null = null
   /** The queue entries, held, that stood there when the last message went past them: takeBackWaiting() puts it behind them. */
   private sentAfter: ReadonlySet<string> = new Set()
   /** Told when the running turn ends: the Session leaves `busy` and `needs_permission`. */
@@ -603,8 +605,12 @@ export class Session {
       return 'queued'
     }
     if (this.occupied) {
-      // Written behind one that goes past the held messages, it goes after that one.
-      this.queue.add(text, attachments, masking, marks, this.queue.paused && this.queue.first !== undefined)
+      // What was held before the change of hands is out of the queue: it holds nothing that comes now.
+      if (this.handing !== null && !this.queue.paused) this.handing.held = false
+      // Written behind one that goes past the held messages, it goes after that one. Held for the change of hands alone, all of them go then.
+      const past = this.queue.paused && (this.queue.first !== undefined || (this.handing !== null && this.heldByPerson(this.handing)))
+      this.queue.add(text, attachments, masking, marks, past)
+      if (this.handing !== null && !past) this.queue.pause()
       return 'queued'
     }
     const message = { text, attachments, masking, ...marks }
@@ -622,7 +628,7 @@ export class Session {
   /** Whether a message sent now waits: for the end of a turn, for a process, or behind what already waits for a process that starts. */
   private get occupied(): boolean {
     const behind = this.stateValue === 'starting' && this.queue.first !== undefined
-    return inTurn(this.stateValue) || this.stopping > 0 || behind || this.heldBack || this.holding
+    return inTurn(this.stateValue) || this.stopping > 0 || behind || this.heldBack || this.holding || this.handing !== null
   }
 
   /**
@@ -740,9 +746,41 @@ export class Session {
     if (!this.queue.paused && (this.stateValue === 'idle' || this.stateValue === 'error')) this.next()
   }
 
+  /**
+   * The Session of a run goes to a person (RunSession.giveBack): from now on, until the function answered is called, nothing
+   * goes into its process, where the rules of the run would answer the permission requests. What waits, and what is sent
+   * meanwhile, stands held in the queue, where the record of live Sessions keeps it over a quit. `given`: the Session is
+   * theirs, and what was held for this alone goes; else it stays held for "Send queued" (worfy-polish ticket 484).
+   */
+  startHandOver(): (given: boolean) => void {
+    const queue = this.handOverQueue()
+    this.handing = { held: queue.paused }
+    if (!this.closing) this.adoptQueue({ ...queue, paused: true })
+    return (given) => {
+      const held = this.handing !== null && this.heldByPerson(this.handing)
+      this.handing = null
+      if (this.closing) return
+      if (!given) this.queue.pause()
+      else if (!held) this.adoptQueue({ ...this.queue.takeAll(), paused: false })
+      if (this.stateValue === 'idle' || this.stateValue === 'error') this.next()
+    }
+  }
+
+  /** Holds the queue for "Send queued", also past the end of a change of hands under way. */
+  private holdQueue(): void {
+    if (this.handing !== null) this.handing.held = true
+    this.queue.pause()
+  }
+
+  /** Whether more than the change of hands holds the queue: it was held before, the process ended (holdQueue), or an Interrupt came meanwhile. */
+  private heldByPerson(handing: { held: boolean }): boolean {
+    return handing.held || this.queued().interrupted === true
+  }
+
   /** "Send queued": lets a held queue go again; a Session with no turn running sends the next message now. */
   sendQueued(): void {
     this.assertOpen()
+    if (this.handing !== null) this.handing.held = false
     this.queue.resume()
     if (this.stateValue === 'idle' || this.stateValue === 'error') this.next()
   }
@@ -773,13 +811,20 @@ export class Session {
 
   /**
    * Interrupt while the process is still being started (worfy-polish ticket 443): the message has reached none, so it goes
-   * back to the queue, held, as stopWork() puts it. The `result` is worfy's own, no agent has one to give: who follows the
-   * turn (the chat, an Autopilot run) hears its end as of any interrupted turn. It tells no cost (0).
+   * back to the queue, held, as stopWork() puts it.
    */
   private interruptStart(): void {
     this.takeBackWaiting()
     this.queue.pause(true)
     this.permissions.cancelAll()
+    this.endBeforeAgent()
+  }
+
+  /**
+   * Ends a turn whose message has reached no process, which is still being started. The `result` is worfy's own, no agent has
+   * one to give: who follows the turn (the chat, an Autopilot run) hears its end as of any interrupted turn. It tells no cost (0).
+   */
+  private endBeforeAgent(): void {
     this.emit({
       type: 'result',
       subtype: 'interrupted',
@@ -828,7 +873,7 @@ export class Session {
     if (this.closing) return false
     this.halted = true
     this.takeBackWaiting()
-    this.queue.pause()
+    this.holdQueue()
     this.permissions.cancelAll()
     const handle = this.run?.handle
     if (!inTurn(this.stateValue) || !handle) return false
@@ -856,8 +901,8 @@ export class Session {
     this.permissions.cancelAll()
     const run = this.run
     if (!run?.handle) {
-      // No turn runs: the process is still being started, and what waited for it is back in the queue.
-      if (inTurn(this.stateValue)) this.setState('starting')
+      // The process is still being started, and what waited for it is back in the queue.
+      if (inTurn(this.stateValue)) this.endBeforeAgent()
       return
     }
     if (inTurn(this.stateValue)) {
@@ -1534,9 +1579,9 @@ export class Session {
     if (own.length === 0) this.setState('starting')
   }
 
-  /** Sends the next queued message, unless the queue is held or empty, or the Session is halted, being stopped or restarted, or held (hold()). */
+  /** Sends the next queued message, unless the queue is held or empty, or the Session is halted, being stopped or restarted, held (hold()), or changing hands (startHandOver()). */
   private next(): void {
-    if (this.halted || this.stopping > 0 || this.holding) return
+    if (this.halted || this.stopping > 0 || this.holding || this.handing !== null) return
     // Masked when it was queued, but the settings it was masked by cannot be read now: the queue waits, and the chat says why.
     const first = this.queue.first
     const refusal = first === undefined ? null : (this.masker?.unreadable(first.masking?.override) ?? null)
@@ -1708,7 +1753,7 @@ export class Session {
     this.resetTasks()
     this.returnUnbegun(run)
     // What waits in the queue goes when the user asks ("Send queued"), not into a new process by itself.
-    this.queue.pause()
+    this.holdQueue()
     this.setState('error', error)
     // The agent is gone: nobody waits for these answers any more.
     this.permissions.cancelAll()

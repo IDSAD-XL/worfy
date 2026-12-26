@@ -7,11 +7,12 @@
 import { execFileSync, spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
 import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, dirname, join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { PassThrough } from 'node:stream'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type * as AppRegistry from '../../src/main/agent/app-registry'
+import type * as ScriptEnvModule from '../../src/main/harness/script-env'
 import type * as WaveBoundaryModule from '../../src/main/update/wave-boundary'
 import { fakeQueryFactory } from '../../src/main/agent/fake-query'
 import { FakeReleases } from '../../src/main/agent/fake-releases'
@@ -26,6 +27,7 @@ import { DEFAULT_ACTION_TEMPLATES } from '../../src/shared/projects/action-templ
 import { removeTestTree } from '../remove'
 import { scriptNode } from '../script-node'
 import { ms } from '../time-scale'
+import { ghWorld } from './gh-world'
 
 vi.mock('electron', () => ({
   app: { isPackaged: false, getAppPath: () => '/nowhere', getVersion: () => '0.0.0', on: () => undefined },
@@ -35,11 +37,22 @@ vi.mock('electron', () => ({
 }))
 
 /** The registry the app's Sessions run in, and its watcher of live Sessions, made by each test. */
-const stand = vi.hoisted(() => ({ registry: null as unknown, live: null as unknown, liveSessionsOf: null as unknown, brief: null as (() => Promise<string | null>) | null }))
+const stand = vi.hoisted(() => ({ registry: null as unknown, live: null as unknown, liveSessionsOf: null as unknown, brief: null as ((...asked: Parameters<typeof WaveBoundaryModule.waveBriefOf>) => Promise<string | null>) | null, scriptEnv: {} as Record<string, string> }))
 /** The wave-brief of the Harness, which takes up to a minute: the test's own, when it gives one. */
 vi.mock('../../src/main/update/wave-boundary', async (original) => {
   const real = await original<typeof WaveBoundaryModule>()
-  return { ...real, waveBriefOf: (...asked: Parameters<typeof real.waveBriefOf>) => stand.brief?.() ?? real.waveBriefOf(...asked) }
+  return { ...real, waveBriefOf: (...asked: Parameters<typeof real.waveBriefOf>) => stand.brief?.(...asked) ?? real.waveBriefOf(...asked) }
+})
+/** The environment of the Harness scripts, with what a test adds to it. */
+vi.mock('../../src/main/harness/script-env', async (original) => {
+  const real = await original<typeof ScriptEnvModule>()
+  // With the node of the tests on its PATH: the login shell of a CI runner has none.
+  const harnessScriptEnv = async (...asked: Parameters<typeof real.harnessScriptEnv>): Promise<ScriptEnvModule.HarnessScriptEnv> => {
+    const env = await real.harnessScriptEnv(...asked)
+    const path = Object.keys(env).find((name) => name.toUpperCase() === 'PATH') ?? 'PATH'
+    return { ...env, [path]: `${dirname(scriptNode())}${delimiter}${env[path] ?? ''}`, ...stand.scriptEnv }
+  }
+  return { ...real, harnessScriptEnv }
 })
 vi.mock('../../src/main/agent/app-registry', async (original) => {
   const real = await original<typeof AppRegistry>()
@@ -158,6 +171,7 @@ beforeEach(() => {
   registry = new SessionRegistry({ sessionsOf: () => claude, partsOf: () => STATIC_CLAUDE_PARTS })
   stand.registry = registry
   stand.brief = null
+  stand.scriptEnv = {}
 })
 
 afterEach(async () => {
@@ -1704,6 +1718,44 @@ describe('the continuation after a restart in a paused Project (worfy-polish tic
     expect(waves()).toEqual([expect.not.objectContaining({ outrun: true })])
   })
 
+  // What bin/profile says of `github.account`, the logins gh has, and whether the wave-brief runs with the token.
+  const ACCOUNTS = [
+    ['a Profile that names an account: with its token', "console.log('dev-demo')", 'dev-demo', true],
+    ['a Profile that could not be read: as gh\'s own account, and the Epic goes', "console.error('registry is broken: gh' + 'p_' + 'a'.repeat(36)); process.exit(1)", 'dev-demo', false],
+    ['an account gh has no login for: as gh\'s own, and the Epic goes', "console.log('dev-demo')", 'dev-other', false],
+  ] as const
+  for (const [title, profile, login, withToken] of ACCOUNTS) {
+    it(`the wave-brief after an Update asks gh as the Project's account (worfy-polish ticket 484): ${title}`, async () => {
+      const token = ['tok', 'of', login].join('-')
+      const gh = ghWorld(join(scratch, 'gh'), { accounts: [{ login, token }] })
+      for (const [name, value] of Object.entries(gh.env)) vi.stubEnv(name, value)
+      vi.stubEnv('WORFY_GH', gh.command)
+      const bin = join(home, 'bin')
+      mkdirSync(bin)
+      writeFileSync(join(bin, 'epic-status'), '')
+      writeFileSync(join(bin, 'profile'), `if (!process.argv.includes('github.account')) process.exit(4)\nif (process.argv[process.argv.indexOf('-C') + 1] !== ${JSON.stringify(join(scratch, 'repo'))}) process.exit(4)\n${profile}\n`)
+      const config = join(scratch, 'config.json')
+      writeFileSync(config, '{}')
+      stand.scriptEnv = { CLAUDE_GATE_CONFIG: config }
+      const asked: { root: string; epic: string; token: string | undefined }[] = []
+      stand.brief = (_bin, root, epic, env) => {
+        asked.push({ root, epic, token: env.GH_TOKEN })
+        return Promise.resolve('the brief')
+      }
+      waveRestarted(true)
+      const lines = epicLines()
+      const h = await startAfterRestart(false, { state: 'idle', beforeRun: withRunKnown })
+      await vi.waitFor(() => expect(h.prompts).toEqual([EPIC]), UNTIL)
+      expect(h.prompts[0]).toContain('the brief')
+      expect(asked).toMatchObject([{ root: join(scratch, 'repo'), epic: 'demo-epic' }])
+      expect(asked[0]!.token === token).toBe(withToken)
+      const said = JSON.stringify([h.prompts, lines, vi.mocked(console.warn).mock.calls])
+      expect(said).not.toContain(token)
+      expect(said).not.toContain('a'.repeat(36))
+      expect(said.includes("the wave-brief of demo-epic asks gh as gh's own account")).toBe(!withToken)
+    })
+  }
+
   it('the pause is pressed while worfy gets the wave-brief: the Orchestrator is not opened before the lift (worfy-polish ticket 474)', async () => {
     waveRestarted(true)
     stand.brief = async () => {
@@ -1824,7 +1876,7 @@ describe('the continuation after a restart in a paused Project (worfy-polish tic
       const lines = epicLines()
       let brief = (): void => undefined
       stand.brief = () => new Promise((done) => (brief = () => done('a brief')))
-      const asked = vi.spyOn(stand as { brief: () => Promise<string | null> }, 'brief')
+      const asked = vi.spyOn(stand as { brief: NonNullable<typeof stand.brief> }, 'brief')
       letGo()
       await vi.waitFor(() => expect(asked).toHaveBeenCalled(), UNTIL)
       const end = longTurn()
@@ -2111,6 +2163,68 @@ describe('the continuation after a restart in a paused Project (worfy-polish tic
       await aMoment()
       expect(h.prompts).toEqual(['Fix the login page.', 'Now the docs.'])
       expect(lines).toEqual([line])
+    })
+  }
+
+  for (const then of ['comes', 'fails', 'expired'] as const) {
+    const ends = { comes: 'the chat says nothing at the lift, and the Epic goes once, after the restart into that Update', fails: 'the chat says nothing at the lift, and the Epic goes once, as that Update fails', expired: 'its 3 hours are over before the lift, so nothing continues the Epic, and the chat says that it does not go by itself' }
+    it(`a person held the Epic when worfy went down, an Update lets a Wave go in the paused Project, they take their message out, and the next Update takes that Wave into its wait: ${ends[then]} (worfy-polish ticket 484)`, async () => {
+      const { holdWave, heldWaves, WaveBoundary } = await import('../../src/main/update/wave-boundary')
+      const { changeUpdateState, readUpdateState, updateStateFile } = await import('../../src/main/update/state')
+      const h = await startAfterRestart(true, {
+        state: 'idle',
+        beforeRun: async () => (await withRunKnown(), holdWave(updateStateFile(), { projectId: PROJECT, epic: 'demo-epic', version: '0.7.0', at: Date.now() - 60_000, failed: true, settled: true, outrun: true })),
+      })
+      await h.reported(HELD)
+      await h.open()
+      const end = longTurn()
+      h.orchestrator()!.send('Fix the login page.')
+      await vi.waitFor(() => expect(h.prompts).toEqual(['Fix the login page.']), UNTIL)
+      const lines = epicLines()
+      await secondUpdateFails()
+      h.orchestrator()!.send(STOP)
+      await vi.waitFor(() => expect(lines).toEqual([HELD_LINE]), UNTIL)
+      h.orchestrator()!.removeQueued(h.orchestrator()!.queued().items[0]!.id)
+      const build = (phase: 'ready' | 'failed') => changeUpdateState((state) => ({ ...state, build: { phase, sha: 'd'.repeat(40), version: '0.9.0' } }))
+      // Of the start under way: each one loads the module anew.
+      const { wavesGoOn } = await import('../../src/main/agent/app-orchestrators')
+      let expire = (): void => undefined
+      const boundary = new WaveBoundary({ stateFile: updateStateFile, enabled: () => true, projects: () => Promise.resolve([]), send: () => Promise.resolve(), restart: () => new Promise(() => undefined), timer: (due) => ((expire = due), () => undefined), goOn: wavesGoOn })
+      build('ready')
+      await boundary.check()
+      expect(readUpdateState(updateStateFile())).toMatchObject({ waveBoundary: { version: '0.9.0', projects: [{ projectId: PROJECT, epic: 'demo-epic' }] }, waveHeld: [] })
+      end()
+      await h.idle()
+      if (then === 'expired') expire()
+
+      const before = h.reports().length
+      h.setPaused(false)
+      await vi.waitFor(() => expect(h.reports().length).toBeGreaterThan(before), UNTIL)
+      await aMoment()
+      if (then === 'expired') {
+        expect(readUpdateState(updateStateFile()).waveBoundary).toMatchObject({ expired: true })
+        expect(lines).toEqual([HELD_LINE, STAYS_LINE])
+        expect(h.prompts).toEqual(['Fix the login page.'])
+        return
+      }
+      expect(lines).toEqual([HELD_LINE])
+      expect(h.prompts).toEqual(['Fix the login page.'])
+      expect(heldWaves(updateStateFile())).toEqual([])
+      if (then === 'comes') {
+        await crash()
+        waveRestarted(true, '0.9.0', Date.now())
+        const next = await startAfterRestart(false, { state: 'idle', beforeRun: withRunKnown })
+        await vi.waitFor(() => expect(next.prompts).toEqual([continueOf('0.9.0', true)]), UNTIL)
+        await aMoment()
+        expect(next.prompts).toHaveLength(1)
+      } else {
+        build('failed')
+        await boundary.check()
+        await vi.waitFor(() => expect(h.prompts).toEqual(['Fix the login page.', continueOf('0.9.0', false)]), UNTIL)
+        await aMoment()
+        expect(h.prompts).toHaveLength(2)
+      }
+      expect(lines).toEqual([HELD_LINE, SENT_LINE])
     })
   }
 

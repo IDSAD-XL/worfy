@@ -43,6 +43,8 @@ export const HIDDEN_PAIRS: readonly (readonly [string, string])[] = [
   ['a bold name in Markdown', '- **user**: app\n- **password**: ~\n- **port**: 5432'],
   ['a name as inline code in Markdown', 'The database:\n\n`user`: app\n`password`: ~'],
   ['YAML in a string of JSON', '{"body":"db:\\n  password: \\"~\\"\\n  port: 5432"}'],
+  // worfy-polish ticket 487.
+  ['a pair of Markdown in bold as a whole', '- **`user`: app**\n- **`password`: ~**'],
 ]
 
 /** A line of settings of its own, where a value without quotes is read to its end: MARKED_PASSWORDS are hidden there too. */
@@ -163,6 +165,8 @@ export const VISIBLE_PAIRS: readonly (readonly [string, string])[] = [
   ['paths and links in Markdown', '- `token`: ./src/auth2.ts\n- **secret**: https://example.com/v2\n- **token**: [docs2](https://example.com/v2)\n- `privateKey`: id_ed25519.pem\n- `password`: form2.password'],
   ['a word in bold with text after it', '**token**: OAuth2 of the user\n`token`: x1 or x2'],
   ['a reference in Markdown', '- **password**: ${DB2_PASSWORD}\n- `token`: <your-token1>\n- `secret`: `step1`'],
+  // worfy-polish ticket 487.
+  ['a type, a call and the name itself with a mark of a note in a block of YAML', 'password: |\n  string*\ntoken: |\n  Required*\nsecret: |\n  varchar(255)*\ndb_password: |\n  db_password*'],
   ['a type in a string of a source map', '"function read(token: \\"extends\\" | \\"implements\\"): void"\n"Unexpected token: \\"await\\""'],
   ['a sentence in quotes in a string', '{"note":"password: \\"Password\\"","of":"token: \\"${TOKEN2}\\"","to":"password: \\"config.password\\"","in":"token: \\"two words\\""}'],
 ]

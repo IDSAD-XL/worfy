@@ -4,6 +4,7 @@ import type { ImageStatus } from '../../../shared/ipc/images'
 import { contactSheetOf, evidenceFileAt } from '../../../shared/workflow/evidence'
 import { ImageOverlay } from '../../session/MessageAttachments'
 import { Dialog } from '../../theme/kit/Dialog'
+import { useAskAgain } from './ask-again'
 import type { PreviewKind } from './evidence-files'
 import { imageFailure } from './image-url'
 
@@ -20,7 +21,8 @@ import { imageFailure } from './image-url'
 // a Project folder that lags behind main shows it too. The preview keeps the commit it was drawn with: main moves often,
 // and a new commit neither closes an open screenshot nor starts a clip again (worfy-polish ticket 415). A file the new
 // commit changed shows at the next opening of the matrix; only one that did not load is looked for in the new commit at
-// once, and a contact sheet is always of the newest commit. main serves only `<epic>/evidence/…` there, up to 8 MB. A
+// once, and a contact sheet is always of the newest commit. A file read from the folder that did not load is asked of
+// main again every FOLDER_RETRY_MS, and shows once it is there (worfy-polish ticket 485). main serves only `<epic>/evidence/…` there, up to 8 MB. A
 // file that does not load says why — «File not found», «File over 8 MB», or «File cannot be shown» for one main serves but the window does
 // not draw, as images.status tells — next to a link to open it in the system's program; so does a picture that does
 // not load over the window (a missing contact sheet): the overlay closes, and the reason shows next to the preview. A
@@ -34,6 +36,9 @@ const FAILURE: Readonly<Record<ImageStatus, string>> = {
   unreachable: 'File not found',
   'too-large': `File over ${EVIDENCE_FILE_LIMIT_BYTES / 1024 / 1024} MB`,
 }
+
+/** How often main is asked for a file of the Project folder that did not load. */
+const FOLDER_RETRY_MS = 5000
 
 /** The file of an Evidence line as the matrix shows it. */
 export interface EvidenceFile {
@@ -58,6 +63,14 @@ export function ShownFile({ projectId, evidencePath, commit, children }: { proje
   // Another try in the new commit for a file that did not load; and a preview drawn from the folder, before the
   // workflow model said which commit its lines are of, goes to that commit.
   if (shownCommit !== commit && (reason !== null || shownCommit === null)) setShownCommit(commit)
+  /** The address of a file main serves that was drawn a second time. */
+  const [redrawn, setRedrawn] = useState<string | null>(null)
+  // A file read from the folder may come to it, or a smaller one take its place, with no word to the window. One that is
+  // there and does not draw may be half written: it is drawn once more.
+  useAskAgain(shownCommit === null && reason !== null && (reason !== FAILURE.ok || redrawn !== src) ? src : null, FOLDER_RETRY_MS, (status) => {
+    if (reason === FAILURE.ok) setRedrawn(src)
+    setFailure(status === 'ok' || src === null ? null : { src, reason: FAILURE[status] })
+  })
   if (src === null) return children(null)
   const failed = () => {
     void imageFailure(src).then((status) => setFailure({ src, reason: FAILURE[status] }))
@@ -148,7 +161,9 @@ export function EvidencePreview({ projectId, kind, evidencePath, file: { src, fa
             onClick={(event) => {
               event.preventDefault()
               const sheet = evidenceFileAt(projectId, contactSheetOf(evidencePath), commit)
-              if (sheet !== null) setOverlay({ src: sheet, name: `Contact sheet of ${label}`, path: sheetPath })
+              if (sheet === null) return
+              setOverlayFailure(null)
+              setOverlay({ src: sheet, name: `Contact sheet of ${label}`, path: sheetPath })
             }}
           >
             Contact sheet

@@ -623,7 +623,7 @@ describe('Remove asks first (worfy-link ticket 37)', () => {
     fireEvent.click(within(rowOf(MINI)).getByRole('button', { name: 'Remove Mini' }))
     const dialog = screen.getByRole('dialog', { name: 'Remove Mini?' })
     expect(dialog.textContent).toBe(
-      'Remove Mini?Mini will be forgotten here now, and on Mini the next time it connects to this computer. It is the last linked machine, so this computer stops listening for links: Mini shows this computer as Offline until you remove it there too, or open Link a machine here. To link it again, use Link a machine with a new code.CancelRemove',
+      'Remove Mini?Mini will be forgotten here now, and on Mini the next time it connects to this computer. It is the last linked machine, so this computer stops listening for links within two minutes. If Mini does not connect before that, it shows this computer as Offline until you remove it there too, or open Link a machine here. To link it again, use Link a machine with a new code.CancelRemove',
     )
     // The focus is on Cancel: Enter right away does not remove.
     expect(document.activeElement?.textContent).toBe('Cancel')

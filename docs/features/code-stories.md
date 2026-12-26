@@ -236,7 +236,7 @@ back to the Canvas. Picking another Project in the sidebar goes back to the Canv
 |---|---|
 | **Code story** on the Epic frame, beside the button of its archived Sessions | Opens the Epic's `story.md`; without one, builds the story of the Epic so far by the button |
 | **Code story** in the Epic frame's **⋯** | Opens `story.md`; only while the Epic has one |
-| **Code story** on a Ticket card, right of **Open PR** | Opens the story of the Ticket's PR; without one and with a `PR:` line, builds it by the button. Inactive, with the reason, on a done Ticket that names no PR; absent on a Ticket that is not done and has neither a PR nor a story. In a Project over several repositories the PR is read in the repository its `PR: <repo>#N` line names, a bare `PR: #N` in the one of the Ticket's `Repo:` line; in a Project of one repository a bare `PR: #N` is always its own |
+| **Code story** on a Ticket card, right of **Open PR** | Opens the story of the Ticket's PR; without one and with a `PR:` line, builds it by the button. Inactive, with the reason, on a done Ticket that names no PR; absent on a Ticket that is not done and has neither a PR nor a story. In a Project over several repositories the PR is read in the repository its `PR: <repo>#N` line names, a bare `PR: #N` in the one of the Ticket's `Repo:` line; in a Project of one repository a bare `PR: #N` is always its own. The story made by the button is told of no Ticket when only a Ticket of another repository, one that is not on GitHub for example, has that number |
 | **Code story** of a pull request in [Pull requests](pr-inbox.md) | Opens the story of the PR's Ticket when the Tickets root has one; otherwise builds the PR's story by the button, or opens the one kept before. **Rebuild story**, once one is kept, builds it again |
 | **Open code story** in the Command palette (group View) | A row per Epic with `story.md` and per Ticket with a PR story |
 | The toast "The Code story of Epic <epic> is ready" with **Open** | Opens the Epic's story |
@@ -265,7 +265,8 @@ mark is not a colour alone. There is no syntax highlighting. The code comes from
 - **Where the code is read.** For a committed story in Full mode, the commit that added the story to the main branch
   (`HEAD` of the Tickets folder when origin's main branch does not resolve). In Silent mode, the merge commit of the
   story's PR, or its head before the merge; a story whose header still says `PR -` takes its PR from the Ticket's
-  `PR:` line. For a story made by the button, the head of its PR, or the head of each chapter.
+  `PR:` line. The `<repo>` of that line is a name of the Profile or the repository's name on GitHub (its `origin`), when the
+  folder is called otherwise. For a story made by the button, the head of its PR, or the head of each chapter.
 - The fragment is looked for by its code in that commit, nearest to the story's line numbers, and shown with that
   commit's line numbers.
 - When the commit no longer holds the fragment in this form, the view shows the story's own code: "The code of the PR
