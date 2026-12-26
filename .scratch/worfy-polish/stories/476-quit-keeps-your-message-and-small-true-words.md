@@ -10,16 +10,16 @@ Run Schedule кончался, Session отдавалась человеку, а
 
 ## 2. Сообщение ждёт в очереди Session, а не в памяти
 
-Code: `src/main/schedules/run.ts:1734-1742` · key lines: 1735, 1738, 1740
+Code: `src/main/schedules/run.ts:1771-1779` · key lines: 1772, 1775, 1777
 
 ```ts
-      const { items, paused } = session.handOverQueue()
-      if (session.state !== 'closed') session.adoptQueue({ items, paused: true })
+      const queue = session.handOverQueue()
+      if (session.state !== 'closed') session.adoptQueue({ ...queue, paused: true })
       const answer = (async () => started.giveBack())()
       // Refused, or an agent that hangs: the Session is unattended still, and the messages stay, held for "Send queued".
       const given = await within(answer, GIVE_BACK_WAIT_MS)
-      // Held for this wait alone, they go now.
-      if (given && !paused && items.length > 0 && session.state !== 'closed') session.adoptQueue({ items: session.handOverQueue().items, paused: false })
+      // Held for this wait alone, they go now; an Interrupt of the person meanwhile holds them on.
+      if (given && !queue.paused && queue.items.length > 0 && session.state !== 'closed' && session.queued().interrupted !== true) session.adoptQueue({ items: session.handOverQueue().items, paused: false })
       // An answer after the limit gives the Session back all the same; the queue is there already, once.
       await answer
 ```
@@ -32,17 +32,17 @@ Code: `src/main/schedules/run.ts:1734-1742` · key lines: 1735, 1738, 1740
 
 ## 3. Запись живых Session-ов берёт отданную Session
 
-Code: `src/main/agent/live-sessions.ts:497-501` · key lines: 501
+Code: `src/main/agent/live-sessions.ts:532-536` · key lines: 536
 
 ```ts
       // An unattended Session on a Session Node is a scheduled run's from its first event, before the run can mark it
-      // (the registry tells this watcher before the run's own sink): never a record, or a restart would continue it as
-      // a person's, and its write would replace the file of the launch before (worfy-schedules ticket 16). One the run
+      // (the registry tells this watcher before the run's own sink): never a person's record, or a restart would continue
+      // it as one, and its write would replace the file of the launch before (worfy-schedules ticket 16). One the run
       // gave to a person is theirs, also while its agent has not answered that (worfy-polish ticket 476).
-      if (owner.kind === 'session-node' && session?.unattended === true && !isRunSessionGiven(sessionId)) continue
+      const ofRun = (this.deps.scheduled ?? isRunSession)(sessionId) || (owner.kind === 'session-node' && session?.unattended === true && !isRunSessionGiven(sessionId))
 ```
 
-- Что делает: Session без присмотра на Session Node по-прежнему не записывается, кроме той, которую закончившийся run отдал человеку.
+- Что делает: Session без присмотра на Session Node по-прежнему не записывается, кроме той, которую закончившийся run отдал человеку. Сообщения Session, которая ещё принадлежит run-у, с ticket-а 478 пишутся отдельно, в `runs`.
 - Почему здесь: из этой записи `continuity.ts` возвращает очередь обычной Session; бриф просит взять этот же путь и не менять `session.ts` и `continuity.ts`.
 - Без него: Session остаётся без присмотра, пока агент не ответил, и после отказа или 60 с тоже; её очередь в файл не попадает.
 - Требование: [Что происходит и что делаем](../issues/476-quit-keeps-your-message-and-small-true-words.md#что-происходит-и-что-делаем)
@@ -50,19 +50,22 @@ Code: `src/main/agent/live-sessions.ts:497-501` · key lines: 501
 
 ## 4. Вопрос о Canvas закрывается после записи
 
-Code: `src/main/quit-grace.ts:301-303` · key lines: 303
+Code: `src/main/quit-grace.ts:319-324` · key lines: 323
 
 ```ts
-  /** A Canvas was written, or its Project left the list: with none left unsaved the question goes, as one nobody answered. */
-  canvasSaved(): void {
-    if (this.question !== null && (this.deps.stillUnsaved?.() ?? []).length === 0) this.answer(false)
+  canvasesChanged(): void {
+    const { question } = this
+    if (question === null || this.checking) return
+    const canvases = this.deps.stillUnsaved?.() ?? []
+    if (canvases.length === 0) this.answer(false)
+    else this.ofCanvases(question, canvases)
 ```
 
 - Что делает: когда незаписанных Canvas-ов не осталось, отвечает на вопрос «нет»: окно закрывается, выход, «Restart now» и roll back не делаются.
 - Почему здесь: `QuitGrace` держит вопрос всех трёх путей; `src/main/index.ts` зовёт метод, когда `LayoutStore` говорит, что запись прошла или Project ушёл.
 - Без него: вопрос стоит, пока человек не нажмёт кнопку, `idle.ts` считает worfy занятым, и через 3 часа toast винит Wave.
 - Требование: [Что происходит и что делаем](../issues/476-quit-keeps-your-message-and-small-true-words.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: связь в `index.ts` проверена чтением его текста. Список в вопросе не обновляется, когда записался один Canvas из двух.
+- Риски и пробелы test-ов: связь в `index.ts` проверена чтением его текста. Обновление списка в вопросе добавил ticket 478.
 
 ## 5. Причина отказа без имени канала
 
@@ -99,12 +102,12 @@ Code: `src/renderer/integrations/model.ts:35-38` · key lines: 37
 
 ### 1. Агент не ответил на передачу Session, и worfy закрыли через час. Почему сообщение не пропало?
 Ответ: оно осталось удержанным в очереди Session, а запись живых Session-ов берёт отданную Session, хотя присмотра у неё ещё нет.
-Строки: `src/main/schedules/run.ts:1735`, `src/main/agent/live-sessions.ts:501`
+Строки: `src/main/schedules/run.ts:1772`, `src/main/agent/live-sessions.ts:536`
 
 ### 2. Человек нажал Quit, ответил на вопрос молчанием, и Canvas записался. Почему worfy не закрывается?
 Ответ: закрывшийся вопрос — это «нет ответа», то есть «нет»: worfy не делает того, на что человек не согласился.
-Строки: `src/main/quit-grace.ts:303`
+Строки: `src/main/quit-grace.ts:323`
 
 ### 3. Прерванная человеком Session отдана ему с удержанным сообщением. Почему ответ агента его не отправляет?
 Ответ: удержание снимается только тогда, когда до передачи его не было.
-Строки: `src/main/schedules/run.ts:1740`
+Строки: `src/main/schedules/run.ts:1777`
