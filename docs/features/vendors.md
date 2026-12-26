@@ -35,12 +35,14 @@ is refused while the Harness's hooks are not approved in Codex's `/hooks`. The d
 **Signing in to a Vendor.** Settings → Vendors has one row per Vendor this build runs, Claude Code marked `required` and
 Codex `optional`. A signed-in row shows `Signed in: <email> · <plan>`, as the first-run sign-in check does. A Vendor nobody
 is signed in to has "Sign in to <Vendor>". For Codex, main starts the ChatGPT sign-in and opens its page in the browser;
-the row says "Finish the sign-in in your browser…", offers "Cancel", and then shows the account the sign-in ended with. A
-sign-in left open is cancelled after 10 minutes, and when worfy quits. For Claude Code the row names the command to run in
-a Terminal Node, `claude`, and offers "Check again"; in a window that shows a Linked machine it says that the Node must be of
-a Project of this Machine, whose sign-in the row shows. A Vendor this build does not carry says `Codex is not part of this
-build of worfy.` and offers nothing. A check or a sign-in that fails is a line in its row; nothing pops up. worfy keeps no
-tokens: each Vendor keeps its sign-in in its own home folder.
+the row says "Finish the sign-in in your browser…", offers "Cancel", and then shows the account the sign-in ended with. Pressed
+again while that sign-in goes on, in Health check or after Settings was closed, the button opens the page of the same sign-in
+once more. The address of the page is in no message and no log. A sign-in left open is cancelled after 10 minutes, and when
+worfy quits. For Claude Code the row names the command to run in a Terminal Node, `claude`, and offers "Check again"; in
+a window that shows a Linked machine it says that the Node must be of a Project of this Machine, whose sign-in the row
+shows. A Vendor this build does not carry says `Codex is not part of this build of worfy.` and offers nothing. A check or a
+sign-in that fails is a line in its row; nothing pops up. worfy keeps no tokens: each Vendor keeps its sign-in in its own home
+folder.
 
 **Vendor accounts in Settings → Vendors.** A Vendor with one account keeps the row above. A Vendor with two accounts or more
 shows a list of them instead: the label, who the account was confirmed signed in as (`<email> · <organisation>`), and the
@@ -226,9 +228,9 @@ not installed or gave no answer in time leaves the row as it was. Neither the no
 
 **Codex sign-in in Health check.** Health check has a "Codex sign-in" row in its group Codex, always non-critical,
 because Claude Code is the default Vendor and a Codex Session says itself what it lacks. Signed in, the row shows
-`<email> · <plan>`. Signed out, it warns and offers "Sign in to Codex…", the same sign-in as in Settings → Vendors; the
-checks run again once it is over. A Codex app-server that does not start or does not answer makes the row "Couldn't
-check" instead of a failure. A build without Codex, or a Machine where Codex was never run (no Codex home folder), has
+`<email> · <plan>`. Signed out, it warns and offers "Sign in to Codex…", the same sign-in as in Settings → Vendors, whose page a
+second press opens again; the checks run again once it is over. A Codex app-server that does not start or does not answer
+makes the row "Couldn't check" instead of a failure. A build without Codex, or a Machine where Codex was never run (no Codex home folder), has
 no row, so a user who never chose Codex gets no warning for it. The row never opens First run by itself.
 
 **worfy's tools in Codex.** A Codex Session in a Project gets the same MCP servers as a Claude Code Session, `worfy-canvas`
