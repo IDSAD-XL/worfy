@@ -20,7 +20,9 @@ Source: review PR-ов 3507 и 3508 (ticket-ы 490 и 489), 2026-12-26
 ## Готово, когда
 
 - [ ] Test на каждый подтверждённый пункт, красный без исправления или без сторожимой строки.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on the 10 changed test files, 437 tests, exit 0; 31 mutants red · mac - · 6d51e19697555a0f7948e8a0706623057a56fc95
 - [ ] Прежние test-ы тронутых модулей зелёные; страницы `docs/features/` говорят то же, что код.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` on the 79 test files of the touched modules and their callers, 3487 tests, exit 0; `node scripts/check-feature-docs.mjs` exit 0 · mac - · 6d51e19697555a0f7948e8a0706623057a56fc95
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
