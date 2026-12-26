@@ -863,13 +863,22 @@ describe('the notification overlay', () => {
 
     it('a Session whose view arrives while the note waits opens with no toast', async () => {
       answers['projects.list'] = () => PROJECTS
-      answers['notify.pending'] = () => ({ note: { sessionId: 'sdk-7', projectRoot: null } })
+      answers['notify.pending'] = () => ({ note: null })
       const h = await mountOverlay()
-      await vi.waitFor(() => expect(handlers.has('sessions.changed')).toBe(true))
-      expect(await shownTexts()).toEqual([])
-      act(() => handlers.get('sessions.changed')?.(nodeView({ state: 'busy' })))
-      await vi.waitFor(() => expect(h.opened().view).toBe('session'))
-      expect(await shownTexts()).toEqual([])
+      vi.useFakeTimers()
+      try {
+        act(() => h.target.holdNote({ sessionId: 'sdk-7', projectRoot: null }))
+        await act(async () => vi.advanceTimersByTimeAsync(h.target.NOTE_WAIT_MS - 1000))
+        expect(handlers.has('sessions.changed')).toBe(true)
+        expect(h.opened().view).toBe('canvas')
+        act(() => handlers.get('sessions.changed')?.(nodeView({ state: 'busy' })))
+        expect(h.opened().view).toBe('session')
+        // Nor when the note's wait would have ended.
+        await act(async () => vi.advanceTimersByTimeAsync(1000))
+        expect(await shownTexts()).toEqual([])
+      } finally {
+        vi.useRealTimers()
+      }
     })
   })
 

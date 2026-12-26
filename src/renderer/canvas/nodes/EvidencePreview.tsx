@@ -63,8 +63,12 @@ export function ShownFile({ projectId, evidencePath, commit, children }: { proje
   // Another try in the new commit for a file that did not load; and a preview drawn from the folder, before the
   // workflow model said which commit its lines are of, goes to that commit.
   if (shownCommit !== commit && (reason !== null || shownCommit === null)) setShownCommit(commit)
-  // A file read from the folder may come to it, or a smaller one take its place, with no word to the window.
-  useAskAgain(shownCommit === null && reason !== null && reason !== FAILURE.ok ? src : null, FOLDER_RETRY_MS, (status) => {
+  /** The address of a file main serves that was drawn a second time. */
+  const [redrawn, setRedrawn] = useState<string | null>(null)
+  // A file read from the folder may come to it, or a smaller one take its place, with no word to the window. One that is
+  // there and does not draw may be half written: it is drawn once more.
+  useAskAgain(shownCommit === null && reason !== null && (reason !== FAILURE.ok || redrawn !== src) ? src : null, FOLDER_RETRY_MS, (status) => {
+    if (reason === FAILURE.ok) setRedrawn(src)
     setFailure(status === 'ok' || src === null ? null : { src, reason: FAILURE[status] })
   })
   if (src === null) return children(null)

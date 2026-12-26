@@ -504,14 +504,19 @@ describe('a file that comes to the Project folder while the matrix is open (worf
     expect(calls('images.status')).toHaveLength(asked)
   })
 
-  it('a file that is there and does not draw is not tried again and again', async () => {
+  it('a file that is there and does not draw may be half written: it is drawn once more, and not again and again', async () => {
     ipc.status = 'ok'
     render(matrix())
     await failThumb()
     expect(failed()).toBe('File cannot be shown')
+    await wait(5000)
+    expect(failed()).toBeUndefined()
+    await failThumb()
+    expect(failed()).toBe('File cannot be shown')
+    const asked = calls('images.status').length
     await wait(20_000)
     expect(failed()).toBe('File cannot be shown')
-    expect(calls('images.status')).toHaveLength(1)
+    expect(calls('images.status')).toHaveLength(asked)
   })
 
   it('a file of a commit does not come to it: main is asked once', async () => {

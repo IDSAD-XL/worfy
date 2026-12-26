@@ -331,11 +331,11 @@ describe('the story of a PR made by the button', () => {
 
   it("in a Project of several clones with one on GitHub, a Ticket of another clone is not taken for its PR's (worfy-polish 485)", async () => {
     const world = deps({ author: 'dev-me', viewer: 'dev-me', heads: {} })
-    const promptFor = async (clones: (string | null)[], extra: Partial<Ticket>, slug = 'shop/app') => {
+    const promptFor = async (clones: (string | null)[] | null, extra: Partial<Ticket>, slug = 'shop/app') => {
       const maker = new StoryMaker({
         ...world,
         repos: () => Promise.resolve([{ slug, folder: join(base, 'project'), name: 'app' }]),
-        clones: () => Promise.resolve(clones),
+        clones: () => (clones === null ? Promise.reject(new Error('the Profile could not be read')) : Promise.resolve(clones)),
         workflow: () => Promise.resolve({ tickets: [ticket(4, 212, extra)], epics: [] }),
       })
       const made = await make(maker, { kind: 'pr', repo: null, number: 212 }, `s${String(requests.length)}`, true)
@@ -349,6 +349,8 @@ describe('the story of a PR made by the button', () => {
     expect(await promptFor(['app', 'lib'], { prs: [{ repo: 'lib', number: 212 }] }, 'shop/lib')).not.toContain(TICKET)
     // Without a `Repo:` line it is of the Project's first clone, which is not the one on GitHub.
     expect(await promptFor(['lib', 'app'], {})).not.toContain(TICKET)
+    // The clones could not be read: whose the Ticket is, is not known.
+    expect(await promptFor(null, { repo: 'app' })).not.toContain(TICKET)
     // Its own Ticket is found, by the line, by the first clone, by its name on GitHub, and in a Project of one clone.
     expect(await promptFor(['app', 'lib'], { repo: 'app' })).toContain(TICKET)
     expect(await promptFor(['app', 'lib'], {})).toContain(TICKET)

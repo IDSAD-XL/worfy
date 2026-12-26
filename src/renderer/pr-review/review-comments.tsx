@@ -39,6 +39,7 @@ import { LineCommentPopover, type LinePopover } from '../changes/LineComment'
 import { useLinePick } from '../changes/line-pick'
 import { invoke } from '../ipc'
 import { label as shortcutLabel } from '../shortcuts/match'
+import { offerCopy } from '../toast/offer-copy'
 import { showToast } from '../toast/toasts'
 import { DraftComment, type PlacedComment } from './DraftComment'
 import { draftChanged, draftCommitOf, sameCommit, sayUnsaved, short } from './review-store'
@@ -270,12 +271,15 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
   const [saving, setSaving] = useState(false)
   /** The changes of a comment by this window that run now: until one has settled the Edit, its comment missing in the draft is its doing. */
   const own = useRef(0)
+  /** Grows when the last of them has ended. */
+  const [ownEnded, setOwnEnded] = useState(0)
   const asOwn = async (change: () => Promise<void>): Promise<void> => {
     own.current += 1
     try {
       await change()
     } finally {
       own.current -= 1
+      if (own.current === 0) setOwnEnded((count) => count + 1)
     }
   }
   /** Which opening of the popover this is: it stays drawn, with its caret, when a new comment becomes the Edit of a saved one. */
@@ -523,12 +527,12 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
     const open = popoverNow.current
     if (lost === null || open === null || own.current > 0) return
     const text = `The comment on ${whereOf(lost.comment)} was deleted or changed elsewhere.`
-    if (holdsText(open)) showToast({ kind: 'action', key: `pr-review-comment-lost:${open.text}`, text: `${text} Your text was not saved.`, actions: [{ label: 'Copy your text', run: () => void navigator.clipboard?.writeText(open.text) }] })
+    if (holdsText(open)) offerCopy({ key: `pr-review-comment-lost:${open.text}`, text: `${text} Your text was not saved.`, label: 'Copy your text' }, open.text)
     else showToast({ kind: 'info', key: 'pr-review-comment-lost', text })
     setEditing(null)
     putPopover(null)
-    // `draft`: one that comes after a change of this window ended is looked at again.
-  }, [lost, draft, putPopover])
+    // `ownEnded`: what was left alone while a change of this window ran is looked at again.
+  }, [lost, ownEnded, putPopover])
   const offSet = new Set(offLines.map(({ index }) => index))
   const listed = (placed: PlacedComment): ReactNode => (
     <DraftComment

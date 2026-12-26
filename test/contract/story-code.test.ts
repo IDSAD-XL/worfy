@@ -20,7 +20,7 @@ vi.mock('electron', () => ({
   shell: {},
 }))
 
-const { anchorCommit, cachedPrCommits, placeFragment, PR_HEAD_TTL_MS, storyFragmentCode, TICKET_PR_TTL_MS, ticketPrFromModel } = await import('../../src/main/stories/code')
+const { anchorCommit, cachedPrCommits, cachedRemotes, placeFragment, PR_HEAD_TTL_MS, storyFragmentCode, TICKET_PR_TTL_MS, ticketPrFromModel } = await import('../../src/main/stories/code')
 const { FRAGMENT_MAX_CHARS, FRAGMENT_MAX_LINES, storiesCode } = await import('../../src/shared/ipc/stories')
 const { readStoryFile } = await import('../../src/main/ipc/stories')
 
@@ -351,6 +351,22 @@ describe('the story file and its code through the source of the workflow (ADR-01
     // The name of a folder goes before a name on GitHub.
     expect(await read('silent-lib', { [root]: 'demo-org/silent-lib', [lib]: 'demo-org/price-lib' })).toBeNull()
     expect(asked).toEqual([`${lib} #212`])
+  })
+
+  it("the `origin` of a clone is read once for the fragments of a story, and again after a minute (worfy-polish 485)", async () => {
+    let now = 0
+    const asked: string[] = []
+    const remotes = cachedRemotes((folder) => {
+      asked.push(folder)
+      return Promise.resolve(['demo-org/price-lib'])
+    }, () => now)
+    expect(await Promise.all([remotes('/lib'), remotes('/lib'), remotes('/app')])).toEqual([['demo-org/price-lib'], ['demo-org/price-lib'], ['demo-org/price-lib']])
+    now = TICKET_PR_TTL_MS - 1
+    await remotes('/lib')
+    expect(asked).toEqual(['/lib', '/app'])
+    now = TICKET_PR_TTL_MS + 1
+    await remotes('/lib')
+    expect(asked).toEqual(['/lib', '/app', '/lib'])
   })
 
   it('in a Project of one repository, named by its folder, a bare `PR: #N` is read at its root whatever `Repo:` says, and `PR: lib#N` is not read there (worfy-polish 436)', async () => {

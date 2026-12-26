@@ -708,7 +708,7 @@ describe('an Edit or a Move open while another comment is deleted or moved (worf
       ['deleted', [on(1, 'One.'), on(3, 'Three.')]],
       ['changed', [on(1, 'One.'), on(2, 'Two, by another window.'), on(3, 'Three.')]],
     ])('%s, with text typed: the popover closes and the toast gives the text back', async (_how, comments) => {
-      const writeText = vi.fn(() => Promise.resolve())
+      const writeText = vi.fn<(text: string) => Promise<void>>(() => Promise.resolve())
       vi.stubGlobal('navigator', Object.assign(Object.create(navigator) as Navigator, { clipboard: { writeText } }))
       try {
         await open('Two, a long new text.')
@@ -717,8 +717,16 @@ describe('an Edit or a Move open while another comment is deleted or moved (worf
         const [toast] = await shownToasts()
         expect(toast).toMatchObject({ kind: 'action', text: `The comment on ${RETRY}:2 was deleted or changed elsewhere. Your text was not saved.` })
         expect(toast!.actions!.map((action) => action.label)).toEqual(['Copy your text'])
-        toast!.actions![0]!.run()
-        expect(writeText).toHaveBeenCalledWith('Two, a long new text.')
+        const { pressToastAction } = await import('../../src/renderer/toast/toasts')
+        // A clipboard that refuses does not take the text away: the toast is there again.
+        writeText.mockRejectedValueOnce(new Error('Document is not focused'))
+        pressToastAction(toast!.id, 0)
+        await settle()
+        expect((await shownToasts()).map((each) => each.text)).toEqual([toast!.text])
+        pressToastAction(toast!.id, 0)
+        await settle()
+        expect(writeText.mock.calls).toEqual([['Two, a long new text.'], ['Two, a long new text.']])
+        expect(await shownToasts()).toEqual([])
         expect(main.draft!.payload.comments).toEqual(comments)
       } finally {
         vi.unstubAllGlobals()
@@ -757,6 +765,39 @@ describe('an Edit or a Move open while another comment is deleted or moved (worf
       expect(field().value).toBe('Two, new.')
       saveKey()
       await waitFor(() => expect(popover().textContent).toContain('Copy your text'))
+      expect(await shownToasts()).toEqual([])
+    })
+
+    it('deleted there while a delete of another comment runs here: looked at again once that one has ended', async () => {
+      await open('Two, new.')
+      const deletes = hold('prReview.deleteComment')
+      // The other window's delete reaches main first, so the answer to this one has neither comment.
+      main.draft = withComments([on(1, 'One.'), on(3, 'Three.')].map((comment) => ({ comment, by: 'person' as const })))
+      press(box('One.'), 'delete')
+      act(() => main.emit('prReview.changed', { projectId: PROJECT, repo: REPO, number: NUMBER }))
+      await settle()
+      expect(field().value).toBe('Two, new.')
+      deletes.release()
+      await waitFor(() => expect(screen.queryByTestId('changes-comment-popover')).toBeNull())
+      expect((await shownToasts()).map((toast) => toast.text)).toEqual([`The comment on ${RETRY}:2 was deleted or changed elsewhere. Your text was not saved.`])
+    })
+
+    it('its own Move is not another window\'s, also when the draft is read before the answer', async () => {
+      preload({ draft: withComments([{ comment: on(40, 'Off.'), by: 'agent' }]) })
+      await mountReview()
+      await screen.findByTestId('pr-review-not-on-line')
+      press(box('Off.'), 'edit')
+      await screen.findByTestId('changes-comment-popover')
+      fireEvent.change(field(), { target: { value: 'Off, new.' } })
+      press(box('Off.'), 'move')
+      const saves = hold('prReview.saveComment')
+      fireEvent.click(within(line(3)).getByTestId('changes-line-plus'))
+      await settle()
+      await elsewhere([on(3, 'Off.')])
+      expect(field().value).toBe('Off, new.')
+      saves.release()
+      await waitFor(() => expect(within(popover()).getByTestId('changes-comment-where').textContent).toContain('3'))
+      expect(field().value).toBe('Off, new.')
       expect(await shownToasts()).toEqual([])
     })
 

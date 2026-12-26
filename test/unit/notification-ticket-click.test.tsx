@@ -142,6 +142,26 @@ describe('a click on a notification of a Ticket that waits for the owner (worfy-
     expect(main.calls.filter((call) => call.channel === 'projects.select')).toEqual([])
   })
 
+  it.each<[string, Record<string, unknown>]>([
+    ['a Ticket', { view: 'pipeline', projectRoot: ATALAYA_ROOT, epic: 'atalaya', num: 3 }],
+    ['a PR', { view: 'pull-requests', projectId: 'atalaya-00000002', repo: 'example-org/app', number: 41 }],
+  ])('of %s of a Project main does not select: a toast says why (worfy-polish ticket 485)', async (_what, note) => {
+    preload({
+      projects: PROJECTS,
+      pipelines: {},
+      models: {},
+      answers: {
+        'sessions.views': () => ({ views: [] }),
+        'notify.pending': () => ({ note }),
+        'projects.select': () => Promise.resolve({ ok: false, error: 'the disk is full' }),
+      },
+    })
+    const { default: NotificationTarget } = await import('../../src/renderer/canvas/overlays/NotificationTarget')
+    const { toasts } = await import('../../src/renderer/toast/toasts')
+    render(<NotificationTarget />)
+    await waitFor(() => expect(toasts.getState().toasts.map((toast) => [toast.kind, toast.text])).toEqual([['error', 'The notification could not be opened: the disk is full']]))
+  })
+
   // worfy-acceptance ticket 06: the Acceptance view on the Ticket when its queue holds it, else the Pipeline board.
   const queueWith = (projectId: string, epic: string, num: number) => ({
     groups: [

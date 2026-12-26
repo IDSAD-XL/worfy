@@ -47,10 +47,11 @@ Code: `src/renderer/canvas/nodes/ask-again.ts:20-28` · key lines: 22, 23, 24
 
 ## 4. Только файл из папки
 
-Code: `src/renderer/canvas/nodes/EvidencePreview.tsx:67-69` · key lines: 67, 68
+Code: `src/renderer/canvas/nodes/EvidencePreview.tsx:70-73` · key lines: 70, 72
 
 ```tsx
-  useAskAgain(shownCommit === null && reason !== null && reason !== FAILURE.ok ? src : null, FOLDER_RETRY_MS, (status) => {
+  useAskAgain(shownCommit === null && reason !== null && (reason !== FAILURE.ok || redrawn !== src) ? src : null, FOLDER_RETRY_MS, (status) => {
+    if (reason === FAILURE.ok) setRedrawn(src)
     setFailure(status === 'ok' || src === null ? null : { src, reason: FAILURE[status] })
   })
 ```
@@ -59,7 +60,7 @@ Code: `src/renderer/canvas/nodes/EvidencePreview.tsx:67-69` · key lines: 67, 68
 - Почему здесь: ticket называет `EvidencePreview.tsx` и случай «commit-а нет».
 - Без него: «File not found» стоял бы до нового открытия матрицы.
 - Требование: [Что происходит и что делаем](../issues/485-windows-leftovers.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: файл, который main отдаёт, а окно не рисует, не спрашивается: повтор ничего бы не изменил.
+- Риски и пробелы test-ов: файл, который main отдаёт, а окно не рисует, пробуется ещё только один раз: если он дописывался дольше 5 секунд, нужно открыть матрицу заново.
 
 ## 5. Machine молчит, а связь есть
 
@@ -77,18 +78,18 @@ Code: `src/renderer/canvas/nodes/ImageNode.tsx:64-64` · key lines: 64
 
 ## 6. Комментарий удалён или изменён не здесь
 
-Code: `src/renderer/pr-review/review-comments.tsx:524-529` · key lines: 524, 526, 527, 528
+Code: `src/renderer/pr-review/review-comments.tsx:528-533` · key lines: 528, 530, 531, 532
 
 ```tsx
     if (lost === null || open === null || own.current > 0) return
     const text = `The comment on ${whereOf(lost.comment)} was deleted or changed elsewhere.`
-    if (holdsText(open)) showToast({ kind: 'action', key: `pr-review-comment-lost:${open.text}`, text: `${text} Your text was not saved.`, actions: [{ label: 'Copy your text', run: () => void navigator.clipboard?.writeText(open.text) }] })
+    if (holdsText(open)) offerCopy({ key: `pr-review-comment-lost:${open.text}`, text: `${text} Your text was not saved.`, label: 'Copy your text' }, open.text)
     else showToast({ kind: 'info', key: 'pr-review-comment-lost', text })
     setEditing(null)
     putPopover(null)
 ```
 
-- Что делает: закрывает popover и говорит об этом toast-ом; если текст был набран, у toast-а есть кнопка «Copy your text». Изменения самого этого окна не считаются.
+- Что делает: закрывает popover и говорит об этом toast-ом; если текст был набран, у toast-а есть кнопка «Copy your text». Изменения самого этого окна не считаются, а когда они закончились, черновик проверяется ещё раз.
 - Почему здесь: ticket просит закрыть popover в `review-comments.tsx` и не терять набранный текст молча.
 - Без него: человек правил бы удалённый комментарий и получил отказ только на Save.
 - Требование: [Что происходит и что делаем](../issues/485-windows-leftovers.md#что-происходит-и-что-делаем)
@@ -113,7 +114,7 @@ export const tellOtherWindows: NonNullable<PrReviewDraftsAccess['changed']> = (p
 
 ## 8. Папка репозитория по имени на GitHub
 
-Code: `src/main/stories/code.ts:214-221` · key lines: 217, 218, 221
+Code: `src/main/stories/code.ts:220-227` · key lines: 223, 224, 227
 
 ```ts
   const found = new Map<string, string>()
@@ -159,7 +160,7 @@ Code: `src/main/stories/by-button.ts:197-201` · key lines: 199, 200
 ## 11. Как проверено
 
 - На базе новые test-ы красные; с исправлением зелёные, по десять раз каждый. Команды с exit code — в разделе «Готово, когда» ticket-а.
-- 16 mutant-ов, все красные. typecheck, eslint изменённых файлов и `check-feature-docs` — exit 0.
+- 27 mutant-ов, все красные. typecheck, eslint изменённых файлов и `check-feature-docs` — exit 0.
 - gate fast, e2e и окно Electron не запускались.
 
 ## Проверить себя
@@ -170,7 +171,7 @@ Code: `src/main/stories/by-button.ts:197-201` · key lines: 199, 200
 
 ### 2. Почему свой Delete не вызывает toast «deleted or changed elsewhere»?
 Ответ: пока идёт изменение этого окна, счётчик `own` больше нуля, и эффект ничего не делает.
-Строки: `src/renderer/pr-review/review-comments.tsx:524-529`
+Строки: `src/renderer/pr-review/review-comments.tsx:528-533`
 
 ### 3. Что будет со story по PR #12, если Ticket с `PR: lib#12` относится к clone-у без GitHub?
 Ответ: этот Ticket не берётся: `lib` есть среди clone-ов, но среди репозиториев GitHub его нет.

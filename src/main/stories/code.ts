@@ -199,8 +199,14 @@ export const isSingleRepo = (layout: Pick<ProjectLayout, 'repos'>): boolean => l
 /** The repositories on GitHub of a clone, `owner/name` of its `origin`. */
 export type Remotes = (folder: string) => Promise<readonly string[]>
 
+/** `remotes` asked once per clone for TICKET_PR_TTL_MS: the fragments of one story share the answer. */
+export function cachedRemotes(remotes: Remotes, now: () => number = Date.now): Remotes {
+  const recent = new Recent<readonly string[]>(() => TICKET_PR_TTL_MS, now)
+  return (folder) => recent.get(folder, () => remotes(folder))
+}
+
 /** Loaded when first asked: only a name that is no clone's needs it, and it pulls the PR inbox in. */
-const gitRemotes: Remotes = async (folder) => (await import('../github/inbox')).remoteRepos([folder])
+const gitRemotes = cachedRemotes(async (folder) => (await import('../github/inbox')).remoteRepos([folder]))
 
 /**
  * The folder gh and git read a PR of repository `repo` in: the Project's root for null, else the clone of that name in
@@ -221,7 +227,7 @@ export async function repoFolderOf(layout: Pick<ProjectLayout, 'root' | 'repos'>
   return found.size === 1 ? [...found.values()][0]! : null
 }
 
-/** How long a Ticket's PR number is kept: `ticket done --pr` writes it once, and a Ticket without one gets it later. */
+/** How long a Ticket's PR number is kept: `ticket done --pr` writes it once, and a Ticket without one gets it later. A clone's `origin` too. */
 export const TICKET_PR_TTL_MS = 60_000
 
 /**
