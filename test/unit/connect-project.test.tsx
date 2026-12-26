@@ -10,7 +10,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ConnectProgress } from '../../src/renderer/projects/connect-progress'
+import { keptAddProject, type ConnectProgress } from '../../src/renderer/projects/connect-progress'
 import type { ConnectFolder, GithubAccountsStep, ProfileDraft } from '../../src/shared/ipc/projects'
 import { ms } from '../time-scale'
 import { expectKitWindow, expectTabStaysIn, flush } from './kit-window'
@@ -44,6 +44,7 @@ const open = (saved?: ConnectProgress, vendorAccounts?: { claude: string }) =>
     <ConnectProject
       folder={folder}
       harnessHome="/h"
+      machineName="beta"
       vendorAccounts={vendorAccounts}
       saved={saved}
       onProgress={(next) => (progress = next)}
@@ -1191,9 +1192,9 @@ describe('the dialog after a load of the window (worfy-polish 467)', () => {
     await checked()
     const before = checkedDrafts().length
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
-    await advance(CHECK_DELAY_MS)
+    await vi.waitFor(() => expect(screen.getByTestId('connect-message').textContent).toContain('was refused there, and nothing was written'))
     expect(screen.queryByText('the name is taken')).toBeNull()
-    expect(screen.getByTestId('connect-message').textContent).toContain('was refused there, and nothing was written')
+    await checked()
     expect(checkedDrafts()).toHaveLength(before + 1)
     expect(checkedDrafts().at(-1)?.profile.name).toBe('shop2')
     // Connect writes this form now, and it is the one the Project has.
@@ -1202,6 +1203,149 @@ describe('the dialog after a load of the window (worfy-polish 467)', () => {
     await vi.waitFor(() => expect(connected).toHaveBeenCalledTimes(1))
     expect(calls('projects.connect.write').at(-1)).toMatchObject({ draft: { profile: { name: 'shop2' } } })
     expect(connected).toHaveBeenCalledWith(expect.objectContaining({ notice: null }))
+  })
+
+  it('nothing is checked before the end of a lost write is known, and the message about it comes back after an edit', async () => {
+    await loseTheWrite(ACCOUNTS)
+    const lost = screen.getByTestId('connect-message').textContent
+    const before = checkedDrafts().length
+    // What the Harness says of any draft once that write went through.
+    ipc.invoke.mockImplementation((channel: string) => Promise.resolve({ ok: true, value: channel === 'projects.connect.accounts' ? ACCOUNTS : REFUSED }))
+    for (const change of [() => type('test', 'pnpm test'), () => type('Gate fast', 'lint'), () => pick('bob'), () => fireEvent.click(screen.getByRole('button', { name: 'Check again' }))]) {
+      change()
+      await checked()
+      expect(screen.getByTestId('connect-message').textContent).toBe(lost)
+      expect((screen.getByRole('button', { name: 'Connect' }) as HTMLButtonElement).disabled).toBe(false)
+    }
+    expect(checkedDrafts()).toHaveLength(before)
+  })
+
+  /** «Check again», whose read answers `accounts`. */
+  const readAgain = async (accounts: unknown): Promise<void> => {
+    accountsAnswer(accounts)
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
+    await checked()
+  }
+  const FOUND = { ok: true, value: ACCOUNTS }
+  const NO_GH: GithubAccountsStep = { status: 'no-gh', reason: 'gh is not installed' }
+
+  it.each<[string, GithubAccountsStep, boolean, () => Promise<void>]>([
+    ['went to "No account"', ACCOUNTS, false, () => readAgain(LOST)],
+    ['found an account', NO_GH, false, () => readAgain(FOUND)],
+    [
+      'went to "No account", and the person picked the account of that write back',
+      ACCOUNTS,
+      false,
+      async () => {
+        await readAgain({ ok: true, value: { ...ACCOUNTS, selected: null } })
+        pick('alice')
+      },
+    ],
+    [
+      'went to "No account" and found the account again',
+      ACCOUNTS,
+      false,
+      async () => {
+        await readAgain(LOST)
+        await readAgain(FOUND)
+      },
+    ],
+    [
+      'went to "No account" over a changed command',
+      ACCOUNTS,
+      true,
+      async () => {
+        type('test', 'pnpm test')
+        await readAgain(LOST)
+      },
+    ],
+    [
+      'went to "No account" after the person had picked another one',
+      ACCOUNTS,
+      true,
+      async () => {
+        pick('bob')
+        await readAgain(LOST)
+      },
+    ],
+    [
+      'read them again after the person had changed the finish',
+      ACCOUNTS,
+      true,
+      async () => {
+        await finish('local-green')
+        await readAgain(FOUND)
+      },
+    ],
+  ])('the reading of the accounts after a lost write %s: the notice tells of later changes only for an edit', async (_name, accounts, late, change) => {
+    await loseTheWrite(accounts)
+    await change()
+    endedAs(ADDED, accounts)
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
+    await vi.waitFor(() => expect(connected).toHaveBeenCalledTimes(1))
+    expect(connected).toHaveBeenCalledWith(expect.objectContaining({ notice: late ? LATE_EDITS : null }))
+  })
+
+  it('an account the step chose by itself is no later change after a load of the window either', async () => {
+    await loseTheWrite(ACCOUNTS)
+    await readAgain(LOST)
+    endedAs(ADDED, ACCOUNTS)
+    reload()
+    await vi.waitFor(() => expect(connected).toHaveBeenCalledTimes(1))
+    expect(connected).toHaveBeenCalledWith(expect.objectContaining({ notice: 'shop was connected while this window loaded again.' }))
+  })
+
+  it('a write refused there with an account the step has changed since: the form shown is checked', async () => {
+    await loseTheWrite(ACCOUNTS)
+    await readAgain(LOST)
+    const before = checkedDrafts().length
+    endedAs(REFUSED, ACCOUNTS)
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
+    await vi.waitFor(() => expect(screen.getByTestId('connect-message').textContent).toContain('was refused there'))
+    await checked()
+    expect(screen.queryByText('the name is taken')).toBeNull()
+    expect(checkedDrafts().slice(before).map((each) => each.profile.github)).toEqual([expect.objectContaining({ account: null })])
+  })
+
+  it('a form changed over a lost write that could not be written there is checked', async () => {
+    await loseTheWrite()
+    type('test', 'pnpm test')
+    await checked()
+    const before = checkedDrafts().length
+    endedAs({ status: 'refused', issues: [{ path: '', kind: 'write', message: 'the disk is full' }] })
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
+    await vi.waitFor(() => expect(screen.getByTestId('connect-message').textContent).toBe('the disk is full'))
+    await checked()
+    expect(checkedDrafts().slice(before).map((each) => (each.profile.commands as { test: string }).test)).toEqual(['pnpm test'])
+  })
+
+  it.each<[string, { path: string; kind: string; message: string }[], string[], boolean]>([
+    ['problems of a field beside one of the write', [{ path: '', kind: 'write', message: 'the disk is full' }, ...REFUSED.issues], ['draft: the disk is full', 'the name is taken'], true],
+    ['no problem named', [], [], false],
+  ])('a refused write with %s: the footer says nothing of it, the form does', async (_name, issues, shown, disabled) => {
+    await toForm([])
+    await checked()
+    endedAs({ status: 'refused', issues })
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Connect' })).toBeTruthy())
+    expect(screen.queryByTestId('connect-message')).toBeNull()
+    for (const text of shown) expect(screen.getByText(text)).toBeTruthy()
+    expect((screen.getByRole('button', { name: 'Connect' }) as HTMLButtonElement).disabled).toBe(disabled)
+  })
+
+  it('a dialog kept by a worfy that did not keep the form of the write goes on after the load', async () => {
+    await loseTheWrite()
+    const older: Partial<ConnectProgress> = { ...progress! }
+    delete older.sent
+    window.sessionStorage.setItem('worfy.addProject', JSON.stringify({ window: null, machine: 'm-2', machineName: 'beta', folder, harnessHome: '/h', progress: older }))
+    const kept = keptAddProject(null)
+    window.sessionStorage.clear()
+    expect(kept?.progress).toMatchObject({ step: { kind: 'form' }, writeId: progress?.writeId })
+    endedAs(ADDED)
+    cleanup()
+    open(kept?.progress)
+    await vi.waitFor(() => expect(connected).toHaveBeenCalledTimes(1))
+    expect(connected).toHaveBeenCalledWith(expect.objectContaining({ notice: 'shop was connected while this window loaded again.' }))
   })
 
   it('a write that waited for another one in vain: the dialog says so, and Connect can be pressed again', async () => {
@@ -1226,6 +1370,21 @@ describe('the dialog after a load of the window (worfy-polish 467)', () => {
     await vi.waitFor(() => expect(connected).toHaveBeenCalledTimes(1))
     expect(calls('projects.connect.write').at(-1)).toMatchObject({ draft: { profile: { commands: { test: 'pnpm test' } } } })
     expect(connected).toHaveBeenCalledWith(expect.objectContaining({ notice: null }))
+  })
+
+  it('nothing was written there, and the form as it is now is refused: its problems stay on the form', async () => {
+    await loseTheWrite()
+    type('test', 'pnpm test')
+    await checked()
+    const before = checkedDrafts().length
+    ipc.invoke.mockImplementation((channel: string, input?: { follow?: boolean }) =>
+      Promise.resolve({ ok: true, value: channel === 'projects.connect.write' ? (input?.follow === true ? { status: 'unknown' } : REFUSED) : channel === 'projects.connect.check' ? { issues: [] } : { status: 'new', folder, harnessHome: '/h' } }),
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
+    await vi.waitFor(() => expect(screen.getByText('the name is taken')).toBeTruthy())
+    await checked()
+    expect(screen.getByText('the name is taken')).toBeTruthy()
+    expect(checkedDrafts()).toHaveLength(before)
   })
 
   it('a write that was refused there with the form as it is: its problems are on the form', async () => {

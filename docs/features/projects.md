@@ -325,10 +325,16 @@ Project joins the list there without changing that Machine's active Project, and
 The link waits 30 seconds for an answer. A longer draft or write goes on there, and the dialog waits for its end; Stop
 ends the draft. When the connection is lost the dialog says so: "Try again" takes the same draft, Connect asks how the
 write ended, and a new one starts only when worfy was started again there. A worfy there too old to be asked is named.
-The form stays open to edits meanwhile. When the lost write turns out done and the form says something else by then, the
-Project opens with the form as Connect sent it, and the notice says that the later changes are not in it and are made in "Edit
-profile…". When that write was refused, its problems are not put on the changed form: the dialog says it was refused, and
-checks the form as it is now.
+The form stays open to edits meanwhile, but no check of it runs until the end of that write is known: a Project it has made
+would stand in its own way, with its name and gate keys taken. The message about the lost connection stays, and Connect can be
+pressed after any edit and after "Check again" of the accounts. What Connect then learns:
+
+- The write is done: the Project opens with the form as Connect sent it. When the person has changed the form since, the notice
+  says that the later changes are not in it and are made in "Edit profile…". An account the dialog chose by itself as it read
+  the accounts again is no such change.
+- The write was refused: its problems are put on the form only when the form is still the same. Otherwise the dialog says that
+  the earlier one was refused, and checks the form as it is now.
+- Nothing was written: Connect writes the form as it is now.
 
 A window of the Linked machine itself loads again after a cut of the link longer than 10 seconds, and the dialog comes back
 in it at its step. The same happens after any other load of a window, such as View ▸ Reload on this Machine or "Reload

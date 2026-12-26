@@ -11,7 +11,7 @@ import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import type { LinkState } from '../../src/shared/ipc/link'
 import type { LinkedState } from '../../src/shared/ipc/linked'
 import type { ProfileDraft } from '../../src/shared/ipc/projects'
-import { ConnectProject } from '../../src/renderer/projects/ConnectProject'
+import { CHECK_DELAY_MS, ConnectProject } from '../../src/renderer/projects/ConnectProject'
 import { ms } from '../time-scale'
 
 vi.mock('electron', () => ({ app: { on: () => undefined }, BrowserWindow: { getAllWindows: () => [], fromWebContents: () => null } }))
@@ -63,9 +63,9 @@ const linkState = (): LinkState => ({
   tailscale: false,
 })
 
-async function start(options: { older?: boolean; slow?: string[] } = {}): Promise<void> {
+async function start(options: { older?: boolean; origin?: boolean; slow?: string[] } = {}): Promise<void> {
   const path: string = './connect-machines'
-  machines = await ((await import(/* @vite-ignore */ path)) as { connectMachines: (options: { older?: boolean; slow?: string[] }) => Promise<Machines> }).connectMachines(options)
+  machines = await ((await import(/* @vite-ignore */ path)) as { connectMachines: (options: { older?: boolean; origin?: boolean; slow?: string[] }) => Promise<Machines> }).connectMachines(options)
   asked = []
   ;(globalThis as { worfy?: WorfyBridge }).worfy = {
     invoke: async (channel: string, input: unknown) => {
@@ -86,7 +86,7 @@ async function start(options: { older?: boolean; slow?: string[] } = {}): Promis
   } as unknown as WorfyBridge
 }
 
-async function open(options: { older?: boolean; slow?: string[] } = {}): Promise<void> {
+async function open(options: { older?: boolean; origin?: boolean; slow?: string[] } = {}): Promise<void> {
   await start(options)
   const folder = { kind: 'git' as const, root: machines.root, repos: [{ name: 'shop', path: machines.root }], notice: null }
   render(<ConnectProject folder={folder} machine={machines.machine} machineName="beta" harnessHome="/h" onClose={() => undefined} onConnected={connected} onPickAnother={() => undefined} onFirstRun={() => undefined} />)
@@ -249,18 +249,51 @@ it('the connection lost during the write: «Connect» asks how it ended and writ
   expect(machines.beta).toMatchObject({ writes: 1, added: [machines.root] })
 }, ms(30_000))
 
-it('a form changed after the connection was lost: the Project has the one before it, and the notice says so (worfy-polish ticket 501)', async () => {
-  await open()
+// Once the write went through, the real `project-connect --check` finds the name and the keys of any draft of the
+// folder taken: by the Project that write made.
+const ENDED_UNKNOWN = 'The connection to beta was lost: the Project may have been connected there all the same. "Connect" asks how it ended.'
+/** A write that went through on beta while the connection was away; `form` is how the dialog stands over it. */
+async function lostWrite(options: { origin?: boolean } = {}): Promise<void> {
+  await open(options)
   await writePastTheLink()
   await act(() => machines.dropLink())
-  await until(() => expect(message()).not.toBeNull())
+  await until(() => expect(message()).toBe(ENDED_UNKNOWN))
   machines.releaseWrites()
   await until(() => expect(machines.beta.added).toEqual([machines.root]))
-  await act(() => machines.restoreLink())
-  typeInto('test', 'pnpm test')
-  await form()
+}
+const CHECKED = 'projects.connect.check'
+/** Longer than an edit waits for its check, and the check for the link. */
+const settle = (): Promise<void> => act(() => new Promise<void>((resolve) => setTimeout(resolve, CHECK_DELAY_MS + 250)))
+/** The form can be connected, tells of the lost connection, and names no problem with its own Project. */
+const askable = (): void => {
+  expect({ message: message(), connect: (screen.getByRole('button', { name: 'Connect' }) as HTMLButtonElement).disabled, problems: screen.queryAllByText(/is taken|already in the gate registry/).length }).toEqual({ message: ENDED_UNKNOWN, connect: false, problems: 0 })
+}
+
+it.each(['after the connection is back', 'while the connection is still away', 'before «Check again» of the accounts'])('a form changed %s: the Project has the one before it, and the notice says so (worfy-polish ticket 501)', async (when) => {
+  await lostWrite({ origin: when.includes('Check again') })
+  const checks = starts(CHECKED)
+  const back = (): Promise<void> => act(() => machines.restoreLink())
+  if (when === 'while the connection is still away') {
+    typeInto('test', 'pnpm test')
+    await settle()
+    askable()
+    await back()
+  } else {
+    await back()
+    typeInto('test', 'pnpm test')
+  }
+  if (when.includes('Check again')) {
+    press('Check again')
+    await until(() => expect((screen.getByRole('button', { name: 'Check again' }) as HTMLButtonElement).disabled).toBe(false))
+  }
+  await settle()
+  askable()
+  // The answer would say nothing true before the end of that write is known.
+  expect(starts(CHECKED)).toBe(checks)
   press('Connect')
   await until(() => expect(connected).toHaveBeenCalledTimes(1))
+  await settle()
+  expect(starts(CHECKED)).toBe(checks)
   expect(connected.mock.calls[0]![0]).toMatchObject({ project: { name: 'shop' }, notice: expect.stringContaining('shop has the form as it was before the connection was lost.') as unknown })
   expect(machines.beta).toMatchObject({ writes: 1, added: [machines.root] })
 }, ms(30_000))
@@ -446,6 +479,24 @@ it('a write that ended while the window of beta was away: it says the Project is
   // Nothing is left of the dialog.
   await load()
   expect(step()).toBeNull()
+}, ms(60_000))
+
+it('a form changed over a lost write, then the window loads again: it asks how that ended and tells of the changes (worfy-polish ticket 501)', async () => {
+  await writing()
+  await act(() => machines.dropLink())
+  await until(() => expect(message()).toBe(ENDED_UNKNOWN))
+  typeInto('test', 'npm run all')
+  await settle()
+  askable()
+  await away({
+    run: async () => {
+      machines.releaseWrites()
+      await until(() => expect(machines.beta.added).toEqual([machines.root]))
+    },
+  })
+  await added()
+  expect(notice()).toContain('shop was connected while this window loaded again. shop has the form as it was before the connection was lost.')
+  expect(machines.beta.writes).toBe(1)
 }, ms(60_000))
 
 it('a write that still runs after the load is waited for, and nothing is written twice', async () => {

@@ -803,6 +803,40 @@ check "--check waits for no lock" 0 '"ok": true' env PROJECT_CONNECT_LOCK_WAIT_M
 printf '%s-left' "$(node -e 'process.stdout.write(String(require("child_process").spawnSync(process.execPath, ["-e", ""]).pid))')" >"$LOCK/owner"
 check "the lock of a killed writer does not hold the next one up" 0 '"profileDir"' env PROJECT_CONNECT_LOCK_WAIT_MS=200 "$CONNECT" --no-qmd <"$T/later.json"
 [ ! -e "$LOCK" ] && ok "the lock of a killed writer is gone" || bad "the lock is still there"
+# lib/write-lock.cjs itself: whose lock it leaves alone. `process.kill` is replaced, so that no real process is asked.
+cat >"$T/lock-cases.cjs" <<'EOF'
+const fs = require("node:fs")
+const path = require("node:path")
+const [, , library, at] = process.argv
+const { takeWriteLock } = require(library)
+const heldBy = (name, token) => {
+    const lock = path.join(at, name)
+    fs.mkdirSync(lock)
+    fs.writeFileSync(path.join(lock, "owner"), token)
+    return lock
+}
+const said = (code) => () => {
+    throw Object.assign(new Error(code), { code })
+}
+const owner = (lock) => (fs.existsSync(lock) ? fs.readFileSync(path.join(lock, "owner"), "utf8") : "none")
+process.kill = said("EPERM")
+const foreign = heldBy("foreign.lock", "4242-other")
+console.log("not ours to signal:", takeWriteLock(foreign, { waitMs: 0, deadOwner: true }) === null, owner(foreign))
+process.kill = said("ESRCH")
+const gone = heldBy("gone.lock", "4242-other")
+console.log("gone:", takeWriteLock(gone, { waitMs: 0, deadOwner: true }) !== null)
+const mine = path.join(at, "mine.lock")
+const taken = takeWriteLock(mine)
+fs.writeFileSync(path.join(mine, "owner"), "4242-next")
+taken.release()
+console.log("another's now:", owner(mine))
+EOF
+mkdir -p "$T/lock-cases"
+lock_cases="$(node "$T/lock-cases.cjs" "$(node_path "$HARNESS/lib/write-lock.cjs")" "$T/lock-cases" 2>&1)"
+[[ "$lock_cases" == *"not ours to signal: true 4242-other"* ]] && ok "the lock of a process of another user is waited for, not taken over" || bad "a process that may not be signalled: $lock_cases"
+[[ "$lock_cases" == *"gone: true"* ]] && ok "the lock of a process that is gone is taken over" || bad "a process that is gone: $lock_cases"
+[[ "$lock_cases" == *"another's now: 4242-next"* ]] && ok "release() leaves a lock another writer holds now" || bad "release() of another writer's lock: $lock_cases"
+[ "$(cat "$T/lock-cases/mine.lock/owner" 2>&1)" = 4242-next ] && ok "so does the end of the process" || bad "the end of the process took another writer's lock"
 # A refused draft makes no Harness home.
 draft lone silent null "$T/no-such-repository" >"$T/lone.json"
 check "a refused draft without a Harness home is exit 1" 1 "is not a folder" env HARNESS_HOME="$T/no-home" "$CONNECT" --no-qmd <"$T/lone.json"

@@ -166,6 +166,9 @@ function formPaths(draft: ProfileDraft): string[] {
 
 const accountOf = (draft: ProfileDraft): string => text(getAt(draft, ['profile', 'github', 'account']))
 
+/** The two fields the account step fills, as one text. */
+const githubSays = (draft: ProfileDraft): string => JSON.stringify([accountOf(draft), text(getAt(draft, ['profile', 'workflow', 'finish']))])
+
 /** What the fields of the form say: a field left out and one emptied again say the same. */
 function fieldsSay(draft: ProfileDraft): string {
   const fields = formPaths(draft).filter((path) => !path.startsWith('gate['))
@@ -181,6 +184,9 @@ const goingOn = (step: ConnectStep = { kind: 'mode' }): ConnectStep => {
   const draftId = draftOf(step)
   return draftId === undefined ? step : { kind: 'drafting', draftId, activity: 'Asking for the draft…', stopping: step.kind === 'drafting' && step.stopping }
 }
+
+/** The write was given the form that is shown. */
+const UNCHANGED = { form: false, person: false }
 
 type WriteAnswer = IpcResult<InvokeOutput<'projects.connect.write'>>
 
@@ -218,8 +224,12 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
   /** The write under way, or the one whose end the connection lost: Connect asks for that before it writes again. */
   const [writeId, setWriteId] = useState<string | null>(saved?.writeId ?? null)
   const [writing, setWriting] = useState(writeId !== null)
-  /** The form that write was given. */
-  const [sent, setSent] = useState<ProfileDraft | null>(saved?.sent ?? null)
+  /** The connection lost the end of the write: "Connect" asks for it, whatever the form says by now. */
+  const endUnknown = writeId !== null && !writing
+  /** The form that write was given, and the same with what the account step has chosen by itself since. */
+  const [sent, setSent] = useState(saved?.sent ?? null)
+  /** The form has changed while no check of it could run: it is checked once the end of the write is known. */
+  const [unchecked, setUnchecked] = useState(false)
   /** The GitHub accounts are being read (from the form's start): Connect waits for the account they choose. */
   const [readingAccounts, setReadingAccounts] = useState(true)
   /** The account the person picked, and the finish they chose with the account it was for: a read of the accounts keeps both. */
@@ -338,6 +348,11 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
   }
 
   const check = async (next: ProfileDraft): Promise<void> => {
+    if (writeId !== null) {
+      // The write may have gone through: the Harness would call the name and the keys taken, by the person's own Project.
+      setUnchecked(true)
+      return
+    }
     const seq = ++checkSeq.current
     setChecking(true)
     await new Promise((resolve) => setTimeout(resolve, CHECK_DELAY_MS))
@@ -350,6 +365,14 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
       setCheckError(null)
     } else setCheckError(failureReason('projects.connect.check', result.error))
   }
+
+  const checkShown = useEffectEvent((): void => {
+    setUnchecked(false)
+    if (draft !== null) void check(draft)
+  })
+  useEffect(() => {
+    if (writeId === null && unchecked) queueMicrotask(() => checkShown())
+  }, [writeId, unchecked])
 
   const edit = (path: readonly string[], value: unknown): void => {
     if (draft === null) return
@@ -371,7 +394,7 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
 
   const chooseAccount = (choice: GithubChoice): void => {
     if (draft === null) return
-    let next = withGithubAccount(draft, choice)
+    let own = choice
     // While the accounts are read the choice is the step's own, no edit, unless the person picked an account before.
     if (!readingAccounts) {
       answerByEdit()
@@ -380,8 +403,10 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
       setMessage(null)
     } else {
       if (drafted !== null && accountOf(draft) === accountOf(drafted)) setDrafted(withGithubAccount(drafted, choice))
-      if (ownFinish !== null && ownFinish.account === choice.account) next = withGithubAccount(draft, ownFinish)
+      if (ownFinish !== null && ownFinish.account === choice.account) own = ownFinish
+      if (sent !== null && githubSays(draft) === githubSays(sent.shown)) setSent({ ...sent, shown: withGithubAccount(sent.shown, own) })
     }
+    const next = withGithubAccount(draft, own)
     setDraft(next)
     void check(next)
   }
@@ -415,8 +440,15 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
     return inspected.value.status === 'new' ? null : { ok: true, value: inspected.value }
   }
 
-  /** Whether the form says something else than the one the write whose end the connection lost was given. */
-  const editedSince = draft !== null && sent !== null && fieldsSay(draft) !== fieldsSay(sent)
+  /**
+   * How the form differs from the one the write whose end the connection lost was given: `form` — it says something
+   * else, `person` — by an edit, not only by what the account step chose since.
+   */
+  const changedSince = (): { form: boolean; person: boolean } => {
+    if (draft === null || sent === null) return UNCHANGED
+    const form = fieldsSay(draft) !== fieldsSay(sent.given)
+    return { form, person: form && fieldsSay(draft) !== fieldsSay(sent.shown) }
+  }
 
   const connect = async (): Promise<void> => {
     if (draft === null || writing || checking || readingAccounts || checkError !== null || issues.length > 0) return
@@ -424,58 +456,62 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
     setMessage(null)
     const write = (id: string) => {
       setWriteId(id)
-      setSent(draft)
+      setSent({ given: draft, shown: draft })
       return followed(call('projects.connect.write', { root: folder.root, draft, writeId: id, ...(vendorAccounts === undefined ? {} : { vendorAccounts }) }), () => followWrite(id), () => true)
     }
     let id = writeId ?? crypto.randomUUID()
     let result = await (writeId === null ? write(id) : endOfWrite(id))
     // The end of the write before is of the form it was given; a write from here on has this one.
-    let edited = writeId !== null && editedSince
+    let changed = writeId === null ? UNCHANGED : changedSince()
     if (result === null) {
       id = crypto.randomUUID()
-      edited = false
+      changed = UNCHANGED
       result = await write(id)
     }
-    writeEnded(id, result, edited)
+    writeEnded(id, result, changed)
   }
 
   /**
-   * What the dialog says and does at the end of the write `id`. `edited`: it was given another form than the one shown;
-   * `loaded`: it was under way as the window loaded again.
+   * What the dialog says and does at the end of the write `id`. `changed`: how the form shown differs from the one it was
+   * given; `loaded`: it was under way as the window loaded again.
    */
-  const writeEnded = (id: string, result: WriteAnswer, edited: boolean, loaded = false): void => {
+  const writeEnded = (id: string, result: WriteAnswer, changed: { form: boolean; person: boolean }, loaded = false): void => {
     setWriting(false)
-    const machineLost = result.ok ? undefined : LINK_UNREACHABLE.exec(result.error)?.[1]
-    setWriteId(machineLost === undefined ? null : id)
+    // The connection was lost: the footer says so (endUnknown) until "Connect" has asked for the end.
+    const lost = !result.ok && LINK_UNREACHABLE.test(result.error)
+    setWriteId(lost ? id : null)
+    if (lost) return
     if (!result.ok) {
       setMessage({
         error: true,
         text:
-          machineLost !== undefined
-            ? `The connection to ${machineLost} was lost: the Project may have been connected there all the same. "Connect" asks how it ended.`
-            : LINK_NO_ANSWER.test(result.error) || NOT_KNOWN_THERE.test(result.error)
-              ? `${otherName} runs an older worfy that cannot say later how this ended: the Project may be connected there already. Look for it in the list of its Projects.`
-              : failureReason('projects.connect.write', result.error),
+          LINK_NO_ANSWER.test(result.error) || NOT_KNOWN_THERE.test(result.error)
+            ? `${otherName} runs an older worfy that cannot say later how this ended: the Project may be connected there already. Look for it in the list of its Projects.`
+            : failureReason('projects.connect.write', result.error),
       })
       return
     }
     const answer = result.value
     if (answer.status === 'added') {
+      setUnchecked(false)
       const { name } = answer.project
       const said = [
         loaded ? `${name} was connected while this window loaded again.` : null,
-        edited ? `${name} has the form as it was before the connection was lost. Later changes are not in it: make them in "Edit profile…".` : null,
+        changed.person ? `${name} has the form as it was before the connection was lost. Later changes are not in it: make them in "Edit profile…".` : null,
         answer.notice,
       ].filter((line) => line !== null)
       onConnected({ project: answer.project, notice: said.length === 0 ? null : said.join(' '), state: answer.state })
     } else if (answer.status === 'refused' && answer.issues.length > 0 && answer.issues.every((issue) => issue.kind === 'write')) {
       // The write itself failed, the lock of another one included: no field is wrong, and Connect can be pressed again.
       setMessage({ error: true, text: answer.issues.map((issue) => issue.message).join('; ') })
-    } else if (answer.status === 'refused' && edited && draft !== null) {
+    } else if (answer.status === 'refused' && changed.form) {
       setMessage({ error: false, text: 'The form as it was before the connection was lost was refused there, and nothing was written. "Connect" writes this one.' })
-      void check(draft)
-    } else if (answer.status === 'refused') setIssues(answer.issues)
-    else if (answer.status === 'unknown') setMessage({ error: true, text: `worfy was started again on ${otherName} meanwhile: whether the Project was connected is not known. Look for it in the list of its Projects.` })
+      // Whatever changed it has left it unchecked: it is checked now.
+    } else if (answer.status === 'refused') {
+      // The script has checked this very form.
+      setUnchecked(false)
+      setIssues(answer.issues)
+    } else if (answer.status === 'unknown') setMessage({ error: true, text: `worfy was started again on ${otherName} meanwhile: whether the Project was connected is not known. Look for it in the list of its Projects.` })
     else setMessage({ error: true, text: answer.reason })
   }
 
@@ -486,7 +522,7 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
       setWriting(false)
       setWriteId(null)
       setMessage({ error: true, text: `Nothing was written: ${otherName} does not know that Connect any more, and its Harness does not know the folder.` })
-    } else writeEnded(id, result, editedSince, true)
+    } else writeEnded(id, result, changedSince(), true)
   }
 
   /** The window loaded again under the dialog: the end of the draft and of the write that may still go on. */
@@ -612,7 +648,8 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
 
   let body: ReactNode
   let footer: ReactNode
-  const shownMessage = message ?? (step.kind === 'form' && checkError !== null && !checking ? { error: true, text: `The draft could not be checked: ${checkError}` } : null)
+  const lostMessage = `The connection to ${otherName} was lost: the Project may have been connected there all the same. "Connect" asks how it ended.`
+  const shownMessage = message ?? (endUnknown ? { error: true, text: lostMessage } : step.kind === 'form' && checkError !== null && !checking ? { error: true, text: `The draft could not be checked: ${checkError}` } : null)
   const footerText = shownMessage ? (
     <span style={shownMessage.error ? styles.footerError : styles.footerMessage} role={shownMessage.error ? 'alert' : 'status'} data-testid="connect-message">
       {shownMessage.text}

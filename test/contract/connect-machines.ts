@@ -34,13 +34,15 @@ function older(handlers: HandlerModule): HandlerModule {
   })
 }
 
-export async function connectMachines(options: { older?: boolean; /** The channels the link waits for only LINK_WAIT_MS. */ slow?: string[] } = {}) {
+export async function connectMachines(options: { older?: boolean; origin?: boolean; /** The channels the link waits for only LINK_WAIT_MS. */ slow?: string[] } = {}) {
   const slow = options.slow ?? SLOW
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'worfy-connect-link-')))
   const root = join(scratch, 'shop')
   mkdirSync(root)
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')))
   execFileSync('git', ['init', '-q', '-b', 'main', root], { env })
+  // With an origin the dialog asks gh there for its accounts, and offers "Check again".
+  if (options.origin === true) execFileSync('git', ['-C', root, 'remote', 'add', 'origin', 'https://git.example.com/acme/shop.git'], { env })
   mkdirSync(join(scratch, 'claude-home'))
   vi.stubEnv('WORFY_DATA_DIR', join(scratch, 'data'))
   vi.stubEnv('WORFY_CLAUDE_HOME', join(scratch, 'claude-home'))
@@ -66,14 +68,24 @@ export async function connectMachines(options: { older?: boolean; /** The channe
   let written = false
   let releaseHarness: () => void = () => undefined
   let harnessHeld = Promise.resolve()
-  const out = (value: unknown) => ({ code: 0, stdout: JSON.stringify(value), stderr: '' })
+  const out = (value: unknown, code = 0) => ({ code, stdout: JSON.stringify(value), stderr: '' })
+  /** What `--check` says of any draft of the folder once a write of it went through: its own Project is in the way. */
+  const taken = () => ({
+    ok: false,
+    errors: [
+      { path: 'profile.name', kind: 'conflict', message: `the name is taken: ${join(scratch, 'projects', 'shop')} exists` },
+      { path: 'gate[0].key', kind: 'conflict', message: 'the key shop is already in the gate registry' },
+      { path: 'gate[0].match', kind: 'conflict', message: `${root} is already in the gate registry` },
+    ],
+  })
   const standIns = (app: ConnectDeps): ConnectDeps => ({
     ...app,
     gh: () => Promise.reject(new Error('no gh')),
     profile: () => Promise.resolve({ code: written ? 0 : 3, stdout: written ? JSON.stringify(draft.profile) : '', stderr: '' }),
     gateRegistries: () => Promise.resolve([]),
     connect: async (args: readonly string[], stdin: string) => {
-      if (args.length > 0) return out(args[0] === '--facts' ? { repos: [] } : { ok: true, issues: [] })
+      if (args[0] === '--facts') return out({ repos: [] })
+      if (args.length > 0) return written ? out(taken(), 1) : out({ ok: true })
       beta.writes++
       given.push(JSON.parse(stdin) as ProfileDraft)
       await new Promise<void>((resolve) => waiting.push(resolve))
