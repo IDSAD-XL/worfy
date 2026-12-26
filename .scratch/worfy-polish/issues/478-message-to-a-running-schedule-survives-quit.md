@@ -24,8 +24,11 @@ Source: «Итог» ticket-а 476, 2026-12-26 (прочитано в коде, 
 ## Готово, когда
 
 - [ ] Test-ы на выход, падение и Update, красные без исправления; сообщение приходит один раз и не уходит само без хозяина.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on the 11 changed test files exit 0; the tests of quit and crash were red on the base (9 of 39), 18 mutants red; the Update is tested as the quit it is · mac - · b37546352df47c9560175559d2324798ed7d4efe
 - [ ] Test на каждый из пунктов 5–7, красный без исправления.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on the 11 changed test files exit 0; points 5 and 7 were red without the code, point 6 with the title of the base · mac - · b37546352df47c9560175559d2324798ed7d4efe
 - [ ] Прежние test-ы Schedules и Continuity зелёные; `docs/features/schedules.md` говорит то же, что код.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` on 208 test files of the touched modules exit 0, `node scripts/check-feature-docs.mjs` exit 0 · mac - · b37546352df47c9560175559d2324798ed7d4efe
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
