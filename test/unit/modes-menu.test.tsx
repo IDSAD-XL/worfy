@@ -696,7 +696,7 @@ describe('Auto-approval in the menu', () => {
     expect(group().textContent).toMatch(/^Auto-approval/u)
     const radios = within(group()).getAllByRole('menuitemradio')
     expect(radios.map((item) => item.querySelector('.w-modes__item-label')?.textContent)).toEqual(['Off', 'Shadow', 'On', 'All'])
-    expect(radios.map((item) => item.querySelector('.w-modes__item-detail')?.textContent)).toEqual(['Refuse every request', 'Refuse, and log what would pass', 'Answer by the Approval policy', 'Allow every request, in every Session'])
+    expect(radios.map((item) => item.querySelector('.w-modes__item-detail')?.textContent)).toEqual(['In runs: refuse every request', 'In runs: refuse, log what would pass', 'In runs: answer by the Approval policy', 'Every Session: allow every request'])
     expect(radios.map((item) => item.getAttribute('aria-checked'))).toEqual(['false', 'true', 'false', 'false'])
     expect(radios.map(marked)).toEqual([false, true, false, false])
     expect(radios.map((item) => item.getAttribute('aria-disabled'))).toEqual([null, null, null, null])
@@ -910,9 +910,55 @@ describe('choosing Auto-approval All (worfy-polish ticket 497)', () => {
     await mount()
     await choose('All')
     expect(dialog()).toBeNull()
+    // Nothing was asked and nothing closed: the menu is as it was.
+    expect(menu()).not.toBeNull()
     await choose('Off')
     expect(dialog()).toBeNull()
     expect(written()).toEqual(['off'])
+  })
+
+  it('while another mode is being written All asks nothing: its "yes" would go nowhere', async () => {
+    main = preload({ auto: ['off'], hold: true })
+    await mount()
+    await choose('On')
+    await choose('All')
+    expect(dialog()).toBeNull()
+    await act(async () => main.hold!())
+    await settle()
+    expect(slot('auto-approval').getAttribute('data-state')).toBe('on')
+    expect(dialog()).toBeNull()
+    expect(written()).toEqual(['on'])
+  })
+
+  it('a held Enter chooses once: its repeats answer no question, open no menu and switch nothing', async () => {
+    main = preload({ auto: ['off'] })
+    await mount()
+    const held = async (element: Element, key: string) => {
+      let passed = true
+      await act(async () => {
+        passed = fireEvent.keyDown(element, { key, repeat: true })
+      })
+      return passed
+    }
+    await openMenu()
+    await press(position('All'), 'Enter')
+    await settle()
+    expect(document.activeElement).toBe(button('Cancel'))
+    // A press not taken by the page is one the browser turns into a click of the button.
+    for (const key of ['Enter', ' ']) expect(await held(button('Cancel'), key)).toBe(false)
+    expect(dialog()).not.toBeNull()
+    await click(button('Cancel'))
+    for (const key of ['Enter', ' ']) expect(await held(trigger(), key)).toBe(false)
+    expect(menu()).toBeNull()
+    await openMenu()
+    for (const key of ['Enter', ' ']) await held(ecoItem(), key)
+    await settle()
+    expect(ecoCalls().filter((call) => call.channel === 'ecoMode.set')).toEqual([])
+    // An arrow held goes on through the menu.
+    expect(await held(ecoItem(), 'Shift')).toBe(true)
+    await press(ecoItem(), 'Enter')
+    await settle()
+    expect(ecoCalls().filter((call) => call.channel === 'ecoMode.set')).toHaveLength(1)
   })
 
   it('the question goes when the mode cannot be chosen any more or All was set elsewhere, and does not come back by itself', async () => {
@@ -924,6 +970,7 @@ describe('choosing Auto-approval All (worfy-polish ticket 497)', () => {
       expect(dialog()).not.toBeNull()
       changed(mode, blocked)
       expect(dialog()).toBeNull()
+      expect(document.activeElement).toBe(trigger())
       changed('off')
       expect(dialog()).toBeNull()
     }
@@ -959,6 +1006,15 @@ describe('a window on a Linked machine', () => {
     expect(question.textContent).not.toContain('this Machine')
     await click(within(question).getByRole('button', { name: 'Allow everything' }))
     expect(writes()).toEqual([{ channel: 'autoApproval.set', input: { projectId: PROJECT, mode: 'all' }, machine: MACHINE }])
+  })
+
+  it('Auto-approval All on a Machine whose worfy is older than it: the toast says to update that worfy, not what its check of the input found', async () => {
+    onLinked()
+    main = preload({ machines: { [MACHINE]: 'Studio Mac' }, auto: ['off'], autoSet: 'autoApproval.set: invalid input\n✖ Invalid option: expected one of "off"|"shadow"|"on"\n  → at mode' })
+    await mount()
+    await choose('All')
+    await click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Allow everything' }))
+    expect(await shownToasts()).toEqual([{ kind: 'error', text: 'Auto-approval was not set to All: worfy on Studio Mac does not know this mode yet. Update worfy there.' }])
   })
 
   it('full access: the menu shows the modes of the Machine of the Project, and every choice goes there through linked.invoke', async () => {

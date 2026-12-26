@@ -45,8 +45,13 @@ export const AUTO_APPROVAL_ALL =
 /** The tooltip of each position. */
 export const AUTO_APPROVAL_TITLES: Readonly<Record<AutoApprovalMode, string>> = { off: AUTO_APPROVAL_OFF, shadow: AUTO_APPROVAL_SHADOW, on: AUTO_APPROVAL_ON, all: AUTO_APPROVAL_ALL }
 
-/** The line under each position in the menu. */
-export const AUTO_APPROVAL_DETAILS: Readonly<Record<AutoApprovalMode, string>> = { off: 'Refuse every request', shadow: 'Refuse, and log what would pass', on: 'Answer by the Approval policy', all: 'Allow every request, in every Session' }
+/** The line beside each position in the menu: where it acts, then what it does with a permission request. */
+export const AUTO_APPROVAL_DETAILS: Readonly<Record<AutoApprovalMode, string>> = {
+  off: 'In runs: refuse every request',
+  shadow: 'In runs: refuse, log what would pass',
+  on: 'In runs: answer by the Approval policy',
+  all: 'Every Session: allow every request',
+}
 
 /**
  * The tooltip while main keeps the mode Off: why, and what applies once the reason is gone. `machine` — the
@@ -78,6 +83,15 @@ export function blockedHereReason(blocked: string): string {
 }
 
 const TOAST_KEY = 'auto-approval'
+
+/**
+ * Why `mode` was not set, for the toast. The worfy of Linked machine `machine` from before All refuses the word itself, and
+ * its answer is the check of the call's input, nothing to show a person: the toast says what to do (worfy-polish ticket 497).
+ */
+function notSet(mode: AutoApprovalMode, error: string, machine: string | null): string {
+  if (mode === 'all' && machine !== null && error.startsWith('autoApproval.set: invalid input')) return `worfy on ${machine} does not know this mode yet. Update worfy there.`
+  return readableReason(failureReason('autoApproval.set', error))
+}
 
 /** What the Modes menu shows of Auto-approval, and the one thing it does. */
 export interface AutoApproval {
@@ -187,7 +201,7 @@ export function useAutoApproval(projectId: string, onThisMachine = false): AutoA
       kind: 'error',
       key: TOAST_KEY,
       projectId,
-      text: `Auto-approval was not set to ${AUTO_APPROVAL_LABELS[mode]}: ${readableReason(failureReason('autoApproval.set', result.error))}`,
+      text: `Auto-approval was not set to ${AUTO_APPROVAL_LABELS[mode]}: ${notSet(mode, result.error, machine)}`,
       testId: 'auto-approval-toast',
     })
     // The write may have gone through on the Machine of the Project with its answer lost: no guess

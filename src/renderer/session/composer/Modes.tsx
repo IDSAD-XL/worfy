@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { AUTO_APPROVAL_MODES, type AutoApprovalMode } from '../../../shared/settings/app-settings'
 import { useOrchestratorViews } from '../../canvas/nodes/orchestrator-view'
 import { Menu, MenuCheckboxItem, MenuRadioGroup, MenuRadioItem, MenuSeparator } from '../../theme/kit/Menu'
@@ -86,6 +86,17 @@ function Reason({ id, text }: { id: string; text: string | null }) {
   )
 }
 
+/**
+ * Ignores Enter and Space that a held key repeats, on the button, in the menu and in the question alike: each step moves
+ * the focus to the next one, so a key held on All would answer the question, open the menu again and switch Eco mode with
+ * every repeat (worfy-polish ticket 497). One press is one choice.
+ */
+function onePress(event: KeyboardEvent): void {
+  if (!event.repeat || (event.key !== 'Enter' && event.key !== ' ')) return
+  event.preventDefault()
+  event.stopPropagation()
+}
+
 /** The menu of the Orchestrator of Project `projectId`. */
 function ModesMenu({ projectId }: { projectId: string }) {
   const eco = useEcoMode(projectId)
@@ -108,19 +119,21 @@ function ModesMenu({ projectId }: { projectId: string }) {
 
   const chooseAuto = (mode: AutoApprovalMode): void => {
     if (mode !== 'all') return auto.choose(mode)
-    if (auto.mode === 'all' || auto.busy) return
+    if (auto.busy) return
     // The question takes the focus, and that closes the menu (theme/kit/Menu.tsx). A menu closed here, the focus still in
     // it, would give it to the button after the question took it: off Cancel, behind the window.
     setAsking(true)
   }
-  const endAsking = (): void => {
-    setAsking(false)
-    // The menu the question came from is gone, so the focus goes to its button.
-    button.current?.focus()
-  }
 
-  // The question goes once there is nothing to choose: access went read-only, or All was set elsewhere.
+  // No question with nothing to choose: All is in force already or was set elsewhere, or access went read-only.
   if (asking && (auto.unavailable !== null || auto.mode === 'all')) setAsking(false)
+
+  // The menu the question came from is gone, so once the question went, however it did, the focus goes to its button.
+  const asked = useRef(false)
+  useEffect(() => {
+    if (asked.current && !asking) button.current?.focus()
+    asked.current = asking
+  }, [asking])
 
   const autoChecked = (mode: string): boolean => auto.mode === mode
   const trigger = (
@@ -140,7 +153,8 @@ function ModesMenu({ projectId }: { projectId: string }) {
   // Over the button: the bar stands at the bottom of the Session view. On the layer of a menu over a
   // dialog: the composer is in a Session window and in focus mode too.
   return (
-    <>
+    // The menu and the question are drawn elsewhere in the page, but their keys come through here: React's tree, not the page's.
+    <span style={{ display: 'contents' }} onKeyDownCapture={onePress}>
       <Menu open={open} onOpenChange={setOpen} trigger={trigger} label="Modes" className="w-modes__menu" testId="modes-menu" side="top" align="start" loopFocus={false} layer="dialogMenu">
         <MenuCheckboxItem
           className="w-modes__item"
@@ -208,14 +222,14 @@ function ModesMenu({ projectId }: { projectId: string }) {
       {asking ? (
         <ApproveAllDialog
           machine={auto.machine}
-          onCancel={endAsking}
+          onCancel={() => setAsking(false)}
           onConfirm={() => {
-            endAsking()
+            setAsking(false)
             auto.choose('all')
           }}
         />
       ) : null}
-    </>
+    </span>
   )
 }
 
