@@ -296,6 +296,13 @@ describe("an agent's ask of this Machine in a window on a Linked machine", () =>
     acceptLayoutState({ projectId: PROJECT, revision: 1, layout: { nodes: [{ id: 'orch', kind: ORCHESTRATOR_KIND, x: 0, y: 0, w: 10, h: 10, data: {} }] } } as unknown as LayoutState)
   }
 
+  it('has no "change in Modes": the Orchestrator this window could open is the one of the Linked machine', async () => {
+    await layoutWithOrchestrator()
+    const dialog = await ask()
+    expect(within(dialog).getByTestId('start-autopilot-modes').textContent).toContain('Auto-continue')
+    expect(within(dialog).queryByRole('button', { name: 'change in Modes' })).toBeNull()
+  })
+
   it('in a window on this Machine it has the link, which refuses the ask and opens the Orchestrator here', async () => {
     window.history.replaceState(null, '', '/')
     await layoutWithOrchestrator()

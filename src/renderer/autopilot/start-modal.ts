@@ -30,7 +30,8 @@
 // gets; a start past another run is only ever a person's click in the window of "Run all accepted".
 //
 // "change in Modes" of the window (openOrchestratorModes) shows the Session view of the Project's
-// Orchestrator and opens the Modes menu under its input field (session/composer/Modes.tsx).
+// Orchestrator and opens the Modes menu under its input field (session/composer/Modes.tsx). An agent's ask in a window
+// on a Linked machine has no such link (worfy-polish ticket 491).
 import { create } from 'zustand'
 import { MAX_QUEUE_EPICS } from '../../shared/autopilot/epic-queue'
 import type { RunMode } from '../../shared/autopilot/run-mode'

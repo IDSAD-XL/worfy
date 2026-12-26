@@ -33,7 +33,9 @@
 //   An ask of the Assistant says «Asked by the Assistant», and at the end «time is up — nothing started»: no
 //   Session the person could look up asked. The window stays until main started the run or refused it, the refusal
 //   is a toast (start-modal.ts); a click before the deadline is not "time up" while main works on it.
-//   The facts and the Modes of such an ask are read on this Machine, whichever Machine the window shows.
+//   The facts and the Modes of such an ask are read on this Machine, whichever Machine the window shows. In a window on a
+//   Linked machine the ask has no "change in Modes": the Orchestrator it would open is that Machine's (worfy-polish
+//   ticket 491).
 // - The "Queue" view (worfy-autopilot-queue ticket 16): "Run all accepted" of the Command palette, and an
 //   agent's ask with a list of Epics. The title counts the ticked Epics and their Waves ("Start Autopilot ·
 //   3 Epics, 6 Waves"); under it "N Epics are accepted and waiting…" (or the agent's "Asked by …"); the
@@ -248,7 +250,8 @@ function ModeChip({ label, on, title }: { label: string; on: boolean | null; tit
   return <Chip variant={MODE_CHIP[`${on}`]} icon={<span className="w-chip__dot" aria-hidden="true" />} label={label} title={title} data-on={on === null ? undefined : String(on)} />
 }
 
-function ModesFact({ projectId, onThisMachine, onChange, off }: { projectId: string; onThisMachine: boolean; onChange: () => void; off: boolean }) {
+/** `onChange` null: no "change in Modes", the window cannot show the Orchestrator the Modes are of. */
+function ModesFact({ projectId, onThisMachine, onChange, off }: { projectId: string; onThisMachine: boolean; onChange: (() => void) | null; off: boolean }) {
   const eco = useEcoMode(projectId, onThisMachine)
   const auto = useAutoApproval(projectId, onThisMachine)
   const cont = useAutoContinue(projectId, onThisMachine)
@@ -260,14 +263,16 @@ function ModesFact({ projectId, onThisMachine, onChange, off }: { projectId: str
       <ModeChip label={`Eco ${word(eco.on, eco.reading)}`} on={eco.on} title={eco.unavailable ?? eco.title} />
       <ModeChip label={`Auto-approval ${auto.mode === null ? unknown(auto.reading) : AUTO_APPROVAL_LABELS[auto.mode]}`} on={auto.mode === null ? null : auto.mode !== 'off'} title={auto.unavailable ?? (auto.mode === null ? 'Auto-approval' : AUTO_APPROVAL_TITLES[auto.mode])} />
       <ModeChip label={`Auto-continue ${word(cont.on, cont.reading)}`} on={cont.on} title={cont.unavailable ?? cont.title} />
-      <button type="button" className="w-link w-apstart__link" data-testid="start-autopilot-change-modes" disabled={off} onClick={onChange}>
-        change in Modes
-      </button>
+      {onChange === null ? null : (
+        <button type="button" className="w-link w-apstart__link" data-testid="start-autopilot-change-modes" disabled={off} onClick={onChange}>
+          change in Modes
+        </button>
+      )}
     </Fact>
   )
 }
 
-function FactsGrid({ facts, open, queue, empty, onChangeModes, off }: { facts: Facts; open: OpenStart; queue: boolean; empty: boolean; onChangeModes: () => void; off: boolean }) {
+function FactsGrid({ facts, open, queue, empty, onChangeModes, off }: { facts: Facts; open: OpenStart; queue: boolean; empty: boolean; onChangeModes: (() => void) | null; off: boolean }) {
   const answer = facts.answer
   const pending = <span className="w-apstart__muted">{facts.kind === 'reading' ? '…' : '—'}</span>
   // The queue view lists its Epics in the queue below, not here.
@@ -405,6 +410,8 @@ function StartWindow({ open }: { open: OpenStart }) {
     setStarting(true)
     void open.startAnyway(elsewhere.mode ?? undefined, elsewhere.epics).then((reason) => open.settle(reason), failed)
   }
+  // An agent's ask is about this Machine; in a window on a Linked machine every Session view is that Machine's.
+  const modesShownHere = open.from !== 'agent' || windowMachine() === null
   const changeModes = (): void => {
     if (off) return
     open.cancel?.()
@@ -487,7 +494,7 @@ function StartWindow({ open }: { open: OpenStart }) {
             Could not read the facts of this start: {facts.reason}
           </p>
         ) : null}
-        <FactsGrid facts={facts} open={open} queue={queue} empty={empty} onChangeModes={changeModes} off={off} />
+        <FactsGrid facts={facts} open={open} queue={queue} empty={empty} onChangeModes={modesShownHere ? changeModes : null} off={off} />
         {queue ? (
           <div className="w-apstart__section">
             <h3>
