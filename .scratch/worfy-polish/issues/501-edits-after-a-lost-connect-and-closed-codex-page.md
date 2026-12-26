@@ -19,8 +19,10 @@ Source: чтение кода на `ae189bc28`, 2026-12-26
 
 - [ ] Test на каждый подтверждённый пункт, красный без исправления.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/connect-project.test.tsx test/contract/connect-over-link.test.tsx test/contract/vendors-ipc.test.ts test/contract/codex-account.test.ts test/unit/settings-health.test.tsx --repeats 9` exit 0, `bash harness/bin/tests/project-connect.test.sh` exit 0 · mac - · c5711986bfedbe897ac85b7caa793c18c9e31e94
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/connect-project.test.tsx test/contract/connect-over-link.test.tsx test/contract/vendors-ipc.test.ts test/contract/codex-account.test.ts test/unit/settings-health.test.tsx --repeats 9` exit 0, `bash harness/bin/tests/project-connect.test.sh` exit 0 · mac - · f46eea188a4c67cb11bad33837b786648dc015b8
 - [ ] Прежние test-ы тронутых модулей зелёные; страницы `docs/features/` говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 54 test files of the touched modules exit 0, `profile-set*.test.sh` exit 0, `node scripts/check-feature-docs.mjs` exit 0 · mac - · c5711986bfedbe897ac85b7caa793c18c9e31e94
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 54 test files of the touched modules exit 0, `profile-set*.test.sh` exit 0, `node scripts/check-feature-docs.mjs` exit 0 · mac - · f46eea188a4c67cb11bad33837b786648dc015b8
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -37,6 +39,8 @@ Source: чтение кода на `ae189bc28`, 2026-12-26
 4. Два `project-connect` сразу: второй Project пропадал из Gate registry, его Profile оставался. Чтение и запись, в том числе у `--remove`, идут под lock-ом `.project-connect.lock` в Harness home. Lock `profile-set` вынесен в `harness/lib/write-lock.cjs`, и оба script-а берут его оттуда. Ждущий сдаётся через 10 секунд: exit 1, ничего не изменено. Lock убитого процесса снимается сразу, потому что worfy убивает script при выходе. На время qmd lock отпущен.
 
 Вместе с пунктом 4: отказ самой записи (kind `write`) больше не выключает Connect до следующей правки, иначе «try again» нельзя было бы выполнить.
+
+Review, раунд 1 (REJECTED). Главный случай пункта 1 с настоящим Harness не работал: после удавшейся записи `project-connect --check` отвечает, что имя и ключи заняты, Connect гас, и конец записи нельзя было спросить. Test этого не видел: stand-in всегда отвечал ok. Теперь stand-in отвечает конфликтами настоящего script-а, а форма не проверяется, пока конец записи неизвестен: сообщение об обрыве остаётся, Connect активен после правок, без связи и после «Check again». После ответа изменённая форма проверяется. Аккаунт, который шаг аккаунтов выбрал сам, поздней правкой не считается. Добавлены test-ы на выживших mutant-ов, в том числе на EPERM и чужой lock в `write-lock.cjs`. Осталось: если конец записи узнать нельзя (старый worfy на той Machine или Harness не ответил), следующая правка проверяется, и конфликт с собственным Project виден; сообщение перед этим советует искать Project в списке.
 
 Файлов не было в «Где в коде»: `harness/bin/profile-set`, `harness/lib/write-lock.cjs`, `src/renderer/projects/connect-progress.ts`, `src/main/vendors/account.ts`.
 

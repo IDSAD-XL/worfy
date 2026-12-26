@@ -10,61 +10,85 @@ Connect терял ответ вместе со связью, человек п�
 
 ## 2. Форма, ушедшая в запись, запоминается
 
-Code: `src/renderer/projects/ConnectProject.tsx:425-439` · key lines: 427, 433, 436
+Code: `src/renderer/projects/ConnectProject.tsx:457-471` · key lines: 459, 465, 468
 
 ```tsx
     const write = (id: string) => {
       setWriteId(id)
-      setSent(draft)
+      setSent({ given: draft, shown: draft })
       return followed(call('projects.connect.write', { root: folder.root, draft, writeId: id, ...(vendorAccounts === undefined ? {} : { vendorAccounts }) }), () => followWrite(id), () => true)
     }
     let id = writeId ?? crypto.randomUUID()
     let result = await (writeId === null ? write(id) : endOfWrite(id))
     // The end of the write before is of the form it was given; a write from here on has this one.
-    let edited = writeId !== null && editedSince
+    let changed = writeId === null ? UNCHANGED : changedSince()
     if (result === null) {
       id = crypto.randomUUID()
-      edited = false
+      changed = UNCHANGED
       result = await write(id)
     }
-    writeEnded(id, result, edited)
+    writeEnded(id, result, changed)
 ```
 
 - Что делает: хранит отправленную форму рядом с `writeId` и отмечает, что ответ относится к другой форме. Если там ничего не записано, пишет текущую форму, и отметка снимается.
-- Почему здесь: ticket называет `connect()`. Форма сравнивается через `fieldsSay`, которым диалог уже решает, есть ли правки, поэтому взятая назад правка не считается.
+- Почему здесь: ticket называет `connect()`. Форма сравнивается через `fieldsSay`, которым диалог уже решает, есть ли правки, поэтому взятая назад правка не считается. Вторая копия, `shown`, меняется вместе с аккаунтом, который шаг аккаунтов выбрал сам: такой выбор — не правка человека.
 - Без него: Project открывается со старыми значениями молча.
 - Требование: [Что происходит и что делаем](../issues/501-edits-after-a-lost-connect-and-closed-codex-page.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: после перезагрузки окна сравнивается форма, какой она была до неё; отправленная лежит в session storage вместе с остальным диалогом.
 
-## 3. Что говорит диалог в конце записи
+## 3. Пока конец записи неизвестен, форма не проверяется
 
-Code: `src/renderer/projects/ConnectProject.tsx:463-477` · key lines: 467, 471, 476
+Code: `src/renderer/projects/ConnectProject.tsx:350-356` · key lines: 351, 353
+
+```tsx
+  const check = async (next: ProfileDraft): Promise<void> => {
+    if (writeId !== null) {
+      // The write may have gone through: the Harness would call the name and the keys taken, by the person's own Project.
+      setUnchecked(true)
+      return
+    }
+    const seq = ++checkSeq.current
+```
+
+- Что делает: при непустом `writeId` проверка откладывается до ответа о той записи. Поэтому на форме нет ни замечаний, ни ошибки проверки, Connect активен, а внизу снова стоит сообщение об обрыве.
+- Почему здесь: все правки и чтение аккаунтов идут через `check`. Настоящий `project-connect --check` после удавшейся записи отвечает «the name is taken» и двумя конфликтами registry: мешает Project самого человека.
+- Без него: Connect неактивен после первой же правки, и конец записи не спросить. Так было до review: stand-in в test-е отвечал на `--check` всегда ok.
+- Требование: [Что происходит и что делаем](../issues/501-edits-after-a-lost-connect-and-closed-codex-page.md#что-происходит-и-что-делаем)
+- Риски и пробелы test-ов: опечатка, сделанная после обрыва, видна только после Connect. Если worfy там слишком старый и конца не скажет, следующая правка проверяется, и конфликт с собственным Project виден.
+
+## 4. Что говорит диалог в конце записи
+
+Code: `src/renderer/projects/ConnectProject.tsx:495-513` · key lines: 500, 507, 512
 
 ```tsx
     if (answer.status === 'added') {
+      setUnchecked(false)
       const { name } = answer.project
       const said = [
         loaded ? `${name} was connected while this window loaded again.` : null,
-        edited ? `${name} has the form as it was before the connection was lost. Later changes are not in it: make them in "Edit profile…".` : null,
+        changed.person ? `${name} has the form as it was before the connection was lost. Later changes are not in it: make them in "Edit profile…".` : null,
         answer.notice,
       ].filter((line) => line !== null)
       onConnected({ project: answer.project, notice: said.length === 0 ? null : said.join(' '), state: answer.state })
     } else if (answer.status === 'refused' && answer.issues.length > 0 && answer.issues.every((issue) => issue.kind === 'write')) {
       // The write itself failed, the lock of another one included: no field is wrong, and Connect can be pressed again.
       setMessage({ error: true, text: answer.issues.map((issue) => issue.message).join('; ') })
-    } else if (answer.status === 'refused' && edited && draft !== null) {
+    } else if (answer.status === 'refused' && changed.form) {
       setMessage({ error: false, text: 'The form as it was before the connection was lost was refused there, and nothing was written. "Connect" writes this one.' })
-      void check(draft)
-    } else if (answer.status === 'refused') setIssues(answer.issues)
+      // Whatever changed it has left it unchecked: it is checked now.
+    } else if (answer.status === 'refused') {
+      // The script has checked this very form.
+      setUnchecked(false)
+      setIssues(answer.issues)
 ```
 
 - Что делает: называет поздние правки в notice; замечания прежней записи на изменённую форму не ставит, а проверяет её. Отказ самой записи (kind `write`) показывает внизу и оставляет Connect активным.
-- Почему здесь: ticket просит notice и проверку текущей формы, а не молчаливую запись Profile. Ветка `write` нужна отказу по lock-у из шага 6: он просит повторить.
+- Почему здесь: ticket просит notice и проверку текущей формы, а не молчаливую запись Profile. Ветка `write` нужна отказу по lock-у из шага 7: он просит повторить.
 - Без него: Connect неактивен до правки, хотя поле, на которое жалуются, уже исправлено.
 - Требование: [Что происходит и что делаем](../issues/501-edits-after-a-lost-connect-and-closed-codex-page.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: поздние правки надо повторить руками; worfy их не переносит.
 
-## 4. Второе нажатие открывает ту же страницу
+## 5. Второе нажатие открывает ту же страницу
 
 Code: `src/main/ipc/vendors.ts:161-168` · key lines: 166
 
@@ -85,7 +109,7 @@ Code: `src/main/ipc/vendors.ts:161-168` · key lines: 166
 - Требование: [Что происходит и что делаем](../issues/501-edits-after-a-lost-connect-and-closed-codex-page.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: пока попытка только начинается, второе нажатие ничего не открывает: страница откроется сама. Настоящий Codex не запускался.
 
-## 5. Только пока Codex ждёт эту страницу
+## 6. Только пока Codex ждёт эту страницу
 
 Code: `src/main/vendors/codex/account.ts:273-280` · key lines: 278
 
@@ -106,7 +130,7 @@ Code: `src/main/vendors/codex/account.ts:273-280` · key lines: 278
 - Требование: [Что происходит и что делаем](../issues/501-edits-after-a-lost-connect-and-closed-codex-page.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: причину, по которой браузер не открылся, человек больше не видит.
 
-## 6. Чтение и запись registry — под lock-ом
+## 7. Чтение и запись registry — под lock-ом
 
 Code: `harness/bin/project-connect:545-569` · key lines: 555, 565
 
@@ -144,7 +168,7 @@ if (mode === "write") {
 - Требование: [Что происходит и что делаем](../issues/501-edits-after-a-lost-connect-and-closed-codex-page.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: на Windows случаи с двумя процессами пропускаются, там node не запускает shell stub для git; занятый lock и lock убитого процесса проверяются и там.
 
-## 7. Один lock на два script-а
+## 8. Один lock на два script-а
 
 Code: `harness/lib/write-lock.cjs:172-183` · key lines: 174, 181
 
@@ -169,17 +193,18 @@ Code: `harness/lib/write-lock.cjs:172-183` · key lines: 174, 181
 - Требование: [Что происходит и что делаем](../issues/501-edits-after-a-lost-connect-and-closed-codex-page.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: если номер убитого процесса уже занят другим, lock снимется по возрасту, через минуту.
 
-## 8. Что сознательно не меняли
+## 9. Что сознательно не меняли
 
 `FirstRunChecks.tsx` не менялся: второе нажатие он и раньше отправлял в main. В Settings → Vendors новой кнопки нет: пока строка ждёт ответа, там Cancel, а после закрытия Settings кнопка входа снова на месте. Поле qmd дописывается в последний commit Harness home, как раньше.
 
 - Требование: [Что происходит и что делаем](../issues/501-edits-after-a-lost-connect-and-closed-codex-page.md#что-происходит-и-что-делаем)
 
-## 9. Как проверено
+## 10. Как проверено
 
 - Прежний код: 9 красных test-ов в четырёх файлах и 9 красных строк в `project-connect.test.sh`, exit 1.
 - 20 mutant-ов красные; два из них сначала выжили, test-ы дополнены.
-- 54 test-файла тронутых модулей: exit 0, 2649 test-ов. Пять изменённых файлов с `--repeats 9`: exit 0.
+- После review: stand-in отвечает конфликтами настоящего script-а, и на прежнем коде 4 test-а красные. Ещё 21 mutant красный. Из трёх, что сначала выжили, один получил test, а два показали лишние строки, они убраны.
+- 54 test-файла тронутых модулей: exit 0. Изменённые файлы с `--repeats 9`: exit 0.
 - `project-connect.test.sh`, три test-а `profile-set`, `plugin-neutral.test.sh`, `pnpm typecheck`, eslint изменённых файлов, `check-feature-docs`: exit 0.
 
 - Требование: [Готово, когда](../issues/501-edits-after-a-lost-connect-and-closed-codex-page.md#готово-когда)
@@ -188,7 +213,7 @@ Code: `harness/lib/write-lock.cjs:172-183` · key lines: 174, 181
 
 ### 1. Человек поправил команду после обрыва, а запись там не дошла до конца. Что окажется в Profile и что скажет notice?
 Ответ: поправленная команда: `endOfWrite` отвечает null, пишется текущая форма, и notice о поздних правках молчит.
-Строки: `src/renderer/projects/ConnectProject.tsx:430-439`
+Строки: `src/renderer/projects/ConnectProject.tsx:462-471`
 
 ### 2. Почему lock берётся до проверки, занято ли имя, а не перед самой записью?
 Ответ: registry пишется из того чтения, что было при проверках; взятый позже lock пропустил бы чужую запись между ними.
