@@ -212,6 +212,22 @@ describe('write access to origin and the finish', () => {
     expect(await read([repo('shop', 'https://gitlab.com/acme/shop.git')], gh)).toEqual({ status: 'no-origin', reason: 'No GitHub origin: the origin is not on a GitHub host (shop: gitlab.com).' })
   })
 
+  it('an origin by a name of the ssh config is on the GitHub host the name stands for (worfy-polish 490)', async () => {
+    const workspace = join(scratch, 'ws')
+    const names: Record<string, string> = { 'github.com-work': 'github.com', 'ghe-work': 'ghe.example.com', 'gitlab-work': 'gitlab.com' }
+    const asked: string[] = []
+    const sshHost = async (name: string): Promise<string> => (asked.push(name), names[name] ?? name)
+    const repos = [repo('api', 'git@github.com-work:acme/api.git', workspace), repo('web', 'git@github.com:acme/web.git', workspace), repo('ops', 'git@gitlab-work:acme/ops.git', workspace)]
+    const gh = world([ALICE], { 'acme/api': { alice: true }, 'acme/web': { alice: true } })
+    const step = await readGithubAccounts(repos, { git: runGit, gh: gh.run, sshHost })
+    expect(step).toMatchObject({ status: 'accounts', selected: 'alice', skipped: ['ops'], repos: [{ name: 'api', host: 'github.com', slug: 'acme/api' }, { name: 'web', host: 'github.com', slug: 'acme/web' }] })
+    expect(asked).toEqual(['github.com-work', 'gitlab-work'])
+    const enterprise = ghWorld(join(scratch, 'gh-enterprise'), { accounts: [{ ...ALICE, host: 'ghe.example.com' }], repos: { 'acme/shop': { alice: true } } })
+    expect(await readGithubAccounts([repo('shop', 'git@ghe-work:acme/shop.git')], { git: runGit, gh: enterprise.run, sshHost })).toMatchObject({ status: 'accounts', selected: 'alice', repos: [{ host: 'ghe.example.com' }] })
+    // Another host by an ssh name: the reason names it as the origin does.
+    expect(await readGithubAccounts([repos[2]!], { git: runGit, gh: gh.run, sshHost })).toEqual({ status: 'no-origin', reason: 'No GitHub origin: the origin is not on a GitHub host (ops: gitlab-work).' })
+  })
+
   it('a folder above two repositories: pr-green-ci only with access to both; the one without is named; a repository without origin is skipped', async () => {
     const workspace = join(scratch, 'ws')
     const repos = [repo('api', 'https://github.com/acme/api.git', workspace), repo('docs', null, workspace), repo('web', 'git@github.com:acme/web.git', workspace)]

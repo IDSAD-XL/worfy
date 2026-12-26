@@ -3,7 +3,8 @@
 // may push to every such repository.
 //
 // - The accounts: one `gh auth status --json hosts` (never `--show-token`). A remote counts as on
-//   GitHub when its host is github.com or a host gh has accounts for (GitHub Enterprise). gh before
+//   GitHub when its host is github.com or a host gh has accounts for (GitHub Enterprise), or a name of the
+//   ssh config that stands for one of them (./ssh-host.ts, worfy-polish ticket 490). gh before
 //   2.81 answers "unknown flag: --json": then `gh --version` and the text of `gh auth status`
 //   (./auth-text.ts, worfy-polish ticket 76); a gh before 2.40 is "too old", with the update command.
 // - The access: per account, its token from `gh auth token -u <login> [--hostname <host>]` through accountAuth
@@ -28,6 +29,7 @@ import { removeVariableCommand, TOKEN_VARIABLES, variableHome } from './auth-dia
 import { ghVersion, parseAuthText } from './auth-text'
 import { accountAuth, appGhOverride, GhExitError, type GhRunner } from './prs'
 import { parseRemote, type RemoteRepo } from './remote'
+import { remoteOnGithub, type SshHost } from './ssh-host'
 
 // The parsing of a remote URL lives in ./remote.ts, a module with no imports, so readers outside the terminal
 // (src/main/workflow/reader.ts, which the e2e specs load outside vite) take it without pty.
@@ -69,6 +71,8 @@ export interface AccountsDeps {
   git: GitRunner
   /** The app's gh: the same executable and environment as its other gh calls. */
   gh: GhRunner
+  /** The host an ssh name stands for; the ssh of the Machine by default. */
+  sshHost?: SshHost
   /** Which command installs or updates gh in a reason (brew, or winget on win32); process.platform by default. For tests. */
   platform?: NodeJS.Platform
 }
@@ -169,11 +173,12 @@ export async function readGithubAccounts(repos: readonly FolderRepo[], deps: Acc
     known = fromText
   }
   const githubHosts = new Set(['github.com', ...known.map((account) => account.host)])
+  const isGithub = (host: string): boolean => githubHosts.has(host)
   const onGithub: { name: string; path: string; remote: RemoteRepo }[] = []
   const skipped: string[] = []
   for (const { repo, url } of origins) {
-    const remote = url === null ? null : parseRemote(url)
-    if (remote !== null && githubHosts.has(remote.host)) onGithub.push({ ...repo, remote })
+    const remote = url === null ? null : await remoteOnGithub(url, isGithub, deps.sshHost)
+    if (remote !== null && isGithub(remote.host)) onGithub.push({ ...repo, remote })
     else skipped.push(repo.name)
   }
   if (onGithub.length === 0) {

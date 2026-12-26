@@ -1,7 +1,8 @@
 # 490 — GitHub: origin через SSH alias и строка GitHub access у Project-а из нескольких репозиториев
 
 Type: task
-Status: open
+Status: claimed 2026-12-26T14:28Z
+Branch: worfy-polish/490
 Blocked by: None — can start immediately
 Source: scan модулей GitHub, 2026-12-26, `d6e58642a`, пункты 2 и 3; каждый показан красным test-ом
 
