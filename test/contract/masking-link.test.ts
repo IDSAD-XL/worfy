@@ -1302,6 +1302,78 @@ describe('the history of a Session read from the agent’s own transcript (worfy
     }
   })
 
+  it('with a table that cannot be written a Linked machine gets every answer all the same, masked, and the log says so (worfy-polish ticket 475)', async () => {
+    const h = await history()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    // The Codex Sessions of the Project are named first, as the window's list would.
+    await h.window('claudeHome.sessions', { projectRoot: repo })
+    writeFileSync(
+      join(h.folder, `${BOUND}.jsonl`),
+      [
+        userSays('b0', `rotate ${TOKEN}`),
+        agentSays('b1', [{ type: 'tool_use', id: 'toolu_b1', name: 'Bash', input: { command: `GITHUB_TOKEN=${TOKEN} ticket claim demo-epic 03` } }]),
+      ].join('\n') + '\n',
+    )
+    const save = vi.spyOn(h.store, 'saveTable').mockImplementation(() => {
+      throw new Error('ENOSPC')
+    })
+    try {
+      const claude = { projectRoot: repo, sessionId: SESSION.id }
+      const thread = { projectRoot: repo, sessionId: CODEX.id }
+      const bound = { projectRoot: repo, sessionId: BOUND }
+      const calls: [string, object, string][] = [
+        ['claudeHome.transcript', claude, '‹API_KEY_2›'],
+        ['claudeHome.transcript', { ...claude, back: { bytes: 64 * 1024 } }, '‹API_KEY_2›'],
+        ['claudeHome.transcript', thread, '‹API_KEY_2›'],
+        ['claudeHome.subagentTranscript', { ...claude, agentId: AGENT }, '‹API_KEY_2›'],
+        ['claudeHome.subagents', claude, '‹API_KEY_2›'],
+        ['claudeHome.subagents', thread, '‹API_KEY_1›'],
+        ['claudeHome.watchSubagents', claude, '‹API_KEY_2›'],
+        ['claudeHome.sessions', { projectRoot: repo }, 'rotate ‹API_KEY_1›'],
+        ['claudeHome.search', { projectRoot: repo, query: 'rotate' }, 'rotate ‹API_KEY_1›'],
+        ['bindings.signals', bound, 'GITHUB_TOKEN=‹API_KEY_1› ticket claim'],
+        ['bindings.signals', thread, 'GITHUB_TOKEN=‹API_KEY_2› ticket claim'],
+        ['bindings.watchSignals', bound, 'GITHUB_TOKEN=‹API_KEY_1› ticket claim'],
+      ]
+      for (const [channel, input, shown] of calls) {
+        const answer = JSON.stringify(await h.linked(channel, input))
+        expect(answer, channel).toContain(shown)
+        expect(realIn([answer]), channel).toEqual([])
+      }
+      const find = { ...claude, query: TOKEN.slice(0, 20), before: 1_000_000 }
+      expect(await h.linked('claudeHome.transcriptFind', find)).toEqual({ found: true, hits: [], total: 0, skipped: 0 })
+      expect(save).toHaveBeenCalled()
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('were not saved'), expect.any(Error))
+      expect(realIn(warn.mock.calls.map((call) => call.map(String)))).toEqual([])
+      // The window reads the records as they are, as ever.
+      expect(realIn([await h.window('claudeHome.transcript', claude)])).toEqual([KEY, EMAIL, TOKEN])
+      await h.linked('claudeHome.unwatchSubagents', claude)
+      await h.linked('bindings.unwatchSignals', bound)
+    } finally {
+      save.mockRestore()
+      warn.mockRestore()
+      await h.close()
+    }
+  })
+
+  it('with a table that can be neither written nor read a Linked machine gets no text of the Session (worfy-polish ticket 475)', async () => {
+    const h = await history()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const fail = (): never => {
+      throw new Error('EIO')
+    }
+    const spies = [vi.spyOn(h.store, 'saveTable').mockImplementation(fail), vi.spyOn(h.store, 'table').mockImplementation(fail)]
+    try {
+      const answer = await h.linked('claudeHome.transcript', { projectRoot: repo, sessionId: SESSION.id })
+      expect(JSON.stringify(answer)).toContain(NOT_SHOWN)
+      expect(realIn([answer])).toEqual([])
+    } finally {
+      for (const spy of spies) spy.mockRestore()
+      warn.mockRestore()
+      await h.close()
+    }
+  })
+
   it('masks the titles of a Project without Codex too', async () => {
     const h = await history({ withCodex: false })
     try {

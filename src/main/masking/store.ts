@@ -128,6 +128,9 @@ function lostWords(file: string, damaged: string, setAside: string): Record<stri
   return Object.fromEntries(lost.map((key) => [key, JSON.stringify({ lost: setAside })]))
 }
 
+/** For this long after the disk refused the held tables no read of one tries again. */
+const RETRY_MS = 5_000
+
 export interface MaskingStoreOptions {
   /** The store of the entries; a FileSecretStore over the file by default. */
   secrets?: ListedSecretStore
@@ -142,6 +145,10 @@ export interface MaskingStoreOptions {
 export class MaskingStore {
   private readonly secrets: ListedSecretStore
   private readonly now: () => number
+  /** The entries of tables the disk refused, by key (holdTable), and of Nodes named by such a one (noteNode): they are written after any other write (set). */
+  private readonly held = new Map<string, string>()
+  /** performance.now() of the last write of `held` that failed. */
+  private refusedAt = 0
 
   /** Does no I/O: the file is read on first use. */
   constructor(file: string, options: MaskingStoreOptions = {}) {
@@ -154,9 +161,18 @@ export class MaskingStore {
     return this.secrets.setAside ?? null
   }
 
-  /** The table of `session` as last saved; an empty one when there is none. */
+  /** The entry of the table `key`: the one held in memory, else the saved one. */
+  private entry(key: string): string | undefined {
+    return this.held.get(key) ?? this.secrets.get(key)
+  }
+
+  /**
+   * The table of `session` as last saved, or as it is held; an empty one when there is none. A held one is tried on the
+   * disk again: a Session reads its table at each use.
+   */
   table(session: MaskedSession): PlaceholderTable {
-    const saved = parsed(this.secrets.get(tableKey(session)), tableSchema)
+    if (this.held.has(tableKey(session))) this.saveHeld(RETRY_MS)
+    const saved = parsed(this.entry(tableKey(session)), tableSchema)
     return saved === undefined ? new PlaceholderTable() : PlaceholderTable.restore(saved)
   }
 
@@ -165,8 +181,72 @@ export class MaskingStore {
    * Session may have given the line meanwhile. `lineGiven`: the caller's model has had it, so it is not due.
    */
   saveTable(session: MaskedSession, table: PlaceholderTable, lineGiven = false): void {
-    const saved = parsed(this.secrets.get(tableKey(session)), tableSchema)
-    this.write(session, table, !lineGiven && (saved === undefined || saved.lineDue === true))
+    this.write(session, this.withHeld(session, table), !lineGiven && this.isLineOpen(session))
+  }
+
+  /**
+   * Keeps in memory a table that could not be saved (worfy-polish ticket 475): whoever reads it, a Linked machine's history
+   * too, finds its values. It is written after the next good write of the store, at a read of it (table) or when worfy quits
+   * (saveHeld). `lineGiven` as in saveTable. Answers false while the file cannot be read: nothing is held then, it would
+   * hide what the file has.
+   */
+  holdTable(session: MaskedSession, table: PlaceholderTable, lineGiven = false): boolean {
+    let lineDue: boolean
+    try {
+      lineDue = !lineGiven && this.isLineOpen(session)
+    } catch {
+      return false
+    }
+    this.held.set(tableKey(session), this.entryOf(this.withHeld(session, table), lineDue))
+    this.refusedAt = performance.now()
+    return true
+  }
+
+  /** `table` with what the held one of `session` has beside it: who saves may have read the table before that was held. */
+  private withHeld(session: MaskedSession, table: PlaceholderTable): PlaceholderTable {
+    const held = parsed(this.held.get(tableKey(session)), tableSchema)
+    if (held === undefined) return table
+    const whole = PlaceholderTable.restore(table.snapshot())
+    whole.takeOver(held)
+    return whole
+  }
+
+  /**
+   * Writes the held tables, unless a write was refused less than `pause` milliseconds ago: a table is read at each
+   * character typed. Answers whether none is held any more; a failure is logged only.
+   */
+  saveHeld(pause = 0): boolean {
+    if (this.held.size === 0) return true
+    if (performance.now() - this.refusedAt < pause) return false
+    try {
+      this.secrets.update(Object.fromEntries(this.held))
+      this.held.clear()
+      return true
+    } catch (error) {
+      this.refusedAt = performance.now()
+      console.warn('[masking] the tables kept in memory could not be saved yet', error)
+      return false
+    }
+  }
+
+  /** Writes the entry `key`. The disk takes writes then, so the held tables follow. */
+  private set(key: string, value: string): void {
+    this.secrets.set(key, value)
+    this.held.delete(key)
+    this.saveHeld()
+  }
+
+  /** Removes the entry `key`, a held one too. */
+  private remove(key: string): void {
+    this.held.delete(key)
+    this.secrets.delete(key)
+    this.saveHeld(RETRY_MS)
+  }
+
+  /** Whether the line is due as the table now stands; so it is for a Session with none. */
+  private isLineOpen(session: MaskedSession): boolean {
+    const saved = parsed(this.entry(tableKey(session)), tableSchema)
+    return saved === undefined || saved.lineDue === true
   }
 
   /**
@@ -175,7 +255,7 @@ export class MaskingStore {
    * placeholders of the copy's history would stand for nothing. The message holds no value.
    */
   copyTable(from: MaskedSession): (copyId: string) => void {
-    const entry = this.secrets.get(tableKey(from))
+    const entry = this.entry(tableKey(from))
     if (entry === undefined) return () => undefined
     const saved = parsed(entry, tableSchema)
     if (saved === undefined) throw new Error(`the Masking table of ${from.id} could not be read`)
@@ -184,18 +264,30 @@ export class MaskingStore {
 
   /** The Session with a table that ran last on `node`; null when none has. */
   sessionOfNode(node: MaskedNode): MaskedSession | null {
-    return parsed(this.secrets.get(nodeKey(node)), pointerSchema) ?? null
+    return parsed(this.entry(nodeKey(node)), pointerSchema) ?? null
   }
 
-  /** `session`, which has a table, is the last one on `node` now. */
+  /**
+   * `session`, which has a table, is the last one on `node` now. While the table is only held, or the disk refuses this, it is
+   * held too: the held ones are written together (saveHeld), so this never gets into the file before the table.
+   */
   noteNode(node: MaskedNode, session: MaskedSession): void {
     const pointer = JSON.stringify({ vendor: session.vendor, id: session.id })
-    if (this.secrets.get(nodeKey(node)) !== pointer) this.secrets.set(nodeKey(node), pointer)
+    if (this.entry(nodeKey(node)) === pointer) return
+    if (!this.held.has(tableKey(session))) {
+      try {
+        this.set(nodeKey(node), pointer)
+        return
+      } catch (error) {
+        console.warn('[masking] could not note the Session on its Node; it stays in memory for now', error)
+      }
+    }
+    this.held.set(nodeKey(node), pointer)
   }
 
   /** Drops the table of a fork that came to nothing. */
   dropTable(session: MaskedSession): void {
-    this.secrets.delete(tableKey(session))
+    this.remove(tableKey(session))
   }
 
   /**
@@ -205,7 +297,7 @@ export class MaskingStore {
    * then lineGiven. A table saved by a worfy that did not note this has no field, and its line counts as given.
    */
   lineDue(session: MaskedSession): boolean {
-    return parsed(this.secrets.get(tableKey(session)), tableSchema)?.lineDue === true
+    return parsed(this.entry(tableKey(session)), tableSchema)?.lineDue === true
   }
 
   /** The model of `session` has had MODEL_LINE. */
@@ -214,7 +306,11 @@ export class MaskingStore {
   }
 
   private write(session: MaskedSession, table: PlaceholderTable, lineDue: boolean): void {
-    this.secrets.set(tableKey(session), JSON.stringify({ version: 1, ...table.snapshot(), savedAt: this.now(), ...(lineDue ? { lineDue } : {}) }))
+    this.set(tableKey(session), this.entryOf(table, lineDue))
+  }
+
+  private entryOf(table: PlaceholderTable, lineDue: boolean): string {
+    return JSON.stringify({ version: 1, ...table.snapshot(), savedAt: this.now(), ...(lineDue ? { lineDue } : {}) })
   }
 
   /** The own word list of Project `projectId`; empty when it has none. */
@@ -228,8 +324,8 @@ export class MaskingStore {
 
   /** Saves the list; an empty one removes the Project's entry. */
   setWords(projectId: string, words: readonly string[]): void {
-    if (words.length === 0) this.secrets.delete(`${WORDS}${projectId}`)
-    else this.secrets.set(`${WORDS}${projectId}`, JSON.stringify(words))
+    if (words.length === 0) this.remove(`${WORDS}${projectId}`)
+    else this.set(`${WORDS}${projectId}`, JSON.stringify(words))
   }
 
   /**
@@ -239,10 +335,10 @@ export class MaskingStore {
    */
   async pruneWithoutHistory(hasHistory: (session: MaskedSession) => Promise<boolean>, stays: (node: MaskedNode) => boolean = () => true): Promise<MaskedSession[]> {
     const dropped: MaskedSession[] = []
-    for (const key of this.secrets.keys()) {
+    for (const key of new Set([...this.secrets.keys(), ...this.held.keys()])) {
       const session = sessionOf(key)
       if (session === null) continue
-      const savedAt = parsed(this.secrets.get(key), tableSchema)?.savedAt ?? 0
+      const savedAt = parsed(this.entry(key), tableSchema)?.savedAt ?? 0
       if (this.now() - savedAt < FRESH_MS) continue
       let left: boolean
       try {
@@ -253,8 +349,8 @@ export class MaskingStore {
       // Asked after the wait: a Session may have come to a Node meanwhile.
       const nodes = this.nodesOf(session)
       if (left || nodes.some((node) => staysOrUnknown(stays, node))) continue
-      for (const node of nodes) this.secrets.delete(nodeKey(node))
-      this.secrets.delete(key)
+      for (const node of nodes) this.remove(nodeKey(node))
+      this.remove(key)
       dropped.push(session)
     }
     return dropped
@@ -262,7 +358,7 @@ export class MaskingStore {
 
   /** The Nodes whose last Session with a table is `session`. */
   private nodesOf(session: MaskedSession): MaskedNode[] {
-    return this.secrets.keys().flatMap((key) => {
+    return [...new Set([...this.secrets.keys(), ...this.held.keys()])].flatMap((key) => {
       if (!key.startsWith(NODE)) return []
       const node = nodeOf(key)
       const last = this.sessionOfNode(node)

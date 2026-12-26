@@ -817,6 +817,14 @@ describe('Masking time on long lines', () => {
     ['names with a type', 'token: String | '],
     ['types with no value', 'token: A<A<A'],
     ['defines', "define('A_TOKEN', '\\'"],
+    ['lines of YAML', '  password: ab(c1)x\n'],
+    ['lines of YAML, each deeper than the last ten', Array.from({ length: 10 }, (_, i) => `${' '.repeat(i + 1)}password: Tr0u.Kq9\n`).join('')],
+    ['lines of YAML with anchors', 'password: &a !!str x9.a\n'],
+    ['anchors after each other', 'password: &a &a &a &a '],
+    ['pairs of JSON', '"password":"Tr0u.Kq9",'],
+    ['pairs glued to a path', `token:${'a1b.'.repeat(63)}a1bc/`],
+    ['assignments glued to a path', `A_TOKEN=${'a1b.'.repeat(63)}a1bc/`],
+    ['pairs on one line', 'password: Tr0u.Kq9 '],
     ['private key headers', `-----BEGIN ${'PRIV'}ATE KEY-----\\n`],
     ['private key headers with a prefixed body', `-----BEGIN ${'PRIV'}ATE KEY-----\n2-${'MIIEvQ'.repeat(8)}\n`],
     ['private key headers with a short body', `-----BEGIN ${'PRIV'}ATE KEY-----\nMIIEow\n`],
@@ -831,6 +839,33 @@ describe('Masking time on long lines', () => {
     expect(cpuTime(() => mask(whole)) / parts).toBeLessThan(LINEAR_AT_MOST)
   })
 
+  // The patterns start a line after any line end of the language, so what looks at the lines above one goes by the same: a
+  // text without one \n has a million lines too.
+  it.each([
+    ['CR', '\r'],
+    ['U+2028', '\u2028'],
+    ['U+2029', '\u2029'],
+    ['CR LF', '\r\n'],
+  ])('masks lines of YAML that end with %s in linear time', (_name, end) => {
+    const text = (length: number): string => `  password: ab(c1)x${end}  port: 5432${end}`.repeat(Math.ceil(length / 32))
+    const mask = (each: string) => maskText(each, { level: 'secrets' }, new PlaceholderTable())
+    const time = (length: number, times: number): number =>
+      cpuTime(() => {
+        for (let i = 0; i < times; i++) mask(text(length))
+      })
+    time(100_000, 1)
+    // The same characters in four texts, in two and in one: a quadratic reader takes four times longer for the last.
+    const small = time(100_000, 4)
+    expect(time(200_000, 2) / small).toBeLessThan(2.5)
+    expect(time(400_000, 1) / small).toBeLessThan(2.5)
+  })
+
+  it('looks for the block of a line of YAML once, whatever the indents above it', () => {
+    // No line has a parent, and the indent changes at each, so nothing is known from the line before.
+    const text = '   password: ab(c1)x\n    password: ab(c1)x\n'.repeat(12_500)
+    expect(cpuTime(() => maskText(text, { level: 'secrets' }, new PlaceholderTable()))).toBeLessThan(ms(600))
+  })
+
   // One value, one key or one name goes on over the whole megabyte: the unit follows its start once.
   it.each([
     ['a value of an .env line', 'A_TOKEN=', 'x9);'],
@@ -841,6 +876,12 @@ describe('Masking time on long lines', () => {
     ['a value of open braces', 'a_token=', '%{'],
     ['a value of names after commas', 'a_token=x1', ',a.a'],
     ['a dotted value', 'A_TOKEN=a', '.a'],
+    ['a dotted value of YAML', 'password: a1', '.a'],
+    ['pairs in one value', '', 'password:a1.'],
+    ['pairs in one value with marks', 'password: a1(', 'token:a1(b).'],
+    ['a value of YAML with marks', 'password: a1', '(x)'],
+    ['spaces after a value of YAML', 'password: a1.b', ' '],
+    ['empty lines before a value of YAML', 'password: a1.b', '\n\n\n\n  token: a1.b'],
     ['a call', 'A_TOKEN=a(', 'a,'],
     ['zeros of a printf conversion', 'A_TOKEN=%', '0'],
     ['zeros after an option', '--token %', '0'],

@@ -54,9 +54,10 @@ import { basename, dirname, extname, join } from 'node:path'
 import { ticketNumber } from '../../../shared/actions/render-template'
 import type { Attachment } from '../../../shared/agent/attachments'
 import { CATEGORIES, enabledCategories, exactlyCategories, type MaskingCategory, VALUE_TYPES, type ValueType } from '../../../shared/masking/categories'
-import { findValues, MARK_AFTER_CODE } from '../../../shared/masking/detectors'
+import { MARK_AFTER_CODE } from '../../../shared/masking/detectors'
 import { maskText, type MaskedValue, type MaskingSettings, replaced } from '../../../shared/masking/engine'
 import { MODEL_LINE } from '../../../shared/masking/model-line'
+import { findAllValues } from '../../../shared/masking/pairs'
 import { NOT_MASKED, notResumed, type ReadMaskingSettings, storeRefused } from '../../../shared/masking/unreadable'
 import { normalized, parsePlaceholder, PLACEHOLDER, placeholderBefore, PlaceholderTable } from '../../../shared/masking/placeholders'
 import type { VendorId } from '../../../shared/vendors/vendor'
@@ -126,7 +127,7 @@ export interface SessionMasking {
    */
   settings(cwd: string, memory?: MaskingMemory): ReadMaskingSettings | null
   /** The tables of the Sessions: the app's one MaskingStore (appMaskingStore). */
-  store: Pick<MaskingStore, 'table' | 'saveTable'> & Partial<Pick<MaskingStore, 'lineDue' | 'lineGiven' | 'sessionOfNode' | 'noteNode'>>
+  store: Pick<MaskingStore, 'table' | 'saveTable'> & Partial<Pick<MaskingStore, 'lineDue' | 'lineGiven' | 'sessionOfNode' | 'noteNode' | 'holdTable' | 'saveHeld'>>
   /** The folder the masked copies of attached files go to, in worfy's data folder. */
   copiesDir: string
   /**
@@ -367,7 +368,7 @@ function typeUnder(name: string, value: string): ValueType | null {
   if (WORD_PASS.test(name) && /\s/.test(value)) return null
   const plain = value.replace(/[\s"'`\\]/g, '_')
   for (const before of [`"${name}": "`, ...(name === name.toUpperCase() ? [`${name}="`] : []), `${name}: "`]) {
-    const found = findValues(`${before}${plain}"`, SECRETS, []).find(({ start }) => start >= before.length)
+    const found = findAllValues(`${before}${plain}"`, SECRETS, []).find(({ start }) => start >= before.length)
     if (found !== undefined) return found.type
   }
   return null
@@ -939,9 +940,18 @@ export class HistoryMasker {
     return JSON.stringify(this.table.snapshot()) !== this.before
   }
 
-  /** Saves the table when the detectors added to it. */
+  /**
+   * Saves the table when the detectors added to it. When that fails the masked text goes to the Linked machine all the same
+   * (worfy-polish ticket 475), and the table is held in memory: the next read gives each value the same placeholder.
+   */
   save(): void {
-    if (this.grew()) this.store.saveTable(this.session, this.table)
+    if (!this.grew()) return
+    try {
+      this.store.saveTable(this.session, this.table)
+    } catch (error) {
+      console.warn('[masking] the values found in a text for a Linked machine were not saved', error)
+      this.store.holdTable?.(this.session, this.table)
+    }
   }
 }
 
@@ -1000,7 +1010,8 @@ export function historyMaskers(deps: HistoryMasking, cwd: string): (session: Mas
   return (session) => {
     try {
       const table = readToShow(TABLES, () => deps.store.table(session))
-      return new HistoryMasker({ table: () => table, saveTable: (of, next) => deps.store.saveTable(of, next) }, session, cwd, detect)
+      const store: HistoryMasking['store'] = { table: () => table, saveTable: (of, next) => deps.store.saveTable(of, next), holdTable: (of, next) => deps.store.holdTable?.(of, next) ?? false }
+      return new HistoryMasker(store, session, cwd, detect)
     } catch (error) {
       console.warn('[masking] could not read the table of a Session; a Linked machine is shown no text of it', error)
       return unreadable(session)
@@ -1010,9 +1021,9 @@ export function historyMaskers(deps: HistoryMasking, cwd: string): (session: Mas
 
 /** The Masking of one Session: its table, the identifiers it keeps, and whether the model has had MODEL_LINE. */
 export class SessionMasker {
-  /** The table while the Session does not know its Vendor id yet. */
+  /** The table while the store has none: the Session does not know its Vendor id yet, or the file cannot be read (saveOrHold). */
   private pending: PlaceholderTable | null = null
-  /** The Vendor id the table was last saved under. */
+  /** The Vendor id the table was last saved under; null while `pending` waits to be. */
   private savedAs: string | null = null
   /** The table of the Node's last Session is in this one's (takeOver); true from the start for a Session of no Node. */
   private tookOver: boolean
@@ -1079,6 +1090,8 @@ export class SessionMasker {
   message(text: string, attachments: readonly Attachment[], id: string | null, choice: MessageMasking = {}): MaskedMessage {
     const settings = this.settingsNow(choice.override)
     if (settings === null) return { text: this.firstOnesOf(text, choice.reveal, id), attachments: [...attachments], notices: [] }
+    // Its placeholders are about to be with the agent for good: no pause before the next try.
+    this.deps.store.saveHeld?.()
     const table = this.readTable(id)
     const before = JSON.stringify(table.snapshot())
     // A value typed beside one sent as is goes as it was typed too: it needs a placeholder of its own spelling.
@@ -1166,7 +1179,10 @@ export class SessionMasker {
   /** What is typed into "Other" of a question, masked for the agent, which gets it at once. Throws MaskingUnreadable. */
   answer(text: string, id: string | null): string {
     const settings = this.settingsNow()
-    return settings === null ? text : this.maskedPiece(text, id, settings, false, this.readTable(id))
+    if (settings === null) return text
+    // As in message().
+    this.deps.store.saveHeld?.()
+    return this.maskedPiece(text, id, settings, false, this.readTable(id))
   }
 
   private maskedPiece(text: string, id: string | null, settings: MaskingSettings, spelled: boolean, table: PlaceholderTable): string {
@@ -1292,16 +1308,47 @@ export class SessionMasker {
     }
   }
 
-  /** The Session learned its Vendor id (`init`): the table goes under it. */
+  /**
+   * The Session learned its Vendor id (`init`): the table goes under it. A failure is logged only, and the Session goes on:
+   * the next use of the table tries again (tableFor).
+   */
   rekey(id: string): void {
+    try {
+      this.moveTo(id)
+    } catch (error) {
+      console.warn('[masking] could not read the table of the Session for its new id', error)
+    }
+  }
+
+  /** The table goes under `id` (saveOrHold). Throws when the one to move cannot be read. */
+  private moveTo(id: string): void {
     if (this.savedAs === id) return
     const table = this.savedAs === null ? this.pending : this.tableOf(this.savedAs)
-    this.pending = null
     if (table === null || empty(table)) {
+      this.pending = null
       if (this.savedAs !== null) this.savedAs = id
-      return
+    } else this.saveOrHold(id, table)
+  }
+
+  /**
+   * Saves `table` under `id`. When that fails the table is not lost (worfy-polish ticket 475): a placeholder it gave would
+   * stand for another value next. The store holds it and writes it later; while the file cannot even be read it waits here
+   * for the next use, and false is answered.
+   */
+  private saveOrHold(id: string, table: PlaceholderTable): boolean {
+    const whole = PlaceholderTable.restore(table.snapshot())
+    try {
+      // While it waited, a read for a Linked machine may have added to the one in the store.
+      whole.takeOver(this.tableOf(id).snapshot())
+      this.save(id, whole)
+      return true
+    } catch (error) {
+      console.warn('[masking] could not save the table of the Session; it stays in memory for now', error)
+      const held = this.deps.store.holdTable?.({ vendor: this.vendor, id }, whole, this.line === 'given') === true
+      this.pending = held ? null : whole
+      this.savedAs = held ? id : null
+      return held
     }
-    this.save(id, table)
   }
 
   /**
@@ -1370,8 +1417,9 @@ export class SessionMasker {
   /** Read from the store each time: what else writes the Session's table (the input field) is seen. */
   private tableFor(id: string | null): PlaceholderTable {
     if (id === null) return (this.pending ??= new PlaceholderTable())
-    if (this.savedAs !== null && this.savedAs !== id) this.rekey(id)
-    const table = this.tableOf(id)
+    this.moveTo(id)
+    // A copy: what a refused message adds to it is not kept.
+    const table = this.pending === null ? this.tableOf(id) : PlaceholderTable.restore(this.pending.snapshot())
     if (!this.tookOver) this.takeOver(id, table)
     this.noteNode(id, table)
     return table
@@ -1386,14 +1434,7 @@ export class SessionMasker {
     if (last !== null && (last.vendor !== this.vendor || last.id !== id)) {
       const before = JSON.stringify(table.snapshot())
       table.takeOver(this.deps.store.table(last).snapshot())
-      if (JSON.stringify(table.snapshot()) !== before) {
-        try {
-          this.save(id, table)
-        } catch (error) {
-          console.warn('[masking] could not save the table of the Node’s last Session for the new one', error)
-          return
-        }
-      }
+      if (JSON.stringify(table.snapshot()) !== before && !this.saveOrHold(id, table)) return
     }
     this.tookOver = true
   }
@@ -1425,6 +1466,7 @@ export class SessionMasker {
     }
     this.deps.store.saveTable({ vendor: this.vendor, id }, table, this.line === 'given')
     this.savedAs = id
+    this.pending = null
     this.noteNode(id, table)
   }
 

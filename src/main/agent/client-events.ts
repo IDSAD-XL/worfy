@@ -106,17 +106,8 @@ export function maskedForLinked<T>(sessions: MaskedSessions, session: Session, v
   if (!masks(sessions)) return value
   const { masker } = linkedMasking(sessions, session)
   const masked = masker.masked(value, shape)
-  keepFound(masker)
+  masker.save()
   return masked
-}
-
-/** Saves what `masker` found. When that fails the masked text goes all the same: only the chat of this Machine does not know the new names. */
-function keepFound(masker: HistoryMasker): void {
-  try {
-    masker.save()
-  } catch (error) {
-    console.warn('[masking] the values found in a text for a Linked machine were not saved', error)
-  }
 }
 
 export { NOT_SHOWN }
@@ -165,7 +156,7 @@ export function textForLinked(sessions: MaskedSessions, owner: TextOwner, words:
     // Once, not in place of each text among worfy's words.
     if (masker.showsNothing) return NOT_SHOWN
     const text = words((each, name) => masker.text(each, name))
-    keepFound(masker)
+    masker.save()
     return text
   } catch (error) {
     console.warn('[masking] a text was not sent to a Linked machine', error)
@@ -213,7 +204,7 @@ export function linkedAnswer<T>(sessions: MaskedSessions, make: (textsOf: (owner
     }
     return text
   })
-  for (const masker of maskers.values()) keepFound(masker)
+  for (const masker of maskers.values()) masker.save()
   return answer
 }
 
@@ -304,7 +295,7 @@ function openedAnswer(sessions: MaskedSessions, session: Session, request: OpenR
   if (!masks(sessions) || text.match(PLACEHOLDER) === null) return text
   const { masker } = linkedMasking(sessions, session)
   const shown = JSON.stringify(masker.masked(request, shapeOf(request)))
-  keepFound(masker)
+  masker.save()
   const written = JSON.stringify(request)
   return text.replace(PLACEHOLDER, (placeholder) => (shown.includes(placeholder) && !written.includes(placeholder) ? (masker.valueOf(placeholder) ?? placeholder) : placeholder))
 }
