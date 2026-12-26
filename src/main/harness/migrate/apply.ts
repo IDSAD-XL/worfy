@@ -563,30 +563,51 @@ function touchedPaths(actions: Actions): string[] {
 }
 
 /**
- * The link at `path` as the move writes it at `newPath`: it leads where it led, or to the new place of what the move
- * takes along. The text stays when it says that from there too; a relative one stays relative. Refused when it
- * leads to a file the move takes away. `claudeHomes`: the real folder, then the form's spelling, which an absolute link may use.
+ * What a link to the living `target` leads through: `target`, the path after each further link on the way (a folder's
+ * too), and the end as the disk spells it, which another letter case or an 8.3 short name hides until then.
  */
-function movedLink(path: string, newPath: string, claudeHomes: readonly string[], harnessHome: string, actions: Actions): { text: string; type: 'file' | 'dir' } {
+function wayTo(target: string): string[] {
+  const way = [target]
+  for (let at = target; ; way.push(at)) {
+    const { root } = parse(at)
+    const steps = at.slice(root.length).split(sep)
+    const link = steps.map((_, n) => join(root, ...steps.slice(0, n + 1))).find((path) => lstatSync(path).isSymbolicLink())
+    if (link === undefined) return [...way, realpathOnDisk(target)]
+    at = resolve(dirname(link), readlinkSync(link), relative(link, at))
+  }
+}
+
+/**
+ * The link at `path` as the move writes it at `newPath`: it leads where it led, or to the new place of what the move
+ * takes along, also when it gets there through another link. The text stays when it says that from there too; a
+ * relative one stays relative. Refused when it leads to, or through, a file the move takes away. `claudeHomes`: the
+ * real folder, then the form's spelling, which an absolute link may use.
+ */
+function movedLink(path: string, newPath: string, claudeHomes: readonly [string, ...string[]], harnessHome: string, actions: Actions): { text: string; type: 'file' | 'dir' } {
   const text = readlinkSync(path)
   const target = resolve(dirname(path), text)
   const alive = existsSync(path)
   const type = alive && statSync(path).isDirectory() ? 'dir' : 'file'
-  /** The rest of the target's path under `rel` of the Claude home, '' for `rel` itself; null when it is elsewhere. */
-  const insideHome = (rel: string): string | null =>
-    claudeHomes.map((home) => (resolve(home, rel) === target ? '' : inside(join(home, rel), target))).find((rest) => rest !== null) ?? null
-  if (alive) {
-    const lost = [...actions.removeFiles, ...(actions.removeMarker ? [LEGACY_MARKER] : [])].find((rel) => insideHome(rel) !== null)
-    if (lost !== undefined) {
-      const name = (full: string): string => claudeHomes.map((home) => inside(home, full)).find((rel) => rel !== null) ?? full
-      throw new Refusal(`${name(path)} is a link to ${name(target)}, which the move takes away: it would lead nowhere. Keep that file, or remove or change the link`)
+  const homes = [...claudeHomes, realpathOnDisk(claudeHomes[0])]
+  /** The rest of `full` under `rel` of the Claude home, '' for `rel` itself; null when it is elsewhere. */
+  const within = (rel: string, full: string): string | null =>
+    homes.map((home) => (resolve(home, rel) === full ? '' : inside(join(home, rel), full))).find((rest) => rest !== null) ?? null
+  const removed = [...actions.removeFiles, ...(actions.removeMarker ? [LEGACY_MARKER] : [])]
+  let newTarget = target
+  for (const at of alive ? wayTo(target) : [target]) {
+    if (alive && removed.some((rel) => within(rel, at) !== null)) {
+      const name = (full: string): string => homes.map((home) => inside(home, full)).find((rel) => rel !== null) ?? full
+      throw new Refusal(`${name(path)} is a link to ${name(at)}, which the move takes away: it would lead nowhere. Keep that file, or remove or change the link`)
     }
+    const taken = [...actions.states, ...actions.profiles].flatMap(({ from, to }) => {
+      const rest = within(from, at)
+      return rest === null ? [] : [join(harnessHome, to, rest)]
+    })[0]
+    if (taken === undefined) continue
+    // What lies further on this way is the business of the moved file itself.
+    newTarget = taken
+    break
   }
-  const taken = [...actions.states, ...actions.profiles].flatMap(({ from, to }) => {
-    const rest = insideHome(from)
-    return rest === null ? [] : [join(harnessHome, to, rest)]
-  })[0]
-  const newTarget = taken ?? target
   if (resolve(dirname(newPath), text) === newTarget) return { text, type }
   return { text: isAbsolute(text) ? newTarget : relative(dirname(newPath), newTarget), type }
 }

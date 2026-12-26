@@ -162,10 +162,12 @@ describe('a link inside a Profile that moves', () => {
     needsLinks(context)
     rmSync(profile('rules.md'))
     link('rules.md', join('..', 'README.md'))
+    link('again.md', 'rules.md')
     const text = read(profile('rules.md'))
     expect((await applyMigration(selection(plan()), applyOptions())).outcome).toBe('done')
     expect(linkOf(moved('rules.md'))).toBe('not a link')
     expect(read(moved('rules.md')).split('\n')).toHaveLength(text.split('\n').length)
+    expect(read(moved('again.md'))).toBe(read(moved('rules.md')))
   })
 
   it('that led nowhere before the move still leads nowhere, and does not stop it', async (context) => {
@@ -195,6 +197,50 @@ describe('a link inside a Profile that moves', () => {
     // The way out the text names.
     expect((await applyMigration(selection(plan(), (id) => (id === `file:${join('bin', name)}` ? 'keep' : undefined)), applyOptions())).outcome).toBe('done')
     expect(realpathSync(moved('bin', 'status'))).toBe(realpathSync(join(sandbox.claudeHome, 'bin', name)))
+  })
+
+  // The person's own link in ~/.claude is no part of the Harness: it is only a step on the way to a Harness file.
+  it.skipIf(!RELATIVE_LINKS).each(['a file', 'itself a link into dotfiles'])('to a link of the person to a file the move takes away (%s): refused as well', async (kind) => {
+    if (kind !== 'a file') stow('bin', 'ticket')
+    symlinkSync(join('bin', 'ticket'), join(sandbox.claudeHome, 'my-ticket'))
+    link('status', join('..', '..', 'my-ticket'))
+    const before = treeOf(sandbox.root, everything)
+    expect(await applyMigration(selection(plan()), applyOptions())).toEqual({
+      outcome: 'refused',
+      reason: `${join('profiles', 'worfy', 'status')} is a link to ${join('bin', 'ticket')}, which the move takes away: it would lead nowhere. Keep that file, or remove or change the link`,
+    })
+    expect(treeOf(sandbox.root, everything)).toEqual(before)
+    expect((await applyMigration(selection(plan(), (id) => (id === `file:${join('bin', 'ticket')}` ? 'keep' : undefined)), applyOptions())).outcome).toBe('done')
+    expect(realpathSync(moved('status'))).toBe(realpathSync(join(sandbox.claudeHome, 'bin', 'ticket')))
+  })
+
+  it('to a link outside that leads back into a Profile: leads to the new place', async (context) => {
+    needsLinks(context)
+    writeFileSync(profile('kept.md'), 'kept\n')
+    mkdirSync(join(sandbox.home, 'dotfiles'))
+    symlinkSync(profile(), join(sandbox.home, 'dotfiles', 'current'), 'dir')
+    symlinkSync(profile('kept.md'), join(sandbox.home, 'dotfiles', 'kept.md'))
+    link('by-folder.md', join('..', '..', '..', 'dotfiles', 'current', 'kept.md'))
+    link('by-file.md', join('..', '..', '..', 'dotfiles', 'kept.md'))
+    expect((await applyMigration(selection(plan()), applyOptions())).outcome).toBe('done')
+    expect([linkOf(moved('by-folder.md')), linkOf(moved('by-file.md'))]).toEqual(['kept.md', 'kept.md'])
+    expect([read(moved('by-folder.md')), read(moved('by-file.md'))]).toEqual(['kept\n', 'kept\n'])
+  })
+
+  it('that names a moved Profile in another letter case leads to the new place', async (context) => {
+    needsLinks(context)
+    context.skip(!existsSync(join(sandbox.claudeHome, 'PROFILES')), 'the file system tells case apart: another case is another folder')
+    link('mine.md', join(sandbox.claudeHome, 'Profiles', 'worfy', 'rules.md'))
+    expect((await applyMigration(selection(plan()), applyOptions())).outcome).toBe('done')
+    expect(realpathSync(moved('mine.md'))).toBe(realpathSync(moved('rules.md')))
+  })
+
+  it('that names a file the move takes away in another letter case: the move is refused', async (context) => {
+    needsLinks(context)
+    context.skip(!existsSync(join(sandbox.claudeHome, 'PROFILES')), 'the file system tells case apart: another case is another folder')
+    link('status', join(sandbox.claudeHome, 'Bin', 'ticket'))
+    const result = await applyMigration(selection(plan()), applyOptions())
+    expect(result.outcome === 'refused' ? result.reason : result.outcome).toContain(`is a link to ${join('bin', 'ticket')}, which the move takes away`)
   })
 
   it('the Gate registry kept in a folder of dotfiles as a relative link leads there from its new place', async (context) => {
