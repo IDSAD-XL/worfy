@@ -91,6 +91,10 @@ function deps(world: World, options: { capabilities?: Capabilities; builder?: In
     capabilities: () => Promise.resolve(options.capabilities ?? CLAUDE),
     project: () => ({ root: join(base, 'project'), dataDir, vendor: options.capabilities === undefined ? 'claude' : 'codex' }),
     repos: () => Promise.resolve([{ ...REPO, folder: join(base, 'project') }]),
+    // As the app's: every clone of the Project; here all of them are on GitHub.
+    async clones(root) {
+      return (await this.repos(root)).map((repo) => repo.name)
+    },
     pr: (repo, number): Promise<PrRead> => {
       ghReads.push(`pr view ${String(number)}`)
       prRepos.push(repo.slug)
@@ -323,6 +327,35 @@ describe('the story of a PR made by the button', () => {
     expect(requests[0]!.prompt).not.toContain('=== Ticket 04')
     expect(await make(maker, { kind: 'pr', repo: 'demo-cart', number: 213 }, 's3')).toMatchObject({ key: 'shop/demo-cart#213' })
     expect(requests[1]!.prompt).toContain('=== Ticket 05-coupon.md ===')
+  })
+
+  it("in a Project of several clones with one on GitHub, a Ticket of another clone is not taken for its PR's (worfy-polish 485)", async () => {
+    const world = deps({ author: 'dev-me', viewer: 'dev-me', heads: {} })
+    const promptFor = async (clones: (string | null)[] | null, extra: Partial<Ticket>, slug = 'shop/app') => {
+      const maker = new StoryMaker({
+        ...world,
+        repos: () => Promise.resolve([{ slug, folder: join(base, 'project'), name: 'app' }]),
+        clones: () => (clones === null ? Promise.reject(new Error('the Profile could not be read')) : Promise.resolve(clones)),
+        workflow: () => Promise.resolve({ tickets: [ticket(4, 212, extra)], epics: [] }),
+      })
+      const made = await make(maker, { kind: 'pr', repo: null, number: 212 }, `s${String(requests.length)}`, true)
+      expect(made.outcome.status).toBe('story')
+      return requests.at(-1)!.prompt
+    }
+    const TICKET = '=== Ticket 04-cart-total.md ==='
+    // A Ticket of the clone with no `origin` on GitHub: by its `Repo:` line, by a name GitHub gives the other one.
+    expect(await promptFor(['app', 'lib'], { repo: 'lib' })).not.toContain(TICKET)
+    expect(await promptFor(['app', 'lib'], { repo: 'lib' }, 'shop/lib')).not.toContain(TICKET)
+    expect(await promptFor(['app', 'lib'], { prs: [{ repo: 'lib', number: 212 }] }, 'shop/lib')).not.toContain(TICKET)
+    // Without a `Repo:` line it is of the Project's first clone, which is not the one on GitHub.
+    expect(await promptFor(['lib', 'app'], {})).not.toContain(TICKET)
+    // The clones could not be read: whose the Ticket is, is not known.
+    expect(await promptFor(null, { repo: 'app' })).not.toContain(TICKET)
+    // Its own Ticket is found, by the line, by the first clone, by its name on GitHub, and in a Project of one clone.
+    expect(await promptFor(['app', 'lib'], { repo: 'app' })).toContain(TICKET)
+    expect(await promptFor(['app', 'lib'], {})).toContain(TICKET)
+    expect(await promptFor(['app', 'lib'], { repo: 'web' }, 'shop/web')).toContain(TICKET)
+    expect(await promptFor(['app'], { repo: 'anything' })).toContain(TICKET)
   })
 
   it('a repository that is not the Project\'s is refused before anything is read', async () => {

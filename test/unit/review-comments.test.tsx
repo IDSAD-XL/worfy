@@ -679,6 +679,149 @@ describe('an Edit or a Move open while another comment is deleted or moved (worf
     press(box('Two.'), 'delete')
     await waitFor(() => expect(main.draft!.payload.comments).toEqual([on(1, 'One.'), on(3, 'Three.')]))
   })
+
+  describe('the edited comment deleted or changed in another window (worfy-polish 485)', () => {
+    const shownToasts = async () => (await import('../../src/renderer/toast/toasts')).toasts.getState().toasts
+    /** Another window leaves only these comments in the draft, and main says the draft changed. */
+    const elsewhere = async (comments: ReviewComment[]) => {
+      main.draft = withComments(comments.map((comment) => ({ comment, by: 'person' as const })))
+      act(() => main.emit('prReview.changed', { projectId: PROJECT, repo: REPO, number: NUMBER }))
+      await settle()
+    }
+    const open = async (text?: string) => {
+      preload({ draft: three(['One.', 'Two.', 'Three.']) })
+      await mountReview()
+      await waitFor(() => expect(boxes()).toHaveLength(3))
+      press(box('Two.'), 'edit')
+      await screen.findByTestId('changes-comment-popover')
+      if (text !== undefined) fireEvent.change(field(), { target: { value: text } })
+    }
+
+    it('nothing typed: the popover closes and a toast says why', async () => {
+      await open()
+      await elsewhere([on(1, 'One.'), on(3, 'Three.')])
+      expect(screen.queryByTestId('changes-comment-popover')).toBeNull()
+      expect((await shownToasts()).map((toast) => [toast.kind, toast.text])).toEqual([['info', `The comment on ${RETRY}:2 was deleted or changed elsewhere.`]])
+    })
+
+    it.each([
+      ['deleted', [on(1, 'One.'), on(3, 'Three.')]],
+      ['changed', [on(1, 'One.'), on(2, 'Two, by another window.'), on(3, 'Three.')]],
+    ])('%s, with text typed: the popover closes and the toast gives the text back', async (_how, comments) => {
+      const writeText = vi.fn<(text: string) => Promise<void>>(() => Promise.resolve())
+      vi.stubGlobal('navigator', Object.assign(Object.create(navigator) as Navigator, { clipboard: { writeText } }))
+      try {
+        await open('Two, a long new text.')
+        await elsewhere(comments)
+        expect(screen.queryByTestId('changes-comment-popover')).toBeNull()
+        const [toast] = await shownToasts()
+        expect(toast).toMatchObject({ kind: 'action', text: `The comment on ${RETRY}:2 was deleted or changed elsewhere. Your text was not saved.` })
+        expect(toast!.actions!.map((action) => action.label)).toEqual(['Copy your text'])
+        const { pressToastAction } = await import('../../src/renderer/toast/toasts')
+        // A clipboard that refuses does not take the text away: the toast is there again.
+        writeText.mockRejectedValueOnce(new Error('Document is not focused'))
+        pressToastAction(toast!.id, 0)
+        await settle()
+        expect((await shownToasts()).map((each) => each.text)).toEqual([toast!.text])
+        pressToastAction(toast!.id, 0)
+        await settle()
+        expect(writeText.mock.calls).toEqual([['Two, a long new text.'], ['Two, a long new text.']])
+        expect(await shownToasts()).toEqual([])
+        expect(main.draft!.payload.comments).toEqual(comments)
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    })
+
+    it('a Save main refuses for it ends the same way', async () => {
+      await open('Two, new.')
+      main.draft = withComments([{ comment: on(1, 'One.'), by: 'person' }])
+      saveKey()
+      await waitFor(() => expect(screen.queryByTestId('changes-comment-popover')).toBeNull())
+      expect((await shownToasts()).map((toast) => toast.text)).toEqual([`The comment on ${RETRY}:2 was deleted or changed elsewhere. Your text was not saved.`])
+    })
+
+    it('another comment deleted there, and a new one being written: the popover stays', async () => {
+      await open('Two, new.')
+      await elsewhere([on(2, 'Two.'), on(3, 'Three.')])
+      expect(field().value).toBe('Two, new.')
+      fireEvent.click(within(popover()).getByTestId('changes-comment-cancel'))
+      fireEvent.click(within(line(3)).getByTestId('changes-line-plus'))
+      await screen.findByTestId('changes-comment-popover')
+      fireEvent.change(field(), { target: { value: 'A new one.' } })
+      await elsewhere([])
+      expect(field().value).toBe('A new one.')
+      expect(await shownToasts()).toEqual([])
+    })
+
+    it.each<[string, Partial<ReviewDraft>]>([
+      ['started again on another commit', { startedOn: NEW_HEAD }],
+      ['submitted', { state: 'submitted' }],
+    ])('a draft %s there: the popover keeps the text, and its Save says why it cannot go', async (_what, over) => {
+      await open('Two, new.')
+      main.draft = withComments([], over)
+      act(() => main.emit('prReview.changed', { projectId: PROJECT, repo: REPO, number: NUMBER }))
+      await settle()
+      expect(field().value).toBe('Two, new.')
+      saveKey()
+      await waitFor(() => expect(popover().textContent).toContain('Copy your text'))
+      expect(await shownToasts()).toEqual([])
+    })
+
+    it('deleted there while a delete of another comment runs here: looked at again once that one has ended', async () => {
+      await open('Two, new.')
+      const deletes = hold('prReview.deleteComment')
+      // The other window's delete reaches main first, so the answer to this one has neither comment.
+      main.draft = withComments([on(1, 'One.'), on(3, 'Three.')].map((comment) => ({ comment, by: 'person' as const })))
+      press(box('One.'), 'delete')
+      act(() => main.emit('prReview.changed', { projectId: PROJECT, repo: REPO, number: NUMBER }))
+      await settle()
+      expect(field().value).toBe('Two, new.')
+      deletes.release()
+      await waitFor(() => expect(screen.queryByTestId('changes-comment-popover')).toBeNull())
+      expect((await shownToasts()).map((toast) => toast.text)).toEqual([`The comment on ${RETRY}:2 was deleted or changed elsewhere. Your text was not saved.`])
+    })
+
+    it('its own Move is not another window\'s, also when the draft is read before the answer', async () => {
+      preload({ draft: withComments([{ comment: on(40, 'Off.'), by: 'agent' }]) })
+      await mountReview()
+      await screen.findByTestId('pr-review-not-on-line')
+      press(box('Off.'), 'edit')
+      await screen.findByTestId('changes-comment-popover')
+      fireEvent.change(field(), { target: { value: 'Off, new.' } })
+      press(box('Off.'), 'move')
+      const saves = hold('prReview.saveComment')
+      fireEvent.click(within(line(3)).getByTestId('changes-line-plus'))
+      await settle()
+      await elsewhere([on(3, 'Off.')])
+      expect(field().value).toBe('Off, new.')
+      saves.release()
+      await waitFor(() => expect(within(popover()).getByTestId('changes-comment-where').textContent).toContain('3'))
+      expect(field().value).toBe('Off, new.')
+      expect(await shownToasts()).toEqual([])
+    })
+
+    it('its own Delete and Save are not another window\'s, also when the draft is read before their answer', async () => {
+      await open('Two, new.')
+      const saves = hold('prReview.saveComment')
+      saveKey()
+      await settle()
+      await elsewhere([on(1, 'One.'), on(2, 'Two, new.'), on(3, 'Three.')])
+      expect(field().value).toBe('Two, new.')
+      saves.release()
+      await waitFor(() => expect(screen.queryByTestId('changes-comment-popover')).toBeNull())
+      press(box('Three.'), 'edit')
+      await screen.findByTestId('changes-comment-popover')
+      const deletes = hold('prReview.deleteComment')
+      fireEvent.click(within(popover()).getByTestId('changes-comment-delete'))
+      await settle()
+      await elsewhere([on(1, 'One.'), on(2, 'Two, new.')])
+      expect(popover()).toBeTruthy()
+      deletes.release()
+      await waitFor(() => expect(screen.queryByTestId('changes-comment-popover')).toBeNull())
+      expect(await shownToasts()).toEqual([])
+    })
+  })
 })
 
 describe('typing on while a Save runs (worfy-polish 354)', () => {

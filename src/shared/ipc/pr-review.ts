@@ -321,7 +321,7 @@ export const prReviewSubmit = invokeChannel('prReview.submit', pullInput.merge(r
  */
 export const prReviewReadPull = invokeChannel('prReview.readPull', pullInput, z.object({ read: z.boolean() }), 'local')
 
-/** The draft file of a PR changed while an Agent review writes it: read it again (`prReview.draft`). */
+/** The draft of a PR changed while an Agent review writes it, or by a comment saved or deleted in another window: read it again (`prReview.draft`). */
 export const prReviewChanged = eventChannel('prReview.changed', pullInput, 'local')
 
 declare module './channels' {

@@ -18,6 +18,8 @@
 //   of one leaves the Edit and the Move open on another as they are (worfy-polish ticket 348).
 // - A Save ends only the popover it was pressed in, and only when nothing was typed there since; else that popover is the
 //   Edit of the comment as saved (worfy-polish ticket 354).
+// - The Edit of a comment that another window or an Agent review deleted or changed closes, and a toast says so; text
+//   typed there can be copied from it (worfy-polish ticket 485).
 // - A comment on a line the diff of the PR lacks (an agent took a wrong line, a file not in the PR) stands in
 //   «Not on a changed line» above the diff: GitHub refuses it (422). Move to line puts it on the line the person takes
 //   next («+» or `c`); Delete removes it. Which lines the diff has is read for the files with comments (`changes.file`,
@@ -37,6 +39,7 @@ import { LineCommentPopover, type LinePopover } from '../changes/LineComment'
 import { useLinePick } from '../changes/line-pick'
 import { invoke } from '../ipc'
 import { label as shortcutLabel } from '../shortcuts/match'
+import { offerCopy } from '../toast/offer-copy'
 import { showToast } from '../toast/toasts'
 import { DraftComment, type PlacedComment } from './DraftComment'
 import { draftChanged, draftCommitOf, sameCommit, sayUnsaved, short } from './review-store'
@@ -266,6 +269,19 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
     editingNow.current = editing
   })
   const [saving, setSaving] = useState(false)
+  /** The changes of a comment by this window that run now: until one has settled the Edit, its comment missing in the draft is its doing. */
+  const own = useRef(0)
+  /** Grows when the last of them has ended. */
+  const [ownEnded, setOwnEnded] = useState(0)
+  const asOwn = async (change: () => Promise<void>): Promise<void> => {
+    own.current += 1
+    try {
+      await change()
+    } finally {
+      own.current -= 1
+      if (own.current === 0) setOwnEnded((count) => count + 1)
+    }
+  }
   /** Which opening of the popover this is: it stays drawn, with its caret, when a new comment becomes the Edit of a saved one. */
   const [opening, setOpening] = useState(0)
   /**
@@ -353,7 +369,7 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
   /** Opens the popover of a new comment on lines `from`…`to` of a side of a file, or moves the comment waiting there. */
   const openNew = async (key: string, side: LineSide, from: number, to: number) => {
     if (moving !== null) {
-      await moveTo(key, side, from, to)
+      await asOwn(() => moveTo(key, side, from, to))
       return
     }
     if (keepsOpen()) return
@@ -422,7 +438,8 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
   /** `edited` — Delete of the popover itself: it closes also when the draft holds another comment just like this one. */
   const remove = (placed: PlacedComment, edited = false) => {
     if (!canChange) return
-    void invoke('prReview.deleteComment', { projectId, repo, number, ref: refOf(placed) }).then((answer) => {
+    void asOwn(async () => {
+      const answer = await invoke('prReview.deleteComment', { projectId, repo, number, ref: refOf(placed) })
       if (!answer.ok) {
         onNotice(failureReason('prReview.deleteComment', answer.error))
         onRefused()
@@ -502,6 +519,20 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
   // ── the diff's parts ──
   /** Where the comment of the open Edit is now; -1 without one. */
   const editedAt = editing === null ? -1 : commentPlace(comments.map(({ comment }) => comment), refOf(editing))
+  // Another window or an Agent review deleted or changed the comment of the open Edit: its Save and Delete would only be
+  // refused. The popover closes, and the text typed is in the toast. On another commit, or in a draft that takes no
+  // change, the Save says so itself and the popover keeps the text (whyNot).
+  const lost = editing !== null && editedAt === -1 && canChange && openedOn !== null && draftCommit !== null && sameCommit(openedOn, draftCommit) ? editing : null
+  useEffect(() => {
+    const open = popoverNow.current
+    if (lost === null || open === null || own.current > 0) return
+    const text = `The comment on ${whereOf(lost.comment)} was deleted or changed elsewhere.`
+    if (holdsText(open)) offerCopy({ key: `pr-review-comment-lost:${open.text}`, text: `${text} Your text was not saved.`, label: 'Copy your text' }, open.text)
+    else showToast({ kind: 'info', key: 'pr-review-comment-lost', text })
+    setEditing(null)
+    putPopover(null)
+    // `ownEnded`: what was left alone while a change of this window ran is looked at again.
+  }, [lost, ownEnded, putPopover])
   const offSet = new Set(offLines.map(({ index }) => index))
   const listed = (placed: PlacedComment): ReactNode => (
     <DraftComment
@@ -554,7 +585,7 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
         anchor={box?.of === opening ? box.element : () => anchorOf(popover)}
         placeholder="Markdown. It goes into your review draft, not to GitHub."
         onText={(text) => putPopover((open) => open && { ...open, text })}
-        onSave={() => void saveOpen()}
+        onSave={() => void asOwn(saveOpen)}
         onCancel={() => {
           setEditing(null)
           putPopover(null)
