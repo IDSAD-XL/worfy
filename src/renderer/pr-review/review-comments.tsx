@@ -541,7 +541,7 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
     // `ownEnded`: what was left alone while a change of this window ran is looked at again.
   }, [lost, ownEnded, putPopover])
   // The same for the comment Move to line waits with: main would only refuse the line picked for it.
-  const lostMove = moving !== null && placeNow(moving) === -1 && canChange && draftCommit !== null ? moving : null
+  const lostMove = moving !== null && placeNow(moving) === -1 && canChange ? moving : null
   /** The open Edit of the same comment has its own toast. */
   const alone = lostMove !== null && !sameComment(lost, lostMove)
   useEffect(() => {
