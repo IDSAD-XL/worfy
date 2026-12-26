@@ -64,7 +64,8 @@
 //   answers after that. The next run of the Epic
 //   takes those Tickets, if still in work, into its first Wave (`resumable`); after a graceful Stop
 //   it takes none, unless the Run went on after a restart and had sent no Wave since: then, whatever ended it, the
-//   Tickets of its cut-off Wave (cutOffWave, worfy-polish ticket 323). The start reads them from the journals of the Project's runs (deps.pastRuns,
+//   Tickets of its cut-off Wave (cutOffWave, worfy-polish ticket 323), or a claimed Ticket was to be continued and the
+//   continuation had not gone (worfy-polish tickets 444, 484, 493). The start reads them from the journals of the Project's runs (deps.pastRuns,
 //   src/shared/autopilot/checkpoint.ts, worfy-continuity ticket 02), so a restart of the app keeps
 //   them; a run cut off by the restart leaves none until it is continued or discarded, and one cut off before its first
 //   Wave still takes, once continued, those it was given (worfy-polish ticket 333). A Session in

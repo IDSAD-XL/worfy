@@ -122,7 +122,7 @@ The next run of the same Epic takes the Tickets interrupted by a Force stop into
 died with the Orchestrator's process, and a Ticket one of them claimed stays `claimed`. The first Wave command of the next run
 names it along with the ready Tickets, and the Orchestrator resumes it as a resumed Wave (the `epic-wave` skill, "How to
 resume a wave"): by its branch, PR and result it carries the work on or hands the Ticket out again. worfy writes no
-`Status:` of its own. After a graceful Stop it takes none, also when the Orchestrator's Session fails after that Stop. A run that stops before its first Wave, for example
+`Status:` of its own. After a graceful Stop during a Wave it takes none, also when the Orchestrator's Session fails after that Stop. A run that stops before its first Wave, for example
 during the wait for the Start window, took none of those Tickets, so the next run still gets them. When a restart cuts
 such a run off before its first Wave, the run that goes on takes them into that Wave, also after a second restart; stopped
 or discarded before it, it leaves them to the next run. A run that went on after a
@@ -131,7 +131,8 @@ included: their implementers died with the restart. Its `run-stopped` names them
 effects stays out. The same holds for a Ticket a Wave left claimed whose continuation has not gone yet, because it waits
 for the budget or the Start window: the turn that worked on it is over, so whatever ends the run then, a graceful Stop
 included, `run-stopped` names the Ticket and the next run takes it. So it does when main was red as the continuation came
-due, and the run stopped with `main-red`. The start reads this list from the
+due, and the run stopped with `main-red`, or with `user-stop` because Stop was clicked while the run read the marker of a red
+main. The start reads this list from the
 journals of the Project's runs, not from memory, so it survives a restart of the app (see [the journal as the run's
 checkpoint](#the-journal-as-the-runs-checkpoint)).
 
@@ -384,8 +385,8 @@ Before a continuation or a set-aside goes, the run reads whether main is red: th
 folder (`main-red-<key>.json`) while the main branch's CI is red. With the marker there, the whole run stops with `main-red`,
 and nothing is continued or set aside: the stuck Ticket would only meet the same red main. The Tickets left claimed that were
 due for a continuation are named in `run-stopped`, and the next run takes them along. A Stop or a Force stop pressed
-while the run reads the marker ends it with its own reason, not with `main-red`. A marker that cannot be read counts
-as no marker.
+while the run reads the marker ends it with its own reason, not with `main-red`; the next run takes the same Tickets
+along. A marker that cannot be read counts as no marker.
 
 `background-stalled` names no Ticket and stays a stop. So does `turn-hung`: the Orchestrator's turn went quiet, and a
 person decides what to do with it.
