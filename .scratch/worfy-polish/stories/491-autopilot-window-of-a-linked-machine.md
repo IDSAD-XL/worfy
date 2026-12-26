@@ -12,11 +12,13 @@ Kind: pr · Epic: worfy-polish · Ticket: 491 · PR: - · Language: ru
 
 ## 2. Режим, которого никто не выбирал
 
-Code: `src/renderer/autopilot/StartAutopilotModal.tsx:367-372` · key lines: 368, 369
+Code: `src/renderer/autopilot/StartAutopilotModal.tsx:367-374` · key lines: 368, 371
 
 ```tsx
   // The app settings are this computer's: they stand in for facts not read only when the run goes here.
   const goesHere = open.from === 'agent' || windowMachine() === null
+  /** Where the run goes, in the words of "Start anyway". */
+  const runsOn = goesHere ? 'here' : 'on the Linked machine'
   const defaultMode = answer?.mode ?? (goesHere ? settingsMode : null)
   const [picked, setPicked] = useState<RunMode | null>(null)
   // Null: nobody chose a mode, and the default of the Linked machine is not known; the start then names none.
@@ -31,7 +33,7 @@ Code: `src/renderer/autopilot/StartAutopilotModal.tsx:367-372` · key lines: 368
 
 ## 3. «Start anyway» после такого Start
 
-Code: `src/renderer/autopilot/StartAutopilotModal.tsx:386-388` · key lines: 387
+Code: `src/renderer/autopilot/StartAutopilotModal.tsx:388-390` · key lines: 389
 
 ```tsx
   // "Start anyway" stands for the queue and mode refused only; a start without a mode stands until the person picks one.
@@ -65,7 +67,7 @@ function linkedHint(answer: AutopilotEstimateAnswer | null, forecast: EpicForeca
 
 ## 5. Просьба агента этой Machine
 
-Code: `src/renderer/autopilot/StartAutopilotModal.tsx:413-414` · key lines: 414
+Code: `src/renderer/autopilot/StartAutopilotModal.tsx:415-416` · key lines: 416
 
 ```tsx
   // An agent's ask is about this Machine; in a window on a Linked machine every Session view is that Machine's.
@@ -103,6 +105,7 @@ const machineWords = (machine: string | null | undefined): string => (isRemote(m
 
 ## 8. Как проверено
 
+- После review: ещё 5 test-ов красные без исправления («Start anyway» и подсказки Integrations называют нужную Machine), и один держит ссылку «change in Modes» у кнопки: без условия `from` он красный.
 - Против кода `aff3e52b1` красных test-ов 15. Три изменённых test-файла с `--repeats 9`: exit 0.
 - 73 test-файла изменённых модулей и тех, кто их вызывает, `pnpm typecheck`, eslint, `check-feature-docs`, `check-personal`: exit 0.
 - 14 mutant-ов новых условий, все красные.
@@ -112,7 +115,7 @@ const machineWords = (machine: string | null | undefined): string => (isRemote(m
 
 ### 1. Почему в окне Linked machine режим просьбы агента всё же берётся из Settings этого компьютера?
 Ответ: просьба приходит от Session этой Machine, и Run пойдёт здесь. Какую Machine показывает окно, для неё неважно.
-Строки: `src/renderer/autopilot/StartAutopilotModal.tsx:367-372`
+Строки: `src/renderer/autopilot/StartAutopilotModal.tsx:367-374`
 
 ### 2. Почему неделя для tooltip берётся из ответа на прогноз, а не из живых Limits?
 Ответ: живые Limits окна принадлежат этому компьютеру. Неделю той Machine несёт только её ответ `autopilot.estimate`.

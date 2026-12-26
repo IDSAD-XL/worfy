@@ -242,6 +242,8 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
   const machineName = useMachineName(target)
   /** The Machine a sign-in's page opens on, when it is not this one. */
   const elsewhere = remote ? (machineName ?? "the Project's Machine") : null
+  /** The Machine that keeps these Integrations, in the words of a hint (worfy-polish ticket 491). */
+  const keptOn = elsewhere ?? 'this Machine'
   /** The Machine is there, as the link has it now. */
   const there = useRef(true)
   const reachable = useCallback(() => there.current, [])
@@ -474,7 +476,7 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
     <section className="w-int" aria-label="Integrations" data-testid="integrations-section">
       {target === null ? null : <LinkWatch machine={target} onLink={linkChanged} />}
       <p className="w-int__lead">
-        Integrations are accounts worfy signs in to for you — one per service and account, kept on this Machine. Sessions of <span className="w-mono">{project.name}</span> get the ones turned on here
+        Integrations are accounts worfy signs in to for you — one per service and account, kept on {keptOn}. Sessions of <span className="w-mono">{project.name}</span> get the ones turned on here
         as MCP servers; Claude Code and Codex never see the sign-in.
       </p>
       <section className="w-int__group" aria-label="worfy integrations" data-testid="integrations-worfy">
@@ -502,7 +504,7 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
         ) : rows.length === 0 ? (
           <div className="w-int__empty" data-testid="integrations-empty">
             <b>No Integrations in {project.name} yet</b>
-            <span>Add Jira, Linear, Notion… An account already on this Machine turns on here with one click, without a second sign-in.</span>
+            <span>Add Jira, Linear, Notion… An account already on {keptOn} turns on here with one click, without a second sign-in.</span>
           </div>
         ) : (
           <>
@@ -612,7 +614,7 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
                       <Checkbox
                         checked={!entry.enabled}
                         disabled={locked}
-                        title="On in every Project of this Machine: tick to turn it off in this one."
+                        title={`On in every Project of ${keptOn}: tick to turn it off in this one.`}
                         aria-label={`Off here: ${integration.label}`}
                         onCheckedChange={(off) => void setEnabled(id, !off)}
                       >

@@ -351,9 +351,9 @@ function machineTitle(state: AutopilotState, name: string): string {
   return `${name} runs Autopilot over ${state.epic ?? ''}${asked}`
 }
 
-/** The title of "Start anyway". */
+/** The title of "Start anyway"; in a window on a Linked machine the run goes there. */
 const startAnywayTitle = (epic: string, machine: string): string =>
-  `Start Autopilot over ${epic} here although ${machine} runs it: both runs take the same Tickets`
+  `Start Autopilot over ${epic} ${windowMachine() === null ? 'here' : 'on the Linked machine'} although ${machine} runs it: both runs take the same Tickets`
 
 /**
  * "Start anyway": the shared action button, 18px tall to fit the chip row under the header's

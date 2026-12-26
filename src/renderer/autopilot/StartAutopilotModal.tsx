@@ -366,6 +366,8 @@ function StartWindow({ open }: { open: OpenStart }) {
   const windowTo = useAppSettings((settings) => autopilotRunOf(settings).window.to)
   // The app settings are this computer's: they stand in for facts not read only when the run goes here.
   const goesHere = open.from === 'agent' || windowMachine() === null
+  /** Where the run goes, in the words of "Start anyway". */
+  const runsOn = goesHere ? 'here' : 'on the Linked machine'
   const defaultMode = answer?.mode ?? (goesHere ? settingsMode : null)
   const [picked, setPicked] = useState<RunMode | null>(null)
   // Null: nobody chose a mode, and the default of the Linked machine is not known; the start then names none.
@@ -486,7 +488,7 @@ function StartWindow({ open }: { open: OpenStart }) {
             <p>
               <span className="w-apstart__notice-title">Runs elsewhere:</span> {elsewhere.text}
             </p>
-            <p className="w-apstart__notice-sub">&quot;Start anyway&quot; starts this queue here too, for every Epic of it: both runs take the same Tickets.</p>
+            <p className="w-apstart__notice-sub">&quot;Start anyway&quot; starts this queue {runsOn} too, for every Epic of it: both runs take the same Tickets.</p>
           </div>
         )}
         {facts.kind === 'failed' ? (
@@ -535,7 +537,7 @@ function StartWindow({ open }: { open: OpenStart }) {
             type="button"
             className="w-apstart__button w-apstart__button--danger"
             data-testid="start-autopilot-anyway"
-            title="Start Autopilot over this queue here although another run has an Epic of it: both runs take the same Tickets"
+            title={`Start Autopilot over this queue ${runsOn} although another run has an Epic of it: both runs take the same Tickets`}
             disabled={off}
             onClick={startAnyway}
           >

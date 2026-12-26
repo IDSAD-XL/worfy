@@ -36,6 +36,12 @@ Source: scan окна Linked machine, 2026-12-26, `d6e58642a`, пункты 1, 3
 3. **«change in Modes»**. У просьбы агента этой Machine в окне Linked machine ссылки нет; в окне этой Machine она прежняя.
 4. **«on this machine»**. Tooltip и строка Command palette у Schedules и подсказка Team reviewer говорят «the Linked machine». Так же исправлена строка того же файла, которой в ticket-е нет: «not found on this machine» у оболочки Terminal. Подсказка «Own words» оставлена: она видна только у Project-а этой Machine.
 
+### Что нашло review
+
+1. Условие ссылки «change in Modes» держал не каждый test: добавлен test окна от кнопки в окне Linked machine, ссылка там есть и открывает Orchestrator той Machine.
+2. `docs/features/run-planning.md` говорит, что до чтения фактов той Machine режим не помечен и не выбран.
+3. «Start anyway» обещал Run «here»: и в окне запуска, и на Epic frame теперь «on the Linked machine». Подсказки Integrations (`IntegrationsSection.tsx`: вводная строка, пустой список, «Off here») называют Machine Project-а. Пять test-ов, красные без исправления.
+
 ### Цена
 
 - Неделю та Machine присылает, когда кнопка появляется и когда меняется состояние Run. Через 30 минут число устаревает, и «Used now» исчезает до следующего ответа. Живых Limits той Machine в окне нет, канала ради них ticket не разрешает.

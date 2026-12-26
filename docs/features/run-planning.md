@@ -24,7 +24,8 @@ the run waits for the reset, as the [Autopilot faults and recovery](autopilot-fa
 A run takes the default mode of Settings → Autopilot (**Default run mode**). The command
 `/worfy:epic-wave` typed in a chat and **Start anyway** on the Epic frame always start in that mode. The **Start Autopilot** window, which the **Autopilot**
 button opens and the canvas tool `autopilot_start` opens when an agent asks for a run, lets the person choose the mode of
-one run: **Fastest**, **Budget-aware** or **Start window**, the default marked "(default)" and chosen. The focus is on
+one run: **Fastest**, **Budget-aware** or **Start window**, the default marked "(default)" and chosen (in a window on a
+Linked machine only once the facts of that Machine are read: [Autopilot](autopilot.md)). The focus is on
 **Cancel**, so Enter alone starts nothing, and Esc is Cancel.
 
 The settings and the window are read again before each Wave. A change in Settings during a run changes the window and

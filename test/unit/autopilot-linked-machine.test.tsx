@@ -183,6 +183,12 @@ const pressStart = async (dialog: HTMLElement): Promise<void> => {
   await settle()
 }
 
+/** The Layout the window holds, with an Orchestrator of the same Project id. */
+async function layoutWithOrchestrator(): Promise<void> {
+  const { acceptLayoutState } = await import('../../src/renderer/canvas/useLayout')
+  acceptLayoutState({ projectId: PROJECT, revision: 1, layout: { nodes: [{ id: 'orch', kind: ORCHESTRATOR_KIND, x: 0, y: 0, w: 10, h: 10, data: {} }] } } as unknown as LayoutState)
+}
+
 const THERE_DECIDES = 'No mode chosen: the Linked machine starts in the default Run mode of its own Settings.'
 
 describe('the Start Autopilot window on a Linked machine', () => {
@@ -215,6 +221,23 @@ describe('the Start Autopilot window on a Linked machine', () => {
     expect(starts()).toEqual([{ projectId: PROJECT, epic: 'demo', mode: 'budget-aware' }])
   })
 
+  it('the button\'s window has "change in Modes": it shows the Orchestrator of that Machine', async () => {
+    await layoutWithOrchestrator()
+    const { useNavigation } = await import('../../src/renderer/session/navigation')
+    const dialog = await openWindow('read')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'change in Modes' }))
+    await settle()
+    expect(screen.queryByRole('dialog', { name: 'Start Autopilot' })).toBeNull()
+    expect(starts()).toEqual([])
+    expect(useNavigation.getState().opened[PROJECT]).toMatchObject({ nodeId: 'orch' })
+  })
+
+  it('"Start anyway" on the Epic frame says the run goes to that Machine', async () => {
+    started = [{ ok: true, value: { runningElsewhere: { epic: 'demo', machine: 'Studio', message: 'demo runs on Studio' } } }]
+    await pressStart(await openWindow('read'))
+    expect((await screen.findByTestId('action-autopilot-anyway')).title).toBe('Start Autopilot over demo on the Linked machine although Studio runs it: both runs take the same Tickets')
+  })
+
   /** The window of "Run all accepted" whose start without a mode was refused for a run elsewhere; its facts come only then. */
   async function refusedElsewhere(): Promise<HTMLElement> {
     let answer: (value: unknown) => void = () => undefined
@@ -235,6 +258,12 @@ describe('the Start Autopilot window on a Linked machine', () => {
     await vi.waitFor(() => expect(dialog.getAttribute('data-facts')).toBe('read'))
     return dialog
   }
+
+  it('"Start anyway" of the queue says the run goes to that Machine', async () => {
+    const dialog = await refusedElsewhere()
+    expect(within(dialog).getByTestId('start-autopilot-elsewhere').textContent).toContain('"Start anyway" starts this queue on the Linked machine too, for every Epic of it')
+    expect(within(dialog).getByTestId('start-autopilot-anyway').title).toBe('Start Autopilot over this queue on the Linked machine although another run has an Epic of it: both runs take the same Tickets')
+  })
 
   it('a mode picked after the refusal of a start without one takes "Start anyway" away', async () => {
     const dialog = await refusedElsewhere()
@@ -301,12 +330,6 @@ describe("an agent's ask of this Machine in a window on a Linked machine", () =>
     await vi.waitFor(() => expect(dialog.getAttribute('data-facts')).toBe('failed'))
     await settle()
     return dialog
-  }
-
-  /** The Layout the window holds, with an Orchestrator of the same Project id. */
-  async function layoutWithOrchestrator(): Promise<void> {
-    const { acceptLayoutState } = await import('../../src/renderer/canvas/useLayout')
-    acceptLayoutState({ projectId: PROJECT, revision: 1, layout: { nodes: [{ id: 'orch', kind: ORCHESTRATOR_KIND, x: 0, y: 0, w: 10, h: 10, data: {} }] } } as unknown as LayoutState)
   }
 
   it('has no "change in Modes": the Orchestrator this window could open is the one of the Linked machine', async () => {
