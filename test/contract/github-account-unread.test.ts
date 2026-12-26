@@ -172,6 +172,15 @@ describe('GH_TOKEN of a Codex Session', () => {
     expect(await stepAfter(app(UNREAD[1]![1]).root)).toBe("Repair the Project's Profile, then start the Codex Session again")
     expect(await stepAfter(app({ code: 0, stdout: 'no-login\n', stderr: '' }).root)).toBe("Sign gh in as the Project's GitHub account, then start the Codex Session again")
   })
+
+  // The advice of the same row by the cause (test/contract/health-github-access.test.ts), worfy-polish ticket 481.
+  it.each([
+    ['no answer in time', UNREAD[0]![1], 'The Harness script took too long: a busy machine or a slow disk; start the Codex Session again'],
+    ['no node', { code: 127, stdout: '', stderr: 'env: node: No such file or directory\n' }, 'Put node on the PATH of your login shell, then start the Codex Session again'],
+    ['a script that crashed', { code: 1, stdout: '', stderr: 'TypeError: x is not a function\n' }, 'Install the Harness plugin again, or report what the script says'],
+  ])('a Profile that could not be read (%s): the GitHub access row gives the advice for that cause', async (_case, profile, step) => {
+    expect(await stepAfter(app(profile).root)).toBe(step)
+  })
 })
 
 describe("the gh account's token for a GitHub Integration", () => {

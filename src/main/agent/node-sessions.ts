@@ -78,6 +78,7 @@ import { placeDownFrom, placeNewNode } from '../layout/place'
 import type { AccountPart } from '../vendors/account'
 import type { HistoryPart } from '../vendors/history'
 import { deliverRestart, NodeGoneError, queueAlone, type RestartDelivery, type RestartMark } from './continuity'
+import { interruptIn } from './queue'
 import { closeRefusal, resumeVerdict, type AccountCheck } from './resume'
 import type { EventSink, Session, SessionRegistry } from './session'
 import { ATTENDED, type SessionLaunch } from './session-settings'
@@ -325,7 +326,7 @@ function joined(deliveries: readonly RestartDelivery[]): RestartDelivery {
     queue: {
       items: queues.flatMap((queue) => queue.items),
       paused: queues.some((queue) => queue.paused),
-      ...(queues.some((queue) => queue.interrupted === true) ? { interrupted: true } : {}),
+      ...interruptIn(queues),
       lostImages: queues.reduce((count, queue) => count + queue.lostImages, 0),
     },
     before: deliveries.flatMap((delivery) => delivery.before),

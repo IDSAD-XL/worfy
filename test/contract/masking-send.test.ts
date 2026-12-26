@@ -24,6 +24,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fakeQueryFactory } from '../../src/main/agent/fake-query'
 import { Session, SessionRegistry } from '../../src/main/agent/session'
 import { hasExited } from '../../src/main/agent/session/process'
+import { everyClientSink, textForLinked } from '../../src/main/agent/client-events'
 import { MODEL_LINE, NOT_SHOWN } from '../../src/main/agent/session/masking'
 import { CardAsk } from '../../src/main/cards/ask'
 import { MaskingStore } from '../../src/main/masking/store'
@@ -792,6 +793,71 @@ describe('another conversation of the Session has the line too (worfy-polish tic
     const again = harness('claude', SECRETS, SCRIPT, quit(h))
     await again.turn(() => again.session.send(`still ${KEY}`))
     expect(again.sent()).toEqual([`still ${MASKED_KEY}`])
+  })
+})
+
+it('what a Subagent writes for a Linked machine over a /clear is masked by the values that machine\u2019s events were (worfy-polish ticket 482)', async () => {
+  const PASSWORD = ['Tr0uKq', 'N9wXe2'].join('')
+  const h = harness('claude', SECRETS, 'masking-clear')
+  const heard: { sessionId: string; event: AgentEvent }[] = []
+  const linked = { id: 'link:alpha/1', send: (_channel: string, payload: unknown) => void heard.push(payload as (typeof heard)[number]) }
+  const sink = everyClientSink((send) => send(linked), () => h.registry)
+  const writes = (text: string): AgentEvent => ({ type: 'delta', kind: 'text', text, parentToolUseId: 'agent-1' })
+
+  // The Session itself has masked nothing: the output of a tool alone brought the password.
+  await h.turn(() => h.session.send('hello, nothing hidden here'))
+  const before = h.session.id
+  sink(before, { type: 'tool_result', toolUseId: 't1', content: `DB_PASSWORD=${PASSWORD}`, isError: false, parentToolUseId: null })
+  sink(before, writes(`first\nlog in with ${PASSWORD.slice(0, 5)}`))
+  await h.turn(() => h.session.send('/clear'))
+  expect(h.session.id).toBe('cleared-1')
+  sink('cleared-1', { type: 'renamed', from: before, newConversation: true })
+  sink('cleared-1', writes(`${PASSWORD.slice(5)} now\nlast\n`))
+  sink('cleared-1', { type: 'text', text: `log in with ${PASSWORD} now`, messageId: 'm1', parentToolUseId: 'agent-1', synthetic: false })
+  expect(heard.map(({ event }) => event).flatMap((event) => (event.type === 'tool_result' ? [event.content] : event.type === 'delta' || event.type === 'text' ? [event.text] : []))).toEqual([
+    'DB_PASSWORD=\u2039PASSWORD_1\u203a',
+    'first\nlog in with \u2039PASSWORD_1\u203a now\n',
+    'log in with \u2039PASSWORD_1\u203a now',
+  ])
+})
+
+describe.each(['claude', 'codex'] as const)('a new id before the first turn (worfy-polish ticket 482) on %s', (vendor) => {
+  const FIRST = ['Tr0uKq', 'N9wXe2'].join('')
+  const SECOND = ['Wm4zLp', 'B7cRt5'].join('')
+  const linkedTo = (h: Harness) => (text: string): string => textForLinked(h.registry, { id: h.session.id, cwd: repo }, (mask) => mask(text))
+
+  it('the process dies, and the next one gets a new id: a Linked machine that reads before its init sees no value open after it', async () => {
+    const h = harness(vendor, SECRETS, UNBEGUN)
+    const read = linkedTo(h)
+    const first = h.session.id
+    h.session.send('hello, nothing hidden here')
+    await vi.waitFor(() => expect(h.session.state).toBe('error'), { timeout: ANSWER_MS })
+    expect(read(`DB_PASSWORD=${FIRST}`)).toBe('DB_PASSWORD=\u2039PASSWORD_1\u203a')
+
+    const before: string[] = []
+    const stop = h.registry.observe((id, event) => {
+      if (event.type !== 'renamed' || event.from !== first) return
+      expect(h.session.id).toBe(id)
+      before.push(read(`DB_PASSWORD=${SECOND}`), read(`log in with ${FIRST} or ${SECOND}`))
+    })
+    await h.turn(() => h.session.sendQueued())
+    stop()
+    expect(before).toEqual(['DB_PASSWORD=\u2039PASSWORD_2\u203a', 'log in with \u2039PASSWORD_1\u203a or \u2039PASSWORD_2\u203a'])
+    expect(h.session.id).not.toBe(first)
+    expect(read(`now ${SECOND}`)).toBe('now \u2039PASSWORD_2\u203a')
+    expect(read(`and ${FIRST}`)).toBe('and \u2039PASSWORD_1\u203a')
+    // A message of the person's has the same names, and the agent gets no value.
+    await h.turn(() => h.session.send(`DB_PASSWORD=${SECOND}`))
+    expect(h.sent().at(-1)).toContain('DB_PASSWORD=\u2039PASSWORD_2\u203a')
+  })
+
+  it('what a Linked machine read before the first init keeps its placeholder, when no message was masked', async () => {
+    const h = harness(vendor, SECRETS)
+    const read = linkedTo(h)
+    expect(read(`DB_PASSWORD=${FIRST}`)).toBe('DB_PASSWORD=\u2039PASSWORD_1\u203a')
+    await h.turn(() => h.session.send('hello, nothing hidden here', [], { override: { level: 'off', mode: 'mask' } }))
+    expect(read(`DB_PASSWORD=${SECOND}`)).toBe('DB_PASSWORD=\u2039PASSWORD_2\u203a')
+    expect(read(`log in with ${FIRST}`)).toBe('log in with \u2039PASSWORD_1\u203a')
   })
 })
 

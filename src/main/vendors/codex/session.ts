@@ -1268,12 +1268,13 @@ export async function appServerOptions(): Promise<CodexServerOptions> {
  * does a reason that is neither a refused sign-in nor an unread Profile (gh not installed, no answer in time).
  */
 function appGithubFailure(cwd: string, reason: string, error?: unknown): void {
-  void Promise.all([import('../../first-run/health-reports'), import('../../projects/project-of-folder'), import('../../projects/store'), import('../../github/github-health'), import('../../workflow/profile')])
-    .then(([{ healthReports }, { projectOfFolder }, { projectStore }, { isSignInFailure }, { AccountUnreadError }]) => {
+  void Promise.all([import('../../first-run/health-reports'), import('../../projects/project-of-folder'), import('../../projects/store'), import('../../github/github-health'), import('../../workflow/profile'), import('../../first-run/checks')])
+    .then(([{ healthReports }, { projectOfFolder }, { projectStore }, { isSignInFailure }, { AccountUnreadError }, { unreadStep }]) => {
       if (!(error instanceof AccountUnreadError) && !isSignInFailure(reason)) return
       const project = projectOfFolder(projectStore().list(), cwd)
       if (project === undefined) return
-      const step = error instanceof AccountUnreadError ? "Repair the Project's Profile, then start the Codex Session again" : "Sign gh in as the Project's GitHub account, then start the Codex Session again"
+      const again = 'start the Codex Session again'
+      const step = error instanceof AccountUnreadError ? unreadStep(error.unread, again) : `Sign gh in as the Project's GitHub account, then ${again}`
       healthReports().reportFailure('github-access', { id: project.id, name: project.name }, `A Codex Session started without GH_TOKEN: ${reason}`, step)
     })
     .catch((error: unknown) => console.warn('[codex] the GitHub access row could not be told:', error instanceof Error ? error.name : 'error'))
