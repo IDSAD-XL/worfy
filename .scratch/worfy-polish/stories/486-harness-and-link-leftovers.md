@@ -29,19 +29,23 @@ Code: `harness/bin/pr-reply-draft:88-92` · key lines: 91
 
 ## 3. Ссылка ведёт туда же с нового места
 
-Code: `src/main/harness/migrate/apply.ts:585-591` · key lines: 589, 591
+Code: `src/main/harness/migrate/apply.ts:602-612` · key lines: 602, 612
 
 ```ts
-  const taken = [...actions.states, ...actions.profiles].flatMap(({ from, to }) => {
-    const rest = insideHome(from)
-    return rest === null ? [] : [join(harnessHome, to, rest)]
-  })[0]
-  const newTarget = taken ?? target
+    const taken = [...actions.states, ...actions.profiles].flatMap(({ from, to }) => {
+      const rest = within(from, at)
+      return rest === null ? [] : [join(harnessHome, to, rest)]
+    })[0]
+    if (taken === undefined) continue
+    // What lies further on this way is the business of the moved file itself.
+    newTarget = taken
+    break
+  }
   if (resolve(dirname(newPath), text) === newTarget) return { text, type }
   return { text: isAbsolute(text) ? newTarget : relative(dirname(newPath), newTarget), type }
 ```
 
-- Что делает: находит, куда вела ссылка. Если это место переезжает вместе с ней, берёт новое, иначе прежнее, и пишет текст ссылки от новой папки. Абсолютная остаётся абсолютной.
+- Что делает: проходит путь ссылки, в том числе через чужие ссылки и в другом регистре букв. Если место на нём переезжает, берёт новое, иначе прежнее, и пишет текст ссылки от новой папки.
 - Почему здесь: ticket называет этот файл. Место одно для Profile-ов и Gate registry: обе копии идут через `stateCopies`.
 - Без него: папка на новом месте на уровень глубже, прежний текст ссылки ведёт мимо, а Move говорит done.
 - Требование: [Что происходит и что делаем](../issues/486-harness-and-link-leftovers.md#что-происходит-и-что-делаем)
@@ -124,7 +128,7 @@ Code: `harness/lib/workflow-move.cjs:671-672` · key lines: 672
 
 - `node scripts/vitest-electron.mjs` на 94 файлах test-ов затронутых модулей и их вызывающих: exit 0. Новые test-ы с `--repeats 9`: exit 0.
 - `bash harness/bin/tests/profile-set-move-recover.test.sh`: exit 0, 304 проверки; 20 красных без правки.
-- `pnpm typecheck`, eslint изменённых файлов, `check-feature-docs`, `check-personal`: exit 0. 19 mutant-ов красные.
+- `pnpm typecheck`, eslint изменённых файлов, `check-feature-docs`, `check-personal`: exit 0. 25 mutant-ов красные.
 
 ## Проверить себя
 
