@@ -11,7 +11,7 @@ Agent review, чей ход упал на Limits или был прерван, �
 
 ## 2. Session говорит, чем кончился ход
 
-Code: `src/main/agent/session.ts:1907-1909` · key lines: 1908
+Code: `src/main/agent/session.ts:1932-1934` · key lines: 1933
 
 ```ts
         const interrupted = event.interrupted || (this.interrupted && event.isError)

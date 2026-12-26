@@ -41,7 +41,7 @@ Code: `src/main/agent/permissions.ts:171-188` · key lines: 172, 174, 187
 
 ## 3. Откуда Session знает режим
 
-Code: `src/main/agent/session.ts:967-974` · key lines: 969, 972
+Code: `src/main/agent/session.ts:986-993` · key lines: 988, 991
 
 ```ts
   private allApproved(): boolean {
@@ -167,7 +167,7 @@ Code: `src/renderer/session/store.ts:572-576` · key lines: 573, 575
 
 ### 2. Что ответит Session, если режим не прочитался?
 Ответ: как в Off. Ошибка попадает в лог, и запрос идёт обычным путём.
-Строки: `src/main/agent/session.ts:967-974`
+Строки: `src/main/agent/session.ts:986-993`
 
 ### 3. Что в All происходит с планом в Session без человека?
 Ответ: gate не отвечает на выбор, и план получает тот же ответ, что в On.

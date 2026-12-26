@@ -10,7 +10,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 495 · PR: - · Language: ru
 
 ## 2. «Checked, include» доходит до Run-а, который стартует
 
-Code: `src/main/autopilot/run.ts:2944-2949` · key lines: 2945, 2947, 2948
+Code: `src/main/autopilot/run.ts:2945-2950` · key lines: 2946, 2948, 2949
 
 ```ts
   private includeInNext(projectId: string, epic: string, ticket: number): void {
@@ -29,7 +29,7 @@ Code: `src/main/autopilot/run.ts:2944-2949` · key lines: 2945, 2947, 2948
 
 ## 3. Отказ называет Epic, который стартует
 
-Code: `src/main/autopilot/run.ts:1502-1503` · key lines: 1502, 1503
+Code: `src/main/autopilot/run.ts:1503-1504` · key lines: 1503, 1504
 
 ```ts
     const running = this.runningEpic(projectId)

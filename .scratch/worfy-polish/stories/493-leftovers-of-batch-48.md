@@ -79,7 +79,7 @@ Code: `src/renderer/pr-review/review-comments.tsx:497-497` · key lines: 497
 
 ## 6. Причина остановки — та, что выбрал человек
 
-Code: `src/main/autopilot/run.ts:3517-3523` · key lines: 3519, 3521
+Code: `src/main/autopilot/run.ts:3539-3545` · key lines: 3541, 3543
 
 ```ts
   private async stoppedOnRedMain(run: Run): Promise<boolean> {
@@ -126,7 +126,7 @@ const RESUMABLE_STOPS: ReadonlySet<string> = new Set(['user-force-stop', 'sessio
 
 ### 1. Почему при Force stop метод ничего не отправляет в цикл?
 Ответ: шаг Force stop уже стоит в очереди за этим шагом и сам закончит Run со своей причиной.
-Строки: `src/main/autopilot/run.ts:3517-3523`
+Строки: `src/main/autopilot/run.ts:3539-3545`
 
 ### 2. Почему свой Delete комментария, который ждал переноса, не даёт toast-а?
 Ответ: пока изменение этого окна идёт, `own` больше нуля, и эффект ничего не делает; потом перенос снимает сам Delete.
