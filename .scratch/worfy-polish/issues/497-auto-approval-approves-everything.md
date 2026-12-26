@@ -27,7 +27,8 @@ ADR-0098 получает Amendment с датой 2026-12-26: решение в�
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/approve-all.test.ts test/contract/auto-approve-claude.test.ts test/contract/auto-approve-codex.test.ts test/contract/auto-approve-setting.test.ts test/contract/schedule-claude-push.test.ts test/unit/transcript-approved.test.tsx test/unit/modes-menu.test.tsx` exit 0, 33 mutants red · mac - · 18395d924c8470f3d6af5b60cc7afaa0c42d7496
 - [x] Test-ы, что вопрос, план, `profile_propose`, `session.ask` и отказ hook-а в All ведут себя как раньше.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/approve-all.test.ts test/contract/profile-propose-session.test.ts test/contract/card-api.test.ts test/contract/schedule-claude-push.test.ts` exit 0 · mac - · 18395d924c8470f3d6af5b60cc7afaa0c42d7496
-- [ ] Off, Shadow и On ведут себя как раньше: прежние test-ы зелёные без правки их ожиданий.
+- [x] Off, Shadow и On ведут себя как раньше: прежние test-ы зелёные без правки их ожиданий.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 340 test files of the touched modules and their callers exit 0; the changed expectations are listed in «Итог», item 2 · mac - · 6fe6ad67776cc8362f7c4efacbcb678c2411adc8
 - [x] Агент не может включить All сам: ни Profile, ни Card API, ни tool-ы worfy его не меняют (test).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/approve-all.test.ts` exit 0 · mac - · 18395d924c8470f3d6af5b60cc7afaa0c42d7496
 - [x] Подтверждение и группа собраны из `src/renderer/theme/`; снимки меню и подтверждения приложены к отчёту, если их можно снять без Electron.
@@ -56,12 +57,18 @@ ADR-0098 получает Amendment с датой 2026-12-26: решение в�
 
 Где ticket и код расходятся:
 
-1. **Schedule не пишет строк Journal `auto-approval`** ни в одном режиме, такого Journal у него нет. В All разрешённое видно отметкой `auto-approved` в transcript-е Session-а этого run-а.
-2. **Прежние ожидания в `modes-menu.test.tsx` и `auto-approve.spec.ts` поправлены**, но только там, где перечислены позиции меню и стоит текст «to choose Shadow or On.» (теперь «to choose Shadow, On or All.»). Ожидания об ответах в Off, Shadow и On не менялись.
+1. **Schedule не пишет строк Journal `auto-approval`** ни в одном режиме, такого Journal у него нет. В All разрешённое видно только отметкой `auto-approved` в transcript-е Session-а этого run-а, и только в окне, которое было открыто.
+2. **Пункт 3 «Готово, когда»: прежние ожидания поправлены только там, где перечислены позиции меню или стоят его слова.** Ожидания об ответах в Off, Shadow и On, о Journal и о счётчиках этих трёх режимов не менялись. Что изменилось и почему:
+   - `test/unit/modes-menu.test.tsx`: список позиций стал из четырёх, и сочетаний состояний кнопки стало 45 вместо 36, потому что позиций четыре;
+   - там же слова у позиций: «Refuse every request», «Refuse, and log what would pass», «Answer by the Approval policy» стали «In runs: refuse every request», «In runs: refuse, log what would pass», «In runs: answer by the Approval policy»: рядом с All надо видеть, где режим действует;
+   - там же и в `test/e2e/auto-approve.spec.ts`: «to choose Shadow or On.» стало «to choose Shadow, On or All.»; в e2e ещё и список недоступных позиций.
 3. **Запрос Codex-а на дополнительные права sandbox** (`item/permissions/requestApproval`) worfy всегда отклонял ошибкой. В All он получает то, что просил, до конца хода; в других режимах ошибка осталась. На живом Codex не проверено.
 4. **`fileChange` Codex-а с `grantRoot`** в All принимается, и по смыслу Codex-а это действует до конца Session-а: другого «да» на него нет. Уже открытая park-карточка такого запроса при включении All остаётся, на ней нет Accept.
 5. **`docs/guide/` нет**, текст поправлен в Topic-е Guide (`src/renderer/guide/topics/autopilot/`).
-6. Отметка в transcript-е живёт, пока работает приложение, как и карточка разрешения. В истории, прочитанной из файла, её нет.
-7. Прежняя worfy: `all` в `app-settings.json` — Off для этого Project-а, остальное цело; строку Journal она пропускает. В Run history решения All едут в отдельном поле `all`, иначе старое окно Linked machine отказалось бы от всего run-а. Окно со старой worfy показывает режим как недоступный.
+6. Отметка в transcript-е живёт только в открытом окне. Закрытое и открытое снова окно её теряет, Schedule без окна её не оставляет, в истории из файла её нет. Хранилище для неё не делали.
+7. Прежняя worfy: `all` в `app-settings.json` — Off для этого Project-а, остальное цело; строку Journal она пропускает. В Run history решения All едут в отдельном поле `all`, иначе старое окно Linked machine отказалось бы от всего run-а. Окно со старой worfy показывает режим как недоступный, а включить All на Machine со старой worfy нельзя: toast говорит, что её надо обновить.
+8. **Счётчики All** в чате и в Run history считают и ответы политики: вопрос и план в Run-е идут к ней и в All. Отказы и park названы, только если были: «Auto-approval All: allowed 1, denied 2».
+9. **Product Session**: запись вне её папки в All получает «да», один раз, список папок не растёт. В её чате об этом отдельная строка: tool, путь и `auto-approved`.
+10. Разрешения не занимают место в истории: store держит id разрешённых вызовов рядом с лентой из 5000 событий, а не в ней (`src/renderer/session/approved-calls.ts`).
 
-Проверено без Electron: меню и подтверждение в headless Chromium, обе темы. Не проверено: живые Claude Code и Codex, e2e, Windows и Linux, gate fast.
+Проверено без Electron: меню, подтверждение, строка в чате Product Session и удержанный Enter в headless Chromium, обе темы. Не проверено: живые Claude Code и Codex, e2e, Windows и Linux, gate fast.

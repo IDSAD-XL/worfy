@@ -10,7 +10,7 @@ Off, Shadow и On действуют только в Session без челове
 
 ## 2. Один ответ на gate
 
-Code: `src/main/agent/permissions.ts:171-187` · key lines: 172, 174, 186
+Code: `src/main/agent/permissions.ts:171-188` · key lines: 172, 174, 187
 
 ```ts
   readonly approveAll = (request: PermissionAsk): string | null => {
@@ -27,6 +27,7 @@ Code: `src/main/agent/permissions.ts:171-187` · key lines: 172, 174, 186
       ...approvedCall(request),
       ...(typeof agent === 'string' && agent !== UNKNOWN_AGENT ? { agent } : {}),
       ...(request.toolUseId === null || request.toolUseId === '' ? {} : { toolUseId: request.toolUseId }),
+      ...(request.productWrite === undefined ? {} : { productWrite: request.productWrite }),
     })
     return allow.id
   }
@@ -107,12 +108,12 @@ function modesOf(entries: Readonly<Record<string, unknown>>): Record<string, Exc
 
 ## 6. Одно подтверждение
 
-Code: `src/renderer/session/composer/Modes.tsx:109-115` · key lines: 110, 114
+Code: `src/renderer/session/composer/Modes.tsx:120-126` · key lines: 121, 125
 
 ```ts
   const chooseAuto = (mode: AutoApprovalMode): void => {
     if (mode !== 'all') return auto.choose(mode)
-    if (auto.mode === 'all' || auto.busy) return
+    if (auto.busy) return
     // The question takes the focus, and that closes the menu (theme/kit/Menu.tsx). A menu closed here, the focus still in
     // it, would give it to the button after the question took it: off Cancel, behind the window.
     setAsking(true)
@@ -125,26 +126,44 @@ Code: `src/renderer/session/composer/Modes.tsx:109-115` · key lines: 110, 114
 - Требование: [Что происходит и что делаем](../issues/497-auto-approval-approves-everything.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: если закрыть меню отсюда, фокус уходит с Cancel на кнопку Modes; это держит test.
 
-## 7. Что сознательно не меняли
+## 7. След в transcript-е
+
+Code: `src/renderer/session/store.ts:572-576` · key lines: 573, 575
+
+```ts
+      case 'auto_approval': {
+        const approved = withApproval(log.approved, event)
+        const next = approved === log.approved || approved === undefined ? log : { ...log, approved }
+        return event.productWrite === undefined ? next : { ...next, ...append(next, event, isHeld(sessionId)) }
+      }
+```
+
+- Что делает: id разрешённого вызова уходит рядом с лентой событий, а не в неё. В ленту попадает только запись Product Session вне её папки.
+- Почему здесь: reviewer показал, что волна Subagent-ов вытесняла начало чата из 5000 событий.
+- Без него: 26 Subagent-ов по 200 вызовов выталкивают первые сообщения чата.
+- Требование: [Что происходит и что делаем](../issues/497-auto-approval-approves-everything.md#что-происходит-и-что-делаем)
+- Риски и пробелы test-ов: отметка живёт только в открытом окне; хранилища для неё нет, это решение review.
+
+## 8. Что сознательно не меняли
 
 - Отказ hook-а, merge только через `land`, правила политики в On, вопрос Card-а, список Always allow.
 - Поля в Profile нет: агент не должен включать All сам.
 
 - Требование: [Что происходит и что делаем](../issues/497-auto-approval-approves-everything.md#что-происходит-и-что-делаем)
 
-## 8. Как проверено
+## 9. Как проверено
 
-- 233 test-файла изменённых модулей и того, что их вызывает: exit 0. 18 изменённых с `--repeats 9`: exit 0, один из них после правки, которая убирает за собой настройку.
+- 340 test-файлов изменённых модулей и того, что их вызывает: exit 0. Изменённые test-файлы с `--repeats 9`: exit 0.
 - Typecheck четырёх tsconfig, eslint изменённых файлов, `check-feature-docs`, `check-personal`: exit 0.
-- 33 mutant-а, все красные; для четырёх test-ы дописаны.
-- Меню и вопрос открыты в headless Chromium в двух темах.
+- Mutant-ы: 33 в первом раунде и 24 после review, все красные.
+- Меню, вопрос, строка в чате Product Session и удержанный Enter проверены в headless Chromium в двух темах.
 - Не запускались e2e, Electron, настоящие Claude Code и Codex, Windows, gate fast.
 
 ## Проверить себя
 
 ### 1. Почему ответ живёт в gate Session-а, а не в Approval policy?
 Ответ: политику спрашивают только в Session без человека. Через gate идёт каждый запрос, и там же видно, что запрос — выбор, а не разрешение.
-Строки: `src/main/agent/permissions.ts:171-187`
+Строки: `src/main/agent/permissions.ts:171-188`
 
 ### 2. Что ответит Session, если режим не прочитался?
 Ответ: как в Off. Ошибка попадает в лог, и запрос идёт обычным путём.
