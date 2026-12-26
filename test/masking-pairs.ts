@@ -108,6 +108,7 @@ export const VISIBLE_PAIRS: readonly (readonly [string, string])[] = [
   ['code as the agent reads it', '     8\u2192const user = {\n     9\u2192  name\n    10\u2192  token: make(x1)\n    11\u2192  id: 1\n    12\u2192}'],
   ['code read with tabs after the numbers', '9\tclass Login:\n10\t    user: str\n11\t    token: models(Token2)x'],
   ['the name of a file in an option of docker', 'docker run -e POSTGRES_PASSWORD_FILE=db1.txt -e DB_PASSWORD_HINT=form2.hint postgres:16'],
+  ['a key of a cache', 'echo "CACHE_KEY=node20.lock" >> $GITHUB_ENV'],
   ['the name of a file in a command', 'set PRIVATE_KEY=rsa_key.p8.gpg && set API_KEY=key_2b.pem'],
   ['what stands after an anchor of YAML', 'password: &db changeme\npwd: &home /srv/app1\npass: &last 2026-12-25\ntoken: &ref ${API_TOKEN2}'],
   ['the two outcomes of a check', "const outcome = isRight ? 'pass' : 'suite1.fail'"],

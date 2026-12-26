@@ -146,8 +146,8 @@ describe('a tag of YAML', () => {
     ['password: &db hunter22x', 'password: &db ‹PASSWORD_1›'],
     ['password: &db "hunter22x"', 'password: &db "‹PASSWORD_1›"'],
     ['password: &card 4111 1111 1111 1111', 'password: &card ‹CARD_1›'],
-    // Of two finds that overlap the longer one names the type.
-    ['password: !!str %4111 1111 1111 1111', 'password: ‹PASSWORD_1› ‹CARD_1›'],
+    // What another detector finds in it stays a value by itself.
+    ['password: !!str %4111 1111 1111 1111', 'password: ‹PASSWORD_1› ‹PASSWORD_2›‹CARD_1›'],
   ])('hides no value and is none of its own: %j', (text, masked) => {
     expect(mask(text)).toBe(masked)
   })
@@ -228,13 +228,13 @@ describe('a text masked twice', () => {
   })
 
   it('hides a password whole under a name that is only about one, the first time as the second', () => {
-    expect(passes('passwordLabel: hunter22)x7Kq', [WORD], [])).toEqual(['passwordLabel: ‹PASSWORD_1›', 'passwordLabel: ‹PASSWORD_1›'])
+    expect(passes('passwordLabel: hunter22)x7Kq', [WORD], [])).toEqual(['passwordLabel: ‹PASSWORD_1›‹PASSWORD_2›', 'passwordLabel: ‹PASSWORD_1›‹PASSWORD_2›'])
   })
 
   it('hides a password whole that has an own word in it', () => {
-    expect(passes('{password: Northwind.Kq9x2, port: 1}', [WORD], [])).toEqual(['{password: ‹PASSWORD_1›, port: 1}', '{password: ‹PASSWORD_1›, port: 1}'])
+    expect(passes('{password: Northwind.Kq9x2, port: 1}', [WORD], [])).toEqual(['{password: ‹WORD_1›‹PASSWORD_1›, port: 1}', '{password: ‹WORD_1›‹PASSWORD_1›, port: 1}'])
     // A bracket at the end of the password above opens no block of code.
-    expect(passes('db:\n  password: q7W)bZ4s{\n  token: (user1', ['user1'], [])[0]).toBe('db:\n  password: ‹PASSWORD_1›\n  token: ‹TOKEN_1›')
+    expect(passes('db:\n  password: q7W)bZ4s{\n  token: (user1', ['user1'], [])[0]).toBe('db:\n  password: ‹PASSWORD_1›\n  token: ‹TOKEN_1›‹WORD_1›')
     expect(passes('{password: ‹WORD_1›.Kq9x2, port: 1}', [WORD], [])[0]).toBe('{password: ‹WORD_1›‹PASSWORD_1›, port: 1}')
   })
 

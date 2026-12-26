@@ -1179,7 +1179,10 @@ export class SessionMasker {
   /** What is typed into "Other" of a question, masked for the agent, which gets it at once. Throws MaskingUnreadable. */
   answer(text: string, id: string | null): string {
     const settings = this.settingsNow()
-    return settings === null ? text : this.maskedPiece(text, id, settings, false, this.readTable(id))
+    if (settings === null) return text
+    // As in message().
+    this.deps.store.saveHeld?.()
+    return this.maskedPiece(text, id, settings, false, this.readTable(id))
   }
 
   private maskedPiece(text: string, id: string | null, settings: MaskingSettings, spelled: boolean, table: PlaceholderTable): string {

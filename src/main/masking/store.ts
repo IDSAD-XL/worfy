@@ -267,12 +267,22 @@ export class MaskingStore {
     return parsed(this.entry(nodeKey(node)), pointerSchema) ?? null
   }
 
-  /** `session`, which has a table, is the last one on `node` now. While the table is only held, so is this: the file never names a table it lacks. */
+  /**
+   * `session`, which has a table, is the last one on `node` now. While the table is only held, or the disk refuses this, it is
+   * held too: the held ones are written together (saveHeld), so this never gets into the file before the table.
+   */
   noteNode(node: MaskedNode, session: MaskedSession): void {
     const pointer = JSON.stringify({ vendor: session.vendor, id: session.id })
     if (this.entry(nodeKey(node)) === pointer) return
-    if (this.held.has(tableKey(session))) this.held.set(nodeKey(node), pointer)
-    else this.set(nodeKey(node), pointer)
+    if (!this.held.has(tableKey(session))) {
+      try {
+        this.set(nodeKey(node), pointer)
+        return
+      } catch (error) {
+        console.warn('[masking] could not note the Session on its Node; it stays in memory for now', error)
+      }
+    }
+    this.held.set(nodeKey(node), pointer)
   }
 
   /** Drops the table of a fork that came to nothing. */

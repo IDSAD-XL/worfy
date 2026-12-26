@@ -1,7 +1,7 @@
 // The pairs of a secret's name and a value that detectors.ts takes for code (worfy-polish ticket 475): `password: Tr0u.Kq9` and
 // `"password": "ab(c1)"`, a value after a tag of YAML, the marks of a value on a line of its own, a line with the number the
-// agent's tool for reading files puts before it. What is found here is only added to the finds of detectors.ts, or makes one
-// longer: none of those is lost. No DOM, no Node API, as in detectors.ts.
+// agent's tool for reading files puts before it. What is found here is only added to the finds of detectors.ts, none of which
+// changes. No DOM, no Node API, as in detectors.ts.
 //
 // A masked text is read as it was: a placeholder counts as one mark that says nothing of the text around it, and the search
 // goes on until the text with all its finds hidden gives no more. So a second pass over it has nothing to add.
@@ -86,7 +86,7 @@ function readWith(text: string, hidden: readonly Span[]): ReadText {
 /** Names of what is said about a secret, not of one: `passwordLabel`, `POSTGRES_PASSWORD_FILE`. */
 const ABOUT_A_SECRET = /(?:file|path|url|uri|host|name|label|hint|text|title|message|placeholder|version|type|field|pattern|regexp?|format|rules?|length)$/i
 /** `id_ed25519.pem`, `suite1.test.ts`. */
-const FILE_NAME = /\.(?:pem|p8|key|crt|cer|p12|pfx|jks|gpg|asc|env|txt|json|ya?ml|toml|ini|conf|xml|html|md|log|csv|sh|py|rb|go|rs|java|cjs|m?[jt]sx?)$/
+const FILE_NAME = /\.(?:pem|p8|key|crt|cer|p12|pfx|jks|gpg|asc|env|txt|json|ya?ml|toml|ini|conf|xml|html|md|log|csv|lock|sh|py|rb|go|rs|java|cjs|m?[jt]sx?)$/
 /** The last word of a key of an i18n file (`auth.step2.title`), or the first of a path a compiler wrote (`messages_1.Messages.X`). */
 const PATH_OF_CODE = /\.(?:title|label|hint|text|message|placeholder|description|error)$|^[a-z]{3,}_\d\./
 /** Whether a small letter follows a digit in `value`, as in `Tr0u` and not in `form2` or `oauth2Token`; a few words of code have one. */
@@ -334,9 +334,11 @@ function findPairs(text: string): Found[] {
   const hiddenEnds = new Set<number>()
   const lines = new Lines(text, hiddenEnds)
   let bareEnd: ReturnType<typeof bareEnds> | undefined
+  /** Where the last value read to its end stops, a secret or not: read again from each name in it, a long one takes quadratic time. */
+  let readTo = 0
   for (const word of text.matchAll(NAME_WORD)) {
     const nameEnd = word.index + word[0].length
-    if (matchesAt(text, PLAIN_VALUE, nameEnd)) continue
+    if (word.index < readTo || matchesAt(text, PLAIN_VALUE, nameEnd)) continue
     AFTER_NAME.lastIndex = nameEnd
     const after = AFTER_NAME.exec(text)
     const start = after && nameStart(text, word.index, nameEnd)
@@ -372,7 +374,8 @@ function findPairs(text: string): Found[] {
     const bare = readOn(text, at, BARE_VALUE)
     if ((separator === ':' || environment) && isSecretOf(pair, text.slice(at, bare), false, tagged)) {
       bareEnd ??= bareEnds(text)
-      const end = bareEnd(at, readOn(text, bare, BARE_REST))
+      readTo = readOn(text, bare, BARE_REST)
+      const end = bareEnd(at, readTo)
       add(end === null ? null : { start: at, end })
       // Only for speed: all that stands there is found, so the line would give the same value.
       if (end !== null && /^\s?$/.test(text[end] ?? '')) continue
@@ -389,46 +392,33 @@ function findPairs(text: string): Found[] {
 
 // ---- the finds of both ----
 
-/** `found` and `more`, each in text order: finds that overlap become one, of the type of the longer one. */
-function united(found: readonly Found[], more: readonly Found[]): Found[] {
-  const all: { find: Found; longest: number }[] = []
-  for (const find of [...found, ...more].sort((a, b) => a.start - b.start || b.end - a.end)) {
-    const last = all.at(-1)
-    const length = find.end - find.start
-    if (!last || find.start >= last.find.end) all.push({ find: { ...find }, longest: length })
-    else {
-      if (length > last.longest) {
-        last.find.type = find.type
-        last.longest = length
-      }
-      last.find.end = Math.max(last.find.end, find.end)
-    }
-  }
-  return all.map(({ find }) => find)
-}
+const inTextOrder = (a: Span, b: Span): number => a.start - b.start
 
 /** How often the text is read at most. Two times is the rule; a third one is for a find that made another pair readable. */
 const PASSES = 4
 
 /**
- * The values of the enabled categories in `text`, in text order, none overlapping another: those of findValues, each whole or
- * as a part of a longer one, and with Secrets on those of the pairs. A placeholder ‹TYPE_N› is never part of a find.
+ * The values of the enabled categories in `text`, in text order, none overlapping another: those of findValues as they are,
+ * and with Secrets on those of the pairs. Where a pair's value holds another find, only the parts beside that one are added,
+ * each a `rest`: a password findValues reads alone stays a value by itself, which the next texts of a Session are searched for.
+ * A placeholder ‹TYPE_N› is never part of a find.
  */
 export function findAllValues(text: string, categories: ReadonlySet<MaskingCategory>, ownWords: readonly string[]): Found[] {
   let found = findValues(text, categories, ownWords)
   if (!categories.has('secrets')) return found
   const placeholders = Array.from(text.matchAll(PLACEHOLDER), ({ 0: placeholder, index }) => ({ start: index, end: index + placeholder.length }))
+  const taken = new Uint8Array(text.length)
+  for (const { start, end } of [...placeholders, ...found]) taken.fill(1, start, end)
   let hidden: Span[] = placeholders
   for (let pass = 0; pass < PASSES; pass++) {
     const read = readWith(text, hidden)
-    const pairs = united([], findPairs(read.text).map(({ type, ...find }) => ({ ...read.span(find), type })))
-    if (pairs.length > 0) {
-      const taken = new Uint8Array(text.length)
-      for (const { start, end } of placeholders) taken.fill(1, start, end)
-      found = united(found, untakenParts(text, taken, pairs))
-    } else if (pass > 0) break
-    if (found.length === 0) break
-    hidden = [...placeholders, ...found].sort((a, b) => a.start - b.start)
+    const pairs = findPairs(read.text).map(({ type, ...find }) => ({ ...read.span(find), type }))
+    // In the order they were found: a value up to its first mark comes before the whole line, so it stays one by itself too.
+    const more = untakenParts(text, taken, pairs)
+    found = [...found, ...more].sort(inTextOrder)
+    // The first time the finds of findValues stood in the text as they are.
+    if (found.length === 0 || (pass > 0 && more.length === 0)) break
+    hidden = [...placeholders, ...found].sort(inTextOrder)
   }
   return found
 }

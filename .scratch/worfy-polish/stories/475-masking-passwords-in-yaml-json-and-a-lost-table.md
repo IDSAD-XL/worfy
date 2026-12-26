@@ -53,7 +53,7 @@ function valueOfPairLine(text: string, name: string, at: number, isInCode: () =>
 
 ## 4. Таблица, которую диск не принял
 
-Code: `src/main/agent/session/masking.ts:1335-1349` · key lines: 1339, 1344, 1346
+Code: `src/main/agent/session/masking.ts:1338-1352` · key lines: 1342, 1347, 1349
 
 ```ts
   private saveOrHold(id: string, table: PlaceholderTable): boolean {
@@ -131,34 +131,35 @@ Code: `src/main/masking/store.ts:218-230` · key lines: 220, 222, 226
 
 ## 7. Новые находки только добавляются к находкам main
 
-Code: `src/shared/masking/pairs.ts:417-434` · key lines: 418, 423, 428, 431
+Code: `src/shared/masking/pairs.ts:406-424` · key lines: 407, 414, 417, 421
 
 ```ts
 export function findAllValues(text: string, categories: ReadonlySet<MaskingCategory>, ownWords: readonly string[]): Found[] {
   let found = findValues(text, categories, ownWords)
   if (!categories.has('secrets')) return found
   const placeholders = Array.from(text.matchAll(PLACEHOLDER), ({ 0: placeholder, index }) => ({ start: index, end: index + placeholder.length }))
+  const taken = new Uint8Array(text.length)
+  for (const { start, end } of [...placeholders, ...found]) taken.fill(1, start, end)
   let hidden: Span[] = placeholders
   for (let pass = 0; pass < PASSES; pass++) {
     const read = readWith(text, hidden)
-    const pairs = united([], findPairs(read.text).map(({ type, ...find }) => ({ ...read.span(find), type })))
-    if (pairs.length > 0) {
-      const taken = new Uint8Array(text.length)
-      for (const { start, end } of placeholders) taken.fill(1, start, end)
-      found = united(found, untakenParts(text, taken, pairs))
-    } else if (pass > 0) break
-    if (found.length === 0) break
-    hidden = [...placeholders, ...found].sort((a, b) => a.start - b.start)
+    const pairs = findPairs(read.text).map(({ type, ...find }) => ({ ...read.span(find), type }))
+    // In the order they were found: a value up to its first mark comes before the whole line, so it stays one by itself too.
+    const more = untakenParts(text, taken, pairs)
+    found = [...found, ...more].sort(inTextOrder)
+    // The first time the finds of findValues stood in the text as they are.
+    if (found.length === 0 || (pass > 0 && more.length === 0)) break
+    hidden = [...placeholders, ...found].sort(inTextOrder)
   }
   return found
 }
 ```
 
 - Что делает: сначала берёт всё, что находит main, потом добавляет пары. Метки и уже найденное читаются как один нейтральный знак, и поиск повторяется, пока новых находок нет.
-- Почему здесь: два раунда review нашли пароли, которые main скрывал, а новый код показывал, потому что правил те же patterns. Теперь `detectors.ts` такой, как на main, и потерять его находку нельзя.
+- Почему здесь: два раунда review нашли пароли, которые main скрывал, а новый код показывал, потому что правил те же patterns. Третий нашёл пароль, скрытый в своём тексте и видимый в следующем: в таблицу попадал только длинный кусок. Теперь находка main не меняется, а рядом с ней добавляется только остаток.
 - Без него: `password: &db API_TOKEN= Kq9xWm4z` показывал пароль, а второй проход по замаскированному тексту скрывал больше первого.
 - Требование: [Что происходит и что делаем](../issues/475-masking-passwords-in-yaml-json-and-a-lost-table.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: `test/unit/masking-frozen.test.ts` сверяет 30 000 придуманных текстов с замороженной копией detectors main. В строке `NAME=value` и в `NAME := value` второй проход добавляет то же, что добавил бы main.
+- Риски и пробелы test-ов: `test/unit/masking-frozen.test.ts` сверяет 24 000 придуманных текстов с замороженной копией detectors main, в том числе по два текста с одной таблицей. В строке `NAME=value` и в `NAME := value` второй проход добавляет то же, что добавил бы main.
 
 ## 8. История на Linked machine приходит и при сбое записи
 
@@ -191,11 +192,11 @@ Code: `src/main/agent/session/masking.ts:947-955` · key lines: 950, 953
 
 ## 10. Как проверено
 
-- Test-ы против кода main: exit 1, 113 красных; против второй версии этого PR-а 40 красных. С исправлением изменённые файлы с `--repeats 9`: exit 0.
+- Test-ы против кода main: exit 1, 115 красных; против второй версии этого PR-а 40 красных, против третьей 19. С исправлением изменённые файлы с `--repeats 9`: exit 0.
 - 127 test-файлов, которые обращаются к Masking, истории, registry и документации: exit 0. `pnpm typecheck` и eslint изменённых файлов: exit 0.
-- Таблица `test/masking-pairs.ts`: 40 скрываемых форм и 60 нескрываемых, через engine и через driver-ы Claude Code и Codex.
-- 92 mutant-а новых правил, 86 красных. Из шести оставшихся четыре меняют только скорость, один — запасной проход поиска, один убирает пропуск лишней записи на диск, который был и на main.
-- Скорость на 1 MB с 300 паролями в таблице: 482 и 500 ms у строк `.env`, 477 и 498 ms у YAML (main и новый код).
+- Таблица `test/masking-pairs.ts`: 40 скрываемых форм и 61 нескрываемая, через engine и через driver-ы Claude Code и Codex.
+- 117 mutant-ов новых правил, 110 красных. Из семи оставшихся пять меняют только скорость, один — запасной проход поиска, один убирает пропуск лишней записи на диск, который был и на main.
+- Скорость на 1 MB с 300 паролями в таблице: 488 и 506 ms у строк `.env`, 487 и 505 ms у YAML (main и новый код).
 - Не запускались e2e, окно приложения, настоящие Claude Code и Codex, Windows, gate fast: полный run делает CI.
 
 ## Проверить себя
@@ -206,7 +207,7 @@ Code: `src/main/agent/session/masking.ts:947-955` · key lines: 950, 953
 
 ### 2. Зачем при удаче и сбое таблица сначала объединяется с той, что в store?
 Ответ: пока запись не проходила, чтение с Linked machine могло дать метки новым значениям. Без объединения следующая запись стёрла бы их, и метка из истории досталась бы другому значению.
-Строки: `src/main/agent/session/masking.ts:1335-1349`
+Строки: `src/main/agent/session/masking.ts:1338-1352`
 
 ### 3. Почему `holdTable` ничего не держит, когда файл нельзя прочитать?
 Ответ: удержанная запись идёт раньше сохранённой. Не зная, что в файле, она заслонила бы его таблицу, а следующая запись стёрла бы её.

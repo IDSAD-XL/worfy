@@ -822,6 +822,8 @@ describe('Masking time on long lines', () => {
     ['lines of YAML with anchors', 'password: &a !!str x9.a\n'],
     ['anchors after each other', 'password: &a &a &a &a '],
     ['pairs of JSON', '"password":"Tr0u.Kq9",'],
+    ['pairs glued to a path', `token:${'a1b.'.repeat(63)}a1bc/`],
+    ['assignments glued to a path', `A_TOKEN=${'a1b.'.repeat(63)}a1bc/`],
     ['pairs on one line', 'password: Tr0u.Kq9 '],
     ['private key headers', `-----BEGIN ${'PRIV'}ATE KEY-----\\n`],
     ['private key headers with a prefixed body', `-----BEGIN ${'PRIV'}ATE KEY-----\n2-${'MIIEvQ'.repeat(8)}\n`],

@@ -704,6 +704,34 @@ describe('a table the disk refuses (worfy-polish ticket 475)', () => {
       expect(onDisk(CODEX_SESSION)).toEqual({ '‹EMAIL_1›': EMAIL })
     })
 
+    it('gets it with an answer to a question too', () => {
+      const { store, accept } = refusing()
+      const masker = maskerOn(store, CODEX_SESSION)
+      masker.message(`mail ${EMAIL}`, [], null)
+      masker.rekey(CODEX_SESSION.id)
+      accept()
+      expect(masker.answer(`mail ${EMAIL}`, CODEX_SESSION.id)).toBe('mail ‹EMAIL_1›')
+      expect(onDisk(CODEX_SESSION)).toEqual({ '‹EMAIL_1›': EMAIL })
+    })
+
+    it('gets the Session a Node ran last, whose table was saved before the disk refused', () => {
+      const { store, secrets, accept } = refusing()
+      const node = { projectId: 'demo-0000000d', nodeId: 'node-1' }
+      const table = new PlaceholderTable()
+      table.placeholderFor('EMAIL', EMAIL)
+      accept()
+      store.saveTable(CLAUDE_SESSION, table)
+      secrets.update = () => {
+        throw new Error('ENOSPC')
+      }
+      store.noteNode(node, CLAUDE_SESSION)
+      expect(store.sessionOfNode(node)).toEqual(CLAUDE_SESSION)
+      expect(new MaskingStore(maskingFile(root)).sessionOfNode(node)).toBeNull()
+      accept()
+      expect(store.saveHeld()).toBe(true)
+      expect(new MaskingStore(maskingFile(root)).sessionOfNode(node)).toEqual(CLAUDE_SESSION)
+    })
+
     it('gives the table of a Session that closed meanwhile to the next one of its Node', () => {
       const { store, accept } = refusing()
       const node = { projectId: 'demo-0000000d', nodeId: 'node-1' }

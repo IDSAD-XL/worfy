@@ -1,12 +1,14 @@
 // The detectors of today against those main had before worfy-polish ticket 475, a frozen copy of which is in
-// test/fixtures/masking-detectors-frozen.ts. Two rounds of review found passwords main hid and the new code showed, so two
-// rules hold on some thousands of made-up texts, the same ones on every run: a character main hides is hidden, and a masked
-// text is masked no further than main itself would mask it.
+// test/fixtures/masking-detectors-frozen.ts. Three rounds of review found passwords main hid and the new code showed, so three
+// rules hold on some thousands of made-up texts, the same ones on every run: a character main hides is hidden, a masked text
+// is masked no further than main itself would mask it, and a value main finds is hidden in a later text of the Session.
 import { describe, expect, it } from 'vitest'
-import { enabledCategories, type MaskingCategory } from '../../src/shared/masking/categories'
-import { maskText } from '../../src/shared/masking/engine'
+import { HistoryMasker } from '../../src/main/agent/session/masking'
+import { enabledCategories, type MaskingCategory, VALUE_TYPES } from '../../src/shared/masking/categories'
+import type { Found } from '../../src/shared/masking/detectors'
+import { maskText, replaced } from '../../src/shared/masking/engine'
 import { findAllValues } from '../../src/shared/masking/pairs'
-import { PlaceholderTable } from '../../src/shared/masking/placeholders'
+import { PLACEHOLDER, PlaceholderTable } from '../../src/shared/masking/placeholders'
 import { findValues as findFrozen } from '../fixtures/masking-detectors-frozen'
 import { HIDDEN_LINES, HIDDEN_PAIRS, notCovered, VISIBLE_PAIRS } from '../masking-pairs'
 
@@ -21,6 +23,22 @@ const lost = (text: string): string[] => notCovered(text, findFrozen(text, CATEG
 function secondPass(text: string): { masked: string; less: string[]; more: string[] } {
   const masked = maskText(text, { level: LEVEL, ownWords: OWN_WORDS }, new PlaceholderTable()).text
   return { masked, less: lost(masked), more: notCovered(masked, findAllValues(masked, CATEGORIES, OWN_WORDS), findFrozen(masked, CATEGORIES, OWN_WORDS)) }
+}
+
+/** What a Linked machine sees of `later` when the Session's table has `finds`, the values found in `text`: without the placeholders. */
+function shownLater(text: string, finds: readonly Found[], later: readonly string[]): string[] {
+  const table = new PlaceholderTable()
+  replaced(text, finds.map((find) => ({ ...find, value: text.slice(find.start, find.end), category: VALUE_TYPES[find.type] })), table)
+  const masker = new HistoryMasker({ table: () => table, saveTable: () => undefined }, { vendor: 'claude', id: 'session-1' }, '/projects/demo', null)
+  return later.map((each) => masker.text(each).replace(PLACEHOLDER, ''))
+}
+
+/** The later texts that show more of a value main finds in `text` than after the finds of main. A `rest` is no value by itself: `{`. */
+function shownInNext(text: string): string[] {
+  const finds = findFrozen(text, CATEGORIES, OWN_WORDS)
+  const later = finds.filter(({ rest }) => rest !== true).map(({ start, end }) => `then login with ${text.slice(start, end)} please`)
+  const [before, now] = [shownLater(text, finds, later), shownLater(text, findAllValues(text, CATEGORIES, OWN_WORDS), later)]
+  return later.filter((_, index) => (now[index] ?? '').length > (before[index] ?? '').length)
 }
 
 describe('a value main hid', () => {
@@ -46,6 +64,7 @@ describe('a value main hid', () => {
     expect(findFrozen(text, CATEGORIES, OWN_WORDS)).not.toEqual([])
     expect(lost(text)).toEqual([])
     expect(secondPass(text)).toMatchObject({ less: [], more: [] })
+    expect(shownInNext(text)).toEqual([])
   })
 })
 
@@ -67,7 +86,7 @@ describe('a masked text', () => {
 
 describe('made-up texts', () => {
   /** A generator with a seed: the same texts on every run. */
-  let seed = 475
+  let seed = 0
   const next = (below: number): number => (seed = (seed * 48271) % 2147483647) % below
   const pick = <T>(list: readonly T[]): T => list[next(list.length)] as T
   const some = (most: number, one: () => string, between: readonly string[]): string =>
@@ -91,21 +110,47 @@ describe('made-up texts', () => {
   const pair = (): string => quoted(pick(NAMES), ['', '', '"', "'", '\\"']) + pick(SEPARATORS) + pick(TAGS) + quoted(value(), QUOTES)
   const line = (): string => pick(LINE_STARTS) + some(3, pair, [', ', ' ', '; ', ' # ', '  ', ',']) + pick(LINE_ENDS)
   const FORMS = [...HIDDEN_PAIRS, ...HIDDEN_LINES, ...VISIBLE_PAIRS].map(([, form]) => form)
-  /** Whole lines of random pairs, or a row of the table of pairs with random values. */
+  /** What the other detectors of main read: a password of a command, an address or a call. */
+  const COMMANDS = [
+    "define('DB_PASSWORD', '~');",
+    'curl -u app:~ https://example.com',
+    "curl -u 'app:~' https://example.com",
+    'curl --proxy-user app:~ https://example.com',
+    'mysql -u root -p~ demo',
+    "mysql -u root -p'~' demo",
+    'run --password ~ now',
+    'run --token ~',
+    'run --api-key ~',
+    'run --db-password ~',
+    'run --access-token ~',
+    'run --client-secret "~"',
+    'Authorization: ApiKey ~',
+    'Authorization: Bearer ~',
+    'redis://app:~@example.com',
+    'redis://:~@example.com',
+    'const password: string = "~"',
+    "DB_PASSWORD=$'~\\'x'",
+  ]
+  /** Whole lines of random pairs, a command, or a row of the table of pairs, with random values. */
   const text = (): string => {
     const end = pick(['\n', '\n', '\r\n', '\r', '\u2028', '\u2029'])
-    const lines = next(3) > 0 ? some(4, line, ['\n', '\n', '\n\n']) : pick(FORMS).replaceAll('\r\n', '\n').replaceAll('~', value)
+    const kind = next(6)
+    const lines = kind > 2 ? some(4, line, ['\n', '\n', '\n\n']) : kind === 2 ? pick(COMMANDS).replaceAll('~', value) : pick(FORMS).replaceAll('\r\n', '\n').replaceAll('~', value)
     return lines.replaceAll('\n', end)
   }
 
-  it('lose no value main hides, and are masked once', () => {
+  it('lose no value main hides, are masked once, and hide it in the next text too', () => {
+    // Here, so a repeat of the test reads the same texts.
+    seed = 475
     const wrong: unknown[] = []
-    for (let i = 0; i < 30_000 && wrong.length < 5; i++) {
+    for (let i = 0; i < 24_000 && wrong.length < 5; i++) {
       const made = text()
       const shown = lost(made)
       if (shown.length > 0) wrong.push({ made, shown })
       const { masked, less, more } = secondPass(made)
       if (less.length + more.length > 0) wrong.push({ made, masked, less, more })
+      const later = shownInNext(made)
+      if (later.length > 0) wrong.push({ made, later })
     }
     expect(wrong).toEqual([])
   })

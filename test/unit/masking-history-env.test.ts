@@ -36,6 +36,56 @@ function session(message: string, texts: readonly string[], known = new Placehol
   return { later, table }
 }
 
+describe('A password with more text right after it', () => {
+  /** What a Linked machine sees of `texts`, one after the other, in a Session of `vendor`. */
+  const seen = (vendor: MaskedSession['vendor'], texts: readonly string[]): { shown: string[]; table: PlaceholderTable } => {
+    let table = new PlaceholderTable()
+    const store = { table: () => PlaceholderTable.restore(table.snapshot()), saveTable: (_session: MaskedSession, next: PlaceholderTable) => void (table = next) }
+    const shown = texts.map((text) => {
+      const masker = new HistoryMasker(store, { vendor, id: 'session-1' }, '/projects/demo', SETTINGS)
+      const masked = masker.text(text)
+      masker.save()
+      return masked
+    })
+    return { shown, table }
+  }
+  const VENDORS = ['claude', 'codex'] as const
+
+  it.each([
+    `     3\u2192DB_PASSWORD=${PASSWORD};./deploy2`,
+    `access_token: ${PASSWORD}&expires_in=3600`,
+    `- "DB_PASSWORD=${PASSWORD};PORT=5432"`,
+    `password: ${PASSWORD}|user1`,
+    `password: ${PASSWORD},token:${OTHER}`,
+  ])('stays hidden alone in a later text: %s', (first) => {
+    for (const vendor of VENDORS) {
+      const later = `then login with ${PASSWORD} please`
+      const { shown, table } = seen(vendor, [first, later])
+      expect(shown.join('\n')).not.toContain(PASSWORD)
+      expect(shown.join('\n')).not.toContain(OTHER)
+      expect(shown[1]).toMatch(/^then login with \u2039[A-Z]+_1\u203a please$/)
+      expect(shown.map((text) => restored(text, table))).toEqual([first, later])
+      // The message to the agent puts the same into the table.
+      expect(history(first, later).later).toBe(shown[1])
+    }
+  })
+
+  it('stays hidden alone with a full stop in it, as the same password in an .env line does', () => {
+    for (const vendor of VENDORS) {
+      const { shown } = seen(vendor, [`password: ${PASSWORD}.a1;x7Lm`, `then login with ${PASSWORD}.a1 please`])
+      expect(shown).toEqual(['password: \u2039PASSWORD_1\u203a\u2039PASSWORD_2\u203a', 'then login with \u2039PASSWORD_1\u203a please'])
+    }
+  })
+
+  it('hides both of two on one line', () => {
+    for (const vendor of VENDORS) expect(seen(vendor, [`password: ${PASSWORD},token:${OTHER}`, `now ${OTHER}`]).shown[1]).toBe('now \u2039TOKEN_1\u203a')
+  })
+
+  it('does not hide an ordinary word that stood after one', () => {
+    for (const vendor of VENDORS) expect(seen(vendor, [`password: ${PASSWORD};restart`, 'stop;restart']).shown).toEqual(['password: \u2039PASSWORD_1\u203a\u2039PASSWORD_2\u203a', 'stop;restart'])
+  })
+})
+
 /** `text` with the values of `table` back in place of their placeholders. */
 const restored = (text: string, table: PlaceholderTable): string => text.replace(/\u2039[A-Z_]+_\d+\u203a/g, (placeholder) => table.valueOf(placeholder) ?? placeholder)
 

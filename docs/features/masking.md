@@ -85,7 +85,8 @@ anchor stays visible; the type is hidden along with the value. The numbers an ag
 nothing in either form of a line. A name in upper case with `=` is read as in an `.env` file wherever it stands:
 `- "POSTGRES_PASSWORD=Tr0u.Kq9"` of docker-compose, `docker run -e DB_PASSWORD=Tr0u.Kq9`. Past the start of a line its
 value still ends at the first mark, so `docker run -e DB_PASSWORD=ab(c1)x` stays visible, and so do the name of a file
-and what stands under a name that says something about a secret (`docker run -e POSTGRES_PASSWORD_FILE=db1.txt`).
+and what stands under a name that says something about a secret (`docker run -e POSTGRES_PASSWORD_FILE=db1.txt`). The price: a path of code with a digit is hidden there
+(`"SORT_KEY=user1.created_at"`, `if (TOKEN=user1.token)`).
 
 A placeholder in a pair says nothing of the text around it: what stands beside it is hidden when it would be hidden
 beside a common word, so a masked text masked again gives nothing new. Two forms keep the older rule, that what stands
