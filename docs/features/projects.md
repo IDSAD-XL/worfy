@@ -78,8 +78,11 @@ The move is refused before anything is written, with the reason in the form's fo
   branch template for its Epic. gh is asked as the Profile's `github.account` (`gh auth token -u <account>`), and as the
   active gh account when the Profile names none or gh has no login under it. A repository without a remote has no PRs
   to ask about;
+- a [Product Session](product-session.md) of the Project is open, idle or not: it writes only to the Product Session
+  folder it was started with, so after the move it would go on writing to the old one. Close it, and open it again after the move;
 - a Session of the Project in worfy is starting, busy or waiting for a permission, or its turn ended and a background
-  task of it (a background Subagent, a command) still runs. An idle Session without one does not stop the move;
+  task of it (a background Subagent, a command) still runs. Any other idle Session does not stop the move. A Session of the
+  Project is one in the repository, in the Workflow folder or in a git worktree of the Project outside its root;
 - to Silent mode, the [Epic overview](epic-overview.md) keeps unsaved edits that main does not have, sent with **Save**
   and not merged yet included: Silent mode shows none of them. An edit main had after the version it was made on and
   changed since is merged and does not count. The reason gives their number and the first five files: **Save** them and
@@ -90,7 +93,7 @@ The move is refused before anything is written, with the reason in the form's fo
   branch (check the branch out again before the move), `git fetch origin` or `git branch <main> origin/<main>` when no
   main branch is found. There an edit the checked-out commit has does not count either.
 
-worfy checks the last two before it calls the script, so `profile-set --move` from a terminal does not know them.
+worfy checks the last three before it calls the script, so `profile-set --move` from a terminal does not know them.
 
 The files Finder and Windows Explorer leave in folders (`.DS_Store`, `Thumbs.db`, `desktop.ini`) do not count when git
 ignores or does not track them: they stop no move, a folder with nothing else in it is free, and they stay where they
@@ -99,21 +102,28 @@ place.
 
 A file the receiving side's `.gitignore` ignores moves too (`git add -f`), and the footer names it. A failure half-way
 puts both sides back as they were, and the Profile stays in its mode. A side that takes no change is such a failure too:
-a folder that may not be written, a file another program holds, a git index that is locked. When the rollback cannot
-undo everything, the footer says the move failed and lists what is left to put right by hand.
+a folder that may not be written, a file another program holds, a git index that is locked. What to put back is read from
+git and the disk, not from the steps that were done: a git that failed may have deleted a part of the files. The side the
+files left is made whole first, and a copy on the other side is deleted only while its original stands there with the same
+content. No file is written over: one that somebody wrote or changed meanwhile stays, and when it is in the way the
+rollback stops there. The footer says "rolled back" only when both sides are whole again; otherwise it says the move failed and lists
+what is in the way, and the marker below stays.
 
 Before it starts, the move writes a marker beside `profile.json` (`.move-in-progress.json`). It is removed once the
 Profile is written or the rollback is whole. When worfy quits or the machine goes down in between, the form says a move
-was stopped half-way. The next move rolls that one back first and then moves (or only removes the marker when the
-Profile had been written). It refuses, keeps the marker and names what it found when either side changed since: a
+was stopped half-way: some of the files may be missing on one side until the next move. The next move rolls that one
+back first and then moves (or only removes the marker when the Profile had been written). It refuses, keeps the marker and names what it found when either side changed since: a
 commit, a reset, a new file (also one git ignores, at the place of a moved file), an edit of a moved file. A new
 `.DS_Store`, `Thumbs.db` or `desktop.ini` is no such change, unless it stands where a moved file was. Only the move's
 own commits, removals and copies (with the content they had where they came from) are put back, and the copies are
 deleted one by one by name: a folder goes only once it is empty, so a file anybody else put there stays. A marker that
 cannot be read is refused with what to do: check both sides, put back by hand what that move left, then delete the
 marker. A signal to the script alone does not stop it between two steps; one sent to its whole process group (Ctrl+C in
-a terminal, an app that signals the group on quit) also stops the git it runs, and the move then rolls back as after any
-failure. worfy gives a move up to 30 minutes.
+a terminal, worfy's own quit) also ends the git it runs. What that git did is not known, so nothing is put back then: the
+answer says the move was interrupted, the marker stays, and the next move puts both sides back. That rollback may be cut
+off in its turn, and the one after it goes on from there. A git ended without a warning (a power cut, SIGKILL at the end of the 30 minutes
+worfy gives a move) may leave its `index.lock`: the next move names it and waits for you to delete it.
+"[Restart when idle](updates.md)" waits until a move has ended. A quit does not wait for it.
 
 **After a move to Full mode** the commit is on the branch checked out in the repository, and worfy pushes nothing. While
 the main branch worfy shows does not have that commit, the list of Tickets is empty or old: the footer names the branch

@@ -9,7 +9,9 @@
 // `move` (worfy-polish ticket 81) moves the Project's workflow files between Full and Silent mode through
 // `bin/profile-set --move` (the Harness checks the trees and the open PRs, moves and commits the files on both
 // sides and writes `mode` and `workflow.folder`, rolling everything back on a failure). worfy adds the refusals only
-// it can tell: a Session of the Project at work, or with a live background task, which may still write files; and, on
+// it can tell: a Session of the Project at work, or with a live background task, which may still write files, in a git
+// worktree of the Project outside its root too; an open Product Session, idle or not, since it goes on writing to the
+// Product Session folder it was started with (worfy-polish ticket 505); and, on
 // the way to Silent mode, edits of the Epic overview kept in the data folder that main does not have, which nothing
 // shows in Silent mode (ticket 416). After a move to Full mode it says when the main branch the window reads (ADR-0107)
 // does not have the move's commit yet: the Tickets are out of sight until it does. Its watches of the Project (Tickets, documents)
@@ -47,6 +49,8 @@ import type { SessionRegistry } from '../agent/session/registry'
 import type { DocsHub, DocsRoot } from '../docs/watch'
 import { harnessScriptEnv } from '../harness/script-env'
 import { realInsideProjects } from '../link/caller'
+import { moveStarted } from '../projects/moves-in-flight'
+import { projectOfFolder } from '../projects/project-of-folder'
 import { realpathOrSelf } from '../projects/real-path'
 import { projectStore } from '../projects/store'
 import { claudeHome } from '../storage/paths'
@@ -217,6 +221,8 @@ interface MoveSession {
   readonly state: SessionState
   /** The number of its live background tasks (Session.backgroundTasks()); absent: none. */
   readonly backgroundTasks?: number
+  /** It is a Product Session; absent: no. */
+  readonly product?: boolean
 }
 
 /** Whether `path` is `root` or inside it, by either spelling of each (a link on the way spells it twice). */
@@ -297,7 +303,10 @@ async function appSessions(): Promise<readonly MoveSession[]> {
 
 /** The live Sessions of `registry` as a move asks for them. */
 export function moveSessionsOf(registry: Pick<SessionRegistry, 'list' | 'get'>): MoveSession[] {
-  return registry.list().map(({ sessionId, cwd, state }) => ({ cwd, state, backgroundTasks: registry.get(sessionId).backgroundTasks().length }))
+  return registry.list().map(({ sessionId, cwd, state }) => {
+    const session = registry.get(sessionId)
+    return { cwd, state, backgroundTasks: session.backgroundTasks().length, product: session.kind === 'product' }
+  })
 }
 
 /**
@@ -453,7 +462,17 @@ export function profileEditHandlers(options: ProfileEditHandlersOptions = {}): H
       if (fixedRun.code !== 0) throw failure(fixedRun, '--read')
       const current = readFields(fixedRun).fields['workflow.folder']
       const folders = [checked, ...(typeof current === 'string' ? [current] : []), ...(folder === null ? [] : [folder])]
-      const here = (await sessions()).filter((session) => folders.some((one) => within(session.cwd, one)))
+      // A Session in a git worktree of the Project that lies outside its root is the Project's too.
+      const listed = projects()
+      const ofProject = (cwd: string): boolean => {
+        const project = projectOfFolder(listed, cwd)
+        return project !== undefined && realpathOrSelf(resolve(project.path)) === realpathOrSelf(checked)
+      }
+      const here = (await sessions()).filter((session) => folders.some((one) => within(session.cwd, one)) || ofProject(session.cwd))
+      // Its folder was given to it at its start: it would go on writing where the files no longer are.
+      if (here.some((session) => session.product === true)) {
+        return { status: 'refused', reason: 'a Product Session of the Project is open, and it writes only to the folder it was started with: close it, then move the files' }
+      }
       const working = here.filter((session) => AT_WORK.includes(session.state))
       if (working.length > 0) {
         return { status: 'refused', reason: `a Session of the Project is at work (${working.length === 1 ? 'one Session' : `${working.length} Sessions`}): let it finish or close it, then move the files` }
@@ -467,20 +486,28 @@ export function profileEditHandlers(options: ProfileEditHandlersOptions = {}): H
         const unsaved = await unsavedEdits(checked)
         if (unsaved.files.length > 0) return { status: 'refused', reason: unsavedReason(unsaved) }
       }
-      const watchAgain = await holdWatches(checked)
+      // Until the files stand on one side: "Restart when idle" waits for it.
+      const moveEnded = moveStarted()
       let run: ProfileRun
       try {
-        run = await profileMove(['-C', checked, '--expect', expected, '--move', to, ...(folder === null ? [] : ['--folder', folder])])
+        const watchAgain = await holdWatches(checked)
+        try {
+          run = await profileMove(['-C', checked, '--expect', expected, '--move', to, ...(folder === null ? [] : ['--folder', folder])])
+        } finally {
+          // Whatever the answer: a move stopped half-way or rolled back leaves the layout to be read again too.
+          layouts.forget(checked)
+          await watchAgain()
+        }
       } finally {
-        // Whatever the answer: a move stopped half-way or rolled back leaves the layout to be read again too.
-        layouts.forget(checked)
-        await watchAgain()
+        moveEnded()
       }
       if (run.code === 2 && /unknown argument: --move/u.test(run.stderr)) return { status: 'refused', reason: PROFILE_MOVE_TOO_OLD }
       if (run.code === PROFILE_SET_CONFLICT) return { status: 'conflict' }
       if (run.code === PROFILE_SET_BUSY) return { status: 'busy' }
       if (run.code === 1) {
-        const left = stringsOf(jsonOf(run.stdout)?.leftover)
+        const json = jsonOf(run.stdout)
+        if (json?.interrupted === true) return { status: 'refused', reason: moveReasonOf(run), interrupted: true }
+        const left = stringsOf(json?.leftover)
         return left.length > 0 ? { status: 'failed', reason: moveReasonOf(run), left } : { status: 'refused', reason: moveReasonOf(run) }
       }
       if (run.code !== 0) throw failure(run, '--move')

@@ -873,6 +873,19 @@ describe('Edit profile', () => {
     await vi.waitFor(() => expect(calls('profileEdit.read')).toHaveLength(2))
   })
 
+  it('a move cut off inside git says so, and the form reads the Profile again to show what the next move does first', async () => {
+    main.answers['profileEdit.read'] = [{ ok: true, value: READ }, { ok: true, value: { ...READ, interrupted: true } }]
+    main.answers['profileEdit.move'] = { ok: true, value: { status: 'refused', reason: 'git rm of the moved files failed: ended by SIGTERM; the move was interrupted', interrupted: true } }
+    const form = await openForm()
+    expect(within(form).queryByTestId('move-workflow-interrupted')).toBeNull()
+    fireEvent.click(within(form).getByRole('button', { name: 'Move to Silent mode…' }))
+    await act(async () => {
+      fireEvent.click(within(form).getByRole('button', { name: 'Move files' }))
+    })
+    await vi.waitFor(() => expect(within(form).getByTestId('move-workflow-interrupted').textContent).toContain('The next move rolls it back first'))
+    expect(within(form).getByTestId('edit-profile-message').textContent).toBe('Not moved: git rm of the moved files failed: ended by SIGTERM; the move was interrupted')
+  })
+
   it('a move names a rolled-back earlier move, the ignored files and the qmd collections that still index the old place', async () => {
     main.answers['profileEdit.read'] = [{ ok: true, value: { ...READ, interrupted: true } }, { ok: true, value: SILENT_READ }]
     main.answers['profileEdit.move'] = {

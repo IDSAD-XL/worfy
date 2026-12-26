@@ -457,6 +457,11 @@ export class Session {
     return this.launch.unattended
   }
 
+  /** The kind of this Session (SessionLaunch.kind): a Product Session; undefined for a plain one. */
+  get kind(): SessionLaunch['kind'] {
+    return this.launch.kind
+  }
+
   /** The Vendor account this Session runs under, as its record keeps it (worfy-accounts ticket 06); null: none recorded. */
   get account(): SessionAccount | null {
     return this.launch.account ?? null

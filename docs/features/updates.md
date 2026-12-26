@@ -228,6 +228,7 @@ as any other. An Autopilot run that waits for the Limits, the budget or the Star
 at work: the restart suspends it, and after the start it goes on with the same wait. A run with a Wave in work, one that
 waits to retry after an API error or for its Orchestrator, one that stops, and a stopped run that still waits for the
 background tasks of its Orchestrator are at work. Terminals do not count: worfy closes their processes on quit anyway.
+A move of a Project's workflow files between Full and Silent mode ([Projects](projects.md)) is work until it ends.
 "Restart when idle" restarts by itself once all is quiet. A turn that starts meanwhile makes it wait longer, and
 quitting worfy drops it; so does the end of the wait at a Wave boundary, when that wait asked for it (above). A refusal
 of the moment at the quiet keeps it waiting too: GitHub's comparison (below) could not be made, the next Update builds,

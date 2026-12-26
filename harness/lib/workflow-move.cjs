@@ -31,25 +31,37 @@
 //   runMove(plan, { failAt, killAt, alive }) → state
 //     Writes the marker of the move (markerPath: the plan, next to profile.json), then copies the tracked
 //     files of each path to the other side, commits them there, removes them on this side with `git rm` and
-//     commits that. Each commit's message names where the files went or came from. A failure undoes what was
-//     done (undoMove) and throws, with `undoProblems` on the error when the undo itself left something
-//     behind. A file git could not delete on this side is a failure too: git rm says nothing of it. `failAt` (tests only): copy | to-commit | from-commit — fail as that step starts; `killAt` —
+//     commits that. Each commit's message names where the files went or came from. A failure puts both sides back
+//     (undoMove) and throws, with `undoProblems` on the error when something could not be put back. A git that was
+//     cut off (cutOff: a signal, which the quit of the app sends to the whole process group) is not undone here: what
+//     it did is not known and this process may be ended next. The marker stays, the error has `interrupted`, and the
+//     next move starts with recoverMove. A file git could not delete on this side is a failure too: git rm says
+//     nothing of it. `failAt` (tests only): copy | to-commit | from-commit — fail as that step starts; `killAt` —
 //     end the process there, as a kill would. `alive` is called before each step and every 200 copied files
 //     (profile-set touches its lock with it).
-//   undoMove(state) → problems
-//     Puts both sides back as they were before runMove: the commits taken back, the removed files restored
-//     from the commit before, the copied ones deleted one by one by name (a folder only once it is empty, so
-//     a file anybody else put there stays), the git repository the move made removed. The marker goes when
-//     nothing is left. profile-set calls it when the profile cannot be written after the
-//     files moved, and removes the marker itself after a written profile.
+//   undoMove(state) → { problems, interrupted, said }
+//     Puts both sides back as they were before runMove, by what git and the disk say now and not by the steps
+//     runMove remembers: a git that failed may have done all of its work, a part or none. `said` ends the message of
+//     the failure: "the move was rolled back" only once both sides were looked at again and are whole. profile-set
+//     calls it when the profile cannot be written after the files moved, and removes the marker itself after a
+//     written profile. What putBack does, for undoMove and recoverMove alike:
+//       - it looks at both sides first; with a problem on one, neither is touched and the marker stays;
+//       - the side the files left first: the move's commit taken back (only while the branch is still at it), the
+//         index entries given back by name, and the files that are not on the disk written again. A file that stands
+//         there is never written over (`git checkout-index` without -f);
+//       - then the side they came to: its commit, the index entries of the copies, and the copies, one by one by
+//         name, each only while the file it was copied from stands on the other side with the same content. A folder
+//         goes only once it is empty; the git repository the move made goes with the last copy;
+//       - each step may be cut off in its turn: the next move goes on from there.
 //   recoverMove(profileDir, profile) → null | { finished } | { rolledBack, problems }
-//     A marker left by a move that was killed (a timeout, the app's quit, a power cut): when the profile
-//     already has the new mode the move had finished and the marker goes; otherwise both sides are put back
-//     from what git says now, but only while each side is as that move left it: at the commit the marker
+//     A marker left by a move that was cut off (the app's quit, a timeout, a power cut): when the profile
+//     already has the new mode the move had finished and the marker goes; otherwise both sides are put back,
+//     but only while each is as that move left it: at the commit the marker
 //     recorded or the move's own commit on top of it (changing only the move's files), and in the working
 //     tree nothing but the move's own removals (the side the files left) or its own copies with the content
 //     they had where they came from (the side they came to), files of SYSTEM_FILES aside. Anything else — a
 //     person's new file (one at the place of a file that moved, ignored or not), an edit, a commit, a reset — is a problem that names the marker, and nothing is touched.
+//     undoMove, in the seconds after the move's own failure, asks less: a side the move took nothing from is left alone, whatever else changed there.
 //     A marker that cannot be read throws an error that says to check both sides and delete it by hand.
 "use strict"
 
@@ -74,7 +86,9 @@ const gitEnv = () =>
 const git = (cwd, args) => spawnSync(GIT, ["-C", cwd, ...args], { encoding: "utf8", windowsHide: true, env: gitEnv(), maxBuffer: 1 << 26 })
 /** git with `input` on stdin: lists of thousands of paths go there, not on a command line Windows caps at 32K characters. */
 const gitIn = (cwd, args, input) => spawnSync(GIT, ["-C", cwd, ...args], { input, encoding: "utf8", windowsHide: true, env: gitEnv(), maxBuffer: 1 << 26 })
-const said = (r) => (r.error ? r.error.message : (r.stderr || r.stdout || `exit ${r.status}`).trim().split("\n")[0])
+const said = (r) => (r.error ? r.error.message : (r.stderr || r.stdout || (r.signal ? `ended by ${r.signal}` : `exit ${r.status}`)).trim().split("\n")[0])
+/** Whether git did not end by itself: a signal, 128 + its number from a shell in between, a run node gave up on. What it did is not known. */
+const cutOff = (r) => Boolean(r.error) || r.status === null || r.status > 129
 const realDir = (p) => {
     try {
         return fs.realpathSync.native(p)
@@ -171,8 +185,7 @@ function ownRepository(folder) {
 /** What `git ls-files` lists of `rel` in the repository at `root`, with "/" between parts: the tracked files without `args`. */
 function listFiles(root, rel, args = []) {
     const r = git(root, ["ls-files", "-z", ...args, "--", rel])
-    if (r.status !== 0 || r.error) throw new Error(`git ls-files in ${root} failed: ${said(r)}`)
-    return r.stdout.split("\0").filter(Boolean)
+    return must(r, `git ls-files in ${root}`).split("\0").filter(Boolean)
 }
 
 /** The files Finder and Windows Explorer write into the folders they show, by name, whatever its case. */
@@ -224,16 +237,22 @@ function mainBranch(repo, profile) {
     return null
 }
 
-/** The files under `rels` in the commit `sha`: path → blob. */
-function filesAt(repo, sha, rels) {
+/** The files under `rels` in the commit `sha`: path → { mode, blob }. */
+function entriesAt(repo, sha, rels) {
+    if (rels.length === 0) return new Map()
     const listed = must(git(repo, ["--literal-pathspecs", "ls-tree", "-r", "-z", "--full-tree", sha, "--", ...rels]), `git ls-tree in ${repo}`)
     return new Map(
         listed
             .split("\0")
             .filter(Boolean)
-            .map((entry) => [entry.slice(entry.indexOf("\t") + 1), entry.slice(0, entry.indexOf("\t")).split(" ")[2]]),
+            .map((entry) => {
+                const [mode, , blob] = entry.slice(0, entry.indexOf("\t")).split(" ")
+                return [entry.slice(entry.indexOf("\t") + 1), { mode, blob }]
+            }),
     )
 }
+/** The files under `rels` in the commit `sha`: path → blob. */
+const filesAt = (repo, sha, rels) => new Map([...entriesAt(repo, sha, rels)].map(([file, { blob }]) => [file, blob]))
 
 /**
  * The versions the files under `rels` got in the commits of `range`: path → its blobs, undefined among them for a
@@ -522,20 +541,23 @@ function planMove({ profile, resolved, to, folder, profileDir, gh }) {
 function commitArgs(root) {
     const args = ["-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false"]
     const email = git(root, ["config", "user.email"])
+    if (cutOff(email)) must(email, `git config in ${root}`)
     if (email.status !== 0 || email.stdout.trim() === "") args.push("-c", "user.name=Harness", "-c", "user.email=harness@localhost")
     return args
 }
 
 function must(r, what) {
-    if (r.status !== 0 || r.error) throw new Error(`${what} failed: ${said(r)}`)
+    if (r.status !== 0 || r.error) throw Object.assign(new Error(`${what} failed: ${said(r)}`), { interrupted: cutOff(r) })
     return r.stdout
 }
 
-/** The commit a side is at, or null when it has none yet. */
-const headOf = (root) => {
-    const r = git(root, ["rev-parse", "-q", "--verify", "HEAD"])
-    return r.status === 0 ? r.stdout.trim() : null
+/** The commit `rev` names in `root`, or null when there is none (exit 1). A git that failed is no answer: it throws. */
+function commitOf(root, rev) {
+    const r = git(root, ["rev-parse", "-q", "--verify", rev])
+    return r.status === 1 && !r.error ? null : must(r, `git rev-parse ${rev} in ${root}`).trim()
 }
+/** The commit a side is at, or null when it has none yet. */
+const headOf = (root) => commitOf(root, "HEAD")
 
 function messages(plan) {
     const name = (p) => path.basename(p)
@@ -550,10 +572,10 @@ function messages(plan) {
           }
 }
 
-/** Runs the plan; a failure undoes what was done and throws. */
+/** Runs the plan; a failure puts both sides back and throws, unless a git was cut off: see the header. */
 function runMove(plan, { failAt = "", killAt = "", alive = () => {} } = {}) {
     const files = plan.moves.flatMap((m) => m.files)
-    const state = { plan, files, made: false, initialized: false, copied: [], staged: false, toHead: null, fromHead: null, toCommitted: false, removed: false, fromCommitted: false }
+    const state = { marker: null, profileDir: plan.profileDir, copied: [], alive }
     const step = (name, fn) => {
         // A kill (tests only): the process ends here, the marker and what was done so far left as they are.
         if (killAt === name) process.exit(137)
@@ -562,17 +584,10 @@ function runMove(plan, { failAt = "", killAt = "", alive = () => {} } = {}) {
         fn()
     }
     try {
-        writeMarker(plan, files, headOf(plan.source), plan.createFolder ? null : headOf(plan.target))
-        if (plan.createFolder === "make") {
-            fs.mkdirSync(plan.workflow, { recursive: true })
-            state.made = true
-        }
-        if (plan.createFolder) {
-            must(git(plan.workflow, ["init", "-q"]), `git init in ${plan.workflow}`)
-            state.initialized = true
-        }
-        state.toHead = headOf(plan.target)
-        state.fromHead = headOf(plan.source)
+        const fromHead = headOf(plan.source)
+        state.marker = writeMarker(plan, files, fromHead, plan.createFolder ? null : headOf(plan.target))
+        if (plan.createFolder === "make") fs.mkdirSync(plan.workflow, { recursive: true })
+        if (plan.createFolder) must(git(plan.workflow, ["init", "-q"]), `git init in ${plan.workflow}`)
         const rels = plan.moves.map((m) => m.rel)
         const targetRels = plan.moves.map((m) => m.to ?? m.rel)
         const text = messages(plan)
@@ -582,12 +597,12 @@ function runMove(plan, { failAt = "", killAt = "", alive = () => {} } = {}) {
                 const named = targetName(plan.moves, file)
                 const from = path.join(plan.source, ...file.split("/"))
                 const to = path.join(plan.target, ...named.split("/"))
-                // Named before it is written: a copy cut short is the move's too, and the undo deletes it by name.
-                state.copied.push(named)
                 fs.mkdirSync(path.dirname(to), { recursive: true })
                 const stat = fs.lstatSync(from)
+                // Never over a file that came there since the plan was made: that one is not the move's.
                 if (stat.isSymbolicLink()) fs.symlinkSync(fs.readlinkSync(from), to)
-                else fs.copyFileSync(from, to)
+                else fs.copyFileSync(from, to, fs.constants.COPYFILE_EXCL)
+                state.copied.push(named)
             }
         })
         if (files.length === 0) return state
@@ -597,28 +612,25 @@ function runMove(plan, { failAt = "", killAt = "", alive = () => {} } = {}) {
             // tracked where it came from is, and is added by its own name.
             const notSystem = SYSTEM_FILES.map((name) => `:(exclude,icase,glob)**/${name}`)
             must(git(plan.target, ["add", "-f", "--", ...targetRels, ...notSystem]), "git add of the moved files")
-            state.staged = true
             const system = state.copied.filter(isSystemFile)
             if (system.length > 0)
                 must(gitIn(plan.target, ["--literal-pathspecs", "add", "-f", "--pathspec-from-file=-", "--pathspec-file-nul"], system.join("\0")), "git add of the moved files")
             must(git(plan.target, [...commitArgs(plan.target), "commit", "-q", "--no-verify", "-m", text.to]), `git commit in ${plan.target}`)
-            state.toCommitted = true
         })
         step("from-commit", () => {
-            must(git(plan.source, ["rm", "-r", "-q", "--", ...rels]), "git rm of the moved files")
-            state.removed = true
+            // git rm refuses a file edited since the copy. One edited and committed since looks unchanged to it, and a
+            // new one would go with its folder: the copies are of the commit the move began at, and only of it.
+            if (headOf(plan.source) !== fromHead) throw new Error(`${plan.source} got a commit while its files were being moved`)
+            must(git(plan.source, ["--literal-pathspecs", "rm", "-r", "-q", "--", ...rels]), "git rm of the moved files")
             // git rm takes the files it can and exits 0: one it could not delete would stay behind, untracked.
             const stayed = files.filter((f) => atPlaceOf(plan.source, f) === f)
             if (stayed.length > 0) throw new Error(`git could not delete the moved files in ${plan.source} (${shown(stayed)}): the folder may not be written, or another program holds them`)
             must(git(plan.source, [...commitArgs(plan.source), "commit", "-q", "--no-verify", "-m", text.from]), `git commit in ${plan.source}`)
-            state.fromCommitted = true
         })
         return state
     } catch (e) {
-        const undoProblems = undoMove(state)
-        const error = new Error(`${e.message}; the move was rolled back${undoProblems.length ? `, except: ${undoProblems.join("; ")}` : ""}`)
-        error.undoProblems = undoProblems
-        throw error
+        const back = undoMove(state, e.interrupted === true)
+        throw Object.assign(new Error(`${e.message}; ${back.said}`), { undoProblems: back.problems, interrupted: back.interrupted })
     }
 }
 
@@ -627,70 +639,35 @@ function pruneEmpty(dir, top) {
     for (let at = dir; at !== top && inside(at, top); at = path.dirname(at)) {
         try {
             fs.rmdirSync(at)
-        } catch {
-            return
+        } catch (e) {
+            // One that is not there says nothing of the folder above it.
+            if (e.code !== "ENOENT") return
         }
     }
 }
 
 /**
- * Puts both sides back as they were before runMove; returns what could not be put back. The side the files came
- * to loses only the files the move copied, each by its own name: a folder goes only once it is empty, so a file
- * anybody else put there stays.
+ * Puts both sides back after a failure of the move, or leaves that to the next one: `cut` — a git of the move was cut
+ * off. { problems, interrupted, said }: what could not be put back; whether the move is left as interrupted; the end of
+ * the failure's message.
  */
-function undoMove(state) {
-    const { plan } = state
-    const problems = []
-    const tryStep = (what, fn) => {
-        try {
-            fn()
-            return true
-        } catch (e) {
-            problems.push(`${what}: ${e.message}`)
-            return false
-        }
+function undoMove(state, cut = false) {
+    if (state.marker === null) return { problems: [], interrupted: false, said: "nothing was moved" }
+    const file = markerPath(state.profileDir)
+    const left = (why) => ({ problems: [], interrupted: true, said: `${why}the move was interrupted: its marker ${file} stays, and the next move first puts both sides back` })
+    if (cut) return left("")
+    let problems
+    try {
+        problems = putBack(state.marker, state.profileDir, { copied: state.copied, strict: state.strict, alive: state.alive })
+    } catch (e) {
+        if (e.interrupted) return left(`${e.message}; `)
+        problems = [e.message]
     }
-    const rels = plan.moves.map((m) => m.rel)
-    // The side the files left: the commit taken back and the files restored from the commit before. After the
-    // commit, `reset --keep` does both in one step and leaves the index with the files' own stat data; it touches
-    // only the files the commit changed, and refuses rather than overwrite a change made since.
-    if (state.fromCommitted) tryStep("taking back the commit in " + plan.source, () => must(git(plan.source, ["reset", "-q", "--keep", state.fromHead]), "git reset --keep"))
-    else if (state.removed) {
-        tryStep("restoring the files in " + plan.source, () => {
-            must(git(plan.source, ["reset", "-q", state.fromHead, "--", ...rels]), "git reset of the moved files")
-            must(git(plan.source, ["checkout", state.fromHead, "--", ...rels]), "git checkout of the moved files")
-        })
-    }
-    // The side the files came to: the commit taken back, the copies unstaged and deleted one by one.
-    let targetOk = true
-    if (state.toCommitted) {
-        targetOk = tryStep("taking back the commit in " + plan.target, () =>
-            must(git(plan.target, state.toHead ? ["reset", "-q", "--soft", state.toHead] : ["update-ref", "-d", "HEAD"]), "git reset --soft"),
-        )
-    }
-    // Nothing staged: git took no copy (its index is locked, or may not be written) and need not give one back.
-    if (targetOk && state.staged && state.copied.length > 0 && fs.existsSync(path.join(plan.target, ".git"))) {
-        targetOk = tryStep("unstaging the copies in " + plan.target, () =>
-            must(gitIn(plan.target, ["rm", "-q", "--cached", "--ignore-unmatch", "--pathspec-from-file=-", "--pathspec-file-nul"], state.copied.join("\0")), "git rm --cached"),
-        )
-    }
-    if (targetOk) {
-        for (const file of state.copied) {
-            const at = path.join(plan.target, ...file.split("/"))
-            if (tryStep("deleting " + file + " in " + plan.target, () => fs.rmSync(at, { force: true }))) pruneEmpty(path.dirname(at), plan.target)
-        }
-        // A git repository the move made goes with it; the folder too, when the move made it and it is empty now.
-        if (state.initialized && problems.length === 0) {
-            tryStep("removing the git repository made in " + plan.workflow, () => fs.rmSync(path.join(plan.workflow, ".git"), { recursive: true, force: true }))
-            if (state.made && plan.madeTop) pruneEmpty(plan.workflow, path.dirname(plan.madeTop))
-        }
-    }
-    // The marker stays while something is left, so the next move tries again and names it.
-    if (problems.length === 0) clearMarker(plan.profileDir)
-    return problems
+    if (problems.length === 0) return { problems, interrupted: false, said: "the move was rolled back" }
+    return { problems, interrupted: false, said: `the move could not be put back: ${problems.join("; ")}; its marker ${file} stays` }
 }
 
-/** Writes the marker of a move about to start: what recoverMove needs to put both sides back. */
+/** Writes the marker of a move about to start, and returns it: what putBack needs to put both sides back. */
 function writeMarker(plan, files, fromHead, toHead) {
     const marker = {
         to: plan.to,
@@ -712,6 +689,7 @@ function writeMarker(plan, files, fromHead, toHead) {
     const file = markerPath(plan.profileDir)
     fs.writeFileSync(`${file}.tmp-${process.pid}`, JSON.stringify(marker, null, 2) + "\n")
     fs.renameSync(`${file}.tmp-${process.pid}`, file)
+    return marker
 }
 
 /** Removes the marker; a marker already gone is fine. */
@@ -758,22 +736,20 @@ function readMarker(profileDir) {
 }
 
 /**
- * How a side stands after a killed move: { at: "before" } (still at `base`), { at: "committed" } (one commit on
- * top of `base` with the move's own message, changing only the move's files), or { problem } — it is gone, moved on
+ * How a side stands after a move that did not end: { at: "before" } (still at `base`), { at: "committed", head } (one
+ * commit on top of `base` with the move's own message, changing only the move's files), or { problem } — it is gone, moved on
  * or was moved elsewhere since, and only a person can tell what to keep.
  */
 function sideState(root, base, message, files, named) {
     if (!fs.existsSync(root)) return { problem: `${root} is gone since ${named}: put it back by hand, then delete the marker` }
     const head = headOf(root)
     if (head === base) return { at: "before" }
-    const parent = git(root, ["rev-parse", "-q", "--verify", "HEAD^"])
-    const parentSha = parent.status === 0 ? parent.stdout.trim() : null
-    const subject = git(root, ["log", "-1", "--format=%s"]).stdout.trim()
-    if (head !== null && parentSha === base && subject === message) {
-        const changed = git(root, ["diff-tree", "--root", "-r", "--no-commit-id", "--name-only", "-z", "HEAD"]).stdout.split("\0").filter(Boolean)
+    const subject = head === null ? null : must(git(root, ["-c", "log.showSignature=false", "log", "-1", "--format=%s", head]), `git log in ${root}`).trim()
+    if (head !== null && subject === message && commitOf(root, `${head}^`) === base) {
+        const changed = must(git(root, ["diff-tree", "--root", "-r", "--no-commit-id", "--name-only", "-z", head]), `git diff-tree in ${root}`).split("\0").filter(Boolean)
         const listed = new Set(files)
         const foreign = changed.filter((f) => !listed.has(f))
-        if (foreign.length === 0) return { at: "committed" }
+        if (foreign.length === 0) return { at: "committed", head }
         return { problem: `the commit "${message}" in ${root} changes files the move did not (${shown(foreign)}): put it back by hand, then delete the marker` }
     }
     const since = base !== null && head !== null && git(root, ["merge-base", "--is-ancestor", base, "HEAD"]).status === 0
@@ -807,21 +783,12 @@ function sameEntry(a, b) {
 /** Up to five names, and how many more. */
 const shown = (list) => `${list.slice(0, 5).join(", ")}${list.length > 5 ? ` and ${list.length - 5} more` : ""}`
 
-/** The entries of `git status --porcelain -z --untracked-files=all` in `root`: { xy, file }. */
+/** The entries of `git status --porcelain -z --untracked-files=all` in `root`: { xy, file }; a rename is a removal and a new file. */
 function statusOf(root) {
-    const r = git(root, ["status", "--porcelain", "-z", "--untracked-files=all"])
-    if (r.status !== 0 || r.error) throw new Error(`git status in ${root} failed: ${said(r)}`)
-    const parts = r.stdout.split("\0")
-    const entries = []
-    for (let i = 0; i < parts.length; i++) {
-        const part = parts[i]
-        if (part === "") continue
-        const xy = part.slice(0, 2)
-        entries.push({ xy, file: part.slice(3) })
-        // A rename or copy is followed by its old name.
-        if (xy[0] === "R" || xy[0] === "C") i += 1
-    }
-    return entries
+    return must(git(root, ["status", "--porcelain", "-z", "--untracked-files=all", "--no-renames"]), `git status in ${root}`)
+        .split("\0")
+        .filter(Boolean)
+        .map((entry) => ({ xy: entry.slice(0, 2), file: entry.slice(3) }))
 }
 
 /** What statusOf lists without the new system files: they are nobody's change. */
@@ -842,7 +809,157 @@ function filesUnder(root) {
     return out
 }
 
-/** Rolls back or closes a move a killed profile-set left behind; see the header. */
+/** The files git has in its index under `rels` of the repository at `root`, each `rel` by its own name. */
+const indexedUnder = (root, rels) => (rels.length === 0 ? [] : must(git(root, ["--literal-pathspecs", "ls-files", "-z", "--", ...rels]), `git ls-files in ${root}`).split("\0").filter(Boolean))
+
+/**
+ * Puts both sides of the move of `marker` back, by what git and the disk say now; the header of this file has the
+ * order. Returns the problems, with nothing touched when a look found them; the marker goes when there are none. A git
+ * that was cut off throws (`interrupted`): the next call goes on from there.
+ *   strict   true, for a move an earlier process left: any change since on either side is a problem. Without it only
+ *            what stands in the way: the move ended a moment ago, and a side it changed nothing on is left alone
+ *   copied   the copies this process wrote; null — each file of the move may have one
+ */
+function putBack(marker, profileDir, { strict = false, copied = null, alive = () => {} } = {}) {
+    const { source, target, files, createFolder } = marker
+    const named = `the marker ${markerPath(profileDir)} of a move that did not end`
+    const moves = marker.rels.map((rel) => ({ rel, to: (marker.renames ?? []).find((r) => r.from === rel)?.to ?? rel }))
+    // The name of each copy on the side the files came to → the file it is of.
+    const originalOf = new Map(files.map((f) => [targetName(moves, f), f]))
+    const copies = copied ?? [...originalOf.keys()]
+    const inSource = (file) => path.join(source, ...file.split("/"))
+    const inTarget = (copy) => path.join(target, ...copy.split("/"))
+    let committed = null
+    /** Whether `p` holds what `file` had in the commit the move began at, as git on the side it left would store it. */
+    const isOriginal = (file, p) => {
+        committed ??= entriesAt(source, marker.fromHead, marker.rels)
+        const entry = committed.get(file)
+        const link = isLink(p)
+        if (entry === undefined || link !== (entry.mode === "120000") || !(link || fs.lstatSync(p).isFile())) return false
+        const hashed = link ? gitIn(source, ["hash-object", "--stdin"], fs.readlinkSync(p)) : git(source, ["hash-object", `--path=${file}`, "--", p])
+        return must(hashed, `git hash-object of ${p}`).trim() === entry.blob
+    }
+    /** Whether the copy is what the move wrote: the bytes of the file it was copied from, or of that file as committed. */
+    const isUntouched = (copy) => sameEntry(inSource(originalOf.get(copy)), inTarget(copy)) || isOriginal(originalOf.get(copy), inTarget(copy))
+    const problems = []
+
+    // --- the look: the side the files left ---
+    if (!fs.existsSync(source)) return [`${source} is gone since ${named}: put it back by hand, then delete the marker`]
+    const from = sideState(source, marker.fromHead, marker.messages.from, files, named)
+    const listed = new Set(files)
+    const sourceChanges = changesOf(source)
+    const indexed = new Set(indexedUnder(source, marker.rels))
+    const unindexed = files.filter((f) => !indexed.has(f))
+    const lost = new Set([...unindexed, ...sourceChanges.filter((e) => listed.has(e.file) && e.xy.includes("D")).map((e) => e.file)])
+    // What stands at the place of a lost file, a system file too (git status does not name it when git ignores the
+    // path): the file itself, not deleted or written again already, or somebody else's.
+    const missing = []
+    const foreign = strict ? sourceChanges.filter((e) => !(listed.has(e.file) && (e.xy === "??" || (from.at === "before" && (e.xy === "D " || e.xy === " D"))))).map((e) => e.file) : []
+    for (const file of lost) {
+        const there = atPlaceOf(source, file)
+        if (there === null) missing.push(file)
+        else if (there !== file || !(sameEntry(inTarget(targetName(moves, file)), inSource(file)) || isOriginal(file, inSource(file)))) foreign.push(there)
+    }
+    // Nothing of the move is gone from here: a commit or an edit of somebody else since is none of its business.
+    const leaveSource = !strict && lost.size === 0
+    if (!leaveSource) {
+        if (from.problem) problems.push(from.problem)
+        if (foreign.length > 0) problems.push(`${source} has changes since ${named} (${shown([...new Set(foreign)])}): commit, move or remove them by hand, then move again`)
+    }
+    alive()
+
+    // --- the look: the side they came to ---
+    // A Workflow folder the move made or git-initialized has no whole repository yet when `git init` did not end.
+    const hasRepository = !createFolder || ["HEAD", "objects", "refs"].every((name) => fs.existsSync(path.join(target, ".git", name)))
+    const to = hasRepository ? sideState(target, marker.toHead, marker.messages.to, [...originalOf.keys()], named) : { at: "before" }
+    const inIndex = new Set(hasRepository && !to.problem ? indexedUnder(target, moves.map((m) => m.to)) : [])
+    const staged = copies.filter((c) => inIndex.has(c))
+    const standing = copies.filter((c) => atPlaceOf(target, c) === c)
+    if (to.problem) {
+        // The same: with no copy there, nothing is to be put back.
+        if (strict || createFolder || standing.length > 0) problems.push(to.problem)
+    } else if (!hasRepository) {
+        const others = filesUnder(target).filter((f) => !originalOf.has(f) && !isSystemFile(f))
+        if (others.length > 0) problems.push(`${target} has files since ${named} (${shown(others)}): move or remove them by hand, then move again`)
+    } else {
+        const others = changesOf(target)
+            .filter((e) => (originalOf.has(e.file) ? !(to.at === "before" && (e.xy === "??" || e.xy[0] === "A")) : strict))
+            .map((e) => e.file)
+        if (others.length > 0) problems.push(`${target} has changes since ${named} (${shown(others)}): commit, move or remove them by hand, then move again`)
+    }
+    // A copy not committed yet must still hold what the move wrote. The bytes are compared first: a symlink, or a
+    // file whose bytes on disk are not what git stores (eol=crlf, a filter), is a true copy all the same. A copy edited
+    // since is a person's change.
+    if (problems.length === 0 && to.at === "before") {
+        const edited = standing.filter((c) => !isUntouched(c)).map((c) => originalOf.get(c))
+        if (edited.length > 0) problems.push(`${target} has files changed since ${named} (${shown(edited)}): keep a copy of them elsewhere and restore them, then move again`)
+    }
+    if (problems.length > 0) return problems
+    alive()
+
+    // --- the side the files left: whole before anything goes from the other ---
+    if (!leaveSource) {
+        // Only while the branch is still at the move's commit: git compares and sets in one step.
+        if (from.at === "committed") must(git(source, ["update-ref", "-m", ROLLBACK, "HEAD", marker.fromHead, from.head]), `taking back the commit in ${source}: git update-ref`)
+        if (unindexed.length > 0) {
+            committed ??= entriesAt(source, marker.fromHead, marker.rels)
+            const entries = unindexed.map((f) => `${committed.get(f)?.mode} ${committed.get(f)?.blob}\t${f}`)
+            must(gitIn(source, ["update-index", "-z", "--index-info"], entries.join("\0")), `restoring the files in ${source}: git update-index`)
+        }
+        // Without -f: git writes a file only where none stands.
+        if (missing.length > 0) must(gitIn(source, ["checkout-index", "-u", "-z", "--stdin"], missing.join("\0")), `restoring the files in ${source}: git checkout-index`)
+        const back = new Set(indexedUnder(source, marker.rels))
+        const absent = files.filter((f) => !back.has(f) || atPlaceOf(source, f) !== f)
+        if (absent.length > 0 || headOf(source) !== marker.fromHead) return [`the files are not all back in ${source} (${shown(absent)}): what the move wrote in ${target} stays`]
+    }
+    alive()
+
+    // --- the side they came to: the commit, the index, the copies one by one ---
+    if (to.problem) {
+        clearMarker(profileDir)
+        return []
+    }
+    if (to.at === "committed") {
+        const takeBack = marker.toHead === null ? ["update-ref", "-d", "HEAD", to.head] : ["update-ref", "-m", ROLLBACK, "HEAD", marker.toHead, to.head]
+        must(git(target, takeBack), `taking back the commit in ${target}: git update-ref`)
+    }
+    if (staged.length > 0) must(gitIn(target, ["update-index", "--force-remove", "-z", "--stdin"], staged.join("\0")), `unstaging the copies in ${target}: git update-index`)
+    for (const [i, copy] of standing.entries()) {
+        if (i % 200 === 199) alive()
+        try {
+            // Looked at again right before it goes: the file it was copied from stands there with the same content.
+            if (!isUntouched(copy)) throw new Error("it is not what the move wrote, and stays")
+            fs.rmSync(inTarget(copy), { force: true })
+        } catch (e) {
+            if (e.interrupted) throw e
+            problems.push(`deleting ${copy} in ${target}: ${e.message}`)
+        }
+    }
+    // The folders the copies stood in, those of a copy that could not be written too.
+    for (const folder of new Set([...originalOf.keys()].map((c) => path.dirname(inTarget(c))))) pruneEmpty(folder, target)
+    if (createFolder && problems.length === 0) {
+        // The git repository the move made goes with it, unless a person's work is in it; the folder too, when the
+        // move made it and it is empty now.
+        const refs = hasRepository ? must(git(target, ["for-each-ref", "--format=%(refname)"]), `git for-each-ref in ${target}`).split("\n").filter(Boolean) : []
+        if (refs.length > 0) problems.push(`the git repository made in ${target} has commits since ${named} (${shown(refs)}): it stays`)
+        else {
+            fs.rmSync(path.join(target, ".git"), { recursive: true, force: true })
+            if (createFolder === "make" && marker.madeTop) pruneEmpty(target, path.dirname(marker.madeTop))
+        }
+    } else if (problems.length === 0) {
+        const left = new Set(indexedUnder(target, moves.map((m) => m.to)))
+        const stayed = copies.filter((c) => left.has(c) || atPlaceOf(target, c) === c)
+        if (stayed.length > 0 || headOf(target) !== marker.toHead) problems.push(`${target} is not as it was before the move (${shown(stayed)})`)
+    }
+    // The marker stays while something is left, so the next move tries again and names it.
+    if (problems.length === 0) clearMarker(profileDir)
+    return problems
+}
+
+/** What the reflog of each side says of a commit taken back. */
+const ROLLBACK = "the move of the workflow files rolled back"
+
+/** Rolls back or closes a move an earlier profile-set left behind; see the header. */
 function recoverMove(profileDir, profile, { alive = () => {} } = {}) {
     const marker = readMarker(profileDir)
     if (marker === null) return null
@@ -850,78 +967,8 @@ function recoverMove(profileDir, profile, { alive = () => {} } = {}) {
         clearMarker(profileDir)
         return { finished: true }
     }
-    const plan = {
-        to: marker.to,
-        repo: marker.repo,
-        workflow: marker.workflow,
-        source: marker.source,
-        target: marker.target,
-        createFolder: marker.createFolder,
-        madeTop: marker.madeTop ?? null,
-        moves: marker.rels.map((rel) => ({ rel, to: (marker.renames ?? []).find((r) => r.from === rel)?.to ?? rel, files: [] })),
-        profileDir,
-    }
-    const files = marker.files
-    const listed = new Set(files)
-    // The same files by their names on the side they came to.
-    const copies = files.map((f) => targetName(plan.moves, f))
-    const listedCopies = new Set(copies)
-    const named = `the marker ${markerPath(profileDir)} of a move that did not end`
-    const problems = []
-    const targetGit = fs.existsSync(path.join(plan.target, ".git"))
-    const from = sideState(plan.source, marker.fromHead, marker.messages.from, files, named)
-    // A Workflow folder the move made or git-initialized has no repository yet when the move was killed before
-    // `git init`: it stands "before" while nothing is in it.
-    const to = targetGit || !plan.createFolder ? sideState(plan.target, marker.toHead, marker.messages.to, copies, named) : { at: "before" }
-    for (const side of [from, to]) if (side.problem) problems.push(side.problem)
-    alive()
-    // The working trees: on each side only what the move itself left may differ from its commit. On the side the
-    // files left: the move's own removals. On the side they came to, before its commit: the move's copies, each
-    // with the content it had where it came from. Anything else is a person's change: nothing is touched.
-    if (from.at) {
-        const entries = changesOf(plan.source)
-        const changed = entries.filter((e) => !(from.at === "before" && (e.xy === "D " || e.xy === " D") && listed.has(e.file))).map((e) => e.file)
-        // What stands at the place of a file the move removed, a system file too: the rollback would write over it, and
-        // git status does not name it when git ignores the path.
-        const removed = from.at === "committed" ? files : entries.filter((e) => e.xy === "D " && listed.has(e.file)).map((e) => e.file)
-        const foreign = [...new Set([...changed, ...removed.map((f) => atPlaceOf(plan.source, f)).filter((f) => f !== null)])]
-        if (foreign.length > 0) problems.push(`${plan.source} has changes since ${named} (${shown(foreign)}): commit, move or remove them by hand, then move again`)
-    }
-    if (to.at && plan.createFolder && !targetGit) {
-        const foreign = filesUnder(plan.target).filter((f) => !listedCopies.has(f) && !isSystemFile(f))
-        if (foreign.length > 0) problems.push(`${plan.target} has files since ${named} (${shown(foreign)}): move or remove them by hand, then move again`)
-    } else if (to.at) {
-        const foreign = changesOf(plan.target).filter((e) => !(to.at === "before" && (e.xy === "??" || e.xy === "A ") && listedCopies.has(e.file))).map((e) => e.file)
-        if (foreign.length > 0) problems.push(`${plan.target} has changes since ${named} (${shown(foreign)}): commit, move or remove them by hand, then move again`)
-    }
-    // The copies on the side the files came to, before its commit, still hold what the move wrote: the bytes of
-    // the file they were copied from, which is still on the side the files left (its commit comes after this one).
-    // Compared byte for byte here, not through git: a symlink, or a file whose bytes on disk are not what git
-    // stores (eol=crlf, a filter), would never match git's view of the copy. A copy edited since is a person's change.
-    if (problems.length === 0 && to.at === "before") {
-        const edited = files.filter((f) => {
-            const copy = path.join(plan.target, ...targetName(plan.moves, f).split("/"))
-            return fs.existsSync(copy) || isLink(copy) ? !sameEntry(path.join(plan.source, ...f.split("/")), copy) : false
-        })
-        if (edited.length > 0) problems.push(`${plan.target} has files changed since ${named} (${shown(edited)}): keep a copy of them elsewhere and restore them, then move again`)
-    }
-    if (problems.length > 0) return { rolledBack: false, problems }
-    alive()
-    const state = {
-        plan,
-        files,
-        made: plan.createFolder === "make",
-        initialized: Boolean(plan.createFolder),
-        copied: copies,
-        // The move may have been killed with the copies in the index.
-        staged: true,
-        toHead: marker.toHead,
-        fromHead: marker.fromHead,
-        toCommitted: to.at === "committed",
-        removed: from.at === "before",
-        fromCommitted: from.at === "committed",
-    }
-    return { rolledBack: true, problems: undoMove(state) }
+    const back = undoMove({ marker, profileDir, copied: null, strict: true, alive })
+    return { ...back, rolledBack: back.problems.length === 0 && !back.interrupted }
 }
 
 module.exports = { workflowPaths, ticketBranches, planMove, runMove, undoMove, recoverMove, clearMarker, markerPath, readMarker }

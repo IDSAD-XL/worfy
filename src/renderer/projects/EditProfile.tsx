@@ -300,6 +300,8 @@ export function EditProfile({ project, machine, readOnly, onClose, onSaved }: Ed
         setMessage({ error: true, text: 'Another change of this profile is being written. Move again in a moment.' })
         return
       case 'refused':
+        // The form then says that a move was stopped half-way, and what the next one does first.
+        if (answer.interrupted) setReads((count) => count + 1)
         setMessage({ error: true, text: `Not moved: ${answer.reason}` })
         return
       case 'failed':
