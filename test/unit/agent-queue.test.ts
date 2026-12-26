@@ -42,6 +42,15 @@ function harness(script: string | ((request: QueryRequest) => string), dir = scr
 const idle = (session: Session) => vi.waitFor(() => expect(session.state).toBe('idle'))
 
 describe('MessageQueue', () => {
+  it('marks as held only what is: a message that goes past the held ones is not (worfy-polish ticket 474)', () => {
+    const queue = new MessageQueue(() => {})
+    queue.add('an old note')
+    expect(queue.marks.map((each) => each.held)).toEqual([false])
+    queue.pause()
+    queue.add('goes by itself', [], undefined, { own: true }, true)
+    expect(queue.marks).toMatchObject([{ held: true }, { held: false, own: true }])
+  })
+
   it('hands out messages in the order they were added, skips removed ones, and holds them while paused', () => {
     const changes: unknown[] = []
     const queue = new MessageQueue((snapshot) => changes.push(snapshot))
@@ -201,11 +210,15 @@ describe('Session queue', () => {
     h.session.send('save docs/product', [], { beside: true })
     h.session.send('Update', [], { own: true, update: '0.8.0' })
     expect(h.session.queuedMarks().map(({ own, update }) => ({ own, update }))).toEqual([{ own: true }, { own: true }, {}, {}, { own: true }, { own: true, update: '0.8.0' }])
+    expect(h.session.queuedMarks().map(({ run }) => run === true)).toEqual([false, false, true, false, false, false])
     await vi.waitFor(() => expect(h.results()).toHaveLength(7))
     await idle(h.session)
     expect(own()).toEqual(['continue: true', 'then the docs: true', 'continue, queued: true', 'next Wave: undefined', 'then the docs: undefined', 'save docs/product: true', 'Update: true'])
 
-    h.session.adoptQueue({ items: [{ id: 'before', text: 'and the tests', attachments: [], beside: true }], paused: true })
+    h.session.adoptQueue({ items: [{ id: 'before', text: 'and the tests', attachments: [], beside: true }, { id: 'asked', text: 'next Wave', attachments: [], own: true, run: 'run-1', asked: true }], paused: true })
+    // Let go by a person with "Send queued": theirs, not the run's.
+    expect(h.session.queuedMarks()).toEqual([{ id: 'before', held: true, own: true }, { id: 'asked', held: true }])
+    h.session.removeQueued('asked')
     h.session.sendQueued()
     await vi.waitFor(() => expect(own().at(-1)).toBe('and the tests: undefined'))
     h.registry.closeAll()
