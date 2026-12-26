@@ -40,7 +40,7 @@ export interface LocalVerdictOptions {
   tickets: readonly LocalTicket[]
   /** The marks file to read, when the marks of the Project live there (Silent mode; local-green without `origin`). */
   marksFile?: { harnessHome: string; project: string } | null
-  /** The main branch the Tickets merge into, which may name its remote (`upstream/main`); `main` by default (localMain). */
+  /** The main branch the Tickets merge into, which may name its remote (`upstream/main`); absent when the Profile names none (localMain). */
   mainBranch?: string
   git?: GitRunner
   log?: (message: string) => void
@@ -58,18 +58,17 @@ async function reflog(git: GitRunner, repo: string, ref: string): Promise<Reflog
 }
 
 /**
- * The local branch the Tickets merge into, for the main branch `base` (worfy-polish ticket 503): of its whole name, else
- * of its name on the remote it begins with (basePlaces); for `main` in a repository without it `master`, as the Harness
- * preflight takes it. The whole name when there is none of them.
+ * The local branch the Tickets merge into (worfy-polish ticket 503). For the main branch `base` the Profile names: the
+ * branch of its whole name, else of its name on the remote it begins with (basePlaces). With none named: `main`, and
+ * `master` in a repository without it, as the Harness preflight takes it. The first of these when no branch has the name.
  */
-async function localMain(git: GitRunner, repo: string, base: string): Promise<string> {
-  const remotes = (await git(repo, ['remote'])).stdout.split(/\r?\n/u).filter((name) => name !== '')
-  const [own, other] = basePlaces(base, remotes)
-  const names = [own.branch, ...(other === undefined ? [] : [other.branch])]
-  for (const name of names.includes('main') ? [...names, 'master'] : names) {
+async function localMain(git: GitRunner, repo: string, base: string | undefined): Promise<string> {
+  const remotes = base === undefined ? [] : (await git(repo, ['remote'])).stdout.split(/\r?\n/u).filter((name) => name !== '')
+  const names = base === undefined ? ['main', 'master'] : basePlaces(base, remotes).flatMap((place) => place?.branch ?? [])
+  for (const name of names) {
     if ((await git(repo, ['rev-parse', '-q', '--verify', `refs/heads/${name}^{commit}`])).code === 0) return name
   }
-  return own.branch
+  return names[0]!
 }
 
 /** When `head` went into the main branch, or null when it did not. */
@@ -116,7 +115,7 @@ export async function readLocalVerdicts(options: LocalVerdictOptions): Promise<L
   const ticketEvents: StageEventFact[] = []
   const lost: LostFact[] = []
   const inGit = (await git(options.repo, ['rev-parse', '--git-dir'])).code === 0
-  const main = inGit ? await localMain(git, options.repo, options.mainBranch ?? 'main') : ''
+  const main = inGit ? await localMain(git, options.repo, options.mainBranch) : ''
   for (const item of options.tickets) {
     if (marks !== null) ticketEvents.push(...markEvents(item.ticket, await marks.read(item.epic, item.num)))
     if (!inGit) continue

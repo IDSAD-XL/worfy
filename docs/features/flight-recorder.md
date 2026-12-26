@@ -323,7 +323,7 @@ commits are found by the branch of a Ticket and by sha; nothing is stamped into 
 | The Subagents' transcripts | The start, the end and the outcome of each agent. |
 | GitHub | The PR opened and its new heads, CI runs and their retries, verdict comments, marks of agents on the head, the merge, and the label of the cross-machine gate (the wait `Other Machine`). |
 | Gate logs | Each gate run: its time, outcome, head, worktree and steps. |
-| The marks file and git | For Tickets without a PR: the marks, the `gate:` commits of `local-green`, the new heads and the local merge into the main branch: the local one `worktree.base` of the Profile names, without its remote (`origin/main`, `upstream/main`) unless a local branch has the whole name; else `main`, or `master` in a repository without `main`. |
+| The marks file and git | For Tickets without a PR: the marks, the `gate:` commits of `local-green`, the new heads and the local merge into the main branch: the local one `worktree.base` of the Profile names, without its remote (`origin/main`, `upstream/main`) unless a local branch has the whole name; when it names none, `main`, or `master` in a repository without `main`. |
 
 The journal is the frame. Two of its lines exist for Run history: `ticket-status`, because a Ticket's file holds only
 its present status, and `gate-queue-finished`, the end of the "Process gate queue" turn. Three optional fields help it

@@ -10,7 +10,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 503 · PR: - · Language: ru
 
 ## 2. Stop называет Ticket-ы Wave, чей ход не начался
 
-Code: `src/main/autopilot/run.ts:964-969` · key lines: 968
+Code: `src/main/autopilot/run.ts:986-991` · key lines: 990
 
 ```ts
 function cutOffWave(run: Run, reason: AutopilotStopReason | null): readonly number[] {
@@ -29,7 +29,7 @@ function cutOffWave(run: Run, reason: AutopilotStopReason | null): readonly numb
 
 ## 3. Запомнить статус при отправке
 
-Code: `src/main/autopilot/run.ts:916-923` · key lines: 920
+Code: `src/main/autopilot/run.ts:938-945` · key lines: 942
 
 ```ts
 function claimedOf(run: Run, nums: readonly number[]): Map<number, string> {
@@ -50,22 +50,21 @@ function claimedOf(run: Run, nums: readonly number[]): Map<number, string> {
 
 ## 4. Живая фоновая задача в принятом Session-е
 
-Code: `src/main/autopilot/run.ts:3009-3014` · key lines: 3014
+Code: `src/main/autopilot/run.ts:3417-3421` · key lines: 3420
 
 ```ts
-  private async go(run: Run, tickets: WorkflowModel['tickets']): Promise<void> {
-    const wait = run.restoredWait
-    run.restoredWait = null
-    // A Stop or the quit came first: no wait begins.
-    if (run.cycle.phase !== 'starting' || run.cycle.suspended === true) return
-    if (this.liveTasks(run).length > 0) run.resume = []
+  private weighHeld(run: Run): void {
+    if (run.held.size === 0) return
+    const others = (run.cycle.included ?? []).filter((num) => !run.held.has(num))
+    setIncluded(run, this.liveTasks(run).length > 0 ? others : [...others, ...run.held])
+  }
 ```
 
-- Что делает: если следующий Run принимает Session, где ещё жива фоновая задача, он не берёт с собой оставленные Ticket-ы.
+- Что делает: пока в принятом Session-е жива фоновая задача, оставленные Ticket-ы удержаны; когда её нет, следующая Wave берёт их с собой.
 - Почему здесь: то же требование ticket-а: ход, стоявший впереди Wave, мог оставить Subagent-а, который работает над этим Ticket-ом.
 - Без него: два агента работали бы над одним Ticket-ом.
 - Требование: [Что происходит и что делаем](../issues/503-leftovers-of-batch-50.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: чья это задача, worfy не знает, поэтому посторонняя задача тоже удержит Ticket. Run, не пославший Wave, оставит его следующему; пославший — человеку.
+- Риски и пробелы test-ов: чья это задача, worfy не знает, поэтому посторонняя тоже удержит Ticket. Он не теряется: `wave-started` называет его в `held`, и его берёт следующая Wave или следующий Run. Если слать больше нечего, `message` называет Ticket и задачу.
 
 ## 5. Точка на конце имени сервера
 
@@ -102,21 +101,20 @@ Code: `src/main/results/prototype-viewer.ts:284-286` · key lines: 286
 
 ## 7. Локальная главная ветка
 
-Code: `src/main/flight-recorder/local-verdicts.ts:65-73` · key lines: 67, 69
+Code: `src/main/flight-recorder/local-verdicts.ts:65-72` · key lines: 67
 
 ```ts
-async function localMain(git: GitRunner, repo: string, base: string): Promise<string> {
-  const remotes = (await git(repo, ['remote'])).stdout.split(/\r?\n/u).filter((name) => name !== '')
-  const [own, other] = basePlaces(base, remotes)
-  const names = [own.branch, ...(other === undefined ? [] : [other.branch])]
-  for (const name of names.includes('main') ? [...names, 'master'] : names) {
+async function localMain(git: GitRunner, repo: string, base: string | undefined): Promise<string> {
+  const remotes = base === undefined ? [] : (await git(repo, ['remote'])).stdout.split(/\r?\n/u).filter((name) => name !== '')
+  const names = base === undefined ? ['main', 'master'] : basePlaces(base, remotes).flatMap((place) => place?.branch ?? [])
+  for (const name of names) {
     if ((await git(repo, ['rev-parse', '-q', '--verify', `refs/heads/${name}^{commit}`])).code === 0) return name
   }
-  return own.branch
+  return names[0]!
 }
 ```
 
-- Что делает: ищет локальную ветку с полным именем, затем с именем без remote, а для `main` ещё и `master`.
+- Что делает: ищет локальную ветку с именем из Profile, затем с именем без remote. Если Profile ветку не называет, ищет `main`, затем `master`, как `preflight`.
 - Почему здесь: ticket просит одно правило, только если оно не меняет других вызовов `mainBranchName`; оно их меняло бы, поэтому правило стоит там, где ищут локальный merge.
 - Без него: Run history не показывал бы merge Ticket-а без PR при `upstream/main` и в репозитории с `master`.
 - Требование: [Что происходит и что делаем](../issues/503-leftovers-of-batch-50.md#что-происходит-и-что-делаем)
@@ -132,18 +130,18 @@ async function localMain(git: GitRunner, repo: string, base: string): Promise<st
 
 - На базе новые test-ы пунктов 1–4 красные, с исправлением зелёные; каждый прошёл по десять раз.
 - 103 файла test-ов тронутых модулей и их соседей, typecheck, eslint изменённых файлов, `check-feature-docs`, `check-cyrillic`, `check-personal` — exit 0.
-- 16 mutant-ов, все красные. gate fast, e2e и окно Electron не запускались.
+- 28 mutant-ов, все красные. gate fast, e2e и окно Electron не запускались.
 
 ## Проверить себя
 
 ### 1. Почему при Stop сравнивается статус Ticket-а, а не только то, что он `claimed`?
 Ответ: новый claim человека тоже `claimed`, но с другим временем; такой Ticket чей-то, и следующий Run его не берёт.
-Строки: `src/main/autopilot/run.ts:916-923`
+Строки: `src/main/autopilot/run.ts:938-945`
 
 ### 2. Что будет с оставленным Ticket-ом, если в принятом Session-е жива фоновая задача?
-Ответ: Run не возьмёт его с собой, потому что задача может над ним работать.
-Строки: `src/main/autopilot/run.ts:3009-3014`
+Ответ: пока задача жива, ни одна Wave его не берёт: задача может над ним работать. Потом его берёт следующая Wave или следующий Run.
+Строки: `src/main/autopilot/run.ts:3417-3421`
 
 ### 3. Какую ветку возьмёт Run history при `worktree.base: upstream/main`?
-Ответ: локальную `upstream/main`, если она есть; иначе `main`; без неё `master`.
-Строки: `src/main/flight-recorder/local-verdicts.ts:65-73`
+Ответ: локальную `upstream/main`, если она есть, иначе `main`. `master` не ищется: ветку назвал Profile.
+Строки: `src/main/flight-recorder/local-verdicts.ts:65-72`

@@ -52,6 +52,7 @@ describe('runCheckpoint over the fixtures', () => {
       included: [],
       given: [],
       carried: [],
+      held: [],
       resumable: [],
       skipped: 0,
     })
@@ -190,6 +191,7 @@ describe('runCheckpoint, line by line', () => {
       included: [],
       given: [],
       carried: [],
+      held: [],
       resumable: [],
       skipped: 0,
     })

@@ -138,6 +138,11 @@
 //                                    "cause": "wave-unfinished"}: the attempt of its Ticket nearest
 //                                    the ceiling `of`, cause `wave-unfinished` or `no-progress`;
 //                                    one outside that shape is dropped, the line is read without it
+//                  held?             held: the claimed Tickets the run before left that this Wave does
+//                                    not take along, for a background task of that run was alive in
+//                                    the Session: a later Wave, or the next run, takes them, unless
+//                                    a ticket-status of theirs follows; ["01"], absent without any
+//                                    (worfy-polish ticket 503)
 //                  account?,         the Vendor account of the Session the Wave went to, as in
 //                  signInFingerprint? run-started (worfy-accounts ticket 06)
 //   ticket-status  ticket, state,    the `Status:` line of a Ticket of the run's Epic changed while
@@ -735,7 +740,7 @@ export const journalEventSchema = z.discriminatedUnion('kind', [
     durationSamples: count,
     window: z.object({ from: hour, to: hour }).optional().catch(undefined),
   }),
-  event('wave-started', { ...wave, text: z.string().optional(), skipped: skipped.optional(), limits, session: text.optional(), continuation: continuation.optional().catch(undefined), ...accountFields }),
+  event('wave-started', { ...wave, text: z.string().optional(), skipped: skipped.optional(), limits, session: text.optional(), continuation: continuation.optional().catch(undefined), held: z.array(text).optional().catch(undefined), ...accountFields }),
   event('ticket-status', { ticket: text, state: z.enum(TICKET_STATUS_STATES), statusAt: text.optional(), reason: text.optional(), waits: text.optional() }),
   event('narrow-round', { ticket: text, outcome: z.enum(NARROW_OUTCOMES), text: text.max(LAST_TEXT_MAX) }),
   event('ticket-continued', { ticket: text, attempt: z.number().int().positive(), of: z.number().int().positive(), cause: z.enum(CONTINUATION_CAUSES) }).refine((line) => line.attempt <= line.of),

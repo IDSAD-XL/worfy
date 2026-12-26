@@ -261,11 +261,11 @@ describe("the Profile of a Run's timeline and of a Ticket's path", () => {
     expect(await reading).toMatchObject({ account: ME, crossMachineGate: null, reason: 'no answer' })
   })
 
-  // worfy-polish ticket 500: the local merge of a Ticket without a PR is looked for in this branch.
+  // worfy-polish tickets 500, 503: the local merge of a Ticket without a PR is looked for in this branch; `master` stands in for `main` only when none is named.
   it.each([
     ['origin/master', 'master'],
     ['trunk', 'trunk'],
-    [undefined, 'main'],
+    [undefined, undefined],
   ])('the main branch by `worktree.base` (%s): %s', async (base, name) => {
     const { root } = app(NAMED)
     vi.doMock('../../src/main/workflow/profile', async (importOriginal) => {
@@ -278,7 +278,9 @@ describe("the Profile of a Run's timeline and of a Ticket's path", () => {
         profileRunner: () => () => Promise.resolve({ code: 4, stdout: '', stderr: '' }),
       }
     })
-    expect(await profileOf(root)).toMatchObject({ name: 'shop', mainBranch: name })
+    const read = await profileOf(root)
+    expect(read.name).toBe('shop')
+    expect(read.mainBranch).toBe(name)
   })
 
   it('a Profile that names an account: that one', async () => {

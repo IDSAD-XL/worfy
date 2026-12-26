@@ -99,10 +99,12 @@ describe('a Ticket without a PR merged into `master`', () => {
     expect(await mergedInPath({ ...PROFILE, mainBranch: 'trunk' })).toBeNull()
   })
 
-  it('a Profile that names no main branch: `main`, or `master` in a repository without it (worfy-polish ticket 503)', async () => {
+  it('a Profile that names no main branch: `main`, or `master` in a repository without it; one that names `main` means it (worfy-polish ticket 503)', async () => {
     expect(await mergedInRun(PROFILE)).toBe(T('11:00'))
-    // What appProfile gives for no `worktree.base`.
-    expect(await mergedInPath({ ...PROFILE, mainBranch: 'main' })).toBe(T('11:00'))
+    expect(await mergedInPath(PROFILE)).toBe(T('11:00'))
+    // As the Harness preflight: `master` stands in only for a base nobody named.
+    expect(await mergedInRun({ ...PROFILE, mainBranch: 'main' })).toBeNull()
+    expect(await mergedInPath({ ...PROFILE, mainBranch: 'main' })).toBeNull()
     git(T('11:10'), 'branch', '-q', 'main', 'master~2')
     expect(await mergedInRun(PROFILE)).toBeNull()
   })

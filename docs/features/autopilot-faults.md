@@ -134,9 +134,10 @@ included, `run-stopped` names the Ticket and the next run takes it. So it does w
 due, and the run stopped with `main-red`, or with `user-stop` because Stop was clicked while the run read the marker of a red
 main. And so it does after a Stop while the Wave with such a Ticket still waits in the Session's queue, behind a turn a person
 started say: the turn of that Wave never began. A Ticket whose status changed while it waited there, claimed again by a person,
-is not named. When the next run takes over the Session of a stopped run with a background task still alive, it takes none of
-those Tickets along: the task may work on one of them. They stay for the run after it only if it sends no Wave; once it
-sends one, they are a person's. The start reads this list from the
+is not named. When the next run takes over the Session of a stopped run with a background task still alive, it holds those
+Tickets: the task may work on one of them. A Wave takes them once no such task is left, a later one of the same run or the
+first of the run after it; `held` of `wave-started` names them until then. One whose status changes meanwhile is a person's.
+A run that finds nothing else to send stops, and its message names the held Tickets and the task. The start reads this list from the
 journals of the Project's runs, not from memory, so it survives a restart of the app (see [the journal as the run's
 checkpoint](#the-journal-as-the-runs-checkpoint)).
 
