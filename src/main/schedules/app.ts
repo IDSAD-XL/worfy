@@ -31,6 +31,7 @@ import { appPrInboxSource, projectRemotes } from '../ipc/pr-inbox'
 import { projectGithub, sharedPrReviewAgent } from '../ipc/pr-review'
 import { remoteRepos } from '../github/inbox'
 import { harnessScriptEnv } from '../harness/script-env'
+import { layoutStore } from '../layout/store'
 import { notifySchedule } from '../notify'
 import { readPaused } from '../projects/pause'
 import { projectStore } from '../projects/store'
@@ -195,12 +196,17 @@ export function runScheduleNow(scheduleId: string): Promise<void> {
   return appScheduler.runNow(scheduleId)
 }
 
+/** Whether a message to a run waits at its Node; one of a Node removed since goes with the next start, and holds nothing back. */
+function messageWaits(projectId: string, nodeId: string): boolean {
+  return appRunQueues().waits(projectId, nodeId) && layoutStore().get(projectId).layout.nodes.some((node) => node.id === nodeId)
+}
+
 /**
  * Remove worktree of a history line (worfy-polish 218), which the person confirmed in the window: refused while the run
  * goes on (removeKeptWorktree).
  */
 export async function removeScheduleWorktree(scheduleId: string, runId: string): Promise<void> {
-  await removeKeptWorktree({ store: scheduleStore(), project: appProject, worktrees: appWorktrees(), sessionLiveIn }, scheduleId, runId)
+  await removeKeptWorktree({ store: scheduleStore(), project: appProject, worktrees: appWorktrees(), sessionLiveIn, messageWaits }, scheduleId, runId)
 }
 
 /** The PRs of a Project's inbox by their branch: each change of the inbox puts the PR of a run's branch on its line. */

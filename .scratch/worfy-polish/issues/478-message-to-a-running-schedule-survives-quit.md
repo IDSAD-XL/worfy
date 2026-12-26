@@ -65,3 +65,5 @@ Source: «Итог» ticket-а 476, 2026-12-26 (прочитано в коде, 
 - Русский перевод `docs/features/ru/` не менялся.
 
 Не проверено: окно приложения, e2e, настоящие Claude Code и Codex, сам Update (для записи он тот же выход), Windows (её проверит CI). Весь набор и gate fast по брифу не запускались.
+
+**После review:** Remove worktree в History отказывает, пока у Node ждёт сообщение («open it with Continue on its Node first»); сама worfy такой worktree не убирает (единственная уборка, `cleanUp` в `run.ts`, его уже обходила); для Node, где Session уже получила метку `continuity.ts`, добавлен test.

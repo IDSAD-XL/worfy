@@ -368,7 +368,8 @@ branch only while it still points at the run's base; a branch with commits stays
 does a branch git lists for a worktree at another path, one moved with `git worktree move`.
 `<Project>` below is the one the run went in.
 Remove is refused, and the refusal stays in the dialog, for a run under way, a worktree a live Session still works in
-(Needs you handed it to a person), a folder outside `<Project>/.claude/worktrees/schedule-…` or a branch outside
+(Needs you handed it to a person), a run whose Session a message you wrote before a restart still waits for (open it with
+**Continue** on its Node first, see [A restart of worfy](#a-restart-of-worfy)), a folder outside `<Project>/.claude/worktrees/schedule-…` or a branch outside
 `schedule/`, and a worktree whose HEAD no branch holds (a detached HEAD with commits, or a rebase stopped midway): put
 those commits on a branch first. The dialog of a run [over several repositories](#a-project-over-several-repositories)
 names everything that goes. Only a window of this Machine has the button: the channel is `local`.

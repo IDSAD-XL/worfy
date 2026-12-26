@@ -1814,6 +1814,8 @@ export interface KeptRunDeps {
   worktrees: KeptWorktrees
   /** Whether a live Session works in the folder: a Needs you run a person goes on with. */
   sessionLiveIn(path: string): boolean
+  /** Whether a message a person wrote to the run before a restart waits at its Node (RunQueues.waits): Continue needs the folder. */
+  messageWaits(projectId: string, nodeId: string): boolean
 }
 
 /** Whether `path` is a folder a run makes: `<root>/.claude/worktrees/schedule-…`, directly in it. */
@@ -1827,8 +1829,8 @@ function isRunWorktree(root: string, path: string): boolean {
  * Remove worktree of a history line, after the person confirmed it (the spec's history line «worktree kept»; the
  * Amendment of ADR-0005): the worktree goes with its uncommitted changes, the branch only while it has no commit past
  * its base. Refused for a run under way, a line with no worktree kept, a folder outside `<root>/.claude/worktrees/
- * schedule-…` or a branch outside `schedule/`, and a worktree a live Session still works in; a HEAD no branch holds is
- * refused by KeptWorktrees.removeKept. Answers the line as written: without the
+ * schedule-…` or a branch outside `schedule/`, a worktree a live Session still works in, and one whose Session a
+ * message of the person waits for since a restart; a HEAD no branch holds is refused by KeptWorktrees.removeKept. Answers the line as written: without the
  * worktree, and without the branch when it went too. Of a run over several repositories each worktree left goes, and
  * then the run's folder; those that refuse stay on the line, and the call rejects with all their reasons.
  */
@@ -1860,6 +1862,8 @@ async function removeKeptOnce(deps: KeptRunDeps, scheduleId: string, runId: stri
   if (line.branch !== null && !line.branch.startsWith('schedule/')) throw new Error(`${line.branch} is not a branch of a scheduled run: it stays`)
   const { repositories } = line
   if (foldersOf(line).some((folder) => deps.sessionLiveIn(folder))) throw new Error('A Session still works in this worktree: close it first')
+  // The Session is resumed in this folder; without it nobody could read the message any more.
+  if (line.nodeId !== null && deps.messageWaits(projectOfRun(schedule, line), line.nodeId)) throw new Error('A message you wrote still waits for the Session of this run: open it with Continue on its Node first')
   if (repositories !== undefined) {
     const { places, refused } = await removeKeptRepositories(deps.worktrees, project.root, line.worktree, { ...line, repositories })
     const kept: ScheduledRun = { ...line, ...places }

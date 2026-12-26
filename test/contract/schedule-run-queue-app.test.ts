@@ -2,6 +2,7 @@
 // the start of the Schedules puts it back at the Node of a run that no line goes on with, and the app's Node Sessions let the
 // file go once the Session has it. The app's own registry, Node Sessions, Layout and record of live Sessions over a data
 // folder of the test, with the fake agent. The rules themselves are in schedule-run-handover.test.ts.
+import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -72,6 +73,34 @@ it('waits at the Node after the start of the Schedules, held once its Session is
   } finally {
     stop()
     sharedRegistry().closeAll()
+    await sharedLiveSessions().settled()
+    sharedLiveSessions().stop()
+  }
+})
+
+it('keeps the worktree of its run from Remove worktree while it waits; one of a Node that was removed keeps nothing', async () => {
+  const repo = join(scratch, 'repo')
+  execFileSync('git', ['init', '-q'], { cwd: repo, stdio: 'ignore' })
+  const worktree = join(repo, '.claude', 'worktrees', 'schedule-audit-20261204-0740')
+  mkdirSync(worktree, { recursive: true })
+  const { layoutStore } = await import('../../src/main/layout/store')
+  const { nodes: made } = layoutStore().apply(PROJECT, { op: 'create', node: { kind: 'session', x: 0, y: 0, w: 400, h: 300, data: { origin: 'worfy', vendor: 'claude' } } }).layout
+  const nodeId = made[0]!.id
+  const record = { nodeId, kind: 'session-node', vendor: 'claude', vendorSessionId: SESSION, state: 'busy', queue: { items: [{ text: 'and the docs', files: [], images: [] }], held: false }, runId: null, lastEventAt: 1, continuedAt: [] }
+  writeFileSync(file(), JSON.stringify({ version: 1, sessions: [], runs: [record] }))
+  const { scheduleStore } = await import('../../src/main/schedules/store')
+  const { removeScheduleWorktree } = await import('../../src/main/schedules/app')
+  const { sharedLiveSessions } = await import('../../src/main/agent/app-registry')
+  const { id } = scheduleStore().create({ name: 'audit', projectId: PROJECT, vendor: 'claude', model: 'claude-opus-5-5', modelAlias: null, prompt: 'Audit the demo.', rule: { freq: 'DAILY', interval: 1, byHour: [7], byMinute: 40, start: '2026-11-01T07:40', timeZone: 'Europe/Berlin' }, limits: 'global' }, { kind: 'form' })
+  const run = '47800000-0000-4000-8000-000000000003'
+  scheduleStore().putRun(id, { id: run, plannedAt: 1, kind: 'scheduled', startedAt: 1, endedAt: 2, outcome: { kind: 'interrupted' }, sessionId: SESSION, nodeId, worktree, branch: null, pr: null })
+  try {
+    await expect(removeScheduleWorktree(id, run)).rejects.toThrow('A message you wrote still waits for the Session of this run')
+    expect(scheduleStore().history(id)).toMatchObject([{ worktree }])
+    layoutStore().apply(PROJECT, { op: 'remove', id: nodeId })
+    await removeScheduleWorktree(id, run)
+    expect(scheduleStore().history(id)).toMatchObject([{ worktree: null }])
+  } finally {
     await sharedLiveSessions().settled()
     sharedLiveSessions().stop()
   }

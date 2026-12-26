@@ -62,10 +62,10 @@ function worktrees(branchRemoved: boolean): KeptWorktrees & { removed: unknown[]
 }
 
 describe('removeKeptWorktree', () => {
-  const deps = (lines: ScheduledRun[], branchRemoved = false, project: KeptRunDeps['project'] = () => ({ name: 'shop', root: ROOT }), live: readonly string[] = []) => {
+  const deps = (lines: ScheduledRun[], branchRemoved = false, project: KeptRunDeps['project'] = () => ({ name: 'shop', root: ROOT }), live: readonly string[] = [], written: readonly string[] = []) => {
     const each = store([schedule(1)], { [uuid(1)]: lines })
     const git = worktrees(branchRemoved)
-    return { each, git, deps: { store: each, project, worktrees: git, sessionLiveIn: (path: string) => live.includes(path) } satisfies KeptRunDeps }
+    return { each, git, deps: { store: each, project, worktrees: git, sessionLiveIn: (path: string) => live.includes(path), messageWaits: (projectId: string, nodeId: string) => written.includes(`${projectId} ${nodeId}`) } satisfies KeptRunDeps }
   }
 
   it('refuses a folder outside <Project>/.claude/worktrees/schedule-* and a branch outside schedule/ (round 2)', async () => {
@@ -89,6 +89,18 @@ describe('removeKeptWorktree', () => {
     await expect(removeKeptWorktree(d, uuid(1), kept.id)).rejects.toThrow('A Session still works in this worktree')
     expect(git.removed).toEqual([])
     expect(each.written).toEqual([])
+  })
+
+  it('refuses while a message the person wrote before a restart waits at the Node of the run, in the Project the run went in, and says what to do (worfy-polish ticket 478)', async () => {
+    const roots: Record<string, string> = { [SHOP]: ROOT, [DOCS]: '/projects/docs' }
+    const kept = line(1, { projectId: DOCS, nodeId: 'node-run', worktree: '/projects/docs/.claude/worktrees/schedule-audit-20261204-0740', outcome: { kind: 'interrupted' } })
+    const project: KeptRunDeps['project'] = (id) => ({ name: id, root: roots[id]! })
+    const { each, git, deps: d } = deps([kept], false, project, [], [`${DOCS} node-run`])
+    await expect(removeKeptWorktree(d, uuid(1), kept.id)).rejects.toThrow('A message you wrote still waits for the Session of this run: open it with Continue on its Node first')
+    expect(git.removed).toEqual([])
+    expect(each.written).toEqual([])
+    // One of another Node, or of the same one in another Project, holds nothing back.
+    await removeKeptWorktree(deps([kept], false, project, [], [`${DOCS} node-other`, `${SHOP} node-run`]).deps, uuid(1), kept.id)
   })
 
   it('removes the kept worktree of a finished run; a branch with commits stays on the line', async () => {
