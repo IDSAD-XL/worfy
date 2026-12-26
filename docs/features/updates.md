@@ -113,7 +113,8 @@ becomes ready before the restart and before the end of the 3 hours, the wait beg
 get their continue after its restart too, though their Waves have ended. A restart after the end of the wait is an ordinary one.
 
 After the restart at a Wave boundary the Orchestrator of each Project told gets "worfy updated to <version>; continue
-<epic>.", with the text `wave-brief <epic>` of the Harness printed in the Project, and the `notice` line "worfy: updated
+<epic>.", with the text `wave-brief <epic>` of the Harness printed in the Project (its gh asks as the GitHub account of the Project's
+Profile; when that account cannot be read or gh has no login for it, as gh's own account), and the `notice` line "worfy: updated
 to <version> at 14:05 (Wave boundary), sent "continue <epic>"" in its Session view. It gets this even when it was idle
 before the restart. One that "Restart now" cut off in a turn gets it behind the message about that turn, and not at all when that turn
 does not go on (see [Sessions](sessions.md)). When the install failed, the message says "worfy was not updated to <version>;

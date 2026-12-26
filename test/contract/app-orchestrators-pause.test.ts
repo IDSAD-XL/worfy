@@ -12,6 +12,7 @@ import { createInterface } from 'node:readline'
 import { PassThrough } from 'node:stream'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type * as AppRegistry from '../../src/main/agent/app-registry'
+import type * as ScriptEnvModule from '../../src/main/harness/script-env'
 import type * as WaveBoundaryModule from '../../src/main/update/wave-boundary'
 import { fakeQueryFactory } from '../../src/main/agent/fake-query'
 import { FakeReleases } from '../../src/main/agent/fake-releases'
@@ -26,6 +27,7 @@ import { DEFAULT_ACTION_TEMPLATES } from '../../src/shared/projects/action-templ
 import { removeTestTree } from '../remove'
 import { scriptNode } from '../script-node'
 import { ms } from '../time-scale'
+import { ghWorld } from './gh-world'
 
 vi.mock('electron', () => ({
   app: { isPackaged: false, getAppPath: () => '/nowhere', getVersion: () => '0.0.0', on: () => undefined },
@@ -35,11 +37,16 @@ vi.mock('electron', () => ({
 }))
 
 /** The registry the app's Sessions run in, and its watcher of live Sessions, made by each test. */
-const stand = vi.hoisted(() => ({ registry: null as unknown, live: null as unknown, liveSessionsOf: null as unknown, brief: null as (() => Promise<string | null>) | null }))
+const stand = vi.hoisted(() => ({ registry: null as unknown, live: null as unknown, liveSessionsOf: null as unknown, brief: null as ((...asked: Parameters<typeof WaveBoundaryModule.waveBriefOf>) => Promise<string | null>) | null, scriptEnv: {} as Record<string, string> }))
 /** The wave-brief of the Harness, which takes up to a minute: the test's own, when it gives one. */
 vi.mock('../../src/main/update/wave-boundary', async (original) => {
   const real = await original<typeof WaveBoundaryModule>()
-  return { ...real, waveBriefOf: (...asked: Parameters<typeof real.waveBriefOf>) => stand.brief?.() ?? real.waveBriefOf(...asked) }
+  return { ...real, waveBriefOf: (...asked: Parameters<typeof real.waveBriefOf>) => stand.brief?.(...asked) ?? real.waveBriefOf(...asked) }
+})
+/** The environment of the Harness scripts, with what a test adds to it. */
+vi.mock('../../src/main/harness/script-env', async (original) => {
+  const real = await original<typeof ScriptEnvModule>()
+  return { ...real, harnessScriptEnv: async (...asked: Parameters<typeof real.harnessScriptEnv>) => ({ ...(await real.harnessScriptEnv(...asked)), ...stand.scriptEnv }) }
 })
 vi.mock('../../src/main/agent/app-registry', async (original) => {
   const real = await original<typeof AppRegistry>()
@@ -158,6 +165,7 @@ beforeEach(() => {
   registry = new SessionRegistry({ sessionsOf: () => claude, partsOf: () => STATIC_CLAUDE_PARTS })
   stand.registry = registry
   stand.brief = null
+  stand.scriptEnv = {}
 })
 
 afterEach(async () => {
@@ -1704,6 +1712,44 @@ describe('the continuation after a restart in a paused Project (worfy-polish tic
     expect(waves()).toEqual([expect.not.objectContaining({ outrun: true })])
   })
 
+  // What bin/profile says of `github.account`, the logins gh has, and whether the wave-brief runs with the token.
+  const ACCOUNTS = [
+    ['a Profile that names an account: with its token', "console.log('dev-demo')", 'dev-demo', true],
+    ['a Profile that could not be read: as gh\'s own account, and the Epic goes', "console.error('registry is broken: gh' + 'p_' + 'a'.repeat(36)); process.exit(1)", 'dev-demo', false],
+    ['an account gh has no login for: as gh\'s own, and the Epic goes', "console.log('dev-demo')", 'dev-other', false],
+  ] as const
+  for (const [title, profile, login, withToken] of ACCOUNTS) {
+    it(`the wave-brief after an Update asks gh as the Project's account (worfy-polish ticket 484): ${title}`, async () => {
+      const token = ['tok', 'of', login].join('-')
+      const gh = ghWorld(join(scratch, 'gh'), { accounts: [{ login, token }] })
+      for (const [name, value] of Object.entries(gh.env)) vi.stubEnv(name, value)
+      vi.stubEnv('WORFY_GH', gh.command)
+      const bin = join(home, 'bin')
+      mkdirSync(bin)
+      writeFileSync(join(bin, 'epic-status'), '')
+      writeFileSync(join(bin, 'profile'), `if (!process.argv.includes('github.account')) process.exit(4)\n${profile}\n`)
+      const config = join(scratch, 'config.json')
+      writeFileSync(config, '{}')
+      stand.scriptEnv = { CLAUDE_GATE_CONFIG: config }
+      const asked: { root: string; epic: string; token: string | undefined }[] = []
+      stand.brief = (_bin, root, epic, env) => {
+        asked.push({ root, epic, token: env.GH_TOKEN })
+        return Promise.resolve('the brief')
+      }
+      waveRestarted(true)
+      const lines = epicLines()
+      const h = await startAfterRestart(false, { state: 'idle', beforeRun: withRunKnown })
+      await vi.waitFor(() => expect(h.prompts).toEqual([EPIC]), UNTIL)
+      expect(h.prompts[0]).toContain('the brief')
+      expect(asked).toMatchObject([{ root: join(scratch, 'repo'), epic: 'demo-epic' }])
+      expect(asked[0]!.token === token).toBe(withToken)
+      const said = JSON.stringify([h.prompts, lines, vi.mocked(console.warn).mock.calls])
+      expect(said).not.toContain(token)
+      expect(said).not.toContain('a'.repeat(36))
+      expect(said.includes("the wave-brief of demo-epic asks gh as gh's own account")).toBe(!withToken)
+    })
+  }
+
   it('the pause is pressed while worfy gets the wave-brief: the Orchestrator is not opened before the lift (worfy-polish ticket 474)', async () => {
     waveRestarted(true)
     stand.brief = async () => {
@@ -1824,7 +1870,7 @@ describe('the continuation after a restart in a paused Project (worfy-polish tic
       const lines = epicLines()
       let brief = (): void => undefined
       stand.brief = () => new Promise((done) => (brief = () => done('a brief')))
-      const asked = vi.spyOn(stand as { brief: () => Promise<string | null> }, 'brief')
+      const asked = vi.spyOn(stand as { brief: NonNullable<typeof stand.brief> }, 'brief')
       letGo()
       await vi.waitFor(() => expect(asked).toHaveBeenCalled(), UNTIL)
       const end = longTurn()

@@ -44,6 +44,7 @@ import type { PipelineSnapshot, PipelineTicket } from '../../shared/ipc/pipeline
 import type { Ticket } from '../../shared/workflow/types'
 import { readyWave } from '../../shared/workflow/waves'
 import { parseTranscriptLines } from '../../shared/transcript/parse'
+import { redactSecrets } from '../../shared/terminal-ai/redact'
 import type { VendorId } from '../../shared/vendors/vendor'
 import { toEveryWindow } from '../broadcast'
 import { ClaudeHomeRegistry, processState } from '../claude-home/registry'
@@ -58,12 +59,13 @@ import { appSettingsStore, autoContinueOn } from '../settings/store'
 import { claudeHome } from '../storage/paths'
 import { claudeHomes, homesKnown } from '../storage/vendor-homes'
 import { harnessHomes, locateHarness, scriptEnv } from '../harness/locate'
-import { harnessScriptEnv } from '../harness/script-env'
+import { accountAuth, ghRunner, type GhEnv } from '../github/prs'
+import { harnessScriptEnv, type HarnessScriptEnv } from '../harness/script-env'
 import { keepsLimitsWaits, takeLimitsWaits, type KeptLimitsWait } from '../update/limits-waits'
 import { restartFile, restartRecordSchema, sameCommit } from '../update/restart'
 import { updateDir, updateStateFile } from '../update/state'
 import { boundaryMessageOver, forgetWaveContinued, heldWaves, holdWave, noteWaveContinued, releaseWave, settleWave, waveBriefOf, waveContinuedOf, waveRestart } from '../update/wave-boundary'
-import { harnessScriptCommand } from '../workflow/profile'
+import { accountForGh, harnessScriptCommand, readGithubAccount } from '../workflow/profile'
 import type { StageHub } from '../workflow/stages'
 import type { WorkflowHub } from '../workflow/watch'
 import { wallTimer } from '../autopilot/limits-wait'
@@ -73,6 +75,7 @@ import { sharedRegistry, tellLiveSessions } from './app-registry'
 import { everyClientSink, linkedAnswer, maskedQuote, sendToClients, textForLinked, viewForLinked, type TextOwner } from './client-events'
 import { allPreviousGone, claudeTranscript, CONTINUE_WITHIN_MS, Continuity, parentState, processListing, type ContinuityOutcome, type RestartCheckDeps, type RunClaim, type RunProgram } from './continuity'
 import { appProjectLimits, appSessionAccount } from './project-limits'
+import { agentEnv } from './env'
 import { refreshAppUsage } from './limits-usage'
 import { appNextConversation } from './next-conversation'
 import { Orchestrators } from './orchestrator'
@@ -692,8 +695,10 @@ export async function continueAfterRestart(): Promise<void> {
       over: () => boundaryMessageOver(updateDir(), updateStateFile()),
       brief: async (projectId, epic) => {
         const harness = locateHarness(harnessHomes(claudeHome()))
-        const env = scriptEnv(harness, await harnessScriptEnv())
-        return waveBriefOf(harness.binDir, projects.get(projectId).path, epic, env, (script, args) => harnessScriptCommand(script, args, env))
+        const { path: root } = projects.get(projectId)
+        const scripts = await harnessScriptEnv()
+        const env = { ...scriptEnv(harness, scripts), ...(await briefAccount(root, epic, scripts)) }
+        return waveBriefOf(harness.binDir, root, epic, env, (script, args) => harnessScriptCommand(script, args, env))
       },
     },
   })
@@ -764,6 +769,22 @@ export async function continueAfterRestart(): Promise<void> {
     await ran
   } finally {
     settle()
+  }
+}
+
+/**
+ * What gh within the wave-brief of the Project at `root` runs as: GH_TOKEN of the account its Profile names, as every gh
+ * call of the Project (accountForGh; worfy-polish ticket 484). A Profile that could not be read, or a login gh lacks, does
+ * not keep the Epic from going on: gh then runs as its own account, and the log says why. `env`: for bin/profile.
+ */
+async function briefAccount(root: string, epic: string, env: HarnessScriptEnv): Promise<GhEnv> {
+  const stub = process.env.WORFY_GH
+  const run = ghRunner({ env: stub ? () => Promise.resolve(process.env) : async () => (await agentEnv()).env })
+  try {
+    return await accountAuth({ account: async (folder) => accountForGh(await readGithubAccount({ root: folder, claudeHome: claudeHome(), env, log: () => undefined })), run })(root)
+  } catch (error) {
+    console.warn(`[continuity] the wave-brief of ${epic} asks gh as gh's own account: ${redactSecrets(error instanceof Error ? error.message : String(error))}`)
+    return {}
   }
 }
 
