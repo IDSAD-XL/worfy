@@ -1,7 +1,8 @@
 # 482 — Masking: что ещё видит Linked machine, и три частые записи пароля
 
 Type: task
-Status: claimed 2026-12-26T07:53Z
+Status: done 2026-12-26T09:10Z
+PR: #3498
 Branch: worfy-polish/482
 Blocked by: None — can start immediately
 Source: остатки review ticket-ов 418, 427, 439, 459 и 475; стояли и до них. Не всё проверено: каждый пункт начинается с красного test-а на `c0b23c1c7`
@@ -28,10 +29,13 @@ Source: остатки review ticket-ов 418, 427, 439, 459 и 475; стоял�
 - [x] Test на каждый подтверждённый пункт, красный без исправления; пункты 1, 3 и 5 на обоих Vendor-ах.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/masking-pairs.test.ts test/unit/masking-frozen.test.ts test/unit/masking-history.test.ts test/contract/masking-store.test.ts test/contract/masking-send.test.ts` exit 0 · mac - · 2afc8114dde55e93e9e66babf450ea20603e2de7
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/masking-pairs.test.ts test/unit/masking-frozen.test.ts test/unit/masking-history.test.ts test/contract/masking-store.test.ts test/contract/masking-send.test.ts` after review, exit 0 · mac - · fc9a31ac83d0104afe540b5132fed75c225b9e4c
+  - evidence: review pass · PR #3497 · - - · e6775b562e1597c72e10661110126c1ba624ceba
 - [x] Прежние test-ы Masking зелёные; время на 1 MB текста и кода не больше чем на 10 % выше `c0b23c1c7`, рост линейный; числа названы в «Итоге»; `docs/features/masking.md` говорит то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking- test/contract/masking- test/contract/linked- test/contract/layout-linked-names.test.ts` and the callers, 51 files, exit 0 · mac - · 2afc8114dde55e93e9e66babf450ea20603e2de7
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking- test/contract/masking- test/contract/session- test/contract/linked-` and the callers after review, 64 files, exit 0 · mac - · fc9a31ac83d0104afe540b5132fed75c225b9e4c
+  - evidence: review pass · PR #3497 · - - · e6775b562e1597c72e10661110126c1ba624ceba
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3497 · - - · e6775b562e1597c72e10661110126c1ba624ceba
 
 ## Где в коде
 

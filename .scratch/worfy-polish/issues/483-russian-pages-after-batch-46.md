@@ -1,7 +1,8 @@
 # 483 — Русские страницы docs/features догоняют английские после batch-ей 44–46
 
 Type: task
-Status: claimed 2026-12-26T07:56Z
+Status: done 2026-12-26T09:10Z
+PR: #3498
 Blocked by: None — can start immediately
 Source: `node scripts/feature-docs-lag.mjs`, 2026-12-26 на `c0b23c1c7`: отстали семь страниц
 
@@ -13,6 +14,7 @@ Source: `node scripts/feature-docs-lag.mjs`, 2026-12-26 на `c0b23c1c7`: отс
 ## Готово, когда
 
 - [ ] `node scripts/feature-docs-lag.mjs` называет только `masking.md`, `node scripts/check-feature-docs.mjs` exit 0.
+  - evidence: review pass · PR #3495 · - - · e6775b562e1597c72e10661110126c1ba624ceba
 - [ ] CI PR-а зелёный.
 
 ## Где в коде

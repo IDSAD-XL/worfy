@@ -1,7 +1,8 @@
 # 481 — Сложенная очередь Orchestrator-а помнит, почему ждёт, и два остатка «continue <epic>»
 
 Type: task
-Status: claimed 2026-12-26T07:54Z
+Status: done 2026-12-26T09:10Z
+PR: #3498
 Branch: worfy-polish/481
 Blocked by: None — can start immediately
 Source: остатки review ticket-ов 474, 478 и 480, перечитаны в коде 2026-12-26 на `c0b23c1c7`
@@ -20,8 +21,10 @@ Source: остатки review ticket-ов 474, 478 и 480, перечитаны 
 - [ ] Test на каждый пункт, красный без исправления (пункт 3 — красный на названном mutant-е).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on the 6 changed test files exit 0; 15 of the new tests were red on the base (points 1, 2, 4), point 3 red on the named mutant; 15 mutants red · mac - · f3601d9d52ccca799d48c8e407d73f195efd62a7
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` on the 7 test files of the joined queue exit 0; the test of the review finding was red first · mac - · 4a1484a37f59cfc77cf41793da8275817c161548
+  - evidence: review pass · PR #3496 · - - · e6775b562e1597c72e10661110126c1ba624ceba
 - [ ] Прежние test-ы очередей, перезапуска и Orchestrator-а зелёные; `docs/features/updates.md` и `docs/features/sessions.md` говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` on 165 test files of the touched modules and their callers exit 0, `node scripts/check-feature-docs.mjs` exit 0 · mac - · f3601d9d52ccca799d48c8e407d73f195efd62a7
+  - evidence: review pass · PR #3496 · - - · e6775b562e1597c72e10661110126c1ba624ceba
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
