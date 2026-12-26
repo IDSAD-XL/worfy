@@ -8,8 +8,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFi
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { PrInbox, type PrInboxProject } from '../../src/main/github/inbox'
+import { INBOX_REREAD_MS, PrInbox, type PrInboxProject } from '../../src/main/github/inbox'
 import { BUILT_IN_SEARCHES, PR_SEARCHES_MAX, PrSearch, prSearchesPath, saveSearch } from '../../src/main/github/pr-search'
+import { GhExitError, type GhRunner } from '../../src/main/github/prs'
 import { prSearchHandlers } from '../../src/main/ipc/pr-search'
 import { createLinkIpc, LinkPeer, readOnlyRefusal } from '../../src/main/link/ipc-adapter'
 import { prInboxStatePath, prInboxSetting } from '../../src/main/projects/pr-inbox-state'
@@ -189,6 +190,22 @@ describe('prSearch.run: the name of one PR (worfy-polish 372)', () => {
     expectNoWrite(bench.gh)
   })
 
+  it('typed in another letter case: the row has the name GitHub gives, as the same PR of a search has (worfy-polish 489)', async () => {
+    const [github, typed] = ['Demo-Org/Web', 'demo-org/WEB']
+    const bench = setUp([stubPull(github, 5)])
+    expect((await run(bench, `${typed}#5`)).rows.map((row) => row.repo)).toEqual([github])
+    expect((await bench.search.pull(bench.project, { repo: typed, number: 5, refresh: true })).row?.repo).toBe(github)
+    bench.answers([{ q: PROJECT_Q, nodes: [node(github, 5)] }])
+    expect((await run(bench, 'retry')).rows.map((row) => row.repo)).toEqual([github])
+    // One PR in memory, whatever the spelling: the search read nothing of it again.
+    expect(bench.detailsCalls()).toHaveLength(2)
+  })
+
+  it('typed by a name the repository had before GitHub renamed it: the row keeps the name typed, where a draft begun under it lies (worfy-polish 489)', async () => {
+    const bench = setUp([stubPull('demo-org/web-new', 5, { formerly: 'demo-org/web-old' })])
+    expect((await run(bench, 'demo-org/web-old#5')).rows.map((row) => [row.repo, row.number])).toEqual([['demo-org/web-old', 5]])
+  })
+
   it('the name inside other words is an ordinary search', async () => {
     const bench = setUp([stubPull(WEB, 5)])
     bench.answers([])
@@ -261,6 +278,47 @@ describe('prSearch.run: the rows', () => {
     bench.answers([{ q: PROJECT_Q, nodes: [node(WEB, 5, '2026-11-20T08:30:00Z')] }])
     await run(bench, 'retry')
     expect(bench.detailsCalls()).toHaveLength(2)
+  })
+
+  describe('a PR in memory whose updatedAt stays, by the rule of the PR inbox (worfy-polish 489)', () => {
+    /** `stubPull` of WEB with the state of CI, of mergeability and of the PR itself. */
+    const inState = (number: number, { ci = 'SUCCESS', merge = 'CLEAN', state = 'OPEN' }: { ci?: string; merge?: string | null; state?: string } = {}) => {
+      const pull = stubPull(WEB, number)
+      return { ...pull, pull: { ...pull.pull, state, mergeStateStatus: merge as string, commits: { nodes: [{ commit: { author: { user: { login: 'dev-ana' } }, statusCheckRollup: { state: ci } } }] } } }
+    }
+    const world = (bench: Bench, pulls: ReturnType<typeof stubPull>[]) => writeFileSync(join(bench.gh.dir, 'graphql.json'), JSON.stringify({ viewer: ME, pulls }))
+    const asked = (bench: Bench): (string | undefined)[][] => bench.detailsCalls().map((args) => ['k0', 'k1', 'k2', 'k3', 'k4'].map((name) => varOf(args, name)).filter((each) => each !== undefined))
+
+    it('whose CI ran or whose mergeability GitHub had not computed is read again; a settled or a merged one is not', async () => {
+      // GitHub computes no mergeability of a merged PR: UNKNOWN is its last word.
+      const others = [inState(7), inState(8, { merge: 'UNKNOWN', state: 'MERGED' })]
+      const bench = setUp([inState(5, { ci: 'PENDING' }), inState(6, { merge: 'UNKNOWN' }), ...others, inState(9, { merge: null })])
+      bench.answers([{ q: PROJECT_Q, nodes: [5, 6, 7, 8, 9].map((number) => node(WEB, number)) }])
+      expect((await run(bench, 'retry')).rows.map((row) => [row.ci, row.mergeStateStatus])).toEqual([['running', 'CLEAN'], ['passing', 'UNKNOWN'], ['passing', 'CLEAN'], ['passing', 'UNKNOWN'], ['passing', null]])
+      world(bench, [inState(5, { ci: 'FAILURE' }), inState(6, { merge: 'DIRTY' }), ...others, inState(9, { merge: 'BEHIND' })])
+      bench.clock.now += 61_000
+      expect((await run(bench, 'retry')).rows.map((row) => [row.ci, row.mergeStateStatus])).toEqual([['failing', 'CLEAN'], ['passing', 'DIRTY'], ['passing', 'CLEAN'], ['passing', 'UNKNOWN'], ['passing', 'BEHIND']])
+      expect(asked(bench)).toEqual([['5', '6', '7', '8', '9'], ['5', '6', '9']])
+      // All settled now: no further call.
+      bench.clock.now += 61_000
+      await run(bench, 'retry')
+      expect(asked(bench)).toHaveLength(2)
+    })
+
+    it('that is settled is read again once its read is as old as the PR inbox allows, not before', async () => {
+      const bench = setUp([inState(5)])
+      bench.answers([{ q: PROJECT_Q, nodes: [node(WEB, 5)] }])
+      await run(bench, 'retry')
+      world(bench, [inState(5, { merge: 'DIRTY' })])
+      bench.clock.now += INBOX_REREAD_MS - 1
+      expect((await run(bench, 'retry')).rows[0]?.mergeStateStatus).toBe('CLEAN')
+      expect(asked(bench)).toHaveLength(1)
+      // Other words, so the answer of a moment ago is not the memory of the search.
+      bench.clock.now += 1
+      bench.answers([{ q: PROJECT_Q.replace('retry', 'other'), nodes: [node(WEB, 5)] }])
+      expect((await run(bench, 'other')).rows[0]?.mergeStateStatus).toBe('DIRTY')
+      expect(asked(bench)).toHaveLength(2)
+    })
   })
 
   it('the same search within 60 s answers from memory without a call; after 60 s it asks GitHub again', async () => {
@@ -432,6 +490,36 @@ describe('prSearch.run: the rate limit, shared with the PR inbox', () => {
     expect(result.pausedUntil).toBe(new Date(START + 120_000).toISOString())
     expect(result.rows).toEqual([])
     expect(bench.inbox.accountPause(ME)?.until).toBe(START + 120_000)
+  })
+
+  /** The search of `bench` over a gh that refuses each details query with the secondary rate limit while `refused.now`. */
+  function refusingRows(bench: Bench) {
+    const refused = { now: true }
+    const gh: GhRunner = (args, ...rest) =>
+      refused.now && args.some((arg) => arg.startsWith('k0='))
+        ? Promise.reject(new GhExitError('gh: You have exceeded a secondary rate limit (HTTP 403)', 'HTTP/2.0 403 Forbidden\r\nRetry-After: 60\r\n\r\n{"message":"You have exceeded a secondary rate limit"}'))
+        : bench.gh.run(args, ...rest)
+    const search = new PrSearch({ run: gh, account: async () => ME, repos: async () => [API, WEB], inboxRow: () => null, rates: bench.inbox, now: () => bench.clock.now })
+    return { refused, ask: () => search.run(bench.project, { text: 'retry', scope: 'project' }) }
+  }
+
+  it('a refusal of the rows, not of the search: it says until when too, so the view searches again then, and that search has the rows (worfy-polish 489)', async () => {
+    const bench = setUp([stubPull(WEB, 5)])
+    bench.answers([{ q: PROJECT_Q, nodes: [node(WEB, 5)] }])
+    const { refused, ask } = refusingRows(bench)
+    const paused = await ask()
+    expect(paused).toMatchObject({ rows: [], pausedUntil: new Date(START + 60_000).toISOString() })
+    expect(paused.notices.map((each) => each.kind)).toEqual(['rate-limit'])
+    refused.now = false
+    bench.clock.now = Date.parse(paused.pausedUntil!)
+    expect(await ask()).toMatchObject({ rows: [{ number: 5 }], pausedUntil: null, notices: [] })
+  })
+
+  it('a limit found low by an answer that has every row: nothing is to be searched again (worfy-polish 489)', async () => {
+    const bench = setUp([stubPull(WEB, 5)])
+    bench.answers([{ q: PROJECT_Q, nodes: [node(WEB, 5)] }], { limit: 5000, remaining: 120, resetAt: '2026-11-20T09:40:00Z' })
+    expect(await run(bench, 'retry')).toMatchObject({ rows: [{ number: 5 }], pausedUntil: null, notices: [] })
+    expect(bench.inbox.accountPause(ME)).not.toBeNull()
   })
 })
 

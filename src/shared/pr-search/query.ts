@@ -134,7 +134,7 @@ export interface PrSearchChipDefinition {
   label: string
   /** The menu of the chip: the qualifiers it writes. Author takes any login and Label any label besides. */
   options: readonly { label: string; qualifier: string }[]
-  /** Whether a word of the field is one of this chip's qualifiers. */
+  /** Whether a word of the field is one of this chip's qualifiers. A chip about the user owns `@me` alone: another login typed there is not its. */
   owns: (token: string) => boolean
 }
 
@@ -169,7 +169,7 @@ export const PR_SEARCH_CHIPS: readonly PrSearchChipDefinition[] = [
     owns: withKey('review-requested', 'user-review-requested'),
   },
   { id: 'author', label: 'Author', options: [{ label: 'Me', qualifier: 'author:@me' }], owns: withKey('author') },
-  { id: 'involves', label: 'Involves me', options: [{ label: 'Involves me', qualifier: 'involves:@me' }], owns: withKey('involves') },
+  { id: 'involves', label: 'Involves me', options: [{ label: 'Involves me', qualifier: 'involves:@me' }], owns: exactly('involves:@me') },
   { id: 'label', label: 'Label', options: [], owns: withKey('label') },
   {
     id: 'draft',
@@ -191,8 +191,8 @@ export const PR_SEARCH_CHIPS: readonly PrSearchChipDefinition[] = [
     ],
     owns: withKey('review'),
   },
-  { id: 'reviewedBy', label: 'Reviewed by me', options: [{ label: 'Reviewed by me', qualifier: 'reviewed-by:@me' }], owns: withKey('reviewed-by') },
-  { id: 'reviewInvolves', label: 'Asked or reviewed', options: [{ label: 'Asked or reviewed', qualifier: 'review-involves:@me' }], owns: withKey('review-involves') },
+  { id: 'reviewedBy', label: 'Reviewed by me', options: [{ label: 'Reviewed by me', qualifier: 'reviewed-by:@me' }], owns: exactly('reviewed-by:@me') },
+  { id: 'reviewInvolves', label: 'Asked or reviewed', options: [{ label: 'Asked or reviewed', qualifier: 'review-involves:@me' }], owns: exactly('review-involves:@me') },
 ]
 
 const chipOf = (id: PrSearchChip): PrSearchChipDefinition => PR_SEARCH_CHIPS.find((chip) => chip.id === id)!

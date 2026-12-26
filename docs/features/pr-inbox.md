@@ -154,7 +154,8 @@ under them. It finds any pull request the Project's GitHub account can see, not 
 
 - **The field** (`role="searchbox"`, "Search pull requests") takes words and GitHub's search qualifiers. **/** puts the
   focus in it from anywhere in the view but a text field; **Escape** takes the focus off it. **Enter** searches (not the one that confirms an IME composition); typing
-  alone never does. `owner/name#41` alone in the field is that one PR, in any repository the account sees. A blank field
+  alone never does. `owner/name#41` alone in the field is that one PR, in any repository the account sees, the name in
+  any letter case: its row has the name as GitHub spells it. A blank field
   and Enter give the inbox back. Under the field the view says, before Enter, what
   GitHub would refuse: a search over 256 characters, or more than 5 `AND`, `OR` and `NOT`.
 - **The scope menu**: **This Project** (the default) — the Project's repositories on GitHub; **Organizations of this
@@ -165,13 +166,16 @@ under them. It finds any pull request the Project's GitHub account can see, not 
   or reviewed. A chip writes its qualifier into the field (State → `is:open`, Review requested → `review-requested:@me`
   or `user-review-requested:@me`, Asked or reviewed → `review-involves:@me`, …) and searches. The field is the one source
   of truth: a chip shows the qualifier the field holds, whoever typed it, with its value (`Author: dev-ana`). Involves
-  me, Reviewed by me and Asked or reviewed switch on a press; the others open a menu of their qualifiers and **Remove
+  me, Reviewed by me and Asked or reviewed switch on a press, and are marked for `@me` alone: `reviewed-by:dev-ana` typed
+  into the field stays there and marks no chip; the others open a menu of their qualifiers and **Remove
   the filter**. Author offers Me and the authors of the rows shown, and **Type a login…**; Label offers **Type a
   label…**: both put `author:` or `label:` at the end of the field for the name to be typed.
 - **The results** stand in the left pane in place of the groups: "Search · N results" (GitHub's count) and the name of
   the saved search it is, "Searched 3 min ago · Refresh", then the rows of the inbox's list, each with its approvals
   chip. The same search again within a minute answers from memory, unless its answer failed or lacked a part of the
-  results: then it asks GitHub again. The first result is selected by itself; **↑** and **↓** move as in the inbox; **Load more** asks GitHub for the
+  results: then it asks GitHub again. A search after that minute, Refresh too, shows CI, conflicts and mergeability as they are now for a PR whose
+  CI ran or whose mergeability GitHub had not computed yet, and for any other once worfy's read of it is 30 minutes old,
+  as in the inbox. The first result is selected by itself; **↑** and **↓** move as in the inbox; **Load more** asks GitHub for the
   next page. The results are a snapshot: no timer searches again, only Refresh. **× Clear** empties the field and gives
   the groups back. A search that finds nothing says "No pull requests match" and offers **Search All of GitHub**.
 - **The selected result** opens in the same pane as a PR of the inbox. A PR of the inbox keeps its group's strip, and
@@ -189,8 +193,11 @@ under them. It finds any pull request the Project's GitHub account can see, not 
 - **Notices** of section 10 of the spec stand above the results: a repository the account cannot see, a token not
   authorized for an organization's single sign-on (with **Authorize**, GitHub's link), results some organizations hide
   behind single sign-on, part of the results when GitHub timed out, the first 1,000 only, the search paused until a
-  time by GitHub's rate limit (the search then runs again by itself at that time, unless another search or Clear
-  comes first; a Load more it refuses keeps the pages shown), a refused sign-in (with **Open Health check**, or the line that names the Linked machine, as in the status line). GitHub's own words of a search it cannot
+  time by GitHub's rate limit (the search then runs again by itself at that time, also when GitHub refused only the
+  details of its rows, unless another search or Clear
+  comes first; the rows shown, the selected result and an open Review mode stay while it runs and when GitHub refuses
+  it again; a Load more it refuses keeps the pages shown, and **Load more** is inactive until the page that waits has been
+  asked for again), a refused sign-in (with **Open Health check**, or the line that names the Linked machine, as in the status line). GitHub's own words of a search it cannot
   parse (422) stand under the field instead, and the field is framed red until the text changes.
 
 On a read-only screen of a Linked machine the search works through the Project machine, as reads do; **☆ Save** is
@@ -226,7 +233,9 @@ GraphQL query, `viewerViewedState`, read only — and marks them Viewed in the d
 files. The draft waits until the files of the PR are read without an error: after a failed read (GitHub busy, a rate
 limit) **Refresh** reads them and starts it. When the start itself is refused (the Profile did not answer in time), the
 reason stands above the diff, and **Refresh** asks again, with the Agent review when that was chosen; the reason goes
-once the draft is there. After that the marks live only in
+once the draft is there. A PR has one draft whatever the letter case of its repository's name: one begun under a name
+typed in another case is the draft of that PR. A repository renamed on GitHub is another name: a PR opened by the old
+name keeps it and the draft begun under it, and the same PR found by a search has the new name and a draft of its own. After that the marks live only in
 worfy and are never written to GitHub. A mark belongs to the blob of the file's new side: a push that changes the file
 shows it not Viewed again.
 

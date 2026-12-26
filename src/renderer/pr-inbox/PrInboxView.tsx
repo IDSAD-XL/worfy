@@ -1062,6 +1062,8 @@ function ProjectPrInbox({ project }: { project: Pick<ProjectView, 'id' | 'name' 
   const field = useRef<HTMLInputElement>(null)
   /** The result the user chose, of the search it was chosen in: a new search selects its first result by itself. */
   const [found, setFound] = useState<{ search: string; key: string } | null>(null)
+  /** The result the pane shows, while these results stand: rows that the repeat after a rate-limit pause puts above it do not move the pane. */
+  const [held, setHeld] = useState<string | null>(null)
   /**
    * The results the inbox lacks, read by `prSearch.pull` when selected, by `rowKey` and the `updatedAt` the results
    * gave: a later search that finds the PR changed reads it again.
@@ -1076,11 +1078,17 @@ function ProjectPrInbox({ project }: { project: Pick<ProjectView, 'id' | 'name' 
   // "N new since you looked" belongs to the inbox: a PR it lacks is never marked seen (spec, implementation decisions 2).
   const resultRows = useMemo(() => (search.shown === null ? null : (search.result?.rows ?? []).map(unseenless)), [search.shown, search.result])
   const chosen = found !== null && found.search === searchId ? resultRows?.find((each) => rowKey(each) === found.key) : undefined
-  const currentResult = chosen ?? resultRows?.[0]
+  const currentResult = chosen ?? resultRows?.find((each) => rowKey(each) === held) ?? resultRows?.[0]
+  // No rows while a search the user started runs, so `held` ends with the results it is of.
+  const heldNow = currentResult === undefined ? null : rowKey(currentResult)
+  if (heldNow !== held) setHeld(heldNow)
   const pullKey = currentResult !== undefined && !currentResult.inInbox ? `${rowKey(currentResult)} ${currentResult.updatedAt}` : null
   const pulled = pullKey === null ? undefined : pulls[pullKey]
-  // A read older than the result (a refused read, or main's memory behind GitHub) gives way to the result's row.
-  const pulledRow = pulled?.row != null && currentResult !== undefined && !(Date.parse(pulled.row.updatedAt) < Date.parse(currentResult.updatedAt)) ? pulled.row : null
+  // A read older than the result (a refused read, or main's memory behind GitHub) gives way to the result's row, and so
+  // does a read from before the search answered: CI and mergeability change while `updatedAt` stays.
+  const beforeSearch = pulled?.readAt != null && search.result !== null && Date.parse(pulled.readAt) < Date.parse(search.result.searchedAt)
+  const pulledRow =
+    pulled?.row != null && currentResult !== undefined && !beforeSearch && !(Date.parse(pulled.row.updatedAt) < Date.parse(currentResult.updatedAt)) ? pulled.row : null
   const groupOf = (row: PrSearchRow): PrInboxGroup | null => (row.inInbox && snapshot !== undefined ? (findRow(snapshot, row)?.group ?? null) : null)
   const viewer = snapshot?.viewer ?? search.result?.viewer ?? null
   const sameText = (each: { query: string; scope: string }, text: string, scope: string): boolean => text !== '' && each.query.trim() === text && each.scope === scope

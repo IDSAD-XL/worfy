@@ -165,8 +165,20 @@ if (profile.status === 3) die(2, `${dir} is not a registered project: there is n
 if (profile.status !== 0) die(2, `profile not read (exit ${profile.status}): ${String(profile.stderr || profile.error || "").split("\n")[0]}`)
 const profileDir = profile.stdout.trim()
 if (!profileDir) die(2, "profile printed no folder")
-const file = path.join(profileDir, "state", "pr-review", `${pull[1]}-${pull[2]}-${pr}.json`)
+const sameCase = (one, other) => String(one).toLowerCase() === String(other).toLowerCase()
+const file = draftFile(path.join(profileDir, "state", "pr-review"), `${pull[1]}-${pull[2]}-${pr}.json`)
 const lock = `${file}.lock`
+
+/** The draft file `name`, or the one worfy keeps under that name in another letter case: GitHub's names have no case. */
+function draftFile(folder, name) {
+    let names = []
+    try {
+        names = fs.readdirSync(folder)
+    } catch {
+        // No folder: there is no draft, as `read` says.
+    }
+    return path.join(folder, names.includes(name) ? name : (names.find((each) => sameCase(each, name)) ?? name))
+}
 
 // --- the change -----------------------------------------------------------------------------------
 /** The text of `start`..`line` of `file` at `sha` in the project folder; null when git cannot show the file. */
@@ -192,7 +204,7 @@ function parse(text) {
     const shape =
         isObject(draft) && draft.schema === 1 && isObject(draft.payload) && Array.isArray(draft.payload.comments) && typeof draft.payload.body === "string" && Array.isArray(draft.anchors) && draft.anchors.length === draft.payload.comments.length && typeof draft.state === "string"
     if (!shape) die(2, `the review draft ${file} has another shape: nothing written`)
-    if (draft.repo !== repo || draft.pr !== pr) die(2, `the review draft ${file} is of ${draft.repo}#${draft.pr}, not of ${slug}: nothing written`)
+    if (!sameCase(draft.repo, repo) || draft.pr !== pr) die(2, `the review draft ${file} is of ${draft.repo}#${draft.pr}, not of ${slug}: nothing written`)
     return draft
 }
 
