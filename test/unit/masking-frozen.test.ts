@@ -98,7 +98,7 @@ describe('made-up texts', () => {
   const STARTS = ['', '', '', '', '!!', '&', '*', '$', '${', '(', '%', '@']
   const ENDS = ['', '', '', '', ')', ';', ',', '}', '!', ']', '{']
   const TAGS = ['', '', '', '', '', '!!str ', '&a ', '!!Summer2024 ', '&db !!int ', '!!binary ', '* ']
-  const SEPARATORS = [': ', ': ', ':', ' : ', '=', '=', ' = ', '= ', ' := ', ': string = ', '?: str = ']
+  const SEPARATORS = [': ', ': ', ':', ' : ', '=', '=', ' = ', '= ', ' := ', ': string = ', '?: str = ', ': |\n    ', ': >-\n      ', ': | # x\n  ', ': |2\n+    ']
   const QUOTES = ['', '', '', '"', "'", '`', '\\"']
   const LINE_STARTS = ['', '', '  ', '    ', '   ', '- ', '+ ', '-', '> ', '  - ', '3\t', '   12\u2192  ', '- "', 'export ', '     3\u2192export ', 'const x = {', '// ', 'class A: ', 'docker run -e ']
   const LINE_ENDS = ['', '', ',', ';', '}', '"', '{', ' # x', ' ']
@@ -107,7 +107,7 @@ describe('made-up texts', () => {
     const quote = pick(quotes)
     return quote + text + quote
   }
-  const pair = (): string => quoted(pick(NAMES), ['', '', '"', "'", '\\"']) + pick(SEPARATORS) + pick(TAGS) + quoted(value(), QUOTES)
+  const pair = (): string => quoted(pick(NAMES), ['', '', '"', "'", '\\"', '**', '`']) + pick(SEPARATORS) + pick(TAGS) + quoted(value(), QUOTES)
   const line = (): string => pick(LINE_STARTS) + some(3, pair, [', ', ' ', '; ', ' # ', '  ', ',']) + pick(LINE_ENDS)
   const FORMS = [...HIDDEN_PAIRS, ...HIDDEN_LINES, ...VISIBLE_PAIRS].map(([, form]) => form)
   /** What the other detectors of main read: a password of a command, an address or a call. */

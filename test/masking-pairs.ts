@@ -37,6 +37,12 @@ export const HIDDEN_PAIRS: readonly (readonly [string, string])[] = [
   ['a list of docker-compose in quotes', 'environment:\n  - "POSTGRES_PASSWORD=~"\n  - "POSTGRES_USER=app"'],
   ['the settings of a container', '"Env":["PATH=/usr/bin","POSTGRES_PASSWORD=~"]'],
   ['an option of docker', 'docker run -e DB_PASSWORD=~ postgres:16'],
+  // worfy-polish ticket 482.
+  ['a block of YAML', 'db:\n  password: |\n    ~\n  port: 5432'],
+  ['a folded block of YAML', 'users:\n  - password: >-\n      ~\n    name: app'],
+  ['a bold name in Markdown', '- **user**: app\n- **password**: ~\n- **port**: 5432'],
+  ['a name as inline code in Markdown', 'The database:\n\n`user`: app\n`password`: ~'],
+  ['YAML in a string of JSON', '{"body":"db:\\n  password: \\"~\\"\\n  port: 5432"}'],
 ]
 
 /** A line of settings of its own, where a value without quotes is read to its end: MARKED_PASSWORDS are hidden there too. */
@@ -54,7 +60,25 @@ export const HIDDEN_LINES: readonly (readonly [string, string])[] = [
   ['a file read with tabs after the numbers', '9\tdb:\n10\t  password: ~\n11\t  port: 5432'],
   ['a list of docker-compose in quotes', 'environment:\n  - "POSTGRES_PASSWORD=~"\n  - "POSTGRES_USER=app"'],
   ['an .env file with numbers of lines', '     1\u2192DB_USER=app\n     2\u2192DB_PASSWORD=~'],
+  // worfy-polish ticket 482.
+  ['a block of YAML', 'password: |\n  ~'],
+  ['a block of YAML with a comment and a tag', 'db:\n  password: !!str |- # the old one\n    ~\n  port: 5432'],
+  ['a folded block of YAML with its indent', 'db:\n  "password": >2\n    ~\n'],
+  ['a block of YAML with the line ends of Windows', 'db:\r\n  password: |+\r\n    ~\r\n  port: 5432\r\n'],
+  ['a block of YAML in a diff', ' db:\n-  password: |\n-    ~\n+  password: |\n+    ~\n   port: 5432'],
+  ['a block of YAML as the agent reads it', '     1\u2192db:\n     2\u2192  password: |\n     3\u2192    ~\n     4\u2192  port: 5432'],
+  ['a bold name in Markdown', '1. **user**: app\n2. **password**: ~  \n3. **port**: 5432'],
+  ['a name as inline code in Markdown', '> `password`: ~\r\n> `user`: app'],
+  ['YAML in a string of JSON', '{"body":"password: \\"~\\""}'],
+  ['YAML in a string of JSON twice', '{"a":"{\\"b\\":\\"password: \\\\\\"~\\\\\\"\\"}"}'],
 ]
+
+/** What a description of a parameter says its value is; main leaves each after `password: ` too (worfy-polish ticket 482). */
+const TYPES_AND_CALLS = [
+  'varchar(255)', 'VARCHAR(255)', 'nvarchar(64)', 'char(60)', 'numeric(10,2)', 'decimal(10,2)', 'z.string().min(8)', 'minLength(8)', 'string(8..64)', 'field(max_length=64)',
+  'randomBytes(32)', 'Buffer.alloc(32)', 'bcrypt(12)', 'bytes(32)', 'string[32]', 'bytes[32]', 'u8[32]', 'list[Token2]', 'tokens[0]', 'args[1]', 'process.argv[2]', '{8,64}', '{min:8}', '[8,64]',
+]
+const TYPE_NAMES = ['uint256', 'int64', 'int32[]', 'i128', 'float32', 'bytes32', 'sha256', 'SHA-256', 'HMAC-SHA256', 'AES-256-GCM', 'base64url', 'HS256', 'aes256', 'base64', 'utf8', 'UTF-16', 'OAuth2', 'oauth2.0', 'uuid4', 'ed25519', 'x509', 'argon2id', 'pbkdf2']
 
 /** Ordinary text and code: Masking leaves every one as it is. */
 export const VISIBLE_PAIRS: readonly (readonly [string, string])[] = [
@@ -119,6 +143,28 @@ export const VISIBLE_PAIRS: readonly (readonly [string, string])[] = [
   ['a variable of PHP', '$token: step1.next'],
   ['text in quotes that ends with a name', '{ "the password": "form2.value", "note": "the password: \\"form2.value\\" is read" }'],
   ['an empty value', 'password: null\ntoken: ""\nsecret: none'],
+  // worfy-polish ticket 482.
+  ['a block of YAML with a text', 'password: |\n  At least 8 characters\ntoken: >\n  Required\nsecret: |-\n  The key of step2, see the docs'],
+  ['a block of YAML with a reference', 'password: |\n  ${DB2_PASSWORD}\ntoken: |\n  ${{secrets.NPM_TOKEN2}}\nsecret: >-\n  {{.Values.db1.password}}'],
+  ['a block of YAML with settings', 'with:\n  secrets: |\n    NODE_ENV=production1\n    npm_config=./npmrc1'],
+  ['a block of YAML with a list', 'token: |\n  - step1'],
+  ['a block of YAML with nothing in it', 'db:\n  password: |\n  port1: x2\n  token: >\nuser1.name'],
+  ['a block of YAML with the name of a file', 'private_key: |\n  deploy2.pem\nPASSWORD_FILE: |\n  db1.txt'],
+  ['a type over several lines', 'interface Login {\n  token: |\n    auth1.Token2\n    | string\n}'],
+  ['the arguments of a call in Markdown', '- `password`: string\n- `token`: string | undefined\n- **secret**: the key of step2\n- `max_token`: 4096\n- **token**: 45.2k'],
+  ['numbers and times in Markdown', '- **token**: ~1.2M\n- **token**: 2026-12-25\n- **token**: 10:30\n- `token`: 98.5%\n- `token`: v2.1.0\n- **pass**: run2'],
+  ['a string of code with Markdown', "const rows = ['- `token`: 45.2k', `- **token**: 4096`, '- **token**: 45.2k'],"],
+  ...TYPES_AND_CALLS.flatMap((value): [string, string][] => [
+    [`${value} in a block of YAML`, `password: |\n  ${value}\n`],
+    [`${value} in Markdown`, `- **password**: ${value}\n- \`token\`: ${value}.\n(\`secret\`: ${value})\n**\`password\`: ${value}**`],
+    [`${value} in a string of code with Markdown`, `const text = '- **password**: ${value}',`],
+  ]),
+  ['names of types, hashes and encodings in Markdown', TYPE_NAMES.map((name) => `- **token**: ${name}\n- \`password\`: ${name}.\n(\`secret\`: ${name})`).join('\n')],
+  ['paths and links in Markdown', '- `token`: ./src/auth2.ts\n- **secret**: https://example.com/v2\n- **token**: [docs2](https://example.com/v2)\n- `privateKey`: id_ed25519.pem\n- `password`: form2.password'],
+  ['a word in bold with text after it', '**token**: OAuth2 of the user\n`token`: x1 or x2'],
+  ['a reference in Markdown', '- **password**: ${DB2_PASSWORD}\n- `token`: <your-token1>\n- `secret`: `step1`'],
+  ['a type in a string of a source map', '"function read(token: \\"extends\\" | \\"implements\\"): void"\n"Unexpected token: \\"await\\""'],
+  ['a sentence in quotes in a string', '{"note":"password: \\"Password\\"","of":"token: \\"${TOKEN2}\\"","to":"password: \\"config.password\\"","in":"token: \\"two words\\""}'],
 ]
 
 /** The finds of `finds` in `text` that `others` do not cover, whole or in part. */

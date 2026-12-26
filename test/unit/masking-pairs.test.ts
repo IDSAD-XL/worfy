@@ -187,6 +187,97 @@ describe('what was hidden before ticket 475', () => {
   })
 })
 
+/** Values that need no mark to be read, in the three forms main did not know (worfy-polish ticket 482). */
+describe('a block of YAML, a name of Markdown and YAML in a string of JSON', () => {
+  const VALUES = ['Summer2024', 'hunter22', '48213355', 'q7Wx-Lm4z', '!!Summer2024', '@Kq9xWm4z', 'Kq9xWm4z/x+2', 'Tr0u:Kq9x', 'Kq9x=Wm4z', 'QWxhZGRpbg1=', '$ecr3t!x9']
+  it.each(['password: |\n  ~', 'db:\n  password: >-\n    ~\n  port: 1', '**password**: ~', '- `password`: ~\n- `port`: 1', '{"body":"password: \\"~\\""}'])('hide each password in %j', (form) => {
+    for (const value of VALUES) expect(readable(withPassword(form, value), value), value).toEqual([])
+  })
+
+  it.each([
+    ['password: |\n  Tr0u.Kq9\nport: 1', 'password: |\n  \u2039PASSWORD_1\u203a\nport: 1'],
+    // A line more of the block is not read, nor is one with a space in it.
+    ['password: >\n  Tr0u.Kq9\n  and more2', 'password: >\n  \u2039PASSWORD_1\u203a\n  and more2'],
+    ['password: |\n  Tr0u.Kq9 and more', 'password: |\n  Tr0u.Kq9 and more'],
+    ['password: |\n  -Tr0u.Kq9', 'password: |\n  \u2039PASSWORD_1\u203a'],
+    // Under a name in a list the value stands deeper than the name does.
+    ['- password: |\n    Tr0u.Kq9', '- password: |\n    \u2039PASSWORD_1\u203a'],
+    ['- password: |\n  Tr0u.Kq9', '- password: |\n  Tr0u.Kq9'],
+    ['password: |\n\n  Tr0u.Kq9', 'password: |\n\n  Tr0u.Kq9'],
+    ['user: app, password: |\n  Tr0u.Kq9', 'user: app, password: |\n  Tr0u.Kq9'],
+    ['password: |2 x\n  Tr0u.Kq9', 'password: |2 x\n  Tr0u.Kq9'],
+    // Another setting: what of it is a secret its own name says.
+    ['secrets: |\n  API_TOKEN=Tr0u.Kq9', 'secrets: |\n  API_TOKEN=\u2039TOKEN_1\u203a'],
+    ['**password**: Tr0u.Kq9.', '**password**: \u2039PASSWORD_1\u203a.'],
+    ['(`password`: Tr0u.Kq9)', '(`password`: \u2039PASSWORD_1\u203a)'],
+    // The bracket at the end is a password's own, or closes the text around it; a type is told by it.
+    ['**password**: Tr0u.Kq9)', '**password**: \u2039PASSWORD_1\u203a)'],
+    ['**password**: q7W)bZ4s', '**password**: \u2039PASSWORD_1\u203a'],
+    ['**password**: Kq9x(1)Wm,', '**password**: \u2039PASSWORD_1\u203a,'],
+    ['**`password`: Summer2024**', '**`password`: \u2039PASSWORD_1\u203a'],
+    ['password: |\n  Tr0u.Kq9)', 'password: |\n  \u2039PASSWORD_1\u203a)'],
+    ['password: |\n  q7W)bZ4s', 'password: |\n  \u2039PASSWORD_1\u203a'],
+    ['password: |\n  Kq9x(1)Wm', 'password: |\n  \u2039PASSWORD_1\u203a'],
+    ["x = ['- **password**: Tr0u.Kq9'],", "x = ['- **password**: \u2039PASSWORD_1\u203a'],"],
+    ['password: |\n  Kq9x(1)Wm,', 'password: |\n  \u2039PASSWORD_1\u203a,'],
+    ['password: |\n  varchar(255).', 'password: |\n  varchar(255).'],
+    ['((**token**: uint256))', '((**token**: uint256))'],
+    // The names of types are of Markdown alone, and whole.
+    ['password: |\n  sha256', 'password: |\n  \u2039PASSWORD_1\u203a'],
+    ['**password**: sha256x9', '**password**: \u2039PASSWORD_1\u203a'],
+    ['password**: Tr0u.Kq9', 'password**: Tr0u.Kq9'],
+    ['**password**: Tr0u.Kq9 for the staging', '**password**: Tr0u.Kq9 for the staging'],
+    ['**`password`: Tr0u.Kq9** and **`token`: 4096**', '**`password`: Tr0u.Kq9** and **`token`: 4096**'],
+    ['password: |\n  x1', 'password: |\n  x1'],
+    ['pass: |\n  12345', 'pass: |\n  12345'],
+    ['db_password1: |\n  db-password1', 'db_password1: |\n  db-password1'],
+    ['password: |\n  \u2039PASSWORD_1\u203a-x1', 'password: |\n  \u2039PASSWORD_1\u203a-x1'],
+    ['password: |\n  CorrectHorse', 'password: |\n  CorrectHorse'],
+    ['**password**: **Tr0u.Kq9**', '**password**: **Tr0u.Kq9**'],
+    ['**password**: correct-horse', '**password**: correct-horse'],
+    ['"password: \\"Tr0u.Kq9\\", port: 1"', '"password: \\"\u2039PASSWORD_1\u203a\\", port: 1"'],
+    ['"password: \\\\"Tr0u.Kq9\\\\""', '"password: \\\\"Tr0u.Kq9\\\\""'],
+    ['"password: \\"correct-horse\\""', '"password: \\"\u2039PASSWORD_1\u203a\\""'],
+    // An address keeps its host.
+    ['api_token: |\n  redis://app1:Tr0uKq9x@cache.example.com', 'api_token: |\n  redis://app1:\u2039PASSWORD_1\u203a@cache.example.com'],
+  ])('only the value of %j', (text, masked) => {
+    expect(mask(text)).toBe(masked)
+  })
+
+  it.each(['Summer2024', 'correct-horse1', 'Tr0u.Kq9'])('hide %s with what closes the text around it after it', (value) => {
+    for (const form of ['password: |\n  ', '**password**: ', '`password`: ', "const rows = ['- **password**: "]) {
+      for (const end of ['', '.', ').', '**.', '}.', "'],", '"],', '"]']) expect(mask(form + value + end), form + end).not.toContain(value)
+    }
+    expect(mask('password: |\n  CorrectHorse.')).toBe('password: |\n  CorrectHorse.')
+  })
+
+  it('a string of code with Markdown gives the table the password without its quote: a later text hides it too', () => {
+    const table = new PlaceholderTable()
+    expect(maskText("const rows = ['- **password**: Tr0u.Kq9'],", { level: 'secrets' }, table).text).toBe("const rows = ['- **password**: \u2039PASSWORD_1\u203a'],")
+    expect(table.snapshot().values).toEqual({ '\u2039PASSWORD_1\u203a': 'Tr0u.Kq9' })
+  })
+
+  it.each([
+    ['blocks of YAML', 'password: |\n  Tr0u.Kq9\n'],
+    ['names with a comment full of names', `password: | # ${'password: | # '.repeat(64)}\n`],
+    ['names of Markdown', '`token`: a1.b2 '],
+    ['strings of JSON', 'token: \\"a1.b2\\" '],
+    ['a block with one long value', 'token:a1b.'],
+    ['a block with one long value of brackets', 'token:a1)]'],
+  ])('take a time that grows with the text: %s', (_name, piece) => {
+    const text = (size: number): string => (piece.startsWith('token:') && !piece.includes(' ') ? 'password: |\n  ' : '') + piece.repeat(Math.ceil(size / piece.length))
+    const [whole, part] = [text(320_000), text(20_000)]
+    const time = (run: () => void): number => Math.min(...[1, 2, 3].map(() => {
+      const from = performance.now()
+      run()
+      return performance.now() - from
+    }))
+    mask(part)
+    // Sixteen times the text: sixteen times the time, or 256 were it quadratic.
+    expect(time(() => mask(whole))).toBeLessThan(5 * time(() => { for (let i = 0; i < 16; i++) mask(part) }) + 5)
+  })
+})
+
 it('leaves the last field of a long type of code as it is', () => {
   const text = `interface Options {\n${'  /** One more. */\n'.repeat(150)}  token: make(x1)\n  port: number\n}`
   expect(mask(text)).toBe(text)

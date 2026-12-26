@@ -1635,6 +1635,8 @@ export class Session {
     if (this.processes > 0) {
       const from = this.current
       this.current = randomUUID()
+      // Before anyone hears of the new id: a read for a Linked machine would begin another table under it (worfy-polish ticket 482).
+      this.masker?.rekey(this.current)
       this.onRenamed(from, this.current)
       // No Vendor session to resume: no conversation has begun.
       this.emit({ type: 'renamed', from, newConversation: false })
