@@ -10,7 +10,7 @@
 //
 // A sign-in runs in main until it is over, failed, cancelled or timed out (the Vendor's account part ends
 // it); the window only waits for the answer. One sign-in per Vendor at a time: a second call while one
-// runs gets the answer of the first. Every sign-in still running when the app quits is cancelled.
+// runs opens its page again, which the person may have closed, and gets the answer of the first. Every sign-in still running when the app quits is cancelled.
 import { rm, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -37,7 +37,7 @@ import { agentEnv } from '../agent/env'
 import { bindProjectsToFirstAccount, projectsUsingAccount, type AccountProjects } from '../projects/accounts'
 import { projectStore } from '../projects/store'
 import { claudeConfigDir } from '../storage/paths'
-import type { AccountConnection, AccountPart } from '../vendors/account'
+import type { AccountConnection, AccountPart, LoginAttempt } from '../vendors/account'
 import { CODEX_MCP_OAUTH_FILE_STORE, copyAccountSettings, createAccountFolder, newAccountFolder, useCodexMcpFileStore } from '../vendors/account-folders'
 import { vendorAccountStore, type VendorAccountStore } from '../vendors/accounts-store'
 import { codexHomeOf } from '../vendors/codex/account'
@@ -125,12 +125,13 @@ export function vendorsHandlers(options: VendorsHandlersOptions = {}): HandlerMo
     return found
   }
   const running = new Map<VendorId, Promise<LoginAnswer>>()
-  const cancels = new Map<VendorId, () => void>()
+  /** The sign-ins that have started, among those of `running`. */
+  const attempts = new Map<VendorId, LoginAttempt>()
   // Cancelled while the sign-in was still starting: it is cancelled as soon as it has started.
   const cancelledEarly = new Set<VendorId>()
   const cancel = (vendor: VendorId): void => {
-    const now = cancels.get(vendor)
-    if (now !== undefined) now()
+    const now = attempts.get(vendor)
+    if (now !== undefined) now.cancel()
     else if (running.has(vendor)) cancelledEarly.add(vendor)
   }
   options.onQuit?.(() => {
@@ -139,7 +140,7 @@ export function vendorsHandlers(options: VendorsHandlersOptions = {}): HandlerMo
 
   const login = async (vendor: VendorId): Promise<LoginAnswer> => {
     const attempt = await account(vendor).startLogin()
-    cancels.set(vendor, attempt.cancel)
+    attempts.set(vendor, attempt)
     if (cancelledEarly.has(vendor)) attempt.cancel()
     const connections = await attempt.completed
     return { connections, command: attempt.start.kind === 'terminal' ? attempt.start.command : null }
@@ -159,10 +160,15 @@ export function vendorsHandlers(options: VendorsHandlersOptions = {}): HandlerMo
     defineHandler(vendorsAccount, async ({ vendor }) => ({ connections: await account(vendor).check() })),
     defineHandler(vendorsStartLogin, ({ vendor }) => {
       const pending = running.get(vendor)
-      if (pending !== undefined) return pending
+      if (pending !== undefined) {
+        // As Integrations do (src/main/integrations/auth/oauth.ts, signIn): a browser that does not open now does not end
+        // the sign-in in the page opened before.
+        void attempts.get(vendor)?.openAgain?.().catch(() => undefined)
+        return pending
+      }
       const started = login(vendor).finally(() => {
         running.delete(vendor)
-        cancels.delete(vendor)
+        attempts.delete(vendor)
         cancelledEarly.delete(vendor)
       })
       running.set(vendor, started)

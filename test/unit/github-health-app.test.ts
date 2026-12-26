@@ -6,7 +6,7 @@ import { healthReports } from '../../src/main/first-run/health-reports'
 import { appGithubHealth } from '../../src/main/github/github-health'
 import type { Check } from '../../src/shared/ipc/first-run'
 
-const app = vi.hoisted(() => ({ id: '', path: '', layout: { failed: false, repos: [] as { path: string }[] }, asked: [] as string[] }))
+const app = vi.hoisted(() => ({ id: '', path: '', layout: { failed: false, reason: null as string | null, repos: [] as { path: string }[] }, asked: [] as string[] }))
 vi.mock('../../src/main/projects/store', () => ({
   projectStore: () => ({ list: () => [{ id: app.id, name: 'Shop', path: app.path }], get: () => ({ id: app.id, name: 'Shop', path: app.path }) }),
 }))
@@ -26,8 +26,8 @@ beforeEach(() => {
 const status = (): string | undefined => healthReports().current()?.checks.find((check) => check.project?.id === app.id)?.status
 
 /** `refused` is refused, then `api` answers with this layout of the Project. */
-async function afterAnswer(layout: { failed: boolean; repos: string[] }, refused: string): Promise<string | undefined> {
-  app.layout = { failed: layout.failed, repos: layout.repos.map((name) => ({ path: `${app.path}/${name}` })) }
+async function afterAnswer(layout: { failed: boolean; reason?: string; repos: string[] }, refused: string): Promise<string | undefined> {
+  app.layout = { failed: layout.failed, reason: layout.reason ?? null, repos: layout.repos.map((name) => ({ path: `${app.path}/${name}` })) }
   const reports = healthReports()
   const row: Check = { id: 'github-access', group: 'Projects', title: 'GitHub access', project: { id: app.id, name: 'Shop' }, status: 'ok', severity: 'critical', detail: '', hint: '', command: null, actions: [], opensFirstRun: false }
   reports.setChecks({ checks: [row], checkedAt: '2026-12-26T08:00:00Z' }, reports.begin())
@@ -47,6 +47,8 @@ it.each([
   ['ok when the Project is one repository now', { failed: false, repos: [] }, 'web', 'ok'],
   ['fail when that one repository, its own folder, is refused', { failed: false, repos: [] }, '', 'fail'],
   ['fail when the layout could not be read', { failed: true, repos: [] }, 'web', 'fail'],
+  // The Full-mode fallback of the Harness names no repositories: that is no word that there is one (worfy-polish 498).
+  ['fail when the Harness gave a reason in place of the repositories', { failed: false, reason: 'the Project has no Profile', repos: [] }, 'web', 'fail'],
 ])('the row is %s', async (_name, layout, refused, expected) => {
   expect(await afterAnswer(layout, refused)).toBe(expected)
 })

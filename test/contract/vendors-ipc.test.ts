@@ -115,6 +115,30 @@ describe('vendors.startLogin and vendors.cancelLogin', () => {
     expect(startLogin).toHaveBeenCalledTimes(1)
   })
 
+  it('a second call opens the page of the sign-in that runs once more, whether the browser opens or not (worfy-polish ticket 501)', async () => {
+    const login = pendingLogin()
+    // A refusal nobody hears would end up as an unhandled rejection of main; vi.fn hears it, so the test asks for the catch.
+    const heard = vi.fn()
+    const openAgain = vi.fn(() => {
+      const refused = Promise.reject<void>(new Error('no browser'))
+      vi.spyOn(refused, 'catch').mockImplementation(heard)
+      return refused
+    })
+    const startLogin = vi.fn(() => Promise.resolve({ ...login.attempt, openAgain }))
+    const module = vendorsHandlers({ account: parts({ startLogin }) })
+    const first = call(module, 'vendors.startLogin', { vendor: 'codex' })
+    // Still starting: its page is about to open by itself.
+    const early = call(module, 'vendors.startLogin', { vendor: 'codex' })
+    expect(openAgain).not.toHaveBeenCalled()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    const second = call(module, 'vendors.startLogin', { vendor: 'codex' })
+    expect(openAgain).toHaveBeenCalledTimes(1)
+    expect(heard).toHaveBeenCalledTimes(1)
+    login.finish([PLUS])
+    expect(await Promise.all([first, early, second])).toEqual([1, 2, 3].map(() => ({ connections: [PLUS], command: null })))
+    expect(startLogin).toHaveBeenCalledTimes(1)
+  })
+
   it('answers the command of a sign-in in the Vendor\'s own terminal, and no connections', async () => {
     const module = vendorsHandlers({ account: parts({}) })
     expect(await call(module, 'vendors.startLogin', { vendor: 'claude' })).toEqual({ connections: null, command: 'claude' })

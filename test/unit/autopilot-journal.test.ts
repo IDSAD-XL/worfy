@@ -186,10 +186,12 @@ describe('parseJournal', () => {
     expect(parseJournal(line(started) + line({ ...base, at: at(0), kind: 'orchestrator-busy', turn: true }))).toEqual({ events: [started], skipped: 1 })
   })
 
-  it('reads a far wait for the Limits and a Stop in the turn of the gate queue before any Wave (worfy-polish ticket 315); an odd `far` is dropped, an edit without its lists skipped', () => {
+  it('reads a far wait for the Limits and a Stop in the turn of the gate queue before any Wave (worfy-polish ticket 315), and the Tickets a Stop leaves to the next run (worfy-polish 499); an odd `far` is dropped, an edit without its lists skipped', () => {
     const far: JournalEvent = { ...base, at: at(1), kind: 'waiting-until', until: at(31), far: true }
     const stopping: JournalEvent = { ...base, at: at(2), kind: 'run-stopping', reason: 'user-stop', wave: 0, tickets: [], inWork: [] }
     expect(parseJournal(line(started) + line(far) + line(stopping))).toEqual({ events: [started, far, stopping], skipped: 0 })
+    const leaving: JournalEvent = { ...stopping, wave: 1, left: ['01'] }
+    expect(parseJournal(line(leaving))).toEqual({ events: [leaving], skipped: 0 })
     expect(parseJournal(line({ ...far, far: 'no' })).events).toEqual([{ ...base, at: at(1), kind: 'waiting-until', until: at(31) }])
     expect(parseJournal(line({ ...base, at: at(2), kind: 'queue-edited', add: ['worfy-link'] }))).toEqual({ events: [], skipped: 1 })
   })

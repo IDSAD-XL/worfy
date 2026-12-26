@@ -2,9 +2,11 @@
 // one in the ssh config (`Host github.com-work`, `HostName github.com`), so the origin is `git@github.com-work:owner/repo`:
 // a repository on GitHub whose address names no GitHub host. `ssh -G` prints the host such a name stands for and connects
 // to nothing. Asked by the account step of Add project (./accounts.ts), the PR inbox and every other reader of a Project's
-// repositories (./inbox.ts, remoteHosts), and by the look for a server that git could not reach (src/main/schedules/reach.ts).
+// repositories (./inbox.ts, remoteHosts), by the links to a repository's page (remotePageUrl: Run history and the workflow
+// reader, worfy-polish 498), and by the look for a server that git could not reach (src/main/schedules/reach.ts). The reader
+// is loaded by e2e specs outside vite: nothing here may bring in a module that needs vite (test/contract/reader-imports.test.ts).
 import { execFile } from 'node:child_process'
-import { parseRemote, type RemoteRepo } from './remote'
+import { parseRemote, repoPageUrl, type RemoteRepo } from './remote'
 
 /** How long ssh may take to read its config. */
 const SSH_TIMEOUT_MS = 10_000
@@ -63,4 +65,29 @@ export async function remoteOnGithub(url: string, isGithub: (host: string) => bo
   if (isGithub(named)) return { ...remote, host: named }
   const host = serverOf(await sshHost(name))
   return isGithub(host) ? { ...remote, host } : remote
+}
+
+/** A server's own name: a domain whose last part has no dash, or an IP address. `github.com-work` and `work` are none. */
+const SERVER_NAME = /^(?:(?:[a-z0-9_-]+\.)+(?:[a-z]+|\d+|xn--[a-z0-9-]+)|\[[0-9a-f:.]+\])$/iu
+
+/**
+ * The page of the repository of a remote URL (repoPageUrl) on the server its ssh name stands for (worfy-polish 498). A
+ * server's own name keeps its host whatever ssh says, but for github.com: `HostName` there is where its ssh runs
+ * (`ssh.ghe.example.com`, a tunnel on localhost), not where its pages are. Any other name takes the host ssh gives; one ssh
+ * gives none for stays when it is one word, a machine of an inner network, and is null when no server can have it, as
+ * `github.com-work`: a link to it would be dead. ssh runs for no https address and not for github.com.
+ */
+export async function remotePageUrl(url: string, sshHost: SshHost = appSshHost): Promise<string | null> {
+  const own = repoPageUrl(url)
+  const name = own === null ? null : sshNameOf(url)
+  if (own === null || name === null) return own
+  const page = new URL(own)
+  const named = page.hostname
+  if (serverOf(named) !== 'github.com') {
+    const host = serverOf(await sshHost(name))
+    if (host === 'github.com' || !SERVER_NAME.test(named)) page.hostname = host
+    if (page.hostname === named && named.includes('.') && !SERVER_NAME.test(named)) return null
+  }
+  page.hostname = serverOf(page.hostname)
+  return page.href
 }

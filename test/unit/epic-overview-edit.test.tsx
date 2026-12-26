@@ -657,7 +657,7 @@ describe('an edit whose file main no longer has', () => {
     const back = await button('Undo the discard of 02-old-name.md')
     expect(callsOf('epic.discard').map((call) => call.input)).toEqual([{ projectId: PROJECT, epic: EPIC, path: OLD_PATH, version: VERSION }])
     expect(onEdited).toHaveBeenCalledTimes(1)
-    expect(document.activeElement).toBe(back)
+    await waitFor(() => expect(document.activeElement).toBe(back))
     again([])
     expect(within(panel()).queryByTestId('epic-gone-edit')).toBeNull()
     const kept = files.get(OLD_PATH)!

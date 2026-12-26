@@ -231,7 +231,11 @@ An `origin` by a name of your ssh config, as `git@github.com-work:owner/repo.git
 github.com when that name stands for it: worfy asks `ssh -G <name>`, which prints the settings and connects to nothing, and
 keeps the answer for a minute. `ssh.github.com`, GitHub's ssh server on port 443, is github.com too. The PR inbox, the
 `GitHub access` row and the other views that list a Project's repositories on GitHub go by the same rule. An `https` address
-is taken as it stands, and so is an ssh name when ssh is missing or gives no answer within 10 seconds.
+is taken as it stands, and so is an ssh name when ssh is missing or gives no answer within 10 seconds. The links to PRs and
+commits (Run history, a Ticket's Evidence) lead to the page on the real host too, a GitHub Enterprise one included. A server's
+own name, as `ghe.example.com`, `gitlab.com` or an IP address, stays in the link also when the ssh config sends its ssh to another
+host, unless that host is github.com. A name ssh gives no other host for stays as well; only one that no server can have,
+as `github.com-work`, gives no link.
 
 The write access of each account is asked with that account's own token. For a repository on a GitHub Enterprise Server
 host the token goes to gh as `GH_ENTERPRISE_TOKEN`: gh reads `GH_TOKEN` only for github.com, and without it would ask
@@ -325,6 +329,16 @@ Project joins the list there without changing that Machine's active Project, and
 The link waits 30 seconds for an answer. A longer draft or write goes on there, and the dialog waits for its end; Stop
 ends the draft. When the connection is lost the dialog says so: "Try again" takes the same draft, Connect asks how the
 write ended, and a new one starts only when worfy was started again there. A worfy there too old to be asked is named.
+The form stays open to edits meanwhile, but no check of it runs until the end of that write is known: a Project it has made
+would stand in its own way, with its name and gate keys taken. The message about the lost connection stays, and Connect can be
+pressed after any edit and after "Check again" of the accounts. What Connect then learns:
+
+- The write is done: the Project opens with the form as Connect sent it. When the person has changed the form since, the notice
+  says that the later changes are not in it and are made in "Edit profile…". An account the dialog chose by itself as it read
+  the accounts again is no such change.
+- The write was refused: its problems are put on the form only when the form is still the same. Otherwise the dialog says that
+  the earlier one was refused, and checks the form as it is now.
+- Nothing was written: Connect writes the form as it is now.
 
 A window of the Linked machine itself loads again after a cut of the link longer than 10 seconds, and the dialog comes back
 in it at its step. The same happens after any other load of a window, such as View ▸ Reload on this Machine or "Reload
@@ -362,6 +376,8 @@ before the dialog, choosing the Machine, the accounts and the folder, start from
   Project, its Sessions list holds no Session the person never started, and the facts of the draft stay nowhere on disk.
 - **What Connect writes**, all through `harness/bin/project-connect`: `profile.json` and `rules.md`, the Gate registry
   entries, the default Workflow folder with `git init`, and one commit in the Harness home. A failure half-way rolls it back.
+  Two writes at once, of a connection or a removal, take turns under the lock `.project-connect.lock` in the Harness home; the
+  one that waited 10 seconds changes nothing and says to try again.
   In Silent mode the repositories get one thing, the line `.claude/worktrees/` in `.git/info/exclude`. Nothing goes into a
   working tree or `.gitignore`.
 - **One Ticket, one repository** ([ADR-0045](../adr/0045-one-ticket-one-repository.md)), so each repository answers for its
@@ -401,7 +417,8 @@ before the dialog, choosing the Machine, the accounts and the folder, start from
   `src/renderer/canvas/actions/OpenPr.tsx` offers each PR through `ActionMenu`. `src/renderer/canvas/nodes/TicketNode.tsx`
   draws the chip. `epic-layout.ts` and `ticket-card.ts` (`checkRowsHeight`) give the card room for it and for the checks
   rows, counted as they are drawn.
-- `harness/bin/project-connect`: the check and the write. `harness/bin/silent-check`, `harness/hooks/guard.mjs`: the traces
+- `harness/bin/project-connect`: the check and the write; `harness/lib/write-lock.cjs`: its lock, the one of `profile-set` too.
+  `harness/bin/silent-check`, `harness/hooks/guard.mjs`: the traces
   and the refusal. `harness/hooks/session-start.mjs`: what a Session is told. `harness/profiles/README.md`: the Profile field
   by field.
 

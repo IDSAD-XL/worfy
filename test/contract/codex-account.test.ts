@@ -12,6 +12,7 @@ import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
 import { mkdtempSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { inspect } from 'node:util'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { hasExited } from '../../src/main/agent/session/process'
 import type { LoginAttempt } from '../../src/main/vendors/account'
@@ -340,6 +341,39 @@ describe('the sign-in on a stand-in app-server', () => {
     expect(server.requests.filter(({ method }) => method === 'account/login/cancel')).toHaveLength(1)
   })
 
+  it('openAgain() opens the page of the same sign-in once more, and none once that is over (worfy-polish ticket 501)', async () => {
+    const server = loginStandIn()
+    const opened: string[] = []
+    const openUrl = (url: string): Promise<void> => {
+      opened.push(url)
+      return Promise.resolve()
+    }
+    const attempt = await codexAccountPart({ start: server.start, openUrl }).startLogin()
+    await attempt.openAgain?.()
+    expect(opened).toEqual([LOGIN.authUrl, LOGIN.authUrl])
+    expect(server.requests.filter(({ method }) => method === 'account/login/start')).toHaveLength(1)
+    server.notify('account/login/completed', { loginId: 'login_7', success: true, error: null })
+    await attempt.completed
+    await attempt.openAgain?.()
+    expect(opened).toHaveLength(2)
+
+    const cancelled = await codexAccountPart({ start: loginStandIn().start, openUrl }).startLogin()
+    cancelled.cancel()
+    // At once: Codex waits for that page no longer.
+    await cancelled.openAgain?.()
+    expect(opened).toHaveLength(3)
+    await expect(cancelled.completed).rejects.toThrow('cancelled')
+  })
+
+  it('a browser that does not open is told without the address, which the system may quote', async () => {
+    const openUrl = vi.fn((url: string): Promise<void> => Promise.reject(new Error(`cannot open ${url}`)))
+    const failure = await codexAccountPart({ start: loginStandIn().start, openUrl })
+      .startLogin()
+      .catch((error: unknown) => error)
+    expect(inspect(failure)).toContain('your browser did not open')
+    expect(inspect(failure)).not.toContain('auth.example')
+  })
+
   it('a refused cancel still ends the sign-in', async () => {
     const server = standIn({
       'account/read': () => SIGNED_OUT,
@@ -424,7 +458,7 @@ describe('the sign-in on a stand-in app-server', () => {
     expect(device.closed()).toBe(1)
 
     const server = loginStandIn()
-    await expect(codexAccountPart({ start: server.start, openUrl: () => Promise.reject(new Error('no browser')) }).startLogin()).rejects.toThrow('no browser')
+    await expect(codexAccountPart({ start: server.start, openUrl: () => Promise.reject(new Error('no browser')) }).startLogin()).rejects.toThrow('your browser did not open')
     expect(server.closed()).toBe(1)
   })
 })

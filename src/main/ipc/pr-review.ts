@@ -38,7 +38,7 @@ import { projectStore } from '../projects/store'
 import { claudeHome } from '../storage/paths'
 import { accountForGh, HARNESS_SCRIPT_TIMEOUT_MS, readGithubAccount, readProfileFolder, runHarnessScript, type GithubAccount } from '../workflow/profile'
 import { defineHandler, emit, type HandlerModule } from './index'
-import { sharedPrInbox } from './pr-inbox'
+import { projectRepoFolder, sharedPrInbox } from './pr-inbox'
 import { inboxRow } from './pr-search'
 
 /** The review drafts of a Project's PRs, by the Project's id. */
@@ -181,6 +181,7 @@ export function sharedPrReviewSubmitter(): PrReviewSubmitter {
     account: projectAccount,
     drafts: sharedPrReviewDrafts(),
     health: appGithubHealth('Submit review'),
+    folder: projectRepoFolder,
     profileDir: async (root) => readProfileFolder({ root, claudeHome: claudeHome(), env: await harnessScriptEnv(), log: () => undefined }),
     lint: async (draft, root, rules) => {
       const harness = locateHarness(harnessHomes(claudeHome()))

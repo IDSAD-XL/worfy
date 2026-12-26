@@ -195,7 +195,7 @@ under them. It finds any pull request the Project's GitHub account can see, not 
   behind single sign-on, part of the results when GitHub timed out, the first 1,000 only, the search paused until a
   time by GitHub's rate limit (the search then runs again by itself at that time, also when GitHub refused only the
   details of its rows, unless another search or Clear
-  comes first; the rows shown, the selected result and an open Review mode stay while it runs and when GitHub refuses
+  comes first, or the view is closed; the rows shown, the selected result and an open Review mode stay while it runs and when GitHub refuses
   it again; a Load more it refuses keeps the pages shown, and **Load more** is inactive until the page that waits has been
   asked for again), a refused sign-in (with **Open Health check**, or the line that names the Linked machine, as in the status line). GitHub's own words of a search it cannot
   parse (422) stand under the field instead, and the field is framed red until the text changes.
@@ -343,8 +343,9 @@ review is not finished: the bar says "Agent stopped" and why, for example "You'v
 The comments written so far stay in the draft, **Finish review** works, and **Ask the agent to add comments** starts a new
 Session for the rest; worfy does not repeat the turn by itself. Or go on in the same Session: write "continue" once the
 limit is over, or "Only look at src" after your Interrupt. The bar says "Agent is writing the review…" again, the comments
-of that turn come into the draft, and its end finishes the review. After a restart of worfy this works once Review mode was
-opened on the pull request with that Session open; before that the Session is told that the review was stopped.
+of that turn come into the draft, and its end finishes the review. After a restart of worfy, or when you closed that Session and
+opened it again, this works once Review mode has read the draft with that Session open: open the pull request in it again.
+Before that the Session is told that the review was stopped.
 A review is still being written while the Session has a background task, such as a Subagent that checks something after the
 Session's turn ended. When the last task ends, worfy waits up to 2 minutes for the turn it starts. A task that never ends
 does not hold you: Stop and Take over work, and closing the Session ends the review.
@@ -355,7 +356,9 @@ that were in its queue wait for **Send queued**. Stopped before its agent has st
 interrupted, as after an Interrupt. The Session can change nothing in the review any more, whatever you write to it: the
 bar stays at "Agent stopped", without a reason.
 After a finished review you may ask its Session for one more comment ("Also comment on line 3"), without Take over: the
-comment comes to its line in Review mode while the Session works, as during the review, and the bar counts it.
+comment comes to its line in Review mode while the Session works, as during the review, and the bar counts it. After a
+Submit that GitHub did not confirm the Session can add nothing more, so the texts stay the ones that went: its script
+refuses and tells the agent why.
 When worfy quit, updated or crashed while the agent wrote, nobody writes that review any more: the next time Review mode
 reads the draft, the bar says "Agent stopped", the comments the agent wrote stay, and **Finish review** works. If you
 continue that Session later, it can add nothing to the review (worfy tells it the review was stopped): click **Ask the
@@ -379,7 +382,8 @@ Review mode read only: the diff and the threads, "Read only" in the head, no Vie
 **Draft replies** on the selected PR starts a new Session Node of the Project on Claude Code, with a person, whose first
 message is the Project's "Draft replies" template filled in with the PR (`/worfy:pr-reply owner/repo#N` by default).
 The skill reads the PR, its diff and its open threads, and writes a draft reply for each thread that waits for an
-answer into a file on this machine, in the Profile folder (`state/pr-inbox/drafts/`). It posts nothing. The row says
+answer into a file on this machine, in the Profile folder (`state/pr-inbox/drafts/`), one for a PR whatever the letter case
+of its repository's name. It posts nothing. The row says
 "A Session drafts the replies: they appear under their threads", or why the Session did not start.
 
 **A draft under its thread.** The selected PR's drafts are read when it is selected, every 5 seconds while it stays

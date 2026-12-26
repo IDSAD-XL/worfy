@@ -2442,14 +2442,17 @@ export class Autopilot {
    * A Run stopped by a person whose end the restart cut off (worfy-polish ticket 315): it gets its `run-stopped` with
    * `reason`, and the state says it as at any stop. What the Wave left in work is a person's, as after every graceful
    * Stop (ADR-0051), and no external call of it was looked for; but a Run that went on after an earlier restart and had
-   * sent no Wave since leaves the Tickets of its cut-off Wave to the next Run (cutOffWave), its marks in the journal. A journal that cannot be written leaves the Run cut off with the error: it does not go on by itself.
+   * sent no Wave since leaves the Tickets of its cut-off Wave to the next Run (cutOffWave), its marks in the journal, and
+   * the Tickets its `run-stopping` names go there too (`left`, worfy-polish ticket 499). A journal that cannot be written
+   * leaves the Run cut off with the error: it does not go on by itself.
    */
   private async endStopped(projectId: string, cut: CutOffRun, reason: string): Promise<void> {
     try {
       const journal = await this.reopen(cut.checkpoint.run)
       // It was over with the app, maybe days ago: the Run history ends it at the last line before this one.
-      const { epic, inWork, noWaveSince } = cut.checkpoint
-      await journal.append({ kind: 'run-stopped', reason, ...(noWaveSince && inWork.length > 0 ? { tickets: [...inWork] } : {}), cutAt: cut.events.at(-1)?.at }, epic)
+      const { epic, inWork, noWaveSince, stoppingLeft } = cut.checkpoint
+      const left = stoppingLeft.length > 0 ? stoppingLeft : noWaveSince ? inWork : []
+      await journal.append({ kind: 'run-stopped', reason, ...(left.length > 0 ? { tickets: [...left] } : {}), cutAt: cut.events.at(-1)?.at }, epic)
     } catch (error) {
       this.leaveCutOff(projectId, cut, `Autopilot was stopped before the restart, but its stop could not be written: ${messageOf(error)}`)
       return
@@ -4298,13 +4301,22 @@ export class Autopilot {
 
   /**
    * `run-stopping`, once per run: a person stopped it, and it is to end with `reason`. `wave`: the Wave the Stop came in;
-   * without one the run stops between Waves, and the line has no Tickets. A crash before its `run-stopped` then ends the
-   * run at the next start (endStopped) instead of going on.
+   * without one the run stops between Waves, and the line has no Tickets but those the run leaves to the next one, as its
+   * `run-stopped` is to name them (`left`, cutOffWave). A crash before its `run-stopped` then ends the run at the next
+   * start (endStopped) instead of going on.
    */
   private async noteStopping(run: Run, reason: AutopilotStopReason, wave?: { wave: number; tickets: number[]; inWork: number[] }): Promise<void> {
     if (run.stoppingNoted) return
     run.stoppingNoted = true
-    await this.write(run, { kind: 'run-stopping', reason, wave: wave?.wave ?? run.cycle.wave, tickets: (wave?.tickets ?? []).map(ticketNumber), inWork: (wave?.inWork ?? []).map(ticketNumber) })
+    const left = cutOffWave(run, reason)
+    await this.write(run, {
+      kind: 'run-stopping',
+      reason,
+      wave: wave?.wave ?? run.cycle.wave,
+      tickets: (wave?.tickets ?? []).map(ticketNumber),
+      inWork: (wave?.inWork ?? []).map(ticketNumber),
+      ...(left.length === 0 ? {} : { left: left.map(ticketNumber) }),
+    })
   }
 
   /** Whether the current Wave waits in the Session's queue while the queue is held (after an Interrupt). */

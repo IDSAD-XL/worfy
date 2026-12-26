@@ -88,8 +88,8 @@ interface SetupOptions {
   tasksGraceMs?: number
   /** The next run of worfy over the folders of this one. */
   after?: Setup
-  /** Runs once PrReviewAgent has read the draft or marked the agent in it, before it goes on. */
-  step?: (what: 'read' | 'marked') => Promise<void>
+  /** Runs once PrReviewAgent has read the draft or marked the agent in it, before it goes on, and before it changes the draft (changeNow). */
+  step?: (what: 'read' | 'marked' | 'change') => Promise<void>
 }
 
 async function setup(options: SetupOptions = {}): Promise<Setup> {
@@ -145,6 +145,7 @@ async function setup(options: SetupOptions = {}): Promise<Setup> {
         return answer
       },
       changeNow: async (...args) => {
+        await options.step?.('change')
         if (failingChanges === 0) return drafts.changeNow(...args)
         failingChanges--
         return { ...(await drafts.draft(args[0], args[1], args[2])), problem: 'The review draft could not be written: ENOSPC' }
@@ -692,6 +693,50 @@ describe('the person goes on in the Session of an Agent review that stopped by i
     s.releases.release('end')
     await vi.waitFor(() => expect(at).toBeGreaterThan(0), { timeout: ms(20_000), interval: 5 })
     await vi.waitFor(() => expect(s.onDisk().agent?.state).toBe('writing'), { timeout: ms(2_000) })
+  })
+
+  /** `step` that holds the changes of the draft until `release`; `held()` — how many have come. */
+  function heldChanges(): { step: NonNullable<SetupOptions['step']>; held: () => number; release: () => void } {
+    let count = 0
+    let release: () => void = () => undefined
+    const released = new Promise<void>((resolve) => (release = resolve))
+    const step = async (what: 'read' | 'marked' | 'change'): Promise<void> => {
+      if (what !== 'change') return
+      count++
+      await released
+    }
+    return { step, held: () => count, release: () => release() }
+  }
+
+  it('looks during a slow write of that mark: one change of the draft, and the review is written and ended as usual (worfy-polish 499)', { timeout: ms(30_000) }, async () => {
+    const changes = heldChanges()
+    const { s, sessionId } = await limited({ step: changes.step })
+    s.registry.get(sessionId).send('continue')
+    await vi.waitFor(() => expect(changes.held()).toBe(1), { timeout: ms(10_000) })
+    await someLooks()
+    expect(changes.held()).toBe(1)
+    changes.release()
+    await goesOn(s, sessionId)
+  })
+
+  it('a new Agent review starts meanwhile: the turn of the Session before does not end its watch (worfy-polish 499)', { timeout: ms(30_000) }, async () => {
+    const changes = heldChanges()
+    const { s, sessionId } = await limited({ step: changes.step })
+    s.registry.get(sessionId).send('continue')
+    await vi.waitFor(() => expect(changes.held()).toBe(1), { timeout: ms(10_000) })
+    const next = ok(await s.call<Started>('prReview.agentReview', { ...pull, head: HEAD, fill: 'add' }))
+    expect(s.agent.watching()).toBe(1)
+    changes.release()
+    await someLooks()
+    expect(s.registry.get(next.sessionId).state).toBe('busy')
+    expect(s.onDisk().agent).toEqual({ sessionId: next.sessionId, state: 'writing' })
+    expect(s.agent.watching()).toBe(1)
+    const told = s.changed.length
+    await agentWrites(s.file, (draft) => {
+      draft.payload.comments.push(COMMENT)
+      draft.anchors.push({ text: 'const tries = 3', by: 'agent' })
+    })
+    await vi.waitFor(() => expect(s.changed.length).toBeGreaterThan(told), { timeout: ms(10_000) })
   })
 
   it.each(['Stop', 'Take over'])('after %s the review stays stopped, also once the view read the draft again', { timeout: ms(30_000) }, async (button) => {

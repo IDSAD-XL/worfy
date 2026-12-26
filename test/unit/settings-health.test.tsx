@@ -1340,6 +1340,18 @@ describe('Settings → Health: the buttons of Codex, Browser and Link (worfy-aut
     await waitFor(() => expect(callsOf('firstRun.checks').length).toBe(before + 1))
   })
 
+  it('«Sign in to Codex…» pressed again while the sign-in goes on asks main again, which opens its page once more', async () => {
+    rowsWith(check('codex-login', 'Codex', 'Codex sign-in', { status: 'warn', actions: [{ id: 'codex-sign-in', label: 'Sign in to Codex…' }] }))
+    handlers['vendors.startLogin'] = () => later().answer
+    renderApp()
+    const health = await openHealth()
+    const button = within(rowOf(health, 'codex-login')).getByRole('button', { name: 'Sign in to Codex…' })
+    fireEvent.click(button)
+    await waitFor(() => expect(health.textContent).toContain('Sign in to Codex in the page it opened in your browser'))
+    fireEvent.click(button)
+    expect(callsOf('vendors.startLogin')).toEqual([{ vendor: 'codex' }, { vendor: 'codex' }])
+  })
+
   it('a Codex sign-in that failed is an alert', async () => {
     rowsWith(check('codex-login', 'Codex', 'Codex sign-in', { status: 'warn', actions: [{ id: 'codex-sign-in', label: 'Sign in to Codex…' }] }))
     handlers['vendors.startLogin'] = () => ({ ok: false, error: 'the Codex sign-in was cancelled' })

@@ -100,7 +100,10 @@ policy is not asked, so neither its hard deny nor its park holds here.
   plans stay open. So does the parked file change of Codex with a `grantRoot`, whose card has no Accept: the agent asks
   again.
 - **Where to see it:** the call has the mark `auto-approved` in the transcript, on the line of the folded calls and on a
-  Subagent's row with the number of its calls. Only the open window keeps the marks, and nothing saves them: a window that
+  Subagent's row with the number of its calls. A few calls of Codex get the yes but no
+  mark, since the request does not say which call it is about. Of a call of an MCP tool worfy takes the one running call
+  with that server, tool and arguments: two alike at once stay without the mark, as does one worfy did not see start. So
+  does a request for network access that Codex sends without its command. Only the open window keeps the marks, and nothing saves them: a window that
   was closed and opened again, or reloaded, has none for the calls before, and a Schedule that ran with no window open
   leaves none. A transcript read from its file has none either. A run also writes the journal line of the table above,
   counts it in Run history, and adds `Auto-approval All: allowed 5` to the line at the end; what the policy refused or

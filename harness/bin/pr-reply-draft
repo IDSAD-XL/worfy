@@ -19,7 +19,8 @@
 //      exit 1, and nothing is written: the skill rewrites the replies named `items[<i>]` (the index in stdin) and
 //      runs this script again;
 //   3. the draft file `<Profile folder>/state/pr-inbox/drafts/<owner>-<name>-<pr>.json` gets the new replies, merged
-//      with what it holds (the person's work in worfy is kept):
+//      with what it holds (the person's work in worfy is kept). GitHub's names have no letter case: a file kept under
+//      the name in another case is that file:
 //      - a reply in `sent` or `discarded` stays as it is;
 //      - a reply in `draft` for a thread that no longer waits (no new reply for that thread; for a conversation
 //        reply, no new conversation reply) becomes `discarded`, with its text;
@@ -119,8 +120,20 @@ if (lint.status !== 0) die(2, `review-draft-lint gave exit ${lint.status === nul
 
 // --- the merge ---------------------------------------------------------------------------------------
 const [owner, name] = input.repo.split("/")
-const file = path.join(profileDir, "state", "pr-inbox", "drafts", `${owner}-${name}-${input.pr}.json`)
+const sameCase = (one, other) => String(one).toLowerCase() === String(other).toLowerCase()
+const file = draftFile(path.join(profileDir, "state", "pr-inbox", "drafts"), `${owner}-${name}-${input.pr}.json`)
 const keyOf = (item) => (item.kind === "thread" ? `thread ${item.threadId}` : "conversation")
+
+/** The draft file `name`, or the one kept under that name in another letter case: worfy reads it by the same rule. */
+function draftFile(folder, name) {
+    let names = []
+    try {
+        names = fs.readdirSync(folder)
+    } catch {
+        // No folder yet: the first draft of the project.
+    }
+    return path.join(folder, names.includes(name) ? name : (names.find((each) => sameCase(each, name)) ?? name))
+}
 
 /** The new reply as the draft file keeps it: only the fields of the format, a send not tried yet. */
 function fresh(item) {
@@ -141,7 +154,7 @@ function merge(oldText) {
         }
         if (!isObject(old) || !Array.isArray(old.items) || old.items.some((it) => !isObject(it) || !STATES.includes(it.state)))
             die(2, `the draft file ${file} is not a draft of replies: nothing written`)
-        if (old.repo !== input.repo || old.pr !== input.pr)
+        if (!sameCase(old.repo, input.repo) || old.pr !== input.pr)
             die(2, `the draft file ${file} is of ${old.repo}#${old.pr}, not of ${input.repo}#${input.pr}: nothing written`)
     }
     const waiting = new Set(input.items.map(keyOf))

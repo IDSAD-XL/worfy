@@ -996,8 +996,10 @@ show. A feature tells the same failure once while the row is `fail`; when a chec
 next refusal of GitHub turns it `fail` again. The feature's first answer after a failure takes the row back to `ok`; a Run
 without Tickets, for which gh does not run, is no answer. A row that says `warn` for want of a `github.account` stays so when
 Send or Submit review is refused for the same reason. The PR badges read the repositories of a Project over several one by one: an
-answer for one of them leaves the row as it is while GitHub refuses another. A refusal in a folder that is none of these
-repositories, one taken out of the Project or the common folder of the Project, ends with the next answer for any of them.
+answer for one of them leaves the row as it is while GitHub refuses another. Send and Submit review do the same for the
+repository of their PR; only a refusal of the account itself, as no gh login for it, ends with an answer for any repository.
+A refusal in a folder that is none of these repositories, one taken out of the Project or the common folder of the Project,
+and of a PR elsewhere on GitHub, ends with the next answer for any of them, once the Harness has named the repositories.
 The badges show a failure until gh runs again, and each run of gh is told once, so an old failure turns no repaired row
 `fail` again. No network, a timeout,
 GitHub 5xx and its rate limit are not the sign-in's fault and change no row. There is no toast and no notification: only the

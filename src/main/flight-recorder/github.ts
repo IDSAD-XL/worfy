@@ -35,9 +35,6 @@ export const RUNS_PER_COMMIT = 20
  */
 export const PREFIX_SEARCH_LIMIT = 100
 
-// repoPageUrl lives in src/main/github/remote.ts, beside parseRemote: the workflow reader takes it from there.
-export { repoPageUrl } from '../github/remote'
-
 /** A read: gh's answer, or the reason GitHub did not answer; `at` — when gh ran. */
 export type GithubRead = { answer: GithubAnswer; error: null; at: number } | { answer: null; error: string; at: number }
 

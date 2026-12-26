@@ -42,8 +42,8 @@ export const vendorsAccount = invokeChannel('vendors.account', z.object({ vendor
  * Starts a sign-in to `vendor` and answers once it is over. `connections`: the sign-in as it ended; null
  * when the Vendor cannot tell (a sign-in in its own terminal: ask `vendors.account` again). `command`:
  * what the user runs in a Terminal to sign in there; null for a sign-in in the browser, which main opens
- * itself. Refused when the sign-in failed, was cancelled or timed out. A second call while one runs gets
- * the answer of the first.
+ * itself. Refused when the sign-in failed, was cancelled or timed out. A second call while one runs opens
+ * its page once more and gets the answer of the first.
  */
 export const vendorsStartLogin = invokeChannel(
   'vendors.startLogin',
