@@ -267,6 +267,8 @@ describe('askPrepare → askFinish on the Machine of the Project', () => {
     const next = await ask.prepare('demo', 'card-1', 'again', window)
     expect(() => ask.finish('demo', old.askId, true, window)).toThrow(/no longer waiting/)
     expect(ask.finish('demo', next.askId, true, window)).toEqual({ sent: true, recipient: 'orchestrator' })
+    // Two questions, one listener of each event.
+    expect(['did-navigate', 'render-process-gone', 'destroyed'].map((name) => window.listenerCount(name))).toEqual([1, 1, 1])
   })
 
   it('the page loads again while its question is being prepared: no question is left waiting (worfy-polish ticket 492)', async () => {

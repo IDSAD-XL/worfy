@@ -1041,6 +1041,57 @@ describe('on a Linked machine (worfy-acceptance ticket 07)', () => {
       expect(status()).toBe('')
     })
 
+    describe('a lost Pass is forgotten: the same words typed later stay at the next mark', () => {
+      const unmarked = () => changed(queue({ ready: [WINDOWS_ITEM] }))
+      const staysAtMark = async () => {
+        type('Works')
+        marked('pass')
+        await waitFor(() => expect(status()).toContain('Sent · waits for the line (pass)'))
+        expect(words()).toBe('Works')
+      }
+
+      it('once a mark came', async () => {
+        await press(NO_ANSWER)
+        await waitFor(() => expect(status()).toBe(MAY))
+        marked('pass')
+        unmarked()
+        await staysAtMark()
+      })
+
+      it('once the next press is answered after a mark that came and went', async () => {
+        let answer!: (result: IpcResult<unknown>) => void
+        await press(NO_ANSWER, new Promise((resolve) => (answer = resolve)))
+        await waitFor(() => expect(status()).toBe(MAY))
+        fireEvent.click(screen.getByTestId('acceptance-pass'))
+        await waitFor(() => expect(ownerChecks()).toHaveLength(2))
+        marked('pass')
+        unmarked()
+        await act(async () => answer(NO_ANSWER))
+        await staysAtMark()
+      })
+
+      it('once the next press is answered as sent', async () => {
+        await press(NO_ANSWER, { ok: true, value: { sessionId: 's-1', text: 't', delivery: 'sent' } })
+        await waitFor(() => expect(status()).toBe(MAY))
+        fireEvent.click(screen.getByTestId('acceptance-pass'))
+        await waitFor(() => expect(words()).toBe(''))
+        await staysAtMark()
+      })
+
+      it('on another item with the same text', async () => {
+        const twin = (over: Partial<AcceptanceItemRow> = {}): AcceptanceItemRow => ({ ...WINDOWS_ITEM, item: { ...WINDOWS_ITEM.item, index: 5 }, ...over })
+        await press(NO_ANSWER)
+        await waitFor(() => expect(status()).toBe(MAY))
+        changed(queue({ ready: [WINDOWS_ITEM, twin()] }))
+        changed(queue({ ready: [twin()] }))
+        await waitFor(() => expect(pane().dataset.key).toBe(key(9, 5)))
+        type('Works')
+        changed(queue({ ready: [twin({ sent: { verdict: 'pass', at, state: 'sent' } })] }))
+        await waitFor(() => expect(status()).toBe('Sent · waits for the line (pass)'))
+        expect(words()).toBe('Works')
+      })
+    })
+
     it("the mark of an item goes and an item with a refusal takes its number: the refusal stays with it", async () => {
       const refused: IpcResult<unknown> = { ok: false, error: 'actions.ownerCheck failed: The Orchestrator has no Session' }
       windowOnPc()
