@@ -17,8 +17,10 @@ Source: проверка 46 страниц против кода, 2026-12-25; о
 
 ## Готово, когда
 
-- [ ] Каждый пункт отчётов исправлен или назван неподтверждённым с причиной.
-- [ ] Test-ы на 2 и 3, красные без исправления. Проверки docs и ссылок зелёные.
+- [x] Каждый пункт отчётов исправлен или назван неподтверждённым с причиной.
+  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0, `node scripts/check-cyrillic.mjs` exit 0; every place of the four reports is listed in the result section · mac - · dbc2b7780a18d71eefc521997f7a5f0f10d3cbd7
+- [x] Test-ы на 2 и 3, красные без исправления. Проверки docs и ссылок зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/mcp-chip.test.tsx test/unit/settings-reset-layout.test.tsx` exit 0, 2 of 60 red without the fix, 6 mutants red; 493 heading links checked, none broken · mac - · dbc2b7780a18d71eefc521997f7a5f0f10d3cbd7
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
