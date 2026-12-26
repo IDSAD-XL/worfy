@@ -85,6 +85,12 @@ const styles = {
   folderPath: { flex: 1, minWidth: 0, overflowWrap: 'anywhere', fontSize: 'var(--text-12)' },
 } satisfies Record<string, CSSProperties>
 
+/** Whether the Project's Machine (ProjectSettingsProps.machine) is a Linked machine. */
+const isRemote = (machine: string | null | undefined): boolean => (machine === undefined ? windowMachine() : machine) !== null
+
+/** That Machine in the words of a hint (worfy-polish ticket 491). */
+const machineWords = (machine: string | null | undefined): string => (isRemote(machine) ? 'the Linked machine' : 'this machine')
+
 /** The shells of the Machine of the Project, as terminal.shells answers. */
 type ShellOptions = { id: TerminalShellSetting; label: string; found: boolean }[]
 
@@ -169,7 +175,7 @@ export function ProjectSettings({ project, machine, onClose }: ProjectSettingsPr
   // The list was lost with its file: the empty field is not what the Project has until it is saved (worfy-polish ticket 437).
   const [wordsLost, setWordsLost] = useState(false)
   // The list in plain text is read and written only on the Machine of the Project (`local` channels).
-  const remote = (machine === undefined ? windowMachine() : machine) !== null
+  const remote = isRemote(machine)
   // The fields as loaded: "Build" of the team reviewer closes the window only when none was edited since.
   const [loadedFields, setLoadedFields] = useState<string>()
   const [shells, setShells] = useState<ShellOptions>([])
@@ -428,7 +434,7 @@ export function ProjectSettings({ project, machine, onClose }: ProjectSettingsPr
             id={shellId}
             style={styles.input}
             value={terminalShell ?? 'powershell'}
-            options={shells.map((shell) => ({ value: shell.id, label: shell.found ? shell.label : `${shell.label} — not found on this machine` }))}
+            options={shells.map((shell) => ({ value: shell.id, label: shell.found ? shell.label : `${shell.label} — not found on ${machineWords(machine)}` }))}
             onChange={byHand(setTerminalShell)}
             data-testid="project-settings-shell"
           />
@@ -928,7 +934,7 @@ function TeamReviewerSection({ projectId, machine, readOnly, edited, state, onSt
       <span data-testid="team-reviewer-state" data-status={state?.status}>
         {state === undefined ? (failure === undefined ? 'Loading…' : '') : teamReviewerText(state)}
       </span>
-      <span style={styles.hint}>A review skill in your team&apos;s voice, built from the pull request history. Its files stay in the Profile folder on this machine.</span>
+      <span style={styles.hint}>A review skill in your team&apos;s voice, built from the pull request history. Its files stay in the Profile folder on {machineWords(machine)}.</span>
       {buttons && !confirming ? (
         <div style={styles.actions}>
           <Button disabled={busy} onClick={() => void build()}>

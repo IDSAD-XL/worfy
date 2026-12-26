@@ -9,6 +9,7 @@ import { openAcceptance } from '../acceptance/open'
 import type { Ask, AskKind, AskList } from '../../shared/asks/asks'
 import { waitsForPerson } from '../../shared/ipc/project-pulse'
 import { openRunHistory } from '../flight-recorder/open'
+import { windowMachine } from '../ipc'
 import { inWork } from '../pipeline/board'
 import { usePipeline } from '../pipeline/usePipeline'
 import { openPrInboxOf } from '../pr-inbox/open'
@@ -67,6 +68,9 @@ export interface ViewEntry {
 }
 
 const noBadge = (): RailBadge | undefined => undefined
+
+/** The Machine the window shows, in the words of a tooltip (worfy-polish ticket 491). */
+const shownMachine = (): string => (windowMachine() === null ? 'this machine' : 'the Linked machine')
 
 // The badges of Acceptance, Schedules and Pull requests count the Asks of main's hub of Asks (worfy-project-panel ticket
 // 09; src/main/asks/hub.ts), the list the Project panel's Needs you and the Project cards of the sidebar read
@@ -283,7 +287,10 @@ export const VIEWS: readonly ViewEntry[] = [
     area: 'Schedules',
     button: {
       label: 'Schedules',
-      title: 'Schedules — sessions that start by time on this machine',
+      // Read when it is drawn, as `detail` below: the words name the Machine whose Schedules the window shows.
+      get title() {
+        return `Schedules — sessions that start by time on ${shownMachine()}`
+      },
       Icon: icon(
         <>
           <rect x="2.5" y="3" width="11" height="10.5" rx="1.5" />
@@ -291,7 +298,14 @@ export const VIEWS: readonly ViewEntry[] = [
         </>,
       ),
       useBadge: useSchedulesBadge,
-      command: { id: 'view:schedules', title: 'Schedules', detail: 'Sessions that start by time on this machine', keys: ['schedules', 'scheduled sessions', 'scheduled runs', 'cron', 'timer'] },
+      command: {
+        id: 'view:schedules',
+        title: 'Schedules',
+        get detail() {
+          return `Sessions that start by time on ${shownMachine()}`
+        },
+        keys: ['schedules', 'scheduled sessions', 'scheduled runs', 'cron', 'timer'],
+      },
     },
   },
   { id: 'story', area: 'Code story' },

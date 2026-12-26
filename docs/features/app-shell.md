@@ -284,7 +284,7 @@ button. The window keeps its system frame and title bar there; the zones and the
 
 A window on a Linked machine's Project shows the layout of this computer, and a move in it changes the layout of this
 computer: the app settings are read and written here, not on the Linked machine. Its badges count what its own views
-show.
+show, and the tooltip of Schedules says "on the Linked machine", whose Schedules its view shows.
 
 ### How it works
 
