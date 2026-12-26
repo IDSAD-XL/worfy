@@ -92,7 +92,7 @@ export const MARK_AFTER_CODE = String.raw`[.,:;!?*)\]|}>/\u2026\u2019\u201d\u00b
 const CLOSING_BACKTICK = new RegExp(`^\`+${MARK_AFTER_CODE}*$`)
 
 /** Not a reference to a value. A value where a reference only starts or stands inside (`$ecr3t!x`, `%40dm1n`) is a literal. */
-function isLiteral(value: string): boolean {
+export function isLiteral(value: string): boolean {
   return !REFERENCE.test(value) && !CLOSING_BACKTICK.test(value)
 }
 
@@ -129,7 +129,7 @@ function inlineCode(text: string): { from: number; to: number }[] {
  * MARKS_AFTER_VALUE at its end; not when it has a `{` or `<` of its own, or a quote or a backtick follows it. No value is
  * left of those marks alone, or when the rest is a reference: `$PW` in inline code.
  */
-function bareEnds(text: string): BareEnd {
+export function bareEnds(text: string): BareEnd {
   const code = inlineCode(text)
   const endOf = (start: number, end: number): number => {
     // The last inline code that starts at `start` or before it.
@@ -155,7 +155,7 @@ function bareEnds(text: string): BareEnd {
 /** Words that stand where a secret would, in examples, types and empty settings. */
 const NOT_A_SECRET = /^(?:null|none|nil|undefined|true|false|string|number|boolean|bool|any|unknown|object|str|int|bytes|required|optional|x{3,}|\*+|\.+)$/i
 /** `config.webhookSecret`, `process.env.API_KEY`: an expression of code, not a value. */
-const DOTTED_IDENTIFIER = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+$/
+export const DOTTED_IDENTIFIER = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+$/
 
 /**
  * Whether a value reads as code: brackets in a value without quotes (`os.environ["X"]`, `issueToken(a, b)`) or in a
@@ -163,73 +163,21 @@ const DOTTED_IDENTIFIER = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+$/
  * (`{value:`, `<string>x`). A quoted value that is wholly an index or a call (`"a[0]"`, `"f(x)"`) is code too. Other
  * brackets inside a quoted value without spaces (`"Ab(1)x9Z"`) are part of a password.
  */
-function looksLikeCode(value: string, quoted: boolean): boolean {
+export function looksLikeCode(value: string, quoted: boolean): boolean {
   if (quoted) return (/\s/.test(value) && /[()[\]]/.test(value)) || /^[A-Za-z_][\w.]*(?:\[[^[\]]*\]|\([^()]*\))$/.test(value)
   return /[()[\]]/.test(value) || /^[{<`]/.test(value)
 }
 
-/**
- * A value that may be a secret: a literal of four characters or more, not a word of code. A password may read as a path
- * or a call too (`Tr0u.Kq9`, `"ab(c1)"`): one with a digit that is a path, or in quotes, is code only when `isCode` says so.
- */
-function plausibleSecret(value: string, quoted = false, isCode: (value: string) => boolean = () => true): boolean {
+/** A value that may be a secret: a literal of four characters or more, not a word of code. */
+export function plausibleSecret(value: string, quoted = false): boolean {
   // `process.env.JWT_SECRET!`: the non-null assertion of TypeScript is no part of a value.
   const bare = value.replace(/!+$/, '')
-  if (value.length < 4 || !isLiteral(value) || NOT_A_SECRET.test(bare)) return false
-  const isPath = DOTTED_IDENTIFIER.test(bare)
-  if (!isPath && !looksLikeCode(value, quoted)) return true
-  return (quoted || isPath) && hasDigit(value) && !/\s/.test(value) && !isCode(bare)
+  return value.length >= 4 && isLiteral(value) && !looksLikeCode(value, quoted) && !isWordOfCode(bare)
 }
 
 const isWordOfCode = (value: string): boolean => NOT_A_SECRET.test(value) || DOTTED_IDENTIFIER.test(value)
 
-const hasDigit = (value: string): boolean => /[0-9]/.test(value)
-
-/** `value` with `word` for each placeholder: what a placeholder is made of says nothing of the text around it, and a masked text is read as it was. */
-const readAround = (value: string, word: string): string => (value.includes('\u2039') ? value.replace(PLACEHOLDER, word) : value)
-
-/**
- * What stays code in a line `NAME=value` though it has a digit (worfy-polish ticket 459): a path or a call that starts as
- * those of settings do (`config.auth.v2`, `process.env.OAUTH2_KEY`), an index or a call with a quoted name
- * (`os.getenv('A','b1')`), a small index (`tokens[0]`). Any other may be a password: `Tr0u.Kq9`, `ab(c1)`.
- */
-const CODE_WITH_DIGIT =
-  /^(?:(?:process|config|settings|env|os|self|this|secrets|vars|var|local)(?:\.|\(|\[)|[A-Za-z_.]+(?:[([]["'`]|\[\d{1,2}\]$))/
-
-/** Names of what is said about a secret, not of one: `passwordLabel`, `POSTGRES_PASSWORD_FILE`. */
-const ABOUT_A_SECRET = /(?:file|path|url|uri|host|name|label|hint|text|title|message|placeholder|version|type|field|pattern|regexp?|format|rules?|length)$/i
-/** `id_ed25519.pem`, `suite1.test.ts`. */
-const FILE_NAME = /\.(?:pem|p8|key|crt|cer|p12|pfx|jks|gpg|asc|env|txt|json|ya?ml|toml|ini|conf|xml|html|md|log|csv|sh|py|rb|go|rs|java|cjs|m?[jt]sx?)$/
-/** Whether a small letter follows a digit in `value`, as in `Tr0u` and not in `form2` or `oauth2Token`; a few words of code have one. */
-const hasBrokenWord = (value: string): boolean => /[0-9][a-z]/.test(value.replace(/\b(?:k8s|i18n|l10n|a11y|e2e)\b/g, ''))
-
-/** The last word of a key of an i18n file (`auth.step2.title`), or the first of a path a compiler wrote (`messages_1.Messages.X`). */
-const PATH_OF_CODE = /\.(?:title|label|hint|text|message|placeholder|description|error)$|^[a-z]{3,}_\d\./
-
-/**
- * What stays code or text in a pair `name: value` though it has a digit (worfy-polish ticket 475): CODE_WITH_DIGIT, what
- * stands under a name of ABOUT_A_SECRET, the name of a file, a PATH_OF_CODE, and a path whose last word names the secret
- * again, a variable or a key of an i18n file (`form2.password`, `login.step2.passwordHint`).
- */
-function isCodeOfPair(name: string, value: string): boolean {
-  if (CODE_WITH_DIGIT.test(value) || ABOUT_A_SECRET.test(name)) return true
-  if (!DOTTED_IDENTIFIER.test(value) || hasBrokenWord(value)) return false
-  const last = value.slice(value.lastIndexOf('.') + 1)
-  const secret = /.*(password|passwd|pwd|pass|token|secret|key)/i.exec(name)?.[1] ?? ''
-  return FILE_NAME.test(value) || PATH_OF_CODE.test(value) || (secret !== '' && !hasDigit(last) && last.toLowerCase().includes(secret.toLowerCase()))
-}
-
-/** The words paths of code are made of: `creds2.value`, `api.TokenV2`. */
-const CODE_WORDS = new Set(
-  (
-    'args auth body client code config context cookie cookies cred credential credentials creds ctx data env form header headers input key keys model models oauth opts options params ' +
-    'password passwords payload props req request res response result schema secret secrets session settings state token tokens type types user value values'
-  ).split(' '),
-)
-
-/** Whether the path `value`, which stands beside other text and not on a line of its own, is one of code: its words are. */
-const isPathOfCode = (value: string): boolean =>
-  !hasBrokenWord(value) && value.split(/[._$0-9]+|(?<=[a-z])(?=[A-Z])/).some((word) => CODE_WORDS.has(word.toLowerCase()))
+export const hasDigit = (value: string): boolean => /[0-9]/.test(value)
 
 /**
  * Whether the word after `Basic` is a credential: base64 with a digit, `+`, `/` or `=` in it, or base64
@@ -326,15 +274,8 @@ const KEY = new RegExp(`(?<![A-Za-z0-9_-])(?:${KEY_FORMATS.join('|')})(?![A-Za-z
  */
 const QUOTED_LIMIT = 512
 const BARE_LIMIT = 256
-/**
- * An anchor and a type of YAML before a value: `password: &db_password !!str …`. Another `!!word` is a value, and so is one
- * that no value follows but the next name (`password: !!str token: …`). The `=` at the end of Base64 ends no name.
- */
-const YAML_TAGS =
-  String.raw`(?:(?<=:[ \t]{1,64})(?:(?:&[\w.-]{1,64}|!!(?:str|int|float|bool|null|binary|timestamp))[ \t]{1,8}` +
-  String.raw`(?!["']?[A-Za-z_][\w.-]{0,127}["']?[ \t]{0,8}(?::|=(?![=\s]|$)))){1,2})?`
 const ASSIGNMENT = new RegExp(
-  String.raw`(?:(?<![A-Za-z0-9_.$-])|(?<=(?:^|\n)-))(["']?)([A-Za-z_][A-Za-z0-9_.-]{0,127})\1([ \t]{0,64})([:=])([ \t]{0,64})${YAML_TAGS}` +
+  String.raw`(?:(?<![A-Za-z0-9_.$-])|(?<=(?:^|\n)-))(["']?)([A-Za-z_][A-Za-z0-9_.-]{0,127})\1([ \t]{0,64})([:=])([ \t]{0,64})` +
     String.raw`(?:"([^"\n]{0,${QUOTED_LIMIT}})|'([^'\n]{0,${QUOTED_LIMIT}})|([^\s"'${'`'},;&|})\]]{1,${BARE_LIMIT}}))`,
   'dg',
 )
@@ -343,7 +284,7 @@ const DOUBLE_QUOTED_REST = /[^"\n]*/y
 const SINGLE_QUOTED_REST = /[^'\n]*/y
 
 /** `end` moved on over what `rest` (a sticky pattern) takes there. */
-function readOn(text: string, end: number, rest: RegExp): number {
+export function readOn(text: string, end: number, rest: RegExp): number {
   rest.lastIndex = end
   return end + (rest.exec(text)?.[0].length ?? 0)
 }
@@ -362,7 +303,7 @@ function quotedEnd(text: string, quote: '"' | "'", start: number, end: number): 
  * `*PASSWORD*`, `*PWD`, an API, access or private key; `pass` and `*_PASS` too (isWordPass). Any `*_KEY` counts only in
  * an environment line (`NAME=value`): in code `cache_key` or `primary_key` is no secret.
  */
-function secretType(name: string, environment: boolean): ValueType | null {
+export function secretType(name: string, environment: boolean): ValueType | null {
   const upper = name.toUpperCase().replace(/[.-]/g, '_')
   if (/PASSWORD|PASSWD|(?:^|_)(?:PWD|PASS)$/.test(upper)) return 'PASSWORD'
   if (upper.endsWith('TOKEN')) return 'TOKEN'
@@ -371,7 +312,7 @@ function secretType(name: string, environment: boolean): ValueType | null {
 }
 
 /** Whether the value of `name` is the name itself (`"password": "password"`) or the working folder of a shell (`PWD=/srv`). */
-function isNameOrFolder(name: string, value: string): boolean {
+export function isNameOrFolder(name: string, value: string): boolean {
   const plain = (text: string): string => text.replace(/[_.-]/g, '').toLowerCase()
   return plain(value) === plain(name) || (/^pwd$/i.test(name) && /^(?:[/~.]|[A-Za-z]:\\)/.test(value))
 }
@@ -388,7 +329,7 @@ const FILE_OR_VERSION_OR_TIME = /\/[^/]*\.[a-z]{1,4}$|^v\d{1,3}(?:\.\d{1,4}){1,3
  * `pass: test/a1.test.ts`, `ok ? 'pass' : 'fail'`. Only the bare word may be one: `DB_PASS` names a password. A value
  * without quotes needs a digit then, but in an environment line. `before`: the text the name and its quote stand after.
  */
-function isWordPass(name: string, value: string, quoted: boolean, environment: boolean, before = ''): boolean {
+export function isWordPass(name: string, value: string, quoted: boolean, environment: boolean, before = ''): boolean {
   if (!/^pass$/i.test(name)) return false
   if (quoted) return OUTCOME.test(value) || /\?\s*$/.test(before)
   if (COUNT.test(value)) return true
@@ -410,14 +351,8 @@ function findAssignments(text: string, bareEnd: BareEnd): Found[] {
     // `NAME=value` as in an environment file or a shell line: upper case, no spaces around `=`.
     const environment = separator === '=' && before === '' && after === '' && name === name.toUpperCase()
     const type = secretType(name, environment)
-    const isCode = (word: string): boolean => {
-      if (environment) return CODE_WITH_DIGIT.test(word)
-      return isCodeOfPair(name, word) || (bare !== undefined && (separator === '=' || isPathOfCode(word)))
-    }
-    if (!type || !span || !plausibleSecret(value, bare === undefined, isCode)) continue
-    // `DB2_PASSWORD="db2.password"`: with a digit it is no name of itself.
-    const isOwnName = isNameOrFolder(name, value) && !(environment && bare === undefined && hasDigit(value) && DOTTED_IDENTIFIER.test(value))
-    if (isOwnName || isWordPass(name, value, bare === undefined, environment, text.slice(Math.max(0, match.index - 8), match.index))) continue
+    if (!type || !span || !plausibleSecret(value, bare === undefined)) continue
+    if (isNameOrFolder(name, value) || isWordPass(name, value, bare === undefined, environment, text.slice(Math.max(0, match.index - 8), match.index))) continue
     if (bare === undefined && !environment && /\s/.test(value)) continue // a caption or a sentence of code, not a secret
     if (bare !== undefined && !environment && /^[A-Za-z_]+$/.test(value.replace(/!+$/, ''))) continue // a type or a variable of code
     const end =
@@ -437,7 +372,7 @@ function findAssignments(text: string, bareEnd: BareEnd): Found[] {
  * is a word of this list or starts with a capital: in `if token: mode = "x"` `mode` is none.
  */
 const TYPE_NAME = String.raw`(?:&(?:'static )?)?(?:(?:[a-z]\w{0,31}\.)?[A-Z][\w.<>[\]]{0,63}|string|str|bytes|any|unknown|null|undefined)[?!]?`
-const TYPED = String.raw`[?!]?:[ \t]{0,8}${TYPE_NAME}(?:[ \t]?\|[ \t]?${TYPE_NAME}){0,3}[ \t]{0,8}=[ \t]{0,64}`
+export const TYPED = String.raw`[?!]?:[ \t]{0,8}${TYPE_NAME}(?:[ \t]?\|[ \t]?${TYPE_NAME}){0,3}[ \t]{0,8}=[ \t]{0,64}`
 /**
  * `name: string = "value"`, `name := "value"` of Go, `NAME := value` of a Makefile. Groups: the name (1), its separator (2),
  * the value in double (3) or in single quotes (4), or bare (5). A `:=` right before a bare value is read by ASSIGNMENT.
@@ -458,8 +393,7 @@ function findDeclarations(text: string, bareEnd: BareEnd): Found[] {
     const span = match.indices?.[doubleQuoted !== undefined ? 3 : singleQuoted !== undefined ? 4 : 5]
     const value = doubleQuoted ?? singleQuoted ?? bare ?? ''
     const type = secretType(name, false)
-    const isCode = (word: string): boolean => bare !== undefined || isCodeOfPair(name, word)
-    if (!type || !span || !plausibleSecret(readAround(value, 'word'), bare === undefined, isCode) || isNameOrFolder(name, value) || isWordPass(name, value, bare === undefined, false)) continue
+    if (!type || !span || !plausibleSecret(value, bare === undefined) || isNameOrFolder(name, value) || isWordPass(name, value, bare === undefined, false)) continue
     // A caption; a variable of Go (`token := token2`) or a word.
     if (bare === undefined ? /\s/.test(value) : name !== name.toUpperCase() || /^[A-Za-z_]+$/.test(value)) continue
     const end =
@@ -473,39 +407,39 @@ function findDeclarations(text: string, bareEnd: BareEnd): Found[] {
   return found
 }
 
-/** The number the agent's tool for reading a file puts before each line: `     3→`. */
-const LINE_NUMBER = String.raw`(?:[ \t]{0,8}\d{1,7}[\t\u2192])?`
-const NUMBER_BEFORE = new RegExp(LINE_NUMBER, 'y')
-
 /**
- * `NAME=value` that starts a line, as in an `.env` file, maybe after `export`, a quote (group 1), its LINE_NUMBER or the
- * mark of a diff, a list, a comment or a quotation. The value goes up to a space or the end of the line, so a mark ASSIGNMENT
- * stops at is a part of it, but for the marks at its end. A `-` right before the name is the mark of a removed line, not of an option.
+ * `NAME=value` that starts a line, as in an `.env` file, maybe after `export` or the mark of a diff, a list, a comment or
+ * a quotation. The value goes up to a space or the end of the line, so a mark ASSIGNMENT stops at is a part of it, but
+ * for the marks at its end. A `-` right before the name is the mark of a removed line, not of an option.
  */
-const LINE_ASSIGNMENT = new RegExp(
-  String.raw`^${LINE_NUMBER}[ \t>#+*-]{0,64}(?<!.-)(["']?)(?:export[ \t]{1,16})?([A-Za-z_][A-Za-z0-9_.-]{0,127})=` + '([^\\s"\'`]\\S*)',
-  'gm',
-)
+const LINE_ASSIGNMENT = /^[ \t>#+*-]{0,64}(?<!.-)(?:export[ \t]{1,16})?([A-Za-z_][A-Za-z0-9_.-]{0,127})=([^\s"'`]\S*)/gm
 /** `$(cmd …`, `${X:-y}`, `$'…'`, `{{ x }}`, `f"…"`, `=="…"`, `redis://user:password@host`: left to the other patterns, which know their ends. */
-const HAS_OWN_END = /^(?:\$[({'"]|\{\{|[bfru=]{1,2}["']|[a-z][a-z0-9+.-]{0,31}:\/\/[^\s/]{0,512}@)/i
+export const HAS_OWN_END = /^(?:\$[({'"]|\{\{|[bfru=]{1,2}["']|[a-z][a-z0-9+.-]{0,31}:\/\/[^\s/]{0,512}@)/i
 /** `$X;export`, `null&&run`, `$X|B=1`: a shell line that goes on after the first word (group 1). */
 const SHELL_GOES_ON = /^([^;&|]*)(?:;|&&|\|\|?)(?:[A-Za-z_./-]*$|[A-Za-z_]\w*=)/
 /** A whole call or index, or one of a quoted name: `issue(a,b)`, `config['x']+y`. */
 const CALL = /^[A-Za-z_][\w.]*(?:\[[^[\]]*\]$|\([^()]*\)$|[([]["'`])/
 /** Marks that may follow a value; `!` is the non-null assertion of TypeScript. */
-const MARKS_AT_END = ',;&|)}!'
+export const MARKS_AT_END = ',;&|)}!'
+/**
+ * What stays code in a line `NAME=value` though it has a digit (worfy-polish ticket 459): a path or a call that starts as
+ * those of settings do (`config.auth.v2`, `process.env.OAUTH2_KEY`), an index or a call with a quoted name
+ * (`os.getenv('A','b1')`), a small index (`tokens[0]`). Any other may be a password: `Tr0u.Kq9`, `ab(c1)`.
+ */
+export const CODE_WITH_DIGIT =
+  /^(?:(?:process|config|settings|env|os|self|this|secrets|vars|var|local)(?:\.|\(|\[)|[A-Za-z_.]+(?:[([]["'`]|\[\d{1,2}\]$))/
 /** The marks ASSIGNMENT stops at: at the end of a value they stay in the text, so `x;` and `x` are one value. */
-const SEPARATORS = ',;&|)}]'
+export const SEPARATORS = ',;&|)}]'
 
 /** `value` without the characters of `marks` at its end. */
-function trimEnd(value: string, marks: string): string {
+export function trimEnd(value: string, marks: string): string {
   let end = value.length
   while (end > 0 && marks.includes(value[end - 1] ?? '')) end--
   return value.slice(0, end)
 }
 
 /** Whether `value`, the whole value of a line `name=value`, is code or a reference: `$X;`, `null`, `os.environ["X"]`, `self.token)`. */
-function isLineOfCode(name: string, value: string, upper: boolean, cutBySpace: boolean): boolean {
+export function isLineOfCode(name: string, value: string, upper: boolean, cutBySpace: boolean): boolean {
   const isEmpty = (word: string): boolean => !isLiteral(word) || NOT_A_SECRET.test(word) || isNameOrFolder(name, word)
   // In an environment line few values are code, and a password may look like it.
   const mayBeCode = (word: string): boolean => !upper || !hasDigit(word) || CODE_WITH_DIGIT.test(word)
@@ -528,135 +462,36 @@ function isLineOfCode(name: string, value: string, upper: boolean, cutBySpace: b
   return /[([]|^[{<]/.test(value) || /^[A-Za-z_]+!*$/.test(head) || isCode(head)
 }
 
-/**
- * The value of a line read up to a space, without the SEPARATORS at its end when 4 characters are left. A quote or a
- * backtick at the end closes one opened on a line before; a cut text ends with an ellipsis.
- */
-function valueOfLine(read: string): string {
-  const inner = trimEnd(read, `${MARKS_AT_END}\u2026`)
-  const whole = /["'`]/.test(inner.slice(-1)) ? trimEnd(inner, '"\'`') : trimEnd(read, '\u2026')
-  const bare = trimEnd(whole, SEPARATORS)
-  return bare.length < 4 ? whole : bare
-}
+/** `NAME="value"` at the start of a line, for a value findAssignments takes for code. Groups: the name (2), the value (4). */
+const QUOTED_LINE = /^([ \t>#+*-]{0,64}(?<!.-)(?:export[ \t]{1,16})?)([A-Z_][A-Z0-9_]{0,127})=(["'])([^\s"'`]{4,512})\3/gm
 
-/** The values of the lines `NAME=value`, each read whole but for the SEPARATORS at its end. */
+/**
+ * The values of the lines `NAME=value`, each read whole but for the SEPARATORS at its end; one in quotes when it only looks
+ * like code (CODE_WITH_DIGIT).
+ */
 function findLineAssignments(text: string): Found[] {
   const found: Found[] = []
+  for (const { 0: line, 2: name = '', 4: value = '', index } of text.matchAll(QUOTED_LINE)) {
+    const type = secretType(name, true)
+    if (!type || !hasDigit(value) || CODE_WITH_DIGIT.test(value) || !(DOTTED_IDENTIFIER.test(value) || CALL.test(value))) continue
+    const end = index + line.length - 1
+    found.push({ start: end - value.length, end, type })
+  }
   for (const match of text.matchAll(LINE_ASSIGNMENT)) {
-    const [line, quote = '', name = '', rest = ''] = match
-    // `- "A_TOKEN=x"`: a quote opened before the name ends the value.
-    const read = quote === '' ? rest : (rest.split(quote, 1)[0] ?? '')
+    const [line, name = '', read = ''] = match
     const upper = name === name.toUpperCase()
     const type = secretType(name, upper)
     if (!type) continue
-    const value = valueOfLine(read)
-    if (value.length < 4) continue
-    const end = match.index + line.length - rest.length + read.length
+    // A quote or a backtick at the end closes one opened on a line before; a cut text ends with an ellipsis.
+    const inner = trimEnd(read, `${MARKS_AT_END}\u2026`)
+    const whole = /["'`]/.test(inner.slice(-1)) ? trimEnd(inner, '"\'`') : trimEnd(read, '\u2026')
+    if (whole.length < 4) continue
+    const bare = trimEnd(whole, SEPARATORS)
+    const value = bare.length < 4 ? whole : bare
+    const end = match.index + line.length
     const cutBySpace = /^[ \t]+[^\s#]/.test(text.slice(end, end + 64))
     const start = end - read.length
     if (!isLineOfCode(name, read, upper, cutBySpace) && !isWordPass(name, value, false, upper)) found.push({ start, end: start + value.length, type })
-  }
-  return found
-}
-
-/**
- * `name: value` that is a line of its own, as in YAML, maybe with a comment after it; a prefix as in LINE_ASSIGNMENT. Groups:
- * the number of the line (1), the indent (2), the quote around the name (3), the name (4), what stands before the value (5),
- * and the value (6), not one in quotes or an anchor.
- */
-const PAIR_LINE = new RegExp(
-  String.raw`^(${LINE_NUMBER})([ \t>#+*-]{0,64})(["']?)([A-Za-z_][A-Za-z0-9_.-]{0,127})\3([ \t]{0,8}:[ \t]{1,64}${YAML_TAGS})` + '([^\\s"\'`&]\\S*)(?:[ \\t]+(?:#.*)?)?$',
-  'gm',
-)
-/** What findAssignments takes for code, or ends a value at. */
-const HAS_MARK = /["'`,;&|(){}[\]<.]/
-/** A list or a map of YAML on one line, the start of a template, a type cast. */
-const OTHER_VALUE = /^(?:\[.*\]$|\{.*\}$|\{[{%]|<[A-Za-z][^<>]*>)/
-/** The indent of a line; the marks are of a diff, a list, a comment or a quotation. */
-const INDENT = /[ \t>#+*-]{0,64}/y
-/** A line that opens a type of code whose fields stand under it, with no bracket at its end (Python). */
-const OPENS_TYPE = /(?:class|def|interface|struct)[ \t]/y
-const CLOSES_BLOCK = /[})\]]/y
-/** How many lines up the parent of a line is looked for: more than most types have fields. */
-const PARENT_LINES = 200
-
-/** The line a block was last looked for from, and whether it stands in code: the next line of the same block asks no further than it. */
-interface LastLine {
-  start: number
-  indent: number
-  inCode: boolean
-}
-
-/** The start of the line `end` is on, by the line ends `^` knows. */
-function lineStart(text: string, end: number): number {
-  let at = end
-  while (at > 0 && !/[\n\r\u2028\u2029]/.test(text[at - 1] ?? '')) at--
-  return at
-}
-
-/** Whether the nearest line above `start` with a smaller indent than `indent` opens a block of code: with a bracket or as a type. */
-function isBlockOfCode(text: string, start: number, indent: number, last: LastLine): boolean {
-  let end = endBefore(text, start)
-  for (let lines = 0; lines < PARENT_LINES && indent > 0 && end > 0; lines++) {
-    const from = lineStart(text, end)
-    if (from === last.start && indent === last.indent) return last.inCode
-    const first = readOn(text, from, NUMBER_BEFORE)
-    const at = readOn(text, first, INDENT)
-    // An empty line is no parent, nor is one of nothing but an indent.
-    if (at - first < indent && at < end) return matchesAt(text, OPENS_TYPE, at) || '{(['.includes(lastMark(text, end))
-    end = endBefore(text, from)
-  }
-  return false
-}
-
-/** The end of the line before the one that starts at `start`; `\r\n` is one end. */
-const endBefore = (text: string, start: number): number => start - (text.startsWith('\r\n', start - 2) && start > 1 ? 2 : 1)
-
-/** The last character but for spaces before `end`; the end of a line when the line is empty. */
-const lastMark = (text: string, end: number): string => /[^ \t][ \t]*$/.exec(text.slice(Math.max(0, end - 64), end))?.[0][0] ?? '\n'
-
-/**
- * Whether the line from `start` to `end`, with `indent` characters before its text, is a field of an object or a type of
- * code: a bracket or a class opens its block, a bracket closes it, or the line before ends with a comma or a semicolon.
- */
-function standsInCode(text: string, start: number, end: number, indent: number, last: LastLine): boolean {
-  const inCode = isBlockOfCode(text, start, indent, last)
-  Object.assign(last, { start, indent, inCode })
-  if (inCode || (start > 0 && (indent > 0 ? '{([,;' : '{([').includes(lastMark(text, endBefore(text, start))))) return true
-  const next = readOn(text, end + (text.startsWith('\r\n', end) ? 2 : 1), NUMBER_BEFORE)
-  return matchesAt(text, CLOSES_BLOCK, readOn(text, next, INDENT))
-}
-
-/** `z.string().min(8)`, `varchar(64)`: a call of a word, with no digits but whole numbers and those in quotes. */
-const isCallWithNumbers = (value: string): boolean =>
-  /^[A-Za-z_][\w.]*\(.*\)$/.test(value) && /[A-Za-z]{4}/.test(value) && !hasDigit(value.replace(/(["'`])[^"'`]*\1|\b\d{1,4}\b/g, ''))
-
-/** A type of code with a digit in it: `u8[32]`, `list[Token2]`, `Buffer|Uint8Array`; and a number with its thousands apart: `12,345`. */
-const TYPE_OR_NUMBER =
-  /^(?:(?:[iuf]\d{1,3}|u?int\d{1,3}|bytes?\d{0,2})\[\d{1,4}\]|(?:list|set|dict|tuple|optional|union|sequence|type)\[[\w.,[\]]*\]|(?:\w+\|)+(?:string|number|null|undefined|str|bytes|none|buffer|uint8array)|\d{1,3}(?:[.,]\d{3})+)$/i
-
-/**
- * The values with a digit of the lines `name: value` of a file of settings, each read as findLineAssignments reads one
- * (worfy-polish ticket 475). In code such a line may hold a path or a call, so what stands in code is left to findAssignments.
- */
-function findPairLines(text: string): Found[] {
-  const found: Found[] = []
-  const last: LastLine = { start: -1, indent: 0, inCode: false }
-  for (const match of text.matchAll(PAIR_LINE)) {
-    const [line, number = '', indent = '', quote = '', name = '', before = '', read = ''] = match
-    const type = secretType(name, false)
-    const own = readAround(read, '')
-    if (!type || own.length < 4 || !hasDigit(own) || !HAS_MARK.test(own) || /[,;]$/.test(read) || HAS_OWN_END.test(read) || OTHER_VALUE.test(read)) continue
-    const value = valueOfLine(read)
-    const around = readAround(read, 'word')
-    // `user1.password||x`: what the value starts with says whether it is code.
-    const head = trimEnd(/^[^,;&|)}]*/.exec(around)?.[0] ?? '', '!"\'`\u2026')
-    if (!isLiteral(value) || isNameOrFolder(name, value) || isWordPass(name, value, false, false)) continue
-    const isCode = isCodeOfPair(name, head) && !plausibleSecret(head, false)
-    if (isCode || isCallWithNumbers(around) || TYPE_OR_NUMBER.test(around)) continue
-    if (standsInCode(text, match.index, match.index + line.length, indent.length, last)) continue
-    const start = match.index + number.length + indent.length + quote.length * 2 + name.length + before.length
-    found.push({ start, end: start + value.length, type })
   }
   return found
 }
@@ -1008,7 +843,6 @@ const DETECTORS: readonly Detector[] = [
 /** Detectors of Secrets that only add to the finds of the others: what they read past one is a find of its own (findValues). */
 const ADDING_DETECTORS: readonly Detector[] = [
   { type: 'SECRET', find: findLineAssignments },
-  { type: 'SECRET', find: findPairLines },
   { type: 'SECRET', find: findDeclarations },
   { type: 'SECRET', find: findDefines },
   optionValues('PASSWORD', 'db-password', true),
@@ -1037,7 +871,7 @@ function findCommandForms(text: string, bareEnd: BareEnd): Found[] {
   // A quoted text with spaces is a caption, as in findAssignments.
   for (const pattern of JSON_VALUES) {
     add(pattern, (value, name, before) =>
-      plausibleSecret(value, true, (word) => isCodeOfPair(name, word)) && !/\s/.test(value) && !isNameOrFolder(name, value) && !isWordPass(name, value, true, false, before) ? secretType(name, false) : null,
+      plausibleSecret(value, true) && !/\s/.test(value) && !isNameOrFolder(name, value) && !isWordPass(name, value, true, false, before) ? secretType(name, false) : null,
     )
   }
   for (const { whole } of ESCAPED_VALUES) {
@@ -1067,7 +901,7 @@ function joinFinds(found: readonly Found[], more: readonly Found[]): Found[] {
 const MARKS_ONLY = /^[,;&|)}\]>/.:!\u2026]*$/
 
 /** The parts of `more` that no flag of `taken` covers, each a find, a `rest` when it is not the whole; their flags are set. */
-function untakenParts(text: string, taken: Uint8Array, more: readonly Found[]): Found[] {
+export function untakenParts(text: string, taken: Uint8Array, more: readonly Found[]): Found[] {
   const parts: Found[] = []
   for (const { start, end, type } of more) {
     for (let at = start; at < end; at++) {

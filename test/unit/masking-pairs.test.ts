@@ -2,9 +2,12 @@
 // call but has a digit is a password, and what is code or ordinary text stays readable. The rows are in test/masking-pairs.ts;
 // test/contract/masking-send.test.ts gives the same rows to each Vendor.
 import { describe, expect, it } from 'vitest'
+import { enabledCategories } from '../../src/shared/masking/categories'
 import { maskText } from '../../src/shared/masking/engine'
+import { findAllValues } from '../../src/shared/masking/pairs'
 import { PLACEHOLDER, PlaceholderTable } from '../../src/shared/masking/placeholders'
-import { DOTTED_PASSWORDS, HIDDEN_LINES, HIDDEN_PAIRS, MARKED_PASSWORDS, VISIBLE_PAIRS, withPassword } from '../masking-pairs'
+import { findValues as findFrozen } from '../fixtures/masking-detectors-frozen'
+import { DOTTED_PASSWORDS, HIDDEN_LINES, HIDDEN_PAIRS, MARKED_PASSWORDS, notCovered, VISIBLE_PAIRS, withPassword } from '../masking-pairs'
 
 const mask = (text: string): string => maskText(text, { level: 'secrets' }, new PlaceholderTable()).text
 
@@ -47,19 +50,31 @@ describe('what is hidden of a pair', () => {
     ['api_token: Tr0u.Kq9', 'api_token: ‹TOKEN_1›'],
     ['"password": "ab(c1)"', '"password": "‹PASSWORD_1›"'],
     ['{password: &app Tr0u.Kq9}', '{password: &app ‹PASSWORD_1›}'],
-    ['password: !!str "Tr0u.Kq9"', 'password: !!str "‹PASSWORD_1›"'],
     // Words of code, but written as no variable is.
     ['"password": "Tr0u.Password"', '"password": "‹PASSWORD_1›"'],
     ['"password": "db.Password2024"', '"password": "‹PASSWORD_1›"'],
     ['{password: Tr0u.value}', '{password: ‹PASSWORD_1›}'],
     // In an environment file only a path of settings is code (worfy-polish ticket 459).
     ['DB_PASSWORD="form2.password"', 'DB_PASSWORD="‹PASSWORD_1›"'],
+    ['docker run -e DB_PASSWORD=db2.password x', 'docker run -e DB_PASSWORD=‹PASSWORD_1› x'],
+    ['password := "Tr0u.Kq9"', 'password := "‹PASSWORD_1›"'],
+    ['- "export DB_PASSWORD=ab(c1)x"', '- "export DB_PASSWORD=‹PASSWORD_1›"'],
+    ['user:              app\npassword          : ab(c1)x', 'user:              app\npassword          : ‹PASSWORD_1›'],
+    // A removed line of a diff.
+    ['-password: ab(c1)x', '-password: ‹PASSWORD_1›'],
+    ['a\r-password: ab(c1)x', 'a\r-password: ‹PASSWORD_1›'],
+    // What reads as a type and its `=`.
+    ['password: VzQ=ab(c1)x', 'password: ‹PASSWORD_1›'],
     // A line of text before it is no code.
     ['Here is the file;\npassword: ab(c1)x', 'Here is the file;\npassword: ‹PASSWORD_1›'],
     // An address keeps its host: only the password in it is hidden.
     ['api_token: redis://app1:Tr0uKq9x@cache.example.com', 'api_token: redis://app1:‹PASSWORD_1›@cache.example.com'],
   ])('only the value of %j', (text, masked) => {
     expect(mask(text)).toBe(masked)
+  })
+
+  it('belongs to Secrets, and is not looked for without it', () => {
+    expect(findAllValues('password: Tr0u.Kq9', new Set(['contacts']), [])).toEqual([])
   })
 
   it('gives one value the same placeholder in YAML, in JSON and in an .env line', () => {
@@ -111,6 +126,7 @@ describe('a line `name: value` in code', () => {
 })
 
 describe('a tag of YAML', () => {
+  // A type without quotes was hidden in place of the value before ticket 475, and still is, now with the value.
   it.each([
     // An `!!word` that is no type of YAML is the value.
     ['password: !!Summer2024 # staging', 'password: ‹PASSWORD_1› # staging'],
@@ -120,10 +136,19 @@ describe('a tag of YAML', () => {
     ['password: &db token: Kq9xWm4z', 'password: &db token: ‹TOKEN_1›'],
     ["password: &db 'API_TOKEN':Kq9xWm4z", "password: &db 'API_TOKEN':‹TOKEN_1›"],
     ['password: &db API_TOKEN=Kq9xWm4z', 'password: &db API_TOKEN=‹TOKEN_1›'],
+    ['password: &db *token: Kq9xWm4z', 'password: &db *token: ‹TOKEN_1›'],
+    ['password: !!Summer2024 may2025 only', 'password: ‹PASSWORD_1› may2025 only'],
     ['password: !!null\nport: 1', 'password: ‹PASSWORD_1›\nport: 1'],
-    ['password: !!int 48213355', 'password: !!int ‹PASSWORD_1›'],
-    ['password: !!binary QWxhZGRpbg==', 'password: !!binary ‹PASSWORD_1›'],
-  ])('is no value, and hides none: %j', (text, masked) => {
+    ['password: !!int 48213355', 'password: ‹PASSWORD_1› ‹PASSWORD_2›'],
+    ['password: !!binary QWxhZGRpbg==', 'password: ‹PASSWORD_1› ‹PASSWORD_2›'],
+    ['password: !!str "Tr0u.Kq9"', 'password: ‹PASSWORD_1› "‹PASSWORD_2›"'],
+    ['password: !!str hunter22x # staging', 'password: ‹PASSWORD_1› ‹PASSWORD_2› # staging'],
+    ['password: &db hunter22x', 'password: &db ‹PASSWORD_1›'],
+    ['password: &db "hunter22x"', 'password: &db "‹PASSWORD_1›"'],
+    ['password: &card 4111 1111 1111 1111', 'password: &card ‹CARD_1›'],
+    // Of two finds that overlap the longer one names the type.
+    ['password: !!str %4111 1111 1111 1111', 'password: ‹PASSWORD_1› ‹CARD_1›'],
+  ])('hides no value and is none of its own: %j', (text, masked) => {
     expect(mask(text)).toBe(masked)
   })
 })
@@ -177,16 +202,19 @@ describe('a text masked twice', () => {
     const twice = maskText(once, { level: 'secrets', ownWords }, table).text
     return [once, twice]
   }
+  /** What a second pass hides that main would not: main itself hides all that stands beside a placeholder in a bare line `NAME=value`. */
+  const more = (once: string, ownWords: string[]): string[] => {
+    const categories = enabledCategories('secrets')
+    return notCovered(once, findAllValues(once, categories, ownWords), findFrozen(once, categories, ownWords))
+  }
   const KNOWN = '‹SECRET_1›'
 
   it.each([...HIDDEN_PAIRS, ...HIDDEN_LINES])('is as masked once: %s', (_name, form) => {
     for (const value of [...DOTTED_PASSWORDS, ...MARKED_PASSWORDS]) {
       for (const piece of [WORD, KNOWN]) {
         for (const whole of [value, `${piece}.${value}`, `${piece})${value}`, `${value}.${piece}.${value}`, `${value}.${piece}`, `${value})${piece}`, `${piece}.settings`, `${piece}(settings)`, piece]) {
-          const [once, twice] = passes(withPassword(form, whole), [WORD], ['Kq9xWm4z'])
-          // A line \`NAME=value\` is of ticket 459: the text around a placeholder is hidden there whatever it is.
-          if (form.includes('=~') && (whole.includes('settings') || whole.startsWith(KNOWN))) continue
-          expect(twice, whole).toBe(once)
+          const [once = ''] = passes(withPassword(form, whole), [WORD], ['Kq9xWm4z'])
+          expect(more(once, [WORD]), whole).toEqual([])
         }
       }
     }
@@ -200,13 +228,21 @@ describe('a text masked twice', () => {
   })
 
   it('hides a password whole under a name that is only about one, the first time as the second', () => {
-    expect(passes('passwordLabel: hunter22)x7Kq', [WORD], [])).toEqual(['passwordLabel: ‹PASSWORD_1›‹PASSWORD_2›', 'passwordLabel: ‹PASSWORD_1›‹PASSWORD_2›'])
+    expect(passes('passwordLabel: hunter22)x7Kq', [WORD], [])).toEqual(['passwordLabel: ‹PASSWORD_1›', 'passwordLabel: ‹PASSWORD_1›'])
+  })
+
+  it('hides a password whole that has an own word in it', () => {
+    expect(passes('{password: Northwind.Kq9x2, port: 1}', [WORD], [])).toEqual(['{password: ‹PASSWORD_1›, port: 1}', '{password: ‹PASSWORD_1›, port: 1}'])
+    // A bracket at the end of the password above opens no block of code.
+    expect(passes('db:\n  password: q7W)bZ4s{\n  token: (user1', ['user1'], [])[0]).toBe('db:\n  password: ‹PASSWORD_1›\n  token: ‹TOKEN_1›')
+    expect(passes('{password: ‹WORD_1›.Kq9x2, port: 1}', [WORD], [])[0]).toBe('{password: ‹WORD_1›‹PASSWORD_1›, port: 1}')
   })
 
   it('hides nothing beside a placeholder that is no part of a password', () => {
-    for (const text of ['secret: ‹WORD_1›.settings', 'secret: ‹WORD_12›(settings)', 'token: ‹WORD_1›)x', 'const token: string = "‹WORD_1›.settings"']) expect(mask(text)).toBe(text)
+    for (const text of ['secret: ‹WORD_1›.settings', 'secret: ‹WORD_12›(settings)', 'password: &db ‹WORD_1›-settings', 'password: &db ‹WORD_1›-x1', 'token: ‹WORD_1›)x', '- "API_TOKEN=‹WORD_1›.settings"', '     3\u2192API_TOKEN=‹WORD_1›.settings', '     3\u2192API_TOKEN=*‹WORD_1›(null', 'password: ‹WORD_1›-form2']) expect(mask(text)).toBe(text)
     // With a digit of its own it may be one.
     expect(mask('password: ‹WORD_1›)bZ4s')).toBe('password: ‹WORD_1›‹PASSWORD_1›')
+    expect(mask('     3\u2192API_TOKEN=Tr0u_‹WORD_1›')).toBe('     3\u2192API_TOKEN=‹TOKEN_1›‹WORD_1›')
   })
 })
 

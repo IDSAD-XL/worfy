@@ -12,15 +12,17 @@ Kind: pr · Epic: worfy-polish · Ticket: 475 · PR: - · Language: ru
 
 ## 2. Что в паре «имя: значение» остаётся кодом
 
-Code: `src/shared/masking/detectors.ts:214-220` · key lines: 215, 216, 219
+Code: `src/shared/masking/pairs.ts:100-108` · key lines: 101, 102, 103
 
 ```ts
-function isCodeOfPair(name: string, value: string): boolean {
+function isCodeOfPair(name: string, value: string, environment = false): boolean {
   if (CODE_WITH_DIGIT.test(value) || ABOUT_A_SECRET.test(name)) return true
-  if (!DOTTED_IDENTIFIER.test(value) || hasBrokenWord(value)) return false
+  if (!DOTTED_IDENTIFIER.test(value) || (!environment && hasBrokenWord(value))) return false
+  if (FILE_NAME.test(value)) return true
+  if (environment) return false
   const last = value.slice(value.lastIndexOf('.') + 1)
   const secret = /.*(password|passwd|pwd|pass|token|secret|key)/i.exec(name)?.[1] ?? ''
-  return FILE_NAME.test(value) || PATH_OF_CODE.test(value) || (secret !== '' && !hasDigit(last) && last.toLowerCase().includes(secret.toLowerCase()))
+  return PATH_OF_CODE.test(value) || (secret !== '' && !hasDigit(last) && last.toLowerCase().includes(secret.toLowerCase()))
 }
 ```
 
@@ -32,41 +34,26 @@ function isCodeOfPair(name: string, value: string): boolean {
 
 ## 3. Строка YAML читается до конца
 
-Code: `src/shared/masking/detectors.ts:642-662` · key lines: 648, 651, 657
+Code: `src/shared/masking/pairs.ts:312-317` · key lines: 313, 315, 316
 
 ```ts
-function findPairLines(text: string): Found[] {
-  const found: Found[] = []
-  const last: LastLine = { start: -1, indent: 0, inCode: false }
-  for (const match of text.matchAll(PAIR_LINE)) {
-    const [line, number = '', indent = '', quote = '', name = '', before = '', read = ''] = match
-    const type = secretType(name, false)
-    const own = readAround(read, '')
-    if (!type || own.length < 4 || !hasDigit(own) || !HAS_MARK.test(own) || /[,;]$/.test(read) || HAS_OWN_END.test(read) || OTHER_VALUE.test(read)) continue
-    const value = valueOfLine(read)
-    const around = readAround(read, 'word')
-    // `user1.password||x`: what the value starts with says whether it is code.
-    const head = trimEnd(/^[^,;&|)}]*/.exec(around)?.[0] ?? '', '!"\'`\u2026')
-    if (!isLiteral(value) || isNameOrFolder(name, value) || isWordPass(name, value, false, false)) continue
-    const isCode = isCodeOfPair(name, head) && !plausibleSecret(head, false)
-    if (isCode || isCallWithNumbers(around) || TYPE_OR_NUMBER.test(around)) continue
-    if (standsInCode(text, match.index, match.index + line.length, indent.length, last)) continue
-    const start = match.index + number.length + indent.length + quote.length * 2 + name.length + before.length
-    found.push({ start, end: start + value.length, type })
-  }
-  return found
+function valueOfPairLine(text: string, name: string, at: number, isInCode: () => boolean): Span | null {
+  const end = readOn(text, at, VALUE_OF_LINE)
+  const read = text.slice(at, end)
+  if (!matchesAt(text, AFTER_VALUE, end) || !isSecretLine(name, read) || isInCode()) return null
+  return { start: at, end: at + valueOfLine(read).length }
 }
 ```
 
-- Что делает: на отдельной строке `имя: значение` берёт значение без кавычек до пробела вместе со знаками внутри. Строку в блоке кода, тип (`u8[32]`) и вызов с целыми числами пропускает. Цифры и знаки метки не считаются: на их месте для проверки стоит пустая строка или слово.
-- Почему здесь: ticket просит в YAML то же правило, что 459 дал строкам `.env`. Он только добавляет находки к `findAssignments`.
-- Без него: `password: q7W)bZ4s` и `password: ab(c1)x` в YAML видны целиком. Без `readAround` `secret: ‹WORD_1›.settings` скрывал `.settings` из-за цифры в самой метке.
+- Что делает: на отдельной строке `имя: значение` берёт значение без кавычек до пробела вместе со знаками внутри. `isSecretLine` пропускает тип (`u8[32]`), вызов с целыми числами и список, `isInCode` — строку в блоке кода.
+- Почему здесь: ticket просит в YAML то же правило, что 459 дал строкам `.env`.
+- Без него: `password: q7W)bZ4s` и `password: ab(c1)x` в YAML видны целиком.
 - Требование: [Что происходит и что делаем](../issues/475-masking-passwords-in-yaml-json-and-a-lost-table.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: `password: make(x1)` вне блока кода скрыт. Блок ищется не дальше 200 строк вверх. Рядом с другим текстом (`{password: q7Wx)bZ4s}`) пароль по-прежнему кончается на первом знаке.
+- Риски и пробелы test-ов: `password: make(x1)` вне блока кода скрыт. Рядом с другим текстом (`{password: q7Wx)bZ4s}`) пароль по-прежнему кончается на первом знаке.
 
 ## 4. Таблица, которую диск не принял
 
-Code: `src/main/agent/session/masking.ts:1332-1346` · key lines: 1336, 1341, 1343
+Code: `src/main/agent/session/masking.ts:1335-1349` · key lines: 1339, 1344, 1346
 
 ```ts
   private saveOrHold(id: string, table: PlaceholderTable): boolean {
@@ -136,31 +123,46 @@ Code: `src/main/masking/store.ts:218-230` · key lines: 220, 222, 226
   }
 ```
 
-- Что делает: пишет все удержанные таблицы одним обращением к файлу. Его зовут после любой удачной записи store, при чтении удержанной таблицы (не чаще раза в 5 секунд) и при выходе из worfy.
+- Что делает: пишет все удержанные таблицы одним обращением к файлу. Его зовут после любой удачной записи store, перед сообщением агенту, при чтении удержанной таблицы (не чаще раза в 5 секунд) и при выходе из worfy.
 - Почему здесь: review нашло, что таблица закрытой Session и таблица истории не писались никогда, даже когда диск снова работал.
 - Без него: после перезапуска метка из истории получала другое значение.
 - Требование: [Что происходит и что делаем](../issues/475-masking-passwords-in-yaml-json-and-a-lost-table.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: Session, закрытая до того, как диск ожил, не отмечена на своём Node: следующая Session этого Node её таблицу не возьмёт.
+- Риски и пробелы test-ов: при падении worfy удержанное теряется, как и при сбое записи на выходе.
 
-## 7. Тег YAML — не значение, пароль с `!!` — значение
+## 7. Новые находки только добавляются к находкам main
 
-Code: `src/shared/masking/detectors.ts:333-335` · key lines: 334, 335
+Code: `src/shared/masking/pairs.ts:417-434` · key lines: 418, 423, 428, 431
 
 ```ts
-const YAML_TAGS =
-  String.raw`(?:(?<=:[ \t]{1,64})(?:(?:&[\w.-]{1,64}|!!(?:str|int|float|bool|null|binary|timestamp))[ \t]{1,8}` +
-  String.raw`(?!["']?[A-Za-z_][\w.-]{0,127}["']?[ \t]{0,8}(?::|=(?![=\s]|$)))){1,2})?`
+export function findAllValues(text: string, categories: ReadonlySet<MaskingCategory>, ownWords: readonly string[]): Found[] {
+  let found = findValues(text, categories, ownWords)
+  if (!categories.has('secrets')) return found
+  const placeholders = Array.from(text.matchAll(PLACEHOLDER), ({ 0: placeholder, index }) => ({ start: index, end: index + placeholder.length }))
+  let hidden: Span[] = placeholders
+  for (let pass = 0; pass < PASSES; pass++) {
+    const read = readWith(text, hidden)
+    const pairs = united([], findPairs(read.text).map(({ type, ...find }) => ({ ...read.span(find), type })))
+    if (pairs.length > 0) {
+      const taken = new Uint8Array(text.length)
+      for (const { start, end } of placeholders) taken.fill(1, start, end)
+      found = united(found, untakenParts(text, taken, pairs))
+    } else if (pass > 0) break
+    if (found.length === 0) break
+    hidden = [...placeholders, ...found].sort((a, b) => a.start - b.start)
+  }
+  return found
+}
 ```
 
-- Что делает: пропускает перед значением якорь и типы самого YAML. Если дальше стоит следующее имя, а не значение, ничего не пропускает.
-- Почему здесь: первая версия принимала за тег любое слово с `!!`, и `password: !!Summer2024 # staging` стал открытым, хотя на main был скрыт.
-- Без него: либо открыт такой пароль, либо вместо пароля скрыт тег.
+- Что делает: сначала берёт всё, что находит main, потом добавляет пары. Метки и уже найденное читаются как один нейтральный знак, и поиск повторяется, пока новых находок нет.
+- Почему здесь: два раунда review нашли пароли, которые main скрывал, а новый код показывал, потому что правил те же patterns. Теперь `detectors.ts` такой, как на main, и потерять его находку нельзя.
+- Без него: `password: &db API_TOKEN= Kq9xWm4z` показывал пароль, а второй проход по замаскированному тексту скрывал больше первого.
 - Требование: [Что происходит и что делаем](../issues/475-masking-passwords-in-yaml-json-and-a-lost-table.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: свои теги (`!vault`, `!!mytype`) читаются как значение, как на main.
+- Риски и пробелы test-ов: `test/unit/masking-frozen.test.ts` сверяет 30 000 придуманных текстов с замороженной копией detectors main. В строке `NAME=value` и в `NAME := value` второй проход добавляет то же, что добавил бы main.
 
 ## 8. История на Linked machine приходит и при сбое записи
 
-Code: `src/main/agent/session/masking.ts:946-954` · key lines: 949, 952
+Code: `src/main/agent/session/masking.ts:947-955` · key lines: 950, 953
 
 ```ts
   save(): void {
@@ -189,22 +191,22 @@ Code: `src/main/agent/session/masking.ts:946-954` · key lines: 949, 952
 
 ## 10. Как проверено
 
-- Пять test-файлов против кода main: exit 1, 99 красных test-ов; против первой версии этого PR-а 70 красных. С исправлением четыре изменённых файла с `--repeats 9`: exit 0.
-- 126 test-файлов, которые обращаются к Masking, истории, registry и документации: exit 0. `pnpm typecheck` и eslint изменённых файлов: exit 0.
-- Таблица `test/masking-pairs.ts`: 40 скрываемых форм и 50 нескрываемых, через engine и через driver-ы Claude Code и Codex.
-- 83 mutant-а, 81 красный. Один оставшийся убирает память о прошлой строке и меняет скорость, не результат. Второй убирает проверку `pending` в `noteNode`: она нужна, только если файл стал читаться между двумя соседними вызовами.
-- Скорость на 1 MB с 300 паролями в таблице: 549 и 555 ms у строк `.env`, 537 и 550 ms у YAML (main и новый код).
+- Test-ы против кода main: exit 1, 113 красных; против второй версии этого PR-а 40 красных. С исправлением изменённые файлы с `--repeats 9`: exit 0.
+- 127 test-файлов, которые обращаются к Masking, истории, registry и документации: exit 0. `pnpm typecheck` и eslint изменённых файлов: exit 0.
+- Таблица `test/masking-pairs.ts`: 40 скрываемых форм и 60 нескрываемых, через engine и через driver-ы Claude Code и Codex.
+- 92 mutant-а новых правил, 86 красных. Из шести оставшихся четыре меняют только скорость, один — запасной проход поиска, один убирает пропуск лишней записи на диск, который был и на main.
+- Скорость на 1 MB с 300 паролями в таблице: 482 и 500 ms у строк `.env`, 477 и 498 ms у YAML (main и новый код).
 - Не запускались e2e, окно приложения, настоящие Claude Code и Codex, Windows, gate fast: полный run делает CI.
 
 ## Проверить себя
 
 ### 1. Почему `token: user1.state` в объекте TypeScript виден, а отдельной строкой скрыт?
 Ответ: пароль и путь кода выглядят одинаково, решает место. Если блок открыт скобкой или class-ом, это код. В YAML такого признака нет, и открытый секрет хуже скрытой строки.
-Строки: `src/shared/masking/detectors.ts:642-662`
+Строки: `src/shared/masking/pairs.ts:312-317`
 
 ### 2. Зачем при удаче и сбое таблица сначала объединяется с той, что в store?
 Ответ: пока запись не проходила, чтение с Linked machine могло дать метки новым значениям. Без объединения следующая запись стёрла бы их, и метка из истории досталась бы другому значению.
-Строки: `src/main/agent/session/masking.ts:1332-1346`
+Строки: `src/main/agent/session/masking.ts:1335-1349`
 
 ### 3. Почему `holdTable` ничего не держит, когда файл нельзя прочитать?
 Ответ: удержанная запись идёт раньше сохранённой. Не зная, что в файле, она заслонила бы его таблицу, а следующая запись стёрла бы её.

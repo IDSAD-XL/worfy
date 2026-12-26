@@ -1,6 +1,7 @@
 // The pairs "name of a secret: value" of YAML, JSON and code that Masking hides and those it leaves as they are
 // (worfy-polish ticket 475), for the engine's test and for what reaches each Vendor. The passwords are made up for this
 // table and stand on no service. In a hidden text each `~` is a password, and nothing of it may stay readable.
+import type { Found } from '../src/shared/masking/detectors'
 
 /** Values that read as a path of code: words, digits and full stops. */
 export const DOTTED_PASSWORDS = ['Tr0u.Kq9', 'aB3.xK.q', 'horse.battery1', 'x7Kq_m.P2'] as const
@@ -106,8 +107,25 @@ export const VISIBLE_PAIRS: readonly (readonly [string, string])[] = [
   ['a key of Apple', 'private_key: AuthKey_X1.p8'],
   ['code as the agent reads it', '     8\u2192const user = {\n     9\u2192  name\n    10\u2192  token: make(x1)\n    11\u2192  id: 1\n    12\u2192}'],
   ['code read with tabs after the numbers', '9\tclass Login:\n10\t    user: str\n11\t    token: models(Token2)x'],
+  ['the name of a file in an option of docker', 'docker run -e POSTGRES_PASSWORD_FILE=db1.txt -e DB_PASSWORD_HINT=form2.hint postgres:16'],
+  ['the name of a file in a command', 'set PRIVATE_KEY=rsa_key.p8.gpg && set API_KEY=key_2b.pem'],
+  ['what stands after an anchor of YAML', 'password: &db changeme\npwd: &home /srv/app1\npass: &last 2026-12-25\ntoken: &ref ${API_TOKEN2}'],
+  ['the two outcomes of a check', "const outcome = isRight ? 'pass' : 'suite1.fail'"],
+  ['a call in a sentence and in a string', 'token: make(x1) gives a new one\n"password: hash(input1)"\npassword:hash(input1)'],
+  ['a line of a form in quotes', '- "password=hash(input1)"\n- "password=user1.state"\n- "PASS=2026-12-25"\n- "PASS=suite1.test.ts"'],
+  ['a folder with brackets', 'pwd: /srv/app1(old)'],
+  ['an anchor with no value', 'db_password: &db1.main\n  user: app'],
+  ['a variable of PHP', '$token: step1.next'],
+  ['text in quotes that ends with a name', '{ "the password": "form2.value", "note": "the password: \\"form2.value\\" is read" }'],
   ['an empty value', 'password: null\ntoken: ""\nsecret: none'],
 ]
+
+/** The finds of `finds` in `text` that `others` do not cover, whole or in part. */
+export function notCovered(text: string, finds: readonly Found[], others: readonly Found[]): string[] {
+  const covered = new Uint8Array(text.length)
+  for (const { start, end } of others) covered.fill(1, start, end)
+  return finds.filter(({ start, end }) => covered.subarray(start, end).includes(0)).map(({ start, end }) => text.slice(start, end))
+}
 
 /** `text` with each `~` as `value`. */
 export const withPassword = (text: string, value: string): string => text.replaceAll('~', () => value)

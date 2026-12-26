@@ -76,16 +76,20 @@ What stays visible as code or text:
 Without quotes on a line of its own, as YAML has it, such a value is read up to a space or the end of the line, its marks
 included (`password: q7W)bZ4s`), as in a line `NAME=value`; a comment may follow it. The line is code, and only the list
 above and the first marks decide, when it ends with `,` or `;`, when it is indented and the line before it ends so, when
-a bracket or a class opens its block (looked for up to 200 lines above) or a bracket closes it on the next line. A call with whole numbers alone
+a bracket or a class opens its block or a bracket closes it on the next line. A call with whole numbers alone
 (`z.string().min(8)`, `varchar(64)`) stays too. The price: `password: make(x1)` and `token: user1.state` alone on a line are hidden, and so is a
 type with a digit in the middle of a word (`privateKey: asn1js.OctetString`).
 
-An anchor and a type of YAML before the value (`&db`, `!!str`, `!!int`, `!!binary` and the like) are not taken for it;
-any other word with `!!` is the value. The numbers an agent's tool for reading a file puts before the lines change
+A value after an anchor or a type of YAML is found too (`password: &db Tr0u.Kq9`, `password: !!str "Tr0u.Kq9"`). The
+anchor stays visible; the type is hidden along with the value. The numbers an agent's tool for reading a file puts before the lines change
 nothing in either form of a line. A name in upper case with `=` is read as in an `.env` file wherever it stands:
-`- "POSTGRES_PASSWORD=Tr0u.Kq9"` of docker-compose, `docker run -e DB_PASSWORD=Tr0u.Kq9`; past the start of a line its
-value still ends at the first mark. A placeholder in such a pair says nothing of the text around it, so a masked
-text is read as it was. In a line `NAME=value` what stands beside a placeholder is hidden too.
+`- "POSTGRES_PASSWORD=Tr0u.Kq9"` of docker-compose, `docker run -e DB_PASSWORD=Tr0u.Kq9`. Past the start of a line its
+value still ends at the first mark, so `docker run -e DB_PASSWORD=ab(c1)x` stays visible, and so do the name of a file
+and what stands under a name that says something about a secret (`docker run -e POSTGRES_PASSWORD_FILE=db1.txt`).
+
+A placeholder in a pair says nothing of the text around it: what stands beside it is hidden when it would be hidden
+beside a common word, so a masked text masked again gives nothing new. Two forms keep the older rule, that what stands
+beside a placeholder is hidden whatever it is: a line `NAME=value`, and a value in quotes after `:=` or a type.
 
 **A private key.** A block with its end line is hidden whole. Without one, as in a cut paste, the header is hidden with
 the lines after it that read as a key: base64 and the fields of an encrypted key. The key goes on to the next piece of
@@ -436,9 +440,11 @@ when it is shorter than eight characters. A password is looked for so too once i
 - **A table the disk refuses waits in memory.** When a new Session gets its id from Claude Code or Codex, or `/clear` begins
   a conversation, its table is saved under that id. If the write fails, the Session goes on: the table stays in memory,
   a Linked machine reads it there, and each placeholder keeps its value. The same holds for the values found in a text
-  for a Linked machine. worfy writes what waits right after anything else it saves in that file, when the table is used
-  or read again (at most one try in five seconds), and when it quits. What the disk refuses then too is lost. The
-  Session that comes next to the Node takes the table over only when it was written while the Session before it ran.
+  for a Linked machine. worfy writes what waits right after anything else it saves in that file, before each message to
+  the agent, when the table is read again (at most one try in five seconds), and when it quits. What the disk refuses
+  then too is lost, and so is what waits when worfy crashes: a number the agent has seen may then stand for another
+  value. Until worfy quits, the Session that comes next to the Node takes the table over as it does a written one; after a
+  restart it does so only when the table was written.
 - **A table lives as long as its history.** A Session's table goes once Claude Code or Codex no longer keeps the
   Session's transcript; a table saved within the last hour is kept whatever its history says. The table of a fork is
   saved anew and goes with the transcript of the fork, not with that of its source. The table of the last Session on a
@@ -463,7 +469,7 @@ when it is shorter than eight characters. A password is looked for so too once i
 
 | Part | Where |
 |---|---|
-| Categories, levels and the engine, shared by main and the renderer | `src/shared/masking/categories.ts`, `src/shared/masking/engine.ts`, `src/shared/masking/detectors.ts`, `src/shared/masking/command-forms.ts`, `src/shared/masking/dumps.ts`, `src/shared/masking/placeholders.ts` |
+| Categories, levels and the engine, shared by main and the renderer | `src/shared/masking/categories.ts`, `src/shared/masking/engine.ts`, `src/shared/masking/detectors.ts`, `src/shared/masking/pairs.ts`, `src/shared/masking/command-forms.ts`, `src/shared/masking/dumps.ts`, `src/shared/masking/placeholders.ts` |
 | Masking of a Session's message and its attachments, the field's channels | `src/main/agent/session/masking.ts`, `src/main/ipc/agent.ts` |
 | Settings and own words that cannot be read: the refusal, and a file set aside | `src/shared/masking/unreadable.ts`, `src/main/agent/session/masking.ts` (`settingsNow`, `settingsToShow`, `wordsMissing`), `src/main/masking/store.ts` (`lostWords`), `src/main/projects/settings.ts` (`projectMaskingSettings`, `savedByHand`), `src/main/storage/json-file.ts` (`readAgain`, `setAsidesOf`) |
 | The line for the model and its cut from the history the chat reads | `src/shared/masking/model-line.ts`, `src/shared/transcript/parse.ts`, `src/main/vendors/codex/history.ts`, `src/renderer/session/store.ts`, `src/shared/flight-recorder/from-transcript.ts` |
@@ -490,7 +496,8 @@ when it is shorter than eight characters. A password is looked for so too once i
 
 Main tests: the quality bar on the fixtures of `test/fixtures/masking/` in `test/contract/masking-engine.test.ts`; the
 detectors in `test/unit/masking-engine.test.ts`; the pairs of YAML, JSON and code that are hidden and that stay in
-`test/unit/masking-pairs.test.ts`, with their table in `test/masking-pairs.ts`; the forms of a command line in `test/unit/secret-command-forms.test.ts`; what reaches the driver of Claude Code and Codex in
+`test/unit/masking-pairs.test.ts`, with their table in `test/masking-pairs.ts`; that `pairs.ts` only adds to what `detectors.ts` hid before
+it, and that a masked text stays as it is, in `test/unit/masking-frozen.test.ts`; the forms of a command line in `test/unit/secret-command-forms.test.ts`; what reaches the driver of Claude Code and Codex in
 `test/contract/masking-send.test.ts`; a Project that leaves the list and Resume in a folder of no Project in
 `test/contract/masking-project-gone.test.ts`; the table of a fork in `test/contract/session-fork-masking.test.ts`;
 the table of a Node's next Session in `test/contract/masking-next-session.test.ts`;

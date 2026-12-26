@@ -145,7 +145,7 @@ export interface MaskingStoreOptions {
 export class MaskingStore {
   private readonly secrets: ListedSecretStore
   private readonly now: () => number
-  /** The entries of tables the disk refused, by key (holdTable): they are written after any other write (set). */
+  /** The entries of tables the disk refused, by key (holdTable), and of Nodes named by such a one (noteNode): they are written after any other write (set). */
   private readonly held = new Map<string, string>()
   /** performance.now() of the last write of `held` that failed. */
   private refusedAt = 0
@@ -264,15 +264,15 @@ export class MaskingStore {
 
   /** The Session with a table that ran last on `node`; null when none has. */
   sessionOfNode(node: MaskedNode): MaskedSession | null {
-    return parsed(this.secrets.get(nodeKey(node)), pointerSchema) ?? null
+    return parsed(this.entry(nodeKey(node)), pointerSchema) ?? null
   }
 
-  /** `session`, which has a table, is the last one on `node` now; false, and nothing is noted, while its table is only held. */
-  noteNode(node: MaskedNode, session: MaskedSession): boolean {
-    if (this.held.has(tableKey(session)) && !this.saveHeld(RETRY_MS)) return false
+  /** `session`, which has a table, is the last one on `node` now. While the table is only held, so is this: the file never names a table it lacks. */
+  noteNode(node: MaskedNode, session: MaskedSession): void {
     const pointer = JSON.stringify({ vendor: session.vendor, id: session.id })
-    if (this.secrets.get(nodeKey(node)) !== pointer) this.set(nodeKey(node), pointer)
-    return true
+    if (this.entry(nodeKey(node)) === pointer) return
+    if (this.held.has(tableKey(session))) this.held.set(nodeKey(node), pointer)
+    else this.set(nodeKey(node), pointer)
   }
 
   /** Drops the table of a fork that came to nothing. */
@@ -348,7 +348,7 @@ export class MaskingStore {
 
   /** The Nodes whose last Session with a table is `session`. */
   private nodesOf(session: MaskedSession): MaskedNode[] {
-    return this.secrets.keys().flatMap((key) => {
+    return [...new Set([...this.secrets.keys(), ...this.held.keys()])].flatMap((key) => {
       if (!key.startsWith(NODE)) return []
       const node = nodeOf(key)
       const last = this.sessionOfNode(node)

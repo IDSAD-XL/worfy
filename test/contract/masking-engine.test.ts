@@ -858,6 +858,12 @@ describe('Masking time on long lines', () => {
     expect(time(400_000, 1) / small).toBeLessThan(2.5)
   })
 
+  it('looks for the block of a line of YAML once, whatever the indents above it', () => {
+    // No line has a parent, and the indent changes at each, so nothing is known from the line before.
+    const text = '   password: ab(c1)x\n    password: ab(c1)x\n'.repeat(12_500)
+    expect(cpuTime(() => maskText(text, { level: 'secrets' }, new PlaceholderTable()))).toBeLessThan(ms(600))
+  })
+
   // One value, one key or one name goes on over the whole megabyte: the unit follows its start once.
   it.each([
     ['a value of an .env line', 'A_TOKEN=', 'x9);'],
@@ -869,6 +875,8 @@ describe('Masking time on long lines', () => {
     ['a value of names after commas', 'a_token=x1', ',a.a'],
     ['a dotted value', 'A_TOKEN=a', '.a'],
     ['a dotted value of YAML', 'password: a1', '.a'],
+    ['pairs in one value', '', 'password:a1.'],
+    ['pairs in one value with marks', 'password: a1(', 'token:a1(b).'],
     ['a value of YAML with marks', 'password: a1', '(x)'],
     ['spaces after a value of YAML', 'password: a1.b', ' '],
     ['empty lines before a value of YAML', 'password: a1.b', '\n\n\n\n  token: a1.b'],

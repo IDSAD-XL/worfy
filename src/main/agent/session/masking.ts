@@ -54,9 +54,10 @@ import { basename, dirname, extname, join } from 'node:path'
 import { ticketNumber } from '../../../shared/actions/render-template'
 import type { Attachment } from '../../../shared/agent/attachments'
 import { CATEGORIES, enabledCategories, exactlyCategories, type MaskingCategory, VALUE_TYPES, type ValueType } from '../../../shared/masking/categories'
-import { findValues, MARK_AFTER_CODE } from '../../../shared/masking/detectors'
+import { MARK_AFTER_CODE } from '../../../shared/masking/detectors'
 import { maskText, type MaskedValue, type MaskingSettings, replaced } from '../../../shared/masking/engine'
 import { MODEL_LINE } from '../../../shared/masking/model-line'
+import { findAllValues } from '../../../shared/masking/pairs'
 import { NOT_MASKED, notResumed, type ReadMaskingSettings, storeRefused } from '../../../shared/masking/unreadable'
 import { normalized, parsePlaceholder, PLACEHOLDER, placeholderBefore, PlaceholderTable } from '../../../shared/masking/placeholders'
 import type { VendorId } from '../../../shared/vendors/vendor'
@@ -126,7 +127,7 @@ export interface SessionMasking {
    */
   settings(cwd: string, memory?: MaskingMemory): ReadMaskingSettings | null
   /** The tables of the Sessions: the app's one MaskingStore (appMaskingStore). */
-  store: Pick<MaskingStore, 'table' | 'saveTable'> & Partial<Pick<MaskingStore, 'lineDue' | 'lineGiven' | 'sessionOfNode' | 'noteNode' | 'holdTable'>>
+  store: Pick<MaskingStore, 'table' | 'saveTable'> & Partial<Pick<MaskingStore, 'lineDue' | 'lineGiven' | 'sessionOfNode' | 'noteNode' | 'holdTable' | 'saveHeld'>>
   /** The folder the masked copies of attached files go to, in worfy's data folder. */
   copiesDir: string
   /**
@@ -367,7 +368,7 @@ function typeUnder(name: string, value: string): ValueType | null {
   if (WORD_PASS.test(name) && /\s/.test(value)) return null
   const plain = value.replace(/[\s"'`\\]/g, '_')
   for (const before of [`"${name}": "`, ...(name === name.toUpperCase() ? [`${name}="`] : []), `${name}: "`]) {
-    const found = findValues(`${before}${plain}"`, SECRETS, []).find(({ start }) => start >= before.length)
+    const found = findAllValues(`${before}${plain}"`, SECRETS, []).find(({ start }) => start >= before.length)
     if (found !== undefined) return found.type
   }
   return null
@@ -1089,6 +1090,8 @@ export class SessionMasker {
   message(text: string, attachments: readonly Attachment[], id: string | null, choice: MessageMasking = {}): MaskedMessage {
     const settings = this.settingsNow(choice.override)
     if (settings === null) return { text: this.firstOnesOf(text, choice.reveal, id), attachments: [...attachments], notices: [] }
+    // Its placeholders are about to be with the agent for good: no pause before the next try.
+    this.deps.store.saveHeld?.()
     const table = this.readTable(id)
     const before = JSON.stringify(table.snapshot())
     // A value typed beside one sent as is goes as it was typed too: it needs a placeholder of its own spelling.
@@ -1435,9 +1438,10 @@ export class SessionMasker {
 
   /** The Node names this Session as its last one with a table; a failure is logged, and the next use tries again. */
   private noteNode(id: string, table: PlaceholderTable): void {
-    if (this.node === undefined || !this.tookOver || this.pending !== null || this.notedAs === id || empty(table)) return
+    if (this.node === undefined || !this.tookOver || this.notedAs === id || empty(table)) return
     try {
-      if (this.deps.store.noteNode?.(this.node, { vendor: this.vendor, id }) !== false) this.notedAs = id
+      this.deps.store.noteNode?.(this.node, { vendor: this.vendor, id })
+      this.notedAs = id
     } catch (error) {
       console.warn('[masking] could not note the Session on its Node', error)
     }

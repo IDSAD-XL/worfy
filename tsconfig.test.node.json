@@ -52,6 +52,7 @@
     "test/asar.ts",
     "test/masked-sessions.ts",
     "test/masking-pairs.ts",
+    "test/fixtures/masking-detectors-frozen.ts",
     "test/no-masking.ts",
     "test/autopilot-invariants.ts",
     "test/big-transcript.ts",

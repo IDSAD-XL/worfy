@@ -302,18 +302,19 @@ describe('the table a Session takes over from the last one of its Node (worfy-po
     const secrets = new FileSecretStore(maskingFile(root), 'masking')
     const store = new MaskingStore(maskingFile(root), { secrets })
     on(store).paste(EMAIL, 'first')
-    const set = secrets.set.bind(secrets)
-    secrets.set = (key, value) => {
-      if (key.startsWith('table:')) throw new Error('ENOSPC')
-      set(key, value)
+    // Every write of the store goes through update.
+    const update = secrets.update.bind(secrets)
+    secrets.update = (changes) => {
+      if (Object.keys(changes).some((key) => key.startsWith('table:'))) throw new Error('ENOSPC')
+      update(changes)
     }
     const next = on(store)
     next.started('second')
     expect(next.values('second')).toEqual({ '‹EMAIL_1›': EMAIL })
     expect(next.message('nothing hidden here', [], 'second').text).toBe('nothing hidden here')
-    // The Node still names the Session whose table is on the disk.
-    expect(store.sessionOfNode(NODE)).toEqual({ vendor: 'claude', id: 'first' })
-    secrets.set = set
+    // On the disk the Node still names the Session whose table is there.
+    expect(new MaskingStore(maskingFile(root)).sessionOfNode(NODE)).toEqual({ vendor: 'claude', id: 'first' })
+    secrets.update = update
     expect(next.paste(OTHER_EMAIL, 'second')).toBe('‹EMAIL_2›')
     expect(next.values('second')).toEqual({ '‹EMAIL_1›': EMAIL, '‹EMAIL_2›': OTHER_EMAIL })
     expect(new MaskingStore(maskingFile(root)).table({ vendor: 'claude', id: 'second' }).snapshot().values).toEqual({ '‹EMAIL_1›': EMAIL, '‹EMAIL_2›': OTHER_EMAIL })
@@ -691,18 +692,60 @@ describe('a table the disk refuses (worfy-polish ticket 475)', () => {
       }
     })
 
-    it('makes the Session the last one of its Node only once its table is written', () => {
+    it('gets it with a message that has nothing new, without the pause', () => {
+      const { store, accept } = refusing()
+      const masker = maskerOn(store, CODEX_SESSION)
+      masker.message(`mail ${EMAIL}`, [], null)
+      masker.rekey(CODEX_SESSION.id)
+      accept()
+      expect(masker.preview(`mail ${EMAIL}`, CODEX_SESSION.id)).toContain('‹EMAIL_1›')
+      expect(onDisk(CODEX_SESSION)).toEqual({})
+      expect(masker.message(`mail ${EMAIL}`, [], CODEX_SESSION.id).text).toBe('mail ‹EMAIL_1›')
+      expect(onDisk(CODEX_SESSION)).toEqual({ '‹EMAIL_1›': EMAIL })
+    })
+
+    it('gives the table of a Session that closed meanwhile to the next one of its Node', () => {
+      const { store, accept } = refusing()
+      const node = { projectId: 'demo-0000000d', nodeId: 'node-1' }
+      const on = (from: MaskingStore): SessionMasker =>
+        new SessionMasker({ settings: () => ({ level: 'secretsContacts' }), store: from, copiesDir: join(root, 'masked') }, 'claude', '/projects/demo', undefined, node)
+      const first = on(store)
+      first.message(`mail ${EMAIL}`, [], null)
+      first.rekey('first')
+      expect(first.values('first')).toEqual({ '‹EMAIL_1›': EMAIL })
+      // The file names no Session it has no table of.
+      expect(new MaskingStore(maskingFile(root)).sessionOfNode(node)).toBeNull()
+      expect(on(store).values('second')).toEqual({ '‹EMAIL_1›': EMAIL })
+      accept()
+      expect(store.saveHeld()).toBe(true)
+      expect(on(new MaskingStore(maskingFile(root))).values('third')).toEqual({ '‹EMAIL_1›': EMAIL })
+    })
+
+    it('stays with the last Session of a Node that may have a draft, whatever its history', async () => {
+      const now = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-01T10:00:00Z'))
+      const { store } = refusing()
+      const table = new PlaceholderTable()
+      table.placeholderFor('EMAIL', EMAIL)
+      store.holdTable(CLAUDE_SESSION, table)
+      store.noteNode({ projectId: 'demo-0000000d', nodeId: 'node-1' }, CLAUDE_SESSION)
+      now.mockReturnValue(Date.parse('2026-12-01T12:00:00Z'))
+      expect(await store.pruneWithoutHistory(() => Promise.resolve(false))).toEqual([])
+      expect(store.table(CLAUDE_SESSION).valueOf('‹EMAIL_1›')).toBe(EMAIL)
+    })
+
+    it('names the Session on its Node in the file only once its table is there', () => {
       const { store, accept } = refusing()
       const node = { projectId: 'demo-0000000d', nodeId: 'node-1' }
       const table = new PlaceholderTable()
       table.placeholderFor('EMAIL', EMAIL)
       store.holdTable(CLAUDE_SESSION, table)
-      expect(store.noteNode(node, CLAUDE_SESSION)).toBe(false)
-      expect(store.sessionOfNode(node)).toBeNull()
+      store.noteNode(node, CLAUDE_SESSION)
+      expect(store.sessionOfNode(node)).toEqual(CLAUDE_SESSION)
+      expect(new MaskingStore(maskingFile(root)).sessionOfNode(node)).toBeNull()
       accept()
       afterPause()
-      expect(store.noteNode(node, CLAUDE_SESSION)).toBe(true)
-      expect(store.sessionOfNode(node)).toEqual(CLAUDE_SESSION)
+      store.table(CLAUDE_SESSION)
+      expect(new MaskingStore(maskingFile(root)).sessionOfNode(node)).toEqual(CLAUDE_SESSION)
       expect(onDisk(CLAUDE_SESSION)).toEqual({ '‹EMAIL_1›': EMAIL })
     })
   })
