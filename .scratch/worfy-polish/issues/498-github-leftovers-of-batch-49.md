@@ -21,8 +21,10 @@ Source: review PR-ов 3507 и 3508 (ticket-ы 490 и 489), 2026-12-26
 
 - [ ] Test на каждый подтверждённый пункт, красный без исправления или без сторожимой строки.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on the 10 changed test files, 437 tests, exit 0; 31 mutants red · mac - · 6d51e19697555a0f7948e8a0706623057a56fc95
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on the 3 test files changed in review round 1 and `workflow-reader`, 267 tests, exit 0; 17 mutants of the round red · mac - · 01cb8a64d8016822ed46ba13f08ce70eebe56a10
 - [ ] Прежние test-ы тронутых модулей зелёные; страницы `docs/features/` говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` on the 79 test files of the touched modules and their callers, 3487 tests, exit 0; `node scripts/check-feature-docs.mjs` exit 0 · mac - · 6d51e19697555a0f7948e8a0706623057a56fc95
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` on the 58 test files of the modules of review round 1 and their callers, 2039 tests, exit 0; `pnpm lint` (check-feature-docs in it) and `pnpm typecheck` exit 0 · mac - · 01cb8a64d8016822ed46ba13f08ce70eebe56a10
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
