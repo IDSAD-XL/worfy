@@ -42,6 +42,28 @@ const accepts = (port: number): Promise<boolean> =>
     socket.once('error', () => resolve(false))
   })
 
+/** A time to refuse that no other timer has. */
+const WAIT_MS = 61_234
+
+/** The waits of WAIT_MS from now on, in the order they start: whether each is over or cleared, and its end, run by hand. */
+function watchWaits(): { ended: (n: number) => boolean; end: (n: number) => void; count: () => number } {
+  const waits: { timer: unknown; run: () => void }[] = []
+  const cleared = new Set<unknown>()
+  const start = globalThis.setTimeout
+  const stop = globalThis.clearTimeout
+  vi.spyOn(globalThis, 'setTimeout').mockImplementation(((run: (...args: unknown[]) => void, delay?: number, ...rest: unknown[]) => {
+    const timer = start(() => run(...rest), delay)
+    if (delay === WAIT_MS) waits.push({ timer, run })
+    return timer
+  }) as typeof setTimeout)
+  vi.spyOn(globalThis, 'clearTimeout').mockImplementation((timer) => {
+    cleared.add(timer)
+    stop(timer)
+  })
+  const ended = (n: number): boolean => cleared.has(waits[n]?.timer)
+  return { ended, end: (n) => (ended(n) ? undefined : waits[n]?.run()), count: () => waits.length }
+}
+
 /** Two linked Machines without a connection; `b` is about to remove `a`. The port is the one `b` listened on. */
 async function apart(overridesOfB: MachineOverrides = {}): Promise<{ a: BenchMachine; b: BenchMachine; port: number }> {
   const a = await bench.machine('alpha')
@@ -107,8 +129,6 @@ describe('the last Linked machine is removed while it is not connected', () => {
   it('then it closes', async () => {
     const { a, b, port } = await apart({ refuseRemovedMs: 200 })
     b.service.revoke(a.service.machine.id)
-    await b.service.settled()
-    expect(await accepts(port)).toBe(true)
     await expect.poll(() => accepts(port), { timeout: ms(5_000) }).toBe(false)
   })
 
@@ -138,6 +158,38 @@ describe('the last Linked machine is removed while it is not connected', () => {
     expect(b.service.status()).toMatchObject({ listening: true, port })
     await a.service.connect(b.service.machine.id)
     expect([names(a), names(b)]).toEqual([['beta'], ['alpha']])
+  })
+})
+
+describe('each removed Machine has its own wait', () => {
+  it('the answer of one does not end the wait for the other', async () => {
+    const { a, b, port } = await apart({ refuseRemovedMs: WAIT_MS })
+    const c = await bench.machine('gamma')
+    await bench.link(c, b)
+    await c.service.connect(b.service.machine.id)
+    const waits = watchWaits()
+    b.service.revoke(a.service.machine.id)
+    b.service.revoke(c.service.machine.id)
+    await until(() => waits.ended(1))
+    await b.service.settled()
+    expect([names(c), waits.ended(0), await accepts(port)]).toEqual([[], false, true])
+    keep(a)
+    await until(() => names(a).length === 0)
+  })
+
+  it('removed, linked and removed again: the first wait does not cut the second one short', async () => {
+    const { a, b, port } = await apart({ refuseRemovedMs: WAIT_MS })
+    const waits = watchWaits()
+    b.service.revoke(a.service.machine.id)
+    await bench.link(a, b)
+    b.service.revoke(a.service.machine.id)
+    expect(waits.count()).toBe(2)
+    waits.end(0)
+    await b.service.settled()
+    expect(await accepts(port)).toBe(true)
+    waits.end(1)
+    await b.service.settled()
+    expect(await accepts(port)).toBe(false)
   })
 })
 

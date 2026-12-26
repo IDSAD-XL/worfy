@@ -126,8 +126,8 @@ opening and every address, close linking and pause it until the oldest of the te
 - The window says `Linking is paused until <time> after repeated failed attempts. Restart worfy to link sooner.`
 - The Machine shows one notification with the count and the addresses the attempts came from.
 - A worfy that tries to link during the pause learns that linking is paused, and not until when, if this Machine still
-  listens, as it does while it has a Linked machine or is linking to another one itself. Otherwise the port is closed,
-  and it gets "could not reach".
+  listens, as it does while it has a Linked machine, is linking to another one itself, or for up to two minutes after
+  "Remove". Otherwise the port is closed, and it gets "could not reach".
 - When the pause ends, an open window opens linking again by itself.
 
 The count is kept in memory, so a restart lifts the pause. Machines already linked are not affected.
