@@ -21,9 +21,11 @@ Source: review 459, 2026-12-25 (находки вне diff-а, стояли и �
 - [x] Test на каждый пункт, красный без исправления; в пункте 1 — таблица скрываемых и нескрываемых строк, не меньше пятнадцати каждого вида, на обоих Vendor-ах.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` of masking-pairs, masking-store, masking-link, masking-engine, masking-send exit 0; against the code of main 76 red · mac - · a90be8236c4f1e6971e090a806a8f475b8689c67
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` of masking-pairs, masking-store, masking-quit, masking-engine exit 0; against the code of main 99 red, against the first version 70 · mac - · c574414b9dbc6a2582d8bbe79fd571d783d516a8
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` of masking-frozen, masking-pairs, masking-engine, masking-store, masking-quit exit 0; against the code of main 113 red, against the second version 40 · mac - · aadc5f9f87dfc36133dc5bf2c1598c9d7d351511
 - [x] Прежние test-ы Masking зелёные, замер скорости назван в «Итоге»; `docs/features/masking.md` говорит то же, что код.
   - evidence: test-run pass · 97 test files of Masking and its docs exit 0; `pnpm typecheck` exit 0; eslint exit 0 · mac - · a90be8236c4f1e6971e090a806a8f475b8689c67
   - evidence: test-run pass · 126 test files of Masking, the registry and the docs exit 0; `pnpm typecheck` exit 0; eslint exit 0 · mac - · c574414b9dbc6a2582d8bbe79fd571d783d516a8
+  - evidence: test-run pass · 127 test files of Masking, the registry and the docs exit 0; `pnpm typecheck` exit 0; eslint exit 0 · mac - · aadc5f9f87dfc36133dc5bf2c1598c9d7d351511
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
