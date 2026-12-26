@@ -62,6 +62,7 @@ import { randomUUID } from 'node:crypto'
 import type { AgentEvent, OpenRequestEvent, PermissionOption } from '../../shared/agent/events'
 import { APPROVE_ALL_RULE } from '../../shared/agent/auto-approval'
 import { formatAnswers, type Question, type QuestionPick } from '../../shared/agent/questions'
+import { visible } from '../../shared/visible'
 import type { SessionBeforeYes } from './session/types'
 import { NOT_STARTED, type AskServer, type PermissionAsk, type PermissionAsker, type PermissionPick, type QuestionAsk, type QuestionReply } from '../vendors/session'
 import { fileToolField } from './tool-targets'
@@ -126,8 +127,8 @@ const CALL_SHOWN_MAX = 120
 /** The line a person reads when the call they allowed was not started. */
 export function notStartedText(request: PermissionAsk): string {
   const [line = ''] = (approvedCall(request).command ?? request.toolName).trim().split(/\r?\n/u)
-  const call = line.length > CALL_SHOWN_MAX ? `${line.slice(0, CALL_SHOWN_MAX)}…` : line
-  return `worfy did not start "${call}", though you allowed it: it could not save its record of this Session to the disk. Another program may hold the file, or the disk is full. The agent was told that nothing was run and can ask again.`
+  const call = visible(line.length > CALL_SHOWN_MAX ? `${line.slice(0, CALL_SHOWN_MAX)}…` : line)
+  return `worfy did not start "${call}", though you allowed it: it could not save its record of this Session to the disk. Another program may hold the file, or the disk is full. Nothing was run, and the turn goes on: the agent can ask for it again.`
 }
 
 const CANCELLED: Outcome = { kind: 'cancelled' }

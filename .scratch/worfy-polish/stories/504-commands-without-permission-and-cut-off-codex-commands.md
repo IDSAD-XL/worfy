@@ -110,7 +110,7 @@ Code: `src/main/quit-grace.ts:537-540` · key lines: 540
 
 ## 7. «Да» ждёт записи на диске
 
-Code: `src/main/agent/permissions.ts:280-306` · key lines: 281, 285, 300, 306
+Code: `src/main/agent/permissions.ts:281-307` · key lines: 282, 286, 301, 307
 
 ```ts
     const before = this.beforeYes(request.toolUseId, over.signal)

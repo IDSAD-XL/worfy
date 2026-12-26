@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fakeQueryFactory, type FakeCall } from '../../src/main/agent/fake-query'
-import { PermissionGate } from '../../src/main/agent/permissions'
+import { notStartedText, PermissionGate } from '../../src/main/agent/permissions'
 import { UNATTENDED_MODE_MESSAGE } from '../../src/main/agent/session-settings'
 import { SessionRegistry, type QueryRequest } from '../../src/main/agent/session'
 import type { YesEnd } from '../../src/main/agent/session/types'
@@ -714,6 +714,14 @@ describe('PermissionGate', () => {
       }
       expect(error).toHaveBeenCalledTimes(1)
       error.mockRestore()
+    })
+
+    it('the line to the person claims no words to the agent, which Codex does not get, and hides no character of the command', () => {
+      const text = notStartedText({ subject: 'x', toolName: 'commandExecution', toolUseId: 't1', input: { command: 'git push \u202Eniam' }, title: null, description: null, blockedPath: null, suggestions: [], options: [], signal: new AbortController().signal })
+      expect(text).toContain('worfy did not start "git push \\u202Eniam"')
+      expect(text).not.toContain('\u202E')
+      expect(text).toContain('Nothing was run, and the turn goes on')
+      expect(text).not.toMatch(/agent (was told|reads)/u)
     })
 
     it('worfy quits: a cancel, with no word of a failure', async () => {

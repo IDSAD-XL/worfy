@@ -25,6 +25,7 @@ import { isRunSession } from '../../src/main/schedules/run-sessions'
 import type { ProjectSkills } from '../../src/main/schedules/skills'
 import { TOUCH_MS } from '../../src/main/agent/live-sessions'
 import { canvasRunResume, canvasRunSessions, GIVE_BACK_WAIT_MS, noticeOf, RunWatch, runRecord, scheduleLaunch, ScheduledRuns, silentGit, worktreeInUse, WRITE_RETRY_MAX_MS, WRITE_RETRY_MS, type RunSession, type RunSessionStart, type ScheduledRunDeps, type ScheduleItem, type ScheduleRunNote } from '../../src/main/schedules/run'
+import { NOT_STARTED_MESSAGE } from '../../src/main/vendors/session'
 import { POST_DENIED_MESSAGE, POST_UNANSWERED_MESSAGE, PUSH_DENIED_MESSAGE, scheduledPushGuard } from '../../src/main/vendors/claude/push-guard'
 import { SCHEDULED_RUN_VARIABLE } from '../../src/main/vendors/session'
 import type { AgentEvent } from '../../src/shared/agent/events'
@@ -594,6 +595,10 @@ describe('scheduleLaunch and the push hook: the owner is asked in Off, Shadow an
 
     expect(await guardWith({ outcome: 'answered', option: 'deny', kind: 'deny' }).guard('Bash', { command }, WORKTREE, call)).toEqual({ allow: false, reason: POST_DENIED_MESSAGE })
     expect(await guardWith({ outcome: 'expired' }).guard('Bash', { command }, WORKTREE, call)).toEqual({ allow: false, reason: POST_UNANSWERED_MESSAGE })
+    // Allowed, but worfy could not let it start (worfy-polish ticket 504): not that nobody answered.
+    for (const each of [command, 'git push origin main']) {
+      expect(await guardWith({ outcome: 'not-started' }).guard('Bash', { command: each }, WORKTREE, call)).toEqual({ allow: false, reason: NOT_STARTED_MESSAGE })
+    }
     const refused = guardWith({ outcome: 'answered', option: 'allow', kind: 'allow' }, 'refuse')
     expect(await refused.guard('Bash', { command }, WORKTREE, call)).toEqual({ allow: false, reason: expect.stringMatching(/^This write to GitHub is refused/) as unknown })
     expect(refused.asked).toEqual([])

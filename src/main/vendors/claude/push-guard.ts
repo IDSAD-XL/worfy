@@ -20,7 +20,7 @@ import type { ApprovalRequest } from '../../agent/auto-approve/policy'
 import type { Parker } from '../../agent/auto-approve/park'
 import { scheduledRunCommand, type ProductToolDecision } from '../../agent/product-guard'
 import { guardedShell } from '../../agent/tool-targets'
-import type { ApprovalWhere, PushVerdict } from '../session'
+import { NOT_STARTED_MESSAGE, type ApprovalWhere, type PushVerdict } from '../session'
 import type { ToolUseGuard } from './options'
 
 /** The options of a call the owner is asked about: one answer, for this one call. */
@@ -92,6 +92,7 @@ export function scheduledPushGuard(push: ScheduledPush): ToolUseGuard {
       waits: () => push.active(),
     })
     if (end.outcome === 'answered') return end.kind === 'deny' ? { allow: false, reason: pushes ? PUSH_DENIED_MESSAGE : POST_DENIED_MESSAGE } : { allow: true, asked: true }
+    if (end.outcome === 'not-started') return { allow: false, reason: NOT_STARTED_MESSAGE }
     return { allow: false, reason: pushes ? PUSH_UNANSWERED_MESSAGE : POST_UNANSWERED_MESSAGE }
   }
 }
