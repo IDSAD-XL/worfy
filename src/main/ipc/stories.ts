@@ -67,7 +67,7 @@ import { remoteRepos } from '../github/inbox'
 import { readProjectSettings } from '../projects/settings'
 import { projectStore } from '../projects/store'
 import { claudeHome, dataRoot } from '../storage/paths'
-import { cachedPrCommits, isSingleRepo, repoFolderOf, storyFragmentCode, storyPathParts, ticketPrFromModel, type PrCommits, type TicketPr } from '../stories/code'
+import { cachedPrCommits, isSingleRepo, repoFolderOf, storyFragmentCode, storyPathParts, ticketPrFromModel, type PrCommits, type Remotes, type TicketPr } from '../stories/code'
 import type { StoryFile } from '../../shared/stories/schema'
 import type { WorkflowModel } from '../../shared/workflow/types'
 import { askFolder, gatherMaterial, StoryAsker, storyHeadOf, type AskSources } from '../stories/ask'
@@ -281,14 +281,14 @@ const ghSources = async (repo: string | null = null): Promise<Pick<AskSources, '
  * the number (a header of `PR -`), in the clone of the repository that line is of. A repository the Project does not
  * have is no PR: its number would be another repository's.
  */
-export function committedPrSources(gh: Pick<AskSources, 'prView' | 'prDiff'>, ticketPr: TicketPr, layout: (folder: string) => Promise<Pick<ProjectLayout, 'root' | 'repos'>>): Pick<AskSources, 'prView' | 'prDiff' | 'ticketPr'> {
+export function committedPrSources(gh: Pick<AskSources, 'prView' | 'prDiff'>, ticketPr: TicketPr, layout: (folder: string) => Promise<Pick<ProjectLayout, 'root' | 'repos'>>, remotes?: Remotes): Pick<AskSources, 'prView' | 'prDiff' | 'ticketPr'> {
   let clone: string | null = null
   return {
     ticketPr: async (folder, epic, num) => {
       const where = await layout(folder)
       const pr = await ticketPr(folder, epic, num, isSingleRepo(where))
       if (pr === null) return null
-      clone = repoFolderOf(where, pr.repo)
+      clone = await repoFolderOf(where, pr.repo, remotes)
       return clone === null ? null : pr.number
     },
     prView: (folder, pr) => gh.prView(clone ?? folder, pr),

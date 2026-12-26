@@ -265,7 +265,8 @@ mark is not a colour alone. There is no syntax highlighting. The code comes from
 - **Where the code is read.** For a committed story in Full mode, the commit that added the story to the main branch
   (`HEAD` of the Tickets folder when origin's main branch does not resolve). In Silent mode, the merge commit of the
   story's PR, or its head before the merge; a story whose header still says `PR -` takes its PR from the Ticket's
-  `PR:` line. For a story made by the button, the head of its PR, or the head of each chapter.
+  `PR:` line. The `<repo>` of that line is a name of the Profile or the repository's name on GitHub (its `origin`), when the
+  folder is called otherwise. For a story made by the button, the head of its PR, or the head of each chapter.
 - The fragment is looked for by its code in that commit, nearest to the story's line numbers, and shown with that
   commit's line numbers.
 - When the commit no longer holds the fragment in this form, the view shows the story's own code: "The code of the PR

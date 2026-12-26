@@ -26,6 +26,7 @@
 // Nothing here writes: git only reads objects (main-ref.ts: one `ls-tree` and one `cat-file --batch` per file read).
 import * as nativePath from 'node:path'
 import { fragmentTooLarge, type FragmentCode, type StoryCodeAt } from '../../shared/ipc/stories'
+import { sameRepo } from '../../shared/pr-inbox/rows'
 import type { StoryFragment } from '../../shared/stories/schema'
 import { ticketPrsOf, type Ticket, type TicketPr as PrOfTicket } from '../../shared/workflow/types'
 import type { ProjectLayout } from '../workflow/folder'
@@ -195,10 +196,29 @@ export type TicketPr = (root: string, epic: string, ticket: number, single: bool
 /** Whether the Project has one repository: a bare `PR: #N` is then its, whatever the `Repo:` line says. */
 export const isSingleRepo = (layout: Pick<ProjectLayout, 'repos'>): boolean => layout.repos.length < 2
 
-/** The folder gh and git read a PR of repository `repo` in: the Project's root for null, else the clone of that name; null for a name the Project does not have. */
-export function repoFolderOf(layout: Pick<ProjectLayout, 'root' | 'repos'>, repo: string | null): string | null {
+/** The repositories on GitHub of a clone, `owner/name` of its `origin`. */
+export type Remotes = (folder: string) => Promise<readonly string[]>
+
+/** Loaded when first asked: only a name that is no clone's needs it, and it pulls the PR inbox in. */
+const gitRemotes: Remotes = async (folder) => (await import('../github/inbox')).remoteRepos([folder])
+
+/**
+ * The folder gh and git read a PR of repository `repo` in: the Project's root for null, else the clone of that name in
+ * the Profile, else the one whose `origin` has that name on GitHub (a person writes `PR: <name on GitHub>#N`; the folder
+ * may be called otherwise). Null for a name the Project does not have, and for one two of its repositories have there.
+ */
+export async function repoFolderOf(layout: Pick<ProjectLayout, 'root' | 'repos'>, repo: string | null, remotes: Remotes = gitRemotes): Promise<string | null> {
   if (repo === null) return layout.root
-  return layout.repos.find((one) => one.name.toLowerCase() === repo.toLowerCase())?.path ?? null
+  const named = layout.repos.find((one) => one.name.toLowerCase() === repo.toLowerCase())
+  if (named !== undefined) return named.path
+  const found = new Map<string, string>()
+  for (const folder of layout.repos.length > 0 ? layout.repos.map((one) => one.path) : [layout.root]) {
+    for (const slug of await remotes(folder)) {
+      const key = slug.toLowerCase()
+      if (sameRepo(repo, slug) && !found.has(key)) found.set(key, folder)
+    }
+  }
+  return found.size === 1 ? [...found.values()][0]! : null
 }
 
 /** How long a Ticket's PR number is kept: `ticket done --pr` writes it once, and a Ticket without one gets it later. */
@@ -230,6 +250,8 @@ export interface StoryCodeOptions {
   prCommits?: PrCommits
   /** The PR of a Ticket, for a Silent story of the Ticket's PR whose header says `PR -`; none — such a story has no anchor. */
   ticketPr?: TicketPr
+  /** The repositories on GitHub of a clone; read from its `origin` by default. */
+  remotes?: Remotes
 }
 
 /** The Ticket a PR story is of, by its file name `NN-<slug>.md`; null for an Epic story and a name without a number. */
@@ -257,7 +279,7 @@ async function codeSource(layout: ProjectLayout, at: StoryCodeAt, options: Story
   if (layout.mode === 'silent') {
     // The Workflow folder is no commit of the code: the anchor is the PR's (see the top of the file).
     const pr = options.prCommits === undefined ? null : await storyPr(layout, at, options)
-    const folder = pr === null ? null : repoFolderOf(layout, pr.repo)
+    const folder = pr === null ? null : await repoFolderOf(layout, pr.repo, options.remotes)
     if (pr === null || folder === null) return null
     const commits = await options.prCommits!(folder, pr.number)
     const commit = commits.merge ?? commits.head

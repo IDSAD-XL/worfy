@@ -314,6 +314,45 @@ describe('the story file and its code through the source of the workflow (ADR-01
     expect(asked).toHaveLength(1)
   })
 
+  it("reads a Silent story whose Ticket names the repository as GitHub does, its folder named otherwise, in that repository's clone (worfy-polish 485)", async () => {
+    const lib = join(dir, 'silent-lib')
+    const { base, squash } = mainWithSquash(lib)
+    const root = join(dir, 'silent-app')
+    const single = silentWithStory(root, fixture('pr-en.md').replace('PR: #212', 'PR: -'))
+    const checkouts = [{ name: 'app', path: root }, { name: 'silent-lib', path: lib }]
+    const cart = fragmentsOf('pr-en.md').find((fragment) => fragment.path === 'src/cart.ts' && fragment.startLine === 10)!
+    const at = { path: 'demo-cart/stories/04-cart-total.md', pr: null }
+    let asked: string[] = []
+    const read = async (named: string, origins: Record<string, string>, repos = checkouts) => {
+      asked = []
+      const prCommits = (folder: string, pr: number) => {
+        asked.push(`${folder} #${String(pr)}`)
+        return Promise.resolve({ merge: squash, head: base })
+      }
+      const layout = { ...single, root: repos[0]?.path ?? lib, repos } as unknown as ProjectLayout
+      const ticketPr = ticketPrFromModel(() => Promise.resolve({ tickets: [{ epic: 'demo-cart', num: 4, prs: [{ repo: named, number: 212 }] }] }))
+      const code = await storyFragmentCode(layout, at, cart, { git: runner, prCommits, ticketPr, remotes: (folder) => Promise.resolve(origins[folder] === undefined ? [] : [origins[folder]]) })
+      return code.reason
+    }
+    const origins = { [root]: 'demo-org/app', [lib]: 'demo-org/Price-Lib' }
+    for (const named of ['price-lib', 'demo-org/price-lib']) {
+      expect(await read(named, origins)).toBeNull()
+      expect(asked).toEqual([`${lib} #212`])
+    }
+    // The one repository of a Project, listed by the Profile or not.
+    for (const repos of [[{ name: 'silent-lib', path: lib }], []]) {
+      expect(await read('price-lib', origins, repos)).toBeNull()
+      expect(asked).toEqual([`${lib} #212`])
+    }
+    // Another owner's, and a name two repositories of the Project have: no anchor, and gh is not asked.
+    expect(await read('other-org/price-lib', origins)).toBe('no-anchor')
+    expect(await read('price-lib', { [root]: 'other-org/price-lib', [lib]: 'demo-org/price-lib' })).toBe('no-anchor')
+    expect(asked).toEqual([])
+    // The name of a folder goes before a name on GitHub.
+    expect(await read('silent-lib', { [root]: 'demo-org/silent-lib', [lib]: 'demo-org/price-lib' })).toBeNull()
+    expect(asked).toEqual([`${lib} #212`])
+  })
+
   it('in a Project of one repository, named by its folder, a bare `PR: #N` is read at its root whatever `Repo:` says, and `PR: lib#N` is not read there (worfy-polish 436)', async () => {
     const repo = join(dir, 'silent-repo')
     const { base, squash } = mainWithSquash(repo)

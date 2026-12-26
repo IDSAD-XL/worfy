@@ -487,17 +487,17 @@ describe('stories.stop reaches a question (stories.ask) as well as a build: the 
 describe("a question about a committed story with `PR -`: gh runs in the repository of the Ticket's `PR:` line (worfy-polish 436)", () => {
   const layout = { root: '/shop', repos: [{ name: 'app', path: '/shop/app' }, { name: 'lib', path: '/shop/lib' }] }
   type Header = Partial<Pick<Ticket, 'repo' | 'pr' | 'prs'>>
-  const sourcesOf = (header: Header | null, repos = layout.repos) => {
+  const sourcesOf = (header: Header | null, repos = layout.repos, origins: Record<string, string[]> = {}) => {
     const asked: string[] = []
     const gh = {
       prView: (folder: string, number: number) => (asked.push(`view ${folder} ${String(number)}`), Promise.resolve({ title: '', body: '', comments: [] })),
       prDiff: (folder: string, number: number) => (asked.push(`diff ${folder} ${String(number)}`), Promise.resolve('')),
     }
     const ticketPr = ticketPrFromModel(() => Promise.resolve({ tickets: header === null ? [] : [{ epic: 'demo-cart', num: 4, ...header }] }))
-    return { asked, sources: committedPrSources(gh, ticketPr, (root) => Promise.resolve({ root, repos })) }
+    return { asked, sources: committedPrSources(gh, ticketPr, (root) => Promise.resolve({ root, repos }), (folder) => Promise.resolve(origins[folder] ?? [])) }
   }
-  const read = async (header: Header | null, repos = layout.repos) => {
-    const { asked, sources } = sourcesOf(header, repos)
+  const read = async (header: Header | null, repos = layout.repos, origins: Record<string, string[]> = {}) => {
+    const { asked, sources } = sourcesOf(header, repos, origins)
     const number = await sources.ticketPr!('/shop', 'demo-cart', 4)
     if (number !== null) {
       await sources.prView('/shop', number)
@@ -511,6 +511,11 @@ describe("a question about a committed story with `PR -`: gh runs in the reposit
     expect(await read({ prs: [{ repo: 'lib', number: 12 }] })).toEqual({ number: 12, asked: ['view /shop/lib 12', 'diff /shop/lib 12'] })
     expect(await read({ repo: 'gone', pr: 12 })).toEqual({ number: null, asked: [] })
     expect(await read(null)).toEqual({ number: null, asked: [] })
+  })
+
+  it('the clone of a repository the line names as GitHub does, its folder named otherwise (worfy-polish 485)', async () => {
+    const origins: Record<string, string[]> = { '/shop/app': ['demo-org/app'], '/shop/lib': ['demo-org/price-lib'] }
+    expect(await read({ prs: [{ repo: 'price-lib', number: 12 }] }, layout.repos, origins)).toEqual({ number: 12, asked: ['view /shop/lib 12', 'diff /shop/lib 12'] })
   })
 
   it.each([[[]], [[{ name: 'shop', path: '/shop' }]]])('in a Project of one repository (%j) a bare `PR: #N` is the root\'s whatever `Repo:` says, and `PR: lib#N` is not', async (repos) => {
