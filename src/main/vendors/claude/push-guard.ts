@@ -11,7 +11,8 @@
 //   repositories it goes by the one the push leaves from: the folder of the call, and a `cd` or `git -C` in it;
 // - anything else waits for the owner on the Session's gate as a park does (src/main/agent/auto-approve/park.ts): the
 //   request shows `parked`, the run raises its Attention item and notification from it, and it waits at most the park's
-//   limit in every Auto-approval mode — Off and Shadow too, where the policy itself would only refuse. Allow lets the
+//   limit at Off, Shadow and On alike, though at the first two the policy itself would only refuse. At All (worfy-polish
+//   ticket 497) it gets a yes at once and waits for nobody. Allow lets the
 //   call through, Deny refuses it, and no answer in the limit refuses it: the run then ends as Needs you;
 // - while a person leads the Session (the run ended and gave it back, Session.becomeAttended) nothing is asked: the
 //   person's own permission mode decides, as in any Session.

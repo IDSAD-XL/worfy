@@ -66,7 +66,8 @@ export interface ScheduleApproval {
   /**
    * Asked by the hook on `git push` and `gh pr create` (ADR-0118, how Q1 of the spec holds) before the owner is: a
    * hard deny is refused, anything else is the owner's to decide, in every mode — also what the policy would allow,
-   * could not read, or failed on. After close() every push is refused: there is no run to push for. Never rejects.
+   * could not read, or failed on; at All the gate says yes to that question in the owner's place (worfy-polish ticket 497).
+   * After close() every push is refused: there is no run to push for. Never rejects.
    */
   judgePush(request: ApprovalRequest, at: ApprovalAt): Promise<PushAnswer>
   /**

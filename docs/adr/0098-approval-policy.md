@@ -165,15 +165,19 @@ Attended Session-ы не меняются. Новое правило allow — �
     не действуют. Правила политики, её корни и порядок проверки прежние, и в On hard deny не снимает ни один ответ.
   - Отклонённый вариант «одобрять всё внутри Project-а без park»: отклонён он остаётся как поведение On. All берёт на себя
     владелец, одним подтверждением в меню Modes, для одного Project-а; по умолчанию Off.
-  - Пункт 7: строка `auto-approval` с режимом `all`, исходом `allow` и правилом `mode-all` есть и у All; в чате —
-    «Auto-approval All: allowed 5». В transcript-е у вызова стоит отметка `auto-approved`, у ручной Session это
-    единственный след.
+  - Пункт 7: строка `auto-approval` есть и у All: у запроса разрешения исход `allow` и правило `mode-all`, у вопроса и
+    плана в Run-е — исход и правило политики. В чате — «Auto-approval All: allowed 5», отказы и park названы, только если
+    были. В transcript-е у вызова стоит отметка `auto-approved`. У ручной Session и у Schedule это единственный след, и
+    живёт он только в открытом окне: ни закрытое и открытое снова окно, ни Schedule без окна его не оставляют.
+  - Product Session: запись вне её папки получает «да», как и остальные запросы, на один раз; без All она спрашивает в
+    любом permission mode. Чат Product Session вызовов не показывает, поэтому о такой записи в нём отдельная строка.
   - Amendment 2026-12-02 (scheduled run): «Push никогда не allow» верно для Off, Shadow и On. В All вопрос о записи в
-    GitHub на Claude Code получает «да».
+    GitHub на Claude Code получает «да». Так же читается [ADR-0118](0118-schedules.md): push scheduled run-а решает
+    владелец в каждом режиме, кроме All.
 
   Чего All не снимает. Отказ hook-а — не запрос: Harness guard с `deny` (все Session-ы Codex-а и Session-ы без человека),
   отказ в push scheduled run-у на Codex, merge мимо `land`. Выбор — не разрешение: вопрос с вариантами, подтверждение
-  плана, `profile_propose`, вопрос Card-а и ввод для MCP server-а остаются человеку, а в Session без человека отвечаются
+  плана, `profile_propose`, вопрос Card-а, окно Start Autopilot и ввод для MCP server-а остаются человеку, а в Session без человека отвечаются
   как в On. Пункт 8 в силе: режим лежит в данных worfy, агент его не переключает, debugging port и Node inspector держат
   Off. Ответ — на один запрос: ни `updatedPermissions`, ни `acceptForSession`, список Always allow не меняется; у запроса
   Codex-а с `grantRoot` само «да» по смыслу Codex-а действует до конца Session-а, и другого «да» на него нет.

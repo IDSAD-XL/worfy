@@ -21,7 +21,7 @@ Shadow and On act only in a Session without a person; All acts in every Session 
 | Off | The refusal of an unattended Session, as without Auto-approval. The policy is not asked. | `refused-dialog` |
 | Shadow | The same refusal as at Off: no hint, no park. | `auto-approval` with what the policy would have done: `would-allow`, `would-deny`, `would-park`, or `hard-deny`. |
 | On | The policy's decision (below). | `auto-approval` with `allow`, `deny`, `park` or `hard-deny`; a park also gets `park-answered` or `park-expired` when it ends. |
-| All | Yes. The policy is not asked; a question or a plan is answered as at On. | `auto-approval` with `allow` and the rule `mode-all`. |
+| All | Yes. The policy is not asked; a question or a plan is answered as at On. | `auto-approval` with the mode `all`: `allow` and the rule `mode-all` for a permission request, the policy's outcome and rule for a question or a plan. |
 
 The approval policy judges each request in a fixed order and gives one outcome with the rule that decided it:
 
@@ -82,12 +82,16 @@ policy is not asked, so neither its hard deny nor its park holds here.
   the write of a Schedule to GitHub. On Codex: its approval of a command, of a file change (one with a `grantRoot` too, by
   which Codex may write under that folder until the Session ends) and of a call of an MCP tool, and its request for more
   permissions of the sandbox, which is granted until the turn ends; in the other modes worfy answers that last one with an
-  error.
+  error. In Claude Code's Plan only mode a request to write is a permission as well and gets a yes; the plan itself waits
+  for you.
+- **A Product Session too:** its write outside its folder, which asks in every permission mode otherwise, gets a yes, for
+  this one write. That chat draws no tool calls, so it gets a line of its own with the tool, the path and the mark
+  `auto-approved` ([Product Session](product-session.md)).
 - **One request at a time.** Each yes covers one request. Nothing goes to the Always allow list, no rule is written to the
   Vendor's settings, and "accept for this Session" is never the answer. After a switch to another mode the next request is
   asked again.
-- **What stays with you:** a question with answer options, a plan to approve, a proposed Profile change, a Card's question
-  and the input an MCP server asks for. These are choices, not permissions. In a Session without a person they are answered
+- **What stays with you:** a question with answer options, a plan to approve, a proposed Profile change, a Card's question,
+  the Start Autopilot window an agent opens and the input an MCP server asks for. These are choices, not permissions. In a Session without a person they are answered
   as at On.
 - **What stays refused:** what a hook refuses, since that is no request: the guard's refusals, a push of a scheduled run on
   Codex, a merge past `land`. See [the hard deny without a request](#how-it-works).
@@ -96,14 +100,17 @@ policy is not asked, so neither its hard deny nor its park holds here.
   plans stay open. So does the parked file change of Codex with a `grantRoot`, whose card has no Accept: the agent asks
   again.
 - **Where to see it:** the call has the mark `auto-approved` in the transcript, on the line of the folded calls and on a
-  Subagent's row with the number of its calls. The mark lives while the app runs, as a permission card does; a transcript
-  read from its file has none. A run also writes the journal line of the table above, counts it in Run history, and adds
-  `Auto-approval All: allowed 5` to the line at the end. A Schedule has no such journal: its marks are in the transcript
-  of the Session it started.
+  Subagent's row with the number of its calls. Only the open window keeps the marks, and nothing saves them: a window that
+  was closed and opened again, or reloaded, has none for the calls before, and a Schedule that ran with no window open
+  leaves none. A transcript read from its file has none either. A run also writes the journal line of the table above,
+  counts it in Run history, and adds `Auto-approval All: allowed 5` to the line at the end; what the policy refused or
+  parked, a question or a plan, is named there only when there was some: `Auto-approval All: allowed 5, denied 2`. A
+  Schedule has no such journal.
 
 The agent cannot turn All on: the mode is not in the Profile, and no tool of worfy, no Card and no Schedule writes it. A
 worfy older than this mode reads it as Off for that Project and keeps the other settings; it skips such a journal line. A
-window of an older worfy on a Linked machine shows the mode as not available, and this window cannot turn All on there.
+window of an older worfy on a Linked machine shows the mode as not available. This
+window cannot turn All on there: the toast says that worfy on that Machine does not know the mode yet and needs an update.
 
 #### During a run
 
@@ -248,7 +255,7 @@ and those of the counters of a run's decisions on the [Flight Recorder](flight-r
 | `test/unit/auto-approve-summary.test.ts` | The decisions of a run in its journal, their counters for Run history and the line in the Orchestrator's chat at the end of a run. |
 | `test/contract/approve-all.test.ts` | All on the Session's gate and in Claude Code Sessions with a person: a command, a Subagent's write, an MCP tool, what stays with the person, the cards open when it is turned on, a mode that cannot be read. |
 | `test/contract/app-registry-approve-all.test.ts` | The app's Sessions read All from the Project of their folder. |
-| `test/unit/transcript-approved.test.tsx` | The mark `auto-approved` in the transcript: a call, folded calls, a Subagent's steps and its row. |
+| `test/unit/transcript-approved.test.tsx` | The mark `auto-approved` in the transcript: a call, folded calls, a Subagent's steps and its row; the line of a Product Session's write; that the approvals take no place in the history. |
 | `test/contract/permissions-background.test.ts` | A parked request of a background Subagent after the end of the turn: the owner's answer, the 60 minutes, a Force stop and a graceful one. |
 | `test/contract/auto-approve-claude.test.ts` | Auto-approval of an unattended Claude Code Session: Off unchanged byte for byte, Shadow, On, All, a switch during the run, the run's environment, a policy that cannot start or throws, a parked request of a background task, a Stop during a park. |
 | `test/contract/auto-approve-codex.test.ts` | The same on Codex over the fake app-server: Off, Shadow, On, All (with a person too), the variables pinned in Codex's shell and the owner's `include_only` that may drop them, the login-shell wrapper, a request closed while judged, a park and its ends, a file change with a `grantRoot`; a call of an MCP tool in each mode and in a scheduled run. |

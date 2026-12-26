@@ -145,9 +145,11 @@ Three layers hold this, all for Claude Code:
 - Each refusal carries a reason that the agent reads. The hook refuses in every permission mode, `bypassPermissions` too.
 - The Product Session folder is `docs/product/` of the Project in Full mode and `<Workflow folder>/product/` in Silent
   mode. When it cannot be found, every file write is refused.
-- A file write outside that folder is a question, not a refusal: the chat shows the permission card "Product Session
+- A file write outside that folder is a question, not a refusal, unless the Project's Auto-approval is All: the chat shows the permission card "Product Session
   wants to write <path>" with **Allow once**, **Always allow in <folder>** and **Deny**, in every permission mode,
-  `bypassPermissions` too. Allow once lets this write through; Deny refuses it, and the agent reads that the owner
+  `bypassPermissions` too. With Auto-approval at All no card appears: worfy allows this one write, adds no folder to the
+  list, and the chat shows one line with the tool, the path and `auto-approved`
+  ([Auto-approval](auto-approval.md#all)). Allow once lets this write through; Deny refuses it, and the agent reads that the owner
   denied it. Always allow in <folder> lets it through and adds the file's folder (not the whole repository) to the
   Project's list "Product Session may also write here"; a later write anywhere below that folder goes without a
   question, a write next to it is asked about again. For a file right in the Project's folder, in a folder above it or
