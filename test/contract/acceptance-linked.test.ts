@@ -4,7 +4,8 @@
 // Project's Orchestrator on the fake agent (src/main/agent/fake-query.ts). A calls B's channels through RemoteCalls, as
 // a window of A on B does (src/main/link/remote-calls.ts).
 // - Read only: A gets B's queue and B refuses `actions.ownerCheck`; nothing reaches B's Orchestrator.
-// - Full access: the decision A sends lands in the queue of the Orchestrator on B while its turn runs.
+// - Full access: the decision A sends lands in the queue of the Orchestrator on B while its turn runs. Its answer lost
+//   and Pass pressed again: one decision lands there, and A hears that it is sent (worfy-polish ticket 492).
 // - `needs: windows`: the build of B, the PC, comes to A from B's `hello` (its build and platform), and the item's line
 //   says so; once B is gone, "PC not connected".
 // - A worfy on B without the Acceptance view: the view says to update worfy there.
@@ -31,6 +32,7 @@ import type { LinkService } from '../../src/main/link/service'
 import { linkedBuildLine, linkedCommit, olderWorfyText } from '../../src/shared/acceptance/linked-build'
 import type { AcceptanceState } from '../../src/shared/ipc/acceptance'
 import type { AccessLevel } from '../../src/shared/ipc/link'
+import { LINK_LOST_ANSWER } from '../../src/shared/ipc/linked'
 import { defaultActionTemplates } from '../../src/shared/projects/action-templates'
 import type { EvidenceItem, Ticket, WorkflowModel } from '../../src/shared/workflow/types'
 import { ms } from '../time-scale'
@@ -78,11 +80,17 @@ const ticket: Ticket = {
 
 let scratch: string
 let bench: LinkBench | undefined
+/** What each open of B's Orchestrator for a decision waits for; undefined — nothing. */
+let slowStart: Promise<void> | undefined
+/** The opens that wait for it. */
+let starts = 0
 const registries: SessionRegistry[] = []
 const services: AcceptanceService[] = []
 
 beforeEach(() => {
   scratch = realpathSync(mkdtempSync(join(tmpdir(), 'worfy-acceptance-linked-')))
+  slowStart = undefined
+  starts = 0
   mkdirSync(join(scratch, 'repo'))
   mkdirSync(join(scratch, 'claude-home'))
   vi.stubEnv('WORFY_CLAUDE_HOME', join(scratch, 'claude-home'))
@@ -138,7 +146,13 @@ async function machineB() {
     branch: async () => 'main',
     workflow: async () => model,
     sessions: { create: () => { throw new Error('no Session Node is created') } },
-    orchestrators: { open: (projectId) => orchestrators.open(projectId) },
+    orchestrators: {
+      open: async (projectId) => {
+        starts += 1
+        await slowStart
+        return orchestrators.open(projectId)
+      },
+    },
     registry: { get: (sessionId) => registry.get(sessionId) },
     bindings: { setLaunch: () => undefined },
     acceptance: { check: (projectId, decision) => acceptance.checkDecision(projectId, decision), markSent: (projectId, decision) => acceptance.markSent(projectId, decision) },
@@ -217,6 +231,35 @@ describe('Acceptance on a Linked machine (worfy-acceptance ticket 07)', () => {
     const queue = (await pair.calls.call(pair.bId, 'acceptance.get', undefined)) as { ok: true; value: AcceptanceState }
     const row = queue.value.groups.flatMap((group) => group.rows).find((each) => each.kind === 'item')
     expect(row?.kind === 'item' ? row.sent?.verdict : null).toBe('pass')
+    pair.releases.release('turn')
+    await vi.waitFor(() => expect(pair.messages()).toEqual([WAVE, TEXT]))
+    pair.releases.release('turn')
+  })
+
+  it('the link loses the answer of a Pass while the Orchestrator starts, and Pass is pressed again: one decision goes, and the second press hears that it is sent', async () => {
+    const pair = await linkedPair('all')
+    const view = await pair.orchestrators.open(PROJECT)
+    const session = pair.registry.get(view.sessionId!)
+    await vi.waitFor(() => expect(session.state).toBe('idle'))
+    expect(session.send(WAVE)).toBe('sent')
+    expect((await pair.calls.call(pair.bId, 'acceptance.get', undefined)).ok).toBe(true)
+    let started = (): void => undefined
+    slowStart = new Promise((resolve) => (started = resolve))
+
+    const first = pair.calls.call(pair.bId, 'actions.ownerCheck', DECISION)
+    await vi.waitFor(() => expect(starts).toBe(1))
+    pair.alpha.service.connectionTo(pair.bId)!.terminate()
+    const lost = await first
+    // What the window reads as "may have been sent" (src/renderer/acceptance/useAcceptance.ts).
+    expect(lost).toEqual({ ok: false, error: 'actions.ownerCheck: beta is unreachable' })
+    expect((lost as { error: string }).error).toMatch(LINK_LOST_ANSWER)
+
+    await pair.alpha.service.connect(pair.bId)
+    const second = pair.calls.call(pair.bId, 'actions.ownerCheck', DECISION)
+    await vi.waitFor(() => expect(starts).toBe(2))
+    started()
+    expect(await second).toEqual({ ok: false, error: 'actions.ownerCheck failed: The decision on item 2 of shop 07 is already sent (pass): it waits for its line in the Ticket' })
+    expect(session.queued().items.map((each) => each.text)).toEqual([TEXT])
     pair.releases.release('turn')
     await vi.waitFor(() => expect(pair.messages()).toEqual([WAVE, TEXT]))
     pair.releases.release('turn')

@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react'
 import { create } from 'zustand'
 import { failureReason } from '../../shared/ipc/channels'
 import type { AcceptanceGroupName, AcceptanceItemRow, AcceptanceRow, AcceptanceSent, AcceptanceState } from '../../shared/ipc/acceptance'
+import { LINK_LOST_ANSWER, MAY_HAVE_BEEN_SENT } from '../../shared/ipc/linked'
 import type { OwnerCheckCopy, OwnerCheckPlatform, OwnerCheckVerdict } from '../../shared/projects/action-templates'
 import { invoke, readableReason, subscribe } from '../ipc'
 
@@ -22,9 +23,14 @@ export interface TypedWords extends Kept {
   words: string
 }
 
-/** Why main did not take the last decision on one item. */
+/** Why main did not take the last decision on one item, or that it may have (MAY_HAVE_BEEN_SENT: the link lost the answer). */
 export interface Refusal extends Kept {
   reason: string
+}
+
+/** The decisions on one item whose answer the link lost, with their words: each may have gone. */
+export interface Lost extends Kept {
+  tries: readonly { verdict: OwnerCheckVerdict; words: string }[]
 }
 
 /** What is kept for the items of each Ticket, by ticketKey. */
@@ -43,8 +49,10 @@ export interface AcceptanceStore {
   sending: Readonly<Record<string, OwnerCheckVerdict>>
   /** Decisions sent from this window that the queue does not mark Sent yet: the row reads "Sent" meanwhile. */
   sentHere: Readonly<Record<string, OwnerCheckVerdict>>
-  /** main's refusal of the last decision on an item ("reload the Acceptance view", Autopilot). */
+  /** main's refusal of the last decision on an item ("reload the Acceptance view", Autopilot), or that its answer was lost. */
   refused: KeptBy<Refusal>
+  /** Kept until main's mark on the item comes or goes, or a decision on it is answered as sent. */
+  lost: KeptBy<Lost>
   /**
    * The words typed for a decision, until main takes the decision: they outlive another row selected, a folded group
    * and a row that left its group (worfy-polish ticket 448). Only in this window's memory.
@@ -65,7 +73,7 @@ export const GROUP_TITLES: Readonly<Record<AcceptanceGroupName, string>> = {
 /** In work and Older stay closed until the owner opens them (spec, "Groups"). */
 const OPEN: Readonly<Record<AcceptanceGroupName, boolean>> = { ready: true, update: true, waits: true, failed: true, work: false, older: false }
 
-export const useAcceptanceStore = create<AcceptanceStore>(() => ({ state: null, error: null, selected: null, open: OPEN, sending: {}, sentHere: {}, refused: {}, typed: {} }))
+export const useAcceptanceStore = create<AcceptanceStore>(() => ({ state: null, error: null, selected: null, open: OPEN, sending: {}, sentHere: {}, refused: {}, lost: {}, typed: {} }))
 
 const ticketKey = ({ projectId, epic, num }: AcceptanceRow['ticket']): string => `${projectId}\n${epic}\n${num}`
 
@@ -113,6 +121,26 @@ function withShared<T extends Kept>(before: AcceptanceState | null, after: Accep
   return Object.fromEntries(Object.entries(by).map(([key, all]) => [key, all.map((each) => over(key, each))]))
 }
 
+/**
+ * What `store` keeps of the decisions once main's "Sent" on an item came or went since the queue `before`: what was said
+ * of an earlier decision there is out of date, and the words of one that has gone with a lost answer are gone. The item
+ * of a decision on its way is left to its answer (sendDecision).
+ */
+function afterMarks(before: AcceptanceState | null, store: AcceptanceStore): Pick<AcceptanceStore, 'refused' | 'lost' | 'typed'> {
+  let { refused, lost, typed } = store
+  if (Object.keys(refused).length === 0 && Object.keys(lost).length === 0) return { refused, lost, typed }
+  for (const row of (store.state?.groups ?? []).flatMap((group) => group.rows)) {
+    const was = rowAt(before, rowKey(row))
+    if (row.kind !== 'item' || was?.kind !== 'item' || was.item.text !== row.item.text) continue
+    if ((was.sent?.state === 'sent') === (row.sent?.state === 'sent')) continue
+    refused = withKept(store.state, refused, row, null)
+    if (store.sending[rowKey(row)] !== undefined) continue
+    if (row.sent?.state === 'sent') typed = withoutSentWords({ state: store.state, typed }, row, keptFor(store.state, lost, row)?.tries ?? [], row.sent.verdict)
+    lost = withKept(store.state, lost, row, null)
+  }
+  return { refused, lost, typed }
+}
+
 /** The item of `row` as something is kept for it now. */
 const itemOf = (state: AcceptanceState | null, row: AcceptanceItemRow): Kept => ({ index: row.item.index, text: row.item.text, shared: numbersOf(state, ticketKey(row.ticket), row.item.text).length > 1 })
 
@@ -128,8 +156,18 @@ export function keptWords(store: Pick<AcceptanceStore, 'typed'>, row: Acceptance
 }
 
 /** `words` as the comment of the item of `row`; empty words leave nothing. */
-const withWords = ({ state, typed }: AcceptanceStore, row: AcceptanceItemRow, words: string): AcceptanceStore['typed'] =>
+const withWords = ({ state, typed }: Pick<AcceptanceStore, 'state' | 'typed'>, row: AcceptanceItemRow, words: string): AcceptanceStore['typed'] =>
   withKept(state, typed, row, words === '' ? null : { ...itemOf(state, row), words })
+
+/**
+ * The words typed once main has marked a decision `verdict` on the item of `row`, one of `tries`: without those of the
+ * item when they went with it. The mark names no words: where tries of the verdict had others, nothing is taken out.
+ */
+function withoutSentWords(store: Pick<AcceptanceStore, 'state' | 'typed'>, row: AcceptanceItemRow, tries: Lost['tries'], verdict: OwnerCheckVerdict): AcceptanceStore['typed'] {
+  const words = typedFor(store, row)?.words.trim()
+  const could = tries.filter((each) => each.verdict === verdict)
+  return could.length > 0 && could.every((each) => each.words === words) ? withWords(store, row, '') : store.typed
+}
 
 export function typeWords(row: AcceptanceItemRow, words: string): void {
   useAcceptanceStore.setState((store) => ({ typed: withWords(store, row, words) }))
@@ -191,7 +229,8 @@ function accept(state: AcceptanceState): void {
     const after = shownRows(state, store.open)
     // A decision sent from here stays "Sent" until main marks the row, the row goes, or it is no longer the row decided.
     const sentHere = Object.fromEntries(Object.entries(store.sentHere).filter(([key]) => stillUnmarked(rowAt(store.state, key), rowAt(state, key))))
-    return { state, error: null, sentHere, typed: withShared(store.state, state, store.typed), refused: withShared(store.state, state, store.refused), selected: reselect(before, after, store.selected) }
+    const kept = { typed: withShared(store.state, state, store.typed), refused: withShared(store.state, state, store.refused), lost: withShared(store.state, state, store.lost) }
+    return { state, error: null, sentHere, ...afterMarks(store.state, { ...store, ...kept, state }), selected: reselect(before, after, store.selected) }
   })
 }
 
@@ -283,7 +322,9 @@ export interface CheckedIn {
  * Pass or Fail of an item: `actions.ownerCheck` with the item's text as the owner saw it, so main refuses a decision on
  * an item rewritten meanwhile. While main answers, the row's buttons are inactive; once sent, the row reads "Sent" and
  * the next row is selected and the words are gone, unless they were changed meanwhile; a refusal stays under the row's
- * buttons and in the list, with the words in the field.
+ * buttons and in the list, with the words in the field. So does "May have been sent" when the link lost the answer: the
+ * decision may go on there. It may be sent again: main refuses a second one while the first waits for its line. Once
+ * main's mark says that such a decision has gone, its words go too.
  */
 export async function sendDecision(row: AcceptanceItemRow, verdict: OwnerCheckVerdict, where: CheckedIn, words: string): Promise<void> {
   const key = rowKey(row)
@@ -294,21 +335,29 @@ export async function sendDecision(row: AcceptanceItemRow, verdict: OwnerCheckVe
   const { projectId, epic, num } = row.ticket
   // main sends the queue with its mark before it answers, and the mark may even be gone by then (the line came): a mark
   // of this window made after that would stay with nothing to take it away.
-  let marked = false
+  let marked = null as OwnerCheckVerdict | null
   const off = useAcceptanceStore.subscribe(({ state }) => {
     const now = rowAt(state, key)
-    if (now?.kind === 'item' && now.sent?.state === 'sent') marked = true
+    if (now?.kind === 'item' && now.sent?.state === 'sent') marked = now.sent.verdict
   })
   const result = await invoke('actions.ownerCheck', { projectId, epic, num, item: row.item.index, itemText: row.item.text, verdict, ...where, words })
   off()
   useAcceptanceStore.setState((store) => {
-    const rest = { sending: without(store.sending, key) }
-    if (!result.ok) return { ...rest, refused: withKept(store.state, store.refused, row, { ...decided, reason: failureReason('actions.ownerCheck', result.error) }) }
+    const lost = !result.ok && LINK_LOST_ANSWER.test(result.error)
+    const tries = [...(keptFor(store.state, store.lost, row)?.tries ?? []), ...(lost ? [{ verdict, words }] : [])]
+    const settled = result.ok || marked !== null || tries.length === 0
+    const rest = { sending: without(store.sending, key), lost: withKept(store.state, store.lost, row, settled ? null : { ...decided, tries }) }
+    const unsent = marked === null ? store.typed : withoutSentWords(store, row, tries, marked)
+    // A lost answer to a decision main has marked by then: it has gone.
+    if (!result.ok && !(lost && marked === verdict)) {
+      const reason = lost ? MAY_HAVE_BEEN_SENT : failureReason('actions.ownerCheck', result.error)
+      return { ...rest, typed: unsent, refused: withKept(store.state, store.refused, row, { ...decided, reason }) }
+    }
     const rows = shownRows(store.state, store.open)
     const at = rows.findIndex((each) => rowKey(each) === key)
     const next = at >= 0 && at + 1 < rows.length ? rowKey(rows[at + 1]!) : store.selected
-    const sentHere = !marked && stillUnmarked(row, rowAt(store.state, key)) ? { ...store.sentHere, [key]: verdict } : store.sentHere
-    const typed = typedFor(store, row)?.words.trim() === words ? withWords(store, row, '') : store.typed
+    const sentHere = marked === null && stillUnmarked(row, rowAt(store.state, key)) ? { ...store.sentHere, [key]: verdict } : store.sentHere
+    const typed = !result.ok ? unsent : typedFor(store, row)?.words.trim() === words ? withWords(store, row, '') : store.typed
     return { ...rest, sentHere, typed, selected: store.selected === key ? next : store.selected }
   })
 }

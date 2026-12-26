@@ -946,4 +946,162 @@ describe('on a Linked machine (worfy-acceptance ticket 07)', () => {
     await waitFor(() => expect(textOf(screen.getByTestId('acceptance-stable'))).toContain('Update worfy on Studio PC'))
     expect(screen.queryByTestId('acceptance-update')).toBeNull()
   })
+
+  describe('the link loses the answer to a decision (worfy-polish ticket 492)', () => {
+    const at = '2026-11-20T10:00:00.000Z'
+    const MAY = 'May have been sent: check the transcript before sending again'
+    const NO_ANSWER: IpcResult<unknown> = { ok: false, error: 'actions.ownerCheck: Studio PC did not answer in time' }
+    /** The PC sends its new queue: over the link, as every event of a window on a Linked machine. */
+    const changed = (state: AcceptanceState) => act(() => main.emit('linked.event', { machine: PC, channel: 'acceptance.changed', payload: state }))
+    const mark = () => {
+      const element = screen.queryByTestId('acceptance-row-refused')
+      return element === null ? null : [textOf(element), attrOf(element, 'title')]
+    }
+    const status = () => textOf(screen.getByTestId('acceptance-status'))
+    const words = () => (screen.getByTestId('acceptance-words') as HTMLTextAreaElement).value
+    const type = (value: string) => fireEvent.change(screen.getByTestId('acceptance-words'), { target: { value } })
+    const marked = (verdict: 'pass' | 'fail') => changed(queue({ ready: [{ ...WINDOWS_ITEM, sent: { verdict, at, state: 'sent' } }] }))
+    const press = async (...answers: (IpcResult<unknown> | Promise<IpcResult<unknown>>)[]) => {
+      windowOnPc()
+      await view(queue({ ready: [WINDOWS_ITEM] }), { ...onPc(), 'actions.ownerCheck': () => answers.shift()! })
+      await waitFor(() => expect(attrOf(screen.getByTestId('acceptance-pass'), 'aria-disabled')).toBe('false'))
+      fireEvent.change(screen.getByTestId('acceptance-words'), { target: { value: 'Works' } })
+      fireEvent.click(screen.getByTestId('acceptance-pass'))
+      await waitFor(() => expect(ownerChecks()).toHaveLength(1))
+    }
+
+    it.each(['did not answer in time', 'is unreachable'])('"%s": the row says that it may have been sent, not "Refused"; the words stay', async (lost) => {
+      await press({ ok: false, error: `actions.ownerCheck: Studio PC ${lost}` })
+      await waitFor(() => expect(status()).toBe(MAY))
+      expect(mark()).toEqual(['May have been sent', MAY])
+      expect((screen.getByTestId('acceptance-words') as HTMLTextAreaElement).value).toBe('Works')
+    })
+
+    it('a refusal of the handler there that ends with the same words is a refusal', async () => {
+      await press({ ok: false, error: 'actions.ownerCheck failed: git did not answer in time' })
+      await waitFor(() => expect(mark()).toEqual(['Refused', 'git did not answer in time']))
+    })
+
+    it("the mark of main comes after: the row reads Sent alone, and nothing of the lost answer is left once the mark goes", async () => {
+      await press(NO_ANSWER)
+      await waitFor(() => expect(status()).toBe(MAY))
+      changed(queue({ ready: [{ ...WINDOWS_ITEM, sent: { verdict: 'pass', at, state: 'sent' } }] }))
+      await waitFor(() => expect(status()).toBe('Sent · waits for the line (pass)'))
+      changed(queue({ failed: [WINDOWS_ITEM] }))
+      await waitFor(() => expect(status()).toBe(''))
+      expect(mark()).toBeNull()
+    })
+
+    it('the mark of main came before the answer was lost: the decision has gone, and the words with it', async () => {
+      let answer!: (result: IpcResult<unknown>) => void
+      await press(new Promise((resolve) => (answer = resolve)))
+      changed(queue({ ready: [{ ...WINDOWS_ITEM, sent: { verdict: 'pass', at, state: 'sent' } }] }))
+      await act(async () => answer(NO_ANSWER))
+      await waitFor(() => expect(status()).toBe('Sent · waits for the line (pass)'))
+      expect((screen.getByTestId('acceptance-words') as HTMLTextAreaElement).value).toBe('')
+    })
+
+    it.each([['pass', 'Works', ''], ['pass', 'Works well', 'Works well'], ['fail', 'Works', 'Works']] as const)('main marks a %s after the lost Pass, the field holds "%s": then "%s"', async (verdict, typed, left) => {
+      await press(NO_ANSWER)
+      await waitFor(() => expect(status()).toBe(MAY))
+      type(typed)
+      marked(verdict)
+      await waitFor(() => expect(status()).toBe(`Sent · waits for the line (${verdict})`))
+      expect(words()).toBe(left)
+    })
+
+    it.each(['fail', 'pass'])('the mark of the lost Pass comes while a %s with another comment is on its way, and that answer is lost too: the comment stays', async (verdict) => {
+      let answer!: (result: IpcResult<unknown>) => void
+      await press(NO_ANSWER, new Promise((resolve) => (answer = resolve)))
+      await waitFor(() => expect(status()).toBe(MAY))
+      type('No badge')
+      fireEvent.click(screen.getByTestId(`acceptance-${verdict}`))
+      await waitFor(() => expect(ownerChecks()).toHaveLength(2))
+      marked('pass')
+      await act(async () => answer(NO_ANSWER))
+      // The mark speaks for a Pass, not for a Fail.
+      await waitFor(() => expect(status()).toBe(`Sent · waits for the line (pass)${verdict === 'fail' ? MAY : ''}`))
+      expect(words()).toBe('No badge')
+    })
+
+    it.each([['Works', ''], ['Works well', 'Works well']])('pressed again with "%s", and main says that the first one is sent: the field then holds "%s", and that goes with the mark of main', async (typed, left) => {
+      const reason = 'The decision on item 1 of shop 09 is already sent (pass): it waits for its line in the Ticket'
+      let answer!: (result: IpcResult<unknown>) => void
+      await press(NO_ANSWER, new Promise((resolve) => (answer = resolve)))
+      await waitFor(() => expect(status()).toBe(MAY))
+      type(typed)
+      fireEvent.click(screen.getByTestId('acceptance-pass'))
+      await waitFor(() => expect(ownerChecks()).toHaveLength(2))
+      marked('pass')
+      await act(async () => answer({ ok: false, error: `actions.ownerCheck failed: ${reason}` }))
+      await waitFor(() => expect(status()).toContain(reason))
+      expect(words()).toBe(left)
+      changed(queue({ failed: [WINDOWS_ITEM] }))
+      await waitFor(() => expect(mark()).toBeNull())
+      expect(status()).toBe('')
+    })
+
+    describe('a lost Pass is forgotten: the same words typed later stay at the next mark', () => {
+      const unmarked = () => changed(queue({ ready: [WINDOWS_ITEM] }))
+      const staysAtMark = async () => {
+        type('Works')
+        marked('pass')
+        await waitFor(() => expect(status()).toContain('Sent · waits for the line (pass)'))
+        expect(words()).toBe('Works')
+      }
+
+      it('once a mark came', async () => {
+        await press(NO_ANSWER)
+        await waitFor(() => expect(status()).toBe(MAY))
+        marked('pass')
+        unmarked()
+        await staysAtMark()
+      })
+
+      it('once the next press is answered after a mark that came and went', async () => {
+        let answer!: (result: IpcResult<unknown>) => void
+        await press(NO_ANSWER, new Promise((resolve) => (answer = resolve)))
+        await waitFor(() => expect(status()).toBe(MAY))
+        fireEvent.click(screen.getByTestId('acceptance-pass'))
+        await waitFor(() => expect(ownerChecks()).toHaveLength(2))
+        marked('pass')
+        unmarked()
+        await act(async () => answer(NO_ANSWER))
+        await staysAtMark()
+      })
+
+      it('once the next press is answered as sent', async () => {
+        await press(NO_ANSWER, { ok: true, value: { sessionId: 's-1', text: 't', delivery: 'sent' } })
+        await waitFor(() => expect(status()).toBe(MAY))
+        fireEvent.click(screen.getByTestId('acceptance-pass'))
+        await waitFor(() => expect(words()).toBe(''))
+        await staysAtMark()
+      })
+
+      it('on another item with the same text', async () => {
+        const twin = (over: Partial<AcceptanceItemRow> = {}): AcceptanceItemRow => ({ ...WINDOWS_ITEM, item: { ...WINDOWS_ITEM.item, index: 5 }, ...over })
+        await press(NO_ANSWER)
+        await waitFor(() => expect(status()).toBe(MAY))
+        changed(queue({ ready: [WINDOWS_ITEM, twin()] }))
+        changed(queue({ ready: [twin()] }))
+        await waitFor(() => expect(pane().dataset.key).toBe(key(9, 5)))
+        type('Works')
+        changed(queue({ ready: [twin({ sent: { verdict: 'pass', at, state: 'sent' } })] }))
+        await waitFor(() => expect(status()).toBe('Sent · waits for the line (pass)'))
+        expect(words()).toBe('Works')
+      })
+    })
+
+    it("the mark of an item goes and an item with a refusal takes its number: the refusal stays with it", async () => {
+      const refused: IpcResult<unknown> = { ok: false, error: 'actions.ownerCheck failed: The Orchestrator has no Session' }
+      windowOnPc()
+      await view(queue({ ready: [item(3, 1, 'Check this', { sent: { verdict: 'pass', at, state: 'sent' } }), item(3, 2, 'Check that')] }), { ...onPc(), 'actions.ownerCheck': () => refused })
+      fireEvent.click(screen.getAllByTestId('acceptance-row')[1]!)
+      await waitFor(() => expect(attrOf(screen.getByTestId('acceptance-pass'), 'aria-disabled')).toBe('false'))
+      fireEvent.click(screen.getByTestId('acceptance-pass'))
+      await waitFor(() => expect(mark()?.[0]).toBe('Refused'))
+      changed(queue({ ready: [item(3, 1, 'Check that')] }))
+      expect(mark()).toEqual(['Refused', 'The Orchestrator has no Session'])
+    })
+  })
 })

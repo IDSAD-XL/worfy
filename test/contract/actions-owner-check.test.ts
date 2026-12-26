@@ -246,6 +246,31 @@ describe('actions.ownerCheck (worfy-acceptance ticket 03)', () => {
     h.releases.release('turn')
   })
 
+  it('two decisions on one item, of two windows at once or one after the other: the first goes, the others hear that it is sent (worfy-polish ticket 492)', async () => {
+    const h = await harness()
+    const refused = { ok: false, error: 'actions.ownerCheck failed: The decision on item 2 of demo 03 is already sent (fail): it waits for its line in the Ticket' }
+    const [first, second] = await Promise.all([h.invoke(DECISION), h.invoke({ ...DECISION, verdict: 'pass' })])
+    expect(first).toMatchObject({ ok: true, value: { text: TEXT } })
+    expect(second).toEqual(refused)
+    expect(await h.invoke(DECISION)).toEqual(refused)
+    await vi.waitFor(() => expect(h.messages()).toEqual([TEXT]))
+    expect(readSentDecisions(dataDir).map((each) => each.verdict)).toEqual(['fail'])
+    h.releases.release('turn')
+  })
+
+  it('a decision that did not go holds back no later one', async () => {
+    let closes = true
+    const h = await harness({
+      afterCheck: ({ sessionId, registry }) => {
+        if (closes) registry.get(sessionId).close()
+        closes = false
+      },
+    })
+    expect((await h.invoke(DECISION)).ok).toBe(false)
+    expect(await h.invoke(DECISION)).toMatchObject({ ok: true, value: { text: TEXT } })
+    h.releases.release('turn')
+  })
+
   it('while Autopilot runs in the Project: refused with the reason, nothing sent and nothing kept (spec Q6 (a))', async () => {
     const h = await harness({ autopilot: true })
     const result = await h.invoke(DECISION)
