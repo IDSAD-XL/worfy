@@ -79,7 +79,7 @@ Code: `src/renderer/pr-review/review-comments.tsx:497-497` · key lines: 497
 
 ## 6. Причина остановки — та, что выбрал человек
 
-Code: `src/main/autopilot/run.ts:3516-3522` · key lines: 3518, 3520
+Code: `src/main/autopilot/run.ts:3517-3523` · key lines: 3519, 3521
 
 ```ts
   private async stoppedOnRedMain(run: Run): Promise<boolean> {
@@ -95,24 +95,38 @@ Code: `src/main/autopilot/run.ts:3516-3522` · key lines: 3518, 3520
 - Почему здесь: ticket называет `run.ts`; продолжение и set-aside спрашивали main одинаково, теперь через один метод.
 - Без него: остановленный человеком Run был бы «failed» в Run history и срочной строкой у Assistant-а.
 - Требование: [Что происходит и что делаем](../issues/493-leftovers-of-batch-48.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: Stop во время чтения main перед set-aside отдельного test-а не имеет: метод тот же.
+- Риски и пробелы test-ов: оба места держат test-ы; crash worfy за секунды между Stop и `run-stopped` не проверялся.
 
-## 7. Что сознательно не меняли
+## 7. Ticket остановленного Run-а не теряется
+
+Code: `src/shared/autopilot/checkpoint.ts:73-73` · key lines: 73
+
+```ts
+const RESUMABLE_STOPS: ReadonlySet<string> = new Set(['user-force-stop', 'session-error', 'discarded', 'main-red', 'user-stop'])
+```
+
+- Что делает: Ticket-ы, которые назвал `run-stopped` с `user-stop`, следующий Run берёт в свой первый Wave, как после `main-red`.
+- Почему здесь: в ticket-е этого нет, нашёл review: следующий Run читает журнал, а не состояние на экране.
+- Без него: Ticket остался бы `claimed`, никто над ним не работал бы, а следующий Run кончился бы с `no-ready-wave`.
+- Требование: [Что происходит и что делаем](../issues/493-leftovers-of-batch-48.md#что-происходит-и-что-делаем)
+- Риски и пробелы test-ов: правило верно, пока Stop посреди Wave не называет Ticket-ов: на это есть test.
+
+## 8. Что сознательно не меняли
 
 - Отказ main на перенос, если окно ещё не узнало об удалении: причина видна над diff-ом, как раньше.
 - `boundaryWaits`, снятие паузы в `continuity.ts`, `changed` и `clones` приложения: код верен, добавлены только test-ы.
 
-## 8. Как проверено
+## 9. Как проверено
 
 - На базе новые test-ы пунктов 1–4 красные, с исправлением зелёные. Новые test-ы прошли по десять раз.
 - 99 файлов test-ов тронутых модулей и их соседей, typecheck, eslint изменённых файлов, `check-feature-docs`, `check-personal` — exit 0.
-- 12 mutant-ов, все красные. gate fast, e2e и окно Electron не запускались.
+- 16 mutant-ов, все красные. gate fast, e2e и окно Electron не запускались.
 
 ## Проверить себя
 
 ### 1. Почему при Force stop метод ничего не отправляет в цикл?
 Ответ: шаг Force stop уже стоит в очереди за этим шагом и сам закончит Run со своей причиной.
-Строки: `src/main/autopilot/run.ts:3516-3522`
+Строки: `src/main/autopilot/run.ts:3517-3523`
 
 ### 2. Почему свой Delete комментария, который ждал переноса, не даёт toast-а?
 Ответ: пока изменение этого окна идёт, `own` больше нуля, и эффект ничего не делает; потом перенос снимает сам Delete.
