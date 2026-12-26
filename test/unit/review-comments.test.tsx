@@ -870,6 +870,17 @@ describe('an Edit or a Move open while another comment is deleted or moved (worf
         await waitFor(() => expect(main.draft!.payload.comments).toEqual([on(40, 'Off, new.'), on(3, 'Off.')]))
       })
 
+      it('the Edit of another comment saved here meanwhile: the Move stays with its own', async () => {
+        await moving()
+        await editing(box('Off too.'), 'Off too, new.')
+        press(box('Off.'), 'move')
+        saveKey()
+        await waitFor(() => expect(screen.queryByTestId('changes-comment-popover')).toBeNull())
+        await settle()
+        fireEvent.click(within(line(3)).getByTestId('changes-line-plus'))
+        await waitFor(() => expect(main.draft!.payload.comments).toEqual([on(3, 'Off.'), on(41, 'Off too, new.')]))
+      })
+
       it('its Edit open too, with text typed: one toast, with the text', async () => {
         await moving()
         await editing(box('Off.'), 'Off, new.')

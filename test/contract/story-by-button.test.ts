@@ -503,6 +503,21 @@ describe('the story of an Epic before its end', () => {
     expect(requests[0]!.prompt).toContain(`Ticket 04 — Ticket 4\nReady: yes\nPR: #212\nHead: ${HEAD}\n`)
   })
 
+  it('a chapter without a `Repo:` line in a Project whose first clone is not on GitHub: not ready, the reason names that clone (worfy-polish 493)', async () => {
+    next.structured = answer('epic-ru')
+    const world = deps({ author: 'dev-me', viewer: 'dev-me', heads: {} })
+    const { epics } = await world.workflow('')
+    const maker = new StoryMaker({
+      ...world,
+      repos: () => Promise.resolve([{ ...REPO, name: 'app' }]),
+      clones: () => Promise.resolve(['docs', 'app']),
+      workflow: () => Promise.resolve({ epics, tickets: [ticket(4, 212)] }),
+    })
+    await make(maker, { kind: 'epic', epic: 'demo-cart' })
+    expect(requests[0]!.prompt).toContain('Ticket 04 — Ticket 4\nReady: no — the head of PR #212 could not be read: docs is not a repository of the Project on GitHub')
+    expect(ghReads).toEqual([])
+  })
+
   it('the clones of the Project could not be read: the build ends with that reason, no PR is read', async () => {
     const world = { ...deps({ author: 'dev-me', viewer: 'dev-me', heads: {} }), clones: () => Promise.reject(new Error('the Profile is broken')) }
     expect((await make(new StoryMaker(world), { kind: 'epic', epic: 'demo-cart' })).outcome).toEqual({ status: 'failed', reason: 'The repositories of the Project could not be read: the Profile is broken' })
