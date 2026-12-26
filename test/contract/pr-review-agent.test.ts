@@ -487,6 +487,14 @@ describe('how the turn of an Agent review ended', () => {
     expect(s.changed.at(-1)).toEqual(pull)
   })
 
+  it('a long reason is cut: the bar has one line for it', { timeout: ms(30_000) }, async () => {
+    const { s, sessionId } = await inTurn('pr-review-agent-failed')
+    vi.spyOn(s.registry.get(sessionId), 'turnsEnded', 'get').mockReturnValue({ count: 1, failure: 'x'.repeat(301) })
+    s.releases.release('end')
+    await vi.waitFor(() => expect(s.agent.watching()).toBe(0), { timeout: ms(10_000) })
+    expect(s.onDisk().agent).toEqual({ sessionId, state: 'stopped', reason: `${'x'.repeat(300)}…` })
+  })
+
   it('a turn a person interrupted: stopped, and the reason says so', { timeout: ms(30_000) }, async () => {
     const { s, sessionId } = await inTurn('interrupt')
     await s.registry.get(sessionId).interrupt()
