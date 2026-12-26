@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { LOCK_STALE_MS, LOCK_WAIT_MS, PrReviewDrafts, REFUSED_MS } from '../../src/main/github/pr-review-draft'
-import { reviewDraftSchema, type ReviewDraft } from '../../src/shared/ipc/pr-review'
+import { reviewDraftSchema, submitPending, UNCONFIRMED, type ReviewDraft } from '../../src/shared/ipc/pr-review'
 import { removeTestTree } from '../remove'
 import { scriptNode } from '../script-node'
 import { withoutSessionVariables } from '../session-variables'
@@ -232,6 +232,25 @@ describe('pr-review-draft', () => {
       }
       expect(readFileSync(file, 'utf8')).toBe(before)
     }
+  })
+
+  // The words are the app's own (UNCONFIRMED): changed there alone, the script would write into such a draft again.
+  it('refuses a draft whose Submit GitHub did not confirm, by the rule of the app (submitPending); one GitHub refused is written (worfy-polish 499)', { timeout: ms(30_000) }, () => {
+    const pending = draft({ agent: { sessionId: 'session-1', state: 'done' }, error: `${UNCONFIRMED}: gh: timed out` })
+    expect(submitPending(pending)).toBe(true)
+    reset(pending)
+    const before = readFileSync(file, 'utf8')
+    for (const args of [['comment', 'src/cart.ts', '3', 'Hello.'], ['summary', 'Hi.'], ['verdict', 'comment'], ['done']]) {
+      const run = draftCli([SLUG, ...args])
+      expect(run.status, args[0]).toBe(1)
+      expect(run.stderr).toBe('pr-review-draft: GitHub did not confirm the review yet, so it may be there already and its texts stay as they went: nothing written. Tell the person: Submit in worfy looks for it on GitHub\n')
+    }
+    expect(readFileSync(file, 'utf8')).toBe(before)
+
+    const refused = draft({ agent: { sessionId: 'session-1', state: 'done' }, error: 'GitHub refused the review: 422' })
+    expect(submitPending(refused)).toBe(false)
+    reset(refused)
+    expect(draftCli([SLUG, 'comment', 'src/cart.ts', '3', 'Hello.'])).toMatchObject({ status: 0 })
   })
 
   it('in a scheduled run: only a draft this run started and still writes; any other stays as it is', { timeout: ms(60_000) }, () => {

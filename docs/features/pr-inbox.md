@@ -343,8 +343,9 @@ review is not finished: the bar says "Agent stopped" and why, for example "You'v
 The comments written so far stay in the draft, **Finish review** works, and **Ask the agent to add comments** starts a new
 Session for the rest; worfy does not repeat the turn by itself. Or go on in the same Session: write "continue" once the
 limit is over, or "Only look at src" after your Interrupt. The bar says "Agent is writing the review…" again, the comments
-of that turn come into the draft, and its end finishes the review. After a restart of worfy this works once Review mode was
-opened on the pull request with that Session open; before that the Session is told that the review was stopped.
+of that turn come into the draft, and its end finishes the review. After a restart of worfy, or when you closed that Session and
+opened it again, this works once Review mode has read the draft with that Session open: open the pull request in it again.
+Before that the Session is told that the review was stopped.
 A review is still being written while the Session has a background task, such as a Subagent that checks something after the
 Session's turn ended. When the last task ends, worfy waits up to 2 minutes for the turn it starts. A task that never ends
 does not hold you: Stop and Take over work, and closing the Session ends the review.
@@ -355,7 +356,9 @@ that were in its queue wait for **Send queued**. Stopped before its agent has st
 interrupted, as after an Interrupt. The Session can change nothing in the review any more, whatever you write to it: the
 bar stays at "Agent stopped", without a reason.
 After a finished review you may ask its Session for one more comment ("Also comment on line 3"), without Take over: the
-comment comes to its line in Review mode while the Session works, as during the review, and the bar counts it.
+comment comes to its line in Review mode while the Session works, as during the review, and the bar counts it. After a
+Submit that GitHub did not confirm the Session can add nothing more, so the texts stay the ones that went: its script
+refuses and tells the agent why.
 When worfy quit, updated or crashed while the agent wrote, nobody writes that review any more: the next time Review mode
 reads the draft, the bar says "Agent stopped", the comments the agent wrote stay, and **Finish review** works. If you
 continue that Session later, it can add nothing to the review (worfy tells it the review was stopped): click **Ask the

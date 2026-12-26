@@ -22,8 +22,8 @@
 // run in the draft (`agent.run`) and in WORFY_SCHEDULED_RUN_ID. A draft of the person, of an Agent review they started or of
 // another run is refused, and so is one whose review is done.
 // The comments and the summary of the person are never changed. Refused, with nothing written: no draft, a draft
-// being submitted or submitted, and an Agent review the person stopped (Stop or Take over in worfy; in a draft of a
-// scheduled run also by a change of theirs).
+// being submitted or submitted, one whose Submit GitHub did not confirm (UNCONFIRMED), and an Agent review the person
+// stopped (Stop or Take over in worfy; in a draft of a scheduled run also by a change of theirs).
 //
 // The draft file has two writers, worfy's main process and this script. Each takes the lock `<file>.lock` (a file
 // created only when it does not exist yet) for its read, change and write, writes a temporary file beside the draft
@@ -35,8 +35,8 @@
 // Nothing here reaches GitHub: the person submits the review in worfy.
 //
 // Output (stdout, English): `pr-review-draft: wrote <file>: <what>`.
-// Exit codes: 0 — written; 1 — refused (no draft, submitting or submitted, stopped, the person's summary, a line past
-// the end of the file), nothing written; 2 — usage error, a project that is not registered, a draft file that is not a
+// Exit codes: 0 — written; 1 — refused (no draft, submitting or submitted, a Submit not confirmed, stopped, the
+// person's summary, a line past the end of the file), nothing written; 2 — usage error, a project that is not registered, a draft file that is not a
 // review draft of this pull request, or a write that failed.
 "use strict"
 
@@ -69,6 +69,11 @@ const REFUSED_MS = 1_000
 const ATTEMPTS = 5
 /** GitHub's longest comment body, in characters (src/shared/ipc/pr-review.ts). */
 const MAX_CHARS = 65_536
+/**
+ * The words of a Submit GitHub did not confirm in the `error` of the draft (src/shared/ipc/pr-review.ts, UNCONFIRMED and
+ * submitPending): the review may be on GitHub, and worfy finds it there only by the texts that went.
+ */
+const UNCONFIRMED = "GitHub did not confirm the review"
 const REPO = /^([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)\/([A-Za-z0-9._-]+)#([1-9][0-9]*)$/
 const VERDICTS = { comment: "COMMENT", approve: "APPROVE", request_changes: "REQUEST_CHANGES" }
 /** The scheduled run this Session is, by its id; "" for one that got none (no review drafts), null outside a run. */
@@ -215,6 +220,7 @@ function refuse(draft) {
     // Named by its run, so a run never writes into the draft of a person, of their Agent review or of another run.
     if (RUN !== null && (!isObject(draft.agent) || RUN === "" || draft.agent.run !== RUN)) die(1, "this scheduled run did not start this review draft: nothing written")
     if (RUN !== null && draft.agent.state !== "writing") die(1, "the review is done: nothing written")
+    if (typeof draft.error === "string" && draft.error.includes(UNCONFIRMED)) die(1, `${UNCONFIRMED} yet, so it may be there already and its texts stay as they went: nothing written. Tell the person: Submit in worfy looks for it on GitHub`)
 }
 
 /** The commit the lines of the draft are on. */

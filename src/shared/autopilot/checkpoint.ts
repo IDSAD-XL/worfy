@@ -26,7 +26,8 @@
 // - The ladder of stuck Tickets (worfy-stuck-agents tickets 01, 05): per Ticket of the Run, its
 //   ticket-continued lines and whether it was set aside (ticket-set-aside).
 // - The Stop a person asked: a run-stopping without a run-continued after it. A Run cut off with one is not to go
-//   on: the start of the app ends it (run.ts, readCutOff; worfy-polish ticket 315).
+//   on: the start of the app ends it (run.ts, readCutOff; worfy-polish ticket 315). `stoppingLeft`: the Tickets that
+//   line says nobody works on, for the run-stopped the start writes (worfy-polish ticket 499).
 // - The end: run-stopped's reason and Tickets. The Run is cut off when it has no run-stopped: suspended
 //   (run-suspended), or the app was killed (the Flight Recorder
 //   gives such a Run the outcome `cut-off`, src/shared/flight-recorder/facts.ts). A run-suspended after its
@@ -125,6 +126,8 @@ export interface RunCheckpoint {
   ladder: { epic: string; ticket: string; continued: number; setAside: boolean }[]
   /** The Stop a person asked, by the reason its run-stopped is to say; null when none, or when the Run went on since. */
   stopping: string | null
+  /** The Tickets the line of that Stop leaves to the next Run; none without them, and in a journal from before worfy-polish ticket 499. */
+  stoppingLeft: string[]
   /** The Run's run-stopped; null without one. */
   stopped: { reason: string; tickets: string[]; at: string } | null
   /**
@@ -173,6 +176,7 @@ export function runCheckpoint(events: readonly JournalEvent[], options: { skippe
   const ladder = new Map<string, RunCheckpoint['ladder'][number]>()
   let edits: RunCheckpoint['edits'] = { add: [], remove: [] }
   let stopping: string | null = null
+  let stoppingLeft: string[] = []
   let stopped: RunCheckpoint['stopped'] = null
   let suspended: { after: ContinuedAfter; at: string } | null = null
   const before = options.before ?? null
@@ -269,6 +273,7 @@ export function runCheckpoint(events: readonly JournalEvent[], options: { skippe
         break
       case 'run-stopping':
         stopping = event.reason
+        stoppingLeft = [...(event.left ?? [])]
         break
       case 'run-stopped':
         stopped = { reason: event.reason, tickets: [...(event.tickets ?? [])], at: event.at }
@@ -282,6 +287,7 @@ export function runCheckpoint(events: readonly JournalEvent[], options: { skippe
         // It went on: by a build that did not know a Stop from before the restart, or because a person resumed it.
         suspended = null
         stopping = null
+        stoppingLeft = []
         stopped = null
         break
       case 'continue-refused':
@@ -333,6 +339,7 @@ export function runCheckpoint(events: readonly JournalEvent[], options: { skippe
     retry,
     ladder: [...ladder.values()],
     stopping,
+    stoppingLeft,
     stopped,
     cutOff,
     unknownSideEffects: [...marks.values()],

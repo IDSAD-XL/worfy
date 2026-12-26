@@ -435,7 +435,9 @@ export class PrReviewAgent {
 
   /**
    * Follows a review that is over, `draft` as the view has it, while its Session lives. Nothing when it is
-   * followed already, or was a scheduled run's: the script refuses to write there.
+   * followed already, or was a scheduled run's: the script refuses the run there. It does not refuse the Session once the
+   * run gave it to a person (its process then has no mark of the run) and the review was finished: a comment added so is
+   * told to no window, the next read of the draft shows it, and Submit refuses one no window showed.
    */
   private followLate(pull: ReviewPull, sessionId: string, draft: ReviewDraft): void {
     const key = keyOf(pull.root, pull.repo, pull.number)
@@ -594,7 +596,8 @@ export class PrReviewAgent {
       if (answer.problem !== null) throw new Error(answer.problem)
       entry.unobserve()
     } catch (error) {
-      if (error === LEAVE) return this.end(key)
+      // A new Agent review of the pull request may have begun meanwhile: its watch is not this one's to end.
+      if (error === LEAVE) return this.watches.get(key) === entry ? this.end(key) : undefined
       // The next look tries again, while the turn runs.
       entry.late = late
       if (!entry.told) this.warn(`[pr-review] the Agent review of ${pull.repo}#${pull.number} goes on, its draft is not marked writing yet: ${String(error)}`)

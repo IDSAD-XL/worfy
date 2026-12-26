@@ -424,7 +424,7 @@ for a thread worfy did not start it first asks "This Session may be open in a te
 
 **Model, effort and permission mode.** Three pickers sit under the input field and the header shows the current values.
 Until worfy has read them from the Session the pickers are off and the queue does not show; a read that failed goes again
-after a second, then later each time, once a minute at the most.
+after a second, and the pause between two tries doubles, up to a minute.
 The lists below are Claude Code's; a Codex Session's, and its permission requests, are on [Vendors](vendors.md). At their end, the chip «Habits · N» manages the
 owner's Habits of the Session's Project ([Habits](habits.md#the-habits-chip)).
 
@@ -724,7 +724,8 @@ A Ticket that waits for your answer shows its `Blocked reason:`, a field and Ope
 worfy's words first (the Ticket, its `Blocked reason:`, write the answer into the Ticket and set it back to open; during
 an Autopilot run also not to start it in this Wave), then your words unchanged. During a run the line "Autopilot runs:
 your answer waits in its queue and changes the run" stands under the field. The Ask then reads "Sent" and leaves the
-number until the Ticket's `Status:`, `Blocked reason:` or question changes; a day without a change and it reads "Not recorded yet"
+number until the Ticket's `Status:` or `Blocked reason:` changes, or the Ticket asks another question or another step; a
+day without such a change and it reads "Not recorded yet"
 with Send again. When the "Sent" mark cannot be kept, the reason stands under the field and the Ask does not read
 "Sent". The Resume Asks open in place too. An Autopilot run a restart cut off says what cut it off and when, with
 Resume and Discard, as its line on the Canvas. A run that ended in a failure gives the reason from its journal, with
