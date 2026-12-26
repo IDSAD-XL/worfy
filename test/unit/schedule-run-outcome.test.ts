@@ -1234,6 +1234,7 @@ describe('ScheduledRuns: background tasks and a person (worfy-polish ticket 316)
         id: 'session-1',
         state: 'idle',
         account: null,
+        queued: () => ({ items: [entry], paused: true }),
         handOverQueue: () => (steps.push('taken'), { items: [entry], paused: held }),
         adoptQueue: (taken: { items: readonly unknown[]; paused: boolean }) => (steps.push('back'), adopted.push(taken)),
       }
@@ -1262,6 +1263,7 @@ describe('ScheduledRuns: background tasks and a person (worfy-polish ticket 316)
         id: 'session-1',
         state: 'idle',
         account: null,
+        queued: () => queue.snapshot(),
         handOverQueue: () => queue.takeAll(),
         adoptQueue: (taken: { items: readonly QueueEntry[]; paused: boolean }) => queue.adopt(taken),
       }

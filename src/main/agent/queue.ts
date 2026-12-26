@@ -1,7 +1,8 @@
 // The message queue of a Session (ticket 19). A message the user sends while a turn runs does not
 // go to Claude Code: it waits here, and the Session takes the next one after each turn's `result`.
 // Interrupt holds the queue (`paused`): its messages stay, and go only when the user asks for them
-// ("Send queued"). Only messages already in the queue are held: an empty queue is never held, so
+// ("Send queued"). A crash, a restart of worfy and others hold it too: only an Interrupt marks it (`interrupted`), so that the
+// list does not tell of one nobody made. Only messages already in the queue are held: an empty queue is never held, so
 // what the user queues after the held messages are sent or removed goes on its own again. One message may
 // stand in a held queue and not be held (QueueEntry.goes): it goes by itself, past the held ones. The
 // queue lives in main, so switching the window between the Canvas and the
@@ -55,9 +56,16 @@ export interface QueueEntry extends MessageMarks {
   goes?: boolean | undefined
 }
 
+/** The messages of a queue that goes to another one: held or not, as in QueueSnapshot. */
+export interface TakenQueue extends Pick<QueueSnapshot, 'paused' | 'interrupted'> {
+  items: readonly QueueEntry[]
+}
+
 export class MessageQueue {
   private items: QueueEntry[] = []
   private held = false
+  /** Whether an Interrupt held it; false while it is not held. */
+  private interrupted = false
 
   /** `onChange` gets every new state of the queue, as a copy. */
   constructor(private readonly onChange: (snapshot: QueueSnapshot) => void) {}
@@ -71,7 +79,11 @@ export class MessageQueue {
   }
 
   snapshot(): QueueSnapshot {
-    return { items: this.items.map((item) => ({ id: item.id, text: messageText(item.text, item.attachments), ...(item.run === undefined ? {} : { run: item.run }) })), paused: this.held }
+    return { items: this.items.map((item) => ({ id: item.id, text: messageText(item.text, item.attachments), ...(item.run === undefined ? {} : { run: item.run }) })), ...this.hold }
+  }
+
+  private get hold(): Pick<QueueSnapshot, 'paused' | 'interrupted'> {
+    return { paused: this.held, ...(this.held && this.interrupted ? { interrupted: true } : {}) }
   }
 
   /** Each message, oldest first: whether it is held, and what its `prompt` event will say. */
@@ -115,9 +127,12 @@ export class MessageQueue {
     this.changed()
   }
 
-  /** Holds every message in the queue: take() gives nothing until resume(). An empty queue is not held. */
-  pause(): void {
-    if (this.items.length === 0 || (this.held && this.first === undefined)) return
+  /** Holds every message in the queue: take() gives nothing until resume(). An empty queue is not held. `interrupted`: an Interrupt does. */
+  pause(interrupted = false): void {
+    if (this.items.length === 0) return
+    const known = !interrupted || (this.held && this.interrupted)
+    if (this.held && this.first === undefined && known) return
+    this.interrupted = interrupted || (this.held && this.interrupted)
     this.held = true
     this.items = this.items.map((item) => ({ ...item, goes: false }))
     this.changed()
@@ -127,8 +142,8 @@ export class MessageQueue {
    * Takes every message out, with whether they were held: for a Session that replaces this one
    * (Autopilot hands the Orchestrator back, worfy-daily ticket 04). The queue is left empty.
    */
-  takeAll(): { items: QueueEntry[]; paused: boolean } {
-    const taken = { items: this.items, paused: this.held }
+  takeAll(): TakenQueue & { items: QueueEntry[] } {
+    const taken = { items: this.items, ...this.hold }
     if (this.items.length === 0) return taken
     this.items = []
     this.held = false
@@ -142,10 +157,11 @@ export class MessageQueue {
   }
 
   /** Puts messages taken from another queue (takeAll) before this one's, but behind its entries of `after`; held as they were there, with all of this one's but those that go by themselves; none of them does. */
-  adopt(taken: { items: readonly QueueEntry[]; paused: boolean }, after: ReadonlySet<string> = new Set()): void {
+  adopt(taken: TakenQueue, after: ReadonlySet<string> = new Set()): void {
     if (taken.items.length === 0) return
     const at = this.items.findLastIndex((item) => after.has(item.id)) + 1
     this.items = [...this.items.slice(0, at), ...taken.items.map((item) => ({ ...item, goes: false })), ...this.items.slice(at)]
+    this.interrupted = (this.held && this.interrupted) || (taken.paused && taken.interrupted === true)
     this.held = this.held || taken.paused
     this.changed()
   }

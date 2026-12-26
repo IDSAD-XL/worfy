@@ -164,7 +164,7 @@ import { rememberTaskOutputs } from '../autopilot/task-output'
 import { shownAttachments } from './attachments'
 import { guardLogFile } from './guard-log'
 import { PermissionGate, UNKNOWN_AGENT } from './permissions'
-import { MessageQueue, promptMarks, type QueuedMarks, type QueueEntry } from './queue'
+import { MessageQueue, promptMarks, type QueuedMarks, type QueueEntry, type TakenQueue } from './queue'
 import { MaskingUnreadable, NOT_SHOWN, type CarriedMasking, type MessageMasking, type SessionMasker } from './session/masking'
 import { mergeSettings } from './session/models'
 import { EXIT_WAIT_MS, exitOf, HALT_TURN_MS, hasExited, KILL_EXIT_MS, stopWaiting, waitForExit, within } from './session/process'
@@ -698,21 +698,21 @@ export class Session {
    * What an Autopilot run sent stays behind: the run follows this Session alone, and nobody would follow
    * its turn in the next one (worfy-polish ticket 298).
    */
-  handOverQueue(): { items: QueueEntry[]; paused: boolean } {
+  handOverQueue(): TakenQueue & { items: QueueEntry[] } {
     if (this.closing) return { items: [], paused: false }
     const unbegun = this.halted ? (this.run?.given.splice(0) ?? []).filter((message) => message.own !== true) : []
     // Taken only while the run has no handle: consume() hands them to the process once it has one.
     const sent = this.run?.waiting.splice(0) ?? []
     const queued = this.queue.takeAll()
     const items = [...[...unbegun, ...sent].map((message) => ({ id: randomUUID(), ...message })), ...queued.items].filter((message) => message.run === undefined)
-    return { items, paused: queued.paused || unbegun.length > 0 }
+    return { ...queued, items, paused: queued.paused || unbegun.length > 0 }
   }
 
   /**
    * Takes over the queue of the Session this one replaces, held as it was there. Messages that were
    * not held go once this Session is idle; held ones wait for "Send queued", as before.
    */
-  adoptQueue(taken: { items: readonly QueueEntry[]; paused: boolean }): void {
+  adoptQueue(taken: TakenQueue): void {
     this.assertOpen()
     this.queue.adopt(taken)
     if (!this.queue.paused && (this.stateValue === 'idle' || this.stateValue === 'error')) this.next()
@@ -742,7 +742,7 @@ export class Session {
       return true
     }
     this.interrupted = true
-    this.queue.pause()
+    this.queue.pause(true)
     this.permissions.cancelAll()
     await handle.interrupt()
     return true
@@ -755,7 +755,7 @@ export class Session {
    */
   private interruptStart(): void {
     this.takeBackWaiting()
-    this.queue.pause()
+    this.queue.pause(true)
     this.permissions.cancelAll()
     this.emit({
       type: 'result',

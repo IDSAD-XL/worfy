@@ -43,8 +43,12 @@ export const quitGraceState = invokeChannel('quitGrace.state', z.void(), quitGra
 /** Quit now: the wait ends at once, and the quit goes on to stop the agents. */
 export const quitGraceQuitNow = invokeChannel('quitGrace.quitNow', z.void(), z.void(), 'local')
 
-/** The answer to the question: `lose` — quit or restart all the same; else worfy stays open. Without a question, nothing. */
-export const quitGraceAnswer = invokeChannel('quitGrace.answer', z.object({ lose: z.boolean() }), z.void(), 'local')
+/**
+ * The answer to the question: `lose` — quit or restart all the same; else worfy stays open. `seen` — the Projects the window
+ * listed as the person answered: a yes is to these, and with another Canvas unsaved by then the question stays, with the
+ * new list. Without a question, nothing.
+ */
+export const quitGraceAnswer = invokeChannel('quitGrace.answer', z.object({ lose: z.boolean(), seen: z.array(z.string().min(1)) }), z.void(), 'local')
 
 /** The whole view after a change; null when the window closes. */
 export const quitGraceChanged = eventChannel('quitGrace.changed', quitGraceViewSchema, 'local')

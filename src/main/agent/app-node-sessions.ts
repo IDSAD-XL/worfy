@@ -131,7 +131,12 @@ export function sharedNodeSessions(): NodeSessions {
           }
         }
       },
-      restartSettled: (projectId, nodeId, rest) => tellLiveSessions((live) => (rest ? live.keep(projectId, nodeId, true) : live.release(projectId, nodeId))),
+      restartSettled: (projectId, nodeId, rest, run) =>
+        tellLiveSessions((live) => {
+          if (!run) return rest ? live.keep(projectId, nodeId, true) : live.release(projectId, nodeId)
+          // Refused, it waits on as it is.
+          if (!rest) live.releaseRun(projectId, nodeId)
+        }),
       productEnded: (projectId) => void saveOfEnded(projectId),
       narrator: (emit) => appNarrator(emit),
       fork: { copier: (vendor) => vendorDriver(vendor).history.fork, live: (sessionId) => sharedRegistry().find(sessionId), tables: appMaskingStore() },

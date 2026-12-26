@@ -546,7 +546,7 @@ export function acceptAgentEvent({ sessionId, event: received }: AgentEventEnvel
   update(sessionId, (log) => {
     switch (event.type) {
       case 'queue':
-        return { ...log, queue: { items: event.items, paused: event.paused } }
+        return { ...log, queue: { items: event.items, paused: event.paused, ...(event.interrupted === undefined ? {} : { interrupted: event.interrupted }) } }
       case 'context':
         return { ...log, context: event.usage }
       case 'narration':

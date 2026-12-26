@@ -13,12 +13,12 @@
 // (skills.ts), and an Accept is told their names. worfy-polish 372: and starts review drafts in Review mode (reviews.ts), over
 // the drafts of the app and the repositories the PR inbox reads. worfy-polish 430: a run in a Project of one repository starts
 // from the branch its Profile names (projectBaseBranch). worfy-polish 446: the start removes the folders for temporary files old runs left
-// (sweepScheduleTemps).
+// (sweepScheduleTemps). worfy-polish 478: what a person wrote in the Session of a run before a restart goes on with the run, or waits at its Node (run-queue.ts).
 import { join, resolve } from 'node:path'
 import type { AcceptProject, SchedulePlace } from '../../shared/schedules/acceptance'
 import type { Schedule, ScheduledRun } from '../../shared/schedules/schedule'
 import { restartCheckParts } from '../agent/app-orchestrators'
-import { sharedRegistry } from '../agent/app-registry'
+import { sharedLiveSessions, sharedRegistry } from '../agent/app-registry'
 import { sharedNodeSessions } from '../agent/app-node-sessions'
 import { allPreviousGone, runRestartChecks } from '../agent/continuity'
 import { agentEnv } from '../agent/env'
@@ -56,6 +56,7 @@ import {
   type RunProject,
   type RunResume,
 } from './run'
+import { holdOverRuns, runQueues, type RunQueues } from './run-queue'
 import { followPower, ScheduleScheduler, type PowerEvents } from './scheduler'
 import { RunReviews } from './reviews'
 import { projectSkills, type ProjectSkills } from './skills'
@@ -65,6 +66,9 @@ import { consentHolds, scheduleStore } from './store'
 const shellGit: GitRun = async (cwd, args, limitMs) => gitRun((await agentEnv()).env)(cwd, args, limitMs)
 
 let runs: ScheduledRuns | null = null
+
+/** What persons wrote in the Sessions of runs before this start. */
+const appRunQueues = (): RunQueues => runQueues({ live: sharedLiveSessions(), nodes: sharedNodeSessions(), now: appNow })
 
 /** A Project of this Machine as a run needs it; null when it is not in worfy's list. */
 function appProject(projectId: string): RunProject | null {
@@ -134,6 +138,7 @@ export function appScheduledRuns(): ScheduledRuns {
       },
     },
     notify: notifySchedule,
+    queues: appRunQueues(),
     now: appNow,
     departing: () => sharedRegistry().isDeparting(),
   })
@@ -155,7 +160,7 @@ async function restartRun(schedule: Schedule, line: ScheduledRun, startedAt: num
     console.warn(`[schedules] ${schedule.id}: run ${line.id} is not continued after the restart: ${verdict.reason}`)
     return null
   }
-  return canvasRunResume(sharedNodeSessions(), { projectId: project.id, nodeId: record.nodeId, sessionId: line.sessionId, cwd: line.worktree, vendor: schedule.vendor, text: verdict.text })
+  return canvasRunResume(sharedNodeSessions(), { projectId: project.id, nodeId: record.nodeId, sessionId: line.sessionId, cwd: line.worktree, vendor: schedule.vendor, text: verdict.text }, appRunQueues())
 }
 
 /** Whether a live Session of this worfy works in the folder `path`. */
@@ -213,6 +218,17 @@ function followPullRequests(): () => void {
   })
 }
 
+/** What a person wrote to a run that no line will go on with waits at its Node again (holdOverRuns); a failure stops no start. */
+function holdLeftQueues(store: ReturnType<typeof scheduleStore>): void {
+  try {
+    const live = sharedLiveSessions()
+    const left = projectStore().list().flatMap(({ id }) => live.runQueues(id).map(({ nodeId }) => ({ projectId: id, nodeId })))
+    holdOverRuns(appRunQueues(), left, store)
+  } catch (error) {
+    console.warn('[schedules] what was written to runs before the restart waits for the next start', error)
+  }
+}
+
 /** Starts the scheduler of the app and follows `power`; answers the function that stops both. */
 export function startSchedules(power: PowerEvents): () => void {
   const store = scheduleStore()
@@ -233,6 +249,7 @@ export function startSchedules(power: PowerEvents): () => void {
   const stopPrs = followPullRequests()
   // Before a run of this start: what goes is settled here, by the histories as the last start left them.
   void sweepScheduleTemps(dataRoot(), store)
+  holdLeftQueues(store)
   scheduler.start()
   appScheduler = scheduler
   return () => {

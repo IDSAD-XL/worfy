@@ -38,6 +38,10 @@
 // a later start must not tell it to go on from there (worked). Decided, it goes: at once when its Session went on
 // (release), else with the next write (decided). The record of a Session Node with the chip «Interrupted by restart»
 // stays, over any number of restarts, until node-sessions.ts has given what it held or a person dropped it (keep, release).
+// What a person wrote in the Session of a scheduled run under way is kept in the same file, in its `runs` (worfy-polish
+// ticket 478): in the write in which the run gives the Session to the person it becomes a record like any other, so no
+// crash leaves the message in both or in neither. What the run before left there waits (runQueue) until the run that goes
+// on, or the person's Session of its Node, has it (releaseRun; src/main/schedules/run-queue.ts); continuity.ts never sees it.
 // Until a Session of this run of the app has a record in a Project, the file of that Project is not written. A record
 // continuity.ts holds for the pause of its Project
 // (hold, worfy-polish ticket 183) is written with the rest, marked, until the pause is lifted or its Node has a turn or
@@ -49,7 +53,7 @@ import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { attachmentLines, messageText } from '../../shared/agent/attachments'
 import type { AgentEvent, QueueSnapshot, SessionState } from '../../shared/agent/events'
-import { LIVE_SESSIONS_FILE, LIVE_SESSIONS_VERSION, liveSessionsFileSchema, parseLiveSessions, type LiveQueuedMessage, type LiveSession, type LiveSessionsFile } from '../../shared/agent/live-sessions'
+import { LIVE_SESSIONS_FILE, LIVE_SESSIONS_VERSION, liveSessionsFileSchema, parseLiveSessionsFile, type LiveQueuedMessage, type LiveSession, type LiveSessionsFile } from '../../shared/agent/live-sessions'
 import type { OrchestratorView } from '../../shared/ipc/orchestrator'
 import type { SessionNodeView } from '../../shared/ipc/sessions'
 import { sessionAccountFields, type SessionAccount } from '../../shared/vendors/account'
@@ -94,7 +98,7 @@ export interface LiveSessionsDeps {
   /**
    * Whether a scheduled run drives the Session now (worfy-schedules ticket 06): it gets no record, so continuity.ts never
    * continues it after a restart as a person's Session (attended, without the run's policy); the run itself does
-   * (ScheduledRuns.afterRestart). The runs' own list (run-sessions.ts) when absent. A Session Node's unattended
+   * (ScheduledRuns.afterRestart), and what a person wrote in it stands in `runs`. The runs' own list (run-sessions.ts) when absent. A Session Node's unattended
    * Session gets no record either, marked or not yet (ticket 16), until its run gives it to a person (worfy-polish 476).
    */
   scheduled?(sessionId: string): boolean
@@ -147,6 +151,9 @@ function recorded(text: string): LiveQueuedMessage {
 /** `record` with its queue alone, held: its turn is not continued. Null without a queue. */
 const queueAlone = (record: LiveSession): LiveSession | null => (record.queue.items.length === 0 ? null : { ...record, state: 'idle', queue: { ...record.queue, held: true } })
 
+/** `items` held; after an Interrupt when one held any of the queues of `from` they come out of. */
+const heldQueue = (items: LiveQueuedMessage[], from: readonly LiveSession[]): LiveSession['queue'] => ({ items, held: true, ...(from.some(({ queue }) => queue.interrupted === true) ? { interrupted: true } : {}) })
+
 /**
  * `now`, the records of this run of the app, with `left`, those of the run before that no decision was made on yet. A Node
  * in one of the two lists only keeps its records as they are. One that works again keeps what a start after a crash
@@ -168,7 +175,7 @@ export function withUndecided(left: readonly LiveSession[], now: readonly LiveSe
     if (oldest === undefined || (own === undefined && aside === undefined)) return before
     const items = [...before, ...(aside === undefined ? [] : [aside])].flatMap((record) => record.queue.items)
     if (own === undefined || own.runId !== null) {
-      const queue: LiveSession = { ...(aside ?? oldest), runId: null, state: 'idle', paused: true, queue: { items, held: true } }
+      const queue: LiveSession = { ...(aside ?? oldest), runId: null, state: 'idle', paused: true, queue: heldQueue(items, before) }
       return [...(own === undefined ? [] : [own]), ...(items.length === 0 ? [] : [queue])]
     }
     const goesOn = (record: LiveSession): boolean => record.runId === null && (own.vendorSessionId === null || record.vendorSessionId === null || record.vendorSessionId === own.vendorSessionId)
@@ -180,7 +187,7 @@ export function withUndecided(left: readonly LiveSession[], now: readonly LiveSe
         vendorSessionId: own.vendorSessionId ?? oldest.vendorSessionId,
         // The turn cut off keeps its age.
         ...(turn === undefined ? {} : { state: turn.state, lastEventAt: turn.lastEventAt, ...(turn.paused === undefined ? {} : { paused: turn.paused }) }),
-        queue: { items: [...items, ...own.queue.items], held: held && items.length + own.queue.items.length > 0 },
+        queue: held && items.length + own.queue.items.length > 0 ? heldQueue([...items, ...own.queue.items], [...before, own]) : { items: [...items, ...own.queue.items], held: false },
         continuedAt: [...new Set([...before.flatMap((record) => record.continuedAt), ...own.continuedAt])],
       },
     ]
@@ -226,6 +233,8 @@ export class LiveSessions {
   private readonly aside = new Map<string, LiveSession>()
   /** The records the run before left in each Project's file, those without a decision yet (before). */
   private readonly left = new Map<string, LiveSession[]>()
+  /** The queues of scheduled runs the run before left there, those that nobody has yet (runQueue). */
+  private readonly leftRuns = new Map<string, LiveSession[]>()
   private readonly slots = new Map<string, Slot>()
   private readonly cleanups: (() => void)[] = []
   private readonly now: () => number
@@ -295,13 +304,35 @@ export class LiveSessions {
       return []
     }
     let left: LiveSession[] = []
+    let runs: LiveSession[] = []
     try {
-      left = parseLiveSessions(readFileSync(file, 'utf8'), (line) => console.warn(`[agent] ${line} (${projectId})`))
+      ;({ sessions: left, runs } = parseLiveSessionsFile(readFileSync(file, 'utf8'), (line) => console.warn(`[agent] ${line} (${projectId})`)))
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.warn(`[agent] ${LIVE_SESSIONS_FILE} of ${projectId} could not be read; no Session of it is continued`, error)
     }
     this.left.set(projectId, left)
+    this.leftRuns.set(projectId, runs)
     return left
+  }
+
+  /** The Sessions of scheduled runs of the Project with a message of a person the run before left, which nobody has yet. */
+  runQueues(projectId: string): readonly LiveSession[] {
+    this.before(projectId)
+    return this.leftRuns.get(projectId) ?? []
+  }
+
+  /** The one of Session Node `nodeId`; null without one. */
+  runQueue(projectId: string, nodeId: string): LiveSession | null {
+    return this.runQueues(projectId).find((record) => record.nodeId === nodeId) ?? null
+  }
+
+  /** The queue a scheduled run left on Node `nodeId` is in a Session now, or its Node is gone. */
+  releaseRun(projectId: string, nodeId: string): void {
+    const left = this.runQueues(projectId)
+    const rest = left.filter((record) => record.nodeId !== nodeId)
+    if (rest.length === left.length) return
+    this.leftRuns.set(projectId, rest)
+    this.schedule(projectId, true)
   }
 
   /**
@@ -333,11 +364,11 @@ export class LiveSessions {
   }
 
   /**
-   * The Nodes whose record of the run before still waits: for continuity.ts to decide on it, for the lift of a pause, or
-   * for Continue. The automatic archive leaves them on the Canvas (src/main/layout/archive.ts).
+   * The Nodes whose record of the run before still waits: for continuity.ts or a scheduled run to decide on it, for the
+   * lift of a pause, or for Continue. The automatic archive leaves them on the Canvas (src/main/layout/archive.ts).
    */
   waitingNodes(projectId: string): ReadonlySet<string> {
-    return new Set([...this.before(projectId).map((record) => record.nodeId), ...(this.held.get(projectId)?.keys() ?? [])])
+    return new Set([...[...this.before(projectId), ...this.runQueues(projectId)].map((record) => record.nodeId), ...(this.held.get(projectId)?.keys() ?? [])])
   }
 
   /** Whether the Session of Node `nodeId` got a message or began a turn since this start of the app, whoever started it. */
@@ -436,7 +467,7 @@ export class LiveSessions {
       this.tracks.set(sessionId, track)
     }
     if (event.type === 'state' && event.state !== 'closed') track.state = event.state
-    if (event.type === 'queue') track.queue = { items: event.items, paused: event.paused }
+    if (event.type === 'queue') track.queue = { items: event.items, paused: event.paused, ...(event.interrupted === undefined ? {} : { interrupted: event.interrupted }) }
     if (event.type === 'prompt' || (event.type === 'state' && event.state === 'busy')) {
       track.worked = true
       this.noteWorked(sessionId)
@@ -485,24 +516,30 @@ export class LiveSessions {
     return (this.continued.get(nodeId) ?? []).filter((at) => at > since)
   }
 
-  /** The records of the Project's Sessions that have a turn or a queue, by Node, those that wait (waiting) and those without a decision (before). */
-  private records(projectId: string): LiveSession[] {
+  /**
+   * The records of the Project's Sessions that have a turn or a queue, by Node, those that wait (waiting) and those without
+   * a decision (before); and apart, the Sessions of scheduled runs a person wrote in (runQueues).
+   */
+  private records(projectId: string): { sessions: LiveSession[]; runs: LiveSession[] } {
     const records: LiveSession[] = []
+    const runs = [...this.runQueues(projectId)]
     const held = this.held.get(projectId)
     for (const [sessionId, owner] of this.owners) {
-      if (owner.projectId !== projectId || (this.deps.scheduled ?? isRunSession)(sessionId)) continue
+      if (owner.projectId !== projectId) continue
       const track = this.tracks.get(sessionId)
       if (track === undefined || (!inTurn(track.state) && track.queue.items.length === 0)) continue
       const session = this.deps.session(sessionId)
       // An unattended Session on a Session Node is a scheduled run's from its first event, before the run can mark it
-      // (the registry tells this watcher before the run's own sink): never a record, or a restart would continue it as
-      // a person's, and its write would replace the file of the launch before (worfy-schedules ticket 16). One the run
+      // (the registry tells this watcher before the run's own sink): never a person's record, or a restart would continue
+      // it as one, and its write would replace the file of the launch before (worfy-schedules ticket 16). One the run
       // gave to a person is theirs, also while its agent has not answered that (worfy-polish ticket 476).
-      if (owner.kind === 'session-node' && session?.unattended === true && !isRunSessionGiven(sessionId)) continue
-      this.workedAgain(held, owner)
+      const ofRun = (this.deps.scheduled ?? isRunSession)(sessionId) || (owner.kind === 'session-node' && session?.unattended === true && !isRunSessionGiven(sessionId))
+      if (ofRun && track.queue.items.length === 0) continue
+      if (!ofRun) this.workedAgain(held, owner)
       const unconfirmed = session?.unconfirmed?.() ?? []
       const run = owner.kind === 'orchestrator' && session?.unattended === true ? (this.runs.get(projectId) ?? null) : null
-      records.push({
+      const into = ofRun ? runs : records
+      into.push({
         nodeId: owner.nodeId,
         kind: owner.kind,
         vendor: owner.vendor,
@@ -513,6 +550,7 @@ export class LiveSessions {
         queue: {
           items: [...unconfirmed, ...track.queue.items.filter((item) => item.run === undefined).map((item) => item.text)].map(recorded),
           held: track.queue.paused || unconfirmed.length > 0,
+          ...(track.queue.interrupted === undefined ? {} : { interrupted: track.queue.interrupted }),
         },
         runId: run,
         lastEventAt: track.lastEventAt,
@@ -522,7 +560,8 @@ export class LiveSessions {
     records.push(...this.waiting(projectId))
     // The record of a Run stays as it is: the Run goes on, not continuity.ts.
     const left = this.before(projectId).flatMap((record) => (record.runId !== null || !this.workedNodes.has(record.nodeId) ? [record] : (queueAlone(record) ?? [])))
-    return withUndecided(left, records).sort((a, b) => (a.nodeId < b.nodeId ? -1 : a.nodeId > b.nodeId ? 1 : 0))
+    const byNode = (a: LiveSession, b: LiveSession): number => (a.nodeId < b.nodeId ? -1 : a.nodeId > b.nodeId ? 1 : 0)
+    return { sessions: withUndecided(left, records).sort(byNode), runs: runs.sort(byNode) }
   }
 
   /** The held records and the queue put aside, one record a Node: what waited since a restart is older than what Start now put aside. */
@@ -537,7 +576,7 @@ export class LiveSessions {
       const running = now === undefined ? null : (this.deps.session(now)?.sdkId ?? null)
       return [...held, { ...aside, vendorSessionId: running ?? aside.vendorSessionId }]
     }
-    return held.map((record) => (record === before ? { ...record, queue: { items: [...record.queue.items, ...aside.queue.items], held: true } } : record))
+    return held.map((record) => (record === before ? { ...record, queue: heldQueue([...record.queue.items, ...aside.queue.items], [record]) } : record))
   }
 
   /**
@@ -548,7 +587,7 @@ export class LiveSessions {
     const record = held?.get(owner.nodeId)
     if (held === undefined || record === undefined) return
     if (owner.kind !== 'orchestrator' || record.queue.items.length === 0) held.delete(owner.nodeId)
-    else held.set(owner.nodeId, { ...record, state: 'idle', queue: { items: record.queue.items, held: true } })
+    else held.set(owner.nodeId, { ...record, state: 'idle', queue: { ...record.queue, held: true } })
   }
 
   /** Writes the Project's file when it should hold something else; `always`: also when this run has no record of its own yet. */
@@ -556,11 +595,11 @@ export class LiveSessions {
     if (this.stopped) return
     const slot = this.slots.get(projectId) ?? { wanted: null, written: null, writing: null }
     this.slots.set(projectId, slot)
-    const sessions = this.records(projectId)
+    const { sessions, runs } = this.records(projectId)
     // The file of the run before stays until this run has a record to write there.
-    const left = this.before(projectId)
-    if (!always && slot.wanted === null && sessions.every((record) => left.includes(record))) return
-    const file: LiveSessionsFile = { version: LIVE_SESSIONS_VERSION, sessions }
+    const left = [...this.before(projectId), ...this.runQueues(projectId)]
+    if (!always && slot.wanted === null && [...sessions, ...runs].every((record) => left.includes(record))) return
+    const file: LiveSessionsFile = { version: LIVE_SESSIONS_VERSION, sessions, ...(runs.length === 0 ? {} : { runs }) }
     const parsed = liveSessionsFileSchema.safeParse(file)
     if (!parsed.success) {
       console.warn(`[agent] ${LIVE_SESSIONS_FILE} of ${projectId} not written: the records do not match its format`, parsed.error)

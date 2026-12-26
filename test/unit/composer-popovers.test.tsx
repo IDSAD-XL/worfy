@@ -140,6 +140,18 @@ describe('Esc in a popover of the composer while the agent works', () => {
     expect(document.activeElement).toBe(field)
   })
 
+  it.each([
+    ['after an Interrupt', { paused: true, interrupted: true as const }, 'Held after Interrupt'],
+    ['for another reason, or by an older worfy, which did not say why', { paused: true }, 'Held'],
+    ['by nothing', { paused: false }, 'Sent one per turn, after the running one'],
+  ])('Queued messages: the title of a queue held %s (worfy-polish ticket 478)', async (_why, hold, title) => {
+    await mountBusy()
+    emit({ type: 'queue', items: [{ id: 'q1', text: 'first' }], ...hold })
+    press(screen.getByTestId('queue-chip'))
+    await settle()
+    expect(screen.getByTestId('queue-list').querySelector('.w-queue__title')?.textContent).toBe(title)
+  })
+
   it('Effort: Esc on the slider closes the popover and gives the focus back to the button, the turn goes on; the next Esc in the field interrupts', async () => {
     const { field, onInterrupt } = await mountBusy()
     const button = screen.getByTestId<HTMLButtonElement>('picker-effort')

@@ -328,7 +328,7 @@ holds the run to its 2 hours. Only Claude Code tells worfy of background tasks: 
   the Session is yours, and the agent answers it there. When that turn failed, the reason names the failure too, and a
   message behind an agent that stopped waits for **Send queued**. So does a message behind an agent that refuses the change
   of hands or does not answer it within a minute: it stays in the queue, held, and a later answer neither sends it nor adds
-  a second one. When worfy quits meanwhile, the message is back in the queue of the same Session after the start, held, by the
+  a second one. An Interrupt of yours in that minute holds it too. When worfy quits meanwhile, the message is back in the queue of the same Session after the start, held, by the
   rules of [Sessions](sessions.md);
 - you write while the run waits for its background tasks: the tasks go on in your Session.
 
@@ -525,6 +525,16 @@ run whose Project uses another account by then is not continued
 that waited for its background tasks is cut off in the same way: the tasks died with worfy, and the agent goes on from
 there. Its folder of temporary files is there as the quit left it; a run that ends Interrupted loses it. All of this goes by
 the Project the run went in, also when its Schedule has another one by then.
+
+A message you wrote in the Session during the turn, which still waited in the queue as worfy went — a quit, an Update or a
+crash, on Claude Code or Codex — is not lost and never goes twice. When the run goes on, the message is back in the queue,
+and the run ends as without the restart: "you wrote in its Session", the Session is yours, and only then the message goes.
+When the run does not go on, or is over, nothing is sent: the Session's Node shows "Interrupted by restart", and its
+**Continue** opens the Session as yours, in the worktree of the run, with the message held until **Send queued**. It waits
+there over any number of restarts, and at an archived Node too; a Node you remove takes it with it. A Session you opened
+there yourself before that gets the message at once, held. While a message waits, the worktree of a run that was over as
+worfy went stays. Of an image only the name was kept, as in any Session ([Sessions](sessions.md)).
+
 When the last task had ended before the quit and worfy only waited its 2 minutes for a turn after it, the run is
 over instead: it ends as its last turn did. A crash in these 2 minutes cuts it off. Its date was dealt with before it started, so it never gets a second run.
 

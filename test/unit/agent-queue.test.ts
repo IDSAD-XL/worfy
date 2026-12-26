@@ -99,6 +99,33 @@ describe('MessageQueue', () => {
     expect(queue.snapshot()).toMatchObject({ items: [{ text: 'goes' }], paused: false })
   })
 
+  it('says of a held queue whether an Interrupt held it, also in the queue that takes its messages, until it is let go (worfy-polish ticket 478)', () => {
+    const queue = new MessageQueue(() => undefined)
+    const holds = (each: MessageQueue) => Object.fromEntries(Object.entries(each.snapshot()).filter(([key]) => key !== 'items'))
+    queue.pause(true)
+    expect(holds(queue)).toEqual({ paused: false })
+    queue.add('one')
+    queue.pause()
+    expect(holds(queue)).toEqual({ paused: true })
+    // An Interrupt of a queue held already, and a crash after it.
+    queue.pause(true)
+    expect(holds(queue)).toEqual({ paused: true, interrupted: true })
+    queue.pause()
+    expect(holds(queue)).toEqual({ paused: true, interrupted: true })
+
+    const next = new MessageQueue(() => undefined)
+    next.add('two')
+    next.adopt(queue.takeAll())
+    expect(holds(next)).toEqual({ paused: true, interrupted: true })
+    expect(holds(queue)).toEqual({ paused: false })
+    next.resume()
+    expect(holds(next)).toEqual({ paused: false })
+    next.pause()
+    expect(holds(next)).toEqual({ paused: true })
+    next.adopt({ items: [{ id: 'back', text: 'back', attachments: [] }], paused: true })
+    expect(holds(next)).toEqual({ paused: true })
+  })
+
   it('gives every message its own id, even for the same text', () => {
     const queue = new MessageQueue(() => {})
     expect(queue.add('same').id).not.toBe(queue.add('same').id)
@@ -211,7 +238,7 @@ describe('Session queue', () => {
     // Give a queue that would wrongly go on its own the time to do it.
     await new Promise((settle) => setTimeout(settle, 30))
     expect(h.received()).toEqual(['count to ten'])
-    expect(h.lastQueue()).toMatchObject({ items: [{ text: 'later one' }, { text: 'later two' }], paused: true })
+    expect(h.lastQueue()).toMatchObject({ items: [{ text: 'later one' }, { text: 'later two' }], paused: true, interrupted: true })
 
     h.session.sendQueued()
     await vi.waitFor(() => expect(h.received()).toEqual(['count to ten', 'later one']))
@@ -273,7 +300,8 @@ describe('Session queue', () => {
     expect(h.session.send('go')).toBe('sent')
     expect(h.session.send('waiting')).toBe('queued')
     await vi.waitFor(() => expect(h.session.state).toBe('error'))
-    expect(h.session.queued()).toMatchObject({ items: [{ text: 'waiting' }], paused: true })
+    // Nobody interrupted it, and the list says so (worfy-polish ticket 478).
+    expect(h.session.queued()).toEqual({ items: [expect.objectContaining({ text: 'waiting' })], paused: true })
 
     expect(h.session.send('new')).toBe('sent')
     await vi.waitFor(() => expect(h.results()).toHaveLength(1))
@@ -325,7 +353,7 @@ describe('Session queue', () => {
       expect(await restarted).toMatchObject({ restarted: true })
       await vi.advanceTimersByTimeAsync(0)
       expect(session.state).toBe('idle')
-      expect(session.queued()).toMatchObject({ items: [{ text: 'hello' }], paused: true })
+      expect(session.queued()).toEqual({ items: [expect.objectContaining({ text: 'hello' })], paused: true })
       expect(sent).toEqual([['hello'], []])
       registry.closeAll()
     } finally {

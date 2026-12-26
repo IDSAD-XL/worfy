@@ -145,9 +145,10 @@ export interface NodeSessionsDeps {
   /**
    * What a restart left of the Node (interrupted()) is given to its Session, or a person dropped it: its record in
    * live-sessions.json is done with (LiveSessions.release). `rest`: the Session refused the queue, which still waits for
-   * the next start of the Node, without the message (LiveSessions.keep). Called at once, before anything else is written.
+   * the next start of the Node, without the message (LiveSessions.keep). `run`: it was what a person wrote to a scheduled
+   * run (RestartMark.run; LiveSessions.releaseRun). Called at once, before anything else is written.
    */
-  restartSettled?(projectId: string, nodeId: string, rest: boolean): void
+  restartSettled?(projectId: string, nodeId: string, rest: boolean, run: boolean): void
   /** What «Fork from here» asks (fork(), worfy-polish ticket 180). Absent: every fork is refused. */
   fork?: ForkDeps
 }
@@ -421,13 +422,14 @@ export class NodeSessions {
    * A restart of worfy cut off the Session of the Node and worfy did not continue it by itself (continuity.ts): its
    * view, closed, carries `restart` — the Node shows «Interrupted by restart» and Continue — until it starts again.
    * A Session that runs already, started by hand, gets the queue alone, held, and the line that says why. A Node that got
-   * its mark gets no other. Throws for a Node that is gone or archived: it shows no chip.
+   * its mark gets no other. Throws for a Node that is gone or archived: it shows no chip. What a person wrote to a scheduled
+   * run (`mark.run`) waits at an archived Node too, for the day it is back, and a Session that got a mark before gets it as well.
    */
   interrupted(projectId: string, nodeId: string, mark: RestartMark): void {
     // A mark still there is what a Session refused, or goes to the one that is starting (start()): that settles it.
     if (this.marks.has(nodeId) && (this.settled.has(nodeId) || this.runs.has(nodeId))) return
-    if (this.settled.has(nodeId)) {
-      this.deps.restartSettled?.(projectId, nodeId, false)
+    if (this.settled.has(nodeId) && mark.run !== true) {
+      this.deps.restartSettled?.(projectId, nodeId, false, false)
       return
     }
     if (this.runs.has(nodeId)) {
@@ -435,7 +437,7 @@ export class NodeSessions {
       this.deliverMark(projectId, nodeId)
       return
     }
-    const node = this.nodeOnCanvas(projectId, nodeId)
+    const node = this.nodeOnCanvas(projectId, nodeId, mark.run === true)
     const saved = keptSession(node) ?? mark.sessionId
     const vendor = node.data.vendor === undefined ? UNNAMED_VENDOR : knownVendor(String(node.data.vendor))
     const kind = typeof node.data.kind === 'string' ? knownKind(node.data.kind) : undefined
@@ -461,11 +463,11 @@ export class NodeSessions {
     return keptSession(this.nodeOnCanvas(projectId, nodeId))
   }
 
-  /** The Session Node a restart may have left something of; throws NodeGoneError when it is gone, or the archive took it off the Canvas. */
-  private nodeOnCanvas(projectId: string, nodeId: string): LayoutNode {
+  /** The Session Node a restart may have left something of; throws NodeGoneError when it is gone, or the archive took it off the Canvas (`archived`: that one too). */
+  private nodeOnCanvas(projectId: string, nodeId: string, archived = false): LayoutNode {
     const node = this.deps.layout.get(projectId).layout.nodes.find((each) => each.id === nodeId)
     if (!node || !isWorfyNode(node)) throw new NodeGoneError(`${nodeId} is not a Session Node of worfy`)
-    if (isArchived(node)) throw new NodeGoneError(`${nodeId} is archived`)
+    if (!archived && isArchived(node)) throw new NodeGoneError(`${nodeId} is archived`)
     return node
   }
 
@@ -485,7 +487,7 @@ export class NodeSessions {
     this.marks.delete(nodeId)
     this.settled.add(nodeId)
     const refused = deliverRestart(session, mark.delivery)
-    this.deps.restartSettled?.(projectId, nodeId, refused !== null)
+    this.deps.restartSettled?.(projectId, nodeId, refused !== null, mark.run === true)
     if (refused === null) return
     console.warn(`[sessions] could not give ${nodeId} its message and queue after the restart: ${refused.reason}`)
     this.marks.set(nodeId, { ...mark, delivery: refused.rest })
@@ -507,10 +509,11 @@ export class NodeSessions {
     const { vendor, kind } = node ? launchOf(node) : { vendor: UNNAMED_VENDOR, kind: undefined }
     const view = await this.once([`session:${sessionId}`, ...(node ? [`node:${node.id}`] : [])], () => this.resumeOn(projectId, root, node, sessionId, vendor, kind))
     // Resumed from History, not by Continue: the restart's message and queue are stale now, and a later start must
-    // not deliver them.
-    if (this.marks.delete(view.nodeId)) {
+    // not deliver them. What a person wrote to a scheduled run is none of them: no agent ever had it.
+    if (this.marks.get(view.nodeId)?.run === true) this.deliverMark(projectId, view.nodeId)
+    else if (this.marks.delete(view.nodeId)) {
       this.settled.add(view.nodeId)
-      this.deps.restartSettled?.(projectId, view.nodeId, false)
+      this.deps.restartSettled?.(projectId, view.nodeId, false, false)
     }
     return view
   }
