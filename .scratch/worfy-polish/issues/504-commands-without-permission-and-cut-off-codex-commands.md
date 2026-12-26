@@ -1,7 +1,8 @@
 # 504 — Команда, которую никто не разрешал, при выходе и после падения; оборванная команда Codex
 
 Type: task
-Status: claimed 2026-12-26T21:23Z
+Status: done 2026-12-26T23:41Z
+PR: #3523
 Branch: worfy-polish/504
 Blocked by: None — can start immediately
 Source: чтение кода на `92edfe298`, 2026-12-26; test-ы `scans/asks5/asks5-scan.test.ts` (пункты 1 и 2 красные)
@@ -19,10 +20,13 @@ Source: чтение кода на `92edfe298`, 2026-12-26; test-ы `scans/asks5
 - [x] Test на каждый подтверждённый пункт, красный без исправления; для пункта 3 и test на падение сразу после «да».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 <12 changed test files>` exit 0 · mac - · 14a71ec9241dd8c94473d8b0397fb847f7826bd9
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 <6 test files changed after the review>` exit 0 · mac - · d9c657b905ffc6ce30823f15eea109b8b8c00126
+  - evidence: review pass · PR #3521 · - - · eed33450220e42ee2178fee37349457a04c1bedb
 - [x] Прежние test-ы тронутых модулей зелёные; страницы `docs/features/` говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <112 test files of the touched modules>` exit 0 · mac - · 14a71ec9241dd8c94473d8b0397fb847f7826bd9
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <212 test files of the touched modules>` exit 0 · mac - · d9c657b905ffc6ce30823f15eea109b8b8c00126
+  - evidence: review pass · PR #3521 · - - · eed33450220e42ee2178fee37349457a04c1bedb
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3521 · - - · eed33450220e42ee2178fee37349457a04c1bedb
 
 ## Где в коде
 

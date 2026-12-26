@@ -1,7 +1,8 @@
 # 503 — Остатки review batch-а 50: Stop при ждущем продолжении, имена серверов, упавшая страница с prototype
 
 Type: task
-Status: claimed 2026-12-26T21:14Z
+Status: done 2026-12-26T23:41Z
+PR: #3523
 Branch: worfy-polish/503
 Blocked by: None — can start immediately
 Source: review PR-ов 3515, 3516, 3517 и 3518 (ticket-ы 500, 499, 501 и 498), 2026-12-26
@@ -20,9 +21,12 @@ Source: review PR-ов 3515, 3516, 3517 и 3518 (ticket-ы 500, 499, 501 и 498)
 
 - [x] Test на каждый подтверждённый пункт кода, красный без исправления или без сторожимой строки.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <4 changed test files> --repeats 9` exit 0; 16 mutants red · mac - · 466a7b8aa51478cd7c593723a7987099aefb2c98
+  - evidence: review pass · PR #3520 · - - · eed33450220e42ee2178fee37349457a04c1bedb
 - [x] Прежние test-ы тронутых модулей зелёные; страницы `docs/features/` говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <103 test files of the touched modules and their neighbours>` exit 0; `node scripts/check-feature-docs.mjs` exit 0 · mac - · 466a7b8aa51478cd7c593723a7987099aefb2c98
+  - evidence: review pass · PR #3520 · - - · eed33450220e42ee2178fee37349457a04c1bedb
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3520 · - - · eed33450220e42ee2178fee37349457a04c1bedb
 
 ## Где в коде
 
