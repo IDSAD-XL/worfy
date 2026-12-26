@@ -789,6 +789,13 @@
   text-shadow: 0 0 4px var(--surface);
 }
 
+/* Why a screenshot or a clip over the window does not show, on the dark ground of the overlay (session.css). */
+.w-results__overlay-failed {
+  margin: 0;
+  color: #ffffff;
+  font-size: var(--text-13);
+}
+
 .w-results__drawn,
 .w-results__elsewhere {
   display: flex;

@@ -416,6 +416,26 @@ describe('«Sent» and «Not recorded yet» of an answer to a Ticket', () => {
     expect(asksOf(sources({ tickets: [{ ...waiting, state: 'open', waits: null }], ticketAnswers: [sent(NOW - HOUR)] }))).toEqual([])
   })
 
+  it('a new question, or a new step, takes «Sent» off with the same `Status:` and `Blocked reason:` (worfy-polish ticket 495)', () => {
+    const question = 'Which store keeps the disputes?'
+    const asked = { ...waiting, question }
+    const answer = { ...sent(NOW - HOUR), asked: question }
+    expect(asksOf(sources({ tickets: [asked], ticketAnswers: [answer] }))[0]?.sent).toEqual({ at: NOW - HOUR, state: 'sent' })
+    for (const now of [{ ...waiting, question: 'Postgres of which version?' }, { ...waiting, action: 'Create the key in the console' }, waiting]) {
+      const asks = asksOf(sources({ tickets: [now], ticketAnswers: [answer] }))
+      expect(asks[0]?.sent).toBeNull()
+      expect(needYouCount(asks)).toBe(1)
+    }
+    // An answer to a Ticket that asked nothing but its Blocked reason: a question added since is a new one.
+    expect(asksOf(sources({ tickets: [asked], ticketAnswers: [{ ...sent(NOW - HOUR), asked: null }] }))[0]?.sent).toBeNull()
+  })
+
+  it('a record of before worfy-polish ticket 495 knows no question: only `Status:` and `Blocked reason:` take its «Sent» off', () => {
+    for (const now of [waiting, { ...waiting, question: 'Postgres of which version?' }]) {
+      expect(asksOf(sources({ tickets: [now], ticketAnswers: [sent(NOW - HOUR)] }))[0]?.sent).toEqual({ at: NOW - HOUR, state: 'sent' })
+    }
+  })
+
   it('24 hours without a change read «Not recorded yet», which counts again', () => {
     const just = asksOf(sources({ tickets: [waiting], ticketAnswers: [sent(NOW - ANSWER_RECORD_MS + 1)] }))
     expect(just[0]?.sent?.state).toBe('sent')

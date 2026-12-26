@@ -2,8 +2,8 @@
 // owner sent that the Ticket does not show yet («Sent»), and the failed Runs whose Ask the owner dismissed.
 // `<Project data folder>/asks.json`, next to acceptance-sent.json (src/main/acceptance/sent-store.ts), in worfy's own
 // data folder (ADR-0005): nothing goes into the Project's repository. Never the owner's words: an answer is kept as the
-// Ticket and its `Status:` and `Blocked reason:` when it was sent, which is what tells «Sent» from a recorded answer
-// (answerSent, src/shared/asks/asks.ts).
+// Ticket and its `Status:`, `Blocked reason:` and question or step when it was sent, which is what tells «Sent» from a
+// recorded answer (answerSent, src/shared/asks/asks.ts).
 import { join } from 'node:path'
 import { z } from 'zod'
 import type { TicketAnswerSent } from '../../shared/asks/asks'
@@ -22,6 +22,7 @@ const ticketAnswerSchema = z.object({
   state: ticketStateSchema,
   statusAt: z.string().nullable(),
   blockedReason: z.string().nullable(),
+  asked: z.string().nullable().optional(),
 }) satisfies z.ZodType<TicketAnswerSent>
 
 const asksFileSchema = z.object({
