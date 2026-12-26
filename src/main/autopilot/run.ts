@@ -1499,8 +1499,8 @@ export class Autopilot {
     // A read that fails holds no start: continueCutOff tells of it.
     if (this.deps.reopenJournal !== undefined && !this.looked.has(projectId)) await this.look(projectId).catch(() => undefined)
     // Taken before the next await: two starts that arrive together do not both pass.
-    const live = this.runs.get(projectId)
-    if (this.starting.has(projectId) || live?.running === true) throw new Error(alreadyRunning(live?.epic ?? epic))
+    const running = this.runningEpic(projectId)
+    if (running !== null) throw new Error(alreadyRunning(running))
     // A Run a restart cut off goes on in its own journal, or ends with Discard, before a new one begins (I6).
     const cut = this.cutOffs.get(projectId)
     if (cut !== undefined) throw new Error(cutOffWaits(cut.checkpoint.epic))

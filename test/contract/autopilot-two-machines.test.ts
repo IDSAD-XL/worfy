@@ -190,7 +190,7 @@ describe('«Checked, include» while a start of another machine is under way (wo
   })
 })
 
-describe.skip('a second start while one is under way names the Epic that starts (worfy-polish ticket 495)', () => {
+describe('a second start while one is under way names the Epic that starts (worfy-polish ticket 495)', () => {
   const refusalOf = (start: Promise<unknown>): Promise<string | null> => start.then(() => null, (error: Error) => error.message)
 
   it('no Run before it', async () => {
