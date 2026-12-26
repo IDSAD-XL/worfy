@@ -287,8 +287,9 @@ zoom. Under it the hand-offs are listed, each ending in "done" or "dropped — <
 - **What it is built from.** For a PR: its diff and its text, read with `gh`; the file of its Ticket when a Ticket's
   `PR:` line names the PR; and the review verdicts of the Project's own GitHub account (of the login of Pull requests when the Project names
   none), the last 20. For an Epic before
-  its end: its spec and, per Ticket in order, the story of its merged PR with that PR's head; a Ticket without a PR or
-  without a story is a chapter that is not ready, and `Start` ends with the list of those Tickets. An empty diff is
+  its end: its spec and, per Ticket in order, the story of its merged PR with that PR's head, read in the repository its `PR:`
+  and `Repo:` lines name; a Ticket without a PR or without a story, or whose PR is in a repository the Project does not
+  have on GitHub, is a chapter that is not ready, and `Start` ends with the list of those Tickets. An empty diff is
   refused: `PR #N changes nothing: its diff is empty.` A Profile whose GitHub account could not be read ends the build as
   "Failed" with that reason, before the request: whose comments are the verdicts is then not known.
 - **The progress bar.** On the Canvas it is a panel under the button, over the frame and the cards; in Pull requests it

@@ -93,6 +93,7 @@ const path = require("node:path")
 const { spawnSync, execFileSync } = require("node:child_process")
 // The git to start: EVAL_GIT of an eval run, else git from PATH.
 const { git: GIT } = require("../hooks/eval-env.cjs")
+const { jsonPlace } = require("../lib/json-place.cjs")
 
 const BIN = path.dirname(fs.realpathSync(__filename))
 const PROFILE = process.env.CLAUDE_PROFILE_BIN || path.join(BIN, "profile")
@@ -264,11 +265,24 @@ function folder(R) {
 }
 
 function readJson(file) {
+    let text
     try {
-        return JSON.parse(fs.readFileSync(file, "utf8"))
+        text = fs.readFileSync(file, "utf8")
     } catch (e) {
         if (e.code === "ENOENT") return null
-        throw fail(`${file} is not valid JSON: ${e.message}`)
+        throw fail(`${file} not read: ${e.message}`)
+    }
+    return parsed(text, file)
+}
+
+// The value of a JSON text; `above` — the lines of `what` before it.
+function parsed(text, what, above = 0) {
+    try {
+        return JSON.parse(text)
+    } catch {
+        // The place, not the parser's own reason: it quotes the text, and this line stays in the transcript.
+        const { line, column } = jsonPlace(text)
+        throw fail(`${what} is not valid JSON at line ${above + line}, column ${column}`)
     }
 }
 
@@ -1046,14 +1060,6 @@ function readText(from) {
     }
 }
 
-function parsed(text, what) {
-    try {
-        return JSON.parse(text)
-    } catch (e) {
-        throw fail(`${what} is not valid JSON: ${e.message}`)
-    }
-}
-
 function cmdPut(opts, R, f) {
     const { name } = opts
     const file = pathIn(R, name)
@@ -1063,7 +1069,7 @@ function cmdPut(opts, R, f) {
     // A batch with no comments is an empty .jsonl; one that had lines and gets none is a command that failed before the pipe.
     const mayBeEmpty = name.endsWith(".jsonl") && !fs.statSync(file, { throwIfNoEntry: false })?.size
     if (!text.trim() && !mayBeEmpty) throw fail(`no text for ${name}: ${opts.from ?? "stdin"} is empty`)
-    if (name.endsWith(".jsonl")) text.split("\n").forEach((line, i) => line.trim() && parsed(line, `${name}: line ${i + 1}`))
+    if (name.endsWith(".jsonl")) text.split("\n").forEach((line, i) => line.trim() && parsed(line, name, i))
     if (name === "meta.json") {
         const value = parsed(text, name)
         const keys = value && typeof value === "object" && !Array.isArray(value) ? Object.keys(value) : []

@@ -319,10 +319,11 @@ describe('a Run that went on after a restart and stopped before it sent a Wave (
     expect(read(stopped('user-stop'))?.resumable).toEqual([])
   })
 
+  // A Stop names Tickets only when nobody works on them (run.ts, cutOffWave), so its names hold after a Wave too (worfy-polish 493).
   it('leaves none once it has sent a Wave or begun the next Epic, nor does a Run no restart cut off', () => {
-    expect(read(wave(2, ['01', '02']), stopped('user-stop', ['01', '02']))).toMatchObject({ noWaveSince: false, resumable: [] })
+    for (const end of [stopped('user-stop'), stopped('turn-error', ['01', '02'])]) expect(read(wave(2, ['01', '02']), end)).toMatchObject({ noWaveSince: false, resumable: [] })
     expect(read(line('beta', { kind: 'epic-started', index: 2, of: 2 }), line('beta', { kind: 'run-stopped', reason: 'user-stop', tickets: ['01'] }))).toMatchObject({ epic: 'beta', noWaveSince: false })
-    expect(runCheckpoint(events(continued[0]! + continued[1]! + stopped('user-stop', ['01', '02'])))).toMatchObject({ noWaveSince: false, resumable: [] })
+    for (const end of [stopped('user-stop'), stopped('turn-error', ['01', '02'])]) expect(runCheckpoint(events(continued[0]! + continued[1]! + end))).toMatchObject({ noWaveSince: false, resumable: [] })
   })
 })
 
@@ -342,9 +343,15 @@ describe('a Run that stopped while a continuation waited to go (worfy-polish tic
     expect(read(line('demo', { kind: 'run-stopped', reason: 'main-red' }))?.resumable).toEqual([])
   })
 
+  it('a Stop clicked while the Run read that main is red: the same, but for a Ticket with unknown side effects; one that names none leaves none (worfy-polish ticket 493)', () => {
+    expect(read(stopped('user-stop'))).toMatchObject({ noWaveSince: false, resumable: ['01'] })
+    expect(read(line('demo', { kind: 'unknown-side-effects', ticket: '01', actions: ['gh pr merge 41'] }), stopped('user-stop'))?.resumable).toEqual([])
+    expect(read(line('demo', { kind: 'run-stopped', reason: 'user-stop' }))?.resumable).toEqual([])
+  })
+
   it('no more once the continuation has gone, and never for a Wave that came back the same: its Tickets are open', () => {
-    expect(read(asked('wave-unfinished'), line('demo', { kind: 'wave-started', wave: 2, tickets: ['01'] }), stopped('user-stop'))?.resumable).toEqual([])
-    expect(read(asked('no-progress'), stopped('user-stop'))?.resumable).toEqual([])
+    expect(read(asked('wave-unfinished'), line('demo', { kind: 'wave-started', wave: 2, tickets: ['01'] }), stopped('turn-error'))?.resumable).toEqual([])
+    expect(read(asked('no-progress'), stopped('turn-error'))?.resumable).toEqual([])
   })
 })
 

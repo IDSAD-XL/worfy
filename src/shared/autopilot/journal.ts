@@ -399,7 +399,8 @@
 //                                    along (worfy-polish ticket 323; a build before it does not
 //                                    read them there), and with `main-red` the Tickets left
 //                                    claimed that were due for a continuation (worfy-polish
-//                                    ticket 484); lastText: with `no-progress`,
+//                                    ticket 484), so with `user-stop` when Stop was clicked while
+//                                    main was read (worfy-polish ticket 493); lastText: with `no-progress`,
 //                                    `no-ready-wave`, `blocked-tickets`, `waits-owner` and `tickets-done`
 //                                    (worfy-flight-recorder ticket 21), the first 1000
 //                                    characters of the Orchestrator's last answer in the turns of

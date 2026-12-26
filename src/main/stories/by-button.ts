@@ -20,8 +20,9 @@
 // - Stop (`stories.stop`, `stop`) reaches a build from its first moment: while main reads the material (gh, the
 //   workflow, the spec) the build ends after the read in flight, before any request; during the request the builder's
 //   own Stop ends it; an answer that comes after Stop is dropped. Nothing is kept after Stop.
-// - The repository of a PR: `owner/name`, or the name the Profile gives it (`_resolved.repos`), as a Ticket's
-//   `PR: <repo>#N` or `Repo:` line spells it, or its name on GitHub; none — the Project's first.
+// - The repository of a PR, one of an Epic's Tickets too: `owner/name`, or the name the Profile gives it
+//   (`_resolved.repos`), as a Ticket's `PR: <repo>#N` or `Repo:` line spells it, or its name on GitHub; none — the
+//   Project's first.
 // - A Vendor without a oneShot (Codex today) answers its reason before anything is read.
 // - A build runs to its end whatever view of the window is open (worfy-polish 122, the owner's expectation over the rule
 //   of the audit of PR #1890): only Stop ends it. Main keeps the builds under way by Project and key, so a button that
@@ -32,7 +33,7 @@ import { RUNNING_LINES_KEPT, STORY_INPUT_MAX_CHARS, type StoryInput, type StoryM
 import type { Story, StoryChapter, StoryLanguage } from '../../shared/stories/schema'
 import type { Capabilities } from '../../shared/vendors/capabilities'
 import type { VendorId } from '../../shared/vendors/vendor'
-import { ticketPrsOf, type Epic, type Ticket } from '../../shared/workflow/types'
+import { ticketPrOf, ticketPrsOf, type Epic, type Ticket } from '../../shared/workflow/types'
 import { findVerdict } from '../../shared/workflow/verdict.mjs'
 import notReadyTexts from './not-ready.json'
 import { oneShotRefusal, type StoryRequest } from './one-shot'
@@ -129,6 +130,7 @@ const notReady = {
   unreadable: (language: StoryLanguage, why: string): string => fill(notReadyTexts[language].unreadable, { why }),
   headNotGiven: (language: StoryLanguage): string => notReadyTexts[language].headNotGiven,
   noRepo: (language: StoryLanguage): string => notReadyTexts[language].noRepo,
+  otherRepo: (language: StoryLanguage, repo: string): string => fill(notReadyTexts[language].otherRepo, { repo }),
   skipped: (language: StoryLanguage): string => notReadyTexts[language].skipped,
 }
 
@@ -186,21 +188,23 @@ function repoNamed(repos: readonly StoryRepo[], asked: string | null): StoryRepo
   )
 }
 
+/** Whether the Project of these clones has one repository: a bare `PR: #N` is then its, whatever the `Repo:` line says. */
+const isSingle = (clones: readonly (string | null)[]): boolean => clones.length < 2
+
 /**
- * Whether `ticket` names PR `number` of `repo`: by its `PR: <repo>#N`, or a bare `PR: #N` in its one `Repo:` repository,
- * else in the Project's first (its only one, whatever `Repo:` says). `clones` — every clone of the Project by its name:
- * a PR of one that is not on GitHub is none of `repos`.
+ * The repository of a Ticket's PR by the name ticketPrsOf gives it: the Project's first for null (its only one, whatever
+ * `Repo:` says). `clones` — every clone of the Project by its name: a PR of one that is not on GitHub is none of `repos`.
  */
-function ticketNamesPr(ticket: Ticket, repo: StoryRepo, repos: readonly StoryRepo[], clones: readonly (string | null)[], number: number): boolean {
-  const single = clones.length < 2
+function repoOfPr(named: string | null, repos: readonly StoryRepo[], clones: readonly (string | null)[]): StoryRepo | null {
+  if (isSingle(clones)) return repoNamed(repos, named)
   const clone = (name: string | null): StoryRepo | null => repos.find((one) => one.name?.toLowerCase() === name?.toLowerCase()) ?? null
-  const repoOf = (named: string | null): StoryRepo | null => {
-    if (single) return repoNamed(repos, named)
-    if (named === null) return clone(clones[0]!)
-    return clones.some((one) => one?.toLowerCase() === named.toLowerCase()) ? clone(named) : repoNamed(repos, named)
-  }
-  return ticketPrsOf(ticket, single).some((pr) => pr.number === number && repoOf(pr.repo) === repo)
+  if (named === null) return clone(clones[0]!)
+  return clones.some((one) => one?.toLowerCase() === named.toLowerCase()) ? clone(named) : repoNamed(repos, named)
 }
+
+/** Whether `ticket` names PR `number` of `repo`: by its `PR: <repo>#N`, or a bare `PR: #N` in its one `Repo:` repository. */
+const ticketNamesPr = (ticket: Ticket, repo: StoryRepo, repos: readonly StoryRepo[], clones: readonly (string | null)[], number: number): boolean =>
+  ticketPrsOf(ticket, isSingle(clones)).some((pr) => pr.number === number && repoOfPr(pr.repo, repos, clones) === repo)
 
 /** Where a press's story is kept: its key, and for a PR its repository and the Project's; or how it failed before. */
 type Place = { ok: true; key: string; repo: StoryRepo | null; repos: StoryRepo[] } | { ok: false; made: StoryMade }
@@ -429,21 +433,25 @@ export class StoryMaker {
     if (spec.trim() === '') throw new Error(`The spec of ${name} is empty.`)
     const language = await this.deps.language(root).catch((): StoryLanguage => 'en')
     const repos = await this.deps.repos(root).catch((): StoryRepo[] => [])
+    const clones = await this.deps.clones(root).catch((error: unknown) => {
+      throw new Error(`The repositories of the Project could not be read: ${messageOf(error)}`)
+    })
     stopIf(signal)
-    const own = repos[0] ?? null
     const chapters: KnownChapter[] = []
     for (const ticket of tickets) {
       const num = nn(ticket.num)
       const chapter = (ready: KnownChapter['ready'], why: string | null): void => {
         chapters.push({ ticket: num, title: ticket.title, ready, why })
       }
-      const pr = ticket.pr ?? null
+      const pr = ticketPrOf(ticket, isSingle(clones))
       const entry = epic.stories?.find((one) => one.kind === 'pr' && one.ticket === num)
       if (pr === null) chapter(null, notReady.noPr(language))
-      else if (entry === undefined) chapter(null, notReady.noStory(language, pr))
+      else if (entry === undefined) chapter(null, notReady.noStory(language, pr.number))
       else {
         // gh's own message stays as gh gives it; worfy's reasons are in the story's language.
-        const head = own === null ? null : await this.deps.pr(own, pr).then(
+        const repo = repoOfPr(pr.repo, repos, clones)
+        const noRepo = repos.length === 0 ? notReady.noRepo(language) : notReady.otherRepo(language, pr.repo ?? clones[0] ?? '-')
+        const head = repo === null ? noRepo : await this.deps.pr(repo, pr.number).then(
           (read) => (read.head !== null && SHA.test(read.head) ? read.head : notReady.headNotGiven(language)),
           (error: unknown) => messageOf(error),
         )
@@ -453,13 +461,13 @@ export class StoryMaker {
           (error: unknown) => ({ ok: false as const, why: messageOf(error) }),
         )
         stopIf(signal)
-        if (head === null || !SHA.test(head)) chapter(null, notReady.noHead(language, pr, head ?? notReady.noRepo(language)))
+        if (!SHA.test(head)) chapter(null, notReady.noHead(language, pr.number, head))
         else if (!text.ok) chapter(null, notReady.unreadable(language, text.why))
-        else chapter({ pr, head, story: cutMaterial(text.read), path: entry.path }, null)
+        else chapter({ pr: pr.number, head, story: cutMaterial(text.read), path: entry.path }, null)
       }
     }
     const input: StoryInput = { kind: 'epic', header: { epic: name, language }, spec: cutMaterial(spec), chapters: chapters.map(chapterText).map(cutMaterial), verdicts: [] }
-    return { input, folder: own?.folder ?? root, colleague: false, chapters }
+    return { input, folder: repos[0]?.folder ?? root, colleague: false, chapters }
   }
 }
 

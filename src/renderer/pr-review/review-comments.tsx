@@ -15,7 +15,8 @@
 // - A comment stands under its last line: «Pending · Edit · Delete», the agent's «Written by the agent · Edit · Delete».
 //   Edit saves it with its `ref`, which makes it the person's (main sets `by: 'person'`).
 // - A comment is known by its file, lines, side and text (commentPlace), not by its place in the draft: a delete or a move
-//   of one leaves the Edit and the Move open on another as they are (worfy-polish ticket 348).
+//   of one leaves the Edit and the Move open on another as they are (worfy-polish ticket 348). An Edit or a Move whose
+//   comment another window deleted or changed ends with a toast (worfy-polish tickets 485, 493).
 // - A Save ends only the popover it was pressed in, and only when nothing was typed there since; else that popover is the
 //   Edit of the comment as saved (worfy-polish ticket 354).
 // - The Edit of a comment that another window or an Agent review deleted or changed closes, and a toast says so; text
@@ -50,6 +51,7 @@ const refOf = ({ index, comment }: PlacedComment): ReviewCommentRef => commentRe
 /** The two are one comment for main (commentPlace), whatever their places in the draft are now. */
 const sameComment = (a: PlacedComment | null, b: PlacedComment): boolean => a !== null && commentPlace([a.comment], refOf(b)) === 0
 const whereOf = (comment: ReviewComment): string => `${comment.path}:${comment.start_line === undefined ? comment.line : `${comment.start_line}–${comment.line}`}`
+const lostText = ({ comment }: PlacedComment): string => `The comment on ${whereOf(comment)} was deleted or changed elsewhere.`
 
 /** The comment stands under this line: its last line, on its side. Inline draws a context line once, on the new side. */
 function commentOnLine(comment: ReviewComment, line: DiffLine, side: LineSide, layout: DiffLayout): boolean {
@@ -489,8 +491,12 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
       input = { head: openedOn, comment: { path: open.path, line: open.endLine, side, ...(open.endLine > open.startLine ? { start_line: open.startLine, start_side: side } : {}), body: text }, anchor: open.code }
     }
     const left = await save(open, input)
+    if (left === null) return
+    const saved: PlacedComment = { index: commentPlace(left, commentRefOf(edited?.index ?? left.length, input.comment)), comment: input.comment, by: 'person' }
+    // A Move waiting with this comment goes on with it as saved.
+    if (edited !== null && commentPlace(left, refOf(edited)) === -1) setMoving((was) => (sameComment(was, edited) ? saved : was))
     const now = popoverNow.current
-    if (left === null || now === null) return
+    if (now === null) return
     // `was` is made once for each opening: this popover, whatever was typed in it since Save.
     const same = now.was === open.was
     if (same && now.text.trim() === text) {
@@ -502,7 +508,6 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
     // More typed meanwhile, or this comment's Edit opened anew: it is on the comment as saved, and Save changes that one.
     // Any other popover is not this Save's, nor the Edit of a comment just like the one saved.
     if (!same && (edited === null || !sameComment(editingNow.current, edited) || commentPlace(left, refOf(edited)) !== -1)) return
-    const saved: PlacedComment = { index: commentPlace(left, commentRefOf(edited?.index ?? left.length, input.comment)), comment: input.comment, by: 'person' }
     if (saved.index === -1) return
     setEditing(saved)
     putPopover({ ...now, id: boxKey(saved), text: same || holdsText(now) ? now.text : text, error: null, was: { ...now.was, text } })
@@ -517,8 +522,10 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
     })
 
   // ── the diff's parts ──
-  /** Where the comment of the open Edit is now; -1 without one. */
-  const editedAt = editing === null ? -1 : commentPlace(comments.map(({ comment }) => comment), refOf(editing))
+  /** Where a comment is in the draft now; -1 for none, and for one the draft does not have. */
+  const placeNow = (placed: PlacedComment | null): number => (placed === null ? -1 : commentPlace(comments.map(({ comment }) => comment), refOf(placed)))
+  /** Where the comment of the open Edit is now. */
+  const editedAt = placeNow(editing)
   // Another window or an Agent review deleted or changed the comment of the open Edit: its Save and Delete would only be
   // refused. The popover closes, and the text typed is in the toast. On another commit, or in a draft that takes no
   // change, the Save says so itself and the popover keeps the text (whyNot).
@@ -526,13 +533,22 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
   useEffect(() => {
     const open = popoverNow.current
     if (lost === null || open === null || own.current > 0) return
-    const text = `The comment on ${whereOf(lost.comment)} was deleted or changed elsewhere.`
+    const text = lostText(lost)
     if (holdsText(open)) offerCopy({ key: `pr-review-comment-lost:${open.text}`, text: `${text} Your text was not saved.`, label: 'Copy your text' }, open.text)
     else showToast({ kind: 'info', key: 'pr-review-comment-lost', text })
     setEditing(null)
     putPopover(null)
     // `ownEnded`: what was left alone while a change of this window ran is looked at again.
   }, [lost, ownEnded, putPopover])
+  // The same for the comment Move to line waits with: main would only refuse the line picked for it.
+  const lostMove = moving !== null && placeNow(moving) === -1 && canChange ? moving : null
+  /** The open Edit of the same comment has its own toast. */
+  const alone = lostMove !== null && !sameComment(lost, lostMove)
+  useEffect(() => {
+    if (lostMove === null || own.current > 0) return
+    if (alone) showToast({ kind: 'info', key: 'pr-review-comment-lost', text: lostText(lostMove) })
+    setMoving(null)
+  }, [lostMove, alone, ownEnded])
   const offSet = new Set(offLines.map(({ index }) => index))
   const listed = (placed: PlacedComment): ReactNode => (
     <DraftComment

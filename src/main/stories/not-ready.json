@@ -6,6 +6,7 @@
     "unreadable": "its Code story cannot be read: {why}",
     "headNotGiven": "GitHub gives none",
     "noRepo": "the Project has no GitHub repository",
+    "otherRepo": "{repo} is not a repository of the Project on GitHub",
     "skipped": "the story has no steps of it: the answer left this Ticket out",
     "line": "Not ready yet: Tickets {tickets}."
   },
@@ -16,6 +17,7 @@
     "unreadable": "его Code story не читается: {why}",
     "headNotGiven": "GitHub его не даёт",
     "noRepo": "у Project-а нет репозитория на GitHub",
+    "otherRepo": "{repo} — не репозиторий Project-а на GitHub",
     "skipped": "в story нет его шагов: ответ пропустил этот Ticket",
     "line": "Ещё не готовы: Ticket-ы {tickets}."
   }

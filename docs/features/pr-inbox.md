@@ -257,7 +257,8 @@ A popover opened before the head moved keeps its lines and saves on that commit.
 saved — the draft was discarded, submitted, is being submitted, or is on another commit now — the popover says why and
 keeps the text. When the comment of an open Edit is deleted or changed elsewhere — in another window, or by an Agent
 review — the popover closes and a toast says "The comment on `file:line` was deleted or changed elsewhere."; with text
-typed and not saved it adds "Your text was not saved." and stays until closed, with the button **Copy your text**. A comment on a line the PR's diff does not have (an agent took a wrong line), or on a range across hunks, stands in "Not on a changed line"
+typed and not saved it adds "Your text was not saved." and stays until closed, with the button **Copy your text**. A **Move to line**
+waiting with such a comment ends with the same toast. A comment on a line the PR's diff does not have (an agent took a wrong line), or on a range across hunks, stands in "Not on a changed line"
 above the diff — GitHub would refuse it — with **Move to line** (the comment goes on the next line whose **+** is
 clicked, or the lines picked with **c**) and **Delete**.
 

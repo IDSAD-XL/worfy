@@ -782,6 +782,128 @@ describe('an Edit or a Move open while another comment is deleted or moved (worf
       expect((await shownToasts()).map((toast) => toast.text)).toEqual([`The comment on ${RETRY}:2 was deleted or changed elsewhere. Your text was not saved.`])
     })
 
+    describe('the comment a Move waits with (worfy-polish 493)', () => {
+      const LOST = `The comment on ${RETRY}:40 was deleted or changed elsewhere.`
+      const moving = async () => {
+        preload({ draft: withComments([{ comment: on(40, 'Off.'), by: 'agent' }, { comment: on(41, 'Off too.'), by: 'agent' }]) })
+        await mountReview()
+        await screen.findByTestId('pr-review-not-on-line')
+      }
+
+      it.each([
+        ['deleted', [on(41, 'Off too.')]],
+        ['changed', [on(40, 'Off, by another window.'), on(41, 'Off too.')]],
+      ])('%s there: the Move ends with the toast of a closed Edit, and the next «+» writes a new comment', async (_how, comments) => {
+        await moving()
+        press(box('Off.'), 'move')
+        await elsewhere(comments)
+        expect(screen.queryByTestId('pr-review-moving')).toBeNull()
+        expect((await shownToasts()).map((toast) => [toast.kind, toast.text])).toEqual([['info', LOST]])
+        fireEvent.click(within(line(3)).getByTestId('changes-line-plus'))
+        expect(await screen.findByTestId('changes-comment-popover')).toBeTruthy()
+        expect(calls('prReview.saveComment')).toEqual([])
+      })
+
+      it('another comment deleted there: the Move goes on', async () => {
+        await moving()
+        press(box('Off.'), 'move')
+        await elsewhere([on(40, 'Off.')])
+        expect(screen.getByTestId('pr-review-moving').textContent).toContain(`${RETRY}:40`)
+        expect(await shownToasts()).toEqual([])
+      })
+
+      it('the draft could not be read for a moment: the Move goes on', async () => {
+        let broken = false
+        preload({
+          draft: withComments([{ comment: on(40, 'Off.'), by: 'agent' }]),
+          answers: { 'prReview.draft': () => (broken ? { ok: false, error: 'the disk is busy' } : { ok: true, value: { repo: REPO, pr: NUMBER, draft: main.draft, problem: null } }) },
+        })
+        await mountReview()
+        await screen.findByTestId('pr-review-not-on-line')
+        press(box('Off.'), 'move')
+        broken = true
+        await elsewhere([on(40, 'Off.')])
+        expect(screen.queryByTestId('pr-review-bar')).toBeNull()
+        broken = false
+        await elsewhere([on(40, 'Off.')])
+        expect(screen.getByTestId('pr-review-moving').textContent).toContain(`${RETRY}:40`)
+        expect(await shownToasts()).toEqual([])
+      })
+
+      it('its own Delete is not another window\'s, also when the draft is read before the answer', async () => {
+        await moving()
+        press(box('Off.'), 'move')
+        const deletes = hold('prReview.deleteComment')
+        press(box('Off.'), 'delete')
+        await settle()
+        await elsewhere([on(41, 'Off too.')])
+        deletes.release()
+        await waitFor(() => expect(screen.queryByTestId('pr-review-moving')).toBeNull())
+        expect(await shownToasts()).toEqual([])
+      })
+
+      it('deleted there while a delete of another comment runs here: looked at again once that one has ended', async () => {
+        await moving()
+        press(box('Off.'), 'move')
+        const deletes = hold('prReview.deleteComment')
+        // The other window's delete reaches main first, so the answer to this one has neither comment.
+        main.draft = withComments([{ comment: on(41, 'Off too.'), by: 'person' }])
+        press(box('Off too.'), 'delete')
+        act(() => main.emit('prReview.changed', { projectId: PROJECT, repo: REPO, number: NUMBER }))
+        await settle()
+        expect(screen.getByTestId('pr-review-moving')).toBeTruthy()
+        deletes.release()
+        await waitFor(() => expect(screen.queryByTestId('pr-review-moving')).toBeNull())
+        expect((await shownToasts()).map((toast) => toast.text)).toEqual([LOST])
+      })
+
+      it('of two just alike the other one saved: the Move stays with its own', async () => {
+        preload({ draft: withComments([{ comment: on(40, 'Off.'), by: 'agent' }, { comment: on(40, 'Off.'), by: 'agent' }]) })
+        await mountReview()
+        await screen.findByTestId('pr-review-not-on-line')
+        await editing(boxes()[0]!, 'Off, new.')
+        press(boxes()[1]!, 'move')
+        saveKey()
+        await waitFor(() => expect(screen.queryByTestId('changes-comment-popover')).toBeNull())
+        await settle()
+        fireEvent.click(within(line(3)).getByTestId('changes-line-plus'))
+        await waitFor(() => expect(main.draft!.payload.comments).toEqual([on(40, 'Off, new.'), on(3, 'Off.')]))
+      })
+
+      it('the Edit of another comment saved here meanwhile: the Move stays with its own', async () => {
+        await moving()
+        await editing(box('Off too.'), 'Off too, new.')
+        press(box('Off.'), 'move')
+        saveKey()
+        await waitFor(() => expect(screen.queryByTestId('changes-comment-popover')).toBeNull())
+        await settle()
+        fireEvent.click(within(line(3)).getByTestId('changes-line-plus'))
+        await waitFor(() => expect(main.draft!.payload.comments).toEqual([on(3, 'Off.'), on(41, 'Off too, new.')]))
+      })
+
+      it('its Edit open too, with text typed: one toast, with the text', async () => {
+        await moving()
+        await editing(box('Off.'), 'Off, new.')
+        press(box('Off.'), 'move')
+        await elsewhere([on(41, 'Off too.')])
+        expect(screen.queryByTestId('changes-comment-popover')).toBeNull()
+        expect(screen.queryByTestId('pr-review-moving')).toBeNull()
+        expect((await shownToasts()).map((toast) => toast.text)).toEqual([`${LOST} Your text was not saved.`])
+      })
+
+      it('its text saved here meanwhile: the Move takes the comment as saved', async () => {
+        await moving()
+        await editing(box('Off.'), 'Off, new.')
+        press(box('Off.'), 'move')
+        saveKey()
+        await waitFor(() => expect(screen.queryByTestId('changes-comment-popover')).toBeNull())
+        await settle()
+        expect(await shownToasts()).toEqual([])
+        fireEvent.click(within(line(3)).getByTestId('changes-line-plus'))
+        await waitFor(() => expect(main.draft!.payload.comments).toEqual([on(3, 'Off, new.'), on(41, 'Off too.')]))
+      })
+    })
+
     it('its own Move is not another window\'s, also when the draft is read before the answer', async () => {
       preload({ draft: withComments([{ comment: on(40, 'Off.'), by: 'agent' }]) })
       await mountReview()
