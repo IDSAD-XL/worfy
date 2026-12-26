@@ -196,6 +196,14 @@ describe('pr-reply-draft', () => {
     expect(existsSync(file)).toBe(false)
   })
 
+  // The reason of the parser quotes the text around the place, and stderr stays in the transcript.
+  it('names the place where stdin stops being JSON, never its text', { timeout: ms(30_000) }, () => {
+    reset(null)
+    const run = write('{"schema": 1,\r\n "items": [{"body": "Private "words" of a reply"}]}')
+    expect(run.status, run.stdout + run.stderr).toBe(2)
+    expect(run.stderr).toBe('pr-reply-draft: the replies on stdin are not JSON at line 2, column 31\n')
+  })
+
   it.each([
     ['not JSON', '{ broken'],
     ['no draft of replies', { items: [{ state: 'pending' }] }],

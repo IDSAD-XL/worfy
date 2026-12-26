@@ -62,6 +62,7 @@ const { harnessHome } = require("../hooks/eval-env.cjs")
 const privacy = require("../lib/privacy.cjs")
 const traces = require("../lib/workflow-traces.cjs")
 const { codeLines } = require("../lib/code-fence.cjs")
+const { jsonPlace } = require("../lib/json-place.cjs")
 
 const BIN = path.dirname(fs.realpathSync(__filename))
 const PROFILE = process.env.CLAUDE_PROFILE_BIN || path.join(BIN, "profile")
@@ -128,8 +129,10 @@ function readJson(file, what) {
     const text = readText(file, what)
     try {
         return JSON.parse(text)
-    } catch (e) {
-        die(2, `${what} ${file} is not JSON: ${e.message}`)
+    } catch {
+        // The place, not the parser's own reason: it quotes the text, and this line stays in the transcript.
+        const { line, column } = jsonPlace(text)
+        die(2, `${what} ${file} is not JSON at line ${line}, column ${column}`)
     }
 }
 
@@ -183,8 +186,8 @@ function knownLinks() {
         let pull
         try {
             pull = JSON.parse(line)
-        } catch (e) {
-            die(2, `prs.jsonl ${prsFile}:${i + 1} is not JSON: ${e.message}`)
+        } catch {
+            die(2, `prs.jsonl ${prsFile}:${i + 1} is not JSON at column ${jsonPlace(line).column}`)
         }
         if (!isObject(pull)) die(2, `prs.jsonl ${prsFile}:${i + 1} is not an object`)
         // Its own url, and every link its body quotes: a verbatim quote of a comment may carry a link of its own.

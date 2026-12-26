@@ -44,6 +44,7 @@
 const fs = require("node:fs")
 const path = require("node:path")
 const { spawnSync } = require("node:child_process")
+const { jsonPlace } = require("../lib/json-place.cjs")
 
 const BIN = path.dirname(fs.realpathSync(__filename))
 const PROFILE = process.env.CLAUDE_PROFILE_BIN || path.join(BIN, "profile")
@@ -85,8 +86,10 @@ try {
 let input
 try {
     input = JSON.parse(text)
-} catch (e) {
-    die(2, `the replies on stdin are not JSON: ${e.message}`)
+} catch {
+    // The place, not the parser's own reason: it quotes the text, and this line stays in the transcript.
+    const { line, column } = jsonPlace(text)
+    die(2, `the replies on stdin are not JSON at line ${line}, column ${column}`)
 }
 if (!isObject(input) || !Array.isArray(input.items)) die(2, `the replies on stdin must be a draft of replies with "items"`)
 if (typeof input.repo !== "string" || !REPO.test(input.repo)) die(2, `"repo" must be <owner>/<name>, got ${JSON.stringify(input.repo)}`)

@@ -31,6 +31,8 @@ the plugin, where `lib/` lies next to `bin/` and `hooks/`.
   roll back a killed one; `bin/profile-set --move` runs it and writes `mode` and `workflow.folder` after it.
 - `code-fence.cjs` — the code blocks of a ticket file: `bin/ticket`, the writer of the header, and
   `bin/epic-status`, its reader, skip the same lines as code (`bin/TICKETS.md`, "Header").
+- `json-place.cjs` — the line and column where a text stops being JSON: `bin/pr-reply-draft` and `bin/review-draft-lint`
+  name them in place of the parser's own reason, which quotes the draft.
 - `verdict.cjs` — the verdict of a reviewer's answer: the first line that starts with `VERIFIED` or `REJECTED` (also
   after `NARROW:`, a heading mark, emphasis or a backtick; never inside a fenced code block), the lead-in above it
   and the markup dropped, no verdict without such a line. `bin/verdict` prints an answer by it;
