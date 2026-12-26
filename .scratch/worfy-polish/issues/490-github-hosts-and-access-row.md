@@ -19,8 +19,26 @@ Source: scan модулей GitHub, 2026-12-26, `d6e58642a`, пункты 2 и 3
 ## Готово, когда
 
 - [ ] Test на каждый пункт, красный без исправления; test не запускает настоящий `ssh` и не читает `~/.ssh`.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/github-health.test.ts test/unit/read-checks.test.ts test/unit/ssh-host.test.ts test/contract/github-prs.test.ts test/contract/flight-recorder-github.test.ts test/contract/github-accounts.test.ts` exit 0 · mac - · 12a0ac63063ccbea1d527852b4dfadd34b8a9849
 - [ ] Test-ы Add project, PR inbox, PR badges и Health check зелёные; страницы `docs/features/` говорят то же, что код.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 21 files of Add project, PR inbox, PR badges, Health check, Flight recorder and Schedules, exit 0; `node scripts/check-feature-docs.mjs` exit 0 · mac - · 12a0ac63063ccbea1d527852b4dfadd34b8a9849
 - [ ] CI PR-а зелёный.
+
+## Итог
+
+Закрыты все три пункта, каждый показан test-ом, красным на коде `aff3e52b1`.
+
+1. **SSH alias** (`remoteOnGithub` в новом `src/main/github/ssh-host.ts`). Туда перенесена `sshAddress` из `reach.ts`, она теперь одна на всех. Add project, PR inbox и остальные читатели `remoteHosts` раскрывают имя через `ssh -G`; ответ, в том числе «ssh не ответил», помнится минуту, предел одного вызова 10 секунд. Регистр имени сохраняется: `Host` в `ssh/config` его различает. `reach.ts` спрашивает `ssh` каждый раз, как раньше. `ssh.github.com` считается github.com без запуска `ssh`.
+2. **Отказ по папке** (`src/main/github/github-health.ts`). PR badges передают и корень Project-а, и папку репозитория. Папка сравнивается по настоящему пути. Когда ответила одна папка, а отказ другой ещё стоит, список папок читается из layout-а, и отказ папки, которой в Project-е больше нет, снимается. Layout не прочитан: ничего не снимается.
+3. **Строка идёт за ответами gh**. Flight recorder сообщает об ответе, только когда была хотя бы одна ветка. Тот же отказ считается повтором, только пока строка `fail`. После `ok` и `warn` прежние отказы забыты, после `unknown` остаются.
+
+Дополнение к пункту 3: `PrTracker` между запусками gh отдаёт прежнюю ошибку каждому чтению badges. Без отметки времени она снова красила бы строку сразу после «Check again». Поэтому `PrRead` получил поле `failedAt` (`src/main/github/prs.ts`, вне списка файлов ticket-а).
+
+### Кто зовёт `failed`, `signInFailed` и `answered`
+
+- PR badges: по папке, исправлено здесь.
+- PR inbox, gate queue, Flight recorder, Ticket path, проба review offer, Submit review и Send: всегда корень Project-а, отказ и ответ попадают в один ключ, строка не застревает.
+- Папка есть в Project-е, но её больше никто не читает: строку проверяет Health check при фокусе окна (старше пяти минут) или по «Check again», как и раньше.
 
 ## Где в коде
 
