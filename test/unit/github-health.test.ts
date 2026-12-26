@@ -3,9 +3,10 @@
 import { mkdirSync, mkdtempSync, realpathSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { HealthReports } from '../../src/main/first-run/health-reports'
 import { accessDetail, githubHealth, isConnectionFailure, isSignInFailure, projectOfFolder } from '../../src/main/github/github-health'
-import type { FirstRunReport } from '../../src/shared/ipc/first-run'
+import type { Check, FirstRunReport } from '../../src/shared/ipc/first-run'
 import { removeTestTree } from '../remove'
 
 describe('isSignInFailure', () => {
@@ -222,6 +223,71 @@ describe('githubHealth', () => {
       } finally {
         removeTestTree(base)
       }
+    })
+  })
+
+  // worfy-polish 490: over the real report, whose row "Check again" repairs behind the feature's back.
+  describe('a refusal after the row was checked again', () => {
+    const REFUSED = 'gh: Bad credentials (HTTP 401)'
+    const PROJECT = { id: 'p', name: 'Project' }
+
+    function checked() {
+      const reports = new HealthReports(() => 0)
+      const reportFailure = vi.spyOn(reports, 'reportFailure')
+      const health = githubHealth({ feature: 'PR badges', reports, project: () => PROJECT })
+      const check = (status: Check['status']): void => {
+        const row: Check = { id: 'github-access', group: 'Projects', title: 'GitHub access', project: PROJECT, status, severity: 'critical', detail: `checked: ${status}`, hint: '', command: null, actions: [], opensFirstRun: false }
+        reports.setChecks({ checks: [row], checkedAt: '2026-12-26T08:00:00Z' }, reports.begin())
+      }
+      return { health, check, told: () => reportFailure.mock.calls.length, status: () => reports.current()?.checks[0]?.status }
+    }
+
+    // `warn` is a gh that works without a github.account; `unknown` a check that did not reach GitHub.
+    it.each(['ok', 'warn', 'unknown'] as const)('is told again when the check left the row at %s', (status) => {
+      const { health, check, told, status: now } = checked()
+      check('ok')
+      health.failed('/p', REFUSED)
+      check(status)
+      expect(now()).toBe(status)
+      health.failed('/p', REFUSED)
+      expect([now(), told()]).toEqual(['fail', 2])
+    })
+
+    it('is a repeat while the check says fail too, in its own words', () => {
+      const { health, check, told } = checked()
+      health.failed('/p', REFUSED)
+      check('fail')
+      health.failed('/p', REFUSED)
+      expect(told()).toBe(1)
+    })
+
+    it('is no news when it is the answer of gh told before, shown again', () => {
+      const { health, check, told, status } = checked()
+      health.failed('/p', REFUSED, '/p', 1_000)
+      check('ok')
+      health.failed('/p', REFUSED, '/p', 1_000)
+      expect([status(), told()]).toEqual(['ok', 1])
+      health.failed('/p', REFUSED, '/p', 61_000)
+      expect([status(), told()]).toEqual(['fail', 2])
+    })
+
+    it('what was refused before a good check holds the row no longer', () => {
+      const { health, check, status } = checked()
+      health.failed('/p', REFUSED, '/p/api')
+      health.failed('/p', REFUSED, '/p/web')
+      check('ok')
+      health.failed('/p', REFUSED, '/p/web')
+      health.answered('/p', '/p/web')
+      expect(status()).toBe('ok')
+    })
+
+    it('a check that did not reach GitHub ends no refusal', () => {
+      const { health, check, status } = checked()
+      health.failed('/p', REFUSED, '/p/api')
+      check('unknown')
+      health.failed('/p', REFUSED, '/p/web')
+      health.answered('/p', '/p/web')
+      expect(status()).toBe('fail')
     })
   })
 

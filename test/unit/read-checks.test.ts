@@ -1,9 +1,10 @@
 // readChecks (src/main/ipc/checks.ts): the worktree list of a Project as the gate badges get it. A
 // worktree inside %TEMP% of Windows is marked (worfy-windows ticket 61); the others carry no mark.
 import { describe, expect, it } from 'vitest'
+import { HealthReports } from '../../src/main/first-run/health-reports'
 import type { GateReader, Worktree } from '../../src/main/gate/state'
 import { githubHealth, type GithubHealth } from '../../src/main/github/github-health'
-import type { PrTracker } from '../../src/main/github/prs'
+import { PrTracker } from '../../src/main/github/prs'
 import { readChecks, type ChecksService } from '../../src/main/ipc/checks'
 
 const ROOT = 'C:/Users/someone/worfy'
@@ -104,6 +105,34 @@ describe('readChecks and Health check (worfy-auth-check ticket 07)', () => {
     refused.clear()
     await readBoth()
     expect(calls).toEqual([`fail github-access worfy-1 PR badges: ${SAML}`, 'ok github-access worfy-1'])
+  })
+
+  it('a refusal the tracker keeps does not turn a repaired row red; the next one of gh does (worfy-polish 490)', async () => {
+    let now = 0
+    let ran = 0
+    const reports = new HealthReports(() => now)
+    const checks: ChecksService = {
+      ...service().service,
+      health: githubHealth({ feature: 'PR badges', reports, project: () => ({ id: 'worfy-1', name: 'worfy' }) }),
+      prs: new PrTracker({
+        run: async () => {
+          ran += 1
+          throw new Error('gh: Bad credentials (HTTP 401)')
+        },
+        now: () => now,
+      }),
+    }
+    const status = () => reports.current()?.checks[0]?.status
+    await readChecks(checks, ROOT, [])
+    expect(status()).toBe('fail')
+    // The person signs in and presses Check again; the badges are read again before gh runs again.
+    reports.setChecks({ checks: [{ id: 'github-access', group: 'Projects', title: 'GitHub access', project: { id: 'worfy-1', name: 'worfy' }, status: 'ok', severity: 'critical', detail: '', hint: '', command: null, actions: [], opensFirstRun: false }], checkedAt: '2026-12-26T08:00:00Z' }, reports.begin())
+    now = 5_000
+    await readChecks(checks, ROOT, [])
+    expect([ran, status()]).toEqual([1, 'ok'])
+    now = 60 * 60_000
+    await readChecks(checks, ROOT, [])
+    expect([ran, status()]).toEqual([2, 'fail'])
   })
 
   it('gh failing for another reason is no sign-in: no mark, nothing reported', async () => {

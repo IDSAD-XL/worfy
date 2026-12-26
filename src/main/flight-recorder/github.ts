@@ -152,7 +152,8 @@ export class GithubReader {
           prs.push({ ...pr, ciRuns, mergeRuns })
         }
       }
-      this.health.answered(root)
+      // Without a branch gh did not run, so nothing answered (worfy-polish 490).
+      if (branches.length > 0) this.health.answered(root)
       return { answer: { prs }, error: null, at }
     } catch (error) {
       this.health.failed(root, messageOf(error))
