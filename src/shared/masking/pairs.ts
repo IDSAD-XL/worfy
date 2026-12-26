@@ -299,7 +299,7 @@ const MARKDOWN_VALUE = /(?!(?:[.~]{0,2}\/|[A-Za-z][A-Za-z0-9+.-]{0,31}:\/\/|\$\d
 const AMOUNT = /^[~<>=+\u2248-]{0,2}\d{1,5}(?:[.,:/x-]\d{1,5})*(?:ms|min|sec|h|[smdkbx%]|[kmg]b?)?["'\])},;*]*$/i
 /** What a page of Markdown says a value is, with a digit in its name: a type, a hash, an encoding. A closed list: a password looks the same. */
 const TYPE_IN_MARKDOWN =
-  /^(?:(?:u?int(?:8|16|32|64|128|256)|[iu]128)(?:\[\])?|float(?:16|32|64)|bytes(?:16|32|64)|sha-?(?:1|256|384|512)|[hrep]s(?:256|384|512)|aes-?(?:128|256)|base(?:32|58|64)|utf-?(?:8|16)|oauth-?[12](?:\.0)?|uuidv?[1-7]|ed25519|x\.?509|argon2(?:id?)?|pbkdf2)$/i
+  /^(?:(?:u?int(?:8|16|32|64|128|256)|[iu]128)(?:\[\])?|float(?:16|32|64)|bytes(?:16|32|64)|(?:hmac-?)?sha-?(?:1|256|384|512)|[hrep]s(?:256|384|512)|aes-?(?:128|256)(?:-?gcm)?|base(?:32|58|64|64url)|utf-?(?:8|16)|oauth-?[12](?:\.0)?|uuidv?[1-7]|ed25519|x\.?509|argon2(?:id?)?|pbkdf2)$/i
 /** What findAssignments of detectors.ts takes for code, or ends a value at. */
 const HAS_MARK = /["'`,;&|(){}[\]<.]/
 /** A list or a map of YAML on one line, the start of a template, a type cast. */
@@ -352,13 +352,10 @@ function wordOf(read: string): string {
   return read.slice(0, end)
 }
 
-/**
- * Whether `value`, alone on a line where `word` stands (wordOf), is a secret of `name`: detectors.ts would take it after
- * `name: `, or isSecretLine.
- */
-function isSecretWord(name: string, value: string, word: string): boolean {
-  if (HAS_MARK.test(value)) return isSecretLine(name, word)
-  return !isHidden(value) && plausibleSecret(around(value)) && !LETTERS_ONLY.test(value) && !isNameOrFolder(name, value) && !isWordPass(name, value, false, false)
+/** Whether `word`, alone on a line (wordOf), is a secret of `name`: detectors.ts would take it after `name: `, or isSecretLine. */
+function isSecretWord(name: string, word: string): boolean {
+  if (HAS_MARK.test(word)) return isSecretLine(name, word)
+  return !isHidden(word) && plausibleSecret(around(word)) && !LETTERS_ONLY.test(word) && !isNameOrFolder(name, word) && !isWordPass(name, word, false, false)
 }
 
 /** Where the value of a block of YAML stands that starts at `start`: one word, alone on its line. */
@@ -366,7 +363,7 @@ function valueOfBlock(text: string, name: string, start: number): Span | null {
   const end = readOn(text, start, VALUE_OF_LINE)
   const read = text.slice(start, end)
   const value = valueOfLine(read)
-  return matchesAt(text, REST_IS_EMPTY, end) && !OTHER_SETTING.test(read) && isSecretWord(name, value, wordOf(read)) ? { start, end: start + value.length } : null
+  return matchesAt(text, REST_IS_EMPTY, end) && !OTHER_SETTING.test(read) && isSecretWord(name, wordOf(read)) ? { start, end: start + value.length } : null
 }
 
 /**
@@ -385,11 +382,11 @@ function valueInMarkdown(text: string, at: number, nameEnd: number): Found | nul
   const start = nameEnd + after[0].length
   const end = readOn(text, start, MARKDOWN_VALUE)
   const read = trimEnd(text.slice(start, end), '.')
-  const value = trimEnd(valueOfLine(read), '.')
+  const value = trimEnd(valueOfLine(read), '."\'')
   if (!matchesAt(text, REST_IS_EMPTY, end) || !hasDigit(beside(value))) return null
   if (AMOUNT.test(value) || FILE_OR_VERSION_OR_TIME.test(value)) return null
   const word = wordOf(read)
-  if (TYPE_IN_MARKDOWN.test(word) || !isSecretWord(name, value, word)) return null
+  if (TYPE_IN_MARKDOWN.test(word) || !isSecretWord(name, word)) return null
   return { start, end: start + value.length, type }
 }
 

@@ -78,7 +78,7 @@ const TYPES_AND_CALLS = [
   'varchar(255)', 'VARCHAR(255)', 'nvarchar(64)', 'char(60)', 'numeric(10,2)', 'decimal(10,2)', 'z.string().min(8)', 'minLength(8)', 'string(8..64)', 'field(max_length=64)',
   'randomBytes(32)', 'Buffer.alloc(32)', 'bcrypt(12)', 'bytes(32)', 'string[32]', 'bytes[32]', 'u8[32]', 'list[Token2]', 'tokens[0]', 'args[1]', 'process.argv[2]', '{8,64}', '{min:8}', '[8,64]',
 ]
-const TYPE_NAMES = ['uint256', 'int64', 'int32[]', 'i128', 'float32', 'bytes32', 'sha256', 'SHA-256', 'HS256', 'aes256', 'base64', 'utf8', 'UTF-16', 'OAuth2', 'oauth2.0', 'uuid4', 'ed25519', 'x509', 'argon2id', 'pbkdf2']
+const TYPE_NAMES = ['uint256', 'int64', 'int32[]', 'i128', 'float32', 'bytes32', 'sha256', 'SHA-256', 'HMAC-SHA256', 'AES-256-GCM', 'base64url', 'HS256', 'aes256', 'base64', 'utf8', 'UTF-16', 'OAuth2', 'oauth2.0', 'uuid4', 'ed25519', 'x509', 'argon2id', 'pbkdf2']
 
 /** Ordinary text and code: Masking leaves every one as it is. */
 export const VISIBLE_PAIRS: readonly (readonly [string, string])[] = [

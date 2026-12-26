@@ -218,7 +218,7 @@ describe('a block of YAML, a name of Markdown and YAML in a string of JSON', () 
     ['password: |\n  Tr0u.Kq9)', 'password: |\n  \u2039PASSWORD_1\u203a)'],
     ['password: |\n  q7W)bZ4s', 'password: |\n  \u2039PASSWORD_1\u203a'],
     ['password: |\n  Kq9x(1)Wm', 'password: |\n  \u2039PASSWORD_1\u203a'],
-    ["x = ['- **password**: Tr0u.Kq9'],", "x = ['- **password**: \u2039PASSWORD_1\u203a],"],
+    ["x = ['- **password**: Tr0u.Kq9'],", "x = ['- **password**: \u2039PASSWORD_1\u203a'],"],
     ['password: |\n  Kq9x(1)Wm,', 'password: |\n  \u2039PASSWORD_1\u203a,'],
     ['password: |\n  varchar(255).', 'password: |\n  varchar(255).'],
     ['((**token**: uint256))', '((**token**: uint256))'],
@@ -242,6 +242,19 @@ describe('a block of YAML, a name of Markdown and YAML in a string of JSON', () 
     ['api_token: |\n  redis://app1:Tr0uKq9x@cache.example.com', 'api_token: |\n  redis://app1:\u2039PASSWORD_1\u203a@cache.example.com'],
   ])('only the value of %j', (text, masked) => {
     expect(mask(text)).toBe(masked)
+  })
+
+  it.each(['Summer2024', 'correct-horse1', 'Tr0u.Kq9'])('hide %s with what closes the text around it after it', (value) => {
+    for (const form of ['password: |\n  ', '**password**: ', '`password`: ', "const rows = ['- **password**: "]) {
+      for (const end of ['', '.', ').', '**.', '}.', "'],", '"],', '"]']) expect(mask(form + value + end), form + end).not.toContain(value)
+    }
+    expect(mask('password: |\n  CorrectHorse.')).toBe('password: |\n  CorrectHorse.')
+  })
+
+  it('a string of code with Markdown gives the table the password without its quote: a later text hides it too', () => {
+    const table = new PlaceholderTable()
+    expect(maskText("const rows = ['- **password**: Tr0u.Kq9'],", { level: 'secrets' }, table).text).toBe("const rows = ['- **password**: \u2039PASSWORD_1\u203a'],")
+    expect(table.snapshot().values).toEqual({ '\u2039PASSWORD_1\u203a': 'Tr0u.Kq9' })
   })
 
   it.each([
