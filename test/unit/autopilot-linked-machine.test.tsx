@@ -241,6 +241,39 @@ describe('the Start Autopilot window on a Linked machine', () => {
   })
 })
 
+describe('the hint of the Autopilot button on a Linked machine', () => {
+  const BASE = 'Run the Waves of demo one after another, without a person. The display stays on until the run ends'
+  const LEFT = 'This Epic: 1 Wave, 2 Tickets left, usually about 4% of the week'
+
+  it("says nothing of this computer's Run mode and Limits while that Machine sent nothing", async () => {
+    expect((await button()).getAttribute('title')).toBe(BASE)
+  })
+
+  it('gives the forecast and the week that Machine sent; no mode, reserve, recommendation or window, which it did not', async () => {
+    estimated = estimate()
+    const autopilot = await button()
+    await vi.waitFor(() => expect(autopilot.getAttribute('title')).toBe(`${BASE}. ${LEFT}. Used now: 41%, resets in 2 d 5 h`))
+  })
+
+  it.each([
+    ['none', null],
+    ['one older than 30 minutes', { utilization: 0.41, resetsAt: null, receivedAt: Date.now() - 31 * MINUTE }],
+    ['one without a share', { utilization: null, resetsAt: null, receivedAt: Date.now() }],
+  ])('leaves "Used now" out when the week that Machine sent is %s', async (_words, sevenDay) => {
+    estimated = estimate({ sevenDay })
+    const autopilot = await button()
+    await vi.waitFor(() => expect(autopilot.getAttribute('title')).toBe(`${BASE}. ${LEFT}`))
+  })
+
+  it('on another Vendor the week sent is that Vendor\'s, and the range is said to be wide', async () => {
+    estimated = estimate({ vendor: 'codex' })
+    const autopilot = await button()
+    await vi.waitFor(() =>
+      expect(autopilot.getAttribute('title')).toBe(`${BASE}. ${LEFT}. The range is wide: this Vendor reports its Limits in whole percents only. Used now: 41%, resets in 2 d 5 h`),
+    )
+  })
+})
+
 describe("an agent's ask of this Machine in a window on a Linked machine", () => {
   const ASK = { id: 'ask-1', projectId: PROJECT, project: 'Demo shop', epic: 'demo', session: 'c0ffee12', mode: 'fastest', forecast: [], waitMs: 600_000 }
 

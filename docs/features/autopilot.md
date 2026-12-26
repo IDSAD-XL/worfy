@@ -17,7 +17,7 @@ refusal. So after a finished run it stays, inactive, until the app restarts or t
 without the button still has the "⋯" menu, with **Run history** when the Epic has past runs and **Code story** when it has one. The button is active
 when "Run wave" could run now and the Project's "Run wave" template names the Wave's Tickets with `{tickets}`. Its tooltip
 says what it does, that the display stays on until the run ends, the Run mode the button starts in (the default of
-Settings → Autopilot), and the Epic forecast of what is left of the Epic. [Run planning](run-planning.md) gives these
+Settings → Autopilot; not in a window on a Linked machine), and the Epic forecast of what is left of the Epic. [Run planning](run-planning.md) gives these
 lines.
 
 A click on the button does not start the run: it opens the **Start Autopilot** window inside worfy

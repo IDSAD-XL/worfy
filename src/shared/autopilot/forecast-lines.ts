@@ -21,7 +21,7 @@ import type { LimitsState } from '../agent/limits'
 import { BUDGET_FRESH_MS } from './budget'
 import { budgetWindows, listsWindows, type BudgetWindowNow, type VendorLimits } from './budget-window'
 import { FORECAST_MIN_SAMPLES, type EpicForecast } from './forecast'
-import { duration, usedNowText, type WeekNow } from './limits-estimate'
+import { duration, usedNowText, type WeekAnswer, type WeekNow } from './limits-estimate'
 import { toMs } from './resume-at'
 import { hourText, RUN_MODE_LABELS, type RunMode, type StartWindow } from './run-mode'
 import { shareRangeText, shareUnits } from './share-percent'
@@ -34,10 +34,10 @@ function freshWeek(limits: LimitsState, now: number, vendor: VendorLimits | unde
   return { ...week, utilization: week.utilization }
 }
 
-/** The 7-day window as the "Used now" tail reads it: null unless its number is fresh. */
-function weekNow(limits: LimitsState, now: number, vendor: VendorLimits | undefined): WeekNow | null {
-  const week = freshWeek(limits, now, vendor)
-  return week === null ? null : { utilization: week.utilization, resetsAt: week.resetsAt === null ? null : toMs(week.resetsAt) / 1000 }
+/** A week as the "Used now" tail reads it: null unless its number is fresh at `now`. */
+export function weekNow(week: WeekAnswer | null, now: number): WeekNow | null {
+  if (week === null || week.utilization === null || now - week.receivedAt > BUDGET_FRESH_MS) return null
+  return { utilization: week.utilization, resetsAt: week.resetsAt === null ? null : toMs(week.resetsAt) / 1000 }
 }
 
 /** The sentence of a forecast of a Vendor that gives whole percents only (decision 09). */
@@ -76,6 +76,11 @@ export interface ForecastLineInput {
   now: number
   /** The windows of the Run's Vendor when it is not Claude (budget-window.ts); absent: Claude's `limits`. */
   vendor?: VendorLimits
+  /**
+   * The week of the Linked machine the Run goes on, as that Machine sent it (weekNow), in place of the one in
+   * `limits`, which are this computer's; null when it sent none: the line then has no "Used now" at all.
+   */
+  week?: WeekNow | null
 }
 
 /**
@@ -84,7 +89,7 @@ export interface ForecastLineInput {
  * with Tickets without a Wave it says how many are not counted, with no Wave left it says that alone.
  * A Run on a Vendor other than Claude says WIDE_RANGE_TEXT after its range.
  */
-export function forecastLine({ forecast, limits, now, vendor }: ForecastLineInput): string {
+export function forecastLine({ forecast, limits, now, vendor, week }: ForecastLineInput): string {
   const uncounted = forecast.uncounted === 0 ? [] : [forecast.uncounted === 1 ? '1 Ticket without a Wave is not counted' : `${forecast.uncounted} Tickets without a Wave are not counted`]
   if (forecast.waves === 0) return ['This Epic: no Wave left to forecast', ...uncounted].join('. ')
   const left = `This Epic: ${count(forecast.waves, 'Wave')}, ${count(forecast.tickets, 'Ticket')} left`
@@ -92,7 +97,8 @@ export function forecastLine({ forecast, limits, now, vendor }: ForecastLineInpu
     forecast.range === null
       ? [left, ...uncounted, `Not enough data for a forecast: fewer than ${FORECAST_MIN_SAMPLES} past Waves with fresh Limits`]
       : [`${left}, usually ${shareRangeText(forecast.range)} of the week`, ...(listsWindows(vendor?.vendor) ? [WIDE_RANGE_TEXT] : []), ...uncounted]
-  return [...sentences, usedNowText(weekNow(limits, now, vendor), now)].join('. ')
+  if (week === null) return sentences.join('. ')
+  return [...sentences, usedNowText(week ?? weekNow(budgetWindows(limits, vendor).week, now), now)].join('. ')
 }
 
 /**
