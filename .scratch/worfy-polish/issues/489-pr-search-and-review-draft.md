@@ -19,8 +19,10 @@ Source: scan модулей GitHub, 2026-12-26, `d6e58642a`, пункты 1, 4 �
 
 - [ ] Test на каждый пункт, красный без исправления; для пункта 1 есть test с черновиком, записанным прежней версией под набранным именем.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/pr-search.test.ts test/contract/pr-review-draft.test.ts test/contract/harness-pr-review-draft.test.ts test/unit/pr-search-query.test.ts test/unit/pr-search-view.test.tsx` exit 0 · mac - · 6d00b629c53bd67ba79af99480d7a7f572c1a738
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/pr-search.test.ts test/unit/pr-search-view.test.tsx` exit 0 after the rework; each new test was red before the fix or is red under its mutant · mac - · bcda53474448f3a661dafc975c758e2fe72cc16c
 - [ ] Test-ы поиска, черновика и inbox зелёные; страницы `docs/features/` говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` on the 55 test files of the touched modules and their callers, 2475 tests, exit 0; `node scripts/check-feature-docs.mjs` exit 0 · mac - · 6d00b629c53bd67ba79af99480d7a7f572c1a738
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` on the 56 test files of the touched modules and their callers, 2496 tests, exit 0; `node scripts/check-feature-docs.mjs` exit 0 · mac - · bcda53474448f3a661dafc975c758e2fe72cc16c
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -33,13 +35,13 @@ Source: scan модулей GitHub, 2026-12-26, `d6e58642a`, пункты 1, 4 �
 
 Подтвердились все четыре пункта.
 
-1. **Имя в другом регистре.** Запрос деталей PR спрашивает и `nameWithOwner`, и строка PR, открытого по имени, получает написание GitHub. Черновик у PR один:
+1. **Имя в другом регистре.** Запрос деталей PR спрашивает и `nameWithOwner`, и строка PR, открытого по имени, получает написание GitHub, если оно отличается только регистром. Черновик у PR один:
    `keptFile` в `pr-review-draft.ts` находит файл под именем в другом регистре, и на диске, и пока первая запись только ждёт; имена сравниваются без регистра.
    Черновик прежней версии под набранным именем читается, меняется и удаляется под своим именем файла. То же сделано в `harness/bin/pr-review-draft`: без этого
    Agent review старого черновика получал бы отказ «is of demo-org/api#41, not of Demo-Org/Api#41», ведь ему теперь называют имя от GitHub.
 2. **Старый CI.** `rereadDue` в `inbox.ts` — одно правило для inbox и поиска: CI шёл, mergeability ещё не посчитана или чтению 30 минут. У закрытого и влитого PR
    mergeability не бывает, поэтому `UNKNOWN` там решённое состояние: иначе поиск перечитывал бы каждый влитый PR. Для решённых строк со свежим чтением вызовов не прибавилось.
-3. **Повтор.** `pausedUntil` ответа заполнен и тогда, когда rate limit пришёл на чтении строк; окно само повторяет поиск в это время. Если строки пришли все, а
+3. **Повтор.** `pausedUntil` ответа заполнен и тогда, когда rate limit пришёл на чтении строк; окно само повторяет поиск в это время, и показанные строки при этом остаются. Если строки пришли все, а
    лимит лишь на исходе, повтора нет.
 4. **Chip-ы «me».** «Reviewed by me», «Involves me» и «Asked or reviewed» отмечены только при `@me`. Чужой login остаётся в поле и при нажатии на chip. Остальные
    chip-ы с ключом (Review requested, Author, Label, Draft, Review status) показывают само значение, у них неправды нет.
@@ -48,6 +50,13 @@ Source: scan модулей GitHub, 2026-12-26, `d6e58642a`, пункты 1, 4 �
 
 - Тот же поиск в течение минуты по-прежнему отвечает из памяти, и Refresh тоже: так задумано раньше.
 - Если на диске, различающем регистр, прежняя версия оставила два черновика одного PR, worfy их не сливает: из поиска откроется тот, чей файл назван как у GitHub. На Mac и Windows такой пары не бывает.
-- `prSearch.pull` (выбор строки) верит памяти при том же `updatedAt`, как и раньше: свежее состояние приносит Refresh.
+- Переименованный на GitHub репозиторий: PR, открытый по старому имени, остаётся под ним, и черновик под этим именем находится. Обычный поиск даёт новое имя, и черновик там другой.
 
-Mutant-ы нового кода: 16, все красные. Черновики проверены и на томе APFS, который различает регистр. gate fast и e2e не запускались.
+После review (REJECTED, один med и четыре low):
+
+- Повтор по таймеру больше не убирает строки, выбранный PR и открытый Review mode: ни пока идёт, ни когда GitHub отказал снова. Поиск, который начал человек, работает как раньше.
+- Load more неактивна, пока отказанная страница ждёт повтора: раньше она занимала его место, и часть строк терялась.
+- Pane не показывает чтение PR, сделанное до ответа поиска: список и pane говорят об одном CI.
+- Добавлен test на `mergeStateStatus: null`.
+
+Mutant-ы нового кода: 32, все красные; два выжили сначала, test-ы добавлены, ещё один выжил в круге после review, test добавлен. Черновики проверены и на томе APFS, который различает регистр. gate fast и e2e не запускались.

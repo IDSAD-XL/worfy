@@ -12,18 +12,21 @@ paused until …» обещал повтор, которого не было, е
 
 ## 2. Имя берётся у GitHub
 
-Code: `src/main/github/pr-search.ts:499-500` · key lines: 500
+Code: `src/main/github/pr-search.ts:499-503` · key lines: 502
 
 ```ts
       const answered = data[`p${n}`] as { nameWithOwner?: unknown; pullRequest?: unknown } | null | undefined
-      const pull = readPull(typeof answered?.nameWithOwner === 'string' ? answered.nameWithOwner : each.repo, answered?.pullRequest, !light)
+      // GitHub's spelling of the name asked. Another name is a repository renamed since: the row keeps the name asked,
+      // under which a review draft of the PR may lie.
+      const spelled = typeof answered?.nameWithOwner === 'string' && answered.nameWithOwner.toLowerCase() === each.repo.toLowerCase() ? answered.nameWithOwner : each.repo
+      const pull = readPull(spelled, answered?.pullRequest, !light)
 ```
 
-- Что делает: берёт имя репозитория из ответа (`nameWithOwner`), а не из набранного текста.
+- Что делает: берёт написание имени из ответа (`nameWithOwner`), если оно отличается от набранного только регистром.
 - Почему здесь: ticket называет `pr-search.ts`; здесь ответ становится строкой.
 - Без него: строка носит набранное имя, и черновик заводится под ним.
 - Требование: [Что происходит и что делаем](../issues/489-pr-search-and-review-draft.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: если GitHub имени не дал, остаётся набранное. Репозиторий, набранный под старым именем после переименования, получает новое: черновик под старым именем тогда не найдётся.
+- Риски и пробелы test-ов: репозиторий, переименованный на GitHub, остаётся под набранным именем, и черновик под ним находится. Тот же PR из обычного поиска приходит под новым именем, и черновик там другой.
 
 ## 3. Черновик находится в любом регистре
 
@@ -100,9 +103,44 @@ Code: `src/main/github/pr-search.ts:400-402` · key lines: 401
 - Почему здесь: ticket называет пустой `pausedUntil`; поиск одного PR уже делал так, теперь функция одна.
 - Без него: notice называет время, а поиск не повторяется.
 - Требование: [Что происходит и что делаем](../issues/489-pr-search-and-review-draft.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: окно само не менялось: повтор по `pausedUntil` держит прежний test окна.
+- Риски и пробелы test-ов: окно теперь повторяет поиск и тогда, когда строки уже на экране; об этом следующий шаг.
 
-## 7. Chip про меня
+## 7. Повтор не убирает строки
+
+Code: `src/renderer/pr-inbox/usePrInbox.ts:688-693` · key lines: 689, 690, 692
+
+```ts
+function repeated(shown: PrSearchResult, answer: PrSearchResult): PrSearchResult {
+  if (refused(answer)) return { ...shown, pausedUntil: answer.pausedUntil, notices: joined(shown.notices, answer.notices) }
+  if (answer.pausedUntil === null) return answer
+  const read = new Set(answer.rows.map(rowKey))
+  return { ...answer, rows: [...answer.rows, ...shown.rows.filter((each) => !read.has(rowKey(each)))] }
+}
+```
+
+- Что делает: решает, что на экране после повтора первой страницы: при новом отказе всё прежнее, при неполном ответе ответ и строки, которых в нём нет, при полном сам ответ.
+- Почему здесь: повтор запускает таймер в `usePrSearch`; до ответа строки держит флаг `repeat` в `send`.
+- Без него: строки пропадали в момент повтора, и открытый Review mode закрывался или открывался заново. При новом отказе оставалось «0 results».
+- Требование: [Что происходит и что делаем](../issues/489-pr-search-and-review-draft.md#что-происходит-и-что-делаем)
+- Риски и пробелы test-ов: Load more неактивна, пока страница ждёт повтора; иначе она занимала место повтора, и строки терялись. На настоящем GitHub это не проверено.
+
+## 8. Pane не старее списка
+
+Code: `src/renderer/pr-inbox/PrInboxView.tsx:1089-1091` · key lines: 1089
+
+```ts
+  const beforeSearch = pulled?.readAt != null && search.result !== null && Date.parse(pulled.readAt) < Date.parse(search.result.searchedAt)
+  const pulledRow =
+    pulled?.row != null && currentResult !== undefined && !beforeSearch && !(Date.parse(pulled.row.updatedAt) < Date.parse(currentResult.updatedAt)) ? pulled.row : null
+```
+
+- Что делает: чтение PR, сделанное до ответа поиска, уступает строке из списка.
+- Почему здесь: окно хранит чтение по `updatedAt`, а конец CI его не двигает.
+- Без него: после второго поиска список говорит «CI failing», а pane того же PR «CI running».
+- Требование: [Что происходит и что делаем](../issues/489-pr-search-and-review-draft.md#что-происходит-и-что-делаем)
+- Риски и пробелы test-ов: оба времени ставит main одной машины, поэтому разница часов не мешает.
+
+## 9. Chip про меня
 
 Code: `src/shared/pr-search/query.ts:172-172` · key lines: 172
 
@@ -116,11 +154,11 @@ Code: `src/shared/pr-search/query.ts:172-172` · key lines: 172
 - Требование: [Что происходит и что делаем](../issues/489-pr-search-and-review-draft.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: собственный login, набранный словами вместо `@me`, chip не отмечает.
 
-## 8. Как проверено
+## 10. Как проверено
 
-- `node scripts/vitest-electron.mjs --repeats 9` на пяти изменённых файлах test-ов, exit 0; 55 файлов test-ов модулей и вызывающих, exit 0.
+- `node scripts/vitest-electron.mjs --repeats 9` на изменённых файлах test-ов, exit 0; 56 файлов test-ов модулей и вызывающих, exit 0.
 - `pnpm typecheck`, eslint изменённых файлов, `check-feature-docs`, `check-personal`: exit 0.
-- Test-ы черновика ещё раз на томе APFS, который различает регистр: exit 0. 16 mutant-ов красные.
+- Test-ы черновика ещё раз на томе APFS, который различает регистр: exit 0. 32 mutant-а красные.
 
 ## Проверить себя
 
@@ -135,3 +173,7 @@ Code: `src/shared/pr-search/query.ts:172-172` · key lines: 172
 ### 3. Лимит на исходе, но все строки пришли. Повторится ли поиск сам?
 Ответ: нет: время даётся, только если notices говорят об отказе по rate limit.
 Строки: `src/main/github/pr-search.ts:401-402`
+
+### 4. Идёт повтор после паузы, а человек читает diff в Review mode. Что с ним будет?
+Ответ: ничего: строки остаются до ответа и после нового отказа. Review mode закроется, только если полный ответ этого PR не содержит.
+Строки: `src/renderer/pr-inbox/usePrInbox.ts:688-693`
