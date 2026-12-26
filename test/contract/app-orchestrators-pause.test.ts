@@ -1876,7 +1876,8 @@ describe('the continuation after a restart in a paused Project (worfy-polish tic
   it('the turn waits for an answer to a permission request as an Update lets the Wave go: it runs all the same, and the Epic waits for its end (worfy-polish ticket 474)', async () => {
     const script = join(scratch, 'agent-scripts', 'turns.jsonl')
     const ask = '{"fake": "permission", "toolName": "Bash", "toolUseId": "toolu_474", "input": {"command": "mkdir build"}}\n'
-    const [first, ...others] = readFileSync(script, 'utf8').split('{"fake": "wait_message"}\n').slice(1)
+    // A checkout on Windows ends its lines with CRLF.
+    const [first, ...others] = readFileSync(script, 'utf8').replaceAll('\r\n', '\n').split('{"fake": "wait_message"}\n').slice(1)
     writeFileSync(script, [first!, others[0]!.replace('{"fake": "wait_release"', `${ask}{"fake": "wait_release"`), ...others.slice(1)].map((turn) => `{"fake": "wait_message"}\n${turn}`).join(''))
     const h = await startAfterRestart(false)
     await vi.waitFor(() => expect(h.prompts).toEqual([CONTINUE]), UNTIL)
