@@ -739,6 +739,10 @@ describe('a secret in the arguments of a tool, by the name it stands under (worf
       expect(shown(vendor, { phone: 15550100199 }, (table) => void table.placeholderFor('PHONE', '+1 555 010 0199'))).toEqual({ phone: '\u2039PHONE_1\u203a' })
     })
 
+    it.each(['claude', 'codex'] as const)('goes as its placeholder in a list of its own on %s (worfy-polish ticket 487)', (vendor) => {
+      expect(shown(vendor, [CARD, 7, [5555555555554444, MOMENT], 'by hand', null])).toEqual(['\u2039CARD_1\u203a', 7, ['\u2039CARD_2\u203a', MOMENT], 'by hand', null])
+    })
+
     it.each(['claude', 'codex'] as const)('stays when it is a line, a size, a time or a share on %s', (vendor) => {
       const input = { offset: 1200, limit: 4096, bytes: 5_368_709_120, at: MOMENT, seconds: 1_766_735_580, micros: 1_766_735_580_123_456, ratio: 0.4111111111111111, share: 41.11111111111111, zero: 0, below: -12, rows: [1, 20, 300] }
       expect(shown(vendor, input)).toEqual(input)
@@ -761,6 +765,16 @@ describe('a secret in the arguments of a tool, by the name it stands under (worf
       const event: AgentEvent = { type: 'result', subtype: 'success', isError: false, error: null, text: null, costUsd: 1, durationMs: CARD, numTurns: 1, usage: { inputTokens: CARD, outputTokens: 1, cacheCreationInputTokens: 0, cacheReadInputTokens: 0 }, terminalReason: null, interrupted: false }
       expect(bench(secrets, (table) => void table.placeholderFor('CARD', String(CARD))).maskers(SESSION).masked(event, EVENT_SHAPE)).toEqual(event)
     })
+  })
+
+  it.each(['claude', 'codex'] as const)('a password goes from Markdown and a block of YAML into the table alone, and the next text of a Session on %s hides it (worfy-polish ticket 487)', (vendor) => {
+    const b = bench(secrets)
+    const masker = b.maskers({ vendor, id: 'session-1' })
+    expect(masker.text('**`password`: Tr0u.Kq9**')).toBe('**`password`: \u2039PASSWORD_1\u203a**')
+    expect(masker.text('password: |\n  Kq9x.Wm4z"]')).toBe('password: |\n  \u2039PASSWORD_2\u203a"]')
+    expect(masker.text('password: |\n  Summer*')).toBe('password: |\n  \u2039PASSWORD_3\u203a')
+    masker.save()
+    expect(b.maskers({ vendor, id: 'session-1' }).text('login with Tr0u.Kq9, then with Kq9x.Wm4z or Summer*')).toBe('login with \u2039PASSWORD_1\u203a, then with \u2039PASSWORD_2\u203a or \u2039PASSWORD_3\u203a')
   })
 
   it('does so for a call of an MCP tool from Codex, as its item gives the arguments', () => {

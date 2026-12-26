@@ -299,6 +299,13 @@ describe.each(['claude', 'codex'] as const)('a password of YAML, JSON and code (
     expect(h.table().valueOf('‹PASSWORD_1›')).toBe(value)
   })
 
+  it('reaches the driver as a placeholder that stands for the password alone, and one with a `*` too (worfy-polish ticket 487)', async () => {
+    const h = harness(vendor, SECRETS)
+    await h.turn(() => h.session.send(`**\`password\`: ${value}**\n\npassword: |\n  Summer*\n\npassword: |\n  Kq9x.Wm4z"]`))
+    expect(h.sent().map((text) => text.replace(`\n\n${MODEL_LINE}`, ''))).toEqual(['**`password`: ‹PASSWORD_1›**\n\npassword: |\n  ‹PASSWORD_2›\n\npassword: |\n  ‹PASSWORD_3›"]'])
+    expect(h.table().snapshot().values).toEqual({ '‹PASSWORD_1›': value, '‹PASSWORD_2›': 'Summer*', '‹PASSWORD_3›': 'Kq9x.Wm4z' })
+  })
+
   it('leaves code and ordinary text as they are, in every row of the table of visible ones', async () => {
     const h = harness(vendor, SECRETS)
     const text = VISIBLE_PAIRS.map(([name, row]) => `${name}:\n\n${row}\n\nend`).join('\n')

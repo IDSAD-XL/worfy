@@ -214,7 +214,17 @@ describe('a block of YAML, a name of Markdown and YAML in a string of JSON', () 
     ['**password**: Tr0u.Kq9)', '**password**: \u2039PASSWORD_1\u203a)'],
     ['**password**: q7W)bZ4s', '**password**: \u2039PASSWORD_1\u203a'],
     ['**password**: Kq9x(1)Wm,', '**password**: \u2039PASSWORD_1\u203a,'],
-    ['**`password`: Summer2024**', '**`password`: \u2039PASSWORD_1\u203a'],
+    // What closes the text around it stays in the text, behind a mark of its own too (worfy-polish ticket 487).
+    ['**`password`: Summer2024**', '**`password`: \u2039PASSWORD_1\u203a**'],
+    ['**`password`: Tr0u.Kq9.**)', '**`password`: \u2039PASSWORD_1\u203a.**)'],
+    ['password: |\n  Kq9x*"]', 'password: |\n  \u2039PASSWORD_1\u203a"]'],
+    ['password: |\n  Tr0u.Kq9*', 'password: |\n  \u2039PASSWORD_1\u203a'],
+    // A `*` behind a word is of a password, as after `password: ` on one line.
+    ['password: |\n  Summer*', 'password: |\n  \u2039PASSWORD_1\u203a'],
+    ['password: |\n  Summer!*', 'password: |\n  \u2039PASSWORD_1\u203a'],
+    ['password: >-\n  $ecret*\nport: 1', 'password: >-\n  \u2039PASSWORD_1\u203a\nport: 1'],
+    ['password: |\n  $ecr3t*"]', 'password: |\n  \u2039PASSWORD_1\u203a"]'],
+    ['password: |\n  $ecret', 'password: |\n  $ecret'],
     ['password: |\n  Tr0u.Kq9)', 'password: |\n  \u2039PASSWORD_1\u203a)'],
     ['password: |\n  q7W)bZ4s', 'password: |\n  \u2039PASSWORD_1\u203a'],
     ['password: |\n  Kq9x(1)Wm', 'password: |\n  \u2039PASSWORD_1\u203a'],
@@ -251,9 +261,17 @@ describe('a block of YAML, a name of Markdown and YAML in a string of JSON', () 
     expect(mask('password: |\n  CorrectHorse.')).toBe('password: |\n  CorrectHorse.')
   })
 
-  it('a string of code with Markdown gives the table the password without its quote: a later text hides it too', () => {
+  it.each([
+    "const rows = ['- **password**: ~'],",
+    '**`password`: ~**',
+    "x = ['**`password`: ~**'],",
+    '**`password`: ~"**',
+    'password: |\n  ~"]',
+    "password: |\n  ~').",
+    'password: |\n  ~`.',
+  ])('give the table the password without what closes the text around it, so a later text hides it too: %j', (form) => {
     const table = new PlaceholderTable()
-    expect(maskText("const rows = ['- **password**: Tr0u.Kq9'],", { level: 'secrets' }, table).text).toBe("const rows = ['- **password**: \u2039PASSWORD_1\u203a'],")
+    expect(maskText(withPassword(form, 'Tr0u.Kq9'), { level: 'secrets' }, table).text).toBe(withPassword(form, '\u2039PASSWORD_1\u203a'))
     expect(table.snapshot().values).toEqual({ '\u2039PASSWORD_1\u203a': 'Tr0u.Kq9' })
   })
 

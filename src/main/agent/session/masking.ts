@@ -396,8 +396,8 @@ const isLongNumber = (value: number): boolean => Number.isInteger(value) && Math
  * `value`, data of the agent's such as a tool's input, with each string and key in it passed through `mask`, at any depth;
  * a string, or the strings of an array, with the key it stands under. A number stays one unless `mask` hides a part of it
  * as a text, and is asked about only under a name of a secret, when it is no count of what passed (`{ pass: 1024 }`), or
- * when it is whole and long enough for a card number (worfy-polish ticket 482). One of no object stays: it is a field of
- * worfy's own record, whose schema wants a number. Copied.
+ * when it is whole and long enough for a card number (worfy-polish ticket 482). One of no object and no
+ * list stays: it is a field of worfy's own record, whose schema wants a number; none of those records has a list of numbers. Copied.
  * `keyed`: what a key becomes, in place of `mask`.
  */
 export function maskedData(value: unknown, mask: MaskText, name?: string, keyed: KeyText = (key) => mask(key)): unknown {
@@ -406,7 +406,7 @@ export function maskedData(value: unknown, mask: MaskText, name?: string, keyed:
     const masked = mask(String(value), name)
     return masked === String(value) ? value : masked
   }
-  if (Array.isArray(value)) return value.map((item) => maskedData(item, mask, name, keyed))
+  if (Array.isArray(value)) return value.map((item) => maskedData(item, mask, name ?? (typeof item === 'number' ? '' : undefined), keyed))
   if (typeof value === 'object' && value !== null) return Object.fromEntries(Object.entries(value).map(([key, item], at) => [keyed(key, at), maskedData(item, mask, key, keyed)]))
   return value
 }

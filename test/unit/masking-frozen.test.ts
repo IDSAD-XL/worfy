@@ -96,7 +96,7 @@ describe('made-up texts', () => {
   const WORDS = ['Northwind', 'Acme', 'user1', 'form2', 'config', 'secrets', 'x7Kq', 'Tr0u', 'Kq9', 'hunter22', 'null', 'string', 'process.env', 'bZ4s', 'ab', 'list', 'Summer2024', 'title', 'db2', '4111 1111 1111 1111', 'txt', '‹WORD_1›', '‹PASSWORD_7›']
   const MARKS = ['.', '.', '.', '(', ')', '[', ']', '&', '|', ';', ',', '!', '-', '_', '', '{', '}', '/', '\u203a', '<', '>', ':', '=', '@', '\\']
   const STARTS = ['', '', '', '', '!!', '&', '*', '$', '${', '(', '%', '@']
-  const ENDS = ['', '', '', '', ')', ';', ',', '}', '!', ']', '{']
+  const ENDS = ['', '', '', '', ')', ';', ',', '}', '!', ']', '{', '*', '**', '"]']
   const TAGS = ['', '', '', '', '', '!!str ', '&a ', '!!Summer2024 ', '&db !!int ', '!!binary ', '* ']
   const SEPARATORS = [': ', ': ', ':', ' : ', '=', '=', ' = ', '= ', ' := ', ': string = ', '?: str = ', ': |\n    ', ': >-\n      ', ': | # x\n  ', ': |2\n+    ']
   const QUOTES = ['', '', '', '"', "'", '`', '\\"']
