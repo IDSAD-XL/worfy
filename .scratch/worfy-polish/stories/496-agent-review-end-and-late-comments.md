@@ -11,7 +11,7 @@ Agent review, чей ход упал на Limits или был прерван, �
 
 ## 2. Session говорит, чем кончился ход
 
-Code: `src/main/agent/session.ts:1905-1907` · key lines: 1906
+Code: `src/main/agent/session.ts:1907-1909` · key lines: 1908
 
 ```ts
         const interrupted = event.interrupted || (this.interrupted && event.isError)
@@ -19,7 +19,7 @@ Code: `src/main/agent/session.ts:1905-1907` · key lines: 1906
         this.emit({ ...event, interrupted })
 ```
 
-- Что делает: на каждом `result` увеличивает счётчик законченных ходов и запоминает причину сбоя, `null` — сбоя нет. То же делают смерть процесса и ход, прерванный до старта агента.
+- Что делает: на каждом `result` увеличивает счётчик законченных ходов и запоминает причину сбоя, `null` — сбоя нет. То же делают смерть процесса, ход, прерванный до старта агента, и ход, который кончился вместе с процессом при Restart.
 - Почему здесь: ticket называет этот файл и просит брать конец хода из событий Session.
 - Без него: после сбоя Session стоит `idle`, как после обычного хода, и отличить их нечем.
 - Требование: [Что происходит и что делаем](../issues/496-agent-review-end-and-late-comments.md#что-происходит-и-что-делаем)
@@ -27,7 +27,7 @@ Code: `src/main/agent/session.ts:1905-1907` · key lines: 1906
 
 ## 3. Взгляд считает ходы, а не ловит busy
 
-Code: `src/main/github/pr-review-agent.ts:463-468` · key lines: 465, 467
+Code: `src/main/github/pr-review-agent.ts:485-490` · key lines: 487, 489
 
 ```ts
       const { count, failure: why } = session.turnsEnded
@@ -46,24 +46,24 @@ Code: `src/main/github/pr-review-agent.ts:463-468` · key lines: 465, 467
 
 ## 4. Причина попадает в черновик одной строкой
 
-Code: `src/main/github/pr-review-agent.ts:132-135` · key lines: 134
+Code: `src/main/github/pr-review-agent.ts:140-143` · key lines: 142
 
 ```ts
 function markOf(sessionId: string, state: AgentReviewState, failure: string | null = null): { sessionId: string; state: AgentReviewState; reason: string | undefined } {
   const line = failure?.trim().split(/\r?\n/u, 1)[0] ?? ''
-  return { sessionId, state, reason: line === '' ? undefined : line.length > REASON_TEXT ? `${line.slice(0, REASON_TEXT)}…` : line }
+  return { sessionId, state, reason: line === '' ? undefined : journalReason(line, homedir()) }
 }
 ```
 
-- Что делает: берёт первую строку причины, не длиннее 300 символов. Поле `reason` названо всегда, даже пустое.
+- Что делает: берёт первую строку причины. `journalReason` пишет домашнюю папку как `~` и оставляет не больше 200 символов. Поле `reason` названо всегда, даже пустое.
 - Почему здесь: `setAgent` сохраняет поля, которых новая отметка не назвала, поэтому старую причину надо стереть явно.
 - Без него: новое review показывало бы причину прошлого сбоя.
 - Требование: [Что происходит и что делаем](../issues/496-agent-review-end-and-late-comments.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: обрезка и стирание старой причины проверены; как длинная причина ложится в узкую полосу, глазами не смотрели.
+- Риски и пробелы test-ов: обрезка, `~` и стирание старой причины проверены; как длинная причина ложится в узкую полосу, глазами не смотрели.
 
 ## 5. За законченным review следят дальше
 
-Code: `src/main/github/pr-review-agent.ts:531-536` · key lines: 533
+Code: `src/main/github/pr-review-agent.ts:555-560` · key lines: 557
 
 ```ts
     const works = IN_TURN.has(session.state) || session.backgroundTasks().length > 0
@@ -80,7 +80,38 @@ Code: `src/main/github/pr-review-agent.ts:531-536` · key lines: 533
 - Требование: [Что происходит и что делаем](../issues/496-agent-review-end-and-late-comments.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: слежение кончается, когда Session закрыта. Правку файла без работы Session оно не видит, её ловит отказ Submit.
 
-## 6. Submit не выбрасывает то, чего не показали
+## 6. Человек продолжает остановленное review
+
+Code: `src/main/github/pr-review-agent.ts:589-590` · key lines: 589
+
+```ts
+          if (draft?.agent?.sessionId !== entry.sessionId || draft.agent.reason === undefined || draft.state !== 'draft' || submitPending(draft)) throw LEAVE
+          return { ...draft, agent: markOf(entry.sessionId, 'writing') }
+```
+
+- Что делает: когда Session review, остановившегося само, снова в ходе, возвращает в черновик `writing` и убирает причину. Конец этого хода отмечает review как обычно.
+- Почему здесь: скрипт агента отказывает любому `stopped`, а ticket запрещает его менять. Остановку самого review от Stop и Take over отличает поле `reason`: после них его нет.
+- Без него: после Limits и «continue» агент работал бы впустую, получая отказ со словами про Stop, которого никто не нажимал.
+- Требование: [Что происходит и что делаем](../issues/496-agent-review-end-and-late-comments.md#что-происходит-и-что-делаем)
+- Риски и пробелы test-ов: после перезапуска worfy это работает, только когда Review mode прочитал черновик при открытой Session.
+
+## 7. Отметка возвращается с началом хода
+
+Code: `src/main/github/pr-review-agent.ts:450-452` · key lines: 451
+
+```ts
+    entry.unobserve = this.deps.registry.observe((_sessionId, event) => {
+      if (event.type === 'state') void this.look(key, pull, entry)
+    })
+```
+
+- Что делает: смотрит на Session по событию её состояния. Запись отметки начинается в том же синхронном шаге, в котором сообщение уходит агенту.
+- Почему здесь: взгляд раз в 500 ms мог бы прийти позже первой команды агента.
+- Без него: первый комментарий нового хода мог бы получить отказ.
+- Требование: [Что происходит и что делаем](../issues/496-agent-review-end-and-late-comments.md#что-происходит-и-что-делаем)
+- Риски и пробелы test-ов: запись занимает миллисекунды, а первая команда ждёт ответа модели. Если запись не удалась, её повторяет следующий взгляд, и команда до него получит отказ. С настоящим Claude Code не проверялось.
+
+## 8. Submit не выбрасывает то, чего не показали
 
 Code: `src/main/github/pr-review-submit.ts:425-433` · key lines: 426, 432
 
@@ -102,7 +133,7 @@ function refuseUnseen(draft: ReviewDraft, comments: readonly ReviewComment[], re
 - Требование: [Что происходит и что делаем](../issues/496-agent-review-end-and-late-comments.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: на Submit, который GitHub не подтвердил, действует прежняя проверка тех же текстов.
 
-## 7. Диалог называет убранное
+## 9. Диалог называет убранное
 
 Code: `src/renderer/pr-review/FinishReviewDialog.tsx:182-184` · key lines: 183
 
@@ -118,22 +149,26 @@ Code: `src/renderer/pr-review/FinishReviewDialog.tsx:182-184` · key lines: 183
 - Требование: [Что происходит и что делаем](../issues/496-agent-review-end-and-late-comments.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: проверены вызов из диалога и ответ main процесса по отдельности, приложение целиком не запускалось.
 
-## 8. Что сознательно не меняли
+## 10. Что сознательно не меняли
 
 - Упавший ход сам не повторяется: ticket это исключает.
 - `harness/bin/pr-review-draft` пишет, как раньше, в том числе в черновик, чей Submit GitHub не подтвердил.
 
-## 9. Как проверено
+## 11. Как проверено
 
-- `node scripts/vitest-electron.mjs --repeats 9` на пяти изменённых файлах test-ов: exit 0. На 29 файлах затронутых модулей и их вызывающих: exit 0.
-- `pnpm typecheck`, eslint изменённых файлов, `check-feature-docs`: exit 0. Из 19 mutant-ов 18 красные, один поведения не меняет.
+- `node scripts/vitest-electron.mjs --repeats 9` на изменённых файлах test-ов: exit 0. На 29 файлах затронутых модулей и их вызывающих: exit 0.
+- `pnpm typecheck`, eslint изменённых файлов, `check-feature-docs`: exit 0. Из 19 mutant-ов первого круга 18 красные, один поведения не меняет; 27 mutant-ов правки после review красные.
 
 ## Проверить себя
 
 ### 1. Почему для конца хода мало состояния `idle`?
 Ответ: после сбоя и после Interrupt Session тоже стоит `idle`, а короткий ход кончается раньше, чем взгляд застанет `busy`. Счётчик ходов с причиной различает эти случаи.
-Строки: `src/main/github/pr-review-agent.ts:463-468`
+Строки: `src/main/github/pr-review-agent.ts:485-490`
 
 ### 2. Окно уже получает поздние комментарии. Зачем ещё и отказ Submit?
 Ответ: открытый диалог держит тексты, с которыми открылся, и комментарий, пришедший после этого, в нём не виден. Без отказа Submit удалил бы его из черновика.
 Строки: `src/main/github/pr-review-submit.ts:425-433`
+
+### 3. Почему после Limits сообщение в той же Session продолжает review, а после Stop нет?
+Ответ: у review, остановившегося само, в черновике есть `reason`, и новый ход возвращает `writing`. Stop и Take over причину стирают: человек сам забрал review.
+Строки: `src/main/github/pr-review-agent.ts:589-590`

@@ -16,8 +16,10 @@ Source: чтение main aff3e52b1, 2026-12-26: Agent review pull request-а о
 
 - [ ] Test-ы на пункты 1–3 красные на коде до правки, зелёные после; отдельный test на убранный через Remove комментарий.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on pr-review-agent, pr-review-submit, finish-review-dialog, review-mode, session-message-between-processes exit 0 · mac - · 073cc1720f423520c26899c33e275ad25120d4f8
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on pr-review-agent, agent-controls, schedule-review-drafts exit 0 · mac - · f5a4d9fb916dc06218eb282f666927c7bd3d9e56
 - [ ] Обычное review, review с фоновыми задачами, черновики Schedule и перезапуск worfy ведут себя как раньше (прежние test-ы зелёные).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` on 29 test files of the touched modules and their callers exit 0 · mac - · 073cc1720f423520c26899c33e275ad25120d4f8
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` on 29 test files of the touched modules and their callers, after the review, exit 0 · mac - · f5a4d9fb916dc06218eb282f666927c7bd3d9e56
 - [ ] Страницы `docs/features/` и `docs/guide/` говорят то же, что код; `node scripts/check-feature-docs.mjs` exit 0.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 073cc1720f423520c26899c33e275ad25120d4f8
 - [ ] CI PR-а зелёный.
@@ -46,11 +48,20 @@ Source: чтение main aff3e52b1, 2026-12-26: Agent review pull request-а о
    has a comment this dialog did not show — src/upload.ts:4. Close the dialog and press Finish review again to see it». Ничего не уходит, комментарий остаётся.
    Убранные через Remove комментарии окно теперь называет main процессу отдельно (`removed`), и отказа они не дают.
 
+После review добавлено:
+
+- **Продолжение в той же Session.** Review, которое остановилось само (Limits, ошибка API, Interrupt), продолжается, когда человек пишет в ту же Session: полоса снова
+  «Agent is writing the review…», комментарии попадают в черновик, конец хода отмечает review. Раньше скрипт отказывал словами про Stop, которого никто не нажимал.
+  Отметка возвращается по событию начала хода, а не по взгляду раз в 500 ms. После Stop и Take over review остаётся остановленным.
+- **Restart зависшего хода** считается прерванным ходом.
+- В причине домашняя папка пишется `~`, длина не больше 200 символов.
+
 Что стоит знать:
 
+- После перезапуска worfy продолжить остановившееся review можно, когда Review mode открыли на этом pull request при открытой Session. До этого скрипт отказывает.
 - Отказ касается любого комментария, которого диалог не показал, в том числе написанного человеком в другом окне.
 - У Submit, который GitHub не подтвердил, прежняя проверка: уходят только те же тексты. Но `harness/bin/pr-review-draft` всё ещё пишет в такой черновик, и тогда
   поиск уже отправленного review может его не найти. Скрипт по ticket-у не менялся, это отдельная работа.
 - Папки `docs/guide/` в репозитории нет. Guide в приложении изменённому поведению не противоречит, он не менялся.
-- 19 mutant-ов, 18 красные. Один выжил, потому что поведения не меняет: старый сбой не засчитывается, а Agent review всегда начинает новую Session, где старых ходов нет.
+- 46 mutant-ов, 45 красные. Один выжил, потому что поведения не меняет: старый сбой не засчитывается, а Agent review всегда начинает новую Session, где старых ходов нет.
 - Не проверено: настоящий Claude Code, приложение целиком (e2e), Windows и Linux до CI.
