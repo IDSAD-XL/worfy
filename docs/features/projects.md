@@ -835,7 +835,9 @@ files of the same name in the repository are not read. These two places are fixe
 `docs.adr_dir` of the Profile.
 
 **The HANDOFF Node.** It shows the text rendered as markdown, with the header `HANDOFF` and `HANDOFF.md`. Its default size is
-360 by 320 pixels, and it resizes down to 240 by 120. An edit by hand or by an agent is on the Node within a second.
+360 by 320 pixels, and it resizes down to 240 by 120. HANDOFF and the ADRs
+are read where the Tickets are ([Workflow](workflow.md)). In Full mode with git that is the main branch, so an edit in the folder
+shows once it is in main. Otherwise it is the folder, and an edit by hand or by an agent is on the Node within a second.
 
 | Situation | The Node |
 |---|---|

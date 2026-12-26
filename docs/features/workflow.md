@@ -501,7 +501,7 @@ list, because it notified of it itself. A click on a Linked machine's note opens
   and renames them ([ADR-0067](../adr/0067-pipeline-in-profile-and-sha-bound-agent-marks.md)). PR comments are not read: a
   verdict is a mark bound to a commit.
 - **The facts** come from what worfy already reads: the workflow model, the PR tracker, git and the e2e lock. Deployments are
-  asked only for a Ticket standing on Deploy. worfy never fetches, so a deployed commit that the local clone lacks keeps the
+  asked only for a Ticket standing on Deploy. worfy fetches only the main branch, so a deployed commit that the local clone lacks keeps the
   Ticket on Deploy.
 - **The branch of a Ticket** is its `Branch:` line, else `<epic>/<NN>`. Its head is the open PR's head, else the local branch's.
 - **Marks have two stores, both only read here.** They are the commit statuses of the PR's head commit, except in Silent mode

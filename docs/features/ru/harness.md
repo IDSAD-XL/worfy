@@ -523,9 +523,9 @@ Plugin `worfy` приходит из marketplace `worfy-harness`, а его skil
 | Часть | Что в ней |
 |---|---|
 | Агенты | Четыре роли, см. [Agents](skills-agents-and-hooks.md#agents) |
-| Skills | Тринадцать процедур worfy и двадцать skills, скопированных у Matt Pocock, см. [Skills](skills-agents-and-hooks.md#skills) |
+| Skills | Пятнадцать процедур worfy и двадцать skills, скопированных у Matt Pocock, см. [Skills](skills-agents-and-hooks.md#skills) |
 | Hooks | Команды, которые Claude Code запускает на свои события, и тексты правил, см. [Hooks](skills-agents-and-hooks.md#hooks) |
-| Скрипты | 28 программ ниже |
+| Скрипты | 32 программы ниже |
 | Контракт Profile | Описание Profile и схема его черновика |
 | MCP server | `qmd`, поиск по документам |
 
@@ -656,6 +656,8 @@ Ticket-ов, режим параллельной работы, финиш, ну�
 | `evidence-check` | Проверка приватности того, что ветка добавляет в корень Ticket-ов, до того как это попадёт в репозиторий: текст построчно и метаданные картинок и клипов (не их пиксели и кадры) |
 | `code-map` | Карта кода репозитория, рядом с Profile, с commit-ом на каждую папку |
 | `worktree-lock` | Рекомендательная блокировка рабочего дерева, см. [Hooks](skills-agents-and-hooks.md#hooks) |
+| `verify` | Один ответ о проверке Gate для worktree в его нынешнем виде: `green`, `red`, `unverified`, `none`, `interrupted`, `stale` или `missing`. Ничего не запускает. Exit code 0 — green и актуален, 2 — red, 3 — всё остальное |
+| `machine-check` | Проверяет, что нужно Harness на этой машине, для работы без приложения. Только читает. Exit code 0 — готово, 1 — нет |
 | `start-context` | Оценивает начальный контекст каждого агента в токенах, см. [Agents](skills-agents-and-hooks.md#agents) |
 | `gate-failures` | Записи о падениях Gate: какие test-ы упали в каких run-ах и на каком компьютере. Каждая подкоманда — отдельный модуль |
 | `loop-log` | Циклы, которые увидел log вызовов: каждый случай, когда агент повторил вызов в четвёртый раз, и число случаев |

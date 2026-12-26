@@ -92,7 +92,8 @@ focus mode заканчивается.
 - **Последний Node покинул Canvas.**
 - **Активным стал другой Project.**
 - **Запрос к главной области.** Выполненный под слоем, он выглядел бы проигнорированным, поэтому focus mode на нём заканчивается.
-  Такие запросы: Session view или Pipeline view; клик по Epic-у или Session в sidebar; «Go to» в Command palette; новый Node; «Tidy up», «Arrange by
+  Такие запросы: любой вид, кроме Canvas (Session, Pipeline, Runs, Pull requests, Acceptance, Schedules, Changes, Code story,
+  Epic overview); клик по Epic-у или Session в sidebar; «Go to» в Command palette; новый Node; «Tidy up», «Arrange by
   Epic» и «Re-pack»; включение или снятие фильтра по тегу; открытие ADR.
 
 Что делает Esc, зависит от того, где фокус клавиатуры:

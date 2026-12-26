@@ -64,7 +64,7 @@ this group like the others.
 Add to claude.ai opens a step that names the account again and says what comes next. Its button runs Claude Code's
 `claude mcp add --web <name> <server address>` with the folder of the Project's Claude account (`CLAUDE_CONFIG_DIR`;
 none for the first account), with no terminal, then opens claude.ai in the browser, where the person clicks Connect and
-signs in to the service under that account. The Claude Code that worfy carries (2.1.332) does not take `--web` yet: it
+signs in to the service under that account. A Claude Code that does not take `--web` yet
 answers «--web isn't available yet» and exits with 1. On that refusal, or any other — no binary in the build, a
 non-zero exit, no answer in 2 minutes — worfy opens the install link of a custom connector instead
 (`claude.ai/customize/connectors?modal=add-custom-connector` with the name and the address filled in), and the step
@@ -204,7 +204,9 @@ until then its row says "Signing out first…" with Cancel alone, in the window 
 
 Under the Integrations, «From Claude Code» lists the servers and claude.ai connectors of Claude Code with their
 status, their source and Allowed or Not allowed, as Edit profile does; Allow writes the Profile's list `mcp.allowed` as
-before. A Profile with no list shows the default one as allowed, as Sessions get it.
+before. A Profile with no list shows the default one as allowed, as Sessions get it. The servers and their status come from
+the newest Session of the Project on this Machine. Without one the group has only the Profile's list, with a line that says so. For a
+Project on a Linked machine the group says that these servers show on the Project's machine.
 
 - A server whose name is that of a service of the catalogue («claude.ai Atlassian», `linear`) has **Add as
   integration**: it opens Add integration on that service with the catalogue's address. So does the server of a Claude
@@ -255,7 +257,8 @@ buttons still work on this Machine, and the sign-in opens here.
   own, in the default browser, never Claude Code's or Codex's: the row then has the lines of [a sign-in that goes
   on](#a-sign-in-that-goes-on). An Integration the Project turned on after the Session started stands
   in the group «Enabled in this Project after this Session started.» with Restart Session, which restarts the Session
-  with the same conversation and gives it the Integration. That Restart is offered only to a Session a person is at.
+  with the same conversation and gives it the Integration. When other servers were not started either, they share the group:
+  its heading is «Not started in this Session.» and each row says its own reason. That Restart is offered only to a Session a person is at.
   Details: [MCP servers of a Session](mcp-servers.md#integrations).
 
 #### In Autopilot

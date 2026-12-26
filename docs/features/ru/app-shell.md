@@ -407,8 +407,8 @@ Command palette. Settings, открытые поверх неё по ⌘,, ле�
 
 | Группа | Строки |
 |---|---|
-| Action | New session; New Product Session; «New …» на каждый пункт меню Canvas; Tidy up; Arrange by Epic; Re-pack; Archive finished sessions now; Process gate queue; Add habit… ([Habits](habits.md#the-habits-chip)); Run wave `<epic>`; Ship ticket `<epic>/<NN>`; Open changes `<epic>/<NN>`; Resolve conflicts, Fix checks и Address comments `<owner>/<repo>#<N>`; Reconnect machine…; Remove machine…; Update worfy |
-| View | Switch to Canvas; Switch to Session; Pipeline board; Open Run history, при открытом Project-е; Pull requests, при открытом Project-е; Acceptance; Schedules; First-run checks; Health check; Getting started; Settings…; Keyboard shortcuts; worfy Guide; Guide: `<Topic>` на каждый Topic; Show only tag `<tag>`; Show all Nodes |
+| Action | New session; New Product Session; «New …» на каждый пункт меню Canvas; Tidy up; Arrange by Epic; Re-pack; Archive finished sessions now; Process gate queue; Add habit… ([Habits](habits.md#the-habits-chip)); Run wave `<epic>`; Run all accepted; Ship ticket `<epic>/<NN>`; Open changes `<epic>/<NN>`; Resolve conflicts, Fix checks и Address comments `<owner>/<repo>#<N>`; Reconnect machine…; Remove machine…; Update worfy; Restart now, пока Update ждёт тишины |
+| View | Switch to Canvas; Switch to Session; Pipeline board; Open Run history, при открытом Project-е; Pull requests, при открытом Project-е; Library, при открытом Project-е; Open code story; Open epic overview; Acceptance; Schedules; First-run checks; Health check; Getting started; Settings…; Keyboard shortcuts; worfy Guide; Guide: `<Topic>` на каждый Topic; Show only tag `<tag>`; Show all Nodes |
 | Project | Switch to project `<name>` на каждый другой Project |
 | Go to | Orchestrator; каждый Epic, Ticket и ADR; каждый Node из Layout, кроме тех, что worfy рисует из workflow, и binding anchor-ов |
 | Manual check | Каждая неотмеченная ручная проверка Ticket-а. Эти строки появляются только после ввода |
@@ -477,7 +477,7 @@ transcripts: …». Эти строки идут сверх 50 строк ком
 
 На экране только для чтения строки, которые изменили бы Project, неактивны с подсказкой «… gives this Machine read-only access». Это
 New session, New Product Session, New …, Tidy up, Arrange by Epic, Re-pack, Archive finished sessions now, Process gate queue, Run
-wave, Ship ticket, Fix checks, Resolve conflicts и Address comments, а также строка Go to архивного или скрытого Node-а. Виды, перемещение Canvas и переключение Project-ов остаются
+wave, Run all accepted, Ship ticket, Fix checks, Resolve conflicts и Address comments, а также строка Go to архивного или скрытого Node-а. Виды, перемещение Canvas и переключение Project-ов остаются
 активными. Строка Orchestrator только показывает Orchestrator и не запускает его.
 
 Строки машин остаются активными: они касаются связи этой Machine, а не Project-а. Поиск по транскриптам идёт на Machine Project-а.
@@ -543,6 +543,8 @@ wave, Ship ticket, Fix checks, Resolve conflicts и Address comments, а так�
 | Session | Interrupt the turn | Esc | Esc |
 | Session | Earlier and later messages | ↑↓ | ↑↓ |
 | Session | Choose the slash command | ⏎ | Enter |
+| Session | Comment on the text selected in an answer | ⇧⌘M | Ctrl+Shift+M |
+| Session | Save the comment | ⌘↩ | Ctrl+Enter |
 | Terminal | Command request (zsh с Terminal AI) | ⌘I | нет |
 
 Клавиши zoom отзываются ещё на `+` и `_`.
@@ -690,7 +692,7 @@ Settings — это настройки самого worfy на этой Machine.
 | Agents | Claude memory | Что Claude Code помнит о каждом репозитории активного Project-а: см. [Claude memory](claude-memory.md) |
 | Agents | Terminal AI | Переключатели и модели Terminal AI: см. [Terminal](terminal.md) |
 | Agents | Vendors | По строке на каждый Vendor, которого запускает эта сборка, с его аккаунтом или входом: см. [Vendors](vendors.md) |
-| Agents | Sessions | Окно autocompact для Session-ов |
+| Agents | Sessions | Окно autocompact для Session-ов и «Live summary while the advisor works» для Product Session, по умолчанию включено |
 | Workflow | Autopilot | Run mode по умолчанию, Start window и дневной бюджет Limits: см. [Run planning](run-planning.md#settings--autopilot) |
 | Workflow | Plan | План, под которым вошёл Claude Code, и для Pro готовый набор с кнопкой Apply |
 | Workflow | Pipeline | Pipeline активного Project-а: см. [Workflow](workflow.md) |
@@ -845,7 +847,6 @@ Topic — один экран: диаграмма, короткий текст, 
   диаграммы и каждую её связь.
 - **Ни Project, ни сеть** не нужны.
 - Тестовый Topic «How the Guide works» показывается, только когда worfy запущен из неупакованной сборки (`pnpm dev`, e2e test-ы).
-  Пока не появились первые настоящие Topic-и, Guide упакованного приложения пишет «No Topics yet.»
 
 ### How it works
 

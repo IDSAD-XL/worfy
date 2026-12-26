@@ -128,8 +128,11 @@ function notStartedReason(count: number, vendor: string): string {
  */
 const INTEGRATIONS_JOINED = 'Enabled in this Project after this Session started.'
 
+/** The heading of a group «not started» that has both (worfy-polish ticket 441): no reason is true of every row, so each row says its own. */
+const NOT_STARTED_MIXED = 'Not started in this Session.'
+
 /**
- * Whether a row of the group «not started» shows its reason under its name: only when a Restart would not start it
+ * Whether a row of the group «not started» shows its reason under a heading that gives one: only when a Restart would not start it
  * (main gave it none, worfy-mcp-live ticket 12: a server Claude Code can allow neither by its name nor by an address)
  * and the reason is not the heading's own words. A row Restart helps leaves its reason to the heading's Restart Session.
  */
@@ -212,14 +215,13 @@ interface RowProps {
   onAction: (row: McpServerRow, action: McpServerAction) => void
   /** The lines of an Integration's sign-in that goes on or failed (integrations/SignInLines.tsx). */
   signIn?: ReactNode
-  /**
-   * A row of the group «not started» (ticket 10): its heading has the reason and the Restart, so the row has no button,
-   * and a reason only when it is its own (ownReason).
-   */
+  /** The heading of the row's group gives the reason: the row says only one the heading does not have (ownReason). */
+  reasonInHeading?: boolean
+  /** A row of the group «not started» (ticket 10): its heading has the Restart, so the row has no button. */
   grouped?: boolean
 }
 
-function ServerRow({ row, autopilot, running, failure, readOnly, onAction, signIn = null, grouped = false }: RowProps) {
+function ServerRow({ row, autopilot, running, failure, readOnly, onAction, signIn = null, reasonInHeading = false, grouped = false }: RowProps) {
   const source = SOURCE_LABELS[row.source]
   // An Integration's own line (ticket 09: it replaces a server of the user's config.toml) comes before Autopilot's.
   const note = row.note ?? (autopilot && row.actions.includes('allow') ? 'Allow takes effect from the next Wave' : null)
@@ -259,7 +261,7 @@ function ServerRow({ row, autopilot, running, failure, readOnly, onAction, signI
           )
         })}
       </div>
-      {row.error === null || (grouped && !ownReason(row)) ? null : (
+      {row.error === null || (reasonInHeading && !ownReason(row)) ? null : (
         <p className="w-mcp__error" data-testid="mcp-row-error">
           {errorText(row, row.error)}
         </p>
@@ -563,6 +565,9 @@ export function McpChip({ sessionId, rows, autopilot, projectId = null, vendor =
   /** The row whose Restart the group's button sends: none in a Session no person acts on (main offers no Restart there). */
   const restartable = notStarted.find((row) => row.actions.includes('restart'))
   const notStartedNames = notStarted.map((row) => row.name)
+  const joined = notStarted.filter((row) => row.source === 'integration').length
+  /** Servers of the Project's list beside Integrations turned on later: each row of the group gives its own reason. */
+  const mixed = joined > 0 && joined < notStarted.length
   /** The names Allow all puts on the list: the group's rows that offer Allow. With one, its own Allow does it. */
   const allowable = notAllowed.filter((row) => row.actions.includes('allow')).map((row) => row.name)
   const busy = Object.keys(running).length > 0
@@ -590,6 +595,7 @@ export function McpChip({ sessionId, rows, autopilot, projectId = null, vendor =
             />
           )
         }
+        reasonInHeading={row.status === 'not-started' && !mixed}
         grouped={row.status === 'not-started'}
       />
     )
@@ -644,7 +650,7 @@ export function McpChip({ sessionId, rows, autopilot, projectId = null, vendor =
               {notStarted.length === 0 ? null : (
                 <section className="w-mcp__group" data-testid="mcp-not-started" aria-label="Not started in this Session">
                   <div className="w-mcp__group-head">
-                    <h2 className="w-mcp__heading w-mcp__heading--reason">{notStarted.every((row) => row.source === 'integration') ? INTEGRATIONS_JOINED : notStartedReason(notStarted.length, vendor)}</h2>
+                    <h2 className="w-mcp__heading w-mcp__heading--reason">{mixed ? NOT_STARTED_MIXED : joined > 0 ? INTEGRATIONS_JOINED : notStartedReason(notStarted.length, vendor)}</h2>
                     {restartable === undefined ? null : (
                       <RestartButton
                         name={restartable.name}

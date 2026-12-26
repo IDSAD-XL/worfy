@@ -65,7 +65,7 @@ Marketplace нет, и worfy ничего оттуда не читает. Пои
 Add to claude.ai открывает шаг, который снова называет аккаунт и говорит, что будет дальше. Его кнопка запускает
 `claude mcp add --web <имя> <адрес сервера>` из Claude Code с папкой аккаунта Claude Project-а (`CLAUDE_CONFIG_DIR`; у
 первого аккаунта переменной нет), без терминала, и открывает claude.ai в браузере: там человек нажимает Connect и входит
-в сервис под этим аккаунтом. Claude Code, который worfy носит с собой (2.1.332), `--web` пока не принимает: отвечает
+в сервис под этим аккаунтом. Claude Code, который `--web` ещё не принимает, отвечает
 «--web isn't available yet» и выходит с кодом 1. При этом отказе и при любом другом — нет binary в сборке, ненулевой код
 выхода, нет ответа за 2 минуты — worfy открывает install link custom connector-а
 (`claude.ai/customize/connectors?modal=add-custom-connector` с заполненными именем и адресом), а шаг называет причину.
@@ -196,7 +196,9 @@ Sign in и Re-sign in открывают страницу сервиса в бр
 
 Под Integration-ами группа «From Claude Code» показывает серверы и connector-ы claude.ai Claude Code со статусом,
 источником и Allowed или Not allowed, как Edit profile; Allow пишет список `mcp.allowed` Profile-а, как раньше. Profile
-без списка показывает список по умолчанию разрешённым, как его получают Session-ы.
+без списка показывает список по умолчанию разрешённым, как его получают Session-ы. Серверы и их статус берутся из самой
+новой Session Project-а на этой Machine. Без неё в группе только список Profile-а и строка, которая об этом говорит. У Project-а на
+Linked machine группа говорит, что эти серверы видны на машине Project-а.
 
 - У сервера, чьё имя — имя сервиса каталога («claude.ai Atlassian», `linear`), есть **Add as integration**: открывает
   Add integration на этом сервисе с адресом каталога. Так же и у сервера plugin-а Claude Code, для которого в каталоге
@@ -249,7 +251,8 @@ Accounts.» Записи, которые Project ещё держит об Integr
   браузере по умолчанию, никогда не вход Claude Code или Codex: тогда в строке стоят строки [входа, который
   идёт](#вход-который-идёт). Integration, которую Project включил после старта Session, стоит в группе
   «Enabled in this Project after this Session started.» с Restart Session: он перезапускает Session с тем же разговором и
-  даёт ей Integration. Этот Restart предлагается только Session с человеком. Подробно —
+  даёт ей Integration. Когда не запустились и другие серверы, группа у них общая: её заголовок — «Not started in this
+  Session.», а свою причину говорит каждая строка. Этот Restart предлагается только Session с человеком. Подробно —
   [MCP servers of a Session](mcp-servers.md#integrations).
 
 #### В Autopilot

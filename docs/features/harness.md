@@ -520,9 +520,9 @@ in `/worfy:epic-wave` and `worfy:implementer`.
 | Part | What it holds |
 |---|---|
 | Agents | The four roles, see [Agents](skills-agents-and-hooks.md#agents) |
-| Skills | Thirteen procedures of worfy and twenty skills copied from Matt Pocock's, see [Skills](skills-agents-and-hooks.md#skills) |
+| Skills | Fifteen procedures of worfy and twenty skills copied from Matt Pocock's, see [Skills](skills-agents-and-hooks.md#skills) |
 | Hooks | The commands Claude Code runs on its events and the rule texts, see [Hooks](skills-agents-and-hooks.md#hooks) |
-| Scripts | The 28 programs below |
+| Scripts | The 32 programs below |
 | Profile contract | The description of a Profile and the schema of its draft |
 | MCP server | `qmd`, the search over documents |
 
@@ -654,6 +654,8 @@ Session and Subagent (see [Hooks](skills-agents-and-hooks.md#hooks)).
 | `evidence-check` | The privacy check of what a branch adds to the Tickets root before it reaches the repository: text line by line, and the metadata of images and clips (not their pixels or frames) |
 | `code-map` | The code map of a repository, kept next to the Profile, with a commit for each folder |
 | `worktree-lock` | The advisory lock on a working tree, see [Hooks](skills-agents-and-hooks.md#hooks) |
+| `verify` | One answer about the Gate check of a worktree as it is now: `green`, `red`, `unverified`, `none`, `interrupted`, `stale` or `missing`. Starts nothing. Exit 0 is green and current, 2 is red, 3 is anything else |
+| `machine-check` | Checks what the Harness needs on this machine, for use without the app. Only reads. Exit 0 is ready, 1 is not |
 | `start-context` | Estimates each agent's starting context in tokens, see [Agents](skills-agents-and-hooks.md#agents) |
 | `gate-failures` | The failure records of the Gate: which tests failed in which runs, on which computer. Each subcommand is a module of its own |
 | `loop-log` | The loops the call log saw: each case of an agent that repeated a call a fourth time, and the count of cases |

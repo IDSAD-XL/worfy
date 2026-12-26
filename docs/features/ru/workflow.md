@@ -498,7 +498,7 @@ on <Machine>»: запись отклоняется для каждой Linked m
   переименовывает их ([ADR-0067](../../adr/0067-pipeline-in-profile-and-sha-bound-agent-marks.md)). Комментарии PR не читаются: вердикт —
   это отметка, привязанная к commit.
 - **Факты** берутся из того, что worfy уже читает: модели workflow, трекера PR, git и e2e-блокировки. Deployments запрашиваются только
-  для Ticket-а на Deploy. worfy никогда не делает fetch, поэтому задеплоенный commit, которого нет в локальном клоне, оставляет Ticket на
+  для Ticket-а на Deploy. worfy делает fetch только основной ветки, поэтому задеплоенный commit, которого нет в локальном клоне, оставляет Ticket на
   Deploy.
 - **Ветка Ticket-а** — это его строка `Branch:`, иначе `<epic>/<NN>`. Её head — head открытого PR, иначе head локальной ветки.
 - **У отметок два хранилища, оба здесь только читаются.** Это commit statuses head commit PR, кроме Silent mode и Full mode с

@@ -327,7 +327,7 @@ change the Canvas, and it is wider than Cards: it also makes notes, and moves, r
   Cards folder as an extra writable directory yet: outside Full access, Codex treats a write there like any write
   outside its working directory.
 - A file Codex writes into a Card's folder records that Session as the Card's last editor, as Claude's writes do, so the
-  Card's `session.ask` reaches it.
+  Card's `worfy.ask` reaches it.
 - The draft Session that worfy runs when a Project is connected has no MCP server at all.
 
 **The tools:**

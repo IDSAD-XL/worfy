@@ -160,8 +160,8 @@ for edit and delete `claude-memory-write.test.ts`, `claude-memory-delete.test.ts
 
 Auto memory stays on: worfy neither turns it on nor off, and the Sessions of a Project follow Claude Code's default and
 the user's own settings. In a Session with a person an agent writes memory as Claude Code lets it. In a Claude Code
-Session that starts without a person, today the Orchestrator of an [Autopilot](autopilot.md) run, a write to a memory
-folder is refused, and the agent reads:
+Session that starts without a person, today the Orchestrator of an [Autopilot](autopilot.md) run and the Session of a scheduled
+run ([Schedules](schedules.md)), a write to a memory folder is refused, and the agent reads:
 
 ```text
 Memory is written only in a Session with a person. Put the note into your report.
@@ -224,7 +224,7 @@ instruction. The index keeps one line per entry: past 200 lines or 25,000 charac
 start. A Session without a person writes no memory at all and puts the note into its report.
 
 A Subagent does not get these rules: they are in the text for a main Session only. So they do not tell a Subagent not to
-keep text from outside, and in an Autopilot run they do not forbid it to pass the guard through Bash. A
+keep text from outside, and in a Session without a person they do not forbid it to pass the guard through Bash. A
 [Product Session](product-session.md) and the Session of the [Assistant](assistant.md) get their own rules instead, with
 nothing about Claude memory.
 
