@@ -15,7 +15,8 @@
 //   takes its first state from a stat that runs later, on the thread pool, and a write landing before it was never seen.
 //   It ends when the draft says the agent is done or stopped, when the Session's work ends (the draft is then marked
 //   done, or stopped with the reason when the last turn failed or was interrupted, worfy-polish ticket 496) or the
-//   Session closes (stopped), and on Stop. The work ends with a turn, but not while a background task of the
+//   Session closes (stopped), and on Stop. The work ends with a turn, which the Session counts (turnsEnded), so one
+//   shorter than the time between two looks ends it too, but not while a background task of the
 //   Session lives: its end starts one more turn, waited for TASKS_GRACE_MS at most (worfy-polish ticket 409). A mark of
 //   the end that failed is tried again at the next look; a draft that cannot be read then is given END_LOOKS looks
 //   (worfy-polish ticket 378).
@@ -94,7 +95,9 @@ interface Watch {
   sessionId: string
   /** The scheduled run that writes the draft: its Session tells nothing of this draft. Null for an Agent review. */
   run: string | null
-  /** The Session was seen in a turn: back to idle, the turn is over. */
+  /** How many turns of the Session had ended when the watch began: one more is a turn of this review, however short. */
+  ended: number
+  /** The Session was seen in a turn, or one of its turns ended: idle, its work is over. */
   turned: boolean
   /** When the Session was last seen with a live background task; null: never, or a turn without one was seen since. */
   tasksAt: number | null
@@ -386,11 +389,20 @@ export class PrReviewAgent {
     }
   }
 
+  private endedTurns(sessionId: string): number {
+    try {
+      return this.session(sessionId).turnsEnded.count
+    } catch {
+      return 0
+    }
+  }
+
   /** Watches the draft file of the review the Session `sessionId` writes; `turned` — it is in a turn already; `run` — for a scheduled run. */
   private async follow(pull: ReviewPull, sessionId: string, { turned = false, run = null }: { turned?: boolean; run?: string | null } = {}): Promise<void> {
     const key = keyOf(pull.root, pull.repo, pull.number)
+    const ended = this.endedTurns(sessionId)
     await this.end(key)
-    const entry: Watch = { sessionId, run, turned, tasksAt: null, ending: false, unread: 0, told: false, seen: null, timer: null }
+    const entry: Watch = { sessionId, run, ended, turned, tasksAt: null, ending: false, unread: 0, told: false, seen: null, timer: null }
     this.watches.set(key, entry)
     // Before the Session's first word: what it writes afterwards differs from this first state.
     const first = await this.deps.drafts.draft(pull.root, pull.repo, pull.number)
@@ -423,7 +435,12 @@ export class PrReviewAgent {
       const session = this.session(entry.sessionId)
       state = session.state
       tasks = session.backgroundTasks().length
-      failure = session.turnsEnded.failure
+      const { count, failure: why } = session.turnsEnded
+      // The Session counts its turns: one that began and ended between two looks was never seen busy.
+      if (count !== entry.ended) {
+        entry.turned = true
+        failure = why
+      }
     } catch {
       // Gone: its Node closed.
     }

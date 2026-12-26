@@ -527,6 +527,34 @@ describe('how the turn of an Agent review ended', () => {
     ok(await s.call('prReview.stopAgent', pull))
     expect(s.onDisk().agent).toEqual({ sessionId: next.sessionId, state: 'stopped' })
   })
+
+  it('a turn shorter than the time between two looks ends the review', { timeout: ms(30_000) }, async () => {
+    // The looks come long after the turn is over: none of them sees the Session busy.
+    const s = await setup({ script: 'pr-review-agent-quick', pollMs: ms(1_500) })
+    const { sessionId } = ok(await s.call<Started>('prReview.agentReview', { ...pull, head: HEAD, fill: 'new' }))
+    await vi.waitFor(() => expect(s.registry.get(sessionId).turnsEnded).toEqual({ count: 1, failure: null }), { timeout: ms(1_400), interval: 5 })
+    expect(s.onDisk().agent?.state).toBe('writing')
+    await vi.waitFor(() => expect(s.agent.watching()).toBe(0), { timeout: ms(10_000) })
+    expect(s.onDisk().agent).toEqual({ sessionId, state: 'done' })
+  })
+
+  it('a turn that failed before the watch began is not this review’s: a Session that closes then has no reason', { timeout: ms(30_000) }, async () => {
+    const { s, sessionId } = await inTurn('pr-review-agent-failed')
+    const session = s.registry.get(sessionId)
+    s.releases.release('end')
+    await vi.waitFor(() => expect(s.onDisk().agent?.state).toBe('stopped'), { timeout: ms(10_000) })
+    // As worfy left it in an earlier run, with that Session in a turn again: watched from now on.
+    await agentWrites(s.file, (draft) => {
+      draft.agent = { sessionId, state: 'writing' }
+    })
+    session.send('Go on')
+    expect(session.state).toBe('busy')
+    ok(await s.call('prReview.draft', pull))
+    expect(s.agent.watching()).toBe(1)
+    session.close()
+    await vi.waitFor(() => expect(s.agent.watching()).toBe(0), { timeout: ms(10_000) })
+    expect(s.onDisk().agent).toEqual({ sessionId, state: 'stopped' })
+  })
 })
 
 // worfy-polish ticket 409: the turn ended while a Subagent went on, and the review was shown as finished.
