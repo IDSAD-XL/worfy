@@ -7,7 +7,7 @@
 import { execFileSync, spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
 import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, dirname, join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { PassThrough } from 'node:stream'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -46,7 +46,13 @@ vi.mock('../../src/main/update/wave-boundary', async (original) => {
 /** The environment of the Harness scripts, with what a test adds to it. */
 vi.mock('../../src/main/harness/script-env', async (original) => {
   const real = await original<typeof ScriptEnvModule>()
-  return { ...real, harnessScriptEnv: async (...asked: Parameters<typeof real.harnessScriptEnv>) => ({ ...(await real.harnessScriptEnv(...asked)), ...stand.scriptEnv }) }
+  // With the node of the tests on its PATH: the login shell of a CI runner has none.
+  const harnessScriptEnv = async (...asked: Parameters<typeof real.harnessScriptEnv>): Promise<ScriptEnvModule.HarnessScriptEnv> => {
+    const env = await real.harnessScriptEnv(...asked)
+    const path = Object.keys(env).find((name) => name.toUpperCase() === 'PATH') ?? 'PATH'
+    return { ...env, [path]: `${dirname(scriptNode())}${delimiter}${env[path] ?? ''}`, ...stand.scriptEnv }
+  }
+  return { ...real, harnessScriptEnv }
 })
 vi.mock('../../src/main/agent/app-registry', async (original) => {
   const real = await original<typeof AppRegistry>()
