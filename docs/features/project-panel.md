@@ -157,7 +157,7 @@ owner` is refused without `--question "…?"` (with an `--option` per option) or
   and the run's journal gets a `human-input` line, as for a message typed into the conversation
   ([Autopilot](autopilot.md)). Pass and Fail of Acceptance stay inactive during a run; this answer does not.
 - After Send the Ask reads "Sent" ("Sent. The Orchestrator records it in the Ticket.") and leaves the number until the
-  Ticket's `Status:` or `Blocked reason:` changes.
+  Ticket's `Status:` or `Blocked reason:` changes, or the Ticket asks another question or another step.
 - A day without such a change and it reads "Not recorded yet", with **Send again**, as Pass and Fail do in Acceptance.
 - When the "Sent" mark cannot be kept, the reason stands under the field and the Ask does not read "Sent". When the
   Orchestrator is not running, the answer is refused: "The Orchestrator is not running: open it and send again".
@@ -252,8 +252,8 @@ at any access ([Results and Library](results.md)).
   most once a second; the same list is never sent twice; a new list gets a larger revision, and a window keeps the list
   with the larger revision. No model is asked.
 - **Its own records are two**: the answers to Tickets you sent ("Sent"), and the failed runs you dismissed. They live in
-  `asks.json` in the Project's data folder, so they survive a restart; an answer is kept as the Ticket and its `Status:`
-  and `Blocked reason:` at the time, never your words. Nothing is written into a repository
+  `asks.json` in the Project's data folder, so they survive a restart; an answer is kept as the Ticket and its `Status:`,
+  `Blocked reason:` and question or step at the time, never your words. Nothing is written into a repository
   ([ADR-0005](../adr/0005-worfy-own-state-inventory.md)).
 - **One rule of who a Ticket waits for**: the owner, a Machine, the team, an agent, or no one, from its Stage, its
   `Status:` and its `Waits:` line. The Pipeline's dot, the notifications, Acceptance and Needs you read it, each with its
