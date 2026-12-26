@@ -4,6 +4,7 @@ import type { AgentEvent } from '../../shared/agent/events'
 import { subagentTypeLabel } from '../../shared/agent/subagent-type'
 import { clipText as clip, hookOutput, toolSummary } from '../../shared/transcript/find'
 import { AGENT_TOOLS } from '../../shared/transcript/subagents'
+import { visible } from '../../shared/visible'
 import { CopyIcons } from '../markdown/CodeBlock'
 import { copyAction, ICON } from '../markdown/copy-action'
 import { openEpicOverview } from '../epic-overview/open'
@@ -35,7 +36,7 @@ import { NowContext, rowTimeOf, useRowTime, useToday } from './row-time'
 import { DRAW_ALL_UP_TO, FIRST_DRAWN, RowHeights, rowWindow, spanOf, stepOf } from './row-window'
 import { RowTime } from './RowTime'
 import { rowTypes } from './rows/index'
-import { useSubagentSteps, type NarrationLines, type SubagentSteps } from './store'
+import { useApprovedCalls, useSubagentSteps, type NarrationLines, type SubagentSteps } from './store'
 import { SubagentStatusLine } from './SubagentStatusLine'
 import { clearMatches, extensionTypes, paintMatches, partId, scrollToMatch, type TranscriptFind } from './transcript-find'
 import { MaskingContext, maskedText, maskingView, placeholdersIn, questionTexts, unmask, useMaskedValues, type MaskedSessionRef } from './transcript-view'
@@ -519,7 +520,7 @@ function SubagentStepList({ id, run, callId }: { id: string; run: SubagentRun; c
   const shown = useMemo(() => subagentSteps(own ?? []), [own])
   return (
     <ol id={id} style={STEP_STYLES.list} data-testid="transcript-subagent-steps">
-      {shown.length === 0 ? <li className="w-tr__muted">No steps yet</li> : shown.map((step) => <StepRow key={step.id} step={step} approved={run.approved?.includes(step.id) === true} />)}
+      {shown.length === 0 ? <li className="w-tr__muted">No steps yet</li> : shown.map((step) => <StepRow key={step.id} step={step} approved={run.approved?.calls.includes(step.id) === true} />)}
     </ol>
   )
 }
@@ -543,7 +544,7 @@ function SubagentRow({ item, findId }: { item: Extract<TranscriptItem, { kind: '
       <span className="w-tr__tool-summary" data-find={findId}>
         {item.run.description ?? item.run.taskId}
       </span>
-      {item.run.approved === undefined ? null : <ApprovedMark count={item.run.approved.length} />}
+      {item.run.approved === undefined ? null : <ApprovedMark count={item.run.approved.count} />}
       <SubagentStatus run={item.run} callId={item.toolUseId} />
     </>
   )
@@ -612,7 +613,7 @@ function ToolRow({ call, row }: { call: ToolCall; row: string }) {
             {summary}
           </span>
           {call.approved === true ? <ApprovedMark /> : null}
-          {call.subagent?.approved === undefined ? null : <ApprovedMark count={call.subagent.approved.length} />}
+          {call.subagent?.approved === undefined ? null : <ApprovedMark count={call.subagent.approved.count} />}
           <ToolStatus call={call} />
         </button>
         <MoveRowToBackground id={call.id} />
@@ -937,6 +938,20 @@ function Item({ item, props, product, number, asking = false }: { item: Transcri
           )}
         </Row>
       )
+    case 'approved-write': {
+      const path = visible(item.path)
+      return (
+        <Row at={item.at} testId="transcript-approved-write">
+          <div className="w-tr__chip-row">
+            <span className="w-tr__tool-name">{item.tool}</span>
+            <span className="w-tr__tool-summary w-mono" title={path}>
+              {path}
+            </span>
+            <ApprovedMark />
+          </div>
+        </Row>
+      )
+    }
     case 'result':
       return <ResultRow event={item.event} />
     case 'error':
@@ -1032,7 +1047,9 @@ export function Transcript(props: TranscriptProps) {
   const inProduct = useContext(ProductSessionContext)
   // «Move to background» on the rows of running calls (worfy-polish ticket 205).
   const background = useContext(MoveToBackgroundContext)
-  const folded = useMemo(() => foldTranscript(events, extensionTypes, firstIndex), [events, firstIndex])
+  // The calls Auto-approval All let through stand beside the events in the store (worfy-polish ticket 497).
+  const approved = useApprovedCalls(sessionId)
+  const folded = useMemo(() => foldTranscript(events, extensionTypes, firstIndex, approved), [events, firstIndex, approved])
   // A Product Session's chat draws the conversation only; the rows are folded as for any Session.
   const items = useMemo(() => (inProduct ? productChatItems(folded) : folded), [inProduct, folded])
   const index = useMemo(() => new Map(items.map((item, at) => [item.key, at])), [items])

@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fakeQueryFactory, type FakeCall } from '../../src/main/agent/fake-query'
-import { PermissionGate } from '../../src/main/agent/permissions'
+import { PermissionGate, UNKNOWN_AGENT } from '../../src/main/agent/permissions'
 import { SessionRegistry, type Session } from '../../src/main/agent/session'
 import type { SessionLaunch } from '../../src/main/agent/session-settings'
 import { DENIED_MESSAGE, UNATTENDED_DENIED_MESSAGE } from '../../src/main/vendors/claude/session'
@@ -305,6 +305,16 @@ describe('the gate (PermissionGate.approveAll)', () => {
       ['Bash', 'ls', []],
       ['mcp__notes__run', null, []],
     ])
+  })
+
+  it('names the Subagent and the call when they are known, and a write of a Product Session outside its folder', () => {
+    const h = gate(() => true)
+    const productWrite = { path: '/work/site/index.html', folder: '/work/site' }
+    h.gate.approveAll(request({ agent: 'agent-1', toolUseId: 'toolu_1', productWrite }))
+    h.gate.approveAll(request({ agent: UNKNOWN_AGENT, toolUseId: '' }))
+    h.gate.approveAll(request({ agent: null }))
+    const plain = { type: 'auto_approval', mode: 'all', outcome: 'allow', rule: APPROVE_ALL_RULE, tool: 'Tool', targets: [], command: null }
+    expect(h.events).toEqual([{ ...plain, agent: 'agent-1', toolUseId: 'toolu_1', productWrite }, plain, plain])
   })
 
   it('answers what was parked under another mode, once All is on', async () => {

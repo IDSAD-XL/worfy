@@ -118,6 +118,9 @@ const at = z.number().optional()
  */
 const recordUuid = z.string()
 
+/** The write of a Product Session outside its folder: the file's real path and its folder. */
+const productWriteSchema = z.object({ path: z.string().min(1), folder: z.string().min(1) })
+
 /** A member of `agentEvent`: its own fields, and when it happened. */
 const timed = <Shape extends z.ZodRawShape>(shape: Shape) => z.object({ ...shape, at })
 
@@ -148,7 +151,7 @@ const permissionRequestEvent = timed({
   suggestions: z.array(z.object({ type: z.string(), destination: nullableString })),
   options: z.array(permissionOptionSchema).min(1),
   parked: z.object({ rule: z.string().min(1), targets: z.array(z.string()) }).optional(),
-  productWrite: z.object({ path: z.string().min(1), folder: z.string().min(1) }).optional(),
+  productWrite: productWriteSchema.optional(),
   background: z.boolean().optional(),
 })
 
@@ -267,7 +270,8 @@ export const agentEvent = z.discriminatedUnion('type', [
    *
    * In mode `all` (worfy-polish ticket 497) it comes from any Session, one with a person at it too: a permission request
    * was answered "yes" without the policy (src/main/agent/permissions.ts, approveAll). `toolUseId`: the call it was about,
-   * by which the transcript marks that call.
+   * by which the transcript marks that call. `productWrite`: as in `permission_request`, the write of a Product Session
+   * outside its folder that was allowed so; its chat draws no tool calls, so it says this one by itself.
    */
   timed({
     type: z.literal('auto_approval'),
@@ -281,6 +285,7 @@ export const agentEvent = z.discriminatedUnion('type', [
     reason: z.string().min(1).optional(),
     answer: z.enum(['allow', 'deny']).optional(),
     toolUseId: z.string().min(1).optional(),
+    productWrite: productWriteSchema.optional(),
   }),
   /** system/init: arrives at the start of every turn with the current model and mode. */
   timed({

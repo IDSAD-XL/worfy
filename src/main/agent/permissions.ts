@@ -182,6 +182,7 @@ export class PermissionGate implements PermissionAsker {
       ...approvedCall(request),
       ...(typeof agent === 'string' && agent !== UNKNOWN_AGENT ? { agent } : {}),
       ...(request.toolUseId === null || request.toolUseId === '' ? {} : { toolUseId: request.toolUseId }),
+      ...(request.productWrite === undefined ? {} : { productWrite: request.productWrite }),
     })
     return allow.id
   }

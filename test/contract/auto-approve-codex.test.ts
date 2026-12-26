@@ -893,8 +893,8 @@ describe('Auto-approval of an MCP tool call in an unattended Codex Session (worf
 describe('Auto-approval All in a Codex Session (worfy-polish ticket 497)', () => {
   const PERMISSIONS = { network: { enabled: true }, fileSystem: null }
   /** Codex's request for more permissions of its sandbox, for which worfy has no card. */
-  const morePermissions = (): Step[] => [
-    { request: 'item/permissions/requestApproval', params: { threadId: THREAD, turnId: TURN, itemId: 'perm_1', environmentId: null, startedAtMs: AT, cwd: worktree, reason: 'It needs the network.', permissions: PERMISSIONS } },
+  const morePermissions = (permissions: object = PERMISSIONS, thread = { threadId: THREAD, turnId: TURN }): Step[] => [
+    { request: 'item/permissions/requestApproval', params: { ...thread, itemId: 'perm_1', environmentId: null, startedAtMs: AT, cwd: worktree, reason: 'It needs the network.', permissions } },
   ]
   /** Input an MCP server asks a person for: no approval of a tool call. */
   const mcpInput = (): Step[] => [
@@ -929,6 +929,14 @@ describe('Auto-approval All in a Codex Session (worfy-polish ticket 497)', () =>
       { type: 'auto_approval', tool: 'requestPermissions', toolUseId: 'perm_1' },
     ])
     expect(JSON.stringify(told)).not.toContain('argument-value')
+  })
+
+  it("more permissions a Subagent asks for are told as its own, and only what was asked for is granted", async () => {
+    const { told, gate } = gateOf(() => true)
+    const folders = { network: null, fileSystem: { read: null, write: [outside] } }
+    const all = await codexRun({ mode: 'all', permissions: gate, attended: true, steps: [...morePermissions(), ...morePermissions(folders, { threadId: 'thr_sub_1', turnId: 'turn_sub_1' })] })
+    expect(all.results()).toEqual([{ permissions: { network: { enabled: true } }, scope: 'turn' }, { permissions: { fileSystem: folders.fileSystem }, scope: 'turn' }])
+    expect(told.map((event) => event.type === 'auto_approval' && event.agent)).toEqual([undefined, 'thr_sub_1'])
   })
 
   it('more permissions in another mode: the error of before, and nobody is asked', async () => {
