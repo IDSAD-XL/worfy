@@ -89,7 +89,7 @@ Code: `src/shared/autopilot/cycle.ts:520-525` · key lines: 524, 525
 
 ## 5. `wave-brief` спрашивает `gh` аккаунтом Project-а
 
-Code: `src/main/agent/app-orchestrators.ts:780-787` · key lines: 784, 786
+Code: `src/main/agent/app-orchestrators.ts:781-788` · key lines: 785, 787
 
 ```ts
 async function briefAccount(root: string, epic: string, env: HarnessScriptEnv): Promise<GhEnv> {
@@ -110,7 +110,7 @@ async function briefAccount(root: string, epic: string, env: HarnessScriptEnv): 
 
 ## 6. Передача Session держит очередь
 
-Code: `src/main/agent/session.ts:753-763` · key lines: 755, 761, 762
+Code: `src/main/agent/session.ts:755-765` · key lines: 757, 763, 764
 
 ```ts
   startHandOver(): (given: boolean) => void {
@@ -134,10 +134,12 @@ Code: `src/main/agent/session.ts:753-763` · key lines: 755, 761, 762
 
 ## 7. Сообщение, написанное во время передачи
 
-Code: `src/main/agent/session.ts:607-612` · key lines: 609, 611
+Code: `src/main/agent/session.ts:607-614` · key lines: 609, 611, 613
 
 ```ts
     if (this.occupied) {
+      // What was held before the change of hands is out of the queue: it holds nothing that comes now.
+      if (this.handing !== null && !this.queue.paused) this.handing.held = false
       // Written behind one that goes past the held messages, it goes after that one. Held for the change of hands alone, all of them go then.
       const past = this.queue.paused && (this.queue.first !== undefined || (this.handing !== null && this.heldByPerson(this.handing)))
       this.queue.add(text, attachments, masking, marks, past)
@@ -145,15 +147,15 @@ Code: `src/main/agent/session.ts:607-612` · key lines: 609, 611
       return 'queued'
 ```
 
-- Что делает: ставит сообщение в очередь. Если очередь до этого удержал Interrupt человека, новое сообщение пойдёт мимо неё, иначе ждёт вместе с ней.
+- Что делает: ставит сообщение в очередь. Если очередь до этого удержал Interrupt человека, новое сообщение пойдёт мимо неё, иначе ждёт вместе с ней. Если удержанное уже убрали, прежнее удержание забыто.
 - Почему здесь: это единственное место, через которое сообщение попадает в очередь занятой Session.
-- Без него: либо сообщение после Interrupt-а застряло бы в удержанной очереди, либо при выходе worfy ушло бы само.
+- Без него: либо сообщение после Interrupt-а застряло бы в удержанной очереди, либо при выходе worfy ушло бы само. А после того как удержанное убрали, новое не ушло бы никогда.
 - Требование: [Что происходит и что делаем](../issues/484-autopilot-and-sessions-leftovers.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: условие действует только во время передачи. Без этой оговорки падали шесть test-ов ticket-ов 462, 474 и 481.
 
 ## 8. Stop, пока процесс запускается
 
-Code: `src/main/agent/session.ts:895-898` · key lines: 897
+Code: `src/main/agent/session.ts:903-906` · key lines: 905
 
 ```ts
     if (!run?.handle) {
@@ -170,23 +172,23 @@ Code: `src/main/agent/session.ts:895-898` · key lines: 897
 
 ## 9. Wave, которую забрал новый Update
 
-Code: `src/main/agent/continuity.ts:990-996` · key lines: 992
+Code: `src/main/agent/continuity.ts:992-998` · key lines: 994
 
 ```ts
       const again = async (opens: boolean): Promise<ContinuityOutcome> => {
-        // Kept no more: they had let it go, and the next Update took it into its wait. Its restart, or its failure, continues it.
-        if (this.keptWave(projectId) === undefined) return waveOutcome(projectId, 'skipped', WAVE_GONE_REASON)
+        // Kept no more: they had let it go, and the next Update took it into its wait. While that runs, its restart or its failure continues it.
+        if (this.keptWave(projectId) === undefined && wave.waits?.(projectId) === true) return waveOutcome(projectId, 'skipped', WAVE_GONE_REASON)
         const now = newer()
         // One the person does not hold: they went on since, before it was let go.
         if (now !== undefined && now.outrun !== true) return this.oneWave(wave, now, this.deps.now(), true)
         return this.staysWithPerson(wave, now ?? each, opens)
 ```
 
-- Что делает: при снятии паузы молчит, если состояние больше не хранит Wave: её взял в своё ожидание следующий Update.
-- Почему здесь: место названо в ticket-е. `oneWave` в таком случае отвечает так же.
+- Что делает: при снятии паузы молчит, пока следующий Update ждёт перезапуска вместе с этой Wave.
+- Почему здесь: место названо в ticket-е. Ждёт ли Update, отвечает `boundaryWaits` в `src/main/update/wave-boundary.ts`.
 - Без него: чат говорит «does not go by itself», а перезапуск в этот Update Epic продолжит.
 - Требование: [Что происходит и что делаем](../issues/484-autopilot-and-sessions-leftovers.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: пройдены оба конца: перезапуск в новый Update и его неудача. «continue» уходит один раз.
+- Риски и пробелы test-ов: пройдены три конца: перезапуск в новый Update, его неудача и 3 часа без перезапуска. В третьем чат говорит, что Epic сам не пойдёт.
 
 ## 10. Что сознательно не меняли
 
@@ -202,6 +204,7 @@ Code: `src/main/agent/continuity.ts:990-996` · key lines: 992
 - 20 mutant-ов: 19 красные. Для одного из них (снятие ожидания после сна) добавлен test. Выжил один: `redactSecrets` в `briefAccount`, потому что текст ошибки Profile уже очищен раньше, в `accountUnreadReason`.
 - `node scripts/vitest-electron.mjs` на 185 test-файлах затронутых модулей и тех, кто их вызывает: exit 0. Девять изменённых test-файлов с `--repeats 9`: exit 0.
 - `pnpm typecheck`, eslint изменённых файлов, `check-feature-docs`, `check-personal`: exit 0.
+- После review: 7 новых test-ов красные до исправления, 9 mutant-ов красные; 190 test-файлов, повторы и остальные проверки прошли снова: exit 0.
 
 - Требование: [Готово, когда](../issues/484-autopilot-and-sessions-leftovers.md#готово-когда)
 
@@ -209,7 +212,7 @@ Code: `src/main/agent/continuity.ts:990-996` · key lines: 992
 
 ### 1. Человек прервал ход run-а, и в очереди осталось его старое сообщение. Агент ещё не ответил на передачу, человек пишет второе. Что уйдёт, когда агент ответит?
 Ответ: только второе. Очередь была удержана до передачи, поэтому новое сообщение помечено как идущее мимо неё, а старое ждёт «Send queued».
-Строки: `src/main/agent/session.ts:609`
+Строки: `src/main/agent/session.ts:611`
 
 ### 2. Почему продолжение запоминается до чтения main, а не после?
 Ответ: на красном main Run останавливается сразу, и `run-stopped` берёт Ticket-ы из `run.continuation`. Запомненное позже туда не попало бы.
@@ -217,4 +220,4 @@ Code: `src/main/agent/continuity.ts:990-996` · key lines: 992
 
 ### 3. Что увидит Orchestrator, если Profile Project-а не прочитан, а worfy обновилась?
 Ответ: «continue <epic>» всё равно придёт, `wave-brief` спросит `gh` его собственным аккаунтом. Причина будет только в log.
-Строки: `src/main/agent/app-orchestrators.ts:786-787`
+Строки: `src/main/agent/app-orchestrators.ts:787-788`
