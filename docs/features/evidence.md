@@ -309,7 +309,8 @@ and quit, a few seconds more than the scenario; the sheet does not.
 `video` line the clip (`.webm` or `.mp4`) plays in place, muted, with its controls, and "Contact sheet" opens the sheet
 over the window. A file that does not load says "File not found", "File over 8 MB" or "File cannot be shown" (served, but
 not a picture or a clip the window draws), next to "Open in default app"; a contact sheet that does not load closes the
-overlay and says so next to the clip.
+overlay and says so next to the clip. Where the Tickets are read from the folder, a file that is not found or is too large
+is looked for again every 5 seconds while the matrix is open, and shows by itself once it is there.
 
 **Opened outside.** "Open in default app" and the path of a line open the file in the Project folder, not the file of the
 main branch the matrix shows. worfy writes no copy of that one to the disk, so it says when the two are not the same, in a
