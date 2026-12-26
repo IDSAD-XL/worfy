@@ -1,6 +1,6 @@
 # Project panel
 
-> Перевод [английской версии](../project-panel.md), commit `3b8d966c`.
+> Перевод [английской версии](../project-panel.md), commit `aa66545b`.
 
 Где открывается окно и что стоит рядом с разговором Orchestrator-а. Два Feature. **Старт окна** — вид, на котором
 открывается окно: разговор Orchestrator-а Project-а или Canvas. **Project panel** стоит справа от этого разговора и
@@ -107,7 +107,7 @@ Project panel открывается на Work; после окна Subagent-а 
 | Resume | Session в ошибке | Ошибка и поле: ваше сообщение продолжает разговор | В эту Session |
 | Resume | Session, оборванная перезапуском | Почему worfy не продолжил её сам, Continue | В эту Session |
 | Resume | Ticket, который run оставил вам из-за неизвестных побочных эффектов | Вызовы без результата, «Checked, include» | Autopilot, который берёт Ticket обратно |
-| Resume | Schedule на паузе после трёх неудачных запусков | Его последняя ошибка, Resume | Вид Schedules |
+| Resume | Schedule на паузе после трёх неудачных запусков | Его последняя ошибка (у запуска, который шёл в другом Project-е, её нет), Resume | Вид Schedules |
 | Question, Action или Answer | Ticket группы Waits for you | Его вопрос целиком с вариантами, или его один шаг, или — у старого Ticket-а — его `Blocked reason:`; Details, Open Ticket | Orchestrator-у, вашими словами |
 | Answer | Product Session кончила turn и ждёт | Её тема и первые строки её последнего сообщения | В эту Session, которую строка открывает |
 | Review | Pull request-ы групп Needs my review, Needs my answer и Needs a fix | Один Ask на все, «N PRs need you» | Вид Pull requests |
@@ -121,7 +121,22 @@ Project panel открывается на Work; после окна Subagent-а 
 раскрытого; остальные строки ведут к своему виду или к своей Session. Вопрос Session и её запрос разрешения раскрываются
 как собственная карточка Session, и отвечают на них так же, как в этой Session. Ask самого Orchestrator-а — одна строка,
 и щелчок прокручивает разговор к его карточке, поэтому один вопрос никогда не рисуется на экране дважды; его Ask без
-карточки (его Session в ошибке) открывает Orchestrator, а тот запускается снова, если он не работает.
+карточки (его Session в ошибке) открывает Orchestrator, а тот запускается снова, если он не работает. Когда worfy не может
+его открыть, toast говорит почему.
+
+**Ask, которым вы заняты, остаётся раскрытым.** Пока вы ничего не выбрали, раскрыт первый Ask из тех, на которые
+отвечают в Project panel, а вопрос, который встаёт первым, занимает его место. Щелчок по строке — ваш выбор, и так же
+фокус или ввод в раскрытом Ask-е: Ask-и, которые приходят позже, остаются строками и ничего не закрывают. Выбор
+кончается, когда его Ask уходит или когда его ответ читается «Sent»; тогда раскрывается первый из остальных. То, что вы
+набрали и не отправили — ответ на Ticket, сообщение Session в ошибке, — остаётся, пока показан другой Ask, другая
+вкладка Project panel, подробности строки или другой Project, и уходит вместе со своим Ask-ом; новое окно открывается
+без него. Так же ведёт себя строка под ним, которая говорит, почему последний ответ не ушёл, или «May have been sent:
+check the transcript before sending again»; она уходит и со следующей отправкой, и когда Ticket спрашивает уже о другом.
+Если о потере ответа стало известно только тогда, под новым вопросом об этом не говорится. Варианты, отмеченные в
+вопросе, и его «Other» тоже остаются, и в чате его Session они те же ([Questions](sessions.md)). Вопрос, который
+приходит, когда ни один Ask не раскрыт и фокуса нет ни на чём, берёт фокус, поэтому 1–4 и Enter работают сразу. Вопрос,
+который раскрывается на месте другого Ask-а, потому что на тот ответили здесь или в другом месте, фокус не берёт:
+клавиши, которые вы нажмёте дальше, не ответят на вопрос, который вы не открывали.
 
 **Ответ на Ticket.** Ticket, заблокированный с `Waits: owner`, говорит в заголовке, что он просит у вас, и его Ask бывает
 одного из трёх видов; строка начинается со слова вида.
@@ -269,7 +284,7 @@ Unpin неактивны при любом доступе ([Results and Library]
 | Каналы `asks.get`, `asks.changed`, `asks.answerSent`, `asks.dismissRun` | `src/shared/ipc/asks.ts`, `src/main/ipc/asks.ts` |
 | Ask-и в окне | `src/renderer/project-panel/asks-store.ts` |
 | Project panel, её вкладки, её место, полоса | `src/renderer/project-panel/ProjectPanel.tsx`, `src/renderer/project-panel/place.ts`, `src/renderer/project-panel/tab.ts`, `src/renderer/project-panel/project-panel.css` |
-| Needs you, ответ на Ticket, Ask-и Resume | `src/renderer/project-panel/NeedsYou.tsx`, `src/renderer/project-panel/needs-you.ts`, `src/renderer/project-panel/needs-you-actions.ts`, `src/renderer/project-panel/ResumeAsk.tsx` |
+| Needs you, ответ на Ticket, Ask-и Resume | `src/renderer/project-panel/NeedsYou.tsx`, `src/renderer/project-panel/needs-you.ts`, `src/renderer/project-panel/needs-you-actions.ts`, `src/renderer/project-panel/ask-drafts.ts`, `src/renderer/project-panel/ResumeAsk.tsx` |
 | Toast, который придерживается, пока открыта Work | `src/renderer/project-panel/work-shown.ts`, `src/renderer/session/question-toast.ts` |
 | Waiting | `src/renderer/project-panel/Waiting.tsx` |
 | In work | `src/renderer/project-panel/InWork.tsx`, `src/renderer/project-panel/in-work.ts`, `src/renderer/project-panel/in-work-sources.ts`, `src/renderer/project-panel/in-work-actions.ts` |

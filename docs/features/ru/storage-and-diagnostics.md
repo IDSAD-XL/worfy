@@ -1,6 +1,6 @@
 # Storage и диагностика
 
-> Перевод [английской версии](../storage-and-diagnostics.md), commit `d0946a82`.
+> Перевод [английской версии](../storage-and-diagnostics.md), commit `ddb31032`.
 
 Два Feature. **Папка данных** — место, где worfy хранит своё состояние на Machine. **Диагностика** — то, что worfy
 записывает и показывает о себе, когда что-то идёт не так: окно ошибки неудачного старта, запись о завершившемся процессе,
@@ -46,7 +46,9 @@ already runs over» и папку. Работающий worfy восстанав
 перезаписывается. Он переименовывается рядом с собой в `<name>.unreadable-<time>`, в консоль идёт предупреждение, и эта
 часть worfy начинает с пустого состояния. Данные остаются у пользователя, чтобы посмотреть или восстановить их вручную, а
 приложение всё равно запускается. Когда Getting started решает, новый ли пользователь, отложенный так список Project-ов
-считается признаком существующего пользователя.
+считается признаком существующего пользователя. Project, у которого выбор Masking пропал вместе с отложенным `settings.json`,
+не отправляет сообщений, пока его Masking не сохранят снова ([Masking](masking.md), «Settings that cannot be read»). Когда
+отложен `masking/store.json`, Project, который скрывает собственные слова, так же ждёт их Save.
 
 Четыре файла так не откладываются. Положение окна или отметка First run, которые не читаются, считаются отсутствующими, и
 следующая запись их заменяет. Файл с Limits из status line worfy не вправе перемещать: он его только читает. У паузы
@@ -65,7 +67,7 @@ Health check, ничего не проверяя по сети:
 
 | Где сбой | Строка | Что её возвращает |
 |---|---|---|
-| Session Codex стартует без GH_TOKEN аккаунта GitHub Project-а | GitHub access Project-а, затем проверяется снова | Следующая проверка строки |
+| Session Codex стартует без GH_TOKEN аккаунта GitHub Project-а, потому что вход этого аккаунта отклонён (а не потому, что gh нет или он не ответил) | GitHub access Project-а, затем проверяется снова | Следующая проверка строки |
 | Страница Browser попадает на sign-in page profile или получает 401 | Browser profile Project-а | Страница, которая работает под этим profile |
 | Linked machine отвечает другим сертификатом; файл секретов отложен | Linked machine | Соединение, повторное связывание или удаление Machine |
 
@@ -112,7 +114,13 @@ machine хранит камеру этого Canvas в своей папке, и
 - **Вызовы синхронные.** Файлы маленькие, положение окна надо успеть сохранить внутри обработчика `close`, а два синхронных
   цикла чтения и записи не могут перемежаться в одном процессе.
 - **Layout и камера ждут тишины.** Они пишутся через 250 мс после последнего изменения, Layout — не позже чем через 1 секунду
-  после первого несохранённого, и оба сразу при выходе из приложения.
+  после первого несохранённого, и оба сразу при выходе из приложения. Неудавшаяся запись повторяется сама через 5 секунд,
+  потом через паузы, которые удваиваются до 10 минут, и с каждым следующим изменением. О неудавшейся записи Layout говорит ещё
+  и toast ([Canvas](canvas.md)); о записи камеры — только log. Restore из Trash, в том числе ⌘Z удаления, не ждёт: сначала
+  пишется `layout.json`, и только потом запись уходит из `trash`. Когда его нельзя записать, Restore получает отказ «The Canvas
+  could not be saved, so nothing was changed» с причиной, а запись остаётся. После сбоя между этими двумя шагами Node стоит на
+  Canvas или его запись можно восстановить, вместе с его Card или изображением. Когда сбой оставил запись уже
+  восстановленной Card или изображения, следующий Restore говорит об этом и удаляет эту запись.
 - **Удаление не идёт по ссылке.** Ссылка по указанному пути или где угодно ниже удаляется как ссылка, а то, куда она ведёт,
   не затрагивается. Это верно, пока дерево не меняет кто-то ещё. Единственное исключение на macOS: путь с разделителем на
   конце читается как папка за ссылкой, и никакой вызов так его не пишет.
@@ -133,8 +141,12 @@ Windows дерево удаляется собственным обходом wo
 
 Другой процесс, например антивирус или индексатор, может на мгновение занять файл. Поэтому удаление ждёт до 5 раз по 100 мс,
 не больше половины секунды на всё удаление. Перемещение в корзину и обратно, папки Card-а, её данных или изображения, ждёт
-теми же шагами, когда встречает `EBUSY`, `EPERM` или `EACCES`. Любое другое переименование файла состояния, например атомарная запись, —
-один вызов. На macOS перемещение корзины — тоже один вызов.
+теми же шагами, когда встречает `EBUSY`, `EPERM` или `EACCES`. Так же ждёт запись `layout.json`: при Restore, при первом
+сохранении, которое встретило занятый файл, и перед тем, как Project уходит из списка. Пока файл остаётся занятым, следующие
+попытки — по одному вызову. При выходе из приложения запись каждого `layout.json` тоже ждёт, не больше 1 секунды на все
+Project-ы вместе, как и запись перед тем, как выход или перезапуск спросит, можно ли потерять изменения ([Canvas](canvas.md)):
+у неё своя секунда. Любое другое переименование файла состояния, например атомарная запись, — один вызов. На macOS
+перемещение корзины — тоже один вызов.
 
 ### Implementation
 
@@ -174,8 +186,14 @@ Windows дерево удаляется собственным обходом wo
 | `viewports.json` | Камера каждого Canvas по id Project-а или `<machine id>/<project id>` | `src/main/layout/viewports.ts` |
 | `limits.json` | Последние известные Limits | `src/main/agent/limits.ts` |
 | `statusline-limits.json` | Limits из status line, их пишет скрипт-мост | `scripts/statusline-bridge.mjs` |
+| `limits-<id>.json`, `statusline-limits-<id>.json` | Те же два файла на каждый Vendor account, который добавил пользователь | `src/main/agent/limits.ts` |
+| `vendor-accounts.json` | Vendor account-ы Machine: метка, папка и кто вошёл; секретов нет | `src/main/vendors/accounts-store.ts` |
 | `first-run.json` | Когда закрыли экран First run и какие проверки тогда падали | `src/main/ipc/first-run.ts` |
 | `getting-started.json` | Состояние Getting started и запись о Demo project | `src/main/getting-started/state.ts` |
+| `harness-claude.json` | Ответы проверок Harness на Claude Code, по одному на пару из версии Claude Code и версии Harness | `src/main/first-run/harness-claude.ts` |
+| `harness-codex.json` | Запись об установке Harness в Codex; у другого аккаунта Codex свой файл | `src/main/harness/codex-install.ts` |
+| `harness-dependencies.json` | Plugin-зависимости, которые worfy установил для Harness | `src/main/harness/dependency-cleanup.ts` |
+| `habits.json` | Habits всех Project-ов | `src/main/habits/store.ts` |
 | `terminal-ai.json` | Настройки Terminal AI | `src/main/terminal-ai/settings.ts` |
 | `terminal-ai` (папка) | Пустая папка, где идут запросы Terminal AI, обновление Limits, черновик Project profile, запрос Code story и вопрос о её строках, чтобы ни один из них не стал Session-ом Project-а | `src/main/terminal-ai/options.ts` |
 | `attachments` (папка) | `images/<sha256>.<ext>`, копии отправленных изображений и изображений в черновике; `drafts/<sha256>.<ext>.<window storage>`, по отметке на копию, которая есть только у черновиков; и `<id>/<name>`, копии файлов, приложенных вне любого Project-а | `src/main/agent/attachments.ts`, `src/main/agent/draft-images.ts` |
@@ -186,6 +204,12 @@ Windows дерево удаляется собственным обходом wo
 | `assistant` (папка) | `usage.json`, учёт расхода Assistant-а: его автоматические пробуждения, token-ы и стоимость каждого его вызова, проверки источника и запроса Summary, стоимость ходов других Session-ов суммой по часам; старше 8 суток ничего нет; `items.json`, пункты ядра внимания самой Machine, а не одного Project-а (Limits, строка Health check), с ключами уже принятых событий; пункт без события 14 суток удаляется; `wake.json`, что решение будить Assistant-а ему передало: каждый пункт с числом его событий, когда начал ждать каждый ещё не переданный пункт, пункты, которые ждут срочного пробуждения, последнее пробуждение, день последнего утреннего пробуждения и когда оно впервые прошло; `memory.json`, память Assistant-а: Duty, как их настроил пользователь, их счётчики и пауза, правила из dislike-ов, открытые Proposal-ы, обязательства Assistant-а и ответы пользователя — каждая новая Session Assistant-а получает её в первом сообщении; `journal.json`, журнал действий закрытого списка: строка на каждое действие, сделанное, отклонённое или переданное выше, с пунктом, который его вызвал; старше 14 суток ничего нет; `window.json`, раздел Assistant-а: отложенные пункты, like и dislike сообщений Assistant-а, разговор, не больше 200 сообщений и 1 000 оценок, и последний текст Summary, где на месте скрытых значений стоят placeholder-ы; `chat.json`, чат с Assistant-ом, кроме его сообщений: id его Session Claude Code, её нарастающая стоимость, размер её контекста, когда пользователь писал последний раз и сжимали ли её с тех пор, digest-ы записей памяти, которые ей сообщили, и тексты пробуждений Assistant-а, которых ей ещё не сообщили (не больше 20), без единого сообщения пользователя; `intro.json`, знакомство: что пользователь сделал с единственным предложением включить Assistant-а, было ли показано сообщение после обновления и должно ли знакомство ещё быть или уже прошло; `session`, пустая папка вне любого Project-а, в которой идут Session-ы Assistant-а; транскрипт чата Claude Code хранит в своей папке config, а транскрипта пробуждения не хранит | `src/main/assistant/budget/ledger.ts`, `src/main/assistant/core/store.ts`, `src/main/assistant/wake/loop.ts`, `src/main/assistant/duties/memory.ts`, `src/main/assistant/actions/journal.ts`, `src/main/assistant/window/store.ts`, `src/main/assistant/session/chat-store.ts`, `src/main/assistant/intro/intro.ts`, `src/main/vendors/claude/assistant-session.ts` |
 | `assistant-check-marks.json` | Для каждого вида проверки источника (Slack, Jira): когда она последний раз началась, когда последний раз удалась и сколько раз подряд не удалась; файла нет, пока ни одна проверка не включена | `src/main/assistant/schedule/app.ts` |
 | `assistant-sources` (папка) | Пустая папка вне любого Project-а, в которой идёт каждая проверка источника через connector claude.ai | `src/main/vendors/claude/connector-check.ts` |
+| `integrations` (папка) | `integrations.json`, Integration-ы Machine, и `secrets.json`, их секреты | `src/main/integrations/store.ts` |
+| `masking` (папка) | `store.json`, значения, которые скрыл Masking, по placeholder-у и Session, и собственные слова каждого Project-а; режим 0600 | `src/main/masking/store.ts` |
+| `schedules` (папка) | `schedules.json`, все Schedule-ы, и `runs/<id>.json`, последние 50 run-ов одного из них | `src/main/schedules/store.ts` |
+| `schedule-tmp`, `autopilot-tmp` (папки) | Временные файлы run-а по расписанию и run-а Autopilot | `src/main/schedules/approval.ts`, `src/main/agent/auto-approve/run-approval.ts` |
+| `update` (папка) | `state.json`, `restart.json`, `result.json`, `build.log` и `repo`, clone, в котором собирается Update | `src/main/update/state.ts` |
+| `linked-prototypes` (папка) | Кэш прототипов Linked machine, очищается при старте worfy | `src/main/results/linked-prototypes.ts` |
 | `link` (папка) | `machine.json`, `linked.json`, `settings.json`, `secrets.json` и `link.log` | `src/main/link/` ([Link](link.md)) |
 | `logs` (папка) | `process-gone.jsonl` и `hang-<time>-<pid>.txt` | См. [Диагностика](#диагностика) |
 | `diagnostics` (папка) | `main-thread.log` и `renderer-frames.log` с их ротированными файлами, и `cpu-<time>-main.cpuprofile` и `cpu-<time>-renderer.cpuprofile` каждого записанного CPU profile-я | См. [Диагностика](#диагностика) |
@@ -208,6 +232,13 @@ Windows дерево удаляется собственным обходом wo
 | `assistant-items.json` | Пункты ядра внимания этого Project-а для Assistant-а, с ключами уже принятых событий; пункт без события 14 суток удаляется | `src/main/assistant/core/store.ts` |
 | `hidden-subagents.json` | Записи Subagent, которые пользователь скрыл, по Session | `src/main/claude-home/hidden-subagents.ts` |
 | `browser-profiles.json` | Browser profile-ы; их входы лежат в `persist:`-partition | `src/main/browser/profiles.ts` |
+| `acceptance-sent.json` | Решения, отправленные из вида Acceptance, которых ещё не записал ни один Ticket: id, verdict и время, но никогда не слова | `src/main/acceptance/sent-store.ts` |
+| `asks.json` | Ответы на Ticket-ы, которых Ticket ещё не показывает, и упавшие Run-ы, чей запрос пользователь убрал | `src/main/asks/store.ts` |
+| `habits.json` | Habits этого Project-а | `src/main/habits/store.ts` |
+| `epic-edits.json` | Несохранённые правки Epic overview и версии, которые возвращает Undo | `src/main/storage/epic-edits.ts` |
+| `pinned-card.json` | Закреплённая Card | `src/main/projects/pinned-card.ts` |
+| `pr-searches.json` | Сохранённые поиски вида Pull requests | `src/main/github/pr-search.ts` |
+| `card-pictures` (папка) | Картинки Card-ов | `src/main/results/card-pictures.ts` |
 | `cards` (папка) | `<id>/`, файлы каждой Card | `src/main/cards/store.ts` |
 | `card-data` (папка) | `<id>.json`, данные каждой Card | `src/main/cards/data.ts` |
 | `images` (папка) | `<id>.<ext>`, изображения на Canvas | `src/main/layout/images.ts` |
