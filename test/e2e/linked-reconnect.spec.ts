@@ -126,8 +126,8 @@ test('Remove from the row of an offline Machine: gone here at once, and on the o
     await a.window.getByRole('dialog', { name: /^Remove .+\?$/ }).getByRole('button', { name: 'Remove' }).click()
     await expect(row(a.window, bId)).toHaveCount(0)
 
-    // With no Linked machine left, A's link server stops listening (service.ts, the reason `linked`);
-    // "Link a machine" makes it listen again, as when the user links anew. B comes back with A still
+    // With no Linked machine left, A's link server soon stops listening (service.ts, REFUSE_REMOVED_MS);
+    // "Link a machine" keeps it listening, as when the user links anew. B comes back with A still
     // on its list; its first dial is refused and it forgets A.
     await openLinkDialog(a.window)
     pair.b = await launchApp({ env: { WORFY_DATA_DIR: bDir } })

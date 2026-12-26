@@ -479,7 +479,8 @@ describe('when the server listens', () => {
     await b.service.settled()
     expect(a.service.status().listening).toBe(false)
     expect(b.service.status().listening).toBe(false)
-    expect(await accepts(portA)).toBe(false)
+    // Once B has answered the close: until then A's server would refuse a dial of it (link-remove-unaware.test.ts).
+    await expect.poll(() => accepts(portA)).toBe(false)
     expect(await accepts(portB)).toBe(false)
   })
 

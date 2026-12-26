@@ -98,8 +98,9 @@ are. One that git tracks moves with the rest, and the move is refused when a fil
 place.
 
 A file the receiving side's `.gitignore` ignores moves too (`git add -f`), and the footer names it. A failure half-way
-puts both sides back as they were, and the Profile stays in its mode. When the rollback cannot undo everything, the footer
-says the move failed and lists what is left to put right by hand.
+puts both sides back as they were, and the Profile stays in its mode. A side that takes no change is such a failure too:
+a folder that may not be written, a file another program holds, a git index that is locked. When the rollback cannot
+undo everything, the footer says the move failed and lists what is left to put right by hand.
 
 Before it starts, the move writes a marker beside `profile.json` (`.move-in-progress.json`). It is removed once the
 Profile is written or the rollback is whole. When worfy quits or the machine goes down in between, the form says a move

@@ -158,6 +158,7 @@
     "lib/gate-failures/rerun.mjs": ["bin/gate-failures"],
     "lib/gate-failures/transfer-common.mjs": ["bin/gate-failures"],
     "lib/input-words.json": ["bin/epic-status", "bin/land", "bin/review-draft-lint", "bin/silent-check", "bin/story-check", "bin/ticket"],
+    "lib/json-place.cjs": ["bin/pr-reply-draft", "bin/review-draft-lint"],
     "lib/pipeline.cjs": ["bin/profile"],
     "lib/privacy.cjs": ["bin/evidence-check", "bin/land", "bin/review-draft-lint", "bin/story-check", "hooks/gate-failures.mjs"],
     "lib/profile-rules.cjs": ["bin/profile"],

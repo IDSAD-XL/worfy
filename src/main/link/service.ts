@@ -6,7 +6,8 @@
 // only while it has a reason. The reasons are "at least one Linked machine" (kept by this
 // service), "Link a machine is open" (openLinking/closeLinking, the UI of worfy-link ticket 02),
 // and "this Machine is linking itself to another" (for the duration of pair(), so the other side
-// learns a port that answers). No reason — the server is closed; over a fresh data folder it never
+// learns a port that answers). One more reason keeps it open only to refuse: a Machine was removed here
+// and may not know it yet (REFUSE_REMOVED_MS). No reason — the server is closed; over a fresh data folder it never
 // opens. The switch "Linked machines can work with my Projects" (worfy-link ticket 08) is another
 // matter: it decides what a Linked machine may do, not whether the server listens.
 //
@@ -40,9 +41,9 @@ import type { ModuleLoader } from '../ipc/index'
 import { healthReports } from '../first-run/health-reports'
 import { dataRoot, type BuildKind } from '../storage/paths'
 import { isAllowedPeer, isLinkAddress, isTailscaleAddress, normalizeAddress, type HostNames, type PeerAddresses, type SocketAddresses } from './checks'
-import { LinkConnectError, openLinkSocket } from './client'
+import { DIAL_TIMEOUT_MS, LinkConnectError, openLinkSocket } from './client'
 import { CLOSE_REPLACED, CLOSE_REVOKED, CLOSE_UNLINKED, LinkConnection } from './connection'
-import { LinkConnections, watchNetwork, type LinkConnectionsOptions } from './connections'
+import { LinkConnections, MAX_RETRY_DELAY_MS, watchNetwork, type LinkConnectionsOptions } from './connections'
 import { bonjourBackend, LinkDiscovery, mdnsInterfaces, onSameNetwork, type BonjourLike, type BonjourSocketOptions } from './discovery'
 import { CONTINUE_CALL, CONTINUE_WITHIN_MS, continueInputSchema, EventStream } from './event-stream'
 import { loadIdentity, MACHINE_KEY, saveIdentity, type MachineIdentity } from './identity'
@@ -85,11 +86,12 @@ import { LinkedMachineStore, outgoingTokenKey, tokenHash, type LinkedMachineReco
 import { readSelfDnsName, TailnetSelfName } from './tailscale'
 
 /** Why the server listens. */
-export type ListenReason = 'linked' | 'linking' | 'pairing'
+export type ListenReason = 'linked' | 'linking' | 'pairing' | 'refusing'
 
 /** What the UI (ticket 02) shows of the service. */
 export interface LinkStatus {
   machine: { id: string; name: string }
+  /** False too while the server is open only to refuse a removed Machine: nobody can link or connect then. */
   listening: boolean
   port: number | null
   /** The last problem of the server (a port it could not take, a key it could not read); null when none. */
@@ -191,6 +193,8 @@ export interface LinkServiceOptions {
   continueWithinMs?: number
   /** The limit on each step of a dial to a Linked machine (client.ts); 10 s by default. */
   dialTimeoutMs?: number
+  /** How long the server stays open for a removed Machine that may not know it; REFUSE_REMOVED_MS by default. */
+  refuseRemovedMs?: number
   codeTtlMs?: number
   pairingStepTimeoutMs?: number
   /** Warnings for the worfy log; console.warn by default. */
@@ -257,6 +261,15 @@ function closeCodeOf(ws: WebSocket, timeoutMs: number): Promise<number | undefin
 
 /** The pause before a new link that was refused once is dialled again (LinkService.connectAt). */
 const UNCONFIRMED_RETRY_MS = 1_000
+
+/**
+ * How long the server stays open to refuse a Machine removed here that was not told over a connection. Its next dial
+ * gets a 401, and it forgets this Machine too. The time is the longest one between two of its dials here: the longest
+ * pause (connections.ts), then every address it may try before this one answers — the remembered one, the
+ * `.local` and the MagicDNS name, the one Bonjour sees — with both steps of each (client.ts), and the second dial
+ * after a 401 (connectAt).
+ */
+export const REFUSE_REMOVED_MS = MAX_RETRY_DELAY_MS + 4 * 2 * DIAL_TIMEOUT_MS + UNCONFIRMED_RETRY_MS
 
 /** Every interface, IPv6 and IPv4; on a system without IPv6, IPv4 only. */
 const ALL_INTERFACES = '::'
@@ -336,7 +349,11 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
   private readonly endpoints = new WeakMap<LinkConnection, string>()
   /** Connections this side closed for an address set by hand; their journal line is already written. */
   private readonly replaced = new WeakSet<LinkConnection>()
+  /** Machines removed here that may not know it yet, each with the timer that ends the wait for its dial. */
+  private readonly refusing = new Map<string, NodeJS.Timeout>()
   private server: LinkServer | null = null
+  /** `listening` of the last 'status'. */
+  private listeningTold = false
   /** The IPC adapter, made at the first call over the link: a worfy without Linked machines never loads it. */
   private ipc: Promise<LinkIpcAdapter> | undefined
   private listenChain: Promise<void> = Promise.resolve()
@@ -406,7 +423,13 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
   }
 
   status(): LinkStatus {
-    return { machine: this.machine, listening: this.server !== null, port: this.server?.port ?? null, problem: this.problem }
+    const port = this.listeningPort()
+    return { machine: this.machine, listening: port !== null, port, problem: this.problem }
+  }
+
+  /** The port another Machine can link or connect at; null while there is none, or the server only refuses. */
+  private listeningPort(): number | null {
+    return [...this.reasons].some((reason) => reason !== 'refusing') ? (this.server?.port ?? null) : null
   }
 
   /** Resolves once the server has followed the latest change of reasons. */
@@ -441,8 +464,8 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
    * Empty while the server does not listen.
    */
   addresses(): string[] {
-    const port = this.server?.port
-    if (port === undefined) return []
+    const port = this.listeningPort()
+    if (port === null) return []
     const host = this.options.listenHost
     if (host !== undefined && host !== ALL_INTERFACES && host !== '0.0.0.0' && this.options.listInterfaces !== true) return [host.includes(':') ? `[${host}]:${port}` : `${host}:${port}`]
     return linkAddresses(this.interfaces(), port, this.settings.get().tailscale)
@@ -851,10 +874,16 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
   /**
    * Forgets Linked machine `machineId` (its record, the hash of its token, the token this side
    * presents to it), tells it `revoked` over every open connection and closes them. A Machine that
-   * is not connected learns it from a 401 on its next connection.
+   * is not connected learns it from a 401 on its next connection: the server waits for that one
+   * (REFUSE_REMOVED_MS), with no other reason left too.
    */
   revoke(machineId: string): void {
+    this.waitToRefuse(machineId)
     for (const connection of this.connections.get(machineId) ?? []) {
+      // It answered the close: it knows. A connection that breaks off (1006) says nothing.
+      connection.once('close', (code) => {
+        if (code === CLOSE_REVOKED || code === CLOSE_UNLINKED) this.endRefusing(machineId)
+      })
       connection.send({ t: 'msg', name: revokedMessage.name, payload: {} })
       connection.close(CLOSE_REVOKED, 'revoked')
     }
@@ -880,6 +909,7 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
     for (const ws of this.settling.keys()) ws.terminate()
     for (const cancel of this.pairingsOut) cancel.abort()
     this.pairingWindow.close()
+    for (const machineId of [...this.refusing.keys()]) this.endRefusing(machineId)
     this.reasons.clear()
     this.updateReasons()
     await this.listenChain
@@ -887,6 +917,23 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
   }
 
   // ---- internals -------------------------------------------------------------------------------
+
+  /** Keeps the server open for the next dial of a Machine being removed. */
+  private waitToRefuse(machineId: string): void {
+    const record = this.store.get(machineId)
+    if (record === undefined || this.stopped) return
+    clearTimeout(this.refusing.get(machineId))
+    const timeoutMs = this.options.refuseRemovedMs ?? REFUSE_REMOVED_MS
+    const timer = setTimeout(() => this.endRefusing(machineId), timeoutMs)
+    timer.unref()
+    this.refusing.set(machineId, timer)
+    if (!this.isConnected(machineId)) this.warn(`[link] Machine ${record.id} (${record.name}) is removed while it is not connected: the link server waits for its next dial for ${timeoutMs / 1000} s, to refuse it`)
+  }
+
+  private endRefusing(machineId: string): void {
+    clearTimeout(this.refusing.get(machineId))
+    if (this.refusing.delete(machineId)) this.updateReasons()
+  }
 
   private machineKey(): string {
     const key = this.secrets.get(MACHINE_KEY)
@@ -1370,6 +1417,8 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
   private updateReasons(): void {
     if (this.store.list().length > 0 && !this.stopped) this.reasons.add('linked')
     else this.reasons.delete('linked')
+    if (this.refusing.size > 0) this.reasons.add('refusing')
+    else this.reasons.delete('refusing')
     this.listenChain = this.listenChain.then(() => this.applyListening())
   }
 
@@ -1387,12 +1436,13 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
         this.problem = `the link server could not start: ${messageOf(error)}`
         this.warn(`[link] ${this.problem}`)
       }
-      this.emit('status', this.status())
     } else if (!want && this.server !== null) {
       this.server.close()
       this.server = null
-      this.emit('status', this.status())
-    }
+    } else if (this.status().listening === this.listeningTold) return
+    const status = this.status()
+    this.listeningTold = status.listening
+    this.emit('status', status)
   }
 
   /** Listens on the kept port, or on a new one the OS picks when that one is taken. */
