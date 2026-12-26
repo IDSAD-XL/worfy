@@ -1,7 +1,8 @@
 # 497 — Auto-approval: четвёртый режим All отвечает «да» на каждый запрос разрешения
 
 Type: task
-Status: claimed 2026-12-26T15:33Z
+Status: done 2026-12-26T18:29Z
+PR: #3514
 Branch: worfy-polish/497
 Blocked by: None — can start immediately
 Source: решение владельца 2026-12-26: «давай добавим для auto-approve 4 режим который бы аппрувил прям вообще все реквесты, для юзеров которые понимают ответственность»; жалоба тестера в тот же день: в обычной Session worfy часто показывает карточку Allow на bash-команды и ждёт; [ADR-0098](../../../docs/adr/0098-approval-policy.md)
@@ -36,6 +37,7 @@ ADR-0098 получает Amendment с датой 2026-12-26: решение в�
 - [x] Amendment в ADR-0098; страницы `docs/features/` (auto-approval, orchestrator-modes, sessions, schedules, vendors) и `docs/guide/` говорят то же, что код; `node scripts/check-feature-docs.mjs` exit 0.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 18395d924c8470f3d6af5b60cc7afaa0c42d7496
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3512 · - - · 702a7b82944f80dc6bf6b0b93ad413ff8efa87e4
 
 ## Где в коде
 

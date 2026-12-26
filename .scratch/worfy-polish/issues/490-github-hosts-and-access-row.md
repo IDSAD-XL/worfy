@@ -1,7 +1,8 @@
 # 490 — GitHub: origin через SSH alias и строка GitHub access у Project-а из нескольких репозиториев
 
 Type: task
-Status: claimed 2026-12-26T14:28Z
+Status: done 2026-12-26T18:29Z
+PR: #3514
 Branch: worfy-polish/490
 Blocked by: None — can start immediately
 Source: scan модулей GitHub, 2026-12-26, `d6e58642a`, пункты 2 и 3; каждый показан красным test-ом
@@ -21,10 +22,13 @@ Source: scan модулей GitHub, 2026-12-26, `d6e58642a`, пункты 2 и 3
 - [ ] Test на каждый пункт, красный без исправления; test не запускает настоящий `ssh` и не читает `~/.ssh`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/github-health.test.ts test/unit/read-checks.test.ts test/unit/ssh-host.test.ts test/contract/github-prs.test.ts test/contract/flight-recorder-github.test.ts test/contract/github-accounts.test.ts` exit 0 · mac - · 12a0ac63063ccbea1d527852b4dfadd34b8a9849
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/github-health.test.ts test/unit/github-health-app.test.ts test/unit/read-checks.test.ts test/unit/ssh-host.test.ts` after review round 1, exit 0 · mac - · ec02e8369f6ac97a7cd4654e34ceb281d334f2b6
+  - evidence: review pass · PR #3507 · - - · 702a7b82944f80dc6bf6b0b93ad413ff8efa87e4
 - [ ] Test-ы Add project, PR inbox, PR badges и Health check зелёные; страницы `docs/features/` говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 21 files of Add project, PR inbox, PR badges, Health check, Flight recorder and Schedules, exit 0; `node scripts/check-feature-docs.mjs` exit 0 · mac - · 12a0ac63063ccbea1d527852b4dfadd34b8a9849
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 24 files after review round 1, exit 0; `node scripts/check-feature-docs.mjs` exit 0 · mac - · ec02e8369f6ac97a7cd4654e34ceb281d334f2b6
+  - evidence: review pass · PR #3507 · - - · 702a7b82944f80dc6bf6b0b93ad413ff8efa87e4
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3507 · - - · 702a7b82944f80dc6bf6b0b93ad413ff8efa87e4
 
 ## Итог
 

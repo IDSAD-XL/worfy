@@ -1,7 +1,8 @@
 # 492 — Потерянный ответ Linked machine: второй Pass в Acceptance и вопрос от Card
 
 Type: task
-Status: claimed 2026-12-26T14:27Z
+Status: done 2026-12-26T18:29Z
+PR: #3514
 Branch: worfy-polish/492
 Blocked by: None — can start immediately
 Source: scan окна Linked machine, 2026-12-26, `d6e58642a`, пункт 2 (красный test) и одна мелочь по коду
@@ -18,9 +19,12 @@ Source: scan окна Linked machine, 2026-12-26, `d6e58642a`, пункт 2 (к�
 
 - [ ] Test на каждый подтверждённый пункт, красный без исправления; для пунктов 1 и 2 — с двумя Machine, как в `scans/link2/`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-linked.test.ts test/contract/actions-owner-check.test.ts test/contract/card-api.test.ts test/unit/acceptance-view.test.tsx` exit 0 · mac - · 3848d9e02670ff04f19f89f8c98d84a8ff0a347a
+  - evidence: review pass · PR #3506 · - - · 702a7b82944f80dc6bf6b0b93ad413ff8efa87e4
 - [ ] Прежние test-ы Acceptance, Needs you и Card зелёные; `docs/features/acceptance.md` говорит то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 42 test files of Acceptance, Needs you, Cards and their callers exit 0, `node scripts/check-feature-docs.mjs` exit 0 · mac - · 3848d9e02670ff04f19f89f8c98d84a8ff0a347a
+  - evidence: review pass · PR #3506 · - - · 702a7b82944f80dc6bf6b0b93ad413ff8efa87e4
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3506 · - - · 702a7b82944f80dc6bf6b0b93ad413ff8efa87e4
 
 ## Где в коде
 

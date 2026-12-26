@@ -1,7 +1,8 @@
 # 494 — Русские страницы docs/features догоняют английские после batch-а 48
 
 Type: task
-Status: open
+Status: done 2026-12-26T18:29Z
+PR: #3514
 Blocked by: None — can start immediately
 Source: `node scripts/feature-docs-lag.mjs`, 2026-12-26 на ветке batch-а 48: отстали 13 страниц
 
@@ -12,7 +13,9 @@ Source: `node scripts/feature-docs-lag.mjs`, 2026-12-26 на ветке batch-а
 ## Готово, когда
 
 - [ ] `node scripts/feature-docs-lag.mjs` не называет ни одной страницы, `node scripts/check-feature-docs.mjs` exit 0.
+  - evidence: review pass · PR #3513 · - - · 702a7b82944f80dc6bf6b0b93ad413ff8efa87e4
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3513 · - - · 702a7b82944f80dc6bf6b0b93ad413ff8efa87e4
 
 ## Где в коде
 

@@ -1,7 +1,8 @@
 # 491 — Окно Linked machine: Autopilot берёт Run mode, Limits и меню Modes этого компьютера
 
 Type: task
-Status: claimed 2026-12-26T14:27Z
+Status: done 2026-12-26T18:29Z
+PR: #3514
 Branch: worfy-polish/491
 Blocked by: None — can start immediately
 Source: scan окна Linked machine, 2026-12-26, `d6e58642a`, пункты 1, 3 и 4; каждый показан красным test-ом
@@ -22,6 +23,7 @@ Source: scan окна Linked machine, 2026-12-26, `d6e58642a`, пункты 1, 3
 - [x] В окне этой Machine ничего не меняется: прежние test-ы зелёные; страницы `docs/features/` говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 73 test files of the touched modules and their callers, exit 0; `node scripts/check-feature-docs.mjs` exit 0 · mac - · bd10bdaf129c431999825c00408dab3c3f1b567a
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3505 · - - · 702a7b82944f80dc6bf6b0b93ad413ff8efa87e4
 
 ## Где в коде
 

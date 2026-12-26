@@ -1,7 +1,8 @@
 # 495 — Ответ человека и старт Autopilot-а с двух машин не теряются и не называют чужой Epic
 
 Type: task
-Status: claimed 2026-12-26T14:33Z
+Status: done 2026-12-26T18:29Z
+PR: #3514
 Branch: worfy-polish/495
 Blocked by: None — can start immediately
 Source: чтение main aff3e52b1, 2026-12-26: Evidence и вопросы на Linked machine, нажатия с двух машин. Каждый пункт показан красным test-ом
@@ -18,10 +19,13 @@ Source: чтение main aff3e52b1, 2026-12-26: Evidence и вопросы на
 - [ ] Test-ы на пункты 1–4 красные на коде до правки, зелёные после; для пункта 2 есть test со старой записью без нового поля.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-two-machines.test.ts test/contract/asks-hub.test.ts test/unit/asks.test.ts test/unit/result-file-failed.test.tsx --repeats 9` exit 0 · mac - · a02229eb42f378c52f489f220c0e2d5b76ef801d
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-two-machines.test.ts test/contract/asks-hub.test.ts test/unit/asks.test.ts test/unit/result-file-failed.test.tsx --repeats 9` exit 0 · mac - · 4e63533fdb2b4b09cde4d9dae028afec2e999304
+  - evidence: review pass · PR #3509 · - - · 702a7b82944f80dc6bf6b0b93ad413ff8efa87e4
 - [ ] Страницы `docs/features/` и `docs/guide/` говорят то же, что код; `node scripts/check-feature-docs.mjs` exit 0.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · a02229eb42f378c52f489f220c0e2d5b76ef801d
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 4e63533fdb2b4b09cde4d9dae028afec2e999304
+  - evidence: review pass · PR #3509 · - - · 702a7b82944f80dc6bf6b0b93ad413ff8efa87e4
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3509 · - - · 702a7b82944f80dc6bf6b0b93ad413ff8efa87e4
 
 ## Где в коде
 

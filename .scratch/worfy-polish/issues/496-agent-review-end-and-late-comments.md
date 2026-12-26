@@ -1,7 +1,8 @@
 # 496 — Agent review: конец хода, сбой хода и комментарий после конца видны человеку
 
 Type: task
-Status: claimed 2026-12-26T14:34Z
+Status: done 2026-12-26T18:29Z
+PR: #3514
 Branch: worfy-polish/496
 Blocked by: None — can start immediately
 Source: чтение main aff3e52b1, 2026-12-26: Agent review pull request-а от старта до Submit. Каждый пункт показан красным test-ом
@@ -17,12 +18,16 @@ Source: чтение main aff3e52b1, 2026-12-26: Agent review pull request-а о
 - [ ] Test-ы на пункты 1–3 красные на коде до правки, зелёные после; отдельный test на убранный через Remove комментарий.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on pr-review-agent, pr-review-submit, finish-review-dialog, review-mode, session-message-between-processes exit 0 · mac - · 073cc1720f423520c26899c33e275ad25120d4f8
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on pr-review-agent, agent-controls, schedule-review-drafts exit 0 · mac - · f5a4d9fb916dc06218eb282f666927c7bd3d9e56
+  - evidence: review pass · PR #3511 · - - · 702a7b82944f80dc6bf6b0b93ad413ff8efa87e4
 - [ ] Обычное review, review с фоновыми задачами, черновики Schedule и перезапуск worfy ведут себя как раньше (прежние test-ы зелёные).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` on 29 test files of the touched modules and their callers exit 0 · mac - · 073cc1720f423520c26899c33e275ad25120d4f8
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` on 29 test files of the touched modules and their callers, after the review, exit 0 · mac - · f5a4d9fb916dc06218eb282f666927c7bd3d9e56
+  - evidence: review pass · PR #3511 · - - · 702a7b82944f80dc6bf6b0b93ad413ff8efa87e4
 - [ ] Страницы `docs/features/` и `docs/guide/` говорят то же, что код; `node scripts/check-feature-docs.mjs` exit 0.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 073cc1720f423520c26899c33e275ad25120d4f8
+  - evidence: review pass · PR #3511 · - - · 702a7b82944f80dc6bf6b0b93ad413ff8efa87e4
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3511 · - - · 702a7b82944f80dc6bf6b0b93ad413ff8efa87e4
 
 ## Где в коде
 

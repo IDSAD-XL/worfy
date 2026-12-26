@@ -1,7 +1,8 @@
 # 493 — Остатки review batch-а 48: недостающие test-ы, текст файла в ошибке review-history, PR глав Epic-а
 
 Type: task
-Status: claimed 2026-12-26T14:26Z
+Status: done 2026-12-26T18:29Z
+PR: #3514
 Branch: worfy-polish/493
 Blocked by: None — can start immediately
 Source: review PR-ов 3501, 3502 и 3503, 2026-12-26
@@ -25,6 +26,7 @@ Source: review PR-ов 3501, 3502 и 3503, 2026-12-26
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <99 test files of the touched modules and their callers>` exit 0; `node scripts/check-feature-docs.mjs` exit 0 · mac - · c4751a7ec0aed37115c2f93fb8c1d105bf547e6d
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <99 test files of the touched modules and their callers>` exit 0; `node scripts/check-feature-docs.mjs` exit 0 (after the review) · mac - · 67ae2967fd1396e48226a88a5ba516ee35044971
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3510 · - - · 702a7b82944f80dc6bf6b0b93ad413ff8efa87e4
 
 ## Где в коде
 

@@ -1,7 +1,8 @@
 # 489 — PR search и черновик review: имя в другом регистре, старый CI после Refresh, обещанный повтор
 
 Type: task
-Status: claimed 2026-12-26T14:28Z
+Status: done 2026-12-26T18:29Z
+PR: #3514
 Branch: worfy-polish/489
 Blocked by: None — can start immediately
 Source: scan модулей GitHub, 2026-12-26, `d6e58642a`, пункты 1, 4 и 5; каждый показан красным test-ом
@@ -20,10 +21,13 @@ Source: scan модулей GitHub, 2026-12-26, `d6e58642a`, пункты 1, 4 �
 - [ ] Test на каждый пункт, красный без исправления; для пункта 1 есть test с черновиком, записанным прежней версией под набранным именем.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/pr-search.test.ts test/contract/pr-review-draft.test.ts test/contract/harness-pr-review-draft.test.ts test/unit/pr-search-query.test.ts test/unit/pr-search-view.test.tsx` exit 0 · mac - · 6d00b629c53bd67ba79af99480d7a7f572c1a738
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/pr-search.test.ts test/unit/pr-search-view.test.tsx` exit 0 after the rework; each new test was red before the fix or is red under its mutant · mac - · bcda53474448f3a661dafc975c758e2fe72cc16c
+  - evidence: review pass · PR #3508 · - - · 702a7b82944f80dc6bf6b0b93ad413ff8efa87e4
 - [ ] Test-ы поиска, черновика и inbox зелёные; страницы `docs/features/` говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` on the 55 test files of the touched modules and their callers, 2475 tests, exit 0; `node scripts/check-feature-docs.mjs` exit 0 · mac - · 6d00b629c53bd67ba79af99480d7a7f572c1a738
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` on the 56 test files of the touched modules and their callers, 2496 tests, exit 0; `node scripts/check-feature-docs.mjs` exit 0 · mac - · bcda53474448f3a661dafc975c758e2fe72cc16c
+  - evidence: review pass · PR #3508 · - - · 702a7b82944f80dc6bf6b0b93ad413ff8efa87e4
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3508 · - - · 702a7b82944f80dc6bf6b0b93ad413ff8efa87e4
 
 ## Где в коде
 
