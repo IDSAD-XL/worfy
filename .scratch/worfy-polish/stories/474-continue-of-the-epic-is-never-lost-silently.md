@@ -34,7 +34,7 @@ Code: `src/main/agent/session.ts:623-633` · key lines: 625, 633
 
 ## 3. Одно место решает, можно ли сейчас
 
-Code: `src/main/agent/continuity.ts:1057-1068` · key lines: 1058, 1064, 1066, 1068
+Code: `src/main/agent/continuity.ts:1065-1076` · key lines: 1066, 1072, 1074, 1076
 
 ```ts
     const waveStops = (): string | null => {
@@ -59,7 +59,7 @@ Code: `src/main/agent/continuity.ts:1057-1068` · key lines: 1058, 1064, 1066, 1
 
 ## 4. Ушло — только после отправки агенту
 
-Code: `src/main/agent/continuity.ts:1074-1088` · key lines: 1075, 1079, 1082, 1088
+Code: `src/main/agent/continuity.ts:1082-1096` · key lines: 1083, 1087, 1090, 1096
 
 ```ts
         const session = await this.deps.orchestrator(projectId)
@@ -112,7 +112,7 @@ Code: `src/main/agent/app-orchestrators.ts:615-626` · key lines: 620, 621, 622,
 
 ## 6. Что об этом помнит файл состояния
 
-Code: `src/main/agent/continuity.ts:649-666` · key lines: 654, 657, 665
+Code: `src/main/agent/continuity.ts:657-674` · key lines: 662, 665, 673
 
 ```ts
   queueChanged(projectId: string): boolean {
@@ -172,7 +172,7 @@ Code: `src/main/agent/app-orchestrators.ts:584-599` · key lines: 584, 591, 599
 
 ## 8. После перезапуска чат не держит старых обещаний
 
-Code: `src/main/agent/continuity.ts:973-994` · key lines: 980, 982, 991, 993
+Code: `src/main/agent/continuity.ts:981-1002` · key lines: 988, 990, 999, 1001
 
 ```ts
   private async staysWithPerson(wave: WaveContinuation, each: HeldWave, mayOpen: boolean): Promise<ContinuityOutcome> {
@@ -238,7 +238,7 @@ Code: `src/main/update/wave-boundary.ts:266-266` · key lines: 266
 
 ### 2. Зачем спрашивать «можно ли» три раза?
 Ответ: между вопросами есть ожидание. `wave-brief` длится до минуты, открытие Orchestrator-а — секунды, и за это время человек может написать, прервать ход или нажать паузу.
-Строки: `src/main/agent/continuity.ts:1057-1068`
+Строки: `src/main/agent/continuity.ts:1065-1076`
 
 ### 3. Человек прервал ход, потом Update отпустил Wave. Пойдёт ли Epic?
 Ответ: да. Этот Interrupt старше Wave и попадает в `stood`. Держит только Interrupt, нажатый, пока Wave ждала; он держит и Wave следующего Update-а.
