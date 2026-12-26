@@ -564,54 +564,36 @@ export async function continueAfterRestart(): Promise<void> {
   const projectOf = (sessionId: string): string | undefined => projects.list().find(({ id }) => sharedOrchestrators().liveSession(id)?.id === sessionId)?.id
   /** The Projects whose Orchestrator got a message or began a turn since this start, whichever its Session was then. */
   const worked = new Set<string>()
-  /** Of these, the Projects where that work takes the place of the Wave a restart cut off: not what `finishing` tells of. */
-  const ledElsewhere = new Set<string>()
-  /**
-   * The Projects whose Orchestrator finishes the Wave before the one that waits (wavesGoOn), or goes on with what the
-   * restart cut off (carriesOn): the turns no message began are not the work that takes the place of the Wave.
-   */
-  const finishing = new Set<string>()
+  /** Of these, the Projects where a message takes the place of the Wave a restart cut off (not carriesOn); true: a person's. */
+  const ledElsewhere = new Map<string, boolean>()
   /**
    * Whether a message goes on with the work the Orchestrator has, so it takes no Wave's place. The word of an Update does
    * for the Wave of that Update alone: after a newer one's the Orchestrator starts no Wave before the next restart.
    */
   const carriesOn = (projectId: string, { own, update }: PromptMarks): boolean =>
     own === true && (update === undefined || heldWaves(updateStateFile()).some((held) => held.projectId === projectId && held.version === update))
-  /** The messages that stood held in the queue of a Project's Orchestrator when its Wave was let go: older than the Wave, they are no answer to it. */
+  /** The messages that stood held in the queue of a Project's Orchestrator when its Wave was let go, and the Interrupt before it: older than the Wave, they are no answer to it. */
   const stood = new Map<string, ReadonlySet<string>>()
-  const settleHeldWave = (projectId: string): void => {
-    try {
-      settleWave(updateStateFile(), projectId)
-    } catch (error) {
-      console.warn(`[continuity] the Wave held for the pause of ${projectId} could not be given up`, error)
-    }
-  }
+  /** The messages and Interrupts of a person that held a Wave: they hold the Wave of a later Update too, never `stood`. */
+  const heldWave = new Set<string>()
   const observe = (): (() => void) => sharedRegistry().observe((sessionId, event) => {
-    if (event.type === 'queue') {
-      const projectId = projectOf(sessionId)
-      // One about to go is out of the queue already: its `prompt` comes before the lift.
-      if (projectId !== undefined && continuity.queueChanged(projectId)) queueMicrotask(() => lift(projectId))
-      return
-    }
-    const working = event.type === 'prompt' || (event.type === 'state' && event.state === 'busy')
-    const idle = event.type === 'state' && event.state === 'idle'
-    if (!working && !idle) return
+    // A turn that failed with its process ends what waited for it, as any end does.
+    const over = event.type === 'state' && (event.state === 'idle' || event.state === 'error')
+    if (event.type !== 'queue' && event.type !== 'prompt' && !over && !(event.type === 'state' && event.state === 'busy')) return
     const projectId = projectOf(sessionId)
     if (projectId === undefined) return
-    if (working) {
-      if (event.type !== 'prompt' && finishing.has(projectId)) return
-      worked.add(projectId)
-      if (event.type === 'prompt' && carriesOn(projectId, event)) {
-        finishing.add(projectId)
-        return
-      }
-      if (ledElsewhere.has(projectId)) return
-      ledElsewhere.add(projectId)
-      // The Wave of a restart is not its to get any more, at a later start either.
-      settleHeldWave(projectId)
+    if (event.type === 'queue' || over) {
+      // One about to go is out of the queue already: its `prompt` comes before the lift. Back with a person, after a Run: a
+      // queue that waited for that goes back too.
+      if (continuity.queueChanged(projectId) || over) queueMicrotask(() => lift(projectId))
+      return
     }
-    // Back with a person, after a Run: a queue that waited for that goes back too.
-    else queueMicrotask(() => lift(projectId))
+    worked.add(projectId)
+    // A turn no message began (the report of a background task) takes no Wave's place.
+    if (event.type !== 'prompt' || carriesOn(projectId, event)) return
+    const byPerson = event.update === undefined && sharedOrchestrators().liveSession(projectId)?.unattended !== true
+    ledElsewhere.set(projectId, byPerson)
+    continuity.tookPlace(projectId, byPerson)
   })
   const runClaim = (projectId: string): RunClaim =>
     sharedOrchestrators().liveSession(projectId)?.unattended === true ? 'owns' : (autopilotModule?.existingAutopilot()?.claim(projectId) ?? 'unknown')
@@ -629,9 +611,12 @@ export async function continueAfterRestart(): Promise<void> {
     },
     behind: (projectId) => {
       const session = sharedOrchestrators().liveSession(projectId)
-      const queue = session?.queuedMarks() ?? []
-      if (queue.some((each) => !(each.held && stood.get(projectId)?.has(each.id) === true) && !carriesOn(projectId, each))) return 'message'
-      return queue.some((each) => each.held) && (session?.state === 'busy' || session?.state === 'needs_permission') ? 'turn' : null
+      if (session === null) return null
+      const old = (id: string): boolean => stood.get(projectId)?.has(id) === true
+      const messages = session.queuedMarks().filter((each) => !(each.held && old(each.id)) && !carriesOn(projectId, each)).map((each) => each.id)
+      const interrupt = session.interruptId !== null && !old(session.interruptId) ? [session.interruptId] : []
+      if (continuity.waveWaits(projectId)) for (const id of [...interrupt, ...messages]) heldWave.add(id)
+      return interrupt.length > 0 ? 'interrupt' : messages.length > 0 ? 'message' : session.sendsNow ? null : 'turn'
     },
     // Not from within the event of the queue.
     tell: (projectId, line) => queueMicrotask(() => sharedOrchestrators().liveSession(projectId)?.notice(line)),
@@ -688,10 +673,11 @@ export async function continueAfterRestart(): Promise<void> {
       held: () => heldWaves(updateStateFile()),
       hold: (held) => {
         holdWave(updateStateFile(), held)
-        if (ledElsewhere.has(held.projectId)) settleHeldWave(held.projectId)
+        const byPerson = ledElsewhere.get(held.projectId)
+        if (byPerson !== undefined) continuity.tookPlace(held.projectId, byPerson)
       },
       release: (projectId) => releaseWave(updateStateFile(), projectId),
-      settle: settleHeldWave,
+      settle: (projectId) => settleWave(updateStateFile(), projectId),
       over: () => boundaryMessageOver(updateDir(), updateStateFile()),
       brief: async (projectId, epic) => {
         const harness = locateHarness(harnessHomes(claudeHome()))
@@ -732,8 +718,7 @@ export async function continueAfterRestart(): Promise<void> {
   /** Nothing is held any more: they are followed no longer. */
   const settle = (): void => {
     working -= 1
-    if (working > 0 || continuity.heldProjects().length > 0 || pausedLimitsWaits.length > 0) return
-    finishing.clear()
+    if (working > 0 || continuity.follows || pausedLimitsWaits.length > 0) return
     for (const unfollow of followed.splice(0)) unfollow()
   }
   const hasWorked = (projectId: string): boolean => worked.has(projectId)
@@ -748,13 +733,14 @@ export async function continueAfterRestart(): Promise<void> {
   goOnWithWave = (projectId) => {
     working += 1
     if (followed.length === 0) followed = follow()
-    stood.set(projectId, new Set((sharedOrchestrators().liveSession(projectId)?.queuedMarks() ?? []).filter((each) => each.held).map((each) => each.id)))
+    const session = sharedOrchestrators().liveSession(projectId)
+    const before = session === null ? [] : [...session.queuedMarks().filter((each) => each.held).map((each) => each.id), ...(session.interruptId === null ? [] : [session.interruptId])]
+    stood.set(projectId, new Set(before.filter((id) => !heldWave.has(id))))
     void ran
       .catch(() => undefined)
       .then(async () => {
         // What it did before its Wave was let go is no reason to keep it from going on.
         ledElsewhere.delete(projectId)
-        finishing.add(projectId)
         report(await continuity.goOn(projectId))
         // One held here before takes this one up; what held it may be older than this one.
         lift(projectId)

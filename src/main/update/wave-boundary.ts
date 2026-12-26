@@ -255,7 +255,7 @@ export class WaveBoundary {
   /**
    * No restart comes for the build told: the Orchestrators go on with their Epics, when the message is younger than
    * the limit of the wait, and `until` keeps the end of it for a later start. The record goes in the same write that keeps
-   * their Waves, so each is told once, over a crash too.
+   * their Waves, so each is told once, over a crash too. A person who held the Wave before holds this one (`outrun`).
    * `installed`: that build runs already.
    */
   private letGo({ version, projects: told, at: since }: NonNullable<UpdateState['waveBoundary']>, installed = false): void {
@@ -263,11 +263,12 @@ export class WaveBoundary {
     const until = Date.parse(since) + WAVE_BOUNDARY_LIMIT_MS
     const projects = at < until ? told : []
     const ids = projects.map((project) => project.projectId)
+    const byPerson = (state: UpdateState, projectId: string): Pick<HeldWave, 'settled' | 'outrun'> => (state.waveHeld.some((each) => each.projectId === projectId && each.outrun === true) ? { settled: true, outrun: true } : {})
     changeUpdateState(
       (state) => ({
         ...state,
         waveBoundary: null,
-        waveHeld: [...state.waveHeld.filter((each) => !ids.includes(each.projectId)), ...projects.map((project) => ({ ...project, version, at, until, ...(installed ? {} : { failed: true as const }) }))],
+        waveHeld: [...state.waveHeld.filter((each) => !ids.includes(each.projectId)), ...projects.map((project) => ({ ...project, version, at, until, ...(installed ? {} : { failed: true as const }), ...byPerson(state, project.projectId) }))],
       }),
       this.options.stateFile(),
     )
@@ -441,8 +442,8 @@ export function holdWave(stateFile: string, wave: HeldWave): void {
 
 /** The Project's continuation that waits will not go: it stays marked, so that its restart does not bring it back (worfy-polish ticket 183). */
 export function settleWave(stateFile: string, projectId: string): void {
-  if (!heldWaves(stateFile).some((each) => each.projectId === projectId && each.settled !== true)) return
-  changeUpdateState((state) => ({ ...state, waveHeld: state.waveHeld.map((each) => (each.projectId === projectId ? { ...each, settled: true as const } : each)) }), stateFile)
+  if (!heldWaves(stateFile).some((each) => each.projectId === projectId && (each.settled !== true || each.outrun === true))) return
+  changeUpdateState((state) => ({ ...state, waveHeld: state.waveHeld.map((each) => (each.projectId === projectId ? { ...each, settled: true as const, outrun: undefined } : each)) }), stateFile)
 }
 
 /** The Project's continuation went. */

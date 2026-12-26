@@ -399,10 +399,11 @@ export interface ContinuityDeps {
   untouched?(projectId: string, nodeId: string | null, sessionId: string | null): boolean
   /**
    * What the Wave of the Project's Orchestrator waits for (worfy-polish ticket 462): a `message` in its queue that takes
-   * the Wave's place once it goes — a person's, a Run's, the word of a newer Update —, or the end of its `turn`, as the
-   * queue is held and the continue would stay in it. Without it, nothing.
+   * the Wave's place once it goes — a person's, a Run's, the word of a newer Update —, the person who pressed `interrupt`
+   * in the turn it waited for, or the end of a `turn` or the start of a process: the continue goes only when the agent
+   * gets it at once, never into the queue (Session.sendsNow, worfy-polish ticket 474). Without it, nothing.
    */
-  behind?(projectId: string): 'message' | 'turn' | null
+  behind?(projectId: string): 'message' | 'interrupt' | 'turn' | null
   /** A line of worfy's own in the chat of the Project's Orchestrator, when it is open. */
   tell?(projectId: string, line: string): void
   /** A record waits for the lift of its Project's pause (LiveSessions.hold), or its Session has what it waited for (LiveSessions.release). */
@@ -444,6 +445,8 @@ interface Held {
   queue: WaitingQueue | null
   /** Its continuation failed: the chip of the Session Node says why from now on. */
   failed?(reason: string): void
+  /** Of a Wave: nothing is sent, the chat is only told that it does not go by itself (staysWithPerson). */
+  tellsOnly?: true
 }
 
 /** An Orchestrator's queue of before the restart: given back held, with a notice; nothing is sent with it. */
@@ -470,13 +473,16 @@ const QUEUE_BACK_REASON = 'its queue of before the restart is back, held'
 
 /** Why a Wave does not go on yet: a message that waits in the queue takes its place, unless it is taken out before it goes. */
 const OUTRUN_REASON = 'a message that takes its place waits in the queue of the Orchestrator'
-const TURN_REASON = 'the queue of the Orchestrator is held, so the continue waits for the end of the turn that runs'
+const INTERRUPT_REASON = 'a person interrupted the turn it waited for, and has not gone on yet'
+const TURN_REASON = 'the continue waits for the end of the turn that runs'
+/** Why a Wave of before the restart does not go by itself any more: the person it waited for decides. */
+const STAYS_REASON = 'it waited for a person when worfy went down'
 
 /** Why a Wave an Update let go does not go on: the state does not keep it any more, and what it keeps for the Project is a newer one's. */
 const WAVE_GONE_REASON = 'it waits no more: a newer Update took it into its wait, or it was decided on'
 
 /** The reasons of what is still held, or of what a newer one holds: nothing is given up for them. */
-const HELD_REASONS: ReadonlySet<string | null> = new Set([PAUSED_REASON, RUN_UNKNOWN_REASON, RUN_CUT_OFF_REASON, OUTRUN_REASON, TURN_REASON, WAVE_GONE_REASON])
+const HELD_REASONS: ReadonlySet<string | null> = new Set([PAUSED_REASON, RUN_UNKNOWN_REASON, RUN_CUT_OFF_REASON, OUTRUN_REASON, INTERRUPT_REASON, TURN_REASON, WAVE_GONE_REASON])
 /** Why nothing of the Orchestrator goes on yet, by the claim of a Run; null for the claims that decide. */
 const claimHolds = (claim: RunClaim): string | null => (claim === 'unknown' ? RUN_UNKNOWN_REASON : claim === 'cut-off' ? RUN_CUT_OFF_REASON : null)
 
@@ -560,7 +566,18 @@ export interface HeldWave {
   failed?: true | undefined
   /** No restart came (WaveBoundary.letGo): from then on (ms) nothing goes, unless a pause has held it since. */
   until?: number | undefined
+  /** Beside `settled`: a person holds it, by a message in the queue or an Interrupt, and it goes if they take that back in this run of worfy. */
+  outrun?: true | undefined
 }
+
+const goOnByHand = (epic: string): string => `write "continue ${epic}" to go on with the Epic`
+/** What the chat says of a Wave a person holds, once per Wave and cause. */
+const HOLDS_LINE = {
+  message: (epic: string): string => `worfy: "continue ${epic}" waits for the message in the queue: sending it takes the place of the continue, removing it lets the Epic go on`,
+  interrupt: (epic: string): string => `worfy: "continue ${epic}" waits, as you interrupted the turn before it: your next message, or "Send queued", takes its place; ${goOnByHand(epic)}`,
+}
+const TOOK_PLACE_LINE = (epic: string): string => `worfy: "continue ${epic}" was not sent: your message took its place; ${goOnByHand(epic)}`
+const STAYS_LINE = (epic: string): string => `worfy: "continue ${epic}" does not go by itself after the restart: it waited for your message in the queue, or after your Interrupt; ${goOnByHand(epic)}`
 
 /** Why the continuation of a Wave does not go: the Orchestrator is not told to go on past what keeps its cut-off turn. */
 const RECORD_DECIDED_REASON = 'it was cut off in a turn, and its record of live Sessions decided already'
@@ -579,6 +596,8 @@ export interface ContinuityOutcome {
 
 const waveOutcome = (projectId: string, outcome: ContinuityOutcome['outcome'], reason: string | null): ContinuityOutcome => ({ projectId, nodeId: '', kind: 'orchestrator', from: 'wave', outcome, reason })
 
+const toldKey = ({ projectId, at }: HeldWave, cause: string): string => `${projectId} ${at} ${cause}`
+
 const inTurn = (record: LiveSession): boolean => record.state === 'busy' || record.state === 'needs_permission'
 
 /** The calls without a result, each in backticks, the Subagents' with their id: «`git push`, `gh pr merge 12` (Subagent a1)». */
@@ -593,10 +612,10 @@ const hasCalls = (found: UnknownSideEffects): boolean => found.session.length > 
 /** The continuation of every Project's Sessions after a restart; run() once, at the start, and resume() when a Project's pause is lifted. */
 export class Continuity {
   private held: Held[] = []
-  /** The Projects whose Wave the state has as settled only while a message that takes its place waits (queueChanged). */
+  /** The Projects whose Wave the state has as settled only while a person holds it in this run of worfy (queueChanged). */
   private readonly outrun = new Set<string>()
-  /** The Wave (HeldWave.at) of each Project whose Orchestrator was told that a message holds it: once per Wave. */
-  private readonly outrunTold = new Map<string, number>()
+  /** What the chats were told of (HOLDS_LINE): each cause once per Wave. */
+  private readonly told = new Set<string>()
 
   constructor(private readonly deps: ContinuityDeps) {}
 
@@ -605,32 +624,72 @@ export class Continuity {
     return [...new Set(this.held.map((each) => each.projectId))]
   }
 
+  /** Whether a Wave of the Project waits here. */
+  waveWaits(projectId: string): boolean {
+    return this.held.some((each) => each.projectId === projectId && each.nodeId === '')
+  }
+
+  /** Whether what the Orchestrators do still matters here: something is held, or the state has a Wave a person holds. */
+  get follows(): boolean {
+    return this.held.length > 0 || this.outrun.size > 0
+  }
+
   /**
-   * The queue of the Project's Orchestrator changed. While a message that takes the place of a Wave held here waits in it,
-   * the state has that Wave as settled: after a restart that message is in the queue given back, and nothing tells it from
-   * the others. Once it is out the state keeps the Wave again, until the message begins its turn; true then: when it was
-   * taken out instead, the Wave may go.
+   * The queue of the Project's Orchestrator changed, or its turn ended. While a person holds a Wave held here, by a message
+   * that takes its place or an Interrupt, the state has that Wave as settled: after a restart that message is in the queue
+   * given back, and nothing tells it from the others. Once it is out the state keeps the Wave again, until the message
+   * begins its turn; true then: when it was taken out instead, the Wave may go.
    */
   queueChanged(projectId: string): boolean {
     const { wave } = this.deps
-    const ours = (each: { projectId: string }): boolean => each.projectId === projectId
     try {
-      const kept = wave?.held?.().find(ours)
-      if (this.deps.behind?.(projectId) === 'message') {
-        if (kept === undefined || kept.settled === true || !this.held.some((each) => ours(each) && each.nodeId === '')) return false
-        wave?.settle?.(projectId)
+      const kept = this.keptWave(projectId)
+      const behind = this.deps.behind?.(projectId) ?? null
+      if (behind === 'message' || behind === 'interrupt') {
+        if (kept === undefined || (kept.settled === true && !this.outrun.has(projectId)) || !this.waveWaits(projectId)) return false
+        if (kept.settled !== true) wave?.hold?.({ ...kept, settled: true, outrun: true })
         this.outrun.add(projectId)
-        if (this.outrunTold.get(projectId) !== kept.at) this.deps.tell?.(projectId, `worfy: "continue ${kept.epic}" waits for the message in the queue: sending it takes the place of the continue, removing it lets the Epic go on`)
-        this.outrunTold.set(projectId, kept.at)
+        if (!this.wasTold(kept, behind)) this.deps.tell?.(projectId, HOLDS_LINE[behind](kept.epic))
+        this.told.add(toldKey(kept, behind))
         return false
       }
-      if (!this.outrun.delete(projectId) || kept?.settled !== true) return false
-      wave?.hold?.({ ...kept, settled: undefined })
+      if (!this.outrun.delete(projectId) || kept?.outrun !== true) return false
+      wave?.hold?.({ ...kept, settled: undefined, outrun: undefined })
       return true
     } catch (error) {
       this.log(`worfy: the Wave of ${projectId} could not be kept by what waits in the queue of its Orchestrator: ${messageOf(error)}`)
       return false
     }
+  }
+
+  /**
+   * A message that takes the place of the Project's Wave went to its Orchestrator: the Wave will not go, at a later start
+   * either, and the chat says so when it was a person's (`byPerson`) and it was not told yet what that message does. The
+   * word of a newer Update leaves a Wave a person holds as it is: their message still waits, for that Update's Wave too.
+   */
+  tookPlace(projectId: string, byPerson: boolean): void {
+    try {
+      const kept = this.keptWave(projectId)
+      if (kept === undefined || (kept.settled === true && kept.outrun !== true) || (!byPerson && kept.outrun === true)) return
+      this.outrun.delete(projectId)
+      this.deps.wave?.settle?.(projectId)
+      if (byPerson && !this.wasTold(kept, 'message') && !this.wasTold(kept, 'interrupt')) this.deps.tell?.(projectId, TOOK_PLACE_LINE(kept.epic))
+    } catch (error) {
+      this.log(`worfy: the Wave of ${projectId} could not be given up for the message that took its place: ${messageOf(error)}`)
+    }
+  }
+
+  private keptWave(projectId: string): HeldWave | undefined {
+    return this.deps.wave?.held?.().find((each) => each.projectId === projectId)
+  }
+
+  private wasTold(wave: HeldWave, cause: keyof typeof HOLDS_LINE): boolean {
+    return this.told.has(toldKey(wave, cause))
+  }
+
+  /** The Wave does not go; one a person holds stays marked as theirs (tookPlace). */
+  private giveUpWave(projectId: string): void {
+    if (!this.outrun.has(projectId)) this.deps.wave?.settle?.(projectId)
   }
 
   /**
@@ -662,7 +721,7 @@ export class Continuity {
     for (const { each, ...judgement } of judged) {
       const { nodeId, kind } = each
       const { again, why } = nodeId === '' && turnRefused ? { again: null, why: RECORD_DECIDED_REASON } : judgement
-      if (nodeId === '' && again !== null) {
+      if (nodeId === '' && again !== null && each.tellsOnly !== true) {
         const reason = this.behind(projectId)
         if (reason !== null) this.held.push(each)
         // Asked in both cases: the Orchestrator may run another Session by now, without that queue.
@@ -753,8 +812,7 @@ export class Continuity {
 
   private released(held: Held, continued: boolean): void {
     if (held.nodeId !== '') this.deps.release?.(held.projectId, held.nodeId)
-    else if (continued) this.deps.wave?.release?.(held.projectId)
-    else this.deps.wave?.settle?.(held.projectId)
+    else if (!continued) this.giveUpWave(held.projectId)
   }
 
   private claim(projectId: string): RunClaim {
@@ -764,7 +822,7 @@ export class Continuity {
   /** Why the Wave of an open Orchestrator does not go yet; null when it may. */
   private behind(projectId: string): string | null {
     const behind = this.deps.behind?.(projectId) ?? null
-    return behind === 'message' ? OUTRUN_REASON : behind === 'turn' ? TURN_REASON : null
+    return behind === 'message' ? OUTRUN_REASON : behind === 'interrupt' ? INTERRUPT_REASON : behind === 'turn' ? TURN_REASON : null
   }
 
   private paused(projectId: string): boolean {
@@ -866,7 +924,7 @@ export class Continuity {
     } catch (error) {
       this.log(`worfy: the Waves held for a pause could not be read (${messageOf(error)})`)
     }
-    const heldBefore = kept.filter((each) => listed.has(each.projectId) && each.settled !== true)
+    const heldBefore = kept.filter((each) => listed.has(each.projectId) && (each.settled !== true || each.outrun === true))
     const told = (restart?.projects ?? [])
       .map(({ projectId, epic }): HeldWave => ({ projectId, epic, version: restart?.version ?? '', at: restart?.at ?? 0, ...(restart?.failed === true ? { failed: true } : {}) }))
       // The last restart may be older than the Wave held: that one was told of an Update after it (WaveBoundary.letGo).
@@ -876,7 +934,9 @@ export class Continuity {
     const outcomes: ContinuityOutcome[] = []
     for (const each of waves) {
       const { projectId } = each
-      if (settled(each)) outcomes.push(waveOutcome(projectId, 'skipped', 'it was decided already, during the pause or at its lift'))
+      // Also when the restart brings a newer Wave: the message that held the one before is in the queue given back.
+      if (kept.some((one) => one.projectId === projectId && one.outrun === true)) outcomes.push(await this.staysWithPerson(wave, each, !leftToRecord.has(projectId)))
+      else if (settled(each)) outcomes.push(waveOutcome(projectId, 'skipped', 'it was decided already, during the pause or at its lift'))
       else if (leftToRecord.has(projectId)) {
         wave.settle?.(projectId)
         outcomes.push(waveOutcome(projectId, 'skipped', RECORD_DECIDED_REASON))
@@ -887,13 +947,34 @@ export class Continuity {
     return outcomes
   }
 
+  /**
+   * A person held the Wave when worfy went down, by a message in the queue or an Interrupt: nothing is sent, and the chat
+   * says that it does not go by itself, as it was told before the restart that taking the message out would do
+   * (worfy-polish ticket 474). In a paused Project at the lift: nothing is opened before. `mayOpen`: false where the record
+   * of the Orchestrator has decided whether it opens, or a Run does.
+   */
+  private async staysWithPerson(wave: WaveContinuation, each: HeldWave, mayOpen: boolean): Promise<ContinuityOutcome> {
+    const { projectId, epic } = each
+    if (mayOpen && this.paused(projectId)) {
+      this.held.push({ projectId, nodeId: '', kind: 'orchestrator', sessionId: null, queue: null, tellsOnly: true, again: () => this.staysWithPerson(wave, each, true) })
+      return waveOutcome(projectId, 'interrupted', PAUSED_REASON)
+    }
+    wave.hold?.({ ...each, settled: true, outrun: undefined })
+    try {
+      if (mayOpen) await this.deps.orchestrator(projectId)
+      this.deps.tell?.(projectId, STAYS_LINE(epic))
+    } catch (error) {
+      this.log(`worfy: the Orchestrator of ${projectId} was not told that ${epic} does not go on by itself: ${messageOf(error)}`)
+    }
+    return waveOutcome(projectId, 'skipped', STAYS_REASON)
+  }
+
   /** One Wave sent, held or given up, and the state told of it; a failure is logged, and the next start tries again. */
   private async decideWave(wave: WaveContinuation, each: HeldWave, startedAt: number, heldBefore: boolean): Promise<ContinuityOutcome> {
     const { projectId } = each
     try {
       const outcome = await this.oneWave(wave, each, startedAt, heldBefore)
-      if (outcome.outcome === 'continued') wave.release?.(projectId)
-      else if (!HELD_REASONS.has(outcome.reason)) wave.settle?.(projectId)
+      if (outcome.outcome !== 'continued' && !HELD_REASONS.has(outcome.reason)) this.giveUpWave(projectId)
       return outcome
     } catch (error) {
       this.log(`worfy: the Orchestrator of ${projectId} was not continued after the restart at a Wave boundary: ${messageOf(error)}`)
@@ -904,41 +985,89 @@ export class Continuity {
   /**
    * The restart the Project's Orchestrator finished its Wave for does not come, and worfy runs on (worfy-polish ticket
    * 447): the Wave the state keeps for it goes on now, by the rules of one a start before this one held. Nothing when it
-   * keeps none, or one waits here already. After run().
+   * keeps none, or one waits here already. One a person held under the Update before is asked again: their message may
+   * have gone since. After run().
    */
   async goOn(projectId: string): Promise<ContinuityOutcome[]> {
     const { wave } = this.deps
-    const kept = wave?.held?.().find((each) => each.projectId === projectId && each.settled !== true)
-    if (wave === undefined || kept === undefined || this.held.some((each) => each.projectId === projectId && each.nodeId === '')) return []
-    return [await this.decideWave(wave, kept, this.deps.now(), true)]
+    const kept = this.keptWave(projectId)
+    if (wave === undefined || kept === undefined || (kept.settled === true && kept.outrun !== true) || this.waveWaits(projectId)) return []
+    if (kept.outrun === true) wave.hold?.({ ...kept, settled: undefined, outrun: undefined })
+    return [await this.decideWave(wave, { ...kept, settled: undefined, outrun: undefined }, this.deps.now(), true)]
   }
 
-  /** The Wave of one Project told to finish it (continueWave), held while the Project is paused or it waits for a message or a turn (behind). */
+  /**
+   * The Wave of one Project told to finish it (continueWave). The state has it from here until its message went to the
+   * agent, so that worfy going down in between loses none; whether it may go is asked before each wait and right before
+   * it is sent (waveStops), and what stops it for now holds it (worfy-polish ticket 474).
+   */
   private async oneWave(wave: WaveContinuation, restart: HeldWave, startedAt: number, heldBefore: boolean): Promise<ContinuityOutcome> {
     const { projectId, epic } = restart
     const at = this.deps.clock(startedAt, startedAt)
     const continued = wave.continued(projectId, startedAt)
-    if (continued.some((each) => each >= restart.at)) return waveOutcome(projectId, 'skipped', 'it was continued after this restart already')
-    let reason: string | null = null
-    if (startedAt - restart.at >= CONTINUE_WITHIN_MS && !heldBefore) reason = 'worfy restarted more than an hour before it started again'
-    else if (restart.until !== undefined && startedAt >= restart.until) reason = 'it was told of the Update longer ago than worfy waits for a Wave'
-    else if (continued.length >= CONTINUE_CAP) reason = `worfy continued it ${CONTINUE_CAP} times within the hour already`
-    // One the pause held, and a Run with a claim on its Orchestrator by now; one not known yet, or not decided on, is waited for.
-    const claim = heldBefore ? this.claim(projectId) : 'none'
-    if (reason === null && claim === 'owns') reason = 'an Autopilot run owns the Orchestrator'
-    const waits = claimHolds(claim)
-    const brief = reason === null && waits === null && !this.paused(projectId) ? await wave.brief(projectId, epic) : null
-    /** What the state keeps for the Project now: this Wave, or a newer one in its place. */
-    const kept = (): HeldWave | undefined => wave.held?.().find((each) => each.projectId === projectId && each.settled !== true)
-    // The next Update may have become ready since, and waits to restart: its restart tells the Orchestrator to go on.
-    const gone = (): boolean => restart.failed === true && heldBefore && wave.held !== undefined && kept()?.at !== restart.at
-    if (gone()) return waveOutcome(projectId, 'skipped', WAVE_GONE_REASON)
-    // Read right before it starts: the brief takes a moment, and the pause may have been pressed meanwhile.
-    const behind = this.behind(projectId)
-    if (reason === null && (waits !== null || this.paused(projectId) || behind !== null)) {
+    /** What the state keeps for the Project now: this Wave, or a newer one in its place. A state that does not read says nothing (`unread`). */
+    let unread = wave.held === undefined
+    const kept = (): HeldWave | undefined => {
+      try {
+        return wave.held?.().find((each) => each.projectId === projectId && each.settled !== true)
+      } catch {
+        unread = true
+        return undefined
+      }
+    }
+    // Counted, and in the state still: worfy went down before it was sent.
+    if (continued.some((each) => each >= restart.at) && kept()?.at !== restart.at) return waveOutcome(projectId, 'skipped', 'it was continued after this restart already')
+    let refused: string | null = null
+    if (startedAt - restart.at >= CONTINUE_WITHIN_MS && !heldBefore) refused = 'worfy restarted more than an hour before it started again'
+    else if (restart.until !== undefined && startedAt >= restart.until) refused = 'it was told of the Update longer ago than worfy waits for a Wave'
+    else if (continued.length >= CONTINUE_CAP) refused = `worfy continued it ${CONTINUE_CAP} times within the hour already`
+    const notContinued = (reason: string): ContinuityOutcome => {
+      this.log(`worfy: the Orchestrator of ${projectId} was not continued with ${epic} after the restart at a Wave boundary: ${reason}`)
+      return waveOutcome(projectId, 'interrupted', reason)
+    }
+    if (refused !== null) return notContinued(refused)
+    if (kept()?.at !== restart.at) wave.hold?.({ ...restart, until: restart.until ?? restart.at + CONTINUE_WITHIN_MS })
+
+    /** Why it does not go now; null when it may. */
+    const waveStops = (): string | null => {
+      if (this.deps.untouched?.(projectId, null, null) === false) return WORKED_REASON
+      // A newer one took its place, or the next Update became ready since and waits to restart: its restart tells the Orchestrator to go on.
+      if (kept()?.at !== restart.at && !unread) return WAVE_GONE_REASON
+      // One the pause held, and a Run with a claim on its Orchestrator by now; one not known yet, or not decided on, is waited for.
+      const claim = heldBefore ? this.claim(projectId) : 'none'
+      if (claim === 'owns') return 'an Autopilot run owns the Orchestrator'
+      return this.paused(projectId) ? PAUSED_REASON : (claimHolds(claim) ?? this.behind(projectId))
+    }
+    let stop = waveStops()
+    const brief = stop === null ? await wave.brief(projectId, epic) : null
+    stop ??= waveStops()
+    if (stop === null) {
+      // Counted before it starts, as for a record.
+      wave.note(projectId, startedAt)
+      let sent = false
+      try {
+        const session = await this.deps.orchestrator(projectId)
+        stop = waveStops()
+        if (stop === null) {
+          // The Epic's name goes to the agent unmasked (worfy-prompt-privacy 03): `continue <epic>` and `wave-brief <epic>`.
+          session.keepUnmasked?.([epic])
+          session.send(waveContinueText({ version: restart.version, failed: restart.failed === true, epic, brief }), [], { own: true })
+          // Gone, and only now: it went past the queue, straight to the agent (waveStops).
+          sent = true
+          wave.release?.(projectId)
+          session.notice(`worfy: ${restart.failed === true ? 'not updated' : 'updated'} to ${restart.version} at ${at} (Wave boundary), sent "continue ${epic}"`)
+          return waveOutcome(projectId, 'continued', null)
+        }
+      } finally {
+        // It did not go: it is not to count.
+        if (!sent) wave.forget?.(projectId, startedAt)
+      }
+    }
+    if (stop === WORKED_REASON || stop === WAVE_GONE_REASON) return waveOutcome(projectId, 'skipped', stop)
+    if (HELD_REASONS.has(stop)) {
       const again = (): Promise<ContinuityOutcome> => {
         // What the state keeps by then: a newer Update may have taken this one's place, or taken the Project into its wait.
-        const now = wave.held === undefined ? restart : kept()
+        const now = kept() ?? (unread ? restart : undefined)
         if (now === undefined) return Promise.resolve(waveOutcome(projectId, 'skipped', WAVE_GONE_REASON))
         const same = now.at === restart.at && now.version === restart.version
         return this.oneWave(wave, same ? restart : now, Math.max(startedAt, now.at), heldBefore || !same)
@@ -946,34 +1075,9 @@ export class Continuity {
       this.held.push({ projectId, nodeId: '', kind: 'orchestrator', sessionId: null, queue: null, again })
       // In time until now: from here on the pause is not its age.
       wave.hold?.({ ...restart, until: undefined })
-      reason = this.paused(projectId) ? PAUSED_REASON : (waits ?? behind)
       this.queueChanged(projectId)
     }
-    if (reason !== null) {
-      this.log(`worfy: the Orchestrator of ${projectId} was not continued with ${epic} after the restart at a Wave boundary: ${reason}`)
-      return waveOutcome(projectId, 'interrupted', reason)
-    }
-    // Counted before it starts, as for a record.
-    wave.note(projectId, startedAt)
-    const failed = restart.failed === true
-    let session: Awaited<ReturnType<ContinuityDeps['orchestrator']>>
-    try {
-      session = await this.deps.orchestrator(projectId)
-      // Asked again: opening takes a moment, and an Update that waits to restart by now has taken the Project into its wait.
-      if (gone()) {
-        wave.forget?.(projectId, startedAt)
-        return waveOutcome(projectId, 'skipped', WAVE_GONE_REASON)
-      }
-      // The Epic's name goes to the agent unmasked (worfy-prompt-privacy 03): `continue <epic>` and `wave-brief <epic>`.
-      session.keepUnmasked?.([epic])
-      session.send(waveContinueText({ version: restart.version, failed, epic, brief }), [], { own: true })
-    } catch (error) {
-      // It did not go: the next start is not to take it for continued.
-      wave.forget?.(projectId, startedAt)
-      throw error
-    }
-    session.notice(`worfy: ${failed ? 'not updated' : 'updated'} to ${restart.version} at ${at} (Wave boundary), sent "continue ${epic}"`)
-    return waveOutcome(projectId, 'continued', null)
+    return notContinued(stop)
   }
 
   /**

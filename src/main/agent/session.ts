@@ -299,6 +299,8 @@ export class Session {
   private stateValue: SessionState = 'starting'
   private run: Run | null = null
   private interrupted = false
+  /** See interruptId. */
+  private interruptValue: string | null = null
   private closing = false
   /** Set by halt(): nothing more goes into the process; queued messages stay held. */
   private halted = false
@@ -600,9 +602,7 @@ export class Session {
       this.queue.pause()
       return 'queued'
     }
-    // Behind what already waits for a process that starts: that goes first, once the process is up.
-    const behind = this.stateValue === 'starting' && this.queue.first !== undefined
-    if (inTurn(this.stateValue) || this.stopping > 0 || behind || this.heldBack || this.holding) {
+    if (this.occupied) {
       // Written behind one that goes past the held messages, it goes after that one.
       this.queue.add(text, attachments, masking, marks, this.queue.paused && this.queue.first !== undefined)
       return 'queued'
@@ -617,6 +617,28 @@ export class Session {
     }
     this.deliver(message, this.queue.heldIds())
     return 'sent'
+  }
+
+  /** Whether a message sent now waits: for the end of a turn, for a process, or behind what already waits for a process that starts. */
+  private get occupied(): boolean {
+    const behind = this.stateValue === 'starting' && this.queue.first !== undefined
+    return inTurn(this.stateValue) || this.stopping > 0 || behind || this.heldBack || this.holding
+  }
+
+  /**
+   * Whether a message of worfy's own sent now goes at once, past the held ones, rather than into the queue, where an
+   * Interrupt, a crash or a queue given back held could keep it (worfy-polish ticket 474).
+   */
+  get sendsNow(): boolean {
+    return !this.closing && !this.halted && !this.occupied && this.queue.first === undefined
+  }
+
+  /**
+   * An id of the last Interrupt of a person, until a message goes that is not worfy's own; null: none. The Epic that waits
+   * for the interrupted turn waits on for the person (app-orchestrators.ts, worfy-polish ticket 474).
+   */
+  get interruptId(): string | null {
+    return this.interruptValue
   }
 
   /**
@@ -736,6 +758,7 @@ export class Session {
    */
   async interrupt(): Promise<boolean> {
     if (!this.interruptible) return false
+    this.interruptValue = randomUUID()
     const handle = this.run?.handle
     if (!handle) {
       this.interruptStart()
@@ -1301,8 +1324,10 @@ export class Session {
     const { text, attachments } = message
     this.sentAfter = after
     if (this.stateValue === 'error' || this.run === null || this.renewed(this.run, message)) void this.begin()
+    const marks = promptMarks(message)
+    if (marks.own !== true) this.interruptValue = null
     // The row shows the text as typed and the attachments by name (worfy-ui ticket 28); placeholders stay.
-    this.emit({ type: 'prompt', text: text.trim() === '' ? '' : text, attachments: shownAttachments(attachments), ...promptMarks(message) })
+    this.emit({ type: 'prompt', text: text.trim() === '' ? '' : text, attachments: shownAttachments(attachments), ...marks })
     const run = this.run
     if (run?.handle) this.give(run, run.handle, message)
     else run?.waiting.push(message)

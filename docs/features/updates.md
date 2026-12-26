@@ -143,14 +143,28 @@ After the continue the Orchestrator goes on by "How to resume a wave" of the ski
 continuity hold: a restart asked more than an hour before the start continues nothing, and at most two such
 continuations come within the hour (see [Sessions](sessions.md)). In a [paused
 Project](projects.md#the-pause-of-a-project) the continue waits for the lift, however long the pause lasts; once the user
-works in that Orchestrator meanwhile, or lets its held queue go with "Send queued", it is not sent at all. A message of the
-user that still waits in the queue holds the continue back, after the lift too: once it goes, the continue is not sent; once
-the user takes it out of the queue, the continue goes. The chat says so once. An old message that stood in the held queue before
-the continue came to wait does not hold it: the continue goes past it, after the turn that runs. When worfy goes down while that message waits, the next start gives the message back and
-sends no continue. What worfy sends there by itself is no such work: the message about the turn cut off, the queue behind it, the
+works in that Orchestrator meanwhile, or lets its held queue go with "Send queued", it is not sent at all. The continue never
+stands in the queue: it goes when the agent gets it at once, so after the turn that runs, and once an agent that starts again is
+up. The line "sent "continue <epic>"" appears only then. When the agent dies in that turn, the continue goes to its next process.
+
+The user comes before the Epic, and the chat says so once for each continue:
+
+- A new message of the user that still waits in the queue holds the continue back, after the lift too. Once it goes, the
+  continue is not sent; once the user takes it out of the queue, the continue goes.
+- Interrupt in the turn the continue waits for holds it back in the same way, until the next message of the user, or
+  "Send queued", takes its place.
+- A message sent at once, also while worfy still gets the `wave-brief`, takes the place of the continue. The chat then says that
+  it was not sent, and that "continue <epic>" written by hand goes on with the Epic.
+
+What held the continue holds that of a later Update too. A message that stood in the held queue before the continue came to
+wait, and an Interrupt from before it, do not hold it: the continue goes past them. When worfy goes down while the user holds
+the continue, the next start gives their message back and sends no continue, also when they then take the message out; the chat
+says that the Epic does not go on by itself.
+
+What worfy sends there by itself does not take the place of the continue: the message about the turn cut off, the queue behind it, the
 "continue" of Auto-continue, and the request to save `docs/product` or the edits of the Epic overview.
 So a pause pressed again right after them only holds the continue until the next lift, and when worfy goes down before the
-continue went, the next start sends it. The word of a newer Update, "Update <version> is ready", does take its place: the
+continue went, the next start sends it, once. The word of a newer Update, "Update <version> is ready", does take its place: the
 restart into that Update brings the continue.
 
 **The build.** worfy builds in its own clone in its data folder (see [Storage and

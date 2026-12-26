@@ -42,6 +42,15 @@ function harness(script: string | ((request: QueryRequest) => string), dir = scr
 const idle = (session: Session) => vi.waitFor(() => expect(session.state).toBe('idle'))
 
 describe('MessageQueue', () => {
+  it('marks as held only what is: a message that goes past the held ones is not (worfy-polish ticket 474)', () => {
+    const queue = new MessageQueue(() => {})
+    queue.add('an old note')
+    expect(queue.marks.map((each) => each.held)).toEqual([false])
+    queue.pause()
+    queue.add('goes by itself', [], undefined, { own: true }, true)
+    expect(queue.marks).toMatchObject([{ held: true }, { held: false, own: true }])
+  })
+
   it('hands out messages in the order they were added, skips removed ones, and holds them while paused', () => {
     const changes: unknown[] = []
     const queue = new MessageQueue((snapshot) => changes.push(snapshot))
