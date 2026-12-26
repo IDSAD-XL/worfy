@@ -774,9 +774,11 @@ describe('a secret in the arguments of a tool, by the name it stands under (worf
     const masker = b.maskers({ vendor, id: 'session-1' })
     expect(masker.text('**`password`: Tr0u.Kq9**')).toBe('**`password`: \u2039PASSWORD_1\u203a**')
     expect(masker.text('password: |\n  Kq9x.Wm4z"]')).toBe('password: |\n  \u2039PASSWORD_2\u203a"]')
+    // A bracket the password opens is not closed by the one of the array.
+    expect(masker.text("const rows = ['- **token**: Tr0u[Kq9xWm'],")).toBe("const rows = ['- **token**: \u2039TOKEN_1\u203a'],")
     expect(masker.text('password: |\n  Summer*')).toBe('password: |\n  \u2039PASSWORD_3\u203a')
     masker.save()
-    expect(b.maskers({ vendor, id: 'session-1' }).text('login with Tr0u.Kq9, then with Kq9x.Wm4z or Summer*')).toBe('login with \u2039PASSWORD_1\u203a, then with \u2039PASSWORD_2\u203a or \u2039PASSWORD_3\u203a')
+    expect(b.maskers({ vendor, id: 'session-1' }).text('login with Tr0u.Kq9, then with Kq9x.Wm4z, Tr0u[Kq9xWm or Summer*')).toBe('login with \u2039PASSWORD_1\u203a, then with \u2039PASSWORD_2\u203a, \u2039TOKEN_1\u203a or \u2039PASSWORD_3\u203a')
   })
 
   it('does so for a call of an MCP tool from Codex, as its item gives the arguments', () => {

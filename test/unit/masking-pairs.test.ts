@@ -217,6 +217,8 @@ describe('a block of YAML, a name of Markdown and YAML in a string of JSON', () 
     // What closes the text around it stays in the text, behind a mark of its own too (worfy-polish ticket 487).
     ['**`password`: Summer2024**', '**`password`: \u2039PASSWORD_1\u203a**'],
     ['**`password`: Tr0u.Kq9.**)', '**`password`: \u2039PASSWORD_1\u203a.**)'],
+    ['**`password`: Tr0u.Kq9"].**', '**`password`: \u2039PASSWORD_1\u203a"].**'],
+    ["**`password`: Tr0u.Kq9'].**", "**`password`: \u2039PASSWORD_1\u203a'].**"],
     ['password: |\n  Kq9x*"]', 'password: |\n  \u2039PASSWORD_1\u203a"]'],
     ['password: |\n  Tr0u.Kq9*', 'password: |\n  \u2039PASSWORD_1\u203a'],
     // A `*` behind a word is of a password, as after `password: ` on one line.
@@ -269,10 +271,17 @@ describe('a block of YAML, a name of Markdown and YAML in a string of JSON', () 
     'password: |\n  ~"]',
     "password: |\n  ~').",
     'password: |\n  ~`.',
+    '**`password`: ~"]**',
+    'password: |\n  ~".',
+    "password: |\n  ~']",
+    'password: |\n  ~`]',
   ])('give the table the password without what closes the text around it, so a later text hides it too: %j', (form) => {
-    const table = new PlaceholderTable()
-    expect(maskText(withPassword(form, 'Tr0u.Kq9'), { level: 'secrets' }, table).text).toBe(withPassword(form, '\u2039PASSWORD_1\u203a'))
-    expect(table.snapshot().values).toEqual({ '\u2039PASSWORD_1\u203a': 'Tr0u.Kq9' })
+    // The bracket a password opens is not closed by the one of the text; a quote in the middle ends nothing.
+    for (const value of ['Tr0u.Kq9', 'Tr0u[Kq9xWm', 'Tr0u"Kq9xWm']) {
+      const table = new PlaceholderTable()
+      expect(maskText(withPassword(form, value), { level: 'secrets' }, table).text).toBe(withPassword(form, '\u2039PASSWORD_1\u203a'))
+      expect(table.snapshot().values).toEqual({ '\u2039PASSWORD_1\u203a': value })
+    }
   })
 
   it.each([

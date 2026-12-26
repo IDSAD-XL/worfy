@@ -375,7 +375,8 @@ function valueOfBlock(text: string, name: string, start: number): Span | null {
   const word = wordOf(read)
   const hasStar = read[word.length] === '*' && WORD_BEFORE_STAR.test(word) && !NOT_A_SECRET.test(word) && !isNameOrFolder(name, word)
   if (!matchesAt(text, REST_IS_EMPTY, end) || OTHER_SETTING.test(read) || !isSecretWord(name, hasStar ? `${word}*` : word)) return null
-  return { start, end: start + valueOfLine(upToMark(read, word, /["'`]/)).length }
+  // A bracket the value opens takes the one of the text for its own: `['Tr0u[Kq9xWm']` leaves the quote.
+  return { start, end: start + trimEnd(valueOfLine(upToMark(read, word, /["'`]/)), '"\'`').length }
 }
 
 /**
@@ -399,7 +400,7 @@ function valueInMarkdown(text: string, at: number, nameEnd: number): Found | nul
   if (AMOUNT.test(value) || FILE_OR_VERSION_OR_TIME.test(value)) return null
   const word = wordOf(read)
   if (TYPE_IN_MARKDOWN.test(word) || !isSecretWord(name, word)) return null
-  return { start, end: start + trimEnd(valueOfLine(upToMark(read, word, /["'*]/)), '.').length, type }
+  return { start, end: start + trimEnd(valueOfLine(upToMark(read, word, /["'*]/)), '*."\'').length, type }
 }
 
 /** The start of the name whose last characters are `text.slice(at, end)`; null when they are part of no name. */
