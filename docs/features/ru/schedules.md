@@ -1,6 +1,6 @@
 # Schedules
 
-> Перевод [английской версии](../schedules.md), commit `same-pr`.
+> Перевод [английской версии](../schedules.md), commit `d6e58642`.
 
 **Schedule** — правило, какую Session и когда запускать: Project, Vendor и модель, точный текст prompt-а и повтор или
 одна дата. Один его запуск — **scheduled run**: новая Session без человека (unattended) на Canvas Project-а, в своём git

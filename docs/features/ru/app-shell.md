@@ -1,6 +1,6 @@
 # App shell
 
-> Перевод [английской версии](../app-shell.md), commit `same-pr`.
+> Перевод [английской версии](../app-shell.md), commit `d6e58642`.
 
 То, что окружает Canvas в каждом окне и на каждом Project-е. Девять Feature: **Sidebar**, **View buttons**, **Footer**,
 **Command palette**, **Shortcuts**, **Menu**, **Settings**, **worfy Guide** и **Theme**. У десятой,
