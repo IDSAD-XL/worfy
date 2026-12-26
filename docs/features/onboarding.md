@@ -84,7 +84,9 @@ as "Fix", in the primary colour; its tooltip says what it does ("Use alice"). Th
 | qmd | qmd models | Whether the question of the models was answered | Warning with the size and "Skip…", and "Download…" once qmd is installed. After a skip the row is OK, and "Download…" stays while qmd is installed |
 | qmd | qmd collections | The collections of each connected Project that has a Profile, and the folders of all collections that have a command to update them | Warning with "Set up…", or with what to install first. Warning for a collection whose folder is gone, which qmd does not update, a removed Project's too: the row names it with the command that clones the copy again or removes the collection |
 
-Codex has no row: it is an optional [Vendor](vendors.md), and its sign-in is in Settings → Vendors.
+Codex is an optional [Vendor](vendors.md). The row "Codex sign-in" is there when this build has Codex and Codex was used here: OK with
+the account, Warning with "Sign in to Codex…" when it is not signed in, Unknown when its app-server did not start. It never opens
+First run by itself.
 
 The size of the models is 2.4 GiB, or 2.2 GiB when a Profile has its documents in Russian. The qmd rows report what they find
 only as a warning, because the Harness searches with grep without qmd. They look for qmd on the PATH, then in the global folder
@@ -92,7 +94,7 @@ of npm (`npm prefix -g`), as the Harness scripts do, so that folder need not be 
 check that throws is Failed with the error, and the other rows still run.
 
 **Actions.** An action that changes something first shows a native dialog with "Confirm" and "Cancel" that names what will
-happen: the command, the folder and the download. Only "Confirm" runs it. Actions run one at a time, and the First run dialog
+happen: the command, the folder and the download. Only "Confirm" runs it. "Use <login>" is the exception: the click writes `github.account` at once, with no dialog. Actions run one at a time, and the First run dialog
 cannot be closed while one runs. After an action the checks run again, except after "Sign in…". An action that failed makes the row of its check Failed with "The last
 attempt failed: …", until the next attempt or until the check itself passes.
 
@@ -109,7 +111,8 @@ attempt failed: …", until the next attempt or until the check itself passes.
   closes. The user answers gh's questions there and checks again. Without a Project the row has no button and shows the command
   to copy. In a window that shows a Linked machine it opens nothing, see [On a Linked machine](#on-a-linked-machine).
 - "Move…" opens the move form of the old Harness, which asks on its own.
-- "Fix" runs the safe button of its row. The rows that offer one come with the Tickets of their checks.
+- "Fix" runs the safe button of its row. GitHub access of a Project offers it, for the login
+  worfy found, and so does the MCP sign-in of a Codex account.
 
 **"Check again"** first reads the login shell environment again, so a tool added by an rc file since the start shows up. A
 Project of the sidebar whose Layout failed to read then tries again at once. It answers when the rows checked over the

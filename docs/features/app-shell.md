@@ -424,8 +424,8 @@ row of the running command says "Running…" there too and does nothing until th
 
 | Group | Rows |
 |---|---|
-| Action | New session; New Product Session; a "New …" for each item of the Canvas menu; Tidy up; Arrange by Epic; Re-pack; Archive finished sessions now; Process gate queue; Add habit… ([Habits](habits.md#the-habits-chip)); Run wave `<epic>`; Ship ticket `<epic>/<NN>`; Open changes `<epic>/<NN>`; Resolve conflicts, Fix checks and Address comments `<owner>/<repo>#<N>`; Reconnect machine…; Remove machine…; Update worfy |
-| View | Switch to Canvas; Switch to Session; Pipeline board; Open Run history, with a Project; Pull requests, with a Project; Acceptance; Schedules; First-run checks; Health check; Getting started; Settings…; Keyboard shortcuts; worfy Guide; Guide: `<Topic>`, for each Topic; Show only tag `<tag>`; Show all Nodes |
+| Action | New session; New Product Session; a "New …" for each item of the Canvas menu; Tidy up; Arrange by Epic; Re-pack; Archive finished sessions now; Process gate queue; Add habit… ([Habits](habits.md#the-habits-chip)); Run wave `<epic>`; Run all accepted; Ship ticket `<epic>/<NN>`; Open changes `<epic>/<NN>`; Resolve conflicts, Fix checks and Address comments `<owner>/<repo>#<N>`; Reconnect machine…; Remove machine…; Update worfy; Restart now, while an Update waits for the quiet |
+| View | Switch to Canvas; Switch to Session; Pipeline board; Open Run history, with a Project; Pull requests, with a Project; Library, with a Project; Open code story; Open epic overview; Acceptance; Schedules; First-run checks; Health check; Getting started; Settings…; Keyboard shortcuts; worfy Guide; Guide: `<Topic>`, for each Topic; Show only tag `<tag>`; Show all Nodes |
 | Project | Switch to project `<name>`, for each other Project |
 | Go to | Orchestrator; each Epic, Ticket and ADR; each Node of the Layout, except those worfy draws from the workflow and binding anchors |
 | Manual check | Each unchecked manual check of a Ticket. These rows appear only after typing |
@@ -494,7 +494,7 @@ Inside a Terminal, Ctrl+K belongs to the shell and the palette does not open. Se
 
 On a read-only screen, the rows that would change the Project are inactive with the hint "… gives this Machine read-only
 access". These are New session, New Product Session, New …, Tidy up, Arrange by Epic, Re-pack, Archive finished sessions now, Process gate queue,
-Run wave, Ship ticket, Fix checks, Resolve conflicts and Address comments, and a Go to row of an archived or hidden Node. The views, moving the Canvas and switching Projects
+Run wave, Run all accepted, Ship ticket, Fix checks, Resolve conflicts and Address comments, and a Go to row of an archived or hidden Node. The views, moving the Canvas and switching Projects
 stay active. The Orchestrator row only shows the Orchestrator and does not start it.
 
 The machine rows stay active: they concern this Machine's link and not the Project. The transcript search runs on the
@@ -563,6 +563,8 @@ primary key is Ctrl, where macOS has ⌘.
 | Session | Interrupt the turn | Esc | Esc |
 | Session | Earlier and later messages | ↑↓ | ↑↓ |
 | Session | Choose the slash command | ⏎ | Enter |
+| Session | Comment on the text selected in an answer | ⇧⌘M | Ctrl+Shift+M |
+| Session | Save the comment | ⌘↩ | Ctrl+Enter |
 | Terminal | Command request (zsh with Terminal AI) | ⌘I | none |
 
 The zoom keys also answer to `+` and `_`.
@@ -714,7 +716,7 @@ they stay above the window.
 | Agents | Claude memory | What Claude Code remembers for each repository of the active Project: see [Claude memory](claude-memory.md) |
 | Agents | Terminal AI | The switches and models of Terminal AI: see [Terminal](terminal.md) |
 | Agents | Vendors | One row per Vendor this build runs, with its account or a sign-in: see [Vendors](vendors.md) |
-| Agents | Sessions | The autocompact window of Sessions |
+| Agents | Sessions | The autocompact window of Sessions, and "Live summary while the advisor works" for Product Sessions, on by default |
 | Workflow | Autopilot | The default Run mode, the Start window and the daily budget of the Limits: see [Run planning](run-planning.md#settings--autopilot) |
 | Workflow | Plan | The plan Claude Code is signed in with, and for Pro a preset with an Apply button |
 | Workflow | Pipeline | The Pipeline of the active Project: see [Workflow](workflow.md) |
@@ -873,7 +875,7 @@ the main files, the limits) and **Full page**.
   still and the highlight changes at once. A screen reader reads the diagram's description and each of its connections.
 - **No Project and no network** are needed.
 - The test Topic "How the Guide works" is shown only when worfy runs from a build that is not packaged (`pnpm dev`, the e2e
-  tests). Until the first real Topics come, the Guide of the packaged app says "No Topics yet."
+  tests).
 
 ### How it works
 

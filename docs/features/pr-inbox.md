@@ -425,8 +425,9 @@ draft file then says `sent` and the comment's URL.
   so "Answer N open threads" does not stay until the next search. A Send that posted nothing reads nothing.
 - A token without "Pull requests: write" (a fine-grained token) gets GitHub's refusal, shown under the reply.
 
-**What worfy never does on GitHub**: resolve a thread, request a review, submit a review or leave a pending one, mark
-a notification read, push, or post anything without the click on **Send** or **Send all** in its dialog.
+**What worfy never does on GitHub**: resolve a thread, request a review, submit a review without the click on
+**Submit review** or leave a pending one, mark a notification read, push, or post a reply without the click on **Send** or
+**Send all** in its dialog.
 
 **The status line** under the heading:
 

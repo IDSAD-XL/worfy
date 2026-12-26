@@ -158,7 +158,8 @@ Electron.
 
 Auto memory включена: worfy её не включает и не выключает, Session-ы Project-ов следуют default-у Claude Code и
 настройкам самого пользователя. В Session с человеком агент пишет память, как ему даёт Claude Code. В Session Claude
-Code, которая стартует без человека — сегодня это Orchestrator в run-е [Autopilot](autopilot.md), — запись в папку
+Code, которая стартует без человека — сегодня это Orchestrator в run-е [Autopilot](autopilot.md) и
+Session run-а по расписанию ([Schedules](schedules.md)), — запись в папку
 памяти получает отказ, и агент читает:
 
 ```text
@@ -221,7 +222,7 @@ Code внутри `~/.claude` открытой в любой Session. Памят
 знаков, при старте Session отбрасывается. Session без человека память не пишет совсем и кладёт заметку в свой отчёт.
 
 Subagent этих правил не получает: они в тексте только для главной Session. Поэтому они не говорят Subagent-у не
-сохранять чужой текст, а в run-е Autopilot не запрещают ему обойти guard через Bash.
+сохранять чужой текст, а в Session без человека не запрещают ему обойти guard через Bash.
 [Product Session](product-session.md) и Session [Assistant-а](assistant.md) получают вместо них свои правила, в которых
 о Claude memory ничего нет.
 

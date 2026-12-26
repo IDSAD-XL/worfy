@@ -36,7 +36,9 @@ does not allow, the same status in Project settings, and the rows of the [Integr
   and has one "Restart Session" at the right end, whose tooltip says that it keeps the
   conversation and names the Session's Vendor as what starts again. The group's rows have
   their name, status and source, and no button. A row has no error line either, unless a Restart would not start it:
-  then its own reason stands under it (see "Servers not allowed in the Project" below).
+  then its own reason stands under it (see "Servers not allowed in the Project" below). When the group has both such servers and
+  [Integrations](#integrations) turned on after the start, no reason fits every row: the heading is "Not started in this Session.",
+  and each row has its own reason under it.
 - The servers not allowed in the Project stand in a group of their own below, "Not allowed in this Project".
 - While two rows or more of that group offer Allow, its heading has "Allow all" at the right end. With one such row
   there is no "Allow all": the row's own Allow does the same. "Allow all" is the one primary button of the popover;
@@ -136,7 +138,7 @@ live check.
   restart the Session to start it." A server Claude Code can allow neither by its name nor by an address (a connector the
   inventory gave no address for) says so and offers no Restart. The popover shows such a reason under the row's name
   when the row offers no Restart and the reason is not the heading's own words; the reason of a row Restart helps is
-  not repeated under it, as the heading and its Restart Session say it.
+  not repeated under it, as the heading and its Restart Session say it. In a group with Integrations too, each row has it.
 - The group ends with a line: "A claude.ai connector missing here cannot be allowed by its name: connect it on claude.ai,
   then open this list again." A connector the inventory finds is in the group already; the line is for one it does not.
   Its name on the Project's list does nothing: Claude Code drops a name with a dot or a space, and worfy puts a connector
@@ -192,7 +194,8 @@ signs in to and keeps on this Machine; the whole Feature is on [Integrations](in
   ([a sign-in that goes on](integrations.md#a-sign-in-that-goes-on)) — never Claude Code's or Codex's sign-in; one that signs in with a token gets its new token in Project settings → Integrations.
 - An Integration the Project turned on after the Session started stands in the group «Enabled in this Project after this
   Session started.», whose Restart Session restarts the Session with the same conversation and gives it the
-  Integration. Only a Session a person is at has that group.
+  Integration. Beside other servers that were not started, the row says this itself under the heading «Not started in this
+  Session.». Only a Session a person is at has that group.
 - An unattended Session gets only the Integrations «Available to Autopilot», read when it starts, and no Restart.
 
 #### On a Linked machine

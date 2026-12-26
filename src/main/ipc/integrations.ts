@@ -10,8 +10,9 @@
 // runs that check and answers the status, never the secret. `integrations.signIn` runs the OAuth sign-in (ticket 05,
 // src/main/integrations/auth/oauth.ts) and answers what it shows; the lists name the way of one that goes on
 // (`signingIn`), and `signInFollow`, `signInOpenAgain` and `signInCancel` are of that one (worfy-polish ticket 364). The proxy (ticket 06) adds `checking`. Removing an
-// Integration closes the proxy's connection to its service, and the app's quit closes every one (ticket 06) and waits
-// for the stdio servers worfy started to end (endIntegrationsOnQuit, worfy-polish ticket 440), so none outlives them.
+// Integration closes the proxy's connection to its service, one still opening too, and ends its stdio server with every
+// process that one started (worfy-polish ticket 470). The app's quit closes every connection (ticket 06) and waits for
+// the stdio servers worfy started to end (endIntegrationsOnQuit, worfy-polish ticket 440), so none outlives them.
 //
 // The screen's channels (worfy-integrations ticket 08): `integrations.tools` asks the service through the proxy
 // (initialize and tools/list on the shared connection) and answers the whole list, before the Project's filter, with
@@ -43,8 +44,8 @@
 //
 // worfy-mcp-accounts ticket 03: «Add to claude.ai» of a row «claude.ai only» (Slack) runs `claude mcp add --web <name>
 // <url>` with CLAUDE_CONFIG_DIR of the Project's Claude account, so the connector lands in the claude.ai account of that
-// folder, then opens the claude.ai page where the person clicks Connect. Claude Code 2.1.332 (Agent SDK 0.3.332)
-// refuses `--web` («--web isn't available yet», exit 1; checked 2026-12-12): on any refusal the install link of a custom
+// folder, then opens the claude.ai page where the person clicks Connect. Claude Code
+// refused `--web` when it was last tried, on 2026-12-12 («--web isn't available yet», exit 1): on any refusal the install link of a custom
 // connector opens instead. `integrations.claudeAi` names the account for the hint; a Project on Codex is offered
 // neither. Nothing is written: claude.ai keeps the connector, Claude Code's configuration does not change.
 import { spawn } from 'node:child_process'
@@ -182,7 +183,7 @@ function appClaudeAi(): ClaudeAiDeps {
 }
 
 /**
- * How long `claude mcp add --web` may run. shortcut: Claude Code 2.1.332 refuses `--web` at once, so how long an
+ * How long `claude mcp add --web` may run. shortcut: Claude Code refused `--web` at once (2026-12-12), so how long an
  * accepted one runs — whether it waits for the browser — is not known; a run cut at this limit counts as a refusal and
  * the install link opens. Redo when a Claude Code that takes `--web` is measured.
  */

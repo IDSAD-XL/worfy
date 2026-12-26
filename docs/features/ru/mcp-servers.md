@@ -39,7 +39,9 @@
   и справа в нём одна кнопка «Restart Session»; её tooltip говорит, что разговор
   сохраняется, и называет Vendor-а Session, который запустится снова. В строках группы — имя, статус и
   источник, без кнопок. Строки ошибки тоже нет, кроме случая, когда Restart сервер не запустит: тогда под строкой стоит её
-  собственная причина (см. «Серверы, не разрешённые в Project» ниже).
+  собственная причина (см. «Серверы, не разрешённые в Project» ниже). Когда в группе есть и такие серверы, и
+  [Integration-ы](#integrations), включённые после старта, одной причины на все строки нет: заголовок — «Not started in this
+  Session.», а под каждой строкой стоит её собственная причина.
 - Серверы, не разрешённые в Project, стоят ниже отдельной группой «Not allowed in this Project».
 - Пока в этой группе две строки с Allow или больше, справа в её заголовке стоит «Allow all». При одной такой строке «Allow
   all» нет: то же делает Allow самой строки. «Allow all» — единственная primary кнопка popover-а; Allow в строках —
@@ -136,7 +138,8 @@ popover-а даёт main подхватить сервер, который ра�
   the Session to start it.» Сервер, который Claude Code не может разрешить ни по имени, ни по адресу (connector, для
   которого инвентарь не дал адреса), так и говорит и Restart не предлагает. Popover показывает такую причину под именем
   строки, когда строка не предлагает Restart и причина не повторяет слова заголовка; причина строки, которой Restart
-  поможет, под ней не повторяется: её говорят заголовок и его Restart Session.
+  поможет, под ней не повторяется: её говорят заголовок и его Restart Session. В группе, где есть и Integration-ы, причина
+  стоит под каждой строкой.
 - Группа «Not allowed in this Project» кончается строкой «A claude.ai connector missing here cannot be allowed by its name:
   connect it on claude.ai, then open this list again.». Connector, который инвентарь находит, уже стоит в группе; строка —
   для того, которого он не находит. Его имя в списке Project-а ничего не даёт: Claude Code отбрасывает имя с точкой или
@@ -194,7 +197,8 @@ Machine, его Orchestrator-е или Session Node, чьи строки при�
   ([вход, который идёт](integrations.md#вход-который-идёт)), и никогда не вход Claude Code или Codex; Integration, которая
   входит по token-у, получает новый token в Project settings → Integrations.
 - Integration, которую Project включил после старта Session, стоит в группе «Enabled in this Project after this Session
-  started.»; её Restart Session перезапускает Session с тем же разговором и даёт ей Integration. Такая группа есть только у
+  started.»; её Restart Session перезапускает Session с тем же разговором и даёт ей Integration. Рядом с другими серверами,
+  которые не запустились, это говорит сама строка, под заголовком «Not started in this Session.». Такая группа есть только у
   Session, за которой человек.
 - Session без человека получает только Integration-ы «Available to Autopilot», прочитанные при её старте, и никакого
   Restart.

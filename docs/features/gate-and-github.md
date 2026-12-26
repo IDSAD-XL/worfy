@@ -427,8 +427,9 @@ The e2e tests of worfy's own repository run in two CI jobs, and `scripts/ci-scop
 (`windows-e2e`) a PR that changes the app runs the spec files its diff asks for, every one when a path is not narrowed. On macOS
 (`macos-e2e`) it runs a smoke list: the first window, the application menu, the Dock, the notifications, the packaged build and the
 terminal. The list is `smoke` in `scripts/e2e-specs.table.json`. Beside it run the changed spec files, the chosen spec files whose
-every test skips on Windows, and the spec files that the same table gives the macOS paths of the diff. That is one shard for most
-PRs and up to 3 with a macOS path. A macOS path the table does not narrow, such as a dependency, runs every spec file. When every
+every test skips on Windows, the chosen spec files of the table's `layout` list, which measure text, and the spec files that the same
+table gives the macOS paths of the diff. That is one shard for most PRs, 2 when its tests take over 7 minutes, and up to 3 with a
+macOS path. A macOS path the table does not narrow, such as a dependency, runs every spec file. When every
 chosen spec file skips on Windows, `windows-e2e` does not start, unless the PR changes one of them: the change may have removed
 its skip. A push to `main` runs every spec file on both: 3 macOS shards and
 8 Windows shards. `scripts/e2e-shard.mjs` splits both jobs by measured
@@ -693,7 +694,8 @@ Epic frame shows none. Chips wrap onto a second line and are not cut. The colour
 | `1/2 approvals`, `1/? approvals` | Ticket | A PR of the Ticket is open and short of the approvals its base branch asks for, from the PR inbox. Gone once GitHub approves. |
 
 The tooltip of a Gate chip adds the worktree's path, and the tooltip of a Ticket's row sums up all its chips. A Ticket with a PR also has the
-action **Open PR**, which opens the address in the browser. An address that is not a page on `https://github.com/` leaves the button
+action **Open PR**, which opens the address in the browser. When the Ticket has a PR in more than one repository, **Open PR** is a menu
+with an item per PR. An address that is not a page on `https://github.com/` leaves the button
 inactive, and its tooltip says why.
 
 **The Gate chip.** What it shows, in this order of priority:
@@ -734,7 +736,9 @@ first one and hides nothing: GitHub also reports a job stopped by its `timeout-m
 allowed, when it is the only one and its job started after every other job of the run had ended, which is how a job that sums up
 the others looks; any other failure keeps the whole run. A run that failed is never hidden by another run, because GitHub's list
 does not say of which event a run is: with `on: [push, pull_request]` a failed `pull_request` run stays `failing` beside a passed
-`push` run. The checks of one run are never merged with each other. A cancelled run that nothing replaced stays `failing`. A check
+`push` run. The checks of one run are never merged with each other. A cancelled run that nothing replaced stays `failing`. With
+`concurrency` set on a job, not on the workflow, the newer run starts before the cancelled job ends, so the PR stays `failing` until the
+next push. A check
 without a start time or a run id (a check of another App) hides none and is not hidden, and a run with a `CANCELLED` check that has
 no end time is not hidden either.
 
@@ -745,7 +749,7 @@ failed review does not turn CI red.
 **The verdict chip.** It comes from the `review` mark on the PR's head commit: `success` is VERIFIED, `failure` or `error` is REJECTED.
 `pending`, no mark, or a mark on an older commit gives no chip. The text of the PR's comments does not count, even when it disagrees.
 
-**`gh unavailable`.** gh is not installed, is not signed in or has no network. It shows on a Ticket that has a worktree, is in work or
+**`gh unavailable`.** gh is not installed, gave no answer in time or has no network. It shows on a Ticket that has a worktree, is in work or
 was claimed in a branch, and a Ticket with none of these shows nothing. While it lasts, no Ticket has PR chips. The first success brings
 them back.
 
@@ -775,7 +779,8 @@ interval also doubles from that moment, and neither the list nor a lookup runs u
 
 **A Project over several repositories, and Silent mode.** Each repository is asked on its own
 ([ADR-0045](../adr/0045-one-ticket-one-repository.md)), and a Ticket gets its chips from the
-repository its `Repo:` line names. A Ticket that names none of them has no Gate, PR or CI chip. The Gate chip of a Session is read from
+repository its `Repo:` line names. A Ticket with several `Repo:` lines has a row of chips per repository, led by the repository's
+name. A Ticket that names none of them has no Gate, PR or CI chip. The Gate chip of a Session is read from
 the Project root in every case. In Silent mode a Ticket's `Branch:` line ties it to its branch.
 
 **The GitHub account.** When the Profile names `github.account`, every gh call of a read runs as that account, and the global gh account
@@ -978,11 +983,11 @@ than five minutes. It reads the Profile's `github.account`, takes that account's
 | `github.account` is empty, gh works with its own token | warn: `github.account is not set` and the source | non-critical | `Use <login>` when exactly one login gh has on github.com may push to every repository |
 | gh has no login for the account | fail: `no gh login for <login>` | critical | `Sign in…`; with `GH_TOKEN` set, a command that runs `gh auth login` without it, as gh refuses to sign in while the variable is set |
 | The token does not work (HTTP 401) | fail: whose token it is | critical | With `GH_TOKEN` of the environment: the command that removes it, and `Use <login>` when it applies; the account's own token with `GH_TOKEN` set: a command that runs `gh auth login` without it |
-| No access (HTTP 404, another 4xx but a 403 of the rate limit) | fail: `no access to <repo> as <login>` | critical | `Use <login>` when another login may push |
+| No access (HTTP 404, another 4xx but a 403 of the rate limit) | fail: `no access to <repo> as <login>` | critical | `Use <login>` when `github.account` is empty and exactly one login gh has may push |
 | No network, a timeout, GitHub 5xx or its rate limit (429, or a 403 with `Retry-After`, under 10 % of the limit left, or a message that names a rate limit, as the PR inbox reads it) | unknown: `Couldn't check: <reason>` | non-critical | — |
 
-**A feature's failure.** The PR inbox, the PR badges, the gate queue, Flight recorder, the probe of the review offer and Send of
-the drafts of replies tell Health check when GitHub refuses their sign-in: no gh login for `github.account`, HTTP 401, gh
+**A feature's failure.** The PR inbox, the PR badges, the gate queue, Flight recorder, the Ticket path, the probe of the review offer,
+Submit review and Send of the drafts of replies tell Health check when GitHub refuses their sign-in: no gh login for `github.account`, HTTP 401, gh
 without any token, an organization's SAML enforcement. Send and Submit review also do when the Profile
 names no `github.account`, or when it could not be read, each with its own reason. The Project's row turns `fail` at once, with
 the feature's name and the first line of the reason, before any check runs, so the Health check icon turns red with no call to

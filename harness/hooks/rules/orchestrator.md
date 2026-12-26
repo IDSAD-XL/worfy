@@ -159,11 +159,11 @@ session end, skill `worfy:orchestrator-rules`, section "State file".
 
 ## An Update at a Wave boundary
 
-worfy may send `Update <version> is ready: finish this Wave, start no new one`. After it, start no
+worfy may send `Update <version> is ready: finish this Wave, start no new one`. Then start no
 new implementer and no new Wave; take the Wave in work to merge and its report, save `wave-brief`
 (skill `worfy:epic-wave`, section "5. Report"), then end the turn with no background task: worfy
-restarts once nothing works. Its message `worfy updated to <version>; continue <epic>` resumes by
-"How to resume a wave" of that skill and takes the next Wave.
+restarts once nothing works. Its message `worfy updated to <version>; continue <epic>`
+(or `was not updated`) resumes by "How to resume a wave" of that skill and takes the next Wave.
 
 ## Claude memory
 

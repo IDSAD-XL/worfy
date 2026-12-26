@@ -507,7 +507,7 @@ commit. Его открывает [Review mode](pr-inbox.md#review-mode) вид�
 - **Локально, когда можно.** Если репозиторий PR — `origin` одного из checkout-ов Project-а и в этом checkout-е есть
   каждый commit, который называет чтение (head, база, а в Commit и Since my review ещё и commit scope-а), diff читается
   тем же чтением git, что у Ticket-а: PR — это ветка, нигде не checked out, чья база —
-  base commit PR. «Show whole file» работает. worfy никогда не делает fetch: commit, которого нет в checkout-е,
+  base commit PR. Changes никогда не делает fetch: commit, которого нет в checkout-е,
   отправляет чтение в GitHub. Поэтому после force-push Since my review приходит из GitHub, если commit, на котором было
   ревью, никогда не получали через fetch, а All changes всё ещё читается локально.
 - **Иначе — из GitHub.** Файлы берутся из списка файлов PR на GitHub, страница за страницей. GitHub отдаёт не больше
