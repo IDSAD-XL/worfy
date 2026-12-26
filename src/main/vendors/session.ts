@@ -117,6 +117,19 @@ export interface RefusalDetails {
 }
 
 /**
+ * The answer of PermissionAsker.ask when the user said yes and worfy could not let the call start (worfy-polish ticket
+ * 504): no cancel, the turn goes on. The user was told by a notice.
+ */
+export const NOT_STARTED: unique symbol = Symbol('allowed, not started')
+
+/** What the agent reads of such a call, where its Vendor takes words with a refusal. */
+export const NOT_STARTED_MESSAGE =
+  'The user allowed this call, but worfy could not save its record of the Session, so it did not start the call. Nothing was run. The user did not refuse it: it can be asked for again.'
+
+/** The id of the option picked; null: cancelled. */
+export type PermissionPick = string | null | typeof NOT_STARTED
+
+/**
  * Where a driver takes the user's answers from: the Session's own gate (src/main/agent/permissions.ts),
  * which outlives the processes of the Session.
  */
@@ -126,9 +139,9 @@ export interface PermissionAsker {
    * (Interrupt, /clear, the close, a crash, the end of the turn or the Subagent that asked, or the Vendor's own signal). An option of kind `allow_always`
    * picked once answers every later request of the same `remember` key (or subject) in this Session at once,
    * never one whose `remember` is null, nor one whose name leads to another `server` by then: that name's answers are
-   * forgotten, and the user is told why it is asked again.
+   * forgotten, and the user is told why it is asked again. NOT_STARTED: allowed, but the call must not start.
    */
-  ask(request: PermissionAsk): Promise<string | null>
+  ask(request: PermissionAsk): Promise<PermissionPick>
   /**
    * The answer of Auto-approval All to `request` (worfy-polish ticket 497, ADR-0098, Amendment 2026-12-26): the id of its
    * option of kind `allow`, for this one request, told as an `auto_approval` event. Null when the mode of the Session's

@@ -36,6 +36,12 @@ included. Allow it while the quit still waits for another one, and the quit wait
 Allow starts nothing. The call that started a Subagent has begun itself: the quit waits for it also while
 the Subagent waits for a permission.
 
+**An Allow that worfy could not save.** Before the agent gets your Allow, worfy takes the call out of its record of the
+Session (`live-sessions.json`, below), so that a crash right after it cannot name a running command as one that never ran.
+When another program holds that file or the disk is full, worfy tries for ten seconds; Interrupt, Clear, Close and a quit end the
+wait at once. If it still fails, the command is not started and the turn goes on: a notice in the chat names the command and
+says why, and the agent reads that nothing was run and that it can ask again. Codex takes no words, so it gets a decline.
+
 **After a restart.** worfy records, as it works, which Sessions are in a turn or have queued messages (`live-sessions.json`
 in the Project's data folder). When worfy starts again after a quit, an Update, a shutdown or a crash, each such Session
 goes on by itself: the Orchestrator and Session Nodes alike, on Claude Code or Codex. It gets one message that worfy

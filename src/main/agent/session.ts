@@ -368,7 +368,7 @@ export class Session {
     (pending) => this.permissionsChanged(pending),
     (agent) => this.worksBeside(agent),
     () => this.allApproved(),
-    (toolUseId) => this.beforeYes?.(toolUseId) ?? null,
+    (toolUseId, over) => this.beforeYes?.(toolUseId, over) ?? null,
   )
   /** The requests that were open when the running turn began: none of them is one the turn waits for. */
   private openBefore: ReadonlySet<string> = new Set()
@@ -979,6 +979,11 @@ export class Session {
    */
   releaseParked(): void {
     this.permissions.releaseParked()
+  }
+
+  /** Cancels each "yes" its agent has not got yet: worfy stops its agents to quit (worfy-polish ticket 504). */
+  dropYes(): void {
+    this.permissions.dropYes()
   }
 
   /**

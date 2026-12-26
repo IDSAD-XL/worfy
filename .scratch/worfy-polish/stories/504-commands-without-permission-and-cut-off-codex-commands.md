@@ -110,35 +110,58 @@ Code: `src/main/quit-grace.ts:537-540` · key lines: 540
 
 ## 7. «Да» ждёт записи на диске
 
-Code: `src/main/agent/permissions.ts:252-257` · key lines: 253, 254, 257
+Code: `src/main/agent/permissions.ts:280-306` · key lines: 281, 285, 300, 306
 
 ```ts
-          const yes = picked !== null && request.options.find((option) => option.id === picked)?.kind !== 'deny'
-          const before = yes ? this.beforeYes(request.toolUseId) : null
-          if (before === null) return resolve(picked)
-          before.then(
-            // Withdrawn meanwhile by its Vendor: the answer comes too late, as one to a request that is gone.
-            (may) => resolve(may && !signal.aborted ? picked : null),
+    const before = this.beforeYes(request.toolUseId, over.signal)
+    if (before === null) return picked
+    return new Promise((resolve) => {
+      const end = (pick: PermissionPick): void => {
+        // The first end counts: an answer after a cancel comes too late, as one to a request that is gone.
+        if (!this.passing.delete(yes)) return
+        signal.removeEventListener('abort', yes.cancel)
+        resolve(pick)
+      }
+      const yes = {
+        agent: request.agent ?? null,
+        parked: request.parked !== undefined,
+        cancel: (): void => {
+          over.abort()
+          end(null)
+        },
+      }
+      const failed = (): void => {
+        if (!this.passing.has(yes)) return
+        this.emit({ type: 'notice', kind: 'notification', text: notStartedText(request) })
+        end(NOT_STARTED)
+      }
+      this.passing.add(yes)
+      signal.addEventListener('abort', yes.cancel, { once: true })
+      if (signal.aborted) return yes.cancel()
+      before.then(
+        (may) => (may === 'go' ? end(picked) : may === 'cancel' ? end(null) : failed()),
 ```
 
-- Что делает: событие о конце запроса уходит сразу, а ответ агенту только после `beforeYes`. «Нет» и отмена не ждут. Отказ или отозванный за это время запрос дают отмену.
-- Почему здесь: через это место проходит каждый ответ на открытый запрос, у Claude Code и у Codex.
-- Без него: падение сразу после «да» назвало бы начатую команду неначатой.
+- Что делает: держит «да», пока `beforeYes` не ответит. `go` отдаёт его агенту; Interrupt, закрытие, отзыв запроса и выход сразу дают отмену; неудача даёт `NOT_STARTED` и notice человеку. «Нет» сюда не попадает и не ждёт.
+- Почему здесь: через это место проходит каждое «да» на открытый запрос, у Claude Code и у Codex. Неудача отделена от отмены после review: отмена останавливает ход.
+- Без него: падение сразу после «да» назвало бы начатую команду неначатой, а занятый файл остановил бы ход со словами, что его прервал человек.
 - Требование: [Что происходит и что делаем](../issues/504-commands-without-permission-and-cut-off-codex-commands.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: test держит ответ и читает файл в тот миг, когда поддельный агент его получает; настоящие агенты не запускались.
 
 ## 8. Когда файл больше не называет вызов
 
-Code: `src/main/agent/live-sessions.ts:465-471` · key lines: 466, 469, 471
+Code: `src/main/agent/live-sessions.ts:493-501` · key lines: 494, 497, 501
 
 ```ts
-  beforeYes(toolUseId: string | null): Promise<boolean> | null {
-    if (this.stopped) return Promise.resolve(false)
+  beforeYes(toolUseId: string | null, over: AbortSignal): Promise<YesEnd> | null {
+    if (this.stopped) return Promise.resolve('cancel')
     if (toolUseId === null) return null
     const named = JSON.stringify(toolUseId)
     const slots = [...this.slots].filter(([, slot]) => [slot.written, slot.underWay].some((text) => text?.includes(named)))
     if (slots.length === 0) return null
-    return Promise.all(slots.map(([projectId, slot]) => this.forgotten(projectId, slot, named))).then((all) => !this.stopped && all.every(Boolean))
+    const ended = AbortSignal.any([over, this.stopping.signal])
+    const forgotten = Promise.all(slots.map(([projectId, slot]) => this.forgotten(projectId, slot, named, ended)))
+    return forgotten.then((all) => (ended.aborted ? 'cancel' : all.every(Boolean) ? 'go' : 'failed'))
 ```
 
 - Что делает: ищет id вызова в том, что лежит на диске, и в том, что пишется сейчас. Нигде нет: ждать нечего. Есть: ответ после того, как он исчезнет. После `stop()` всегда отказ.
@@ -149,28 +172,32 @@ Code: `src/main/agent/live-sessions.ts:465-471` · key lines: 466, 469, 471
 
 ## 9. Диск отказывает
 
-Code: `src/main/agent/live-sessions.ts:475-486` · key lines: 478, 479, 484
+Code: `src/main/agent/live-sessions.ts:505-520` · key lines: 508, 510, 514, 519, 520
 
 ```ts
-  private async forgotten(projectId: string, slot: Slot, named: string): Promise<boolean> {
-    for (let write = 1; ; write++) {
+  private async forgotten(projectId: string, slot: Slot, named: string, over: AbortSignal): Promise<boolean> {
+    for (let tried = 0; ; tried++) {
       if (slot.writing !== null) await slot.writing
-      if (slot.written?.includes(named) !== true) return true
-      if (write === YES_WRITES) break
-      await new Promise((done) => setTimeout(done, YES_WRITE_PAUSE_MS))
-      slot.writing ??= this.drain(projectId, slot)
-    }
-    try {
-      await this.fs.rm(join(this.deps.dirOf(projectId), LIVE_SESSIONS_FILE))
-      // The next change writes the records again.
-      slot.written = null
+      if (slot.written?.includes(named) !== true) {
+        // Removed, and not written yet: that goes on beside the "yes".
+        if (slot.written === null) void this.writeAgain(projectId, slot)
+        return true
+      }
+      const ms = YES_PAUSES_MS[tried]
+      if (ms === undefined) {
+        console.error(`[agent] a permission was not passed on: ${LIVE_SESSIONS_FILE} of ${projectId} can be neither written nor removed, and it says the call never began`)
+        return false
+      }
+      await pause(ms, over)
+      if (over.aborted) return false
+      slot.writing ??= this.drain(projectId, slot, tried >= REMOVE_FROM)
 ```
 
-- Что делает: запись повторяется до трёх раз с паузой 100 мс, потом файл удаляется. Не удалось и это: «да» не передаётся.
-- Почему здесь: ticket требует порядок «сначала диск, потом ответ» надёжно, а не при удаче.
-- Без него: одна неудачная запись либо оставила бы неверный файл, либо навсегда заперла бы ответ.
+- Что делает: повторяет запись с растущими паузами, 10 секунд в сумме; с третьей попытки файл, который не пишется, удаляется и пишется снова, в той же очереди записей. Если после удаления записать не вышло, попытки идут рядом с «да». Время вышло: команда не запускается.
+- Почему здесь: ticket требует порядок «сначала диск, потом ответ» надёжно, а не при удаче; ждать он разрешает. Срок в 10 секунд задан review: файл может ненадолго держать антивирус или индексатор.
+- Без него: файл, занятый на доли секунды, отнимал бы у человека его «Allow».
 - Требование: [Что происходит и что делаем](../issues/504-commands-without-permission-and-cut-off-codex-commands.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: удалённый файл теряет запись о Session до следующего изменения; падение в эти мгновения не продолжит её само.
+- Риски и пробелы test-ов: падение между удалением и новой записью теряет записи Project-а. Занятый файл в test-ах изображён отказами `rename` и `rm`; настоящий антивирус на Windows не проверялся.
 
 ## 10. После старта неначатое не считается неизвестным
 
@@ -190,8 +217,9 @@ Code: `src/shared/agent/unknown-side-effects.ts:72-74` · key lines: 74
 
 ## 11. Как проверено
 
-- 112 test-файлов тронутых модулей: exit 0. Изменённые файлы с `--repeats 9`: exit 0.
-- 35 mutant-ов на новых правилах красные; один сначала выжил (файл удалён, а worfy помнит его записанным), test дополнен.
+- 212 test-файлов тронутых модулей: exit 0. Изменённые файлы с `--repeats 9`: exit 0.
+- 35 mutant-ов первой версии красные; один сначала выжил, test дополнен.
+- После review: ещё 32 mutant-а красные. Из двух, что сначала выжили, один получил test, другой показал лишнюю гонку ожиданий, она убрана.
 - Test-ы того, кто нашёл ошибки, все четыре: exit 0.
 - `pnpm typecheck`, eslint изменённых файлов, `check-personal`: exit 0.
 
@@ -205,7 +233,7 @@ Code: `src/shared/agent/unknown-side-effects.ts:72-74` · key lines: 74
 
 ### 2. Почему мало посмотреть на последнюю удавшуюся запись, прежде чем отдать «да»?
 Ответ: запись с этим вызовом может ещё идти и лечь на диск после «да»; падение после этого назвало бы идущую команду неначатой.
-Строки: `src/main/agent/live-sessions.ts:465-471`
+Строки: `src/main/agent/live-sessions.ts:493-501`
 
 ### 3. Зачем оборванному вызову Codex конец, если для рестарта он всё равно без результата?
 Ответ: без конца чат показывал бы его идущим вечно; метка `cutOff` даёт конец чату и оставляет вызов неизвестным для рестарта.

@@ -227,7 +227,7 @@ export function liveSessionsOf(registry: SessionRegistry, dirOf: (projectId: str
     },
     dirOf,
   })
-  registry.holdYes((toolUseId) => live.beforeYes(toolUseId))
+  registry.holdYes((toolUseId, over) => live.beforeYes(toolUseId, over))
   return live
 }
 

@@ -66,7 +66,7 @@ export type ProductToolDecision = { allow: true; asked?: true } | { allow: false
  * (`once`), this one and every later one in its folder (`always`), or no (`deny`); `unattended` — no
  * one is there to ask; `cancelled` — the turn was interrupted, the conversation cleared or the Session closed first.
  */
-export type ProductWriteAnswer = 'once' | 'always' | 'deny' | 'unattended' | 'cancelled'
+export type ProductWriteAnswer = 'once' | 'always' | 'deny' | 'unattended' | 'cancelled' | 'not-started'
 
 /** The question about one write outside the Product Session folder. */
 export interface ProductWriteQuestion {

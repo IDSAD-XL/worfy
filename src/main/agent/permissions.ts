@@ -55,13 +55,15 @@
 // The "yes" to a request that was open goes to the agent only after `beforeYes` (worfy-polish ticket 504): the record of
 // live Sessions names the calls that wait for their permission as not started (live-sessions.ts), and the call must be out
 // of it on the disk before it can start, or a crash right after the answer would call a command that runs one that never
-// began. It refuses once worfy stops the agents to quit: the request then ends as cancelled.
+// began. That may take some seconds while another program holds the file; an Interrupt, a close, the Vendor's withdrawal
+// and the quit end the wait at once, as a cancel. When it fails for good the call does not start and the turn goes on:
+// the agent is refused with true words (NOT_STARTED), and a notice tells the person.
 import { randomUUID } from 'node:crypto'
 import type { AgentEvent, OpenRequestEvent, PermissionOption } from '../../shared/agent/events'
 import { APPROVE_ALL_RULE } from '../../shared/agent/auto-approval'
 import { formatAnswers, type Question, type QuestionPick } from '../../shared/agent/questions'
 import type { SessionBeforeYes } from './session/types'
-import type { AskServer, PermissionAsk, PermissionAsker, QuestionAsk, QuestionReply } from '../vendors/session'
+import { NOT_STARTED, type AskServer, type PermissionAsk, type PermissionAsker, type PermissionPick, type QuestionAsk, type QuestionReply } from '../vendors/session'
 import { fileToolField } from './tool-targets'
 
 // shortcut: Claude Code's canUseTool types stay importable from here for their importers (options.ts,
@@ -118,12 +120,24 @@ interface Remembered {
 export const asksAgain = (now: AskServer, before: AskServer): string =>
   `worfy asks again about the tools of ${now.name}: that name now leads to ${now.title}. "Always allow" was given for ${before.title}.`
 
+/** Longest name of a call in the line below. */
+const CALL_SHOWN_MAX = 120
+
+/** The line a person reads when the call they allowed was not started. */
+export function notStartedText(request: PermissionAsk): string {
+  const [line = ''] = (approvedCall(request).command ?? request.toolName).trim().split(/\r?\n/u)
+  const call = line.length > CALL_SHOWN_MAX ? `${line.slice(0, CALL_SHOWN_MAX)}…` : line
+  return `worfy did not start "${call}", though you allowed it: it could not save its record of this Session to the disk. Another program may hold the file, or the disk is full. The agent was told that nothing was run and can ask again.`
+}
+
 const CANCELLED: Outcome = { kind: 'cancelled' }
 
 export class PermissionGate implements PermissionAsker {
   /** Keys (PermissionAsk.remember, else the subject) the user answered with an `allow_always` option in this Session, and what was answered. */
   private readonly remembered = new Map<string, Remembered>()
   private readonly open = new Map<string, Pending>()
+  /** Each "yes" the agent has not got yet (held): who asked, and how to cancel it. */
+  private readonly passing = new Set<{ agent: string | null; parked: boolean; cancel(): void }>()
 
   /**
    * `emit` gets the request and resolution events; `changed` is called with the number of open
@@ -203,7 +217,7 @@ export class PermissionGate implements PermissionAsker {
     }
   }
 
-  readonly ask = (request: PermissionAsk): Promise<string | null> => {
+  readonly ask = (request: PermissionAsk): Promise<PermissionPick> => {
     const approved = this.approveAll(request)
     if (approved !== null) return Promise.resolve(approved)
     const parked = request.parked !== undefined
@@ -233,7 +247,7 @@ export class PermissionGate implements PermissionAsker {
       ...this.background(request.agent),
       ...(request.begun === undefined ? {} : { begun: request.begun }),
     }
-    return new Promise<string | null>((resolve) => {
+    return new Promise<PermissionPick>((resolve) => {
       const onAbort = () => this.settle(requestId, CANCELLED)
       this.open.set(requestId, {
         key,
@@ -250,21 +264,51 @@ export class PermissionGate implements PermissionAsker {
           const picked = outcome.kind === 'option' ? outcome.id : null
           this.emit({ type: 'permission_resolved', requestId, decision: picked ?? 'cancelled' })
           const yes = picked !== null && request.options.find((option) => option.id === picked)?.kind !== 'deny'
-          const before = yes ? this.beforeYes(request.toolUseId) : null
-          if (before === null) return resolve(picked)
-          before.then(
-            // Withdrawn meanwhile by its Vendor: the answer comes too late, as one to a request that is gone.
-            (may) => resolve(may && !signal.aborted ? picked : null),
-            (error: unknown) => {
-              console.error('[agent] a permission was not passed on: what comes before it failed', error)
-              resolve(null)
-            },
-          )
+          resolve(yes ? this.held(request, picked) : picked)
         },
       })
       signal.addEventListener('abort', onAbort, { once: true })
       this.emit(opened)
       this.changed(this.open.size)
+    })
+  }
+
+  /** The "yes" `picked` once the call may start: null when it was cancelled meanwhile, NOT_STARTED when it may not. */
+  private held(request: PermissionAsk, picked: string): PermissionPick | Promise<PermissionPick> {
+    const { signal } = request
+    const over = new AbortController()
+    const before = this.beforeYes(request.toolUseId, over.signal)
+    if (before === null) return picked
+    return new Promise((resolve) => {
+      const end = (pick: PermissionPick): void => {
+        // The first end counts: an answer after a cancel comes too late, as one to a request that is gone.
+        if (!this.passing.delete(yes)) return
+        signal.removeEventListener('abort', yes.cancel)
+        resolve(pick)
+      }
+      const yes = {
+        agent: request.agent ?? null,
+        parked: request.parked !== undefined,
+        cancel: (): void => {
+          over.abort()
+          end(null)
+        },
+      }
+      const failed = (): void => {
+        if (!this.passing.has(yes)) return
+        this.emit({ type: 'notice', kind: 'notification', text: notStartedText(request) })
+        end(NOT_STARTED)
+      }
+      this.passing.add(yes)
+      signal.addEventListener('abort', yes.cancel, { once: true })
+      if (signal.aborted) return yes.cancel()
+      before.then(
+        (may) => (may === 'go' ? end(picked) : may === 'cancel' ? end(null) : failed()),
+        (error: unknown) => {
+          console.error('[agent] a permission was not passed on: what comes before it failed', error)
+          failed()
+        },
+      )
     })
   }
 
@@ -345,6 +389,12 @@ export class PermissionGate implements PermissionAsker {
     for (const [requestId, pending] of [...this.open]) {
       if (pending.parked) this.settle(requestId, CANCELLED)
     }
+    for (const yes of [...this.passing]) if (yes.parked) yes.cancel()
+  }
+
+  /** Cancels each "yes" the agent has not got yet; the open requests stay. */
+  dropYes(): void {
+    for (const yes of [...this.passing]) yes.cancel()
   }
 
   /** Cancels every open request: the turn was interrupted, the conversation cleared, or the Session is closing or died. */
@@ -357,6 +407,7 @@ export class PermissionGate implements PermissionAsker {
     for (const [requestId, pending] of [...this.open]) {
       if (over(pending.agent)) this.settle(requestId, CANCELLED)
     }
+    for (const yes of [...this.passing]) if (over(yes.agent)) yes.cancel()
   }
 
   /** Forgets the answers given for `before`, whose name leads to `now`, and tells the person in one line. */

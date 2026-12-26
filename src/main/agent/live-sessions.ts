@@ -16,7 +16,8 @@
 //
 // The record names the calls whose permission request is open (WaitingCalls, worfy-polish ticket 504): a start after a
 // crash knows that they never began. The file must never say so of a call that began, so the agent gets the "yes" only
-// once no file has the call any more (beforeYes): written without it, or, when the disk refuses, removed.
+// once no file has the call any more (beforeYes): written without it, or, when the disk refuses, removed and written
+// again. Both are tried for some ten seconds, as another program (an antivirus, an indexer) may hold the file.
 //
 // What an Autopilot run queued (SendOptions.run) is in no record: after a restart the run goes on by its Journal and
 // sends its own again, and the queue of its Orchestrator goes back to the person (continuity.ts, worfy-polish ticket 298).
@@ -65,6 +66,7 @@ import type { VendorId } from '../../shared/vendors/vendor'
 import { isRunSession, isRunSessionGiven } from '../schedules/run-sessions'
 import { interruptIn, type QueueEntry } from './queue'
 import type { EventSink, InputListener, Session } from './session'
+import type { YesEnd } from './session/types'
 import { WaitingCalls } from './waiting-calls'
 
 /** How often the time of the last event alone rewrites a record. */
@@ -73,9 +75,26 @@ export const TOUCH_MS = 30_000
 /** How long an automatic continuation counts against the cap of ticket 05. */
 export const CONTINUED_WINDOW_MS = 60 * 60_000
 
-/** How often, and how long apart, a write the disk refuses is tried again before a "yes" goes to an agent (beforeYes). */
-const YES_WRITES = 3
-const YES_WRITE_PAUSE_MS = 100
+/**
+ * The pauses before each new try of a write the disk refuses while a "yes" waits for it (beforeYes), ten seconds in all;
+ * from the pause REMOVE_FROM on a file that cannot be written is removed.
+ */
+export const YES_PAUSES_MS = [100, 200, 400, 800, 1_500, 3_000, 4_000] as const
+const REMOVE_FROM = 1
+
+/** Waits `ms`, or until `over` aborts. */
+function pause(ms: number, over: AbortSignal): Promise<void> {
+  return new Promise((done) => {
+    if (over.aborted) return done()
+    const end = (): void => {
+      clearTimeout(timer)
+      over.removeEventListener('abort', end)
+      done()
+    }
+    const timer = setTimeout(end, ms)
+    over.addEventListener('abort', end, { once: true })
+  })
+}
 
 /** The file operations of a write; tests pass ones that fail or wait. */
 export interface LiveSessionsFs {
@@ -254,7 +273,7 @@ export class LiveSessions {
   private readonly cleanups: (() => void)[] = []
   private readonly now: () => number
   private readonly fs: LiveSessionsFs
-  private stopped = false
+  private readonly stopping = new AbortController()
 
   constructor(private readonly deps: LiveSessionsDeps) {
     this.now = deps.now ?? Date.now
@@ -442,10 +461,18 @@ export class LiveSessions {
     this.schedule(projectId)
   }
 
-  /** Stops following the registry: nothing is written after it; a write under way still ends. */
+  private get stopped(): boolean {
+    return this.stopping.signal.aborted
+  }
+
+  /**
+   * Stops following the registry: no change is recorded after it; a write under way still ends, and one that failed is
+   * tried once more, so that a file removed for a "yes" (beforeYes) is there for the next start.
+   */
   stop(): void {
-    this.stopped = true
+    this.stopping.abort()
     for (const cleanup of this.cleanups.splice(0)) cleanup()
+    for (const [projectId, slot] of this.slots) if (slot.wanted !== slot.written) slot.writing ??= this.drain(projectId, slot)
   }
 
   /** Settles once no write of any Project is under way. */
@@ -459,35 +486,48 @@ export class LiveSessions {
 
   /**
    * The person's "yes" to the call `toolUseId`, whose `permission_resolved` this watcher has had: null when no file names the
-   * call as one that waits, so the agent may get the answer at once; else a promise of whether it may, once no file does.
-   * No once the record is stopped: the quit keeps the file as it is and stops the agents. Never rejects.
+   * call as one that waits, so the agent may get the answer at once; else a promise that says `go` once no file does, and
+   * `failed` when one still does after YES_PAUSES_MS. `cancel` once the record is stopped, as the quit stops the agents, or
+   * `over` aborts: both end the wait, at the end of a write under way. Never rejects.
    */
-  beforeYes(toolUseId: string | null): Promise<boolean> | null {
-    if (this.stopped) return Promise.resolve(false)
+  beforeYes(toolUseId: string | null, over: AbortSignal): Promise<YesEnd> | null {
+    if (this.stopped) return Promise.resolve('cancel')
     if (toolUseId === null) return null
     const named = JSON.stringify(toolUseId)
     const slots = [...this.slots].filter(([, slot]) => [slot.written, slot.underWay].some((text) => text?.includes(named)))
     if (slots.length === 0) return null
-    return Promise.all(slots.map(([projectId, slot]) => this.forgotten(projectId, slot, named))).then((all) => !this.stopped && all.every(Boolean))
+    const ended = AbortSignal.any([over, this.stopping.signal])
+    const forgotten = Promise.all(slots.map(([projectId, slot]) => this.forgotten(projectId, slot, named, ended)))
+    return forgotten.then((all) => (ended.aborted ? 'cancel' : all.every(Boolean) ? 'go' : 'failed'))
   }
 
-  /** Whether the Project's file no longer has `named`: a write that fails is tried again, then the file is removed. */
-  private async forgotten(projectId: string, slot: Slot, named: string): Promise<boolean> {
-    for (let write = 1; ; write++) {
+  /** Whether the Project's file no longer has `named`: a write that fails is tried again, then the file removed too. */
+  private async forgotten(projectId: string, slot: Slot, named: string, over: AbortSignal): Promise<boolean> {
+    for (let tried = 0; ; tried++) {
       if (slot.writing !== null) await slot.writing
-      if (slot.written?.includes(named) !== true) return true
-      if (write === YES_WRITES) break
-      await new Promise((done) => setTimeout(done, YES_WRITE_PAUSE_MS))
-      slot.writing ??= this.drain(projectId, slot)
+      if (slot.written?.includes(named) !== true) {
+        // Removed, and not written yet: that goes on beside the "yes".
+        if (slot.written === null) void this.writeAgain(projectId, slot)
+        return true
+      }
+      const ms = YES_PAUSES_MS[tried]
+      if (ms === undefined) {
+        console.error(`[agent] a permission was not passed on: ${LIVE_SESSIONS_FILE} of ${projectId} can be neither written nor removed, and it says the call never began`)
+        return false
+      }
+      await pause(ms, over)
+      if (over.aborted) return false
+      slot.writing ??= this.drain(projectId, slot, tried >= REMOVE_FROM)
     }
-    try {
-      await this.fs.rm(join(this.deps.dirOf(projectId), LIVE_SESSIONS_FILE))
-      // The next change writes the records again.
-      slot.written = null
-      return true
-    } catch (error) {
-      console.error(`[agent] a permission was not passed on: ${LIVE_SESSIONS_FILE} of ${projectId} can be neither written nor removed, and it says the call never began`, error)
-      return false
+  }
+
+  /** Tries for a while to write a file that was removed: until then a crash would lose every record of the Project. */
+  private async writeAgain(projectId: string, slot: Slot): Promise<void> {
+    for (const ms of YES_PAUSES_MS) {
+      await pause(ms, this.stopping.signal)
+      if (this.stopped || slot.written !== null) return
+      slot.writing ??= this.drain(projectId, slot)
+      await slot.writing
     }
   }
 
@@ -673,23 +713,35 @@ export class LiveSessions {
     slot.writing ??= this.drain(projectId, slot)
   }
 
-  /** Writes what the Project's file should hold until it holds it; one write at a time. */
-  private async drain(projectId: string, slot: Slot): Promise<void> {
+  /**
+   * Writes what the Project's file should hold until it holds it; one write at a time. `remove`: a file that cannot be
+   * written is removed, then written once more; here, so that no write runs beside the removal.
+   */
+  private async drain(projectId: string, slot: Slot, remove = false): Promise<void> {
     // Never settles before `slot.writing` is set, even when the folder cannot be found.
     await Promise.resolve()
     try {
-      while (slot.wanted !== null && slot.wanted !== slot.written) {
-        const text = slot.wanted
-        slot.underWay = text
-        await writeAtomically(this.fs, join(this.deps.dirOf(projectId), LIVE_SESSIONS_FILE), text)
-        slot.written = text
-      }
+      await this.write(projectId, slot).catch(async (error: unknown) => {
+        if (!remove) throw error
+        await this.fs.rm(join(this.deps.dirOf(projectId), LIVE_SESSIONS_FILE))
+        slot.written = null
+        await this.write(projectId, slot)
+      })
     } catch (error) {
       // The next change tries again.
       console.warn(`[agent] ${LIVE_SESSIONS_FILE} of ${projectId} could not be written`, error)
     } finally {
       slot.underWay = null
       slot.writing = null
+    }
+  }
+
+  private async write(projectId: string, slot: Slot): Promise<void> {
+    while (slot.wanted !== null && slot.wanted !== slot.written) {
+      const text = slot.wanted
+      slot.underWay = text
+      await writeAtomically(this.fs, join(this.deps.dirOf(projectId), LIVE_SESSIONS_FILE), text)
+      slot.written = text
     }
   }
 }

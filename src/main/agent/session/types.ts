@@ -129,9 +129,11 @@ export type SessionApprovesAll = (cwd: string) => boolean
 /**
  * What must be done before the agent gets the "yes" to an open permission request about the call `toolUseId`, null when the
  * request names none (worfy-polish ticket 504; LiveSessions.beforeYes, src/main/agent/live-sessions.ts): null when nothing
- * must, else a promise of whether the call may start.
+ * must, else a promise of how that ended: `go`, the call may start; `cancel`, worfy stops its agents to quit; `failed`,
+ * the call must not start, and the turn goes on. `over` aborts when nobody waits for the answer any more.
  */
-export type SessionBeforeYes = (toolUseId: string | null) => Promise<boolean> | null
+export type SessionBeforeYes = (toolUseId: string | null, over: AbortSignal) => Promise<YesEnd> | null
+export type YesEnd = 'go' | 'cancel' | 'failed'
 
 export interface QueryRequest {
   /**

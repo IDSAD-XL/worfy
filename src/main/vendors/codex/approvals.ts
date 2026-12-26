@@ -21,7 +21,7 @@ import { isDeepStrictEqual } from 'node:util'
 import type { PermissionOption } from '../../../shared/agent/events'
 import { visible } from '../../../shared/visible'
 import type { ApprovalRequest, Decision } from '../../agent/auto-approve/policy'
-import type { PermissionAsk } from '../session'
+import { NOT_STARTED, type PermissionAsk, type PermissionPick } from '../session'
 import type { ServerRequest } from './protocol/ts/ServerRequest'
 import type { McpServerElicitationRequestResponse } from './protocol/ts/v2/McpServerElicitationRequestResponse'
 import type { PermissionsRequestApprovalResponse } from './protocol/ts/v2/PermissionsRequestApprovalResponse'
@@ -286,8 +286,10 @@ export function parkedCard(ask: Omit<PermissionAsk, 'signal'>, grantRoot: string
 }
 
 /** The decision for the option picked: null (the request was cancelled) is `cancel`; an id Codex does not offer, `decline`. */
-export function decisionOf(picked: string | null): CodexDecision {
+export function decisionOf(picked: PermissionPick): CodexDecision {
   if (picked === null) return 'cancel'
+  // Codex takes no words with a decision; the turn goes on, and the person has the notice of the gate.
+  if (picked === NOT_STARTED) return 'decline'
   return (CODEX_DECISIONS as readonly string[]).includes(picked) ? (picked as CodexDecision) : 'decline'
 }
 

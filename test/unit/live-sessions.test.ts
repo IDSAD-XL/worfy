@@ -8,7 +8,7 @@ import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { LiveSessions, TOUCH_MS, withUndecided, type LiveSessionsFs } from '../../src/main/agent/live-sessions'
+import { LiveSessions, TOUCH_MS, withUndecided, YES_PAUSES_MS, type LiveSessionsFs } from '../../src/main/agent/live-sessions'
 import type { EventSink, InputListener, Session } from '../../src/main/agent/session'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import { LIVE_SESSIONS_FILE, LIVE_SESSIONS_VERSION, liveSessionsFileSchema, parseLiveSessions, parseLiveSessionsFile, type LiveSession } from '../../src/shared/agent/live-sessions'
@@ -913,22 +913,25 @@ describe('the calls that wait for a permission (worfy-polish ticket 504)', () =>
     expect(withUndecided([left], [{ ...record, state: 'idle', queue: { items: [], held: false } }])).toMatchObject([{ state: 'busy', waitingCalls: ['t1'] }])
   })
 
+  /** What waits for a "yes" nobody withdraws. */
+  const beforeYes = (live: LiveSessions, toolUseId: string | null) => live.beforeYes(toolUseId, new AbortController().signal)
+
   it('no "yes" waits for a call no file names: one of no call, one never recorded, one written out already', async () => {
     const { registry, live } = await waiting()
-    expect(live.beforeYes(null)).toBeNull()
-    expect(live.beforeYes('t9')).toBeNull()
+    expect(beforeYes(live, null)).toBeNull()
+    expect(beforeYes(live, 't9')).toBeNull()
     registry.emit('s1', allowed('r1'))
     await live.settled()
-    expect(live.beforeYes('t1')).toBeNull()
+    expect(beforeYes(live, 't1')).toBeNull()
   })
 
   it('the "yes" waits until the file on the disk does not name the call', async () => {
     const { registry, live } = await waiting()
     registry.emit('s1', allowed('r1'))
     expect(named()).toEqual(['t1'])
-    const yes = live.beforeYes('t1')
+    const yes = beforeYes(live, 't1')
     expect(yes).not.toBeNull()
-    expect(await yes?.then((may) => ({ may, named: named() }))).toEqual({ may: true, named: [] })
+    expect(await yes?.then((may) => ({ may, named: named() }))).toEqual({ may: 'go', named: [] })
   })
 
   it('also when the write that names the call is still under way at the answer', async () => {
@@ -946,8 +949,8 @@ describe('the calls that wait for a permission (worfy-polish ticket 504)', () =>
     registry.emit('s1', asks('r1', 't1'))
     await vi.waitFor(() => expect(gates).toHaveLength(1))
     registry.emit('s1', allowed('r1'))
-    let may: boolean | null = null
-    const yes = live.beforeYes('t1')
+    let may: string | null = null
+    const yes = beforeYes(live, 't1')
     expect(yes).not.toBeNull()
     void yes?.then((answer) => (may = answer))
     gates.shift()?.()
@@ -956,72 +959,202 @@ describe('the calls that wait for a permission (worfy-polish ticket 504)', () =>
     expect(named()).toEqual(['t1'])
     expect(may).toBeNull()
     gates.shift()?.()
-    await vi.waitFor(() => expect(may).toBe(true))
+    await vi.waitFor(() => expect(may).toBe('go'))
     expect(named()).toEqual([])
   })
 
-  /** The disk as a test breaks it: how many more writes fail, and whether the file can be removed. */
-  const breaking = () => {
-    const disk = { failing: 0, stuck: false }
-    const fs: LiveSessionsFs = {
-      ...realFs,
-      writeFile: async (file, text) => {
-        if (disk.failing === 0) return realFs.writeFile(file, text)
-        disk.failing -= 1
-        throw new Error('no space left')
-      },
-      rm: async (file) => {
-        if (disk.stuck && file === fileOf()) throw new Error('not permitted')
-        await realFs.rm(file)
-      },
+  describe('a disk that refuses', () => {
+    // Only the pauses are on the test's clock: the files are real.
+    beforeEach(() => void vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }))
+    afterEach(() => void vi.useRealTimers())
+
+    /** The disk as a test breaks it: how many more writes fail, and whether the file can be replaced or removed. */
+    const breaking = () => {
+      const disk = { failing: 0, locked: false, tries: 0 }
+      const fs: LiveSessionsFs = {
+        ...realFs,
+        writeFile: async (file, text) => {
+          if (disk.failing === 0) return realFs.writeFile(file, text)
+          disk.failing -= 1
+          throw new Error('no space left')
+        },
+        rename: async (from, to) => {
+          disk.tries += 1
+          if (disk.locked) throw new Error('EPERM: the file is held')
+          await realFs.rename(from, to)
+        },
+        rm: async (file) => {
+          if (disk.locked && file === fileOf()) throw new Error('EBUSY: the file is held')
+          await realFs.rm(file)
+        },
+      }
+      return { disk, fs }
     }
-    return { disk, fs }
-  }
+    /** Lets `ms` pass, with the writes before and after it done. */
+    const pass = async (live: LiveSessions, ms: number): Promise<void> => {
+      await live.settled()
+      await vi.advanceTimersByTimeAsync(ms)
+      await live.settled()
+      await vi.advanceTimersByTimeAsync(0)
+    }
+    /** The call `t1` allowed on a disk that refuses now, and what its "yes" got so far. */
+    const allowing = async (refuse: (disk: ReturnType<typeof breaking>['disk']) => void) => {
+      const { disk, fs } = breaking()
+      const made = await waiting(fs)
+      refuse(disk)
+      made.registry.emit('s1', allowed('r1'))
+      const at: { may: string | null; over: AbortController } = { may: null, over: new AbortController() }
+      void made.live.beforeYes('t1', at.over.signal)?.then((may) => (at.may = may))
+      return { ...made, disk, at }
+    }
 
-  it('a write that fails once is tried again before the "yes"', async () => {
-    const { disk, fs } = breaking()
-    const { registry, live } = await waiting(fs)
-    disk.failing = 1
-    registry.emit('s1', allowed('r1'))
-    expect(await live.beforeYes('t1')).toBe(true)
-    expect(named()).toEqual([])
+    it('a write that fails once is tried again before the "yes"', async () => {
+      const { live, at } = await allowing((disk) => (disk.failing = 1))
+      await pass(live, 0)
+      expect(at.may).toBeNull()
+      await pass(live, YES_PAUSES_MS[0])
+      expect(at.may).toBe('go')
+      expect(named()).toEqual([])
+    })
+
+    it('a file another program holds is waited for, some ten seconds: let go within them, the "yes" goes', async () => {
+      expect(YES_PAUSES_MS.reduce<number>((sum, ms) => sum + ms, 0)).toBe(10_000)
+      const { live, disk, at } = await allowing((held) => (held.locked = true))
+      for (const ms of YES_PAUSES_MS.slice(0, -1)) await pass(live, ms)
+      expect(at.may).toBeNull()
+      expect(named()).toEqual(['t1'])
+      disk.locked = false
+      await pass(live, YES_PAUSES_MS.at(-1) ?? 0)
+      expect(at.may).toBe('go')
+      expect(named()).toEqual([])
+    })
+
+    it('a file that can be neither written nor removed in that time: the call must not start', async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+      const { live, at } = await allowing((disk) => (disk.locked = true))
+      for (const ms of YES_PAUSES_MS) {
+        expect(at.may).toBeNull()
+        await pass(live, ms)
+      }
+      expect(at.may).toBe('failed')
+      expect(named()).toEqual(['t1'])
+      expect(error).toHaveBeenCalledTimes(1)
+    })
+
+    it('writes that go on failing: the file is removed before the "yes", and its records are written again with no further change', async () => {
+      const { live, disk, at } = await allowing((full) => (full.failing = Number.POSITIVE_INFINITY))
+      await pass(live, YES_PAUSES_MS[0])
+      expect(at.may).toBeNull()
+      expect(named()).toEqual(['t1'])
+      await pass(live, YES_PAUSES_MS[1])
+      expect(at.may).toBe('go')
+      expect(named()).toBeNull()
+      // No file, so nothing to wait for any more.
+      expect(beforeYes(live, 't1')).toBeNull()
+      disk.failing = 0
+      await pass(live, YES_PAUSES_MS[0])
+      expect(recordsOf()).toMatchObject([{ nodeId: 'node-1', state: 'needs_permission' }])
+      expect(named()).toEqual([])
+    })
+
+    it('a file that is removed because it could not be replaced is written again at once, before the "yes"', async () => {
+      const { disk, fs } = breaking()
+      const { registry, live } = await waiting({
+        ...fs,
+        rename: async (from, to) => {
+          if (disk.locked && existsSync(to)) throw new Error('EPERM: the file cannot be replaced')
+          await realFs.rename(from, to)
+        },
+        rm: realFs.rm,
+      })
+      disk.locked = true
+      registry.emit('s1', allowed('r1'))
+      let atYes: (string[] | null)[] = []
+      void beforeYes(live, 't1')?.then((may) => (atYes = [[may], named()]))
+      for (const ms of YES_PAUSES_MS.slice(0, 2)) await pass(live, ms)
+      expect(atYes).toEqual([['go'], []])
+    })
+
+    it('a quit right after the removal still leaves the records on the disk', async () => {
+      const { live, disk, at } = await allowing((full) => (full.failing = Number.POSITIVE_INFINITY))
+      for (const ms of YES_PAUSES_MS.slice(0, 2)) await pass(live, ms)
+      expect(at.may).toBe('go')
+      expect(named()).toBeNull()
+      disk.failing = 0
+      live.stop()
+      await live.settled()
+      expect(recordsOf()).toMatchObject([{ nodeId: 'node-1', state: 'needs_permission' }])
+    })
+
+    it('no write runs beside the removal: a call that asks meanwhile is named by the file, and its "yes" waits for the disk too', async () => {
+      const { disk, fs } = breaking()
+      const log: string[] = []
+      let removed = (): void => undefined
+      const gated: LiveSessionsFs = {
+        ...fs,
+        writeFile: async (file, text) => {
+          log.push('write')
+          await fs.writeFile(file, text)
+        },
+        rm: async (file) => {
+          if (file !== fileOf()) return fs.rm(file)
+          log.push('remove')
+          await new Promise<void>((done) => (removed = done))
+          await fs.rm(file)
+          log.push('removed')
+        },
+      }
+      const { registry, live } = await waiting(gated)
+      // The first write after the answer and the two tries after it.
+      disk.failing = 3
+      registry.emit('s1', allowed('r1'))
+      void beforeYes(live, 't1')
+      await pass(live, YES_PAUSES_MS[0])
+      log.length = 0
+      await vi.advanceTimersByTimeAsync(YES_PAUSES_MS[1])
+      await vi.waitFor(() => expect(log).toEqual(['write', 'remove']))
+      registry.emit('s1', asks('r2', 't2'))
+      // Time enough for a write that did not wait.
+      await new Promise((done) => setImmediate(done))
+      expect(log).toEqual(['write', 'remove'])
+      removed()
+      await live.settled()
+      expect(log.slice(0, 4)).toEqual(['write', 'remove', 'removed', 'write'])
+      expect(named()).toEqual(['t2'])
+      registry.emit('s1', allowed('r2'))
+      expect(beforeYes(live, 't2')).not.toBeNull()
+    })
+
+    it('a "yes" nobody waits for any more, or a stop for the quit, ends the wait at once', async () => {
+      const withdrawn = await allowing((disk) => (disk.locked = true))
+      await pass(withdrawn.live, YES_PAUSES_MS[0])
+      const { tries } = withdrawn.disk
+      withdrawn.at.over.abort()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(withdrawn.at.may).toBe('cancel')
+      // No try goes on for it.
+      expect(vi.getTimerCount()).toBe(0)
+      await withdrawn.live.settled()
+      expect(withdrawn.disk.tries).toBe(tries)
+      withdrawn.live.stop()
+
+      const stopped = await allowing((disk) => (disk.locked = true))
+      await pass(stopped.live, YES_PAUSES_MS[0])
+      stopped.live.stop()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(stopped.at.may).toBe('cancel')
+      expect(vi.getTimerCount()).toBe(0)
+    })
   })
 
-  it('writes that go on failing: the file is removed before the "yes", and the next change writes it again', async () => {
-    const { disk, fs } = breaking()
-    const { registry, live } = await waiting(fs)
-    disk.failing = Number.POSITIVE_INFINITY
-    registry.emit('s1', allowed('r1'))
-    expect(await live.beforeYes('t1')).toBe(true)
-    expect(named()).toBeNull()
-    // No file, so nothing to wait for any more.
-    expect(live.beforeYes('t1')).toBeNull()
-    disk.failing = 0
-    registry.state('s1', 'busy')
-    await live.settled()
-    expect(recordsOf()).toMatchObject([{ state: 'busy' }])
-  })
-
-  it('a file that can be neither written nor removed: no "yes"', async () => {
-    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
-    const { disk, fs } = breaking()
-    const { registry, live } = await waiting(fs)
-    disk.failing = Number.POSITIVE_INFINITY
-    disk.stuck = true
-    registry.emit('s1', allowed('r1'))
-    expect(await live.beforeYes('t1')).toBe(false)
-    expect(named()).toEqual(['t1'])
-    expect(error).toHaveBeenCalledTimes(1)
-  })
-
-  it('once stopped for the quit the file stays as it is, so there is no "yes", to one that waits for the write either', async () => {
+  it('once stopped for the quit there is no "yes", to one that waits for the write either', async () => {
     const { registry, live } = await waiting()
     registry.emit('s1', allowed('r1'))
-    const yes = live.beforeYes('t1')
+    const yes = beforeYes(live, 't1')
     live.stop()
-    expect(await yes).toBe(false)
-    expect(await live.beforeYes('t1')).toBe(false)
-    expect(await live.beforeYes(null)).toBe(false)
+    expect(await yes).toBe('cancel')
+    expect(await beforeYes(live, 't1')).toBe('cancel')
+    expect(await beforeYes(live, null)).toBe('cancel')
   })
 })
 

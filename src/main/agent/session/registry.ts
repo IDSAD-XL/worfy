@@ -156,7 +156,7 @@ export class SessionRegistry {
       this.habits,
       vendor,
       this.approvesAll,
-      (toolUseId) => this.beforeYes?.(toolUseId) ?? null,
+      (toolUseId, over) => this.beforeYes?.(toolUseId, over) ?? null,
     )
     this.sessions.set(session.id, session)
     this.vendors.set(session, vendor)
@@ -228,10 +228,11 @@ export class SessionRegistry {
 
   /**
    * worfy quits and waits for no call any more (step 3 of quit-grace.ts): a "yes" given from now on starts nothing, as the
-   * agent is stopped a moment later, in the middle of the command.
+   * agent is stopped a moment later, in the middle of the command. Nor does one its agent has not got yet.
    */
   refuseYes(): void {
-    this.beforeYes = () => Promise.resolve(false)
+    this.beforeYes = () => Promise.resolve('cancel')
+    for (const session of this.live()) session.dropYes()
   }
 
   /** Whether worfy quits (depart() was called): a Session closed now is closed by the quit (the attention core). */

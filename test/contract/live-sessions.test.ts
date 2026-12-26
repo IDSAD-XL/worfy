@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { liveSessionsOf } from '../../src/main/agent/app-registry'
 import { FakeReleases, fakeQueryFactory, type FakeCall } from '../../src/main/agent/fake-query'
 import { LiveSessions, type LiveSessionsFs } from '../../src/main/agent/live-sessions'
-import { SessionRegistry } from '../../src/main/agent/session'
+import { SessionRegistry, type Session } from '../../src/main/agent/session'
 import type { Attachment } from '../../src/shared/agent/attachments'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import { LIVE_SESSIONS_FILE, parseLiveSessions, type LiveSession } from '../../src/shared/agent/live-sessions'
@@ -298,6 +298,56 @@ describe('live-sessions.json on the fake agent', () => {
     session.answerPermission(request?.requestId ?? '', 'allow')
     await vi.waitFor(() => expect(answers).toEqual(['deny']))
   })
+
+  // A file another program holds: neither replaced nor removed. The "yes" waits for it some ten seconds.
+  for (const [what, end] of [
+    ['an Interrupt', (session: Session) => void session.interrupt()],
+    ['the quit', (_session: Session, registry: SessionRegistry) => registry.refuseYes()],
+  ] as const) {
+    it(`${what} ends the wait of a "yes" for the file at once, and the call does not start`, async () => {
+      let locked = false
+      const answers: string[] = []
+      const events: AgentEvent[] = []
+      const registry = new SessionRegistry(fakeQueryFactory({ scriptsDir: scripts, script: 'permission', record: (call) => void (call.kind === 'permission' && answers.push(call.result.behavior)) }))
+      registries.push(registry)
+      const live = new LiveSessions({
+        observe: (sink) => registry.observe(sink),
+        observeInput: (listener) => registry.observeInput(listener),
+        session: (sessionId) => registry.get(sessionId),
+        dirOf: () => dataDir(),
+        fs: {
+          mkdir: (path) => mkdir(path, { recursive: true }),
+          writeFile: (file, text) => writeFile(file, text),
+          rename: (from, to) => (locked ? Promise.reject(new Error('EPERM: the file is held')) : rename(from, to)),
+          rm: (file) => (locked && file === fileOf() ? Promise.reject(new Error('EBUSY: the file is held')) : rm(file, { force: true })),
+        },
+      })
+      registry.holdYes((toolUseId, over) => live.beforeYes(toolUseId, over))
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+      try {
+        const session = registry.start(join(scratch, 'repo'), undefined, (_id, event) => events.push(event), { ...DEFAULT_SETTINGS, permissionMode: 'default' })
+        live.node(nodeView(session.id))
+        await vi.waitFor(() => expect(session.state).toBe('idle'))
+        session.send('ship it')
+        await vi.waitFor(async () => {
+          await live.settled()
+          expect(records()).toMatchObject([{ waitingCalls: ['toolu_fake_perm_1'] }])
+        })
+        locked = true
+        const request = events.find((event) => event.type === 'permission_request')
+        expect(session.answerPermission(request?.requestId ?? '', 'allow')).toBe(true)
+        await live.settled()
+        expect(answers).toEqual([])
+        end(session, registry)
+        // The limit of this wait is far below the time the "yes" would have waited.
+        await vi.waitFor(() => expect(answers).toEqual(['deny']))
+        expect(events.filter((event) => event.type === 'notice' && event.text.includes('did not start'))).toEqual([])
+      } finally {
+        live.stop()
+        warn.mockRestore()
+      }
+    })
+  }
 
   it('a stop before the registry closes its Sessions (the quit) keeps their records', async () => {
     const { registry, live } = harness('interrupt')

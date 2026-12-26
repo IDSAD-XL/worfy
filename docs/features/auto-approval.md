@@ -135,6 +135,7 @@ While a run goes on:
   the answer to the agent; with no answer in 60 minutes, or when the run stops, the request is refused with a hint, and
   while the run is stopping a request is not parked but refused at once. A parked request keeps its background task
   from counting as stalled. The journal gets `park` when it is parked, then `park-answered` or `park-expired`.
+  An Allow whose command worfy could not start ([Sessions](sessions.md#session)) is `park-answered` with that as its reason.
   When the run is over, the Orchestrator's chat gets one line that counts the run's decisions. It comes at the stop when
   nothing is left running, and also when the run gives the Orchestrator back to a person with its turn or background
   tasks still running ([after any other stop](autopilot-faults.md#after-any-other-stop)): their later requests go to the person, not to the
