@@ -351,6 +351,10 @@ describe('the block «Auto-approval» (worfy-auto-approve ticket 08)', () => {
       [clock(Date.parse(early)), 'allow', 'mode-all'],
       [clock(Date.parse(late)), 'deny', 'files-inside-roots'],
     ])
+    // A question the policy refused at All is counted beside, and only what there was is named.
+    cleanup()
+    await show({ ...NIGHT, autoApproval: { decisions: [], shadowSoFar: null, all: [{ ...allowed, outcome: 'deny' }, { ...allowed, outcome: 'park' }] } })
+    expect(within(block()).getByTestId('run-history-auto-approval-all').textContent).toBe('All: allow 0 · deny 1 · park 1')
     // A Run whose every decision was made at All has the block too.
     cleanup()
     await show({ ...NIGHT, autoApproval: { decisions: [], shadowSoFar: null, all: [allowed] } })

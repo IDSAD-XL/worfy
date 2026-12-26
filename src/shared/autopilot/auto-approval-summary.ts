@@ -6,9 +6,9 @@
 // - A decision is an `auto-approval` line of the Journal (src/shared/autopilot/journal.ts). Its mode is the one
 //   the line names: a Run whose mode was switched has decisions of each.
 // - On counts `allow`, `deny`, `park`, `hard-deny`; Shadow counts `would-allow`, `would-deny`, `would-park`
-//   and its `hard-deny` (a hard deny stays `hard-deny` in Shadow); All (worfy-polish ticket 497) only says
-//   `allow`, so its counter is that one. `park-answered` and `park-expired` end a
-//   park counted already: they are in the list, not decisions of their own.
+//   and its `hard-deny` (a hard deny stays `hard-deny` in Shadow); All (worfy-polish ticket 497) counts what On does:
+//   it allows every permission request, but a question or a plan in a run goes to the policy, which may refuse or park
+//   it. `park-answered` and `park-expired` end a park counted already: they are in the list, not decisions of their own.
 import type { AUTO_APPROVAL_LINE_MODES, AutoApprovalOutcome } from '../agent/auto-approval'
 
 export type AutoApprovalLineMode = (typeof AUTO_APPROVAL_LINE_MODES)[number]
@@ -24,12 +24,12 @@ export const ON_COUNTERS = ['allow', 'deny', 'park', 'hard-deny'] as const
 /** The counters of Shadow, in the order the screen and the chat name them. */
 export const SHADOW_COUNTERS = ['would-allow', 'would-deny', 'would-park', 'hard-deny'] as const
 
-/** The counter of All, which refuses and parks nothing. */
-export const ALL_COUNTERS = ['allow'] as const
+/** The counters of All, those of On; the screen and the chat name each but `allow` only when there was one (allNamed). */
+export const ALL_COUNTERS = ON_COUNTERS
 
 export type OnCounts = Record<(typeof ON_COUNTERS)[number], number>
 export type ShadowCounts = Record<(typeof SHADOW_COUNTERS)[number], number>
-export type AllCounts = Record<(typeof ALL_COUNTERS)[number], number>
+export type AllCounts = OnCounts
 
 const COUNTERS: Record<AutoApprovalLineMode, readonly string[]> = { on: ON_COUNTERS, shadow: SHADOW_COUNTERS, all: ALL_COUNTERS }
 
@@ -39,6 +39,9 @@ export interface AutoApprovalCounts {
   shadow: ShadowCounts | null
   all?: AllCounts
 }
+
+/** The counters of All to name: `allow` always, the others when there was one. Most Runs have none of them: a question or a plan is rare. */
+export const allNamed = (counts: AllCounts): readonly (typeof ALL_COUNTERS)[number][] => ALL_COUNTERS.filter((name) => name === 'allow' || counts[name] > 0)
 
 /** Whether the line is a decision of its own in its mode, not the end of a park. */
 const counted = (each: Judged): boolean => COUNTERS[each.mode].includes(each.outcome)
@@ -57,8 +60,8 @@ export function autoApprovalCounts(decisions: readonly Judged[]): AutoApprovalCo
       on ??= { allow: 0, deny: 0, park: 0, 'hard-deny': 0 }
       on[each.outcome as keyof OnCounts] += 1
     } else if (each.mode === 'all') {
-      all ??= { allow: 0 }
-      all.allow += 1
+      all ??= { allow: 0, deny: 0, park: 0, 'hard-deny': 0 }
+      all[each.outcome as keyof AllCounts] += 1
     } else {
       shadow ??= { 'would-allow': 0, 'would-deny': 0, 'would-park': 0, 'hard-deny': 0 }
       shadow[each.outcome as keyof ShadowCounts] += 1
@@ -67,19 +70,23 @@ export function autoApprovalCounts(decisions: readonly Judged[]): AutoApprovalCo
   return { on, shadow, ...(all === undefined ? {} : { all }) }
 }
 
+/** How the chat names each counter of All. */
+const ALL_WORDS: Record<(typeof ALL_COUNTERS)[number], string> = { allow: 'allowed', deny: 'denied', park: 'parked', 'hard-deny': 'hard-denied' }
+
 const hard = (count: number): string => (count === 0 ? '' : `, hard-denied ${count}`)
 
 /**
  * The line of the Orchestrator's chat at the end of a Run: «Auto-approval: allowed 3, denied 1, parked 0» for
- * On, «Shadow: would allow 2, would deny 1, would park 0» for Shadow, «Auto-approval All: allowed 5» for All, a
- * hard deny named only when there was one, each mode by itself (On, All, Shadow) after a switch. Null without a
+ * On, «Shadow: would allow 2, would deny 1, would park 0» for Shadow, «Auto-approval All: allowed 5» for All, with
+ * «, denied 2» and the rest only when there were any; a hard deny named only when there was one, each mode by itself (On,
+ * All, Shadow) after a switch. Null without a
  * decision: the chat gets no line then.
  */
 export function autoApprovalChatLine(decisions: readonly Judged[]): string | null {
   const { on, shadow, all } = autoApprovalCounts(decisions)
   const parts: string[] = []
   if (on !== null) parts.push(`Auto-approval: allowed ${on.allow}, denied ${on.deny}, parked ${on.park}${hard(on['hard-deny'])}`)
-  if (all !== undefined) parts.push(`Auto-approval All: allowed ${all.allow}`)
+  if (all !== undefined) parts.push(`Auto-approval All: ${allNamed(all).map((name) => `${ALL_WORDS[name]} ${all[name]}`).join(', ')}`)
   if (shadow !== null) parts.push(`Shadow: would allow ${shadow['would-allow']}, would deny ${shadow['would-deny']}, would park ${shadow['would-park']}${hard(shadow['hard-deny'])}`)
   return parts.length === 0 ? null : parts.join(' · ')
 }

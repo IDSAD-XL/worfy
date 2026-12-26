@@ -16,7 +16,7 @@
 // screen, so «GitHub did not answer» goes once gh answers.
 //
 // Under the panel, whatever is selected, the block «Auto-approval» of the Run (worfy-auto-approve ticket 08): the
-// counters of its decisions by mode (`would-*` for Shadow, only `allow` for All), with Shadow «Shadow: N decisions so far» over every
+// counters of its decisions by mode (`would-*` for Shadow, for All each but `allow` only when there was one), with Shadow «Shadow: N decisions so far» over every
 // Run of the Project, and the list — time, outcome, rule, tool, targets, the command as the Journal masked it.
 // No block for a Run without a decision.
 //
@@ -25,7 +25,7 @@
 // words, the tool and the command as the Journal masked it. No block for a Run without a refusal.
 import { useState, type ReactNode } from 'react'
 import { create } from 'zustand'
-import { ALL_COUNTERS, autoApprovalCounts, ON_COUNTERS, SHADOW_COUNTERS, type AutoApprovalLineMode } from '../../shared/autopilot/auto-approval-summary'
+import { allNamed, autoApprovalCounts, ON_COUNTERS, SHADOW_COUNTERS, type AutoApprovalLineMode } from '../../shared/autopilot/auto-approval-summary'
 import { guardCountText, guardRuleText } from '../../shared/autopilot/guard-deny'
 import { type FactSource, type Span } from '../../shared/flight-recorder/spans'
 import { selfTime } from '../../shared/flight-recorder/summary'
@@ -419,16 +419,11 @@ function Source({ span, view }: { span: Span; view: RunView }) {
   )
 }
 
-/** The name of each mode and its counters, in the order the chat names them. */
-const COUNTERS: Record<AutoApprovalLineMode, { label: string; names: readonly string[] }> = {
-  on: { label: 'On', names: ON_COUNTERS },
-  all: { label: 'All', names: ALL_COUNTERS },
-  shadow: { label: 'Shadow', names: SHADOW_COUNTERS },
-}
+const MODE_LABELS: Record<AutoApprovalLineMode, string> = { on: 'On', all: 'All', shadow: 'Shadow' }
 
-/** «allow 3 · deny 1 · park 0 · hard-deny 0»: one mode's counters. */
-function Counters({ mode, counts }: { mode: AutoApprovalLineMode; counts: Readonly<Record<string, number>> }) {
-  const { label, names } = COUNTERS[mode]
+/** «On: allow 3 · deny 1 · park 0 · hard-deny 0»: the counters `names` of one mode, in the order the chat names them. */
+function Counters({ mode, names, counts }: { mode: AutoApprovalLineMode; names: readonly string[]; counts: Readonly<Record<string, number>> }) {
+  const label = MODE_LABELS[mode]
   return (
     <span data-testid={`run-history-auto-approval-${mode}`}>
       {label}:{' '}
@@ -446,7 +441,7 @@ function Counters({ mode, counts }: { mode: AutoApprovalLineMode; counts: Readon
 export function AutoApprovalBlock({ view }: { view: RunView }) {
   const approval = view.autoApproval
   if (approval === undefined) return null
-  // What was allowed at All comes apart from the rest (runAutoApprovalSchema); the list is one, by time.
+  // What was decided at All comes apart from the rest (runAutoApprovalSchema); the list is one, by time.
   const decisions = approval.all === undefined ? approval.decisions : [...approval.decisions, ...approval.all].sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
   if (decisions.length === 0) return null
   const { on, shadow, all } = autoApprovalCounts(decisions)
@@ -454,9 +449,9 @@ export function AutoApprovalBlock({ view }: { view: RunView }) {
     <section className="w-fr-approval" data-testid="run-history-auto-approval" aria-label="Auto-approval">
       <div className="w-fr-approval__head">
         <b>Auto-approval</b>
-        {on !== null ? <Counters mode="on" counts={on} /> : null}
-        {all !== undefined ? <Counters mode="all" counts={all} /> : null}
-        {shadow !== null ? <Counters mode="shadow" counts={shadow} /> : null}
+        {on !== null ? <Counters mode="on" names={ON_COUNTERS} counts={on} /> : null}
+        {all !== undefined ? <Counters mode="all" names={allNamed(all)} counts={all} /> : null}
+        {shadow !== null ? <Counters mode="shadow" names={SHADOW_COUNTERS} counts={shadow} /> : null}
         {approval.shadowSoFar !== null ? (
           <span className="w-fr-muted" data-testid="run-history-auto-approval-so-far" title="Every Run of the Project so far: switch to On once the would-allow list looks right">
             Shadow: {approval.shadowSoFar} decisions so far

@@ -326,8 +326,9 @@
 //                  vendor, mode,     Session (worfy-auto-approve ticket 04) while Auto-approval was
 //                  outcome, rule,    Shadow or On, or worfy answered it at All (worfy-polish ticket
 //                  tool, targets,    497); mode: `shadow`, `on` or `all`, as it was at the request;
-//                                    at All only `allow`, its rule `mode-all`, and a build before
-//                                    that ticket skips the line;
+//                                    at All a permission request is `allow` by the rule `mode-all`,
+//                                    a question or a plan has the policy's outcome and rule, as in
+//                                    On; a build before that ticket skips the line;
 //                                    outcome: `allow`, `deny`, `park`, `hard-deny`, in Shadow
 //                  command?          `would-allow`, `would-deny`, `would-park` (a hard-deny stays
 //                                    `hard-deny`), and `park-answered`, `park-expired` once a parked

@@ -106,7 +106,7 @@ describe('the decisions of a Run in its Journal', () => {
   it('All (worfy-polish ticket 497): its lines count by themselves, not as Shadow', () => {
     const facts = read(started, decision('22:01', 'on', 'deny'), decision('22:02', 'all', 'allow', { rule: 'mode-all' }), decision('22:03', 'all', 'allow', { rule: 'mode-all' }))
     expect(facts.skipped).toBe(0)
-    expect(autoApprovalCounts(facts.autoApproval)).toEqual({ on: { allow: 0, deny: 1, park: 0, 'hard-deny': 0 }, shadow: null, all: { allow: 2 } })
+    expect(autoApprovalCounts(facts.autoApproval)).toEqual({ on: { allow: 0, deny: 1, park: 0, 'hard-deny': 0 }, shadow: null, all: { allow: 2, deny: 0, park: 0, 'hard-deny': 0 } })
     expect(facts.autoApproval.filter(isShadowDecision)).toEqual([])
   })
 
@@ -139,6 +139,10 @@ describe('the line in the Orchestrator\'s chat at the end of a Run', () => {
 
   it('All: what was allowed, by itself after a switch of the mode', () => {
     expect(autoApprovalChatLine(judged('all', 'allow', 'allow'))).toBe('Auto-approval All: allowed 2')
+    // A question and a plan of a run go to the policy at All too: what it refused or parked is named, the zeros are not.
+    expect(autoApprovalChatLine(judged('all', 'allow', 'deny', 'deny'))).toBe('Auto-approval All: allowed 1, denied 2')
+    expect(autoApprovalChatLine(judged('all', 'hard-deny', 'park', 'park-expired'))).toBe('Auto-approval All: allowed 0, parked 1, hard-denied 1')
+    expect(autoApprovalChatLine(judged('all', 'park-expired'))).toBeNull()
     expect(autoApprovalChatLine([...judged('shadow', 'would-allow'), ...judged('all', 'allow'), ...judged('on', 'deny')])).toBe(
       'Auto-approval: allowed 0, denied 1, parked 0 · Auto-approval All: allowed 1 · Shadow: would allow 1, would deny 0, would park 0',
     )
