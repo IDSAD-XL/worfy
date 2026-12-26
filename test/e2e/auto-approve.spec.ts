@@ -10,7 +10,7 @@ import { launchApp } from './helpers'
 // worfy-retry ticket 12) against the built app, on the fake agent, over a temporary data folder.
 // Playwright drives Electron through its debugging port and Node inspector (it starts it with
 // --remote-debugging-port=0 --inspect=0), so this run is the case the setting guards against: any local
-// process could script the window. The menu therefore shows Off, its three positions unavailable with
+// process could script the window. The menu therefore shows Off, its four positions unavailable with
 // why and which mode is saved, and a choice writes nothing; the mode saved in app-settings.json is read
 // at start, and an edit of the file made outside worfy is not picked up by the running app. Choosing a
 // position and the write are covered by test/unit/modes-menu.test.tsx and
@@ -85,16 +85,16 @@ test("Auto-approval in the Orchestrator's Modes menu under a debugging port: Off
     expect(Math.round(own!.height)).toBe(24)
     expect(Math.abs(send!.y + send!.height / 2 - (pickers!.y + pickers!.height / 2))).toBeLessThan(4)
 
-    // In the menu the three positions are unavailable, with the reason; Off is checked.
+    // In the menu the four positions are unavailable, with the reason; Off is checked.
     await button.click()
     await expect(menu.getByRole('group', { name: 'Auto-approval' })).toBeVisible()
-    for (const name of ['Off', 'Shadow', 'On']) {
+    for (const name of ['Off', 'Shadow', 'On', 'All']) {
       await expect(position(name)).toHaveAttribute('aria-disabled', 'true')
       await expect(position(name)).toHaveAttribute('title', /^Auto-approval is off: worfy runs with a debugging port open \(--remote-debugging-port\), so any program on this Machine could turn it on\.$/u)
     }
     await expect(position('Off')).toHaveAttribute('aria-checked', 'true')
     // The reason is text in the menu too, wrapped to its width: more than one line, no wider than a position.
-    const reason = menu.getByText('worfy runs with a debugging port open (--remote-debugging-port). Restart worfy without it to choose Shadow or On.', { exact: true })
+    const reason = menu.getByText('worfy runs with a debugging port open (--remote-debugging-port). Restart worfy without it to choose Shadow, On or All.', { exact: true })
     await expect(reason).toBeVisible()
     const [text, row] = [await reason.boundingBox(), await position('On').boundingBox()]
     expect(text!.height).toBeGreaterThan(24)

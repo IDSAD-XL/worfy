@@ -7,7 +7,8 @@
 // Only the Orchestrator's field has it. Eco mode shows `workflow.agents` of the Profile as main reads it
 // (eco — on), a choice writes the other value with the fingerprint it read, and a write that did not go
 // through shows a toast and the Profile as it is now. Auto-approval shows the mode main reads for the
-// Project (Off / Shadow / On), choosing another position writes it through `autoApproval.set`, and a
+// Project (Off / Shadow / On / All), choosing another position writes it through `autoApproval.set` — All only after
+// the question of ApproveAllDialog.tsx (worfy-polish ticket 497) —, and a
 // write that did not go through shows a toast and the mode read again; under a debugging port it is Off
 // and unavailable. Auto-continue (worfy-retry ticket 02), the third item, shows whether main reads it
 // on for the Project, a choice writes the other value through `autoContinue.set`, a change made in
@@ -77,7 +78,7 @@ interface FakeMain {
 
 let main: FakeMain
 
-const MODES: readonly string[] = ['off', 'shadow', 'on']
+const MODES: readonly string[] = ['off', 'shadow', 'on', 'all']
 const ECO_OFF: EcoModeState = { available: true, on: false, fingerprint: FP_OFF }
 const ECO_ON: EcoModeState = { available: true, on: true, fingerprint: FP_ON }
 
@@ -207,7 +208,7 @@ async function mount(sessionId: string | null = SESSION) {
   await settle()
 }
 
-type Name = 'Off' | 'Shadow' | 'On'
+type Name = 'Off' | 'Shadow' | 'On' | 'All'
 const trigger = () => screen.getByRole('button', { name: /^Modes/u })
 const menu = () => screen.queryByRole('menu', { name: 'Modes' })
 const ecoItem = () => within(menu()!).getByRole('menuitemcheckbox', { name: /^Eco mode/u })
@@ -221,7 +222,7 @@ const expectReason = (text: string) => {
   expect(line?.textContent).toBe(text)
   expect(line!.previousElementSibling?.textContent).toBe('Auto-approval')
   expect(line!.closest('[title], [aria-hidden]')).toBeNull()
-  for (const name of ['Off', 'Shadow', 'On'] as const) {
+  for (const name of ['Off', 'Shadow', 'On', 'All'] as const) {
     expect(position(name).getAttribute('aria-disabled')).toBe('true')
     expect(document.getElementById(position(name).getAttribute('aria-describedby') ?? '')).toBe(line)
   }
@@ -237,7 +238,7 @@ const expectItemReason = (item: HTMLElement, text: string | null) => {
   expect(line.closest('[title], [aria-hidden]')).toBeNull()
 }
 const items = () => [...menu()!.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"], [role="menuitemradio"]')]
-/** The state icon of an item on the button: on, off, shadow or unknown. */
+/** The state icon of an item on the button: on, off, shadow, all or unknown. */
 const slot = (item: 'eco' | 'auto-approval' | 'auto-continue') => trigger().querySelector<HTMLElement>(`[data-mode-item="${item}"]`)!
 /** What main was asked of the modes; other channels (projects.list) do not count. */
 const modeCalls = () => main.calls.filter((call) => /^(ecoMode|autoApproval|autoContinue)\./u.test(call.channel))
@@ -340,7 +341,7 @@ describe('the Modes button', () => {
       })
     const seen = new Map<string, string[]>()
     for (const eco of [ECO_OFF, ECO_ON, { available: false, reason: 'no Profile' } as EcoModeState]) {
-      for (const auto of ['off', 'shadow', 'on', 'cannot read'] as Answer[]) {
+      for (const auto of ['off', 'shadow', 'on', 'all', 'cannot read'] as Answer[]) {
         for (const cont of [false, true, 'cannot read']) {
           main = preload({ eco: [eco], auto: [auto], cont: [cont] })
           await mount()
@@ -349,8 +350,8 @@ describe('the Modes button', () => {
         }
       }
     }
-    // Every combination of the three states: 3 × 4 × 3.
-    expect(seen.size).toBe(36)
+    // Every combination of the three states: 3 × 5 × 3.
+    expect(seen.size).toBe(45)
     expect(new Set([...seen.values()].map((each) => JSON.stringify(each))).size).toBe(1)
     expect(seen.get('on/on/on')).toEqual(['Modes', 'w-modes__slot 10x10 0 0 16 16', 'w-modes__slot 10x10 0 0 16 16', 'w-modes__slot 10x10 0 0 16 16'])
     expect(seen.has('unknown/unknown/unknown')).toBe(true)
@@ -382,10 +383,11 @@ describe('the keyboard', () => {
     await settle()
     expect(menu()).not.toBeNull()
     expect(trigger().getAttribute('aria-expanded')).toBe('true')
-    // The roles: one menu, a checkbox item, then the group of three radio items.
+    // The roles: one menu, a checkbox item, then the group of four radio items.
     expect(items().map((item) => `${item.getAttribute('role')} ${item.getAttribute('aria-checked')}`)).toEqual([
       'menuitemcheckbox false',
       'menuitemradio true',
+      'menuitemradio false',
       'menuitemradio false',
       'menuitemradio false',
       'menuitemcheckbox false',
@@ -399,6 +401,8 @@ describe('the keyboard', () => {
     await press(contItem(), 'ArrowDown')
     expect(document.activeElement).toBe(contItem())
     await press(contItem(), 'ArrowUp')
+    expect(document.activeElement).toBe(position('All'))
+    await press(position('All'), 'ArrowUp')
     expect(document.activeElement).toBe(position('On'))
     await press(position('On'), 'ArrowUp')
     expect(document.activeElement).toBe(position('Shadow'))
@@ -681,8 +685,8 @@ describe('Eco mode in the menu', () => {
 })
 
 describe('Auto-approval in the menu', () => {
-  it('shows the mode main reads; the three positions, each with its caption, line and tooltip, the one in force checked', async () => {
-    const { AUTO_APPROVAL_OFF, AUTO_APPROVAL_SHADOW, AUTO_APPROVAL_ON } = await import('../../src/renderer/session/modes/auto-approval')
+  it('shows the mode main reads; the four positions, each with its caption, line and tooltip, the one in force checked', async () => {
+    const { AUTO_APPROVAL_OFF, AUTO_APPROVAL_SHADOW, AUTO_APPROVAL_ON, AUTO_APPROVAL_ALL } = await import('../../src/renderer/session/modes/auto-approval')
     main = preload({ auto: ['shadow'] })
     await mount()
     expect(autoCalls()).toEqual([{ channel: 'autoApproval.read', input: { projectId: PROJECT } }])
@@ -691,21 +695,22 @@ describe('Auto-approval in the menu', () => {
     await openMenu()
     expect(group().textContent).toMatch(/^Auto-approval/u)
     const radios = within(group()).getAllByRole('menuitemradio')
-    expect(radios.map((item) => item.querySelector('.w-modes__item-label')?.textContent)).toEqual(['Off', 'Shadow', 'On'])
-    expect(radios.map((item) => item.querySelector('.w-modes__item-detail')?.textContent)).toEqual(['Refuse every request', 'Refuse, and log what would pass', 'Answer by the Approval policy'])
-    expect(radios.map((item) => item.getAttribute('aria-checked'))).toEqual(['false', 'true', 'false'])
-    expect(radios.map(marked)).toEqual([false, true, false])
-    expect(radios.map((item) => item.getAttribute('aria-disabled'))).toEqual([null, null, null])
-    expect(radios.map((item) => item.hasAttribute('data-read-only'))).toEqual([false, false, false])
+    expect(radios.map((item) => item.querySelector('.w-modes__item-label')?.textContent)).toEqual(['Off', 'Shadow', 'On', 'All'])
+    expect(radios.map((item) => item.querySelector('.w-modes__item-detail')?.textContent)).toEqual(['Refuse every request', 'Refuse, and log what would pass', 'Answer by the Approval policy', 'Allow every request, in every Session'])
+    expect(radios.map((item) => item.getAttribute('aria-checked'))).toEqual(['false', 'true', 'false', 'false'])
+    expect(radios.map(marked)).toEqual([false, true, false, false])
+    expect(radios.map((item) => item.getAttribute('aria-disabled'))).toEqual([null, null, null, null])
+    expect(radios.map((item) => item.hasAttribute('data-read-only'))).toEqual([false, false, false, false])
     expect(trigger().hasAttribute('data-read-only')).toBe(false)
     expect(position('Off').title).toBe(AUTO_APPROVAL_OFF)
     expect(position('Shadow').title).toBe(AUTO_APPROVAL_SHADOW)
     expect(position('On').title).toBe(AUTO_APPROVAL_ON)
-    expect(new Set([AUTO_APPROVAL_OFF, AUTO_APPROVAL_SHADOW, AUTO_APPROVAL_ON]).size).toBe(3)
+    expect(position('All').title).toBe(AUTO_APPROVAL_ALL)
+    expect(new Set([AUTO_APPROVAL_OFF, AUTO_APPROVAL_SHADOW, AUTO_APPROVAL_ON, AUTO_APPROVAL_ALL]).size).toBe(4)
     // Nothing in the way: no line with a reason, and the heading stands right over the positions.
     expect(reasonLine()).toBeNull()
-    expect([...group().children].map((child) => child.getAttribute('role'))).toEqual([null, 'menuitemradio', 'menuitemradio', 'menuitemradio'])
-    expect(radios.map((item) => item.hasAttribute('aria-describedby'))).toEqual([false, false, false])
+    expect([...group().children].map((child) => child.getAttribute('role'))).toEqual([null, 'menuitemradio', 'menuitemradio', 'menuitemradio', 'menuitemradio'])
+    expect(radios.map((item) => item.hasAttribute('aria-describedby'))).toEqual([false, false, false, false])
     expect(autoCalls()).toHaveLength(1)
   })
 
@@ -762,7 +767,7 @@ describe('Auto-approval in the menu', () => {
     expect(await shownToasts()).toEqual([{ kind: 'error', text: 'Auto-approval was not set to On: app-settings.json could not be written' }])
   })
 
-  it('a read that failed: the three positions unavailable, saying why; a choice writes nothing; Eco mode still works', async () => {
+  it('a read that failed: the positions unavailable, saying why; a choice writes nothing; Eco mode still works', async () => {
     main = preload({ auto: ['demo-0000000d is not a Project of this Machine'] })
     await mount()
     expect(slot('auto-approval').getAttribute('data-state')).toBe('unknown')
@@ -799,7 +804,7 @@ describe('Auto-approval in the menu', () => {
     expect(slot('auto-approval').getAttribute('data-state')).toBe('shadow')
   })
 
-  it('a debugging port open: Off in force, the three positions unavailable, the tooltip says why and what was saved; nothing written', async () => {
+  it('a debugging port open: Off in force, the positions unavailable, the tooltip says why and what was saved; nothing written', async () => {
     const reason = 'worfy runs with a debugging port open (--remote-debugging-port)'
     main = preload({ auto: [{ mode: 'off', saved: 'on', blocked: reason }] })
     await mount()
@@ -822,7 +827,7 @@ describe('Auto-approval in the menu', () => {
     main = preload({ auto: [{ mode: 'off', saved: 'on', blocked: 'worfy runs with a debugging port open (--remote-debugging-port)' }] })
     await mount()
     await openMenu()
-    expectReason('worfy runs with a debugging port open (--remote-debugging-port). Restart worfy without it to choose Shadow or On. The saved mode, On, applies again then.')
+    expectReason('worfy runs with a debugging port open (--remote-debugging-port). Restart worfy without it to choose Shadow, On or All. The saved mode, On, applies again then.')
   })
 
   it('the reason goes from an open menu once nothing holds the mode back', async () => {
@@ -859,7 +864,78 @@ describe('Auto-approval in the menu', () => {
     await mount()
     await openMenu()
     expect(position('On').title).toBe(`Auto-approval is off: ${reason}, so any program on this Machine could turn it on.`)
-    expectReason(`${reason}. Restart worfy without it to choose Shadow or On.`)
+    expectReason(`${reason}. Restart worfy without it to choose Shadow, On or All.`)
+  })
+})
+
+describe('choosing Auto-approval All (worfy-polish ticket 497)', () => {
+  const dialog = () => screen.queryByRole('dialog', { name: 'Allow everything in this Project?' })
+  const button = (name: string) => within(dialog()!).getByRole('button', { name })
+  const written = () => autoCalls().filter((call) => call.channel === 'autoApproval.set').map((call) => (call.input as { mode: string }).mode)
+
+  it('asks once first: what is allowed without asking, in which Sessions, that worfy cannot undo it; nothing is written until "Allow everything"', async () => {
+    main = preload({ auto: ['on'] })
+    await mount()
+    await choose('All')
+    expect(menu()).toBeNull()
+    expect(written()).toEqual([])
+    const text = dialog()!.textContent ?? ''
+    for (const words of ['running any command', 'outside the Project', 'git push', 'Integrations', 'Subagents, Autopilot and Schedules', 'on this Machine', 'Questions and plans in your Sessions still wait for you', 'worfy cannot undo']) expect(text).toContain(words)
+    // Enter right after opening allows nothing.
+    expect(document.activeElement).toBe(button('Cancel'))
+    await click(button('Allow everything'))
+    expect(dialog()).toBeNull()
+    expect(written()).toEqual(['all'])
+    expect(slot('auto-approval').getAttribute('data-state')).toBe('all')
+    expect(trigger().getAttribute('aria-label')).toContain('Auto-approval all')
+    expect(document.activeElement).toBe(trigger())
+  })
+
+  it('Cancel and Esc leave the mode as it was, the focus back on the button', async () => {
+    main = preload({ auto: ['shadow'] })
+    await mount()
+    await choose('All')
+    await click(button('Cancel'))
+    expect(dialog()).toBeNull()
+    expect(document.activeElement).toBe(trigger())
+    await choose('All')
+    await press(button('Cancel'), 'Escape')
+    expect(dialog()).toBeNull()
+    expect(written()).toEqual([])
+    expect(slot('auto-approval').getAttribute('data-state')).toBe('shadow')
+  })
+
+  it('another mode is chosen from All without a question, and All in force asks nothing', async () => {
+    main = preload({ auto: ['all'] })
+    await mount()
+    await choose('All')
+    expect(dialog()).toBeNull()
+    await choose('Off')
+    expect(dialog()).toBeNull()
+    expect(written()).toEqual(['off'])
+  })
+
+  it('the question goes when the mode cannot be chosen any more or All was set elsewhere, and does not come back by itself', async () => {
+    main = preload({ auto: ['off'] })
+    await mount()
+    const changed = (mode: AutoApprovalMode, blocked: string | null = null) => act(() => main.emit('autoApproval.changed', { projectId: PROJECT, state: { mode, saved: mode, blocked } }))
+    for (const [mode, blocked] of [['all', null], ['off', 'worfy runs with the Node inspector open (--inspect)']] as const) {
+      await choose('All')
+      expect(dialog()).not.toBeNull()
+      changed(mode, blocked)
+      expect(dialog()).toBeNull()
+      changed('off')
+      expect(dialog()).toBeNull()
+    }
+    expect(written()).toEqual([])
+  })
+
+  it('the icon and the checked item have a look no other mode has', () => {
+    const css = readFileSync(join(process.cwd(), 'src/renderer/session/session.css'), 'utf8').replaceAll('\r\n', '\n')
+    const colour = (state: string) => css.split(`.w-modes__slot[data-state='${state}'] {`)[1]?.split('}')[0]?.trim()
+    expect(colour('all')).toBe('color: var(--blocked-text);')
+    for (const state of ['on', 'off', 'shadow', 'unknown']) expect(colour(state)).not.toBe(colour('all'))
+    expect(css).toContain(".w-modes__item[aria-checked='true'][data-mode='all'] .w-modes__item-label {")
   })
 })
 
@@ -872,6 +948,18 @@ describe('a window on a Linked machine', () => {
   const DEBUG = 'worfy runs with a debugging port open (--remote-debugging-port)'
   const onLinked = () => window.history.replaceState(null, '', `/?machine=${MACHINE}`)
   const writes = () => modeCalls().filter((call) => call.channel.endsWith('.set'))
+
+  it('Auto-approval All: the question names the Machine whose Sessions it covers, and the choice goes there', async () => {
+    onLinked()
+    main = preload({ machines: { [MACHINE]: 'Studio Mac' }, auto: ['off'] })
+    await mount()
+    await choose('All')
+    const question = screen.getByRole('dialog', { name: 'Allow everything in this Project?' })
+    expect(question.textContent).toContain('every Session of this Project on Studio Mac')
+    expect(question.textContent).not.toContain('this Machine')
+    await click(within(question).getByRole('button', { name: 'Allow everything' }))
+    expect(writes()).toEqual([{ channel: 'autoApproval.set', input: { projectId: PROJECT, mode: 'all' }, machine: MACHINE }])
+  })
 
   it('full access: the menu shows the modes of the Machine of the Project, and every choice goes there through linked.invoke', async () => {
     onLinked()
@@ -1008,7 +1096,7 @@ describe('a window on a Linked machine', () => {
     main = preload({ auto: [{ mode: 'off', saved: 'shadow', blocked: DEBUG }] })
     await mount()
     await openMenu()
-    expectReason(`On the Machine of the Project ${DEBUG}. Restart worfy there without it to choose Shadow or On. The saved mode, Shadow, applies again then.`)
+    expectReason(`On the Machine of the Project ${DEBUG}. Restart worfy there without it to choose Shadow, On or All. The saved mode, Shadow, applies again then.`)
   })
 
   // worfy-polish ticket 283: the worfy there calls its own Machine "this Machine".
@@ -1049,7 +1137,7 @@ describe('a window on a Linked machine', () => {
     main = preload({ machines: { [MACHINE]: 'Studio Mac' }, auto: [{ mode: 'off', saved: 'off', blocked: DEBUG }] })
     await mount()
     await openMenu()
-    expectReason(`On Studio Mac ${DEBUG}. Restart worfy there without it to choose Shadow or On.`)
+    expectReason(`On Studio Mac ${DEBUG}. Restart worfy there without it to choose Shadow, On or All.`)
     expect(position('On').title).toBe(`Auto-approval is off: ${DEBUG}, so any program on Studio Mac could turn it on.`)
   })
 

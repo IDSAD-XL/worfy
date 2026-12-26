@@ -2871,7 +2871,8 @@
    button has the look of the pickers next to it (theme/select.css), only tighter: 24 px tall, a 1 px
    border, a muted caption, then one icon per item of the menu, each in a slot of a fixed width, so the
    button is as wide in every combination of states. An item that is on shows its icon bright (the
-   green of "ready"), one that is off muted, Auto-approval Shadow as an outline, and an item whose
+   green of "ready"), one that is off muted, Auto-approval Shadow as an outline, Auto-approval All in the
+   red of "blocked", which no other state has (worfy-polish ticket 497), and an item whose
    state is not known (being read, unavailable, another Machine's) faint. The slots draw no ring and
    no fill of their own: the icon alone carries the state. In a window that shows a Linked machine the
    button loses its fill, as a disabled picker does; it still opens the menu. */
@@ -2948,12 +2949,15 @@
   stroke-width: 1.6;
   stroke-linejoin: round;
 }
+.w-modes__slot[data-state='all'] {
+  color: var(--blocked-text);
+}
 .w-modes__slot[data-state='unknown'] {
   opacity: 0.3;
 }
 
 /* The menu over the button, the kit's Menu (theme/kit/menu.css), its layer from the scale:
-   Eco mode, a line, the group of the three positions of Auto-approval under its heading, a line, then
+   Eco mode, a line, the group of the four positions of Auto-approval under its heading, a line, then
    Auto-continue (worfy-retry ticket 02). Each
    item has a slot for the check mark in front, its caption and a muted line after it. */
 .w-modes__menu {
@@ -3035,6 +3039,10 @@
 .w-modes__item[aria-checked='true']:is([data-item='eco'], [data-item='auto-continue'], [data-mode='on']) .w-modes__check,
 .w-modes__item[aria-checked='true']:is([data-item='eco'], [data-item='auto-continue'], [data-mode='on']) .w-modes__item-label {
   color: var(--ready-text);
+}
+.w-modes__item[aria-checked='true'][data-mode='all'] .w-modes__check,
+.w-modes__item[aria-checked='true'][data-mode='all'] .w-modes__item-label {
+  color: var(--blocked-text);
 }
 .w-modes__item-label {
   flex: 1;

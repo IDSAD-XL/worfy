@@ -24,6 +24,8 @@ export interface SubagentRun {
   /** null while it runs. */
   status: string | null
   summary: string | null
+  /** The calls of its own that Auto-approval All said "yes" to, by id (worfy-polish ticket 497); absent without one. */
+  approved?: string[]
 }
 
 export interface ToolCall {
@@ -34,7 +36,14 @@ export interface ToolCall {
   result: { content: string; isError: boolean } | null
   /** The subagent this call started (the Agent tool). */
   subagent: SubagentRun | null
+  /** Auto-approval All said "yes" to its permission request (worfy-polish ticket 497); absent otherwise. */
+  approved?: true
 }
+
+type Approval = EventOf<'auto_approval'>
+
+/** The call an event says Auto-approval All let through; null for any other event. */
+const approvedCall = (event: Approval): string | null => (event.mode === 'all' && event.outcome === 'allow' ? (event.toolUseId ?? null) : null)
 
 /**
  * A row of the transcript. `at`: when the event that opened the row happened (the event's `at`,
@@ -100,6 +109,8 @@ export function foldTranscript(events: readonly AgentEvent[], extensionTypes: Re
   const subagents = new Map<string, SubagentRun>()
   // The tasks of Bash calls inside Subagents (`local_bash`): no Subagents.
   const bashTasks = new Set<string>()
+  // The calls Auto-approval All let through, known before the rows: the approval may come before its call's own event.
+  const approved = new Set(events.map((event) => (event.type === 'auto_approval' ? approvedCall(event) : null)))
   let streamingText: number | null = null
   let streamingThinking: number | null = null
   // The open group of tool calls: the next tool_use joins it until another row comes between.
@@ -197,7 +208,7 @@ export function foldTranscript(events: readonly AgentEvent[], extensionTypes: Re
       }
       case 'tool_use': {
         if (event.parentToolUseId !== null) return
-        const call: ToolCall = { id: event.id, name: event.name, input: event.input, result: null, subagent: null }
+        const call: ToolCall = { id: event.id, name: event.name, input: event.input, result: null, subagent: null, ...(approved.has(event.id) ? { approved: true } : {}) }
         calls.set(event.id, call)
         if (group === null) {
           const opened: Extract<TranscriptItem, { kind: 'tools' }> = { kind: 'tools', key, at, calls: [call] }
@@ -244,6 +255,13 @@ export function foldTranscript(events: readonly AgentEvent[], extensionTypes: Re
         subagents.set(event.taskId, run)
         if (call) call.subagent = run
         else push({ kind: 'subagent', key, at, run, ...(event.toolUseId === null ? {} : { toolUseId: event.toolUseId }) })
+        return
+      }
+      case 'auto_approval': {
+        // A Subagent's call has no row here: its approval counts on the Subagent's own.
+        const call = approvedCall(event)
+        const run = event.agent === undefined ? undefined : subagents.get(event.agent)
+        if (call !== null && run !== undefined) run.approved = [...(run.approved ?? []), call]
         return
       }
       case 'hook': {

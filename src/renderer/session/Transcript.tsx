@@ -486,7 +486,16 @@ function StepOutcome({ outcome }: { outcome: SubagentStep['outcome'] }) {
   )
 }
 
-function StepRow({ step }: { step: SubagentStep }) {
+/** The mark of a call Auto-approval All said "yes" to (worfy-polish ticket 497); `count`: of how many, on a line that stands for several. */
+function ApprovedMark({ count }: { count?: number }) {
+  return (
+    <span className="w-tr__muted" style={{ flex: 'none' }} title={`Auto-approval All said yes to ${count === undefined ? 'this call' : count === 1 ? 'one call here' : `${count} calls here`}`} data-testid="tool-approved">
+      {count === undefined ? '' : `${count} `}auto-approved
+    </span>
+  )
+}
+
+function StepRow({ step, approved }: { step: SubagentStep; approved: boolean }) {
   // Steps come seconds apart: the clock with seconds, the date and all in the tooltip.
   const when = rowTimeOf(step.at, step.at ?? 0)
   return (
@@ -497,6 +506,7 @@ function StepRow({ step }: { step: SubagentStep }) {
       <span className="w-mono" style={STEP_STYLES.text} title={step.text} data-testid="transcript-subagent-step-text">
         {step.text}
       </span>
+      {approved ? <ApprovedMark /> : null}
       <StepOutcome outcome={step.outcome} />
     </li>
   )
@@ -509,7 +519,7 @@ function SubagentStepList({ id, run, callId }: { id: string; run: SubagentRun; c
   const shown = useMemo(() => subagentSteps(own ?? []), [own])
   return (
     <ol id={id} style={STEP_STYLES.list} data-testid="transcript-subagent-steps">
-      {shown.length === 0 ? <li className="w-tr__muted">No steps yet</li> : shown.map((step) => <StepRow key={step.id} step={step} />)}
+      {shown.length === 0 ? <li className="w-tr__muted">No steps yet</li> : shown.map((step) => <StepRow key={step.id} step={step} approved={run.approved?.includes(step.id) === true} />)}
     </ol>
   )
 }
@@ -533,6 +543,7 @@ function SubagentRow({ item, findId }: { item: Extract<TranscriptItem, { kind: '
       <span className="w-tr__tool-summary" data-find={findId}>
         {item.run.description ?? item.run.taskId}
       </span>
+      {item.run.approved === undefined ? null : <ApprovedMark count={item.run.approved.length} />}
       <SubagentStatus run={item.run} callId={item.toolUseId} />
     </>
   )
@@ -600,6 +611,8 @@ function ToolRow({ call, row }: { call: ToolCall; row: string }) {
           <span className="w-tr__tool-summary w-mono" title={summary} data-find={partId(row, `${call.id}:line`)}>
             {summary}
           </span>
+          {call.approved === true ? <ApprovedMark /> : null}
+          {call.subagent?.approved === undefined ? null : <ApprovedMark count={call.subagent.approved.length} />}
           <ToolStatus call={call} />
         </button>
         <MoveRowToBackground id={call.id} />
@@ -623,11 +636,13 @@ function ToolRow({ call, row }: { call: ToolCall; row: string }) {
 function FoldedTools({ calls, row, reveal }: { calls: readonly ToolCall[]; row: string; reveal: string | null }) {
   const [open, setOpen] = useLine(`${row}:tools:${calls[0]?.id ?? ''}`, reveal)
   const running = calls.some((call) => call.result === null)
+  const approved = calls.filter((call) => call.approved === true).length
   return (
     <div className="w-tr__folded-tools" data-testid="tools-folded">
       <button type="button" className="w-tr__fold-line w-tr__folded-line" aria-expanded={open} onClick={() => setOpen(!open)}>
         <Chevron open={open} />
         <span className="w-tr__muted">{calls.length === 1 ? '1 tool' : `${calls.length} tools`}</span>
+        {approved === 0 ? null : <ApprovedMark count={approved} />}
         {running ? (
           <span className="w-tr__status w-tr__status--working" data-testid="tools-running">
             <Spinner />

@@ -7,8 +7,10 @@ import { readOnlyNow } from '../../projects/read-only-now'
 import { showToast } from '../../toast/toasts'
 import { reasonFrom, useModesPlace } from './project-machine'
 
-// Auto-approval of the Orchestrator's Project (worfy-auto-approve ticket 06), the group of three
-// positions — Off, Shadow, On — in the Modes menu (composer/Modes.tsx, worfy-retry ticket 12). It shows
+// Auto-approval of the Orchestrator's Project (worfy-auto-approve ticket 06), the group of four
+// positions — Off, Shadow, On, All — in the Modes menu (composer/Modes.tsx, worfy-retry ticket 12). All
+// (worfy-polish ticket 497) says yes to every permission request in every Session of the Project; the menu
+// asks once before it is chosen (ApproveAllDialog.tsx). It shows
 // the mode as main reads it from app-settings.json of worfy's data folder (`autoApproval.read`,
 // src/main/ipc/auto-approve.ts), and choosing another position writes it (`autoApproval.set`). The mode
 // is this Machine's setting, not the Profile's (spec of worfy-auto-approve, "decided without the
@@ -16,18 +18,18 @@ import { reasonFrom, useModesPlace } from './project-machine'
 // Machine shows at once (`autoApproval.changed`). A window that shows a Linked machine reads and sets the
 // mode of that Machine through the link (worfy-retry ticket 13): with full access the group changes it,
 // with read-only access it shows it, unavailable with the read-only hint. While worfy runs with a
-// debugging port open, main keeps the mode Off and refuses Shadow and On (any local process could script
+// debugging port open, main keeps the mode Off and refuses the others (any local process could script
 // this window then): the group shows Off, unavailable, with why and the saved mode. The same port open on
 // this Machine while its window shows a Linked machine: `linked.invoke` lets only Off out
 // (src/main/ipc/linked.ts), and the group is unavailable with why (`autoApproval.blockedHere`). Why the group
 // is unavailable stands in the menu as text too, shorter than the tooltip and with what to do (worfy-polish
-// ticket 270): three greyed rows alone do not say it. Both name the Machine of the Project when it is not
+// ticket 270): greyed rows alone do not say it. Both name the Machine of the Project when it is not
 // this one (worfy-polish ticket 283, project-machine.ts).
 //
 // No `order` here: every .tsx of composer/ is an item of the bar (src/renderer/shell/registry.ts).
 
 /** The caption of each position. */
-export const AUTO_APPROVAL_LABELS: Readonly<Record<AutoApprovalMode, string>> = { off: 'Off', shadow: 'Shadow', on: 'On' }
+export const AUTO_APPROVAL_LABELS: Readonly<Record<AutoApprovalMode, string>> = { off: 'Off', shadow: 'Shadow', on: 'On', all: 'All' }
 
 /** The tooltip of Off: what an unattended Run does with a permission request in it. */
 export const AUTO_APPROVAL_OFF = 'Auto-approval off: in an unattended Run every permission request is refused, as before.'
@@ -36,12 +38,15 @@ export const AUTO_APPROVAL_SHADOW = 'Auto-approval shadow: requests are still re
 /** The tooltip of On. */
 export const AUTO_APPROVAL_ON =
   'Auto-approval on: in an unattended Run worfy answers permission requests by the Approval policy — allows what stays inside the Project, denies with a hint or parks the rest. Hard deny always applies.'
+/** The tooltip of All: the one position that acts in the Sessions with a person too. */
+export const AUTO_APPROVAL_ALL =
+  'Auto-approval all: worfy says yes to every permission request in every Session of this Project — yours, Autopilot and Schedules — and asks nothing. Questions and plans in your Sessions still wait for you.'
 
 /** The tooltip of each position. */
-export const AUTO_APPROVAL_TITLES: Readonly<Record<AutoApprovalMode, string>> = { off: AUTO_APPROVAL_OFF, shadow: AUTO_APPROVAL_SHADOW, on: AUTO_APPROVAL_ON }
+export const AUTO_APPROVAL_TITLES: Readonly<Record<AutoApprovalMode, string>> = { off: AUTO_APPROVAL_OFF, shadow: AUTO_APPROVAL_SHADOW, on: AUTO_APPROVAL_ON, all: AUTO_APPROVAL_ALL }
 
 /** The line under each position in the menu. */
-export const AUTO_APPROVAL_DETAILS: Readonly<Record<AutoApprovalMode, string>> = { off: 'Refuse every request', shadow: 'Refuse, and log what would pass', on: 'Answer by the Approval policy' }
+export const AUTO_APPROVAL_DETAILS: Readonly<Record<AutoApprovalMode, string>> = { off: 'Refuse every request', shadow: 'Refuse, and log what would pass', on: 'Answer by the Approval policy', all: 'Allow every request, in every Session' }
 
 /**
  * The tooltip while main keeps the mode Off: why, and what applies once the reason is gone. `machine` — the
@@ -63,7 +68,7 @@ export function blockedHereTitle(blocked: string): string {
  */
 export function blockedReason(blocked: string, saved: AutoApprovalMode, machine: string | null): string {
   const what = machine === null ? `${blocked}. Restart worfy` : `On ${machine} ${blocked}. Restart worfy there`
-  const why = `${what} without it to choose Shadow or On.`
+  const why = `${what} without it to choose Shadow, On or All.`
   return saved === 'off' ? why : `${why} The saved mode, ${AUTO_APPROVAL_LABELS[saved]}, applies again then.`
 }
 
@@ -90,6 +95,8 @@ export interface AutoApproval {
   busy: boolean
   /** The window has read-only access to the Machine of the Project: the group shows the mode and changes nothing. */
   readOnly: boolean
+  /** The name of the Linked machine the Project lives on; null — this Machine. */
+  machine: string | null
   /** Writes `mode`; does nothing while unavailable or busy, or when it is the mode in force. */
   choose: (mode: AutoApprovalMode) => void
 }
@@ -104,7 +111,7 @@ export function useAutoApproval(projectId: string, onThisMachine = false): AutoA
   const { ipc, readOnly, machine } = useModesPlace(onThisMachine)
   const elsewhere = machine !== null
   const [shown, setShown] = useState<Shown>(undefined)
-  /** Why this Machine lets no Shadow or On out to a Linked machine; null — nothing, or a window on this Machine. */
+  /** Why this Machine lets no mode but Off out to a Linked machine; null — nothing, or a window on this Machine. */
   const [blockedHere, setBlockedHere] = useState<string | null>(null)
   /** The mode being written; null while no write runs. */
   const [writing, setWriting] = useState<AutoApprovalMode | null>(null)
@@ -197,6 +204,7 @@ export function useAutoApproval(projectId: string, onThisMachine = false): AutoA
     reading: current === undefined,
     busy: writing !== null,
     readOnly: readOnly !== null,
+    machine,
     choose: (mode) => {
       // readOnlyNow: the level may have gone read-only since the group was drawn.
       if (unavailable !== null || writing !== null || state === null || state.mode === mode || readOnlyNow() !== null) return
