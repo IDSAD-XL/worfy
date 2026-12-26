@@ -363,8 +363,8 @@
 //                                    written after run-stopped while the run waits to give the
 //                                    Orchestrator back
 //   run-stopping   reason, wave,     a graceful Stop (worfy-week ticket 18, ADR-0051): the run takes
-//                  tickets, inWork   no new Ticket and told the Orchestrator so; it ends with
-//                                    run-stopped once the turn and the background tasks are over, or
+//                  tickets, inWork,  no new Ticket and told the Orchestrator so; it ends with
+//                  left?             run-stopped once the turn and the background tasks are over, or
 //                                    at the quit or the next start of worfy when that comes first
 //                                    (worfy-polish ticket 315): such a run is not continued.
 //                                    reason: `user-stop`; wave and tickets as in wave-started, but in
@@ -372,7 +372,11 @@
 //                                    Tickets; inWork: the Tickets of the Wave in work at the Stop.
 //                                    So since ticket 315 also a Stop between Waves, before the last reads
 //                                    of the run's end, with the reason of the run-stopped to come; and
-//                                    Cancel of a wait (`limits-timeout`, `turn-error`). One per run
+//                                    Cancel of a wait (`limits-timeout`, `turn-error`). left: the
+//                                    claimed Tickets nobody works on that the run-stopped to come names
+//                                    for the next run (worfy-polish ticket 499), so that a crash before
+//                                    it does not lose them; absent without any, as at a Stop during a
+//                                    Wave, and in older journals. One per run
 //   gate-queue     text              the run had no Wave to send (it was to stop with `no-ready-wave`
 //                                    or `blocked-tickets`, or `waits-owner` since worfy-autopilot-queue
 //                                    ticket 21) on the machine with the role `serve` of
@@ -764,7 +768,7 @@ export const journalEventSchema = z.discriminatedUnion('kind', [
   event('guard-deny', { session, rule: text, tool: text, command: z.string().max(COMMAND_MAX), refusedAt: isoTime, agent: text.optional(), ticket: text.optional() }),
   event('human-input', { source: z.enum(HUMAN_INPUT_SOURCES), what: text }),
   event('background-tasks', { tasks }),
-  event('run-stopping', { reason: text, wave: count, tickets: z.array(text), inWork: z.array(text) }),
+  event('run-stopping', { reason: text, wave: count, tickets: z.array(text), inWork: z.array(text), left: z.array(text).optional() }),
   event('gate-queue', { text }),
   event('gate-queue-finished', {}),
   event('run-stopped', { reason: text, tasks: tasks.optional(), tickets: z.array(text).optional(), lastText: z.string().max(LAST_TEXT_MAX).optional(), actual, message: z.string().max(LAST_TEXT_MAX).optional(), cutAt: isoTime.optional().catch(undefined) }),

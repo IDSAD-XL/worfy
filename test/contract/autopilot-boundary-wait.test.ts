@@ -444,6 +444,71 @@ describe('a continuation that waits before its Wave (worfy-polish ticket 444)', 
     await h.autopilot.forceStop(PROJECT)
   })
 
+  /** worfy crashed between `run-stopping` and `run-stopped`: the journal of run 1 without the lines from its `run-stopped` on; `old` — as the version before wrote it. */
+  function crashedBeforeItsEnd(h: FaultRun, old = false): void {
+    const file = join(h.dataRoot, 'autopilot', `${h.journal(1)[0]!.run}.jsonl`)
+    const lines = readFileSync(file, 'utf8').split('\n').filter((line) => line !== '').map((line) => JSON.parse(line) as Record<string, unknown>)
+    const kept = lines.slice(0, lines.findIndex((line) => line.kind === 'run-stopped'))
+    if (old) for (const line of kept) if (line.kind === 'run-stopping') delete line.left
+    writeFileSync(file, kept.map((line) => `${JSON.stringify(line)}\n`).join(''))
+    expect(h.kinds(1)).toContain('run-stopping')
+    expect(h.kinds(1)).not.toContain('run-stopped')
+  }
+
+  it('that Stop, and worfy crashes before the end of the run is written: the next start ends it, and the next run takes its Ticket (worfy-polish 499)', async () => {
+    const h = run({ marks: 'claimed' })
+    await clickedOnRedMain(h, () => h.autopilot.stop(PROJECT))
+    expect(ofKind(h.journal(1), 'run-stopping')).toMatchObject([{ reason: 'user-stop', tickets: [], inWork: [], left: ['01'] }])
+    crashedBeforeItsEnd(h)
+    expect(await h.restartApp().continueCutOff(PROJECT)).toMatchObject({ status: 'stopped', reason: 'user-stop', resumable: [1] })
+    await nextRunTakes01(h, 'user-stop', false)
+  })
+
+  it('the same crash in a journal of the version before, whose run-stopping names no such Ticket: it is read as before (worfy-polish 499)', async () => {
+    const h = run({ marks: 'claimed' })
+    await clickedOnRedMain(h, () => h.autopilot.stop(PROJECT))
+    crashedBeforeItsEnd(h, true)
+    expect(await h.restartApp().continueCutOff(PROJECT)).toMatchObject({ status: 'stopped', reason: 'user-stop', resumable: [] })
+    expect(end(h)).not.toHaveProperty('tickets')
+  })
+
+  it('a Stop while the continuation waits, and the same crash in a journal of the version before: the next run takes its Ticket, as before (worfy-polish 499)', async () => {
+    const h = run({ marks: 'claimed' })
+    await continuationWaits(h)
+    await h.autopilot.stop(PROJECT)
+    await h.stopped(1)
+    crashedBeforeItsEnd(h, true)
+    expect(await h.restartApp().continueCutOff(PROJECT)).toMatchObject({ status: 'stopped', reason: 'user-stop', resumable: [1] })
+    await nextRunTakes01(h, 'user-stop', false)
+  })
+
+  it.each([1, 2])('Stop during the turn of Wave %i, then a crash: its Tickets are a person\'s, and the next run takes none of them (worfy-polish 499)', async (wave) => {
+    // The turn after the stopped one answers worfy's words about the Stop.
+    const h = run({ scripts: wave === 1 ? [heldUntil(WAVE_1_TURN, true), SCRIPT] : [HELD, heldUntil(LATER_TURN, true)], marks: 'claimed' })
+    await wave1(h, {})
+    if (wave === 2) {
+      // Wave 2 is the continuation of 01: it has gone, so somebody works on that Ticket again.
+      h.setMarks('none')
+      h.setStatus(2, DONE)
+      await h.untilRun(1, () => statusLines(h.journal(1), '02').length === 2, 'done of 02 in the journal')
+      h.releases.release(WAVE_1_TURN)
+      await h.untilRun(1, () => waves(h).length === 2, 'the continuation of 01')
+    }
+    const stopped = h.autopilot.stop(PROJECT)
+    await h.untilRun(1, () => h.kinds(1).includes('run-stopping'), 'the Stop in the journal')
+    expect(ofKind(h.journal(1), 'run-stopping')).toMatchObject([{ wave, inWork: wave === 1 ? ['01', '02'] : ['01'] }])
+    expect(ofKind(h.journal(1), 'run-stopping')[0]).not.toHaveProperty('left')
+    h.releases.release(wave === 1 ? WAVE_1_TURN : LATER_TURN)
+    await stopped
+    await h.stopped(1)
+    crashedBeforeItsEnd(h)
+    expect(await h.restartApp().continueCutOff(PROJECT)).toMatchObject({ status: 'stopped', reason: 'user-stop', resumable: [] })
+    expect(end(h)).not.toHaveProperty('tickets')
+    await h.start()
+    await h.stopped(2)
+    expect(waves(h, 2)).toEqual([])
+  })
+
   it('that Ticket blocked by a person before the next run: it is not taken (worfy-polish 493)', async () => {
     const h = run({ marks: 'claimed' })
     await clickedOnRedMain(h, () => h.autopilot.stop(PROJECT))

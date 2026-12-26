@@ -181,7 +181,7 @@ and does not appear in the Run history. While the computer sleeps the file is no
 - the changes of the queue that waited for the end of the Wave (`queue-edited`);
 - the wait the run is in (the Limits, the Start window, the budget or a retry) with its end time, and whether a wait for the
   Limits is one past 24 hours, which only Auto-continue keeps;
-- whether a person had asked the run to stop (`run-stopping`);
+- whether a person had asked the run to stop (`run-stopping`), and the Tickets that line leaves to the next run (`left`);
 - the count of retries and of continuations of stuck Tickets;
 - the Tickets the run before left to it, while it has sent no Wave;
 - how the run ended, and the Tickets the next run of the Epic takes along (`resumable`).
@@ -230,7 +230,9 @@ a build that wrote `run-suspended` there), worfy writes `run-stopped` with the r
 the crash (`cutAt`), not at this start. A click is lost only when the crash comes before its line: a few seconds at most, while
 a Wave is being sent, the Orchestrator's old process exits or an earlier step of the run is still under way.
 The hour rule and the pause of the Project below do not matter for it, and nobody has to decide. As after any
-graceful Stop, the Tickets left in work are a person's, and no Wave goes until a person starts a run. When the line cannot
+graceful Stop, the Tickets left in work are a person's, and no Wave goes until a person starts a run. A claimed Ticket nobody
+worked on at the Stop, such as one due for a continuation while main was red, stands in `left` of `run-stopping`:
+`run-stopped` names it then too, and the next run takes it along. When the line cannot
 be written, the run stays cut off with the error beside Resume and Discard, and the next start of the app tries again.
 
 When worfy starts, any other newest cut-off run of a Project goes on by itself, under the same id and in the same journal:

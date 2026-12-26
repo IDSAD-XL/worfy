@@ -44,6 +44,7 @@ describe('runCheckpoint over the fixtures', () => {
       noWaveSince: false,
       waiting: null,
       stopping: null,
+      stoppingLeft: [],
       edits: { add: [], remove: [] },
       stopped: null,
       cutOff: { after: 'quit', at: '2026-11-03T10:00:20.000Z' },
@@ -181,6 +182,7 @@ describe('runCheckpoint, line by line', () => {
       ],
       edits: { add: [], remove: [] },
       stopping: null,
+      stoppingLeft: [],
       stopped: null,
       // Continued after the update, and killed since: no end, and no run-suspended after the run-continued.
       cutOff: { after: 'crash', at: '2026-11-04T08:00:20.000Z' },
@@ -233,6 +235,13 @@ describe('what a person asked before the restart (worfy-polish ticket 315)', () 
     expect(read(stopping, suspended)).toMatchObject({ stopping: 'user-stop', stopped: null, cutOff: { after: 'quit' } })
     // The version before went on all the same: what cuts the Run off next is not the old Stop.
     expect(read(stopping, suspended, continued)).toMatchObject({ stopping: null, cutOff: { after: 'crash' } })
+  })
+
+  it('the Tickets the line of the Stop leaves to the next Run; none in a journal of a build before that field, nor once the Run went on (worfy-polish 499)', () => {
+    const left = line('alpha', { kind: 'run-stopping', reason: 'user-stop', wave: 1, tickets: [], inWork: [], left: ['01'] })
+    expect(read(left)).toMatchObject({ stopping: 'user-stop', stoppingLeft: ['01'], resumable: [] })
+    expect(read(stopping)?.stoppingLeft).toEqual([])
+    expect(read(left, suspended, continued)).toMatchObject({ stopping: null, stoppingLeft: [] })
   })
 
   it('a run-suspended after the run-stopped, as the version before wrote it at a quit during a Force stop: the Run has ended', () => {

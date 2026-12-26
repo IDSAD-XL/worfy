@@ -1017,6 +1017,15 @@ describe('a window on a Linked machine', () => {
     expect(await shownToasts()).toEqual([{ kind: 'error', text: 'Auto-approval was not set to All: worfy on Studio Mac does not know this mode yet. Update worfy there.' }])
   })
 
+  it('Auto-approval All not set there for another reason: the toast says that reason, not to update that worfy (worfy-polish 499)', async () => {
+    onLinked()
+    main = preload({ machines: { [MACHINE]: 'Studio Mac' }, auto: ['off'], autoSet: 'autoApproval.set failed: The settings could not be written: ENOSPC' })
+    await mount()
+    await choose('All')
+    await click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Allow everything' }))
+    expect(await shownToasts()).toEqual([{ kind: 'error', text: 'Auto-approval was not set to All: The settings could not be written: ENOSPC' }])
+  })
+
   it('full access: the menu shows the modes of the Machine of the Project, and every choice goes there through linked.invoke', async () => {
     onLinked()
     main = preload({ eco: [ECO_OFF], auto: ['shadow'], cont: [false] })
