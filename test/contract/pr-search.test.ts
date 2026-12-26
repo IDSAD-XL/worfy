@@ -189,6 +189,17 @@ describe('prSearch.run: the name of one PR (worfy-polish 372)', () => {
     expectNoWrite(bench.gh)
   })
 
+  it('typed in another letter case: the row has the name GitHub gives, as the same PR of a search has (worfy-polish 489)', async () => {
+    const [github, typed] = ['Demo-Org/Web', 'demo-org/WEB']
+    const bench = setUp([stubPull(github, 5)])
+    expect((await run(bench, `${typed}#5`)).rows.map((row) => row.repo)).toEqual([github])
+    expect((await bench.search.pull(bench.project, { repo: typed, number: 5, refresh: true })).row?.repo).toBe(github)
+    bench.answers([{ q: PROJECT_Q, nodes: [node(github, 5)] }])
+    expect((await run(bench, 'retry')).rows.map((row) => row.repo)).toEqual([github])
+    // One PR in memory, whatever the spelling: the search read nothing of it again.
+    expect(bench.detailsCalls()).toHaveLength(2)
+  })
+
   it('the name inside other words is an ordinary search', async () => {
     const bench = setUp([stubPull(WEB, 5)])
     bench.answers([])

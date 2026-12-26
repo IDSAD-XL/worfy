@@ -154,7 +154,8 @@ under them. It finds any pull request the Project's GitHub account can see, not 
 
 - **The field** (`role="searchbox"`, "Search pull requests") takes words and GitHub's search qualifiers. **/** puts the
   focus in it from anywhere in the view but a text field; **Escape** takes the focus off it. **Enter** searches (not the one that confirms an IME composition); typing
-  alone never does. `owner/name#41` alone in the field is that one PR, in any repository the account sees. A blank field
+  alone never does. `owner/name#41` alone in the field is that one PR, in any repository the account sees, the name in
+  any letter case: its row has the name as GitHub spells it. A blank field
   and Enter give the inbox back. Under the field the view says, before Enter, what
   GitHub would refuse: a search over 256 characters, or more than 5 `AND`, `OR` and `NOT`.
 - **The scope menu**: **This Project** (the default) — the Project's repositories on GitHub; **Organizations of this
@@ -226,7 +227,8 @@ GraphQL query, `viewerViewedState`, read only — and marks them Viewed in the d
 files. The draft waits until the files of the PR are read without an error: after a failed read (GitHub busy, a rate
 limit) **Refresh** reads them and starts it. When the start itself is refused (the Profile did not answer in time), the
 reason stands above the diff, and **Refresh** asks again, with the Agent review when that was chosen; the reason goes
-once the draft is there. After that the marks live only in
+once the draft is there. A PR has one draft whatever the letter case of its repository's name: one begun under a name
+typed in another case is the draft of that PR. After that the marks live only in
 worfy and are never written to GitHub. A mark belongs to the blob of the file's new side: a push that changes the file
 shows it not Viewed again.
 

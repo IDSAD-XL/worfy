@@ -14,6 +14,7 @@
 //   none of the notices of a failure or of missing results is kept (worfy-polish 339): the user who searches again after
 //   one asks GitHub again.
 // - The name of one PR, `owner/name#N`, is no search of GitHub's: it is read as a PR of the results (`one`; worfy-polish 372).
+//   Its row has the repository's name as GitHub spells it, whatever was typed: the review draft of the PR goes by it.
 // - Rows: a PR the Project's inbox holds takes the inbox's row, a PR read before with the same `updatedAt` takes the
 //   one in memory, and only the rest is read with the inbox's details query (detailsArgs, PULL_FIELDS) and made into
 //   a row by its rowOf: one PR is never read twice. Up to PR_SEARCH_PULLS_MAX PRs stay in memory, never on disk
@@ -489,7 +490,8 @@ export class PrSearch {
     const errors = parsed.success ? (parsed.data.errors ?? []) : []
     for (const [n, each] of page.entries()) {
       const key = pullKeyOf(account, each.repo, each.number)
-      const pull = readPull(each.repo, (data[`p${n}`] as { pullRequest?: unknown } | null | undefined)?.pullRequest, !light)
+      const answered = data[`p${n}`] as { nameWithOwner?: unknown; pullRequest?: unknown } | null | undefined
+      const pull = readPull(typeof answered?.nameWithOwner === 'string' ? answered.nameWithOwner : each.repo, answered?.pullRequest, !light)
       if (pull === null) {
         this.pulls.delete(key)
         if (page.length === 1) notices.push(this.unreadable(answer, errors.map((error) => error.message).join(' '), each, account))

@@ -11,6 +11,9 @@
 //   meanwhile (bin/pr-review-draft, ticket 08) is changed, not overwritten. Every answer shows the file with the
 //   waiting changes applied. A write that failed (a full disk) is tried again every DRAFT_RETRY_MS until it succeeds, and
 //   the answers say so meanwhile (worfy-polish ticket 354). Quitting writes what waits (`flushSync`) and ends the timers.
+// - One draft for a PR whatever the letter case of its repository (worfy-polish ticket 489): the PR search once kept a
+//   name as the person typed it, so a draft may lie under another spelling than the row of the PR has now. The file there
+//   is read, changed and removed under its own name (keptFile), also on a disk that tells letter cases apart.
 // - The lock (ticket 08): the Session of an Agent review writes the same file through bin/pr-review-draft, another
 //   process. Each writer — main here, the script there — holds `<file>.lock`, a file created only when it is not there
 //   yet, for its read, change and rename, so neither drops a change of the other. A lock older than LOCK_STALE_MS was
@@ -30,9 +33,9 @@
 //   head (worfy-polish ticket 327). Nothing is written to GitHub, ever: no `markFileAsViewed` (Q3 (a)).
 // - Apart from that read nothing here reaches GitHub.
 import { randomUUID } from 'node:crypto'
-import { closeSync, mkdirSync, openSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { z } from 'zod'
 import {
   commentPlace,
@@ -381,9 +384,11 @@ function parseAny(text: string, file: string): ReviewDraft {
   return parsed.data
 }
 
-/** The draft of `repo`#`pr` in `text`: a draft of another PR is refused too. */
+const sameCase = (one: string, other: string): boolean => one.toLowerCase() === other.toLowerCase()
+
+/** The draft of `repo`#`pr` in `text`, its repository in any letter case: a draft of another PR is refused too. */
 function ownDraft(draft: ReviewDraft, file: string, repo: string, pr: number): ReviewDraft {
-  if (draft.repo !== repo || draft.pr !== pr) throw new ReviewDraftRefusal(`The review draft ${file} is of ${draft.repo}#${draft.pr}`)
+  if (!sameCase(draft.repo, repo) || draft.pr !== pr) throw new ReviewDraftRefusal(`The review draft ${file} is of ${draft.repo}#${draft.pr}`)
   return draft
 }
 
@@ -938,7 +943,23 @@ export class PrReviewDrafts {
   private async file(root: string, repo: string, pr: number): Promise<string> {
     const folder = await this.folder(root)
     if (folder.dir === null) throw new ReviewDraftRefusal(`The Project has no Profile folder, where review drafts live: ${folder.reason ?? 'unknown'}`)
-    return reviewDraftFilePath(folder.dir, repo, pr)
+    return this.keptFile(reviewDraftFilePath(folder.dir, repo, pr))
+  }
+
+  /**
+   * The draft file `file` names, or the one kept for the same PR under a name in another letter case, on disk or still
+   * waiting for its first write. Looked up synchronously, so changes asked one after another stay in their order.
+   */
+  private keptFile(file: string): string {
+    let names: string[] = []
+    try {
+      names = readdirSync(dirname(file))
+    } catch {
+      // No draft of the Project yet.
+    }
+    const name = basename(file)
+    const kept = names.includes(name) ? name : names.find((each) => sameCase(each, name))
+    return kept === undefined ? ([...this.pending.keys()].find((each) => sameCase(each, file)) ?? file) : join(dirname(file), kept)
   }
 
   private async folder(root: string): Promise<{ dir: string | null; reason: string | null }> {

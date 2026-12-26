@@ -829,12 +829,70 @@ describe('Discard', () => {
     expect(existsSync(s.file)).toBe(false)
   })
 
-  it('does not remove a draft of another PR found at its path', async () => {
+  it.each([
+    ['demo-org/api-x', 7],
+    ['demo-org/api-x', PR],
+    [API, 7],
+  ])('does not remove a draft of another PR found at its path: %s#%i', async (repo, pr) => {
     const s = await setup()
     mkdirSync(dirname(s.file), { recursive: true })
-    writeFileSync(s.file, JSON.stringify({ schema: 1, repo: 'demo-org/api-x', pr: 7, startedOn: HEAD, payload: { body: '', comments: [] }, anchors: [], viewed: {}, state: 'draft' }))
-    expect(await s.call('prReview.discard', pull)).toEqual({ ok: false, error: `prReview.discard failed: The review draft ${s.file} is of demo-org/api-x#7` })
+    writeFileSync(s.file, JSON.stringify({ schema: 1, repo, pr, startedOn: HEAD, payload: { body: '', comments: [] }, anchors: [], viewed: {}, state: 'draft' }))
+    expect(await s.call('prReview.discard', pull)).toEqual({ ok: false, error: `prReview.discard failed: The review draft ${s.file} is of ${repo}#${pr}` })
     expect(existsSync(s.file)).toBe(true)
+  })
+})
+
+describe('one PR, its repository spelled in two letter cases (worfy-polish 489)', () => {
+  /** API as GitHub spells it: the row of the PR has this name, a draft of an earlier worfy the one the person typed. */
+  const GITHUB = 'Demo-Org/Api'
+  const theirs = { ...pull, repo: GITHUB }
+  /** The draft an earlier worfy wrote for the name typed, `api`, with one comment. */
+  const typedDraft = (s: Setup, over: Record<string, unknown> = {}): void => {
+    mkdirSync(dirname(s.file), { recursive: true })
+    writeFileSync(s.file, JSON.stringify({ schema: 1, repo: API, pr: PR, startedOn: HEAD, payload: { body: '', comments: [comment(12, 'Why three tries?')] }, anchors: [{ text: 'line 12', by: 'person' }], viewed: {}, state: 'draft', ...over }))
+  }
+  const files = (s: Setup): string[] => readdirSync(dirname(s.file)).sort()
+  const bodies = (answer: PrReviewDraftAnswer): string[] | undefined => answer.draft?.payload.comments.map((each) => each.body)
+
+  it('the draft an earlier worfy kept under the name typed is read, changed and discarded; no second one is made', async () => {
+    const s = await setup()
+    typedDraft(s)
+    const read = ok(await s.call<PrReviewDraftAnswer>('prReview.draft', theirs))
+    expect([read.problem, bodies(read)]).toEqual([null, ['Why three tries?']])
+    const started = ok(await s.call<PrReviewDraftAnswer>('prReview.start', { ...theirs, head: HEAD, files: [] }))
+    expect(bodies(started)).toEqual(['Why three tries?'])
+    expect(bodies(ok(await s.call<PrReviewDraftAnswer>('prReview.saveComment', { ...save(30, 'And here?'), repo: GITHUB })))).toEqual(['Why three tries?', 'And here?'])
+    expect(files(s)).toEqual(['demo-org-api-118.json'])
+    expect(s.onDisk()?.payload.comments).toHaveLength(2)
+    expect(ok(await s.call<{ drafts: { pr: number }[] }>('prReview.drafts', { projectId: PROJECT })).drafts).toHaveLength(1)
+    expect(ok(await s.call<PrReviewDraftAnswer>('prReview.discard', theirs)).draft).toBeNull()
+    expect(files(s)).toEqual([])
+  })
+
+  it('a change that waits for its write, under the other spelling too, is in every answer', async () => {
+    const s = await setup()
+    ok(await s.call('prReview.saveComment', save(12, 'First.')))
+    ok(await s.call('prReview.saveComment', save(30, 'Second.')))
+    expect(bodies(ok(await s.call<PrReviewDraftAnswer>('prReview.draft', theirs)))).toEqual(['First.', 'Second.'])
+  })
+
+  it('a draft that could not be written yet has no file: the other spelling finds it all the same', async () => {
+    const s = await setup({ writeFile: () => Promise.reject(new Error('ENOSPC: no space left on device')) })
+    ok(await s.call('prReview.saveComment', save(12, 'First.')))
+    expect(files(s)).toEqual([])
+    expect(bodies(ok(await s.call<PrReviewDraftAnswer>('prReview.draft', theirs)))).toEqual(['First.'])
+    ok(await s.call('prReview.discard', theirs))
+    expect(ok(await s.call<PrReviewDraftAnswer>('prReview.draft', pull)).draft).toBeNull()
+  })
+
+  it('two drafts an earlier worfy left on a disk that tells the cases apart: each name finds its own', async (test) => {
+    const s = await setup()
+    typedDraft(s)
+    const other = reviewDraftFilePath(s.profileDir, GITHUB, PR)
+    test.skip(existsSync(other), 'the disk does not tell letter cases apart: there is one file')
+    writeFileSync(other, JSON.stringify({ ...s.onDisk()!, repo: GITHUB, payload: { body: '', comments: [comment(3, 'Theirs.')] } }))
+    expect(bodies(ok(await s.call<PrReviewDraftAnswer>('prReview.draft', theirs)))).toEqual(['Theirs.'])
+    expect(bodies(ok(await s.call<PrReviewDraftAnswer>('prReview.draft', pull)))).toEqual(['Why three tries?'])
   })
 })
 

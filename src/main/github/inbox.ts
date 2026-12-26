@@ -172,7 +172,7 @@ export function byRepository<T>(page: readonly T[], repoOf: (pull: T) => string)
 export function detailsArgs(page: readonly PullRef[], reviewers = true): string[] {
   const declared = page.map((_, n) => `$o${n}: String!, $n${n}: String!, $k${n}: Int!`).join(', ')
   const pull = reviewers ? PULL_FIELDS : PULL_FIELDS_LIGHT
-  const fields = page.map((_, n) => `p${n}: repository(owner: $o${n}, name: $n${n}) { pullRequest(number: $k${n}) { ${pull} } }`).join(' ')
+  const fields = page.map((_, n) => `p${n}: repository(owner: $o${n}, name: $n${n}) { nameWithOwner pullRequest(number: $k${n}) { ${pull} } }`).join(' ')
   const vars = page.flatMap((ref, n) => ['-f', `o${n}=${ref.owner}`, '-f', `n${n}=${ref.name}`, '-F', `k${n}=${ref.number}`])
   return ['api', 'graphql', '-f', `query=query(${declared}) { ${RATE} ${fields} }`, ...vars]
 }

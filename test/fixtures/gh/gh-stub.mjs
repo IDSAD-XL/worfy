@@ -321,7 +321,7 @@ function graphql() {
     const aliases = Object.keys(vars).filter((name) => /^k\d+$/.test(name))
     if (world.detailsMax !== undefined && aliases.length > world.detailsMax) fail("gh: We couldn't respond to your request in time. (HTTP 504)")
     const broken = aliases
-      .map((key) => world.pulls.find((each) => each.repo === `${vars[`o${key.slice(1)}`]}/${vars[`n${key.slice(1)}`]}` && each.number === Number(vars[key])))
+      .map((key) => world.pulls.find((each) => sameName(each.repo, `${vars[`o${key.slice(1)}`]}/${vars[`n${key.slice(1)}`]}`) && each.number === Number(vars[key])))
       .find((pull) => pull?.internalError !== undefined && (pull.internalError.always === true || query.includes('requiredReviewers')))
     if (broken !== undefined) {
       graphqlAnswer({ errors: [{ message: broken.internalError.message ?? 'Something went wrong while executing your query on 2026-12-09T15:50:28Z. Please include `0000:1111:2222:3333:44444444` when reporting this issue.' }] }, rateLimit)
@@ -332,19 +332,24 @@ function graphql() {
     for (const key of aliases) {
       const n = key.slice(1)
       const slug = `${vars[`o${n}`]}/${vars[`n${n}`]}`
-      const pull = world.pulls.find((each) => each.repo === slug && each.number === Number(vars[key]))
+      const pull = world.pulls.find((each) => sameName(each.repo, slug) && each.number === Number(vars[key]))
       if (pull?.hidden === true) {
         data[`p${n}`] = null
         errors.push({ type: 'NOT_FOUND', path: [`p${n}`], message: `Could not resolve to a Repository with the name '${slug}'.` })
       } else if (pull === undefined || pull.missing === true) {
         data[`p${n}`] = { pullRequest: null }
         errors.push({ type: 'NOT_FOUND', path: [`p${n}`, 'pullRequest'], message: `Could not resolve to a PullRequest with the number of ${vars[key]}.` })
-      } else data[`p${n}`] = { pullRequest: { number: pull.number, updatedAt: pull.updatedAt, headRefOid: pull.headRefOid, ...paged(withPostedReviews(pull), query, vars.cursor) } }
+      } else data[`p${n}`] = { ...(query.includes('{ nameWithOwner pullRequest(') ? { nameWithOwner: pull.repo } : {}), pullRequest: { number: pull.number, updatedAt: pull.updatedAt, headRefOid: pull.headRefOid, ...paged(withPostedReviews(pull), query, vars.cursor) } }
     }
     graphqlAnswer({ data, ...(errors.length > 0 ? { errors } : {}) }, rateLimit)
     return
   }
   fail(`gh stub: unsupported GraphQL query: ${query.slice(0, 80)}`, 2)
+}
+
+/** GitHub finds a repository by its name in any letter case, and gives its own spelling back as `nameWithOwner`. */
+function sameName(one, other) {
+  return one.toLowerCase() === other.toLowerCase()
 }
 
 /**
