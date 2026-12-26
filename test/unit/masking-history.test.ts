@@ -741,6 +741,8 @@ describe('a secret in the arguments of a tool, by the name it stands under (worf
 
     it.each(['claude', 'codex'] as const)('goes as its placeholder in a list of its own on %s (worfy-polish ticket 487)', (vendor) => {
       expect(shown(vendor, [CARD, 7, [5555555555554444, MOMENT], 'by hand', null])).toEqual(['\u2039CARD_1\u203a', 7, ['\u2039CARD_2\u203a', MOMENT], 'by hand', null])
+      // A list under a name of a secret is asked about by that name, few digits or many.
+      expect(shown(vendor, [{ password: [4815] }, 4815])).toEqual([{ password: ['\u2039PASSWORD_1\u203a'] }, 4815])
     })
 
     it.each(['claude', 'codex'] as const)('stays when it is a line, a size, a time or a share on %s', (vendor) => {
