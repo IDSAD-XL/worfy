@@ -84,7 +84,7 @@ export function isConnectionFailure(reason: string | null | undefined): boolean 
 export interface GithubHealth {
   /**
    * gh failed in the Project at `root`: reported when it is a refused sign-in (isSignInFailure), else nothing. `at` — when
-   * gh ran, for a feature that keeps a failure and shows it again: the same one shown again is no news.
+   * gh ran, for a feature that keeps a failure and shows it again: that run is reported once, whatever became of the row.
    */
   failed(root: string, reason: string, folder?: string, at?: number): void
   /** The feature cannot work for a reason of the sign-in that is not gh's words (Send without `github.account`). */
@@ -108,6 +108,12 @@ export interface GithubHealthOptions {
   folders?: (project: CheckProject) => Promise<readonly string[] | null>
 }
 
+/**
+ * The words of Send and Submit review (noAccountReason, src/main/github/pr-reply-send.ts) for a Profile without a usable
+ * `github.account`. A row at `warn` says that already, and a re-check would say it again.
+ */
+const NO_ACCOUNT = /\bnames no GitHub account\b|\bgithub\.account is not a GitHub login\b/u
+
 /** One folder is one key, whatever path names it. */
 const folderKey = (folder: string): string => realpathOrSelf(resolve(folder))
 
@@ -118,22 +124,30 @@ const firstLine = (text: string): string => redactSecrets(text.trim().split(/\r?
 const stepOf = (feature: string): string => `GitHub refused the sign-in of the ${feature}. Health check checks this row again: follow the fix it then names`
 
 export function githubHealth(options: GithubHealthOptions): GithubHealth {
-  /** The last refusal of each refused folder, by the Project's id; a Project with none is not in it. */
-  const refused = new Map<string, Map<string, { text: string; at: number | undefined }>>()
+  /** The last reason of each refused folder, by the Project's id; a Project with none is not in it. */
+  const refused = new Map<string, Map<string, string>>()
+  /**
+   * The run of gh whose failure was reported last, by Project and folder. It outlives the refusal: a feature shows a
+   * failure again until its next run of gh, also after an answer elsewhere or a check has taken the row back.
+   */
+  const reportedAt = new Map<string, number>()
   const report = (root: string, reason: string, folder: string = root, at?: number): void => {
     const project = options.project(root)
     if (project === undefined) return
     const text = `${options.feature}: ${firstLine(reason)}`
-    const folders = refused.get(project.id) ?? new Map<string, { text: string; at: number | undefined }>()
-    refused.set(project.id, folders)
     const key = folderKey(folder)
-    const last = folders.get(key)
-    if (at !== undefined && last?.at === at && last.text === text) return
+    if (at !== undefined) {
+      const run = `${project.id}\u0000${key}`
+      if (reportedAt.get(run) === at) return
+      reportedAt.set(run, at)
+    }
+    const folders = refused.get(project.id) ?? new Map<string, string>()
+    refused.set(project.id, folders)
     const status = accessRow(options.reports.current(), project.id)?.status
     // The sign-in was good meanwhile (`warn`: gh works without a github.account): what was refused before is over.
     if (status === 'ok' || status === 'warn') folders.clear()
-    const told = status !== 'unknown' && [...folders.values()].some((each) => each.text === text)
-    folders.set(key, { text, at })
+    const told = (status !== 'unknown' && [...folders.values()].includes(text)) || (status === 'warn' && NO_ACCOUNT.test(text))
+    folders.set(key, text)
     if (!told) options.reports.reportFailure('github-access', project, text, stepOf(options.feature))
   }
   /** The refused folders of `project` that `is` takes are refused no longer; the last one takes the row back. */
@@ -145,7 +159,10 @@ export function githubHealth(options: GithubHealthOptions): GithubHealth {
     refused.delete(project.id)
     options.reports.reportOk('github-access', project)
   }
-  /** A repository taken out of the Project is read no more, so nothing else would end its refusal. */
+  /**
+   * A repository taken out of the Project is read no more, so nothing else would end its refusal. Nor would it end for the
+   * common folder of a Project over several, which the badges read too: once the sign-in is back, gh finds no repository there.
+   */
   const forgetGone = async (project: CheckProject): Promise<void> => {
     const now = await options.folders?.(project).catch(() => null)
     if (now == null) return

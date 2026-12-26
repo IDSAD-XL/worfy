@@ -43,6 +43,8 @@ describe('remoteOnGithub', () => {
   it.each([
     ['an alias in the scp form', 'git@github.com-work:demo-org/api.git'],
     ['an alias in an ssh address', 'ssh://git@github.com-work/demo-org/api.git'],
+    ['an alias in the older spelling of one', 'git+ssh://git@github.com-work/demo-org/api.git'],
+    ['an alias in the other older spelling', 'ssh+git://git@github.com-work/demo-org/api.git'],
     // The ssh config tells letter case in a Host apart, and ssh prints the host as it is written there.
     ['an alias in capitals that goes over port 443', 'git@Work-443:demo-org/api.git'],
     ['the same in an ssh address', 'ssh://git@Work-443/demo-org/api.git'],

@@ -6,6 +6,8 @@ import { join, sep } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { HealthReports } from '../../src/main/first-run/health-reports'
 import { accessDetail, githubHealth, isConnectionFailure, isSignInFailure, projectOfFolder } from '../../src/main/github/github-health'
+import { NO_ACCOUNT as SEND_NO_ACCOUNT, noAccountReason } from '../../src/main/github/pr-reply-send'
+import { NO_ACCOUNT as SUBMIT_NO_ACCOUNT } from '../../src/main/github/pr-review-submit'
 import type { Check, FirstRunReport } from '../../src/shared/ipc/first-run'
 import { removeTestTree } from '../remove'
 
@@ -211,6 +213,37 @@ describe('githubHealth', () => {
       expect(broken.calls).toHaveLength(1)
     })
 
+    it('a refusal dropped with its folder is no news when the same run of gh is shown again; the next run is', async () => {
+      const { calls, health } = several(async () => ['/p/api'])
+      health.failed('/p', REFUSED, '/p', 1_000)
+      health.answered('/p', '/p/api')
+      await settled()
+      expect(calls).toEqual([`fail /p PR badges: ${REFUSED}`, 'ok /p'])
+      health.failed('/p', REFUSED, '/p', 1_000)
+      expect(calls).toHaveLength(2)
+      // The same time in another folder is another run of gh.
+      health.failed('/p', REFUSED, '/p/api', 1_000)
+      expect(calls).toHaveLength(3)
+      health.answered('/p', '/p/api')
+      health.failed('/p', REFUSED, '/p', 61_000)
+      expect(calls.slice(3)).toEqual(['ok /p', `fail /p PR badges: ${REFUSED}`])
+    })
+
+    it('a folder of the Project named by another path than the refused one is not gone', async () => {
+      const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-github-health-')))
+      try {
+        mkdirSync(join(base, 'web'))
+        symlinkSync(base, join(base, 'link'), 'junction')
+        const { calls, health } = several(async () => [join(base, 'link', 'web'), join(base, 'api')])
+        health.failed('/p', REFUSED, join(base, 'web'))
+        health.answered('/p', join(base, 'api'))
+        await settled()
+        expect(calls).toHaveLength(1)
+      } finally {
+        removeTestTree(base)
+      }
+    })
+
     it('one folder in two spellings is one', () => {
       const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-github-health-')))
       try {
@@ -269,6 +302,27 @@ describe('githubHealth', () => {
       expect([status(), told()]).toEqual(['ok', 1])
       health.failed('/p', REFUSED, '/p', 61_000)
       expect([status(), told()]).toEqual(['fail', 2])
+    })
+
+    // Send, Submit review and the row name a missing github.account each in its own words.
+    it.each([SEND_NO_ACCOUNT, SUBMIT_NO_ACCOUNT, noAccountReason('Not sent', SEND_NO_ACCOUNT, 'github.account is not a GitHub login: "dev me"')])('leaves a row that says warn for want of an account: %s', (reason) => {
+      const { health, check, told, status } = checked()
+      check('warn')
+      health.signInFailed('/p', reason)
+      health.signInFailed('/p', reason)
+      expect([status(), told()]).toEqual(['warn', 0])
+      // Sent after the account was set: the row is good.
+      health.answered('/p')
+      expect(status()).toBe('ok')
+      health.signInFailed('/p', reason)
+      expect([status(), told()]).toEqual(['fail', 1])
+    })
+
+    it('turns warn into fail when the Profile could not be read', () => {
+      const { health, check, status } = checked()
+      check('warn')
+      health.signInFailed('/p', noAccountReason('Not sent', SEND_NO_ACCOUNT, 'profile.json is broken'))
+      expect(status()).toBe('fail')
     })
 
     it('what was refused before a good check holds the row no longer', () => {

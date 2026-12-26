@@ -135,6 +135,39 @@ describe('readChecks and Health check (worfy-auth-check ticket 07)', () => {
     expect([ran, status()]).toEqual([2, 'fail'])
   })
 
+  // The badges read the common folder of a Project over several repositories too, and it is no repository of the Project.
+  it('the row does not flicker after a sign-in lost while the common folder was read (worfy-polish 490)', async () => {
+    let now = 0
+    let signedIn = false
+    const reports = new HealthReports(() => now)
+    const checks: ChecksService = {
+      ...service().service,
+      health: githubHealth({ feature: 'PR badges', reports, project: () => ({ id: 'worfy-1', name: 'worfy' }), folders: async () => [`${ROOT}/api`] }),
+      prs: new PrTracker({
+        run: async (_args, cwd) => {
+          if (!signedIn) throw new Error('no gh login for dev-me')
+          if (cwd === ROOT) throw new Error('fatal: not a git repository (or any of the parent directories): .git')
+          return '[]'
+        },
+        now: () => now,
+      }),
+    }
+    reports.setChecks({ checks: [{ id: 'github-access', group: 'Projects', title: 'GitHub access', project: { id: 'worfy-1', name: 'worfy' }, status: 'ok', severity: 'critical', detail: '', hint: '', command: null, actions: [], opensFirstRun: false }], checkedAt: '2026-12-26T08:00:00Z' }, reports.begin())
+    const seen: (string | undefined)[] = []
+    // Ten minutes of the badges, which ask for both folders every few seconds.
+    for (; now < 10 * 60_000; now += 5_000) {
+      for (const folder of [ROOT, `${ROOT}/api`]) {
+        await readChecks(checks, folder, [], () => false, ROOT)
+        await new Promise((resolve) => setImmediate(resolve))
+        const status = reports.current()?.checks[0]?.status
+        if (status !== seen.at(-1)) seen.push(status)
+        // Lost for the first read alone, that of the common folder, whose failure the tracker keeps for two minutes.
+        signedIn = true
+      }
+    }
+    expect(seen).toEqual(['fail', 'ok'])
+  })
+
   it('gh failing for another reason is no sign-in: no mark, nothing reported', async () => {
     const { calls, health } = recorder(null)
     const snapshot = await readChecks({ ...withGh(() => ({ available: false, error: 'error connecting to api.github.com' })), health }, ROOT, [])
