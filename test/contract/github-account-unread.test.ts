@@ -261,6 +261,26 @@ describe("the Profile of a Run's timeline and of a Ticket's path", () => {
     expect(await reading).toMatchObject({ account: ME, crossMachineGate: null, reason: 'no answer' })
   })
 
+  // worfy-polish ticket 500: the local merge of a Ticket without a PR is looked for in this branch.
+  it.each([
+    ['origin/master', 'master'],
+    ['trunk', 'trunk'],
+    [undefined, 'main'],
+  ])('the main branch by `worktree.base` (%s): %s', async (base, name) => {
+    const { root } = app(NAMED)
+    vi.doMock('../../src/main/workflow/profile', async (importOriginal) => {
+      const real = await importOriginal<typeof import('../../src/main/workflow/profile')>()
+      const stdout = JSON.stringify({ _resolved: { name: 'shop', mode: 'full', repos: [] }, ...(base === undefined ? {} : { worktree: { base } }) })
+      return {
+        ...real,
+        readPipelineProfile: (options: ReadProfileOptions) => real.readPipelineProfile({ ...options, run: () => Promise.resolve({ code: 0, stdout, stderr: '' }) }),
+        readGithubAccount: () => Promise.resolve({ account: ME, reason: null }),
+        profileRunner: () => () => Promise.resolve({ code: 4, stdout: '', stderr: '' }),
+      }
+    })
+    expect(await profileOf(root)).toMatchObject({ name: 'shop', mainBranch: name })
+  })
+
   it('a Profile that names an account: that one', async () => {
     const { root } = app(NAMED)
     const read = await profileOf(root)

@@ -74,6 +74,8 @@ export interface RunProfile {
   mode: 'full' | 'silent'
   /** `workflow.finish`; null when the Profile names none. */
   finish: 'pr-green-ci' | 'local-green' | null
+  /** The name of the main branch the Tickets merge into (`worktree.base`, mainBranchName); absent when the Profile was not read: `main`. */
+  mainBranch?: string
   /** `_resolved.pipeline`, else the default Pipeline. */
   pipeline: readonly PipelineStage[]
   /** `github.account`; null when the Profile names none (`accountReason` says why). */
@@ -607,7 +609,7 @@ export class FlightRecorder {
           })
     if (localTickets.length > 0) {
       const inFile = profile.name !== null && (await marksInFile(profile, async () => (await originOf()).url !== null))
-      local = await readLocalVerdicts({ repo: root, tickets: localTickets, marksFile: inFile && profile.name !== null ? { harnessHome: this.options.harnessHome, project: profile.name } : null, git: this.git })
+      local = await readLocalVerdicts({ repo: root, tickets: localTickets, marksFile: inFile && profile.name !== null ? { harnessHome: this.options.harnessHome, project: profile.name } : null, mainBranch: profile.mainBranch, git: this.git })
     }
 
     const facts: RunFacts = {

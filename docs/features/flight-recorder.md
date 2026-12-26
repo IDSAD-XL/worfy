@@ -322,7 +322,7 @@ commits are found by the branch of a Ticket and by sha; nothing is stamped into 
 | The Subagents' transcripts | The start, the end and the outcome of each agent. |
 | GitHub | The PR opened and its new heads, CI runs and their retries, verdict comments, marks of agents on the head, the merge, and the label of the cross-machine gate (the wait `Other Machine`). |
 | Gate logs | Each gate run: its time, outcome, head, worktree and steps. |
-| The marks file and git | For Tickets without a PR: the marks, the `gate:` commits of `local-green`, the new heads and the local merge. |
+| The marks file and git | For Tickets without a PR: the marks, the `gate:` commits of `local-green`, the new heads and the local merge into the main branch: the one `worktree.base` of the Profile names, else `main`. |
 
 The journal is the frame. Two of its lines exist for Run history: `ticket-status`, because a Ticket's file holds only
 its present status, and `gate-queue-finished`, the end of the "Process gate queue" turn. Three optional fields help it
@@ -493,6 +493,7 @@ These tests call no model and no GitHub: the journal and transcripts are fixture
 | `test/unit/flight-recorder-patch.test.ts` | What changed between two lists, timelines and views gives the second of the first. |
 | `test/contract/main-thread-budget.test.ts` | The Flight Recorder of the heavy user's live run within the main-thread budget ([ADR-0116](../adr/0116-main-thread-budget.md)). |
 | `test/contract/flight-recorder-transcripts.test.ts`, `test/contract/flight-recorder-github.test.ts`, `test/contract/flight-recorder-gate-logs.test.ts` | The readers in main. The transcripts test also reads a run on Codex from the fake app-server (`test/fixtures/codex-scripts/flight-recorder-run.jsonl`). |
+| `test/contract/local-merge-main-branch.test.ts` | The local merge of a Ticket without a PR into `master`, in a run and in the Ticket's path. |
 | `test/unit/auto-approve-summary.test.ts` | The Auto-approval decisions of a journal, their counters, the view's schema that keeps them, and the chat line at the end of a run. |
 | `test/unit/guard-deny.test.ts` | The guard's log over `test/fixtures/guard-log/refusals.jsonl` and over the real hook, the `guard-deny` line and its facts, the reader, a log file per Session. `test/unit/autopilot-run.test.ts` covers the run that writes them. |
 | `test/contract/runs-ipc.test.ts` | The `runs` channels. |

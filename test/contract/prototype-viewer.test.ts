@@ -84,20 +84,31 @@ function fakeSession(): FakeSession {
 
 interface FakeHost extends ViewerHost {
   destroy(): void
+  /** The window loads its page again (View ▸ Reload, a broken link): a new document, the same web contents. */
+  reload(): void
+  /** A load of the window's main frame that ended with `errorCode` before its commit. */
+  failLoad(errorCode: number): void
 }
 
 function fakeHost(id: number): FakeHost {
   let destroyed = false
   const listeners: (() => void)[] = []
+  const navigations = new Map<string, Listener[]>()
+  const emit = (event: string, ...args: unknown[]): void => {
+    for (const listener of navigations.get(event) ?? []) listener(...args)
+  }
   return {
     id,
     isDestroyed: () => destroyed,
     once: (_event, listener) => listeners.push(listener),
+    on: ((event: string, listener: Listener) => navigations.set(event, [...(navigations.get(event) ?? []), listener])) as NonNullable<ViewerHost['on']>,
     send: () => undefined,
     destroy: () => {
       destroyed = true
       for (const listener of listeners) listener()
     },
+    reload: () => emit('did-navigate'),
+    failLoad: (errorCode) => emit('did-fail-provisional-load', {}, errorCode, '', '', true),
   }
 }
 
@@ -416,6 +427,51 @@ describe('the prototype viewer of main', () => {
     expect((await get(at('look/second.html'))).status).toBe(200)
   })
 
+  // worfy-polish ticket 500: a reload keeps the window's web contents, so `destroyed` does not come.
+  it('a window that loaded again has no viewer of its old page: nothing served, nothing attached, and Esc closes the one opened after', async () => {
+    const host = fakeHost(1)
+    const old = await viewers.show(host, { projectId: PROJECT, topic: 'look', file: 'board.html' })
+    const oldGuest = attach(host, old.src)!
+    // A load that stopped before its commit leaves the page up, with its viewer.
+    host.failLoad(-3)
+    expect((await get(old.src)).status).toBe(200)
+
+    host.reload()
+    oldGuest.emit('destroyed')
+    expect((await get(old.src)).status).toBe(404)
+    expect(viewers.expectedSrc(1, old.src)).toBeNull()
+    expect(attach(host, old.src)).toBeNull()
+    oldGuest.press({ type: 'keyDown', key: 'Escape' })
+    expect(escapes).toEqual([])
+
+    const page = await viewers.show(host, { projectId: PROJECT, topic: 'look', file: 'board.html' })
+    expect(page.src).toBe(old.src)
+    expect((await get(page.src)).status).toBe(200)
+    const guest = attach(host, page.src)!
+    expect(guest.press({ type: 'keyDown', key: 'Escape' })).toBe(true)
+    expect(escapes).toEqual([{ host: 1, token: page.token }])
+  })
+
+  it('a <webview> let attach just before its window loaded again gets no page', async () => {
+    const host = fakeHost(1)
+    const page = await viewers.show(host, { projectId: PROJECT, topic: 'look', file: 'board.html' })
+    viewers.attaching(1, page.src)
+    host.reload()
+    const late = fakeGuest(host)
+    expect(viewers.guestCreated(late)).toBe(false)
+    expect(late.crashed).toBe(1)
+  })
+
+  it('a window that loads again leaves the viewers of another window as they are', async () => {
+    const host = fakeHost(1)
+    const other = fakeHost(2)
+    await viewers.show(host, { projectId: PROJECT, topic: 'look', file: 'board.html' })
+    const theirs = await viewers.show(other, { projectId: PROJECT, topic: 'look', file: 'board.html' })
+    host.reload()
+    expect((await get(theirs.src)).status).toBe(200)
+    expect(attach(other, theirs.src)).not.toBeNull()
+  })
+
   // worfy-results ticket 13: a Linked machine's window opens a prototype of that Machine's Project in this viewer.
   describe('a prototype of a Linked machine', () => {
     const MACHINE = '7a2d3b4c-5e6f-4a71-8b8c-0d1e2f3a4b5c'
@@ -476,6 +532,72 @@ describe('the prototype viewer of main', () => {
       expect(cached()).toEqual([again.token])
       host.destroy()
       await vi.waitFor(() => expect(cached()).toEqual([]), { timeout: ms(2000), interval: 10 })
+      expect((await get(again.src)).status).toBe(404)
+    })
+
+    // worfy-polish ticket 500: the person opens it, the window loads again, an agent there changes the file, and the
+    // person opens it once more.
+    it('after the window loaded again the prototype opens in its new version; the copy of the old page is gone', async () => {
+      const host = fakeHost(1)
+      const old = await open(host)
+      const oldGuest = attach(host, old.src)!
+      host.reload()
+      oldGuest.emit('destroyed')
+      await vi.waitFor(() => expect(cached()).toEqual([]), { timeout: ms(2000), interval: 10 })
+      expect((await get(old.src)).status).toBe(404)
+
+      answer = () => Promise.resolve(Buffer.from('<title>New version</title>'))
+      const page = await open(host)
+      expect(await (await get(page.src)).text()).toBe('<title>New version</title>')
+      expect(cached()).toEqual([page.token])
+      expect(attach(host, page.src)!.press({ type: 'keyDown', key: 'Escape' })).toBe(true)
+      expect(escapes).toEqual([{ host: 1, token: page.token }])
+    })
+
+    it('a prototype still on its way when the window loads again is not opened, and no copy of it stays', async () => {
+      const host = fakeHost(1)
+      let arrive!: (bytes: Uint8Array) => void
+      answer = () => new Promise((resolve) => (arrive = resolve))
+      const opening = open(host)
+      const refused = expect(opening).rejects.toThrow('the window is gone')
+      host.reload()
+      arrive(Buffer.from(LINKED))
+      await refused
+      expect(cached()).toEqual([])
+      expect(viewers.expectedSrc(1, prototypeUrl(PROJECT, 'look', 'board.html', machineLabel(MACHINE))!)).toBeNull()
+    })
+
+    // worfy-polish ticket 500: the two viewers have one address, so the page of either gets the copy that came last.
+    it.each([
+      ['two windows', 2],
+      ['one window', 1],
+    ])('two viewers of one prototype, in %s: the newest copy is served, each closes on its own Esc, and closing one leaves the other', async (_where, second) => {
+      const host = fakeHost(1)
+      const other = second === 1 ? host : fakeHost(second)
+      const text = async (src: string): Promise<string> => (await get(src)).text()
+      const first = await open(host)
+      const firstGuest = attach(host, first.src)!
+      answer = () => Promise.resolve(Buffer.from('<title>New version</title>'))
+      const later = await open(other)
+      expect(later.src).toBe(first.src)
+      expect(await text(later.src)).toBe('<title>New version</title>')
+      const laterGuest = attach(other, later.src)!
+      expect(laterGuest.press({ type: 'keyDown', key: 'Escape' })).toBe(true)
+      expect(firstGuest.press({ type: 'keyDown', key: 'Escape' })).toBe(true)
+      expect(escapes).toEqual([
+        { host: second, token: later.token },
+        { host: 1, token: first.token },
+      ])
+
+      // The later one closed: the first is served its own copy again.
+      expect(viewers.close(other, later.token)).toBe(true)
+      expect(await text(first.src)).toBe(LINKED)
+      // The first one closed: the later is served as it was.
+      const again = await open(other)
+      expect(viewers.close(host, first.token)).toBe(true)
+      expect(await text(again.src)).toBe('<title>New version</title>')
+      await vi.waitFor(() => expect(cached()).toEqual([again.token]), { timeout: ms(2000), interval: 10 })
+      expect(viewers.close(other, again.token)).toBe(true)
       expect((await get(again.src)).status).toBe(404)
     })
 
@@ -748,6 +870,15 @@ describe('the prototype viewer of main', () => {
         expect(viewers.close(host, page.token)).toBe(true)
         await vi.waitFor(() => expect(readdirSync(cache)).toEqual([]), { timeout: ms(2000), interval: 10 })
         expect((await get(page.src)).status).toBe(404)
+      })
+
+      it('a window that loads again while the prototype is on its way gets no viewer of it, and no copy stays', async () => {
+        const host = fakeHost(1)
+        const opening = viewers.show(host, { projectId: PROJECT, epic: EPIC, path: PATH, machine: MACHINE })
+        const refused = expect(opening).rejects.toThrow('the window is gone')
+        host.reload()
+        await refused
+        expect(existsSync(cache) ? readdirSync(cache) : []).toEqual([])
       })
 
       it('opens nothing for a name that is no prototype, and keeps nothing', async () => {

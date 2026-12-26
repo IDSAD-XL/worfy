@@ -911,6 +911,19 @@ describe('readPipelineProfile', () => {
     expect(await finishOf(undefined)).toBeNull()
   })
 
+  // worfy-polish ticket 500: the readers of a Ticket's life look for its local merge there.
+  it('takes worktree.base; a Profile that names none, or gives another shape, leaves it out', async () => {
+    const baseOf = async (worktree: unknown) => {
+      const read = await readPipelineProfile(options({ ...resolved({ pipeline: WORFY }), worktree }))
+      return read.ok ? (read.profile.mainBranch ?? null) : 'not read'
+    }
+    expect(await baseOf({ root: '/trees', base: 'origin/master' })).toBe('origin/master')
+    expect(await baseOf({ base: ' ' })).toBeNull()
+    expect(await baseOf({ base: 7 })).toBeNull()
+    expect(await baseOf('origin/master')).toBeNull()
+    expect(await baseOf(null)).toBeNull()
+  })
+
   it('a Harness without _resolved.pipeline, or a Pipeline that breaks the rules: the default Pipeline and the reason', async () => {
     const older = await readPipelineProfile(options(resolved()))
     expect(older.ok && older.profile.pipeline.map((stage) => stage.kind)).toEqual(['queued', 'implementing', 'ci', 'agent-review', 'gate-merge', 'closing', 'done'])
