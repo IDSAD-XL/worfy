@@ -2,8 +2,9 @@
 // works, items 1 and 3–6, and security, items 2–3 and 5–9). `judge` is a pure function of a
 // permission request and its context — the file system comes through the context — and answers one
 // Decision: allow, deny with a hint the agent can follow, park for the owner, or hard-deny, which no
-// mode and no answer lifts. The mode (Shadow or On) does not change the outcome: Shadow only records
-// it (ticket 04).
+// answer lifts. The mode (Shadow or On) does not change the outcome: Shadow only records it (ticket 04).
+// In All (worfy-polish ticket 497) a permission request is answered "yes" before it gets here
+// (permissions.ts, approveAll).
 //
 // The order is fixed:
 // 1. a question (AskUserQuestion, a Card's question) — deny with a hint (spec, item 6; Q8 (a));

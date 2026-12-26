@@ -83,8 +83,10 @@ type PermissionRequestEvent = Extract<AgentEvent, { type: 'permission_request' }
  * remembered for another one under the same name does not answer the request. It never goes out with the event either.
  * `agent`: the Subagent that asks, by the Vendor's id (Claude: agentID, the id of its task; Codex: its thread); absent or
  * null — the main thread, whose request ends with its turn; UNKNOWN_AGENT (permissions.ts) — not known. It does not go out with the event.
+ * `choice`: the request asks the person to decide something, not to permit a call — a plan, a change of the Profile —, so
+ * Auto-approval All leaves it to them (worfy-polish ticket 497). It does not go out with the event.
  */
-export type PermissionAsk = Omit<PermissionRequestEvent, 'type' | 'requestId' | 'at'> & { signal: AbortSignal; remember?: string | null; server?: AskServer; agent?: string | null }
+export type PermissionAsk = Omit<PermissionRequestEvent, 'type' | 'requestId' | 'at'> & { signal: AbortSignal; remember?: string | null; server?: AskServer; agent?: string | null; choice?: boolean }
 
 /** The MCP server a tool's name leads to: the same name may lead to another one after a Restart (worfy-polish ticket 334). */
 export interface AskServer {
@@ -127,6 +129,13 @@ export interface PermissionAsker {
    * forgotten, and the user is told why it is asked again.
    */
   ask(request: PermissionAsk): Promise<string | null>
+  /**
+   * The answer of Auto-approval All to `request` (worfy-polish ticket 497, ADR-0098, Amendment 2026-12-26): the id of its
+   * option of kind `allow`, for this one request, told as an `auto_approval` event. Null when the mode of the Session's
+   * Project, read now, is another one or cannot be read, and for a `choice`. ask() begins with it; a driver asks it by
+   * itself before it answers a request of an unattended Session. Absent: an asker without the mode, never All.
+   */
+  approveAll?(request: PermissionAsk): string | null
   askQuestions(request: QuestionAsk): Promise<QuestionReply>
 }
 
@@ -154,11 +163,14 @@ export type ApprovalDecided = Omit<Extract<AgentEvent, { type: 'auto_approval' }
  * counts from the next one.
  */
 export interface SessionApproval {
-  /** Off: refuse as before, and ask nothing else; Shadow: judge, record, refuse as before; On: answer by the decision. */
+  /**
+   * Off: refuse as before, and ask nothing else; Shadow: judge, record, refuse as before; On: answer by the decision; All:
+   * as On, for what PermissionAsker.approveAll left.
+   */
   mode(): AutoApprovalMode
   /** The policy's decision on a request; never rejects (a failure is a deny). */
   judge(request: ApprovalRequest, where: ApprovalWhere): Promise<Decision>
-  /** Told each decision of Shadow and On, as the agent got it. */
+  /** Told each decision of Shadow and On, and what All left to the policy, as the agent got it. */
   decided(decision: ApprovalDecided): void
   /** Whether a parked request may wait for the owner now (worfy-auto-approve ticket 07); absent: it may. */
   parks?(): boolean

@@ -645,12 +645,14 @@ export class FlightRecorder {
 
   /** The Run's Auto-approval decisions and, with one in Shadow, the Project's Shadow decisions so far; null without a decision. */
   private async autoApproval(projectId: string, run: string, journal: JournalFacts): Promise<RunAutoApproval | null> {
-    const decisions = journal.autoApproval
-    if (decisions.length === 0) return null
+    if (journal.autoApproval.length === 0) return null
+    const decisions = journal.autoApproval.flatMap((each) => (each.mode === 'all' ? [] : [{ ...each, mode: each.mode }]))
+    const allowed = journal.autoApproval.flatMap((each) => (each.mode === 'all' ? [{ ...each, mode: each.mode }] : []))
+    const all = allowed.length === 0 ? {} : { all: allowed }
     let shadowSoFar = decisions.filter(isShadowDecision).length
-    if (shadowSoFar === 0) return { decisions, shadowSoFar: null }
+    if (shadowSoFar === 0) return { decisions, shadowSoFar: null, ...all }
     for (const id of await this.runIds()) if (id !== run && (await this.projectOf(id)) === projectId) shadowSoFar += await this.shadowDecisions(id)
-    return { decisions, shadowSoFar }
+    return { decisions, shadowSoFar, ...all }
   }
 
   /**

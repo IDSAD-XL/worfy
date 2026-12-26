@@ -49,6 +49,13 @@
 //   (holdSubagentSteps, worfy-agent-turn ticket 06) the lists keep every step of the turn, KEEP_TURN_STEPS in all, and
 //   a finished Subagent's list stays; once the last view lets go, they are cut back as above.
 //
+// - an `auto_approval` event (what Auto-approval All let through, worfy-polish ticket 497) is not part of the transcript
+//   either: the store keeps the ids of the approved calls beside the events (`approved`), the main thread's and each
+//   Subagent's apart, for the marks on their rows. Every call may have one, so in the list they would halve the history
+//   kept of a Session, and a wave of Subagents would push the main thread out of it. One event goes to the list all the
+//   same: the approval of a Product Session's write outside its folder (`productWrite`), which that chat draws as a line
+//   of its own. A decision of the policy (On, Shadow) is the Journal's: the store keeps nothing of it.
+//
 // Nothing here is saved: the transcript file is the record of the Session (ADR 0002, ADR 0005).
 // A view of a Session that has a transcript — a resumed one, the Orchestrator after a restart —
 // shows the transcript's events first and these after them (joinPastAndLive, worfy-daily ticket 22).
@@ -66,6 +73,7 @@ import { AGENT_TOOLS, WORKFLOW_TOOL } from '../../shared/transcript/subagents'
 import type { CacheLifetime } from '../../shared/usage/cache-loss'
 import { invoke, subscribe } from '../ipc'
 import { dropPicks } from '../project-panel/ask-drafts'
+import { joinedApprovals, NO_APPROVALS, withApproval, type ApprovedCalls } from './approved-calls'
 import { quietMinutes } from './format'
 import { draftMaskingRenamed } from './drafts'
 import { isTemporaryId, quotesRenamed } from './quote-store'
@@ -115,6 +123,8 @@ export interface SessionLog {
    * Agent call, a Codex Subagent's thread), oldest first, KEEP_SUBAGENT_EVENTS at most each. Absent: none came.
    */
   steps?: SubagentSteps
+  /** The calls Auto-approval All let through; absent: none. */
+  approved?: ApprovedCalls
   /** The last event the log took was a Subagent's: a delta of the main thread after it opens a block of its own. */
   afterStep?: boolean
   /** The last message the user sent and Claude Code has not echoed yet. */
@@ -514,6 +524,7 @@ export function acceptAgentEvent({ sessionId, event: received }: AgentEventEnvel
       // An `init` in the newer log came after any pick made in the older one.
       const modelPick = newer !== older && (newer.modelPick !== null || newer.events.some((each) => each.type === 'init')) ? newer.modelPick : older.modelPick
       const steps = newer === older ? older.steps : older.steps === undefined && newer.steps === undefined ? undefined : { ...older.steps, ...newer.steps }
+      const approved = newer === older ? older.approved : joinedApprovals(older.approved, newer.approved)
       return {
         logs: {
           ...others,
@@ -521,6 +532,7 @@ export function acceptAgentEvent({ sessionId, event: received }: AgentEventEnvel
             events: merged.events,
             first: merged.first,
             ...(steps === undefined ? {} : { steps }),
+            ...(approved === undefined ? {} : { approved }),
             echo: newer.echo ?? older.echo,
             queue: newer.queue ?? older.queue,
             settings: newer.settings ?? older.settings,
@@ -557,6 +569,11 @@ export function acceptAgentEvent({ sessionId, event: received }: AgentEventEnvel
         return { ...log, quietSince: event.quietSince }
       case 'cache':
         return { ...log, cache: event, ...(event.lifetime !== null ? { cacheLifetime: event.lifetime } : {}) }
+      case 'auto_approval': {
+        const approved = withApproval(log.approved, event)
+        const next = approved === log.approved || approved === undefined ? log : { ...log, approved }
+        return event.productWrite === undefined ? next : { ...next, ...append(next, event, isHeld(sessionId)) }
+      }
       case 'settings': {
         const picked = log.settings !== null && event.settings.model !== log.settings.model
         return { ...log, settings: event.settings, modelPick: picked ? { model: event.settings.model } : log.modelPick }
@@ -716,6 +733,11 @@ const NO_STEPS: SubagentSteps = {}
  */
 export function useSubagentSteps(sessionId: string | null): SubagentSteps {
   return useSessionLogs((state) => (sessionId === null ? NO_STEPS : (state.logs[sessionId]?.steps ?? NO_STEPS)))
+}
+
+/** The calls of a live Session that Auto-approval All let through (SessionLog.approved); it reads the store as useSubagentSteps does. */
+export function useApprovedCalls(sessionId: string | null): ApprovedCalls {
+  return useSessionLogs((state) => (sessionId === null ? NO_APPROVALS : (state.logs[sessionId]?.approved ?? NO_APPROVALS)))
 }
 
 /**

@@ -442,7 +442,10 @@ owner's Habits of the Session's Project ([Habits](habits.md#the-habits-chip)).
 
 The choice is saved per Node. A damaged saved field falls back to its default.
 
-**Permissions.** Outside Bypass permissions, Claude Code asks before a tool and a card appears in the transcript.
+**Permissions.** Outside Bypass permissions, Claude Code asks before a tool and a card appears in the transcript. In Bypass
+permissions a few calls still ask, such as one the Harness's guard asks about. With the Project's Auto-approval at All no
+card appears: worfy says yes to the request, and its call has the mark `auto-approved`
+([Auto-approval](auto-approval.md#all)). Questions, plans and proposed Profile changes still come to you.
 
 - Allow: this one call.
 - Always allow: this operation, for the rest of this Session. The button says what it remembers:
@@ -1034,7 +1037,8 @@ events go to every client on `agent.event`, and the renderer store keeps the new
 the 5000 out. A list goes when the Subagent's task finishes or its tree says it ended (a live Codex Session sends no end of
 a Subagent), and every list when the Session closes or stops with an error; the lists of 20 Subagents are kept at most, the
 one that stepped longest ago going first. Its own Agent and Workflow calls and their answers are in both, for
-the Subagent tree. `queue`, `settings`,
+the Subagent tree. An approval of Auto-approval All is not among the 5000 either: the store keeps the ids of the approved
+calls beside them, for the marks. `queue`, `settings`,
 `context` and `cache` events are not transcript rows: the store keeps only the latest of each, and a `cache` event only until
 the next `result`. Streamed `delta` events wait for the next animation frame and are one update of the store per frame, or
 after 100 ms in a window that draws no frame (a hidden one, which may run that timer up to a second late). The delta that opens
@@ -1196,6 +1200,7 @@ draws the same lines from them, from the next step after it connected.
 | Renderer state, fold, labels | `src/renderer/claude-home/subagents.ts` |
 | The status line of a working Subagent | `src/renderer/session/agent-status.ts`, `src/renderer/session/SubagentStatusLine.tsx`, `src/renderer/claude-home/subagents.ts` (`useSubagentLine`), `src/main/vendors/codex/items.ts` (`follow`) |
 | The steps of a working Subagent | `src/renderer/session/store.ts` (`steps`), `src/renderer/session/fold.ts` (`subagentSteps`), `src/renderer/session/Transcript.tsx` |
+| The calls Auto-approval All let through | `src/renderer/session/approved-calls.ts`, `src/renderer/session/store.ts` (`approved`) |
 | Rail | `src/renderer/session/rail/SubagentsRail.tsx` |
 | Canvas | `src/renderer/canvas/sources/subagents.ts`, `src/renderer/canvas/nodes/SubagentNode.tsx` |
 

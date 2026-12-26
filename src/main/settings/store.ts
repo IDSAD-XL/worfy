@@ -21,7 +21,7 @@
 // `guideLanguage` (worfy-guide ticket 03) is absent until the person picks EN or RU in the Guide; a
 // language this version does not know reads as not chosen. `autoApproval` (worfy-auto-approve ticket
 // 06) holds the Auto-approval mode of each Project that is not Off; an entry with a mode outside Off /
-// Shadow / On or a key that is no Project id is dropped (reads as Off), and so is the whole field when
+// Shadow / On / All or a key that is no Project id is dropped (reads as Off), and so is the whole field when
 // it is not a record. Only setAutoApproval() writes it — the `autoApproval` IPC domain, the switch of
 // the Orchestrator: `project` channels, its write `write`, so a Linked machine with full access sets it
 // and one with read-only access only reads it (worfy-retry ticket 13) — never set(): the patch has no
@@ -118,14 +118,15 @@ import { dataRoot } from '../storage/paths'
 export const APP_SETTINGS_FILE = 'app-settings.json'
 
 /**
- * The Auto-approval modes worth keeping from `entries`: a Project id with Shadow or On; Off is no
- * entry. A key that is no Project id — `__proto__` among them — is dropped. Nothing left: undefined.
+ * The Auto-approval modes worth keeping from `entries`: a Project id with Shadow, On or All; Off is no
+ * entry. A mode of a later version is dropped alone, so it reads as Off and the rest of the file stays. A key that is no Project id — `__proto__` among them — is dropped. Nothing left: undefined.
  */
 function modesOf(entries: Readonly<Record<string, unknown>>): Record<string, Exclude<AutoApprovalMode, 'off'>> | undefined {
   const kept: Record<string, Exclude<AutoApprovalMode, 'off'>> = {}
   for (const [projectId, mode] of Object.entries(entries)) {
     if (!autoApprovalProjectIdSchema.safeParse(projectId).success) continue
-    if (mode === 'shadow' || mode === 'on') kept[projectId] = mode
+    const known = autoApprovalModeSchema.safeParse(mode)
+    if (known.success && known.data !== 'off') kept[projectId] = known.data
   }
   return Object.keys(kept).length === 0 ? undefined : kept
 }
@@ -217,7 +218,7 @@ const appSettingsFileSchema = z.object({
     .optional()
     .catch(undefined),
   guideLanguage: guideLanguageSchema.optional().catch(undefined),
-  // Each entry on its own: one that is not a Project id with Shadow or On is dropped, so it reads as Off.
+  // Each entry on its own: one that is not a Project id with Shadow, On or All is dropped, so it reads as Off.
   autoApproval: z
     .record(z.string(), z.unknown())
     .transform(modesOf)
@@ -648,7 +649,7 @@ export class AppSettingsStore extends EventEmitter<{ changed: [AppSettings] }> {
   /**
    * Sets the Auto-approval mode of Project `projectId` and leaves everything else as it is: the
    * other Projects' modes and every other setting. Off removes the entry. Writes and announces as
-   * set() does; a mode already in force writes nothing. A mode outside the three or an id that is
+   * set() does; a mode already in force writes nothing. A mode outside the four or an id that is
    * no Project id throws and changes nothing.
    */
   setAutoApproval(projectId: string, mode: AutoApprovalMode): AppSettings {
@@ -730,7 +731,7 @@ export function debugAccess(): string | null {
 
 /**
  * The Auto-approval mode in force for Project `projectId` on this Machine, for the driver of an
- * unattended Run (worfy-auto-approve ticket 04): what the switch of the Orchestrator last wrote, Off
+ * unattended Run (worfy-auto-approve ticket 04) and, for All, every Session of the Project (worfy-polish ticket 497): what the switch of the Orchestrator last wrote, Off
  * without an entry — and Off whatever was written while debugAccess() names a reason. Read from the
  * store's memory, not from the file (see the head of this file).
  */

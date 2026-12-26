@@ -19,7 +19,7 @@ import { accountAuth, ghRunner, PrTracker } from '../../src/main/github/prs'
 import type { HistoryPart } from '../../src/main/vendors/history'
 import { SubagentParse, TranscriptParse } from '../../src/shared/flight-recorder/from-transcript'
 import { formatJournalLine, makeRunId, type JournalEvent } from '../../src/shared/autopilot/journal'
-import type { RunView } from '../../src/shared/ipc/runs'
+import { runViewSchema, type RunView } from '../../src/shared/ipc/runs'
 import type { TranscriptEntry } from '../../src/shared/transcript/parse'
 import { markFilePath } from '../../src/main/workflow/marks'
 import { DEFAULT_PIPELINE } from '../../src/shared/workflow/pipeline'
@@ -1224,6 +1224,14 @@ describe('the Auto-approval decisions of a Run', () => {
     expect(shadow.autoApproval).toEqual({ decisions: [{ at: '2026-11-02T22:30:00.000Z', mode: 'shadow', outcome: 'would-deny', rule: 'not-judged', tool: 'Bash', targets: ['~/repo/build'], command: 'GH_TOKEN=*** gh pr list' }], shadowSoFar: 3 })
     expect((await recorder.view(project, on)).autoApproval).toEqual({ decisions: [expect.objectContaining({ outcome: 'park' }), expect.objectContaining({ outcome: 'park-expired' })], shadowSoFar: null })
     expect(await recorder.view(project, none)).not.toHaveProperty('autoApproval')
+    // All (worfy-polish ticket 497) comes in a field of its own: a build that does not know the mode leaves the field
+    // out, where a decision of an unknown mode would refuse it the whole view.
+    const all = runOn('06', 'ffffff')
+    await writeJournal(data, all, lines(all, '06', [decision(all, '06', 'on', 'deny'), decision(all, '06', 'all', 'allow', { rule: 'mode-all' })]))
+    const mixed = await recorder.view(project, all)
+    expect(mixed.autoApproval).toEqual({ decisions: [expect.objectContaining({ mode: 'on', outcome: 'deny' })], shadowSoFar: null, all: [expect.objectContaining({ mode: 'all', outcome: 'allow', rule: 'mode-all' })] })
+    expect(runViewSchema.parse(JSON.parse(JSON.stringify(mixed))).autoApproval).toEqual(mixed.autoApproval)
+    expect(new Set(mixed.autoApproval?.decisions.map((each) => each.mode))).toEqual(new Set(['on']))
     expect((await recorder.view(project, first)).skippedLines).toBe(1)
 
     // The count of a Journal is kept by its size and mtime: the same size and mtime are not read again…

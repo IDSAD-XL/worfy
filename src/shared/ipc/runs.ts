@@ -7,7 +7,7 @@
 // window that asks for it; `runs.changed`, the whole view, is for a window of a worfy older than it, and for a change
 // that is told over no earlier view.
 import { z } from 'zod'
-import { AUTO_APPROVAL_LINE_MODES, AUTO_APPROVAL_OUTCOMES } from '../agent/auto-approval'
+import { AUTO_APPROVAL_OUTCOMES } from '../agent/auto-approval'
 import { epicNameSchema } from '../binding/resolve'
 import { isRunId, RUN_STARTED_BY } from '../autopilot/journal'
 import { RUN_MODES } from '../autopilot/run-mode'
@@ -157,20 +157,24 @@ export type RunGithub = z.infer<typeof runGithubSchema>
  * src/shared/autopilot/auto-approval-summary.ts), the measure of Q2 for the switch to On; null when this Run
  * has no decision in Shadow.
  */
+const runDecisionSchema = z.object({
+  at: z.string(),
+  mode: z.enum(['shadow', 'on']),
+  outcome: z.enum(AUTO_APPROVAL_OUTCOMES),
+  rule: z.string(),
+  tool: z.string(),
+  targets: z.array(z.string()).readonly(),
+  command: z.string().optional(),
+  agent: z.string().optional(),
+})
 export const runAutoApprovalSchema = z.object({
-  decisions: z.array(
-    z.object({
-      at: z.string(),
-      mode: z.enum(AUTO_APPROVAL_LINE_MODES),
-      outcome: z.enum(AUTO_APPROVAL_OUTCOMES),
-      rule: z.string(),
-      tool: z.string(),
-      targets: z.array(z.string()).readonly(),
-      command: z.string().optional(),
-      agent: z.string().optional(),
-    }),
-  ),
+  decisions: z.array(runDecisionSchema),
   shadowSoFar: count.nullable(),
+  /**
+   * What worfy allowed at All (worfy-polish ticket 497), apart from `decisions`: a build before that ticket refuses the
+   * whole view for a mode it does not know, but leaves out a field it does not. Absent without one.
+   */
+  all: z.array(runDecisionSchema.extend({ mode: z.literal('all') })).optional(),
 })
 export type RunAutoApproval = z.infer<typeof runAutoApprovalSchema>
 

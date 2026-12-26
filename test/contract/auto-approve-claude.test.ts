@@ -1,7 +1,7 @@
 // The approval policy in the unattended canUseTool of Claude Code (worfy-auto-approve ticket 04): an
 // Autopilot run on the fake agent, whose script asks for four permissions as Claude Code does in
 // bypassPermissions (a delete inside the Wave's worktree, one outside every root, one in ~/.ssh and one
-// the parser cannot judge), with the Auto-approval mode Off, Shadow or On.
+// the parser cannot judge), with the Auto-approval mode Off, Shadow, On or All (worfy-polish ticket 497).
 //
 // Off is the behaviour before the ticket, byte for byte: the events of the Orchestrator's Session and the
 // Journal are compared with test/fixtures/auto-approve/off-baseline.json, recorded on main before the
@@ -162,7 +162,8 @@ function harness(options: HarnessOptions = {}) {
     if (request.unattended === true) requests.push(request)
     if (options.processEnv !== undefined) request.processEnv?.(options.processEnv)
     return fakeQueryFactory({ scriptsDir, script: request.unattended === true ? (options.script ?? 'auto-approve-claude') : 'autopilot-waves', record: (call) => calls.push(call), releases })(request)
-  })
+    // As the app's registry: each Session also reads the mode of its Project (sessionApprovesAll, worfy-polish ticket 497).
+  }, undefined, undefined, {}, null, null, null, () => options.mode?.value === 'all')
   registries.push(registry)
   const orchestrators = new Orchestrators({
     layout: new LayoutStore((projectId) => join(own, 'data', projectId), { delayMs: 0 }),
@@ -381,6 +382,63 @@ describe('Auto-approval of an unattended Claude Session (worfy-auto-approve tick
     expect(journal[0]).toMatchObject({ kind: 'run-started', autoApproval: 'on' })
     // At the end of the run, one line in the Orchestrator's chat (worfy-auto-approve ticket 08): the end of the park is no decision of its own.
     expect(h.events.flatMap((event) => (event.type === 'notice' ? [[event.kind, event.text]] : []))).toEqual([['notification', 'Auto-approval: allowed 1, denied 1, parked 1, hard-denied 1']])
+  })
+
+  // worfy-polish ticket 497 (ADR-0098, Amendment 2026-12-26).
+  it('All: every request goes through, the one a hard deny refuses in On too; each has its Journal line, and the chat line counts them', async () => {
+    const h = harness({ mode: { value: 'all' } })
+    await h.runToEnd()
+    expect(h.answers().map((answer) => answer.behavior)).toEqual(['allow', 'allow', 'allow', 'allow'])
+    expect(h.answers().every((answer) => Object.keys(answer).sort().join() === 'behavior,updatedInput')).toBe(true)
+    expect(h.parked).toEqual([])
+    const journal = await h.journal()
+    expect(journal[0]).toMatchObject({ kind: 'run-started', autoApproval: 'all' })
+    expect(journal.filter((event) => event.kind === 'refused-dialog')).toEqual([])
+    const lines = journal.filter((event) => event.kind === 'auto-approval')
+    expect(lines.map((line) => [line.mode, line.outcome, line.rule, line.agent, line.tool])).toEqual([
+      ['all', 'allow', 'mode-all', 'agent-impl-01', 'Bash'],
+      ['all', 'allow', 'mode-all', 'agent-impl-01', 'Bash'],
+      ['all', 'allow', 'mode-all', undefined, 'Bash'],
+      ['all', 'allow', 'mode-all', 'agent-impl-02', 'Bash'],
+    ])
+    // The command as in the lines of the other modes: no secret, no home folder.
+    const raw = readFileSync(h.runFile(), 'utf8')
+    expect(raw).not.toContain(homedir())
+    expect(raw).not.toContain('secret-token-123')
+    expect(raw).toContain('~/.ssh/demo-key')
+    expect(h.events.flatMap((event) => (event.type === 'notice' ? [[event.kind, event.text]] : []))).toEqual([['notification', 'Auto-approval All: allowed 4']])
+  })
+
+  it('All with a policy that cannot start: it asks none, so the run starts at All and every request goes through', async () => {
+    const h = harness({ mode: { value: 'all' }, fails: 'open' })
+    await h.runToEnd()
+    expect((await h.journal())[0]).toMatchObject({ kind: 'run-started', autoApproval: 'all' })
+    expect(h.answers().map((answer) => answer.behavior)).toEqual(['allow', 'allow', 'allow', 'allow'])
+  })
+
+  it('All turned on while a request is parked under On: the park is answered yes, and the next request goes through', async () => {
+    const mode = { value: 'on' as AutoApprovalMode }
+    const h = harness({ mode, answerParked: 'none' })
+    await h.autopilot.start(PROJECT, EPIC)
+    await until(() => h.answers().length === 1, 'the first request')
+    h.releases.release('next')
+    await until(() => h.parked.length === 1, 'the park')
+    mode.value = 'all'
+    h.registry.approveOpen()
+    await until(() => h.answers().length === 2, 'the parked request to be answered')
+    expect(h.answers()[1]?.behavior).toBe('allow')
+    h.releases.release('next')
+    h.releases.release('next')
+    await until(() => h.autopilot.state(PROJECT).status === 'stopped', 'the run to stop')
+    const lines = (await h.journal()).flatMap((event) => (event.kind === 'auto-approval' ? [[event.mode, event.outcome]] : []))
+    expect(lines).toEqual([
+      ['on', 'allow'],
+      ['on', 'park'],
+      ['all', 'allow'],
+      ['on', 'park-answered'],
+      ['all', 'allow'],
+      ['all', 'allow'],
+    ])
   })
 
   it('each request is judged in the whole environment the process started with, as the query factory tells it', async () => {

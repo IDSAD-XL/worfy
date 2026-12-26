@@ -65,7 +65,7 @@
 //   the Guide follows the system language (src/renderer/guide/language.ts). The rest of the window
 //   stays English;
 // - `autoApproval` — the Auto-approval mode of each Project, by Project id (worfy-auto-approve ticket
-//   06): `shadow` or `on`; a Project with no entry is `off`. Set only by the switch under the
+//   06; `all`: worfy-polish ticket 497): `shadow`, `on` or `all`; a Project with no entry is `off`. Set only by the switch under the
 //   Orchestrator's input field, through the `autoApproval` IPC domain (src/shared/ipc/auto-approve.ts),
 //   never by `appSettings.set`: the patch has no such field. It lives here and not in the Profile, which
 //   an agent can rewrite with a plain command (spec of the Epic, "security", item 5). Main reads it
@@ -295,8 +295,12 @@ export const scheduleThresholdsChoiceSchema = thresholdsSchema.partial()
 /** The thresholds of a Machine whose person chose nothing (owner's decision Q18 of the worfy-schedules spec). */
 export const SCHEDULE_THRESHOLD_DEFAULTS: Readonly<ScheduleThresholds> = Object.freeze({ fiveHour: 80, week: null })
 
-/** The positions of the Auto-approval switch (Q1 of the worfy-auto-approve spec): Off, Shadow, On. */
-export const AUTO_APPROVAL_MODES = ['off', 'shadow', 'on'] as const
+/**
+ * The positions of the Auto-approval switch: Off, Shadow, On (Q1 of the worfy-auto-approve spec) and All (worfy-polish
+ * ticket 497, ADR-0098, Amendment 2026-12-26). The first three act in a Session without a person; All answers "yes" to
+ * every permission request of every Session of the Project.
+ */
+export const AUTO_APPROVAL_MODES = ['off', 'shadow', 'on', 'all'] as const
 export const autoApprovalModeSchema = z.enum(AUTO_APPROVAL_MODES)
 export type AutoApprovalMode = z.output<typeof autoApprovalModeSchema>
 

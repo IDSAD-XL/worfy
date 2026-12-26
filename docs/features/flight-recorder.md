@@ -149,7 +149,7 @@ The rows, top to bottom:
    time of a wait's `until` is local, as the other times on the screen, in the tooltip and in the detail panel.
 2. The **Orchestrator** lane: the Orchestrator's turns. A turn links to the Tickets it touched and is not nested in
    them. An `i` mark stands for each refused dialog and each time a person stepped in, `Start now` of a waiting run
-   included. A request the approval policy answered in Shadow or On is an `auto-approval` line, not a refused dialog,
+   included. A request Auto-approval answered in Shadow, On or All is an `auto-approval` line, not a refused dialog,
    and has no mark.
 3. The tree: Run → Wave → Ticket → Stage → work. Work is an agent (implementer, verifier or other), a CI run, a gate run
    or a script. A Ticket that went through several Waves is one row, under the Wave it started in, with one part per
@@ -231,7 +231,8 @@ Under the detail panel, whatever is selected, a run with Auto-approval decisions
 run without one (Off, or no request) has no block. The block has:
 
 - the counters of each mode the run has decisions in: `On: allow · deny · park · hard-deny`, and for Shadow
-  `would-allow · would-deny · would-park · hard-deny`. A request whose park ended (`park-answered`, `park-expired`) is
+  `would-allow · would-deny · would-park · hard-deny`. All shows `allow`, and `deny`, `park` and `hard-deny` only when
+  there were any: a question or a plan goes to the policy at All too. A request whose park ended (`park-answered`, `park-expired`) is
   in the list but not counted again;
 - with a Shadow decision in the run, `Shadow: N decisions so far`: the Shadow decisions of every run of the Project, so
   the owner can tell when the list of `would-allow` is long enough to switch to On;

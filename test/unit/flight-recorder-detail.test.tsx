@@ -7,7 +7,7 @@
 //
 // The night Run is test/fixtures/flight-recorder/night-run-view.json, what the service answers for the
 // night-Run fixture (its repository page is https://github.com/someone/worfy). Main is a fake bridge.
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -337,6 +337,28 @@ describe('the block «Auto-approval» (worfy-auto-approve ticket 08)', () => {
     // It stays while a span is selected.
     await select(IMPL_07_RETRY)
     expect(block()).toBeTruthy()
+  })
+
+  it('All (worfy-polish ticket 497): its own counter, its rows in the one list by time', async () => {
+    const [early, late] = ['2026-10-18T01:00:00.000Z', '2026-10-18T02:00:00.000Z']
+    const allowed = { ...decision(early, 'on', 'allow', { rule: 'mode-all' }), mode: 'all' as const }
+    await show({ ...NIGHT, autoApproval: { decisions: [decision(late, 'on', 'deny')], shadowSoFar: null, all: [allowed] } })
+    expect(within(block()).getByTestId('run-history-auto-approval-all').textContent).toBe('All: allow 1')
+    expect(within(block()).getByTestId('run-history-auto-approval-on').textContent).toBe('On: allow 0 · deny 1 · park 0 · hard-deny 0')
+    expect(within(block()).queryByTestId('run-history-auto-approval-shadow')).toBeNull()
+    const rows = within(block()).getAllByTestId('run-history-auto-approval-decision').map((row) => [...row.querySelectorAll('td')].slice(0, 3).map((cell) => cell.textContent))
+    expect(rows).toEqual([
+      [clock(Date.parse(early)), 'allow', 'mode-all'],
+      [clock(Date.parse(late)), 'deny', 'files-inside-roots'],
+    ])
+    // A question the policy refused at All is counted beside, and only what there was is named.
+    cleanup()
+    await show({ ...NIGHT, autoApproval: { decisions: [], shadowSoFar: null, all: [{ ...allowed, outcome: 'deny' }, { ...allowed, outcome: 'park' }] } })
+    expect(within(block()).getByTestId('run-history-auto-approval-all').textContent).toBe('All: allow 0 · deny 1 · park 1')
+    // A Run whose every decision was made at All has the block too.
+    cleanup()
+    await show({ ...NIGHT, autoApproval: { decisions: [], shadowSoFar: null, all: [allowed] } })
+    expect(within(block()).getAllByTestId('run-history-auto-approval-decision')).toHaveLength(1)
   })
 
   it('Shadow: the would-* counters and «Shadow: N decisions so far» over the Runs of the Project', async () => {

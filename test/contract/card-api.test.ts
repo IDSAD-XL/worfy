@@ -330,6 +330,21 @@ describe('askPrepare → askFinish on the Machine of the Project', () => {
   })
 })
 
+// worfy-polish ticket 497: a Card's question is the person's to answer, whatever the mode.
+describe('Auto-approval All and `session.ask`', () => {
+  it('the question of a Card waits for "Send" as before, and one to an unattended Session is refused', async () => {
+    registry = new SessionRegistry(fakeQueryFactory({ scriptsDir: fixtures, script: 'turn' }), undefined, undefined, {}, null, null, null, () => true)
+    const attended = cardAsk((await startSession(false)).id)
+    await attended.prepare('demo', 'card-1', 'ship it')
+    registry.approveOpen()
+    expect(attended.pending).toBe(1)
+    expect(prompts()).toEqual([])
+    const unattended = cardAsk((await startSession(true)).id)
+    await expect(unattended.prepare('demo', 'card-1', 'ship it')).rejects.toThrow(NO_HUMAN_MESSAGE)
+    expect(received.filter((event) => event.type === 'auto_approval')).toEqual([])
+  })
+})
+
 describe('cardApi.confirm: the message box on the screen\'s own Machine', () => {
   const prompt = { cardTitle: 'Release notes', recipientLabel: 'the Orchestrator', message: 'Message from Card "Release notes" (card-1):\n\nship it' }
 

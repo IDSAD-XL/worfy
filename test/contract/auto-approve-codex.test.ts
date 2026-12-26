@@ -19,11 +19,12 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { openRunApproval, type RunApproval } from '../../src/main/agent/auto-approve/run-approval'
+import { PermissionGate } from '../../src/main/agent/permissions'
 import { hasExited } from '../../src/main/agent/session/process'
 import type { CodexRuntime } from '../../src/main/vendors/codex/binary'
 import { codexScript, UNATTENDED_DECLINED_MESSAGE } from '../../src/main/vendors/codex/approvals'
 import { CODEX_COMPACT_PROMPT, codexSessions } from '../../src/main/vendors/codex/session'
-import type { ApprovalDecided, ApprovalWhere, PermissionAsk, RefusalDetails, SessionApproval, SessionHandle } from '../../src/main/vendors/session'
+import type { ApprovalDecided, ApprovalWhere, PermissionAsk, PermissionAsker, RefusalDetails, SessionApproval, SessionHandle } from '../../src/main/vendors/session'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import { DEFAULT_SETTINGS } from '../../src/shared/agent/settings'
 import type { AutoApprovalMode } from '../../src/shared/settings/app-settings'
@@ -249,6 +250,10 @@ interface RunOptions {
   inject?: string
   /** The Session of a scheduled run: it has judgePush (SessionApproval). */
   scheduled?: boolean
+  /** The gate of the Session; `pick` alone by default. */
+  permissions?: PermissionAsker
+  /** A Session with a person at it. */
+  attended?: boolean
   /** The server names of the Integrations the Session gets. */
   integrations?: string[]
 }
@@ -338,9 +343,9 @@ async function codexRun(options: RunOptions) {
   const handle = await part.start({
     cwd: repo,
     settings: DEFAULT_SETTINGS,
-    unattended: true,
+    unattended: options.attended !== true,
     orchestrator: true,
-    permissions: {
+    permissions: options.permissions ?? {
       ask: (ask) => {
         asked.push(ask)
         return options.pick === undefined ? Promise.reject(new Error('an unattended Session asks no one')) : options.pick(ask)
@@ -881,5 +886,64 @@ describe('Auto-approval of an MCP tool call in an unattended Codex Session (worf
     ])
     const wave = await codexRun({ mode: 'on', ...run })
     expect(wave.asked.map((ask) => ask.toolName)).toEqual(['mcp__jira__create_issue', 'mcp__capture__echo'])
+  })
+})
+
+// ADR-0098, Amendment 2026-12-26: the gate answers, the driver asks it first.
+describe('Auto-approval All in a Codex Session (worfy-polish ticket 497)', () => {
+  const PERMISSIONS = { network: { enabled: true }, fileSystem: null }
+  /** Codex's request for more permissions of its sandbox, for which worfy has no card. */
+  const morePermissions = (permissions: object = PERMISSIONS, thread = { threadId: THREAD, turnId: TURN }): Step[] => [
+    { request: 'item/permissions/requestApproval', params: { ...thread, itemId: 'perm_1', environmentId: null, startedAtMs: AT, cwd: worktree, reason: 'It needs the network.', permissions } },
+  ]
+  /** Input an MCP server asks a person for: no approval of a tool call. */
+  const mcpInput = (): Step[] => [
+    { request: 'mcpServer/elicitation/request', params: { threadId: THREAD, turnId: TURN, serverName: 'jira', mode: 'form', _meta: null, message: 'Your account?', requestedSchema: { type: 'object', properties: {} } } },
+  ]
+  const gateOf = (all: () => boolean) => {
+    const told: AgentEvent[] = []
+    return { told, gate: new PermissionGate((event) => told.push(event), () => undefined, undefined, all) }
+  }
+
+  it.each([['an unattended Session', false], ['a Session with a person', true]])('%s: every approval is accepted for this one request, with no card and no policy, and told by its call', async (_name, attended) => {
+    const { told, gate } = gateOf(() => true)
+    const all = await codexRun({ mode: 'all', permissions: gate, attended })
+    expect(all.answers()).toEqual(Array(COUNT).fill('accept'))
+    expect(all.wheres).toEqual([])
+    expect(all.decided).toEqual([])
+    expect(all.refused).toEqual([])
+    expect(told.map((event) => event.type)).toEqual(Array(COUNT).fill('auto_approval'))
+    expect(told[2]).toMatchObject({ mode: 'all', outcome: 'allow', rule: 'mode-all', tool: 'commandExecution', toolUseId: 'cmd_hard', command: expect.stringContaining('.ssh') })
+    // The paths a file change writes, the one it moves to among them.
+    expect(told[6]).toMatchObject({ tool: 'fileChange', command: null, targets: [join(worktree, 'README.md'), join(outside, 'README.md')] })
+    expect(gate.alwaysAllowed()).toEqual([])
+  })
+
+  it.each([['an unattended Session', false], ['a Session with a person', true]])("%s: a tool of an MCP server, a Subagent's too, and more permissions until the end of the turn; input a server asks for stays declined", async (_name, attended) => {
+    const { told, gate } = gateOf(() => true)
+    const steps = [...mcpCall('mcp_1', 'jira', 'create_issue', { note: 'argument-value' }, { threadId: 'thr_sub_1', turnId: 'turn_sub_1' }), ...morePermissions(), ...mcpInput()]
+    const all = await codexRun({ mode: 'all', permissions: gate, attended, steps, scheduled: !attended, integrations: ['jira'] })
+    expect(all.results()).toEqual([MCP_ACCEPTED, { permissions: { network: { enabled: true } }, scope: 'turn' }, MCP_DECLINED])
+    expect(told).toMatchObject([
+      { type: 'auto_approval', tool: 'mcp__jira__create_issue', agent: 'thr_sub_1', targets: [], command: null },
+      { type: 'auto_approval', tool: 'requestPermissions', toolUseId: 'perm_1' },
+    ])
+    expect(JSON.stringify(told)).not.toContain('argument-value')
+  })
+
+  it("more permissions a Subagent asks for are told as its own, and only what was asked for is granted", async () => {
+    const { told, gate } = gateOf(() => true)
+    const folders = { network: null, fileSystem: { read: null, write: [outside] } }
+    const all = await codexRun({ mode: 'all', permissions: gate, attended: true, steps: [...morePermissions(), ...morePermissions(folders, { threadId: 'thr_sub_1', turnId: 'turn_sub_1' })] })
+    expect(all.results()).toEqual([{ permissions: { network: { enabled: true } }, scope: 'turn' }, { permissions: { fileSystem: folders.fileSystem }, scope: 'turn' }])
+    expect(told.map((event) => event.type === 'auto_approval' && event.agent)).toEqual([undefined, 'thr_sub_1'])
+  })
+
+  it('more permissions in another mode: the error of before, and nobody is asked', async () => {
+    const { told, gate } = gateOf(() => false)
+    const on = await codexRun({ mode: 'on', permissions: gate, steps: morePermissions() })
+    expect(on.results()).toEqual([undefined])
+    expect(on.events).toContainEqual(expect.objectContaining({ type: 'unknown', sdkType: 'item/permissions/requestApproval' }))
+    expect(told).toEqual([])
   })
 })

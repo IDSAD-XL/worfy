@@ -107,7 +107,7 @@ export interface RunCheckpoint {
   tickets: string[] | null
   mode: RunMode | null
   vendor: VendorId
-  autoApproval: 'off' | 'shadow' | 'on'
+  autoApproval: 'off' | 'shadow' | 'on' | 'all'
   /** The number of the last Wave in the Epic the Run is on; 0 before its first. */
   wave: number
   /** The Tickets of that Wave still in work; none once it finished. */

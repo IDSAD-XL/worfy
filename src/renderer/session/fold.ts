@@ -11,6 +11,7 @@ import { typedText, type MessageAttachment } from '../../shared/agent/attachment
 import type { AgentEvent } from '../../shared/agent/events'
 import { AGENT_TOOLS } from '../../shared/transcript/subagents'
 import { stepText } from './agent-status'
+import { NO_APPROVALS, type ApprovedCalls, type SubagentApprovals } from './approved-calls'
 import { INTERRUPT_NOTICE } from './history'
 import { quoteAnchor } from './quote-comments'
 
@@ -24,6 +25,8 @@ export interface SubagentRun {
   /** null while it runs. */
   status: string | null
   summary: string | null
+  /** The calls of its own that Auto-approval All said "yes" to (worfy-polish ticket 497); absent without one. */
+  approved?: SubagentApprovals
 }
 
 export interface ToolCall {
@@ -34,6 +37,8 @@ export interface ToolCall {
   result: { content: string; isError: boolean } | null
   /** The subagent this call started (the Agent tool). */
   subagent: SubagentRun | null
+  /** Auto-approval All said "yes" to its permission request (worfy-polish ticket 497); absent otherwise. */
+  approved?: true
 }
 
 /**
@@ -69,6 +74,8 @@ export type TranscriptItem = { at: number | null } & (
     }
   | { kind: 'result'; key: string; event: EventOf<'result'> }
   | { kind: 'error'; key: string; text: string }
+  /** A write of a Product Session outside its folder that Auto-approval All allowed without a card (worfy-polish ticket 497). */
+  | { kind: 'approved-write'; key: string; tool: string; path: string }
   /** An event drawn by a row of src/renderer/session/rows/ (rows/index.ts). */
   | { kind: 'extension'; key: string; event: AgentEvent }
 )
@@ -92,9 +99,10 @@ export const rowOrder = (key: string): number => Number(key.slice(1))
  * Folds events into transcript rows. `extensionTypes` are the event types a row file draws; they
  * become `extension` items whatever else this file would do with them. `firstIndex` is the
  * position of `events[0]` in the whole Session (store.ts drops the oldest events): a row's key is
- * the position of the event that opened it, so it stays the same when older events are dropped.
+ * the position of the event that opened it, so it stays the same when older events are dropped. `approved`: the calls
+ * Auto-approval All let through, which the store keeps beside the events (SessionLog.approved).
  */
-export function foldTranscript(events: readonly AgentEvent[], extensionTypes: ReadonlySet<string> = new Set(), firstIndex = 0): TranscriptItem[] {
+export function foldTranscript(events: readonly AgentEvent[], extensionTypes: ReadonlySet<string> = new Set(), firstIndex = 0, approved: ApprovedCalls = NO_APPROVALS): TranscriptItem[] {
   const items: TranscriptItem[] = []
   const calls = new Map<string, ToolCall>()
   const subagents = new Map<string, SubagentRun>()
@@ -197,7 +205,7 @@ export function foldTranscript(events: readonly AgentEvent[], extensionTypes: Re
       }
       case 'tool_use': {
         if (event.parentToolUseId !== null) return
-        const call: ToolCall = { id: event.id, name: event.name, input: event.input, result: null, subagent: null }
+        const call: ToolCall = { id: event.id, name: event.name, input: event.input, result: null, subagent: null, ...(approved.calls.has(event.id) ? { approved: true } : {}) }
         calls.set(event.id, call)
         if (group === null) {
           const opened: Extract<TranscriptItem, { kind: 'tools' }> = { kind: 'tools', key, at, calls: [call] }
@@ -234,6 +242,7 @@ export function foldTranscript(events: readonly AgentEvent[], extensionTypes: Re
           subagentType: event.subagentType,
           status: event.phase === 'finished' ? event.status : null,
           summary: event.summary,
+          ...(approved.subagents[event.taskId] === undefined ? {} : { approved: approved.subagents[event.taskId]! }),
         }
         // A subagent started by an Agent tool call of this thread is shown on that call's row.
         const call = event.toolUseId === null ? undefined : calls.get(event.toolUseId)
@@ -246,6 +255,9 @@ export function foldTranscript(events: readonly AgentEvent[], extensionTypes: Re
         else push({ kind: 'subagent', key, at, run, ...(event.toolUseId === null ? {} : { toolUseId: event.toolUseId }) })
         return
       }
+      case 'auto_approval':
+        if (event.productWrite !== undefined) push({ kind: 'approved-write', key, at, tool: event.tool, path: event.productWrite.path })
+        return
       case 'hook': {
         const run = `${event.hookEvent}\0${event.hookName}`
         const open = event.outcome === 'running' ? undefined : runningHooks.get(run)

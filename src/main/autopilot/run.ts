@@ -4808,8 +4808,8 @@ export class Autopilot {
 
   /**
    * Opens the policy's side of the run (AutopilotDeps.approval, worfy-auto-approve ticket 04); answers
-   * what run-started says of it: nothing at Off, the mode at Shadow and On, `off` at Shadow or On when it
-   * could not open — the run then goes without a policy, as at Off.
+   * what run-started says of it: nothing at Off, the mode at Shadow, On and All, `off` at Shadow or On when it
+   * could not open — the run then goes without a policy, as at Off; All asks none and stays.
    */
   private async openApproval(run: Run): Promise<{ autoApproval?: AutoApprovalMode }> {
     const approval = this.deps.approval
@@ -4821,7 +4821,7 @@ export class Autopilot {
       console.warn(`[autopilot] ${run.projectId}: Auto-approval is off for this run, its policy could not start: ${messageOf(error)}`)
     }
     if (mode === 'off') return {}
-    return { autoApproval: run.approval === null ? 'off' : mode }
+    return { autoApproval: run.approval === null && mode !== 'all' ? 'off' : mode }
   }
 
   /** The Project's Auto-approval mode now; Off when it cannot be read. */

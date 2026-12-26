@@ -20,7 +20,8 @@ export const PRODUCT_SESSION_HIDDEN_COMPOSER_ITEMS: readonly string[] = ['Contex
 /**
  * Whether a Product Session's chat draws a row (Q1 of the owner's decisions of 2026-11-08, ticket 19): the
  * owner's messages, the advisor's answers, a turn that failed or was interrupted, the Session's error, and
- * the permission and question cards. Thinking, tool calls (a failed one too), Subagents, hooks, Claude
+ * the permission and question cards, and the line of a write outside its folder that Auto-approval All allowed without a
+ * card (worfy-polish ticket 497). Thinking, tool calls (a failed one too), Subagents, hooks, Claude
  * Code's notices and its synthetic messages, «Turn finished» and slash commands are left out: the whole
  * log is in the Flight Recorder. A question answered before Resume is drawn too (productChatItems). The rows are folded as for any Session (fold.ts); only the drawing and
  * find (transcript-find.ts) skip the others.
@@ -29,6 +30,7 @@ export function shownInProductChat(item: TranscriptItem): boolean {
   switch (item.kind) {
     case 'prompt':
     case 'error':
+    case 'approved-write':
       return true
     case 'text':
       return !item.synthetic

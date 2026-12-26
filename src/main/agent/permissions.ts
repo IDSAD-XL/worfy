@@ -44,10 +44,19 @@
 // policy left to the owner in On; every other request its driver answers at once (SessionStart.unattended).
 // A parked request answers one tool call only: the `allow_always` list neither answers it nor is
 // answered by it, and releaseParked (a stop of the run) cancels the parked requests alone.
+//
+// Auto-approval All (worfy-polish ticket 497; ADR-0098, Amendment 2026-12-26) is answered here, the one place every
+// permission request of either Vendor passes, attended or not: ask() begins with approveAll(), and the drivers ask it
+// before they answer for an unattended Session. The mode is read at each request through `allApproved`, which the Session
+// gives (Session.allApproved). The answer is the request's own `allow` option, told as an `auto_approval` event; nothing
+// opens, nothing is remembered. A question and a request marked `choice` go to the person as before. approveOpen()
+// answers the requests that wait when the mode is turned on.
 import { randomUUID } from 'node:crypto'
 import type { AgentEvent, OpenRequestEvent, PermissionOption } from '../../shared/agent/events'
+import { APPROVE_ALL_RULE } from '../../shared/agent/auto-approval'
 import { formatAnswers, type Question, type QuestionPick } from '../../shared/agent/questions'
 import type { AskServer, PermissionAsk, PermissionAsker, QuestionAsk, QuestionReply } from '../vendors/session'
+import { fileToolField } from './tool-targets'
 
 // shortcut: Claude Code's canUseTool types stay importable from here for their importers (options.ts,
 // fake-query.ts, src/main/projects/connect.ts); redo when worfy-multi-vendor ticket 16 moves those
@@ -63,6 +72,15 @@ type Outcome = { kind: 'option'; id: string } | { kind: 'answers'; answers: Reco
  */
 export const UNKNOWN_AGENT = 'worfy:unknown-agent'
 
+/** What an approval of mode All is told of the call: its shell command, and the files it writes. No argument of an MCP tool. */
+function approvedCall({ toolName, input }: PermissionAsk): { command: string | null; targets: string[] } {
+  if (toolName.startsWith('mcp') || typeof input !== 'object' || input === null) return { command: null, targets: [] }
+  const { command, changes, [fileToolField(toolName) ?? '']: file } = input as Record<string, unknown>
+  // Codex's fileChange: a path for each change, and the new one of a file that moves.
+  const paths = (Array.isArray(changes) ? changes : []).flatMap((change: { path?: unknown; kind?: { move_path?: unknown } } | null) => [change?.path, change?.kind?.move_path])
+  return { command: typeof command === 'string' ? command : null, targets: [file, ...paths].filter((path) => typeof path === 'string') }
+}
+
 interface Pending {
   /** What an `allow_always` answer to it remembers: `remember` of the request, else its subject; null: nothing, and none remembered answers it. */
   key: string | null
@@ -75,6 +93,8 @@ interface Pending {
   /** A Product Session's write outside its folder: the list of this gate neither answers it nor learns from it. */
   productWrite: boolean
   options: readonly PermissionOption[]
+  /** The permission request itself; null for a question request. */
+  ask: PermissionAsk | null
   /** The questions of a question request; null for a permission request. */
   questions: Question[] | null
   /** The event that opened it, for a window that did not see it go out (openRequests). */
@@ -103,11 +123,13 @@ export class PermissionGate implements PermissionAsker {
    * `emit` gets the request and resolution events; `changed` is called with the number of open
    * requests each time it changes, so the Session can show `needs_permission`. `beside`: whether the main thread
    * goes on while the Subagent `agent` waits (worfy-polish ticket 413); the request's event says it (`background`).
+   * `allApproved`: whether Auto-approval of the Session's Project is All now, asked at each request (worfy-polish ticket 497).
    */
   constructor(
     private readonly emit: (event: AgentEvent) => void,
     private readonly changed: (pending: number) => void,
     private readonly beside: (agent: string) => boolean = () => false,
+    private readonly allApproved: () => boolean = () => false,
   ) {}
 
   /** What the event of a request of `agent` says of the turn: nothing unless it goes on without the answer. */
@@ -146,7 +168,36 @@ export class PermissionGate implements PermissionAsker {
     return [...this.remembered.keys()]
   }
 
+  readonly approveAll = (request: PermissionAsk): string | null => {
+    if (request.choice === true || request.signal.aborted) return null
+    const allow = request.options.find((option) => option.kind === 'allow')
+    if (allow === undefined || !this.allApproved()) return null
+    const { agent } = request
+    this.emit({
+      type: 'auto_approval',
+      mode: 'all',
+      outcome: 'allow',
+      rule: APPROVE_ALL_RULE,
+      tool: request.toolName,
+      ...approvedCall(request),
+      ...(typeof agent === 'string' && agent !== UNKNOWN_AGENT ? { agent } : {}),
+      ...(request.toolUseId === null || request.toolUseId === '' ? {} : { toolUseId: request.toolUseId }),
+      ...(request.productWrite === undefined ? {} : { productWrite: request.productWrite }),
+    })
+    return allow.id
+  }
+
+  /** Answers the open requests mode All covers (approveAll), after the mode was turned on; questions and choices stay open. */
+  approveOpen(): void {
+    for (const [requestId, { ask }] of [...this.open]) {
+      const id = ask === null ? null : this.approveAll(ask)
+      if (id !== null) this.settle(requestId, { kind: 'option', id })
+    }
+  }
+
   readonly ask = (request: PermissionAsk): Promise<string | null> => {
+    const approved = this.approveAll(request)
+    if (approved !== null) return Promise.resolve(approved)
     const parked = request.parked !== undefined
     const productWrite = request.productWrite !== undefined
     const key = request.remember === undefined ? request.subject : request.remember
@@ -182,6 +233,7 @@ export class PermissionGate implements PermissionAsker {
         parked,
         productWrite,
         options: request.options,
+        ask: request,
         questions: null,
         request: opened,
         settle: (outcome) => {
@@ -211,6 +263,7 @@ export class PermissionGate implements PermissionAsker {
         parked: false,
         productWrite: false,
         options: [],
+        ask: null,
         questions,
         request: opened,
         settle: (outcome) => {

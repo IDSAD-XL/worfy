@@ -74,6 +74,8 @@
 // permission request at once. At Auto-approval Off it refuses each, and each refusal reaches its
 // subscribers as a `refused_dialog` event; at Shadow and On the driver asks the run's approval policy
 // (SessionLaunch.approval, worfy-auto-approve ticket 04), and each decision is an `auto_approval` event.
+// At All (worfy-polish ticket 497) the gate says "yes" to every permission request, in any Session of the Project, one
+// with a person too: the Session reads the mode at each request (allApproved()), and the driver reads no settings.
 // A stopped run gives such a Session back to a person as it runs (becomeAttended, worfy-autopilot-queue
 // ticket 08): the same process goes on in the Node's own permission setting, its background tasks live,
 // and the driver asks the person from the next permission request on. The variables of the run stay in its environment,
@@ -170,7 +172,7 @@ import { mergeSettings } from './session/models'
 import { EXIT_WAIT_MS, exitOf, HALT_TURN_MS, hasExited, KILL_EXIT_MS, stopWaiting, waitForExit, within } from './session/process'
 import { defaultQuietWatch, NO_OUTSIDE_SIGNS, sleptBetween, type OutsideSigns, type QuietWatch } from './session/quiet-signs'
 import { pushSettings, STDERR_KEEP, type MaskedOutgoing, type Run, type SendOptions } from './session/run'
-import type { EventSink, SessionControls, SessionHabits, SessionInfo } from './session/types'
+import type { EventSink, SessionApprovesAll, SessionControls, SessionHabits, SessionInfo } from './session/types'
 import { ATTENDED, launchSettings, settingsChangeRefusal, type SessionLaunch } from './session-settings'
 
 // What the importers of this module read from it lives in src/main/agent/session/; it stays importable from here.
@@ -183,6 +185,7 @@ export type {
   QueryFactory,
   QueryHandle,
   QueryRequest,
+  SessionApprovesAll,
   SessionControls,
   SessionHabits,
   SessionInfo,
@@ -355,6 +358,7 @@ export class Session {
     (event) => this.emit(event),
     (pending) => this.permissionsChanged(pending),
     (agent) => this.worksBeside(agent),
+    () => this.allApproved(),
   )
   /** The requests that were open when the running turn began: none of them is one the turn waits for. */
   private openBefore: ReadonlySet<string> = new Set()
@@ -418,6 +422,8 @@ export class Session {
     private readonly habitsOf: SessionHabits | null = null,
     /** Whose agent runs the Session. */
     private readonly vendor: VendorId = 'claude',
+    /** Whether Auto-approval of the Project a folder is in is All (worfy-polish ticket 497); null: never. */
+    private readonly approvesAll: SessionApprovesAll | null = null,
   ) {
     this.quietWatch = { ...defaultQuietWatch(), ...quiet }
     this.guardLog = guardLogFolder === null ? null : guardLogFile(guardLogFolder)
@@ -951,6 +957,25 @@ export class Session {
    */
   releaseParked(): void {
     this.permissions.releaseParked()
+  }
+
+  /**
+   * Whether Auto-approval All answers this Session's permission requests now (worfy-polish ticket 497): the mode the run
+   * gave its launch, or the one of the Project its folder is in, which a Session with a person has alone. One that cannot
+   * be read is Off.
+   */
+  private allApproved(): boolean {
+    try {
+      return this.launch.approval?.mode() === 'all' || this.approvesAll?.(this.cwd) === true
+    } catch (error) {
+      console.warn(`[agent] Session ${this.current}: could not read the Auto-approval mode, the request is answered as at Off`, error)
+      return false
+    }
+  }
+
+  /** Answers the open permission requests Auto-approval All covers, once it was turned on; questions and plans stay open. */
+  approveOpen(): void {
+    this.permissions.approveOpen()
   }
 
   /** The open requests the approval policy parked for the owner (worfy-auto-approve ticket 07). */

@@ -24,6 +24,7 @@ import { POST_DENIED_MESSAGE, PUSH_DENIED_MESSAGE, scheduledPushGuard, type Sche
 import { fakePreToolUse } from '../../src/main/vendors/claude/query'
 import { claudeSessions } from '../../src/main/vendors/claude/session'
 import type { AgentEvent } from '../../src/shared/agent/events'
+import type { AutoApprovalMode } from '../../src/shared/settings/app-settings'
 import { removeTestTree } from '../remove'
 import { ms } from '../time-scale'
 
@@ -59,15 +60,15 @@ afterEach(() => {
 })
 
 /** The run's policy: its judge allows everything, judgePush puts every push to the owner, and both count their calls. */
-function policy(): ScheduleApproval & { pushes: ApprovalRequest[] } {
+function policy(mode: AutoApprovalMode = 'on', answer: 'ask' | 'refuse' = 'ask'): ScheduleApproval & { pushes: ApprovalRequest[] } {
   const pushes: ApprovalRequest[] = []
   return {
     pushes,
     runTemp: '/nowhere/run-temp',
-    launch: { mode: () => 'on', environment: () => ({}), judge: () => Promise.resolve({ outcome: 'allow', rule: 'inside-worktree', hint: null, targets: [] }) },
+    launch: { mode: () => mode, environment: () => ({}), judge: () => Promise.resolve({ outcome: 'allow', rule: 'inside-worktree', hint: null, targets: [] }) },
     judgePush: (request) => {
       pushes.push(request)
-      return Promise.resolve({ answer: 'ask', decision: { outcome: 'park', rule: 'git-push', hint: null, targets: [] } })
+      return Promise.resolve(answer === 'refuse' ? { answer, decision: { outcome: 'hard-deny', rule: 'hard:force-push', hint: 'No force push.', targets: [] } } : { answer, decision: { outcome: 'park', rule: 'git-push', hint: null, targets: [] } })
     },
     close: () => Promise.resolve(),
   }
@@ -143,6 +144,21 @@ describe('a scheduled run on Claude Code: the push hook', () => {
     expect(approval.pushes).toHaveLength(1)
     expect(h.answer(session, 1, 'deny')).toBe(true)
     await vi.waitFor(() => expect(h.permissions()).toHaveLength(2), { timeout: WAIT_MS })
+  })
+
+  // ADR-0098, Amendment 2026-12-26 (worfy-polish ticket 497): the question about a push is a permission request, a refusal of the hook is none.
+  it('Auto-approval All: a push goes through without waiting for the owner; one the hook refuses stays refused', async () => {
+    const h = setup()
+    const start = { projectId: PROJECT, cwd: worktree, vendor: 'claude' as const, model: 'claude-opus-5-5', text: 'Audit.' }
+    const session = await canvasRunSessions(h.nodes)({ ...start, launch: scheduleLaunch(policy('all')) })
+    h.follow(session)
+    await vi.waitFor(() => expect(h.permissions()).toHaveLength(1), { timeout: WAIT_MS })
+    expect(h.permissions()[0]?.result.behavior).toBe('allow')
+    expect(h.requests()).toEqual([])
+
+    await canvasRunSessions(h.nodes)({ ...start, launch: scheduleLaunch(policy('all', 'refuse')) })
+    await vi.waitFor(() => expect(h.permissions()).toHaveLength(2), { timeout: WAIT_MS })
+    expect(h.permissions()[1]?.result).toMatchObject({ behavior: 'deny', message: expect.stringContaining('No force push.') })
   })
 
   // The value of `-u` is not the program (audit-2026-12-21 ticket 02).

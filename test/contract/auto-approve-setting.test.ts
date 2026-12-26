@@ -6,7 +6,8 @@
 // sets the mode through the link, with read-only access it only reads it (worfy-retry ticket 13). The store reads the file once:
 // an edit of the file made outside worfy shows only after a restart (spec, "security", item 5). While
 // worfy runs with a debugging port or the Node inspector open, any local process can call the
-// window's IPC: then Shadow and On are refused and the mode in force is Off.
+// window's IPC: then Shadow and On are refused and the mode in force is Off. All (worfy-polish ticket 497) is one more
+// mode here: kept, refused under a debugging port, and, once set, told to the live Sessions, whose open cards it answers.
 import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -89,6 +90,16 @@ describe('autoApproval in app-settings.json', () => {
   it('reads Shadow and On as written, per Project', () => {
     const store = new AppSettingsStore(freshFile({ autoApproval: { [ALPHA]: 'on', [BETA]: 'shadow' }, revision: 2 }))
     expect([store.autoApproval(ALPHA), store.autoApproval(BETA), store.autoApproval(STRANGER)]).toEqual(['on', 'shadow', 'off'])
+  })
+
+  // What a worfy before worfy-polish ticket 497 does with `all`, the mode it does not know, this one does with any other.
+  it('All is kept as written; a mode of a newer worfy turns only its own Project Off, and no other setting is lost', () => {
+    const file = freshFile({ interfaceScale: 1.3, autoApproval: { [ALPHA]: 'all', [BETA]: 'a-mode-to-come' }, memoryIndicator: false, revision: 2 })
+    const store = new AppSettingsStore(file)
+    expect([store.autoApproval(ALPHA), store.autoApproval(BETA)]).toEqual(['all', 'off'])
+    expect(store.get()).toMatchObject({ interfaceScale: 1.3, memoryIndicator: false, autoApproval: { [ALPHA]: 'all' } })
+    store.setAutoApproval(BETA, 'all')
+    expect(new AppSettingsStore(file).get().autoApproval).toStrictEqual({ [ALPHA]: 'all', [BETA]: 'all' })
   })
 
   it('garbage reads as Off: a mode outside the schema, a key that is no Project id, a field that is not a record; the rest of the file stays', () => {
@@ -225,11 +236,13 @@ const projects = () => [{ id: ALPHA }, { id: BETA }]
 /** What the stand-in for the debugging port check answers: null — no port open. */
 const debug = { reason: null as string | null }
 const debugAccess = () => debug.reason
+/** How often the live Sessions were told to answer their open cards. */
+const opened = { asked: 0 }
 const PORT_OPEN = 'worfy runs with a debugging port open (--remote-debugging-port)'
 
 async function handlerModule() {
   const { autoApprovalHandlers } = await import('../../src/main/ipc/auto-approve')
-  return autoApprovalHandlers({ projects, debugAccess })
+  return autoApprovalHandlers({ projects, debugAccess, approveOpen: () => (opened.asked += 1) })
 }
 
 const loadModule: ModuleLoader = async () => handlerModule()
@@ -256,6 +269,8 @@ describe('autoApproval channels', () => {
     expect(JSON.parse(readFileSync(dataFile, 'utf8')).autoApproval).toStrictEqual({ [ALPHA]: 'shadow' })
     // Every window hears the new state, as with any change of the settings.
     expect(electron.sent.filter((sent) => sent.channel === `${IPC_CHANNEL_PREFIX}appSettings.changed`).length).toBeGreaterThan(0)
+    // The next repeat of this test starts without an entry too.
+    await call('autoApproval.set', { projectId: ALPHA, mode: 'off' })
   })
 
   it('autoApprovalMode(projectId) — for the driver of a Run — answers what the switch wrote', async () => {
@@ -265,6 +280,22 @@ describe('autoApproval channels', () => {
     await call('autoApproval.set', { projectId: BETA, mode: 'off' })
     expect(autoApprovalMode(BETA, debugAccess)).toBe('off')
     expect(autoApprovalMode(STRANGER, debugAccess)).toBe('off')
+  })
+
+  it('All answers the open permission cards of the live Sessions; no other mode does, nor All refused under a debugging port', async () => {
+    const call = await windowCaller()
+    opened.asked = 0
+    for (const mode of ['shadow', 'on', 'off'] as const) await call('autoApproval.set', { projectId: ALPHA, mode })
+    expect(opened.asked).toBe(0)
+    expect(await call('autoApproval.set', { projectId: ALPHA, mode: 'all' })).toEqual({ ok: true, value: { mode: 'all', saved: 'all', blocked: null } })
+    expect(opened.asked).toBe(1)
+    expect(autoApprovalMode(ALPHA, debugAccess)).toBe('all')
+    debug.reason = PORT_OPEN
+    expect(autoApprovalMode(ALPHA, debugAccess)).toBe('off')
+    expect(await call('autoApproval.set', { projectId: BETA, mode: 'all' })).toMatchObject({ ok: false, error: expect.stringContaining(`Auto-approval stays off: ${PORT_OPEN}`) })
+    expect(opened.asked).toBe(1)
+    debug.reason = null
+    await call('autoApproval.set', { projectId: ALPHA, mode: 'off' })
   })
 
   it('a debugging port open: Shadow and On are refused and nothing is written, Off goes through; the read says Off in force and why, the saved mode stays', async () => {
