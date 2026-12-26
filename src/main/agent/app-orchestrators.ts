@@ -64,7 +64,7 @@ import { harnessScriptEnv, type HarnessScriptEnv } from '../harness/script-env'
 import { keepsLimitsWaits, takeLimitsWaits, type KeptLimitsWait } from '../update/limits-waits'
 import { restartFile, restartRecordSchema, sameCommit } from '../update/restart'
 import { updateDir, updateStateFile } from '../update/state'
-import { boundaryMessageOver, forgetWaveContinued, heldWaves, holdWave, noteWaveContinued, releaseWave, settleWave, waveBriefOf, waveContinuedOf, waveRestart } from '../update/wave-boundary'
+import { boundaryMessageOver, boundaryWaits, forgetWaveContinued, heldWaves, holdWave, noteWaveContinued, releaseWave, settleWave, waveBriefOf, waveContinuedOf, waveRestart } from '../update/wave-boundary'
 import { accountForGh, harnessScriptCommand, readGithubAccount } from '../workflow/profile'
 import type { StageHub } from '../workflow/stages'
 import type { WorkflowHub } from '../workflow/watch'
@@ -692,6 +692,7 @@ export async function continueAfterRestart(): Promise<void> {
       },
       release: (projectId) => releaseWave(updateStateFile(), projectId),
       settle: (projectId) => settleWave(updateStateFile(), projectId),
+      waits: (projectId) => boundaryWaits(updateStateFile(), projectId),
       over: () => boundaryMessageOver(updateDir(), updateStateFile()),
       brief: async (projectId, epic) => {
         const harness = locateHarness(harnessHomes(claudeHome()))

@@ -560,8 +560,9 @@ describe('a quiet turn of the Orchestrator (worfy-stuck-agents ticket 09)', () =
     await h.autopilot.forceStop(PROJECT)
   })
 
-  it('a run that ends after the computer slept in that wait leaves no timer for the rest of it (worfy-polish ticket 484)', async () => {
+  it('a run that ends after the computer slept in that wait leaves no timer for the rest of it, nor a look for a sleep (worfy-polish ticket 484)', async () => {
     const minute = 60_000
+    const [set, clear] = [vi.spyOn(globalThis, 'setInterval'), vi.spyOn(globalThis, 'clearInterval')]
     const h = faultRun({ scripts: [HELD, SCRIPT], marks: 'claimed', settleMs: 10 * minute, settleOnClock: true, prs: false })
     await stuckOn01(h)
     await until(() => h.clock.pending().some((timer) => timer.ms === 10 * minute), 'the wait for 01')
@@ -573,6 +574,13 @@ describe('a quiet turn of the Orchestrator (worfy-stuck-agents ticket 09)', () =
     await h.autopilot.forceStop(PROJECT)
     await h.stopped(1)
     expect(rest()).toBe(false)
+    // How often the run of the test looks (SLEEP_WATCH).
+    const looks = set.mock.results.filter((_result, call) => set.mock.calls[call]![1] === 20).map(({ value }) => value as unknown)
+    expect(looks.length).toBeGreaterThan(1)
+    const cleared = new Set<unknown>(clear.mock.calls.map(([timer]) => timer))
+    expect(looks.filter((timer) => !cleared.has(timer))).toEqual([])
+    set.mockRestore()
+    clear.mockRestore()
   })
 
   it('a task that wrote its output before the sleep and sent no event is at work: the limit starts over when the rest of the hour is up (worfy-polish ticket 425)', async () => {

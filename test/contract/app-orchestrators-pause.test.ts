@@ -1727,7 +1727,7 @@ describe('the continuation after a restart in a paused Project (worfy-polish tic
       const bin = join(home, 'bin')
       mkdirSync(bin)
       writeFileSync(join(bin, 'epic-status'), '')
-      writeFileSync(join(bin, 'profile'), `if (!process.argv.includes('github.account')) process.exit(4)\n${profile}\n`)
+      writeFileSync(join(bin, 'profile'), `if (!process.argv.includes('github.account')) process.exit(4)\nif (process.argv[process.argv.indexOf('-C') + 1] !== ${JSON.stringify(join(scratch, 'repo'))}) process.exit(4)\n${profile}\n`)
       const config = join(scratch, 'config.json')
       writeFileSync(config, '{}')
       stand.scriptEnv = { CLAUDE_GATE_CONFIG: config }
@@ -2160,8 +2160,9 @@ describe('the continuation after a restart in a paused Project (worfy-polish tic
     })
   }
 
-  for (const comes of [true, false]) {
-    it(`a person held the Epic when worfy went down, an Update lets a Wave go in the paused Project, they take their message out, and the next Update takes that Wave into its wait: the chat says nothing at the lift, and the Epic goes once, ${comes ? 'after the restart into that Update' : 'as that Update fails'} (worfy-polish ticket 484)`, async () => {
+  for (const then of ['comes', 'fails', 'expired'] as const) {
+    const ends = { comes: 'the chat says nothing at the lift, and the Epic goes once, after the restart into that Update', fails: 'the chat says nothing at the lift, and the Epic goes once, as that Update fails', expired: 'its 3 hours are over before the lift, so nothing continues the Epic, and the chat says that it does not go by itself' }
+    it(`a person held the Epic when worfy went down, an Update lets a Wave go in the paused Project, they take their message out, and the next Update takes that Wave into its wait: ${ends[then]} (worfy-polish ticket 484)`, async () => {
       const { holdWave, heldWaves, WaveBoundary } = await import('../../src/main/update/wave-boundary')
       const { changeUpdateState, readUpdateState, updateStateFile } = await import('../../src/main/update/state')
       const h = await startAfterRestart(true, {
@@ -2181,21 +2182,29 @@ describe('the continuation after a restart in a paused Project (worfy-polish tic
       const build = (phase: 'ready' | 'failed') => changeUpdateState((state) => ({ ...state, build: { phase, sha: 'd'.repeat(40), version: '0.9.0' } }))
       // Of the start under way: each one loads the module anew.
       const { wavesGoOn } = await import('../../src/main/agent/app-orchestrators')
-      const boundary = new WaveBoundary({ stateFile: updateStateFile, enabled: () => true, projects: () => Promise.resolve([]), send: () => Promise.resolve(), restart: () => new Promise(() => undefined), timer: () => () => undefined, goOn: wavesGoOn })
+      let expire = (): void => undefined
+      const boundary = new WaveBoundary({ stateFile: updateStateFile, enabled: () => true, projects: () => Promise.resolve([]), send: () => Promise.resolve(), restart: () => new Promise(() => undefined), timer: (due) => ((expire = due), () => undefined), goOn: wavesGoOn })
       build('ready')
       await boundary.check()
       expect(readUpdateState(updateStateFile())).toMatchObject({ waveBoundary: { version: '0.9.0', projects: [{ projectId: PROJECT, epic: 'demo-epic' }] }, waveHeld: [] })
       end()
       await h.idle()
+      if (then === 'expired') expire()
 
       const before = h.reports().length
       h.setPaused(false)
       await vi.waitFor(() => expect(h.reports().length).toBeGreaterThan(before), UNTIL)
       await aMoment()
+      if (then === 'expired') {
+        expect(readUpdateState(updateStateFile()).waveBoundary).toMatchObject({ expired: true })
+        expect(lines).toEqual([HELD_LINE, STAYS_LINE])
+        expect(h.prompts).toEqual(['Fix the login page.'])
+        return
+      }
       expect(lines).toEqual([HELD_LINE])
       expect(h.prompts).toEqual(['Fix the login page.'])
       expect(heldWaves(updateStateFile())).toEqual([])
-      if (comes) {
+      if (then === 'comes') {
         await crash()
         waveRestarted(true, '0.9.0', Date.now())
         const next = await startAfterRestart(false, { state: 'idle', beforeRun: withRunKnown })

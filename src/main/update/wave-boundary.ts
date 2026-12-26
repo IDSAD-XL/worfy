@@ -410,6 +410,12 @@ export function boundaryMessageOver(dir: string, stateFile: string): (text: stri
   }
 }
 
+/** Whether the wait for a Wave boundary runs with the Project in it: after its end (`expired`) no restart brings the Project's Wave. */
+export function boundaryWaits(stateFile: string, projectId: string): boolean {
+  const wait = readUpdateState(stateFile).waveBoundary
+  return wait !== null && !wait.expired && wait.projects.some((each) => each.projectId === projectId)
+}
+
 /** When worfy continued the Project's Orchestrator after a restart at a Wave boundary, within the last hour before `now`. */
 export function waveContinuedOf(stateFile: string, projectId: string, now: number): number[] {
   return readUpdateState(stateFile)

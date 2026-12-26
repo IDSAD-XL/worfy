@@ -36,6 +36,7 @@ afterEach(() => {
 })
 
 const DONE = 'done — 2026-11-05'
+const CLAIMED = 'claimed — 2026-11-05'
 const SCRIPT = 'autopilot-set-aside'
 const WAVE_1_TURN = 'wave-1-turn'
 const DIE = 'die'
@@ -257,6 +258,29 @@ describe('a continuation that waits before its Wave (worfy-polish ticket 444)', 
     expect(waves(h).at(-1)).toMatchObject({ epic: EPIC, tickets: ['01'], continuation: { attempt: 1 } })
     expect(h.messages().at(-1)).toContain('Continuation 1 of 2 for ticket 01: still claimed')
     expect(h.state().continuing).toEqual({ tickets: [1], attempt: 1, of: 2 })
+    await h.autopilot.forceStop(PROJECT)
+  })
+
+  it('its Tickets at different attempts, and the one further on done meanwhile: the line names the attempt of the one that goes (worfy-polish ticket 484)', async () => {
+    const h = run({ scripts: [HELD, heldUntil(LATER_TURN), SCRIPT], marks: 'none' })
+    await h.autopilot.start(PROJECT, EPIC, { mode: 'start-window' })
+    await h.untilRun(1, () => waves(h).length === 1, 'Wave 1')
+    h.setStatus(1, CLAIMED)
+    await h.untilRun(1, () => statusLines(h.journal(1), '01').length === 1, 'the claim of 01')
+    h.releases.release(WAVE_1_TURN)
+    await h.untilRun(1, () => waves(h).length === 2, 'the first continuation')
+    h.setStatus(2, CLAIMED)
+    await h.untilRun(1, () => statusLines(h.journal(1), '02').length === 1, 'the claim of 02')
+    h.clock.advanceTo(CLOSED_AT)
+    h.releases.release(LATER_TURN)
+    await h.untilRun(1, () => h.state().status === 'waiting' && h.kinds(1).at(-1) === 'waiting-until', 'the wait of the continuation')
+    expect(ofKind(h.journal(1), 'ticket-continued').map(({ ticket, attempt }) => ({ ticket, attempt }))).toEqual([{ ticket: '01', attempt: 1 }, { ticket: '01', attempt: 2 }, { ticket: '02', attempt: 1 }])
+    h.setStatus(1, DONE)
+    h.clock.advanceTo(OPENS_AT)
+    await h.untilRun(1, () => waves(h).length === 3, 'the second continuation')
+    expect(waves(h).at(-1)).toMatchObject({ epic: EPIC, tickets: ['02'], continuation: { attempt: 1 } })
+    expect(h.messages().at(-1)).toContain('Continuation 1 of 2 for ticket 02: still claimed')
+    expect(h.state().continuing).toEqual({ tickets: [2], attempt: 1, of: 2 })
     await h.autopilot.forceStop(PROJECT)
   })
 

@@ -561,6 +561,8 @@ export interface WaveContinuation {
   /** The pause of its Project holds the continuation (one per Project), or no longer does: it went. */
   hold?(wave: HeldWave): void
   release?(projectId: string): void
+  /** Whether an Update waits for its restart with the Project's Wave, and has not waited in vain yet. */
+  waits?(projectId: string): boolean
   /** The one held will not go: its restart, still the last one at the next start, does not bring it back. */
   settle?(projectId: string): void
 }
@@ -988,8 +990,8 @@ export class Continuity {
     }
     if (mayOpen && this.paused(projectId)) {
       const again = async (opens: boolean): Promise<ContinuityOutcome> => {
-        // Kept no more: they had let it go, and the next Update took it into its wait. Its restart, or its failure, continues it.
-        if (this.keptWave(projectId) === undefined) return waveOutcome(projectId, 'skipped', WAVE_GONE_REASON)
+        // Kept no more: they had let it go, and the next Update took it into its wait. While that runs, its restart or its failure continues it.
+        if (this.keptWave(projectId) === undefined && wave.waits?.(projectId) === true) return waveOutcome(projectId, 'skipped', WAVE_GONE_REASON)
         const now = newer()
         // One the person does not hold: they went on since, before it was let go.
         if (now !== undefined && now.outrun !== true) return this.oneWave(wave, now, this.deps.now(), true)
