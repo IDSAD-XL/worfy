@@ -39,8 +39,9 @@ manual items, usually after it. Terms are explained in [Concepts](concepts.md).
 - the Ticket and the item's number;
 - at its right, the platform the item's `needs:` line names, or "Sent" while a decision waits for its line, or "Not
   recorded" once it has waited 24 hours or the item has another number since. "Refused" there is main's refusal of the
-  last decision on the item, with the reason in its tooltip; it goes with the item to a new number, and the next decision
-  on the item takes it away;
+  last decision on the item, with the reason in its tooltip; "May have been sent" there is a decision whose answer the
+  link lost (see [On a Linked machine](#on-a-linked-machine)). Both go with the item to a new number, and the next
+  decision on the item, or a Sent mark on it that comes or goes, takes them away;
 - the start of the item's text as plain text, without its manual mark and Markdown markers; for a row of Failed, the
   words of its last `fail` line instead; for a row of Waits for you, its `Blocked reason:`;
 - the Project.
@@ -122,6 +123,11 @@ decision anyway. With Full access, a decision goes to the Orchestrator of the Pr
 starts at that Machine's platform, and the commit is the one of the build it runs, from its `hello`. The Stable copy line
 is that Machine's too: in Update first it says "Update worfy on <name>" in place of the Update worfy button, which would
 update this Machine.
+
+When the link loses the answer to a decision (none in 30 seconds, or the connection closed), the decision may still go to
+the Orchestrator there. The row then says "May have been sent: check the transcript before sending again", as Needs you
+does, and the words stay in the field. Pass and Fail stay active: when the first decision has gone, the Machine refuses
+the second one (below, "Sent"), and the row reads Sent as soon as its mark comes.
 
 An item whose `needs:` line names another platform than this Machine's shows the build of the Linked machine of that
 platform: `PC build: <build> (<name>)` on a Mac while the PC is connected (`Mac build: …` and `Linux machine build: …`

@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react'
 import { create } from 'zustand'
 import { failureReason } from '../../shared/ipc/channels'
 import type { AcceptanceGroupName, AcceptanceItemRow, AcceptanceRow, AcceptanceSent, AcceptanceState } from '../../shared/ipc/acceptance'
+import { LINK_LOST_ANSWER, MAY_HAVE_BEEN_SENT } from '../../shared/ipc/linked'
 import type { OwnerCheckCopy, OwnerCheckPlatform, OwnerCheckVerdict } from '../../shared/projects/action-templates'
 import { invoke, readableReason, subscribe } from '../ipc'
 
@@ -22,7 +23,7 @@ export interface TypedWords extends Kept {
   words: string
 }
 
-/** Why main did not take the last decision on one item. */
+/** Why main did not take the last decision on one item, or that it may have (MAY_HAVE_BEEN_SENT: the link lost the answer). */
 export interface Refusal extends Kept {
   reason: string
 }
@@ -43,7 +44,7 @@ export interface AcceptanceStore {
   sending: Readonly<Record<string, OwnerCheckVerdict>>
   /** Decisions sent from this window that the queue does not mark Sent yet: the row reads "Sent" meanwhile. */
   sentHere: Readonly<Record<string, OwnerCheckVerdict>>
-  /** main's refusal of the last decision on an item ("reload the Acceptance view", Autopilot). */
+  /** main's refusal of the last decision on an item ("reload the Acceptance view", Autopilot), or that its answer was lost. */
   refused: KeptBy<Refusal>
   /**
    * The words typed for a decision, until main takes the decision: they outlive another row selected, a folded group
@@ -111,6 +112,17 @@ function withKept<T extends Kept>(state: AcceptanceState | null, by: KeptBy<T>, 
 function withShared<T extends Kept>(before: AcceptanceState | null, after: AcceptanceState, by: KeptBy<T>): KeptBy<T> {
   const over = (key: string, each: T): T => (each.shared || numbersOf(after, key, each.text).length < 2 ? each : { ...each, shared: true, index: numbersOf(before, key, each.text)[0] ?? each.index })
   return Object.fromEntries(Object.entries(by).map(([key, all]) => [key, all.map((each) => over(key, each))]))
+}
+
+/** `refused` without what was said of an item before main's "Sent" on it came or went over the queue `after`: that is out of date. */
+function withoutOutdated(before: AcceptanceState | null, after: AcceptanceState, refused: AcceptanceStore['refused']): AcceptanceStore['refused'] {
+  if (Object.keys(refused).length === 0) return refused
+  const rows = after.groups.flatMap((group) => group.rows)
+  return rows.reduce((kept, row) => {
+    const was = rowAt(before, rowKey(row))
+    const same = row.kind === 'item' && was?.kind === 'item' && was.item.text === row.item.text
+    return same && (was.sent?.state === 'sent') !== (row.sent?.state === 'sent') ? withKept(after, kept, row, null) : kept
+  }, refused)
 }
 
 /** The item of `row` as something is kept for it now. */
@@ -191,7 +203,7 @@ function accept(state: AcceptanceState): void {
     const after = shownRows(state, store.open)
     // A decision sent from here stays "Sent" until main marks the row, the row goes, or it is no longer the row decided.
     const sentHere = Object.fromEntries(Object.entries(store.sentHere).filter(([key]) => stillUnmarked(rowAt(store.state, key), rowAt(state, key))))
-    return { state, error: null, sentHere, typed: withShared(store.state, state, store.typed), refused: withShared(store.state, state, store.refused), selected: reselect(before, after, store.selected) }
+    return { state, error: null, sentHere, typed: withShared(store.state, state, store.typed), refused: withoutOutdated(store.state, state, withShared(store.state, state, store.refused)), selected: reselect(before, after, store.selected) }
   })
 }
 
@@ -283,7 +295,8 @@ export interface CheckedIn {
  * Pass or Fail of an item: `actions.ownerCheck` with the item's text as the owner saw it, so main refuses a decision on
  * an item rewritten meanwhile. While main answers, the row's buttons are inactive; once sent, the row reads "Sent" and
  * the next row is selected and the words are gone, unless they were changed meanwhile; a refusal stays under the row's
- * buttons and in the list, with the words in the field.
+ * buttons and in the list, with the words in the field. So does "May have been sent" when the link lost the answer: the
+ * decision may go on there. It may be sent again: main refuses a second one while the first waits for its line.
  */
 export async function sendDecision(row: AcceptanceItemRow, verdict: OwnerCheckVerdict, where: CheckedIn, words: string): Promise<void> {
   const key = rowKey(row)
@@ -303,7 +316,11 @@ export async function sendDecision(row: AcceptanceItemRow, verdict: OwnerCheckVe
   off()
   useAcceptanceStore.setState((store) => {
     const rest = { sending: without(store.sending, key) }
-    if (!result.ok) return { ...rest, refused: withKept(store.state, store.refused, row, { ...decided, reason: failureReason('actions.ownerCheck', result.error) }) }
+    // A lost answer to a decision main has marked by then: it has gone.
+    if (!result.ok && !(marked && LINK_LOST_ANSWER.test(result.error))) {
+      const reason = LINK_LOST_ANSWER.test(result.error) ? MAY_HAVE_BEEN_SENT : failureReason('actions.ownerCheck', result.error)
+      return { ...rest, refused: withKept(store.state, store.refused, row, { ...decided, reason }) }
+    }
     const rows = shownRows(store.state, store.open)
     const at = rows.findIndex((each) => rowKey(each) === key)
     const next = at >= 0 && at + 1 < rows.length ? rowKey(rows[at + 1]!) : store.selected
