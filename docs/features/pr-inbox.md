@@ -172,7 +172,9 @@ under them. It finds any pull request the Project's GitHub account can see, not 
 - **The results** stand in the left pane in place of the groups: "Search · N results" (GitHub's count) and the name of
   the saved search it is, "Searched 3 min ago · Refresh", then the rows of the inbox's list, each with its approvals
   chip. The same search again within a minute answers from memory, unless its answer failed or lacked a part of the
-  results: then it asks GitHub again. The first result is selected by itself; **↑** and **↓** move as in the inbox; **Load more** asks GitHub for the
+  results: then it asks GitHub again. A search after that minute, Refresh too, shows CI, conflicts and mergeability as they are now for a PR whose
+  CI ran or whose mergeability GitHub had not computed yet, and for any other once worfy's read of it is 30 minutes old,
+  as in the inbox. The first result is selected by itself; **↑** and **↓** move as in the inbox; **Load more** asks GitHub for the
   next page. The results are a snapshot: no timer searches again, only Refresh. **× Clear** empties the field and gives
   the groups back. A search that finds nothing says "No pull requests match" and offers **Search All of GitHub**.
 - **The selected result** opens in the same pane as a PR of the inbox. A PR of the inbox keeps its group's strip, and

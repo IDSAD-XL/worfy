@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFi
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { PrInbox, type PrInboxProject } from '../../src/main/github/inbox'
+import { INBOX_REREAD_MS, PrInbox, type PrInboxProject } from '../../src/main/github/inbox'
 import { BUILT_IN_SEARCHES, PR_SEARCHES_MAX, PrSearch, prSearchesPath, saveSearch } from '../../src/main/github/pr-search'
 import { prSearchHandlers } from '../../src/main/ipc/pr-search'
 import { createLinkIpc, LinkPeer, readOnlyRefusal } from '../../src/main/link/ipc-adapter'
@@ -272,6 +272,47 @@ describe('prSearch.run: the rows', () => {
     bench.answers([{ q: PROJECT_Q, nodes: [node(WEB, 5, '2026-11-20T08:30:00Z')] }])
     await run(bench, 'retry')
     expect(bench.detailsCalls()).toHaveLength(2)
+  })
+
+  describe('a PR in memory whose updatedAt stays, by the rule of the PR inbox (worfy-polish 489)', () => {
+    /** `stubPull` of WEB with the state of CI, of mergeability and of the PR itself. */
+    const inState = (number: number, { ci = 'SUCCESS', merge = 'CLEAN', state = 'OPEN' }: { ci?: string; merge?: string; state?: string } = {}) => {
+      const pull = stubPull(WEB, number)
+      return { ...pull, pull: { ...pull.pull, state, mergeStateStatus: merge, commits: { nodes: [{ commit: { author: { user: { login: 'dev-ana' } }, statusCheckRollup: { state: ci } } }] } } }
+    }
+    const world = (bench: Bench, pulls: ReturnType<typeof stubPull>[]) => writeFileSync(join(bench.gh.dir, 'graphql.json'), JSON.stringify({ viewer: ME, pulls }))
+    const asked = (bench: Bench): (string | undefined)[][] => bench.detailsCalls().map((args) => ['k0', 'k1', 'k2', 'k3'].map((name) => varOf(args, name)).filter((each) => each !== undefined))
+
+    it('whose CI ran or whose mergeability GitHub had not computed is read again; a settled or a merged one is not', async () => {
+      // GitHub computes no mergeability of a merged PR: UNKNOWN is its last word.
+      const others = [inState(7), inState(8, { merge: 'UNKNOWN', state: 'MERGED' })]
+      const bench = setUp([inState(5, { ci: 'PENDING' }), inState(6, { merge: 'UNKNOWN' }), ...others])
+      bench.answers([{ q: PROJECT_Q, nodes: [5, 6, 7, 8].map((number) => node(WEB, number)) }])
+      expect((await run(bench, 'retry')).rows.map((row) => [row.ci, row.mergeStateStatus])).toEqual([['running', 'CLEAN'], ['passing', 'UNKNOWN'], ['passing', 'CLEAN'], ['passing', 'UNKNOWN']])
+      world(bench, [inState(5, { ci: 'FAILURE' }), inState(6, { merge: 'DIRTY' }), ...others])
+      bench.clock.now += 61_000
+      expect((await run(bench, 'retry')).rows.map((row) => [row.ci, row.mergeStateStatus])).toEqual([['failing', 'CLEAN'], ['passing', 'DIRTY'], ['passing', 'CLEAN'], ['passing', 'UNKNOWN']])
+      expect(asked(bench)).toEqual([['5', '6', '7', '8'], ['5', '6']])
+      // All settled now: no further call.
+      bench.clock.now += 61_000
+      await run(bench, 'retry')
+      expect(asked(bench)).toHaveLength(2)
+    })
+
+    it('that is settled is read again once its read is as old as the PR inbox allows, not before', async () => {
+      const bench = setUp([inState(5)])
+      bench.answers([{ q: PROJECT_Q, nodes: [node(WEB, 5)] }])
+      await run(bench, 'retry')
+      world(bench, [inState(5, { merge: 'DIRTY' })])
+      bench.clock.now += INBOX_REREAD_MS - 1
+      expect((await run(bench, 'retry')).rows[0]?.mergeStateStatus).toBe('CLEAN')
+      expect(asked(bench)).toHaveLength(1)
+      // Other words, so the answer of a moment ago is not the memory of the search.
+      bench.clock.now += 1
+      bench.answers([{ q: PROJECT_Q.replace('retry', 'other'), nodes: [node(WEB, 5)] }])
+      expect((await run(bench, 'other')).rows[0]?.mergeStateStatus).toBe('DIRTY')
+      expect(asked(bench)).toHaveLength(2)
+    })
   })
 
   it('the same search within 60 s answers from memory without a call; after 60 s it asks GitHub again', async () => {

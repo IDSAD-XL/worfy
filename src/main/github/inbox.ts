@@ -454,8 +454,17 @@ const messageOf = (error: unknown): string => redactSecrets(error instanceof Err
 /** gh's reason for a GraphQL NOT_FOUND: a PR or repository of the page GitHub cannot resolve, which fails the whole call. */
 const UNRESOLVED = /\bCould not resolve to a (?:PullRequest|Repository)\b/u
 
-/** Whether a cached PR is read again though its `updatedAt` stays: CI runs, mergeability is not computed yet, or the rest of it did not read. */
-const unsettled = ({ pull, again }: CachedPull): boolean => again || pull.ci === 'running' || pull.mergeStateStatus === null || pull.mergeStateStatus === 'UNKNOWN'
+/** What a cached PR's next read depends on while its `updatedAt` stays (rereadDue). */
+export type CachedRead = Pick<CachedPull, 'readAt' | 'again'> & { pull: Pick<InboxPull, 'state' | 'ci' | 'mergeStateStatus'> }
+
+/**
+ * Whether a cached PR may have changed though its `updatedAt` stays: CI runs, mergeability is not computed yet (GitHub
+ * computes none of a PR that is not open), or the rest of it did not read.
+ */
+const unsettled = ({ pull, again }: CachedRead): boolean => again || pull.ci === 'running' || (pull.state === 'OPEN' && (pull.mergeStateStatus === null || pull.mergeStateStatus === 'UNKNOWN'))
+
+/** Whether a cached PR is read again though its `updatedAt` stays: it is unsettled, or was read INBOX_REREAD_MS ago. The PR search has the same rule. */
+export const rereadDue = (cached: CachedRead, now: number): boolean => unsettled(cached) || now - cached.readAt >= INBOX_REREAD_MS
 
 // ── the reader ───────────────────────────────────────────────────────────────
 
@@ -890,7 +899,7 @@ export class PrInbox {
         const movedKeys = new Set(moved.map(([key]) => key))
         const unmoved = [...state.members].filter(([key]) => !movedKeys.has(key)).map(([key]) => [key, cache!.pulls.get(key)!] as const)
         const settling = unmoved.filter(([, cached]) => unsettled(cached))
-        const quiet = unmoved.filter(([, cached]) => !unsettled(cached) && now - cached.readAt >= INBOX_REREAD_MS).sort(([, a], [, b]) => a.readAt - b.readAt)
+        const quiet = unmoved.filter(([, cached]) => !unsettled(cached) && rereadDue(cached, now)).sort(([, a], [, b]) => a.readAt - b.readAt)
         const stale = [...moved, ...[...settling, ...quiet].slice(0, INBOX_DETAILS_PAGE)]
         const repos = new Map(stale.map(([key]) => [key, this.repoOfKey(key, state)]))
         const refs = stale.map(([key]) => refOf(key, repos.get(key)!))
