@@ -14,7 +14,7 @@ be turned on or off over the level.
 
 | Category | What it finds |
 |---|---|
-| Secrets | Keys of known formats (GitHub, AWS, Stripe, Slack, GitLab, npm, Google and others), a secret after a name that says so (`API_TOKEN=…`, `DB_PASS=…`, `"password": "…"`, in JSON put into a string of other JSON too), `Bearer` and `Basic` credentials, JWTs, the password in a URL, of `curl -u` and `-U` (`--proxy-user`) and of a mysql command, the value of `--password`, private key blocks |
+| Secrets | Keys of known formats (GitHub, AWS, Stripe, Slack, GitLab, npm, Google and others), a secret after a name that says so (`API_TOKEN=…`, `DB_PASS=…`, `password: …` of YAML, `"password": "…"`, in JSON put into a string of other JSON too), `Bearer` and `Basic` credentials, JWTs, the password in a URL, of `curl -u` and `-U` (`--proxy-user`) and of a mysql command, the value of `--password`, private key blocks |
 | Finance | Card numbers with a right Luhn sum and a card prefix, IBANs with right check digits |
 | Contacts | Emails and phone numbers |
 | Network | IPv4 addresses and hosts of internal domains |
@@ -56,7 +56,41 @@ two rules only, unless it starts with `this.` or `self.`. References and code st
 with a digit counts as code only when it starts as settings do (`config.auth.v2`, `process.env.OAUTH2_KEY`), or is an
 index or a call with a quoted name (`getenv('OAUTH2_KEY')`) or a small index (`tokens[0]`): `Tr0u.Kq9` and `ab(c1)` are
 hidden, in quotes too, and so is a call such as `make(x1)`; its last bracket stays as any mark at the end does. Without a
-digit `horse.battery` stays visible. Anywhere else a value without quotes after a name ends at the first of those marks.
+digit `horse.battery` stays visible. Anywhere else, but for the lines of the next paragraph, a value without quotes
+after a name ends at the first of those marks.
+
+**A pair `name: value`.** In YAML, in JSON (in a string of other JSON too) and in an object of code a value with a digit is
+a password though it reads as a path or a call: `password: Tr0u.Kq9`, `"password": "Tr0u.Kq9"`, `{password: 'ab(c1)'}`.
+What stays visible as code or text:
+
+- a value without a digit: `password: string`, `token: user.token`, `"password": "config.password"`;
+- what starts as settings do, and references: `secret: process.env.OAUTH2_SECRET`, `${DB_PASSWORD}`,
+  `${{ secrets.NPM_TOKEN }}`;
+- a path whose last word names the secret again, a variable or a key of an i18n file: `form2.password`,
+  `"login.step2.password"`, and one that ends as such a key does (`"auth.step2.title"`);
+- the name of a file (`deploy2.pem`), and what stands under a name that says something about a secret:
+  `passwordLabel`, `passwordPattern`, `POSTGRES_PASSWORD_FILE`;
+- a type (`u8[32]`, `list[Token2]`) and a number (`12,345`) alone on a line;
+- without quotes and beside other text, a path of words usual in code: `{ token: req.body.auth2 }`.
+
+Without quotes on a line of its own, as YAML has it, such a value is read up to a space or the end of the line, its marks
+included (`password: q7W)bZ4s`), as in a line `NAME=value`; a comment may follow it. The line is code, and only the list
+above and the first marks decide, when it ends with `,` or `;`, when it is indented and the line before it ends so, when
+a bracket or a class opens its block or a bracket closes it on the next line. A call with whole numbers alone
+(`z.string().min(8)`, `varchar(64)`) stays too. The price: `password: make(x1)` and `token: user1.state` alone on a line are hidden, and so is a
+type with a digit in the middle of a word (`privateKey: asn1js.OctetString`).
+
+A value after an anchor or a type of YAML is found too (`password: &db Tr0u.Kq9`, `password: !!str "Tr0u.Kq9"`). The
+anchor stays visible; the type is hidden along with the value. The numbers an agent's tool for reading a file puts before the lines change
+nothing in either form of a line. A name in upper case with `=` is read as in an `.env` file wherever it stands:
+`- "POSTGRES_PASSWORD=Tr0u.Kq9"` of docker-compose, `docker run -e DB_PASSWORD=Tr0u.Kq9`. Past the start of a line its
+value still ends at the first mark, so `docker run -e DB_PASSWORD=ab(c1)x` stays visible, and so do the name of a file
+and what stands under a name that says something about a secret (`docker run -e POSTGRES_PASSWORD_FILE=db1.txt`). The price: a path of code with a digit is hidden there
+(`"SORT_KEY=user1.created_at"`, `if (TOKEN=user1.token)`).
+
+A placeholder in a pair says nothing of the text around it: what stands beside it is hidden when it would be hidden
+beside a common word, so a masked text masked again gives nothing new. Two forms keep the older rule, that what stands
+beside a placeholder is hidden whatever it is: a line `NAME=value`, and a value in quotes after `:=` or a type.
 
 **A private key.** A block with its end line is hidden whole. Without one, as in a cut paste, the header is hidden with
 the lines after it that read as a key: base64 and the fields of an encrypted key. The key goes on to the next piece of
@@ -134,7 +168,8 @@ while its messages go on this Machine. «Always mask» is refused until then too
 `masking/store.json` also holds the placeholders of each Session. While the system does not let worfy open it (`EACCES`,
 or another program keeps it busy), nothing can be masked, own words or not. So the messages and answers of every Project
 whose Masking is on are refused as above, on Detect only and with Own words turned off as well. The reason names the file
-and the code of the system. A file worfy can read and not write refuses them in the same words. «Send as is» goes all the
+and the code of the system. A file worfy can read and not write refuses a message with
+a new value in the same words; one whose values worfy knows goes. «Send as is» goes all the
 same: a value the person had opened in that message, or in a side question, then stays a placeholder for the agent, and
 the chat says so when the message goes; a queued one gets its value when the file opens before that. Only a Project at Off
 goes on. A Session is not resumed meanwhile, whatever the level: `The Session was not resumed: worfy could not read its
@@ -267,7 +302,8 @@ of worfy. The details are in [Transcripts and usage](transcripts-and-usage.md),
 
 **On a Linked machine.** A window of a Linked machine shows the placeholders, never the values, and its input field has
 no shield; a level or «Send as is» that came from there with a message or a side question is refused. What the agent itself read, such as a key in the output of a command, is masked on the way there too, in the
-history and in the live events; an event that cannot be masked is not sent. A text the agent is still writing appears
+history and in the live events; an event that cannot be masked is not sent. When only the table of the placeholders cannot
+be saved, the history and the events go masked all the same, and the log of worfy says so. A text the agent is still writing appears
 there by whole lines, a line behind, and whole once it is written; `/clear` does not cut the text of a Subagent. The list of what waits for the person in the Project
 panel, a notification, and on the card of a Session or the Orchestrator the error it stopped with, the reason a restart
 cut it off and the status block are masked too, whole and before they are cut to fit or put on one line. When such a
@@ -303,8 +339,8 @@ What the detectors find is hidden whole there, also around a value the table kno
 value of a line `NAME=value` with a mark in the middle goes as two placeholders there too, as in a message, and a new
 password beside one the table knows is hidden: `DB_PASSWORD=X;API_TOKEN=Y` shows neither when only `X` is known. When a
 new password gets one placeholder together with what stands beside it, the table holds the password alone too, so a later
-text that repeats it is masked, and so is a password found inside a value the table knows whole. The rest of such a line
-is in the table to be put back in place of its placeholder. When it reads as the next command or setting (`|production`,
+text that repeats it is masked, and so is a password found inside a value the table knows whole. The rest of such a line,
+and of a pair `password: value`, is in the table to be put back in place of its placeholder. When it reads as the next command or setting (`|production`,
 `;restart`, `,enabled`, `;Uid=sa;Pwd=`, `;PORT=5432`), it is hidden only right behind the value it followed or behind
 another secret, and `the job |production is up` stays as it is; a value of the table inside it is hidden all the same. Any
 other may be the second half of a password and is hidden wherever it stands: with a digit in it, with capitals and small
@@ -342,6 +378,12 @@ when it is shorter than eight characters. A password is looked for so too once i
   characters (`password`, `PASSWORD`; not `qWeRtYui`), and any shorter than four, is hidden there only where a detector finds it: in `--password …`,
   not in a sentence that repeats it, and nowhere with Masking off. A value of four to seven characters glued to other
   letters or digits stays visible: `ab12` in `xab12`. «Always mask» and «Mask» hide such a word everywhere it stands whole.
+- **Some passwords of a pair `name: value`.** One without a digit that reads as a path (`password: horse.battery`), or
+  that names the secret again (`password: admin1.password`). Without quotes beside other text a password ends at its first
+  `,`, `;`, `&`, `|`, `)`, `]` or `}`, so the rest of `{password: q7Wx)bZ4s}` stays visible, and one with a bracket that opens is
+  read as code. The same holds for a line that ends with `;` or `,` (`password: q7W)bZ4s;`) and for a list of variables on
+  one line (`"Env":["DB_PASSWORD=ab(c1)x"]`). Not found either is a value on the line after its name (`password: |`), in a list (`[…]`), and after
+  `password =` with spaces and without quotes when it reads as a path.
 - **The key `dbPass`.** Only `pass` by itself or after `_`, `-` or a full stop is read as the name of a password.
 - **A secret in a tool's input that no key names.** An object tells a secret by the key right above it. Not found on a
   Linked machine are the pair of a name and a value in fields of their own (`{"name": "DB_PASSWORD", "value": "…"}`), a
@@ -396,6 +438,14 @@ when it is shorter than eight characters. A password is looked for so too once i
   What stays masked goes to the model under the first placeholder of the value, and the shield counts the value once. Values the detectors find by different
   categories stay apart: a password that is an own word too has a placeholder of each. The one exception is a value
   found as `‹SECRET_N›`: the table does not tell it from one hidden by hand, so an own word shares it.
+- **A table the disk refuses waits in memory.** When a new Session gets its id from Claude Code or Codex, or `/clear` begins
+  a conversation, its table is saved under that id. If the write fails, the Session goes on: the table stays in memory,
+  a Linked machine reads it there, and each placeholder keeps its value. The same holds for the values found in a text
+  for a Linked machine. worfy writes what waits right after anything else it saves in that file, before each message to
+  the agent, when the table is read again (at most one try in five seconds), and when it quits. What the disk refuses
+  then too is lost, and so is what waits when worfy crashes: a number the agent has seen may then stand for another
+  value. Until worfy quits, the Session that comes next to the Node takes the table over as it does a written one; after a
+  restart it does so only when the table was written.
 - **A table lives as long as its history.** A Session's table goes once Claude Code or Codex no longer keeps the
   Session's transcript; a table saved within the last hour is kept whatever its history says. The table of a fork is
   saved anew and goes with the transcript of the fork, not with that of its source. The table of the last Session on a
@@ -420,7 +470,7 @@ when it is shorter than eight characters. A password is looked for so too once i
 
 | Part | Where |
 |---|---|
-| Categories, levels and the engine, shared by main and the renderer | `src/shared/masking/categories.ts`, `src/shared/masking/engine.ts`, `src/shared/masking/detectors.ts`, `src/shared/masking/command-forms.ts`, `src/shared/masking/dumps.ts`, `src/shared/masking/placeholders.ts` |
+| Categories, levels and the engine, shared by main and the renderer | `src/shared/masking/categories.ts`, `src/shared/masking/engine.ts`, `src/shared/masking/detectors.ts`, `src/shared/masking/pairs.ts`, `src/shared/masking/command-forms.ts`, `src/shared/masking/dumps.ts`, `src/shared/masking/placeholders.ts` |
 | Masking of a Session's message and its attachments, the field's channels | `src/main/agent/session/masking.ts`, `src/main/ipc/agent.ts` |
 | Settings and own words that cannot be read: the refusal, and a file set aside | `src/shared/masking/unreadable.ts`, `src/main/agent/session/masking.ts` (`settingsNow`, `settingsToShow`, `wordsMissing`), `src/main/masking/store.ts` (`lostWords`), `src/main/projects/settings.ts` (`projectMaskingSettings`, `savedByHand`), `src/main/storage/json-file.ts` (`readAgain`, `setAsidesOf`) |
 | The line for the model and its cut from the history the chat reads | `src/shared/masking/model-line.ts`, `src/shared/transcript/parse.ts`, `src/main/vendors/codex/history.ts`, `src/renderer/session/store.ts`, `src/shared/flight-recorder/from-transcript.ts` |
@@ -434,6 +484,7 @@ when it is shorter than eight characters. A password is looked for so too once i
 | The errors of a Linked machine's calls | `src/main/link/caller.ts`, `src/main/link/ipc-adapter.ts`, `src/main/push/handlers.ts` |
 | The app's Masking of Sessions: the Project of a folder, its settings and word list | `src/main/agent/app-registry.ts`, `src/main/projects/project-of-folder.ts` |
 | The store of tables and word lists | `src/main/masking/store.ts` |
+| A table the disk refuses | `src/main/agent/session/masking.ts` (`saveOrHold`), `src/main/masking/store.ts` (`holdTable`, `saveHeld`), `src/main/agent/app-registry.ts` (`sharedRegistry`, at the quit) |
 | The table of a fork | `src/main/masking/store.ts` (`copyTable`), `src/main/agent/node-sessions.ts` (`fork`) |
 | The table of a Node's next Session, and which Session was the last | `src/main/agent/session/masking.ts` (`takeOver`), `src/main/masking/store.ts` (`sessionOfNode`, `noteNode`), `src/main/agent/app-registry.ts` (`pruneMaskingTables`) |
 | The Project's settings and the default | `src/shared/projects/action-templates.ts`, `src/main/projects/settings.ts` |
@@ -445,7 +496,9 @@ when it is shorter than eight characters. A password is looked for so too once i
 | Masking in Project settings | `src/renderer/shell/ProjectSettings.tsx` |
 
 Main tests: the quality bar on the fixtures of `test/fixtures/masking/` in `test/contract/masking-engine.test.ts`; the
-detectors in `test/unit/masking-engine.test.ts`; the forms of a command line in `test/unit/secret-command-forms.test.ts`; what reaches the driver of Claude Code and Codex in
+detectors in `test/unit/masking-engine.test.ts`; the pairs of YAML, JSON and code that are hidden and that stay in
+`test/unit/masking-pairs.test.ts`, with their table in `test/masking-pairs.ts`; that `pairs.ts` only adds to what `detectors.ts` hid before
+it, and that a masked text stays as it is, in `test/unit/masking-frozen.test.ts`; the forms of a command line in `test/unit/secret-command-forms.test.ts`; what reaches the driver of Claude Code and Codex in
 `test/contract/masking-send.test.ts`; a Project that leaves the list and Resume in a folder of no Project in
 `test/contract/masking-project-gone.test.ts`; the table of a fork in `test/contract/session-fork-masking.test.ts`;
 the table of a Node's next Session in `test/contract/masking-next-session.test.ts`;

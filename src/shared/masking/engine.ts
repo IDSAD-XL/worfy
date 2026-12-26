@@ -2,7 +2,7 @@
 // replaced with placeholders ‹TYPE_N›; the real values stay on this computer, in the Session's
 // PlaceholderTable. One module without DOM for the renderer (the message box) and main (Session.send).
 import { type CategoryOverrides, enabledCategories, type MaskingCategory, type MaskingLevel, type MaskingMode, VALUE_TYPES, type ValueType } from './categories'
-import { findValues } from './detectors'
+import { findAllValues } from './pairs'
 import { placeholderBefore, type PlaceholderTable } from './placeholders'
 
 export interface MaskingSettings {
@@ -42,7 +42,7 @@ export interface MaskingResult {
 export function maskText(text: string, settings: MaskingSettings, table: PlaceholderTable): MaskingResult {
   table.noteForeign(text)
   const categories = enabledCategories(settings.level, settings.categories)
-  const found: MaskedValue[] = findValues(text, categories, settings.ownWords ?? []).map(({ start, end, type, rest }) => ({
+  const found: MaskedValue[] = findAllValues(text, categories, settings.ownWords ?? []).map(({ start, end, type, rest }) => ({
     start,
     end,
     value: text.slice(start, end),
