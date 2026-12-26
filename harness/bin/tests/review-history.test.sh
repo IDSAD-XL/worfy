@@ -583,6 +583,9 @@ mv "$Q/meta.json" "$T/meta-away.json"; put_ meta.json '{"kept_at":"y"}'; rc=$?
 printf '{\n  "kept_at": zebra crossing\n}\n' >"$Q/meta.json"; put_ meta.json '{"kept_at":"y"}'; rc=$?
 [ "$rc" -eq 1 ] && grep -q "meta.json is not valid JSON at line 2, column 14$" "$T/err" && ! grep -q zebra "$T/err" && ok "a broken meta.json: the place, not a piece of its text" || bad "broken meta.json: exit $rc $(cat "$T/err")"
 rm -f "$Q/meta.json"
+mkdir "$Q/meta.json"; put_ meta.json '{"kept_at":"y"}'; rc=$?
+[ "$rc" -eq 1 ] && grep -q "meta.json not read: " "$T/err" && ok "a meta.json that cannot be read: named, and not called broken JSON" || bad "unreadable meta.json: exit $rc $(cat "$T/err")"
+rmdir "$Q/meta.json"
 mv "$T/meta-away.json" "$Q/meta.json"
 put_ raw/x.json '{}' ; rh put "$T/fx-put" clean
 put_ raw/x.json '{}'; rc=$?
