@@ -230,7 +230,9 @@ is not saved and the reason. "Restart and lose the changes" restarts, also when 
 meanwhile; when another Update became ready by then, the press is refused and says so. Cancel or Esc leaves worfy open; the wait at a Wave
 boundary then goes on, but a "Restart when idle" pressed before is gone. The roll back asks the same after its own dialog
 (below), and so does a quit, see [Canvas](canvas.md). A quit pressed while the question of a restart stands takes its
-place, and the restart is not made; no restart comes by itself while a question stands. On a disk that refuses every file of worfy no restart into an Update is possible, as `restart.json` cannot be written either.
+place, and the restart is not made; no restart comes by itself while a question stands. Once worfy
+has written every Canvas after all, the question closes by itself, as if you had pressed Cancel: what you asked for is not
+made, so press it again, and a restart that waits goes on. On a disk that refuses every file of worfy no restart into an Update is possible, as `restart.json` cannot be written either.
 
 Right before the restart worfy asks GitHub's comparison again whether the build is ahead of the commit that runs now: the
 copy that runs may have changed since the build began. A build that is that commit, behind it, diverged from it or

@@ -30,7 +30,7 @@ let answer: (value: LayoutUnsaved[]) => Promise<void>
 const say = (saving: LayoutSavingEvent): void => act(() => ipc.handlers.get('layout.saving')!(saving))
 const failed = (projectId: string, name: string, reason = 'the disk is full'): LayoutSavingEvent => ({ state: 'failed', projectId, name, reason })
 const shown = () => screen.queryAllByTestId(CANVAS_NOT_SAVED_TEST_ID).map((toast) => toast.textContent)
-const TEXT = 'The Canvas of shop could not be saved: the disk is full. worfy tries again by itself; until then, closing worfy loses the last changes.'
+const TEXT = 'The Canvas of shop could not be saved: the disk is full. worfy tries again by itself; until then, quitting worfy asks first, as the last changes would be lost.'
 
 beforeEach(() => {
   resetToasts()

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { catalogueEntry, type CatalogueEntry } from '../../src/shared/integrations/catalogue'
 import { CLAUDE_PLUGINS_CATALOGUE } from '../../src/shared/integrations/plugin-catalogue'
 import type { Integration } from '../../src/shared/integrations/types'
+import { handlerFailure } from '../../src/shared/ipc/channels'
 import type { IntegrationListItem, MachineIntegration } from '../../src/shared/ipc/integrations'
 import { flush } from './kit-window'
 
@@ -469,7 +470,7 @@ describe('the form of a service', () => {
   })
 
   it('asks the service nothing when keeping the token failed', async () => {
-    main.answers['integrations.setSecret'] = { ok: false, error: 'the secret store could not be written' }
+    main.answers['integrations.setSecret'] = { ok: false, error: handlerFailure('integrations.setSecret', 'the secret store could not be written') }
     open()
     pick('Linear')
     fireEvent.change(within(form()).getByLabelText('API token'), { target: { value: 'typed-value' } })

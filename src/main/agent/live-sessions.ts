@@ -54,7 +54,7 @@ import type { OrchestratorView } from '../../shared/ipc/orchestrator'
 import type { SessionNodeView } from '../../shared/ipc/sessions'
 import { sessionAccountFields, type SessionAccount } from '../../shared/vendors/account'
 import type { VendorId } from '../../shared/vendors/vendor'
-import { isRunSession } from '../schedules/run-sessions'
+import { isRunSession, isRunSessionGiven } from '../schedules/run-sessions'
 import type { QueueEntry } from './queue'
 import type { EventSink, InputListener, Session } from './session'
 
@@ -95,7 +95,7 @@ export interface LiveSessionsDeps {
    * Whether a scheduled run drives the Session now (worfy-schedules ticket 06): it gets no record, so continuity.ts never
    * continues it after a restart as a person's Session (attended, without the run's policy); the run itself does
    * (ScheduledRuns.afterRestart). The runs' own list (run-sessions.ts) when absent. A Session Node's unattended
-   * Session gets no record either, marked or not yet (ticket 16).
+   * Session gets no record either, marked or not yet (ticket 16), until its run gives it to a person (worfy-polish 476).
    */
   scheduled?(sessionId: string): boolean
 }
@@ -496,8 +496,9 @@ export class LiveSessions {
       const session = this.deps.session(sessionId)
       // An unattended Session on a Session Node is a scheduled run's from its first event, before the run can mark it
       // (the registry tells this watcher before the run's own sink): never a record, or a restart would continue it as
-      // a person's, and its write would replace the file of the launch before (worfy-schedules ticket 16).
-      if (owner.kind === 'session-node' && session?.unattended === true) continue
+      // a person's, and its write would replace the file of the launch before (worfy-schedules ticket 16). One the run
+      // gave to a person is theirs, also while its agent has not answered that (worfy-polish ticket 476).
+      if (owner.kind === 'session-node' && session?.unattended === true && !isRunSessionGiven(sessionId)) continue
       this.workedAgain(held, owner)
       const unconfirmed = session?.unconfirmed?.() ?? []
       const run = owner.kind === 'orchestrator' && session?.unattended === true ? (this.runs.get(projectId) ?? null) : null

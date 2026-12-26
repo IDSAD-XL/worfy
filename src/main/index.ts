@@ -55,7 +55,7 @@ import { workflowHub } from './ipc/workflow'
 import { archiveRegistry, archiveSettings, archiveStamps, archiveTickMs, AutoArchiver, sessionBindings, startAppArchiver } from './layout/archive'
 import { bindingStore } from './layout/bindings'
 import { layoutStore } from './layout/store'
-import { saveCanvases } from './layout/unsaved'
+import { saveCanvases, unsavedCanvases } from './layout/unsaved'
 import { appWaitsSources, electronNotifyDeps, followAppLinkPauses, installGateQueueNotifications, installNotifications, installPrInboxNotifications } from './notify'
 import { startAppWatchdog } from './perf/watchdog'
 import { projectStore } from './projects/store'
@@ -436,6 +436,7 @@ function installQuitGrace(calls: OpenCalls, openWindow: () => void): QuitGrace {
     // The calls of the Sessions' Subagents, from their transcripts (worfy-continuity ticket 07).
     subagentCalls: appSubagentCalls(() => madeRegistry()?.registry.list() ?? []),
     unsaved: saveCanvases,
+    stillUnsaved: unsavedCanvases,
     show: (view) => {
       toEveryWindow((target) => emit(target, quitGraceChanged, view))
       if (view?.stage === 'asking') openWindow()
@@ -443,6 +444,9 @@ function installQuitGrace(calls: OpenCalls, openWindow: () => void): QuitGrace {
     quit: () => app.quit(),
   })
   setAppQuitGrace(grace)
+  layoutStore().onSaving(({ state }) => {
+    if (state !== 'failed') grace.canvasSaved()
+  })
   app.on('before-quit', (event) => grace.beforeQuit(event))
   return grace
 }
