@@ -203,8 +203,10 @@ enabled and of this build's version.
 
 After a consent dialog, everything the move takes or changes is copied to a folder `backup-<date>` in the Harness home,
 and only then do the steps run. A Harness file that is a link, a relative one too, is copied and put back as that link;
-what it leads to is not touched. `~/.claude` may be a link itself: the files change in the folder it leads to. A step
-that fails undoes the move and is named in the form. After a move the form shows the backup and the one command that
+what it leads to is not touched. `~/.claude` may be a link itself: the files change in the folder it leads to. A link
+inside a Profile, or the Gate registry when it is one, leads to the same file from its new place, and to the new place
+of what moves with it. When it leads to a file the move takes away, Move is refused before the consent dialog and names
+the link: keep that file, or remove or change the link. A step that fails undoes the move and is named in the form. After a move the form shows the backup and the one command that
 undoes it, `node <backup>/restore.mjs`. That command needs neither worfy nor the plugin, and it disables the plugin
 first. It keeps what changed after the move in the folder `after` of the backup, and a second run changes nothing.
 Sessions already running keep the old hooks until they restart.
