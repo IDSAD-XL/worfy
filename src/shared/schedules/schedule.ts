@@ -193,6 +193,11 @@ export const scheduledRunSchema = z.object({
    */
   projectId: z.string().min(1).optional(),
   /**
+   * The Vendor the run started on (worfy-polish ticket 480): the person may give its Schedule another one later. Absent
+   * where `projectId` is, and on a line of a build before it. A run a restart left reads both with scheduleOfRun.
+   */
+  vendor: vendorIdSchema.optional(),
+  /**
    * How the run ended, and when, while its Session closes and its worktree and review drafts are put away (worfy-polish
    * ticket 396): written before any of that is waited for, gone once `outcome` has it. A start of worfy that finds it
    * puts away what is left and gives the line this outcome: the run was over, no restart cut it off.
@@ -241,3 +246,6 @@ export type ScheduledRun = z.output<typeof scheduledRunSchema>
 
 /** The Project whose Canvas, repository and PRs the run of a line belongs to: its own, or that of its Schedule when the line names none. */
 export const projectOfRun = (schedule: Pick<Schedule, 'projectId'>, line: Pick<ScheduledRun, 'projectId'>): string => line.projectId ?? schedule.projectId
+
+/** The Schedule as the run of `line` started: in its Project and on its Vendor, whatever the person gave the Schedule since. */
+export const scheduleOfRun = (schedule: Schedule, line: Pick<ScheduledRun, 'projectId' | 'vendor'>): Schedule => ({ ...schedule, projectId: projectOfRun(schedule, line), vendor: line.vendor ?? schedule.vendor })

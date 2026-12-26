@@ -12,7 +12,7 @@ import { FirstRunActions, type ActionDeps } from '../../src/main/first-run/actio
 import { githubAccessRow, githubAccessRows, githubAccessUnknown, runChecks, runTool, useLoginCandidate, type CheckDeps, type GithubAccessDeps, type GithubProject } from '../../src/main/first-run/checks'
 import { HealthReports } from '../../src/main/first-run/health-reports'
 import { ghRunner } from '../../src/main/github/prs'
-import { accountForGh, type GithubAccount, type ProfileRun } from '../../src/main/workflow/profile'
+import { accountForGh, HarnessScriptStartError, PROJECT_FOLDER_NOT_FOUND, readGithubAccount, type GithubAccount, type ProfileRun } from '../../src/main/workflow/profile'
 import { checkState, firstRunReportSchema, type Check, type FirstRunReport } from '../../src/shared/ipc/first-run'
 import { removeTestTree } from '../remove'
 import { scriptNode } from '../script-node'
@@ -212,7 +212,30 @@ describe('GitHub access of a Project', () => {
   it('a github.account that is no login: gh goes as without an account, and the row offers no write', async () => {
     const checked = await rowOf({ accounts: [ALICE], repos: { 'acme/app': { alice: true } }, reason: 'github.account is not a GitHub login: "a b"' })
     expect(checked).toMatchObject({ status: 'warn', actions: [] })
-    expect(checked.detail).toContain('the Profile could not be read (github.account is not a GitHub login: "a b")')
+    // The Profile was read: only the value is wrong (worfy-polish ticket 480).
+    expect(checked.detail).toMatch(/^github\.account is not a GitHub login: "a b": gh works with /u)
+    expect(checked.hint).toBe("Set the Project's github.account to the login that pushes to these repositories")
+  })
+
+  // The advice goes by the cause (worfy-polish ticket 480), with the account as the app reads it.
+  it.each<[string, () => Promise<ProfileRun>, RegExp]>([
+    ['no node', () => Promise.reject(new HarnessScriptStartError('NODE_NOT_FOUND', 'node not found in PATH: /h/bin/profile is not run')), /^Put node on the PATH of your login shell/u],
+    ['no node for an older script', () => Promise.resolve({ code: 127, stdout: '', stderr: 'env: node: No such file or directory\n' }), /^Put node on the PATH of your login shell/u],
+    ['no answer in time', () => Promise.resolve({ code: null, stdout: '', stderr: '' }), /^The Harness script took too long/u],
+    ['a signal', () => Promise.resolve({ code: null, signal: 'SIGKILL', stdout: '', stderr: '' }), /^The system ended the Harness script/u],
+    ['an abort without a signal', () => Promise.resolve({ code: 134, stdout: '', stderr: 'heap out of memory\n' }), /^The system ended the Harness script/u],
+    ['a script that does not start', () => Promise.reject(new Error('spawn EACCES')), /^Install the Harness plugin again/u],
+    ['no Project folder', () => Promise.reject(new HarnessScriptStartError('NO_FOLDER', `${PROJECT_FOLDER_NOT_FOUND}: /p/app`)), /^Bring the Project's folder back/u],
+    ['a script that refused, whatever it quotes', () => Promise.resolve({ code: 1, stdout: '', stderr: 'the profile script did not answer within 15 s\n' }), /^Repair the Project's Profile, then check again/u],
+  ])('a Profile that could not be read (%s): the advice goes by the cause', async (_case, run, advice) => {
+    const config = join(root, 'config.json')
+    writeFileSync(config, '{}')
+    const account = await readGithubAccount({ root: project.root, claudeHome: root, env: { CLAUDE_GATE_CONFIG: config }, run, log: () => undefined })
+    expect(account.unread).toBe(true)
+    const checked = await githubAccessRow(project, { ...world({ accounts: [ALICE] }).deps, account: () => Promise.resolve(account) })
+    expect(checked).toMatchObject({ status: 'fail', severity: 'critical' })
+    expect(checked?.hint).toMatch(advice)
+    expect(checked?.hint).toMatch(/Until then worfy reads nothing from GitHub for this Project$/u)
   })
 
   // What goes as the Project's account runs no gh for this Profile (accountForGh), so the row does not say that gh works

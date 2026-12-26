@@ -149,6 +149,7 @@ export function appScheduledRuns(): ScheduledRuns {
 /**
  * The continuation of a run's Session a restart cut off, when continuity.ts's checks let it go on (runRestartChecks):
  * on its Node, in its worktree, with the message of the restart; null when they do not, or the line cannot go on.
+ * `schedule` has the Project and the Vendor of the run, not those its Schedule may have by now (scheduleOfRun).
  */
 async function restartRun(schedule: Schedule, line: ScheduledRun, startedAt: number): Promise<RunResume | null> {
   const projects = projectStore()
@@ -170,7 +171,7 @@ function sessionLiveIn(path: string): boolean {
   return sharedRegistry().list().some((session) => same(session.cwd) === same(path))
 }
 
-/** Why the worktree of a run that was over as worfy went stays (worktreeInUse), by the same look for its process as restartRun. */
+/** Why the worktree of a run that was over as worfy went stays (worktreeInUse), by the same look for its process as restartRun; `schedule` as there. */
 async function appWorktreeInUse(schedule: Schedule, line: ScheduledRun): Promise<string | null> {
   const project = projectStore().find(schedule.projectId)
   if (project === undefined) return 'its Project is gone'
@@ -196,9 +197,12 @@ export function runScheduleNow(scheduleId: string): Promise<void> {
   return appScheduler.runNow(scheduleId)
 }
 
-/** Whether a message to a run waits at its Node; one of a Node removed since goes with the next start, and holds nothing back. */
+/**
+ * Whether a message a person wrote before a restart waits at the Node of a run: to the run, or to its Session once it was
+ * theirs (worfy-polish ticket 480). One of a Node removed since goes with the next start, and holds nothing back.
+ */
 function messageWaits(projectId: string, nodeId: string): boolean {
-  return appRunQueues().waits(projectId, nodeId) && layoutStore().get(projectId).layout.nodes.some((node) => node.id === nodeId)
+  return sharedLiveSessions().messageWaits(projectId, nodeId) && layoutStore().get(projectId).layout.nodes.some((node) => node.id === nodeId)
 }
 
 /**

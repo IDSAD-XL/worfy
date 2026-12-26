@@ -1488,6 +1488,45 @@ describe('ScheduledRuns: a run that does not start', () => {
     expect(roots).toEqual(['/projects/demo-0001'])
   })
 
+  describe.each([
+    ['claude', 'codex'],
+    ['codex', 'claude'],
+  ] as const)('a run on %s whose Schedule is on %s by now (worfy-polish ticket 480)', (ran, now) => {
+    const label = { claude: 'Claude Code', codex: 'Codex' }[ran]
+    /** What a run on Claude Code alone gets: the Project's skills and the review drafts. */
+    const parts = () => {
+      const asked: string[] = []
+      const over: Parameters<typeof harness>[0] = {
+        schedule: { vendor: now },
+        skills: () => (asked.push('skills'), Promise.resolve({ folder: null, names: [], failed: null })),
+        reviews: () => (asked.push('reviews'), { list: () => [], seal: () => undefined, takeUp: () => Promise.resolve(), end: () => Promise.resolve([]) }) as unknown as ReturnType<NonNullable<ScheduledRunDeps['reviews']>>,
+      }
+      return { asked, over }
+    }
+
+    it('its line names the Vendor it started on', async () => {
+      const { line } = await harness({ schedule: { vendor: ran } }).runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+      expect(scheduledRunSchema.parse(line).vendor).toBe(ran)
+    })
+
+    it('goes on after a restart as a run of that Vendor', async () => {
+      const { asked, over } = parts()
+      const h = harness(over)
+      const { ended } = await h.runs.afterRestart(SCHEDULE_ID, cutOff({ vendor: ran }), () => Promise.resolve(h.session))
+      expect(asked).toEqual(ran === 'claude' ? ['skills', 'reviews'] : [])
+      h.session.emit(at({ type: 'account', loggedIn: false, subscriptionType: null, apiProvider: null, tokenSource: null }))
+      h.session.emit(at({ type: 'state', state: 'error', error: 'not logged in' }))
+      expect(await ended).toMatchObject({ vendor: ran, outcome: { kind: 'needs-you', reason: `${label} is signed out` } })
+    })
+
+    it.each([true, false])('over as worfy went, its process is looked for as one of that Vendor (recorded on its line: %s)', async (recorded) => {
+      const looked: string[] = []
+      const h = harness({ schedule: { vendor: now }, worktreeInUse: (schedule) => (looked.push(schedule.vendor), Promise.resolve(null)) })
+      await h.runs.afterRestart(SCHEDULE_ID, cutOff({ ...(recorded ? { vendor: ran } : {}), closing: { at: PLANNED, outcome: { kind: 'done' } } }), null)
+      expect(looked).toEqual([recorded ? ran : now])
+    })
+  })
+
   it('a continuation is counted on the line at once, against the cap of ADR-0108; those older than the hour drop off', async () => {
     const h = harness()
     const { line } = await h.runs.afterRestart(SCHEDULE_ID, cutOff({ continuedAt: [PLANNED - 2 * HOUR, PLANNED - 30 * MINUTE] }), () => Promise.resolve(h.session))

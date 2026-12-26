@@ -75,7 +75,7 @@ import { DEPENDENCY_MARKETPLACE_SOURCE, unorderedWhy } from '../harness/install'
 import { harnessHomes, locateHarness } from '../harness/locate'
 import type { HarnessScriptEnvSource } from '../harness/script-env'
 import { claudeSignedIn } from '../vendors/claude/account'
-import { accountUnreadReason, accountUnset, environmentExit, harnessScriptRunner, HarnessScriptStartError, HARNESS_SCRIPT_TIMEOUT_MS, NODE_NOT_FOUND, scriptFailureDetail } from '../workflow/profile'
+import { accountNoLogin, accountUnreadReason, accountUnset, environmentExit, harnessScriptRunner, HarnessScriptStartError, HARNESS_SCRIPT_TIMEOUT_MS, NODE_NOT_FOUND, scriptFailureDetail, unreadCause, type UnreadCause } from '../workflow/profile'
 import { hasLegacyHarness, type PlanOptions } from '../harness/migrate/plan'
 import { MIN_NODE_MAJOR, missingFolders, modelPlan, profileDocsLanguages, QMD_NODE_NEED, QMD_VERSION, qmdState, type QmdHomes } from '../harness/qmd'
 import { programStart } from '../program'
@@ -681,17 +681,28 @@ function signInAs(login: string, variable: string | null, platform: NodeJS.Platf
 /** Who a repository answered: the account, the variable, or gh's active account. */
 const whoOf = (source: TokenSource): string => (source.kind === 'account' ? source.login : source.kind === 'environment' ? `the token of ${source.variable}` : "gh's active account")
 
+/** What to do about a Profile that could not be read, by its cause: the steps of HARNESS_SCRIPT_HINTS, for this row. */
+const UNREAD_STEPS: Readonly<Record<UnreadCause, string>> = {
+  node: 'Put node on the PATH of your login shell, then check again',
+  timeout: 'The Harness script took too long: a busy machine or a slow disk; check again',
+  signal: 'The system ended the Harness script, for example when it ran out of memory; check again, and report what the script says if it happens again',
+  start: 'Install the Harness plugin again, then check again',
+  folder: "Bring the Project's folder back, or remove the Project from worfy, then check again",
+  profile: "Repair the Project's Profile, then check again",
+}
+
 /** The row of a Project, without its id, group and level. */
 async function githubAccess(project: GithubProject, deps: GithubAccessDeps, platform: NodeJS.Platform): Promise<{ found: Row; environmentTokenOnly: boolean }> {
   const result = (found: Row, environmentTokenOnly = false): { found: Row; environmentTokenOnly: boolean } => ({ found, environmentTokenOnly })
   const profile = await deps.account(project.root)
   // It may name an account, so nothing goes to GitHub as another one (accountForGh), and gh is not asked here either.
   const failedRead = accountUnreadReason(profile)
-  if (failedRead !== null) return result(row('fail', failedRead, "Repair the Project's Profile, then check again: until then worfy reads nothing from GitHub for this Project"))
+  if (failedRead !== null) return result(row('fail', failedRead, `${UNREAD_STEPS[unreadCause(profile.reason ?? '')]}. Until then worfy reads nothing from GitHub for this Project`))
   const login = profile.account
   const variable = environmentToken(await deps.ghEnv(), platform)
-  // A value that is no login: gh goes as without an account, and nothing can be written to it.
-  const unread = login === null && profile.reason !== null && !accountUnset(profile.reason) ? `the Profile could not be read (${redactSecrets(profile.reason)})` : null
+  // A value that is no login: the Profile was read, gh goes as without an account, and the row offers no write over it.
+  const noLogin = login === null && profile.reason !== null && accountNoLogin(profile.reason) ? redactSecrets(profile.reason) : null
+  const unread = noLogin ?? (login === null && profile.reason !== null && !accountUnset(profile.reason) ? `the Profile could not be read (${redactSecrets(profile.reason)})` : null)
   let extra: GhEnv = {}
   if (login !== null) {
     try {
@@ -744,7 +755,8 @@ async function githubAccess(project: GithubProject, deps: GithubAccessDeps, plat
   const { login: found, managed } = await lookup()
   const why = unread ?? 'github.account is not set'
   const noButton = managed === null ? "Set the Project's github.account to the account that pushes to these repositories: gh has no single one that may" : `${managed}, the one login that may push, is a managed login worfy does not take in github.account yet: sign gh in with another login that may push`
-  const hint = found === null ? noButton : `Use ${found} writes github.account to the Project's Profile`
+  // With a value that is no login gh was not asked which of its logins may push.
+  const hint = noLogin !== null ? "Set the Project's github.account to the login that pushes to these repositories" : found === null ? noButton : `Use ${found} writes github.account to the Project's Profile`
   return result(row('warn', `${why}: gh works with ${sourceText(source)} · ${repos}`, hint, null, useLogin(found)), true)
 }
 

@@ -12,7 +12,7 @@ import { removeTestTree, saveLayoutNow } from '../remove'
 import { ms } from '../time-scale'
 
 vi.mock('electron', () => ({
-  app: { isPackaged: false, getAppPath: () => process.cwd(), getVersion: () => '0.0.0', getPath: () => '/nowhere', on: () => undefined },
+  app: { isPackaged: false, getAppPath: () => process.cwd(), getVersion: () => '0.0.0', getPath: () => '/nowhere', on: () => undefined, removeListener: () => undefined },
   BrowserWindow: { getAllWindows: () => [], fromWebContents: () => null },
   Notification: {},
   ipcMain: {},
@@ -78,7 +78,104 @@ it('waits at the Node after the start of the Schedules, held once its Session is
   }
 })
 
-it('keeps the worktree of its run from Remove worktree while it waits; one of a Node that was removed keeps nothing', async () => {
+// worfy-polish ticket 480: a run a restart cut off waits its turn, and a person opens its Node by hand and writes there; worfy
+// goes before that turn comes. The file then has two records of one Node, and the start after makes a mark of each.
+it('a message to the run and one to the Session a person opened on its Node both wait there after the next start, in this order, and both leave the file', async () => {
+  const { layoutStore } = await import('../../src/main/layout/store')
+  const { nodes: made } = layoutStore().apply(PROJECT, { op: 'create', node: { kind: 'session', x: 0, y: 0, w: 400, h: 300, data: { origin: 'worfy', vendor: 'claude', sessionId: SESSION } } }).layout
+  const nodeId = made[0]!.id
+  const record = { nodeId, kind: 'session-node', vendor: 'claude', vendorSessionId: SESSION, state: 'busy', queue: { items: [{ text: 'to the run', files: [], images: [] }], held: false }, runId: null, lastEventAt: 1, continuedAt: [] }
+  writeFileSync(file(), JSON.stringify({ version: 1, sessions: [], runs: [record] }))
+  type Left = { sessions: (typeof record)[]; runs?: (typeof record)[] }
+  const left = (): Left => JSON.parse(readFileSync(file(), 'utf8')) as Left
+  const app = async () => {
+    const { sharedNodeSessions } = await import('../../src/main/agent/app-node-sessions')
+    const { sharedRegistry, sharedLiveSessions } = await import('../../src/main/agent/app-registry')
+    const nodes = sharedNodeSessions()
+    return {
+      nodes,
+      session: () => sharedRegistry().get(nodes.list(PROJECT)[0]!.sessionId!),
+      // As a quit: the file stands before the Sessions close.
+      quit: async () => {
+        await sharedLiveSessions().settled()
+        sharedLiveSessions().stop()
+        sharedRegistry().closeAll()
+        await saveLayoutNow()
+      },
+    }
+  }
+
+  const before = await app()
+  try {
+    await before.nodes.start(PROJECT, nodeId)
+    before.session().adoptQueue({ items: [{ id: 'q1', text: 'to the Session', attachments: [] }], paused: true })
+    await vi.waitFor(() => expect(left()).toMatchObject({ sessions: [{ nodeId }], runs: [{ nodeId }] }), { timeout: ms(5_000) })
+  } finally {
+    await before.quit()
+  }
+  // worfy was closed for more than an hour.
+  const kept = left()
+  writeFileSync(file(), JSON.stringify({ ...kept, sessions: kept.sessions.map((each) => ({ ...each, lastEventAt: 1 })) }))
+  vi.resetModules()
+
+  const after = await app()
+  const { startSchedules } = await import('../../src/main/schedules/app')
+  const { continueAfterRestart } = await import('../../src/main/agent/app-orchestrators')
+  const stop = startSchedules({ on: () => undefined })
+  try {
+    await continueAfterRestart()
+    expect(after.nodes.list(PROJECT)).toMatchObject([{ nodeId, state: 'closed', restart: {} }])
+    await after.nodes.start(PROJECT, nodeId)
+    expect(after.session().queued()).toMatchObject({ items: [{ text: 'to the run' }, { text: 'to the Session' }], paused: true })
+    // One record holds both by now, the live Session's own.
+    await vi.waitFor(() => expect(left()).toMatchObject({ sessions: [{ queue: { items: [{ text: 'to the run' }, { text: 'to the Session' }] } }] }), { timeout: ms(5_000) })
+    expect(left()).not.toHaveProperty('runs')
+    expect(left().sessions).toHaveLength(1)
+  } finally {
+    stop()
+    await after.quit()
+  }
+})
+
+// worfy-polish ticket 480: the checks and the continuation by the Project and the Vendor of the run (restartRun).
+it('a run cut off by the restart is continued on its own Node, in its Project and on its Vendor, its Schedule having others by now', async () => {
+  const OTHER = 'other-00000480'
+  const repo = join(scratch, 'repo')
+  const other = join(scratch, 'other')
+  mkdirSync(other)
+  mkdirSync(join(scratch, 'data', OTHER))
+  writeFileSync(join(scratch, 'data', 'projects.json'), JSON.stringify({ projects: [{ id: PROJECT, name: 'repo', path: repo }, { id: OTHER, name: 'other', path: other }], activeId: OTHER }))
+  writeFileSync(join(scratch, 'data', OTHER, 'settings.json'), JSON.stringify({ actionTemplates: DEFAULT_ACTION_TEMPLATES }))
+  const git = (...args: string[]): void => void execFileSync('git', ['-c', 'user.name=user', '-c', 'user.email=user@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd: repo, stdio: 'ignore' })
+  const worktree = join(repo, '.claude', 'worktrees', 'schedule-audit-20261204-0740')
+  git('init', '-q')
+  git('commit', '-q', '--allow-empty', '-m', 'first')
+  git('worktree', 'add', '-q', '-b', 'schedule/audit/2026-12-04-0740', worktree)
+  const { layoutStore } = await import('../../src/main/layout/store')
+  const { nodes: made } = layoutStore().apply(PROJECT, { op: 'create', node: { kind: 'session', x: 0, y: 0, w: 400, h: 300, data: { origin: 'worfy', vendor: 'claude', sessionId: SESSION } } }).layout
+  const nodeId = made[0]!.id
+  const { sharedNodeSessions } = await import('../../src/main/agent/app-node-sessions')
+  const { sharedLiveSessions } = await import('../../src/main/agent/app-registry')
+  const { scheduleStore } = await import('../../src/main/schedules/store')
+  const { startSchedules } = await import('../../src/main/schedules/app')
+  const { id } = scheduleStore().create({ name: 'audit', projectId: OTHER, vendor: 'codex', model: 'gpt-5.5-codex', modelAlias: null, prompt: 'Audit the demo.', rule: { freq: 'DAILY', interval: 1, byHour: [7], byMinute: 40, start: '2026-11-01T07:40', timeZone: 'Europe/Berlin' }, limits: 'global' }, { kind: 'form' })
+  const now = Date.now()
+  scheduleStore().putRun(id, { id: '48000000-0000-4000-8000-000000000001', plannedAt: now, kind: 'scheduled', startedAt: now, endedAt: null, outcome: null, projectId: PROJECT, vendor: 'claude', sessionId: SESSION, nodeId, worktree, branch: 'schedule/audit/2026-12-04-0740', base: 'abc123', pr: null, lastEventAt: now })
+  const resumed = vi.spyOn(sharedNodeSessions(), 'resumeScheduled').mockImplementation(() => {
+    throw new Error('seen enough')
+  })
+  const stop = startSchedules({ on: () => undefined })
+  try {
+    await vi.waitFor(() => expect(scheduleStore().history(id)[0]?.outcome).toEqual({ kind: 'interrupted' }), { timeout: ms(10_000) })
+    expect(resumed.mock.calls.map(([projectId, start]) => ({ projectId, vendor: start.vendor, nodeId: start.nodeId, cwd: start.cwd }))).toEqual([{ projectId: PROJECT, vendor: 'claude', nodeId, cwd: worktree }])
+  } finally {
+    stop()
+    await sharedLiveSessions().settled()
+    sharedLiveSessions().stop()
+  }
+})
+
+it.each(['runs', 'sessions', 'paused', 'no message'] as const)('keeps the worktree of its run from Remove worktree while it waits (%s: a run, a person`s Session of one, one its paused Project holds, one cut off with an empty queue); one of a Node that was removed keeps nothing', async (kept) => {
   const repo = join(scratch, 'repo')
   execFileSync('git', ['init', '-q'], { cwd: repo, stdio: 'ignore' })
   const worktree = join(repo, '.claude', 'worktrees', 'schedule-audit-20261204-0740')
@@ -86,18 +183,22 @@ it('keeps the worktree of its run from Remove worktree while it waits; one of a 
   const { layoutStore } = await import('../../src/main/layout/store')
   const { nodes: made } = layoutStore().apply(PROJECT, { op: 'create', node: { kind: 'session', x: 0, y: 0, w: 400, h: 300, data: { origin: 'worfy', vendor: 'claude' } } }).layout
   const nodeId = made[0]!.id
-  const record = { nodeId, kind: 'session-node', vendor: 'claude', vendorSessionId: SESSION, state: 'busy', queue: { items: [{ text: 'and the docs', files: [], images: [] }], held: false }, runId: null, lastEventAt: 1, continuedAt: [] }
-  writeFileSync(file(), JSON.stringify({ version: 1, sessions: [], runs: [record] }))
+  const record = { nodeId, kind: 'session-node', vendor: 'claude', vendorSessionId: SESSION, state: 'busy', queue: { items: kept === 'no message' ? [] : [{ text: 'and the docs', files: [], images: [] }], held: false }, runId: null, lastEventAt: 1, continuedAt: [] }
+  writeFileSync(file(), JSON.stringify({ version: 1, sessions: kept === 'runs' ? [] : [record], ...(kept === 'runs' ? { runs: [record] } : {}) }))
   const { scheduleStore } = await import('../../src/main/schedules/store')
   const { removeScheduleWorktree } = await import('../../src/main/schedules/app')
   const { sharedLiveSessions } = await import('../../src/main/agent/app-registry')
+  // As continuity.ts leaves the record of a Session it holds for the pause of its Project.
+  if (kept === 'paused') sharedLiveSessions().hold(PROJECT, sharedLiveSessions().before(PROJECT)[0]!)
   const { id } = scheduleStore().create({ name: 'audit', projectId: PROJECT, vendor: 'claude', model: 'claude-opus-5-5', modelAlias: null, prompt: 'Audit the demo.', rule: { freq: 'DAILY', interval: 1, byHour: [7], byMinute: 40, start: '2026-11-01T07:40', timeZone: 'Europe/Berlin' }, limits: 'global' }, { kind: 'form' })
   const run = '47800000-0000-4000-8000-000000000003'
   scheduleStore().putRun(id, { id: run, plannedAt: 1, kind: 'scheduled', startedAt: 1, endedAt: 2, outcome: { kind: 'interrupted' }, sessionId: SESSION, nodeId, worktree, branch: null, pr: null })
   try {
-    await expect(removeScheduleWorktree(id, run)).rejects.toThrow('A message you wrote still waits for the Session of this run')
-    expect(scheduleStore().history(id)).toMatchObject([{ worktree }])
-    layoutStore().apply(PROJECT, { op: 'remove', id: nodeId })
+    if (kept !== 'no message') {
+      await expect(removeScheduleWorktree(id, run)).rejects.toThrow('A message you wrote still waits for the Session of this run')
+      expect(scheduleStore().history(id)).toMatchObject([{ worktree }])
+      layoutStore().apply(PROJECT, { op: 'remove', id: nodeId })
+    }
     await removeScheduleWorktree(id, run)
     expect(scheduleStore().history(id)).toMatchObject([{ worktree: null }])
   } finally {

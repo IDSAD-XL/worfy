@@ -371,6 +371,12 @@ export class LiveSessions {
     return new Set([...[...this.before(projectId), ...this.runQueues(projectId)].map((record) => record.nodeId), ...(this.held.get(projectId)?.keys() ?? [])])
   }
 
+  /** Whether a message the run before left in a queue still waits for the Session of Node `nodeId`, by the records of waitingNodes. */
+  messageWaits(projectId: string, nodeId: string): boolean {
+    const waiting = [...this.before(projectId), ...this.runQueues(projectId), ...(this.held.get(projectId)?.values() ?? [])]
+    return waiting.some((record) => record.nodeId === nodeId && record.queue.items.length > 0)
+  }
+
   /** Whether the Session of Node `nodeId` got a message or began a turn since this start of the app, whoever started it. */
   worked(nodeId: string): boolean {
     return this.workedNodes.has(nodeId)
