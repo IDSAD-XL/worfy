@@ -15,7 +15,8 @@
 //
 // The draft and the write may take longer than the link waits for an answer (worfy-polish ticket 435): they go on there,
 // so the dialog asks for the end of the same one (`followed`) and shows it as running. When the connection itself breaks
-// off, the dialog says so, and "Try again" or "Connect" first asks how the one before ended.
+// off, the dialog says so, and "Try again" or "Connect" first asks how the one before ended. The form can be edited
+// meanwhile (worfy-polish ticket 501): what that write left out is said, and its problems are not put on another form.
 //
 // The window may load again under the dialog (worfy-polish ticket 467): `onProgress` tells where it stands
 // (connect-progress.ts), and with `saved` it goes on from there: the same draft and the same write, asked for at once.
@@ -217,6 +218,8 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
   /** The write under way, or the one whose end the connection lost: Connect asks for that before it writes again. */
   const [writeId, setWriteId] = useState<string | null>(saved?.writeId ?? null)
   const [writing, setWriting] = useState(writeId !== null)
+  /** The form that write was given. */
+  const [sent, setSent] = useState<ProfileDraft | null>(saved?.sent ?? null)
   /** The GitHub accounts are being read (from the form's start): Connect waits for the account they choose. */
   const [readingAccounts, setReadingAccounts] = useState(true)
   /** The account the person picked, and the finish they chose with the account it was for: a read of the accounts keeps both. */
@@ -234,10 +237,10 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
       live.current = false
     }
   }, [])
-  const tellProgress = useEffectEvent(() => onProgress?.({ step, mode, workflowFolder, draft, drafted, picked, ownFinish, writeId }))
+  const tellProgress = useEffectEvent(() => onProgress?.({ step, mode, workflowFolder, draft, drafted, picked, ownFinish, writeId, sent }))
   useEffect(() => {
     tellProgress()
-  }, [step, mode, workflowFolder, draft, drafted, picked, ownFinish, writeId])
+  }, [step, mode, workflowFolder, draft, drafted, picked, ownFinish, writeId, sent])
   // The edit the last check was asked for: an older answer that arrives later is dropped.
   const checkSeq = useRef(0)
 
@@ -412,25 +415,35 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
     return inspected.value.status === 'new' ? null : { ok: true, value: inspected.value }
   }
 
+  /** Whether the form says something else than the one the write whose end the connection lost was given. */
+  const editedSince = draft !== null && sent !== null && fieldsSay(draft) !== fieldsSay(sent)
+
   const connect = async (): Promise<void> => {
     if (draft === null || writing || checking || readingAccounts || checkError !== null || issues.length > 0) return
     setWriting(true)
     setMessage(null)
     const write = (id: string) => {
       setWriteId(id)
+      setSent(draft)
       return followed(call('projects.connect.write', { root: folder.root, draft, writeId: id, ...(vendorAccounts === undefined ? {} : { vendorAccounts }) }), () => followWrite(id), () => true)
     }
     let id = writeId ?? crypto.randomUUID()
     let result = await (writeId === null ? write(id) : endOfWrite(id))
+    // The end of the write before is of the form it was given; a write from here on has this one.
+    let edited = writeId !== null && editedSince
     if (result === null) {
       id = crypto.randomUUID()
+      edited = false
       result = await write(id)
     }
-    writeEnded(id, result)
+    writeEnded(id, result, edited)
   }
 
-  /** What the dialog says and does at the end of the write `id`. */
-  const writeEnded = (id: string, result: WriteAnswer): void => {
+  /**
+   * What the dialog says and does at the end of the write `id`. `edited`: it was given another form than the one shown;
+   * `loaded`: it was under way as the window loaded again.
+   */
+  const writeEnded = (id: string, result: WriteAnswer, edited: boolean, loaded = false): void => {
     setWriting(false)
     const machineLost = result.ok ? undefined : LINK_UNREACHABLE.exec(result.error)?.[1]
     setWriteId(machineLost === undefined ? null : id)
@@ -447,8 +460,21 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
       return
     }
     const answer = result.value
-    if (answer.status === 'added') onConnected({ project: answer.project, notice: answer.notice, state: answer.state })
-    else if (answer.status === 'refused') setIssues(answer.issues)
+    if (answer.status === 'added') {
+      const { name } = answer.project
+      const said = [
+        loaded ? `${name} was connected while this window loaded again.` : null,
+        edited ? `${name} has the form as it was before the connection was lost. Later changes are not in it: make them in "Edit profile…".` : null,
+        answer.notice,
+      ].filter((line) => line !== null)
+      onConnected({ project: answer.project, notice: said.length === 0 ? null : said.join(' '), state: answer.state })
+    } else if (answer.status === 'refused' && answer.issues.length > 0 && answer.issues.every((issue) => issue.kind === 'write')) {
+      // The write itself failed, the lock of another one included: no field is wrong, and Connect can be pressed again.
+      setMessage({ error: true, text: answer.issues.map((issue) => issue.message).join('; ') })
+    } else if (answer.status === 'refused' && edited && draft !== null) {
+      setMessage({ error: false, text: 'The form as it was before the connection was lost was refused there, and nothing was written. "Connect" writes this one.' })
+      void check(draft)
+    } else if (answer.status === 'refused') setIssues(answer.issues)
     else if (answer.status === 'unknown') setMessage({ error: true, text: `worfy was started again on ${otherName} meanwhile: whether the Project was connected is not known. Look for it in the list of its Projects.` })
     else setMessage({ error: true, text: answer.reason })
   }
@@ -460,10 +486,7 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
       setWriting(false)
       setWriteId(null)
       setMessage({ error: true, text: `Nothing was written: ${otherName} does not know that Connect any more, and its Harness does not know the folder.` })
-    } else if (result.ok && result.value.status === 'added') {
-      const said = `${result.value.project.name} was connected while this window loaded again.`
-      writeEnded(id, { ok: true, value: { ...result.value, notice: result.value.notice === null ? said : `${said} ${result.value.notice}` } })
-    } else writeEnded(id, result)
+    } else writeEnded(id, result, editedSince, true)
   }
 
   /** The window loaded again under the dialog: the end of the draft and of the write that may still go on. */

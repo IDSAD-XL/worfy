@@ -325,6 +325,10 @@ Project joins the list there without changing that Machine's active Project, and
 The link waits 30 seconds for an answer. A longer draft or write goes on there, and the dialog waits for its end; Stop
 ends the draft. When the connection is lost the dialog says so: "Try again" takes the same draft, Connect asks how the
 write ended, and a new one starts only when worfy was started again there. A worfy there too old to be asked is named.
+The form stays open to edits meanwhile. When the lost write turns out done and the form says something else by then, the
+Project opens with the form as Connect sent it, and the notice says that the later changes are not in it and are made in "Edit
+profile…". When that write was refused, its problems are not put on the changed form: the dialog says it was refused, and
+checks the form as it is now.
 
 A window of the Linked machine itself loads again after a cut of the link longer than 10 seconds, and the dialog comes back
 in it at its step. The same happens after any other load of a window, such as View ▸ Reload on this Machine or "Reload
@@ -362,6 +366,8 @@ before the dialog, choosing the Machine, the accounts and the folder, start from
   Project, its Sessions list holds no Session the person never started, and the facts of the draft stay nowhere on disk.
 - **What Connect writes**, all through `harness/bin/project-connect`: `profile.json` and `rules.md`, the Gate registry
   entries, the default Workflow folder with `git init`, and one commit in the Harness home. A failure half-way rolls it back.
+  Two writes at once, of a connection or a removal, take turns under the lock `.project-connect.lock` in the Harness home; the
+  one that waited 10 seconds changes nothing and says to try again.
   In Silent mode the repositories get one thing, the line `.claude/worktrees/` in `.git/info/exclude`. Nothing goes into a
   working tree or `.gitignore`.
 - **One Ticket, one repository** ([ADR-0045](../adr/0045-one-ticket-one-repository.md)), so each repository answers for its
@@ -401,7 +407,8 @@ before the dialog, choosing the Machine, the accounts and the folder, start from
   `src/renderer/canvas/actions/OpenPr.tsx` offers each PR through `ActionMenu`. `src/renderer/canvas/nodes/TicketNode.tsx`
   draws the chip. `epic-layout.ts` and `ticket-card.ts` (`checkRowsHeight`) give the card room for it and for the checks
   rows, counted as they are drawn.
-- `harness/bin/project-connect`: the check and the write. `harness/bin/silent-check`, `harness/hooks/guard.mjs`: the traces
+- `harness/bin/project-connect`: the check and the write; `harness/lib/write-lock.cjs`: its lock, the one of `profile-set` too.
+  `harness/bin/silent-check`, `harness/hooks/guard.mjs`: the traces
   and the refusal. `harness/hooks/session-start.mjs`: what a Session is told. `harness/profiles/README.md`: the Profile field
   by field.
 

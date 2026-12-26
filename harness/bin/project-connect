@@ -53,6 +53,12 @@
 // repository is covered), once — the ticket worktrees live there and must not show in git. Nothing
 // goes into a working tree, `.gitignore` or a tracked file.
 //
+// Two writes at once (a connection, a --remove) take turns: a lock folder in the Harness home
+// ($HARNESS_HOME/.project-connect.lock, lib/write-lock.cjs) is held from reading the registry to the end of the
+// commit, or the later one would write the registry back without what the earlier one put there. The one that waits
+// gives up after 10 s with exit 1 and an error of the kind "write": nothing changed, try again. The checks alone
+// (--check, --schema-only, --facts) wait for nobody, and neither does qmd, which comes after the commit.
+//
 // Exit codes: 0 — written or removed (or the check passed); 1 — the draft failed the schema or a check
 // (the name is taken, a `match` is already in the registry, …), --remove found no such profile or an
 // unreadable registry, or the write or removal failed and was rolled back: nothing changed, the reasons
@@ -66,8 +72,9 @@
 // Environment: HARNESS_HOME (default ~/.claude/worfy-harness). Tests only: PROJECT_CONNECT_FAIL_AT
 // (profile | workflow | gate | exclude | commit — fail as that step starts; --remove: profile | gate |
 // runs | commit | cleanup), PROJECT_CONNECT_FAIL_ROLLBACK_AT (--remove: profile | gate | runs | commit —
-// the rollback of that step fails), PROJECT_CONNECT_QMD_BIN (the qmd-collections to run),
-// PROJECT_CONNECT_QMD (the qmd command to look for).
+// the rollback of that step fails), PROJECT_CONNECT_LOCK_WAIT_MS (how long the lock is waited for),
+// PROJECT_CONNECT_LOCK_SYNC (the points of a test of lib/write-lock.cjs), PROJECT_CONNECT_QMD_BIN (the
+// qmd-collections to run), PROJECT_CONNECT_QMD (the qmd command to look for).
 "use strict"
 
 const fs = require("node:fs")
@@ -80,6 +87,7 @@ const BIN = path.dirname(fs.realpathSync(__filename))
 const { SCHEMA_FILE, loadDraftSchema, validate } = require("../lib/draft-schema.cjs")
 const { indexYml } = require("../lib/qmd-common.cjs")
 const { copyOf, otherReaders } = require("../lib/qmd-copy.cjs")
+const { takeWriteLock } = require("../lib/write-lock.cjs")
 const QMD_COLLECTIONS = process.env.PROJECT_CONNECT_QMD_BIN || path.join(BIN, "qmd-collections")
 const QMD = process.env.PROJECT_CONNECT_QMD || "qmd"
 // A Node script (bin/qmd-collections) is started with the node running this one: Windows does not
@@ -249,6 +257,21 @@ const writeAtomic = (file, text) => {
     fs.writeFileSync(tmp, text)
     fs.renameSync(tmp, file)
 }
+// One writer of the registry at a time. Answers { release() }, or { problem } when nothing may be written. worfy
+// kills this script when it quits, so the lock of a process that is gone holds nobody up.
+const LOCK = path.join(HARNESS_HOME, ".project-connect.lock")
+const lockWrites = () => {
+    try {
+        const lock = takeWriteLock(LOCK, {
+            waitMs: Number(process.env.PROJECT_CONNECT_LOCK_WAIT_MS) || undefined,
+            deadOwner: true,
+            sync: process.env.PROJECT_CONNECT_LOCK_SYNC,
+        })
+        return lock ?? { problem: `another project-connect is writing the gate registry (lock ${LOCK}): nothing was changed, try again` }
+    } catch (e) {
+        return { problem: `${e.message}: nothing was changed` }
+    }
+}
 // Runs qmd. A Node qmd (the npm package is one, and so is a test's stand-in) is started with the node
 // running this script: Windows does not start an extensionless file by its #! line. A bare command
 // name (the default "qmd") or a binary is started as it is.
@@ -319,6 +342,9 @@ if (mode === "remove") {
         out({ ok: false, errors: [{ path: "", kind, message }] })
         process.exit(1)
     }
+    // Without a Harness home there is no profile either: that is said below.
+    const lock = fs.existsSync(HARNESS_HOME) ? lockWrites() : null
+    if (lock?.problem) refuseRemove("write", lock.problem)
     // Staging folders an earlier --remove left behind (killed half-way, or not deletable after its
     // commit): never deleted here, since one may hold the only copy of a profile; named in the answer.
     const earlier = fs.existsSync(HARNESS_HOME)
@@ -425,6 +451,7 @@ if (mode === "remove") {
         if (staging !== null) fs.rmSync(staging, { recursive: true, force: true })
         refuseRemove("write", `${e.message}; the removal was rolled back${earlierNote}`)
     }
+    lock?.release()
     try {
         step("cleanup", () => fs.rmSync(staging, { recursive: true, force: true }))
     } catch (e) {
@@ -515,6 +542,32 @@ if (mode === "schema") {
 }
 
 // --- the checks --------------------------------------------------------------------
+// Before the registry and the taken names are read: what they say must hold until the write.
+let lock = null
+if (mode === "write") {
+    const made = !fs.existsSync(HARNESS_HOME)
+    try {
+        fs.mkdirSync(HARNESS_HOME, { recursive: true })
+    } catch (e) {
+        fail("", "write", `${e.message}: nothing was changed`)
+        refuse()
+    }
+    lock = lockWrites()
+    // A draft refused below leaves no Harness home behind; one with anything in it stays (rmdir). After the lock's
+    // own end, which was registered first.
+    if (made) {
+        process.on("exit", () => {
+            try {
+                fs.rmdirSync(HARNESS_HOME)
+            } catch {}
+        })
+    }
+    if (lock.problem) {
+        fail("", "write", lock.problem)
+        refuse()
+    }
+}
+
 const profile = draft.profile
 const name = profile.name
 const projectsDir = path.join(HARNESS_HOME, "projects")
@@ -602,8 +655,6 @@ const written = { name, profileDir, gateKeys: draft.gate.map((entry) => entry.ke
 // The line that keeps the ticket worktrees of a Silent project out of git, in .git/info/exclude.
 const WORKTREES_EXCLUDE = ".claude/worktrees/"
 try {
-    fs.mkdirSync(HARNESS_HOME, { recursive: true })
-
     step("profile", () => {
         fs.mkdirSync(projectsDir, { recursive: true })
         fs.mkdirSync(profileDir)
@@ -685,6 +736,8 @@ try {
     fail("", "write", `${e.message}; everything written was rolled back`)
     refuse()
 }
+
+lock.release()
 
 // --- qmd, after the commit -------------------------------------------------------------
 // The connection is written and committed; nothing below rolls it back. qmd-collections writes

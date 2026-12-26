@@ -218,18 +218,27 @@ async function startCodexLogin(start: StartCodex, openUrl: (url: string) => Prom
   })
   let loginId: string
   let url: string
+  const open = async (): Promise<void> => {
+    try {
+      await openUrl(url)
+    } catch {
+      // Without the reason: the system may quote the address, which carries the state of the sign-in.
+      throw new Error('your browser did not open the sign-in page of Codex')
+    }
+  }
   try {
     const before = await readCodexAccount(ask)
     if (before.signedIn) throw new Error(`Codex is already signed in${before.email === null ? '' : ` as ${before.email}`}`)
     const started = await ask.request<LoginAccountResponse>('account/login/start', { type: 'chatgpt' }, CODEX_ASK_TIMEOUT_MS)
     if (started.type !== 'chatgpt') throw new Error(`Codex started a sign-in of another kind: ${started.type}`)
     ;({ loginId, authUrl: url } = started)
-    await openUrl(url)
+    await open()
   } catch (error) {
     await ask.close()
     throw error
   }
 
+  /** Over or cancelled: Codex waits for its page no longer. */
   let settled = false
   let stop: (reason: Error) => void = () => undefined
   const over = new Promise<AccountLoginCompletedNotification>((resolve, reject) => {
@@ -244,6 +253,7 @@ async function startCodexLogin(start: StartCodex, openUrl: (url: string) => Prom
   })
   const cancel = (reason: Error): void => {
     if (settled) return
+    settled = true
     ask.request('account/login/cancel', { loginId }, CODEX_ASK_TIMEOUT_MS).catch(() => undefined)
     stop(reason)
   }
@@ -260,7 +270,14 @@ async function startCodexLogin(start: StartCodex, openUrl: (url: string) => Prom
       await ask.close()
     }
   })()
-  return { start: { kind: 'url', url }, completed, cancel: () => cancel(new Error('the Codex sign-in was cancelled')) }
+  return {
+    start: { kind: 'url', url },
+    completed,
+    cancel: () => cancel(new Error('the Codex sign-in was cancelled')),
+    openAgain: async () => {
+      if (!settled) await open()
+    },
+  }
 }
 
 /** The account part of the app's Codex driver. */

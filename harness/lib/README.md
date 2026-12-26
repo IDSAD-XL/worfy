@@ -29,6 +29,8 @@ the plugin, where `lib/` lies next to `bin/` and `hooks/`.
   mode for several repositories), the
   copy and the commit on each side, the rollback, and the marker of a move under way that the next move reads to
   roll back a killed one; `bin/profile-set --move` runs it and writes `mode` and `workflow.folder` after it.
+- `write-lock.cjs` — one writer at a time: the lock folder, the wait for it and the takeover of one a killed writer left.
+  `bin/profile-set` holds it over one profile, `bin/project-connect` over the gate registry, from the read to the commit.
 - `code-fence.cjs` — the code blocks of a ticket file: `bin/ticket`, the writer of the header, and
   `bin/epic-status`, its reader, skip the same lines as code (`bin/TICKETS.md`, "Header").
 - `json-place.cjs` — the line and column where a text stops being JSON: `bin/pr-reply-draft`, `bin/review-draft-lint` and

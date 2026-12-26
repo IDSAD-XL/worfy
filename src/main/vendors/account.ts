@@ -59,6 +59,8 @@ export interface LoginAttempt {
   completed: Promise<AccountConnection[] | null>
   /** Stops a sign-in that is not over; nothing once it is. */
   cancel(): void
+  /** Opens the page of the same sign-in once more, when the person closed it; nothing once it is over. Absent: it has no page worfy opens. */
+  openAgain?(): Promise<void>
 }
 
 export interface AccountPart {

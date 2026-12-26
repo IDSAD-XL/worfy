@@ -1132,6 +1132,110 @@ describe('the dialog after a load of the window (worfy-polish 467)', () => {
     expect(calls('projects.connect.write').slice(1)).toEqual([{ writeId: written?.writeId, follow: true }])
   })
 
+  /** A Connect whose answer the connection lost, over a form with `accounts`. */
+  const loseTheWrite = async (accounts: GithubAccountsStep = NO_ORIGIN): Promise<void> => {
+    await toForm([], accounts)
+    await checked()
+    const answers = ipc.invoke.getMockImplementation()!
+    ipc.invoke.mockImplementation((channel: string, input?: unknown) => (channel === 'projects.connect.write' ? Promise.resolve({ ok: false, error: 'projects.connect.write: beta is unreachable' }) : (answers(channel, input) as unknown)))
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
+    await vi.waitFor(() => expect(screen.getByTestId('connect-message').textContent).toContain('"Connect" asks how it ended.'))
+  }
+  /** The link is back, and worfy there tells that the write ended as `end`; every check finds nothing. */
+  const endedAs = (end: unknown, accounts: GithubAccountsStep = NO_ORIGIN): void => {
+    ipc.invoke.mockImplementation((channel: string) => Promise.resolve({ ok: true, value: channel === 'projects.connect.write' ? end : channel === 'projects.connect.accounts' ? accounts : { issues: [] } }))
+  }
+  const type = (label: string, value: string): void => void fireEvent.change(screen.getByLabelText(label), { target: { value } })
+  const LATE_EDITS = 'shop has the form as it was before the connection was lost. Later changes are not in it: make them in "Edit profile…".'
+  const REFUSED = { status: 'refused', issues: [{ path: 'profile.name', kind: 'conflict', message: 'the name is taken' }] }
+
+  it.each<[string, boolean, () => void]>([
+    ['a command changed after the connection was lost', true, () => type('test', 'pnpm test')],
+    ['another account picked after it', true, () => pick('bob')],
+    ['a gate command changed after it', true, () => type('Gate fast', 'lint test')],
+    ['no change after it', false, () => undefined],
+    [
+      'a change taken back',
+      false,
+      () => {
+        type('test', 'pnpm test')
+        type('test', 'npm test')
+      },
+    ],
+  ])('the write ended there, %s: the notice tells of later changes: %s', async (_name, late, change) => {
+    await loseTheWrite(ACCOUNTS)
+    endedAs({ ...ADDED, notice: 'qmd was skipped.' }, ACCOUNTS)
+    change()
+    await checked()
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
+    await vi.waitFor(() => expect(connected).toHaveBeenCalledTimes(1))
+    expect(connected).toHaveBeenCalledWith(expect.objectContaining({ notice: late ? `${LATE_EDITS} qmd was skipped.` : 'qmd was skipped.' }))
+    // The Profile is not written a second time.
+    expect(calls('projects.connect.write').filter((input) => (input as { follow?: boolean }).follow !== true)).toHaveLength(1)
+  })
+
+  it('a change made after the connection was lost is told of after a load of the window too', async () => {
+    await loseTheWrite()
+    type('test', 'pnpm test')
+    await checked()
+    endedAs(ADDED)
+    reload()
+    await vi.waitFor(() => expect(connected).toHaveBeenCalledTimes(1))
+    expect(connected).toHaveBeenCalledWith(expect.objectContaining({ notice: `shop was connected while this window loaded again. ${LATE_EDITS}` }))
+  })
+
+  it('a write that was refused there: its problems are not put on a form changed since, which is checked itself', async () => {
+    await loseTheWrite()
+    endedAs(REFUSED)
+    type('Name', 'shop2')
+    await checked()
+    const before = checkedDrafts().length
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
+    await advance(CHECK_DELAY_MS)
+    expect(screen.queryByText('the name is taken')).toBeNull()
+    expect(screen.getByTestId('connect-message').textContent).toContain('was refused there, and nothing was written')
+    expect(checkedDrafts()).toHaveLength(before + 1)
+    expect(checkedDrafts().at(-1)?.profile.name).toBe('shop2')
+    // Connect writes this form now, and it is the one the Project has.
+    endedAs(ADDED)
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
+    await vi.waitFor(() => expect(connected).toHaveBeenCalledTimes(1))
+    expect(calls('projects.connect.write').at(-1)).toMatchObject({ draft: { profile: { name: 'shop2' } } })
+    expect(connected).toHaveBeenCalledWith(expect.objectContaining({ notice: null }))
+  })
+
+  it('a write that waited for another one in vain: the dialog says so, and Connect can be pressed again', async () => {
+    await toForm([])
+    await checked()
+    const busy = 'another project-connect is writing the gate registry: nothing was changed, try again'
+    endedAs({ status: 'refused', issues: [{ path: '', kind: 'write', message: busy }] })
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
+    await vi.waitFor(() => expect(screen.getByRole('alert').textContent).toBe(busy))
+    expect(screen.queryByTestId('connect-issue')).toBeNull()
+    expect((screen.getByRole('button', { name: 'Connect' }) as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('nothing was written there: Connect writes the form as it is now, and no later change is told of', async () => {
+    await loseTheWrite()
+    type('test', 'pnpm test')
+    await checked()
+    ipc.invoke.mockImplementation((channel: string, input?: { follow?: boolean }) =>
+      Promise.resolve({ ok: true, value: channel === 'projects.connect.write' ? (input?.follow === true ? { status: 'unknown' } : ADDED) : { status: 'new', folder, harnessHome: '/h' } }),
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
+    await vi.waitFor(() => expect(connected).toHaveBeenCalledTimes(1))
+    expect(calls('projects.connect.write').at(-1)).toMatchObject({ draft: { profile: { commands: { test: 'pnpm test' } } } })
+    expect(connected).toHaveBeenCalledWith(expect.objectContaining({ notice: null }))
+  })
+
+  it('a write that was refused there with the form as it is: its problems are on the form', async () => {
+    await loseTheWrite()
+    endedAs(REFUSED)
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
+    await vi.waitFor(() => expect(screen.getByText('the name is taken')).toBeTruthy())
+    expect((screen.getByRole('button', { name: 'Connect' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
   it('the accounts chosen for the Project go with that question to the Harness', async () => {
     await toForm([])
     await checked()

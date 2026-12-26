@@ -37,6 +37,8 @@ const connectProgressSchema = z.object({
   ownFinish: z.object({ account: z.string().nullable(), finish: workflowFinishSchema }).nullable(),
   /** The write under way, or the one whose end the connection lost. */
   writeId: z.string().nullable(),
+  /** The form that write was given; the draft may have been edited since the connection lost its end. */
+  sent: profileDraftSchema.nullable().optional(),
 })
 /** What the dialog needs to go on after the window loaded again. */
 export type ConnectProgress = z.output<typeof connectProgressSchema>

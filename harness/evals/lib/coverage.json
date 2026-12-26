@@ -190,6 +190,7 @@
     "lib/draft-schema.cjs": "Loaded only by bin/profile-set and bin/project-connect, which no case runs.",
     "lib/scheduled-run-command.d.mts": "The TypeScript declarations of lib/scheduled-run-command.mjs for the tests: nothing runs them.",
     "lib/workflow-move.cjs": "Loaded only by bin/profile-set, which no case runs.",
+    "lib/write-lock.cjs": "Loaded only by bin/profile-set and bin/project-connect, which no case runs.",
     "skills/overnight-fix-loop/SKILL.md": "Cases deferred until the owner decides after the first full run of the eval set.",
     "skills/overnight-fix-loop/agents/openai.yaml": "The Codex manifest that keeps the skill manual-only in Codex: Claude Code, which runs the eval cases, does not read it.",
     "skills/human-review-setup/agents/openai.yaml": "The Codex manifest that keeps the skill manual-only in Codex: Claude Code, which runs the eval cases, does not read it.",

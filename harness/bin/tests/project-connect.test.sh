@@ -444,6 +444,7 @@ printf '#!/bin/sh\necho "qmd 2.8.3"\n' >"$T/bin/qmd"
 cat >"$T/bin/qmd-collections" <<STUB
 #!/bin/sh
 echo "\$1" >>"$T/qmd-called"
+[ -e "\$HARNESS_HOME/.project-connect.lock" ] && echo "\$1" >>"$T/qmd-under-lock"
 node -e 'const f=process.argv[1]; const p=JSON.parse(require("fs").readFileSync(f,"utf8")); p.qmd={collections:[process.argv[2]+"-docs"]}; require("fs").writeFileSync(f, JSON.stringify(p,null,2)+"\\n")' "\$HARNESS_HOME/projects/\$1/profile.json" "\$1"
 STUB
 chmod +x "$T/bin/qmd" "$T/bin/qmd-collections"
@@ -472,6 +473,7 @@ draft q2 full null "$T/q2" >"$T/q2.json"
 check "qmd with downloaded models adds the collections" 0 '"status": "added"' \
     env PROJECT_CONNECT_QMD="$QMD_STUB" PROJECT_CONNECT_QMD_BIN="$(stub_bin "$T/bin/qmd-collections")" "$CONNECT" <"$T/q2.json"
 check "qmd-collections ran for q2 only" 0 "q2" cat "$T/qmd-called"
+[ ! -e "$T/qmd-under-lock" ] && ok "qmd-collections, which may take minutes, runs after the lock is given back" || bad "qmd-collections ran under the lock"
 check "the qmd field went into the one commit of q2" 0 "q2-docs" git -C "$HARNESS_HOME" show HEAD:projects/q2/profile.json
 [ -z "$(git -C "$HARNESS_HOME" status --porcelain)" ] && ok "nothing left uncommitted after qmd" || bad "uncommitted after qmd: $(git -C "$HARNESS_HOME" status --porcelain)"
 check "the q2 commit is the connection commit" 0 "Connect the project q2" git -C "$HARNESS_HOME" log -1 --format=%s
@@ -559,12 +561,12 @@ export HARNESS_HOME="$T/rm"
 mkdir -p "$HARNESS_HOME"
 printf 'downloaded\n' >"$HARNESS_HOME/qmd-models"
 # A Node qmd stand-in (it runs through node on every system): `--version` answers, any other call is noted in
-# $QMD_LOG; with $QMD_FAIL set it fails.
+# $QMD_LOG, with "under the lock" when the registry's lock is held; with $QMD_FAIL set it fails.
 cat >"$T/bin/qmd-node" <<'STUB'
 #!/usr/bin/env node
 const args = process.argv.slice(2)
 if (args[0] === "--version") { console.log("qmd 2.8.3"); process.exit(0) }
-require("fs").appendFileSync(process.env.QMD_LOG, args.join(" ") + "\n")
+require("fs").appendFileSync(process.env.QMD_LOG, args.join(" ") + (require("fs").existsSync(process.env.HARNESS_HOME + "/.project-connect.lock") ? " under the lock" : "") + "\n")
 if (process.env.QMD_FAIL) { console.error("collection is locked"); process.exit(1) }
 STUB
 # qmd-collections that names the project's own collection and one shared with another profile.
@@ -624,6 +626,7 @@ n_rm="$(commits)"
 check "--remove demo is written" 0 '"removed"' \
     env PROJECT_CONNECT_QMD="$QMD_NODE" bash -c 'set -o pipefail; "$1" --remove demo | tee "$2"' _ "$CONNECT" "$T/remove.out"
 check "the output names the profile folder" 0 "\"profileDir\": \"$(jpath "$HARNESS_HOME/projects/demo")\"" cat "$T/remove.out"
+[ -s "$QMD_LOG" ] && ! grep -q "under the lock" "$QMD_LOG" && ok "--remove gives the lock back before qmd" || bad "qmd at --remove: $(cat "$QMD_LOG")"
 check "the output names the gate keys" 0 '"demo"' node -e 'const o=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); process.stdout.write(JSON.stringify(o.removed.gateKeys)); process.exit(o.name==="demo"?0:1)' "$T/remove.out"
 check "the output names the runs folder" 0 "\"runs\": \"$(jpath "$HARNESS_HOME/runs/demo")\"" cat "$T/remove.out"
 check "bin/profile no longer knows the repository" 3 "" "$PROFILE" -C "$T/demo" --name
@@ -713,6 +716,97 @@ check "a second Silent project is connected" 0 '"profileDir"' "$CONNECT" --no-qm
 check "--remove of a Silent project with an empty default Workflow folder is written" 0 '"removed"' "$CONNECT" --remove wf2 --no-qmd
 [ ! -e "$HARNESS_HOME/projects/wf2" ] && ok "the empty default Workflow folder went with the profile" || bad "projects/wf2 is still there"
 export HARNESS_HOME="$SAVED"
+
+# --- two connections at once: one writer of the registry at a time -----------------------------------
+# The first connection is held in its `git init` of the Workflow folder, after it read the registry, by a stub git
+# first on its PATH; the second command starts then. It either ends (it did not wait) or says that it waits for the
+# lock; only after that the first one goes on. By events, not by pauses.
+LOCK="$HARNESS_HOME/.project-connect.lock"
+registered() { node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).repos.map(e=>e.key).join(" "))' "$HARNESS_HOME/gate/config.json"; }
+wait_for_any() { # <file>…: up to 600 looks, 0.05 s apart, for one of the files; 1 when none appears
+    local i=0 f
+    while [ "$i" -lt 600 ]; do
+        for f in "$@"; do [ -e "$f" ] && return 0; done
+        i=$((i + 1))
+        sleep 0.05
+    done
+    return 1
+}
+if on_windows; then
+    echo "skip the two cases of a connection held half-way: node on Windows starts no shell stub for git"
+else
+    mkdir -p "$T/slow"
+    cat >"$T/slow/git" <<EOF
+#!/usr/bin/env bash
+if [ "\$1" = init ]; then
+    touch "\$HOLD/in-init"
+    i=0
+    while [ ! -e "\$HOLD/release" ] && [ "\$i" -lt 600 ]; do i=\$((i + 1)); sleep 0.05; done
+fi
+exec "$(command -v git)" "\$@"
+EOF
+    chmod +x "$T/slow/git"
+    # beside_a_connection <name of the first Project> <stdin of the second command> <the second command…>
+    # Leaves the exit codes in rc1 and rc2.
+    beside_a_connection() {
+        local first="$1" input="$2" hold="$T/hold-$1" pid1 pid2
+        shift 2
+        repo "$T/$first"
+        draft "$first" silent null "$T/$first" >"$T/$first.json"
+        mkdir -p "$hold"
+        touch "$hold/hold-waiting" "$hold/resume-waiting"
+        HOLD="$hold" PATH="$T/slow:$PATH" "$CONNECT" --no-qmd <"$T/$first.json" >"$hold/out1" 2>&1 &
+        pid1=$!
+        wait_for_any "$hold/in-init" || bad "$first: the first connection never came to git init"
+        (
+            PROJECT_CONNECT_LOCK_SYNC="$hold" PROJECT_CONNECT_LOCK_WAIT_MS=60000 "$@" <"$input" >"$hold/out2" 2>&1
+            rc=$?
+            touch "$hold/second-ended"
+            exit "$rc"
+        ) &
+        pid2=$!
+        wait_for_any "$hold/second-ended" "$hold/waiting" || bad "$first: the second command neither ended nor waited"
+        touch "$hold/release"
+        wait "$pid1"
+        rc1=$?
+        wait "$pid2"
+        rc2=$?
+    }
+    repo "$T/twin-b"
+    draft twin-b silent null "$T/twin-b" >"$T/twin-b.json"
+    beside_a_connection twin-a "$T/twin-b.json" "$CONNECT" --no-qmd
+    [ "$rc1/$rc2" = 0/0 ] && ok "two connections at once: both are written" || bad "two connections at once: exit $rc1/$rc2: $(cat "$T/hold-twin-a/out1" "$T/hold-twin-a/out2")"
+    [[ " $(registered) " == *" twin-a "* && " $(registered) " == *" twin-b "* ]] && ok "two connections at once: the registry has both Projects" || bad "a Project is lost from the registry: $(registered)"
+    [ "$("$PROFILE" -C "$T/twin-b" --name)" = twin-b ] && ok "bin/profile knows the second Project" || bad "bin/profile does not know twin-b"
+    beside_a_connection twin-c /dev/null "$CONNECT" --remove twin-b --no-qmd
+    [ "$rc1/$rc2" = 0/0 ] && ok "a removal beside a connection: both are done" || bad "a removal beside a connection: exit $rc1/$rc2: $(cat "$T/hold-twin-c/out1" "$T/hold-twin-c/out2")"
+    [[ " $(registered) " == *" twin-c "* && " $(registered) " != *" twin-b "* ]] && ok "the registry has the connected Project and not the removed one" || bad "the registry after a removal beside a connection: $(registered)"
+    [ -z "$(git -C "$HARNESS_HOME" status --porcelain)" ] && ok "nothing is left uncommitted after them" || bad "HARNESS_HOME is dirty: $(git -C "$HARNESS_HOME" status --porcelain)"
+fi
+
+# A lock another writer holds: the write and the removal wait, then say so and change nothing.
+repo "$T/late"
+draft late silent null "$T/late" >"$T/late.json"
+check "the Project of the refused removal is connected" 0 '"profileDir"' "$CONNECT" --no-qmd <"$T/late.json"
+[ ! -e "$LOCK" ] && ok "no lock is left after a write" || bad "a lock is left"
+repo "$T/later"
+draft later silent null "$T/later" >"$T/later.json"
+before="$(state)"
+mkdir "$LOCK"
+check "a held lock: the write is exit 1, of the kind write" 1 '"kind": "write"' env PROJECT_CONNECT_LOCK_WAIT_MS=200 "$CONNECT" --no-qmd <"$T/later.json"
+grep -q "another project-connect is writing" "$T/err" && ok "a held lock: the reason names the other writer" || bad "a held lock: $(cat "$T/err")"
+check "a held lock: the removal is exit 1 too" 1 '"kind": "write"' env PROJECT_CONNECT_LOCK_WAIT_MS=200 "$CONNECT" --remove late --no-qmd
+[ -d "$LOCK" ] && ok "a held lock is left to its holder" || bad "the held lock is gone"
+check "--check waits for no lock" 0 '"ok": true' env PROJECT_CONNECT_LOCK_WAIT_MS=200 "$CONNECT" --check <"$T/later.json"
+[ "$before" = "$(state)" ] && [ ! -e "$HARNESS_HOME/projects/later" ] && ok "a held lock: nothing changed" || bad "a held lock: $(diff <(echo "$before") <(state))"
+# worfy kills the script when it quits: the lock of a process that is gone is taken over at once.
+printf '%s-left' "$(node -e 'process.stdout.write(String(require("child_process").spawnSync(process.execPath, ["-e", ""]).pid))')" >"$LOCK/owner"
+check "the lock of a killed writer does not hold the next one up" 0 '"profileDir"' env PROJECT_CONNECT_LOCK_WAIT_MS=200 "$CONNECT" --no-qmd <"$T/later.json"
+[ ! -e "$LOCK" ] && ok "the lock of a killed writer is gone" || bad "the lock is still there"
+# A refused draft makes no Harness home.
+draft lone silent null "$T/no-such-repository" >"$T/lone.json"
+check "a refused draft without a Harness home is exit 1" 1 "is not a folder" env HARNESS_HOME="$T/no-home" "$CONNECT" --no-qmd <"$T/lone.json"
+[ ! -e "$T/no-home" ] && ok "a refused draft leaves no Harness home behind" || bad "a refused draft left $(ls -A "$T/no-home")"
 
 home_after="$(real_home_snapshot "$REAL_HOME")"
 [ "$home_before" = "$home_after" ] && ok "the real ~/.claude and ~/.claude/worfy-harness are unchanged" || bad "the real home changed"

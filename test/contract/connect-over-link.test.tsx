@@ -249,6 +249,22 @@ it('the connection lost during the write: «Connect» asks how it ended and writ
   expect(machines.beta).toMatchObject({ writes: 1, added: [machines.root] })
 }, ms(30_000))
 
+it('a form changed after the connection was lost: the Project has the one before it, and the notice says so (worfy-polish ticket 501)', async () => {
+  await open()
+  await writePastTheLink()
+  await act(() => machines.dropLink())
+  await until(() => expect(message()).not.toBeNull())
+  machines.releaseWrites()
+  await until(() => expect(machines.beta.added).toEqual([machines.root]))
+  await act(() => machines.restoreLink())
+  typeInto('test', 'pnpm test')
+  await form()
+  press('Connect')
+  await until(() => expect(connected).toHaveBeenCalledTimes(1))
+  expect(connected.mock.calls[0]![0]).toMatchObject({ project: { name: 'shop' }, notice: expect.stringContaining('shop has the form as it was before the connection was lost.') as unknown })
+  expect(machines.beta).toMatchObject({ writes: 1, added: [machines.root] })
+}, ms(30_000))
+
 it('worfy started again there during the write: «Connect» writes again', async () => {
   await open()
   await writePastTheLink()
