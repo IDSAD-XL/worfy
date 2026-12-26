@@ -10,7 +10,7 @@ Origin второго аккаунта, `git@github.com-work:demo-org/api.git`, 
 
 ## 2. Страница на настоящем хосте
 
-Code: `src/main/github/ssh-host.ts:78-90` · key lines: 83, 85, 86
+Code: `src/main/github/ssh-host.ts:80-93` · key lines: 88, 89
 
 ```ts
 export async function remotePageUrl(url: string, sshHost: SshHost = appSshHost): Promise<string | null> {
@@ -18,21 +18,22 @@ export async function remotePageUrl(url: string, sshHost: SshHost = appSshHost):
   const name = own === null ? null : sshNameOf(url)
   if (own === null || name === null) return own
   const page = new URL(own)
-  if (serverOf(page.hostname) !== 'github.com') {
-    const host = await sshHost(name)
-    if (host.toLowerCase() !== name.toLowerCase()) page.hostname = host
-    else if (!SERVER_NAME.test(page.hostname)) return null
+  const named = page.hostname
+  if (serverOf(named) !== 'github.com') {
+    const host = serverOf(await sshHost(name))
+    if (host === 'github.com' || !SERVER_NAME.test(named)) page.hostname = host
+    if (page.hostname === named && named.includes('.') && !SERVER_NAME.test(named)) return null
   }
   page.hostname = serverOf(page.hostname)
   return page.href
 }
 ```
 
-- Что делает: берёт страницу из адреса origin и ставит в неё хост, который `ssh -G` назвал за именем. Если другого хоста нет, а имя не может быть сервером, страницы нет.
+- Что делает: берёт страницу из адреса origin. Имя, которое само может быть сервером, остаётся: `HostName` у него говорит, куда идёт ssh, а не где страницы. Alias получает хост, который назвал `ssh -G`; github.com подставляется за любым именем. Нет страницы только у имени, которого у сервера быть не может и которого ssh не знает.
 - Почему здесь: ticket требует правило ticket-а 490 и оставляет `remote.ts` без import-ов и без запуска команд; поэтому функция стоит рядом с `remoteOnGithub`, а `reader.ts` берёт её отсюда.
 - Без него: ссылки на PR и commit второго аккаунта открывают несуществующий адрес.
 - Требование: [Что происходит и что делаем](../issues/498-github-leftovers-of-batch-49.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: имя без точки, которое ssh не раскрыл (`git@ghe:team/app`), ссылки больше не даёт, даже если это сервер внутренней сети. Настоящий `ssh` в test-ах не запускается.
+- Риски и пробелы test-ов: alias, похожий на домен (`gitlab.work` → gitlab.com), остаётся в ссылке как есть, если за ним не github.com; alias из одного слова, которого ssh не знает, тоже: от сервера внутренней сети его не отличить. Настоящий `ssh` в test-ах не запускается.
 
 ## 3. Один черновик ответов
 
@@ -123,15 +124,15 @@ Code: `src/renderer/pr-inbox/usePrInbox.ts:729-736` · key lines: 732
 
 ## 7. Что сознательно не меняли
 
-Старый хороший ответ `PrTracker`-а может снять более новый отказ общей папки Project-а: `forgetGone` убирает отказ любой папки, которая не репозиторий. Ответ живёт не дольше минуты, потом тот же репозиторий получает отказ сам. Исправление требует времени чтения в `PrRead`, в `answered` и в записи отказа, поэтому по условию ticket-а оно не сделано.
+Старый хороший ответ `PrTracker`-а может снять более новый отказ общей папки Project-а: `forgetGone` убирает отказ любой папки, которая не репозиторий. Обычно это длится не дольше минуты: потом тот же репозиторий читается снова и получает отказ сам. После rate limit дольше: пауза между чтениями удваивается, до 32 минут. Исправление требует времени чтения в `PrRead`, в `answered` и в записи отказа, поэтому по условию ticket-а оно не сделано.
 
 - Требование: [Что происходит и что делаем](../issues/498-github-leftovers-of-batch-49.md#что-происходит-и-что-делаем)
 
 ## Проверить себя
 
-### 1. Почему `git@github.com-work:…` без записи в ssh-конфиге не даёт ссылки, а `git@ghe.example.com:…` даёт?
-Ответ: ssh в обоих случаях возвращает само имя. Последняя часть `com-work` с дефисом не бывает доменом, а `ghe.example.com` похоже на настоящий сервер.
-Строки: `src/main/github/ssh-host.ts:78-90`
+### 1. Ssh-конфиг отправляет `ghe.example.com` на `ssh.ghe.example.com`, а `github.com-work` на github.com. Какие хосты будут в ссылках и почему по-разному?
+Ответ: `ghe.example.com` и github.com. Первое имя само может быть сервером, и `HostName` меняет только адрес для ssh. Последняя часть второго, `com-work`, доменом не бывает: это alias, и страницы лежат на хосте за ним.
+Строки: `src/main/github/ssh-host.ts:80-93`
 
 ### 2. Почему отказ «нет входа gh» не записан за папкой репозитория, как HTTP 403?
 Ответ: он об аккаунте, одном на Project. Удачный ответ любого репозитория доказывает, что вход есть, а об отказе организации другого репозитория он ничего не говорит.

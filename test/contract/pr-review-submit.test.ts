@@ -714,6 +714,16 @@ describe('Submit review', () => {
     expect(reported).toEqual([['signInFailed', s.root, expect.stringContaining('no gh login for dev-nobody')]])
   })
 
+  it.each(['gh not found', 'gh gave no answer in 30 s'])('no token of the account because of "%s": refused, Health check is not told', { timeout: ms(60_000) }, async (why) => {
+    const comments = [on(2, 'One.')]
+    const reported: unknown[][] = []
+    const health = { ...NO_GITHUB_HEALTH, failed: (...args: unknown[]) => void reported.push(['failed', ...args]), signInFailed: (...args: unknown[]) => void reported.push(['signInFailed', ...args]) }
+    const s = await setup(draftOf([{ comment: comments[0]!, by: 'person' }]), {}, { health, run: () => Promise.reject(new Error(why)) })
+    const answer = await s.submitter.submit(s.root, API, PR, shown({ event: 'COMMENT', body: '', comments }))
+    expect(answer).toMatchObject({ outcome: 'refused', reason: expect.stringContaining(why) })
+    expect(reported).toEqual([])
+  })
+
   it('no account named in the Profile: refused before any gh call', { timeout: ms(60_000) }, async () => {
     const comments = [on(2, 'One.')]
     const s = await setup(draftOf([{ comment: comments[0]!, by: 'person' }]), {}, { account: async () => ({ account: null, reason: 'the Profile has no github.account field (profile exit code 4)' }) })

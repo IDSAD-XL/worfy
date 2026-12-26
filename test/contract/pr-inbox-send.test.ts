@@ -936,6 +936,15 @@ describe('Health check (worfy-auth-check ticket 07)', () => {
     expect(calls[0]).toContain('no gh login for dev-nobody')
   })
 
+  // worfy-polish ticket 498: the token could not be read, and GitHub refused nothing.
+  it.each(['gh not found', 'gh gave no answer in 30 s'])('no token of the account because of "%s": the Send fails, the row is not told', async (why) => {
+    const { calls, health } = recorder()
+    const s = await setup([threadItem('ok')], { over: { health, run: () => Promise.reject(new Error(why)) } })
+    const answer = ok(await s.call<SendAnswer>('prInbox.send', { ...pull, items: [{ ...threadRef('ok'), body: 'ok' }] }))
+    expect(answer.results[0]).toMatchObject({ outcome: 'failed', reason: expect.stringContaining(why) })
+    expect(calls).toEqual([])
+  })
+
   it('a Profile without github.account: the refusal goes to Health check too', async () => {
     const { calls, health } = recorder()
     const s = await setup([threadItem('ok')], { over: { health, account: noAccount('the Profile has no github.account field (profile exit code 4)') } })
@@ -1014,5 +1023,17 @@ describe('a draft file kept under the name in another letter case', () => {
     await s.sender.save(s.root, API, PR, { index: 0, kind: 'conversation', threadId: null, base: 'Thanks.' }, 'Thanks, renamed.')
     expect(readdirSync(folder)).toEqual(['Demo-Org-Api-118.json'])
     expect((JSON.parse(readFileSync(kept, 'utf8')) as { items: { body: string }[] }).items[0]!.body).toBe('Thanks, renamed.')
+  })
+
+  // Both names are asked for, so the order the folder lists them in decides nothing. A disk that does not tell letter cases
+  // apart holds one file under both names, and each read then is of that one.
+  it('two files on a disk that tells the letter cases apart: each name is its own', async () => {
+    const s = await setup([])
+    const names = [API, 'Demo-Org/Api']
+    for (const repo of names) writeFileSync(draftFilePath(s.profileDir, repo, PR), JSON.stringify({ schema: 1, repo, pr: PR, headOid: HEAD, items: [conversationItem(`For ${repo}.`)] }))
+    for (const repo of names) {
+      const { items } = JSON.parse(readFileSync(draftFilePath(s.profileDir, repo, PR), 'utf8')) as { items: { body: string }[] }
+      expect((await s.sender.drafts(s.root, repo, PR)).items.map((item) => item.body)).toEqual(items.map((item) => item.body))
+    }
   })
 })

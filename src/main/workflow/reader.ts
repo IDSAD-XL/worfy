@@ -676,7 +676,7 @@ const repoUrls = new Map<string, { at: number; url: Promise<string | null> }>()
 /**
  * The page of the repository of a Project root: `git remote get-url origin` there through `remotePageUrl`, as the
  * Run history reads it (src/main/flight-recorder/service.ts); null without git, outside a repository, without
- * `origin`, or for an `origin` that is no repository page (a folder, an ssh alias of no known host). One run of git per root and REPO_URL_TTL_MS:
+ * `origin`, or for an `origin` that is no repository page (a folder, an ssh alias ssh does not know). One run of git per root and REPO_URL_TTL_MS:
  * a save of a Ticket file costs no more processes than before, and the first read after that time asks again.
  */
 export function repoUrlOf(root: string, now: number = Date.now(), sshHost?: SshHost): Promise<string | null> {

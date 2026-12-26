@@ -15,6 +15,15 @@ const CONFIG: Record<string, string> = {
   'Work-443': 'user git\r\nhostname SSH.github.com\r\nport 443\r\n',
   'gitlab-work': 'user git\nhostname gitlab.com\nport 22\n',
   'ghe-work': 'user git\nhostname ghe.example.com\nport 22\n',
+  'ghe': 'user git\nhostname ghe.example.com\nport 22\n',
+  // A real server whose ssh goes elsewhere: a separate endpoint, port 443, a tunnel. Its pages stay under its own name.
+  'ghe.example.com': 'user git\nhostname ssh.ghe.example.com\nport 22\n',
+  'gitlab.com': 'user git\nhostname altssh.gitlab.com\nport 443\n',
+  'git.example.com': 'user git\nhostname 127.0.0.1\nport 2222\n',
+  '[fd00::7]': 'user git\nhostname 127.0.0.1\nport 2222\n',
+  // Aliases that look like a server's name.
+  'work.github': 'user git\nhostname github.com\nport 22\n',
+  'home.github': 'user git\nhostname ssh.github.com\nport 443\n',
   // No such name in the config: ssh prints the name itself, in small letters.
   'GitHub.com-Old': 'user git\nhostname github.com-old\nport 22\n',
 }
@@ -98,6 +107,10 @@ describe('remotePageUrl', () => {
     ['an alias in an ssh address', 'ssh://git@github.com-work/demo-org/api.git', 'https://github.com/demo-org/api'],
     ['an alias that goes over port 443', 'git@Work-443:demo-org/api.git', 'https://github.com/demo-org/api'],
     ['an alias of a GitHub Enterprise server', 'git@ghe-work:team/app.git', 'https://ghe.example.com/team/app'],
+    ['an alias of one word', 'git@ghe:team/app.git', 'https://ghe.example.com/team/app'],
+    // The host apart: check-personal takes a user at it for an email.
+    ['an alias that looks like a server', `git@${'work.github'}:demo-org/api.git`, 'https://github.com/demo-org/api'],
+    ['the same over port 443', `git@${'home.github'}:demo-org/api.git`, 'https://github.com/demo-org/api'],
   ])('is the page on the real host for %s', async (_name, url, page) => {
     expect(await pageOf(url)).toBe(page)
     expect(asked()).toHaveLength(1)
@@ -105,18 +118,32 @@ describe('remotePageUrl', () => {
 
   it.each([
     ['ssh does not answer', 'git@github.com-home:demo-org/api.git'],
-    ['the name has no dot either', 'git@work:demo-org/api.git'],
     ['ssh knows no other host for it', 'git@GitHub.com-Old:demo-org/api.git'],
-  ])('is null for a name that is no server when %s', async (_name, url) => {
+    ['a credential is left in the host', `a@${'tok'}@github.com-home:demo-org/api.git`],
+  ])('is null for a name no server can have when %s', async (_name, url) => {
     expect(await pageOf(url)).toBeNull()
     expect(asked()).toHaveLength(1)
   })
 
-  it('keeps the host of a GitHub Enterprise server, also when ssh does not answer', async () => {
-    expect(await pageOf('git@ghe.example.com:team/app.git')).toBe('https://ghe.example.com/team/app')
-    expect(await pageOf('git@10.0.0.5:team/app.git')).toBe('https://10.0.0.5/team/app')
+  it.each([
+    ['a GitHub Enterprise server with a separate ssh endpoint', 'git@ghe.example.com:team/app.git', 'https://ghe.example.com/team/app'],
+    ['gitlab.com over port 443', `git@${'gitlab.com'}:demo-org/api.git`, 'https://gitlab.com/demo-org/api'],
+    ['a server behind a tunnel on this machine', 'ssh://git@git.example.com/team/app.git', 'https://git.example.com/team/app'],
+    ['the same by its IPv6 address', 'ssh://git@[fd00::7]/team/app.git', 'https://[fd00::7]/team/app'],
+  ])('keeps the name of a server whose ssh goes to another host: %s', async (_name, url, page) => {
+    expect(await pageOf(url)).toBe(page)
+  })
+
+  it.each([
+    ['a domain', 'git@ghe.example.org:team/app.git', 'https://ghe.example.org/team/app'],
+    ['an IP address', 'git@10.0.0.5:team/app.git', 'https://10.0.0.5/team/app'],
+    ['an IPv6 address', 'ssh://git@[fd00::5]:2222/team/app.git', 'https://[fd00::5]/team/app'],
+    ['one word, of an inner network', 'git@intranet:team/app.git', 'https://intranet/team/app'],
+    ['one word with a dash', 'git@git-server:team/app.git', 'https://git-server/team/app'],
     // A credential left in the host reaches no page.
-    expect(await pageOf(`a@${'tok'}@ghe.example.com:team/app.git`)).toBe('https://ghe.example.com/team/app')
+    ['a credential left in the host', `a@${'tok'}@ghe.example.org:team/app.git`, 'https://ghe.example.org/team/app'],
+  ])('keeps a name ssh gives no other host for: %s', async (_name, url, page) => {
+    expect(await pageOf(url)).toBe(page)
   })
 
   it('starts no ssh for github.com, its server on port 443, an https address and a folder', async () => {
