@@ -1,7 +1,8 @@
 # 486 — Harness и Link: кусок файла в ошибке, ссылка в никуда после Move, строка Offline после Remove
 
 Type: task
-Status: claimed 2026-12-26T10:26Z
+Status: done 2026-12-26T12:12Z
+PR: #3504
 Branch: worfy-polish/486
 Blocked by: None — can start immediately
 Source: остатки прежних review и scan-ов, перечитаны в коде 2026-12-26 на `d6e58642a`
@@ -26,6 +27,7 @@ Source: остатки прежних review и scan-ов, перечитаны 
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` on the 94 test files of the touched modules and their callers, 2948 tests, exit 0 · mac - · aa893c9e1b7417aabe0e0a7a36d2949462c4e785
   - evidence: test-run pass · `bash harness/bin/tests/profile-set-move.test.sh`, `profile-set.test.sh`, `plugin-neutral.test.sh` exit 0; `node scripts/check-feature-docs.mjs` exit 0 · mac - · aa893c9e1b7417aabe0e0a7a36d2949462c4e785
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3501 · - - · 622d2894440e9881b1b9c5271d62df4e7cb3e782
 
 ## Где в коде
 

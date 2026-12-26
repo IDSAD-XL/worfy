@@ -1,7 +1,8 @@
 # 487 — Masking: три мелких остатка ticket-а 482
 
 Type: task
-Status: claimed 2026-12-26T10:24Z
+Status: done 2026-12-26T12:12Z
+PR: #3504
 Branch: worfy-polish/487
 Blocked by: None — can start immediately
 Source: low-находки review ticket-а 482, 2026-12-26 на `d6e58642a`
@@ -24,6 +25,7 @@ Source: low-находки review ticket-а 482, 2026-12-26 на `d6e58642a`
 - [x] Прежние test-ы Masking зелёные; `docs/features/masking.md` говорит то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking- test/contract/masking- test/unit/notify test/contract/linked- test/contract/layout-linked-names.test.ts` 30 files, exit 0; `node scripts/check-feature-docs.mjs` exit 0 · mac - · b1bbdf07b31e096a61d3c12a122b83cd066aca6a
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3500 · - - · 622d2894440e9881b1b9c5271d62df4e7cb3e782
 
 ## Где в коде
 

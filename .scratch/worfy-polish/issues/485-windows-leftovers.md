@@ -1,7 +1,8 @@
 # 485 — Окна: клик по уведомлению удалённой Session, «File not found», комментарий, удалённый в другом окне
 
 Type: task
-Status: claimed 2026-12-26T10:26Z
+Status: done 2026-12-26T12:12Z
+PR: #3504
 Branch: worfy-polish/485
 Blocked by: None — can start immediately
 Source: остатки прежних review и scan-ов, перечитаны в коде 2026-12-26 на `d6e58642a`
@@ -28,6 +29,7 @@ Source: остатки прежних review и scan-ов, перечитаны 
 - [x] Прежние test-ы этих окон зелёные; страницы `docs/features/` говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <16 test files of the touched modules and their callers>` exit 0; `node scripts/check-feature-docs.mjs` exit 0 · mac - · b80b28e9f67eb4283791077c9c5837de26334652
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3502 · - - · 622d2894440e9881b1b9c5271d62df4e7cb3e782
 
 ## Где в коде
 

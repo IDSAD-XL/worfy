@@ -1,8 +1,8 @@
 # 484 — Autopilot и Session-ы: шесть мелких неправд после сна, main-red, Update и передачи Session
 
 Type: task
-Status: claimed 2026-12-26T10:24Z
-PR: #3503
+Status: done 2026-12-26T12:12Z
+PR: #3504
 Branch: worfy-polish/484
 Blocked by: None — can start immediately
 Source: остатки прежних review и scan-ов, перечитаны в коде 2026-12-26 на `d6e58642a`
@@ -26,10 +26,13 @@ Source: остатки прежних review и scan-ов, перечитаны 
 - [ ] Test на каждый подтверждённый пункт, красный без исправления; пункты 5 и 6 на обоих Vendor-ах, где это возможно.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9` on the 9 changed test files exit 0; 25 of the tests were red before the change · mac - · 3ff69431cec290bbb0d69f0ab7e3ec201928ebd3
   - evidence: test-run pass · after the review: `node scripts/vitest-electron.mjs --repeats 9` on the 9 changed test files exit 0; 7 new tests were red first · mac - · f442555b6a404348585046cfbb8e3b193fac7035
+  - evidence: review pass · PR #3503 · - - · 622d2894440e9881b1b9c5271d62df4e7cb3e782
 - [ ] Прежние test-ы Autopilot, Schedules, Session, очередей и Update зелёные; страницы `docs/features/` говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` on 185 test files of the touched modules and their callers exit 0, `node scripts/check-feature-docs.mjs` exit 0 · mac - · 3ff69431cec290bbb0d69f0ab7e3ec201928ebd3
   - evidence: test-run pass · after the review: `node scripts/vitest-electron.mjs` on 190 test files exit 0, `node scripts/check-feature-docs.mjs` exit 0 · mac - · f442555b6a404348585046cfbb8e3b193fac7035
+  - evidence: review pass · PR #3503 · - - · 622d2894440e9881b1b9c5271d62df4e7cb3e782
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3503 · - - · 622d2894440e9881b1b9c5271d62df4e7cb3e782
 
 ## Где в коде
 
