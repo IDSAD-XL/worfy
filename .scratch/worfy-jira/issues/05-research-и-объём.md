@@ -117,7 +117,7 @@ Source: [spec.md](../spec.md), «Основной путь», 4; «Scoping из�
       уходит в другую фазу; новая зависимость для трассировки; код на Rust без своей story. У каждого вопроса есть `proposed`. Script и числа —
       в `evals-history/jira-scoping/`.
   - evidence: test-run pass · `node evals-history/jira-scoping/run.mjs join 1.json 2.json 3.json 4.json` exit 0, evals-history/jira-scoping/research.json · mac - · bbd009aaf06eb050992312a0f49c05b0ba9edffe
-- [ ] Действия вариантов сверил человек на двух epic-ах того же замера; вывод записан рядом с числами. Кто этот человек, называет бриф.
+- [ ] (вручную) Действия вариантов сверяет владелец на своём epic-е вместе с Ticket-ом 16, последний пункт его «Готово, когда».
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
