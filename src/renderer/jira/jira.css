@@ -158,6 +158,7 @@
 /* ── the epic ── */
 .w-jira__epic {
   padding-top: 0;
+  container: w-jira-epic / inline-size;
 }
 .w-jira__epic > :first-child {
   margin-top: 14px;
@@ -214,8 +215,36 @@
   color: var(--blocked-text);
   overflow-wrap: anywhere;
 }
-.w-jira-state > .w-button {
+.w-jira-state > .w-button,
+.w-jira-state__buttons {
   flex: none;
+}
+.w-jira-state__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+.w-jira-state__buttons:empty {
+  display: none;
+}
+/* What the agents may do in Jira: quiet while they can only read it. */
+.w-jira-state--quiet {
+  padding-block: 4px;
+  background: var(--surface-raised);
+}
+.w-jira-state--quiet .w-jira-state__text {
+  color: var(--text-muted);
+}
+/* A narrow view: the buttons go under the words. */
+@container w-jira-epic (max-width: 460px) {
+  .w-jira-state {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .w-jira-state--quiet {
+    padding-block: 10px;
+  }
 }
 
 /* ── the question before Unlink ── */

@@ -35,8 +35,8 @@ const settingsSchema = z.looseObject({
   version: z.literal(VERSION),
   integrationId: z.string().min(1),
   site: z.object({ id: z.string().min(1), url: z.string().min(1) }),
-  /** The Integration was turned to «Read only» once: ticket 04 sets it. */
-  readOnlySet: z.boolean().optional(),
+  /** The ids of the Integrations that were turned to «Read only» once (ticket 04). */
+  readOnlyFor: z.array(z.string()).optional(),
 })
 export type JiraSettings = z.output<typeof settingsSchema>
 

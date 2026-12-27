@@ -1,0 +1,10 @@
+{
+  "note": "Not taken on a site: nobody has seen it there. Written after RFC 9110 and RFC 6585.",
+  "status": 429,
+  "headers": {
+    "retry-after": "1920"
+  },
+  "body": {
+    "error": "rate_limited"
+  }
+}

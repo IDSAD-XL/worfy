@@ -124,6 +124,7 @@ export default jiraHandlers(
     integrations: () => integrationStore().list(),
     entries: (dataDir) => readProjectIntegrations(dataDir),
     request: (...call) => integrationProxy().request(...call),
+    tools: (id) => integrationProxy().serviceToolsOf(id),
     changed: (projectId) => toEveryWindow((client) => emit(client, jiraChanged, { projectId })),
     now: () => new Date(),
   }),

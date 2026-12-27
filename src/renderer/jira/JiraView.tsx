@@ -60,6 +60,9 @@ function failureOf(what: Doing, answer: IpcResult<JiraScreen>): string | null {
   return state.kind === 'no-integration' && (what === 'open' || what === 'start') ? 'the Integration Jira and Confluence is off in this Project.' : null
 }
 
+/** Failures that hold until Jira answers or the person signs in again; the others have a time of their own, or no pause. */
+const UNTIL_ANSWERED: ReadonlySet<string | undefined> = new Set(['sign-in', 'closed', 'unknown-form'])
+
 function ProjectJira({ project, shown }: { project: ProjectView; shown: boolean }) {
   const projectId = project.id
   const [screen, setScreen] = useState<Shown>()
@@ -119,7 +122,10 @@ function ProjectJira({ project, shown }: { project: ProjectView; shown: boolean 
     ;(heading.current ?? field.current)?.focus()
   }, [screen])
 
-  /** The list from the disk: what the person opened stays, and so does the line of a failed call unless `anew`. */
+  /**
+   * The list from the disk: what the person opened stays, and so does the line of a failed call, unless `anew`, or main
+   * holds that failure no more: another window read Jira, or the person signed in. What the agents may do is always new.
+   */
   const refresh = async (anew = false): Promise<void> => {
     const number = last.current
     const answer = await invoke('jira.list', { projectId })
@@ -127,9 +133,10 @@ function ProjectJira({ project, shown }: { project: ProjectView; shown: boolean 
     hadFocus.current = root.current?.contains(document.activeElement) === true
     setScreen((before = EMPTY) => {
       const { state, epic, again, missed } = before
-      const stays = state.kind === 'failed' && again !== undefined && !anew
+      const over = state.kind === 'failed' && UNTIL_ANSWERED.has(state.cause) && answer.ok && answer.value.state.kind === 'ready'
+      const stays = state.kind === 'failed' && again !== undefined && !anew && !over
       if (!answer.ok) return stays ? before : { ...before, state: { kind: 'failed', message: readableReason(answer.error) }, again: undefined, missed: undefined }
-      return stays ? { ...answer.value, epic, state, again, missed } : { ...answer.value, epic }
+      return stays ? { ...answer.value, epic, state: { ...state, access: answer.value.state.access }, again, missed } : { ...answer.value, epic }
     })
   }
   const refreshNow = useEffectEvent(() => void refresh())
