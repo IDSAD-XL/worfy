@@ -4,7 +4,7 @@ Type: task
 Status: open
 Blocked by: 10
 Source: [spec.md](../spec.md), «Вид Jira на Linked machine»; «Данные» («С Machine не уходят»); «Решено владельцем», 14; «Как проверяем»;
-«Wave-ы», Wave 8 и «До Ticket-а 14»
+«Решения Orchestrator-а»; «Wave-ы», Wave 9 и «До Ticket-а 14»
 
 Кто: агент. Глубина review — `high` (граница между Machine, настоящие значения). Номера строк — по main `225fe6286`.
 
@@ -28,7 +28,7 @@ Source: [spec.md](../spec.md), «Вид Jira на Linked machine»; «Данны
 
 | `read` | `write` |
 |---|---|
-| список, экран, изменения, события | Start work, Triage, Research, Stop, ответ, выбор story, Plan it, Accept, New Ticket, Ignore, Unlink, «Answer 2 again», «Research again», список того, что получат агенты |
+| список, экран, изменения, события | Start work, Triage, Research, Stop, ответ, выбор story, Plan it, Make Tickets, Accept, New Ticket, Ignore, Unlink, «Answer 2 again», «Research again», список того, что получат агенты |
 
 При Read only кнопки неактивны и говорят почему. Отказ стоит и в main, а не только на экране. Открытие экрана на Linked machine с Read only не
 вызывает внеочередного чтения Jira: `read` не меняет состояния. Заглушка Ticket-а 01 «Jira пока открывается только на Machine Project-а» уходит.
@@ -40,9 +40,8 @@ Source: [spec.md](../spec.md), «Вид Jira на Linked machine»; «Данны
 - **Один выход**, `src/main/jira/linked.ts`: через него идут все ответы, события и тексты ошибок вида. Канал, который шлёт текст мимо него, test
   находит сам.
 - На «Detect only» Linked machine всё равно получает текст с placeholder-ами: так уже устроена история Session-ов.
-- Свой ответ человека с placeholder-ом возвращается в значение на Machine Project-а. Возвращается только то, что этот экран показывал. Кнопки
-  «показать значение» на Linked machine нет.
-- Текст для команды на Linked machine копируется с placeholder-ами; окно говорит об этом.
+- Свой ответ человека с placeholder-ом возвращается в значение на Machine Project-а. Возвращается только то, что этот экран показывал.
+- Текст для команды копируется с placeholder-ами, как и на Machine Project-а (Ticket 09).
 
 ### 4. Два экрана сразу
 

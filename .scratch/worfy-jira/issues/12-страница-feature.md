@@ -3,7 +3,7 @@
 Type: task
 Status: open
 Blocked by: 11, 14
-Source: [spec.md](../spec.md), «Основной путь»; «Первая версия»; «Данные»; «Чужой текст и Masking»; «Wave-ы», Wave 9
+Source: [spec.md](../spec.md), «Основной путь»; «Первая версия»; «Данные»; «Чужой текст и Masking»; «Wave-ы», Wave 10
 
 Кто: агент. Глубина review — `medium`. Только документы.
 
@@ -19,12 +19,12 @@ Source: [spec.md](../spec.md), «Основной путь»; «Первая в�
      team», «Plan it», изменения, задетые Ticket-ы, Needs you, строка в окне Autopilot-а, «Unlink»;
    - прямо: **worfy ничего не пишет в Jira и Confluence**; просмотр страниц Confluence может быть виден команде;
    - откуда числа: «in our trial», сколько epic-ов, что шкала — диапазон, а сдвиг от ответа — `rough`;
-   - что лежит в `<Project data folder>/jira/`, что из этого содержит текст команды и настоящие значения, что удаляет «Unlink»;
-   - что уходит Vendor-у модели; чего Masking не закрывает: имя внутри текста, если его нет в Own words;
+   - что лежит в `<Project data folder>/jira/`, что из этого содержит текст команды и настоящие значения, что удаляют «Unlink» и удаление Project-а;
+   - что уходит Vendor-у модели, и что при выключенном Masking и «Detect only» текст уходит без замены; чего Masking не закрывает: имя внутри текста, если его нет в Own words;
    - защита от чужих инструкций и что она не ловит: ложное утверждение доходит до экрана;
    - «Read only» для Session-ов и что он не закрывает: connector claude.ai и свои серверы человека;
    - сбои: таблица состояний; Linked machine: что видно, что можно нажать, где входят в Jira;
-   - чего нет: Data Center, картинки и вложения, запись в Jira.
+   - чего нет: кнопки, которая показывает значение placeholder-а, Data Center, картинки и вложения, запись в Jira.
 2. Строка в оглавлении `docs/features/README.md`.
 3. Ссылки и поправки на страницах, которые этот Epic сделал неточными: `integrations.md` (второй потребитель и «Read only»), `masking.md` (вид Jira
    вызывает Masking сам), `storage-and-diagnostics.md` (папка `jira/`), `project-panel.md` (новые Ask-и), `autopilot.md` (строка в окне старта),

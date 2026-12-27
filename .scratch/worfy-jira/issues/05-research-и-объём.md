@@ -3,7 +3,7 @@
 Type: task
 Status: open
 Blocked by: 03
-Source: [spec.md](../spec.md), «Основной путь», 4; «Scoping изнутри»; «Данные»; «Как проверяем» («Research, Ticket 05»); «Wave-ы», Wave 3
+Source: [spec.md](../spec.md), «Основной путь», 4; «Scoping изнутри»; «Данные»; «Как проверяем» («Research, Ticket 05»); «Wave-ы», Wave 4
 
 Кто: агент. Глубина review — `high` (платный запрос, чужой текст). Номера строк — по main `225fe6286`.
 

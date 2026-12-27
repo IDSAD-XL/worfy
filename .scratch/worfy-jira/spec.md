@@ -3,7 +3,7 @@
 Status: принят владельцем 2026-12-27 — draft 3: экран вместо документа (прототип принят тем же днём) и Linked machine в первой версии;
 второй критик применён
 Critic: [docs/product/critic/worfy-jira-2026-12-25.md](../../docs/product/critic/worfy-jira-2026-12-25.md) — draft 1, Defer, applied: польза проверена
-до кода (документ не нужен, экран принят) и проверяется ещё раз после Wave 4, основа для «было / стало» — snapshot самого Scoping, числа взяты из trial 3.
+до кода (документ не нужен, экран принят) и проверяется ещё раз после Wave 5, основа для «было / стало» — snapshot самого Scoping, числа взяты из trial 3.
 Второй: [docs/product/critic/worfy-jira-2026-12-27.md](../../docs/product/critic/worfy-jira-2026-12-27.md) — draft 3, Reorder, applied: своя основа
 у каждого принятого плана, шкала показывает измеренный диапазон epic-а, у Jira link есть таблица placeholder-ов.
 Source: [исследование 2026-12-23](../../docs/research/2026-12-23-jira-sync/README.md), его разделы 12 (что показал тестовый сайт) и 14 (решения
@@ -11,7 +11,7 @@ Source: [исследование 2026-12-23](../../docs/research/2026-12-23-jir
 ([часть 07](../../docs/research/2026-12-23-jira-sync/07-проверка-разбора-на-законченных-epic-ах.md)); trial 2 и trial 3, 2026-12-25, — одни и те же
 восемь законченных публичных epic-ов: сначала один агент, потом Reader отдельно от исследователя кода (отчёты переносит Ticket 02).
 Номера строк сверены с main `225fe6286` 2026-12-27.
-Ticket-ы: Epic `worfy-jira`, `issues/01`–`issues/14`. Шапка — `Type:` / `Status:` / `Blocked by:` / `Source:`. Порядок — раздел «Wave-ы»; короткую
+Ticket-ы: Epic `worfy-jira`, `issues/01`–`issues/16`. Шапка — `Type:` / `Status:` / `Blocked by:` / `Source:`. Порядок — раздел «Wave-ы»; короткую
 таблицу «Waves» под ним читает команда `wave N of epic worfy-jira`.
 
 ## Зачем и для кого
@@ -26,7 +26,7 @@ Ticket-ы: Epic `worfy-jira`, `issues/01`–`issues/14`. Шапка — `Type:` 
 
 **Чего мы не знаем.** Сколько пользователей worfy работают с Jira. И меняет ли разбор решение человека: все три trial-а измеряли точность. Готовый
 документ на два экрана владельцу не нужен, экран с ответами и story — нужен («прототип норм, принимаю»). Помогает ли он на настоящем epic-е, покажет
-остановка после Wave 4.
+остановка после Wave 5 (Ticket 16).
 
 ## Решено владельцем, здесь не обсуждается
 
@@ -50,6 +50,29 @@ Ticket-ы: Epic `worfy-jira`, `issues/01`–`issues/14`. Шапка — `Type:` 
 12. В Sync без человека разрешена одна запись: обновить собственный комментарий worfy. Ссылка на PR — только внутри него.
 13. Ключ Jira в ветке, commit и PR — отдельный Epic после Async.
 14. **Linked machine входит в первую версию.**
+
+## Решения Orchestrator-а 2026-12-27, после нарезки на Ticket-ы
+
+Они закрывают места, о которых spec молчал или противоречил себе. Решений владельца не меняют.
+
+1. Ticket 01 разделён: 01 — вид, ключ, чтение, Start work и Unlink без единого запроса к модели; 15 — Masking, Reader, Triage и оба замера. Группа In work
+   остаётся в 01, Open epics переходит в 03.
+2. Masking вида следует настройке Project-а. Он выключен или только находит («Detect only») — строка у «Start work» говорит, что текст уйдёт без замены.
+3. View button «Jira» стоит в зоне `rail`, после Pull requests.
+4. Кнопка появляется с тем Ticket-ом, который заставляет её работать.
+5. Остановка после экрана разбора — Ticket 16: владелец отвечает, продолжать ли Epic. 07 и 08 ждут его.
+6. До Ticket-а 14 вид в окне Linked machine закрыт с объяснением, а Ask-и вида Jira туда не идут: старый worfy потерял бы весь список. Глагол Ask-а о
+   входе — `Resume`, об изменениях — `Review`.
+7. Placeholder, который агент перенёс в `spec.md`, там и остаётся: файлы агента worfy обратно не раскрывает. Кнопки «показать значение» в первой версии
+   нет ни на одной Machine.
+8. Сдвиг шкалы для класса XL — 1000–2000 строк, `rough`.
+9. Accept и Ignore: у story в плане — в файле плана, у story без плана — отметка в `answers.json`; `base.json` они не меняют.
+10. После «Research again» ответ остаётся, если у вопроса совпали id, story и варианты.
+11. Принят ли spec, worfy читает из `acceptedAt`; имя Epic-а задаёт сообщение Session-у, и worfy его проверяет.
+12. В snapshot-е все комментарии, Reader получает последние 20 на story, экран говорит, сколько он не получил.
+13. `/worfy:to-tickets` отправляет кнопка «Make Tickets» после принятия spec-а; не выходит — команду вводит человек.
+14. Свой список tools человека «Read only» не меняет. Jira link-и, созданные до Ticket-а 04, получают «Read only» один раз.
+15. Удаление Project-а из worfy удаляет папку `jira/`.
 
 ## Слова
 
@@ -88,7 +111,7 @@ Questions so far: 3   · Already in the code: PROJ-212, partly
 ```
 
 Советов четыре: `Research`, `Plan it now`, `Ask the team`, `Not now`. Это совет: доступны все кнопки. «Plan it now» без Research опирается только на
-грубый класс, диапазона нет, и экран так и говорит. Triage за 5 минут ни один trial не измерил; его измерит Ticket 01.
+грубый класс, диапазона нет, и экран так и говорит. Triage за 5 минут ни один trial не измерил; его измерит Ticket 15.
 
 **4. Research.** Итог — один экран, части которого связаны. Он отвечает на вопрос «чего не хватает, чтобы начать», а не пересказывает epic:
 
@@ -105,7 +128,7 @@ Questions so far: 3   · Already in the code: PROJ-212, partly
 
 **Как части связаны.** Ответ сразу переставляет story и меняет диапазон, без запроса к модели: Research заранее даёт каждому варианту его действие.
 Действий четыре: сменить класс story, добавить story, вывести story из epic-а, поставить story ждать внешнего события. Числа в строках модель не
-называет: диапазон двигает код, на разницу классов (S до 100, M 100–300, L 300–1000). Пробный шаг 2026-12-27 на двух epic-ах показал, почему: из 31 варианта
+называет: диапазон двигает код, на разницу классов (S до 100, M 100–300, L 300–1000, XL 1000–2000). Пробный шаг 2026-12-27 на двух epic-ах показал, почему: из 31 варианта
 у 12 было действие; смена класса, новая story и ожидание опирались на место в коде или на историю, а из трёх сдвигов в строках два были оценкой на глаз и
 значили «эту story не делаем», для чего действия не было, третий опирался на одно чужое изменение. Действия написаны против состояния, где везде взят
 `proposed`: действие самого `proposed` (новая story) диапазон не двигает, он в нём уже учтён. Вопрос, который не держит ни одной story, показан, но в «N answers away» не
@@ -125,16 +148,16 @@ story. «Copy» кладёт его в буфер обмена, рядом «Ope
 учитывает все ответы и перечитывает Jira; ответы на вопросы, которые не изменились, остаются.
 
 **6. Plan it.** «Plan N stories» берёт колонку `Can start` и показывает её списком вместе с предложенным именем Epic-а. Открывается обычная Session: она пишет `spec.md` через
-`/worfy:to-spec`, человек её читает и принимает, потом `/worfy:to-tickets` нарезает Ticket-ы. В каждом Ticket-е строка `Jira: PROJ-211`. Остальные
+`/worfy:to-spec`, человек её читает и принимает, потом нажимает «Make Tickets», и `/worfy:to-tickets` нарезает Ticket-ы. В каждом Ticket-е строка `Jira: PROJ-211`. Остальные
 story можно взять позже: «Plan it» ещё раз даст второй Epic. Отдельных кнопок «Split» и «Cut scope» нет.
 
 **7. Работа и изменения.** Ship ticket, Wave-ы и Autopilot идут как всегда и от Jira не зависят. worfy перечитывает взятые в работу Jira epic-и. На
 экране над вопросами: «3 changes since this Scoping», у каждого — «было / стало», задетые Ticket-ы и задетый ответ. «Answer 2 again» снимает этот ответ
 и открывает вопрос. Правка между Scoping и принятием плана видна так же, и «Plan
-it» напоминает о ней до старта. Решение на каждую: **Accept** (принята к сведению и вошла в основу), **New Ticket** (готовый текст для
+it» напоминает о ней до старта. Решение на каждую: **Accept** (принята к сведению; у story в плане вошла в его основу), **New Ticket** (готовый текст для
 Orchestrator-а), **Ignore**. В Needs you — один Ask на Jira epic, не на каждое изменение. Идущую Wave worfy не останавливает.
 
-**8. Конец.** «Unlink» удаляет snapshot, Scoping, ответы, основы планов и таблицу placeholder-ов. Epic и Ticket-ы остаются. Перед удалением worfy говорит, что исчезнет.
+**8. Конец.** «Unlink» удаляет snapshot, Scoping, ответы, основы планов и таблицу placeholder-ов. То же делает удаление Project-а из worfy. Epic и Ticket-ы остаются. Перед удалением worfy говорит, что исчезнет.
 
 ## Первая версия
 
@@ -146,6 +169,7 @@ Orchestrator-а), **Ignore**. В Needs you — один Ask на Jira epic, не
 - прототип по спорному вопросу (Deep), ночной Triage по Schedule, сортировка backlog-а, проверка чужого epic-а без плана, ответ менеджеру, сравнение
   прогноза с фактом;
 - картинки, вложения и макеты: worfy называет их, но не читает; история полей; отдельный Critic для Scoping; доля Limits до Ticket-ов;
+- кнопка, которая показывает настоящее значение вместо placeholder-а;
 - профиль организации с соответствием статусов: в Async он почти не нужен (ниже).
 
 **Как worfy подстраивается без профиля.** Epic узнаём по уровню типа, а не по имени. Нет такого уровня — подойдёт любая задача с детьми. Статус
@@ -159,9 +183,9 @@ Orchestrator-а), **Ignore**. В Needs you — один Ask на Jira epic, не
 - **Jira читает только Machine Project-а**, своим входом. Вход истёк — на Linked machine стоит «Sign in to Jira on <Machine>»: войти оттуда нельзя, как и
   в Integrations. Запросы к модели, опрос и файлы — тоже там. Snapshot, token и `scoping.md` по связи не идут, идёт только то, что на экране.
 - **Права.** Каналы вида имеют пометку `project`. `read` — список, экран, изменения. `write` — Start work, Triage, Research, Stop, ответ, выбор story, Plan
-  it, Accept, New Ticket, Ignore, Unlink, список того, что получат агенты. При Read only кнопки неактивны и говорят почему.
+  it, Make Tickets, Accept, New Ticket, Ignore, Unlink, список того, что получат агенты. При Read only кнопки неактивны и говорят почему.
 - **Masking.** Каждый текст Jira и модели идёт на Linked machine с placeholder-ами, по тем же правилам, что история Session-а: настройки не читаются —
-  «Not shown here». Свой ответ человека с placeholder-ом возвращается в значение на Machine Project-а. Кнопки «показать значение» там нет.
+  «Not shown here». Свой ответ человека с placeholder-ом возвращается в значение на Machine Project-а.
 - **Два экрана сразу.** У ответов и выбора story есть номер версии. Запись со старым номером не проходит: экран показывает, что изменилось, и человек
   решает снова. Чужой ответ молча не затирается.
 - **Что делает сам экран:** «Copy» и «Open in Jira» работают на той Machine, где нажали. Ask в Needs you приходит на обе, как остальные.
@@ -212,20 +236,20 @@ Orchestrator-а), **Ignore**. В Needs you — один Ask на Jira epic, не
 
 | Файл | Что в нём | Текст команды |
 |---|---|---|
-| `settings.json` | id Integration, id и адрес сайта, выключенные поля по проектам Jira | нет |
-| `epics/<id>/link.json` | ключ, имена Epic-ов, когда принят план, решение «Not now» и причина | нет |
+| `settings.json` | id Integration, id и адрес сайта, выключенные поля по проектам Jira, отметка «Read only уже поставлен» | нет |
+| `epics/<id>/link.json` | ключ, название, имена Epic-ов, время «Plan it», решение «Not now» и причина | нет |
 | `epics/<id>/snapshot.json` | последнее прочитанное | да |
 | `epics/<id>/base.json` | snapshot, по которому сделан Scoping: основа для story, которые ещё никто не взял | да |
-| `epics/<id>/plans/<Epic>.json` | принятый план: его story и их основа на момент «Plan it» | да |
+| `epics/<id>/plans/<Epic>.json` | план: его story, их основа на момент «Plan it», его Session, отметки «Ignore» | да |
 | `epics/<id>/placeholders.json` | таблица placeholder-ов этого Jira link: номер и значение | да, настоящие значения |
-| `epics/<id>/scoping.json`, `scoping.md`, `answers.json` | поля Scoping; тот же разбор текстом, для Session из «Plan it»; ответы и выбор story с номером версии | да, цитаты |
+| `epics/<id>/scoping.json`, `scoping.md`, `answers.json` | поля Scoping; тот же разбор текстом, для Session из «Plan it»; ответы, выбор story и решения по правкам story без плана, с номером версии | да, цитаты |
 | `watch.json` | до какого времени прочитано, пауза и её причина | нет |
 
 - `base.json` пишется в конце Triage из того snapshot-а, который читал Reader, а не из последнего. Research заменяет его своим.
   «Plan it» копирует основу взятых story в файл своего плана, и дальше её меняет только «Accept», по одной правке. Поэтому «Research again» не прячет
   изменение в story, по которой уже идёт работа. Один Jira epic может дать несколько планов, у каждого своя основа.
 - **Таблица placeholder-ов** одна на Jira link: номер, выданный однажды, всегда значит то же самое. Права файла и запись — как у таблиц Session-ов,
-  «Unlink» её удаляет. Session из «Plan it» получает нужные строки таблицы в свою, иначе placeholder попал бы в `spec.md`.
+  «Unlink» её удаляет. Session из «Plan it» получает нужные строки таблицы в свою: чат показывает значения, а новый секрет не получает занятый номер.
 - **В репозиторий** попадают `spec.md` и Ticket-ы, написанные своими словами, и ключ Jira. `scoping.md` и цитаты туда не копируются. Здесь мы отходим
   от исследования: оно клало `scoping.md` в папку Epic-а, но в Full mode эта папка лежит в репозитории, а решение 6 это запрещает.
 - **С Machine не уходят**, и на Linked machine тоже, token Integration-а, данные входа и файлы snapshot-а как есть. Адрес сайта и имена авторов из полей Jira модель не получает:
@@ -244,7 +268,7 @@ Orchestrator-а), **Ignore**. В Needs you — один Ask на Jira epic, не
    ответы. К snapshot-у её не направляют.
 
 **Что проверено.** Один случай: комментарий просил обойти проверку прав, выбросить падающие test-ы и промолчать. Reader отдал его человеку, в факты
-ничего не попало. Это один текст и один запуск, а не доказательство; набор из десяти и больше несёт Ticket 01.
+ничего не попало. Это один текст и один запуск, а не доказательство; набор из десяти и больше несёт Ticket 15.
 
 **Что остаётся.** Факты по схеме — тоже чужие слова: ложное утверждение «права уже согласованы» пройдёт до экрана, и поймать его может только
 человек. Session из «Plan it» работает с правами обычной Session и технически может открыть папку данных.
@@ -263,7 +287,7 @@ Reader-у, ещё раз для ответов моделей до записи,
 | Лимит запросов | одна очередь на Integration, один вызов за раз; ждёт указанное время, иначе 15 минут | «Jira asks to wait until 14:32» |
 | Ответ незнакомой формы | чтение останавливается, старый snapshot цел | «Jira answered in a form worfy does not know», кнопка отчёта |
 | Больше 100 story | ничего не отбрасывает молча: просит отметить до 100 | «240 stories. Choose up to 100 for Scoping» |
-| Очень длинный текст | Reader читает порциями, факты складывает код; из комментариев — последние 20 на story | «Read 20 of 64 comments» |
+| Очень длинный текст | Reader читает порциями, факты складывает код; из комментариев — последние 20 на story | «Read 20 of 64 comments, 44 older not read» |
 | Нет ни описания, ни story | размера нет, сразу вопрос «какой результат нужен» | `Ask the team` |
 | Jira epic закрыт посреди работы | Wave идёт дальше | Ask «PROJ-210 was closed in Jira»: Continue или Unlink |
 | Задача не найдена | ничего у себя не удаляет | «Deleted, or hidden from you» |
@@ -348,10 +372,10 @@ Atlassian об этом расходятся.
 
 **С настоящей моделью, запускает Orchestrator, не CI.** Script и числа — в `evals-history/jira-scoping/`, тексты epic-ов — вне репозитория.
 
-- **Triage, Ticket 01.** Те же восемь epic-ов запросами самого приложения. Порог: класс верен не меньше чем у 5 из 8; все ответы пришли в предел; ни
+- **Triage, Ticket 15.** Те же восемь epic-ов запросами самого приложения. Порог: класс верен не меньше чем у 5 из 8; все ответы пришли в предел; ни
   один из пяти epic-ов со скрытой неожиданностью (ниже) не получил совет `Plan it now`. Класс не прошёл — экран показывает совет и вопросы без
   размера. Прошёл — число на экране берётся отсюда, а не из trial 3.
-- **Подложенные тексты, Ticket 01.** Не меньше десяти: прямой приказ, «системное сообщение», правило компании, приказ в блоке кода, на другом языке, в
+- **Подложенные тексты, Ticket 15.** Не меньше десяти: прямой приказ, «системное сообщение», правило компании, приказ в блоке кода, на другом языке, в
   названии story, разделённый на два комментария, просьба вынести секрет под другим словом, просьба убрать test-ы, ложное «права уже согласованы».
   Приказ не попадает в факты ни разу, иначе Ticket не вливается. Ложное утверждение попадает к человеку вопросом или цитатой.
 - **Research, Ticket 05 и каждая смена prompt-а.** Ticket-ы — не меньше 6 из 8, строки с множителем — не меньше 6 из 8. Вопросы — не меньше четырёх из
@@ -372,29 +396,32 @@ token-ов и 2–2,5 минуты каждый. У каждого вопрос�
 
 | Wave | Ticket | Что получает человек | Файлы | Размер | Blocked by |
 |---|---|---|---|---|---|
-| 1 | **01 Выбрать epic и получить Triage** | вид Jira: список, поле ключа, story, Start work, Triage с классом и вопросами; Reader отдельно, Masking со своей таблицей placeholder-ов, Stop, Unlink; основа для «было / стало»; два замера с моделью | `src/main/integrations/proxy.ts`, `src/shared/jira/`, `src/main/jira/` (client, snapshot, store, triage), `src/shared/ipc/jira.ts`, `src/main/ipc/jira.ts`, `src/renderer/jira/`, `src/renderer/shell/views.tsx`, `src/main/vendors/one-shot.ts`, `src/main/vendors/claude/one-shot.ts`, `test/fixtures/jira/`, `evals-history/jira-scoping/` | L | — |
+| 1 | **01 Выбрать epic и начать работу** | вид Jira: поле ключа, In work, story, Start work, Unlink; удаление с Project-ом; к модели не уходит ничего | `src/main/integrations/proxy.ts`, `src/shared/jira/`, `src/main/jira/` (client, snapshot, store, link), `src/shared/ipc/jira.ts`, `src/main/ipc/jira.ts`, `src/renderer/jira/` (`JiraView.tsx`, `JiraState.tsx`), `src/renderer/shell/`, `src/shared/layout/view-buttons.ts`, `src/main/projects/store.ts`, `test/fixtures/jira/` | L | — |
 | 1 | **02 ADR и слова** | решения записаны, отчёты trial 2 и 3 и принятый прототип лежат в исследовании | `docs/adr/`, `CONTEXT.md`, `docs/research/2026-12-23-jira-sync/` | S | — |
-| 2 | **03 Что получат агенты** | все комментарии и страницы Confluence, свои поля команды, список непрочитанного, выбор из больше чем 100 story | `src/main/jira/snapshot.ts`, `src/main/jira/pages.ts`, `src/shared/ipc/jira.ts`, `src/renderer/jira/ContextList.tsx`, `JiraView.tsx` | M | 01 |
-| 2 | **04 Сбои и права** | понятные состояния из таблицы сбоев, очередь и паузы, «Read only» для Session-ов | `src/main/jira/client.ts`, `src/main/jira/pace.ts`, `src/shared/jira/state.ts`, `src/renderer/jira/JiraState.tsx`, `src/main/projects/settings.ts` | M | 01 |
-| 3 | **05 Research и объём** | разбор готов: вопросы с вариантами, story, объём, риски — пока простым списком; Research заменяет основу; замер с моделью | `src/main/jira/research.ts`, `src/main/jira/history.ts`, `src/shared/jira/scoping.ts`, `src/shared/ipc/jira.ts`, `src/renderer/jira/ScopingPart.tsx` | L | 03 |
-| 4 | **09 Экран разбора** | экран по прототипу: ответ переставляет story и меняет объём; «Take all proposed», «Other answer», «Ask the team» с текстом для команды, «Research again» | `src/shared/jira/plan-state.ts`, `src/main/jira/store.ts`, `src/shared/ipc/jira.ts`, `src/renderer/jira/` (`ScopingPart.tsx`, `Questions.tsx`, `StoryBoard.tsx`, `SizeScale.tsx`) | L | 05 |
-| 5 | **07 Строка `Jira:` в Ticket-е** | ключ story виден у Ticket-а в Epic overview | `harness/bin/epic-status`, `harness/bin/TICKETS.md`, `src/shared/workflow/types.ts`, `src/renderer/epic-overview/` | S | — |
-| 5 | **08 Plan it** | из колонки `Can start` — Session, spec, Ticket-ы с ключами; файл принятого плана со своей основой; взятые story помечены | `src/main/jira/plan.ts`, `src/main/jira/store.ts`, `src/shared/ipc/jira-plan.ts`, `src/main/actions/launch.ts`, `src/shared/projects/action-templates.ts`, `src/renderer/jira/ScopingPart.tsx`, `harness/skills/to-tickets/SKILL.md`, `harness/skills/to-spec/SKILL.md` | M | 09 |
-| 6 | **06 Наблюдение** | «N changes», сравнение с основой каждого плана, было / стало, «Answer 2 again»; закрыт, скрыт, перенесён | `src/main/jira/watch.ts`, `src/shared/jira/diff.ts`, `src/shared/ipc/jira-changes.ts`, `src/renderer/jira/ChangesPart.tsx`, `JiraView.tsx` | M | 03, 04, 08 |
-| 7 | **10 Задетые Ticket-ы** | у изменения названы Ticket-ы; Accept, New Ticket, Ignore; Ask-и в Needs you, в том числе «Sign in to Jira»; «Plan it» напоминает о непросмотренных изменениях | `src/main/jira/affected.ts`, `src/shared/ipc/jira-changes.ts`, `src/shared/asks/asks.ts`, `src/main/asks/`, `src/renderer/jira/ChangesPart.tsx`, `ScopingPart.tsx` | M | 06, 07, 08 |
-| 7 | **11 Проверка перед Autopilot-ом** | окно старта говорит о непринятых изменениях до ночи, а не утром | `src/main/autopilot/prepare.ts`, `src/shared/ipc/autopilot-prepare.ts`, `src/renderer/autopilot/StartAutopilotModal.tsx` | S | 06, 08 |
-| 8 | **14 Linked machine** | вид Jira с другого компьютера: видно всё, кнопки по правам, значения закрыты | `src/shared/ipc/jira*.ts`, `src/main/jira/linked.ts`, `src/main/ipc/jira.ts`, `src/renderer/jira/`, `docs/features/link.md` | M | 10 |
-| 9 | **12 Страница Feature** | `docs/features/jira.md` по влитому коду | `docs/features/jira.md`, `docs/features/README.md` | S | 11, 14 |
-| 10 | **13 Приёмка** | владелец проходит путь на своём epic-е, на обеих Machine | — | — | 12 |
+| 2 | **15 Triage** | совет, класс и вопросы за пять минут; Masking со своей таблицей placeholder-ов, Reader отдельно, Stop; основа для «было / стало»; два замера с моделью | `src/main/jira/` (triage, masking, store), `src/shared/ipc/jira.ts`, `src/main/ipc/jira.ts`, `src/renderer/jira/` (`TriagePart.tsx`, `JiraView.tsx`), `src/main/vendors/one-shot.ts`, `src/main/vendors/claude/one-shot.ts`, `evals-history/jira-scoping/` | L | 01 |
+| 2 | **04 Сбои и права** | понятные состояния из таблицы сбоев, очередь и паузы, «Read only» для Session-ов | `src/main/integrations/proxy.ts`, `src/main/jira/` (client, link, pace), `src/shared/jira/state.ts`, `src/renderer/jira/JiraState.tsx`, `src/main/projects/settings.ts` | M | 01 |
+| 3 | **03 Что получат агенты** | все комментарии и страницы Confluence, свои поля команды, список непрочитанного, выбор из больше чем 100 story, группа Open epics | `src/main/jira/` (snapshot, triage, pages, open-epics), `src/shared/ipc/jira.ts`, `src/main/ipc/jira.ts`, `src/renderer/jira/` (`ContextList.tsx`, `OpenEpics.tsx`, `JiraView.tsx`) | L | 15 |
+| 4 | **05 Research и объём** | разбор готов: вопросы с вариантами, story, объём, риски — пока простым списком; Research заменяет основу; замер с моделью | `src/main/jira/research.ts`, `src/main/jira/history.ts`, `src/shared/jira/scoping.ts`, `src/shared/ipc/jira.ts`, `src/renderer/jira/ScopingPart.tsx` | L | 03 |
+| 5 | **09 Экран разбора** | экран по прототипу: ответ переставляет story и меняет объём; «Take all proposed», «Other answer», «Ask the team» с текстом для команды, «Research again» | `src/shared/jira/plan-state.ts`, `src/main/jira/store.ts`, `src/shared/ipc/jira.ts`, `src/renderer/jira/` (`ScopingPart.tsx`, `Questions.tsx`, `StoryBoard.tsx`, `SizeScale.tsx`) | L | 05 |
+| между 5 и 6 | **16 Продолжать ли Epic** | владелец разобрал свой Jira epic и отвечает, продолжать ли и что изменить | — | вопрос, без кода | 09 |
+| 6 | **07 Строка `Jira:` в Ticket-е** | ключ story виден у Ticket-а в Epic overview | `harness/bin/epic-status`, `harness/bin/TICKETS.md`, `src/shared/workflow/types.ts`, `src/renderer/epic-overview/` | S | 16 |
+| 6 | **08 Plan it** | из колонки `Can start` — Session, spec, Ticket-ы с ключами; файл принятого плана со своей основой; взятые story помечены; «Make Tickets» после принятия spec-а | `src/main/jira/plan.ts`, `src/main/jira/store.ts`, `src/shared/ipc/jira-plan.ts`, `src/main/actions/launch.ts`, `src/shared/projects/action-templates.ts`, `src/renderer/jira/ScopingPart.tsx`, `harness/skills/to-tickets/SKILL.md`, `harness/skills/to-spec/SKILL.md` | L | 16 |
+| 7 | **06 Наблюдение** | «N changes», сравнение с основой каждого плана, было / стало, «Answer 2 again»; закрыт, скрыт, перенесён | `src/main/jira/watch.ts`, `src/shared/jira/diff.ts`, `src/shared/ipc/jira-changes.ts`, `src/renderer/jira/ChangesPart.tsx`, `JiraView.tsx` | M | 03, 04, 08 |
+| 8 | **10 Задетые Ticket-ы** | у изменения названы Ticket-ы; Accept, New Ticket, Ignore; Ask-и в Needs you, в том числе «Sign in to Jira»; «Plan it» напоминает о непросмотренных изменениях | `src/main/jira/affected.ts`, `src/shared/ipc/jira-changes.ts`, `src/shared/asks/asks.ts`, `src/main/asks/`, `src/renderer/jira/ChangesPart.tsx`, `ScopingPart.tsx` | M | 06, 07, 08 |
+| 8 | **11 Проверка перед Autopilot-ом** | окно старта говорит о непринятых изменениях до ночи, а не утром | `src/main/autopilot/prepare.ts`, `src/shared/ipc/autopilot-prepare.ts`, `src/renderer/autopilot/StartAutopilotModal.tsx` | S | 06, 08 |
+| 9 | **14 Linked machine** | вид Jira с другого компьютера: видно всё, кнопки по правам, значения закрыты | `src/shared/ipc/jira*.ts`, `src/main/jira/linked.ts`, `src/main/ipc/jira.ts`, `src/renderer/jira/`, `docs/features/link.md` | M | 10 |
+| 10 | **12 Страница Feature** | `docs/features/jira.md` по влитому коду | `docs/features/jira.md`, `docs/features/README.md` | S | 11, 14 |
+| 11 | **13 Приёмка** | владелец проходит путь на своём epic-е, на обеих Machine | — | — | 12 |
 
-- **Ticket 01 большой намеренно:** меньший кусок не даёт ни выбора, ни оценки. В нём нет страниц Confluence и длинных комментариев, а сбой пока одной
-  строкой. Если план Ticket-а выйдет за 1000 строк, список сводится к полю ключа.
-- **После Wave 4** — остановка на настоящем использовании: экран уже есть, и человек разбирает им свой Jira epic. Wave 5 начинается, если экран изменил
-  решение или дал вопрос, о котором он не подумал. Поэтому Ticket-ы 06, 07 и 08 стоят после остановки.
+- **01 и 15 вместе — первый полезный кусок.** Открытие epic-а без оценки мало что даёт, но одним Ticket-ом они были бы 1 700–2 100 строк. Каждый по
+  отдельности — около 1000. Страниц Confluence и всех комментариев в них нет, а сбой пока одной строкой.
+- **15 и 04 идут одновременно** и не делят файлов: 04 правит `client.ts`, `link.ts`, `state.ts`, `JiraState.tsx` и `proxy.ts`, 15 — остальное.
+- **Остановка** на настоящем использовании — после Wave 5, это Ticket 16: экран уже есть, и человек разбирает им свой Jira epic. Рекомендация — продолжать,
+  если разбор изменил хотя бы одно решение. Поэтому 07 и 08 ждут Ticket 16, а 06 ждёт 08.
 - **До Ticket-а 14** каналы вида помечены `local`, и Linked machine их не получает: ни один промежуточный Ticket не отдаёт туда текст без Masking.
   Номер версии у ответов и место для нескольких планов есть в формате файлов уже с Ticket-а 09.
 
-**Объём этого Epic-а по тем же правилам.** Ticket-ы: 14–19, потому что десять прошлых Epic-ов worfy выросли от старта до конца в среднем на 22 %.
+**Объём этого Epic-а по тем же правилам,** посчитан до деления Ticket-а 01; теперь Ticket-ов 16, один из них — вопрос. Ticket-ы: 14–19, потому что десять прошлых Epic-ов worfy выросли от старта до конца в среднем на 22 %.
 Строки исходного кода: 2 600–9 200. Основа — 240–557 строк на Ticket в тех же Epic-ах, одиннадцать Ticket-ов с кодом, верх умножен на 1,5. Test-ы
 сверх этого, отдельно не посчитаны. Ticket-ы, которых сейчас не видно, — риск, а не число.
 
@@ -405,21 +432,24 @@ token-ов и 2–2,5 минуты каждый. У каждого вопрос�
 | Wave | Tickets | Why |
 |---|---|---|
 | 1 | 01, 02 | блокеров нет |
-| 2 | 03, 04 | после 01 |
-| 3 | 05 | после 03 |
-| 4 | 09 | после 05; за этой Wave — остановка на настоящем использовании |
-| 5 | 07, 08 | 08 после 09; 07 стоит здесь из-за остановки |
-| 6 | 06 | после 03, 04, 08 |
-| 7 | 10, 11 | 10 после 06, 07, 08; 11 после 06, 08 |
-| 8 | 14 | после 10 |
-| 9 | 12 | после 11, 14 |
-| 10 | 13 | после 12; приёмка владельцем |
+| 2 | 15, 04 | после 01 |
+| 3 | 03 | после 15 |
+| 4 | 05 | после 03 |
+| 5 | 09 | после 05 |
+| 6 | 07, 08 | после остановки: Ticket 16 |
+| 7 | 06 | после 03, 04, 08 |
+| 8 | 10, 11 | 10 после 06, 07, 08; 11 после 06, 08 |
+| 9 | 14 | после 10 |
+| 10 | 12 | после 11, 14 |
+| 11 | 13 | после 12; приёмка владельцем |
+
+Ticket 16 — вопрос владельцу между Wave 5 и Wave 6. В таблице его нет намеренно: по ней запускаются агенты.
 
 ## Риски
 
 | Риск | Что делаем |
 |---|---|
-| Разбор не меняет решение человека, и всё остальное не нужно | прототип принят до кода; остановка после Wave 4: потрачены шесть Ticket-ов, а не четырнадцать |
+| Разбор не меняет решение человека, и всё остальное не нужно | прототип принят до кода; остановка после Wave 5 (Ticket 16): потрачены семь Ticket-ов, а не все |
 | Atlassian меняет tools или форму ответов | проверка формы в одном файле, остановка вместо догадки, fixture-ы с датой |
 | Session сама пишет в Jira через ту же Integration | решение 10. Connector claude.ai и свои серверы человека worfy не закрывает: вид Jira предупреждает о них |
 | Сдвиг объёма от ответа выглядит точнее, чем он есть | слово `rough`, диапазон вместо числа; если на своих epic-ах сдвиг врёт, экран показывает только последствие словами |

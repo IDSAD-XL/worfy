@@ -2,14 +2,14 @@
 
 Type: task
 Status: open
-Blocked by: 09
+Blocked by: 16
 Source: [spec.md](../spec.md), «Основной путь», 6; «Данные»; «Чужой текст и Masking», 5; «Швы в коде» («Старт Session-а», «Нарезка», «Silent
-mode»); «Wave-ы», Wave 5
+mode»); «Решения Orchestrator-а»; «Wave-ы», Wave 6
 
 Кто: агент. Глубина review — `high` (чужой текст доходит до обычной Session; таблица с настоящими значениями). Номера строк — по main
 `225fe6286`.
 
-**После Wave 4 — остановка.** Ticket берут, если экран разбора изменил решение человека или дал вопрос, о котором он не подумал.
+**Ticket ждёт Ticket 16**: владелец решает там, продолжать ли Epic после разбора своего Jira epic-а. По коду он стоит на экране Ticket-а 09.
 
 ## Что получает человек
 
@@ -34,26 +34,48 @@ mode»); «Wave-ы», Wave 5
   открывается так же, как у «Ship ticket»: новый Session Node, Claude Code, шаблон — первое сообщение, в нём путь к `scoping.md`.
 - Session получает **только `scoping.md`**: в нём ровно то, что человек видел на экране, и его ответы. Перед запуском файл пишется заново с
   ответами, выбором story и именем Epic-а. К snapshot-у Session не направляют.
-- Она пишет `spec.md` через `/worfy:to-spec`. Человек читает и принимает. Потом `/worfy:to-tickets` нарезает Ticket-ы. Оба skill-а может
-  вызвать только человек (`disable-model-invocation`): первый приходит первым сообщением, о втором Session напоминает в конце.
+- Она пишет `spec.md` через `/worfy:to-spec`. Человек читает и принимает. Потом `/worfy:to-tickets` нарезает Ticket-ы. Оба skill-а модель сама
+  вызвать не может (`disable-model-invocation`): первый приходит первым сообщением, второй отправляет кнопка «Make Tickets» (ниже).
+- Имя Epic-а задаёт сообщение: Session кладёт spec в папку с этим именем. worfy проверяет, что такой Epic появился. Не появился — экран говорит, какое
+  имя ждал, и «Make Tickets» не показывает.
 - worfy сам не пишет ни `spec.md`, ни Ticket-ы, ни статус (ADR-0002, ADR-0005).
 
-### 3. Placeholder-ы
+### 3. «Make Tickets»
+
+**Что найдено в коде** (прочитано, в приложении не запущено): worfy может отправить вторую команду сам.
+
+- Каждое сообщение worfy в Session Claude Code уходит как сообщение человека, `origin: { kind: 'human' }` (`src/main/vendors/claude/session.ts:683`).
+- Команду, которую модель сама вызвать не может, worfy уже отправляет: «Build» шлёт `/worfy:human-review-setup` первым сообщением
+  (`src/main/actions/launch.ts:413`), и у этого skill-а стоит `disable-model-invocation: true`.
+- В уже открытую Session worfy пишет в `prFollow` (`:473`): `started` поднимает её, если процесса нет, `send` отправляет или ставит в очередь, `notice`
+  говорит человеку, откуда текст.
+- Masking имя команды в начале сообщения не трогает (`src/main/agent/session/masking.ts:216`).
+- Не проверено одно: команда такого skill-а **не первым** сообщением. Проверь это в приложении до остального кода.
+
+**Что строить:**
+
+- Кнопка «Make Tickets» стоит у плана в виде Jira, когда spec этого Epic-а принят: `acceptedAt` из `epic-status`. До этого там «Accept the spec first».
+- По нажатию worfy отправляет `/worfy:to-tickets <путь к spec.md>` в Session этого плана тем же путём, что `prFollow`. Сам worfy без нажатия её не отправляет.
+- Session удалена, в архиве или не поднимается — кнопка говорит почему и даёт команду с «Copy»: человек вводит её сам. То же, если проверка в
+  приложении не прошла.
+- Ticket-ы у Epic-а уже есть — кнопки нет. Второе нажатие, пока первое в очереди, ничего не отправляет.
+
+### 4. Placeholder-ы
 
 - Session получает нужные строки таблицы этого Jira link-а в свою таблицу до первого сообщения. Тогда чат показывает значения, а новый
   секрет не получит уже занятый номер.
 - Файлы, которые пишет агент, worfy обратно не раскрывает: `MODEL_LINE` просит оставить placeholder как есть. Значит, placeholder, который
   агент перенёс в `spec.md`, там и останется. Настоящих значений в репозитории быть не должно; prompt просит описать такое место словами.
 
-### 4. Файл плана
+### 5. Файл плана
 
 - `epics/<id>/plans/<Epic>.json`: story плана и их основа на момент «Plan it», скопированная из `base.json`. Дальше её меняет только
   «Accept» (Ticket 10). Формат с местом для нескольких планов завёл Ticket 09.
-- В `link.json` — имя Epic-а и время. Взятая story помечена на экране именем своего Epic-а, второй раз её не взять. Вторая «Plan it» даёт
+- В `link.json` — имя Epic-а и время «Plan it»; в файле плана — id Session-а, для «Make Tickets». Принят ли spec, worfy не хранит: читает `acceptedAt`. Взятая story помечена на экране именем своего Epic-а, второй раз её не взять. Вторая «Plan it» даёт
   второй план и второй Epic.
 - Session не открылась — плана нет. Запуск повторяется без следа от первой попытки.
 
-### 5. Skills
+### 6. Skills
 
 - `harness/skills/to-tickets/SKILL.md`: в каждом Ticket-е строка `Jira: PROJ-211` в шапке, если spec назвал story. Новая story из ответа
   строки не имеет: в Jira её нет.
@@ -70,7 +92,7 @@ mode»); «Wave-ы», Wave 5
 ## Где в коде
 
 - `src/main/jira/plan.ts`, `src/shared/ipc/jira-plan.ts` (новые); `src/main/jira/store.ts` (Ticket-ы 01 и 09)
-- `src/main/actions/launch.ts` — как «Ship ticket» открывает Session Node
+- `src/main/actions/launch.ts` — как «Ship ticket» открывает Session Node, `prFollow` `:437` — как пишет в открытую
 - `src/shared/projects/action-templates.ts` — `ACTIONS` `:32`, `LATER_ACTIONS`, шаблоны обоих Harness-ов
 - `src/renderer/jira/ScopingPart.tsx` (Ticket-ы 05 и 09)
 - `harness/skills/to-tickets/SKILL.md`, `harness/skills/to-spec/SKILL.md`
@@ -85,6 +107,10 @@ mode»); «Wave-ы», Wave 5
 - [ ] Contract test: «Plan it» открыла одну Session с путём к `scoping.md`; пути к `snapshot.json` в сообщении нет.
 - [ ] Contract test: файл плана хранит основу взятых story; вторая «Plan it» не берёт те же story и даёт второй файл; «Research again» файл
       плана не меняет.
+- [ ] Contract test «Make Tickets»: команда ушла в Session плана один раз и только по нажатию; без `acceptedAt` кнопки нет; Session не поднимается —
+      текст команды на экране, ничего не отправлено.
+- [ ] Команда `/worfy:to-tickets` не первым сообщением проверена в запущенном приложении; что вышло, записано в «Итог».
+- [ ] Contract test: Epic с ожидаемым именем не появился — экран называет имя.
 - [ ] Contract test: таблица новой Session содержит строки Jira link-а; тот же секрет в сообщении человека получает тот же номер.
 - [ ] Contract test: неудачный запуск не оставляет ни плана, ни имени Epic-а в `link.json`.
 - [ ] Unit test: имя `PROJ-210`, `proj-210`, занятое имя и имя не по форме отклонены с причиной.

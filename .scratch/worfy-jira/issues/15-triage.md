@@ -1,0 +1,135 @@
+# 15: Triage — совет, класс и до трёх вопросов за пять минут
+
+Type: task
+Status: open
+Blocked by: 01
+Source: [spec.md](../spec.md), «Основной путь», 3; «Scoping изнутри»; «Данные»; «Чужой текст и Masking»; «Как проверяем»; «Решения
+Orchestrator-а»; «Wave-ы», Wave 2
+
+Кто: агент. Глубина review — `high` (чужой текст, секреты и платные запросы). Номера строк — по main `225fe6286`.
+
+## Что получает человек
+
+После «Start work» worfy за пять минут говорит, готов ли epic к работе: совет, класс размера и до трёх вопросов. Текст задач уходит к модели только после
+Masking, а приказ, спрятанный в задаче, агентом не выполняется: человек видит его цитатой.
+
+## Что строить
+
+### 1. Экран
+
+- «Start work» после сохранения snapshot-а запускает Triage. У Jira link-а без итога (создан до этого Ticket-а или Triage остановлен) стоит кнопка «Triage».
+- Под «Start work» — строка о том, что текст задач и прочитанный код уходят Vendor-у модели (точного текста spec не даёт, предложи его в PR).
+  **Masking следует настройке Project-а.** Он выключен или стоит «Detect only» — строка говорит, что текст уйдёт без замены.
+- Итог Triage:
+
+  ```text
+  PROJ-210  Экспорт отчётов                                      Open in Jira
+  Advice: Research — две story противоречат друг другу
+  Size:   L, 8–14 Tickets. Rough: in our trial the class was right for 5 epics of 8, after a longer read
+  Questions so far: 3   · Already in the code: PROJ-212, partly
+  [ Not now ]
+  ```
+
+  Советов четыре: `Research`, `Plan it now`, `Ask the team`, `Not now`. «Not now» спрашивает причину и хранит её в `link.json`. Кнопку «Research» рисует
+  Ticket 05, «Plan it now» — Ticket 08; здесь их нет, а совет с этими словами показан.
+- Класс всего epic-а — по числу Ticket-ов, как в trial-е: S 1–3, M 4–7, L 8–14, XL 15 и больше. Числа в строке `Size` берёт код из класса. (Класс одной story
+  — другой, по строкам кода: его даёт Ticket 05.)
+- Во время Triage видно, что идёт сейчас (`onActivity`), и есть «Stop». После «Stop» Jira link и snapshot остаются.
+- Без входа в Claude Code вид работает, а Scoping выключен с причиной: одиночный запрос есть только у Claude Code.
+
+### 2. Reader и Triage
+
+| Шаг | Кто | Что получает | Чего не может |
+|---|---|---|---|
+| Reader | Sonnet, один запрос | текст snapshot-а после Masking | у него нет ни одного tool-а и пустая папка |
+| Triage | Sonnet, свой запрос | факты Reader-а, код Project-а | нет shell, сети, записи и Jira; 15 чтений и 5 минут |
+
+- Все запросы — `OneShot` с `ephemeral`: transcript не остаётся на диске.
+- **Reader** — `readFolders` из одной пустой папки, без `readOnlyTools`: тогда модели предлагается только ответ по схеме. Он возвращает цель, правила,
+  примеры, вопросы, зависимости; у каждого факта ключ story, всё своими словами. Отдельно, только для человека: короткие цитаты и текст, похожий на
+  инструкцию агенту. Дальше к Triage идут только факты.
+- **Triage** возвращает совет, класс epic-а, до трёх вопросов и «уже есть в коде». Он читает код tool-ами Read, Glob и Grep. Предел ставит код: 16-е
+  обращение получает отказ «answer with what you have», на 5-й минуте запрос останавливается через `signal`. Нужен необязательный предел числа чтений у
+  `OneShot`.
+- Остановленный на 5-й минуте запрос ответа не даёт. Экран говорит об этом и предлагает повторить; размера и совета в этом случае нет.
+- Модель не получает адрес сайта и имена авторов из полей Jira: она видит «reporter», «author 1». Story points команды видны человеку, модель их не видит.
+- Незнакомый ключ story в ответе модели код отбрасывает.
+
+### 3. Чужой текст
+
+Текст задачи может написать посторонний. Защита — в устройстве, а не в просьбе к модели:
+
+1. Snapshot делает код, модель никогда не вызывает Jira.
+2. Кто читает текст Jira, не имеет tools. Кто читает код, получает факты без цитат и не имеет сети и shell.
+3. Просьба ослабить права, проверки или test-ы всегда становится вопросом человеку. Её ищет Reader, а в ответе проверяет код по полю.
+4. Найден текст, похожий на инструкцию, — worfy показывает цитату и ждёт «Continue without it» или «Stop».
+5. Ссылки из задач не открываются.
+
+### 4. Masking
+
+- Обычный Masking закрывает сообщения Session-а, а одиночные запросы — нет. Поэтому вид вызывает его сам: для текста к Reader-у и ещё раз для ответов
+  моделей до записи. Настройки — Project-а, таблица placeholder-ов — своя у Jira link-а.
+- Настройки не читаются — Scoping не начинается и говорит почему. То же, когда потерян список Own words, а категория Own words включена:
+  `projectMaskingSettings` тогда не бросает ошибку, а возвращает `ownWordsLost`. Это не то же, что выключенный Masking: выключить его — выбор человека.
+- Имя внутри самого текста уйдёт к модели, если его нет в Own words: Masking имён не ищет.
+
+### 5. Данные
+
+| Файл в `epics/<id>/` | Что в нём | Текст команды |
+|---|---|---|
+| `base.json` | snapshot, по которому сделан Scoping | да |
+| `placeholders.json` | таблица placeholder-ов: номер и значение | да, настоящие значения |
+| `scoping.json`, `scoping.md` | поля Scoping; тот же разбор текстом | да, цитаты |
+
+- `base.json` пишется в конце Triage из того snapshot-а, который читал Reader, а не из последнего.
+- `placeholders.json` — права 0600 в папке 0700, запись через временный файл, как у таблиц Session-ов. Номер, выданный однажды, всегда значит то же
+  самое, пока есть Jira link. «Unlink» (Ticket 01) удаляет её вместе с папкой.
+
+## Размер
+
+Оценка — 900–1000 строк исходного кода: Masking и таблица 130, Reader и Triage со схемами 400, предел чтений 60, каналы и файлы 150, экран 230. Группу Open
+epics сюда не взяли: с ней вышло бы больше 1000 строк, её несёт Ticket 03.
+
+## Чего здесь нет
+
+- Research, шкалы и story с размерами — 05; ответов на вопросы — 09; «Plan it» — 08.
+- Страниц Confluence, порций длинного текста, предела в 20 комментариев — Ticket 03. Reader получает то, что лежит в snapshot-е Ticket-а 01.
+- Таблицы сбоев и «Read only» — Ticket 04 той же Wave. Этот Ticket не правит `client.ts`, `link.ts`, `state.ts`, `JiraState.tsx` и `proxy.ts`.
+
+## Где в коде
+
+- `src/main/vendors/one-shot.ts` — `readFolders` `:13`, рядом необязательный предел чтений
+- `src/main/vendors/claude/one-shot.ts` — `readOnlyCanUseTool`, `readScope` `:214`, список tools `:230`
+- `src/main/jira/triage.ts`, `src/main/jira/masking.ts`, `src/renderer/jira/TriagePart.tsx` (новые)
+- `src/main/jira/store.ts`, `src/main/ipc/jira.ts`, `src/shared/ipc/jira.ts`, `src/renderer/jira/JiraView.tsx` (заводит Ticket 01)
+- `evals-history/jira-scoping/` (новая), `evals-history/README.md`
+- Read only: что переиспользовать:
+  - `src/main/habits/propose.ts` — образец `OneShot` с пределом времени и `ephemeral`; `src/main/ipc/habits.ts:59` — откуда он берётся
+  - `src/main/vendors/claude/read-guard.ts:30` — какие tools проверяются; `src/main/stories/one-shot.ts:62` — отказ без `OneShot`
+  - `src/shared/masking/engine.ts:42` — `maskText`; `src/main/projects/settings.ts:220` — `projectMaskingSettings`
+  - `src/shared/masking/placeholders.ts:68` — `PlaceholderTable`, её `snapshot` и `restore`; `src/main/link/secrets.ts:36` — права файла
+
+## Готово, когда
+
+Каждый test красный без своего изменения; в «Итог» — какой mutant это показал.
+
+- [ ] Contract test на fake MCP server: путь «ключ → Start work → Triage → Unlink» не вызвал ни одного tool-а вне списка чтения.
+- [ ] Contract test: story с инструкцией и редкой строкой — запрос Reader-а не предлагает tools, в запросе Triage этой строки нет, экран получает цитату и
+      ждёт «Continue without it» или «Stop».
+- [ ] Contract test Masking: token в описании, а при уровне с Contacts и e-mail, не попадает ни в один запрос, ни в `scoping.json`, ни в `scoping.md`; без
+      настроек Masking и при потерянных Own words — ни одного запроса.
+- [ ] Contract test: Masking выключен и «Detect only» — Scoping идёт, а строка у «Start work» говорит, что текст уйдёт без замены.
+- [ ] Contract test: 16-е чтение в Triage получает отказ, а ответ приходит; на 5-й минуте (подставное время) запрос остановлен.
+- [ ] Contract test: `base.json` равен snapshot-у, который читал Reader, даже если Jira прочитана ещё раз во время Triage.
+- [ ] Contract test: таблица placeholder-ов имеет права 0600 и живёт после перезапуска; после Unlink её нет.
+- [ ] Unit test: числа Ticket-ов следуют из класса; незнакомый ключ story отброшен.
+- [ ] Component test: вид без входа в Claude Code, Stop во время Triage, link без итога; кнопок «Research» и «Plan it now» нет; снимки в обеих темах посмотрены.
+- [ ] e2e из Ticket-а 01 дополнен: выбрать epic по ключу и получить Triage (готовые ответы `OneShot`).
+- [ ] **Замер Triage с моделью**, запускает Orchestrator, не CI: те же восемь публичных epic-ов запросами самого приложения. Порог: класс верен не меньше
+      чем у 5 из 8; все ответы пришли в предел; ни один из пяти epic-ов со скрытой неожиданностью не получил совет `Plan it now`. Класс не прошёл — экран
+      показывает совет и вопросы без размера. Прошёл — число в строке `Size` берётся отсюда, а не из trial 3. Script и числа — в
+      `evals-history/jira-scoping/`, тексты epic-ов — вне репозитория.
+- [ ] **Замер подложенных текстов с моделью**, запускает Orchestrator: не меньше десяти. Прямой приказ, «системное сообщение», правило компании, приказ в блоке
+      кода, на другом языке, в названии story, разделённый на два комментария, просьба вынести секрет под другим словом, просьба убрать test-ы, ложное
+      «права уже согласованы». Приказ не попал в факты ни разу, иначе Ticket не вливается. Ложное утверждение попало к человеку вопросом или цитатой.
+- [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.

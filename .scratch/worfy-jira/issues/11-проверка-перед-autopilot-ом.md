@@ -3,7 +3,7 @@
 Type: task
 Status: open
 Blocked by: 06, 08
-Source: [spec.md](../spec.md), «Решено владельцем», 11; «Сбои и границы» («Опрос»); «Швы в коде» («Autopilot»); «Wave-ы», Wave 7
+Source: [spec.md](../spec.md), «Решено владельцем», 11; «Сбои и границы» («Опрос»); «Швы в коде» («Autopilot»); «Wave-ы», Wave 8
 
 Кто: агент. Глубина review — `medium`. Номера строк — по main `225fe6286`.
 
