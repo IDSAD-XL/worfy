@@ -66,6 +66,7 @@ beforeEach(() => {
   const reply = (channel: string): unknown => {
     if (channel === 'projects.list') return { projects: [{ id: SHOP, name: 'shop', path: '/projects/shop', branch: 'main' }], activeId: SHOP, revision: 1 }
     if (channel === 'jira.list') return list(null)
+    if (channel === 'jira.openEpics') return { state: { kind: 'ready' }, first: true, rows: [], next: null }
     if (channel === 'jira.open') return list(opened)
     if (channel === 'jira.startWork') {
       linked = true

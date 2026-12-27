@@ -11,6 +11,8 @@ import { startServiceStub, type ServiceStub, type StubRefusal, type StubTool } f
 
 /** In two parts: the check for personal data takes a whole one for a real token. */
 export const JIRA_TOKEN = ['tok-jira', '41c7a2e9'].join('-')
+/** Of the same account, signed in once more. */
+export const JIRA_TOKEN_AGAIN = ['tok-jira', '7be05d13'].join('-')
 export const SITE = { cloudId: '00000000-0000-4000-8000-0000000000c1', url: 'https://example.atlassian.net' }
 export const OTHER_SITE = { cloudId: '00000000-0000-4000-8000-0000000000c2', url: 'https://second.atlassian.net' }
 
@@ -31,6 +33,8 @@ export interface FakeIssue {
   fields?: Record<string, unknown>
   /** How many files it has. */
   attachments?: number
+  /** The person is its assignee, its reporter or a watcher (worfy-jira ticket 17). */
+  own?: boolean
 }
 
 /** A page of Confluence by what a link names it by: its id, or the key of a tiny link. */
@@ -80,10 +84,16 @@ export const pageForm = ({ id, title, body, version }: FakePage): Record<string,
 /** What a site without Confluence answers, as taken on 2026-12-27 (getConfluenceContent--site-without-confluence.json). */
 export const NO_CONFLUENCE = "getConfluenceContent failed: 404. This site probably doesn't have Confluence, so retrying with the same cloudId is unlikely to help. Use the cloudId of a site that has Confluence, or ask the user which site to use."
 
+/** The level of its type: an issue with none above it is an epic, unless the test says otherwise. */
+const levelOf = (issue: FakeIssue): number | null => (issue.level === undefined ? (issue.parent === undefined ? 1 : 0) : issue.level)
+
+/** The two searches of the group Open epics, word for word; the first group is there in the search for the person's own. An id stands for the time of creation. */
+const OPEN_EPICS = /^hierarchyLevel = 1 AND statusCategory != Done( AND \(assignee = currentUser\(\) OR reporter = currentUser\(\) OR watcher = currentUser\(\)\))? ORDER BY created DESC$/u
+
 /** An issue as getJiraIssue and a search give it. */
 export function issueForm(issue: FakeIssue): Record<string, unknown> {
   const status = issue.status ?? { name: 'To Do', key: 'new' }
-  const level = issue.level === undefined ? (issue.parent === undefined ? 1 : 0) : issue.level
+  const level = levelOf(issue)
   return {
     id: issue.id,
     key: issue.key,
@@ -160,12 +170,18 @@ export async function startFakeJira(tools: readonly StubTool[] = JIRA_TOOLS): Pr
           const rows = own.issues.filter((issue) => issue.key === whole || issue.parent === whole)
           return text({ data: { issues: rows.map((issue) => ({ id: issue.id, key: issue.key, fields: { summary: issue.summary, customFields: customFields(issue) } })), isLast: true } })
         }
-        if (parent === undefined) return refused('Error in the JQL Query', 400)
-        const children = own.issues.filter((issue) => issue.parent === parent)
+        const open = OPEN_EPICS.exec(String(args.jql))
+        if (parent === undefined && open === null) return refused('Error in the JQL Query', 400)
+        const found =
+          open === null
+            ? own.issues.filter((issue) => issue.parent === parent)
+            : own.issues.filter((issue) => levelOf(issue) === 1 && issue.status?.key !== 'done' && (open[1] === undefined || issue.own === true)).toSorted((one, other) => Number(other.id) - Number(one.id))
         const from = Number(/^page-(\d+)$/u.exec(String(args.nextPageToken ?? 'page-0'))?.[1])
         const to = from + Math.min(own.pageSize, Number(args.maxResults))
-        const isLast = to >= children.length
-        return text({ data: { issues: children.slice(from, to).map(issueForm), isLast, ...(isLast ? {} : { nextPageToken: `page-${to}` }) } })
+        const isLast = to >= found.length
+        const asked = args.fields as string[]
+        const issues = found.slice(from, to).map(issueForm).map((issue) => ({ ...issue, fields: Object.fromEntries(Object.entries(issue.fields as object).filter(([name]) => asked.includes(name))) }))
+        return text({ data: { issues, isLast, ...(isLast ? {} : { nextPageToken: `page-${to}` }) } })
       }
       default:
         return text({ data: { done: true } })
@@ -175,5 +191,5 @@ export async function startFakeJira(tools: readonly StubTool[] = JIRA_TOOLS): Pr
     own.calls.push({ tool, args })
     return (await own.answer?.(tool, args)) ?? reply(tool, args)
   }
-  return Object.assign(own, { reply: answered }, await startServiceStub({ bearer: { [JIRA_TOKEN]: 'jira' }, tools, answer: answered, refuse: (method, tool) => own.refuse?.(method, tool) }))
+  return Object.assign(own, { reply: answered }, await startServiceStub({ bearer: { [JIRA_TOKEN]: 'jira', [JIRA_TOKEN_AGAIN]: 'jira' }, tools, answer: answered, refuse: (method, tool) => own.refuse?.(method, tool) }))
 }

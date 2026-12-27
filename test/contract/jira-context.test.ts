@@ -14,6 +14,7 @@ import { JIRA_READ_TOOLS } from '../../src/main/jira/client'
 import { TOO_MANY_PAGES } from '../../src/main/jira/context'
 import { JiraLinks } from '../../src/main/jira/link'
 import { JiraMasker } from '../../src/main/jira/masking'
+import { OPEN_EPICS_JQL } from '../../src/main/jira/open-epics'
 import { MAX_JIRA_PAGES } from '../../src/main/jira/pages'
 import { MAX_TEXT, type ReaderAnswer, type ReaderInput } from '../../src/main/jira/reader'
 import type { JiraSnapshot } from '../../src/main/jira/snapshot'
@@ -288,6 +289,14 @@ describe('the team`s own fields', () => {
     jira.answer = (tool, args) => (tool === 'searchJiraIssuesUsingJql' && args.view === 'evidence' ? text({ error: true, message: 'No such view.', statusCode: 400 }, true) : undefined)
     expect(contextOf(await startWork()).unread).toEqual([{ what: "The team's own fields", why: 'Jira refused: No such view.' }])
   })
+
+  it('an answer about them in a form worfy does not know: the epic is read, the reason is told, and no pause starts', async () => {
+    jira.answer = (tool, args) => (tool === 'searchJiraIssuesUsingJql' && args.view === 'evidence' ? text({ data: { issues: 'none' } }) : undefined)
+    const started = await startWork()
+    expect(started).toMatchObject({ state: { kind: 'ready' }, inWork: [{ key: 'ST-1' }] })
+    expect(contextOf(started).unread).toEqual([{ what: "The team's own fields", why: 'Jira answered in a form worfy does not know.' }])
+    expect(((await call('jira.list')) as JiraScreen).state.kind).toBe('ready')
+  })
 })
 
 describe('texts of strangers', () => {
@@ -474,6 +483,69 @@ describe('a long read', () => {
     await change()
     await startWork()
     expect(commentsOf().slice(2)).toEqual([ID, '10058', '10059'])
+  })
+})
+
+describe('beside the list of open epics (worfy-jira ticket 17)', () => {
+  const FIELDS_JQL = 'key = "ST-1" OR parent = "ST-1" ORDER BY created'
+  /** Every call in its order: a search by its JQL, comments and pages by what they are of, another call by its tool. */
+  const order = (): string[] => jira.calls.map(({ tool, args }) => String(args.jql ?? args.contentId ?? (tool === 'listJiraIssueComments' ? `comments ${String(args.issueIdOrKey)}` : tool)))
+  const listOf = (): Promise<{ state: { kind: string } }> => call('jira.openEpics', { after: null }) as Promise<{ state: { kind: string } }>
+
+  it('an epic that is only opened waits for one call of the list, and the list for all of it, its pages too', async () => {
+    jira.pages = [1, 2, 3].map((id) => ({ id: String(id), title: `Page ${id}`, body: 'Text.' }))
+    issue('ST-1').description = jira.pages.map(({ id }) => `${PAGE}/${id}`).join(' ')
+    const held = hold((_tool, args) => args.jql === OPEN_EPICS_JQL.own)
+    const list = listOf()
+    await held.reached
+    const opened = open()
+    held.release()
+    expect(contextOf(await opened).pages).toHaveLength(3)
+    expect((await list).state.kind).toBe('ready')
+    expect(order().slice(2).filter((each) => !each.startsWith('parent'))).toEqual(['getAccessibleAtlassianResources', 'getJiraIssue', FIELDS_JQL, '1', '2', '3', OPEN_EPICS_JQL.all])
+  })
+
+  it.each<[string, () => Promise<unknown>]>([
+    ['Start work', () => startWork()],
+    ['opening an epic In work', () => open()],
+  ])('%s: the comments and the list take turns, one call each, so neither waits for the end of the other', async (what, read) => {
+    jira.issues = [issue('ST-1'), ...Array.from({ length: 20 }, (_, at) => story(at + 2, { comments: ['One.'] }))]
+    if (what !== 'Start work') await startWork()
+    jira.calls.length = 0
+    const held = hold((tool, args) => tool === 'listJiraIssueComments' && args.issueIdOrKey === '30003')
+    const reading = read()
+    await held.reached
+    const list = listOf()
+    held.release()
+    expect((await list).state.kind).toBe('ready')
+    await reading
+    const from = order().indexOf('comments 30003')
+    expect(order().slice(from, from + 8)).toEqual(['comments 30003', 'getAccessibleAtlassianResources', 'comments 30004', OPEN_EPICS_JQL.own, 'comments 30005', OPEN_EPICS_JQL.all, 'comments 30006', 'comments 30007'])
+  })
+
+  it('Start work reads the epic and its stories before the rest of the list', async () => {
+    const held = hold((_tool, args) => args.jql === OPEN_EPICS_JQL.own)
+    const list = listOf()
+    await held.reached
+    const started = startWork()
+    held.release()
+    expect((await started).inWork).toHaveLength(1)
+    expect((await list).state.kind).toBe('ready')
+    expect(order().indexOf(OPEN_EPICS_JQL.all)).toBeGreaterThan(order().indexOf(FIELDS_JQL))
+  })
+
+  it('Cancel of an epic that is only opened lets the list go on at once', async () => {
+    jira.pages = [1, 2].map((id) => ({ id: String(id), title: `Page ${id}`, body: 'Text.' }))
+    issue('ST-1').description = `${PAGE}/1 ${PAGE}/2`
+    const held = hold((_tool, args) => args.contentId === '1')
+    const opened = open()
+    await held.reached
+    const list = listOf()
+    await call('jira.cancel')
+    expect((await opened).epic).toBeNull()
+    held.release()
+    expect((await list).state.kind).toBe('ready')
+    expect(pagesRead()).toEqual(['1'])
   })
 })
 

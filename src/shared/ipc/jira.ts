@@ -1,10 +1,12 @@
 // The IPC contract of the Jira view (worfy-jira ticket 01; src/main/ipc/jira.ts, src/renderer/jira/JiraView.tsx).
 //
 // Every channel is `local` until ticket 14: in a window on a Linked machine a `local` channel goes to that window's own
-// Machine, not to the Project's, so the view there calls none of them. Every answer is the whole screen: the state, the
-// group In work and the Jira epic on the right, when the call names one. No description, comment or page is in it.
+// Machine, not to the Project's, so the view there calls none of them. The answer of the calls about an epic is the whole
+// screen: the state, the group In work and the Jira epic on the right, when the call names one. No description, comment or
+// page is in it.
 import { z } from 'zod'
 import { jiraReadingSchema, MAX_SCOPED_STORIES } from '../jira/context'
+import { openEpicsNextSchema, openEpicsSchema } from '../jira/open-epics'
 import { jiraStateSchema } from '../jira/state'
 import { triageViewSchema } from '../jira/triage'
 import { jiraEpicSchema, jiraIdSchema, jiraRowSchema } from '../jira/types'
@@ -37,6 +39,11 @@ export const jiraStartWork = invokeChannel('jira.startWork', one.extend({ url: z
 
 /** Deletes everything worfy kept of the Jira epic. */
 export const jiraUnlink = invokeChannel('jira.unlink', one, screen, 'local')
+
+// ── Open epics (worfy-jira ticket 17; src/main/jira/open-epics.ts). ──
+
+/** A part of the open epics of the site, read from Jira: the start of the list, or what follows `after`, the `next` of the part before. */
+export const jiraOpenEpics = invokeChannel('jira.openEpics', z.object({ projectId, after: openEpicsNextSchema.nullable() }), openEpicsSchema, 'local')
 
 // ── Triage (worfy-jira ticket 15; src/main/jira/triage.ts). Each answer is what its part of the view shows. ──
 
@@ -88,6 +95,7 @@ declare module './channels' {
     'jira.show': typeof jiraShow
     'jira.startWork': typeof jiraStartWork
     'jira.unlink': typeof jiraUnlink
+    'jira.openEpics': typeof jiraOpenEpics
     'jira.changed': typeof jiraChanged
     'jira.triage': typeof jiraTriage
     'jira.triageOff': typeof jiraTriageOff

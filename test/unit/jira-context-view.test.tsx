@@ -78,6 +78,8 @@ beforeEach(() => {
         return { projects: [{ id: SHOP, name: 'shop', path: '/projects/shop', branch: 'main' }], activeId: SHOP, revision: 1 }
       case 'jira.list':
         return list(null)
+      case 'jira.openEpics':
+        return { state: { kind: 'ready' }, first: true, rows: [], next: null }
       case 'jira.open':
       case 'jira.show':
         return list(epic)

@@ -147,5 +147,5 @@ function whyNot(failure: JiraFailure, said: Said | undefined): PageAnswer | unde
 export function readPage(client: JiraClient, site: JiraSite, ref: string): Promise<PageAnswer> {
   const asked = pageForm.refine((page) => page.id === null || page.id === ref || !/^\d+$/u.test(ref), { path: ['id'] })
   const form = asked.transform((page): PageAnswer => ({ id: page.id, page: { refs: [ref], title: page.title ?? '', version: page.version, body: page.body } }))
-  return client.read('getConfluenceContent', { cloudId: site.id, contentId: ref, detail: 'full', content_format: 'markdown' }, form, whyNot)
+  return client.read('getConfluenceContent', { cloudId: site.id, contentId: ref, detail: 'full', content_format: 'markdown' }, form, { instead: whyNot })
 }

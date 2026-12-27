@@ -43,7 +43,7 @@ export async function teamFields(client: JiraClient, site: JiraSite, key: string
   try {
     for (let read = 0; read < JIRA_MAX_PAGES; read++) {
       const form = rows.refine(({ isLast, nextPageToken }) => isLast || (typeof nextPageToken === 'string' && nextPageToken !== token), { path: ['nextPageToken'] })
-      const answer = await client.read('searchJiraIssuesUsingJql', { cloudId: site.id, jql, maxResults: JIRA_PAGE, view: 'evidence', ...(token === undefined ? {} : { nextPageToken: token }) }, form)
+      const answer = await client.read('searchJiraIssuesUsingJql', { cloudId: site.id, jql, maxResults: JIRA_PAGE, view: 'evidence', ...(token === undefined ? {} : { nextPageToken: token }) }, form, { form: 'team-fields' })
       for (const issue of answer.issues) fields.set(issue.id, Object.entries(issue.fields.customFields ?? {}).flatMap(([name, raw]) => teamField(name, raw) ?? []))
       if (answer.isLast) return { fields, why: null }
       token = answer.nextPageToken ?? undefined
@@ -52,6 +52,7 @@ export async function teamFields(client: JiraClient, site: JiraSite, key: string
   } catch (error) {
     // The epic is of use without them; anything else that fails here fails every call.
     if (error instanceof JiraFailed && error.failure.kind === 'refused') return { fields, why: error.failure.message }
+    if (error instanceof JiraFailed && error.failure.kind === 'unknown-form') return { fields, why: 'Jira answered in a form worfy does not know.' }
     throw error
   }
 }

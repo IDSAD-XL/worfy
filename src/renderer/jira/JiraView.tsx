@@ -1,7 +1,8 @@
-// The Jira view (worfy-jira ticket 01; `.scratch/worfy-jira/spec.md`): on the left the field «Key or link» and the group
-// In work, on the right the Jira epic: its status, its stories, Start work or Unlink. Main reads Jira and keeps the files
-// (src/main/jira/); nothing here writes into Jira. The words for a status are the team's own. The part about Triage is
-// TriagePart.tsx, «What the agents will get» ContextList.tsx, a long read with its Cancel Reading.tsx.
+// The Jira view (worfy-jira ticket 01; `.scratch/worfy-jira/spec.md`): on the left the field «Key or link» and the groups
+// In work and Open epics (OpenEpics.tsx), on the right the Jira epic: its status, its stories, Start work or Unlink. Main
+// reads Jira and keeps the files (src/main/jira/); nothing here writes into Jira. The words for a status are the team's
+// own. The part about Triage is TriagePart.tsx, «What the agents will get» ContextList.tsx, a long read with its Cancel
+// Reading.tsx.
 //
 // In a window on a Linked machine the view is closed until worfy-jira ticket 14, and calls no channel: `jira.*` would go
 // to this window's own Machine, not to the Project's (src/renderer/ipc.ts).
@@ -21,6 +22,7 @@ import { Dialog } from '../theme/kit/Dialog'
 import { dismissToast, showToast } from '../toast/toasts'
 import { ContextList } from './ContextList'
 import { JiraStateLine } from './JiraState'
+import { OpenEpics } from './OpenEpics'
 import { ReadingLines } from './Reading'
 import { TriagePart } from './TriagePart'
 import { useReadings } from './useReadings'
@@ -73,6 +75,8 @@ function ProjectJira({ project, shown }: { project: ProjectView; shown: boolean 
   const [text, setText] = useState('')
   const [typo, setTypo] = useState(false)
   const [unlinking, setUnlinking] = useState<JiraEpic | null>(null)
+  /** How many times the person closed the settings the view opened: the Integration or its sign-in may be another. */
+  const [round, setRound] = useState(0)
   // The number of the last call: an answer to an earlier one comes too late for the screen.
   const last = useRef(0)
   const gone = useRef(false)
@@ -87,6 +91,11 @@ function ProjectJira({ project, shown }: { project: ProjectView; shown: boolean 
   useEffect(() => {
     seen.current = shown
   }, [shown])
+  // Whether the right side shows a pause from before now, which may have come after the list on the left was asked for.
+  const paused = useRef(false)
+  useEffect(() => {
+    paused.current = screen?.state.kind === 'failed' && screen.state.kept === true
+  }, [screen])
   const root = useRef<HTMLDivElement>(null)
   const field = useRef<HTMLInputElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
@@ -171,6 +180,11 @@ function ProjectJira({ project, shown }: { project: ProjectView; shown: boolean 
   const { epic, inWork, newer, missed, again = () => void refresh(true) } = screen
   const linked = epic !== null && inWork.some((row) => row.id === epic.id)
   const reads = epic !== null && readings.some(({ id }) => id === epic.id)
+  const toSettings = (): void =>
+    openIntegrations(project, () => {
+      void refresh(true)
+      setRound((before) => before + 1)
+    })
   return (
     <div className="w-jira" ref={root}>
       <section className="w-jira__list" aria-label="Jira epics">
@@ -207,27 +221,33 @@ function ProjectJira({ project, shown }: { project: ProjectView; shown: boolean 
           ) : null}
         </form>
         <h2 className="w-jira__label">In work</h2>
-        {inWork.length === 0 ? <p className="w-jira-empty">No epic yet. Open one by its key and press Start work: it stays here.</p> : null}
+        {inWork.length === 0 ? <p className="w-jira-empty">No epic yet. Open one and press Start work: it stays here.</p> : null}
         <ul className="w-jira__rows">
           {inWork.map((row) => (
-            <li key={row.id}>
-              <button
-                type="button"
-                className="w-jira-row"
-                aria-current={row.id === epic?.id}
-                onClick={() => void run('show', row.key, () => invoke('jira.show', { projectId, id: row.id }))}
-              >
-                <span className="w-jira-row__name">{row.title}</span>
-                <IssueMeta issue={row} now={now} />
-              </button>
-            </li>
+            <Row key={row.id} issue={row} current={row.id === epic?.id} now={now} onOpen={() => void run('show', row.key, () => invoke('jira.show', { projectId, id: row.id }))} />
           ))}
         </ul>
         {newer > 0 ? <p className="w-jira-muted">{newer === 1 ? '1 more epic was' : `${newer} more epics were`} written by a newer worfy. Update worfy on this machine to see {newer === 1 ? 'it' : 'them'}.</p> : null}
+        {screen.state.kind === 'no-integration' ? null : (
+          <OpenEpics
+            projectId={projectId}
+            shown={shown}
+            round={round}
+            inWork={inWork}
+            opened={epic}
+            row={(issue, onOpen) => <Row key={issue.id} issue={issue} current={issue.id === epic?.id} now={now} onOpen={onOpen} />}
+            onOpen={({ key, url }) => void run('open', key, () => invoke('jira.open', { projectId, ref: url }))}
+            onSettings={toSettings}
+            onAnswered={() => {
+              // That answer may have ended the pause.
+              if (paused.current) void refresh()
+            }}
+          />
+        )}
       </section>
 
       <section className="w-jira__epic" aria-label="Jira epic" aria-busy={doing !== null}>
-        <JiraStateLine state={screen.state} onRetry={again} onSettings={() => openIntegrations(project, () => void refresh(true))} />
+        <JiraStateLine state={screen.state} onRetry={again} onSettings={toSettings} />
         {missed === undefined || epic === null || missed === epic.key ? null : (
           <p className="w-jira-muted">
             {missed} was not opened. Below is still {epic.key}.
@@ -275,6 +295,18 @@ function ProjectJira({ project, shown }: { project: ProjectView; shown: boolean 
         />
       )}
     </div>
+  )
+}
+
+/** An epic of the list on the left. */
+function Row({ issue, current, now, onOpen }: { issue: JiraRow; current: boolean; now: number; onOpen: () => void }) {
+  return (
+    <li>
+      <button type="button" className="w-jira-row" aria-current={current} onClick={onOpen}>
+        <span className="w-jira-row__name">{issue.title}</span>
+        <IssueMeta issue={issue} now={now} />
+      </button>
+    </li>
   )
 }
 

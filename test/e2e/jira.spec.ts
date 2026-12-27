@@ -88,14 +88,16 @@ test('an epic opened by its key, Start work, Triage, In work after a restart, Un
     await first.close()
   }
 
-  const asked = jira.calls.length
+  // The list of open epics is read as the view opens; the epic In work comes from the disk.
+  const issuesRead = () => jira.calls.filter((call) => call.tool === 'getJiraIssue').length
+  const asked = issuesRead()
   const second = await start()
   try {
     const { window } = second
     await viewButton(window, 'jira').click()
     await list(window).getByRole('button', { name: /Export of reports/u }).click()
     await expect(epic(window).getByText('Download the orders report as CSV')).toBeVisible()
-    expect(jira.calls.length).toBe(asked)
+    expect(issuesRead()).toBe(asked)
     await expect(window.getByRole('region', { name: 'Triage' }).getByText('Two stories say different things')).toBeVisible()
     await epic(window).getByRole('button', { name: 'Unlink' }).click()
     await window.getByRole('dialog', { name: 'Unlink ST-1?' }).getByRole('button', { name: 'Unlink' }).click()
