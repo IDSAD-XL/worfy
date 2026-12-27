@@ -30,6 +30,11 @@ export interface OneShotOptions {
   model?: string | undefined
   /** The tools the request may use, all of them read-only; none when absent. */
   readOnlyTools?: readonly string[] | undefined
+  /**
+   * How many calls of its tools the request may make: the next one is refused with «answer with what you have», and the
+   * request goes on. No limit when absent. A refused call counts too.
+   */
+  maxReads?: number | undefined
   /** The JSON Schema of a structured answer; a text answer when absent. */
   outputSchema?: Readonly<Record<string, unknown>> | undefined
   /** Told each line of what the request is doing, while it runs (the draft's progress). */

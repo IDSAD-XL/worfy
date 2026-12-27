@@ -270,7 +270,7 @@ export const projectsHold = invokeChannel(
   'write',
 )
 
-/** Sent to every window after a Project's settings were saved, so the action buttons (ticket 23) follow at once. */
+/** Sent to every window after a Project's settings, or its own words of Masking, were saved, so the action buttons (ticket 23) follow at once. */
 export const projectsSettingsChanged = eventChannel('projects.settings.changed', z.object({ id: z.string().min(1), settings: projectSettingsAnswerSchema }), 'project', 'read')
 
 /** Sent to every window after any change of the list or of the active Project. */

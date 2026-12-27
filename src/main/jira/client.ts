@@ -31,16 +31,25 @@ export const JIRA_PAGE = 100
 export const JIRA_MAX_STORIES = 500
 export const JIRA_MAX_PAGES = 20
 
-/** Why Jira was not read. Ticket 04 tells more of them apart. */
+/** Why Jira was not read: the table of failures in the spec (worfy-jira ticket 04). */
 export type JiraFailure =
   /** The Integration is off in the Project, or gone from the Machine; the Project may be gone too. */
   | { kind: 'off' }
   | { kind: 'sign-in' }
   | { kind: 'not-found' }
-  | { kind: 'unreachable'; message: string }
-  | { kind: 'unknown-form'; tool: string; fields: string[] }
-  /** `badRequest`: Jira could not take the request itself (400), for example a field the site does not have. */
-  | { kind: 'refused'; message: string; badRequest?: true }
+  /** No network, no answer, or an error of the server itself. */
+  | { kind: 'unreachable' }
+  /** An administrator closed Jira, or `tool`, to this sign-in. */
+  | { kind: 'closed'; tool: JiraReadTool }
+  /** Jira asks to wait: `waitMs` as its answer says, `until` when ./pace.ts worked the time out. */
+  | { kind: 'limit'; waitMs?: number; until?: string }
+  /** `fields` — the names of worfy's own form that were missing or mistyped, never a value of the answer. */
+  | { kind: 'unknown-form'; tool: JiraReadTool; fields: string[] }
+  /**
+   * `badRequest`: Jira could not take the request itself (400); `field` is the one it names, for example one the site does
+   * not have. `tool`: a refusal without a status, which may also mean that the tool is closed (./link.ts asks).
+   */
+  | { kind: 'refused'; message: string; badRequest?: { field: string | null }; tool?: JiraReadTool }
 
 export class JiraFailed extends Error {
   constructor(readonly failure: JiraFailure) {
@@ -51,23 +60,43 @@ export class JiraFailed extends Error {
 /** One line of a text another program wrote. */
 const line = (text: string): string => text.replace(/\s+/gu, ' ').trim().slice(0, 300)
 
-/** The failure in the words of the view. */
-export function jiraFailureText(failure: JiraFailure): string {
+/** `14:32` on this Machine, with the day when it is not the day of `now`. */
+function clock(iso: string, now: Date): string {
+  const at = new Date(iso)
+  const time = at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+  return at.toDateString() === now.toDateString() ? time : `${at.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}, ${time}`
+}
+
+/**
+ * The failure in the words of the view; `readAt` — when the epic still on the screen was read. `kept` — a pause from the
+ * disk, which has no «Try again»: the words then name what asks Jira again.
+ */
+export function jiraFailureText(failure: JiraFailure, now = new Date(), readAt: string | null = null, kept = false): string {
+  const again = `open ${readAt === null ? 'an' : 'the'} epic by its key.`
   switch (failure.kind) {
     case 'off':
       return 'The Integration Jira and Confluence is off in this Project.'
     case 'sign-in':
-      return 'The sign-in to Jira has ended. Sign in again in Project settings → Integrations.'
+      return 'Jira does not take the sign-in any more. Sign in to Jira in Project settings → Integrations.'
     case 'not-found':
-      return 'Jira does not show this issue: it was deleted, or it is hidden from you.'
+      return 'Deleted, or hidden from you: Jira does not show this issue. worfy deletes nothing of what it keeps.'
     case 'unreachable':
-      return `Jira is not reachable: ${failure.message}`
+      if (readAt !== null) return `Jira is not reachable. Showing what was read at ${clock(readAt, now)}.${kept ? ` To ask Jira again, ${again}` : ''}`
+      return `Jira is not reachable. Check the network, then ${kept ? again : 'try again.'}`
+    case 'closed':
+      return `Jira does not let worfy use the tool ${failure.tool}. An administrator of your Atlassian organization can open it.${kept ? ` After that, ${again}` : ''}`
+    case 'limit':
+      return failure.until === undefined ? 'Jira asks to wait.' : `Jira asks to wait until ${clock(failure.until, now)}.`
     case 'unknown-form':
-      return 'Jira answered in a form worfy does not know. Nothing was saved.'
+      return `Jira answered in a form worfy does not know. Nothing was saved, and what was read before stays.${kept ? ` To ask Jira again, ${again}` : ''}`
     case 'refused':
       return failure.message
   }
 }
+
+/** What «Copy report» copies: the tool and the names of the fields. No value of the answer, no address, no text of the team. */
+export const jiraFormReport = (tool: string, fields: readonly string[]): string =>
+  `worfy could not read an answer of Jira.\nTool: ${tool}\nFields: ${fields.filter((field) => field !== '').join(', ') || 'the whole answer'}`
 
 // ── the forms ─────────────────────────────────────────────────────────────────
 
@@ -115,7 +144,15 @@ const comments = z.object({
 export type JiraComments = z.output<typeof comments>
 
 const envelope = z.object({ data: z.unknown() })
-const refusal = z.object({ error: z.literal(true), message: z.string(), statusCode: z.number().int().optional() })
+const refusal = z.object({ error: z.literal(true), message: z.string(), statusCode: z.number().int().optional(), field: z.string().optional().catch(undefined) })
+
+/** What an HTTP status means, whichever way it came: of the request, or inside an answer. Undefined — nothing of its own. */
+function failureOfStatus(tool: JiraReadTool, status: number | undefined, waitMs?: number): JiraFailure | undefined {
+  if (status === 401) return { kind: 'sign-in' }
+  if (status === 403) return { kind: 'closed', tool }
+  if (status === 429) return { kind: 'limit', ...(waitMs === undefined ? {} : { waitMs }) }
+  return status !== undefined && status >= 500 ? { kind: 'unreachable' } : undefined
+}
 
 /** The JSON the text of an answer holds; undefined when the answer has no single text, or the text is no JSON. */
 function jsonOf(result: McpToolResult): { text: string; json: unknown } | undefined {
@@ -134,11 +171,18 @@ function parsed<S extends z.ZodType>(tool: JiraReadTool, result: McpToolResult, 
   const answer = jsonOf(result)
   const error = refusal.safeParse(answer?.json)
   if (error.success) {
-    if (error.data.statusCode === 404) throw new JiraFailed({ kind: 'not-found' })
-    if (error.data.statusCode === 401) throw new JiraFailed({ kind: 'sign-in' })
-    throw new JiraFailed({ kind: 'refused', message: `Jira refused: ${line(error.data.message)}`, ...(error.data.statusCode === 400 ? { badRequest: true as const } : {}) })
+    const { statusCode, message, field } = error.data
+    if (statusCode === 404) throw new JiraFailed({ kind: 'not-found' })
+    throw new JiraFailed(
+      failureOfStatus(tool, statusCode) ?? {
+        kind: 'refused',
+        message: `Jira refused: ${line(message)}`,
+        ...(statusCode === 400 ? { badRequest: { field: field ?? null } } : {}),
+        ...(statusCode === undefined ? { tool } : {}),
+      },
+    )
   }
-  if (result.isError === true && answer !== undefined && answer.json === undefined) throw new JiraFailed({ kind: 'refused', message: `Jira refused: ${line(answer.text)}` })
+  if (result.isError === true && answer !== undefined && answer.json === undefined) throw new JiraFailed({ kind: 'refused', message: `Jira refused: ${line(answer.text)}`, tool })
   const read = schema.safeParse(result.isError === true ? undefined : envelope.safeParse(answer?.json).data?.data)
   if (read.success) return read.data
   // The names of the fields, never a value of the answer.
@@ -158,13 +202,29 @@ export interface JiraSite {
 /** One call to the Integration; it throws JiraFailed `off` when the Project may not use it any more. */
 export type JiraCall = (tool: JiraReadTool, args: Record<string, unknown>) => Promise<IntegrationAnswer>
 
+/** Runs one call together with the reading of its answer: ./pace.ts lets one go at a time and keeps the pauses. */
+export type JiraTurn = <T>(tool: JiraReadTool, read: () => Promise<T>) => Promise<T>
+
+/** Whether Jira refused a search because the site has no field `rank`. */
+const withoutRank = (error: unknown): boolean => {
+  if (!(error instanceof JiraFailed) || error.failure.kind !== 'refused' || error.failure.badRequest === undefined) return false
+  const { field } = error.failure.badRequest
+  return field === null || field.toLowerCase() === 'rank'
+}
+
 export class JiraClient {
-  constructor(private readonly call: JiraCall) {}
+  constructor(
+    private readonly call: JiraCall,
+    private readonly turn: JiraTurn = (_tool, read) => read(),
+  ) {}
 
   /** The answer of `tool` by `schema`. A name outside the list never reaches `call`. */
   async read<S extends z.ZodType>(tool: JiraReadTool, args: Record<string, unknown>, schema: S): Promise<z.output<S>> {
     if (!JIRA_READ_TOOLS.includes(tool)) throw new Error(`worfy does not call ${String(tool)}: it only reads Jira`)
-    const answer = await this.call(tool, args)
+    return this.turn(tool, async () => this.taken(tool, await this.call(tool, args), schema))
+  }
+
+  private taken<S extends z.ZodType>(tool: JiraReadTool, answer: IntegrationAnswer, schema: S): z.output<S> {
     if (answer.ok) return parsed(tool, answer.result, schema)
     const { failure } = answer
     switch (failure.kind) {
@@ -173,14 +233,13 @@ export class JiraClient {
       case 'gone':
         throw new JiraFailed({ kind: 'off' })
       case 'service':
-        throw new JiraFailed({ kind: 'refused', message: `Jira refused: ${line(failure.message)}` })
-      case 'timeout':
-        throw new JiraFailed({ kind: 'unreachable', message: 'it did not answer in time.' })
-      case 'expired':
-        throw new JiraFailed({ kind: 'unreachable', message: 'it ended the connection twice in a row.' })
-      case 'call':
+        throw new JiraFailed({ kind: 'refused', message: `Jira refused: ${line(failure.message)}`, tool })
       case 'connection':
-        throw new JiraFailed({ kind: 'unreachable', message: line(failure.message) })
+        throw new JiraFailed(failureOfStatus(tool, failure.status, failure.retryAfterMs) ?? { kind: 'unreachable' })
+      case 'timeout':
+      case 'expired':
+      case 'call':
+        throw new JiraFailed({ kind: 'unreachable' })
     }
   }
 
@@ -190,9 +249,10 @@ export class JiraClient {
     return answer.resources.filter((each) => each.products.some((product) => product.id === 'jira')).map((each) => ({ id: each.cloudId, url: new URL(each.url).origin }))
   }
 
-  /** One issue; `idOrKey` is of the pattern of an id or a key. */
+  /** One issue; `idOrKey` is of the pattern of an id or a key. A key may have changed since; an id has not. */
   issue(site: JiraSite, idOrKey: string): Promise<JiraIssue> {
-    return this.read('getJiraIssue', { cloudId: site.id, issueIdOrKey: idOrKey, view: 'full', fields: FIELDS }, issue)
+    const asked = issue.refine(({ id }) => id === idOrKey || !/^\d+$/u.test(idOrKey), { path: ['id'] })
+    return this.read('getJiraIssue', { cloudId: site.id, issueIdOrKey: idOrKey, view: 'full', fields: FIELDS }, asked)
   }
 
   /**
@@ -201,26 +261,34 @@ export class JiraClient {
    */
   async children(site: JiraSite, key: JiraRef['key']): Promise<JiraIssue[]> {
     const under = `parent = "${jiraKeySchema.parse(key)}" ORDER BY`
-    try {
-      return await this.search(site, `${under} rank`)
-    } catch (error) {
-      if (!(error instanceof JiraFailed && error.failure.kind === 'refused' && error.failure.badRequest === true)) throw error
-      return this.search(site, `${under} created`)
-    }
+    return this.search(site, `${under} rank`, `${under} created`)
   }
 
-  private async search(site: JiraSite, jql: string): Promise<JiraIssue[]> {
+  /**
+   * The issues `jql` finds. `unranked` is asked instead when Jira refuses the first page for its order: a refusal later on,
+   * of a page token too old for one, ends the reading, or the team's order would be lost with no word about it.
+   */
+  private async search(site: JiraSite, jql: string, unranked?: string): Promise<JiraIssue[]> {
     const found = new Map<string, JiraIssue>()
     let token: string | undefined
     for (let read = 0; read < JIRA_MAX_PAGES; read++) {
-      const answer = await this.read('searchJiraIssuesUsingJql', { cloudId: site.id, jql, maxResults: JIRA_PAGE, view: 'full', fields: FIELDS, ...(token === undefined ? {} : { nextPageToken: token }) }, page)
+      const args = { cloudId: site.id, jql, maxResults: JIRA_PAGE, view: 'full', fields: FIELDS, ...(token === undefined ? {} : { nextPageToken: token }) }
+      // Checked with the form of the answer, inside the turn: a failure thrown after it starts no pause.
+      const next = page.refine(({ isLast, nextPageToken }) => isLast || (typeof nextPageToken === 'string' && nextPageToken !== token), { path: ['nextPageToken'] })
+      let answer: z.output<typeof page>
+      try {
+        answer = await this.read('searchJiraIssuesUsingJql', args, next)
+      } catch (error) {
+        if (unranked === undefined || read > 0 || !withoutRank(error)) throw error
+        return this.search(site, unranked)
+      }
       for (const each of answer.issues) found.set(each.id, each)
-      if (found.size > JIRA_MAX_STORIES || (found.size === JIRA_MAX_STORIES && !answer.isLast)) {
+      // Exactly the most, and «there is more»: the next page tells, since it may be empty.
+      if (found.size > JIRA_MAX_STORIES) {
         throw new JiraFailed({ kind: 'refused', message: `This issue has more than ${JIRA_MAX_STORIES} issues under it: worfy does not read that many.` })
       }
       if (answer.isLast) return [...found.values()]
-      if (typeof answer.nextPageToken !== 'string' || answer.nextPageToken === token) throw new JiraFailed({ kind: 'unknown-form', tool: 'searchJiraIssuesUsingJql', fields: ['nextPageToken'] })
-      token = answer.nextPageToken
+      token = answer.nextPageToken ?? undefined
     }
     throw new JiraFailed({ kind: 'refused', message: `Jira gave the issues under this one in more than ${JIRA_MAX_PAGES} parts: worfy stopped reading.` })
   }

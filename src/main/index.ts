@@ -37,6 +37,7 @@ import { appImageStore } from './images/stores'
 import { bundledHarnessVersion } from './harness/bundled'
 import { refreshLimitsBridge } from './harness/status-line-app'
 import { appAcceptance } from './ipc/acceptance'
+import { integrationStore } from './integrations/store'
 import { continueCutOffRuns, existingAutopilot, sharedAutopilot } from './ipc/autopilot'
 import { liveSessionListeners, type LiveSessionsListener } from './ipc/claude-home'
 import { sharedGateQueue } from './ipc/gate-queue'
@@ -46,6 +47,7 @@ import { appInstaller, onHarnessInstalled } from './ipc/harness'
 import { appUrlMatcher, emit, registerIpc } from './ipc/index'
 import { useProjectWordStore } from './ipc/projects'
 import { appUpdate, startUpdateChecks } from './ipc/update'
+import { readOnlyForEarlierLinks } from './jira/link'
 import { appNoteLink } from './link/notes'
 import { linkedMachinesMet } from './link/first-connection'
 import { appLinkService, onAppLinkStart, startAppLink, stopLinkOnQuit } from './link/service'
@@ -283,6 +285,13 @@ function start(): void {
         app.on('will-quit', startGettingStarted())
       } catch (error) {
         console.error('[getting-started] Getting started did not start', error)
+      }
+      // The Jira links of a worfy from before worfy-jira ticket 04: their Integration becomes Read only for the Project's
+      // Sessions, once, before a Session starts. Not a startup step: worfy runs without it.
+      try {
+        readOnlyForEarlierLinks(projectStore().list().map((project) => projectStore().dataDir(project.id)), () => integrationStore().list())
+      } catch (error) {
+        console.error('[jira] the earlier Jira links were not set to Read only', error)
       }
       // The scheduler of the Assistant's checks of sources (worfy-assistant ticket 04): it pauses while the Mac
       // sleeps and catches up on waking and after a restart. Not a startup step: worfy runs without it.

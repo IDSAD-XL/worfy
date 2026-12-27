@@ -25,7 +25,7 @@ import {
   type ProjectSettingsInput,
 } from '../../shared/projects/action-templates'
 import type { ProjectRule } from '../../shared/assistant/duties'
-import type { ProjectIntegration } from '../../shared/integrations/types'
+import { projectEntryOf, type Integration, type ProjectIntegration } from '../../shared/integrations/types'
 import { enabledCategories } from '../../shared/masking/categories'
 import { OwnWordsLost, type ReadMaskingSettings, saveAgain, storeRefused } from '../../shared/masking/unreadable'
 import type { VendorId } from '../../shared/vendors/vendor'
@@ -131,6 +131,21 @@ export function writeProjectIntegrations(projectDataDir: string, integrations: r
   const current = readProjectSettings(projectDataDir, harness)
   writeSettings(projectDataDir, { ...current, integrations: [...integrations] })
   return readProjectIntegrations(projectDataDir, harness)
+}
+
+/**
+ * Turns the Tools filter of `integration` from All to Read only for this Project's Sessions (worfy-jira ticket 04): what
+ * the first Start work does, once. An Integration «On in: all» with no entry of the Project's gets one; the person's own
+ * list of names, and Read only, stay. False when the Project does not have the Integration at all: nothing was decided.
+ */
+export function limitToReading(projectDataDir: string, integration: Pick<Integration, 'id' | 'onIn'>, harness: HarnessKind = currentHarness().kind): boolean {
+  const entries = readProjectIntegrations(projectDataDir, harness)
+  const entry = projectEntryOf(integration, entries)
+  if (entry?.tools === 'all') {
+    const next: ProjectIntegration = { ...entry, tools: 'read-only' }
+    writeProjectIntegrations(projectDataDir, entries.some((each) => each.id === entry.id) ? entries.map((each) => (each.id === entry.id ? next : each)) : [...entries, next], harness)
+  }
+  return entry !== null
 }
 
 /**

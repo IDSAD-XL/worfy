@@ -8,7 +8,8 @@
 // base64-encoded, the way a service echoes a Basic header, `careless_structured` quotes the credential in
 // `structuredContent`, `careless_resource` in the text of a resource, and `careless_meta` in every `_meta` an answer can
 // carry. Two more are for calls that run at the same time (worfy-polish ticket 440): `held` answers only once the test
-// calls release(), and `http_error` ends with the HTTP status of its argument `status`. A token the test revokes gets 401 from then on; expireSessions() forgets every session, so the next request
+// calls release(), and `http_error` ends with the HTTP status of its argument `status`, and with the header Retry-After of
+// its argument `retryAfter`. The option `refuse` fails a request before any tool answers it (worfy-jira ticket 04). A token the test revokes gets 401 from then on; expireSessions() forgets every session, so the next request
 // gets 404 as the protocol says. Its log names the dataset, never the credential.
 import { randomUUID } from 'node:crypto'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
@@ -47,7 +48,12 @@ export interface ServiceStubOptions {
   tools?: readonly StubTool[]
   /** Answers every `tools/call` in place of the stub's own tools: a fake of one service (test/fixtures/jira/server.ts). */
   answer?: (tool: string, args: Record<string, unknown>) => Record<string, unknown> | Promise<Record<string, unknown>>
+  /** Fails a request that has a session or opens one, in place of its answer; undefined lets it through. */
+  refuse?: (method: string, tool: string | undefined) => StubRefusal | undefined
 }
+
+/** An HTTP error, an error of the protocol, or `drop`: the connection is cut with no answer. */
+export type StubRefusal = { status: number; headers?: Record<string, string>; body?: unknown } | { error: { code: number; message: string } } | 'drop'
 
 /** The tools for calls that run at the same time: `held` waits for release(), `http_error` fails with a given status. */
 export const CONCURRENT_TOOLS: readonly StubTool[] = [
@@ -176,6 +182,11 @@ export async function startServiceStub(options: ServiceStubOptions): Promise<Ser
         response.writeHead(202)
         return response.end()
       }
+      const refusal = options.refuse?.(message.method, message.params?.name)
+      if (refusal === 'drop') return void request.socket.destroy()
+      if (refusal !== undefined) {
+        return 'error' in refusal ? json(response, 200, { jsonrpc: '2.0', id: message.id, error: refusal.error }) : json(response, refusal.status, refusal.body ?? { error: 'refused' }, refusal.headers)
+      }
       if (message.method === 'initialize') {
         const session = randomUUID()
         sessions.set(session, dataset)
@@ -191,7 +202,10 @@ export async function startServiceStub(options: ServiceStubOptions): Promise<Ser
         const name = message.params?.name ?? ''
         if (options.answer !== undefined) return json(response, 200, { jsonrpc: '2.0', id: message.id, result: await options.answer(name, message.params?.arguments ?? {}) })
         if (name === 'broken') return json(response, 500, { error: 'internal', error_description: `failed for ${authorization}, token ${bearer}` })
-        if (name === 'http_error') return json(response, Number(message.params?.arguments?.status ?? 500), { error: 'refused' })
+        if (name === 'http_error') {
+          const { status, retryAfter } = message.params?.arguments ?? {}
+          return json(response, Number(status ?? 500), { error: 'refused' }, typeof retryAfter === 'string' ? { 'retry-after': retryAfter } : {})
+        }
         if (name === 'held') {
           await released
           return json(response, 200, { jsonrpc: '2.0', id: message.id, result: { content: [{ type: 'text', text: `held in ${dataset}` }] } })
