@@ -526,8 +526,11 @@ back_then_refused "an ignored new file where a moved one was" "the repository ha
 check "an ignored new file where a moved one was: kept" grep -q "written anew" "$R/$ONE"
 g -C "$R" checkout -q -- "$ONE"
 move_then_back "that new file put back by hand"
-# Killed between the removal and its commit: the files are gone from git's index, and one is written anew.
+# Killed between the removal and its commit: the files are gone from git's index, and one is written anew. The kill comes
+# before the removal, so the removal and what the marker says of it are made here.
 kill_at from-commit
+check "killed before the removal: the marker says it had not begun" grep -q '"removing": false' "$MARKER"
+sed 's/"removing": false/"removing": true/' "$MARKER" >"$T/marker" && mv "$T/marker" "$MARKER"
 g -C "$R" rm -r -q -- .scratch
 mkdir -p "$R/.scratch/epic-a/issues"
 printf 'written anew\n' >"$R/$ONE"

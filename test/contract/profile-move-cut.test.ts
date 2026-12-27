@@ -7,7 +7,7 @@
 // writes over or deletes a file somebody else wrote. Every repository and home is temporary; the signal goes to the
 // process group this file started, by its pid.
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -560,6 +560,20 @@ async function movesNow(to: 'full' | 'silent'): Promise<void> {
   expect(has(into)).toEqual(ALL)
   expect(existsSync(marker)).toBe(false)
 }
+/** The commands of the messages, whole, as a person copies them. */
+const COMMIT = /git -C \S+ --literal-pathspecs commit .+?(?=, then move again)/u
+const CHECKOUT = /git -C \S+ --literal-pathspecs checkout .+?(?=, commit them)/u
+const ADD = /git -C \S+ --literal-pathspecs add .+?(?=, commit them)/u
+/** More files than a message names one by one, committed in `root`. */
+const MANY = Array.from({ length: 25 }, (_, i) => `.scratch/epic-a/it's ${i}.md`)
+function addMany(root: string): void {
+  for (const file of MANY) writeFileSync(at(root, file), textOf(file))
+  git(root, 'add', '-A')
+  git(root, 'commit', '-q', '-m', 'many')
+}
+const hasMany = (root: string): boolean => MANY.every((file) => existsSync(at(root, file)))
+/** The files of the last commit in `root`. */
+const committed = (root: string): string[] => git(root, 'show', '--name-only', '--no-renames', '--format=', '-z').split('\0').filter(Boolean).sort()
 /** Runs the git command a message names, as the person does. */
 function runNamed(said: string, command: RegExp): void {
   const found = command.exec(said)?.[0] ?? ''
@@ -655,9 +669,10 @@ describe.skipIf(process.platform === 'win32').each(BOTH)('somebody works on eith
 
 describe.skipIf(process.platform === 'win32').each(BOTH)('a person goes on working after a cut move to %s mode', (to) => {
   /** The move cut at `command` of the side named, once it did its work. */
-  async function cutAt(command: string, side: 'from' | 'into'): Promise<Sides> {
+  async function cutAt(command: string, side: 'from' | 'into', before: (sides: Sides) => void = () => undefined): Promise<Sides> {
     start(other(to))
     const sides = sidesOf(to)
+    before(sides)
     plan(command, side === 'from' ? sides.fromName : sides.intoName, 'real "$@"; cut')
     interrupted(await move(to))
     return sides
@@ -691,8 +706,18 @@ describe.skipIf(process.platform === 'win32').each(BOTH)('a person goes on worki
     expect(answer.said).toContain(`the move was rolled back; ${FILES.length} files are back in ${from} as a change not committed yet`)
     expect([has(from), has(into), lastSubject(from), existsSync(marker)]).toEqual([ALL, NONE, 'work', false])
     expect(status(from).trim().split('\n').sort()).toEqual(FILES.map((file) => `A  ${file}`).sort())
-    runNamed(answer.said, /git -C \S+ commit -m '[^']+'/u)
-    whole(from)
+    expect(answer.said).toContain('one that a person renamed or deleted there may be among them: delete it first')
+    // Moved again before that commit: the same command, and no stash, after which the move would go on without the files.
+    const again = await move(to)
+    expect(again.said).toContain('has uncommitted changes, workflow files among them')
+    expect(again.said).not.toContain('stash')
+    expect(COMMIT.exec(again.said)?.[0]).toBe(COMMIT.exec(answer.said)?.[0])
+    // What the person has staged of their own stays out of it.
+    writeFileSync(join(from, 'wip.txt'), 'wip\n')
+    git(from, 'add', 'wip.txt')
+    runNamed(again.said, COMMIT)
+    expect([committed(from), status(from).trim(), has(from)]).toEqual([[...FILES].sort(), 'A  wip.txt', ALL])
+    git(from, 'commit', '-q', '-m', 'wip')
     await movesNow(to)
   })
 
@@ -708,9 +733,208 @@ describe.skipIf(process.platform === 'win32').each(BOTH)('a person goes on worki
     expect(answer.said).toContain(`the copies are out of ${into} as a change not committed yet`)
     whole(from)
     expect([has(into), lastSubject(into), existsSync(marker)]).toEqual([NONE, 'work', false])
-    runNamed(answer.said, /git -C \S+ commit -m '[^']+'/u)
-    expect([status(into), readFileSync(join(into, 'work.txt'), 'utf8')]).toEqual(['', 'work\n'])
+    const again = await move(to)
+    expect(again.said).not.toContain('stash')
+    expect(COMMIT.exec(again.said)?.[0]).toBe(COMMIT.exec(answer.said)?.[0])
+    writeFileSync(join(into, 'wip.txt'), 'wip\n')
+    git(into, 'add', 'wip.txt')
+    runNamed(again.said, COMMIT)
+    expect([committed(into), status(into).trim(), readFileSync(join(into, 'work.txt'), 'utf8')]).toEqual([[...FILES].sort(), 'A  wip.txt', 'work\n'])
+    git(into, 'commit', '-q', '-m', 'wip')
     await movesNow(to)
+  })
+
+  it.each([
+    ['from', 'rm'],
+    ['into', 'add'],
+  ] as const)('more files than a message names, on the side "%s": the command reads them from a list, which goes with the next move', async (side, command) => {
+    const sides = await cutAt(command, side, ({ from }) => addMany(from))
+    const root = sides[side]
+    commitWork(root)
+    const answer = await move(to)
+    expect(answer.said).toContain('--pathspec-from-file=')
+    writeFileSync(join(root, 'wip.txt'), 'wip\n')
+    git(root, 'add', 'wip.txt')
+    runNamed(answer.said, COMMIT)
+    expect([committed(root), status(root).trim()]).toEqual([[...FILES, ...MANY].sort(), 'A  wip.txt'])
+    git(root, 'commit', '-q', '-m', 'wip')
+    await movesNow(to)
+    expect([hasMany(sides.into), hasMany(sides.from)]).toEqual([true, false])
+    expect(readdirSync(dirname(marker)).filter((name) => name.startsWith('.move'))).toEqual([])
+  })
+
+  it('commits of a person on both sides, more files than a message names: two commands, each with its own list', async () => {
+    const { from, into } = await cutAt('commit', 'from', (sides) => addMany(sides.from))
+    commitWork(from)
+    commitWork(into)
+    mkdirSync(dirname(at(from, ONE)), { recursive: true })
+    writeFileSync(at(from, ONE), 'mine\n')
+    const commands = [...(await move(to)).said.matchAll(/git -C \S+ --literal-pathspecs commit .+?--pathspec-file-nul/gu)].map(([command]) => command)
+    expect(commands).toHaveLength(2)
+    for (const command of commands) runNamed(command, /.+/u)
+    const all = [...FILES, ...MANY].sort()
+    expect([committed(from), committed(into)]).toEqual([all.filter((file) => file !== ONE), all])
+    expect([status(from).trim(), status(into), readFileSync(at(from, ONE), 'utf8')]).toEqual([`AM ${ONE}`, '', 'mine\n'])
+  })
+
+  it('a file that came back and was edited before it is committed is not in the command', async () => {
+    const { from, into } = await cutAt('rm', 'from')
+    commitWork(from)
+    await move(to)
+    writeFileSync(at(from, ONE), 'mine\n')
+    runNamed((await move(to)).said, COMMIT)
+    expect([committed(from), status(from).trim(), readFileSync(at(from, ONE), 'utf8')]).toEqual([FILES.filter((file) => file !== ONE).sort(), `AM ${ONE}`, 'mine\n'])
+    const answer = await move(to)
+    expect(answer.said).toContain(`workflow files among them (${ONE}): look at git -C ${from} diff, then commit them, then move again`)
+    git(from, 'commit', '-q', '-a', '-m', 'mine')
+    await movesNow(to)
+    expect(readFileSync(at(into, ONE), 'utf8')).toBe('mine\n')
+  })
+
+  it('a file somebody writes where a copy was is not in the command that takes the copies out', async () => {
+    const { into } = await cutAt('add', 'into')
+    commitWork(into)
+    await move(to)
+    mkdirSync(dirname(at(into, ONE)), { recursive: true })
+    writeFileSync(at(into, ONE), 'mine\n')
+    runNamed((await move(to)).said, COMMIT)
+    expect([committed(into), readFileSync(at(into, ONE), 'utf8')]).toEqual([FILES.filter((file) => file !== ONE).sort(), 'mine\n'])
+  })
+
+  it('a rollback cut off between the index and the files still says what to commit', async () => {
+    const { from, fromName } = await cutAt('rm', 'from')
+    commitWork(from)
+    plan('checkout-index', fromName, 'cut')
+    interrupted(await move(to))
+    const answer = await move(to)
+    expect(answer.said).toContain(`${FILES.length} files are back in ${from} as a change not committed yet`)
+    runNamed(answer.said, COMMIT)
+    await movesNow(to)
+  })
+
+  /** A day of work on the Tickets: one renamed, one deleted, both committed. */
+  const RENAMED = '.scratch/epic-a/issues/01-renamed.md'
+  function renameAndDrop(root: string): void {
+    git(root, 'mv', ONE, RENAMED)
+    git(root, 'rm', '-q', TWO)
+    git(root, 'commit', '-q', '-m', 'rename 01, drop 02')
+  }
+  const tickets = (root: string): string[] => readdirSync(at(root, '.scratch/epic-a/issues')).sort()
+
+  it.each(['add', 'commit'])('a Ticket renamed and one deleted after a cut in git %s, before anything was removed: neither comes back', async (command) => {
+    const { from, into } = await cutAt(command, 'into')
+    renameAndDrop(from)
+    writeFileSync(at(from, 'HANDOFF.md'), 'edited\n')
+    const refused = await move(to)
+    expect(refused.said).toContain('the move had deleted nothing there yet')
+    expect(refused.said).toContain('commit or stash them first')
+    expect(refused.said).not.toMatch(/not committed yet|not as committed/u)
+    expect([tickets(from), status(from).trim(), has(into), existsSync(marker)]).toEqual([['01-renamed.md'], 'M HANDOFF.md', NONE, false])
+    git(from, 'commit', '-q', '-a', '-m', 'edited')
+    expect((await move(to)).code).toBe(0)
+    expect([tickets(into), readFileSync(at(into, 'HANDOFF.md'), 'utf8')]).toEqual([['01-renamed.md'], 'edited\n'])
+  })
+
+  it('a marker of an earlier version does not say whether git rm began: they come back, the answer says so, and deleted again they stay out of the commit', async () => {
+    const { from, into } = await cutAt('add', 'into')
+    const old = JSON.parse(readFileSync(marker, 'utf8')) as Record<string, unknown>
+    expect(old.removing).toBe(false)
+    delete old.removing
+    writeFileSync(marker, JSON.stringify(old))
+    renameAndDrop(from)
+    const answer = await move(to)
+    expect(answer.said).toContain(`2 files are back in ${from} as a change not committed yet`)
+    expect(answer.said).toContain('one that a person renamed or deleted there may be among them: delete it first')
+    expect(tickets(from)).toEqual(['01-one.md', '01-renamed.md', '02-two.md'])
+    rmSync(at(from, ONE))
+    runNamed(answer.said, COMMIT)
+    expect([tickets(from), status(from), git(from, 'ls-files', '--', ONE)]).toEqual([['01-renamed.md', '02-two.md'], '', ''])
+    expect((await move(to)).code).toBe(0)
+    expect(tickets(into)).toEqual(['01-renamed.md', '02-two.md'])
+  })
+
+  it('a cut right before git rm, with the marker saying it began: nothing was deleted, and the next move goes on', async () => {
+    start(other(to))
+    plan('rm', sidesOf(to).fromName, 'cut')
+    interrupted(await move(to))
+    expect([(JSON.parse(readFileSync(marker, 'utf8')) as { removing: boolean }).removing, has(sidesOf(to).from)]).toEqual([true, ALL])
+    await movesNow(to)
+  })
+
+  it('an amend that adds a file to the commit of the removal stays: the files come back as a change to commit', async () => {
+    const { from, into } = await cutAt('commit', 'from')
+    writeFileSync(join(from, 'work.txt'), 'work\n')
+    git(from, 'add', 'work.txt')
+    git(from, 'commit', '-q', '--amend', '--no-edit')
+    const amended = head(from)
+    const answer = await move(to)
+    expect(answer.said).toContain(`${FILES.length} files are back in ${from} as a change not committed yet`)
+    expect([head(from), committed(from).includes('work.txt'), has(from), has(into)]).toEqual([amended, true, ALL, NONE])
+    runNamed(answer.said, COMMIT)
+    await movesNow(to)
+  })
+
+  it('a merge that brought a newer Ticket and kept its removal: the answer names it', async () => {
+    const { from } = await cutAt('commit', 'from', ({ from: root }) => {
+      git(root, 'checkout', '-q', '-b', 'up')
+      writeFileSync(at(root, ONE), 'newer\n')
+      git(root, 'commit', '-q', '-a', '-m', 'newer')
+      git(root, 'checkout', '-q', 'main')
+    })
+    expect(() => git(from, 'merge', '-q', 'up')).toThrow()
+    git(from, 'rm', '-q', ONE)
+    git(from, 'commit', '-q', '-m', 'merged')
+    expect((await move(to)).said).toContain(`the history there has another version of ${ONE} since the move began`)
+  })
+
+  it('the branch to go back to is open in another worktree: the answer says where', async () => {
+    const { from } = await cutAt('commit', 'from')
+    git(from, 'checkout', '-q', '-b', 'e/01')
+    const linked = join(scratch, 'linked')
+    git(from, 'worktree', 'add', '-q', linked, 'main')
+    const answer = await move(to)
+    expect(answer.said).toContain(`it is open in the worktree ${linked}, check out another one there first; run git -C ${from} checkout main, then move again`)
+    git(linked, 'checkout', '-q', '-b', 'e/02')
+    runNamed(answer.said, /git -C \S+ checkout \S+(?=, then)/u)
+    await movesNow(to)
+  })
+
+  it.each([
+    ['by name', false],
+    ['from a list', true],
+  ])('the files to check out on a branch of another line, %s: what a person wrote there is not written over, whatever the command', async (_how, many) => {
+    const { from, into } = await cutAt('rm', 'from', ({ from: root }) => {
+      if (many) addMany(root)
+    })
+    // A branch with a Ticket of its own at the place of one, edited since, and one written anew that git ignores.
+    git(from, 'checkout', '-q', '--orphan', 'elsewhere')
+    mkdirSync(dirname(at(from, ONE)), { recursive: true })
+    writeFileSync(at(from, TWO), 'theirs\n')
+    git(from, 'add', '-A')
+    git(from, 'commit', '-q', '-m', 'elsewhere')
+    writeFileSync(at(from, TWO), 'edited\n')
+    writeFileSync(at(from, ONE), 'written anew\n')
+    mkdirSync(join(from, '.git', 'info'), { recursive: true })
+    writeFileSync(join(from, '.git', 'info', 'exclude'), '01-one.md\n')
+    const old = JSON.parse(readFileSync(marker, 'utf8')) as Record<string, unknown>
+    delete old.fromRef
+    writeFileSync(marker, JSON.stringify(old))
+    const theirs = (): string[] => [readFileSync(at(from, ONE), 'utf8'), readFileSync(at(from, TWO), 'utf8')]
+    const answer = await move(to)
+    expect(answer.said).toContain('are missing there')
+    expect(answer.said.includes('--pathspec-from-file=')).toBe(many)
+    runNamed(answer.said, CHECKOUT)
+    expect(theirs()).toEqual(['written anew\n', 'edited\n'])
+    expect([has(from), hasMany(from)]).toEqual([ALL, many])
+    git(from, 'commit', '-q', '-m', 'back')
+    // Nothing is missing now; the one written anew is only unknown to git.
+    const next = await move(to)
+    expect(next.said).toContain(`files of the move stand there that git does not have (${ONE})`)
+    runNamed(next.said, ADD)
+    expect([theirs(), status(from).trim().split('\n')]).toEqual([['written anew\n', 'edited\n'], [`A  ${ONE}`, ` M ${TWO}`]])
+    git(from, 'commit', '-q', '-a', '-m', 'mine')
+    await movesNow(to)
+    expect([readFileSync(at(into, ONE), 'utf8'), readFileSync(at(into, TWO), 'utf8')]).toEqual(['written anew\n', 'edited\n'])
   })
 
   it('an amend of the commit of the move keeps the version of the person', async () => {
@@ -789,10 +1013,14 @@ describe.skipIf(process.platform === 'win32').each(BOTH)('a person goes on worki
     const named = await move(to)
     expect(named.said).toContain('files are missing there')
     expect([has(from), existsSync(marker)]).toEqual([NONE, true])
-    runNamed(named.said, /git -C \S+ checkout [0-9a-f]+ -- [^,]+/u)
+    runNamed(named.said, CHECKOUT)
     expect(has(from)).toEqual(ALL)
-    expect((await move(to)).said).toContain('was rolled back first')
+    // Not committed as told: the next answer has the command for that too.
+    const last = await move(to)
+    expect(last.said).toContain('the move was rolled back')
     expect([has(from), existsSync(marker)]).toEqual([ALL, false])
+    runNamed(last.said, COMMIT)
+    await movesNow(to)
   })
 
   it('the commit the move began at rewritten on the same branch: the files come back all the same', async () => {

@@ -124,11 +124,19 @@ rollback; the reason says how to go on, and the marker stays until then:
 
 - a copy was changed at the new place: take your version elsewhere, delete that copy, move again;
 - something else stands where a moved file or its folder was: take it elsewhere, move again;
-- another branch is checked out, and the move's commit is on the first one, or files are missing: the reason has the `git checkout` to run.
+- another branch is checked out, and the move's commit is on the first one, or files are missing: the reason has the `git checkout` to run,
+  and the worktree that has that branch open, if one does. Files are checked out by name, and only those that do not stand there.
+
+The marker says when the move is about to delete the first file. Cut off before that, it took nothing from the side the files
+leave, and that side is not touched: a Ticket somebody renamed or deleted there since does not come back.
 
 A person's commit is never taken back. When one lies above the move's commit, or took what git had staged with it, the
 files come back (or the copies go) as a change that is not committed yet: the reason has the `git commit` to run before
-the next move. Uncommitted changes and new files stop the rollback no more than that; the move after it refuses them as always. A file of the
+the next move, and so has every refusal until it is run (a stash would take these files out of the move). The command commits these
+files by name and nothing else a person has staged; more than 20 names go into a list beside the marker
+(`.move-files-repository`, `.move-files-workflow`), which the next move deletes. A Ticket somebody renamed or deleted after the move had
+begun to delete comes back too: the reason says to delete it again first, and names a file the history has another version of
+since. Uncommitted changes and new files stop the rollback no more than that; the move after it refuses them as always. A file of the
 move that is not as committed after the rollback is named: somebody edited it, or git was cut off while writing it. The
 copies are deleted one by one by name: a folder goes only once it is empty, and a repository the move made only with no
 commit or file of anybody else in it. A marker that
