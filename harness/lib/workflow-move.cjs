@@ -890,14 +890,24 @@ function commandFor(root, args, files, list) {
 
 /**
  * The files `ours` takes that are staged in `root` as new (`change` "A") or as removed ("D"), and how to commit them and
- * nothing else: { files, how }, null without any. One changed on the disk since is not in the command: it would go in unseen.
+ * nothing else: { files, how, drop }, null without any. One changed on the disk since is not in the command: it would go in unseen.
+ * `drop`: with "A", how to delete the files of that command instead, all of them: git commits no change made of nothing; else null.
+ * New ones that are all gone from the disk are no change to commit either: `how` takes them out of what is staged.
  */
 function commitFirst(root, change, ours, list) {
     const found = statusOf(root).filter((e) => e.xy[0] === change && ours(e.file))
     if (found.length === 0) return null
     const ready = found.filter((e) => e.xy[1] === " " && (change === "A" || atPlaceOf(root, e.file) === null)).map((e) => e.file)
     const message = change === "A" ? "Add the workflow files" : "Take the copies of the workflow files out"
-    return { files: found.map((e) => e.file), how: ready.length > 0 ? `run ${commandFor(root, ["commit", "-m", message, "--only"], ready, list)}` : `look at git -C ${quoted(root)} diff, then commit them` }
+    const gone = change === "A" ? found.filter((e) => e.xy[1] === "D").map((e) => e.file) : []
+    const how =
+        ready.length > 0
+            ? `run ${commandFor(root, ["commit", "-m", message, "--only"], ready, list)}`
+            : gone.length > 0
+              ? `run ${commandFor(root, ["rm", "--cached"], gone, list)}`
+              : `look at git -C ${quoted(root)} diff, then commit them`
+    const drop = change === "A" && ready.length > 0 ? `run ${commandFor(root, ["rm", "-f"], ready, list)}` : null
+    return { files: found.map((e) => e.file), how, drop }
 }
 
 /** How to get back to the branch `ref`, not checked out in `root`. */
@@ -1064,7 +1074,11 @@ function putBack(marker, profileDir, { copied = null, alive = () => {} } = {}) {
         const since = marker.fromHead === null || from.top === null ? new Map() : versionsIn(source, `${marker.fromHead}..${from.top}`, marker.rels, false)
         const others = again.files.filter((f) => [...(since.get(f) ?? [])].some((blob) => blob !== undefined && blob !== began.get(f)?.blob))
         const history = others.length > 0 ? `; the history there has another version of ${shown(others)} since the move began` : ""
-        notes.push(`${n === 1 ? "a file is" : `${n} files are`} back in ${source} as a change not committed yet (${shown(again.files)}), since the last commit there does not have them${history}; one that a person renamed or deleted there may be among them: delete it first with a plain rm, not git rm, after which the commit fails; ${again.how}`)
+        const theirs =
+            n === 1 && again.drop !== null
+                ? `when a person renamed or deleted it there, ${again.drop} instead of the commit`
+                : `one that a person renamed or deleted there may be among them: delete it first with a plain rm, not git rm, after which the commit fails${again.drop === null ? "" : `, or, to delete all the files of the commit, ${again.drop} instead`}`
+        notes.push(`${n === 1 ? "a file is" : `${n} files are`} back in ${source} as a change not committed yet (${shown(again.files)}), since the last commit there does not have them${history}; ${theirs}; ${again.how}`)
     }
     alive()
 

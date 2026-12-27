@@ -136,7 +136,8 @@ the next move, and so has every refusal until it is run (a stash would take thes
 files by name and nothing else a person has staged; more than 20 names go into a list beside the marker
 (`.move-files-repository`, `.move-files-workflow`), which the next move deletes. A Ticket somebody renamed or deleted after the move had
 begun to delete comes back too: the reason says to delete it again first, with a plain `rm` (after `git rm` the command, which names
-the file, fails), and names a file the history has another version of
+the file, fails); to delete all the files of that command, or the only one, it has a `git rm` to run instead, for nothing would be left to commit. When
+they are gone already, the next refusal has the command that takes them out of what is staged. The reason names a file the history has another version of
 since. Uncommitted changes and new files stop the rollback no more than that; the move after it refuses them as always. A file of the
 move that is not as committed after the rollback is named: somebody edited it, or git was cut off while writing it. The
 copies are deleted one by one by name: a folder goes only once it is empty, and a repository the move made only with no

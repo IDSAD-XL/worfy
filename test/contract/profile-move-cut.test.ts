@@ -845,7 +845,7 @@ describe.skipIf(process.platform === 'win32').each(BOTH)('a person goes on worki
     renameAndDrop(from)
     const answer = await move(to)
     expect(answer.said).toContain(`2 files are back in ${from} as a change not committed yet`)
-    expect(answer.said).toContain('one that a person renamed or deleted there may be among them: delete it first with a plain rm, not git rm, after which the commit fails; run git')
+    expect(answer.said).toContain('one that a person renamed or deleted there may be among them: delete it first with a plain rm, not git rm, after which the commit fails, or, to delete all the files of the commit, run git -C')
     expect(tickets(from)).toEqual(['01-one.md', '01-renamed.md', '02-two.md'])
     // Why the answer says a plain rm: git does not know the file after git rm, and the command names it.
     git(from, 'rm', '-q', '-f', ONE)
@@ -855,6 +855,32 @@ describe.skipIf(process.platform === 'win32').each(BOTH)('a person goes on worki
     rmSync(at(from, ONE))
     runNamed(answer.said, COMMIT)
     expect([tickets(from), status(from), git(from, 'ls-files', '--', ONE)]).toEqual([['01-renamed.md', '02-two.md'], '', ''])
+    expect((await move(to)).code).toBe(0)
+    expect(tickets(into)).toEqual(['01-renamed.md', '02-two.md'])
+  })
+
+  it.each([
+    ['by the command the answer names', true],
+    ['with a plain rm, after which there is nothing to commit: the next answer has the command for that', false],
+  ])('every file that came back is deleted again %s (worfy-polish 508)', async (_what, named) => {
+    const { from, into } = await cutAt('add', 'into')
+    const old = JSON.parse(readFileSync(marker, 'utf8')) as Record<string, unknown>
+    delete old.removing
+    writeFileSync(marker, JSON.stringify(old))
+    git(from, 'mv', ONE, RENAMED)
+    git(from, 'commit', '-q', '-m', 'rename 01')
+    const answer = await move(to)
+    expect(answer.said).toContain(`a file is back in ${from} as a change not committed yet`)
+    expect(answer.said).toContain('; when a person renamed or deleted it there, run git -C')
+    if (named) runNamed(answer.said, /git -C \S+ --literal-pathspecs rm -f -- \S+(?= instead of the commit; run git)/u)
+    else {
+      rmSync(at(from, ONE))
+      expect(() => runNamed(answer.said, COMMIT)).toThrow()
+      const again = await move(to)
+      expect(again.said).toContain('has uncommitted changes, workflow files among them')
+      runNamed(again.said, /git -C \S+ --literal-pathspecs rm --cached .+?(?=, then move again)/u)
+    }
+    expect([tickets(from), status(from)]).toEqual([['01-renamed.md', '02-two.md'], ''])
     expect((await move(to)).code).toBe(0)
     expect(tickets(into)).toEqual(['01-renamed.md', '02-two.md'])
   })

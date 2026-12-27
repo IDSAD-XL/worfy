@@ -369,7 +369,7 @@
 //                                    Orchestrator back
 //   run-stopping   reason, wave,     a graceful Stop (worfy-week ticket 18, ADR-0051): the run takes
 //                  tickets, inWork,  no new Ticket and told the Orchestrator so; it ends with
-//                  left?             run-stopped once the turn and the background tasks are over, or
+//                  left?, held?      run-stopped once the turn and the background tasks are over, or
 //                                    at the quit or the next start of worfy when that comes first
 //                                    (worfy-polish ticket 315): such a run is not continued.
 //                                    reason: `user-stop`; wave and tickets as in wave-started, but in
@@ -381,7 +381,9 @@
 //                                    claimed Tickets nobody works on that the run-stopped to come names
 //                                    for the next run (worfy-polish ticket 499), so that a crash before
 //                                    it does not lose them; absent without any, as at a Stop once
-//                                    the turn of a Wave has begun, and in older journals. One per run
+//                                    the turn of a Wave has begun, and in older journals. held: as in
+//                                    the run-stopped to come, so that a crash before it does not lose
+//                                    them (worfy-polish ticket 508). One per run
 //   gate-queue     text              the run had no Wave to send (it was to stop with `no-ready-wave`
 //                                    or `blocked-tickets`, or `waits-owner` since worfy-autopilot-queue
 //                                    ticket 21) on the machine with the role `serve` of
@@ -424,7 +426,7 @@
 //                                    background task when the run ended, with any reason: the next
 //                                    run takes them. A run may hold one after its last wave-started
 //                                    (worfy-polish ticket 508); absent without any, and in older
-//                                    journals, whose last wave-started says it
+//                                    journals: the last run-stopping or wave-started says it
 //                  cutAt?            cutAt: the time of the line before, when a person had stopped the
 //                                    run, a crash cut it off and the next start of worfy wrote this
 //                                    line (worfy-polish ticket 315): the run was over then, and the Run
@@ -778,7 +780,7 @@ export const journalEventSchema = z.discriminatedUnion('kind', [
   event('guard-deny', { session, rule: text, tool: text, command: z.string().max(COMMAND_MAX), refusedAt: isoTime, agent: text.optional(), ticket: text.optional() }),
   event('human-input', { source: z.enum(HUMAN_INPUT_SOURCES), what: text }),
   event('background-tasks', { tasks }),
-  event('run-stopping', { reason: text, wave: count, tickets: z.array(text), inWork: z.array(text), left: z.array(text).optional() }),
+  event('run-stopping', { reason: text, wave: count, tickets: z.array(text), inWork: z.array(text), left: z.array(text).optional(), held: z.array(text).optional().catch(undefined) }),
   event('gate-queue', { text }),
   event('gate-queue-finished', {}),
   event('run-stopped', { reason: text, tasks: tasks.optional(), tickets: z.array(text).optional(), held: z.array(text).optional().catch(undefined), lastText: z.string().max(LAST_TEXT_MAX).optional(), actual, message: z.string().max(LAST_TEXT_MAX).optional(), cutAt: isoTime.optional().catch(undefined) }),

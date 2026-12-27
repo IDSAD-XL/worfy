@@ -138,10 +138,11 @@ is not named.
 
 When the next run takes over the Session of a stopped run with a background task still alive, it holds those
 Tickets: the task may work on one of them. The run looks at the tasks again right before each Wave goes: a person may start one
-while the run waits, for the Start window say, and the claimed Tickets that Wave would take along are held then too. A Ticket
-given back by **Checked, include** is not held: that is the person's word. A Wave takes the held Tickets once no such task is
-left, a later one of the same run or the first of the run after it; `held` of `wave-started` and of `run-stopped` names them until
-then. One whose status changes meanwhile is a person's. A run that finds nothing else to send stops, and its message names the
+while the run waits, for the Start window say, and the claimed Tickets that Wave would take along are held then too. So is an open
+Ticket whose worktree branch cannot be read, for that branch may hold a claim. A Ticket given back by **Checked, include** is not
+held, also when the run was stopped or worfy restarted before a Wave took it: that is the person's word. A Wave takes the held Tickets once no such task is
+left, a later one of the same run or the first of the run after it; `held` of `wave-started`, `run-stopping` and `run-stopped` names them
+until then. One whose status changes meanwhile is a person's. A run that finds nothing else to send stops, and its message names the
 held Tickets and the task, if one still runs. The start reads this list from the
 journals of the Project's runs, not from memory, so it survives a restart of the app (see [the journal as the run's
 checkpoint](#the-journal-as-the-runs-checkpoint)).

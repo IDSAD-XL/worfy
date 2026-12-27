@@ -56,12 +56,14 @@
 //   so the continuation of a Run a restart cut off before that Wave still takes it along (worfy-polish ticket 333).
 //   `carried`: the part a Run over named Tickets does not name; it stays for a later Run of the whole Epic.
 //   `held`: the claimed Tickets the last Wave left out because a background task was alive in the Session (its wave-started
-//   says so, and the run-stopped, for one held after that Wave); resumable until a later Wave takes it or its status
+//   says so, and the run-stopping and the run-stopped, for one held after that Wave); resumable until a later Wave takes it or its status
 //   changes (worfy-polish tickets 503, 508).
 // - Unknown side effects (worfy-continuity ticket 07): the marks still open — an unknown-side-effects line, or one the
 //   Run before on the same Epic left open (`before.marks`), without a later side-effects-checked of that Ticket — and
 //   the Tickets included by Checked, include that no later wave-started carried yet. A marked Ticket is never
-//   resumable, whatever run-stopped names; an included one is, once the Run is no longer cut off.
+//   resumable, whatever run-stopped names; an included one is, once the Run is no longer cut off. `includedBefore`: those
+//   the Run before left included, while this one still has them to take or to carry, for no background task holds a Ticket
+//   a person gave back (worfy-polish ticket 508).
 import type { EpicFinish } from './epic-queue'
 import { type ContinuedAfter, type JournalEvent, parseJournal, type RunWaitKind } from './journal'
 import type { RunMode } from './run-mode'
@@ -93,6 +95,8 @@ export interface LeftOver {
   resumable: readonly string[]
   /** The marks of Unknown side effects still open on that Epic (worfy-continuity ticket 07); absent: none. */
   marks?: readonly { ticket: string; actions: readonly string[] }[]
+  /** Of `resumable`, those a person gave back by Checked, include and no Wave took since (worfy-polish ticket 508); absent: none. */
+  included?: readonly string[]
 }
 
 export interface RunCheckpoint {
@@ -146,11 +150,13 @@ export interface RunCheckpoint {
   unknownSideEffects: { epic: string; ticket: string; actions: string[] }[]
   /** The Tickets given back by Checked, include that no later Wave carried yet, in order of their lines. */
   included: { epic: string; ticket: string }[]
+  /** Of `given` and `carried`, those the Run before left included (LeftOver.included), their status the same since. */
+  includedBefore: string[]
   /** The Tickets the Run before left to this one (`before`) while it has sent no Wave; none after that, or on a later Epic of its queue. */
   given: string[]
   /** Of the Tickets the Run before left, those a Run over named Tickets does not name: it leaves them to the next Run. */
   carried: string[]
-  /** The Tickets the last Wave did not take along for a live background task (`held` of its wave-started, or of the run-stopped), their status the same since. */
+  /** The Tickets the last Wave did not take along for a live background task (`held` of its wave-started, or of the run-stopping or run-stopped), their status the same since. */
   held: string[]
   /** The Tickets the next Run of the Epic takes along, in number order. */
   resumable: string[]
@@ -177,6 +183,7 @@ export function runCheckpoint(events: readonly JournalEvent[], options: { skippe
   let open: { tickets: string[]; out: Set<string> } | null = null
   let noWaveSince = false
   let held: string[] = []
+  let includedBefore = options.before?.epic === first ? [...(options.before.included ?? [])] : []
   // Declared with `as`: TypeScript would narrow a plain `= null` to null for the reads inside the loop.
   let waiting = null as RunCheckpoint['waiting']
   let retry: RunCheckpoint['retry'] = null
@@ -239,6 +246,7 @@ export function runCheckpoint(events: readonly JournalEvent[], options: { skippe
         break
       case 'ticket-status':
         if (event.epic === epic) held = held.filter((ticket) => ticket !== event.ticket)
+        if (event.epic === first) includedBefore = includedBefore.filter((ticket) => ticket !== event.ticket)
         if (open === null || event.epic !== epic) break
         if (event.state === 'done' || event.state === 'blocked') open.out.add(event.ticket)
         else open.out.delete(event.ticket)
@@ -284,10 +292,11 @@ export function runCheckpoint(events: readonly JournalEvent[], options: { skippe
       case 'run-stopping':
         stopping = event.reason
         stoppingLeft = [...(event.left ?? [])]
+        if (event.held !== undefined) held = [...event.held]
         break
       case 'run-stopped':
         stopped = { reason: event.reason, tickets: [...(event.tickets ?? [])], at: event.at }
-        // A line without it, of a build before worfy-polish ticket 508 say, leaves what the last wave-started held.
+        // A line without it, of a build before worfy-polish ticket 508 say, leaves what the line before said.
         if (event.held !== undefined) held = [...event.held]
         waiting = null
         break
@@ -326,6 +335,7 @@ export function runCheckpoint(events: readonly JournalEvent[], options: { skippe
   const given = wave === 0 && epic === first ? left : []
   const named = start?.tickets ?? null
   const carried = named === null ? [] : left.filter((ticket) => !named.includes(ticket))
+  includedBefore = includedBefore.filter((ticket) => given.includes(ticket) || carried.includes(ticket))
   const interrupted = stopped !== null && (RESUMABLE_STOPS.has(stopped.reason) || (noWaveSince && leavesCutOffWave(stopped.reason))) ? stopped.tickets : []
   const marked = new Set([...marks.values()].filter((mark) => mark.epic === epic).map((mark) => mark.ticket))
   const giveBack = [...included.values()].filter((each) => each.epic === epic).map((each) => each.ticket)
@@ -356,6 +366,7 @@ export function runCheckpoint(events: readonly JournalEvent[], options: { skippe
     cutOff,
     unknownSideEffects: [...marks.values()],
     included: [...included.values()],
+    includedBefore,
     given,
     carried,
     held,
@@ -380,7 +391,9 @@ export function resumableAfter(runs: readonly (readonly JournalEvent[])[]): Left
     const checkpoint = runCheckpoint(events, { before: left })
     if (checkpoint === null) continue
     const marks = checkpoint.unknownSideEffects.filter((mark) => mark.epic === checkpoint.epic).map((mark) => ({ ticket: mark.ticket, actions: mark.actions }))
-    left = { epic: checkpoint.epic, resumable: checkpoint.resumable, ...(marks.length === 0 ? {} : { marks }) }
+    const back = new Set([...checkpoint.included.filter((each) => each.epic === checkpoint.epic).map((each) => each.ticket), ...(checkpoint.epic === checkpoint.first ? checkpoint.includedBefore : [])])
+    const included = checkpoint.resumable.filter((ticket) => back.has(ticket))
+    left = { epic: checkpoint.epic, resumable: checkpoint.resumable, ...(marks.length === 0 ? {} : { marks }), ...(included.length === 0 ? {} : { included }) }
   }
   return left
 }
