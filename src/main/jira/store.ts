@@ -137,6 +137,7 @@ const tableSchema = z.object({
   foreign: z.array(z.string()),
   rests: z.record(z.string(), z.array(z.string())).optional(),
   sought: z.array(z.string()).optional(),
+  byHand: z.array(z.string()).optional(),
 })
 
 /** The files of one Project's Jira view, in its data folder `dataDir`. */

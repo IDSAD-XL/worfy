@@ -125,6 +125,20 @@ header with no key after it.
 `--access-token`, `--api-token` and `--auth-token`. A word of letters after one of these five options and a space is read
 as text: `the --client-secret option`.
 
+**Words that are no secret.** Some words stand where a secret would and are none, in every form above, in any letter case:
+
+- the words secrets are called by, and stand-ins for one: `access`, `refresh`, `client`, `secret`, `token`, `password`,
+  `credentials`, `key`, `word`, `value`, `invalid`, `test`, `dummy`, `fake`, `example`, `placeholder`, `changeme`, their
+  plurals, and the Russian words for a password, a token, a secret and a key. So `GH_TOKEN=invalid`, `API_KEY: 'secrets'`
+  and `redis://:password@host` stay as they are. The whole value must be such a word: `password1`, `access-2024` and
+  `DB_PASSWORD=test,Kq9` are hidden;
+- a member of a type made of strings: a value in quotes with `|` and another string behind it, on the next line too
+  (`type SecretPart = 'signing' | 'legacy'`). It holds letters, `_` and `-` only; with a digit or another mark in it the
+  value is hidden. A line `NAME='…' | …` of a shell and a row of a Markdown table, a line that starts or ends with `|`,
+  are no type.
+
+The price: a real password that is one of these words, such as `password`, is shown. «Mask» and the own word list hide it.
+
 **The name `pass`.** `DB_PASS`, `smtp.pass` and `pass` name a password as `password` does. The word `pass` of a test report
 or of code is none, and what stands beside it stays: a count, a share, a time or a date (`pass: 12 tests`, `pass=1024`), a
 path of a file, a version (`pass: v2.1.0`), an outcome (`{ pass: 'passed', fail: 'failed' }`), a value without a digit
@@ -387,19 +401,34 @@ stands, inside a word too; a shorter one only as a whole word, with no letter, d
 the rest of the chat when it is shorter than four characters, or reads as a word: letters, hyphens and apostrophes only,
 fewer than 16 characters, and no capital after the first unless all letters are capitals (`password`, `PASSWORD`). A
 closing backtick, comma, full stop, bracket or similar mark behind such a value does not count. The detectors still hide it where it
-stands as a secret. What was hidden by hand is looked for whatever it is, and so is a value after `--secret` or
-`--api-key` or in `API_KEY=`, `JWT_SECRET=` and the like: a word given there is hidden in the rest of the chat too, as a whole word
-when it is shorter than eight characters. A password is looked for so too once it has been one of these as well: after
-`DB_PASS=battery` and `X_KEY=battery` the word `battery` is hidden everywhere.
+stands as a secret. A value after `--secret` or `--api-key` or in `API_KEY=`, `JWT_SECRET=` and the like is not looked for
+either when it is a plain word: letters only, fewer than 16, with no capital in the middle (`meadow`, `Welcome`), or a
+name in code whose every word is one secrets are called by (`client_secret`, `accessToken`, `access-token`). Any other is looked for,
+as a whole word when it is shorter than eight characters: one with a digit, a mark, mixed case or a hyphen, and a name with
+another word in it (`summer_pass`, `HUNTER_KEY`, and so `GH_ENTERPRISE_TOKEN` too). The name of a secret in code counts as a
+word only in a value of this kind: after `DB_PASSWORD=client_secret` it is looked for, and a password found as
+one of this kind later is looked for still. A password that a mark cuts into a plain word and a rest (`sunshine;Kq9`) is hidden whole
+where it is repeated whole.
+
+What a person hid is looked for everywhere, whatever it is: a piece hidden with «Mask», a value put on the own word list
+with «Always mask», and an own word that is a secret of the Session as well. The table notes it, so it holds after a
+restart, in a fork and in the next Session of the Node. A table saved by a worfy before this rule does not say what a
+person hid. There each plain word that was looked for is looked for still, but for the words secrets are called by
+("Words that are no secret"): `access` comes back into the conversation at once. A placeholder that was given stays the
+name of its value. An older worfy that opens the table again looks for every such word as it did; read after that by
+this version, the table counts as an old one.
 
 **Settings.** "Masking" in Project settings holds the level, the category switches, Detect only and the own word list
 ([Projects](projects.md)).
 
 #### What Masking does not cover
 
-- **A short or simple password on a Linked machine.** A password, a key or a token of letters only and shorter than 16
-  characters (`password`, `PASSWORD`; not `qWeRtYui`), and any shorter than four, is hidden there only where a detector finds it: in `--password …`,
-  not in a sentence that repeats it, and nowhere with Masking off. A value of four to seven characters glued to other
+- **A short or simple password on a Linked machine.** A password, a key, a token or a secret of letters only and shorter
+  than 16 characters (`sunshine`, `Welcome`; not `qWeRtYui`), and any password, key or token shorter than four, is hidden
+  there only where a detector finds it: in `--password …` or `API_KEY=…`,
+  not in a sentence that repeats it, and nowhere with Masking off. The same holds for the text of a Jira epic that goes to
+  a model. Hidden everywhere, each word of an example would vanish
+  from the conversation. A value of four to seven characters glued to other
   letters or digits stays visible: `ab12` in `xab12`. «Always mask» and «Mask» hide such a word everywhere it stands whole.
 - **Some passwords of a pair `name: value`.** One without a digit that reads as a path (`password: horse.battery`), or
   that names the secret again (`password: admin1.password`). Without quotes beside other text a password ends at its first
@@ -432,8 +461,9 @@ when it is shorter than eight characters. A password is looked for so too once i
   a line goes as it is, and so does a Ticket that names no question, action or reason: its line shows its Epic, number
   and title.
 - **The text of a Jira epic.** The [Triage](app-shell.md#triage-of-a-jira-epic) sends it to a model by requests of its own,
-  no Session. It is masked by the Project's categories and own words, with a table of the epic that goes with Unlink. The
-  code Triage reads is not masked. When the settings cannot be read, nothing is sent.
+  no Session. It is masked by the Project's categories and own words, with a table of the epic that goes with Unlink. A
+  password named in one text is hidden in a comment that repeats it bare, but a plain word (`sunshine`) is not: that comment
+  goes to the model as it is. The code Triage reads is not masked. When the settings cannot be read, nothing is sent.
 - **A damaged table file.** worfy sets a file it cannot parse aside and starts a new one: what a Session hid by hand
   before that is no longer known, and only the Project's categories and own words hide it on a Linked machine. The own
   words are lost with it as well, and the messages wait for a Save of them ("Settings that cannot be read").
@@ -464,7 +494,7 @@ when it is shorter than eight characters. A password is looked for so too once i
   separators, have a placeholder each, so «Insert as is» and «Send as is» give the model the very text that was pasted.
   What stays masked goes to the model under the first placeholder of the value, and the shield counts the value once. Values the detectors find by different
   categories stay apart: a password that is an own word too has a placeholder of each. The one exception is a value
-  found as `‹SECRET_N›`: the table does not tell it from one hidden by hand, so an own word shares it.
+  found as `‹SECRET_N›`, the type of a piece hidden by hand: an own word shares it.
 - **A table the disk refuses waits in memory.** When a new Session gets its id from Claude Code or Codex, or `/clear` begins
   a conversation, its table is saved under that id. If the write fails, the Session goes on: the table stays in memory,
   a Linked machine reads it there, and each placeholder keeps its value. The same holds for the values found in a text
@@ -497,7 +527,7 @@ when it is shorter than eight characters. A password is looked for so too once i
 
 | Part | Where |
 |---|---|
-| Categories, levels and the engine, shared by main and the renderer | `src/shared/masking/categories.ts`, `src/shared/masking/engine.ts`, `src/shared/masking/detectors.ts`, `src/shared/masking/pairs.ts`, `src/shared/masking/command-forms.ts`, `src/shared/masking/dumps.ts`, `src/shared/masking/placeholders.ts` |
+| Categories, levels and the engine, shared by main and the renderer | `src/shared/masking/categories.ts`, `src/shared/masking/engine.ts`, `src/shared/masking/detectors.ts`, `src/shared/masking/pairs.ts`, `src/shared/masking/command-forms.ts`, `src/shared/masking/dumps.ts`, `src/shared/masking/words.ts`, `src/shared/masking/placeholders.ts` |
 | Masking of a Session's message and its attachments, the field's channels | `src/main/agent/session/masking.ts`, `src/main/ipc/agent.ts` |
 | Settings and own words that cannot be read: the refusal, and a file set aside | `src/shared/masking/unreadable.ts`, `src/main/agent/session/masking.ts` (`settingsNow`, `settingsToShow`, `wordsMissing`), `src/main/masking/store.ts` (`lostWords`), `src/main/projects/settings.ts` (`projectMaskingSettings`, `savedByHand`), `src/main/storage/json-file.ts` (`readAgain`, `setAsidesOf`) |
 | The line for the model and its cut from the history the chat reads | `src/shared/masking/model-line.ts`, `src/shared/transcript/parse.ts`, `src/main/vendors/codex/history.ts`, `src/renderer/session/store.ts`, `src/shared/flight-recorder/from-transcript.ts` |
@@ -530,6 +560,7 @@ it, and that a masked text stays as it is, in `test/unit/masking-frozen.test.ts`
 `test/contract/masking-project-gone.test.ts`; the table of a fork in `test/contract/session-fork-masking.test.ts`;
 the table of a Node's next Session in `test/contract/masking-next-session.test.ts`;
 settings that cannot be read in `test/contract/masking-unreadable.test.ts`;
+the words that are no secret, plain words and what a person hid in `test/unit/masking-plain-words.test.ts`;
 the history as a Linked machine reads it in `test/unit/masking-history.test.ts`, with the values of `.env` lines in
 `test/unit/masking-history-env.test.ts`; the store in `test/contract/masking-store.test.ts`; the settings and the default
 in `test/contract/masking-settings.test.ts`; a Linked machine in `test/contract/masking-link.test.ts`,

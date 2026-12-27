@@ -768,6 +768,8 @@ describe('Masking time on long lines', () => {
     ['INSERT statements', line('INSERT INTO t (a) VALUES (')],
     ['INSERT column lists', line('INSERT INTO t (a,')],
     ['SQL strings', line("INSERT INTO t (name) VALUES ('")],
+    ['one setting of dots behind a word secrets are called by', `X_KEY=test;a=${line('.')})x`],
+    ['separators behind a word secrets are called by', `X_KEY=test${line(';')}"x`],
     ['escaped SQL quotes on many lines', line("INSERT INTO t (name) VALUES (\\'\n")],
     ['SQL tuples', `INSERT INTO t (name) VALUES ${line("('Emma Brown'), ")}`],
     ['nested SQL parentheses', `INSERT INTO t (name) VALUES (${line('(')}`],
@@ -827,6 +829,10 @@ describe('Masking time on long lines', () => {
     ['pairs on one line', 'password: Tr0u.Kq9 '],
     ['private key headers', `-----BEGIN ${'PRIV'}ATE KEY-----\\n`],
     ['private key headers with a prefixed body', `-----BEGIN ${'PRIV'}ATE KEY-----\n2-${'MIIEvQ'.repeat(8)}\n`],
+    ['unions of strings', "secret: 'a-word' | 'other' | "],
+    ['a word secrets are called by with marks behind it', 'A_TOKEN=test,a=b;c&'],
+    ['such a word with settings of dots behind it', `X_KEY=test;a=${'.'.repeat(300)})x `],
+    ['passwords of a URL that are such a word', 'a://b:token@c'],
     ['private key headers with a short body', `-----BEGIN ${'PRIV'}ATE KEY-----\nMIIEow\n`],
   ])('masks a text of a million characters of %s in linear time', (_name, unit) => {
     const text = (length: number): string => unit.repeat(Math.ceil(length / unit.length))

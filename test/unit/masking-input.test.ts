@@ -138,6 +138,33 @@ describe('Always mask', () => {
     expect(b.words.get(CWD)).toEqual([KEY])
   })
 
+  it('looks for the word in every text of the Session from then on, a plain word a detector found too (worfy-polish ticket 512)', () => {
+    const b = bench({ level: 'secrets' })
+    // A Linked machine reads the history with the list as it was before: the table alone knows the word.
+    const read = (text: string): string => new HistoryMasker(b.deps.store, { vendor: 'claude', id: 'vendor-1' }, CWD, { level: 'secrets' }).text(text)
+    b.masker.paste("API_KEY='meadow'", 'vendor-1')
+    expect(read('in the meadow')).toBe('in the meadow')
+    b.masker.alwaysMask('‹SECRET_1›', 'vendor-1')
+    expect(read('in the meadow')).toBe('in the ‹SECRET_1›')
+  })
+
+  it('puts the word on the list also when the table cannot be saved, and the log names no value (worfy-polish ticket 512)', () => {
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      const b = bench({ level: 'secrets' })
+      b.masker.paste("API_KEY='meadow'", 'vendor-1')
+      b.deps.store.saveTable = () => {
+        throw new Error('ENOSPC')
+      }
+      b.masker.alwaysMask('‹SECRET_1›', 'vendor-1')
+      expect(b.words.get(CWD)).toEqual(['meadow'])
+      expect(warned).toHaveBeenCalledTimes(1)
+      expect(JSON.stringify(warned.mock.calls)).not.toContain('meadow')
+    } finally {
+      warned.mockRestore()
+    }
+  })
+
   it('refuses a placeholder that is not of this Session, and a Session outside a Project', () => {
     const b = bench({ level: 'secrets' })
     expect(() => b.masker.alwaysMask('‹API_KEY_9›', null)).toThrow(/not a masked value of this Session/u)

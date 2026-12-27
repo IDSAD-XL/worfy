@@ -164,7 +164,7 @@ describe('the view of a Session (worfy-polish ticket 272)', () => {
   /** `word` hidden by hand in the table of the Session `id`. */
   const hide = (id: string, word = BY_HAND): void => {
     const table = store.table({ vendor: 'claude', id })
-    table.placeholderFor('SECRET', word)
+    table.hide(word)
     store.saveTable({ vendor: 'claude', id }, table)
   }
   /** Calls `channel` of the app's own handlers, or of `handlers`, as a window (1) or as a Linked machine's client. */

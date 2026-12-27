@@ -54,12 +54,12 @@ import { basename, dirname, extname, join } from 'node:path'
 import { ticketNumber } from '../../../shared/actions/render-template'
 import type { Attachment } from '../../../shared/agent/attachments'
 import { CATEGORIES, enabledCategories, exactlyCategories, type MaskingCategory, VALUE_TYPES, type ValueType } from '../../../shared/masking/categories'
-import { MARK_AFTER_CODE } from '../../../shared/masking/detectors'
 import { maskText, type MaskedValue, type MaskingSettings, replaced } from '../../../shared/masking/engine'
 import { MODEL_LINE } from '../../../shared/masking/model-line'
 import { findAllValues } from '../../../shared/masking/pairs'
 import { NOT_MASKED, notResumed, type ReadMaskingSettings, storeRefused } from '../../../shared/masking/unreadable'
-import { normalized, parsePlaceholder, PLACEHOLDER, placeholderBefore, PlaceholderTable } from '../../../shared/masking/placeholders'
+import { normalized, parsePlaceholder, PLACEHOLDER, placeholderBefore, PlaceholderTable, type PlaceholderTableSnapshot } from '../../../shared/masking/placeholders'
+import { isNameOfSecret, isPlainWord, MIN_LETTERS, MIXED_CASE, withoutClosingMarks } from '../../../shared/masking/words'
 import type { VendorId } from '../../../shared/vendors/vendor'
 import type { MaskedNode, MaskedSession, MaskingStore } from '../../masking/store'
 import { readAgain, refusedBySystem } from '../../storage/json-file'
@@ -502,33 +502,36 @@ const wholeWord = (pattern: string): string => `(?<![\\p{L}\\p{N}_])${pattern}(?
 const MIN_SECRET = 4
 /** A value shorter than this is looked for as a whole word: `ab12`, not `ab123`. */
 const MIN_ANYWHERE = 8
-/** A secret of letters this long is looked for, though it may read as words: few words of a text are. */
-const MIN_LETTERS = 16
 /** Letters of any alphabet, hyphens and apostrophes: a value that reads as a word, unless capitals and small letters mix in it. */
 const LETTERS = /^[\p{L}\p{M}'\u2019-]+$/u
-/** A capital after the first character, with a small letter somewhere: `qWeRtYui`, not `Password` or `PASSWORD`. */
-const MIXED_CASE = /^(?=.*\p{Ll}).+[\p{Lu}\p{Lt}]/u
-/**
- * What a detector takes into a value after it: the end of inline code with the marks behind it, or the marks that close
- * a sentence or a bracket. Bounded, so that the search is linear.
- */
-const CLOSING_MARKS = new RegExp(`(?:\`${MARK_AFTER_CODE}{0,8}|[\`.,:;)\\]}>\\u2026\\u201d\\u00bb]{1,8})$`, 'u')
 
 /**
  * Where a text is searched for `spelling`, a value of the table (worfy-polish ticket 361). A secret that is short or
  * reads as a word came from an example (`curl -u a:b`, `--password password`): looked for, it would hide letters and
- * words all over the chat, so only the detectors hide it, where it stands as a secret. SECRET, the type of a piece
- * hidden by hand, is looked for all the same. Any other short value is looked for as a whole word. A secret is judged
+ * words all over the chat, so only the detectors hide it, where it stands as a secret. Of a SECRET, what a detector finds
+ * after `API_KEY=` or a name of code, this holds for a plain word (isPlainWord, worfy-polish ticket 512), and of a value of
+ * any type for a word secrets are called by, which only a table saved before has. What a person hid
+ * (`byHand`) is looked for whatever it is. Any other short value is looked for as a whole word. A secret is judged
  * without its closing marks: the password of `curl -u bob:word` in inline code is in the table with the backtick.
  */
-function reach(type: ValueType | undefined, spelling: string): 'nowhere' | 'whole word' | 'anywhere' {
-  if (type !== undefined && type !== MANUAL_TYPE && VALUE_TYPES[type] === 'secrets') {
-    const bare = spelling.replace(CLOSING_MARKS, '')
-    const readsAsWord = bare.length < MIN_LETTERS && LETTERS.test(bare) && !MIXED_CASE.test(bare)
-    if (bare.length < MIN_SECRET || readsAsWord) return 'nowhere'
-    return bare.length < MIN_ANYWHERE ? 'whole word' : 'anywhere'
+function reach(type: ValueType | undefined, spelling: string, byHand: boolean): 'nowhere' | 'whole word' | 'anywhere' {
+  if (type !== undefined && !byHand && VALUE_TYPES[type] === 'secrets') {
+    const bare = withoutClosingMarks(spelling)
+    if (type === MANUAL_TYPE ? isPlainWord(bare) : isNameOfSecret(bare)) return 'nowhere'
+    if (type !== MANUAL_TYPE) {
+      const readsAsWord = bare.length < MIN_LETTERS && LETTERS.test(bare) && !MIXED_CASE.test(bare)
+      if (bare.length < MIN_SECRET || readsAsWord) return 'nowhere'
+      return bare.length < MIN_ANYWHERE ? 'whole word' : 'anywhere'
+    }
   }
   return spelling.length < MIN_ANYWHERE ? 'whole word' : 'anywhere'
+}
+
+/** `reach` of `spelling`, a value of `table` under `placeholder`. One that was a SECRET as well is looked for wherever either type is. */
+function reachOf(table: PlaceholderTable, placeholder: string, spelling: string): ReturnType<typeof reach> {
+  const [own, sought] = [parsePlaceholder(placeholder)?.type, table.soughtAs(placeholder)]
+  const where = reach(sought, spelling, table.isByHand(placeholder))
+  return where === 'nowhere' && own !== sought ? reach(own, spelling, false) : where
 }
 
 /** What stands between the words of a rest. */
@@ -624,6 +627,8 @@ interface KnownValue {
   /** Whether the spelling is looked for as a whole word only (reach). */
   whole: boolean
   after?: Followed
+  /** The spelling is a password in two values of the table: a plain word, looked for nowhere alone, and the rest behind it. */
+  head?: { length: number; placeholder: string }
   /** With other spellings or as a whole word: the spelling, or another one; made when a text first has the value. */
   pattern?: RegExp
 }
@@ -719,11 +724,13 @@ export class HistoryMasker {
       // The search keeps a message with its whitespace collapsed: a value over two lines is found that way there.
       for (const spelling of [value, collapsed(value)]) {
         if (spelling === '' || this.exact.has(spelling)) continue
-        const where = reach(type, spelling)
+        const where = reachOf(this.table, own, spelling)
+        const followed = this.table.followed(own)
+        const isText = followed !== undefined && readsAsText(value)
+        if (followed !== undefined && !isText) known.push(...this.withHeads(followed, spelling, placeholder))
         // Before `exact` takes it: the same word may be a value of another type, which is looked for.
         if (where === 'nowhere') continue
-        const followed = this.table.followed(own)
-        if (followed !== undefined && readsAsText(value)) {
+        if (isText) {
           const before = [...followed].flatMap((each) => this.table.valueOf(each) ?? [])
           const values = new Set(before.map((each) => each.toLowerCase()))
           const after = { values, lengths: [...new Set(before.map(({ length }) => length))], placeholders: new Set([...followed].flatMap((each) => [each, this.table.first(each)])) }
@@ -738,6 +745,19 @@ export class HistoryMasker {
     this.known = known.sort((a, b) => b.spelling.length - a.spelling.length)
     this.knownAlone = this.known.filter(({ after }) => after === undefined)
     this.keep = new Set([cwd])
+  }
+
+  /**
+   * `rest`, which stands behind the values of `followed` and may be the second half of a password, with each of those that
+   * is looked for nowhere alone: `sunshine;Kq9` is hidden in a later text whole, though `sunshine` stays (worfy-polish ticket 512).
+   */
+  private withHeads(followed: ReadonlySet<string>, rest: string, placeholder: string): KnownValue[] {
+    return [...followed].flatMap((each) => {
+      const value = this.table.valueOf(each)
+      if (value === undefined || reachOf(this.table, each, value) !== 'nowhere') return []
+      const spelling = value + rest
+      return [{ spelling, placeholder, others: null, asItIs: true, whole: spelling.length < MIN_ANYWHERE, head: { length: value.length, placeholder: this.table.first(each) } }]
+    })
   }
 
   /**
@@ -878,8 +898,10 @@ export class HistoryMasker {
     const open = (to: number): void => {
       if (to > from) pieces.push({ text: text.slice(from, to), start: piece.start + from, end: piece.start + to, is: 'open' })
     }
-    const take = (start: number, end: number, placeholder: string): void => {
-      open(start)
+    const take = (at: number, end: number, placeholder: string): void => {
+      open(at)
+      const start = at + (value.head?.length ?? 0)
+      if (value.head !== undefined) pieces.push({ text: value.head.placeholder, start: piece.start + at, end: piece.start + start, is: 'value' })
       pieces.push({ text: placeholder, start: piece.start + start, end: piece.start + end, is: 'value', after: value.after })
       from = end
     }
@@ -1202,7 +1224,7 @@ export class SessionMasker {
   maskPiece(value: string, id: string | null): string {
     const table = this.tableFor(id)
     const before = JSON.stringify(table.snapshot())
-    const placeholder = table.placeholderOf(value) ?? table.placeholderFor(MANUAL_TYPE, value)
+    const placeholder = table.hide(value)
     if (JSON.stringify(table.snapshot()) !== before) this.save(id, table)
     return placeholder
   }
@@ -1250,7 +1272,12 @@ export class SessionMasker {
 
   /** The real values of the Session's table, by placeholder: what the input field shows of a masked piece. */
   values(id: string | null): Record<string, string> {
-    return this.tableFor(id).snapshot().values
+    return this.snapshot(id).values
+  }
+
+  /** The Session's table as it is now. */
+  snapshot(id: string | null): PlaceholderTableSnapshot {
+    return this.tableFor(id).snapshot()
   }
 
   /** The level, categories and mode of the Project the Session is in; null outside a Project. May throw. */
@@ -1260,12 +1287,24 @@ export class SessionMasker {
     return { level: settings.level, ...(settings.categories === undefined ? {} : { categories: settings.categories }), mode: settings.mode ?? 'mask' }
   }
 
-  /** «Always mask»: the real value of `placeholder` goes on the own word list of the Project the Session is in. */
+  /**
+   * «Always mask»: the real value of `placeholder` goes on the own word list of the Project the Session is in, and counts as
+   * hidden by hand in this Session. When the table cannot be saved, the next text that has the word notes it again.
+   */
   alwaysMask(placeholder: string, id: string | null): void {
-    const value = this.tableFor(id).valueOf(placeholder)
+    const table = this.tableFor(id)
+    const value = table.valueOf(placeholder)
     if (value === undefined) throw new Error(`${placeholder} is not a masked value of this Session`)
     if (this.deps.addOwnWord === undefined) throw new Error('this Session has no own word list to add to')
     this.deps.addOwnWord(this.cwd, value)
+    const before = JSON.stringify(table.snapshot())
+    table.noteByHand(placeholder)
+    if (JSON.stringify(table.snapshot()) === before) return
+    try {
+      this.save(id, table)
+    } catch (error) {
+      console.warn('[masking] could not note a value of «Always mask» in the table of the Session', error)
+    }
   }
 
   /** `text` as withModelLine would give it, the line not counted as sent. */

@@ -95,6 +95,58 @@ describe('the table of a Session', () => {
     expect(read(new MaskingStore(maskingFile(root)))).toBe('the job ‹PASSWORD_2› is up; ‹PASSWORD_1›‹PASSWORD_2›')
   })
 
+  /** `text` of the history of CLAUDE_SESSION as a Linked machine reads it from the tables of `store`. */
+  const linked = (store: MaskingStore, text: string): string => {
+    const masker = historyMaskers({ settings: () => ({ level: 'secrets' }), store }, '/projects/demo')(CLAUDE_SESSION)
+    const shown = masker.text(text)
+    masker.save()
+    return shown
+  }
+
+  it('says after a restart which plain words a person hid: those are looked for, one a detector found is not (worfy-polish ticket 512)', () => {
+    const store = new MaskingStore(maskingFile(root))
+    const masker = new SessionMasker({ settings: () => ({ level: 'secrets' }), store, copiesDir: join(root, 'masked') }, 'claude', '/projects/demo', CLAUDE_SESSION.id)
+    masker.paste("API_KEY='meadow'", CLAUDE_SESSION.id)
+    // A word secrets are called by among them: a person chose it.
+    expect(masker.maskPiece('sunshine', CLAUDE_SESSION.id)).toBe('‹SECRET_2›')
+    expect(masker.maskPiece('access', CLAUDE_SESSION.id)).toBe('‹SECRET_3›')
+    const again = new MaskingStore(maskingFile(root))
+    expect(again.table(CLAUDE_SESSION).snapshot().byHand).toEqual(['‹SECRET_2›', '‹SECRET_3›'])
+    expect(linked(again, 'Full access, sunshine in the meadow')).toBe('Full ‹SECRET_3›, ‹SECRET_2› in the meadow')
+  })
+
+  it('of a worfy before ticket 512 stops hiding `access` at once, hides `sunshine` as before, and gives both values back', () => {
+    // The file as worfy 0.4 wrote it: `access`, `meadow` and `battery` were found by the detectors, `sunshine` hidden by hand.
+    const file = maskingFile(root)
+    mkdirSync(join(root, 'masking'), { recursive: true })
+    const table = '{"version":1,"values":{"‹SECRET_1›":"access","‹SECRET_2›":"meadow","‹PASSWORD_1›":"battery","‹SECRET_3›":"sunshine"},"foreign":[],"savedAt":1800000000000,"lineDue":true}'
+    writeFileSync(file, JSON.stringify({ version: 1, secrets: { [`table:claude:${CLAUDE_SESSION.id}`]: table } }, null, 2))
+    const text = 'Full access, sunshine in the meadow, a battery'
+    // Nothing tells `meadow` from a word hidden by hand there, so it stays hidden.
+    const hidden = 'Full access, ‹SECRET_3› in the ‹SECRET_2›, a battery'
+    expect(linked(new MaskingStore(file), text)).toBe(hidden)
+    const read = new MaskingStore(file).table(CLAUDE_SESSION)
+    expect(read.valueOf('‹SECRET_1›')).toBe('access')
+    expect(read.valueOf('‹SECRET_3›')).toBe('sunshine')
+
+    // Saved by this version with a new find, and read after a restart: the same, and the new word stays.
+    expect(linked(new MaskingStore(file), "API_KEY='orchard'")).toBe("API_KEY='‹SECRET_4›'")
+    const saved = new MaskingStore(file)
+    expect(saved.table(CLAUDE_SESSION).snapshot().byHand).toEqual(['‹SECRET_2›', '‹SECRET_3›'])
+    expect(linked(saved, `${text}, an orchard`)).toBe(`${hidden}, an orchard`)
+    expect(saved.table(CLAUDE_SESSION).valueOf('‹SECRET_1›')).toBe('access')
+  })
+
+  it('of a worfy before ticket 512 hides a password that reads as a name of code as before', () => {
+    // As worfy 0.4 wrote it, after `DB_PASSWORD=…` for each: base looked for all four.
+    const passwords = ['my_staging_db_password', 'correct_horse_battery_staple_key', 'summer_pass', 'HUNTER_KEY']
+    const file = maskingFile(root)
+    mkdirSync(join(root, 'masking'), { recursive: true })
+    const table = '{"version":1,"values":{"‹PASSWORD_1›":"my_staging_db_password","‹PASSWORD_2›":"correct_horse_battery_staple_key","‹PASSWORD_3›":"summer_pass","‹PASSWORD_4›":"HUNTER_KEY"},"foreign":[],"savedAt":1800000000000,"lineDue":true}'
+    writeFileSync(file, JSON.stringify({ version: 1, secrets: { [`table:claude:${CLAUDE_SESSION.id}`]: table } }, null, 2))
+    expect(linked(new MaskingStore(file), `try ${passwords.join(' or ')} now`)).toBe('try ‹PASSWORD_1› or ‹PASSWORD_2› or ‹PASSWORD_3› or ‹PASSWORD_4› now')
+  })
+
   it('of one Session is apart from the table of another, and a Session with no table gets an empty one', () => {
     const store = new MaskingStore(maskingFile(root))
     const claude = store.table(CLAUDE_SESSION)
@@ -246,7 +298,7 @@ describe.each([CLAUDE_SESSION, CODEX_SESSION])('the line for the model of a Sess
     const history = historyMaskers({ settings, store: store() }, CWD)(session)
     history.text('see ‹EMAIL_7›')
     history.save()
-    expect(store().table(session).snapshot()).toEqual({ values: {}, foreign: ['‹EMAIL_7›'] })
+    expect(store().table(session).snapshot()).toEqual({ values: {}, foreign: ['‹EMAIL_7›'], byHand: [] })
     const resumed = masker(session.id)
     expect(give(resumed, 'what is ‹EMAIL_7›')).toBe(`what is ‹EMAIL_7›\n\n${MODEL_LINE}`)
     expect(give(masker(session.id), 'what is ‹EMAIL_7›')).toBe('what is ‹EMAIL_7›')
@@ -289,6 +341,37 @@ describe('the table a Session takes over from the last one of its Node (worfy-po
     expect(rests(of(line), alone)).toBeUndefined()
     // ‹PASSWORD_1› is another password here: nothing tells what the rest followed.
     expect(rests(of(`DB_PASSWORD=${other}`), of(line))).toBeUndefined()
+  })
+
+  it('knows which plain words a person hid in the last one (worfy-polish ticket 512)', () => {
+    const store = new MaskingStore(maskingFile(root))
+    const first = on(store)
+    first.paste("API_KEY='meadow'", 'first')
+    first.maskPiece('sunshine', 'first')
+    const next = on(store)
+    next.started('second')
+    next.paste(EMAIL, 'second')
+    const read = historyMaskers({ settings: () => ({ level: 'secrets' }), store: new MaskingStore(maskingFile(root)) }, '/projects/demo')({ vendor: 'claude', id: 'second' })
+    expect(read.text('sunshine in the meadow')).toBe('‹SECRET_2› in the meadow')
+  })
+
+  it('a word a person hid in the new Session is hidden back in the old one, where it has another number (worfy-polish ticket 512)', () => {
+    const store = new MaskingStore(maskingFile(root))
+    const first = { vendor: 'claude', id: 'first' } as const
+    on(store).paste("API_KEY='meadow'", 'first')
+    const next = on(store)
+    next.started('second')
+    expect(next.maskPiece('sunshine', 'second')).toBe('‹SECRET_2›')
+    // Meanwhile a Linked machine read more of the old one: `sunshine` was found there as the third value.
+    const history = historyMaskers({ settings: () => ({ level: 'secrets' }), store }, '/projects/demo')
+    const more = history(first)
+    more.text("API_KEY='orchard'\nAPI_KEY='sunshine'")
+    more.save()
+    expect(store.table(first).snapshot().values).toMatchObject({ '‹SECRET_2›': 'orchard', '‹SECRET_3›': 'sunshine' })
+    const again = on(store, 'first')
+    again.started('first')
+    again.paste(EMAIL, 'first')
+    expect(historyMaskers({ settings: () => ({ level: 'secrets' }), store: new MaskingStore(maskingFile(root)) }, '/projects/demo')(first).text('sunshine in the orchard')).toBe('‹SECRET_3› in the orchard')
   })
 
   it('holds the foreign placeholders too: no value takes their number', () => {

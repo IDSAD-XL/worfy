@@ -113,8 +113,8 @@ describe('the history of a Session for a Linked machine', () => {
     const b = bench(
       () => ({ level: 'off' }),
       (table) => {
-        table.placeholderFor('SECRET', 'Nightjar')
-        table.placeholderFor('SECRET', 'Project Nightjar\n  launch')
+        table.hide('Nightjar')
+        table.hide('Project Nightjar\n  launch')
       },
     )
     const masker = b.maskers(SESSION)
@@ -126,7 +126,7 @@ describe('the history of a Session for a Linked machine', () => {
     const b = bench(
       () => ({ level: 'secrets' }),
       // A piece masked by hand that is a common word.
-      (table) => void table.placeholderFor('SECRET', 'user'),
+      (table) => void table.hide('user'),
     )
     const events: AgentEvent[] = [
       { type: 'notice', kind: 'user', text: 'the user said hi' },
@@ -171,9 +171,9 @@ describe('the history of a Session for a Linked machine', () => {
       () => ({ level: 'off' }),
       // Pieces masked by hand that happen to be such values.
       (table) => {
-        table.placeholderFor('SECRET', 'run-1')
-        table.placeholderFor('SECRET', 'task-1')
-        table.placeholderFor('SECRET', 'file')
+        table.hide('run-1')
+        table.hide('task-1')
+        table.hide('file')
       },
     )
     const events: AgentEvent[] = [
@@ -194,7 +194,7 @@ describe('the history of a Session for a Linked machine', () => {
       (table) => {
         table.placeholderFor('API_KEY', KEY)
         // A piece masked by hand that is a part of a placeholder's name.
-        table.placeholderFor('SECRET', 'KEY')
+        table.hide('KEY')
       },
     )
     expect(b.maskers(SESSION).text('the KEY: ‹API_KEY_1› is the KEY')).toBe('the ‹SECRET_1›: ‹API_KEY_1› is the ‹SECRET_1›')
@@ -203,7 +203,7 @@ describe('the history of a Session for a Linked machine', () => {
   it('cuts a field that masking made longer to its limit, before a placeholder the limit would cut in two', () => {
     const b = bench(
       () => ({ level: 'off' }),
-      (table) => void table.placeholderFor('SECRET', 'Vq9'),
+      (table) => void table.hide('Vq9'),
     )
     const shape: HistoryShape = { keep: new Set(['kind']), limits: { text: 12, title: 20 } }
     expect(b.maskers(SESSION).masked({ kind: 'result', text: 'ab Vq9 cd', title: 'Vq9 Vq9' }, shape)).toEqual({ kind: 'result', text: 'ab ', title: '‹SECRET_1› ' })
@@ -291,7 +291,7 @@ describe('a value of the table in another spelling (audit-2026-12-21 ticket 15)'
     const long = 'Anna Testova, '.repeat(10_000).trim()
     const text = byTable((table) => {
       table.placeholderFor('NAME', long)
-      table.placeholderFor('SECRET', `${long}!`)
+      table.hide(`${long}!`)
     })
     expect(text(`a ${long} b ${long}! c`)).toBe('a ‹NAME_1› b ‹SECRET_1› c')
   })
@@ -305,7 +305,7 @@ describe('a value of the table in another spelling (audit-2026-12-21 ticket 15)'
     const text = byTable((table) => {
       table.placeholderFor('WORD', 'Orion')
       table.placeholderFor('WORD', 'orion labs')
-      table.placeholderFor('SECRET', 'ORION')
+      table.hide('ORION')
     })
     expect(text('Orion Labs, Orion, ORION and orion')).toBe('‹WORD_2›, ‹WORD_1›, ‹SECRET_1› and ‹WORD_1›')
   })
@@ -314,7 +314,7 @@ describe('a value of the table in another spelling (audit-2026-12-21 ticket 15)'
     const text = byTable((table) => {
       table.placeholderFor('EMAIL', 'alice@example.com')
       table.placeholderFor('WORD', 'Email')
-      table.placeholderFor('SECRET', 'MAIL')
+      table.hide('MAIL')
     })
     expect(text('email: Alice@Example.com, MAIL')).toBe('‹WORD_1›: ‹EMAIL_1›, ‹SECRET_1›')
   })
@@ -326,7 +326,7 @@ describe('a value of the table in another spelling (audit-2026-12-21 ticket 15)'
 })
 
 /** A Russian word and a Latin one with a Russian letter: the password and the token of an example. */
-const RU_WORD = '\u043f\u0430\u0440\u043e\u043b\u044c'
+const RU_WORD = '\u0432\u043e\u0440\u043e\u0431\u0435\u0439'
 const MIXED_WORD = 'test-\u0430'
 
 describe('a short value and a value that reads as a word (worfy-polish ticket 361)', () => {
@@ -352,12 +352,12 @@ describe('a short value and a value that reads as a word (worfy-polish ticket 36
 
   it('leaves a word alone that stood as a password or a token once, and hides it in the command', () => {
     const b = bench(() => ({ level: 'secrets' }))
-    const commands = `curl -u bob:${RU_WORD} https://example.com\ndeploy --token ${MIXED_WORD} --password password`
+    const commands = `curl -u bob:${RU_WORD} https://example.com\ndeploy --token ${MIXED_WORD} --password battery`
     const hidden = 'curl -u bob:‹PASSWORD_1› https://example.com\ndeploy --token ‹TOKEN_1› --password ‹PASSWORD_2›'
     const first = b.maskers(SESSION)
     expect(first.text(commands)).toBe(hidden)
     first.save()
-    const prose = `The word ${RU_WORD}, a ${MIXED_WORD} and the password field.`
+    const prose = `The word ${RU_WORD}, a ${MIXED_WORD} and the battery field.`
     expect(b.maskers(SESSION).text(prose)).toBe(prose)
     expect(b.maskers(SESSION).text(commands)).toBe(hidden)
   })
@@ -388,12 +388,12 @@ describe('a short value and a value that reads as a word (worfy-polish ticket 36
       () => ({ level: 'secrets' }),
       (table) => {
         table.placeholderFor('PASSWORD', `${RU_WORD}${marks}`)
-        table.placeholderFor('PASSWORD', `password${marks}`)
+        table.placeholderFor('PASSWORD', `battery${marks}`)
       },
     )
-    const prose = `The ${RU_WORD}${marks} and old_password${marks} next`
+    const prose = `The ${RU_WORD}${marks} and old_battery${marks} next`
     expect(b.maskers(SESSION).text(prose)).toBe(prose)
-    expect(b.maskers(SESSION).text(`curl -u user:password${marks}`)).toMatch(/^curl -u user:‹PASSWORD_[23]›/)
+    expect(b.maskers(SESSION).text(`curl -u user:battery${marks}`)).toMatch(/^curl -u user:‹PASSWORD_[23]›/)
   })
 
   it.each([
@@ -413,12 +413,12 @@ describe('a short value and a value that reads as a word (worfy-polish ticket 36
     expect(b.maskers(SESSION).text('It answers to hunter2madeup now.')).toBe('It answers to ‹PASSWORD_1› now.')
   })
 
-  it('leaves the word alone after `--password password.` at the end of a sentence', () => {
+  it('leaves the word alone after `--password battery.` at the end of a sentence', () => {
     const b = bench(() => ({ level: 'secrets' }))
     const first = b.maskers(SESSION)
-    expect(first.text('run it --password password.')).toBe('run it --password ‹PASSWORD_1›')
+    expect(first.text('run it --password battery.')).toBe('run it --password ‹PASSWORD_1›')
     first.save()
-    expect(b.maskers(SESSION).text('Type the password. Then go on.')).toBe('Type the password. Then go on.')
+    expect(b.maskers(SESSION).text('Take the battery. Then go on.')).toBe('Take the battery. Then go on.')
   })
 
   it('judges a secret by what stands before its closing marks, and looks for it with them', () => {
@@ -429,7 +429,7 @@ describe('a short value and a value that reads as a word (worfy-polish ticket 36
       // A mark a password may end with, with no inline code before it.
       table.placeholderFor('PASSWORD', 'hunter!')
       // A person hid these marks by hand: they are a part of the piece.
-      table.placeholderFor('SECRET', 'Acme Co.')
+      table.hide('Acme Co.')
     })
     expect(text('abcd123` xabcd123` abcd123')).toBe('‹PASSWORD_1› xabcd123` abcd123')
     expect(text('xabcdefg1. abcdefg1')).toBe('x‹PASSWORD_2› abcdefg1')
@@ -437,12 +437,12 @@ describe('a short value and a value that reads as a word (worfy-polish ticket 36
     expect(text('theAcme Co.')).toBe('the‹SECRET_1›')
   })
 
-  it('leaves the word PASSWORD alone after `curl -u USER:PASSWORD`', () => {
+  it('leaves the word BATTERY alone after `curl -u USER:BATTERY`', () => {
     const b = bench(() => ({ level: 'secrets' }))
     const first = b.maskers(SESSION)
-    expect(first.text('curl -u USER:PASSWORD https://example.com')).toBe('curl -u USER:‹PASSWORD_1› https://example.com')
+    expect(first.text('curl -u USER:BATTERY https://example.com')).toBe('curl -u USER:‹PASSWORD_1› https://example.com')
     first.save()
-    expect(b.maskers(SESSION).text('set DB_PASSWORD= and the PASSWORD field')).toBe('set DB_PASSWORD= and the PASSWORD field')
+    expect(b.maskers(SESSION).text('set DB_PASSWORD= and the BATTERY field')).toBe('set DB_PASSWORD= and the BATTERY field')
   })
 
   it.each([
@@ -492,10 +492,10 @@ describe('a short value and a value that reads as a word (worfy-polish ticket 36
 
   it('looks for a piece hidden by hand whatever it is: a short one as a whole word, one of eight characters or more anywhere', () => {
     const text = byTable((table) => {
-      table.placeholderFor('SECRET', 'ab')
-      table.placeholderFor('SECRET', '`')
-      table.placeholderFor('SECRET', 'kestrel')
-      table.placeholderFor('SECRET', 'nightjar')
+      table.hide('ab')
+      table.hide('`')
+      table.hide('kestrel')
+      table.hide('nightjar')
     })
     expect(text('ab, about, cab ab')).toBe('‹SECRET_1›, about, cab ‹SECRET_1›')
     expect(text('kestrel, kestrels, ` and `ls`')).toBe('‹SECRET_3›, kestrels, ‹SECRET_2› and `ls`')
@@ -520,7 +520,7 @@ describe('a short value and a value that reads as a word (worfy-polish ticket 36
   })
 
   it('leaves a placeholder in the text whole when a short value is all of its name', () => {
-    const text = byTable((table) => void table.placeholderFor('SECRET', 'IP_1'))
+    const text = byTable((table) => void table.hide('IP_1'))
     expect(text('‹IP_1› of IP_1')).toBe('‹IP_1› of ‹SECRET_1›')
   })
 })
@@ -550,7 +550,7 @@ describe('a value around one the table knows (worfy-polish ticket 437)', () => {
 
   it('hides the union of a known value and a find that only overlap, and says nothing of either', () => {
     // By hand, with the end of the password and the words after it.
-    const b = known('secrets', (table) => void table.placeholderFor('SECRET', 'prod and more'))
+    const b = known('secrets', (table) => void table.hide('prod and more'))
     expect(b.text('DB_PASSWORD=Kestrel-2024-prod and more of it')).toBe('DB_PASSWORD=‹SECRET_2› of it')
     expect(b.values()['‹SECRET_2›']).toBe('Kestrel-2024-prod and more')
   })
@@ -567,7 +567,7 @@ describe('a value around one the table knows (worfy-polish ticket 437)', () => {
 
   it('keeps the placeholder of a known value a find stands inside, or is the same as', () => {
     const b = known('secrets', (table) => {
-      table.placeholderFor('SECRET', `export GITHUB_TOKEN=${KEY}`)
+      table.hide(`export GITHUB_TOKEN=${KEY}`)
       table.placeholderFor('API_KEY', OTHER_KEY)
     })
     expect(b.text(`run: export GITHUB_TOKEN=${KEY}; GITHUB_TOKEN=${OTHER_KEY}`)).toBe('run: ‹SECRET_1›; GITHUB_TOKEN=‹API_KEY_1›')
@@ -576,7 +576,7 @@ describe('a value around one the table knows (worfy-polish ticket 437)', () => {
   })
 
   it('still hides what a detector finds only once a value glued to it is out of the way', () => {
-    const b = known('secrets', (table) => void table.placeholderFor('SECRET', 'nightjar'))
+    const b = known('secrets', (table) => void table.hide('nightjar'))
     // The text itself has no key: a letter stands before it.
     expect(b.text(`see nightjar${KEY} or nightjar`)).toBe('see ‹SECRET_1›‹API_KEY_1› or ‹SECRET_1›')
   })
@@ -636,7 +636,7 @@ describe('a value around one the table knows (worfy-polish ticket 437)', () => {
 
   it('finds a short known value beside a longer one it is glued to, as before', () => {
     const text = byTable((table) => {
-      table.placeholderFor('SECRET', 'nightjar')
+      table.hide('nightjar')
       table.placeholderFor('PASSWORD', 'ab12')
     })
     expect(text('nightjarab12')).toBe('‹SECRET_1›‹PASSWORD_1›')
@@ -705,7 +705,7 @@ describe('a secret in the arguments of a tool, by the name it stands under (worf
   it('with a value of the table inside, a key inside, or as the table has it', () => {
     const { input } = inputOf(secrets, { password: 'Acme-2024-prod', secret: `prefix ${KEY}`, note: 'Acme', token: 'by-hand-1' }, (table) => {
       table.placeholderFor('WORD', 'Acme')
-      table.placeholderFor('SECRET', 'by-hand-1')
+      table.hide('by-hand-1')
     })
     expect(input).toEqual({ password: '‹PASSWORD_1›', secret: '‹SECRET_2›', note: '‹WORD_1›', token: '‹SECRET_1›' })
   })

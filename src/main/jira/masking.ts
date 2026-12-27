@@ -8,8 +8,9 @@
 // - The table of placeholders is the Jira link's own (JiraStore.table). It is saved before a masked text leaves this
 //   module: a number the model or the person saw is never given to another value.
 // - The masker is the one of a Session's history (HistoryMasker): besides what the detectors find it hides each value of
-//   the table wherever it stands, so a password named in a description is hidden in a comment that repeats it bare. The
-//   texts are read twice for that: the first time fills the table.
+//   the table wherever it stands, so a password named in a description is hidden in a comment that repeats it bare. A
+//   plain word (`sunshine`) is not: it is hidden beside its name, and a comment that repeats it bare goes to the model as
+//   it is (worfy-polish ticket 512). The texts are read twice: the first time fills the table.
 import type { TextGoes } from '../../shared/jira/triage'
 import { enabledCategories } from '../../shared/masking/categories'
 import type { MaskingSettings } from '../../shared/masking/engine'
