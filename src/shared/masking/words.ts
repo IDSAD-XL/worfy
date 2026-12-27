@@ -29,14 +29,15 @@ export const MIN_LETTERS = 16
 /** A capital after the first character, with a small letter somewhere: `qWeRtYui`, not `Password` or `PASSWORD`. */
 export const MIXED_CASE = /^(?=.*\p{Ll}).+[\p{Lu}\p{Lt}]/u
 const LETTERS_ONLY = /^[\p{L}\p{M}]+$/u
-/** `GH_ENTERPRISE_TOKEN`, `client_secret`: a name of code in one letter case. */
-const SNAKE_CASE = /^(?:[a-z]+(?:_[a-z]+)+|[A-Z]+(?:_[A-Z]+)+)$/
 
-/** Whether `value` is a name of code for a secret: `access-token`, `clientSecret`, `GH_ENTERPRISE_TOKEN`. */
+/**
+ * Whether `value` is a name of code for a secret: `access_token`, `clientSecret`, `access-token`. Each of its words is one secrets
+ * are called by: with any other word in it, it may be a password (`summer_pass`, `HUNTER_KEY`).
+ */
 function isNameInCode(value: string): boolean {
   if (value.length > 64) return false
   const words = value.split(/[-_]|(?<=\p{Ll})(?=\p{Lu})/u)
-  return words.length > 1 && (words.every(isNameOfSecret) || (SNAKE_CASE.test(value) && isNameOfSecret(words.at(-1) ?? '')))
+  return words.length > 1 && words.every(isNameOfSecret)
 }
 
 /**

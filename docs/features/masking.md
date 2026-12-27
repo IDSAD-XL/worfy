@@ -134,7 +134,8 @@ as text: `the --client-secret option`.
   `DB_PASSWORD=test,Kq9` are hidden;
 - a member of a type made of strings: a value in quotes with `|` and another string behind it, on the next line too
   (`type SecretPart = 'signing' | 'legacy'`). It holds letters, `_` and `-` only; with a digit or another mark in it the
-  value is hidden. A line `NAME='…' | …` of a shell and a row of a Markdown table are no type.
+  value is hidden. A line `NAME='…' | …` of a shell and a row of a Markdown table, a line that starts or ends with `|`,
+  are no type.
 
 The price: a real password that is one of these words, such as `password`, is shown. «Mask» and the own word list hide it.
 
@@ -402,9 +403,11 @@ fewer than 16 characters, and no capital after the first unless all letters are 
 closing backtick, comma, full stop, bracket or similar mark behind such a value does not count. The detectors still hide it where it
 stands as a secret. A value after `--secret` or `--api-key` or in `API_KEY=`, `JWT_SECRET=` and the like is not looked for
 either when it is a plain word: letters only, fewer than 16, with no capital in the middle (`meadow`, `Welcome`), or a
-name a secret has in code (`client_secret`, `GH_ENTERPRISE_TOKEN`, `accessToken`). With a hyphen, a digit, another
-mark or mixed case it is looked for, as a whole word when it is shorter than eight characters, and so is a password that
-has been one of these as well. A password that a mark cuts into a plain word and a rest (`sunshine;Kq9`) is hidden whole
+name in code whose every word is one secrets are called by (`client_secret`, `accessToken`, `access-token`). Any other is looked for,
+as a whole word when it is shorter than eight characters: one with a digit, a mark, mixed case or a hyphen, and a name with
+another word in it (`summer_pass`, `HUNTER_KEY`, and so `GH_ENTERPRISE_TOKEN` too). The name of a secret in code counts as a
+word only in a value of this kind: after `DB_PASSWORD=client_secret` it is looked for, and a password found as
+one of this kind later is looked for still. A password that a mark cuts into a plain word and a rest (`sunshine;Kq9`) is hidden whole
 where it is repeated whole.
 
 What a person hid is looked for everywhere, whatever it is: a piece hidden with «Mask», a value put on the own word list
@@ -423,7 +426,8 @@ this version, the table counts as an old one.
 - **A short or simple password on a Linked machine.** A password, a key, a token or a secret of letters only and shorter
   than 16 characters (`sunshine`, `Welcome`; not `qWeRtYui`), and any password, key or token shorter than four, is hidden
   there only where a detector finds it: in `--password …` or `API_KEY=…`,
-  not in a sentence that repeats it, and nowhere with Masking off. Hidden everywhere, each word of an example would vanish
+  not in a sentence that repeats it, and nowhere with Masking off. The same holds for the text of a Jira epic that goes to
+  a model. Hidden everywhere, each word of an example would vanish
   from the conversation. A value of four to seven characters glued to other
   letters or digits stays visible: `ab12` in `xab12`. «Always mask» and «Mask» hide such a word everywhere it stands whole.
 - **Some passwords of a pair `name: value`.** One without a digit that reads as a path (`password: horse.battery`), or
@@ -457,8 +461,9 @@ this version, the table counts as an old one.
   a line goes as it is, and so does a Ticket that names no question, action or reason: its line shows its Epic, number
   and title.
 - **The text of a Jira epic.** The [Triage](app-shell.md#triage-of-a-jira-epic) sends it to a model by requests of its own,
-  no Session. It is masked by the Project's categories and own words, with a table of the epic that goes with Unlink. The
-  code Triage reads is not masked. When the settings cannot be read, nothing is sent.
+  no Session. It is masked by the Project's categories and own words, with a table of the epic that goes with Unlink. A
+  password named in one text is hidden in a comment that repeats it bare, but a plain word (`sunshine`) is not: that comment
+  goes to the model as it is. The code Triage reads is not masked. When the settings cannot be read, nothing is sent.
 - **A damaged table file.** worfy sets a file it cannot parse aside and starts a new one: what a Session hid by hand
   before that is no longer known, and only the Project's categories and own words hide it on a Linked machine. The own
   words are lost with it as well, and the messages wait for a Save of them ("Settings that cannot be read").

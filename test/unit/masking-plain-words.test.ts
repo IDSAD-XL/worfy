@@ -106,6 +106,9 @@ describe('a member of a union of strings is no value', () => {
     '{"code":"type SecretState = \\"expired\\" | \\"valid\\""}',
     '{ "secret_state": "expired" | "valid" }',
     "let appSecret: Kind = 'signing' | 'legacy'",
+    // A member of a union that is an object: its line starts with a bar as the row of a table does.
+    "type Row =\n  | { secretKind: 'signing' | 'legacy' }\n  | { secretKind: 'expired' }".replace("'expired'", "'none'"),
+    `type Row = ${'x'.repeat(600)}; | secretKind: 'signing' | 'legacy'`,
     'appSecret := "signing" | "legacy"',
     'secret_state: Literal["expired", "valid"]',
     "secret_kinds = ['signing', 'legacy']",
@@ -118,6 +121,11 @@ describe('a member of a union of strings is no value', () => {
     [`x_password = '${STRONG}' | '${DIGIT}'`, `x_password = '\u2039PASSWORD_1\u203a' | '${DIGIT}'`],
     ["password: 'word1' | 'x'", "password: '\u2039PASSWORD_1\u203a' | 'x'"],
     [`password: '${MARK}' | 'other'`, "password: '\u2039PASSWORD_1\u203a' | 'other'"],
+    // A row of a table on the next line, and rows that start with a bar and end without one.
+    ["password: 'qWeRtYuiOp'\n| 'name' | 'value' |", "password: '\u2039PASSWORD_1\u203a'\n| 'name' | 'value' |"],
+    ["password: 'qWeRtYuiOp'\r\n| `name` | `value` |\r\n", "password: '\u2039PASSWORD_1\u203a'\r\n| `name` | `value` |\r\n"],
+    ["| bob | password: 'qWeRtYuiOp' | 'admin'\n", "| bob | password: '\u2039PASSWORD_1\u203a' | 'admin'\n"],
+    ["a\n> | password: 'qWeRtYuiOp' | 'admin'", "a\n> | password: '\u2039PASSWORD_1\u203a' | 'admin'"],
     // A pipe of a shell, an "or" of code and the cell of a table are no union.
     ["password: 'battery' | tee log", "password: '\u2039PASSWORD_1\u203a' | tee log"],
     ["DB_PASSWORD='battery' | 'x'", "DB_PASSWORD='\u2039PASSWORD_1\u203a' | 'x'"],
@@ -160,9 +168,10 @@ describe('a plain word is hidden where it is found and stays in the other texts'
     ["const webhookSecret = 'Welcome'", 'Welcome back, welcome'],
     ['DB_PASSWORD=sunshine', 'sunshine, and SUNSHINE'],
     [`X_KEY=${RU_SPARROW}`, `one ${RU_SPARROW} here`],
-    // Names in code of a secret are words of code, not of a text; the finds of this repository had them.
+    // Names in code of a secret, each word of them one secrets are called by; the finds of this repository had them.
     ["const secret = 'client_secret'", 'the field client_secret is read'],
-    ["X_SECRET='GH_ENTERPRISE_TOKEN'", 'set GH_ENTERPRISE_TOKEN first'],
+    ["X_SECRET='ACCESS_TOKEN'", 'set ACCESS_TOKEN first'],
+    ["const secret = 'access-token'", 'the header access-token is read'],
     ["const secret = 'clientSecret'", 'the field clientSecret is read'],
   ])('%s, then %s', (first, later) => {
     const s = session()
@@ -180,11 +189,30 @@ describe('a plain word is hidden where it is found and stays in the other texts'
     ['mixed case', MIXED],
     ['a hyphen', ['red', 'kestrel'].join('-')],
     ['sixteen letters', 'correcthorsebattery'],
+    ['another word before the name of a secret', 'summer_pass'],
+    ['another word in capitals before it', 'HUNTER_KEY'],
+    ['words joined by _', 'red_kestrel'],
+    ['mixed case before the name of a secret', 'qWeRtYuiKey'],
   ])('a value with %s is looked for in every text as before', (_what, value) => {
     const s = session()
     expect(s.reads(`API_KEY='${value}'`)).toBe("API_KEY='\u2039SECRET_1\u203a'")
     expect(s.reads(`log in with ${value} now`)).toBe('log in with \u2039SECRET_1\u203a now')
   })
+
+  // Every one of them reads as a name of code, and base looked for each.
+  it.each(['my_staging_db_password', 'correct_horse_battery_staple_key', 'summer_pass', 'HUNTER_KEY', 'client_secret', 'accessToken'])(
+    'a password that reads as a name of code is looked for as before: %s',
+    (password) => {
+      const s = session()
+      expect(s.reads(`DB_PASSWORD=${password}`)).toBe('DB_PASSWORD=\u2039PASSWORD_1\u203a')
+      expect(s.reads(`log in with ${password} now`)).toBe('log in with \u2039PASSWORD_1\u203a now')
+      // Alone or as a SECRET too (`sought`), in a table of this version and in one saved before: that takes nothing away.
+      for (const more of [{}, { byHand: [] }, { sought: ['\u2039PASSWORD_1\u203a'] }, { sought: ['\u2039PASSWORD_1\u203a'], byHand: [] }]) {
+        const known = session({ values: { '\u2039PASSWORD_1\u203a': password }, foreign: [], ...more })
+        expect(known.reads(`log in with ${password} now`)).toBe('log in with \u2039PASSWORD_1\u203a now')
+      }
+    },
+  )
 
   it('found first as a plain word and later with a digit beside it: the longer one is looked for, the word is not', () => {
     const s = session()
@@ -209,6 +237,15 @@ describe('a plain word is hidden where it is found and stays in the other texts'
     expect(later).not.toContain('with sunshine')
     expect(later).toContain('the sunshine is out')
     expect(restored(later, s.table())).toBe(`log in with ${password}, the sunshine is out`)
+  })
+
+  it('such a password of fewer than eight characters is hidden as a whole word only', () => {
+    const password = ['abcd', 'K9'].join(';')
+    const s = session()
+    s.reads(`DB_PASSWORD=${password}`)
+    expect(restored(s.reads(`log in with ${password} now`), s.table())).toBe(`log in with ${password} now`)
+    expect(s.reads(`log in with ${password} now`)).toBe('log in with \u2039PASSWORD_1\u203a\u2039PASSWORD_2\u203a now')
+    expect(s.reads(`x${password}x`)).toBe(`x${password}x`)
   })
 
   it('a placeholder a person sends back stands for its word, and the word itself goes as it is', () => {
@@ -258,6 +295,11 @@ describe('what a person hid is looked for in every text', () => {
     byHand.hide('sunshine')
     own.takeOver(byHand.snapshot())
     expect(session(own.snapshot()).reads('sunshine')).toBe('\u2039SECRET_1\u203a')
+    // The number of the one hidden by hand is another value's here: the word has its own, and that one is by hand then.
+    const taken = new PlaceholderTable()
+    maskText("API_KEY='meadow'\nAPI_KEY='sunshine'", SECRETS, taken)
+    taken.takeOver(byHand.snapshot())
+    expect(session(taken.snapshot()).reads('sunshine in the meadow')).toBe('\u2039SECRET_2\u203a in the meadow')
   })
 })
 
@@ -282,6 +324,12 @@ describe('a table saved before (it does not say what a person hid)', () => {
     const saved = JSON.parse(JSON.stringify(s.table().snapshot())) as PlaceholderTableSnapshot
     expect(saved.byHand).toEqual(['\u2039SECRET_2\u203a', '\u2039PASSWORD_2\u203a'])
     expect(session(saved).reads('sunshine in the meadow, full access')).toBe('\u2039SECRET_2\u203a in the meadow, full access')
+  })
+
+  it('looks for no word secrets are called by that it has as a password either', () => {
+    const s = session({ values: { '\u2039PASSWORD_1\u203a': 'api_key', '\u2039TOKEN_1\u203a': 'change_me' }, foreign: [] })
+    expect(s.reads('the api_key field: change_me')).toBe('the api_key field: change_me')
+    expect(restored('\u2039PASSWORD_1\u203a \u2039TOKEN_1\u203a', s.table())).toBe('api_key change_me')
   })
 
   it('an empty list of this version is no table saved before', () => {

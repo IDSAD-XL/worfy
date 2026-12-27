@@ -282,5 +282,10 @@ export class PlaceholderTable {
       if (this.known(parsed.type, value) === undefined) this.byValue.set(valueKey(parsed.type, value), placeholder)
       this.counts.set(parsed.type, Math.max(this.counts.get(parsed.type) ?? 0, parsed.number))
     }
+    // The number of a value a person hid may be taken here by another value: the note goes to what the value has here.
+    for (const placeholder of byHand) {
+      const value = snapshot.values[placeholder]
+      if (value !== undefined && this.values.get(placeholder) !== value) for (const [own, each] of this.values) if (each === value) this.noteByHand(own)
+    }
   }
 }

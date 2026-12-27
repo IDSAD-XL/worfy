@@ -59,7 +59,7 @@ import { MODEL_LINE } from '../../../shared/masking/model-line'
 import { findAllValues } from '../../../shared/masking/pairs'
 import { NOT_MASKED, notResumed, type ReadMaskingSettings, storeRefused } from '../../../shared/masking/unreadable'
 import { normalized, parsePlaceholder, PLACEHOLDER, placeholderBefore, PlaceholderTable, type PlaceholderTableSnapshot } from '../../../shared/masking/placeholders'
-import { isPlainWord, MIN_LETTERS, MIXED_CASE, withoutClosingMarks } from '../../../shared/masking/words'
+import { isNameOfSecret, isPlainWord, MIN_LETTERS, MIXED_CASE, withoutClosingMarks } from '../../../shared/masking/words'
 import type { VendorId } from '../../../shared/vendors/vendor'
 import type { MaskedNode, MaskedSession, MaskingStore } from '../../masking/store'
 import { readAgain, refusedBySystem } from '../../storage/json-file'
@@ -509,14 +509,15 @@ const LETTERS = /^[\p{L}\p{M}'\u2019-]+$/u
  * Where a text is searched for `spelling`, a value of the table (worfy-polish ticket 361). A secret that is short or
  * reads as a word came from an example (`curl -u a:b`, `--password password`): looked for, it would hide letters and
  * words all over the chat, so only the detectors hide it, where it stands as a secret. Of a SECRET, what a detector finds
- * after `API_KEY=` or a name of code, this holds for a plain word (isPlainWord, worfy-polish ticket 512). What a person hid
+ * after `API_KEY=` or a name of code, this holds for a plain word (isPlainWord, worfy-polish ticket 512), and of a value of
+ * any type for a word secrets are called by, which only a table saved before has. What a person hid
  * (`byHand`) is looked for whatever it is. Any other short value is looked for as a whole word. A secret is judged
  * without its closing marks: the password of `curl -u bob:word` in inline code is in the table with the backtick.
  */
 function reach(type: ValueType | undefined, spelling: string, byHand: boolean): 'nowhere' | 'whole word' | 'anywhere' {
   if (type !== undefined && !byHand && VALUE_TYPES[type] === 'secrets') {
     const bare = withoutClosingMarks(spelling)
-    if (isPlainWord(bare)) return 'nowhere'
+    if (type === MANUAL_TYPE ? isPlainWord(bare) : isNameOfSecret(bare)) return 'nowhere'
     if (type !== MANUAL_TYPE) {
       const readsAsWord = bare.length < MIN_LETTERS && LETTERS.test(bare) && !MIXED_CASE.test(bare)
       if (bare.length < MIN_SECRET || readsAsWord) return 'nowhere'
@@ -524,6 +525,13 @@ function reach(type: ValueType | undefined, spelling: string, byHand: boolean): 
     }
   }
   return spelling.length < MIN_ANYWHERE ? 'whole word' : 'anywhere'
+}
+
+/** `reach` of `spelling`, a value of `table` under `placeholder`. One that was a SECRET as well is looked for wherever either type is. */
+function reachOf(table: PlaceholderTable, placeholder: string, spelling: string): ReturnType<typeof reach> {
+  const [own, sought] = [parsePlaceholder(placeholder)?.type, table.soughtAs(placeholder)]
+  const where = reach(sought, spelling, table.isByHand(placeholder))
+  return where === 'nowhere' && own !== sought ? reach(own, spelling, false) : where
 }
 
 /** What stands between the words of a rest. */
@@ -716,7 +724,7 @@ export class HistoryMasker {
       // The search keeps a message with its whitespace collapsed: a value over two lines is found that way there.
       for (const spelling of [value, collapsed(value)]) {
         if (spelling === '' || this.exact.has(spelling)) continue
-        const where = reach(type, spelling, this.table.isByHand(own))
+        const where = reachOf(this.table, own, spelling)
         const followed = this.table.followed(own)
         const isText = followed !== undefined && readsAsText(value)
         if (followed !== undefined && !isText) known.push(...this.withHeads(followed, spelling, placeholder))
@@ -746,7 +754,7 @@ export class HistoryMasker {
   private withHeads(followed: ReadonlySet<string>, rest: string, placeholder: string): KnownValue[] {
     return [...followed].flatMap((each) => {
       const value = this.table.valueOf(each)
-      if (value === undefined || reach(this.table.soughtAs(each), value, this.table.isByHand(each)) !== 'nowhere') return []
+      if (value === undefined || reachOf(this.table, each, value) !== 'nowhere') return []
       const spelling = value + rest
       return [{ spelling, placeholder, others: null, asItIs: true, whole: spelling.length < MIN_ANYWHERE, head: { length: value.length, placeholder: this.table.first(each) } }]
     })

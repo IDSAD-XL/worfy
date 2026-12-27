@@ -177,28 +177,41 @@ export function plausibleSecret(value: string, quoted = false, cut = false): boo
 
 /** What stands right behind a value that ended at its first mark. */
 const BEHIND_VALUE = /[^\s"'`]{0,256}/y
-/** Closing marks, or the next command, setting or words: `;`, `)}`, `&&run`, `&user=bob`. */
-const TEXT_BEHIND = /^[)\]}]*(?:[,;&|]+(?:[A-Za-z_][A-Za-z_.-]*=[^,;&|)\]}]*|[a-z_./-]+|[A-Z][A-Z_]*))*[,;&|]*[)\]}.:!?\u2026>]*$/
+/** The next command, setting or words behind a value: `;`, `&&run`, `&user=bob`. A separator starts each, so the search is linear. */
+const TEXT_BEHIND = /^[)\]}]*(?:[,;&|]+(?:[A-Za-z_][A-Za-z_.-]*=[^,;&|)\]}]*|[a-z_./-]+|[A-Z][A-Z_]*))*[,;&|]*$/
+
+/** Whether `rest`, what stands right behind a value, is text and closing marks (`)}`, `.`), not more of a password. */
+const isTextBehind = (rest: string): boolean => TEXT_BEHIND.test(trimEnd(rest, ')]}.:!?\u2026>'))
 
 /**
  * Whether what stands at `end`, where a value without quotes ended at a mark, may be the rest of a password: `,Kq9` of
  * `DB_PASSWORD=test,Kq9`. Such a value is hidden as it was before it was known to be a word (worfy-polish ticket 512).
  */
 function goesOn(text: string, end: number): boolean {
-  return !TEXT_BEHIND.test(text.slice(end, readOn(text, end, BEHIND_VALUE)))
+  return !isTextBehind(text.slice(end, readOn(text, end, BEHIND_VALUE)))
 }
 
 /** What stands behind a quoted value of a union: its quote, `|` and the next string, the quotes escaped in a string of JSON too. */
 const NEXT_OF_UNION = /\\{0,15}["'][ \t]{0,64}(?:\r?\n[ \t]{0,64})?\|[ \t]{0,64}\\{0,15}["'`]/y
 /** The end of a row of a Markdown table. */
 const ROW_END = /[^\n]{0,400}\|[ \t]{0,64}(?:\r?\n|$)/y
+/**
+ * A row of one up to a value in it, after the mark of a quotation or a diff or the number of a line: `| password: '`. A member
+ * of a type with a name in it is an object: `| { secretKind: '`.
+ */
+const ROW_BEFORE = /(?:^|\n)[ \t>#+*\d\u2192-]{0,64}\|[^\n{(]{0,400}$/
 
 /**
  * Whether `value`, a quoted one that ends at `end`, is a member of a type: `type SecretPart = 'access' | 'refresh'`. With a
  * digit or a mark in it it may be a password all the same.
  */
 function isInUnion(text: string, end: number, value: string): boolean {
-  return /^[\p{L}\p{M}_-]+$/u.test(value) && matchesAt(text, NEXT_OF_UNION, end) && !matchesAt(text, ROW_END, end)
+  if (!/^[\p{L}\p{M}_-]+$/u.test(value) || !matchesAt(text, NEXT_OF_UNION, end)) return false
+  // The row may be the line of the value or the next one, where the `|` stands.
+  if (matchesAt(text, ROW_END, NEXT_OF_UNION.lastIndex)) return false
+  // 500 characters are more than the pattern takes, so where they begin is no start of a line for it.
+  const start = end - value.length
+  return !ROW_BEFORE.test(text.slice(Math.max(0, start - 500), start))
 }
 
 const isWordOfCode = (value: string): boolean => NOT_A_SECRET.test(value) || DOTTED_IDENTIFIER.test(value)
@@ -470,7 +483,7 @@ export function trimEnd(value: string, marks: string): string {
 export function isLineOfCode(name: string, value: string, upper: boolean, cutBySpace: boolean): boolean {
   /** `word` is what the value starts with. A word secrets are called by may be the start of a password too. */
   const isEmpty = (word: string): boolean =>
-    !isLiteral(word) || NOT_A_SECRET.test(word) || isNameOrFolder(name, word) || (isNameOfSecret(word) && TEXT_BEHIND.test(value.slice(word.length)))
+    !isLiteral(word) || NOT_A_SECRET.test(word) || isNameOrFolder(name, word) || (isNameOfSecret(word) && isTextBehind(value.slice(word.length)))
   // In an environment line few values are code, and a password may look like it.
   const mayBeCode = (word: string): boolean => !upper || !hasDigit(word) || CODE_WITH_DIGIT.test(word)
   const isCode = (word: string): boolean => isEmpty(word) || (DOTTED_IDENTIFIER.test(word) && mayBeCode(word))
