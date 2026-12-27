@@ -27,6 +27,8 @@ export const jiraContextSchema = z.object({
   fields: z.array(z.object({ id: z.string(), name: z.string(), issues: count, on: z.boolean() })),
   /** What worfy did not read, and why. */
   unread: z.array(z.object({ what: z.string(), why: z.string() })),
+  /** Of a text too long for one request: about how many the Reader takes, one per part. Counted before Masking, which changes the length. */
+  parts: count.optional(),
 })
 export type JiraContext = z.output<typeof jiraContextSchema>
 

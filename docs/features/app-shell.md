@@ -438,12 +438,18 @@ Tests: `test/contract/jira-context.test.ts`, `test/contract/jira-client.test.ts`
 worked on. An epic In work without a result has the button **Triage**. The line below says beforehand what is sent: the
 text of the issues, and the code Triage reads, go to Anthropic. Masking follows the Project: with Masking off or on Detect
 only the line says that the text goes without replacement; when the Masking settings or the own words that are to be hidden
-cannot be read, nothing is sent, and the line gives the reason.
+cannot be read, nothing is sent, and the line gives the reason. Of a text too long for one request the line says how many
+requests Triage makes: "about 6 requests to the model". It is counted before Masking, which changes the length a little.
 
 While it runs, the view says which step it is at and which file is read, and **Stop** ends it: the epic stays In work.
 There are two steps, five minutes each at most; a long epic is read in parts, one after the other, each with five minutes of
 its own, and the view says "part 2 of 5". A step that gave no answer by then is stopped, and there is no advice:
 **Try again** begins anew. So does a restart of worfy in the middle of a Triage. Removing the Project from the list stops it.
+After a failure the parts that were read already are not sent again while their text stays the same, and the view says how
+many. They are in memory alone: **Stop**, Unlink and a restart forget them.
+
+**A change while it runs.** What goes is decided when Triage begins. When a field is turned off or on, or the Masking settings or
+own words of the Project change meanwhile, Triage stops before its next request and says so; **Try again** goes by the new choice.
 
 The result has:
 
@@ -468,8 +474,9 @@ advice is Ask the team, with the question what result the team wants. It holds a
 wrote something and the epic was opened again, Triage is offered anew.
 
 **Limits.** Triage gives no size. The class of size the model names was right in 4 answers of 16 on eight public epics, so it is
-kept in `scoping.json` and not shown. A request of the Reader takes 400,000 characters of text, and there are about ten of them at most: an epic with more than
-4,000,000 is refused before anything is sent. A name inside a text goes
+kept in `scoping.json` and not shown. A request of the Reader takes 400,000 characters of text, and there are ten of them at most: an epic that takes more is
+refused before anything is sent. Masking takes 2,000 different values to hide in one epic and about 500 in one text, and
+fewer in a text of hundreds of thousands of characters; past that nothing is sent, and the view says how many there are. A name inside a text goes
 to the model unless it is among the own words: Masking looks for no names. The code Triage reads goes as it is.
 
 ### How it works
@@ -486,7 +493,9 @@ The text of Jira may be written by anyone, so the protection is in what each req
 3. The second request gets the facts, never the text. It reads the Project with Read, Glob and Grep alone, fifteen calls at
    most, all inside the Project: the next one is refused with "answer with what you have".
 
-Masking runs before each request and once more before the result is written. Each epic In work has a table of placeholders of
+Masking runs before each request and once more before the result is written. It goes text by text and lets worfy do its
+other work in between, so the app stays usable and **Stop** works; no text is cut for it, since a value cut in two would be
+found in neither half. A field whose name says that it holds a secret, such as "Test account password", is hidden whole. Each epic In work has a table of placeholders of
 its own, so a value keeps its placeholder until Unlink. The result belongs to the text the Reader read, which is kept beside
 it, also when Jira was read again meanwhile. No transcript is kept.
 
@@ -503,7 +512,8 @@ it, also when Jira was read again meanwhile. No transcript is kept.
 | The limit of calls (`maxReads`) | `src/main/vendors/one-shot.ts`, `src/main/vendors/claude/one-shot.ts` |
 | The channels `jira.triage`, `jira.triageOff`, `jira.triageStart`, `jira.triageContinue`, `jira.triageStop`, `jira.notNow`, `jira.triageChanged` | `src/shared/ipc/jira.ts`, `src/main/ipc/jira.ts`; the texts in them — `src/shared/jira/triage.ts` |
 
-Tests: `test/contract/jira-triage.test.ts`, `test/unit/jira-triage.test.ts`, `test/unit/jira-triage-view.test.tsx` and
+Tests: `test/contract/jira-triage.test.ts`, `test/unit/jira-triage.test.ts`, `test/unit/jira-masking.test.ts`,
+`test/unit/jira-triage-view.test.tsx` and
 `test/e2e/jira.spec.ts`. What a real model makes of the texts is measured by hand: `evals-history/jira-scoping/`.
 
 ## Footer

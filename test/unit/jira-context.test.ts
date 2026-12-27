@@ -48,6 +48,11 @@ describe('the links of a text', () => {
     expect([...found.others]).toEqual([['example.atlassian.net', new Set([`${SITE}/browse/ST-99`])]])
   })
 
+  it('an address whose number has letters behind it names no page', () => {
+    const found = links(`${SITE}/wiki/spaces/SHOP/pages/12a and ${SITE}/wiki/spaces/SHOP/blog/2026/12/24/12a/News`)
+    expect([found.pages.size, [...found.content.values()]]).toEqual([0, ['address', 'address']])
+  })
+
   it('the address of a picture is a picture, not a link', () => {
     const found = links('![a](https://media.example.com/1.png) <img src="https://media.example.com/2.png">')
     expect([found.pictures, found.others.size]).toEqual([2, 0])
@@ -123,6 +128,12 @@ describe('a long text in parts', () => {
     expect(of('ST-3')).toHaveLength(1)
     expect(parts.flatMap((part) => part.pages ?? []).map(({ text }) => text).join('')).toBe('p'.repeat(1300))
     expect(portionsOf(input)).toEqual([input])
+  })
+
+  it('the ten quotes kept come from each part in turn', () => {
+    const answer = (part: number, count: number): ReaderAnswer => ({ goal: '', facts: [], suspicious: [], quotes: Array.from({ length: count }, (_, at) => ({ story: 'ST-2', quote: `Part ${part}, sentence ${at + 1}` })) })
+    const { quotes } = findingsOf(merged([answer(1, 10), answer(2, 1), answer(3, 10)]), new Map([['ST-2', 'ST-2']]))
+    expect(quotes.map(({ quote }) => quote.replace(/Part (\d), sentence (\d+)/u, '$1.$2'))).toEqual(['1.1', '2.1', '3.1', '1.2', '3.2', '1.3', '3.3', '1.4', '3.4', '1.5'])
   })
 
   it('an order one part found is taken out of the facts and the goal of all of them', () => {

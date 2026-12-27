@@ -5,6 +5,8 @@
 // a story that was not chosen links to, and all but the last comments of an issue. The snapshot itself keeps them all.
 import { MAX_SCOPED_STORIES, READER_COMMENTS, type JiraContext } from '../../shared/jira/context'
 import { linksOf, MAX_JIRA_PAGES, type JiraTextLinks, type LinkedText, type SnapshotPage } from './pages'
+import { portionsOf } from './portions'
+import { readerInput } from './reader'
 import type { JiraSnapshot, SnapshotIssue } from './snapshot'
 
 /** What the person chose about an epic. */
@@ -72,8 +74,10 @@ const some = (count: number, one: string, many = `${one}s`): string => `${count}
 
 /** What the view says of `snapshot` before and after Start work. */
 export function contextOf(snapshot: JiraSnapshot, choices: JiraChoices): JiraContext {
-  const { epic, stories, pages, links } = given(snapshot, choices)
+  const goes = given(snapshot, choices)
+  const { epic, stories, pages, links } = goes
   const issues = [epic, ...stories]
+  const parts = portionsOf(readerInput(goes)).length
   // The count of Jira until the comments themselves were read.
   const takes = ({ comments }: SnapshotIssue): number => Math.min(READER_COMMENTS, comments.items.length === 0 ? comments.total : comments.items.length)
   const fields = new Map<string, JiraContext['fields'][number]>()
@@ -90,6 +94,7 @@ export function contextOf(snapshot: JiraSnapshot, choices: JiraChoices): JiraCon
     pages: pages.map(({ title }) => ({ title })),
     fields: [...fields.values()],
     unread: unreadOf(snapshot, issues, links),
+    ...(parts === 1 ? {} : { parts }),
   }
 }
 

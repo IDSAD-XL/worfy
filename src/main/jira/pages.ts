@@ -52,7 +52,7 @@ const OTHER_CONTENT = /\/(whiteboard|database|folder|embed)s?\/\d+/u
 
 /** What `path`, without `/wiki`, names: the id of a page or of a blog post, or the key of a tiny link; null for neither. */
 function refOf({ searchParams }: URL, path: string): string | null {
-  const id = /\/pages\/(?:edit(?:-v2)?\/)?(\d{1,19})(?:\/|$)/u.exec(path)?.[1] ?? /\/blog\/(?:\d{4}\/\d\d\/\d\d\/)?(\d{1,19})(?:\/|$)/u.exec(path)?.[1]
+  const id = /\/pages\/(?:edit(?:-v2)?\/)?(\d{1,19})(?:\/|$)/u.exec(path)?.[1] ?? /\/blog\/(?:\d{4}\/\d\d\/\d\d\/)?(?!\d{4}\/\d\d\/)(\d{1,19})(?:\/|$)/u.exec(path)?.[1]
   if (id !== undefined) return id
   const tiny = /^\/x\/([\w-]{1,64})\/?$/u.exec(path)?.[1]
   if (tiny !== undefined) return tiny

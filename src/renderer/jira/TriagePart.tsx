@@ -97,7 +97,7 @@ export function TriagePart({ projectId, epic, linked, shown, busy, now }: Triage
     }
   }, [mayBegin])
 
-  if (!linked) return view === undefined ? null : <p className="w-jira-muted">{sends(view.goes, 'Start work')}</p>
+  if (!linked) return view === undefined ? null : <p className="w-jira-muted">{sends(view.goes, 'Start work', requestsText(epic, []))}</p>
   if (view === undefined && problem === null) return null
 
   const title = (
@@ -149,6 +149,7 @@ export function TriagePart({ projectId, epic, linked, shown, busy, now }: Triage
           run={view.run}
           off={off}
           goes={goes}
+          requests={requestsText(epic, chosen)}
           begin={begin}
           choice={epic.stories.length > MAX_SCOPED_STORIES ? <StoryChoice stories={epic.stories} chosen={chosen} begin={(picked) => begin('Triage', picked)} /> : null}
           onStop={() => void run(() => invoke('jira.triageStop', { projectId, id }))}
@@ -182,15 +183,27 @@ const ago = (at: string, now: number): string => {
 }
 
 /** What goes to the model, and how, once `button` is pressed. */
-function sends(goes: TextGoes, button: string): string {
+function sends(goes: TextGoes, button: string, more: string): string {
   if (goes.kind === 'nothing') return `Triage does not begin, and nothing is sent to a model: ${goes.reason.replace(/\.?$/u, '.')}`
   const how = {
     masked: 'Masking first replaces what it finds in the text with placeholders.',
     off: 'Masking is off in this Project: the text goes without replacement.',
     detect: 'Masking is on Detect only in this Project: the text goes without replacement.',
   }[goes.kind]
-  return `${button} sends the text of these issues, and the code that Triage reads, to Anthropic, the Vendor of the model. ${how}`
+  return `${button} sends the text of these issues, and the code that Triage reads, to Anthropic, the Vendor of the model. ${how}${more}`
 }
+
+/** Of a text that takes more than one request: how many, since each costs. Empty for one that does not. */
+function requestsText({ context, stories }: JiraEpic, chosen: readonly string[]): string {
+  const parts = context?.parts
+  if (parts === undefined) return ''
+  const upTo = stories.length > MAX_SCOPED_STORIES && chosen.length === 0
+  return ` The text is long, so Triage makes ${upTo ? 'more than one request' : `about ${parts + 1} requests`} to the model: one for each part of the text${upTo ? '' : `, about ${parts} of them`}, and one for the code.`
+}
+
+/** What is not sent again after a failure. */
+const readText = ({ parts, of }: { parts: number; of: number }): string =>
+  of === 1 ? ' The text was read already, and is not sent again unless it changed.' : ` ${parts} of the ${of} parts were read already, and are not sent again unless they changed.`
 
 function Problem({ text, button }: { text: string; button: ReactNode }) {
   return (
@@ -205,6 +218,8 @@ interface RunProps {
   run: TriageRun | null
   off: string | null
   goes: TextGoes
+  /** How many requests it takes, when that is more than usual. */
+  requests: string
   begin: (label: string) => ReactNode
   /** Of an epic with too many stories: which of them, with the button that begins. */
   choice: ReactNode
@@ -212,7 +227,7 @@ interface RunProps {
   onContinue: () => void
 }
 
-function Run({ run, off, goes, begin, choice, onStop, onContinue }: RunProps) {
+function Run({ run, off, goes, requests, begin, choice, onStop, onContinue }: RunProps) {
   switch (run?.kind) {
     case 'running':
       return (
@@ -254,7 +269,7 @@ function Run({ run, off, goes, begin, choice, onStop, onContinue }: RunProps) {
           )}
           {failure === null ? null : <Problem text={failure} button={choice === null ? begin('Try again') : null} />}
           {choice ?? (failure === null ? <div className="w-jira-triage__buttons">{begin('Triage')}</div> : null)}
-          <p className="w-jira-muted">{sends(goes, failure === null || choice !== null ? 'Triage' : 'Try again')}</p>
+          <p className="w-jira-muted">{sends(goes, failure === null || choice !== null ? 'Triage' : 'Try again', requests + (run?.kind === 'failed' && run.read !== undefined ? readText(run.read) : ''))}</p>
         </>
       )
     }

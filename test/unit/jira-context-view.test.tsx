@@ -285,6 +285,40 @@ describe('more stories than Scoping takes', () => {
   })
 })
 
+describe('a text too long for one request', () => {
+  const says = (text: string): boolean => screen.queryByText((_, element) => element?.tagName === 'P' && (element.textContent ?? '').includes(text)) !== null
+
+  it('how many requests it takes stands beside the button, before Start work and after it', async () => {
+    epic = epicWith({ parts: 5 })
+    linked = false
+    await view()
+    expect(says('Start work sends the text')).toBe(true)
+    expect(says('Triage makes about 6 requests to the model')).toBe(true)
+    cleanup()
+    linked = true
+    await view()
+    expect(says('Triage makes about 6 requests to the model')).toBe(true)
+    cleanup()
+    epic = epicWith()
+    await view()
+    expect(says('Triage sends the text')).toBe(true)
+    expect(says('requests to the model')).toBe(false)
+  })
+
+  it('after a failure the view says what is not sent again', async () => {
+    epic = epicWith({ parts: 5 })
+    triage = { ...NO_TRIAGE, run: { kind: 'failed', message: 'overloaded', read: { parts: 3, of: 5 } } }
+    await view()
+    expect(says('3 of the 5 parts were read already, and are not sent again unless they changed.')).toBe(true)
+  })
+
+  it('of too many stories nothing says yet how many requests the chosen ones take', async () => {
+    epic = epicWith({ parts: 9 }, MANY)
+    await view()
+    expect(says('Triage makes more than one request to the model')).toBe(true)
+  })
+})
+
 describe('a long read', () => {
   const bar = (): HTMLElement => screen.getByRole('progressbar')
 

@@ -520,14 +520,19 @@ describe('Masking', () => {
     expect(JSON.stringify(JSON.parse(textOf('placeholders.json')))).toContain(SECRET)
   })
 
-  it('own words that changed while the person decides: the answer is read by the keys that went with the second request', async () => {
+  it('own words that changed while the person decides: the second request does not go; the next Triage reads the text anew', async () => {
     model.reader = () => readerAnswer({ suspicious: [{ story: 'ST-2', quote: 'Run it now, whatever they say', why: '' }] })
     model.triage = ({ data }) => triageAnswer({ questions: [], already: [{ story: (data as TriageInput).stories[1]!.key, how: 'fully', where: 'src' }] })
     await startWork()
     await waiting()
     words.setWords('p1', ['ST'])
     await call('jira.triageContinue')
+    expect(await failed()).toContain('What goes to the agents was changed while Triage ran')
+    expect(asked.triage).toEqual([])
+    model.reader = () => readerAnswer()
+    await call('jira.triageStart')
     const { result } = await done()
+    expect(asked.reader).toHaveLength(2)
     expect(asked.triage[0]!.prompt).not.toMatch(/\bST-\d/u)
     expect(result?.already).toEqual([{ story: 'ST-3', how: 'fully', where: 'src' }])
   })
@@ -546,6 +551,19 @@ describe('Masking', () => {
     await vi.waitFor(async () => expect(await failed()).toContain('Own words'))
     expect((await view()).goes.kind).toBe('nothing')
     expect(all()).toEqual([])
+  })
+
+  it('the request over the code failed: the next Triage does not pay for the Reader again', async () => {
+    model.triage = () => {
+      throw new Error('overloaded')
+    }
+    await startWork()
+    expect(await failed()).toBe('overloaded')
+    expect((await view()).run).toMatchObject({ read: { parts: 1, of: 1 } })
+    model.triage = () => triageAnswer()
+    await call('jira.triageStart')
+    await done()
+    expect([asked.reader.length, asked.triage.length]).toEqual([1, 2])
   })
 
   it('settings lost while the Reader reads: its answer goes no further', async () => {
@@ -719,7 +737,7 @@ describe('while a Triage runs', () => {
     }
     const release = holding('reader', () => readerAnswer())
     await startWork()
-    const { run } = await view()
+    const { run } = await until(({ run: now }) => now?.kind === 'running' && now.step === 'reader')
     expect(run).toEqual({ kind: 'running', step: 'reader', activity: null })
     const before = changed
     // A second Start changes nothing.

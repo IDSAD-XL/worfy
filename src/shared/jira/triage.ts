@@ -66,7 +66,8 @@ const runSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('running'), step: z.enum(['start', 'reader', 'triage']), activity: z.string().nullable(), part: z.object({ at: z.number().int(), of: z.number().int() }).optional() }),
   /** The Reader found a text that reads like an instruction to an agent: nothing goes on until the person decides. */
   z.object({ kind: z.literal('waiting'), suspicious: z.array(suspiciousSchema).min(1) }),
-  z.object({ kind: z.literal('failed'), message: text }),
+  /** `read`: the parts of the text the Reader answered about before the failure; the next Triage does not send them again. */
+  z.object({ kind: z.literal('failed'), message: text, read: z.object({ parts: z.number().int(), of: z.number().int() }).optional() }),
 ])
 
 /** All the Triage part of the view shows of one Jira epic. */

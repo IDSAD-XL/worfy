@@ -7,7 +7,7 @@
 import { cutMasked } from '../agent/session/masking'
 import { echoes, MAX_TEXT, type ReaderAnswer, type ReaderInput, type ReaderIssue } from './reader'
 
-/** The most parts: each is a request that costs. */
+/** The most parts: each is a request that costs. A text of less than so many times MAX_TEXT may still make more: an issue is cut at its texts. */
 export const MAX_PORTIONS = 10
 
 const sizeOf = (value: unknown): number => JSON.stringify(value).length
@@ -83,15 +83,19 @@ export function portionsOf(input: ReaderInput, most = MAX_TEXT): ReaderInput[] {
   return parts
 }
 
-/** The answers about the parts of one epic as one answer. The goal is that of the first part that tells one and repeats no order. */
+/**
+ * The answers about the parts of one epic as one answer. The goal is that of the first part that tells one and repeats no
+ * order. Only so many quotes are kept (findingsOf), so they come in turn: the first of each part, then the second of each.
+ */
 export function merged(answers: readonly ReaderAnswer[]): ReaderAnswer {
   const suspicious = answers.flatMap((answer) => answer.suspicious)
   const orders = suspicious.map(({ quote }) => quote)
+  const most = Math.max(0, ...answers.map(({ quotes }) => quotes.length))
   const facts = new Map(answers.flatMap((answer) => answer.facts).map((fact) => [JSON.stringify(fact), fact]))
   return {
     goal: answers.map(({ goal }) => goal).find((goal) => goal.trim() !== '' && !echoes(goal, orders)) ?? '',
     facts: [...facts.values()],
-    quotes: answers.flatMap((answer) => answer.quotes),
+    quotes: Array.from({ length: most }, (_, at) => answers.flatMap(({ quotes }) => quotes.slice(at, at + 1))).flat(),
     suspicious,
   }
 }
