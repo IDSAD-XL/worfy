@@ -122,10 +122,12 @@ HEAD, неотслеживаемые файлы на пути нового Epic-
   (`src/main/workflow/main-ref.ts`). Её зовут чтение workflow, уведомление о несохранённых файлах, правки Epic-а, локальный merge
   в Run history и Work track. Порядок:
   - Profile назвал `worktree.base` — эта ветка. Имя remote снимается по списку remote-ов репозитория, поэтому `feature/main`
-    не становится `main`. Если у `origin` такой ветки нет, в потоке с PR её заменяет `origin/HEAD`;
+    не становится `main`. Если здесь такой ветки `origin` нет, в потоке с PR её заменяет `origin/HEAD`, а fetch просит и её:
+    когда она придёт, worfy читает её. `origin/HEAD` в `worktree.base` — не имя ветки, а «не названа»;
   - Profile её не назвал, `pr-green-ci` — `origin/HEAD`, иначе `origin/main`, иначе `origin/master`;
   - Profile её не назвал, `local-green` — локальная `main`, иначе ветка, на которую указывает HEAD remote, иначе `master`.
   Project без `worktree.base` в репозитории с `main` читается ровно как раньше: поэтому среди локальных веток `main` стоит
   перед HEAD. worfy по-прежнему делает fetch только из `origin`, и workflow в потоке с PR читается только из него: при
   `worktree.base: upstream/main` и remote `upstream` это `origin/upstream/main`, если такая ветка есть, иначе `origin/HEAD`. Ветку
-  другого remote читает только Work track. `harness/lib/workflow-move.cjs` выбирает main-ветку в том же порядке.
+  другого remote читает только Work track; он и путь Ticket-а берут сначала ветку remote, а с `local-green` — локальную, как
+  список Ticket-ов. `harness/lib/workflow-move.cjs` выбирает main-ветку в том же порядке.

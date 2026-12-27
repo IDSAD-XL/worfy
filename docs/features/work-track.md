@@ -305,7 +305,7 @@ ends where the Session closed or failed, or at the last line before the Session 
 it does not (worfy or the Machine went down during the wait). An error is the moment of a state `error` or of a result marked as an error and not interrupted.
 
 **Ticket status changes.** Two `git log -p` reads over `.scratch/*/issues/*.md`: the main branch (the Profile's
-`worktree.base`, else the HEAD of the remote, else `main` or `master`; without a remote the local one) from the start of the
+`worktree.base`, else the HEAD of the remote, else `main` or `master`; without a remote, and with `local-green`, the local one) from the start of the
 period, and the remote branches not in it with 14 days more before the start. A change is the `Status:` line in the
 first 15 lines of a file going to another state. Its time comes from the value when it has one, else from the commit.
 

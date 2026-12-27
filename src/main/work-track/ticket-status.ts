@@ -51,6 +51,8 @@ export interface ReadTicketStatusOptions {
   until?: string
   /** `worktree.base` of the Profile, which may name the main branch; null or absent when it names none. */
   base?: string | null | undefined
+  /** `workflow.finish` of the Profile: with `local-green` the Tickets are merged into the local main branch, which no remote may have yet. */
+  finish?: 'pr-green-ci' | 'local-green' | null | undefined
   /** The git program; `git` on the PATH by default. */
   git?: string
   timeoutMs?: number
@@ -163,19 +165,20 @@ function valueKey(change: RawChange): string {
 
 /**
  * The ref the history of main is read from, and those the branches are: the main branch of its remote, else the local
- * one, else `HEAD`. Beside a local main the folder's own branch is one of the branches: no remote may hold it. Null for a
- * repository with no commit. Rejects outside a repository.
+ * one, else `HEAD`; with `local-green` the local one first, which the list of Tickets is read from too. Beside a local
+ * main the folder's own branch is one of the branches: no remote may hold it. Null for a repository with no commit.
+ * Rejects outside a repository.
  */
 async function sidesOf(options: ReadTicketStatusOptions): Promise<{ main: string; branches: string[] } | null> {
   const ask = async (args: string[]): Promise<string> => {
     const lines: string[] = []
     return (await runGit(options, args, (line) => lines.push(line), true)) === 0 ? lines.join('\n') : ''
   }
-  const tracked = (await mainBranch(ask, options.base, 'remotes')).commit
-  if (tracked !== null) return { main: tracked.ref, branches: ['--remotes'] }
-  const local = (await mainBranch(ask, options.base, 'local')).commit
   const head = (await runGit(options, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], () => undefined, true)) === 0
-  if (local !== null) return { main: local.ref, branches: ['--remotes', ...(head ? ['HEAD'] : [])] }
+  for (const where of options.finish === 'local-green' ? (['local', 'remotes'] as const) : (['remotes', 'local'] as const)) {
+    const { commit } = await mainBranch(ask, options.base, where)
+    if (commit !== null) return { main: commit.ref, branches: ['--remotes', ...(where === 'local' && head ? ['HEAD'] : [])] }
+  }
   if (head) return { main: 'HEAD', branches: ['--remotes'] }
   await runGit(options, ['rev-parse', '--git-dir'], () => undefined)
   return null

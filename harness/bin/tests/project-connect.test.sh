@@ -820,6 +820,25 @@ check "that commit says what it is" 0 "Set the qmd collections of the project du
 check "the qmd field is in it" 0 "during-a-docs" git -C "$HARNESS_HOME" show HEAD:projects/during-a/profile.json
 [ -z "$(git -C "$HARNESS_HOME" status --porcelain -- projects gate)" ] && ok "nothing is left uncommitted after both" || bad "HARNESS_HOME is dirty: $(git -C "$HARNESS_HOME" status --porcelain -- projects gate)"
 
+# A person stages a file of the Harness home during the qmd step: it is no part of the commit, and stays staged.
+cat >"$T/bin/qmd-staged" <<STUB
+#!/bin/sh
+"$T/bin/qmd-collections" "\$1"
+printf 'mine\n' >"\$HARNESS_HOME/mine.txt"
+git -C "\$HARNESS_HOME" add -f mine.txt
+exit 0
+STUB
+connect_with staged "$T/bin/qmd-staged"
+[ "$rc" = 0 ] && grep -qF '"reason": null' "$T/staged.out" && ok "a connection with a file staged during its qmd step is written" || bad "staged: exit $rc: $(cat "$T/staged.out")"
+check "the qmd field is in the commit of the connection" 0 "staged-docs" git -C "$HARNESS_HOME" show HEAD:projects/staged/profile.json
+case " $(files_of HEAD)" in
+*" mine.txt "*) bad "the commit of the connection took the staged file: $(files_of HEAD)" ;;
+*) ok "the staged file is not in the commit of the connection" ;;
+esac
+check "the file is still staged" 0 "A  mine.txt" git -C "$HARNESS_HOME" status --porcelain -- mine.txt
+git -C "$HARNESS_HOME" rm -q --cached mine.txt
+rm -f "$HARNESS_HOME/mine.txt"
+
 # Another connection writes as the qmd step ends: the field waits for its lock.
 if on_windows; then
     echo "skip the qmd field beside a connection held half-way: node on Windows starts no shell stub for git"

@@ -8,7 +8,7 @@
 // The first Session plays HELD: the turn of Wave 1 ends only when the test lets it, after the test has moved the clock
 // past the end of the Start window, or the week's number past the day's share. Without PR reads, for the reason
 // autopilot-faults-ladder.test.ts gives.
-import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { JournalEvent } from '../../src/shared/autopilot/journal'
@@ -478,6 +478,81 @@ describe('a continuation that waits before its Wave (worfy-polish ticket 444)', 
     crashedBeforeItsEnd(h)
     expect(await h.restartApp().continueCutOff(PROJECT)).toMatchObject({ status: 'stopped', reason: 'user-stop', resumable: [1] })
     await nextRunTakes01(h, 'user-stop', false)
+  })
+
+  /** A status line of the run's journal, after its last one: the watch saw it before the crash. */
+  const claimedAfter = (h: FaultRun, tickets: readonly string[]): void => {
+    const file = join(h.dataRoot, 'autopilot', `${h.journal(1)[0]!.run}.jsonl`)
+    const last = h.journal(1).at(-1)!
+    for (const ticket of tickets) appendFileSync(file, `${JSON.stringify({ at: last.at, run: last.run, project: last.project, epic: EPIC, kind: 'ticket-status', ticket, state: 'claimed', statusAt: '2026-11-05T10:30Z' })}\n`)
+  }
+
+  it('a Stop of a run that sent no Wave since a restart of worfy, both its Tickets claimed anew after the line of the Stop, and a crash: the next run takes none (worfy-polish 509)', async () => {
+    const h = run({ marks: 'claimed' })
+    await wave1(h, { mode: 'start-window' })
+    h.autopilot.suspendAll()
+    await h.registry.haltAll(100)
+    await h.autopilot.recordQuit('quit')
+    h.clock.advanceTo(CLOSED_AT)
+    await h.restartApp().continueCutOff(PROJECT)
+    await h.untilRun(1, () => h.state().status === 'waiting', 'the wait of the continued run')
+    await h.autopilot.stop(PROJECT)
+    await h.stopped(1)
+    expect(end(h)).toMatchObject({ tickets: ['01', '02'] })
+    crashedBeforeItsEnd(h)
+    expect(ofKind(h.journal(1), 'run-stopping')).toMatchObject([{ left: ['01', '02'] }])
+    claimedAfter(h, ['01', '02'])
+    expect(await h.restartApp().continueCutOff(PROJECT)).toMatchObject({ status: 'stopped', reason: 'user-stop', resumable: [] })
+    expect(end(h)).not.toHaveProperty('tickets')
+  })
+
+  it.each([
+    ['the continuation of the Wave', false],
+    ['the continuation of the Wave', true],
+    ['the cut-off Wave of a run that went on after a restart', false],
+    ['the cut-off Wave of a run that went on after a restart', true],
+  ])('%s waits for the Start window and somebody claims its Tickets anew: a Stop leaves none of them to the next run (worfy-polish 509; a crash before the end is written: %s)', async (of, crash) => {
+    const h = run({ marks: 'claimed' })
+    const nums = of === 'the continuation of the Wave' ? [1] : [1, 2]
+    if (nums.length === 1) await continuationWaits(h)
+    else {
+      await wave1(h, { mode: 'start-window' })
+      h.autopilot.suspendAll()
+      await h.registry.haltAll(100)
+      await h.autopilot.recordQuit('quit')
+      h.clock.advanceTo(CLOSED_AT)
+      await h.restartApp().continueCutOff(PROJECT)
+      await h.untilRun(1, () => h.state().status === 'waiting', 'the wait of the continued run')
+    }
+    const before = statusLines(h.journal(1), '01').length
+    for (const num of nums) h.setStatus(num, 'claimed 2026-11-05T10:30Z')
+    await h.untilRun(1, () => statusLines(h.journal(1), '01').length === before + 1 && (nums.length === 1 || statusLines(h.journal(1), '02').length === before + 1), 'the new claims in the journal')
+    await h.autopilot.stop(PROJECT)
+    await h.stopped(1)
+    expect(ofKind(h.journal(1), 'run-stopping')).toMatchObject([{ reason: 'user-stop', left: [] }])
+    if (crash) {
+      crashedBeforeItsEnd(h)
+      await h.restartApp().continueCutOff(PROJECT)
+    }
+    expect(end(h)).toMatchObject({ reason: 'user-stop' })
+    expect(end(h)).not.toHaveProperty('tickets')
+    expect(h.state().resumable).toEqual([])
+  })
+
+  it('the claim of the Wave itself, which the watch had not said when the run asked the continuation, is not a new one: the next run takes the Ticket (worfy-polish 509)', async () => {
+    const h = run({ marks: 'none' })
+    await h.autopilot.start(PROJECT, EPIC, { mode: 'start-window' })
+    await h.untilRun(1, () => waves(h).length === 1, 'Wave 1')
+    h.clock.advanceTo(CLOSED_AT)
+    setQuietly(h, '02-ticket-2.md', DONE)
+    setQuietly(h, '01-ticket-1.md', 'claimed 2026-11-05T10:00Z')
+    expect(statusLines(h.journal(1), '01')).toEqual([])
+    h.releases.release(WAVE_1_TURN)
+    await h.untilRun(1, () => h.state().status === 'waiting' && h.kinds(1).at(-1) === 'waiting-until', 'the wait of the continuation')
+    await h.autopilot.stop(PROJECT)
+    await h.stopped(1)
+    expect(end(h)).toMatchObject({ reason: 'user-stop', tickets: ['01'] })
+    expect(h.state().resumable).toEqual([1])
   })
 
   it('the same crash in a journal of the version before, whose run-stopping names no such Ticket: it is read as before (worfy-polish 499)', async () => {
@@ -1229,10 +1304,10 @@ describe('a continuation that waits before its Wave (worfy-polish ticket 444)', 
   /** The Session's background task lives until the run, its Wave decided, reads the Start window for it. */
   async function taskEndsBeforeSending(h: FaultRun): Promise<() => boolean> {
     let over = false
-    const { deps } = h.autopilot as unknown as { deps: AutopilotDeps }
+    const { deps, runs } = h.autopilot as unknown as { deps: AutopilotDeps; runs: Map<string, { held: ReadonlySet<number> }> }
     const read = deps.runSettings!
     vi.spyOn(deps, 'runSettings').mockImplementation(() => {
-      over = true
+      over ||= runs.get(PROJECT)!.held.size > 0
       return read()
     })
     await tasksBy(h, () => !over)
@@ -1249,6 +1324,24 @@ describe('a continuation that waits before its Wave (worfy-polish ticket 444)', 
     expect(over()).toBe(true)
     expect(waves(h, 2)).toEqual([{ epic: EPIC, tickets: ['01', '02'] }])
     expect(ofKind(h.journal(2), 'wave-started')[0]).not.toHaveProperty('held')
+    await h.autopilot.forceStop(PROJECT)
+  })
+
+  it('the same before a Wave that is not the first of the run: it goes to one new Session, not to a second one after an empty one (worfy-polish 509)', async () => {
+    const h = run({ scripts: [heldTwice(true), SCRIPT], marks: 'claimed' })
+    await continuationWaits(h)
+    h.setStatus(2, 'open')
+    await h.untilRun(1, () => statusLines(h.journal(1), '02').at(-1) === 'open', '02 open again')
+    await taskDuringTheWait(h)
+    const over = await taskEndsBeforeSending(h)
+    const sessions = vi.spyOn(h.orchestrators, 'newUnattendedSession')
+    h.clock.advanceTo(OPENS_AT)
+    await h.untilRun(1, () => waves(h).length === 2, 'the second Wave')
+    expect(over()).toBe(true)
+    expect(waves(h)[1]).toMatchObject({ tickets: ['01', '02'] })
+    // Asked with the task alive it answers null, and the run keeps its Session; without the task there is one new Session, that of the Wave.
+    const got = await Promise.all(sessions.mock.results.map((result) => result.value as ReturnType<typeof h.orchestrators.newUnattendedSession>))
+    expect(got.flatMap((view) => (view === null ? [] : [view.sessionId]))).toEqual([(await h.orchestrators.open(PROJECT)).sessionId])
     await h.autopilot.forceStop(PROJECT)
   })
 

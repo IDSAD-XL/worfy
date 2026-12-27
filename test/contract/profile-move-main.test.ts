@@ -290,7 +290,11 @@ describe('which main branch', () => {
     if (git(repo, 'for-each-ref', 'refs/remotes/origin/HEAD') !== '') git(repo, 'symbolic-ref', '-d', 'refs/remotes/origin/HEAD')
     expect(problems()).toEqual([])
     git(repo, 'update-ref', '-d', 'refs/remotes/origin/main')
-    expect(problems()).toEqual([expect.stringMatching(/behind origin\/master.*git pull --no-rebase origin master/u)])
+    // `origin/HEAD` names no branch.
+    for (const base of [undefined, 'origin/HEAD', 'HEAD']) {
+      profile.worktree = base === undefined ? {} : { base }
+      expect(problems()).toEqual([expect.stringMatching(/behind origin\/master.*git pull --no-rebase origin master/u)])
+    }
   })
 
   it('the local one by its name on another remote, unless a branch has the whole name; never `main` for `feature/main`', () => {
@@ -327,6 +331,26 @@ describe('which main branch', () => {
     expect(problems()).toEqual(behind('trunk'))
     git(repo, 'branch', '-D', 'trunk')
     expect(problems()).toEqual(behind('master'))
+    profile.worktree.base = 'origin/HEAD'
+    expect(problems()).toEqual(behind('master'))
+  })
+
+  it('the local one where the profile names none and there is no origin: the branch the HEAD of the only remote points to', () => {
+    profile.workflow.finish = 'local-green'
+    onMain({ [ONE]: 'done\n' })
+    git(repo, 'checkout', '-q', '-b', 'epic-a/01')
+    git(repo, 'branch', 'trunk', 'origin/main')
+    git(repo, 'branch', '-D', 'main')
+    git(repo, 'branch', 'master', 'HEAD')
+    git(repo, 'remote', 'rename', 'origin', 'upstream')
+    git(repo, 'update-ref', 'refs/remotes/upstream/trunk', 'trunk')
+    git(repo, 'symbolic-ref', 'refs/remotes/upstream/HEAD', 'refs/remotes/upstream/trunk')
+    expect(problems()).toEqual([expect.stringContaining('(git merge trunk)')])
+    // Two remotes and no origin: neither is the one.
+    git(repo, 'remote', 'add', 'mirror', origin)
+    git(repo, 'symbolic-ref', 'refs/remotes/mirror/HEAD', 'refs/remotes/mirror/trunk')
+    git(repo, 'update-ref', 'refs/remotes/mirror/trunk', 'trunk')
+    expect(problems()).toEqual([])
   })
 
   it('local-green compares with the local main, not with origin', () => {

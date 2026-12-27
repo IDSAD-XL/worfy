@@ -10,7 +10,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 509 · PR: - · Language: ru
 
 ## 2. Имя main-ветки в одном месте
 
-Code: `src/main/workflow/main-ref.ts:176-187` · key lines: 179
+Code: `src/main/workflow/main-ref.ts:181-192` · key lines: 184
 
 ```ts
   if (where === 'local') {
@@ -31,7 +31,7 @@ Code: `src/main/workflow/main-ref.ts:176-187` · key lines: 179
 - Почему здесь: ticket требует одного места для имени main. Локальная `main` стоит перед HEAD, чтобы Project без `worktree.base` в репозитории с `main` читался как раньше; порядок записан в Amendment ADR-0107.
 - Без него: в репозитории на `master` без `worktree.base` список Ticket-ов читался бы из папки, а не из main-ветки.
 - Требование: [Что происходит и что делаем](../issues/509-leftovers-main-name-amend-codex-text.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: HEAD у клона мог устареть после переименования ветки на сервере, тогда worfy прочитает старую; её `worktree.base` исправляет. Передача `worktree.base` в Work track при сборке приложения test-ом не закрыта.
+- Риски и пробелы test-ов: HEAD у клона мог устареть после переименования ветки на сервере, тогда worfy прочитает старую; её `worktree.base` исправляет. Work track и путь Ticket-а берут локальную ветку первой только с `local-green`.
 
 ## 3. Поле qmd: свой commit или отдельный
 
@@ -72,20 +72,20 @@ Code: `src/main/vendors/codex/approvals.ts:359-361` · key lines: 360
 
 ## 5. Удержанный Ticket взвешивается ещё раз перед отправкой
 
-Code: `src/main/autopilot/run.ts:3800-3803` · key lines: 3800
+Code: `src/main/autopilot/run.ts:3806-3809` · key lines: 3806
 
 ```ts
-    if (this.holdForTasks(run) || this.heldFree(run)) {
-      await this.readAndFeed(run, 'after-wait', (tickets) => ({ type: 'wait-over', tickets, resume: run.resume }), true)
+    if (this.heldFree(run)) {
+      await this.decideAgain(run)
       return
     }
 ```
 
-- Что делает: если живых задач больше нет, а решённая Wave оставляет удержанный Ticket, цикл решает заново. Перед этим статусы читаются с диска и пишутся в журнал.
-- Почему здесь: ticket требует взвесить такой Ticket перед отправкой; это последнее место, где Wave ещё не ушла.
+- Что делает: если живых задач больше нет, а решённая Wave оставляет удержанный Ticket, цикл решает заново. Перед этим статусы читаются с диска и пишутся в журнал. Та же проверка стоит и после старта Session-а: задача могла кончиться за это время.
+- Почему здесь: ticket требует взвесить такой Ticket перед отправкой. Проверка идёт до старта нового Session-а, чтобы повторное решение не оставило пустой Session.
 - Без него: Ticket ждал бы следующую Wave, а если больше ничего не готово, следующий Run.
 - Требование: [Что происходит и что делаем](../issues/509-leftovers-main-name-amend-codex-text.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: у не первой Wave повторное решение начинает ещё один новый Session Orchestrator-а, прежний остаётся пустым. Test берёт первую Wave.
+- Риски и пробелы test-ов: задача, которая кончилась, пока новый Session стартует, всё ещё даёт второй Session, а первый остаётся пустым. Test-ы берут первую Wave и вторую с задачей, кончившейся до старта Session-а.
 
 ## 6. «Checked, include» без известного статуса
 
@@ -112,12 +112,12 @@ Code: `src/shared/autopilot/checkpoint.ts:261-262` · key lines: 262
 
 ```ts
         // Since the line of the Stop: it is done, or somebody's (worfy-polish ticket 509).
-        stoppingLeft = stoppingLeft.filter((ticket) => ticket !== event.ticket)
+        stoppingLeft = stoppingLeft?.filter((ticket) => ticket !== event.ticket) ?? null
 ```
 
-- Что делает: убирает из списка строки Stop Ticket, чей статус изменился после неё.
+- Что делает: убирает из списка строки Stop Ticket, чей статус изменился после неё. Пустой список и строка без списка (`null`) — разное: при пустом следующий Run не получает ничего. Так же строка Stop не называет Ticket, занятый заново, пока продолжение ждало (`stillLeft` в `run.ts`).
 - Почему здесь: ticket называет `checkpoint.ts`; падение приходится между строкой Stop и `run-stopped`, и другого источника, кроме журнала, у следующего старта нет.
-- Без него: после падения следующий Run числил бы сделанный Ticket среди тех, что можно продолжить.
+- Без него: после падения следующий Run взял бы Ticket, который уже сделан или с которым работает кто-то другой.
 - Требование: [Что происходит и что делаем](../issues/509-leftovers-main-name-amend-codex-text.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: изменение, которого журнал не увидел (worfy был закрыт), остаётся в списке, но Wave читает статус заново и сделанный Ticket не берёт.
 
@@ -129,7 +129,7 @@ Code: `src/shared/autopilot/checkpoint.ts:261-262` · key lines: 262
 
 ## 9. Как проверено
 
-- Test-ы всех четырёх пунктов красные без исправления или на mutant-е, с исправлением зелёные; 30 mutant-ов, все красные.
+- Test-ы всех четырёх пунктов красные без исправления или на mutant-е, с исправлением зелёные; 53 mutant-а, все красные.
 - Test-ы Autopilot-а: 52 файла, exit 0. Test-ы остальных тронутых модулей, shell test-ы `project-connect`, `profile-set*` и `plugin-neutral`, `pnpm typecheck`, `pnpm lint`: exit 0. Новые test-ы прошли по десять раз.
 - gate fast, e2e и окно Electron не запускались.
 
@@ -137,7 +137,7 @@ Code: `src/shared/autopilot/checkpoint.ts:261-262` · key lines: 262
 
 ### 1. Почему среди локальных веток `main` стоит перед веткой из HEAD remote?
 Ответ: чтобы Project без `worktree.base` в репозитории с `main` читался ровно как раньше. HEAD решает только там, где `main` нет.
-Строки: `src/main/workflow/main-ref.ts:176-187`
+Строки: `src/main/workflow/main-ref.ts:181-192`
 
 ### 2. Когда подключение дополняет commit, а когда пишет отдельный?
 Ответ: дополняет, только если HEAD — commit этого же подключения. Если за время qmd прошёл другой commit, поле получает свой.

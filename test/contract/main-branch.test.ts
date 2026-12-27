@@ -139,6 +139,25 @@ describe('mainBranch, the branch of a remote', () => {
     expect(await found('gone', 'origin')).toBe('main of origin: refs/remotes/origin/main')
   })
 
+  it('`origin/HEAD` names no branch: what is looked for when none is named', async () => {
+    init('work')
+    remote('origin', ['master', 'trunk'])
+    git('branch', 'master')
+    for (const base of ['origin/HEAD', 'HEAD', 'refs/remotes/origin/HEAD', 'upstream/HEAD']) {
+      expect(await found(base, 'origin')).toBe('master of origin: refs/remotes/origin/master')
+      expect(await found(base, 'local')).toBe('master of origin: refs/heads/master')
+    }
+    git('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/trunk')
+    for (const where of ['origin', 'remotes'] as const) expect(await found('origin/HEAD', where)).toBe('trunk of origin: refs/remotes/origin/trunk')
+  })
+
+  it('`main` of origin before the HEAD of another remote, though origin has no HEAD here', async () => {
+    init('work')
+    remote('origin', ['main'])
+    remote('upstream', ['dev'], 'dev')
+    expect(await found(null, 'remotes')).toBe('main of origin: refs/remotes/origin/main')
+  })
+
   it('another remote only where it is asked for: worfy fetches origin alone', async () => {
     init('work')
     remote('origin', ['main'], 'main')
@@ -181,11 +200,17 @@ describe('the workflow is read from that branch', () => {
     git('update-ref', 'refs/remotes/origin/master', 'HEAD')
     expect(await source({})).toEqual({ ref: 'refs/remotes/origin/master', sha: develop, fetchBranch: 'master' })
   })
+
+  it('`worktree.base: origin/HEAD`: the branch it points to is fetched, not `HEAD`', async () => {
+    init('work')
+    remote('origin', ['trunk'], 'trunk')
+    expect(await source({ mainBranch: 'origin/HEAD' })).toMatchObject({ ref: 'refs/remotes/origin/trunk', fetchBranch: 'trunk' })
+  })
 })
 
 describe('the changes of Ticket status are read from that branch', () => {
-  const changes = async (base?: string): Promise<string[]> =>
-    (await readTicketStatusChanges({ repo, since: '2026-11-05T00:00:00Z', ...(base === undefined ? {} : { base }) })).map((change) => `${change.to} by ${change.timeFrom}`)
+  const changes = async (base?: string, finish?: SourceLayout['finish']): Promise<string[]> =>
+    (await readTicketStatusChanges({ repo, since: '2026-11-05T00:00:00Z', finish, ...(base === undefined ? {} : { base }) })).map((change) => `${change.to} by ${change.timeFrom}`)
 
   it('of a repository whose origin has `master` only, not from the HEAD of the folder', async () => {
     const first = init('master')
@@ -218,6 +243,33 @@ describe('the changes of Ticket status are read from that branch', () => {
     git('branch', '-f', 'master', 'ep/07')
     expect(await changes()).toEqual(['claimed by main-commit'])
     expect(await changes('master')).toEqual(['claimed by main-commit'])
+  })
+
+  it.each([
+    ['master', 'origin'],
+    ['main', 'upstream'],
+  ])('merged locally, on `%s` with a remote `%s`: what nobody has pushed is seen, each change once', async (branch, name) => {
+    init(branch)
+    remote(name, [branch], branch)
+    status('claimed 2026-11-05', '2026-11-05T08:00:00Z')
+    status('done 2026-11-05', '2026-11-05T09:00:00Z')
+    const both = ['claimed by main-commit', 'done by main-commit']
+    for (const base of [undefined, branch, `${name}/${branch}`]) expect(await changes(base, 'local-green')).toEqual(both)
+    // Tickets that end with a PR, and a Profile that names no finish: from the remote, as before.
+    expect(await changes(undefined, 'pr-green-ci')).toEqual([])
+    expect(await changes()).toEqual([])
+    git('update-ref', `refs/remotes/${name}/${branch}`, 'HEAD')
+    expect(await changes(undefined, 'local-green')).toEqual(both)
+    // The remote is ahead of the folder: its commit is one of a branch.
+    git('reset', '-q', '--hard', 'HEAD~1')
+    expect(await changes(undefined, 'local-green')).toEqual(['claimed by main-commit', 'done by branch-commit'])
+  })
+
+  it('merged locally in a repository with no local main branch here: from that of the remote', async () => {
+    init('work')
+    status('done 2026-11-05', '2026-11-05T09:00:00Z')
+    remote('origin', ['main'], 'main')
+    expect(await changes(undefined, 'local-green')).toEqual(['done by main-commit'])
   })
 
   it('a repository with no main branch: from HEAD; one with no commit: nothing', async () => {

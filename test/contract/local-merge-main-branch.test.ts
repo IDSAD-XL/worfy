@@ -129,6 +129,10 @@ describe('a Ticket without a PR merged into `master`', () => {
       return start === null ? null : new Date(start).toISOString()
     }
     expect(await begins('trunk')).toBe(T('09:50'))
+    // Merged locally, so the claim nobody has pushed counts.
+    git(T('09:56'), 'remote', 'add', 'origin', join(dir, 'nowhere.git'))
+    git(T('09:56'), 'update-ref', 'refs/remotes/origin/trunk', 'trunk~1')
+    expect(await begins('trunk')).toBe(T('09:50'))
     // No claim there: the path begins with the first commit of the Ticket's branch.
     expect(await begins('master')).toBe(T('10:20'))
   })

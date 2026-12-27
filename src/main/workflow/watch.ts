@@ -92,6 +92,12 @@ export const TICKETS_ROOT_RETRY_MS = 2000
 /** The waits before each retry of a failed layout: 10 s, 30 s, 60 s, then every 5 minutes. */
 export const LAYOUT_RETRY_MS: readonly number[] = Object.freeze([10_000, 30_000, 60_000, 300_000])
 
+/** The branches of origin a watch keeps fetched: the one it reads, and the one the Profile names while there is none here (MainRef.fetchToo). */
+interface FetchTarget {
+  branch: string
+  too?: string
+}
+
 export interface WatchOptions {
   root: string
   claudeHome: string
@@ -425,10 +431,10 @@ export class WorkflowWatcher {
   private source: WorkflowSource | null = null
   /** The periodic fetch of the main branch, once a read found one to fetch (fetch.ts). */
   private fetcher: FetchSchedule | null = null
-  /** The branch `fetcher` fetches. */
+  /** The branch `fetcher` fetches (FetchTarget.branch). */
   private fetchBranch: string | null = null
-  /** The branch the last read found to fetch, whether or not it is fetched now (`fetching`). */
-  private wantedFetch: string | null = null
+  /** What the last read found to fetch, whether or not it is fetched now (`fetching`). */
+  private wantedFetch: FetchTarget | null = null
   /** Whether the main branch is fetched (WatchOptions.fetching, setFetching). */
   private fetching: boolean
   private running: Promise<void> | null = null
@@ -529,18 +535,25 @@ export class WorkflowWatcher {
     this.followFetch(this.wantedFetch)
   }
 
-  /** Starts the fetch of `branch` while fetching is on, or moves it to another branch; one schedule at a time. */
-  private followFetch(branch: string | null): void {
-    this.wantedFetch = branch
+  /** Starts the fetch of `wanted` while fetching is on, or moves it to another branch; one schedule at a time. */
+  private followFetch(wanted: FetchTarget | null): void {
+    this.wantedFetch = wanted
     const run = this.options.fetch
-    const target = this.fetching && run !== undefined ? branch : null
-    if (this.closed || target === this.fetchBranch) return
+    const target = this.fetching && run !== undefined ? wanted : null
+    // `too` comes and goes with the branch: once it is here, it is the one read.
+    if (this.closed || (target?.branch ?? null) === this.fetchBranch) return
     void this.stopFetch()
-    this.fetchBranch = target
+    this.fetchBranch = target?.branch ?? null
     if (target === null || run === undefined) return
     const root = this.options.root
     const fetcher = new FetchSchedule({
-      fetch: (signal) => run(root, target, signal),
+      fetch: async (signal) => {
+        const read = run(root, target.branch, signal)
+        // One after the other, for both write the refs of origin. The server may have no such branch, which is no failure of
+        // the fetch: the status is that of the branch read.
+        if (target.too !== undefined) await read.then(() => undefined, () => undefined).then(() => (signal.aborted ? undefined : run(root, target.too!, signal))).catch(() => undefined)
+        await read
+      },
       // A fetch that worked moved refs/remotes/origin/<main>, which the watch of the refs sees too; a read here also
       // covers a missed event, and carries a failure that went on too long to the model.
       onDone: () => this.schedule('branches'),
@@ -1123,7 +1136,7 @@ export class WorkflowWatcher {
         }
         if (moved && this.source !== null && source.kind === 'ref') mainRefMoved(root)
         this.source = source
-        this.followFetch(source.fetchBranch)
+        this.followFetch(source.fetchBranch === null ? null : { branch: source.fetchBranch, ...(source.kind === 'ref' && source.fetchToo !== undefined ? { too: source.fetchToo } : {}) })
       }
       if (checkout.error || layout.mode === 'silent') this.branches = new Map()
       else if (checkoutChanged || branchesChanged) {

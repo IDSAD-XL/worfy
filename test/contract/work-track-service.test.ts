@@ -852,15 +852,19 @@ describe('the live Work track (worfy-agent-turn ticket 09)', () => {
     git(repo, '2026-03-04T08:05:00Z', 'checkout', '-q', 'main')
     const statuses = async (over: Partial<WorkTrackOptions>): Promise<string[]> => statusesOf(await service(over).read(PROJECT, WEEK, { wait: true }))
     const asked: string[] = []
-    const mainBranch = async (root: string): Promise<string> => {
+    const mainBranch: WorkTrackOptions['mainBranch'] = async (root) => {
       asked.push(root)
-      return 'trunk'
+      return { mainBranch: 'trunk' }
     }
     expect(await statuses({ mainBranch })).toEqual(['05 open → claimed'])
     expect(asked).toEqual([repo])
     // On `main` nobody claimed it.
-    expect(await statuses({ mainBranch: async () => null })).toEqual([])
+    expect(await statuses({ mainBranch: async () => ({}) })).toEqual([])
     expect(await statuses({})).toEqual([])
+    // The remote is behind: merged locally, the claim nobody has pushed is seen all the same.
+    git(repo, '2026-03-04T08:05:00Z', 'update-ref', 'refs/remotes/origin/trunk', 'trunk~1')
+    expect(await statuses({ mainBranch })).toEqual([])
+    expect(await statuses({ mainBranch: async () => ({ mainBranch: 'trunk', finish: 'local-green' }) })).toEqual(['05 open → claimed'])
   })
 
   it('reads the Ticket status again on a change of a Ticket file, at most once a minute', async () => {
@@ -956,6 +960,39 @@ describe('the live Work track (worfy-agent-turn ticket 09)', () => {
       expect(held.size).toBe(0)
     } finally {
       peer.close()
+    }
+  })
+})
+
+describe('the service of the app', () => {
+  it('gets `worktree.base` and `workflow.finish` of the Profile as the workflow watch reads it (worfy-polish ticket 509)', async () => {
+    vi.resetModules()
+    const made: WorkTrackOptions[] = []
+    const layout = { mode: 'full', mainBranch: 'upstream/dev', finish: 'local-green' }
+    const mocks: Record<string, object> = {
+      electron: { app: { on: () => undefined } },
+      '../../src/main/work-track/service': {
+        WorkTrackService: class {
+          constructor(options: WorkTrackOptions) {
+            made.push(options)
+          }
+        },
+      },
+      '../../src/main/ipc/autopilot': { sharedAutopilot: () => undefined },
+      '../../src/main/ipc/checks': { sharedPrTracker: () => undefined },
+      '../../src/main/ipc/workflow': { workflowHub: {} },
+      '../../src/main/usage/transcript-index/app-index': { appTranscriptIndex: () => undefined },
+      '../../src/main/workflow/folder': { projectLayouts: () => ({ get: (root: string) => Promise.resolve(root === repo ? layout : {}) }) },
+    }
+    for (const [path, module] of Object.entries(mocks)) vi.doMock(path, () => module)
+    try {
+      const { sharedWorkTrack } = await import('../../src/main/ipc/work-track')
+      await sharedWorkTrack()
+      expect(made).toHaveLength(1)
+      expect(await made[0]!.mainBranch!(repo)).toMatchObject({ mainBranch: 'upstream/dev', finish: 'local-green' })
+    } finally {
+      for (const path of Object.keys(mocks)) vi.doUnmock(path)
+      vi.resetModules()
     }
   })
 })

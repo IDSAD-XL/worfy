@@ -155,7 +155,7 @@ export function sharedWorkTrack(): Promise<WorkTrackService> {
       projectRoot: (projectId) => projectStore().get(projectId).path,
       harnessProject,
       // The Profile as the workflow watch reads it, kept there: no run of `bin/profile` for this.
-      mainBranch: async (root) => (await projectLayouts().get(root)).mainBranch ?? null,
+      mainBranch: (root) => projectLayouts().get(root),
       // The Session Nodes of the Canvas, the hidden and the archived ones too: the title names the Session.
       canvas: async (projectId) =>
         layoutStore()

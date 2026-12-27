@@ -235,7 +235,8 @@ function mainRefs(repo, profile) {
     const lines = (args) => git(repo, args).stdout.split("\n").filter(Boolean)
     const base = at(profile, "worktree.base")
     const written = typeof base === "string" ? base.trim() : ""
-    const named = written.replace(/^refs\/(?:heads|remotes\/origin)\//, "").replace(/^origin\//, "")
+    // `origin/HEAD` names no branch: it is what is looked for when none is named.
+    const named = /(?:^|\/)HEAD$/.test(written) ? "" : written.replace(/^refs\/(?:heads|remotes\/origin)\//, "").replace(/^origin\//, "")
     if (at(profile, "workflow.finish") !== "local-green") {
         const head = "refs/remotes/origin/HEAD"
         return named ? [`refs/remotes/origin/${named}`, head] : [head, "refs/remotes/origin/main", "refs/remotes/origin/master"]

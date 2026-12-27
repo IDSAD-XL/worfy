@@ -141,8 +141,8 @@ export interface RunCheckpoint {
   ladder: { epic: string; ticket: string; continued: number; setAside: boolean }[]
   /** The Stop a person asked, by the reason its run-stopped is to say; null when none, or when the Run went on since. */
   stopping: string | null
-  /** The Tickets the line of that Stop leaves to the next Run, their status the same since; none without them, and in a journal from before worfy-polish ticket 499. */
-  stoppingLeft: string[]
+  /** The Tickets the line of that Stop leaves to the next Run, their status the same since: none may be left. Null when the line names no list, as in a journal from before worfy-polish ticket 499. */
+  stoppingLeft: string[] | null
   /** The Run's run-stopped; null without one. */
   stopped: { reason: string; tickets: string[]; at: string } | null
   /**
@@ -199,7 +199,7 @@ export function runCheckpoint(events: readonly JournalEvent[], options: { skippe
   const ladder = new Map<string, RunCheckpoint['ladder'][number]>()
   let edits: RunCheckpoint['edits'] = { add: [], remove: [] }
   let stopping: string | null = null
-  let stoppingLeft: string[] = []
+  let stoppingLeft = null as string[] | null
   let stopped: RunCheckpoint['stopped'] = null
   let suspended: { after: ContinuedAfter; at: string } | null = null
   const before = options.before ?? null
@@ -259,7 +259,7 @@ export function runCheckpoint(events: readonly JournalEvent[], options: { skippe
         held = held.filter((ticket) => ticket !== event.ticket)
         unheld.delete(event.ticket)
         // Since the line of the Stop: it is done, or somebody's (worfy-polish ticket 509).
-        stoppingLeft = stoppingLeft.filter((ticket) => ticket !== event.ticket)
+        stoppingLeft = stoppingLeft?.filter((ticket) => ticket !== event.ticket) ?? null
         statuses.set(event.ticket, { state: event.state, statusAt: event.statusAt, reason: event.reason, waits: event.waits })
         if (open === null) break
         if (event.state === 'done' || event.state === 'blocked') open.out.add(event.ticket)
@@ -305,7 +305,7 @@ export function runCheckpoint(events: readonly JournalEvent[], options: { skippe
         break
       case 'run-stopping':
         stopping = event.reason
-        stoppingLeft = [...(event.left ?? [])]
+        stoppingLeft = event.left === undefined ? null : [...event.left]
         if (event.held !== undefined) held = [...event.held]
         break
       case 'run-stopped':
@@ -322,7 +322,7 @@ export function runCheckpoint(events: readonly JournalEvent[], options: { skippe
         // It went on: by a build that did not know a Stop from before the restart, or because a person resumed it.
         suspended = null
         stopping = null
-        stoppingLeft = []
+        stoppingLeft = null
         stopped = null
         break
       case 'continue-refused':

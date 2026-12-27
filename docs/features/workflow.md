@@ -173,10 +173,12 @@ Machine. Focus mode reads the file there too, and "Open in editor" shows the toa
   In Full mode with the Tickets in git, the Epics, the Tickets, the specs, the text of a Ticket, `HANDOFF.md` and the
   ADRs all come from one commit: `origin/<main>` when Tickets end with a PR, the local `<main>` for `local-green`.
   `<main>` is the branch of the Profile's `worktree.base`. In a Profile without one it is the branch `origin/HEAD` points
-  to, else `main`, else `master`; of the local branches `main` comes first. A named branch `origin` does not have gives way to `origin/HEAD`.
+  to, else `main`, else `master`; of the local branches `main` comes first. `worktree.base: origin/HEAD` names none. A named
+  branch of `origin` that is not here gives way to `origin/HEAD`, and is fetched beside it: once it has come, it is the one read.
   The remote is dropped from `worktree.base` by the repository's own list of remotes, so a branch `feature/main` is not
   `main`. The notice about unsaved changes, unsaved edits of an Epic, the local merges of Run history and Work track take the
-  main branch by the same rule; Work track also reads that of another remote. In `local-green` a folder on
+  main branch by the same rule; Work track and the path of a Ticket also read that of another remote, and take the local one
+  only for `local-green` or without a remote's. In `local-green` a folder on
   `<main>` or on a Ticket's branch is read as it is, since the Harness writes the status there before it commits it. A folder that lags behind,
   sits on a detached HEAD or another branch, or holds untracked files does not change the list. While a window shows the
   Project, worfy runs `git fetch --prune origin <main>` when the window opens it, every 2 minutes, and when a window gets

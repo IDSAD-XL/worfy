@@ -66,6 +66,8 @@ export interface MainRef {
   rootRel: string
   /** The branch `git fetch origin` brings up to date; null for a local branch, which nothing fetches. */
   fetchBranch: string | null
+  /** The branch the Profile names, not here yet: fetched beside `fetchBranch`, and read once it has come. The server may have none. */
+  fetchToo?: string
 }
 
 /** The working tree of the Project folder. */
@@ -125,6 +127,8 @@ export interface MainBranch {
   remote: string
   /** The ref found: a local branch, or a branch of a remote as the last fetch left it. Null when there is none. */
   commit: { ref: string; sha: string; at: number } | null
+  /** The branch of origin the Profile names, when there is none here and this one, of the remote's HEAD, is read in its place. */
+  standsInFor?: string
 }
 
 /** The main branches of a repository whose Profile names none, in the order looked for. */
@@ -141,7 +145,8 @@ const UNNAMED: readonly BasePlace[] = [{ remote: 'origin', branch: 'main' }, { r
  */
 export async function mainBranch(ask: (args: string[]) => Promise<string>, base: string | null | undefined, where: 'local' | 'origin' | 'remotes'): Promise<MainBranch> {
   const written = (base ?? '').trim()
-  const named = localName(written)
+  // `origin/HEAD` names no branch: it is what is looked for when none is named.
+  const named = /(?:^|\/)HEAD$/u.test(written) ? '' : localName(written)
   const remotes = where !== 'origin' && named.includes('/') ? (await ask(['remote'])).split(/\r?\n/u).filter((name) => name !== '') : []
   const places = named === '' ? UNNAMED : basePlaces(written, remotes).flatMap((place) => place ?? [])
   const refOf = ({ remote, branch }: BasePlace): string => (where === 'local' ? `refs/heads/${branch}` : `refs/remotes/${remote}/${branch}`)
@@ -186,7 +191,7 @@ export async function mainBranch(ask: (args: string[]) => Promise<string>, base:
     return found(UNNAMED[1]!) ?? missing
   }
   const atHead: MainBranch | null = head === undefined ? null : { name: head.branch ?? places[0]!.branch, remote: head.remote, commit: { ref: head.ref, sha: head.sha, at: head.at } }
-  if (named !== '') return first(places) ?? atHead ?? missing
+  if (named !== '') return first(places) ?? (atHead === null ? missing : { ...atHead, standsInFor: places[0]!.branch })
   return (head?.remote === 'origin' ? atHead : null) ?? first(places) ?? atHead ?? missing
 }
 
@@ -295,7 +300,7 @@ export async function resolveSource(root: string, layout: SourceLayout, options:
     branch = head.startsWith('refs/heads/') ? head.slice('refs/heads/'.length) : null
     if (branch !== null && parseTicketBranch(branch) !== null) return TREE
   }
-  const { name, commit } = await mainBranch(ask, layout.mainBranch, local ? 'local' : 'origin')
+  const { name, commit, standsInFor } = await mainBranch(ask, layout.mainBranch, local ? 'local' : 'origin')
   if (branch === name) return TREE
   if (commit === null) {
     const reason = local
@@ -307,7 +312,7 @@ export async function resolveSource(root: string, layout: SourceLayout, options:
     const origin = local ? false : await git(root, ['remote', 'get-url', 'origin']).then((out) => out.trim() !== '', () => false)
     return { kind: 'tree', reason, sha, fetchBranch: origin ? name : null }
   }
-  return { kind: 'ref', ref: commit.ref, sha: commit.sha, committedAt: commit.at, top, ticketsRel, rootRel, fetchBranch: local ? null : name }
+  return { kind: 'ref', ref: commit.ref, sha: commit.sha, committedAt: commit.at, top, ticketsRel, rootRel, fetchBranch: local ? null : name, ...(standsInFor === undefined ? {} : { fetchToo: standsInFor }) }
 }
 
 /** A key that changes when a read would give something else: another ref or commit, or the working tree. */

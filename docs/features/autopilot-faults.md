@@ -247,7 +247,7 @@ a Wave is being sent, the Orchestrator's old process exits or an earlier step of
 The hour rule and the pause of the Project below do not matter for it, and nobody has to decide. As after any
 graceful Stop, the Tickets left in work are a person's, and no Wave goes until a person starts a run. A claimed Ticket nobody
 worked on at the Stop, such as one due for a continuation while main was red or one of a Wave still in the Session's queue, stands in `left` of `run-stopping`:
-`run-stopped` names it then too, and the next run takes it along, unless a later line says that its status has changed: it is done, or somebody's. When the line cannot
+`run-stopped` names it then too, and the next run takes it along, unless a line since, before the Stop or after it, says that its status has changed: it is done, or somebody's. When the line cannot
 be written, the run stays cut off with the error beside Resume and Discard, and the next start of the app tries again.
 
 When worfy starts, any other newest cut-off run of a Project goes on by itself, under the same id and in the same journal:
