@@ -12,7 +12,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 505 · PR: - · Language: ru
 
 ## 2. Список файлов привязан к commit-у
 
-Code: `harness/lib/workflow-move.cjs:603-605` · key lines: 604, 605
+Code: `harness/lib/workflow-move.cjs:612-614` · key lines: 613, 614
 
 ```js
         // The plan took its time (gh is asked over the network): a commit since may hold a file its list does not have.
@@ -28,12 +28,16 @@ Code: `harness/lib/workflow-move.cjs:603-605` · key lines: 604, 605
 
 ## 3. git получает файлы по именам
 
-Code: `harness/lib/workflow-move.cjs:644-652` · key lines: 645, 647, 652
+Code: `harness/lib/workflow-move.cjs:653-665` · key lines: 654, 658, 660, 665
 
 ```js
             // A file that came to these folders since would stay where nothing reads it.
             const came = changesOf(plan.source).filter((e) => plan.moves.some((m) => e.file === m.rel || e.file.startsWith(`${m.rel}/`)))
             if (came.length > 0) throw new Error(`${plan.source} got changes while its files were being moved (${shown(came.map((e) => e.file))})`)
+            // On the disk before the first file goes: until then the files missing here are not the move's doing.
+            const removing = { ...state.marker, removing: true }
+            saveMarker(removing, plan.profileDir)
+            state.marker = removing
             byName(plan.source, ["rm", "-q"], files, "git rm of the moved files")
             // git rm takes the files it can and exits 0: one it could not delete would stay behind, untracked.
             const stayed = files.filter((f) => atPlaceOf(plan.source, f) === f)
@@ -42,15 +46,15 @@ Code: `harness/lib/workflow-move.cjs:644-652` · key lines: 645, 647, 652
             byName(plan.source, [...commitArgs(plan.source), "commit", "-q", "--no-verify", "--only", "-m", text.from], files, `git commit in ${plan.source}`)
 ```
 
-- Что делает: удаляет и коммитит только файлы списка. Новый файл в папках Workflow, правка или commit за время копирования отменяют перенос; ветка проверяется до `git rm` и после.
+- Что делает: удаляет и коммитит только файлы списка. Новый файл в папках Workflow, правка или commit за время копирования отменяют перенос; ветка проверяется до `git rm` и после. Перед первым удалением marker на диске получает отметку `removing`.
 - Почему здесь: ticket: ни один путь не стирает файл, который добавил кто-то другой. `git add` и commit на принимающей стороне идут по тому же списку.
-- Без него: чужой файл удаляется или попадает в commit переноса.
+- Без него: чужой файл удаляется или попадает в commit переноса. Без отметки откат после обрыва ещё на копировании возвращал бы Tickets, которые человек с тех пор переименовал или удалил.
 - Требование: [Что происходит и что делаем](../issues/505-move-of-the-workflow-folder-cut-off-or-under-an-open-session.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: проверены новый файл закоммиченный, добавленный в index и просто записанный, и commit прямо перед `git rm`. Commit после второй проверки уже ничего не теряет: файлы переноса удалены, а их копии сняты с того же commit-а.
 
 ## 4. Оборванная команда — не откат
 
-Code: `harness/lib/workflow-move.cjs:678-695` · key lines: 682, 685, 691
+Code: `harness/lib/workflow-move.cjs:691-708` · key lines: 695, 698, 704
 
 ```js
 function undoMove(state, cut = false) {
@@ -81,24 +85,26 @@ function undoMove(state, cut = false) {
 
 ## 5. Что пропало, решают git и диск
 
-Code: `harness/lib/workflow-move.cjs:929-932` · key lines: 929, 931, 932
+Code: `harness/lib/workflow-move.cjs:986-990` · key lines: 986, 988, 990
 
 ```js
     const lost = [...new Set([...unindexed, ...changesOf(source).filter((e) => listed.has(e.file) && e.xy.includes("D")).map((e) => e.file)])]
     // A file that stands at its place, written again or edited since, stays as it is: only its index entry comes back.
     const missing = lost.filter((f) => atPlaceOf(source, f) === null)
-    const inTheWay = lost.filter((f) => atPlaceOf(source, f) !== null && !(atPlaceOf(source, f) === f && isFileOrLink(inSource(f)))).map((f) => atPlaceOf(source, f))
+    const stands = (f) => atPlaceOf(source, f) === f && isFileOrLink(inSource(f))
+    const inTheWay = lost.filter((f) => atPlaceOf(source, f) !== null && !stands(f)).map((f) => atPlaceOf(source, f))
 ```
 
 - Что делает: собирает файлы переноса, которых нет в index или на диске. Место пустое — файл надо вернуть; стоит файл — вернётся только запись index, а его содержимое останется; стоит что-то другое — отказ с советом.
 - Почему здесь: ticket просит решать по git и диску, а не по флагам. `git rm` может удалить часть и с обычным exit code 1.
 - Без него: либо файлы не возвращаются, либо затирается правка человека.
+- Когда не работает: marker говорит, что `git rm` не начинался. Тогда сторону, откуда уходили, откат не трогает совсем.
 - Требование: [Что происходит и что делаем](../issues/505-move-of-the-workflow-folder-cut-off-or-under-an-open-session.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: файл, который git успел записать не до конца, от правки человека не отличить: ответ называет его.
 
 ## 6. Commit человека не снимается
 
-Code: `harness/lib/workflow-move.cjs:813-818` · key lines: 816, 818
+Code: `harness/lib/workflow-move.cjs:832-837` · key lines: 835, 837
 
 ```js
     const own = (known && branch === ref) || inPast()
@@ -113,17 +119,17 @@ Code: `harness/lib/workflow-move.cjs:813-818` · key lines: 816, 818
 - Почему здесь: после обрыва человек продолжает работать, и его commit оказывается выше commit-а переноса или уносит удаление Tickets, которое git успел добавить в index.
 - Без него: прежний ответ «put it back by hand, then delete the marker» не говорил, что делать, и следующий перенос отказывал всегда.
 - Требование: [Что происходит и что делаем](../issues/505-move-of-the-workflow-folder-cut-off-or-under-an-open-session.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: после такого отката файлы лежат незакоммиченными, ответ даёт точный `git commit`. Test-ы выполняют команду из ответа и переносят снова, в обе стороны.
+- Риски и пробелы test-ов: после такого отката файлы лежат незакоммиченными, ответ даёт точный `git commit` и повторяет его, пока он не сделан. Test-ы выполняют команду из ответа и переносят снова, в обе стороны.
 
 ## 7. Сторона, откуда уходили, цела раньше, чем удаляется копия
 
-Code: `harness/lib/workflow-move.cjs:996-999` · key lines: 996, 998, 999
+Code: `harness/lib/workflow-move.cjs:1054-1057` · key lines: 1054, 1056, 1057
 
 ```js
     if (missing.length > 0) must(gitIn(source, ["checkout-index", "-u", "-z", "--stdin"], missing.join("\0")), `restoring the files in ${source}: git checkout-index`)
     const back = new Set(indexedUnder(source, marker.rels))
     const absent = lost.filter((f) => !back.has(f) || atPlaceOf(source, f) !== f)
-    if (absent.length > 0 || headOf(source) !== from.top) return { problems: [`the files are not all back in ${source} (${shown(absent)}): what the move wrote in ${target} stays`], notes }
+    if (absent.length > 0 || (begun && headOf(source) !== from.top)) return { problems: [`the files are not all back in ${source} (${shown(absent)}): what the move wrote in ${target} stays`], notes }
 ```
 
 - Что делает: `git checkout-index` без `-f` пишет только туда, где файла нет. Потом каждый пропавший файл ищется в index и на диске; не хватает хоть одного — копии на другой стороне остаются.
@@ -134,7 +140,7 @@ Code: `harness/lib/workflow-move.cjs:996-999` · key lines: 996, 998, 999
 
 ## 8. Копия удаляется, только пока цел её оригинал
 
-Code: `harness/lib/workflow-move.cjs:1014-1015` · key lines: 1014, 1015
+Code: `harness/lib/workflow-move.cjs:1081-1082` · key lines: 1081, 1082
 
 ```js
             if (!isUntouched(copy)) throw new Error("it is not what the move wrote, and stays")
@@ -180,15 +186,34 @@ Code: `src/main/update/idle.ts:76-77` · key lines: 76
 - Требование: [Что происходит и что делаем](../issues/505-move-of-the-workflow-folder-cut-off-or-under-an-open-session.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: обычный Quit и «Restart now» переноса не ждут: marker остаётся, следующий перенос чинит.
 
-## 11. Что сознательно не меняли
+## 11. Команда из ответа не трогает чужого
+
+Code: `harness/lib/workflow-move.cjs:883-888` · key lines: 884, 885, 887
+
+```js
+function commandFor(root, args, files, list) {
+    const command = ["git", "-C", quoted(root), "--literal-pathspecs", ...args.map(quoted)].join(" ")
+    if (files.length <= 20) return `${command} -- ${files.map(quoted).join(" ")}`
+    fs.writeFileSync(list, files.join("\0"))
+    return `${command} --pathspec-from-file=${quoted(list)} --pathspec-file-nul`
+}
+```
+
+- Что делает: собирает команду, которую человек скопирует: `git checkout`, `git add` или `git commit --only`. Файлы названы по именам, шаблоны выключены; больше 20 имён уходят в список рядом с marker-ом.
+- Почему здесь: команду выполняют буквально. В `git checkout` попадают только файлы, которых на диске нет.
+- Без него: `git checkout` по папкам стирал Ticket, написанный заново, а `git commit` забирал всё, что человек держал в index.
+- Требование: [Что происходит и что делаем](../issues/505-move-of-the-workflow-folder-cut-off-or-under-an-open-session.md#что-происходит-и-что-делаем)
+- Риски и пробелы test-ов: test-ы выполняют команду и смотрят на файлы, коротким и длинным списком, в обе стороны. Файл, который человек создаст между ответом и запуском `git checkout`, команда перезапишет.
+
+## 12. Что сознательно не меняли
 
 - Quit переноса не ждёт. Ожидание живёт в `src/main/quit-grace.ts`, рассчитано на вызовы Sessions и ограничено 60 секундами, а перенос может идти до 30 минут.
 - `index.lock`, оставленный git после SIGKILL, worfy не удаляет: он может быть чужим. Ответ называет файл.
 - Обычная idle Session без фоновой работы по-прежнему не останавливает перенос.
 
-## 12. Как проверено
+## 13. Как проверено
 
-- `node scripts/vitest-electron.mjs test/contract/profile-move-cut.test.ts`: exit 0, 88 test-ов; на прежнем коде 24 из первых 26 красные.
+- `node scripts/vitest-electron.mjs test/contract/profile-move-cut.test.ts`: exit 0, 118 test-ов; на прежнем коде 24 из первых 26 красные.
 - `bash harness/bin/tests/profile-set.test.sh`, `profile-set-move.test.sh`, `profile-set-move-recover.test.sh`: exit 0.
 - Test-ы формы, IPC и restart-а, `pnpm typecheck`, eslint изменённых файлов: exit 0.
 
@@ -196,15 +221,15 @@ Code: `src/main/update/idle.ts:76-77` · key lines: 76
 
 ### 1. Почему флаг «файлы удалены» нельзя просто поставить до `git rm`?
 Ответ: тогда откат возвращал бы файлы и там, где git ничего не удалил, и затёр бы правку человека. Поэтому возвращается только то, чего нет, и только на пустое место.
-Строки: `harness/lib/workflow-move.cjs:930-931`
+Строки: `harness/lib/workflow-move.cjs:987-988`
 
 ### 2. Почему сначала восстанавливается сторона, откуда файлы уходили, а копии удаляются потом?
 Ответ: до этого копия может быть единственным целым экземпляром. Если восстановление не удалось, она остаётся.
-Строки: `harness/lib/workflow-move.cjs:998-999`
+Строки: `harness/lib/workflow-move.cjs:1056-1057`
 
 ### 3. Зачем ветка проверяется ещё раз после `git rm`?
 Ответ: commit между проверкой и `git rm` мог принести новую версию Ticket-а, и git удалил бы её как обычный файл. Тогда перенос отменяется, а файл возвращается в версии этого commit-а.
-Строки: `harness/lib/workflow-move.cjs:651-652`
+Строки: `harness/lib/workflow-move.cjs:664-665`
 
 ### 4. Почему перенос отказывает даже при idle Product Session, хотя обычная idle Session ему не мешает?
 Ответ: Product Session пишет только в папку, которую получила при старте, и после переноса писала бы на старое место.
