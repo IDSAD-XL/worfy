@@ -13,7 +13,7 @@
 import { z } from 'zod'
 import type { SuspiciousText, TriageQuestion } from '../../shared/jira/triage'
 import type { Given } from './context'
-import { mapTexts, type TextPath, type TextPlace } from './masking'
+import { mapTexts, SITE, type TextPath, type TextPlace } from './masking'
 import type { SnapshotIssue } from './snapshot'
 import type { JiraFact } from './store'
 
@@ -58,7 +58,6 @@ export const READER_CODE_FIELDS = ['state', 'date', 'by'] as const
 
 /** The address of `site` in a text; `before`: what must hold in front of it. */
 const addressOf = (site: string, before = ''): RegExp => new RegExp(`${before}(?:https?://)?${new URL(site).host.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`)}`, 'giu')
-const SITE = 'the Jira site'
 
 /**
  * What the Reader reads of `snapshot`. Nobody's name from a field of Jira is in it: a comment is by the «reporter» of its

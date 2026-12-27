@@ -498,8 +498,10 @@ The text of Jira may be written by anyone, so the protection is in what each req
 
 Masking runs before each request and once more before the result is written. It goes text by text and lets worfy do its
 other work in between, so the app stays usable and **Stop** works; no text is cut for it, since a value cut in two would be
-found in neither half. A field whose name says that it holds a secret, such as "Test account password", is hidden whole when it is one line that is no sentence; in prose there only what Masking finds in
-any text is hidden. Each epic In work has a table of placeholders of
+found in neither half. A field whose name says that it holds a secret, such as "Test account password", is hidden whole when it is one line that is no sentence, or has a word that looks like a
+password: eight characters or more with a letter and a digit, other than the key of an issue or an address. In other prose
+there only what Masking finds in any text is hidden: a passphrase of seven words, or one that ends with a full stop, and a
+password of letters alone on a second line go to the model. Each epic In work has a table of placeholders of
 its own, so a value keeps its placeholder until Unlink. The result belongs to the text the Reader read, which is kept beside
 it, also when Jira was read again meanwhile. No transcript is kept.
 

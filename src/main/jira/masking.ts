@@ -17,6 +17,7 @@
 //   (MAX_VALUES, tooMuch): past it nothing goes, and the refusal names the text and a way out. No text is cut for it: a value cut in two would be found in neither half.
 import { setImmediate as turn } from 'node:timers/promises'
 import type { TextGoes } from '../../shared/jira/triage'
+import { jiraKeySchema } from '../../shared/jira/types'
 import { enabledCategories } from '../../shared/masking/categories'
 import type { MaskingSettings } from '../../shared/masking/engine'
 import { PLACEHOLDER } from '../../shared/masking/placeholders'
@@ -68,8 +69,27 @@ const tooMuchIn = ({ what, way }: TextPlace, length: number, { different, times 
       : `Masking cannot go over ${what}: it has ${count(different)} different values to hide${times > different ? ` in ${count(times)} places` : ''}, in ${count(length)} characters. ${way}, ${LEVEL}`,
   )
 
-/** Whether a text under the name of a secret may be the secret: one line that is no sentence. A phrase of a few words may be one. */
+/** What stands for the address of the site in the texts for the Reader (./reader.ts); the path of a link stays behind it. */
+export const SITE = 'the Jira site'
+/** The addresses in a text: a link has letters and digits too. */
+const ADDRESSES = new RegExp(`(?:https?://|${SITE}/)[^\\s<>"'|)\\]]*`, 'giu')
+/** Marks around a word that are no part of it. */
+const EDGES = /^["'`«»“”„‘’()[\]{}<>|,.;:*]+|["'`«»“”„‘’()[\]{}<>|,.;:*]+$/gu
+
+/** Whether `text` has a word that looks like a password: 8 characters or more, a letter and a digit among them, and no key of an issue. */
+const hasSecretWord = (text: string): boolean =>
+  text
+    .replace(ADDRESSES, ' ')
+    .split(/\s+/u)
+    .map((word) => word.replace(EDGES, ''))
+    .some((word) => word.length >= 8 && /\p{L}/u.test(word) && /\d/u.test(word) && !jiraKeySchema.safeParse(word).success)
+
+/**
+ * Whether a text under the name of a secret may be the secret, or have it in it: a word that looks like one, or one line
+ * that is no sentence. A phrase of a few words may be one.
+ */
 function mayBeValue(text: string): boolean {
+  if (hasSecretWord(text)) return true
   const line = text.trim()
   if (line.includes('\n')) return false
   const words = line.split(/\s+/u).length

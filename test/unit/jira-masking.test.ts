@@ -11,6 +11,8 @@ vi.mock('electron', () => ({ app: { on: () => undefined, getAppPath: () => '' } 
 
 /** In two parts, as every made-up secret in the tests of Jira. */
 const PASSWORD = ['Zx81', 'kQ7mP2vT'].join('-')
+/** Like a password a person thinks up: no detector finds it by itself. */
+const WORD = ['Kestrel', '81!'].join('')
 const masker = new JiraMasker('/projects/shop', () => ({ ...DEFAULT_MASKING, level: 'secretsContacts', mode: 'mask' }))
 
 function kept(table = new PlaceholderTable()): { store: JiraStore; saved: () => number } {
@@ -44,12 +46,17 @@ describe('a text in such a field', () => {
     ['It ends after an hour, and nobody renews it', false],
     ['One per person\nNo reuse', false],
     ['the export must ask for a new token every hour', false],
+    // A word that looks like a password hides all of it, wherever it stands and whatever marks are around it.
+    [`Two rules hold here.\nThe first one is “${WORD}”.\nIt ends after a day.`, true],
+    ['It ends after 1234567890 seconds, as PROJ-1234 (and SHOP2024-1234) says.', false],
+    ['It ends after a day, see https://shop.example.com/rules/2026a and [this](the Jira site/browse/PROJ-1234).', false],
+    ['It has 16 bytes, sha256 is not asked for.', false],
   ])('%j is hidden whole: %s', async (text, hidden) => {
     expect(await field(text)).toEqual(hidden ? expect.stringMatching(/^‹\w+›$/u) : text)
   })
 
   it('a password the detectors find in the prose is hidden there', async () => {
-    expect(await field(`Two rules hold here.\npassword: ${PASSWORD}\nIt ends after a day.`)).toMatch(/^Two rules hold here\.\npassword: ‹\w+›\nIt ends after a day\.$/u)
+    expect(await field('Two rules hold here.\npassword: Kestrel-Hawk!\nIt ends after a day.')).toMatch(/^Two rules hold here\.\npassword: ‹\w+›\nIt ends after a day\.$/u)
   })
 })
 

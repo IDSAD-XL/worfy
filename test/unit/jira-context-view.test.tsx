@@ -312,6 +312,13 @@ describe('a text too long for one request', () => {
     expect(says('requests to the model')).toBe(false)
   })
 
+  it('ten parts are not too many', async () => {
+    epic = epicWith({ parts: 10 })
+    await view()
+    expect(says('Triage makes about 11 requests to the model')).toBe(true)
+    expect(says('too long for Triage')).toBe(false)
+  })
+
   it('after a failure the view says what is not sent again', async () => {
     epic = epicWith({ parts: 5 })
     triage = { ...NO_TRIAGE, run: { kind: 'failed', message: 'overloaded', read: { parts: 3, of: 5 } } }
