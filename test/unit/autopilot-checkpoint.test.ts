@@ -50,7 +50,7 @@ describe('runCheckpoint over the fixtures', () => {
       cutOff: { after: 'quit', at: '2026-11-03T10:00:20.000Z' },
       unknownSideEffects: [],
       included: [],
-      includedBefore: [],
+      unheld: [],
       given: [],
       carried: [],
       held: [],
@@ -190,7 +190,7 @@ describe('runCheckpoint, line by line', () => {
       cutOff: { after: 'crash', at: '2026-11-04T08:00:20.000Z' },
       unknownSideEffects: [],
       included: [],
-      includedBefore: [],
+      unheld: [],
       given: [],
       carried: [],
       held: [],
@@ -527,7 +527,7 @@ describe('runCheckpoint and Unknown side effects (worfy-continuity ticket 07)', 
     expect(runCheckpoint(events(forced.join('')))).toMatchObject({
       unknownSideEffects: [{ epic: 'demo', ticket: '01', actions: MERGE }],
       included: [],
-      includedBefore: [],
+      unheld: [],
       resumable: ['02'],
     })
     const included = runCheckpoint(events([...forced, checked('01')].join('')))
@@ -549,7 +549,7 @@ describe('runCheckpoint and Unknown side effects (worfy-continuity ticket 07)', 
         { epic: 'demo', ticket: '02', actions: MERGE },
       ],
       included: [],
-      includedBefore: [],
+      unheld: [],
       cutOff: { after: 'update' },
       resumable: [],
     })
@@ -564,17 +564,30 @@ describe('runCheckpoint and Unknown side effects (worfy-continuity ticket 07)', 
     const next = events([line('demo', { kind: 'run-started' }), checked('01'), line('demo', { kind: 'run-stopped', reason: 'start-cancelled' })].join(''))
     expect(runCheckpoint(next, { before: resumableAfter([first]) })).toMatchObject({ unknownSideEffects: [], included: [{ epic: 'demo', ticket: '01' }], resumable: ['01'] })
     // The next Run is told that a person gave it back.
-    expect(resumableAfter([first, next])).toEqual({ epic: 'demo', resumable: ['01'], included: ['01'] })
+    expect(resumableAfter([first, next])).toEqual({ epic: 'demo', resumable: ['01'], unheld: [{ ticket: '01', status: null }] })
     // And so is the one after, until a Wave takes the Ticket or its status changes; a Run that does not name it carries it.
     second = 300
     const given = { before: resumableAfter([first, next]) }
     const started = line('demo', { kind: 'run-started' })
-    expect(runCheckpoint(events(started), given)).toMatchObject({ given: ['01'], includedBefore: ['01'] })
-    expect(runCheckpoint(events(started + line('demo', { kind: 'ticket-status', ticket: '01', state: 'claimed' })), given)).toMatchObject({ given: ['01'], includedBefore: [] })
-    expect(runCheckpoint(events(started + line('demo', { kind: 'wave-started', wave: 1, tickets: ['01'] })), given)).toMatchObject({ given: [], includedBefore: [] })
-    expect(runCheckpoint(events(line('demo', { kind: 'run-started', tickets: ['02'] }) + line('demo', { kind: 'wave-started', wave: 1, tickets: ['02'] })), given)).toMatchObject({ carried: ['01'], includedBefore: ['01'] })
+    expect(runCheckpoint(events(started), given)).toMatchObject({ given: ['01'], unheld: [{ ticket: '01', status: null }] })
+    expect(runCheckpoint(events(started + line('demo', { kind: 'ticket-status', ticket: '01', state: 'claimed' })), given)).toMatchObject({ given: ['01'], unheld: [] })
+    expect(runCheckpoint(events(started + line('demo', { kind: 'wave-started', wave: 1, tickets: ['01'] })), given)).toMatchObject({ given: [], unheld: [] })
+    expect(runCheckpoint(events(line('demo', { kind: 'run-started', tickets: ['02'] }) + line('demo', { kind: 'wave-started', wave: 1, tickets: ['02'] })), given)).toMatchObject({ carried: ['01'], unheld: [{ ticket: '01', status: null }] })
     const stopped = events(started + line('demo', { kind: 'run-stopped', reason: 'start-cancelled' }))
-    expect(resumableAfter([first, next, stopped])).toEqual({ epic: 'demo', resumable: ['01'], included: ['01'] })
+    expect(resumableAfter([first, next, stopped])).toEqual({ epic: 'demo', resumable: ['01'], unheld: [{ ticket: '01', status: null }] })
+    // In one Run: the status it was given back with goes along, and a claim after it ends the word, not the inclusion.
+    const claim = (statusAt: string) => line('demo', { kind: 'ticket-status', ticket: '01', state: 'claimed', statusAt })
+    const head = [started, claim('2026-11-03T10:00Z'), line('demo', { kind: 'unknown-side-effects', ticket: '01', actions: MERGE }), checked('01')]
+    const word = { ticket: '01', status: { state: 'claimed', statusAt: '2026-11-03T10:00Z' } }
+    const included = [{ epic: 'demo', ticket: '01' }]
+    expect(runCheckpoint(events(head.join('')))).toMatchObject({ included, unheld: [word] })
+    expect(runCheckpoint(events([...head, claim('2026-11-03T11:00Z')].join('')))).toMatchObject({ included, unheld: [] })
+    expect(runCheckpoint(events([...head, line('demo', { kind: 'unknown-side-effects', ticket: '01', actions: MERGE })].join('')))).toMatchObject({ included: [], unheld: [] })
+    expect(runCheckpoint(events([...head, line('other', { kind: 'epic-started', index: 1, of: 2 })].join('')))).toMatchObject({ epic: 'other', unheld: [] })
+    const over = line('demo', { kind: 'run-stopped', reason: 'user-stop' })
+    expect(resumableAfter([events([...head, over].join(''))])).toMatchObject({ resumable: ['01'], unheld: [word] })
+    const reclaimed = resumableAfter([events([...head, claim('2026-11-03T11:00Z'), over].join(''))])
+    expect(reclaimed).toEqual({ epic: 'demo', resumable: ['01'] })
     // A Run of another Epic was given no mark.
     second = 200
     const other = events([line('other', { kind: 'run-started' }), line('other', { kind: 'run-stopped', reason: 'start-cancelled' })].join(''))

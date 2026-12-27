@@ -1049,6 +1049,42 @@ describe('a continuation that waits before its Wave (worfy-polish ticket 444)', 
     expect(ofKind(h.journal(2), 'run-stopped')).toMatchObject([{ reason: 'no-ready-wave', held: ['01', '02'] }])
   })
 
+  // The word was on the claim of then: a new one is somebody's, whose work the task may be.
+  it.each([
+    ['and that run goes on', 'goes on'],
+    ['before a Stop and the next run', 'stop'],
+    ['between a Stop and the next run', 'stopped'],
+    ['before a restart of worfy', 'restart'],
+    ['while worfy is closed', 'closed'],
+  ])('a Ticket given back by Checked, include and then claimed again, %s: a live task holds it as any other (worfy-polish 508)', async (_what, when) => {
+    const restarts = when === 'restart' || when === 'closed'
+    const h = run({ scripts: [HELD, ...(restarts ? [SCRIPT] : []), afterWave1(heldTwice(true)), SCRIPT], marks: 'claimed' })
+    await markedInTheWait(h)
+    await h.autopilot.includeChecked(PROJECT, EPIC, 2)
+    const again = 'claimed 2026-11-05T10:30Z'
+    if (when !== 'stopped' && when !== 'closed') {
+      h.setStatus(2, again)
+      await h.untilRun(1, () => statusLines(h.journal(1), '02').length === 2, 'the second claim of 02')
+    }
+    if (restarts) {
+      await quits(h)
+      if (when === 'closed') setQuietly(h, '02-ticket-2.md', again)
+      await h.restartApp().continueCutOff(PROJECT)
+      await h.untilRun(1, () => h.state().status === 'waiting', 'the wait of the run continued again')
+    }
+    await taskDuringTheWait(h)
+    const last = when.startsWith('stop') ? 2 : 1
+    if (last === 2) {
+      await h.autopilot.stop(PROJECT)
+      await h.stopped(1)
+      if (when === 'stopped') setQuietly(h, '02-ticket-2.md', again)
+      await h.start()
+    } else h.clock.advanceTo(OPENS_AT)
+    await h.stopped(last)
+    expect(waves(h, last)).toHaveLength(last === 2 ? 0 : 1)
+    expect(ofKind(h.journal(last), 'run-stopped')).toMatchObject([{ reason: 'no-ready-wave', held: ['01', '02'] }])
+  })
+
   it('an open Ticket the run before left, whose worktree branch cannot be read, may be claimed there: it is held for a live task as a claimed one is (worfy-polish 508)', async () => {
     const unread: number[] = []
     const h = run({ scripts: [heldTwice(true), SCRIPT], marks: 'claimed', unread })

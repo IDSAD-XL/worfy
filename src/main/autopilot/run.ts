@@ -228,7 +228,7 @@ import { isTaskEvent, type BackgroundTask } from '../../shared/agent/background-
 import { MAX_RETRIES } from '../../shared/agent/continue-plan'
 import type { AgentEvent, QueueSnapshot, SessionState } from '../../shared/agent/events'
 import { turnFailureKind, type TurnFailure } from '../../shared/agent/turn-failure'
-import { leavesCutOffWave, resumableAfter, runCheckpoint, type RunCheckpoint } from '../../shared/autopilot/checkpoint'
+import { leavesCutOffWave, resumableAfter, runCheckpoint, type RunCheckpoint, type UnheldTicket } from '../../shared/autopilot/checkpoint'
 import { budgetWindows, listsWindows, STORED_LIMITS_VENDOR, type VendorLimits } from '../../shared/autopilot/budget-window'
 import { autoApprovalChatLine, type Judged } from '../../shared/autopilot/auto-approval-summary'
 import { guardDenyFields, type GuardRefusal } from '../../shared/autopilot/guard-deny'
@@ -893,6 +893,21 @@ export async function selfProjectRefusal(input: {
 /** The journal's state of a Ticket's `Status:`; null for one it cannot read. */
 const STATUS_STATES: Record<WorkflowModel['tickets'][number]['state'], TicketStatusState | null> = { work: 'claimed', blocked: 'blocked', done: 'done', open: 'open', none: null }
 
+/** A status as Run.statuses keeps it: the state with the header facts beside it. */
+const statusKey = ({ state, statusAt, reason, waits }: { state: TicketStatusState | null; statusAt?: string | undefined; reason?: string | undefined; waits?: string | undefined }): string =>
+  JSON.stringify([state, { ...(statusAt ? { statusAt } : {}), ...(reason ? { reason } : {}), ...(waits ? { waits } : {}) }])
+
+/**
+ * `unheld` of a checkpoint goes to the run (Run.checkedIn), once the statuses are read: not a Ticket whose status is another
+ * one than as a person gave it back, for it was claimed anew while no run watched.
+ */
+function checkIn(run: Run, unheld: readonly UnheldTicket[]): void {
+  for (const { ticket, status } of unheld) {
+    const num = Number(ticket)
+    if (status === null || run.statuses.get(num) === statusKey(status)) run.checkedIn.add(num)
+  }
+}
+
 /**
  * The `ticket-status` lines for the Tickets of the run's Epic whose status differs from the last
  * read (Run.statuses), in the model's order; the read becomes the last one. A status is the state
@@ -911,7 +926,7 @@ function statusChanges(run: Run, tickets: WorkflowModel['tickets']): JournalEven
       ...(ticket.blockedReason ? { reason: ticket.blockedReason } : {}),
       ...(ticket.waits ? { waits: ticket.waits } : {}),
     }
-    const key = JSON.stringify([state, fields])
+    const key = statusKey({ state, ...fields })
     const before = run.statuses.get(ticket.num)
     run.statuses.set(ticket.num, key)
     if (before !== key && state !== null) lines.push({ kind: 'ticket-status', ticket: ticketNumber(ticket.num), state, ...fields })
@@ -1089,12 +1104,7 @@ function continuedStatuses(run: Run, events: readonly JournalEvent[], tickets: W
   statusChanges(run, tickets)
   for (const event of events) {
     if (event.kind !== 'ticket-status' || event.epic !== run.epic) continue
-    const fields = {
-      ...(event.statusAt ? { statusAt: event.statusAt } : {}),
-      ...(event.reason ? { reason: event.reason } : {}),
-      ...(event.waits ? { waits: event.waits } : {}),
-    }
-    run.statuses.set(Number(event.ticket), JSON.stringify([event.state, fields]))
+    run.statuses.set(Number(event.ticket), statusKey(event))
   }
   return statusChanges(run, tickets)
 }
@@ -1204,8 +1214,8 @@ class Run {
    */
   held = new Set<number>()
   /**
-   * Of `resume`, the Tickets a person gave back by Checked, include before this run or before the restart it went on after:
-   * no background task holds them (holdForTasks). Until a Wave takes them, or their status changes.
+   * The Tickets a person gave back by Checked, include, in this run, before the restart it went on after or before this run:
+   * no background task holds them (holdForTasks). Until a Wave takes them, or their status changes: a new claim is somebody's.
    */
   checkedIn = new Set<number>()
   /** The open Tickets whose worktree branch the last read could not read: it may hold a claim (inWork, shared/workflow/waves.ts). */
@@ -1522,7 +1532,7 @@ export class Autopilot {
    * journals (deps.pastRuns, resumableAfter of checkpoint.ts: a cut-off run leaves none); from the last stopped state
    * in memory without them, or when they cannot be read.
    */
-  private async leftOver(projectId: string): Promise<{ epic: string | null; resumable: readonly number[]; included?: readonly number[]; unknownSideEffects?: readonly SideEffectsMark[] | undefined } | undefined> {
+  private async leftOver(projectId: string): Promise<{ epic: string | null; resumable: readonly number[]; unheld?: readonly UnheldTicket[]; unknownSideEffects?: readonly SideEffectsMark[] | undefined } | undefined> {
     const remembered = this.last.get(projectId)
     if (this.deps.pastRuns === undefined) return remembered
     try {
@@ -1530,7 +1540,7 @@ export class Autopilot {
       const left = resumableAfter([...(await this.deps.pastRuns(projectId))].reverse())
       if (left === null) return undefined
       const marks = (left.marks ?? []).map((mark) => ({ epic: left.epic, ticket: Number(mark.ticket), actions: [...mark.actions] }))
-      return { epic: left.epic, resumable: left.resumable.map(Number), included: (left.included ?? []).map(Number), ...marksField(marks) }
+      return { epic: left.epic, resumable: left.resumable.map(Number), ...(left.unheld === undefined ? {} : { unheld: left.unheld }), ...marksField(marks) }
     } catch (error) {
       console.warn(`[autopilot] ${projectId}: could not read the journals for the resumable Tickets`, error)
       return remembered
@@ -1598,7 +1608,6 @@ export class Autopilot {
       if (this.quitting) throw new Error(QUITTING_MESSAGE)
       run.resume = last?.epic === epic ? [...last.resumable] : []
       run.given = run.resume
-      if (last?.epic === epic) run.checkedIn = new Set(last.included)
       // The marks the Run before left open on this Epic stay, until Checked, include (worfy-continuity ticket 07).
       // One given back while they were read is not among them (includeInNext).
       const open = last?.epic === epic ? (last.unknownSideEffects ?? []).filter((mark) => mark.epic === epic && run.cycle.included?.includes(mark.ticket) !== true) : []
@@ -1607,6 +1616,7 @@ export class Autopilot {
       if (named !== undefined) run.carried = run.resume.filter((num) => !named.includes(num))
       // The first read of the statuses: a status from before the run is not a change of it.
       statusChanges(run, model.tickets)
+      if (last?.epic === epic) checkIn(run, last.unheld ?? [])
       if (this.deps.limits !== undefined) run.limits = new LimitsWait(this.deps.limits, projectId)
       if (this.deps.retry !== undefined) run.retry = new TurnRetry(this.deps.retry, projectId)
       // Opened before the Orchestrator goes unattended: its Session starts with the run's TMPDIR and git environment.
@@ -2811,7 +2821,6 @@ export class Autopilot {
       if (Number.isFinite(startedAt)) run.startedAt = startedAt
       run.resume = resume
       run.given = resume
-      run.checkedIn = new Set([...included, ...checkpoint.includedBefore.map(Number)])
       run.carried = checkpoint.carried.map(Number)
       run.marks = marks
       run.continuedFrom = { after, events: cut.events, cut }
@@ -2845,7 +2854,9 @@ export class Autopilot {
       try {
         await this.write(run, { kind: 'run-continued', after })
         // Its last read of the statuses is its journal's: what changed while the app was away is the Run's.
-        for (const fields of continuedStatuses(run, cut.events, model.tickets)) await this.write(run, fields)
+        const changed = continuedStatuses(run, cut.events, model.tickets)
+        checkIn(run, checkpoint.unheld)
+        for (const fields of changed) await this.write(run, fields)
         for (const mark of added) await this.write(run, { kind: 'unknown-side-effects', ticket: ticketNumber(mark.ticket), actions: [...mark.actions] }, mark.epic)
         // The cut-off Wave is over: the changes of the queue that waited for its end are made now (worfy-polish ticket 315).
         await this.applyEdits(run)
@@ -2985,6 +2996,7 @@ export class Autopilot {
       }
       run.marks = run.marks.filter((mark) => !named(mark))
       if (epic === run.epic) {
+        run.checkedIn.add(ticket)
         if (run.running) await run.enqueue(() => this.feed(run, { type: 'include', ticket }))
         else run.givenBack = [...new Set([...run.givenBack, ticket])]
       }
@@ -3021,7 +3033,9 @@ export class Autopilot {
     const next = this.starting.get(projectId)?.run ?? this.runs.get(projectId)
     if (next === undefined) return
     next.marks = next.marks.filter((mark) => mark.epic !== epic || mark.ticket !== ticket)
-    if (next.epic === epic) next.cycle = step(next.cycle, { type: 'include', ticket }).state
+    if (next.epic !== epic) return
+    next.checkedIn.add(ticket)
+    next.cycle = step(next.cycle, { type: 'include', ticket }).state
   }
 
   /** deps.heldTickets over the cut-off Wave of `cut` and the Tickets it left out; none without it, without a Ticket of either, or when it throws. */
@@ -3443,15 +3457,15 @@ export class Autopilot {
   /**
    * The claimed Tickets the next Wave would take along are held (Run.held) while a background task of the Session is alive;
    * not one a run over named Tickets leaves, nor one a person gave back by Checked, include (Run.checkedIn). Whether any was: the Wave is
-   * then to be decided on again, also when a task has started since weighHeld let the held ones go.
+   * then to be decided on again. So too when a task has started since weighHeld let the held ones go into the cycle's `included`.
    */
   private holdForTasks(run: Run): boolean {
     if (this.liveTasks(run).length === 0) return false
-    const inWork = [...claimedOf(run, run.resume).keys(), ...run.resume.filter((num) => run.unread.has(num))]
-    const holds = inWork.filter((num) => !run.carried.includes(num) && !run.checkedIn.has(num))
+    const along = [...run.resume, ...(run.cycle.included ?? [])].filter((num) => run.cycle.named?.includes(num) !== false && !run.checkedIn.has(num))
+    const holds = [...claimedOf(run, along).keys(), ...along.filter((num) => run.unread.has(num))]
     for (const num of holds) run.held.add(num)
     run.resume = run.resume.filter((num) => !run.held.has(num))
-    return holds.length > 0 || (run.cycle.included ?? []).some((num) => run.held.has(num))
+    return holds.length > 0
   }
 
   /**
