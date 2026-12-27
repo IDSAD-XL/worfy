@@ -71,8 +71,14 @@ describe('a field of the team', () => {
     ['a time', '2026-12-24T03:25+0200'],
     ['the summary of a branch', '{pullrequest={state=OPEN}}'],
     ['a colour', 'ghx-label-4'],
+    ['the key of an issue', 'ST-1'],
   ])('%s is left out', (_name, value) => {
     expect(of(value)).toBeUndefined()
+  })
+
+  it('«Epic Link», as a real site gave it on 2026-12-27, is no text of the team; a text that names an issue is one', () => {
+    expect(teamField('Epic Link', { id: 'customfield_10014', value: 'ST-1' })).toBeNull()
+    expect(of('Waits for ST-1')).toBe('Waits for ST-1')
   })
 
   it('one that is no custom field, or has another form, is left out', () => {

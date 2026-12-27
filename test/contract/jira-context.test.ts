@@ -252,13 +252,13 @@ describe('the team`s own fields', () => {
   const CRITERIA = 'Acceptance criteria'
 
   it('a text goes to the model, a number to the person alone, and anything else is no text of the team', async () => {
-    issue('ST-2').fields = { [CRITERIA]: 'The columns keep their order.', 'Story points': 5, Estimate: '8', Team: { name: 'Blue' }, Labels: ['a'], Rank: '0|i0001:', Empty: null, Start: '2026-12-24' }
+    issue('ST-2').fields = { [CRITERIA]: 'The columns keep their order.', 'Story points': 5, Estimate: '8', Team: { name: 'Blue' }, Labels: ['a'], Rank: '0|i0001:', Empty: null, Start: '2026-12-24', 'Epic Link': 'ST-1' }
     const started = await startWork()
     await done()
     expect(contextOf(started).fields).toEqual([{ id: 'customfield_10100', name: CRITERIA, issues: 1, on: true }])
     expect(started.epic?.stories[0]?.numbers).toEqual([{ name: 'Story points', value: 5 }, { name: 'Estimate', value: 8 }])
     expect(asked.reader[0]?.stories[0]?.fields).toEqual([{ name: CRITERIA, text: 'The columns keep their order.' }])
-    expect(asked.prompts.join('\n')).not.toMatch(/Story points|Estimate|Blue/u)
+    expect(asked.prompts.join('\n')).not.toMatch(/Story points|Estimate|Blue|Epic Link/u)
   })
 
   it('one that is off goes to no model, with the pages it alone links; the choice holds for another epic of the same Jira project', async () => {

@@ -392,7 +392,8 @@ The part **What the agents will get** stands above the stories of an epic, befor
 - the pages of Confluence the texts link to, by their titles;
 - the team's own text fields, each with a checkbox. One that is turned off goes to no model, and neither do the pages it alone
   links to. The choice holds for every epic of the same Jira project. A field with a number, such as story points, stands
-  beside the story and goes to no model. A person, a list, a choice, a date or a rank is left out.
+  beside the story and goes to no model. A person, a list, a choice, a date, a rank or a mere key of an issue, such as Epic
+  Link, is left out.
 
 **Not readable** lists what worfy did not read, with the reason: a page without rights or a deleted one, designs, attachments
 and pictures (they are counted, never opened), links to other addresses, and the pages past the 50th. A site without Confluence

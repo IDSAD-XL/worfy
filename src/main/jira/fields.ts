@@ -3,7 +3,8 @@
 // a type (./client.ts), and worfy does not know their ids beforehand.
 //
 // A text goes to the model unless the person turned its field off; a number, such as story points, only the person sees.
-// Anything else — a person, a list, a choice, a date, a rank — is no text of the team, and is left out.
+// Anything else — a person, a list, a choice, a date, a rank, the key of another issue — is no text of the team, and is
+// left out.
 import { z } from 'zod'
 import { jiraIdSchema, jiraKeySchema } from '../../shared/jira/types'
 import { JIRA_MAX_PAGES, JIRA_PAGE, JiraFailed, type JiraClient, type JiraSite } from './client'
@@ -29,7 +30,9 @@ export function teamField(name: string, raw: unknown): TeamField | null {
   const { id, value } = field.data
   if (typeof value === 'number') return { id, name, value }
   const text = typeof value === 'string' ? value.trim() : ''
-  if (text === '' || MACHINE.test(text)) return null
+  // Only the key of an issue: a company-managed project gives each story its epic so («Epic Link», taken on a real site on
+  // 2026-12-27), and worfy has the epic already.
+  if (text === '' || MACHINE.test(text) || jiraKeySchema.safeParse(text).success) return null
   // Story points kept as a text are a number all the same.
   return { id, name, value: NUMBER.test(text) ? Number(text.replace(',', '.')) : text }
 }
