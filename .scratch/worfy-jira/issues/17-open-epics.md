@@ -39,9 +39,13 @@ Epic больше не надо искать по ключу: открытые e
 Каждый test красный без своего изменения.
 
 - [ ] Contract test: свои сверху, закрытых нет, тип с другим именем, но с уровнем epic-а, на месте; epic из In work не повторяется.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/jira-open-epics.test.ts test/unit/jira-open-epics-view.test.tsx --repeats 9` exit 0 · mac - · f018db8228f75ab8498e07ec91d5d8d1fda20b0b
 - [ ] Contract test: отказ поиска не мешает открыть epic по ключу; «Try again» читает список заново.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/jira-open-epics.test.ts test/unit/jira-open-epics-view.test.tsx --repeats 9` exit 0 · mac - · f018db8228f75ab8498e07ec91d5d8d1fda20b0b
 - [ ] Contract test: вторая страница приходит только по «Show more»; журнал fake MCP server: вызваны только tools из списка чтения.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/jira-open-epics.test.ts --repeats 9` exit 0 · mac - · f018db8228f75ab8498e07ec91d5d8d1fda20b0b
 - [ ] Component test: группа с epic-ами, пустая, с ошибкой, во время чтения; клавиатура; снимки в обеих темах посмотрены.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/jira-open-epics-view.test.tsx --repeats 9` exit 0 · mac - · f018db8228f75ab8498e07ec91d5d8d1fda20b0b
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
