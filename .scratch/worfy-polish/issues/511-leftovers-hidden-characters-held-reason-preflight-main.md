@@ -45,7 +45,10 @@ Source: review 509, 2026-12-27 (PR #3537); номера строк — head `72a
 ## Готово, когда
 
 - [ ] Test на каждый подтверждённый пункт, красный без исправления; неподтверждённый пункт записан в «Итог» с причиной.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs <new tests of 511> --repeats 9` exit 0 · mac - · 5f636f6dcdfe4ac9c3b2584818ca98e807e5f7d5
 - [ ] Прежние test-ы тронутых модулей и shell test-ы `preflight*`, `profile-set*`, `project-connect*` зелёные; страницы `docs/features/` говорят то же, что код.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs <251 test files of the touched modules>` exit 0 · mac - · 5f636f6dcdfe4ac9c3b2584818ca98e807e5f7d5
+  - evidence: test-run pass · `bash harness/bin/tests/{preflight,profile-set,profile-set-move,profile-set-move-recover,project-connect}.test.sh` exit 0 · mac - · 5f636f6dcdfe4ac9c3b2584818ca98e807e5f7d5
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -93,3 +96,5 @@ Source: review 509, 2026-12-27 (PR #3537); номера строк — head `72a
 - После Force stop до первой Wave `run-stopped` может назвать чужой Ticket; `resumable` его не содержит, и следующий Run его не берёт.
 - Chip в обеих темах снимает `test/e2e/autopilot.spec.ts` (`autopilot-held-1400`, `autopilot-held-900`) на CI. gate fast, e2e и окно Electron здесь не
   запускались.
+- 97 mutant-ов в новом коде, 96 красные. Выжил один: сброс claim-ов при переходе Run-а к следующему Epic-у (`run.claims = new Claims()`). Без сброса номера
+  прошлого Epic-а остались бы в памяти, но пути, где это меняет выбор Ticket-а, я не нашёл; строка стоит рядом с такими же сбросами `held` и `checkedIn`.
