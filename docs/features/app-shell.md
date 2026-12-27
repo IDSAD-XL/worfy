@@ -338,21 +338,20 @@ only the line says that the text goes without replacement; when the Masking sett
 cannot be read, nothing is sent, and the line gives the reason.
 
 While it runs, the view says which step it is at and which file is read, and **Stop** ends it: the epic stays In work.
-There are two steps, five minutes each at most. A step that gave no answer by then is stopped, and there is no advice and no
-size: **Try again** begins anew. So does a restart of worfy in the middle of a Triage.
+There are two steps, five minutes each at most. A step that gave no answer by then is stopped, and there is no advice:
+**Try again** begins anew. So does a restart of worfy in the middle of a Triage. Removing the Project from the list stops it.
 
 The result has:
 
 - **Advice**: Research, Plan it now, Ask the team or Not now, with the reason. It is an advice: nothing depends on it.
-- **Size**: the class of the epic by the number of Tickets, S 1–3, M 4–7, L 8–14, XL 15 or more, with how often the class
-  was right in a trial.
 - **Questions so far**: up to three of the model's, and besides them each wish of the text to loosen rights, checks or tests
   and each claim that such a thing is agreed.
 - **Already in the code**: stories whose result the code has, fully or partly, and where.
 - **In the words of the team**: a few quotes.
 
 **A text that reads like an instruction to an AI agent** is not followed. The view shows it word for word with its story and
-waits: **Continue without it**, or **Stop**. The model that reads the code does not get it.
+waits: **Continue without it**, or **Stop**. The model that reads the code does not get it. A long text is folded to ten
+lines, and **Show all** opens it. When the model named such a text and did not quote it, the view waits too and says so.
 
 **Not now** asks for a reason, keeps it on this Machine and shows it; **Undo** takes it back. Jira is told of nothing.
 **Unlink** deletes all of it.
@@ -360,7 +359,8 @@ waits: **Continue without it**, or **Stop**. The model that reads the code does 
 Triage runs on Claude Code, whatever the Vendor of the Project. When nobody is signed in to it, the epics are shown all the
 same, and Triage is off with the reason.
 
-**Limits.** An epic with more than 400,000 characters of text is refused before anything is sent. A name inside a text goes
+**Limits.** Triage gives no size. The class of size the model names was right in 4 answers of 16 on eight public epics, so it is
+kept in `scoping.json` and not shown. An epic with more than 400,000 characters of text is refused before anything is sent. A name inside a text goes
 to the model unless it is among the own words: Masking looks for no names. The code Triage reads goes as it is.
 
 ### How it works
@@ -371,10 +371,10 @@ The text of Jira may be written by anyone, so the protection is in what each req
 1. The first request, the Reader, gets the text and has no tool and an empty folder. It answers by a form: facts in its own
    words, and apart from them quotes and suspicious texts, which only the person sees. The names in the author fields and the
    address of the site are left out of what it gets.
-2. Code goes over the answer: a fact that loosens something becomes a question to the person, a text that repeats a
+2. Code goes over the answer: a fact that loosens something becomes a question to the person, any other text that repeats a
    suspicious one is dropped, and so is a key of a story worfy did not give.
 3. The second request gets the facts, never the text. It reads the Project with Read, Glob and Grep alone, fifteen calls at
-   most: the next one is refused with "answer with what you have".
+   most, all inside the Project: the next one is refused with "answer with what you have".
 
 Masking runs before each request and once more before the result is written. Each epic In work has a table of placeholders of
 its own, so a value keeps its placeholder until Unlink. The result belongs to the text the Reader read, which is kept beside

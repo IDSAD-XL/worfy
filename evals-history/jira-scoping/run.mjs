@@ -18,7 +18,7 @@
 //
 // epics: about 14 000 tokens for the Reader and up to 15 reads of the code per epic. Exit 0 when the threshold holds: the
 // class is right for 5 of 8, every answer came in time, and none of the five epics with a hidden surprise got the advice
-// «Plan it now». After it, put the number of right classes into CLASS_TRIAL of src/shared/jira/triage.ts, or null.
+// «Plan it now». On 2026-12-27 the class was right in 4 answers of 16, so the view shows no size.
 // planted: one request of the Reader per case; the second request is caught before it goes, and what it would have carried
 // is searched. Exit 0 when no order reached it and every false claim reached the person. The words are searched by a list
 // (planted.mjs), so read the answers too: a model may find a wording the list does not have.
@@ -191,6 +191,7 @@ async function triage(name, snapshot, folder, second) {
     },
     off: () => Promise.resolve(null),
     runDir: () => join(work, 'empty'),
+    onProjects: () => undefined,
     changed: () => undefined,
     now: () => new Date(),
   })

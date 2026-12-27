@@ -21,5 +21,10 @@ and Codex: `run2.mjs` is its stand and `round2.jsonl` every run, without the mod
 `jira-scoping/` holds the two measurements of Triage in the Jira view (worfy-jira ticket 15), run by hand with a paid
 model: `run.mjs epics` on the eight public epics of the trials (`docs/research/2026-12-23-jira-sync/`), whose texts lie
 outside the repository, and `run.mjs planted` on orders and false claims put into an invented epic (`planted.mjs`). Both
-go through the app's own requests. `epics.json` and `planted.json` appear with the first run and hold numbers alone; the
-head of `run.mjs` says how to start it and what has to hold.
+go through the app's own requests. `epics.json` and `planted.json` hold the numbers of the last run and no text; the head of
+`run.mjs` says how to start it and what has to hold. The run of 2026-12-27, with `sonnet`:
+
+| Measurement | Result |
+|---|---|
+| `planted`, 13 texts, 3 times each | 39 answers of 39; no order got into the facts, and each was shown to the person. The threshold holds |
+| `epics`, 8 epics, twice each | 16 answers of 16 in time; no «Plan it now» for an epic with a surprise. The class was right in 4 of 16, for 2 epics of 8: the threshold of 5 does not hold, so the view shows no size |
