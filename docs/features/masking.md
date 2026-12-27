@@ -506,7 +506,8 @@ this version, the table counts as an old one.
   no Session. It is masked by the Project's categories and own words, with a table of the epic that goes with Unlink. A
   field with the name of a secret, in each language above, is hidden whole when it holds a value and not prose. A
   password named in one text is hidden in a comment that repeats it bare, but a plain word (`sunshine`) is not: that comment
-  goes to the model as it is. The code Triage reads is not masked. When the settings cannot be read, nothing is sent.
+  goes to the model as it is. The code Triage reads is not masked.
+  [Research](app-shell.md#research-of-a-jira-epic) sends the code it reads as it is too, and the titles of the last changes in git after Masking. When the settings cannot be read, nothing is sent.
 - **A damaged table file.** worfy sets a file it cannot parse aside and starts a new one: what a Session hid by hand
   before that is no longer known, and only the Project's categories and own words hide it on a Linked machine. The own
   words are lost with it as well, and the messages wait for a Save of them ("Settings that cannot be read").

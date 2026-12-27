@@ -45,21 +45,27 @@ export const jiraUnlink = invokeChannel('jira.unlink', one, screen, 'local')
 /** A part of the open epics of the site, read from Jira: the start of the list, or what follows `after`, the `next` of the part before. */
 export const jiraOpenEpics = invokeChannel('jira.openEpics', z.object({ projectId, after: openEpicsNextSchema.nullable() }), openEpicsSchema, 'local')
 
-// ── Triage (worfy-jira ticket 15; src/main/jira/triage.ts). Each answer is what its part of the view shows. ──
+// ── Triage and Research (worfy-jira tickets 15 and 05; src/main/jira/triage.ts). Each answer is what their part of the view shows. ──
 
-/** What is known of the Triage of an epic, and how its text goes to the model; no model is asked. */
+/** What is known of the Triage and the Research of an epic, and how its text goes to the model; no model is asked. */
 export const jiraTriage = invokeChannel('jira.triage', one, triageViewSchema, 'local')
 
-/** Why worfy cannot ask Claude Code for a Triage now, in words; null when it can. May start a process of Claude Code to ask who is signed in. */
+/** Why worfy cannot ask Claude Code for a Triage or a Research now, in words; null when it can. May start a process of Claude Code to ask who is signed in. */
 export const jiraTriageOff = invokeChannel('jira.triageOff', z.void(), z.object({ reason: z.string().nullable() }), 'local')
 
 /** Begins the Triage of an epic In work that has none; the answer does not wait for its end. Start work does it too. */
 export const jiraTriageStart = invokeChannel('jira.triageStart', one, triageViewSchema, 'local')
 
-/** «Continue without it»: the Triage goes on without the texts that read like an instruction to an agent. */
+/**
+ * Begins the Research of an epic whose Triage a model made (worfy-jira ticket 05; src/main/jira/research.ts); the answer does not wait
+ * for its end. An epic has one run at a time: jira.triageContinue and jira.triageStop are of it too.
+ */
+export const jiraResearchStart = invokeChannel('jira.researchStart', one, triageViewSchema, 'local')
+
+/** «Continue without it»: the run goes on without the texts that read like an instruction to an agent. */
 export const jiraTriageContinue = invokeChannel('jira.triageContinue', one, triageViewSchema, 'local')
 
-/** Stops the Triage; the epic stays In work. */
+/** Stops the Triage or the Research; the epic stays In work, with what was found before. */
 export const jiraTriageStop = invokeChannel('jira.triageStop', one, triageViewSchema, 'local')
 
 /** The person's decision «Not now» with their reason, which may be empty; null takes it back. */
@@ -100,6 +106,7 @@ declare module './channels' {
     'jira.triage': typeof jiraTriage
     'jira.triageOff': typeof jiraTriageOff
     'jira.triageStart': typeof jiraTriageStart
+    'jira.researchStart': typeof jiraResearchStart
     'jira.triageContinue': typeof jiraTriageContinue
     'jira.triageStop': typeof jiraTriageStop
     'jira.notNow': typeof jiraNotNow

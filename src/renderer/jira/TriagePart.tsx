@@ -1,7 +1,8 @@
 // The part of the Jira view about Triage (worfy-jira ticket 15; src/main/jira/triage.ts): before Start work what is sent
 // and where, then the run with Stop, a text that reads like an instruction with «Continue without it», and at last the
 // advice and the questions. Main keeps all of it and tells the change; this part draws what main answers. The
-// texts are the models' and the team's: they are shown as text, never as Markdown or a link.
+// texts are the models' and the team's: they are shown as text, never as Markdown or a link. Under it stands Research
+// (ScopingPart.tsx), which begins and runs the same way: an epic has one run at a time, and main one answer about both.
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import type { IpcResult } from '../../shared/ipc/channels'
 import { MAX_PORTIONS, MAX_SCOPED_STORIES } from '../../shared/jira/context'
@@ -10,6 +11,7 @@ import type { JiraEpic } from '../../shared/jira/types'
 import { invoke, readableReason, subscribe } from '../ipc'
 import { ageText } from '../pr-inbox/usePrInbox'
 import { Button } from '../theme/Button'
+import { ScopingPart } from './ScopingPart'
 import { StoryChoice } from './StoryChoice'
 
 export interface TriagePartProps {
@@ -24,37 +26,41 @@ export interface TriagePartProps {
   now: number
 }
 
+/** The two sections, by their headings. */
+type Part = 'Triage' | 'Research'
+
 /** Drawn with the id of the epic as its key: what it holds is of one epic. */
 export function TriagePart({ projectId, epic, linked, shown, busy, now }: TriagePartProps) {
   const { id } = epic
   const [view, setView] = useState<TriageView>()
-  // What failed, and what «Try again» does: the same call once more.
-  const [problem, setProblem] = useState<{ text: string; again: () => void } | null>(null)
+  // What failed, in which section it was asked for, and what «Try again» does: the same call once more.
+  const [problem, setProblem] = useState<{ text: string; of: Part; again: () => void } | null>(null)
   // Why Claude Code takes no request; null: it does, or worfy has not heard yet.
   const [off, setOff] = useState<string | null>(null)
   const [asking, setAsking] = useState(false)
   // The number of the last call: an answer to an earlier one comes too late.
   const last = useRef(0)
-  const root = useRef<HTMLElement>(null)
-  const heading = useRef<HTMLHeadingElement>(null)
-  const hadFocus = useRef(false)
+  const root = useRef<HTMLDivElement>(null)
+  /** The section, of Triage or of Research, whose button was pressed. */
+  const pressed = useRef<Element | null>(null)
   const titleId = useId()
 
-  const run = async (call: () => Promise<IpcResult<TriageView>>): Promise<void> => {
+  const sectionInUse = (): Element | null => (root.current?.contains(document.activeElement) === true ? (document.activeElement?.closest('section') ?? null) : null)
+  const run = async (call: () => Promise<IpcResult<TriageView>>, of: Part = 'Triage'): Promise<void> => {
     last.current += 1
     const mine = last.current
     const answer = await call()
     if (last.current !== mine) return
-    hadFocus.current = root.current?.contains(document.activeElement) === true
-    setProblem(answer.ok ? null : { text: readableReason(answer.error), again: () => void run(call) })
+    pressed.current = sectionInUse()
+    setProblem(answer.ok ? null : { text: readableReason(answer.error), of, again: () => void run(call, of) })
     if (answer.ok) setView(answer.value)
   }
   const load = (): Promise<void> => run(() => invoke('jira.triage', { projectId, id }))
-  // The button that was pressed goes with the answer: the focus stays in this part, not on the page.
+  // The button that was pressed goes with the answer: the focus stays in its section, not on the page.
   useEffect(() => {
-    if (!hadFocus.current || document.activeElement !== document.body) return
-    hadFocus.current = false
-    heading.current?.focus()
+    if (pressed.current === null || document.activeElement !== document.body) return
+    pressed.current.querySelector('h3')?.focus()
+    pressed.current = null
   }, [view, asking])
 
   const loadNow = useEffectEvent(() => void load())
@@ -80,7 +86,7 @@ export function TriagePart({ projectId, epic, linked, shown, busy, now }: Triage
   }, [shown, linked, projectId, id, epic])
 
   // Asked while there is something to begin, and again when the person comes back from signing in.
-  const mayBegin = shown && linked && view !== undefined && view.result === null && (view.run === null || view.run.kind === 'failed')
+  const mayBegin = shown && linked && view !== undefined && (view.result === null || mayResearch(view.result)) && (view.run === null || view.run.kind === 'failed')
   useEffect(() => {
     if (!mayBegin) return
     let gone = false
@@ -101,40 +107,50 @@ export function TriagePart({ projectId, epic, linked, shown, busy, now }: Triage
   if (view === undefined && problem === null) return null
 
   const title = (
-    <h3 ref={heading} id={titleId} tabIndex={-1} className="w-jira__label">
+    <h3 id={titleId} tabIndex={-1} className="w-jira__label">
       Triage
     </h3>
   )
-  const failure = problem === null ? null : <Problem text={problem.text} button={<Button onClick={problem.again}>Try again</Button>} />
+  const failure = (of: Part): ReactNode => (problem?.of === of ? <Problem text={problem.text} button={<Button onClick={problem.again}>Try again</Button>} /> : null)
   if (view === undefined)
     return (
-      <section ref={root} className="w-jira-triage" aria-labelledby={titleId}>
-        {title}
-        {failure}
-      </section>
+      <div ref={root} className="w-jira-scoping">
+        <section className="w-jira-triage" aria-labelledby={titleId}>
+          {title}
+          {failure('Triage')}
+        </section>
+      </div>
     )
   const { goes, result, notNow, chosen = [] } = view
-  const begin = (label: string, stories?: readonly string[]): ReactNode => (
-    <Button
-      aria-disabled={busy || off !== null || goes.kind === 'nothing' || stories?.length === 0}
-      onClick={() => void run(() => (stories === undefined ? invoke('jira.triageStart', { projectId, id }) : invoke('jira.chooseStories', { projectId, id, stories: [...stories] })))}
-    >
+  const begins = (of: Part, label: string, call: () => Promise<IpcResult<TriageView>>, none = false): ReactNode => (
+    <Button aria-disabled={busy || off !== null || goes.kind === 'nothing' || none} onClick={() => void run(call, of)}>
       {label}
     </Button>
   )
+  const begin = (label: string, stories?: readonly string[]): ReactNode =>
+    begins('Triage', label, () => (stories === undefined ? invoke('jira.triageStart', { projectId, id }) : invoke('jira.chooseStories', { projectId, id, stories: [...stories] })), stories?.length === 0)
   /** Closes the form once the reason is kept; else answers why it is not, and the form stays with the text. */
   const saveNotNow = async (reason: string): Promise<string | null> => {
     const answer = await invoke('jira.notNow', { projectId, id, reason })
     if (!answer.ok) return readableReason(answer.error)
-    hadFocus.current = true
+    pressed.current = sectionInUse()
     setAsking(false)
     void run(() => Promise.resolve(answer))
     return null
   }
-  return (
-    <section ref={root} className="w-jira-triage" aria-labelledby={titleId}>
+  const running = (what: Part) => ({
+    what,
+    run: view.run,
+    refused: problem?.of === what,
+    off,
+    goes,
+    onStop: () => void run(() => invoke('jira.triageStop', { projectId, id }), what),
+    onContinue: () => void run(() => invoke('jira.triageContinue', { projectId, id }), what),
+  })
+  const triage = (
+    <section className="w-jira-triage" aria-labelledby={titleId}>
       {title}
-      {failure}
+      {failure('Triage')}
       {notNow === null ? null : (
         <div className="w-jira-triage__line">
           <p className="w-jira-triage__text">
@@ -146,14 +162,10 @@ export function TriagePart({ projectId, epic, linked, shown, busy, now }: Triage
       )}
       {result === null ? (
         <Run
-          run={view.run}
-          off={off}
-          goes={goes}
-          requests={requestsText(epic, chosen)}
+          {...running('Triage')}
+          sent={(button) => sends(goes, button, requestsText(epic, chosen))}
           begin={begin}
           choice={epic.stories.length > MAX_SCOPED_STORIES ? <StoryChoice stories={epic.stories} chosen={chosen} begin={(picked) => begin('Triage', picked)} /> : null}
-          onStop={() => void run(() => invoke('jira.triageStop', { projectId, id }))}
-          onContinue={() => void run(() => invoke('jira.triageContinue', { projectId, id }))}
         />
       ) : (
         <>
@@ -162,7 +174,7 @@ export function TriagePart({ projectId, epic, linked, shown, busy, now }: Triage
             <NotNow
               onSave={saveNotNow}
               onCancel={() => {
-                hadFocus.current = true
+                pressed.current = sectionInUse()
                 setAsking(false)
               }}
             />
@@ -175,7 +187,27 @@ export function TriagePart({ projectId, epic, linked, shown, busy, now }: Triage
       )}
     </section>
   )
+  return (
+    <div ref={root} className="w-jira-scoping">
+      {triage}
+      {/* What worfy said itself of an epic with nothing in it: there is nothing to research. */}
+      {result?.size === undefined ? null : (
+        <ScopingPart
+          research={result.research}
+          run={
+            <>
+              {failure('Research')}
+              <Run {...running('Research')} sent={(button) => sendsForResearch(goes, button)} begin={(label) => begins('Research', label, () => invoke('jira.researchStart', { projectId, id }))} choice={null} />
+            </>
+          }
+        />
+      )}
+    </div>
+  )
 }
+
+/** Whether there is a Research to begin. */
+const mayResearch = ({ size, research }: NonNullable<TriageView['result']>): boolean => size !== undefined && research === undefined
 
 const ago = (at: string, now: number): string => {
   const age = ageText(at, now)
@@ -185,13 +217,20 @@ const ago = (at: string, now: number): string => {
 /** What goes to the model, and how, once `button` is pressed. */
 function sends(goes: TextGoes, button: string, more: string): string {
   if (goes.kind === 'nothing') return `Triage does not begin, and nothing is sent to a model: ${goes.reason.replace(/\.?$/u, '.')}`
-  const how = {
-    masked: 'Masking first replaces what it finds in the text with placeholders.',
-    off: 'Masking is off in this Project: the text goes without replacement.',
-    detect: 'Masking is on Detect only in this Project: the text goes without replacement.',
-  }[goes.kind]
-  return `${button} sends the text of these issues, and the code that Triage reads, to Anthropic, the Vendor of the model. ${how}${more}`
+  return `${button} sends the text of these issues, and the code that Triage reads, to Anthropic, the Vendor of the model. ${HOW[goes.kind]}${more}`
 }
+
+/** The same of Research: the text of the issues goes only when the Reader has to read it again. */
+const sendsForResearch = (goes: TextGoes, button: string): string =>
+  goes.kind === 'nothing'
+    ? `Research does not begin, and nothing is sent to a model: ${goes.reason.replace(/\.?$/u, '.')}`
+    : `${button} looks for open questions, what each story takes and what stands in the way. It sends the facts Triage found in the issues, the titles of the last changes in git and the code that it reads to Anthropic, the Vendor of the model; the text of the issues goes again only if it changed since. ${HOW[goes.kind]}`
+
+const HOW = {
+  masked: 'Masking first replaces what it finds in the text with placeholders.',
+  off: 'Masking is off in this Project: the text goes without replacement.',
+  detect: 'Masking is on Detect only in this Project: the text goes without replacement.',
+} as const
 
 /** Of a text that takes more than one request: how many, since each costs, or that they are too many. Empty for one that does not. */
 function requestsText({ context, stories }: JiraEpic, chosen: readonly string[]): string {
@@ -219,8 +258,11 @@ interface RunProps {
   run: TriageRun | null
   off: string | null
   goes: TextGoes
-  /** How many requests it takes, when that is more than usual. */
-  requests: string
+  what: Part
+  /** The last call was refused, and the section says so: the failure of the run before it is an old one. */
+  refused: boolean
+  /** What goes to the model once the button is pressed. */
+  sent: (button: string) => string
   begin: (label: string) => ReactNode
   /** Of an epic with too many stories: which of them, with the button that begins. */
   choice: ReactNode
@@ -228,13 +270,13 @@ interface RunProps {
   onContinue: () => void
 }
 
-function Run({ run, off, goes, requests, begin, choice, onStop, onContinue }: RunProps) {
+function Run({ run, refused, off, goes, what, sent, begin, choice, onStop, onContinue }: RunProps) {
   switch (run?.kind) {
     case 'running':
       return (
         <div className="w-jira-triage__line">
           <div className="w-jira-triage__text">
-            <p role="status">{run.step === 'triage' ? 'Looking at the code of the Project. This takes up to five minutes.' : readingText(run.part)}</p>
+            <p role="status">{runningText(run)}</p>
             {run.activity === null ? null : <p className="w-jira-triage__activity w-mono">{run.activity}</p>}
           </div>
           <Button variant="danger" quiet onClick={onStop}>
@@ -249,7 +291,7 @@ function Run({ run, off, goes, requests, begin, choice, onStop, onContinue }: Ru
             {run.suspicious.length === 1 ? 'A text in this epic reads' : `${run.suspicious.length} texts in this epic read`} like an instruction to an AI agent. worfy did not follow {run.suspicious.length === 1 ? 'it' : 'them'}, and waits for you.
           </p>
           <Quotes texts={run.suspicious} />
-          <p className="w-jira-muted">Without {run.suspicious.length === 1 ? 'it' : 'them'} Triage goes on by the other facts of the epic. After Stop the epic stays In work.</p>
+          <p className="w-jira-muted">Without {run.suspicious.length === 1 ? 'it' : 'them'} {what} goes on by the other facts of the epic. After Stop the epic stays In work.</p>
           <div className="w-jira-triage__buttons">
             <Button onClick={onContinue}>Continue without it</Button>
             <Button variant="danger" quiet onClick={onStop}>
@@ -260,7 +302,7 @@ function Run({ run, off, goes, requests, begin, choice, onStop, onContinue }: Ru
       )
     default: {
       // Why nothing can begin now says it all: the failure of before is the same one, or an old one.
-      const failure = run?.kind === 'failed' && off === null && goes.kind !== 'nothing' ? run.message : null
+      const failure = run?.kind === 'failed' && !refused && off === null && goes.kind !== 'nothing' ? run.message : null
       return (
         <>
           {off === null ? null : (
@@ -269,19 +311,27 @@ function Run({ run, off, goes, requests, begin, choice, onStop, onContinue }: Ru
             </p>
           )}
           {failure === null ? null : <Problem text={failure} button={choice === null ? begin('Try again') : null} />}
-          {choice ?? (failure === null ? <div className="w-jira-triage__buttons">{begin('Triage')}</div> : null)}
-          <p className="w-jira-muted">{sends(goes, failure === null || choice !== null ? 'Triage' : 'Try again', requests + (run?.kind === 'failed' && run.read !== undefined ? readText(run.read) : ''))}</p>
+          {choice ?? (failure === null ? <div className="w-jira-triage__buttons">{begin(what)}</div> : null)}
+          <p className="w-jira-muted">{sent(failure === null || choice !== null ? what : 'Try again') + (run?.kind === 'failed' && run.read !== undefined ? readText(run.read) : '')}</p>
         </>
       )
     }
   }
 }
 
+function runningText({ step, part, research }: Extract<TriageRun, { kind: 'running' }>): string {
+  if (step === 'research') return 'Looking at the code of the Project and its last changes. This takes up to 15 minutes.'
+  if (step === 'triage') return 'Looking at the code of the Project. This takes up to five minutes.'
+  return step === 'start' && research === true ? 'Looking at what Triage read of the epic.' : readingText(part)
+}
+
 const readingText = (part: { at: number; of: number } | undefined): string =>
   part === undefined ? 'Reading the text of the epic. This takes up to five minutes.' : `Reading the text of the epic, part ${part.at} of ${part.of}. Each part takes up to five minutes.`
 
 function Result({ result }: { result: NonNullable<TriageView['result']> }) {
-  const { advice, why, questions, already, quotes, leftOut } = result
+  const { advice, why, already, quotes, leftOut, research } = result
+  // Research has the same questions of the text, and its own of the code.
+  const questions = research === undefined ? result.questions : []
   return (
     <>
       <dl className="w-jira-triage__facts">
@@ -289,8 +339,12 @@ function Result({ result }: { result: NonNullable<TriageView['result']> }) {
         <dd>
           <strong>{advice}</strong>. {why}
         </dd>
-        <dt>Questions so far</dt>
-        <dd>{questions.length === 0 ? 'none' : questions.length}</dd>
+        {research === undefined ? (
+          <>
+            <dt>Questions so far</dt>
+            <dd>{questions.length === 0 ? 'none' : questions.length}</dd>
+          </>
+        ) : null}
         {already.length === 0 ? null : (
           <>
             <dt>Already in the code</dt>

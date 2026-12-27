@@ -4,8 +4,8 @@
 //   settings.json               which Integration and site, the fields that are off; no text of the team
 //   epics/<id>/link.json        the Jira link: its row in In work; of the team's text the title alone
 //   epics/<id>/snapshot.json    what worfy last read (./snapshot.ts): the team's text
-//   epics/<id>/base.json        the snapshot Triage was made of: the team's text
-//   epics/<id>/scoping.json     the facts, quotes and answers of Triage (scopingSchema), after Masking
+//   epics/<id>/base.json        the snapshot Triage, or the Research after it, was made of: the team's text
+//   epics/<id>/scoping.json     the facts, quotes and answers of Triage and Research (scopingSchema), after Masking
 //   epics/<id>/scoping.md       the same as a text (./scoping-text.ts), without what reads like an instruction to an agent
 //   epics/<id>/placeholders.json  the table of placeholders with the real values: 0600 in a 0700 folder
 //
@@ -16,6 +16,7 @@
 import { existsSync, lstatSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
+import { researchSchema } from '../../shared/jira/scoping'
 import { suspiciousSchema, triageSchema } from '../../shared/jira/triage'
 import { jiraIdSchema, jiraKeySchema, jiraRowSchema } from '../../shared/jira/types'
 import { PlaceholderTable } from '../../shared/masking/placeholders'
@@ -68,6 +69,8 @@ export type JiraFact = z.output<typeof jiraFactSchema>
 /** What `scoping.json` holds. Its texts are the models' and quotes of the team's, all after Masking. */
 const scopingFields = z.object({
   madeAt: z.iso.datetime(),
+  /** The hash of the Reader's requests: while they are the same, Research does not ask them again. Absent in a file from before ticket 05. */
+  read: z.string().optional(),
   /** What the Reader found: `goal` and `facts` are what the model that reads the code got. */
   goal: z.string(),
   facts: z.array(jiraFactSchema),
@@ -75,6 +78,8 @@ const scopingFields = z.object({
   quotes: z.array(z.object({ story: jiraKeySchema.nullable(), quote: z.string().min(1) })),
   suspicious: z.array(suspiciousSchema),
   triage: triageSchema,
+  /** What Research found; the parts above are then of the text it was made of. */
+  research: researchSchema.optional(),
 })
 export type JiraScoping = z.output<typeof scopingFields>
 const scopingSchema = z.looseObject({ version: z.literal(VERSION), ...scopingFields.shape })
@@ -118,18 +123,63 @@ export function writeVersioned<S extends z.ZodType>(file: string, schema: S, val
   write(file, schema, value)
 }
 
-function write<S extends z.ZodType>(file: string, schema: S, value: z.input<S>): void {
-  writeJsonFile(file, schema, value, { compact: true, rename: moveWhenFree })
+type Move = (from: string, to: string) => void
+
+function write<S extends z.ZodType>(file: string, schema: S, value: z.input<S>, move: Move = moveWhenFree): void {
+  writeJsonFile(file, schema, value, { compact: true, rename: move })
 }
 
 /** Writes a text file whole, through a file beside it. */
-function writeText(file: string, text: string): void {
+function writeText(file: string, text: string, move: Move = moveWhenFree): void {
   const temporary = `${file}.${process.pid}.tmp`
   try {
     writeFileSync(temporary, text)
-    moveWhenFree(temporary, file)
+    move(temporary, file)
   } catch (error) {
     removeFile(temporary)
+    throw error
+  }
+}
+
+/**
+ * Writes several files as one: `writes` puts each beside its place by the move it is given, and only then all go there. When
+ * one cannot, those before it get back what they held, so none is of another result than the rest. That holds for a failure,
+ * not for worfy or the machine going down between two moves: then the first files are new and the last ones old, and nothing
+ * tells. Who compares with `base.json` has to allow for it; the next result writes all of them.
+ */
+function writeTogether(writes: (move: Move) => void): void {
+  const staged: { from: string; to: string }[] = []
+  const undo: (() => void)[] = []
+  try {
+    writes((from, to) => void staged.push({ from, to }))
+    for (const { from, to } of staged) {
+      const before = bytesOf(to)
+      moveWhenFree(from, to)
+      undo.push(() => {
+        if (before === undefined) return removeFile(to)
+        writeFileSync(from, before)
+        moveWhenFree(from, to)
+      })
+    }
+  } catch (error) {
+    for (const back of undo.toReversed()) {
+      try {
+        back()
+      } catch (again) {
+        console.warn(`[jira] a file of a result that could not be kept stays: ${codeOf(again) || 'unknown error'}`)
+      }
+    }
+    for (const { from } of staged) removeFile(from)
+    throw error
+  }
+}
+
+/** What stands in `file`; undefined when it is not there, or is no file: then nothing goes to its place either. */
+function bytesOf(file: string): Buffer | undefined {
+  try {
+    return readFileSync(file)
+  } catch (error) {
+    if (isMissing(error) || codeOf(error) === 'EISDIR') return undefined
     throw error
   }
 }
@@ -284,16 +334,18 @@ export class JiraStore {
     return this.read(id, 'scoping.json', scopingSchema)
   }
 
-  /** Keeps what Triage found, with the snapshot it was made of. `scoping.json` goes last: with it the Triage is done. */
+  /** Keeps what Triage or Research found, with the snapshot it was made of: all three files, or none. `scoping.json` goes last: with it the work is done. */
   saveScoping(id: string, base: JiraSnapshot, scoping: JiraScoping, text: string): void {
     this.linkOrThrow(id)
     const dir = this.epicDir(id)
     checkVersion(join(dir, 'base.json'))
     checkVersion(join(dir, 'scoping.json'))
     try {
-      write(join(dir, 'base.json'), jiraSnapshotSchema, base)
-      writeText(join(dir, 'scoping.md'), text)
-      write(join(dir, 'scoping.json'), scopingSchema, { ...scoping, version: VERSION })
+      writeTogether((move) => {
+        write(join(dir, 'base.json'), jiraSnapshotSchema, base, move)
+        writeText(join(dir, 'scoping.md'), text, move)
+        write(join(dir, 'scoping.json'), scopingSchema, { ...scoping, version: VERSION }, move)
+      })
     } catch (error) {
       if (codeOf(error) === '') throw error
       throw new Error(`worfy could not keep the result: ${saveFailure(error)}.`, { cause: error })
