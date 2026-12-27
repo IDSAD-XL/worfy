@@ -520,6 +520,8 @@ of another Machine, starts on the view "Open worfy on" names ([Project panel](pr
 - A Project the window has shown before is there at once, as the window left it: its Epics, Pipeline, Sessions and
   Results, the Orchestrator's conversation, In work, and the Canvas with its camera. worfy reads all of it again behind
   that, and the fresh answers take the place of the old ones. A read that fails shows its reason instead of the old copy.
+  The pickers under the input field name the last known model, effort and permission mode and the number of Habits at once,
+  so no button moves later unless one of these did change; the list of Habits itself opens once it is read.
 - Until the Tickets are read again, an action that starts or writes something by them is inactive, with the tooltip
   "Reading the Tickets again…": Ship ticket, Run wave, Autopilot and its queue, the actions on a pull request, the build
   of a Code story, the Command palette's rows of these, an answer to a Ticket, a Binding made or removed by hand, Restore

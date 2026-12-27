@@ -6,6 +6,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import { defaultAppSettings } from '../../src/shared/settings/app-settings'
+import { CLAUDE_CAPABILITIES } from '../../src/shared/vendors/capabilities'
 import type { Ticket } from '../../src/shared/workflow/types'
 
 const NAMES = ['shop', 'blog'] as const
@@ -32,6 +33,7 @@ const ticketOf = (name: string, num: number, title: string): Ticket => ({
 /** What main has of each Project; a test changes it between two visits. */
 let said: Record<Name, string[]>
 let titles: Record<Name, string>
+let habits: Record<Name, string[]>
 let holding: boolean
 let held: (() => void)[]
 let calls: { channel: string; input: Record<string, unknown> }[]
@@ -41,6 +43,11 @@ let revision: number
 function answerOf(channel: string, input: Record<string, unknown>): unknown {
   const name = NAMES.find((each) => Object.values(input).some((value) => value === idOf(each) || value === rootOf(each) || value === `orch-${each}`))
   if (channel === 'appSettings.get') return { ...defaultAppSettings(), revision: 1 }
+  // Of the Orchestrators' Sessions: what the bar under the input field shows.
+  if (channel === 'agent.capabilities') return CLAUDE_CAPABILITIES
+  if (channel === 'agent.models') return { models: [{ value: null, displayName: 'Default (recommended)', efforts: ['low', 'high'] }] }
+  if (channel === 'agent.controls') return { settings: { model: null, effort: 'high', permissionMode: 'bypassPermissions' }, queue: { items: [], paused: false }, quietSince: null }
+  if (channel === 'agent.mcp') return { servers: [{ name: 'worfy-canvas', status: 'connected', tools: 3, error: null, source: 'worfy', sourceWord: null, actions: [] }] }
   if (name === undefined) return undefined
   const projectId = idOf(name)
   switch (channel) {
@@ -63,8 +70,12 @@ function answerOf(channel: string, input: Record<string, unknown>): unknown {
         layout: { nodes: [{ id: `orch-${name}`, kind: 'orchestrator', x: 0, y: 0, w: 360, h: 200, hidden: false, locked: false, pinned: false, tags: [], data: { sessionId: SESSION[name] } }], viewport: { x: 0, y: 0, zoom: 1 } },
         revision: 1,
       }
+    case 'orchestrator.view':
+      return { view: answerOf('orchestrator.open', input) }
     case 'orchestrator.open':
       return { projectId, nodeId: `orch-${name}`, sessionId: SESSION[name], state: 'idle', error: null, model: null, costUsd: 0, statusBlock: null, version: 1 }
+    case 'habits.list':
+      return { habits: habits[name].map((text, index) => ({ id: `h${index}`, text, enabled: true, scope: 'project', source: 'typed', createdAt: '2026-12-27T08:00:00.000Z' })) }
     case 'results.get':
       return { projectId, results: [] }
     case 'asks.get':
@@ -81,6 +92,7 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => undefined)
   said = { shop: ['The cart is built'], blog: ['The feed is built'] }
   titles = { shop: 'Count the cart', blog: 'Sort the feed' }
+  habits = { shop: ['Go on without asking.', 'Install what is missing.'], blog: ['Write short.'] }
   holding = false
   held = []
   calls = []
@@ -201,6 +213,34 @@ describe('the window comes back to a Project', () => {
     await waitFor(() => expect(conversation()).toContain('The cart is merged'))
     expect(seen().inWork[0]).toContain('Count the whole cart')
     expect(seen().epics).toEqual(before.epics)
+  })
+
+  it('draws the whole bar under the input field in the first frame as it was: no button gets another width later', async () => {
+    /** The words of every item of the bar, and the pickers with every title and state; the ids Base UI makes anew are left out. */
+    const bar = () => ({
+      words: [...document.querySelectorAll('.w-composer__line > *')].map((item) => item.textContent),
+      pickers: screen.getByTestId('pickers').outerHTML.replaceAll(/ (id|aria-controls|aria-labelledby|aria-describedby)="[^"]*"/g, ''),
+    })
+    const caption = (testId: string) => screen.getByTestId(testId).textContent
+    const { show } = await openWindow()
+    await waitFor(() => expect(caption('habits-chip')).toBe('Habits · 2'))
+    await waitFor(() => expect(caption('picker-permissions')).toContain('Bypass permissions'))
+    await waitFor(() => expect(caption('picker-effort')).toBe('Effort high'))
+    await settle()
+    const before = bar()
+    show('blog')
+    await waitFor(() => expect(caption('habits-chip')).toBe('Habits · 1'))
+    await settle()
+
+    holding = true
+    show('shop')
+    expect(held.length).toBeGreaterThan(0)
+    expect(bar()).toEqual(before)
+
+    holding = false
+    await act(async () => held.forEach((go) => go()))
+    await settle()
+    expect(bar()).toEqual(before)
   })
 
   it('takes nothing of the Project before with it: no Ticket open in the panel, no find, no Sequence view', async () => {

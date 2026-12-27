@@ -19,9 +19,10 @@ import './habits-chip.css'
 // Project or every Project) and Remove — and a field for a new one that takes at most HABIT_TEXT_MAX characters. A
 // refusal of the store (a bad text, an eleventh enabled Habit) is shown as its text in the popover.
 //
-// Every write goes through the `habits.*` channels (src/shared/ipc/habits.ts) to the store of main; the chip keeps no
-// Habit of its own and reads the list again after each write, on each opening, and when main says a write went through
-// elsewhere (`habits.changed`: this Project's file, or every Project's). The channels are `local`: a window
+// Every write goes through the `habits.*` channels (src/shared/ipc/habits.ts) to the store of main; the chip keeps
+// only the last list of each Project, for the number of a chip drawn anew (`lastListed`), and reads the list again after
+// each write, on each opening, and when main says a write went through elsewhere (`habits.changed`: this Project's file,
+// or every Project's). The channels are `local`: a window
 // of a Linked machine shows no chip, as a Session there would not get this Machine's Habits. A Session without a
 // Project (none runs yet, or it is not on a Session Node or an Orchestrator) shows no chip either.
 //
@@ -116,6 +117,12 @@ function HabitRow({ habit, unsent, write }: RowProps) {
   )
 }
 
+/**
+ * The Habits main last listed for each Project, for the number of a chip drawn anew: a window that comes back to a
+ * Project (worfy-polish ticket 506) shows it at once, and the pickers do not move. The popover never lists these.
+ */
+const lastListed = new Map<string, readonly Habit[]>()
+
 /** The chip and its popover over the Habits Project `projectId` sees. */
 function HabitsChip({ projectId }: { projectId: string }) {
   const [habits, setHabits] = useState<readonly Habit[] | null>(null)
@@ -131,8 +138,14 @@ function HabitsChip({ projectId }: { projectId: string }) {
   const reload = useCallback(
     (): Promise<void> =>
       invoke('habits.list', { projectId }).then((result) => {
-        if (result.ok) setHabits(result.value.habits)
-        else setError(failureReason('habits.list', result.error))
+        if (result.ok) {
+          lastListed.set(projectId, result.value.habits)
+          setHabits(result.value.habits)
+        } else {
+          // The old number does not hide that the list could not be read.
+          lastListed.delete(projectId)
+          setError(failureReason('habits.list', result.error))
+        }
       }),
     [projectId],
   )
@@ -227,7 +240,8 @@ function HabitsChip({ projectId }: { projectId: string }) {
 
   // What the message gets of the enabled ones: a Project added back may have more than MAX_ENABLED, and a file edited by
   // hand a text that is refused; both are marked.
-  const { sent, over, refused } = messageHabits(habits ?? [])
+  const counted = habits ?? lastListed.get(projectId)
+  const { sent, over, refused } = messageHabits(counted ?? [])
   const enabled = sent.length
   const unsent = new Map<string, Unsent>()
   for (const { id } of over) unsent.set(id, { note: `not sent: over ${MAX_ENABLED}`, why: `not sent: over ${MAX_ENABLED}` })
@@ -253,7 +267,7 @@ function HabitsChip({ projectId }: { projectId: string }) {
             data-testid="habits-chip"
             data-count={enabled}
           >
-            <span className="w-select__prefix w-habits__caption">Habits ·</span> <span className="w-select__value">{habits === null ? '—' : enabled}</span>
+            <span className="w-select__prefix w-habits__caption">Habits ·</span> <span className="w-select__value">{counted === undefined ? '—' : enabled}</span>
             <SelectChevron />
           </button>
         }

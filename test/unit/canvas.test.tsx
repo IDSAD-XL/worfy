@@ -9,9 +9,10 @@
 // and which test file Vite transforms the real registry for first does not matter.
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useState, type ComponentType } from 'react'
-import { afterAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import type { LayoutState } from '../../src/shared/layout/types'
+import { ms } from '../time-scale'
 import { globProbe } from './glob-probe'
 
 const registryCopy = vi.hoisted(() => ({ path: '', remove: () => {} }))
@@ -1357,7 +1358,7 @@ describe('a Session Node dropped on a Ticket to bind it (worfy-polish ticket 451
 
 describe('the Canvas of a Project the window comes back to (worfy-polish ticket 506)', () => {
   /** Shows the Canvas of a Project with one Ticket, does `before` there, leaves it, and shows it again; the second read of its Tickets is held. */
-  async function comeBack(id: string, before: () => Promise<void> = async () => undefined) {
+  async function comeBack(id: string, before: (canvas: Awaited<ReturnType<typeof renderCanvas>>) => Promise<void> = async () => undefined) {
     await activate(id, '/repo/epic')
     const canvas = await renderCanvas(id, [node('n', 'note', 1300, { text: '' }), SESSION_NODE], 1, {
       'workflow.open': WORKFLOW,
@@ -1366,7 +1367,7 @@ describe('the Canvas of a Project the window comes back to (worfy-polish ticket 
       'viewport.get': { x: 30, y: 40, zoom: 1 },
     })
     await waitFor(() => expect(flowNode('ticket:demo/1')).not.toBeNull())
-    await before()
+    await before(canvas)
     const moved = canvas.calls.filter(([channel]) => channel === 'viewport.set').map(([, input]) => (input as { viewport: { x: number; y: number; zoom: number } }).viewport)
     canvas.view.unmount()
     const bridge = (globalThis as unknown as { worfy: { invoke: (channel: string, input: unknown) => Promise<unknown> } }).worfy
@@ -1388,7 +1389,9 @@ describe('the Canvas of a Project the window comes back to (worfy-polish ticket 
         again.unmount()
         bridge.invoke = (channel, input) => (channel === 'workflow.open' ? Promise.resolve({ ok: true, value: fresh }) : invoke(channel, input))
         again = render(<Canvas projectId={id} />)
-        await waitFor(() => expect(flowNode('ticket:demo/1')).not.toBeNull())
+        // The frames are built from the fresh Tickets; they may stand too far from the camera to be drawn.
+        const { arrangementOf } = await import('../../src/renderer/canvas/arrangement-record')
+        await waitFor(() => expect(arrangementOf(id)?.model.tickets).toEqual(fresh.tickets), { timeout: ms(7_000) })
       },
       async leave() {
         again.unmount()
@@ -1409,12 +1412,10 @@ describe('the Canvas of a Project the window comes back to (worfy-polish ticket 
   })
 
   it('opens where the person moved the camera to, not where it opened the first time', async () => {
-    const { first, moved, leave } = await comeBack(`back-${crypto.randomUUID()}`, async () => {
-      await act(async () => {
-        fireEvent.wheel(document.querySelector('.react-flow__pane')!, { deltaY: 60, clientX: 10, clientY: 10 })
-        // React Flow ends a move by the wheel 150 ms after its last turn.
-        await new Promise((resolve) => setTimeout(resolve, 250))
-      })
+    const { first, moved, leave } = await comeBack(`back-${crypto.randomUUID()}`, async ({ calls }) => {
+      await act(async () => void fireEvent.wheel(document.querySelector('.react-flow__pane')!, { deltaY: 60, clientX: 10, clientY: 10 }))
+      // React Flow ends a move by the wheel 150 ms after its last turn; the Canvas sends the camera then.
+      await waitFor(() => expect(calls.map(([channel]) => channel)).toContain('viewport.set'), { timeout: ms(4_000) })
     })
     try {
       const last = moved.at(-1)!
@@ -1442,14 +1443,52 @@ describe('the Canvas of a Project the window comes back to (worfy-polish ticket 
     }
   })
 
-  describe('and is asked to show a Ticket or an Epic before the Tickets are read again', () => {
+  describe('and is asked to show a Ticket or an Epic before the Tickets are read again', { timeout: ms(20_000) }, () => {
     const [FIRST] = WORKFLOW.tickets
     /** Tickets 02 to 06 came meanwhile, in a row that ends with Ticket 01: the frame is larger, and 01 stands elsewhere in it. */
     const FRESH: typeof WORKFLOW = {
       ...WORKFLOW,
       tickets: [1, 2, 3, 4, 5, 6].map((num) => ({ ...FIRST!, num, slug: `t${num}`, title: `0${num} — Fresh`, ...(num === 6 ? {} : { blockedRaw: `0${num + 1}`, blockedNums: [num + 1] }) })),
     }
-    const pause = (ms: number) => act(async () => void (await new Promise((resolve) => setTimeout(resolve, ms))))
+    // Nothing here waits for a time: a runner may be many times slower than this machine. What must happen is waited
+    // for by what is seen; what must not is looked at once the request is over (`ended`) and the camera is still (`still`).
+    const LONG = { timeout: ms(7_000) }
+    /** The frames requests to centre asked for (`attempt`, CanvasFind.tsx and sources/epics.ts) that have not run yet. */
+    const waiting = new Set<number>()
+    beforeEach(() => {
+      waiting.clear()
+      const [ask, cancel] = [globalThis.requestAnimationFrame, globalThis.cancelAnimationFrame]
+      vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((callback) => {
+        if (callback.name !== 'attempt') return ask(callback)
+        const frame = ask((time) => {
+          waiting.delete(frame)
+          callback(time)
+        })
+        waiting.add(frame)
+        return frame
+      })
+      vi.spyOn(globalThis, 'cancelAnimationFrame').mockImplementation((frame) => {
+        waiting.delete(frame)
+        cancel(frame)
+      })
+    })
+    afterEach(() => void vi.restoreAllMocks())
+    /** The request looks for its Node no more. */
+    const ended = () => waitFor(() => expect(waiting.size).toBe(0), LONG)
+    /**
+     * The camera has not moved for 30 frames, on any machine at least 480 ms: jsdom shows an animation of the camera only
+     * at its end, 250 ms after its start, so fewer frames would miss one that has begun. An act of its own for each
+     * frame: React draws at the end of an act, so one act around them all would draw none of them.
+     */
+    const still = async (count = 30) => {
+      const camera = () => document.querySelector<HTMLElement>('.react-flow__viewport')!.style.transform
+      let last = camera()
+      for (let same = 0; same < count; ) {
+        await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())))
+        same = camera() === last ? same + 1 : 0
+        last = camera()
+      }
+    }
     /** The point of the plane in the middle of the Canvas of 1200 × 800. */
     const middle = () => {
       const [x, y, zoom] = /translate\((-?[\d.]+)px, ?(-?[\d.]+)px\) scale\(([\d.]+)\)/.exec(document.querySelector<HTMLElement>('.react-flow__viewport')!.style.transform)!.slice(1).map(Number)
@@ -1460,6 +1499,7 @@ describe('the Canvas of a Project the window comes back to (worfy-polish ticket 
       const { width, height } = flowNode(nodeId).style
       return { x: Math.round(x + parseFloat(width) / 2), y: Math.round(y + parseFloat(height) / 2) }
     }
+    const centred = (nodeId: string) => waitFor(() => expect(middle()).toEqual(middleOf(nodeId)), LONG)
     const askTicket = async (id: string, num: number) => {
       const { focusCanvasNode } = await import('../../src/renderer/find/canvas-requests')
       await act(async () => focusCanvasNode(id, `ticket:demo/${num}`, 'epic:demo'))
@@ -1475,12 +1515,13 @@ describe('the Canvas of a Project the window comes back to (worfy-polish ticket 
       try {
         const start = middle()
         await askTicket(id, 2)
-        // Past the 20 frames after which its frame would take its place.
-        await pause(900)
+        expect(waiting.size).toBe(1)
+        // All its 60 frames, past the 20 after which its frame would take its place.
+        await ended()
+        await still()
         expect(middle()).toEqual(start)
         await confirm(FRESH)
-        await pause(700)
-        expect(middle()).toEqual(middleOf('ticket:demo/2'))
+        await centred('ticket:demo/2')
       } finally {
         await leave()
       }
@@ -1492,14 +1533,15 @@ describe('the Canvas of a Project the window comes back to (worfy-polish ticket 
       try {
         const { focusCanvasNode } = await import('../../src/renderer/find/canvas-requests')
         await act(async () => focusCanvasNode(id, 'n'))
-        await pause(400)
+        await centred('n')
+        await still()
         const shown = middle()
-        expect(shown).toEqual(middleOf('n'))
         const { acceptLayoutState } = await import('../../src/renderer/canvas/useLayout')
         await act(async () => acceptLayoutState(layoutState(1000, [node('n', 'note', 1500, { text: '' })], id)))
         expect(middleOf('n')).not.toEqual(shown)
         await confirm()
-        await pause(500)
+        await ended()
+        await still()
         expect(middle()).toEqual(shown)
       } finally {
         await leave()
@@ -1512,8 +1554,7 @@ describe('the Canvas of a Project the window comes back to (worfy-polish ticket 
       try {
         await askTicket(id, 2)
         await confirm()
-        await pause(1000)
-        expect(middle()).toEqual(middleOf('epic:demo'))
+        await centred('epic:demo')
       } finally {
         await leave()
       }
@@ -1527,13 +1568,11 @@ describe('the Canvas of a Project the window comes back to (worfy-polish ticket 
       const { confirm, leave } = await comeBack(id)
       try {
         await ask(id)
-        await pause(400)
+        await centred(nodeId)
         const old = middleOf(nodeId)
-        expect(middle()).toEqual(old)
         await confirm(FRESH)
-        await pause(700)
-        expect(middleOf(nodeId)).not.toEqual(old)
-        expect(middle()).toEqual(middleOf(nodeId))
+        await waitFor(() => expect(middleOf(nodeId)).not.toEqual(old), LONG)
+        await centred(nodeId)
       } finally {
         await leave()
       }
@@ -1553,26 +1592,28 @@ describe('the Canvas of a Project the window comes back to (worfy-polish ticket 
         return real.layout(graph)
       } })
       const id = `back-${crypto.randomUUID()}`
-      const { confirm, leave } = await comeBack(id, () => pause(200))
+      const { confirm, leave } = await comeBack(id, () => waitFor(() => expect(useElkAnswers.getState()[id]?.['demo']).toBeDefined(), LONG))
       try {
         holding = true
         await ask(id)
+        await centred(nodeId)
         await confirm(FRESH)
-        await pause(500)
+        await waitFor(() => expect(held).not.toEqual([]), LONG)
+        await still(5)
         const before = middleOf(nodeId)
         const answers = useElkAnswers.getState()
-        expect(held).not.toEqual([])
         holding = false
         await act(async () => held.forEach((go) => go()))
-        await pause(500)
-        expect(middleOf(nodeId)).not.toEqual(before)
-        expect(middle()).toEqual(middleOf(nodeId))
+        await waitFor(() => expect(middleOf(nodeId)).not.toEqual(before), LONG)
+        await centred(nodeId)
 
+        await ended()
+        await still()
         const shown = middle()
         // Another layout later, here the one before: the camera stays, and the frame is too far from it to be drawn.
         await act(async () => useElkAnswers.setState(answers, true))
-        await pause(500)
-        expect(flowNode(nodeId)).toBeNull()
+        await waitFor(() => expect(flowNode(nodeId)).toBeNull(), LONG)
+        await still()
         expect(middle()).toEqual(shown)
       } finally {
         setElkEngine(null)
@@ -1585,17 +1626,23 @@ describe('the Canvas of a Project the window comes back to (worfy-polish ticket 
       ['the wheel, an Epic asked for', askEpic, (pane) => fireEvent.wheel(pane, { deltaY: 60, clientX: 10, clientY: 10 })],
       ['a press, a Ticket asked for', (id) => askTicket(id, 1), (pane) => fireEvent.pointerDown(pane)],
       ['a press, an Epic asked for', askEpic, (pane) => fireEvent.pointerDown(pane)],
-    ])('the camera is the person’s once they take it (%s): the fresh read does not pull it back', async (_what, ask, take) => {
+    ])('the camera is the person’s once they take it (%s): the fresh read does not pull it back', async (what, ask, take) => {
       const id = `back-${crypto.randomUUID()}`
       const { confirm, leave } = await comeBack(id)
       try {
+        const nodeId = what.includes('Ticket') ? 'ticket:demo/1' : 'epic:demo'
         await ask(id)
-        await pause(400)
+        await centred(nodeId)
+        await still()
+        const old = middleOf(nodeId)
         await act(async () => take(document.querySelector('.react-flow__pane')!))
-        await pause(300)
+        await still()
         const mine = middle()
         await confirm(FRESH)
-        await pause(700)
+        // The fresh places are on the Canvas: too far from the camera to be drawn, when it stays where the person put it.
+        await waitFor(() => expect(flowNode(nodeId) === null || middleOf(nodeId)).not.toEqual(old), LONG)
+        await ended()
+        await still()
         expect(middle()).toEqual(mine)
       } finally {
         await leave()
@@ -1611,10 +1658,12 @@ describe('the Canvas of a Project the window comes back to (worfy-polish ticket 
       try {
         await ask(id)
         await confirm()
-        await pause(500)
+        await ended()
+        await still()
         const shown = middle()
         await returnAgain(FRESH)
-        await pause(700)
+        await ended()
+        await still()
         expect(middle()).toEqual(shown)
       } finally {
         await leave()
@@ -1625,26 +1674,21 @@ describe('the Canvas of a Project the window comes back to (worfy-polish ticket 
       ['a Ticket', (id) => askTicket(id, 2)],
       ['an Epic', askEpic],
     ])('a failed read ends the request for %s: the Canvas does not move when the Project is shown again', async (_what, ask) => {
-      const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+      vi.spyOn(console, 'error').mockImplementation(() => undefined)
       const id = `back-${crypto.randomUUID()}`
       const { confirm, returnAgain, leave } = await comeBack(id)
       try {
         await ask(id)
-        await pause(400)
         await confirm(null)
-        // Longer than the 60 frames a request looks for its Node.
-        await pause(1300)
-        const frames = vi.spyOn(globalThis, 'requestAnimationFrame')
-        await pause(100)
-        expect(frames).not.toHaveBeenCalled()
-        frames.mockRestore()
-        const { x, y } = middle()
+        await ended()
+        await still()
+        const shown = middle()
         await returnAgain(FRESH)
-        await pause(700)
-        expect(middle()).toEqual({ x, y })
+        await ended()
+        await still()
+        expect(middle()).toEqual(shown)
       } finally {
         await leave()
-        quiet.mockRestore()
       }
     })
   })
