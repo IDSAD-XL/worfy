@@ -274,7 +274,7 @@ export default function AdrSection() {
     setFailure(null)
     void openProject(windowMachine(), other.id).then((refused) => {
       if (refused === undefined) openAdr(other.id, path)
-      else setFailure(`${other.name} could not be opened: ${readableReason(refused)}`)
+      else if (refused !== null) setFailure(`${other.name} could not be opened: ${readableReason(refused)}`)
     })
   }
 

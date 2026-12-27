@@ -289,7 +289,7 @@ export default function EpicsSection() {
       // The Canvas of the other Project takes the request once it shows (canvas/sources/epics.ts).
       void openProject(windowMachine(), of.id).then((refused) => {
         if (refused === undefined) show()
-        else setFailure(`${of.name} could not be opened: ${readableReason(refused)}`)
+        else if (refused !== null) setFailure(`${of.name} could not be opened: ${readableReason(refused)}`)
       })
     },
     [project?.id],
@@ -309,7 +309,7 @@ export default function EpicsSection() {
       }
       void openProject(windowMachine(), of.id).then((refused) => {
         if (refused === undefined) open()
-        else setFailure(`${of.name} could not be opened: ${readableReason(refused)}`)
+        else if (refused !== null) setFailure(`${of.name} could not be opened: ${readableReason(refused)}`)
       })
     },
     [project?.id],

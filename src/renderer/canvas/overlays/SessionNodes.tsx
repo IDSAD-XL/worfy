@@ -18,6 +18,7 @@ import { invoke } from '../../ipc'
 import { activeProject, useProjects } from '../../projects/useProjects'
 import { useWorkflow } from '../../workflow/useWorkflow'
 import { canvasSize, centreOn } from '../centre-on'
+import { endRequest, isOpen } from '../follow-request'
 import type { CanvasFlowNode } from '../nodes'
 import { applyLayoutOp, useLayout } from '../useLayout'
 import { bindingSpots } from './session-spots'
@@ -58,13 +59,16 @@ function useFocusRequests(projectId: string): void {
     let frame = 0
     let tries = 0
     const attempt = (): void => {
+      if (!isOpen(request)) return
       const node = flow.getNode(request.nodeId)
       const size = canvasSize(store.getState())
       if (!node || node.hidden === true || size === null) {
         tries += 1
         if (tries < FOCUS_TRIES) frame = requestAnimationFrame(attempt)
+        else endRequest(request)
         return
       }
+      endRequest(request)
       const w = node.width ?? node.measured?.width ?? 0
       const h = node.height ?? node.measured?.height ?? 0
       const zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, flow.getZoom()))

@@ -49,7 +49,7 @@ import { useProjectRepos } from '../badges/use-checks'
 import { elkEngine, elkKey, requestEpicLayout, useElkAnswers, type ElkAnswer, type ElkRequest } from '../elk/client'
 import { arrangementOf, setArrangement, useArrangementUpkeep } from '../arrangement-record'
 import { canvasSize, centreOn } from '../centre-on'
-import { followedOf, followRequest, sameRect } from '../follow-request'
+import { centredAt, centresOn, endRequest, followsRead, isOpen, openRequest } from '../follow-request'
 import { arrange, orderFor, readArrangement, stripSize } from '../epic-arrangement'
 import {
   defaultCollapsed,
@@ -213,7 +213,7 @@ export function foldHiddenDoneStacks(projectId: string, nodes: readonly CanvasFl
 
 /** Centers the Canvas of the Project on the Epic's frame (the sidebar's Epics section). */
 export function focusEpic(projectId: string, epic: string): void {
-  useEpicsUi.setState(({ focus }) => ({ focus: { projectId, epic, seq: (focus?.seq ?? 0) + 1 } }))
+  useEpicsUi.setState(({ focus }) => ({ focus: openRequest({ projectId, epic, seq: (focus?.seq ?? 0) + 1 }) }))
 }
 
 /**
@@ -779,9 +779,6 @@ export function epicPlace(nodes: readonly CanvasFlowNode[], epic: string): Rect 
   return shelf === undefined ? undefined : shelfChipRect(epicNodeId(epic), { x: shelf.position.x, y: shelf.position.y, data: shelf.data })
 }
 
-/** The requests of focusEpic already carried out: a Canvas drawn anew, back in its Project, does not repeat the last one. */
-const carriedOut = new WeakSet<object>()
-
 /** How many frames a request waits for the Canvas to come on screen: about a second. */
 const FOCUS_TRIES = 60
 
@@ -812,34 +809,32 @@ function useFocusRequests(projectId: string, nodes: readonly CanvasFlowNode[], u
   // Of the build before this render: `nodes` are its frames.
   const settled = arrangementOf(projectId)?.settled !== false
   useEffect(() => {
-    if (!focus || focus.projectId !== projectId || carriedOut.has(focus)) return
-    if (unconfirmed || followedOf(focus) !== undefined) return followRequest(focus, store.getState().domNode)
-  }, [focus, projectId, unconfirmed, store])
-  useEffect(() => {
-    if (!focus || focus.projectId !== projectId || !sized || carriedOut.has(focus)) return
-    const follow = followedOf(focus)
+    if (!focus || focus.projectId !== projectId) return
+    const follows = followsRead(focus, unconfirmed)
+    if (!sized) return
     const place = epicPlace(nodes, focus.epic)
-    // The person took the camera, or the fresh read has no such Epic, or failed.
-    if (follow?.taken === true || (follow !== undefined && !unconfirmed && !place)) {
-      carriedOut.add(focus)
+    if (!place) {
+      // The fresh read has no such Epic, or failed.
+      if (follows && !unconfirmed) endRequest(focus)
       return
     }
-    if (!place) return
-    if (follow !== undefined && sameRect(follow.rect, place)) {
-      if (!unconfirmed && settled) carriedOut.add(focus)
+    const last = !follows || (!unconfirmed && settled)
+    if (centredAt(focus, place)) {
+      if (last) endRequest(focus)
       return
     }
     let frame = 0
     let tries = 0
     const attempt = (): void => {
+      if (!isOpen(focus)) return
       const size = canvasSize(store.getState())
       if (size === null) {
         tries += 1
         if (tries < FOCUS_TRIES) frame = requestAnimationFrame(attempt)
         return
       }
-      if (follow !== undefined) follow.rect = place
-      if (follow === undefined || (!unconfirmed && settled)) carriedOut.add(focus)
+      centresOn(focus, place)
+      if (last) endRequest(focus)
       const fit = Math.min(size.width / (place.w + 64), size.height / (place.h + 64))
       const zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.min(flow.getZoom(), fit)))
       centreOn(flow, size, place, zoom)
@@ -847,7 +842,7 @@ function useFocusRequests(projectId: string, nodes: readonly CanvasFlowNode[], u
     }
     attempt()
     return () => cancelAnimationFrame(frame)
-    // Only a new request moves the Canvas (carriedOut); Nodes that change later must not pull it back.
+    // Only an open request moves the Canvas; Nodes that change later must not pull it back.
   }, [focus, projectId, sized, nodes, unconfirmed, settled, flow, store])
 }
 

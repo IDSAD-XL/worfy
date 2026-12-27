@@ -1,36 +1,47 @@
-// A request to show an Epic or a Ticket on the Canvas (find/CanvasFind.tsx, sources/epics.ts) made while the window
-// shows what an earlier visit of the Project left (../kept-copies.ts). The old copy says where the Epic was, so the
-// Canvas goes there at once; the fresh read may move it, or bring a Ticket the copy does not have. So such a request
-// stays open until that read is on the Canvas, and centres once more if the place changed — unless the person has
-// taken hold of the Canvas in the meantime: from then on the camera is theirs.
+// The one open request to move the camera of the Canvas: to an Epic (sources/epics.ts), to a Ticket or another Node
+// (find/CanvasFind.tsx), to a Session's Node (overlays/SessionNodes.tsx). Each of them is carried out where it is drawn;
+// which one has the camera is known here alone. A new request takes the place of the one before it, whoever made it, and
+// once the person has moved or zoomed the Canvas (takeCamera) none is open: the camera is theirs.
+//
+// A request made while the window shows what an earlier visit of the Project left (../kept-copies.ts) stays open longer.
+// The old copy says where the Epic was, so the Canvas goes there at once; the fresh read may move it, or bring a Ticket
+// the copy does not have. So the request ends when that read is on the Canvas, and centres once more if the place changed.
 import type { Rect } from '../find/node-rect'
 
-export interface Followed {
-  /** Where the request centred the Canvas last; null: nowhere yet. */
-  rect: Rect | null
-  /** The person has pressed or scrolled on the Canvas since the request was made. */
-  taken: boolean
+let open: { request: object; follows: boolean; rect: Rect | null } | null = null
+
+/** `request` is made now: it is the open one. */
+export function openRequest<T extends object>(request: T): T {
+  open = { request, follows: false, rect: null }
+  return request
 }
 
-/** The requests that were made on an old copy, by the object of the request. */
-const followed = new WeakMap<object, Followed>()
+export const isOpen = (request: object): boolean => open?.request === request
 
-/** What is known of a request made on an old copy; undefined for any other. */
-export const followedOf = (request: object): Followed | undefined => followed.get(request)
+/** The request is carried out, or given up. */
+export function endRequest(request: object): void {
+  if (isOpen(request)) open = null
+}
 
-export const sameRect = (a: Rect | null, b: Rect): boolean => a !== null && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h
+/** The person has moved or zoomed the Canvas, or is about to: no request moves it any more. */
+export function takeCamera(): void {
+  open = null
+}
 
-/** Follows a request made on an old copy, on the Canvas `dom`; answers the function that stops listening. */
-export function followRequest(request: object, dom: HTMLElement | null): () => void {
-  const state = followed.get(request) ?? { rect: null, taken: false }
-  followed.set(request, state)
-  const take = (): void => {
-    state.taken = true
-  }
-  dom?.addEventListener('pointerdown', take, true)
-  dom?.addEventListener('wheel', take, { capture: true, passive: true })
-  return () => {
-    dom?.removeEventListener('pointerdown', take, true)
-    dom?.removeEventListener('wheel', take, true)
-  }
+/** Whether the open `request` waits for the fresh read of the Tickets: it does once it has been seen on an `old` copy. */
+export function followsRead(request: object, old: boolean): boolean {
+  if (open === null || !isOpen(request)) return false
+  open.follows ||= old
+  return open.follows
+}
+
+/** Whether the open `request` has centred the Canvas on this very place already. */
+export function centredAt(request: object, { x, y, w, h }: Rect): boolean {
+  const last = isOpen(request) ? open?.rect : null
+  return last != null && last.x === x && last.y === y && last.w === w && last.h === h
+}
+
+/** The open `request` centres the Canvas on `rect` now. */
+export function centresOn(request: object, rect: Rect): void {
+  if (open !== null && isOpen(request)) open.rect = rect
 }

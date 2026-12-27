@@ -14,7 +14,7 @@ const QUIET = { id: 'quiet-0000000c', name: 'quiet', path: '/repos/quiet', branc
 
 const state = vi.hoisted(() => ({
   opened: [] as { machine: string | null; id: string }[],
-  refusal: undefined as string | undefined,
+  refusal: undefined as string | null | undefined,
   focused: [] as { projectId: string; epic: string }[],
 }))
 
@@ -140,6 +140,21 @@ describe('the Epics section under the Project switcher', () => {
       act(() => leaveReturnable('epic-overview'))
       expect(useNavigation.getState().view).toBe(view)
     }
+  })
+
+  it('opens nothing and says nothing when another Project was picked meanwhile (worfy-polish ticket 510)', async () => {
+    state.refusal = null
+    await draw()
+    const { setView, useNavigation } = await navigation()
+    act(() => setView('session'))
+    await act(async () => {
+      fireEvent.click(screen.getByText('harbor-docks'), { detail: 1 })
+      fireEvent.doubleClick(screen.getByText('harbor-docks'), { detail: 2 })
+    })
+    expect(state.opened.map(({ id }) => id)).toEqual([HARBOR.id, HARBOR.id])
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(state.focused).toEqual([])
+    expect(useNavigation.getState().view).toBe('session')
   })
 
   it('says why the other Project could not be opened, and centres nothing', async () => {

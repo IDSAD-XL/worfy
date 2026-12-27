@@ -1,7 +1,7 @@
 import { Fragment, useRef, useState, type ReactElement } from 'react'
 import type { ProjectView } from '../../shared/ipc/projects'
 import { readableReason, windowMachine } from '../ipc'
-import { useComingProject } from '../projects/switch-hold'
+import { useComingProject, useOpeningProject } from '../projects/switch-hold'
 import { activeProject, openProject, useProjects } from '../projects/useProjects'
 import { Menu, MenuRadioGroup, MenuRadioItem, MenuSeparator } from '../theme/kit/Menu'
 import { ALL_PROJECTS, setSidebarScope, useSidebarScope } from './sidebar-scope'
@@ -63,7 +63,8 @@ export function ProjectSwitcher() {
   const one = scope === 'project' && active !== undefined
   const shown = one ? active.name : ALL_PROJECTS
   // Clicks go nowhere until it is on screen (projects/switch-hold.ts): said under «All Projects» too.
-  const opening = coming === null ? null : `Opening ${coming.name}…`
+  const said = useOpeningProject()
+  const opening = said === null ? null : `Opening ${said.name}…`
 
   // The number of the last pick: an answer of openProject for an older one changes nothing.
   const picks = useRef(0)
@@ -80,7 +81,7 @@ export function ProjectSwitcher() {
     void openProject(windowMachine(), project.id).then((refused) => {
       if (pick !== picks.current) return
       if (refused === undefined) setSidebarScope('project')
-      else setFailure(`${project.name} could not be opened: ${readableReason(refused)}`)
+      else if (refused !== null) setFailure(`${project.name} could not be opened: ${readableReason(refused)}`)
     })
   }
 

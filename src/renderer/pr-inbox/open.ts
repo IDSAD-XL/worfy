@@ -19,7 +19,8 @@ import { focusPrInbox, type AskedPull } from './usePrInbox'
 export async function openPrInboxOf(projectId: string, activeId: string | undefined, pr?: AskedPull, group?: PrInboxGroup): Promise<string | undefined> {
   if (projectId !== activeId || isHolding()) {
     const refused = await openProject(windowMachine(), projectId)
-    if (refused !== undefined) return refused
+    // null: another Project was picked meanwhile.
+    if (refused !== undefined) return refused ?? undefined
   }
   focusPrInbox(projectId, pr ?? null, group ?? null)
   setView('pull-requests')

@@ -6,3 +6,6 @@
  * Epics come 0.6–0.7 s after the click, the slowest of its parts.
  */
 export const HOLD_MS = 800
+
+/** A Project read sooner than this is not said to be opening: the words and the pointer of a wait would only flicker. */
+export const SIGN_MS = 150

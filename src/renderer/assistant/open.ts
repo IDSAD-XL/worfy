@@ -24,7 +24,7 @@ export async function openTarget(target: OpenTarget): Promise<string | undefined
     case 'pipeline':
       return openPipelineOf(target.projectId, activeId)
     case 'project':
-      return target.projectId === activeId && !isHolding() ? undefined : openProject(windowMachine(), target.projectId)
+      return target.projectId === activeId && !isHolding() ? undefined : ((await openProject(windowMachine(), target.projectId)) ?? undefined)
     case 'url': {
       const result = await invoke('shell.openExternal', { url: target.url })
       return result.ok ? undefined : result.error

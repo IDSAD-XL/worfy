@@ -14,7 +14,7 @@ import { openSession, type OpenedSession } from './navigation'
 /**
  * openSession() at once for a Session of the active Project. For another Project of the window's
  * Machine, that Project is opened first and the Session after; when the Project is refused, an
- * error toast says why and nothing opens.
+ * error toast says why and nothing opens; nor does it when another Project was picked meanwhile.
  */
 export function openSessionInProject(target: OpenedSession): void {
   const projects = projectsNow()
@@ -26,6 +26,6 @@ export function openSessionInProject(target: OpenedSession): void {
   const name = projects?.projects.find((project) => project.id === target.projectId)?.name ?? "The Session's Project"
   void openProject(windowMachine(), target.projectId).then((refused) => {
     if (refused === undefined) openSession(target)
-    else showToast({ kind: 'error', key: `open-project:${target.projectId}`, text: `${name} could not be opened: ${readableReason(refused)}` })
+    else if (refused !== null) showToast({ kind: 'error', key: `open-project:${target.projectId}`, text: `${name} could not be opened: ${readableReason(refused)}` })
   })
 }

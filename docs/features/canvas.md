@@ -386,6 +386,7 @@ a shell are the shell's.
 | `src/renderer/find/canvas-requests.ts` | Requests from the palette |
 | `src/renderer/find/node-rect.ts` | Where a match is on the plane, with the chip of an Epic on the Done shelf |
 | `src/renderer/canvas/centre-on.ts` | Centring by the size the Canvas has now, for Find, Go to, and an Epic or a Session of the sidebar |
+| `src/renderer/canvas/follow-request.ts` | The one open request to centre the Canvas: a new one takes its place, and it ends once you move or zoom the Canvas yourself |
 | `src/renderer/canvas/overlays/CanvasFind.tsx` | Its place on the Canvas |
 | `src/renderer/palette/commands.ts` | Go to rows and layout commands |
 | `src/renderer/shortcuts/match.ts` | The rule of the Terminal Node |

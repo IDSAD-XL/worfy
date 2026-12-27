@@ -7,6 +7,7 @@ import { ReactFlow, ReactFlowProvider, type Node } from '@xyflow/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { clearEdgeFocus, setEdgeFocus } from '../../src/renderer/canvas/edge-focus'
 import type { FamilyLinks } from '../../src/renderer/canvas/family'
+import { isOpen, openRequest } from '../../src/renderer/canvas/follow-request'
 import SelectionToolbar from '../../src/renderer/canvas/overlays/SelectionToolbar'
 import { LayoutOpsContext } from '../../src/renderer/canvas/useLayout'
 import { setTagFilter } from '../../src/renderer/find/canvas-requests'
@@ -79,7 +80,9 @@ describe('Show family in the selection toolbar, with the tag filter on', () => {
       </ReactFlowProvider>,
     )
     setTagFilter({ projectId: 'p', tag: 'x' })
+    const request = openRequest({})
     fireEvent.click(screen.getByRole('button', { name: 'Show family' }))
+    expect(isOpen(request), 'the camera is the person’s from now on').toBe(false)
     const shown = (call: number) => (fitView.mock.calls[call]![0] as { nodes: { id: string }[] }).nodes.map(({ id }) => id).sort()
     expect(shown(0)).toEqual([A, epicNodeId('e')].sort())
 

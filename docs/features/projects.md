@@ -521,7 +521,8 @@ of another Machine, starts on the view "Open worfy on" names ([Project panel](pr
   Results, the Orchestrator's conversation, In work, and the Canvas with its camera. worfy reads all of it again behind
   that, and the fresh answers take the place of the old ones. A read that fails shows its reason instead of the old copy.
   The pickers under the input field name the last known model, effort and permission mode and the number of Habits at once,
-  so no button moves later unless one of these did change; the list of Habits itself opens once it is read.
+  so no button moves later unless one of these did change; a list of models that can no longer be read, or of a Session that
+  has closed, is not kept; the list of Habits itself opens once it is read.
 - Until the Tickets are read again, an action that starts or writes something by them is inactive, with the tooltip
   "Reading the Tickets again…": Ship ticket, Run wave, Autopilot and its queue, the actions on a pull request, the build
   of a Code story, the Command palette's rows of these, an answer to a Ticket, a Binding made or removed by hand, Restore
@@ -530,13 +531,16 @@ of another Machine, starts on the view "Open worfy on" names ([Project panel](pr
   when it fails they move nothing. Nothing counts the old copy as news: no toast, no new Session Node and no question to
   GitHub comes of it.
 - A Ticket or an Epic asked for meanwhile is centred on the Canvas where the old copy has it, and once more when the
-  fresh read puts it elsewhere, unless you have pressed or scrolled on the Canvas since. A Ticket the old copy does not
-  have is waited for.
+  fresh read puts it elsewhere, unless you have taken the camera since: a press, a scroll or Tab on the Canvas, a zoom key,
+  a step in the find bar, or "Show family". A Ticket the old copy does not have is waited for. Of several requests, to an
+  Epic, a Ticket, a Session or another Node, the last one alone moves the Canvas.
 - A Project the window opens for the first time has nothing to show yet, so the Project before it stays on screen until
-  the parts of the new one are read, 0.8 seconds at most. Meanwhile the Projects section marks the chosen Project, the
-  switcher says "Opening <name>…", under "All Projects" too, and the pointer over the views is that of a wait. Clicks and
-  keys go to neither Project; only a pick of another Project is taken, and it replaces the first. So does a click on a
-  notification: what it opens stays on screen.
+  the parts of the new one are read, 0.8 seconds at most. Meanwhile the Projects section marks the chosen Project, and
+  clicks and keys go to neither Project. Once it has lasted 0.15 seconds, the switcher says "Opening <name>…", under "All
+  Projects" too and for a screen reader, and the pointer over the views is that of a wait.
+- Only a pick of another Project is taken meanwhile, and it replaces the first. So does a click on a notification: what it
+  opens stays on screen. An opening that gave way opens nothing more: a Pipeline board, a pull request, an Epic or a
+  Session asked for with it does not open in the Project that is on screen instead.
 - Nothing of the Project before passes over to the one that opens: a Ticket open in the Project panel, the find of the
   conversation and its Sequence view are closed.
 - What the window keeps is in its memory alone. It goes with a Project removed from the list, and a new window, a window
@@ -885,7 +889,8 @@ it is refused.
 listeners run: `projects.changed` goes to every client, `src/main/ipc/docs.ts` moves the kept documents, and the Orchestrator of
 the new Project opens. The renderer takes the answer through `acceptProjectsState`. For a Project the window opens for the
 first time it holds the change (`src/renderer/projects/switch-hold.ts`, `HOLD_MS` in `hold-limit.ts`) while `ProjectPreparer.tsx` reads the
-parts; `openProject` resolves once the Project is on screen. A window on a Linked machine holds nothing.
+parts, and shows the sign of it after `SIGN_MS`. `openProject` resolves once the Project is on screen, or to null when it gave
+way to another pick: its callers then open nothing and say nothing. A window on a Linked machine holds nothing.
 
 **What the window keeps of a Project it left.** `src/renderer/kept-copies.ts` is the one rule for the copies of the workflow
 model, the Pipeline, the Sessions, the Results and the last transcript: the subscription in main closes with the last view,
@@ -902,7 +907,7 @@ Node, by which the conversation shows before main has opened the Orchestrator.
   team reviewer offer with "Later" and "Build".
 - `test/unit/kept-copies.test.tsx`: the rule of the kept copies in each store. `test/unit/project-return.test.tsx`: the first
   frame of a return. `test/unit/unconfirmed-copy.test.tsx`: what waits for the fresh read. `test/unit/switch-hold.test.tsx`:
-  the hold of a first opening. `test/e2e/project-switch.spec.ts`: the times and the steps of a switch in the built app.
+  the hold of a first opening, its sign, and an opening that gave way. `test/e2e/project-switch.spec.ts`: the times and the steps of a switch in the built app.
 - `test/unit/use-projects.test.tsx`: revisions, the groups by Machine, windows on a Linked machine.
 - `test/unit/edit-profile.test.tsx`: the form's values, a refusal under its field, a refused fingerprint, the account step.
   `test/contract/profile-edit.test.ts`: the channels over the real `bin/profile-set` and over a stand-in of it; a

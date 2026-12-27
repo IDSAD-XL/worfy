@@ -22,8 +22,8 @@ export function openAcceptance(target?: { projectId: string; epic: string; num: 
   return true
 }
 
-/** Selects Project `projectId` when it is not the active one; the reason when it could not be. */
-async function selectProject(projectId: string): Promise<string | undefined> {
+/** Selects Project `projectId` when it is not the active one; the reason when it could not be, null when another was picked meanwhile. */
+async function selectProject(projectId: string): Promise<string | null | undefined> {
   if (projectsNow()?.activeId === projectId && !isHolding()) return undefined
   return openProject(windowMachine(), projectId)
 }
@@ -31,7 +31,7 @@ async function selectProject(projectId: string): Promise<string | undefined> {
 /** Open Ticket: the Ticket's card on the Canvas of its Project. */
 export async function openAcceptanceTicket(ticket: { projectId: string; epic: string; num: number }): Promise<string | undefined> {
   const refused = await selectProject(ticket.projectId)
-  if (refused !== undefined) return refused
+  if (refused !== undefined) return refused ?? undefined
   setView('canvas')
   focusCanvasNode(ticket.projectId, ticketNodeId(ticket.epic, ticket.num), epicNodeId(ticket.epic))
   return undefined
@@ -39,5 +39,6 @@ export async function openAcceptanceTicket(ticket: { projectId: string; epic: st
 
 /** Open Orchestrator: the Session view of the Project's Orchestrator. */
 export async function openAcceptanceOrchestrator(projectId: string): Promise<string | undefined> {
-  return (await selectProject(projectId)) ?? openOrchestrator(projectId)
+  const refused = await selectProject(projectId)
+  return refused === undefined ? openOrchestrator(projectId) : (refused ?? undefined)
 }

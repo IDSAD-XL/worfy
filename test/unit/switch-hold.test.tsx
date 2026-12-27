@@ -4,7 +4,7 @@
 // and ProjectPreparer are the real ones; only the window's bridge is a fake, whose answers the test gives by hand.
 import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { HOLD_MS } from '../../src/renderer/projects/hold-limit'
+import { HOLD_MS, SIGN_MS } from '../../src/renderer/projects/hold-limit'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 
 const SHOP = '/repos/shop'
@@ -250,6 +250,133 @@ describe('the first opening of a Project', () => {
     expect(calls.filter((call) => call.channel === 'projects.select').map((call) => call.input)).toEqual([{ id: SHOP }])
   })
 
+  const openings: [string, (id: string) => Promise<unknown>][] = [
+    ['the Pipeline', async (id) => (await import('../../src/renderer/pipeline/open')).openPipelineOf(id, SHOP)],
+    ['a pull request', async (id) => (await import('../../src/renderer/pr-inbox/open')).openPrInboxOf(id, SHOP)],
+    ['a Ticket', async (id) => (await import('../../src/renderer/acceptance/open')).openAcceptanceTicket({ projectId: id, epic: 'demo', num: 1 })],
+    ['a conversation', async (id) => (await import('../../src/renderer/acceptance/open')).openAcceptanceOrchestrator(id)],
+    ['a Session', async (id) => (await import('../../src/renderer/session/open-in-project')).openSessionInProject({ nodeId: 'node', projectId: id })],
+    ['a Project of the Assistant', async (id) => (await import('../../src/renderer/assistant/open')).openTarget({ kind: 'project', projectId: id })],
+  ]
+  /** Asks for `opening` in blog from the Pull requests view of shop, or from its Pipeline; main has selected blog. */
+  const ask = async (opening: string, run: (id: string) => Promise<unknown>) => {
+    const { useNavigation } = await import('../../src/renderer/session/navigation')
+    const from = opening === 'the Pipeline' ? 'pull-requests' : 'pipeline'
+    act(() => useNavigation.setState({ view: from }))
+    const answer = run(BLOG)
+    await tick()
+    await of('projects.select', BLOG)[0]!.answer({ ok: true, value: state(BLOG, [SHOP, BLOG, DOCS]) })
+    return { from, answer, view: () => useNavigation.getState().view }
+  }
+
+  it.each(openings.flatMap(([opening, run]) => [SHOP, DOCS].map((left) => [opening, left, run] as const)))('opens nothing of it in the Project left on screen once it gave way: %s, %s', async (opening, left, run) => {
+    const window = await open()
+    const { from, answer, view } = await ask(opening, run)
+    window.accept(left)
+    await window.answerParts(left)
+    await tick(HOLD_MS)
+    expect(window.shown()).toMatch(left === SHOP ? /^shop / : /^docs /)
+    expect(view()).toBe(from)
+    expect(await answer, 'nothing to say').toBeUndefined()
+    const { useCanvasRequests } = await import('../../src/renderer/find/canvas-requests')
+    expect(useCanvasRequests.getState().focus).toBeNull()
+    expect(of('orchestrator.open', BLOG)).toEqual([])
+    const { toasts } = await import('../../src/renderer/toast/toasts')
+    expect(toasts.getState().toasts).toEqual([])
+    // Nor when that Project is picked again, for itself.
+    window.accept(BLOG)
+    await window.answerParts(BLOG)
+    await tick()
+    expect(window.shown()).toBe('blog read')
+    expect(view()).toBe(from)
+  })
+
+  it.each([
+    ['its parts are read', async (window: Awaited<ReturnType<typeof open>>) => window.answerParts(BLOG)],
+    ['it is picked once more', async (window: Awaited<ReturnType<typeof open>>) => (window.accept(BLOG), window.answerParts(BLOG))],
+    ['the Project before left the list', async (window: Awaited<ReturnType<typeof open>>) => window.accept(BLOG, [BLOG, DOCS])],
+  ])('opens what was asked for in it when it goes through: %s', async (_, through) => {
+    const window = await open()
+    const { from, view } = await ask(...openings[0]!)
+    await tick()
+    expect(view()).toBe(from)
+    await through(window)
+    await tick()
+    expect(window.shown()).toMatch(/^blog /)
+    expect(view()).toBe('pipeline')
+  })
+
+  it.each([
+    ['gone back', BLOG, SHOP, 'shop empty'],
+    ['picked a third Project', BLOG, DOCS, 'docs empty'],
+    ['left the Project it was asked for in', SHOP, DOCS, 'docs empty'],
+  ])('opens nothing when main answers only after the person has %s', async (_, asked, left, shown) => {
+    const window = await open()
+    const { useNavigation } = await import('../../src/renderer/session/navigation')
+    const { openPipelineOf } = await import('../../src/renderer/pipeline/open')
+    if (asked === SHOP) window.accept(BLOG)
+    void openPipelineOf(asked, SHOP)
+    const late = state(asked, [SHOP, BLOG, DOCS])
+    act(() => window.projects.acceptProjectsState(late as never))
+    window.accept(left)
+    await of('projects.select', asked)[0]!.answer({ ok: true, value: late })
+    await tick(HOLD_MS)
+    expect([window.shown(), useNavigation.getState().view]).toEqual([shown, 'canvas'])
+  })
+
+  it('says nothing in the switcher once a pick there gave way', async () => {
+    const window = await open()
+    const { ProjectSwitcher } = await import('../../src/renderer/shell/ProjectSwitcher')
+    render(<ProjectSwitcher />)
+    fireEvent.click(screen.getByTestId('project-switcher'))
+    fireEvent.click(screen.getAllByTestId('project-switcher-item').find((item) => item.dataset['project'] === BLOG)!)
+    await of('projects.select', BLOG)[0]!.answer({ ok: true, value: state(BLOG, [SHOP, BLOG, DOCS]) })
+    window.accept(SHOP)
+    await tick(HOLD_MS)
+    expect(screen.queryByTestId('project-switcher-failure')).toBeNull()
+    expect(screen.getByTestId('project-switcher').textContent).toBe('All Projects')
+  })
+
+  it('is said only once it has lasted SIGN_MS, while clicks go nowhere from its first moment', async () => {
+    const window = await open()
+    const { ProjectSwitcher } = await import('../../src/renderer/shell/ProjectSwitcher')
+    render(<ProjectSwitcher />)
+    const button = screen.getByTestId('project-switcher')
+    const signs = () => [button.textContent, button.getAttribute('aria-busy'), screen.getByTestId('project-switcher-opening').textContent, document.documentElement.dataset.openingProject]
+    const none = ['All Projects', null, '', undefined]
+    const work = () => {
+      fireEvent.click(screen.getByTestId('work'))
+      return ran.splice(0)
+    }
+    window.accept(BLOG)
+    expect(signs()).toEqual(none)
+    expect(work()).toEqual([])
+    await tick(SIGN_MS - 1)
+    expect(signs()).toEqual(none)
+    expect(work()).toEqual([])
+    // Another pick before the sign: its own time.
+    window.accept(DOCS)
+    await tick(SIGN_MS - 1)
+    expect(signs()).toEqual(none)
+    await tick(1)
+    expect(signs()).toEqual(['Opening docs…', 'true', 'Opening docs…', DOCS])
+    expect(work()).toEqual([])
+    // Another pick after it: the sign does not go and come back.
+    window.accept(BLOG)
+    expect(signs()).toEqual(['Opening blog…', 'true', 'Opening blog…', BLOG])
+    window.accept(SHOP)
+    expect(signs()).toEqual(none)
+    expect(work()).toEqual(['work'])
+
+    // One read sooner is never said to be opening.
+    window.accept(BLOG)
+    await tick(SIGN_MS - 1)
+    await window.answerParts(BLOG)
+    expect(window.shown()).toBe('blog read')
+    await tick(HOLD_MS)
+    expect(signs()).toEqual(none)
+  })
+
   it('is named by the switcher under «All Projects» too, and marked in the Projects section, until it is on screen', async () => {
     const window = await open()
     const { ProjectSwitcher } = await import('../../src/renderer/shell/ProjectSwitcher')
@@ -271,6 +398,8 @@ describe('the first opening of a Project', () => {
     expect(marked()).toEqual([SHOP])
 
     window.accept(BLOG)
+    expect(marked()).toEqual([BLOG])
+    await tick(SIGN_MS)
     expect([button.textContent, button.getAttribute('aria-busy'), said()]).toEqual(['Opening blog…', 'true', 'Opening blog…'])
     expect(document.documentElement.hasAttribute('data-opening-project')).toBe(true)
     expect(marked()).toEqual([BLOG])

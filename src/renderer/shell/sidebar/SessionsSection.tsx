@@ -264,10 +264,12 @@ function Sessions({ project, others }: SessionsProps) {
     sayNothing()
     // Asked first: the other Project's section may mount before the answer below comes.
     requestSession(other.id, sessionId)
+    const { request: asked } = useSessionRequest.getState()
     void openProject(windowMachine(), other.id).then((refused) => {
       if (refused === undefined) return
-      clearSessionRequest()
-      setProblem(`${other.name} could not be opened: ${readableReason(refused)}`)
+      // Not the request of a later click.
+      if (useSessionRequest.getState().request === asked) clearSessionRequest()
+      if (refused !== null) setProblem(`${other.name} could not be opened: ${readableReason(refused)}`)
     })
   }
 

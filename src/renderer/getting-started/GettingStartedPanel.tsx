@@ -473,6 +473,8 @@ export function GettingStartedPanel({ sessionView = false }: { sessionView?: boo
   const openDemo = async (step: GettingStartedStep, text: string): Promise<string | undefined> => {
     if (demo === null) return undefined
     const selected = await openProject(null, demo.projectId)
+    // Null: another Project was picked meanwhile.
+    if (selected === null) return undefined
     if (selected !== undefined) return failureReason('projects.select', selected)
     const result = await invoke('orchestrator.open', { projectId: demo.projectId })
     if (!result.ok) return failureReason('orchestrator.open', result.error)

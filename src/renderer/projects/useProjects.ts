@@ -21,7 +21,7 @@ import { listProjects } from '../kept-copies'
 import { linkStateNow, useMachineName } from '../machines/useMachines'
 import { readOnlyHint } from './read-only'
 import { answerReadOnly } from './read-only-now'
-import { holdSwitch, onScreen } from './switch-hold'
+import { heldUntilShown, holdSwitch, isHolding } from './switch-hold'
 
 /** The parameter of the window's address that names the Project a window on a Linked machine shows. */
 export const PROJECT_PARAM = 'project'
@@ -154,9 +154,10 @@ async function showOn(machine: string, projectId: string | null): Promise<void> 
  * (ticket 13) open a Project. On the window's own Machine the window stays loaded: on this Machine
  * the Project becomes its active one (`projects.select`), on a Linked machine only this window
  * shows it. Another Machine loads the window again. Resolves once the Project is on screen, to the reason when it did
- * not open.
+ * not open, and to null when it gave way to another pick meanwhile: then there is nothing to say, and what was to open
+ * in it does not open in the Project left on screen.
  */
-export async function openProject(machine: string | null, projectId: string): Promise<string | undefined> {
+export async function openProject(machine: string | null, projectId: string): Promise<string | null | undefined> {
   const current = windowMachine()
   if (machine === null) {
     // This Machine's own Project: it becomes active here, as a click in the list always did.
@@ -164,8 +165,8 @@ export async function openProject(machine: string | null, projectId: string): Pr
     if (!result.ok) return result.error
     if (current === null) {
       acceptProjectsState(result.value)
-      await onScreen()
-      return undefined
+      const shown = (await heldUntilShown(projectId)) ?? (!isHolding() && projectsNow()?.activeId === projectId)
+      return shown ? undefined : null
     }
     navigation.load(addressFor(null, null))
     return undefined
@@ -177,7 +178,7 @@ export async function openProject(machine: string | null, projectId: string): Pr
   useProjectsStore.setState(({ state }) => ({ shown: projectId, state: state === undefined ? state : asShown(state, projectId) }))
   navigation.replace(addressFor(machine, projectId))
   await showOn(machine, projectId)
-  return undefined
+  return useProjectsStore.getState().shown === projectId ? undefined : null
 }
 
 // ── the Machines and their lists (the sidebar) ─────────────────────────────────

@@ -585,7 +585,7 @@ function viewCommands({ view, project, projects, layoutNodes, tagFilter }: Comma
       // (worfy-link ticket 09), not this one's active Project.
       run: async () => {
         const failure = await openProject(windowMachine(), other.id)
-        return failure === undefined ? undefined : failureReason('projects.select', failure)
+        return typeof failure === 'string' ? failureReason('projects.select', failure) : undefined
       },
     })
   }

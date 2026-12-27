@@ -8,7 +8,8 @@ import { setView } from '../session/navigation'
 
 /**
  * Opens the Pipeline board of a Project of the window's Machine: at once for the active one, after
- * selecting it for another. Answers why it could not be opened.
+ * selecting it for another. Answers why it could not be opened. Another Project picked meanwhile: nothing opens, and
+ * nothing is said.
  */
 export async function openPipelineOf(projectId: string, activeId: string | undefined): Promise<string | undefined> {
   if (projectId === activeId && !isHolding()) {
@@ -17,5 +18,5 @@ export async function openPipelineOf(projectId: string, activeId: string | undef
   }
   const refused = await openProject(windowMachine(), projectId)
   if (refused === undefined) setView('pipeline')
-  return refused
+  return refused ?? undefined
 }

@@ -182,6 +182,28 @@ describe('Sessions under «All Projects»', () => {
     expect(request.useSessionRequest.getState().request).toBeNull()
   })
 
+  it.each([
+    ['drops its request when another Project was picked meanwhile, and says nothing', false],
+    ['leaves the request of a later click alone', true],
+  ])('a click on a Session of another Project %s (worfy-polish ticket 510)', async (_what, later) => {
+    let answer: (value: null) => void = () => undefined
+    const opened = new Promise<null>((resolve) => (answer = resolve))
+    vi.doMock('../../src/renderer/projects/useProjects', async (importOriginal) => ({ ...(await importOriginal<object>()), openProject: () => opened }))
+    try {
+      await mountSection('SessionsSection')
+      await waitFor(() => expect(screen.getAllByTestId('sidebar-session')).toHaveLength(3))
+      const { requestSession, useSessionRequest } = await import('../../src/renderer/shell/session-request')
+      fireEvent.click(screen.getAllByTestId('sidebar-session').find((each) => each.getAttribute('data-session-id') === 'beta-live-1')!)
+      expect(useSessionRequest.getState().request).toMatchObject({ projectId: BETA.id, sessionId: 'beta-live-1' })
+      if (later) act(() => requestSession(BETA.id, 'beta-live-2'))
+      await act(async () => answer(null))
+      expect(useSessionRequest.getState().request?.sessionId).toBe(later ? 'beta-live-2' : undefined)
+      expect(screen.queryByRole('alert')).toBeNull()
+    } finally {
+      vi.doUnmock('../../src/renderer/projects/useProjects')
+    }
+  })
+
   it('says why when the other Project could not be opened, and drops the request', async () => {
     selectRefusal = 'the Project folder is gone'
     await mountSection('SessionsSection')
@@ -359,6 +381,24 @@ describe('Project cards', () => {
     expect(asked.filter((call) => call.channel === 'orchestrator.open')).toEqual([])
     expect(navigation.useNavigation.getState().view).toBe('canvas')
     expect(tab.shownTabs.getState().byProject[BETA.id]).not.toBe('work')
+  })
+
+  it('a click on «N need you» opens no conversation and says nothing when another Project was picked meanwhile (worfy-polish ticket 510)', async () => {
+    vi.doMock('../../src/renderer/projects/useProjects', async (importOriginal) => ({ ...(await importOriginal<object>()), openProject: () => Promise.resolve(null) }))
+    try {
+      const navigation = await import('../../src/renderer/session/navigation')
+      navigation.useNavigation.setState({ view: 'canvas', opened: {} })
+      await mountSection('ProjectsSection')
+      await waitFor(() => expect(lineOf(BETA.id)).toBe('1 busy·1 need you'))
+      await act(async () => {
+        fireEvent.click(partOf(BETA.id, 'need-you'))
+      })
+      expect(screen.queryByRole('alert')).toBeNull()
+      expect(asked.filter((call) => call.channel === 'orchestrator.open')).toEqual([])
+      expect(navigation.useNavigation.getState().view).toBe('canvas')
+    } finally {
+      vi.doUnmock('../../src/renderer/projects/useProjects')
+    }
   })
 
   it('a click elsewhere on the card only opens the Project, as before', async () => {

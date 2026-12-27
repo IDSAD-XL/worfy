@@ -10,7 +10,7 @@ import { switchLine, useCacheFacts, useCacheState, useSessionProject } from '../
 import { useOrchestratorViews } from '../../canvas/nodes/orchestrator-view'
 import { headerModel } from '../header-facts'
 import { useSessionNodeViews } from '../node-sessions'
-import { useSessionControls, useSessionLog } from '../store'
+import { useSessionControls, useSessionLog, useSessionLogs } from '../store'
 import { useCapabilities } from '../useCapabilities'
 import type { ComposerItemProps } from './index'
 
@@ -69,9 +69,16 @@ function effortMarks(order: readonly string[], efforts: readonly string[], saved
 
 /**
  * The models main last named for each Session, for the first frame of pickers drawn anew: a window that comes back to a
- * Project (worfy-polish ticket 506) shows the model's name at once, and the pickers beside it do not move.
+ * Project (worfy-polish ticket 506) shows the model's name at once, and the pickers beside it do not move. What cannot be
+ * read again goes: the Session may be gone, or run under another account. So do the models of Sessions that have closed.
  */
 const lastModels = new Map<string, readonly ModelOption[]>()
+
+/** Whether the Session has ended, as far as its events told this window; so has an id the Session has no more (`renamed`). */
+function hasClosed(sessionId: string): boolean {
+  const log = useSessionLogs.getState().logs[sessionId]
+  return log === undefined || log.events.findLast((event) => event.type === 'state')?.state === 'closed'
+}
 
 /** The models of a Session; fetched again when the list opens, as it may grow after the first turn. */
 function useModels(sessionId: string | null): { models: readonly ModelOption[]; refresh: () => void } {
@@ -79,10 +86,15 @@ function useModels(sessionId: string | null): { models: readonly ModelOption[]; 
   const refresh = useCallback(() => {
     if (sessionId === null) return
     void invoke('agent.models', { sessionId }).then((result) => {
+      for (const other of lastModels.keys()) if (hasClosed(other)) lastModels.delete(other)
       if (result.ok) {
         lastModels.set(sessionId, result.value.models)
         setFound({ sessionId, models: result.value.models })
-      } else console.error(`agent.models ${sessionId} failed:`, result.error)
+      } else {
+        lastModels.delete(sessionId)
+        setFound((now) => (now?.sessionId === sessionId ? null : now))
+        console.error(`agent.models ${sessionId} failed:`, result.error)
+      }
     })
   }, [sessionId])
   useEffect(refresh, [refresh])
