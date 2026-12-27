@@ -58,7 +58,7 @@ const links = (): JiraLinks =>
 
 async function startWork(id: string): Promise<void> {
   const screen = await links().startWork(id, '10056', `${SITE.url}/browse/ST-1`)
-  expect(screen.state).toEqual({ kind: 'ready' })
+  expect(screen.state.kind).toBe('ready')
 }
 
 const jiraDir = (id: string): string => join(root, 'data', id, 'jira')

@@ -39,7 +39,7 @@ vi.mock('../../src/main/agent/env', () => ({ agentEnv: () => Promise.resolve({ e
 // The plugin Harness on the machine: the Session gets the Harness copy of this build inline.
 vi.mock('../../src/main/harness/locate', async (original) => ({ ...(await original<object>()), currentHarness: () => ({ kind: 'plugin' }) }))
 
-const { claudeOneShot, claudeOneShotQuery, ONE_SHOT_DISALLOWED_TOOLS, readOnlyCanUseTool } = await import('../../src/main/vendors/claude/one-shot')
+const { claudeOneShot, claudeOneShotQuery, NO_MORE_READS, ONE_SHOT_DISALLOWED_TOOLS, readOnlyCanUseTool } = await import('../../src/main/vendors/claude/one-shot')
 const { DRAFT_TOOLS, sessionSchema } = await import('../../src/main/projects/connect')
 const { draftSessionOptions, sessionHarnessPlugin } = await import('../../src/main/vendors/claude/options')
 const { currentHarness } = await import('../../src/main/harness/locate')
@@ -178,6 +178,27 @@ describe('claudeOneShot', () => {
     await expect(claudeOneShot('x', { cwd: FOLDER, outputSchema: SCHEMA })).rejects.toThrow('Claude Code gave no answer (success)')
     mocks.messages = [result, { type: 'result', subtype: 'error_during_execution' }]
     await expect(claudeOneShot('x', { cwd: FOLDER, outputSchema: SCHEMA })).resolves.toEqual({ text: 'done', structured: { profile: { name: 'shop' } } })
+  })
+
+  it('`maxReads`: a hook before every call lets so many through and refuses the next with «answer with what you have»; the answer itself is no call', async () => {
+    mocks.messages = [result]
+    await claudeOneShot('x', { cwd: FOLDER, readFolders: [FOLDER], readOnlyTools: ['Read', 'Grep'], outputSchema: SCHEMA, maxReads: 2 })
+    const { PreToolUse } = mocks.calls[0]!.options.hooks as { PreToolUse: { matcher?: string; hooks: ((input: unknown, id: string, by: { signal: AbortSignal }) => Promise<unknown>)[] }[] }
+    expect(PreToolUse).toHaveLength(1)
+    expect(PreToolUse[0]!.matcher).toBeUndefined()
+    const ask = (tool: string, input: unknown = {}): Promise<unknown> => PreToolUse[0]!.hooks[0]!({ tool_name: tool, tool_input: input, tool_use_id: 't', cwd: FOLDER }, 't', { signal: new AbortController().signal })
+    const refusal = { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: NO_MORE_READS } }
+    // Through the hook only: canUseTool still decides, so nothing is allowed here.
+    expect(await Promise.all(['Read', 'StructuredOutput', 'Grep', 'Read', 'StructuredOutput', 'Grep'].map((tool) => ask(tool)))).toEqual([{}, {}, {}, refusal, {}, refusal])
+    // It checks the folders too: Claude Code need not ask canUseTool about a read.
+    await claudeOneShot('x', { cwd: FOLDER, readFolders: [FOLDER], readOnlyTools: ['Read'], outputSchema: SCHEMA, maxReads: 2 })
+    const guard = (mocks.calls[1]!.options.hooks as { PreToolUse: typeof PreToolUse }).PreToolUse[0]!.hooks[0]!
+    const read = (path: string): Promise<unknown> => guard({ tool_name: 'Read', tool_input: { file_path: path }, tool_use_id: 't', cwd: FOLDER }, 't', { signal: new AbortController().signal })
+    expect(await read(`${FOLDER}/a.ts`)).toEqual({})
+    expect(await read('/repos/other.ts')).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny', permissionDecisionReason: expect.stringContaining('outside the folders') as string } })
+    // Each request counts its own, and one without a limit has no such hook.
+    await claudeOneShot('x', { cwd: FOLDER, readFolders: [FOLDER], readOnlyTools: ['Read'], outputSchema: SCHEMA })
+    expect(JSON.stringify(mocks.calls[2]!.options.hooks ?? null)).toBe(JSON.stringify((await before(draftRequest())).hooks ?? null))
   })
 
   it('a request without outputSchema is refused before Claude Code starts', async () => {

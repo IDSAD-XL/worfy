@@ -239,11 +239,22 @@ export type Failure =
    * The connection failed, or the service answered this request with an HTTP error: forgotten, the next call opens
    * another (a service that lost the session may answer 400 for ever). With `refresh` it is the refresh of the sign-in the
    * service failed to answer (oauth.ts, refreshFailed; worfy-polish ticket 330): an error too, but the connection stays.
+   * `status` — the HTTP status, when the service answered with one; `retryAfterMs` — how long it asked to wait then
+   * (`Retry-After`; worfy-jira ticket 04). Neither changes the text a Session sees.
    */
-  | { kind: 'connection'; message: string; refresh?: true }
+  | { kind: 'connection'; message: string; refresh?: true; status?: number; retryAfterMs?: number }
 
 /** What request answers: the service's answer, its secrets hidden, or why there is none. */
 export type IntegrationAnswer = { ok: true; result: McpToolResult } | { ok: false; failure: Failure | { kind: 'timeout' } }
+
+/** The wait a `Retry-After` header asks for, in seconds or as a date; undefined when there is none, or it is neither. */
+export function retryAfterMs(header: string | null, now = Date.now()): number | undefined {
+  const text = header?.trim() ?? ''
+  if (/^\d+$/u.test(text)) return Number(text) * 1000
+  // A date of HTTP starts with the day of the week: Date.parse alone takes «-5» for a year.
+  const at = /^[A-Z][a-z]{2}/u.test(text) ? Date.parse(text) : Number.NaN
+  return Number.isNaN(at) ? undefined : Math.max(0, at - now)
+}
 
 /** An Integration that is no longer on the Machine. */
 class IntegrationGone extends Error {}
@@ -259,6 +270,8 @@ export class IntegrationProxy {
   /** The generation of each Integration's newest connection (Live.generation). */
   private readonly generations = new Map<string, number>()
   private readonly statuses = new Map<string, IntegrationProxyStatus>()
+  /** How long the service of an Integration asked to wait in its last HTTP error: the MCP SDK's error has no headers. */
+  private readonly waits = new Map<string, number>()
   /** The last list of each Integration's tools, for a Session that starts while the service refuses the sign-in. */
   private readonly lastTools = new Map<string, ServiceTool[]>()
   /** The list of an Integration's tools a screen asked for that goes on, and the sign-in it was asked with (serviceToolsOf). */
@@ -491,7 +504,7 @@ export class IntegrationProxy {
         // (signal.throwIfAborted, shared/protocol.js), not -32001 — still this call's end alone.
         // The secrets kept now too, as in callTool: a token refreshed on this connection may be in the error.
         const failure: Failure =
-          live !== null && signal?.aborted === true ? { kind: 'call', message: 'the call was cancelled' } : await this.failureOf(error, [...(live?.secrets ?? []), ...this.secretsOf(id)], live !== null)
+          live !== null && signal?.aborted === true ? { kind: 'call', message: 'the call was cancelled' } : await this.failureOf(id, error, [...(live?.secrets ?? []), ...this.secretsOf(id)], live !== null)
         // The calls still running on the connection end with their own answers, not with its close: the service may have
         // run them already, and an agent told «Connection closed» would ask for the same again.
         if (failure.kind !== 'service' && failure.kind !== 'call' && !(failure.kind === 'connection' && failure.refresh === true)) this.forget(id, live)
@@ -612,7 +625,8 @@ export class IntegrationProxy {
       if (integration.transport.kind === 'http') {
         const headers = connectionHeaders(this.store, id)
         const oauth = this.oauth(integration)
-        const transport = new sdk.StreamableHTTPClientTransport(new URL(integration.transport.url), { requestInit: { headers }, ...oauth })
+        const url = new URL(integration.transport.url)
+        const transport = new sdk.StreamableHTTPClientTransport(url, { requestInit: { headers }, ...oauth, fetch: this.notingWaits(id, url, oauth?.fetch) })
         await client.connect(transport)
       } else {
         const launch = stdioLaunch(integration, (part) => this.store.secret(id, part))
@@ -645,6 +659,21 @@ export class IntegrationProxy {
     return live
   }
 
+  /**
+   * The transport's `fetch` — OAuth's own when the sign-in has one — that notes the wait the service asks for. Of the
+   * calls alone: the transport sends the requests of a sign-in through the same place, to other addresses.
+   */
+  private notingWaits(id: string, url: URL, inner: OAuthTransport['fetch'] = fetch): NonNullable<OAuthTransport['fetch']> {
+    return async (input, init) => {
+      const response = await inner(input, init)
+      if (response.ok || init?.method !== 'POST' || String(input) !== url.href) return response
+      const wait = retryAfterMs(response.headers.get('retry-after'))
+      if (wait === undefined) this.waits.delete(id)
+      else this.waits.set(id, wait)
+      return response
+    }
+  }
+
   /** Forgets the connection `live` of Integration `id`, unless a newer one took its place; it closes when its last call ends. */
   private forget(id: string, live: Live | null): void {
     if (live === null || live.retired) return
@@ -652,8 +681,8 @@ export class IntegrationProxy {
     this.retire(id, live)
   }
 
-  /** Why `error` happened, its text scrubbed of `secrets`; `opened` — the connection was open when it happened. */
-  private async failureOf(error: unknown, secrets: readonly string[], opened: boolean): Promise<Failure> {
+  /** Why `error` of Integration `id` happened, its text scrubbed of `secrets`; `opened` — the connection was open when it happened. */
+  private async failureOf(id: string, error: unknown, secrets: readonly string[], opened: boolean): Promise<Failure> {
     if (error instanceof IntegrationGone) return { kind: 'gone' }
     if (error instanceof MissingSecretError) return { kind: 'sign-in' }
     const sdk = await this.loadSdk()
@@ -661,7 +690,7 @@ export class IntegrationProxy {
     if (error instanceof sdk.StreamableHTTPError) {
       if (error.code === 401) return { kind: 'sign-in' }
       // 404 to a request of an open session: the service forgot it. 404 to `initialize`: nothing answers MCP there.
-      if (error.code === 404) return opened ? { kind: 'expired' } : { kind: 'connection', message: 'the address was not found (HTTP 404): check the address of the Integration' }
+      if (error.code === 404) return opened ? { kind: 'expired' } : { kind: 'connection', message: 'the address was not found (HTTP 404): check the address of the Integration', status: 404 }
     }
     const message = scrubServiceText(error instanceof Error ? error.message : String(error), secrets)
     if (error instanceof sdk.TemporarilyUnavailableError) return { kind: 'connection', message, refresh: true }
@@ -669,7 +698,11 @@ export class IntegrationProxy {
     // limit (shared/protocol.js): that request fails, the connection and every other call on it go on.
     if (opened && error instanceof sdk.McpError && error.code === -32001) return { kind: 'call', message: message === '' ? 'the call ended before the service answered' : message }
     if (error instanceof sdk.McpError && error.code !== -32000 && error.code !== -32001) return { kind: 'service', message }
-    return { kind: 'connection', message: message === '' ? 'the service did not answer' : message }
+    const failure: Failure = { kind: 'connection', message: message === '' ? 'the service did not answer' : message }
+    // The MCP SDK gives -1 for an answer it could not take: that is no status.
+    if (!(error instanceof sdk.StreamableHTTPError) || error.code === undefined || error.code < 0) return failure
+    const wait = this.waits.get(id)
+    return { ...failure, status: error.code, ...(wait === undefined ? {} : { retryAfterMs: wait }) }
   }
 
   /**

@@ -158,6 +158,7 @@
 /* ── the epic ── */
 .w-jira__epic {
   padding-top: 0;
+  container: w-jira-epic / inline-size;
 }
 .w-jira__epic > :first-child {
   margin-top: 14px;
@@ -214,8 +215,36 @@
   color: var(--blocked-text);
   overflow-wrap: anywhere;
 }
-.w-jira-state > .w-button {
+.w-jira-state > .w-button,
+.w-jira-state__buttons {
   flex: none;
+}
+.w-jira-state__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+.w-jira-state__buttons:empty {
+  display: none;
+}
+/* What the agents may do in Jira: quiet while they can only read it. */
+.w-jira-state--quiet {
+  padding-block: 4px;
+  background: var(--surface-raised);
+}
+.w-jira-state--quiet .w-jira-state__text {
+  color: var(--text-muted);
+}
+/* A narrow view: the buttons go under the words. */
+@container w-jira-epic (max-width: 460px) {
+  .w-jira-state {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .w-jira-state--quiet {
+    padding-block: 10px;
+  }
 }
 
 /* ── the question before Unlink ── */
@@ -247,4 +276,110 @@
   display: flex;
   justify-content: flex-end;
   gap: var(--space-2);
+}
+
+/* ── Triage (TriagePart.tsx) ── */
+.w-jira-triage {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: var(--space-2);
+}
+.w-jira-triage__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+}
+.w-jira-triage__line > .w-button {
+  flex: none;
+}
+.w-jira-triage__line > .w-jira-triage__text {
+  flex: 1 1 200px;
+}
+.w-jira-triage__text {
+  margin: 0;
+  min-width: 0;
+  font-size: var(--text-13);
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+.w-jira-triage__text > p {
+  margin: 0;
+}
+.w-jira-triage__activity {
+  font-size: var(--text-11);
+  color: var(--text-muted);
+}
+.w-jira-triage__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.w-jira-triage__waits {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px var(--space-3) var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-node);
+  background: var(--surface);
+}
+.w-jira-triage__waits > .w-jira-triage__text {
+  font-weight: 600;
+}
+.w-jira-triage__facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px var(--space-3);
+  margin: 0;
+  font-size: var(--text-13);
+  line-height: 18px;
+}
+.w-jira-triage__facts > dt {
+  color: var(--text-secondary);
+}
+.w-jira-triage__facts > dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.w-jira-triage__plain,
+.w-jira-triage__quotes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.w-jira-triage__quotes {
+  gap: 10px;
+}
+.w-jira-triage__quotes blockquote {
+  margin: 0;
+  padding-left: 10px;
+  border-left: 2px solid var(--border-strong);
+  font-size: var(--text-13);
+  line-height: 18px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.w-jira-triage__quotes .w-link {
+  margin: 2px 0 0 12px;
+  font-size: var(--text-12);
+}
+.w-jira-triage__quotes .w-jira-muted {
+  display: block;
+  margin: 2px 0 0 12px;
+}
+.w-jira-triage__list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding-left: var(--space-4);
+  font-size: var(--text-13);
+  line-height: 18px;
+  overflow-wrap: anywhere;
 }

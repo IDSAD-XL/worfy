@@ -4,14 +4,21 @@
 // A read takes seconds, and meanwhile the Project may be removed, the Integration turned off, or the epic unlinked in
 // another window. So each call asks again whether the Project may use the Integration, everything is read before anything
 // is written, and the write asks once more, in one step with nothing awaited in between.
-import { projectEntryOf, type Integration, type ProjectIntegration } from '../../shared/integrations/types'
+//
+// The calls of one Integration go one at a time, and a failure starts a pause (./pace.ts). The first Start work of a Project
+// turns the Integration to Read only for its Sessions, once per Integration (readOnlyOnce): a person who sets All again keeps it.
+import { join } from 'node:path'
+import { z } from 'zod'
+import { projectEntryOf, type Integration, type IntegrationTools, type ProjectIntegration } from '../../shared/integrations/types'
 import type { JiraScreen } from '../../shared/ipc/jira'
-import type { JiraState } from '../../shared/jira/state'
+import type { JiraAccess, JiraState } from '../../shared/jira/state'
 import { parseJiraRef, type JiraEpic } from '../../shared/jira/types'
-import type { IntegrationProxy } from '../integrations/proxy'
-import { JIRA_CALL_TIMEOUT_MS, JiraClient, JiraFailed, type JiraSite } from './client'
+import type { IntegrationProxy, ServiceTool } from '../integrations/proxy'
+import { limitToReading } from '../projects/settings'
+import { JIRA_CALL_TIMEOUT_MS, JIRA_READ_TOOLS, JiraClient, JiraFailed, jiraFailureText, jiraFormReport, type JiraFailure, type JiraSite } from './client'
+import { JIRA_PACE, JiraPace, pausedFailure, type JiraPlace } from './pace'
 import { epicOf, readEpic, rowOf, withComments, type JiraSnapshot } from './snapshot'
-import { JiraStore } from './store'
+import { JIRA_DIR, JiraStore, writeVersioned } from './store'
 
 export interface JiraLinksDeps {
   /** The data folder of a Project of the list; undefined once the Project left it. */
@@ -23,6 +30,8 @@ export interface JiraLinksDeps {
   /** How the Project of data folder `dataDir` uses them. */
   entries: (dataDir: string) => readonly ProjectIntegration[]
   request: IntegrationProxy['request']
+  /** The tools the service of an Integration lists, before the Project's filter; it calls none. Absent — nobody can say. */
+  tools?: (integrationId: string) => Promise<readonly Pick<ServiceTool, 'name' | 'annotations'>[]>
   /** Tells the windows that the Jira links of a Project changed. */
   changed: (projectId: string) => void
   now: () => Date
@@ -31,18 +40,81 @@ export interface JiraLinksDeps {
 const refuse = (message: string): JiraFailed => new JiraFailed({ kind: 'refused', message })
 const hostOf = (url: string): string => new URL(url).host
 
+/** The failure as the view shows it, `readAt` being when the epic still on the screen was read; `kept` — from the disk. */
+function failedState(failure: JiraFailure, now: Date, readAt: string | null, kept = false): JiraState {
+  const message = jiraFailureText(failure, now, readAt, kept)
+  if (failure.kind === 'off' || failure.kind === 'refused') return { kind: 'failed', message }
+  return {
+    kind: 'failed',
+    message,
+    cause: failure.kind,
+    ...(failure.kind === 'limit' && failure.until !== undefined ? { until: failure.until } : {}),
+    ...(failure.kind === 'unknown-form' ? { report: jiraFormReport(failure.tool, failure.fields) } : {}),
+  }
+}
+
+/** What `ask` answers within `ms`; undefined when it fails, or takes longer. */
+async function inTime<T>(ask: () => Promise<T> | undefined, ms: number): Promise<T | undefined> {
+  let timer: NodeJS.Timeout | undefined
+  const late = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), ms)
+  })
+  try {
+    return await Promise.race([(async () => ask())().catch(() => undefined), late])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/**
+ * Turns the Integration the Project's Jira links came by to Read only for its Sessions, unless that was done before: what
+ * the person sets afterwards is theirs. Each Integration has a mark of its own, since one added in place of another starts
+ * with All, which nobody chose. The mark goes last, so a write that failed is tried again.
+ */
+function readOnlyOnce(dataDir: string, integrations: readonly Integration[]): void {
+  const settings = new JiraStore(dataDir).settings()
+  if (settings === undefined) return
+  const done = settings.readOnlyFor ?? []
+  if (done.includes(settings.integrationId)) return
+  const integration = integrations.find((each) => each.id === settings.integrationId)
+  if (integration === undefined || !limitToReading(dataDir, integration)) return
+  writeVersioned(join(dataDir, JIRA_DIR, 'settings.json'), z.looseObject({ version: z.literal(1) }), { ...settings, readOnlyFor: [...done, integration.id] })
+}
+
+/**
+ * The same for the Jira links of a worfy from before ticket 04, at the app's start: a Session may start before anybody
+ * opens the view. `dataDirs` — the data folders of the Projects of the list. Never throws.
+ */
+export function readOnlyForEarlierLinks(dataDirs: readonly string[], integrations: () => readonly Integration[]): void {
+  for (const dataDir of dataDirs) {
+    try {
+      if (new JiraStore(dataDir).links().links.length > 0) readOnlyOnce(dataDir, integrations())
+    } catch (error) {
+      console.warn(`[jira] an earlier Jira link was not set to Read only: ${error instanceof Error ? error.name : 'an error'}`)
+    }
+  }
+}
+
 export class JiraLinks {
   /** Start work in flight: a second window that presses it waits for the same one. */
   private readonly starting = new Map<string, Promise<JiraScreen>>()
   /** Every Unlink since the start has a number, and here is the last one of each epic: a read that began before it writes nothing after. */
   private readonly unlinked = new Map<string, number>()
   private unlinks = 0
+  private readonly pace: JiraPace
+  /** The tools the service of an Integration lists, asked once a run of worfy, and which of them only read by its own mark. */
+  private readonly listed = new Map<string, { name: string; reads: boolean }[]>()
 
-  constructor(private readonly deps: JiraLinksDeps) {}
+  constructor(private readonly deps: JiraLinksDeps) {
+    this.pace = new JiraPace(deps.now)
+  }
 
   /** The group In work, from the disk alone. */
   list(projectId: string): JiraScreen {
-    return this.screen(projectId, null)
+    // An earlier link whose Integration was off, or away, at the app's start.
+    const dataDir = this.deps.dataDir(projectId)
+    if (dataDir !== undefined) readOnlyForEarlierLinks([dataDir], this.deps.integrations)
+    return this.screen(projectId, null, this.paused(projectId, null))
   }
 
   /** An epic In work as it was last read, from the disk alone. */
@@ -50,7 +122,8 @@ export class JiraLinks {
     try {
       const snapshot = this.store(projectId).snapshot(id)
       if (snapshot === undefined) throw refuse('worfy cannot read what it kept of this epic. Open it by its key to read it from Jira again.')
-      return this.screen(projectId, epicOf(snapshot))
+      const epic = epicOf(snapshot)
+      return this.screen(projectId, epic, this.paused(projectId, epic))
     } catch (error) {
       return this.failed(projectId, error, null)
     }
@@ -74,6 +147,7 @@ export class JiraLinks {
         store.save({ ...link, ...rowOf(whole.epic) }, whole)
         this.deps.changed(projectId)
       }
+      void this.askTools(projectId)
       return this.screen(projectId, epicOf(whole))
     } catch (error) {
       return this.failed(projectId, error, ref === null ? null : this.kept(projectId, ref.key))
@@ -94,18 +168,19 @@ export class JiraLinks {
     const project = this.deps.project(projectId)
     const { unlinks } = this
     try {
-      const { client, store, integration } = this.source(projectId)
+      const { client, store, integration, dataDir } = this.source(projectId)
       const site = await this.siteOf(client, store, parseJiraRef(url)?.host ?? null)
       const whole = await withComments(client, site, await readEpic(client, site, id, this.deps.now))
-      if (whole.epic.id !== id) throw new JiraFailed({ kind: 'unknown-form', tool: 'getJiraIssue', fields: ['id'] })
       this.checkSource(projectId, project, integration)
       if (!this.unlinkedSince(projectId, id, unlinks)) {
         // Another epic may have been started meanwhile, on another site: its settings are kept.
         this.checkSite(store, site)
         store.setSource(integration.id, site)
+        readOnlyOnce(dataDir, this.deps.integrations())
         store.save({ version: 1, startedAt: whole.readAt, ...store.link(id), ...rowOf(whole.epic) }, whole)
         this.deps.changed(projectId)
       }
+      void this.askTools(projectId)
       return this.screen(projectId, epicOf(whole))
     } catch (error) {
       return this.failed(projectId, error, null)
@@ -128,10 +203,14 @@ export class JiraLinks {
 
   // ── what the calls share ────────────────────────────────────────────────────
 
-  private store(projectId: string): JiraStore {
+  private dataDir(projectId: string): string {
     const dataDir = this.deps.dataDir(projectId)
     if (dataDir === undefined) throw new Error('This Project is no longer in the list.')
-    return new JiraStore(dataDir)
+    return dataDir
+  }
+
+  private store(projectId: string): JiraStore {
+    return new JiraStore(this.dataDir(projectId))
   }
 
   /** The Integrations «Jira and Confluence» that are on in the Project. */
@@ -143,17 +222,104 @@ export class JiraLinks {
   }
 
   /** The Integration the view reads through: the one its links came by, else the first that is on. */
-  private source(projectId: string): { client: JiraClient; store: JiraStore; integration: Integration } {
-    const store = this.store(projectId)
+  private source(projectId: string): { client: JiraClient; store: JiraStore; integration: Integration; dataDir: string } {
+    const dataDir = this.dataDir(projectId)
+    const store = new JiraStore(dataDir)
     const on = this.on(projectId)
     const kept = store.settings()?.integrationId
     const integration = on.find((each) => each.id === kept) ?? on[0]
     if (integration === undefined) throw new JiraFailed({ kind: 'off' })
-    const client = new JiraClient(async (tool, args) => {
-      if (!this.on(projectId).some((each) => each.id === integration.id)) throw new JiraFailed({ kind: 'off' })
-      return this.deps.request(integration.id, tool, args, JIRA_CALL_TIMEOUT_MS)
-    })
-    return { client, store, integration }
+    const place = this.place(projectId, dataDir, integration)
+    const client = new JiraClient(
+      async (tool, args) => {
+        if (!this.on(projectId).some((each) => each.id === integration.id)) throw new JiraFailed({ kind: 'off' })
+        return this.deps.request(integration.id, tool, args, JIRA_CALL_TIMEOUT_MS)
+      },
+      (tool, read) => this.orClosed(place, () => this.pace.turn(place, tool, read)),
+    )
+    return { client, store, integration, dataDir }
+  }
+
+  private place(projectId: string, dataDir: string, integration: Integration): JiraPlace {
+    const project = this.deps.project(projectId)
+    return { dataDir, integration, listed: () => this.deps.dataDir(projectId) === dataDir && this.deps.project(projectId) === project }
+  }
+
+  /**
+   * `read`, a refusal without a status told apart: a tool an administrator closed is no longer among those the service
+   * lists. No answer of a closed tool was ever seen, so its words are not guessed at. The question goes after the call has
+   * left the line, and has a time of its own: a list that hangs holds nobody else up, and the refusal stays a refusal.
+   */
+  private async orClosed<T>(place: JiraPlace, read: () => Promise<T>): Promise<T> {
+    try {
+      return await read()
+    } catch (error) {
+      if (!(error instanceof JiraFailed) || error.failure.kind !== 'refused' || error.failure.tool === undefined) throw error
+      const { tool } = error.failure
+      const listed = await inTime(() => this.deps.tools?.(place.integration.id), JIRA_PACE.toolsMs)
+      throw listed === undefined || listed.some((each) => each.name === tool) ? error : new JiraFailed(this.pace.failed(place, tool, { kind: 'closed', tool }))
+    }
+  }
+
+  /** The pause that holds for the Project, from the disk, as a state; undefined when there is none. */
+  private paused(projectId: string, epic: JiraEpic | null): JiraState | undefined {
+    try {
+      const { integration, dataDir } = this.source(projectId)
+      const pause = this.pace.pause(this.place(projectId, dataDir, integration))
+      if (pause === undefined) return undefined
+      const state = failedState(pausedFailure(pause), this.deps.now(), epic?.readAt ?? null, true)
+      return state.kind === 'failed' ? { ...state, kept: true, ...(pause.until === null ? {} : { until: pause.until }) } : state
+    } catch {
+      // No Integration, or a file of a newer worfy: the screen says so itself.
+      return undefined
+    }
+  }
+
+  // ── what the agents may do in Jira ──────────────────────────────────────────
+
+  /** What the Sessions get of each Jira Integration that is on; undefined before the first Start work. */
+  private access(projectId: string): JiraAccess[] | undefined {
+    try {
+      const dataDir = this.dataDir(projectId)
+      if (new JiraStore(dataDir).settings()?.readOnlyFor === undefined) return undefined
+      const entries = this.deps.entries(dataDir)
+      const all = this.on(projectId).map((each) => ({ label: each.label, tools: this.toolsOf(each.id, projectEntryOf(each, entries)?.tools ?? 'all') }))
+      return all.length === 0 ? undefined : all
+    } catch {
+      return undefined
+    }
+  }
+
+  private toolsOf(integrationId: string, tools: IntegrationTools): JiraAccess['tools'] {
+    if (!Array.isArray(tools)) return tools
+    if (tools.every((name) => (JIRA_READ_TOOLS as readonly string[]).includes(name))) return 'own-reads'
+    const listed = this.listed.get(integrationId)
+    if (listed === undefined) return 'own-unknown'
+    return listed.some((each) => tools.includes(each.name) && !each.reads) ? 'own-writes' : 'own-reads'
+  }
+
+  /**
+   * Asks the service which tools write, once and only for a person's own list of names, and tells the windows when it knows.
+   * No screen waits for it, and it stands in no line; a service that does not answer leaves it unknown. Never throws.
+   */
+  private async askTools(projectId: string): Promise<void> {
+    const { tools } = this.deps
+    if (tools === undefined || this.access(projectId)?.some((each) => each.tools === 'own-unknown') !== true) return
+    try {
+      const dataDir = this.dataDir(projectId)
+      const entries = this.deps.entries(dataDir)
+      const unknown = this.on(projectId).filter((each) => !this.listed.has(each.id) && Array.isArray(projectEntryOf(each, entries)?.tools))
+      await Promise.all(
+        unknown.map(async (integration) => {
+          if (this.pace.pause(this.place(projectId, dataDir, integration)) !== undefined) return
+          const listed = await tools(integration.id)
+          this.listed.set(integration.id, listed.map(({ name, annotations }) => ({ name, reads: annotations?.readOnlyHint === true })))
+          if (this.deps.dataDir(projectId) === dataDir) this.deps.changed(projectId)
+        }),
+      )
+    } catch {
+      // Unknown, as before: the next Open asks again.
+    }
   }
 
   /** The last question before a write: is it still the same Project of the list, and may it still use the Integration. */
@@ -205,12 +371,15 @@ export class JiraLinks {
   private failed(projectId: string, error: unknown, epic: JiraEpic | null): JiraScreen {
     // The Integration is off: the screen itself says so.
     if (error instanceof JiraFailed && error.failure.kind === 'off') return this.screen(projectId, epic)
+    if (error instanceof JiraFailed) return this.screen(projectId, epic, failedState(error.failure, this.deps.now(), epic?.readAt ?? null))
     return this.screen(projectId, epic, { kind: 'failed', message: error instanceof Error && error.message !== '' ? error.message : String(error) })
   }
 
   /** The whole screen of the Project; throws once the Project left the list. */
   private screen(projectId: string, epic: JiraEpic | null, state?: JiraState): JiraScreen {
     const { links, newer } = this.store(projectId).links()
-    return { state: state ?? { kind: this.on(projectId).length === 0 ? 'no-integration' : 'ready' }, inWork: links.map(({ id, key, title, status, updated }) => ({ id, key, title, status, updated })), newer, epic }
+    const access = this.access(projectId)
+    const shown: JiraState = state ?? { kind: this.on(projectId).length === 0 ? 'no-integration' : 'ready' }
+    return { state: access === undefined ? shown : { ...shown, access }, inWork: links.map(({ id, key, title, status, updated }) => ({ id, key, title, status, updated })), newer, epic }
   }
 }

@@ -1,0 +1,74 @@
+{
+  "note": "Made by hand of getJiraIssue--epic-full.json: the category of the status has lost its key, and there is a field worfy does not know.",
+  "tool": "getJiraIssue",
+  "taken": "2026-12-27",
+  "arguments": {
+    "cloudId": "00000000-0000-4000-8000-0000000000c1",
+    "issueIdOrKey": "ST-1",
+    "view": "full",
+    "fields": [
+      "summary",
+      "status",
+      "issuetype",
+      "parent",
+      "description",
+      "updated",
+      "comment",
+      "reporter",
+      "assignee",
+      "customfield_10016"
+    ]
+  },
+  "isError": false,
+  "answer": {
+    "data": {
+      "id": "10056",
+      "key": "ST-1",
+      "fields": {
+        "summary": "Export of reports to CSV and PDF",
+        "issuetype": {
+          "id": "10000",
+          "name": "Epic",
+          "hierarchyLevel": 1
+        },
+        "description": "## Goal\n\nA user of the web app downloads any report as a CSV or a PDF file.\n\n## Acceptance criteria\n\n1. The file holds the same rows and the same filters as the report on the screen.\n2. A user without access to a report gets no file of it.\n3. A file is deleted after 7 days.\n\n",
+        "comment": {
+          "comments": [
+            {
+              "id": "10003",
+              "author": {
+                "accountId": "000000:00000000-0000-4000-8000-0000000000a1",
+                "displayName": "Reporter One"
+              },
+              "body": "Decision: the separator stays a comma for every locale.",
+              "created": "2026-12-24T03:25+0200"
+            }
+          ],
+          "maxResults": 1,
+          "total": 1,
+          "startAt": 0
+        },
+        "reporter": {
+          "accountId": "000000:00000000-0000-4000-8000-0000000000a1",
+          "displayName": "Reporter One"
+        },
+        "assignee": null,
+        "updated": "2026-12-24T03:25+0200",
+        "status": {
+          "name": "To Do",
+          "id": "10033",
+          "statusCategory": {
+            "name": "To Do"
+          }
+        },
+        "customFields": {
+          "Story point estimate": {
+            "id": "customfield_10016"
+          }
+        },
+        "customfield_10099": "Words of the team"
+      },
+      "appliedContentFormat": "markdown"
+    }
+  }
+}

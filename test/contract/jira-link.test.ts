@@ -1,7 +1,7 @@
 // The Jira link through its IPC handlers (worfy-jira ticket 01; src/main/ipc/jira.ts, src/main/jira/link.ts and store.ts)
 // against a fake of Jira's MCP server on 127.0.0.1 (test/fixtures/jira/server.ts), over the app's own proxy: open an
 // issue, Start work, a restart, Unlink, and what must not happen while a read runs. Nothing here asks a model.
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -10,6 +10,7 @@ import { IntegrationStore } from '../../src/main/integrations/store'
 import { jiraHandlers } from '../../src/main/ipc/jira'
 import { JIRA_READ_TOOLS } from '../../src/main/jira/client'
 import { JiraLinks } from '../../src/main/jira/link'
+import type { JiraTriages } from '../../src/main/jira/triage'
 import { JiraStore } from '../../src/main/jira/store'
 import type { JiraScreen } from '../../src/shared/ipc/jira'
 import { JIRA_TOKEN, OTHER_SITE, SITE, issueForm, startFakeJira, text, type FakeJira } from '../fixtures/jira/server'
@@ -48,7 +49,8 @@ function start() {
     changed: (id) => void changed.push(id),
     now: () => new Date('2026-12-27T10:00:00.000Z'),
   })
-  const module = jiraHandlers(links)
+  // Triage has tests of its own (jira-triage.test.ts): here none begins.
+  const module = jiraHandlers(links, { start: () => undefined, stop: () => undefined } as unknown as JiraTriages, () => Promise.resolve(null))
   return async (channel: string, input: Record<string, unknown> = {}): Promise<JiraScreen> => {
     const handler = module.find((entry) => entry.channel.name === channel)
     if (handler === undefined) throw new Error(`no handler for ${channel}`)
@@ -67,7 +69,7 @@ beforeEach(async () => {
   proxy = new IntegrationProxy({ store })
   // Written as the file of the Machine: the store adds a service of the catalogue at its own address only.
   mkdirSync(join(root, 'integrations'))
-  const one = { id: INTEGRATION, service: 'atlassian', label: 'Jira', serverName: 'jira', transport: { kind: 'http', url: jira.url }, auth: 'bearer', headerName: null, signIn: null }
+  const one = { id: INTEGRATION, service: 'atlassian', label: 'Jira', serverName: 'jira', transport: { kind: 'http', url: jira.url }, auth: 'bearer', headerName: null, signIn: null, onIn: 'all' }
   writeFileSync(join(root, 'integrations', 'integrations.json'), JSON.stringify({ version: 1, integrations: [one] }))
   store.setSecret(INTEGRATION, 'access', JIRA_TOKEN)
   enabled = true
@@ -100,6 +102,15 @@ function hold(tool: string, id?: string): { reached: Promise<void>; release: () 
   return { reached, release: () => release() }
 }
 
+/**
+ * ST-1 gets six more stories, each with a comment: a read of it has calls left after `hold` let it go. The calls of one
+ * Integration take turns, so a shorter read that began later ends first.
+ */
+function longEpic(): void {
+  for (let n = 0; n < 6; n++) jira.issues.push({ id: String(30_000 + n), key: `ST-${30 + n}`, parent: 'ST-1', summary: 'One more story', comments: ['One.'] })
+  jira.pageSize = 100
+}
+
 describe('key → Start work → restart → Unlink', () => {
   it('calls read tools alone, keeps the epic on this Machine and deletes all of it', async () => {
     const opened = await call('jira.open', { ref: 'st-1' })
@@ -116,7 +127,7 @@ describe('key → Start work → restart → Unlink', () => {
     expect(snapshot.version).toBe(1)
     expect(snapshot.epic.comments).toMatchObject({ total: 1, items: [{ author: 'Reporter One', body: 'Decision: the separator stays a comma.' }] })
     expect(snapshot.stories[1]?.comments.items.map((comment) => comment.body)).toEqual(['The font is ready.', 'Checked on a phone.'])
-    expect(read(join(dataDir('p1'), 'jira', 'settings.json'))).toEqual({ version: 1, integrationId: INTEGRATION, site: { id: SITE.cloudId, url: SITE.url } })
+    expect(read(join(dataDir('p1'), 'jira', 'settings.json'))).toEqual({ version: 1, integrationId: INTEGRATION, site: { id: SITE.cloudId, url: SITE.url }, readOnlyFor: [INTEGRATION] })
 
     // After a restart the row and the epic come from the disk.
     const before = jira.calls.length
@@ -196,13 +207,15 @@ describe('what stops a read', () => {
     expect((await startWork()).state.kind).toBe('ready')
     await call('jira.unlink', { id: '10056' })
 
+    longEpic()
     jira.issues.push({ id: '20000', key: 'ST-9', summary: 'Another epic' })
     const { reached, release } = hold('listJiraIssueComments')
     const slow = startWork()
     await reached
-    expect((await startWork('20000', `${OTHER_SITE.url}/browse/ST-9`)).inWork).toHaveLength(1)
+    const quick = startWork('20000', `${OTHER_SITE.url}/browse/ST-9`)
     release()
-    expect((await slow).state.kind).toBe('failed')
+    expect((await quick).inWork).toHaveLength(1)
+    expect((await slow).state).toMatchObject({ kind: 'failed', message: expect.stringContaining('Unlink them') as string })
     expect(readdirSync(epics())).toEqual(['20000'])
   })
 
@@ -318,15 +331,19 @@ describe('while a read runs', () => {
   })
 
   it('Unlink and a new Start work during an Open: the older read does not replace the newer snapshot', async () => {
+    longEpic()
     await startWork()
     const { reached, release } = hold('listJiraIssueComments')
-    const opening = call('jira.open', { ref: 'ST-1' })
+    let opened = false
+    const opening = call('jira.open', { ref: 'ST-1' }).finally(() => (opened = true))
     await reached
-    jira.answer = undefined
     await call('jira.unlink', { id: '10056' })
     jira.issues[0]!.summary = 'A newer title'
-    await startWork()
+    for (const issue of jira.issues) delete issue.comments
+    const newer = startWork()
     release()
+    await newer
+    expect(opened).toBe(false)
     expect((await opening).inWork).toMatchObject([{ title: 'A newer title' }])
     expect(read(file('10056', 'snapshot.json'))).toMatchObject({ epic: { title: 'A newer title' } })
   })
@@ -374,6 +391,26 @@ describe('the files', () => {
     expect(readdirSync(epics())).toEqual([])
   })
 
+  it('a folder in the place of link.json, or a file the system does not let worfy read: that row comes from the snapshot, the others stay, and Unlink deletes it', async () => {
+    jira.issues.push({ id: '10070', key: 'ST-20', summary: 'Another epic' }, { id: '10071', key: 'ST-21', summary: 'A third epic' })
+    await startWork()
+    await startWork('10070', `${SITE.url}/browse/ST-20`)
+    await startWork('10071', `${SITE.url}/browse/ST-21`)
+    removeTestTree(file('10056', 'link.json'))
+    mkdirSync(file('10056', 'link.json'))
+    // Windows has no such mode, and root reads all the same.
+    const refused = process.platform !== 'win32' && process.getuid?.() !== 0
+    if (refused) chmodSync(file('10070', 'link.json'), 0o000)
+    expect((await call('jira.list')).inWork.map((row) => row.key).sort()).toEqual(['ST-1', 'ST-20', 'ST-21'])
+    // Neither can be read: that one row goes, and the others stay all the same.
+    if (refused) {
+      chmodSync(file('10070', 'snapshot.json'), 0o000)
+      expect((await call('jira.list')).inWork.map((row) => row.key).sort()).toEqual(['ST-1', 'ST-21'])
+    }
+    expect((await call('jira.unlink', { id: '10056' })).state).toMatchObject({ kind: 'ready' })
+    expect(existsSync(join(epics(), '10056'))).toBe(false)
+  })
+
   it('both files damaged: no row, and Start work with Unlink deletes what was set aside too', async () => {
     await startWork()
     for (const name of ['link.json', 'snapshot.json']) writeFileSync(file('10056', name), '{"version": 1, "id": "100')
@@ -397,13 +434,13 @@ describe('the files', () => {
 
   it('what a later ticket keeps in the files stays', async () => {
     await startWork()
-    writeFileSync(file('10056', 'link.json'), JSON.stringify({ ...read(file('10056', 'link.json')), notNow: 'too early' }))
+    writeFileSync(file('10056', 'link.json'), JSON.stringify({ ...read(file('10056', 'link.json')), epics: ['export'] }))
     const settings = join(dataDir('p1'), 'jira', 'settings.json')
-    writeFileSync(settings, JSON.stringify({ ...read(settings), readOnlySet: true, later: 1 }))
+    writeFileSync(settings, JSON.stringify({ ...read(settings), readOnlyFor: ['another'], later: 1 }))
     await call('jira.open', { ref: 'ST-1' })
     await startWork()
-    expect(read(file('10056', 'link.json')).notNow).toBe('too early')
-    expect(read(settings)).toMatchObject({ readOnlySet: true, later: 1 })
+    expect(read(file('10056', 'link.json')).epics).toEqual(['export'])
+    expect(read(settings)).toMatchObject({ readOnlyFor: ['another', INTEGRATION], later: 1 })
   })
 
   it('a snapshot that cannot be written leaves nothing of a new epic', async () => {
