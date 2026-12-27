@@ -6,7 +6,8 @@
 # the caller's config (GIT_CONFIG_GLOBAL kept, so a rollback writes the bytes the caller's git expects), and a
 # move killed at each step: the marker it leaves (the Product Session folder docs/product, at another path in the
 # Workflow folder, among its files), `--read` printing interrupted, the next move rolling it back
-# (or closing it when the profile was written), a refusal naming the marker once a side moved on since, system
+# (or closing it when the profile was written), around whatever a person wrote or committed since, or a refusal that
+# names what stands in the way and keeps the marker, system
 # files (.DS_Store, Thumbs.db) left on either side, which stop nothing, and a side that takes no change (a locked
 # index, a folder without the right to write), where a refused move leaves no copy.
 # Run: bash harness/bin/tests/profile-set-move-recover.test.sh; exit code 0 — everything passed.
@@ -283,7 +284,7 @@ kill_at_plain to-commit
 printf '# maX\n' >"$WF/product/map.md"
 run "$SET" -C "$R" --expect "$(fp)" --move silent >/dev/null 2>"$T/err"
 check "a copy in product/ changed: the next move exits 1" [ $? -eq 1 ]
-check "a copy in product/ changed: the reason names it" grep -q "docs/product/map.md" "$T/err"
+check "a copy in product/ changed: the reason names it" grep -q "copies changed since the move (product/map.md)" "$T/err"
 cp "$R/docs/product/map.md" "$WF/product/map.md"
 out="$(run "$SET" -C "$R" --expect "$(fp)" --move silent 2>"$T/err")"
 check "the copy in product/ put back by hand: the next move rolls back and moves" [ "$(json_get moved <<<"$out" | json_get recovered)" = rolled-back ]
@@ -315,22 +316,18 @@ check "killed after the profile was written: closed, not rolled back" [ "$(json_
 files_back() { present "$R/HANDOFF.md" && absent "$MARKER"; }
 mode_is "killed after the profile was written: Full mode, the files back" full files_back
 
-# A side moved on since the kill: refused, the marker named and kept; put back by hand, the next move goes on.
+# A person's commit on the side the files left stops nothing: it stays, and the next move goes on.
 FP="$(fp)"
 PROFILE_SET_MOVE_KILL_AT=from-commit run "$SET" -C "$R" --expect "$FP" --move silent >/dev/null 2>"$T/err"
 printf 'more\n' >>"$R/src/a.txt"
 g -C "$R" commit -q -am "a person's commit"
-run "$SET" -C "$R" --expect "$FP" --move silent >"$T/out" 2>"$T/err"
-check "a side moved on since the kill: exit 1" [ $? -eq 1 ]
-check "a side moved on: the reason names the marker" grep -q "move-in-progress.json" "$T/err"
-check "a side moved on: what is left is on stdout" [ "$(json_get leftover <"$T/out")" != undefined ]
-check "a side moved on: the marker kept" present "$MARKER"
-g -C "$R" reset -q --hard HEAD~1
 out="$(run "$SET" -C "$R" --expect "$FP" --move silent 2>"$T/err")"
-check "put back by hand: the next move rolls back and moves" [ "$(json_get moved <<<"$out" | json_get recovered)" = rolled-back ]
-back_to_full "put back by hand"
+check "a person's commit since the kill: the next move rolls back and moves" [ "$(json_get moved <<<"$out" | json_get recovered)" = rolled-back ]
+check "a person's commit since the kill: it stays" grep -q "a person's commit" <<<"$(git -C "$R" log --format=%s -2)"
+check "a person's commit since the kill: and what it holds" grep -q more "$R/src/a.txt"
+back_to_full "a person's commit since the kill"
 
-# --- a person's change after a kill: refused, the marker kept, nothing touched ------------------------------------
+# --- a person's change after a kill: in the way, it is refused and nothing is touched; else the files come back ------------------------------------
 # kill_at <step> [args…]: a move to Silent mode killed at that step.
 kill_at() {
     local at="$1"
@@ -350,6 +347,27 @@ refused() {
     mode_is "$label: still Full mode" full
 }
 
+# back_then_refused <label> <text the reason names> [args…]: the next move puts the killed one back, says so, and then
+# refuses for the person's change; the marker is gone, still Full mode.
+back_then_refused() {
+    local label="$1" text="$2"
+    shift 2
+    run "$SET" -C "$R" --expect "$(fp)" --move silent "$@" >"$T/out" 2>"$T/err"
+    check "$label: the next move exits 1" [ $? -eq 1 ]
+    # On Windows the message has the path with "\", and $R has it with "/".
+    tr '\\' '/' <"$T/err" >"$T/err-slashes"
+    check "$label: says the files are back" grep -qF "was rolled back first: its files are back in $R" "$T/err-slashes"
+    check "$label: the reason names it" grep -qF "$text" "$T/err"
+    check "$label: the files back" present "$R/HANDOFF.md" "$R/.scratch/epic-a/issues/01-one.md" "$R/docs/adr/0001-a.md"
+    check "$label: the marker gone" absent "$MARKER"
+    mode_is "$label: still Full mode" full
+}
+# move_then_back <label>: with that change taken away the move goes on; then back to Full mode.
+move_then_back() {
+    run "$SET" -C "$R" --expect "$(fp)" --move silent >/dev/null 2>"$T/err"
+    check "$1: the next move moves" [ $? -eq 0 ]
+    back_to_full "$1"
+}
 # recover_then_back <label>: the next move rolls the killed one back and moves; then back to Full mode.
 recover_then_back() {
     out="$(run "$SET" -C "$R" --expect "$(fp)" --move silent 2>"$T/err")"
@@ -369,9 +387,10 @@ g1_head="$(git -C "$T/g1" rev-parse HEAD)"
 # The side the files came to, both sides committed: a person's new ticket file there.
 kill_at profile --folder "$T/g1"
 printf '# 02 — new\n' >"$T/g1/.scratch/epic-a/issues/02-new.md"
-refused "a new file where the files came to" "02-new.md" --folder "$T/g1"
+back_then_refused "a new file where the files came to" "the Workflow folder has uncommitted changes" --folder "$T/g1"
 check "a new file where the files came to: the file kept" present "$T/g1/.scratch/epic-a/issues/02-new.md"
-rm -f "$T/g1/.scratch/epic-a/issues/02-new.md"
+rm -rf "$T/g1/.scratch"
+kill_at profile --folder "$T/g1"
 # A file git does not see (ignored there) is not the move's either: the rollback deletes the move's files by name,
 # never a folder whole, so it stays; the new move then finds .scratch there and refuses.
 printf 'notes\n' >"$T/g1/.scratch/notes.log"
@@ -397,15 +416,20 @@ back_to_full "the edit undone by hand"
 
 # The move's own commit there, amended by a person with another file: not the move's commit any more.
 kill_at from-commit --folder "$T/g1"
-moved_commit="$(git -C "$T/g1" rev-parse HEAD)"
 printf 'extra\n' >"$T/g1/extra.txt"
 g -C "$T/g1" add extra.txt
 g -C "$T/g1" commit -q --amend --no-edit
-refused "the move's commit amended with another file" "changes files the move did not (extra.txt)" --folder "$T/g1"
-g -C "$T/g1" reset -q --hard "$moved_commit"
-out="$(run "$SET" -C "$R" --expect "$(fp)" --move silent --folder "$T/g1" 2>"$T/err")"
-check "the amend undone by hand: the next move rolls back and moves" [ "$(json_get moved <<<"$out" | json_get recovered)" = rolled-back ]
-back_to_full "the amend undone by hand"
+amended="$(git -C "$T/g1" rev-parse HEAD)"
+run "$SET" -C "$R" --expect "$(fp)" --move silent --folder "$T/g1" >"$T/out" 2>"$T/err"
+check "the move's commit amended with another file: the next move exits 1" [ $? -eq 1 ]
+check "the move's commit amended with another file: rolled back, and the commit to make named" grep -q "the move was rolled back; the copies are out of .* run git -C .* commit -m 'Take the copies of the workflow files out'" "$T/err"
+check "the move's commit amended with another file: the person's commit stays" [ "$(git -C "$T/g1" rev-parse HEAD)" = "$amended" ]
+check "the move's commit amended with another file: the copies gone, the other file there" bash -c "[ ! -e '$T/g1/HANDOFF.md' ] && [ -e '$T/g1/extra.txt' ]"
+check "the move's commit amended with another file: the marker gone" absent "$MARKER"
+g -C "$T/g1" commit -q -m 'Take the copies of the workflow files out'
+run "$SET" -C "$R" --expect "$(fp)" --move silent --folder "$T/g1" >/dev/null 2>"$T/err"
+check "that commit made: the next move moves" [ $? -eq 0 ]
+back_to_full "that commit made"
 
 # The copies cannot be unstaged there (another git holds the index): they are not deleted either, the marker stays,
 # and once that git is done the next move finishes the rollback.
@@ -434,27 +458,24 @@ back_to_full "the copy put back by hand"
 # The side the files left, not yet committed there: a person's edit of another file.
 kill_at to-commit
 printf 'more\n' >>"$R/src/a.txt"
-refused "an edit where the files left (before its commit)" "src/a.txt"
+back_then_refused "an edit where the files left (before its commit)" "the repository has uncommitted changes"
 check "an edit where the files left: the edit kept" grep -q more "$R/src/a.txt"
 g -C "$R" checkout -q -- src/a.txt
-recover_then_back "that edit undone by hand"
+move_then_back "that edit undone by hand"
 
 # The side the files left, committed there: a person's new file.
 kill_at profile
 printf 'new\n' >"$R/new.txt"
-refused "a new file where the files left (committed)" "new.txt"
+back_then_refused "a new file where the files left (committed)" "the repository has uncommitted changes"
 check "a new file where the files left: it stays" present "$R/new.txt"
 rm -f "$R/new.txt"
-recover_then_back "that file removed by hand"
+move_then_back "that file removed by hand"
 
-# The repository rewritten under the marker: said as such, not as "commits since".
+# The repository's last commit rewritten under the marker, on the same branch: the files stand there, nothing is in the way.
 kill_at to-commit
 base="$(git -C "$R" rev-parse HEAD)"
 g -C "$R" commit -q --amend --allow-empty -m "rewritten"
-refused "the repository not at the marker's commit" "is not at the commit"
-check "the repository not at the marker's commit: not called commits since" bash -c "! grep -q 'has commits since' '$T/err'"
-g -C "$R" reset -q --hard "$base"
-recover_then_back "the repository put back by hand"
+recover_then_back "the last commit rewritten"
 
 # System files (.DS_Store, Thumbs.db) are nobody's change: ones already on both sides, and ones that appear after the
 # kill, untracked or ignored, stay where they are, and the rollback goes on. The Workflow folder is a new one here.
@@ -481,20 +502,20 @@ rm -rf "$T/sys0/.git"
 out="$(run "$SET" -C "$R" --expect "$(fp)" --move silent --folder "$T/sys0" 2>"$T/err")"
 check "a .DS_Store, killed before git init: the next move rolls back and moves" [ "$(json_get moved <<<"$out" | json_get recovered)" = rolled-back ]
 back_to_full "a .DS_Store, killed before git init"
-# A system file git tracked is the move's: a new one in its place would be written over, so nothing is touched.
+# A system file git tracked is the move's: a new one in its place is not written over.
 printf 'tracked\n' >"$R/docs/adr/Thumbs.db"
 g -C "$R" add -f docs/adr/Thumbs.db
 g -C "$R" commit -q -m thumbs
 kill_at profile
 mkdir -p "$R/docs/adr"
 printf 'new\n' >"$R/docs/adr/Thumbs.db"
-refused "a new system file where a moved one was" "has changes since the marker"
+back_then_refused "a new system file where a moved one was" "the repository has uncommitted changes"
 check "a new system file where a moved one was: kept" grep -q new "$R/docs/adr/Thumbs.db"
-rm -f "$R/docs/adr/Thumbs.db"
-recover_then_back "that system file removed by hand"
+g -C "$R" checkout -q -- docs/adr/Thumbs.db
+move_then_back "that system file put back by hand"
 
 # Tickets git ignores and tracks all the same (`git add -f`): git status is silent on a new file at the place of a
-# moved one. Written after the kill it is a person's: refused by name, not written over.
+# moved one. Written after the kill it is a person's: not written over.
 printf '/.scratch\n' >"$R/.gitignore"
 g -C "$R" add .gitignore
 g -C "$R" commit -q -m "ignore the tickets"
@@ -503,19 +524,22 @@ kill_at profile
 mkdir -p "$R/.scratch/epic-a/issues"
 printf 'written anew\n' >"$R/$ONE"
 check "an ignored new file where a moved one was: git status is silent" clean "$R"
-refused "an ignored new file where a moved one was" "$ONE"
+back_then_refused "an ignored new file where a moved one was" "the repository has uncommitted changes"
 check "an ignored new file where a moved one was: kept" grep -q "written anew" "$R/$ONE"
-rm -f "$R/$ONE"
-recover_then_back "that new file removed by hand"
-# Killed between the removal and its commit: the files are gone from git's index, and one is written anew.
+g -C "$R" checkout -q -- "$ONE"
+move_then_back "that new file put back by hand"
+# Killed between the removal and its commit: the files are gone from git's index, and one is written anew. The kill comes
+# before the removal, so the removal and what the marker says of it are made here.
 kill_at from-commit
+check "killed before the removal: the marker says it had not begun" grep -q '"removing": false' "$MARKER"
+sed 's/"removing": false/"removing": true/' "$MARKER" >"$T/marker" && mv "$T/marker" "$MARKER"
 g -C "$R" rm -r -q -- .scratch
 mkdir -p "$R/.scratch/epic-a/issues"
 printf 'written anew\n' >"$R/$ONE"
-refused "an ignored new file before the commit of the removal" "$ONE"
+back_then_refused "an ignored new file before the commit of the removal" "the repository has uncommitted changes"
 check "an ignored new file before the commit of the removal: kept" grep -q "written anew" "$R/$ONE"
-rm -f "$R/$ONE"
-recover_then_back "that new file removed by hand, before the commit"
+g -C "$R" checkout -q -- "$ONE"
+move_then_back "that new file put back by hand, before the commit"
 # A file (or a link) where a folder of the moved files was.
 kill_at profile
 printf 'a file\n' >"$R/.scratch"

@@ -3,7 +3,8 @@
 // one registered Project whose repository holds tickets, a spec, an ADR and a state file. Full -> Silent moves
 // them into the default Workflow folder with a commit on each side, and bin/profile prints mode silent; Silent
 // -> Full brings them back. A Session of the Project at work refuses the move before profile-set runs; an idle
-// one does not. Uncommitted changes and an open PR of a ticket's branch are refused by the Harness with
+// one does not, unless it is a Product Session (ticket 505); a git worktree of the Project outside its root is the
+// Project's. A move cut off inside git is of profile-move-cut.test.ts. Uncommitted changes and an open PR of a ticket's branch are refused by the Harness with
 // nothing changed, and so are workflow files git ignores, by name; system files (.DS_Store) stand in no move's
 // way; a failure half-way leaves both sides and the Profile as they were. Over the real Tickets and
 // documents watches (WorkflowHub, DocsHub) and the real layout reader (bin/profile, bin/ticket), the watches
@@ -17,6 +18,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { SessionRegistry } from '../../src/main/agent/session/registry'
 import { DocsHub } from '../../src/main/docs/watch'
 import { readProjectLayout, type ProjectLayout } from '../../src/main/workflow/folder'
 import type { ProfileRun, ProfileRunner } from '../../src/main/workflow/profile'
@@ -37,6 +39,7 @@ vi.mock('../../src/main/harness/script-env', () => ({ harnessScriptEnv: () => Pr
 
 const { profileEditHandlers, holdProjectWatches, moveSessionsOf } = await import('../../src/main/ipc/profile-edit')
 const { docsSource } = await import('../../src/main/ipc/docs')
+const { idle } = await import('../../src/main/update/idle')
 type Handlers = ReturnType<typeof profileEditHandlers>
 type Run = { code: number | null; stdout: string; stderr: string }
 
@@ -49,7 +52,7 @@ let workflow: string
 let profileJson: string
 let ghAnswer: string
 let failAt: string
-let sessions: { cwd: string; state: SessionState; backgroundTasks?: number }[]
+let sessions: { cwd: string; state: SessionState; backgroundTasks?: number; product?: boolean }[]
 let holds: string[]
 let moves: string[][]
 let forgotten: string[]
@@ -128,9 +131,9 @@ function layoutCache(): { get: (root: string) => Promise<ProjectLayout>; forget:
 
 const profileField = (field: string): string => spawnSync(NODE, [join(BIN, 'profile'), '-C', repo, '--field', field], { env: harnessEnv(), encoding: 'utf8', windowsHide: true }).stdout.trim()
 
-const handlers = (): Handlers =>
+const handlers = (others: readonly string[] = []): Handlers =>
   profileEditHandlers({
-    projects: () => [{ path: repo }],
+    projects: () => [repo, ...others].map((path) => ({ path })),
     profileSet,
     layouts: layoutCache(),
     sessions: () => Promise.resolve(sessions),
@@ -297,16 +300,153 @@ describe('profileEdit.move over the real bin/profile-set --move', () => {
     expect(((await move(module, 'full')) as { reason: string }).reason).toContain('2 Sessions of the Project have a background task running')
   })
 
-  it('the live Sessions of the app come with the number of their background tasks', () => {
+  it.each<SessionState>(['starting', 'idle', 'busy', 'needs_permission', 'error'])('an open Product Session refuses the move, in the state %s too', async (state) => {
+    const module = handlers()
+    const before = profileText()
+    sessions = [{ cwd: repo, state, product: true }]
+    const refused = (await move(module, 'silent')) as { status: string; reason: string }
+    expect(refused).toEqual({ status: 'refused', reason: 'a Product Session of the Project is open, and it writes only to the folder it was started with: close it, then move the files' })
+    expect([moves, holds]).toEqual([[], []])
+    expect(profileText()).toBe(before)
+
+    // One of another Project stops nothing.
+    sessions = [{ cwd: join(scratch, 'elsewhere'), state, product: true }]
+    expect(await move(module, 'silent')).toMatchObject({ status: 'moved' })
+  })
+
+  it('a Session in a git worktree of the Project outside its root counts as one inside it', async () => {
+    const outside = join(scratch, 'trees', '05')
+    const other = join(scratch, 'other')
+    git(repo, 'worktree', 'add', '-q', '-b', 'side', outside)
+    git(scratch, 'init', '-q', other)
+    // The other repository is a Project of worfy too.
+    const module = handlers([other])
+    sessions = [{ cwd: outside, state: 'busy' }]
+    expect(((await move(module, 'silent')) as { reason: string }).reason).toContain('a Session of the Project is at work')
+    sessions = [{ cwd: join(outside, 'src'), state: 'idle', backgroundTasks: 1 }]
+    expect(((await move(module, 'silent')) as { reason: string }).reason).toContain('has a background task running')
+    sessions = [{ cwd: outside, state: 'idle', product: true }]
+    expect(((await move(module, 'silent')) as { reason: string }).reason).toContain('a Product Session of the Project is open')
+    expect(moves).toEqual([])
+    sessions = [{ cwd: outside, state: 'idle' }, { cwd: other, state: 'busy' }]
+    expect(await move(module, 'silent')).toMatchObject({ status: 'moved' })
+  })
+
+  it('a Product Session of a Project inside this one stops the move of that one only; one in the Workflow folder is of this one', async () => {
+    const nested = join(repo, 'packages', 'inner')
+    mkdirSync(nested, { recursive: true })
+    const module = handlers([nested])
+    sessions = [{ cwd: nested, state: 'idle', product: true }]
+    expect(await move(module, 'silent')).toMatchObject({ status: 'moved' })
+    sessions = [{ cwd: join(workflow, 'product'), state: 'idle', product: true }]
+    expect(((await move(module, 'full')) as { reason: string }).reason).toContain('a Product Session of the Project is open')
+  })
+
+  it.each([
+    ['a Product Session opened', { state: 'idle', product: true }, 'a Product Session of the Project is open'],
+    ['a Session set to work', { state: 'busy' }, 'a Session of the Project is at work'],
+  ] as const)('%s after the first look, before the files move, stops the move', async (_what, session, reason) => {
+    let release = 0
+    const module = profileEditHandlers({
+      projects: () => [{ path: repo }],
+      profileSet,
+      layouts: layoutCache(),
+      sessions: () => Promise.resolve(sessions),
+      holdWatches: () => {
+        sessions = [{ cwd: repo, ...session }]
+        return Promise.resolve(() => {
+          release += 1
+          return Promise.resolve()
+        })
+      },
+    })
+    sessions = []
+    const before = profileText()
+    expect(((await move(module, 'silent')) as { status: string; reason: string }).reason).toContain(reason)
+    expect([moves, release, profileText()]).toEqual([[], 1, before])
+  })
+
+  it('a Product Session opened while the files move is named in the answer; one of another Project, or a look that fails, is not', async () => {
+    let after: () => Promise<typeof sessions> = () => Promise.resolve([{ cwd: repo, state: 'idle', product: true }])
+    let ran = false
+    const module = profileEditHandlers({
+      projects: () => [{ path: repo }],
+      profileSet: async (args, stdin) => {
+        const run = await profileSet(args, stdin)
+        ran = args.includes('--move')
+        return run
+      },
+      layouts: layoutCache(),
+      sessions: () => (ran ? after() : Promise.resolve([])),
+      holdWatches: () => Promise.resolve(() => Promise.resolve()),
+    })
+    expect(await move(module, 'silent')).toMatchObject({ status: 'moved', productOpened: true })
+    after = () => Promise.resolve([{ cwd: join(scratch, 'elsewhere'), state: 'idle', product: true }])
+    expect(await move(module, 'full')).not.toHaveProperty('productOpened')
+    after = () => Promise.reject(new Error('no registry'))
+    const last = await move(module, 'silent')
+    expect(last).toMatchObject({ status: 'moved' })
+    expect(last).not.toHaveProperty('productOpened')
+  })
+
+  it('while the files move nothing reads as idle for "Restart when idle"; after the move, a failed one too, it does', async () => {
+    const quiet = (): boolean => idle({ sessions: () => [], autopilot: () => [] })
+    const seen: boolean[] = []
+    let answer: () => Promise<Run> = () => Promise.resolve({ code: 1, stdout: JSON.stringify({ ok: false, errors: [{ path: '', message: 'no' }] }), stderr: '' })
+    let watches: () => Promise<() => Promise<void>> = () => Promise.resolve(() => Promise.resolve())
+    const module = profileEditHandlers({
+      projects: () => [{ path: repo }],
+      profileSet: (args, stdin) => {
+        if (!args.includes('--move')) return profileSet(args, stdin)
+        seen.push(quiet())
+        return answer()
+      },
+      layouts: layoutCache(),
+      sessions: () => Promise.resolve([]),
+      holdWatches: () => watches(),
+    })
+    expect(quiet()).toBe(true)
+    expect(await move(module, 'silent')).toEqual({ status: 'refused', reason: 'no' })
+    expect([seen, quiet()]).toEqual([[false], true])
+    answer = () => Promise.reject(new Error('did not start'))
+    await expect(move(module, 'silent')).rejects.toThrow('did not start')
+    expect(quiet()).toBe(true)
+    watches = () => Promise.reject(new Error('no watch'))
+    await expect(move(module, 'silent')).rejects.toThrow('no watch')
+    expect([seen, quiet()]).toEqual([[false, false], true])
+  })
+
+  it('a move cut off inside git is answered as refused, not as one to put right by hand', async () => {
+    const said = 'git rm of the moved files failed: ended by SIGTERM; the move was interrupted'
+    const module = profileEditHandlers({
+      projects: () => [{ path: repo }],
+      profileSet: (args, stdin) => (args.includes('--move') ? Promise.resolve({ code: 1, stdout: JSON.stringify({ ok: false, errors: [{ path: '', message: said }], interrupted: true }), stderr: '' }) : profileSet(args, stdin)),
+      layouts: layoutCache(),
+      sessions: () => Promise.resolve([]),
+      holdWatches: () => Promise.resolve(() => Promise.resolve()),
+    })
+    expect(await move(module, 'silent')).toEqual({ status: 'refused', reason: said })
+  })
+
+  it('the live Sessions of the app come with the number of their background tasks and whether they are Product Sessions', () => {
     const tasks: Record<string, number> = { a: 0, b: 2 }
     const registry = {
       list: () => Object.keys(tasks).map((id) => ({ sessionId: id, sdkSessionId: null, cwd: `/w/${id}`, state: 'idle' })),
-      get: (id: string) => ({ backgroundTasks: () => Array.from({ length: tasks[id]! }) }),
+      get: (id: string) => ({ kind: id === 'a' ? 'product' : undefined, backgroundTasks: () => Array.from({ length: tasks[id]! }) }),
     }
     expect(moveSessionsOf(registry as never)).toEqual([
-      { cwd: '/w/a', state: 'idle', backgroundTasks: 0 },
-      { cwd: '/w/b', state: 'idle', backgroundTasks: 2 },
+      { cwd: '/w/a', state: 'idle', backgroundTasks: 0, product: true },
+      { cwd: '/w/b', state: 'idle', backgroundTasks: 2, product: false },
     ])
+  })
+
+  it('a Product Session of either Vendor is known as one from its launch in the real registry, before its agent has started', () => {
+    const never = { start: () => new Promise<never>(() => undefined), resume: () => new Promise<never>(() => undefined) }
+    const registry = new SessionRegistry({ sessionsOf: () => never })
+    for (const [cwd, vendor, kind] of [['/w/plain', 'claude', undefined], ['/w/claude', 'claude', 'product'], ['/w/codex', 'codex', 'product']] as const)
+      registry.start(cwd, undefined, () => undefined, undefined, { unattended: false, ...(kind === undefined ? {} : { kind }) }, undefined, vendor)
+    expect(moveSessionsOf(registry).map(({ cwd, product }) => [cwd, product])).toEqual([['/w/plain', false], ['/w/claude', true], ['/w/codex', true]])
+    registry.closeAll()
   })
 
   it('uncommitted changes and an open PR of a ticket are refused with the reason; nothing changes', async () => {
@@ -556,7 +696,7 @@ describe('profileEdit.move over the real bin/profile-set --move', () => {
     writeFileSync(join(harnessHome, 'projects', 'demo', '.move-in-progress.json'), '{}\n')
     expect((await read(handlers())).interrupted).toBe(true)
     const left = ['taking back the commit in /x: git reset --keep failed']
-    const answer = { code: 1, stdout: JSON.stringify({ ok: false, errors: [{ path: '', message: 'failed at to-commit; the move was rolled back, except: …' }], leftover: left }), stderr: '' }
+    const answer = { code: 1, stdout: JSON.stringify({ ok: false, errors: [{ path: '', message: 'failed at to-commit; the move could not be put back: …' }], leftover: left }), stderr: '' }
     const module = profileEditHandlers({
       projects: () => [{ path: repo }],
       profileSet: (args, stdin) => (args.includes('--move') ? Promise.resolve(answer) : profileSet(args, stdin)),
@@ -564,7 +704,7 @@ describe('profileEdit.move over the real bin/profile-set --move', () => {
       sessions: () => Promise.resolve([]),
       holdWatches: () => Promise.resolve(() => Promise.resolve()),
     })
-    expect(await move(module, 'silent')).toEqual({ status: 'failed', reason: 'failed at to-commit; the move was rolled back, except: …', left })
+    expect(await move(module, 'silent')).toEqual({ status: 'failed', reason: 'failed at to-commit; the move could not be put back: …', left })
   })
 
   it('a stranger fingerprint of mode and folder is a conflict, and nothing moves', async () => {

@@ -273,7 +273,7 @@ workflow files git ignores or does not list under the profile's path, or lists u
 (they would stay behind), a repository behind its main branch on the way to Silent mode (the older versions would move),
 an open PR of a ticket's branch and Full mode for several repositories before any write, and a failure half-way puts both sides back
 (`lib/workflow-move.cjs`). A marker beside `profile.json` (`.move-in-progress.json`) lets the next `--move` roll back a
-move that was killed half-way. The qmd collections `<name>-docs` and `<name>-tickets` are not moved: after `qmd
+move that was killed half-way, or whose git was: a move cut off inside git puts nothing back itself. The qmd collections `<name>-docs` and `<name>-tickets` are not moved: after `qmd
 collection remove` of both and `profile-set --field qmd --reset`, `qmd-collections <name>` makes them at the new place.
 The header of `bin/profile-set` holds the details.
 

@@ -271,6 +271,9 @@ export function EditProfile({ project, machine, readOnly, onClose, onSaved }: Ed
     setMessage(null)
     const result = await call('profileEdit.move', { root: project.path, to, folder, expected: read.fixedFingerprint })
     setMoving(false)
+    // Whatever the answer: a move that was refused may have put an earlier one back, and one that was stopped (its time
+    // limit) leaves its marker. The form then says what the Project has now.
+    setReads((count) => count + 1)
     if (!result.ok) {
       setMessage({ error: true, text: failureReason('profileEdit.move', result.error) })
       return
@@ -282,6 +285,7 @@ export function EditProfile({ project, machine, readOnly, onClose, onSaved }: Ed
         const where = answer.mode === 'silent' ? 'Moved to Silent mode' : 'Moved to Full mode'
         const notes = [
           answer.notInMain ? `worfy shows the Tickets from ${answer.notInMain.main}, which does not have this commit yet: it is on the branch ${answer.notInMain.branch} of the repository. The Tickets appear once it is in ${answer.notInMain.main}.` : null,
+          answer.productOpened ? 'A Product Session was opened while the files moved and may still write to the old folder: close it and open it again.' : null,
           answer.recovered === 'rolled-back' ? 'A move stopped half-way before was rolled back first.' : null,
           answer.recovered === 'finished' ? 'A move stopped half-way before had finished; only its marker was left.' : null,
           answer.ignored.length > 0 ? `${answer.ignored.length === 1 ? '1 file is' : `${answer.ignored.length} files are`} ignored by the .gitignore at the new place and committed all the same: ${answer.ignored.join(', ')}.` : null,
@@ -289,11 +293,9 @@ export function EditProfile({ project, machine, readOnly, onClose, onSaved }: Ed
           answer.warning ? `The profile change is not in the Harness history: ${answer.warning}` : null,
         ].filter((note): note is string => note !== null)
         setMessage({ error: false, text: [`${where}: ${files}, committed in the repository and in the Workflow folder.`, ...notes].join(' ') })
-        setReads((count) => count + 1)
         return
       }
       case 'conflict':
-        setReads((count) => count + 1)
         setMessage({ error: true, text: PROFILE_CHANGED })
         return
       case 'busy':
@@ -303,7 +305,6 @@ export function EditProfile({ project, machine, readOnly, onClose, onSaved }: Ed
         setMessage({ error: true, text: `Not moved: ${answer.reason}` })
         return
       case 'failed':
-        setReads((count) => count + 1)
         setMessage({ error: true, text: `The move failed and was not fully rolled back: ${answer.reason}. Put right by hand: ${answer.left.join('; ')}` })
     }
   }

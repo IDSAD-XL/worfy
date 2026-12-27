@@ -5,6 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent, SessionState } from '../../src/shared/agent/events'
 import type { AutopilotState } from '../../src/shared/ipc/autopilot'
+import { moveStarted } from '../../src/main/projects/moves-in-flight'
 import type { RunStarted } from '../../src/main/schedules/run'
 import { ScheduleScheduler, type ScheduleSchedulerDeps } from '../../src/main/schedules/scheduler'
 import { autopilotRuns, idle, IdleWatch, IDLE_POLL_MS, type IdleRun, type IdleSession } from '../../src/main/update/idle'
@@ -200,6 +201,35 @@ describe('IdleWatch', () => {
     expect(heard).toEqual([false])
     warn.mockRestore()
     stop()
+  })
+})
+
+describe('a move of workflow files (worfy-polish ticket 505)', () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+
+  it('holds "Restart when idle" until the last move has ended', async () => {
+    const world = fakeWorld()
+    const watch = new IdleWatch({ sources: world.sources, observe: world.observe })
+    const ends = [moveStarted(), moveStarted()] as const
+    const stop = watch.start()
+    try {
+      const restartNow = vi.fn(() => Promise.resolve({ outcome: 'quitting' as const }))
+      const intent = new RestartIntent({ idle: watch, restartNow })
+      expect(await intent.arm()).toEqual({ outcome: 'waiting' })
+      ends[0]()
+      // An end told twice counts once.
+      ends[0]()
+      await vi.advanceTimersByTimeAsync(3 * IDLE_POLL_MS)
+      expect(watch.recheck()).toBe(false)
+      expect(restartNow).not.toHaveBeenCalled()
+      ends[1]()
+      await vi.advanceTimersByTimeAsync(IDLE_POLL_MS)
+      expect(restartNow).toHaveBeenCalledTimes(1)
+    } finally {
+      for (const end of ends) end()
+      stop()
+    }
   })
 })
 
