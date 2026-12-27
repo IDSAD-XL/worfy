@@ -151,8 +151,8 @@ Under «worfy integrations» each Integration of the Project has a row:
 - **The Tools filter**: All (the default), Read only — the tools the service marks read-only — and Choose… for a list
   of names. Read only is not offered for a service that marks no tool either way, and the menu says why. The first Start
   work of a Project in the Jira view turns All of its Integration Jira and Confluence to Read only, once, and the view says
-  so; All set again by hand stays, and a list of names is never changed. A Project with epics In work from before gets the
-  same at the next start of worfy.
+  so; All set again by hand stays, and a list of names is never changed. An Integration removed and added again gets it
+  once more, at the next Start work. A Project with epics In work from before gets the same at the next start of worfy.
 - **Enabled** turns the Integration on or off in this Project only; off, the row says «Off in this Project».
   **Autopilot** («Available to Autopilot») is off for a new Integration.
 - **On in**: «Projects that turn it on» (the default) or «All Projects». An Integration on in all Projects stands in

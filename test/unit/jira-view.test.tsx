@@ -393,33 +393,41 @@ describe('what the agents may do in Jira (worfy-jira ticket 04)', () => {
 
   it('Read only is said, with what it does not cover: a claude.ai connector and the person`s own servers', async () => {
     const text = await lines({ label: 'Jira', tools: 'read-only' })
-    expect(text).toContain('can read Jira and cannot write into it: the first Start work sets the Integration «Jira» to Read only')
-    expect(text).toContain('worfy does not limit a claude.ai connector or an MCP server of your own')
+    expect(text).toBe('Agents here can only read Jira. A claude.ai connector or your own MCP server is not limited by this.Open Integrations')
     expect(screen.getByRole('note').className).toContain('quiet')
-    expect(buttons()).toEqual(['Open Integrations'])
+    // The rest is in the tooltip of worfy, for the keyboard too.
+    const said = 'The Integration «Jira» is set to Read only: the first Start work does it once. A Session started before that keeps its tools until a restart.'
+    expect(button('Open Integrations').getAttribute('aria-description')).toBe(said)
+    expect(button('Open Integrations').hasAttribute('title')).toBe(false)
+    act(() => button('Open Integrations').focus())
+    expect((await screen.findByRole('tooltip')).textContent).toBe(said)
   })
 
   it('All is a reminder that an agent can write', async () => {
-    expect(await lines({ label: 'Jira', tools: 'all' })).toContain('can write into Jira: the Integration «Jira» is set to All tools')
+    expect(await lines({ label: 'Jira', tools: 'all' })).toBe('Agents here can write into Jira: the Integration «Jira» is set to All tools. A claude.ai connector or your own MCP server is not limited either.Open Integrations')
     expect(screen.getByRole('note').className).not.toContain('quiet')
   })
 
   it.each([
-    ['own-writes', 'Some of these tools write into Jira.'],
-    ['own-reads', 'None of these tools writes into Jira.'],
-    ['own-unknown', 'worfy does not know yet whether some of these tools write into Jira.'],
-  ])('a list of the person`s own, %s', async (tools, words) => {
+    ['own-writes', false, 'Agents here can write into Jira: your list of tools of the Integration «Jira» has some that write.', null],
+    ['own-reads', true, 'Agents here can only read Jira.', 'has your own list of tools, and none of them writes into Jira'],
+    ['own-unknown', true, 'worfy does not know yet whether agents here can write into Jira by your list of tools.', 'Its service has not said yet which of them write'],
+  ])('a list of the person`s own, %s: quiet is %s', async (tools, quiet, words, hint) => {
     const text = await lines({ label: 'Jira', tools })
-    expect(text).toContain('your own list of tools of the Integration «Jira», and worfy left it as it is')
     expect(text).toContain(words)
+    expect(text).toContain('A claude.ai connector or your own MCP server is not limited')
+    expect(screen.getByRole('note').className.includes('quiet')).toBe(quiet)
+    const said = button('Open Integrations').getAttribute('aria-description')
+    if (hint === null) expect(said).toBeNull()
+    else expect(said).toContain(hint)
   })
 
-  it('two Integrations are two lines, and stay beside a failure', async () => {
-    answers['jira.open'] = answer({ epic: EPIC, state: { kind: 'failed', message: 'Jira says no.', access: [{ label: 'Jira A', tools: 'read-only' }, { label: 'Jira B', tools: 'all' }] } })
+  it('of several Integrations the line names those that write, and stays beside a failure', async () => {
+    answers['jira.open'] = answer({ epic: EPIC, state: { kind: 'failed', message: 'Jira says no.', access: [{ label: 'Jira A', tools: 'read-only' }, { label: 'Jira B', tools: 'all' }, { label: 'Jira C', tools: 'own-writes' }] } })
     await view()
     await open('ST-1')
     expect(screen.getByRole('alert').textContent).toContain('Jira says no.')
-    expect(screen.getByRole('note').textContent).toMatch(/«Jira A» to Read only.*«Jira B» is set to All tools/u)
+    expect(screen.getByRole('note').textContent).toMatch(/^Agents here can write into Jira: the Integration «Jira B» is set to All tools, and your list of tools of the Integration «Jira C» has some that write\./u)
   })
 })
 

@@ -67,8 +67,12 @@ function clock(iso: string, now: Date): string {
   return at.toDateString() === now.toDateString() ? time : `${at.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}, ${time}`
 }
 
-/** The failure in the words of the view; `readAt` — when the epic still on the screen was read. */
-export function jiraFailureText(failure: JiraFailure, now = new Date(), readAt: string | null = null): string {
+/**
+ * The failure in the words of the view; `readAt` — when the epic still on the screen was read. `kept` — a pause from the
+ * disk, which has no «Try again»: the words then name what asks Jira again.
+ */
+export function jiraFailureText(failure: JiraFailure, now = new Date(), readAt: string | null = null, kept = false): string {
+  const again = `open ${readAt === null ? 'an' : 'the'} epic by its key.`
   switch (failure.kind) {
     case 'off':
       return 'The Integration Jira and Confluence is off in this Project.'
@@ -77,13 +81,14 @@ export function jiraFailureText(failure: JiraFailure, now = new Date(), readAt: 
     case 'not-found':
       return 'Deleted, or hidden from you: Jira does not show this issue. worfy deletes nothing of what it keeps.'
     case 'unreachable':
-      return readAt === null ? 'Jira is not reachable. Check the network, then try again.' : `Jira is not reachable. Showing what was read at ${clock(readAt, now)}.`
+      if (readAt !== null) return `Jira is not reachable. Showing what was read at ${clock(readAt, now)}.${kept ? ` To ask Jira again, ${again}` : ''}`
+      return `Jira is not reachable. Check the network, then ${kept ? again : 'try again.'}`
     case 'closed':
-      return `Jira does not let worfy use the tool ${failure.tool}. An administrator of your Atlassian organization can open it.`
+      return `Jira does not let worfy use the tool ${failure.tool}. An administrator of your Atlassian organization can open it.${kept ? ` After that, ${again}` : ''}`
     case 'limit':
       return failure.until === undefined ? 'Jira asks to wait.' : `Jira asks to wait until ${clock(failure.until, now)}.`
     case 'unknown-form':
-      return 'Jira answered in a form worfy does not know. Nothing was saved, and what was read before stays.'
+      return `Jira answered in a form worfy does not know. Nothing was saved, and what was read before stays.${kept ? ` To ask Jira again, ${again}` : ''}`
     case 'refused':
       return failure.message
   }

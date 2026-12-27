@@ -3,6 +3,7 @@
 import type { JiraAccess, JiraState } from '../../shared/jira/state'
 import { useNow } from '../limits/useLimits'
 import { Button } from '../theme/Button'
+import { Tooltip } from '../theme/kit/Tooltip'
 import { showToast } from '../toast/toasts'
 
 export interface JiraStateLineProps {
@@ -68,35 +69,45 @@ async function copyReport(report: string): Promise<void> {
   }
 }
 
-function accessText({ label, tools }: JiraAccess): string {
-  const own = `The agents of this Project have your own list of tools of the Integration «${label}», and worfy left it as it is.`
+/** What the line leaves out, in the tooltip of its button; undefined when it says everything. */
+function accessHint({ label, tools }: JiraAccess): string | undefined {
   switch (tools) {
     case 'read-only':
-      return `The agents of this Project can read Jira and cannot write into it: the first Start work sets the Integration «${label}» to Read only. Sessions started before that keep their tools until a restart.`
-    case 'all':
-      return `The agents of this Project can write into Jira: the Integration «${label}» is set to All tools.`
-    case 'own-writes':
-      return `${own} Some of these tools write into Jira.`
+      return `The Integration «${label}» is set to Read only: the first Start work does it once. A Session started before that keeps its tools until a restart.`
     case 'own-reads':
-      return `${own} None of these tools writes into Jira.`
+      return `The Integration «${label}» has your own list of tools, and none of them writes into Jira. worfy left it as it is.`
     case 'own-unknown':
-      return `${own} worfy does not know yet whether some of these tools write into Jira.`
+      return `The Integration «${label}» has your own list of tools, and worfy left it as it is. Its service has not said yet which of them write.`
+    case 'all':
+    case 'own-writes':
+      return undefined
   }
 }
 
+const NOT_LIMITED = 'A claude.ai connector or your own MCP server is not limited by this.'
+
+/** One line while the agents cannot write into Jira by an Integration, and a loud one, about those that let them, when they can. */
 function Access({ access, onSettings }: { access: readonly JiraAccess[]; onSettings: () => void }) {
-  const writes = access.some(({ tools }) => tools === 'all' || tools === 'own-writes')
-  return (
-    <div className={writes ? 'w-jira-state' : 'w-jira-state w-jira-state--quiet'} role="note">
-      <div className="w-jira-state__lines">
-        {access.map((each, index) => (
-          <p key={index} className="w-jira-state__text">
-            {accessText(each)}
-          </p>
-        ))}
-        <p className="w-jira-state__text">worfy does not limit a claude.ai connector or an MCP server of your own: through one of them an agent can still write into Jira.</p>
+  const writes = access.flatMap(({ label, tools }) =>
+    tools === 'all' ? [`the Integration «${label}» is set to All tools`] : tools === 'own-writes' ? [`your list of tools of the Integration «${label}» has some that write`] : [],
+  )
+  if (writes.length > 0) {
+    return (
+      <div className="w-jira-state" role="note">
+        <p className="w-jira-state__text">Agents here can write into Jira: {writes.join(', and ')}. A claude.ai connector or your own MCP server is not limited either.</p>
+        <Button onClick={onSettings}>Open Integrations</Button>
       </div>
-      <Button onClick={onSettings}>Open Integrations</Button>
+    )
+  }
+  const unknown = access.some(({ tools }) => tools === 'own-unknown')
+  return (
+    <div className="w-jira-state w-jira-state--quiet" role="note">
+      <p className="w-jira-state__text">
+        {unknown ? 'worfy does not know yet whether agents here can write into Jira by your list of tools.' : 'Agents here can only read Jira.'} {NOT_LIMITED}
+      </p>
+      <Tooltip label={access.flatMap((each) => accessHint(each) ?? []).join(' ')}>
+        <Button onClick={onSettings}>Open Integrations</Button>
+      </Tooltip>
     </div>
   )
 }

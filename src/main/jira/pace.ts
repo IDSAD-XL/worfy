@@ -25,8 +25,11 @@ export const JIRA_PACE = Object.freeze({
   retryMostMs: 60 * MINUTE_MS,
   /** Jira asked to wait and did not say how long. */
   limitMs: 15 * MINUTE_MS,
-  /** The longest wait worfy believes: a wrong header, or a clock set back, must not close Jira for good. */
+  /** The shortest wait and the longest one worfy believes: a wrong header must neither let it ask at once nor close Jira for good. */
+  limitLeastMs: MINUTE_MS,
   limitMostMs: 24 * 60 * MINUTE_MS,
+  /** How long worfy waits for the list of tools, which tells whether a refused one was closed. */
+  toolsMs: 5_000,
 })
 
 const pauseSchema = z.object({
@@ -40,7 +43,7 @@ const pauseSchema = z.object({
   /** The call that failed. */
   tool: z.enum(JIRA_READ_TOOLS),
   fields: z.array(z.string()),
-  /** The sign-in that was refused: a new one ends the pause. */
+  /** The sign-in that was refused: a new one ends the pause of `sign-in` and of `closed`. */
   signIn: z.string().nullable(),
 })
 export type JiraPause = z.output<typeof pauseSchema>
@@ -113,8 +116,7 @@ export class JiraPace {
   pause(place: JiraPlace): JiraPause | undefined {
     const pause = this.kept(place)
     if (pause === undefined || pause.until === null) return pause
-    const left = Date.parse(pause.until) - this.now().getTime()
-    return left > 0 && left <= JIRA_PACE.limitMostMs ? pause : undefined
+    return Date.parse(pause.until) > this.now().getTime() ? pause : undefined
   }
 
   /** When the next scheduled read may go, the last good one being `last`; null — not before a person did something. */
@@ -128,12 +130,15 @@ export class JiraPace {
   /** The pause as it is remembered, its time over or not. */
   private kept(place: JiraPlace): JiraPause | undefined {
     const { id, signIn } = place.integration
+    const now = this.now().getTime()
     const limit = this.limits.get(id)
-    if (limit !== undefined && Date.parse(limit.until ?? '') > this.now().getTime()) return limit
+    if (limit !== undefined && Date.parse(limit.since) <= now && Date.parse(limit.until ?? '') > now) return limit
     this.limits.delete(id)
     const pause = this.watch(place)?.pause
-    if (pause === undefined || pause.integrationId !== id) return undefined
-    const signedInAgain = pause.cause === 'sign-in' && signIn !== null && signIn.at !== pause.signIn
+    // One that begins later than now: the clock was set back, and its times say nothing any more.
+    if (pause === undefined || pause.integrationId !== id || Date.parse(pause.since) > now) return undefined
+    // Another account may be let where the one before was not.
+    const signedInAgain = (pause.cause === 'sign-in' || pause.cause === 'closed') && signIn !== null && signIn.at !== pause.signIn
     return signedInAgain ? undefined : pause
   }
 
@@ -146,7 +151,7 @@ export class JiraPace {
   }
 
   /** The failure as the view tells it, once its pause is kept. */
-  private failed(place: JiraPlace, tool: JiraReadTool, failure: JiraFailure): JiraFailure {
+  failed(place: JiraPlace, tool: JiraReadTool, failure: JiraFailure): JiraFailure {
     if (failure.kind === 'off') return failure
     if (failure.kind === 'not-found' || failure.kind === 'refused') {
       this.answered(place, null)
@@ -161,7 +166,7 @@ export class JiraPace {
       failure.kind === 'unreachable'
         ? Math.min(JIRA_PACE.retryMs * 2 ** (tries - 1), JIRA_PACE.retryMostMs)
         : failure.kind === 'limit'
-          ? Math.min(failure.waitMs ?? JIRA_PACE.limitMs, JIRA_PACE.limitMostMs)
+          ? Math.min(Math.max(failure.waitMs ?? JIRA_PACE.limitMs, JIRA_PACE.limitLeastMs), JIRA_PACE.limitMostMs)
           : null
     const pause: JiraPause = {
       cause: failure.kind,

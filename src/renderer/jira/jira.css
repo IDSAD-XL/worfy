@@ -225,14 +225,12 @@
   justify-content: flex-end;
   gap: var(--space-2);
 }
-/* What the agents may do in Jira: quiet while they can only read it. */
-.w-jira-state__lines {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
+.w-jira-state__buttons:empty {
+  display: none;
 }
+/* What the agents may do in Jira: quiet while they can only read it. */
 .w-jira-state--quiet {
+  padding-block: 4px;
   background: var(--surface-raised);
 }
 .w-jira-state--quiet .w-jira-state__text {
@@ -243,6 +241,9 @@
   .w-jira-state {
     flex-direction: column;
     align-items: flex-start;
+  }
+  .w-jira-state--quiet {
+    padding-block: 10px;
   }
 }
 

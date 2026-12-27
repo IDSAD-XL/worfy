@@ -25,6 +25,8 @@ vi.mock('electron', () => ({ app: { on: () => undefined } }))
 
 const URL_1 = `${SITE.url}/browse/ST-1`
 const INTEGRATION = '00000000-0000-4000-8000-0000000000e1'
+/** The id of an Integration that was removed and added again. */
+const REPLACED = '00000000-0000-4000-8000-0000000000e2'
 const MINUTE = 60_000
 const START = Date.parse('2026-12-27T10:00:00.000Z')
 const FAILED_AT = START + 5 * MINUTE
@@ -35,6 +37,10 @@ let store: IntegrationStore
 let proxy: IntegrationProxy
 let now: number
 let call: ReturnType<typeof start>
+/** The Projects whose windows were told that something changed. */
+let changed: string[]
+/** What the service answers to `tools/list` in place of the fake. */
+let tools: ((id: string) => ReturnType<IntegrationProxy['serviceToolsOf']>) | undefined
 
 const fixture = <T>(name: string): T => JSON.parse(readFileSync(join(import.meta.dirname, '..', 'fixtures', 'jira', `${name}.json`), 'utf8')) as T
 const http = (name: string): StubRefusal => fixture<{ status: number; headers: Record<string, string>; body: unknown }>(name)
@@ -58,8 +64,8 @@ function start() {
       integrations: () => store.list(),
       entries: (dir) => readProjectIntegrations(dir),
       request: (...args) => proxy.request(...args),
-      tools: (id) => proxy.serviceToolsOf(id),
-      changed: () => undefined,
+      tools: (id) => (tools ?? ((of) => proxy.serviceToolsOf(of)))(id),
+      changed: (projectId) => void changed.push(projectId),
       now: () => new Date(now),
     }),
   )
@@ -73,11 +79,11 @@ function start() {
 const PROJECTS = { p1: {}, p2: {} }
 
 /** The file of the Machine, written as it is: the store adds a service of the catalogue at its own address only. */
-function integration(over: Record<string, unknown> = {}): void {
+function integration(over: Partial<{ id: string }> & Record<string, unknown> = {}): void {
   const one = { id: INTEGRATION, service: 'atlassian', label: 'Jira', serverName: 'jira', transport: { kind: 'http', url: jira.url }, auth: 'bearer', headerName: null, signIn: null, onIn: 'all', ...over }
   writeFileSync(join(root, 'integrations', 'integrations.json'), JSON.stringify({ version: 1, integrations: [one] }))
   store = new IntegrationStore(join(root, 'integrations'))
-  store.setSecret(INTEGRATION, 'access', JIRA_TOKEN)
+  store.setSecret(one.id, 'access', JIRA_TOKEN)
 }
 
 const startWork = (over: Record<string, unknown> = {}): Promise<JiraScreen> => call('jira.startWork', { id: '10056', url: URL_1, ...over })
@@ -91,6 +97,8 @@ beforeEach(async () => {
   root = realpathSync(mkdtempSync(join(tmpdir(), 'worfy-jira-trouble-')))
   jira = await startFakeJira()
   now = START
+  changed = []
+  tools = undefined
   mkdirSync(join(root, 'integrations'))
   for (const id of ['p1', 'p2']) mkdirSync(dataDir(id), { recursive: true })
   integration()
@@ -165,6 +173,33 @@ describe('each trouble has its own words, and what was read stays', () => {
     expect(read(file('watch.json'))).toMatchObject({ pause: { cause: 'closed', tool: 'searchJiraIssuesUsingJql', until: null } })
   })
 
+  it('a list of tools that hangs: the refusal stays a refusal after a short wait, and another Project reads meanwhile', async () => {
+    await startWork()
+    await startWork({ projectId: 'p2' })
+    tools = () => new Promise(() => undefined)
+    let refusals = 0
+    jira.answer = (tool) => {
+      if (tool !== 'searchJiraIssuesUsingJql' || refusals > 0) return undefined
+      refusals += 1
+      return { content: [{ type: 'text', text: 'not enabled' }], isError: true }
+    }
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      let answered: JiraScreen | undefined
+      const asking = open().then((screen) => (answered = screen))
+      // In line behind the call that is refused, not behind the question it left.
+      expect((await open({ projectId: 'p2' })).state).toMatchObject({ kind: 'ready' })
+      expect([refusals, answered]).toEqual([1, undefined])
+      await vi.advanceTimersByTimeAsync(JIRA_PACE.toolsMs)
+      await asking
+      expect(answered?.state).toMatchObject({ kind: 'failed', message: 'Jira refused: not enabled' })
+      expect(JIRA_PACE.toolsMs).toBeLessThanOrEqual(JIRA_CALL_TIMEOUT_MS)
+      expect(existsSync(file('watch.json'))).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('the report of an unknown form names the tool and the fields, and no value of the answer', async () => {
     const answer = fixture<{ answer: Record<string, unknown> }>('getJiraIssue--unknown-form').answer
     jira.answer = (tool) => (tool === 'getJiraIssue' ? text(answer) : undefined)
@@ -221,9 +256,50 @@ describe('the line and the pauses', () => {
     expect(read(file('watch.json'))).toEqual({ version: 1 })
   })
 
-  it('a wait nobody means is cut to a day', async () => {
-    jira.refuse = onlyCalls({ status: 429, headers: { 'retry-after': '99999999' } })
-    expect(failed((await open()).state).until).toBe(new Date(START + JIRA_PACE.limitMostMs).toISOString())
+  it.each([
+    ['99999999', 24 * 60],
+    ['0', 1],
+    ['5', 1],
+    ['90', 1.5],
+  ])('Retry-After: %s is a pause of %d minutes: never less than one, nor more than a day', async (header, minutes) => {
+    jira.refuse = onlyCalls({ status: 429, headers: { 'retry-after': header } })
+    expect(failed((await open()).state).until).toBe(new Date(START + minutes * MINUTE).toISOString())
+  })
+
+  it.each(['the same run', 'a restart'])('a clock set back ends a pause that begins later than now: %s', async (run) => {
+    jira.refuse = onlyCalls(http('http--429'))
+    await open()
+    if (run === 'a restart') call = start()
+    now = START - 1
+    expect((await call('jira.list')).state).toEqual({ kind: 'ready' })
+    jira.refuse = undefined
+    expect((await open()).state).toEqual({ kind: 'ready' })
+  })
+
+  it('a pause is of its Integration: one added in place of it is asked at once', async () => {
+    jira.revoke(JIRA_TOKEN)
+    await open()
+    expect((await call('jira.list')).state).toMatchObject({ cause: 'sign-in' })
+    integration({ id: REPLACED })
+    expect((await call('jira.list')).state).toEqual({ kind: 'ready' })
+  })
+
+  it.each<[string, () => void, string, string]>([
+    ['unreachable', () => (jira.refuse = () => 'drop'), 'Jira is not reachable. Check the network, then open an epic by its key.', `Jira is not reachable. Showing what was read at ${clock(START)}. To ask Jira again, open the epic by its key.`],
+    ['closed', () => (jira.refuse = onlyCalls(http('http--403'))), 'can open it. After that, open an epic by its key.', 'can open it. After that, open the epic by its key.'],
+    [
+      'unknown-form',
+      () => (jira.answer = () => text({ data: {} })),
+      'what was read before stays. To ask Jira again, open an epic by its key.',
+      'what was read before stays. To ask Jira again, open the epic by its key.',
+    ],
+  ])('a pause from the disk has no «Try again», so its words say what asks Jira again: %s', async (cause, breakJira, alone, withEpic) => {
+    await startWork()
+    breakJira()
+    // The failure itself has the button.
+    expect(failed((await open()).state).message).not.toContain('by its key')
+    expect((await call('jira.list')).state).toMatchObject({ cause, kept: true, message: expect.stringContaining(alone) as string })
+    expect((await call('jira.show', { id: '10056' })).state).toMatchObject({ cause, kept: true, message: expect.stringContaining(withEpic) as string })
   })
 
   it('a pause outlives a restart, holds no text of the team, and a good answer ends it', async () => {
@@ -243,6 +319,18 @@ describe('the line and the pauses', () => {
     // Signed in again in Integrations: the line goes with no call to Jira.
     integration({ signIn: { account: null, site: null, at: '2026-12-27T10:01:00.000Z' } })
     expect((await call('jira.list')).state.kind).toBe('ready')
+  })
+
+  it.each([
+    ['closed', () => (jira.refuse = onlyCalls(http('http--403'))), 'ready'],
+    // A new sign-in changes nothing in the form of an answer.
+    ['unknown-form', () => (jira.answer = () => text({ data: {} })), 'failed'],
+  ])('a new sign-in, maybe of another account, and the pause %s', async (_cause, breakJira, kind) => {
+    breakJira()
+    await open()
+    expect((await call('jira.list')).state.kind).toBe('failed')
+    integration({ signIn: { account: null, site: null, at: '2026-12-27T10:01:00.000Z' } })
+    expect((await call('jira.list')).state.kind).toBe(kind)
   })
 
   it('Unlink says nothing of a pause: it was done', async () => {
@@ -306,27 +394,31 @@ describe('the line and the pauses', () => {
     expect(pace.due(place, new Date(now))).toEqual(new Date(now + 10 * MINUTE))
   })
 
-  it('a closed tool is not asked for again on its own; its own answer to a person ends the pause, another tool`s does not', async () => {
+  it.each<[string, () => void]>([
+    ['closed', () => (jira.refuse = (method, tool) => (method === 'tools/call' && tool === 'getJiraIssue' ? http('http--403') : undefined))],
+    ['that answers in an unknown form', () => (jira.answer = (tool) => (tool === 'getJiraIssue' ? text({ data: {} }) : undefined))],
+  ])('a tool %s is not asked for again on its own; its own answer to a person ends the pause, another tool`s does not', async (_name, breakJira) => {
     const pace = new JiraPace(() => new Date(now))
     const place = placeOf()
     const site = { id: SITE.cloudId, url: SITE.url }
-    jira.refuse = (method, tool) => (method === 'tools/call' && tool === 'getJiraIssue' ? http('http--403') : undefined)
-    await expect(clientOf(pace, place).issue(site, 'ST-1')).rejects.toThrow('getJiraIssue')
+    breakJira()
+    await expect(clientOf(pace, place).issue(site, 'ST-1')).rejects.toThrow()
     asked = 0
     now += 7 * 24 * 60 * MINUTE
     expect(pace.due(place, new Date(now))).toBeNull()
-    await expect(clientOf(pace, place).issue(site, 'ST-1')).rejects.toThrow('getJiraIssue')
+    await expect(clientOf(pace, place).issue(site, 'ST-1')).rejects.toThrow()
     expect(asked).toBe(0)
     await clientOf(pace, place, 'person').sites()
     expect(pace.due(place, new Date(now))).toBeNull()
     jira.refuse = undefined
+    jira.answer = undefined
     await clientOf(pace, place, 'person').issue(site, 'ST-1')
     expect(pace.due(place, new Date(now))).toEqual(new Date(now + 10 * MINUTE))
   })
 })
 
 describe('«Read only» for the Sessions of the Project', () => {
-  const entry = (tools: IntegrationTools) => ({ id: INTEGRATION, enabled: true, tools, autopilot: true })
+  const entry = (tools: IntegrationTools, id = INTEGRATION) => ({ id, enabled: true, tools, autopilot: true })
   const setTools = (tools: IntegrationTools): void => void writeProjectIntegrations(dataDir(), [entry(tools)])
   const access = async (): Promise<unknown> => (await call('jira.list')).state.access
   /** The tools a Session that starts now is given. */
@@ -377,7 +469,8 @@ describe('«Read only» for the Sessions of the Project', () => {
     [['getJiraIssue'], 'own-reads'],
   ])('a list of names of the person`s own, %s, stays as it is: %s', async (names, tools) => {
     setTools(names)
-    expect((await startWork()).state).toEqual({ kind: 'ready', access: [{ label: 'Jira', tools }] })
+    await startWork()
+    await vi.waitFor(async () => expect(await access()).toEqual([{ label: 'Jira', tools }]))
     expect(readProjectIntegrations(dataDir())).toEqual([entry(names)])
     // All chosen afterwards is a choice by hand too.
     setTools('all')
@@ -385,19 +478,45 @@ describe('«Read only» for the Sessions of the Project', () => {
     expect(readProjectIntegrations(dataDir())).toEqual([entry('all')])
   })
 
-  it('while the service was not asked, the view does not claim to know what the own list does', async () => {
+  it('an Integration added in place of another gets Read only once too, and the All set by hand on each stays', async () => {
+    await startWork()
+    setTools('all')
+    // Removed and added again: a new id, All by default, and nobody chose it.
+    integration({ id: REPLACED })
+    proxy = new IntegrationProxy({ store })
+    expect((await startWork()).state).toMatchObject({ access: [{ tools: 'read-only' }] })
+    expect(readProjectIntegrations(dataDir())).toEqual([entry('all'), { ...entry('read-only', REPLACED), autopilot: false }])
+    writeProjectIntegrations(dataDir(), [entry('all'), entry('all', REPLACED)])
+    await startWork()
+    integration()
+    proxy = new IntegrationProxy({ store })
+    expect((await startWork()).state).toMatchObject({ kind: 'ready' })
+    expect(readProjectIntegrations(dataDir())).toEqual([entry('all'), entry('all', REPLACED)])
+  })
+
+  it.each([
+    ['Start work', () => startWork()],
+    ['Open', () => open()],
+  ])('%s does not wait for the service to list its tools: the view does not claim to know, and is told when the list is there', async (_name, press) => {
     setTools(['getJiraIssue', 'editJiraIssue'])
+    tools = () => Promise.reject(new Error('not now'))
     await startWork()
     call = start()
-    expect(await access()).toEqual([{ label: 'Jira', tools: 'own-unknown' }])
-    await open()
+    let list: (value: Awaited<ReturnType<IntegrationProxy['serviceToolsOf']>>) => void = () => undefined
+    tools = () => new Promise((resolve) => (list = resolve))
+    expect((await press()).state).toEqual({ kind: 'ready', access: [{ label: 'Jira', tools: 'own-unknown' }] })
+    // Nor does another Project of the Integration.
+    expect((await open({ projectId: 'p2' })).state.kind).toBe('ready')
+    changed = []
+    list(await proxy.serviceToolsOf(INTEGRATION))
+    await vi.waitFor(() => expect(changed).toEqual(['p1']))
     expect(await access()).toEqual([{ label: 'Jira', tools: 'own-writes' }])
   })
 
   /** A link as a worfy from before this ticket left it. */
   const earlierLink = async (): Promise<void> => {
     await startWork()
-    writeFileSync(file('settings.json'), JSON.stringify({ ...read(file('settings.json')), readOnlySet: undefined }))
+    writeFileSync(file('settings.json'), JSON.stringify({ ...read(file('settings.json')), readOnlyFor: undefined }))
     setTools('all')
   }
 
@@ -407,7 +526,7 @@ describe('«Read only» for the Sessions of the Project', () => {
     const appStart = (): void => readOnlyForEarlierLinks([dataDir(), dataDir('p2')], () => store.list())
     appStart()
     expect(readProjectIntegrations(dataDir())).toEqual([entry('read-only')])
-    expect(read(file('settings.json'))).toMatchObject({ integrationId: INTEGRATION, readOnlySet: true })
+    expect(read(file('settings.json'))).toMatchObject({ integrationId: INTEGRATION, readOnlyFor: [INTEGRATION] })
     // A Project with no Jira link is not touched.
     expect(existsSync(join(dataDir('p2'), 'settings.json'))).toBe(false)
     setTools('all')
@@ -423,7 +542,7 @@ describe('«Read only» for the Sessions of the Project', () => {
     writeFileSync(file('settings.json', 'p2'), '{"version":2}')
     readOnlyForEarlierLinks([dataDir('p2'), dataDir()], () => [])
     expect(readProjectIntegrations(dataDir())).toEqual([entry('all')])
-    expect(read(file('settings.json')).readOnlySet).toBeUndefined()
+    expect(read(file('settings.json')).readOnlyFor).toBeUndefined()
     readOnlyForEarlierLinks([dataDir('p2'), dataDir()], () => store.list())
     expect(readProjectIntegrations(dataDir())).toEqual([entry('read-only')])
     expect(readFileSync(file('settings.json', 'p2'), 'utf8')).toBe('{"version":2}')

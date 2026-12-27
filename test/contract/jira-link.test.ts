@@ -125,7 +125,7 @@ describe('key → Start work → restart → Unlink', () => {
     expect(snapshot.version).toBe(1)
     expect(snapshot.epic.comments).toMatchObject({ total: 1, items: [{ author: 'Reporter One', body: 'Decision: the separator stays a comma.' }] })
     expect(snapshot.stories[1]?.comments.items.map((comment) => comment.body)).toEqual(['The font is ready.', 'Checked on a phone.'])
-    expect(read(join(dataDir('p1'), 'jira', 'settings.json'))).toEqual({ version: 1, integrationId: INTEGRATION, site: { id: SITE.cloudId, url: SITE.url }, readOnlySet: true })
+    expect(read(join(dataDir('p1'), 'jira', 'settings.json'))).toEqual({ version: 1, integrationId: INTEGRATION, site: { id: SITE.cloudId, url: SITE.url }, readOnlyFor: [INTEGRATION] })
 
     // After a restart the row and the epic come from the disk.
     const before = jira.calls.length
@@ -414,11 +414,11 @@ describe('the files', () => {
     await startWork()
     writeFileSync(file('10056', 'link.json'), JSON.stringify({ ...read(file('10056', 'link.json')), notNow: 'too early' }))
     const settings = join(dataDir('p1'), 'jira', 'settings.json')
-    writeFileSync(settings, JSON.stringify({ ...read(settings), readOnlySet: true, later: 1 }))
+    writeFileSync(settings, JSON.stringify({ ...read(settings), readOnlyFor: ['another'], later: 1 }))
     await call('jira.open', { ref: 'ST-1' })
     await startWork()
     expect(read(file('10056', 'link.json')).notNow).toBe('too early')
-    expect(read(settings)).toMatchObject({ readOnlySet: true, later: 1 })
+    expect(read(settings)).toMatchObject({ readOnlyFor: ['another', INTEGRATION], later: 1 })
   })
 
   it('a snapshot that cannot be written leaves nothing of a new epic', async () => {

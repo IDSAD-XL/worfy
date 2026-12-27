@@ -346,6 +346,58 @@ describe('the HTTP status and the wait of a refusal (worfy-jira ticket 04)', () 
     expect(await proxy.request(other, 'whoami', {}, ms(5_000))).toMatchObject({ failure: { kind: 'connection', status: 429, retryAfterMs: 7_000 } })
   })
 
+  it('only an answer to a call sets the wait: the stream of the service and a sign-in that go on beside it do not', async () => {
+    await integration(false)
+    const { url } = stub
+    let call = (): void => undefined
+    let refuseSignIn = (): void => undefined
+    const called = new Promise<void>((resolve) => (call = resolve))
+    const signInRefused = new Promise<void>((resolve) => (refuseSignIn = resolve))
+    const later = (): Promise<void> => new Promise((resolve) => setImmediate(resolve))
+    const beside = (status: number): Response => new Response('{}', { status, headers: { 'retry-after': '9' } })
+    const through = async (input: string | URL, init?: RequestInit): Promise<Response> => {
+      if (String(input) !== url) {
+        // The MCP SDK looks for the sign-in's address, then asks it for a new token.
+        if (init?.method === 'POST') refuseSignIn()
+        return beside(init?.method === 'POST' ? 429 : 404)
+      }
+      if (init?.method === 'GET') {
+        await called
+        return beside(401)
+      }
+      const headers = new Headers(init?.headers)
+      headers.set('authorization', `Bearer ${TOKEN_A}`)
+      const response = await fetch(input, { ...init, headers })
+      if (response.status !== 429) return response
+      const body = new Uint8Array(await response.arrayBuffer())
+      // The answer to the call is here, and its text comes only after the sign-in was refused.
+      const slow = new ReadableStream<Uint8Array>({
+        start: async (stream) => {
+          await later()
+          call()
+          await signInRefused
+          await later()
+          stream.enqueue(body)
+          stream.close()
+        },
+      })
+      return new Response(slow, { status: 429, headers: { 'retry-after': response.headers.get('retry-after') ?? '' } })
+    }
+    const authProvider = {
+      redirectUrl: 'http://127.0.0.1/callback',
+      clientMetadata: { redirect_uris: ['http://127.0.0.1/callback'] },
+      clientInformation: () => ({ client_id: 'client' }),
+      tokens: () => ({ access_token: 'kept', refresh_token: 'kept-too', token_type: 'Bearer' }),
+      saveTokens: () => undefined,
+      redirectToAuthorization: () => undefined,
+      saveCodeVerifier: () => undefined,
+      codeVerifier: () => 'verifier',
+    }
+    proxy = new IntegrationProxy({ store, oauth: () => ({ fetch: through, authProvider }) })
+    const { id } = store.add({ service: 'custom', label: 'Acme — beside', auth: 'oauth', transport: { kind: 'http', url } })
+    expect(await proxy.request(id, 'http_error', { status: 429, retryAfter: '120' }, ms(5_000))).toMatchObject({ ok: false, failure: { status: 429, retryAfterMs: 120_000 } })
+  })
+
   it('reads Retry-After in seconds and as a date', () => {
     const now = Date.parse('2026-12-27T10:00:00Z')
     expect(['120', ' 0 ', 'Sun, 27 Dec 2026 10:05:00 GMT', 'Sun, 27 Dec 2026 09:00:00 GMT'].map((text) => retryAfterMs(text, now))).toEqual([120_000, 0, 300_000, 0])

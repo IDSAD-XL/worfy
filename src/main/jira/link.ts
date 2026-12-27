@@ -6,7 +6,7 @@
 // is written, and the write asks once more, in one step with nothing awaited in between.
 //
 // The calls of one Integration go one at a time, and a failure starts a pause (./pace.ts). The first Start work of a Project
-// turns the Integration to Read only for its Sessions, once (readOnlyOnce): a person who sets All again keeps it.
+// turns the Integration to Read only for its Sessions, once per Integration (readOnlyOnce): a person who sets All again keeps it.
 import { join } from 'node:path'
 import { z } from 'zod'
 import { projectEntryOf, type Integration, type IntegrationTools, type ProjectIntegration } from '../../shared/integrations/types'
@@ -16,7 +16,7 @@ import { parseJiraRef, type JiraEpic } from '../../shared/jira/types'
 import type { IntegrationProxy, ServiceTool } from '../integrations/proxy'
 import { limitToReading } from '../projects/settings'
 import { JIRA_CALL_TIMEOUT_MS, JIRA_READ_TOOLS, JiraClient, JiraFailed, jiraFailureText, jiraFormReport, type JiraFailure, type JiraSite } from './client'
-import { JiraPace, pausedFailure, type JiraPlace } from './pace'
+import { JIRA_PACE, JiraPace, pausedFailure, type JiraPlace } from './pace'
 import { epicOf, readEpic, rowOf, withComments, type JiraSnapshot } from './snapshot'
 import { JIRA_DIR, JiraStore, writeVersioned } from './store'
 
@@ -40,9 +40,9 @@ export interface JiraLinksDeps {
 const refuse = (message: string): JiraFailed => new JiraFailed({ kind: 'refused', message })
 const hostOf = (url: string): string => new URL(url).host
 
-/** The failure as the view shows it, `readAt` being when the epic still on the screen was read. */
-function failedState(failure: JiraFailure, now: Date, readAt: string | null): JiraState {
-  const message = jiraFailureText(failure, now, readAt)
+/** The failure as the view shows it, `readAt` being when the epic still on the screen was read; `kept` — from the disk. */
+function failedState(failure: JiraFailure, now: Date, readAt: string | null, kept = false): JiraState {
+  const message = jiraFailureText(failure, now, readAt, kept)
   if (failure.kind === 'off' || failure.kind === 'refused') return { kind: 'failed', message }
   return {
     kind: 'failed',
@@ -53,16 +53,32 @@ function failedState(failure: JiraFailure, now: Date, readAt: string | null): Ji
   }
 }
 
+/** What `ask` answers within `ms`; undefined when it fails, or takes longer. */
+async function inTime<T>(ask: () => Promise<T> | undefined, ms: number): Promise<T | undefined> {
+  let timer: NodeJS.Timeout | undefined
+  const late = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), ms)
+  })
+  try {
+    return await Promise.race([(async () => ask())().catch(() => undefined), late])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 /**
  * Turns the Integration the Project's Jira links came by to Read only for its Sessions, unless that was done before: what
- * the person sets afterwards is theirs. The mark goes last, so a write that failed is tried again.
+ * the person sets afterwards is theirs. Each Integration has a mark of its own, since one added in place of another starts
+ * with All, which nobody chose. The mark goes last, so a write that failed is tried again.
  */
 function readOnlyOnce(dataDir: string, integrations: readonly Integration[]): void {
   const settings = new JiraStore(dataDir).settings()
-  if (settings === undefined || settings.readOnlySet === true) return
+  if (settings === undefined) return
+  const done = settings.readOnlyFor ?? []
+  if (done.includes(settings.integrationId)) return
   const integration = integrations.find((each) => each.id === settings.integrationId)
   if (integration === undefined || !limitToReading(dataDir, integration)) return
-  writeVersioned(join(dataDir, JIRA_DIR, 'settings.json'), z.looseObject({ version: z.literal(1) }), { ...settings, readOnlySet: true })
+  writeVersioned(join(dataDir, JIRA_DIR, 'settings.json'), z.looseObject({ version: z.literal(1) }), { ...settings, readOnlyFor: [...done, integration.id] })
 }
 
 /**
@@ -131,7 +147,7 @@ export class JiraLinks {
         store.save({ ...link, ...rowOf(whole.epic) }, whole)
         this.deps.changed(projectId)
       }
-      await this.askTools(projectId)
+      void this.askTools(projectId)
       return this.screen(projectId, epicOf(whole))
     } catch (error) {
       return this.failed(projectId, error, ref === null ? null : this.kept(projectId, ref.key))
@@ -165,7 +181,7 @@ export class JiraLinks {
         store.save({ version: 1, startedAt: whole.readAt, ...store.link(id), ...rowOf(whole.epic) }, whole)
         this.deps.changed(projectId)
       }
-      await this.askTools(projectId)
+      void this.askTools(projectId)
       return this.screen(projectId, epicOf(whole))
     } catch (error) {
       return this.failed(projectId, error, null)
@@ -220,7 +236,7 @@ export class JiraLinks {
         if (!this.on(projectId).some((each) => each.id === integration.id)) throw new JiraFailed({ kind: 'off' })
         return this.deps.request(integration.id, tool, args, JIRA_CALL_TIMEOUT_MS)
       },
-      (tool, read) => this.pace.turn(place, tool, () => this.orClosed(integration.id, read)),
+      (tool, read) => this.orClosed(place, () => this.pace.turn(place, tool, read)),
     )
     return { client, store, integration, dataDir }
   }
@@ -232,16 +248,17 @@ export class JiraLinks {
 
   /**
    * `read`, a refusal without a status told apart: a tool an administrator closed is no longer among those the service
-   * lists. No answer of a closed tool was ever seen, so its words are not guessed at.
+   * lists. No answer of a closed tool was ever seen, so its words are not guessed at. The question goes after the call has
+   * left the line, and has a time of its own: a list that hangs holds nobody else up, and the refusal stays a refusal.
    */
-  private async orClosed<T>(integrationId: string, read: () => Promise<T>): Promise<T> {
+  private async orClosed<T>(place: JiraPlace, read: () => Promise<T>): Promise<T> {
     try {
       return await read()
     } catch (error) {
       if (!(error instanceof JiraFailed) || error.failure.kind !== 'refused' || error.failure.tool === undefined) throw error
       const { tool } = error.failure
-      const listed = await this.deps.tools?.(integrationId).catch(() => undefined)
-      throw listed === undefined || listed.some((each) => each.name === tool) ? error : new JiraFailed({ kind: 'closed', tool })
+      const listed = await inTime(() => this.deps.tools?.(place.integration.id), JIRA_PACE.toolsMs)
+      throw listed === undefined || listed.some((each) => each.name === tool) ? error : new JiraFailed(this.pace.failed(place, tool, { kind: 'closed', tool }))
     }
   }
 
@@ -251,7 +268,7 @@ export class JiraLinks {
       const { integration, dataDir } = this.source(projectId)
       const pause = this.pace.pause(this.place(projectId, dataDir, integration))
       if (pause === undefined) return undefined
-      const state = failedState(pausedFailure(pause), this.deps.now(), epic?.readAt ?? null)
+      const state = failedState(pausedFailure(pause), this.deps.now(), epic?.readAt ?? null, true)
       return state.kind === 'failed' ? { ...state, kept: true, ...(pause.until === null ? {} : { until: pause.until }) } : state
     } catch {
       // No Integration, or a file of a newer worfy: the screen says so itself.
@@ -265,7 +282,7 @@ export class JiraLinks {
   private access(projectId: string): JiraAccess[] | undefined {
     try {
       const dataDir = this.dataDir(projectId)
-      if (new JiraStore(dataDir).settings()?.readOnlySet !== true) return undefined
+      if (new JiraStore(dataDir).settings()?.readOnlyFor === undefined) return undefined
       const entries = this.deps.entries(dataDir)
       const all = this.on(projectId).map((each) => ({ label: each.label, tools: this.toolsOf(each.id, projectEntryOf(each, entries)?.tools ?? 'all') }))
       return all.length === 0 ? undefined : all
@@ -282,17 +299,27 @@ export class JiraLinks {
     return listed.some((each) => tools.includes(each.name) && !each.reads) ? 'own-writes' : 'own-reads'
   }
 
-  /** Asks the service which tools write, once and only for a person's own list of names; a service that does not answer leaves it unknown. */
+  /**
+   * Asks the service which tools write, once and only for a person's own list of names, and tells the windows when it knows.
+   * No screen waits for it, and it stands in no line; a service that does not answer leaves it unknown. Never throws.
+   */
   private async askTools(projectId: string): Promise<void> {
-    if (this.deps.tools === undefined || this.access(projectId)?.some((each) => each.tools === 'own-unknown') !== true) return
     const { tools } = this.deps
-    const dataDir = this.dataDir(projectId)
-    for (const integration of this.on(projectId)) {
-      if (this.listed.has(integration.id) || !Array.isArray(projectEntryOf(integration, this.deps.entries(dataDir))?.tools)) continue
-      const listed = await this.pace
-        .inLine(integration.id, async () => (this.pace.pause(this.place(projectId, dataDir, integration)) === undefined ? tools(integration.id) : undefined))
-        .catch(() => undefined)
-      if (listed !== undefined) this.listed.set(integration.id, listed.map(({ name, annotations }) => ({ name, reads: annotations?.readOnlyHint === true })))
+    if (tools === undefined || this.access(projectId)?.some((each) => each.tools === 'own-unknown') !== true) return
+    try {
+      const dataDir = this.dataDir(projectId)
+      const entries = this.deps.entries(dataDir)
+      const unknown = this.on(projectId).filter((each) => !this.listed.has(each.id) && Array.isArray(projectEntryOf(each, entries)?.tools))
+      await Promise.all(
+        unknown.map(async (integration) => {
+          if (this.pace.pause(this.place(projectId, dataDir, integration)) !== undefined) return
+          const listed = await tools(integration.id)
+          this.listed.set(integration.id, listed.map(({ name, annotations }) => ({ name, reads: annotations?.readOnlyHint === true })))
+          if (this.deps.dataDir(projectId) === dataDir) this.deps.changed(projectId)
+        }),
+      )
+    } catch {
+      // Unknown, as before: the next Open asks again.
     }
   }
 
