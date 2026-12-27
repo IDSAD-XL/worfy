@@ -21,9 +21,11 @@ Source: review-ы 493, 503 и 505, 2026-12-26 и 2026-12-27; номера стр
 
 - [x] Test на каждый подтверждённый пункт, красный без исправления; неподтверждённый пункт записан в «Итог» с причиной.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-boundary-wait.test.ts test/unit/edit-profile.test.tsx test/unit/autopilot-checkpoint.test.ts test/unit/autopilot-restart.test.ts` exit 0 · mac - · 81240e172d9e49b3efa7ba0230e2636705966c05
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/autopilot-` and `test/contract/autopilot`, `test/contract/profile-` after the review fixes, exit 0 · mac - · 52566e983a4e4d9ad97d3f3d6c121bd22cd5aa13
 - [x] Прежние test-ы тронутых модулей и shell test-ы `profile-set*` зелёные; страницы `docs/features/` говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` on the test files of the touched modules (46 unit, 42 contract) exit 0 · mac - · 81240e172d9e49b3efa7ba0230e2636705966c05
   - evidence: test-run pass · `bash harness/bin/tests/profile-set.test.sh`, `profile-set-move.test.sh`, `profile-set-move-recover.test.sh`, `plugin-neutral.test.sh` exit 0 · mac - · 81240e172d9e49b3efa7ba0230e2636705966c05
+  - evidence: test-run pass · `bash harness/bin/tests/profile-set.test.sh`, `profile-set-move.test.sh`, `profile-set-move-recover.test.sh`, `plugin-neutral.test.sh` after the review fixes, exit 0 · mac - · 52566e983a4e4d9ad97d3f3d6c121bd22cd5aa13
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -36,9 +38,11 @@ Source: review-ы 493, 503 и 505, 2026-12-26 и 2026-12-27; номера стр
 
 1. **Задача, начатая во время ожидания.** Подтверждено. Run смотрит на живые фоновые задачи Session-а ещё раз, прямо перед отправкой
    каждой Wave (`holdForTasks` в `sendWave`). Если задача жива, `claimed` Ticket-ы, которые Wave взяла бы с собой, удерживаются, и цикл
-   решает заново на свежем чтении статусов. Ticket из «Checked, include» не удерживается: это слово человека. Ticket может быть
-   удержан уже после последней `wave-started`, поэтому `run-stopped` получил необязательное поле `held`; журнал без него читается как
-   раньше, по последней `wave-started`.
+   решает заново на свежем чтении статусов. Так же удерживается открытый Ticket, чью ветку не удалось прочитать: в ней может быть
+   claim. Ticket из «Checked, include» не удерживается: это слово человека. Оно действует и после перезапуска worfy, и в следующем
+   Run-е, пока Ticket не взяла Wave или не изменился его статус (`checkedIn`, `includedBefore` в `checkpoint.ts`). Ticket может быть
+   удержан уже после последней `wave-started`, поэтому `run-stopping` и `run-stopped` получили необязательное поле `held`; журнал
+   без него читается как раньше, по последней `wave-started`.
 2. **Удержанный Ticket и Unknown side effects.** Подтверждено. Continued Run передаёт удержанные Ticket-ы в `heldTickets` (`leftOut`).
    Subagent такого Ticket-а считается, даже если писал последний раз до начала Wave: он работал ещё до неё, а долгий вызов ничего не
    пишет. Отмеченный Ticket continued Run с собой не берёт.
@@ -51,7 +55,8 @@ Source: review-ы 493, 503 и 505, 2026-12-26 и 2026-12-27; номера стр
 5. **Слова отката.** Подтверждено, алгоритм не менялся. «delete it first with a plain rm, not git rm, after which the commit fails»;
    test проверяет, что после `git rm -f` напечатанная команда падает, а после `rm` проходит. Следующий перенос говорит одно из трёх:
    файлы вернулись, «none of its files is missing in X» или «the move had deleted nothing in X yet». `putBack` для этого возвращает
-   ещё и число пропавших файлов. Слова печатает `harness/bin/profile-set`, поэтому изменена и одна строка в нём, хотя в «Где в коде»
+   ещё и число пропавших файлов. Если удалить надо все вернувшиеся файлы или единственный, commit-ить нечего (exit 1, в index остаётся
+   `AD`), поэтому причина называет и `git rm -f` вместо commit-а, а отказ, когда файлы уже удалены, — `git rm --cached`. Слова печатает `harness/bin/profile-set`, поэтому изменена и одна строка в нём, хотя в «Где в коде»
    его нет.
 6. **Форма Profile.** Подтверждено. После любого ответа переноса и после Save, отклонённого из-за изменённого Profile, поля, «Change
    account…», перенос и Save закрыты, пока Profile не прочитан. Неудачное чтение оставляет форму и правки и показывает причину над
@@ -65,6 +70,7 @@ Source: review-ы 493, 503 и 505, 2026-12-26 и 2026-12-27; номера стр
 - Чья это задача, worfy не знает: посторонняя (dev server) тоже удержит Ticket, пока жива. Задача, начатая после отправки Wave, не видна.
 - Run, удержавший Ticket до своей первой Wave, не имеет в журнале Session-а, поэтому оборванный вызов искать негде.
 - Продолжение, удержанное перед отправкой, считается одной из двух попыток.
-- Если worfy упал между `run-stopping` и `run-stopped`, удержание читается по последней `wave-started`: в `run-stopping` поля `held` нет.
-- 26 mutant-ов, все красные. Сначала выжили пять; на каждый добавлен test.
+- 40 mutant-ов, все красные (26 и 14 после review). Сначала выжили пять; на каждый добавлен test.
+- После review исправлено: слово «Checked, include» терялось при перезапуске и новом старте; удаление всех вернувшихся файлов;
+  непрочитанная ветка; `held` в `run-stopping`.
 - gate fast, e2e и окно Electron не запускались; полный набор test-ов — CI.

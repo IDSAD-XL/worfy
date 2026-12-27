@@ -10,29 +10,33 @@ Kind: pr · Epic: worfy-polish · Ticket: 508 · PR: - · Language: ru
 
 ## 2. Посмотреть на задачи перед отправкой Wave
 
-Code: `src/main/autopilot/run.ts:3434-3440` · key lines: 3436
+Code: `src/main/autopilot/run.ts:3448-3455` · key lines: 3451
 
 ```ts
   private holdForTasks(run: Run): boolean {
     if (this.liveTasks(run).length === 0) return false
-    const claimed = [...claimedOf(run, run.resume).keys()].filter((num) => !run.carried.includes(num))
-    for (const num of claimed) run.held.add(num)
+    const inWork = [...claimedOf(run, run.resume).keys(), ...run.resume.filter((num) => run.unread.has(num))]
+    const holds = inWork.filter((num) => !run.carried.includes(num) && !run.checkedIn.has(num))
+    for (const num of holds) run.held.add(num)
     run.resume = run.resume.filter((num) => !run.held.has(num))
-    return claimed.length > 0 || (run.cycle.included ?? []).some((num) => run.held.has(num))
+    return holds.length > 0 || (run.cycle.included ?? []).some((num) => run.held.has(num))
   }
 ```
 
-- Что делает: удерживает `claimed` Ticket-ы, которые Wave взяла бы с собой, пока в Session-е жива фоновая задача, и отвечает, удержан ли хоть один. `sendWave` зовёт её последней: если да, цикл решает заново, уже без них, на свежем чтении статусов.
+- Что делает: удерживает Ticket-ы в работе (`claimed` или с непрочитанной веткой), которые Wave взяла бы с собой, пока в Session-е жива фоновая задача, и отвечает, удержан ли хоть один. `sendWave` зовёт её последней: если да, цикл решает заново, уже без них, на свежем чтении статусов.
 - Почему здесь: ticket требует решать по состоянию на момент отправки Wave; прежняя проверка стояла только в начале Run-а.
 - Без него: человек запускает Subagent на Ticket, пока Run ждёт Start window, и Wave отправляет тот же Ticket: два агента над одной работой.
 - Требование: [Что происходит и что делаем](../issues/508-leftovers-of-batches-51-and-52.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: чья это задача, worfy не знает, поэтому посторонняя тоже удержит Ticket. Ticket из «Checked, include» не удерживается: это слово человека. Задача, начатая уже после отправки, не видна.
+- Риски и пробелы test-ов: чья это задача, worfy не знает, поэтому посторонняя тоже удержит Ticket. Ticket из «Checked, include» не удерживается (`checkedIn`): это слово человека, и оно переживает перезапуск и конец Run-а. Задача, начатая уже после отправки, не видна.
 
 ## 3. Удержанный Ticket переживает конец Run-а
 
-Code: `src/shared/autopilot/checkpoint.ts:291-291` · key lines: 291
+Code: `src/shared/autopilot/checkpoint.ts:297-300` · key lines: 300
 
 ```ts
+      case 'run-stopped':
+        stopped = { reason: event.reason, tickets: [...(event.tickets ?? [])], at: event.at }
+        // A line without it, of a build before worfy-polish ticket 508 say, leaves what the line before said.
         if (event.held !== undefined) held = [...event.held]
 ```
 
@@ -40,7 +44,7 @@ Code: `src/shared/autopilot/checkpoint.ts:291-291` · key lines: 291
 - Почему здесь: Ticket мог быть удержан уже после последней `wave-started`, и другого места для него в журнале нет; задача ticket-а требует, чтобы журнал прежних Run-ов читался как раньше.
 - Без него: Run кончился бы, удержав Ticket продолжения, и следующий Run его не взял бы.
 - Требование: [Что происходит и что делаем](../issues/508-leftovers-of-batches-51-and-52.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: поле новое и необязательное; журнал прежней сборки закреплён unit test-ом. Падение worfy между `run-stopping` и `run-stopped` оставляет удержанное по последней `wave-started`: в `run-stopping` поля нет.
+- Риски и пробелы test-ов: поле новое и необязательное; журнал прежней сборки закреплён unit test-ом. То же поле есть у `run-stopping`: падение worfy между двумя строками Ticket не теряет.
 
 ## 4. Внешний вызов удержанного Ticket-а
 
@@ -58,7 +62,7 @@ Code: `src/main/autopilot/held-tickets.ts:164-164` · key lines: 164
 
 ## 5. Сказать о задаче, только если Run кончается из-за неё
 
-Code: `src/main/autopilot/run.ts:3446-3451` · key lines: 3448
+Code: `src/main/autopilot/run.ts:3461-3466` · key lines: 3463
 
 ```ts
   private sayHeld(run: Run): void {
@@ -77,7 +81,7 @@ Code: `src/main/autopilot/run.ts:3446-3451` · key lines: 3448
 
 ## 6. Что вернул откат переноса
 
-Code: `harness/lib/workflow-move.cjs:1130-1134` · key lines: 1132
+Code: `harness/lib/workflow-move.cjs:1144-1148` · key lines: 1146
 
 ```js
         marker.removing === false
@@ -87,9 +91,9 @@ Code: `harness/lib/workflow-move.cjs:1130-1134` · key lines: 1132
               : `its files are back in ${marker.source}`
 ```
 
-- Что делает: выбирает одно из трёх: перенос ещё ничего не удалял, ничего не пропало, файлы вернулись. Рядом совет удалить файл стал `with a plain rm`.
+- Что делает: выбирает одно из трёх: перенос ещё ничего не удалял, ничего не пропало, файлы вернулись. Рядом совет удалить файл стал `with a plain rm`, а для всех файлов сразу или единственного названа команда `git rm -f`.
 - Почему здесь: ticket называет обе фразы в этом файле и просит менять только слова.
-- Без него: человек искал бы изменения, которых не было, а после `git rm -f` напечатанный commit падал бы.
+- Без него: человек искал бы изменения, которых не было, а напечатанный commit падал бы после `git rm` и когда удалены все его файлы.
 - Требование: [Что происходит и что делаем](../issues/508-leftovers-of-batches-51-and-52.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: алгоритм отката не менялся: добавлено только число пропавших файлов в ответе. После отката, который сам был оборван, следующий говорит «ничего не пропало»: файлы вернул первый.
 
@@ -135,14 +139,14 @@ Code: `src/renderer/projects/EditProfile.tsx:176-179` · key lines: 177
 
 - Test-ы пунктов 1, 2, 5, 6 и сообщения об удержании красные без исправления, с ним зелёные.
 - Test-ы тронутых модулей: 46 файлов unit и 42 файла contract, exit 0; shell test-ы `profile-set`, `profile-set-move`, `profile-set-move-recover`, `plugin-neutral`, exit 0; `pnpm typecheck`, `pnpm lint`, exit 0.
-- 26 mutant-ов, все красные; сначала выжили пять, на каждый добавлен test. Новые test-ы прошли по десять раз.
+- 40 mutant-ов, все красные; сначала выжили пять, на каждый добавлен test. Новые test-ы прошли по десять раз.
 - gate fast, e2e и окно Electron не запускались.
 
 ## Проверить себя
 
-### 1. Почему `holdForTasks` отвечает `true`, даже когда новых `claimed` Ticket-ов нет, но удержанный попал в список взятых с собой?
+### 1. Почему `holdForTasks` отвечает `true`, даже когда новых Ticket-ов для удержания нет, но удержанный попал в список взятых с собой?
 Ответ: задача могла начаться после того, как прежняя проверка отпустила удержанные Ticket-ы; цикл должен решить заново, без них.
-Строки: `src/main/autopilot/run.ts:3434-3440`
+Строки: `src/main/autopilot/run.ts:3448-3455`
 
 ### 2. Почему Subagent, молчавший с начала Wave, считается только у удержанного Ticket-а?
 Ответ: он работал ещё до Wave, а долгий вызов ничего не пишет. Остальные молчавшие Subagent-ы оборваны до Wave и над её Ticket-ами не работали.
@@ -150,4 +154,4 @@ Code: `src/renderer/projects/EditProfile.tsx:176-179` · key lines: 177
 
 ### 3. Когда откат говорит, что ничего не пропало, а когда — что перенос ещё ничего не удалял?
 Ответ: второе — когда перенос не дошёл до удаления; первое — когда дошёл, но на месте все файлы.
-Строки: `harness/lib/workflow-move.cjs:1130-1134`
+Строки: `harness/lib/workflow-move.cjs:1144-1148`
