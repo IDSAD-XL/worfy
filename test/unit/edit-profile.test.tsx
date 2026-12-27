@@ -890,6 +890,111 @@ describe('Edit profile', () => {
     expect(within(form).getByTestId('edit-profile-message').textContent).toContain(said)
   })
 
+  /** What is closed while a move runs or the Profile is read: a field, a choice, a list, and what starts a change. */
+  const closed = (form: HTMLElement): Record<string, boolean> => {
+    const off = (element: HTMLElement | null): boolean => element === null || (element as HTMLButtonElement).disabled
+    return {
+      title: input(form, 'Title').disabled,
+      finish: input(form, 'Finish').disabled,
+      lenses: input(form, 'Review lenses').disabled,
+      account: off(within(form).queryByRole('button', { name: 'Change account…' })),
+      save: save(form).disabled,
+      move: off(within(form).queryByRole('button', { name: /^Move/u })),
+    }
+  }
+  const all = (value: boolean): Record<string, boolean> => ({ title: value, finish: value, lenses: value, account: value, save: value, move: value })
+
+  it.each([
+    ['refused', { ok: true, value: { status: 'refused', reason: 'nothing moved' } }],
+    ['stopped at its time limit', { ok: false, error: 'stopped by SIGKILL' }],
+  ] as const)('after a move %s the fields stay closed until the Profile has been read again (worfy-polish 508)', async (_what, answer) => {
+    const again = later()
+    let reads = 0
+    main.answers['profileEdit.read'] = () => (++reads === 1 ? { ok: true, value: READ } : again.answer())
+    main.answers['profileEdit.move'] = answer
+    const form = await openForm()
+    expect(closed(form)).toEqual({ ...all(false), save: true })
+    fireEvent.click(within(form).getByRole('button', { name: 'Move to Silent mode…' }))
+    await act(async () => {
+      fireEvent.click(within(form).getByRole('button', { name: 'Move files' }))
+    })
+    expect(reads).toBe(2)
+    expect(closed(form)).toEqual(all(true))
+    await act(async () => {
+      again.settle({ ok: true, value: { ...READ, values: { ...VALUES, title: 'read again' }, fingerprint: FP2 } })
+    })
+    expect(input(form, 'Title').value).toBe('read again')
+    expect(closed(form)).toEqual({ ...all(false), save: true })
+  })
+
+  it('after a Save refused for a changed Profile the fields stay closed until it has been read again (worfy-polish 508)', async () => {
+    const again = later()
+    let reads = 0
+    main.answers['profileEdit.read'] = () => (++reads === 1 ? { ok: true, value: READ } : again.answer())
+    main.answers['profileEdit.write'] = { ok: true, value: { status: 'conflict' } }
+    const form = await openForm()
+    fireEvent.change(input(form, 'Title'), { target: { value: 'Shop' } })
+    await checked(form)
+    await act(async () => {
+      fireEvent.click(save(form))
+    })
+    expect(reads).toBe(2)
+    expect(closed(form)).toEqual(all(true))
+    await act(async () => {
+      again.settle({ ok: true, value: { ...READ, fingerprint: FP2 } })
+    })
+    expect(closed(form)).toEqual({ ...all(false), save: true })
+  })
+
+  it.each([
+    ['fails', { ok: false, error: 'the Harness did not answer' }, 'the Harness did not answer'],
+    ['finds no Profile to edit', { ok: true, value: { available: false, reason: 'its profile.json is damaged' } }, 'its profile.json is damaged'],
+  ] as const)('a second read that %s keeps the form with the reason above it, until a read that succeeds (worfy-polish 508)', async (_what, second, reason) => {
+    main.answers['profileEdit.read'] = [{ ok: true, value: READ }, second, { ok: true, value: SILENT_READ }]
+    main.answers['profileEdit.move'] = { ok: true, value: { status: 'refused', reason: 'nothing moved' } }
+    const form = await openForm()
+    expect(within(form).queryByTestId('edit-profile-stale')).toBeNull()
+    const move = async (): Promise<void> => {
+      fireEvent.click(within(form).getByRole('button', { name: 'Move to Silent mode…' }))
+      await act(async () => {
+        fireEvent.click(within(form).getByRole('button', { name: 'Move files' }))
+      })
+    }
+    await move()
+    const stale = within(form).getByTestId('edit-profile-stale')
+    expect(stale.textContent).toBe(`The profile could not be read again, so the form shows what it had read before: ${reason}`)
+    expect(stale.getAttribute('role')).toBe('alert')
+    expect(stale.compareDocumentPosition(input(form, 'Title')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(within(form).queryByTestId('edit-profile-failed')).toBeNull()
+    expect(within(form).getByTestId('edit-profile-message').textContent).toBe('Not moved: nothing moved')
+    expect(input(form, 'Title').value).toBe('title')
+    expect(closed(form)).toEqual({ ...all(false), save: true })
+    await move()
+    expect(within(form).queryByTestId('edit-profile-stale')).toBeNull()
+    expect(within(form).getByTestId('edit-profile-mode').textContent).toBe('silent')
+  })
+
+  it('a changed Profile that cannot be read again keeps the edits, does not say it is shown, and the next Save reads it (worfy-polish 508)', async () => {
+    main.answers['profileEdit.read'] = [{ ok: true, value: READ }, { ok: false, error: 'the Harness did not answer' }, { ok: true, value: { ...READ, fingerprint: FP2 } }]
+    main.answers['profileEdit.write'] = { ok: true, value: { status: 'conflict' } }
+    const form = await openForm()
+    fireEvent.change(input(form, 'Title'), { target: { value: 'Shop' } })
+    await checked(form)
+    const press = (): Promise<void> =>
+      act(async () => {
+        fireEvent.click(save(form))
+      })
+    await press()
+    expect(within(form).getByTestId('edit-profile-stale').textContent).toContain('the Harness did not answer')
+    expect(within(form).getByTestId('edit-profile-message').textContent).toBe('The profile changed since you opened it.')
+    expect(input(form, 'Title').value).toBe('Shop')
+    expect(save(form).disabled).toBe(false)
+    await press()
+    expect(within(form).queryByTestId('edit-profile-stale')).toBeNull()
+    expect(within(form).getByTestId('edit-profile-message').textContent).toBe(PROFILE_CHANGED)
+    expect(input(form, 'Title').value).toBe('title')
+  })
+
   it('a Product Session opened while the files moved is named, to be opened again', async () => {
     main.answers['profileEdit.move'] = { ok: true, value: { status: 'moved', mode: 'silent', folder: '/work/shop-workflow', files: 2, warning: null, ignored: [], recovered: null, qmd: [], productOpened: true } }
     const form = await openForm()

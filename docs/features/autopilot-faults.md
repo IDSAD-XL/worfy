@@ -134,10 +134,15 @@ included, `run-stopped` names the Ticket and the next run takes it. So it does w
 due, and the run stopped with `main-red`, or with `user-stop` because Stop was clicked while the run read the marker of a red
 main. And so it does after a Stop while the Wave with such a Ticket still waits in the Session's queue, behind a turn a person
 started say: the turn of that Wave never began. A Ticket whose status changed while it waited there, claimed again by a person,
-is not named. When the next run takes over the Session of a stopped run with a background task still alive, it holds those
-Tickets: the task may work on one of them. A Wave takes them once no such task is left, a later one of the same run or the
-first of the run after it; `held` of `wave-started` names them until then. One whose status changes meanwhile is a person's.
-A run that finds nothing else to send stops, and its message names the held Tickets and the task. The start reads this list from the
+is not named.
+
+When the next run takes over the Session of a stopped run with a background task still alive, it holds those
+Tickets: the task may work on one of them. The run looks at the tasks again right before each Wave goes: a person may start one
+while the run waits, for the Start window say, and the claimed Tickets that Wave would take along are held then too. A Ticket
+given back by **Checked, include** is not held: that is the person's word. A Wave takes the held Tickets once no such task is
+left, a later one of the same run or the first of the run after it; `held` of `wave-started` and of `run-stopped` names them until
+then. One whose status changes meanwhile is a person's. A run that finds nothing else to send stops, and its message names the
+held Tickets and the task, if one still runs. The start reads this list from the
 journals of the Project's runs, not from memory, so it survives a restart of the app (see [the journal as the run's
 checkpoint](#the-journal-as-the-runs-checkpoint)).
 
@@ -266,7 +271,9 @@ When worfy starts, any other newest cut-off run of a Project goes on by itself, 
    Orchestrator itself, or of a Subagent bound to no Ticket, holds every Ticket of the Wave. Of the Subagents, only those
    that wrote to their transcript after the Wave began (`wave-started`) count: one cut off in the same session before the
    Wave holds nothing. The agents of a workflow script count as Subagents here: their transcripts lie in
-   `<session>/subagents/workflows/<runId>/`. When the time of the transcript or of the Wave cannot be read, the Subagent
+   `<session>/subagents/workflows/<runId>/`. The Tickets that Wave left out for a live background task (`held`) are read with it:
+   the restart cut that task off as well. A Subagent of such a Ticket counts also when it wrote nothing since the Wave began,
+   for it was at work before and a long call writes nothing. When the time of the transcript or of the Wave cannot be read, the Subagent
    counts. Only Claude Code transcripts are read: on a Codex Orchestrator no Ticket is held.
 5. The checks of a start come first. A busy Orchestrator is waited for (`orchestrator-busy`) as at any start. On Codex
    with the Harness's hooks not approved, the run is refused as a start is, and stays cut off with that reason. So it is

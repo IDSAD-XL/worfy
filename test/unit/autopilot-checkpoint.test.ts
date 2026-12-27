@@ -386,7 +386,7 @@ describe('the Tickets held for a live background task (worfy-polish tickets 503,
   })
 
   it('a run-stopped whose `held` does not read stays the end of the Run', () => {
-    expect(read(wave(1, ['01']), line('demo', { kind: 'run-stopped', reason: 'no-ready-wave', held: 'x' }))).toMatchObject({ stopped: { reason: 'no-ready-wave' }, cutOff: null, skipped: 0 })
+    expect(read(wave(1, ['01']), line('demo', { kind: 'run-stopped', reason: 'no-ready-wave', held: ['01'] }).replace('"held":["01"]', '"held":"x"'))).toMatchObject({ stopped: { reason: 'no-ready-wave' }, cutOff: null, skipped: 0, held: [] })
   })
 })
 
