@@ -1,7 +1,8 @@
 # 18: Остатки списка открытых epic-ов: отказ списка и список чужого сайта
 
 Type: task
-Status: open
+Status: claimed 2026-12-27T20:11Z
+Branch: worfy-jira/18
 Blocked by: 03, 17
 Source: [spec.md](../spec.md), «Когда что-то идёт не так»; review Ticket-а 17, 2026-12-27 (PR #3539), head `df342b3f8`
 
@@ -26,10 +27,44 @@ Source: [spec.md](../spec.md), «Когда что-то идёт не так»; 
 ## Готово, когда
 
 - [ ] Test view на пункты 1 и 2, красный без исправления.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/jira-open-epics-view.test.tsx --repeats 9` exit 0 · mac - · 7878abdcfac9579787a10201f558ef19d3b5c36f
 - [ ] Test-ы пункта 3; прежние test-ы Jira зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/jira-open-epics.test.ts test/unit/jira-open-epics-view.test.tsx --repeats 9` exit 0 · mac - · 7878abdcfac9579787a10201f558ef19d3b5c36f
 - [ ] `docs/features/` говорит то же, что код; `node scripts/check-feature-docs.mjs` — exit 0.
+  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 7878abdcfac9579787a10201f558ef19d3b5c36f
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
 
 - `src/renderer/jira/OpenEpics.tsx`, `src/renderer/jira/JiraView.tsx`, `test/component/`
+
+## Итог
+
+Оба пункта подтвердились красным test-ом. Когда список не прочитан из-за входа, закрытого tool-а или молчания Jira, правая сторона говорит то же, что группа, а после
+удачного чтения строка справа уходит. После первого «Start work» на другом сайте строки прежнего сайта исчезают сразу, и список читается заново.
+
+**Решения, которых в Ticket-е не было**
+
+- **Правая сторона обновляется не после каждого отказа,** а после того, который касается не только списка: у него есть причина, или Integration выключена. Отклонённый
+  поиск и «вход видит несколько сайтов» остаются в группе. Если справа стояла прежняя пауза, она перечитывается после любого конца чтения.
+- **Отказ вызова, сделанного справа,** со своим «Try again» остаётся: отказ списка его не заменяет.
+- **Сайт узнаётся по адресу epic-а:** ответ main сайта не называет, а менять канал ради этого не нужно. Сравнение идёт только при переходе от пустой группы In work к
+  первой строке: пока там что-то есть, другой сайт main не принимает.
+- **Сайт неизвестен** (работу начали в другом окне, или справа уже другой epic) — список читается заново. Так же и пустой список: по нему сайт не узнать. Цена — лишнее
+  чтение, два поиска.
+
+**Четыре mutant-а.** Равнозначных нет, на каждый есть test, все красные. Код для них не менялся.
+
+| Mutant | Где | Красный test |
+|---|---|---|
+| любое появление сайта — смена сайта | `src/main/jira/link.ts`, `openEpics` | `jira-open-epics.test.ts`, «the first Start work on the site that is being read» |
+| удачный список не снимает паузу | `src/main/jira/pace.ts`, `answered` | `jira-open-epics.test.ts`, «the search was closed when an epic was read» |
+| перечитан список с продолжением | `src/renderer/jira/OpenEpics.tsx` | `jira-open-epics-view.test.tsx`, «a list with a next page that failed» |
+| список перечитан после Unlink | `src/renderer/jira/OpenEpics.tsx` | `jira-open-epics-view.test.tsx`, «Unlink of the last epic reads nothing» |
+
+Второй выжил, потому что паузу «Jira не отвечает» снимает уже первый вызов, список сайтов. Сам поиск нужен для паузы закрытого tool-а, её test и проверяет.
+Ещё 11 mutant-ов на новые правила, все красные.
+
+**Известное ограничение.** Если вход видит несколько сайтов, сайт может выбрать и включение поля до «Start work». Упавший список тогда ждёт «Try again» или «Refresh».
+
+**Не проверено.** Полный `pnpm test`, gate fast, e2e и Windows не запускались, их запускает CI. Снимков нет: разметка и слова прежние, строка справа — та же, что при паузе с диска.
