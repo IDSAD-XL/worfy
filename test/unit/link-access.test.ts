@@ -70,6 +70,15 @@ describe('the access mark of IPC channels', () => {
   })
 })
 
+describe('the Jira view (worfy-jira ticket 01)', () => {
+  // A window on a Linked machine would reach its own Machine's Jira links by them: ticket 14 opens them.
+  it('every channel jira.* is local', () => {
+    const jira = channels.filter((channel) => channel.name.startsWith('jira.'))
+    expect(jira.map((channel) => channel.name).sort()).toEqual(['jira.changed', 'jira.list', 'jira.open', 'jira.show', 'jira.startWork', 'jira.unlink'])
+    expect(jira.filter((channel) => channel.access !== 'local')).toEqual([])
+  })
+})
+
 describe('the initial marks', () => {
   const marked = (access: ChannelAccess): string[] =>
     channels

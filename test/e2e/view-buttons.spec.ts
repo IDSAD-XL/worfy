@@ -1,6 +1,6 @@
 // worfy-layout ticket 04: the View buttons in their three zones of the built app — the header's group, the block of
 // the rail under a line and the left of the footer (src/renderer/shell/ViewZone.tsx) — by the layout of the app
-// settings of this Machine, the default one here (Q1): Canvas and Session in the header, Pull requests and Acceptance on
+// settings of this Machine, the default one here (Q1): Canvas and Session in the header, Pull requests, Jira and Acceptance on
 // the rail, Pipeline, Runs and Schedules in the footer. In windows of 800×520 (the smallest), 1100, 1280 and 1600 px no zone
 // leaves the window, and each width is shot in both themes (test-results/e2e/snapshots/04-view-buttons-<width>/).
 // Ticket 05 moves them: the menu of a View button (Move to, Reset layout), the same Reset layout in Settings → General,
@@ -80,7 +80,7 @@ async function expectZonesInside(window: Page, what: string): Promise<void> {
   }
 }
 
-test('the default layout: Canvas and Session in the header, Pull requests and Acceptance on the rail under a line, Pipeline, Runs and Schedules in the footer; no zone leaves a window of 800×520, 1100, 1280 or 1600 px', async () => {
+test('the default layout: Canvas and Session in the header, Pull requests, Jira and Acceptance on the rail under a line, Pipeline, Runs and Schedules in the footer; no zone leaves a window of 800×520, 1100, 1280 or 1600 px', async () => {
   const launched = await launchApp()
   try {
     const { window } = launched
@@ -88,10 +88,10 @@ test('the default layout: Canvas and Session in the header, Pull requests and Ac
     await expect(header(window).getByRole('button')).toHaveText(['Canvas', 'Session'])
     await expect(railBlock(window)).toHaveAttribute('role', 'group')
     await expect(railBlock(window)).toHaveAccessibleName('Views')
-    expect(await railBlock(window).locator('[data-view-button]').evaluateAll((all) => all.map((each) => each.getAttribute('aria-label')))).toEqual(['Pull requests', 'Acceptance'])
+    expect(await railBlock(window).locator('[data-view-button]').evaluateAll((all) => all.map((each) => each.getAttribute('aria-label')))).toEqual(['Pull requests', 'Jira', 'Acceptance'])
     // The block is no part of the sections' tablist, and each of its buttons carries the «window» mark.
     await expect(window.getByRole('tablist', { name: 'Sidebar sections' }).locator('[data-view-button]')).toHaveCount(0)
-    await expect(railBlock(window).getByTestId('view-button-window')).toHaveCount(2)
+    await expect(railBlock(window).getByTestId('view-button-window')).toHaveCount(3)
     expect(await footerGroup(window).locator('[data-view-button]').evaluateAll((all) => all.map((each) => each.getAttribute('aria-label')))).toEqual(['Pipeline', 'Runs', 'Schedules'])
 
     // The button of the view on screen is pressed in whatever zone it stands.
@@ -133,7 +133,7 @@ test('with the sidebar hidden the rail buttons stand at the end of the header af
     await expect(window.getByTestId('app-shell')).toBeVisible()
     await window.getByRole('navigation', { name: 'Sidebar' }).getByRole('button', { name: 'Hide sidebar' }).click()
     await expect(window.getByRole('navigation', { name: 'Sidebar' })).toHaveCount(0)
-    await expect(header(window).getByRole('button')).toHaveText(['Canvas', 'Session', 'Pull requests', 'Acceptance'])
+    await expect(header(window).getByRole('button')).toHaveText(['Canvas', 'Session', 'Pull requests', 'Jira', 'Acceptance'])
     await expect(header(window).locator('.w-view-zone__line')).toHaveCount(1)
     await expect(viewButton(window, 'acceptance')).toHaveAttribute('data-zone', 'rail')
     // Drawn in the header, they have its look: no «window» mark.
@@ -211,7 +211,7 @@ test('the menu of a View button moves it to the end of another zone, ⌥← move
     const canvasMenu = window.getByRole('menu', { name: 'Canvas View button' })
     await canvasMenu.getByRole('menuitem', { name: 'Reset layout' }).click()
     await expect.poll(() => namesIn(header(window))).toEqual(['Canvas', 'Session'])
-    expect(await namesIn(railBlock(window))).toEqual(['Pull requests', 'Acceptance'])
+    expect(await namesIn(railBlock(window))).toEqual(['Pull requests', 'Jira', 'Acceptance'])
     expect(await namesIn(footerGroup(window))).toEqual(['Pipeline', 'Runs', 'Schedules'])
     await expect.poll(() => namesIn(footerGroup(second))).toEqual(['Pipeline', 'Runs', 'Schedules'])
 

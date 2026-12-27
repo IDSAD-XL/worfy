@@ -1,0 +1,14 @@
+{
+  "tool": "getJiraIssue",
+  "taken": "2026-12-27",
+  "arguments": {
+    "cloudId": "00000000-0000-4000-8000-0000000000c1",
+    "issueIdOrKey": "ST-999"
+  },
+  "isError": true,
+  "answer": {
+    "error": true,
+    "message": "Issue \"ST-999\" not found",
+    "statusCode": 404
+  }
+}

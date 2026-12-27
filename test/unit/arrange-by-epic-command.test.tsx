@@ -114,6 +114,26 @@ describe('the command Arrange by Epic', () => {
     setArrangement(PROJECT, undefined)
   })
 
+  // worfy-polish ticket 506: the frames an earlier visit of the Project left place nothing.
+  it.each([
+    ['answers: the Sessions move by it', true],
+    ['fails: nothing moves', false],
+  ])('waits for the fresh read of the Tickets when the Project is shown again, and that read %s', async (_what, read) => {
+    const model = { root: ROOT, epics: [{ epic: 'alpha', hasSpec: false, hasMap: false, title: null }], tickets: [{ epic: 'alpha', num: 7, state: 'work', branch: null }], error: null, branchErrors: [] }
+    const state = { model, sessions: [] } as unknown as ArrangementState
+    setArrangement(PROJECT, { ...state, settled: false, unconfirmed: true })
+    readBindings()
+    const apply = vi.fn<(op: LayoutOpInput) => Promise<void>>(() => Promise.resolve())
+    const pending = run(apply)
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    expect(apply).not.toHaveBeenCalled()
+    setArrangement(PROJECT, read ? { ...state, settled: true } : undefined)
+    const op = await pending
+    expect(apply).toHaveBeenCalledTimes(read ? 1 : 0)
+    if (read) expect(movesOf(op)).toContainEqual({ id: `session:${BOUND}`, x: COLUMN, y: 0 })
+    setArrangement(PROJECT, undefined)
+  })
+
   it('places the Sessions by the Bindings known when they are not read in time: a Session whose transcript is not read goes to "Unbound"', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     // main answered `bindings.get`, and BOUND's transcript was read; FREE's never answers.

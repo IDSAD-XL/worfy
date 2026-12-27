@@ -1,0 +1,115 @@
+{
+  "tool": "searchJiraIssuesUsingJql",
+  "taken": "2026-12-27",
+  "arguments": {
+    "cloudId": "00000000-0000-4000-8000-0000000000c1",
+    "jql": "parent = ST-1 ORDER BY rank",
+    "maxResults": 2,
+    "view": "full",
+    "fields": [
+      "summary",
+      "status",
+      "issuetype",
+      "parent",
+      "description",
+      "updated",
+      "comment"
+    ]
+  },
+  "isError": false,
+  "answer": {
+    "data": {
+      "issues": [
+        {
+          "id": "10057",
+          "key": "ST-2",
+          "fields": {
+            "summary": "Download the orders report as CSV",
+            "issuetype": {
+              "id": "10005",
+              "name": "Story",
+              "hierarchyLevel": 0
+            },
+            "parent": {
+              "key": "ST-1",
+              "fields": {
+                "summary": "Export of reports to CSV and PDF",
+                "status": {
+                  "name": "To Do",
+                  "statusCategory": {
+                    "key": "new"
+                  }
+                },
+                "priority": {
+                  "name": "Medium"
+                },
+                "issuetype": {
+                  "name": "Epic"
+                }
+              }
+            },
+            "description": "As a manager I download the orders report as CSV with the filters I set on the screen.\n\n* UTF-8 with a header row, a comma as the separator\n* Values with a comma or a line break are quoted\n\n",
+            "comment": {
+              "total": 0
+            },
+            "updated": "2026-12-24T03:25+0200",
+            "status": {
+              "name": "In Progress",
+              "id": "3",
+              "statusCategory": {
+                "key": "indeterminate",
+                "name": "In Progress"
+              }
+            }
+          }
+        },
+        {
+          "id": "10058",
+          "key": "ST-3",
+          "fields": {
+            "summary": "Build a report over 50 000 rows in the background",
+            "issuetype": {
+              "id": "10005",
+              "name": "Story",
+              "hierarchyLevel": 0
+            },
+            "parent": {
+              "key": "ST-1",
+              "fields": {
+                "summary": "Export of reports to CSV and PDF",
+                "status": {
+                  "name": "To Do",
+                  "statusCategory": {
+                    "key": "new"
+                  }
+                },
+                "priority": {
+                  "name": "Medium"
+                },
+                "issuetype": {
+                  "name": "Epic"
+                }
+              }
+            },
+            "description": "The user gets an email with a link when the file is ready. The link works for 7 days and only for this user.",
+            "comment": {
+              "total": 0
+            },
+            "updated": "2026-12-24T03:25+0200",
+            "status": {
+              "name": "To Do",
+              "id": "10033",
+              "statusCategory": {
+                "key": "new",
+                "name": "To Do"
+              }
+            }
+          }
+        }
+      ],
+      "nextPageToken": "b3BhcXVlLXRva2Vu",
+      "isLast": false,
+      "appliedContentFormat": "markdown"
+    }
+  }
+}

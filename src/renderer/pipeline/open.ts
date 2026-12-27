@@ -2,6 +2,7 @@
 // (shell/sidebar/PipelineSection.tsx) and a click on the notification of a Ticket that waits for the
 // owner (canvas/overlays/NotificationTarget.tsx, worfy-pipeline ticket 06) do it alike.
 import { windowMachine } from '../ipc'
+import { isHolding } from '../projects/switch-hold'
 import { openProject } from '../projects/useProjects'
 import { setView } from '../session/navigation'
 
@@ -10,7 +11,7 @@ import { setView } from '../session/navigation'
  * selecting it for another. Answers why it could not be opened.
  */
 export async function openPipelineOf(projectId: string, activeId: string | undefined): Promise<string | undefined> {
-  if (projectId === activeId) {
+  if (projectId === activeId && !isHolding()) {
     setView('pipeline')
     return undefined
   }

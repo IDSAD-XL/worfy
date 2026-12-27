@@ -19,7 +19,7 @@ import { useSessionLog } from './store'
 // what else the person allows with it (accessNotes): a shell call that asks to run outside the sandbox or in the
 // background, the domains it asks the sandbox to open (worfy-polish ticket 282), that a Codex request is for input to a
 // command that runs already (ticket 295), the host and protocol of one for network access, the files a change deletes
-// (ticket 284), each field worfy does not know. Whatever names what is allowed shows its hidden characters as \uXXXX (src/shared/visible.ts), so no name draws a line or an order of its own.
+// (ticket 284), each field worfy does not know; then why the Vendor asks, when it says (ticket 507). Whatever names what is allowed shows its hidden characters as \uXXXX (src/shared/visible.ts), so no name draws a line or an order of its own.
 // The answer — the option's id — goes to main with `agent.permission`; once the request is resolved (answered here, or
 // refused by Interrupt or by closing the Session) the card says how and its buttons are gone. An option of kind
 // `allow_always` covers what its label names (Claude: this command, file, host or tool; Codex: the subject) until the end
@@ -280,6 +280,30 @@ function accessNotes(toolName: string, input: unknown): AccessNote[] {
   ]
 }
 
+/** Longest reason the card shows, and the tooltip of one that is longer. */
+const REASON_MAX = 300
+const REASON_TOOLTIP_MAX = 2000
+
+/** `line` as shown (visible()), cut to `max` shown characters with an ellipsis, never inside a `\uXXXX`. */
+function shownTo(line: string, max: number): { text: string; cut: boolean } {
+  let text = ''
+  let length = 0
+  for (const character of line) {
+    const shown = visible(character)
+    length += shown === character ? 1 : shown.length
+    if (length > max) return { text: `${text}…`, cut: true }
+    text += shown
+  }
+  return { text, cut: false }
+}
+
+/** Why the Vendor asks, on one line: `text` as the card shows it, `tooltip` for one that was cut there. */
+function reasonLine(reason: string): { text: string; tooltip: string | undefined } {
+  const line = reason.replace(/[ \t\r\n]+/gu, ' ').trim()
+  const { text, cut } = shownTo(line, REASON_MAX)
+  return { text, tooltip: cut ? shownTo(line, REASON_TOOLTIP_MAX).text : undefined }
+}
+
 /** How a request was resolved, from the Session's events; null while it is open. */
 function useResolution(sessionId: string | null, requestId: string): Resolution | null {
   const { events } = useSessionLog(sessionId)
@@ -301,6 +325,7 @@ export function PermissionCard({ request, sessionId }: PermissionCardProps) {
   const description = request.description ?? request.title
   const command = commandOf(request.toolName, request.input)
   const proposal = proposalOf(request)
+  const reason = request.reason === undefined ? null : reasonLine(request.reason)
 
   const answer = async (optionId: string): Promise<void> => {
     if (sessionId === null) return
@@ -333,7 +358,7 @@ export function PermissionCard({ request, sessionId }: PermissionCardProps) {
                   {command === null ? visible(request.subject) : visibleLines(request.subject)}
                 </span>
               </div>
-              {description !== null ? <div className="w-permission__description">{description}</div> : null}
+              {description !== null ? <div className="w-permission__description">{visibleLines(description)}</div> : null}
               <pre className={`w-permission__input w-mono${command !== null ? ' w-permission__input--command' : ''}`} data-testid="permission-input">
                 {permissionInputText(request.toolName, request.input)}
               </pre>
@@ -349,6 +374,11 @@ export function PermissionCard({ request, sessionId }: PermissionCardProps) {
               {note.text}
             </div>
           ))}
+          {reason !== null ? (
+            <div className="w-permission__note w-mono" data-testid="permission-reason" title={reason.tooltip}>
+              Why it asks: {reason.text}
+            </div>
+          ) : null}
           {request.blockedPath !== null ? (
             <div className="w-permission__note w-mono" data-testid="permission-blocked-path">
               {visible(request.blockedPath)}

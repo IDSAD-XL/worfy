@@ -2057,7 +2057,7 @@ describe('the entries of the view', () => {
     const onViewChange = vi.fn()
     render(<ToolbarView items={[]} project={{ id: 'web-00000001', name: 'web', branch: 'main' }} view="canvas" onViewChange={onViewChange} sidebarVisible onToggleSidebar={() => {}} layout={ALL_IN_HEADER} />)
     const tabs = within(screen.getByRole('group', { name: 'View' }))
-    expect(tabs.getAllByRole('button').map((tab) => tab.getAttribute('aria-label'))).toEqual(['Canvas', 'Session', 'Pipeline', 'Runs', 'Pull requests', 'Acceptance', 'Schedules'])
+    expect(tabs.getAllByRole('button').map((tab) => tab.getAttribute('aria-label'))).toEqual(['Canvas', 'Session', 'Pipeline', 'Runs', 'Pull requests', 'Jira', 'Acceptance', 'Schedules'])
     fireEvent.click(tabs.getByRole('button', { name: 'Pull requests' }))
     expect(onViewChange).toHaveBeenCalledWith('pull-requests')
     cleanup()

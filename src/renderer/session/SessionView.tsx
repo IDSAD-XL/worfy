@@ -241,7 +241,8 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
   const savedNode = useLayout(projectId).state?.layout.nodes.find((node) => node.id === nodeId)
   // The SDK session whose transcript holds the turns before the live events: the one a Session
   // Node resumed, or the one the Orchestrator's Node saved.
-  const transcriptId = (orchestrator !== undefined ? (savedNode ? readOrchestratorData(savedNode.data).sessionId : null) : nodeSession?.sdkSessionId) ?? undefined
+  // The Orchestrator's is known before main has a view of it, while its Session starts.
+  const transcriptId = (orchestrator !== undefined || savedNode?.kind === ORCHESTRATOR_KIND ? (savedNode ? readOrchestratorData(savedNode.data).sessionId : null) : nodeSession?.sdkSessionId) ?? undefined
   // The transcript opens on its last window; «Load earlier» puts older windows in front (ticket 21).
   const past = useSessionTranscript(root, transcriptId)
   // The file names the record of each message, for «Fork from here» (fork.ts): its live events get it from there.
@@ -596,7 +597,8 @@ export function SessionView({ projectId, projectName }: SessionViewProps) {
           No project
         </div>
       ) : (
-        <ProjectSessionView projectId={projectId} projectName={projectName} />
+        // Built anew for each Project: the Ticket open in the panel, the find and the Sequence view are of the one before.
+        <ProjectSessionView key={projectId} projectId={projectId} projectName={projectName} />
       )}
     </WithMachineNotice>
   )
@@ -607,7 +609,10 @@ function ProjectSessionView({ projectId, projectName }: { projectId: string; pro
   const opened = useOpenedSession(projectId)
   const readOnly = useReadOnly()
   const orchestrator = useOrchestratorNode(projectId, readOnly !== null)
-  const nodeId = opened !== null ? opened.nodeId : orchestrator.nodeId
+  // The Orchestrator's Node is in the Layout, which the window keeps (canvas/useLayout.ts): its conversation shows at
+  // once while main opens it, and «Starting the Orchestrator…» only in a Project that has no such Node yet.
+  const saved = useLayout(projectId).state?.layout.nodes.find((node) => node.kind === ORCHESTRATOR_KIND)
+  const nodeId = opened !== null ? opened.nodeId : (orchestrator.nodeId ?? (readOnly === null && orchestrator.refused === null ? (saved?.id ?? null) : null))
 
   if (opened?.external) {
     const { sessionId, agentId } = opened.external

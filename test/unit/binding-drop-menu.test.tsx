@@ -17,8 +17,14 @@ import { flush } from './kit-window'
 vi.mock('../../src/renderer/projects/useProjects', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/renderer/projects/useProjects')>()),
   useProjects: () => undefined,
-  activeProject: () => ({ id: 'p1', name: 'alpha' }),
+  activeProject: () => ({ id: 'p1', name: 'alpha', path: '/repo/alpha' }),
   useReadOnly: () => null,
+}))
+
+const tickets = vi.hoisted(() => ({ unconfirmed: false }))
+vi.mock('../../src/renderer/workflow/useWorkflow', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/renderer/workflow/useWorkflow')>()),
+  useWorkflow: () => ({ model: undefined, error: undefined, ...(tickets.unconfirmed ? { unconfirmed: true } : {}) }),
 }))
 
 const { removed } = vi.hoisted(() => ({ removed: vi.fn(() => Promise.resolve(undefined)) }))
@@ -82,6 +88,7 @@ describe('the menu of a Binding made by hand', () => {
     cleanup()
     await flush()
     removed.mockClear()
+    tickets.unconfirmed = false
     if (!hadObserver) delete (globalThis as { ResizeObserver?: unknown }).ResizeObserver
   })
 
@@ -119,6 +126,16 @@ describe('the menu of a Binding made by hand', () => {
     await flush()
     expect(removed.mock.calls).toEqual(calls)
     expect(screen.queryByTestId('binding-menu')).toBeNull()
+  })
+
+  it('"Remove binding" waits while the Tickets are what an earlier visit of the Project left (worfy-polish ticket 506)', async () => {
+    tickets.unconfirmed = true
+    await openMenu()
+    const item = screen.getByRole('menuitem', { name: 'Remove binding' })
+    expect([item.getAttribute('aria-disabled'), item.getAttribute('data-kit-hint')]).toEqual(['true', 'Reading the Tickets again…'])
+    fireEvent.click(item)
+    await flush()
+    expect(removed).not.toHaveBeenCalled()
   })
 
   it('with no window over it, Escape closes the menu', async () => {

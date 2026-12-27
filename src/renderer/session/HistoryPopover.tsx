@@ -9,6 +9,7 @@ import { focusSessionNode } from '../claude-home/focus'
 import { isCodexSession, showSessionNodeOp } from '../claude-home/session-nodes'
 import { refreshClaudeHome, useClaudeHome } from '../claude-home/useClaudeHome'
 import { invoke } from '../ipc'
+import { useSessionsWait } from '../projects/confirmed'
 import { writeAction } from '../projects/read-only'
 import { useReadOnly } from '../projects/useProjects'
 import { Popover } from '../theme/kit/Popover'
@@ -130,7 +131,8 @@ export function HistoryPopover({ project, onClose }: HistoryPopoverProps) {
   const [asking, setAsking] = useState<string | null>(null)
   // On a read-only screen (worfy-link ticket 25) Resume is inactive, and so is Show where it would
   // put a Node on the Canvas; a Node already shown is only focused.
-  const readOnly = useReadOnly()
+  const waits = useSessionsWait(project.path)
+  const readOnly = useReadOnly() ?? waits
   // The history is read once per Project; Sessions that ended since then are read when it opens.
   useEffect(() => { refreshClaudeHome(project.path) }, [project.path])
 

@@ -167,6 +167,17 @@ describe('the first-Epic label', () => {
     expect(state.openSession).not.toHaveBeenCalled()
   })
 
+  it('waits while the empty list is what an earlier visit of the Project left (worfy-polish ticket 506)', async () => {
+    state.entry = { model: model([]), error: undefined, unconfirmed: true }
+    render(<FirstEpic />)
+    const button = screen.getByRole('button', { name: LABEL }) as HTMLButtonElement
+    expect(button.disabled).toBe(true)
+    expect(screen.getByTestId('first-epic').title).toBe('Reading the Tickets again…')
+    fireEvent.click(button)
+    await Promise.resolve()
+    expect(state.invoke).not.toHaveBeenCalled()
+  })
+
   it('on a read-only screen the label is inactive, its tooltip says why, and nothing is opened (worfy-link ticket 25)', async () => {
     state.readOnly = 'Mini gives this Machine read-only access'
     render(<FirstEpic />)

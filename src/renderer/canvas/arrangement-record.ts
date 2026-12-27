@@ -33,6 +33,8 @@ export interface ArrangementState {
    * window has no ELK): the sizes are the ones drawn, not those of the synchronous layout before it.
    */
   settled: boolean
+  /** The frames are of the Tickets an earlier visit left (../kept-copies.ts): nothing is written by them, and `settled` is false. */
+  unconfirmed?: boolean
   /** The Epics on the done shelf (ADR-0075, point 5). */
   shelf: readonly string[]
   /** Those of them collapsed by default: the Layout has no `collapsed` of theirs, no gesture put them there. */
@@ -61,7 +63,7 @@ export function setArrangement(projectId: string, state: ArrangementState | unde
  * no arrangement for it any more. No limit: ELK answers every request, a failed one with the
  * synchronous layout (elk/client.ts).
  */
-function whenSettled(projectId: string): Promise<void> {
+export function whenSettled(projectId: string): Promise<void> {
   return new Promise((resolve) => {
     const check = () => {
       if (arrangements.get(projectId)?.settled === false) return
@@ -175,8 +177,11 @@ export function useRepack(projectId: string): () => Promise<void> {
   return useCallback(async () => {
     const state = arrangements.get(projectId)
     if (state === undefined || state.epics.length === 0 || readOnlyNow() !== null) return
-    const activity = await activityNow(projectId, state, store.getState().nodeLookup)
-    const now = arrangements.get(projectId) ?? state
+    if (state.unconfirmed === true) await whenSettled(projectId)
+    const read = arrangements.get(projectId)
+    if (read === undefined) return
+    const activity = await activityNow(projectId, read, store.getState().nodeLookup)
+    const now = arrangements.get(projectId) ?? read
     await saveArrangement(projectId, { ...repack(now.epics, now.frames, activity), at: new Date().toISOString() }, ops)
   }, [projectId, ops, store])
 }
@@ -257,7 +262,7 @@ export function useArrangementUpkeep(projectId: string, nodes: readonly CanvasFl
   const settled = arrangements.get(projectId)?.settled
   useEffect(() => {
     const state = arrangements.get(projectId)
-    if (state === undefined || readOnlyNow() !== null) return
+    if (state === undefined || state.unconfirmed === true || readOnlyNow() !== null) return
     if (!checkedDay.current && state.epics.length > 0) {
       if (!today(state.record)) {
         if (!state.settled) return

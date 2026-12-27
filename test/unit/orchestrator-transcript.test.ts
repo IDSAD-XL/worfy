@@ -6,17 +6,18 @@ import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { readTranscriptFacts } from '../../src/main/agent/orchestrator-transcript'
+import { LOOK_BACK_BYTES, readTranscriptFacts } from '../../src/main/agent/orchestrator-transcript'
 
 // readLinesBefore as it is, with a hook a test sets to change the file right after the next window
 // is read: a Session that deletes or replaces its transcript between two reads.
-const afterWindow = vi.hoisted(() => ({ hook: null as ((file: string) => void) | null }))
+const afterWindow = vi.hoisted(() => ({ hook: null as ((file: string) => void) | null, bytes: 0 }))
 vi.mock('../../src/main/claude-home/tail', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/main/claude-home/tail')>()
   return {
     ...actual,
     readLinesBefore: async (...args: Parameters<typeof actual.readLinesBefore>) => {
       const window = await actual.readLinesBefore(...args)
+      afterWindow.bytes += window.bytesRead
       const { hook } = afterWindow
       afterWindow.hook = null
       hook?.(args[0])
@@ -148,6 +149,20 @@ describe('readTranscriptFacts', () => {
     const file = transcript([user('старт'), assistant('claude-opus-5-5', [text(BLOCK_OWN)])])
     afterWindow.hook = (path) => rmSync(path)
     expect(await readTranscriptFacts(file)).toStrictEqual({ model: 'claude-opus-5-5', statusBlock: BLOCK_OWN })
+  })
+
+  it('looks no further back than the limit: a long transcript with an old block costs a few MB, not all of it', async () => {
+    const block = assistant('claude-opus-4-1', [text(BLOCK_OLDER)])
+    const answer = assistant('claude-opus-5-5', [text('x'.repeat(100_000))])
+    const answers = (bytes: number): string[] => Array.from({ length: Math.ceil(bytes / answer.length) }, () => answer)
+
+    const long = transcript([block, ...answers(2 * LOOK_BACK_BYTES)])
+    afterWindow.bytes = 0
+    expect(await readTranscriptFacts(long)).toStrictEqual({ model: 'claude-opus-5-5', statusBlock: null })
+    // The windows overlap by the line each cuts, so a little more is read than looked at.
+    expect(afterWindow.bytes).toBeLessThan(1.7 * LOOK_BACK_BYTES)
+
+    expect(await readTranscriptFacts(transcript([block, ...answers(LOOK_BACK_BYTES / 2)])), 'a block within the limit').toStrictEqual({ model: 'claude-opus-5-5', statusBlock: BLOCK_OLDER })
   })
 
   it('writes nothing next to the transcript', async () => {

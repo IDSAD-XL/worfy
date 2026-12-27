@@ -119,6 +119,7 @@ const rememberKey = (...parts: readonly unknown[]): string => JSON.stringify(par
 export function approvalAsk(request: CodexApprovalRequest, item: ThreadItem | undefined): Omit<PermissionAsk, 'signal'> {
   const common = {
     toolUseId: request.params.itemId,
+    // As Codex gave it: Masking reads it before a Linked machine does, and the card spells out its hidden characters.
     description: text(request.params.reason),
     suggestions: [],
   }

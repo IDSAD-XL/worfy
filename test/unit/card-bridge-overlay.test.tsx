@@ -11,13 +11,13 @@ import type { WorkflowModel } from '../../src/shared/workflow/types'
 
 const mocks = vi.hoisted(() => {
   const listeners = new Set<() => void>()
-  let entry: { model: unknown; error: string | undefined } = { model: undefined, error: undefined }
+  let entry: { model: unknown; error: string | undefined; unconfirmed?: true } = { model: undefined, error: undefined }
   return {
     invoke: vi.fn(),
     workflowRoots: [] as string[],
     workflow: {
       get: () => entry,
-      set(next: { model: unknown; error: string | undefined }) {
+      set(next: { model: unknown; error: string | undefined; unconfirmed?: true }) {
         entry = next
         for (const listener of listeners) listener()
       },
@@ -132,6 +132,18 @@ describe('CardBridgeOverlay', () => {
         targetOrigin: originOf('notes'),
       },
     ])
+  })
+
+  it('tells a Card nothing of what an earlier visit of the Project left: it answers with the Tickets as they are read now (worfy-polish ticket 506)', async () => {
+    const card = cardNode('notes', `${originOf('notes')}/index.html`)
+    mocks.workflow.set({ model: model('old'), error: undefined, unconfirmed: true })
+    render(<CardBridgeOverlay />)
+    await act(async () => post(card, originOf('notes'), { type: 'worfy.request', requestId: 'c1', op: 'workflow.subscribe' }))
+    expect(card.posted).toEqual([])
+    await act(async () => mocks.workflow.set({ model: model('fresh'), error: undefined }))
+    await waitFor(() => expect(card.posted).toHaveLength(1))
+    expect(JSON.stringify(card.posted)).toContain('fresh')
+    expect(JSON.stringify(card.posted)).not.toContain('old')
   })
 
   it('sends workflow events only to a Card that subscribed, not to one that only read the workflow once', async () => {

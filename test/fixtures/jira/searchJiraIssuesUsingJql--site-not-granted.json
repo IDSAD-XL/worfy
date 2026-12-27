@@ -1,0 +1,13 @@
+{
+  "tool": "searchJiraIssuesUsingJql",
+  "taken": "2026-12-27",
+  "arguments": {
+    "cloudId": "00000000-0000-4000-8000-000000000000",
+    "jql": "project = ST"
+  },
+  "isError": true,
+  "answer": {
+    "error": true,
+    "message": "Cloud id: 00000000-0000-4000-8000-000000000000 isn't explicitly granted by the user."
+  }
+}

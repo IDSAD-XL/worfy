@@ -8,6 +8,7 @@ import { EpicOverviewScreen } from '../epic-overview/EpicOverview'
 import { setFocusSlot } from '../focus/focus-state'
 import { GettingStartedPanel } from '../getting-started/GettingStartedPanel'
 import { GuideHost } from '../guide/GuideHost'
+import { JiraView } from '../jira/JiraView'
 import { MachineDialogs } from '../machines/MachineDialogs'
 import { PullRequestsView } from '../pr-inbox/PrInboxView'
 import { forgetAddProject } from '../projects/connect-progress'
@@ -174,6 +175,12 @@ export function AppShell({ project, canvas, session, pipeline, history, view: co
             <div className="w-shell__view" data-view="pull-requests" hidden={view !== 'pull-requests'}>
               <ErrorBoundary scope="view" name="pull-requests">
                 <PullRequestsView />
+              </ErrorBoundary>
+            </div>
+            {/* The Jira epics of the active Project (worfy-jira ticket 01): the view finds the Project itself. */}
+            <div className="w-shell__view" data-view="jira" hidden={view !== 'jira'}>
+              <ErrorBoundary scope="view" name="jira">
+                <JiraView shown={view === 'jira'} />
               </ErrorBoundary>
             </div>
             {/* The checks that wait for the owner in every Project (worfy-acceptance ticket 05): no Project needed. */}

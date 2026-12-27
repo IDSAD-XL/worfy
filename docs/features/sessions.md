@@ -500,8 +500,23 @@ call asks for: "Asks to run outside the sandbox" for one with `dangerouslyDisabl
 limit of the call (`timeout`, `timeout_ms`), which allows nothing more. A Monitor of a WebSocket has no command, so its
 input shows as JSON. Hidden characters — control,
 format (bidi) and line-separator ones — are spelled out as `\uXXXX` in the command, the input, the paths, the domains and
-the buttons; a tab and a line break inside a command stay as they are. The agent's own description of the call is shown as
-it wrote it.
+the buttons, and in the description of the call; a tab and a line break inside a command stay as they are. The description is
+the agent's own, in its words.
+
+Below that the line "Why it asks: <reason>" says why Claude Code did not let the call through by itself. Claude Code
+gives a reason for some of its requests only; one without a reason has no such line. worfy puts the reasons it knows into plain
+words:
+
+| Claude Code says | The card says |
+| --- | --- |
+| `This command requires approval` | No permission rule allows this command |
+| `Path is outside allowed working directories` | The path is outside the folders this Session works in |
+| `This shell -c script runs rm and could not be checked` | The script in this command deletes files with rm, and Claude Code could not check which ones |
+| `Dangerous rm operation on statically-unresolvable target: <target>` (`rmdir` too) | Claude Code cannot tell before the command runs what its rm would delete: <target> |
+
+Any other reason, that of a hook among them, is shown as it came but for its terminal colour codes, which are left out: on one
+line, its hidden characters as `\uXXXX`, cut after 300 characters as shown. The tooltip of one that is cut has up to 2000. On a Linked machine the reason is [masked](masking.md) like the rest of the
+request. The card of a request that Auto-approval parked says why it waits instead ([Auto-approval](auto-approval.md)).
 
 A request is cancelled by an Interrupt, by closing the Session, by a crash and when Claude Code aborts it. The card then
 shows Allowed, Always allowed in this Session, Denied or Cancelled.
@@ -871,7 +886,9 @@ cost in its tooltip as `API-equivalent`) and its status block.
 - "New Orchestrator Session" replaces the Orchestrator's Session with a new one. Its tooltip: "The current Session goes to
   the history; the Orchestrator starts again with a clean context." It is refused in `busy` and while Autopilot runs. The
   old Session stays in the history, and the cost starts from zero.
-- When the Orchestrator opens, its saved Session is resumed. With the transcript gone, a new Session starts.
+- When the Orchestrator opens, its saved Session is resumed. With the transcript gone, a new Session starts. The start
+  waits while worfy looks for the model and the last status block in the transcript, so it reads no further back than the
+  last 4 MB of it: further back there is no model name and no block until the Session gives them.
 - It runs on the Project's "Default vendor" ([Project settings](projects.md)), Claude Code while none is chosen. A change
   of it applies from the Orchestrator's next start: "New Orchestrator Session", or the next start of worfy. A saved Session of
   the other Vendor is not resumed then: a new one starts on the new Vendor, with that Vendor's default model and effort,
@@ -1031,7 +1048,7 @@ for a process also asks the system.
 | Lines before a cache loss: the rules, the line over the field, the cache hooks, what the ledger gives | `src/renderer/session/cache-lines.ts`, `src/renderer/session/CacheLine.tsx`, `src/main/vendors/claude/options.ts` (`cacheHooks`), `src/main/usage/service.ts` (`cache`), `src/shared/ipc/ledger.ts` (`ledger.cache`) |
 | Comments on quotes: the model and the agent's text, the store, the layer and the bubble | `src/renderer/session/quote-comments.ts`, `src/renderer/session/quote-store.ts`, `src/renderer/session/QuoteComments.tsx`, `src/renderer/session/QuoteCommentParts.tsx`, `src/renderer/session/QuotedPrompt.tsx`, `src/renderer/session/comment-image.ts` |
 | Renderer store, the join of past and live events | `src/renderer/session/store.ts` |
-| Cards | `src/renderer/session/PermissionCard.tsx`, `src/renderer/session/QuestionCard.tsx` |
+| Cards; why Claude Code asks, in plain words | `src/renderer/session/PermissionCard.tsx`, `src/renderer/session/QuestionCard.tsx`; `src/main/vendors/claude/ask-reason.ts` |
 | Items under the input field, found by glob | `src/renderer/session/composer/` |
 | Masking in the input field: the shield, its menu, a masked piece's menu, the preview, the review sheet of a long paste; Send as is opened for the driver only | `src/renderer/session/composer/Masking.tsx`, `src/renderer/session/MaskingSheet.tsx`, `src/renderer/session/composer/masking-input.ts`, `src/main/agent/session/masking.ts`, `src/main/agent/session.ts`, `src/main/ipc/agent.ts` |
 | Nodes | `src/renderer/canvas/nodes/SessionNode.tsx`, `src/renderer/canvas/nodes/OrchestratorNode.tsx`, `src/renderer/canvas/overlays/SessionNodes.tsx` |
@@ -1070,7 +1087,8 @@ field's Masking choices, as `agent.send` does, and `Session.askAside` masks it b
   `test/contract/permissions.test.ts`, `test/contract/permissions-background.test.ts` (the requests of background Subagents).
 - `test/contract/project-of-folder.test.ts`, `test/contract/project-of-folder-places.test.ts`: the Project of a worktree
   outside the root, removed or replaced by another repository, and each place that asks for it.
-- `test/unit/claude-permission-options.test.ts`: what Always allow remembers of each kind of tool, and what still asks.
+- `test/unit/claude-permission-options.test.ts`: what Always allow remembers of each kind of tool, and what still asks; why
+  Claude Code asks, in plain words or as it said it. `test/unit/permission-card.test.tsx`: the card, its line "Why it asks" too.
 - `test/contract/sessions-vendor.test.ts`: the Vendor of a Node and of a Project, Claude Code on the fake agent and Codex on
   the fake app-server, and what the Vendor list of "New session" offers.
 - `test/contract/codex-sessions-on-canvas.test.ts`: the Codex threads of a Project's root and worktrees on the fake

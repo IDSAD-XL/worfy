@@ -59,7 +59,7 @@ async function mount(state: AppSettings): Promise<FakeMain> {
 const reset = (): HTMLButtonElement => screen.getByRole<HTMLButtonElement>('button', { name: 'Reset layout' })
 
 /** What the row calls each View button: its label in the window. */
-const NAMES: Record<ViewButtonId, string> = { canvas: 'Canvas', session: 'Session', pipeline: 'Pipeline', history: 'Runs', 'pull-requests': 'Pull requests', acceptance: 'Acceptance', schedules: 'Schedules' }
+const NAMES: Record<ViewButtonId, string> = { canvas: 'Canvas', session: 'Session', pipeline: 'Pipeline', history: 'Runs', 'pull-requests': 'Pull requests', jira: 'Jira', acceptance: 'Acceptance', schedules: 'Schedules' }
 
 describe('Settings → General, Reset layout of the View buttons', () => {
   // The row named Pipeline and Runs only, and the button put Schedules back too (worfy-polish ticket 441).

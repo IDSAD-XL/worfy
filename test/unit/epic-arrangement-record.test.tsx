@@ -213,6 +213,46 @@ describe('the upkeep of the record (useArrangementUpkeep)', () => {
     expect(invoke).not.toHaveBeenCalled()
   })
 
+  it('writes nothing by the frames of what an earlier visit of the Project left; "Re-pack" waits for the fresh ones (worfy-polish ticket 506)', async () => {
+    const id = `upkeep-old-${crypto.randomUUID()}`
+    invoke.mockResolvedValue({ ok: true, value: { status: 'stopped', epic: null } })
+    const layout = layoutWith({ order: names, columns: 11, at: '2026-01-01T08:00:00.000Z' })
+    sent.layout = layout
+    const old = buildEpicNodes(id, '/repo', model, layout, {}, [], {}, undefined, true)
+    const { rerender } = upkeep(id, old)
+    const recorded: LayoutOpInput[] = []
+    const ops: LayoutOps = { apply: (op) => (recorded.push(op), Promise.resolve()) }
+    const repack = renderHook(() => useRepack(id), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <ReactFlowProvider>
+          <LayoutOpsContext.Provider value={ops}>{children}</LayoutOpsContext.Provider>
+        </ReactFlowProvider>
+      ),
+    })
+    await act(async () => void repack.result.current())
+    expect([sent.ops, recorded]).toEqual([[], []])
+    // The read of this visit: one Epic less.
+    const fresh = { ...model, epics: model.epics.slice(1), tickets: model.tickets.filter((each) => each.epic !== names[0]) }
+    rerender({ current: buildEpicNodes(id, '/repo', fresh, layout, {}) })
+    await waitFor(() => expect(recorded).toHaveLength(1))
+    expect((recorded[0] as Extract<LayoutOpInput, { op: 'patchData' }>).data.order).not.toContain(names[0])
+    await waitFor(() => expect(sent.ops.length).toBeGreaterThan(0))
+  })
+
+  it('takes no Epic out of the order by what an earlier visit of the Project left (worfy-polish ticket 506)', async () => {
+    const id = `upkeep-old-order-${crypto.randomUUID()}`
+    const layout = layoutWith({ order: names, columns: 1, at: new Date().toISOString() })
+    sent.layout = layout
+    // Every Ticket of the first Epic is done: by default it leaves the order for the done shelf.
+    const done = { ...model, tickets: tickets.map((each) => (each.epic === names[0] ? { ...each, state: 'done' as const } : each)) }
+    const { rerender } = upkeep(id, buildEpicNodes(id, '/repo', done, layout, {}, [], {}, undefined, true))
+    await act(async () => {})
+    expect(sent.ops).toEqual([])
+    rerender({ current: buildEpicNodes(id, '/repo', done, layout, {}) })
+    await act(async () => {})
+    expect(sent.ops).toEqual([{ op: 'patchData', id: EPIC_ARRANGEMENT_ID, data: { order: names.slice(1) } }])
+  })
+
   it('writes nothing while the record\'s K holds', async () => {
     const layout = layoutWith({ order: names, columns: 1, at: new Date().toISOString() })
     buildEpicNodes('upkeep-held', '/repo', model, layout, {})

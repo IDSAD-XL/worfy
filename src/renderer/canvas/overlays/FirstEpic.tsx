@@ -12,6 +12,7 @@
 // Colours are the tokens of tokens.css (docs/design/F-SPEC.md), in first-epic.css: no surface,
 // border or shadow, only text.
 import { useCallback, useEffect, useState, type CSSProperties } from 'react'
+import { useTicketsWait } from '../../projects/confirmed'
 import { activeProject, useProjects, useReadOnly } from '../../projects/useProjects'
 import { invoke } from '../../ipc'
 import { openSession } from '../../session/navigation'
@@ -83,7 +84,8 @@ export default function FirstEpic() {
   const entry = useWorkflow(project?.path)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<{ projectId: string; text: string } | null>(null)
-  const readOnly = useReadOnly()
+  const waits = useTicketsWait(project?.path)
+  const readOnly = useReadOnly() ?? waits
   if (!project || !noEpicsYet(entry)) return null
 
   const plan = async (): Promise<void> => {

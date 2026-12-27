@@ -19,9 +19,11 @@ import { RemoveProject } from '../../projects/RemoveProject'
 import { RemoveUnsaved } from '../../projects/RemoveUnsaved'
 import { readOnlyHint, writeItem } from '../../projects/read-only'
 import { accountsToChoose, onAddProjectRequest, type AccountChoice } from '../../projects/add-project'
+import { onOpenIntegrations } from '../../projects/open-integrations'
 import { AddProjectAccounts } from '../../projects/ProjectAccount'
 import { useGateQueue } from '../../projects/useGateQueue'
 import { pulseOf, pulseParts, useProjectPulse, type PulsePart } from '../../projects/useProjectPulse'
+import { useComingProject } from '../../projects/switch-hold'
 import { acceptMachineProjects, openProject, useProjectGroups, useProjects, type ProjectGroup } from '../../projects/useProjects'
 import { useAsks } from '../../project-panel/asks-store'
 import { chooseTab } from '../../project-panel/tab'
@@ -375,7 +377,7 @@ function ProjectRows({ group, onSelect, onNeedYou, onMenu }: RowsProps) {
   // The live state is of the window's Machine alone: the other Machines' Projects keep their one line.
   const live = group.machine === windowMachine()
   return (
-    <ul style={styles.list} aria-label={group.machine === null ? 'Projects' : 'Projects of the Machine'}>
+    <ul style={styles.list} aria-label={group.machine === null ? 'Projects' : 'Projects of the Machine'} data-project-picker="">
       {group.projects.map((project) => (
         <li
           key={project.id}
@@ -476,7 +478,8 @@ function ProjectCard({ project, selected, parts, onSelect, onNeedYou }: CardProp
 interface ProjectWindowsState {
   /** What the section says above its list: also about an action of a window. */
   message: Message | undefined
-  settingsFor: { machine: string | null; project: ProjectView } | undefined
+  /** `closed` — told once the window is closed, for the view that opened it (projects/open-integrations.ts). */
+  settingsFor: { machine: string | null; project: ProjectView; tab?: 'integrations'; closed?: () => void } | undefined
   /** The Project whose "Remove project…" dialog is open; always one of this Machine. */
   removing: ProjectView | undefined
   /** The Project "Remove from list" was refused for, as its Canvas could not be written: the question whether to lose the changes. */
@@ -642,6 +645,7 @@ export function ProjectWindows() {
   useFocusAfterWindow(open)
   const link = useMachines()
   useEffect(() => { return onAddProjectRequest(() => void addProject(link)) }, [link])
+  useEffect(() => { return onOpenIntegrations((project, closed) => setSettingsFor({ machine: windowMachine(), project, tab: 'integrations', closed })) }, [])
   // The window loaded again under "Add project", or an error took the shell away: the dialog goes on where it was
   // (worfy-polish ticket 467). The others are gone with the shell, or with a window that failed to render (AppShell.tsx).
   useEffect(() => {
@@ -685,7 +689,7 @@ export function ProjectWindows() {
         />
       ) : null}
 
-      {settingsFor ? <ProjectSettings project={settingsFor.project} machine={settingsFor.machine} onClose={() => setSettingsFor(undefined)} /> : null}
+      {settingsFor ? <ProjectSettings project={settingsFor.project} machine={settingsFor.machine} initialTab={settingsFor.tab} onClose={() => { setSettingsFor(undefined); settingsFor.closed?.() }} /> : null}
 
       {picking?.kind === 'machine' ? (
         <MachineChoice
@@ -758,6 +762,8 @@ export default function ProjectsSection() {
   const link = useMachines()
   const groups = useProjectGroups(link)
   const message = useProjectWindows((store) => store.message)
+  // The Project chosen is marked at once, also while the one before it is still on screen.
+  const coming = useComingProject()
   const [menu, setMenu] = useState<{ machine: string | null; project: ProjectView; x: number; y: number; opener: HTMLElement | null }>()
   // The Demo project of Getting started, always one of this Machine; the panel keeps the state read.
   const demoId = useGettingStartedStore((store) => store.snapshot?.demo?.projectId ?? null)
@@ -812,7 +818,7 @@ export default function ProjectsSection() {
 
   const rowsOf = (group: Pick<ProjectGroup, 'machine' | 'projects' | 'selectedId'>) => (
     <ProjectRows
-      group={group}
+      group={coming !== null && group.machine === windowMachine() ? { ...group, selectedId: coming.id } : group}
       onSelect={(project) => void select(group.machine, project)}
       onNeedYou={(project) => void openNeedYou(group.machine, project)}
       onMenu={(project, x, y, opener) => setMenu({ machine: group.machine, project, x, y, opener })}

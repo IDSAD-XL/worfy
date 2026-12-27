@@ -5,8 +5,10 @@
 // shows its newest block on the next start.
 //
 // The file is read from its end, a window of whole lines at a time (readLinesBefore), and only as
-// far back as needed: an Orchestrator's transcript grows for as long as the Project lives. Nothing
-// here writes.
+// far back as needed: an Orchestrator's transcript grows for as long as the Project lives. The start of its
+// Session waits for the answer, so the search ends LOOK_BACK_BYTES before the end (worfy-polish ticket 506): the
+// model is in the last answers, and a block further back is stale — worfy builds its own as the Session goes on.
+// Nothing here writes.
 import { open, type FileHandle } from 'node:fs/promises'
 import { findStatusBlock } from '../../shared/agent/status-block'
 import { parseTranscriptRecord } from '../../shared/transcript/parse'
@@ -22,6 +24,8 @@ export interface TranscriptFacts {
 /** Claude Code marks text it wrote itself (an API error, an interruption notice) with this model. */
 const SYNTHETIC_MODEL = '<synthetic>'
 const DEFAULT_CHUNK_BYTES = 256 * 1024
+/** How far before the end of the transcript the model and the block are looked for; the last window may begin before it. */
+export const LOOK_BACK_BYTES = 4 * 1024 * 1024
 
 type Json = Record<string, unknown>
 const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -89,7 +93,7 @@ async function readTail(file: string, cursor: TailCursor): Promise<string[]> {
   }
 }
 
-/** The model and the last status block of the transcript at `file`, reading it from the end. */
+/** The model and the last status block in the last LOOK_BACK_BYTES of the transcript at `file`, reading it from the end. */
 export async function readTranscriptFacts(file: string, options: ReadFactsOptions = {}): Promise<TranscriptFacts> {
   const windowBytes = options.chunkBytes ?? DEFAULT_CHUNK_BYTES
   const facts: Partial<TranscriptFacts> = {}
@@ -104,9 +108,10 @@ export async function readTranscriptFacts(file: string, options: ReadFactsOption
   let window = await readLinesBefore(file, { windowBytes })
   take(await readTail(file, window.cursor))
   take(window.lines)
+  const from = window.cursor.offset - LOOK_BACK_BYTES
   // `reset`: the file was truncated or replaced since the window after this one; what was read
   // so far stays the answer.
-  while (!found() && window.start > 0 && !window.reset) {
+  while (!found() && window.start > Math.max(0, from) && !window.reset) {
     window = await readLinesBefore(file, { windowBytes, before: { offset: window.start, fileId: window.cursor.fileId } })
     take(window.lines)
   }

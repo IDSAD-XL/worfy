@@ -1,4 +1,4 @@
-// The registry of the views of the main area (worfy-layout ticket 01): one list for all ten ShellView values. The
+// The registry of the views of the main area (worfy-layout ticket 01): one list for all eleven ShellView values. The
 // View buttons of the three zones — header, rail and footer — are drawn from it (ViewZone.tsx, worfy-layout ticket 04),
 // and the View rows of the Command palette are built from it (palette/commands.ts), so a view's name, icon, tooltip and
 // what opens it are written here once.
@@ -140,7 +140,7 @@ function icon(paths: ReactNode): ComponentType {
   return Icon
 }
 
-/** The ten views, the seven with a button in the order of the toolbar. */
+/** The eleven views, the eight with a button in the order of the toolbar. */
 export const VIEWS: readonly ViewEntry[] = [
   {
     id: 'canvas',
@@ -253,6 +253,20 @@ export const VIEWS: readonly ViewEntry[] = [
     },
   },
   {
+    // The Jira epics of the active Project (jira/JiraView.tsx, worfy-jira ticket 01): an epic and the issues under it.
+    // It only reads Jira.
+    id: 'jira',
+    area: 'Jira',
+    button: {
+      label: 'Jira',
+      title: 'Jira epics of the open Project',
+      Icon: icon(<path d="M3 3.5h10M6.5 8H13M6.5 12.5H13M3.75 3.5v8a1 1 0 0 0 1 1h1.75M3.75 8H6.5" />),
+      needsProject: 'Open a Project to see its Jira epics',
+      useBadge: noBadge,
+      command: { id: 'view:jira', title: 'Jira', detail: 'Epics of the open Project', keys: ['jira', 'epic', 'story', 'issue', 'atlassian'] },
+    },
+  },
+  {
     // The checks that wait for the owner in every Project (acceptance/AcceptanceView.tsx, worfy-acceptance ticket 05):
     // a checked box, with the count of Ready to check. It needs no open Project.
     id: 'acceptance',
@@ -317,7 +331,7 @@ export const VIEWS: readonly ViewEntry[] = [
 /** A view with a View button. */
 export type ViewButtonEntry = ViewEntry & { button: ViewButton }
 
-/** The seven views with a View button, in the order of the registry: the order of the palette rows. Where each button sits is the layout (ViewZone.tsx). */
+/** The eight views with a View button, in the order of the registry: the order of the palette rows. Where each button sits is the layout (ViewZone.tsx). */
 export const VIEW_BUTTONS = VIEWS.filter((entry): entry is ViewButtonEntry => entry.button !== undefined)
 
 /** The View button of view `id`; undefined for a view without one. */

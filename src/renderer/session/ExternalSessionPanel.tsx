@@ -11,6 +11,7 @@ import { useSubagentTree } from '../claude-home/subagents'
 import { earlierControl, loadEarlierTranscript, transcriptStateNow, useClaudeHome, useSessionTranscript } from '../claude-home/useClaudeHome'
 import { invoke } from '../ipc'
 import { ToOrchestrator } from '../project-panel/ToOrchestrator'
+import { useSessionsWait } from '../projects/confirmed'
 import { writeAction } from '../projects/read-only'
 import { useProjects, useReadOnly } from '../projects/useProjects'
 import { ariaKeys, label, matches } from '../shortcuts/match'
@@ -162,6 +163,8 @@ export function ExternalSessionPanel({ projectId, nodeId, sessionId, agentId, bl
   const liveNodeId = runView?.nodeId ?? (isOrchestrator ? orchestratorNode?.id : own?.id)
   const known = useKnownSessions(projectId, nodes, history, live)
   const readOnly = useReadOnly()
+  // Whether the Session runs elsewhere is known once the live list is read on this visit.
+  const waits = useSessionsWait(root)
   // «Fork from here» (fork.ts) on a plain Session of worfy on Claude Code; a Session started elsewhere, a Subagent: none.
   const ownData = own === undefined ? null : readWorfySessionNodeData(own.data)
   const forks = readOnly === null && ownData !== null && ownData.kind === undefined && (ownData.vendor ?? UNNAMED_VENDOR) === UNNAMED_VENDOR
@@ -332,7 +335,7 @@ export function ExternalSessionPanel({ projectId, nodeId, sessionId, agentId, bl
                 className="w-session__button"
                 data-testid="session-resume"
                 disabled={resuming}
-                {...writeAction(readOnly, () => void resume(), 'Continue this Session in worfy')}
+                {...writeAction(readOnly ?? waits, () => void resume(), 'Continue this Session in worfy')}
               >
                 {resuming ? 'Resuming…' : 'Resume'}
               </button>

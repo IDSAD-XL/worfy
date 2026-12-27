@@ -6,7 +6,7 @@ What surrounds the Canvas in every window, on every Project. Nine Features: the 
 
 A window is the sidebar on the left, the main area on the right with the toolbar over it, and the footer across the whole
 width at the bottom. The toolbar holds the title of the Project, the View buttons of its zone, the Limits (see
-[Transcripts and usage](transcripts-and-usage.md)), the button that pauses the Project (see [Projects](projects.md)) and the "Search or run…" field of the Command palette. Seven View buttons
+[Transcripts and usage](transcripts-and-usage.md)), the button that pauses the Project (see [Projects](projects.md)) and the "Search or run…" field of the Command palette. Eight View buttons
 pick what the main area shows, and each stands in one of three zones: the toolbar, the sidebar's rail or the footer (see
 [View buttons](#view-buttons)). Every view stays mounted while another one is shown, so switching back finds it as it was.
 
@@ -15,7 +15,9 @@ Project panel beside it, or on the Canvas: "Open worfy on" in Settings → Gener
 Machine. Changing the Project keeps the view on screen. While the window shows another view the Canvas is laid out once,
 unseen, and is hidden after that, so its first show finds React Flow, its Terminals and its Browsers at their real size.
 When worfy cannot start the Orchestrator, "Starting the Orchestrator…" gives way to "The Orchestrator did not start:"
-with the reason and **Retry**, which asks again. The start and the panel have their own page, [Project panel](project-panel.md).
+with the reason and **Retry**, which asks again. "Starting the Orchestrator…" stands only in a Project that has no
+Orchestrator yet: otherwise its conversation is on screen while it starts. What a change of Project shows first is in
+[Projects](projects.md#project-switcher). The start and the panel have their own page, [Project panel](project-panel.md).
 
 A part that fails to render stays a part: a sidebar section, a tab of the Assistant or a view shows "This section failed
 to render" (or "This tab…", "This view…") with the error's message and **Reload**, and the rest of the window keeps
@@ -34,7 +36,7 @@ top:
   and a chevron at its right end. A long Project name has the whole row.
 - **The rail**, a column of icons, one per section: first the Assistant, in its own colour and above a rule, then
   Projects, Sessions, Pull requests, Acceptance, Pipeline, Epics, ADR, and at its foot Health check, Machines and Settings. Under
-  the sections of the top, after a thin line, stand the View buttons of the Sidebar zone, Pull requests and Acceptance by
+  the sections of the top, after a thin line, stand the View buttons of the Sidebar zone, Pull requests, Jira and Acceptance by
   default (see [View buttons](#view-buttons)). The chosen section has an accent bar. A section's icon carries a badge that shows while
   another section is open: the number of busy Sessions of the Projects the switcher shows, in the colour of work, the
   number of pull requests that need you (review, answer or fix), the number of checks in Ready to check of
@@ -201,9 +203,10 @@ Main tests: `test/unit/sidebar-scope.test.tsx`, `test/unit/error-boundary.test.t
 
 ### Behaviour
 
-A View button switches the main area to one of seven views: **Canvas**, **Session**, **Pipeline** (see
+A View button switches the main area to one of eight views: **Canvas**, **Session**, **Pipeline** (see
 [Workflow](workflow.md)), **Runs** (see [Flight Recorder](flight-recorder.md) and [Work track](work-track.md)), **Pull
-requests** (see [Pull requests](pr-inbox.md)), **Acceptance** (see [Acceptance](acceptance.md)) and **Schedules**: the
+requests** (see [Pull requests](pr-inbox.md)), **Jira**: the Jira epics of the open Project, each with its stories,
+read through the Integration Jira and Confluence and never written, **Acceptance** (see [Acceptance](acceptance.md)) and **Schedules**: the
 Schedules of every Project of the Machine, each with its history (see [Schedules](schedules.md)). A Code story and the Changes of a Ticket have no
 button: they open from their Ticket.
 
@@ -212,28 +215,28 @@ Each button stands in one of three zones, in an order of its own:
 | Zone | Where | By default | Look |
 |---|---|---|---|
 | Header | The group of the toolbar, after the title of the Project | Canvas, Session | Icon, label and badge |
-| Sidebar | A block of the rail under a thin line, after the sections of the top group and before Health check | Pull requests, Acceptance | A square of 34 pixels with an 18-pixel icon and a small window mark in its corner; the tooltip on the right |
+| Sidebar | A block of the rail under a thin line, after the sections of the top group and before Health check | Pull requests, Jira, Acceptance | A square of 34 pixels with an 18-pixel icon and a small window mark in its corner; the tooltip on the right |
 | Footer | The left part of the footer | Pipeline, Runs, Schedules | 22 pixels high: icon, label and badge |
 
 These pages call the top strip the toolbar; "Header" is the name of its zone in the button's menu. Where the buttons
 stand is the layout. It is one per Machine, kept in the app settings of this computer, and every window of this computer
-shows it and follows each change at once. No button can be hidden: each of the seven always stands in exactly one zone. A
+shows it and follows each change at once. No button can be hidden: each of the eight always stands in exactly one zone. A
 zone may be empty and then draws nothing, except during a drag.
 
 **Pressed, badges, tooltips.** The button of the view on screen is pressed, in whatever zone it stands, and a press on it
 opens its view again. Runs opens the Run history at the newest Run and keeps the Project's choice between Run history
 and Work track. The tooltips are "Canvas", "Session view", "Pipeline board", "Run history", "Pull requests of the open
-Project", "Checks that wait for you" and "Schedules — sessions that start by time on this machine". Pull requests,
+Project", "Jira epics of the open Project", "Checks that wait for you" and "Schedules — sessions that start by time on this machine". Pull requests,
 Acceptance and Schedules count the Asks of the Projects, the list behind Needs you of the Project panel and "N need you"
 on the Project cards: Pull requests the pull requests of the open Project that need you, Acceptance the checks Ready to
 check of every Project, Schedules those of every Project that wait for your Accept or are paused after failed runs.
 Pipeline has a dot while a Ticket of the open Project is blocked or waits for a person, the team included, by its own
-rule over the board. Canvas, Session and Runs have no badge. A screen reader hears the
+rule over the board. Canvas, Session, Runs and Jira have no badge. A screen reader hears the
 badge as the button's description. On the rail a button shows no badge while the section of the same name stands there
 with its own, and the window mark on its icon says that it opens a view of the main area, not a panel of the sidebar.
 
-**Inactive.** Runs and Pull requests show the open Project. Without one they are dimmed in every zone, and their tooltip
-says "Open a Project to see its Runs" or "Open a Project to see its pull requests". An inactive button stays a Tab stop
+**Inactive.** Runs, Pull requests and Jira show the open Project. Without one they are dimmed in every zone, and their tooltip
+says "Open a Project to see its Runs", "Open a Project to see its pull requests" or "Open a Project to see its Jira epics". An inactive button stays a Tab stop
 and can be moved like any other, by its menu, its keys or a drag; a press on it opens nothing.
 
 **Keyboard.** Each zone is one Tab stop. ← and → walk the buttons of the toolbar and of the footer, ↑ and ↓ those of the
@@ -288,7 +291,7 @@ show, and the tooltip of Schedules says "on the Linked machine", whose Schedules
 
 ### How it works
 
-One registry holds the ten views of the main area, the seven with a button among them; the Code story, the Changes of a
+One registry holds the eleven views of the main area, the eight with a button among them; the Code story, the Changes of a
 Ticket and the Epic overview open from what they show. Each view's name, tooltip, icon,
 badge, whether it needs a Project and what a press opens are written there once, and the View rows of the Command
 palette are built from it too. A badge reads the source its view already reads: every view stays mounted, so a badge
@@ -759,7 +762,7 @@ setting stays as it was. Most sections word it "Not saved: …".
 - **Memory in the version popover** shows how much memory worfy's own processes use, on the last row of the popover of
   the version chip in the footer. Terminal sessions are not counted. Main samples the memory only while the setting is on
   and a version popover is open.
-- **View buttons** has Reset layout: Canvas and Session back in the toolbar, Pull requests and Acceptance on the rail,
+- **View buttons** has Reset layout: Canvas and Session back in the toolbar, Pull requests, Jira and Acceptance on the rail,
   Pipeline, Runs and Schedules in the footer, as the item of a View button's menu does (see [View buttons](#view-buttons)). It is
   inactive while the layout is the default one.
 - **Version** is the build number, `<major>.<minor>.<N>`, as the version chip of the footer shows it: N counts the commits from the start of

@@ -1,0 +1,16 @@
+{
+  "tool": "searchJiraIssuesUsingJql",
+  "taken": "2026-12-27",
+  "arguments": {
+    "cloudId": "00000000-0000-4000-8000-0000000000c1",
+    "jql": "nosuchfield = 1"
+  },
+  "isError": true,
+  "answer": {
+    "error": true,
+    "message": "JQL validation failed: Field 'nosuchfield' does not exist or you do not have permission to view it.",
+    "field": "nosuchfield",
+    "repairHint": "That field is not on this site (or you cannot see it).",
+    "statusCode": 400
+  }
+}

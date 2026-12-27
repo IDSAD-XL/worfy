@@ -4,8 +4,9 @@
 // (theme/kit/Popover.tsx) with the in-node mark. The Archive popover next to Trash
 // (overlays/ArchivePopover.tsx) draws its rows.
 import { useCallback, useState, type ReactNode } from 'react'
+import { useSessionsWait, useTicketsWait } from '../projects/confirmed'
 import { writeAction } from '../projects/read-only'
-import { useReadOnly } from '../projects/useProjects'
+import { useProjects, useReadOnly } from '../projects/useProjects'
 import { Popover } from '../theme/kit/Popover'
 import { showSession, type ArchivedSession } from './archive-list'
 import { useCanvasStore } from './canvas-store'
@@ -72,7 +73,11 @@ export function Rows({ sessions, action, run, readOnly, now }: RowsProps) {
 
 /** The rows of a Ticket's or an Epic's history, each with Show; the times are counted from when it opened. */
 function HistoryRows({ projectId, sessions, close }: { projectId: string; sessions: readonly ArchivedSession[]; close: () => void }) {
-  const readOnly = useReadOnly()
+  const root = useProjects()?.projects.find((project) => project.id === projectId)?.path
+  // Which archived Sessions are listed here, and where they come back, follows from the Tickets and the history.
+  const ticketsWait = useTicketsWait(root)
+  const sessionsWait = useSessionsWait(root)
+  const readOnly = useReadOnly() ?? ticketsWait ?? sessionsWait
   const show = useShowSession(projectId)
   const [now] = useState(() => Date.now())
   return (

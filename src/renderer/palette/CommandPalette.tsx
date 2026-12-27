@@ -38,6 +38,7 @@ import { rankItems } from '../find/search-index'
 import { invoke, readableReason, windowMachine } from '../ipc'
 import { usePrInbox } from '../pr-inbox/usePrInbox'
 import { useGateQueue } from '../projects/useGateQueue'
+import { useTicketsWait } from '../projects/confirmed'
 import { activeProject, useProjects, useReadOnly } from '../projects/useProjects'
 import { openSession, useNavigation } from '../session/navigation'
 import { VendorBadge } from '../session/VendorBadge'
@@ -411,7 +412,8 @@ function ProjectPalette({ project, projects, onClose }: PanelProps) {
   const { history } = useClaudeHome(project.path)
   const { state: docs } = useDocs(project.id)
   const layout = useLayout(project.id).state
-  const readOnly = useReadOnly()
+  const waits = useTicketsWait(project.path)
+  const readOnly = useReadOnly() ?? waits
   // Read when the palette opens, on the window's Machine (worfy-windows ticket 17).
   const gateQueue = useGateQueue(windowMachine(), project.id)
   // The PR inbox the Ticket Nodes' "Fix checks" and the like read (worfy-pr-follow ticket 05): the same rows here.

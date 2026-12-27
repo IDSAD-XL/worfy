@@ -1,0 +1,335 @@
+// The Jira view (worfy-jira ticket 01; `.scratch/worfy-jira/spec.md`): on the left the field «Key or link» and the group
+// In work, on the right the Jira epic: its status, its stories, Start work or Unlink. Main reads Jira and keeps the files
+// (src/main/jira/); nothing here writes into Jira. The words for a status are the team's own.
+//
+// In a window on a Linked machine the view is closed until worfy-jira ticket 14, and calls no channel: `jira.*` would go
+// to this window's own Machine, not to the Project's (src/renderer/ipc.ts).
+import { useEffect, useEffectEvent, useId, useRef, useState, type FormEvent, type RefObject } from 'react'
+import type { IpcResult } from '../../shared/ipc/channels'
+import type { JiraScreen } from '../../shared/ipc/jira'
+import type { ProjectView } from '../../shared/ipc/projects'
+import { isJiraClosed, parseJiraRef, type JiraEpic, type JiraRow } from '../../shared/jira/types'
+import { invoke, readableReason, subscribe, windowMachine } from '../ipc'
+import { useNow } from '../limits/useLimits'
+import { ageText } from '../pr-inbox/usePrInbox'
+import { openIntegrations } from '../projects/open-integrations'
+import { activeProject, useProjects } from '../projects/useProjects'
+import { Button } from '../theme/Button'
+import { Chip } from '../theme/Chip'
+import { Dialog } from '../theme/kit/Dialog'
+import { showToast } from '../toast/toasts'
+import { JiraStateLine } from './JiraState'
+import './jira.css'
+
+export function JiraView({ shown }: { shown: boolean }) {
+  const project = activeProject(useProjects())
+  if (windowMachine() !== null) return <Closed text="Jira opens only on the machine of the Project for now. Open this Project in worfy there to see its Jira epics." />
+  if (project === undefined) return <Closed text="Open a Project to see its Jira epics." />
+  return <ProjectJira key={project.id} project={project} shown={shown} />
+}
+
+function Closed({ text }: { text: string }) {
+  return (
+    <div className="w-jira">
+      <div className="w-jira__closed">
+        <h1 className="w-jira__title">Jira</h1>
+        <p className="w-jira-muted">{text}</p>
+      </div>
+    </div>
+  )
+}
+
+/** What the view waits for main to do. */
+type Doing = 'open' | 'show' | 'start' | 'unlink'
+
+/** The screen of main, and what a failure of a call left: `again` makes the call once more, `missed` is the issue it did not open. */
+interface Shown extends JiraScreen {
+  again?: () => void
+  missed?: string
+}
+
+const EMPTY: Shown = { state: { kind: 'ready' }, inWork: [], newer: 0, epic: null }
+
+/** Why `what` did not happen; null when it did. A screen without the Integration still shows and unlinks what is on the disk. */
+function failureOf(what: Doing, answer: IpcResult<JiraScreen>): string | null {
+  if (!answer.ok) return readableReason(answer.error)
+  const { state } = answer.value
+  if (state.kind === 'failed') return state.message
+  return state.kind === 'no-integration' && (what === 'open' || what === 'start') ? 'the Integration Jira and Confluence is off in this Project.' : null
+}
+
+function ProjectJira({ project, shown }: { project: ProjectView; shown: boolean }) {
+  const projectId = project.id
+  const [screen, setScreen] = useState<Shown>()
+  const [doing, setDoing] = useState<Doing | null>(null)
+  const [text, setText] = useState('')
+  const [typo, setTypo] = useState(false)
+  const [unlinking, setUnlinking] = useState<JiraEpic | null>(null)
+  // The number of the last call: an answer to an earlier one comes too late for the screen.
+  const last = useRef(0)
+  const gone = useRef(false)
+  useEffect(() => {
+    gone.current = false
+    return () => {
+      gone.current = true
+    }
+  }, [])
+  const root = useRef<HTMLDivElement>(null)
+  const field = useRef<HTMLInputElement>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
+  const hadFocus = useRef(false)
+  const fieldId = useId()
+  const now = useNow()
+
+  /** Makes a call about the issue `key` and shows its answer. */
+  const run = async (what: Doing, key: string, call: () => Promise<IpcResult<JiraScreen>>): Promise<void> => {
+    last.current += 1
+    const mine = last.current
+    setDoing(what)
+    const answer = await call()
+    const failure = failureOf(what, answer)
+    if (gone.current || last.current !== mine) {
+      // The person looks at something else by now. What they asked to change and did not get is still told; what was
+      // done shows in the group In work, which reads the list again on jira.changed.
+      if (failure !== null && (what === 'start' || what === 'unlink')) showToast({ kind: 'error', key: `jira-${what}-${key}`, text: `${what === 'start' ? 'Start work on' : 'Unlink of'} ${key} failed: ${failure}` })
+      return
+    }
+    hadFocus.current = root.current?.contains(document.activeElement) === true
+    setDoing(null)
+    setScreen((before = EMPTY) => {
+      const next: Shown = answer.ok ? answer.value : { ...before, state: { kind: 'failed', message: readableReason(answer.error) } }
+      if (failure === null) return next
+      // What was read stays on the screen, and Start work is about it.
+      return { ...next, epic: next.epic ?? before.epic, again: () => void run(what, key, call), missed: what === 'open' || what === 'show' ? key : undefined }
+    })
+  }
+  // The button that was pressed may be gone with the answer (Unlink, «Try again»): the focus goes on in the view, not to the page.
+  useEffect(() => {
+    if (!hadFocus.current) return
+    hadFocus.current = false
+    if (document.activeElement === document.body) (heading.current ?? field.current)?.focus()
+  }, [screen])
+
+  /** The list from the disk: what the person opened stays, and so does the line of a failed call unless `anew`. */
+  const refresh = async (anew = false): Promise<void> => {
+    const number = last.current
+    const answer = await invoke('jira.list', { projectId })
+    if (gone.current || last.current !== number) return
+    setScreen((before = EMPTY) => {
+      const { state, epic, again, missed } = before
+      const stays = state.kind === 'failed' && again !== undefined && !anew
+      if (!answer.ok) return stays ? before : { ...before, state: { kind: 'failed', message: readableReason(answer.error) }, again: undefined, missed: undefined }
+      return stays ? { ...answer.value, epic, state, again, missed } : { ...answer.value, epic }
+    })
+  }
+  const refreshNow = useEffectEvent(() => void refresh())
+  useEffect(() => {
+    if (!shown) return
+    refreshNow()
+    // The Integration may have been turned on elsewhere: nothing tells the window, so it asks when the person comes back.
+    window.addEventListener('focus', refreshNow)
+    const stop = subscribe('jira.changed', (change) => {
+      if (change.projectId === projectId) refreshNow()
+    })
+    return () => {
+      window.removeEventListener('focus', refreshNow)
+      stop()
+    }
+  }, [shown, projectId])
+
+  const open = (event: FormEvent): void => {
+    event.preventDefault()
+    const ref = text.trim()
+    const named = parseJiraRef(ref)
+    if (named === null) return setTypo(true)
+    void run('open', named.key, () => invoke('jira.open', { projectId, ref }))
+  }
+
+  if (screen === undefined) return <div className="w-jira" />
+  const { epic, inWork, newer, missed, again = () => void refresh(true) } = screen
+  const linked = epic !== null && inWork.some((row) => row.id === epic.id)
+  return (
+    <div className="w-jira" ref={root}>
+      <section className="w-jira__list" aria-label="Jira epics">
+        <h1 className="w-jira__title">Jira</h1>
+        <form className="w-jira-field" onSubmit={open}>
+          <label className="w-jira__label" htmlFor={fieldId}>
+            Key or link
+          </label>
+          <div className="w-jira-field__row">
+            <input
+              ref={field}
+              id={fieldId}
+              className="w-jira-field__input"
+              value={text}
+              maxLength={2048}
+              placeholder="PROJ-123"
+              autoComplete="off"
+              spellCheck={false}
+              aria-invalid={typo}
+              aria-describedby={typo ? `${fieldId}-typo` : undefined}
+              onChange={(event) => {
+                setText(event.target.value)
+                setTypo(false)
+              }}
+            />
+            <Button aria-disabled={text.trim() === '' || doing === 'open'} onClick={open}>
+              Open
+            </Button>
+          </div>
+          {typo ? (
+            <p id={`${fieldId}-typo`} className="w-jira-error" role="alert">
+              Type a key, such as PROJ-123, or paste the address of an issue.
+            </p>
+          ) : null}
+        </form>
+        <h2 className="w-jira__label">In work</h2>
+        {inWork.length === 0 ? <p className="w-jira-empty">No epic yet. Open one by its key and press Start work: it stays here.</p> : null}
+        <ul className="w-jira__rows">
+          {inWork.map((row) => (
+            <li key={row.id}>
+              <button
+                type="button"
+                className="w-jira-row"
+                aria-current={row.id === epic?.id}
+                onClick={() => void run('show', row.key, () => invoke('jira.show', { projectId, id: row.id }))}
+              >
+                <span className="w-jira-row__name">{row.title}</span>
+                <IssueMeta issue={row} now={now} />
+              </button>
+            </li>
+          ))}
+        </ul>
+        {newer > 0 ? <p className="w-jira-muted">{newer === 1 ? '1 more epic was' : `${newer} more epics were`} written by a newer worfy. Update worfy on this machine to see {newer === 1 ? 'it' : 'them'}.</p> : null}
+      </section>
+
+      <section className="w-jira__epic" aria-label="Jira epic" aria-busy={doing !== null}>
+        <JiraStateLine state={screen.state} onRetry={again} onSettings={() => openIntegrations(project, () => void refresh(true))} />
+        {missed === undefined || epic === null || missed === epic.key ? null : (
+          <p className="w-jira-muted">
+            {missed} was not opened. Below is still {epic.key}.
+          </p>
+        )}
+        {doing === 'open' || doing === 'start' ? (
+          <p className="w-jira-muted w-jira__reading" role="status">
+            {doing === 'open' ? 'Reading Jira…' : 'Reading the epic, its stories and comments…'}
+          </p>
+        ) : null}
+        {epic === null ? null : (
+          <Epic
+            heading={heading}
+            epic={epic}
+            linked={linked}
+            busy={doing !== null}
+            now={now}
+            onStart={() => void run('start', epic.key, () => invoke('jira.startWork', { projectId, id: epic.id, url: epic.url }))}
+            onUnlink={() => setUnlinking(epic)}
+          />
+        )}
+      </section>
+      {unlinking === null ? null : (
+        <UnlinkQuestion
+          epic={unlinking}
+          onCancel={() => setUnlinking(null)}
+          onUnlink={() => {
+            setUnlinking(null)
+            void run('unlink', unlinking.key, () => invoke('jira.unlink', { projectId, id: unlinking.id }))
+          }}
+        />
+      )}
+    </div>
+  )
+}
+
+/** The key, the status in the team's words and when Jira last changed the issue. */
+function IssueMeta({ issue, now }: { issue: JiraRow; now: number }) {
+  const age = ageText(issue.updated, now)
+  return (
+    <span className="w-jira-meta">
+      <span className="w-mono">{issue.key}</span>
+      <Chip variant={isJiraClosed(issue.status.category) ? 'done' : 'neutral'} label={issue.status.name} />
+      <span>changed {age === 'now' ? 'just now' : `${age} ago`}</span>
+    </span>
+  )
+}
+
+interface EpicProps {
+  heading: RefObject<HTMLHeadingElement | null>
+  epic: JiraEpic
+  linked: boolean
+  busy: boolean
+  now: number
+  onStart: () => void
+  onUnlink: () => void
+}
+
+function Epic({ heading, epic, linked, busy, now, onStart, onUnlink }: EpicProps) {
+  const { stories } = epic
+  const closed = stories.filter((story) => isJiraClosed(story.status.category)).length
+  const read = ageText(epic.readAt, now)
+  const openInJira = async (): Promise<void> => {
+    const opened = await invoke('shell.openExternal', { url: epic.url })
+    if (!opened.ok) showToast({ kind: 'error', key: 'jira-open', text: readableReason(opened.error) })
+  }
+  return (
+    <>
+      <header className="w-jira-head">
+        <div className="w-jira-head__words">
+          <h2 ref={heading} tabIndex={-1} className="w-jira-head__name">{epic.title}</h2>
+          <span className="w-jira-meta">
+            <span>{epic.type}</span>
+            <IssueMeta issue={epic} now={now} />
+            <span>read {read === 'now' ? 'just now' : `${read} ago`}</span>
+          </span>
+        </div>
+        <div className="w-jira-head__buttons">
+          <Button onClick={() => void openInJira()}>Open in Jira</Button>
+          {linked ? (
+            <Button variant="danger" quiet aria-disabled={busy} onClick={onUnlink}>
+              Unlink
+            </Button>
+          ) : (
+            <Button variant="primary" aria-disabled={busy} onClick={onStart}>
+              Start work
+            </Button>
+          )}
+        </div>
+      </header>
+      <h3 className="w-jira__label">{stories.length === 0 ? 'Stories' : `Stories: ${stories.length}, ${closed} closed`}</h3>
+      {stories.length === 0 ? <p className="w-jira-empty">{epic.epic ? 'This epic has no stories in Jira.' : 'This issue is not an epic, and there is nothing under it.'}</p> : null}
+      <ul className="w-jira__rows">
+        {stories.map((story) => (
+          <li key={story.id} className="w-jira-story">
+            <span className="w-jira-row__name">{story.title}</span>
+            <IssueMeta issue={story} now={now} />
+          </li>
+        ))}
+      </ul>
+    </>
+  )
+}
+
+function UnlinkQuestion({ epic, onCancel, onUnlink }: { epic: JiraEpic; onCancel: () => void; onUnlink: () => void }) {
+  const titleId = useId()
+  const stories = epic.stories.length
+  return (
+    <Dialog open onClose={onCancel} labelledBy={titleId} className="w-jira-dialog" initialFocus={(dialog) => dialog.querySelector('button')}>
+      <h2 id={titleId} className="w-jira__title">
+        Unlink {epic.key}?
+      </h2>
+      <p className="w-jira-dialog__text">worfy deletes from this machine all it keeps of this epic:</p>
+      <ul className="w-jira-dialog__text w-jira-dialog__list">
+        <li>its row In work</li>
+        <li>the texts of the epic{stories === 0 ? '' : ` and of its ${stories === 1 ? 'story' : `${stories} stories`}`}, as last read from Jira</li>
+        <li>their comments</li>
+      </ul>
+      <p className="w-jira-dialog__text">Nothing changes in Jira.</p>
+      <div className="w-jira-dialog__buttons">
+        <Button onClick={onCancel}>Cancel</Button>
+        <Button variant="danger" onClick={onUnlink}>
+          Unlink
+        </Button>
+      </div>
+    </Dialog>
+  )
+}

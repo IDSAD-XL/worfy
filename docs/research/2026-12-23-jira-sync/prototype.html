@@ -1,0 +1,733 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scoping view, prototype</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #f7f7f9; --surface: #fff; --raised: #f2f2f5; --selected: #e1ecfb; --border: #e2e2e6; --border-strong: #cfcfd4;
+  --text: #1d1d1f; --text-2: #48484a; --muted: #636366; --primary: #0071e3; --primary-text: #fff; --accent: #0062cc;
+  --ready: #146b4b; --ready-bg: #e4f4ec; --ready-dot: #30b07e; --work: #0062cc; --work-bg: #e6f0fc;
+  --wait: #a84b00; --wait-bg: #fff0de; --wait-dot: #ff9f0a; --veil: rgba(0,0,0,.04);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #121110; --surface: #1b1a18; --raised: #22201e; --selected: #2a2825; --border: #2e2b28; --border-strong: #3b3834;
+    --text: #ece8e1; --text-2: #c2bcb2; --muted: #9c968d; --primary: #c8f25a; --primary-text: #121110; --accent: #c8f25a;
+    --ready: #c8f25a; --ready-bg: #23281a; --ready-dot: #c8f25a; --work: #5e9bff; --work-bg: #1a2233;
+    --wait: #ffae5c; --wait-bg: #2e2216; --wait-dot: #ffae5c; --veil: rgba(255,255,255,.05);
+  }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--text); font: 13px/1.45 -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif; display: flex; flex-direction: column; }
+button, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.mono { font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+.muted { color: var(--muted); }
+.btn { border: 1px solid var(--border-strong); background: var(--surface); border-radius: 6px; padding: 5px 12px; white-space: nowrap; }
+.btn:hover { box-shadow: inset 0 0 0 100vmax var(--veil); }
+.btn.primary { background: var(--primary); border-color: var(--primary); color: var(--primary-text); font-weight: 600; }
+.btn:disabled { opacity: .45; cursor: default; }
+.link { border: 0; background: none; padding: 0; color: var(--accent); text-align: left; }
+.link:hover { text-decoration: underline; }
+.chip { display: inline-block; border-radius: 4px; padding: 1px 6px; font-size: 11px; background: var(--raised); color: var(--text-2); white-space: nowrap; }
+.chip.wait { background: var(--wait-bg); color: var(--wait); }
+.chip.ready { background: var(--ready-bg); color: var(--ready); }
+.chip.work { background: var(--work-bg); color: var(--work); }
+
+header { padding: 14px 20px 14px; border-bottom: 1px solid var(--border); background: var(--surface); }
+.crumb { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.crumb .grow { flex: 1; }
+.top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 460px); gap: 32px; align-items: end; }
+h1 { font-size: 20px; line-height: 1.25; margin: 0 0 2px; font-weight: 650; }
+.gauge { position: relative; height: 58px; }
+.gauge .track { position: absolute; left: 0; right: 0; top: 24px; height: 8px; border-radius: 4px; background: var(--raised); }
+.gauge .range { position: absolute; top: 24px; height: 8px; border-radius: 4px; background: var(--primary); transition: left .25s, width .25s; }
+.gauge .past { position: absolute; top: 20px; width: 2px; height: 16px; background: var(--text-2); }
+.gauge .cap { position: absolute; top: 0; left: 0; right: 0; display: flex; justify-content: space-between; }
+.gauge .tick { position: absolute; top: 40px; font-size: 11px; color: var(--muted); transform: translateX(-50%); white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .gauge .range { transition: none; } }
+
+.change { display: flex; gap: 12px; align-items: center; padding: 10px 20px; background: var(--wait-bg); border-bottom: 1px solid var(--border); }
+.change .words { flex: 1; min-width: 0; }
+.change del { color: var(--muted); }
+.change ins { text-decoration: none; font-weight: 600; }
+
+main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 430px) minmax(0, 1fr); }
+section { min-height: 0; overflow: auto; padding: 14px 20px 20px; }
+.questions { border-right: 1px solid var(--border); background: var(--surface); }
+.head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 10px; }
+.head h2 { font-size: 13px; margin: 0; font-weight: 650; }
+.head .grow { flex: 1; }
+
+.q { border-top: 1px solid var(--border); }
+.q > button { width: 100%; display: grid; grid-template-columns: 20px minmax(0,1fr) auto; gap: 8px; align-items: baseline; border: 0; background: none; padding: 9px 0; text-align: left; }
+.q .num { width: 18px; height: 18px; border-radius: 50%; font-size: 11px; line-height: 18px; text-align: center; background: var(--wait-bg); color: var(--wait); font-weight: 600; }
+.q.done .num { background: var(--ready-bg); color: var(--ready); }
+.q.team .num { background: var(--work-bg); color: var(--work); }
+.q .ask { font-weight: 600; }
+.q.done:not(.open) .ask, .q.team:not(.open) .ask { font-weight: 400; color: var(--text-2); }
+.q .body { padding: 0 0 12px 28px; }
+.q .body p { margin: 0 0 6px; color: var(--text-2); }
+.opt { display: grid; grid-template-columns: 14px minmax(0,1fr); gap: 8px; width: 100%; text-align: left; border: 1px solid var(--border); background: var(--bg); border-radius: 8px; padding: 7px 10px; margin-top: 6px; }
+.opt:hover { box-shadow: inset 0 0 0 100vmax var(--veil); }
+.opt .dot { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--border-strong); margin-top: 3px; }
+.opt[aria-checked="true"] { border-color: var(--primary); background: var(--selected); }
+.opt[aria-checked="true"] .dot { border: 4px solid var(--primary); }
+.opt .effect { display: block; font-size: 12px; color: var(--muted); }
+.opt .prop { font-size: 11px; color: var(--ready); margin-left: 6px; }
+
+.board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.col h3 { font-size: 12px; font-weight: 600; color: var(--muted); margin: 0 0 8px; }
+.story { border: 1px solid var(--border); border-radius: 8px; background: var(--surface); padding: 9px 10px 10px; margin-bottom: 8px; }
+.story.lit { border-color: var(--wait-dot); box-shadow: 0 0 0 1px var(--wait-dot); }
+.story .name { font-weight: 600; border: 0; background: none; padding: 0; text-align: left; display: block; width: 100%; }
+.story .name:hover { color: var(--accent); }
+.story .meta { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 6px; }
+.bar { height: 6px; border-radius: 3px; background: var(--raised); margin-top: 8px; position: relative; }
+.bar i { position: absolute; top: 0; bottom: 0; border-radius: 3px; background: var(--primary); }
+.out .bar i { background: var(--border-strong); }
+.story .more { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); color: var(--text-2); }
+.story .more p { margin: 0 0 6px; }
+.empty { border: 1px dashed var(--border-strong); border-radius: 8px; padding: 12px; color: var(--muted); }
+
+.notes { margin-top: 18px; border-top: 1px solid var(--border); padding-top: 12px; }
+.tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+.tab { border: 0; background: none; border-radius: 6px; padding: 4px 9px; color: var(--text-2); }
+.tab:hover { background: var(--veil); }
+.tab[aria-selected="true"] { background: var(--selected); color: var(--text); font-weight: 600; }
+.notes ul { margin: 10px 0 0; padding: 0; list-style: none; }
+.notes li { padding: 6px 0; border-top: 1px solid var(--border); }
+.notes li:first-child { border-top: 0; }
+
+footer { display: flex; align-items: center; gap: 10px; padding: 10px 20px; border-top: 1px solid var(--border); background: var(--surface); }
+footer .sum { flex: 1; min-width: 0; }
+footer b { font-weight: 650; }
+.sheet { position: fixed; inset: 0; background: rgba(0,0,0,.35); display: grid; place-items: center; padding: 24px; }
+.sheet > div { background: var(--surface); border: 1px solid var(--border-strong); border-radius: 10px; padding: 16px 18px; width: min(620px, 100%); max-height: 90%; overflow: auto; }
+.sheet h2 { margin: 0 0 8px; font-size: 15px; }
+.sheet textarea { width: 100%; height: 190px; resize: vertical; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); padding: 8px 10px; }
+.sheet .row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+@media (max-width: 860px) { main { display: block; overflow: auto; } .crumb { flex-wrap: wrap; } section { overflow: visible; } .questions { border-right: 0; } .top { grid-template-columns: 1fr; gap: 12px; } }
+</style>
+</head>
+<body>
+<div id="app" style="display:contents"></div>
+<script>
+// Prototype of the view of a scoped Jira epic. The data is a public epic of Apache Ratis (RATIS-2389) as Research read it on 2026-12-27, with
+// its questions, options and effects. An effect is one of: set_size, add_story, wait_for, leave_out. The code below, not the model, moves the range.
+const QUESTIONS = [
+ {
+  "id": 1,
+  "short": "Dependency route",
+  "ask": "Is opentelemetry-api added as a direct, unrelocated dependency, or relocated through ratis-thirdparty?",
+  "stories": [
+   "2394"
+  ],
+  "why": "The project relocates bundled libraries in a separately released repository, and a relocated API is not the one the host application or the Java agent uses.",
+  "where": "BUILDING.md:40",
+  "options": [
+   {
+    "id": "a",
+    "text": "Direct, unrelocated dependency",
+    "effect": "Work starts now and the host's OpenTelemetry setup is picked up.",
+    "proposed": true,
+    "basis": "BUILDING.md:40-43; ratis-common/pom.xml:26 has few dependencies to extend",
+    "effects": []
+   },
+   {
+    "id": "b",
+    "text": "Relocate via ratis-thirdparty",
+    "effect": "TraceUtils waits for a new ratis-thirdparty release, and the Java agent would not see the relocated API.",
+    "proposed": false,
+    "basis": "history.tsv: thirdparty bumps #1284, #1252, #1202 are separate changes with 0 source lines",
+    "effects": [
+     {
+      "do": "wait_for",
+      "story": "2394",
+      "what": "a release of ratis-thirdparty that contains OpenTelemetry"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": 2,
+  "short": "On/off, exporter",
+  "ask": "Who turns tracing on and who configures sampling, batching and the target?",
+  "stories": [
+   "2394"
+  ],
+  "why": "It decides whether Ratis ships an exporter setup with its own settings, or only creates spans.",
+  "where": "the text of RATIS-2389",
+  "options": [
+   {
+    "id": "a",
+    "text": "Ratis on/off flag; host or agent exports",
+    "effect": "Off by default; no exporter code in Ratis.",
+    "proposed": true,
+    "basis": "config key pattern in RaftServerConfigKeys.java; RATIS-2398 already uses the Java agent",
+    "effects": []
+   },
+   {
+    "id": "b",
+    "text": "Ratis configures the exporter",
+    "effect": "New settings, the SDK and exporter dependencies, and their documentation.",
+    "proposed": false,
+    "basis": "reporter's statement about configurable sample ratio, batch size and host; no basis for a line count",
+    "effects": [
+     {
+      "do": "add_story",
+      "id": "new-1",
+      "name": "Exporter and sampling settings inside Ratis",
+      "size": "M",
+      "after": [
+       "2394"
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": 3,
+  "short": "Server span place",
+  "ask": "Does the server span start in RaftServerImpl or in each transport's onNext?",
+  "stories": [
+   "2394"
+  ],
+  "why": "The plan names gRPC onNext, but no story owns it, and one server method covers both gRPC and Netty client requests.",
+  "where": "RaftServerImpl.java:943",
+  "options": [
+   {
+    "id": "a",
+    "text": "In RaftServerImpl, all transports",
+    "effect": "One place; time spent in the transport before it is not in the span.",
+    "proposed": true,
+    "basis": "RaftServerImpl.java:943 and :1163; NettyRpcService.java:250",
+    "effects": []
+   },
+   {
+    "id": "b",
+    "text": "Also in gRPC onNext",
+    "effect": "Spans show transport queueing, as a separate piece of work.",
+    "proposed": false,
+    "basis": "two observers: GrpcClientProtocolService.java:243, GrpcServerProtocolService.java:136",
+    "effects": [
+     {
+      "do": "add_story",
+      "id": "new-2",
+      "name": "gRPC server spans in onNext",
+      "size": "S",
+      "after": [
+       "2394"
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": 4,
+  "short": "Client calls",
+  "ask": "Which client APIs get a CLIENT span?",
+  "stories": [
+   "2395"
+  ],
+  "why": "Unordered, blocking, admin and streaming calls do not go through the method the proof of concept wraps.",
+  "where": "AsyncImpl.java:39",
+  "options": [
+   {
+    "id": "a",
+    "text": "Ordered, unordered and blocking requests",
+    "effect": "Normal reads, writes and watches are traced; admin and streaming are not.",
+    "proposed": true,
+    "basis": "UnorderedAsync.java:60, BlockingImpl.java:95, OrderedAsync.java:157",
+    "effects": []
+   },
+   {
+    "id": "b",
+    "text": "Only AsyncImpl.send, as in the PoC",
+    "effect": "Smaller change; watch, unordered reads and the blocking API stay untraced.",
+    "proposed": false,
+    "basis": "AsyncImpl.java:39 is one method",
+    "effects": [
+     {
+      "do": "set_size",
+      "story": "2395",
+      "size": "S"
+     }
+    ]
+   },
+   {
+    "id": "c",
+    "text": "Everything, with admin and streaming",
+    "effect": "Many more call sites, and DataStream has its own message header.",
+    "proposed": false,
+    "basis": "separate classes in ratis-client/impl; Raft.proto:340 DataStream header",
+    "effects": [
+     {
+      "do": "set_size",
+      "story": "2395",
+      "size": "L"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": 5,
+  "short": "Appender spans",
+  "ask": "What should Log Appender tracing record?",
+  "stories": [
+   "2397"
+  ],
+  "why": "The story is empty, and linking replication to client traces means carrying context through pending requests and the log path.",
+  "where": "the text of RATIS-2397",
+  "options": [
+   {
+    "id": "a",
+    "text": "One span per batch and snapshot, unlinked",
+    "effect": "Replication latency is visible but not joined to a client request.",
+    "proposed": true,
+    "basis": "GrpcLogAppender.java:398 and :764; heartbeats are flagged in the same call",
+    "effects": []
+   },
+   {
+    "id": "b",
+    "text": "Linked to the client traces",
+    "effect": "A change across the leader's request path, much larger and riskier.",
+    "proposed": false,
+    "basis": "history.tsv #998, a request-path change of 373 lines that was reverted",
+    "effects": [
+     {
+      "do": "set_size",
+      "story": "2397",
+      "size": "L"
+     }
+    ]
+   },
+   {
+    "id": "c",
+    "text": "Leave it out of this epic",
+    "effect": "Only client requests and their server handling are traced.",
+    "proposed": false,
+    "basis": "the 60-300 lines counted for this story in the range",
+    "effects": [
+     {
+      "do": "leave_out",
+      "story": "2397"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": 6,
+  "short": "Retry spans",
+  "ask": "Are retries shown as child spans now?",
+  "stories": [],
+  "why": "It was suggested and not settled, and there are three separate retry loops in the client.",
+  "where": "OrderedAsync.java:187",
+  "options": [
+   {
+    "id": "a",
+    "text": "One span per operation; retries later",
+    "effect": "A slow request does not show how many attempts it took.",
+    "proposed": true,
+    "basis": "facts: both suggest it as a follow-up",
+    "effects": []
+   },
+   {
+    "id": "b",
+    "text": "Child span per attempt",
+    "effect": "Each retry loop is instrumented.",
+    "proposed": false,
+    "basis": "OrderedAsync.java:187, UnorderedAsync.java:70, BlockingImpl.java:98; no basis for a line count",
+    "effects": [
+     {
+      "do": "add_story",
+      "id": "new-3",
+      "name": "Child span for each client retry",
+      "size": "S",
+      "after": [
+       "2395"
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": 7,
+  "short": "Old RATIS-126",
+  "ask": "Does the duplicate RATIS-126 hold requirements that still apply?",
+  "stories": [],
+  "why": "Its content was not provided, so a requirement there could be missed.",
+  "where": "the text of RATIS-2389",
+  "options": [
+   {
+    "id": "a",
+    "text": "Treat it as superseded",
+    "effect": "The six stories are the whole scope.",
+    "proposed": true,
+    "basis": "no history.tsv entry with that key",
+    "effects": []
+   },
+   {
+    "id": "b",
+    "text": "Read it before planning",
+    "effect": "The scope may change after reading.",
+    "proposed": false,
+    "basis": "no basis for a size",
+    "effects": []
+   }
+  ]
+ }
+]
+const STORIES = [
+ {
+  "id": "2393",
+  "key": "RATIS-2393",
+  "name": "Span context field in the RPC proto",
+  "size": "S",
+  "after": [],
+  "empty": false,
+  "where": "ratis-proto/src/main/proto/Raft.proto:113",
+  "note": "The message lives in Raft.proto; there is no RaftRpcMessage.proto."
+ },
+ {
+  "id": "2394",
+  "key": "RATIS-2394",
+  "name": "TraceUtils in common and first server span",
+  "size": "L",
+  "after": [
+   "2393"
+  ],
+  "empty": false,
+  "where": "ratis-server/src/main/java/org/apache/ratis/server/impl/RaftServerImpl.java:943",
+  "note": "The dependency route and the on/off setting must be agreed first."
+ },
+ {
+  "id": "2395",
+  "key": "RATIS-2395",
+  "name": "Client span for requests",
+  "size": "M",
+  "after": [
+   "2394"
+  ],
+  "empty": false,
+  "where": "ratis-client/src/main/java/org/apache/ratis/client/impl/OrderedAsync.java:157",
+  "note": "The request is rebuilt on each attempt, so capture the trace context in send()."
+ },
+ {
+  "id": "2396",
+  "key": "RATIS-2396",
+  "name": "User guide for tracing",
+  "size": "S",
+  "after": [
+   "2395",
+   "2398"
+  ],
+  "empty": true,
+  "where": "ratis-docs/src/site/site.xml:36",
+  "note": "The description is empty."
+ },
+ {
+  "id": "2397",
+  "key": "RATIS-2397",
+  "name": "Tracing for the Log Appender",
+  "size": "M",
+  "after": [
+   "2394"
+  ],
+  "empty": true,
+  "where": "ratis-grpc/src/main/java/org/apache/ratis/grpc/server/GrpcLogAppender.java:398",
+  "note": "The description is empty and one batch serves many client requests."
+ },
+ {
+  "id": "2398",
+  "key": "RATIS-2398",
+  "name": "OpenTelemetry Java agent option in examples",
+  "size": "S",
+  "after": [
+   "2395"
+  ],
+  "empty": false,
+  "where": "ratis-examples/src/main/bin/server.sh:20",
+  "note": "The scripts have no slot for extra JVM options yet."
+ }
+]
+const PAST = [
+ {
+  "key": "RATIS-1882",
+  "lines": 204,
+  "why": "A feature across proto, client, server and config."
+ },
+ {
+  "key": "RATIS-1983",
+  "lines": 373,
+  "why": "A change on the client request path that was later reverted."
+ },
+ {
+  "key": "RATIS-1998",
+  "lines": 68,
+  "why": "Observability added on the request path."
+ }
+]
+const NOTES = {
+ "Risks": [
+  [
+   "Trace context lost on retry",
+   "The request is rebuilt by a lambda on each attempt (OrderedAsync.java:170-171), possibly on another thread."
+  ],
+  [
+   "Dependency route disputed",
+   "A direct unrelocated library departs from the practice in BUILDING.md:40-43."
+  ],
+  [
+   "Undefined stories",
+   "Two stories are empty and the proposal and proof of concept were not provided."
+  ],
+  [
+   "Hot path overhead",
+   "Spans are added on every request; the cost with tracing off must stay near zero."
+  ]
+ ],
+ "Contradictions": [
+  [
+   "Proto file name",
+   "The facts name RaftRpcMessage.proto; RaftRpcRequestProto is in ratis-proto/src/main/proto/Raft.proto."
+  ],
+  [
+   "gRPC instrumentation has no story",
+   "The plan lists server-side gRPC instrumentation, but no child story is dedicated to it."
+  ],
+  [
+   "Stories without a result",
+   "RATIS-2396 and RATIS-2397 have empty descriptions."
+  ]
+ ],
+ "Similar work": [
+  [
+   "RATIS-1882, 204 source lines",
+   "A feature across proto, client, server and config."
+  ],
+  [
+   "RATIS-1983, 373 source lines",
+   "A change on the client request path that was later reverted."
+  ],
+  [
+   "RATIS-1998, 68 source lines",
+   "Observability added on the request path."
+  ]
+ ],
+ "Assumptions": [
+  [
+   "OpenTelemetry 1.x supports the Java 8 target (general knowledge, not checked).",
+   ""
+  ],
+  [
+   "Older peers ignore the new optional proto field.",
+   ""
+  ],
+  [
+   "Vote and leader election RPCs get no spans.",
+   ""
+  ],
+  [
+   "Message payloads are not recorded in span attributes.",
+   ""
+  ]
+ ],
+ "Not read": [
+  [
+   "The proposal and two screenshots",
+   "worfy names attachments and does not read them."
+  ],
+  [
+   "RATIS-126, marked a duplicate",
+   "Its text was not in the epic."
+  ]
+ ]
+}
+const OUTCOME = "A user of Ratis can see client and server OpenTelemetry spans of a request joined in one trace, including in the FileStore example."
+const EPIC = [450, 1600]
+const CLASS = { S: [0, 100], M: [100, 300], L: [300, 1000], XL: [1000, 2000] }
+const FIRST = 5
+const START = { answers: {}, open: 1, out: [], more: null, tab: 'Risks', lit: null, changed: false, sheet: null, all: false }
+let s = structuredClone(START)
+
+const api = window.worfy
+const save = () => { api?.data?.set({ v: 2, answers: s.answers, out: s.out, changed: s.changed }).catch(() => {}) }
+
+const answerOf = (id) => s.answers[id]
+const settled = (id) => answerOf(id) !== undefined && answerOf(id) !== 'team'
+const questionsOf = (story) => QUESTIONS.filter((q) => q.stories.includes(story.id))
+const effects = () => QUESTIONS.flatMap((q) => q.options.find((o) => o.id === answerOf(q.id))?.effects ?? [])
+/** The stories as the answers make them. */
+const stories = () => {
+  const now = effects()
+  const added = now.filter((e) => e.do === 'add_story').map((e) => ({ id: e.id, key: 'New story', name: e.name, size: e.size, after: e.after, where: '', note: 'Not in Jira. worfy writes nothing there: you add it, or it lives in the plan only.' }))
+  return [...STORIES, ...added].map((story) => {
+    const own = now.filter((e) => e.story === story.id)
+    return { ...story, was: story.size, size: own.find((e) => e.do === 'set_size')?.size ?? story.size, outside: own.find((e) => e.do === 'wait_for')?.what ?? null,
+      dropped: own.some((e) => e.do === 'leave_out'), empty: story.empty && questionsOf(story).length === 0, waits: questionsOf(story).filter((q) => !settled(q.id)) }
+  })
+}
+/** The range of the epic: as Research named it, moved by the classes the answers change. Rough, and the page says so. */
+const range = (list) => list.reduce(([a, b], x) => {
+  const sign = x.key === 'New story' ? CLASS[x.size] : x.dropped ? CLASS[x.was].map((n) => -n) : x.size !== x.was ? CLASS[x.size].map((n, i) => n - CLASS[x.was][i]) : [0, 0]
+  return [Math.max(0, a + sign[0]), b + sign[1]]
+}, EPIC)
+/** The first story this one comes after that cannot start yet or is left out. */
+const behind = (x) => stories().filter((each) => x.after.includes(each.id)).find((each) => place(each) !== 'ready') ?? null
+const place = (x) => s.out.includes(x.id) || x.dropped ? 'out' : x.waits.length > 0 || x.outside || x.empty || behind(x) ? 'wait' : 'ready'
+const span = ([a, b]) => (a === b ? `${a}` : `${a}–${b}`)
+const round = (n) => (n < 100 ? Math.round(n / 5) * 5 : Math.round(n / 10) * 10)
+const MAX = 2600
+const at = (n) => Math.sqrt(Math.min(n, MAX) / MAX) * 100
+
+function el(tag, props = {}, ...kids) {
+  const node = document.createElement(tag)
+  for (const [k, v] of Object.entries(props)) {
+    if (v === undefined || v === null || v === false) continue
+    if (k === 'class') node.className = v
+    else if (k === 'style') node.style.cssText = v
+    else if (k.startsWith('on')) node.addEventListener(k.slice(2), v)
+    else node.setAttribute(k, v === true ? '' : v)
+  }
+  node.append(...kids.flat().filter((x) => x !== null && x !== undefined && x !== false))
+  return node
+}
+const set = (change) => { Object.assign(s, change); save(); draw() }
+
+function answer(q, value) {
+  const answers = { ...s.answers, [q.id]: value }
+  const next = QUESTIONS.find((x) => answers[x.id] === undefined)
+  set({ answers, open: next?.id ?? null, lit: null })
+}
+const teamText = () => [
+  'Questions about RATIS-2389 (OpenTelemetry tracing) before we start:', '',
+  ...QUESTIONS.filter((q) => answerOf(q.id) === 'team').map((q, i) => `${i + 1}. ${q.ask} ${q.why}\n   We would take: ${q.options.find((o) => o.proposed).text}.`),
+  ...stories().filter((x) => x.empty && !s.out.includes(x.id)).map((x) => `- ${x.key} “${x.name}” has no description. What must it do?`),
+].join('\n')
+
+function header(list) {
+  // A question that holds no story does not stand between the person and a plan.
+  const open = QUESTIONS.filter((q) => q.stories.length > 0 && answerOf(q.id) === undefined).length
+  const team = QUESTIONS.filter((q) => answerOf(q.id) === 'team').length
+  const ready = list.filter((x) => place(x) === 'ready').length
+  const lines = range(list).map(round)
+  const moved = lines.join() !== EPIC.join()
+  const verdict = open > 0 ? `${open} ${open === 1 ? 'answer' : 'answers'} away from a plan`
+    : team > 0 ? `${ready} ${ready === 1 ? 'story' : 'stories'} can start, ${team} ${team === 1 ? 'question waits' : 'questions wait'} for the team`
+    : `Ready to plan: ${ready} ${ready === 1 ? 'story' : 'stories'}`
+  return el('header', {},
+    el('div', { class: 'crumb' }, el('span', { class: 'mono' }, 'RATIS-2389'), el('span', {}, 'OpenTelemetry tracing'), el('span', { class: 'chip' }, 'Open in Jira'), el('span', { class: 'grow' }),
+      el('span', { class: 'muted' }, 'Prototype, example data'),
+      el('button', { class: 'link', 'data-k': 'change', onclick: () => set({ changed: !s.changed }) }, s.changed ? 'Hide the change in Jira' : 'Show a change in Jira'),
+      el('button', { class: 'link', 'data-k': 'reset', onclick: () => { s = structuredClone(START); save(); draw() } }, 'Start over')),
+    el('div', { class: 'top' },
+      el('div', {}, el('h1', {}, verdict), el('div', { class: 'muted' }, OUTCOME)),
+      el('div', { class: 'gauge', role: 'img', title: 'The upper end is doubled already: every miss of the trial was too low. Tests come on top, 0.4 to 1.6 times these lines in this project. Stories are often added later. A shift by an answer is rough.', 'aria-label': `Size ${span(lines)} source lines` },
+        el('div', { class: 'cap' }, el('b', {}, `${span(lines)} source lines`), el('span', { class: 'muted' }, moved ? 'the whole epic, rough' : 'the whole epic')),
+        el('div', { class: 'track' }), el('div', { class: 'range', style: `left:${at(lines[0])}%;width:${Math.max(1, at(lines[1]) - at(lines[0]))}%` }),
+        PAST.map((p) => el('div', { class: 'past', style: `left:${at(p.lines)}%`, title: `${p.key}: ${p.lines} lines` })),
+        el('div', { class: 'tick', style: `left:${at(290)}%` }, 'similar past changes'))))
+}
+function changeBar() {
+  if (!s.changed) return null
+  const done = () => set({ changed: false })
+  return el('div', { class: 'change' }, el('span', { class: 'chip wait' }, 'Changed in Jira'),
+    el('div', { class: 'words' }, el('b', {}, 'RATIS-2395 '), 'Trace ', el('del', {}, 'the async client'), ' ', el('ins', {}, 'the async client and the admin calls'), el('div', { class: 'muted' }, 'Touches your answer 4 and one story of the plan. Work in progress goes on by the accepted plan.')),
+    el('button', { class: 'btn', 'data-k': 'c-again', onclick: () => { const answers = { ...s.answers }; delete answers[4]; set({ answers, open: 4, lit: 4, changed: false }) } }, 'Answer 4 again'),
+    el('button', { class: 'btn', 'data-k': 'c-ok', onclick: done }, 'Accept'), el('button', { class: 'btn', 'data-k': 'c-no', onclick: done }, 'Ignore'))
+}
+function question(q) {
+  const value = answerOf(q.id)
+  const open = s.open === q.id
+  const chosen = value === 'team' ? 'Ask the team' : q.options.find((o) => o.id === value)?.text
+  const option = (id, text, effect, proposed) => el('button', { class: 'opt', role: 'radio', 'aria-checked': String(value === id), 'data-k': `o${q.id}${id}`, onclick: () => answer(q, id) },
+    el('span', { class: 'dot' }), el('span', {}, text, proposed ? el('span', { class: 'prop' }, 'proposed') : null, el('span', { class: 'effect' }, effect)))
+  return el('div', { class: `q${open ? ' open' : ''}${value === undefined ? '' : value === 'team' ? ' team' : ' done'}` },
+    el('button', { 'aria-expanded': String(open), 'data-k': `q${q.id}`, onclick: () => set({ open: open ? null : q.id, lit: open ? null : q.id }) },
+      el('span', { class: 'num' }, String(q.id)), el('span', { class: 'ask' }, open || !chosen ? q.ask : `${q.short}: ${chosen}`), el('span', { class: 'chip' }, q.stories.length > 0 ? q.stories.map((x) => `RATIS-${x}`).join(', ') : 'holds nothing')),
+    open ? el('div', { class: 'body' }, el('p', {}, q.why), el('div', { class: 'mono' }, q.where),
+      el('div', { role: 'radiogroup', 'aria-label': q.ask }, q.options.map((o) => option(o.id, o.text, o.effect, o.proposed)), option('team', 'Ask the team', 'Goes into the text you copy; the story waits'))) : null)
+}
+function story(x) {
+  const where = place(x)
+  const open = s.more === x.id
+  return el('div', { class: `story ${where}${s.lit !== null && QUESTIONS.find((q) => q.id === s.lit).stories.includes(x.id) ? ' lit' : ''}` },
+    el('button', { class: 'name', 'aria-expanded': String(open), 'data-k': `s${x.id}`, onclick: () => set({ more: open ? null : x.id }) }, x.name),
+    el('div', { class: 'meta' }, el('span', { class: 'mono' }, x.key), el('span', { class: 'chip' }, x.size !== x.was ? `${x.was} → ${x.size}` : x.size),
+      x.waits.map((q) => el('button', { class: 'chip wait', style: 'border:0', 'data-k': `w${x.id}${q.id}`, onclick: () => set({ open: q.id, lit: q.id }) }, answerOf(q.id) === 'team' ? `team: ${q.short.toLowerCase()}` : `question ${q.id}`)),
+      x.empty ? el('span', { class: 'chip wait' }, 'empty in Jira') : null, x.outside ? el('span', { class: 'chip wait' }, `waits for ${x.outside}`) : null,
+      where === 'wait' && x.waits.length === 0 && !x.empty && !x.outside ? el('span', { class: 'chip wait' }, `after ${behind(x).key === 'New story' ? behind(x).name : behind(x).key}`) : null),
+    open ? el('div', { class: 'more' }, el('p', {}, x.note), el('p', { class: 'mono' }, x.where), x.after.length > 0 ? el('p', { class: 'muted' }, `After ${x.after.map((id) => `RATIS-${id}`).join(' and ')}`) : null,
+      x.dropped ? el('p', { class: 'muted' }, 'Left out by your answer.') : el('button', { class: 'link', 'data-k': `t${x.id}`, onclick: () => set({ out: where === 'out' ? s.out.filter((id) => id !== x.id) : [...s.out, x.id] }) }, where === 'out' ? 'Take into the plan' : 'Leave out of the plan')) : null)
+}
+function board(list) {
+  const columns = [['ready', 'Can start', 'Answer a question on the left and its stories come here.'], ['wait', 'Waits', 'Nothing waits.'], ['out', 'Left out', 'Everything is in the plan.']]
+  return el('div', { class: 'board' }, columns.map(([id, title, none]) => {
+    const own = list.filter((x) => place(x) === id)
+    return el('div', { class: 'col' }, el('h3', {}, `${title} · ${own.length}`), own.length > 0 ? own.map(story) : el('div', { class: 'empty' }, none))
+  }))
+}
+function notes() {
+  return el('div', { class: 'notes' }, el('div', { class: 'tabs', role: 'tablist' }, Object.entries(NOTES).map(([name, list]) => el('button', { class: 'tab', role: 'tab', 'aria-selected': String(s.tab === name), 'data-k': `n${name}`, onclick: () => set({ tab: name }) }, `${name} ${list.length}`))),
+    el('ul', {}, NOTES[s.tab].map(([a, b]) => el('li', {}, a, el('div', { class: 'muted' }, b)))))
+}
+function foot(list) {
+  const ready = list.filter((x) => place(x) === 'ready')
+  const waiting = list.filter((x) => place(x) === 'wait').length
+  const forTeam = QUESTIONS.filter((q) => answerOf(q.id) === 'team').length + list.filter((x) => x.empty && place(x) === 'wait').length
+  const sizes = Object.keys(CLASS).map((c) => [ready.filter((x) => x.size === c).length, c]).filter(([n]) => n > 0).map(([n, c]) => `${n} ${c}`).join(', ')
+  return el('footer', {}, el('div', { class: 'sum' }, ready.length === 0 ? 'No story can start yet' : [el('b', {}, `${ready.length} ${ready.length === 1 ? 'story' : 'stories'}`), `: ${sizes}`, waiting > 0 ? el('span', { class: 'muted' }, `. ${waiting} more can join later`) : null]),
+    forTeam > 0 ? el('button', { class: 'btn', 'data-k': 'copy', onclick: () => set({ sheet: 'team' }) }, `Questions for the team (${forTeam})`) : null,
+    el('button', { class: 'btn primary', 'data-k': 'plan', disabled: ready.length === 0, onclick: () => set({ sheet: 'plan' }) }, ready.length === 0 ? 'Plan it' : `Plan ${ready.length} ${ready.length === 1 ? 'story' : 'stories'}`))
+}
+function sheet(list) {
+  if (s.sheet === null) return null
+  const close = () => set({ sheet: null })
+  const ready = list.filter((x) => place(x) === 'ready')
+  const body = s.sheet === 'team'
+    ? [el('h2', {}, 'Questions for the team'), el('p', { class: 'muted' }, 'worfy writes nothing in Jira. Copy the text and send it where your team talks.'), el('textarea', { readonly: true, 'aria-label': 'Text for the team', id: 'team' }, teamText()),
+      el('div', { class: 'row' }, el('button', { class: 'btn', 'data-k': 'x', onclick: close }, 'Close'), el('button', { class: 'btn primary', 'data-k': 'do', onclick: (e) => { const t = document.getElementById('team'); t.select(); const ok = document.execCommand('copy'); e.currentTarget.textContent = ok ? 'Copied' : 'Selected, press ⌘C' } }, 'Copy'))]
+    : [el('h2', {}, 'In worfy a Session would open now'), el('p', {}, 'It writes the spec from these stories and your answers. You read it, accept it, and it is cut into Tickets.'), el('ul', { style: 'margin:0;padding-left:18px' }, ready.map((x) => el('li', {}, `${x.name} `, el('span', { class: 'mono' }, x.key)))),
+      el('div', { class: 'row' }, el('button', { class: 'btn primary', 'data-k': 'x', onclick: close }, 'Close'))]
+  return el('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true', onclick: (e) => { if (e.target === e.currentTarget) close() } }, el('div', {}, body))
+}
+function draw() {
+  const key = document.activeElement?.getAttribute?.('data-k')
+  const scrolls = [...document.querySelectorAll('section')].map((x) => x.scrollTop)
+  const list = stories()
+  const open = QUESTIONS.filter((q) => answerOf(q.id) === undefined)
+  document.getElementById('app').replaceChildren(...[header(list), changeBar(),
+    el('main', {},
+      el('section', { class: 'questions' }, el('div', { class: 'head' }, el('h2', {}, 'Decide'), el('span', { class: 'muted' }, `${QUESTIONS.length - open.length} of ${QUESTIONS.length}`), el('span', { class: 'grow' }),
+        open.length > 0 ? el('button', { class: 'link', 'data-k': 'all', onclick: () => set({ answers: { ...Object.fromEntries(open.map((q) => [q.id, q.options.find((o) => o.proposed).id])), ...s.answers }, open: null, lit: null }) }, 'Take all proposed') : null),
+        QUESTIONS.filter((q, i) => s.all || i < FIRST || s.open === q.id).map(question),
+        QUESTIONS.length > FIRST ? el('button', { class: 'link', 'data-k': 'more', onclick: () => set({ all: !s.all }) }, s.all ? 'Show the first five' : `All questions (${QUESTIONS.length})`) : null),
+      el('section', {}, el('div', { class: 'head' }, el('h2', {}, 'Stories')), board(list), notes())),
+    foot(list), sheet(list)].filter(Boolean))
+  document.querySelectorAll('section').forEach((x, i) => { x.scrollTop = scrolls[i] ?? 0 })
+  if (s.sheet !== null) document.querySelector('.sheet [data-k="x"]')?.focus()
+  else if (key) document.querySelector(`[data-k="${CSS.escape(key)}"]`)?.focus()
+}
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && s.sheet !== null) set({ sheet: null }) })
+draw()
+api?.data?.get().then((kept) => {
+  if (!kept || typeof kept !== 'object' || kept.v !== 2) return
+  const answers = kept.answers ?? {}
+  s = { ...s, answers, out: Array.isArray(kept.out) ? kept.out : s.out, changed: kept.changed === true, open: QUESTIONS.find((q) => answers[q.id] === undefined)?.id ?? null }
+  draw()
+}).catch(() => {})
+</script>
+</body>
+</html>

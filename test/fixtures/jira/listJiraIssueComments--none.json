@@ -1,0 +1,19 @@
+{
+  "tool": "listJiraIssueComments",
+  "taken": "2026-12-27",
+  "arguments": {
+    "cloudId": "00000000-0000-4000-8000-0000000000c1",
+    "issueIdOrKey": "ST-2"
+  },
+  "isError": false,
+  "answer": {
+    "data": {
+      "startAt": 0,
+      "maxResults": 100,
+      "total": 0,
+      "isLast": true,
+      "appliedContentFormat": "markdown",
+      "comments": []
+    }
+  }
+}

@@ -1,4 +1,5 @@
 import type { SlotProps } from '../badges'
+import { useTicketsWait } from '../../projects/confirmed'
 import { useReadOnly } from '../../projects/useProjects'
 import { StoryBuildButton } from '../../stories/StoryBuildButton'
 import { epicStoryPath, openStoryFile } from '../../stories/open'
@@ -15,9 +16,10 @@ import { ActionButton } from './action-button'
 
 export const order = 45
 
-function EpicStoryButton({ projectId, epic }: Extract<SlotProps['subject'], { kind: 'epic' }>) {
+function EpicStoryButton({ projectId, root, epic }: Extract<SlotProps['subject'], { kind: 'epic' }>) {
   const path = epicStoryPath(epic)
   const readOnly = useReadOnly()
+  const waits = useTicketsWait(root)
   if (path === null) {
     return (
       <StoryBuildButton
@@ -27,7 +29,7 @@ function EpicStoryButton({ projectId, epic }: Extract<SlotProps['subject'], { ki
         testId="action-epic-story"
         className="w-action nodrag"
         floating
-        readOnly={readOnly}
+        readOnly={readOnly ?? waits}
       />
     )
   }

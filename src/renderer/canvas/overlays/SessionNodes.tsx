@@ -87,7 +87,9 @@ function useFocusRequests(projectId: string): void {
 }
 
 function SessionNodesSync({ projectId, root }: { projectId: string; root: string }) {
-  const { live, history } = useClaudeHome(root)
+  const { live: known, history, unconfirmed } = useClaudeHome(root)
+  // What an earlier visit left makes and removes no Node: the live list counts once this visit has read it.
+  const live = unconfirmed ? undefined : known
   const { state } = useLayout(projectId)
   const { model } = useWorkflow(root)
   // Asks main for the Project's manual Bindings; bindingSpots reads them from the store.

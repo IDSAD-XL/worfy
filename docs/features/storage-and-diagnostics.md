@@ -37,8 +37,9 @@ first 8 hex characters of the SHA-256 of its path. So the id follows the path. T
 data and keeps its settings. A repository moved to another path and added again is a new Project with default settings,
 and the old subfolder stays where it was.
 
-Removing a Project from the list keeps its subfolder, except the pictures of its Cards (`card-pictures`), and drops its saved
-camera. Only the removal of the Demo project
+Removing a Project from the list keeps its subfolder, except the pictures of its Cards (`card-pictures`) and what worfy read
+of Jira (`jira`), and drops its saved camera. A `jira` that Windows holds open at that moment is deleted at the next start or
+when the next Project is added or removed: `projects.json` remembers it in `jiraLeft`. Only the removal of the Demo project
 deletes a Project's subfolder. When the app starts, entries older than 3 days are deleted from the trash of each Project
 in the list.
 
@@ -242,6 +243,7 @@ The subfolder of a Project:
 | `pinned-card.json` | The pinned Card | `src/main/projects/pinned-card.ts` |
 | `pr-searches.json` | The saved searches of the Pull requests view | `src/main/github/pr-search.ts` |
 | `card-pictures` (folder) | The pictures of the Cards | `src/main/results/card-pictures.ts` |
+| `jira` (folder) | The Jira epics In work: `settings.json` (the Integration and the site), and per epic `epics/<id of the issue>/link.json` (key, title, status) and `snapshot.json` (the texts of the epic, its stories and their comments, as last read). Unlink deletes the folder of the epic. A file of a version this worfy does not know is left as it is | `src/main/jira/store.ts` |
 | `cards` (folder) | `<id>/`, the files of each Card | `src/main/cards/store.ts` |
 | `card-data` (folder) | `<id>.json`, the data of each Card | `src/main/cards/data.ts` |
 | `images` (folder) | `<id>.<ext>`, the images on the Canvas | `src/main/layout/images.ts` |

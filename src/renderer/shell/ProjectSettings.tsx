@@ -40,6 +40,8 @@ export interface ProjectSettingsProps {
    * machine. Left out: the Machine the window shows.
    */
   machine?: string | null
+  /** The tab the window opens at; General without it. */
+  initialTab?: 'general' | 'integrations'
   onClose: () => void
 }
 
@@ -147,7 +149,7 @@ const VENDOR_OPTIONS: readonly { value: VendorChoice; label: string }[] = [
  * either tab, a press on the backdrop does not close it, and Esc, Cancel and Close ask first; what goes to main at once
  * is no edit. While a Save runs nothing closes it: a refused one leaves the edits in it.
  */
-export function ProjectSettings({ project, machine, onClose }: ProjectSettingsProps) {
+export function ProjectSettings({ project, machine, initialTab = 'general', onClose }: ProjectSettingsProps) {
   // The calls go to the Project's Machine.
   const call: typeof invoke = machine === undefined ? invoke : (channel, ...args) => invokeOn(machine, channel, ...args)
   const [templates, setTemplates] = useState<ActionTemplates>()
@@ -193,7 +195,7 @@ export function ProjectSettings({ project, machine, onClose }: ProjectSettingsPr
   useEffect(() => {
     accountsNow.current = accounts
   })
-  const [tab, setTab] = useState<'general' | 'integrations'>('general')
+  const [tab, setTab] = useState(initialTab)
   const [profileSaved, setProfileSaved] = useState<string>()
   // Of the window, not of the section "Team reviewer": Integrations takes the section away while its Session starts.
   const [reviewer, setReviewer] = useState<ReviewerWork>(NO_REVIEWER_WORK)

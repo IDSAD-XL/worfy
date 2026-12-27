@@ -405,10 +405,36 @@ _Avoid_: интеграция как общее слово, connector (это cl
 Файлы auto memory Claude Code: то, что агент записал, чтобы помнили следующие Session-ы. Папка — одна на git-репозиторий и Machine, у всех worktree репозитория общая; в ней индекс `MEMORY.md` и по файлу на запись (user, feedback, project или reference). Индекс получает каждая Session Claude Code этого репозитория — как инструкцию, не больше 200 строк и 25 000 знаков. Файлы ведёт Claude Code; worfy меняет их только по действию пользователя в Settings → Claude memory, а в Session без человека агент в них не пишет ([ADR-0117](docs/adr/0117-claude-memory.md)). Слово Memory без «Claude» в worfy уже занято дважды, и Claude memory — ни то ни другое: Memory в popover-е версии — оперативная память процессов worfy, Settings → Assistant → Memory — правила, которые Assistant записал из dislike. Это и не память Codex.
 _Avoid_: Memory (без «Claude»), память (без «Claude»), auto memory (имя внутри Claude Code), память проекта
 
+## Jira
+
+**Jira epic**:
+Epic или отдельная задача в Jira, с которой человек начинает работу в виде Jira. Команда может называть её иначе: worfy узнаёт epic по уровню типа, а не по имени. Один Jira epic может дать несколько Epic-ов worfy ([ADR-0127](docs/adr/0127-main-reads-jira-through-an-integration.md)).
+_Avoid_: Epic (это только Epic worfy), эпик, issue
+
+**Story**:
+Задача внутри Jira epic-а, как бы её тип ни назывался у команды. Живёт в Jira; в Async worfy её не заводит и не меняет, запись есть только в режиме Sync. Новая story из ответа на вопрос помечена `New story` и есть только в плане. Это не Code story, не PR story и не Epic story: те рассказывают о коде ([ADR-0127](docs/adr/0127-main-reads-jira-through-an-integration.md)).
+_Avoid_: Ticket (это задача worfy), sub-task, user story
+
+**Jira snapshot**:
+То, что worfy прочитал из Jira и сохранил на Machine Project-а, вне репозитория: Jira epic, его Story, комментарии и страницы Confluence. Удаляется вместе с Jira link-ом ([ADR-0128](docs/adr/0128-where-jira-text-lives-and-who-sees-it.md)).
+_Avoid_: копия Jira, кэш, sync (это только режим Sync, в котором worfy пишет в Jira)
+
+**Scoping**:
+Разбор Jira epic-а до плана: готов ли он, какого размера и что спросить. В нём два шага: **Triage** (до 5 минут) и **Research** (до 15 минут). Текст Jira читает модель без tools, код читает другая, которая этого текста не видит ([ADR-0128](docs/adr/0128-where-jira-text-lives-and-who-sees-it.md)).
+_Avoid_: estimate, прогноз (Epic forecast — это доля Limits), исследование (без уточнения), check (это проверка Assistant-а)
+
+**Jira link**:
+Связь Jira epic-а с Project-ом. Появляется по «Start work», исчезает по «Unlink», и с ней исчезает всё, что worfy сохранил об этом Jira epic-е; Epic-и и Ticket-ы остаются ([ADR-0128](docs/adr/0128-where-jira-text-lives-and-who-sees-it.md)).
+_Avoid_: привязка, Binding (это Session и Ticket), Link (это связь двух Machine), sync
+
+**Requirement change**:
+Изменение в Jira после Jira snapshot-а, по которому сделан Scoping: текст, состав Story, комментарий или страница. Смена статуса, исполнителя, sprint-а и оценки — не Requirement change ([ADR-0127](docs/adr/0127-main-reads-jira-through-an-integration.md)).
+_Avoid_: drift, расхождение, check (это проверка Assistant-а)
+
 ## App
 
 **View button**:
-Кнопка, которая переключает main area на один из семи видов (Canvas, Session, Pipeline, Runs, Pull requests, Acceptance, Schedules). Стоит в одной из трёх зон: Header, Sidebar (rail), Footer. Расстановка — в app settings этой Machine. Header в коде и документах остаётся toolbar (`Toolbar.tsx`, `w-toolbar`); «Header» — имя зоны в меню «Move to».
+Кнопка, которая переключает main area на один из восьми видов (Canvas, Session, Pipeline, Runs, Pull requests, Jira, Acceptance, Schedules). Стоит в одной из трёх зон: Header, Sidebar (rail), Footer. Расстановка — в app settings этой Machine. Header в коде и документах остаётся toolbar (`Toolbar.tsx`, `w-toolbar`); «Header» — имя зоны в меню «Move to».
 _Avoid_: вкладка, tab, View switch (как имя всего набора)
 
 **Footer**:

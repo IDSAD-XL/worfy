@@ -76,12 +76,14 @@ function refuseOnReadOnly(): void {
 
 /** Reads the workflow and checks of a Project and reports each new snapshot. */
 function WorkflowFeed({ root, onSnapshot }: { root: string; onSnapshot: (snapshot: WorkflowSnapshot) => void }) {
-  const { model, error } = useWorkflow(root)
+  const { model, error, unconfirmed } = useWorkflow(root)
   const checks = useChecks(root)
   const snapshot = useMemo(() => {
+    // A Card may act on what it is told: it hears of the Tickets as they are read on this visit.
+    if (unconfirmed) return null
     if (model) return workflowSnapshot(model, checks)
     return error === undefined ? null : failedSnapshot(error)
-  }, [model, checks, error])
+  }, [model, checks, error, unconfirmed])
   const last = useRef<string | null>(null)
   useEffect(() => {
     if (snapshot === null) return

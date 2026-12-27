@@ -134,3 +134,15 @@ B». Connector claude.ai даёт один аккаунт на сервис, Cla
     `integrations.signInOpenAgain` и `integrations.signInCancel` — `project` `write`, как `integrations.signIn`. Срок
     ответа связи (30 секунд) не меняется: экран спрашивает о том же входе снова. Списки статусов называют идущий вход
     (`signingIn`). Экран, чей вход завершил другой экран выбором другого пути, следит за новым. `integrations.signIn` без `via` по-прежнему открывает окно: так его зовут старые сборки по связи.
+- 2026-12-27 — п. 1 и п. 10: у Integration появляется второй потребитель, сам main (Epic `worfy-jira`, Ticket 02;
+  [ADR-0127](0127-main-reads-jira-through-an-integration.md); spec `.scratch/worfy-jira/spec.md`, решения владельца 3 и 10).
+  До сих пор tools Integration вызывали только Session-ы.
+  - **main читает Jira** через Integration «Jira and Confluence» Project-а, тем же соединением и входом, без модели. Он может вызвать
+    только пять tools чтения, список задан в коде. Фильтр tools Project-а на это чтение не действует: он по-прежнему про Session-ы.
+    Остальные Integration-ы main сам не вызывает.
+  - **Первый «Start work» в Project-е ставит этой Integration «Read only» для Session-ов**, если там стояло «All». Это исключение из
+    «All по умолчанию» (п. 10): в Async сам worfy в Jira не пишет никогда, и агент не должен писать туда незаметно. Экран
+    говорит об этом строкой. Свой список имён tools не меняется. Переводится один раз: «All», возвращённое человеком, worfy
+    больше не трогает, а вид напоминает, что агент может писать в Jira. Jira link-и, созданные до Ticket-а 04, получают «Read only» при первом запуске новой
+    версии.
+  - Вход, секреты, Machine и каналы `integrations.*` не меняются.

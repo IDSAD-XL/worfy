@@ -1,6 +1,7 @@
 import { Fragment, useRef, useState, type ReactElement } from 'react'
 import type { ProjectView } from '../../shared/ipc/projects'
 import { readableReason, windowMachine } from '../ipc'
+import { useComingProject } from '../projects/switch-hold'
 import { activeProject, openProject, useProjects } from '../projects/useProjects'
 import { Menu, MenuRadioGroup, MenuRadioItem, MenuSeparator } from '../theme/kit/Menu'
 import { ALL_PROJECTS, setSidebarScope, useSidebarScope } from './sidebar-scope'
@@ -52,13 +53,17 @@ interface Choice {
 export function ProjectSwitcher() {
   const state = useProjects()
   const scope = useSidebarScope((store) => store.scope)
-  const active = activeProject(state)
+  // The Project chosen, also while the one before it is still on screen.
+  const coming = useComingProject()
+  const active = coming ?? activeProject(state)
   const projects = state?.projects ?? []
   const [open, setOpen] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
 
   const one = scope === 'project' && active !== undefined
   const shown = one ? active.name : ALL_PROJECTS
+  // Clicks go nowhere until it is on screen (projects/switch-hold.ts): said under «All Projects» too.
+  const opening = coming === null ? null : `Opening ${coming.name}…`
 
   // The number of the last pick: an answer of openProject for an older one changes nothing.
   const picks = useRef(0)
@@ -95,12 +100,13 @@ export function ProjectSwitcher() {
       type="button"
       className="w-project-switcher__button"
       aria-label={`Sidebar shows: ${shown}`}
-      title={one ? `The sidebar shows ${active.name} alone` : 'The sidebar mixes all Projects'}
+      aria-busy={opening === null ? undefined : 'true'}
+      title={opening !== null ? opening : one ? `The sidebar shows ${active.name} alone` : 'The sidebar mixes all Projects'}
       data-testid="project-switcher"
       data-scope={one ? 'project' : 'all'}
     >
-      <span className="w-project-switcher__icon">{one ? folderIcon : allIcon}</span>
-      <span className="w-project-switcher__name">{shown}</span>
+      <span className="w-project-switcher__icon">{opening !== null ? <span className="w-project-switcher__opening" aria-hidden="true" /> : one ? folderIcon : allIcon}</span>
+      <span className="w-project-switcher__name">{opening ?? shown}</span>
       {chevron}
     </button>
   )
@@ -110,7 +116,7 @@ export function ProjectSwitcher() {
   }
 
   return (
-    <div className="w-project-switcher">
+    <div className="w-project-switcher" data-project-picker="">
       <Menu open={open} onOpenChange={change} trigger={trigger} label="Sidebar shows" className="w-project-switcher__menu" testId="project-switcher-menu" focusOnOpen='[aria-checked="true"]'>
         <MenuRadioGroup value={choices.find((choice) => choice.checked)?.key ?? null}>
           {choices.map((choice, index) => (
@@ -121,6 +127,7 @@ export function ProjectSwitcher() {
                 closeOnClick
                 className="w-project-switcher__item"
                 data-testid="project-switcher-item"
+                data-project-picker=""
                 data-project={choice.key}
                 title={choice.detail === undefined ? choice.label : `${choice.label} · ${choice.detail}`}
                 onClick={() => (choice.project === undefined ? pickAll() : pickProject(choice.project))}
@@ -141,6 +148,10 @@ export function ProjectSwitcher() {
           ))}
         </MenuRadioGroup>
       </Menu>
+      {/* Always there, so that a screen reader says what comes into it. */}
+      <span role="status" className="w-project-switcher__said" data-testid="project-switcher-opening">
+        {opening}
+      </span>
       {failure !== null ? (
         <p role="alert" className="w-project-switcher__failure" data-testid="project-switcher-failure">
           {failure}

@@ -4,6 +4,7 @@ import { bindingReason, bindingTargetLabel, bindingWorkflowOf, resolveBinding, t
 import { bindingTargetTitle, launchOf, manualOf, removeManualBinding, useManualBindings, useSessionSignals } from '../../binding/store'
 import { useLayout } from '../../canvas/useLayout'
 import { focusEpic } from '../../canvas/sources/epics'
+import { useTicketsWait } from '../../projects/confirmed'
 import { writeAction } from '../../projects/read-only'
 import { useProjects, useReadOnly } from '../../projects/useProjects'
 import { showToast } from '../../toast/toasts'
@@ -103,7 +104,8 @@ export default function BindingRail({ projectId, nodeId, sessionId, claudeSessio
   const manual = useManualBindings(projectId)
   const signals = useSessionSignals(root, session === null ? [] : [session])
   const { model } = useWorkflow(root)
-  const readOnly = useReadOnly()
+  const waits = useTicketsWait(root)
+  const readOnly = useReadOnly() ?? waits
   const agent = session === null ? null : { sessionId: session, agentId: null }
   const binding =
     agent === null ? null : resolveBinding(

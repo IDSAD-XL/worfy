@@ -1,0 +1,20 @@
+{
+  "tool": "searchJiraIssuesUsingJql",
+  "taken": "2026-12-27",
+  "arguments": {
+    "cloudId": "00000000-0000-4000-8000-0000000000c1",
+    "jql": "parent = ST-6",
+    "view": "full",
+    "fields": [
+      "summary"
+    ]
+  },
+  "isError": false,
+  "answer": {
+    "data": {
+      "issues": [],
+      "isLast": true,
+      "appliedContentFormat": "markdown"
+    }
+  }
+}
