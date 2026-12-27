@@ -9,7 +9,7 @@
 // version this worfy does not know was written by a newer one, and is neither read, set aside nor overwritten. A write
 // is atomic (writeJsonFile). Keys a newer worfy of the same version added stay (loose schemas). Later tickets add their
 // files here with readVersioned and writeVersioned.
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
 import { jiraIdSchema, jiraRowSchema } from '../../shared/jira/types'
@@ -57,15 +57,23 @@ function checkVersion(file: string): void {
   if (version !== undefined && version !== VERSION) throw new NewerJiraFile()
 }
 
-/** The file by `schema`; undefined when it is not there or was damaged (set aside then). */
+const NEWER = Symbol('a file of a newer worfy')
+const newerSchema = z.looseObject({ version: z.unknown().refine((version) => version !== undefined && version !== VERSION) }).transform((): typeof NEWER => NEWER)
+
+/** The file by `schema`; undefined when it is not there or was damaged (set aside then). It is read and parsed once: a snapshot is megabytes. */
 export function readVersioned<S extends z.ZodType>(file: string, schema: S): z.output<S> | undefined {
-  checkVersion(file)
-  return readJsonFile(file, schema)
+  const read = readJsonFile(file, z.union([newerSchema, schema]))
+  if (read === NEWER) throw new NewerJiraFile()
+  return read as z.output<S> | undefined
 }
 
 /** Writes the file whole, unless a newer worfy wrote the one there. */
 export function writeVersioned<S extends z.ZodType>(file: string, schema: S, value: z.input<S>): void {
   checkVersion(file)
+  write(file, schema, value)
+}
+
+function write<S extends z.ZodType>(file: string, schema: S, value: z.input<S>): void {
   writeJsonFile(file, schema, value, { compact: true, rename: moveWhenFree })
 }
 
@@ -77,9 +85,11 @@ export class JiraStore {
     this.dir = join(dataDir, JIRA_DIR)
   }
 
-  /** The folder of a Jira link; an id that is not digits throws, so no id leads out of `epics/`. */
+  /** The folder of a Jira link; an id that is not digits, and a link to another folder, throw, so no id leads out of `epics/`. */
   private epicDir(id: string): string {
-    return join(this.dir, 'epics', jiraIdSchema.parse(id))
+    const dir = join(this.dir, 'epics', jiraIdSchema.parse(id))
+    if (lstatSync(dir, { throwIfNoEntry: false })?.isSymbolicLink() === true) throw new Error('The folder worfy keeps this epic in is a link to another place. worfy does not follow it.')
+    return dir
   }
 
   settings(): JiraSettings | undefined {
@@ -135,10 +145,11 @@ export class JiraStore {
   save(link: JiraLink, snapshot: JiraSnapshot): void {
     const dir = this.epicDir(link.id)
     const isNew = !existsSync(dir)
+    checkVersion(join(dir, 'link.json'))
     checkVersion(join(dir, 'snapshot.json'))
     try {
-      writeVersioned(join(dir, 'link.json'), linkSchema, link)
-      writeVersioned(join(dir, 'snapshot.json'), jiraSnapshotSchema, snapshot)
+      write(join(dir, 'link.json'), linkSchema, link)
+      write(join(dir, 'snapshot.json'), jiraSnapshotSchema, snapshot)
     } catch (error) {
       if (isNew) removeTree(dir)
       throw error

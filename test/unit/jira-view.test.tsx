@@ -10,6 +10,7 @@ import type { JiraEpic, JiraRow } from '../../src/shared/jira/types'
 import { ms } from '../time-scale'
 
 const SHOP = 'shop-0000000a'
+const DOCS = 'docs-0000000b'
 const NOW = Date.parse('2026-12-27T10:00:00Z')
 const LINKED = '33333333-3333-4333-8333-333333333333'
 
@@ -24,6 +25,7 @@ let calls: { channel: string; input: unknown }[]
 let answers: Record<string, Answer>
 let emit: (channel: string, payload: unknown) => void
 let activeId: string | null
+let revision: number
 
 const sent = (channel: string): unknown[] => calls.filter((call) => call.channel === channel).map((call) => call.input)
 const jiraCalls = (): string[] => calls.filter((call) => call.channel.startsWith('jira.')).map((call) => call.channel)
@@ -38,6 +40,7 @@ beforeEach(() => {
   calls = []
   answers = { 'jira.list': answer() }
   activeId = SHOP
+  revision = 1
   const handlers = new Map<number, { channel: string; handler: (payload: unknown) => void }>()
   let next = 0
   emit = (channel, payload) => {
@@ -47,7 +50,7 @@ beforeEach(() => {
     const own = await answers[channel]
     if (typeof own === 'string') return { ok: false, error: own }
     if (own !== undefined) return { ok: true, value: structuredClone(own) }
-    if (channel === 'projects.list') return { ok: true, value: { projects: [{ id: SHOP, name: 'shop', path: '/projects/shop', branch: 'main' }], activeId, revision: 1 } }
+    if (channel === 'projects.list') return { ok: true, value: { projects: [{ id: SHOP, name: 'shop', path: '/projects/shop', branch: 'main' }, { id: DOCS, name: 'docs', path: '/projects/docs', branch: 'main' }], activeId, revision } }
     if (channel === 'linked.state') return { ok: true, value: { revision: 1, machines: [{ id: LINKED, online: true, sharing: 'yes', readOnly: false, epoch: 1 }] } }
     // Project settings asks for more than this test plays: a refusal draws as an error of its own.
     return { ok: false, error: 'not in this test' }
@@ -94,6 +97,26 @@ const open = async (text: string): Promise<void> => {
   type(text)
   await press('Open', screen.getByRole('region', { name: 'Jira epics' }))
 }
+const pressRow = async (name: RegExp): Promise<void> => {
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name }))
+  })
+}
+const button = (name: string): HTMLElement => within(screen.getByRole('region', { name: 'Jira epic' })).getByRole('button', { name })
+const FAILED = answer({ state: { kind: 'failed', message: 'Jira is not reachable: it did not answer in time.' } })
+/** Answers of `channel` wait from now on; the returned function gives one to all that wait. */
+const hold = (channel: string): ((value: JiraScreen) => Promise<void>) => {
+  let give: (value: JiraScreen) => void = () => undefined
+  answers[channel] = new Promise<JiraScreen>((resolve) => (give = resolve))
+  return (value) => act(async () => give(value))
+}
+/** The other Project becomes the active one, as the sidebar makes it. */
+const switchTo = async (id: string): Promise<void> => {
+  activeId = id
+  revision += 1
+  await act(async () => window.dispatchEvent(new Event('focus')))
+}
+const toasts = async (): Promise<string[]> => (await import('../../src/renderer/toast/toasts')).toasts.getState().toasts.map((toast) => toast.text)
 const buttons = (): string[] => within(screen.getByRole('region', { name: 'Jira epic' })).queryAllByRole('button').map((button) => button.textContent ?? '')
 const rows = (): string[] => within(screen.getByRole('region', { name: 'Jira epics' })).queryAllByRole('listitem').map((item) => item.textContent ?? '')
 
@@ -220,6 +243,212 @@ describe('Start work and Unlink', () => {
   })
 })
 
+describe('a call that fails, or ends, after the person moved on', () => {
+  const ANOTHER = { ...EPIC, ...row(9, 'Another epic') }
+
+  it('Start work that fails while another epic is on the screen says so in a toast', async () => {
+    answers['jira.list'] = answer({ inWork: [row(9, 'Another epic')] })
+    answers['jira.open'] = answer({ inWork: [row(9, 'Another epic')], epic: EPIC })
+    answers['jira.show'] = answer({ inWork: [row(9, 'Another epic')], epic: ANOTHER })
+    await view()
+    await open('ST-1')
+    const give = hold('jira.startWork')
+    await press('Start work')
+    await pressRow(/Another epic/u)
+    await give(FAILED)
+    expect(await toasts()).toEqual(['Start work on ST-1 failed: Jira is not reachable: it did not answer in time.'])
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByRole('heading', { level: 2, name: 'Another epic' })).toBeTruthy()
+  })
+
+  it('Start work and Unlink that fail after another Project was opened say so too; a read that fails does not', async () => {
+    answers['jira.open'] = answer({ epic: EPIC })
+    await view()
+    await open('ST-1')
+    const start = hold('jira.startWork')
+    await press('Start work')
+    await switchTo(DOCS)
+    expect(screen.queryByRole('heading', { name: 'Export of reports' })).toBeNull()
+    await start(FAILED)
+    expect(await toasts()).toEqual([expect.stringMatching(/^Start work on ST-1 failed: Jira is not reachable/u)])
+
+    await switchTo(SHOP)
+    answers['jira.open'] = LINKED_EPIC
+    await open('ST-1')
+    const unlink = hold('jira.unlink')
+    await press('Unlink')
+    await press('Unlink', screen.getByRole('dialog'))
+    await switchTo(DOCS)
+    await unlink(FAILED)
+    expect(await toasts()).toHaveLength(2)
+    expect((await toasts())[1]).toMatch(/^Unlink of ST-1 failed: /u)
+
+    const read = hold('jira.open')
+    await open('ST-2')
+    await switchTo(SHOP)
+    await read(FAILED)
+    expect(await toasts()).toHaveLength(2)
+  })
+
+  it('Start work that succeeds late shows as a row In work, and what is on the screen stays', async () => {
+    answers['jira.list'] = answer({ inWork: [row(9, 'Another epic')] })
+    answers['jira.open'] = answer({ inWork: [row(9, 'Another epic')], epic: EPIC })
+    answers['jira.show'] = answer({ inWork: [row(9, 'Another epic')], epic: ANOTHER })
+    await view()
+    await open('ST-1')
+    const give = hold('jira.startWork')
+    await press('Start work')
+    await pressRow(/Another epic/u)
+    answers['jira.list'] = answer({ inWork: [row(1, 'Export of reports'), row(9, 'Another epic')] })
+    await act(async () => emit('jira.changed', { projectId: SHOP }))
+    await give(LINKED_EPIC)
+    expect(rows()).toHaveLength(2)
+    expect(screen.getByRole('heading', { level: 2, name: 'Another epic' })).toBeTruthy()
+    expect(await toasts()).toEqual([])
+  })
+
+  it('another Project starts with a view of its own: Start work never goes to it with an epic of the one before', async () => {
+    answers['jira.open'] = answer({ epic: EPIC })
+    await view()
+    await open('ST-1')
+    await switchTo(DOCS)
+    await waitFor(() => expect(sent('jira.list')).toContainEqual({ projectId: DOCS }))
+    expect(buttons()).toEqual([])
+    expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('')
+  })
+})
+
+describe('a failed call', () => {
+  it('Open that fails leaves the epic that was read, names both, and Start work is about the one shown', async () => {
+    answers['jira.open'] = answer({ epic: EPIC })
+    await view()
+    await open('ST-1')
+    answers['jira.open'] = FAILED
+    await open('ST-9')
+    expect(screen.getByRole('alert').textContent).toContain('Jira is not reachable')
+    expect(screen.getByText('ST-9 was not opened. Below is still ST-1.')).toBeTruthy()
+    answers['jira.startWork'] = LINKED_EPIC
+    await press('Start work')
+    expect(sent('jira.startWork')).toEqual([{ projectId: SHOP, id: EPIC.id, url: EPIC.url }])
+    expect(screen.queryByText(/was not opened/u)).toBeNull()
+  })
+
+  it('a call main refused, not Jira, reads the same', async () => {
+    answers['jira.open'] = 'No handler'
+    await view()
+    await open('ST-1')
+    expect(screen.getByRole('alert').textContent).toContain('No handler')
+    expect(buttons()).toEqual(['Try again'])
+    await press('Try again')
+    expect(sent('jira.open')).toHaveLength(2)
+  })
+
+  it('the line of a failure stays when the list is read again', async () => {
+    answers['jira.open'] = FAILED
+    await view()
+    await open('ST-1')
+    await act(async () => emit('jira.changed', { projectId: SHOP }))
+    expect(screen.getByRole('alert').textContent).toContain('Jira is not reachable')
+    answers['jira.open'] = answer({ epic: EPIC })
+    await press('Try again')
+    expect(sent('jira.open')).toHaveLength(2)
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('«Try again» after a list that failed reads the list, never the Unlink before it', async () => {
+    answers['jira.open'] = LINKED_EPIC
+    answers['jira.unlink'] = answer()
+    await view()
+    await open('ST-1')
+    await press('Unlink')
+    await press('Unlink', screen.getByRole('dialog'))
+    answers['jira.list'] = 'the disk is busy'
+    await act(async () => emit('jira.changed', { projectId: SHOP }))
+    expect(screen.getByRole('alert').textContent).toContain('the disk is busy')
+    answers['jira.list'] = answer({ inWork: [row(9, 'Another epic')] })
+    await press('Try again')
+    expect(sent('jira.unlink')).toHaveLength(1)
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(rows()).toHaveLength(1)
+  })
+})
+
+describe('while a call runs', () => {
+  it('Start work and Unlink take no second press, and the view says what is read', async () => {
+    answers['jira.open'] = answer({ epic: EPIC })
+    await view()
+    await open('ST-1')
+    const start = hold('jira.startWork')
+    await press('Start work')
+    expect(screen.getByRole('status').textContent).toBe('Reading the epic, its stories and comments…')
+    expect(button('Start work').getAttribute('aria-disabled')).toBe('true')
+    await press('Start work')
+    expect(sent('jira.startWork')).toHaveLength(1)
+    await start(LINKED_EPIC)
+    expect(screen.queryByRole('status')).toBeNull()
+
+    const unlink = hold('jira.unlink')
+    await press('Unlink')
+    await press('Unlink', screen.getByRole('dialog'))
+    expect(button('Unlink').getAttribute('aria-disabled')).toBe('true')
+    await press('Unlink')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await unlink(answer())
+    expect(sent('jira.unlink')).toHaveLength(1)
+  })
+
+  it('a list asked for before the call and answered after it is not shown', async () => {
+    await view()
+    const list = hold('jira.list')
+    await act(async () => emit('jira.changed', { projectId: SHOP }))
+    answers['jira.open'] = LINKED_EPIC
+    await open('ST-1')
+    await list(answer())
+    expect(rows()).toHaveLength(1)
+  })
+})
+
+describe('the focus and the window', () => {
+  it('after Unlink the focus goes to the field, after «Try again» to the epic', async () => {
+    answers['jira.open'] = FAILED
+    await view()
+    await open('ST-1')
+    answers['jira.open'] = LINKED_EPIC
+    button('Try again').focus()
+    await press('Try again')
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { level: 2, name: 'Export of reports' })))
+
+    button('Unlink').focus()
+    await press('Unlink')
+    const unlink = hold('jira.unlink')
+    await press('Unlink', screen.getByRole('dialog'))
+    await waitFor(() => expect(document.activeElement).toBe(button('Unlink')))
+    await unlink(answer())
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('textbox')))
+  })
+
+  it('an answer moves no focus that is elsewhere', async () => {
+    answers['jira.open'] = LINKED_EPIC
+    await view()
+    screen.getByRole('textbox').focus()
+    await open('ST-1')
+    expect(document.activeElement).toBe(screen.getByRole('textbox'))
+  })
+
+  it('the Integration turned on elsewhere: the line goes when the person comes back to the window', async () => {
+    answers['jira.list'] = answer({ state: { kind: 'no-integration' } })
+    const show = await view()
+    expect(screen.getByText(/needs the Integration/u)).toBeTruthy()
+    answers['jira.list'] = answer()
+    await act(async () => window.dispatchEvent(new Event('focus')))
+    expect(screen.queryByText(/needs the Integration/u)).toBeNull()
+    show(false)
+    const before = sent('jira.list').length
+    await act(async () => window.dispatchEvent(new Event('focus')))
+    expect(sent('jira.list')).toHaveLength(before)
+  })
+})
+
 describe('the group In work', () => {
   it('a press shows the epic as it was last read, with no call to Jira', async () => {
     answers['jira.list'] = answer({ inWork: [row(1, 'Export of reports')], newer: 1 })
@@ -244,7 +473,7 @@ describe('the group In work', () => {
     })
     answers['jira.list'] = answer()
     const before = sent('jira.list').length
-    await act(async () => emit('jira.changed', { projectId: 'docs-0000000b' }))
+    await act(async () => emit('jira.changed', { projectId: DOCS }))
     expect(sent('jira.list')).toHaveLength(before)
     await act(async () => emit('jira.changed', { projectId: SHOP }))
     expect(rows()).toEqual([])

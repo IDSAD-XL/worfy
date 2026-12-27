@@ -22,6 +22,7 @@ export function jiraHandlers(links: JiraLinks): HandlerModule {
 /** The handlers over the app's stores; loading this module reads nothing. */
 export default jiraHandlers(
   new JiraLinks({
+    project: (projectId) => projectStore().find(projectId),
     dataDir: (projectId) => (projectStore().find(projectId) === undefined ? undefined : projectStore().dataDir(projectId)),
     integrations: () => integrationStore().list(),
     entries: (dataDir) => readProjectIntegrations(dataDir),

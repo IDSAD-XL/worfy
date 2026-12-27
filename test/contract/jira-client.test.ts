@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { IntegrationProxy, type IntegrationAnswer } from '../../src/main/integrations/proxy'
 import { IntegrationStore } from '../../src/main/integrations/store'
 import { JIRA_MAX_PAGES, JIRA_READ_TOOLS, JiraClient, JiraFailed, type JiraFailure, type JiraReadTool } from '../../src/main/jira/client'
-import { JIRA_TOKEN, SITE, startFakeJira, text, type FakeJira } from '../fixtures/jira/server'
+import { JIRA_TOKEN, SITE, issueForm, startFakeJira, text, type FakeJira } from '../fixtures/jira/server'
 import { removeTestTree } from '../remove'
 import { ms } from '../time-scale'
 
@@ -90,6 +90,40 @@ describe('the answers of a real site', () => {
   })
 })
 
+describe('the stories of an epic', () => {
+  const stories = (from: number, count: number, next?: string): Record<string, unknown> =>
+    text({ data: { issues: Array.from({ length: count }, (_, at) => issueForm({ id: String(20_000 + from + at), key: `ST-${from + at}`, parent: 'ST-1', summary: 'A story' })), isLast: next === undefined, nextPageToken: next ?? null } })
+
+  it('a site without the field «rank» refuses the search: asked once more, the oldest first', async () => {
+    const { client, calls } = clientOf(text({ error: true, message: "JQL validation failed: Field 'rank' does not exist or you do not have permission to view it.", field: 'rank', statusCode: 400 }, true), stories(2, 2))
+    expect((await client.children(site, 'ST-1')).map((issue) => issue.key)).toEqual(['ST-2', 'ST-3'])
+    expect(calls.map((call) => call.args.jql)).toEqual(['parent = "ST-1" ORDER BY rank', 'parent = "ST-1" ORDER BY created'])
+  })
+
+  it('is asked once more for a refused search alone, and once', async () => {
+    const refused = clientOf(taken('searchJiraIssuesUsingJql--bad-jql'))
+    expect((await failureOf(refused.client.children(site, 'ST-1'))).kind).toBe('refused')
+    expect(refused.calls).toHaveLength(2)
+    const other = clientOf(text({ error: true, message: 'Too many requests', statusCode: 429 }, true))
+    expect((await failureOf(other.client.children(site, 'ST-1'))).kind).toBe('refused')
+    expect(other.calls).toHaveLength(1)
+  })
+
+  it('counts stories, not pages: a server that gives 50 a page is read to the end, and 500 is the most', async () => {
+    const pages = (last: number): Record<string, unknown>[] => Array.from({ length: 10 }, (_, at) => stories(2 + at * 50, 50, at === 9 ? undefined : `page-${at}`)).with(9, stories(452, 50, last > 0 ? 'more' : undefined))
+    expect(await clientOf(...pages(0)).client.children(site, 'ST-1')).toHaveLength(500)
+    const more = clientOf(...pages(1))
+    expect(await failureOf(more.client.children(site, 'ST-1'))).toEqual({ kind: 'refused', message: 'This issue has more than 500 issues under it: worfy does not read that many.' })
+    expect(more.calls).toHaveLength(10)
+  })
+
+  it('a search in small parts without an end stops after 20 calls', async () => {
+    const { client, calls } = clientOf(...Array.from({ length: 30 }, (_, at) => stories(2 + at, 1, `page-${at}`)))
+    expect(await failureOf(client.children(site, 'ST-1'))).toEqual({ kind: 'refused', message: 'Jira gave the issues under this one in more than 20 parts: worfy stopped reading.' })
+    expect(calls).toHaveLength(20)
+  })
+})
+
 describe('an answer of an unknown form is refused, never guessed', () => {
   const epic = (change: (issue: { id: unknown; key: unknown; fields: Record<string, unknown> }) => void): Record<string, unknown> => {
     const answer = structuredClone(shape('getJiraIssue--epic-full').answer) as { data: { id: unknown; key: unknown; fields: Record<string, unknown> } }
@@ -124,6 +158,12 @@ describe('an answer of an unknown form is refused, never guessed', () => {
       issue.fields.issuetype = { name: 'Initiative' }
     })
     expect((await clientOf(answer).client.issue(site, 'ST-1')).fields).toMatchObject({ description: '', reporter: null, issuetype: { name: 'Initiative' } })
+    // «No value» in Jira's other spelling.
+    const empty = epic((issue) => {
+      issue.fields.reporter = { accountId: 'account-1' }
+      issue.fields.issuetype = { name: 'Initiative', hierarchyLevel: null }
+    })
+    expect((await clientOf(empty).client.issue(site, 'ST-1')).fields).toMatchObject({ reporter: null, issuetype: { name: 'Initiative' } })
   })
 
   it('names the field in the log and no value of the answer', async () => {
@@ -141,7 +181,7 @@ describe('an answer of an unknown form is refused, never guessed', () => {
     expect((await failureOf(clientOf(text(first)).client.children(site, 'ST-1'))).kind).toBe('unknown-form')
     let page = 0
     const endless = new JiraClient(() => Promise.resolve({ ok: true, result: text({ data: { ...first.data, nextPageToken: `t${page++}` } }) } as unknown as IntegrationAnswer))
-    expect(await failureOf(endless.children(site, 'ST-1'))).toMatchObject({ kind: 'refused', message: expect.stringContaining('does not read that many') as string })
+    expect(await failureOf(endless.children(site, 'ST-1'))).toMatchObject({ kind: 'refused', message: expect.stringContaining('worfy stopped reading') as string })
     expect(page).toBe(JIRA_MAX_PAGES)
   })
 

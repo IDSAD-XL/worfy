@@ -33,7 +33,7 @@ const WINDOW_SPEC: SceneSpec = {
     { id: 'healthCheck', x: 232, y: 134, group: 'machine' },
     { id: 'settings', x: 536, y: 134, group: 'machine' },
     { id: 'toast', x: 536, y: 234, group: 'machine' },
-    // The Acceptance view, one of the seven View buttons.
+    // The Acceptance view, one of the eight View buttons.
     { id: 'acceptance', x: 232, y: 234, group: 'workflow', topic: 'evidence-and-acceptance', page: page('acceptance') },
     // The main area, showing the Canvas: its tab at the right of the frame's top edge, under the toast.
     { id: 'canvas', x: 520, y: 340, group: 'project', topic: 'canvas', page: page('canvas'), shape: 'tab', width: 92 },

@@ -39,7 +39,7 @@ and the old subfolder stays where it was.
 
 Removing a Project from the list keeps its subfolder, except the pictures of its Cards (`card-pictures`) and what worfy read
 of Jira (`jira`), and drops its saved camera. A `jira` that Windows holds open at that moment is deleted at the next start or
-the next change of the list: `projects.json` remembers it in `jiraLeft`. Only the removal of the Demo project
+when the next Project is added or removed: `projects.json` remembers it in `jiraLeft`. Only the removal of the Demo project
 deletes a Project's subfolder. When the app starts, entries older than 3 days are deleted from the trash of each Project
 in the list.
 

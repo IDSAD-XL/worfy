@@ -36,8 +36,8 @@ export type StoredProject = z.output<typeof storedProjectSchema>
 const projectsFileSchema = z.object({
   projects: z.array(storedProjectSchema),
   activeId: z.string().nullable(),
-  /** Removed Projects whose `jira/` was still held open (Windows): deleted when the list is next read or changed. */
-  jiraLeft: z.array(z.string().min(1)).optional(),
+  /** Removed Projects whose `jira/` is still to be deleted: Windows may hold it open. Tried when the list is next read, and at each add and removal. */
+  jiraLeft: z.array(z.string()).optional(),
 })
 type ProjectsFile = z.output<typeof projectsFileSchema>
 
@@ -104,6 +104,9 @@ export function projectIdHash(id: string): string | null {
   return ID_HASH_SUFFIX.exec(id)?.[1] ?? null
 }
 
+/** Whether `text` has the form of a Project id and names a folder right in the data root. */
+const isProjectId = (text: string): boolean => projectIdHash(text) !== null && !/[\\/]/u.test(text)
+
 /** Whether a text has the form of the hash that ends a Project id. */
 export function isProjectIdHash(text: string): boolean {
   return ID_HASH_PATTERN.test(text)
@@ -149,7 +152,9 @@ export class ProjectStore {
       const activeId = saved.projects.some((project) => project.id === saved.activeId) ? saved.activeId : null
       // A list saved on Windows before the paths were resolved holds git's `C:/…` spelling.
       const projects = saved.projects.map((project) => ({ ...project, path: resolvePath(project.path) }))
-      this.loaded = { projects, activeId, ...this.withoutJira((saved.jiraLeft ?? []).filter((id) => !projects.some((project) => project.id === id))) }
+      // An id names a folder to delete: only one of a form worfy gives, and not of a Project of the list.
+      const jiraLeft = (saved.jiraLeft ?? []).filter((id) => isProjectId(id) && !projects.some((project) => project.id === id))
+      this.loaded = { projects, activeId, ...this.withoutJira(jiraLeft) }
     }
     return this.loaded
   }
@@ -161,11 +166,23 @@ export class ProjectStore {
         removeTree(join(this.dataDir(id), JIRA_DIR))
         return false
       } catch (error) {
-        console.warn(`[projects] the Jira files of ${id} could not be deleted; the next try is at the next change of the list`, error)
+        console.warn(`[projects] the Jira files of ${id} could not be deleted; the next try is when the list is next read or changed`, error)
         return true
       }
     })
     return left.length === 0 ? {} : { jiraLeft: left }
+  }
+
+  /** Deletes what `jiraLeft` names and takes it off the list; never throws. */
+  private deleteJiraLeft(): void {
+    const { projects, activeId, jiraLeft = [] } = this.data()
+    this.loaded = { projects, activeId, ...this.withoutJira(jiraLeft) }
+    try {
+      writeJsonFile(this.file, projectsFileSchema, this.loaded)
+    } catch (error) {
+      // The file still names folders that are gone: the next start finds nothing to delete there.
+      console.warn('[projects] the list could not be written after the Jira files were deleted', error)
+    }
   }
 
   private commit(next: ProjectsFile): void {
@@ -334,7 +351,7 @@ export class ProjectStore {
 
     mkdirSync(this.dataDir(id), { recursive: true })
     ensureProjectSettings(this.dataDir(id))
-    // Added again, the Project starts without what its removal should have deleted.
+    // Added again, the Project starts without what its removal should have deleted. Of a Project not in the list it may go before the list is written.
     const jiraLeft = this.withoutJira(this.data().jiraLeft ?? []).jiraLeft?.filter((left) => left !== id) ?? []
     this.commit({ projects: existing ? projects : [...projects, project], activeId: options.keepActive === true ? activeId : id, ...(jiraLeft.length === 0 ? {} : { jiraLeft }) })
 
@@ -359,7 +376,10 @@ export class ProjectStore {
     const { projects, activeId } = this.data()
     if (options.keepActive === true && activeId === id) throw new Error(`${this.get(id).name} is the active Project of this Machine; only its own screen removes it`)
     const rest = projects.filter((project) => project.id !== id)
-    this.commit({ projects: rest, activeId: activeId === id ? (rest[0]?.id ?? null) : activeId, ...this.withoutJira([...(this.data().jiraLeft ?? []), id]) })
+    // The list first: when it cannot be written, the Project stays with all it has. It names the folder until that is gone.
+    const jiraLeft = [...(this.data().jiraLeft ?? []), id]
+    this.commit({ projects: rest, activeId: activeId === id ? (rest[0]?.id ?? null) : activeId, jiraLeft })
+    this.deleteJiraLeft()
     try {
       removeTree(join(this.dataDir(id), CARD_PICTURES_DIR))
     } catch (error) {

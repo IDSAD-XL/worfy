@@ -16,6 +16,8 @@ import { JiraStore } from './store'
 export interface JiraLinksDeps {
   /** The data folder of a Project of the list; undefined once the Project left it. */
   dataDir: (projectId: string) => string | undefined
+  /** The Project of the list, undefined once it left it: another object once it was removed and added again. */
+  project: (projectId: string) => object | undefined
   /** The Integrations of the Machine. */
   integrations: () => readonly Integration[]
   /** How the Project of data folder `dataDir` uses them. */
@@ -32,8 +34,9 @@ const hostOf = (url: string): string => new URL(url).host
 export class JiraLinks {
   /** Start work in flight: a second window that presses it waits for the same one. */
   private readonly starting = new Map<string, Promise<JiraScreen>>()
-  /** How often each epic was unlinked since the start: a read that began before writes nothing after. */
+  /** Every Unlink since the start has a number, and here is the last one of each epic: a read that began before it writes nothing after. */
   private readonly unlinked = new Map<string, number>()
+  private unlinks = 0
 
   constructor(private readonly deps: JiraLinksDeps) {}
 
@@ -56,15 +59,18 @@ export class JiraLinks {
   /** The issue `text` names, read from Jira. One that is In work is kept anew; when Jira fails, its last snapshot stays on the screen. */
   async open(projectId: string, text: string): Promise<JiraScreen> {
     const ref = parseJiraRef(text)
+    const project = this.deps.project(projectId)
+    const { unlinks } = this
     try {
       if (ref === null) throw refuse('Type a key, such as PROJ-123, or paste the address of an issue.')
-      const { client, store } = this.source(projectId)
+      const { client, store, integration } = this.source(projectId)
       const site = await this.siteOf(client, store, ref.host)
       const read = await readEpic(client, site, ref.key, this.deps.now)
       if (store.link(read.epic.id) === undefined) return this.screen(projectId, epicOf(read))
       const whole = await withComments(client, site, read)
-      const link = this.deps.dataDir(projectId) === undefined ? undefined : store.link(whole.epic.id)
-      if (link !== undefined) {
+      this.checkSource(projectId, project, integration)
+      const link = store.link(whole.epic.id)
+      if (link !== undefined && !this.unlinkedSince(projectId, whole.epic.id, unlinks)) {
         store.save({ ...link, ...rowOf(whole.epic) }, whole)
         this.deps.changed(projectId)
       }
@@ -85,15 +91,15 @@ export class JiraLinks {
   }
 
   private async start(projectId: string, id: string, url: string): Promise<JiraScreen> {
-    const epic = `${projectId} ${id}`
-    const unlinked = this.unlinked.get(epic)
+    const project = this.deps.project(projectId)
+    const { unlinks } = this
     try {
       const { client, store, integration } = this.source(projectId)
       const site = await this.siteOf(client, store, parseJiraRef(url)?.host ?? null)
       const whole = await withComments(client, site, await readEpic(client, site, id, this.deps.now))
       if (whole.epic.id !== id) throw new JiraFailed({ kind: 'unknown-form', tool: 'getJiraIssue', fields: ['id'] })
-      if (this.deps.dataDir(projectId) === undefined) throw new JiraFailed({ kind: 'off' })
-      if (this.unlinked.get(epic) === unlinked) {
+      this.checkSource(projectId, project, integration)
+      if (!this.unlinkedSince(projectId, id, unlinks)) {
         // Another epic may have been started meanwhile, on another site: its settings are kept.
         this.checkSite(store, site)
         store.setSource(integration.id, site)
@@ -110,8 +116,8 @@ export class JiraLinks {
   unlink(projectId: string, id: string): JiraScreen {
     try {
       const store = this.store(projectId)
-      const epic = `${projectId} ${id}`
-      this.unlinked.set(epic, (this.unlinked.get(epic) ?? 0) + 1)
+      this.unlinks += 1
+      this.unlinked.set(`${projectId} ${id}`, this.unlinks)
       store.remove(id)
       this.deps.changed(projectId)
       return this.screen(projectId, null)
@@ -148,6 +154,16 @@ export class JiraLinks {
       return this.deps.request(integration.id, tool, args, JIRA_CALL_TIMEOUT_MS)
     })
     return { client, store, integration }
+  }
+
+  /** The last question before a write: is it still the same Project of the list, and may it still use the Integration. */
+  private checkSource(projectId: string, project: object | undefined, integration: Integration): void {
+    if (this.deps.project(projectId) !== project) throw refuse('The Project was removed from the list meanwhile.')
+    if (!this.on(projectId).some((each) => each.id === integration.id)) throw new JiraFailed({ kind: 'off' })
+  }
+
+  private unlinkedSince(projectId: string, id: string, unlinks: number): boolean {
+    return (this.unlinked.get(`${projectId} ${id}`) ?? 0) > unlinks
   }
 
   /** The site to read: the one of the address, else the Project's, else the only one. An address of any other is refused. */

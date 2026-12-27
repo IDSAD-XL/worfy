@@ -142,6 +142,17 @@
   font-size: var(--text-11);
   line-height: 18px;
   color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+/* A status is the team's own words, up to 60 characters: here a long one goes on in the next line, whole. */
+.w-jira-meta > .w-chip {
+  height: auto;
+  min-height: 18px;
+  max-width: 100%;
+  white-space: normal;
+}
+.w-jira-meta > .w-chip > svg {
+  flex: none;
 }
 
 /* ── the epic ── */

@@ -20,12 +20,16 @@ export type JiraReadTool = (typeof JIRA_READ_TOOLS)[number]
 /** How long one call may take: a person waits for it. */
 export const JIRA_CALL_TIMEOUT_MS = 30_000
 /**
- * Stories a page of a search holds, and the most pages worfy reads: past them it stops and says so. 500 stories of 8000
- * characters hold the main thread 32 ms at most, when the snapshot is written (measured 2026-12-27; the budget is 50,
- * ADR-0116); 2000 stories held it 100 ms.
+ * Stories a page of a search holds, the most stories worfy reads, and the most calls it makes for them (a server may give
+ * a page fewer than it was asked for): past them it stops and says so.
+ *
+ * What it costs the main thread (Cyrillic text, 2026-12-27; the budget of ADR-0116 is 50 ms): 500 stories of 8000
+ * characters 44 ms to write the snapshot and 20 to read it; of 32 000 characters each, the most Jira takes, 141 and 72.
+ * The second is over the budget and accepted: no team writes 500 such stories.
  */
 export const JIRA_PAGE = 100
-export const JIRA_MAX_PAGES = 5
+export const JIRA_MAX_STORIES = 500
+export const JIRA_MAX_PAGES = 20
 
 /** Why Jira was not read. Ticket 04 tells more of them apart. */
 export type JiraFailure =
@@ -35,7 +39,8 @@ export type JiraFailure =
   | { kind: 'not-found' }
   | { kind: 'unreachable'; message: string }
   | { kind: 'unknown-form'; tool: string; fields: string[] }
-  | { kind: 'refused'; message: string }
+  /** `badRequest`: Jira could not take the request itself (400), for example a field the site does not have. */
+  | { kind: 'refused'; message: string; badRequest?: true }
 
 export class JiraFailed extends Error {
   constructor(readonly failure: JiraFailure) {
@@ -77,7 +82,7 @@ const time = z.string().transform((text, context): string => {
 })
 
 /** Absent and null read the same: Jira leaves an empty field out, or gives null. */
-const person = z.object({ displayName: z.string() }).nullish().transform((who) => who?.displayName ?? null)
+const person = z.object({ displayName: z.string().nullish() }).nullish().transform((who) => who?.displayName ?? null)
 
 const issue = z.object({
   id: jiraIdSchema,
@@ -85,7 +90,7 @@ const issue = z.object({
   fields: z.object({
     summary: z.string(),
     // A site without levels leaves it out; worfy then goes by the children.
-    issuetype: z.object({ name: z.string(), hierarchyLevel: z.number().int().optional() }),
+    issuetype: z.object({ name: z.string(), hierarchyLevel: z.number().int().nullish() }),
     status: z.object({ name: z.string(), statusCategory: z.object({ key: z.string().min(1) }) }),
     updated: time,
     description: z.string().nullish().transform((text) => text ?? ''),
@@ -101,7 +106,7 @@ const FIELDS = ['summary', 'status', 'issuetype', 'description', 'updated', 'com
 const resources = z.object({
   resources: z.array(z.object({ cloudId: z.string().min(1).max(100), url: z.url({ protocol: /^https$/u }), products: z.array(z.object({ id: z.string() })) })),
 })
-const page = z.object({ issues: z.array(issue), isLast: z.boolean(), nextPageToken: z.string().min(1).optional() })
+const page = z.object({ issues: z.array(issue), isLast: z.boolean(), nextPageToken: z.string().min(1).nullish() })
 const comments = z.object({
   total: z.number().int().nonnegative(),
   isLast: z.boolean(),
@@ -131,7 +136,7 @@ function parsed<S extends z.ZodType>(tool: JiraReadTool, result: McpToolResult, 
   if (error.success) {
     if (error.data.statusCode === 404) throw new JiraFailed({ kind: 'not-found' })
     if (error.data.statusCode === 401) throw new JiraFailed({ kind: 'sign-in' })
-    throw new JiraFailed({ kind: 'refused', message: `Jira refused: ${line(error.data.message)}` })
+    throw new JiraFailed({ kind: 'refused', message: `Jira refused: ${line(error.data.message)}`, ...(error.data.statusCode === 400 ? { badRequest: true as const } : {}) })
   }
   if (result.isError === true && answer !== undefined && answer.json === undefined) throw new JiraFailed({ kind: 'refused', message: `Jira refused: ${line(answer.text)}` })
   const read = schema.safeParse(result.isError === true ? undefined : envelope.safeParse(answer?.json).data?.data)
@@ -190,19 +195,34 @@ export class JiraClient {
     return this.read('getJiraIssue', { cloudId: site.id, issueIdOrKey: idOrKey, view: 'full', fields: FIELDS }, issue)
   }
 
-  /** Every issue under `key`, in the team's order, all pages. Too many of them is a refusal: none is dropped in silence. */
+  /**
+   * Every issue under `key`, in the team's order, all pages. Too many of them is a refusal: none is dropped in silence.
+   * `rank` is a field of Jira Software: a site without it refuses the search, and the oldest issue then goes first.
+   */
   async children(site: JiraSite, key: JiraRef['key']): Promise<JiraIssue[]> {
-    const jql = `parent = "${jiraKeySchema.parse(key)}" ORDER BY rank`
+    const under = `parent = "${jiraKeySchema.parse(key)}" ORDER BY`
+    try {
+      return await this.search(site, `${under} rank`)
+    } catch (error) {
+      if (!(error instanceof JiraFailed && error.failure.kind === 'refused' && error.failure.badRequest === true)) throw error
+      return this.search(site, `${under} created`)
+    }
+  }
+
+  private async search(site: JiraSite, jql: string): Promise<JiraIssue[]> {
     const found = new Map<string, JiraIssue>()
     let token: string | undefined
     for (let read = 0; read < JIRA_MAX_PAGES; read++) {
       const answer = await this.read('searchJiraIssuesUsingJql', { cloudId: site.id, jql, maxResults: JIRA_PAGE, view: 'full', fields: FIELDS, ...(token === undefined ? {} : { nextPageToken: token }) }, page)
       for (const each of answer.issues) found.set(each.id, each)
+      if (found.size > JIRA_MAX_STORIES || (found.size === JIRA_MAX_STORIES && !answer.isLast)) {
+        throw new JiraFailed({ kind: 'refused', message: `This issue has more than ${JIRA_MAX_STORIES} issues under it: worfy does not read that many.` })
+      }
       if (answer.isLast) return [...found.values()]
-      if (answer.nextPageToken === undefined || answer.nextPageToken === token) throw new JiraFailed({ kind: 'unknown-form', tool: 'searchJiraIssuesUsingJql', fields: ['nextPageToken'] })
+      if (typeof answer.nextPageToken !== 'string' || answer.nextPageToken === token) throw new JiraFailed({ kind: 'unknown-form', tool: 'searchJiraIssuesUsingJql', fields: ['nextPageToken'] })
       token = answer.nextPageToken
     }
-    throw new JiraFailed({ kind: 'refused', message: `This issue has more than ${JIRA_MAX_PAGES * JIRA_PAGE} issues under it: worfy does not read that many.` })
+    throw new JiraFailed({ kind: 'refused', message: `Jira gave the issues under this one in more than ${JIRA_MAX_PAGES} parts: worfy stopped reading.` })
   }
 
   /** The first answer of comments of issue `id`; the rest of its pages are ticket 03's. */

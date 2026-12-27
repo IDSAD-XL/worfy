@@ -1,7 +1,7 @@
 // The Jira link through its IPC handlers (worfy-jira ticket 01; src/main/ipc/jira.ts, src/main/jira/link.ts and store.ts)
 // against a fake of Jira's MCP server on 127.0.0.1 (test/fixtures/jira/server.ts), over the app's own proxy: open an
 // issue, Start work, a restart, Unlink, and what must not happen while a read runs. Nothing here asks a model.
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -26,6 +26,8 @@ let store: IntegrationStore
 let proxy: IntegrationProxy
 let enabled: boolean
 let listed: string[]
+/** What the list holds for each Project: another object once it was added again. */
+let entry: Record<string, object>
 let changed: string[]
 let call: ReturnType<typeof start>
 
@@ -39,6 +41,7 @@ const toolsCalled = (): string[] => jira.calls.map((each) => each.tool)
 function start() {
   const links = new JiraLinks({
     dataDir: (id) => (listed.includes(id) ? dataDir(id) : undefined),
+    project: (id) => (listed.includes(id) ? entry[id] : undefined),
     integrations: () => store.list(),
     entries: () => [{ id: INTEGRATION, enabled, tools: 'all', autopilot: false }],
     request: (...args) => proxy.request(...args),
@@ -69,6 +72,7 @@ beforeEach(async () => {
   store.setSecret(INTEGRATION, 'access', JIRA_TOKEN)
   enabled = true
   listed = ['p1', 'p2']
+  entry = { p1: {}, p2: {} }
   changed = []
   for (const id of listed) mkdirSync(dataDir(id), { recursive: true })
   call = start()
@@ -292,18 +296,55 @@ describe('while a read runs', () => {
     last.release()
     await expect(third).rejects.toThrow('no longer in the list')
     expect(readdirSync(dataDir('p1'))).toEqual([])
+
+    // Removed and added again meanwhile: the epic does not come back into the new one.
+    listed = ['p1', 'p2']
+    const readded = hold('listJiraIssueComments', '10058')
+    const fourth = startWork()
+    await readded.reached
+    entry.p1 = {}
+    readded.release()
+    expect(await fourth).toMatchObject({ state: { kind: 'failed', message: 'The Project was removed from the list meanwhile.' }, inWork: [] })
+    expect(readdirSync(dataDir('p1'))).toEqual([])
+
+    // The Integration turned off during the last call.
+    const off = hold('listJiraIssueComments', '10058')
+    const fifth = startWork()
+    await off.reached
+    enabled = false
+    off.release()
+    expect(await fifth).toMatchObject({ state: { kind: 'no-integration' }, inWork: [] })
+    expect(readdirSync(dataDir('p1'))).toEqual([])
+  })
+
+  it('Unlink and a new Start work during an Open: the older read does not replace the newer snapshot', async () => {
+    await startWork()
+    const { reached, release } = hold('listJiraIssueComments')
+    const opening = call('jira.open', { ref: 'ST-1' })
+    await reached
+    jira.answer = undefined
+    await call('jira.unlink', { id: '10056' })
+    jira.issues[0]!.summary = 'A newer title'
+    await startWork()
+    release()
+    expect((await opening).inWork).toMatchObject([{ title: 'A newer title' }])
+    expect(read(file('10056', 'snapshot.json'))).toMatchObject({ epic: { title: 'A newer title' } })
   })
 })
 
 describe('the files', () => {
   it('a file of a newer worfy is neither read nor written, and the view counts it', async () => {
     await startWork()
+    const files = new JiraStore(dataDir('p1'))
+    const link = files.link('10056')!
+    const snapshot = files.snapshot('10056')!
     const newer = `${JSON.stringify({ version: 2, id: '10056', plan: 'x' })}\n`
     writeFileSync(file('10056', 'link.json'), newer)
     expect(await call('jira.list')).toMatchObject({ inWork: [], newer: 1 })
     for (const answer of [await startWork(), await call('jira.open', { ref: 'ST-1' }), await call('jira.unlink', { id: '10056' })]) {
       expect(answer.state).toMatchObject({ kind: 'failed', message: expect.stringContaining('newer worfy') as string })
     }
+    expect(() => files.save(link, snapshot)).toThrow('newer worfy')
     expect(readFileSync(file('10056', 'link.json'), 'utf8')).toBe(newer)
     expect(readdirSync(join(epics(), '10056')).sort()).toEqual(['link.json', 'snapshot.json'])
   })
@@ -313,6 +354,8 @@ describe('the files', () => {
     const newer = `${JSON.stringify({ version: 2 })}\n`
     writeFileSync(file('10056', 'snapshot.json'), newer)
     const link = readFileSync(file('10056', 'link.json'), 'utf8')
+    // With a title that changed: the row is not written either.
+    jira.issues[0]!.summary = 'A newer title'
     expect((await startWork()).state.kind).toBe('failed')
     expect(readFileSync(file('10056', 'snapshot.json'), 'utf8')).toBe(newer)
     expect(readFileSync(file('10056', 'link.json'), 'utf8')).toBe(link)
@@ -329,6 +372,27 @@ describe('the files', () => {
     expect((await call('jira.list')).inWork).toMatchObject([{ id: '10056', key: 'ST-1' }])
     await call('jira.unlink', { id: '10056' })
     expect(readdirSync(epics())).toEqual([])
+  })
+
+  it('both files damaged: no row, and Start work with Unlink deletes what was set aside too', async () => {
+    await startWork()
+    for (const name of ['link.json', 'snapshot.json']) writeFileSync(file('10056', name), '{"version": 1, "id": "100')
+    expect((await call('jira.list')).inWork).toEqual([])
+    expect(readdirSync(join(epics(), '10056')).every((name) => name.includes('.unreadable-'))).toBe(true)
+    expect((await startWork()).inWork).toHaveLength(1)
+    await call('jira.unlink', { id: '10056' })
+    expect(readdirSync(epics())).toEqual([])
+  })
+
+  it('a folder that is a link to another place is neither a row nor deleted through', async () => {
+    await startWork()
+    const elsewhere = join(root, 'elsewhere')
+    mkdirSync(elsewhere)
+    writeFileSync(join(elsewhere, 'mine.txt'), 'mine')
+    symlinkSync(elsewhere, join(epics(), '10099'), 'junction')
+    expect((await call('jira.list')).inWork).toHaveLength(1)
+    expect((await call('jira.unlink', { id: '10099' })).state).toMatchObject({ kind: 'failed', message: expect.stringContaining('is a link to another place') as string })
+    expect(readdirSync(elsewhere)).toEqual(['mine.txt'])
   })
 
   it('what a later ticket keeps in the files stays', async () => {
@@ -351,9 +415,10 @@ describe('the files', () => {
     // The schema of the file refuses it, after link.json was written.
     expect(() => files.save({ ...link, id: '20000' }, { ...snapshot, readAt: 'never' })).toThrow()
     expect(readdirSync(epics())).toEqual(['10056'])
-    // Of an epic In work the old files stay.
-    expect(() => files.save(link, { ...snapshot, readAt: 'never' })).toThrow()
+    // Of an epic In work the old snapshot stays; the row was written before it.
+    expect(() => files.save({ ...link, title: 'A newer title' }, { ...snapshot, readAt: 'never' })).toThrow()
     expect(files.snapshot('10056')).toEqual(snapshot)
+    expect(files.link('10056')?.title).toBe('A newer title')
   })
 
   it('folders that are no Jira link are passed by', async () => {
