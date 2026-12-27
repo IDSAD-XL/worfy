@@ -1,7 +1,8 @@
 # 01: Вид Jira — открыть epic по ключу, начать работу, увидеть story
 
 Type: task
-Status: open
+Status: claimed 2026-12-27T09:53Z
+Branch: worfy-jira/01
 Blocked by: —
 Source: [spec.md](../spec.md), «Основной путь», 0–2; «Данные»; «Швы в коде»; «Как проверяем»; «Решения Orchestrator-а»; «Wave-ы», Wave 1
 
@@ -108,17 +109,100 @@ Ticket-ы 15 и 04 идут одновременно и не делят файл
 
 Каждый test красный без своего изменения; в «Итог» — какой mutant это показал.
 
-- [ ] Contract test на fake MCP server: путь «ключ → Start work → Unlink» не вызвал ни одного tool-а вне списка чтения; чужое имя клиент
+- [x] Contract test на fake MCP server: путь «ключ → Start work → Unlink» не вызвал ни одного tool-а вне списка чтения; чужое имя клиент
       отклоняет до сети; ни одного запроса к модели нет.
-- [ ] Contract test: Start work сохранил link и snapshot; после перезапуска epic стоит в In work, и для этой строки Jira не вызвана.
-- [ ] Contract test: Unlink удаляет папку Jira link-а целиком, соседний link цел; удаление Project-а удаляет `jira/`.
-- [ ] Contract test: в репозиторий Project-а ничего не записано (ADR-0005); незнакомая форма ответа не трогает старый snapshot; файл с незнакомой
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/jira-link.test.ts test/contract/jira-client.test.ts --repeats 9` exit 0 · mac - · 8d0f713fec5cb4a85b81758c9a3b18bf4057cdd4
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/jira-link.test.ts test/contract/jira-client.test.ts --repeats 9` exit 0 · mac - · 748bf5c1d409e213ca4ac218b13596a3acbc5222
+- [x] Contract test: Start work сохранил link и snapshot; после перезапуска epic стоит в In work, и для этой строки Jira не вызвана.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/jira-link.test.ts --repeats 9` exit 0 · mac - · 8d0f713fec5cb4a85b81758c9a3b18bf4057cdd4
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/jira-link.test.ts --repeats 9` exit 0 · mac - · 748bf5c1d409e213ca4ac218b13596a3acbc5222
+- [x] Contract test: Unlink удаляет папку Jira link-а целиком, соседний link цел; удаление Project-а удаляет `jira/`.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/jira-link.test.ts test/contract/jira-project.test.ts --repeats 9` exit 0 · mac - · 8d0f713fec5cb4a85b81758c9a3b18bf4057cdd4
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/jira-link.test.ts test/contract/jira-project.test.ts --repeats 9` exit 0 · mac - · 748bf5c1d409e213ca4ac218b13596a3acbc5222
+- [x] Contract test: в репозиторий Project-а ничего не записано (ADR-0005); незнакомая форма ответа не трогает старый snapshot; файл с незнакомой
       версией не перезаписан.
-- [ ] Unit test: адрес задачи и ключ разбираются одинаково; epic узнаётся по уровню, «закрыто» — по категории.
-- [ ] Unit test раскладки: по умолчанию Jira стоит в `rail` после Pull requests; сохранённая раскладка из семи кнопок получает восьмую.
-- [ ] Component test: вид без Integration, в окне Linked machine, In work, story после Start work, перечень перед Unlink; кнопок Triage, Research и
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/jira-project.test.ts test/contract/jira-link.test.ts test/contract/jira-client.test.ts --repeats 9` exit 0 · mac - · 8d0f713fec5cb4a85b81758c9a3b18bf4057cdd4
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/jira-project.test.ts test/contract/jira-link.test.ts test/contract/jira-client.test.ts --repeats 9` exit 0 · mac - · 748bf5c1d409e213ca4ac218b13596a3acbc5222
+- [x] Unit test: адрес задачи и ключ разбираются одинаково; epic узнаётся по уровню, «закрыто» — по категории.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/jira-types.test.ts --repeats 9` exit 0 · mac - · 8d0f713fec5cb4a85b81758c9a3b18bf4057cdd4
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/jira-types.test.ts --repeats 9` exit 0 · mac - · 748bf5c1d409e213ca4ac218b13596a3acbc5222
+- [x] Unit test раскладки: по умолчанию Jira стоит в `rail` после Pull requests; сохранённая раскладка из семи кнопок получает восьмую.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/view-buttons.test.ts --repeats 9` exit 0 · mac - · 8d0f713fec5cb4a85b81758c9a3b18bf4057cdd4
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/view-buttons.test.ts --repeats 9` exit 0 · mac - · 748bf5c1d409e213ca4ac218b13596a3acbc5222
+- [x] Component test: вид без Integration, в окне Linked machine, In work, story после Start work, перечень перед Unlink; кнопок Triage, Research и
       Plan нет; снимки в обеих темах посмотрены.
-- [ ] `test/unit/link-access.test.ts`: каждый канал `jira.*` помечен `local`.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/jira-view.test.tsx --repeats 9` exit 0 · mac - · 8d0f713fec5cb4a85b81758c9a3b18bf4057cdd4
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/jira-view.test.tsx --repeats 9` exit 0 · mac - · 748bf5c1d409e213ca4ac218b13596a3acbc5222
+- [x] `test/unit/link-access.test.ts`: каждый канал `jira.*` помечен `local`.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/link-access.test.ts --repeats 9` exit 0 · mac - · 8d0f713fec5cb4a85b81758c9a3b18bf4057cdd4
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/link-access.test.ts --repeats 9` exit 0 · mac - · 748bf5c1d409e213ca4ac218b13596a3acbc5222
 - [ ] e2e: открыть epic по ключу и нажать Start work (fake MCP server). Triage добавит Ticket 15, изменение — Ticket 06.
-- [ ] Замер разбора большого ответа Jira: главный поток не занят дольше p99 50 мс (ADR-0116); иначе разбор уходит в worker.
+- [x] Замер разбора большого ответа Jira: главный поток не занят дольше p99 50 мс (ADR-0116); иначе разбор уходит в worker.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+Вид «Jira» работает на fake MCP server-е: ключ или адрес открывает задачу и её story, «Start work» оставляет epic в In work после перезапуска, «Unlink» после вопроса удаляет
+всё, что worfy о нём сохранил. В Jira и в репозиторий не пишется ничего, модель не участвует.
+
+**Решения, которых в Ticket-е не было**
+
+- `link.json` хранит ещё статус, время изменения и время начала работы: группе In work не нужно читать большой snapshot. Повреждённый link восстанавливается из snapshot-а.
+- «Start work» доступна для любой открытой задачи, не только для epic-а.
+- Пока в In work что-то есть, Project работает с одним сайтом Jira: id задач двух сайтов могут совпасть. Если вход видит несколько сайтов, нужен адрес задачи, а не ключ.
+- Под одной задачей worfy читает не больше 500 story, дальше отказывает словами. Выбор story в большом epic-е — Ticket 03.
+- Фильтр tools Project-а к своим вызовам worfy не применяется, список чтения у приложения свой. Один вызов ждёт до 30 секунд.
+- Кнопки «Refresh» нет: ключ в поле читает задачу заново.
+- Папку `jira/`, которую держит Windows, помнит поле `jiraLeft` в `projects.json`.
+
+**После review двух reviewer-ов**
+
+- Сбой Start work или Unlink, от которого человек уже ушёл к другому epic-у или Project-у, показывает toast с ключом и причиной.
+- Неудачный Open оставляет прочитанный epic, а строка называет оба ключа: «ST-9 was not opened. Below is still ST-1.»
+- Длинный статус переносится внутри chip-а целиком, без обрезки; tooltip поэтому не нужен.
+- Список Project-ов пишется раньше, чем удаляется `jira/`: если записать его не вышло, Project остаётся со всеми epic-ами. Удаляются только папки с id нашей формы.
+- Сайт без поля `rank` отвечает 400: поиск повторяется один раз с `ORDER BY created`. Предел считает story, а не страницы, и не больше 20 вызовов.
+- Перед записью сверяются Unlink, повторное добавление Project-а и включённая Integration, при Open тоже.
+- Если повреждены и `link.json`, и `snapshot.json`, строки нет. Остатки уходят при новом Start work и Unlink того же epic-а или вместе с Project-ом.
+- Папка-ссылка в `epics/` не читается и не удаляется насквозь.
+
+**Какой mutant что показал.** До review 38, после review ещё 38, все красные. До review три сначала выжили, и test-ы дописаны: ответ с пометкой ошибки, но с годными данными; Project, удалённый во время последнего
+вызова; запись при «Open», когда epic уже отвязан.
+
+| Пункт | Mutant | Красный test |
+|---|---|---|
+| 1 | клиент не сверяет имя со списком; Start work вызывает tool записи | `jira-client.test.ts`; `jira-link.test.ts` |
+| 2 | Start work не пишет link или snapshot; нет одной записи на два окна; link не восстанавливается из snapshot-а | `jira-link.test.ts` |
+| 3 | Unlink удаляет все epic-и или один файл; удаление Project-а оставляет `jira/` | `jira-link.test.ts`; `jira-project.test.ts` |
+| 4 | папка данных в репозитории; версия файла не проверяется; ответ-ошибка читается как данные | `jira-project.test.ts`; `jira-link.test.ts`; `jira-client.test.ts` |
+| 5 | host адреса теряется; epic только по детям; «закрыто» не по категории | `jira-types.test.ts` |
+| 6 | Jira стоит после Acceptance; `jira` нет среди View buttons | `view-buttons.test.ts` |
+| 7 | Linked machine открывает вид; Unlink без вопроса; поздний ответ рисуется | `jira-view.test.tsx` |
+| 8 | `jira.open` помечен `project` | `link-access.test.ts` |
+
+**Замер (пункт 10).** Самая долгая занятость главного потока на пути «ответ сервера → snapshot на диске» и при показе сохранённого epic-а:
+
+| Story × знаков в описании | Start work | Показ |
+|---|---|---|
+| 100 × 4000 | 9,7 мс | 6,1 мс |
+| 100 × 32 000 | 22,7 мс | 25,9 мс |
+| 500 × 8000 | 31,9 мс | 32,1 мс |
+| 500 × 32 000 | **99,6 мс** | **86,6 мс** |
+| 2000 × 4000 | **99,6 мс** | **131 мс** |
+
+Замер после review, с кириллицей и с одним разбором файла вместо двух: 500 × 8000 — 44 мс на запись snapshot-а и 20 мс на чтение; 500 × 32 000 — 141 и 72 мс.
+
+Поэтому предел — 500 story, а worker не сделан. Одно место выше бюджета осталось: 500 story, у каждой описание в 32 000 знаков. Orchestrator принял этот случай как
+нереальный. Временный test замера в ветку не вошёл.
+
+**Не проверено**
+
+- e2e `test/e2e/jira.spec.ts` написан и проходит typecheck, но не запускался: его запустит CI.
+- Полный `pnpm test` и gate fast не запускались, полный запуск — CI. Запущены все test-ы затронутых модулей: exit 0, 3552 passed, 6 skipped.
+- Windows не запускалась; занятая папка проверена подменой удаления.
+- Настоящая Jira не вызывалась. Не видели: настоящий ответ сайта без поля `rank`, HTTP 429, перенесённую задачу.
+
+**Размер.** 1505 строк в новых исходных файлах, из них 250 — CSS: больше оценки 900–1050.
+
+Вне списка файлов изменены: `ProjectSettings.tsx` и `ProjectsSection.tsx` с новым `src/renderer/projects/open-integrations.ts` (кнопка «Open Integrations»), текст Reset layout в
+`GeneralSection.tsx`, страницы guide о восьми View buttons, три feature pages.

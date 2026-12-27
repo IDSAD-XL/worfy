@@ -19,6 +19,7 @@ import { RemoveProject } from '../../projects/RemoveProject'
 import { RemoveUnsaved } from '../../projects/RemoveUnsaved'
 import { readOnlyHint, writeItem } from '../../projects/read-only'
 import { accountsToChoose, onAddProjectRequest, type AccountChoice } from '../../projects/add-project'
+import { onOpenIntegrations } from '../../projects/open-integrations'
 import { AddProjectAccounts } from '../../projects/ProjectAccount'
 import { useGateQueue } from '../../projects/useGateQueue'
 import { pulseOf, pulseParts, useProjectPulse, type PulsePart } from '../../projects/useProjectPulse'
@@ -476,7 +477,8 @@ function ProjectCard({ project, selected, parts, onSelect, onNeedYou }: CardProp
 interface ProjectWindowsState {
   /** What the section says above its list: also about an action of a window. */
   message: Message | undefined
-  settingsFor: { machine: string | null; project: ProjectView } | undefined
+  /** `closed` — told once the window is closed, for the view that opened it (projects/open-integrations.ts). */
+  settingsFor: { machine: string | null; project: ProjectView; tab?: 'integrations'; closed?: () => void } | undefined
   /** The Project whose "Remove project…" dialog is open; always one of this Machine. */
   removing: ProjectView | undefined
   /** The Project "Remove from list" was refused for, as its Canvas could not be written: the question whether to lose the changes. */
@@ -642,6 +644,7 @@ export function ProjectWindows() {
   useFocusAfterWindow(open)
   const link = useMachines()
   useEffect(() => { return onAddProjectRequest(() => void addProject(link)) }, [link])
+  useEffect(() => { return onOpenIntegrations((project, closed) => setSettingsFor({ machine: windowMachine(), project, tab: 'integrations', closed })) }, [])
   // The window loaded again under "Add project", or an error took the shell away: the dialog goes on where it was
   // (worfy-polish ticket 467). The others are gone with the shell, or with a window that failed to render (AppShell.tsx).
   useEffect(() => {
@@ -685,7 +688,7 @@ export function ProjectWindows() {
         />
       ) : null}
 
-      {settingsFor ? <ProjectSettings project={settingsFor.project} machine={settingsFor.machine} onClose={() => setSettingsFor(undefined)} /> : null}
+      {settingsFor ? <ProjectSettings project={settingsFor.project} machine={settingsFor.machine} initialTab={settingsFor.tab} onClose={() => { setSettingsFor(undefined); settingsFor.closed?.() }} /> : null}
 
       {picking?.kind === 'machine' ? (
         <MachineChoice

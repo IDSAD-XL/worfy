@@ -1,0 +1,30 @@
+{
+  "tool": "getAccessibleAtlassianResources",
+  "taken": "2026-12-27",
+  "arguments": {},
+  "isError": false,
+  "answer": {
+    "data": {
+      "resources": [
+        {
+          "cloudId": "00000000-0000-4000-8000-0000000000c1",
+          "url": "https://example.atlassian.net",
+          "products": [
+            {
+              "id": "jira",
+              "access": "read-write"
+            },
+            {
+              "id": "confluence",
+              "access": "read-write"
+            },
+            {
+              "id": "code-search",
+              "access": "read-only"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

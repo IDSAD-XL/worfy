@@ -792,7 +792,7 @@ describe('AppSettingsStore', () => {
     expect(store.get()).not.toHaveProperty('viewButtons')
     expect(viewButtonsOf(store.get())).toEqual(DEFAULT_VIEW_BUTTONS)
 
-    const moved = { header: ['canvas', 'session', 'history'], rail: ['pull-requests', 'acceptance'], footer: ['pipeline', 'schedules'] } as const
+    const moved = { header: ['canvas', 'session', 'history'], rail: ['pull-requests', 'jira', 'acceptance'], footer: ['pipeline', 'schedules'] } as const
     const changed: AppSettings[] = []
     store.on('changed', (settings) => changed.push(settings))
     expect(store.set({ viewButtons: { header: [...moved.header], rail: [...moved.rail], footer: [...moved.footer] } })).toMatchObject({ viewButtons: moved, revision: 3 })
@@ -805,7 +805,7 @@ describe('AppSettingsStore', () => {
 
     // A layout a window sends is repaired too: a repeat is dropped, a button left out goes back to its zone.
     expect(store.set({ viewButtons: { header: ['history', 'history'], rail: [], footer: ['canvas'] } })).toMatchObject({
-      viewButtons: { header: ['history', 'session'], rail: ['pull-requests', 'acceptance'], footer: ['canvas', 'pipeline', 'schedules'] },
+      viewButtons: { header: ['history', 'session'], rail: ['pull-requests', 'jira', 'acceptance'], footer: ['canvas', 'pipeline', 'schedules'] },
       revision: 5,
     })
     // Reset layout: the field goes, the default is in force, the revision grows; null once more changes nothing.
@@ -824,9 +824,9 @@ describe('AppSettingsStore', () => {
     const others = { interfaceScale: 1.3, sidebar: { collapsed: { epics: true }, visible: { normal: false, focus: true } }, memoryIndicator: false, prInboxNotify: false, revision: 7 }
     const cases: [unknown, unknown][] = [
       // A build newer than this one: a view this one does not know.
-      [{ header: ['canvas', 'timeline'], rail: ['session', 'pull-requests', 'acceptance'], footer: ['pipeline', 'history'] }, { header: ['canvas'], rail: ['session', 'pull-requests', 'acceptance'], footer: ['pipeline', 'history', 'schedules'] }],
+      [{ header: ['canvas', 'timeline'], rail: ['session', 'pull-requests', 'jira', 'acceptance'], footer: ['pipeline', 'history'] }, { header: ['canvas'], rail: ['session', 'pull-requests', 'jira', 'acceptance'], footer: ['pipeline', 'history', 'schedules'] }],
       // A repeat, an id of the wrong type, a button missing.
-      [{ header: ['canvas', 'canvas', 3], rail: ['acceptance'], footer: ['history', 'session'] }, { header: ['canvas'], rail: ['acceptance', 'pull-requests'], footer: ['history', 'session', 'pipeline', 'schedules'] }],
+      [{ header: ['canvas', 'canvas', 3], rail: ['acceptance'], footer: ['history', 'session'] }, { header: ['canvas'], rail: ['acceptance', 'pull-requests', 'jira'], footer: ['history', 'session', 'pipeline', 'schedules'] }],
       // The wrong shape: the default layout.
       ['header', DEFAULT_VIEW_BUTTONS],
       [null, DEFAULT_VIEW_BUTTONS],
@@ -991,7 +991,7 @@ describe('AppSettingsStore', () => {
     })
 
     it('a change made over the defaults is refused once the file can be read: it would replace what the file holds', () => {
-      const kept = JSON.stringify({ viewButtons: { header: ['session', 'canvas', 'schedules'], rail: ['acceptance', 'pull-requests'], footer: ['history', 'pipeline'] }, revision: 7 })
+      const kept = JSON.stringify({ viewButtons: { header: ['session', 'canvas', 'schedules'], rail: ['acceptance', 'jira', 'pull-requests'], footer: ['history', 'pipeline'] }, revision: 7 })
       writeFileSync(file, kept)
       disk.busy = { path: file, code: 'EBUSY' }
       const store = new AppSettingsStore(file)
@@ -1202,7 +1202,7 @@ describe('appSettings channels', () => {
 
   it('appSettings.set takes a whole View button layout and null, and refuses an unknown id or a zone missing (worfy-layout ticket 02)', async () => {
     const call = await windowCaller()
-    const layout = { header: ['session'], rail: ['canvas', 'pull-requests', 'acceptance'], footer: ['history', 'pipeline', 'schedules'] }
+    const layout = { header: ['session'], rail: ['canvas', 'pull-requests', 'jira', 'acceptance'], footer: ['history', 'pipeline', 'schedules'] }
     expect(await call('appSettings.set', { viewButtons: layout })).toMatchObject({ ok: true, value: { viewButtons: layout } })
     for (const refused of [{ ...layout, header: ['session', 'timeline'] }, { header: ['session'], rail: [] }, 'default', []]) {
       expect((await call('appSettings.set', { viewButtons: refused })).ok, JSON.stringify(refused)).toBe(false)

@@ -89,6 +89,7 @@
     "test/unit/**/*.ts",
     "test/contract/**/*.ts",
     "test/fixtures/integrations/**/*.ts",
+    "test/fixtures/jira/**/*.ts",
     "test/e2e/**/*.ts",
     "test/acceptance/**/*.ts",
     "playwright.acceptance.config.ts"

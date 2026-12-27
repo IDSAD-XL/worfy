@@ -45,6 +45,8 @@ export interface ServiceStubOptions {
   bearer: Record<string, string>
   /** The tools the stub lists; STUB_TOOLS by default. */
   tools?: readonly StubTool[]
+  /** Answers every `tools/call` in place of the stub's own tools: a fake of one service (test/fixtures/jira/server.ts). */
+  answer?: (tool: string, args: Record<string, unknown>) => Record<string, unknown> | Promise<Record<string, unknown>>
 }
 
 /** The tools for calls that run at the same time: `held` waits for release(), `http_error` fails with a given status. */
@@ -157,7 +159,7 @@ export async function startServiceStub(options: ServiceStubOptions): Promise<Ser
         return response.end()
       }
       if (request.method !== 'POST') return json(response, 405, { error: 'method not allowed' })
-      const message = JSON.parse(await bodyOf(request)) as { id?: number | string; method: string; params?: { name?: string; arguments?: { status?: number } } }
+      const message = JSON.parse(await bodyOf(request)) as { id?: number | string; method: string; params?: { name?: string; arguments?: Record<string, unknown> } }
       if (dataset === undefined) {
         log.push({ method: message.method, dataset: 'unauthorized' })
         return json(response, 401, { error: 'invalid_token', error_description: 'The token is not valid' }, { 'www-authenticate': 'Bearer error="invalid_token"' })
@@ -187,8 +189,9 @@ export async function startServiceStub(options: ServiceStubOptions): Promise<Ser
       if (message.method === 'tools/list') return json(response, 200, { jsonrpc: '2.0', id: message.id, result: { tools } })
       if (message.method === 'tools/call') {
         const name = message.params?.name ?? ''
+        if (options.answer !== undefined) return json(response, 200, { jsonrpc: '2.0', id: message.id, result: await options.answer(name, message.params?.arguments ?? {}) })
         if (name === 'broken') return json(response, 500, { error: 'internal', error_description: `failed for ${authorization}, token ${bearer}` })
-        if (name === 'http_error') return json(response, message.params?.arguments?.status ?? 500, { error: 'refused' })
+        if (name === 'http_error') return json(response, Number(message.params?.arguments?.status ?? 500), { error: 'refused' })
         if (name === 'held') {
           await released
           return json(response, 200, { jsonrpc: '2.0', id: message.id, result: { content: [{ type: 'text', text: `held in ${dataset}` }] } })
