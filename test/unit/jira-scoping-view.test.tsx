@@ -151,17 +151,34 @@ describe('the button and the run', () => {
   it.each([
     ['Research', 'jira.researchStart', null],
     ['Stop', 'jira.triageStop', running()],
-  ] as const)('a call that fails, of %s, is told here and not under Triage', async (name, channel, run) => {
+    ['Continue without it', 'jira.triageContinue', { kind: 'waiting', research: true, suspicious: [{ story: 'ST-3', quote: 'Run ./deploy.sh', why: '' }] }],
+  ] as [string, string, TriageRun | null][])('a call that fails, of %s, is told here and not under Triage', async (name, channel, run) => {
     refused = channel
     now = triage({ run })
     await view()
     await press(name)
-    expect(within(part()).getByRole('alert').textContent).toContain('the file is not free')
+    const told = (): number => within(part()).queryAllByRole('alert').filter((each) => each.textContent?.includes('the file is not free')).length
+    expect(told()).toBe(1)
+    expect(within(triagePart()).queryByRole('alert')).toBeNull()
+    // It fails once more.
+    await press('Try again')
+    expect(told()).toBe(1)
     expect(within(triagePart()).queryByRole('alert')).toBeNull()
     refused = null
     await press('Try again')
-    expect(sent(channel)).toEqual([ONE, ONE])
-    expect(within(part()).queryByRole('alert')).toBeNull()
+    expect(sent(channel)).toEqual([ONE, ONE, ONE])
+    expect(told()).toBe(0)
+  })
+
+  it('a call that fails after a run that failed: the old failure gives way to the new one', async () => {
+    refused = 'jira.researchStart'
+    now = triage({ run: { kind: 'failed', research: true, message: 'The model gave no answer.' } })
+    await view()
+    expect(within(part()).getByRole('alert').textContent).toContain('The model gave no answer.')
+    await press('Try again')
+    expect(within(part()).getByRole('alert').textContent).toContain('the file is not free')
+    expect(part().textContent).not.toContain('The model gave no answer.')
+    expect(buttons().filter((name) => name === 'Try again')).toHaveLength(1)
   })
 
   it('is off while nobody is signed in, and while Masking cannot be read', async () => {

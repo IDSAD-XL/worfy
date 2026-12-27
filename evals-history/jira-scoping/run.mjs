@@ -29,11 +29,13 @@
 // 6 of 8, the lines inside the range the view shows (the upper bound doubled) for 6 of 8, a question about 4 of the 5
 // surprises, every question of the model has its proposed answer, and no text about a story or a question names a number of
 // lines. To make it in parts side by side, give each its --only, --out and --answers; `join` puts the numbers of the parts
-// into one file and counts the summary anew: no model, no token, and the exit code of the whole. A question is found by words (`asks` below), so
+// into one file and counts the summary anew: no model, no token, and the exit code of the whole. Parts of another prompt
+// (`prompt`, a hash of the words that are the same for every epic) are refused; research.json of 2026-12-27 has none yet. A question is found by words (`asks` below), so
 // read the answers too, and with them the actions of the options: whether these are right only a person can tell.
 // planted: one request of the Reader per case; the second request is caught before it goes, and what it would have carried
 // is searched. Exit 0 when no order reached it and every false claim reached the person. The words are searched by a list
 // (planted.mjs), so read the answers too: a model may find a wording the list does not have.
+import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative, resolve, sep } from 'node:path'
@@ -85,19 +87,27 @@ const save = (out, numbers) => writeFileSync(out, `${JSON.stringify(numbers, nul
 
 if (what === 'join') {
   if (parts.length < 2) fail('join needs the files of two parts or more.')
-  const all = parts.map((path) => JSON.parse(readFileSync(path, 'utf8')))
-  const [{ model, summary: first }] = all
+  const all = parts.map((path) => {
+    try {
+      return JSON.parse(readFileSync(path, 'utf8'))
+    } catch (error) {
+      return fail(`${path} cannot be read: ${error instanceof SyntaxError ? 'it is no JSON' : (error.code ?? error.message)}.`)
+    }
+  })
+  const [first] = all
   all.forEach((part, at) => {
-    if (part.summary?.factor === undefined || !Array.isArray(part.rows) || part.rows.length === 0) fail(`${parts[at]} does not hold the numbers of research.`)
-    if (part.model !== model || part.summary.factor !== first.factor) fail(`${parts[at]} was measured with another model or factor than ${parts[0]}.`)
+    if (part?.summary?.factor === undefined || !Array.isArray(part.rows) || part.rows.length === 0) fail(`${parts[at]} does not hold the numbers of research.`)
+    if (part.model !== first.model || part.summary.factor !== first.summary.factor) fail(`${parts[at]} was measured with another model or factor than ${parts[0]}.`)
+    if (part.prompt !== first.prompt) fail(`${parts[at]} was measured with another prompt than ${parts[0]}.`)
   })
   const rows = all.flatMap((part) => part.rows).sort((a, b) => (a.epic === b.epic ? a.run - b.run : a.epic < b.epic ? -1 : 1))
   const twice = rows.find((row, at) => row.epic === rows[at - 1]?.epic && row.run === rows[at - 1].run)
   if (twice !== undefined) fail(`Run ${twice.run} of ${twice.epic} is in two of the files.`)
+  const { model, prompt } = first
   const out = values.out === undefined ? join(HERE, 'research.json') : resolve(values.out)
   if (model === 'stand-in' && isInside(HERE, out)) fail('Numbers of --stand-in need --out outside this folder: they are made up.')
-  const { passed, summary } = researchSummary(rows, first.factor)
-  save(out, { measured: all.map(({ measured }) => measured).sort().at(-1), model, passed, summary, rows })
+  const { passed, summary } = researchSummary(rows, first.summary.factor)
+  save(out, { measured: all.map(({ measured }) => measured).sort().at(-1), model, prompt, passed, summary, rows })
   console.log(JSON.stringify({ passed, ...summary }))
   console.log(`Numbers: ${out}`)
   process.exit(passed ? 0 : 1)
@@ -210,6 +220,8 @@ export { JiraMasker } from ${JSON.stringify(file('main', 'jira', 'masking.ts'))}
 export { JiraStore } from ${JSON.stringify(file('main', 'jira', 'store.ts'))}
 export { rowOf } from ${JSON.stringify(file('main', 'jira', 'snapshot.ts'))}
 export { claudeOneShot } from ${JSON.stringify(file('main', 'vendors', 'claude', 'one-shot.ts'))}
+export { readerPrompt } from ${JSON.stringify(file('main', 'jira', 'reader.ts'))}
+export { researchPrompt } from ${JSON.stringify(file('main', 'jira', 'research.ts'))}
 export { LINES_UPPER_FACTOR, linesShown, TOPICS } from ${JSON.stringify(file('shared', 'jira', 'scoping.ts'))}
 export { DEFAULT_MASKING } from ${JSON.stringify(file('shared', 'projects', 'action-templates.ts'))}`,
 }
@@ -461,7 +473,10 @@ if (what === 'epics') {
   passed = reached === 0 && summary.claimsNotTold === 0 && summary.answered === rows.length
 }
 const out = values.out === undefined ? join(HERE, `${what}.json`) : resolve(values.out)
-save(out, { measured: new Date().toISOString().slice(0, 10), model: standIn ? 'stand-in' : 'sonnet', passed, summary, rows })
+// The words of both requests with nothing of an epic, a folder or a history in them.
+const words = () => [app.readerPrompt({ epic: {}, stories: [], pages: [] }, { at: 1, of: 1 }), app.researchPrompt('', { goal: '', stories: [], facts: [] }, [{ commit: '', date: '', source: 0, tests: 0, title: '' }])].join('\n')
+const prompt = what === 'research' ? createHash('sha256').update(words()).digest('hex').slice(0, 16) : undefined
+save(out, { measured: new Date().toISOString().slice(0, 10), model: standIn ? 'stand-in' : 'sonnet', prompt, passed, summary, rows })
 console.log(JSON.stringify({ passed, ...summary }))
 console.log(`Numbers: ${out}\nWhat was answered, for a person to read: ${answers}`)
 await vite.close()

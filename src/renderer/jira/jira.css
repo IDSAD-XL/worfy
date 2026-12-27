@@ -48,6 +48,11 @@
   font-weight: 600;
   color: var(--text-secondary);
 }
+/* The parts of an epic: their headings stand above those of the lists in them. */
+h3.w-jira__label {
+  font-size: var(--text-13);
+  color: var(--text);
+}
 .w-jira__rows {
   display: flex;
   flex-direction: column;
@@ -418,11 +423,6 @@
 /* Triage and Research are sections of the epic; what is around both only keeps the focus. */
 .w-jira-scoping {
   display: contents;
-}
-/* Their headings stand above those of the lists in them. */
-.w-jira-scoping h3 {
-  font-size: var(--text-13);
-  color: var(--text);
 }
 .w-jira-scoping__outcome {
   margin: 0;

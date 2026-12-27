@@ -157,7 +157,8 @@ const CHANGES_OF_GROUP = 10
 const MIN_GROUPS = 5
 
 /**
- * Lines of tests to a line of source code: the range over groups of changes in a row, without the tenth at either end.
+ * Lines of tests to a line of source code: the range over groups of changes in a row, without the tenth at either end, but
+ * with the mean of all: tests that come seldom and many at once are more than an end that is cut off.
  * Null when there are too few changes with source code. 0 to 0 means that no change has a line of a test.
  */
 export function testsOf(changes: readonly PastChange[]): Research['tests'] {
@@ -170,11 +171,11 @@ export function testsOf(changes: readonly PastChange[]): Research['tests'] {
   if (ratios.length < MIN_GROUPS) return null
   ratios.sort((a, b) => a - b)
   const cut = Math.floor(ratios.length / 10)
-  const low = Math.floor((ratios[cut] ?? 0) * 10)
-  const high = Math.ceil((ratios[ratios.length - 1 - cut] ?? 0) * 10)
-  // One number would say more than the history does, and none more than its middle part.
-  const none = changes.every(({ tests }) => tests === 0)
-  return { low: low / 10, high: (high === low && !none ? high + 1 : high) / 10 }
+  const mean = (changes.reduce((sum, { tests }) => sum + tests, 0) * 10) / changes.reduce((sum, { source }) => sum + source, 0)
+  const low = Math.floor(Math.min((ratios[cut] ?? 0) * 10, mean))
+  const high = Math.ceil(Math.max((ratios[ratios.length - 1 - cut] ?? 0) * 10, mean))
+  // One number would say more than the history does.
+  return { low: low / 10, high: (high === low && high > 0 ? high + 1 : high) / 10 }
 }
 
 /** The line about tests. The spread is of the trials' epics (report 08). */

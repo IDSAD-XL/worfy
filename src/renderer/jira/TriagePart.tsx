@@ -141,6 +141,7 @@ export function TriagePart({ projectId, epic, linked, shown, busy, now }: Triage
   const running = (what: Part) => ({
     what,
     run: view.run,
+    refused: problem?.of === what,
     off,
     goes,
     onStop: () => void run(() => invoke('jira.triageStop', { projectId, id }), what),
@@ -258,6 +259,8 @@ interface RunProps {
   off: string | null
   goes: TextGoes
   what: Part
+  /** The last call was refused, and the section says so: the failure of the run before it is an old one. */
+  refused: boolean
   /** What goes to the model once the button is pressed. */
   sent: (button: string) => string
   begin: (label: string) => ReactNode
@@ -267,7 +270,7 @@ interface RunProps {
   onContinue: () => void
 }
 
-function Run({ run, off, goes, what, sent, begin, choice, onStop, onContinue }: RunProps) {
+function Run({ run, refused, off, goes, what, sent, begin, choice, onStop, onContinue }: RunProps) {
   switch (run?.kind) {
     case 'running':
       return (
@@ -299,7 +302,7 @@ function Run({ run, off, goes, what, sent, begin, choice, onStop, onContinue }: 
       )
     default: {
       // Why nothing can begin now says it all: the failure of before is the same one, or an old one.
-      const failure = run?.kind === 'failed' && off === null && goes.kind !== 'nothing' ? run.message : null
+      const failure = run?.kind === 'failed' && !refused && off === null && goes.kind !== 'nothing' ? run.message : null
       return (
         <>
           {off === null ? null : (
