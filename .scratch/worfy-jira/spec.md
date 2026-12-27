@@ -182,7 +182,8 @@ Orchestrator-а), **Ignore**. В Needs you — один Ask на Jira epic, не
 Работает Machine Project-а, Linked machine показывает и нажимает, как с остальными видами (ADR-0052, ADR-0066).
 
 - **Jira читает только Machine Project-а**, своим входом. Вход истёк — на Linked machine стоит «Sign in to Jira on <Machine>». Вход — как у
-  Integrations сегодня: при Full access его можно начать с Linked machine, и браузер открывается на Machine Project-а; при Read only нельзя. Запросы к модели, опрос и файлы — тоже там. Snapshot, token и `scoping.md` по связи не идут, идёт только то, что на экране.
+  Integrations сегодня: при Full access его можно начать с Linked machine, и браузер открывается на Machine Project-а; при Read only нельзя. Это про вход OAuth: token, введённый руками, меняют
+  только на Machine Project-а, и экран говорит об этом вместо кнопки. Запросы к модели, опрос и файлы — тоже там. Snapshot, token и `scoping.md` по связи не идут, идёт только то, что на экране.
 - **Права.** Каналы вида имеют пометку `project`. `read` — список, экран, изменения. `write` — Start work, Triage, Research, Stop, ответ, выбор story, Plan
   it, Make Tickets, Accept, New Ticket, Ignore, Unlink, список того, что получат агенты. При Read only кнопки неактивны и говорят почему.
 - **Masking.** Каждый текст Jira и модели идёт на Linked machine по тем же правилам, что история Session-а. Off: placeholder-ами становятся только

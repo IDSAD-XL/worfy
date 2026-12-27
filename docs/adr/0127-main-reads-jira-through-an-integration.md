@@ -30,8 +30,8 @@ Epic `worfy-jira`, Ticket [02](../../.scratch/worfy-jira/issues/02-adr-и-сло
    напоминает, что агент может писать в Jira. Чтение самого приложения от этой настройки не зависит: его держит пункт 2.
 5. **Форму ответа проверяет код.** Незнакомая форма останавливает чтение, прежнее прочитанное цело; догадки нет.
 6. **Работает только Machine Project-а** (ADR-0052, ADR-0066), Linked machine Jira не вызывает. Вход — как у Integrations сегодня:
-   при Full access его можно начать с Linked machine, и браузер открывается на Machine Project-а; при Read only нельзя. Token по
-   связи не идёт.
+   при Full access его можно начать с Linked machine, и браузер открывается на Machine Project-а; при Read only нельзя. Это про
+   вход OAuth: token, введённый руками, меняют только на Machine Project-а. По связи token не идёт.
 
 **Что показал тестовый сайт 2026-12-27.** Уровень типа задачи (`issuetype.hierarchyLevel`) и ключ категории статуса
 (`status.statusCategory.key`) приходят только в ответе с `view: "full"`. В `compact` и `evidence` уровня нет, а у категории есть лишь

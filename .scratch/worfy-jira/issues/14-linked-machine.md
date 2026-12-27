@@ -20,7 +20,8 @@ Source: [spec.md](../spec.md), «Вид Jira на Linked machine»; «Данны
 - **Jira читает только Machine Project-а**, своим входом. Запросы к модели, опрос и файлы — тоже там (ADR-0052, ADR-0066).
 - Вход истёк — на Linked machine стоит «Sign in to Jira on <Machine>». Вход — как у Integrations сегодня: при Full access его можно начать с
   Linked machine, и браузер открывается на Machine Project-а; при Read only нельзя. Канал уже есть: `integrations.signIn`, `project` `write`
-  (`src/shared/ipc/integrations.ts:296`). Token по связи не идёт.
+  (`src/shared/ipc/integrations.ts:296`). Integration, подключённая по token-у, этим каналом не входит, а `integrations.setSecret` — `local`:
+  тогда вместо кнопки стоит «Enter the token on <Machine>». Token по связи не идёт.
 - «Copy» и «Open in Jira» работают на той Machine, где нажали.
 - По связи идёт только то, что на экране. **Не идут** snapshot, основы, `scoping.md`, `placeholders.json`, token и данные входа.
 
