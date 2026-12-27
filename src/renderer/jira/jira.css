@@ -331,12 +331,14 @@
   margin: 0;
   padding-left: 10px;
   border-left: 2px solid var(--border-strong);
-  max-height: 180px;
-  overflow: hidden auto;
   font-size: var(--text-13);
   line-height: 18px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+.w-jira-triage__quotes .w-link {
+  margin: 2px 0 0 12px;
+  font-size: var(--text-12);
 }
 .w-jira-triage__quotes .w-jira-muted {
   display: block;

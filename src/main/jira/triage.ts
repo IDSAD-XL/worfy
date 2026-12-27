@@ -14,7 +14,7 @@
 // again. The disk gets the result alone, in one step at the end, with the snapshot the Reader read (`base.json`).
 import { mkdirSync } from 'node:fs'
 import { z } from 'zod'
-import { EPIC_CLASSES, MAX_TRIAGE_QUESTIONS, TRIAGE_ADVICE, type SuspiciousText, type Triage, type TriageRun, type TriageView } from '../../shared/jira/triage'
+import { EPIC_CLASSES, MAX_TRIAGE_QUESTIONS, TICKETS_OF_CLASS, TRIAGE_ADVICE, type SuspiciousText, type Triage, type TriageRun, type TriageView } from '../../shared/jira/triage'
 import type { OneShot, OneShotOptions } from '../vendors/one-shot'
 import type { JiraMasker } from './masking'
 import { findingsOf, MAX_TEXT, outputSchemaOf, READER_CODE_FIELDS, READER_SCHEMA, readerInput, readerPrompt, readReaderAnswer, stateOf, type Findings } from './reader'
@@ -65,7 +65,7 @@ Answer in English, in the shape you were given:
   - "Ask the team": the facts do not say what is wanted, and the code cannot tell;
   - "Not now": it is done already, or something it waits for is not there.
 - "why": the reason, in one short sentence.
-- "class": how many tickets the whole epic is, where a ticket is one merged pull request of this repository: "S" 1 to 3, "M" 4 to 7, "L" 8 to 14, "XL" 15 or more. Count work that no story names.
+- "class": how many tickets the whole epic is, where a ticket is one merged pull request of this repository: ${EPIC_CLASSES.map((size) => `"${size}" ${TICKETS_OF_CLASS[size]}`).join(', ')}. Count work that no story names.
 - "questions": the questions to a person whose answers change the work most, the most important first, at most ${MAX_TRIAGE_QUESTIONS}. "story" is the key the question is about, or null for the whole epic; "why" says what the answer changes, and names the place in the code or the fact it comes from.
 - "already": each story whose result the code has already: "fully" or "partly", and "where" is the path, relative to the repository. Only stories you found in the code yourself.
 
@@ -80,7 +80,7 @@ export function triageOf(structured: unknown, keys: ReadonlyMap<string, string>,
   const { advice, why, class: size, questions, already } = read.data
   const key = (named: string | null): string | null => keys.get(named?.trim() ?? '') ?? null
   const plain = (text: string): string => withoutFolder(text, folder).trim()
-  const own = questions.flatMap((each) => (each.text.trim() === '' ? [] : [{ story: key(each.story), text: plain(each.text), why: plain(each.why) }]))
+  const own = questions.map((each) => ({ story: key(each.story), text: plain(each.text), why: plain(each.why) })).filter(({ text }) => text !== '')
   return {
     advice,
     why: plain(why) || 'The model gave no reason.',
@@ -113,6 +113,8 @@ export interface JiraTriagesDeps {
   off: () => Promise<string | null>
   /** An empty folder outside every Project; made before a request. */
   runDir: () => string
+  /** Calls back after each change of the list of Projects. Asked for once, with the first run. */
+  onProjects: (listener: () => void) => void
   /** Tells the windows that the Triage of an epic changed. */
   changed: (projectId: string, id: string) => void
   now: () => Date
@@ -120,15 +122,21 @@ export interface JiraTriagesDeps {
 
 /** One Triage: what the view shows of it, how to stop it, and what the Reader found while the person decides. */
 interface Run {
+  readonly projectId: string
+  readonly id: string
+  /** The Project as it was at the start: the run is of this one alone. */
+  readonly project: { path: string }
   view: TriageRun
   readonly stop: AbortController
   goOn?: () => void
 }
 
+const NO_PROJECT = 'This Project is no longer in the list.'
 const messageOf = (error: unknown): string => (error instanceof Error && error.message !== '' ? error.message : String(error))
 
 export class JiraTriages {
   private readonly runs = new Map<string, Run>()
+  private listening = false
 
   constructor(private readonly deps: JiraTriagesDeps) {}
 
@@ -136,7 +144,7 @@ export class JiraTriages {
   view(projectId: string, id: string): TriageView {
     const store = this.store(projectId)
     const link = store.link(id)
-    const run = this.runs.get(keyOf(projectId, id))?.view ?? null
+    const run = this.runOf(projectId, id)?.view ?? null
     const scoping = store.scoping(id)
     return {
       goes: this.deps.masker(projectId).textGoes(),
@@ -154,47 +162,64 @@ export class JiraTriages {
 
   /** Begins a Triage; nothing when one runs, waits for the person, or has its result. */
   start(projectId: string, id: string): void {
-    const key = keyOf(projectId, id)
-    const before = this.runs.get(key)
+    const project = this.deps.project(projectId)
+    if (project === undefined) throw new Error(NO_PROJECT)
+    const before = this.runOf(projectId, id)
     if (before !== undefined && before.view.kind !== 'failed') return
     const store = this.store(projectId)
     if (store.link(id) === undefined || store.scoping(id) !== undefined) return
-    const run: Run = { view: { kind: 'running', step: 'start', activity: null }, stop: new AbortController() }
-    this.runs.set(key, run)
+    if (!this.listening) {
+      this.listening = true
+      this.deps.onProjects(() => this.dropGone())
+    }
+    const run: Run = { projectId, id, project, view: { kind: 'running', step: 'start', activity: null }, stop: new AbortController() }
+    this.runs.set(keyOf(projectId, id), run)
     this.deps.changed(projectId, id)
-    void this.triage(projectId, id, run).then(
-      () => this.end(projectId, id, run),
-      (error: unknown) => this.show(projectId, id, run, { kind: 'failed', message: messageOf(error) }),
+    void this.triage(run).then(
+      () => this.end(run),
+      (error: unknown) => this.show(run, { kind: 'failed', message: messageOf(error) }),
     )
+  }
+
+  /** The run of the epic. One of a Project that left the list is stopped: added again, it is another Project. */
+  private runOf(projectId: string, id: string): Run | undefined {
+    this.dropGone()
+    return this.runs.get(keyOf(projectId, id))
+  }
+
+  /** Stops the runs of the Projects that left the list: a request that was sent costs until it is stopped. */
+  private dropGone(): void {
+    for (const run of this.runs.values()) if (this.deps.project(run.projectId) !== run.project) this.end(run)
   }
 
   /** «Continue without it»: the facts go on, the texts the person saw do not. */
   goOn(projectId: string, id: string): void {
-    this.runs.get(keyOf(projectId, id))?.goOn?.()
+    this.runOf(projectId, id)?.goOn?.()
   }
 
   /** Stops the Triage of the epic; the Jira link and its snapshot stay. */
   stop(projectId: string, id: string): void {
     const run = this.runs.get(keyOf(projectId, id))
-    if (run !== undefined) this.end(projectId, id, run)
+    if (run !== undefined) this.end(run)
   }
 
-  private end(projectId: string, id: string, run: Run): void {
+  private end(run: Run): void {
+    const { projectId, id } = run
     run.stop.abort()
     if (this.runs.get(keyOf(projectId, id)) !== run) return
     this.runs.delete(keyOf(projectId, id))
     this.deps.changed(projectId, id)
   }
 
-  private show(projectId: string, id: string, run: Run, view: TriageRun): void {
+  private show(run: Run, view: TriageRun): void {
+    const { projectId, id } = run
     if (run.stop.signal.aborted || this.runs.get(keyOf(projectId, id)) !== run) return
     run.view = view
     this.deps.changed(projectId, id)
   }
 
-  private async triage(projectId: string, id: string, run: Run): Promise<void> {
-    const project = this.deps.project(projectId)
-    if (project === undefined) throw new Error('This Project is no longer in the list.')
+  private async triage(run: Run): Promise<void> {
+    const { projectId, id, project } = run
     const store = this.store(projectId)
     const masker = this.deps.masker(projectId)
     // Asked before every request and before the write: an epic unlinked meanwhile, or a Project removed, gets neither.
@@ -204,8 +229,8 @@ export class JiraTriages {
     }
     const ask = async (step: 'reader' | 'triage', prompt: string, options: Partial<OneShotOptions>): Promise<unknown> => {
       check()
-      this.show(projectId, id, run, { kind: 'running', step, activity: null })
-      const structured = await this.request(prompt, options, run.stop.signal, (activity) => this.show(projectId, id, run, { kind: 'running', step, activity: activity && withoutFolder(activity, project.path) }))
+      this.show(run, { kind: 'running', step, activity: null })
+      const structured = await this.request(prompt, options, run.stop.signal, (activity) => this.show(run, { kind: 'running', step, activity: activity && withoutFolder(activity, project.path) }))
       check()
       return structured
     }
@@ -224,28 +249,29 @@ export class JiraTriages {
     const keys = new Map([maskedInput.epic, ...maskedInput.stories].map((issue, at) => [issue.key, issues[at]?.key ?? '']))
     const found = masker.masked(store, id, findingsOf(readReaderAnswer(await ask('reader', readerPrompt(maskedInput), { outputSchema: READER_SCHEMA })), keys), CODE_FIELDS)
 
-    if (found.suspicious.length > 0) await this.decision(projectId, id, run, found.suspicious)
+    if (found.suspicious.length > 0) await this.decision(run, found.suspicious)
 
     check()
-    const known = masker.masked(store, id, triageInput(base, found), ['kind', 'state'])
-    const answer = await ask('triage', triagePrompt(project.path, known), { outputSchema: TRIAGE_SCHEMA, readFolders: [project.path], readOnlyTools: TRIAGE_TOOLS, maxReads: MAX_TRIAGE_READS })
+    // With the keys as this request has them: the own words may have changed while the person decided.
+    const sent = masker.masked(store, id, { input: triageInput(base, found), keys: issues.map(({ key }) => key) }, ['kind', 'state'])
+    const answer = await ask('triage', triagePrompt(project.path, sent.input), { outputSchema: TRIAGE_SCHEMA, readFolders: [project.path], readOnlyTools: TRIAGE_TOOLS, maxReads: MAX_TRIAGE_READS })
     const { goal, facts, quotes, suspicious } = found
-    const triage = triageOf(answer, keys, found.questions, project.path)
+    const triage = triageOf(answer, new Map(sent.keys.map((key, at) => [key, issues[at]?.key ?? ''])), found.questions, project.path)
     // Masked whole once more, by the settings of now: the person may have changed them since the Reader answered.
     const scoping = masker.masked<JiraScoping>(store, id, { madeAt: this.deps.now().toISOString(), goal, facts, quotes, suspicious, triage }, CODE_FIELDS)
     store.saveScoping(id, base, scoping, scopingText(base.epic, scoping))
   }
 
   /** Waits for «Continue without it»; «Stop» rejects. */
-  private decision(projectId: string, id: string, run: Run, suspicious: SuspiciousText[]): Promise<void> {
+  private decision(run: Run, suspicious: SuspiciousText[]): Promise<void> {
     return new Promise((resolve, reject) => {
       run.stop.signal.addEventListener('abort', () => reject(new Error('Triage was stopped.')), { once: true })
       run.goOn = () => {
         run.goOn = undefined
-        this.show(projectId, id, run, { kind: 'running', step: 'triage', activity: null })
+        this.show(run, { kind: 'running', step: 'triage', activity: null })
         resolve()
       }
-      this.show(projectId, id, run, { kind: 'waiting', suspicious })
+      this.show(run, { kind: 'waiting', suspicious })
     })
   }
 
@@ -269,7 +295,7 @@ export class JiraTriages {
       if (limit.signal.aborted) throw new Error('too late')
       return structured
     } catch (error) {
-      if (limit.signal.aborted && !signal.aborted) throw new Error('The model gave no answer in five minutes, so worfy stopped it. There is no advice and no size.', { cause: error })
+      if (limit.signal.aborted && !signal.aborted) throw new Error('The model gave no answer in five minutes, so worfy stopped it. There is no advice.', { cause: error })
       throw error
     } finally {
       clearTimeout(timer)
@@ -277,7 +303,7 @@ export class JiraTriages {
   }
 
   private store(projectId: string): JiraStore {
-    if (this.deps.project(projectId) === undefined) throw new Error('This Project is no longer in the list.')
+    if (this.deps.project(projectId) === undefined) throw new Error(NO_PROJECT)
     return new JiraStore(this.deps.dataDir(projectId))
   }
 }

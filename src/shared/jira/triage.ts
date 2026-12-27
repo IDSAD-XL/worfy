@@ -10,14 +10,8 @@ export const TRIAGE_ADVICE = ['Research', 'Plan it now', 'Ask the team', 'Not no
 export const EPIC_CLASSES = ['S', 'M', 'L', 'XL'] as const
 export type EpicClass = (typeof EPIC_CLASSES)[number]
 
-/** The Tickets of each class, as in the trials (docs/research/2026-12-23-jira-sync/). The model names the class alone. */
-export const TICKETS_OF_CLASS: Readonly<Record<EpicClass, string>> = { S: '1–3 Tickets', M: '4–7 Tickets', L: '8–14 Tickets', XL: '15 Tickets or more' }
-
-/**
- * How often the class was right in the trial, which the row «Size» says; null: the class was not good enough, and the view
- * shows no size. The numbers are of trial 3. The measurement of Triage itself (evals-history/jira-scoping/) replaces them.
- */
-export const CLASS_TRIAL: { right: number; of: number; note: string } | null = { right: 5, of: 8, note: 'after a longer read' }
+/** The Tickets of each class, as in the trials (docs/research/2026-12-23-jira-sync/). The model is told them and names the class alone. */
+export const TICKETS_OF_CLASS: Readonly<Record<EpicClass, string>> = { S: '1 to 3', M: '4 to 7', L: '8 to 14', XL: '15 or more' }
 
 /** The most questions Triage itself asks; those of CHECKS come besides. */
 export const MAX_TRIAGE_QUESTIONS = 3
@@ -30,13 +24,18 @@ export type TriageQuestion = z.output<typeof question>
 
 /** Words of the team, as they stand in Jira but for Masking. */
 const quote = z.object({ story: jiraKeySchema.nullable(), quote: text })
-export const suspiciousSchema = quote.extend({ why: z.string() })
+/** `quote`: empty when the model named such a text and did not quote it. */
+export const suspiciousSchema = quote.extend({ quote: z.string(), why: z.string() })
 export type SuspiciousText = z.output<typeof suspiciousSchema>
 
 /** What Triage found out, as `scoping.json` keeps it and the view draws it. */
 export const triageSchema = z.object({
   advice: z.enum(TRIAGE_ADVICE),
   why: text,
+  /**
+   * Kept for Research (worfy-jira ticket 05), and shown nowhere: over the eight public epics the class was right in 4
+   * answers of 16 (evals-history/jira-scoping/epics.json).
+   */
   size: z.enum(EPIC_CLASSES),
   questions: z.array(question),
   /** Stories that are in the code already. */

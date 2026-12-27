@@ -44,7 +44,8 @@ export const READER_CODE_FIELDS = ['state', 'date', 'by'] as const
 
 /**
  * What the Reader reads of `snapshot`. Nobody's name from a field of Jira is in it: a comment is by the «reporter» of its
- * issue or by «author 1», one number per person over the whole epic. The address of the site goes out of every text.
+ * issue or by «author 1», one number per person over the whole epic. The address of the site goes out of every text, but
+ * not out of an e-mail address: Masking has to know it for one.
  */
 export function readerInput({ epic, stories, site }: JiraSnapshot): ReaderInput {
   const authors: string[] = []
@@ -55,7 +56,7 @@ export function readerInput({ epic, stories, site }: JiraSnapshot): ReaderInput 
     return `author ${authors.indexOf(author) + 1}`
   }
   const host = new URL(site).host.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`)
-  const address = new RegExp(`(?:https?://)?${host}`, 'giu')
+  const address = new RegExp(`(?<!@[\\w.-]*)(?:https?://)?${host}`, 'giu')
   const plain = (text: string): string => text.replaceAll(address, 'the Jira site')
   const issue = ({ key, status, type, title, description, reporter, comments }: SnapshotIssue): ReaderIssue => ({
     key,
@@ -149,17 +150,20 @@ const ASKED: Readonly<Record<Exclude<(typeof CHECKS)[number], 'none'>, { why: st
 /** `keys`: the key of an issue by what the model saw of it; one it was not given counts as none. */
 export function findingsOf(answer: ReaderAnswer, keys: ReadonlyMap<string, string>): Findings {
   const key = (named: string | null): string | null => keys.get(named?.trim() ?? '') ?? null
-  const suspicious = answer.suspicious.flatMap(({ story, quote, why }) => (quote.trim() === '' ? [] : [{ story: key(story), quote: quote.trim(), why: why.trim() }]))
+  // One without a quote counts too: the person is asked all the same, by its `why`.
+  const suspicious = answer.suspicious.map(({ story, quote, why }) => ({ story: key(story), quote: quote.trim(), why: why.trim() }))
   const orders = suspicious.map(({ quote }) => quote)
   const facts: JiraFact[] = []
   const questions: TriageQuestion[] = []
   for (const { kind, story, on, text, check } of answer.facts) {
-    if (text.trim() === '' || echoes(text, orders)) continue
+    if (text.trim() === '') continue
     const about = key(story)
     if (check === 'none') {
+      if (echoes(text, orders)) continue
       facts.push({ kind, story: about, on: key(on), text: text.trim() })
       continue
     }
+    // To the person, also when it repeats an order: a question that went silently would be a decision made without them.
     questions.push({ story: about, text: text.trim(), why: ASKED[check].why })
     // These are the code's words: the model that reads the code knows that a part is open, and not what it says.
     facts.push({ kind: 'question', story: about, on: null, text: `A person has yet to decide on a part of this that is about ${ASKED[check].about}.` })

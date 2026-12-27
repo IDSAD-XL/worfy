@@ -2,9 +2,9 @@
 // and where, then the run with Stop, a text that reads like an instruction with «Continue without it», and at last the
 // advice, the size and the questions. Main keeps all of it and tells the change; this part draws what main answers. The
 // texts are the models' and the team's: they are shown as text, never as Markdown or a link.
-import { useEffect, useEffectEvent, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import type { IpcResult } from '../../shared/ipc/channels'
-import { CLASS_TRIAL, TICKETS_OF_CLASS, type SuspiciousText, type TextGoes, type TriageRun, type TriageView } from '../../shared/jira/triage'
+import type { SuspiciousText, TextGoes, TriageRun, TriageView } from '../../shared/jira/triage'
 import type { JiraEpic } from '../../shared/jira/types'
 import { invoke, readableReason, subscribe } from '../ipc'
 import { ageText } from '../pr-inbox/usePrInbox'
@@ -26,7 +26,8 @@ export interface TriagePartProps {
 export function TriagePart({ projectId, epic, linked, shown, busy, now }: TriagePartProps) {
   const { id } = epic
   const [view, setView] = useState<TriageView>()
-  const [problem, setProblem] = useState<string | null>(null)
+  // What failed, and what «Try again» does: the same call once more.
+  const [problem, setProblem] = useState<{ text: string; again: () => void } | null>(null)
   // Why Claude Code takes no request; null: it does, or worfy has not heard yet.
   const [off, setOff] = useState<string | null>(null)
   const [asking, setAsking] = useState(false)
@@ -37,23 +38,16 @@ export function TriagePart({ projectId, epic, linked, shown, busy, now }: Triage
   const hadFocus = useRef(false)
   const titleId = useId()
 
-  const show = (mine: number, answer: IpcResult<TriageView>): void => {
+  const run = async (call: () => Promise<IpcResult<TriageView>>): Promise<void> => {
+    last.current += 1
+    const mine = last.current
+    const answer = await call()
     if (last.current !== mine) return
     hadFocus.current = root.current?.contains(document.activeElement) === true
-    setProblem(answer.ok ? null : readableReason(answer.error))
+    setProblem(answer.ok ? null : { text: readableReason(answer.error), again: () => void run(call) })
     if (answer.ok) setView(answer.value)
   }
-  const run = async (asked: Promise<IpcResult<TriageView>>): Promise<void> => {
-    last.current += 1
-    const mine = last.current
-    show(mine, await asked)
-  }
-  const load = async (): Promise<void> => {
-    last.current += 1
-    const mine = last.current
-    const answer = await invoke('jira.triage', { projectId, id })
-    show(mine, answer)
-  }
+  const load = (): Promise<void> => run(() => invoke('jira.triage', { projectId, id }))
   // The button that was pressed goes with the answer: the focus stays in this part, not on the page.
   useEffect(() => {
     if (!hadFocus.current || document.activeElement !== document.body) return
@@ -100,33 +94,48 @@ export function TriagePart({ projectId, epic, linked, shown, busy, now }: Triage
     }
   }, [mayBegin])
 
-  if (view === undefined) return problem === null || !linked ? null : <Problem text={problem} button={<Button onClick={() => void load()}>Try again</Button>} />
-  if (!linked) return <p className="w-jira-muted">{sends(view.goes, 'Start work')}</p>
+  if (!linked) return view === undefined ? null : <p className="w-jira-muted">{sends(view.goes, 'Start work')}</p>
+  if (view === undefined && problem === null) return null
 
+  const title = (
+    <h3 ref={heading} id={titleId} tabIndex={-1} className="w-jira__label">
+      Triage
+    </h3>
+  )
+  const failure = problem === null ? null : <Problem text={problem.text} button={<Button onClick={problem.again}>Try again</Button>} />
+  if (view === undefined)
+    return (
+      <section ref={root} className="w-jira-triage" aria-labelledby={titleId}>
+        {title}
+        {failure}
+      </section>
+    )
   const { goes, result, notNow } = view
   const begin = (label: string): ReactNode => (
-    <Button aria-disabled={busy || off !== null || goes.kind === 'nothing'} onClick={() => void run(invoke('jira.triageStart', { projectId, id }))}>
+    <Button aria-disabled={busy || off !== null || goes.kind === 'nothing'} onClick={() => void run(() => invoke('jira.triageStart', { projectId, id }))}>
       {label}
     </Button>
   )
-  const saveNotNow = (reason: string | null): void => {
+  /** Closes the form once the reason is kept; else answers why it is not, and the form stays with the text. */
+  const saveNotNow = async (reason: string): Promise<string | null> => {
+    const answer = await invoke('jira.notNow', { projectId, id, reason })
+    if (!answer.ok) return readableReason(answer.error)
     hadFocus.current = true
     setAsking(false)
-    void run(invoke('jira.notNow', { projectId, id, reason }))
+    void run(() => Promise.resolve(answer))
+    return null
   }
   return (
     <section ref={root} className="w-jira-triage" aria-labelledby={titleId}>
-      <h3 ref={heading} id={titleId} tabIndex={-1} className="w-jira__label">
-        Triage
-      </h3>
-      {problem === null ? null : <Problem text={problem} button={<Button onClick={() => void load()}>Try again</Button>} />}
+      {title}
+      {failure}
       {notNow === null ? null : (
         <div className="w-jira-triage__line">
           <p className="w-jira-triage__text">
             Put off {ago(notNow.at, now)}
             {notNow.reason === '' ? '.' : `: ${notNow.reason}`}
           </p>
-          <Button onClick={() => saveNotNow(null)}>Undo</Button>
+          <Button onClick={() => void run(() => invoke('jira.notNow', { projectId, id, reason: null }))}>Undo</Button>
         </div>
       )}
       {result === null ? (
@@ -135,8 +144,8 @@ export function TriagePart({ projectId, epic, linked, shown, busy, now }: Triage
           off={off}
           goes={goes}
           begin={begin}
-          onStop={() => void run(invoke('jira.triageStop', { projectId, id }))}
-          onContinue={() => void run(invoke('jira.triageContinue', { projectId, id }))}
+          onStop={() => void run(() => invoke('jira.triageStop', { projectId, id }))}
+          onContinue={() => void run(() => invoke('jira.triageContinue', { projectId, id }))}
         />
       ) : (
         <>
@@ -243,7 +252,7 @@ function Run({ run, off, goes, begin, onStop, onContinue }: RunProps) {
 }
 
 function Result({ result }: { result: NonNullable<TriageView['result']> }) {
-  const { advice, why, size, questions, already, quotes, leftOut } = result
+  const { advice, why, questions, already, quotes, leftOut } = result
   return (
     <>
       <dl className="w-jira-triage__facts">
@@ -251,14 +260,6 @@ function Result({ result }: { result: NonNullable<TriageView['result']> }) {
         <dd>
           <strong>{advice}</strong>. {why}
         </dd>
-        {CLASS_TRIAL === null ? null : (
-          <>
-            <dt>Size</dt>
-            <dd>
-              <strong>{size}</strong>, {TICKETS_OF_CLASS[size]}. Rough: in our trial the class was right for {CLASS_TRIAL.right} epics of {CLASS_TRIAL.of}, {CLASS_TRIAL.note}.
-            </dd>
-          </>
-        )}
         <dt>Questions so far</dt>
         <dd>{questions.length === 0 ? 'none' : questions.length}</dd>
         {already.length === 0 ? null : (
@@ -317,7 +318,7 @@ function Quotes({ texts }: { texts: readonly (Omit<SuspiciousText, 'why'> & { wh
     <ul className="w-jira-triage__quotes">
       {texts.map(({ story, quote, why }, at) => (
         <li key={at}>
-          <blockquote>{quote}</blockquote>
+          {quote === '' ? <p className="w-jira-triage__text">The model named a text and did not quote it. To read it, open the issue in Jira.</p> : <Quote text={quote} />}
           <span className="w-jira-muted">
             {story === null ? 'Somewhere in the epic' : <span className="w-mono">{story}</span>}
             {why === undefined || why === '' ? null : ` · ${why}`}
@@ -328,8 +329,41 @@ function Quotes({ texts }: { texts: readonly (Omit<SuspiciousText, 'why'> & { wh
   )
 }
 
-function NotNow({ onSave, onCancel }: { onSave: (reason: string) => void; onCancel: () => void }) {
+const FOLDED = { display: '-webkit-box', WebkitLineClamp: 10, WebkitBoxOrient: 'vertical', overflow: 'hidden' } as const
+
+/** Words of the team, folded to ten lines with «Show all» when these hide something: the person decides by them. */
+function Quote({ text }: { text: string }) {
+  const ref = useRef<HTMLQuoteElement>(null)
+  const [open, setOpen] = useState(false)
+  const [cut, setCut] = useState(false)
+  // Measured again with each size: a view that is hidden, or was narrower, has other lines.
+  useLayoutEffect(() => {
+    const element = ref.current
+    if (element === null || open) return
+    const measure = (): void => setCut(element.scrollHeight > element.clientHeight + 1)
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [text, open])
+  return (
+    <>
+      <blockquote ref={ref} style={open ? undefined : FOLDED}>
+        {text}
+      </blockquote>
+      {cut || open ? (
+        <button type="button" className="w-link" aria-expanded={open} onClick={() => setOpen((was) => !was)}>
+          {open ? 'Show less' : 'Show all'}
+        </button>
+      ) : null}
+    </>
+  )
+}
+
+function NotNow({ onSave, onCancel }: { onSave: (reason: string) => Promise<string | null>; onCancel: () => void }) {
   const [reason, setReason] = useState('')
+  const [failure, setFailure] = useState<string | null>(null)
   const fieldId = useId()
   const field = useRef<HTMLInputElement>(null)
   useEffect(() => {
@@ -337,7 +371,7 @@ function NotNow({ onSave, onCancel }: { onSave: (reason: string) => void; onCanc
   }, [])
   const save = (event: FormEvent): void => {
     event.preventDefault()
-    onSave(reason.trim())
+    void onSave(reason.trim()).then(setFailure)
   }
   return (
     <form className="w-jira-field" onSubmit={save}>
@@ -361,6 +395,11 @@ function NotNow({ onSave, onCancel }: { onSave: (reason: string) => void; onCanc
         <Button onClick={save}>Save</Button>
         <Button onClick={onCancel}>Cancel</Button>
       </div>
+      {failure === null ? null : (
+        <p className="w-jira-error" role="alert">
+          {failure}
+        </p>
+      )}
     </form>
   )
 }

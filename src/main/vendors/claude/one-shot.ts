@@ -8,13 +8,15 @@
 //
 // A request with readFolders reads only inside them, its cwd and the plugin's folder when it has the
 // plugin (read-guard.ts): its canUseTool checks the path of each Read, Glob and Grep, and those three
-// stay out of `allowedTools`, so every call reaches it. Such a request is also offered only its own tools
+// stay out of `allowedTools`, so none is allowed by its name alone. Such a request is also offered only its own tools
 // and the structured answer (SDK option `tools`), and reads the plugin's folder as an extra one. A request
 // without readFolders allows its tools by name. `@path` in the prompt stays plain text (attachments.ts): an attached
 // file would pass canUseTool by.
 //
-// A limit of calls (`maxReads`, worfy-jira ticket 15) is held by a PreToolUse hook (readLimit), which Claude Code runs on
-// every call. canUseTool would not do: Claude Code may read inside a folder it was given without asking it.
+// canUseTool hears of the calls Claude Code asks about: it may read inside a folder it was given without asking
+// (read-guard.ts), which leaves nothing open but cannot be counted. So a request with a limit of calls (`maxReads`,
+// worfy-jira ticket 15) has a PreToolUse hook too (readLimit), which Claude Code runs on every call: it counts them, and
+// checks their folders once more.
 //
 // claudeOneShotQuery is that query, with allowedTools, disallowedTools, outputFormat and canUseTool
 // set; claudeOneShotOver sets them from `readOnlyTools` and `outputSchema` and reads Claude Code's
@@ -133,13 +135,15 @@ export const readOnlyCanUseTool =
 /** What the model reads when it has used up `maxReads`. */
 export const NO_MORE_READS = 'No more files can be read in this request: answer with what you have.'
 
-/** The guard of a request with `maxReads`: it counts every call but the answer, and refuses those past `max`. */
-export function readLimit(max: number): ToolUseGuard {
+/** The guard of a request with `maxReads`: it counts every call but the answer, and refuses those past `max` or outside `scope`. */
+export function readLimit(max: number, scope?: ReadScope): ToolUseGuard {
   let calls = 0
-  return (toolName) => {
+  return (toolName, input) => {
     if (toolName === STRUCTURED_OUTPUT_TOOL) return { allow: true }
     calls += 1
-    return calls <= max ? { allow: true } : { allow: false, reason: NO_MORE_READS }
+    if (calls > max) return { allow: false, reason: NO_MORE_READS }
+    const outside = scope?.check(toolName, input as Record<string, unknown>) ?? null
+    return outside === null ? { allow: true } : { allow: false, reason: outside }
   }
 }
 
@@ -250,7 +254,7 @@ export const claudeOneShotOver = (start: ClaudeOneShotQuery, harnessFolder: () =
     ...(scope === undefined ? {} : { tools: [...allowed, STRUCTURED_OUTPUT_TOOL] }),
     // The plugin's folder too, so the draft reads its schema and README as it reads the folder.
     ...(scope === undefined ? {} : { additionalDirectories: readable }),
-    ...(opts.maxReads === undefined ? {} : { guard: readLimit(opts.maxReads) }),
+    ...(opts.maxReads === undefined ? {} : { guard: readLimit(opts.maxReads, scope) }),
     ...(opts.ephemeral === true ? { persistSession: false as const } : {}),
     ...(harnessPlugin === null ? {} : { harnessPlugin }),
   })

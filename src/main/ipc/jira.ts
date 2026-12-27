@@ -134,6 +134,7 @@ export default jiraHandlers(
     oneShot: triageOneShotFromEnv(),
     off: claudeOff,
     runDir: () => join(assistDir(dataRoot()), 'jira'),
+    onProjects: (listener) => void projectStore().onChange(listener),
     changed: (projectId, id) => toEveryWindow((client) => emit(client, jiraTriageChanged, { projectId, id })),
     now: () => new Date(),
   }),

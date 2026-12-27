@@ -19,6 +19,7 @@ import { z } from 'zod'
 import { suspiciousSchema, triageSchema } from '../../shared/jira/triage'
 import { jiraIdSchema, jiraKeySchema, jiraRowSchema } from '../../shared/jira/types'
 import { PlaceholderTable } from '../../shared/masking/placeholders'
+import { saveFailure } from '../layout/save-retry'
 import { FileSecretStore } from '../link/secrets'
 import { readJsonFile, writeJsonFile } from '../storage/json-file'
 import { moveWhenFree } from '../storage/move'
@@ -153,6 +154,17 @@ export class JiraStore {
     return dir
   }
 
+  /** A file of Jira link `id`. What the system says is told in words: its own text has a code and a path. */
+  private read<S extends z.ZodType>(id: string, name: string, schema: S): z.output<S> | undefined {
+    const file = join(this.epicDir(id), name)
+    try {
+      return readVersioned(file, schema)
+    } catch (error) {
+      if (codeOf(error) === '') throw error
+      throw new Error('worfy cannot read what it keeps of this epic on this machine. Unlink the epic and start work on it again.', { cause: error })
+    }
+  }
+
   settings(): JiraSettings | undefined {
     return readVersioned(join(this.dir, 'settings.json'), settingsSchema)
   }
@@ -184,7 +196,7 @@ export class JiraStore {
           continue
         }
         // This one alone cannot be read: the others are listed, and it is too when its snapshot can be.
-        console.warn(`[jira] link.json of ${entry.name} cannot be read: ${codeOf(error) || 'unknown error'}`)
+        console.warn(`[jira] link.json of ${entry.name} cannot be read: ${codeOf((error as Error).cause) || 'unknown error'}`)
         const link = this.linkOfSnapshot(entry.name)
         if (link !== undefined) links.push(link)
       }
@@ -194,7 +206,7 @@ export class JiraStore {
 
   /** The link; one whose file is damaged is made again from its snapshot, so the team's text never lies here without a row to unlink it by. */
   link(id: string): JiraLink | undefined {
-    const link = readVersioned(join(this.epicDir(id), 'link.json'), linkSchema)
+    const link = this.read(id, 'link.json', linkSchema)
     if (link !== undefined) return link.id === id ? link : undefined
     return this.madeOfSnapshot(id)
   }
@@ -214,7 +226,7 @@ export class JiraStore {
   }
 
   snapshot(id: string): JiraSnapshot | undefined {
-    return readVersioned(join(this.epicDir(id), 'snapshot.json'), jiraSnapshotSchema)
+    return this.read(id, 'snapshot.json', jiraSnapshotSchema)
   }
 
   /**
@@ -243,7 +255,7 @@ export class JiraStore {
   }
 
   scoping(id: string): JiraScoping | undefined {
-    return readVersioned(join(this.epicDir(id), 'scoping.json'), scopingSchema)
+    return this.read(id, 'scoping.json', scopingSchema)
   }
 
   /** Keeps what Triage found, with the snapshot it was made of. `scoping.json` goes last: with it the Triage is done. */
@@ -252,9 +264,14 @@ export class JiraStore {
     const dir = this.epicDir(id)
     checkVersion(join(dir, 'base.json'))
     checkVersion(join(dir, 'scoping.json'))
-    write(join(dir, 'base.json'), jiraSnapshotSchema, base)
-    writeText(join(dir, 'scoping.md'), text)
-    write(join(dir, 'scoping.json'), scopingSchema, { ...scoping, version: VERSION })
+    try {
+      write(join(dir, 'base.json'), jiraSnapshotSchema, base)
+      writeText(join(dir, 'scoping.md'), text)
+      write(join(dir, 'scoping.json'), scopingSchema, { ...scoping, version: VERSION })
+    } catch (error) {
+      if (codeOf(error) === '') throw error
+      throw new Error(`worfy could not keep the result: ${saveFailure(error)}.`, { cause: error })
+    }
   }
 
   /**
@@ -299,7 +316,12 @@ export class JiraStore {
    */
   remove(id: string): void {
     const dir = this.epicDir(id)
-    checkVersion(join(dir, 'link.json'))
+    try {
+      checkVersion(join(dir, 'link.json'))
+    } catch (error) {
+      // One the system does not let worfy read says nothing of its version, and the person wants it gone.
+      if (error instanceof NewerJiraFile) throw error
+    }
     let names: string[] = []
     try {
       names = readdirSync(dir)

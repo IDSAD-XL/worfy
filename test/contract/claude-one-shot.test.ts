@@ -186,13 +186,19 @@ describe('claudeOneShot', () => {
     const { PreToolUse } = mocks.calls[0]!.options.hooks as { PreToolUse: { matcher?: string; hooks: ((input: unknown, id: string, by: { signal: AbortSignal }) => Promise<unknown>)[] }[] }
     expect(PreToolUse).toHaveLength(1)
     expect(PreToolUse[0]!.matcher).toBeUndefined()
-    const ask = (tool: string): Promise<unknown> => PreToolUse[0]!.hooks[0]!({ tool_name: tool, tool_input: {}, tool_use_id: 't', cwd: FOLDER }, 't', { signal: new AbortController().signal })
+    const ask = (tool: string, input: unknown = {}): Promise<unknown> => PreToolUse[0]!.hooks[0]!({ tool_name: tool, tool_input: input, tool_use_id: 't', cwd: FOLDER }, 't', { signal: new AbortController().signal })
     const refusal = { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: NO_MORE_READS } }
     // Through the hook only: canUseTool still decides, so nothing is allowed here.
-    expect(await Promise.all(['Read', 'StructuredOutput', 'Grep', 'Read', 'StructuredOutput', 'Grep'].map(ask))).toEqual([{}, {}, {}, refusal, {}, refusal])
+    expect(await Promise.all(['Read', 'StructuredOutput', 'Grep', 'Read', 'StructuredOutput', 'Grep'].map((tool) => ask(tool)))).toEqual([{}, {}, {}, refusal, {}, refusal])
+    // It checks the folders too: Claude Code need not ask canUseTool about a read.
+    await claudeOneShot('x', { cwd: FOLDER, readFolders: [FOLDER], readOnlyTools: ['Read'], outputSchema: SCHEMA, maxReads: 2 })
+    const guard = (mocks.calls[1]!.options.hooks as { PreToolUse: typeof PreToolUse }).PreToolUse[0]!.hooks[0]!
+    const read = (path: string): Promise<unknown> => guard({ tool_name: 'Read', tool_input: { file_path: path }, tool_use_id: 't', cwd: FOLDER }, 't', { signal: new AbortController().signal })
+    expect(await read(`${FOLDER}/a.ts`)).toEqual({})
+    expect(await read('/repos/other.ts')).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny', permissionDecisionReason: expect.stringContaining('outside the folders') as string } })
     // Each request counts its own, and one without a limit has no such hook.
     await claudeOneShot('x', { cwd: FOLDER, readFolders: [FOLDER], readOnlyTools: ['Read'], outputSchema: SCHEMA })
-    expect(JSON.stringify(mocks.calls[1]!.options.hooks ?? null)).toBe(JSON.stringify((await before(draftRequest())).hooks ?? null))
+    expect(JSON.stringify(mocks.calls[2]!.options.hooks ?? null)).toBe(JSON.stringify((await before(draftRequest())).hooks ?? null))
   })
 
   it('a request without outputSchema is refused before Claude Code starts', async () => {

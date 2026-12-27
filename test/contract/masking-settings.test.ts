@@ -16,9 +16,11 @@ import { projectsMaskingWordsGet, projectsMaskingWordsSet } from '../../src/shar
 import { APP_URL, INDEX_HTML } from '../app-url'
 import { removeTestTree } from '../remove'
 
+/** What a window hears. */
+const heard = vi.hoisted((): { tell: (channel: string, payload: unknown) => void } => ({ tell: () => undefined }))
 vi.mock('electron', () => ({
   app: { on: () => undefined },
-  BrowserWindow: { getAllWindows: () => [], fromWebContents: () => null },
+  BrowserWindow: { getAllWindows: () => [{ isDestroyed: () => false, webContents: { send: (channel: string, payload: unknown) => heard.tell(channel, payload) } }], fromWebContents: () => null },
   dialog: { showOpenDialog: vi.fn() },
   shell: { showItemInFolder: vi.fn() },
 }))
@@ -109,6 +111,7 @@ afterEach(() => {
   vi.restoreAllMocks()
   vi.unstubAllEnvs()
   delete process.env.WORFY_DATA_DIR
+  heard.tell = () => undefined
   removeTestTree(scratch)
 })
 
@@ -299,6 +302,28 @@ describe('the own word list of a Project', () => {
     expect(await value('projects.masking.words.get', { id })).toStrictEqual({ words: [], lost: expect.stringMatching(/^masking\/store\.json, which keeps the own words, was damaged and is kept as store\.json\.unreadable-/) })
     expect(await value('projects.masking.words.set', { id, words: [] })).toStrictEqual({ words: [] })
     expect(await value('projects.masking.words.get', { id })).toStrictEqual({ words: [] })
+  })
+
+  it('«Save» writes the settings and then the words: a window that asks at the last change it hears finds the list saved', async () => {
+    const id = await addProject('told')
+    const { MaskingStore, maskingFile } = await import('../../src/main/masking/store')
+    const { projectMaskingSettings } = await import('../../src/main/projects/settings')
+    mkdirSync(join(dataDir, 'masking'), { recursive: true })
+    writeFileSync(maskingFile(dataDir), '{"version":1,"secrets":{"words:')
+    const words = new MaskingStore(maskingFile(dataDir))
+    ;(await import('../../src/main/ipc/projects')).useProjectWordStore(words)
+    // Triage of a Jira epic asks so at each change (src/renderer/jira/TriagePart.tsx).
+    const lost: boolean[] = []
+    heard.tell = (channel, payload) => {
+      if (channel !== `${IPC_CHANNEL_PREFIX}projects.settings.changed`) return
+      expect(payload).toMatchObject({ id, settings: { masking: { level: 'secrets' } } })
+      expect(JSON.stringify(payload)).not.toContain('Globex')
+      lost.push(projectMaskingSettings(join(dataDir, id), id, words).ownWordsLost !== undefined)
+    }
+    // The order of Project settings (src/renderer/shell/ProjectSettings.tsx).
+    await value('projects.settings.set', { id, settings: { actionTemplates: TEMPLATES, masking: { level: 'secrets', mode: 'mask' } } })
+    await value('projects.masking.words.set', { id, words: ['Globex'] })
+    expect(lost).toEqual([true, false])
   })
 
   it('takes at most 1000 words of at most 200 characters: a longer list or a longer word is refused, and nothing is written', async () => {
