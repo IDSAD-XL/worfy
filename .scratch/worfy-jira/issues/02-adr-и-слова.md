@@ -1,7 +1,8 @@
 # 02: ADR 0127 и 0128, слова в CONTEXT.md, отчёты trial-ов и принятый прототип
 
 Type: task
-Status: open
+Status: claimed 2026-12-27T09:53Z
+Branch: worfy-jira/02
 Blocked by: —
 Source: [spec.md](../spec.md), «ADR»; «Слова»; «Решено владельцем»; «Wave-ы» («До Ticket-а 01»), Wave 1
 

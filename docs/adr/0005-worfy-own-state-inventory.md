@@ -335,3 +335,23 @@ worfy ничего не пишет в репозитории Project-ов — н
   живым (`worfy-polish` 444). Run пишет его раз в 5 минут, пока идёт или ждёт, и удаляет вместе со своим `run-stopped`.
   Читает его только старт worfy после crash-а, чтобы узнать время обрыва (ADR-0108). Это не строка журнала; старая версия
   worfy его не читает и не трогает.
+- 2026-12-27 — Epic `worfy-jira`, Ticket 02 ([ADR-0128](0128-where-jira-text-lives-and-who-sees-it.md)): новая папка
+  `<Project data folder>/jira/` в `WORFY_DATA_DIR`, одинаково в Full mode и в Silent mode. Пишет её только main
+  (`src/main/jira/`); код и имена полей — за Ticket-ами Epic-а, на дату поправки файлов ещё нет. `<id>` — id задачи Jira, а не
+  ключ: ключ меняется при переносе.
+
+  | Файл | Что в нём | Текст команды |
+  |---|---|---|
+  | `settings.json` | id Integration, id и адрес сайта, выключенные поля по проектам Jira, отметка «Read only уже поставлен» | нет |
+  | `watch.json` | до какого времени Jira прочитана, пауза и её причина | нет |
+  | `epics/<id>/link.json` | ключ, название, имена Epic-ов, время «Plan it», решение «Not now» и причина | только название |
+  | `epics/<id>/snapshot.json` | последнее прочитанное | да |
+  | `epics/<id>/base.json` | snapshot, по которому сделан Scoping | да |
+  | `epics/<id>/plans/<Epic>.json` | один план: его story, их основа, его Session, отметки «Ignore» | да |
+  | `epics/<id>/placeholders.json` | таблица placeholder-ов Jira link-а: номер и значение; права 0600 в папке 0700 | да, настоящие значения |
+  | `epics/<id>/scoping.json`, `scoping.md`, `answers.json` | разбор полями и текстом; ответы человека и выбор story | да, цитаты |
+
+  - **Удаление.** «Unlink» удаляет папку `epics/<id>/` целиком. Удаление Project-а из worfy удаляет всю `jira/`, хотя остальные
+    данные Project-а при этом остаются (кроме картинок Card, ADR-0120): это чужой текст, и без Project-а он не нужен.
+  - В репозиторий Project-а отсюда ничего не пишется, на другие Machine файлы не синхронизируются. Linked machine получает только
+    показанное на экране, с placeholder-ами.
