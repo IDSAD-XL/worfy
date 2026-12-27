@@ -1,7 +1,8 @@
 # 05: Research — вопросы с вариантами, story с классами, объём и риски
 
 Type: task
-Status: open
+Status: claimed 2026-12-27T20:12Z
+Branch: worfy-jira/05
 Blocked by: 03, 17
 Source: [spec.md](../spec.md), «Основной путь», 4; «Scoping изнутри»; «Данные»; «Как проверяем» («Research, Ticket 05»); «Wave-ы», Wave 4
 

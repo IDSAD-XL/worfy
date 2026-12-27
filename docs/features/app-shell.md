@@ -207,8 +207,8 @@ A View button switches the main area to one of eight views: **Canvas**, **Sessio
 [Workflow](workflow.md)), **Runs** (see [Flight Recorder](flight-recorder.md) and [Work track](work-track.md)), **Pull
 requests** (see [Pull requests](pr-inbox.md)), **Jira**: the Jira epics of the open Project, each with its stories,
 read through the Integration Jira and Confluence and never written (which epics to choose from:
-[Open epics of Jira](#open-epics-of-jira)), and the Triage of an epic In work (see
-[Triage of a Jira epic](#triage-of-a-jira-epic)), **Acceptance** (see [Acceptance](acceptance.md)) and **Schedules**: the
+[Open epics of Jira](#open-epics-of-jira)), and the Triage and the Research of an epic In work (see
+[Triage of a Jira epic](#triage-of-a-jira-epic) and [Research of a Jira epic](#research-of-a-jira-epic)), **Acceptance** (see [Acceptance](acceptance.md)) and **Schedules**: the
 Schedules of every Project of the Machine, each with its history (see [Schedules](schedules.md)). A Code story and the Changes of a Ticket have no
 button: they open from their Ticket.
 
@@ -510,7 +510,8 @@ it, also when Jira was read again meanwhile. No transcript is kept.
 | What | Where |
 |---|---|
 | The part of the view | `src/renderer/jira/TriagePart.tsx`, `src/renderer/jira/jira.css` |
-| The two requests, the run, its limits and its Stop | `src/main/jira/triage.ts` |
+| The two requests | `src/main/jira/triage.ts` |
+| The run of Triage and of Research, its limits and its Stop | `src/main/jira/run.ts` |
 | What the Reader gets and what is made of its answer | `src/main/jira/reader.ts` |
 | A long text in parts | `src/main/jira/portions.ts` |
 | Masking of an epic | `src/main/jira/masking.ts` |
@@ -521,6 +522,67 @@ it, also when Jira was read again meanwhile. No transcript is kept.
 Tests: `test/contract/jira-triage.test.ts`, `test/unit/jira-triage.test.ts`, `test/unit/jira-masking.test.ts`,
 `test/unit/jira-triage-view.test.tsx` and
 `test/e2e/jira.spec.ts`. What a real model makes of the texts is measured by hand: `evals-history/jira-scoping/`.
+
+## Research of a Jira epic
+
+### Behaviour
+
+Once a model made the Triage of an epic, the part **Research** stands under it with the button **Research**: what is missing
+before the work can begin. The line below the button says what is sent: the facts Triage found in the issues, the titles of
+the last changes in git, and the code Research reads. The text of the issues goes again only when it changed since Triage; a text that
+reads like an instruction to an AI agent then waits for the person as in Triage.
+
+It takes up to 15 minutes. The view says which file is read, and **Stop** ends it. A Stop, a failure, the end of the time, a
+restart of worfy, and a change of the fields or of Masking meanwhile leave everything that was found before as it was. An
+epic has one run at a time, a Triage or a Research, and one Research. Triage's own questions give way to those of Research.
+
+The result is a plain list. Nothing can be answered in it yet:
+
+- **One sentence**: what people can do once the epic is done.
+- **The whole epic**: from how many to how many Tickets, and from how many to how many changed lines of source code, and what
+  that rests on. The upper bound of the lines is twice what the model said, since every range of the trials that missed lay below the truth; the
+  Tickets are as it said them. There is never one number, a date or a chance of success.
+- **Tests**: how many lines of tests the past changes of this Project had to a line of source code, from one number to another. With
+  fewer than about 50 changes in git it says "not estimated", and what the trials showed: 0.25 to 7 times.
+- **Questions to you**: each with its reason and its place, two or three answers and what follows from each. One of them is marked
+  "proposed". "To answer before ST-4" names the stories that wait for the answer. The wishes of the text to loosen rights, checks or
+  tests come first, without answers to choose from.
+- **Stories**: every story of the epic with its class, S, M, L or XL, what goes before it, its place in the code, and whether Jira
+  has only a title of it. What the classes mean is said once above; a story has no number of lines. One the model said nothing about is XL and
+  says so.
+- **Risks**, **Contradictions**, **Similar work** (past changes of this Project with their lines), **Not read** and
+  **Assumptions**. A list with nothing in it is not drawn.
+
+### How it works
+
+Research asks one model, with Read, Glob and Grep inside the Project and nothing else, in an empty folder and without a
+transcript. It begins from the facts of the Reader, not from the advice of Triage. It gets no text and no quote of Jira.
+
+The past changes are up to 400 of the branch that is checked out, a merge as one change, each with its day, its title, and its lines of
+source code and of tests. worfy tells tests, documents and code of others apart by the names of files and folders. Git only
+reads, has 20 seconds, and is stopped past 8 MB of output; what came before counts. Without git Research goes on without them. The
+titles pass Masking before they are sent.
+
+Code goes over the answer. A story worfy did not give is dropped, and so is an action of an answer that is not one of four:
+another class for a story, a new story, a story taken out, a story that waits for something outside. A past change the model names has to
+be one of git's. An answer in which a question has no proposed answer, or two, is refused whole. The rest passes Masking
+once more, and goes into `scoping.json` and `scoping.md` in one step with `base.json`, the text of Jira it was made of: when one of the three
+cannot be written, all three stay as they were. `scoping.md` holds what the person sees and nothing else.
+
+### Implementation
+
+| What | Where |
+|---|---|
+| The part of the view | `src/renderer/jira/ScopingPart.tsx`, drawn by `src/renderer/jira/TriagePart.tsx` |
+| The request and what is kept of it | `src/main/jira/research.ts`, over the run of `src/main/jira/run.ts` |
+| The past changes from git | `src/main/jira/history.ts` |
+| The form of the answer, its reading, the ranges (`LINES_UPPER_FACTOR`) | `src/shared/jira/scoping.ts` |
+| `scoping.md` | `src/main/jira/scoping-text.ts` |
+| The channel `jira.researchStart`; the others are those of Triage | `src/shared/ipc/jira.ts`, `src/main/ipc/jira.ts` |
+
+Tests: `test/contract/jira-research.test.ts`, `test/contract/jira-history.test.ts`, `test/unit/jira-scoping.test.ts` and
+`test/unit/jira-scoping-view.test.tsx`. What a real model answers is measured by hand:
+`evals-history/jira-scoping/run.mjs research`.
 
 ## Footer
 

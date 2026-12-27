@@ -1,6 +1,8 @@
-// What Triage says of a Jira epic and what the view shows of it (worfy-jira ticket 15; `.scratch/worfy-jira/spec.md`). The
-// texts are the models' words and quotes of the team's text, after Masking (src/main/jira/masking.ts): placeholders stay.
+// What Triage says of a Jira epic and what the view shows of it (worfy-jira ticket 15; `.scratch/worfy-jira/spec.md`), with
+// what Research found (./scoping.ts). The texts are the models' words and quotes of the team's text, after Masking
+// (src/main/jira/masking.ts): placeholders stay.
 import { z } from 'zod'
+import { researchSchema } from './scoping'
 import { jiraIdSchema, jiraKeySchema } from './types'
 
 /** What Triage may advise. It is an advice: no button depends on it. */
@@ -39,8 +41,9 @@ export const triageSchema = z.object({
   advice: z.enum(TRIAGE_ADVICE),
   why: text,
   /**
-   * Kept for Research (worfy-jira ticket 05), and shown nowhere: over the eight public epics the class was right in 4
-   * answers of 16 (evals-history/jira-scoping/epics.json). Absent when no model was asked: the epic says nothing.
+   * Shown nowhere, and Research does not get it: over the eight public epics the class was right in 4 answers of 16
+   * (evals-history/jira-scoping/epics.json). Absent when no model was asked: the epic says nothing, so there is nothing to
+   * research either.
    */
   size: z.enum(EPIC_CLASSES).optional(),
   questions: z.array(question),
@@ -61,21 +64,25 @@ const goesSchema = z.discriminatedUnion('kind', [
 ])
 export type TextGoes = z.output<typeof goesSchema>
 
+/** The run is a Research (worfy-jira ticket 05); absent for a Triage. An epic has one run at a time. */
+const research = z.literal(true).optional()
+
 const runSchema = z.discriminatedUnion('kind', [
   /** `activity`: what the model does now; null before it did anything. `part`: of a long epic, the part the Reader reads. */
-  z.object({ kind: z.literal('running'), step: z.enum(['start', 'reader', 'triage']), activity: z.string().nullable(), part: z.object({ at: z.number().int(), of: z.number().int() }).optional() }),
+  z.object({ kind: z.literal('running'), step: z.enum(['start', 'reader', 'triage', 'research']), research, activity: z.string().nullable(), part: z.object({ at: z.number().int(), of: z.number().int() }).optional() }),
   /** The Reader found a text that reads like an instruction to an agent: nothing goes on until the person decides. */
-  z.object({ kind: z.literal('waiting'), suspicious: z.array(suspiciousSchema).min(1) }),
-  /** `read`: the parts of the text the Reader answered about before the failure; the next Triage does not send them again. */
-  z.object({ kind: z.literal('failed'), message: text, read: z.object({ parts: z.number().int(), of: z.number().int() }).optional() }),
+  z.object({ kind: z.literal('waiting'), research, suspicious: z.array(suspiciousSchema).min(1) }),
+  /** `read`: the parts of the text the Reader answered about before the failure; the next run does not send them again. */
+  z.object({ kind: z.literal('failed'), research, message: text, read: z.object({ parts: z.number().int(), of: z.number().int() }).optional() }),
 ])
 
 /** All the Triage part of the view shows of one Jira epic. */
 export const triageViewSchema = z.object({
   goes: goesSchema,
-  /** The Triage that runs, waits or failed; null: none since worfy started, or it ended well. */
+  /** The Triage or the Research that runs, waits or failed; null: none since worfy started, or it ended well. */
   run: runSchema.nullable(),
-  result: triageSchema.extend({ quotes: z.array(quote), leftOut: z.array(suspiciousSchema) }).nullable(),
+  /** `research`: what Research found, once it was made. */
+  result: triageSchema.extend({ quotes: z.array(quote), leftOut: z.array(suspiciousSchema), research: researchSchema.optional() }).nullable(),
   /** The person's decision «Not now». */
   notNow: z.object({ at: z.iso.datetime(), reason: z.string() }).nullable(),
   /** The ids of the stories chosen for Scoping, of an epic with more than it takes (worfy-jira ticket 03). */

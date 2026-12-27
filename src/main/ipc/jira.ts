@@ -1,9 +1,10 @@
-// Handlers of the `jira` domain (src/shared/ipc/jira.ts; worfy-jira tickets 01, 15 and 17): the Jira view, over the Jira
-// links of a Project (src/main/jira/link.ts), and Triage (src/main/jira/triage.ts), the one part that asks a model.
+// Handlers of the `jira` domain (src/shared/ipc/jira.ts; worfy-jira tickets 01, 05, 15 and 17): the Jira view, over the Jira
+// links of a Project (src/main/jira/link.ts), and Triage and Research (src/main/jira/triage.ts), which ask a model.
 //
-// Under WORFY_AGENT=fake the two requests of a Triage are played by the fake agent from
-// test/fixtures/agent-scripts/<WORFY_JIRA_READER_SCRIPT or "jira-reader">.jsonl and <WORFY_JIRA_TRIAGE_SCRIPT or
-// "jira-triage">.jsonl, and what it was asked goes to WORFY_AGENT_LOG, as a Code story does (./stories.ts).
+// Under WORFY_AGENT=fake the requests are played by the fake agent from test/fixtures/agent-scripts/: the Reader's from
+// <WORFY_JIRA_READER_SCRIPT or "jira-reader">.jsonl, that of Triage from <WORFY_JIRA_TRIAGE_SCRIPT or "jira-triage">.jsonl
+// and that of Research from <WORFY_JIRA_RESEARCH_SCRIPT or "jira-research">.jsonl. What it was asked goes to
+// WORFY_AGENT_LOG, as a Code story does (./stories.ts).
 import { appendFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app } from 'electron'
@@ -18,6 +19,7 @@ import {
   jiraOpenEpics,
   jiraReadingChanged,
   jiraReadings,
+  jiraResearchStart,
   jiraShow,
   jiraStartWork,
   jiraTriage,
@@ -74,6 +76,10 @@ export function jiraHandlers(links: JiraLinks, triages: JiraTriages, off: () => 
       triages.start(projectId, id)
       return triages.view(projectId, id)
     }),
+    defineHandler(jiraResearchStart, ({ projectId, id }) => {
+      triages.research(projectId, id)
+      return triages.view(projectId, id)
+    }),
     defineHandler(jiraTriageContinue, ({ projectId, id }) => {
       triages.goOn(projectId, id)
       return triages.view(projectId, id)
@@ -99,7 +105,7 @@ export function jiraHandlers(links: JiraLinks, triages: JiraTriages, off: () => 
   ] satisfies HandlerModule
 }
 
-/** The request of a Triage: Claude Code's, or the fake agent's; the Reader's is told by the `facts` of its answer. */
+/** A request to a model: Claude Code's, or the fake agent's. Whose it is, is told by a part of the answer it asks for. */
 export function triageOneShotFromEnv(env: NodeJS.ProcessEnv = process.env): OneShot {
   if (env.WORFY_AGENT !== 'fake') return (prompt, options) => vendorDriver('claude').oneShot(prompt, options)
   const log = env.WORFY_AGENT_LOG
@@ -113,9 +119,10 @@ export function triageOneShotFromEnv(env: NodeJS.ProcessEnv = process.env): OneS
   }
   const reader = playing(env.WORFY_JIRA_READER_SCRIPT ?? 'jira-reader')
   const triage = playing(env.WORFY_JIRA_TRIAGE_SCRIPT ?? 'jira-triage')
+  const research = playing(env.WORFY_JIRA_RESEARCH_SCRIPT ?? 'jira-research')
   return (prompt, options) => {
     const { properties } = options.outputSchema as { properties: Record<string, unknown> }
-    return 'facts' in properties ? reader(prompt, options) : triage(prompt, options)
+    return ('facts' in properties ? reader : 'topics' in properties ? research : triage)(prompt, options)
   }
 }
 
@@ -128,7 +135,7 @@ async function claudeOff(): Promise<string | null> {
   } catch {
     return null
   }
-  return 'Triage asks Claude Code, and nobody is signed in to it on this machine. Run claude in a Terminal, sign in with /login, and come back.'
+  return 'worfy asks Claude Code for this, and nobody is signed in to it on this machine. Run claude in a Terminal, sign in with /login, and come back.'
 }
 
 const project = (projectId: string) => projectStore().find(projectId)
