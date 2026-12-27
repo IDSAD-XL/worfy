@@ -1,0 +1,413 @@
+// The agreement of two Linked machines on where their one Assistant works (worfy-assistant-home ticket 01; ADR-0129):
+// this Machine's record (record.ts), its exchange with the other Machine, and `assistant.on` kept in step with it.
+//
+// Two values. «On» — the person turned the Assistant on — is `on` of the record and moves with it. «Works here» — on, and
+// this Machine is the home — is `assistant.on` of the app settings: what starts and stops the Assistant, and what a worfy
+// from before the record reads after a roll back. Without a record there is only the second.
+//
+// Never two at work, whatever breaks off between two writes:
+// - The home gives the Assistant away (handOver) by writing the record first. That write is the decision: a crash right
+//   after it leaves `assistant.on` true, and the next start turns it off (settle) before anything of the Assistant runs.
+//   The other Machine is told only once this one has stopped: tell() sends nothing while the two values disagree.
+// - The new home writes the record last, after the Assistant's own data (takeSet) and `assistant.on`. A crash before that
+//   leaves the old record, so the next start turns `assistant.on` off again, and the move is made anew when the two
+//   Machines connect.
+// - So on the home `assistant.on` differs from the record only when the person turned the switch: a new record is written.
+//   On the other Machine it is turned back off.
+//
+// A write or a read the disk refuses, on Windows also a file that something else holds for a moment, is tried again by one
+// timer (retry), as is a record that came meanwhile. Two can work only between a refused stop and that retry: the switch
+// turned on where the Assistant does not work, or an old file put back. In a move the other Machine hears after the stop.
+//
+// The record goes in the service message `assistant-home`, only to a Machine whose `hello` names it (ADR-0079), whatever
+// access the Machines give each other. A Machine without a pair sends null, which ends a pair the other still believes in.
+import { z } from 'zod'
+import { defineLinkMessage } from '../../link/messages'
+import type { LinkService } from '../../link/service'
+import { answerTo, homeRecordSchema, isHomeHere, type HomeRecord } from './record'
+
+/** The record of the sender's pair with the receiver, or null when it has none. */
+export const assistantHomeMessage = defineLinkMessage('assistant-home', z.object({ record: homeRecordSchema.nullable() }))
+
+export interface HomeAgreementDeps {
+  /** The record of this Machine, assistant/home.json; both throw when the disk refuses. */
+  store: { read(): HomeRecord | null; write(record: HomeRecord | null): void }
+  /** `assistant.on` of the app settings; throws while they cannot be read: off by default is not the person's word then. */
+  works(): boolean
+  /** Sets it; the Assistant has started or stopped when this returns. Throws when it was not written. */
+  setWorks(on: boolean): void
+  /** Brings what moves with the Assistant from the other Machine, before it starts here; rejects when it could not. */
+  takeSet?(record: HomeRecord): Promise<void>
+  /** Runs `run` once after `ms`; answers the function that cancels it. A timer that does not hold the process, unless given. */
+  later?(run: () => void, ms: number): () => void
+  log?(message: string): void
+}
+
+/** The link as the agreement uses it. */
+export interface HomeLink {
+  /** The id of this Machine. */
+  self: string
+  isLinked(machineId: string): boolean
+  /** Whether the Machine is connected and takes the message. */
+  accepts(machineId: string): boolean
+  send(machineId: string, record: HomeRecord | null): void
+  /** Whether the Machine has Full access here. */
+  hasFullAccess(machineId: string): boolean
+}
+
+/** How long after a step that failed it is tried again, in ms: twice as long after each retry that fails too, up to the longest. */
+export const FIRST_RETRY_MS = 3_000
+export const LONGEST_RETRY_MS = 60_000
+
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
+
+function laterByTimeout(run: () => void, ms: number): () => void {
+  const timer = setTimeout(run, ms)
+  timer.unref()
+  return () => clearTimeout(timer)
+}
+
+export class HomeAgreement {
+  /** The record as the file holds it; undefined until it could be read. */
+  private own: HomeRecord | null | undefined
+  private link: HomeLink | null = null
+  private readonly listeners = new Set<() => void>()
+  /** By sender, the newest record that came and is not dealt with: another is being taken, or the disk refused. */
+  private readonly waiting = new Map<string, HomeRecord | null>()
+  private taking = false
+  /** `assistant.on` is being changed by the agreement itself, not by the person. */
+  private turning = false
+  private arrivingNow = false
+  /** The record or `assistant.on` changed, and the listeners have not heard of it. */
+  private unheard = false
+  /** The Machines that have yet to be told of this one's record. */
+  private readonly untold = new Set<string>()
+  /** Cancels the retry that is due; null while none is. */
+  private cancelRetry: (() => void) | null = null
+  private retryMs = FIRST_RETRY_MS
+  private stopped = false
+  private readonly log: (message: string) => void
+
+  constructor(private readonly deps: HomeAgreementDeps) {
+    this.log = deps.log ?? ((message) => console.warn(`[assistant] ${message}`))
+  }
+
+  /** The record in force; null without a pair. */
+  record(): HomeRecord | null {
+    return this.own ?? null
+  }
+
+  /** Whether the Assistant works on the other Machine, which has Full access here: what it needs of this one goes on. */
+  servesPair(): boolean {
+    const own = this.record()
+    return own !== null && own.on && !isHomeHere(own) && (this.link?.hasFullAccess(own.partner) ?? false)
+  }
+
+  /** Whether `assistant.on` changes right now because of a record that came, not by the person. */
+  arriving(): boolean {
+    return this.arrivingNow
+  }
+
+  /** Calls `listener` after each change of the record, and of the access the other Machine has here. */
+  onChange(listener: () => void): () => void {
+    this.listeners.add(listener)
+    return () => void this.listeners.delete(listener)
+  }
+
+  /** Reads the record and brings `assistant.on` in step with it, without the link: before anything of the Assistant starts. */
+  start(): void {
+    this.stopped = false
+    this.bringInStep()
+  }
+
+  /** worfy quits: nothing is tried again. */
+  stop(): void {
+    this.stopped = true
+    this.dropRetry()
+  }
+
+  /** The app settings changed: a turn of the switch on the home is a new record, one on the other Machine is taken back. */
+  settingsChanged(): void {
+    if (!this.turning) this.bringInStep()
+  }
+
+  /** The link has started. A pair whose other Machine was removed meanwhile (by an older worfy, say) is over. */
+  linked(link: HomeLink): void {
+    this.link = link
+    this.attempt('the pair of the Assistant was not checked against the Linked machines', () => this.checkLinked())
+    this.changed()
+  }
+
+  /** The access of a Linked machine changed. */
+  accessChanged(): void {
+    this.changed()
+  }
+
+  /** Tells Machine `machineId` the record it shares with this one, or that there is none. Nothing goes while this Machine is not in step with it. */
+  tell(machineId: string): void {
+    this.untold.add(machineId)
+    this.attempt(`Machine ${machineId} was not told where the Assistant works`, () => this.settle())
+  }
+
+  /** Machine `machineId` is no longer linked. */
+  unlinked(machineId: string): void {
+    this.attempt('the pair of the Assistant did not end with the link', () => {
+      if (this.known()?.partner === machineId) this.end()
+    })
+  }
+
+  /** A record came from Machine `from`; resolves once it is dealt with, or kept for a retry. Never rejects. */
+  async receive(from: string, came: HomeRecord | null): Promise<void> {
+    if (this.link === null) return
+    if (came === null) {
+      // At once, also while a move here waits for its data: it then finds the record gone and stops.
+      this.waiting.set(from, null)
+      this.attempt('the pair of the Assistant did not end', () => this.takeNull(from))
+      return
+    }
+    const before = this.waiting.get(from)
+    // A lower version that comes after a higher one was only on its way for longer.
+    if (before === undefined || before === null || came.version >= before.version) this.waiting.set(from, came)
+    await this.takeWaiting()
+  }
+
+  /**
+   * The home's step of a move (ticket 05 asks for it once the other Machine can take over): the record names the other
+   * Machine, this one stops, and only then the other is told. Throws when this Machine is not the home, and when the disk
+   * refused: once the record is written the move is decided, and what is left of the step is tried again.
+   */
+  handOver(): void {
+    this.orRetry(() => this.settle())
+    const own = this.known()
+    if (own === null || !isHomeHere(own)) throw new Error('The Assistant does not work on this Machine')
+    this.keep({ ...own, home: own.partner, version: own.version + 1 })
+    this.orRetry(() => this.settle())
+  }
+
+  private known(): HomeRecord | null {
+    if (this.own === undefined) {
+      this.own = this.deps.store.read()
+      if (this.own !== null) this.unheard = true
+    }
+    return this.own
+  }
+
+  private answer(from: string, came: HomeRecord | null): ReturnType<typeof answerTo> {
+    return this.link === null ? { do: 'nothing' } : answerTo(this.known(), came, { from, self: this.link.self })
+  }
+
+  private bringInStep(): void {
+    this.attempt('the record of where the Assistant works and its switch were not brought in step', () => this.settle())
+  }
+
+  private checkLinked(): void {
+    const own = this.known()
+    if (this.link === null || own === null) return
+    if (!this.link.isLinked(own.partner) || (own.home !== own.partner && own.home !== this.link.self)) this.end()
+  }
+
+  /**
+   * `assistant.on` and the record say the same after this, or it throws. What follows them here hears of the change first,
+   * then the Machines not told yet: the Assistant has stopped here before the other one may start it.
+   */
+  private settle(): void {
+    if (this.known() !== null) {
+      const works = this.deps.works()
+      // Read after the switch: reading that can announce the settings, and so settle on its own.
+      const own = this.known()
+      if (own !== null && !isHomeHere(own)) {
+        if (works) this.stopHere(own.partner)
+      } else if (own !== null && works !== own.on) {
+        this.keep({ ...own, on: works, version: own.version + 1 })
+      }
+    }
+    if (this.unheard) {
+      this.unheard = false
+      this.changed()
+    }
+    for (const machineId of [...this.untold]) {
+      // One that is not connected is told when it is.
+      if (this.link?.accepts(machineId) === true) this.link.send(machineId, this.own?.partner === machineId ? this.own : null)
+      this.untold.delete(machineId)
+    }
+  }
+
+  private stopHere(partner: string): void {
+    // Before the write: one that throws may have come through, with only some of those who follow the settings told.
+    this.unheard = true
+    this.untold.add(partner)
+    this.turn(false)
+  }
+
+  private turn(on: boolean): void {
+    this.turning = true
+    try {
+      this.deps.setWorks(on)
+    } finally {
+      this.turning = false
+    }
+  }
+
+  private takeNull(from: string): void {
+    if (this.answer(from, null).do === 'end') this.end()
+    this.waiting.delete(from)
+  }
+
+  /** Deals with the records that wait, one at a time; one the disk refused goes on waiting, unless a newer one came. */
+  private async takeWaiting(): Promise<void> {
+    if (this.taking) return
+    this.taking = true
+    try {
+      for (const [from, came] of this.waiting) {
+        this.waiting.delete(from)
+        try {
+          if (came === null) this.takeNull(from)
+          else await this.deal(from, came)
+        } catch (error) {
+          this.log(`the record of Machine ${from} was not taken, it is tried again: ${messageOf(error)}`)
+          // The pair ended meanwhile: the record must not wait for the next one.
+          if (this.own === null) continue
+          this.retryLater()
+          const newer = this.waiting.get(from)
+          if (newer === null || (newer !== undefined && came !== null && newer.version >= came.version)) continue
+          this.waiting.set(from, came)
+          return
+        }
+      }
+    } finally {
+      this.taking = false
+    }
+  }
+
+  private async deal(from: string, came: HomeRecord): Promise<void> {
+    // A turn of the switch that is not in the record yet counts before what came.
+    this.settle()
+    const answer = this.answer(from, came)
+    if (answer.do === 'reply') this.untold.add(from)
+    else if (answer.do === 'take') await this.take(answer.record)
+    this.settle()
+  }
+
+  private async take(record: HomeRecord): Promise<void> {
+    if (!isHomeHere(record)) return this.keep(record)
+    const before = this.known()
+    if (before !== null && !isHomeHere(before)) {
+      await this.deps.takeSet?.(record)
+      // Turned on meanwhile and not back off yet: it must not go on as it is, without what moved.
+      this.settle()
+      // The pair ended meanwhile.
+      if (this.own !== before) return
+    }
+    this.arrive(record)
+  }
+
+  /** The record that names this Machine: `assistant.on` first, the record last; both or neither. */
+  private arrive(record: HomeRecord): void {
+    const before = this.deps.works()
+    this.arrivingNow = true
+    try {
+      this.turn(record.on)
+      this.keep(record)
+    } catch (error) {
+      this.turn(before)
+      throw error
+    } finally {
+      this.arrivingNow = false
+    }
+  }
+
+  private end(): void {
+    this.keep(null)
+    this.waiting.clear()
+    this.dropRetry()
+    this.settle()
+  }
+
+  /** The disk first: a record it refused is not in force. */
+  private keep(record: HomeRecord | null): void {
+    const partner = (record ?? this.own)?.partner
+    this.deps.store.write(record)
+    this.own = record
+    this.unheard = true
+    if (partner !== undefined) this.untold.add(partner)
+  }
+
+  private changed(): void {
+    for (const listener of [...this.listeners]) this.tried('a listener of where the Assistant works failed', listener)
+  }
+
+  /** One retry at a time. */
+  private retryLater(): void {
+    if (this.stopped || this.cancelRetry !== null) return
+    this.cancelRetry = (this.deps.later ?? laterByTimeout)(() => void this.retry(), this.retryMs)
+    this.retryMs = Math.min(this.retryMs * 2, LONGEST_RETRY_MS)
+  }
+
+  private dropRetry(): void {
+    this.cancelRetry?.()
+    this.cancelRetry = null
+    this.retryMs = FIRST_RETRY_MS
+  }
+
+  private async retry(): Promise<void> {
+    this.cancelRetry = null
+    this.attempt('the pair of the Assistant is not in step yet', () => {
+      this.checkLinked()
+      this.settle()
+    })
+    // A move here needs the other Machine, which sends its record anew when the two connect.
+    for (const [from, came] of this.waiting) if (came !== null && came.home !== from && this.link?.accepts(from) !== true) this.waiting.delete(from)
+    await this.takeWaiting()
+    if (this.cancelRetry === null) this.retryMs = FIRST_RETRY_MS
+  }
+
+  /** Does `work`; when it throws, the pair is brought in step again later. */
+  private orRetry(work: () => void): void {
+    try {
+      work()
+    } catch (error) {
+      this.retryLater()
+      throw error
+    }
+  }
+
+  private attempt(what: string, work: () => void): void {
+    this.tried(what, () => this.orRetry(work))
+  }
+
+  private tried(what: string, work: () => void): void {
+    try {
+      work()
+    } catch (error) {
+      this.log(`${what}: ${messageOf(error)}`)
+    }
+  }
+}
+
+type Followed = Pick<LinkService, 'machine' | 'settings' | 'linkedMachines' | 'isLinked' | 'accepts' | 'registerMessage' | 'sendMessage' | 'on' | 'off'>
+
+/** Keeps `agreement` over the link of `service`: once per service, for its message is registered on it. Answers the function that stops following. */
+export function followHomeLink(agreement: HomeAgreement, service: Followed): () => void {
+  service.registerMessage(assistantHomeMessage, ({ record }, { machineId }) => agreement.receive(machineId, record))
+  agreement.linked({
+    self: service.machine.id,
+    isLinked: (id) => service.isLinked(id),
+    accepts: (id) => service.accepts(id, assistantHomeMessage),
+    send: (id, record) => service.sendMessage(id, assistantHomeMessage, { record }),
+    hasFullAccess: (id) => service.settings.levelOf(id) === 'all',
+  })
+  // `hello`, not `connected`: only it says what the other Machine takes.
+  const hello = ({ id }: { id: string }): void => agreement.tell(id)
+  const unlinked = ({ id }: { id: string }): void => agreement.unlinked(id)
+  const settings = (): void => agreement.accessChanged()
+  service.on('hello', hello)
+  service.on('unlinked', unlinked)
+  service.on('settings', settings)
+  // Those whose `hello` came before this.
+  for (const { id } of service.linkedMachines()) agreement.tell(id)
+  return () => {
+    service.off('hello', hello)
+    service.off('unlinked', unlinked)
+    service.off('settings', settings)
+  }
+}

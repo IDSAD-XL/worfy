@@ -1,0 +1,68 @@
+// The record of where the Assistant works (worfy-assistant-home ticket 01; ADR-0129): two Linked machines that share one
+// Assistant, a pair, each keep it. Here are its schema and its pure rules; agreement.ts keeps the record and exchanges it
+// over the link, app.ts is the running app's.
+//
+// A new record is written only by the Machine the record before it names as `home`, with `version` one higher. So a
+// record of the other Machine can be old, but never lets this one work without the `home` of it having stopped first.
+// Two records that contradict each other come only from a data folder put back from a copy: answerTo() then picks the
+// same one on both Machines, in whatever order the two arrive.
+import { z } from 'zod'
+
+const machineId = z.string().min(1).max(200)
+
+export const homeRecordSchema = z.object({
+  /** The other Machine of the pair, seen from the one that keeps the record. */
+  partner: machineId,
+  /** The Machine where the Assistant works: `partner`, or the one that keeps the record. */
+  home: machineId,
+  /** Whether the person turned the Assistant on, wherever it works. */
+  on: z.boolean(),
+  /** One higher in each new record. */
+  version: z.number().int().min(1),
+})
+export type HomeRecord = z.output<typeof homeRecordSchema>
+
+/** Whether `record` names the Machine that keeps it as the one where the Assistant works. */
+export const isHomeHere = (record: HomeRecord): boolean => record.home !== record.partner
+
+/** What a Machine does with a record that came. */
+export type HomeAnswer =
+  | { do: 'nothing' }
+  /** Its own record is the one in force: the sender gets it. */
+  | { do: 'reply' }
+  /** The sender has no pair with this Machine: the own record goes. */
+  | { do: 'end' }
+  /** The one that came is in force: `record` is it as this Machine keeps it. */
+  | { do: 'take'; record: HomeRecord }
+
+const NOTHING: HomeAnswer = Object.freeze({ do: 'nothing' })
+
+/**
+ * Whether `came`, sent by `from`, is in force over `own`, both as this Machine keeps them; null when they say the same.
+ * Asked on the other Machine with the two swapped, it picks the same record.
+ */
+function prevails(own: HomeRecord, came: HomeRecord, from: string): boolean | null {
+  if (came.version !== own.version) return came.version > own.version
+  if (came.home !== own.home) {
+    // Each Machine wrote its own version: a data folder was put back. One that is on wins, so that an old file never
+    // turns off the Assistant that works; else the greater id, which both Machines see alike.
+    if (came.on !== own.on) return came.on
+    return came.home > own.home
+  }
+  if (came.on === own.on) return null
+  // The home alone writes: its word counts.
+  return came.home === from
+}
+
+/** What Machine `self` with the record `own` does with `came`, sent by Machine `from`; `came` null: the sender has none for it. */
+export function answerTo(own: HomeRecord | null, came: HomeRecord | null, { from, self }: { from: string; self: string }): HomeAnswer {
+  // Only `join` makes a pair (ticket 05), and only the other Machine of the pair is heard.
+  if (own === null || own.partner !== from) return NOTHING
+  if (came === null) return { do: 'end' }
+  // A record of the sender's pair with a third Machine is none of this one's.
+  if (came.partner !== self || (came.home !== self && came.home !== from)) return NOTHING
+  const record: HomeRecord = { ...came, partner: from }
+  const wins = prevails(own, record, from)
+  if (wins === null) return NOTHING
+  return wins ? { do: 'take', record } : { do: 'reply' }
+}
