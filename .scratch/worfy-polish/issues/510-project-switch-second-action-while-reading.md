@@ -29,7 +29,9 @@ Source: review 506, раунд 2, 2026-12-27; номера строк — head P
 ## Готово, когда
 
 - [ ] Test на каждый пункт, красный без исправления.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/canvas.test.tsx test/unit/switch-hold.test.tsx test/unit/session-view.test.tsx test/unit/show-family-toolbar.test.tsx test/unit/use-projects.test.tsx test/unit/sidebar-all-projects.test.tsx test/unit/epics-section-scope.test.tsx` exit 0, exit 1 with src of the base · mac - · 86e1637666f83b1e1d50216b3295206fff5ccb69
 - [ ] Прежние test-ы переключения Project-ов и камеры зелёные; `docs/features/projects.md` говорит то же, что код.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` with the 332 test files of the touched modules, `node scripts/check-feature-docs.mjs` exit 0 · mac - · 86e1637666f83b1e1d50216b3295206fff5ccb69
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
