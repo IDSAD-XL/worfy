@@ -936,7 +936,11 @@ function statusChanges(run: Run, tickets: WorkflowModel['tickets']): JournalEven
     if (before !== key) unhold(run, ticket.num)
     if (before !== undefined && before !== key) run.checkedIn.delete(ticket.num)
     if (ticket.state === 'open' && ticket.unreadBranch !== undefined) run.unread.add(ticket.num)
-    else run.unread.delete(ticket.num)
+    else {
+      run.unread.delete(ticket.num)
+      // The first status its branch gives is the one the run has it by.
+      if (run.leftAs.get(ticket.num) === null) run.leftAs.set(ticket.num, key)
+    }
   }
   return lines
 }
@@ -960,8 +964,17 @@ const stateOf = (run: Run, num: number): TicketStatusState | null => (JSON.parse
 /** Those of `nums` claimed at the last read of the statuses, each with its status then. */
 const claimedOf = (run: Run, nums: readonly number[]): Map<number, string> => new Map(nums.flatMap((num) => (stateOf(run, num) === 'claimed' ? [[num, run.statuses.get(num)!]] : [])))
 
-/** Those of `nums` nobody works on still: not `done`, and with the status the run has them by (Run.leftAs), since another one, a new claim say, is somebody's. */
-const stillLeft = (run: Run, nums: readonly number[]): readonly number[] => nums.filter((num) => stateOf(run, num) !== 'done' && run.statuses.get(num) === run.leftAs.get(num))
+/**
+ * Those of `nums` nobody works on still: not `done`, and with the status the run has them by (Run.leftAs), since another one, a new claim say, is
+ * somebody's. A Ticket whose worktree branch cannot be read now (Run.unread) is among them: the `open` it shows says nothing of its claim.
+ */
+const stillLeft = (run: Run, nums: readonly number[]): readonly number[] =>
+  nums.filter((num) => stateOf(run, num) !== 'done' && (run.unread.has(num) || run.statuses.get(num) === run.leftAs.get(num)))
+
+/** From now on nobody works on `nums`, as far as the run knows (Run.leftAs). */
+function leaveAs(run: Run, nums: readonly number[]): void {
+  for (const num of nums) run.leftAs.set(num, run.unread.has(num) ? null : run.statuses.get(num))
+}
 
 /**
  * Of the Tickets the run's Waves took, how many are `done` and how many `blocked` by the last read of
@@ -1214,8 +1227,8 @@ class Run {
   continuation: { tickets: number[]; attempt: number; of: number; cause: ContinuationCause } | null = null
   /** The Tickets the run was given at its start to take along (`resume` before any Wave): resumable again if no Wave goes. */
   given: readonly number[] = []
-  /** By Ticket the run has while nobody works on it, the status it had then: of `given` as a continued Run began, of a continuation as it was asked. */
-  readonly leftAs = new Map<number, string | undefined>()
+  /** By Ticket the run has while nobody works on it, the status it had then: of `given` as a continued Run began, of a continuation as it was asked. Null while its worktree branch has not been read since (`unread`). */
+  readonly leftAs = new Map<number, string | undefined | null>()
   /** The Tickets as last read, by statusChanges or for a decision of the cycle, which writes no statuses (Autopilot.readAndFeed). */
   read: WorkflowModel['tickets'] = []
   /**
@@ -2869,7 +2882,7 @@ export class Autopilot {
         // Its last read of the statuses is its journal's: what changed while the app was away is the Run's.
         const changed = continuedStatuses(run, cut.events, model.tickets)
         checkIn(run, checkpoint.unheld)
-        for (const num of run.given) run.leftAs.set(num, run.statuses.get(num))
+        leaveAs(run, run.given)
         for (const fields of changed) await this.write(run, fields)
         for (const mark of added) await this.write(run, { kind: 'unknown-side-effects', ticket: ticketNumber(mark.ticket), actions: [...mark.actions] }, mark.epic)
         // The cut-off Wave is over: the changes of the queue that waited for its end are made now (worfy-polish ticket 315).
@@ -3722,7 +3735,7 @@ export class Autopilot {
     run.continuation = { tickets: nums, attempt: Math.max(...effect.tickets.map((each) => each.attempt)), of: effect.of, cause: effect.cause }
     // The statuses it was decided by, which the watch may not have said yet: what differs from them later is somebody's.
     const changed = statusChanges(run, run.read)
-    for (const num of nums) run.leftAs.set(num, run.statuses.get(num))
+    leaveAs(run, nums)
     for (const fields of changed) await this.write(run, fields)
     if (await this.stoppedOnRedMain(run)) return
     for (const each of effect.tickets) await this.write(run, { kind: 'ticket-continued', ticket: ticketNumber(each.num), attempt: each.attempt, of: effect.of, cause: effect.cause })
