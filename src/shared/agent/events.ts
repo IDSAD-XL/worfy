@@ -139,7 +139,9 @@ const timed = <Shape extends z.ZodRawShape>(shape: Shape) => z.object({ ...shape
  * knew it when it asked (worfy-polish ticket 413): the status line names the work and the request; absent otherwise.
  * `begun`: the call it is about runs already and asks in the middle of it (Codex: input for a running command, network
  * access, a command inside the command), so it is no call that waits for its permission to start (worfy-polish ticket
- * 504, src/main/agent/waiting-calls.ts); absent otherwise.
+ * 504, src/main/agent/waiting-calls.ts); absent otherwise. `reason`: why the Vendor asks about it, in the words of its
+ * driver (worfy-polish ticket 507; Claude: src/main/vendors/claude/ask-reason.ts), not the agent's; absent when it does not
+ * say, and for Codex, whose reason is the `description`.
  */
 const permissionRequestEvent = timed({
   type: z.literal('permission_request'),
@@ -157,6 +159,7 @@ const permissionRequestEvent = timed({
   productWrite: productWriteSchema.optional(),
   background: z.boolean().optional(),
   begun: z.literal(true).optional(),
+  reason: z.string().min(1).optional(),
 })
 
 /**

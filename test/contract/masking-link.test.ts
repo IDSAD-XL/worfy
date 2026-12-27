@@ -22,6 +22,7 @@ import type { IpcMainInvokeEvent } from 'electron'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EventSink, SessionRegistry } from '../../src/main/agent/session'
 import type { SendOptions } from '../../src/main/agent/session/run'
+import { PermissionGate } from '../../src/main/agent/permissions'
 import { MODEL_LINE, NOT_SHOWN, SessionMasker } from '../../src/main/agent/session/masking'
 import { ClaudeHomeRegistry, projectDirName } from '../../src/main/claude-home/registry'
 import type { Client } from '../../src/main/clients'
@@ -32,7 +33,9 @@ import { PushScheduler } from '../../src/main/push/scheduler'
 import { touchSession } from '../../src/main/push/transcripts'
 import { ClaudeHomeSubscriptions, claudeHomeHandlers } from '../../src/main/ipc/claude-home'
 import { appUrlMatcher, registerIpc, type IpcMainLike } from '../../src/main/ipc/index'
+import { claudeCanUseTool } from '../../src/main/vendors/claude/session'
 import { NO_CODEX_SESSIONS, type CodexSessions } from '../../src/main/vendors/codex/sessions-on-canvas'
+import { approvalAsk, type CodexApprovalRequest } from '../../src/main/vendors/codex/approvals'
 import { codexSubagentTree, type CodexSubagents } from '../../src/main/vendors/codex/subagents'
 import type { Thread } from '../../src/main/vendors/codex/protocol/ts/v2/Thread'
 import type { ThreadItem } from '../../src/main/vendors/codex/protocol/ts/v2/ThreadItem'
@@ -353,6 +356,7 @@ describe('what a live Session sends (audit-2026-12-21 ticket 11)', () => {
     ],
     parked: { rule: 'outside', targets: [SECRET_TEXT] },
     productWrite: { path: `/tmp/${KEY}`, folder: `/tmp/${KEY}` },
+    reason: SECRET_TEXT,
   }
   const question: OpenRequestEvent = {
     type: 'question_request',
@@ -453,6 +457,19 @@ describe('what a live Session sends (audit-2026-12-21 ticket 11)', () => {
     // Known from then on, wherever it stands.
     b.sink()(SESSION.id, says('connected with kestrel-mews-9'))
     expect(eventsOf(b.linkedEvents).at(-1)).toEqual(says('connected with ‹PASSWORD_1›'))
+  })
+
+  it('why the Vendor asks: a word or a key right after a hidden character or a terminal code is masked too (worfy-polish ticket 507)', async () => {
+    const b = await started()
+    b.answers.ownWords = ['Borealis']
+    const gate = new PermissionGate((event) => b.sink()(SESSION.id, event), () => undefined)
+    const params = { threadId: 't', turnId: 'u', itemId: 'i', startedAtMs: 1, command: 'git push', cwd: repo, reason: 'Push to \u200BBorealis' }
+    const request = { id: 1, method: 'item/commandExecution/requestApproval', params } as unknown as CodexApprovalRequest
+    const { signal } = new AbortController()
+    void gate.ask({ ...approvalAsk(request, undefined), signal })
+    void claudeCanUseTool(gate)('Bash', { command: 'git push' }, { signal, decisionReason: `guard: \u001B[1m${KEY}\u001B[22m is in the command` })
+    expect(eventsOf(b.linkedEvents)).toMatchObject([{ description: 'Push to \u200B‹WORD_1›' }, { reason: `guard: ${keyPlaceholder} is in the command` }])
+    gate.cancelAll()
   })
 
   it('a password around a word of the Project’s list the Session’s table has goes to the Linked machine whole', async () => {

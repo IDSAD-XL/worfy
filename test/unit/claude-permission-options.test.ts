@@ -38,6 +38,36 @@ describe('permission_request of Claude', () => {
     permissions.cancelAll()
   })
 
+  // worfy-polish ticket 507.
+  it.each([
+    ['This command requires approval', 'No permission rule allows this command'],
+    ['Path is outside allowed working directories', 'The path is outside the folders this Session works in'],
+    ['This shell -c script runs rm and could not be checked', 'The script in this command deletes files with rm, and Claude Code could not check which ones'],
+    ['Dangerous rm operation on statically-unresolvable target', 'Claude Code cannot tell before the command runs what its rm would delete'],
+    ['Dangerous rmdir operation on statically-unresolvable target: $T/a: b', 'Claude Code cannot tell before the command runs what its rmdir would delete: $T/a: b'],
+    // Terminal codes go, as the SDK says the reason may carry them.
+    ['\u001B[1mThis command requires approval \u001B[22m', 'No permission rule allows this command'],
+    ['\u001B[31mguard:\u001B[0m look twice', 'guard: look twice'],
+    // Not known, or known with more text: as Claude Code gave it.
+    ['guard: write the script to a file\n and run it', 'guard: write the script to a file\n and run it'],
+    ['This command requires approval by the team', 'This command requires approval by the team'],
+    ['This shell -c script runs rm and could not be checked at /tmp/x', 'This shell -c script runs rm and could not be checked at /tmp/x'],
+  ])('carries why Claude Code asks: %s', (decisionReason, reason) => {
+    const { requests, canUseTool, permissions } = gate()
+    void canUseTool('Bash', BASH, { signal: new AbortController().signal, decisionReason })
+    expect(requests().map((request) => request.reason)).toEqual([reason])
+    expect(permissions.openRequests()).toEqual(requests())
+    permissions.cancelAll()
+  })
+
+  it.each([undefined, '', ' \n', '\u001B[1m \u001B[22m'])('carries no reason when Claude Code gives none (%j)', (decisionReason) => {
+    const { requests, canUseTool, permissions } = gate()
+    void canUseTool('Bash', BASH, { signal: new AbortController().signal, decisionReason })
+    expect(requests()).toHaveLength(1)
+    expect(requests()[0]).not.toHaveProperty('reason')
+    permissions.cancelAll()
+  })
+
   it('leaves "Always allow" out when Claude Code says it must not be offered', async () => {
     const { requests, canUseTool, permissions } = gate()
     void canUseTool('Bash', BASH, { signal: new AbortController().signal, suppressAlwaysAllowRule: true })
