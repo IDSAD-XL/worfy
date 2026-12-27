@@ -19,7 +19,7 @@ import type { IntegrationTools } from '../../src/shared/integrations/types'
 import type { JiraScreen } from '../../src/shared/ipc/jira'
 import type { JiraState } from '../../src/shared/jira/state'
 import type { StubRefusal } from '../fixtures/integrations/service-stub'
-import { JIRA_TOKEN, JIRA_TOOLS, SITE, startFakeJira, text, type FakeJira } from '../fixtures/jira/server'
+import { issueForm, JIRA_TOKEN, JIRA_TOOLS, SITE, startFakeJira, text, type FakeJira } from '../fixtures/jira/server'
 import { removeTestTree } from '../remove'
 
 vi.mock('electron', () => ({ app: { on: () => undefined } }))
@@ -202,6 +202,21 @@ describe('each trouble has its own words, and what was read stays', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it.each([
+    ['another issue than the one asked for', 'getJiraIssue', 'id', () => text({ data: issueForm({ id: '10099', key: 'ST-1', summary: 'Another issue' }) })],
+    ['«there is more» without a token of the next page', 'searchJiraIssuesUsingJql', 'nextPageToken', () => text({ data: { issues: [], isLast: false } })],
+  ])('main keeps every unknown form, so its line stays until it is repaired: %s', async (_name, broken, field, answer) => {
+    jira.answer = (tool) => (tool === broken ? answer() : undefined)
+    const screen = await startWork()
+    expect(failed(screen.state)).toMatchObject({ cause: 'unknown-form', report: `worfy could not read an answer of Jira.\nTool: ${broken}\nFields: ${field}` })
+    expect(screen.inWork).toEqual([])
+    // What the view asks when the person comes back to the window.
+    expect((await call('jira.list')).state).toMatchObject({ kind: 'failed', cause: 'unknown-form', kept: true })
+    jira.answer = undefined
+    await startWork()
+    expect((await call('jira.list')).state.kind).toBe('ready')
   })
 
   it('the report of an unknown form names the tool and the fields, and no value of the answer', async () => {

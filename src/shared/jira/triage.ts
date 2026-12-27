@@ -19,7 +19,13 @@ export const MAX_TRIAGE_QUESTIONS = 3
 const text = z.string().trim().min(1)
 
 /** A question to the person. `story`: the key it is about; null for the whole epic, or when the model named an unknown one. */
-const question = z.object({ story: jiraKeySchema.nullable(), text, why: z.string() })
+const question = z.object({
+  story: jiraKeySchema.nullable(),
+  text,
+  why: z.string(),
+  /** Made of a fact the Reader flagged, in the Reader's words; absent for a question of the model that read the code. */
+  flagged: z.literal(true).optional(),
+})
 export type TriageQuestion = z.output<typeof question>
 
 /** Words of the team, as they stand in Jira but for Masking. */

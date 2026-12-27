@@ -249,9 +249,10 @@ export class JiraClient {
     return answer.resources.filter((each) => each.products.some((product) => product.id === 'jira')).map((each) => ({ id: each.cloudId, url: new URL(each.url).origin }))
   }
 
-  /** One issue; `idOrKey` is of the pattern of an id or a key. */
+  /** One issue; `idOrKey` is of the pattern of an id or a key. A key may have changed since; an id has not. */
   issue(site: JiraSite, idOrKey: string): Promise<JiraIssue> {
-    return this.read('getJiraIssue', { cloudId: site.id, issueIdOrKey: idOrKey, view: 'full', fields: FIELDS }, issue)
+    const asked = issue.refine(({ id }) => id === idOrKey || !/^\d+$/u.test(idOrKey), { path: ['id'] })
+    return this.read('getJiraIssue', { cloudId: site.id, issueIdOrKey: idOrKey, view: 'full', fields: FIELDS }, asked)
   }
 
   /**
@@ -272,9 +273,11 @@ export class JiraClient {
     let token: string | undefined
     for (let read = 0; read < JIRA_MAX_PAGES; read++) {
       const args = { cloudId: site.id, jql, maxResults: JIRA_PAGE, view: 'full', fields: FIELDS, ...(token === undefined ? {} : { nextPageToken: token }) }
+      // Checked with the form of the answer, inside the turn: a failure thrown after it starts no pause.
+      const next = page.refine(({ isLast, nextPageToken }) => isLast || (typeof nextPageToken === 'string' && nextPageToken !== token), { path: ['nextPageToken'] })
       let answer: z.output<typeof page>
       try {
-        answer = await this.read('searchJiraIssuesUsingJql', args, page)
+        answer = await this.read('searchJiraIssuesUsingJql', args, next)
       } catch (error) {
         if (unranked === undefined || read > 0 || !withoutRank(error)) throw error
         return this.search(site, unranked)
@@ -285,8 +288,7 @@ export class JiraClient {
         throw new JiraFailed({ kind: 'refused', message: `This issue has more than ${JIRA_MAX_STORIES} issues under it: worfy does not read that many.` })
       }
       if (answer.isLast) return [...found.values()]
-      if (typeof answer.nextPageToken !== 'string' || answer.nextPageToken === token) throw new JiraFailed({ kind: 'unknown-form', tool: 'searchJiraIssuesUsingJql', fields: ['nextPageToken'] })
-      token = answer.nextPageToken
+      token = answer.nextPageToken ?? undefined
     }
     throw new JiraFailed({ kind: 'refused', message: `Jira gave the issues under this one in more than ${JIRA_MAX_PAGES} parts: worfy stopped reading.` })
   }

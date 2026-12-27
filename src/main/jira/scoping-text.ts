@@ -16,6 +16,8 @@ function section(title: string, lines: readonly string[]): string[] {
 
 export function scopingText({ key }: Pick<JiraLink, 'key'>, { madeAt, goal, facts, quotes, suspicious, triage }: JiraScoping): string {
   const orders = suspicious.map(({ quote }) => quote)
+  // An order without a quote: no text can be compared with it, so none in the Reader's words is taken for free of it.
+  const unknown = orders.some((quote) => quote.trim() === '')
   const of = (kind: (typeof facts)[number]['kind']): string[] =>
     facts.filter((fact) => fact.kind === kind).map(({ story, on, text }) => `${about(story, text)}${on === null ? '' : ` (waits for ${on})`}`)
   return [
@@ -25,7 +27,7 @@ export function scopingText({ key }: Pick<JiraLink, 'key'>, { madeAt, goal, fact
     '',
     `Advice: ${triage.advice}. ${line(triage.why)}`,
     ...(goal === '' ? [] : ['', '## Goal', '', begins(goal)]),
-    ...section('Questions to the person', triage.questions.map(({ story, text, why }) => (echoes(text, orders) ? about(story, 'The person saw a question that repeats a text left out below.') : `${about(story, text)}${why.trim() === '' ? '' : ` (${line(why)})`}`))),
+    ...section('Questions to the person', triage.questions.map(({ story, text, why, flagged }) => (echoes(text, orders) || (unknown && flagged === true) ? about(story, 'The person saw a question that may repeat a text left out below.') : `${about(story, text)}${why.trim() === '' ? '' : ` (${line(why)})`}`))),
     ...section('Already in the code', triage.already.map(({ story, how, where }) => `${story}, ${how}${where.trim() === '' ? '' : `: ${line(where)}`}`)),
     ...section('Rules', of('rule')),
     ...section('Examples', of('example')),

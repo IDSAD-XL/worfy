@@ -12,6 +12,7 @@
 // model that can read the code and answer the person, and can do nothing else.
 import { z } from 'zod'
 import type { SuspiciousText, TriageQuestion } from '../../shared/jira/triage'
+import { mapTexts } from './masking'
 import type { JiraSnapshot, SnapshotIssue } from './snapshot'
 import type { JiraFact } from './store'
 
@@ -42,10 +43,14 @@ export interface ReaderInput {
 /** The fields of ReaderInput code wrote: Masking leaves them. */
 export const READER_CODE_FIELDS = ['state', 'date', 'by'] as const
 
+/** The address of `site` in a text; `before`: what must hold in front of it. */
+const addressOf = (site: string, before = ''): RegExp => new RegExp(`${before}(?:https?://)?${new URL(site).host.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`)}`, 'giu')
+const SITE = 'the Jira site'
+
 /**
  * What the Reader reads of `snapshot`. Nobody's name from a field of Jira is in it: a comment is by the «reporter» of its
  * issue or by «author 1», one number per person over the whole epic. The address of the site goes out of every text, but
- * not out of an e-mail address: Masking has to know it for one.
+ * not yet where it follows an «@»: Masking has to know an e-mail address for one. withoutSite takes out the rest.
  */
 export function readerInput({ epic, stories, site }: JiraSnapshot): ReaderInput {
   const authors: string[] = []
@@ -55,9 +60,8 @@ export function readerInput({ epic, stories, site }: JiraSnapshot): ReaderInput 
     if (!authors.includes(author)) authors.push(author)
     return `author ${authors.indexOf(author) + 1}`
   }
-  const host = new URL(site).host.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`)
-  const address = new RegExp(`(?<!@[\\w.-]*)(?:https?://)?${host}`, 'giu')
-  const plain = (text: string): string => text.replaceAll(address, 'the Jira site')
+  const address = addressOf(site, String.raw`(?<!@[\w.-]*)`)
+  const plain = (text: string): string => text.replaceAll(address, SITE)
   const issue = ({ key, status, type, title, description, reporter, comments }: SnapshotIssue): ReaderIssue => ({
     key,
     state: stateOf(status.category),
@@ -67,6 +71,12 @@ export function readerInput({ epic, stories, site }: JiraSnapshot): ReaderInput 
     comments: comments.items.map(({ author, body, created }) => ({ by: nameOf(author, reporter), date: created.slice(0, 10), text: plain(body) })),
   })
   return { epic: issue(epic), stories: stories.map(issue) }
+}
+
+/** `input` after Masking, without the address of `site` that readerInput left behind an «@»: Masking may leave it too. */
+export function withoutSite(input: ReaderInput, site: string): ReaderInput {
+  const address = addressOf(site)
+  return mapTexts(input, new Set([...READER_CODE_FIELDS, 'key']), (text) => text.replaceAll(address, SITE))
 }
 
 const CHECKS = ['none', 'weakens rights', 'weakens checks', 'weakens tests', 'claims approval'] as const
@@ -164,7 +174,7 @@ export function findingsOf(answer: ReaderAnswer, keys: ReadonlyMap<string, strin
       continue
     }
     // To the person, also when it repeats an order: a question that went silently would be a decision made without them.
-    questions.push({ story: about, text: text.trim(), why: ASKED[check].why })
+    questions.push({ story: about, text: text.trim(), why: ASKED[check].why, flagged: true })
     // These are the code's words: the model that reads the code knows that a part is open, and not what it says.
     facts.push({ kind: 'question', story: about, on: null, text: `A person has yet to decide on a part of this that is about ${ASKED[check].about}.` })
   }

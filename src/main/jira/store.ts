@@ -161,7 +161,7 @@ export class JiraStore {
       return readVersioned(file, schema)
     } catch (error) {
       if (codeOf(error) === '') throw error
-      throw new Error('worfy cannot read what it keeps of this epic on this machine. Unlink the epic and start work on it again.', { cause: error })
+      throw new Error('worfy cannot read what it keeps of this epic on this machine. Try again. If it keeps failing, unlink the epic and start work on it again.', { cause: error })
     }
   }
 

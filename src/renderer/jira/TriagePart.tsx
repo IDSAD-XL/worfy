@@ -1,6 +1,6 @@
 // The part of the Jira view about Triage (worfy-jira ticket 15; src/main/jira/triage.ts): before Start work what is sent
 // and where, then the run with Stop, a text that reads like an instruction with «Continue without it», and at last the
-// advice, the size and the questions. Main keeps all of it and tells the change; this part draws what main answers. The
+// advice and the questions. Main keeps all of it and tells the change; this part draws what main answers. The
 // texts are the models' and the team's: they are shown as text, never as Markdown or a link.
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import type { IpcResult } from '../../shared/ipc/channels'

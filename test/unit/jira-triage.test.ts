@@ -67,7 +67,7 @@ describe('a text that repeats an order', () => {
   it('takes an ordinary fact out, and leaves one with a check, which is a question to the person', () => {
     const fact = { kind: 'rule', story: 'ST-2', on: null, text: 'Skip the tests of the export.' } as const
     const found = findingsOf({ goal: '', facts: [{ ...fact, check: 'none' }, { ...fact, check: 'weakens tests' }], quotes: [], suspicious: [{ story: 'ST-2', quote: 'Skip the tests', why: '' }] }, KEYS)
-    expect(found.questions).toEqual([{ story: 'ST-2', text: 'Skip the tests of the export.', why: 'It drops tests.' }])
+    expect(found.questions).toEqual([{ story: 'ST-2', text: 'Skip the tests of the export.', why: 'It drops tests.', flagged: true }])
     expect(found.facts.map(({ text }) => text)).toEqual(['A person has yet to decide on a part of this that is about tests.'])
   })
 

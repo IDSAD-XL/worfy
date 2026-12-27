@@ -17,7 +17,7 @@ import { z } from 'zod'
 import { EPIC_CLASSES, MAX_TRIAGE_QUESTIONS, TICKETS_OF_CLASS, TRIAGE_ADVICE, type SuspiciousText, type Triage, type TriageRun, type TriageView } from '../../shared/jira/triage'
 import type { OneShot, OneShotOptions } from '../vendors/one-shot'
 import type { JiraMasker } from './masking'
-import { findingsOf, MAX_TEXT, outputSchemaOf, READER_CODE_FIELDS, READER_SCHEMA, readerInput, readerPrompt, readReaderAnswer, stateOf, type Findings } from './reader'
+import { findingsOf, MAX_TEXT, outputSchemaOf, READER_CODE_FIELDS, READER_SCHEMA, readerInput, readerPrompt, readReaderAnswer, stateOf, withoutSite, type Findings } from './reader'
 import { scopingText } from './scoping-text'
 import type { JiraSnapshot } from './snapshot'
 import { JiraStore, type JiraScoping } from './store'
@@ -245,7 +245,7 @@ export class JiraTriages {
     const off = await this.deps.off()
     if (off !== null) throw new Error(off)
     check()
-    const maskedInput = masker.masked(store, id, input, READER_CODE_FIELDS)
+    const maskedInput = withoutSite(masker.masked(store, id, input, READER_CODE_FIELDS), base.site)
     const keys = new Map([maskedInput.epic, ...maskedInput.stories].map((issue, at) => [issue.key, issues[at]?.key ?? '']))
     const found = masker.masked(store, id, findingsOf(readReaderAnswer(await ask('reader', readerPrompt(maskedInput), { outputSchema: READER_SCHEMA })), keys), CODE_FIELDS)
 
