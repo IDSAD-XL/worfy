@@ -1,6 +1,6 @@
 # Project panel
 
-> Перевод [английской версии](../project-panel.md), commit `9ec4a796`.
+> Перевод [английской версии](../project-panel.md), commit `36b57a05`.
 
 Где открывается окно и что стоит рядом с разговором Orchestrator-а. Два Feature. **Старт окна** — вид, на котором
 открывается окно: разговор Orchestrator-а Project-а или Canvas. **Project panel** стоит справа от этого разговора и
