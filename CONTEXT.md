@@ -412,7 +412,7 @@ Epic или отдельная задача в Jira, с которой чело�
 _Avoid_: Epic (это только Epic worfy), эпик, issue
 
 **Story**:
-Задача внутри Jira epic-а, как бы её тип ни назывался у команды. Живёт в Jira; worfy её не заводит и не меняет. Новая story из ответа на вопрос помечена `New story` и есть только в плане. Это не Code story, не PR story и не Epic story: те рассказывают о коде ([ADR-0127](docs/adr/0127-main-reads-jira-through-an-integration.md)).
+Задача внутри Jira epic-а, как бы её тип ни назывался у команды. Живёт в Jira; в Async worfy её не заводит и не меняет, запись есть только в режиме Sync. Новая story из ответа на вопрос помечена `New story` и есть только в плане. Это не Code story, не PR story и не Epic story: те рассказывают о коде ([ADR-0127](docs/adr/0127-main-reads-jira-through-an-integration.md)).
 _Avoid_: Ticket (это задача worfy), sub-task, user story
 
 **Jira snapshot**:
