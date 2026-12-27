@@ -20,8 +20,10 @@ export interface MoveWorkflowProps {
   severalRepos: boolean
   /** Why the move cannot start now (unsaved edits, another write running); null — it can. */
   blocked: string | null
-  /** A move is running. */
+  /** A move is running: the button says so. */
   moving: boolean
+  /** The form is closed for now (a move or a Save runs, or the Profile is read again): no move starts. */
+  locked: boolean
   /** Runs the move: `folder` is the Workflow folder of Silent mode, null — the default one. */
   onMove: (to: ProfileMode, folder: string | null) => Promise<void>
 }
@@ -48,7 +50,7 @@ function moveSummary(to: ProfileMode, repository: string, folder: string | null)
     : `${FILES} move from ${folder === null ? DEFAULT_FOLDER : `the Workflow folder ${folder}`} back into the repository ${repository}: one commit adds them to the repository, one removes them from the folder. ${SEEN_IN_MAIN} ${STOPS}`
 }
 
-export function MoveWorkflow({ mode, repository, folder: current, severalRepos, blocked, moving, onMove }: MoveWorkflowProps) {
+export function MoveWorkflow({ mode, repository, folder: current, severalRepos, blocked, moving, locked, onMove }: MoveWorkflowProps) {
   const to: ProfileMode = mode === 'silent' ? 'full' : 'silent'
   const label = to === 'silent' ? 'Move to Silent mode…' : 'Move to Full mode…'
   const [open, setOpen] = useState(false)
@@ -64,7 +66,7 @@ export function MoveWorkflow({ mode, repository, folder: current, severalRepos, 
   }
 
   const start = async (): Promise<void> => {
-    if (moving || blocked !== null || folderProblem !== null) return
+    if (locked || blocked !== null || folderProblem !== null) return
     await onMove(to, to === 'silent' && chosen !== '' ? chosen : null)
     setOpen(false)
     setFolder('')
@@ -84,7 +86,7 @@ export function MoveWorkflow({ mode, repository, folder: current, severalRepos, 
                 style={{ ...fieldStyles.input, ...(folderProblem ? fieldStyles.invalid : {}) }}
                 value={folder}
                 placeholder="Empty: the default folder beside the profile"
-                disabled={moving}
+                disabled={locked}
                 aria-invalid={folderProblem ? 'true' : undefined}
                 onChange={(event) => setFolder(event.target.value)}
                 data-testid="move-workflow-folder"
@@ -100,20 +102,20 @@ export function MoveWorkflow({ mode, repository, folder: current, severalRepos, 
             <button
               type="button"
               className="w-action w-action--primary"
-              disabled={moving || blocked !== null || folderProblem !== null}
+              disabled={locked || blocked !== null || folderProblem !== null}
               onClick={() => void start()}
               data-testid="move-workflow-confirm"
             >
               {moving ? 'Moving…' : 'Move files'}
             </button>
-            <button type="button" className="w-action" disabled={moving} onClick={() => setOpen(false)}>
+            <button type="button" className="w-action" disabled={locked} onClick={() => setOpen(false)}>
               Cancel
             </button>
           </div>
         </div>
       ) : (
         <div style={styles.row}>
-          <button type="button" className="w-action" disabled={blocked !== null || moving} onClick={() => setOpen(true)} data-testid="move-workflow-open">
+          <button type="button" className="w-action" disabled={blocked !== null || locked} onClick={() => setOpen(true)} data-testid="move-workflow-open">
             {label}
           </button>
         </div>

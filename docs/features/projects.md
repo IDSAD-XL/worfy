@@ -119,7 +119,7 @@ Before it starts, the move writes a marker beside `profile.json` (`.move-in-prog
 Profile is written or the rollback is whole. When worfy quits or the machine goes down in between, the form says a move
 was stopped half-way: some of the files may be missing on one side until the next move. The next move rolls that one
 back first and then moves (or only removes the marker when the Profile had been written). The answer says that the files
-came back, whatever comes of the new move. What a person did since is left as it is, and only what is in the way stops the
+came back, or that none is missing, whatever comes of the new move. What a person did since is left as it is, and only what is in the way stops the
 rollback; the reason says how to go on, and the marker stays until then:
 
 - a copy was changed at the new place: take your version elsewhere, delete that copy, move again;
@@ -135,7 +135,9 @@ files come back (or the copies go) as a change that is not committed yet: the re
 the next move, and so has every refusal until it is run (a stash would take these files out of the move). The command commits these
 files by name and nothing else a person has staged; more than 20 names go into a list beside the marker
 (`.move-files-repository`, `.move-files-workflow`), which the next move deletes. A Ticket somebody renamed or deleted after the move had
-begun to delete comes back too: the reason says to delete it again first, and names a file the history has another version of
+begun to delete comes back too: the reason says to delete it again first, with a plain `rm` (after `git rm` the command, which names
+the file, fails); to delete all the files of that command, or the only one, it has a `git rm` to run instead, for nothing would be left to commit. When
+they are gone already, the next refusal has the command that takes them out of what is staged. The reason names a file the history has another version of
 since. Uncommitted changes and new files stop the rollback no more than that; the move after it refuses them as always. A file of the
 move that is not as committed after the rollback is named: somebody edited it, or git was cut off while writing it. The
 copies are deleted one by one by name: a folder goes only once it is empty, and a repository the move made only with no
@@ -703,6 +705,9 @@ holds worfy up. Removing the Project from the list does not end its pause.
   finish are. Save writes the fields through `harness/bin/profile-set`,
   with a commit in the Harness home's git, and only while the Profile still has what the form read. If it changed in
   between, Save is refused with "The profile changed since you opened it", and the form shows the Profile as it is now.
+  While the Profile is read again, after such a Save and after every move of the workflow files, all fields and buttons that
+  change it are closed until the answer. When that read fails, the form stays as it was, unsaved edits too, with the reason above it;
+  the next Save or move finds out by itself that the Profile changed, and reads it again.
   "Change account…" opens the GitHub account step of "Add project": it lists the accounts gh knows with their push
   access and marks the Profile's account while gh lists it. Loading the list changes nothing; only an account picked
   there sets the account and its finish, and Save waits while the accounts load. When they cannot be read, the step gives

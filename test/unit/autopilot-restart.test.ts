@@ -217,6 +217,37 @@ describe('heldTickets: the Tickets of the cut-off Wave whose implementer has an 
     })
   })
 
+  describe('a Ticket the Wave left out for a live background task (worfy-polish ticket 508)', () => {
+    const WAVE = cut.startedAt!
+    const impl03 = implementer('impl03', 3, 'git push origin demo/03')
+    const at = (times: Record<string, number>, subagents: Record<string, object[]>, wave: Partial<CutOffWave>) =>
+      heldTickets({ ...files([prompt], subagents), modifiedAt: (file) => Promise.resolve(times[path.basename(file, '.jsonl').slice('agent-'.length)] ?? null) }, { ...cut, ...wave })
+
+    it('is held by its Subagent, whenever that one wrote last, also when no Ticket of the Wave is in work', async () => {
+      const HELD = [{ ticket: 3, actions: ['git push origin demo/03'] }]
+      expect(await at({ impl03: WAVE + MINUTE }, { impl03 }, { leftOut: [3] })).toEqual(HELD)
+      expect(await at({ impl03: WAVE - MINUTE }, { impl03 }, { leftOut: [3] })).toEqual(HELD)
+      expect(await at({ impl03: WAVE - MINUTE }, { impl03 }, { leftOut: [3], tickets: [] })).toEqual(HELD)
+      expect(await at({ impl03: WAVE - MINUTE }, { impl03: implementer('impl03', 3, 'git status') }, { leftOut: [3] })).toEqual([])
+    })
+
+    it('does not make an older Subagent of another Ticket count, nor one bound to no Ticket or to that number in another Epic', async () => {
+      const impl01 = implementer('impl01', 1, 'gh pr merge 41 --squash')
+      const helper = [
+        { type: 'user', isSidechain: true, agentId: 'helper', sessionId: SESSION, timestamp: '2026-11-15T09:00:00.000Z', message: { role: 'user', content: 'Push the notes' } },
+        call('t-helper', 'git push origin notes', 'helper'),
+      ]
+      const other = [
+        { type: 'user', isSidechain: true, agentId: 'other', sessionId: SESSION, timestamp: '2026-11-15T09:00:00.000Z', message: { role: 'user', content: 'Implement the ticket .scratch/other/issues/03-ticket-3.md' } },
+        call('t-other', 'git push origin other/03', 'other'),
+      ]
+      const workflow = { epics: ['demo', 'other'], tickets: [...cut.workflow!.tickets, { epic: 'other', num: 3, state: 'work' as const }] }
+      expect(await at({ impl01: WAVE - MINUTE, helper: WAVE - MINUTE, other: WAVE - MINUTE }, { impl01, helper, other }, { leftOut: [3], workflow })).toEqual([])
+      // Since the Wave began the one bound to no Ticket may have worked on any of them.
+      expect((await at({ helper: WAVE }, { helper }, { leftOut: [3] })).map((each) => each.ticket)).toEqual([1, 2, 3])
+    })
+  })
+
   it('reads nothing for another Vendor, without a session or a transcript', async () => {
     const deps = files([prompt, call('t-own', 'gh pr merge 41 --squash')], {})
     expect(await heldTickets(deps, { ...cut, vendor: 'codex' })).toEqual([])

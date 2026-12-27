@@ -11,7 +11,9 @@
 // Orchestrator itself, or of a Subagent bound to no Ticket, cannot be put on one Ticket: it holds every Ticket of the
 // Wave. Only the Subagents that wrote since the Wave began count (worfy-polish ticket 421): the session may be older than
 // the Wave, and a Subagent cut off in it before then did not work on the Wave's Tickets. One whose file's time cannot
-// be read counts, and so does every one of a Wave whose start cannot be read. The exception is a Ticket a person started
+// be read counts, and so does every one of a Wave whose start cannot be read. And so does a Subagent of a Ticket that Wave
+// left out for a live background task of its Session (`leftOut`, worfy-polish ticket 508): it was at work before the Wave,
+// and one in a long call writes nothing meanwhile. Such a Ticket is held as those of the Wave are. The exception is a Ticket a person started
 // again in the same session after a Force stop: a new Wave began with it, so the call from before the stop does not hold it.
 //
 // Each held Ticket comes with worfy's summary of the calls that hold it (ExternalAction.description: `gh pr merge
@@ -49,6 +51,8 @@ export interface CutOffWave {
   startedAt: number | null
   /** The Tickets of the Wave still in work. */
   tickets: readonly number[]
+  /** The Tickets the Wave left out for a background task alive in its Session (`held` of its `wave-started`); absent: none. */
+  leftOut?: readonly number[]
   /** The workflow model as a Binding needs it; undefined when there is none. */
   workflow: BindingWorkflow | undefined
 }
@@ -117,9 +121,10 @@ export async function subagentsBeside(
   return subagents
 }
 
-/** The Tickets of `cut` that wait for a person, in number order, each with its calls; none when nothing could be read. */
+/** The Tickets of `cut`, those the Wave left out too, that wait for a person, in number order, each with its calls; none when nothing could be read. */
 export async function heldTickets(deps: HeldTicketsDeps, cut: CutOffWave): Promise<HeldTicket[]> {
-  if (cut.tickets.length === 0 || cut.session === null || cut.vendor !== 'claude') return []
+  const leftOut = new Set(cut.leftOut)
+  if ((cut.tickets.length === 0 && leftOut.size === 0) || cut.session === null || cut.vendor !== 'claude') return []
   const readLines = deps.readLines ?? readLinesOf
   const path = await deps.transcriptPath(cut.root, cut.session)
   if (path === null) return []
@@ -127,11 +132,15 @@ export async function heldTickets(deps: HeldTicketsDeps, cut: CutOffWave): Promi
   if (lines === null) return []
   const modifiedAt = deps.modifiedAt ?? modifiedAtOf
   const { startedAt } = cut
-  const subagents = await subagentsBeside(deps, path, async ({ file }) => {
+  /** The Subagents that wrote last before the Wave began: only one of a Ticket it left out counts. */
+  const older = new Set<string>()
+  const subagents = await subagentsBeside(deps, path, async ({ agentId, file }) => {
     // A time that cannot be parsed (NaN) is not known either: no file is older than it.
     if (startedAt === null || Number.isNaN(startedAt)) return true
     const modified = await modifiedAt(file)
-    return modified === null || modified >= startedAt
+    if (modified === null || modified >= startedAt) return true
+    older.add(agentId)
+    return leftOut.size > 0
   })
   // The record unknownSideEffects reads only for its Node; the Run's Orchestrator is the one here.
   const session: LiveSession = {
@@ -146,12 +155,13 @@ export async function heldTickets(deps: HeldTicketsDeps, cut: CutOffWave): Promi
     continuedAt: [],
   }
   const found = unknownSideEffects({ session, events: lastTurn(mainThreadEvents(parseTranscriptLines(lines))), subagents, workflow: cut.workflow })
-  const wave = new Set(cut.tickets)
+  const wave = new Set([...cut.tickets, ...leftOut])
   const own = new Map<number, string[]>()
   // The calls that hold every Ticket of the Wave: the Orchestrator's own, and those of a Subagent bound to no Ticket.
   const every = found.session.map((call) => call.description)
   for (const subagent of found.subagents) {
     const ticket = subagent.ticket
+    if (older.has(subagent.agentId) && (ticket?.epic !== cut.epic || !leftOut.has(ticket.num))) continue
     const descriptions = subagent.calls.map((call) => call.description)
     if (ticket === null) every.push(...descriptions)
     // A Subagent of another Ticket is no implementer of this Wave (the session may be older than the Wave).

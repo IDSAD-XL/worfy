@@ -80,7 +80,7 @@ const everyKind: JournalEvent[] = [
   { ...base, at: at(33), kind: 'guard-deny', session: 'abc-123', rule: 'verification-path', tool: 'Write', command: 'Write ~/repo/.github/workflows/ci.yml', refusedAt: at(32), agent: 'worfy:implementer', ticket: 'worfy-x/07' },
   { ...base, at: at(34), kind: 'human-input', source: 'worfy', what: 'message to the Orchestrator' },
   { ...base, at: at(35), kind: 'background-tasks', tasks: [{ id: 'task-1', type: 'local_agent', description: 'Implement 01' }] },
-  { ...base, at: at(36), kind: 'run-stopping', reason: 'user-stop', wave: 1, tickets: ['01', '02'], inWork: ['01'] },
+  { ...base, at: at(36), kind: 'run-stopping', reason: 'user-stop', wave: 1, tickets: ['01', '02'], inWork: ['01'], left: ['02'], held: ['03'] },
   { ...base, at: at(37), kind: 'gate-queue', text: '/worfy:gate-queue' },
   { ...base, at: at(38), kind: 'gate-queue-finished' },
   stopped,

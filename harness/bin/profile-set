@@ -437,7 +437,7 @@ function moveFiles() {
     } catch {}
     if (!isObject(resolved)) die(1, `bin/profile --json could not be read (exit ${shown.status}): ${(shown.stderr || "").trim().split("\n")[0]} — nothing moved`)
     // What was put back on the way here is said whatever comes of this move: the files are where they were not a moment ago.
-    const first = recovered === null ? [] : [{ path: "", message: recovered.finished ? "a move stopped half-way before had finished, and its marker was removed" : `a move stopped half-way before was rolled back first: its files are back in ${[recovered.source, ...recovered.differ].join("; ")}` }]
+    const first = recovered === null ? [] : [{ path: "", message: recovered.finished ? "a move stopped half-way before had finished, and its marker was removed" : `a move stopped half-way before was rolled back first: ${[recovered.came, ...recovered.differ].join("; ")}` }]
     const { problems, plan } = planMove({ profile, resolved, to: moveTo, folder: moveFolder, profileDir: dir, gh: process.env.PROFILE_SET_GH || "gh" })
     if (problems.length > 0) refuse([...first, ...problems.map((message) => ({ path: "", message: `${message} — nothing moved` }))])
     let state

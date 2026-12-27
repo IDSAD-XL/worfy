@@ -11,7 +11,8 @@
 // changes the form, never the load of the accounts, and Save waits while they load. `mode` and the Workflow
 // folder are shown, not edited: they change by moving the workflow files, the action beside them
 // (MoveWorkflow.tsx, `profileEdit.move`, ticket 81), after which the form reads the Profile again; the name
-// holds the Profile's folder and stays.
+// holds the Profile's folder and stays. While the Profile is read again the form stands closed, since the answer
+// replaces its values; a read that fails leaves the form and what is typed, with the reason above it (ticket 508).
 //
 // The Merge section holds the merge-condition fields the Harness's guard closes to agents (worfy-profile-proposal
 // ticket 01): its refusal sends the owner to this form, so each of them is here.
@@ -99,7 +100,14 @@ const styles = {
   footerError: { flex: 1, minWidth: 0, fontSize: 'var(--text-12)', color: 'var(--blocked-text)', overflowWrap: 'anywhere' },
 } satisfies Record<string, CSSProperties>
 
-type Load = { kind: 'loading' } | { kind: 'failed'; reason: string } | { kind: 'form'; read: Extract<ProfileEditRead, { available: true }> }
+type Load =
+  | { kind: 'loading' }
+  | { kind: 'failed'; reason: string }
+  /** `answered`: which read (the count `reads`) was answered last; `stale`: why that one failed, so `read` is an earlier one's, or null. */
+  | { kind: 'form'; read: Extract<ProfileEditRead, { available: true }>; answered: number; stale: string | null }
+
+/** PROFILE_CHANGED when the Profile could not be read again: the form does not show it as it is now. */
+const CHANGED_UNREAD = 'The profile changed since you opened it.'
 
 /** How long an edit waits for the next one before the Harness checks the values, as on "Add project". */
 export const CHECK_DELAY_MS = 350
@@ -142,7 +150,7 @@ export function EditProfile({ project, machine, readOnly, onClose, onSaved }: Ed
   /** Why the form is only shown, without Save: the Project is shared read-only, or it is of a Linked machine; null — editable. */
   const viewOnly = readOnly ?? (thisMachine ? null : LINKED_NOTE)
   const [load, setLoad] = useState<Load>({ kind: 'loading' })
-  /** Bumped to read the Profile again (after a refused fingerprint). */
+  /** Bumped to read the Profile again (after a refused fingerprint, or any answer of a move). */
   const [reads, setReads] = useState(0)
   const [values, setValues] = useState<ProfileEditValues>({})
   const [issues, setIssues] = useState<ProfileEditIssue[]>([])
@@ -164,12 +172,17 @@ export function EditProfile({ project, machine, readOnly, onClose, onSaved }: Ed
   useEffect(() => {
     let active = true
     const root = { root: project.path }
+    // `instead`: the whole sentence for a first read, which has no form to stand above.
+    const failed = (reason: string, instead = reason): void => {
+      setLoad((current) => (current.kind === 'form' ? { ...current, answered: reads, stale: reason } : { kind: 'failed', reason: instead }))
+      setMessage((current) => (current?.text === PROFILE_CHANGED ? { ...current, text: CHANGED_UNREAD } : current))
+    }
     void (machine === undefined ? invoke('profileEdit.read', root) : invokeOn(machine, 'profileEdit.read', root)).then((result) => {
       if (!active) return
-      if (!result.ok) setLoad({ kind: 'failed', reason: failureReason('profileEdit.read', result.error) })
-      else if (!result.value.available) setLoad({ kind: 'failed', reason: `The profile cannot be edited here: ${result.value.reason}.` })
+      if (!result.ok) failed(failureReason('profileEdit.read', result.error))
+      else if (!result.value.available) failed(result.value.reason, `The profile cannot be edited here: ${result.value.reason}.`)
       else {
-        setLoad({ kind: 'form', read: result.value })
+        setLoad({ kind: 'form', read: result.value, answered: reads, stale: null })
         setValues(result.value.values)
         setIssues([])
       }
@@ -186,7 +199,9 @@ export function EditProfile({ project, machine, readOnly, onClose, onSaved }: Ed
 
   const read = load.kind === 'form' ? load.read : null
   const edited = read !== null && JSON.stringify(values) !== JSON.stringify(read.values)
-  const locked = saving || moving || viewOnly !== null
+  /** The Profile is being read again: its answer replaces the values, so nothing is typed over them until then. */
+  const rereading = load.kind === 'form' && load.answered !== reads
+  const locked = saving || moving || rereading || viewOnly !== null
   const { asking, close: closeOrAsk, keep, answerByEdit, cancelButton } = useDiscardQuestion({ edited, onClose })
 
   const check = async (next: ProfileEditValues): Promise<void> => {
@@ -371,6 +386,11 @@ export function EditProfile({ project, machine, readOnly, onClose, onSaved }: Ed
     body = (
       // Keyed by the fingerprint: a Profile read again starts the list inputs from its values.
       <div key={load.read.fingerprint}>
+        {load.stale !== null ? (
+          <p role="alert" style={{ ...fieldStyles.fieldError, margin: '0 0 var(--space-3)' }} data-testid="edit-profile-stale">
+            The profile could not be read again, so the form shows what it had read before: {load.stale}
+          </p>
+        ) : null}
         {general.length > 0 ? (
           <ul style={styles.issues} role="alert" aria-label="Problems">
             {general.map((issue, index) => (
@@ -405,6 +425,7 @@ export function EditProfile({ project, machine, readOnly, onClose, onSaved }: Ed
                   folder={typeof folder === 'string' ? folder : null}
                   severalRepos={load.read.severalRepos}
                   moving={moving}
+                  locked={locked}
                   blocked={edited ? 'Save or cancel your edits first: the move reads the profile again.' : null}
                   onMove={move}
                 />
@@ -540,7 +561,7 @@ export function EditProfile({ project, machine, readOnly, onClose, onSaved }: Ed
     )
   }
 
-  const canSave = read !== null && edited && !checking && !saving && !readingAccounts && viewOnly === null && issues.length === 0
+  const canSave = read !== null && edited && !checking && !readingAccounts && !locked && issues.length === 0
   const footerText =
     viewOnly !== null ? (
       <span className="w-read-only-note" style={styles.footerMessage} data-testid="edit-profile-read-only">

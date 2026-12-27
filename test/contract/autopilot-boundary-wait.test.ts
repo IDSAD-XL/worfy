@@ -8,7 +8,7 @@
 // The first Session plays HELD: the turn of Wave 1 ends only when the test lets it, after the test has moved the clock
 // past the end of the Start window, or the week's number past the day's share. Without PR reads, for the reason
 // autopilot-faults-ladder.test.ts gives.
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { JournalEvent } from '../../src/shared/autopilot/journal'
@@ -70,6 +70,12 @@ const heldTwice = (task = false): FaultScript => {
 }
 /** The held turn of a later Session: of the second Epic's Wave, or of a continuation. */
 const LATER_TURN = 'later-turn'
+const HELD_LATER = heldUntil(LATER_TURN)
+/** The turns of `script` after its first one, for the Session after that of Wave 1. */
+const afterWave1 = (script: FaultScript): FaultScript => {
+  const lines = script as Record<string, unknown>[]
+  return lines.slice(lines.findIndex((line, at) => at > 0 && line.fake === 'wait_message'))
+}
 
 /** The run starts at 06:10, inside the window; the turn of Wave 1 ends at 07:30, outside it. */
 const WINDOW = { from: 23, to: 7 }
@@ -789,6 +795,428 @@ describe('a continuation that waits before its Wave (worfy-polish ticket 444)', 
     expect(end(h)).toMatchObject({ reason: 'session-closed' })
     expect(end(h)).not.toHaveProperty('tickets')
     expect(h.state().resumable).toEqual([])
+  })
+
+  /** The Ticket's file says `status`, and the watch has not told the run yet. */
+  const setQuietly = (h: FaultRun, name: string, status: string, epic = EPIC): void => {
+    const file = join(h.repo, '.scratch', epic, 'issues', name)
+    writeFileSync(file, readFileSync(file, 'utf8').replace(/^Status: .*$/mu, `Status: ${status}`))
+  }
+
+  /** While the run waits for the Start window a person asks the Orchestrator for more, and that turn ends with a background task alive. */
+  async function taskDuringTheWait(h: FaultRun): Promise<void> {
+    const session = h.registry.get((await h.orchestrators.open(PROJECT)).sessionId!)
+    expect(session.send('Go on with Ticket 01')).toBe('sent')
+    h.releases.release(PERSON_TURN)
+    await until(() => session.state === 'idle' && session.backgroundTasks().length === 1, 'the end of the turn, its task alive')
+  }
+
+  it('a person starts a background task while the first Wave of a run waits for the Start window: the Wave goes without the Ticket the run before left, and the next one takes it once the task has ended (worfy-polish 508)', async () => {
+    const h = run({ scripts: [HELD, afterWave1(heldTwice(true)), SCRIPT], marks: 'claimed' })
+    await continuationWaits(h)
+    await h.autopilot.stop(PROJECT)
+    await h.stopped(1)
+    h.setStatus(2, 'open')
+    await h.autopilot.start(PROJECT, EPIC, { mode: 'start-window' })
+    await h.untilRun(2, () => h.state().status === 'waiting' && h.kinds(2).at(-1) === 'waiting-until', 'the wait of run 2')
+    await taskDuringTheWait(h)
+    h.setMarks('claimed')
+    h.clock.advanceTo(OPENS_AT)
+    await h.untilRun(2, () => statusLines(h.journal(2), '02').includes('claimed'), 'the claim of 02 in run 2')
+    expect(ofKind(h.journal(2), 'wave-started')).toMatchObject([{ tickets: ['02'], held: ['01'] }])
+    h.setStatus(2, DONE)
+    await h.untilRun(2, () => statusLines(h.journal(2), '02').at(-1) === 'done', 'done of 02 in run 2')
+    h.releases.release(LATER_TURN)
+    await h.untilRun(2, () => waves(h, 2).length === 2, 'the second Wave of run 2')
+    expect(waves(h, 2)[1]).toEqual({ epic: EPIC, tickets: ['01'] })
+    await h.autopilot.forceStop(PROJECT)
+  })
+
+  it.each([
+    ['no-ready-wave', false],
+    ['no-ready-wave', true],
+    ['blocked-tickets', true],
+  ])('a person starts one while a continuation waits for it, and nothing else is ready: the run stops and says why, and the next one takes the Ticket (worfy-polish 508; %s, after a restart of worfy: %s)', async (reason, restart) => {
+    const h = run({ scripts: [heldTwice(true), SCRIPT], marks: 'claimed' })
+    await continuationWaits(h)
+    await taskDuringTheWait(h)
+    // Blocked by hand: no Ticket the run was to take.
+    if (reason === 'blocked-tickets') h.setStatus(2, 'blocked — 2026-11-05')
+    h.clock.advanceTo(OPENS_AT)
+    await h.stopped(1)
+    expect(waves(h)).toHaveLength(1)
+    expect(end(h)).toMatchObject({ reason, held: ['01'] })
+    expect(h.state()).toMatchObject({ reason, message: 'Ticket 01 is held: a background task of the Orchestrator\'s Session still runs and may work on it ("Ticket 01 again")', resumable: [1] })
+    if (restart) {
+      await h.registry.haltAll(100)
+      h.restartApp()
+    } else h.releases.release(LATER_TURN)
+    const session = restart ? null : h.registry.get((await h.orchestrators.open(PROJECT)).sessionId!)
+    if (session !== null) {
+      expect(session.send('Is it done?')).toBe('sent')
+      await until(() => session.state === 'idle' && session.backgroundTasks().length === 0, 'the end of the task')
+    }
+    h.setMarks('none')
+    expect(await h.start()).toEqual({ refusal: null })
+    await h.untilRun(2, () => waves(h, 2).length === 1, 'the Wave of run 2')
+    expect(waves(h, 2)).toEqual([{ epic: EPIC, tickets: ['01'] }])
+    await h.autopilot.forceStop(PROJECT)
+  })
+
+  it.each([false, true])('the Ticket held is done, and the watch has not said so when the run stops: nothing is said to be held (worfy-polish 508; another Epic follows: %s)', async (another) => {
+    const h = run({ scripts: [heldTwice(true), HELD_LATER], marks: 'claimed', secondEpic: another })
+    await stoppedWithLiveTask(h)
+    h.setStatus(2, 'open')
+    h.setMarks('claimed')
+    await h.autopilot.start(PROJECT, EPIC, another ? { epics: [EPIC, EPIC_B] } : {})
+    await h.untilRun(2, () => statusLines(h.journal(2), '02').includes('claimed'), 'the claim of 02 in run 2')
+    expect(ofKind(h.journal(2), 'wave-started')).toMatchObject([{ tickets: ['02'], held: ['01'] }])
+    setQuietly(h, '01-ticket-1.md', DONE)
+    setQuietly(h, '02-ticket-2.md', DONE)
+    setQuietly(h, '03-ticket-3.md', DONE)
+    h.releases.release(LATER_TURN)
+    if (another) await h.untilRun(2, () => waves(h, 2).length === 2, 'the Wave of the second Epic')
+    else await h.stopped(2)
+    expect(h.state().message).toBeNull()
+    expect(h.states.map((state) => state.message).filter((message) => message?.includes('held') === true)).toEqual([])
+    await h.autopilot.forceStop(PROJECT)
+  })
+
+  it('the Ticket held is merged and its done mark waits: the next Epic of the queue does not take its own claimed Ticket of that number (worfy-polish 508)', async () => {
+    const h = run({ scripts: [heldTwice(true), HELD_LATER], marks: 'claimed', secondEpic: true })
+    setQuietly(h, '01-ticket-1.md', CLAIMED, EPIC_B)
+    await stoppedWithLiveTask(h)
+    h.setStatus(2, 'open')
+    h.setMarks('claimed')
+    await h.autopilot.start(PROJECT, EPIC, { epics: [EPIC, EPIC_B] })
+    await h.untilRun(2, () => statusLines(h.journal(2), '02').includes('claimed'), 'the claim of 02 in run 2')
+    setQuietly(h, '01-ticket-1.md', `${CLAIMED}\nDone pending: 41`)
+    setQuietly(h, '02-ticket-2.md', DONE)
+    setQuietly(h, '03-ticket-3.md', DONE)
+    h.releases.release(LATER_TURN)
+    await h.stopped(2)
+    expect(ofKind(h.journal(2), 'epic-started')).toMatchObject([{ epic: EPIC_B }])
+    expect(waves(h, 2)).toEqual([{ epic: EPIC, tickets: ['02'] }])
+  })
+
+  /** The Session of Wave `n` of run `of` has the transcript of an implementer of Ticket `num`, cut off in `git push`; its file was last written `before` ms before that Wave began. */
+  function implementerCut(h: FaultRun, of: number, num: number, before: number): void {
+    const wave = ofKind(h.journal(of), 'wave-started').at(-1)!
+    writeFileSync(join(h.transcripts, `${wave.session!}.jsonl`), `${JSON.stringify({ type: 'user', sessionId: wave.session, timestamp: wave.at, message: { role: 'user', content: wave.text } })}\n`)
+    const dir = join(h.transcripts, wave.session!, 'subagents')
+    mkdirSync(dir, { recursive: true })
+    const file = join(dir, `agent-impl0${num}.jsonl`)
+    const line = { isSidechain: true, agentId: `impl0${num}`, sessionId: wave.session, timestamp: wave.at }
+    const lines = [
+      { ...line, type: 'user', message: { role: 'user', content: `Implement the ticket .scratch/${EPIC}/issues/0${num}-ticket-${num}.md` } },
+      { ...line, type: 'assistant', message: { id: `m-${num}`, role: 'assistant', content: [{ type: 'tool_use', id: `t-${num}`, name: 'Bash', input: { command: 'git push', description: 'Push' } }] } },
+    ]
+    writeFileSync(file, lines.map((each) => `${JSON.stringify(each)}\n`).join(''))
+    const at = new Date(Date.parse(wave.at) - before)
+    utimesSync(file, at, at)
+  }
+
+  async function quits(h: FaultRun): Promise<void> {
+    h.autopilot.suspendAll()
+    await h.registry.haltAll(100)
+    await h.autopilot.recordQuit('quit')
+  }
+
+  // A long call writes nothing until its result: the task was alive as the Wave began, whenever it wrote last.
+  it.each([
+    ['since the Wave began', -1000],
+    ['before it', 60_000],
+  ])('the quit of worfy cuts the task of the Ticket held in a git push, its transcript last written %s: the run that goes on marks the Ticket and leaves it out (worfy-polish 508)', async (_when, before) => {
+    const h = run({ scripts: [heldTwice(true), SCRIPT], marks: 'claimed' })
+    await heldInWave1(h)
+    implementerCut(h, 2, 1, before)
+    await quits(h)
+    await h.restartApp().continueCutOff(PROJECT)
+    await h.untilRun(2, () => waves(h, 2).length === 2, 'the Wave of the continued run')
+    expect(waves(h, 2)[1]).toEqual({ epic: EPIC, tickets: ['02'] })
+    expect(ofKind(h.journal(2), 'unknown-side-effects')).toMatchObject([{ ticket: '01', actions: ['git push'] }])
+    expect(h.state().unknownSideEffects).toEqual([{ epic: EPIC, ticket: 1, actions: ['git push'] }])
+    await h.autopilot.forceStop(PROJECT)
+    expect(h.state().resumable).toEqual([2])
+  })
+
+  it('that run is cut off again before its next Wave: the Ticket keeps its mark and is not taken (worfy-polish 508)', async () => {
+    const h = run({ scripts: [heldTwice(true), SCRIPT], marks: 'claimed' })
+    await heldInWave1(h, { mode: 'start-window' })
+    implementerCut(h, 2, 1, 0)
+    await quits(h)
+    h.clock.advanceTo(CLOSED_AT)
+    await h.restartApp().continueCutOff(PROJECT)
+    await h.untilRun(2, () => h.state().status === 'waiting', 'the wait of the continued run')
+    await quits(h)
+    await h.restartApp().continueCutOff(PROJECT)
+    await h.untilRun(2, () => h.state().status === 'waiting', 'the wait of the run continued again')
+    h.clock.advanceTo(OPENS_AT)
+    await h.untilRun(2, () => waves(h, 2).length === 2, 'its Wave')
+    expect(waves(h, 2)[1]).toEqual({ epic: EPIC, tickets: ['02'] })
+    expect(ofKind(h.journal(2), 'unknown-side-effects')).toHaveLength(1)
+    await h.autopilot.forceStop(PROJECT)
+  })
+
+  /** Run 1 was cut off in Wave 1 with a `git push` of Ticket 02, went on, and waits for the Start window: 02 is marked. */
+  async function markedInTheWait(h: FaultRun): Promise<void> {
+    await wave1(h, { mode: 'start-window' })
+    implementerCut(h, 1, 2, 0)
+    await quits(h)
+    h.clock.advanceTo(CLOSED_AT)
+    await h.restartApp().continueCutOff(PROJECT)
+    await h.untilRun(1, () => h.state().status === 'waiting', 'the wait of the continued run')
+    expect(h.state().unknownSideEffects).toMatchObject([{ ticket: 2 }])
+  }
+
+  // The person's word on the Ticket outlives the run and the app: no task started since holds it.
+  it('a Ticket given back by Checked, include, a restart of worfy before its Wave, and then a task: the Wave takes that Ticket and leaves out the other (worfy-polish 508)', async () => {
+    const h = run({ scripts: [HELD, SCRIPT, afterWave1(heldTwice(true)), SCRIPT], marks: 'claimed' })
+    await markedInTheWait(h)
+    await h.autopilot.includeChecked(PROJECT, EPIC, 2)
+    await quits(h)
+    await h.restartApp().continueCutOff(PROJECT)
+    await h.untilRun(1, () => h.state().status === 'waiting', 'the wait of the run continued again')
+    await taskDuringTheWait(h)
+    h.clock.advanceTo(OPENS_AT)
+    await h.untilRun(1, () => waves(h).length === 2, 'its Wave')
+    expect(ofKind(h.journal(1), 'wave-started')[1]).toMatchObject({ tickets: ['02'], held: ['01'] })
+    await h.autopilot.forceStop(PROJECT)
+  })
+
+  it.each([
+    ['starts', false],
+    ['is cut off before its Wave, too, and goes on', true],
+  ])('a Ticket given back by Checked, include after its run was stopped; the next run %s, and then a task: its Wave takes that Ticket and leaves out the other (worfy-polish 508)', async (_what, cutAgain) => {
+    const h = run({ scripts: [HELD, SCRIPT, ...(cutAgain ? [SCRIPT] : []), afterWave1(heldTwice(true)), SCRIPT], marks: 'claimed' })
+    await markedInTheWait(h)
+    await quits(h)
+    const next = h.restartApp()
+    await next.readCutOffs([PROJECT])
+    await next.discardCutOff(PROJECT)
+    await h.autopilot.includeChecked(PROJECT, EPIC, 2)
+    expect(h.state().resumable).toEqual([1, 2])
+    await h.autopilot.start(PROJECT, EPIC, { mode: 'start-window' })
+    await h.untilRun(2, () => h.state().status === 'waiting' && h.kinds(2).at(-1) === 'waiting-until', 'the wait of run 2')
+    if (cutAgain) {
+      await quits(h)
+      await h.restartApp().continueCutOff(PROJECT)
+      await h.untilRun(2, () => h.state().status === 'waiting', 'the wait of run 2 continued')
+    }
+    await taskDuringTheWait(h)
+    h.clock.advanceTo(OPENS_AT)
+    await h.untilRun(2, () => waves(h, 2).length === 1, 'the Wave of run 2')
+    expect(ofKind(h.journal(2), 'wave-started')).toMatchObject([{ tickets: ['02'], held: ['01'] }])
+    await h.autopilot.forceStop(PROJECT)
+  })
+
+  it('a Ticket given back by Checked, include that its Wave took and left claimed: a task started before the continuation holds it as any other (worfy-polish 508)', async () => {
+    const day = 24 * 3_600_000
+    const h = run({ scripts: [HELD, SCRIPT, SCRIPT, heldTwice(true), SCRIPT], marks: 'claimed' })
+    await markedInTheWait(h)
+    await h.autopilot.includeChecked(PROJECT, EPIC, 2)
+    await quits(h)
+    await h.restartApp().continueCutOff(PROJECT)
+    await h.untilRun(1, () => h.state().status === 'waiting', 'the wait of the run continued again')
+    h.clock.advanceTo(OPENS_AT)
+    await h.untilRun(1, () => waves(h).length === 2, 'its Wave')
+    expect(waves(h)[1]).toEqual({ epic: EPIC, tickets: ['01', '02'] })
+    h.clock.advanceTo(CLOSED_AT + day)
+    h.releases.release(WAVE_1_TURN)
+    await h.untilRun(1, () => ofKind(h.journal(1), 'ticket-continued').length === 2 && h.state().status === 'waiting', 'the wait of the continuation')
+    await taskDuringTheWait(h)
+    h.clock.advanceTo(OPENS_AT + day)
+    await h.stopped(1)
+    expect(waves(h)).toHaveLength(2)
+    expect(end(h)).toMatchObject({ reason: 'no-ready-wave', held: ['01', '02'] })
+  })
+
+  it('a Ticket given back by Checked, include, and claimed again before the Wave of the next run: a live task holds it (worfy-polish 508)', async () => {
+    const h = run({ scripts: [HELD, SCRIPT, afterWave1(heldTwice(true)), SCRIPT], marks: 'claimed' })
+    await markedInTheWait(h)
+    await quits(h)
+    const next = h.restartApp()
+    await next.readCutOffs([PROJECT])
+    await next.discardCutOff(PROJECT)
+    await h.autopilot.includeChecked(PROJECT, EPIC, 2)
+    await h.autopilot.start(PROJECT, EPIC, { mode: 'start-window' })
+    await h.untilRun(2, () => h.state().status === 'waiting' && h.kinds(2).at(-1) === 'waiting-until', 'the wait of run 2')
+    h.setStatus(2, 'claimed 2026-11-05T10:30Z')
+    await h.untilRun(2, () => statusLines(h.journal(2), '02').length === 1, 'the second claim of 02')
+    await taskDuringTheWait(h)
+    h.clock.advanceTo(OPENS_AT)
+    await h.stopped(2)
+    expect(ofKind(h.journal(2), 'run-stopped')).toMatchObject([{ reason: 'no-ready-wave', held: ['01', '02'] }])
+  })
+
+  // The word was on the claim of then: a new one is somebody's, whose work the task may be.
+  it.each([
+    ['and that run goes on', 'goes on'],
+    ['before a Stop and the next run', 'stop'],
+    ['between a Stop and the next run', 'stopped'],
+    ['before a restart of worfy', 'restart'],
+    ['while worfy is closed', 'closed'],
+  ])('a Ticket given back by Checked, include and then claimed again, %s: a live task holds it as any other (worfy-polish 508)', async (_what, when) => {
+    const restarts = when === 'restart' || when === 'closed'
+    const h = run({ scripts: [HELD, ...(restarts ? [SCRIPT] : []), afterWave1(heldTwice(true)), SCRIPT], marks: 'claimed' })
+    await markedInTheWait(h)
+    await h.autopilot.includeChecked(PROJECT, EPIC, 2)
+    const again = 'claimed 2026-11-05T10:30Z'
+    if (when !== 'stopped' && when !== 'closed') {
+      h.setStatus(2, again)
+      await h.untilRun(1, () => statusLines(h.journal(1), '02').length === 2, 'the second claim of 02')
+    }
+    if (restarts) {
+      await quits(h)
+      if (when === 'closed') setQuietly(h, '02-ticket-2.md', again)
+      await h.restartApp().continueCutOff(PROJECT)
+      await h.untilRun(1, () => h.state().status === 'waiting', 'the wait of the run continued again')
+    }
+    await taskDuringTheWait(h)
+    const last = when.startsWith('stop') ? 2 : 1
+    if (last === 2) {
+      await h.autopilot.stop(PROJECT)
+      await h.stopped(1)
+      if (when === 'stopped') setQuietly(h, '02-ticket-2.md', again)
+      await h.start()
+    } else h.clock.advanceTo(OPENS_AT)
+    await h.stopped(last)
+    expect(waves(h, last)).toHaveLength(last === 2 ? 0 : 1)
+    expect(ofKind(h.journal(last), 'run-stopped')).toMatchObject([{ reason: 'no-ready-wave', held: ['01', '02'] }])
+  })
+
+  it('an open Ticket the run before left, whose worktree branch cannot be read, may be claimed there: it is held for a live task as a claimed one is (worfy-polish 508)', async () => {
+    const unread: number[] = []
+    const h = run({ scripts: [heldTwice(true), SCRIPT], marks: 'claimed', unread })
+    await stoppedWithLiveTask(h)
+    unread.push(1)
+    setQuietly(h, '01-ticket-1.md', 'open')
+    h.setStatus(2, 'open')
+    await h.start()
+    await h.untilRun(2, () => waves(h, 2).length === 1, 'the Wave of run 2')
+    expect(ofKind(h.journal(2), 'wave-started')).toMatchObject([{ tickets: ['02'], held: ['01'] }])
+    await h.autopilot.forceStop(PROJECT)
+  })
+
+  it('that run is cut off with the Ticket of its Wave done: the Ticket held is marked all the same (worfy-polish 508)', async () => {
+    const h = run({ scripts: [heldTwice(true), SCRIPT], marks: 'claimed' })
+    await heldInWave1(h)
+    h.setStatus(2, DONE)
+    await h.untilRun(2, () => statusLines(h.journal(2), '02').at(-1) === 'done', 'done of 02 in run 2')
+    implementerCut(h, 2, 1, 0)
+    await quits(h)
+    await h.restartApp().continueCutOff(PROJECT)
+    await h.untilRun(2, () => ofKind(h.journal(2), 'unknown-side-effects').length > 0 || waves(h, 2).length === 2, 'the mark, or a Wave')
+    expect(ofKind(h.journal(2), 'unknown-side-effects')).toMatchObject([{ ticket: '01', actions: ['git push'] }])
+    await h.stopped(2)
+    expect(waves(h, 2)).toEqual([{ epic: EPIC, tickets: ['02'] }])
+  })
+
+  /** Run 2 waits for the Start window with Ticket 02 for its Wave, and holds Ticket 01 for the task of the Session it took over. */
+  async function heldBeforeWave1(h: FaultRun): Promise<void> {
+    await stoppedWithLiveTask(h)
+    h.setStatus(2, 'open')
+    h.clock.advanceTo(CLOSED_AT)
+    await h.autopilot.start(PROJECT, EPIC, { mode: 'start-window' })
+    await h.untilRun(2, () => h.state().status === 'waiting' && h.kinds(2).at(-1) === 'waiting-until', 'the wait of run 2')
+  }
+
+  /** The Session's tasks as `alive` says of what the run's cycle has decided: a moment within one step of the run, which no script of the Session can hit. */
+  async function tasksBy(h: FaultRun, alive: (cycle: { phase: string; included?: readonly number[] }) => boolean): Promise<void> {
+    const session = h.registry.get((await h.orchestrators.open(PROJECT)).sessionId!)
+    const tasks = session.backgroundTasks()
+    expect(tasks).toHaveLength(1)
+    const { runs } = h.autopilot as unknown as { runs: Map<string, { cycle: { phase: string; included?: readonly number[] } }> }
+    vi.spyOn(session, 'backgroundTasks').mockImplementation(() => (alive(runs.get(PROJECT)!.cycle) ? tasks : []))
+  }
+
+  it('the task is over as the run decides on the Wave, and another starts before it goes: the Wave leaves the Ticket out (worfy-polish 508)', async () => {
+    const h = run({ scripts: [heldTwice(true), SCRIPT], marks: 'claimed' })
+    await heldBeforeWave1(h)
+    let another = false
+    await tasksBy(h, (cycle) => (another ||= cycle.included?.includes(1) === true))
+    h.clock.advanceTo(OPENS_AT)
+    await h.untilRun(2, () => waves(h, 2).length === 1, 'the Wave of run 2')
+    expect(another).toBe(true)
+    expect(ofKind(h.journal(2), 'wave-started')).toMatchObject([{ tickets: ['02'], held: ['01'] }])
+    await h.autopilot.forceStop(PROJECT)
+  })
+
+  it('the task ends during the last reads of a run that found no Wave for it: nothing is said to run still, and the next run takes the Ticket (worfy-polish 508)', async () => {
+    const h = run({ scripts: [heldTwice(true), SCRIPT], marks: 'claimed' })
+    await heldBeforeWave1(h)
+    h.setStatus(2, DONE)
+    await h.untilRun(2, () => statusLines(h.journal(2), '02').at(-1) === 'done', 'done of 02 in run 2')
+    await tasksBy(h, (cycle) => cycle.phase !== 'stopped')
+    h.clock.advanceTo(OPENS_AT)
+    await h.stopped(2)
+    expect(ofKind(h.journal(2), 'run-stopped')).toMatchObject([{ reason: 'no-ready-wave', held: ['01'] }])
+    expect(h.state()).toMatchObject({ message: null, resumable: [1] })
+  })
+
+  it.each([false, true])('a Stop while the Ticket is held: the end names it, and does not say the run stopped for it (worfy-polish 508; the quit of worfy overtakes the Stop: %s)', async (quit) => {
+    const h = run({ scripts: [heldTwice(true), SCRIPT], marks: 'claimed' })
+    await heldBeforeWave1(h)
+    if (quit) {
+      void h.autopilot.stop(PROJECT)
+      h.autopilot.suspendAll()
+      await h.registry.haltAll(100)
+      await h.autopilot.recordQuit('quit')
+    } else {
+      await h.autopilot.stop(PROJECT)
+      await h.stopped(2)
+      expect(h.state().message).toBeNull()
+    }
+    expect(ofKind(h.journal(2), 'run-stopped')).toMatchObject([{ reason: 'user-stop', held: ['01'] }])
+    // Before the last reads of the end, for a crash during them.
+    if (!quit) expect(ofKind(h.journal(2), 'run-stopping')).toMatchObject([{ held: ['01'] }])
+    if (quit) h.restartApp()
+    h.setMarks('none')
+    await h.start()
+    await h.untilRun(3, () => waves(h, 3).length === 1, 'the Wave of run 3')
+    // Without a quit the task still runs.
+    expect(ofKind(h.journal(3), 'wave-started')).toMatchObject([quit ? { tickets: ['01', '02'] } : { tickets: ['02'], held: ['01'] }])
+    await h.autopilot.forceStop(PROJECT)
+  })
+
+  it('a Ticket given back by Checked, include beside a Ticket held for a task: the Wave takes the first and leaves out the second (worfy-polish 508)', async () => {
+    const h = run({ scripts: [HELD, afterWave1(heldTwice(true)), SCRIPT], marks: 'claimed' })
+    await wave1(h, { mode: 'start-window' })
+    implementerCut(h, 1, 2, 0)
+    await quits(h)
+    h.clock.advanceTo(CLOSED_AT)
+    await h.restartApp().continueCutOff(PROJECT)
+    await h.untilRun(1, () => h.state().status === 'waiting', 'the wait of the continued run')
+    expect(h.state().unknownSideEffects).toMatchObject([{ ticket: 2 }])
+    await taskDuringTheWait(h)
+    await h.autopilot.includeChecked(PROJECT, EPIC, 2)
+    h.clock.advanceTo(OPENS_AT)
+    await h.untilRun(1, () => waves(h).length === 2, 'its Wave')
+    expect(ofKind(h.journal(1), 'wave-started')[1]).toMatchObject({ tickets: ['02'], held: ['01'] })
+    await h.autopilot.forceStop(PROJECT)
+  })
+
+  it.each([false, true])('worfy crashes after main was read red and before the end of the run is written, with no Stop: the run goes on and takes its Ticket, or a Discard leaves it to the next one (worfy-polish 508; discarded: %s)', async (discarded) => {
+    const h = run({ marks: 'claimed' })
+    await wave1(h, {})
+    h.setMarks('none')
+    h.setStatus(2, DONE)
+    await h.untilRun(1, () => statusLines(h.journal(1), '02').length === 2, 'done of 02 in the journal')
+    h.redMain()
+    h.releases.release(WAVE_1_TURN)
+    await h.stopped(1)
+    const file = join(h.dataRoot, 'autopilot', `${h.journal(1)[0]!.run}.jsonl`)
+    writeFileSync(file, h.journal(1).filter((event) => event.kind !== 'run-stopped').map((event) => `${JSON.stringify(event)}\n`).join(''))
+    const next = h.restartApp()
+    if (discarded) {
+      await next.readCutOffs([PROJECT])
+      expect(await next.discardCutOff(PROJECT)).toMatchObject({ reason: 'discarded', resumable: [1] })
+      return
+    }
+    await next.continueCutOff(PROJECT)
+    await h.untilRun(1, () => waves(h).length === 2, 'the Wave of the continued run')
+    expect(waves(h)[1]).toEqual({ epic: EPIC, tickets: ['01'] })
+    await h.autopilot.forceStop(PROJECT)
   })
 
   it('that Ticket blocked by a person before the next run: it is not taken (worfy-polish 493)', async () => {
