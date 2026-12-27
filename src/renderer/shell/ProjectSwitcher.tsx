@@ -1,7 +1,7 @@
 import { Fragment, useRef, useState, type ReactElement } from 'react'
 import type { ProjectView } from '../../shared/ipc/projects'
 import { readableReason, windowMachine } from '../ipc'
-import { useComingProject, useOpeningProject } from '../projects/switch-hold'
+import { isAskedForAnother, useComingProject, useOpeningProject } from '../projects/switch-hold'
 import { activeProject, openProject, useProjects } from '../projects/useProjects'
 import { Menu, MenuRadioGroup, MenuRadioItem, MenuSeparator } from '../theme/kit/Menu'
 import { ALL_PROJECTS, setSidebarScope, useSidebarScope } from './sidebar-scope'
@@ -74,7 +74,7 @@ export function ProjectSwitcher() {
   const pickProject = (project: ProjectView) => {
     const pick = ++picks.current
     setFailure(null)
-    if (project.id === active?.id) {
+    if (project.id === active?.id && !isAskedForAnother(project.id)) {
       setSidebarScope('project')
       return
     }

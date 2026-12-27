@@ -103,6 +103,18 @@ describe('the Epics section under the Project switcher', () => {
     expect(useNavigation.getState().view).toBe('canvas')
   })
 
+  // worfy-polish ticket 510: otherwise the other Project would take the screen from the Epic.
+  it('while main is asked for another Project, a click on an Epic of the open Project picks the open one again', async () => {
+    await draw()
+    const { startPick } = await import('../../src/renderer/projects/switch-hold')
+    startPick(HARBOR.id, new Promise(() => undefined))
+    await act(async () => void fireEvent.click(screen.getByText('orchard-billing'), { detail: 1 }))
+    expect(state.opened).toEqual([{ machine: null, id: ORCHARD.id }])
+    expect(state.focused).toEqual([{ projectId: ORCHARD.id, epic: 'orchard-billing' }])
+    await act(async () => void fireEvent.doubleClick(screen.getByText('orchard-billing'), { detail: 2 }))
+    expect(state.opened).toHaveLength(2)
+  })
+
   it('a click on an Epic of another Project opens that Project, then centres the Epic on its Canvas', async () => {
     await draw()
     const { setView, useNavigation } = await navigation()

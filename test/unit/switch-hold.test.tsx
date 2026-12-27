@@ -18,6 +18,8 @@ let ran: string[]
 
 beforeEach(() => {
   vi.resetModules()
+  // The answer of the Project switcher is kept there.
+  localStorage.clear()
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
   vi.spyOn(console, 'error').mockImplementation(() => undefined)
   calls = []
@@ -240,9 +242,12 @@ describe('the first opening of a Project', () => {
     expect(useNavigation.getState().view).toBe('session')
   })
 
-  it.each(['pipeline', 'pull requests', 'Ticket', 'assistant'])('gives way to an opening of the Project still on screen from elsewhere: %s', async (from) => {
+  it.each(['pipeline', 'pull requests', 'Ticket', 'Session', 'assistant'].flatMap((from) => [[from, 'it is read'], [from, 'main is asked for it']] as const))('gives way to an opening of the Project still on screen from elsewhere: %s, while %s', async (from, during) => {
     const window = await open()
-    window.accept(BLOG)
+    if (during === 'it is read') window.accept(BLOG)
+    else void window.projects.openProject(null, BLOG)
+    calls = []
+    if (from === 'Session') (await import('../../src/renderer/session/open-in-project')).openSessionInProject({ nodeId: 'node', projectId: SHOP })
     if (from === 'pipeline') void (await import('../../src/renderer/pipeline/open')).openPipelineOf(SHOP, SHOP)
     if (from === 'pull requests') void (await import('../../src/renderer/pr-inbox/open')).openPrInboxOf(SHOP, SHOP)
     if (from === 'Ticket') void (await import('../../src/renderer/acceptance/open')).openAcceptanceTicket({ projectId: SHOP, epic: 'demo', num: 1 })
@@ -322,6 +327,115 @@ describe('the first opening of a Project', () => {
     await of('projects.select', asked)[0]!.answer({ ok: true, value: late })
     await tick(HOLD_MS)
     expect([window.shown(), useNavigation.getState().view]).toEqual([shown, 'canvas'])
+  })
+
+  // The pick counts from the click on, not from main's answer to it: `states()` of main runs git for each Project.
+  it.each([
+    ['the Project it was asked for in', SHOP, 'its parts are read before', /^shop /],
+    ['a third Project', DOCS, 'its parts are read before', /^docs /],
+    ['the Project it was asked for in', SHOP, 'main answers for it only after the click', /^shop /],
+  ])('opens nothing after a click on %s that main answers late: %s, %s', async (_what, left, order, shown) => {
+    const window = await open()
+    const { useNavigation } = await import('../../src/renderer/session/navigation')
+    const { openPipelineOf } = await import('../../src/renderer/pipeline/open')
+    const opening = openPipelineOf(BLOG, SHOP)
+    const answerFor = (id: string) => of('projects.select', id)[0]!.answer({ ok: true, value: state(id, [SHOP, BLOG, DOCS]) })
+    if (order === 'its parts are read before') await answerFor(BLOG)
+    const click = window.projects.openProject(null, left)
+    if (order !== 'its parts are read before') await answerFor(BLOG)
+    await window.answerParts(BLOG)
+    expect(window.shown()).toBe('blog read')
+    expect(useNavigation.getState().view, 'main may still refuse the click').toBe('canvas')
+    await answerFor(left)
+    await window.answerParts(left)
+    expect(await click).toBeUndefined()
+    expect(await opening).toBeUndefined()
+    expect(window.shown()).toMatch(shown)
+    expect(useNavigation.getState().view).toBe('canvas')
+  })
+
+  it('opens what was asked for in it when main refuses the pick after it', async () => {
+    const window = await open()
+    const { useNavigation } = await import('../../src/renderer/session/navigation')
+    const { openPipelineOf } = await import('../../src/renderer/pipeline/open')
+    const opening = openPipelineOf(BLOG, SHOP)
+    await of('projects.select', BLOG)[0]!.answer({ ok: true, value: state(BLOG, [SHOP, BLOG, DOCS]) })
+    const click = window.projects.openProject(null, DOCS)
+    await window.answerParts(BLOG)
+    await of('projects.select', DOCS)[0]!.answer({ ok: false, error: 'no such Project' })
+    expect(await click).toBe('no such Project')
+    expect(await opening).toBeUndefined()
+    expect([window.shown(), useNavigation.getState().view]).toEqual(['blog read', 'pipeline'])
+  })
+
+  it('opens nothing after a refused pick and one more that went through', async () => {
+    const window = await open()
+    const { useNavigation } = await import('../../src/renderer/session/navigation')
+    const { openPipelineOf } = await import('../../src/renderer/pipeline/open')
+    const opening = openPipelineOf(BLOG, SHOP)
+    await of('projects.select', BLOG)[0]!.answer({ ok: true, value: state(BLOG, [SHOP, BLOG, DOCS]) })
+    void window.projects.openProject(null, DOCS)
+    const back = window.projects.openProject(null, SHOP)
+    await window.answerParts(BLOG)
+    await of('projects.select', DOCS)[0]!.answer({ ok: false, error: 'no such Project' })
+    await of('projects.select', SHOP)[0]!.answer({ ok: true, value: state(SHOP, [SHOP, BLOG, DOCS]) })
+    await Promise.all([opening, back])
+    expect(window.shown()).toMatch(/^shop /)
+    expect(useNavigation.getState().view).toBe('canvas')
+  })
+
+  it('leaves what opens in the Project on screen at once, when main is asked for no other', async () => {
+    const window = await open()
+    const { useNavigation } = await import('../../src/renderer/session/navigation')
+    const { openPipelineOf } = await import('../../src/renderer/pipeline/open')
+    const opens = () => {
+      calls = []
+      useNavigation.setState({ view: 'canvas' })
+      void openPipelineOf(SHOP, SHOP)
+      return [useNavigation.getState().view, calls.length]
+    }
+    // Main has answered the pick of blog, and shop came back from elsewhere, as another window does it.
+    void window.projects.openProject(null, BLOG)
+    await of('projects.select', BLOG)[0]!.answer({ ok: true, value: state(BLOG, [SHOP, BLOG, DOCS]) })
+    window.accept(SHOP)
+    expect(opens()).toEqual(['pipeline', 0])
+    // Main has not answered the pick of shop itself.
+    void window.projects.openProject(null, SHOP)
+    expect(opens()).toEqual(['pipeline', 0])
+  })
+
+  it('is open for both when it was picked twice in a row', async () => {
+    const window = await open()
+    const both = [window.projects.openProject(null, BLOG), window.projects.openProject(null, BLOG)]
+    const asked = of('projects.select', BLOG)
+    await asked[0]!.answer({ ok: true, value: state(BLOG, [SHOP, BLOG, DOCS]) })
+    await window.answerParts(BLOG)
+    // Main has not answered the second one, and it is no other Project.
+    expect(await both[0]).toBeUndefined()
+    await asked[1]!.answer({ ok: true, value: state(BLOG, [SHOP, BLOG, DOCS]) })
+    expect(await both[1]).toBeUndefined()
+  })
+
+  it('gives way to the Project on screen picked in the switcher before main has answered', async () => {
+    const window = await open()
+    const { useNavigation } = await import('../../src/renderer/session/navigation')
+    const { openPipelineOf } = await import('../../src/renderer/pipeline/open')
+    const { ProjectSwitcher } = await import('../../src/renderer/shell/ProjectSwitcher')
+    render(<ProjectSwitcher />)
+    const opening = openPipelineOf(BLOG, SHOP)
+    fireEvent.click(screen.getByTestId('project-switcher'))
+    fireEvent.click(screen.getAllByTestId('project-switcher-item').find((item) => item.dataset['project'] === SHOP)!)
+    await of('projects.select', BLOG)[0]!.answer({ ok: true, value: state(BLOG, [SHOP, BLOG, DOCS]) })
+    await of('projects.select', SHOP)[0]!.answer({ ok: true, value: state(SHOP, [SHOP, BLOG, DOCS]) })
+    await opening
+    expect(window.shown()).toMatch(/^shop /)
+    expect(useNavigation.getState().view).toBe('canvas')
+    expect(screen.getByTestId('project-switcher').textContent).toBe('shop')
+    // Nothing is on its way: the Project on screen is picked without main.
+    calls = []
+    fireEvent.click(screen.getByTestId('project-switcher'))
+    fireEvent.click(screen.getAllByTestId('project-switcher-item').find((item) => item.dataset['project'] === SHOP)!)
+    expect(of('projects.select', SHOP)).toEqual([])
   })
 
   it('says nothing in the switcher once a pick there gave way', async () => {

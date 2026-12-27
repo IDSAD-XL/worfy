@@ -21,7 +21,7 @@ import { listProjects } from '../kept-copies'
 import { linkStateNow, useMachineName } from '../machines/useMachines'
 import { readOnlyHint } from './read-only'
 import { answerReadOnly } from './read-only-now'
-import { heldUntilShown, holdSwitch, isHolding } from './switch-hold'
+import { gaveWay, heldUntilShown, holdSwitch, isHolding, startPick } from './switch-hold'
 
 /** The parameter of the window's address that names the Project a window on a Linked machine shows. */
 export const PROJECT_PARAM = 'project'
@@ -161,12 +161,15 @@ export async function openProject(machine: string | null, projectId: string): Pr
   const current = windowMachine()
   if (machine === null) {
     // This Machine's own Project: it becomes active here, as a click in the list always did.
-    const result = await invokeOn(null, 'projects.select', { id: projectId })
+    const asked = invokeOn(null, 'projects.select', { id: projectId })
+    const pick = current === null ? startPick(projectId, asked.then(({ ok }) => ok)) : null
+    const result = await asked
     if (!result.ok) return result.error
-    if (current === null) {
+    if (pick !== null) {
       acceptProjectsState(result.value)
       const shown = (await heldUntilShown(projectId)) ?? (!isHolding() && projectsNow()?.activeId === projectId)
-      return shown ? undefined : null
+      // Main may answer a later pick only after this Project has come on screen.
+      return shown && !(await gaveWay(pick)) ? undefined : null
     }
     navigation.load(addressFor(null, null))
     return undefined

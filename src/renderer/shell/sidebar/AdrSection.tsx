@@ -7,6 +7,7 @@ import { markAdrHandled, openAdr, useCanvasRequests } from '../../find/canvas-re
 import { invoke, readableReason, windowMachine } from '../../ipc'
 import { useFileElsewhere } from '../../machines/useFileElsewhere'
 import { Markdown } from '../../markdown/Markdown'
+import { isLeaving } from '../../projects/switch-hold'
 import { activeProject, openProject, useProjects } from '../../projects/useProjects'
 import { WINDOW_ESCAPE_ATTRIBUTE } from '../../theme/open-layers'
 import { showRevealed } from '../../toast/revealed'
@@ -269,7 +270,7 @@ export default function AdrSection() {
     return list.length > 0 ? [{ project: other, adrs: list }] : []
   })
 
-  // An ADR of another Project: that Project opens, then the ADR, as the palette's "Go to" opens it.
+  // An ADR of another Project, or of this one while another is on its way: that Project opens, then the ADR, as the palette's "Go to" opens it.
   const openElsewhere = (other: ProjectView, path: string) => {
     setFailure(null)
     void openProject(windowMachine(), other.id).then((refused) => {
@@ -286,7 +287,7 @@ export default function AdrSection() {
     body = (
       <ul style={styles.list}>
         {adrs.map((adr) => (
-          <AdrRow key={adr.path} adr={adr} current={openAdrEntry?.path === adr.path} onOpen={() => setOpen({ projectId: project.id, path: adr.path })} />
+          <AdrRow key={adr.path} adr={adr} current={openAdrEntry?.path === adr.path} onOpen={() => (isLeaving(project.id) ? openElsewhere(project, adr.path) : setOpen({ projectId: project.id, path: adr.path }))} />
         ))}
       </ul>
     )

@@ -8,6 +8,7 @@ import { openEpicOverview } from '../../epic-overview/open'
 import { useNow } from '../../limits/useLimits'
 import { ageText } from '../../pr-inbox/usePrInbox'
 import { readableReason, windowMachine } from '../../ipc'
+import { isLeaving } from '../../projects/switch-hold'
 import { activeProject, openProject, useProjects } from '../../projects/useProjects'
 import { setView, useNavigation } from '../../session/navigation'
 import { setAppSettings, useAppSettings } from '../../settings/useAppSettings'
@@ -282,7 +283,7 @@ export default function EpicsSection() {
         setView('canvas')
         focusEpic(of.id, epic)
       }
-      if (of.id === project?.id) {
+      if (of.id === project?.id && !isLeaving(of.id)) {
         show()
         return
       }
@@ -303,7 +304,7 @@ export default function EpicsSection() {
         setView(viewBefore.current)
         openEpicOverview(of.id, epic)
       }
-      if (of.id === project?.id) {
+      if (of.id === project?.id && !isLeaving(of.id)) {
         open()
         return
       }

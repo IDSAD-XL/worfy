@@ -115,34 +115,34 @@ Code: `src/renderer/canvas/Canvas.tsx:439-455` · key lines: 445
 
 ## 5. Отменённое открытие отвечает `null`
 
-Code: `src/renderer/projects/useProjects.ts:160-173` · key lines: 168
+Code: `src/renderer/projects/useProjects.ts:160-173` · key lines: 170, 172
 
 ```ts
 export async function openProject(machine: string | null, projectId: string): Promise<string | null | undefined> {
   const current = windowMachine()
   if (machine === null) {
     // This Machine's own Project: it becomes active here, as a click in the list always did.
-    const result = await invokeOn(null, 'projects.select', { id: projectId })
+    const asked = invokeOn(null, 'projects.select', { id: projectId })
+    const pick = current === null ? startPick(projectId, asked.then(({ ok }) => ok)) : null
+    const result = await asked
     if (!result.ok) return result.error
-    if (current === null) {
+    if (pick !== null) {
       acceptProjectsState(result.value)
       const shown = (await heldUntilShown(projectId)) ?? (!isHolding() && projectsNow()?.activeId === projectId)
-      return shown ? undefined : null
+      // Main may answer a later pick only after this Project has come on screen.
+      return shown && !(await gaveWay(pick)) ? undefined : null
     }
-    navigation.load(addressFor(null, null))
-    return undefined
-  }
 ```
 
-- Что делает: ждёт конца удержания и отвечает, вышел ли Project на экран: `undefined` — вышел, строка — причина отказа, `null` — вместо него выбран другой.
+- Что делает: запоминает выбор с момента клика (`startPick`), ждёт конца удержания и отвечает, вышел ли Project на экран: `undefined` — вышел, строка — причина отказа, `null` — вместо него выбран другой. `gaveWay` ждёт ответа main на более поздний выбор другого Project-а; отказ им не считается.
 - Почему здесь: ticket требует, чтобы отменённый выбор ничего не открывал. Pipeline, Pull requests, Ticket, Session, Epic, ADR и палитра открывают своё после этого ответа, поэтому он решает за всех; файл и места вызова в списке ticket-а не названы.
-- Без него: возврат в A, пока открывается Pipeline Project-а B, переключал бы на Pipeline сам A.
+- Без него: возврат в A, пока открывается Pipeline Project-а B, переключал бы на Pipeline сам A, в том числе когда main отвечает на возврат уже после показа B.
 - Требование: [Что происходит и что делаем](../issues/510-project-switch-second-action-while-reading.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: новое место вызова должно отличать `null` от `undefined`; тип ответа это показывает, но не заставляет. `test/unit/switch-hold.test.tsx`, «opens nothing of it in the Project left on screen once it gave way».
 
 ## 6. Ввод удержан сразу, надпись — через 150 мс
 
-Code: `src/renderer/projects/switch-hold.ts:113-128` · key lines: 125
+Code: `src/renderer/projects/switch-hold.ts:148-163` · key lines: 160
 
 ```ts
   // Another pick after the sign: the sign goes on, with the other name.
@@ -201,9 +201,9 @@ Code: `src/renderer/session/composer/Pickers.tsx:88-98` · key lines: 94
 
 ## 9. Как проверено
 
-- Семь файлов test-ов этого ticket-а: 349 test-ов, exit 0; те же test-ы с `src` до изменения: 34 красных, exit 1, среди них все шесть пунктов.
+- Семь файлов test-ов этого ticket-а: 368 test-ов, exit 0. С `src` до изменения красные 34 test-а на шесть пунктов ticket-а; с `src` до правок после review — 14 из добавленных к ним.
 - 332 файла test-ов тронутых модулей: exit 0. `pnpm typecheck`, eslint изменённых файлов, `check-feature-docs`: exit 0.
-- 52 мутанта, в конце все красные; для тех, что пережили первый проход, дописаны test-ы или убран лишний код.
+- 75 мутантов, в конце все красные; для тех, что пережили первый проход, дописаны test-ы или убран лишний код.
 - Новые test-ы повторены по 10 раз, exit 0. e2e и окно Electron локально не запускались.
 
 ## Проверить себя
@@ -213,7 +213,7 @@ Code: `src/renderer/session/composer/Pickers.tsx:88-98` · key lines: 94
    - Строки: `src/renderer/canvas/follow-request.ts:19-29`
 2. Почему `openProject` отвечает `null`, а не строкой с причиной?
    - Ответ: строка — отказ, её показывают человеку. Здесь он сам выбрал другой Project: говорить нечего, но и открывать запрошенное нельзя.
-   - Строки: `src/renderer/projects/useProjects.ts:164-170`
+   - Строки: `src/renderer/projects/useProjects.ts:164-172`
 3. Что происходит с кликом по кнопке прежнего Project-а через 50 мс после выбора нового, когда «Opening …» ещё не видно?
    - Ответ: он никуда не проходит: удержание начинается вместе с `hold`, а `SIGN_MS` откладывает только надпись.
-   - Строки: `src/renderer/projects/switch-hold.ts:121-126`
+   - Строки: `src/renderer/projects/switch-hold.ts:156-161`

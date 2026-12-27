@@ -2,7 +2,7 @@
 // (shell/sidebar/PipelineSection.tsx) and a click on the notification of a Ticket that waits for the
 // owner (canvas/overlays/NotificationTarget.tsx, worfy-pipeline ticket 06) do it alike.
 import { windowMachine } from '../ipc'
-import { isHolding } from '../projects/switch-hold'
+import { isLeaving } from '../projects/switch-hold'
 import { openProject } from '../projects/useProjects'
 import { setView } from '../session/navigation'
 
@@ -12,7 +12,7 @@ import { setView } from '../session/navigation'
  * nothing is said.
  */
 export async function openPipelineOf(projectId: string, activeId: string | undefined): Promise<string | undefined> {
-  if (projectId === activeId && !isHolding()) {
+  if (projectId === activeId && !isLeaving(projectId)) {
     setView('pipeline')
     return undefined
   }

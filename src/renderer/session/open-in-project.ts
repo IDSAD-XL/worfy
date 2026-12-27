@@ -6,7 +6,7 @@
 // Kept out of navigation.ts, which much of the renderer imports, so that it does not pull in the
 // Project list.
 import { readableReason, windowMachine } from '../ipc'
-import { isHolding } from '../projects/switch-hold'
+import { isLeaving } from '../projects/switch-hold'
 import { activeProject, openProject, projectsNow } from '../projects/useProjects'
 import { showToast } from '../toast/toasts'
 import { openSession, type OpenedSession } from './navigation'
@@ -19,7 +19,7 @@ import { openSession, type OpenedSession } from './navigation'
 export function openSessionInProject(target: OpenedSession): void {
   const projects = projectsNow()
   // While the one on screen only waits for another to be read (projects/switch-hold.ts), it is not the chosen one.
-  if (target.projectId === activeProject(projects)?.id && !isHolding()) {
+  if (target.projectId === activeProject(projects)?.id && !isLeaving(target.projectId)) {
     openSession(target)
     return
   }

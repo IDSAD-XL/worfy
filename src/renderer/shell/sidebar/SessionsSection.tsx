@@ -10,6 +10,7 @@ import { sessionNodeId, sessionRow, worfySessionIds, worfySessions } from '../..
 import { useClaudeHome } from '../../claude-home/useClaudeHome'
 import { invoke, readableReason, windowMachine } from '../../ipc'
 import { writeAction } from '../../projects/read-only'
+import { isLeaving } from '../../projects/switch-hold'
 import { pulseOf, useProjectPulse } from '../../projects/useProjectPulse'
 import { activeProject, openProject, useProjects, useReadOnly } from '../../projects/useProjects'
 import { HistoryButton } from '../../session/HistoryPopover'
@@ -259,7 +260,7 @@ function Sessions({ project, others }: SessionsProps) {
     </>
   )
 
-  // A Session of another Project: that Project opens, then its section opens the Session (requestSession).
+  // A Session of another Project, or of this one while another is on its way: that Project opens, then its section opens the Session (requestSession).
   const openElsewhere = (other: ProjectView, sessionId: string) => {
     sayNothing()
     // Asked first: the other Project's section may mount before the answer below comes.
@@ -293,7 +294,7 @@ function Sessions({ project, others }: SessionsProps) {
                 data-testid="sidebar-session"
                 data-session-id={session.sessionId}
                 data-source={row.source}
-                {...writeAction(shows ? readOnly : null, () => open(session.sessionId), `${row.name} — ${session.cwd}`)}
+                {...writeAction(shows ? readOnly : null, () => (isLeaving(project.id) ? openElsewhere(project, session.sessionId) : open(session.sessionId)), `${row.name} — ${session.cwd}`)}
               >
                 <span style={styles.name} data-testid="sidebar-session-name">
                   {row.name}

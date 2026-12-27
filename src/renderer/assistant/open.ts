@@ -5,7 +5,7 @@ import type { OpenTarget, WindowItem } from '../../shared/assistant/window'
 import { invoke, readableReason, windowMachine } from '../ipc'
 import { openPipelineOf } from '../pipeline/open'
 import { openPrInboxOf } from '../pr-inbox/open'
-import { isHolding } from '../projects/switch-hold'
+import { isLeaving } from '../projects/switch-hold'
 import { activeProject, openProject, projectsNow } from '../projects/useProjects'
 import { openSessionInProject } from '../session/open-in-project'
 import { openHealthCheck } from '../settings/settings-window'
@@ -24,7 +24,7 @@ export async function openTarget(target: OpenTarget): Promise<string | undefined
     case 'pipeline':
       return openPipelineOf(target.projectId, activeId)
     case 'project':
-      return target.projectId === activeId && !isHolding() ? undefined : ((await openProject(windowMachine(), target.projectId)) ?? undefined)
+      return target.projectId === activeId && !isLeaving(activeId) ? undefined : ((await openProject(windowMachine(), target.projectId)) ?? undefined)
     case 'url': {
       const result = await invoke('shell.openExternal', { url: target.url })
       return result.ok ? undefined : result.error

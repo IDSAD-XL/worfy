@@ -1705,6 +1705,49 @@ describe('the Canvas of a Project the window comes back to (worfy-polish ticket 
       }
     })
 
+    it.each([
+      ['hidden by another view', false],
+      ['never measured, as the Project was opened in another view', true],
+    ])('an Epic asked for on a Canvas that stays hidden is given up: the Canvas does not move once it is shown and changes (%s)', async (_what, unmeasured) => {
+      const id = `back-${crypto.randomUUID()}`
+      const visible = { now: true }
+      const before = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'checkVisibility')
+      Object.defineProperty(HTMLElement.prototype, 'checkVisibility', { configurable: true, value: () => visible.now })
+      // Undone by renderCanvas's cleanup, as its own width is.
+      const paneWidth = (width: number) =>
+        Object.defineProperty(HTMLElement.prototype, 'offsetWidth', {
+          configurable: true,
+          get(this: HTMLElement) {
+            return this.classList.contains('react-flow__node') ? parseFloat(this.style.width) || 0 : width
+          },
+        })
+      const { confirm, leave } = await comeBack(id, async () => {
+        if (unmeasured) visible.now = false
+      })
+      try {
+        paneWidth(0)
+        await askEpic(id)
+        expect(waiting.size, 'it waits for the Canvas to come on screen').toBe(1)
+        await ended()
+        paneWidth(1200)
+        visible.now = true
+        await act(async () => void window.dispatchEvent(new Event('resize')))
+        await still()
+        const shown = camera()
+        await confirm(FRESH)
+        await freshDrawn(id)
+        await still()
+        expect(camera()).toBe(shown)
+        // Asked for again, now that the Canvas is on screen.
+        await askEpic(id)
+        await centred('epic:demo')
+      } finally {
+        await leave()
+        if (before === undefined) delete (HTMLElement.prototype as { checkVisibility?: unknown }).checkVisibility
+        else Object.defineProperty(HTMLElement.prototype, 'checkVisibility', before)
+      }
+    })
+
     it('a Node that is not on the Canvas yet is waited for, also when the fresh read comes meanwhile', async () => {
       const id = `back-${crypto.randomUUID()}`
       const { confirm, leave } = await comeBack(id)
@@ -1870,7 +1913,8 @@ describe('an Epic the sidebar asks for (worfy-polish ticket 451)', () => {
     try {
       const start = camera()
       await act(async () => focusEpic(id, 'demo'))
-      await settled()
+      // More frames than a hidden Canvas gets: the Epics may be read later than that.
+      for (let frame = 0; frame < 70; frame += 1) await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())))
       expect(flowNode('epic:demo')).toBeNull()
       expect(camera()).toBe(start)
       await activate(id, '/repo/epic')

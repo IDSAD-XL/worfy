@@ -430,6 +430,35 @@ describe('Project cards', () => {
   })
 })
 
+// worfy-polish ticket 510: a click on a row of the Project on screen, while main is still asked for another one, picks
+// the one on screen again; otherwise the other would take the screen a moment later.
+describe('a row of the open Project while another Project is on its way', () => {
+  it('a Session opens in its own Project, which is picked again', async () => {
+    await mountSection('SessionsSection')
+    await waitFor(() => expect(screen.getAllByTestId('sidebar-session')).toHaveLength(3))
+    const { startPick } = await import('../../src/renderer/projects/switch-hold')
+    const { useSessionRequest } = await import('../../src/renderer/shell/session-request')
+    const row = () => screen.getAllByTestId('sidebar-session').find((each) => each.getAttribute('data-session-id') === 'alpha-live-1')!
+    await act(async () => void fireEvent.click(row()))
+    expect(asked.some((call) => call.channel === 'projects.select')).toBe(false)
+    expect(useSessionRequest.getState().request).toBeNull()
+    startPick(BETA.id, new Promise(() => undefined))
+    act(() => void fireEvent.click(row()))
+    expect(asked.filter((call) => call.channel === 'projects.select').map((call) => call.input)).toEqual([{ id: ALPHA.id }])
+    expect(useSessionRequest.getState().request).toMatchObject({ projectId: ALPHA.id, sessionId: 'alpha-live-1' })
+  })
+
+  it('an ADR opens in its own Project, which is picked again', async () => {
+    await mountSection('AdrSection')
+    const row = await waitFor(() => screen.getByText('Alpha first'))
+    const { startPick } = await import('../../src/renderer/projects/switch-hold')
+    startPick(BETA.id, new Promise(() => undefined))
+    await act(async () => void fireEvent.click(row))
+    expect(asked.filter((call) => call.channel === 'projects.select').map((call) => call.input)).toEqual([{ id: ALPHA.id }])
+    expect(await screen.findByTestId('adr-panel')).toBeTruthy()
+  })
+})
+
 function cardOf(id: string): HTMLElement {
   const row = screen.getAllByTestId('project-row').find((each) => each.getAttribute('data-project-id') === id)
   if (row === undefined) throw new Error(`no card of ${id}`)

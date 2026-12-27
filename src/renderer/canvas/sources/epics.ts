@@ -28,7 +28,7 @@
 // does not keep (`done-shelf`, ../nodes/DoneShelfNode.tsx). A click on the chip opens the frame, as
 // its collapse button does, and the frame goes to the end of the strip's order.
 import { useEffect, useMemo, useRef } from 'react'
-import { useReactFlow, useStore, useStoreApi } from '@xyflow/react'
+import { useReactFlow, useStoreApi } from '@xyflow/react'
 import { create } from 'zustand'
 import { DONE_SHELF_ID, DONE_SHELF_KIND, EPIC_ARRANGEMENT_ID, EPIC_ARRANGEMENT_KIND, EPIC_FRAME_KIND, TICKET_KIND, epicNodeId, onThePlane, ticketNodeId } from '../../../shared/layout/derived'
 import { ZOOM_MAX, ZOOM_MIN, type Layout, type LayoutNode, type LayoutOpInput } from '../../../shared/layout/types'
@@ -798,20 +798,18 @@ function tellHidden(projectId: string, epic: string): void {
 /**
  * Centers the Canvas on a frame, zoomed out far enough for the whole frame when it is bigger than the view. A request
  * waits until the Canvas has a size and the Epic a place: a Canvas shown with the request, or of a Project opened for
- * it, gets both a moment later (worfy-polish ticket 451). On the Epics an earlier visit left it goes on until the fresh
- * read has given the frame its place (../follow-request.ts).
+ * it, gets both a moment later (worfy-polish ticket 451). While the Canvas stays hidden, the request is given up. On the
+ * Epics an earlier visit left it goes on until the fresh read has given the frame its place (../follow-request.ts).
  */
 function useFocusRequests(projectId: string, nodes: readonly CanvasFlowNode[], unconfirmed: boolean): void {
   const flow = useReactFlow()
   const store = useStoreApi()
   const focus = useEpicsUi((state) => state.focus)
-  const sized = useStore((state) => state.width > 0 && state.height > 0)
   // Of the build before this render: `nodes` are its frames.
   const settled = arrangementOf(projectId)?.settled !== false
   useEffect(() => {
     if (!focus || focus.projectId !== projectId) return
     const follows = followsRead(focus, unconfirmed)
-    if (!sized) return
     const place = epicPlace(nodes, focus.epic)
     if (!place) {
       // The fresh read has no such Epic, or failed.
@@ -831,6 +829,7 @@ function useFocusRequests(projectId: string, nodes: readonly CanvasFlowNode[], u
       if (size === null) {
         tries += 1
         if (tries < FOCUS_TRIES) frame = requestAnimationFrame(attempt)
+        else endRequest(focus)
         return
       }
       centresOn(focus, place)
@@ -843,7 +842,7 @@ function useFocusRequests(projectId: string, nodes: readonly CanvasFlowNode[], u
     attempt()
     return () => cancelAnimationFrame(frame)
     // Only an open request moves the Canvas; Nodes that change later must not pull it back.
-  }, [focus, projectId, sized, nodes, unconfirmed, settled, flow, store])
+  }, [focus, projectId, nodes, unconfirmed, settled, flow, store])
 }
 
 const NO_TICKETS: readonly Ticket[] = []

@@ -70,8 +70,43 @@ export function startPreparing(): () => void {
   }
 }
 
-/** Whether another Project than the one on screen is the chosen one: what opens in the one on screen must choose it again. */
+/** Whether the Project before is still on screen while the chosen one is read. */
 export const isHolding = (): boolean => hold !== null
+
+/** A pick of a Project of this Machine, known from the click on: whether main made it the active one, and the pick after it. */
+interface Pick {
+  id: string
+  accepted: Promise<boolean>
+  next: Pick | null
+}
+let last: Pick | null = null
+/** The picks main has not answered yet, in their order. */
+const asked: Pick[] = []
+
+/** The person picks Project `id` now; `accepted` is main's answer. */
+export function startPick(id: string, accepted: Promise<boolean>): Pick {
+  const pick: Pick = { id, accepted, next: null }
+  if (last !== null) last.next = pick
+  last = pick
+  asked.push(pick)
+  void accepted.then(() => asked.splice(asked.indexOf(pick), 1))
+  return pick
+}
+
+/** Whether another Project was picked after `pick`. One main refused does not count: the Project of `pick` stays. */
+export async function gaveWay(pick: Pick): Promise<boolean> {
+  for (let later = pick.next; later !== null; later = later.next) if (later.id !== pick.id && (await later.accepted)) return true
+  return false
+}
+
+/** Whether main is asked for another Project than `id` by the last pick it has not answered. */
+export function isAskedForAnother(id: string): boolean {
+  const pick = asked.at(-1)
+  return pick !== undefined && pick.id !== id
+}
+
+/** Whether another Project than `id`, the one on screen, is the chosen one: what opens in `id` must choose it again. */
+export const isLeaving = (id: string): boolean => isHolding() || isAskedForAnother(id)
 
 /** Says that `project` is opening. */
 function say(project: ProjectView): void {

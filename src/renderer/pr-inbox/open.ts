@@ -5,7 +5,7 @@
 // the Pipeline board.
 import type { PrInboxGroup } from '../../shared/ipc/pr-inbox'
 import { windowMachine } from '../ipc'
-import { isHolding } from '../projects/switch-hold'
+import { isLeaving } from '../projects/switch-hold'
 import { openProject } from '../projects/useProjects'
 import { setView } from '../session/navigation'
 import { focusPrInbox, type AskedPull } from './usePrInbox'
@@ -17,7 +17,7 @@ import { focusPrInbox, type AskedPull } from './usePrInbox'
  * Answers why it could not be opened.
  */
 export async function openPrInboxOf(projectId: string, activeId: string | undefined, pr?: AskedPull, group?: PrInboxGroup): Promise<string | undefined> {
-  if (projectId !== activeId || isHolding()) {
+  if (projectId !== activeId || isLeaving(projectId)) {
     const refused = await openProject(windowMachine(), projectId)
     // null: another Project was picked meanwhile.
     if (refused !== undefined) return refused ?? undefined
