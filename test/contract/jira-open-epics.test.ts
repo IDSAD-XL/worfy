@@ -379,6 +379,13 @@ describe('an epic that changed after the list was read', () => {
     expect(after.map(({ title }) => title)).toEqual(['A new title', 'Export of reports to CSV and PDF'])
     expect(withOpened(after, { ...rows[0]!, status: { name: 'Shipped', category: 'done' } })).toBe(after)
   })
+
+  it('an epic of another site with the same number is not that row', async () => {
+    const rows = await listOf()
+    const other = { ...rows[0]!, title: 'Theirs', url: `${OTHER_SITE.url}/browse/ST-1` }
+    expect(withOpened(rows, other)).toBe(rows)
+    expect(withOpened(rows, { ...other, status: { name: 'Shipped', category: 'done' } })).toBe(rows)
+  })
 })
 
 describe('the person turns to something else while the list is read', () => {

@@ -2,7 +2,7 @@
 // own first. It is read when the view opens and by «Refresh», and goes on by «Show more», never by a timer. Main reads it
 // (src/main/jira/open-epics.ts); the list lives here, in memory, and what fails here stops nothing else in the view.
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { openRows, withOpened, withPart, type OpenEpic, type OpenEpics as Part, type OpenEpicsNext } from '../../shared/jira/open-epics'
+import { openRows, siteOf, withOpened, withPart, type OpenEpic, type OpenEpics as Part, type OpenEpicsNext } from '../../shared/jira/open-epics'
 import type { JiraState } from '../../shared/jira/state'
 import type { JiraEpic, JiraRow } from '../../shared/jira/types'
 import { invoke, readableReason } from '../ipc'
@@ -18,8 +18,6 @@ interface List extends Pick<Part, 'state' | 'next'> {
   more: boolean
 }
 const EMPTY: List = { state: { kind: 'ready' }, next: null, rows: [], more: false }
-
-const siteOf = ({ url }: { url: string }): string => new URL(url).origin
 
 export interface OpenEpicsProps {
   projectId: string
@@ -55,7 +53,8 @@ export function OpenEpics({ projectId, shown, round, inWork, opened, row, onOpen
   }
 
   // The first Start work chooses the site, and Jira answered it. The list is read once more when it failed before, for
-  // several sites or anything else, and when it is not known to be of that site: rows of another one go at once.
+  // several sites or anything else, and when it is not known to be of that site: rows of another one go at once. A row In
+  // work has no address: the epic on the right may be that one, or a row of the list.
   const started = inWork.length > 0
   const [wasStarted, setWasStarted] = useState(started)
   const [chosen, setChosen] = useState(0)
@@ -63,9 +62,10 @@ export function OpenEpics({ projectId, shown, round, inWork, opened, row, onOpen
     setWasStarted(started)
     if (started && list !== undefined) {
       const { state, next, rows } = list
-      const elsewhere = rows[0] !== undefined && siteOf(rows[0]) !== (opened !== null && inWork.some(({ id }) => id === opened.id) ? siteOf(opened) : null)
+      const begun = [...(opened === null ? [] : [opened]), ...rows].find(({ id, key }) => inWork.some((each) => each.id === id && each.key === key))
+      const elsewhere = begun !== undefined && rows.some((row) => siteOf(row) !== siteOf(begun))
       if (elsewhere) setList(undefined)
-      if (elsewhere || (state.kind === 'failed' ? next === null : rows.length === 0)) setChosen((before) => before + 1)
+      if (elsewhere || begun === undefined || (state.kind === 'failed' ? next === null : rows.length === 0)) setChosen((before) => before + 1)
     }
   }
 

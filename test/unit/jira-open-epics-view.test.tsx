@@ -314,16 +314,52 @@ describe('the site of the Project', () => {
     expect(reads).toHaveLength(2)
   })
 
-  it('work that began behind another epic: the site is not known here, and the list is read anew', async () => {
+  /** Work on `inWork` began while the epic on the right, the first row of the list, was another one. */
+  const startedBehind = async (inWork: JiraRow): Promise<void> => {
     answers['jira.open'] = screenOf({ epic: opened(epic(1)) })
     await view()
-    await reads[0]!.give(part([epic(1), epic(2)]))
+    await reads[0]!.give(part([epic(1), epic(2), epic(7)]))
     await press(button(/Epic 1/u))
-    answers['jira.list'] = screenOf({ inWork: [rowOf(second(7))] })
+    answers['jira.list'] = screenOf({ inWork: [inWork] })
     await act(async () => window.dispatchEvent(new Event('focus')))
+    expect(screen.getByRole('heading', { name: 'Epic 1' })).toBeTruthy()
+  }
+
+  it('work that began behind another epic: its row in the list tells the site, and nothing is read', async () => {
+    await startedBehind(rowOf(epic(7)))
+    expect(keys()).toEqual(['OPS-1', 'OPS-2'])
+    expect(reads).toHaveLength(1)
+  })
+
+  it.each([
+    ['an epic that is not in the list', rowOf(second(8))],
+    ['one that has only the number of a row', { ...rowOf(epic(7)), key: 'SEC-7' }],
+  ])('work began on %s: the site is not known, the list is read anew, and its rows stay until it is there', async (_name, inWork) => {
+    await startedBehind(inWork)
+    expect(keys().slice(0, 2)).toEqual(['OPS-1', 'OPS-2'])
+    expect(reads.map(({ after }) => after)).toEqual([null, null])
+    await reads[1]!.give(failed({ cause: 'unreachable' }))
+    expect(keys().slice(0, 2)).toEqual(['OPS-1', 'OPS-2'])
+    await press(button('Try again'))
+    await reads[2]!.give(part([second(9)]))
+    expect(keys()).toEqual(['OPS-9'])
+  })
+
+  it('the epic of the other site has the number of a row, or the list has a row of each: the rows go all the same', async () => {
+    await view()
+    await reads[0]!.give(part([epic(7), epic(1)]))
+    await startWork(second(7))
     expect(keys()).toEqual([])
     expect(reads).toHaveLength(2)
-    expect(screen.getByRole('heading', { name: 'Epic 1' })).toBeTruthy()
+
+    cleanup()
+    reads = []
+    answers['jira.list'] = screenOf()
+    await view()
+    await reads[0]!.give(part([second(8), epic(1)]))
+    await startWork(second(7))
+    expect(keys()).toEqual([])
+    expect(reads).toHaveLength(2)
   })
 
   it('while the list is read no second read starts: main turns to the new site itself', async () => {
@@ -488,6 +524,14 @@ describe('the right side after a list that failed', () => {
     await reads[0]!.give(part([], { first: false, state: { kind: 'no-integration' } }))
     expect(within(right()).getByText(/needs the Integration/u)).toBeTruthy()
     expect(screen.queryByRole('region', { name: 'Open epics' })).toBeNull()
+  })
+
+  it.each(['Jira refused: Jira says no.', 'This sign-in reaches several Jira sites.'])('«%s» is about the list alone: the right side is not asked again', async (message) => {
+    await view()
+    const asked = sent('jira.list').length
+    await reads[0]!.give(failed({ message }))
+    expect(within(group()).getByText(message)).toBeTruthy()
+    expect(sent('jira.list')).toHaveLength(asked)
   })
 
   it('Jira answers again and refuses the search: the pause on the right goes, and the group alone says why', async () => {

@@ -341,7 +341,8 @@ call both as it likes.
 
 The list is read when the view opens, when the settings the view opened are closed, and by **Refresh**; never by a timer. The
 first Start work chooses the site of the Project, and the list is read once more after it in three cases: it failed and
-has no page to go on from, it had no epic, or it is not known to be of that site. The rows of another site go at once.
+has no page to go on from, it had no epic, or it is not known to be of that site. Rows of a site that is known to be another
+go at once; while the site is not known the rows stay until the new list is there.
 **Show more** reads the next page. When a page has nothing but epics that are shown already, worfy reads on, five pages at
 most. An epic opened after it was closed in Jira leaves the list.
 
