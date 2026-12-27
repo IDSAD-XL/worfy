@@ -1,14 +1,17 @@
-// The change of Project in one window (worfy-polish ticket 506): two Projects of this Machine, `big` of 20
-// Epics and 300 Tickets with a long Sessions history (many-epics.ts) and `small` of 3 Epics, each with an
-// Orchestrator that has a conversation. The window goes from one to the other and back by the Project
-// switcher, once on the Session view and once on the Canvas.
+// The change of Project in one window (worfy-polish ticket 506): two Projects of this Machine. `big` has the
+// size of worfy's own repository — 95 Epics, 35 of them with work left, 2002 Tickets, 0.8 MB of JSON — and
+// its `epic-status` answers after half a second, as the real one does there; its Sessions history is long
+// (many-epics.ts). `small` has 3 Epics. Each has an Orchestrator with a conversation. The window goes from one
+// to the other and back by the Project switcher, once on the Session view and once on the Canvas.
 //
 // It measures, and does not judge a time — the numbers depend on the load of the machine. For each switch:
 // the time from the click to each main part of the new Project on screen, the sum of the layout shifts
-// (PerformanceObserver, `layout-shift`) with the elements that moved, and what the main area showed frame
-// by frame: the Project before, a placeholder with its words, the new Project. The numbers are printed, a line per
-// switch, and attached to the test as `project-switch-<view>.json`. The first switch to `big` is its first
-// opening in the window; every later one returns to a Project the window has shown.
+// (PerformanceObserver, `layout-shift`) with the elements that moved, and what the main area, the Epics of the
+// sidebar and the section In work showed frame by frame: the Project before, a placeholder with its words, an
+// empty list, the new Project. A placeholder in place of a whole view moves no element, so the shifts do not
+// count it; these steps do. The numbers are printed, a line per switch, and attached to the test as
+// `project-switch-<view>.json`. The first switch to `big` is its first opening in the window; every later one
+// returns to a Project the window has shown.
 import { execFileSync } from 'node:child_process'
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
@@ -16,7 +19,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { canvasReady, launchApp, showSidebarSection } from './helpers'
-import { claudeProjectFolder, manyEpicsStatus, writeSessionHistory } from './many-epics'
+import { claudeProjectFolder, writeSessionHistory } from './many-epics'
 import { ms } from '../time-scale'
 
 test.setTimeout(ms(240_000))
@@ -31,13 +34,18 @@ interface Fixture {
   id: string
   name: string
   epics: number
+  /** How many of the Epics have work left; every Ticket of the others is done. */
+  openEpics: number
+  /** The Tickets of all its Epics together. */
   tickets: number
+  /** How long its `epic-status` takes to answer. */
+  readerMs: number
   sessions: number
   saved: string
 }
 
-const SMALL: Fixture = { id: 'small-0000000a', name: 'small', epics: 3, tickets: 6, sessions: 3, saved: '50600000-0000-4000-8000-00000000000a' }
-const BIG: Fixture = { id: 'big-0000000b', name: 'big', epics: 20, tickets: 15, sessions: 60, saved: '50600000-0000-4000-8000-00000000000b' }
+const SMALL: Fixture = { id: 'small-0000000a', name: 'small', epics: 3, openEpics: 3, tickets: 18, readerMs: 0, sessions: 3, saved: '50600000-0000-4000-8000-00000000000a' }
+const BIG: Fixture = { id: 'big-0000000b', name: 'big', epics: 95, openEpics: 35, tickets: 2002, readerMs: 500, sessions: 60, saved: '50600000-0000-4000-8000-00000000000b' }
 const PROJECTS = [SMALL, BIG]
 
 /** The id of the Orchestrator's Node of a Project. */
@@ -58,11 +66,46 @@ function repository(path: string): string {
   return realpathSync.native(path)
 }
 
-/** The answer of `epic-status` for a Project, its Epics named after it. */
+/** The time of a `Status:` line written `days` ago. */
+const daysAgo = (days: number): string => new Date(Date.now() - days * 86_400_000).toISOString()
+
+/**
+ * The answer of `epic-status` for a Project, its Epics named after it. In an Epic with work left the last three
+ * Tickets are not done: one claimed, which In work lists, and two open, the last waiting for the one before it.
+ * The other Epics ended long ago: the sidebar folds them into «Older».
+ */
 function statusOf(project: Fixture) {
-  const status = manyEpicsStatus({ epics: project.epics, tickets: project.tickets })
-  const named = (epic: string): string => `${project.name}-${epic}`
-  return { ...status, epics: status.epics.map((epic) => ({ ...epic, epic: named(epic.epic) })), tickets: status.tickets.map((ticket) => ({ ...ticket, epic: named(ticket.epic) })) }
+  const epics = Array.from({ length: project.epics }, (_, at) => ({ epic: `${project.name}-epic-${String(at + 1).padStart(2, '0')}`, hasSpec: true, hasMap: false, title: `Epic ${at + 1}: a goal of the team` }))
+  const each = Math.floor(project.tickets / project.epics)
+  const tickets = epics.flatMap(({ epic }, at) => {
+    const size = at === 0 ? project.tickets - each * (project.epics - 1) : each
+    return Array.from({ length: size }, (_, index) => {
+      const num = index + 1
+      const after = size - num
+      const open = at < project.openEpics
+      const state = !open || after > 2 ? 'done' : after === 2 ? 'work' : 'open'
+      const waits = open && after === 0
+      return {
+        epic,
+        num,
+        slug: `ticket-${num}-with-a-name-as-long-as-the-real-ones-have`,
+        title: `${String(num).padStart(2, '0')} — Ticket ${num} of ${epic}, a title long enough for two lines of its card`,
+        statusRaw: state === 'work' ? 'claimed' : state,
+        state,
+        statusAt: daysAgo(open ? after : 60 + after),
+        statusError: null,
+        blockedReason: null,
+        waits: null,
+        pr: null,
+        blockedRaw: waits ? String(num - 1) : '—',
+        blockedNums: waits ? [num - 1] : [],
+        blockedParsed: true,
+        branch: null,
+        repo: null,
+      }
+    })
+  })
+  return { ref: 'main', epics, tickets }
 }
 
 /** The conversation the Orchestrator of a Project saved: ten turns. */
@@ -84,11 +127,11 @@ function prepare(scratch: string): { WORFY_DATA_DIR: string; WORFY_CLAUDE_HOME: 
   const dataDir = join(scratch, 'data')
   const claudeHome = join(scratch, 'claude-home')
   mkdirSync(join(claudeHome, 'bin'), { recursive: true })
-  const answers: Record<string, string> = {}
+  const answers: Record<string, { file: string; after: number }> = {}
   const projects = PROJECTS.map((project) => {
     const path = repository(join(scratch, project.name))
-    answers[path] = join(claudeHome, `epic-status-${project.name}.json`)
-    writeFileSync(answers[path], JSON.stringify(statusOf(project)))
+    answers[path] = { file: join(claudeHome, `epic-status-${project.name}.json`), after: project.readerMs }
+    writeFileSync(answers[path].file, JSON.stringify(statusOf(project)))
     writeSessionHistory(claudeHome, path, project.sessions)
     writeConversation(claudeHome, project, path)
     mkdirSync(join(dataDir, project.id), { recursive: true })
@@ -99,7 +142,7 @@ function prepare(scratch: string): { WORFY_DATA_DIR: string; WORFY_CLAUDE_HOME: 
   })
   // Runs whether node takes it for CommonJS or for an ES module, like catScript (test/harness-node.ts); answers by the folder it runs in.
   const script = join(claudeHome, 'bin', 'epic-status')
-  writeFileSync(script, `import('node:fs').then((fs) => { const file = ${JSON.stringify(answers)}[process.cwd()]; process.stdout.write(file === undefined ? '{"ref":"main","epics":[],"tickets":[]}' : fs.readFileSync(file, 'utf8')) })\n`)
+  writeFileSync(script, `import('node:fs').then((fs) => { const answer = ${JSON.stringify(answers)}[process.cwd()]; setTimeout(() => process.stdout.write(answer === undefined ? '{"ref":"main","epics":[],"tickets":[]}' : fs.readFileSync(answer.file, 'utf8')), answer === undefined ? 0 : answer.after) })\n`)
   chmodSync(script, 0o755)
   writeFileSync(join(dataDir, 'projects.json'), JSON.stringify({ projects, activeId: SMALL.id }))
   return { WORFY_DATA_DIR: dataDir, WORFY_CLAUDE_HOME: claudeHome }
@@ -125,7 +168,7 @@ function partsOf(view: View, project: Fixture): Record<string, string> {
  */
 const recorder = (view: View, parts: Record<string, string>): string => `(() => {
   const parts = ${JSON.stringify(parts)}
-  const record = { clickAt: null, parts: {}, screens: [], sidebar: [], shifts: [], longest: 0 }
+  const record = { clickAt: null, parts: {}, screens: [], sidebar: [], panel: [], shifts: [], longest: 0 }
   window.__worfySwitch = record
   const seen = (element) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && element.getBoundingClientRect().width > 0
   const words = (element) => element.textContent.trim().slice(0, 60)
@@ -147,6 +190,10 @@ const recorder = (view: View, parts: Record<string, string>): string => `(() => 
     const status = block.querySelector('[role="status"]')
     return block.getAttribute('data-project') + ' ' + block.querySelectorAll('[data-testid="sidebar-epic"]').length + (status && words(status) !== '' ? ' ' + words(status) : '')
   }
+  const inWork = () => {
+    const rows = [...document.querySelectorAll('[data-view="session"] [data-testid="in-work-row"]')].filter(seen)
+    return rows.length === 0 ? 'nothing' : rows[0].getAttribute('data-ticket').split('-epic-')[0] + ' ' + rows.length
+  }
   const note = (list, at, text) => { if (list.length === 0 || list[list.length - 1].text !== text) list.push({ at, text }) }
   const name = (node) => {
     if (!node) return '(gone)'
@@ -164,6 +211,7 @@ const recorder = (view: View, parts: Record<string, string>): string => `(() => 
       for (const part of Object.keys(parts)) if (record.parts[part] === undefined && [...document.querySelectorAll(parts[part])].some(seen)) record.parts[part] = at
       note(record.screens, at, screen())
       note(record.sidebar, at, epics())
+      note(record.panel, at, inWork())
     }
     last = now
     requestAnimationFrame(frame)
@@ -183,6 +231,7 @@ interface Recorded {
   parts: Record<string, number>
   screens: { at: number; text: string }[]
   sidebar: { at: number; text: string }[]
+  panel: { at: number; text: string }[]
   shifts: { at: number; value: number; moved: string[] }[]
   longest: number
 }
@@ -214,6 +263,7 @@ function line(view: View, kind: string, project: Fixture, taken: Recorded): stri
     `longest frame ${taken.longest} ms`,
     `main: ${steps(taken.screens)}`,
     `epics: ${steps(taken.sidebar)}`,
+    ...(view === 'session' ? [`in work: ${steps(taken.panel)}`] : []),
   ].join(' | ')
 }
 
