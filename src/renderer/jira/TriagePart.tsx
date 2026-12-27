@@ -4,11 +4,13 @@
 // texts are the models' and the team's: they are shown as text, never as Markdown or a link.
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import type { IpcResult } from '../../shared/ipc/channels'
+import { MAX_SCOPED_STORIES } from '../../shared/jira/context'
 import type { SuspiciousText, TextGoes, TriageRun, TriageView } from '../../shared/jira/triage'
 import type { JiraEpic } from '../../shared/jira/types'
 import { invoke, readableReason, subscribe } from '../ipc'
 import { ageText } from '../pr-inbox/usePrInbox'
 import { Button } from '../theme/Button'
+import { StoryChoice } from './StoryChoice'
 
 export interface TriagePartProps {
   projectId: string
@@ -110,9 +112,12 @@ export function TriagePart({ projectId, epic, linked, shown, busy, now }: Triage
         {failure}
       </section>
     )
-  const { goes, result, notNow } = view
-  const begin = (label: string): ReactNode => (
-    <Button aria-disabled={busy || off !== null || goes.kind === 'nothing'} onClick={() => void run(() => invoke('jira.triageStart', { projectId, id }))}>
+  const { goes, result, notNow, chosen = [] } = view
+  const begin = (label: string, stories?: readonly string[]): ReactNode => (
+    <Button
+      aria-disabled={busy || off !== null || goes.kind === 'nothing' || stories?.length === 0}
+      onClick={() => void run(() => (stories === undefined ? invoke('jira.triageStart', { projectId, id }) : invoke('jira.chooseStories', { projectId, id, stories: [...stories] })))}
+    >
       {label}
     </Button>
   )
@@ -144,6 +149,7 @@ export function TriagePart({ projectId, epic, linked, shown, busy, now }: Triage
           off={off}
           goes={goes}
           begin={begin}
+          choice={epic.stories.length > MAX_SCOPED_STORIES ? <StoryChoice stories={epic.stories} chosen={chosen} begin={(picked) => begin('Triage', picked)} /> : null}
           onStop={() => void run(() => invoke('jira.triageStop', { projectId, id }))}
           onContinue={() => void run(() => invoke('jira.triageContinue', { projectId, id }))}
         />
@@ -199,17 +205,19 @@ interface RunProps {
   off: string | null
   goes: TextGoes
   begin: (label: string) => ReactNode
+  /** Of an epic with too many stories: which of them, with the button that begins. */
+  choice: ReactNode
   onStop: () => void
   onContinue: () => void
 }
 
-function Run({ run, off, goes, begin, onStop, onContinue }: RunProps) {
+function Run({ run, off, goes, begin, choice, onStop, onContinue }: RunProps) {
   switch (run?.kind) {
     case 'running':
       return (
         <div className="w-jira-triage__line">
           <div className="w-jira-triage__text">
-            <p role="status">{run.step === 'triage' ? 'Looking at the code of the Project. This takes up to five minutes.' : 'Reading the text of the epic. This takes up to five minutes.'}</p>
+            <p role="status">{run.step === 'triage' ? 'Looking at the code of the Project. This takes up to five minutes.' : readingText(run.part)}</p>
             {run.activity === null ? null : <p className="w-jira-triage__activity w-mono">{run.activity}</p>}
           </div>
           <Button variant="danger" quiet onClick={onStop}>
@@ -243,13 +251,17 @@ function Run({ run, off, goes, begin, onStop, onContinue }: RunProps) {
               {off}
             </p>
           )}
-          {failure === null ? <div className="w-jira-triage__buttons">{begin('Triage')}</div> : <Problem text={failure} button={begin('Try again')} />}
-          <p className="w-jira-muted">{sends(goes, failure === null ? 'Triage' : 'Try again')}</p>
+          {failure === null ? null : <Problem text={failure} button={choice === null ? begin('Try again') : null} />}
+          {choice ?? (failure === null ? <div className="w-jira-triage__buttons">{begin('Triage')}</div> : null)}
+          <p className="w-jira-muted">{sends(goes, failure === null || choice !== null ? 'Triage' : 'Try again')}</p>
         </>
       )
     }
   }
 }
+
+const readingText = (part: { at: number; of: number } | undefined): string =>
+  part === undefined ? 'Reading the text of the epic. This takes up to five minutes.' : `Reading the text of the epic, part ${part.at} of ${part.of}. Each part takes up to five minutes.`
 
 function Result({ result }: { result: NonNullable<TriageView['result']> }) {
   const { advice, why, questions, already, quotes, leftOut } = result

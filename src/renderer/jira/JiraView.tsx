@@ -1,7 +1,7 @@
 // The Jira view (worfy-jira ticket 01; `.scratch/worfy-jira/spec.md`): on the left the field «Key or link» and the group
 // In work, on the right the Jira epic: its status, its stories, Start work or Unlink. Main reads Jira and keeps the files
 // (src/main/jira/); nothing here writes into Jira. The words for a status are the team's own. The part about Triage is
-// TriagePart.tsx.
+// TriagePart.tsx, «What the agents will get» ContextList.tsx, a long read with its Cancel Reading.tsx.
 //
 // In a window on a Linked machine the view is closed until worfy-jira ticket 14, and calls no channel: `jira.*` would go
 // to this window's own Machine, not to the Project's (src/renderer/ipc.ts).
@@ -19,8 +19,11 @@ import { Button } from '../theme/Button'
 import { Chip } from '../theme/Chip'
 import { Dialog } from '../theme/kit/Dialog'
 import { dismissToast, showToast } from '../toast/toasts'
+import { ContextList } from './ContextList'
 import { JiraStateLine } from './JiraState'
+import { ReadingLines } from './Reading'
 import { TriagePart } from './TriagePart'
+import { useReadings } from './useReadings'
 import './jira.css'
 
 export function JiraView({ shown }: { shown: boolean }) {
@@ -42,7 +45,7 @@ function Closed({ text }: { text: string }) {
 }
 
 /** What the view waits for main to do. */
-type Doing = 'open' | 'show' | 'start' | 'unlink'
+type Doing = 'open' | 'show' | 'start' | 'unlink' | 'field'
 
 /** The screen of main, and what a failure of a call left: `again` makes the call once more, `missed` is the issue it did not open. */
 interface Shown extends JiraScreen {
@@ -90,6 +93,7 @@ function ProjectJira({ project, shown }: { project: ProjectView; shown: boolean 
   const hadFocus = useRef(false)
   const fieldId = useId()
   const now = useNow()
+  const readings = useReadings(projectId)
 
   /** Makes a call about the issue `key` and shows its answer. */
   const run = async (what: Doing, key: string, call: () => Promise<IpcResult<JiraScreen>>): Promise<void> => {
@@ -110,7 +114,8 @@ function ProjectJira({ project, shown }: { project: ProjectView; shown: boolean 
     setDoing(null)
     setScreen((before = EMPTY) => {
       const next: Shown = answer.ok ? answer.value : { ...before, state: { kind: 'failed', message: readableReason(answer.error) } }
-      if (failure === null) return next
+      // A read the person cancelled answers without an epic, and no failure: the one on the screen stays.
+      if (failure === null) return what === 'unlink' ? next : { ...next, epic: next.epic ?? before.epic }
       // What was read stays on the screen, and Start work is about it.
       return { ...next, epic: next.epic ?? before.epic, again: () => void run(what, key, call), missed: what === 'open' || what === 'show' ? key : undefined }
     })
@@ -165,6 +170,7 @@ function ProjectJira({ project, shown }: { project: ProjectView; shown: boolean 
   if (screen === undefined) return <div className="w-jira" />
   const { epic, inWork, newer, missed, again = () => void refresh(true) } = screen
   const linked = epic !== null && inWork.some((row) => row.id === epic.id)
+  const reads = epic !== null && readings.some(({ id }) => id === epic.id)
   return (
     <div className="w-jira" ref={root}>
       <section className="w-jira__list" aria-label="Jira epics">
@@ -227,7 +233,8 @@ function ProjectJira({ project, shown }: { project: ProjectView; shown: boolean 
             {missed} was not opened. Below is still {epic.key}.
           </p>
         )}
-        {doing === 'open' || doing === 'start' ? (
+        <ReadingLines projectId={projectId} readings={readings} onCancel={() => (heading.current ?? field.current)?.focus()} />
+        {(doing === 'open' || doing === 'start') && readings.length === 0 ? (
           <p className="w-jira-muted w-jira__reading" role="status">
             {doing === 'open' ? 'Reading Jira…' : 'Reading the epic, its stories and comments…'}
           </p>
@@ -237,9 +244,21 @@ function ProjectJira({ project, shown }: { project: ProjectView; shown: boolean 
             heading={heading}
             epic={epic}
             linked={linked}
-            busy={doing !== null}
+            busy={doing !== null || reads}
             now={now}
             triage={<TriagePart key={epic.id} projectId={projectId} epic={epic} linked={linked} shown={shown} busy={doing !== null} now={now} />}
+            context={
+              epic.context === undefined ? null : (
+                <ContextList
+                  key={epic.id}
+                  context={epic.context}
+                  stories={epic.stories.length}
+                  linked={linked}
+                  busy={reads || (doing !== null && doing !== 'field')}
+                  onField={(id, on) => void run('field', epic.key, () => invoke('jira.field', { projectId, id: epic.id, field: id, on }))}
+                />
+              )
+            }
             onStart={() => void run('start', epic.key, () => invoke('jira.startWork', { projectId, id: epic.id, url: epic.url }))}
             onUnlink={() => setUnlinking(epic)}
           />
@@ -260,13 +279,18 @@ function ProjectJira({ project, shown }: { project: ProjectView; shown: boolean 
 }
 
 /** The key, the status in the team's words and when Jira last changed the issue. */
-function IssueMeta({ issue, now }: { issue: JiraRow; now: number }) {
+function IssueMeta({ issue, now }: { issue: JiraRow & Pick<JiraEpic['stories'][number], 'numbers'>; now: number }) {
   const age = ageText(issue.updated, now)
   return (
     <span className="w-jira-meta">
       <span className="w-mono">{issue.key}</span>
       <Chip variant={isJiraClosed(issue.status.category) ? 'done' : 'neutral'} label={issue.status.name} />
       <span>changed {age === 'now' ? 'just now' : `${age} ago`}</span>
+      {issue.numbers?.map(({ name, value }) => (
+        <span key={name}>
+          {name}: {value}
+        </span>
+      ))}
     </span>
   )
 }
@@ -278,11 +302,12 @@ interface EpicProps {
   busy: boolean
   now: number
   triage: ReactNode
+  context: ReactNode
   onStart: () => void
   onUnlink: () => void
 }
 
-function Epic({ heading, epic, linked, busy, now, triage, onStart, onUnlink }: EpicProps) {
+function Epic({ heading, epic, linked, busy, now, triage, context, onStart, onUnlink }: EpicProps) {
   const { stories } = epic
   const closed = stories.filter((story) => isJiraClosed(story.status.category)).length
   const read = ageText(epic.readAt, now)
@@ -315,6 +340,7 @@ function Epic({ heading, epic, linked, busy, now, triage, onStart, onUnlink }: E
         </div>
       </header>
       {triage}
+      {context}
       <h3 className="w-jira__label">{stories.length === 0 ? 'Stories' : `Stories: ${stories.length}, ${closed} closed`}</h3>
       {stories.length === 0 ? <p className="w-jira-empty">{epic.epic ? 'This epic has no stories in Jira.' : 'This issue is not an epic, and there is nothing under it.'}</p> : null}
       <ul className="w-jira__rows">
@@ -341,7 +367,7 @@ function UnlinkQuestion({ epic, onCancel, onUnlink }: { epic: JiraEpic; onCancel
       <ul className="w-jira-dialog__text w-jira-dialog__list">
         <li>its row In work</li>
         <li>the texts of the epic{stories === 0 ? '' : ` and of its ${stories === 1 ? 'story' : `${stories} stories`}`}, as last read from Jira</li>
-        <li>their comments</li>
+        <li>their comments{epic.context === undefined || epic.context.pages.length === 0 ? '' : ' and the pages of Confluence they link to'}</li>
         <li>what Triage found, and your «Not now» with its reason</li>
       </ul>
       <p className="w-jira-dialog__text">Nothing changes in Jira.</p>

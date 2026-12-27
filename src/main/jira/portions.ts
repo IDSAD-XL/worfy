@@ -32,7 +32,11 @@ export function portionsOf(input: ReaderInput, most = MAX_TEXT): ReaderInput[] {
   if (sizeOf(input) <= most) return [input]
   // A character takes six at most in JSON: one piece always fits, with the head of its issue.
   const max = Math.floor(most / 8)
-  const headOf = ({ description: _text, fields: _fields, comments: _comments, ...issue }: ReaderIssue): ReaderIssue => ({ ...issue, description: '', comments: [] })
+  const headOf = (issue: ReaderIssue): ReaderIssue => {
+    const head: ReaderIssue = { ...issue, description: '', comments: [] }
+    delete head.fields
+    return head
+  }
   const fresh = (): Required<ReaderInput> => ({ epic: headOf(input.epic), stories: [], pages: [] })
   const parts = [fresh()]
   let part = parts[0] ?? fresh()

@@ -481,11 +481,12 @@ describe('a snapshot of a worfy from before', () => {
   it('opens, and its Triage goes: what it has no field for is empty', async () => {
     await startWork()
     await done()
-    const { pages: _pages, unread: _unread, ...snapshot } = read<JiraSnapshot>('snapshot.json')
-    const older = ({ fields: _fields, attachments: _attachments, ...rest }: JiraSnapshot['epic']): unknown => rest
+    const snapshot = read<JiraSnapshot>('snapshot.json')
+    const without = (value: object, ...names: string[]): object => Object.fromEntries(Object.entries(value).filter(([name]) => !names.includes(name)))
+    const older = (issue: object): object => without(issue, 'fields', 'attachments')
     // Ticket 01 kept the first answer of comments alone.
-    const epic = { ...(older(snapshot.epic) as object), comments: { ...snapshot.epic.comments, total: 150 } }
-    writeFileSync(file('snapshot.json'), JSON.stringify({ ...snapshot, epic, stories: snapshot.stories.map(older) }))
+    const epic = { ...older(snapshot.epic), comments: { ...snapshot.epic.comments, total: 150 } }
+    writeFileSync(file('snapshot.json'), JSON.stringify({ ...without(snapshot, 'pages', 'unread'), epic, stories: snapshot.stories.map(older) }))
     call = start()
     const shown = (await call('jira.show')) as JiraScreen
     expect(shown.state).toEqual({ kind: 'ready' })

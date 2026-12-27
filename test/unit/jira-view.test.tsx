@@ -685,7 +685,7 @@ describe('the group In work', () => {
     expect(sent('jira.show')).toEqual([{ projectId: SHOP, id: '10056' }])
     expect(screen.getByText(/read 1h ago/u)).toBeTruthy()
     expect(screen.getByRole('button', { name: /^Export of reports/u }).getAttribute('aria-current')).toBe('true')
-    expect(jiraCalls().filter((channel) => !['jira.list', 'jira.show', 'jira.triage', 'jira.triageOff'].includes(channel))).toEqual([])
+    expect(jiraCalls().filter((channel) => !['jira.list', 'jira.show', 'jira.triage', 'jira.triageOff', 'jira.readings'].includes(channel))).toEqual([])
   })
 
   it('follows another window: an epic unlinked there offers Start work here; another Project changes nothing', async () => {
