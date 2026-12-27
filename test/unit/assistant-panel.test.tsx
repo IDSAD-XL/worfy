@@ -21,6 +21,7 @@ vi.mock('../../src/renderer/ipc', async (importOriginal) => ({
 const { AssistantPanel } = await import('../../src/renderer/assistant/AssistantPanel')
 const { PrepareDialog } = await import('../../src/renderer/assistant/PrepareDialog')
 const { useAssistant } = await import('../../src/renderer/assistant/useAssistant')
+const { useSettingsWindow } = await import('../../src/renderer/settings/settings-window')
 const { ASSISTANT_DRAFT, clearDraft } = await import('../../src/renderer/session/drafts')
 
 const NOW = Date.UTC(2026, 10, 25, 9, 0)
@@ -134,6 +135,22 @@ describe('Chat is one conversation that goes on (worfy-polish ticket 371)', () =
     rerender(<AssistantPanel view={view({ conversation })} />)
     expect(screen.getByTestId('assistant-message').textContent).toBe('')
     screen.getByLabelText('Assistant is writing')
+  })
+})
+
+describe('the way to the settings of the Assistant (worfy-polish ticket 514)', () => {
+  afterEach(() => act(() => useSettingsWindow.setState({ open: false, section: null })))
+
+  it.each(['waits', 'summary', 'journal', 'chat'] as const)('stands over the tab %s, and opens Settings on the section Assistant', (tab) => {
+    useAssistant.setState({ tab })
+    render(<AssistantPanel view={view()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Assistant settings' }))
+    expect(useSettingsWindow.getState()).toMatchObject({ open: true, section: 'AssistantSection' })
+  })
+
+  it('is there while the Assistant is off: the switch is in the settings', () => {
+    render(<AssistantPanel view={view({ on: false })} />)
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Assistant settings' }).disabled).toBe(false)
   })
 })
 
