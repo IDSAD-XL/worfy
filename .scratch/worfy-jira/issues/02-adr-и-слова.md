@@ -74,17 +74,23 @@ Source: [spec.md](../spec.md), «ADR»; «Слова»; «Решено влад�
 
 - [x] Оба ADR приняты по форме проекта: вторая строка «Дата: … Статус: принят.», раздел `## Considered Options`, ссылка на spec.
   - evidence: commit pass · docs(jira): ADR 0127 and 0128, amendments, glossary, trial reports and prototype · - - · b9297f8b3a31b0e35dc633ed6457559d3f532b90
+  - evidence: commit pass · docs(jira): review round 1 - sign-in and Masking on a Linked machine, numbers of the trials · - - · fb2dbc571be676edae2fa246b6e1a346e9bb7ddf
 - [x] ADR 0127 называет пять tools и вариант Г из ADR-0114; ADR 0128 называет таблицу placeholder-ов, её права и удаление.
   - evidence: commit pass · docs(jira): ADR 0127 and 0128, amendments, glossary, trial reports and prototype · - - · b9297f8b3a31b0e35dc633ed6457559d3f532b90
+  - evidence: commit pass · docs(jira): review round 1 - sign-in and Masking on a Linked machine, numbers of the trials · - - · fb2dbc571be676edae2fa246b6e1a346e9bb7ddf
 - [x] ADR-0005, 0111 и 0114 несут датированный Amendment; прежний текст не изменён (`git diff` показывает только добавления).
   - evidence: commit pass · docs(jira): ADR 0127 and 0128, amendments, glossary, trial reports and prototype (numstat: 0 lines removed in the three ADRs) · - - · b9297f8b3a31b0e35dc633ed6457559d3f532b90
+  - evidence: commit pass · docs(jira): review round 1 - sign-in and Masking on a Linked machine, numbers of the trials (numstat: 0 lines removed in the three ADRs) · - - · fb2dbc571be676edae2fa246b6e1a346e9bb7ddf
 - [x] В `CONTEXT.md` шесть терминов и строка _Avoid_.
   - evidence: commit pass · docs(jira): ADR 0127 and 0128, amendments, glossary, trial reports and prototype · - - · b9297f8b3a31b0e35dc633ed6457559d3f532b90
+  - evidence: commit pass · docs(jira): review round 1 - sign-in and Masking on a Linked machine, numbers of the trials · - - · fb2dbc571be676edae2fa246b6e1a346e9bb7ddf
 - [x] Отчёты trial 2 и 3, результат 2026-12-27 и прототип лежат в папке исследования, `README.md` ссылается на каждый; числа таблицы
       в spec-е («Почему Sonnet и почему отдельно») совпадают с отчётом trial 3.
   - evidence: commit pass · docs(jira): ADR 0127 and 0128, amendments, glossary, trial reports and prototype · - - · b9297f8b3a31b0e35dc633ed6457559d3f532b90
+  - evidence: commit pass · docs(jira): review round 1 - sign-in and Masking on a Linked machine, numbers of the trials · - - · fb2dbc571be676edae2fa246b6e1a346e9bb7ddf
 - [x] `node scripts/check-personal.mjs` — exit 0; имён людей и адресов в новых файлах нет.
   - evidence: test-run pass · `node scripts/check-personal.mjs` exit 0 · mac - · b9297f8b3a31b0e35dc633ed6457559d3f532b90
+  - evidence: test-run pass · `node scripts/check-personal.mjs` exit 0 · mac - · fb2dbc571be676edae2fa246b6e1a346e9bb7ddf
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
@@ -98,15 +104,24 @@ Source: [spec.md](../spec.md), «ADR»; «Слова»; «Решено влад�
 - **Папка исследования:** `08` — trial 2, `09` — trial 3 с задачами Reader-а и исследователя, `10` — шаг 2026-12-27 с новой схемой, `prototype.html`. Отчёты
   пересказаны по-русски, задачи моделей приведены дословно. Ключи, числа и ссылки на код; текстов epic-ов нет.
 
-**Где spec расходится с отчётами** (spec не менялся):
+**Где spec расходился с отчётами** (исправлен после round 1 review):
 
 1. «Объём»: «в прототипе шкала была суммой» верно для первой версии прототипа. В `prototype.html` шкала — диапазон, который назвала модель, 450–1600 строк.
    Подсказка там говорит, что верхняя граница уже удвоена, но она не удвоена.
 2. «Объём»: «сумма диапазонов story сошлась у 5 epic-ов из 8» нет в отчёте trial 3. Число верно для суммы с удвоенным верхом, без удвоения — 1 из 8.
    Пересчитано по ответам trial-а и записано в `09`.
 3. «Объём»: «потом добавляли ещё 7–18 story» — это три epic-а из восьми (9, 7 и 18). У остальных добавилось от нуля до шести, а у IMPALA-14800 стало меньше.
-4. «Test-ы»: разброс «от 0,3 до 7 раз» — по шести epic-ам; у двух строк test-ов не было совсем.
+4. «Test-ы»: разброс «от 0,3 до 7 раз» — на деле от 0,25 (MINIFICPP-2740) до 7 и по шести epic-ам; у двух строк test-ов не было совсем.
 
 Таблица «Почему Sonnet и почему отдельно» и числа шага 2026-12-27 с отчётами совпадают.
+
+**Round 1 review** — исправлено и два места, где spec, Ticket 14 и ADR расходились с кодом:
+
+- **Вход с Linked machine.** Он уже работает у Integrations: `integrations.signIn` — `project` `write` (`src/shared/ipc/integrations.ts:296`). Поэтому при
+  Full access его можно начать с Linked machine, и браузер открывается на Machine Project-а; при Read only нельзя.
+- **Masking на Linked machine.** «Всегда с placeholder-ами» неверно: на Off детекторы не работают (`historyMaskers`,
+  `src/main/agent/session/masking.ts:1006`). ADR 0128, п. 7, называет правило каждого уровня; пункт 3 этого Ticket-а говорит об этом короче.
+
+Старые числа остались в Ticket-е 05 («сумма — у 5 epic-ов из 8», «от 0,3 до 7 раз») и в Ticket-е 09 («ещё 7–18 story»): их правка не поручалась.
 
 `pnpm test` целиком не запускался: по брифу полный набор идёт в CI. Запущены test-файлы о документах.
