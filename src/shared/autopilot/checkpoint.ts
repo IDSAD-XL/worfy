@@ -27,7 +27,7 @@
 //   ticket-continued lines and whether it was set aside (ticket-set-aside).
 // - The Stop a person asked: a run-stopping without a run-continued after it. A Run cut off with one is not to go
 //   on: the start of the app ends it (run.ts, readCutOff; worfy-polish ticket 315). `stoppingLeft`: the Tickets that
-//   line says nobody works on, their status the same since, for the run-stopped the start writes (worfy-polish tickets 499, 509).
+//   line says nobody works on and nobody took since, for the run-stopped the start writes (worfy-polish tickets 499, 509, 511).
 // - The end: run-stopped's reason and Tickets. The Run is cut off when it has no run-stopped: suspended
 //   (run-suspended), or the app was killed (the Flight Recorder
 //   gives such a Run the outcome `cut-off`, src/shared/flight-recorder/facts.ts). A run-suspended after its
@@ -56,15 +56,20 @@
 //   so the continuation of a Run a restart cut off before that Wave still takes it along (worfy-polish ticket 333).
 //   `carried`: the part a Run over named Tickets does not name; it stays for a later Run of the whole Epic.
 //   `held`: the claimed Tickets the last Wave left out because a background task was alive in the Session (its wave-started
-//   says so, and the run-stopping and the run-stopped, for one held after that Wave); resumable until a later Wave takes it or its status
-//   changes (worfy-polish tickets 503, 508).
+//   says so, and the run-stopping and the run-stopped, for one held after that Wave); resumable until a later Wave takes it or it is
+//   not the Run's any more (worfy-polish tickets 503, 508, 511).
+// - Whose a Ticket is (worfy-polish ticket 511): the ticket-status lines go through the rule of claims.ts, as the statuses the live
+//   Run reads do. A Ticket somebody closed, blocked or claimed anew since nobody of the Run worked on it is in none of the lists of
+//   Tickets to take or to leave. An `open` line drops none: the branch with its claim may have been unread. `claims`: the claims the
+//   Run has its Tickets by, for the next Run and for a continuation, which then tell a claim made while no worfy watched.
 // - Unknown side effects (worfy-continuity ticket 07): the marks still open — an unknown-side-effects line, or one the
 //   Run before on the same Epic left open (`before.marks`), without a later side-effects-checked of that Ticket — and
 //   the Tickets included by Checked, include that no later wave-started carried yet. A marked Ticket is never
 //   resumable, whatever run-stopped names; an included one is, once the Run is no longer cut off. `unheld`: the
 //   included ones, those of the Run before too while this one still has them to take or to carry, that no background task
-//   holds: a person gave them back, and their status is the same since. After a new claim an included Ticket is still
-//   taken along, but held as any other (worfy-polish ticket 508).
+//   holds: a person gave them back, and their status is the same since. After a new claim an included Ticket is somebody's
+//   (worfy-polish ticket 511).
+import { Claims } from './claims'
 import type { EpicFinish } from './epic-queue'
 import { type ContinuedAfter, type JournalEvent, parseJournal, type RunWaitKind } from './journal'
 import type { RunMode } from './run-mode'
@@ -104,6 +109,14 @@ export interface LeftOver {
   marks?: readonly { ticket: string; actions: readonly string[] }[]
   /** Of `resumable`, those no background task holds (RunCheckpoint.unheld); absent: none. */
   unheld?: readonly UnheldTicket[]
+  /** The claims its journals know (RunCheckpoint.claims), of a Ticket still marked too; absent: none. */
+  claims?: readonly KnownClaim[]
+}
+
+/** The claim a Ticket is the Run's by, as the journals last had it (claims.ts): another one is somebody's. */
+export interface KnownClaim {
+  ticket: string
+  claim: string
 }
 
 export interface RunCheckpoint {
@@ -126,7 +139,7 @@ export interface RunCheckpoint {
   autoApproval: 'off' | 'shadow' | 'on' | 'all'
   /** The number of the last Wave in the Epic the Run is on; 0 before its first. */
   wave: number
-  /** The Tickets of that Wave still in work; none once it finished. */
+  /** The Tickets of that Wave still in work and nobody else's (claims.ts); none once it finished. */
   inWork: string[]
   /**
    * The Run went on after a restart, or asked to continue Tickets left claimed, and has sent no Wave since: `inWork` are
@@ -141,7 +154,7 @@ export interface RunCheckpoint {
   ladder: { epic: string; ticket: string; continued: number; setAside: boolean }[]
   /** The Stop a person asked, by the reason its run-stopped is to say; null when none, or when the Run went on since. */
   stopping: string | null
-  /** The Tickets the line of that Stop leaves to the next Run, their status the same since: none may be left. Null when the line names no list, as in a journal from before worfy-polish ticket 499. */
+  /** The Tickets the line of that Stop leaves to the next Run and nobody closed or claimed anew since: none may be left. Null when the line names no list, as in a journal from before worfy-polish ticket 499. */
   stoppingLeft: string[] | null
   /** The Run's run-stopped; null without one. */
   stopped: { reason: string; tickets: string[]; at: string } | null
@@ -163,10 +176,12 @@ export interface RunCheckpoint {
   given: string[]
   /** Of the Tickets the Run before left, those a Run over named Tickets does not name: it leaves them to the next Run. */
   carried: string[]
-  /** The Tickets the last Wave did not take along for a live background task (`held` of its wave-started, or of the run-stopping or run-stopped), their status the same since. */
+  /** The Tickets the last Wave did not take along for a live background task (`held` of its wave-started, or of the run-stopping or run-stopped), the Run's still (claims.ts). */
   held: string[]
   /** The Tickets the next Run of the Epic takes along, in number order. */
   resumable: string[]
+  /** By which claim the Run has the Tickets of its Epic, where the journals say it (worfy-polish ticket 511). */
+  claims: KnownClaim[]
   /** The lines of the file that did not read (journal.ts, Reading): a torn last line, a kind of a later build. */
   skipped: number
 }
@@ -190,9 +205,19 @@ export function runCheckpoint(events: readonly JournalEvent[], options: { skippe
   let open: { tickets: string[]; out: Set<string> } | null = null
   let noWaveSince = false
   let held: string[] = []
+  const before = options.before ?? null
   /** By Ticket of the Epic the Run is on: its last status, and those given back with no other since, whether or not it still has them. */
   const statuses = new Map<string, UnheldTicket['status']>()
-  const unheld = new Map((options.before?.epic === first ? (options.before.unheld ?? []) : []).map((each) => [each.ticket, each]))
+  const unheld = new Map((before?.epic === first ? (before.unheld ?? []) : []).map((each) => [each.ticket, each]))
+  // Whose each Ticket is, by the same rule as in the live Run (worfy-polish ticket 511).
+  let claims = new Claims()
+  const seen = new Set<string>()
+  const numOf = (ticket: string): number => {
+    seen.add(ticket)
+    return Number(ticket)
+  }
+  const ours = (ticket: string): boolean => claims.ours(Number(ticket))
+  if (before !== null && before.epic === first) for (const { ticket, claim } of before.claims ?? []) claims.know(numOf(ticket), claim)
   // Declared with `as`: TypeScript would narrow a plain `= null` to null for the reads inside the loop.
   let waiting = null as RunCheckpoint['waiting']
   let retry: RunCheckpoint['retry'] = null
@@ -202,7 +227,6 @@ export function runCheckpoint(events: readonly JournalEvent[], options: { skippe
   let stoppingLeft = null as string[] | null
   let stopped: RunCheckpoint['stopped'] = null
   let suspended: { after: ContinuedAfter; at: string } | null = null
-  const before = options.before ?? null
   const keyOf = (lineEpic: string, ticket: string): string => `${lineEpic}/${ticket}`
   // Insertion order is line order: the Run before's marks first.
   const marks = new Map<string, RunCheckpoint['unknownSideEffects'][number]>()
@@ -227,6 +251,8 @@ export function runCheckpoint(events: readonly JournalEvent[], options: { skippe
         noWaveSince = false
         held = []
         statuses.clear()
+        claims = new Claims()
+        seen.clear()
         // The edits before it were made or are over: a build that did not know their line may have gone on (worfy-polish 315).
         edits = { add: [], remove: [] }
         retry = null
@@ -245,6 +271,7 @@ export function runCheckpoint(events: readonly JournalEvent[], options: { skippe
         open = { tickets: [...event.tickets], out: new Set() }
         held = [...(event.held ?? [])]
         noWaveSince = false
+        claims.work(event.tickets.map(numOf))
         for (const ticket of event.tickets) included.delete(keyOf(event.epic, ticket))
         waiting = null
         retry = null
@@ -256,10 +283,9 @@ export function runCheckpoint(events: readonly JournalEvent[], options: { skippe
         break
       case 'ticket-status':
         if (event.epic !== epic) break
-        held = held.filter((ticket) => ticket !== event.ticket)
+        // A line does not tell a Ticket opened again from one whose worktree branch could not be read: `open` says nothing of its claim.
+        claims.read(numOf(event.ticket), event, event.state === 'open')
         unheld.delete(event.ticket)
-        // Since the line of the Stop: it is done, or somebody's (worfy-polish ticket 509).
-        stoppingLeft = stoppingLeft?.filter((ticket) => ticket !== event.ticket) ?? null
         statuses.set(event.ticket, { state: event.state, statusAt: event.statusAt, reason: event.reason, waits: event.waits })
         if (open === null) break
         if (event.state === 'done' || event.state === 'blocked') open.out.add(event.ticket)
@@ -267,6 +293,7 @@ export function runCheckpoint(events: readonly JournalEvent[], options: { skippe
         break
       case 'ticket-continued':
         rung(event.epic, event.ticket).continued += 1
+        claims.leave([Number(event.ticket)])
         if (event.cause === 'wave-unfinished') noWaveSince = true
         break
       case 'ticket-set-aside':
@@ -306,6 +333,7 @@ export function runCheckpoint(events: readonly JournalEvent[], options: { skippe
       case 'run-stopping':
         stopping = event.reason
         stoppingLeft = event.left === undefined ? null : [...event.left]
+        claims.leave(stoppingLeft?.map(Number) ?? [])
         if (event.held !== undefined) held = [...event.held]
         break
       case 'run-stopped':
@@ -319,6 +347,7 @@ export function runCheckpoint(events: readonly JournalEvent[], options: { skippe
         break
       case 'run-continued':
         noWaveSince = true
+        claims.leave()
         // It went on: by a build that did not know a Stop from before the restart, or because a person resumed it.
         suspended = null
         stopping = null
@@ -335,7 +364,9 @@ export function runCheckpoint(events: readonly JournalEvent[], options: { skippe
       case 'side-effects-checked':
         if (!marks.delete(keyOf(event.epic, event.ticket))) break
         included.set(keyOf(event.epic, event.ticket), { epic: event.epic, ticket: event.ticket })
-        if (event.epic === epic) unheld.set(event.ticket, { ticket: event.ticket, status: statuses.get(event.ticket) ?? null })
+        if (event.epic !== epic) break
+        claims.give(numOf(event.ticket))
+        unheld.set(event.ticket, { ticket: event.ticket, status: statuses.get(event.ticket) ?? null })
         break
       default:
         break
@@ -347,13 +378,15 @@ export function runCheckpoint(events: readonly JournalEvent[], options: { skippe
   const seenAt = aliveAt !== null && Date.parse(aliveAt) > Date.parse(last.at) ? aliveAt : last.at
   const cutOff: RunCheckpoint['cutOff'] = stopped === null ? (suspended ?? { after: 'crash', at: seenAt }) : null
 
-  const left = before !== null && before.epic === first ? [...before.resumable] : []
+  held = held.filter(ours)
+  const left = before !== null && before.epic === first ? before.resumable.filter(ours) : []
   const given = wave === 0 && epic === first ? left : []
   const named = start?.tickets ?? null
   const carried = named === null ? [] : left.filter((ticket) => !named.includes(ticket))
-  const interrupted = stopped !== null && (RESUMABLE_STOPS.has(stopped.reason) || (noWaveSince && leavesCutOffWave(stopped.reason))) ? stopped.tickets : []
+  const interrupted = stopped !== null && (RESUMABLE_STOPS.has(stopped.reason) || (noWaveSince && leavesCutOffWave(stopped.reason))) ? stopped.tickets.filter(ours) : []
   const marked = new Set([...marks.values()].filter((mark) => mark.epic === epic).map((mark) => mark.ticket))
-  const giveBack = [...included.values()].filter((each) => each.epic === epic).map((each) => each.ticket)
+  const givenBack = [...included.values()].filter((each) => each.epic !== epic || ours(each.ticket))
+  const giveBack = givenBack.filter((each) => each.epic === epic).map((each) => each.ticket)
   const resumable =
     cutOff !== null ? [] : [...new Set([...given, ...held, ...interrupted, ...carried, ...giveBack])].filter((ticket) => !marked.has(ticket)).sort(byNumber)
 
@@ -370,22 +403,26 @@ export function runCheckpoint(events: readonly JournalEvent[], options: { skippe
     vendor: start?.vendor ?? 'claude',
     autoApproval: start?.autoApproval ?? 'off',
     wave,
-    inWork: open === null ? [] : open.tickets.filter((ticket) => !open!.out.has(ticket)),
+    inWork: open === null ? [] : open.tickets.filter((ticket) => !open!.out.has(ticket) && ours(ticket)),
     noWaveSince,
     waiting,
     retry,
     ladder: [...ladder.values()],
     stopping,
-    stoppingLeft,
+    stoppingLeft: stoppingLeft?.filter(ours) ?? null,
     stopped,
     cutOff,
     unknownSideEffects: [...marks.values()],
-    included: [...included.values()],
+    included: givenBack,
     unheld: [...unheld.values()].filter(({ ticket }) => giveBack.includes(ticket) || given.includes(ticket) || carried.includes(ticket)),
     given,
     carried,
     held,
     resumable,
+    claims: [...seen].flatMap((ticket) => {
+      const claim = claims.claimOf(Number(ticket))
+      return claim === undefined ? [] : [{ ticket, claim }]
+    }),
     skipped: options.skipped ?? 0,
   }
 }
@@ -407,7 +444,7 @@ export function resumableAfter(runs: readonly (readonly JournalEvent[])[]): Left
     if (checkpoint === null) continue
     const marks = checkpoint.unknownSideEffects.filter((mark) => mark.epic === checkpoint.epic).map((mark) => ({ ticket: mark.ticket, actions: mark.actions }))
     const unheld = checkpoint.resumable.flatMap((ticket) => checkpoint.unheld.find((each) => each.ticket === ticket) ?? [])
-    left = { epic: checkpoint.epic, resumable: checkpoint.resumable, ...(marks.length === 0 ? {} : { marks }), ...(unheld.length === 0 ? {} : { unheld }) }
+    left = { epic: checkpoint.epic, resumable: checkpoint.resumable, ...(marks.length === 0 ? {} : { marks }), ...(unheld.length === 0 ? {} : { unheld }), ...(checkpoint.claims.length === 0 ? {} : { claims: checkpoint.claims }) }
   }
   return left
 }

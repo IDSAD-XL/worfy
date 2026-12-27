@@ -1,7 +1,8 @@
 # 511 — Остатки review 509: скрытые знаки в уведомлениях, причина удержания на экране, порядок main в preflight
 
 Type: task
-Status: open
+Status: claimed 2026-12-27T20:11Z
+Branch: worfy-polish/511
 Blocked by: 509
 Source: review 509, 2026-12-27 (PR #3537); номера строк — head `72ab982c3`
 

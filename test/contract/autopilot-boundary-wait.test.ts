@@ -1201,7 +1201,7 @@ describe('a continuation that waits before its Wave (worfy-polish ticket 444)', 
     expect(end(h)).toMatchObject({ reason: 'no-ready-wave', held: ['01', '02'] })
   })
 
-  it('a Ticket given back by Checked, include, and claimed again before the Wave of the next run: a live task holds it (worfy-polish 508)', async () => {
+  it('a Ticket given back by Checked, include, and claimed again before the Wave of the next run: it is somebody\'s, and no Wave takes it or holds it (worfy-polish 511)', async () => {
     const h = run({ scripts: [HELD, SCRIPT, afterWave1(heldTwice(true)), SCRIPT], marks: 'claimed' })
     await markedInTheWait(h)
     await quits(h)
@@ -1216,11 +1216,12 @@ describe('a continuation that waits before its Wave (worfy-polish ticket 444)', 
     await taskDuringTheWait(h)
     h.clock.advanceTo(OPENS_AT)
     await h.stopped(2)
-    expect(ofKind(h.journal(2), 'run-stopped')).toMatchObject([{ reason: 'no-ready-wave', held: ['01', '02'] }])
+    expect(ofKind(h.journal(2), 'run-stopped')).toMatchObject([{ reason: 'no-ready-wave', held: ['01'] }])
+    expect(h.state().resumable).toEqual([1])
   })
 
-  // Its journal has no status of the Ticket, so nothing tells the claim the person saw from a later one.
-  it('a Ticket given back by Checked, include after a run that never saw its status change, and claimed again before the next one: a live task holds it (worfy-polish 509)', async () => {
+  // Its journal has no status of the Ticket: the one before has the claim the person saw.
+  it('a Ticket given back by Checked, include after a run that never saw its status change, and claimed again before the next one: it is somebody\'s (worfy-polish 511)', async () => {
     const h = run({ scripts: [HELD, SCRIPT, afterWave1(heldTwice(true)), SCRIPT], marks: 'claimed' })
     await markedInTheWait(h)
     await quits(h)
@@ -1239,7 +1240,8 @@ describe('a continuation that waits before its Wave (worfy-polish ticket 444)', 
     await h.start()
     await h.stopped(3)
     expect(waves(h, 3)).toEqual([])
-    expect(ofKind(h.journal(3), 'run-stopped')).toMatchObject([{ reason: 'no-ready-wave', held: ['01', '02'] }])
+    expect(ofKind(h.journal(3), 'run-stopped')).toMatchObject([{ reason: 'no-ready-wave', held: ['01'] }])
+    expect(h.state().resumable).toEqual([1])
   })
 
   // The run has read what the one before left by then: only the press itself tells it.
@@ -1272,14 +1274,14 @@ describe('a continuation that waits before its Wave (worfy-polish ticket 444)', 
     await h.autopilot.forceStop(PROJECT)
   })
 
-  // The word was on the claim of then: a new one is somebody's, whose work the task may be.
+  // The word was on the claim of then: a new one is somebody's, and the run has no more to do with the Ticket.
   it.each([
     ['and that run goes on', 'goes on'],
     ['before a Stop and the next run', 'stop'],
     ['between a Stop and the next run', 'stopped'],
     ['before a restart of worfy', 'restart'],
     ['while worfy is closed', 'closed'],
-  ])('a Ticket given back by Checked, include and then claimed again, %s: a live task holds it as any other (worfy-polish 508)', async (_what, when) => {
+  ])('a Ticket given back by Checked, include and then claimed again, %s: it is somebody\'s, neither taken nor held (worfy-polish 511)', async (_what, when) => {
     const restarts = when === 'restart' || when === 'closed'
     const h = run({ scripts: [HELD, ...(restarts ? [SCRIPT] : []), afterWave1(heldTwice(true)), SCRIPT], marks: 'claimed' })
     await markedInTheWait(h)
@@ -1305,7 +1307,8 @@ describe('a continuation that waits before its Wave (worfy-polish ticket 444)', 
     } else h.clock.advanceTo(OPENS_AT)
     await h.stopped(last)
     expect(waves(h, last)).toHaveLength(last === 2 ? 0 : 1)
-    expect(ofKind(h.journal(last), 'run-stopped')).toMatchObject([{ reason: 'no-ready-wave', held: ['01', '02'] }])
+    expect(ofKind(h.journal(last), 'run-stopped')).toMatchObject([{ reason: 'no-ready-wave', held: ['01'] }])
+    expect(h.state().resumable).toEqual([1])
   })
 
   it('an open Ticket the run before left, whose worktree branch cannot be read, may be claimed there: it is held for a live task as a claimed one is (worfy-polish 508)', async () => {
@@ -1441,6 +1444,170 @@ describe('a continuation that waits before its Wave (worfy-polish ticket 444)', 
     expect(waves(h, 2)).toEqual([{ epic: EPIC, tickets: ['02'] }])
     await h.autopilot.forceStop(PROJECT)
     expect(h.state().resumable).toEqual([2])
+  })
+
+  // Whose Ticket 01 is once Wave 1, whose claim it had, is over: what the watch reads of it while the run waits, and whether
+  // the next Wave takes it, a Stop leaves it to the next run, and that run takes it. The same rule on the lines alone, for
+  // every chain: test/unit/autopilot-claims.test.ts.
+  const ANEW = 'claimed 2026-11-05T10:30Z'
+  const BLOCKED = 'blocked — 2026-11-05'
+  const CHAINS: readonly [chain: string, statuses: readonly string[], begins: 'restart' | 'continuation', wave: boolean, left: boolean, next: boolean][] = [
+    ['nothing changed', [], 'restart', true, true, true],
+    ['unread', ['unread'], 'continuation', true, true, true],
+    ['unread, then its claim', ['unread', CLAIMED], 'restart', true, true, true],
+    ['claimed anew', [ANEW], 'continuation', false, false, false],
+    ['claimed anew', [ANEW], 'restart', false, false, false],
+    ['unread, then claimed anew', ['unread', ANEW], 'continuation', false, false, false],
+    ['unread, then claimed anew', ['unread', ANEW], 'restart', false, false, false],
+    ['claimed anew, then unread', [ANEW, 'unread'], 'continuation', false, false, false],
+    ['closed, then claimed anew', [DONE, ANEW], 'continuation', false, false, false],
+    ['closed in its branch, then unread', [DONE, 'unread'], 'restart', false, false, false],
+    // Open, any Wave takes it, and a stop has nothing to say.
+    ['opened again', ['open'], 'continuation', true, false, true],
+    ['opened again, then claimed', ['open', ANEW], 'restart', false, false, false],
+    ['blocked, then unread', [BLOCKED, 'unread'], 'continuation', false, false, false],
+    ['blocked, then its claim again', [BLOCKED, CLAIMED], 'restart', true, true, true],
+  ]
+
+  /** The run waits for the Start window with Ticket 01 on its hands, and the watch reads each of `statuses` of it. */
+  async function readInTheWait(h: FaultRun, unread: number[], begins: 'restart' | 'continuation', statuses: readonly string[]): Promise<void> {
+    if (begins === 'continuation') await continuationWaits(h)
+    else {
+      await wave1(h, { mode: 'start-window' })
+      h.setMarks('none')
+      await quits(h)
+      h.clock.advanceTo(CLOSED_AT)
+      await h.restartApp().continueCutOff(PROJECT)
+      await h.untilRun(1, () => h.state().status === 'waiting', 'the wait of the continued run')
+    }
+    for (const status of statuses) {
+      const before = statusLines(h.journal(1), '01').length
+      unread.length = 0
+      if (status === 'unread') unread.push(1)
+      h.setStatus(1, status === 'unread' ? 'open' : status)
+      await h.untilRun(1, () => statusLines(h.journal(1), '01').length === before + 1, `the status ${status}`)
+    }
+  }
+
+  it.each(CHAINS)('Ticket 01 %s (%j) in the wait after a %s: whether the next Wave takes it: %s (worfy-polish 511)', async (_chain, statuses, begins, wave) => {
+    const unread: number[] = []
+    const h = run({ marks: 'claimed', unread })
+    await readInTheWait(h, unread, begins, statuses)
+    h.clock.advanceTo(OPENS_AT)
+    await h.untilRun(1, () => waves(h).length === 2 || end(h) !== undefined, 'the next Wave, or the end')
+    expect(waves(h).slice(1).flatMap((each) => each.tickets)).toEqual([...(wave ? ['01'] : []), ...(begins === 'restart' ? ['02'] : [])])
+    await h.autopilot.forceStop(PROJECT)
+  })
+
+  it.each(CHAINS)('Ticket 01 %s (%j) in the wait after a %s, then a Stop: whether it leaves the Ticket, and the next run takes it: %s, %s, %s (worfy-polish 511)', async (_chain, statuses, begins, _wave, left, next) => {
+    const unread: number[] = []
+    const h = run({ marks: 'claimed', unread })
+    await readInTheWait(h, unread, begins, statuses)
+    await h.autopilot.stop(PROJECT)
+    await h.stopped(1)
+    const named = [...(left ? ['01'] : []), ...(begins === 'restart' ? ['02'] : [])]
+    expect(ofKind(h.journal(1), 'run-stopping')).toMatchObject([{ left: named }])
+    expect(end(h)?.tickets ?? []).toEqual(named)
+    expect(h.state().resumable).toEqual(named.map(Number))
+    // The branch is read again: it has the last claim that was made there.
+    if (unread.length > 0) {
+      unread.length = 0
+      setQuietly(h, '01-ticket-1.md', statuses.findLast((status) => status !== 'unread') ?? CLAIMED)
+    }
+    h.setMarks('none')
+    await h.start()
+    await h.untilRun(2, () => waves(h, 2).length === 1 || h.kinds(2).includes('run-stopped'), 'the Wave of the next run, or its end')
+    expect(waves(h, 2).flatMap((each) => each.tickets)).toEqual([...(next ? ['01'] : []), ...(begins === 'restart' ? ['02'] : [])])
+    await h.autopilot.forceStop(PROJECT)
+  })
+
+  // No watch follows the Tickets then: the run compares the claim it finds with the one its journal, or the one before, has.
+  it.each([
+    ['while worfy is closed', 'closed'],
+    ['between a Stop and the next run', 'stopped'],
+    ['between a Force stop during its Wave and the next run', 'forced'],
+    ['in the wait, which only the read at its end says', 'wait'],
+  ])('Ticket 01 is claimed anew %s: no Wave takes it, and Ticket 02 goes (worfy-polish 511)', async (_what, when) => {
+    const h = run({ marks: 'claimed' })
+    await wave1(h, { mode: 'start-window' })
+    h.setMarks('none')
+    if (when === 'forced') await h.autopilot.forceStop(PROJECT)
+    else {
+      await quits(h)
+      h.clock.advanceTo(CLOSED_AT)
+      if (when === 'closed') setQuietly(h, '01-ticket-1.md', ANEW)
+      await h.restartApp().continueCutOff(PROJECT)
+      await h.untilRun(1, () => h.state().status === 'waiting', 'the wait of the continued run')
+      if (when === 'stopped') await h.autopilot.stop(PROJECT)
+    }
+    if (when !== 'closed') setQuietly(h, '01-ticket-1.md', ANEW)
+    const last = when === 'stopped' || when === 'forced' ? 2 : 1
+    if (last === 2) {
+      await h.stopped(1)
+      expect(end(h)).toMatchObject({ tickets: ['01', '02'] })
+      await h.start()
+    } else h.clock.advanceTo(OPENS_AT)
+    await h.untilRun(last, () => waves(h, last).length === (last === 2 ? 1 : 2), 'the Wave')
+    expect(waves(h, last).at(-1)).toEqual({ epic: EPIC, tickets: ['02'] })
+    await h.autopilot.forceStop(PROJECT)
+    expect(h.state().resumable).toEqual([2])
+  })
+
+  it('the worktree branch of a Ticket held for a task cannot be read for a while: it stays held, and the next run gets it (worfy-polish 511)', async () => {
+    const unread: number[] = []
+    const h = run({ scripts: [heldTwice(true), SCRIPT], marks: 'claimed', unread })
+    await heldInWave1(h)
+    unread.push(1)
+    h.setStatus(1, 'open')
+    await h.untilRun(2, () => statusLines(h.journal(2), '01').at(-1) === 'open', '01 unread')
+    unread.length = 0
+    h.setStatus(1, CLAIMED)
+    await h.untilRun(2, () => statusLines(h.journal(2), '01').at(-1) === 'claimed', '01 read again')
+    await h.autopilot.forceStop(PROJECT)
+    await h.stopped(2)
+    expect(ofKind(h.journal(2), 'run-stopped')).toMatchObject([{ held: ['01'] }])
+    expect(h.state().resumable).toEqual([1, 2])
+  })
+
+  it('the Wave of a continuation waits in the queue of the Session with the worktree branch of its Ticket unread: a Stop leaves the Ticket to the next run (worfy-polish 511)', async () => {
+    const unread: number[] = []
+    const h = run({ scripts: [heldTwice(), SCRIPT], marks: 'claimed', unread })
+    await continuationQueued(h)
+    unread.push(1)
+    h.setStatus(1, 'open')
+    await h.untilRun(1, () => statusLines(h.journal(1), '01').at(-1) === 'open', '01 unread')
+    await h.autopilot.stop(PROJECT)
+    await h.stopped(1)
+    expect(end(h)).toMatchObject({ reason: 'user-stop', tickets: ['01'] })
+    expect(h.state().resumable).toEqual([1])
+  })
+
+  // The two last lines of a Stop are neighbours: `run-stopping`, the last reads, `run-stopped`.
+  it.each([
+    ['open: its branch could not be read', CLAIMED, 'unread', true],
+    ['its claim, the branch unread as the Stop came', 'unread', CLAIMED, true],
+    ['a new claim', CLAIMED, ANEW, false],
+    ['a new claim, the branch unread as the Stop came', 'unread', ANEW, false],
+  ])('the last reads of a Stop say of Ticket 01: %s; worfy crashes before the end is written, and the next run knows whose it is (worfy-polish 511)', async (_what, before, last, takes) => {
+    const unread: number[] = []
+    const h = run({ marks: 'claimed', unread })
+    await readInTheWait(h, unread, 'continuation', before === 'unread' ? ['unread'] : [])
+    if (last === 'unread') unread.push(1)
+    else unread.length = 0
+    setQuietly(h, '01-ticket-1.md', last === 'unread' ? 'open' : last)
+    await h.autopilot.stop(PROJECT)
+    await h.stopped(1)
+    crashedBeforeItsEnd(h)
+    expect(ofKind(h.journal(1), 'run-stopping')).toMatchObject([{ left: ['01'] }])
+    // The crash came after the last reads: their line is there.
+    expect(h.kinds(1).at(-1)).toBe('ticket-status')
+    unread.length = 0
+    setQuietly(h, '01-ticket-1.md', last === 'unread' ? CLAIMED : last)
+    expect(await h.restartApp().continueCutOff(PROJECT)).toMatchObject({ status: 'stopped', reason: 'user-stop', resumable: takes ? [1] : [] })
+    await h.start()
+    await h.untilRun(2, () => waves(h, 2).length === 1 || h.kinds(2).includes('run-stopped'), 'the Wave of the next run, or its end')
+    expect(waves(h, 2).flatMap((each) => each.tickets)).toEqual(takes ? ['01'] : [])
+    await h.autopilot.forceStop(PROJECT)
   })
 
   it('the task ends during the last reads of a run that found no Wave for it: nothing is said to run still, and the next run takes the Ticket (worfy-polish 508)', async () => {

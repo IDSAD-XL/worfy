@@ -141,8 +141,9 @@
 //                  held?             held: the claimed Tickets, left by the run before or by a Wave of
 //                                    this one, that this Wave does not take along, for a background
 //                                    task was alive in the Session as it went: a later Wave, or the
-//                                    next run, takes them, unless a ticket-status of theirs follows;
-//                                    ["01"], absent without any (worfy-polish tickets 503, 508)
+//                                    next run, takes them, unless a ticket-status of theirs follows that
+//                                    says done, blocked or another claim (claims.ts);
+//                                    ["01"], absent without any (worfy-polish tickets 503, 508, 511)
 //                  account?,         the Vendor account of the Session the Wave went to, as in
 //                  signInFingerprint? run-started (worfy-accounts ticket 06)
 //   ticket-status  ticket, state,    the `Status:` line of a Ticket of the run's Epic changed while
