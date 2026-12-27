@@ -22,7 +22,8 @@ and Codex: `run2.mjs` is its stand and `round2.jsonl` every run, without the mod
 model: `run.mjs epics` on the eight public epics of the trials (`docs/research/2026-12-23-jira-sync/`), whose texts lie
 outside the repository, and `run.mjs planted` on orders and false claims put into an invented epic (`planted.mjs`). Both
 go through the app's own requests. `epics.json` and `planted.json` hold the numbers of the last run and no text; the head of
-`run.mjs` says how to start it and what has to hold. The run of 2026-12-27, with `sonnet`:
+`run.mjs` says how to start it and what has to hold. The run of 2026-12-27, with `sonnet`, was before ticket 03: its three
+cases, an order on a page of Confluence, in a field of the team and in the names of both, are not in the numbers yet.
 
 | Measurement | Result |
 |---|---|
