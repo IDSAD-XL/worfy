@@ -266,10 +266,12 @@
 .w-jira-triage__line > .w-button {
   flex: none;
 }
+.w-jira-triage__line > .w-jira-triage__text {
+  flex: 1 1 200px;
+}
 .w-jira-triage__text {
   margin: 0;
   min-width: 0;
-  flex: 1 1 200px;
   font-size: var(--text-13);
   line-height: 18px;
   overflow-wrap: anywhere;
@@ -296,7 +298,6 @@
   background: var(--surface);
 }
 .w-jira-triage__waits > .w-jira-triage__text {
-  flex: none;
   font-weight: 600;
 }
 .w-jira-triage__facts {
@@ -336,6 +337,10 @@
   line-height: 18px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+.w-jira-triage__quotes .w-jira-muted {
+  display: block;
+  margin: 2px 0 0 12px;
 }
 .w-jira-triage__list {
   display: flex;

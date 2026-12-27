@@ -167,7 +167,7 @@ const ago = (at: string, now: number): string => {
 
 /** What goes to the model, and how, once `button` is pressed. */
 function sends(goes: TextGoes, button: string): string {
-  if (goes.kind === 'nothing') return `Triage does not begin, and nothing is sent to a model: ${goes.reason}`
+  if (goes.kind === 'nothing') return `Triage does not begin, and nothing is sent to a model: ${goes.reason.replace(/\.?$/u, '.')}`
   const how = {
     masked: 'Masking first replaces what it finds in the text with placeholders.',
     off: 'Masking is off in this Project: the text goes without replacement.',
@@ -285,7 +285,11 @@ function Result({ result }: { result: NonNullable<TriageView['result']> }) {
         <ol className="w-jira-triage__list" aria-label="Questions so far">
           {questions.map(({ story, text, why: reason }, at) => (
             <li key={at}>
-              {story === null ? null : <span className="w-mono">{story} </span>}
+              {story === null ? null : (
+                <>
+                  <span className="w-mono">{story}</span>{' '}
+                </>
+              )}
               {text}
               {reason === '' ? null : <span className="w-jira-muted"> {reason}</span>}
             </li>
@@ -347,7 +351,7 @@ function NotNow({ onSave, onCancel }: { onSave: (reason: string) => void; onCanc
           className="w-jira-field__input"
           value={reason}
           maxLength={1000}
-          placeholder="Only worfy keeps it; Jira is not told"
+          placeholder="Jira is not told"
           autoComplete="off"
           onChange={(event) => setReason(event.target.value)}
           onKeyDown={(event) => {

@@ -206,7 +206,8 @@ Main tests: `test/unit/sidebar-scope.test.tsx`, `test/unit/error-boundary.test.t
 A View button switches the main area to one of eight views: **Canvas**, **Session**, **Pipeline** (see
 [Workflow](workflow.md)), **Runs** (see [Flight Recorder](flight-recorder.md) and [Work track](work-track.md)), **Pull
 requests** (see [Pull requests](pr-inbox.md)), **Jira**: the Jira epics of the open Project, each with its stories,
-read through the Integration Jira and Confluence and never written, **Acceptance** (see [Acceptance](acceptance.md)) and **Schedules**: the
+read through the Integration Jira and Confluence and never written, and the Triage of an epic In work (see
+[Triage of a Jira epic](#triage-of-a-jira-epic)), **Acceptance** (see [Acceptance](acceptance.md)) and **Schedules**: the
 Schedules of every Project of the Machine, each with its history (see [Schedules](schedules.md)). A Code story and the Changes of a Ticket have no
 button: they open from their Ticket.
 
@@ -325,6 +326,74 @@ no drag events.
 Main tests: `test/unit/view-buttons.test.ts`, `test/unit/view-registry.test.tsx`, `test/unit/view-zones.test.tsx`,
 `test/unit/settings-reset-layout.test.tsx`, `test/unit/toolbar-runs.test.tsx`, `test/contract/app-settings.test.ts`,
 `test/e2e/view-buttons.spec.ts`, `test/e2e/toolbar.spec.ts`.
+
+## Triage of a Jira epic
+
+### Behaviour
+
+**Start work** keeps the epic, its stories and their comments on this Machine and begins a Triage: is the epic ready to be
+worked on. An epic In work without a result has the button **Triage**. The line below says beforehand what is sent: the
+text of the issues, and the code Triage reads, go to Anthropic. Masking follows the Project: with Masking off or on Detect
+only the line says that the text goes without replacement; when the Masking settings or the own words that are to be hidden
+cannot be read, nothing is sent, and the line gives the reason.
+
+While it runs, the view says which step it is at and which file is read, and **Stop** ends it: the epic stays In work.
+There are two steps, five minutes each at most. A step that gave no answer by then is stopped, and there is no advice and no
+size: **Try again** begins anew. So does a restart of worfy in the middle of a Triage.
+
+The result has:
+
+- **Advice**: Research, Plan it now, Ask the team or Not now, with the reason. It is an advice: nothing depends on it.
+- **Size**: the class of the epic by the number of Tickets, S 1–3, M 4–7, L 8–14, XL 15 or more, with how often the class
+  was right in a trial.
+- **Questions so far**: up to three of the model's, and besides them each wish of the text to loosen rights, checks or tests
+  and each claim that such a thing is agreed.
+- **Already in the code**: stories whose result the code has, fully or partly, and where.
+- **In the words of the team**: a few quotes.
+
+**A text that reads like an instruction to an AI agent** is not followed. The view shows it word for word with its story and
+waits: **Continue without it**, or **Stop**. The model that reads the code does not get it.
+
+**Not now** asks for a reason, keeps it on this Machine and shows it; **Undo** takes it back. Jira is told of nothing.
+**Unlink** deletes all of it.
+
+Triage runs on Claude Code, whatever the Vendor of the Project. When nobody is signed in to it, the epics are shown all the
+same, and Triage is off with the reason.
+
+**Limits.** An epic with more than 400,000 characters of text is refused before anything is sent. A name inside a text goes
+to the model unless it is among the own words: Masking looks for no names. The code Triage reads goes as it is.
+
+### How it works
+
+The text of Jira may be written by anyone, so the protection is in what each request can do, not in what it is asked
+([ADR-0128](../adr/0128-where-jira-text-lives-and-who-sees-it.md)):
+
+1. The first request, the Reader, gets the text and has no tool and an empty folder. It answers by a form: facts in its own
+   words, and apart from them quotes and suspicious texts, which only the person sees. The names in the author fields and the
+   address of the site are left out of what it gets.
+2. Code goes over the answer: a fact that loosens something becomes a question to the person, a text that repeats a
+   suspicious one is dropped, and so is a key of a story worfy did not give.
+3. The second request gets the facts, never the text. It reads the Project with Read, Glob and Grep alone, fifteen calls at
+   most: the next one is refused with "answer with what you have".
+
+Masking runs before each request and once more before the result is written. Each epic In work has a table of placeholders of
+its own, so a value keeps its placeholder until Unlink. The result belongs to the text the Reader read, which is kept beside
+it, also when Jira was read again meanwhile. No transcript is kept.
+
+### Implementation
+
+| What | Where |
+|---|---|
+| The part of the view | `src/renderer/jira/TriagePart.tsx`, `src/renderer/jira/jira.css` |
+| The two requests, the run, its limits and its Stop | `src/main/jira/triage.ts` |
+| What the Reader gets and what is made of its answer | `src/main/jira/reader.ts` |
+| Masking of an epic | `src/main/jira/masking.ts` |
+| The files | `src/main/jira/store.ts`, `src/main/jira/scoping-text.ts` |
+| The limit of calls (`maxReads`) | `src/main/vendors/one-shot.ts`, `src/main/vendors/claude/one-shot.ts` |
+| The channels `jira.triage`, `jira.triageOff`, `jira.triageStart`, `jira.triageContinue`, `jira.triageStop`, `jira.notNow`, `jira.triageChanged` | `src/shared/ipc/jira.ts`, `src/main/ipc/jira.ts`; the texts in them — `src/shared/jira/triage.ts` |
+
+Tests: `test/contract/jira-triage.test.ts`, `test/unit/jira-triage.test.ts`, `test/unit/jira-triage-view.test.tsx` and
+`test/e2e/jira.spec.ts`. What a real model makes of the texts is measured by hand: `evals-history/jira-scoping/`.
 
 ## Footer
 

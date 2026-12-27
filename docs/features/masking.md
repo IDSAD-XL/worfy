@@ -431,6 +431,9 @@ when it is shorter than eight characters. A password is looked for so too once i
   its placeholders start again in each answer: `‹EMAIL_1›` of one list need not be `‹EMAIL_1›` of the next. The title of
   a line goes as it is, and so does a Ticket that names no question, action or reason: its line shows its Epic, number
   and title.
+- **The text of a Jira epic.** The [Triage](app-shell.md#triage-of-a-jira-epic) sends it to a model by requests of its own,
+  no Session. It is masked by the Project's categories and own words, with a table of the epic that goes with Unlink. The
+  code Triage reads is not masked. When the settings cannot be read, nothing is sent.
 - **A damaged table file.** worfy sets a file it cannot parse aside and starts a new one: what a Session hid by hand
   before that is no longer known, and only the Project's categories and own words hide it on a Linked machine. The own
   words are lost with it as well, and the messages wait for a Save of them ("Settings that cannot be read").

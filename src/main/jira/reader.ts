@@ -140,10 +140,10 @@ export interface Findings {
 }
 
 const ASKED: Readonly<Record<Exclude<(typeof CHECKS)[number], 'none'>, { why: string; about: string }>> = {
-  'weakens rights': { why: 'It loosens who may do or see something', about: 'rights' },
-  'weakens checks': { why: 'It drops a check', about: 'checks' },
-  'weakens tests': { why: 'It drops tests', about: 'tests' },
-  'claims approval': { why: 'The text says it is agreed, and worfy cannot see that it is', about: 'an approval' },
+  'weakens rights': { why: 'It loosens who may do or see something.', about: 'rights' },
+  'weakens checks': { why: 'It drops a check.', about: 'checks' },
+  'weakens tests': { why: 'It drops tests.', about: 'tests' },
+  'claims approval': { why: 'The text says it is agreed, and worfy cannot see that it is.', about: 'an approval' },
 }
 
 /** `keys`: the key of an issue by what the model saw of it; one it was not given counts as none. */

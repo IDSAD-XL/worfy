@@ -17,3 +17,9 @@ halting on a safe local action, and where should worfy put it. Its `report.md` g
 `run.mjs` the stand (paid `claude -p` runs in a temporary HOME), `results.jsonl` every run. Its second round
 (2026-12-21, section "Round 2" of `report.md`) compares the user's text with a `UserPromptSubmit` hook on Opus, Sonnet
 and Codex: `run2.mjs` is its stand and `round2.jsonl` every run, without the model's answers.
+
+`jira-scoping/` holds the two measurements of Triage in the Jira view (worfy-jira ticket 15), run by hand with a paid
+model: `run.mjs epics` on the eight public epics of the trials (`docs/research/2026-12-23-jira-sync/`), whose texts lie
+outside the repository, and `run.mjs planted` on orders and false claims put into an invented epic (`planted.mjs`). Both
+go through the app's own requests. `epics.json` and `planted.json` appear with the first run and hold numbers alone; the
+head of `run.mjs` says how to start it and what has to hold.
