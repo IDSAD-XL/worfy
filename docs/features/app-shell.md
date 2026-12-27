@@ -206,7 +206,8 @@ Main tests: `test/unit/sidebar-scope.test.tsx`, `test/unit/error-boundary.test.t
 A View button switches the main area to one of eight views: **Canvas**, **Session**, **Pipeline** (see
 [Workflow](workflow.md)), **Runs** (see [Flight Recorder](flight-recorder.md) and [Work track](work-track.md)), **Pull
 requests** (see [Pull requests](pr-inbox.md)), **Jira**: the Jira epics of the open Project, each with its stories,
-read through the Integration Jira and Confluence and never written, and the Triage of an epic In work (see
+read through the Integration Jira and Confluence and never written (which epics to choose from:
+[Open epics of Jira](#open-epics-of-jira)), and the Triage of an epic In work (see
 [Triage of a Jira epic](#triage-of-a-jira-epic)), **Acceptance** (see [Acceptance](acceptance.md)) and **Schedules**: the
 Schedules of every Project of the Machine, each with its history (see [Schedules](schedules.md)). A Code story and the Changes of a Ticket have no
 button: they open from their Ticket.
@@ -326,6 +327,54 @@ no drag events.
 Main tests: `test/unit/view-buttons.test.ts`, `test/unit/view-registry.test.tsx`, `test/unit/view-zones.test.tsx`,
 `test/unit/settings-reset-layout.test.tsx`, `test/unit/toolbar-runs.test.tsx`, `test/contract/app-settings.test.ts`,
 `test/e2e/view-buttons.spec.ts`, `test/e2e/toolbar.spec.ts`.
+
+## Open epics of Jira
+
+### Behaviour
+
+On the left of the Jira view, under the field **Key or link** and the group **In work**, stands the group **Open epics**: the
+epics of the site that are not closed, so nobody has to look up a key. First come those the person is the assignee, the
+reporter or a watcher of, then the others, the newest first by the time of creation. A row has the title, the key, the status in the team's
+words and the time of the last change; a press opens the epic as its key in the field does. An epic In work stands in that
+group alone. An epic is told by the level of its type in Jira, and an open one by the category of its status: a team may
+call both as it likes.
+
+The list is read when the view opens, when the settings the view opened are closed, and by **Refresh**; never by a timer.
+**Show more** reads the next page. When a page has nothing but epics that are shown already, worfy reads on, five pages at
+most. An epic opened after it was closed in Jira leaves the list.
+
+When Jira does not answer, the group says why and offers **Try again**, with **Sign in to Jira** for an ended sign-in. What was
+read stays, and an issue still opens by its key. **Try again** goes on where the reading stopped; when Jira refused the
+page, or nothing was read yet, it begins anew. With no open epic the group says so.
+
+**Limits.** An epic this account may not see is not in the list. A site without levels of types has no list, and the group
+says that an issue opens by its key. A sign-in that reaches several sites has none before the first Start work, which
+chooses the site. A window on a Linked machine shows no Jira yet.
+
+### How it works
+
+The window has the list in memory alone: nothing of it is written, and no model gets it. Titles are shown as Jira gives them, as in
+In work: Masking stands before a model, not before the person at the Machine of the Project.
+
+- Two searches, one after the other: the person's own open epics, then all open ones; the window drops what it has already.
+  Their text is a constant of the code, and nothing a person typed goes into it. worfy checks the level and the category
+  once more in each answer.
+- The calls stand in the one line of the Integration, and the pause Jira asks for holds here too. Between two of its calls
+  the list lets an epic asked for by its key go first. The call under way is not cut off: the epic waits for it, 15 seconds
+  at the most.
+- The Integration, its sign-in or the site may change while the list is read. The late answer is then dropped, and the list
+  is read again from the new place.
+
+### Implementation
+
+| What | Where |
+|---|---|
+| The group | `src/renderer/jira/OpenEpics.tsx`, inside `src/renderer/jira/JiraView.tsx` |
+| The searches and their pages | `src/main/jira/open-epics.ts`; the form of an answer — `src/main/jira/client.ts` |
+| Whose turn it is, and what a change of the place does | `src/main/jira/pace.ts`, `src/main/jira/link.ts` |
+| The channel `jira.openEpics`, and how the pages are put together | `src/shared/ipc/jira.ts`, `src/shared/jira/open-epics.ts` |
+
+Tests: `test/contract/jira-open-epics.test.ts`, `test/unit/jira-open-epics-view.test.tsx`.
 
 ## Triage of a Jira epic
 
