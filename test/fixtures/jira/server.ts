@@ -7,6 +7,8 @@ import { startServiceStub, type ServiceStub, type StubRefusal, type StubTool } f
 
 /** In two parts: the check for personal data takes a whole one for a real token. */
 export const JIRA_TOKEN = ['tok-jira', '41c7a2e9'].join('-')
+/** Of the same account, signed in once more. */
+export const JIRA_TOKEN_AGAIN = ['tok-jira', '7be05d13'].join('-')
 export const SITE = { cloudId: '00000000-0000-4000-8000-0000000000c1', url: 'https://example.atlassian.net' }
 export const OTHER_SITE = { cloudId: '00000000-0000-4000-8000-0000000000c2', url: 'https://second.atlassian.net' }
 
@@ -23,6 +25,8 @@ export interface FakeIssue {
   description?: string
   updated?: string
   comments?: string[]
+  /** The person is its assignee, its reporter or a watcher (worfy-jira ticket 17). */
+  own?: boolean
 }
 
 type Answer = Record<string, unknown>
@@ -47,10 +51,16 @@ const refused = (message: string, statusCode?: number): Answer => text({ error: 
 
 const WHEN = '2026-12-24T03:25+0200'
 
+/** The level of its type: an issue with none above it is an epic, unless the test says otherwise. */
+const levelOf = (issue: FakeIssue): number | null => (issue.level === undefined ? (issue.parent === undefined ? 1 : 0) : issue.level)
+
+/** The two searches of the group Open epics, word for word; the first group is there in the search for the person's own. An id stands for the time of creation. */
+const OPEN_EPICS = /^hierarchyLevel = 1 AND statusCategory != Done( AND \(assignee = currentUser\(\) OR reporter = currentUser\(\) OR watcher = currentUser\(\)\))? ORDER BY created DESC$/u
+
 /** An issue as getJiraIssue and a search give it. */
 export function issueForm(issue: FakeIssue): Record<string, unknown> {
   const status = issue.status ?? { name: 'To Do', key: 'new' }
-  const level = issue.level === undefined ? (issue.parent === undefined ? 1 : 0) : issue.level
+  const level = levelOf(issue)
   return {
     id: issue.id,
     key: issue.key,
@@ -108,12 +118,18 @@ export async function startFakeJira(tools: readonly StubTool[] = JIRA_TOOLS): Pr
       }
       case 'searchJiraIssuesUsingJql': {
         const parent = /^parent = "([A-Z0-9_]+-\d+)" ORDER BY rank$/u.exec(String(args.jql))?.[1]
-        if (parent === undefined) return refused('Error in the JQL Query', 400)
-        const children = own.issues.filter((issue) => issue.parent === parent)
+        const open = OPEN_EPICS.exec(String(args.jql))
+        if (parent === undefined && open === null) return refused('Error in the JQL Query', 400)
+        const found =
+          open === null
+            ? own.issues.filter((issue) => issue.parent === parent)
+            : own.issues.filter((issue) => levelOf(issue) === 1 && issue.status?.key !== 'done' && (open[1] === undefined || issue.own === true)).toSorted((one, other) => Number(other.id) - Number(one.id))
         const from = Number(/^page-(\d+)$/u.exec(String(args.nextPageToken ?? 'page-0'))?.[1])
         const to = from + Math.min(own.pageSize, Number(args.maxResults))
-        const isLast = to >= children.length
-        return text({ data: { issues: children.slice(from, to).map(issueForm), isLast, ...(isLast ? {} : { nextPageToken: `page-${to}` }) } })
+        const isLast = to >= found.length
+        const asked = args.fields as string[]
+        const issues = found.slice(from, to).map(issueForm).map((issue) => ({ ...issue, fields: Object.fromEntries(Object.entries(issue.fields as object).filter(([name]) => asked.includes(name))) }))
+        return text({ data: { issues, isLast, ...(isLast ? {} : { nextPageToken: `page-${to}` }) } })
       }
       default:
         return text({ data: { done: true } })
@@ -123,5 +139,5 @@ export async function startFakeJira(tools: readonly StubTool[] = JIRA_TOOLS): Pr
     own.calls.push({ tool, args })
     return (await own.answer?.(tool, args)) ?? reply(tool, args)
   }
-  return Object.assign(own, { reply: answered }, await startServiceStub({ bearer: { [JIRA_TOKEN]: 'jira' }, tools, answer: answered, refuse: (method, tool) => own.refuse?.(method, tool) }))
+  return Object.assign(own, { reply: answered }, await startServiceStub({ bearer: { [JIRA_TOKEN]: 'jira', [JIRA_TOKEN_AGAIN]: 'jira' }, tools, answer: answered, refuse: (method, tool) => own.refuse?.(method, tool) }))
 }
