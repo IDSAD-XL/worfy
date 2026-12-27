@@ -41,9 +41,12 @@ Source: review-ы 499–503 и 507, 2026-12-26 и 2026-12-27; номера ст�
 
 - [x] Test на каждый подтверждённый пункт, красный без исправления; неподтверждённый пункт записан в «Итог» с причиной.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <new tests of 509> --repeats 9` exit 0 · mac - · e264e97591e27152cefaac7f46113af49f1b175d
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs <new tests of 509> --repeats 9` exit 0 · mac - · f6f95d912fb15fa67c656c3367ceb99c15c94cb0
 - [x] Прежние test-ы тронутых модулей и shell test-ы `project-connect*` зелёные; страницы `docs/features/` говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <tests of the touched modules>` exit 0 · mac - · e264e97591e27152cefaac7f46113af49f1b175d
   - evidence: test-run pass · `bash harness/bin/tests/project-connect.test.sh` exit 0 · mac - · e264e97591e27152cefaac7f46113af49f1b175d
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs <tests of the touched modules>` exit 0 · mac - · f6f95d912fb15fa67c656c3367ceb99c15c94cb0
+  - evidence: test-run pass · `bash harness/bin/tests/project-connect.test.sh` exit 0 · mac - · f6f95d912fb15fa67c656c3367ceb99c15c94cb0
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
