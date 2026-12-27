@@ -272,12 +272,15 @@ export default function EpicsSection() {
   const [failure, setFailure] = useState<string | null>(null)
   /** The view on screen before the first click of a double click: that click shows the Canvas. */
   const viewBefore = useRef<ShellView>('canvas')
+  /** The number of the last press: what an older one waits for a Project to open does not take its place. */
+  const presses = useRef(0)
   const onFocus = useCallback(
     (of: ProjectView, epic: string, press: number) => {
       // A third quick click belongs to the double click before it: the overview that one opened stays.
       if (press > 2) return
       setFailure(null)
       if (press < 2) viewBefore.current = useNavigation.getState().view
+      const mine = ++presses.current
       // The Epic is on the Canvas, and the window may show another view (worfy-polish ticket 451).
       const show = () => {
         setView('canvas')
@@ -289,8 +292,9 @@ export default function EpicsSection() {
       }
       // The Canvas of the other Project takes the request once it shows (canvas/sources/epics.ts).
       void openProject(windowMachine(), of.id).then((refused) => {
-        if (refused === undefined) show()
-        else if (refused !== null) setFailure(`${of.name} could not be opened: ${readableReason(refused)}`)
+        if (refused === undefined) {
+          if (mine === presses.current) show()
+        } else if (refused !== null) setFailure(`${of.name} could not be opened: ${readableReason(refused)}`)
       })
     },
     [project?.id],
@@ -300,6 +304,7 @@ export default function EpicsSection() {
   const onOpen = useCallback(
     (of: ProjectView, epic: string) => {
       setFailure(null)
+      const mine = ++presses.current
       const open = () => {
         setView(viewBefore.current)
         openEpicOverview(of.id, epic)
@@ -309,8 +314,9 @@ export default function EpicsSection() {
         return
       }
       void openProject(windowMachine(), of.id).then((refused) => {
-        if (refused === undefined) open()
-        else if (refused !== null) setFailure(`${of.name} could not be opened: ${readableReason(refused)}`)
+        if (refused === undefined) {
+          if (mine === presses.current) open()
+        } else if (refused !== null) setFailure(`${of.name} could not be opened: ${readableReason(refused)}`)
       })
     },
     [project?.id],

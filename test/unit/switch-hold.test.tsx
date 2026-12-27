@@ -255,28 +255,30 @@ describe('the first opening of a Project', () => {
     expect(calls.filter((call) => call.channel === 'projects.select').map((call) => call.input)).toEqual([{ id: SHOP }])
   })
 
-  const openings: [string, (id: string) => Promise<unknown>][] = [
-    ['the Pipeline', async (id) => (await import('../../src/renderer/pipeline/open')).openPipelineOf(id, SHOP)],
-    ['a pull request', async (id) => (await import('../../src/renderer/pr-inbox/open')).openPrInboxOf(id, SHOP)],
-    ['a Ticket', async (id) => (await import('../../src/renderer/acceptance/open')).openAcceptanceTicket({ projectId: id, epic: 'demo', num: 1 })],
-    ['a conversation', async (id) => (await import('../../src/renderer/acceptance/open')).openAcceptanceOrchestrator(id)],
-    ['a Session', async (id) => (await import('../../src/renderer/session/open-in-project')).openSessionInProject({ nodeId: 'node', projectId: id })],
-    ['a Project of the Assistant', async (id) => (await import('../../src/renderer/assistant/open')).openTarget({ kind: 'project', projectId: id })],
+  /** What opens something in a Project, once its module is loaded: a load takes longer in the test that comes first. */
+  type Opener = () => Promise<(id: string) => unknown>
+  const openings: [string, Opener][] = [
+    ['the Pipeline', async () => ((opens) => (id) => opens.openPipelineOf(id, SHOP))(await import('../../src/renderer/pipeline/open'))],
+    ['a pull request', async () => ((opens) => (id) => opens.openPrInboxOf(id, SHOP))(await import('../../src/renderer/pr-inbox/open'))],
+    ['a Ticket', async () => ((opens) => (id) => opens.openAcceptanceTicket({ projectId: id, epic: 'demo', num: 1 }))(await import('../../src/renderer/acceptance/open'))],
+    ['a conversation', async () => ((opens) => (id) => opens.openAcceptanceOrchestrator(id))(await import('../../src/renderer/acceptance/open'))],
+    ['a Session', async () => ((opens) => (id) => opens.openSessionInProject({ nodeId: 'node', projectId: id }))(await import('../../src/renderer/session/open-in-project'))],
+    ['a Project of the Assistant', async () => ((opens) => (id) => opens.openTarget({ kind: 'project', projectId: id }))(await import('../../src/renderer/assistant/open'))],
   ]
   /** Asks for `opening` in blog from the Pull requests view of shop, or from its Pipeline; main has selected blog. */
-  const ask = async (opening: string, run: (id: string) => Promise<unknown>) => {
+  const ask = async (opening: string, load: Opener) => {
+    const run = await load()
     const { useNavigation } = await import('../../src/renderer/session/navigation')
     const from = opening === 'the Pipeline' ? 'pull-requests' : 'pipeline'
     act(() => useNavigation.setState({ view: from }))
     const answer = run(BLOG)
-    await tick()
     await of('projects.select', BLOG)[0]!.answer({ ok: true, value: state(BLOG, [SHOP, BLOG, DOCS]) })
     return { from, answer, view: () => useNavigation.getState().view }
   }
 
-  it.each(openings.flatMap(([opening, run]) => [SHOP, DOCS].map((left) => [opening, left, run] as const)))('opens nothing of it in the Project left on screen once it gave way: %s, %s', async (opening, left, run) => {
+  it.each(openings.flatMap(([opening, load]) => [SHOP, DOCS].map((left) => [opening, left, load] as const)))('opens nothing of it in the Project left on screen once it gave way: %s, %s', async (opening, left, load) => {
     const window = await open()
-    const { from, answer, view } = await ask(opening, run)
+    const { from, answer, view } = await ask(opening, load)
     window.accept(left)
     await window.answerParts(left)
     await tick(HOLD_MS)
@@ -402,6 +404,17 @@ describe('the first opening of a Project', () => {
     // Main has not answered the pick of shop itself.
     void window.projects.openProject(null, SHOP)
     expect(opens()).toEqual(['pipeline', 0])
+  })
+
+  it('leaves what opens in the Project on screen at once, when that one was picked again after another and main has answered neither', async () => {
+    const window = await open()
+    const { useNavigation } = await import('../../src/renderer/session/navigation')
+    const { openPipelineOf } = await import('../../src/renderer/pipeline/open')
+    void window.projects.openProject(null, BLOG)
+    void window.projects.openProject(null, SHOP)
+    calls = []
+    void openPipelineOf(SHOP, SHOP)
+    expect([useNavigation.getState().view, calls.length]).toEqual(['pipeline', 0])
   })
 
   it('is open for both when it was picked twice in a row', async () => {
