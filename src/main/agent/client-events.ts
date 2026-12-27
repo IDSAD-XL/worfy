@@ -93,7 +93,7 @@ function linkedMasking(sessions: MaskedSessions & { masking: SessionMasking }, s
   if (vendor === undefined) throw new Error('the Vendor of the Session is not known')
   const own = session.inputMasking()
   // Until a Codex thread has its id, the Session's table waits in memory: it is read there, and nothing is saved.
-  const waiting: HistoryMasking['store'] = { table: () => PlaceholderTable.restore({ values: own?.masker.values(null) ?? {}, foreign: [] }), saveTable: () => undefined }
+  const waiting: HistoryMasking['store'] = { table: () => PlaceholderTable.restore(own?.masker.snapshot(null) ?? { values: {}, foreign: [] }), saveTable: () => undefined }
   const id = own?.id ?? null
   const store = id === null ? waiting : sessions.masking.store
   const named = { vendor, id: id ?? '' }

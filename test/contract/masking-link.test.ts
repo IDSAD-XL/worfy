@@ -484,7 +484,7 @@ describe('what a live Session sends (audit-2026-12-21 ticket 11)', () => {
     const store = new MaskingStore(file)
     const table = store.table(SESSION)
     const words = ['r1', 'q1', 'm1', 'allow', 'high', 'default', 'user', 'failed', 'answered', 'on', 'hard-deny', 'outside', 'permission_request', 'window', '5m', 'other', SESSION.id, 'pending-1']
-    for (const word of words) table.placeholderFor('SECRET', word)
+    for (const word of words) table.hide(word)
     store.saveTable(SESSION, table)
     const b = await started(store)
     const events: AgentEvent[] = [
@@ -579,6 +579,10 @@ describe('what a live Session sends (audit-2026-12-21 ticket 11)', () => {
     const piece = (await b.window('agent.maskPiece', { sessionId: SESSION.id, value: 'Nightjar' })) as { value: { placeholder: string } }
     b.sink()(SESSION.id, says(`Nightjar, ${TOKEN}`))
     expect(eventsOf(b.linkedEvents)).toEqual([says(`${piece.value.placeholder}, ‹API_KEY_1›`)])
+    // A plain word a detector found there stays in the other texts, and the one hidden by hand does not (worfy-polish ticket 512).
+    await b.window('agent.maskPaste', { sessionId: SESSION.id, text: "API_KEY='meadow'" })
+    b.sink()(SESSION.id, says('a Nightjar over the meadow'))
+    expect(eventsOf(b.linkedEvents).at(-1)).toEqual(says(`a ${piece.value.placeholder} over the meadow`))
     expect(valuesNow()).toEqual(before)
   })
 
@@ -643,7 +647,7 @@ describe('what a live Session sends (audit-2026-12-21 ticket 11)', () => {
     it('a value over several lines, hidden by hand, sends none of them', async () => {
       const store = new MaskingStore(file)
       const table = store.table(SESSION)
-      table.placeholderFor('SECRET', 'Nightjar plan\nstep one: Lisbon\nstep two: Porto')
+      table.hide('Nightjar plan\nstep one: Lisbon\nstep two: Porto')
       store.saveTable(SESSION, table)
       const b = await started(store)
       for (const line of ['Intro', 'The plan:', 'Nightjar plan', 'step one: Lisbon', 'step two: Porto', 'end', 'end']) b.sink()(SESSION.id, delta(`${line}\n`))
@@ -1453,7 +1457,7 @@ describe('the history of a Session read from the agent’s own transcript (worfy
   const WHOLE = /^(?:[^‹›]|‹[A-Z][A-Z_]*_\d+›)*$/u
   const pieceIn = (store: MaskingStore, session: MaskedSession): void => {
     const table = store.table(session)
-    table.placeholderFor('SECRET', PIECE)
+    table.hide(PIECE)
     store.saveTable(session, table)
   }
 
@@ -1585,7 +1589,7 @@ describe('the history of a Session read from the agent’s own transcript (worfy
       const bound: MaskedSession = { vendor: 'claude', id: BOUND }
       for (const session of [SESSION, bound]) {
         const table = h.store.table(session)
-        table.placeholderFor('SECRET', HAND)
+        table.hide(HAND)
         h.store.saveTable(session, table)
       }
       // The Agent tool's result is cut at 4000, its description at 500, a Subagent's last answer at 4000 and a task's summary at 500.
@@ -1639,8 +1643,8 @@ describe('the history of a Session read from the agent’s own transcript (worfy
       const UNDER = '_Wb5nQx8_'
       const SPLIT = 'Mf3kTr\nYp6wLd'
       const table = h.store.table(CODEX)
-      table.placeholderFor('SECRET', UNDER)
-      table.placeholderFor('SECRET', SPLIT)
+      table.hide(UNDER)
+      table.hide(SPLIT)
       h.store.saveTable(CODEX, table)
       // The tree as the Codex part reads it (codexSubagentTree): a Subagent whose task starts with UNDER and whose answer starts with SPLIT.
       const child = 'thread-9'

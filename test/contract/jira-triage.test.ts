@@ -470,6 +470,24 @@ describe('Masking', () => {
     for (const { prompt } of all()) expect(prompt).not.toContain(bare)
   })
 
+  it('a plain word is hidden beside its name and stays in the other texts, after a restart too (worfy-polish ticket 512)', async () => {
+    jira.issues[0]!.description = "Full access to the meadow. API_KEY='meadow', and type SecretPart = 'access' | 'refresh'."
+    model.reader = () => {
+      throw new Error('overloaded')
+    }
+    await startWork()
+    await failed()
+    call = start()
+    await startWork()
+    await failed()
+    expect(asked.reader).toHaveLength(2)
+    for (const { prompt } of asked.reader) {
+      expect(prompt).toContain('Full access to the meadow. API_KEY=')
+      expect(prompt).toContain("'access' | 'refresh'")
+      expect(prompt).not.toContain("'meadow'")
+    }
+  })
+
   it('an e-mail address at the host of the site is hidden as one', async () => {
     masking('secretsContacts')
     const host = new URL(SITE.url).host

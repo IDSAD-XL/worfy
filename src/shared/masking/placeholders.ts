@@ -3,6 +3,7 @@
 // does; a text that may go as it is takes one for each spelling (spelled, worfy-polish ticket 427). The table is in memory here; worfy-prompt-privacy ticket 04 keeps its snapshot on disk
 // (src/main/masking/store.ts) and restores it after a restart.
 import { VALUE_TYPES, type ValueType } from './categories'
+import { isNameOfSecret, isPlainWord, withoutClosingMarks } from './words'
 
 /** What a table keeps across a restart: its values by placeholder, and the foreign placeholders it saw. */
 export interface PlaceholderTableSnapshot {
@@ -15,6 +16,25 @@ export interface PlaceholderTableSnapshot {
   rests?: Record<string, string[]>
   /** The placeholders of passwords, keys and tokens found as a SECRET or hidden by hand later: looked for as one. Absent when there are none. */
   sought?: string[]
+  /**
+   * The placeholders of the secrets a person hid, with «Mask», «Always mask» or as an own word: looked for in every text, a
+   * plain word too (worfy-polish ticket 512). Absent in a table saved before (hiddenByHand).
+   */
+  byHand?: string[]
+}
+
+/**
+ * The placeholders of `snapshot` that count as hidden by hand. A table saved before does not tell them from the finds of the
+ * detectors, so each plain word it looked for is one there, but for a word secrets are called by: that one hid the text of
+ * whole conversations.
+ */
+function hiddenByHand({ values, sought = [], byHand }: PlaceholderTableSnapshot): readonly string[] {
+  if (byHand !== undefined) return byHand
+  return Object.entries(values).flatMap(([placeholder, value]) => {
+    if (parsePlaceholder(placeholder)?.type !== 'SECRET' && !sought.includes(placeholder)) return []
+    const word = withoutClosingMarks(value)
+    return isPlainWord(word) && !isNameOfSecret(word) ? [placeholder] : []
+  })
 }
 
 const ONE_PLACEHOLDER = /^‹([A-Z][A-Z_]{0,40})_([0-9]{1,9})›$/
@@ -69,8 +89,8 @@ export class PlaceholderTable {
   private readonly byValue = new Map<string, string>()
   /**
    * The placeholder of each SECRET, by the form an own word is known by: «Mask» gives a selection that type, and «Always
-   * mask» then puts it on the own word list (worfy-polish ticket 311). The table does not tell such a piece from a SECRET
-   * a detector found: that one shares its placeholder with an own word too.
+   * mask» then puts it on the own word list (worfy-polish ticket 311). A SECRET a detector found shares its placeholder with
+   * an own word too, and is one hidden by hand from then on.
    */
   private readonly secretAsWord = new Map<string, string>()
   /** The first placeholder of each value exactly as written, by category: two spellings of one value have one each (spelled). */
@@ -83,6 +103,8 @@ export class PlaceholderTable {
   private readonly rests = new Map<string, Set<string>>()
   /** PlaceholderTableSnapshot.sought. */
   private readonly sought = new Set<string>()
+  /** PlaceholderTableSnapshot.byHand. */
+  private readonly byHand = new Set<string>()
 
   /**
    * Remembers the placeholders of a text of this Session that are not this table's: no value of the Session gets
@@ -104,6 +126,7 @@ export class PlaceholderTable {
   placeholderFor(type: ValueType, value: string, after?: string): string {
     const known = this.known(type, value)
     if (known !== undefined && type === 'SECRET' && after === undefined) this.seek(known)
+    if (known !== undefined && type === 'WORD') this.noteByHand(known)
     if (known !== undefined) return this.noteRest(known, after, false)
     const placeholder = this.next(type)
     this.byValue.set(valueKey(type, value), placeholder)
@@ -123,6 +146,19 @@ export class PlaceholderTable {
   private seek(placeholder: string): void {
     const type = parsePlaceholder(placeholder)?.type
     if (type !== undefined && type !== 'SECRET' && VALUE_TYPES[type] === 'secrets') this.sought.add(placeholder)
+  }
+
+  /** `placeholder` stands for a value a person hid. Only a secret needs the note: any other value is looked for all the same. */
+  noteByHand(placeholder: string): void {
+    const type = this.values.has(placeholder) ? parsePlaceholder(placeholder)?.type : undefined
+    if (type === undefined || VALUE_TYPES[type] !== 'secrets') return
+    this.byHand.add(placeholder)
+    this.seek(placeholder)
+  }
+
+  /** Whether a person hid the value of `placeholder`, or may have (PlaceholderTableSnapshot.byHand). */
+  isByHand(placeholder: string): boolean {
+    return this.byHand.has(placeholder)
   }
 
   /** The type the value of `placeholder` is looked for by in a later text: a word that was a SECRET as well is looked for as one. */
@@ -181,14 +217,12 @@ export class PlaceholderTable {
     if (type === 'SECRET' && !this.secretAsWord.has(word)) this.secretAsWord.set(word, placeholder)
   }
 
-  /** The placeholder exactly `value` already has, of whatever type, for a piece hidden by hand: a SECRET by itself from now on. */
-  placeholderOf(value: string): string | undefined {
-    for (const [placeholder, known] of this.values) {
-      if (known !== value) continue
-      this.seek(placeholder)
-      return this.noteRest(placeholder, undefined, false)
-    }
-    return undefined
+  /** The placeholder of a piece a person hides: the one exactly `value` already has, of whatever type, else a new SECRET. It is a value by itself from now on. */
+  hide(value: string): string {
+    const known = [...this.values].find(([, each]) => each === value)?.[0]
+    const placeholder = known === undefined ? this.placeholderFor('SECRET', value) : this.noteRest(known, undefined, false)
+    this.noteByHand(placeholder)
+    return placeholder
   }
 
   /** The real value behind a placeholder of this Session, as it was first seen. */
@@ -198,7 +232,7 @@ export class PlaceholderTable {
 
   snapshot(): PlaceholderTableSnapshot {
     const rests = Object.fromEntries([...this.rests].map(([placeholder, after]) => [placeholder, [...after]]))
-    return { values: Object.fromEntries(this.values), foreign: [...this.foreign], ...(this.rests.size > 0 && { rests }), ...(this.sought.size > 0 && { sought: [...this.sought] }) }
+    return { values: Object.fromEntries(this.values), foreign: [...this.foreign], ...(this.rests.size > 0 && { rests }), ...(this.sought.size > 0 && { sought: [...this.sought] }), byHand: [...this.byHand] }
   }
 
   /**
@@ -223,6 +257,7 @@ export class PlaceholderTable {
     }
     for (const placeholder of snapshot.foreign) if (!this.values.has(placeholder)) this.foreign.add(placeholder)
     const sought = new Set(snapshot.sought)
+    const byHand = new Set(hiddenByHand(snapshot))
     for (const [placeholder, value] of Object.entries(snapshot.values)) {
       const after = restOf(placeholder)
       if (this.values.has(placeholder)) {
@@ -230,6 +265,7 @@ export class PlaceholderTable {
           if (after === undefined) this.rests.delete(placeholder)
           else for (const each of after) this.rests.get(placeholder)?.add(each)
           if (sought.has(placeholder)) this.seek(placeholder)
+          if (byHand.has(placeholder)) this.noteByHand(placeholder)
         }
         continue
       }
@@ -241,6 +277,7 @@ export class PlaceholderTable {
       this.keep(parsed.type, placeholder, value)
       if (after !== undefined) this.rests.set(placeholder, new Set(after))
       if (sought.has(placeholder)) this.seek(placeholder)
+      if (byHand.has(placeholder)) this.noteByHand(placeholder)
       // One known already is another spelling of a value (spelled), or a value both tables have.
       if (this.known(parsed.type, value) === undefined) this.byValue.set(valueKey(parsed.type, value), placeholder)
       this.counts.set(parsed.type, Math.max(this.counts.get(parsed.type) ?? 0, parsed.number))

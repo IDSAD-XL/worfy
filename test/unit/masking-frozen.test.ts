@@ -9,6 +9,7 @@ import type { Found } from '../../src/shared/masking/detectors'
 import { maskText, replaced } from '../../src/shared/masking/engine'
 import { findAllValues } from '../../src/shared/masking/pairs'
 import { PLACEHOLDER, PlaceholderTable } from '../../src/shared/masking/placeholders'
+import { isNameOfSecret, withoutClosingMarks } from '../../src/shared/masking/words'
 import { findValues as findFrozen } from '../fixtures/masking-detectors-frozen'
 import { HIDDEN_LINES, HIDDEN_PAIRS, notCovered, VISIBLE_PAIRS } from '../masking-pairs'
 
@@ -16,8 +17,9 @@ const OWN_WORDS = ['Northwind', 'Acme', 'user1']
 const LEVEL = 'secretsContacts'
 const CATEGORIES: ReadonlySet<MaskingCategory> = enabledCategories(LEVEL)
 
-/** The values main hides in `text` and the detectors of today do not, whole or in part. */
-const lost = (text: string): string[] => notCovered(text, findFrozen(text, CATEGORIES, OWN_WORDS), findAllValues(text, CATEGORIES, OWN_WORDS))
+/** The values main hides in `text` and the detectors of today do not, whole or in part, but for a word secrets are called by (worfy-polish ticket 512). */
+const lost = (text: string): string[] =>
+  notCovered(text, findFrozen(text, CATEGORIES, OWN_WORDS), findAllValues(text, CATEGORIES, OWN_WORDS)).filter((value) => !isNameOfSecret(withoutClosingMarks(value)))
 
 /** `text` masked, what a second pass of main would hide in it and ours would not (`less`), and the other way round (`more`). */
 function secondPass(text: string): { masked: string; less: string[]; more: string[] } {

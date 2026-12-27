@@ -299,7 +299,7 @@ describe('the Asks of a Project', () => {
 
   it('of a closed Session is masked by the table the store keeps, of either Vendor', async () => {
     const table = store.table({ vendor: 'codex', id: 'thread-1' })
-    table.placeholderFor('SECRET', 'Kestrel')
+    table.hide('Kestrel')
     store.saveTable({ vendor: 'codex', id: 'thread-1' }, table)
     read = () => ({ ...nothing, sessions: [source('thread-1', { restart: { reason: '`ping Kestrel` may or may not have run', at: 1 } })] })
     expect((await one(LINKED)).text).toBe('`ping ‹SECRET_1›` may or may not have run')
@@ -308,7 +308,7 @@ describe('the Asks of a Project', () => {
   it('what is found in the text of a closed Session, or of none, is not saved: no chat shows it', async () => {
     const closed = { vendor: 'codex' as const, id: 'thread-1' }
     const table = store.table(closed)
-    table.placeholderFor('SECRET', 'Kestrel')
+    table.hide('Kestrel')
     store.saveTable(closed, table)
     const before = readFileSync(maskingFile(join(root, 'data')), 'utf8')
     const run = { id: 'run-1', epic: 'demo', stop: { reason: 'turn-error' as const, at: 1, detail: `API said ${TOKEN}` } }

@@ -59,6 +59,7 @@ const tableSchema = z.object({
   foreign: z.array(z.string()).default([]),
   rests: z.record(z.string(), z.array(z.string())).optional(),
   sought: z.array(z.string()).optional(),
+  byHand: z.array(z.string()).optional(),
   /** Epoch milliseconds of the last save; 0 when unknown. */
   savedAt: z.number().default(0),
   /** The model of the Session has not had MODEL_LINE from worfy yet: see lineDue. */

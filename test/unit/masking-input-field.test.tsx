@@ -64,7 +64,7 @@ function answer(channel: string, input: Record<string, unknown>): unknown {
     case 'agent.maskPaste':
       return { text: masked(input.text as string, (input.override as ProjectMasking | undefined) ?? project, table) }
     case 'agent.maskPiece':
-      return { placeholder: table.placeholderFor('SECRET', input.value as string) }
+      return { placeholder: table.hide(input.value as string) }
     case 'agent.maskAlways': {
       const value = table.valueOf(input.placeholder as string)
       if (value === undefined) throw new Error('not a masked value of this Session')

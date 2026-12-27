@@ -1,0 +1,58 @@
+// Which values are only words (worfy-polish ticket 512): a word of code, a word secrets are called by, and a plain word that
+// may be a password but must not vanish from a whole conversation. The detectors (detectors.ts) leave the first two alone; a
+// plain word is hidden where a detector finds it and is not looked for in the other texts of the Session (HistoryMasker,
+// src/main/agent/session/masking.ts), unless a person hid it. No DOM, no Node API, no import: each module of Masking may use it.
+
+/** Words that stand where a secret would, in examples, types and empty settings. */
+export const NOT_A_SECRET = /^(?:null|none|nil|undefined|true|false|string|number|boolean|bool|any|unknown|object|str|int|bytes|required|optional|x{3,}|\*+|\.+)$/i
+
+// The Russian words are written as escapes: code is ASCII (scripts/check-cyrillic.mjs).
+const RU_NAMES = [
+  // parol, with its cases
+  '\\u043f\\u0430\\u0440\\u043e\\u043b(?:\\u044c|\\u044f|\\u044e|\\u0435\\u043c|\\u0435|\\u0438|\\u0435\\u0439|\\u044f\\u043c|\\u044f\\u043c\\u0438|\\u044f\\u0445)',
+  // token, sekret
+  '(?:\\u0442\\u043e\\u043a\\u0435\\u043d|\\u0441\\u0435\\u043a\\u0440\\u0435\\u0442)(?:\\u0430|\\u0443|\\u043e\\u043c|\\u0435|\\u044b|\\u043e\\u0432|\\u0430\\u043c|\\u0430\\u043c\\u0438|\\u0430\\u0445)?',
+  // klyuch
+  '\\u043a\\u043b\\u044e\\u0447(?:\\u0430|\\u0443|\\u043e\\u043c|\\u0435|\\u0438|\\u0435\\u0439|\\u0430\\u043c|\\u0430\\u043c\\u0438|\\u0430\\u0445)?',
+].join('|')
+/** Words secrets themselves are called by, and stand-ins for one: `GH_TOKEN=invalid`, `redis://:password@host`. */
+const NAME_OF_SECRET = new RegExp(
+  `^(?:access|refresh|clients?|secrets?|tokens?|passwords?|passwd|pwd|pass|passphrases?|passcodes?|credentials?|creds|keys?|api[-_]?keys?|words?|values?|invalid|tests?|dummy|fake|examples?|placeholders?|change[-_]?me|redacted|${RU_NAMES})$`,
+  'i',
+)
+
+/** Whether `value` is a word secrets are called by: no value of one, in any letter case, whatever detector reads it. */
+export const isNameOfSecret = (value: string): boolean => NAME_OF_SECRET.test(value)
+
+/** A secret of letters this long is looked for, though it may read as words: few words of a text are. */
+export const MIN_LETTERS = 16
+/** A capital after the first character, with a small letter somewhere: `qWeRtYui`, not `Password` or `PASSWORD`. */
+export const MIXED_CASE = /^(?=.*\p{Ll}).+[\p{Lu}\p{Lt}]/u
+const LETTERS_ONLY = /^[\p{L}\p{M}]+$/u
+/** `GH_ENTERPRISE_TOKEN`, `client_secret`: a name of code in one letter case. */
+const SNAKE_CASE = /^(?:[a-z]+(?:_[a-z]+)+|[A-Z]+(?:_[A-Z]+)+)$/
+
+/** Whether `value` is a name of code for a secret: `access-token`, `clientSecret`, `GH_ENTERPRISE_TOKEN`. */
+function isNameInCode(value: string): boolean {
+  if (value.length > 64) return false
+  const words = value.split(/[-_]|(?<=\p{Ll})(?=\p{Lu})/u)
+  return words.length > 1 && (words.every(isNameOfSecret) || (SNAKE_CASE.test(value) && isNameOfSecret(words.at(-1) ?? '')))
+}
+
+/**
+ * Whether `value` reads as a word of an ordinary text: letters alone, fewer than MIN_LETTERS, with no capital in the middle
+ * (`sunshine`, `Welcome`), or the name of a secret itself. It may be a password all the same.
+ */
+export function isPlainWord(value: string): boolean {
+  return (value.length < MIN_LETTERS && LETTERS_ONLY.test(value) && !MIXED_CASE.test(value)) || isNameOfSecret(value) || isNameInCode(value)
+}
+
+/** A mark of the sentence that may follow inline code; a straight quote ends a value before it. */
+export const MARK_AFTER_CODE = String.raw`[.,:;!?*)\]|}>/\u2026\u2019\u201d\u00bb\u2013\u2014-]`
+/**
+ * What a detector takes into a value after it: the end of inline code with the marks behind it, or the marks that close
+ * a sentence or a bracket. Bounded, so that the search is linear.
+ */
+const CLOSING_MARKS = new RegExp(`(?:\`${MARK_AFTER_CODE}{0,8}|[\`.,:;)\\]}>\\u2026\\u201d\\u00bb]{1,8})$`, 'u')
+
+export const withoutClosingMarks = (value: string): string => value.replace(CLOSING_MARKS, '')
