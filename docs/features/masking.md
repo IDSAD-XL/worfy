@@ -149,8 +149,8 @@ words joined by hyphens. What stays visible:
 - what a text says of a secret: `length of the API key: 32ab`, `credentials_id: …`, and in a Slavic language the
   genitive after another noun.
 
-The bare words for a key (`Schlüssel`, `clé`, `clave`, `klucz` and the Russian one), `secreto` and `identifiants` are no names: they
-mean much besides secrets. The price: a password of letters alone (`Passwort: sonnenschein`, `API key: red-kestrel`) stays
+The bare words for a key (`Schlüssel`, `clé`, `clave`, `klucz` and the Russian one) and `identifiants` are no names: they mean
+much besides secrets. The price: a password of letters alone (`Passwort: sonnenschein`, `API key: red-kestrel`) stays
 visible after a name of this list, and so does one on the line after the name, but for a block of YAML. A name of a protocol
 with a digit after the word for a password is hidden.
 
