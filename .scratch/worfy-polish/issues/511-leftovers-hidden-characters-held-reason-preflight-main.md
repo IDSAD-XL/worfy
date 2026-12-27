@@ -51,3 +51,45 @@ Source: review 509, 2026-12-27 (PR #3537); номера строк — head `72a
 ## Где в коде
 
 - `src/main/vendors/codex/approvals.ts`, `src/main/vendors/codex/items.ts`, `src/main/agent/permissions.ts`, `src/main/notify.ts`, `src/main/autopilot/run.ts`, `src/shared/autopilot/cycle.ts`, `src/shared/autopilot/checkpoint.ts`, `src/main/workflow/watch.ts`, `harness/bin/preflight`, `harness/bin/profile-set`
+
+## Итог
+
+Подтвердились все пункты, кроме первого случая пункта 6: у него другая причина, см. ниже.
+
+1. **Скрытые знаки до Masking.** Подтверждено в трёх местах. Уведомления MCP server-а и отложенного вызова собирает
+   `src/shared/agent/quoting-notices.ts`: в event идёт исходный текст, знаки разворачивает `shownNotice` при показе. Путь изменённого файла идёт в event
+   как есть, кроме перевода строки: он записан как `\u{A}`, чтобы путь остался одной строкой, и заканчивается знаком, после которого Masking узнаёт
+   слово. Поиск по transcript-у ищет в том же тексте, что видит человек.
+2. **Системное уведомление.** Подтверждено. После Masking разворачиваются имя tool-а и вся строка входных данных: в ней те же знаки меняли вид так же.
+3. **Причина удержания.** В состоянии Run-а поле `held`: Ticket-ы и живые фоновые задачи, которых они ждут. Под кнопкой Autopilot chip
+   `Ticket 01 waits for "Run the e2e suite"`, целое предложение — в tooltip. Для Linked machine описание задачи проходит Masking. Названы все живые задачи
+   Session-а: Run ждёт конца каждой.
+4. **Порядок main в preflight.** Подтверждено. Без `origin`: названная в Profile, иначе `main`, ветка из HEAD единственного remote, `master`.
+5. **`profile-set` и lock.** Подтверждено. Lock `project-connect` берётся до чтения Profile-а, если Harness home — git-репозиторий; занятый lock — exit code 6,
+   ничего не записано. Перенос файлов между Full и Silent mode держит его до конца.
+6. **Fetch ветки, которую назвал Profile.**
+   - После неудачного первого fetch второй не начинается. Исключение: сервер ответил, что читаемой ветки у него нет. Так бывает, когда ветку по
+     умолчанию переименовали и именно новую записали в Profile; без исключения список остался бы на старом commit-е. Ответ узнаётся по английскому
+     тексту git.
+   - `followFetch` сравнивает обе ветки. Test ловит случай, где читаемая ветка имени не меняет, а вторая уже пришла.
+   - **Не подтвердилось как описано:** новый `worktree.base` не доходит до `followFetch`. Profile читается один раз, при старте watch-а Project-а, и до
+     перезапуска не действует ни одно поле, от которого зависит список: ни `worktree.base`, ни `workflow.finish`, ни `tickets.root`. Сравнение веток этого не
+     меняет; нужно перечитывать Profile, это отдельный Ticket. Страница `workflow.md` теперь говорит об этом.
+7. **Два mutant-а review 509.** На оба есть test: Project закрыт во время первого fetch; `local-green` без локальной main в папке на своей ветке.
+8. **Чужой Ticket в Wave** и 9. **остатки после Stop.** Подтверждены оба. Чей Ticket, решает одно правило, `src/shared/autopilot/claims.ts`; его вызывают
+   следующая Wave, список после Stop и checkpoint. Ticket принадлежит Run-у по тому claim-у, который был, когда работа Run-а над ним кончилась. Таблица
+   цепочек статусов (не прочитан, открыт, наш claim, новый claim, blocked, done) для перезапуска, продолжения и Stop — в
+   `test/unit/autopilot-claims.test.ts` и `test/contract/autopilot-boundary-wait.test.ts`.
+
+Что стало другим:
+
+- Ticket, который человек вернул через «Checked, include», а потом кто-то занял заново, считается чужим. В 508 он удерживался.
+- Ticket со статусом `done` не попадает в список, который Stop оставляет следующему Run-у, и после падения тоже.
+- Конец ожидания перед Wave заново читает статусы: в журнале строки `ticket-status` встают перед `wave-started` или следующим `budget-stop`.
+
+Что стоит знать:
+
+- Claim, сделанный в те секунды, пока для Wave стартует новый Session, заново не читается.
+- После Force stop до первой Wave `run-stopped` может назвать чужой Ticket; `resumable` его не содержит, и следующий Run его не берёт.
+- Chip в обеих темах снимает `test/e2e/autopilot.spec.ts` (`autopilot-held-1400`, `autopilot-held-900`) на CI. gate fast, e2e и окно Electron здесь не
+  запускались.
