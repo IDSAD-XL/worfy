@@ -19,10 +19,52 @@ Source: review-ы 493, 503 и 505, 2026-12-26 и 2026-12-27; номера стр
 
 ## Готово, когда
 
-- [ ] Test на каждый подтверждённый пункт, красный без исправления; неподтверждённый пункт записан в «Итог» с причиной.
-- [ ] Прежние test-ы тронутых модулей и shell test-ы `profile-set*` зелёные; страницы `docs/features/` говорят то же, что код.
+- [x] Test на каждый подтверждённый пункт, красный без исправления; неподтверждённый пункт записан в «Итог» с причиной.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-boundary-wait.test.ts test/unit/edit-profile.test.tsx test/unit/autopilot-checkpoint.test.ts test/unit/autopilot-restart.test.ts` exit 0 · mac - · 81240e172d9e49b3efa7ba0230e2636705966c05
+- [x] Прежние test-ы тронутых модулей и shell test-ы `profile-set*` зелёные; страницы `docs/features/` говорят то же, что код.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` on the test files of the touched modules (46 unit, 42 contract) exit 0 · mac - · 81240e172d9e49b3efa7ba0230e2636705966c05
+  - evidence: test-run pass · `bash harness/bin/tests/profile-set.test.sh`, `profile-set-move.test.sh`, `profile-set-move-recover.test.sh`, `plugin-neutral.test.sh` exit 0 · mac - · 81240e172d9e49b3efa7ba0230e2636705966c05
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
 
 - `src/main/autopilot/run.ts`, `src/main/autopilot/checkpoint.ts`, `src/main/autopilot/held-tickets.ts`, `harness/lib/workflow-move.cjs`, `src/renderer/projects/EditProfile.tsx`
+
+## Итог
+
+Подтвердились пункты 1, 2, 5 и 6 и одна часть пункта 3; их test-ы красные без исправления. Пункт 4 не подтвердился.
+
+1. **Задача, начатая во время ожидания.** Подтверждено. Run смотрит на живые фоновые задачи Session-а ещё раз, прямо перед отправкой
+   каждой Wave (`holdForTasks` в `sendWave`). Если задача жива, `claimed` Ticket-ы, которые Wave взяла бы с собой, удерживаются, и цикл
+   решает заново на свежем чтении статусов. Ticket из «Checked, include» не удерживается: это слово человека. Ticket может быть
+   удержан уже после последней `wave-started`, поэтому `run-stopped` получил необязательное поле `held`; журнал без него читается как
+   раньше, по последней `wave-started`.
+2. **Удержанный Ticket и Unknown side effects.** Подтверждено. Continued Run передаёт удержанные Ticket-ы в `heldTickets` (`leftOut`).
+   Subagent такого Ticket-а считается, даже если писал последний раз до начала Wave: он работал ещё до неё, а долгий вызов ничего не
+   пишет. Отмеченный Ticket continued Run с собой не берёт.
+3. **Test-ы.** Wave кончает удержание в журнале, и удержанный Ticket рядом с Ticket-ом из «Checked, include»: код был верен, добавлены
+   test-ы. `sayHeld` был неверен: он говорил до последнего чтения статусов, поэтому Run с уже законченным Ticket-ом сообщал, что Ticket
+   удержан и задача ещё идёт, и нёс это сообщение в следующий Epic. Теперь это говорит `end`, после чтения и только при живой задаче.
+4. **Падение между `run-stopping` и `run-stopped` при красном main.** Не подтверждено, код не менялся. При Stop ожидающие Ticket-ы
+   пишутся в `left` строки `run-stopping` с ticket-а 499, test на это есть, и mutant без `left` красный. Без Stop строки `run-stopping`
+   нет вовсе: после падения Run продолжается и берёт Ticket, а Discard оставляет его следующему Run-у. На это добавлен test.
+5. **Слова отката.** Подтверждено, алгоритм не менялся. «delete it first with a plain rm, not git rm, after which the commit fails»;
+   test проверяет, что после `git rm -f` напечатанная команда падает, а после `rm` проходит. Следующий перенос говорит одно из трёх:
+   файлы вернулись, «none of its files is missing in X» или «the move had deleted nothing in X yet». `putBack` для этого возвращает
+   ещё и число пропавших файлов. Слова печатает `harness/bin/profile-set`, поэтому изменена и одна строка в нём, хотя в «Где в коде»
+   его нет.
+6. **Форма Profile.** Подтверждено. После любого ответа переноса и после Save, отклонённого из-за изменённого Profile, поля, «Change
+   account…», перенос и Save закрыты, пока Profile не прочитан. Неудачное чтение оставляет форму и правки и показывает причину над
+   ней. Изменён и `MoveWorkflow.tsx`: кнопка переноса тоже закрыта.
+
+Найдено по дороге и исправлено: удержание не снималось при переходе к следующему Epic-у очереди. Если удержанный Ticket был смержен, а
+его отметка done ещё ждала, следующий Epic брал свой `claimed` Ticket с тем же номером.
+
+Что стоит знать:
+
+- Чья это задача, worfy не знает: посторонняя (dev server) тоже удержит Ticket, пока жива. Задача, начатая после отправки Wave, не видна.
+- Run, удержавший Ticket до своей первой Wave, не имеет в журнале Session-а, поэтому оборванный вызов искать негде.
+- Продолжение, удержанное перед отправкой, считается одной из двух попыток.
+- Если worfy упал между `run-stopping` и `run-stopped`, удержание читается по последней `wave-started`: в `run-stopping` поля `held` нет.
+- 26 mutant-ов, все красные. Сначала выжили пять; на каждый добавлен test.
+- gate fast, e2e и окно Electron не запускались; полный набор test-ов — CI.
