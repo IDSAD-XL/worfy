@@ -100,6 +100,7 @@ describe('a member of a union of strings is no value', () => {
     "let passwordState: 'unset' | 'weak' = 'unset' | 'weak'",
     'type SecretState = "expired" | "valid"',
     "type SecretState = 'expired'\n  | 'valid'",
+    "type SecretState = 'expired'\r\n  | 'valid'",
     "type SecretState =\n  | 'expired'\n  | 'valid'",
     "interface Row { secret_state: 'half-open' | 'shut_down' }",
     '{"code":"type SecretState = \\"expired\\" | \\"valid\\""}',
