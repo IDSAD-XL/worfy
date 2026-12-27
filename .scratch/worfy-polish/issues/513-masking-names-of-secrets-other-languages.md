@@ -38,18 +38,23 @@ Jira. Значение уходит к модели открытым, если �
 - [ ] Unit test по каждому языку и форме: значение спрятано в тексте, в YAML и в имени поля Jira; красный без исправления.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-names.test.ts test/unit/jira-masking.test.ts` exit 0 · mac - · 134479c5d3ab614720be758d4660a85df46087e6
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/masking-names.test.ts test/unit/jira-masking.test.ts test/unit/masking-plain-words.test.ts` exit 0 · mac - · a181d2de96cdb67ddcac66789c6332e2a7edb28c
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/masking-names.test.ts test/unit/jira-masking.test.ts test/unit/masking-plain-words.test.ts` exit 0 · mac - · a6d4a7dd334a6e549c8f114af40677ea837d6e60
 - [ ] Unit test: предложения из пункта 2 и заголовки таблиц остаются как есть.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-names.test.ts` exit 0 · mac - · 134479c5d3ab614720be758d4660a85df46087e6
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/masking-names.test.ts` exit 0 · mac - · a181d2de96cdb67ddcac66789c6332e2a7edb28c
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/masking-names.test.ts` exit 0 · mac - · a6d4a7dd334a6e549c8f114af40677ea837d6e60
 - [ ] Test на каждый пункт списка 4, красный без исправления; неподтверждённый — в «Итог» с причиной.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-plain-words.test.ts test/unit/masking-names.test.ts test/unit/jira-masking.test.ts` exit 0 · mac - · 134479c5d3ab614720be758d4660a85df46087e6
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/masking-plain-words.test.ts test/unit/masking-names.test.ts test/unit/jira-masking.test.ts` exit 0 · mac - · a181d2de96cdb67ddcac66789c6332e2a7edb28c
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/masking-plain-words.test.ts test/unit/masking-names.test.ts test/unit/jira-masking.test.ts` exit 0 · mac - · a6d4a7dd334a6e549c8f114af40677ea837d6e60
 - [ ] `masking-frozen`, `masking-engine` и остальные test-ы Masking зелёные; числа замера в «Итоге».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` on the 79 test files that name masking, exit 0 · mac - · 134479c5d3ab614720be758d4660a85df46087e6
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` on the 79 test files that name masking, exit 0 · mac - · a181d2de96cdb67ddcac66789c6332e2a7edb28c
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` on the 79 test files that name masking, exit 0 · mac - · a6d4a7dd334a6e549c8f114af40677ea837d6e60
 - [ ] `docs/features/masking.md` называет языки; `node scripts/check-feature-docs.mjs` — exit 0.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 134479c5d3ab614720be758d4660a85df46087e6
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · a181d2de96cdb67ddcac66789c6332e2a7edb28c
+  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · a6d4a7dd334a6e549c8f114af40677ea837d6e60
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
