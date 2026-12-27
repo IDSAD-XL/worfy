@@ -43,8 +43,9 @@ export function startAssistantHome(): () => void {
   const home = appAssistantHome()
   const settings = appSettingsStore()
   const changed = (): void => home.settingsChanged()
-  // Before the scheduler and the switch follow the settings: a switch turned on where the Assistant does not work is off again when they look.
-  settings.on('changed', changed)
+  // Before all that follow the settings: a switch turned on where the Assistant does not work is off again when they look,
+  // and one of them that throws keeps no change from the record.
+  settings.prependListener('changed', changed)
   home.start()
   let followed: LinkService | undefined
   let unfollow: (() => void) | null = null
@@ -61,5 +62,6 @@ export function startAssistantHome(): () => void {
     stopStart()
     unfollow?.()
     settings.off('changed', changed)
+    home.stop()
   }
 }

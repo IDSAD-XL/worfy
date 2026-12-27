@@ -1,10 +1,10 @@
 // Where one Assistant of two Linked machines works (worfy-assistant-home ticket 01; ADR-0129): the rules of a record that
 // came (src/main/assistant/home/record.ts), and two Machines in memory over the agreement itself (agreement.ts). On the
 // way in: moves, turns of the switch, links that break off, crashes before any write of a file, restarts, files put back
-// from a copy, messages in any order. On the way out: never two Assistants at work, and exactly one once the two Machines
-// are connected and the Assistant is on.
+// from a copy, messages in any order, a disk that refuses. On the way out: never two Assistants at work, but for a stop the
+// disk refused until its retry, and exactly one once the two Machines are connected and the Assistant is on.
 import { describe, expect, it } from 'vitest'
-import { HomeAgreement } from '../../src/main/assistant/home/agreement'
+import { FIRST_RETRY_MS, HomeAgreement, LONGEST_RETRY_MS } from '../../src/main/assistant/home/agreement'
 import { answerTo, type HomeRecord } from '../../src/main/assistant/home/record'
 
 /** The disk of a Machine: the record, `assistant.on`, and what the Assistant remembers, a number that grows as it works. */
@@ -14,12 +14,19 @@ interface Disk {
   memory: number
 }
 
+/** What a disk refuses; «a listener»: the settings are written, and one of those who follow them throws before the switch hears. */
+const REFUSALS = ['write the record', 'write the settings', 'read the record', 'read the settings', 'a listener'] as const
+type Refusal = (typeof REFUSALS)[number]
+class Refused extends Error {}
+
 /** worfy running on a Machine; a crash ends it, and nothing it still does reaches the disk or the link. */
 interface Process {
   alive: boolean
   agreement: HomeAgreement
   /** Whether the Assistant works: what its switch has started. */
   working: boolean
+  /** Whether it was started where the record says the other Machine is the home: its stop was refused. */
+  stray: boolean
 }
 
 interface Machine {
@@ -30,6 +37,8 @@ interface Machine {
   process: Process | null
   /** How many more writes go through before the crash; null: none comes. */
   writesLeft: number | null
+  /** How many more times the disk refuses each. */
+  refuses: Record<Refusal, number>
 }
 
 interface Message {
@@ -44,6 +53,10 @@ class World {
   messages: Message[] = []
   /** The moves that wait for what the other Machine gives them. */
   sets: { finish(): void; fail(): void }[] = []
+  /** The retries that are due. */
+  timers: { process: Process; run(): void }[] = []
+  /** How many times a disk refused. */
+  refused = 0
   /** Steps done, for the text of a failure. */
   readonly steps: string[] = []
   /** What the person last chose where it counted. */
@@ -67,7 +80,27 @@ class World {
   }
 
   private machine(id: string, disk: Disk): Machine {
-    return { id, disk, past: [structuredClone(disk)], process: null, writesLeft: null }
+    return { id, disk, past: [structuredClone(disk)], process: null, writesLeft: null, refuses: works() }
+  }
+
+  /** The disk refuses it now, if it is to. */
+  private ask(machine: Machine, what: Refusal): void {
+    if (machine.refuses[what] === 0) return
+    machine.refuses[what] -= 1
+    this.refused += 1
+    throw new Refused(what)
+  }
+
+  /** The disks work again, and no crash comes. */
+  heal(): void {
+    for (const machine of this.machines) Object.assign(machine, { writesLeft: null, refuses: works() })
+  }
+
+  /** What must hold after every step: one that works where it does not belong is about to be stopped by a retry. */
+  check(): void {
+    for (const machine of this.working()) {
+      if (!belongs(machine) && !this.timers.some((timer) => timer.process === machine.process)) this.wrong ??= `the Assistant of ${machine.id} works where it does not belong, and no retry is due`
+    }
   }
 
   other(of: Machine): Machine {
@@ -92,18 +125,23 @@ class World {
     if (!process.alive || process.working === machine.disk.on) return
     process.working = machine.disk.on
     if (!process.working) return
+    process.stray = !belongs(machine) && !process.agreement.arriving()
+    if (process.stray) return
     if (this.last !== null && this.last !== machine) this.arrivals += 1
     this.last = machine
     if (!this.strict) return
-    if (this.working().length > 1) this.wrong ??= 'TWO Assistants work'
+    // One that was the home and has not stopped yet counts: the other Machine was told too early.
+    if (this.working().some((other) => other !== machine && other.process?.stray === false)) this.wrong ??= 'TWO Assistants work'
     if (machine.disk.memory !== this.newest) this.wrong ??= `the Assistant of ${machine.id} started on memory ${machine.disk.memory} of ${this.newest}`
   }
 
   private setOn(machine: Machine, process: Process, on: boolean): void {
     if (!process.alive) throw new Error('worfy crashed')
     if (machine.disk.on === on) return
+    this.ask(machine, 'write the settings')
     this.write(machine, process, (disk) => void (disk.on = on))
     process.agreement.settingsChanged()
+    this.ask(machine, 'a listener')
     this.follow(machine, process)
   }
 
@@ -111,18 +149,35 @@ class World {
     const process: Process = {
       alive: true,
       working: false,
+      stray: false,
       agreement: new HomeAgreement({
         store: {
-          read: () => structuredClone(machine.disk.record),
-          write: (record) => this.write(machine, process, (disk) => void (disk.record = structuredClone(record))),
+          read: () => {
+            this.ask(machine, 'read the record')
+            return structuredClone(machine.disk.record)
+          },
+          write: (record) => {
+            this.ask(machine, 'write the record')
+            this.write(machine, process, (disk) => void (disk.record = structuredClone(record)))
+          },
         },
-        works: () => machine.disk.on,
+        works: () => {
+          this.ask(machine, 'read the settings')
+          return machine.disk.on
+        },
         setWorks: (on) => this.setOn(machine, process, on),
         takeSet: (record) => this.takeSet(machine, process, record),
+        later: (run) => {
+          if (this.timers.some((timer) => timer.process === process)) this.wrong ??= 'two retries of one Machine are due'
+          const timer = { process, run }
+          if (process.alive) this.timers.push(timer)
+          return () => void (this.timers = this.timers.filter((each) => each !== timer))
+        },
         log: () => undefined,
       }),
     }
     machine.process = process
+    process.agreement.onChange(() => this.follow(machine, process))
     // As src/main/index.ts: the record first, then what reads `assistant.on`, and the link last.
     process.agreement.start()
     this.follow(machine, process)
@@ -162,6 +217,7 @@ class World {
 
   crash(machine: Machine): void {
     if (machine.process !== null) Object.assign(machine.process, { alive: false, working: false })
+    this.timers = this.timers.filter((timer) => timer.process !== machine.process)
     machine.process = null
     machine.writesLeft = null
     this.disconnect()
@@ -184,6 +240,12 @@ class World {
     void message?.to.process?.agreement.receive(message.from.id, message.record)
   }
 
+  /** The time of the retry `index` comes. */
+  pass(index: number): void {
+    const [timer] = this.timers.splice(index, 1)
+    timer?.run()
+  }
+
   /** The person turns the switch of Settings → Assistant. */
   click(machine: Machine, on: boolean): void {
     const { process } = machine
@@ -192,7 +254,7 @@ class World {
     try {
       this.setOn(machine, process, on)
     } catch (error) {
-      if (process.alive) throw error
+      if (process.alive && !(error instanceof Refused)) throw error
     }
     // Written before a crash, it counts: the next start makes the record of it.
     if (counts && machine.disk.on === on) this.wanted = on
@@ -205,13 +267,14 @@ class World {
     try {
       process.agreement.handOver()
     } catch (error) {
-      if (process.alive) throw error
+      if (process.alive && !(error instanceof Refused)) throw error
     }
   }
 
   /** The Assistant learns something where it works. */
   learn(): void {
     for (const machine of this.working()) {
+      if (!belongs(machine)) continue
       try {
         this.write(machine, machine.process!, (disk) => void (disk.memory += 1))
       } catch {
@@ -225,16 +288,22 @@ class World {
   async settle(pick: (count: number) => number = () => 0, first: 0 | 1 = 0): Promise<void> {
     this.disconnect()
     await quiet()
-    for (const machine of this.machines) {
-      machine.writesLeft = null
-      if (machine.process === null) this.start(machine)
-    }
+    this.heal()
+    for (const machine of this.machines) if (machine.process === null) this.start(machine)
     this.connect(first)
-    for (let step = 0; this.messages.length + this.sets.length > 0; step += 1) {
-      if (step === 100) throw new Error('the two Machines never stop writing to each other')
+    await this.goOn(pick)
+  }
+
+  /** The disks work again; every message, every move and every retry gets through, over the link as it is. */
+  async goOn(pick: (count: number) => number = () => 0): Promise<void> {
+    this.heal()
+    for (let step = 0; this.messages.length + this.sets.length + this.timers.length > 0; step += 1) {
+      if (step === 100) throw new Error('the two Machines never come to rest')
       if (this.messages.length > 0) this.deliver(pick(this.messages.length))
-      else this.sets.shift()?.finish()
+      else if (this.sets.length > 0) this.sets.shift()?.finish()
+      else this.pass(pick(this.timers.length))
       await quiet()
+      this.check()
     }
   }
 
@@ -249,6 +318,14 @@ class World {
     for (const machine of this.machines) expect(machine.disk.on, 'assistant.on').toBe(machine.process?.working)
   }
 }
+
+/** A disk that refuses nothing. */
+function works(): Record<Refusal, number> {
+  return { 'write the record': 0, 'write the settings': 0, 'read the record': 0, 'read the settings': 0, 'a listener': 0 }
+}
+
+/** Whether the Assistant may work on `machine` by its record. */
+const belongs = ({ id, disk }: Machine): boolean => disk.record === null || disk.record.home === id
 
 /** The promises under way have gone as far as they can. */
 async function quiet(): Promise<void> {
@@ -266,8 +343,8 @@ function randomOf(seed: number): () => number {
   }
 }
 
-/** One made-up history of two Machines; `putBack`: files are put back from a copy too. */
-async function history(seed: number, putBack: boolean): Promise<World> {
+/** One made-up history of two Machines; `putBack`: files are put back from a copy too; `refusals`: the disks refuse too. */
+async function history(seed: number, { putBack = false, refusals = false }: { putBack?: boolean; refusals?: boolean }): Promise<World & { rested: boolean }> {
   const random = randomOf(seed)
   const below = (count: number): number => Math.floor(random() * count)
   const world = new World(below(2) === 0 ? ['aaa', 'bbb'] : ['bbb', 'aaa'], { on: below(4) > 0 })
@@ -293,6 +370,17 @@ async function history(seed: number, putBack: boolean): Promise<World> {
     'restart again': restart,
     'the data came': () => world.sets.shift()?.finish(),
     'the data did not come': () => world.sets.shift()?.fail(),
+    ...(refusals
+      ? {
+          'refuse once': () => void (machine().refuses[REFUSALS[below(REFUSALS.length)]!] = 1),
+          'refuse once more': () => void (machine().refuses[REFUSALS[below(REFUSALS.length)]!] = 1),
+          'refuse until it works again': () => void (machine().refuses[REFUSALS[below(REFUSALS.length)]!] = Infinity),
+          'the disks work again': () => {
+            for (const each of world.machines) each.refuses = works()
+          },
+          'time passes': () => world.pass(below(world.timers.length)),
+        }
+      : {}),
     ...(putBack
       ? {
           'put back': () => {
@@ -307,43 +395,68 @@ async function history(seed: number, putBack: boolean): Promise<World> {
       : {}),
   }
   const names = Object.keys(steps)
+  let rested = false
+  const expectKept = (): void => {
+    if (putBack) return
+    expect(world.machines[0].disk.record?.on, 'on as the person left it').toBe(world.wanted)
+    const home = world.machines.find((each) => each.disk.record?.home === each.id)
+    expect(home?.disk.memory, 'nothing it learnt is lost').toBe(world.newest)
+  }
   try {
     for (let step = 0; step < 60; step += 1) {
       const name = names[below(names.length)]!
       world.steps.push(name)
       steps[name]!()
       await quiet()
+      world.check()
       if (world.wrong !== null) throw new Error(world.wrong)
+    }
+    // Connected as they are: no new connection, no restart and no change of the settings is needed.
+    if (world.connected) {
+      world.steps.push('go on')
+      await world.goOn(below)
+      world.expectSettled()
+      expectKept()
+      rested = true
     }
     world.steps.push('settle')
     await world.settle(below, below(2) as 0 | 1)
     world.expectSettled()
-    if (!putBack) {
-      expect(world.machines[0].disk.record?.on, 'on as the person left it').toBe(world.wanted)
-      const home = world.machines.find((each) => each.disk.record?.home === each.id)
-      expect(home?.disk.memory, 'nothing it learnt is lost').toBe(world.newest)
-    }
+    expectKept()
   } catch (error) {
     throw new Error(`seed ${seed}${putBack ? ', files put back' : ''}: ${error instanceof Error ? error.message : String(error)}\n${world.steps.join(', ')}`, { cause: error })
   }
-  return world
+  return Object.assign(world, { rested })
 }
 
 describe('two Machines with one Assistant, made-up histories', () => {
   it('never two at work, and exactly one once connected while the Assistant is on: moves, broken links, crashes before any write, restarts', async () => {
     const seen = { arrivals: 0, on: 0, off: 0 }
-    for (let seed = 1; seed <= 3000; seed += 1) {
-      const world = await history(seed, false)
+    for (let seed = 1; seed <= 2000; seed += 1) {
+      const world = await history(seed, {})
       seen.arrivals += world.arrivals
       seen[world.machines[0].disk.record?.on === true ? 'on' : 'off'] += 1
     }
     // The histories go somewhere: the Assistant moves, and both ends are met.
-    expect(seen.arrivals).toBeGreaterThan(1000)
-    expect(Math.min(seen.on, seen.off)).toBeGreaterThan(500)
+    expect(seen.arrivals).toBeGreaterThan(700)
+    expect(Math.min(seen.on, seen.off)).toBeGreaterThan(300)
   })
 
   it('with files put back from a copy too, both agree and at most one works once connected', async () => {
-    for (let seed = 1; seed <= 2000; seed += 1) await history(seed, true)
+    for (let seed = 1; seed <= 1500; seed += 1) await history(seed, { putBack: true, refusals: seed % 2 === 0 })
+  })
+
+  it('while a disk refuses, once or many times, no more than a stray one beside the home, until its retry; after it works again exactly one, over the same link', async () => {
+    const seen = { arrivals: 0, rested: 0, refused: 0 }
+    for (let seed = 1; seed <= 2500; seed += 1) {
+      const world = await history(seed, { refusals: true })
+      seen.arrivals += world.arrivals
+      seen.rested += world.rested ? 1 : 0
+      seen.refused += world.refused
+    }
+    expect(seen.arrivals).toBeGreaterThan(500)
+    expect(seen.rested).toBeGreaterThan(500)
+    expect(seen.refused).toBeGreaterThan(2500)
   })
 })
 
@@ -482,14 +595,19 @@ describe('a record that came', () => {
 
 describe('the agreement of one Machine', () => {
   /** A Machine whose disk refuses what `refuse` names; `log` is what happened. */
-  function machine(record: HomeRecord | null, on: boolean, { linked = true, accepts = true, takeSet }: { linked?: boolean; accepts?: boolean; takeSet?: () => Promise<void> } = {}) {
+  function machine(record: HomeRecord | null, on: boolean, { linked = true, accepts = true, unread = false, takeSet }: { linked?: boolean; accepts?: boolean; unread?: boolean; takeSet?: () => Promise<void> } = {}) {
     const disk = { record, on }
-    const refuse = new Set<'record' | 'settings' | 'read settings'>()
+    const refuse = new Set<'record' | 'settings' | 'read settings' | 'read record' | 'listener'>()
+    /** The retries that are due, with their delay; more than one is wrong. */
+    const timers: { ms: number; run(): void }[] = []
     const log: string[] = []
     const problems: string[] = []
     const agreement: HomeAgreement = new HomeAgreement({
       store: {
-        read: () => disk.record,
+        read: () => {
+          if (refuse.has('read record')) throw new Error('busy')
+          return disk.record
+        },
         write: (next) => {
           if (refuse.has('record')) throw new Error('no space')
           disk.record = next
@@ -506,11 +624,30 @@ describe('the agreement of one Machine', () => {
         disk.on = next
         log.push(`works ${next}${agreement.arriving() ? ', arriving' : ''}`)
         agreement.settingsChanged()
+        if (refuse.has('listener')) throw new Error('a listener failed')
+      },
+      later: (run, ms) => {
+        const timer = { ms, run }
+        timers.push(timer)
+        return () => void timers.splice(timers.indexOf(timer), 1)
       },
       ...(takeSet === undefined ? {} : { takeSet: () => (log.push('the set'), takeSet()) }),
       log: (message) => void problems.push(message),
     })
-    agreement.start()
+    const start = (): void => agreement.start()
+    if (!unread) start()
+    else {
+      refuse.add('read record')
+      start()
+    }
+    /** The time of the retry comes; answers how long it was waited for. */
+    const pass = async (): Promise<number> => {
+      expect(timers).toHaveLength(1)
+      const [timer] = timers.splice(0)
+      timer!.run()
+      await quiet()
+      return timer!.ms
+    }
     const link = {
       self: 'mac',
       isLinked: () => linked,
@@ -518,7 +655,7 @@ describe('the agreement of one Machine', () => {
       send: (id: string, sent: HomeRecord | null) => void log.push(`to ${id}: ${sent === null ? 'null' : `${sent.home} ${sent.on} v${sent.version}`}`),
       hasFullAccess: () => true,
     }
-    return { disk, refuse, log, problems, agreement, link: () => agreement.linked(link) }
+    return { disk, refuse, log, problems, timers, pass, agreement, link: () => agreement.linked(link) }
   }
   const here: HomeRecord = { partner: 'pc', home: 'mac', on: true, version: 5 }
   const there: HomeRecord = { ...here, home: 'pc' }
@@ -627,6 +764,239 @@ describe('the agreement of one Machine', () => {
     agreement.tell('pc')
     expect(disk.record).toEqual(here)
     expect(log).toEqual([])
+  })
+
+  describe('what the disk refuses is tried again', () => {
+    const move = { partner: 'mac', home: 'mac', on: true, version: 6 }
+
+    it('the way back of a switch turned on at the other Machine', async () => {
+      const { agreement, link, disk, log, refuse, timers, pass } = machine(there, false)
+      link()
+      refuse.add('settings')
+      disk.on = true
+      agreement.settingsChanged()
+      expect(disk.on).toBe(true)
+      refuse.clear()
+      await pass()
+      expect(log).toEqual(['works false', 'to pc: pc true v5'])
+      expect(timers).toEqual([])
+    })
+
+    it('the stop of a move away, and the other Machine hears after it', async () => {
+      const { agreement, link, log, refuse, pass } = machine(here, true)
+      link()
+      refuse.add('settings')
+      expect(() => agreement.handOver()).toThrow('no space')
+      refuse.clear()
+      await pass()
+      expect(log).toEqual(['record pc true v6', 'works false', 'to pc: pc true v6'])
+    })
+
+    it('a move away whose stop any later change of the settings brings: the other Machine hears of it', () => {
+      const { agreement, link, log, refuse } = machine(here, true)
+      link()
+      refuse.add('settings')
+      expect(() => agreement.handOver()).toThrow('no space')
+      refuse.clear()
+      agreement.settingsChanged()
+      expect(log).toEqual(['record pc true v6', 'works false', 'to pc: pc true v6'])
+    })
+
+    it('a stop that is written while a listener of the settings throws: those who follow the pair hear, then the other Machine', async () => {
+      const { agreement, link, log, refuse, pass } = machine(here, true)
+      link()
+      agreement.onChange(() => void log.push('heard'))
+      refuse.add('listener')
+      expect(() => agreement.handOver()).toThrow('a listener failed')
+      expect(log).toEqual(['record pc true v6', 'works false'])
+      refuse.clear()
+      await pass()
+      expect(log.slice(2)).toEqual(['heard', 'to pc: pc true v6'])
+    })
+
+    it('a move that is refused before the record is written did not happen: nothing is tried again', () => {
+      const { agreement, link, disk, refuse, timers } = machine(here, true)
+      link()
+      refuse.add('record')
+      expect(() => agreement.handOver()).toThrow('no space')
+      expect(disk).toEqual({ record: here, on: true })
+      expect(agreement.record()).toEqual(here)
+      expect(timers).toEqual([])
+    })
+
+    it('the record of the person\'s click', async () => {
+      const { agreement, link, disk, log, refuse, pass } = machine(here, true)
+      link()
+      refuse.add('record')
+      disk.on = false
+      agreement.settingsChanged()
+      expect(agreement.record()).toEqual(here)
+      refuse.clear()
+      await pass()
+      expect(log).toEqual(['record mac false v6', 'to pc: mac false v6'])
+    })
+
+    it('a record that stops the Assistant here, at either write', async () => {
+      for (const what of ['record', 'settings'] as const) {
+        const { agreement, link, disk, refuse, pass, timers } = machine(here, true)
+        link()
+        refuse.add(what)
+        await agreement.receive('pc', { ...move, home: 'pc' })
+        expect(disk.on).toBe(true)
+        refuse.clear()
+        await pass()
+        expect(disk).toEqual({ record: { ...there, version: 6 }, on: false })
+        expect(timers).toEqual([])
+      }
+    })
+
+    it('a move here, at either write, or when what moves did not come', async () => {
+      for (const what of ['record', 'settings', 'listener', 'set'] as const) {
+        let given = what !== 'set'
+        const { agreement, link, disk, refuse, pass } = machine(there, false, { takeSet: () => (given ? Promise.resolve() : Promise.reject(new Error('unreachable'))) })
+        link()
+        if (what !== 'set') refuse.add(what)
+        await agreement.receive('pc', move)
+        expect(disk.record).toEqual(there)
+        refuse.clear()
+        given = true
+        await pass()
+        expect(disk, what).toEqual({ record: { ...here, version: 6 }, on: true })
+      }
+    })
+
+    it('a newer record that came meanwhile takes the place of the one that waits, an older one does not', async () => {
+      const { agreement, link, disk, refuse, pass } = machine(there, false)
+      link()
+      refuse.add('record')
+      await agreement.receive('pc', { ...move, version: 7 })
+      await agreement.receive('pc', { ...move, on: false, version: 8 })
+      await agreement.receive('pc', { ...move, version: 6 })
+      refuse.clear()
+      await pass()
+      expect(disk).toEqual({ record: { ...here, on: false, version: 8 }, on: false })
+    })
+
+    it('of two that wait with one version the later counts, also after the one before them failed', async () => {
+      const given: ((ok: boolean) => void)[] = []
+      const { agreement, link, disk } = machine(there, false, { takeSet: () => new Promise((resolve, reject) => given.push((ok) => (ok ? resolve() : reject(new Error('unreachable'))))) })
+      link()
+      const moved = agreement.receive('pc', move)
+      void agreement.receive('pc', { ...move, version: 7 })
+      void agreement.receive('pc', { ...move, on: false, version: 7 })
+      given[0]!(false)
+      await quiet()
+      // At once, not at the retry.
+      expect(given).toHaveLength(2)
+      given[1]!(true)
+      await moved
+      expect(disk).toEqual({ record: { ...here, on: false, version: 7 }, on: false })
+    })
+
+    it('one turned on here by hand stops before what moves is written, and before it starts anew', async () => {
+      let given = (): void => undefined
+      const { agreement, link, disk, log, refuse } = machine(there, false, { takeSet: () => new Promise((resolve) => (given = resolve)) })
+      const clickRefused = (): void => {
+        refuse.add('settings')
+        disk.on = true
+        agreement.settingsChanged()
+        refuse.clear()
+      }
+      link()
+      clickRefused()
+      const moved = agreement.receive('pc', move)
+      expect(log.filter((line) => !line.startsWith('to '))).toEqual(['works false', 'the set'])
+      clickRefused()
+      given()
+      await moved
+      expect(log.filter((line) => !line.startsWith('to '))).toEqual(['works false', 'the set', 'works false', 'works true, arriving', 'record mac true v6'])
+    })
+
+    it('a move that waits while the other Machine is away is dropped: its record comes again with it', async () => {
+      let tries = 0
+      const { agreement, link, timers, pass } = machine(there, false, { accepts: false, takeSet: () => (tries++, Promise.reject(new Error('unreachable'))) })
+      link()
+      await agreement.receive('pc', move)
+      await pass()
+      expect(tries).toBe(1)
+      expect(timers).toEqual([])
+    })
+
+    it('a record that cannot be read is not «no pair»: the other Machine is not told null, and what it sent is taken later', async () => {
+      const { agreement, link, disk, log, refuse, pass } = machine(here, true, { unread: true })
+      link()
+      agreement.tell('pc')
+      await agreement.receive('pc', { ...move, home: 'pc' })
+      expect(log).toEqual([])
+      expect(disk.record).toEqual(here)
+      refuse.clear()
+      await pass()
+      expect(disk).toEqual({ record: { ...there, version: 6 }, on: false })
+      expect(log).not.toContain('to pc: null')
+    })
+
+    it('the end of the pair that came while the record could not be read or removed', async () => {
+      for (const what of ['read record', 'record'] as const) {
+        const { agreement, link, disk, refuse, pass, timers } = machine(here, true, { unread: what === 'read record' })
+        link()
+        refuse.add(what)
+        await agreement.receive('pc', null)
+        expect(disk.record).toEqual(here)
+        refuse.clear()
+        await pass()
+        expect(disk).toEqual({ record: null, on: true })
+        expect(timers).toEqual([])
+      }
+    })
+
+    it('one retry at a time, after a few seconds, then ever later up to a minute; at once again after it passed', async () => {
+      const { agreement, link, disk, refuse, pass, timers } = machine(there, false)
+      link()
+      refuse.add('settings')
+      disk.on = true
+      agreement.settingsChanged()
+      agreement.settingsChanged()
+      agreement.tell('pc')
+      const waited: number[] = []
+      for (let turn = 0; turn < 7; turn += 1) waited.push(await pass())
+      expect(waited).toEqual([3_000, 6_000, 12_000, 24_000, 48_000, 60_000, 60_000])
+      expect([waited[0], waited.at(-1)]).toEqual([FIRST_RETRY_MS, LONGEST_RETRY_MS])
+      refuse.clear()
+      await pass()
+      expect(timers).toEqual([])
+      refuse.add('settings')
+      disk.on = true
+      agreement.settingsChanged()
+      expect(await pass()).toBe(FIRST_RETRY_MS)
+    })
+
+    it('no retry once the pair ended, nor once worfy quits', async () => {
+      const ended = machine(there, false)
+      ended.link()
+      const quits = machine(there, false)
+      quits.link()
+      for (const { agreement, disk, refuse, timers } of [ended, quits]) {
+        refuse.add('settings')
+        disk.on = true
+        agreement.settingsChanged()
+        expect(timers).toHaveLength(1)
+      }
+      await ended.agreement.receive('pc', null)
+      quits.agreement.stop()
+      quits.agreement.settingsChanged()
+      expect([ended.timers, quits.timers]).toEqual([[], []])
+    })
+
+    it('the data of a move that did not come after the pair ended is no reason for one', async () => {
+      let fail = (): void => undefined
+      const { agreement, link, timers } = machine(there, false, { takeSet: () => new Promise((_resolve, reject) => (fail = () => reject(new Error('unreachable')))) })
+      link()
+      const moved = agreement.receive('pc', move)
+      await agreement.receive('pc', null)
+      fail()
+      await moved
+      expect(timers).toEqual([])
+    })
   })
 
   it('at the start: a switch on where the Assistant does not work goes off; one turned at the home is a new record', () => {

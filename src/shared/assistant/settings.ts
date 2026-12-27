@@ -102,7 +102,10 @@ export function assistantField(state: AssistantState | undefined): { assistant?:
   return tidy === undefined ? {} : { assistant: tidy }
 }
 
-/** Whether the person turned the Assistant on; off while not chosen (decision 10). */
+/**
+ * Whether the Assistant is on and works on this Machine; off while not chosen (decision 10). With one Assistant for two
+ * Machines it is off on the one where the Assistant does not work, though the person turned it on (ADR-0129).
+ */
 export function assistantOn(settings: AssistantSettings): boolean {
   return settings.assistant?.on ?? false
 }

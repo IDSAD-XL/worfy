@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HomeRecord } from '../../src/main/assistant/home/record'
+import type { AppSettingsStore } from '../../src/main/settings/store'
 import type { AccessLevel } from '../../src/shared/ipc/link'
 import { removeTestTree } from '../remove'
 
@@ -83,8 +84,8 @@ function put(record: HomeRecord): void {
 }
 const record = (home: string, change: Partial<HomeRecord> = {}): HomeRecord => ({ partner: PC, home, on: true, version: 5, ...change })
 
-/** worfy starts, as src/main/index.ts starts it, without the link; `on` is `assistant.on` as its file holds it, with every check turned on. */
-async function start(on?: boolean) {
+/** worfy starts, as src/main/index.ts starts it, without the link; `on` is `assistant.on` as its file holds it, with every check turned on; `before` runs before any part of worfy follows the settings. */
+async function start(on?: boolean, before: (settings: AppSettingsStore) => void = () => undefined) {
   vi.resetModules()
   const [{ appSettingsStore }, { appAssistantHome, startAssistantHome }, { checkScheduler, startCheckScheduler }, { sourceChecks }, { startDuties }, { startAssistantSwitch }, { appAssistantIntro }] = await Promise.all([
     import('../../src/main/settings/store'),
@@ -99,6 +100,7 @@ async function start(on?: boolean) {
   const settings = appSettingsStore()
   if (on !== undefined) settings.set({ assistant: { on }, assistantSchedule: { checks: { slack: always, jira: always, 'main-ci': always } } })
   const power = { on: () => undefined, removeListener: () => undefined }
+  before(settings)
   stops.push(startAssistantHome())
   stops.push(startCheckScheduler(power))
   for (const kind of ['slack', 'jira'] as const) {
@@ -126,12 +128,14 @@ function startLink(level: AccessLevel) {
     isLinked: (id: string) => id === PC,
     accepts: () => true,
     registerMessage: (_message: unknown, handler: typeof handle) => void (handle = handler),
-    sendMessage: (_id: string, _message: unknown, payload: { record: HomeRecord | null }) => void sent.push(payload.record),
+    sendMessage: (_id: string, _message: unknown, payload: { record: HomeRecord | null }) => {
+      sent.push(payload.record)
+      link.onSend()
+    },
   })
-  app.link = service
-  for (const listener of app.linkListeners) listener()
-  return {
+  const link = {
     sent,
+    onSend: (): void => undefined,
     setLevel: (next: AccessLevel) => {
       access = next
       service.emit('settings', {})
@@ -139,6 +143,9 @@ function startLink(level: AccessLevel) {
     /** The record as the PC sends it. */
     come: async (home: string, change: Partial<HomeRecord> = {}) => handle({ record: { partner: MAC, home, on: true, version: 6, ...change } }, { machineId: PC }),
   }
+  app.link = service
+  for (const listener of app.linkListeners) listener()
+  return link
 }
 
 describe('who reads what', () => {
@@ -232,6 +239,43 @@ it('settings that cannot be read at the start are not the person turning the Ass
   expect(link.sent).toEqual([])
 })
 
+describe('a listener of the settings that throws before the switch of the Assistant hears', () => {
+  /** It has followed the settings since before worfy's own parts do; `armed`: its next call throws. */
+  const thrower = { armed: false }
+  const follow = (settings: { on(event: 'changed', listener: () => void): unknown }): void => {
+    settings.on('changed', () => {
+      if (!thrower.armed) return
+      thrower.armed = false
+      throw new Error('a listener failed')
+    })
+  }
+
+  it('in a move away: the Assistant stops here before the other Machine is told', async () => {
+    put(record(MAC))
+    const { home, works } = await start(true, follow)
+    const link = startLink('read')
+    thrower.armed = true
+    const told = link.sent.length
+    expect(() => home.handOver()).toThrow('a listener failed')
+    expect([works(), app.calls, link.sent.length]).toEqual([false, ['start'], told])
+    let callsWhenTold: string[] = []
+    link.onSend = () => void (callsWhenTold = [...app.calls])
+    // The retry, or any change before it.
+    home.settingsChanged()
+    expect(callsWhenTold).toEqual(['start', 'stop'])
+    expect(link.sent.at(-1)).toMatchObject({ home: PC, version: 6 })
+  })
+
+  it('at a click of the person: the record has it, for the record hears first', async () => {
+    put(record(MAC))
+    const { click } = await start(true, follow)
+    thrower.armed = true
+    expect(() => click(false)).toThrow('a listener failed')
+    expect(recordFile()).toEqual(record(MAC, { on: false, version: 6 }))
+    expect(app.calls).toEqual(['start', 'stop'])
+  })
+})
+
 describe('a crash between the record and `assistant.on`', () => {
   it('at the next start nothing is checked and nothing starts on the other Machine, before the link and after it', async () => {
     put(record(PC))
@@ -276,6 +320,20 @@ describe('the introduction', () => {
     await link.come(MAC)
     expect(recordFile()).toEqual(record(MAC, { version: 6 }))
     expect(app.calls).toEqual(['start'])
+    expect(introduction()).toBe('done')
+    quit()
+    app.link = undefined
+    await start()
+    expect(app.calls).toEqual(['start', 'stop', 'start'])
+  })
+
+  it('a move onto a Machine that still owes it takes the debt away: it does not come at the next start either', async () => {
+    put(record(PC))
+    writeFileSync(file('assistant/intro.json'), JSON.stringify({ version: 1, offer: 'accepted', noticeShown: true, introduction: 'owed' }))
+    await start(false)
+    expect(introduction()).toBe('owed')
+    const link = startLink('read')
+    await link.come(MAC)
     expect(introduction()).toBe('done')
     quit()
     app.link = undefined

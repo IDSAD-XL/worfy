@@ -85,7 +85,13 @@ export function startAssistantSwitch(power: PowerEvents): () => void {
     arriving: () => appAssistantHome().arriving(),
     onChange: (listener) => {
       settings.on('changed', listener)
-      return () => void settings.off('changed', listener)
+      // Also of the pair: when a listener before this one throws, a change of the setting does not reach it, and the other
+      // Machine is told that the Assistant has stopped here right after this.
+      const offHome = appAssistantHome().onChange(listener)
+      return () => {
+        settings.off('changed', listener)
+        offHome()
+      }
     },
     start: () => startAssistant(power),
     changed: () => appAssistantWindow().changed(),

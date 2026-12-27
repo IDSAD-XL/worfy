@@ -15,6 +15,10 @@
 // - So on the home `assistant.on` differs from the record only when the person turned the switch: a new record is written.
 //   On the other Machine it is turned back off.
 //
+// A write or a read the disk refuses, on Windows also a file that something else holds for a moment, is tried again by one
+// timer (retry), as is a record that came meanwhile. Two can work only between a refused stop and that retry: the switch
+// turned on where the Assistant does not work, or an old file put back. In a move the other Machine hears after the stop.
+//
 // The record goes in the service message `assistant-home`, only to a Machine whose `hello` names it (ADR-0079), whatever
 // access the Machines give each other. A Machine without a pair sends null, which ends a pair the other still believes in.
 import { z } from 'zod'
@@ -34,6 +38,8 @@ export interface HomeAgreementDeps {
   setWorks(on: boolean): void
   /** Brings what moves with the Assistant from the other Machine, before it starts here; rejects when it could not. */
   takeSet?(record: HomeRecord): Promise<void>
+  /** Runs `run` once after `ms`; answers the function that cancels it. A timer that does not hold the process, unless given. */
+  later?(run: () => void, ms: number): () => void
   log?(message: string): void
 }
 
@@ -49,17 +55,37 @@ export interface HomeLink {
   hasFullAccess(machineId: string): boolean
 }
 
+/** How long after a step that failed it is tried again, in ms: twice as long after each retry that fails too, up to the longest. */
+export const FIRST_RETRY_MS = 3_000
+export const LONGEST_RETRY_MS = 60_000
+
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
+
+function laterByTimeout(run: () => void, ms: number): () => void {
+  const timer = setTimeout(run, ms)
+  timer.unref()
+  return () => clearTimeout(timer)
+}
 
 export class HomeAgreement {
   /** The record as the file holds it; undefined until it could be read. */
   private own: HomeRecord | null | undefined
   private link: HomeLink | null = null
   private readonly listeners = new Set<() => void>()
-  /** A record that came while another was being taken: the newest. */
-  private waiting: { from: string; came: HomeRecord } | null = null
+  /** By sender, the newest record that came and is not dealt with: another is being taken, or the disk refused. */
+  private readonly waiting = new Map<string, HomeRecord | null>()
   private taking = false
+  /** `assistant.on` is being changed by the agreement itself, not by the person. */
+  private turning = false
   private arrivingNow = false
+  /** The record or `assistant.on` changed, and the listeners have not heard of it. */
+  private unheard = false
+  /** The Machines that have yet to be told of this one's record. */
+  private readonly untold = new Set<string>()
+  /** Cancels the retry that is due; null while none is. */
+  private cancelRetry: (() => void) | null = null
+  private retryMs = FIRST_RETRY_MS
+  private stopped = false
   private readonly log: (message: string) => void
 
   constructor(private readonly deps: HomeAgreementDeps) {
@@ -90,21 +116,25 @@ export class HomeAgreement {
 
   /** Reads the record and brings `assistant.on` in step with it, without the link: before anything of the Assistant starts. */
   start(): void {
-    this.tried('the record of where the Assistant works and its switch were not brought in step', () => this.settle())
+    this.stopped = false
+    this.bringInStep()
+  }
+
+  /** worfy quits: nothing is tried again. */
+  stop(): void {
+    this.stopped = true
+    this.dropRetry()
   }
 
   /** The app settings changed: a turn of the switch on the home is a new record, one on the other Machine is taken back. */
   settingsChanged(): void {
-    if (!this.arrivingNow) this.start()
+    if (!this.turning) this.bringInStep()
   }
 
   /** The link has started. A pair whose other Machine was removed meanwhile (by an older worfy, say) is over. */
   linked(link: HomeLink): void {
     this.link = link
-    this.tried('the pair of the Assistant was not checked against the Linked machines', () => {
-      const own = this.known()
-      if (own !== null && (!link.isLinked(own.partner) || (own.home !== own.partner && own.home !== link.self))) this.end()
-    })
+    this.attempt('the pair of the Assistant was not checked against the Linked machines', () => this.checkLinked())
     this.changed()
   }
 
@@ -115,63 +145,50 @@ export class HomeAgreement {
 
   /** Tells Machine `machineId` the record it shares with this one, or that there is none. Nothing goes while this Machine is not in step with it. */
   tell(machineId: string): void {
-    if (this.link?.accepts(machineId) !== true) return
-    this.tried(`Machine ${machineId} was not told where the Assistant works`, () => {
-      this.settle()
-      const own = this.known()
-      this.link?.send(machineId, own?.partner === machineId ? own : null)
-    })
+    this.untold.add(machineId)
+    this.attempt(`Machine ${machineId} was not told where the Assistant works`, () => this.settle())
   }
 
   /** Machine `machineId` is no longer linked. */
   unlinked(machineId: string): void {
-    this.tried('the pair of the Assistant did not end with the link', () => {
+    this.attempt('the pair of the Assistant did not end with the link', () => {
       if (this.known()?.partner === machineId) this.end()
     })
   }
 
-  /** A record came from Machine `from`; resolves once it is dealt with. Never rejects. */
+  /** A record came from Machine `from`; resolves once it is dealt with, or kept for a retry. Never rejects. */
   async receive(from: string, came: HomeRecord | null): Promise<void> {
-    const answer = this.tried('a record of where the Assistant works was not read', () => this.answer(from, came))
-    if (answer === undefined || answer.do === 'nothing') return
-    // At once, also while a move here waits for its data: it then finds the record gone and stops.
-    if (answer.do === 'end') return this.tried('the pair of the Assistant did not end', () => this.end())
-    if (came === null) return
-    if (this.waiting === null || came.version >= this.waiting.came.version) this.waiting = { from, came }
-    if (this.taking) return
-    this.taking = true
-    try {
-      while (this.waiting !== null) {
-        const next: { from: string; came: HomeRecord } = this.waiting
-        this.waiting = null
-        try {
-          const now = this.answer(next.from, next.came)
-          if (now.do === 'take') await this.take(now.record)
-          else if (now.do === 'reply') this.tell(next.from)
-        } catch (error) {
-          this.log(`the record of Machine ${next.from} was not taken, it is tried again when the two connect: ${messageOf(error)}`)
-        }
-      }
-    } finally {
-      this.taking = false
+    if (this.link === null) return
+    if (came === null) {
+      // At once, also while a move here waits for its data: it then finds the record gone and stops.
+      this.waiting.set(from, null)
+      this.attempt('the pair of the Assistant did not end', () => this.takeNull(from))
+      return
     }
+    const before = this.waiting.get(from)
+    // A lower version that comes after a higher one was only on its way for longer.
+    if (before === undefined || before === null || came.version >= before.version) this.waiting.set(from, came)
+    await this.takeWaiting()
   }
 
   /**
    * The home's step of a move (ticket 05 asks for it once the other Machine can take over): the record names the other
-   * Machine, this one stops, and only then the other is told. Throws when this Machine is not the home.
+   * Machine, this one stops, and only then the other is told. Throws when this Machine is not the home, and when the disk
+   * refused: once the record is written the move is decided, and what is left of the step is tried again.
    */
   handOver(): void {
-    this.settle()
+    this.orRetry(() => this.settle())
     const own = this.known()
     if (own === null || !isHomeHere(own)) throw new Error('The Assistant does not work on this Machine')
     this.keep({ ...own, home: own.partner, version: own.version + 1 })
-    this.deps.setWorks(false)
-    this.announce(own.partner)
+    this.orRetry(() => this.settle())
   }
 
   private known(): HomeRecord | null {
-    if (this.own === undefined) this.own = this.deps.store.read()
+    if (this.own === undefined) {
+      this.own = this.deps.store.read()
+      if (this.own !== null) this.unheard = true
+    }
     return this.own
   }
 
@@ -179,33 +196,109 @@ export class HomeAgreement {
     return this.link === null ? { do: 'nothing' } : answerTo(this.known(), came, { from, self: this.link.self })
   }
 
-  /** `assistant.on` and the record say the same after this, or it throws. */
-  private settle(): void {
+  private bringInStep(): void {
+    this.attempt('the record of where the Assistant works and its switch were not brought in step', () => this.settle())
+  }
+
+  private checkLinked(): void {
     const own = this.known()
-    if (own === null) return
-    const works = this.deps.works()
-    if (!isHomeHere(own)) {
-      if (works) this.deps.setWorks(false)
-    } else if (works !== own.on) {
-      this.keep({ ...own, on: works, version: own.version + 1 })
-      this.announce(own.partner)
+    if (this.link === null || own === null) return
+    if (!this.link.isLinked(own.partner) || (own.home !== own.partner && own.home !== this.link.self)) this.end()
+  }
+
+  /**
+   * `assistant.on` and the record say the same after this, or it throws. What follows them here hears of the change first,
+   * then the Machines not told yet: the Assistant has stopped here before the other one may start it.
+   */
+  private settle(): void {
+    if (this.known() !== null) {
+      const works = this.deps.works()
+      // Read after the switch: reading that can announce the settings, and so settle on its own.
+      const own = this.known()
+      if (own !== null && !isHomeHere(own)) {
+        if (works) this.stopHere(own.partner)
+      } else if (own !== null && works !== own.on) {
+        this.keep({ ...own, on: works, version: own.version + 1 })
+      }
+    }
+    if (this.unheard) {
+      this.unheard = false
+      this.changed()
+    }
+    for (const machineId of [...this.untold]) {
+      // One that is not connected is told when it is.
+      if (this.link?.accepts(machineId) === true) this.link.send(machineId, this.own?.partner === machineId ? this.own : null)
+      this.untold.delete(machineId)
     }
   }
 
-  private async take(record: HomeRecord): Promise<void> {
-    const before = this.known()
-    if (!isHomeHere(record)) {
-      this.keep(record)
-      this.deps.setWorks(false)
-    } else {
-      if (before !== null && !isHomeHere(before)) {
-        await this.deps.takeSet?.(record)
-        // The pair ended meanwhile.
-        if (this.own !== before) return
-      }
-      this.arrive(record)
+  private stopHere(partner: string): void {
+    // Before the write: one that throws may have come through, with only some of those who follow the settings told.
+    this.unheard = true
+    this.untold.add(partner)
+    this.turn(false)
+  }
+
+  private turn(on: boolean): void {
+    this.turning = true
+    try {
+      this.deps.setWorks(on)
+    } finally {
+      this.turning = false
     }
-    this.announce(record.partner)
+  }
+
+  private takeNull(from: string): void {
+    if (this.answer(from, null).do === 'end') this.end()
+    this.waiting.delete(from)
+  }
+
+  /** Deals with the records that wait, one at a time; one the disk refused goes on waiting, unless a newer one came. */
+  private async takeWaiting(): Promise<void> {
+    if (this.taking) return
+    this.taking = true
+    try {
+      for (const [from, came] of this.waiting) {
+        this.waiting.delete(from)
+        try {
+          if (came === null) this.takeNull(from)
+          else await this.deal(from, came)
+        } catch (error) {
+          this.log(`the record of Machine ${from} was not taken, it is tried again: ${messageOf(error)}`)
+          // The pair ended meanwhile: the record must not wait for the next one.
+          if (this.own === null) continue
+          this.retryLater()
+          const newer = this.waiting.get(from)
+          if (newer === null || (newer !== undefined && came !== null && newer.version >= came.version)) continue
+          this.waiting.set(from, came)
+          return
+        }
+      }
+    } finally {
+      this.taking = false
+    }
+  }
+
+  private async deal(from: string, came: HomeRecord): Promise<void> {
+    // A turn of the switch that is not in the record yet counts before what came.
+    this.settle()
+    const answer = this.answer(from, came)
+    if (answer.do === 'reply') this.untold.add(from)
+    else if (answer.do === 'take') await this.take(answer.record)
+    this.settle()
+  }
+
+  private async take(record: HomeRecord): Promise<void> {
+    if (!isHomeHere(record)) return this.keep(record)
+    const before = this.known()
+    if (before !== null && !isHomeHere(before)) {
+      await this.deps.takeSet?.(record)
+      // Turned on meanwhile and not back off yet: it must not go on as it is, without what moved.
+      this.settle()
+      // The pair ended meanwhile.
+      if (this.own !== before) return
+    }
+    this.arrive(record)
   }
 
   /** The record that names this Machine: `assistant.on` first, the record last; both or neither. */
@@ -213,45 +306,80 @@ export class HomeAgreement {
     const before = this.deps.works()
     this.arrivingNow = true
     try {
-      this.deps.setWorks(record.on)
-      try {
-        this.keep(record)
-      } catch (error) {
-        this.deps.setWorks(before)
-        throw error
-      }
+      this.turn(record.on)
+      this.keep(record)
+    } catch (error) {
+      this.turn(before)
+      throw error
     } finally {
       this.arrivingNow = false
     }
   }
 
   private end(): void {
-    const partner = this.known()?.partner
     this.keep(null)
-    if (partner !== undefined) this.announce(partner)
+    this.waiting.clear()
+    this.dropRetry()
+    this.settle()
   }
 
+  /** The disk first: a record it refused is not in force. */
   private keep(record: HomeRecord | null): void {
+    const partner = (record ?? this.own)?.partner
     this.deps.store.write(record)
     this.own = record
-  }
-
-  /** The record changed: what follows it here hears first, then the other Machine. */
-  private announce(partner: string): void {
-    this.changed()
-    this.tell(partner)
+    this.unheard = true
+    if (partner !== undefined) this.untold.add(partner)
   }
 
   private changed(): void {
     for (const listener of [...this.listeners]) this.tried('a listener of where the Assistant works failed', listener)
   }
 
-  private tried<T>(what: string, work: () => T): T | undefined {
+  /** One retry at a time. */
+  private retryLater(): void {
+    if (this.stopped || this.cancelRetry !== null) return
+    this.cancelRetry = (this.deps.later ?? laterByTimeout)(() => void this.retry(), this.retryMs)
+    this.retryMs = Math.min(this.retryMs * 2, LONGEST_RETRY_MS)
+  }
+
+  private dropRetry(): void {
+    this.cancelRetry?.()
+    this.cancelRetry = null
+    this.retryMs = FIRST_RETRY_MS
+  }
+
+  private async retry(): Promise<void> {
+    this.cancelRetry = null
+    this.attempt('the pair of the Assistant is not in step yet', () => {
+      this.checkLinked()
+      this.settle()
+    })
+    // A move here needs the other Machine, which sends its record anew when the two connect.
+    for (const [from, came] of this.waiting) if (came !== null && came.home !== from && this.link?.accepts(from) !== true) this.waiting.delete(from)
+    await this.takeWaiting()
+    if (this.cancelRetry === null) this.retryMs = FIRST_RETRY_MS
+  }
+
+  /** Does `work`; when it throws, the pair is brought in step again later. */
+  private orRetry(work: () => void): void {
     try {
-      return work()
+      work()
+    } catch (error) {
+      this.retryLater()
+      throw error
+    }
+  }
+
+  private attempt(what: string, work: () => void): void {
+    this.tried(what, () => this.orRetry(work))
+  }
+
+  private tried(what: string, work: () => void): void {
+    try {
+      work()
     } catch (error) {
       this.log(`${what}: ${messageOf(error)}`)
-      return undefined
     }
   }
 }
