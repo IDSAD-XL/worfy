@@ -1,7 +1,8 @@
 # 505 — Перенос Workflow folder: выход из worfy посреди git, открытая Product Session, Session в чужом worktree
 
 Type: task
-Status: claimed 2026-12-26T21:26Z
+Status: done 2026-12-27T06:17Z
+PR: #3524
 Branch: worfy-polish/505
 Blocked by: None — can start immediately
 Source: чтение кода на `92edfe298`, 2026-12-26; test-ы `scans/accounts5/move-quit.test.ts`, `move-product.test.ts`, `move-sessions.test.ts` (красные)
@@ -22,10 +23,13 @@ Source: чтение кода на `92edfe298`, 2026-12-26; test-ы `scans/accou
 
 - [x] Test-ы, красные без исправления: SIGTERM группе во время `git rm`, во время commit-а каждой стороны и во время `git add`; `git rm`, который удалил часть и вернул ошибку; после следующего `--move` обе стороны целы и все файлы на месте; правка человека, сделанная между обрывом и следующим переносом, не затёрта.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/profile-move-cut.test.ts` exit 0 · mac - · 240d12fbaa0f34864760af08722f9159422444fe
+  - evidence: review pass · PR #3522 · - - · e7b2070eca480277ae9be5b69cd0b4aa4ad98a30
 - [x] Test-ы на пункты 2, 3 и 4, красные без исправления.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/profile-move.test.ts test/unit/update-idle.test.ts test/unit/edit-profile.test.tsx` exit 0 · mac - · 240d12fbaa0f34864760af08722f9159422444fe
+  - evidence: review pass · PR #3522 · - - · e7b2070eca480277ae9be5b69cd0b4aa4ad98a30
 - [x] Прежние test-ы тронутых модулей и shell test-ы `profile-set*` зелёные; `docs/features/projects.md` говорит то же, что код.
   - evidence: test-run pass · `profile-set.test.sh`, `profile-set-move.test.sh`, `profile-set-move-recover.test.sh` exit 0 · mac - · 240d12fbaa0f34864760af08722f9159422444fe
+  - evidence: review pass · PR #3522 · - - · e7b2070eca480277ae9be5b69cd0b4aa4ad98a30
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
