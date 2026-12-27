@@ -89,6 +89,16 @@ describe('the answer of a Research', () => {
     expect(() => researchOf(undefined, GIVEN)).toThrow('did not answer in the form')
   })
 
+  it('an answer to choose from without words is dropped, and one that is left is no choice; the proposed one has words', () => {
+    const [first, second] = question().options
+    const blank = { ...second!, text: ' \u200B\n' }
+    const { questions } = read({ questions: [question({ options: [first!, blank, second!] }), question({ options: [first!, blank] }), question({ options: [first!] })] })
+    expect(questions.map(({ options }) => options.map(({ text }) => text))).toEqual([['From the export', 'From the last download'], [], []])
+    expect(questions.map(heldBy)).toEqual([['ST-4'], [], []])
+    expect(() => read({ questions: [question({ options: [{ ...first!, text: '' }, second!] })] })).toThrow('each question has exactly one proposed answer')
+    expect(() => read({ questions: [question({ options: [first!, { ...blank, proposed: true }] })] })).toThrow('each question has exactly one proposed answer')
+  })
+
   it('the questions the Reader flagged come first and hold nothing', () => {
     const { questions } = read({}, { asked: [{ story: 'ST-2', text: 'Skip the check of the size?', why: 'It drops a check.', flagged: true }, { story: null, text: 'Is it agreed?', why: '', flagged: true }] })
     expect(questions.map(({ text, about, flagged }) => [text, about, flagged])).toEqual([['Skip the check of the size?', ['ST-2'], true], ['Is it agreed?', [], true], [question().text, ['ST-4'], undefined]])
@@ -103,12 +113,14 @@ describe('the answer of a Research', () => {
     const research = read({ outcome: ' One\n\n# Two\t\u202Eeerht\u0007 ', risks: ['', '\n', 'A\r\nB'], epic: { tickets: { low: 9, high: 4 }, lines: { low: 5, high: 5 }, basis: '' } })
     expect(research.outcome).toBe('One # Two eerht')
     expect(research.risks).toEqual(['A B'])
+    // Cut in two by what nobody sees, a secret would pass Masking.
+    expect(read({ outcome: 'pass\u200Bwo\u00ADrd \u2066x\u2069\u{E0041}\uFEFF' }).outcome).toBe('password x')
     expect(research.epic.tickets).toEqual({ low: 4, high: 9 })
   })
 
   it('reads a long answer at once', () => {
     const began = performance.now()
-    for (const mark of [' ', '\n', '/', '\u202E', '‹', 'a']) read({ outcome: mark.repeat(100_000) })
+    for (const mark of [' ', '\n', '/', '\u202E', '\u200B ', '‹', 'a']) read({ outcome: mark.repeat(100_000) })
     expect(performance.now() - began).toBeLessThan(ms(1000))
   })
 })
@@ -132,12 +144,16 @@ describe('the size', () => {
     expect(testsText({ low: 0.5, high: 1.2 })).toBe('0.5 to 1.2 times the lines of source code, by the past changes of this Project.')
     expect(testsOf(history([0, 0, 0, 0, 0]))).toEqual({ low: 0, high: 0 })
     expect(testsText({ low: 0, high: 0 })).toBe('the past changes of this Project have none.')
+    // One line of a test anywhere is not none.
+    expect(testsOf(history([0, 0, 0, 0, 0, 0, 0, 0, 0, 3]))).toEqual({ low: 0, high: 0.1 })
+    expect(testsOf([...history([0, 0, 0, 0, 0]), change({ tests: 5 })])).toEqual({ low: 0, high: 0.1 })
   })
 
-  it('tests: a short history says nothing, and neither does one of documents alone', () => {
+  it('tests: too short a history says nothing, and neither does none or one of documents alone', () => {
+    expect(testsOf([])).toBeNull()
     expect(testsOf(history([1, 1, 1, 1, 1]).slice(1))).toBeNull()
     expect(testsOf(Array.from({ length: 200 }, () => change({ source: 0, tests: 0 })))).toBeNull()
-    expect(testsText(null)).toMatch(/^not estimated: .* 0\.25 to 7 times/u)
+    expect(testsText(null)).toBe('not estimated: git says too little about the past changes of this Project. In other projects tests took 0.25 to 7 times the lines of source code.')
   })
 })
 
@@ -148,6 +164,17 @@ describe('the request', () => {
     for (const word of [...ACTIONS, ...Object.keys(TOPICS), '"S" up to 100, "M" 100 to 300, "L" 300 to 1000, "XL" more than 1000, or unknown']) expect(prompt).toContain(word)
     expect(prompt).toContain('No past changes are known')
     expect((RESEARCH_SCHEMA as { properties: { topics: { required: string[] } } }).properties.topics.required).toEqual(Object.keys(TOPICS))
+  })
+
+  it('counts what is added later and what falls away, and bans a number of lines, a date and a chance', () => {
+    const prompt = researchPrompt('/projects/shop', { goal: 'g', stories: [], facts: [] }, [])
+    const epic = prompt.split('\n').find((each) => each.startsWith('- "epic":'))
+    for (const said of [
+      'Stories are often added while the work goes on, as many again or more when it has few of them or its goal is wider than they are: "high" of both counts those, and the pull requests that repair an earlier one.',
+      'One pull request may finish several stories, and a story may be done already, leave the epic or move to a later phase: "low" of both counts that.',
+    ])
+      expect(epic).toContain(said)
+    expect(prompt).toContain('No text names a number of lines for a story, a date, a deadline or a chance of success.')
   })
 
   it('a title of a past change stays in its row', () => {
@@ -183,7 +210,7 @@ describe('scoping.md', () => {
 
       - 4 to 9 Tickets, 400 to 3,000 changed lines of source code
       - Based on: The two past exports.
-      - Tests: not estimated: the history of this Project is too short. In other projects tests took 0.25 to 7 times the lines of source code.
+      - Tests: not estimated: git says too little about the past changes of this Project. In other projects tests took 0.25 to 7 times the lines of source code.
       - The class of a story, by its changed lines of source code: S up to 100; M 100 to 300; L 300 to 1000; XL more than 1000, or unknown.
 
       ## Questions to the person
@@ -250,6 +277,12 @@ describe('scoping.md', () => {
     for (const each of shown) expect(text).toContain(each)
     expect(shown.length).toBeGreaterThan(30)
     for (const hidden of ['Reports as files.', 'A fact the person is not shown.', topics.cost.text]) expect(text).not.toContain(hidden)
+  })
+
+  it('a question without options names the story it is about, and says of none that it waits', () => {
+    const text = scopingText({ key: 'ST-1' }, scoping(read({ questions: [question({ options: [] })] })))
+    expect(text).toContain('\n- ST-4: How long: Does a file stay')
+    expect(text).not.toContain('Before:')
   })
 
   it('a question that repeats an order the person was shown is not in it', () => {

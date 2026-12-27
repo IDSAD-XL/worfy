@@ -62,18 +62,22 @@ let now: TriageView
 let next: Record<string, TriageView>
 let off: string | null
 let tell: () => void
+/** The channel whose call fails. */
+let refused: string | null
 
 beforeEach(() => {
   calls = []
   now = triage()
   next = {}
   off = null
+  refused = null
   const heard: (() => void)[] = []
   tell = () => heard.forEach((each) => each())
   const bridge: WorfyBridge = {
     invoke: async (channel, input) => {
       calls.push({ channel, input })
       await Promise.resolve()
+      if (refused === channel) return { ok: false, error: 'the file is not free' } as never
       if (channel === 'jira.triageOff') return { ok: true, value: { reason: off } } as never
       now = next[channel] ?? now
       return { ok: true, value: structuredClone(now) } as never
@@ -144,6 +148,22 @@ describe('the button and the run', () => {
     expect(sent('jira.triageStart')).toEqual([])
   })
 
+  it.each([
+    ['Research', 'jira.researchStart', null],
+    ['Stop', 'jira.triageStop', running()],
+  ] as const)('a call that fails, of %s, is told here and not under Triage', async (name, channel, run) => {
+    refused = channel
+    now = triage({ run })
+    await view()
+    await press(name)
+    expect(within(part()).getByRole('alert').textContent).toContain('the file is not free')
+    expect(within(triagePart()).queryByRole('alert')).toBeNull()
+    refused = null
+    await press('Try again')
+    expect(sent(channel)).toEqual([ONE, ONE])
+    expect(within(part()).queryByRole('alert')).toBeNull()
+  })
+
   it('is off while nobody is signed in, and while Masking cannot be read', async () => {
     off = 'worfy asks Claude Code for this, and nobody is signed in to it on this machine.'
     await view()
@@ -180,7 +200,7 @@ describe('what was found', () => {
     expect(part().textContent).toContain('People take a report out as a file.')
     expect([...part().querySelectorAll('dt')].map((name) => `${name.textContent}: ${name.nextElementSibling?.textContent}`)).toEqual([
       'The whole epic: 4 to 9 Tickets, 400 to 3,000 changed lines of source codeBased on: The two past exports.',
-      'Tests: not estimated: the history of this Project is too short. In other projects tests took 0.25 to 7 times the lines of source code.',
+      'Tests: not estimated: git says too little about the past changes of this Project. In other projects tests took 0.25 to 7 times the lines of source code.',
     ])
     const [flagged, open] = list('Questions to you')
     expect(flagged?.textContent).toBe('ST-2 Skip the check of the size?It drops a check.')
@@ -197,6 +217,7 @@ describe('what was found', () => {
       'Class XLST-4Remove old filesNobody said when.After ST-2Empty in Jira: only a title',
     ])
     expect(['Risks', 'Contradictions', 'Similar work', 'Not read', 'Assumptions'].map((name) => list(name).map((each) => each.textContent))).toEqual([found.risks, found.contradictions, ['a1b2c3d Export of the stock, 1,240 changed lines of source code: A file too.'], found.notRead, found.assumptions])
+    expect(part().textContent?.split('The class of a story, by its changed lines of source code: S up to 100; M 100 to 300; L 300 to 1000; XL more than 1000, or unknown.')).toHaveLength(2)
     // Of the questions of Triage none stands there twice.
     expect(triagePart().textContent).not.toMatch(/Questions so far|A question of Triage/u)
     expect(triagePart().textContent).toContain('As we agreed.')

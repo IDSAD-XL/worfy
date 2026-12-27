@@ -419,6 +419,11 @@
 .w-jira-scoping {
   display: contents;
 }
+/* Their headings stand above those of the lists in them. */
+.w-jira-scoping h3 {
+  font-size: var(--text-13);
+  color: var(--text);
+}
 .w-jira-scoping__outcome {
   margin: 0;
   font-size: var(--text-15);

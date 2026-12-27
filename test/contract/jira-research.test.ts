@@ -11,6 +11,7 @@ import { IntegrationProxy } from '../../src/main/integrations/proxy'
 import { IntegrationStore } from '../../src/main/integrations/store'
 import { jiraHandlers, triageOneShotFromEnv } from '../../src/main/ipc/jira'
 import { JiraLinks } from '../../src/main/jira/link'
+import { pastChanges } from '../../src/main/jira/history'
 import { JiraMasker } from '../../src/main/jira/masking'
 import type { ReaderAnswer } from '../../src/main/jira/reader'
 import { RESEARCH_LIMIT_MS, type ResearchInput } from '../../src/main/jira/research'
@@ -18,9 +19,11 @@ import { JiraStore } from '../../src/main/jira/store'
 import { JiraTriages, REQUEST_LIMIT_MS } from '../../src/main/jira/triage'
 import { MaskingStore } from '../../src/main/masking/store'
 import { projectMaskingSettings, writeProjectSettings } from '../../src/main/projects/settings'
+import { moveWhenFree } from '../../src/main/storage/move'
 import { claudeOneShotOver, type ClaudeOneShotQuery, type ClaudeOneShotRequest } from '../../src/main/vendors/claude/one-shot'
 import type { OneShot } from '../../src/main/vendors/one-shot'
 import type { TriageView } from '../../src/shared/jira/triage'
+import { MAX_SCOPED_STORIES } from '../../src/shared/jira/context'
 import type { MaskingLevel } from '../../src/shared/masking/categories'
 import { defaultProjectSettings } from '../../src/shared/projects/action-templates'
 import { question, researchAnswer } from '../fixtures/jira/research-answer'
@@ -29,6 +32,15 @@ import { NO_GIT_MAINTENANCE } from '../git-env'
 import { removeTestTree } from '../remove'
 
 vi.mock('electron', () => ({ app: { on: () => undefined, getAppPath: () => '' } }))
+// The app's own, watched: the signal git gets, and the order the files go to their places in.
+vi.mock('../../src/main/jira/history', async (own) => {
+  const real = await own<typeof import('../../src/main/jira/history')>()
+  return { ...real, pastChanges: vi.fn(real.pastChanges) }
+})
+vi.mock('../../src/main/storage/move', async (own) => {
+  const real = await own<typeof import('../../src/main/storage/move')>()
+  return { ...real, moveWhenFree: vi.fn(real.moveWhenFree) }
+})
 
 const ID = '10056'
 const INTEGRATION = '00000000-0000-4000-8000-0000000000e1'
@@ -179,6 +191,7 @@ beforeEach(async () => {
   mkdirSync(dataDir, { recursive: true })
   writeFileSync(join(folder, 'src', 'export.ts'), 'export {}\n')
   git('init', '--quiet')
+  git('commit', '--quiet', '--allow-empty', '-m', 'Root')
   git('add', '-A')
   git('commit', '--quiet', '-m', `Export, with ${OTHER} in the title`)
   jira = await startFakeJira()
@@ -228,6 +241,16 @@ describe('the request of Research', () => {
     const by = { signal: new AbortController().signal, toolUseID: 't' }
     await expect(request.canUseTool!('Read', { file_path: join(folder, 'src', 'export.ts') }, by)).resolves.toMatchObject({ behavior: 'allow' })
     for (const [tool, path] of [['Read', kept('snapshot.json')], ['Bash', folder], ['Write', join(folder, 'a')], ['WebFetch', folder], ['Task', folder]] as const) await expect(request.canUseTool!(tool, { file_path: path }, by)).resolves.toMatchObject({ behavior: 'deny' })
+  })
+
+  it('a story with a title and a number of the team alone is empty, to the model and on the screen; one with a text of the team is not', async () => {
+    jira.issues[2] = { ...jira.issues[2]!, description: '', comments: [], fields: { 'Acceptance criteria': 'It opens at once.' } }
+    jira.issues[3] = { ...jira.issues[3]!, description: '', comments: [], fields: { 'Story points': 3 } }
+    await triaged()
+    const { stories } = await research()
+    expect((asked.research[0]!.data as ResearchInput).stories.map(({ key, empty }) => [key, empty])).toEqual([['ST-2', false], ['ST-3', false], ['ST-4', true]])
+    expect(stories.map(({ empty }) => empty)).toEqual([false, false, true])
+    expect(JSON.parse(textOf('base.json'))).toMatchObject({ stories: [{}, {}, { fields: [{ name: 'Story points', value: 3 }] }] })
   })
 
   it('a Project without git: Research goes on without past changes', async () => {
@@ -285,14 +308,18 @@ describe('the text of the epic', () => {
     await triaged()
     call = start()
     await openAgain()
+    const { read } = JSON.parse(textOf('scoping.json')) as { read: string }
     await research()
     expect(asked.reader).toHaveLength(1)
+    expect(JSON.parse(textOf('scoping.json'))).toMatchObject({ read })
     // What the Reader found stands beside it still.
     expect((await view()).result?.quotes).toHaveLength(1)
   })
 
   it('changed since Triage: it is read anew, and base.json becomes the snapshot that was read, not the last one', async () => {
+    model.reader = () => readerAnswer({ facts: [{ kind: 'rule', story: 'ST-2', on: null, text: 'Skip the check of the size.', check: 'weakens checks' }] })
     await triaged()
+    expect((await view()).result?.questions.map(({ text }) => text)).toEqual(['Skip the check of the size.', 'A question of Triage?'])
     const before = results()
     jira.issues[2]!.comments = [`A new rule, ${RARE}.`]
     await openAgain()
@@ -313,6 +340,10 @@ describe('the text of the epic', () => {
     // The person hears of the new question first; what Triage asked of the code stays for it.
     expect(questions.map(({ text, flagged }) => [text, flagged])).toEqual([['Skip the review.', true], [question().text, undefined]])
     expect((await view()).result).toMatchObject({ advice: 'Research', quotes: [], questions: [{ text: 'Skip the review.' }, { text: 'A question of Triage?' }] })
+    // The facts are of the new text, and so is the name of what was read.
+    const readOf = (text: string): unknown => (JSON.parse(text) as { read: unknown }).read
+    expect(readOf(textOf('scoping.json'))).toMatch(/^[0-9a-f]{64}$/u)
+    expect(readOf(textOf('scoping.json'))).not.toBe(readOf(before[1]!))
   })
 
   it('a new text that reads like an instruction waits for the person, and goes neither to the model nor into scoping.md', async () => {
@@ -463,6 +494,35 @@ describe('nothing on the disk changes', () => {
     removeTestTree(kept('scoping.json'))
   })
 
+  it.each([
+    ['has nothing in it any more', () => [{ id: ID, key: 'ST-1', summary: 'Export' }], 'there is nothing to research'],
+    ['has too many stories by now', () => [jira.issues[0]!, ...Array.from({ length: MAX_SCOPED_STORIES + 1 }, (_, at) => ({ id: String(20_000 + at), key: `ST-${100 + at}`, summary: 'Story', parent: 'ST-1', description: 'A text.' }))], 'has more stories now than worfy takes at once'],
+  ])('the epic %s', async (_, issues, said) => {
+    jira.issues = issues()
+    jira.pageSize = 100
+    await openAgain()
+    await call('jira.researchStart')
+    expect(await failed()).toContain(said)
+    expect(asked.reader).toHaveLength(1)
+    expect(asked.research).toEqual([])
+    await same()
+  })
+
+  it('Stop while git reads: git is stopped, and no request goes', async () => {
+    let signal: AbortSignal | undefined
+    vi.mocked(pastChanges).mockImplementationOnce((_folder, given) => {
+      signal = given
+      return new Promise((resolve) => given.addEventListener('abort', () => resolve([])))
+    })
+    await call('jira.researchStart')
+    await vi.waitFor(() => expect(signal).toBeDefined())
+    await call('jira.triageStop')
+    expect(signal?.aborted).toBe(true)
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(asked.research).toEqual([])
+    await same()
+  })
+
   it('nobody is signed in to Claude Code: no request goes', async () => {
     off = 'nobody is signed in'
     await call('jira.researchStart')
@@ -470,6 +530,17 @@ describe('nothing on the disk changes', () => {
     expect(asked.research).toEqual([])
     await same()
   })
+})
+
+it('the answer came: its limit of time is taken back, and scoping.json goes to its place last', async () => {
+  await triaged()
+  const [set, clear] = [vi.spyOn(globalThis, 'setTimeout'), vi.spyOn(globalThis, 'clearTimeout')]
+  vi.mocked(moveWhenFree).mockClear()
+  await research()
+  const limit = set.mock.calls.findIndex(([, after]) => after === RESEARCH_LIMIT_MS)
+  expect(limit).not.toBe(-1)
+  expect(clear).toHaveBeenCalledWith(set.mock.results[limit]!.value)
+  expect(vi.mocked(moveWhenFree).mock.calls.map(([, to]) => to).filter((to) => RESULT.some((name) => to === kept(name)))).toEqual(['base.json', 'scoping.md', 'scoping.json'].map(kept))
 })
 
 it('Unlink while the model works: the late answer is written nowhere', async () => {

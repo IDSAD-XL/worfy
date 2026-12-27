@@ -40,8 +40,8 @@ export function kindOf(path: string): 'source' | 'tests' | null {
   return folders.some((folder) => TEST_FOLDERS.has(folder.toLowerCase())) ? 'tests' : 'source'
 }
 
-/** \x01 before a change, \x1f between its parts; `-z` puts a \0 after each part of the list, and git keeps none in a title. */
-const FORMAT = '%x01%h%x1f%cs%x1f%s'
+/** The parents are there to tell a change that has none. \x01 before a change, \x1f between its parts; `-z` puts a \0 after each part of the list, and git keeps none in a title. */
+const FORMAT = '%x01%h%x1f%cs%x1f%p%x1f%s'
 /** Of a merge what it brought to the branch: a pull request is one change, however many commits it had. */
 const LOG = ['log', '-z', '--first-parent', '--diff-merges=first-parent', '-M', '--numstat', `--max-count=${MAX_CHANGES}`, `--format=${FORMAT}`, 'HEAD', '--', '.']
 
@@ -60,7 +60,9 @@ export async function rowsOf(output: string, whole: boolean): Promise<PastChange
   if (!whole) changes.pop()
   for (const change of changes) {
     const headEnd = change.indexOf('\0')
-    const [commit = '', date = '', title = ''] = (headEnd === -1 ? change : change.slice(0, headEnd)).split('\x1f')
+    const [commit = '', date = '', parents = '', title = ''] = (headEnd === -1 ? change : change.slice(0, headEnd)).split('\x1f')
+    // With no change before it, it counts as adding the whole repository: the first one, and in a shallow clone the last that was fetched.
+    if (parents === '') continue
     const row: PastChange = { commit, date, source: 0, tests: 0, title: title.length > MAX_TITLE ? '(a long title)' : title }
     // A renamed file has three fields: its counts with no name, the old name, the new one.
     const fields = headEnd === -1 ? [] : change.slice(headEnd + 1).split('\0')

@@ -29,7 +29,8 @@ export interface ResearchInput {
   facts: Findings['facts']
 }
 
-const saysNothing = ({ description, fields, comments }: SnapshotIssue): boolean => description.trim() === '' && fields.length === 0 && comments.total === 0
+/** A number of the team, such as story points, says nothing of what the story wants, and the model does not get it (./context.ts). A text whose field is off still stands in Jira. */
+const saysNothing = ({ description, fields, comments }: SnapshotIssue): boolean => description.trim() === '' && fields.every(({ value }) => typeof value === 'number') && comments.total === 0
 
 /** The past changes as the model reads them: a row each, the title last, since it may hold anything but a new line. */
 const table = (changes: readonly PastChange[]): string =>
@@ -71,7 +72,7 @@ Answer in English, in the shape you were given. Each text is plain words on one 
     - "${ACTIONS[2]}": "story" is taken out of the epic;
     - "${ACTIONS[3]}": "story" waits for something outside the epic, and "event" says for what.
 - "similar": two or three past changes that are like a part of this epic: "commit" exactly as in the table, and "why" says what is alike.
-- "epic": the whole epic, with what no story names, and every question answered as you propose. "tickets": how many merged pull requests of this repository it will be. "lines": how many changed lines of source code, tests and documents not counted. Each from "low" to "high", so wide that you expect the truth inside eight times of ten. Take both from the past changes, not from a feeling, and say in "basis" from which. A pull request that repairs an earlier one of the epic counts too.
+- "epic": the whole epic, with what no story names, and every question answered as you propose. "tickets": how many merged pull requests of this repository it will be. "lines": how many changed lines of source code, tests and documents not counted. Each from "low" to "high", so wide that you expect the truth inside eight times of ten. Take both from the past changes, not from a feeling, and say in "basis" from which. The epic is young. Stories are often added while the work goes on, as many again or more when it has few of them or its goal is wider than they are: "high" of both counts those, and the pull requests that repair an earlier one. One pull request may finish several stories, and a story may be done already, leave the epic or move to a later phase: "low" of both counts that.
 - "risks": at most three, each with the fact it rests on.
 - "contradictions": between stories, between a fact and the code, and stories that are the same.
 - "notRead": what you needed and did not get or did not read.

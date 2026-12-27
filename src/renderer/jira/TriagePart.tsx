@@ -26,12 +26,15 @@ export interface TriagePartProps {
   now: number
 }
 
+/** The two sections, by their headings. */
+type Part = 'Triage' | 'Research'
+
 /** Drawn with the id of the epic as its key: what it holds is of one epic. */
 export function TriagePart({ projectId, epic, linked, shown, busy, now }: TriagePartProps) {
   const { id } = epic
   const [view, setView] = useState<TriageView>()
-  // What failed, and what «Try again» does: the same call once more.
-  const [problem, setProblem] = useState<{ text: string; again: () => void } | null>(null)
+  // What failed, in which section it was asked for, and what «Try again» does: the same call once more.
+  const [problem, setProblem] = useState<{ text: string; of: Part; again: () => void } | null>(null)
   // Why Claude Code takes no request; null: it does, or worfy has not heard yet.
   const [off, setOff] = useState<string | null>(null)
   const [asking, setAsking] = useState(false)
@@ -43,13 +46,13 @@ export function TriagePart({ projectId, epic, linked, shown, busy, now }: Triage
   const titleId = useId()
 
   const sectionInUse = (): Element | null => (root.current?.contains(document.activeElement) === true ? (document.activeElement?.closest('section') ?? null) : null)
-  const run = async (call: () => Promise<IpcResult<TriageView>>): Promise<void> => {
+  const run = async (call: () => Promise<IpcResult<TriageView>>, of: Part = 'Triage'): Promise<void> => {
     last.current += 1
     const mine = last.current
     const answer = await call()
     if (last.current !== mine) return
     pressed.current = sectionInUse()
-    setProblem(answer.ok ? null : { text: readableReason(answer.error), again: () => void run(call) })
+    setProblem(answer.ok ? null : { text: readableReason(answer.error), of, again: () => void run(call, of) })
     if (answer.ok) setView(answer.value)
   }
   const load = (): Promise<void> => run(() => invoke('jira.triage', { projectId, id }))
@@ -108,24 +111,24 @@ export function TriagePart({ projectId, epic, linked, shown, busy, now }: Triage
       Triage
     </h3>
   )
-  const failure = problem === null ? null : <Problem text={problem.text} button={<Button onClick={problem.again}>Try again</Button>} />
+  const failure = (of: Part): ReactNode => (problem?.of === of ? <Problem text={problem.text} button={<Button onClick={problem.again}>Try again</Button>} /> : null)
   if (view === undefined)
     return (
       <div ref={root} className="w-jira-scoping">
         <section className="w-jira-triage" aria-labelledby={titleId}>
           {title}
-          {failure}
+          {failure('Triage')}
         </section>
       </div>
     )
   const { goes, result, notNow, chosen = [] } = view
-  const begins = (label: string, call: () => Promise<IpcResult<TriageView>>, none = false): ReactNode => (
-    <Button aria-disabled={busy || off !== null || goes.kind === 'nothing' || none} onClick={() => void run(call)}>
+  const begins = (of: Part, label: string, call: () => Promise<IpcResult<TriageView>>, none = false): ReactNode => (
+    <Button aria-disabled={busy || off !== null || goes.kind === 'nothing' || none} onClick={() => void run(call, of)}>
       {label}
     </Button>
   )
   const begin = (label: string, stories?: readonly string[]): ReactNode =>
-    begins(label, () => (stories === undefined ? invoke('jira.triageStart', { projectId, id }) : invoke('jira.chooseStories', { projectId, id, stories: [...stories] })), stories?.length === 0)
+    begins('Triage', label, () => (stories === undefined ? invoke('jira.triageStart', { projectId, id }) : invoke('jira.chooseStories', { projectId, id, stories: [...stories] })), stories?.length === 0)
   /** Closes the form once the reason is kept; else answers why it is not, and the form stays with the text. */
   const saveNotNow = async (reason: string): Promise<string | null> => {
     const answer = await invoke('jira.notNow', { projectId, id, reason })
@@ -135,17 +138,18 @@ export function TriagePart({ projectId, epic, linked, shown, busy, now }: Triage
     void run(() => Promise.resolve(answer))
     return null
   }
-  const running = {
+  const running = (what: Part) => ({
+    what,
     run: view.run,
     off,
     goes,
-    onStop: () => void run(() => invoke('jira.triageStop', { projectId, id })),
-    onContinue: () => void run(() => invoke('jira.triageContinue', { projectId, id })),
-  }
+    onStop: () => void run(() => invoke('jira.triageStop', { projectId, id }), what),
+    onContinue: () => void run(() => invoke('jira.triageContinue', { projectId, id }), what),
+  })
   const triage = (
     <section className="w-jira-triage" aria-labelledby={titleId}>
       {title}
-      {failure}
+      {failure('Triage')}
       {notNow === null ? null : (
         <div className="w-jira-triage__line">
           <p className="w-jira-triage__text">
@@ -157,8 +161,7 @@ export function TriagePart({ projectId, epic, linked, shown, busy, now }: Triage
       )}
       {result === null ? (
         <Run
-          {...running}
-          what="Triage"
+          {...running('Triage')}
           sent={(button) => sends(goes, button, requestsText(epic, chosen))}
           begin={begin}
           choice={epic.stories.length > MAX_SCOPED_STORIES ? <StoryChoice stories={epic.stories} chosen={chosen} begin={(picked) => begin('Triage', picked)} /> : null}
@@ -190,7 +193,12 @@ export function TriagePart({ projectId, epic, linked, shown, busy, now }: Triage
       {result?.size === undefined ? null : (
         <ScopingPart
           research={result.research}
-          run={<Run {...running} what="Research" sent={(button) => sendsForResearch(goes, button)} begin={(label) => begins(label, () => invoke('jira.researchStart', { projectId, id }))} choice={null} />}
+          run={
+            <>
+              {failure('Research')}
+              <Run {...running('Research')} sent={(button) => sendsForResearch(goes, button)} begin={(label) => begins('Research', label, () => invoke('jira.researchStart', { projectId, id }))} choice={null} />
+            </>
+          }
         />
       )}
     </div>
@@ -249,7 +257,7 @@ interface RunProps {
   run: TriageRun | null
   off: string | null
   goes: TextGoes
-  what: 'Triage' | 'Research'
+  what: Part
   /** What goes to the model once the button is pressed. */
   sent: (button: string) => string
   begin: (label: string) => ReactNode

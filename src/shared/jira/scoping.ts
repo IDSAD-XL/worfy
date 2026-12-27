@@ -109,7 +109,7 @@ export const researchSchema = z.object({
   outcome: text,
   /** As the model gave them. What is shown is said by rangeText. */
   epic: z.object({ tickets: range, lines: range, basis: text }),
-  /** Lines of tests to one line of source code, in the history of the Project; null when it is too short to tell. */
+  /** Lines of tests to one line of source code, in the history of the Project; null when git says too little of it. 0 to 0: it has no line of a test. */
   tests: z.object({ low: z.number().min(0), high: z.number().min(0) }).nullable(),
   questions: z.array(questionSchema),
   stories: z.array(storySchema),
@@ -158,7 +158,7 @@ const MIN_GROUPS = 5
 
 /**
  * Lines of tests to a line of source code: the range over groups of changes in a row, without the tenth at either end.
- * Null when the history is short.
+ * Null when there are too few changes with source code. 0 to 0 means that no change has a line of a test.
  */
 export function testsOf(changes: readonly PastChange[]): Research['tests'] {
   const ratios: number[] = []
@@ -172,13 +172,14 @@ export function testsOf(changes: readonly PastChange[]): Research['tests'] {
   const cut = Math.floor(ratios.length / 10)
   const low = Math.floor((ratios[cut] ?? 0) * 10)
   const high = Math.ceil((ratios[ratios.length - 1 - cut] ?? 0) * 10)
-  // One number would say more than the history does.
-  return { low: low / 10, high: (high === low && high > 0 ? high + 1 : high) / 10 }
+  // One number would say more than the history does, and none more than its middle part.
+  const none = changes.every(({ tests }) => tests === 0)
+  return { low: low / 10, high: (high === low && !none ? high + 1 : high) / 10 }
 }
 
 /** The line about tests. The spread is of the trials' epics (report 08). */
 export function testsText(tests: Research['tests']): string {
-  if (tests === null) return 'not estimated: the history of this Project is too short. In other projects tests took 0.25 to 7 times the lines of source code.'
+  if (tests === null) return 'not estimated: git says too little about the past changes of this Project. In other projects tests took 0.25 to 7 times the lines of source code.'
   if (tests.high === 0) return 'the past changes of this Project have none.'
   return `${tests.low} to ${tests.high} times the lines of source code, by the past changes of this Project.`
 }
@@ -198,8 +199,9 @@ export interface ResearchGiven {
   madeAt: string
 }
 
-/** All that would break a line, or turn the words around on it. */
-const BREAKS = /[\s\p{Cc}\u202A-\u202E\u2066-\u2069]+/gu
+/** What is drawn as nothing or turns the words around (src/shared/visible.ts). It goes without a trace, so what it cut in two is whole again for Masking. */
+const HIDDEN = /\p{Cf}+/gu
+const BREAKS = /[\s\p{Cc}]+/gu
 /** What the code says of a story the model left out. */
 const NOT_SAID = 'The model said nothing about this story, so its size is not known.'
 
@@ -208,7 +210,7 @@ export function researchOf(structured: unknown, { stories, changes, asked, plain
   const read = readSchema.safeParse(structured)
   if (!read.success) throw new Error('The model did not answer in the form worfy asked for.')
   const answer = read.data
-  const said = (words: string): string => plain(words).replaceAll(BREAKS, ' ').trim()
+  const said = (words: string): string => plain(words.replaceAll(HIDDEN, '')).replaceAll(BREAKS, ' ').trim()
   const lines = (all: readonly string[]): string[] => all.map(said).filter((each) => each !== '')
   const known = (named: string): string | null => stories.get(named.trim())?.key ?? null
   const keys = (named: readonly string[], but?: string): string[] => [...new Set(named.flatMap((each) => known(each) ?? []))].filter((each) => each !== but)
@@ -232,9 +234,12 @@ export function researchOf(structured: unknown, { stories, changes, asked, plain
       ...(proposed ? { proposed } : {}),
       actions: option.actions.flatMap(actionOf),
     }))
-    if (options.some((option) => option.text === '') || (options.length > 0 && options.filter(({ proposed }) => proposed === true).length !== 1))
+    const proposed = options.filter((option) => option.proposed === true)
+    if (options.length > 0 && (proposed.length !== 1 || proposed[0]?.text === ''))
       throw new Error('The model did not answer in the form worfy asked for: each question has exactly one proposed answer.')
-    return [{ title: said(question.title), text: words, why: said(question.why), where: said(question.where), about: keys(question.about), options: options as ScopingQuestion['options'] }]
+    // One answer is no choice.
+    const choice = options.filter((option) => option.text !== '')
+    return [{ title: said(question.title), text: words, why: said(question.why), where: said(question.where), about: keys(question.about), options: (choice.length < 2 ? [] : choice) as ScopingQuestion['options'] }]
   })
 
   const told = new Map<string, (typeof answer.stories)[number]>()

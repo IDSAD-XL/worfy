@@ -143,7 +143,9 @@ function writeText(file: string, text: string, move: Move = moveWhenFree): void 
 
 /**
  * Writes several files as one: `writes` puts each beside its place by the move it is given, and only then all go there. When
- * one cannot, those before it get back what they held, so none is of another result than the rest.
+ * one cannot, those before it get back what they held, so none is of another result than the rest. That holds for a failure,
+ * not for worfy or the machine going down between two moves: then the first files are new and the last ones old, and nothing
+ * tells. Who compares with `base.json` has to allow for it; the next result writes all of them.
  */
 function writeTogether(writes: (move: Move) => void): void {
   const staged: { from: string; to: string }[] = []

@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SpawnGit } from '../../src/main/changes/git'
 import { kindOf, MAX_CHANGES, pastChanges, rowsOf } from '../../src/main/jira/history'
@@ -51,9 +52,12 @@ function filesOf(folder: string): string[] {
 beforeEach(() => {
   root = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-jira-history-')))
   repo = join(root, 'shop')
-  day = 0
+  day = 1
   mkdirSync(repo)
   git('init', '--quiet')
+  // The first change of a repository is not counted.
+  git('commit', '--quiet', '--allow-empty', '-m', 'Root')
+  day = 0
 })
 afterEach(() => {
   vi.restoreAllMocks()
@@ -81,6 +85,18 @@ describe('the past changes of a Project', () => {
     git('checkout', '--quiet', 'main')
     git('merge', '--quiet', '--no-ff', '-m', 'Merge pull request 7', 'side')
     expect(await whole()).toEqual([['Merge pull request 7', 8, 2], ['Begin', 1, 0]])
+  })
+
+  it('a change with none before it is left out: the first one, and where a shallow clone ends', async () => {
+    git('checkout', '--quiet', '--orphan', 'other')
+    commit('Import of all', { 'src/a.ts': lines(5000) })
+    expect(await read()).toEqual([])
+    commit('Two', { 'src/a.ts': lines(5001) })
+    commit('Three', { 'src/a.ts': lines(5003) })
+    expect(await whole()).toEqual([['Three', 2, 0], ['Two', 1, 0]])
+    const shallow = join(root, 'shallow')
+    git('clone', '--quiet', '--depth', '2', pathToFileURL(repo).href, shallow)
+    expect(await whole(shallow)).toEqual([['Three', 2, 0]])
   })
 
   it('of a Project in a folder of a repository, its folder alone', async () => {
@@ -134,10 +150,10 @@ describe('git only reads, within bounds', () => {
     }
     return { start, children }
   }
-  const row = (n: number): string => `\u0001c${n}\u001f2026-11-01\u001fChange ${n}\0\n5\t0\tsrc/a.ts\0${n}\t0\tsrc/b.ts\0`
+  const row = (n: number): string => `\u0001c${n}\u001f2026-11-01\u001fp\u001fChange ${n}\0\n5\t0\tsrc/a.ts\0${n}\t0\tsrc/b.ts\0`
 
   it('past the bound on the output git is stopped, and the whole changes before it count', async () => {
-    const big = `\u0001big\u001f2026-11-01\u001fBig\0\n${'1\t0\tsrc/a-file-with-a-name.ts\0'.repeat(400_000)}`
+    const big = `\u0001big\u001f2026-11-01\u001fp\u001fBig\0\n${'1\t0\tsrc/a-file-with-a-name.ts\0'.repeat(400_000)}`
     const { start, children } = printing(row(1) + row(2) + big)
     expect((await read(repo, start)).map(({ title, source }) => [title, source])).toEqual([['Change 1', 6], ['Change 2', 7]])
     expect(children[0]?.killed).toBe(true)
@@ -159,6 +175,8 @@ describe('git only reads, within bounds', () => {
 
   it('no git, no repository, no commit, and a git that fails give an empty table', async () => {
     expect(await read()).toEqual([])
+    git('checkout', '--quiet', '--orphan', 'unborn')
+    expect(await read()).toEqual([])
     const bare = join(root, 'plain')
     mkdirSync(bare)
     expect(await read(bare)).toEqual([])
@@ -168,7 +186,7 @@ describe('git only reads, within bounds', () => {
   })
 
   it('a long output is read in turns: other work is not held up', async () => {
-    const output = Array.from({ length: 20 }, (_, n) => `\u0001c${n}\u001f2026-11-01\u001fChange ${n}\0\n${'1\t0\tsrc/deep/folder/file.ts\0'.repeat(500)}`).join('')
+    const output = Array.from({ length: 20 }, (_, n) => `\u0001c${n}\u001f2026-11-01\u001fp\u001fChange ${n}\0\n${'1\t0\tsrc/deep/folder/file.ts\0'.repeat(500)}`).join('')
     // Each look at the clock says that the time of a turn is over: the count of turns does not hang on the machine.
     let now = 0
     vi.spyOn(performance, 'now').mockImplementation(() => (now += 60))

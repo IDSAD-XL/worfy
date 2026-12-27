@@ -542,8 +542,8 @@ The result is a plain list. Nothing can be answered in it yet:
 - **The whole epic**: from how many to how many Tickets, and from how many to how many changed lines of source code, and what
   that rests on. The upper bound of the lines is twice what the model said, since every range of the trials that missed lay below the truth; the
   Tickets are as it said them. There is never one number, a date or a chance of success.
-- **Tests**: how many lines of tests the past changes of this Project had to a line of source code, from one number to another. With
-  fewer than about 50 changes in git it says "not estimated", and what the trials showed: 0.25 to 7 times.
+- **Tests**: how many lines of tests the past changes of this Project had to a line of source code, from one number to another. When
+  git says too little of it, with fewer than about 50 changes or with documents alone, it says "not estimated", and what the trials showed: 0.25 to 7 times.
 - **Questions to you**: each with its reason and its place, two or three answers and what follows from each. One of them is marked
   "proposed". "To answer before ST-4" names the stories that wait for the answer. The wishes of the text to loosen rights, checks or
   tests come first, without answers to choose from.
@@ -558,14 +558,16 @@ The result is a plain list. Nothing can be answered in it yet:
 Research asks one model, with Read, Glob and Grep inside the Project and nothing else, in an empty folder and without a
 transcript. It begins from the facts of the Reader, not from the advice of Triage. It gets no text and no quote of Jira.
 
-The past changes are up to 400 of the branch that is checked out, a merge as one change, each with its day, its title, and its lines of
+The past changes are up to 400 of the branch that is checked out, a merge as one change and without a commit that has none before it (the first
+one, and the last one a shallow clone holds), each with its day, its title, and its lines of
 source code and of tests. worfy tells tests, documents and code of others apart by the names of files and folders. Git only
 reads, has 20 seconds, and is stopped past 8 MB of output; what came before counts. Without git Research goes on without them. The
 titles pass Masking before they are sent.
 
 Code goes over the answer. A story worfy did not give is dropped, and so is an action of an answer that is not one of four:
 another class for a story, a new story, a story taken out, a story that waits for something outside. A past change the model names has to
-be one of git's. An answer in which a question has no proposed answer, or two, is refused whole. The rest passes Masking
+be one of git's. An answer in which a question has no proposed answer, or two, is refused whole; an answer to choose from
+without words is dropped, and a question left with one is shown without any. Characters that are drawn as nothing are taken out. The rest passes Masking
 once more, and goes into `scoping.json` and `scoping.md` in one step with `base.json`, the text of Jira it was made of: when one of the three
 cannot be written, all three stay as they were. `scoping.md` holds what the person sees and nothing else.
 
