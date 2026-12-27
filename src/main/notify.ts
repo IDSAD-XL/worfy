@@ -89,6 +89,7 @@ import type { AgentEvent } from '../shared/agent/events'
 import { readProjectMatchKey } from './autopilot/origin'
 import type { LiveSession } from '../shared/ipc/claude-home'
 import type { PrInboxRow, PrInboxSnapshot } from '../shared/ipc/pr-inbox'
+import { visible, visibleLines } from '../shared/visible'
 import type { GateQueueRead } from './github/gate-queue'
 import { same } from './github/inbox-groups'
 import { notifyOpen } from '../shared/ipc/notify'
@@ -412,8 +413,8 @@ export class Notifier {
         const said = codexRequestWords(toolName, input)
         tell(
           parked === undefined
-            ? (mask) => `Needs permission: ${said === null ? `${mask(toolName)} ${inputLine(toolName, input, mask)}` : said.words(mask)}`
-            : (mask) => `Parked: ${said === null ? mask(toolName) : said.name(mask)} in ${this.titleOf(sessionId)}`,
+            ? (mask) => `Needs permission: ${said === null ? `${visible(mask(toolName))} ${visibleLines(inputLine(toolName, input, mask))}` : said.words(mask)}`
+            : (mask) => `Parked: ${said === null ? visible(mask(toolName)) : said.name(mask)} in ${this.titleOf(sessionId)}`,
         )
         return
       }

@@ -12,6 +12,7 @@ import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fakeQueryFactory, type FakeCall } from '../../src/main/agent/fake-query'
 import { notStartedText, PermissionGate } from '../../src/main/agent/permissions'
+import { shownNotice } from '../../src/shared/agent/quoting-notices'
 import { UNATTENDED_MODE_MESSAGE } from '../../src/main/agent/session-settings'
 import { SessionRegistry, type QueryRequest } from '../../src/main/agent/session'
 import type { YesEnd } from '../../src/main/agent/session/types'
@@ -716,10 +717,10 @@ describe('PermissionGate', () => {
       error.mockRestore()
     })
 
-    it('the line to the person claims no words to the agent, which Codex does not get, and hides no character of the command', () => {
+    it('the line to the person claims no words to the agent, which Codex does not get, and quotes the command as it came: Masking reads it before the window spells its hidden characters out (worfy-polish ticket 511)', () => {
       const text = notStartedText({ subject: 'x', toolName: 'commandExecution', toolUseId: 't1', input: { command: 'git push \u202Eniam' }, title: null, description: null, blockedPath: null, suggestions: [], options: [], signal: new AbortController().signal })
-      expect(text).toContain('worfy did not start "git push \\u202Eniam"')
-      expect(text).not.toContain('\u202E')
+      expect(text).toContain('worfy did not start "git push \u202Eniam"')
+      expect(shownNotice(text)).toContain('worfy did not start "git push \\u202Eniam", though')
       expect(text).toContain('Nothing was run, and the turn goes on')
       expect(text).not.toMatch(/agent (was told|reads)/u)
     })

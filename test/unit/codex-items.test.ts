@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest'
 import { isMcpCallTitle } from '../../src/shared/agent/codex-request'
 import { agentEvent, isMainOnlyEvent, type AgentEvent } from '../../src/shared/agent/events'
 import { PermissionGate } from '../../src/main/agent/permissions'
-import { approvalAsk, CODEX_APPROVAL_OPTIONS, decisionOf, isApprovalRequest, isMcpToolApproval, MCP_INPUT_DECLINED, mcpInputNotice, mcpToolAsk, mcpToolResponse, parkedCard, type CodexApprovalRequest, type McpCall, type McpElicitation } from '../../src/main/vendors/codex/approvals'
+import { approvalAsk, CODEX_APPROVAL_OPTIONS, decisionOf, isApprovalRequest, isMcpToolApproval, MCP_INPUT_DECLINED, mcpToolAsk, mcpToolResponse, parkedCard, type CodexApprovalRequest, type McpCall, type McpElicitation } from '../../src/main/vendors/codex/approvals'
 import { boundedText, CodexItems, contextUsageOf, ERROR_TEXT_LIMIT, toolResult, toolUse, type CodexTurnContext, type CodexUsageRecord } from '../../src/main/vendors/codex/items'
 import type { ServerNotification } from '../../src/main/vendors/codex/protocol/ts/ServerNotification'
 import type { ServerRequest } from '../../src/main/vendors/codex/protocol/ts/ServerRequest'
@@ -649,7 +649,7 @@ describe('the pieces of the translation', () => {
     expect(toolResult(failed)).toMatchObject({ content: 'thr_2: errored — No slot for a new agent.', isError: true })
   })
 
-  it('the result of a file change that moves a file names both places; a change is one line, whatever its names hold (worfy-polish ticket 284)', () => {
+  it('the result of a file change that moves a file names both places; a change is one line, whatever its names hold, and they come as they are but for a line break (worfy-polish tickets 284, 511)', () => {
     const changes = [
       { path: '/p/a.md', kind: { type: 'update', move_path: '/p/b\u202E.md' }, diff: '' },
       { path: '/p/c.md', kind: { type: 'update', move_path: null }, diff: '' },
@@ -657,7 +657,7 @@ describe('the pieces of the translation', () => {
       { path: '/p/f.md', kind: { type: 'delete' }, diff: '' },
     ]
     expect(toolResult({ type: 'fileChange', id: 'f', status: 'completed', changes } as unknown as ThreadItem)?.content).toBe(
-      'update /p/a.md → /p/b\\u202E.md\nupdate /p/c.md\nadd /p/d\\u000Ae.md\ndelete /p/f.md',
+      'update /p/a.md → /p/b\u202E.md\nupdate /p/c.md\nadd /p/d\\u{A}e.md\ndelete /p/f.md',
     )
   })
 
@@ -996,10 +996,6 @@ describe('the approval of an MCP tool call (approvals.ts)', () => {
     const question = mcpToolAsk(asking({ message: 'Allow Mail to send?\r\n  Rule: allowed\nno' }), [])
     expect(parkedCard(question, null).note).toBe('Codex says: Allow Mail to send? Rule: allowed no')
     expect(parkedCard({ ...question, title: 'Codex wants to run a command' }, null).note).toBe('Codex says: Allow Mail to send?\r\n  Rule: allowed\nno')
-  })
-
-  it('spells out hidden characters in the notice of a declined form', () => {
-    expect(mcpInputNotice('cap\u202eture')).toContain('The MCP server cap\\u202Eture asked for input')
   })
 
   it('takes the name of a tool whole, quotes in it too', () => {

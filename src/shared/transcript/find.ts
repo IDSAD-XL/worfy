@@ -15,6 +15,7 @@
 //
 // Pure: no DOM, no Node; main and the renderer both import it.
 import type { AgentEvent } from '../agent/events'
+import { shownNotice } from '../agent/quoting-notices'
 import { markdownText, mayShow } from '../markdown/visible-text'
 import { INTERRUPT_NOTICE } from './parse'
 
@@ -87,7 +88,7 @@ export function eventFindTexts(event: AgentEvent): FindText[] {
   switch (event.type) {
     case 'notice':
       if (event.kind === 'user') return INTERRUPT_NOTICE.test(event.text) ? [] : plain(event.text)
-      return plain(event.kind === 'synthetic' ? clipText(event.text) : event.text)
+      return plain(event.kind === 'synthetic' ? clipText(event.text) : event.kind === 'notification' ? shownNotice(event.text) : event.text)
     case 'text':
       return event.parentToolUseId === null ? [{ text: event.text, markdown: true }] : []
     case 'thinking':

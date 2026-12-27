@@ -70,6 +70,7 @@ import type { SlashCommand } from '../../../shared/agent/commands'
 import type { AgentEvent } from '../../../shared/agent/events'
 import type { LimitWindow } from '../../../shared/agent/limits'
 import { sameMcpRows, type McpServerRow } from '../../../shared/agent/mcp-status'
+import { mcpInputNotice } from '../../../shared/agent/quoting-notices'
 import type { ModelOption } from '../../../shared/agent/settings'
 import { GUARD_LOG_VARIABLE } from '../../../shared/autopilot/guard-deny'
 import { redactSecrets } from '../../../shared/terminal-ai/redact'
@@ -90,7 +91,6 @@ import {
   isApprovalRequest,
   isMcpToolApproval,
   MCP_INPUT_DECLINED,
-  mcpInputNotice,
   mcpPolicyRequest,
   mcpToolAsk,
   mcpToolResponse,

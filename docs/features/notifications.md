@@ -29,8 +29,9 @@ tells of them itself. A turn the user interrupted gives no notification. The tex
 the command, for a file change of Codex that moves a file it is the old and the new path, each cut at its start to 50
 characters, with the number of the other files, and for another tool it is the input as JSON. A Codex request that is not to
 run its command says what it asks for in place of the tool and the input: "Input to a running command: `<text>`" or "Network
-access to `<host>` (`<protocol>`)", hidden characters spelled out as `\uXXXX`; parked, "Input to a running command" or
-"Network access" alone. A Session whose folder is not known yet is titled "Session".
+access to `<host>` (`<protocol>`)"; parked, "Input to a running command" or
+"Network access" alone. Hidden characters in the name of a tool and in its input are spelled out as `\uXXXX`, after Masking;
+line breaks and tabs become spaces. A Session whose folder is not known yet is titled "Session".
 
 The rules:
 
