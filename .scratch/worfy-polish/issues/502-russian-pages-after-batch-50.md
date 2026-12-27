@@ -1,7 +1,7 @@
 # 502 — Русские страницы docs/features догоняют английские после batch-а 50
 
 Type: task
-Status: open
+Status: claimed 2026-12-27T14:40Z
 Blocked by: None — can start immediately
 Source: batch 50 меняет английские страницы (ticket-ы 498–501), 2026-12-26
 

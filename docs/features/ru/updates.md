@@ -1,6 +1,6 @@
 # Updates
 
-> Перевод [английской версии](../updates.md), commit `aff3e52b`.
+> Перевод [английской версии](../updates.md), commit `225fe628`.
 
 Одна Feature. **Update** заменяет Stable copy новой сборкой `main` вместе с её Harness. **Available update** — commit
 `main`, который новее запущенной Stable copy, с зелёным CI и меняет приложение или Harness. Термины объяснены в
@@ -52,7 +52,7 @@ main process. Плановая проверка на экране ничего �
 |---|---|---|
 | «New worfy <version> available» | Update, Later | Available update, пока «Update automatically» выключен |
 | «worfy <version> ready» | Restart now, Later; пока что-то работает — Restart when idle, Restart now, Later | Сборка готова. Кнопки меняются на месте, когда работа начинается или кончается |
-| «worfy restarts when no Session is working, no request waits for you, no Autopilot Wave or scheduled run is under way, every Canvas is saved and GitHub answers» | Нет | После кнопки «Restart when idle» в toast-е «ready», когда worfy начинает ждать |
+| «worfy restarts when no Session is working, no request waits for you, no Autopilot Wave, scheduled run or move of workflow files is under way, every Canvas is saved and GitHub answers» | Нет | После кнопки «Restart when idle» в toast-е «ready», когда worfy начинает ждать |
 | «Update failed» | Show log | Сборка упала; если нет git, node или pnpm: «Update failed: git, node and pnpm are needed, and <tool> was not found». Один раз на упавшую сборку: перезапуск, который застаёт ту же упавшую сборку, ничего не показывает. Когда причину знает сам worfy, например полный диск, текст — «Update failed: <reason>»; у сборки, которая не смогла начаться, нет ни log-а, ни кнопки |
 | «The update did not start: <reason>» | Show log, если сборка оставила log | «Update worfy» получил отказ: новой версии для сборки нет, или этот Update уже собирается |
 | «Harness out of date: <from> → <to>» | Update, Later | Установленный Harness отстаёт от Harness этой копии |
@@ -74,8 +74,8 @@ available.», «Building worfy <version>…» или «worfy <version> is ready.
 добавляет шаг и время с начала сборки, например «Building worfy <version>… 2/3 Installing dependencies · 3:12», а «Show
 log» открывает log сборки на этот момент. Если проверка, которую запустил «Check now», была пропущена, под строкой видна
 причина. Пока «Restart when idle» ждёт, под строкой видно «worfy restarts when no Session is working, no request waits
-for you, no Autopilot Wave or scheduled run is under way, every Canvas is saved and GitHub answers», а её кнопка
-«Restart when idle» неактивна; «Restart now» остаётся активной. В строке «Update
+for you, no Autopilot Wave, scheduled run or move of workflow files is under way, every Canvas is saved and GitHub
+answers», а её кнопка «Restart when idle» неактивна; «Restart now» остаётся активной. В строке «Update
 automatically» переключатель, в «Roll back to previous version» — кнопка «Roll back» (см. ниже). Где Update выключен,
 блока нет.
 
@@ -245,6 +245,8 @@ background task; придержанная очередь не считается
 приостанавливает его, а после старта он продолжает то же ожидание. В работе: run с Wave-ом в работе, run, который ждёт
 повтора после ошибки API или своего Orchestrator-а, run, который останавливается, и остановленный run, который ещё ждёт
 background tasks своего Orchestrator-а. Terminal-ы не считаются: их процессы worfy и так закрывает при выходе.
+Перенос файлов workflow Project-а между Full mode и Silent mode ([Projects](projects.md)) считается работой, пока не
+кончится, и для «Roll back» тоже.
 «Restart when idle» перезапускает сам, как только всё стихло. Ход, начатый за это время, заставляет ждать дальше, а
 выход из worfy снимает ожидание; снимает его и конец ожидания границы Wave, если попросило его оно (выше). Временный
 отказ, полученный в тишине,

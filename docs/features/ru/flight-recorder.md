@@ -1,6 +1,6 @@
 # Flight Recorder
 
-> Перевод [английской версии](../flight-recorder.md), commit `same-pr`.
+> Перевод [английской версии](../flight-recorder.md), commit `58af1a92`.
 
 Flight Recorder показывает на одной оси времени, что происходило за один run Autopilot-а: его Wave-ы, Ticket-ы, Stage-ы,
 агентов, CI run-ы, gate run-ы, повторы, ожидания и блокировки, а над ними — на что ушло больше всего времени. Экран
@@ -216,7 +216,7 @@ ledger](limits-ledger.md).
   читает. Stages и причины — текст для screen reader-а, дуги — картинка.
 - **Links**: PR и commit, transcript, Ticket-ы, вердикт, id агента и id Session — те из них, что есть у span-а. PR и
   commit открываются в системном браузере, на странице репозитория, которую называет remote `origin` Project-а, на
-  хосте этого remote. Без такого remote они — простой текст, и их tooltip говорит почему. Transcript открывается там,
+  хосте этого remote или на том, который стоит за его ssh alias ([Projects](projects.md)). Без такого remote они — простой текст, и их tooltip говорит почему. Transcript открывается там,
   где worfy его уже показывает, только для чтения из файла: transcript агента — в view Subagent-а, transcript
   Orchestrator-а — в Session view. У turn-а Orchestrator-а и у агента есть ещё **Open in Sequence**: Session
   Orchestrator-а в её виде Sequence ([Transcripts and usage](transcripts-and-usage.md)), на ходе, в который попадает
@@ -322,7 +322,7 @@ commit-ы находятся по ветке Ticket-а и по sha; в них н
 | Transcript-ы Subagent-ов | Старт, конец и исход каждого агента. |
 | GitHub | Открытие PR и его новые head-ы, CI run-ы и их повторы, комментарии с вердиктами, отметки агентов на head, merge и label cross-machine gate (ожидание `Other Machine`). |
 | Gate log-и | Каждый gate run: его время, исход, head, worktree и шаги. |
-| Файл отметок и git | Для Ticket-ов без PR: отметки, commit-ы `gate:` у `local-green`, новые head-ы и локальный merge. |
+| Файл отметок и git | Для Ticket-ов без PR: отметки, commit-ы `gate:` у `local-green`, новые head-ы и локальный merge в main branch. Это локальная ветка, которую называет `worktree.base` Profile-а, без своего remote (`origin/main`, `upstream/main`), если только нет локальной ветки с таким полным именем; если Profile её не называет — `main` или `master` в репозитории без `main`. |
 
 Journal — это каркас. Две его строки существуют ради Run history: `ticket-status`, потому что файл Ticket-а хранит
 только его текущий статус, и `gate-queue-finished`, конец turn-а «Process gate queue». Три необязательных поля тоже ему
@@ -494,6 +494,7 @@ transcript run-а, и вычисляет заново только тогда, �
 | `test/unit/flight-recorder-patch.test.ts` | Изменения между двумя списками, шкалами времени и видами дают второй из первого. |
 | `test/contract/main-thread-budget.test.ts` | Flight Recorder живого run-а тяжёлого пользователя в пределах бюджета main thread ([ADR-0116](../../adr/0116-main-thread-budget.md)). |
 | `test/contract/flight-recorder-transcripts.test.ts`, `test/contract/flight-recorder-github.test.ts`, `test/contract/flight-recorder-gate-logs.test.ts` | Reader-ы в main. Test transcript-ов ещё читает run на Codex из поддельного app-server (`test/fixtures/codex-scripts/flight-recorder-run.jsonl`). |
+| `test/contract/local-merge-main-branch.test.ts` | Локальный merge Ticket-а без PR в `master`, в run-е и в пути Ticket-а; main branch другого remote и Profile, который её не называет. |
 | `test/unit/auto-approve-summary.test.ts` | Решения Auto-approval из journal, их счётчики, схема view, которая их сохраняет, и строка в чате в конце run-а. |
 | `test/unit/guard-deny.test.ts` | Log guard-а над `test/fixtures/guard-log/refusals.jsonl` и над настоящим hook-ом, строка `guard-deny` и её факты, reader, файл log-а на Session. Run, который их пишет, покрывает `test/unit/autopilot-run.test.ts`. |
 | `test/contract/runs-ipc.test.ts` | Каналы `runs`. |
