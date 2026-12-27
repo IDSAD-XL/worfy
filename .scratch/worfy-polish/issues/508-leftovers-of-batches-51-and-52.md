@@ -1,7 +1,8 @@
 # 508 — Остатки batch-ей 51 и 52: удержанные Ticket-ы Autopilot-а, слова отката переноса, форма Profile после отказа
 
 Type: task
-Status: claimed 2026-12-27T09:15Z
+Status: done 2026-12-27T14:43Z
+PR: #3533
 Branch: worfy-polish/508
 Blocked by: None — can start immediately
 Source: review-ы 493, 503 и 505, 2026-12-26 и 2026-12-27; номера строк — main `225fe6286`
@@ -23,11 +24,14 @@ Source: review-ы 493, 503 и 505, 2026-12-26 и 2026-12-27; номера стр
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-boundary-wait.test.ts test/unit/edit-profile.test.tsx test/unit/autopilot-checkpoint.test.ts test/unit/autopilot-restart.test.ts` exit 0 · mac - · 81240e172d9e49b3efa7ba0230e2636705966c05
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/autopilot-` and `test/contract/autopilot`, `test/contract/profile-` after the review fixes, exit 0 · mac - · 52566e983a4e4d9ad97d3f3d6c121bd22cd5aa13
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/autopilot-` and `test/contract/autopilot` after the second review, exit 0 · mac - · 92772ab4e422f8d8a203ac3469cf08163bddd21f
+  - evidence: review pass · PR #3529 · - - · e26c94c09de040047babd602d1a333a4e925412c
 - [x] Прежние test-ы тронутых модулей и shell test-ы `profile-set*` зелёные; страницы `docs/features/` говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` on the test files of the touched modules (46 unit, 42 contract) exit 0 · mac - · 81240e172d9e49b3efa7ba0230e2636705966c05
   - evidence: test-run pass · `bash harness/bin/tests/profile-set.test.sh`, `profile-set-move.test.sh`, `profile-set-move-recover.test.sh`, `plugin-neutral.test.sh` exit 0 · mac - · 81240e172d9e49b3efa7ba0230e2636705966c05
   - evidence: test-run pass · `bash harness/bin/tests/profile-set.test.sh`, `profile-set-move.test.sh`, `profile-set-move-recover.test.sh`, `plugin-neutral.test.sh` after the review fixes, exit 0 · mac - · 52566e983a4e4d9ad97d3f3d6c121bd22cd5aa13
+  - evidence: review pass · PR #3529 · - - · e26c94c09de040047babd602d1a333a4e925412c
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3529 · - - · e26c94c09de040047babd602d1a333a4e925412c
 
 ## Где в коде
 
