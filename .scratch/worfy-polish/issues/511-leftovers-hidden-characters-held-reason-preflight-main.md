@@ -5,7 +5,7 @@ Status: open
 Blocked by: 509
 Source: review 509, 2026-12-27 (PR #3537); номера строк — head `72ab982c3`
 
-Кто: агент. Глубина review — `medium`.
+Кто: агент. Глубина review — `high` (решает, что берёт Wave).
 
 ## Что происходит и что делаем
 
@@ -29,6 +29,9 @@ Source: review 509, 2026-12-27 (PR #3537); номера строк — head `72a
    notice до 60 с. Сравнивать обе ветки цели; после неудачного первого fetch второй не начинать.
 7. **Два выживших mutant-а review 509:** проверка `signal.aborted` между двумя fetch (`watch.ts:554`); `local-green` без локальной main, когда папка стоит не на том
    commit-е, что remote (`src/main/work-track/ticket-status.ts:178`). Нужны test-ы.
+8. **Wave берёт чужой Ticket** (`src/shared/autopilot/cycle.ts:561`, probe review 509). Autopilot ждёт с продолжением Ticket-а; за это время Ticket закрыли и заново занял
+   кто-то другой. Без Stop следующая Wave всё равно берёт его. Ticket 509 исправил только список после Stop (`stillLeft` в `src/main/autopilot/run.ts`): то же
+   правило, вместе с его исключением для непрочитанной ветки, нужно и здесь.
 
 ## Чего здесь нет
 
@@ -42,4 +45,4 @@ Source: review 509, 2026-12-27 (PR #3537); номера строк — head `72a
 
 ## Где в коде
 
-- `src/main/vendors/codex/approvals.ts`, `src/main/vendors/codex/items.ts`, `src/main/agent/permissions.ts`, `src/main/notify.ts`, `src/main/autopilot/run.ts`, `src/main/workflow/watch.ts`, `harness/bin/preflight`, `harness/bin/profile-set`
+- `src/main/vendors/codex/approvals.ts`, `src/main/vendors/codex/items.ts`, `src/main/agent/permissions.ts`, `src/main/notify.ts`, `src/main/autopilot/run.ts`, `src/shared/autopilot/cycle.ts`, `src/main/workflow/watch.ts`, `harness/bin/preflight`, `harness/bin/profile-set`
