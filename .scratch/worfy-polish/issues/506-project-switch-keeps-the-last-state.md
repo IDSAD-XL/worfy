@@ -35,7 +35,7 @@ Source: вопрос владельца 2026-12-27 («при переключе�
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/kept-copies.test.tsx test/unit/project-return.test.tsx test/unit/canvas.test.tsx` exit 0 · mac - · 9ec4a796624fe87dad5ea55f688fdc3a9b7f31ae
 - [x] Test: действие, нажатое на неподтверждённой копии, не запускает работу по старым данным; старая копия не даёт toast-ов.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/unconfirmed-copy.test.tsx test/unit/first-epic.test.tsx test/unit/card-bridge-overlay.test.tsx` exit 0 · mac - · 9ec4a796624fe87dad5ea55f688fdc3a9b7f31ae
-- [ ] Числа замера до и после, первое и повторное переключение, записаны в «Итог»; повторное переключение не сдвигает блоки.
+- [x] Числа замера до и после, первое и повторное переключение, записаны в «Итог»; повторное переключение не сдвигает блоки.
 - [x] Прежние test-ы тронутых модулей зелёные; страницы `docs/features/` говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` with the 270 test files of the touched modules, `node scripts/check-feature-docs.mjs` exit 0 · mac - · 9ec4a796624fe87dad5ea55f688fdc3a9b7f31ae
 - [ ] CI PR-а зелёный.
@@ -100,6 +100,11 @@ Mac runner шумит: между двумя замерами повторный
 Canvas на Mac, 672 мс, попал в границы чисел «до» (336–702). Предел 800 мс вышел в этом замере у первого открытия
 беседы на Mac (988) и Canvas на Windows (1188). Каждое переключение — по-прежнему один шаг экрана.
 
+Третий замер, на `1d4da70eb` (CI run 52109593401, все платформы зелёные; записал Orchestrator): повторный возврат в большой Project — беседа
+456 / 277 / 253 мс на Mac и 368 / 408 / 449 на Windows, Canvas 361 / 356 / 260 и 441 / 489 / 536. **Поздних сдвигов на повторном возврате
+нет ни на одной платформе:** единственный сдвиг стоит в самом кадре смены (0 на Mac, 0,0089–0,0090 на Windows). На Windows Canvas в этом замере
+не быстрее, чем до изменений (419–466 мс), в двух прежних — быстрее: runner шумит в обе стороны.
+
 - **Шаги экрана.** До: `orch-small with messages > Starting the Orchestrator… > orch-big empty > with messages`, Epics
   `… > big 0 > big 35`, In work `… > nothing > big 5`. После: каждое переключение, первое и повторное, на обеих платформах —
   один шаг, и все части меняются в одном кадре: `322 orch-big with messages | epics: 322 big 35 | in work: 322 big 5`.
@@ -116,8 +121,7 @@ Canvas на Mac, 672 мс, попал в границы чисел «до» (336
   «Bypass permissions»; до ответа `habits.list` стояло «Habits · —» вместо числа. Теперь окно помнит последний ответ по каждой
   Session (`useCapabilities.ts`) и последнее число Habits по каждому Project-у (`HabitsChip.tsx`): первый кадр возврата имеет те же
   подписи, что были до ухода (test «draws the whole bar under the input field…» в `project-return.test.tsx`). Ширину
-  в пикселях jsdom не считает, поэтому ноль поздних сдвигов подтвердит только CI следующего push-а; до него пункт про сдвиг в
-  «Готово, когда» не отмечен. При первом открытии беседы
+  в пикселях jsdom не считает, поэтому ноль поздних сдвигов подтверждает третий замер. При первом открытии беседы
   кнопки один раз сдвигаются (0,0004 на Mac, 0,0008 на Windows): помнить ещё нечего.
 - **Самый долгий кадр** повторного перехода в большой Project — от 222 до 355 мс на Mac, от 232 до 326 мс на Windows; во втором
   замере от 346 до 633 мс на Mac и от 215 до 289 мс на Windows.
