@@ -112,22 +112,30 @@ Ticket-ы 15 и 04 идут одновременно и не делят файл
 - [x] Contract test на fake MCP server: путь «ключ → Start work → Unlink» не вызвал ни одного tool-а вне списка чтения; чужое имя клиент
       отклоняет до сети; ни одного запроса к модели нет.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/jira-link.test.ts test/contract/jira-client.test.ts --repeats 9` exit 0 · mac - · 8d0f713fec5cb4a85b81758c9a3b18bf4057cdd4
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/jira-link.test.ts test/contract/jira-client.test.ts --repeats 9` exit 0 · mac - · 748bf5c1d409e213ca4ac218b13596a3acbc5222
 - [x] Contract test: Start work сохранил link и snapshot; после перезапуска epic стоит в In work, и для этой строки Jira не вызвана.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/jira-link.test.ts --repeats 9` exit 0 · mac - · 8d0f713fec5cb4a85b81758c9a3b18bf4057cdd4
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/jira-link.test.ts --repeats 9` exit 0 · mac - · 748bf5c1d409e213ca4ac218b13596a3acbc5222
 - [x] Contract test: Unlink удаляет папку Jira link-а целиком, соседний link цел; удаление Project-а удаляет `jira/`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/jira-link.test.ts test/contract/jira-project.test.ts --repeats 9` exit 0 · mac - · 8d0f713fec5cb4a85b81758c9a3b18bf4057cdd4
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/jira-link.test.ts test/contract/jira-project.test.ts --repeats 9` exit 0 · mac - · 748bf5c1d409e213ca4ac218b13596a3acbc5222
 - [x] Contract test: в репозиторий Project-а ничего не записано (ADR-0005); незнакомая форма ответа не трогает старый snapshot; файл с незнакомой
       версией не перезаписан.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/jira-project.test.ts test/contract/jira-link.test.ts test/contract/jira-client.test.ts --repeats 9` exit 0 · mac - · 8d0f713fec5cb4a85b81758c9a3b18bf4057cdd4
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/jira-project.test.ts test/contract/jira-link.test.ts test/contract/jira-client.test.ts --repeats 9` exit 0 · mac - · 748bf5c1d409e213ca4ac218b13596a3acbc5222
 - [x] Unit test: адрес задачи и ключ разбираются одинаково; epic узнаётся по уровню, «закрыто» — по категории.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/jira-types.test.ts --repeats 9` exit 0 · mac - · 8d0f713fec5cb4a85b81758c9a3b18bf4057cdd4
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/jira-types.test.ts --repeats 9` exit 0 · mac - · 748bf5c1d409e213ca4ac218b13596a3acbc5222
 - [x] Unit test раскладки: по умолчанию Jira стоит в `rail` после Pull requests; сохранённая раскладка из семи кнопок получает восьмую.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/view-buttons.test.ts --repeats 9` exit 0 · mac - · 8d0f713fec5cb4a85b81758c9a3b18bf4057cdd4
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/view-buttons.test.ts --repeats 9` exit 0 · mac - · 748bf5c1d409e213ca4ac218b13596a3acbc5222
 - [x] Component test: вид без Integration, в окне Linked machine, In work, story после Start work, перечень перед Unlink; кнопок Triage, Research и
       Plan нет; снимки в обеих темах посмотрены.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/jira-view.test.tsx --repeats 9` exit 0 · mac - · 8d0f713fec5cb4a85b81758c9a3b18bf4057cdd4
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/jira-view.test.tsx --repeats 9` exit 0 · mac - · 748bf5c1d409e213ca4ac218b13596a3acbc5222
 - [x] `test/unit/link-access.test.ts`: каждый канал `jira.*` помечен `local`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/link-access.test.ts --repeats 9` exit 0 · mac - · 8d0f713fec5cb4a85b81758c9a3b18bf4057cdd4
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/link-access.test.ts --repeats 9` exit 0 · mac - · 748bf5c1d409e213ca4ac218b13596a3acbc5222
 - [ ] e2e: открыть epic по ключу и нажать Start work (fake MCP server). Triage добавит Ticket 15, изменение — Ticket 06.
 - [x] Замер разбора большого ответа Jira: главный поток не занят дольше p99 50 мс (ADR-0116); иначе разбор уходит в worker.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
@@ -158,7 +166,7 @@ Ticket-ы 15 и 04 идут одновременно и не делят файл
 - Если повреждены и `link.json`, и `snapshot.json`, строки нет. Остатки уходят при новом Start work и Unlink того же epic-а или вместе с Project-ом.
 - Папка-ссылка в `epics/` не читается и не удаляется насквозь.
 
-**Какой mutant что показал.** До review 38, все красные. Три сначала выжили, и test-ы дописаны: ответ с пометкой ошибки, но с годными данными; Project, удалённый во время последнего
+**Какой mutant что показал.** До review 38, после review ещё 38, все красные. До review три сначала выжили, и test-ы дописаны: ответ с пометкой ошибки, но с годными данными; Project, удалённый во время последнего
 вызова; запись при «Open», когда epic уже отвязан.
 
 | Пункт | Mutant | Красный test |
@@ -190,11 +198,11 @@ Ticket-ы 15 и 04 идут одновременно и не делят файл
 **Не проверено**
 
 - e2e `test/e2e/jira.spec.ts` написан и проходит typecheck, но не запускался: его запустит CI.
-- Полный `pnpm test` и gate fast не запускались, полный запуск — CI. Запущены все test-ы затронутых модулей: exit 0, 2745 passed, 1 skipped.
+- Полный `pnpm test` и gate fast не запускались, полный запуск — CI. Запущены все test-ы затронутых модулей: exit 0, 3552 passed, 6 skipped.
 - Windows не запускалась; занятая папка проверена подменой удаления.
 - Настоящая Jira не вызывалась. Не видели: настоящий ответ сайта без поля `rank`, HTTP 429, перенесённую задачу.
 
-**Размер.** 1391 строка в новых исходных файлах, из них 239 — CSS: больше оценки 900–1050.
+**Размер.** 1505 строк в новых исходных файлах, из них 250 — CSS: больше оценки 900–1050.
 
 Вне списка файлов изменены: `ProjectSettings.tsx` и `ProjectsSection.tsx` с новым `src/renderer/projects/open-integrations.ts` (кнопка «Open Integrations»), текст Reset layout в
 `GeneralSection.tsx`, страницы guide о восьми View buttons, три feature pages.

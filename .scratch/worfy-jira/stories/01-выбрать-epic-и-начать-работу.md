@@ -13,7 +13,7 @@ Kind: pr · Epic: worfy-jira · Ticket: 01 · PR: - · Language: ru
 
 ## 2. Приложение вызывает только пять tools чтения
 
-Code: `src/main/jira/client.ts:160-163` · key lines: 161, 163
+Code: `src/main/jira/client.ts:165-168` · key lines: 166, 168
 
 ```ts
   async read<S extends z.ZodType>(tool: JiraReadTool, args: Record<string, unknown>, schema: S): Promise<z.output<S>> {
@@ -30,7 +30,7 @@ Code: `src/main/jira/client.ts:160-163` · key lines: 161, 163
 
 ## 3. Ответ незнакомой формы — отказ, а не догадка
 
-Code: `src/main/jira/client.ts:128-143` · key lines: 130, 137, 142
+Code: `src/main/jira/client.ts:133-148` · key lines: 135, 142, 147
 
 ```ts
 function parsed<S extends z.ZodType>(tool: JiraReadTool, result: McpToolResult, schema: S): z.output<S> {
@@ -39,7 +39,7 @@ function parsed<S extends z.ZodType>(tool: JiraReadTool, result: McpToolResult, 
   if (error.success) {
     if (error.data.statusCode === 404) throw new JiraFailed({ kind: 'not-found' })
     if (error.data.statusCode === 401) throw new JiraFailed({ kind: 'sign-in' })
-    throw new JiraFailed({ kind: 'refused', message: `Jira refused: ${line(error.data.message)}` })
+    throw new JiraFailed({ kind: 'refused', message: `Jira refused: ${line(error.data.message)}`, ...(error.data.statusCode === 400 ? { badRequest: true as const } : {}) })
   }
   if (result.isError === true && answer !== undefined && answer.json === undefined) throw new JiraFailed({ kind: 'refused', message: `Jira refused: ${line(answer.text)}` })
   const read = schema.safeParse(result.isError === true ? undefined : envelope.safeParse(answer?.json).data?.data)
@@ -57,31 +57,43 @@ function parsed<S extends z.ZodType>(tool: JiraReadTool, result: McpToolResult, 
 - Требование: [2. Чтение Jira](../issues/01-выбрать-epic-и-начать-работу.md#2-чтение-jira)
 - Риски и пробелы test-ов: в снятых ответах нет HTTP 429 и перенесённой задачи; эти случаи дадут общий отказ. Подробную таблицу сбоев строит Ticket 04.
 
-## 4. В JQL попадает только ключ, а страниц не больше пяти
+## 4. В JQL попадает только ключ, а story не больше 500
 
-Code: `src/main/jira/client.ts:194-206` · key lines: 195, 201, 205
+Code: `src/main/jira/client.ts:202-226` · key lines: 203, 203, 208, 218, 225
 
 ```ts
   async children(site: JiraSite, key: JiraRef['key']): Promise<JiraIssue[]> {
-    const jql = `parent = "${jiraKeySchema.parse(key)}" ORDER BY rank`
+    const under = `parent = "${jiraKeySchema.parse(key)}" ORDER BY`
+    try {
+      return await this.search(site, `${under} rank`)
+    } catch (error) {
+      if (!(error instanceof JiraFailed && error.failure.kind === 'refused' && error.failure.badRequest === true)) throw error
+      return this.search(site, `${under} created`)
+    }
+  }
+
+  private async search(site: JiraSite, jql: string): Promise<JiraIssue[]> {
     const found = new Map<string, JiraIssue>()
     let token: string | undefined
     for (let read = 0; read < JIRA_MAX_PAGES; read++) {
       const answer = await this.read('searchJiraIssuesUsingJql', { cloudId: site.id, jql, maxResults: JIRA_PAGE, view: 'full', fields: FIELDS, ...(token === undefined ? {} : { nextPageToken: token }) }, page)
       for (const each of answer.issues) found.set(each.id, each)
+      if (found.size > JIRA_MAX_STORIES || (found.size === JIRA_MAX_STORIES && !answer.isLast)) {
+        throw new JiraFailed({ kind: 'refused', message: `This issue has more than ${JIRA_MAX_STORIES} issues under it: worfy does not read that many.` })
+      }
       if (answer.isLast) return [...found.values()]
-      if (answer.nextPageToken === undefined || answer.nextPageToken === token) throw new JiraFailed({ kind: 'unknown-form', tool: 'searchJiraIssuesUsingJql', fields: ['nextPageToken'] })
+      if (typeof answer.nextPageToken !== 'string' || answer.nextPageToken === token) throw new JiraFailed({ kind: 'unknown-form', tool: 'searchJiraIssuesUsingJql', fields: ['nextPageToken'] })
       token = answer.nextPageToken
     }
-    throw new JiraFailed({ kind: 'refused', message: `This issue has more than ${JIRA_MAX_PAGES * JIRA_PAGE} issues under it: worfy does not read that many.` })
+    throw new JiraFailed({ kind: 'refused', message: `Jira gave the issues under this one in more than ${JIRA_MAX_PAGES} parts: worfy stopped reading.` })
   }
 ```
 
-- Что делает: читает задачи под ключом страницами по 100. Ключ проверен по образцу и стоит в кавычках. Повторённый или пропавший token страницы — отказ; больше 500 задач — тоже отказ, с числом.
-- Почему здесь: Ticket описывает страницы через `nextPageToken` и `isLast`. Предел в 5 страниц взят из замера: 500 story по 8000 знаков держат главный поток до 32 мс, 2000 story — до 131 мс при бюджете 50 мс (ADR-0116).
+- Что делает: читает задачи под ключом страницами по 100. Ключ проверен по образцу и стоит в кавычках. Если сайт отвечает 400, поиск повторяется один раз с порядком `created`. Повторённый или пропавший token страницы — отказ; больше 500 задач или 20 вызовов — тоже отказ, словами.
+- Почему здесь: Ticket описывает страницы через `nextPageToken` и `isLast`. Предел в 500 story взят из замера: по 8000 знаков кириллицы они держат главный поток 44 мс при бюджете 50 мс (ADR-0116). Повтор без `rank` нужен сайтам без Jira Software: это нашёл review.
 - Без него: текст вида `X-1 OR project = Y` расширил бы запрос, а поиск без конца держал бы экран.
 - Требование: [2. Чтение Jira](../issues/01-выбрать-epic-и-начать-работу.md#2-чтение-jira)
-- Риски и пробелы test-ов: 500 story, у каждой описание в 32 000 знаков, держали поток 99,6 мс: выше бюджета. `ORDER BY rank` на сайте без этого поля не видели.
+- Риски и пробелы test-ов: 500 story, у каждой описание в 32 000 знаков, держат поток 141 мс: выше бюджета, случай принят как нереальный. Настоящий ответ сайта без `rank` не видели, в test-е он составлен по снятому ответу о неизвестном поле.
 
 ## 5. У чтения свой предел времени
 
@@ -113,19 +125,19 @@ Code: `src/main/integrations/proxy.ts:416-430` · key lines: 420, 422, 426
 
 ## 6. Start work сначала читает всё, потом пишет одним шагом
 
-Code: `src/main/jira/link.ts:87-107` · key lines: 94, 95, 96, 100
+Code: `src/main/jira/link.ts:93-113` · key lines: 100, 101, 102, 106
 
 ```ts
   private async start(projectId: string, id: string, url: string): Promise<JiraScreen> {
-    const epic = `${projectId} ${id}`
-    const unlinked = this.unlinked.get(epic)
+    const project = this.deps.project(projectId)
+    const { unlinks } = this
     try {
       const { client, store, integration } = this.source(projectId)
       const site = await this.siteOf(client, store, parseJiraRef(url)?.host ?? null)
       const whole = await withComments(client, site, await readEpic(client, site, id, this.deps.now))
       if (whole.epic.id !== id) throw new JiraFailed({ kind: 'unknown-form', tool: 'getJiraIssue', fields: ['id'] })
-      if (this.deps.dataDir(projectId) === undefined) throw new JiraFailed({ kind: 'off' })
-      if (this.unlinked.get(epic) === unlinked) {
+      this.checkSource(projectId, project, integration)
+      if (!this.unlinkedSince(projectId, id, unlinks)) {
         // Another epic may have been started meanwhile, on another site: its settings are kept.
         this.checkSite(store, site)
         store.setSource(integration.id, site)
@@ -139,24 +151,25 @@ Code: `src/main/jira/link.ts:87-107` · key lines: 94, 95, 96, 100
   }
 ```
 
-- Что делает: читает задачу, её story и комментарии, сверяет id ответа с запрошенным и лишь затем пишет. Между последними проверками и записью нет ни одного `await`.
+- Что делает: читает задачу, её story и комментарии, сверяет id ответа с запрошенным и лишь затем пишет. `checkSource` ещё раз спрашивает, тот же ли это Project и включена ли Integration. Между последними проверками и записью нет ни одного `await`.
 - Почему здесь: Ticket отводит Start work, Unlink и состояние вида файлу `link.ts`. Чтение идёт секунды, и за это время Project могут удалить, Integration выключить, а epic отвязать в другом окне.
 - Без него: Unlink во время чтения отменялся бы сам: файлы epic-а вернулись бы на диск.
 - Требование: [4. Места, которые нужны следующей Wave](../issues/01-выбрать-epic-и-начать-работу.md#4-места-которые-нужны-следующей-wave)
-- Риски и пробелы test-ов: счётчик `unlinked` живёт в памяти main. Второй процесс worfy с той же папкой данных не рассматривался.
+- Риски и пробелы test-ов: номера Unlink-ов живут в памяти main. Второй процесс worfy с той же папкой данных не рассматривался.
 
 ## 7. Link пишется раньше текста команды
 
-Code: `src/main/jira/store.ts:135-146` · key lines: 138, 140, 143
+Code: `src/main/jira/store.ts:145-157` · key lines: 149, 151, 154
 
 ```ts
   save(link: JiraLink, snapshot: JiraSnapshot): void {
     const dir = this.epicDir(link.id)
     const isNew = !existsSync(dir)
+    checkVersion(join(dir, 'link.json'))
     checkVersion(join(dir, 'snapshot.json'))
     try {
-      writeVersioned(join(dir, 'link.json'), linkSchema, link)
-      writeVersioned(join(dir, 'snapshot.json'), jiraSnapshotSchema, snapshot)
+      write(join(dir, 'link.json'), linkSchema, link)
+      write(join(dir, 'snapshot.json'), jiraSnapshotSchema, snapshot)
     } catch (error) {
       if (isNew) removeTree(dir)
       throw error
@@ -164,7 +177,7 @@ Code: `src/main/jira/store.ts:135-146` · key lines: 138, 140, 143
   }
 ```
 
-- Что делает: сверяет версию snapshot-а, пишет `link.json`, потом `snapshot.json`. Если вторая запись нового epic-а не удалась, папка удаляется. Версию каждого файла проверяет ещё и сама запись.
+- Что делает: сверяет версии обоих файлов, пишет `link.json`, потом `snapshot.json`. Если вторая запись нового epic-а не удалась, папка удаляется.
 - Почему здесь: Ticket отводит чтение и запись файлов `store.ts` и запрещает переписывать файл с незнакомой версией.
 - Без него: на диске остался бы текст команды без строки In work, по которой его удаляют.
 - Требование: [3. Данные](../issues/01-выбрать-epic-и-начать-работу.md#3-данные)
@@ -172,7 +185,7 @@ Code: `src/main/jira/store.ts:135-146` · key lines: 138, 140, 143
 
 ## 8. Вместе с Project-ом уходит и `jira/`
 
-Code: `src/main/projects/store.ts:158-169` · key lines: 161, 165, 168
+Code: `src/main/projects/store.ts:163-174` · key lines: 166, 170, 173
 
 ```ts
   private withoutJira(ids: readonly string[]): Pick<ProjectsFile, 'jiraLeft'> {
@@ -181,7 +194,7 @@ Code: `src/main/projects/store.ts:158-169` · key lines: 161, 165, 168
         removeTree(join(this.dataDir(id), JIRA_DIR))
         return false
       } catch (error) {
-        console.warn(`[projects] the Jira files of ${id} could not be deleted; the next try is at the next change of the list`, error)
+        console.warn(`[projects] the Jira files of ${id} could not be deleted; the next try is when the list is next read or changed`, error)
         return true
       }
     })
@@ -189,7 +202,7 @@ Code: `src/main/projects/store.ts:158-169` · key lines: 161, 165, 168
   }
 ```
 
-- Что делает: удаляет `jira/` каждого убранного Project-а и возвращает те, что удалить не вышло. Список их помнит в `jiraLeft` и пробует снова при следующем чтении или изменении.
+- Что делает: удаляет `jira/` каждого убранного Project-а и возвращает те, что удалить не вышло. Список их помнит в `jiraLeft` и пробует снова при следующем чтении списка, добавлении или удалении Project-а. `remove` сначала пишет список с этим id и только потом удаляет папку.
 - Почему здесь: Ticket называет `remove` в этом файле и требует, чтобы папку, занятую на Windows, удалила следующая попытка, а Project ушёл из списка в любом случае.
 - Без него: описания и комментарии команды оставались бы на диске после «Remove from list».
 - Требование: [3. Данные](../issues/01-выбрать-epic-и-начать-работу.md#3-данные)
@@ -224,20 +237,20 @@ export function JiraView({ shown }: { shown: boolean }) {
 ## 11. Как проверено
 
 - `pnpm typecheck` — exit 0; `pnpm lint` — exit 0.
-- 12 изменённых test-файлов с `--repeats 9` — exit 0, 315 passed.
-- Test-ы затронутых модулей одним запуском — exit 0, 2745 passed, 1 skipped.
-- 38 mutants, все красные; три сначала выжили, и test-ы для них дописаны.
-- 16 снимков экрана в обеих темах просмотрены, они сделаны из разметки приложения без Electron.
+- Пять test-файлов Jira с `--repeats 9` — exit 0, 115 passed.
+- Test-ы затронутых модулей одним запуском — exit 0, 3552 passed, 6 skipped.
+- 38 mutants до review и 38 после, все красные; выжившим сначала test-ы дописаны.
+- 20 снимков экрана в обеих темах просмотрены, они сделаны из разметки приложения без Electron.
 - Не запускались: e2e (`test/e2e/jira.spec.ts`), Windows и настоящая Jira.
 
 ## Проверить себя
 
 1. Человек нажал Unlink, пока Start work того же epic-а ещё читает Jira. Почему epic не вернётся?
-   - Ответ: Start work запомнил счётчик `unlinked` до чтения и сравнивает его перед записью. Unlink счётчик увеличил, поэтому запись пропускается.
-   - Строки: `src/main/jira/link.ts:87-107`
+   - Ответ: каждый Unlink получает номер. Start work запомнил последний номер до чтения и перед записью видит, что этот epic отвязали позже, поэтому запись пропускается.
+   - Строки: `src/main/jira/link.ts:93-113`
 2. Почему `link.json` пишется раньше `snapshot.json`, а не наоборот?
    - Ответ: текст команды без link-а не виден в In work, и удалить его из worfy нечем. Link без текста виден, и его можно отвязать.
-   - Строки: `src/main/jira/store.ts:135-146`
+   - Строки: `src/main/jira/store.ts:145-157`
 3. Jira добавила в ответ новое поле, а старое переименовала. Что увидит человек?
    - Ответ: новое поле не мешает. Переименованное читается как пропавшее: отказ `unknown-form`, прежний snapshot цел.
-   - Строки: `src/main/jira/client.ts:128-143`
+   - Строки: `src/main/jira/client.ts:133-148`
