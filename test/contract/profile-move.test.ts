@@ -1015,6 +1015,38 @@ describe('profileEdit.move and the main branch Full mode shows', () => {
       expect((await toSilent()).reason).toContain('The Epic overview shows it.')
     })
 
+    it('local-green in a repository on `master` whose Profile names no branch: both commands are about master (worfy-polish ticket 509)', async () => {
+      writeFileSync(profileJson, `${JSON.stringify(LOCAL, null, 2)}\n`)
+      keep({ file: TICKET_ONE, base: first, text: second })
+      git(repo, 'branch', '-m', 'main', 'master')
+      const { toSilent } = await app()
+      const onMaster = (await toSilent()).reason
+      expect(onMaster).toContain('Run git checkout --detach in the repository')
+      git(repo, 'checkout', '-q', '-b', 'mine')
+      git(repo, 'branch', '-D', 'master')
+      git(repo, 'update-ref', 'refs/remotes/origin/master', 'mine')
+      git(repo, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/master')
+      const { reason } = await toSilent()
+      expect(reason).toContain('Run git branch master origin/master in the repository')
+      runNamed(reason)
+      expect((await toSilent()).reason).toContain('The Epic overview shows it.')
+    })
+
+    it('local-green with one remote that is not origin and no local main: the command takes the branch from that remote (worfy-polish ticket 509)', async () => {
+      writeFileSync(profileJson, `${JSON.stringify(LOCAL, null, 2)}\n`)
+      keep({ file: TICKET_ONE, base: first, text: second })
+      git(repo, 'checkout', '-q', '-b', 'mine')
+      git(repo, 'branch', '-D', 'main')
+      git(repo, 'remote', 'rename', 'origin', 'upstream')
+      git(repo, 'update-ref', 'refs/remotes/upstream/trunk', 'mine')
+      git(repo, 'symbolic-ref', 'refs/remotes/upstream/HEAD', 'refs/remotes/upstream/trunk')
+      const { toSilent } = await app()
+      const { reason } = await toSilent()
+      expect(reason).toContain('Run git branch trunk upstream/trunk in the repository')
+      runNamed(reason)
+      expect((await toSilent()).reason).toContain('The Epic overview shows it.')
+    })
+
     it('an edit whose file left main has Discard edit; beside others both words stand', async () => {
       keep({ file: '.scratch/epic-a/issues/09-gone.md', base: first, text: second })
       const { toSilent } = await app()

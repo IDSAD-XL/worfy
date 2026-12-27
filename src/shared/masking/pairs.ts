@@ -23,7 +23,6 @@ import {
   isWordPass,
   looksLikeCode,
   MARKS_AT_END,
-  NOT_A_SECRET,
   plausibleSecret,
   readOn,
   secretType,
@@ -33,6 +32,7 @@ import {
   untakenParts,
 } from './detectors'
 import { PLACEHOLDER } from './placeholders'
+import { NOT_A_SECRET } from './words'
 
 // ---- the text with what is hidden ----
 
@@ -366,7 +366,7 @@ function isSecretWord(name: string, word: string): boolean {
 }
 
 /** A word that is code or text by itself, and with a `*` behind it a password: `Summer*`, `$ecret*`, as detectors.ts reads one after `name: `. */
-const WORD_BEFORE_STAR = /^(?:[A-Za-z_]+!*|\$\w+)$/
+const WORD_BEFORE_STAR = /^(?:[\p{L}_]+!*|\$\w+)$/u
 
 /** Where the value of a block of YAML stands that starts at `start`: one word, alone on its line. */
 function valueOfBlock(text: string, name: string, start: number): Span | null {

@@ -13,7 +13,7 @@ import { jiraIdSchema, jiraKeySchema, type JiraRef } from '../../shared/jira/typ
 import type { IntegrationAnswer } from '../integrations/proxy'
 import type { McpToolResult } from '../vendors/mcp'
 
-/** Every tool worfy may call. `getConfluenceContent` waits for ticket 03. */
+/** Every tool worfy may call. */
 export const JIRA_READ_TOOLS = Object.freeze(['getAccessibleAtlassianResources', 'searchJiraIssuesUsingJql', 'getJiraIssue', 'listJiraIssueComments', 'getConfluenceContent'] as const)
 export type JiraReadTool = (typeof JIRA_READ_TOOLS)[number]
 
@@ -30,6 +30,10 @@ export const JIRA_CALL_TIMEOUT_MS = 30_000
 export const JIRA_PAGE = 100
 export const JIRA_MAX_STORIES = 500
 export const JIRA_MAX_PAGES = 20
+/** The most calls for the comments of one issue, a hundred comments each: Jira itself keeps 5000 at most. */
+export const JIRA_MAX_COMMENT_PAGES = 100
+/** Epics a page of the group Open epics holds: the size the answer was taken with on a real site. */
+export const JIRA_EPICS_PAGE = 50
 
 /** Why Jira was not read: the table of failures in the spec (worfy-jira ticket 04). */
 export type JiraFailure =
@@ -51,8 +55,17 @@ export type JiraFailure =
    */
   | { kind: 'refused'; message: string; badRequest?: { field: string | null }; tool?: JiraReadTool }
 
+/** What a refusal inside an answer said itself; there is none when the request failed before the tool answered. */
+export interface Said {
+  message: string
+  statusCode?: number | undefined
+}
+
 export class JiraFailed extends Error {
-  constructor(readonly failure: JiraFailure) {
+  constructor(
+    readonly failure: JiraFailure,
+    readonly said?: Said,
+  ) {
     super(jiraFailureText(failure))
   }
 }
@@ -113,6 +126,11 @@ const time = z.string().transform((text, context): string => {
 /** Absent and null read the same: Jira leaves an empty field out, or gives null. */
 const person = z.object({ displayName: z.string().nullish() }).nullish().transform((who) => who?.displayName ?? null)
 
+/** How many files an issue has. Jira's own list was not seen in an answer yet, so one worfy does not know counts as none. */
+const attachment = z
+  .union([z.array(z.unknown()).transform((files) => files.length), z.object({ total: z.number().int().nonnegative() }).transform(({ total }) => total)])
+  .catch(0)
+
 const issue = z.object({
   id: jiraIdSchema,
   key: jiraKeySchema,
@@ -125,17 +143,21 @@ const issue = z.object({
     description: z.string().nullish().transform((text) => text ?? ''),
     reporter: person,
     comment: z.object({ total: z.number().int().nonnegative() }),
+    attachment,
   }),
 })
 export type JiraIssue = z.output<typeof issue>
 
 /** The fields asked for: those of `issue`, and no more. */
-const FIELDS = ['summary', 'status', 'issuetype', 'description', 'updated', 'comment', 'reporter']
+const FIELDS = ['summary', 'status', 'issuetype', 'description', 'updated', 'comment', 'reporter', 'attachment']
 
 const resources = z.object({
   resources: z.array(z.object({ cloudId: z.string().min(1).max(100), url: z.url({ protocol: /^https$/u }), products: z.array(z.object({ id: z.string() })) })),
 })
 const page = z.object({ issues: z.array(issue), isLast: z.boolean(), nextPageToken: z.string().min(1).nullish() })
+/** A page of the group Open epics (./open-epics.ts): what a row shows, and no text of the team but the title. */
+const epicPage = page.extend({ issues: z.array(issue.extend({ fields: issue.shape.fields.pick({ summary: true, issuetype: true, status: true, updated: true }) })) })
+export type JiraEpicPage = z.output<typeof epicPage>
 const comments = z.object({
   total: z.number().int().nonnegative(),
   isLast: z.boolean(),
@@ -172,7 +194,7 @@ function parsed<S extends z.ZodType>(tool: JiraReadTool, result: McpToolResult, 
   const error = refusal.safeParse(answer?.json)
   if (error.success) {
     const { statusCode, message, field } = error.data
-    if (statusCode === 404) throw new JiraFailed({ kind: 'not-found' })
+    if (statusCode === 404) throw new JiraFailed({ kind: 'not-found' }, error.data)
     throw new JiraFailed(
       failureOfStatus(tool, statusCode) ?? {
         kind: 'refused',
@@ -180,6 +202,7 @@ function parsed<S extends z.ZodType>(tool: JiraReadTool, result: McpToolResult, 
         ...(statusCode === 400 ? { badRequest: { field: field ?? null } } : {}),
         ...(statusCode === undefined ? { tool } : {}),
       },
+      error.data,
     )
   }
   if (result.isError === true && answer !== undefined && answer.json === undefined) throw new JiraFailed({ kind: 'refused', message: `Jira refused: ${line(answer.text)}`, tool })
@@ -202,8 +225,14 @@ export interface JiraSite {
 /** One call to the Integration; it throws JiraFailed `off` when the Project may not use it any more. */
 export type JiraCall = (tool: JiraReadTool, args: Record<string, unknown>) => Promise<IntegrationAnswer>
 
+/**
+ * A form of its own that a tool answers in: a search for the group Open epics, or for the team's own fields (./fields.ts),
+ * takes other fields than one for stories, and none says anything about the form of another.
+ */
+export type JiraForm = 'open-epics' | 'team-fields'
+
 /** Runs one call together with the reading of its answer: ./pace.ts lets one go at a time and keeps the pauses. */
-export type JiraTurn = <T>(tool: JiraReadTool, read: () => Promise<T>) => Promise<T>
+export type JiraTurn = <T>(tool: JiraReadTool, read: () => Promise<T>, form?: JiraForm) => Promise<T>
 
 /** Whether Jira refused a search because the site has no field `rank`. */
 const withoutRank = (error: unknown): boolean => {
@@ -212,16 +241,40 @@ const withoutRank = (error: unknown): boolean => {
   return field === null || field.toLowerCase() === 'rank'
 }
 
+/** Whether a page is the last one, or names the next: neither none nor the one just read, `token`. */
+const goesOn = (isLast: boolean, next: string | null | undefined, token: string | null | undefined): boolean => isLast || (typeof next === 'string' && next !== token)
+
 export class JiraClient {
   constructor(
     private readonly call: JiraCall,
     private readonly turn: JiraTurn = (_tool, read) => read(),
   ) {}
 
-  /** The answer of `tool` by `schema`. A name outside the list never reaches `call`. */
-  async read<S extends z.ZodType>(tool: JiraReadTool, args: Record<string, unknown>, schema: S): Promise<z.output<S>> {
+  /**
+   * The answer of `tool` by `schema`. A name outside the list never reaches `call`. `form` — a form of the tool's own
+   * (JiraForm). `instead` may make an answer of a failure, inside the turn: it is one of the call then, and starts no pause.
+   */
+  async read<S extends z.ZodType>(
+    tool: JiraReadTool,
+    args: Record<string, unknown>,
+    schema: S,
+    { form, instead }: { form?: JiraForm; instead?: (failure: JiraFailure, said: Said | undefined) => z.output<S> | undefined } = {},
+  ): Promise<z.output<S>> {
     if (!JIRA_READ_TOOLS.includes(tool)) throw new Error(`worfy does not call ${String(tool)}: it only reads Jira`)
-    return this.turn(tool, async () => this.taken(tool, await this.call(tool, args), schema))
+    return this.turn(
+      tool,
+      async () => {
+        const answer = await this.call(tool, args)
+        try {
+          return this.taken(tool, answer, schema)
+        } catch (error) {
+          const other = error instanceof JiraFailed ? instead?.(error.failure, error.said) : undefined
+          if (other === undefined) throw error
+          return other
+        }
+      },
+      form,
+    )
   }
 
   private taken<S extends z.ZodType>(tool: JiraReadTool, answer: IntegrationAnswer, schema: S): z.output<S> {
@@ -274,7 +327,7 @@ export class JiraClient {
     for (let read = 0; read < JIRA_MAX_PAGES; read++) {
       const args = { cloudId: site.id, jql, maxResults: JIRA_PAGE, view: 'full', fields: FIELDS, ...(token === undefined ? {} : { nextPageToken: token }) }
       // Checked with the form of the answer, inside the turn: a failure thrown after it starts no pause.
-      const next = page.refine(({ isLast, nextPageToken }) => isLast || (typeof nextPageToken === 'string' && nextPageToken !== token), { path: ['nextPageToken'] })
+      const next = page.refine(({ isLast, nextPageToken }) => goesOn(isLast, nextPageToken, token), { path: ['nextPageToken'] })
       let answer: z.output<typeof page>
       try {
         answer = await this.read('searchJiraIssuesUsingJql', args, next)
@@ -293,8 +346,24 @@ export class JiraClient {
     throw new JiraFailed({ kind: 'refused', message: `Jira gave the issues under this one in more than ${JIRA_MAX_PAGES} parts: worfy stopped reading.` })
   }
 
-  /** The first answer of comments of issue `id`; the rest of its pages are ticket 03's. */
-  comments(site: JiraSite, id: string): Promise<JiraComments> {
-    return this.read('listJiraIssueComments', { cloudId: site.id, issueIdOrKey: id }, comments)
+  /** One page of the epics `jql` finds, `token` naming it; null — the first one. `jql` is a constant of ./open-epics.ts. */
+  epics(site: JiraSite, jql: string, token: string | null): Promise<JiraEpicPage> {
+    const args = { cloudId: site.id, jql, maxResults: JIRA_EPICS_PAGE, view: 'full', fields: ['summary', 'status', 'issuetype', 'updated'], ...(token === null ? {} : { nextPageToken: token }) }
+    return this.read('searchJiraIssuesUsingJql', args, epicPage.refine(({ isLast, nextPageToken }) => goesOn(isLast, nextPageToken, token), { path: ['nextPageToken'] }), { form: 'open-epics' })
+  }
+
+  /** Every comment of issue `id`, the oldest first, all pages. */
+  async comments(site: JiraSite, id: string): Promise<Pick<JiraComments, 'total' | 'comments'>> {
+    const found = new Map<string, JiraComments['comments'][number]>()
+    let startAt = 0
+    for (let read = 0; read < JIRA_MAX_COMMENT_PAGES; read++) {
+      // A page with nothing new that is not the last one: asked on and on it would never end.
+      const next = comments.refine((page) => page.isLast || page.comments.some((each) => !found.has(each.id)), { path: ['isLast'] })
+      const answer = await this.read('listJiraIssueComments', { cloudId: site.id, issueIdOrKey: id, orderBy: 'created', ...(startAt === 0 ? {} : { startAt }) }, next)
+      for (const each of answer.comments) found.set(each.id, each)
+      if (answer.isLast) return { total: Math.max(answer.total, found.size), comments: [...found.values()].toSorted((a, b) => a.created.localeCompare(b.created)) }
+      startAt += answer.comments.length
+    }
+    throw new JiraFailed({ kind: 'refused', message: `Jira gave the comments of one issue in more than ${JIRA_MAX_COMMENT_PAGES} parts: worfy stopped reading.` })
   }
 }

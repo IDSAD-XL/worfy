@@ -32,7 +32,7 @@ import { execFile } from 'node:child_process'
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { app, type BrowserWindow } from 'electron'
 import type { Mask, ProjectStatusFacts } from '../../shared/agent/app-status'
-import { codexRequestWords } from '../../shared/agent/codex-request'
+import { codexRequestWords, isMcpCallTitle } from '../../shared/agent/codex-request'
 import type { OpenRequestEvent } from '../../shared/agent/events'
 import type { LiveSession } from '../../shared/agent/live-sessions'
 import type { SessionSettings } from '../../shared/agent/settings'
@@ -46,6 +46,7 @@ import { readyWave } from '../../shared/workflow/waves'
 import { parseTranscriptLines } from '../../shared/transcript/parse'
 import { redactSecrets } from '../../shared/terminal-ai/redact'
 import type { VendorId } from '../../shared/vendors/vendor'
+import { visible } from '../../shared/visible'
 import { toEveryWindow } from '../broadcast'
 import { ClaudeHomeRegistry, processState } from '../claude-home/registry'
 import { lastLinesOf, readNewLines } from '../claude-home/tail'
@@ -167,7 +168,7 @@ function requestText(request: OpenRequestEvent): (mask: Mask) => string {
   const command = typeof input?.command === 'string' ? input.command : null
   if (command !== null) return (mask) => `permission: ${mask(toolName)}: ${mask(command)}`
   const action = request.title ?? request.description ?? toolName
-  return (mask) => `permission: ${mask(action)}`
+  return (mask) => `permission: ${isMcpCallTitle(request.title) ? visible(mask(action)) : mask(action)}`
 }
 
 /**

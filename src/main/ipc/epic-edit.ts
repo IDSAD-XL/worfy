@@ -33,7 +33,7 @@ import { projectStore } from '../projects/store'
 import { readEpicEdits, writeEpicEdits, type EpicEdits, type KeptVersion, type StoredEdit } from '../storage/epic-edits'
 import { removeFile } from '../storage/remove'
 import { layoutFailure, projectLayouts } from '../workflow/folder'
-import { mainBranchName, resolveSource, runGit, type MainRef, type RefGitRunner } from '../workflow/main-ref'
+import { mainBranch, resolveSource, runGit, type MainRef, type RefGitRunner } from '../workflow/main-ref'
 import { BINARY, decodeText, diskVersion, editMark, EPIC_FILE_MAX, isWhole, mainFiles, notInMain, overMain, paths, readingOf, readOnlyReason, repoPathOf, sha256, silentUndo, type EpicDeps, type MainFile, type Reading } from './epic'
 import { defineHandler, type HandlerModule } from './index'
 import { resolveProjectFile } from './shell'
@@ -250,8 +250,8 @@ export async function editsNotInMain(root: string, layoutOf: EpicDeps['layout'],
   const local = source.kind === 'tree' && source.reason === null
   // Silent mode, or Tickets outside the repository: no edit is over main there.
   if (layout.mode === 'silent' || (local && layout.finish !== 'local-green')) return none
-  const main = mainBranchName(layout.mainBranch)
-  const names = local ? [`refs/heads/${main}`, 'HEAD'] : ['HEAD']
+  const main = await mainBranch((args) => runGit(layout.root, args).catch(() => ''), layout.mainBranch, 'local')
+  const names = local ? [`refs/heads/${main.name}`, 'HEAD'] : ['HEAD']
   const refs = source.kind === 'ref' ? [source] : await commitsOf(layout.root, names)
   const gone = new Set<StoredEdit>()
   const lossy = new Set<StoredEdit>()
@@ -267,7 +267,7 @@ export async function editsNotInMain(root: string, layoutOf: EpicDeps['layout'],
   }
   // Leaves every file as it is; worfy then reads the local main (main-ref.ts).
   const leave = 'git checkout --detach'
-  const bring = layout.finish === 'local-green' ? `git branch ${main} origin/${main}` : 'git fetch origin'
+  const bring = layout.finish === 'local-green' ? `git branch ${main.name} ${main.remote}/${main.name}` : 'git fetch origin'
   return {
     files: edits.map((edit) => ({ path: edit.repoPath, gone: gone.has(edit), ...(lossy.has(edit) ? { notUtf8: true as const } : {}) })),
     showWith: source.kind === 'ref' ? null : local ? leave : bring,

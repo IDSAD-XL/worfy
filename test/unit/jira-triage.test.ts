@@ -1,6 +1,7 @@
 // What the code makes of the answers of a Triage (worfy-jira ticket 15): the Tickets of a class, the keys of stories, the
 // texts of the Reader that repeat an order, and the text file. The whole way is in test/contract/jira-triage.test.ts.
 import { describe, expect, it } from 'vitest'
+import { given, NO_CHOICES } from '../../src/main/jira/context'
 import { echoes, findingsOf, readerInput } from '../../src/main/jira/reader'
 import { scopingText } from '../../src/main/jira/scoping-text'
 import type { JiraSnapshot, SnapshotIssue } from '../../src/main/jira/snapshot'
@@ -103,6 +104,8 @@ const issue = (n: number, over: Partial<SnapshotIssue> = {}): SnapshotIssue => (
   description: '',
   reporter: 'Reporter One',
   comments: { total: 0, items: [] },
+  fields: [],
+  attachments: 0,
   ...over,
 })
 
@@ -115,8 +118,10 @@ it('the Reader sees one number per person over the whole epic, and never a name'
     site: 'https://example.atlassian.net',
     epic: issue(1, { comments: { total: 4, items } }),
     stories: [issue(2, { reporter: 'Author Two', comments: { total: 3, items: [comment('Author Three', '5'), comment('Author Two', '6'), comment('Reporter One', '7')] } })],
+    pages: [],
+    unread: [],
   }
-  const input = readerInput(snapshot)
+  const input = readerInput(given(snapshot, NO_CHOICES))
   expect([input.epic, ...input.stories].map((each) => each.comments.map(({ by }) => by))).toEqual([['author 1', 'reporter', 'someone', 'author 2'], ['author 2', 'reporter', 'author 3']])
   expect(JSON.stringify(input)).not.toMatch(/Reporter One|Author/u)
 })

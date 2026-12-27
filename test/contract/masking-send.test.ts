@@ -279,7 +279,7 @@ describe.each(['claude', 'codex'] as const)('Session.send masks every text for t
     // A text that looks masked already is not noted either.
     await h.turn(() => h.session.send(`deploy with ${KEY} for ${CLIENT} as ‹API_KEY_7›`, [file]))
     expect(h.sent()).toEqual([`deploy with ${KEY} for ${CLIENT} as ‹API_KEY_7›\n\nAttached files: ${file.path}`])
-    expect(h.table().snapshot()).toEqual({ values: {}, foreign: [] })
+    expect(h.table().snapshot()).toEqual({ values: {}, foreign: [], byHand: [] })
     expect(() => statSync(join(scratch, 'data', 'masking', 'store.json'))).toThrow()
   })
 })
@@ -826,6 +826,61 @@ it('what a Subagent writes for a Linked machine over a /clear is masked by the v
     'first\nlog in with \u2039PASSWORD_1\u203a now\n',
     'log in with \u2039PASSWORD_1\u203a now',
   ])
+})
+
+describe.each(['claude', 'codex'] as const)('an ordinary word a detector could take for a secret (worfy-polish ticket 512) on %s', (vendor) => {
+  const CODE = "export type IntegrationSecretPart = 'access' | 'refresh' | 'client'"
+
+  /** What a Linked machine hears of the events of `h`, and a text of the agent's. */
+  function linkedTo(h: Harness) {
+    const heard: AgentEvent[] = []
+    const linked = { id: 'link:alpha/1', send: (_channel: string, payload: unknown) => void heard.push((payload as { event: AgentEvent }).event) }
+    const sink = everyClientSink((send) => send(linked), () => h.registry)
+    const hears = (event: AgentEvent): string => {
+      sink(h.session.id, event)
+      const last = heard.at(-1)
+      return last?.type === 'text' || last?.type === 'prompt' ? last.text : last?.type === 'tool_result' ? String(last.content) : ''
+    }
+    return {
+      result: (content: string): string => hears({ type: 'tool_result', toolUseId: 't1', content, isError: false, parentToolUseId: null }),
+      says: (text: string): string => hears({ type: 'text', text, messageId: 'm1', parentToolUseId: null, synthetic: false }),
+      asks: (text: string): string => hears({ type: 'prompt', text }),
+    }
+  }
+
+  it('the agent read the code: its next answer and the message of the person have "Full access" as it is, on both Machines', async () => {
+    const h = harness(vendor, SECRETS)
+    const to = linkedTo(h)
+    await h.turn(() => h.session.send('hello, nothing hidden here'))
+    expect(to.result(CODE)).toBe(CODE)
+    expect(to.says('Full access is the default')).toBe('Full access is the default')
+    await h.turn(() => h.session.send('Full access please'))
+    expect(h.sent()[1]).toBe('Full access please')
+    const prompts = h.events.flatMap((event) => (event.type === 'prompt' ? [event.text] : []))
+    expect(prompts.at(-1)).toBe('Full access please')
+    expect(to.asks('Full access please')).toBe('Full access please')
+    expect(h.table().snapshot().values).toEqual({})
+  })
+
+  it('a plain word is hidden beside its name and stays in every other text; one a person hid is hidden in all of them', async () => {
+    const h = harness(vendor, SECRETS)
+    const to = linkedTo(h)
+    const masking = () => h.session.inputMasking()!
+    // Before the first turn already.
+    expect(masking().masker.paste("API_KEY='meadow'", masking().id)).toBe("API_KEY='‹SECRET_1›'")
+    expect(to.says('over the meadow')).toBe('over the meadow')
+    expect(masking().masker.maskPiece('sunshine', masking().id)).toBe('‹SECRET_2›')
+    expect(to.says('sunshine over the meadow')).toBe('‹SECRET_2› over the meadow')
+    await h.turn(() => h.session.send("API_KEY='meadow' for the meadow"))
+    expect(h.sent()[0]).toContain("API_KEY='‹SECRET_1›' for the meadow")
+    expect(to.result("API_KEY='meadow'")).toBe("API_KEY='‹SECRET_1›'")
+    expect(to.says('sunshine over the meadow')).toBe('‹SECRET_2› over the meadow')
+    // After a restart too.
+    const id = h.session.sdkId!
+    h.registry.closeAll()
+    registries = registries.filter((each) => each !== h.registry)
+    expect(linkedTo(harness(vendor, SECRETS, SCRIPT, id)).says('sunshine over the meadow')).toBe('‹SECRET_2› over the meadow')
+  })
 })
 
 describe.each(['claude', 'codex'] as const)('a new id before the first turn (worfy-polish ticket 482) on %s', (vendor) => {

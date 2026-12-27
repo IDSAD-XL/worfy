@@ -14,8 +14,10 @@ const QUIET = { id: 'quiet-0000000c', name: 'quiet', path: '/repos/quiet', branc
 
 const state = vi.hoisted(() => ({
   opened: [] as { machine: string | null; id: string }[],
-  refusal: undefined as string | undefined,
+  refusal: undefined as string | null | undefined,
   focused: [] as { projectId: string; epic: string }[],
+  /** Main answers the opening of a Project once this is over. */
+  answered: Promise.resolve() as Promise<void>,
 }))
 
 vi.mock('../../src/renderer/projects/useProjects', () => {
@@ -25,7 +27,7 @@ vi.mock('../../src/renderer/projects/useProjects', () => {
     activeProject: (current: typeof list | undefined) => current?.projects.find((project) => project.id === current.activeId),
     openProject: (machine: string | null, id: string) => {
       state.opened.push({ machine, id })
-      return Promise.resolve(state.refusal)
+      return state.answered.then(() => state.refusal)
     },
   }
 })
@@ -50,6 +52,7 @@ beforeEach(() => {
   state.opened = []
   state.refusal = undefined
   state.focused = []
+  state.answered = Promise.resolve()
   ;(globalThis as { worfy?: WorfyBridge }).worfy = {
     invoke: (channel) => Promise.resolve({ ok: false, error: `no ${channel} here` }),
     on: () => 1,
@@ -103,6 +106,18 @@ describe('the Epics section under the Project switcher', () => {
     expect(useNavigation.getState().view).toBe('canvas')
   })
 
+  // worfy-polish ticket 510: otherwise the other Project would take the screen from the Epic.
+  it('while main is asked for another Project, a click on an Epic of the open Project picks the open one again', async () => {
+    await draw()
+    const { startPick } = await import('../../src/renderer/projects/switch-hold')
+    startPick(HARBOR.id, new Promise(() => undefined))
+    await act(async () => void fireEvent.click(screen.getByText('orchard-billing'), { detail: 1 }))
+    expect(state.opened).toEqual([{ machine: null, id: ORCHARD.id }])
+    expect(state.focused).toEqual([{ projectId: ORCHARD.id, epic: 'orchard-billing' }])
+    await act(async () => void fireEvent.doubleClick(screen.getByText('orchard-billing'), { detail: 2 }))
+    expect(state.opened).toHaveLength(2)
+  })
+
   it('a click on an Epic of another Project opens that Project, then centres the Epic on its Canvas', async () => {
     await draw()
     const { setView, useNavigation } = await navigation()
@@ -140,6 +155,54 @@ describe('the Epics section under the Project switcher', () => {
       act(() => leaveReturnable('epic-overview'))
       expect(useNavigation.getState().view).toBe(view)
     }
+  })
+
+  // worfy-polish ticket 510: the first click waits for main, and the rest of the double click does not.
+  it('a double click on an Epic of the open Project, while main is asked for another one, leaves its overview on screen', async () => {
+    let answer: () => void = () => undefined
+    state.answered = new Promise((resolve) => (answer = resolve))
+    await draw()
+    const { useNavigation } = await navigation()
+    const { startPick } = await import('../../src/renderer/projects/switch-hold')
+    startPick(HARBOR.id, new Promise(() => undefined))
+    const row = screen.getByText('orchard-billing')
+    act(() => void fireEvent.click(row, { detail: 1 }))
+    expect(state.opened).toEqual([{ machine: null, id: ORCHARD.id }])
+    // The first click has picked the open Project again: as openProject does it, which is a stand-in here.
+    startPick(ORCHARD.id, new Promise(() => undefined))
+    act(() => {
+      fireEvent.click(row, { detail: 2 })
+      fireEvent.doubleClick(row, { detail: 2 })
+    })
+    expect(useNavigation.getState().view).toBe('epic-overview')
+    await act(async () => answer())
+    expect(useNavigation.getState().view).toBe('epic-overview')
+  })
+
+  it('a click on another Epic after a double click takes its place, also when main answers the double click later', async () => {
+    let answer: () => void = () => undefined
+    state.answered = new Promise((resolve) => (answer = resolve))
+    await draw()
+    const { useNavigation } = await navigation()
+    fireEvent.doubleClick(screen.getByText('harbor-docks'), { detail: 2 })
+    act(() => void fireEvent.click(screen.getByText('orchard-billing'), { detail: 1 }))
+    await act(async () => answer())
+    expect(useNavigation.getState().view).toBe('canvas')
+  })
+
+  it('opens nothing and says nothing when another Project was picked meanwhile (worfy-polish ticket 510)', async () => {
+    state.refusal = null
+    await draw()
+    const { setView, useNavigation } = await navigation()
+    act(() => setView('session'))
+    await act(async () => {
+      fireEvent.click(screen.getByText('harbor-docks'), { detail: 1 })
+      fireEvent.doubleClick(screen.getByText('harbor-docks'), { detail: 2 })
+    })
+    expect(state.opened.map(({ id }) => id)).toEqual([HARBOR.id, HARBOR.id])
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(state.focused).toEqual([])
+    expect(useNavigation.getState().view).toBe('session')
   })
 
   it('says why the other Project could not be opened, and centres nothing', async () => {

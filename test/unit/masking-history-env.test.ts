@@ -253,13 +253,15 @@ describe('What stands after a password in a message, in the history of a Linked 
     expect(session(`DB_PASSWORD=${PASSWORD}|production`, ['the job |production is up'], first).later).toEqual(['the job \u2039PASSWORD_1\u203a is up'])
 
     const byHand = session(`DB_PASSWORD=${PASSWORD}|production`, []).table
-    expect(byHand.placeholderOf('|production')).toBe('\u2039PASSWORD_2\u203a')
+    expect(byHand.hide('|production')).toBe('\u2039PASSWORD_2\u203a')
     expect(session('A=1', ['the job |production is up'], byHand).later).toEqual(['the job \u2039PASSWORD_2\u203a is up'])
   })
 
   it('does not open a secret that stands in it', () => {
-    // By hand, or by a name that ends with KEY: a word is looked for then (reach).
-    const { later } = session(`DB_PASSWORD=${PASSWORD}|kestrel\nX_KEY=kestrel`, ['the job |kestrel is up', `then ${PASSWORD}|kestrel`])
+    // A word hidden by hand is looked for (reach).
+    const byHand = new PlaceholderTable()
+    byHand.hide('kestrel')
+    const { later } = session(`DB_PASSWORD=${PASSWORD}|kestrel`, ['the job |kestrel is up', `then ${PASSWORD}|kestrel`], byHand)
     expect(later).toEqual(['the job |\u2039SECRET_1\u203a is up', 'then \u2039PASSWORD_1\u203a\u2039PASSWORD_2\u203a'])
   })
 
@@ -303,14 +305,22 @@ describe('A password that is a word (worfy-polish ticket 459)', () => {
     expect(session(line, [line, text]).later).toEqual([line.replace('kestrel', '\u2039PASSWORD_1\u203a'), text])
   })
 
-  it('is looked for as a secret once it was one as well, in whatever order, under its one placeholder', () => {
+  it('is not looked for when it was a key as well (worfy-polish ticket 512); a word with a hyphen is, in whatever order, under its one placeholder', () => {
+    expect(session('DB_PASS=kestrel\nX_KEY=kestrel', [text]).later).toEqual([text])
+    expect(session('DB_PASS=kestrel', ['X_KEY=kestrel', text]).later).toEqual(['X_KEY=\u2039PASSWORD_1\u203a', text])
+    expect(session('X_KEY=kestrel\nDB_PASS=kestrel', [text]).later).toEqual([text])
+    const hyphen = 'the red-kestrel is up'
+    const shown = 'the \u2039PASSWORD_1\u203a is up'
+    expect(session('DB_PASS=red-kestrel', [hyphen]).later).toEqual([hyphen])
+    expect(session('DB_PASS=red-kestrel\nX_KEY=red-kestrel', [hyphen]).later).toEqual([shown])
+    expect(session('DB_PASS=red-kestrel', ['X_KEY=red-kestrel', hyphen]).later).toEqual(['X_KEY=\u2039PASSWORD_1\u203a', shown])
+    expect(session('X_KEY=red-kestrel\nDB_PASS=red-kestrel', [hyphen]).later).toEqual([shown.replace('PASSWORD', 'SECRET')])
+  })
+
+  it('is looked for once it is hidden by hand (SessionMasker.maskPiece), under its one placeholder', () => {
     const shown = 'the \u2039PASSWORD_1\u203a is up, kestrels are not'
-    expect(session('DB_PASS=kestrel\nX_KEY=kestrel', [text]).later).toEqual([shown])
-    expect(session('DB_PASS=kestrel', ['X_KEY=kestrel', text]).later).toEqual(['X_KEY=\u2039PASSWORD_1\u203a', shown])
-    expect(session('X_KEY=kestrel\nDB_PASS=kestrel', [text]).later).toEqual([shown.replace('PASSWORD', 'SECRET')])
-    // By hand (SessionMasker.maskPiece).
     const byHand = session('DB_PASS=kestrel', []).table
-    expect(byHand.placeholderOf('kestrel')).toBe('\u2039PASSWORD_1\u203a')
+    expect(byHand.hide('kestrel')).toBe('\u2039PASSWORD_1\u203a')
     expect(session('A=1', [text], byHand).later).toEqual([shown])
     // Another Session of the Node takes it over so.
     const next = session('DB_PASS=kestrel', []).table
@@ -323,7 +333,7 @@ describe('A secret a longer value of the table overlaps (worfy-polish ticket 459
   /** `line` by the table alone (Masking is off now), which has `values`. */
   const byTable = (line: string, values: readonly string[]): { later: string; table: PlaceholderTable } => {
     let table = new PlaceholderTable()
-    for (const value of values) table.placeholderFor('SECRET', value)
+    for (const value of values) table.hide(value)
     const store = { table: () => PlaceholderTable.restore(table.snapshot()), saveTable: (_session: MaskedSession, next: PlaceholderTable) => void (table = next) }
     const masker = new HistoryMasker(store, SESSION, '/projects/demo', null)
     const later = masker.text(line)

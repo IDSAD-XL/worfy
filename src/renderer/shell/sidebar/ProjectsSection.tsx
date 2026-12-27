@@ -556,7 +556,7 @@ const added = async (mine: number, machine: string | null, state: ProjectsState,
   if (notice) setMessage({ kind: 'notice', text: notice })
   if (machine === null && windowMachine() === null) return
   const failure = await openProject(machine, project.id)
-  if (failure !== undefined && !late(mine)) fail(failure)
+  if (typeof failure === 'string' && !late(mine)) fail(failure)
 }
 
 /** The folder `path` of Machine `machine`: known to its Harness — added; new — the connect dialog. */
@@ -771,7 +771,7 @@ export default function ProjectsSection() {
   const select = async (machine: string | null, project: ProjectView): Promise<void> => {
     setMessage(undefined)
     const failure = await openProject(machine, project.id)
-    if (failure !== undefined) fail(failure)
+    if (typeof failure === 'string') fail(failure)
   }
 
   /**
@@ -782,7 +782,9 @@ export default function ProjectsSection() {
   const openNeedYou = async (machine: string | null, project: ProjectView): Promise<void> => {
     setMessage(undefined)
     const failure = await openProject(machine, project.id)
-    if (failure !== undefined) return fail(failure)
+    if (typeof failure === 'string') fail(failure)
+    // Null: another Project was picked meanwhile.
+    if (failure !== undefined) return
     chooseTab(project.id, 'work')
     const refused = await openOrchestrator(project.id)
     if (refused !== undefined) fail(refused)

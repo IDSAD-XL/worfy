@@ -261,9 +261,9 @@ describe("the Profile of a Run's timeline and of a Ticket's path", () => {
     expect(await reading).toMatchObject({ account: ME, crossMachineGate: null, reason: 'no answer' })
   })
 
-  // worfy-polish tickets 500, 503: the local merge of a Ticket without a PR is looked for in this branch; `master` stands in for `main` only when none is named.
+  // worfy-polish tickets 500, 503, 509: the local merge of a Ticket without a PR is looked for in this branch, named as the Profile writes it (mainBranch of main-ref.ts reads it).
   it.each([
-    ['origin/master', 'master'],
+    ['origin/master', 'origin/master'],
     ['trunk', 'trunk'],
     [undefined, undefined],
   ])('the main branch by `worktree.base` (%s): %s', async (base, name) => {

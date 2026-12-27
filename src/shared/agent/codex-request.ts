@@ -29,6 +29,14 @@ export function networkOf(toolName: string, input: unknown): NetworkAccess | nul
   return toolName === 'commandExecution' && typeof host === 'string' ? { host, protocol: String(protocol) } : null
 }
 
+const MCP_CALL = 'Codex wants to call '
+
+/** The title of a request to call a tool of an MCP server, with the names as Codex gave them: Masking reads them before a Linked machine does. */
+export const mcpCallTitle = (server: string, tool: string | undefined): string => `${MCP_CALL}${tool === undefined ? 'a tool' : `the tool ${tool}`} of the MCP server ${server}`
+
+/** Whether `title` is one of mcpCallTitle: whoever shows it, or Codex's own question beside it, spells out all its hidden characters, a line break too, once it is masked. */
+export const isMcpCallTitle = (title: string | null): title is string => title?.startsWith(MCP_CALL) === true
+
 export interface CodexRequestWords {
   /** What is asked for, without a word of the agent's: for a note that must not quote it. The name of an MCP server goes through `mask`. */
   name: (mask: Mask) => string

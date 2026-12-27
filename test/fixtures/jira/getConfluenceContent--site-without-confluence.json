@@ -1,0 +1,16 @@
+{
+  "tool": "getConfluenceContent",
+  "taken": "2026-12-27",
+  "arguments": {
+    "cloudId": "00000000-0000-4000-8000-0000000000c1",
+    "contentId": "123456",
+    "detail": "full",
+    "content_format": "markdown"
+  },
+  "isError": true,
+  "answer": {
+    "error": true,
+    "message": "getConfluenceContent failed: 404. This site probably doesn't have Confluence, so retrying with the same cloudId is unlikely to help. Use the cloudId of a site that has Confluence, or ask the user which site to use.",
+    "statusCode": 404
+  }
+}

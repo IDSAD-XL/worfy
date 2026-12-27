@@ -66,13 +66,12 @@ let shared: Promise<FlightRecorder> | undefined
 
 /** The Profile's values the timeline needs, through `bin/profile` with the Harness scripts' environment; the path of a Ticket (ticket-path.ts) needs the same. */
 export async function appProfile(root: string): Promise<RunProfile> {
-  const [{ accountUnreadReason, readGithubAccount, readPipelineProfile, profileRunner }, { readCrossMachineGate }, { harnessScriptEnv }, { claudeHome }, { DEFAULT_PIPELINE }, { mainBranchName }] = await Promise.all([
+  const [{ accountUnreadReason, readGithubAccount, readPipelineProfile, profileRunner }, { readCrossMachineGate }, { harnessScriptEnv }, { claudeHome }, { DEFAULT_PIPELINE }] = await Promise.all([
     import('../workflow/profile'),
     import('../github/gate-queue'),
     import('../harness/script-env'),
     import('../storage/paths'),
     import('../../shared/workflow/pipeline'),
-    import('../workflow/main-ref'),
   ])
   const home = claudeHome()
   const env = await harnessScriptEnv()
@@ -87,7 +86,7 @@ export async function appProfile(root: string): Promise<RunProfile> {
   const crossMachineGate = gate.gate === null ? null : { label: gate.gate.label, checksSection: gate.gate.checksSection }
   if (!read.ok) return { name: null, mode: 'full', finish: null, pipeline: DEFAULT_PIPELINE, ...accounts, crossMachineGate, reason: read.reason }
   const { name, mode, finish, mainBranch, pipeline, pipelineReason } = read.profile
-  return { name, mode, finish, ...(mainBranch ? { mainBranch: mainBranchName(mainBranch) } : {}), pipeline, ...accounts, crossMachineGate, reason: pipelineReason }
+  return { name, mode, finish, ...(mainBranch ? { mainBranch } : {}), pipeline, ...accounts, crossMachineGate, reason: pipelineReason }
 }
 
 /**

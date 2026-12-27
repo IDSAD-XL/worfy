@@ -602,6 +602,19 @@ describe('the save signal against main', () => {
     expect(await messageNow({ layout: () => Promise.resolve({ mode: 'full', failed: false, finish: 'local-green', mainBranch: 'trunk' }) })).toContain('Could not compare these files with main: the main branch does not resolve.')
   })
 
+  it('merged locally in a repository on `master`: compared with it, though the Profile names no branch (worfy-polish ticket 509)', async () => {
+    const layout = () => Promise.resolve({ mode: 'full', failed: false, finish: 'local-green' } as const)
+    write('docs/product/roadmap/map.md', '# changed\n')
+    git('commit', '-q', '-a', '-m', 'saved')
+    git('branch', '-m', 'master')
+    git('checkout', '-q', '-b', 'demo/01', 'HEAD~1')
+    write('docs/product/roadmap/map.md', '# changed\n')
+    write(`${TOPIC}/map.md`, '# new\n')
+    const text = await messageNow({ layout })
+    expect(namedFiles(text).changed).toEqual([`${TOPIC}/map.md (new)`])
+    expect(text).not.toContain('Could not compare')
+  })
+
   it('main with merge commits: what the merges brought are its versions, the commits inside a PR are not', async () => {
     const { mergeCommit, fetch } = withOrigin()
     mergeCommit({ [`${TOPIC}/map.md`]: '# v1\n' })

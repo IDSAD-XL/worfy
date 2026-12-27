@@ -489,8 +489,17 @@ function sameConversationGuess(from: string): boolean {
   return isTemporaryId(from) || (log !== undefined && log.first === 0 && !log.events.some((each) => each.type === 'init'))
 }
 
+/** The permission and question requests the log of a Session holds, opened or resolved. */
+function requestsIn(sessionId: string): Set<string> {
+  const known = new Set<string>()
+  for (const event of useSessionLogs.getState().logs[sessionId]?.events ?? EMPTY) if ('requestId' in event) known.add(event.requestId)
+  return known
+}
+
 /** Takes one event of one Session, as `agent.event` delivers it. */
 export function acceptAgentEvent({ sessionId, event: received }: AgentEventEnvelope): void {
+  // Main's answer to `agent.requests` may bring a request before its own event comes: one card, not two.
+  if ((received.type === 'permission_request' || received.type === 'question_request') && requestsIn(sessionId).has(received.requestId)) return
   // A live event carries no time of its own: the row shows when it arrived (ticket 14).
   const event: AgentEvent = received.at === undefined ? { ...received, at: Date.now() } : received
   // What was picked in a question and not sent goes with it (worfy-polish ticket 428).
@@ -684,9 +693,7 @@ export async function loadOpenRequests(sessionId: string): Promise<void> {
     console.error(`agent.requests ${sessionId} failed:`, result.error)
     return
   }
-  const known = new Set<string>()
-  for (const event of useSessionLogs.getState().logs[sessionId]?.events ?? EMPTY) if ('requestId' in event) known.add(event.requestId)
-  for (const event of result.value.requests) if (!known.has(event.requestId)) acceptAgentEvent({ sessionId, event })
+  for (const event of result.value.requests) acceptAgentEvent({ sessionId, event })
 }
 
 let subscribed = false

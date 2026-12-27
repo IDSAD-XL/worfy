@@ -3,10 +3,16 @@
 // 2026-12-27 — the JSON files beside this one, which test/contract/jira-client.test.ts reads as they are — and any other
 // tool with a success, so a call outside the list shows in `calls` and is not hidden by a refusal. No JSON is imported
 // here: the e2e specs use this file too.
+//
+// Two forms are no answer of a real site (worfy-jira ticket 03). A page of Confluence that was read: the test site has no
+// Confluence, so pageForm follows the description of the tool getConfluenceContent, in the envelope of Jira's tools; the
+// refusal of a site without Confluence is a real one. And the list of files of an issue (`attachment`).
 import { startServiceStub, type ServiceStub, type StubRefusal, type StubTool } from '../integrations/service-stub'
 
 /** In two parts: the check for personal data takes a whole one for a real token. */
 export const JIRA_TOKEN = ['tok-jira', '41c7a2e9'].join('-')
+/** Of the same account, signed in once more. */
+export const JIRA_TOKEN_AGAIN = ['tok-jira', '7be05d13'].join('-')
 export const SITE = { cloudId: '00000000-0000-4000-8000-0000000000c1', url: 'https://example.atlassian.net' }
 export const OTHER_SITE = { cloudId: '00000000-0000-4000-8000-0000000000c2', url: 'https://second.atlassian.net' }
 
@@ -23,6 +29,21 @@ export interface FakeIssue {
   description?: string
   updated?: string
   comments?: string[]
+  /** The team's own fields by their names: a value, or none. The ids are counted from 10_100 in the order of all names. */
+  fields?: Record<string, unknown>
+  /** How many files it has. */
+  attachments?: number
+  /** The person is its assignee, its reporter or a watcher (worfy-jira ticket 17). */
+  own?: boolean
+}
+
+/** A page of Confluence by what a link names it by: its id, or the key of a tiny link. */
+export interface FakePage {
+  id: string
+  tiny?: string
+  title: string
+  body: string
+  version?: number
 }
 
 type Answer = Record<string, unknown>
@@ -40,6 +61,9 @@ export interface FakeJira extends ServiceStub {
   reply: (tool: string, args: Record<string, unknown>) => Promise<Answer>
   /** How many issues a page of a search holds at most. */
   pageSize: number
+  /** How many comments an answer of listJiraIssueComments holds at most. */
+  commentPage: number
+  pages: FakePage[]
 }
 
 export const text = (value: unknown, isError = false): Answer => ({ content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value) }], ...(isError ? { isError: true } : {}) })
@@ -47,10 +71,29 @@ const refused = (message: string, statusCode?: number): Answer => text({ error: 
 
 const WHEN = '2026-12-24T03:25+0200'
 
+/** A page as getConfluenceContent may give it: no real answer, see above. */
+export const pageForm = ({ id, title, body, version }: FakePage): Record<string, unknown> => ({
+  id,
+  type: 'page',
+  title,
+  ...(version === undefined ? {} : { version: { number: version } }),
+  body: { format: 'markdown', value: body },
+  metadata: { titleEmoji: null },
+})
+
+/** What a site without Confluence answers, as taken on 2026-12-27 (getConfluenceContent--site-without-confluence.json). */
+export const NO_CONFLUENCE = "getConfluenceContent failed: 404. This site probably doesn't have Confluence, so retrying with the same cloudId is unlikely to help. Use the cloudId of a site that has Confluence, or ask the user which site to use."
+
+/** The level of its type: an issue with none above it is an epic, unless the test says otherwise. */
+const levelOf = (issue: FakeIssue): number | null => (issue.level === undefined ? (issue.parent === undefined ? 1 : 0) : issue.level)
+
+/** The two searches of the group Open epics, word for word; the first group is there in the search for the person's own. An id stands for the time of creation. */
+const OPEN_EPICS = /^hierarchyLevel = 1 AND statusCategory != Done( AND \(assignee = currentUser\(\) OR reporter = currentUser\(\) OR watcher = currentUser\(\)\))? ORDER BY created DESC$/u
+
 /** An issue as getJiraIssue and a search give it. */
 export function issueForm(issue: FakeIssue): Record<string, unknown> {
   const status = issue.status ?? { name: 'To Do', key: 'new' }
-  const level = issue.level === undefined ? (issue.parent === undefined ? 1 : 0) : issue.level
+  const level = levelOf(issue)
   return {
     id: issue.id,
     key: issue.key,
@@ -59,6 +102,7 @@ export function issueForm(issue: FakeIssue): Record<string, unknown> {
       issuetype: { id: '10000', name: issue.type ?? (issue.parent === undefined ? 'Epic' : 'Story'), ...(level === null ? {} : { hierarchyLevel: level }) },
       description: issue.description ?? null,
       comment: { total: issue.comments?.length ?? 0 },
+      ...(issue.attachments === undefined ? {} : { attachment: Array.from({ length: issue.attachments }, (_, at) => ({ id: String(at + 1), filename: `file-${at + 1}.png` })) }),
       reporter: { accountId: 'account-1', displayName: 'Reporter One' },
       assignee: null,
       updated: issue.updated ?? WHEN,
@@ -91,7 +135,13 @@ export async function startFakeJira(tools: readonly StubTool[] = JIRA_TOOLS): Pr
     answer: undefined as FakeJira['answer'],
     refuse: undefined as FakeJira['refuse'],
     pageSize: 2,
+    commentPage: 100,
+    pages: [] as FakePage[],
   }
+  const names = (): string[] => [...new Set(own.issues.flatMap((issue) => Object.keys(issue.fields ?? {})))]
+  /** The own fields as the view `evidence` gives them: an empty one has its id alone. */
+  const customFields = (issue: FakeIssue): Record<string, unknown> =>
+    Object.fromEntries(Object.entries(issue.fields ?? {}).map(([name, value]) => [name, { id: `customfield_${10_100 + names().indexOf(name)}`, ...(value === null ? {} : { value }) }]))
   const reply = (tool: string, args: Record<string, unknown>): Answer => {
     if (tool === 'getAccessibleAtlassianResources') {
       return text({ data: { resources: own.sites.map((site) => ({ ...site, products: [{ id: 'jira', access: 'read-write' }] })) } })
@@ -104,16 +154,31 @@ export async function startFakeJira(tools: readonly StubTool[] = JIRA_TOOLS): Pr
       case 'listJiraIssueComments': {
         if (found === undefined) return refused(`Issue "${String(args.issueIdOrKey)}" not found`, 404)
         const comments = (found.comments ?? []).map((body, index) => ({ id: String(20_000 + index), author: { displayName: 'Reporter One' }, body, created: WHEN }))
-        return text({ data: { startAt: 0, maxResults: 100, total: comments.length, isLast: true, comments } })
+        const from = Number(args.startAt ?? 0)
+        const to = from + own.commentPage
+        return text({ data: { startAt: from, maxResults: own.commentPage, total: comments.length, isLast: to >= comments.length, comments: comments.slice(from, to) } })
+      }
+      case 'getConfluenceContent': {
+        const page = own.pages.find(({ id, tiny }) => id === args.contentId || (tiny !== undefined && tiny === args.contentId))
+        return page === undefined ? refused('getConfluenceContent failed: 404. The content was not found, or you may not see it.', 404) : text({ data: pageForm(page) })
       }
       case 'searchJiraIssuesUsingJql': {
         const parent = /^parent = "([A-Z0-9_]+-\d+)" ORDER BY rank$/u.exec(String(args.jql))?.[1]
-        if (parent === undefined) return refused('Error in the JQL Query', 400)
-        const children = own.issues.filter((issue) => issue.parent === parent)
+        // The own fields: a search of its own, in pages like the others.
+        const whole = args.view === 'evidence' ? /^key = "([A-Z0-9_]+-\d+)" OR parent = "\1" ORDER BY created$/u.exec(String(args.jql))?.[1] : undefined
+        const open = OPEN_EPICS.exec(String(args.jql))
+        if (parent === undefined && open === null && whole === undefined) return refused('Error in the JQL Query', 400)
+        const found =
+          open === null
+            ? own.issues.filter((issue) => (whole === undefined ? issue.parent === parent : issue.key === whole || issue.parent === whole))
+            : own.issues.filter((issue) => levelOf(issue) === 1 && issue.status?.key !== 'done' && (open[1] === undefined || issue.own === true)).toSorted((one, other) => Number(other.id) - Number(one.id))
         const from = Number(/^page-(\d+)$/u.exec(String(args.nextPageToken ?? 'page-0'))?.[1])
         const to = from + Math.min(own.pageSize, Number(args.maxResults))
-        const isLast = to >= children.length
-        return text({ data: { issues: children.slice(from, to).map(issueForm), isLast, ...(isLast ? {} : { nextPageToken: `page-${to}` }) } })
+        const isLast = to >= found.length
+        const asked = args.fields as string[]
+        const rows = found.slice(from, to)
+        const issues = whole !== undefined ? rows.map((issue) => ({ id: issue.id, key: issue.key, fields: { summary: issue.summary, customFields: customFields(issue) } })) : rows.map(issueForm).map((issue) => ({ ...issue, fields: Object.fromEntries(Object.entries(issue.fields as object).filter(([name]) => asked.includes(name))) }))
+        return text({ data: { issues, isLast, ...(isLast ? {} : { nextPageToken: `page-${to}` }) } })
       }
       default:
         return text({ data: { done: true } })
@@ -123,5 +188,5 @@ export async function startFakeJira(tools: readonly StubTool[] = JIRA_TOOLS): Pr
     own.calls.push({ tool, args })
     return (await own.answer?.(tool, args)) ?? reply(tool, args)
   }
-  return Object.assign(own, { reply: answered }, await startServiceStub({ bearer: { [JIRA_TOKEN]: 'jira' }, tools, answer: answered, refuse: (method, tool) => own.refuse?.(method, tool) }))
+  return Object.assign(own, { reply: answered }, await startServiceStub({ bearer: { [JIRA_TOKEN]: 'jira', [JIRA_TOKEN_AGAIN]: 'jira' }, tools, answer: answered, refuse: (method, tool) => own.refuse?.(method, tool) }))
 }

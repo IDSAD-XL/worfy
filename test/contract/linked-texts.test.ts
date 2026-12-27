@@ -15,6 +15,7 @@ import { asksHandlers } from '../../src/main/ipc/asks'
 import { registerIpc } from '../../src/main/ipc/index'
 import { MaskingStore, maskingFile } from '../../src/main/masking/store'
 import { installNotifications, Notifier, NOTIFY_INTERVAL_MS, TicketNotes, type Note, type SharedNote, type SharedTicketNote, type TicketNote } from '../../src/main/notify'
+import { mcpCallTitle } from '../../src/shared/agent/codex-request'
 import type { AgentEvent, OpenRequestEvent } from '../../src/shared/agent/events'
 import { ASK_TEXT_MAX, type Ask, type AskList, type AskSourceSession, type ProductTurn } from '../../src/shared/asks/asks'
 import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
@@ -194,6 +195,19 @@ describe('the Asks of a Project', () => {
     expect((await one(LINKED)).text).toBe('mcp__‹SECRET_1›: password,id\n‹PASSWORD_1›,1')
   })
 
+  it('the question about an MCP tool on Codex: masked as it came, then its hidden characters spelled out, in the Ask and in the status block (worfy-polish ticket 509)', async () => {
+    const request = { ...permission({ text: 'an argument' }, 'mcp__x__read'), title: mcpCallTitle(`x\u200B${BY_HAND}\n`, 'read') } as OpenRequestEvent
+    live.get(ID)!.requests = [request]
+    expect((await one(WINDOW)).text).toBe(`Codex wants to call the tool read of the MCP server x\\u200B${BY_HAND}\\u000A`)
+    expect((await one(LINKED)).text).toBe('Codex wants to call the tool read of the MCP server x\\u200B‹SECRET_1›\\u000A')
+    const { projectStatusFacts } = await import('../../src/main/agent/app-orchestrators')
+    const { ask } = projectStatusFacts({ requests: [request], tickets: null, snapshot: null, waveEpic: null })
+    // A mask that hides the word at a boundary, as the detectors do: `\\u200B` spelled out before it ends in a letter.
+    const mask = (text: string): string => text.replace(new RegExp(`(?<![A-Za-z0-9])${BY_HAND}`, 'gu'), '‹SECRET_1›')
+    expect(ask?.(mask)).toBe('permission: Codex wants to call the tool read of the MCP server x\\u200B‹SECRET_1›\\u000A')
+    expect(requestOf(request, 1).words?.(mask)).toBe('Codex wants to call the tool read of the MCP server x\\u200B‹SECRET_1›\\u000A')
+  })
+
   it('names the network access a Codex request without a command asks for, its host masked apart from the words around it', async () => {
     const asks = (network: unknown, command: string | null = null): OpenRequestEvent => ({ ...permission({ command, cwd: repo, network }, 'commandExecution'), title: 'Codex wants to run a command', description: 'the registry' }) as OpenRequestEvent
     live.get(ID)!.requests = [asks({ host: `${BY_HAND}.example.com`, protocol: 'https' })]
@@ -299,7 +313,7 @@ describe('the Asks of a Project', () => {
 
   it('of a closed Session is masked by the table the store keeps, of either Vendor', async () => {
     const table = store.table({ vendor: 'codex', id: 'thread-1' })
-    table.placeholderFor('SECRET', 'Kestrel')
+    table.hide('Kestrel')
     store.saveTable({ vendor: 'codex', id: 'thread-1' }, table)
     read = () => ({ ...nothing, sessions: [source('thread-1', { restart: { reason: '`ping Kestrel` may or may not have run', at: 1 } })] })
     expect((await one(LINKED)).text).toBe('`ping ‹SECRET_1›` may or may not have run')
@@ -308,7 +322,7 @@ describe('the Asks of a Project', () => {
   it('what is found in the text of a closed Session, or of none, is not saved: no chat shows it', async () => {
     const closed = { vendor: 'codex' as const, id: 'thread-1' }
     const table = store.table(closed)
-    table.placeholderFor('SECRET', 'Kestrel')
+    table.hide('Kestrel')
     store.saveTable(closed, table)
     const before = readFileSync(maskingFile(join(root, 'data')), 'utf8')
     const run = { id: 'run-1', epic: 'demo', stop: { reason: 'turn-error' as const, at: 1, detail: `API said ${TOKEN}` } }

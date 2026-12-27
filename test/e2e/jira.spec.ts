@@ -65,7 +65,8 @@ test('an epic opened by its key, Start work, Triage, In work after a restart, Un
     await list(window).getByRole('textbox', { name: 'Key or link' }).fill('ST-1')
     await list(window).getByRole('button', { name: 'Open' }).click()
     await expect(epic(window).getByRole('heading', { name: 'Export of reports to CSV and PDF' })).toBeVisible()
-    await expect(epic(window).getByRole('listitem')).toHaveCount(3)
+    await expect(epic(window).getByRole('heading', { name: 'Stories: 3, 1 closed' })).toBeVisible()
+    await expect(epic(window).getByRole('region', { name: 'What the agents will get' }).getByText('3 comments')).toBeVisible()
     await expect(epic(window).getByText('Start work sends the text of these issues')).toBeVisible()
     await epic(window).getByRole('button', { name: 'Start work' }).click()
     await expect(list(window).getByRole('button', { name: /Export of reports/u })).toBeVisible()
@@ -87,14 +88,16 @@ test('an epic opened by its key, Start work, Triage, In work after a restart, Un
     await first.close()
   }
 
-  const asked = jira.calls.length
+  // The list of open epics is read as the view opens; the epic In work comes from the disk.
+  const issuesRead = () => jira.calls.filter((call) => call.tool === 'getJiraIssue').length
+  const asked = issuesRead()
   const second = await start()
   try {
     const { window } = second
     await viewButton(window, 'jira').click()
     await list(window).getByRole('button', { name: /Export of reports/u }).click()
     await expect(epic(window).getByText('Download the orders report as CSV')).toBeVisible()
-    expect(jira.calls.length).toBe(asked)
+    expect(issuesRead()).toBe(asked)
     await expect(window.getByRole('region', { name: 'Triage' }).getByText('Two stories say different things')).toBeVisible()
     await epic(window).getByRole('button', { name: 'Unlink' }).click()
     await window.getByRole('dialog', { name: 'Unlink ST-1?' }).getByRole('button', { name: 'Unlink' }).click()

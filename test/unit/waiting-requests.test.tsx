@@ -88,6 +88,15 @@ describe('useWaitingRequests', () => {
     expect(useSessionLogs.getState().logs.s?.events.map((each) => each.type)).toEqual(['question_resolved', 'permission_request'])
   })
 
+  it("main's answer brings a request before its own event comes: one card", async () => {
+    open = [PERMISSION, QUESTION]
+    const { loadOpenRequests, acceptAgentEvent, useSessionLogs } = await modules()
+    await loadOpenRequests('s')
+    acceptAgentEvent({ sessionId: 's', event: PERMISSION })
+    acceptAgentEvent({ sessionId: 's', event: QUESTION })
+    expect(useSessionLogs.getState().logs.s?.events.map((each) => each.type)).toEqual(['permission_request', 'question_request'])
+  })
+
   it('a card answered here: the moment between its resolution and the state leaving needs_permission asks main nothing and shows no line', async () => {
     open = [QUESTION]
     const { useWaitingRequests, acceptAgentEvent, ASK_OPEN_REQUESTS_AFTER_MS } = await modules()

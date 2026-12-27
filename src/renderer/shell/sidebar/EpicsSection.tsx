@@ -8,6 +8,7 @@ import { openEpicOverview } from '../../epic-overview/open'
 import { useNow } from '../../limits/useLimits'
 import { ageText } from '../../pr-inbox/usePrInbox'
 import { readableReason, windowMachine } from '../../ipc'
+import { isLeaving } from '../../projects/switch-hold'
 import { activeProject, openProject, useProjects } from '../../projects/useProjects'
 import { setView, useNavigation } from '../../session/navigation'
 import { setAppSettings, useAppSettings } from '../../settings/useAppSettings'
@@ -271,25 +272,29 @@ export default function EpicsSection() {
   const [failure, setFailure] = useState<string | null>(null)
   /** The view on screen before the first click of a double click: that click shows the Canvas. */
   const viewBefore = useRef<ShellView>('canvas')
+  /** The number of the last press: what an older one waits for a Project to open does not take its place. */
+  const presses = useRef(0)
   const onFocus = useCallback(
     (of: ProjectView, epic: string, press: number) => {
       // A third quick click belongs to the double click before it: the overview that one opened stays.
       if (press > 2) return
       setFailure(null)
       if (press < 2) viewBefore.current = useNavigation.getState().view
+      const mine = ++presses.current
       // The Epic is on the Canvas, and the window may show another view (worfy-polish ticket 451).
       const show = () => {
         setView('canvas')
         focusEpic(of.id, epic)
       }
-      if (of.id === project?.id) {
+      if (of.id === project?.id && !isLeaving(of.id)) {
         show()
         return
       }
       // The Canvas of the other Project takes the request once it shows (canvas/sources/epics.ts).
       void openProject(windowMachine(), of.id).then((refused) => {
-        if (refused === undefined) show()
-        else setFailure(`${of.name} could not be opened: ${readableReason(refused)}`)
+        if (refused === undefined) {
+          if (mine === presses.current) show()
+        } else if (refused !== null) setFailure(`${of.name} could not be opened: ${readableReason(refused)}`)
       })
     },
     [project?.id],
@@ -299,17 +304,19 @@ export default function EpicsSection() {
   const onOpen = useCallback(
     (of: ProjectView, epic: string) => {
       setFailure(null)
+      const mine = ++presses.current
       const open = () => {
         setView(viewBefore.current)
         openEpicOverview(of.id, epic)
       }
-      if (of.id === project?.id) {
+      if (of.id === project?.id && !isLeaving(of.id)) {
         open()
         return
       }
       void openProject(windowMachine(), of.id).then((refused) => {
-        if (refused === undefined) open()
-        else setFailure(`${of.name} could not be opened: ${readableReason(refused)}`)
+        if (refused === undefined) {
+          if (mine === presses.current) open()
+        } else if (refused !== null) setFailure(`${of.name} could not be opened: ${readableReason(refused)}`)
       })
     },
     [project?.id],

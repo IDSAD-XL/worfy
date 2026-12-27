@@ -44,7 +44,7 @@ describe('runCheckpoint over the fixtures', () => {
       noWaveSince: false,
       waiting: null,
       stopping: null,
-      stoppingLeft: [],
+      stoppingLeft: null,
       edits: { add: [], remove: [] },
       stopped: null,
       cutOff: { after: 'quit', at: '2026-11-03T10:00:20.000Z' },
@@ -184,7 +184,7 @@ describe('runCheckpoint, line by line', () => {
       ],
       edits: { add: [], remove: [] },
       stopping: null,
-      stoppingLeft: [],
+      stoppingLeft: null,
       stopped: null,
       // Continued after the update, and killed since: no end, and no run-suspended after the run-continued.
       cutOff: { after: 'crash', at: '2026-11-04T08:00:20.000Z' },
@@ -244,8 +244,18 @@ describe('what a person asked before the restart (worfy-polish ticket 315)', () 
   it('the Tickets the line of the Stop leaves to the next Run; none in a journal of a build before that field, nor once the Run went on (worfy-polish 499)', () => {
     const left = line('alpha', { kind: 'run-stopping', reason: 'user-stop', wave: 1, tickets: [], inWork: [], left: ['01'] })
     expect(read(left)).toMatchObject({ stopping: 'user-stop', stoppingLeft: ['01'], resumable: [] })
-    expect(read(stopping)?.stoppingLeft).toEqual([])
-    expect(read(left, suspended, continued)).toMatchObject({ stopping: null, stoppingLeft: [] })
+    expect(read(stopping)?.stoppingLeft).toBeNull()
+    expect(read(left, suspended, continued)).toMatchObject({ stopping: null, stoppingLeft: null })
+  })
+
+  it('a Ticket of that line whose status changed after it is not among them: it is done, or somebody has claimed it (worfy-polish 509)', () => {
+    const left = line('alpha', { kind: 'run-stopping', reason: 'user-stop', wave: 1, tickets: [], inWork: [], left: ['01', '02'] })
+    for (const state of ['done', 'claimed'] as const) expect(read(left, line('alpha', { kind: 'ticket-status', ticket: '01', state })), state).toMatchObject({ stopping: 'user-stop', stoppingLeft: ['02'] })
+    expect(read(line('alpha', { kind: 'ticket-status', ticket: '01', state: 'claimed' }), left)?.stoppingLeft).toEqual(['01', '02'])
+    // None of them is left, which is not a line that names no list.
+    const each = ['01', '02'].map((ticket) => line('alpha', { kind: 'ticket-status', ticket, state: 'claimed' }))
+    expect(read(left, ...each)?.stoppingLeft).toEqual([])
+    expect(read(stopping, ...each)?.stoppingLeft).toBeNull()
   })
 
   it('a run-suspended after the run-stopped, as the version before wrote it at a quit during a Force stop: the Run has ended', () => {

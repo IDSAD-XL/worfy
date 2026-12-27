@@ -109,6 +109,54 @@ describe('a Ticket without a PR merged into `master`', () => {
     expect(await mergedInRun(PROFILE)).toBeNull()
   })
 
+  it('the path reads the status changes of the Ticket from the branch the Profile names (worfy-polish ticket 509)', async () => {
+    git(T('09:30'), 'checkout', '-q', '-b', 'trunk', 'master~2')
+    mkdirSync(join(repo, '.scratch', 'e', 'issues'), { recursive: true })
+    for (const [at, status] of [['09:40', 'open'], ['09:50', 'claimed']] as const) {
+      writeFileSync(join(repo, '.scratch', 'e', 'issues', '01-one.md'), `# 01\n\nStatus: ${status}\n`)
+      git(T(at), 'add', '-A')
+      git(T(at), 'commit', '-q', '-m', `docs: 01 ${status}`)
+    }
+    git(T('09:55'), 'checkout', '-q', 'master')
+    // The Tickets root is there, without the file.
+    mkdirSync(join(repo, '.scratch'), { recursive: true })
+    const reader = (mainBranch: string): TicketPathReader =>
+      new TicketPathReader({ projectRoot: () => repo, profile: () => Promise.resolve({ ...PROFILE, mainBranch }), gh: noGithub, tickets: () => Promise.resolve([]), harnessHome: join(dir, 'harness'), now: () => Date.parse(T('12:00')) })
+    const begins = async (mainBranch: string): Promise<string | null> => {
+      const state = await reader(mainBranch).read('p', { epic: 'e', num: 1, state: 'work', branch: null, statusAt: T('10:02') })
+      if (state.state !== 'read') throw new Error(`the path is not read: ${JSON.stringify(state)}`)
+      const start = state.path.attempts[0]?.start ?? null
+      return start === null ? null : new Date(start).toISOString()
+    }
+    expect(await begins('trunk')).toBe(T('09:50'))
+    // Merged locally, so the claim nobody has pushed counts.
+    git(T('09:56'), 'remote', 'add', 'origin', join(dir, 'nowhere.git'))
+    git(T('09:56'), 'update-ref', 'refs/remotes/origin/trunk', 'trunk~1')
+    expect(await begins('trunk')).toBe(T('09:50'))
+    // No claim there: the path begins with the first commit of the Ticket's branch.
+    expect(await begins('master')).toBe(T('10:20'))
+  })
+
+  it('the Profile of the app gives `worktree.base` as it is written: its remote is told from a branch by the repository alone (worfy-polish ticket 509)', async () => {
+    const profile = { name: 'shop', mode: 'full', finish: 'local-green', mainBranch: 'upstream/master', pipeline: DEFAULT_PIPELINE, pipelineReason: null }
+    vi.doMock('../../src/main/workflow/profile', async (original) => ({
+      ...(await original<object>()),
+      readPipelineProfile: () => Promise.resolve({ ok: true, profile }),
+      readGithubAccount: () => Promise.resolve({ account: null, reason: null }),
+      accountUnreadReason: () => null,
+    }))
+    vi.doMock('../../src/main/github/gate-queue', async (original) => ({ ...(await original<object>()), readCrossMachineGate: () => Promise.resolve({ gate: null }) }))
+    vi.doMock('../../src/main/harness/script-env', async (original) => ({ ...(await original<object>()), harnessScriptEnv: () => Promise.resolve({}) }))
+    try {
+      const { appProfile } = await import('../../src/main/ipc/runs')
+      expect(await appProfile(repo)).toMatchObject({ name: 'shop', mainBranch: 'upstream/master' })
+    } finally {
+      vi.doUnmock('../../src/main/workflow/profile')
+      vi.doUnmock('../../src/main/github/gate-queue')
+      vi.doUnmock('../../src/main/harness/script-env')
+    }
+  })
+
   it('a main branch of another remote: the local branch of its name, unless one has the whole name (worfy-polish ticket 503)', async () => {
     const profile = { ...PROFILE, mainBranch: 'upstream/master' }
     // No such remote: `upstream/master` is a name like any other.

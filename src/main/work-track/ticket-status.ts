@@ -3,9 +3,11 @@
 // Run is written nowhere (ADR-0092), but git holds it: the history of main (almost all squash merges) and
 // the remote branches not in main. Two `git log -p` calls over `.scratch/*/issues/*.md`:
 //
-// - main (`origin/main`; a repository without it — `HEAD`) from the start of the period;
-// - the remote branches, `--remotes --not <main>`, from BRANCH_LOOKBACK_DAYS before it: a squash in the
-//   period repeats changes its branch made before the period, and only the branch commit tells them apart.
+// - the main branch (`mainBranch` of src/main/workflow/main-ref.ts: by the Profile, on its remote, else the local one; a
+//   repository with neither — `HEAD`) from the start of the period;
+// - the remote branches, `--remotes --not <main>` (beside a local main the folder's own branch too), from
+//   BRANCH_LOOKBACK_DAYS before it: a squash in the period repeats changes its branch made before the period, and only
+//   the branch commit tells them apart.
 //
 // A change is a header `Status:` line whose state differs before and after a commit; a new Ticket file
 // counts only when it is created already claimed or done. A change on main whose new value a branch also
@@ -21,6 +23,7 @@ import { createInterface } from 'node:readline'
 import type { TicketStatusState } from '../../shared/autopilot/journal'
 import type { WorkFact } from '../../shared/work-track/facts'
 import { parseStatusValue, statusInstant, statusLineValue } from '../../shared/work-track/status-value'
+import { mainBranch } from '../workflow/main-ref'
 
 /** How far before the period the branches are read: a branch commit precedes its squash by hours or days. */
 export const BRANCH_LOOKBACK_DAYS = 14
@@ -30,7 +33,6 @@ export const GIT_LOG_TIMEOUT_MS = 60_000
 const HEADER_LINES = 15
 const DAY_MS = 86_400_000
 
-const MAIN_REF = 'origin/main'
 const PATHSPEC = '.scratch/*/issues/*.md'
 /** Where the Tickets root is in the repository, from its top: `.scratch/` unless the caller says. */
 const DEFAULT_PREFIX = '.scratch/'
@@ -47,6 +49,10 @@ export interface ReadTicketStatusOptions {
   since: string
   /** The end of the period, ISO, not included; absent — up to now. */
   until?: string
+  /** `worktree.base` of the Profile, which may name the main branch; null or absent when it names none. */
+  base?: string | null | undefined
+  /** `workflow.finish` of the Profile: with `local-green` the Tickets are merged into the local main branch, which no remote may have yet. */
+  finish?: 'pr-green-ci' | 'local-green' | null | undefined
   /** The git program; `git` on the PATH by default. */
   git?: string
   timeoutMs?: number
@@ -98,12 +104,13 @@ interface RawChange {
 export async function readTicketStatusChanges(options: ReadTicketStatusOptions): Promise<TicketStatusChange[]> {
   const since = Date.parse(options.since)
   const until = options.until === undefined ? Infinity : Date.parse(options.until)
-  const main = await mainRef(options)
-  if (main === null) return []
+  const sides = await sidesOf(options)
+  if (sides === null) return []
+  const { main, branches } = sides
   const branchSince = new Date(since - BRANCH_LOOKBACK_DAYS * DAY_MS).toISOString()
   const [onMain, onBranches] = await Promise.all([
     readLog(options, [`--since=${new Date(since).toISOString()}`, main], 'main'),
-    readLog(options, [`--since=${branchSince}`, '--remotes', '--not', main], 'branch'),
+    readLog(options, [`--since=${branchSince}`, ...branches, '--not', main], 'branch'),
   ])
 
   // The same change on several branches (a branch rebased and pushed under another name) counts once.
@@ -156,12 +163,23 @@ function valueKey(change: RawChange): string {
   return `${change.epic}\n${change.ticket}\n${change.toValue}`
 }
 
-/** `origin/main`, else `HEAD`; null for a repository with no commit. Rejects outside a repository. */
-async function mainRef(options: ReadTicketStatusOptions): Promise<string | null> {
-  for (const ref of [MAIN_REF, 'HEAD']) {
-    const lines = await runGit(options, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], () => undefined, true)
-    if (lines === 0) return ref
+/**
+ * The ref the history of main is read from, and those the branches are: the main branch of its remote, else the local
+ * one, else `HEAD`; with `local-green` the local one first, which the list of Tickets is read from too. Beside a local
+ * main the folder's own branch is one of the branches: no remote may hold it. Null for a repository with no commit.
+ * Rejects outside a repository.
+ */
+async function sidesOf(options: ReadTicketStatusOptions): Promise<{ main: string; branches: string[] } | null> {
+  const ask = async (args: string[]): Promise<string> => {
+    const lines: string[] = []
+    return (await runGit(options, args, (line) => lines.push(line), true)) === 0 ? lines.join('\n') : ''
   }
+  const head = (await runGit(options, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], () => undefined, true)) === 0
+  for (const where of options.finish === 'local-green' ? (['local', 'remotes'] as const) : (['remotes', 'local'] as const)) {
+    const { commit } = await mainBranch(ask, options.base, where)
+    if (commit !== null) return { main: commit.ref, branches: ['--remotes', ...(where === 'local' && head ? ['HEAD'] : [])] }
+  }
+  if (head) return { main: 'HEAD', branches: ['--remotes'] }
   await runGit(options, ['rev-parse', '--git-dir'], () => undefined)
   return null
 }

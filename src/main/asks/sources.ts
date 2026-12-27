@@ -30,7 +30,7 @@
 //
 // A Session's request event in main carries no time, so an Ask's time is when the hub first saw the request (or the
 // error of a Session already in `error`), kept while it stays open: a build for another reason gives the same list.
-import { codexRequestWords } from '../../shared/agent/codex-request'
+import { codexRequestWords, isMcpCallTitle } from '../../shared/agent/codex-request'
 import type { AgentEvent, OpenRequestEvent } from '../../shared/agent/events'
 import type { AskSourceRequest, AskSourceRun, AskSourceSchedule, AskSourceSession, AskSourceAutopilot } from '../../shared/asks/asks'
 import type { SessionNodeView } from '../../shared/ipc/sessions'
@@ -41,6 +41,7 @@ import type { AcceptanceState } from '../../shared/ipc/acceptance'
 import type { AutopilotState } from '../../shared/ipc/autopilot'
 import type { AcceptanceRow } from '../../shared/ipc/acceptance'
 import { projectOfRun } from '../../shared/schedules/schedule'
+import { visible } from '../../shared/visible'
 import type { SessionRegistry } from '../agent/session'
 import { projectOfPath } from '../assistant/core/sources'
 import type { PrInboxSource } from '../notify'
@@ -151,6 +152,7 @@ export function requestOf(event: OpenRequestEvent, now: number): AskSourceReques
   const said = codexRequestWords(event.toolName, event.input)
   const text = command ?? event.title ?? event.description ?? event.toolName
   if (said !== null) return { ...asked, text, words: said.words }
+  if (command === null && isMcpCallTitle(event.title)) return { ...asked, text, words: (mask) => visible(mask(text)) }
   return command === null ? { ...asked, text } : { ...asked, text, tool: event.toolName }
 }
 

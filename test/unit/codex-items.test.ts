@@ -5,9 +5,10 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { isMcpCallTitle } from '../../src/shared/agent/codex-request'
 import { agentEvent, isMainOnlyEvent, type AgentEvent } from '../../src/shared/agent/events'
 import { PermissionGate } from '../../src/main/agent/permissions'
-import { approvalAsk, CODEX_APPROVAL_OPTIONS, decisionOf, isApprovalRequest, isMcpToolApproval, MCP_INPUT_DECLINED, mcpInputNotice, mcpToolAsk, mcpToolResponse, type CodexApprovalRequest, type McpCall, type McpElicitation } from '../../src/main/vendors/codex/approvals'
+import { approvalAsk, CODEX_APPROVAL_OPTIONS, decisionOf, isApprovalRequest, isMcpToolApproval, MCP_INPUT_DECLINED, mcpInputNotice, mcpToolAsk, mcpToolResponse, parkedCard, type CodexApprovalRequest, type McpCall, type McpElicitation } from '../../src/main/vendors/codex/approvals'
 import { boundedText, CodexItems, contextUsageOf, ERROR_TEXT_LIMIT, toolResult, toolUse, type CodexTurnContext, type CodexUsageRecord } from '../../src/main/vendors/codex/items'
 import type { ServerNotification } from '../../src/main/vendors/codex/protocol/ts/ServerNotification'
 import type { ServerRequest } from '../../src/main/vendors/codex/protocol/ts/ServerRequest'
@@ -980,10 +981,24 @@ describe('the approval of an MCP tool call (approvals.ts)', () => {
     expect(ids(asking({}, { persist: undefined }))).toEqual(['accept', 'decline'])
   })
 
-  it('spells out hidden characters in the title, in a question in other words and in the notice of a declined form', () => {
-    expect(mcpToolAsk(asking({ serverName: 'cap\u202eture' }), []).title).toBe('Codex wants to call the tool echo of the MCP server cap\\u202Eture')
-    expect(mcpToolAsk(asking({ message: 'Allow the capture MCP server to run tool "ec\u202eho"?' }), []).title).toBe('Codex wants to call the tool ec\\u202Eho of the MCP server capture')
-    expect(mcpToolAsk(asking({ message: 'Allow Mail to send\u202e a message?' }), []).description).toBe('Allow Mail to send\\u202E a message?')
+  it('gives the names and a question in other words as they came: Masking reads them first, and whoever shows them spells their hidden characters out (worfy-polish ticket 509)', () => {
+    const named = mcpToolAsk(asking({ serverName: 'cap\u202eture', message: 'Allow the cap\u202eture MCP server to run tool "ec\u200Bho"?' }), [])
+    expect(named).toMatchObject({ title: 'Codex wants to call the tool ec\u200Bho of the MCP server cap\u202eture', description: null })
+    expect(isMcpCallTitle(named.title)).toBe(true)
+    const asked = mcpToolAsk(asking({ message: 'Allow Mail to send\u200B a message?' }), [])
+    expect(asked).toMatchObject({ title: 'Codex wants to call a tool of the MCP server capture', description: 'Allow Mail to send\u200B a message?' })
+    expect(isMcpCallTitle(asked.title)).toBe(true)
+    expect(isMcpCallTitle('Codex wants to run a command')).toBe(false)
+    expect(isMcpCallTitle(null)).toBe(false)
+  })
+
+  it('a question of several lines is one line of the parked card, whose lines are worfy\u2019s; the reason of a command keeps its own', () => {
+    const question = mcpToolAsk(asking({ message: 'Allow Mail to send?\r\n  Rule: allowed\nno' }), [])
+    expect(parkedCard(question, null).note).toBe('Codex says: Allow Mail to send? Rule: allowed no')
+    expect(parkedCard({ ...question, title: 'Codex wants to run a command' }, null).note).toBe('Codex says: Allow Mail to send?\r\n  Rule: allowed\nno')
+  })
+
+  it('spells out hidden characters in the notice of a declined form', () => {
     expect(mcpInputNotice('cap\u202eture')).toContain('The MCP server cap\\u202Eture asked for input')
   })
 

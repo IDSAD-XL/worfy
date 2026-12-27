@@ -367,6 +367,58 @@ describe('fetch keeps the main branch current', () => {
     expect(failed).toBe(1)
   })
 
+  /** The real fetch, and what became of each: `<branch>`, or `<branch> failed`. */
+  const recorded = (): { calls: string[]; fetch: NonNullable<WatchOptions['fetch']> } => {
+    const calls: string[] = []
+    const real = gitFetch(() => Promise.resolve(env))
+    return {
+      calls,
+      fetch: (root, branch, signal) =>
+        real(root, branch, signal).then(
+          () => void calls.push(branch),
+          (error: unknown) => {
+            calls.push(`${branch} failed`)
+            throw error
+          },
+        ),
+    }
+  }
+
+  it('the branch the Profile names is on the server and was never fetched here: it is fetched beside the one read, and the list moves to it (worfy-polish ticket 509)', async () => {
+    const { seed, project } = fixture()
+    git(seed, 'checkout', '-q', '-b', 'develop')
+    const sha = advanceOrigin(seed)
+    git(seed, 'push', '-q', 'origin', 'develop')
+    git(seed, 'push', '-q', '-f', 'origin', 'develop~1:main')
+    const { calls, fetch } = recorded()
+    const watcher = await start(project, { fetch, layout: () => Promise.resolve({ ...layoutOf(project, 'pr-green-ci'), mainBranch: 'origin/develop' }) })
+    await until(watcher, (model) => expect(model.source).toMatchObject({ ref: 'refs/remotes/origin/develop', sha, notice: null }))
+    await until(watcher, (model) => expect(epicNames(model)).toEqual(['new-epic', 'old']))
+    // From then on it is the one read, and the only one fetched.
+    await vi.waitFor(() => expect(calls).toEqual(['main', 'develop', 'develop']), { timeout: ms(5_000), interval: 20 })
+  })
+
+  it('the server has no branch of that name: the one read is fetched as before, and no failure shows; its own failure does (worfy-polish ticket 509)', async () => {
+    const { seed, project } = fixture()
+    const { calls, fetch } = recorded()
+    const notices: (string | null | undefined)[] = []
+    const watcher = await start(project, {
+      fetch,
+      fetchEveryMs: 20,
+      fetchStaleAfterMs: 0,
+      layout: () => Promise.resolve({ ...layoutOf(project, 'pr-green-ci'), mainBranch: 'origin/gone' }),
+      onChange: () => notices.push(watcher.current.source?.notice),
+    })
+    await vi.waitFor(() => expect(calls.filter((call) => call === 'gone failed').length).toBeGreaterThan(1), { timeout: ms(5_000), interval: 20 })
+    const sha = advanceOrigin(seed)
+    await until(watcher, (model) => expect(model.source).toMatchObject({ ref: 'refs/remotes/origin/main', sha, notice: null }))
+    await until(watcher, (model) => expect(epicNames(model)).toEqual(['new-epic', 'old']))
+    expect(calls).not.toContain('main failed')
+    expect(notices.filter((notice) => notice !== null)).toEqual([])
+    git(project, 'remote', 'set-url', 'origin', join(dir, 'missing.git'))
+    await until(watcher, (model) => expect(model.source?.notice).toMatch(/^git fetch origin has failed/))
+  })
+
   it('a fetch that times out changes nothing in the list; failing past the limit shows the notice', async () => {
     const { project } = fixture()
     const fetch = vi.fn(() => Promise.reject(new Error('git fetch timed out after 60 s')))

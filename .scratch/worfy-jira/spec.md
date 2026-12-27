@@ -292,7 +292,7 @@ Reader-у, ещё раз для ответов моделей до записи,
 | Ответ незнакомой формы | чтение останавливается, старый snapshot цел | «Jira answered in a form worfy does not know», кнопка отчёта |
 | Больше 100 story | ничего не отбрасывает молча: просит отметить до 100 | «240 stories. Choose up to 100 for Scoping» |
 | Очень длинный текст | Reader читает порциями, факты складывает код; из комментариев — последние 20 на story | «Read 20 of 64 comments, 44 older not read» |
-| Нет ни описания, ни story | размера нет, сразу вопрос «какой результат нужен» | `Ask the team` |
+| Нет ни описания, ни story, ни комментариев | размера нет, сразу вопрос «какой результат нужен» | `Ask the team` |
 | Jira epic закрыт посреди работы | Wave идёт дальше | Ask «PROJ-210 was closed in Jira»: Continue или Unlink |
 | Задача не найдена | ничего у себя не удаляет | «Deleted, or hidden from you» |
 | Задача перенесена | находит по id, обновляет ключ на экране; строки в Ticket-ах не трогает | «PROJ-12 is now OPS-40» |
@@ -404,7 +404,8 @@ token-ов и 2–2,5 минуты каждый. У каждого вопрос�
 | 1 | **02 ADR и слова** | решения записаны, отчёты trial 2 и 3 и принятый прототип лежат в исследовании | `docs/adr/`, `CONTEXT.md`, `docs/research/2026-12-23-jira-sync/` | S | — |
 | 2 | **15 Triage** | совет, класс и вопросы за пять минут; Masking со своей таблицей placeholder-ов, Reader отдельно, Stop; основа для «было / стало»; два замера с моделью | `src/main/jira/` (triage, masking, store), `src/shared/ipc/jira.ts`, `src/main/ipc/jira.ts`, `src/renderer/jira/` (`TriagePart.tsx`, `JiraView.tsx`), `src/main/vendors/one-shot.ts`, `src/main/vendors/claude/one-shot.ts`, `evals-history/jira-scoping/` | L | 01 |
 | 2 | **04 Сбои и права** | понятные состояния из таблицы сбоев, очередь и паузы, «Read only» для Session-ов | `src/main/integrations/proxy.ts`, `src/main/jira/` (client, link, pace), `src/shared/jira/state.ts`, `src/renderer/jira/JiraState.tsx`, `src/main/projects/settings.ts` | M | 01 |
-| 3 | **03 Что получат агенты** | все комментарии и страницы Confluence, свои поля команды, список непрочитанного, выбор из больше чем 100 story, группа Open epics | `src/main/jira/` (snapshot, triage, pages, open-epics), `src/shared/ipc/jira.ts`, `src/main/ipc/jira.ts`, `src/renderer/jira/` (`ContextList.tsx`, `OpenEpics.tsx`, `JiraView.tsx`) | L | 15 |
+| 3 | **03 Что получат агенты** | все комментарии и страницы Confluence, свои поля команды, список непрочитанного, выбор из больше чем 100 story | `src/main/jira/` (snapshot, triage, pages), `src/shared/ipc/jira.ts`, `src/main/ipc/jira.ts`, `src/renderer/jira/` (`ContextList.tsx`, `JiraView.tsx`) | L | 15 |
+| 3 | **17 Open epics** | список открытых epic-ов слева, свои сверху; вынесен из 03 2026-12-27, идёт параллельно | `src/main/jira/open-epics.ts`, `src/renderer/jira/OpenEpics.tsx`, `JiraView.tsx`, IPC Jira | M | 15 |
 | 4 | **05 Research и объём** | разбор готов: вопросы с вариантами, story, объём, риски — пока простым списком; Research заменяет основу; замер с моделью | `src/main/jira/research.ts`, `src/main/jira/history.ts`, `src/shared/jira/scoping.ts`, `src/shared/ipc/jira.ts`, `src/renderer/jira/ScopingPart.tsx` | L | 03 |
 | 5 | **09 Экран разбора** | экран по прототипу: ответ переставляет story и меняет объём; «Take all proposed», «Other answer», «Ask the team» с текстом для команды, «Research again» | `src/shared/jira/plan-state.ts`, `src/main/jira/store.ts`, `src/shared/ipc/jira.ts`, `src/renderer/jira/` (`ScopingPart.tsx`, `Questions.tsx`, `StoryBoard.tsx`, `SizeScale.tsx`) | L | 05 |
 | между 5 и 6 | **16 Продолжать ли Epic** | владелец разобрал свой Jira epic и отвечает, продолжать ли и что изменить | — | вопрос, без кода | 09 |

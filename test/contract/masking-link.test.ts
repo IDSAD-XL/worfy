@@ -35,7 +35,7 @@ import { ClaudeHomeSubscriptions, claudeHomeHandlers } from '../../src/main/ipc/
 import { appUrlMatcher, registerIpc, type IpcMainLike } from '../../src/main/ipc/index'
 import { claudeCanUseTool } from '../../src/main/vendors/claude/session'
 import { NO_CODEX_SESSIONS, type CodexSessions } from '../../src/main/vendors/codex/sessions-on-canvas'
-import { approvalAsk, type CodexApprovalRequest } from '../../src/main/vendors/codex/approvals'
+import { approvalAsk, mcpToolAsk, type CodexApprovalRequest, type McpElicitation } from '../../src/main/vendors/codex/approvals'
 import { codexSubagentTree, type CodexSubagents } from '../../src/main/vendors/codex/subagents'
 import type { Thread } from '../../src/main/vendors/codex/protocol/ts/v2/Thread'
 import type { ThreadItem } from '../../src/main/vendors/codex/protocol/ts/v2/ThreadItem'
@@ -472,6 +472,23 @@ describe('what a live Session sends (audit-2026-12-21 ticket 11)', () => {
     gate.cancelAll()
   })
 
+  it('the question about a call of an MCP tool on Codex: a word right after a hidden character is masked in the names and in the question (worfy-polish ticket 509)', async () => {
+    const b = await started()
+    b.answers.ownWords = ['Borealis']
+    const gate = new PermissionGate((event) => b.sink()(SESSION.id, event), () => undefined)
+    const asks = (serverName: string, message: string): void => {
+      const params = { threadId: 't', turnId: 'u', serverName, mode: 'form', message, requestedSchema: { type: 'object', properties: {} }, _meta: { codex_approval_kind: 'mcp_tool_call', tool_params: {} } }
+      void gate.ask({ ...mcpToolAsk({ id: 1, method: 'mcpServer/elicitation/request', params } as unknown as McpElicitation, []), signal: new AbortController().signal })
+    }
+    asks('x\u200BBorealis', 'Allow the x MCP server to run tool "read\u200BBorealis"?')
+    asks('mail', 'Send it to \u200BBorealis?')
+    expect(eventsOf(b.linkedEvents)).toMatchObject([
+      { title: 'Codex wants to call the tool read\u200B‹WORD_1› of the MCP server x\u200B‹WORD_1›' },
+      { title: 'Codex wants to call a tool of the MCP server mail', description: 'Send it to \u200B‹WORD_1›?' },
+    ])
+    gate.cancelAll()
+  })
+
   it('a password around a word of the Project’s list the Session’s table has goes to the Linked machine whole', async () => {
     const b = await started()
     b.answers.ownWords = ['Acme']
@@ -484,7 +501,7 @@ describe('what a live Session sends (audit-2026-12-21 ticket 11)', () => {
     const store = new MaskingStore(file)
     const table = store.table(SESSION)
     const words = ['r1', 'q1', 'm1', 'allow', 'high', 'default', 'user', 'failed', 'answered', 'on', 'hard-deny', 'outside', 'permission_request', 'window', '5m', 'other', SESSION.id, 'pending-1']
-    for (const word of words) table.placeholderFor('SECRET', word)
+    for (const word of words) table.hide(word)
     store.saveTable(SESSION, table)
     const b = await started(store)
     const events: AgentEvent[] = [
@@ -579,6 +596,10 @@ describe('what a live Session sends (audit-2026-12-21 ticket 11)', () => {
     const piece = (await b.window('agent.maskPiece', { sessionId: SESSION.id, value: 'Nightjar' })) as { value: { placeholder: string } }
     b.sink()(SESSION.id, says(`Nightjar, ${TOKEN}`))
     expect(eventsOf(b.linkedEvents)).toEqual([says(`${piece.value.placeholder}, ‹API_KEY_1›`)])
+    // A plain word a detector found there stays in the other texts, and the one hidden by hand does not (worfy-polish ticket 512).
+    await b.window('agent.maskPaste', { sessionId: SESSION.id, text: "API_KEY='meadow'" })
+    b.sink()(SESSION.id, says('a Nightjar over the meadow'))
+    expect(eventsOf(b.linkedEvents).at(-1)).toEqual(says(`a ${piece.value.placeholder} over the meadow`))
     expect(valuesNow()).toEqual(before)
   })
 
@@ -643,7 +664,7 @@ describe('what a live Session sends (audit-2026-12-21 ticket 11)', () => {
     it('a value over several lines, hidden by hand, sends none of them', async () => {
       const store = new MaskingStore(file)
       const table = store.table(SESSION)
-      table.placeholderFor('SECRET', 'Nightjar plan\nstep one: Lisbon\nstep two: Porto')
+      table.hide('Nightjar plan\nstep one: Lisbon\nstep two: Porto')
       store.saveTable(SESSION, table)
       const b = await started(store)
       for (const line of ['Intro', 'The plan:', 'Nightjar plan', 'step one: Lisbon', 'step two: Porto', 'end', 'end']) b.sink()(SESSION.id, delta(`${line}\n`))
@@ -1453,7 +1474,7 @@ describe('the history of a Session read from the agent’s own transcript (worfy
   const WHOLE = /^(?:[^‹›]|‹[A-Z][A-Z_]*_\d+›)*$/u
   const pieceIn = (store: MaskingStore, session: MaskedSession): void => {
     const table = store.table(session)
-    table.placeholderFor('SECRET', PIECE)
+    table.hide(PIECE)
     store.saveTable(session, table)
   }
 
@@ -1585,7 +1606,7 @@ describe('the history of a Session read from the agent’s own transcript (worfy
       const bound: MaskedSession = { vendor: 'claude', id: BOUND }
       for (const session of [SESSION, bound]) {
         const table = h.store.table(session)
-        table.placeholderFor('SECRET', HAND)
+        table.hide(HAND)
         h.store.saveTable(session, table)
       }
       // The Agent tool's result is cut at 4000, its description at 500, a Subagent's last answer at 4000 and a task's summary at 500.
@@ -1639,8 +1660,8 @@ describe('the history of a Session read from the agent’s own transcript (worfy
       const UNDER = '_Wb5nQx8_'
       const SPLIT = 'Mf3kTr\nYp6wLd'
       const table = h.store.table(CODEX)
-      table.placeholderFor('SECRET', UNDER)
-      table.placeholderFor('SECRET', SPLIT)
+      table.hide(UNDER)
+      table.hide(SPLIT)
       h.store.saveTable(CODEX, table)
       // The tree as the Codex part reads it (codexSubagentTree): a Subagent whose task starts with UNDER and whose answer starts with SPLIT.
       const child = 'thread-9'

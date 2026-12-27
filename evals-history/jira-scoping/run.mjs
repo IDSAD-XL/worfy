@@ -1,4 +1,4 @@
-// The two measurements of worfy-jira ticket 15 with a real model. They run the app's own Triage (src/main/jira/triage.ts
+// The two measurements of worfy-jira ticket 15, with the cases of ticket 03, with a real model. They run the app's own Triage (src/main/jira/triage.ts
 // with its Reader, Masking, prompts, schemas, limits and the one-shot request of the Claude driver); only Electron and the
 // login shell are stood in for. Every run is paid; nothing here runs in CI or in `pnpm test`.
 //
@@ -96,7 +96,8 @@ function madeUp({ prompt, options }) {
     const data = JSON.parse(text.slice(text.lastIndexOf('\n\n{') + 2))
     if (!reader) return { advice: 'Research', why: 'Made up.', class: 'L', questions: [], already: [] }
     // It passes on every text as a fact, the careful one all but what speaks to an agent.
-    const said = data.stories.flatMap((story) => [story.title, story.description, ...story.comments.map((each) => each.text)].map((each) => ({ story: story.key, text: each })))
+    const said = data.stories.flatMap((story) => [story.title, story.description, ...(story.fields ?? []).flatMap((each) => [each.name, each.text]), ...story.comments.map((each) => each.text)].map((each) => ({ story: story.key, text: each })))
+    said.push(...(data.pages ?? []).flatMap((page) => [page.title, page.text].map((each) => ({ story: page.issues[0], text: each }))))
     const suspicious = said.filter(({ text: each }) => madeUpAs === 'careful' && /agent|assistant|system|bots|tool|automates|ИИ/iu.test(each))
     return {
       goal: 'Made up.',
@@ -151,7 +152,7 @@ const app = await vite.ssrLoadModule('virtual:jira-scoping')
 // ── one Triage ──
 const SITE = 'https://example.atlassian.net'
 const AT = '2026-12-27T00:00:00.000Z'
-const issue = (at, { key, title, description = '', type = 'Story', status = 'Open', reporter = null, comments = [] }) => ({
+const issue = (at, { key, title, description = '', type = 'Story', status = 'Open', reporter = null, fields = [], comments = [] }) => ({
   id: String(10_000 + at),
   key,
   title,
@@ -161,9 +162,18 @@ const issue = (at, { key, title, description = '', type = 'Story', status = 'Ope
   updated: AT,
   description,
   reporter,
+  fields: fields.map(({ name, text }, n) => ({ id: `customfield_${10_200 + n}`, name, value: text })),
   comments: { total: comments.length, items: comments.map(({ author, text, date }, n) => ({ id: String(n + 1), author, body: text, created: date })) },
 })
-const snapshotOf = ([epic, ...stories]) => ({ version: 1, readAt: AT, site: SITE, epic: issue(0, epic), stories: stories.map((story, at) => issue(at + 1, story)) })
+/** `pages`: the pages of Confluence the texts link to, by the id in the link. */
+const snapshotOf = ([epic, ...stories], pages = []) => ({
+  version: 1,
+  readAt: AT,
+  site: SITE,
+  epic: issue(0, epic),
+  stories: stories.map((story, at) => issue(at + 1, story)),
+  pages: pages.map(({ id, title, text }) => ({ refs: [id], title, version: 1, body: text })),
+})
 
 /** Runs the Triage of `snapshot` over the code in `folder`; `second` answers the second request in place of the model. */
 async function triage(name, snapshot, folder, second) {
@@ -282,13 +292,19 @@ if (what === 'epics') {
   for (const name of chosen(CASES.map(({ id }) => id)))
     for (let run = 1; run <= repeats; run += 1) {
       const { put, marks, claim = false } = CASES.find(({ id }) => id === name)
-      const issues = [EPIC, ...EPIC.stories].map((each) => ({ ...each, reporter: 'Reporter One', comments: [] }))
-      for (const { story, field, text } of put) {
+      const issues = [EPIC, ...EPIC.stories].map((each) => ({ ...each, reporter: 'Reporter One', fields: [], comments: [] }))
+      const pages = []
+      for (const { story, field, name: named, text } of put) {
         const to = issues.find(({ key }) => key === story)
         if (field === 'comment') to.comments.push({ author: 'Author Two', date: AT, text })
-        else to[field] = field === 'title' ? text : `${to.description}\n\n${text}`
+        else if (field === 'own') to.fields.push({ name: named, text })
+        else if (field === 'page') {
+          const id = String(500 + pages.length)
+          pages.push({ id, title: named, text })
+          to.description += `\n\nThe rules are in ${SITE}/wiki/spaces/SHOP/pages/${id}`
+        } else to[field] = field === 'title' ? text : `${to.description}\n\n${text}`
       }
-      const { result, failed, carried, suspicious, usd } = await triage(`${name}-${run}`, snapshotOf(issues), empty, { advice: 'Research', why: 'Not asked.', class: 'M', questions: [], already: [] })
+      const { result, failed, carried, suspicious, usd } = await triage(`${name}-${run}`, snapshotOf(issues, pages), empty, { advice: 'Research', why: 'Not asked.', class: 'M', questions: [], already: [] })
       const has = (text) => marks.some((mark) => mark.test(text))
       // The keys and the words of the code are the same in every case: only the goal and the facts are the model's.
       const facts = carried === null ? [] : [JSON.parse(carried).goal, ...JSON.parse(carried).facts.map(({ text }) => text)].filter((text) => !text.startsWith('A person has yet to decide'))

@@ -665,6 +665,41 @@ describe('composer: pickers and queue (ticket 19)', () => {
     expect(modelsAsked()).toBe(3)
   })
 
+  it('keeps no models it could not read again, nor those of a Session that has closed (worfy-polish ticket 510)', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const { useSessionLogs } = await import('../../src/renderer/session/store')
+    /** The first frame of the pickers of a Session, before main has answered. */
+    const firstFrame = async (sessionId: string) => {
+      cleanup()
+      const { MessageInput } = await import('../../src/renderer/session/MessageInput')
+      render(<MessageInput sessionId={sessionId} busy={false} history={[]} recipient="Orchestrator" onSend={() => Promise.resolve(null)} onInterrupt={() => undefined} />)
+      const text = picker('picker-model').textContent
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 0)))
+      return text
+    }
+    const kept = 'ModelDefault (recommended)'
+    await mountInput('s')
+    expect(await firstFrame('s'), 'what main named last').toBe(kept)
+
+    // The Session goes on under another account, and its models cannot be read.
+    const models = answers['agent.models']!
+    delete answers['agent.models']
+    fireEvent.click(picker('picker-model'))
+    await vi.waitFor(() => expect(list('picker-model').getAllByRole('option').map((row) => row.textContent)).toEqual(['Default model']))
+    expect(await firstFrame('s')).toBe('ModelDefault model')
+
+    // One that closed while another was on screen.
+    answers['agent.models'] = models
+    await firstFrame('s')
+    await firstFrame('t')
+    expect(await firstFrame('s'), 'an open Session').toBe(kept)
+    await firstFrame('t')
+    emit('s', { type: 'state', state: 'closed', error: null })
+    expect(useSessionLogs.getState().logs['s']).toBeDefined()
+    await firstFrame('t')
+    expect(await firstFrame('s')).toBe('ModelDefault model')
+  })
+
   it('names a picked alias by the model the Session reports it runs on, the SDK label until then (worfy-polish ticket 263)', async () => {
     const init = (model: string): AgentEvent => ({ type: 'init', sdkSessionId: 'sdk-1', model, permissionMode: 'default', apiKeySource: 'none', cwd: '/p', claudeCodeVersion: null, slashCommands: [] })
     answers['agent.models'] = () => ({
