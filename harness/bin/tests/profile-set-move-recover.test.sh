@@ -354,7 +354,9 @@ back_then_refused() {
     shift 2
     run "$SET" -C "$R" --expect "$(fp)" --move silent "$@" >"$T/out" 2>"$T/err"
     check "$label: the next move exits 1" [ $? -eq 1 ]
-    check "$label: says the files are back" grep -qF "was rolled back first: its files are back in $R" "$T/err"
+    # On Windows the message has the path with "\", and $R has it with "/".
+    tr '\\' '/' <"$T/err" >"$T/err-slashes"
+    check "$label: says the files are back" grep -qF "was rolled back first: its files are back in $R" "$T/err-slashes"
     check "$label: the reason names it" grep -qF "$text" "$T/err"
     check "$label: the files back" present "$R/HANDOFF.md" "$R/.scratch/epic-a/issues/01-one.md" "$R/docs/adr/0001-a.md"
     check "$label: the marker gone" absent "$MARKER"

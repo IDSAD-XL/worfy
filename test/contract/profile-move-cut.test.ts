@@ -983,17 +983,19 @@ describe.skipIf(process.platform === 'win32').each(BOTH)('a person goes on worki
   it.each(['from', 'into'] as const)('another branch checked out on the side "%s" with the commit of the move on the first one: refused with the command', async (side) => {
     const sides = await cutAt('commit', side)
     const root = sides[side]
+    // In a folder the move made the branch has the name git gives a new repository here.
+    const first = git(root, 'symbolic-ref', '--short', 'HEAD').trim()
     git(root, 'checkout', '-q', '-b', 'e/01')
-    const state = (): unknown[] => [has(repo), has(workflow), head(root), git(root, 'rev-parse', 'main').trim()]
+    const state = (): unknown[] => [has(repo), has(workflow), head(root), git(root, 'rev-parse', first).trim()]
     const now = state()
     const answer = await move(to)
-    expect(answer.said).toContain(`the commit of the move is on the branch main of ${root}, and e/01 is checked out there`)
+    expect(answer.said).toContain(`the commit of the move is on the branch ${first} of ${root}, and e/01 is checked out there`)
     expect(answer.said).not.toContain('rolled back')
     expect([state(), existsSync(marker)]).toEqual([now, true])
     runNamed(answer.said, /git -C \S+ checkout \S+(?=, then)/u)
     await movesNow(to)
-    // The commit of the cut move is not left in main below the one of this move.
-    expect(git(root, 'log', '--format=%s', 'main').trim().split('\n').filter((line) => line.startsWith('Move the workflow files'))).toHaveLength(1)
+    // The commit of the cut move is not left in the first branch below the one of this move.
+    expect(git(root, 'log', '--format=%s', first).trim().split('\n').filter((line) => line.startsWith('Move the workflow files'))).toHaveLength(1)
   })
 
   it('a branch of another line checked out where files are missing: refused with the branch to go back to, or the files to check out', async () => {
