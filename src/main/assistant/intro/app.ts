@@ -13,6 +13,7 @@ import { appSettingsStore } from '../../settings/store'
 import { dataRoot } from '../../storage/paths'
 import { connectorCheckDir, listConnectors } from '../../vendors/claude/connector-check'
 import { inventoryStarterFromEnv, sdkInventoryStarter } from '../../vendors/claude/query'
+import { appAssistantHome } from '../home/app'
 import { appProposals } from '../proposals/book'
 import { appAssistantWindow } from '../window/app'
 import { AssistantIntro, introStateFile, introStatePath } from './intro'
@@ -24,6 +25,7 @@ export function appAssistantIntro(env: NodeJS.ProcessEnv = process.env): Assista
   shared ??= new AssistantIntro({
     store: introStateFile(introStatePath(dataRoot())),
     on: () => assistantOn(appSettingsStore().get()),
+    paired: () => appAssistantHome().record() !== null,
     turnOn: () => void appSettingsStore().set({ assistant: { on: true } }),
     noticeAllowed: () => env.WORFY_ASSISTANT_OFFER_AUTO !== '0',
     language: () => guideLanguage(appSettingsStore().get().guideLanguage, app.getPreferredSystemLanguages()),

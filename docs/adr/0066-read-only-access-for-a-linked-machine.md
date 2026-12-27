@@ -85,3 +85,9 @@ ADR-0060 уточнил тот же пункт: выключение закры�
   Live-страниц показывает, где работает Session, и Linked machine с Read only его не получает.
   Остальное о Browser-ах для Read only — в Amendments
   [ADR-0078](0078-browser-node.md).
+- **2026-12-27 — каналы `assistantHome.*` принимают только Machine пары** (Epic `worfy-assistant-home`,
+  [ADR-0129](0129-one-assistant-for-a-pair-of-machines.md)). Кроме пометки `read` или `write` у них есть второе условие: вызов идёт от
+  Machine, с которой у этой общий Assistant. Любой другой Linked machine они отказывают и при Full access: в чате бывают тексты Slack и
+  Jira. Единственное исключение — `assistantHome.join`: до него пары ещё нет. Сами каналы добавляют Ticket-ы 02–07.
+  Запись о том, где работает Assistant, — не канал, а служебное сообщение связи: оно идёт при любом уровне доступа, и при Off тоже, чтобы
+  Machine остановила Assistant, который у неё больше не работает.

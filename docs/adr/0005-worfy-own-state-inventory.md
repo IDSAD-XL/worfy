@@ -355,3 +355,13 @@ worfy ничего не пишет в репозитории Project-ов — н
     данные Project-а при этом остаются (кроме картинок Card, ADR-0120): это чужой текст, и без Project-а он не нужен.
   - В репозиторий Project-а отсюда ничего не пишется, на другие Machine файлы не синхронизируются. Linked machine получает только
     показанное на экране, с Masking по правилам истории Session-а ([ADR-0128](0128-where-jira-text-lives-and-who-sees-it.md), п. 7).
+- 2026-12-27 — Epic `worfy-assistant-home` ([ADR-0129](0129-one-assistant-for-a-pair-of-machines.md)): три места в
+  `<WORFY_DATA_DIR>/assistant/`, пишет только main. Они есть лишь у Machine, которая делит Assistant с Linked machine.
+
+  | Файл | Что в нём | Кто пишет |
+  |---|---|---|
+  | `home.json` | запись пары: id другой Machine, id Machine, где работает Assistant, включён ли он, номер записи | Ticket 01, `src/main/assistant/home/`; конец пары и Remove связи его удаляют |
+  | `partner-items.json` | последний снимок пунктов другой Machine, её тексты закрыты Masking-ом там | Ticket 02; на дату поправки файла ещё нет |
+  | `before-pair/` | прежние правила, память и отметки второй Machine на момент создания пары; не удаляются | Ticket 05; на дату поправки папки ещё нет |
+
+  Между двумя Machine идёт только запись и то, что переезжает с Assistant-ом; файлы сами не синхронизируются.

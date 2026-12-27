@@ -79,6 +79,8 @@ export interface AssistantIntroDeps {
   store: IntroStore
   /** Whether the Assistant is on: its switch in Settings → Assistant. */
   on(): boolean
+  /** Whether this Machine shares one Assistant with a Linked machine (worfy-assistant-home ticket 01): nothing is offered then. */
+  paired?(): boolean
   /** Turns it on, as its switch does. */
   turnOn(): void
   /** Whether the message for an updated user may show by itself: not under WORFY_ASSISTANT_OFFER_AUTO=0 (the e2e runs). */
@@ -115,7 +117,7 @@ export class AssistantIntro {
   /** The offer as the window reads it. */
   offer(): OfferView {
     const state = this.deps.store.read()
-    if (this.deps.on() || state.offer !== null || state.introduction !== null) return { ...NO_OFFER }
+    if (this.deps.on() || this.deps.paired?.() === true || state.offer !== null || state.introduction !== null) return { ...NO_OFFER }
     return { owed: true, notice: !state.noticeShown && this.deps.noticeAllowed() }
   }
 
@@ -134,6 +136,11 @@ export class AssistantIntro {
   owe(): void {
     if (this.deps.store.read().introduction !== null) return
     this.edit((state) => void (state.introduction = 'owed'))
+  }
+
+  /** The Assistant moved here from the other Machine, where the person met it: it does not introduce itself again, now or later. */
+  arrived(): void {
+    if (this.deps.store.read().introduction !== 'done') this.edit((state) => void (state.introduction = 'done'))
   }
 
   /**

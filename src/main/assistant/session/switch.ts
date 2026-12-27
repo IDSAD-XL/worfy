@@ -9,16 +9,23 @@
 //
 // After each start the introduction hears of it (worfy-assistant ticket 16, src/main/assistant/intro/): the first time the
 // person turns the Assistant on, it introduces itself.
+//
+// `assistant.on` says that the Assistant works on this Machine. With one Assistant for two Machines (worfy-assistant-home
+// ticket 01, src/main/assistant/home/) it also turns on when the Assistant moves here: that is not the person's turn, and
+// the introduction is not owed.
 import { assistantOn } from '../../../shared/assistant/settings'
 import { appSettingsStore } from '../../settings/store'
 import type { PowerEvents } from '../schedule/scheduler'
+import { appAssistantHome } from '../home/app'
 import { appAssistantIntro } from '../intro/app'
 import { appAssistantWindow } from '../window/app'
 import { startAssistant } from './app'
 
 export interface AssistantSwitchDeps {
-  /** Whether the person turned the Assistant on. */
+  /** Whether the Assistant is on and works on this Machine. */
   on(): boolean
+  /** Whether the setting changes right now because the Assistant moves here from the other Machine, not by the person. */
+  arriving?(): boolean
   /** Follows the changes of the setting; answers the function that stops it. */
   onChange(listener: () => void): () => void
   /** Starts the Assistant; answers its stop, or null when it did not start. */
@@ -27,8 +34,10 @@ export interface AssistantSwitchDeps {
   changed(): void
   /** The person turned the setting on (it was off since worfy started), told before the start, which may not take. */
   turnedOn?(): void
-  /** After each start that took; `atStartup`: the setting has been on since worfy started, not turned on since. */
+  /** After each start that took but one of a move; `atStartup`: the setting has been on since worfy started, not turned on since. */
   started?(atStartup: boolean): void
+  /** After the start that took of an Assistant that moved here. */
+  arrived?(): void
   log?(message: string): void
 }
 
@@ -36,17 +45,21 @@ export interface AssistantSwitchDeps {
 export function followAssistantSwitch(deps: AssistantSwitchDeps): () => void {
   let stop: (() => void) | null = null
   const log = deps.log ?? ((message: string) => console.warn(`[assistant] ${message}`))
-  // Off once since worfy started: a start after it is the person's turn of the switch, not one that came with worfy's.
-  let seenOff = false
+  // What turned it on last: worfy's own start, the person, or a move from the other Machine. A start that does not take
+  // is tried again by the next change, for the same reason.
+  let by: 'startup' | 'person' | 'move' = 'startup'
+  let wasOn = true
   const follow = (): void => {
     const on = deps.on()
-    if (!on) seenOff = true
+    if (on && !wasOn) by = deps.arriving?.() === true ? 'move' : 'person'
+    wasOn = on
     if (on && stop === null) {
-      if (seenOff) deps.turnedOn?.()
+      if (by === 'person') deps.turnedOn?.()
       stop = deps.start()
       if (stop === null) return log('the Assistant did not start: the attention core is not running')
       deps.changed()
-      deps.started?.(!seenOff)
+      if (by === 'move') deps.arrived?.()
+      else deps.started?.(by === 'startup')
     } else if (!on && stop !== null) {
       const running = stop
       stop = null
@@ -69,6 +82,7 @@ export function startAssistantSwitch(power: PowerEvents): () => void {
   const settings = appSettingsStore()
   return followAssistantSwitch({
     on: () => assistantOn(settings.get()),
+    arriving: () => appAssistantHome().arriving(),
     onChange: (listener) => {
       settings.on('changed', listener)
       return () => void settings.off('changed', listener)
@@ -86,6 +100,13 @@ export function startAssistantSwitch(power: PowerEvents): () => void {
       appAssistantIntro()
         .started(atStartup)
         .catch((error: unknown) => console.warn('[assistant] the introduction failed', error))
+    },
+    arrived: () => {
+      try {
+        appAssistantIntro().arrived()
+      } catch (error) {
+        console.warn('[assistant] the introduction could not be noted as not owed', error)
+      }
     },
   })
 }
