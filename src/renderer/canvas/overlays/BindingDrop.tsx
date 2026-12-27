@@ -14,6 +14,8 @@
 // drop it takes is saved as no move and is no step of ⌘Z: the Canvas puts the Node back
 // (worfy-polish ticket 451).
 //
+// Nothing takes a drop while the Tickets on the Canvas are what an earlier visit of the Project left (projects/confirmed.ts).
+//
 // On a read-only screen (worfy-link ticket 25) no Node is dragged (overlays/ReadOnlyCanvas.tsx), so
 // nothing is bound, and "Remove binding" is inactive, saying why.
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
@@ -25,6 +27,7 @@ import { agentOfNode, dropTargetAt, type DropCandidate } from '../../binding/dro
 import { takeBindingDrops } from '../../binding/drop-taker'
 import { bindManually, manualOf, removeManualBinding, useManualBindings } from '../../binding/store'
 import { drawnUnderTagFilter, useCanvasRequests } from '../../find/canvas-requests'
+import { useTicketsWait } from '../../projects/confirmed'
 import { writeItem } from '../../projects/read-only'
 import { activeProject, useProjects, useReadOnly } from '../../projects/useProjects'
 import { ContextMenu } from '../../theme/kit/ContextMenu'
@@ -75,7 +78,7 @@ const styles = {
   menu: { minWidth: 160, padding: 4 },
 } satisfies Record<string, CSSProperties>
 
-function BindingDropFor({ projectId }: { projectId: string }) {
+function BindingDropFor({ projectId, root }: { projectId: string; root: string }) {
   const flow = useReactFlow<CanvasFlowNode>()
   const store = useStoreApi<CanvasFlowNode>()
   const manual = useManualBindings(projectId)
@@ -83,9 +86,10 @@ function BindingDropFor({ projectId }: { projectId: string }) {
   const [hover, setHover] = useState<DropCandidate | null>(null)
   /** `agent`: whom the Node showed as the menu opened. */
   const [menu, setMenu] = useState<{ x: number; y: number; nodeId: string; agent: BindingAgent } | null>(null)
-  const latest = useRef({ manual })
+  const waits = useTicketsWait(root)
+  const latest = useRef({ manual, waits })
   useEffect(() => {
-    latest.current = { manual }
+    latest.current = { manual, waits }
   })
 
   useEffect(() => {
@@ -101,7 +105,7 @@ function BindingDropFor({ projectId }: { projectId: string }) {
       setHover(next)
     }
     const targetUnderPointer = (): DropCandidate | null => {
-      if (pointer === null || drag === null) return null
+      if (pointer === null || drag === null || latest.current.waits !== null) return null
       const point = flow.screenToFlowPosition(pointer)
       const candidates: DropCandidate[] = []
       // A Ticket or a frame "Show only tag" hides takes no drop: nobody sees what it would bind to.
@@ -194,7 +198,7 @@ function BindingDropFor({ projectId }: { projectId: string }) {
       <ContextMenu at={menu} onClose={() => setMenu(null)} label="Binding" testId="binding-menu" style={styles.menu} inNode>
         {/* No look of its own: the kit's item (theme/kit/menu.css) draws it, as in every menu (worfy-polish 222). */}
         <MenuItem
-          {...writeItem(readOnly, () => {
+          {...writeItem(readOnly ?? waits, () => {
             if (menu === null) return
             const node = flow.getNode(menu.nodeId)
             // A Node that has left the Canvas names no other conversation.
@@ -215,5 +219,5 @@ function BindingDropFor({ projectId }: { projectId: string }) {
 
 export default function BindingDrop() {
   const project = activeProject(useProjects())
-  return project ? <BindingDropFor key={project.id} projectId={project.id} /> : null
+  return project ? <BindingDropFor key={project.id} projectId={project.id} root={project.path} /> : null
 }

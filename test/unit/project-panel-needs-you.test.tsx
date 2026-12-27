@@ -19,7 +19,7 @@ import type { WorkflowModel } from '../../src/shared/workflow/types'
 import type { NeedsYouActions } from '../../src/renderer/project-panel/needs-you-actions'
 import type { WorkSectionProps } from '../../src/renderer/project-panel/work-sections'
 
-const screenState = vi.hoisted(() => ({ readOnly: null as string | null, collapsed: false, model: undefined as WorkflowModel | undefined }))
+const screenState = vi.hoisted(() => ({ readOnly: null as string | null, collapsed: false, model: undefined as WorkflowModel | undefined, unconfirmed: false }))
 
 const PROJECTS = { projects: [{ id: 'alpha', name: 'alpha', path: '/repos/alpha' }], activeId: 'alpha', revision: 1 }
 
@@ -39,7 +39,7 @@ vi.mock('../../src/renderer/settings/useAppSettings', () => ({
 }))
 vi.mock('../../src/renderer/workflow/useWorkflow', async (original) => ({
   ...(await original<typeof import('../../src/renderer/workflow/useWorkflow')>()),
-  useWorkflow: () => ({ model: screenState.model, error: undefined }),
+  useWorkflow: () => ({ model: screenState.model, error: undefined, ...(screenState.unconfirmed ? { unconfirmed: true } : {}) }),
 }))
 
 const { ProjectPanel } = await import('../../src/renderer/project-panel/ProjectPanel')
@@ -148,6 +148,7 @@ beforeEach(() => {
   screenState.readOnly = null
   screenState.collapsed = false
   screenState.model = MODEL
+  screenState.unconfirmed = false
   list = listOf([])
   answers = {
     'asks.get': () => list,
@@ -418,6 +419,17 @@ describe('Answer to a Ticket of Waits for you', () => {
     fireEvent.change(area, { target: { value: words } })
     await click(screen.getByTestId('ticket-answer-send'))
   }
+
+  it('waits while the Ticket is as an earlier visit of the Project left it; the field takes the words meanwhile (worfy-polish ticket 506)', async () => {
+    screenState.unconfirmed = true
+    await mount([ticketAsk()])
+    await answer('The data folder')
+    const send = screen.getByTestId('ticket-answer-send')
+    expect(send.getAttribute('aria-disabled')).toBe('true')
+    expect(send.getAttribute('data-kit-hint')).toBe('Reading the Tickets again…')
+    expect(sent('agent.send')).toEqual([])
+    expect((screen.getByTestId('ticket-answer-field') as HTMLTextAreaElement).value).toBe('The data folder')
+  })
 
   it('goes to the Orchestrator as a message: worfy\'s words with the Ticket and its Blocked reason, then the owner\'s unchanged; the hub keeps «Sent»', async () => {
     await mount([ticketAsk()])

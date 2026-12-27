@@ -151,6 +151,22 @@ describe('the chip «Habits · N»', () => {
     expect(chip().textContent).toBe('Habits · 2')
   })
 
+  // worfy-polish ticket 506: the window comes back to the Project.
+  it('drawn anew shows its last number at once and lists none of the old Habits; a failed read takes the number away', async () => {
+    await mount()
+    expect(chip().textContent).toBe('Habits · 2')
+    cleanup()
+    held.add('habits.list')
+    await mount()
+    expect(chip().textContent).toBe('Habits · 2')
+    await open()
+    expect(screen.queryAllByTestId('habit-row')).toEqual([])
+    cleanup()
+    refusals['habits.list'] = 'the file cannot be read'
+    await mount()
+    expect(chip().textContent).toBe('Habits · —')
+  })
+
   it('stands inside the pickers, after Permissions: the bar counts it in their room and breaks into lines where it did', async () => {
     await mount()
     const pickers = screen.getByTestId('pickers')

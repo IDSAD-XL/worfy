@@ -15,11 +15,13 @@
 // up", "Arrange by Epic" and "Re-pack" are carried out by the Canvas menu (overlays/CanvasMenu.tsx).
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { Panel, useReactFlow, useStore, useStoreApi, type ReactFlowInstance } from '@xyflow/react'
-import { shownOnCanvas } from '../../shared/layout/derived'
+import { isSourceNodeId, shownOnCanvas } from '../../shared/layout/derived'
 import { ZOOM_MAX, ZOOM_MIN, type LayoutNode } from '../../shared/layout/types'
 import { SHORTCUTS } from '../../shared/shortcuts'
+import { arrangementOf } from '../canvas/arrangement-record'
 import { requestCardText } from '../canvas/card-bridge'
 import { canvasSize, centreOn, type CanvasSize } from '../canvas/centre-on'
+import { followedOf, followRequest, sameRect } from '../canvas/follow-request'
 import { nodeTypes, type CanvasFlowNode } from '../canvas/nodes'
 import { createItems, newNodeData } from '../canvas/overlays/create-items'
 import { useLayout, useLayoutOps } from '../canvas/useLayout'
@@ -65,32 +67,53 @@ const cssId = (id: string): string => (typeof CSS !== 'undefined' && typeof CSS.
 /**
  * Centers the Canvas on the Node a request names. The selection stays as it was: it is what ⌘F
  * searches in, and going somewhere must not narrow the next search.
+ *
+ * On the Epics and Tickets an earlier visit left, the request goes on until the fresh read is on the Canvas
+ * (canvas/follow-request.ts): a Ticket the copy does not have is waited for, not its frame taken instead.
  */
-function useFocusRequests(projectId: string): void {
+function useFocusRequests(projectId: string, root: string): void {
   const flow = useReactFlow<CanvasFlowNode>()
   const store = useStoreApi<CanvasFlowNode>()
   const request = useCanvasRequests((state) => state.focus)
+  const unconfirmed = useWorkflow(root).unconfirmed === true
   // A request made before this Canvas was drawn (another Project's) is not carried out.
   const handled = useRef(useCanvasRequests.getState().focus?.seq ?? 0)
   useEffect(() => {
     if (!request || request.projectId !== projectId || request.seq <= handled.current) return
-    handled.current = request.seq
+    // The place of a Layout Node is no copy of an earlier visit.
+    const old = unconfirmed && isSourceNodeId(request.nodeId)
+    if (!old) handled.current = request.seq
+    const stop = old || followedOf(request) !== undefined ? followRequest(request, store.getState().domNode) : undefined
+    const follow = followedOf(request)
     let frame = 0
     let tries = 0
+    let settled = false
+    const again = (): void => {
+      tries += 1
+      if (tries < FOCUS_TRIES) frame = requestAnimationFrame(attempt)
+    }
     const attempt = (): void => {
+      if (follow?.taken === true) return
       const size = canvasSize(store.getState())
       let rect = rectOf(flow, request.nodeId)
-      if (!rect && request.fallbackId !== undefined && tries >= FALLBACK_AFTER) rect = rectOf(flow, request.fallbackId)
-      if (!rect || size === null) {
-        tries += 1
-        if (tries < FOCUS_TRIES) frame = requestAnimationFrame(attempt)
-        return
+      if (!rect && !old && request.fallbackId !== undefined && tries >= FALLBACK_AFTER) rect = rectOf(flow, request.fallbackId)
+      if (!rect || size === null) return again()
+      if (follow === undefined) return centerOn(flow, size, rect)
+      if (!sameRect(follow.rect, rect)) {
+        follow.rect = rect
+        centerOn(flow, size, rect)
       }
-      centerOn(flow, size, rect)
+      // ELK places the frames of the fresh read a moment later, and React Flow has its places a frame after the build.
+      const before = settled
+      settled = arrangementOf(projectId)?.settled !== false
+      if (!old && !(before && settled)) again()
     }
     attempt()
-    return () => cancelAnimationFrame(frame)
-  }, [request, projectId, flow, store])
+    return () => {
+      cancelAnimationFrame(frame)
+      stop?.()
+    }
+  }, [request, projectId, unconfirmed, flow, store])
 }
 
 /** Creates a Node of the requested kind in the middle of the Canvas, as the Canvas menu does at the pointer. */
@@ -433,7 +456,7 @@ function ProjectFind({ projectId, root }: FindBarProps) {
     useCanvasRequests.setState({ createItems: menuItems })
   }, [])
   const open = useCanvasRequests((state) => state.findOpen)
-  useFocusRequests(projectId)
+  useFocusRequests(projectId, root)
   useCreateRequests(projectId)
 
   // ⌘F, while the Canvas is the view on screen (the Session view hides it).

@@ -4,7 +4,7 @@
 // gives the pickers ROOM px, and a value is cut when ROOM is less than the pickers need with the
 // captions shown in that layout (NEED). The captions shown are read the way session.css hides
 // them: from `data-probe` while the pickers measure, otherwise from the buttons' classes.
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SessionSettings } from '../../src/shared/agent/settings'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
@@ -117,6 +117,23 @@ const mode = (): HTMLElement => screen.getByTestId('picker-permissions')
 const captions = (): { model: boolean; permissions: boolean } => ({
   model: !model().classList.contains('w-pickers__select--bare'),
   permissions: !mode().classList.contains('w-pickers__select--bare'),
+})
+
+describe('the pickers drawn anew, as when the window comes back to the Project (worfy-polish ticket 506)', () => {
+  it('name the model of the Session in their first frame, and of no other Session', async () => {
+    const { default: Pickers } = await import('../../src/renderer/session/composer/Pickers')
+    const pickers = (sessionId: string) => render(<Pickers sessionId={sessionId} busy={false} text="" setText={() => undefined} />)
+    const first = pickers('s')
+    const empty = model().textContent
+    await waitFor(() => expect(model().textContent).toContain('Default (recommended)'))
+    expect(empty).not.toContain('Default (recommended)')
+    first.unmount()
+    const other = pickers('other')
+    expect(model().textContent).toBe(empty)
+    other.unmount()
+    pickers('s')
+    expect(model().textContent).toContain('Default (recommended)')
+  })
 })
 
 describe('the captions of the model and permission pickers', () => {

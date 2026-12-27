@@ -22,6 +22,7 @@ import { PipelineBoard } from './pipeline/PipelineBoard'
 import { QuittingDialog } from './shell/QuittingDialog'
 import { installNotSavedToasts } from './product/not-saved-toast'
 import { installReviewOffers } from './projects/review-offer'
+import { ProjectPreparer } from './projects/ProjectPreparer'
 import { activeProject, followActiveProject, useProjects } from './projects/useProjects'
 import { followStartView, setView, useCanvasLaidOut, useNavigation } from './session/navigation'
 import { installQuestionToasts } from './session/question-toast'
@@ -56,6 +57,9 @@ export function App() {
   // The toasts of the window (toast/ToastRegion.tsx) are drawn on <body>, above every view.
   return (
     <>
+      {/* Reads a Project opened for the first time while the one before it stays on screen (projects/switch-hold.ts).
+          First, so that it hears a click or a key before the listeners of the views do. */}
+      <ProjectPreparer />
       <AppShell
         project={project}
         view={view}

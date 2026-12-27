@@ -23,6 +23,7 @@ import { onOpenIntegrations } from '../../projects/open-integrations'
 import { AddProjectAccounts } from '../../projects/ProjectAccount'
 import { useGateQueue } from '../../projects/useGateQueue'
 import { pulseOf, pulseParts, useProjectPulse, type PulsePart } from '../../projects/useProjectPulse'
+import { useComingProject } from '../../projects/switch-hold'
 import { acceptMachineProjects, openProject, useProjectGroups, useProjects, type ProjectGroup } from '../../projects/useProjects'
 import { useAsks } from '../../project-panel/asks-store'
 import { chooseTab } from '../../project-panel/tab'
@@ -376,7 +377,7 @@ function ProjectRows({ group, onSelect, onNeedYou, onMenu }: RowsProps) {
   // The live state is of the window's Machine alone: the other Machines' Projects keep their one line.
   const live = group.machine === windowMachine()
   return (
-    <ul style={styles.list} aria-label={group.machine === null ? 'Projects' : 'Projects of the Machine'}>
+    <ul style={styles.list} aria-label={group.machine === null ? 'Projects' : 'Projects of the Machine'} data-project-picker="">
       {group.projects.map((project) => (
         <li
           key={project.id}
@@ -761,6 +762,8 @@ export default function ProjectsSection() {
   const link = useMachines()
   const groups = useProjectGroups(link)
   const message = useProjectWindows((store) => store.message)
+  // The Project chosen is marked at once, also while the one before it is still on screen.
+  const coming = useComingProject()
   const [menu, setMenu] = useState<{ machine: string | null; project: ProjectView; x: number; y: number; opener: HTMLElement | null }>()
   // The Demo project of Getting started, always one of this Machine; the panel keeps the state read.
   const demoId = useGettingStartedStore((store) => store.snapshot?.demo?.projectId ?? null)
@@ -815,7 +818,7 @@ export default function ProjectsSection() {
 
   const rowsOf = (group: Pick<ProjectGroup, 'machine' | 'projects' | 'selectedId'>) => (
     <ProjectRows
-      group={group}
+      group={coming !== null && group.machine === windowMachine() ? { ...group, selectedId: coming.id } : group}
       onSelect={(project) => void select(group.machine, project)}
       onNeedYou={(project) => void openNeedYou(group.machine, project)}
       onMenu={(project, x, y, opener) => setMenu({ machine: group.machine, project, x, y, opener })}

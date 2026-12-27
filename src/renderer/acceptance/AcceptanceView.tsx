@@ -387,7 +387,7 @@ export function AcceptanceView() {
   // is on screen: an open model fetches the Project's main branch (src/main/workflow/watch.ts).
   const shown = useNavigation((navigation) => navigation.view === 'acceptance')
   const root = useProjects()?.projects.find((project) => project.id === row?.ticket.projectId)?.path
-  const { model } = useWorkflow(shown ? root : undefined)
+  const { model, unconfirmed } = useWorkflow(shown ? root : undefined)
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
       const step = listKey(event, frame.current)
@@ -414,7 +414,7 @@ export function AcceptanceView() {
       {state !== null && !empty ? (
         <div className="w-acc__panes">
           <GroupList selected={selected} />
-          {row === undefined ? <p className="w-acc-muted w-acc-pane">Select a check</p> : row.kind === 'item' ? <ItemPane row={row} root={root} model={model} /> : <TicketPane ticket={row.ticket} />}
+          {row === undefined ? <p className="w-acc-muted w-acc-pane">Select a check</p> : row.kind === 'item' ? <ItemPane row={row} root={root} model={unconfirmed ? undefined : model} /> : <TicketPane ticket={row.ticket} />}
         </div>
       ) : null}
     </div>

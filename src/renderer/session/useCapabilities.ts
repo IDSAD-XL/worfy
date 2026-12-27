@@ -8,8 +8,14 @@ import { invoke } from '../ipc'
 // is taken for Claude Code's, as a Session Node saved without a Vendor is.
 
 /**
- * The capabilities of a Session's Vendor (`agent.capabilities`): undefined until main answers, Claude
- * Code's when it cannot. `refresh` asks again: a live agent may list more (its models' effort levels).
+ * What this hook last gave for each Session, for the first frame of a view drawn anew: a window that comes back to a
+ * Project (worfy-polish ticket 506) names the effort and the permission mode at once, and the pickers do not move.
+ */
+const lastFound = new Map<string, Capabilities>()
+
+/**
+ * The capabilities of a Session's Vendor (`agent.capabilities`): undefined until main has answered for the Session
+ * once, Claude Code's when it cannot. `refresh` asks again: a live agent may list more (its models' effort levels).
  */
 export function useCapabilities(sessionId: string | null): { capabilities: Capabilities | undefined; refresh: () => void } {
   const [found, setFound] = useState<{ sessionId: string; capabilities: Capabilities } | null>(null)
@@ -18,9 +24,12 @@ export function useCapabilities(sessionId: string | null): { capabilities: Capab
     void invoke('agent.capabilities', { sessionId }).then((result) => {
       const parsed = result.ok ? capabilitiesSchema.safeParse(result.value) : null
       if (parsed?.success !== true) console.warn(`agent.capabilities ${sessionId} gave nothing:`, result.ok ? 'not capabilities' : result.error)
-      setFound({ sessionId, capabilities: parsed?.success === true ? parsed.data : CLAUDE_CAPABILITIES })
+      const capabilities = parsed?.success === true ? parsed.data : CLAUDE_CAPABILITIES
+      lastFound.set(sessionId, capabilities)
+      setFound({ sessionId, capabilities })
     })
   }, [sessionId])
   useEffect(refresh, [refresh])
-  return { capabilities: found !== null && found.sessionId === sessionId ? found.capabilities : undefined, refresh }
+  if (found !== null && found.sessionId === sessionId) return { capabilities: found.capabilities, refresh }
+  return { capabilities: sessionId === null ? undefined : lastFound.get(sessionId), refresh }
 }

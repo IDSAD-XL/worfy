@@ -210,7 +210,8 @@ itself and worfy stays open too. A shutdown of the system does not ask. A restar
 on a Linked machine shows no such toast and no such question.
 
 **Camera.** Pan and zoom are saved per Project and per Machine, shared by all windows, and are saved only when they
-changed.
+changed. A window that comes back to a Project opens its Canvas where this window left it, without asking for the saved
+camera again.
 
 **Minimap.** It sits at the bottom right, 200 × 150, with Nodes painted by kind. Dragging it pans, a click centres
 there. View ▸ Show Minimap turns it on and off.

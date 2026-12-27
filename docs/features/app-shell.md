@@ -15,7 +15,9 @@ Project panel beside it, or on the Canvas: "Open worfy on" in Settings → Gener
 Machine. Changing the Project keeps the view on screen. While the window shows another view the Canvas is laid out once,
 unseen, and is hidden after that, so its first show finds React Flow, its Terminals and its Browsers at their real size.
 When worfy cannot start the Orchestrator, "Starting the Orchestrator…" gives way to "The Orchestrator did not start:"
-with the reason and **Retry**, which asks again. The start and the panel have their own page, [Project panel](project-panel.md).
+with the reason and **Retry**, which asks again. "Starting the Orchestrator…" stands only in a Project that has no
+Orchestrator yet: otherwise its conversation is on screen while it starts. What a change of Project shows first is in
+[Projects](projects.md#project-switcher). The start and the panel have their own page, [Project panel](project-panel.md).
 
 A part that fails to render stays a part: a sidebar section, a tab of the Assistant or a view shows "This section failed
 to render" (or "This tab…", "This view…") with the error's message and **Reload**, and the rest of the window keeps

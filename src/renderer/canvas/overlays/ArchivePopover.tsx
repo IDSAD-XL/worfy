@@ -15,6 +15,7 @@ import { create } from 'zustand'
 import type { BindingTarget } from '../../../shared/binding/resolve'
 import { manualRead, refreshSessionSignals, sessionSignalsOf, storedBindings, useBindingsStore, useManualBindings } from '../../binding/store'
 import { useClaudeHome } from '../../claude-home/useClaudeHome'
+import { useSessionsWait, useTicketsWait } from '../../projects/confirmed'
 import { writeAction } from '../../projects/read-only'
 import { activeProject, useProjects, useReadOnly } from '../../projects/useProjects'
 import { Popover } from '../../theme/kit/Popover'
@@ -107,7 +108,10 @@ function Archive({ projectId, root }: { projectId: string; root: string }) {
   useArchiveFeed(projectId, root)
   const { unbound, pending } = useArchive(projectId)
   const ops = useLayoutOps()
-  const readOnly = useReadOnly()
+  // Which archived Sessions are listed here, and so restored, follows from the Tickets and the history.
+  const ticketsWait = useTicketsWait(root)
+  const sessionsWait = useSessionsWait(root)
+  const readOnly = useReadOnly() ?? ticketsWait ?? sessionsWait
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   /** The time the popover was opened at: «today» and the times are counted from it. */

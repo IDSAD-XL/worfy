@@ -1,6 +1,7 @@
 import { ticketPrsOf } from '../../../shared/workflow/types'
 import type { SlotProps } from '../badges'
 import { useProjectRepos } from '../badges/use-checks'
+import { useTicketsWait } from '../../projects/confirmed'
 import { useReadOnly } from '../../projects/useProjects'
 import { StoryBuildButton } from '../../stories/StoryBuildButton'
 import { openStoryFile, ticketStoryPath } from '../../stories/open'
@@ -27,6 +28,7 @@ function TicketStoryButton({ projectId, root, ticket }: Extract<SlotProps['subje
   // The stories are the Epic's: the model lists them with the Epic, not with the Ticket.
   const { model } = useWorkflow(root)
   const readOnly = useReadOnly()
+  const waits = useTicketsWait(root)
   const repos = useProjectRepos(root)
   const path = ticketStoryPath(
     model?.epics.find((epic) => epic.epic === ticket.epic),
@@ -50,7 +52,7 @@ function TicketStoryButton({ projectId, root, ticket }: Extract<SlotProps['subje
         testId="action-ticket-story"
         className="w-action nodrag"
         floating
-        readOnly={readOnly}
+        readOnly={readOnly ?? waits}
       />
     )
   }

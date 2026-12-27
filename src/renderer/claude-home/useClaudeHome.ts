@@ -27,6 +27,10 @@
 // never waits for Codex; while its first ask of the Project runs (`codexLoading`) the list is asked again
 // after CODEX_LOADING_RETRY_MS, so the threads show a moment after the window opens.
 //
+// The copy of a Project the window leaves stays, and so does the transcript it showed last, for the next visit, which
+// reads both again (../kept-copies.ts). The Sessions are `unconfirmed` until the whole list has answered: a pushed live
+// list says nothing of the history.
+//
 // One read goes past the shared copy: liveSessionsNow() asks main for the live list once, for a
 // decision that cannot wait for the next poll, and neither reads nor updates the copy.
 import { useEffect } from 'react'
@@ -35,6 +39,7 @@ import type { AgentEvent } from '../../shared/agent/events'
 import { CODEX_LOADING_RETRY_MS, CODEX_SESSIONS_POLL_MS, TRANSCRIPT_WINDOW_BYTES, type HistorySession, type LiveSession } from '../../shared/ipc/claude-home'
 import type { InvokeOutput } from '../../shared/ipc/channels'
 import { invoke, readableReason, showSubscribeError, subscribe } from '../ipc'
+import { keepCopies } from '../kept-copies'
 import { pushedChannel } from '../push'
 import { dismissToast, showToast, toasts } from '../toast/toasts'
 
@@ -53,6 +58,8 @@ export interface ClaudeHomeEntry {
   live: readonly LiveSession[] | undefined
   history: readonly HistorySession[]
   error: string | undefined
+  /** The history, and the live list until main sends one, are what an earlier visit left. */
+  unconfirmed?: true
 }
 
 export interface TranscriptState {
@@ -108,7 +115,6 @@ function setEntry(root: string, change: Partial<ClaudeHomeEntry>): void {
 
 // ── live Sessions and history ───────────────────────────────────────────────
 
-const users = new Map<string, number>()
 /** The reading of titles that waits, by root. */
 const titleReads = new Map<string, ReturnType<typeof setTimeout>>()
 /** The polls of the whole list of each root whose Codex answered. */
@@ -140,7 +146,7 @@ let subscribed = false
 /** Asks for the whole list of `root` every CODEX_SESSIONS_POLL_MS while its Codex answers and the root is used. */
 function scheduleCodexPoll(root: string, codex: boolean): void {
   const timer = codexPolls.get(root)
-  if (codex && timer === undefined && users.has(root)) codexPolls.set(root, setInterval(() => void refreshAll(root), CODEX_SESSIONS_POLL_MS))
+  if (codex && timer === undefined && copies.visit(root) !== undefined) codexPolls.set(root, setInterval(() => void refreshAll(root), CODEX_SESSIONS_POLL_MS))
   else if (!codex && timer !== undefined) {
     clearInterval(timer)
     codexPolls.delete(root)
@@ -150,7 +156,7 @@ function scheduleCodexPoll(root: string, codex: boolean): void {
 /** Asks for the whole list of `root` once more after CODEX_LOADING_RETRY_MS while main's Codex ask runs. */
 function scheduleCodexRetry(root: string, loading: boolean): void {
   const timer = codexRetries.get(root)
-  if (loading && timer === undefined && users.has(root)) {
+  if (loading && timer === undefined && copies.visit(root) !== undefined) {
     codexRetries.set(
       root,
       setTimeout(() => {
@@ -172,8 +178,9 @@ function readFor(root: string): Set<string> {
 
 async function refreshAll(root: string): Promise<void> {
   const request = (lastRequest += 1)
+  const visit = copies.visit(root)
   const result = await invoke('claudeHome.sessions', { projectRoot: root })
-  if (!users.has(root)) return
+  if (visit === undefined || copies.visit(root) !== visit) return
   const shown = applied.get(root) ?? NONE_APPLIED
   if (request < shown.history) return // a newer answer is on screen
   if (result.ok) {
@@ -181,13 +188,15 @@ async function refreshAll(root: string): Promise<void> {
     applied.set(root, { live: newerLive ? shown.live : request, history: request })
     const read = readFor(root)
     for (const session of result.value.live) read.add(session.sessionId)
-    setEntry(root, { ...(newerLive ? {} : { live: result.value.live }), history: result.value.history, error: undefined })
+    setEntry(root, { ...(newerLive ? {} : { live: result.value.live }), history: result.value.history, error: undefined, unconfirmed: undefined })
     scheduleCodexPoll(root, result.value.codex === true)
     scheduleCodexRetry(root, result.value.codexLoading === true)
   } else {
     console.error(`claudeHome.sessions ${root} failed:`, result.error)
     applied.set(root, { ...shown, history: request })
-    setEntry(root, { error: result.error })
+    // What an earlier visit left does not hide that this one could not read; a live list main sent since is current.
+    const old = useClaudeHomeStore.getState().byRoot[root]?.unconfirmed === true
+    setEntry(root, { ...(old ? { history: [], unconfirmed: undefined, ...(shown.live === 0 ? { live: undefined } : {}) } : {}), error: result.error })
   }
 }
 
@@ -247,7 +256,7 @@ const livePushes = pushedChannel(
   { watch: 'claudeHome.watchLive', unwatch: 'claudeHome.unwatchLive', pushed: 'claudeHome.livePushed', ask: 'claudeHome.live' },
   ({ projectRoot }) => projectRoot,
   ({ projectRoot }, result, _changed, asked) => {
-    if (users.has(projectRoot)) takeLive(projectRoot, result, asked)
+    if (copies.visit(projectRoot) !== undefined) takeLive(projectRoot, result, asked)
   },
   {
     stamp: () => (lastRequest += 1),
@@ -300,7 +309,7 @@ function scheduleTitles(root: string): void {
 
 function onChanged(change: { projectRoot: string; sessions: boolean; transcripts: string[] }): void {
   const root = change.projectRoot
-  if (!users.has(root)) return
+  if (copies.visit(root) === undefined) return
   // Main hears of the registry itself; this is for a Machine that does not push.
   if (change.sessions) livePushes.changed({ projectRoot: root })
   for (const sessionId of change.transcripts) {
@@ -323,39 +332,37 @@ function ensureSubscribed(): void {
   }
 }
 
-function acquire(root: string): void {
-  ensureSubscribed()
-  const count = users.get(root) ?? 0
-  users.set(root, count + 1)
-  if (count > 0) return
-  void refreshAll(root)
-  livePushes.open({ projectRoot: root })
-}
-
-function release(root: string): void {
-  const count = users.get(root) ?? 0
-  if (count > 1) {
-    users.set(root, count - 1)
-    return
-  }
-  users.delete(root)
-  reread.delete(root)
-  applied.delete(root)
-  untitled.delete(root)
-  // Nobody shows this root any more: its failure is not news; the toast goes with the last one.
-  liveAnswered(root)
-  livePushes.close({ projectRoot: root })
-  clearTimeout(titleReads.get(root))
-  titleReads.delete(root)
-  scheduleCodexPoll(root, false)
-  scheduleCodexRetry(root, false)
-  useClaudeHomeStore.setState(({ byRoot }) => {
-    const rest = { ...byRoot }
-    delete rest[root]
-    return { byRoot: rest }
-  })
-  void invoke('claudeHome.close', { projectRoot: root })
-}
+const copies = keepCopies({
+  open(root) {
+    ensureSubscribed()
+    void refreshAll(root)
+    livePushes.open({ projectRoot: root })
+  },
+  close(root) {
+    reread.delete(root)
+    applied.delete(root)
+    untitled.delete(root)
+    // Nobody shows this root any more: its failure is not news; the toast goes with the last one.
+    liveAnswered(root)
+    livePushes.close({ projectRoot: root })
+    clearTimeout(titleReads.get(root))
+    titleReads.delete(root)
+    scheduleCodexPoll(root, false)
+    scheduleCodexRetry(root, false)
+    void invoke('claudeHome.close', { projectRoot: root })
+  },
+  keep(root) {
+    if (useClaudeHomeStore.getState().byRoot[root]?.live === undefined) return false
+    setEntry(root, { error: undefined, unconfirmed: true })
+    return true
+  },
+  drop: (root) =>
+    useClaudeHomeStore.setState(({ byRoot }) => {
+      const rest = { ...byRoot }
+      delete rest[root]
+      return { byRoot: rest }
+    }),
+})
 
 /**
  * main's list of the live Sessions of `root` at this moment, read past the store and its polls, for
@@ -378,15 +385,14 @@ export async function liveSessionsNow(root: string): Promise<readonly LiveSessio
  * ended or started since (the history popover, ticket 18). Does nothing while nothing uses `root`.
  */
 export function refreshClaudeHome(root: string): void {
-  if (users.has(root)) void refreshAll(root)
+  if (copies.visit(root) !== undefined) void refreshAll(root)
 }
 
 /** The Sessions of the Project at `root`, kept current while the calling component is mounted. */
 export function useClaudeHome(root: string | undefined): ClaudeHomeEntry {
   useEffect(() => {
     if (root === undefined) return
-    acquire(root)
-    return () => release(root)
+    return copies.hold(root)
   }, [root])
   return useClaudeHomeStore((store) => (root === undefined ? EMPTY : (store.byRoot[root] ?? EMPTY)))
 }
@@ -491,7 +497,11 @@ function transcriptReader(root: string, sessionId: string, agentId?: string): Tr
     opened += 1
     const result = await ask({ back: { bytes: TRANSCRIPT_WINDOW_BYTES } })
     if (closed()) return
-    if (!result.ok) return failed(result.error)
+    if (!result.ok) {
+      // The first read of a visit: what an earlier one left does not hide that this one could not read.
+      if (opened === 1) setTranscript(key, EMPTY_TRANSCRIPT)
+      return failed(result.error)
+    }
     const { found, events } = result.value
     if (found && result.value.earlier === undefined) return readFromStart(result.value)
     // Without a file the next read looks at the end again; with one, it follows from this window.
@@ -584,6 +594,8 @@ function transcriptReader(root: string, sessionId: string, agentId?: string): Tr
    */
   const earlierOnce = async (again: boolean): Promise<'done' | 'moved'> => {
     const shown = current()
+    // What an earlier visit left is read again from its end first: a window before it would go with it.
+    if (cursor === undefined && !again) return 'done'
     if (shown.earlier === null || shown.earlier === 0 || (shown.loadingEarlier && !again) || !shown.found) {
       if (again) setTranscript(key, { ...shown, loadingEarlier: false })
       return 'done'
@@ -693,6 +705,42 @@ export function earlierControl(
   return { load: load ?? (() => void loadEarlierTranscript(root, sessionId, agentId)), loading: state.loadingEarlier }
 }
 
+/** The root, the Session and the Subagent a transcriptKey names. */
+const transcriptOf = (key: string): [string, string, string | undefined] => key.split('\0') as [string, string, string | undefined]
+/** The polls of the Subagents' transcripts shown now, by transcriptKey: their files are not watched. */
+const subagentPolls = new Map<string, ReturnType<typeof setInterval>>()
+
+/** Of each Project the transcript shown last stays: the conversation a return shows. A Subagent's is read afresh. */
+const transcriptCopies = keepCopies({
+  projectOf: (key) => transcriptOf(key)[0],
+  one: true,
+  open(key) {
+    const [root, sessionId, agentId] = transcriptOf(key)
+    const reader = transcriptReader(root, sessionId, agentId)
+    readers.set(key, reader)
+    if (useClaudeHomeStore.getState().transcripts[key] === undefined) setTranscript(key, EMPTY_TRANSCRIPT)
+    reader.follow()
+    if (agentId !== undefined) subagentPolls.set(key, setInterval(reader.follow, SUBAGENT_POLL_MS))
+  },
+  close(key) {
+    clearInterval(subagentPolls.get(key))
+    subagentPolls.delete(key)
+    readers.delete(key)
+  },
+  keep(key) {
+    const state = transcriptNow(key)
+    if (transcriptOf(key)[2] !== undefined || !state.found) return false
+    setTranscript(key, { ...state, error: undefined, loadingEarlier: false })
+    return true
+  },
+  drop: (key) =>
+    useClaudeHomeStore.setState(({ transcripts }) => {
+      const rest = { ...transcripts }
+      delete rest[key]
+      return { transcripts: rest }
+    }),
+})
+
 /**
  * The events of a Session's transcript file (the Session's own thread, src/shared/transcript/parse.ts),
  * followed while the calling component is mounted: new records show up as Claude Code writes them.
@@ -701,23 +749,11 @@ export function earlierControl(
 export function useSessionTranscript(root: string | undefined, sessionId: string | undefined, agentId?: string): TranscriptState {
   useEffect(() => {
     if (root === undefined || sessionId === undefined) return
-    acquire(root)
-    const key = transcriptKey(root, sessionId, agentId)
-    const reader = transcriptReader(root, sessionId, agentId)
-    readers.set(key, reader)
-    setTranscript(key, EMPTY_TRANSCRIPT)
-    reader.follow()
-    // A Subagent's file is not watched: read on while it is shown.
-    const timer = agentId === undefined ? undefined : setInterval(reader.follow, SUBAGENT_POLL_MS)
+    const leave = copies.hold(root)
+    const leaveTranscript = transcriptCopies.hold(transcriptKey(root, sessionId, agentId))
     return () => {
-      if (timer !== undefined) clearInterval(timer)
-      if (readers.get(key) === reader) readers.delete(key)
-      useClaudeHomeStore.setState(({ transcripts }) => {
-        const rest = { ...transcripts }
-        delete rest[key]
-        return { transcripts: rest }
-      })
-      release(root)
+      leaveTranscript()
+      leave()
     }
   }, [root, sessionId, agentId])
   return useClaudeHomeStore((store) =>

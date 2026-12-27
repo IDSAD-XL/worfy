@@ -16,7 +16,10 @@ or Canvas. The choice is kept on the Machine and holds for the next window; the 
 The Canvas stays a view with its View button ([App shell](app-shell.md#view-buttons)).
 
 - A change of Project keeps the view on screen: the conversation shows the Orchestrator of the Project now open, the
-  Canvas its Canvas.
+  Canvas its Canvas. A Project the window has shown before is there at once, with its conversation and In work as they were
+  left, and is read again behind that ([Projects](projects.md#project-switcher)).
+- A Project that has an Orchestrator shows its conversation while the Orchestrator starts; "Starting the Orchestrator…"
+  stands only in one that has none yet.
 - A window that starts on the conversation lays the Canvas out once, unseen, then hides it. Its first show finds React
   Flow, its Terminals and its Browsers at their real size, as in a window that started on the Canvas.
 - When worfy cannot start the Orchestrator, "Starting the Orchestrator…" gives way to "The Orchestrator did not start:"

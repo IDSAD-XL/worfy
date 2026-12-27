@@ -1,12 +1,14 @@
 // When "Run wave" and "Ship ticket" (ticket 23) are shown and whether they can run now, and whether "Fix checks",
 // "Resolve conflicts" and "Address comments" (worfy-pr-follow ticket 01) can run on a pull request. The buttons
 // on the Canvas (EpicActions.tsx, TicketActions.tsx), in Pull requests and the rows of the command palette (ticket 31)
-// all ask here, so they never disagree; main checks the same conditions again on a click.
+// all ask here, so they never disagree; main checks the same conditions again on a click. While the Tickets shown are
+// what an earlier visit of the Project left, none of them can run (projects/confirmed.ts).
 import { prFollowState, runWaveState, shipTicketState, type ActionState, type WaveState } from '../../../shared/actions/render-template'
 import type { PrInboxRow } from '../../../shared/ipc/pr-inbox'
 import type { PrFollowAction } from '../../../shared/projects/action-templates'
 import type { Ticket } from '../../../shared/workflow/types'
 import { usePrInbox } from '../../pr-inbox/usePrInbox'
+import { useTicketsWait } from '../../projects/confirmed'
 import { useProjects, useReadOnly } from '../../projects/useProjects'
 import { useLaunched } from './launches'
 import { useActionTemplates } from './templates'
@@ -24,8 +26,11 @@ export function hasShipTicket(ticket: Pick<Ticket, 'state'>): boolean {
   return ticket.state !== 'work' && ticket.state !== 'done'
 }
 
-function useBranch(projectId: string): string | null {
-  return useProjects()?.projects.find((project) => project.id === projectId)?.branch ?? null
+/** The branch of the Project's folder, and why its actions wait for the Tickets to be read again; null when they do not. */
+function useProjectNow(projectId: string): { branch: string | null; waits: Extract<ActionState, { enabled: false }> | null } {
+  const project = useProjects()?.projects.find((each) => each.id === projectId)
+  const reason = useTicketsWait(project?.path)
+  return { branch: project?.branch ?? null, waits: reason === null ? null : { enabled: false, reason } }
 }
 
 /**
@@ -37,17 +42,19 @@ function useBranch(projectId: string): string | null {
  * button's estimate counts them).
  */
 export function useRunWaveState(projectId: string, epic: string, tickets: readonly Ticket[], autopilot = false, resumable: readonly number[] = []): WaveState {
-  const branch = useBranch(projectId)
+  const { branch, waits } = useProjectNow(projectId)
   const templates = useActionTemplates(projectId)
+  if (waits !== null) return waits
   if (templates === undefined) return READING
   return runWaveState({ epic, tickets, template: templates.runWave, branch, autopilot, resumable })
 }
 
 /** Whether "Ship ticket" of `ticket` can run now; `tickets` are every Ticket, for its blockers. */
 export function useShipTicketState(projectId: string, ticket: Ticket, tickets: readonly Ticket[]): ActionState {
-  const branch = useBranch(projectId)
+  const { branch, waits } = useProjectNow(projectId)
   const templates = useActionTemplates(projectId)
   const launched = useLaunched(projectId, ticket.epic, ticket.num)
+  if (waits !== null) return waits
   if (templates === undefined) return READING
   return shipTicketState({ ticket, tickets, template: templates.shipTicket, branch, launched })
 }
@@ -64,7 +71,9 @@ export function usePrFollowState(projectId: string, row: PrInboxRow, action: PrF
   const templates = useActionTemplates(projectId)
   const viewer = usePrInbox(projectId).snapshot?.viewer ?? null
   const readOnly = useReadOnly()
+  const { waits } = useProjectNow(projectId)
   if (readOnly !== null) return { enabled: false, reason: readOnly }
+  if (waits !== null) return waits
   if (templates === undefined) return READING
   return prFollowState({ action, template: templates[action], repo: row.repo, pr: row.number, row, viewer })
 }
