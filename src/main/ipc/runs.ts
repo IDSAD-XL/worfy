@@ -87,7 +87,7 @@ export async function appProfile(root: string): Promise<RunProfile> {
   const crossMachineGate = gate.gate === null ? null : { label: gate.gate.label, checksSection: gate.gate.checksSection }
   if (!read.ok) return { name: null, mode: 'full', finish: null, pipeline: DEFAULT_PIPELINE, ...accounts, crossMachineGate, reason: read.reason }
   const { name, mode, finish, mainBranch, pipeline, pipelineReason } = read.profile
-  return { name, mode, finish, mainBranch: mainBranchName(mainBranch), pipeline, ...accounts, crossMachineGate, reason: pipelineReason }
+  return { name, mode, finish, ...(mainBranch ? { mainBranch: mainBranchName(mainBranch) } : {}), pipeline, ...accounts, crossMachineGate, reason: pipelineReason }
 }
 
 /**

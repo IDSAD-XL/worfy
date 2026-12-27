@@ -4,19 +4,22 @@
 // this Session only, "Deny" tells the
 // model the user refused; Interrupt, closing the Session and a crash of Claude Code refuse a request
 // nobody answered.
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fakeQueryFactory, type FakeCall } from '../../src/main/agent/fake-query'
-import { PermissionGate } from '../../src/main/agent/permissions'
+import { notStartedText, PermissionGate } from '../../src/main/agent/permissions'
 import { UNATTENDED_MODE_MESSAGE } from '../../src/main/agent/session-settings'
 import { SessionRegistry, type QueryRequest } from '../../src/main/agent/session'
+import type { YesEnd } from '../../src/main/agent/session/types'
 import { agentHandlers } from '../../src/main/ipc/agent'
 import { registerIpc, type IpcMainLike } from '../../src/main/ipc/index'
 import { CANCELLED_MESSAGE, claudeCanUseTool, claudeProductWriteAsker, DENIED_MESSAGE, productWriteOptions, QUESTION_DECLINED_MESSAGE, UNATTENDED_DENIED_MESSAGE } from '../../src/main/vendors/claude/session'
+import { productGuard } from '../../src/main/vendors/claude/options'
+import { NOT_STARTED, NOT_STARTED_MESSAGE } from '../../src/main/vendors/session'
 import type { AgentEvent, AgentEventEnvelope } from '../../src/shared/agent/events'
 import { DEFAULT_SETTINGS, type SessionSettings } from '../../src/shared/agent/settings'
 import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
@@ -643,6 +646,140 @@ describe('PermissionGate', () => {
     void ask(null)
     expect(ids()).toHaveLength(4)
     expect(await ask()).toBe('always')
+    gate.cancelAll()
+  })
+
+  describe('what comes before a "yes" (worfy-polish ticket 504)', () => {
+    /** A gate whose "yes" waits for `finish`, with one request open for the call `t1`. */
+    const held = () => {
+      const events: AgentEvent[] = []
+      const asked: (string | null)[] = []
+      let finish: (may: YesEnd | Error) => void = () => undefined
+      let over: AbortSignal | null = null
+      const gate = new PermissionGate((event) => events.push(event), () => undefined, undefined, undefined, (toolUseId, signal) => {
+        over = signal
+        // The record of live Sessions has the end of the request by now: it follows the events.
+        expect(events.at(-1)).toMatchObject({ type: 'permission_resolved' })
+        asked.push(toolUseId)
+        return new Promise((resolve, reject) => {
+          finish = (may) => (may instanceof Error ? reject(may) : resolve(may))
+        })
+      })
+      const withdrawn = new AbortController()
+      let given: string | null = null
+      const answer = claudeCanUseTool(gate)('Bash', { command: 'git push' }, { signal: withdrawn.signal, toolUseID: 't1' })
+      void answer.then((result) => (given = result.behavior))
+      const request = events.find((event) => event.type === 'permission_request')
+      return { gate, asked, withdrawn, answer, requestId: request?.requestId ?? '', given: () => given, finish: (may: YesEnd | Error) => finish(may), over: () => over?.aborted, notices: () => events.flatMap((event) => (event.type === 'notice' ? [event.text] : [])) }
+    }
+    const turns = () => new Promise((done) => setTimeout(done, 5))
+
+    it('the agent gets the "yes" only once that is done', async () => {
+      const at = held()
+      expect(at.gate.answer(at.requestId, 'allow')).toBe(true)
+      expect(at.gate.pending).toBe(0)
+      await turns()
+      expect(at.asked).toEqual(['t1'])
+      expect(at.given()).toBeNull()
+      at.finish('go')
+      expect(await at.answer).toEqual({ behavior: 'allow', updatedInput: { command: 'git push' } })
+    })
+
+    it('"Always allow" waits for it too; a "Deny" and a cancel wait for nothing', async () => {
+      const always = held()
+      always.gate.answer(always.requestId, 'always_allow')
+      await turns()
+      expect(always.asked).toEqual(['t1'])
+      expect(always.given()).toBeNull()
+
+      const denied = held()
+      denied.gate.answer(denied.requestId, 'deny')
+      expect(await denied.answer).toEqual({ behavior: 'deny', message: DENIED_MESSAGE })
+      const cancelled = held()
+      cancelled.gate.cancelAll()
+      expect(await cancelled.answer).toMatchObject({ behavior: 'deny', message: CANCELLED_MESSAGE })
+      expect([...denied.asked, ...cancelled.asked]).toEqual([])
+    })
+
+    it('it failed: the call does not start, the turn goes on, and the agent and the person read why', async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+      for (const end of ['failed', new Error('the disk is gone')] as const) {
+        const at = held()
+        at.gate.answer(at.requestId, 'allow')
+        at.finish(end)
+        // No `interrupt`: that would stop the turn, and nobody asked for it.
+        expect(await at.answer).toEqual({ behavior: 'deny', message: NOT_STARTED_MESSAGE })
+        expect(at.notices()).toEqual([expect.stringContaining('worfy did not start "git push"')])
+        expect(at.notices()[0]).toContain('could not save its record of this Session')
+      }
+      expect(error).toHaveBeenCalledTimes(1)
+      error.mockRestore()
+    })
+
+    it('the line to the person claims no words to the agent, which Codex does not get, and hides no character of the command', () => {
+      const text = notStartedText({ subject: 'x', toolName: 'commandExecution', toolUseId: 't1', input: { command: 'git push \u202Eniam' }, title: null, description: null, blockedPath: null, suggestions: [], options: [], signal: new AbortController().signal })
+      expect(text).toContain('worfy did not start "git push \\u202Eniam"')
+      expect(text).not.toContain('\u202E')
+      expect(text).toContain('Nothing was run, and the turn goes on')
+      expect(text).not.toMatch(/agent (was told|reads)/u)
+    })
+
+    it('worfy quits: a cancel, with no word of a failure', async () => {
+      const at = held()
+      at.gate.answer(at.requestId, 'allow')
+      at.finish('cancel')
+      expect(await at.answer).toEqual({ behavior: 'deny', message: CANCELLED_MESSAGE, interrupt: true })
+      expect(at.notices()).toEqual([])
+    })
+
+    const ends: [string, (at: ReturnType<typeof held>) => void][] = [
+      ['an Interrupt, a Clear or a close', (at) => at.gate.cancelAll()],
+      ['the end of the thread that asked', (at) => at.gate.cancelOf((agent) => agent === null)],
+      ['the withdrawal by its Vendor', (at) => at.withdrawn.abort()],
+      ['the quit', (at) => at.gate.dropYes()],
+    ]
+    for (const [what, end] of ends) {
+      it(`${what} ends the wait at once, as a cancel; what comes later changes nothing`, async () => {
+        const at = held()
+        at.gate.answer(at.requestId, 'allow')
+        expect(at.over()).toBe(false)
+        end(at)
+        expect(await at.answer).toEqual({ behavior: 'deny', message: CANCELLED_MESSAGE, interrupt: true })
+        expect(at.over()).toBe(true)
+        at.finish('failed')
+        await turns()
+        expect(at.notices()).toEqual([])
+      })
+    }
+
+    it('the end of another thread, and of the parked requests, leaves it waiting', async () => {
+      const at = held()
+      at.gate.answer(at.requestId, 'allow')
+      at.gate.cancelOf((agent) => agent === 'a-1')
+      at.gate.releaseParked()
+      await turns()
+      expect(at.given()).toBeNull()
+      at.finish('go')
+      expect(await at.answer).toMatchObject({ behavior: 'allow' })
+    })
+
+    it("a Product Session's write outside its folder says the same", async () => {
+      const ask = claudeProductWriteAsker({ unattended: false, permissions: { ask: () => Promise.resolve(NOT_STARTED), askQuestions: () => Promise.reject(new Error('no question')) } })
+      const target = { path: '/repo/a.md', folder: '/repo' }
+      expect(await ask({ toolName: 'Write', toolUseId: 't1', input: {}, target, alwaysOffered: true, signal: new AbortController().signal })).toBe('not-started')
+      const repo = await realpath(cwd)
+      const guard = productGuard(join(repo, 'docs', 'product'), repo, process.platform, { list: null, closed: [], ask: () => Promise.resolve('not-started') })
+      expect(await guard('Write', { file_path: join(repo, 'src', 'a.ts') }, repo, { toolUseId: 't1', signal: new AbortController().signal })).toEqual({ allow: false, reason: NOT_STARTED_MESSAGE })
+    })
+  })
+
+  it('tells of a request from the middle of a call in its event (worfy-polish ticket 504)', () => {
+    const events: AgentEvent[] = []
+    const gate = new PermissionGate((event) => events.push(event), () => undefined)
+    const ask = { subject: 'npm login', toolName: 'Bash', toolUseId: 't1', input: {}, title: null, description: null, blockedPath: null, suggestions: [], options: [{ id: 'allow', label: 'Allow', kind: 'allow' as const }], signal: new AbortController().signal }
+    void gate.ask({ ...ask, begun: true })
+    void gate.ask(ask)
+    expect(events.map((event) => (event.type === 'permission_request' ? event.begun : 'other'))).toEqual([true, undefined])
     gate.cancelAll()
   })
 

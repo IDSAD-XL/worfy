@@ -132,7 +132,12 @@ effects stays out. The same holds for a Ticket a Wave left claimed whose continu
 for the budget or the Start window: the turn that worked on it is over, so whatever ends the run then, a graceful Stop
 included, `run-stopped` names the Ticket and the next run takes it. So it does when main was red as the continuation came
 due, and the run stopped with `main-red`, or with `user-stop` because Stop was clicked while the run read the marker of a red
-main. The start reads this list from the
+main. And so it does after a Stop while the Wave with such a Ticket still waits in the Session's queue, behind a turn a person
+started say: the turn of that Wave never began. A Ticket whose status changed while it waited there, claimed again by a person,
+is not named. When the next run takes over the Session of a stopped run with a background task still alive, it holds those
+Tickets: the task may work on one of them. A Wave takes them once no such task is left, a later one of the same run or the
+first of the run after it; `held` of `wave-started` names them until then. One whose status changes meanwhile is a person's.
+A run that finds nothing else to send stops, and its message names the held Tickets and the task. The start reads this list from the
 journals of the Project's runs, not from memory, so it survives a restart of the app (see [the journal as the run's
 checkpoint](#the-journal-as-the-runs-checkpoint)).
 
@@ -151,9 +156,11 @@ the system. The quit goes in four steps:
    a workflow script), once a second during the wait; a Subagent file not written since worfy started belongs to an
    earlier process and holds nothing, nor does an agent of a workflow script whose run's `journal.jsonl` says it ended. It
    waits 60 seconds at most. Meanwhile every window shows **Quitting worfy** with those calls and the time left, and
-   **Quit now** ends the wait at once. Without such calls there is no wait and no window.
+   **Quit now** ends the wait at once. Without such calls there is no wait and no window. A call whose permission request
+   is open has not started and is not waited for; once a person answers it, it counts like the others.
 3. The turns are halted: each Session gets an interrupt, then its process gets 7.5 seconds to exit, then SIGKILL and 2
    seconds more (ADR-0064, how a Session ends). The record of live Sessions stops first, so it keeps the Sessions the quit cut off.
+   From here on an Allow starts nothing: the call would be cut off a moment later.
    Before any Session closes, a run that has already stopped but still waits for its Orchestrator's background tasks
    writes `tasks-killed` with the tasks alive then and lets keep-awake go: those tasks end with the halt.
 4. Each suspended run writes `run-suspended` with the cause (`quit`, `update` or `shutdown`), its Wave, the Wave's
@@ -231,7 +238,7 @@ the crash (`cutAt`), not at this start. A click is lost only when the crash come
 a Wave is being sent, the Orchestrator's old process exits or an earlier step of the run is still under way.
 The hour rule and the pause of the Project below do not matter for it, and nobody has to decide. As after any
 graceful Stop, the Tickets left in work are a person's, and no Wave goes until a person starts a run. A claimed Ticket nobody
-worked on at the Stop, such as one due for a continuation while main was red, stands in `left` of `run-stopping`:
+worked on at the Stop, such as one due for a continuation while main was red or one of a Wave still in the Session's queue, stands in `left` of `run-stopping`:
 `run-stopped` names it then too, and the next run takes it along. When the line cannot
 be written, the run stays cut off with the error beside Resume and Discard, and the next start of the app tries again.
 
@@ -499,7 +506,7 @@ agent, which plays the scripts in `test/fixtures/agent-scripts/`.
 | `test/contract/autopilot-faults-github.test.ts` | Fault scenarios on the GitHub side: the gh stub's `hang` mode; gh hangs for the whole run (the Waves go on, and the stop waits no longer than the limit of the last read); gh answers 502 (the next read comes after the doubled interval); a merge conflict (the run stops with `blocked-tickets`, and a new run does not take the blocked Ticket). |
 | `test/contract/autopilot-faults-codex.test.ts` | Fault scenarios on a Codex Orchestrator: a failed turn stops the run with `turn-error`; an app-server that exits in the middle of a Wave gives `session-error`, and a new run starts in a new Session; a Ticket still `claimed` after 2 continuations is set aside and the run goes on to the next Epic. |
 | `test/unit/autopilot-continuation.test.ts` | The ladder's texts, word for word, and that the model's last words never reach them. |
-| `test/unit/quit-grace.test.ts` | The quit's coordinator on a test clock: the order of its steps, no wait without external calls, the 60-second limit, Quit now, a second quit, a shutdown before and during the wait, which calls count as open, and that a Session whose process is gone drops its calls; Sessions hold their queues from the first step on, also a Session started later, and the end of a turn after that sends nothing from the queue; the background tasks of a stopped run are journaled as killed before the halt; the halt waits for an interrupted turn up to its limit before it closes the Session, and sends SIGKILL to a process that ignores the interrupt only after 7.5 seconds, and nothing is written before that; the calls of the Subagents, read again every second until they have their result, and which Subagent files count. |
+| `test/unit/quit-grace.test.ts` | The quit's coordinator on a test clock: the order of its steps, no wait without external calls, the 60-second limit, Quit now, a second quit, a shutdown before and during the wait, which calls count as open, that one waiting for a permission does not until it is answered, and that a Session whose process is gone drops its calls; Sessions hold their queues from the first step on, also a Session started later, and the end of a turn after that sends nothing from the queue; the background tasks of a stopped run are journaled as killed before the halt; the halt waits for an interrupted turn up to its limit before it closes the Session, and sends SIGKILL to a process that ignores the interrupt only after 7.5 seconds, and nothing is written before that; the calls of the Subagents, read again every second until they have their result, and which Subagent files count. |
 | `test/unit/autopilot-unknown-side-effects.test.tsx` | The toast of unknown side effects: one per mark, with the calls and the Ticket; Checked, include asks main for the Ticket and the mark leaves the store, a refusal is an error toast; the store follows main's newest state. |
 | `test/contract/autopilot-faults-quit.test.ts` | Fault scenarios of a quit: in the middle of a Wave (`run-suspended` with the Wave and its Tickets, no `run-stopped`); a `git push` without its result, waited for up to the last millisecond of the 60 seconds on the test clock; its result before the limit; Quit now; the wait for the Limits (`run-suspended` carries the wait and its end time, and nothing is continued after); a shutdown of the system, without the wait; a Subagent's `gh pr merge` without its result, read from its transcript and waited for up to the last millisecond of the 60 seconds. |
 | `test/contract/autopilot-background.test.ts` | Among the background-task scenarios: the quit in its real order (suspend, halt, records) journals the tasks of a stopped run that still waits for them, and of a Session it gave back, as `tasks-killed`, never `orchestrator-returned`, and lets keep-awake go. |

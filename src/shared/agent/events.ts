@@ -137,6 +137,9 @@ const timed = <Shape extends z.ZodRawShape>(shape: Shape) => z.object({ ...shape
  * option adds to the Project's list «Product Session may also write here» instead of this Session's
  * memory; absent otherwise. `background`: a Subagent asks beside which the main agent goes on working, as main
  * knew it when it asked (worfy-polish ticket 413): the status line names the work and the request; absent otherwise.
+ * `begun`: the call it is about runs already and asks in the middle of it (Codex: input for a running command, network
+ * access, a command inside the command), so it is no call that waits for its permission to start (worfy-polish ticket
+ * 504, src/main/agent/waiting-calls.ts); absent otherwise.
  */
 const permissionRequestEvent = timed({
   type: z.literal('permission_request'),
@@ -153,6 +156,7 @@ const permissionRequestEvent = timed({
   parked: z.object({ rule: z.string().min(1), targets: z.array(z.string()) }).optional(),
   productWrite: productWriteSchema.optional(),
   background: z.boolean().optional(),
+  begun: z.literal(true).optional(),
 })
 
 /**
@@ -332,7 +336,12 @@ export const agentEvent = z.discriminatedUnion('type', [
    * Absent when the Vendor names no answer (Codex).
    */
   timed({ type: z.literal('tool_use'), id: z.string(), name: z.string(), input: z.unknown(), parentToolUseId: nullableString, messageId: z.string().optional() }),
-  timed({ type: z.literal('tool_result'), toolUseId: z.string(), content: z.string(), isError: z.boolean(), parentToolUseId: nullableString }),
+  /**
+   * The end of a tool call. `cutOff`: the call was cut off and its Vendor's history has no result of it (Codex,
+   * src/main/vendors/codex/history.ts): it does not run any more, but nobody knows what it did, so it counts as a call
+   * without a result (externalActions of continue-plan.ts). Absent otherwise.
+   */
+  timed({ type: z.literal('tool_result'), toolUseId: z.string(), content: z.string(), isError: z.boolean(), parentToolUseId: nullableString, cutOff: z.literal(true).optional() }),
   /** A hook that said something: a non-zero exit, a failed outcome, or output (e.g. a Stop hook blocking the turn). */
   timed({
     type: z.literal('hook'),

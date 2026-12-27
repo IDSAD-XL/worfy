@@ -233,9 +233,9 @@ keeps the answer for a minute. `ssh.github.com`, GitHub's ssh server on port 443
 `GitHub access` row and the other views that list a Project's repositories on GitHub go by the same rule. An `https` address
 is taken as it stands, and so is an ssh name when ssh is missing or gives no answer within 10 seconds. The links to PRs and
 commits (Run history, a Ticket's Evidence) lead to the page on the real host too, a GitHub Enterprise one included. A server's
-own name, as `ghe.example.com`, `gitlab.com` or an IP address, stays in the link also when the ssh config sends its ssh to another
+own name, as `ghe.example.com`, `gitlab.com`, `git.dc1` of an inner network or an IP address, stays in the link also when the ssh config sends its ssh to another
 host, unless that host is github.com. A name ssh gives no other host for stays as well; only one that no server can have,
-as `github.com-work`, gives no link.
+as `github.com-work`, gives no link. A dot at the end of a name (`github.com.`) counts for nothing.
 
 The write access of each account is asked with that account's own token. For a repository on a GitHub Enterprise Server
 host the token goes to gh as `GH_ENTERPRISE_TOKEN`: gh reads `GH_TOKEN` only for github.com, and without it would ask

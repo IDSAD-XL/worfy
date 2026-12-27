@@ -12,12 +12,13 @@ import { describe, expect, it, vi } from 'vitest'
 import type { LaunchApproval } from '../../src/main/agent/auto-approve/run-approval'
 import { fakeQueryFactory, type FakeCall } from '../../src/main/agent/fake-query'
 import { SessionRegistry } from '../../src/main/agent/session'
+import type { SessionBeforeYes } from '../../src/main/agent/session/types'
 import { createParker, PARK_EXPIRED_HINT, PARK_LIMIT_MS, PARK_STOPPED_HINT, parkDescription, type ParkClock, type ParkRequest } from '../../src/main/agent/auto-approve/park'
 import type { Decision } from '../../src/main/agent/auto-approve/policy'
 import { PermissionGate } from '../../src/main/agent/permissions'
 import type { PermissionRequestOptions } from '../../src/main/agent/session/types'
 import { CLAUDE_PERMISSION_OPTIONS, DENIED_MESSAGE, UNATTENDED_DENIED_MESSAGE, unattendedCanUseTool } from '../../src/main/vendors/claude/session'
-import type { PermissionAsk, SessionApproval } from '../../src/main/vendors/session'
+import { NOT_STARTED_MESSAGE, type PermissionAsk, type SessionApproval } from '../../src/main/vendors/session'
 import { agentEvent, type AgentEvent } from '../../src/shared/agent/events'
 import type { AutoApprovalMode } from '../../src/shared/settings/app-settings'
 import { removeTestTree } from '../remove'
@@ -74,12 +75,15 @@ function fakeClock() {
 }
 
 /** A gate with its events and the number of open requests after each change. */
-function gate() {
+function gate(beforeYes?: SessionBeforeYes) {
   const events: AgentEvent[] = []
   const pending: number[] = []
   const permissions = new PermissionGate(
     (event) => events.push(event),
     (count) => pending.push(count),
+    undefined,
+    undefined,
+    beforeYes,
   )
   const requests = () => events.filter((event): event is Extract<AgentEvent, { type: 'permission_request' }> => event.type === 'permission_request')
   return { permissions, events, pending, requests }
@@ -101,6 +105,14 @@ const parkRequest = (overrides: Partial<ParkRequest> = {}): ParkRequest => ({
 const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0))
 
 describe('park: the request waits on the gate for the owner', () => {
+  it('says that the call runs already, when the request says so (worfy-polish ticket 504)', () => {
+    const g = gate()
+    const park = createParker(g.permissions, { clock: fakeClock().clock })
+    void park(parkRequest({ begun: true }))
+    void park(parkRequest())
+    expect(g.requests().map((request) => request.begun)).toEqual([true, undefined])
+  })
+
   it('opens a parked request with the rule and the targets, without "Always allow", and the Session needs permission', async () => {
     const g = gate()
     const park = createParker(g.permissions, { clock: fakeClock().clock })
@@ -274,7 +286,7 @@ describe('a real Session gives its driver the run\'s parks() (review round 3 of 
 })
 
 describe('the unattended canUseTool parks in On', () => {
-  function driver(mode: AutoApprovalMode, decision: Decision, run: { stopping: boolean; stopAtJudge?: boolean } = { stopping: false }) {
+  function driver(mode: AutoApprovalMode, decision: Decision, run: { stopping: boolean; stopAtJudge?: boolean } = { stopping: false }, beforeYes?: SessionBeforeYes) {
     const decided: unknown[] = []
     const approval: SessionApproval = {
       mode: () => mode,
@@ -286,7 +298,7 @@ describe('the unattended canUseTool parks in On', () => {
       decided: (fields) => decided.push(fields),
       parks: () => !run.stopping,
     }
-    const g = gate()
+    const g = gate(beforeYes)
     const c = fakeClock()
     const canUseTool = unattendedCanUseTool(() => undefined, approval, undefined, createParker(g.permissions, { clock: c.clock }))
     const options: PermissionRequestOptions = { signal: new AbortController().signal, toolUseID: 'toolu_1', decisionReason: 'why', agentID: 'agent-1', blockedPath: '/tmp/outside' }
@@ -296,6 +308,29 @@ describe('the unattended canUseTool parks in On', () => {
   const parkDecision: Decision = { outcome: 'park', rule: 'outside-roots', hint: null, targets: ['/tmp/outside/x'] }
   const input = { command: 'rm -rf /tmp/outside/x' }
   const line = { mode: 'on', rule: 'outside-roots', tool: 'Bash', targets: ['/tmp/outside/x'], command: 'rm -rf /tmp/outside/x', agent: 'agent-1', reason: 'why' }
+
+  it('allowed, but the call could not start (NOT_STARTED): the agent and the journal say so, not that nobody answered (worfy-polish ticket 504)', async () => {
+    const d = driver('on', parkDecision, undefined, () => Promise.resolve('failed'))
+    const answer = d.ask(input)
+    await settle()
+    d.g.permissions.answer(d.g.requests()[0]?.requestId ?? '', 'allow')
+    await expect(answer).resolves.toEqual({ behavior: 'deny', message: NOT_STARTED_MESSAGE })
+    expect(d.decided).toEqual([
+      { ...line, outcome: 'park' },
+      { ...line, outcome: 'park-answered', answer: 'allow', reason: NOT_STARTED_MESSAGE },
+    ])
+    expect(d.g.events.filter((event) => event.type === 'notice')).toMatchObject([{ text: expect.stringContaining('worfy did not start "rm -rf /tmp/outside/x"') }])
+  })
+
+  it('a stop of the run ends the wait of an allowed call at once', async () => {
+    const d = driver('on', parkDecision, undefined, () => new Promise(() => undefined))
+    const answer = d.ask(input)
+    await settle()
+    d.g.permissions.answer(d.g.requests()[0]?.requestId ?? '', 'allow')
+    d.g.permissions.releaseParked()
+    await expect(answer).resolves.toMatchObject({ behavior: 'deny' })
+    expect(d.decided).toMatchObject([{ outcome: 'park' }, { outcome: 'park-expired' }])
+  })
 
   it('allow: the call goes through with its input; the decisions are park, then park-answered with the answer', async () => {
     const d = driver('on', parkDecision)

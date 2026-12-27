@@ -90,6 +90,22 @@ describe('unknownSideEffects: the Session', () => {
   })
 })
 
+describe('unknownSideEffects: a call that waited for its permission (worfy-polish ticket 504)', () => {
+  it('is none, the Session\'s own or a Subagent\'s; the others stay', () => {
+    const found = unknownSideEffects({
+      session: { ...RECORD, waitingCalls: ['t-push', 't-sub'] },
+      events: [bash('t-push', 'git push origin main'), bash('t-merge', 'gh pr merge 7')],
+      subagents: [
+        { agentId: 'a-1', lines: [useLine('t-sub', 'Bash', { command: 'git push origin one' })] },
+        { agentId: 'a-2', lines: [useLine('t-other', 'Bash', { command: 'git push origin two' })] },
+      ],
+      workflow: WORKFLOW,
+    })
+    expect(callsOf(found.session)).toEqual([{ toolUseId: 't-merge', description: 'gh pr merge 7' }])
+    expect(found.subagents.map(({ agentId, calls }) => ({ agentId, calls: callsOf(calls) }))).toEqual([{ agentId: 'a-2', calls: [{ toolUseId: 't-other', description: 'git push origin two' }] }])
+  })
+})
+
 describe('unknownSideEffects: Interrupted Subagents', () => {
   it('finds gh pr merge 1234 without a result in its own transcript and binds it to the Ticket of its Binding', () => {
     const merge = externalActions([bash('tu-merge', 'gh pr merge 1234 --squash --delete-branch')])[0]!

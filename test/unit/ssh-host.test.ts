@@ -20,6 +20,7 @@ const CONFIG: Record<string, string> = {
   'ghe.example.com': 'user git\nhostname ssh.ghe.example.com\nport 22\n',
   'gitlab.com': 'user git\nhostname altssh.gitlab.com\nport 443\n',
   'git.example.com': 'user git\nhostname 127.0.0.1\nport 2222\n',
+  'git.dc1': 'user git\nhostname ssh.git.dc1\nport 22\n',
   '[fd00::7]': 'user git\nhostname 127.0.0.1\nport 2222\n',
   // Aliases that look like a server's name.
   'work.github': 'user git\nhostname github.com\nport 22\n',
@@ -120,6 +121,7 @@ describe('remotePageUrl', () => {
     ['ssh does not answer', 'git@github.com-home:demo-org/api.git'],
     ['ssh knows no other host for it', 'git@GitHub.com-Old:demo-org/api.git'],
     ['a credential is left in the host', `a@${'tok'}@github.com-home:demo-org/api.git`],
+    ['a dot stands at its end', 'git@github.com-home.:demo-org/api.git'],
   ])('is null for a name no server can have when %s', async (_name, url) => {
     expect(await pageOf(url)).toBeNull()
     expect(asked()).toHaveLength(1)
@@ -129,6 +131,7 @@ describe('remotePageUrl', () => {
     ['a GitHub Enterprise server with a separate ssh endpoint', 'git@ghe.example.com:team/app.git', 'https://ghe.example.com/team/app'],
     ['gitlab.com over port 443', `git@${'gitlab.com'}:demo-org/api.git`, 'https://gitlab.com/demo-org/api'],
     ['a server behind a tunnel on this machine', 'ssh://git@git.example.com/team/app.git', 'https://git.example.com/team/app'],
+    ['a server of an inner network', 'git@git.dc1:team/app.git', 'https://git.dc1/team/app'],
     ['the same by its IPv6 address', 'ssh://git@[fd00::7]/team/app.git', 'https://[fd00::7]/team/app'],
   ])('keeps the name of a server whose ssh goes to another host: %s', async (_name, url, page) => {
     expect(await pageOf(url)).toBe(page)
@@ -138,6 +141,11 @@ describe('remotePageUrl', () => {
     ['a domain', 'git@ghe.example.org:team/app.git', 'https://ghe.example.org/team/app'],
     ['an IP address', 'git@10.0.0.5:team/app.git', 'https://10.0.0.5/team/app'],
     ['an IPv6 address', 'ssh://git@[fd00::5]:2222/team/app.git', 'https://[fd00::5]/team/app'],
+    // worfy-polish 503: a last part only an inner network has, and one of another alphabet.
+    ['a domain that ends in letters with a digit', 'git@git.dc2:team/app.git', 'https://git.dc2/team/app'],
+    ['the same in an ssh address', 'ssh://git@git.dc2:2222/team/app.git', 'https://git.dc2/team/app'],
+    ['a domain of another alphabet', 'git@git.xn--p1ai:team/app.git', 'https://git.xn--p1ai/team/app'],
+    ['a domain with a dot at the end', 'git@ghe.example.org.:team/app.git', 'https://ghe.example.org/team/app'],
     ['one word, of an inner network', 'git@intranet:team/app.git', 'https://intranet/team/app'],
     ['one word with a dash', 'git@git-server:team/app.git', 'https://git-server/team/app'],
     // A credential left in the host reaches no page.
@@ -150,6 +158,8 @@ describe('remotePageUrl', () => {
     const server = 'ssh.github.com'
     expect(await pageOf('git@github.com:demo-org/api.git')).toBe('https://github.com/demo-org/api')
     expect(await pageOf(`ssh://git@${server}:443/demo-org/api.git`)).toBe('https://github.com/demo-org/api')
+    // The same server with the dot of a full name (worfy-polish 503).
+    expect(await pageOf(`git@${'github.com'}.:demo-org/api.git`)).toBe('https://github.com/demo-org/api')
     expect(await pageOf('https://ghe-work/team/app.git')).toBe('https://ghe-work/team/app')
     expect(await pageOf('/srv/git/api.git')).toBeNull()
     expect(asked()).toEqual([])

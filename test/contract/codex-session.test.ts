@@ -26,7 +26,7 @@ import { Session, type SessionVendorParts } from '../../src/main/agent/session'
 import { NO_OUTSIDE_SIGNS } from '../../src/main/agent/session/quiet-signs'
 import { ATTENDED } from '../../src/main/agent/session-settings'
 import { hasExited, within } from '../../src/main/agent/session/process'
-import type { AgentProcess, PermissionAsk, PermissionAsker, RefusalDetails, SessionHandle, SessionPart, SessionStart } from '../../src/main/vendors/session'
+import { NOT_STARTED, type AgentProcess, type PermissionAsk, type PermissionAsker, type PermissionPick, type RefusalDetails, type SessionHandle, type SessionPart, type SessionStart } from '../../src/main/vendors/session'
 import { OUTPUT_AFTER_EXIT_MS } from '../../src/main/vendors/codex/app-server'
 import { UNATTENDED_DECLINED_MESSAGE } from '../../src/main/vendors/codex/approvals'
 import { AttentionCore } from '../../src/main/assistant/core/attention-core'
@@ -150,7 +150,7 @@ interface Logged {
 
 interface Ask {
   request: PermissionAsk
-  answer: (picked: string | null) => void
+  answer: (picked: PermissionPick) => void
   refuse: () => void
 }
 
@@ -307,7 +307,7 @@ function startOptions(at: Fake, into: Pick<Live, 'asks' | 'refused' | 'stderr' |
     ...(options.guardLog === undefined ? {} : { guardLog: options.guardLog }),
     permissions: options.permissions ?? {
       ask: (request) =>
-        new Promise<string | null>((resolve, reject) => {
+        new Promise<PermissionPick>((resolve, reject) => {
           into.asks.push({ request, answer: resolve, refuse: () => reject(new Error('the gate failed')) })
         }),
       askQuestions: () => Promise.resolve({ outcome: 'cancelled' }),
@@ -780,6 +780,21 @@ describe('a Codex Session: approvals', () => {
     expect(at.answers()).toEqual([
       { id: 1, result: { decision: 'cancel' } },
       { id: 2, result: { decision: 'cancel' } },
+    ])
+  })
+
+  it('a command the person allowed and worfy could not let start is declined: the turn goes on (worfy-polish ticket 504)', async () => {
+    const at = fake('approval')
+    const session = await live(at)
+    await session.handle.send(message('Run the tests'))
+    await eventually(() => session.asks.length === 1, 'the first approval')
+    session.asks[0]?.answer(NOT_STARTED)
+    await eventually(() => session.asks.length === 2, 'the second approval')
+    session.asks[1]?.answer('accept')
+    await session.until(isResult, 'the result')
+    expect(at.answers()).toEqual([
+      { id: 1, result: { decision: 'decline' } },
+      { id: 2, result: { decision: 'accept' } },
     ])
   })
 

@@ -54,7 +54,7 @@ export function profileChangeAsker(opts: Pick<SessionStart, 'permissions' | 'una
       choice: true,
       signal,
     })
-    if (picked === null) return 'cancelled'
+    if (typeof picked !== 'string') return 'cancelled'
     return picked === PROFILE_CHANGE_OPTION_IDS.accept ? 'accept' : 'decline'
   }
 }

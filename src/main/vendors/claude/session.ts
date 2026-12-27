@@ -73,7 +73,7 @@ import { ASK_USER_QUESTION, parseQuestions } from '../../../shared/agent/questio
 import { isSelectableModel, PERMISSION_MODES, type EffortChoice, type ModelOption, type PermissionModeChoice, type SessionSettings } from '../../../shared/agent/settings'
 import { CANVAS_SERVER_NAME } from '../../../shared/canvas/tools'
 import { contextUsageOf, initMcpServers, isCompactBoundary, sdkMessageToEvents } from '../../../shared/vendors/claude/events'
-import type { ApprovalWhere, AskServer, PermissionAsk, PermissionAsker, RefusalDetails, SessionApproval, SessionHandle, SessionMessage, SessionPart, SessionStart } from '../session'
+import { NOT_STARTED, NOT_STARTED_MESSAGE, type ApprovalWhere, type AskServer, type PermissionAsk, type PermissionAsker, type RefusalDetails, type SessionApproval, type SessionHandle, type SessionMessage, type SessionPart, type SessionStart } from '../session'
 import { claudeSignedIn } from './account'
 import { mcpToolName } from './connector-check'
 import { harnessLoadProblems, harnessNotice } from './harness-hooks'
@@ -320,6 +320,7 @@ export function claudeCanUseTool(asker: PermissionAsker, integrations: () => Int
     }
     const picked = await asker.ask(permissionAsk(toolName, input, options, integrations()))
     if (picked === null) return CANCELLED
+    if (picked === NOT_STARTED) return { behavior: 'deny', message: NOT_STARTED_MESSAGE }
     const kind = CLAUDE_PERMISSION_OPTIONS.find((option) => option.id === picked)?.kind ?? 'deny'
     return kind === 'deny' ? { behavior: 'deny', message: DENIED_MESSAGE } : { behavior: 'allow', updatedInput: input }
   }
@@ -378,7 +379,8 @@ export class ToolUseFolders {
  *   after Claude Code's reason; park waits for the owner through `park` (worfy-auto-approve ticket 07):
  *   the owner's Allow lets the call through, Deny refuses it, and no answer (the wait limit, a stop of
  *   the run) refuses it with PARK_EXPIRED_HINT, then the rule's own hint, if any; each end is told as
- *   `park-answered` (with the answer) or `park-expired`. Without `park` it refuses with HINTS.parkPending;
+ *   `park-answered` (with the answer) or `park-expired`; an Allow whose call worfy could not let start (NOT_STARTED)
+ *   as `park-answered` with that for its reason. Without `park` it refuses with HINTS.parkPending;
  * - All: liveCanUseTool let every permission through before; a question or a plan gets here and is answered as in On.
  * `folders` gives where the shell stood for the call (the PreToolUse hook, ToolUseFolders).
  */
@@ -423,6 +425,10 @@ export function unattendedCanUseTool(
         const allowed = end.kind !== 'deny'
         approval.decided({ ...line, outcome: 'park-answered', answer: allowed ? 'allow' : 'deny' })
         return allowed ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message: DENIED_MESSAGE }
+      }
+      if (end.outcome === 'not-started') {
+        approval.decided({ ...line, outcome: 'park-answered', answer: 'allow', reason: NOT_STARTED_MESSAGE })
+        return { behavior: 'deny', message: NOT_STARTED_MESSAGE }
       }
       approval.decided({ ...line, outcome: 'park-expired' })
       if (end.outcome === 'stopped') return { behavior: 'deny', message: approvalDeniedMessage(reason, PARK_STOPPED_HINT) }
@@ -520,6 +526,7 @@ export function claudeProductWriteAsker(opts: Pick<SessionStart, 'permissions' |
       signal: question.signal,
     })
     if (picked === null) return 'cancelled'
+    if (picked === NOT_STARTED) return 'not-started'
     return picked === PRODUCT_WRITE_OPTION_IDS.once ? 'once' : picked === PRODUCT_WRITE_OPTION_IDS.always && question.alwaysOffered ? 'always' : 'deny'
   }
 }
