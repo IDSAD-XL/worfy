@@ -8,7 +8,8 @@
 // work (worfy-continuity ticket 08): the restart suspends it, and it goes on with its Wait after the
 // start (ticket 06). A run with a Wave in work, one that waits to retry after an API error or for
 // its Orchestrator, one that stops, and a stopped run that still waits for the background tasks of
-// its Orchestrator are. Terminals do not count: worfy closes their processes on quit anyway.
+// its Orchestrator are. Terminals do not count: worfy closes their processes on quit anyway. A move of a Project's
+// workflow files is work until it ends (worfy-polish ticket 505): the exit of worfy ends the git it runs.
 //
 // A Canvas that could not be written to the disk holds the restart as work does (worfy-polish ticket 472): nobody is
 // there to agree to the loss of its last changes. The write is tried again by itself (src/main/layout/store.ts), and the
@@ -22,6 +23,7 @@
 import type { AgentEvent, SessionState } from '../../shared/agent/events'
 import type { AutopilotState } from '../../shared/ipc/autopilot'
 import type { LayoutUnsaved } from '../../shared/ipc/layout'
+import { movesInFlight } from '../projects/moves-in-flight'
 import { scheduledRunsInFlight } from '../schedules/scheduler'
 
 /** How often the watch looks at Autopilot, which sends no event it could follow. */
@@ -71,7 +73,7 @@ const inQuietWait = (run: IdleRun): boolean => run.status === 'waiting' && !run.
 export function idle({ sessions, autopilot, unsaved, asking }: IdleSources): boolean {
   if ((unsaved?.() ?? []).length > 0 || asking?.() === true) return false
   if (sessions().some((session) => inTurn(session.state) || session.backgroundTasks > 0 || (session.openRequests ?? 0) > 0 || session.messageGoes === true)) return false
-  if (scheduledRunsInFlight() > 0) return false
+  if (scheduledRunsInFlight() > 0 || movesInFlight() > 0) return false
   return autopilot().every(inQuietWait)
 }
 
