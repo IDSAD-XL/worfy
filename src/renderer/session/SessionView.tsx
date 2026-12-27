@@ -597,7 +597,8 @@ export function SessionView({ projectId, projectName }: SessionViewProps) {
           No project
         </div>
       ) : (
-        <ProjectSessionView projectId={projectId} projectName={projectName} />
+        // Built anew for each Project: the Ticket open in the panel, the find and the Sequence view are of the one before.
+        <ProjectSessionView key={projectId} projectId={projectId} projectName={projectName} />
       )}
     </WithMachineNotice>
   )

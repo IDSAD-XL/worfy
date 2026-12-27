@@ -526,8 +526,12 @@ of another Machine, starts on the view "Open worfy on" names ([Project panel](pr
   in the Archive. Resume, Show and Archive of a Session wait with "Reading the Sessions again…". Nothing counts the old
   copy as news: no toast, no new Session Node and no question to GitHub comes of it.
 - A Project the window opens for the first time has nothing to show yet, so the Project before it stays on screen until
-  the parts of the new one are read, 0.8 seconds at most. The sidebar and the switcher show the chosen Project at once.
-  Meanwhile clicks and keys go to neither Project; only a pick of another Project is taken, and it replaces the first.
+  the parts of the new one are read, 0.8 seconds at most. Meanwhile the Projects section marks the chosen Project, the
+  switcher says "Opening <name>…", under "All Projects" too, and the pointer over the views is that of a wait. Clicks and
+  keys go to neither Project; only a pick of another Project is taken, and it replaces the first. So does a click on a
+  notification: what it opens stays on screen.
+- Nothing of the Project before passes over to the one that opens: a Ticket open in the Project panel, the find of the
+  conversation and its Sequence view are closed.
 - What the window keeps is in its memory alone. It goes with a Project removed from the list, and a new window, a window
   loaded again and a window on another Machine start without it.
 
@@ -872,7 +876,7 @@ it is refused.
 **Data flow of a switch.** `openProject` calls `projects.select` on this Machine. `ProjectStore.select` commits, and its
 listeners run: `projects.changed` goes to every client, `src/main/ipc/docs.ts` moves the kept documents, and the Orchestrator of
 the new Project opens. The renderer takes the answer through `acceptProjectsState`. For a Project the window opens for the
-first time it holds the change (`src/renderer/projects/switch-hold.ts`, `HOLD_MS`) while `ProjectPreparer.tsx` reads the
+first time it holds the change (`src/renderer/projects/switch-hold.ts`, `HOLD_MS` in `hold-limit.ts`) while `ProjectPreparer.tsx` reads the
 parts; `openProject` resolves once the Project is on screen. A window on a Linked machine holds nothing.
 
 **What the window keeps of a Project it left.** `src/renderer/kept-copies.ts` is the one rule for the copies of the workflow

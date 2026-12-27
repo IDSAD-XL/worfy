@@ -33,6 +33,7 @@
     "src/renderer/ipc.ts",
     "src/renderer/machines/machines-dot.ts",
     "src/renderer/platform.ts",
+    "src/renderer/projects/hold-limit.ts",
     "src/renderer/projects/read-only-now.ts",
     "src/renderer/projects/review-offer.ts",
     "src/renderer/toast/toasts.ts",

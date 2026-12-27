@@ -72,7 +72,7 @@ export function useTicketsWait(root: string | undefined): string | null {
 
 ## 5. Беседа до ответа main
 
-Code: `src/renderer/session/SessionView.tsx:613-614` · key lines: 614
+Code: `src/renderer/session/SessionView.tsx:614-615` · key lines: 615
 
 ```tsx
   const saved = useLayout(projectId).state?.layout.nodes.find((node) => node.kind === ORCHESTRATOR_KIND)
@@ -87,7 +87,7 @@ Code: `src/renderer/session/SessionView.tsx:613-614` · key lines: 614
 
 ## 6. Первое открытие: одна смена экрана, но с пределом
 
-Code: `src/renderer/projects/switch-hold.ts:81-97` · key lines: 93
+Code: `src/renderer/projects/switch-hold.ts:100-116` · key lines: 112
 
 ```ts
 export function holdSwitch(before: string | null, next: ProjectView | undefined, change: () => void): boolean {
@@ -103,7 +103,7 @@ export function holdSwitch(before: string | null, next: ProjectView | undefined,
     return false
   }
   hold = { id: next.id, change, waiters, timer: setTimeout(endHold, HOLD_MS) }
-  shown.add(next.id)
+  document.documentElement.dataset.openingProject = next.id
   useComing.setState({ project: next })
   return true
 }
@@ -117,20 +117,17 @@ export function holdSwitch(before: string | null, next: ProjectView | undefined,
 
 ## 7. Клики и клавиши во время ожидания
 
-Code: `src/renderer/projects/switch-hold.ts:36-43` · key lines: 42
+Code: `src/renderer/projects/switch-hold.ts:46-50` · key lines: 49
 
 ```ts
 function refuseInput(event: Event): void {
-  if (hold === null) return
-  const picks = event.target instanceof Element && event.target.closest('[data-project-picker]') !== null
-  // A shortcut goes to the whole window, wherever the focus is.
-  if (picks && !(event instanceof KeyboardEvent && (event.metaKey || event.ctrlKey))) return
+  if (hold === null || isPick(event)) return
   event.preventDefault()
   event.stopImmediatePropagation()
 }
 ```
 
-- Что делает: пока прежний Project ещё виден, не пропускает ввод никуда, кроме мест выбора Project-а; сочетания с ⌘ и Ctrl не проходят и там.
+- Что делает: пока прежний Project ещё виден, не пропускает ввод никуда, кроме мест выбора Project-а; там принимаются только указатель и клавиши списка, и дальше этого места клавиша не идёт.
 - Почему здесь: ticket требует, чтобы ввод не ушёл ни в прежний, ни в новый Project по ошибке.
 - Без него: клик по кнопке прежнего Project-а запустил бы работу там, откуда человек уже ушёл.
 - Требование: [Что делаем](../issues/506-project-switch-keeps-the-last-state.md#что-делаем)
@@ -164,8 +161,8 @@ Code: `src/main/agent/orchestrator-transcript.ts:111-117` · key lines: 114
 
 ## 10. Как проверено
 
-- Новые test-ы красные без изменения: каждую новую проверку убрали по одной (43 мутанта), и для каждой нашёлся красный test.
-- Test-ы тронутых модулей: 270 файлов, exit 0; `pnpm typecheck` exit 0; eslint изменённых файлов exit 0.
+- Новые test-ы красные без изменения: каждую новую проверку убрали по одной (67 мутантов), и для каждой нашёлся красный test.
+- Test-ы тронутых модулей: 271 файл, exit 0; `pnpm typecheck` exit 0; eslint изменённых файлов exit 0.
 - `test/e2e/project-switch.spec.ts` в CI меряет переключение и падает, если повторный возврат показывает placeholder или пустой список.
 
 ## Проверить себя
@@ -178,4 +175,4 @@ Code: `src/main/agent/orchestrator-transcript.ts:111-117` · key lines: 114
    - Строки: `src/renderer/workflow/useWorkflow.ts:82-90`
 3. Когда прежний Project остаётся на экране после клика, а когда нет?
    - Ответ: только при первом открытии нового в этом окне и не дольше `HOLD_MS`; уже показанный Project встаёт на экран сразу из сохранённой копии.
-   - Строки: `src/renderer/projects/switch-hold.ts:81-97`
+   - Строки: `src/renderer/projects/switch-hold.ts:100-116`

@@ -2,7 +2,7 @@
 // visit, the conversation of the Orchestrator, the Epics, the Pipeline and the Sessions of the sidebar and the section
 // In work show what they showed last, with no «Starting the Orchestrator…» and no «Reading epics…» between; the fresh
 // answers take their place. The views, the stores and the Project list are the real ones, over a fake bridge.
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import { defaultAppSettings } from '../../src/shared/settings/app-settings'
@@ -86,6 +86,7 @@ beforeEach(() => {
   calls = []
   refuseOrchestrator = false
   revision = 0
+  document.documentElement.dataset.platform = 'mac'
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -113,6 +114,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   localStorage.clear()
+  delete document.documentElement.dataset.platform
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   delete (globalThis as { worfy?: WorfyBridge }).worfy
@@ -199,6 +201,36 @@ describe('the window comes back to a Project', () => {
     await waitFor(() => expect(conversation()).toContain('The cart is merged'))
     expect(seen().inWork[0]).toContain('Count the whole cart')
     expect(seen().epics).toEqual(before.epics)
+  })
+
+  it('takes nothing of the Project before with it: no Ticket open in the panel, no find, no Sequence view', async () => {
+    const { show } = await openWindow()
+    show('blog')
+    await settle()
+    show('shop')
+    await settle()
+
+    // A Ticket of shop open in the panel: its actions are shop's.
+    await waitFor(() => expect(seen().inWork).toHaveLength(1))
+    fireEvent.click(screen.getByTestId('in-work-row'))
+    expect(screen.getByTestId('project-panel-detail').textContent).toContain('Count the cart')
+    show('blog')
+    expect(screen.queryByTestId('project-panel-detail')).toBeNull()
+    expect(document.body.textContent).not.toContain('Count the cart')
+    expect(seen().inWork[0]).toContain('Sort the feed')
+    await settle()
+    expect(calls.filter(({ channel, input }) => channel === 'workflow.close' && input.root === rootOf('shop')).length).toBeGreaterThan(0)
+
+    fireEvent.keyDown(window, { key: 'f', metaKey: true })
+    expect(screen.queryByTestId('session-find')).not.toBeNull()
+    show('shop')
+    expect(screen.queryByTestId('session-find')).toBeNull()
+    fireEvent.click(within(screen.getByTestId('session-mode')).getByRole('button', { name: /Sequence/ }))
+    const sequence = () => document.querySelector('.w-seq, .w-seq__empty')
+    expect(sequence()).not.toBeNull()
+    show('blog')
+    expect(sequence()).toBeNull()
+    expect(conversation()).toContain('The feed is built')
   })
 
   it('says why main refused to start the Orchestrator, in place of the conversation it kept', async () => {

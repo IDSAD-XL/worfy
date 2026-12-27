@@ -1356,8 +1356,8 @@ describe('a Session Node dropped on a Ticket to bind it (worfy-polish ticket 451
 })
 
 describe('the Canvas of a Project the window comes back to (worfy-polish ticket 506)', () => {
-  /** Shows the Canvas of a Project with one Ticket, leaves it, and shows it again; the second read of its Tickets is held. */
-  async function comeBack(id: string) {
+  /** Shows the Canvas of a Project with one Ticket, does `before` there, leaves it, and shows it again; the second read of its Tickets is held. */
+  async function comeBack(id: string, before: () => Promise<void> = async () => undefined) {
     await activate(id, '/repo/epic')
     const canvas = await renderCanvas(id, [node('n', 'note', 1300, { text: '' }), SESSION_NODE], 1, {
       'workflow.open': WORKFLOW,
@@ -1366,6 +1366,8 @@ describe('the Canvas of a Project the window comes back to (worfy-polish ticket 
       'viewport.get': { x: 30, y: 40, zoom: 1 },
     })
     await waitFor(() => expect(flowNode('ticket:demo/1')).not.toBeNull())
+    await before()
+    const moved = canvas.calls.filter(([channel]) => channel === 'viewport.set').map(([, input]) => (input as { viewport: { x: number; y: number; zoom: number } }).viewport)
     canvas.view.unmount()
     const bridge = (globalThis as unknown as { worfy: { invoke: (channel: string, input: unknown) => Promise<unknown> } }).worfy
     const invoke = bridge.invoke
@@ -1378,6 +1380,7 @@ describe('the Canvas of a Project the window comes back to (worfy-polish ticket 
     return {
       canvas,
       first,
+      moved,
       confirm: () => act(async () => answer()),
       async leave() {
         again.unmount()
@@ -1392,6 +1395,23 @@ describe('the Canvas of a Project the window comes back to (worfy-polish ticket 
     try {
       expect(first).toEqual({ epic: true, ticket: true, camera: 'translate(30px,40px) scale(1)' })
       expect(canvas.calls.filter(([channel]) => channel === 'viewport.get')).toEqual([])
+    } finally {
+      await leave()
+    }
+  })
+
+  it('opens where the person moved the camera to, not where it opened the first time', async () => {
+    const { first, moved, leave } = await comeBack(`back-${crypto.randomUUID()}`, async () => {
+      await act(async () => {
+        fireEvent.wheel(document.querySelector('.react-flow__pane')!, { deltaY: 60, clientX: 10, clientY: 10 })
+        // React Flow ends a move by the wheel 150 ms after its last turn.
+        await new Promise((resolve) => setTimeout(resolve, 250))
+      })
+    })
+    try {
+      const last = moved.at(-1)!
+      expect({ x: last.x, y: last.y }).not.toEqual({ x: 30, y: 40 })
+      expect(first.camera).toBe(`translate(${last.x}px,${last.y}px) scale(${last.zoom})`)
     } finally {
       await leave()
     }

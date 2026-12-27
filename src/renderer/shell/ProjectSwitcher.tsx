@@ -62,6 +62,8 @@ export function ProjectSwitcher() {
 
   const one = scope === 'project' && active !== undefined
   const shown = one ? active.name : ALL_PROJECTS
+  // Clicks go nowhere until it is on screen (projects/switch-hold.ts): said under «All Projects» too.
+  const opening = coming === null ? null : `Opening ${coming.name}…`
 
   // The number of the last pick: an answer of openProject for an older one changes nothing.
   const picks = useRef(0)
@@ -98,12 +100,13 @@ export function ProjectSwitcher() {
       type="button"
       className="w-project-switcher__button"
       aria-label={`Sidebar shows: ${shown}`}
-      title={one ? `The sidebar shows ${active.name} alone` : 'The sidebar mixes all Projects'}
+      aria-busy={opening === null ? undefined : 'true'}
+      title={opening !== null ? opening : one ? `The sidebar shows ${active.name} alone` : 'The sidebar mixes all Projects'}
       data-testid="project-switcher"
       data-scope={one ? 'project' : 'all'}
     >
-      <span className="w-project-switcher__icon">{one ? folderIcon : allIcon}</span>
-      <span className="w-project-switcher__name">{shown}</span>
+      <span className="w-project-switcher__icon">{opening !== null ? <span className="w-project-switcher__opening" aria-hidden="true" /> : one ? folderIcon : allIcon}</span>
+      <span className="w-project-switcher__name">{opening ?? shown}</span>
       {chevron}
     </button>
   )
@@ -145,6 +148,10 @@ export function ProjectSwitcher() {
           ))}
         </MenuRadioGroup>
       </Menu>
+      {/* Always there, so that a screen reader says what comes into it. */}
+      <span role="status" className="w-project-switcher__said" data-testid="project-switcher-opening">
+        {opening}
+      </span>
       {failure !== null ? (
         <p role="alert" className="w-project-switcher__failure" data-testid="project-switcher-failure">
           {failure}

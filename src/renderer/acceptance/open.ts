@@ -7,6 +7,7 @@
 import { epicNodeId, ticketNodeId } from '../../shared/layout/derived'
 import { focusCanvasNode } from '../find/canvas-requests'
 import { windowMachine } from '../ipc'
+import { isHolding } from '../projects/switch-hold'
 import { openProject, projectsNow } from '../projects/useProjects'
 import { openOrchestrator, setView } from '../session/navigation'
 import { focusAcceptance } from './useAcceptance'
@@ -23,7 +24,7 @@ export function openAcceptance(target?: { projectId: string; epic: string; num: 
 
 /** Selects Project `projectId` when it is not the active one; the reason when it could not be. */
 async function selectProject(projectId: string): Promise<string | undefined> {
-  if (projectsNow()?.activeId === projectId) return undefined
+  if (projectsNow()?.activeId === projectId && !isHolding()) return undefined
   return openProject(windowMachine(), projectId)
 }
 

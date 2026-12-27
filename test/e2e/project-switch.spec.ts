@@ -12,7 +12,9 @@
 // count it; these steps do. The numbers are printed, a line per switch, and attached to the test as
 // `project-switch-<view>.json`. The first switch to `big` is its first opening in the window; every later one
 // returns to a Project the window has shown, and goes from the one straight to the other: no placeholder, no empty
-// conversation, Canvas or list between them. That, not a time, is what the test fails on.
+// conversation, Canvas or list between them. On the first opening the Project before stays until the parts of the new
+// one are read, HOLD_MS at most (src/renderer/projects/switch-hold.ts): the same holds unless that limit ran out. That,
+// not a time, is what the test fails on.
 import { execFileSync } from 'node:child_process'
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
@@ -22,6 +24,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { canvasReady, launchApp, showSidebarSection } from './helpers'
 import { claudeProjectFolder, writeSessionHistory } from './many-epics'
 import { ms } from '../time-scale'
+import { HOLD_MS } from '../../src/renderer/projects/hold-limit'
 
 test.setTimeout(ms(240_000))
 
@@ -260,6 +263,18 @@ const bareSteps = (view: View, taken: Recorded): string[] => [
   ...taken.sidebar.filter(({ text }) => !/ [1-9]\d*$/.test(text)).map(({ text }) => `epics: ${text}`),
   ...(view === 'session' ? taken.panel.filter(({ text }) => text === 'nothing').map(({ text }) => `in work: ${text}`) : []),
 ]
+/**
+ * The first opening: when the Project before left the main area, whether the limit had run out by then, and what was
+ * bare although it had not. A Canvas without its frames is not bare here: they are being placed for the first time.
+ */
+function firstOpening(view: View, before: Fixture, taken: Recorded): { at: number; ranOut: boolean; bare: string[] } {
+  const old = view === 'canvas' ? before.id : orchestratorOf(before)
+  const at = taken.screens.find(({ text }) => !text.startsWith(`${old} `))?.at ?? Infinity
+  const ranOut = at >= HOLD_MS
+  const judged = <Step extends { at: number }>(list: Step[]): Step[] => (ranOut ? list.filter((step) => step.at < HOLD_MS) : list)
+  const seen = { ...taken, screens: judged(taken.screens), sidebar: judged(taken.sidebar), panel: judged(taken.panel) }
+  return { at, ranOut, bare: bareSteps(view, seen).filter((step) => !(view === 'canvas' && /^main: \S+ empty$/.test(step))) }
+}
 const readyOf = (taken: Recorded): number => Math.max(...Object.values(taken.parts))
 
 function line(view: View, kind: string, project: Fixture, taken: Recorded): string {
@@ -299,6 +314,10 @@ for (const view of ['session', 'canvas'] as const) {
       }
       await test.info().attach(`project-switch-${view}.json`, { body: JSON.stringify(taken, null, 2), contentType: 'application/json' })
       expect(taken).toHaveLength(ROUNDS * 2)
+      const opening = firstOpening(view, SMALL, taken[0]!.switch)
+      const how = `${BIG.name} took the screen ${opening.at} ms after the click, ${opening.ranOut ? `the limit of ${HOLD_MS} ms had run out` : 'before the limit ran out'}`
+      console.info(`[project-switch] ${view} first ${BIG.name}: ${how}`)
+      expect(opening.bare, `the first opening: ${how}`).toEqual([])
       const repeated = taken.filter((each) => each.kind === 'repeated')
       expect(repeated.map((each) => [each.project, bareSteps(view, each.switch)])).toEqual(repeated.map((each) => [each.project, []]))
     } finally {

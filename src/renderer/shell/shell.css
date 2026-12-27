@@ -302,6 +302,37 @@
   display: inline-flex;
   color: var(--text-muted);
 }
+/* A Project the window opens for the first time, while the one before it is still on screen (projects/switch-hold.ts):
+   a ring that turns in place of the icon, in its size, and the pointer of a wait over the views, which
+   is the sign while the sidebar is hidden. */
+.w-project-switcher__opening {
+  box-sizing: border-box;
+  width: 13px;
+  height: 13px;
+  border: 1.5px solid var(--accent);
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: w-update-spin 0.9s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .w-project-switcher__opening {
+    animation: none;
+  }
+}
+/* For a screen reader only. */
+.w-project-switcher__said {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* By inheritance, not on every element: a rule on `*` would match the styles of a large Canvas again, twice a switch. */
+:root[data-opening-project] body,
+:root[data-opening-project] .react-flow__pane {
+  cursor: progress;
+}
 /* A long name gives way, the chevron does not. */
 .w-project-switcher__chevron {
   flex: none;

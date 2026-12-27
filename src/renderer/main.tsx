@@ -57,6 +57,9 @@ export function App() {
   // The toasts of the window (toast/ToastRegion.tsx) are drawn on <body>, above every view.
   return (
     <>
+      {/* Reads a Project opened for the first time while the one before it stays on screen (projects/switch-hold.ts).
+          First, so that it hears a click or a key before the listeners of the views do. */}
+      <ProjectPreparer />
       <AppShell
         project={project}
         view={view}
@@ -73,8 +76,6 @@ export function App() {
         // The Runs tab: Run history, or the Work track of the Project (flight-recorder/RunsView.tsx).
         history={<RunsView activeProjectId={active?.id} />}
       />
-      {/* Reads a Project opened for the first time while the one before it stays on screen (projects/switch-hold.ts). */}
-      <ProjectPreparer />
       <ToastRegion projectId={active?.id} />
       {/* «Quitting worfy» while the quit waits for the agents' external commands (shell/QuittingDialog.tsx). */}
       <QuittingDialog />
