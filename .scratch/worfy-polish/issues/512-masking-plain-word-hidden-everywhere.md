@@ -39,17 +39,17 @@ Session-а и его subagent-ов одна.
 
 - [ ] Test-ы engine на каждый из восьми примеров замера и на пункты 1–3, красные без исправления; пароли с цифрой, знаком или смешанным регистром
       скрыты и ищутся, как раньше.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/masking-plain-words.test.ts` exit 0 · mac - · 53f55969e30463148bfaa4420573dc748acee091
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/masking-plain-words.test.ts` exit 0 · mac - · 24187884196b21e80c161278ae3c98149bdf1ab1
 - [ ] Contract test обоих Vendor-ов: агент прочитал строку с `'access'`, следующий ответ и сообщение человека с «Full access» приходят без placeholder-а.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/masking-send.test.ts` exit 0 · mac - · 53f55969e30463148bfaa4420573dc748acee091
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/masking-send.test.ts` exit 0 · mac - · 24187884196b21e80c161278ae3c98149bdf1ab1
 - [ ] Test: слово, скрытое рукой, ищется дальше, в том числе после перезапуска.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/masking-plain-words.test.ts test/contract/masking-store.test.ts test/contract/masking-send.test.ts` exit 0 · mac - · 53f55969e30463148bfaa4420573dc748acee091
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/masking-plain-words.test.ts test/contract/masking-store.test.ts test/contract/masking-send.test.ts` exit 0 · mac - · 24187884196b21e80c161278ae3c98149bdf1ab1
 - [ ] Test: прежняя таблица с `access` и с `sunshine`: первое не ищется, второе ищется, оба placeholder-а возвращаются в значение.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/masking-store.test.ts` exit 0 · mac - · 53f55969e30463148bfaa4420573dc748acee091
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/masking-store.test.ts` exit 0 · mac - · 24187884196b21e80c161278ae3c98149bdf1ab1
 - [ ] `test/unit/masking-frozen.test.ts` зелёный или изменён только в том, что меняет этот Ticket; скорость на 1 MB не хуже больше чем на 20 %.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/masking-frozen.test.ts test/contract/masking-engine.test.ts` exit 0 · mac - · 53f55969e30463148bfaa4420573dc748acee091
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/masking-frozen.test.ts test/contract/masking-engine.test.ts` exit 0 · mac - · 24187884196b21e80c161278ae3c98149bdf1ab1
 - [ ] `docs/features/masking.md` говорит то же, что код.
-  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 53f55969e30463148bfaa4420573dc748acee091
+  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 24187884196b21e80c161278ae3c98149bdf1ab1
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -63,9 +63,9 @@ Session-а и его subagent-ов одна.
 
 Слово `access` больше не пропадает из беседы: ни из новых, ни из уже сохранённых. Закрыты все пять пунктов. С кодом до Ticket-а красных test-ов 68, с исправлением все зелёные.
 
-1. **Тип из строк.** `isInUnion` в `src/shared/masking/detectors.ts`: значение в кавычках, за которым стоит `|` и другая строка (и на следующей строке тоже), не секрет, если в нём только буквы, `_` и `-`. С цифрой или другим знаком оно скрыто, как раньше. Строка `NAME='…' | …` в shell и строка таблицы Markdown типом не считаются. `Literal["a", "b"]` и списки detectors не находили и раньше; test это держит.
+1. **Тип из строк.** `isInUnion` в `src/shared/masking/detectors.ts`: значение в кавычках, за которым стоит `|` и другая строка (и на следующей строке тоже), не секрет, если в нём только буквы, `_` и `-`. С цифрой или другим знаком оно скрыто, как раньше. Строка `NAME='…' | …` в shell и строка таблицы Markdown (начинается или кончается на `|`, в том числе следующая за значением) типом не считаются. `Literal["a", "b"]` и списки detectors не находили и раньше; test это держит.
 2. **Слова, которыми называют секреты.** Один список `isNameOfSecret` и `NOT_A_SECRET` рядом с ним переехали в новый файл `src/shared/masking/words.ts`: список нужен и таблице, и истории, а `detectors.ts` сам берёт код из `placeholders.ts`. Его спрашивает каждый detector: `NAME=value`, пары, объявления, `define`, URL, curl, wget, mysql, опции, JSON, колонки dump-а. В списке ещё множественное число, `pass`, `credentials`, `fake`, `redacted`, `api_key` и русские слова с падежами. `password1` и `access-2024` скрыты, `DB_PASSWORD=test,Kq9` тоже: слово может быть началом пароля.
-3. **Простое слово** (`isPlainWord`, `reach`) скрыто там, где найдено, и не ищется дальше. Имена секретов в коде (`client_secret`, `GH_ENTERPRISE_TOKEN`, `accessToken`) считаются такими же словами: скан нашёл `const secret = 'client_secret'`, и это имя пропало бы так же, как `access`. Слово с дефисом (`red-kestrel`) ищется, как раньше.
+3. **Простое слово** (`isPlainWord`, `reach`) скрыто там, где найдено, и не ищется дальше. Имя в коде, каждое слово которого есть в списке (`client_secret`, `accessToken`), считается таким же словом, но только у значений типа SECRET: скан нашёл `const secret = 'client_secret'`, и это имя пропало бы так же, как `access`. `HUNTER_KEY`, `summer_pass`, `red-kestrel` и любой пароль или token ищутся, как раньше.
 4. **Скрытое рукой.** В таблице новое поле `byHand`: «Mask», «Always mask» и own word, который уже был секретом. Держится после перезапуска, в fork-е, в следующей Session Node-а и в таблице Jira.
 5. **Прежние таблицы** узнаются по отсутствию `byHand`. `access` не ищется сразу после обновления; прочие простые слова ищутся; каждый placeholder возвращает своё значение. Прежний worfy после отката поле теряет и прячет больше, а не меньше.
 
@@ -73,17 +73,27 @@ Session-а и его subagent-ов одна.
 
 ### Замеры
 
-- Скан отслеживаемых файлов `src`, `harness`, `docs` (4568 файлов, 45,7 MB). До: 178 находок, из них 60 из одних букв, 19 разных слов (`password` 14, `secrets` 10, `pass` 6, `secret` 5, `battery` 4, `b` 3, `Secret` 3, `invalid`, `text`, `value` по 2, `access`, `grows`, `word`, `пароль`, `секрет`, `ключ`, `правка`, `главный`, `Секреты`). После: 130 находок, 12 из одних букв, 7 разных: `b` 3, `battery` 2, `test` 2, `text` 2, `grows`, `правка`, `главный`. Оба `test` взяты из `DB_PASSWORD=test,Kq9` в комментарии и на странице этого Ticket-а.
-- Время на 1 MB, до и после: код 82 / 82 ms, страницы 51 / 50, строки `.env` 132 / 131, строки со словами секретов 112 / 80, типы из строк 63 / 58, URL 71 / 69. История с 5 паролями вида `слово;остаток` в таблице 54 / 57 ms, с 20 — 61 / 67, с 300 — 204 / 263 (29 %): каждый такой пароль ищется ещё и целиком.
+- Скан отслеживаемых файлов `src`, `harness`, `docs` (4568 файлов, 45,7 MB). До: 178 находок, из них 60 из одних букв, 19 разных слов (`password` 14, `secrets` 10, `pass` 6, `secret` 5, `battery` 4, `b` 3, `Secret` 3, `invalid`, `text`, `value` по 2, `access`, `grows`, `word`, `пароль`, `секрет`, `ключ`, `правка`, `главный`, `Секреты`). После: 131 находка, 12 из одних букв, 7 разных: `b` 3, `battery` 2, `test` 2, `text` 2, `grows`, `правка`, `главный`. Оба `test` взяты из `DB_PASSWORD=test,Kq9` в комментарии и на странице этого Ticket-а.
+- Время на 1 MB, до и после: код 92 / 88 ms, страницы 53 / 54, строки `.env` 144 / 153, строки со словами секретов 120 / 88, типы из строк 65 / 64, URL 76 / 72. История с 5 паролями вида `слово;остаток` в таблице 59 / 58 ms, с 20 — 66 / 67, с 300 — 213 / 269 (26 %): каждый такой пароль ищется ещё и целиком.
 - Сравнение с кодом до Ticket-а на 400 000 придуманных текстов и 120 000 пар «текст, потом другой текст с тем же паролем». Меньше скрыто только там, где стоит слово из списка или тип из строк, а за словом идут команда, настройка или другие слова (`secret&&run`, `X_KEY=password|password=2024`). Placeholder-ы возвращаются в значения во всех парах.
-- 37 mutant-ов. Пять сначала были зелёными, для них дописаны test-ы; теперь красные все.
+- 48 mutant-ов, 11 из них после review. Те, что сначала были зелёными, получили test-ы; теперь красные все.
 - `masking-frozen.test.ts` изменён в одном: значения, которые прежний код скрывал, а новый нет, могут быть только словами из списка.
+
+### Что нашло review
+
+1. **Пароль, похожий на имя в коде** (`my_staging_db_password`, `HUNTER_KEY`). Именем считалось любое слово через `_`, у которого последняя часть есть в списке, и такой пароль после `DB_PASSWORD=` был виден в следующем тексте. Теперь все слова имени должны быть в списке, и правило действует только для SECRET. Узкая форма из заглавных (`GH_ENTERPRISE_TOKEN`) не взята: с ней `JWT_SECRET=HUNTER_KEY` открывал бы `HUNTER_KEY` в следующем тексте. Поэтому `GH_ENTERPRISE_TOKEN`, принятое за секрет, прячется во всей беседе, как раньше.
+2. **Долгая строка** `X_KEY=test;a=` и 100 000 точек. Закрывающие знаки снимаются до поиска, и он стал линейным; обрезать строку не пришлось.
+3. **Скрытое рукой терялось**, когда его номер в другой таблице занят другим значением. Теперь отмечается номер, который слово имеет здесь.
+4. **Строка таблицы Markdown** узнаётся и на следующей строке, и без последнего `|`.
+5. Test-ы держат `red_kestrel`, `qWeRtYuiKey` и короткий пароль из слова и остатка (`abcd;K9`).
+6. Страница Masking и комментарий в `src/main/jira/masking.ts` говорят, что простое слово, повторённое в комментарии Jira epic-а, уходит модели.
 
 ### Цена
 
-- Простой пароль (`sunshine`), повторённый без имени рядом, на Linked machine виден. Настоящий пароль, равный слову из списка (`password`), виден и рядом с именем. Оба случая названы в `docs/features/masking.md`; помогают «Mask» и Own words.
+- Простой пароль (`sunshine`), повторённый без имени рядом, на Linked machine виден и уходит модели с текстом Jira epic-а. Настоящий пароль, равный слову из списка (`password`), виден и рядом с именем. Оба случая названы в `docs/features/masking.md`; помогают «Mask» и Own words.
 - В прежней таблице простое слово, которое нашёл detector (`meadow`), прячется дальше: от скрытого рукой его не отличить. В новых Session такого нет.
 - Слово, скрытое рукой в новой версии и равное слову из списка (`access`), после отката и нового обновления снова видно.
+- Имя из слов списка (`client_secret`), которое сначала нашлось как SECRET, а потом как пароль, дальше не ищется.
 
 ### Осталось открытым
 

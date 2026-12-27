@@ -30,15 +30,20 @@ export function plausibleSecret(value: string, quoted = false, cut = false): boo
 
 ## 3. Тип из строк
 
-Code: `src/shared/masking/detectors.ts:200-202` · key lines: 201
+Code: `src/shared/masking/detectors.ts:208-215` · key lines: 209
 
 ```ts
 function isInUnion(text: string, end: number, value: string): boolean {
-  return /^[\p{L}\p{M}_-]+$/u.test(value) && matchesAt(text, NEXT_OF_UNION, end) && !matchesAt(text, ROW_END, end)
+  if (!/^[\p{L}\p{M}_-]+$/u.test(value) || !matchesAt(text, NEXT_OF_UNION, end)) return false
+  // The row may be the line of the value or the next one, where the `|` stands.
+  if (matchesAt(text, ROW_END, NEXT_OF_UNION.lastIndex)) return false
+  // 500 characters are more than the pattern takes, so where they begin is no start of a line for it.
+  const start = end - value.length
+  return !ROW_BEFORE.test(text.slice(Math.max(0, start - 500), start))
 }
 ```
 
-- Что делает: узнаёт член типа. В значении только буквы, `_` и `-`, за ним `|` и ещё одна строка, в том числе на следующей строке файла. Строка таблицы Markdown, которая кончается на `|`, типом не считается.
+- Что делает: узнаёт член типа. В значении только буквы, `_` и `-`, за ним `|` и ещё одна строка, в том числе на следующей строке файла. Строка таблицы Markdown, которая начинается или кончается на `|`, типом не считается; смотрится и строка со следующим членом.
 - Почему здесь: ticket называет эту форму, пример из кода самого worfy.
 - Без него: `type WebhookSecretKind = 'signing' | 'legacy'` прячет `signing`: этого слова в списке нет.
 - Требование: [Что происходит и что делаем](../issues/512-masking-plain-word-hidden-everywhere.md#что-происходит-и-что-делаем)
@@ -46,7 +51,7 @@ function isInUnion(text: string, end: number, value: string): boolean {
 
 ## 4. Что считается простым словом
 
-Code: `src/shared/masking/words.ts:46-48` · key lines: 47
+Code: `src/shared/masking/words.ts:47-49` · key lines: 48
 
 ```ts
 export function isPlainWord(value: string): boolean {
@@ -54,21 +59,39 @@ export function isPlainWord(value: string): boolean {
 }
 ```
 
-- Что делает: одни буквы, меньше 16, без заглавной в середине. Сюда же входят слова из списка и имена секретов в коде (`client_secret`, `GH_ENTERPRISE_TOKEN`).
+- Что делает: одни буквы, меньше 16, без заглавной в середине. Сюда же входят слова из списка и имена в коде, целиком составленные из них (`client_secret`).
 - Почему здесь: первую часть ticket задаёт дословно. Имена в коде добавлены при работе: скан репозитория нашёл `const secret = 'client_secret'`, и это имя пропадало бы так же, как `access`.
 - Без него: слово из примера прячется во всей беседе.
 - Требование: [Что происходит и что делаем](../issues/512-masking-plain-word-hidden-everywhere.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: слово с дефисом (`red-kestrel`) ищется, как раньше: ticket оставляет всё остальное прежним.
 
-## 5. Где слово ищется
+## 5. Имя секрета в коде
 
-Code: `src/main/agent/session/masking.ts:516-527` · key lines: 519, 517
+Code: `src/shared/masking/words.ts:37-41` · key lines: 40
+
+```ts
+function isNameInCode(value: string): boolean {
+  if (value.length > 64) return false
+  const words = value.split(/[-_]|(?<=\p{Ll})(?=\p{Lu})/u)
+  return words.length > 1 && words.every(isNameOfSecret)
+}
+```
+
+- Что делает: `client_secret`, `accessToken` и `access-token` считает словом, а не паролем. Все части имени должны быть в списке.
+- Почему здесь: review показало, что одной последней части мало: `my_staging_db_password` похож на имя и бывает паролем.
+- Без него: `const secret = 'client_secret'` прячет имя поля во всей беседе.
+- Требование: [Что происходит и что делаем](../issues/512-masking-plain-word-hidden-everywhere.md#что-происходит-и-что-делаем)
+- Риски и пробелы test-ов: `GH_ENTERPRISE_TOKEN`, принятое за секрет, прячется везде, как раньше: отличить его от `HUNTER_KEY` нечем.
+
+## 6. Где слово ищется
+
+Code: `src/main/agent/session/masking.ts:517-528` · key lines: 520, 518
 
 ```ts
 function reach(type: ValueType | undefined, spelling: string, byHand: boolean): 'nowhere' | 'whole word' | 'anywhere' {
   if (type !== undefined && !byHand && VALUE_TYPES[type] === 'secrets') {
     const bare = withoutClosingMarks(spelling)
-    if (isPlainWord(bare)) return 'nowhere'
+    if (type === MANUAL_TYPE ? isPlainWord(bare) : isNameOfSecret(bare)) return 'nowhere'
     if (type !== MANUAL_TYPE) {
       const readsAsWord = bare.length < MIN_LETTERS && LETTERS.test(bare) && !MIXED_CASE.test(bare)
       if (bare.length < MIN_SECRET || readsAsWord) return 'nowhere'
@@ -79,21 +102,21 @@ function reach(type: ValueType | undefined, spelling: string, byHand: boolean): 
 }
 ```
 
-- Что делает: простое слово в поздних текстах не ищется, а скрытое рукой ищется всегда. Остальные значения идут по прежним правилам.
+- Что делает: простое слово, найденное как SECRET, в поздних текстах не ищется, а скрытое рукой ищется всегда. Пароли, token-ы и ключи идут по прежним правилам, кроме слов из списка.
 - Почему здесь: ticket называет этот файл как место, где известные значения ищутся в новом тексте.
 - Без него: `API_KEY='meadow'` прячет слово `meadow` в каждом ответе.
 - Требование: [Что происходит и что делаем](../issues/512-masking-plain-word-hidden-everywhere.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: простой пароль, повторённый без имени рядом, на Linked machine виден. Цена названа в ticket-е.
 
-## 6. Пароль из простого слова и остатка
+## 7. Пароль из простого слова и остатка
 
-Code: `src/main/agent/session/masking.ts:746-753` · key lines: 750
+Code: `src/main/agent/session/masking.ts:754-761` · key lines: 758
 
 ```ts
   private withHeads(followed: ReadonlySet<string>, rest: string, placeholder: string): KnownValue[] {
     return [...followed].flatMap((each) => {
       const value = this.table.valueOf(each)
-      if (value === undefined || reach(this.table.soughtAs(each), value, this.table.isByHand(each)) !== 'nowhere') return []
+      if (value === undefined || reachOf(this.table, each, value) !== 'nowhere') return []
       const spelling = value + rest
       return [{ spelling, placeholder, others: null, asItIs: true, whole: spelling.length < MIN_ANYWHERE, head: { length: value.length, placeholder: this.table.first(each) } }]
     })
@@ -104,9 +127,9 @@ Code: `src/main/agent/session/masking.ts:746-753` · key lines: 750
 - Почему здесь: причина записана в комментарии к функции; ticket этот случай не называет, но требует, чтобы пароль со знаком искался, как раньше.
 - Без него: в следующем тексте `login with sunshine;Kq9` начало пароля открыто.
 - Требование: [Что происходит и что делаем](../issues/512-masking-plain-word-hidden-everywhere.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: каждый такой пароль ищется лишний раз; 300 штук в одной таблице замедляют историю на 29 %, 20 штук на 10 %.
+- Риски и пробелы test-ов: каждый такой пароль ищется лишний раз; 300 штук в одной таблице замедляют историю на 26 %, 20 штук времени не меняют.
 
-## 7. Таблица помнит, что скрыл человек
+## 8. Таблица помнит, что скрыл человек
 
 Code: `src/shared/masking/placeholders.ts:152-157` · key lines: 155, 156
 
@@ -125,7 +148,7 @@ Code: `src/shared/masking/placeholders.ts:152-157` · key lines: 155, 156
 - Требование: [Что происходит и что делаем](../issues/512-masking-plain-word-hidden-everywhere.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: `seek` нужен прежнему worfy после отката: поле `byHand` он не знает, а `sought` знает.
 
-## 8. Прежняя таблица
+## 9. Прежняя таблица
 
 Code: `src/shared/masking/placeholders.ts:31-38` · key lines: 32, 36
 
@@ -146,17 +169,17 @@ function hiddenByHand({ values, sought = [], byHand }: PlaceholderTableSnapshot)
 - Требование: [Что происходит и что делаем](../issues/512-masking-plain-word-hidden-everywhere.md#что-происходит-и-что-делаем)
 - Риски и пробелы test-ов: слово, которое нашёл detector (`meadow`), в прежней таблице прячется дальше. Test читает файл, записанный кодом до этого ticket-а.
 
-## 9. Что сознательно не меняли
+## 10. Что сознательно не меняли
 
 - Правила Terminal AI (`src/shared/terminal-ai/redact.ts`): они прячут только на месте и дальше не ищут.
 - Вид placeholder-а и кнопки: ticket их исключает.
 
-## 10. Как проверено
+## 11. Как проверено
 
 - С кодом до ticket-а красных test-ов 68, с исправлением все зелёные. Изменённые test-файлы с `--repeats 9`: exit 0.
-- 41 test-файл Masking и того, что его вызывает, `pnpm typecheck`, eslint, `check-feature-docs`, `check-personal`: exit 0.
+- 47 test-файлов Masking, Jira и того, что его вызывает, `pnpm typecheck`, eslint, `check-feature-docs`, `check-personal`: exit 0.
 - Скан `src`, `harness`, `docs`: находок из одних букв было 60, стало 12.
-- 37 mutant-ов, все красные; для пяти сначала дописаны test-ы. Время на 1 MB не хуже больше чем на 4 %.
+- 48 mutant-ов, все красные; для выживших сначала дописаны test-ы. Время на 1 MB не хуже больше чем на 7 %.
 - Не запускались e2e, окно приложения, настоящие Claude Code и Codex, Windows, gate fast.
 
 ## Проверить себя
@@ -171,4 +194,4 @@ function hiddenByHand({ values, sought = [], byHand }: PlaceholderTableSnapshot)
 
 ### 3. Почему `password: 'Tr0u.Kq9' | tee` остаётся скрытым, хотя за значением стоит `|`?
 Ответ: за `|` нет другой строки, а в самом значении есть цифра и точка. Член типа состоит только из букв, `_` и `-`.
-Строки: `src/shared/masking/detectors.ts:200-202`
+Строки: `src/shared/masking/detectors.ts:208-215`
