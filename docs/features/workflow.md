@@ -175,6 +175,8 @@ Machine. Focus mode reads the file there too, and "Open in editor" shows the toa
   `<main>` is the branch of the Profile's `worktree.base`. In a Profile without one it is the branch `origin/HEAD` points
   to, else `main`, else `master`; of the local branches `main` comes first. `worktree.base: origin/HEAD` names none. A named
   branch of `origin` that is not here gives way to `origin/HEAD`, and is fetched beside it: once it has come, it is the one read.
+  It is not asked for after a fetch of the branch read has failed, but where the server answers that it has no such branch any
+  more. The Profile is read once, as the watch of the Project starts: a new `worktree.base` counts after a restart of worfy.
   The remote is dropped from `worktree.base` by the repository's own list of remotes, so a branch `feature/main` is not
   `main`. The notice about unsaved changes, unsaved edits of an Epic, the local merges of Run history and Work track take the
   main branch by the same rule; Work track and the path of a Ticket also read that of another remote, and take the local one

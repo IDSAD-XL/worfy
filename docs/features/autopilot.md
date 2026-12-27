@@ -224,6 +224,8 @@ While a run goes on:
 - With Linked machines, a chip "on <Machine>" under the button says which Machine runs it. A Linked machine with full
   access can start and stop the run. With read-only access it sees the state and its buttons are inactive. The run always
   executes on the Machine of the Project.
+- While a run holds a Ticket back because a background task of the Orchestrator's Session may work on it, a chip under the
+  button says which Ticket waits and for what task: [Autopilot faults and recovery](autopilot-faults.md).
 - When the Harness in `main` of worfy's own repository has changes that this build does not have, the chip "Harness in
   main is newer than the Stable copy" stands under the button, with or without a run. The run goes on as it is.
 

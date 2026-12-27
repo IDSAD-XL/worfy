@@ -98,6 +98,11 @@ interface FetchTarget {
   too?: string
 }
 
+/** What git says of a fetch the server answered: it has no branch of that name. In another language the answer is not known. */
+const NO_REMOTE_BRANCH = /couldn't find remote ref/u
+
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
+
 export interface WatchOptions {
   root: string
   claudeHome: string
@@ -431,8 +436,8 @@ export class WorkflowWatcher {
   private source: WorkflowSource | null = null
   /** The periodic fetch of the main branch, once a read found one to fetch (fetch.ts). */
   private fetcher: FetchSchedule | null = null
-  /** The branch `fetcher` fetches (FetchTarget.branch). */
-  private fetchBranch: string | null = null
+  /** The branches `fetcher` fetches. */
+  private fetched: FetchTarget | null = null
   /** What the last read found to fetch, whether or not it is fetched now (`fetching`). */
   private wantedFetch: FetchTarget | null = null
   /** Whether the main branch is fetched (WatchOptions.fetching, setFetching). */
@@ -540,19 +545,20 @@ export class WorkflowWatcher {
     this.wantedFetch = wanted
     const run = this.options.fetch
     const target = this.fetching && run !== undefined ? wanted : null
-    // `too` comes and goes with the branch: once it is here, it is the one read.
-    if (this.closed || (target?.branch ?? null) === this.fetchBranch) return
+    if (this.closed || (target?.branch === this.fetched?.branch && target?.too === this.fetched?.too)) return
     void this.stopFetch()
-    this.fetchBranch = target?.branch ?? null
+    this.fetched = target
     if (target === null || run === undefined) return
     const root = this.options.root
     const fetcher = new FetchSchedule({
       fetch: async (signal) => {
-        const read = run(root, target.branch, signal)
+        const failed = await run(root, target.branch, signal).then(() => null, (error: unknown) => ({ error }))
         // One after the other, for both write the refs of origin. The server may have no such branch, which is no failure of
-        // the fetch: the status is that of the branch read.
-        if (target.too !== undefined) await read.then(() => undefined, () => undefined).then(() => (signal.aborted ? undefined : run(root, target.too!, signal))).catch(() => undefined)
-        await read
+        // the fetch: the status is that of the branch read. After a failure of that one no second is asked, which would hold the
+        // notice back up to its own timeout, but where the server did answer that the branch read is gone: its default
+        // branch may have been renamed to the one the Profile names.
+        if (target.too !== undefined && !signal.aborted && (failed === null || NO_REMOTE_BRANCH.test(messageOf(failed.error)))) await run(root, target.too, signal).catch(() => undefined)
+        if (failed !== null) throw failed.error
       },
       // A fetch that worked moved refs/remotes/origin/<main>, which the watch of the refs sees too; a read here also
       // covers a missed event, and carries a failure that went on too long to the model.
@@ -567,7 +573,7 @@ export class WorkflowWatcher {
   private async stopFetch(): Promise<void> {
     const fetcher = this.fetcher
     this.fetcher = null
-    this.fetchBranch = null
+    this.fetched = null
     await fetcher?.close()
   }
 

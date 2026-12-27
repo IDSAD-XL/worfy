@@ -273,7 +273,7 @@ import {
   type CycleState,
 } from '../../shared/autopilot/cycle'
 import { continuationLine, MAX_CONTINUATIONS, setAsideText, type ProjectMode } from '../../shared/autopilot/continuation'
-import { CUT_OFF_PAUSED, type AutopilotQueueEdit, type AutopilotState, type HarnessBehind, type QueueEpicStatus } from '../../shared/ipc/autopilot'
+import { CUT_OFF_PAUSED, heldText, type AutopilotQueueEdit, type AutopilotState, type HarnessBehind, type QueueEpicStatus } from '../../shared/ipc/autopilot'
 import type { HarnessKind } from '../../shared/projects/action-templates'
 import type { PullRequest } from '../../shared/ipc/checks'
 import type { OrchestratorView } from '../../shared/ipc/orchestrator'
@@ -641,13 +641,6 @@ export const END_READ_MS = 1000
  * counts as not asked. Long enough for a first dial and one more after its pause (src/main/link/connections.ts).
  */
 export const LINK_WAIT_MS = 5000
-
-/** The words of a run that finds no Wave to send while it holds Tickets for a live background task (Run.held). */
-function heldText(nums: readonly number[], tasks: readonly BackgroundTask[]): string {
-  const names = tasks.flatMap((task) => task.description ?? task.taskType ?? []).map((name) => `"${name.length > 80 ? `${name.slice(0, 79)}…` : name}"`)
-  const which = `${nums.length === 1 ? 'Ticket' : 'Tickets'} ${nums.map(ticketNumber).join(', ')} ${nums.length === 1 ? 'is' : 'are'} held`
-  return `${which}: a background task of the Orchestrator's Session still runs and may work on ${nums.length === 1 ? 'it' : 'them'}${names.length === 0 ? '' : ` (${names.join(', ')})`}`
-}
 
 /** A task as the journal writes it. */
 const journalTasks = (tasks: readonly BackgroundTask[]) => tasks.map((task) => ({ id: task.taskId, type: task.taskType, description: task.description }))
@@ -3508,7 +3501,7 @@ export class Autopilot {
   private sayHeld(run: Run): void {
     const live = this.liveTasks(run)
     if (run.held.size === 0 || live.length === 0) return
-    const text = heldText([...run.held], live)
+    const text = heldText([...run.held], journalTasks(live))
     run.message = run.message === null ? text : `${run.message}. ${text}`
   }
 
@@ -5256,6 +5249,7 @@ export class Autopilot {
     const windowReason = waitingFor === 'start-window' ? boundary?.reason : undefined
     // From the click on: the run's step for it may still wait behind another one.
     const stopping = run.running && (run.cycle.stopping || run.stopRequested)
+    const live = run.running ? this.liveTasks(run) : []
     return {
       projectId: run.projectId,
       epic: run.epic,
@@ -5266,7 +5260,7 @@ export class Autopilot {
       index: run.index,
       status: !run.running ? 'stopped' : resumesAt !== null || wait !== null ? 'waiting' : 'running',
       wave: run.cycle.wave,
-      backgroundTasks: run.running ? this.liveTasks(run).length : run.returnedTasks,
+      backgroundTasks: run.running ? live.length : run.returnedTasks,
       resumesAt,
       ...(waitingFor === undefined ? {} : { waitingFor }),
       ...(wait === null ? {} : { busy: { turn: wait.busy.turn, queued: wait.busy.queued, tasks: journalTasks(wait.busy.tasks) }, waitingSince: wait.since }),
@@ -5281,6 +5275,7 @@ export class Autopilot {
       ...(run.running && run.continuation !== null && run.cycle.asked === undefined
         ? { continuing: { tickets: [...run.continuation.tickets], attempt: run.continuation.attempt, of: run.continuation.of } }
         : {}),
+      ...(run.held.size === 0 || live.length === 0 ? {} : { held: { tickets: [...run.held], tasks: journalTasks(live) } }),
       stopping,
       ticketsInWork: stopping ? run.cycle.inWork.length : 0,
       harnessBehind: this.harness.get(run.projectId) ?? null,

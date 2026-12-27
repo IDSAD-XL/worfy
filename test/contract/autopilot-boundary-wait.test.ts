@@ -980,12 +980,21 @@ describe('a continuation that waits before its Wave (worfy-polish ticket 444)', 
     h.clock.advanceTo(OPENS_AT)
     await h.untilRun(2, () => statusLines(h.journal(2), '02').includes('claimed'), 'the claim of 02 in run 2')
     expect(ofKind(h.journal(2), 'wave-started')).toMatchObject([{ tickets: ['02'], held: ['01'] }])
+    // The state says so while it lasts: which Ticket is held and for what task, the same in the state sent to the windows (worfy-polish 511).
+    const held = { tickets: [1], tasks: [expect.objectContaining({ description: 'Ticket 01 again' })] }
+    expect(h.state().held).toMatchObject(held)
+    expect(h.states.at(-1)?.held).toMatchObject(held)
     h.setStatus(2, DONE)
     await h.untilRun(2, () => statusLines(h.journal(2), '02').at(-1) === 'done', 'done of 02 in run 2')
     h.releases.release(LATER_TURN)
     await h.untilRun(2, () => waves(h, 2).length === 2, 'the second Wave of run 2')
     expect(waves(h, 2)[1]).toEqual({ epic: EPIC, tickets: ['01'] })
+    // Its Wave took it: the windows are told that nothing is held.
+    await until(() => h.states.at(-1) !== undefined && h.states.at(-1)?.held === undefined, 'a state with nothing held')
+    // Nor did a state between the end of the task and that Wave say that it waits for nothing.
+    expect(h.states.filter((state) => state.held?.tasks.length === 0)).toEqual([])
     await h.autopilot.forceStop(PROJECT)
+    expect(h.state().held).toBeUndefined()
   })
 
   it.each([
@@ -1003,6 +1012,8 @@ describe('a continuation that waits before its Wave (worfy-polish ticket 444)', 
     expect(waves(h)).toHaveLength(1)
     expect(end(h)).toMatchObject({ reason, held: ['01'] })
     expect(h.state()).toMatchObject({ reason, message: 'Ticket 01 is held: a background task of the Orchestrator\'s Session still runs and may work on it ("Ticket 01 again")', resumable: [1] })
+    // The run is over: `message` says it, and no chip does.
+    expect(h.state().held).toBeUndefined()
     if (restart) {
       await h.registry.haltAll(100)
       h.restartApp()
