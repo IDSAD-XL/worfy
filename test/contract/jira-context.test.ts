@@ -28,6 +28,7 @@ import { commentsLine, type JiraContext, type JiraReading } from '../../src/shar
 import type { TriageView } from '../../src/shared/jira/triage'
 import { defaultProjectSettings } from '../../src/shared/projects/action-templates'
 import { JIRA_TOKEN, NO_CONFLUENCE, OTHER_SITE, SITE, startFakeJira, text, type FakeIssue, type FakeJira } from '../fixtures/jira/server'
+import { ms } from '../time-scale'
 import { removeTestTree } from '../remove'
 
 vi.mock('electron', () => ({ app: { on: () => undefined, getAppPath: () => '' } }))
@@ -837,7 +838,7 @@ describe('beside the list of open epics (worfy-jira ticket 17)', () => {
     void opened.then(() => (answered = true))
     await call('jira.cancel')
     // While the call is still held: it would end by itself only when its time is over, seconds later.
-    await vi.waitFor(() => expect(answered).toBe(true), { timeout: 5_000 })
+    await vi.waitFor(() => expect(answered).toBe(true), { timeout: ms(5_000) })
     expect((await opened).epic).toBeNull()
     held.release()
     expect((await list).state.kind).toBe('ready')
