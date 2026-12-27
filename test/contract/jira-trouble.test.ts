@@ -548,6 +548,19 @@ describe('«Read only» for the Sessions of the Project', () => {
     expect(readFileSync(file('settings.json', 'p2'), 'utf8')).toBe('{"version":2}')
   })
 
+  it('an Integration the Project does not have leaves it undecided, and turned on there again it gets Read only', async () => {
+    integration({ onIn: 'projects' })
+    setTools('all')
+    await earlierLink()
+    writeProjectIntegrations(dataDir(), [])
+    readOnlyForEarlierLinks([dataDir()], () => store.list())
+    expect(readProjectIntegrations(dataDir())).toEqual([])
+    expect(read(file('settings.json')).readOnlyFor).toBeUndefined()
+    setTools('all')
+    readOnlyForEarlierLinks([dataDir()], () => store.list())
+    expect(readProjectIntegrations(dataDir())).toEqual([entry('read-only')])
+  })
+
   it('the view does the same for one the start missed', async () => {
     await earlierLink()
     expect(await access()).toEqual([{ label: 'Jira', tools: 'read-only' }])
