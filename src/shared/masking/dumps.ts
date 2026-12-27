@@ -12,6 +12,7 @@
 // an array that does not parse ends where it stops parsing, and the search goes on from there, never from its start.
 // A quoted value with no closing quote is taken to the end of its line: the value is masked rather than let through.
 import type { ValueType } from './categories'
+import { looksLikeSecret, type Name, secretNameOf } from './names'
 
 /** A value of a dump column: `text.slice(start, end)`. */
 export interface DumpValue {
@@ -23,6 +24,8 @@ export interface DumpValue {
 // Column names in Russian are written as escapes: code is ASCII (scripts/check-cyrillic.mjs).
 /** The Cyrillic block, for a character class. */
 const CYRILLIC = '\\u0400-\\u04ff'
+/** The same with the Latin letters that have an accent, composed or not. */
+const LETTERS = `\\u0300-\\u036f\\u00c0-\\u024f${CYRILLIC}`
 /** imya | familiya | fio | klient */
 const RU_NAME = '\\u0438\\u043c\\u044f|\\u0444\\u0430\\u043c\\u0438\\u043b\\u0438\\u044f|\\u0444\\u0438\\u043e|\\u043a\\u043b\\u0438\\u0435\\u043d\\u0442'
 /** pochta */
@@ -66,6 +69,9 @@ export function columnType(name: string): ValueType | null {
   // word before it is not one of a person (`constraint_name`, `option_name`, `file_name`) names a thing.
   return PERSON_NAME.test(snake) ? 'NAME' : null
 }
+
+/** What gives a column its type: its name, by columnType, or by the list of names.ts (findNamedColumns). */
+type TypeOf = (name: string) => ValueType | null
 
 /** A `*_name` or `*_full_name` column of a person: the word before it says whose name it is. */
 const PERSON_NAME =
@@ -251,15 +257,17 @@ function endsAsText(line: string, delimiter: string): boolean {
  * A CSV header (with its `delimiter`) also starts with no keyword of code (`SELECT name, email`) and does not end as
  * a sentence (`Name, email and phone are personal data here.`).
  */
-function headerTypes(line: string, cells: Cell[], delimiter: string | null): Array<ValueType | null> | null {
+function headerTypes(line: string, cells: Cell[], delimiter: string | null, typeOf: TypeOf): Array<ValueType | null> | null {
   if (cells.length < 2) return null
   const csv = delimiter !== null
   const names = cells.map((cell) => line.slice(cell.start, cell.end))
   if (csv && (startsWithCode(line) || endsAsText(line, delimiter))) return null
-  if (!names.every((name) => HEADER_NAME.test(name) || HEADER_LABEL.test(name))) return null
+  // HEADER_NAME knows no Latin letter with an accent, and no label has an apostrophe; the list of names.ts has both.
+  const more = typeOf !== columnType
+  if (!names.every((name) => HEADER_NAME.test(name) || HEADER_LABEL.test(name) || (more && typeOf(name) !== null))) return null
+  const types = names.map((name) => (more || HEADER_NAME.test(name) ? typeOf(name) : null))
   // The rule under a psql or mysql header already says it is one; a CSV header has only itself to show.
-  if (names.filter((name) => HEADER_NAME.test(name)).length < (csv ? 2 : 1)) return null
-  const types = names.map((name) => (HEADER_NAME.test(name) ? columnType(name) : null))
+  if (names.filter((name, column) => HEADER_NAME.test(name) || types[column] !== null).length < (csv ? 2 : 1)) return null
   return types.some((type) => type !== null) ? types : null
 }
 
@@ -417,7 +425,7 @@ function nextShape(line: Line | undefined, indent: string, delimiter: string): s
  * bar, then a rule), which ends at a line without the bar; CSV or TSV (a header, then rows), which ends as `readRows`
  * says. Each line is read a bounded number of times.
  */
-function findLineTables(text: string, out: DumpValue[]): void {
+function findLineTables(text: string, out: DumpValue[], typeOf: TypeOf = columnType): void {
   const lines = linesOf(text)
   let i = 0
   while (i < lines.length) {
@@ -430,7 +438,7 @@ function findLineTables(text: string, out: DumpValue[]): void {
     const bar = header.includes(UNICODE_BAR) ? UNICODE_BAR : '|'
     if (header.includes(bar) && next !== undefined && isRule(next)) {
       const bordered = header.trim().startsWith(bar)
-      const types = headerTypes(header, pipeCells(header, bar, bordered), null)
+      const types = headerTypes(header, pipeCells(header, bar, bordered), null, typeOf)
       if (types) {
         let j = i + 2
         for (; j < lines.length; j++) {
@@ -446,7 +454,7 @@ function findLineTables(text: string, out: DumpValue[]): void {
     const delimiter = delimiterOf(header)
     if (delimiter && next !== undefined) {
       const headerCells = cellsOf(header, delimiter, true)
-      const types = headerTypes(header, headerCells, delimiter)
+      const types = headerTypes(header, headerCells, delimiter, typeOf)
       const j = types ? readRows(lines, i, headerCells.length, types, delimiter, out) : i + 1
       if (j > i + 1) {
         i = j
@@ -460,7 +468,7 @@ function findLineTables(text: string, out: DumpValue[]): void {
 // ---- SQL INSERT ----
 
 const INSERT = /\bINSERT[ \t\r\n]+(?:IGNORE[ \t\r\n]+)?INTO[ \t\r\n]+[^\s(]{1,128}[ \t\r\n]*\(/gi
-const INSERT_COLUMN = new RegExp(`[ \\t\\r\\n]*([\`"[]?[A-Za-z_${CYRILLIC}][\\w$${CYRILLIC}-]{0,63}[\`"\\]]?)[ \\t\\r\\n]*([,)])`, 'y')
+const INSERT_COLUMN = new RegExp(`[ \\t\\r\\n]*([\`"[]?[${LETTERS}A-Za-z_][${LETTERS}\\w$-]{0,63}[\`"\\]]?)[ \\t\\r\\n]*([,)])`, 'y')
 const VALUES = /[ \t\r\n]*VALUES[ \t\r\n]*/iy
 const MAX_COLUMNS = 512
 
@@ -534,7 +542,7 @@ function sqlValue(text: string, at: number, memo: SqlMemo): SqlValue {
 }
 
 /** The values of `INSERT INTO table (columns) VALUES (…), (…)` under the types of its columns. */
-function findInserts(text: string, out: DumpValue[]): void {
+function findInserts(text: string, out: DumpValue[], typeOf: TypeOf = columnType): void {
   const insert = new RegExp(INSERT.source, INSERT.flags)
   const column = new RegExp(INSERT_COLUMN.source, INSERT_COLUMN.flags)
   const values = new RegExp(VALUES.source, VALUES.flags)
@@ -545,7 +553,7 @@ function findInserts(text: string, out: DumpValue[]): void {
     let closed = false
     column.lastIndex = at
     for (let part = column.exec(text); part && types.length < MAX_COLUMNS; part = column.exec(text)) {
-      types.push(columnType(part[1] ?? ''))
+      types.push(typeOf(part[1] ?? ''))
       at = column.lastIndex
       closed = part[2] === ')'
       if (closed) break
@@ -711,4 +719,42 @@ export function findDumpValues(text: string): DumpValue[] {
   findInserts(text, out)
   findJsonArrays(text, out)
   return out.filter((value) => value.end > value.start)
+}
+
+/** What stands before a name that is the name of a column, on its line, and what stands behind it. */
+const COLUMN_BEFORE = /(?:^|[\n|\u2502,;\t(])[ "'`[]{0,64}(?:[\p{L}\p{N}]{1,30}[ _-]){0,3}$/u
+const COLUMN_AFTER = /["'`\]]?[ ]{0,64}(?:[|\u2502,;\t)\r\n]|$)/y
+/** An empty line: a table ends there. */
+const EMPTY_LINE = /\n[ \t\r]*\n/g
+
+/**
+ * The values of the columns of `text` whose names are in the list of names.ts (`names`, those of the text): the table is read
+ * as findDumpValues reads one, and a value is taken only when it is one word that looks like a secret.
+ */
+export function findNamedColumns(text: string, names: readonly Name[]): DumpValue[] {
+  const out: DumpValue[] = []
+  let end = 0
+  for (const name of names) {
+    if (name.start < end) continue
+    COLUMN_AFTER.lastIndex = name.end
+    if (!COLUMN_AFTER.test(text) || !COLUMN_BEFORE.test(text.slice(Math.max(0, name.start - 160), name.start))) continue
+    const start = Math.max(end, text.lastIndexOf('\n', name.start - 1) + 1)
+    EMPTY_LINE.lastIndex = name.end
+    end = EMPTY_LINE.exec(text)?.index ?? text.length
+    const values: DumpValue[] = []
+    const table = text.slice(start, end)
+    findLineTables(table, values, secretTypeOf)
+    findInserts(table, values, secretTypeOf)
+    for (const value of values) {
+      const cell = table.slice(value.start, value.end)
+      if (!/\s/.test(cell) && looksLikeSecret(cell, value.type, true)) out.push({ start: start + value.start, end: start + value.end, type: value.type })
+    }
+  }
+  return out
+}
+
+const TYPES = { password: 'PASSWORD', token: 'TOKEN', secret: 'SECRET' } as const
+const secretTypeOf: TypeOf = (name) => {
+  const known = secretNameOf(name)
+  return known === null ? null : TYPES[known]
 }

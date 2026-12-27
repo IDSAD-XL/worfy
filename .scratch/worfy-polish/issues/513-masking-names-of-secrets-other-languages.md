@@ -1,7 +1,8 @@
 # 513 — Masking: «Пароль: …», «API key: …» и «Passwort: …» считаются именем секрета
 
 Type: task
-Status: open
+Status: claimed 2026-12-27T20:12Z
+Branch: worfy-polish/513
 Blocked by: 512
 Source: review worfy-jira/03, 2026-12-27 (PR #3540), раздел «вне diff»; проверка на head `6102a1656`
 
