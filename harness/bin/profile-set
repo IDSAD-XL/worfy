@@ -89,7 +89,8 @@
 // in stderr; 2 — usage
 // error; 3 — the directory is in no registered project, or the project has no profile (bin/profile's
 // code); 5 — the Pipeline in the file is not the one the caller read: nothing written; 6 — another
-// profile-set held the profile's lock for the whole wait (10 s): nothing written, try again.
+// profile-set held the profile's lock for the whole wait (10 s), or a project-connect the lock of the Harness home:
+// nothing written, try again.
 // Output on 0 after a write (stdout, JSON): { written, fingerprint, warning } — `written` false when
 // the file already said that; `warning` null, or why the change was not committed (also a line
 // "profile-set: warning: …" in stderr). On 5: { conflict: true, fingerprint } with the fingerprint now.
@@ -421,7 +422,43 @@ try {
     die(1, `${e.message} — not written`)
 }
 if (lock === null) die(6, `another profile-set is writing ${pjPath} (lock ${LOCK}) — not written; try again`)
-const OWNER = lock.owner
+const OWNERS = [lock.owner]
+
+// --- the lock of the Harness home: one commit there at a time ---------------------------
+// bin/project-connect reads HEAD of the Harness home and amends that commit under its lock: a commit made in between would
+// be the one amended. So this script takes the same lock for its commit, and before the write, so that a busy one leaves
+// nothing written. Always after the lock of the profile, which project-connect never takes.
+const run = (args) => spawnSync(GIT, args, { encoding: "utf8", windowsHide: true })
+const said = (r) => (r.error ? r.error.message : (r.stderr || r.stdout || `exit ${r.status}`).trim())
+const realDir = (p) => {
+    try {
+        return fs.realpathSync.native(p)
+    } catch {
+        return path.resolve(p)
+    }
+}
+/** Where the commit of profile.json goes: { home, file }, or { why } there is none. */
+const place = (() => {
+    const home = realDir(harnessHome(realDir(target)))
+    const rel = path.relative(home, realDir(pjPath))
+    if (rel.startsWith("..") || path.isAbsolute(rel)) return { why: `${pjPath} is outside the Harness home ${home}: the change is not committed` }
+    const top = run(["-C", home, "rev-parse", "--show-toplevel"])
+    if (top.error) return { why: `git could not be started (${top.error.message}): the change is not committed` }
+    // A Harness home inside another repository is not a repository of its own: nothing is committed there.
+    if (top.status !== 0 || realDir(top.stdout.trim()) !== home) return { why: `no git repository in the Harness home ${home}: the change is not committed` }
+    return { home, file: rel.split(path.sep).join("/") }
+})()
+if (place.home !== undefined) {
+    const HOME_LOCK = path.join(place.home, ".project-connect.lock")
+    let homeLock
+    try {
+        homeLock = takeWriteLock(HOME_LOCK, { waitMs: LOCK_WAIT_MS, deadOwner: true })
+    } catch (e) {
+        die(1, `${e.message} — not written`)
+    }
+    if (homeLock === null) die(6, `another project-connect is writing the Harness home (lock ${HOME_LOCK}) — not written; try again`)
+    OWNERS.push(homeLock.owner)
+}
 
 // --- the move of the workflow files (--move), under the lock ------------------------------
 /**
@@ -473,16 +510,18 @@ function moveFiles() {
 }
 
 // --- the lock kept fresh during a move ---------------------------------------------------
-/** Touches the lock's owner file now. */
+/** Touches the owner files of the locks now. */
 function alive() {
-    try {
-        const now = new Date()
-        fs.utimesSync(OWNER, now, now)
-    } catch {}
+    const now = new Date()
+    for (const owner of OWNERS) {
+        try {
+            fs.utimesSync(owner, now, now)
+        } catch {}
+    }
 }
 // A move outlasts LOCK_STALE_MS — thousands of files, gh asked for up to 30 s, one long git add or commit —
-// while this script is blocked in a synchronous call. A separate node process touches the owner file every
-// few seconds meanwhile; it ends when this process is gone or the owner file is (the lock released), and is
+// while this script is blocked in a synchronous call. A separate node process touches the owner files every
+// few seconds meanwhile; it ends when this process is gone or an owner file is (the lock released), and is
 // stopped when this process exits. A signal to the group does not end it, as it does not end this process: without
 // it the lock would go stale under a move that goes on, and a second one could start beside it.
 function keepLockFresh() {
@@ -490,9 +529,9 @@ function keepLockFresh() {
         process.execPath,
         [
             "-e",
-            `const fs=require("fs");const [owner,pid]=process.argv.slice(1);for(const s of ["SIGTERM","SIGINT","SIGHUP"])process.on(s,()=>{});setInterval(()=>{try{process.kill(Number(pid),0);const t=new Date();fs.utimesSync(owner,t,t)}catch{process.exit(0)}},${LOCK_KEEP_MS})`,
-            OWNER,
+            `const fs=require("fs");const [pid,...owners]=process.argv.slice(1);for(const s of ["SIGTERM","SIGINT","SIGHUP"])process.on(s,()=>{});setInterval(()=>{try{process.kill(Number(pid),0);const t=new Date();for(const owner of owners)fs.utimesSync(owner,t,t)}catch{process.exit(0)}},${LOCK_KEEP_MS})`,
             String(process.pid),
+            ...OWNERS,
         ],
         { stdio: "ignore", windowsHide: true },
     )
@@ -581,24 +620,9 @@ if (moved !== null && process.env.PROFILE_SET_MOVE_KILL_AT === "done") process.e
 if (moved !== null) moved.done()
 
 // --- the commit: history, not a condition ---------------------------------------------
-const run = (args) => spawnSync(GIT, args, { encoding: "utf8", windowsHide: true })
-const said = (r) => (r.error ? r.error.message : (r.stderr || r.stdout || `exit ${r.status}`).trim())
-const realDir = (p) => {
-    try {
-        return fs.realpathSync.native(p)
-    } catch {
-        return path.resolve(p)
-    }
-}
 function commit() {
-    const home = realDir(harnessHome(realDir(target)))
-    const rel = path.relative(home, realDir(pjPath))
-    if (rel.startsWith("..") || path.isAbsolute(rel)) return `${pjPath} is outside the Harness home ${home}: the change is not committed`
-    const top = run(["-C", home, "rev-parse", "--show-toplevel"])
-    if (top.error) return `git could not be started (${top.error.message}): the change is not committed`
-    // A Harness home inside another repository is not a repository of its own: nothing is committed there.
-    if (top.status !== 0 || realDir(top.stdout.trim()) !== home) return `no git repository in the Harness home ${home}: the change is not committed`
-    const file = rel.split(path.sep).join("/")
+    const { why, home, file } = place
+    if (why !== undefined) return why
     const add = run(["-C", home, "add", "--", file])
     if (add.status !== 0 || add.error) return `git add ${file} failed: ${said(add)}`
     // Without the machine's hooks and signing, and with an identity when it has none (as bin/project-connect).

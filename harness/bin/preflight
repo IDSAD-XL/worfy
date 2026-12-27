@@ -19,8 +19,9 @@
 //                                 origin/HEAD points to, then origin/main;
 //   workflow.finish             — whether a repository without a remote named origin is allowed: with
 //                                 "local-green" it is (no fetch, no gh, the base is the local main branch:
-//                                 worktree.base without "origin/", then layout.repos.<repo>.default_branch,
-//                                 then main, then master; one line "origin: none — …" says so); with any other
+//                                 worktree.base without its remote, then layout.repos.<repo>.default_branch,
+//                                 then main, the branch the HEAD of the only remote points to, master; one
+//                                 line "origin: none — …" says so); with any other
 //                                 value, or none, it is one BLOCKED reason. An origin that exists is always
 //                                 fetched, and a failed fetch blocks;
 //   numbering.adr.dir           — the ADR directory (fallback — docs.adr_dir); none — the ADR step is skipped;
@@ -469,16 +470,30 @@ function checkTree() {
 }
 
 // Whether the repository has a remote named origin, asked of git by name: the text of a failed fetch reads the same
-// for a missing remote and for one that does not answer. Without origin the base is the local main branch —
-// worktree.base without "origin/", then layout.repos.<repo>.default_branch, then main, then master — and the
-// steps below count from it.
+// for a missing remote and for one that does not answer. Without origin the base is the local main branch, and the
+// steps below count from it. Its order is that of worfy itself, for one repository must not have two main branches:
+// - named (worktree.base, then layout.repos.<repo>.default_branch): the branch of the whole name, then the one of its name on
+//   the remote it begins with;
+// - not named, or by a HEAD, which names none: main, the branch the HEAD of the only remote points to, master.
 function checkOrigin() {
     const remotes = git(["remote"])
     // git gave no answer: origin is assumed, so the fetch runs and reports what is wrong.
     if (remotes === null || remotes.split("\n").includes("origin")) return
     ORIGIN = false
     const has = (b) => git(["rev-parse", "--verify", "-q", `refs/heads/${b}`]) !== null
-    BASE = MAIN = PROFILE_BASE.replace(/^origin\//, "") || (has("main") ? "main" : has("master") ? "master" : "main")
+    const named = /(^|\/)HEAD$/.test(PROFILE_BASE) ? "" : PROFILE_BASE.replace(/^origin\//, "")
+    const order = []
+    if (named) {
+        order.push(named)
+        const remote = remotes.split("\n").filter((r) => r && named.startsWith(`${r}/`)).sort((a, b) => b.length - a.length)[0]
+        if (remote) order.push(named.slice(remote.length + 1))
+    } else {
+        const heads = (git(["for-each-ref", "--format=%(refname) %(symref)", "refs/remotes/*/HEAD"]) ?? "").split("\n").filter(Boolean)
+        const head = heads.length === 1 ? heads[0].split(" ")[1].replace(/^refs\/remotes\/[^/]+\//, "") : ""
+        order.push("main", ...(head ? [head] : []), "master")
+    }
+    // None of them here: the last one the profile names, else the one of the HEAD, else main.
+    BASE = MAIN = order.find(has) ?? (named ? order.at(-1) : order.length === 3 ? order[1] : "main")
 }
 
 // gh, or the program $PREFLIGHT_GH names (a test's stand-in).

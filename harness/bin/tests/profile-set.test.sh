@@ -357,6 +357,54 @@ else
 fi
 check "usage names exit 6" grep -q "6 another write held the lock" <(run "$SET" 2>&1)
 
+# --- the lock of the Harness home, which bin/project-connect commits under --------------------------------
+# project-connect reads HEAD and amends that commit under it: a commit of profile-set in between would be the one amended.
+HOMELOCK="$HH/.project-connect.lock"
+check "home lock: none left after the writes" [ ! -e "$HOMELOCK" ]
+fp="$(run "$SET" -C "$T/r/demo" --read | json_get fingerprint)"
+cp "$PJ" "$T/pj-before"
+before_commits="$(commits)"
+if [ "$(field "$PJ")" = "$GOOD" ]; then NEXT="$OTHER"; else NEXT="$GOOD"; fi
+mkdir "$HOMELOCK"
+PROFILE_SET_LOCK_WAIT_MS=300 run "$SET" -C "$T/r/demo" --expect "$fp" --set "$NEXT" >/dev/null 2>"$T/err"
+rc=$?
+check "held home lock: exit 6" [ "$rc" -eq 6 ]
+check "held home lock: says another project-connect holds it" grep -q "another project-connect is writing the Harness home .* not written; try again" "$T/err"
+check "held home lock: profile.json as it was" cmp -s "$PJ" "$T/pj-before"
+check "held home lock: no commit" [ "$(commits)" -eq "$before_commits" ]
+check "held home lock: the other writer's lock is left alone" [ -d "$HOMELOCK" ]
+check "held home lock: the profile's own lock is given back" [ ! -e "$LOCKDIR" ]
+PROFILE_SET_LOCK_WAIT_MS=300 run "$SET" -C "$T/r/demo" --read >/dev/null 2>"$T/err"
+check "held home lock: --read waits for no lock" [ $? -eq 0 ]
+# Without a repository in the Harness home there is no commit, so nothing to wait for.
+mkdir "$HH2/.project-connect.lock"
+fp2="$(RUN_HH="$HH2" run "$SET" -C "$T/r/demo" --read | json_get fingerprint)"
+RUN_HH="$HH2" PROFILE_SET_LOCK_WAIT_MS=300 run "$SET" -C "$T/r/demo" --expect "$fp2" --set "$OTHER" >/dev/null 2>"$T/err"
+check "held home lock, no git there: exit 0" [ $? -eq 0 ]
+rmdir "$HH2/.project-connect.lock"
+# worfy kills project-connect when it quits: the lock of a process that is gone holds nobody up, however fresh it is.
+node -e 'process.stdout.write(`${require("child_process").spawnSync(process.execPath, ["-e", ""]).pid}-left`)' >"$HOMELOCK/owner"
+PROFILE_SET_LOCK_WAIT_MS=300 run "$SET" -C "$T/r/demo" --expect "$fp" --set "$NEXT" >/dev/null 2>"$T/err"
+check "home lock of a killed project-connect: exit 0" [ $? -eq 0 ]
+check "home lock of a killed project-connect: written and committed" [ "$(field "$PJ"):$(commits)" = "$NEXT:$((before_commits + 1))" ]
+check "home lock of a killed project-connect: none left" [ ! -e "$HOMELOCK" ]
+if $RUN_GIT_STUB; then
+    # The commit itself is made under the lock.
+    mkdir "$T/seen"
+    cat >"$T/seen/git" <<EOF
+#!/usr/bin/env bash
+for a in "\$@"; do [ "\$a" = commit ] && { [ -s "$HOMELOCK/owner" ] && echo held >>"$T/commit-lock" || echo free >>"$T/commit-lock"; }; done
+exec "$REAL_GIT" "\$@"
+EOF
+    chmod +x "$T/seen/git"
+    fp="$(run "$SET" -C "$T/r/demo" --read | json_get fingerprint)"
+    PATH="$T/seen:$PATH" run "$SET" -C "$T/r/demo" --expect "$fp" --reset >/dev/null 2>"$T/err"
+    check "home lock: the commit is made under it" [ "$(cat "$T/commit-lock" 2>/dev/null)" = held ]
+fi
+# The cases below start from this value in the file.
+fp="$(run "$SET" -C "$T/r/demo" --read | json_get fingerprint)"
+run "$SET" -C "$T/r/demo" --expect "$fp" --set "$GOOD" >/dev/null 2>"$T/err"
+
 # A stale lock two waiters see at once. Both judge it stale; one takes it over first and holds it
 # through its commit; then the other tries its takeover. The spec: the second takeover leaves the
 # first one's lock alone (its token is still in it while it commits), waits for it instead of writing

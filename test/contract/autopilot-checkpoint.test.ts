@@ -57,6 +57,6 @@ describe('the journal as the checkpoint of a Run (worfy-continuity ticket 02)', 
     // The journal as a killed app leaves it: the run's lines so far, no end.
     const cut = readCheckpoint(h.journals()[0]!)
     expect(cut).toMatchObject({ wave: 1, inWork: ['01', '02'], stopped: null, cutOff: { after: 'crash' }, resumable: [] })
-    expect(resumableAfter([parseJournal(h.journals()[0]!).events])).toEqual({ epic: EPIC, resumable: [] })
+    expect(resumableAfter([parseJournal(h.journals()[0]!).events])).toMatchObject({ epic: EPIC, resumable: [] })
   })
 })

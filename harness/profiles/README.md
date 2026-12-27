@@ -362,8 +362,8 @@ they are not profile fields. They live in `${CLAUDE_PLUGIN_ROOT}/bin/`:
   A repository without a remote named `origin` is supported with `workflow.finish: local-green`:
   `preflight` does not fetch and does not ask `gh`, prints one line
   `origin: none — local finish, the base is the local branch <branch>`, and takes the base from the local
-  branch (`worktree.base` without `origin/`, then `layout.repos.<repo>.default_branch`, then `main`,
-  then `master`); the base line is then `<branch>: <sha> …`. With any other `workflow.finish`, or none,
+  branch (`worktree.base` without its remote, then `layout.repos.<repo>.default_branch`, then `main`,
+  then the branch the HEAD of the only remote points to, then `master`: the order worfy itself reads the main branch by); the base line is then `<branch>: <sha> …`. With any other `workflow.finish`, or none,
   the missing `origin` is one `BLOCKED` reason that names both facts. An `origin` that exists is always
   fetched, and a failed fetch blocks, with `local-green` too.
 

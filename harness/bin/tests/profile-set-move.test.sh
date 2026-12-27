@@ -256,6 +256,14 @@ for at in copy to-commit from-commit profile; do
     unchanged "failure at $at"
 done
 
+# A project-connect that holds the Harness home: the move does not start.
+mkdir "$HH/.project-connect.lock"
+PROFILE_SET_LOCK_WAIT_MS=300 run "$SET" -C "$R" --expect "$FP" --move silent >/dev/null 2>"$T/err"
+check "held home lock: the move is exit 6" [ $? -eq 6 ]
+check "held home lock: the repository is clean" clean "$R"
+unchanged "held home lock"
+rmdir "$HH/.project-connect.lock"
+
 # --- Full -> Silent ------------------------------------------------------------------------------------------------
 out="$(run "$SET" -C "$R" --expect "$FP" --move silent 2>"$T/err")"
 rc=$?

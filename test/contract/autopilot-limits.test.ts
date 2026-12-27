@@ -896,7 +896,8 @@ describe('the budget of the Limits before a Wave (worfy-throughput ticket 41)', 
     timer.fire()
     await until(() => h.state().status === 'stopped', 'the run to stop after Wave 2')
     expect(h.messages()).toEqual([WAVE_1, WAVE_2])
-    expect(await h.kinds()).toEqual(['run-started', 'forecast', 'wave-started', 'wave-finished', 'budget-stop', 'waiting-until', 'resumed', 'wave-started', 'wave-finished', 'ticket-status', 'ticket-status', 'ticket-status', 'run-stopped'])
+    // The end of the wait reads the statuses, and the Wave is decided by them (worfy-polish ticket 511).
+    expect(await h.kinds()).toEqual(['run-started', 'forecast', 'wave-started', 'wave-finished', 'budget-stop', 'waiting-until', 'resumed', 'ticket-status', 'ticket-status', 'wave-started', 'wave-finished', 'ticket-status', 'run-stopped'])
     expect(h.state()).toMatchObject({ status: 'stopped', reason: 'no-ready-wave', message: null })
     expect(h.state().waitingFor).toBeUndefined()
     expect(h.power).toEqual(['start', 'stop'])
@@ -916,7 +917,7 @@ describe('the budget of the Limits before a Wave (worfy-throughput ticket 41)', 
     await tick()
     expect(second.cancelled).toBe(false)
     expect(h.messages()).toEqual([WAVE_1])
-    expect(await h.kinds()).toEqual(['run-started', 'forecast', 'wave-started', 'wave-finished', 'budget-stop', 'waiting-until', 'resumed', 'budget-stop', 'waiting-until'])
+    expect(await h.kinds()).toEqual(['run-started', 'forecast', 'wave-started', 'wave-finished', 'budget-stop', 'waiting-until', 'resumed', 'ticket-status', 'ticket-status', 'budget-stop', 'waiting-until'])
     expect(h.state()).toMatchObject({ status: 'waiting', waitingFor: 'daily-share', resumesAt: second.at })
   })
 

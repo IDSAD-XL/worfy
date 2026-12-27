@@ -749,13 +749,14 @@ describe('Force stop interrupts the Orchestrator and its background tasks (worfy
     const again = await s.autopilot.start(PROJECT, EPIC)
     expect(again).toMatchObject({ status: 'running', resumable: [] })
     await settle()
-    expect(s.resumes).toEqual([[], [1, 2]])
+    // A closed Ticket is the run's no more (worfy-polish ticket 511).
+    expect(s.resumes).toEqual([[], [2]])
     expect(s.journal.filter((line) => line.kind === 'wave-started').at(-1)).toMatchObject({ wave: 1, tickets: ['02'] })
     // Wave 2 of this run is the ready set alone.
     done(s, 2)
     s.emit(result())
     await settle()
-    expect(s.resumes).toEqual([[], [1, 2], []])
+    expect(s.resumes).toEqual([[], [2], []])
   })
 
   it('a Stop of another Epic\'s run, or no Stop at all, resumes nothing', async () => {
@@ -935,7 +936,7 @@ describe('the graceful Stop: no new Ticket, the ones in work finish (worfy-week 
     done(s, 1)
     await s.autopilot.start(PROJECT, EPIC)
     await settle()
-    expect(s.resumes.at(-1)).toEqual([1, 2])
+    expect(s.resumes.at(-1)).toEqual([2])
     expect(s.journal.filter((line) => line.kind === 'wave-started').at(-1)).toMatchObject({ tickets: ['02'] })
   })
 

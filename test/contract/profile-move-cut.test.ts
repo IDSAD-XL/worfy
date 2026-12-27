@@ -1175,12 +1175,15 @@ describe.skipIf(process.platform === 'win32')('a folder that is not as the move 
 describe.skipIf(process.platform === 'win32')('the lock of a move that outlives the signal', () => {
   it('stays fresh after SIGTERM to the group: no second move starts beside the first', async () => {
     start('silent')
+    // With a repository there the move takes the lock of the Harness home too.
+    git(harnessHome, 'init', '-q')
     // The keeper touches the lock four times in this limit.
     staleMs = '4000'
     // git add that does not end on SIGTERM.
     plan('add', 'demo', `trap '' TERM; : >"$CUTS/ready"; i=0; while [ ! -e "$CUTS/go" ] && [ $i -lt 300 ]; do sleep 0.1; i=$((i + 1)); done; real "$@"`)
     const first = move('full')
-    const owner = join(harnessHome, 'projects', 'demo', '.profile-set.lock', 'owner')
+    // That of the profile, and that of the Harness home, where the move ends with a commit (worfy-polish ticket 511).
+    const owners = [join(harnessHome, 'projects', 'demo', '.profile-set.lock', 'owner'), join(harnessHome, '.project-connect.lock', 'owner')]
     const until = async (ready: () => boolean): Promise<void> => {
       const end = Date.now() + ms(10_000)
       while (!ready()) {
@@ -1191,11 +1194,11 @@ describe.skipIf(process.platform === 'win32')('the lock of a move that outlives 
     await until(() => existsSync(join(cuts, 'add.demo.done')) && !existsSync(join(cuts, 'ready')))
     // From a time long ago it comes back to now: the keeper is there.
     const old = new Date(Date.now() - 3_600_000)
-    utimesSync(owner, old, old)
-    await until(() => Date.now() - statSync(owner).mtimeMs < 1_800_000)
+    for (const owner of owners) utimesSync(owner, old, old)
+    await until(() => owners.every((owner) => Date.now() - statSync(owner).mtimeMs < 1_800_000))
     writeFileSync(join(cuts, 'go'), '')
     expect((await first).code).toBe(0)
     whole(repo)
-    expect(existsSync(dirname(owner))).toBe(false)
+    expect(owners.map((owner) => existsSync(dirname(owner)))).toEqual([false, false])
   })
 })
