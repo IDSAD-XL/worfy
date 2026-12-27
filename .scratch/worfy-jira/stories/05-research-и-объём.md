@@ -35,7 +35,7 @@ Code: `src/main/jira/research.ts:106-120` · key lines: 110, 112, 115
 - Почему здесь: файл назван в Ticket-е. Исследователь начинает от фактов Reader-а, а не от Triage; названия commit-ов — тоже текст, поэтому идут через Masking.
 - Без него: секрет из названия commit-а ушёл бы модели, а story, чей ключ Masking заменил, потерялась бы в ответе.
 - Требование: [Запрос](../issues/05-research-и-объём.md#1-запрос)
-- Риски и пробелы test-ов: первый замер порога не взял, и слова о размере epic-а в prompt-е изменены. Новый замер запускает Orchestrator.
+- Риски и пробелы test-ов: второй замер порог взял, но слова о размере epic-а изменены после первого, на тех же восьми epic-ах. Независимым подтверждением он не служит.
 
 ## 3. Запись один раз, в самом конце
 
@@ -157,7 +157,7 @@ export async function pastChanges(folder: string, signal: AbortSignal, start: Sp
 
 ## 7. Ровно один предложенный вариант
 
-Code: `src/shared/jira/scoping.ts:227-243` · key lines: 235, 238, 241, 242
+Code: `src/shared/jira/scoping.ts:228-244` · key lines: 236, 239, 242, 243
 
 ```ts
   const questions = answer.questions.flatMap((question): ScopingQuestion[] => {
@@ -250,10 +250,11 @@ Code: `src/renderer/jira/ScopingPart.tsx:42-60` · key lines: 42, 46, 54
 
 ## 11. Как проверено
 
-- Четыре новых test-файла с `--repeats 9` — exit 0, 90 test-ов.
+- Четыре новых test-файла с `--repeats 9` — exit 0, вместе с test-timeout-scale 99 test-ов.
 - Все test-ы Jira, link-access и test-timeout-scale, 21 файл, — exit 0, 613 test-ов.
 - `pnpm typecheck` — exit 0; eslint изменённых файлов — exit 0.
-- 75 mutants, все красные: 51 первого раунда и 24 после review.
+- Все mutants красные: 51 первого раунда и 31 после review.
+- Замер с моделью запускал Orchestrator: Ticket-ы внутри диапазона 13 из 16, строки 14 из 16, неожиданности 10 из 10.
 - Script замера и команда `join` проверены ответом-заменителем, без модели.
 - Снимки в обеих темах, ширина 620 и 1280, пять состояний.
 - Не запускались: полный `pnpm test`, gate fast, e2e и Windows.
