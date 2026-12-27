@@ -6,6 +6,7 @@ import { JiraMasker, MAX_VALUES, type TextPath } from '../../src/main/jira/maski
 import type { JiraStore } from '../../src/main/jira/store'
 import { DEFAULT_MASKING } from '../../src/shared/projects/action-templates'
 import { PlaceholderTable } from '../../src/shared/masking/placeholders'
+import { ms } from '../time-scale'
 
 vi.mock('electron', () => ({ app: { on: () => undefined, getAppPath: () => '' } }))
 
@@ -53,6 +54,12 @@ describe('a text in such a field', () => {
     ['It has 16 bytes, sha256 is not asked for.', false],
   ])('%j is hidden whole: %s', async (text, hidden) => {
     expect(await field(text)).toEqual(hidden ? expect.stringMatching(/^‹\w+›$/u) : text)
+  })
+
+  it('100 000 marks inside one word do not hold main', async () => {
+    const at = performance.now()
+    await field(`a${'.'.repeat(100_000)}x`)
+    expect(performance.now() - at).toBeLessThan(ms(200))
   })
 
   it('a password the detectors find in the prose is hidden there', async () => {

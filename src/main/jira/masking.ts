@@ -74,14 +74,22 @@ export const SITE = 'the Jira site'
 /** The addresses in a text: a link has letters and digits too. */
 const ADDRESSES = new RegExp(`(?:https?://|${SITE}/)[^\\s<>"'|)\\]]*`, 'giu')
 /** Marks around a word that are no part of it. */
-const EDGES = /^["'`«»“”„‘’()[\]{}<>|,.;:*]+|["'`«»“”„‘’()[\]{}<>|,.;:*]+$/gu
+const MARKS: ReadonlySet<string> = new Set('"\'`«»“”„‘’()[]{}<>|,.;:*')
+/** `word` without the marks around it. By a loop: a pattern for the end starts anew at each mark of a long run inside the word. */
+function bare(word: string): string {
+  let start = 0
+  let end = word.length
+  while (start < end && MARKS.has(word.charAt(start))) start++
+  while (end > start && MARKS.has(word.charAt(end - 1))) end--
+  return word.slice(start, end)
+}
 
 /** Whether `text` has a word that looks like a password: 8 characters or more, a letter and a digit among them, and no key of an issue. */
 const hasSecretWord = (text: string): boolean =>
   text
     .replace(ADDRESSES, ' ')
     .split(/\s+/u)
-    .map((word) => word.replace(EDGES, ''))
+    .map(bare)
     .some((word) => word.length >= 8 && /\p{L}/u.test(word) && /\d/u.test(word) && !jiraKeySchema.safeParse(word).success)
 
 /**
