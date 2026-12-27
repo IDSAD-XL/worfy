@@ -24,6 +24,11 @@ Source: review 509, 2026-12-27 (PR #3537); номера строк — head `72a
    единственного remote, а preflight — `master`. Привести к порядку `mainBranch` из `src/main/workflow/main-ref.ts`.
 5. **`harness/bin/profile-set`** делает commit в Harness home вне lock-а `project-connect`: между чтением HEAD и `--amend` остаётся промежуток. Брать тот
    же lock на время commit-а; занятый lock — тот же отказ, что у `project-connect`.
+6. **Fetch ветки, которую назвал Profile** (`src/main/workflow/watch.ts`, `followFetch` и `FetchTarget.too`, head `9d74f2881`). Два случая: Profile изменили, пока
+   worfy открыт, а читаемая ветка осталась той же — новую ветку никто не попросит до перезапуска; первый fetch упал — второй идёт всё равно и задерживает
+   notice до 60 с. Сравнивать обе ветки цели; после неудачного первого fetch второй не начинать.
+7. **Два выживших mutant-а review 509:** проверка `signal.aborted` между двумя fetch (`watch.ts:554`); `local-green` без локальной main, когда папка стоит не на том
+   commit-е, что remote (`src/main/work-track/ticket-status.ts:178`). Нужны test-ы.
 
 ## Чего здесь нет
 
@@ -37,4 +42,4 @@ Source: review 509, 2026-12-27 (PR #3537); номера строк — head `72a
 
 ## Где в коде
 
-- `src/main/vendors/codex/approvals.ts`, `src/main/vendors/codex/items.ts`, `src/main/agent/permissions.ts`, `src/main/notify.ts`, `src/main/autopilot/run.ts`, `harness/bin/preflight`, `harness/bin/profile-set`
+- `src/main/vendors/codex/approvals.ts`, `src/main/vendors/codex/items.ts`, `src/main/agent/permissions.ts`, `src/main/notify.ts`, `src/main/autopilot/run.ts`, `src/main/workflow/watch.ts`, `harness/bin/preflight`, `harness/bin/profile-set`
