@@ -373,6 +373,25 @@ describe('the pane of an item', () => {
         expect(screen.getByTestId('acceptance-open-pr')).toBeTruthy()
       })
 
+      it('by the model this visit reads, not by the one an earlier visit of the Project left (worfy-polish 506)', async () => {
+        const model = (input: unknown) => ({ root: (input as { root: string }).root, epics: [], tickets: [{ ...MODEL_TICKETS[0], repo: 'shop', pr: 12 }], error: null, branchErrors: [], repoUrl: PAGE })
+        let hold = false
+        let answer: () => void = () => undefined
+        const answers: Answers = {
+          'checks.repos': () => ({ ok: true, value: { mode: 'full', repos: [{ name: 'shop', path: ROOT }] } }),
+          'workflow.open': (input) => (hold ? (new Promise((resolve) => (answer = () => resolve({ ok: true, value: model(input) }))) as never) : { ok: true, value: model(input) }),
+        }
+        await view(rows, answers)
+        await waitFor(() => expect(links()).toEqual([`${PAGE}/commit/${SHA}`, `${PAGE}/pull/12`]))
+        cleanup()
+        hold = true
+        await view(rows, answers)
+        await act(async () => new Promise((resolve) => setTimeout(resolve, 0)))
+        expect(links()).toEqual([])
+        await act(async () => answer())
+        await waitFor(() => expect(links()).toEqual([`${PAGE}/commit/${SHA}`, `${PAGE}/pull/12`]))
+      })
+
       it("of the root's own repository, or in a Project of one: the page of the root", async () => {
         await shown('shop-2', ['shop-2', 'lib'], 'shop-2', {}, rows)
         expect(links()).toEqual([`${PAGE}/commit/${SHA}`, `${PAGE}/pull/12`])

@@ -60,7 +60,7 @@ import { ZOOM_MAX, ZOOM_MIN, type Layout, type LayoutOpInput, type LayoutState, 
 import { SHORTCUTS } from '../../shared/shortcuts'
 import { dropBinds } from '../binding/drop-taker'
 import { useCanvasRequests } from '../find/canvas-requests'
-import { invoke, windowMachine } from '../ipc'
+import { invoke } from '../ipc'
 import { isMac } from '../platform'
 import { useReadOnly } from '../projects/useProjects'
 import { noteCanvasLaidOut } from '../session/navigation'
@@ -72,6 +72,7 @@ import { nodeTypes as registeredNodeTypes, UNKNOWN_NODE_TYPE, type CanvasFlowNod
 import { UnknownNode } from './UnknownNode'
 import { applyRecorded, type Group, type LayoutChannel, type RecordOptions } from './history'
 import { LoadingProgress } from './LoadingProgress'
+import { keepCamera, onMachine, useOpeningCamera } from './opening-camera'
 import { useResendUnsaved } from './nodes/note-unsaved'
 import { lockedForReadOnly } from './read-only-nodes'
 import { currentLayout, LayoutOpsContext, screenChannel, useLayout, type LayoutOps } from './useLayout'
@@ -399,6 +400,7 @@ function Flow({ projectId, state, opening }: FlowProps) {
       const saved = savedCamera.current
       if (saved.x === viewport.x && saved.y === viewport.y && saved.zoom === viewport.zoom) return
       savedCamera.current = { x: viewport.x, y: viewport.y, zoom: viewport.zoom }
+      keepCamera(projectId, savedCamera.current)
       void invoke('viewport.set', { projectId, viewport: savedCamera.current, ...onMachine() }).then((result) => {
         if (!result.ok) console.error('viewport.set failed:', result.error)
       })
@@ -536,41 +538,6 @@ function Flow({ projectId, state, opening }: FlowProps) {
       </div>
     </LayoutOpsContext.Provider>
   )
-}
-
-/**
- * The camera this screen opens the Project's Canvas at (worfy-link ticket 06): main's saved one for
- * this machine, or the Layout's old `viewport` while there is none. Undefined until main answers;
- * when it cannot, the Canvas opens at the Layout's `viewport`, as before there was a camera apart.
- */
-function useOpeningCamera(projectId: string, layout: Layout | undefined): Viewport | undefined {
-  const [answer, setAnswer] = useState<{ viewport: Viewport | null } | { failed: true }>()
-  useEffect(() => {
-    let active = true
-    void invoke('viewport.get', { projectId, ...onMachine() }).then((result) => {
-      if (!active) return
-      if (result.ok) setAnswer({ viewport: result.value })
-      else {
-        console.error('viewport.get failed:', result.error)
-        setAnswer({ failed: true })
-      }
-    })
-    return () => {
-      active = false
-    }
-  }, [projectId])
-  if (answer === undefined) return undefined
-  // null: a Project of a Linked machine with no camera saved here yet.
-  return ('viewport' in answer ? answer.viewport : null) ?? layout?.viewport
-}
-
-/**
- * The camera is this machine's state (`viewport.*` are `local`), kept apart for each Machine whose
- * Project the window shows: one folder on two Machines is two Projects with one id (worfy-link 09).
- */
-function onMachine(): { machine?: string } {
-  const machine = windowMachine()
-  return machine === null ? {} : { machine }
 }
 
 function ProjectCanvas({ projectId }: { projectId: string }) {

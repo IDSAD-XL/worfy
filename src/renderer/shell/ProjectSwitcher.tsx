@@ -1,6 +1,7 @@
 import { Fragment, useRef, useState, type ReactElement } from 'react'
 import type { ProjectView } from '../../shared/ipc/projects'
 import { readableReason, windowMachine } from '../ipc'
+import { useComingProject } from '../projects/switch-hold'
 import { activeProject, openProject, useProjects } from '../projects/useProjects'
 import { Menu, MenuRadioGroup, MenuRadioItem, MenuSeparator } from '../theme/kit/Menu'
 import { ALL_PROJECTS, setSidebarScope, useSidebarScope } from './sidebar-scope'
@@ -52,7 +53,9 @@ interface Choice {
 export function ProjectSwitcher() {
   const state = useProjects()
   const scope = useSidebarScope((store) => store.scope)
-  const active = activeProject(state)
+  // The Project chosen, also while the one before it is still on screen.
+  const coming = useComingProject()
+  const active = coming ?? activeProject(state)
   const projects = state?.projects ?? []
   const [open, setOpen] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
@@ -110,7 +113,7 @@ export function ProjectSwitcher() {
   }
 
   return (
-    <div className="w-project-switcher">
+    <div className="w-project-switcher" data-project-picker="">
       <Menu open={open} onOpenChange={change} trigger={trigger} label="Sidebar shows" className="w-project-switcher__menu" testId="project-switcher-menu" focusOnOpen='[aria-checked="true"]'>
         <MenuRadioGroup value={choices.find((choice) => choice.checked)?.key ?? null}>
           {choices.map((choice, index) => (
@@ -121,6 +124,7 @@ export function ProjectSwitcher() {
                 closeOnClick
                 className="w-project-switcher__item"
                 data-testid="project-switcher-item"
+                data-project-picker=""
                 data-project={choice.key}
                 title={choice.detail === undefined ? choice.label : `${choice.label} · ${choice.detail}`}
                 onClick={() => (choice.project === undefined ? pickAll() : pickProject(choice.project))}

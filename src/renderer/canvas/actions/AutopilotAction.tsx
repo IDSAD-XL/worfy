@@ -30,6 +30,7 @@ import { autopilotBudgetOf, autopilotRunOf } from '../../../shared/settings/app-
 import { openRunHistory } from '../../flight-recorder/open'
 import { epicStoryPath, openStoryFile } from '../../stories/open'
 import { useLimits, useNow } from '../../limits/useLimits'
+import { useTicketsWait } from '../../projects/confirmed'
 import { useReadOnly } from '../../projects/useProjects'
 import { useAppSettings } from '../../settings/useAppSettings'
 import { showToast } from '../../toast/toasts'
@@ -692,6 +693,8 @@ function Autopilot({ projectId, root, epic, tickets }: Extract<SlotProps['subjec
   const refused = refusal !== undefined && refusal.epic === epic.epic && !running ? refusal : undefined
   // On a read-only screen (worfy-link ticket 25) starting and stopping are inactive; the state shows.
   const readOnly = useReadOnly()
+  // The Epic goes into the queue, and "Run all accepted" picks its Epics, by Tickets read on this visit.
+  const waits = useTicketsWait(root)
   // Before main's first state the Project counts as without a run: that state asks again only when it is a run.
   const estimate = useWaveEstimate(projectId, state?.status ?? 'stopped')
   const now = useNow()
@@ -740,7 +743,7 @@ function Autopilot({ projectId, root, epic, tickets }: Extract<SlotProps['subjec
   // The marks of Unknown side effects of this Epic's Tickets still in work (worfy-continuity ticket 07): a toast for each, once.
   const marks = useSideEffectsMarks(projectId)
   const inWork = tickets.filter((ticket) => ticket.state === 'work').map((ticket) => ticket.num)
-  const toastKey = JSON.stringify(marks.filter((mark) => mark.epic === epic.epic && inWork.includes(mark.ticket)))
+  const toastKey = JSON.stringify(waits !== null ? [] : marks.filter((mark) => mark.epic === epic.epic && inWork.includes(mark.ticket)))
   useEffect(() => {
     toastNewMarks(projectId, JSON.parse(toastKey) as SideEffectsMark[])
   }, [projectId, toastKey])
@@ -829,9 +832,9 @@ function Autopilot({ projectId, root, epic, tickets }: Extract<SlotProps['subjec
     const full = (state?.queue?.length ?? 1) + edits.add.length >= MAX_QUEUE_EPICS
     queueItems.push({
       label: 'Add to queue',
-      title: readOnly ?? (full ? QUEUE_FULL_TITLE : addToQueueTitle(epic.epic, state?.epic ?? '')),
+      title: readOnly ?? waits ?? (full ? QUEUE_FULL_TITLE : addToQueueTitle(epic.epic, state?.epic ?? '')),
       testId: 'action-queue-add',
-      disabled: readOnly !== null || full,
+      disabled: readOnly !== null || waits !== null || full,
       run: () => editQueue(projectId, { add: epic.epic }),
     })
   } else if (edit === 'remove') {
@@ -846,9 +849,9 @@ function Autopilot({ projectId, root, epic, tickets }: Extract<SlotProps['subjec
     const usable = model !== undefined && model.error === null ? model : null
     queueItems.push({
       label: 'Run all accepted',
-      title: readOnly ?? (usable === null ? 'The workflow of the Project cannot be read' : RUN_ALL_ACCEPTED_TITLE),
+      title: readOnly ?? waits ?? (usable === null ? 'The workflow of the Project cannot be read' : RUN_ALL_ACCEPTED_TITLE),
       testId: 'action-run-all-accepted',
-      disabled: readOnly !== null || usable === null,
+      disabled: readOnly !== null || waits !== null || usable === null,
       run: () => Promise.resolve(usable === null ? undefined : runAllAccepted(projectId, usable)),
     })
   }

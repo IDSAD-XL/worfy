@@ -22,6 +22,7 @@ import { PipelineBoard } from './pipeline/PipelineBoard'
 import { QuittingDialog } from './shell/QuittingDialog'
 import { installNotSavedToasts } from './product/not-saved-toast'
 import { installReviewOffers } from './projects/review-offer'
+import { ProjectPreparer } from './projects/ProjectPreparer'
 import { activeProject, followActiveProject, useProjects } from './projects/useProjects'
 import { followStartView, setView, useCanvasLaidOut, useNavigation } from './session/navigation'
 import { installQuestionToasts } from './session/question-toast'
@@ -72,6 +73,8 @@ export function App() {
         // The Runs tab: Run history, or the Work track of the Project (flight-recorder/RunsView.tsx).
         history={<RunsView activeProjectId={active?.id} />}
       />
+      {/* Reads a Project opened for the first time while the one before it stays on screen (projects/switch-hold.ts). */}
+      <ProjectPreparer />
       <ToastRegion projectId={active?.id} />
       {/* «Quitting worfy» while the quit waits for the agents' external commands (shell/QuittingDialog.tsx). */}
       <QuittingDialog />

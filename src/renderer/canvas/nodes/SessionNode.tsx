@@ -22,6 +22,7 @@ import {
 import { useClaudeHome } from '../../claude-home/useClaudeHome'
 import { useInFocusTile } from '../../focus/focus-tile'
 import { invoke } from '../../ipc'
+import { useSessionsWait } from '../../projects/confirmed'
 import { writeAction, writeItem } from '../../projects/read-only'
 import { activeProject, useProjects, useReadOnly } from '../../projects/useProjects'
 import { checkFiles, readFiles, takeAttached } from '../../session/attach-files'
@@ -898,6 +899,8 @@ function SessionNode({ id, data, selected }: CanvasNodeProps) {
   const info = readSessionNodeData(data.node.data)
   const project = activeProject(useProjects())
   const { live, history } = useClaudeHome(project?.path)
+  // Whether the Session still runs, and where it was started, is known once the lists are read on this visit.
+  const waits = useSessionsWait(project?.path)
   const titleId = useTitleElementId(id)
   // A Codex Node's Resume: asking whether to go on while the thread may be open in a terminal, and why it failed.
   const [asking, setAsking] = useState(false)
@@ -979,14 +982,14 @@ function SessionNode({ id, data, selected }: CanvasNodeProps) {
               projectId={project.id}
               id={id}
               blocked={archiveBlock({ keep: data.node.keep === true, pinned: data.node.pinned === true }, session !== undefined ? 'The Session still runs; archive its Node once it ends' : null)}
-              readOnly={readOnly}
+              readOnly={readOnly ?? waits}
               onProblem={setResumeProblem}
             />
         </div>
         {codex && !asking ? (
           <div className="nodrag" style={styles.question}>
             {/* Under the header, not in it: the header's chip and buttons leave the title no room for one more. */}
-            <button type="button" style={styles.tool} data-testid="session-node-resume" {...writeAction(readOnly, askResume, 'Continue this Session in worfy')}>
+            <button type="button" style={styles.tool} data-testid="session-node-resume" {...writeAction(readOnly ?? waits, askResume, 'Continue this Session in worfy')}>
               Resume
             </button>
           </div>

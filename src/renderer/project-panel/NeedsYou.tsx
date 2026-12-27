@@ -42,6 +42,7 @@ import type { Ticket } from '../../shared/workflow/types'
 import { useTicketText } from '../canvas/nodes/ticket-text'
 import { useLayout } from '../canvas/useLayout'
 import { invoke } from '../ipc'
+import { useTicketsWait } from '../projects/confirmed'
 import { writeAction } from '../projects/read-only'
 import { useProjects, useReadOnly } from '../projects/useProjects'
 import { PermissionCard } from '../session/PermissionCard'
@@ -187,6 +188,9 @@ export function TicketAnswer({ projectId, ask, orchestrator, actions, revision }
   const { model } = useWorkflow(root)
   const running = useAutopilotEpic(projectId) !== null
   const readOnly = useReadOnly()
+  // The words of an answer quote the Ticket: they go once it is read on this visit; the field takes them meanwhile.
+  const waits = useTicketsWait(root)
+  const refusal = readOnly ?? waits
   const [words, setWords] = useAskWords(projectId, ask.id)
   const [again, setAgain] = useState(false)
   const [sending, setSending] = useAskSending(projectId, ask.id)
@@ -289,7 +293,7 @@ export function TicketAnswer({ projectId, ask, orchestrator, actions, revision }
             </p>
           ) : null}
           <div className="w-needs-you__actions">
-            <button type="button" className="w-link w-needs-you__action w-needs-you__action--primary" data-testid="ticket-action-done" disabled={readOnly === null && sending} {...writeAction(readOnly, done)}>
+            <button type="button" className="w-link w-needs-you__action w-needs-you__action--primary" data-testid="ticket-action-done" disabled={refusal === null && sending} {...writeAction(refusal, done)}>
               Done
             </button>
             {place !== null ? (
@@ -310,8 +314,8 @@ export function TicketAnswer({ projectId, ask, orchestrator, actions, revision }
                   className="w-needs-you__option"
                   data-testid="ticket-option"
                   data-recommended={/\(recommended\)/i.test(option)}
-                  disabled={readOnly === null && sending}
-                  {...writeAction(readOnly, () => choose(option))}
+                  disabled={refusal === null && sending}
+                  {...writeAction(refusal, () => choose(option))}
                 >
                   {option}
                 </button>
@@ -338,7 +342,7 @@ export function TicketAnswer({ projectId, ask, orchestrator, actions, revision }
             </p>
           ) : null}
           <div className="w-needs-you__actions">
-            <button type="button" className="w-link w-needs-you__action w-needs-you__action--primary" data-testid="ticket-answer-send" disabled={readOnly === null && (sending || words.trim() === '')} {...writeAction(readOnly, () => send())}>
+            <button type="button" className="w-link w-needs-you__action w-needs-you__action--primary" data-testid="ticket-answer-send" disabled={refusal === null && (sending || words.trim() === '')} {...writeAction(refusal, () => send())}>
               Send
             </button>
           </div>

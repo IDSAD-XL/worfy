@@ -515,6 +515,22 @@ of another Machine, starts on the view "Open worfy on" names ([Project panel](pr
 - The Orchestrator of the newly active Project opens. The Orchestrators of the other listed Projects are not closed.
 - The switch writes nothing into any repository.
 
+**What a switch shows first.** The screen changes once.
+
+- A Project the window has shown before is there at once, as the window left it: its Epics, Pipeline, Sessions and
+  Results, the Orchestrator's conversation, In work, and the Canvas with its camera. worfy reads all of it again behind
+  that, and the fresh answers take the place of the old ones. A read that fails shows its reason instead of the old copy.
+- Until the Tickets are read again, an action that starts or writes something by them is inactive, with the tooltip
+  "Reading the Tickets again…": Ship ticket, Run wave, Autopilot and its queue, the actions on a pull request, the build
+  of a Code story, the Command palette's rows of these, an answer to a Ticket, a Binding made or removed by hand, Restore
+  in the Archive. Resume, Show and Archive of a Session wait with "Reading the Sessions again…". Nothing counts the old
+  copy as news: no toast, no new Session Node and no question to GitHub comes of it.
+- A Project the window opens for the first time has nothing to show yet, so the Project before it stays on screen until
+  the parts of the new one are read, 0.8 seconds at most. The sidebar and the switcher show the chosen Project at once.
+  Meanwhile clicks and keys go to neither Project; only a pick of another Project is taken, and it replaces the first.
+- What the window keeps is in its memory alone. It goes with a Project removed from the list, and a new window, a window
+  loaded again and a window on another Machine start without it.
+
 Adding a listed Project the Harness knows selects it and says `<name> is already in the list.`
 
 #### The pause of a Project
@@ -855,7 +871,15 @@ it is refused.
 
 **Data flow of a switch.** `openProject` calls `projects.select` on this Machine. `ProjectStore.select` commits, and its
 listeners run: `projects.changed` goes to every client, `src/main/ipc/docs.ts` moves the kept documents, and the Orchestrator of
-the new Project opens. The renderer takes the answer through `acceptProjectsState`.
+the new Project opens. The renderer takes the answer through `acceptProjectsState`. For a Project the window opens for the
+first time it holds the change (`src/renderer/projects/switch-hold.ts`, `HOLD_MS`) while `ProjectPreparer.tsx` reads the
+parts; `openProject` resolves once the Project is on screen. A window on a Linked machine holds nothing.
+
+**What the window keeps of a Project it left.** `src/renderer/kept-copies.ts` is the one rule for the copies of the workflow
+model, the Pipeline, the Sessions, the Results and the last transcript: the subscription in main closes with the last view,
+the copy stays while the Project is in the list, marked `unconfirmed` until the read of the next visit answers. An action
+asks `src/renderer/projects/confirmed.ts` whether it waits. The Layout stays in `useLayout.ts`, and with it the Orchestrator's
+Node, by which the conversation shows before main has opened the Orchestrator.
 
 **Main tests.**
 
@@ -864,6 +888,9 @@ the new Project opens. The renderer takes the answer through `acceptProjectsStat
   `humanReview.offer`, the state and "Delete", and the reminder to update it once in 30 days with "Update".
 - `test/e2e/projects.spec.ts`: add, switch, settings, restart and remove in the built app, a broken `projects.json`, and the
   team reviewer offer with "Later" and "Build".
+- `test/unit/kept-copies.test.tsx`: the rule of the kept copies in each store. `test/unit/project-return.test.tsx`: the first
+  frame of a return. `test/unit/unconfirmed-copy.test.tsx`: what waits for the fresh read. `test/unit/switch-hold.test.tsx`:
+  the hold of a first opening. `test/e2e/project-switch.spec.ts`: the times and the steps of a switch in the built app.
 - `test/unit/use-projects.test.tsx`: revisions, the groups by Machine, windows on a Linked machine.
 - `test/unit/edit-profile.test.tsx`: the form's values, a refusal under its field, a refused fingerprint, the account step.
   `test/contract/profile-edit.test.ts`: the channels over the real `bin/profile-set` and over a stand-in of it; a

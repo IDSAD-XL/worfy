@@ -2,17 +2,21 @@
 // (src/main/workflow/stages.ts, ADR-0067). Several views read one Project — the Pipeline board, the
 // sidebar section, the stepper on a Ticket's Card — so the copy is shared: the first user asks main
 // (`pipeline.get`), which from then on sends `pipeline.changed` with the whole snapshot; the last
-// one to leave closes it (`pipeline.close`).
+// one to leave closes it (`pipeline.close`). The copy of a Project the window leaves stays, `unconfirmed` until the next
+// visit's `pipeline.get` has answered (../kept-copies.ts).
 import { useEffect } from 'react'
 import { create } from 'zustand'
 import type { PipelineSnapshot, PipelineTicket } from '../../shared/ipc/pipeline'
 import { invoke, subscribe } from '../ipc'
+import { keepCopies } from '../kept-copies'
 
 export interface PipelineEntry {
   /** Undefined until main has answered `pipeline.get`. */
   snapshot: PipelineSnapshot | undefined
   /** Why `pipeline.get` failed. */
   error: string | undefined
+  /** The snapshot is what an earlier visit left: `pipeline.get` of this one has not answered yet. */
+  unconfirmed?: true
 }
 
 const usePipelineStore = create<{ byRoot: Readonly<Record<string, PipelineEntry>> }>(() => ({ byRoot: {} }))
@@ -24,13 +28,13 @@ function setEntry(root: string, entry: PipelineEntry): void {
 }
 
 let subscribed = false
-const users = new Map<string, number>()
 /** A snapshot that came while `pipeline.get` was on its way: newer than the answer, so it wins. */
 const early = new Map<string, PipelineSnapshot>()
 
 function onChanged(snapshot: PipelineSnapshot): void {
-  if (!users.has(snapshot.root)) return
-  if (!usePipelineStore.getState().byRoot[snapshot.root]?.snapshot) {
+  if (copies.visit(snapshot.root) === undefined) return
+  const entry = usePipelineStore.getState().byRoot[snapshot.root]
+  if (!entry?.snapshot || entry.unconfirmed) {
     early.set(snapshot.root, snapshot)
     return
   }
@@ -47,46 +51,44 @@ function ensureSubscribed(): void {
   }
 }
 
-function acquire(root: string): void {
-  ensureSubscribed()
-  const count = users.get(root) ?? 0
-  users.set(root, count + 1)
-  if (count > 0) return
-  void invoke('pipeline.get', { root }).then((result) => {
-    // Everyone left while main was computing; the close below already went out.
-    if (!users.has(root)) return
-    const newer = early.get(root)
+const copies = keepCopies({
+  open(root, visiting) {
+    ensureSubscribed()
+    void invoke('pipeline.get', { root }).then((result) => {
+      // Everyone left while main was computing; the close below already went out.
+      if (!visiting()) return
+      const newer = early.get(root)
+      early.delete(root)
+      if (result.ok) setEntry(root, { snapshot: newer ?? result.value, error: undefined })
+      else {
+        console.error(`pipeline.get ${root} failed:`, result.error)
+        setEntry(root, { snapshot: undefined, error: result.error })
+      }
+    })
+  },
+  close(root) {
     early.delete(root)
-    if (result.ok) setEntry(root, { snapshot: newer ?? result.value, error: undefined })
-    else {
-      console.error(`pipeline.get ${root} failed:`, result.error)
-      setEntry(root, { snapshot: undefined, error: result.error })
-    }
-  })
-}
-
-function release(root: string): void {
-  const count = users.get(root) ?? 0
-  if (count > 1) {
-    users.set(root, count - 1)
-    return
-  }
-  users.delete(root)
-  early.delete(root)
-  usePipelineStore.setState(({ byRoot }) => {
-    const rest = { ...byRoot }
-    delete rest[root]
-    return { byRoot: rest }
-  })
-  void invoke('pipeline.close', { root })
-}
+    void invoke('pipeline.close', { root })
+  },
+  keep(root) {
+    const snapshot = usePipelineStore.getState().byRoot[root]?.snapshot
+    if (snapshot === undefined) return false
+    setEntry(root, { snapshot, error: undefined, unconfirmed: true })
+    return true
+  },
+  drop: (root) =>
+    usePipelineStore.setState(({ byRoot }) => {
+      const rest = { ...byRoot }
+      delete rest[root]
+      return { byRoot: rest }
+    }),
+})
 
 /** The Pipeline and Stages of the Project at `root`, kept current while the calling component is mounted. */
 export function usePipeline(root: string | undefined): PipelineEntry {
   useEffect(() => {
     if (root === undefined) return
-    acquire(root)
-    return () => release(root)
+    return copies.hold(root)
   }, [root])
   return usePipelineStore((store) => (root === undefined ? EMPTY : (store.byRoot[root] ?? EMPTY)))
 }

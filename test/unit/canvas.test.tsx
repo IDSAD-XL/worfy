@@ -1355,6 +1355,66 @@ describe('a Session Node dropped on a Ticket to bind it (worfy-polish ticket 451
   })
 })
 
+describe('the Canvas of a Project the window comes back to (worfy-polish ticket 506)', () => {
+  /** Shows the Canvas of a Project with one Ticket, leaves it, and shows it again; the second read of its Tickets is held. */
+  async function comeBack(id: string) {
+    await activate(id, '/repo/epic')
+    const canvas = await renderCanvas(id, [node('n', 'note', 1300, { text: '' }), SESSION_NODE], 1, {
+      'workflow.open': WORKFLOW,
+      'bindings.get': { bindings: [] },
+      'bindings.set': { bindings: [] },
+      'viewport.get': { x: 30, y: 40, zoom: 1 },
+    })
+    await waitFor(() => expect(flowNode('ticket:demo/1')).not.toBeNull())
+    canvas.view.unmount()
+    const bridge = (globalThis as unknown as { worfy: { invoke: (channel: string, input: unknown) => Promise<unknown> } }).worfy
+    const invoke = bridge.invoke
+    let answer: () => void = () => undefined
+    bridge.invoke = (channel, input) => (channel === 'workflow.open' ? new Promise((resolve) => (answer = () => resolve({ ok: true, value: WORKFLOW }))) : invoke(channel, input))
+    canvas.calls.length = 0
+    const { Canvas } = (await import('../../src/renderer/canvas/Canvas')) as { Canvas: ComponentType<{ projectId: string | undefined }> }
+    const again = render(<Canvas projectId={id} />)
+    const first = { epic: flowNode('epic:demo') !== null, ticket: flowNode('ticket:demo/1') !== null, camera: document.querySelector<HTMLElement>('.react-flow__viewport')?.style.transform }
+    return {
+      canvas,
+      first,
+      confirm: () => act(async () => answer()),
+      async leave() {
+        again.unmount()
+        await activate(null)
+        canvas.cleanup()
+      },
+    }
+  }
+
+  it('has its Epics and its camera in the first frame, and asks main for no camera', async () => {
+    const { canvas, first, leave } = await comeBack(`back-${crypto.randomUUID()}`)
+    try {
+      expect(first).toEqual({ epic: true, ticket: true, camera: 'translate(30px,40px) scale(1)' })
+      expect(canvas.calls.filter(([channel]) => channel === 'viewport.get')).toEqual([])
+    } finally {
+      await leave()
+    }
+  })
+
+  it('binds no Session dropped on a Ticket before the Tickets are read again: the Node moves as any other', async () => {
+    const { canvas, confirm, leave } = await comeBack(`back-${crypto.randomUUID()}`)
+    try {
+      const frame = placeOf('epic:demo')
+      let outline: Element | null = null
+      await drag('s', { x: 900, y: 0 }, { x: frame.x + 60, y: frame.y + 20 }, {}, () => {
+        outline = document.querySelector('[data-testid="binding-drop-target"]')
+      })
+      expect(outline).toBeNull()
+      expect(canvas.calls.filter(([channel]) => channel === 'bindings.set')).toEqual([])
+      expect(canvas.sent.filter((op) => op.id === 's').map((op) => op.op)).toEqual(['move'])
+      await confirm()
+    } finally {
+      await leave()
+    }
+  })
+})
+
 describe('an Epic the sidebar asks for (worfy-polish ticket 451)', () => {
   /** Long enough for the camera's animation of 250 ms to end. */
   const settled = () =>
@@ -1389,8 +1449,11 @@ describe('an Epic the sidebar asks for (worfy-polish ticket 451)', () => {
       await act(async () => focusEpic(id, 'demo'))
       await settled()
       expect(camera()).toBe(centred)
-      // The Canvas drawn anew, as after another Project was shown, keeps its own camera.
+      // The Canvas drawn anew at the camera main answers keeps that one: the request is not carried out again. The window
+      // itself would open it where it was left (Canvas.tsx, cameras), so the Project leaves the list in between.
       canvas.view.unmount()
+      await activate(null)
+      await activate(id, '/repo/epic')
       const { Canvas } = (await import('../../src/renderer/canvas/Canvas')) as { Canvas: ComponentType<{ projectId: string | undefined }> }
       const again = render(<Canvas projectId={id} />)
       await screen.findAllByTestId('note-node').catch(() => undefined)

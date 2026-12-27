@@ -556,6 +556,8 @@ export function buildEpicNodes(
   answers: Readonly<Record<string, ElkAnswer>> = {},
   /** The Project's Stage names and whether it has several repositories, which the cards' heights allow for. */
   cards?: CardContext,
+  /** The model is what an earlier visit of the Project left (../../kept-copies.ts): it is drawn, and nothing is written by it. */
+  unconfirmed = false,
 ): readonly CanvasFlowNode[] {
   if (root === undefined || model === undefined || model.error !== null) {
     lastNodes.delete(projectId)
@@ -655,11 +657,11 @@ export function buildEpicNodes(
   const record = readArrangement(layout.nodes.find((node) => node.id === EPIC_ARRANGEMENT_ID))
   const names = inStrip.map(({ epic }) => epic.epic)
   const arrangement = arrange(names, frames, record)
-  const settled = elkEngine() === null || entries.every(({ entry }) => entry.request === null || entry.inputs.answer?.key === entry.request.key)
+  const settled = !unconfirmed && (elkEngine() === null || entries.every(({ entry }) => entry.request === null || entry.inputs.answer?.key === entry.request.key))
   const shelved = onShelf.map(({ epic }) => epic.epic)
   const defaultShelf = shelved.filter((epic) => readSaved(savedNodes.get(epicNodeId(epic))).collapsed === undefined)
   const sessions = agentNodes(layout).map((node) => node.data.sessionId as string)
-  setArrangement(projectId, { frames, epics: names, record, columns: arrangement.columns, settled, shelf: shelved, defaultShelf, model, sessions })
+  setArrangement(projectId, { frames, epics: names, record, columns: arrangement.columns, settled, unconfirmed, shelf: shelved, defaultShelf, model, sessions })
   const byEpic = new Map(entries.map((item) => [item.epic.epic, item]))
   const shelfOrder = orderFor(
     onShelf.map(({ epic }) => epic.epic),
@@ -835,7 +837,7 @@ const NO_TICKETS: readonly Ticket[] = []
 function useEpicNodes({ projectId, layout }: NodeSourceContext): readonly CanvasFlowNode[] {
   const projects = useProjects()
   const root = projects?.projects.find((project) => project.id === projectId)?.path
-  const { model } = useWorkflow(root)
+  const { model, unconfirmed } = useWorkflow(root)
   const openStacks = useEpicsUi((state) => state.openStacks)
   const doneExpanded = useMemo(
     () => Object.fromEntries(openStacks.filter((stack) => stack.projectId === projectId).map((stack) => [uiKey(projectId, stack.epic), true])),
@@ -883,8 +885,8 @@ function useEpicNodes({ projectId, layout }: NodeSourceContext): readonly Canvas
     [titles, severalRepos, names, reviews, sideEffects, limits, agentLines, returns],
   )
   const nodes = useMemo(
-    () => buildEpicNodes(projectId, root, model, layout, doneExpanded, derived, answers, cards),
-    [projectId, root, model, layout, doneExpanded, derived, answers, cards],
+    () => buildEpicNodes(projectId, root, model, layout, doneExpanded, derived, answers, cards, unconfirmed),
+    [projectId, root, model, layout, doneExpanded, derived, answers, cards, unconfirmed],
   )
   // After the build, so a request goes out for the inputs the Canvas shows.
   useEffect(() => { requestEpicLayouts(projectId) }, [projectId, nodes])

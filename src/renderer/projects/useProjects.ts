@@ -17,9 +17,11 @@ import type { LinkState } from '../../shared/ipc/link'
 import type { LinkedState } from '../../shared/ipc/linked'
 import type { ProjectsState, ProjectView } from '../../shared/ipc/projects'
 import { invoke, invokeOn, MACHINE_PARAM, subscribe, subscribeOn, windowMachine } from '../ipc'
+import { listProjects } from '../kept-copies'
 import { linkStateNow, useMachineName } from '../machines/useMachines'
 import { readOnlyHint } from './read-only'
 import { answerReadOnly } from './read-only-now'
+import { holdSwitch, onScreen } from './switch-hold'
 
 /** The parameter of the window's address that names the Project a window on a Linked machine shows. */
 export const PROJECT_PARAM = 'project'
@@ -55,10 +57,18 @@ function asShown(state: ProjectsState, shown: string | null): ProjectsState {
 /**
  * Takes a state of the window's Machine unless a newer one is already here. Broadcasts and list
  * answers can arrive out of order; an equal revision is taken, since it may carry a fresher branch.
+ * A Project the window opens for the first time takes the screen once its parts are read (switch-hold.ts): until
+ * then the state goes on naming the one before as active.
  */
 export function acceptProjectsState(state: ProjectsState): void {
   const { state: current, shown } = useProjectsStore.getState()
-  if (!current || state.revision >= current.revision) useProjectsStore.setState({ state: asShown(state, shown) })
+  if (current && state.revision < current.revision) return
+  listProjects(state.projects)
+  const next = asShown(state, shown)
+  const before = current?.activeId ?? null
+  const change = (): void => useProjectsStore.setState(({ state: now }) => ({ state: now && { ...now, activeId: next.activeId } }))
+  const held = holdSwitch(before, activeProject(next), change)
+  useProjectsStore.setState({ state: held ? { ...next, activeId: before } : next })
 }
 
 /** Asks the window's Machine for the list again (also refreshes the branches). */
@@ -143,7 +153,8 @@ async function showOn(machine: string, projectId: string | null): Promise<void> 
  * the sidebar, "Add Project" on a Linked machine (worfy-link ticket 11) and a notification
  * (ticket 13) open a Project. On the window's own Machine the window stays loaded: on this Machine
  * the Project becomes its active one (`projects.select`), on a Linked machine only this window
- * shows it. Another Machine loads the window again. Resolves to the reason when it did not open.
+ * shows it. Another Machine loads the window again. Resolves once the Project is on screen, to the reason when it did
+ * not open.
  */
 export async function openProject(machine: string | null, projectId: string): Promise<string | undefined> {
   const current = windowMachine()
@@ -153,6 +164,7 @@ export async function openProject(machine: string | null, projectId: string): Pr
     if (!result.ok) return result.error
     if (current === null) {
       acceptProjectsState(result.value)
+      await onScreen()
       return undefined
     }
     navigation.load(addressFor(null, null))

@@ -871,7 +871,9 @@ cost in its tooltip as `API-equivalent`) and its status block.
 - "New Orchestrator Session" replaces the Orchestrator's Session with a new one. Its tooltip: "The current Session goes to
   the history; the Orchestrator starts again with a clean context." It is refused in `busy` and while Autopilot runs. The
   old Session stays in the history, and the cost starts from zero.
-- When the Orchestrator opens, its saved Session is resumed. With the transcript gone, a new Session starts.
+- When the Orchestrator opens, its saved Session is resumed. With the transcript gone, a new Session starts. The start
+  waits while worfy looks for the model and the last status block in the transcript, so it reads no further back than the
+  last 4 MB of it: further back there is no model name and no block until the Session gives them.
 - It runs on the Project's "Default vendor" ([Project settings](projects.md)), Claude Code while none is chosen. A change
   of it applies from the Orchestrator's next start: "New Orchestrator Session", or the next start of worfy. A saved Session of
   the other Vendor is not resumed then: a new one starts on the new Vendor, with that Vendor's default model and effort,

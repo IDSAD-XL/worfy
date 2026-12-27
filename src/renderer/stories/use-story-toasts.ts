@@ -79,11 +79,12 @@ export function useStoryToasts(project: { id: string; path: string } | undefined
       }, 0)
     })
   }, [])
-  const { model } = useWorkflow(project?.path)
+  const { model, unconfirmed } = useWorkflow(project?.path)
   const projectId = project?.id
   useEffect(() => {
-    if (projectId === undefined || model === undefined || model.error !== null) return
+    // What an earlier visit left tells no news of the stories.
+    if (projectId === undefined || model === undefined || unconfirmed || model.error !== null) return
     setStoryToastTarget((id, epic) => void openEpicStoryOf(id, epic, () => model.epics), globalThis.localStorage)
     acceptStoryEpics(projectId, model.epics)
-  }, [projectId, model])
+  }, [projectId, model, unconfirmed])
 }

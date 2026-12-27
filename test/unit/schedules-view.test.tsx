@@ -95,6 +95,7 @@ function preload(answers: Record<string, Answer> = {}, activeId: string | null =
     if (channel === 'schedules.list') return { ok: true, value: { schedules: structuredClone(list), timeZone: machineZone } }
     if (channel === 'schedules.history') return { ok: true, value: { runs: structuredClone(history[(input as { id: string }).id] ?? []) } }
     if (channel === 'projects.list') return { ok: true, value: projects(activeId) }
+    if (channel === 'projects.select') return { ok: true, value: projects((input as { id: string }).id) }
     if (channel === 'link.state') return { ok: true, value: { revision: 1, linked: [] } }
     if (channel === 'linked.state') return { ok: true, value: { revision: 1, machines: [{ id: LINKED, online: true, sharing: 'yes', readOnly: false, epoch: 1 }] } }
     return { ok: true, value: {} }

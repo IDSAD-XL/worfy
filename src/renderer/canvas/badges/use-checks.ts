@@ -293,12 +293,13 @@ interface Asked {
  * Tickets' branches) for one. Each folder keeps the one shared copy useChecks keeps.
  */
 export function useChecksOf(root: string, repos: readonly (ProjectRepoView | undefined)[]): (ChecksSnapshot | undefined)[] {
-  const { model } = useWorkflow(root)
+  const { model, unconfirmed } = useWorkflow(root)
   // The effects run again only when the folders asked change, not on every new array.
   const signature = JSON.stringify(repos.map((repo): Asked => (repo === undefined ? { repo: null, folder: root } : { repo: repo.name, folder: repo.path })))
   const asked = useMemo(() => JSON.parse(signature) as Asked[], [signature])
   useEffect(() => {
-    if (!model) return
+    // The branches GitHub is asked about are those of the Tickets read on this visit.
+    if (!model || unconfirmed) return
     for (const { repo, folder } of asked) {
       const key = keyOf(root, folder)
       const tickets = repo === null ? model.tickets : model.tickets.filter((ticket) => reposOfTicket(ticket).includes(repo))
@@ -309,7 +310,7 @@ export function useChecksOf(root: string, repos: readonly (ProjectRepoView | und
       // New Tickets in work: asked for now.
       sync(key)
     }
-  }, [asked, root, model])
+  }, [asked, root, model, unconfirmed])
   useEffect(() => {
     for (const { folder } of asked) acquire(root, folder)
     return () => {

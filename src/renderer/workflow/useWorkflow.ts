@@ -2,7 +2,8 @@
 // epic-status; ADR-0002). Several views read one Project — the Canvas's Epic frames, the sidebar's
 // Epics section — so the copy is shared: the first user opens the Project in main
 // (`workflow.open`), the last one to leave closes it (`workflow.close`), and every
-// `workflow.changed` delta is applied here once.
+// `workflow.changed` delta is applied here once. The copy of a Project the window leaves stays, `unconfirmed` until
+// the next visit's `workflow.open` has answered (../kept-copies.ts).
 //
 // A delta replaces only the Epics and Tickets it carries; every other object keeps its identity,
 // so a view can tell cheaply which Epic changed.
@@ -10,12 +11,15 @@ import { useEffect } from 'react'
 import { create } from 'zustand'
 import { ticketKey, type WorkflowDelta, type WorkflowModel } from '../../shared/workflow/types'
 import { invoke, showSubscribeError, subscribe } from '../ipc'
+import { keepCopies } from '../kept-copies'
 
 export interface WorkflowEntry {
   /** Undefined until main has answered `workflow.open`. */
   model: WorkflowModel | undefined
   /** Why `workflow.open` failed. */
   error: string | undefined
+  /** The model is what an earlier visit left: `workflow.open` of this one has not answered yet. */
+  unconfirmed?: true
 }
 
 interface WorkflowStore {
@@ -69,7 +73,6 @@ function setEntry(root: string, entry: WorkflowEntry): void {
 }
 
 let subscribed = false
-const users = new Map<string, number>()
 /**
  * Deltas that arrived while `workflow.open` was still on its way. They are applied on top of its
  * answer: applying a delta the answer already contains changes nothing, so none is lost.
@@ -77,9 +80,9 @@ const users = new Map<string, number>()
 const early = new Map<string, WorkflowDelta[]>()
 
 function onChanged(delta: WorkflowDelta): void {
-  if (!users.has(delta.root)) return
+  if (copies.visit(delta.root) === undefined) return
   const entry = useWorkflowStore.getState().byRoot[delta.root]
-  if (!entry?.model) {
+  if (!entry?.model || entry.unconfirmed) {
     early.set(delta.root, [...(early.get(delta.root) ?? []), delta])
     return
   }
@@ -96,46 +99,44 @@ function ensureSubscribed(): void {
   }
 }
 
-function acquire(root: string): void {
-  ensureSubscribed()
-  const count = users.get(root) ?? 0
-  users.set(root, count + 1)
-  if (count > 0) return
-  void invoke('workflow.open', { root }).then((result) => {
-    // Everyone left while main was reading; the close below already went out.
-    if (!users.has(root)) return
-    const pending = early.get(root) ?? []
+const copies = keepCopies({
+  open(root, visiting) {
+    ensureSubscribed()
+    void invoke('workflow.open', { root }).then((result) => {
+      // Everyone left while main was reading; the close below already went out.
+      if (!visiting()) return
+      const pending = early.get(root) ?? []
+      early.delete(root)
+      if (result.ok) setEntry(root, { model: pending.reduce(applyWorkflowDelta, result.value), error: undefined })
+      else {
+        console.error(`workflow.open ${root} failed:`, result.error)
+        setEntry(root, { model: undefined, error: result.error })
+      }
+    })
+  },
+  close(root) {
     early.delete(root)
-    if (result.ok) setEntry(root, { model: pending.reduce(applyWorkflowDelta, result.value), error: undefined })
-    else {
-      console.error(`workflow.open ${root} failed:`, result.error)
-      setEntry(root, { model: undefined, error: result.error })
-    }
-  })
-}
-
-function release(root: string): void {
-  const count = users.get(root) ?? 0
-  if (count > 1) {
-    users.set(root, count - 1)
-    return
-  }
-  users.delete(root)
-  early.delete(root)
-  useWorkflowStore.setState(({ byRoot }) => {
-    const rest = { ...byRoot }
-    delete rest[root]
-    return { byRoot: rest }
-  })
-  void invoke('workflow.close', { root })
-}
+    void invoke('workflow.close', { root })
+  },
+  keep(root) {
+    const model = useWorkflowStore.getState().byRoot[root]?.model
+    if (model === undefined) return false
+    setEntry(root, { model, error: undefined, unconfirmed: true })
+    return true
+  },
+  drop: (root) =>
+    useWorkflowStore.setState(({ byRoot }) => {
+      const rest = { ...byRoot }
+      delete rest[root]
+      return { byRoot: rest }
+    }),
+})
 
 /** The workflow model of the Project at `root`, kept current while the calling component is mounted. */
 export function useWorkflow(root: string | undefined): WorkflowEntry {
   useEffect(() => {
     if (root === undefined) return
-    acquire(root)
-    return () => release(root)
+    return copies.hold(root)
   }, [root])
   return useWorkflowStore((store) => (root === undefined ? EMPTY : (store.byRoot[root] ?? EMPTY)))
 }

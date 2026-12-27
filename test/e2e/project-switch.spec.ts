@@ -11,7 +11,8 @@
 // empty list, the new Project. A placeholder in place of a whole view moves no element, so the shifts do not
 // count it; these steps do. The numbers are printed, a line per switch, and attached to the test as
 // `project-switch-<view>.json`. The first switch to `big` is its first opening in the window; every later one
-// returns to a Project the window has shown.
+// returns to a Project the window has shown, and goes from the one straight to the other: no placeholder, no empty
+// conversation, Canvas or list between them. That, not a time, is what the test fails on.
 import { execFileSync } from 'node:child_process'
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
@@ -253,6 +254,12 @@ async function switchTo(window: Page, view: View, project: Fixture): Promise<Rec
 
 const steps = (list: readonly { at: number; text: string }[]): string => list.map(({ at, text }) => `${at} ${text}`).join(' > ')
 const shiftOf = (taken: Recorded): number => taken.shifts.reduce((sum, shift) => sum + shift.value, 0)
+/** What the main area, the Epics and In work showed that is neither Project with its content: a placeholder, an empty list. */
+const bareSteps = (view: View, taken: Recorded): string[] => [
+  ...taken.screens.filter(({ text }) => !/ with (messages|frames)$/.test(text)).map(({ text }) => `main: ${text}`),
+  ...taken.sidebar.filter(({ text }) => !/ [1-9]\d*$/.test(text)).map(({ text }) => `epics: ${text}`),
+  ...(view === 'session' ? taken.panel.filter(({ text }) => text === 'nothing').map(({ text }) => `in work: ${text}`) : []),
+]
 const readyOf = (taken: Recorded): number => Math.max(...Object.values(taken.parts))
 
 function line(view: View, kind: string, project: Fixture, taken: Recorded): string {
@@ -292,6 +299,8 @@ for (const view of ['session', 'canvas'] as const) {
       }
       await test.info().attach(`project-switch-${view}.json`, { body: JSON.stringify(taken, null, 2), contentType: 'application/json' })
       expect(taken).toHaveLength(ROUNDS * 2)
+      const repeated = taken.filter((each) => each.kind === 'repeated')
+      expect(repeated.map((each) => [each.project, bareSteps(view, each.switch)])).toEqual(repeated.map((each) => [each.project, []]))
     } finally {
       await launched.close()
       await rm(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
