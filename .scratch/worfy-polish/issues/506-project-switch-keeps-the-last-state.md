@@ -31,10 +31,13 @@ Source: вопрос владельца 2026-12-27 («при переключе�
 
 ## Готово, когда
 
-- [ ] Test-ы, красные без исправления: повторное переключение показывает Epics, Pipeline, Sessions и беседу в первом кадре, без «Starting the Orchestrator…» и «Reading epics…»; свежий ответ заменяет старую копию; delta до ответа; неудачное чтение; убранный Project.
-- [ ] Test: действие, нажатое на неподтверждённой копии, не запускает работу по старым данным; старая копия не даёт toast-ов.
+- [x] Test-ы, красные без исправления: повторное переключение показывает Epics, Pipeline, Sessions и беседу в первом кадре, без «Starting the Orchestrator…» и «Reading epics…»; свежий ответ заменяет старую копию; delta до ответа; неудачное чтение; убранный Project.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/kept-copies.test.tsx test/unit/project-return.test.tsx test/unit/canvas.test.tsx` exit 0 · mac - · 9ec4a796624fe87dad5ea55f688fdc3a9b7f31ae
+- [x] Test: действие, нажатое на неподтверждённой копии, не запускает работу по старым данным; старая копия не даёт toast-ов.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/unconfirmed-copy.test.tsx test/unit/first-epic.test.tsx test/unit/card-bridge-overlay.test.tsx` exit 0 · mac - · 9ec4a796624fe87dad5ea55f688fdc3a9b7f31ae
 - [ ] Числа замера до и после, первое и повторное переключение, записаны в «Итог»; повторное переключение не сдвигает блоки.
-- [ ] Прежние test-ы тронутых модулей зелёные; страницы `docs/features/` говорят то же, что код.
+- [x] Прежние test-ы тронутых модулей зелёные; страницы `docs/features/` говорят то же, что код.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` with the 270 test files of the touched modules, `node scripts/check-feature-docs.mjs` exit 0 · mac - · 9ec4a796624fe87dad5ea55f688fdc3a9b7f31ae
 - [ ] CI PR-а зелёный.
 - [ ] (вручную) Сделай: в Stable worfy открой по очереди два своих Project-а и вернись в первый, на беседе и на Canvas. Должно быть: первый показан сразу, блоки не прыгают.
   - needs: mac stable
