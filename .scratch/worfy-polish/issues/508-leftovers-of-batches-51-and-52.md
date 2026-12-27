@@ -22,6 +22,7 @@ Source: review-ы 493, 503 и 505, 2026-12-26 и 2026-12-27; номера стр
 - [x] Test на каждый подтверждённый пункт, красный без исправления; неподтверждённый пункт записан в «Итог» с причиной.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/autopilot-boundary-wait.test.ts test/unit/edit-profile.test.tsx test/unit/autopilot-checkpoint.test.ts test/unit/autopilot-restart.test.ts` exit 0 · mac - · 81240e172d9e49b3efa7ba0230e2636705966c05
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/autopilot-` and `test/contract/autopilot`, `test/contract/profile-` after the review fixes, exit 0 · mac - · 52566e983a4e4d9ad97d3f3d6c121bd22cd5aa13
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/autopilot-` and `test/contract/autopilot` after the second review, exit 0 · mac - · 92772ab4e422f8d8a203ac3469cf08163bddd21f
 - [x] Прежние test-ы тронутых модулей и shell test-ы `profile-set*` зелёные; страницы `docs/features/` говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` on the test files of the touched modules (46 unit, 42 contract) exit 0 · mac - · 81240e172d9e49b3efa7ba0230e2636705966c05
   - evidence: test-run pass · `bash harness/bin/tests/profile-set.test.sh`, `profile-set-move.test.sh`, `profile-set-move-recover.test.sh`, `plugin-neutral.test.sh` exit 0 · mac - · 81240e172d9e49b3efa7ba0230e2636705966c05
@@ -40,7 +41,8 @@ Source: review-ы 493, 503 и 505, 2026-12-26 и 2026-12-27; номера стр
    каждой Wave (`holdForTasks` в `sendWave`). Если задача жива, `claimed` Ticket-ы, которые Wave взяла бы с собой, удерживаются, и цикл
    решает заново на свежем чтении статусов. Так же удерживается открытый Ticket, чью ветку не удалось прочитать: в ней может быть
    claim. Ticket из «Checked, include» не удерживается: это слово человека. Оно действует и после перезапуска worfy, и в следующем
-   Run-е, пока Ticket не взяла Wave или не изменился его статус (`checkedIn`, `includedBefore` в `checkpoint.ts`). Ticket может быть
+   Run-е, пока Ticket не взяла Wave или не изменился его статус (`checkedIn`, `unheld` в `checkpoint.ts`): после нового claim-а Wave
+   по-прежнему берёт такой Ticket, но живая задача удерживает его, как любой другой. Ticket может быть
    удержан уже после последней `wave-started`, поэтому `run-stopping` и `run-stopped` получили необязательное поле `held`; журнал
    без него читается как раньше, по последней `wave-started`.
 2. **Удержанный Ticket и Unknown side effects.** Подтверждено. Continued Run передаёт удержанные Ticket-ы в `heldTickets` (`leftOut`).
@@ -70,7 +72,10 @@ Source: review-ы 493, 503 и 505, 2026-12-26 и 2026-12-27; номера стр
 - Чья это задача, worfy не знает: посторонняя (dev server) тоже удержит Ticket, пока жива. Задача, начатая после отправки Wave, не видна.
 - Run, удержавший Ticket до своей первой Wave, не имеет в журнале Session-а, поэтому оборванный вызов искать негде.
 - Продолжение, удержанное перед отправкой, считается одной из двух попыток.
-- 40 mutant-ов, все красные (26 и 14 после review). Сначала выжили пять; на каждый добавлен test.
+- 51 mutant, все красные (26, затем 14 и 11 после двух кругов review). Сначала выжили восемь: на пять добавлены test-ы, три лишние
+  строки убраны.
 - После review исправлено: слово «Checked, include» терялось при перезапуске и новом старте; удаление всех вернувшихся файлов;
   непрочитанная ветка; `held` в `run-stopping`.
+- Удержанный Ticket, чья непрочитанная ветка потом прочиталась с claim-ом, больше не удержан и остаётся человеку: новый это claim
+  или прежний, Run не различает, а взять чужой Ticket хуже.
 - gate fast, e2e и окно Electron не запускались; полный набор test-ов — CI.

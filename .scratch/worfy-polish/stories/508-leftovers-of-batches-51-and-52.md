@@ -10,16 +10,16 @@ Kind: pr · Epic: worfy-polish · Ticket: 508 · PR: - · Language: ru
 
 ## 2. Посмотреть на задачи перед отправкой Wave
 
-Code: `src/main/autopilot/run.ts:3448-3455` · key lines: 3451
+Code: `src/main/autopilot/run.ts:3462-3469` · key lines: 3465
 
 ```ts
   private holdForTasks(run: Run): boolean {
     if (this.liveTasks(run).length === 0) return false
-    const inWork = [...claimedOf(run, run.resume).keys(), ...run.resume.filter((num) => run.unread.has(num))]
-    const holds = inWork.filter((num) => !run.carried.includes(num) && !run.checkedIn.has(num))
+    const along = [...run.resume, ...(run.cycle.included ?? [])].filter((num) => run.cycle.named?.includes(num) !== false && !run.checkedIn.has(num))
+    const holds = [...claimedOf(run, along).keys(), ...along.filter((num) => run.unread.has(num))]
     for (const num of holds) run.held.add(num)
     run.resume = run.resume.filter((num) => !run.held.has(num))
-    return holds.length > 0 || (run.cycle.included ?? []).some((num) => run.held.has(num))
+    return holds.length > 0
   }
 ```
 
@@ -27,11 +27,11 @@ Code: `src/main/autopilot/run.ts:3448-3455` · key lines: 3451
 - Почему здесь: ticket требует решать по состоянию на момент отправки Wave; прежняя проверка стояла только в начале Run-а.
 - Без него: человек запускает Subagent на Ticket, пока Run ждёт Start window, и Wave отправляет тот же Ticket: два агента над одной работой.
 - Требование: [Что происходит и что делаем](../issues/508-leftovers-of-batches-51-and-52.md#что-происходит-и-что-делаем)
-- Риски и пробелы test-ов: чья это задача, worfy не знает, поэтому посторонняя тоже удержит Ticket. Ticket из «Checked, include» не удерживается (`checkedIn`): это слово человека, и оно переживает перезапуск и конец Run-а. Задача, начатая уже после отправки, не видна.
+- Риски и пробелы test-ов: чья это задача, worfy не знает, поэтому посторонняя тоже удержит Ticket. Ticket из «Checked, include» не удерживается (`checkedIn`): это слово человека, и оно переживает перезапуск и конец Run-а, но не новый claim: Wave по-прежнему берёт такой Ticket, а живая задача его удерживает. Задача, начатая уже после отправки, не видна.
 
 ## 3. Удержанный Ticket переживает конец Run-а
 
-Code: `src/shared/autopilot/checkpoint.ts:297-300` · key lines: 300
+Code: `src/shared/autopilot/checkpoint.ts:309-312` · key lines: 312
 
 ```ts
       case 'run-stopped':
@@ -62,7 +62,7 @@ Code: `src/main/autopilot/held-tickets.ts:164-164` · key lines: 164
 
 ## 5. Сказать о задаче, только если Run кончается из-за неё
 
-Code: `src/main/autopilot/run.ts:3461-3466` · key lines: 3463
+Code: `src/main/autopilot/run.ts:3475-3480` · key lines: 3477
 
 ```ts
   private sayHeld(run: Run): void {
@@ -139,14 +139,14 @@ Code: `src/renderer/projects/EditProfile.tsx:176-179` · key lines: 177
 
 - Test-ы пунктов 1, 2, 5, 6 и сообщения об удержании красные без исправления, с ним зелёные.
 - Test-ы тронутых модулей: 46 файлов unit и 42 файла contract, exit 0; shell test-ы `profile-set`, `profile-set-move`, `profile-set-move-recover`, `plugin-neutral`, exit 0; `pnpm typecheck`, `pnpm lint`, exit 0.
-- 40 mutant-ов, все красные; сначала выжили пять, на каждый добавлен test. Новые test-ы прошли по десять раз.
+- 51 mutant, все красные; сначала выжили восемь: на пять добавлены test-ы, три лишние строки убраны. Новые test-ы прошли по десять раз.
 - gate fast, e2e и окно Electron не запускались.
 
 ## Проверить себя
 
-### 1. Почему `holdForTasks` отвечает `true`, даже когда новых Ticket-ов для удержания нет, но удержанный попал в список взятых с собой?
-Ответ: задача могла начаться после того, как прежняя проверка отпустила удержанные Ticket-ы; цикл должен решить заново, без них.
-Строки: `src/main/autopilot/run.ts:3448-3455`
+### 1. Почему `holdForTasks` смотрит и на `included` цикла, а не только на `resume`?
+Ответ: там лежат удержанные Ticket-ы, которые прежняя проверка отпустила, и Ticket, занятый заново после «Checked, include». Задача могла начаться уже потом, и Wave взяла бы их рядом с ней.
+Строки: `src/main/autopilot/run.ts:3462-3469`
 
 ### 2. Почему Subagent, молчавший с начала Wave, считается только у удержанного Ticket-а?
 Ответ: он работал ещё до Wave, а долгий вызов ничего не пишет. Остальные молчавшие Subagent-ы оборваны до Wave и над её Ticket-ами не работали.
