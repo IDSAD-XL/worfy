@@ -1,7 +1,8 @@
 # 18: Остатки списка открытых epic-ов: отказ списка и список чужого сайта
 
 Type: task
-Status: claimed 2026-12-27T20:11Z
+Status: done 2026-12-27T23:55Z
+PR: #3549
 Branch: worfy-jira/18
 Blocked by: 03, 17
 Source: [spec.md](../spec.md), «Когда что-то идёт не так»; review Ticket-а 17, 2026-12-27 (PR #3539), head `df342b3f8`
@@ -29,12 +30,15 @@ Source: [spec.md](../spec.md), «Когда что-то идёт не так»; 
 - [ ] Test view на пункты 1 и 2, красный без исправления.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/jira-open-epics-view.test.tsx --repeats 9` exit 0 · mac - · 7878abdcfac9579787a10201f558ef19d3b5c36f
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/jira-open-epics-view.test.tsx --repeats 9` exit 0 · mac - · bc4290eb72730abdd08a206c12902f05e4cc578c
+  - evidence: review pass · PR #3543 · - - · 9a47fc5dbb99a8fab51c74bf717c8a1d7ca9026a
 - [ ] Test-ы пункта 3; прежние test-ы Jira зелёные.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/jira-open-epics.test.ts test/unit/jira-open-epics-view.test.tsx --repeats 9` exit 0 · mac - · 7878abdcfac9579787a10201f558ef19d3b5c36f
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/jira-open-epics.test.ts test/unit/jira-open-epics-view.test.tsx --repeats 9` exit 0 · mac - · bc4290eb72730abdd08a206c12902f05e4cc578c
+  - evidence: review pass · PR #3543 · - - · 9a47fc5dbb99a8fab51c74bf717c8a1d7ca9026a
 - [ ] `docs/features/` говорит то же, что код; `node scripts/check-feature-docs.mjs` — exit 0.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 7878abdcfac9579787a10201f558ef19d3b5c36f
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · bc4290eb72730abdd08a206c12902f05e4cc578c
+  - evidence: review pass · PR #3543 · - - · 9a47fc5dbb99a8fab51c74bf717c8a1d7ca9026a
 - [ ] CI PR-а зелёный.
 
 ## Где в коде

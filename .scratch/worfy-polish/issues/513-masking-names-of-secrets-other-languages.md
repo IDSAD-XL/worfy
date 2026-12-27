@@ -1,7 +1,8 @@
 # 513 — Masking: «Пароль: …», «API key: …» и «Passwort: …» считаются именем секрета
 
 Type: task
-Status: claimed 2026-12-27T20:12Z
+Status: done 2026-12-27T23:55Z
+PR: #3549
 Branch: worfy-polish/513
 Blocked by: 512
 Source: review worfy-jira/03, 2026-12-27 (PR #3540), раздел «вне diff»; проверка на head `6102a1656`
@@ -39,22 +40,27 @@ Jira. Значение уходит к модели открытым, если �
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-names.test.ts test/unit/jira-masking.test.ts` exit 0 · mac - · 134479c5d3ab614720be758d4660a85df46087e6
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/masking-names.test.ts test/unit/jira-masking.test.ts test/unit/masking-plain-words.test.ts` exit 0 · mac - · a181d2de96cdb67ddcac66789c6332e2a7edb28c
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/masking-names.test.ts test/unit/jira-masking.test.ts test/unit/masking-plain-words.test.ts` exit 0 · mac - · a6d4a7dd334a6e549c8f114af40677ea837d6e60
+  - evidence: review pass · PR #3546 · - - · 9a47fc5dbb99a8fab51c74bf717c8a1d7ca9026a
 - [ ] Unit test: предложения из пункта 2 и заголовки таблиц остаются как есть.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-names.test.ts` exit 0 · mac - · 134479c5d3ab614720be758d4660a85df46087e6
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/masking-names.test.ts` exit 0 · mac - · a181d2de96cdb67ddcac66789c6332e2a7edb28c
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/masking-names.test.ts` exit 0 · mac - · a6d4a7dd334a6e549c8f114af40677ea837d6e60
+  - evidence: review pass · PR #3546 · - - · 9a47fc5dbb99a8fab51c74bf717c8a1d7ca9026a
 - [ ] Test на каждый пункт списка 4, красный без исправления; неподтверждённый — в «Итог» с причиной.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-plain-words.test.ts test/unit/masking-names.test.ts test/unit/jira-masking.test.ts` exit 0 · mac - · 134479c5d3ab614720be758d4660a85df46087e6
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/masking-plain-words.test.ts test/unit/masking-names.test.ts test/unit/jira-masking.test.ts` exit 0 · mac - · a181d2de96cdb67ddcac66789c6332e2a7edb28c
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/masking-plain-words.test.ts test/unit/masking-names.test.ts test/unit/jira-masking.test.ts` exit 0 · mac - · a6d4a7dd334a6e549c8f114af40677ea837d6e60
+  - evidence: review pass · PR #3546 · - - · 9a47fc5dbb99a8fab51c74bf717c8a1d7ca9026a
 - [ ] `masking-frozen`, `masking-engine` и остальные test-ы Masking зелёные; числа замера в «Итоге».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` on the 79 test files that name masking, exit 0 · mac - · 134479c5d3ab614720be758d4660a85df46087e6
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` on the 79 test files that name masking, exit 0 · mac - · a181d2de96cdb67ddcac66789c6332e2a7edb28c
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` on the 79 test files that name masking, exit 0 · mac - · a6d4a7dd334a6e549c8f114af40677ea837d6e60
+  - evidence: review pass · PR #3546 · - - · 9a47fc5dbb99a8fab51c74bf717c8a1d7ca9026a
 - [ ] `docs/features/masking.md` называет языки; `node scripts/check-feature-docs.mjs` — exit 0.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 134479c5d3ab614720be758d4660a85df46087e6
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · a181d2de96cdb67ddcac66789c6332e2a7edb28c
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · a6d4a7dd334a6e549c8f114af40677ea837d6e60
+  - evidence: review pass · PR #3546 · - - · 9a47fc5dbb99a8fab51c74bf717c8a1d7ca9026a
 - [ ] CI PR-а зелёный.
 
 ## Где в коде

@@ -1,7 +1,8 @@
 # 05: Research — вопросы с вариантами, story с классами, объём и риски
 
 Type: task
-Status: claimed 2026-12-27T20:12Z
+Status: done 2026-12-27T23:55Z
+PR: #3549
 Branch: worfy-jira/05
 Blocked by: 03, 17
 Source: [spec.md](../spec.md), «Основной путь», 4; «Scoping изнутри»; «Данные»; «Как проверяем» («Research, Ticket 05»); «Wave-ы», Wave 4
@@ -91,32 +92,40 @@ Source: [spec.md](../spec.md), «Основной путь», 4; «Scoping из�
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/jira-scoping.test.ts` exit 0 · mac - · bc9e913379702815a69a78a1aee648ceba68ee13
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/jira-scoping.test.ts` exit 0 · mac - · 7b42519292b28c43fb2f6e34e0fb25041467f640
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/jira-scoping.test.ts` exit 0 · mac - · e07bf8db1af73871bf9624f73c5d04061f9d4dfe
+  - evidence: review pass · PR #3545 · - - · 9a47fc5dbb99a8fab51c74bf717c8a1d7ca9026a
 - [ ] Unit test объёма: верх строк умножен на 2, Ticket-ы — нет; test-ы по истории; мало истории — «not estimated».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/jira-scoping.test.ts` exit 0 · mac - · bc9e913379702815a69a78a1aee648ceba68ee13
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/jira-scoping.test.ts` exit 0 · mac - · 7b42519292b28c43fb2f6e34e0fb25041467f640
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/jira-scoping.test.ts` exit 0 · mac - · e07bf8db1af73871bf9624f73c5d04061f9d4dfe
+  - evidence: review pass · PR #3545 · - - · 9a47fc5dbb99a8fab51c74bf717c8a1d7ca9026a
 - [ ] Contract test: запрос Research содержит факты и таблицу, но не содержит редкой строки из текста задачи; tools — только чтение.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/jira-research.test.ts` exit 0 · mac - · bc9e913379702815a69a78a1aee648ceba68ee13
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/jira-research.test.ts` exit 0 · mac - · 7b42519292b28c43fb2f6e34e0fb25041467f640
+  - evidence: review pass · PR #3545 · - - · 9a47fc5dbb99a8fab51c74bf717c8a1d7ca9026a
 - [ ] Contract test: Research заменил `base.json` snapshot-ом Reader-а; остановленный на 15-й минуте не тронул ни его, ни `scoping.json`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/jira-research.test.ts` exit 0 · mac - · bc9e913379702815a69a78a1aee648ceba68ee13
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/jira-research.test.ts` exit 0 · mac - · 7b42519292b28c43fb2f6e34e0fb25041467f640
+  - evidence: review pass · PR #3545 · - - · 9a47fc5dbb99a8fab51c74bf717c8a1d7ca9026a
 - [ ] Contract test: token, который модель вернула в ответе, не попал ни в `scoping.json`, ни в `scoping.md`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/jira-research.test.ts` exit 0 · mac - · bc9e913379702815a69a78a1aee648ceba68ee13
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/jira-research.test.ts` exit 0 · mac - · 7b42519292b28c43fb2f6e34e0fb25041467f640
+  - evidence: review pass · PR #3545 · - - · 9a47fc5dbb99a8fab51c74bf717c8a1d7ca9026a
 - [ ] Contract test: таблица прошлых изменений на fixture-репозитории; в репозиторий ничего не записано.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/jira-history.test.ts` exit 0 · mac - · bc9e913379702815a69a78a1aee648ceba68ee13
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/jira-history.test.ts` exit 0 · mac - · 7b42519292b28c43fb2f6e34e0fb25041467f640
+  - evidence: review pass · PR #3545 · - - · 9a47fc5dbb99a8fab51c74bf717c8a1d7ca9026a
 - [ ] Component test: простой список; ни одного числа строк у story; снимки в обеих темах посмотрены.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/jira-scoping-view.test.tsx` exit 0 · mac - · bc9e913379702815a69a78a1aee648ceba68ee13
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/jira-scoping-view.test.tsx` exit 0 · mac - · 7b42519292b28c43fb2f6e34e0fb25041467f640
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/jira-scoping-view.test.tsx` exit 0 · mac - · e07bf8db1af73871bf9624f73c5d04061f9d4dfe
+  - evidence: review pass · PR #3545 · - - · 9a47fc5dbb99a8fab51c74bf717c8a1d7ca9026a
 - [x] **Замер Research с моделью**, запускает Orchestrator, не CI (около 1 млн token-ов), и повторяется при каждой смене prompt-а. Те же восемь
       публичных epic-ов: Ticket-ы внутри диапазона — не меньше 6 из 8; строки с множителем — не меньше 6 из 8. Вопросы — не меньше четырёх
       из пяти неожиданностей: предел на server не держится внутри одной пачки; вытеснение не срабатывает без ждущих запросов; часть story
       уходит в другую фазу; новая зависимость для трассировки; код на Rust без своей story. У каждого вопроса есть `proposed`. Script и числа —
       в `evals-history/jira-scoping/`.
   - evidence: test-run pass · `node evals-history/jira-scoping/run.mjs join 1.json 2.json 3.json 4.json` exit 0, evals-history/jira-scoping/research.json · mac - · bbd009aaf06eb050992312a0f49c05b0ba9edffe
+  - evidence: review pass · PR #3545 · - - · 9a47fc5dbb99a8fab51c74bf717c8a1d7ca9026a
 - [ ] (вручную) Действия вариантов сверяет владелец на своём epic-е вместе с Ticket-ом 16, последний пункт его «Готово, когда».
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 

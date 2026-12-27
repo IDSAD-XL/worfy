@@ -1,7 +1,8 @@
 # 514 — Кнопка настроек Assistant-а в его разделе
 
 Type: task
-Status: open
+Status: done 2026-12-27T23:55Z
+PR: #3549
 Blocked by: —
 Source: просьба владельца, 2026-12-28: «кнопку настройки ассистента размести где-то в табе самого ассистента»
 
@@ -19,7 +20,9 @@ Settings и найти раздел в списке.
 
 - [ ] На каждой из четырёх вкладок и при выключенном Assistant-е кнопка «Assistant settings» открывает Settings на разделе Assistant; test красный
   без кнопки.
+  - evidence: review pass · PR #3547 · - - · 9a47fc5dbb99a8fab51c74bf717c8a1d7ca9026a
 - [ ] Шестерёнка одна на rail и на раздел, без второго рисунка; кнопка не ломает строку состояния в узком sidebar в обеих темах (screenshot).
+  - evidence: review pass · PR #3547 · - - · 9a47fc5dbb99a8fab51c74bf717c8a1d7ca9026a
 - [ ] `docs/features/assistant.md` говорит о кнопке; CI PR-а зелёный.
 - [ ] (вручную) Владелец смотрит на кнопку в Stable: она там, где её ждёшь, и открывает настройки Assistant-а.
   - needs: mac stable
