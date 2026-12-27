@@ -8,7 +8,7 @@
 
 Окно — это sidebar слева, main area справа с toolbar над ней и footer внизу на всю ширину. В toolbar стоят заголовок
 Project-а, View button-ы его зоны, Limits (см. [Transcripts and usage](transcripts-and-usage.md)), кнопка, которая ставит Project на
-паузу (см. [Projects](projects.md)), и поле «Search or run…» Command palette. Семь View button-ов выбирают, что показывает
+паузу (см. [Projects](projects.md)), и поле «Search or run…» Command palette. Восемь View button-ов выбирают, что показывает
 main area, и каждый стоит в одной из трёх зон: toolbar,
 rail sidebar или footer (см. [View buttons](#view-buttons)). Каждый вид остаётся смонтированным, пока показан другой,
 поэтому при возврате он такой же, каким был.
@@ -18,7 +18,9 @@ panel рядом, или на Canvas: «Open worfy on» в Settings → General,
 Смена Project-а оставляет на экране тот же вид. Пока окно показывает другой вид, Canvas один раз раскладывается невидимо,
 а потом скрывается, поэтому его первый показ застаёт React Flow, его Terminal-ы и его Browser-ы в настоящем размере. Когда
 worfy не может запустить Orchestrator, «Starting the Orchestrator…» сменяется на «The Orchestrator did not start:» с
-причиной и **Retry**, который спрашивает снова. У старта и Project panel своя страница, [Project panel](project-panel.md).
+причиной и **Retry**, который спрашивает снова. «Starting the Orchestrator…» стоит только в Project-е, у которого ещё нет
+Orchestrator-а: иначе, пока он запускается, на экране его разговор. Что смена Project-а показывает сначала, описано в
+[Projects](projects.md#project-switcher). У старта и Project panel своя страница, [Project panel](project-panel.md).
 
 Часть, которая не смогла отрисоваться, остаётся частью: секция sidebar, tab Assistant-а или вид показывают «This section
 failed to render» (или «This tab…», «This view…») с сообщением ошибки и **Reload**, а остальное окно продолжает работать.
@@ -37,7 +39,7 @@ failed to render» (или «This tab…», «This view…») с сообщен�
 - **Rail** — колонка иконок, по одной на секцию: первым Assistant, своим цветом и над чертой, затем Projects, Sessions,
   Pull requests, Acceptance, Pipeline, Epics, ADR, а внизу
   Health check, Machines и Settings. Под секциями верхней группы, после тонкой линии, стоят View button-ы зоны Sidebar, по
-  умолчанию Pull requests и Acceptance (см. [View buttons](#view-buttons)). У выбранной секции акцентная полоса. На иконке секции есть badge, который виден, пока
+  умолчанию Pull requests, Jira и Acceptance (см. [View buttons](#view-buttons)). У выбранной секции акцентная полоса. На иконке секции есть badge, который виден, пока
   открыта другая секция: число занятых Session-ов в Project-ах, которые показывает switcher, цветом работы; число pull
   request-ов, которым нужны вы (review, ответ или исправление); число проверок в Ready to check вида
   [Acceptance](acceptance.md), цветом работы; точка, пока Ticket в работе заблокирован или кого-то ждёт; и точка Linked machine-ов.
@@ -201,10 +203,11 @@ Project, который хранится только на этой Machine. Pul
 
 ### Behaviour
 
-View button переключает main area на один из семи видов: **Canvas**, **Session**, **Pipeline** (см.
+View button переключает main area на один из восьми видов: **Canvas**, **Session**, **Pipeline** (см.
 [Workflow](workflow.md)), **Runs** (см. [Flight Recorder](flight-recorder.md) и [Work track](work-track.md)), **Pull
-requests** (см. [Pull requests](pr-inbox.md)), **Acceptance** (см. [Acceptance](acceptance.md)) и **Schedules** —
-Schedule-ы всех Project-ов Machine, каждый со своей историей (см. [Schedules](schedules.md)). У Code story и у
+requests** (см. [Pull requests](pr-inbox.md)), **Jira** — Jira epic-и открытого Project-а, каждый со своими story; они
+читаются через Integration Jira and Confluence, и worfy в них ничего не пишет, — **Acceptance** (см.
+[Acceptance](acceptance.md)) и **Schedules** — Schedule-ы всех Project-ов Machine, каждый со своей историей (см. [Schedules](schedules.md)). У Code story и у
 Changes Ticket-а кнопки нет: они открываются из своего Ticket-а.
 
 Каждая кнопка стоит в одной из трёх зон, в своём порядке:
@@ -212,29 +215,31 @@ Changes Ticket-а кнопки нет: они открываются из сво
 | Зона | Где | По умолчанию | Как выглядит |
 |---|---|---|---|
 | Header | Группа toolbar-а после заголовка Project-а | Canvas, Session | Иконка, подпись и badge |
-| Sidebar | Блок rail под тонкой линией, после секций верхней группы и перед Health check | Pull requests, Acceptance | Квадрат 34 пикселя с иконкой 18 пикселей и маленькой отметкой окна в углу; tooltip справа |
+| Sidebar | Блок rail под тонкой линией, после секций верхней группы и перед Health check | Pull requests, Jira, Acceptance | Квадрат 34 пикселя с иконкой 18 пикселей и маленькой отметкой окна в углу; tooltip справа |
 | Footer | Левая часть footer-а | Pipeline, Runs, Schedules | Высота 22 пикселя: иконка, подпись и badge |
 
 Эти страницы называют верхнюю полосу toolbar; «Header» — имя её зоны в меню кнопки. То, где стоят кнопки, — это layout.
 Он один на Machine и хранится в настройках приложения этого компьютера; каждое окно этого компьютера показывает его и
-сразу следует каждому изменению. Ни одну кнопку нельзя скрыть: каждая из семи всегда стоит ровно в одной зоне. Зона
+сразу следует каждому изменению. Ни одну кнопку нельзя скрыть: каждая из восьми всегда стоит ровно в одной зоне. Зона
 может быть пустой и тогда ничего не рисует, кроме как во время drag.
 
 **Нажатие, badge-и, tooltip-ы.** Кнопка вида, который сейчас на экране, нажата, в какой бы зоне она ни стояла, и нажатие
 на неё снова открывает её вид. Runs открывает Run history на самом новом Run-е и сохраняет выбор Project-а между Run
 history и Work track. Tooltip-ы: «Canvas», «Session view», «Pipeline board», «Run history», «Pull requests of the open
-Project», «Checks that wait for you» и «Schedules — sessions that start by time on this machine». Pull requests,
+Project», «Jira epics of the open Project», «Checks that wait for you» и «Schedules — sessions that start by time on this
+machine». Pull requests,
 Acceptance и Schedules считают Ask-и Project-ов — список, который
 стоит за Needs you Project panel и за «N need you» на карточках Project-ов: Pull requests — pull request-ы открытого
 Project-а, которым нужны вы, Acceptance — проверки Ready to check всех Project-ов, Schedules — Schedule-ы всех Project-ов,
 которые ждут вашего Accept или стоят на паузе после неудачных запусков. У Pipeline есть точка, пока Ticket открытого
-Project-а заблокирован или ждёт человека, team в том числе, по своему правилу над доской. У Canvas, Session и Runs
+Project-а заблокирован или ждёт человека, team в том числе, по своему правилу над доской. У Canvas, Session, Runs и Jira
 badge-а нет. Screen reader
 читает badge как описание кнопки. На rail кнопка не показывает badge, пока там стоит секция с тем же именем со своим
 badge-ем, а отметка окна на её иконке говорит, что кнопка открывает вид main area, а не панель sidebar.
 
-**Неактивные кнопки.** Runs и Pull requests показывают открытый Project. Без него они приглушены в каждой зоне, а их
-tooltip пишет «Open a Project to see its Runs» или «Open a Project to see its pull requests». Неактивная кнопка остаётся
+**Неактивные кнопки.** Runs, Pull requests и Jira показывают открытый Project. Без него они приглушены в каждой зоне, а их
+tooltip пишет «Open a Project to see its Runs», «Open a Project to see its pull requests» или «Open a Project to see its
+Jira epics». Неактивная кнопка остаётся
 Tab stop и двигается как любая другая: своим меню, клавишами или drag-ом; нажатие на неё ничего не открывает.
 
 **Клавиатура.** Каждая зона — один Tab stop. ← и → ходят по кнопкам toolbar-а и footer-а, ↑ и ↓ — по кнопкам rail. Блок
@@ -285,7 +290,7 @@ Alt+← и Alt+→, а на rail Alt+↑ и Alt+↓ двигают кнопку.
 
 ### How it works
 
-Один registry хранит десять видов main area, среди них семь с кнопкой; Code story, Changes Ticket-а и Epic overview
+Один registry хранит одиннадцать видов main area, среди них восемь с кнопкой; Code story, Changes Ticket-а и Epic overview
 открываются из того, что они показывают. Имя каждого вида, tooltip, иконка, badge, нужен
 ли ему Project и что открывает нажатие записаны там один раз, и из него же строятся строки View в Command palette. Badge
 читает тот источник, который уже читает его вид: каждый вид остаётся смонтированным, поэтому badge ничего нового не
@@ -421,7 +426,7 @@ Command palette. Settings, открытые поверх неё по ⌘,, ле�
 | Группа | Строки |
 |---|---|
 | Action | New session; New Product Session; «New …» на каждый пункт меню Canvas; Tidy up; Arrange by Epic; Re-pack; Archive finished sessions now; Process gate queue; Add habit… ([Habits](habits.md#the-habits-chip)); Run wave `<epic>`; Run all accepted; Ship ticket `<epic>/<NN>`; Open changes `<epic>/<NN>`; Resolve conflicts, Fix checks и Address comments `<owner>/<repo>#<N>`; Reconnect machine…; Remove machine…; Update worfy; Restart now, пока Update ждёт тишины |
-| View | Switch to Canvas; Switch to Session; Pipeline board; Open Run history, при открытом Project-е; Pull requests, при открытом Project-е; Library, при открытом Project-е; Open code story; Open epic overview; Acceptance; Schedules; First-run checks; Health check; Getting started; Settings…; Keyboard shortcuts; worfy Guide; Guide: `<Topic>` на каждый Topic; Show only tag `<tag>`; Show all Nodes |
+| View | Switch to Canvas; Switch to Session; Pipeline board; Open Run history, при открытом Project-е; Pull requests, при открытом Project-е; Jira, при открытом Project-е; Library, при открытом Project-е; Open code story; Open epic overview; Acceptance; Schedules; First-run checks; Health check; Getting started; Settings…; Keyboard shortcuts; worfy Guide; Guide: `<Topic>` на каждый Topic; Show only tag `<tag>`; Show all Nodes |
 | Project | Switch to project `<name>` на каждый другой Project |
 | Go to | Orchestrator; каждый Epic, Ticket и ADR; каждый Node из Layout, кроме тех, что worfy рисует из workflow, и binding anchor-ов |
 | Manual check | Каждая неотмеченная ручная проверка Ticket-а. Эти строки появляются только после ввода |
@@ -749,7 +754,7 @@ Settings — это настройки самого worfy на этой Machine.
 - **Memory in the version popover** показывает, сколько памяти занимают собственные процессы worfy, в последней строке
   popover-а version chip-а в footer-е. Сессии Terminal не считаются. Main замеряет память, только пока настройка включена и
   какой-то version popover открыт.
-- **View buttons** — это Reset layout: Canvas и Session обратно в toolbar, Pull requests и Acceptance на rail, Pipeline,
+- **View buttons** — это Reset layout: Canvas и Session обратно в toolbar, Pull requests, Jira и Acceptance на rail, Pipeline,
   Runs и Schedules в footer, как делает пункт меню View button (см. [View buttons](#view-buttons)). Кнопка неактивна, пока layout по
   умолчанию.
 - **Version** — номер сборки, `<major>.<minor>.<N>`, как его показывает version chip в footer-е: N считает commit-ы от начала истории до commit-а, из

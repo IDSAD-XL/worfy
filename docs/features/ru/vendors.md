@@ -1,6 +1,6 @@
 # Vendors
 
-> Перевод [английской версии](../vendors.md), commit `same-pr`.
+> Перевод [английской версии](../vendors.md), commit `85588e4a`.
 
 Один Feature. **Vendor** — производитель агента, на котором идёт [Session](sessions.md): Claude Code (Anthropic) или Codex
 (OpenAI). Страница описывает, как пользователь выбирает Vendor-а и входит в него, что есть и чего нет у Session Codex, как
@@ -38,7 +38,9 @@ Orchestrator на Codex так же, как на Claude Code: unattended, в pre
 **Вход в Vendor-а.** В Settings → Vendors строка на каждого Vendor-а этой сборки: Claude Code с пометкой `required`, Codex —
 `optional`. Строка, где вход выполнен, показывает `Signed in: <email> · <plan>`, как проверка входа при первом запуске. У
 Vendor-а без входа — «Sign in to <Vendor>». Для Codex main начинает вход ChatGPT и открывает его страницу в браузере; строка
-пишет «Finish the sign-in in your browser…», даёт «Cancel», а потом показывает аккаунт, которым вход закончился. Вход,
+пишет «Finish the sign-in in your browser…», даёт «Cancel», а потом показывает аккаунт, которым вход закончился. Пока
+этот вход идёт, повторное нажатие кнопки, в Health check или после закрытия Settings, снова открывает страницу того же входа.
+Адреса этой страницы нет ни в одном сообщении и ни в одном log-е. Вход,
 оставленный открытым, отменяется через 10 минут и при выходе из worfy. Для Claude Code строка называет команду для Terminal
 Node, `claude`, и даёт «Check again»; в окне, которое показывает Linked machine, она говорит, что Node должен быть в Project-е
 этой Machine, чей вход показывает строка. Vendor, которого в этой сборке нет, пишет `Codex is not part of this build of
@@ -121,8 +123,9 @@ transcript появляется та же карточка, что у Claude Cod
 `Network access to <host> (<protocol>)`, с командой или без неё. У запроса на ввод в уже работающую команду есть строка `Input
 to a running command`, а его заголовок говорит «Codex wants to send input to a running command». Needs you, уведомление и
 status block Orchestrator-а называют эти два запроса так же: `Input to a running command: <text>`, а доступ к сети без команды —
-его строкой. Вызов MCP tool-а, который worfy не может назвать, там читается `A tool of the MCP server <server>`. Скрытые символы
-записаны как `\uXXXX`, как на каждой карточке разрешения ([Sessions](sessions.md)): имя файла с переводом строки внутри остаётся
+его строкой. Вызов MCP tool-а, который worfy не может назвать, там читается `A tool of the MCP server <server>`. Когда Codex говорит,
+зачем он просит команду или правку файлов, эта причина стоит под шапкой, на месте заголовка, и больше нигде на карточке. Скрытые
+символы, в том числе в этой причине, записаны как `\uXXXX`, как на каждой карточке разрешения ([Sessions](sessions.md)): имя файла с переводом строки внутри остаётся
 одной строкой. Ответы — варианты Codex в его порядке:
 
 - Accept: только этот запрос.
@@ -229,8 +232,8 @@ notice, ни строка, ни log не содержат token-а.
 
 **Вход в Codex в Health check.** В Health check есть строка «Codex sign-in» в группе Codex, всегда non-critical, потому что
 Vendor по умолчанию — Claude Code, а Session Codex сама говорит, чего ей не хватает. При выполненном входе строка показывает
-`<email> · <plan>`. Без входа она предупреждает и предлагает «Sign in to Codex…» — тот же вход, что в Settings → Vendors;
-когда он закончен, проверки идут снова. Codex app-server, который не стартует или не отвечает, делает строку «Couldn't check»
+`<email> · <plan>`. Без входа она предупреждает и предлагает «Sign in to Codex…» — тот же вход, что в Settings → Vendors,
+и второе нажатие снова открывает его страницу; когда он закончен, проверки идут снова. Codex app-server, который не стартует или не отвечает, делает строку «Couldn't check»
 вместо поломки. В сборке без Codex или на Machine, где Codex ни разу не запускали (нет домашней папки Codex), строки нет, поэтому
 пользователь, который никогда не выбирал Codex, не получает о нём предупреждения. Сама строка никогда не открывает First run.
 

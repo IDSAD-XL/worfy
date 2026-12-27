@@ -1,6 +1,6 @@
 # Project panel
 
-> Перевод [английской версии](../project-panel.md), commit `same-pr`.
+> Перевод [английской версии](../project-panel.md), commit `9ec4a796`.
 
 Где открывается окно и что стоит рядом с разговором Orchestrator-а. Два Feature. **Старт окна** — вид, на котором
 открывается окно: разговор Orchestrator-а Project-а или Canvas. **Project panel** стоит справа от этого разговора и
@@ -18,7 +18,10 @@
 своей View button ([App shell](app-shell.md#view-buttons)).
 
 - Смена Project-а оставляет на экране тот же вид: разговор показывает Orchestrator Project-а, открытого теперь, Canvas —
-  его Canvas.
+  его Canvas. Project, который это окно уже показывало, появляется сразу, с разговором и In work такими, какими их
+  оставили, а worfy тем временем читает его заново ([Projects](projects.md#project-switcher)).
+- Project, у которого есть Orchestrator, показывает его разговор, пока Orchestrator запускается; «Starting the
+  Orchestrator…» стоит только в Project-е, у которого его ещё нет.
 - Окно, которое открылось на разговоре, один раз раскладывает Canvas невидимо, а потом скрывает его. Его первый показ
   застаёт React Flow, его Terminal-ы и его Browser-ы в настоящем размере, как в окне, которое открылось на Canvas.
 - Когда worfy не может запустить Orchestrator, «Starting the Orchestrator…» сменяется на «The Orchestrator did not
