@@ -318,6 +318,111 @@ describe('a call that fails, or ends, after the person moved on', () => {
   })
 })
 
+describe('why Jira is not read, and what to press (worfy-jira ticket 04)', () => {
+  const trouble = (over: Record<string, unknown>): JiraScreen => answer({ epic: EPIC, state: { kind: 'failed', message: 'Jira says no.', ...over } as JiraScreen['state'] })
+  const openWith = async (over: Record<string, unknown>): Promise<void> => {
+    answers['jira.open'] = trouble(over)
+    await view()
+    await open('ST-1')
+  }
+
+  it('an ended sign-in leads to the sign-in of Integrations, and no window opens by itself', async () => {
+    await openWith({ cause: 'sign-in' })
+    const { ProjectWindows } = await import('../../src/renderer/shell/sidebar/ProjectsSection')
+    render(<ProjectWindows />)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await press('Sign in to Jira')
+    expect(within(await screen.findByRole('dialog')).getByRole('tab', { name: 'Integrations' }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByRole('heading', { name: 'Export of reports', hidden: true })).toBeTruthy()
+  })
+
+  it('an unknown form: the report goes to the clipboard, and nowhere else', async () => {
+    const writeText = vi.fn(() => Promise.resolve())
+    vi.stubGlobal('navigator', Object.assign(Object.create(navigator) as Navigator, { clipboard: { writeText } }))
+    try {
+      await openWith({ cause: 'unknown-form', report: 'Tool: getJiraIssue' })
+      const before = calls.length
+      await press('Copy report')
+      expect(writeText.mock.calls).toEqual([['Tool: getJiraIssue']])
+      expect(await toasts()).toEqual([expect.stringContaining('The report is copied')])
+      expect(calls).toHaveLength(before)
+      writeText.mockRejectedValueOnce(new Error('denied'))
+      await press('Copy report')
+      expect((await toasts()).at(-1)).toContain('was not copied')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('a limit: «Try again» waits for its time', async () => {
+    await openWith({ cause: 'limit', until: new Date(NOW + 60_000).toISOString() })
+    expect(button('Try again').getAttribute('aria-disabled')).toBe('true')
+    await press('Try again')
+    expect(sent('jira.open')).toHaveLength(1)
+    cleanup()
+    vi.setSystemTime(NOW + 60_000)
+    await view()
+    await open('ST-1')
+    await press('Try again')
+    expect(sent('jira.open')).toHaveLength(3)
+  })
+
+  it('a pause from before is a line with no «Try again», and goes when its time is over', async () => {
+    answers['jira.list'] = trouble({ cause: 'limit', kept: true, until: new Date(NOW + 60_000).toISOString() })
+    await view()
+    expect(screen.getByRole('status').textContent).toBe('Jira says no.')
+    expect(screen.queryByRole('alert')).toBeNull()
+    cleanup()
+    vi.setSystemTime(NOW + 60_000)
+    await view()
+    expect(screen.queryByText('Jira says no.')).toBeNull()
+  })
+})
+
+describe('what the agents may do in Jira (worfy-jira ticket 04)', () => {
+  const lines = async (...access: { label: string; tools: string }[]): Promise<string> => {
+    answers['jira.list'] = answer({ state: { kind: 'ready', access } as JiraScreen['state'] })
+    await view()
+    return screen.getByRole('note').textContent ?? ''
+  }
+
+  it('before the first Start work there is no line', async () => {
+    await view()
+    expect(screen.queryByRole('note')).toBeNull()
+  })
+
+  it('Read only is said, with what it does not cover: a claude.ai connector and the person`s own servers', async () => {
+    const text = await lines({ label: 'Jira', tools: 'read-only' })
+    expect(text).toContain('can read Jira and cannot write into it: the first Start work sets the Integration «Jira» to Read only')
+    expect(text).toContain('worfy does not limit a claude.ai connector or an MCP server of your own')
+    expect(screen.getByRole('note').className).toContain('quiet')
+    expect(buttons()).toEqual(['Open Integrations'])
+  })
+
+  it('All is a reminder that an agent can write', async () => {
+    expect(await lines({ label: 'Jira', tools: 'all' })).toContain('can write into Jira: the Integration «Jira» is set to All tools')
+    expect(screen.getByRole('note').className).not.toContain('quiet')
+  })
+
+  it.each([
+    ['own-writes', 'Some of these tools write into Jira.'],
+    ['own-reads', 'None of these tools writes into Jira.'],
+    ['own-unknown', 'worfy does not know yet whether some of these tools write into Jira.'],
+  ])('a list of the person`s own, %s', async (tools, words) => {
+    const text = await lines({ label: 'Jira', tools })
+    expect(text).toContain('your own list of tools of the Integration «Jira», and worfy left it as it is')
+    expect(text).toContain(words)
+  })
+
+  it('two Integrations are two lines, and stay beside a failure', async () => {
+    answers['jira.open'] = answer({ epic: EPIC, state: { kind: 'failed', message: 'Jira says no.', access: [{ label: 'Jira A', tools: 'read-only' }, { label: 'Jira B', tools: 'all' }] } })
+    await view()
+    await open('ST-1')
+    expect(screen.getByRole('alert').textContent).toContain('Jira says no.')
+    expect(screen.getByRole('note').textContent).toMatch(/«Jira A» to Read only.*«Jira B» is set to All tools/u)
+  })
+})
+
 describe('a failed call', () => {
   it('Open that fails leaves the epic that was read, names both, and Start work is about the one shown', async () => {
     answers['jira.open'] = answer({ epic: EPIC })

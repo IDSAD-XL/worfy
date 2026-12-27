@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { IntegrationProxy, signInNeeded, toolsCost, type SessionEntry } from '../../src/main/integrations/proxy'
+import { IntegrationProxy, retryAfterMs, signInNeeded, toolsCost, type SessionEntry } from '../../src/main/integrations/proxy'
 import { IntegrationStore } from '../../src/main/integrations/store'
 import { claudeMcpServer } from '../../src/main/vendors/claude/mcp'
 import type { IntegrationTools } from '../../src/shared/integrations/types'
@@ -286,6 +286,70 @@ describe('a call that fails beside another Session`s call (worfy-polish ticket 4
     expect(stub.initialized('alpha')).toBe(2)
     stub.release()
     await held
+  })
+})
+
+describe('the HTTP status and the wait of a refusal (worfy-jira ticket 04)', () => {
+  /** An Integration on the stub; with `oauth` its transport has a `fetch` of the sign-in's, which `signed` counts. */
+  async function integration(oauth: boolean): Promise<{ id: string; signed: () => number }> {
+    await stub.close()
+    stub = await startServiceStub({ bearer: { [TOKEN_A]: 'alpha' }, tools: CONCURRENT_TOOLS })
+    if (!oauth) return { id: addHttp('Acme — alpha', TOKEN_A), signed: () => 0 }
+    let count = 0
+    const signedFetch = (url: string | URL, init?: RequestInit): Promise<Response> => {
+      count += 1
+      const headers = new Headers(init?.headers)
+      headers.set('authorization', `Bearer ${TOKEN_A}`)
+      return fetch(url, { ...init, headers })
+    }
+    proxy = new IntegrationProxy({ store, oauth: () => ({ fetch: signedFetch }) })
+    const { id } = store.add({ service: 'custom', label: 'Acme — alpha', auth: 'oauth', transport: { kind: 'http', url: stub.url } })
+    return { id, signed: () => count }
+  }
+
+  // The words a Session saw before the failure knew its status: they stay as they were, whatever the failure carries now.
+  it.each([
+    [429, '120'],
+    [429, undefined],
+    [403, undefined],
+    [500, undefined],
+  ])('HTTP %i (Retry-After: %s) reads to a Session as it always did', async (status, retryAfter) => {
+    const { id } = await integration(false)
+    const refused = await call(await session(id, 'acme-alpha'), 'http_error', { status, ...(retryAfter === undefined ? {} : { retryAfter }) })
+    expect(refused).toMatchObject({ isError: true, content: [{ type: 'text', text: 'Acme — alpha: Streamable HTTP error: Error POSTing to endpoint: {"error":"refused"}' }] })
+  })
+
+  it.each([false, true])('429 with a wait, 429 without one and 403 are three failures (OAuth: %s)', async (oauth) => {
+    const { id, signed } = await integration(oauth)
+    const failed = async (args: Record<string, unknown>): Promise<unknown> => {
+      const answer = await proxy.request(id, 'http_error', args, ms(5_000))
+      return answer.ok ? answer : answer.failure
+    }
+    const message = 'Streamable HTTP error: Error POSTing to endpoint: {"error":"refused"}'
+    expect(await failed({ status: 429, retryAfter: '120' })).toEqual({ kind: 'connection', message, status: 429, retryAfterMs: 120_000 })
+    // The wait of the answer before is not this one's.
+    expect(await failed({ status: 429 })).toEqual({ kind: 'connection', message, status: 429 })
+    expect(await failed({ status: 403 })).toEqual({ kind: 'connection', message, status: 403 })
+    // Every request went through the fetch of the sign-in, which signs it.
+    if (oauth) expect(signed()).toBeGreaterThanOrEqual(stub.log.length)
+    expect(stub.log.every((entry) => entry.dataset === 'alpha')).toBe(true)
+  })
+
+  it('a service that cannot be reached gives no status, and an opening that is refused gives its own', async () => {
+    const { id } = await integration(false)
+    await stub.close()
+    const gone = await proxy.request(id, 'whoami', {}, ms(5_000))
+    expect(gone).toMatchObject({ ok: false, failure: { kind: 'connection' } })
+    expect(gone).not.toHaveProperty('failure.status')
+    stub = await startServiceStub({ bearer: { [TOKEN_A]: 'alpha' }, refuse: (method) => (method === 'initialize' ? { status: 429, headers: { 'retry-after': '7' } } : undefined) })
+    const other = addHttp('Acme — opening', TOKEN_A)
+    expect(await proxy.request(other, 'whoami', {}, ms(5_000))).toMatchObject({ failure: { kind: 'connection', status: 429, retryAfterMs: 7_000 } })
+  })
+
+  it('reads Retry-After in seconds and as a date', () => {
+    const now = Date.parse('2026-12-27T10:00:00Z')
+    expect(['120', ' 0 ', 'Sun, 27 Dec 2026 10:05:00 GMT', 'Sun, 27 Dec 2026 09:00:00 GMT'].map((text) => retryAfterMs(text, now))).toEqual([120_000, 0, 300_000, 0])
+    expect([null, '', '-5', '1.5', 'soon', 'Soon'].map((text) => retryAfterMs(text, now))).toEqual(Array.from({ length: 6 }))
   })
 })
 

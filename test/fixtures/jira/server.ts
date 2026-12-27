@@ -3,7 +3,7 @@
 // 2026-12-27 — the JSON files beside this one, which test/contract/jira-client.test.ts reads as they are — and any other
 // tool with a success, so a call outside the list shows in `calls` and is not hidden by a refusal. No JSON is imported
 // here: the e2e specs use this file too.
-import { startServiceStub, type ServiceStub } from '../integrations/service-stub'
+import { startServiceStub, type ServiceStub, type StubRefusal, type StubTool } from '../integrations/service-stub'
 
 /** In two parts: the check for personal data takes a whole one for a real token. */
 export const JIRA_TOKEN = ['tok-jira', '41c7a2e9'].join('-')
@@ -34,6 +34,8 @@ export interface FakeJira extends ServiceStub {
   sites: { cloudId: string; url: string }[]
   /** Answers `tool` in place of the fake, or leaves it to the fake by returning undefined. */
   answer: ((tool: string, args: Record<string, unknown>) => Answer | undefined | Promise<Answer | undefined>) | undefined
+  /** Fails a request before any tool answers it: an HTTP error, an error of the protocol, a cut connection (worfy-jira ticket 04). */
+  refuse: ((method: string, tool: string | undefined) => StubRefusal | undefined) | undefined
   /** The answer of a call, without the server between. */
   reply: (tool: string, args: Record<string, unknown>) => Promise<Answer>
   /** How many issues a page of a search holds at most. */
@@ -73,12 +75,21 @@ export const EPIC: readonly FakeIssue[] = [
   { id: '10059', key: 'ST-4', parent: 'ST-1', summary: 'Delete a file after 7 days', status: { name: 'In review', key: 'indeterminate' } },
 ]
 
-export async function startFakeJira(): Promise<FakeJira> {
+const listed = (name: string, reads: boolean): StubTool => ({ name, description: name, inputSchema: { type: 'object' }, annotations: { readOnlyHint: reads } })
+/** Some of the tools the service lists, two that write among them. */
+export const JIRA_TOOLS: readonly StubTool[] = [
+  ...['getAccessibleAtlassianResources', 'searchJiraIssuesUsingJql', 'getJiraIssue', 'listJiraIssueComments', 'getConfluenceContent', 'atlassianUserInfo'].map((name) => listed(name, true)),
+  listed('createJiraIssue', false),
+  listed('editJiraIssue', false),
+]
+
+export async function startFakeJira(tools: readonly StubTool[] = JIRA_TOOLS): Promise<FakeJira> {
   const own = {
     calls: [] as FakeJira['calls'],
     issues: EPIC.map((issue) => ({ ...issue })),
     sites: [SITE],
     answer: undefined as FakeJira['answer'],
+    refuse: undefined as FakeJira['refuse'],
     pageSize: 2,
   }
   const reply = (tool: string, args: Record<string, unknown>): Answer => {
@@ -112,5 +123,5 @@ export async function startFakeJira(): Promise<FakeJira> {
     own.calls.push({ tool, args })
     return (await own.answer?.(tool, args)) ?? reply(tool, args)
   }
-  return Object.assign(own, { reply: answered }, await startServiceStub({ bearer: { [JIRA_TOKEN]: 'jira' }, answer: answered }))
+  return Object.assign(own, { reply: answered }, await startServiceStub({ bearer: { [JIRA_TOKEN]: 'jira' }, tools, answer: answered, refuse: (method, tool) => own.refuse?.(method, tool) }))
 }

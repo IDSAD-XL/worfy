@@ -85,6 +85,8 @@ describe('the answers of a real site', () => {
     expect(await failureOf(clientOf(taken('searchJiraIssuesUsingJql--site-not-granted')).client.children(site, 'ST-1'))).toEqual({
       kind: 'refused',
       message: "Jira refused: Cloud id: 00000000-0000-4000-8000-000000000000 isn't explicitly granted by the user.",
+      // Without a status it may be a closed tool too: ./link.ts asks which tools the service lists.
+      tool: 'searchJiraIssuesUsingJql',
     })
     expect((await failureOf(clientOf(taken('searchJiraIssuesUsingJql--bad-jql')).client.children(site, 'ST-1'))).kind).toBe('refused')
   })
@@ -100,21 +102,33 @@ describe('the stories of an epic', () => {
     expect(calls.map((call) => call.args.jql)).toEqual(['parent = "ST-1" ORDER BY rank', 'parent = "ST-1" ORDER BY created'])
   })
 
-  it('is asked once more for a refused search alone, and once', async () => {
-    const refused = clientOf(taken('searchJiraIssuesUsingJql--bad-jql'))
-    expect((await failureOf(refused.client.children(site, 'ST-1'))).kind).toBe('refused')
-    expect(refused.calls).toHaveLength(2)
+  it('is asked once more for a search refused for its order alone, and once', async () => {
+    const unnamed = clientOf(text({ error: true, message: 'Error in the JQL Query', statusCode: 400 }, true))
+    expect((await failureOf(unnamed.client.children(site, 'ST-1'))).kind).toBe('refused')
+    expect(unnamed.calls).toHaveLength(2)
+    // Another field is the one the site does not have: a search without the order would be refused as well.
+    const named = clientOf(taken('searchJiraIssuesUsingJql--bad-jql'))
+    expect(await failureOf(named.client.children(site, 'ST-1'))).toMatchObject({ kind: 'refused', badRequest: { field: 'nosuchfield' } })
+    expect(named.calls).toHaveLength(1)
     const other = clientOf(text({ error: true, message: 'Too many requests', statusCode: 429 }, true))
-    expect((await failureOf(other.client.children(site, 'ST-1'))).kind).toBe('refused')
+    expect((await failureOf(other.client.children(site, 'ST-1'))).kind).toBe('limit')
     expect(other.calls).toHaveLength(1)
+  })
+
+  it('a refusal in the middle, of a page token too old for one, ends the reading: the order of the team is not lost in silence', async () => {
+    const { client, calls } = clientOf(stories(2, 2, 'page-1'), text({ error: true, message: 'The page token is invalid.', statusCode: 400 }, true), stories(2, 2))
+    expect(await failureOf(client.children(site, 'ST-1'))).toMatchObject({ kind: 'refused', message: 'Jira refused: The page token is invalid.' })
+    expect(calls.map((call) => call.args.jql)).toEqual(['parent = "ST-1" ORDER BY rank', 'parent = "ST-1" ORDER BY rank'])
   })
 
   it('counts stories, not pages: a server that gives 50 a page is read to the end, and 500 is the most', async () => {
     const pages = (last: number): Record<string, unknown>[] => Array.from({ length: 10 }, (_, at) => stories(2 + at * 50, 50, at === 9 ? undefined : `page-${at}`)).with(9, stories(452, 50, last > 0 ? 'more' : undefined))
     expect(await clientOf(...pages(0)).client.children(site, 'ST-1')).toHaveLength(500)
-    const more = clientOf(...pages(1))
+    const more = clientOf(...pages(1), stories(502, 1))
     expect(await failureOf(more.client.children(site, 'ST-1'))).toEqual({ kind: 'refused', message: 'This issue has more than 500 issues under it: worfy does not read that many.' })
-    expect(more.calls).toHaveLength(10)
+    expect(more.calls).toHaveLength(11)
+    // Exactly 500, «there is more», and nothing on the last page: that is all of them.
+    expect(await clientOf(...pages(1), stories(502, 0)).client.children(site, 'ST-1')).toHaveLength(500)
   })
 
   it('a search in small parts without an end stops after 20 calls', async () => {
