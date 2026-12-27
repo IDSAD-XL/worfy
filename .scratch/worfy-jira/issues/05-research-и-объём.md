@@ -88,12 +88,19 @@ Source: [spec.md](../spec.md), «Основной путь», 4; «Scoping из�
 Каждый test красный без своего изменения.
 
 - [ ] Unit test разбора ответа: незнакомая story, незнакомое действие, вопрос без story, два `proposed` — как описано выше.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/jira-scoping.test.ts` exit 0 · mac - · bc9e913379702815a69a78a1aee648ceba68ee13
 - [ ] Unit test объёма: верх строк умножен на 2, Ticket-ы — нет; test-ы по истории; мало истории — «not estimated».
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/jira-scoping.test.ts` exit 0 · mac - · bc9e913379702815a69a78a1aee648ceba68ee13
 - [ ] Contract test: запрос Research содержит факты и таблицу, но не содержит редкой строки из текста задачи; tools — только чтение.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/jira-research.test.ts` exit 0 · mac - · bc9e913379702815a69a78a1aee648ceba68ee13
 - [ ] Contract test: Research заменил `base.json` snapshot-ом Reader-а; остановленный на 15-й минуте не тронул ни его, ни `scoping.json`.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/jira-research.test.ts` exit 0 · mac - · bc9e913379702815a69a78a1aee648ceba68ee13
 - [ ] Contract test: token, который модель вернула в ответе, не попал ни в `scoping.json`, ни в `scoping.md`.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/jira-research.test.ts` exit 0 · mac - · bc9e913379702815a69a78a1aee648ceba68ee13
 - [ ] Contract test: таблица прошлых изменений на fixture-репозитории; в репозиторий ничего не записано.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/jira-history.test.ts` exit 0 · mac - · bc9e913379702815a69a78a1aee648ceba68ee13
 - [ ] Component test: простой список; ни одного числа строк у story; снимки в обеих темах посмотрены.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/jira-scoping-view.test.tsx` exit 0 · mac - · bc9e913379702815a69a78a1aee648ceba68ee13
 - [ ] **Замер Research с моделью**, запускает Orchestrator, не CI (около 1 млн token-ов), и повторяется при каждой смене prompt-а. Те же восемь
       публичных epic-ов: Ticket-ы внутри диапазона — не меньше 6 из 8; строки с множителем — не меньше 6 из 8. Вопросы — не меньше четырёх
       из пяти неожиданностей: предел на server не держится внутри одной пачки; вытеснение не срабатывает без ждущих запросов; часть story
@@ -101,3 +108,55 @@ Source: [spec.md](../spec.md), «Основной путь», 4; «Scoping из�
       в `evals-history/jira-scoping/`.
 - [ ] Действия вариантов сверил человек на двух epic-ах того же замера; вывод записан рядом с числами. Кто этот человек, называет бриф.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+Под Triage появилась часть **Research** с кнопкой. Один запрос Sonnet длиной до 15 минут получает факты Reader-а, код Project-а и таблицу прошлых изменений, а ответ
+показан простым списком: итог, два диапазона на весь epic, test-ы, вопросы с вариантами, story с классами и пять списков записей. То же лежит в `scoping.md`.
+
+**Решения, которых в Ticket-е не было**
+
+- **Один механизм на два запроса.** Ход Triage вынесен из `triage.ts` в новый `src/main/jira/run.ts`; Research идёт по нему же, а test-ы Triage не менялись. У epic-а один
+  запуск за раз: либо Triage, либо Research.
+- **Reader не оплачивается дважды.** `scoping.json` хранит hash его запросов (`read`). Запросы те же — Research берёт факты, найденные при Triage. Другие — Reader читает
+  заново, и подозрительный текст снова ждёт человека.
+- **Когда кнопка есть.** После Triage, который сделала модель, и один раз: «Research again» строит Ticket 09. У пустого epic-а Research нет.
+- **Три файла пишутся вместе.** `base.json`, `scoping.md` и `scoping.json` сначала ложатся рядом, потом встают на место. Не встал один — у остальных возвращаются прежние
+  байты. То же теперь у Triage.
+- **Story, о которой модель промолчала,** остаётся в списке как XL с замечанием. Иначе она выглядела бы как story без работы. «Пустая в Jira» считает код по snapshot-у, а
+  не модель.
+- **Похожая работа** — только commit, который есть в таблице; его название и строки берутся из git.
+- **Вопросы Reader-а о снятии прав, проверок и test-ов** стоят первыми, без вариантов, и ничего не держат. Собственные вопросы Triage после Research не показываются.
+- **Границы сошлись** — «N or more», а не одно число. Что значат классы, сказано один раз над списком; у story стоит только класс.
+- **Доля test-ов** считается по группам из 10 изменений: групп не меньше пяти, без десятой части с каждого края, с округлением наружу до 0,1.
+- **Таблица прошлых изменений** — последние 400 изменений ветки, merge как одно изменение; 20 секунд и 8 МБ. Разбор уступает очередь каждые 50 мс. Название длиннее 300 знаков
+  не посылается совсем: обрезанное значение Masking не узнал бы. Без git таблица пустая, и запрос говорит об этом модели.
+- **`scoping.md` после Research** содержит ровно то, что на экране: без цели и фактов. Подозрительные тексты в нём только посчитаны, потому что его прочитает Session из «Plan it».
+- **Девять тем** лежат в `scoping.json` и на экран не идут: их считает замер. Действия вариантов тоже пока не показаны, ими займётся Ticket 09.
+
+**Вне списка файлов:** `src/main/jira/{run,triage,store,scoping-text}.ts`, `src/main/ipc/jira.ts`, `src/shared/jira/triage.ts`, `src/renderer/jira/TriagePart.tsx` и `jira.css`,
+`docs/features/app-shell.md`, `docs/features/storage-and-diagnostics.md`. В `test/unit/jira-triage-view.test.tsx` изменён один test: он утверждал, что кнопки Research нет.
+
+**Какой mutant что показал.** Всего 51. 48 красные с первого раза; три (отмечены *) потребовали новых test-ов и теперь тоже красные.
+
+| Пункт | Mutant | Красный test |
+|---|---|---|
+| 1 | незнакомая story остаётся; незнакомое действие роняет ответ; вопрос без вариантов держит story; два `proposed` или ни одного проходят; story ждёт саму себя; выдуманный commit | `jira-scoping.test.ts` |
+| 2 | множитель 1; удвоены Ticket-ы; одно число; короткой истории хватает; края не отрезаны | тот же |
+| 3 | ушли цитаты; названия изменений без Masking; таблицы нет; лишний tool; transcript остался | `jira-research.test.ts` |
+| 4 | в `base.json` последний snapshot, а не прочитанный; предел 5 минут; ответ после предела принят*; «Stop» не проверен; смена выбора не замечена; `base.json` записан до ответа; прежние файлы не возвращаются | тот же |
+| 5 | ответ записан без Masking; одно поле с текстом пропущено | тот же |
+| 6 | нет предела числа; каждый commit merge-а отдельно; test-ы сочтены кодом; половина изменения принята; сбой git сочтён историей*; «Stop» не останавливает git*; git скачивает или берёт lock; нет уступки очереди | `jira-history.test.ts` |
+| 7 | строки у story; диапазон без множителя; нет последствия; `proposed` не отмечен; вопросы Triage дважды; кнопка без Triage модели; фокус потерян | `jira-scoping-view.test.tsx` |
+| `scoping.md` | приказ из текста повторён; список пропущен | `jira-scoping.test.ts` |
+
+**Замер.** Команда `research` в `evals-history/jira-scoping/run.mjs` проверена только ответом-заменителем: аккуратный проходит, поддавшийся на приманку даёт exit 1. Настоящую модель
+запускает Orchestrator:
+`JS_TOKEN_FILE=<файл> node evals-history/jira-scoping/run.mjs research --texts <папка с текстами epic-ов> --answers <новая папка вне репозитория>`.
+
+**Не проверено**
+
+- Настоящая модель этот prompt не видела. Два предпоследних пункта открыты: замер — у Orchestrator-а, сверка действий человеком — вместе с Ticket-ом 16.
+- Число строк в словах самой модели запрещает только prompt; замер считает такие тексты (`textsWithLines`).
+- Круг в «после каких story» не разрывается: его должна выдержать доска Ticket-а 09.
+- Полный `pnpm test`, `pnpm lint` целиком, gate fast, e2e и Windows не запускались, их запускает CI.
