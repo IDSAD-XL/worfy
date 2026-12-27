@@ -356,13 +356,26 @@ describe('the permission card', () => {
       expect((await reasonOf({ reason: ' guard:\r\n\twrite\u202E a\u2028file\n' }))?.textContent).toBe('Why it asks: guard: write\\u202E a\\u2028file')
     })
 
-    it('one of 300 characters is whole; a longer one is cut, whole in the tooltip', async () => {
+    it('one of 300 characters is whole; a longer one is cut, longer in the tooltip', async () => {
       const whole = await reasonOf({ reason: '\u{1F600}'.repeat(300) })
       expect(whole?.textContent).toBe(`Why it asks: ${'\u{1F600}'.repeat(300)}`)
       expect(whole?.getAttribute('title')).toBeNull()
       const cut = await reasonOf({ reason: `${'\u{1F600}'.repeat(300)}\u200Bend` })
       expect(cut?.textContent).toBe(`Why it asks: ${'\u{1F600}'.repeat(300)}…`)
       expect(cut?.getAttribute('title')).toBe(`${'\u{1F600}'.repeat(300)}\\u200Bend`)
+    })
+
+    it('its length counts as it is shown: hidden characters spelled out, none cut in two; the tooltip has an end too', async () => {
+      const line = await reasonOf({ reason: `a${'\u200B'.repeat(1_000)}` })
+      // 6 characters each: 49 of them and the "a" are 295, 333 are 1999.
+      expect(line?.textContent).toBe(`Why it asks: a${'\\u200B'.repeat(49)}…`)
+      expect(line?.getAttribute('title')).toBe(`a${'\\u200B'.repeat(333)}…`)
+      expect((await reasonOf({ reason: 'x'.repeat(1_000_000) }))?.getAttribute('title')).toBe(`${'x'.repeat(2_000)}…`)
+    })
+
+    it('the hidden characters of what stands above the input, the reason of Codex or a description, are spelled out', async () => {
+      await renderTranscript([request({ description: 'Writes a\u202Eb' })])
+      expect(screen.getByText('Writes a\\u202Eb')).toBeTruthy()
     })
 
     it('no line without a reason; the one Codex gives stands once, in its place', async () => {

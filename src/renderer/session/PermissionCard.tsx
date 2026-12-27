@@ -280,14 +280,28 @@ function accessNotes(toolName: string, input: unknown): AccessNote[] {
   ]
 }
 
-/** Longest reason the card shows; the tooltip has a longer one whole. */
+/** Longest reason the card shows, and the tooltip of one that is longer. */
 const REASON_MAX = 300
+const REASON_TOOLTIP_MAX = 2000
 
-/** Why the Vendor asks, on one line: `text` as the card shows it, `whole` for the tooltip of one that was cut. */
-function reasonLine(reason: string): { text: string; whole: string | undefined } {
-  const line = [...reason.replace(/[ \t\r\n]+/gu, ' ').trim()]
-  const whole = visible(line.join(''))
-  return line.length <= REASON_MAX ? { text: whole, whole: undefined } : { text: `${visible(line.slice(0, REASON_MAX).join(''))}…`, whole }
+/** `line` as shown (visible()), cut to `max` shown characters with an ellipsis, never inside a `\uXXXX`. */
+function shownTo(line: string, max: number): { text: string; cut: boolean } {
+  let text = ''
+  let length = 0
+  for (const character of line) {
+    const shown = visible(character)
+    length += shown === character ? 1 : shown.length
+    if (length > max) return { text: `${text}…`, cut: true }
+    text += shown
+  }
+  return { text, cut: false }
+}
+
+/** Why the Vendor asks, on one line: `text` as the card shows it, `tooltip` for one that was cut there. */
+function reasonLine(reason: string): { text: string; tooltip: string | undefined } {
+  const line = reason.replace(/[ \t\r\n]+/gu, ' ').trim()
+  const { text, cut } = shownTo(line, REASON_MAX)
+  return { text, tooltip: cut ? shownTo(line, REASON_TOOLTIP_MAX).text : undefined }
 }
 
 /** How a request was resolved, from the Session's events; null while it is open. */
@@ -344,7 +358,7 @@ export function PermissionCard({ request, sessionId }: PermissionCardProps) {
                   {command === null ? visible(request.subject) : visibleLines(request.subject)}
                 </span>
               </div>
-              {description !== null ? <div className="w-permission__description">{description}</div> : null}
+              {description !== null ? <div className="w-permission__description">{visibleLines(description)}</div> : null}
               <pre className={`w-permission__input w-mono${command !== null ? ' w-permission__input--command' : ''}`} data-testid="permission-input">
                 {permissionInputText(request.toolName, request.input)}
               </pre>
@@ -361,7 +375,7 @@ export function PermissionCard({ request, sessionId }: PermissionCardProps) {
             </div>
           ))}
           {reason !== null ? (
-            <div className="w-permission__note w-mono" data-testid="permission-reason" title={reason.whole}>
+            <div className="w-permission__note w-mono" data-testid="permission-reason" title={reason.tooltip}>
               Why it asks: {reason.text}
             </div>
           ) : null}

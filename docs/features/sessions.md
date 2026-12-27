@@ -500,8 +500,8 @@ call asks for: "Asks to run outside the sandbox" for one with `dangerouslyDisabl
 limit of the call (`timeout`, `timeout_ms`), which allows nothing more. A Monitor of a WebSocket has no command, so its
 input shows as JSON. Hidden characters — control,
 format (bidi) and line-separator ones — are spelled out as `\uXXXX` in the command, the input, the paths, the domains and
-the buttons; a tab and a line break inside a command stay as they are. The agent's own description of the call is shown as
-it wrote it.
+the buttons, and in the description of the call; a tab and a line break inside a command stay as they are. The description is
+the agent's own, in its words.
 
 Below that the line "Why it asks: <reason>" says why Claude Code did not let the call through by itself. Claude Code
 gives a reason for some of its requests only; one without a reason has no such line. worfy puts the reasons it knows into plain
@@ -514,8 +514,8 @@ words:
 | `This shell -c script runs rm and could not be checked` | The script in this command deletes files with rm, and Claude Code could not check which ones |
 | `Dangerous rm operation on statically-unresolvable target: <target>` (`rmdir` too) | Claude Code cannot tell before the command runs what its rm would delete: <target> |
 
-Any other reason, that of a hook among them, is shown as it came: on one line, its hidden characters as `\uXXXX`, cut after
-300 characters, with the whole of it in the tooltip. On a Linked machine the reason is [masked](masking.md) like the rest of the
+Any other reason, that of a hook among them, is shown as it came but for its terminal colour codes, which are left out: on one
+line, its hidden characters as `\uXXXX`, cut after 300 characters as shown. The tooltip of one that is cut has up to 2000. On a Linked machine the reason is [masked](masking.md) like the rest of the
 request. The card of a request that Auto-approval parked says why it waits instead ([Auto-approval](auto-approval.md)).
 
 A request is cancelled by an Interrupt, by closing the Session, by a crash and when Claude Code aborts it. The card then

@@ -45,6 +45,9 @@ describe('permission_request of Claude', () => {
     ['This shell -c script runs rm and could not be checked', 'The script in this command deletes files with rm, and Claude Code could not check which ones'],
     ['Dangerous rm operation on statically-unresolvable target', 'Claude Code cannot tell before the command runs what its rm would delete'],
     ['Dangerous rmdir operation on statically-unresolvable target: $T/a: b', 'Claude Code cannot tell before the command runs what its rmdir would delete: $T/a: b'],
+    // Terminal codes go, as the SDK says the reason may carry them.
+    ['\u001B[1mThis command requires approval \u001B[22m', 'No permission rule allows this command'],
+    ['\u001B[31mguard:\u001B[0m look twice', 'guard: look twice'],
     // Not known, or known with more text: as Claude Code gave it.
     ['guard: write the script to a file\n and run it', 'guard: write the script to a file\n and run it'],
     ['This command requires approval by the team', 'This command requires approval by the team'],
@@ -57,7 +60,7 @@ describe('permission_request of Claude', () => {
     permissions.cancelAll()
   })
 
-  it.each([undefined, '', ' \n'])('carries no reason when Claude Code gives none (%j)', (decisionReason) => {
+  it.each([undefined, '', ' \n', '\u001B[1m \u001B[22m'])('carries no reason when Claude Code gives none (%j)', (decisionReason) => {
     const { requests, canUseTool, permissions } = gate()
     void canUseTool('Bash', BASH, { signal: new AbortController().signal, decisionReason })
     expect(requests()).toHaveLength(1)
