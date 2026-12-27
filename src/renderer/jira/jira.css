@@ -1,0 +1,239 @@
+/* The Jira view (JiraView.tsx, JiraState.tsx), after the prototype the owner accepted: a list on the left, the epic on the
+   right. Values come from tokens.css only, so both themes come for free. */
+
+.w-shell__content--jira {
+  background: var(--bg);
+}
+.w-jira {
+  height: 100%;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: clamp(200px, 36%, 340px) minmax(0, 1fr);
+  color: var(--text);
+}
+.w-jira__closed {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 14px 20px 20px;
+}
+.w-jira__list,
+.w-jira__epic {
+  min-width: 0;
+  min-height: 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 20px 20px;
+  overflow: hidden auto;
+}
+.w-jira__list {
+  border-right: 1px solid var(--border);
+  background: var(--surface);
+}
+.w-jira__title {
+  margin: 0;
+  font-size: var(--text-15);
+  line-height: 20px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.w-jira__label {
+  display: block;
+  margin: 0;
+  font-size: var(--text-12);
+  line-height: 17px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.w-jira__rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.w-jira__rows:empty {
+  display: none;
+}
+.w-jira-muted,
+.w-jira-error,
+.w-jira-empty {
+  margin: 0;
+  font-size: var(--text-12);
+  line-height: 17px;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+.w-jira-error {
+  color: var(--blocked-text);
+}
+.w-jira-empty {
+  padding: var(--space-3);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-node);
+}
+
+/* ── the field ── */
+.w-jira-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: var(--space-2);
+}
+.w-jira-field__row {
+  display: flex;
+  gap: var(--space-2);
+}
+.w-jira-field__input {
+  flex: 1;
+  min-width: 0;
+  height: var(--row-height);
+  box-sizing: border-box;
+  padding: 0 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-button);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-13);
+}
+.w-jira-field__input::placeholder {
+  color: var(--text-muted);
+}
+.w-jira-field__input[aria-invalid='true'] {
+  border-color: var(--span-problem);
+}
+
+/* ── a row In work, and a story ── */
+.w-jira-row,
+.w-jira-story {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 10px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-node);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+}
+.w-jira-row[aria-current='true'] {
+  border-color: var(--primary);
+  background: var(--selected);
+}
+.w-jira-row__name {
+  font-size: var(--text-13);
+  line-height: 18px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.w-jira-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px var(--space-2);
+  font-size: var(--text-11);
+  line-height: 18px;
+  color: var(--text-muted);
+}
+
+/* ── the epic ── */
+.w-jira__epic {
+  padding-top: 0;
+}
+.w-jira__epic > :first-child {
+  margin-top: 14px;
+}
+.w-jira-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-4);
+  margin: 0 -20px;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.w-jira__epic > .w-jira-head:first-child {
+  margin-top: 0;
+}
+.w-jira-head:not(:first-child) {
+  border-top: 1px solid var(--border);
+}
+.w-jira-head__words {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+.w-jira-head__name {
+  margin: 0 0 var(--space-1);
+  font-size: var(--text-20);
+  line-height: 25px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.w-jira-head__buttons {
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
+}
+
+/* ── why Jira is not read now (JiraState.tsx) ── */
+.w-jira-state {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 10px var(--space-3);
+  border-radius: var(--radius-node);
+  background: var(--blocked-bg);
+}
+.w-jira-state__text {
+  margin: 0;
+  min-width: 0;
+  font-size: var(--text-13);
+  line-height: 18px;
+  color: var(--blocked-text);
+  overflow-wrap: anywhere;
+}
+.w-jira-state > .w-button {
+  flex: none;
+}
+
+/* ── the question before Unlink ── */
+.w-jira-dialog {
+  width: 420px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 32px);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-popover);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-node);
+  overflow: hidden auto;
+}
+.w-jira-dialog__text {
+  margin: 0;
+  font-size: var(--text-13);
+  line-height: 18px;
+}
+.w-jira-dialog__list {
+  padding-left: var(--space-4);
+}
+.w-jira-dialog__buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}

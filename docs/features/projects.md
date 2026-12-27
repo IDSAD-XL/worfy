@@ -696,7 +696,8 @@ holds worfy up. Removing the Project from the list does not end its pause.
   to the Orchestrator of the Project.
 - "Remove from list" acts at once, without a question, unless the Project's [Canvas](canvas.md) has changes that cannot be
   written to the disk (the next item). The Project leaves the list. If it was the active one, the first of
-  the rest becomes active, or none. Its data folder stays, so a Project added again finds its settings there. Its Orchestrator closes, and
+  the rest becomes active, or none. Its data folder stays, so a Project added again finds its settings there; only the pictures
+  of its Cards and what worfy read of Jira are deleted. Its Orchestrator closes, and
   so do the shells of its [Terminals](terminal.md). Its other Sessions stay open and are masked on by the settings it had
   last ([Masking](masking.md)). The repository and the Harness Profile are not touched, so the Project's
   paths stay in the gate registry: connecting the same folder again, alone or as one repository of a folder above several,

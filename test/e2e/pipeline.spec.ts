@@ -178,24 +178,25 @@ test('the Pipeline tab shows the board, a claim moves a card without a reload, a
   }
 })
 
-/** The tooltips of the seven View buttons, as the view registry (src/renderer/shell/views.tsx) gives them. */
+/** The tooltips of the eight View buttons, as the view registry (src/renderer/shell/views.tsx) gives them. */
 const VIEW_TOOLTIPS: Record<string, string> = {
   canvas: 'Canvas',
   session: 'Session view',
   pipeline: 'Pipeline board',
   history: 'Run history',
   'pull-requests': 'Pull requests of the open Project',
+  jira: 'Jira epics of the open Project',
   acceptance: 'Checks that wait for you',
   schedules: 'Schedules — sessions that start by time on this machine',
 }
-const VIEW_NAMES: Record<string, string> = { canvas: 'Canvas', session: 'Session', pipeline: 'Pipeline', history: 'Runs', 'pull-requests': 'Pull requests', acceptance: 'Acceptance', schedules: 'Schedules' }
+const VIEW_NAMES: Record<string, string> = { canvas: 'Canvas', session: 'Session', pipeline: 'Pipeline', history: 'Runs', 'pull-requests': 'Pull requests', jira: 'Jira', acceptance: 'Acceptance', schedules: 'Schedules' }
 
 test('the View buttons keep their names and tooltips in every zone; the header and the footer keep their labels in a window over 1100 px', async () => {
   const launched = await launch()
   try {
     const { app, window } = launched
-    // The default layout (worfy-layout ticket 04): two buttons in the header, two on the rail, three in the footer.
-    const zones: Record<string, string> = { canvas: 'header', session: 'header', 'pull-requests': 'rail', acceptance: 'rail', pipeline: 'footer', history: 'footer', schedules: 'footer' }
+    // The default layout (worfy-layout ticket 04): two buttons in the header, three on the rail, three in the footer.
+    const zones: Record<string, string> = { canvas: 'header', session: 'header', 'pull-requests': 'rail', jira: 'rail', acceptance: 'rail', pipeline: 'footer', history: 'footer', schedules: 'footer' }
     const sizes = [
       { width: 1280, labels: true },
       { width: 1600, labels: true },
@@ -212,9 +213,9 @@ test('the View buttons keep their names and tooltips in every zone; the header a
         const button = viewButton(window, id)
         await expect(button).toHaveAttribute('data-zone', zone)
         await expect(button).toHaveAttribute('aria-label', VIEW_NAMES[id] ?? id)
-        // The tooltip is the view registry's (worfy-layout 01); Runs and Pull requests without a Project say to open one.
+        // The tooltip is the view registry's (worfy-layout 01); Runs, Pull requests and Jira without a Project say to open one.
         // The header and the footer show it natively (`title`); the rail with the kit Tooltip, heard as the description.
-        const tooltip = new RegExp(`^(?:${VIEW_TOOLTIPS[id]}|Open a Project to see its (?:Runs|pull requests))$`, 'u')
+        const tooltip = new RegExp(`^(?:${VIEW_TOOLTIPS[id]}|Open a Project to see its (?:Runs|pull requests|Jira epics))$`, 'u')
         if (zone === 'rail' && (await button.isEnabled())) await expect(button).toHaveAttribute('aria-description', tooltip)
         else await expect(button).toHaveAttribute('title', tooltip)
         // Labels in the header (one to three buttons) and the footer over 1100 px; the rail shows icons alone.

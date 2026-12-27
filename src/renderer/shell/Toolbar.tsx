@@ -15,6 +15,7 @@ const items = collectExtensions(import.meta.glob('./toolbar/*.tsx', { eager: tru
  * (flight-recorder/RunHistoryView.tsx) — has the `Runs` button, which opens it at the active
  * Project's newest Run (openRunHistory); its other entries open it too, Esc leaves it.
  * `pull-requests` — the PR inbox of the active Project (pr-inbox/PrInboxView.tsx).
+ * `jira` — the Jira epics of the active Project (jira/JiraView.tsx, worfy-jira ticket 01).
  * `acceptance` — the checks that wait for the owner in every Project (acceptance/AcceptanceView.tsx) — has the count
  * of Ready to check; it needs no open Project.
  * `schedules` — the Schedules of the window's Machine in every Project (schedules/SchedulesView.tsx, worfy-schedules ticket
@@ -23,7 +24,7 @@ const items = collectExtensions(import.meta.glob('./toolbar/*.tsx', { eager: tru
  * `changes` — the Changes of a Ticket (changes/ChangesView.tsx) — has no button either: without a Ticket it has nothing
  * to show; openChanges (changes/open.ts) opens it, its button back and Esc leave it.
  */
-export type ShellView = 'canvas' | 'session' | 'pipeline' | 'history' | 'pull-requests' | 'acceptance' | 'schedules' | 'story' | 'changes' | 'epic-overview'
+export type ShellView = 'canvas' | 'session' | 'pipeline' | 'history' | 'pull-requests' | 'jira' | 'acceptance' | 'schedules' | 'story' | 'changes' | 'epic-overview'
 
 /** The Project the window shows. Until Projects exist (ticket 04) the toolbar shows none. */
 export interface ToolbarProject {

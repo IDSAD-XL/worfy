@@ -11,6 +11,7 @@ import { z } from 'zod'
 import { CARD_PICTURES_DIR } from '../../shared/images'
 import type { ProjectsState, ProjectView } from '../../shared/ipc/projects'
 import { harnessScriptEnv, type HarnessScriptEnvSource } from '../harness/script-env'
+import { JIRA_DIR } from '../jira/store'
 import { readJsonFile, writeJsonFile } from '../storage/json-file'
 import { claudeHome, dataRoot } from '../storage/paths'
 import { removeTree } from '../storage/remove'
@@ -35,6 +36,8 @@ export type StoredProject = z.output<typeof storedProjectSchema>
 const projectsFileSchema = z.object({
   projects: z.array(storedProjectSchema),
   activeId: z.string().nullable(),
+  /** Removed Projects whose `jira/` was still held open (Windows): deleted when the list is next read or changed. */
+  jiraLeft: z.array(z.string().min(1)).optional(),
 })
 type ProjectsFile = z.output<typeof projectsFileSchema>
 
@@ -146,9 +149,23 @@ export class ProjectStore {
       const activeId = saved.projects.some((project) => project.id === saved.activeId) ? saved.activeId : null
       // A list saved on Windows before the paths were resolved holds git's `C:/…` spelling.
       const projects = saved.projects.map((project) => ({ ...project, path: resolvePath(project.path) }))
-      this.loaded = { projects, activeId }
+      this.loaded = { projects, activeId, ...this.withoutJira((saved.jiraLeft ?? []).filter((id) => !projects.some((project) => project.id === id))) }
     }
     return this.loaded
+  }
+
+  /** Deletes the Jira view's folder of each removed Project of `ids`: it holds the text of a team (worfy-jira ticket 01). Answers with those still there. */
+  private withoutJira(ids: readonly string[]): Pick<ProjectsFile, 'jiraLeft'> {
+    const left = ids.filter((id) => {
+      try {
+        removeTree(join(this.dataDir(id), JIRA_DIR))
+        return false
+      } catch (error) {
+        console.warn(`[projects] the Jira files of ${id} could not be deleted; the next try is at the next change of the list`, error)
+        return true
+      }
+    })
+    return left.length === 0 ? {} : { jiraLeft: left }
   }
 
   private commit(next: ProjectsFile): void {
@@ -317,7 +334,9 @@ export class ProjectStore {
 
     mkdirSync(this.dataDir(id), { recursive: true })
     ensureProjectSettings(this.dataDir(id))
-    this.commit({ projects: existing ? projects : [...projects, project], activeId: options.keepActive === true ? activeId : id })
+    // Added again, the Project starts without what its removal should have deleted.
+    const jiraLeft = this.withoutJira(this.data().jiraLeft ?? []).jiraLeft?.filter((left) => left !== id) ?? []
+    this.commit({ projects: existing ? projects : [...projects, project], activeId: options.keepActive === true ? activeId : id, ...(jiraLeft.length === 0 ? {} : { jiraLeft }) })
 
     const notice = resolved.notice ?? (existing ? `${project.name} is already in the list.` : null)
     return { status: 'added', project, notice }
@@ -329,8 +348,9 @@ export class ProjectStore {
   }
 
   /**
-   * Removes the Project from the list; its data folder is kept, but for its Card pictures, which go
-   * with the Project (ADR-0120, item 7; worfy-results ticket 07). With `keepActive` the active
+   * Removes the Project from the list; its data folder is kept, but for its Card pictures and its Jira
+   * files, which go with the Project (ADR-0120, item 7; worfy-results ticket 07; worfy-jira ticket 01).
+   * Jira files that Windows holds open go at the next try, which the list remembers (`jiraLeft`). With `keepActive` the active
    * Project may not be removed (a Linked machine does not switch the screens of this Machine,
    * worfy-link ticket 08): that throws, and nothing changes.
    */
@@ -339,7 +359,7 @@ export class ProjectStore {
     const { projects, activeId } = this.data()
     if (options.keepActive === true && activeId === id) throw new Error(`${this.get(id).name} is the active Project of this Machine; only its own screen removes it`)
     const rest = projects.filter((project) => project.id !== id)
-    this.commit({ projects: rest, activeId: activeId === id ? (rest[0]?.id ?? null) : activeId })
+    this.commit({ projects: rest, activeId: activeId === id ? (rest[0]?.id ?? null) : activeId, ...this.withoutJira([...(this.data().jiraLeft ?? []), id]) })
     try {
       removeTree(join(this.dataDir(id), CARD_PICTURES_DIR))
     } catch (error) {

@@ -1,7 +1,8 @@
 # 01: Вид Jira — открыть epic по ключу, начать работу, увидеть story
 
 Type: task
-Status: open
+Status: claimed 2026-12-27T09:53Z
+Branch: worfy-jira/01
 Blocked by: —
 Source: [spec.md](../spec.md), «Основной путь», 0–2; «Данные»; «Швы в коде»; «Как проверяем»; «Решения Orchestrator-а»; «Wave-ы», Wave 1
 

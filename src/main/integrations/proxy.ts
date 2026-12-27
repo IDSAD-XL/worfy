@@ -226,7 +226,7 @@ interface Live {
 }
 
 /** Why a call or a list failed. */
-type Failure =
+export type Failure =
   | { kind: 'sign-in' }
   | { kind: 'gone' }
   /** The service forgot the session (404): open again once. */
@@ -241,6 +241,9 @@ type Failure =
    * service failed to answer (oauth.ts, refreshFailed; worfy-polish ticket 330): an error too, but the connection stays.
    */
   | { kind: 'connection'; message: string; refresh?: true }
+
+/** What request answers: the service's answer, its secrets hidden, or why there is none. */
+export type IntegrationAnswer = { ok: true; result: McpToolResult } | { ok: false; failure: Failure | { kind: 'timeout' } }
 
 /** An Integration that is no longer on the Machine. */
 class IntegrationGone extends Error {}
@@ -404,8 +407,30 @@ export class IntegrationProxy {
     throw new Error(`${label}: ${failure.kind === 'expired' ? 'the service ended the session twice in a row' : failure.message}`)
   }
 
-  /** Calls `tool` of Integration `id` with `args`; never throws. */
-  private async callTool(id: string, label: string, tool: string, args: unknown, signal: AbortSignal | undefined): Promise<McpToolResult> {
+  /**
+   * Calls `tool` of Integration `id` for worfy itself, not for a model (worfy-jira ticket 01): the answer or the kind of
+   * the failure, never a text to read the kind from. `timeoutMs` bounds the whole wait, a connection still opening
+   * included; a call that has not gone out by then never does. Never throws. The caller holds the list of tools it may
+   * call: no Project's filter is applied here.
+   */
+  async request(id: string, tool: string, args: Record<string, unknown>, timeoutMs: number): Promise<IntegrationAnswer> {
+    const over = new AbortController()
+    let timer: NodeJS.Timeout | undefined
+    const late = new Promise<IntegrationAnswer>((resolve) => {
+      timer = setTimeout(() => {
+        resolve({ ok: false, failure: { kind: 'timeout' } })
+        over.abort()
+      }, timeoutMs)
+    })
+    try {
+      return await Promise.race([this.answerOf(id, tool, args, over.signal), late])
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  /** The answer of `tool` of Integration `id`, its secrets hidden, or why there is none; never throws. */
+  private async answerOf(id: string, tool: string, args: unknown, signal: AbortSignal | undefined): Promise<{ ok: true; result: McpToolResult } | { ok: false; failure: Failure }> {
     const outcome = await this.withConnection(id, async (live) => {
       const answer = await live.client.callTool({ name: tool, arguments: (args ?? {}) as Record<string, unknown> }, undefined, {
         timeout: this.options.callTimeoutMs ?? CALL_TIMEOUT_MS,
@@ -414,10 +439,15 @@ export class IntegrationProxy {
       // An OAuth Integration's access token may have been refreshed on this connection: hide the kept ones too.
       return { answer: answer as McpToolResult, secrets: [...live.secrets, ...this.secretsOf(id)] }
     }, signal)
-    if (outcome.ok) {
-      this.setStatus(id, { status: { state: 'signed-in' } })
-      return scrubResult(outcome.value.answer, outcome.value.secrets)
-    }
+    if (!outcome.ok) return outcome
+    this.setStatus(id, { status: { state: 'signed-in' } })
+    return { ok: true, result: scrubResult(outcome.value.answer, outcome.value.secrets) }
+  }
+
+  /** Calls `tool` of Integration `id` with `args` for a Session; never throws. */
+  private async callTool(id: string, label: string, tool: string, args: unknown, signal: AbortSignal | undefined): Promise<McpToolResult> {
+    const outcome = await this.answerOf(id, tool, args, signal)
+    if (outcome.ok) return outcome.result
     const failure = outcome.failure
     const refusal = (text: string): McpToolResult => ({ content: [{ type: 'text', text }], isError: true })
     switch (failure.kind) {

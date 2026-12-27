@@ -100,7 +100,7 @@ function useLayout(viewButtons: ViewButtons | undefined): void {
 }
 
 function views(over: Partial<ViewSwitch> = {}): ViewSwitch {
-  return { layout: { header: ['canvas', 'session'], rail: ['pull-requests', 'acceptance'], footer: ['pipeline', 'history', 'schedules'] }, view: 'canvas', project: PROJECT, onViewChange: () => {}, ...over }
+  return { layout: { header: ['canvas', 'session'], rail: ['pull-requests', 'jira', 'acceptance'], footer: ['pipeline', 'history', 'schedules'] }, view: 'canvas', project: PROJECT, onViewChange: () => {}, ...over }
 }
 
 beforeEach(() => useLayout(undefined))
@@ -120,7 +120,7 @@ describe('the default layout', () => {
   it('puts Canvas and Session in the header, Pull requests and Acceptance on the rail, Pipeline, Runs and Schedules in the footer', () => {
     render(<AppShell />)
     expect(names(header())).toEqual(['Canvas', 'Session'])
-    expect(names(rail())).toEqual(['Pull requests', 'Acceptance'])
+    expect(names(rail())).toEqual(['Pull requests', 'Jira', 'Acceptance'])
     expect(names(footer())).toEqual(['Pipeline', 'Runs', 'Schedules'])
   })
 
@@ -342,13 +342,13 @@ describe('the badges', () => {
     ready(1)
     render(<AppShell project={PROJECT} />)
     fireEvent.click(screen.getByRole('button', { name: 'Hide sidebar' }))
-    expect(names(header())).toEqual(['Canvas', 'Session', 'Pull requests', 'Acceptance'])
+    expect(names(header())).toEqual(['Canvas', 'Session', 'Pull requests', 'Jira', 'Acceptance'])
     expect(header().querySelector('.w-view-zone__line')).not.toBeNull()
     expect(within(header()).getByTestId('acceptance-tab-count').textContent).toBe('1')
     expect(within(header()).queryByTestId('view-button-window')).toBeNull()
     // The choice is kept for the next case (sidebar-visibility.ts): back as it was.
     fireEvent.click(screen.getByRole('button', { name: 'Show sidebar' }))
-    expect(names(rail())).toEqual(['Pull requests', 'Acceptance'])
+    expect(names(rail())).toEqual(['Pull requests', 'Jira', 'Acceptance'])
   })
 })
 
@@ -394,7 +394,7 @@ describe('the menu of a View button (ticket 05)', () => {
     fireEvent.contextMenu(within(footer()).getByRole('button', { name: 'Runs' }), { clientX: 40, clientY: 700 })
     fireEvent.click(item('Header'))
     expect(screen.queryByRole('menu')).toBeNull()
-    expect(patches).toEqual([{ viewButtons: { header: ['canvas', 'session', 'history'], rail: ['pull-requests', 'acceptance'], footer: ['pipeline', 'schedules'] } }])
+    expect(patches).toEqual([{ viewButtons: { header: ['canvas', 'session', 'history'], rail: ['pull-requests', 'jira', 'acceptance'], footer: ['pipeline', 'schedules'] } }])
     await answered()
     expect(names(header())).toEqual(['Canvas', 'Session', 'Runs'])
     expect(names(footer())).toEqual(['Pipeline', 'Schedules'])
@@ -402,7 +402,7 @@ describe('the menu of a View button (ticket 05)', () => {
   })
 
   it('opens with Shift+F10 on the focused button; Reset layout takes the field away, and every zone is the default again', async () => {
-    useLayout({ header: ['canvas'], rail: ['session', 'pull-requests', 'acceptance'], footer: ['pipeline', 'history', 'schedules'] })
+    useLayout({ header: ['canvas'], rail: ['session', 'pull-requests', 'jira', 'acceptance'], footer: ['pipeline', 'history', 'schedules'] })
     render(<AppShell project={PROJECT} />)
     const session = within(rail()).getByRole('button', { name: 'Session' })
     session.focus()
@@ -414,7 +414,7 @@ describe('the menu of a View button (ticket 05)', () => {
     expect(patches).toEqual([{ viewButtons: null }])
     await answered()
     expect(names(header())).toEqual(['Canvas', 'Session'])
-    expect(names(rail())).toEqual(['Pull requests', 'Acceptance'])
+    expect(names(rail())).toEqual(['Pull requests', 'Jira', 'Acceptance'])
     expect(document.activeElement).toBe(viewButton('session'))
   })
 
@@ -423,9 +423,9 @@ describe('the menu of a View button (ticket 05)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Hide sidebar' }))
     fireEvent.contextMenu(within(header()).getByRole('button', { name: 'Canvas' }), { clientX: 80, clientY: 20 })
     fireEvent.click(item('Sidebar'))
-    expect(patches).toEqual([{ viewButtons: { header: ['session'], rail: ['pull-requests', 'acceptance', 'canvas'], footer: ['pipeline', 'history', 'schedules'] } }])
+    expect(patches).toEqual([{ viewButtons: { header: ['session'], rail: ['pull-requests', 'jira', 'acceptance', 'canvas'], footer: ['pipeline', 'history', 'schedules'] } }])
     await answered()
-    expect(names(header())).toEqual(['Session', 'Pull requests', 'Acceptance', 'Canvas'])
+    expect(names(header())).toEqual(['Session', 'Pull requests', 'Jira', 'Acceptance', 'Canvas'])
     expect(viewButton('canvas')?.dataset.zone).toBe('rail')
     expect(document.activeElement).toBe(viewButton('canvas'))
     // The rail's buttons drawn in the header have the menu too: their zone is the rail.
@@ -443,7 +443,7 @@ describe('the keys that move a View button within its zone (ticket 05)', () => {
     const canvas = within(header()).getByRole('button', { name: 'Canvas' })
     canvas.focus()
     fireEvent.keyDown(canvas, { key: 'ArrowRight', altKey: true })
-    expect(patches).toEqual([{ viewButtons: { header: ['session', 'canvas'], rail: ['pull-requests', 'acceptance'], footer: ['pipeline', 'history', 'schedules'] } }])
+    expect(patches).toEqual([{ viewButtons: { header: ['session', 'canvas'], rail: ['pull-requests', 'jira', 'acceptance'], footer: ['pipeline', 'history', 'schedules'] } }])
     await answered()
     expect(names(header())).toEqual(['Session', 'Canvas'])
     expect(document.activeElement).toBe(within(header()).getByRole('button', { name: 'Canvas' }))
@@ -474,11 +474,11 @@ describe('the keys that move a View button within its zone (ticket 05)', () => {
     expect(patches).toEqual([])
     fireEvent.keyDown(pulls, { key: 'ArrowDown', altKey: true })
     await answered()
-    expect(names(rail())).toEqual(['Acceptance', 'Pull requests'])
+    expect(names(rail())).toEqual(['Jira', 'Pull requests', 'Acceptance'])
     expect(document.activeElement).toBe(within(rail()).getByRole('button', { name: 'Pull requests' }))
     fireEvent.keyDown(document.activeElement!, { key: 'ArrowUp', altKey: true })
     await answered()
-    expect(names(rail())).toEqual(['Pull requests', 'Acceptance'])
+    expect(names(rail())).toEqual(['Pull requests', 'Jira', 'Acceptance'])
     const runs = within(footer()).getByRole('button', { name: 'Runs' })
     runs.focus()
     fireEvent.keyDown(runs, { key: 'ArrowLeft', altKey: true })
@@ -493,13 +493,16 @@ describe('the keys that move a View button within its zone (ticket 05)', () => {
     const acceptance = within(header()).getByRole('button', { name: 'Acceptance' })
     acceptance.focus()
     fireEvent.keyDown(acceptance, { key: 'ArrowLeft', altKey: true })
-    expect(patches).toEqual([{ viewButtons: { header: ['canvas', 'session'], rail: ['acceptance', 'pull-requests'], footer: ['pipeline', 'history', 'schedules'] } }])
+    expect(patches).toEqual([{ viewButtons: { header: ['canvas', 'session'], rail: ['pull-requests', 'acceptance', 'jira'], footer: ['pipeline', 'history', 'schedules'] } }])
     await answered()
-    expect(names(header())).toEqual(['Canvas', 'Session', 'Acceptance', 'Pull requests'])
+    expect(names(header())).toEqual(['Canvas', 'Session', 'Pull requests', 'Acceptance', 'Jira'])
     expect(document.activeElement).toBe(within(header()).getByRole('button', { name: 'Acceptance' }))
     fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft', altKey: true })
     await answered()
-    expect(patches).toHaveLength(1)
+    expect(names(header())).toEqual(['Canvas', 'Session', 'Acceptance', 'Pull requests', 'Jira'])
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft', altKey: true })
+    await answered()
+    expect(patches).toHaveLength(2)
     fireEvent.click(screen.getByRole('button', { name: 'Show sidebar' }))
   })
 })
@@ -555,7 +558,7 @@ describe('a drag of a View button (ticket 06)', () => {
     expect(viewButton('canvas').dataset.dropMarker).toBeUndefined()
     dragAt(createEvent.drop, viewButton('session'), data, { x: 100 })
     fireEvent.dragEnd(viewButton('history'), { dataTransfer: data })
-    expect(patches).toEqual([{ viewButtons: { header: ['canvas', 'history', 'session'], rail: ['pull-requests', 'acceptance'], footer: ['pipeline', 'schedules'] } }])
+    expect(patches).toEqual([{ viewButtons: { header: ['canvas', 'history', 'session'], rail: ['pull-requests', 'jira', 'acceptance'], footer: ['pipeline', 'schedules'] } }])
     expect(shell().dataset.viewDrag).toBeUndefined()
     expect(document.querySelector('[data-drop-zone]')).toBeNull()
     expect(document.querySelector('[data-drop-marker]')).toBeNull()
@@ -591,7 +594,7 @@ describe('a drag of a View button (ticket 06)', () => {
     expect(viewButton('session').dataset.dropMarker).toBe('after')
     dragAt(createEvent.drop, viewButton('session'), data, { x: 150 })
     fireEvent.dragEnd(viewButton('canvas'), { dataTransfer: data })
-    expect(patches).toEqual([{ viewButtons: { header: ['session', 'canvas'], rail: ['pull-requests', 'acceptance'], footer: ['pipeline', 'history', 'schedules'] } }])
+    expect(patches).toEqual([{ viewButtons: { header: ['session', 'canvas'], rail: ['pull-requests', 'jira', 'acceptance'], footer: ['pipeline', 'history', 'schedules'] } }])
     await answered()
     expect(names(header())).toEqual(['Session', 'Canvas'])
     layOut('header')
@@ -612,11 +615,11 @@ describe('a drag of a View button (ticket 06)', () => {
     dragAt(createEvent.drop, viewButton('pull-requests'), data, { x: 30, y: 10 })
     fireEvent.dragEnd(viewButton('acceptance'), { dataTransfer: data })
     await answered()
-    expect(names(rail())).toEqual(['Acceptance', 'Pull requests'])
+    expect(names(rail())).toEqual(['Acceptance', 'Pull requests', 'Jira'])
   })
 
   it('an empty zone shows a «Drop here» place only while a drag goes, and takes the button dropped there', async () => {
-    useLayout({ header: ['canvas', 'session', 'history', 'schedules'], rail: ['pull-requests', 'acceptance'], footer: ['pipeline'] })
+    useLayout({ header: ['canvas', 'session', 'history', 'schedules'], rail: ['pull-requests', 'jira', 'acceptance'], footer: ['pipeline'] })
     render(<AppShell project={PROJECT} />)
     const data = transfer()
     fireEvent.dragStart(viewButton('pipeline'), { dataTransfer: data })
@@ -666,7 +669,7 @@ describe('a drag of a View button (ticket 06)', () => {
   it('while the sidebar is hidden the rail buttons after the line at the end of the header are no drop place (owner\'s decision A): a drop there is refused', async () => {
     render(<AppShell project={PROJECT} />)
     fireEvent.click(screen.getByRole('button', { name: 'Hide sidebar' }))
-    // Canvas 0–80, Session 80–160, the line 160–240, Pull requests 240–320, Acceptance 320–400.
+    // Canvas 0–80, Session 80–160, the line 160–240, Pull requests 240–320, Jira 320–400, Acceptance 400–480.
     layOut('header')
     const data = transfer()
     fireEvent.dragStart(viewButton('pipeline'), { dataTransfer: data })
@@ -674,16 +677,16 @@ describe('a drag of a View button (ticket 06)', () => {
     dragAt(createEvent.dragOver, viewButton('session'), data, { x: 100 })
     expect(viewButton('session').dataset.dropMarker).toBe('before')
     const over = createEvent.dragOver(viewButton('acceptance'), { dataTransfer: data })
-    Object.defineProperty(over, 'clientX', { value: 350 })
+    Object.defineProperty(over, 'clientX', { value: 430 })
     fireEvent(viewButton('acceptance'), over)
     expect(over.defaultPrevented).toBe(false)
     expect(zoneOf('header')?.dataset.dropZone).toBe('on')
     expect(document.querySelector('[data-drop-marker]')).toBeNull()
-    dragAt(createEvent.drop, viewButton('acceptance'), data, { x: 350 })
+    dragAt(createEvent.drop, viewButton('acceptance'), data, { x: 430 })
     fireEvent.dragEnd(viewButton('pipeline'), { dataTransfer: data })
     // A rail button drawn there and dropped on itself stays on the rail, as after Esc.
     fireEvent.dragStart(viewButton('acceptance'), { dataTransfer: data })
-    dragAt(createEvent.drop, viewButton('acceptance'), data, { x: 350 })
+    dragAt(createEvent.drop, viewButton('acceptance'), data, { x: 430 })
     fireEvent.dragEnd(viewButton('acceptance'), { dataTransfer: data })
     await answered()
     expect(patches).toEqual([])
@@ -692,13 +695,13 @@ describe('a drag of a View button (ticket 06)', () => {
     dragAt(createEvent.dragOver, viewButton('session'), data, { x: 150 })
     dragAt(createEvent.drop, viewButton('session'), data, { x: 150 })
     fireEvent.dragEnd(viewButton('pipeline'), { dataTransfer: data })
-    expect(patches).toEqual([{ viewButtons: { header: ['canvas', 'session', 'pipeline'], rail: ['pull-requests', 'acceptance'], footer: ['history', 'schedules'] } }])
+    expect(patches).toEqual([{ viewButtons: { header: ['canvas', 'session', 'pipeline'], rail: ['pull-requests', 'jira', 'acceptance'], footer: ['history', 'schedules'] } }])
     await answered()
     fireEvent.click(screen.getByRole('button', { name: 'Show sidebar' }))
   })
 
   it('within a zone of three: Canvas over the right half of Session lands between Session and Pipeline, where the marker stood', async () => {
-    useLayout({ header: ['canvas', 'session', 'pipeline'], rail: ['pull-requests', 'acceptance'], footer: ['history', 'schedules'] })
+    useLayout({ header: ['canvas', 'session', 'pipeline'], rail: ['pull-requests', 'jira', 'acceptance'], footer: ['history', 'schedules'] })
     render(<AppShell project={PROJECT} />)
     layOut('header')
     const data = transfer()
@@ -707,7 +710,7 @@ describe('a drag of a View button (ticket 06)', () => {
     expect(viewButton('pipeline').dataset.dropMarker).toBe('before')
     dragAt(createEvent.drop, viewButton('session'), data, { x: 150 })
     fireEvent.dragEnd(viewButton('canvas'), { dataTransfer: data })
-    expect(patches).toEqual([{ viewButtons: { header: ['session', 'canvas', 'pipeline'], rail: ['pull-requests', 'acceptance'], footer: ['history', 'schedules'] } }])
+    expect(patches).toEqual([{ viewButtons: { header: ['session', 'canvas', 'pipeline'], rail: ['pull-requests', 'jira', 'acceptance'], footer: ['history', 'schedules'] } }])
   })
 
   it('a drag whose button goes away before dragend (another window moved it) ends: the zones go out, and a file dropped later moves nothing', async () => {
@@ -716,7 +719,7 @@ describe('a drag of a View button (ticket 06)', () => {
     fireEvent.dragStart(viewButton('history'), { dataTransfer: data })
     expect(shell().dataset.viewDrag).toBe('history')
     // Another window of this Machine moves Runs to the header: the button that began the drag is gone.
-    useLayout({ header: ['canvas', 'session', 'history'], rail: ['pull-requests', 'acceptance'], footer: ['pipeline', 'schedules'] })
+    useLayout({ header: ['canvas', 'session', 'history'], rail: ['pull-requests', 'jira', 'acceptance'], footer: ['pipeline', 'schedules'] })
     expect(shell().dataset.viewDrag).toBeUndefined()
     expect(document.querySelector('[data-drop-zone]')).toBeNull()
     const file = transfer(['Files'])
@@ -745,13 +748,13 @@ describe('a drag of a View button (ticket 06)', () => {
 
 describe('two key presses before main answers (ticket 05, review)', () => {
   it('the second ⌥→ steps on from the layout the first asked for, not from the one still drawn', async () => {
-    useLayout({ header: ['canvas', 'session', 'pipeline'], rail: ['pull-requests', 'acceptance'], footer: ['history', 'schedules'] })
+    useLayout({ header: ['canvas', 'session', 'pipeline'], rail: ['pull-requests', 'jira', 'acceptance'], footer: ['history', 'schedules'] })
     render(<AppShell project={PROJECT} />)
     const canvas = within(header()).getByRole('button', { name: 'Canvas' })
     canvas.focus()
     fireEvent.keyDown(canvas, { key: 'ArrowRight', altKey: true })
     fireEvent.keyDown(canvas, { key: 'ArrowRight', altKey: true })
-    expect(patches.at(-1)).toEqual({ viewButtons: { header: ['session', 'pipeline', 'canvas'], rail: ['pull-requests', 'acceptance'], footer: ['history', 'schedules'] } })
+    expect(patches.at(-1)).toEqual({ viewButtons: { header: ['session', 'pipeline', 'canvas'], rail: ['pull-requests', 'jira', 'acceptance'], footer: ['history', 'schedules'] } })
     await act(async () => {})
     expect(names(header())).toEqual(['Session', 'Pipeline', 'Canvas'])
   })

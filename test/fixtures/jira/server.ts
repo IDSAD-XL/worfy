@@ -1,0 +1,116 @@
+// A fake of Jira's MCP server for the tests of the Jira view (worfy-jira ticket 01), over the stub of a service
+// (test/fixtures/integrations/service-stub.ts). It answers the read tools in the forms taken on a real site on
+// 2026-12-27 — the JSON files beside this one, which test/contract/jira-client.test.ts reads as they are — and any other
+// tool with a success, so a call outside the list shows in `calls` and is not hidden by a refusal. No JSON is imported
+// here: the e2e specs use this file too.
+import { startServiceStub, type ServiceStub } from '../integrations/service-stub'
+
+/** In two parts: the check for personal data takes a whole one for a real token. */
+export const JIRA_TOKEN = ['tok-jira', '41c7a2e9'].join('-')
+export const SITE = { cloudId: '00000000-0000-4000-8000-0000000000c1', url: 'https://example.atlassian.net' }
+export const OTHER_SITE = { cloudId: '00000000-0000-4000-8000-0000000000c2', url: 'https://second.atlassian.net' }
+
+export interface FakeIssue {
+  id: string
+  key: string
+  summary: string
+  /** The key of the issue above. */
+  parent?: string
+  type?: string
+  /** null: the site gives no level. */
+  level?: number | null
+  status?: { name: string; key: string }
+  description?: string
+  updated?: string
+  comments?: string[]
+}
+
+type Answer = Record<string, unknown>
+
+export interface FakeJira extends ServiceStub {
+  /** Every `tools/call` that came in, with its arguments. */
+  calls: { tool: string; args: Record<string, unknown> }[]
+  issues: FakeIssue[]
+  sites: { cloudId: string; url: string }[]
+  /** Answers `tool` in place of the fake, or leaves it to the fake by returning undefined. */
+  answer: ((tool: string, args: Record<string, unknown>) => Answer | undefined | Promise<Answer | undefined>) | undefined
+  /** The answer of a call, without the server between. */
+  reply: (tool: string, args: Record<string, unknown>) => Promise<Answer>
+  /** How many issues a page of a search holds at most. */
+  pageSize: number
+}
+
+export const text = (value: unknown, isError = false): Answer => ({ content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value) }], ...(isError ? { isError: true } : {}) })
+const refused = (message: string, statusCode?: number): Answer => text({ error: true, message, ...(statusCode === undefined ? {} : { statusCode }) }, true)
+
+const WHEN = '2026-12-24T03:25+0200'
+
+/** An issue as getJiraIssue and a search give it. */
+export function issueForm(issue: FakeIssue): Record<string, unknown> {
+  const status = issue.status ?? { name: 'To Do', key: 'new' }
+  const level = issue.level === undefined ? (issue.parent === undefined ? 1 : 0) : issue.level
+  return {
+    id: issue.id,
+    key: issue.key,
+    fields: {
+      summary: issue.summary,
+      issuetype: { id: '10000', name: issue.type ?? (issue.parent === undefined ? 'Epic' : 'Story'), ...(level === null ? {} : { hierarchyLevel: level }) },
+      description: issue.description ?? null,
+      comment: { total: issue.comments?.length ?? 0 },
+      reporter: { accountId: 'account-1', displayName: 'Reporter One' },
+      assignee: null,
+      updated: issue.updated ?? WHEN,
+      status: { name: status.name, id: '10033', statusCategory: { key: status.key, name: status.name } },
+    },
+  }
+}
+
+/** The epic ST-1 with three stories, the second one closed. */
+export const EPIC: readonly FakeIssue[] = [
+  { id: '10056', key: 'ST-1', summary: 'Export of reports to CSV and PDF', description: 'A user downloads any report as a file.', comments: ['Decision: the separator stays a comma.'] },
+  { id: '10057', key: 'ST-2', parent: 'ST-1', summary: 'Download the orders report as CSV' },
+  { id: '10058', key: 'ST-3', parent: 'ST-1', summary: 'Download the orders report as PDF', status: { name: 'Shipped', key: 'done' }, comments: ['The font is ready.', 'Checked on a phone.'] },
+  { id: '10059', key: 'ST-4', parent: 'ST-1', summary: 'Delete a file after 7 days', status: { name: 'In review', key: 'indeterminate' } },
+]
+
+export async function startFakeJira(): Promise<FakeJira> {
+  const own = {
+    calls: [] as FakeJira['calls'],
+    issues: EPIC.map((issue) => ({ ...issue })),
+    sites: [SITE],
+    answer: undefined as FakeJira['answer'],
+    pageSize: 2,
+  }
+  const reply = (tool: string, args: Record<string, unknown>): Answer => {
+    if (tool === 'getAccessibleAtlassianResources') {
+      return text({ data: { resources: own.sites.map((site) => ({ ...site, products: [{ id: 'jira', access: 'read-write' }] })) } })
+    }
+    if (!own.sites.some((site) => site.cloudId === args.cloudId)) return refused(`Cloud id: ${String(args.cloudId)} isn't explicitly granted by the user.`)
+    const found = own.issues.find((issue) => issue.id === args.issueIdOrKey || issue.key === args.issueIdOrKey)
+    switch (tool) {
+      case 'getJiraIssue':
+        return found === undefined ? refused(`Issue "${String(args.issueIdOrKey)}" not found`, 404) : text({ data: issueForm(found) })
+      case 'listJiraIssueComments': {
+        if (found === undefined) return refused(`Issue "${String(args.issueIdOrKey)}" not found`, 404)
+        const comments = (found.comments ?? []).map((body, index) => ({ id: String(20_000 + index), author: { displayName: 'Reporter One' }, body, created: WHEN }))
+        return text({ data: { startAt: 0, maxResults: 100, total: comments.length, isLast: true, comments } })
+      }
+      case 'searchJiraIssuesUsingJql': {
+        const parent = /^parent = "([A-Z0-9_]+-\d+)" ORDER BY rank$/u.exec(String(args.jql))?.[1]
+        if (parent === undefined) return refused('Error in the JQL Query', 400)
+        const children = own.issues.filter((issue) => issue.parent === parent)
+        const from = Number(/^page-(\d+)$/u.exec(String(args.nextPageToken ?? 'page-0'))?.[1])
+        const to = from + Math.min(own.pageSize, Number(args.maxResults))
+        const isLast = to >= children.length
+        return text({ data: { issues: children.slice(from, to).map(issueForm), isLast, ...(isLast ? {} : { nextPageToken: `page-${to}` }) } })
+      }
+      default:
+        return text({ data: { done: true } })
+    }
+  }
+  const answered = async (tool: string, args: Record<string, unknown>): Promise<Answer> => {
+    own.calls.push({ tool, args })
+    return (await own.answer?.(tool, args)) ?? reply(tool, args)
+  }
+  return Object.assign(own, { reply: answered }, await startServiceStub({ bearer: { [JIRA_TOKEN]: 'jira' }, answer: answered }))
+}
