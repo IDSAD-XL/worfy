@@ -523,8 +523,13 @@ of another Machine, starts on the view "Open worfy on" names ([Project panel](pr
 - Until the Tickets are read again, an action that starts or writes something by them is inactive, with the tooltip
   "Reading the Tickets again…": Ship ticket, Run wave, Autopilot and its queue, the actions on a pull request, the build
   of a Code story, the Command palette's rows of these, an answer to a Ticket, a Binding made or removed by hand, Restore
-  in the Archive. Resume, Show and Archive of a Session wait with "Reading the Sessions again…". Nothing counts the old
-  copy as news: no toast, no new Session Node and no question to GitHub comes of it.
+  in the Archive, Show in the Session history of a Ticket or an Epic. Resume, Show and Archive of a Session wait with
+  "Reading the Sessions again…". "Re-pack" and "Arrange by Epic" can be chosen at once and move the Nodes after the read;
+  when it fails they move nothing. Nothing counts the old copy as news: no toast, no new Session Node and no question to
+  GitHub comes of it.
+- A Ticket or an Epic asked for meanwhile is centred on the Canvas where the old copy has it, and once more when the
+  fresh read puts it elsewhere, unless you have pressed or scrolled on the Canvas since. A Ticket the old copy does not
+  have is waited for.
 - A Project the window opens for the first time has nothing to show yet, so the Project before it stays on screen until
   the parts of the new one are read, 0.8 seconds at most. Meanwhile the Projects section marks the chosen Project, the
   switcher says "Opening <name>…", under "All Projects" too, and the pointer over the views is that of a wait. Clicks and

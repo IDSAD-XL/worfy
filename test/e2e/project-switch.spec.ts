@@ -265,7 +265,7 @@ const bareSteps = (view: View, taken: Recorded): string[] => [
 ]
 /**
  * The first opening: when the Project before left the main area, whether the limit had run out by then, and what was
- * bare although it had not. A Canvas without its frames is not bare here: they are being placed for the first time.
+ * bare although it had not.
  */
 function firstOpening(view: View, before: Fixture, taken: Recorded): { at: number; ranOut: boolean; bare: string[] } {
   const old = view === 'canvas' ? before.id : orchestratorOf(before)
@@ -273,7 +273,7 @@ function firstOpening(view: View, before: Fixture, taken: Recorded): { at: numbe
   const ranOut = at >= HOLD_MS
   const judged = <Step extends { at: number }>(list: Step[]): Step[] => (ranOut ? list.filter((step) => step.at < HOLD_MS) : list)
   const seen = { ...taken, screens: judged(taken.screens), sidebar: judged(taken.sidebar), panel: judged(taken.panel) }
-  return { at, ranOut, bare: bareSteps(view, seen).filter((step) => !(view === 'canvas' && /^main: \S+ empty$/.test(step))) }
+  return { at, ranOut, bare: bareSteps(view, seen) }
 }
 const readyOf = (taken: Recorded): number => Math.max(...Object.values(taken.parts))
 

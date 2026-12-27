@@ -47,8 +47,9 @@ import { limitsLinesOf, useLimitsLedger } from '../badges/limits-share'
 import { reviewChipsOf } from '../badges/review-threads'
 import { useProjectRepos } from '../badges/use-checks'
 import { elkEngine, elkKey, requestEpicLayout, useElkAnswers, type ElkAnswer, type ElkRequest } from '../elk/client'
-import { setArrangement, useArrangementUpkeep } from '../arrangement-record'
+import { arrangementOf, setArrangement, useArrangementUpkeep } from '../arrangement-record'
 import { canvasSize, centreOn } from '../centre-on'
+import { followedOf, followRequest, sameRect } from '../follow-request'
 import { arrange, orderFor, readArrangement, stripSize } from '../epic-arrangement'
 import {
   defaultCollapsed,
@@ -800,17 +801,34 @@ function tellHidden(projectId: string, epic: string): void {
 /**
  * Centers the Canvas on a frame, zoomed out far enough for the whole frame when it is bigger than the view. A request
  * waits until the Canvas has a size and the Epic a place: a Canvas shown with the request, or of a Project opened for
- * it, gets both a moment later (worfy-polish ticket 451).
+ * it, gets both a moment later (worfy-polish ticket 451). On the Epics an earlier visit left it goes on until the fresh
+ * read has given the frame its place (../follow-request.ts).
  */
-function useFocusRequests(projectId: string, nodes: readonly CanvasFlowNode[]): void {
+function useFocusRequests(projectId: string, nodes: readonly CanvasFlowNode[], unconfirmed: boolean): void {
   const flow = useReactFlow()
   const store = useStoreApi()
   const focus = useEpicsUi((state) => state.focus)
   const sized = useStore((state) => state.width > 0 && state.height > 0)
+  // Of the build before this render: `nodes` are its frames.
+  const settled = arrangementOf(projectId)?.settled !== false
+  useEffect(() => {
+    if (!focus || focus.projectId !== projectId || carriedOut.has(focus)) return
+    if (unconfirmed || followedOf(focus) !== undefined) return followRequest(focus, store.getState().domNode)
+  }, [focus, projectId, unconfirmed, store])
   useEffect(() => {
     if (!focus || focus.projectId !== projectId || !sized || carriedOut.has(focus)) return
+    const follow = followedOf(focus)
     const place = epicPlace(nodes, focus.epic)
+    // The person took the camera, or the fresh read has no such Epic, or failed.
+    if (follow?.taken === true || (follow !== undefined && !unconfirmed && !place)) {
+      carriedOut.add(focus)
+      return
+    }
     if (!place) return
+    if (follow !== undefined && sameRect(follow.rect, place)) {
+      if (!unconfirmed && settled) carriedOut.add(focus)
+      return
+    }
     let frame = 0
     let tries = 0
     const attempt = (): void => {
@@ -820,7 +838,8 @@ function useFocusRequests(projectId: string, nodes: readonly CanvasFlowNode[]): 
         if (tries < FOCUS_TRIES) frame = requestAnimationFrame(attempt)
         return
       }
-      carriedOut.add(focus)
+      if (follow !== undefined) follow.rect = place
+      if (follow === undefined || (!unconfirmed && settled)) carriedOut.add(focus)
       const fit = Math.min(size.width / (place.w + 64), size.height / (place.h + 64))
       const zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.min(flow.getZoom(), fit)))
       centreOn(flow, size, place, zoom)
@@ -829,7 +848,7 @@ function useFocusRequests(projectId: string, nodes: readonly CanvasFlowNode[]): 
     attempt()
     return () => cancelAnimationFrame(frame)
     // Only a new request moves the Canvas (carriedOut); Nodes that change later must not pull it back.
-  }, [focus, projectId, sized, nodes, flow, store])
+  }, [focus, projectId, sized, nodes, unconfirmed, settled, flow, store])
 }
 
 const NO_TICKETS: readonly Ticket[] = []
@@ -891,7 +910,7 @@ function useEpicNodes({ projectId, layout }: NodeSourceContext): readonly Canvas
   // After the build, so a request goes out for the inputs the Canvas shows.
   useEffect(() => { requestEpicLayouts(projectId) }, [projectId, nodes])
   useEffect(() => { foldHiddenDoneStacks(projectId, nodes) }, [projectId, nodes])
-  useFocusRequests(projectId, nodes)
+  useFocusRequests(projectId, nodes, unconfirmed === true)
   useArrangementUpkeep(projectId, nodes)
   return nodes
 }

@@ -15,7 +15,7 @@ import type { Layout, LayoutOpInput } from '../../shared/layout/types'
 import { manualRead, storedBindings, useBindingsStore, whenBindingsRead } from '../binding/store'
 import { useCanvasRequests } from '../find/canvas-requests'
 import { readOnlyNow } from '../projects/read-only-now'
-import { arrangementOf } from './arrangement-record'
+import { arrangementOf, whenSettled } from './arrangement-record'
 import { arrangeByEpic } from './arrange-by-epic'
 import type { CanvasFlowNode } from './nodes'
 import { frameReserves } from './overlays/session-spots'
@@ -78,6 +78,12 @@ export async function runArrangeByEpic({ projectId, root, drawn, trees, apply, w
   if (running.has(projectId)) return undefined
   running.add(projectId)
   try {
+    // The frames and the Epics of an earlier visit (../kept-copies.ts) place nothing: as Re-pack does, it waits for the
+    // fresh read, and moves nothing when that failed.
+    if (arrangementOf(projectId)?.unconfirmed === true) {
+      await whenSettled(projectId)
+      if (arrangementOf(projectId) === undefined) return undefined
+    }
     let layout = currentLayout(projectId)
     if (layout === undefined || readOnlyNow() !== null) return undefined
     // Sessions that came while the command waited are waited for too.

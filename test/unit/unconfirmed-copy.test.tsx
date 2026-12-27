@@ -11,6 +11,7 @@ import type { PrInboxRow } from '../../src/shared/ipc/pr-inbox'
 import { DEFAULT_ACTION_TEMPLATES } from '../../src/shared/projects/action-templates'
 import { defaultAppSettings } from '../../src/shared/settings/app-settings'
 import type { Epic, Ticket, WorkflowModel } from '../../src/shared/workflow/types'
+import type { ArchivedSession } from '../../src/renderer/canvas/archive-list'
 import type { CanvasNodeProps } from '../../src/renderer/canvas/nodes/index'
 
 const ROOT = '/repos/shop'
@@ -44,8 +45,8 @@ const node = (id: string, kind: string, data: Record<string, unknown>, over: Rec
 
 let answers: Record<string, unknown>
 let calls: { channel: string; input: unknown }[]
-/** The reads that are held, by what lets each go on. */
-let held: (() => void)[]
+/** The reads that are held, each with what lets it go on. */
+let held: { channel: string; go: () => void }[]
 let holding: boolean
 
 const LIST = {
@@ -82,7 +83,7 @@ beforeEach(() => {
     invoke: (channel: string, input: unknown) => {
       calls.push({ channel, input })
       const answer = () => (channel in answers ? { ok: true, value: answers[channel] } : { ok: false, error: `no ${channel} here` })
-      if (holding && (channel === 'workflow.open' || channel === 'claudeHome.sessions')) return new Promise((resolve) => held.push(() => resolve(answer())))
+      if (holding && (channel === 'workflow.open' || channel === 'claudeHome.sessions')) return new Promise((resolve) => held.push({ channel, go: () => resolve(answer()) }))
       return Promise.resolve(answer())
     },
     on: () => 1,
@@ -127,13 +128,21 @@ async function visitAndLeave(): Promise<void> {
   holding = true
 }
 
+/** The read of the Tickets answers; that of the Sessions is held on. */
+async function confirmTickets(): Promise<void> {
+  const reads = held.filter(({ channel }) => channel === 'workflow.open')
+  held = held.filter(({ channel }) => channel !== 'workflow.open')
+  await act(async () => reads.forEach(({ go }) => go()))
+  await settle()
+}
+
 /** The reads of this visit answer, with what `answers` has now. */
 async function confirm(): Promise<void> {
   holding = false
   const waiting = held
   held = []
   await act(async () => {
-    for (const go of waiting) go()
+    for (const { go } of waiting) go()
     for (let round = 0; round < 20; round += 1) await Promise.resolve()
   })
 }
@@ -252,6 +261,35 @@ const ACTIONS: Action[] = [
     },
     find: () => screen.getByTestId('binding-remove'),
     channel: 'bindings.remove',
+  },
+  {
+    name: 'Show in the history of a Ticket',
+    waits: TICKETS_WAIT,
+    main: {
+      'layout.get': {
+        projectId: PROJECT,
+        layout: { nodes: [node(`session:${SAVED}`, 'session', { sessionId: SAVED, origin: 'external', source: 'terminal', cwd: ROOT }, { archived: { at: 1, rule: 'idle', batch: 'b1' } })], viewport: { x: 0, y: 0, zoom: 1 } },
+        revision: 1,
+      },
+    },
+    draw: async () => {
+      const { SessionHistoryButton } = await import('../../src/renderer/canvas/session-history')
+      const { LayoutOpsContext, applyLayoutOp, useLayout } = await import('../../src/renderer/canvas/useLayout')
+      const ops = { apply: (op: Parameters<typeof applyLayoutOp>[1]) => applyLayoutOp(PROJECT, op) }
+      const session = { nodeId: `session:${SAVED}`, title: 'Old spike', endedAt: 1, archivedAt: 1, binding: null } as unknown as ArchivedSession
+      const History = () => {
+        useLayout(PROJECT)
+        return <SessionHistoryButton projectId={PROJECT} sessions={[session]} heading="Sessions" label="of the Ticket" className="w-link" testId="ticket-history" />
+      }
+      render(
+        <LayoutOpsContext.Provider value={ops}>
+          <History />
+        </LayoutOpsContext.Provider>,
+      )
+      fireEvent.click(screen.getByTestId('ticket-history-button'))
+    },
+    find: () => screen.getByRole('button', { name: 'Show Old spike' }),
+    channel: 'layout.apply',
   },
   {
     name: 'Resume in the History',
@@ -397,9 +435,25 @@ describe('an action over what an earlier visit of the Project left', () => {
     const restore = () => screen.getByRole('button', { name: `Restore Talk ${SAVED.slice(0, 8)}` })
     expect([inactive(restore()), tooltip(restore())]).toEqual([true, TICKETS_WAIT])
     fireEvent.click(restore())
+    await confirmTickets()
+    expect([inactive(restore()), tooltip(restore())]).toEqual([true, SESSIONS_WAIT])
+    fireEvent.click(restore())
     expect(asked('layout.apply')).toEqual([])
     await confirm()
     await waitFor(() => expect(inactive(restore())).toBe(false))
+  })
+
+  it('Show in the history of a Ticket waits for the Sessions too', async () => {
+    const { main, draw, find } = ACTIONS.find(({ name }) => name === 'Show in the history of a Ticket')!
+    Object.assign(answers, main)
+    await visitAndLeave()
+    await draw()
+    await confirmTickets()
+    expect([inactive(find()), tooltip(find())]).toEqual([true, SESSIONS_WAIT])
+    await act(async () => void fireEvent.click(find()))
+    expect(asked('layout.apply')).toEqual([])
+    await confirm()
+    await waitFor(() => expect(inactive(find())).toBe(false))
   })
 })
 
@@ -455,10 +509,14 @@ describe('what an earlier visit left is no news', () => {
   it('a Session that ended meanwhile gets no Node on the Canvas; one that runs does, once it is read', async () => {
     const [ended, running] = ['eeeeeeee-0000-4000-8000-000000000005', 'ffffffff-0000-4000-8000-000000000006']
     answers['claudeHome.sessions'] = { live: [live(ended)], history: [] }
+    answers['claudeHome.watchLive'] = { version: 1, result: { ok: true, value: { live: [live(ended)] } } }
     await visitAndLeave()
     // The pushed live list is held off too: this Machine's main pushes none here.
     delete answers['claudeHome.watchLive']
     delete answers['claudeHome.live']
+    const { useClaudeHome } = await import('../../src/renderer/claude-home/useClaudeHome')
+    const copy = renderHook(() => useClaudeHome(ROOT))
+    expect(copy.result.current.live?.map((session) => session.sessionId), 'the copy has it as running').toEqual([ended])
     const { default: SessionNodes } = await import('../../src/renderer/canvas/overlays/SessionNodes')
     render(inFlow(<SessionNodes />))
     await settle()

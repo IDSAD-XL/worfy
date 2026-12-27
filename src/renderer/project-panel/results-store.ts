@@ -14,9 +14,14 @@ import { keepCopies } from '../kept-copies'
 /** The list of each Project, by Project id; a Project not in it has not been read yet. */
 export const useResultLists = create<{ byProject: Readonly<Record<string, readonly Result[]>> }>(() => ({ byProject: {} }))
 
+/** The visit in which main last sent the list of a Project: a list of this visit is not what an earlier one left. */
+const heard = new Map<string, number>()
+
 /** Takes the list main sent for a Project, unless no part of the window follows that Project any longer. */
 export function acceptResults(state: ResultsState): void {
-  if (copies.visit(state.projectId) === undefined) return
+  const visit = copies.visit(state.projectId)
+  if (visit === undefined) return
+  heard.set(state.projectId, visit)
   useResultLists.setState((held) => ({ byProject: { ...held.byProject, [state.projectId]: state.results } }))
 }
 
@@ -42,7 +47,8 @@ const copies = keepCopies({
       if (result.ok) acceptResults(result.value)
       else {
         console.error(`results.get ${projectId} failed:`, result.error)
-        forget(projectId)
+        // What an earlier visit left does not hide the failure; a list main has sent since is current.
+        if (heard.get(projectId) !== copies.visit(projectId)) forget(projectId)
       }
     })
   },
@@ -56,6 +62,7 @@ const copies = keepCopies({
 })
 
 function forget(projectId: string): void {
+  heard.delete(projectId)
   useResultLists.setState((held) => {
     const byProject = { ...held.byProject }
     delete byProject[projectId]

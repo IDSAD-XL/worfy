@@ -67,18 +67,27 @@ function effortMarks(order: readonly string[], efforts: readonly string[], saved
 }
 
 
+/**
+ * The models main last named for each Session, for the first frame of pickers drawn anew: a window that comes back to a
+ * Project (worfy-polish ticket 506) shows the model's name at once, and the pickers beside it do not move.
+ */
+const lastModels = new Map<string, readonly ModelOption[]>()
+
 /** The models of a Session; fetched again when the list opens, as it may grow after the first turn. */
 function useModels(sessionId: string | null): { models: readonly ModelOption[]; refresh: () => void } {
   const [found, setFound] = useState<{ sessionId: string; models: readonly ModelOption[] } | null>(null)
   const refresh = useCallback(() => {
     if (sessionId === null) return
     void invoke('agent.models', { sessionId }).then((result) => {
-      if (result.ok) setFound({ sessionId, models: result.value.models })
-      else console.error(`agent.models ${sessionId} failed:`, result.error)
+      if (result.ok) {
+        lastModels.set(sessionId, result.value.models)
+        setFound({ sessionId, models: result.value.models })
+      } else console.error(`agent.models ${sessionId} failed:`, result.error)
     })
   }, [sessionId])
   useEffect(refresh, [refresh])
-  return { models: found !== null && found.sessionId === sessionId ? found.models : [], refresh }
+  if (found !== null && found.sessionId === sessionId) return { models: found.models, refresh }
+  return { models: (sessionId === null ? undefined : lastModels.get(sessionId)) ?? [], refresh }
 }
 
 /**

@@ -63,7 +63,7 @@ export function setArrangement(projectId: string, state: ArrangementState | unde
  * no arrangement for it any more. No limit: ELK answers every request, a failed one with the
  * synchronous layout (elk/client.ts).
  */
-function whenSettled(projectId: string): Promise<void> {
+export function whenSettled(projectId: string): Promise<void> {
   return new Promise((resolve) => {
     const check = () => {
       if (arrangements.get(projectId)?.settled === false) return

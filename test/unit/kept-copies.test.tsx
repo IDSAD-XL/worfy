@@ -336,6 +336,47 @@ describe('the Results of a Project the window comes back to', () => {
     await list(BLOG, SHOP)
     expect(view.go(SHOP)).toBeNull()
   })
+
+  /** Shows the shop with one Result, leaves it and comes back: its second read is on the way. */
+  async function comeBack() {
+    await list(SHOP, BLOG)
+    const view = await viewOf(results, SHOP)
+    await last('results.get').answer({ ok: true, value: { projectId: SHOP, results: [{ id: 'one' }] } })
+    view.go(BLOG)
+    view.go(SHOP)
+    return view
+  }
+
+  it('a failed read drops what the earlier visit left', async () => {
+    const view = await comeBack()
+    expect(view.now()).toEqual([{ id: 'one' }])
+    await last('results.get', SHOP).answer({ ok: false, error: 'gone' })
+    expect(view.now()).toBeNull()
+  })
+
+  it('a failed read keeps the list main has sent in this visit; one sent in an earlier visit goes', async () => {
+    const view = await comeBack()
+    send('results.changed', { projectId: SHOP, results: [{ id: 'pushed' }] })
+    await last('results.get', SHOP).answer({ ok: false, error: 'gone' })
+    expect(view.now()).toEqual([{ id: 'pushed' }])
+    view.go(BLOG)
+    expect(view.go(SHOP)).toEqual([{ id: 'pushed' }])
+    await last('results.get', SHOP).answer({ ok: false, error: 'gone' })
+    expect(view.now()).toBeNull()
+  })
+
+  it('an answer to the read of an earlier visit is dropped, a good one and a failed one', async () => {
+    for (const late of [{ ok: true, value: { projectId: SHOP, results: [{ id: 'late' }] } }, { ok: false, error: 'late' }] as Answer[]) {
+      const view = await comeBack()
+      const old = last('results.get', SHOP)
+      view.go(BLOG)
+      view.go(SHOP)
+      await last('results.get', SHOP).answer({ ok: true, value: { projectId: SHOP, results: [{ id: 'fresh' }] } })
+      await old.answer(late)
+      expect(view.now()).toEqual([{ id: 'fresh' }])
+      view.unmount()
+    }
+  })
 })
 
 describe('what main watches for the window', () => {

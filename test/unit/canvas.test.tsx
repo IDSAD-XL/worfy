@@ -1263,7 +1263,7 @@ describe('"Show only tag" and the selection (worfy-polish ticket 451)', () => {
 const WORKFLOW = {
   root: '/repo/epic',
   epics: [{ epic: 'demo', hasSpec: true, hasMap: false, title: 'demo title' }],
-  tickets: [{ epic: 'demo', num: 1, slug: 't1', title: '01 — First', statusRaw: 'open', state: 'open', blockedRaw: null, blockedNums: [], blockedParsed: true, files: [], filesListed: true, fromBranch: null }],
+  tickets: [{ epic: 'demo', num: 1, slug: 't1', title: '01 — First', statusRaw: 'open', state: 'open', blockedRaw: null as string | null, blockedNums: [] as number[], blockedParsed: true, files: [], filesListed: true, fromBranch: null }],
   error: null,
   branchErrors: [],
 }
@@ -1371,17 +1371,25 @@ describe('the Canvas of a Project the window comes back to (worfy-polish ticket 
     canvas.view.unmount()
     const bridge = (globalThis as unknown as { worfy: { invoke: (channel: string, input: unknown) => Promise<unknown> } }).worfy
     const invoke = bridge.invoke
-    let answer: () => void = () => undefined
-    bridge.invoke = (channel, input) => (channel === 'workflow.open' ? new Promise((resolve) => (answer = () => resolve({ ok: true, value: WORKFLOW }))) : invoke(channel, input))
+    let answer: (result: unknown) => void = () => undefined
+    bridge.invoke = (channel, input) => (channel === 'workflow.open' ? new Promise((resolve) => (answer = resolve)) : invoke(channel, input))
     canvas.calls.length = 0
     const { Canvas } = (await import('../../src/renderer/canvas/Canvas')) as { Canvas: ComponentType<{ projectId: string | undefined }> }
-    const again = render(<Canvas projectId={id} />)
+    let again = render(<Canvas projectId={id} />)
     const first = { epic: flowNode('epic:demo') !== null, ticket: flowNode('ticket:demo/1') !== null, camera: document.querySelector<HTMLElement>('.react-flow__viewport')?.style.transform }
     return {
       canvas,
       first,
       moved,
-      confirm: () => act(async () => answer()),
+      /** The held read answers: with `fresh`, or with a failure for null. */
+      confirm: (fresh: typeof WORKFLOW | null = WORKFLOW) => act(async () => answer(fresh === null ? { ok: false, error: 'the read failed' } : { ok: true, value: fresh })),
+      /** Leaves the Canvas and shows it once more; the read of its Tickets answers with `fresh`. */
+      async returnAgain(fresh: typeof WORKFLOW) {
+        again.unmount()
+        bridge.invoke = (channel, input) => (channel === 'workflow.open' ? Promise.resolve({ ok: true, value: fresh }) : invoke(channel, input))
+        again = render(<Canvas projectId={id} />)
+        await waitFor(() => expect(flowNode('ticket:demo/1')).not.toBeNull())
+      },
       async leave() {
         again.unmount()
         await activate(null)
@@ -1432,6 +1440,213 @@ describe('the Canvas of a Project the window comes back to (worfy-polish ticket 
     } finally {
       await leave()
     }
+  })
+
+  describe('and is asked to show a Ticket or an Epic before the Tickets are read again', () => {
+    const [FIRST] = WORKFLOW.tickets
+    /** Tickets 02 to 06 came meanwhile, in a row that ends with Ticket 01: the frame is larger, and 01 stands elsewhere in it. */
+    const FRESH: typeof WORKFLOW = {
+      ...WORKFLOW,
+      tickets: [1, 2, 3, 4, 5, 6].map((num) => ({ ...FIRST!, num, slug: `t${num}`, title: `0${num} — Fresh`, ...(num === 6 ? {} : { blockedRaw: `0${num + 1}`, blockedNums: [num + 1] }) })),
+    }
+    const pause = (ms: number) => act(async () => void (await new Promise((resolve) => setTimeout(resolve, ms))))
+    /** The point of the plane in the middle of the Canvas of 1200 × 800. */
+    const middle = () => {
+      const [x, y, zoom] = /translate\((-?[\d.]+)px, ?(-?[\d.]+)px\) scale\(([\d.]+)\)/.exec(document.querySelector<HTMLElement>('.react-flow__viewport')!.style.transform)!.slice(1).map(Number)
+      return { x: Math.round((600 - x!) / zoom!), y: Math.round((400 - y!) / zoom!) }
+    }
+    const middleOf = (nodeId: string) => {
+      const { x, y } = placeOf(nodeId)
+      const { width, height } = flowNode(nodeId).style
+      return { x: Math.round(x + parseFloat(width) / 2), y: Math.round(y + parseFloat(height) / 2) }
+    }
+    const askTicket = async (id: string, num: number) => {
+      const { focusCanvasNode } = await import('../../src/renderer/find/canvas-requests')
+      await act(async () => focusCanvasNode(id, `ticket:demo/${num}`, 'epic:demo'))
+    }
+    const askEpic = async (id: string) => {
+      const { focusEpic } = await import('../../src/renderer/canvas/sources/epics')
+      await act(async () => focusEpic(id, 'demo'))
+    }
+
+    it('a Ticket that came meanwhile is waited for, and its frame is not shown instead', async () => {
+      const id = `back-${crypto.randomUUID()}`
+      const { confirm, leave } = await comeBack(id)
+      try {
+        const start = middle()
+        await askTicket(id, 2)
+        // Past the 20 frames after which its frame would take its place.
+        await pause(900)
+        expect(middle()).toEqual(start)
+        await confirm(FRESH)
+        await pause(700)
+        expect(middle()).toEqual(middleOf('ticket:demo/2'))
+      } finally {
+        await leave()
+      }
+    })
+
+    it('a Node of the Layout is centred once: it does not pull the camera when it moves before the fresh read', async () => {
+      const id = `back-${crypto.randomUUID()}`
+      const { confirm, leave } = await comeBack(id)
+      try {
+        const { focusCanvasNode } = await import('../../src/renderer/find/canvas-requests')
+        await act(async () => focusCanvasNode(id, 'n'))
+        await pause(400)
+        const shown = middle()
+        expect(shown).toEqual(middleOf('n'))
+        const { acceptLayoutState } = await import('../../src/renderer/canvas/useLayout')
+        await act(async () => acceptLayoutState(layoutState(1000, [node('n', 'note', 1500, { text: '' })], id)))
+        expect(middleOf('n')).not.toEqual(shown)
+        await confirm()
+        await pause(500)
+        expect(middle()).toEqual(shown)
+      } finally {
+        await leave()
+      }
+    })
+
+    it('its frame is shown when the fresh read has no such Ticket either', async () => {
+      const id = `back-${crypto.randomUUID()}`
+      const { confirm, leave } = await comeBack(id)
+      try {
+        await askTicket(id, 2)
+        await confirm()
+        await pause(1000)
+        expect(middle()).toEqual(middleOf('epic:demo'))
+      } finally {
+        await leave()
+      }
+    })
+
+    it.each<[string, (id: string) => Promise<void>, string]>([
+      ['a Ticket', (id) => askTicket(id, 1), 'ticket:demo/1'],
+      ['an Epic', askEpic, 'epic:demo'],
+    ])('%s is centred at once, and once more where the fresh read puts it', async (_what, ask, nodeId) => {
+      const id = `back-${crypto.randomUUID()}`
+      const { confirm, leave } = await comeBack(id)
+      try {
+        await ask(id)
+        await pause(400)
+        const old = middleOf(nodeId)
+        expect(middle()).toEqual(old)
+        await confirm(FRESH)
+        await pause(700)
+        expect(middleOf(nodeId)).not.toEqual(old)
+        expect(middle()).toEqual(middleOf(nodeId))
+      } finally {
+        await leave()
+      }
+    })
+
+    it.each<[string, (id: string) => Promise<void>, string]>([
+      ['a Ticket', (id) => askTicket(id, 1), 'ticket:demo/1'],
+      ['an Epic', askEpic, 'epic:demo'],
+    ])('%s is centred where ELK puts it, however late it answers for the fresh read; what moves after that is left alone', async (_what, ask, nodeId) => {
+      const { default: ELK } = await import('elkjs/lib/elk.bundled.js')
+      const { setElkEngine, useElkAnswers } = await import('../../src/renderer/canvas/elk/client')
+      const real = new ELK()
+      const held: (() => void)[] = []
+      let holding = false
+      setElkEngine({ layout: async (graph) => {
+        if (holding) await new Promise<void>((resolve) => held.push(resolve))
+        return real.layout(graph)
+      } })
+      const id = `back-${crypto.randomUUID()}`
+      const { confirm, leave } = await comeBack(id, () => pause(200))
+      try {
+        holding = true
+        await ask(id)
+        await confirm(FRESH)
+        await pause(500)
+        const before = middleOf(nodeId)
+        const answers = useElkAnswers.getState()
+        expect(held).not.toEqual([])
+        holding = false
+        await act(async () => held.forEach((go) => go()))
+        await pause(500)
+        expect(middleOf(nodeId)).not.toEqual(before)
+        expect(middle()).toEqual(middleOf(nodeId))
+
+        const shown = middle()
+        // Another layout later, here the one before: the camera stays, and the frame is too far from it to be drawn.
+        await act(async () => useElkAnswers.setState(answers, true))
+        await pause(500)
+        expect(flowNode(nodeId)).toBeNull()
+        expect(middle()).toEqual(shown)
+      } finally {
+        setElkEngine(null)
+        await leave()
+      }
+    })
+
+    it.each<[string, (id: string) => Promise<void>, (pane: Element) => void]>([
+      ['the wheel, a Ticket asked for', (id) => askTicket(id, 1), (pane) => fireEvent.wheel(pane, { deltaY: 60, clientX: 10, clientY: 10 })],
+      ['the wheel, an Epic asked for', askEpic, (pane) => fireEvent.wheel(pane, { deltaY: 60, clientX: 10, clientY: 10 })],
+      ['a press, a Ticket asked for', (id) => askTicket(id, 1), (pane) => fireEvent.pointerDown(pane)],
+      ['a press, an Epic asked for', askEpic, (pane) => fireEvent.pointerDown(pane)],
+    ])('the camera is the person’s once they take it (%s): the fresh read does not pull it back', async (_what, ask, take) => {
+      const id = `back-${crypto.randomUUID()}`
+      const { confirm, leave } = await comeBack(id)
+      try {
+        await ask(id)
+        await pause(400)
+        await act(async () => take(document.querySelector('.react-flow__pane')!))
+        await pause(300)
+        const mine = middle()
+        await confirm(FRESH)
+        await pause(700)
+        expect(middle()).toEqual(mine)
+      } finally {
+        await leave()
+      }
+    })
+
+    it.each<[string, (id: string) => Promise<void>]>([
+      ['a Ticket', (id) => askTicket(id, 1)],
+      ['an Epic', askEpic],
+    ])('a fresh read that moves nothing ends the request for %s: a later change of the Tickets does not move the Canvas', async (_what, ask) => {
+      const id = `back-${crypto.randomUUID()}`
+      const { confirm, returnAgain, leave } = await comeBack(id)
+      try {
+        await ask(id)
+        await confirm()
+        await pause(500)
+        const shown = middle()
+        await returnAgain(FRESH)
+        await pause(700)
+        expect(middle()).toEqual(shown)
+      } finally {
+        await leave()
+      }
+    })
+
+    it.each<[string, (id: string) => Promise<void>]>([
+      ['a Ticket', (id) => askTicket(id, 2)],
+      ['an Epic', askEpic],
+    ])('a failed read ends the request for %s: the Canvas does not move when the Project is shown again', async (_what, ask) => {
+      const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+      const id = `back-${crypto.randomUUID()}`
+      const { confirm, returnAgain, leave } = await comeBack(id)
+      try {
+        await ask(id)
+        await pause(400)
+        await confirm(null)
+        // Longer than the 60 frames a request looks for its Node.
+        await pause(1300)
+        const frames = vi.spyOn(globalThis, 'requestAnimationFrame')
+        await pause(100)
+        expect(frames).not.toHaveBeenCalled()
+        frames.mockRestore()
+        const { x, y } = middle()
+        await returnAgain(FRESH)
+        await pause(700)
+        expect(middle()).toEqual({ x, y })
+      } finally {
+        await leave()
+        quiet.mockRestore()
+      }
+    })
   })
 })
 
