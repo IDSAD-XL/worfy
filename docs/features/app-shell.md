@@ -327,6 +327,55 @@ Main tests: `test/unit/view-buttons.test.ts`, `test/unit/view-registry.test.tsx`
 `test/unit/settings-reset-layout.test.tsx`, `test/unit/toolbar-runs.test.tsx`, `test/contract/app-settings.test.ts`,
 `test/e2e/view-buttons.spec.ts`, `test/e2e/toolbar.spec.ts`.
 
+## What the agents get of a Jira epic
+
+### Behaviour
+
+The part **What the agents will get** stands above the stories of an epic, before Start work and after it:
+
+- how many issues have a description;
+- how many comments go. Of each issue the last 20 go, and the view says of a longer one "Read 20 of 64 comments, 44 older not
+  read". All of them are kept on this Machine;
+- the pages of Confluence the texts link to, by their titles;
+- the team's own text fields, each with a checkbox. One that is turned off goes to no model, and neither do the pages it alone
+  links to. The choice holds for every epic of the same Jira project. A field with a number, such as story points, stands
+  beside the story and goes to no model. A person, a list, a choice, a date or a rank is left out.
+
+**Not readable** lists what worfy did not read, with the reason: a page without rights or a deleted one, designs, attachments
+and pictures (they are counted, never opened), links to other addresses, and the pages past the 50th. A site without Confluence
+is asked once, and the reason is "This site has no Confluence".
+
+Only pages of the Confluence of the epic's own site are read, by the links in Jira's texts. No other address is opened, and the
+links inside a page are not followed. Opening an epic by its key reads the pages its descriptions and fields link to; Start work
+reads the comments, and then the pages only they link to.
+
+**More than 100 stories.** worfy leaves none out by itself: "240 stories. Choose up to 100 for Scoping". Triage does not begin
+before the choice, and the choice is kept with the epic.
+
+**A long read.** Comments take a call per issue, so a big epic takes minutes. The view says "Reading 120 of 240 issues of ST-1"
+and has **Cancel**, whichever window began the read. After a Cancel nothing is written and the epic is not In work. What was
+read before a Cancel or a failure stays in memory, and the next Start work or **Try again** goes on from there; an issue that
+changed since is read again, and a page after 15 minutes. A restart of worfy, Unlink, removing the Project from the list and
+turning the Integration off forget it. While an epic is read, its Start work is inactive.
+
+### Implementation
+
+| What | Where |
+|---|---|
+| The part of the view, the choice of stories, the line of a read | `src/renderer/jira/ContextList.tsx`, `src/renderer/jira/StoryChoice.tsx`, `src/renderer/jira/Reading.tsx`, `src/renderer/jira/useReadings.ts` |
+| What of a snapshot goes to a model, and what is said of the rest | `src/main/jira/context.ts`; its shape and the limits — `src/shared/jira/context.ts` |
+| Which links name a page, and one page read | `src/main/jira/pages.ts` |
+| The team's own fields | `src/main/jira/fields.ts` |
+| The snapshot with all comments and pages | `src/main/jira/snapshot.ts`, `src/main/jira/client.ts` |
+| The reads that go on, Cancel, and what is kept in memory | `src/main/jira/reading.ts`, `src/main/jira/link.ts` |
+| The channels `jira.field`, `jira.chooseStories`, `jira.readings`, `jira.cancel`, `jira.readingChanged` | `src/shared/ipc/jira.ts`, `src/main/ipc/jira.ts` |
+
+The form of a page that was read was never seen on a real site: it follows the description of the tool `getConfluenceContent`.
+A page in another form stands in Not readable, and the epic is read all the same.
+
+Tests: `test/contract/jira-context.test.ts`, `test/contract/jira-client.test.ts`, `test/unit/jira-context.test.ts` and
+`test/unit/jira-context-view.test.tsx`.
+
 ## Triage of a Jira epic
 
 ### Behaviour
@@ -338,7 +387,8 @@ only the line says that the text goes without replacement; when the Masking sett
 cannot be read, nothing is sent, and the line gives the reason.
 
 While it runs, the view says which step it is at and which file is read, and **Stop** ends it: the epic stays In work.
-There are two steps, five minutes each at most. A step that gave no answer by then is stopped, and there is no advice:
+There are two steps, five minutes each at most; a long epic is read in parts, one after the other, each with five minutes of
+its own, and the view says "part 2 of 5". A step that gave no answer by then is stopped, and there is no advice:
 **Try again** begins anew. So does a restart of worfy in the middle of a Triage. Removing the Project from the list stops it.
 
 The result has:
@@ -359,8 +409,12 @@ lines, and **Show all** opens it. When the model named such a text and did not q
 Triage runs on Claude Code, whatever the Vendor of the Project. When nobody is signed in to it, the epics are shown all the
 same, and Triage is off with the reason.
 
+**An epic that says nothing**, with neither a description, a text field, a page nor a story, is sent to no model: the advice is
+Ask the team, with the question what result the team wants.
+
 **Limits.** Triage gives no size. The class of size the model names was right in 4 answers of 16 on eight public epics, so it is
-kept in `scoping.json` and not shown. An epic with more than 400,000 characters of text is refused before anything is sent. A name inside a text goes
+kept in `scoping.json` and not shown. A request of the Reader takes 400,000 characters of text, and there are about ten of them at most: an epic with more than
+4,000,000 is refused before anything is sent. A name inside a text goes
 to the model unless it is among the own words: Masking looks for no names. The code Triage reads goes as it is.
 
 ### How it works
@@ -370,7 +424,8 @@ The text of Jira may be written by anyone, so the protection is in what each req
 
 1. The first request, the Reader, gets the text and has no tool and an empty folder. It answers by a form: facts in its own
    words, and apart from them quotes and suspicious texts, which only the person sees. The names in the author fields and the
-   address of the site are left out of what it gets.
+   address of the site are left out of what it gets. A long text is cut between lines where it can be, never inside a placeholder,
+   and code puts the facts of all parts together: an order one part found is taken out of the facts of all of them.
 2. Code goes over the answer: a fact that loosens something becomes a question to the person, any other text that repeats a
    suspicious one is dropped, and so is a key of a story worfy did not give.
 3. The second request gets the facts, never the text. It reads the Project with Read, Glob and Grep alone, fifteen calls at
@@ -387,6 +442,7 @@ it, also when Jira was read again meanwhile. No transcript is kept.
 | The part of the view | `src/renderer/jira/TriagePart.tsx`, `src/renderer/jira/jira.css` |
 | The two requests, the run, its limits and its Stop | `src/main/jira/triage.ts` |
 | What the Reader gets and what is made of its answer | `src/main/jira/reader.ts` |
+| A long text in parts | `src/main/jira/portions.ts` |
 | Masking of an epic | `src/main/jira/masking.ts` |
 | The files | `src/main/jira/store.ts`, `src/main/jira/scoping-text.ts` |
 | The limit of calls (`maxReads`) | `src/main/vendors/one-shot.ts`, `src/main/vendors/claude/one-shot.ts` |
