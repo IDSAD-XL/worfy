@@ -68,6 +68,7 @@ import { held, matches } from '../shortcuts/match'
 import { insideNodePopup } from '../theme/kit/layer'
 import { dropNodes, edgeSources, edgesOf, edgeTypes, nodeSources, overlays, type NodeSource } from './extensions'
 import { ownedKinds, toFlowNodes } from './flow-nodes'
+import { takeCamera } from './follow-request'
 import { nodeTypes as registeredNodeTypes, UNKNOWN_NODE_TYPE, type CanvasFlowNode } from './nodes'
 import { UnknownNode } from './UnknownNode'
 import { applyRecorded, type Group, type LayoutChannel, type RecordOptions } from './history'
@@ -428,11 +429,30 @@ function Flow({ projectId, state, opening }: FlowProps) {
       if (!zoomIn && !matches(event, SHORTCUTS.canvasZoomOut)) return
       if (wrapper.current === null || wrapper.current.offsetParent === null) return
       event.preventDefault()
+      takeCamera()
       void (zoomIn ? flow.zoomIn() : flow.zoomOut())
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [flow])
+
+  // A press, a turn of the wheel and Tab, by which React Flow brings the Node that gets the focus on screen, take the
+  // camera from a request that is still open (follow-request.ts), as the zoom keys do.
+  useEffect(() => {
+    const root = wrapper.current
+    if (root === null) return
+    const onTab = (event: KeyboardEvent): void => {
+      if (event.key === 'Tab') takeCamera()
+    }
+    root.addEventListener('pointerdown', takeCamera, true)
+    root.addEventListener('wheel', takeCamera, { capture: true, passive: true })
+    root.addEventListener('keydown', onTab, true)
+    return () => {
+      root.removeEventListener('pointerdown', takeCamera, true)
+      root.removeEventListener('wheel', takeCamera, true)
+      root.removeEventListener('keydown', onTab, true)
+    }
+  }, [])
 
   // A plain click activates: a click with a modifier adds to the selection instead, and a drag or
   // a selection rectangle ends without a click.

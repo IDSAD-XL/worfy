@@ -378,6 +378,12 @@ describe('the Projects of Linked machines', () => {
     expect(calls.filter(([channel]) => channel === 'projects.select')).toEqual([])
   })
 
+  it('in a window on M: an opening another pick took the place of meanwhile answers null (worfy-polish ticket 510)', async () => {
+    const { projects } = await loadModules({ link: linkState([{ id: M, name: 'Mini' }]), linked: linkedState([{ id: M, sharing: 'yes' }]) }, M)
+    renderHook(() => projects.useProjects())
+    await act(async () => expect(await Promise.all([projects.openProject(M, 'm-two-00000002'), projects.openProject(M, 'm-one-00000001')])).toEqual([null, undefined]))
+  })
+
   it("in a window on M: the list is M's, the active Project the window's own; another Project of M opens without a reload, one of this Machine with one", async () => {
     const { projects, calls } = await loadModules({ link: linkState([{ id: M, name: 'Mini' }]), linked: linkedState([{ id: M, sharing: 'yes' }]) }, M)
     const hook = renderHook(() => projects.useProjects())

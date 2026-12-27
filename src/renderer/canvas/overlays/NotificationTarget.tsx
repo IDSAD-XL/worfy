@@ -159,7 +159,7 @@ export default function NotificationTarget() {
       }
       if (target.projectId !== projects?.activeId) {
         void openProject(machine, target.projectId).then((problem) => {
-          if (problem !== undefined) console.error('a notification could not open its Project:', problem)
+          if (typeof problem === 'string') console.error('a notification could not open its Project:', problem)
         })
       }
       openSession(target)

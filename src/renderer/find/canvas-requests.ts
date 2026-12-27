@@ -7,6 +7,7 @@
 // requests that change the Layout (a new Node, "Tidy up", "Arrange by Epic") go through the
 // Canvas's own LayoutOps, so they are recorded for ⌘Z like a click in the Canvas menu.
 import { create } from 'zustand'
+import { openRequest } from '../canvas/follow-request'
 
 export interface NodeFocusRequest {
   projectId: string
@@ -79,7 +80,7 @@ export const useCanvasRequests = create<CanvasRequests>(() => ({ focus: null, cr
 
 /** Shows the Canvas centered on a Node; the selection stays as it is. */
 export function focusCanvasNode(projectId: string, nodeId: string, fallbackId?: string): void {
-  useCanvasRequests.setState(({ focus }) => ({ focus: { projectId, nodeId, fallbackId, seq: (focus?.seq ?? 0) + 1 } }))
+  useCanvasRequests.setState(({ focus }) => ({ focus: openRequest({ projectId, nodeId, fallbackId, seq: (focus?.seq ?? 0) + 1 }) }))
 }
 
 /** Creates a Node of `kind` in the middle of the Canvas, as the Canvas menu does at the pointer. */

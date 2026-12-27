@@ -34,6 +34,7 @@ import { activeProject, useProjects, useReadOnly } from '../../projects/useProje
 import { isFieldTarget, matches } from '../../shortcuts/match'
 import { useEdgeFocus } from '../edge-focus'
 import { familyOf } from '../family'
+import { takeCamera } from '../follow-request'
 import { deletableNodes, deleteToTrash, grouped, historyOf, ipcTrash, named } from '../history'
 import type { CanvasFlowNode } from '../nodes'
 import {
@@ -319,6 +320,7 @@ export function FamilySection({ nodes }: SelectionSectionProps) {
     const drawn = (id: string): boolean => drawnUnderTagFilter(filter, projectId, (flow.getNode(id) as CanvasFlowNode | undefined)?.data.node.tags)
     const shown = [...family].filter(drawn)
     if (shown.length === 0) return
+    takeCamera()
     void flow.fitView({ nodes: shown.map((id) => ({ id })), padding: 0.1, maxZoom: flow.getZoom(), duration: reducedMotion() ? 0 : 250 })
   }
   return (

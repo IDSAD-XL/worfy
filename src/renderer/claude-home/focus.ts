@@ -2,6 +2,7 @@
 // Canvas side (overlays/SessionNodes.tsx) is inside React Flow and carries it out; `seq` makes a
 // repeated click a new request.
 import { create } from 'zustand'
+import { openRequest } from '../canvas/follow-request'
 
 export interface FocusRequest {
   projectId: string
@@ -12,5 +13,5 @@ export interface FocusRequest {
 export const useSessionFocus = create<{ request: FocusRequest | null }>(() => ({ request: null }))
 
 export function focusSessionNode(projectId: string, nodeId: string): void {
-  useSessionFocus.setState(({ request }) => ({ request: { projectId, nodeId, seq: (request?.seq ?? 0) + 1 } }))
+  useSessionFocus.setState(({ request }) => ({ request: openRequest({ projectId, nodeId, seq: (request?.seq ?? 0) + 1 }) }))
 }

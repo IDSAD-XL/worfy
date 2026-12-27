@@ -530,7 +530,8 @@ export function FirstRunChecks({ onTerminalOpened, checkOnShow = false, children
       if (node === undefined || target === undefined) return
       const failed = await openProject(null, target.id)
       if (failed !== undefined) {
-        setMessage({ error: true, text: failed })
+        // Null: another Project was picked meanwhile.
+        if (failed !== null) setMessage({ error: true, text: failed })
         return
       }
       setView('canvas')

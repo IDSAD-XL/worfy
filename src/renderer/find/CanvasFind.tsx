@@ -21,7 +21,7 @@ import { SHORTCUTS } from '../../shared/shortcuts'
 import { arrangementOf } from '../canvas/arrangement-record'
 import { requestCardText } from '../canvas/card-bridge'
 import { canvasSize, centreOn, type CanvasSize } from '../canvas/centre-on'
-import { followedOf, followRequest, sameRect } from '../canvas/follow-request'
+import { centredAt, centresOn, endRequest, followsRead, isOpen, takeCamera } from '../canvas/follow-request'
 import { nodeTypes, type CanvasFlowNode } from '../canvas/nodes'
 import { createItems, newNodeData } from '../canvas/overlays/create-items'
 import { useLayout, useLayoutOps } from '../canvas/useLayout'
@@ -76,43 +76,39 @@ function useFocusRequests(projectId: string, root: string): void {
   const store = useStoreApi<CanvasFlowNode>()
   const request = useCanvasRequests((state) => state.focus)
   const unconfirmed = useWorkflow(root).unconfirmed === true
-  // A request made before this Canvas was drawn (another Project's) is not carried out.
-  const handled = useRef(useCanvasRequests.getState().focus?.seq ?? 0)
   useEffect(() => {
-    if (!request || request.projectId !== projectId || request.seq <= handled.current) return
+    if (!request || request.projectId !== projectId) return
     // The place of a Layout Node is no copy of an earlier visit.
     const old = unconfirmed && isSourceNodeId(request.nodeId)
-    if (!old) handled.current = request.seq
-    const stop = old || followedOf(request) !== undefined ? followRequest(request, store.getState().domNode) : undefined
-    const follow = followedOf(request)
+    const follows = followsRead(request, old)
     let frame = 0
     let tries = 0
     let settled = false
     const again = (): void => {
       tries += 1
       if (tries < FOCUS_TRIES) frame = requestAnimationFrame(attempt)
+      else if (!old) endRequest(request)
     }
     const attempt = (): void => {
-      if (follow?.taken === true) return
+      if (!isOpen(request)) return
       const size = canvasSize(store.getState())
       let rect = rectOf(flow, request.nodeId)
       if (!rect && !old && request.fallbackId !== undefined && tries >= FALLBACK_AFTER) rect = rectOf(flow, request.fallbackId)
       if (!rect || size === null) return again()
-      if (follow === undefined) return centerOn(flow, size, rect)
-      if (!sameRect(follow.rect, rect)) {
-        follow.rect = rect
+      if (!centredAt(request, rect)) {
+        centresOn(request, rect)
         centerOn(flow, size, rect)
       }
+      if (!follows) return endRequest(request)
       // ELK places the frames of the fresh read a moment later, and React Flow has its places a frame after the build.
       const before = settled
       settled = arrangementOf(projectId)?.settled !== false
-      if (!old && !(before && settled)) again()
+      if (old) return
+      if (before && settled) endRequest(request)
+      else again()
     }
     attempt()
-    return () => {
-      cancelAnimationFrame(frame)
-      stop?.()
-    }
+    return () => cancelAnimationFrame(frame)
   }, [request, projectId, unconfirmed, flow, store])
 }
 
@@ -361,7 +357,10 @@ function FindBar({ projectId, root }: FindBarProps) {
     const target = matches[next]!
     const rect = rectOf(flow, target.nodeId) ?? (target.fallbackId === undefined ? undefined : rectOf(flow, target.fallbackId))
     const size = canvasSize(store.getState())
-    if (rect && size !== null) centerOn(flow, size, rect)
+    if (rect && size !== null) {
+      takeCamera()
+      centerOn(flow, size, rect)
+    }
   }
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
