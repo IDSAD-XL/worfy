@@ -95,7 +95,7 @@ Code: `src/main/jira/pace.ts:101-120` · key lines: 105, 109, 118
 
 ## 5. Поздний ответ о месте, которое человек оставил, отбрасывается
 
-Code: `src/main/jira/link.ts:216-227` · key lines: 219, 222, 223
+Code: `src/main/jira/link.ts:332-343` · key lines: 335, 338, 339
 
 ```ts
   async openEpics(projectId: string, after: OpenEpicsNext | null): Promise<OpenEpics> {
