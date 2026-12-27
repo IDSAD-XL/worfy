@@ -23,6 +23,8 @@ export const OPEN_EPICS_JQL = Object.freeze({
  * the person asks for by its key waits for the one that is under way.
  */
 export const OPEN_EPICS_TIMEOUT_MS = 15_000
+/** How many times one press may read the list, each time because the person turned to another place meanwhile (./link.ts). */
+export const OPEN_EPICS_READS = 3
 
 /** A place in the list: a search and a page of it. */
 export type OpenEpicsAt = Pick<OpenEpicsNext, 'search' | 'page'>

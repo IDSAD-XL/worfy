@@ -17,7 +17,7 @@ import { parseJiraRef, type JiraEpic } from '../../shared/jira/types'
 import type { IntegrationProxy, ServiceTool } from '../integrations/proxy'
 import { limitToReading } from '../projects/settings'
 import { JIRA_CALL_TIMEOUT_MS, JIRA_READ_TOOLS, JiraClient, JiraFailed, jiraFailureText, jiraFormReport, type JiraFailure, type JiraSite } from './client'
-import { FROM_THE_TOP, OPEN_EPICS_TIMEOUT_MS, readOpenEpics } from './open-epics'
+import { FROM_THE_TOP, OPEN_EPICS_READS, OPEN_EPICS_TIMEOUT_MS, readOpenEpics } from './open-epics'
 import { JIRA_PACE, JiraPace, pausedFailure, type JiraPlace } from './pace'
 import { epicOf, readEpic, rowOf, withComments, type JiraSnapshot } from './snapshot'
 import { JIRA_DIR, JiraStore, writeVersioned } from './store'
@@ -208,14 +208,22 @@ export class JiraLinks {
   /**
    * The group Open epics, from the top or from `after` on; nothing of it is kept. Its calls let an epic asked for by its
    * key go first. The person may turn to another Integration, sign-in or site while it is read: what the old one said, a
-   * failure too, is then dropped, and the list is read anew from where they are.
+   * failure too, is then dropped, and the list is read anew from where they are, OPEN_EPICS_READS times in all.
+   *
+   * What counts is a change during the read. The site kept may differ from the one read for good: nothing is In work, and
+   * the sign-in does not reach the site of before.
    */
   async openEpics(projectId: string, after: OpenEpicsNext | null): Promise<OpenEpics> {
-    const before = this.whereNow(projectId)
-    const read = await this.readOpenEpics(projectId, after)
-    const now = this.whereNow(projectId)
-    const left = now !== null && (now.source !== before?.source || (now.siteId !== undefined && read.siteId !== undefined && now.siteId !== read.siteId))
-    return left ? this.openEpics(projectId, null) : read.answer
+    let from = after
+    for (let reads = 0; reads < OPEN_EPICS_READS; reads++) {
+      const before = this.whereNow(projectId)
+      const read = await this.readOpenEpics(projectId, from)
+      const now = this.whereNow(projectId)
+      const left = now !== null && (now.source !== before?.source || (now.siteId !== before.siteId && now.siteId !== read.siteId))
+      if (!left) return read.answer
+      from = null
+    }
+    return { state: { kind: 'failed', message: 'The Integration, its sign-in or its site kept changing while the list was read. Try again.' }, first: false, rows: [], next: null }
   }
 
   /** `siteId`: the site that was read, undefined when the reading did not come to one. */
@@ -290,9 +298,9 @@ export class JiraLinks {
         if (!this.on(projectId).some((each) => each.id === integration.id)) throw new JiraFailed({ kind: 'off' })
         return this.deps.request(integration.id, tool, args, aside ? OPEN_EPICS_TIMEOUT_MS : JIRA_CALL_TIMEOUT_MS)
       },
-      async (tool, read) => {
+      async (tool, read, form) => {
         if (aside) await this.pace.aside(integration.id)
-        return this.orClosed(place, () => this.pace.turn(place, tool, read))
+        return this.orClosed(place, () => this.pace.turn(place, tool, read, 'person', form))
       },
     )
     return { client, store, integration, dataDir }

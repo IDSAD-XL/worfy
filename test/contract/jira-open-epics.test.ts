@@ -296,6 +296,40 @@ describe('what stops the list, and what the list must not stop', () => {
     expect(OPEN_EPICS_TIMEOUT_MS).toBeLessThan(JIRA_CALL_TIMEOUT_MS)
   })
 
+  it('two epics asked for by their keys at once: the list waits for both', async () => {
+    jira.issues.push(epic(1))
+    // The stories of the second epic come in two pages, so it is over after the first one.
+    jira.pageSize = 2
+    const { reached, release } = holdList()
+    const list = part()
+    await reached
+    const both = [open('OPS-1'), open('ST-1')]
+    release()
+    expect((await Promise.all(both)).map((each) => each.epic?.key)).toEqual(['OPS-1', 'ST-1'])
+    expect((await list).state).toEqual({ kind: 'ready' })
+    expect(searches()).toEqual([OPEN_EPICS_JQL.own, 'parent = "OPS-1" ORDER BY rank', 'parent = "ST-1" ORDER BY rank', 'parent = "ST-1" ORDER BY rank', OPEN_EPICS_JQL.all])
+  })
+
+  it('stories of an unknown form: a good list does not end that pause, and the epic read well does', async () => {
+    jira.answer = (tool, args) => (tool === 'searchJiraIssuesUsingJql' && String(args.jql).startsWith('parent') ? text({ data: { issues: 'none' } }) : undefined)
+    expect(await open('ST-1')).toMatchObject({ state: { kind: 'failed', cause: 'unknown-form' } })
+    expect((await part()).state).toEqual({ kind: 'ready' })
+    const kept = await call<JiraScreen>('jira.list')
+    expect(kept.state).toMatchObject({ kind: 'failed', kept: true, cause: 'unknown-form' })
+    expect(JSON.stringify(kept.state)).toContain('Tool: searchJiraIssuesUsingJql')
+    jira.answer = undefined
+    await open('ST-1')
+    expect((await call<JiraScreen>('jira.list')).state.kind).toBe('ready')
+  })
+
+  it('a list of an unknown form is told in the group with its report, and starts no pause of the epics', async () => {
+    onList(() => text({ data: { issues: 'none' } }))
+    const { state } = await part()
+    expect(state).toMatchObject({ kind: 'failed', cause: 'unknown-form' })
+    expect(JSON.stringify(state)).toContain('Tool: searchJiraIssuesUsingJql')
+    expect((await call<JiraScreen>('jira.list')).state.kind).toBe('ready')
+  })
+
   it('an epic by its key that fails lets the list go on', async () => {
     const { reached, release } = holdList()
     const list = part()
@@ -366,6 +400,44 @@ describe('the person turns to something else while the list is read', () => {
 
     const old = { integrationId: FIRST, siteId: SITE.cloudId, search: 'all', page: 'page-2' } as const
     expect(await part(old)).toMatchObject({ first: true, rows: [{ url: `${OTHER_SITE.url}/browse/ST-1` }] })
+    expect(jira.calls.filter(({ args }) => args.nextPageToken !== undefined)).toEqual([])
+  })
+
+  it('a sign-in that no longer reaches the site of before, with nothing In work: the site it does reach is read, once', async () => {
+    await call<JiraScreen>('jira.startWork', { id: '10056', url: `${SITE.url}/browse/ST-1` })
+    await call<JiraScreen>('jira.unlink', { id: '10056' })
+    jira.sites = [OTHER_SITE]
+    jira.calls.length = 0
+    expect(await part()).toMatchObject({ state: { kind: 'ready' }, first: true, rows: [{ url: `${OTHER_SITE.url}/browse/ST-1` }] })
+    expect(searches()).toEqual([OPEN_EPICS_JQL.own, OPEN_EPICS_JQL.all])
+  })
+
+  it('another sign-in while the second page is read: the list of the new one starts from the top', async () => {
+    jira.issues.push(epic(1), epic(2))
+    jira.pageSize = 1
+    const { next } = await part()
+    const { reached, release } = holdList()
+    const second = part(next)
+    await reached
+    const old = proxy
+    signedIn(JIRA_TOKEN, '2026-12-27T09:59:00.000Z')
+    release()
+    expect(await second).toMatchObject({ state: { kind: 'ready' }, first: true, rows: [{ key: 'OPS-2' }] })
+    await old.close()
+  })
+
+  it('a place that changes in every read ends the reading after the third, and says so', async () => {
+    onList(() => {
+      on = on[0] === FIRST ? [SECOND] : [FIRST]
+      return undefined
+    })
+    expect(await part()).toEqual({ state: { kind: 'failed', message: 'The Integration, its sign-in or its site kept changing while the list was read. Try again.' }, first: false, rows: [], next: null })
+    expect(searches()).toEqual([OPEN_EPICS_JQL.own, OPEN_EPICS_JQL.own, OPEN_EPICS_JQL.own])
+  })
+
+  it('the next page of another Integration is no page of this one: the list starts from the top', async () => {
+    const old = { integrationId: SECOND, siteId: SITE.cloudId, search: 'all', page: 'page-2' } as const
+    expect(await part(old)).toMatchObject({ state: { kind: 'ready' }, first: true, rows: [{ key: 'ST-1' }] })
     expect(jira.calls.filter(({ args }) => args.nextPageToken !== undefined)).toEqual([])
   })
 

@@ -26,11 +26,11 @@ export const OPEN_EPICS_JQL = Object.freeze({
 - Почему здесь: Ticket называет этот файл; epic он велит узнавать по уровню типа, а «открыт» — по категории статуса. Запрос собран из констант: набранное человеком в него не попадает.
 - Без него: второй поиск с «не мои» молча терял бы epic-и без исполнителя: в JQL сравнение `!=` их пропускает.
 - Требование: [Что строить](../issues/17-open-epics.md#что-строить)
-- Риски и пробелы test-ов: первый запрос снят на тестовом сайте с порядком по `updated`; порядок по `created` и второй запрос на живом сайте не проверены.
+- Риски и пробелы test-ов: fake server знает оба запроса слово в слово, поэтому test не заметит ошибку в самом JQL. Оба запроса orchestrator выполнил на тестовом сайте 2026-12-27.
 
 ## 3. Страница за страницей, и сбой не съедает прочитанное
 
-Code: `src/main/jira/open-epics.ts:60-78` · key lines: 66, 70, 71, 76
+Code: `src/main/jira/open-epics.ts:62-80` · key lines: 68, 72, 73, 78
 
 ```ts
 export async function readOpenEpics(client: JiraClient, site: JiraSite, from: OpenEpicsAt): Promise<OpenEpicsRead> {
@@ -62,7 +62,7 @@ export async function readOpenEpics(client: JiraClient, site: JiraSite, from: Op
 
 ## 4. Epic, который человек назвал, идёт вперёд списка
 
-Code: `src/main/jira/pace.ts:99-118` · key lines: 103, 107, 116
+Code: `src/main/jira/pace.ts:101-120` · key lines: 105, 109, 118
 
 ```ts
   async ahead<T>(id: string, work: () => Promise<T>): Promise<T> {
@@ -95,27 +95,32 @@ Code: `src/main/jira/pace.ts:99-118` · key lines: 103, 107, 116
 
 ## 5. Поздний ответ о месте, которое человек оставил, отбрасывается
 
-Code: `src/main/jira/link.ts:213-219` · key lines: 214, 217, 218
+Code: `src/main/jira/link.ts:216-227` · key lines: 219, 222, 223
 
 ```ts
   async openEpics(projectId: string, after: OpenEpicsNext | null): Promise<OpenEpics> {
-    const before = this.whereNow(projectId)
-    const read = await this.readOpenEpics(projectId, after)
-    const now = this.whereNow(projectId)
-    const left = now !== null && (now.source !== before?.source || (now.siteId !== undefined && read.siteId !== undefined && now.siteId !== read.siteId))
-    return left ? this.openEpics(projectId, null) : read.answer
+    let from = after
+    for (let reads = 0; reads < OPEN_EPICS_READS; reads++) {
+      const before = this.whereNow(projectId)
+      const read = await this.readOpenEpics(projectId, from)
+      const now = this.whereNow(projectId)
+      const left = now !== null && (now.source !== before?.source || (now.siteId !== before.siteId && now.siteId !== read.siteId))
+      if (!left) return read.answer
+      from = null
+    }
+    return { state: { kind: 'failed', message: 'The Integration, its sign-in or its site kept changing while the list was read. Try again.' }, first: false, rows: [], next: null }
   }
 ```
 
-- Что делает: запоминает Integration, вход и сайт до чтения и сверяет их после. Они сменились — ответ отброшен, даже если это отказ, и список читается заново.
+- Что делает: запоминает Integration, вход и сайт до чтения и сверяет их после. Они сменились — ответ отброшен, даже если это отказ, и список читается заново, не больше трёх раз.
 - Почему здесь: `link.ts` выбирает Integration и сайт для всех чтений вида. В списке файлов Ticket-а его нет, об этом сказано в «Итог».
 - Без него: человек сменил бы Integration, а увидел epic-и или ошибку прежней.
 - Требование: [Что строить](../issues/17-open-epics.md#что-строить)
-- Риски и пробелы test-ов: до первого «Start work» сайт в Project-е не записан, поэтому сравнивается с тем, который был прочитан.
+- Риски и пробелы test-ов: первая версия сверяла записанный сайт с прочитанным и читала без конца, когда вход до записанного сайта уже не достаёт. Теперь важна только смена во время чтения, и на это есть test.
 
 ## 6. Окно складывает страницы и не слушает опоздавших
 
-Code: `src/renderer/jira/OpenEpics.tsx:54-75` · key lines: 63, 66, 67
+Code: `src/renderer/jira/OpenEpics.tsx:64-85` · key lines: 73, 76, 77
 
 ```tsx
   const read = async (from: OpenEpicsNext | null): Promise<void> => {
@@ -157,11 +162,12 @@ Code: `src/renderer/jira/OpenEpics.tsx:54-75` · key lines: 63, 66, 67
 ## 8. Как проверено
 
 - `pnpm typecheck` — exit 0; eslint изменённых файлов — exit 0.
-- Два новых test-файла с `--repeats 9` — exit 0, 40 test-ов.
-- 42 файла test-ов затронутых модулей одним запуском — exit 0, 1052 passed, 1 skipped.
-- 28 mutants, все красные.
+- Два новых test-файла с `--repeats 9` — exit 0, 50 test-ов.
+- После review: все файлы test-ов Jira и link-access, 14 файлов, — exit 0, 405 passed, 1 skipped. До review 42 файла затронутых модулей — exit 0.
+- 28 mutants первого раунда и 12 после review, все красные.
+- Оба поиска orchestrator выполнил на тестовом сайте 2026-12-27: форма ответа та, которую ждёт `client.ts`.
 - Снимки в обеих темах, ширина 620 и 1280, шесть состояний; отступы измерены и равны отступам In work.
-- Не запускались: полный `pnpm test`, gate fast, e2e, Windows и настоящая Jira.
+- Не запускались: полный `pnpm test`, gate fast, e2e и Windows.
 
 ## Проверить себя
 
@@ -170,7 +176,7 @@ Code: `src/renderer/jira/OpenEpics.tsx:54-75` · key lines: 63, 66, 67
    - Строки: `src/main/jira/open-epics.ts:14-19`, `src/shared/jira/open-epics.ts:34-38`
 2. Список читается, и человек открывает epic по ключу. Что пойдёт в Jira первым?
    - Ответ: вызов списка, который уже ушёл, закончится, затем пройдут все вызовы epic-а, и только потом следующий вызов списка.
-   - Строки: `src/main/jira/pace.ts:99-118`
+   - Строки: `src/main/jira/pace.ts:101-120`
 3. Поиск своих epic-ов прошёл, а поиск всех упал из-за сети. Что увидит человек, и что сделает «Try again»?
    - Ответ: свои epic-и останутся на экране вместе с причиной сбоя, а повтор начнёт со второго поиска, а не с начала.
-   - Строки: `src/main/jira/open-epics.ts:60-78`
+   - Строки: `src/main/jira/open-epics.ts:62-80`

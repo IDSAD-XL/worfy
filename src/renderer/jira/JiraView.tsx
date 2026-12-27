@@ -87,6 +87,11 @@ function ProjectJira({ project, shown }: { project: ProjectView; shown: boolean 
   useEffect(() => {
     seen.current = shown
   }, [shown])
+  // Whether the right side shows a pause from before now, which may have come after the list on the left was asked for.
+  const paused = useRef(false)
+  useEffect(() => {
+    paused.current = screen?.state.kind === 'failed' && screen.state.kept === true
+  }, [screen])
   const root = useRef<HTMLDivElement>(null)
   const field = useRef<HTMLInputElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
@@ -227,8 +232,8 @@ function ProjectJira({ project, shown }: { project: ProjectView; shown: boolean 
             onOpen={({ key, url }) => void run('open', key, () => invoke('jira.open', { projectId, ref: url }))}
             onSettings={toSettings}
             onAnswered={() => {
-              // A pause from before, which that answer has ended.
-              if (screen.state.kind === 'failed' && screen.state.kept === true) void refresh()
+              // That answer may have ended the pause.
+              if (paused.current) void refresh()
             }}
           />
         )}

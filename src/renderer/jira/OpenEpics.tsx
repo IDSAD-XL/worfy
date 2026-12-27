@@ -1,7 +1,7 @@
 // The group Open epics of the Jira view (worfy-jira ticket 17), under In work: the open epics of the site, the person's
 // own first. It is read when the view opens and by «Refresh», and goes on by «Show more», never by a timer. Main reads it
 // (src/main/jira/open-epics.ts); the list lives here, in memory, and what fails here stops nothing else in the view.
-import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { openRows, withOpened, withPart, type OpenEpic, type OpenEpics as Part, type OpenEpicsNext } from '../../shared/jira/open-epics'
 import type { JiraEpic, JiraRow } from '../../shared/jira/types'
 import { invoke, readableReason } from '../ipc'
@@ -51,6 +51,16 @@ export function OpenEpics({ projectId, shown, round, inWork, opened, row, onOpen
     if (opened !== null) setList((before) => before && { ...before, rows: withOpened(before.rows, opened) })
   }
 
+  // The first Start work chooses the site, and Jira answered it: a list that failed before, for several sites or anything
+  // else, is read once more.
+  const started = inWork.length > 0
+  const [wasStarted, setWasStarted] = useState(started)
+  const [chosen, setChosen] = useState(0)
+  if (wasStarted !== started) {
+    setWasStarted(started)
+    if (started && list?.state.kind === 'failed' && list.next === null) setChosen((before) => before + 1)
+  }
+
   const read = async (from: OpenEpicsNext | null): Promise<void> => {
     last.current += 1
     const mine = last.current
@@ -80,10 +90,12 @@ export function OpenEpics({ projectId, shown, round, inWork, opened, row, onOpen
     [],
   )
   // The button that was pressed may be gone with the answer («Show more» at the end, «Try again»): the focus goes on in the group.
-  useEffect(() => {
-    if (focusAt.current === null || document.activeElement !== document.body) return
-    const fresh = root.current?.querySelectorAll<HTMLButtonElement>('.w-jira-row')[focusAt.current]
+  // It is about this answer alone: a row that goes later leaves the focus to what the person opened.
+  useLayoutEffect(() => {
+    const at = focusAt.current
     focusAt.current = null
+    if (at === null || document.activeElement !== document.body) return
+    const fresh = root.current?.querySelectorAll<HTMLButtonElement>('.w-jira-row')[at]
     ;(fresh ?? refresh.current)?.focus()
   }, [list, reading])
 
@@ -96,7 +108,7 @@ export function OpenEpics({ projectId, shown, round, inWork, opened, row, onOpen
   })
   useEffect(() => {
     if (shown) opens()
-  }, [shown, round])
+  }, [shown, round, chosen])
 
   const { state, next, rows, more } = list ?? EMPTY
   const visible = openRows(rows, inWork)

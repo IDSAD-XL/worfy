@@ -8,10 +8,12 @@
 // - Jira asked to wait: nobody calls it before the time, whichever Project of the Integration was told.
 // - Any other pause holds the scheduled reads alone. A person who presses a button may have put right what was wrong, and
 //   only a call can tell.
+// - An unknown form of the group Open epics starts no pause, and a good list ends none of that kind: the group tells it
+//   itself, and the scheduled reads are of epics, whose form is another one.
 import { join } from 'node:path'
 import { z } from 'zod'
 import type { Integration } from '../../shared/integrations/types'
-import { JiraFailed, type JiraFailure, type JiraReadTool, JIRA_READ_TOOLS } from './client'
+import { JiraFailed, type JiraFailure, type JiraForm, type JiraReadTool, JIRA_READ_TOOLS } from './client'
 import { JIRA_DIR, readVersioned, writeVersioned } from './store'
 
 const MINUTE_MS = 60_000
@@ -118,7 +120,7 @@ export class JiraPace {
   }
 
   /** One call of `tool` with the reading of its answer, in line; a pause refuses it, and its end starts one or ends it. */
-  turn<T>(place: JiraPlace, tool: JiraReadTool, read: () => Promise<T>, by: 'person' | 'schedule' = 'person'): Promise<T> {
+  turn<T>(place: JiraPlace, tool: JiraReadTool, read: () => Promise<T>, by: 'person' | 'schedule' = 'person', form?: JiraForm): Promise<T> {
     return this.inLine(place.integration.id, async () => {
       const pause = this.pause(place)
       if (pause !== undefined && (by === 'schedule' || pause.cause === 'limit')) {
@@ -128,10 +130,10 @@ export class JiraPace {
       }
       try {
         const answer = await read()
-        this.answered(place, tool)
+        this.answered(place, tool, form)
         return answer
       } catch (error) {
-        throw error instanceof JiraFailed ? new JiraFailed(this.failed(place, tool, error.failure)) : error
+        throw error instanceof JiraFailed ? new JiraFailed(this.failed(place, tool, error.failure, form)) : error
       }
     })
   }
@@ -167,17 +169,18 @@ export class JiraPace {
   }
 
   /** Jira answered `tool`. A tool that was closed, or answered in an unknown form, is well again only by its own answer. */
-  private answered(place: JiraPlace, tool: JiraReadTool | null): void {
+  private answered(place: JiraPlace, tool: JiraReadTool | null, form?: JiraForm): void {
     const pause = this.kept(place)
     if (pause === undefined || ((pause.cause === 'closed' || pause.cause === 'unknown-form') && pause.tool !== tool)) return
+    if (pause.cause === 'unknown-form' && form !== undefined) return
     this.limits.delete(place.integration.id)
     this.keep(place, undefined)
   }
 
   /** The failure as the view tells it, once its pause is kept. */
-  failed(place: JiraPlace, tool: JiraReadTool, failure: JiraFailure): JiraFailure {
+  failed(place: JiraPlace, tool: JiraReadTool, failure: JiraFailure, form?: JiraForm): JiraFailure {
     if (failure.kind === 'off') return failure
-    if (failure.kind === 'not-found' || failure.kind === 'refused') {
+    if (failure.kind === 'not-found' || failure.kind === 'refused' || (failure.kind === 'unknown-form' && form !== undefined)) {
       this.answered(place, null)
       return failure
     }

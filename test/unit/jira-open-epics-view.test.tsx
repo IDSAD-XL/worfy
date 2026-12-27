@@ -22,6 +22,8 @@ const next = (page: string): OpenEpicsNext => ({ integrationId: 'jira', siteId: 
 const part = (rows: OpenEpic[], over: Partial<OpenEpics> = {}): OpenEpics => ({ state: { kind: 'ready' }, first: true, rows, next: null, ...over })
 const screenOf = (over: Partial<JiraScreen> = {}): JiraScreen => ({ state: { kind: 'ready' }, inWork: [], newer: 0, epic: null, ...over })
 const failed = (over: Record<string, unknown> = {}): OpenEpics => part([], { first: false, state: { kind: 'failed', message: 'Jira is not reachable. Check the network, then try again.', ...over } as OpenEpics['state'] })
+/** What main says while it keeps a pause of before. */
+const PAUSED = screenOf({ state: { kind: 'failed', message: 'Jira was not reachable.', cause: 'unreachable', kept: true } })
 const NO_TRIAGE: TriageView = { goes: { kind: 'masked' }, run: null, result: null, notNow: null }
 
 interface Read {
@@ -146,6 +148,10 @@ describe('the list', () => {
     answers['jira.open'] = screenOf({ epic: opened(epic(1, { status: { name: 'Shipped', category: 'done' } })) })
     await view()
     await reads[0]!.give(part([epic(1), epic(2)]))
+    // The focus is in the group when this answer comes, and stays there: nothing of it may be left for the press below.
+    await press(button('Refresh'))
+    await reads[1]!.give(part([epic(1), epic(2)]))
+    expect(document.activeElement).toBe(button('Refresh'))
     await press(button(/Epic 1/u))
     expect(keys()).toEqual(['OPS-2'])
     expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Epic 1' }))
@@ -203,6 +209,60 @@ describe('when it is read', () => {
     answers['jira.list'] = screenOf()
     await reads[0]!.give(part([epic(1)]))
     await waitFor(() => expect(screen.queryByText('Jira was not reachable.')).toBeNull())
+  })
+
+  it.each<[string, (show: (shown: boolean) => Promise<void>) => Promise<void>]>([
+    [
+      'the person came back to the view',
+      async (show) => {
+        await show(false)
+        answers['jira.list'] = PAUSED
+        await show(true)
+      },
+    ],
+    [
+      '«Try again»',
+      async () => {
+        await press(button('Try again'))
+        answers['jira.list'] = PAUSED
+        await act(async () => window.dispatchEvent(new Event('focus')))
+      },
+    ],
+  ])('a pause the right side shows only after the read began goes with its answer: %s', async (_name, again) => {
+    const show = await view()
+    await reads[0]!.give(failed({ cause: 'unreachable' }))
+    await again(show)
+    expect(reads).toHaveLength(2)
+    expect(screen.getByText('Jira was not reachable.')).toBeTruthy()
+    answers['jira.list'] = screenOf()
+    await reads[1]!.give(part([epic(1)]))
+    await waitFor(() => expect(screen.queryByText('Jira was not reachable.')).toBeNull())
+    expect(keys()).toEqual(['OPS-1'])
+  })
+
+  it('a list that failed is read once more when the first Start work has chosen the site; a good one is not', async () => {
+    const start = async (one: OpenEpic, inWork: OpenEpic[]): Promise<void> => {
+      answers['jira.open'] = screenOf({ inWork: inWork.slice(1).map(rowOf), epic: opened(one) })
+      answers['jira.startWork'] = screenOf({ inWork: inWork.map(rowOf), epic: opened(one) })
+      fireEvent.change(screen.getByRole('textbox', { name: 'Key or link' }), { target: { value: one.key } })
+      await press(screen.getByRole('button', { name: 'Open' }))
+      await press(screen.getByRole('button', { name: 'Start work' }))
+    }
+    await view()
+    await reads[0]!.give(failed({ message: 'This sign-in reaches several Jira sites.' }))
+    await start(epic(7), [epic(7)])
+    expect(reads.map(({ after }) => after)).toEqual([null, null])
+    await reads[1]!.give(failed({ message: 'This sign-in reaches several Jira sites.' }))
+    await start(epic(8), [epic(8), epic(7)])
+    expect(reads).toHaveLength(2)
+
+    cleanup()
+    reads = []
+    answers['jira.list'] = screenOf()
+    await view()
+    await reads[0]!.give(part([epic(1)]))
+    await start(epic(7), [epic(7)])
+    expect(reads).toHaveLength(1)
   })
 })
 

@@ -339,7 +339,8 @@ words and the time of the last change; a press opens the epic as its key in the 
 group alone. An epic is told by the level of its type in Jira, and an open one by the category of its status: a team may
 call both as it likes.
 
-The list is read when the view opens, when the settings the view opened are closed, and by **Refresh**; never by a timer.
+The list is read when the view opens, when the settings the view opened are closed, and by **Refresh**; never by a timer. One
+that failed is read once more after the first Start work, which chooses the site.
 **Show more** reads the next page. When a page has nothing but epics that are shown already, worfy reads on, five pages at
 most. An epic opened after it was closed in Jira leaves the list.
 
@@ -363,7 +364,9 @@ In work: Masking stands before a model, not before the person at the Machine of 
   the list lets an epic asked for by its key go first. The call under way is not cut off: the epic waits for it, 15 seconds
   at the most.
 - The Integration, its sign-in or the site may change while the list is read. The late answer is then dropped, and the list
-  is read again from the new place.
+  is read again from the new place. After three such reads in a row the group says so and offers **Try again**.
+- An answer in a form worfy does not know is told in the group and starts no pause of Jira. A good list does not end the
+  pause that such an answer about stories has started.
 
 ### Implementation
 
