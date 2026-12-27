@@ -50,6 +50,7 @@ describe('runCheckpoint over the fixtures', () => {
       cutOff: { after: 'quit', at: '2026-11-03T10:00:20.000Z' },
       unknownSideEffects: [],
       included: [],
+      includedBefore: [],
       given: [],
       carried: [],
       held: [],
@@ -189,6 +190,7 @@ describe('runCheckpoint, line by line', () => {
       cutOff: { after: 'crash', at: '2026-11-04T08:00:20.000Z' },
       unknownSideEffects: [],
       included: [],
+      includedBefore: [],
       given: [],
       carried: [],
       held: [],
@@ -525,6 +527,7 @@ describe('runCheckpoint and Unknown side effects (worfy-continuity ticket 07)', 
     expect(runCheckpoint(events(forced.join('')))).toMatchObject({
       unknownSideEffects: [{ epic: 'demo', ticket: '01', actions: MERGE }],
       included: [],
+      includedBefore: [],
       resumable: ['02'],
     })
     const included = runCheckpoint(events([...forced, checked('01')].join('')))
@@ -546,6 +549,7 @@ describe('runCheckpoint and Unknown side effects (worfy-continuity ticket 07)', 
         { epic: 'demo', ticket: '02', actions: MERGE },
       ],
       included: [],
+      includedBefore: [],
       cutOff: { after: 'update' },
       resumable: [],
     })
