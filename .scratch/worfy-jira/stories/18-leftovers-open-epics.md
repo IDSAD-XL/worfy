@@ -28,25 +28,26 @@ Code: `src/renderer/jira/JiraView.tsx:248-251` · key lines: 250
 
 ## 3. Список другого сайта уходит сразу
 
-Code: `src/renderer/jira/OpenEpics.tsx:62-70` · key lines: 66, 67, 68
+Code: `src/renderer/jira/OpenEpics.tsx:61-70` · key lines: 65, 66, 67, 68
 
 ```tsx
   if (wasStarted !== started) {
     setWasStarted(started)
     if (started && list !== undefined) {
       const { state, next, rows } = list
-      const elsewhere = rows[0] !== undefined && siteOf(rows[0]) !== (opened !== null && inWork.some(({ id }) => id === opened.id) ? siteOf(opened) : null)
+      const begun = [...(opened === null ? [] : [opened]), ...rows].find(({ id, key }) => inWork.some((each) => each.id === id && each.key === key))
+      const elsewhere = begun !== undefined && rows.some((row) => siteOf(row) !== siteOf(begun))
       if (elsewhere) setList(undefined)
-      if (elsewhere || (state.kind === 'failed' ? next === null : rows.length === 0)) setChosen((before) => before + 1)
+      if (elsewhere || begun === undefined || (state.kind === 'failed' ? next === null : rows.length === 0)) setChosen((before) => before + 1)
     }
   }
 ```
 
-- Что делает: при первом «Start work» сравнивает адрес сайта первой строки списка с адресом начатого epic-а. Не совпали или сайт неизвестен — строки убраны, список читается заново. Так же читается упавший список, которому неоткуда продолжать, и пустой.
-- Почему здесь: файл назван в Ticket-е. Сайт Project-а выбирает первый «Start work»; ответ main сайта не называет, а адрес есть и у строки списка, и у открытого epic-а.
+- Что делает: при первом «Start work» находит начатый epic: справа или среди строк списка, по id и ключу. Его адрес — это сайт Project-а. Есть строка другого сайта — строки убраны, список читается заново. Сайт неизвестен — читается заново, но строки стоят до ответа. Заново читается и упавший список, которому неоткуда продолжать, и пустой.
+- Почему здесь: файл назван в Ticket-е. Сайт Project-а выбирает первый «Start work»; у строки In work адреса нет, а у открытого epic-а и у строки списка он есть.
 - Без него: epic-и сайта A стоят под работой на сайте B, пока человек не нажмёт «Refresh».
 - Требование: [Что делаем](../issues/18-leftovers-open-epics.md#что-делаем)
-- Риски и пробелы test-ов: если работу начали в другом окне, сайт здесь неизвестен, и хороший список читается лишний раз. Сайт, который выбрало включение поля до «Start work», список не перечитывает.
+- Риски и пробелы test-ов: если работу начали в другом окне над epic-ом, которого в списке нет, сайт неизвестен: хороший список читается лишний раз, а при сбое остаются прежние строки. Сайт, который выбрало включение поля до «Start work», список не перечитывает.
 
 ## 4. Что сознательно не меняли
 
@@ -56,9 +57,9 @@ Code: `src/renderer/jira/OpenEpics.tsx:62-70` · key lines: 66, 67, 68
 
 ## 5. Как проверено
 
-- Два test-файла с `--repeats 9` — exit 0, 63 test-а. Прежние test-ы этих файлов не менялись.
-- 16 файлов test-ов Jira и link-access и `test-timeout-scale.test.ts` — exit 0, 536 test-ов.
-- 15 mutants, все красные, среди них четыре из review.
+- Два test-файла с `--repeats 9` — exit 0, 69 test-ов. Прежние test-ы этих файлов не менялись.
+- 16 файлов test-ов Jira и link-access и `test-timeout-scale.test.ts` — exit 0, 542 test-а.
+- 20 mutants, все красные, среди них четыре из review.
 - `pnpm typecheck`, eslint изменённых файлов, `check-feature-docs.mjs` — exit 0.
 - Не запускались: полный `pnpm test`, gate fast, e2e и Windows.
 
@@ -69,4 +70,4 @@ Code: `src/renderer/jira/OpenEpics.tsx:62-70` · key lines: 66, 67, 68
    - Строки: `src/renderer/jira/JiraView.tsx:248-251`
 2. Почему сайт сравнивается только при первом «Start work», а не при каждом открытии epic-а?
    - Ответ: сайт Project-а выбирает первый «Start work». Открытый для просмотра epic другого сайта ничего не выбирает, и список из-за него пропадать не должен.
-   - Строки: `src/renderer/jira/OpenEpics.tsx:62-70`
+   - Строки: `src/renderer/jira/OpenEpics.tsx:61-70`
