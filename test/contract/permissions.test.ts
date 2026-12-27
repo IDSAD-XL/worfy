@@ -4,7 +4,7 @@
 // this Session only, "Deny" tells the
 // model the user refused; Interrupt, closing the Session and a crash of Claude Code refuse a request
 // nobody answered.
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -767,8 +767,9 @@ describe('PermissionGate', () => {
       const ask = claudeProductWriteAsker({ unattended: false, permissions: { ask: () => Promise.resolve(NOT_STARTED), askQuestions: () => Promise.reject(new Error('no question')) } })
       const target = { path: '/repo/a.md', folder: '/repo' }
       expect(await ask({ toolName: 'Write', toolUseId: 't1', input: {}, target, alwaysOffered: true, signal: new AbortController().signal })).toBe('not-started')
-      const guard = productGuard('/repo/docs/product', '/repo', 'linux', { list: null, closed: [], ask: () => Promise.resolve('not-started') })
-      expect(await guard('Write', { file_path: '/repo/src/a.ts' }, '/repo', { toolUseId: 't1', signal: new AbortController().signal })).toEqual({ allow: false, reason: NOT_STARTED_MESSAGE })
+      const repo = await realpath(cwd)
+      const guard = productGuard(join(repo, 'docs', 'product'), repo, process.platform, { list: null, closed: [], ask: () => Promise.resolve('not-started') })
+      expect(await guard('Write', { file_path: join(repo, 'src', 'a.ts') }, repo, { toolUseId: 't1', signal: new AbortController().signal })).toEqual({ allow: false, reason: NOT_STARTED_MESSAGE })
     })
   })
 
