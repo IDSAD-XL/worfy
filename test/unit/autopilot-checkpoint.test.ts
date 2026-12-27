@@ -366,6 +366,30 @@ describe('a Run that stopped while a continuation waited to go (worfy-polish tic
   })
 })
 
+describe('the Tickets held for a live background task (worfy-polish tickets 503, 508)', () => {
+  const wave = (n: number, tickets: string[], held?: string[]) => line('demo', { kind: 'wave-started', wave: n, tickets, ...(held === undefined ? {} : { held }) })
+  const finished = (n: number, tickets: string[]) => line('demo', { kind: 'wave-finished', wave: n, tickets })
+  const stopped = (held?: string[], reason = 'no-ready-wave') => line('demo', { kind: 'run-stopped', reason, ...(held === undefined ? {} : { held }) })
+  const read = (...lines: string[]) => runCheckpoint(events(line('demo', { kind: 'run-started' }) + lines.join('')))
+
+  it('are those of the last Wave: one that takes such a Ticket ends its hold', () => {
+    expect(read(wave(1, ['02'], ['01', '03']), finished(1, ['02']), stopped())).toMatchObject({ held: ['01', '03'], resumable: ['01', '03'] })
+    expect(read(wave(1, ['02'], ['01', '03']), finished(1, ['02']), wave(2, ['01'], ['03']), stopped())).toMatchObject({ held: ['03'], resumable: ['03'] })
+    expect(read(wave(1, ['02'], ['01']), finished(1, ['02']), wave(2, ['01']), stopped())).toMatchObject({ held: [], resumable: [] })
+  })
+
+  it('are those of the run-stopped when it names them, with any reason; one without them leaves what the last Wave held', () => {
+    expect(read(wave(1, ['01', '02']), stopped(['01']))).toMatchObject({ held: ['01'], resumable: ['01'] })
+    expect(read(wave(1, ['01', '02']), line('demo', { kind: 'run-stopped', reason: 'blocked-tickets', tickets: ['03'], held: ['01'] }))?.resumable).toEqual(['01'])
+    expect(read(wave(1, ['02'], ['01', '03']), stopped(['03']))?.resumable).toEqual(['03'])
+    expect(read(wave(1, ['02'], ['01']), stopped())?.resumable).toEqual(['01'])
+  })
+
+  it('a run-stopped whose `held` does not read stays the end of the Run', () => {
+    expect(read(wave(1, ['01']), line('demo', { kind: 'run-stopped', reason: 'no-ready-wave', held: 'x' }))).toMatchObject({ stopped: { reason: 'no-ready-wave' }, cutOff: null, skipped: 0 })
+  })
+})
+
 describe('when a crashed Run was last alive (worfy-polish ticket 444)', () => {
   const journal = events(line('demo', { kind: 'run-started' }) + line('demo', { kind: 'waiting-until', until: '2026-11-04T08:00:00.000Z' }))
   const lineAt = journal.at(-1)!.at

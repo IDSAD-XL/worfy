@@ -641,7 +641,6 @@ export const END_READ_MS = 1000
  */
 export const LINK_WAIT_MS = 5000
 
-/** A task as the journal writes it. */
 /** The words of a run that finds no Wave to send while it holds Tickets for a live background task (Run.held). */
 function heldText(nums: readonly number[], tasks: readonly BackgroundTask[]): string {
   const names = tasks.flatMap((task) => task.description ?? task.taskType ?? []).map((name) => `"${name.length > 80 ? `${name.slice(0, 79)}…` : name}"`)
@@ -649,6 +648,7 @@ function heldText(nums: readonly number[], tasks: readonly BackgroundTask[]): st
   return `${which}: a background task of the Orchestrator's Session still runs and may work on ${nums.length === 1 ? 'it' : 'them'}${names.length === 0 ? '' : ` (${names.join(', ')})`}`
 }
 
+/** A task as the journal writes it. */
 const journalTasks = (tasks: readonly BackgroundTask[]) => tasks.map((task) => ({ id: task.taskId, type: task.taskType, description: task.description }))
 
 /** The `orchestrator-busy` line of what keeps the Orchestrator busy (worfy-autopilot-queue ticket 07). */
@@ -997,6 +997,9 @@ function stoppedTickets(run: Run, reason: AutopilotStopReason, named: readonly n
   return tickets === undefined ? {} : { tickets: tickets.map(ticketNumber) }
 }
 
+/** `held` of a wave-started and of the run-stopped: the Tickets no Wave took for a live background task (Run.held); absent without any. */
+const heldField = (run: Run): { held?: string[] } => (run.held.size === 0 ? {} : { held: [...run.held].map(ticketNumber) })
+
 /**
  * What a stopped run leaves resumable (AutopilotState.resumable): after a Force stop or a Session in
  * error the Tickets of the Wave it interrupted, in a run over named Tickets those of the last Force stop it did not take,
@@ -1191,9 +1194,10 @@ class Run {
   /** The Tickets the run was given at its start to take along (`resume` before any Wave): resumable again if no Wave goes. */
   given: readonly number[] = []
   /**
-   * Of those, the claimed ones no Wave takes along while a background task of the Session it took over is alive: the task may
-   * work on one of them (worfy-polish ticket 503). Once none is, the next Wave of this run takes them (weighHeld), else the
-   * next run: each wave-started names them (`held`). One whose status changes is somebody's and leaves (unhold).
+   * The claimed Tickets of `resume` no Wave takes along while a background task of the Session is alive: the task may work on
+   * one of them, whether it lived when the run took the Session over (worfy-polish ticket 503) or a person started it while
+   * the run waited (worfy-polish ticket 508). Once none is, the next Wave of this run takes them (weighHeld), else the
+   * next run: each wave-started and the run-stopped name them (`held`). One whose status changes is somebody's and leaves (unhold).
    */
   held = new Set<number>()
   /** Set at the click on Stop (Autopilot.stop, through requestStop), before its step runs: no new Wave goes from then on. */
@@ -2075,6 +2079,8 @@ export class Autopilot {
       run.narrowJournaled.clear()
       run.resume = []
       run.given = []
+      // One merged with its done mark still to come was claimed to the end, and the next Epic has a Ticket of its number too.
+      run.held.clear()
       // Its Waves are counted from 1 again: none of them is the one a restart cut off (cutOffWave).
       run.firstWave = 0
       run.epic = next.epic
@@ -2766,8 +2772,10 @@ export class Autopilot {
       const cutOffTickets = [...new Set([...inWork.filter((num) => !marked.has(num)), ...included])]
       // Cut off before its first Wave: what the Run before left to it still goes along with that Wave, as at its start (worfy-polish
       // ticket 333). A marked Ticket is not among it (checkpoint.ts, resumableAfter).
-      // So does one it held for a background task (worfy-polish ticket 503): the restart ended the task.
-      const resume = [...new Set([...checkpoint.given.map(Number), ...checkpoint.held.map(Number), ...cutOffTickets])]
+      // So does one it held for a background task (worfy-polish ticket 503): the restart ended the task. Not when that task
+      // was cut off in an external call: the Ticket is marked (worfy-polish ticket 508).
+      const heldTickets = checkpoint.held.map(Number).filter((num) => !marked.has(num))
+      const resume = [...new Set([...checkpoint.given.map(Number), ...heldTickets, ...cutOffTickets])]
       const run = new Run(projectId, checkpoint.epic, root, named, startedLine?.by ?? 'button', queue)
       run.index = index
       for (const each of checkpoint.finished) if (each.outcome !== 'removed') run.outcomes.set(each.epic, each.outcome)
@@ -2896,7 +2904,7 @@ export class Autopilot {
   }
 
   /**
-   * The marks a cut-off Run gets now (worfy-continuity ticket 07): the Tickets its cut-off Wave holds (heldOf) that
+   * The marks a cut-off Run gets now (worfy-continuity ticket 07): the Tickets of its cut-off Wave, or left out of it for a background task, with such calls (heldOf) that
    * have no open mark yet and were not given back by Checked, include since — that is the person's word, and the
    * calls read are the same — each with its calls as the journal keeps a command (journalCommand: secrets hidden).
    */
@@ -3002,11 +3010,11 @@ export class Autopilot {
     if (next.epic === epic) next.cycle = step(next.cycle, { type: 'include', ticket }).state
   }
 
-  /** deps.heldTickets over the cut-off Wave of `cut`; none without it, without a Wave in work, or when it throws. */
+  /** deps.heldTickets over the cut-off Wave of `cut` and the Tickets it left out; none without it, without a Ticket of either, or when it throws. */
   private async heldOf(projectId: string, root: string, cut: CutOffRun, model: WorkflowModel): Promise<HeldTicket[]> {
     const read = this.deps.heldTickets
     const checkpoint = cut.checkpoint
-    if (read === undefined || checkpoint.inWork.length === 0) return []
+    if (read === undefined || checkpoint.inWork.length + checkpoint.held.length === 0) return []
     // The cut-off Wave's `wave-started` in the Epic the Run is on: the SDK session it went to, and when it began.
     const waveLine = cut.events.findLast(
       (event): event is Extract<JournalEvent, { kind: 'wave-started' }> => event.kind === 'wave-started' && event.epic === checkpoint.epic && event.wave === checkpoint.wave,
@@ -3020,6 +3028,7 @@ export class Autopilot {
         session: waveLine?.session ?? null,
         startedAt: waveLine === undefined ? null : Date.parse(waveLine.at),
         tickets: checkpoint.inWork.map(Number),
+        leftOut: checkpoint.held.map(Number),
         workflow: bindingWorkflowOf(model),
       })
     } catch (error) {
@@ -3039,10 +3048,7 @@ export class Autopilot {
     run.restoredWait = null
     // A Stop or the quit came first: no wait begins.
     if (run.cycle.phase !== 'starting' || run.cycle.suspended === true) return
-    if (this.liveTasks(run).length > 0) {
-      run.held = new Set([...claimedOf(run, run.resume).keys()].filter((num) => !run.carried.includes(num)))
-      run.resume = []
-    }
+    this.holdForTasks(run)
     const until = wait === null || wait.until === null ? Number.NaN : Date.parse(wait.until)
     if (wait !== null && Number.isFinite(until) && until > this.now()) {
       if (wait.kind === 'limits' && run.limits !== null) return this.limitsRestored(run, run.limits, until, wait)
@@ -3202,7 +3208,7 @@ export class Autopilot {
     const tickets = effects.find((effect) => effect.kind === 'stopped')?.tickets
     if (state.reason === 'user-force-stop') run.interrupted = tickets ?? []
     const reason = state.reason ?? 'user-stop'
-    return this.write(run, { kind: 'run-stopped', reason, ...stoppedTickets(run, reason, tickets), ...actualField(run) })
+    return this.write(run, { kind: 'run-stopped', reason, ...stoppedTickets(run, reason, tickets), ...heldField(run), ...actualField(run) })
   }
 
   /**
@@ -3420,10 +3426,27 @@ export class Autopilot {
     setIncluded(run, this.liveTasks(run).length > 0 ? others : [...others, ...run.held])
   }
 
-  /** The run found no Wave to send while Tickets are held (Run.held): `message` says which, and for what task. A queue ends there too, for they are claimed (epicOutcome). */
+  /**
+   * The claimed Tickets the next Wave would take along are held (Run.held) while a background task of the Session is alive;
+   * not one a run over named Tickets leaves, nor one a person gave back by Checked, include. Whether any was: the Wave is
+   * then to be decided on again, also when a task has started since weighHeld let the held ones go.
+   */
+  private holdForTasks(run: Run): boolean {
+    if (this.liveTasks(run).length === 0) return false
+    const claimed = [...claimedOf(run, run.resume).keys()].filter((num) => !run.carried.includes(num))
+    for (const num of claimed) run.held.add(num)
+    run.resume = run.resume.filter((num) => !run.held.has(num))
+    return claimed.length > 0 || (run.cycle.included ?? []).some((num) => run.held.has(num))
+  }
+
+  /**
+   * The run ends for want of a Wave while Tickets are held (Run.held) for a task that still runs: `message` says which, and
+   * for what task. A queue ends there too, for they are claimed (epicOutcome).
+   */
   private sayHeld(run: Run): void {
-    if (run.held.size === 0) return
-    const text = heldText([...run.held], this.liveTasks(run))
+    const live = this.liveTasks(run)
+    if (run.held.size === 0 || live.length === 0) return
+    const text = heldText([...run.held], live)
     run.message = run.message === null ? text : `${run.message}. ${text}`
   }
 
@@ -3477,7 +3500,7 @@ export class Autopilot {
             // The account of the Session the Wave goes to (worfy-accounts ticket 06).
             ...sessionAccountFields(run.session?.account),
             ...(effect.continuation === undefined ? {} : { continuation: effect.continuation }),
-            ...(run.held.size === 0 ? {} : { held: [...run.held].map(ticketNumber) }),
+            ...heldField(run),
           })
           for (const num of effect.tickets) run.waveTickets.add(num)
           this.pollPrs(run)
@@ -3509,7 +3532,6 @@ export class Autopilot {
             await this.endGateQueue(run, effect)
             break
           }
-          if (effect.reason === 'no-ready-wave' || effect.reason === 'blocked-tickets') this.sayHeld(run)
           const stop = await this.moveOn(run, effect)
           if (stop === true) break
           // The last Epic of the queue waits for the owner: the state says the run's reason, not its cycle's.
@@ -3737,6 +3759,12 @@ export class Autopilot {
       return
     }
     if (run.rushed) return
+    // A background task a person started while the run waited may work on a Ticket this Wave takes along: the cycle decides
+    // again without it, on a fresh read (worfy-polish ticket 508).
+    if (this.holdForTasks(run)) {
+      await this.readAndFeed(run, 'after-wait', (tickets) => ({ type: 'wait-over', tickets, resume: run.resume }))
+      return
+    }
     // A Wave the window let go without a duration to check says so while it runs (ticket 05).
     this.noteDuration(run, boundary?.kind === 'go' && boundary.unknownDuration ? unknownDurationText(run.cycle.wave + 1) : null)
     run.sending = true
@@ -4594,6 +4622,8 @@ export class Autopilot {
       await this.journalNarrow(run, pulls)
       for (const fields of statusChanges(run, tickets)) await this.write(run, fields)
     }
+    // After those reads: one may say that a Ticket held is done.
+    if (reason === 'no-ready-wave' || reason === 'blocked-tickets') this.sayHeld(run)
     const live = this.liveTasks(run)
     const lastText = reason === 'no-progress' || reason === 'no-ready-wave' || reason === 'blocked-tickets' || reason === 'waits-owner' || reason === 'tickets-done' ? run.lastText : null
     await this.write(run, {
@@ -4601,6 +4631,7 @@ export class Autopilot {
       reason,
       ...(live.length > 0 ? { tasks: journalTasks(live) } : {}),
       ...stoppedTickets(run, reason, tickets),
+      ...heldField(run),
       ...(lastText === null ? {} : { lastText }),
       ...actualField(run),
       ...(reason === 'start-refused' && run.message !== null ? { message: clipLastText(run.message) } : {}),

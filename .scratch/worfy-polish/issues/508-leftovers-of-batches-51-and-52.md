@@ -1,7 +1,8 @@
 # 508 — Остатки batch-ей 51 и 52: удержанные Ticket-ы Autopilot-а, слова отката переноса, форма Profile после отказа
 
 Type: task
-Status: open
+Status: claimed 2026-12-27T09:15Z
+Branch: worfy-polish/508
 Blocked by: None — can start immediately
 Source: review-ы 493, 503 и 505, 2026-12-26 и 2026-12-27; номера строк — main `225fe6286`
 

@@ -55,8 +55,9 @@
 // - `given`: what of it no Wave of this Run could carry yet — all of it before its first Wave, on the Epic it began with —
 //   so the continuation of a Run a restart cut off before that Wave still takes it along (worfy-polish ticket 333).
 //   `carried`: the part a Run over named Tickets does not name; it stays for a later Run of the whole Epic.
-//   `held`: the part the last Wave left out because a background task was alive in the Session (its wave-started says so);
-//   it is resumable until a later Wave takes it or its status changes (worfy-polish ticket 503).
+//   `held`: the claimed Tickets the last Wave left out because a background task was alive in the Session (its wave-started
+//   says so, and the run-stopped, for one held after that Wave); resumable until a later Wave takes it or its status
+//   changes (worfy-polish tickets 503, 508).
 // - Unknown side effects (worfy-continuity ticket 07): the marks still open — an unknown-side-effects line, or one the
 //   Run before on the same Epic left open (`before.marks`), without a later side-effects-checked of that Ticket — and
 //   the Tickets included by Checked, include that no later wave-started carried yet. A marked Ticket is never
@@ -149,7 +150,7 @@ export interface RunCheckpoint {
   given: string[]
   /** Of the Tickets the Run before left, those a Run over named Tickets does not name: it leaves them to the next Run. */
   carried: string[]
-  /** The Tickets the last Wave did not take along for a live background task (`held` of its wave-started), their status the same since. */
+  /** The Tickets the last Wave did not take along for a live background task (`held` of its wave-started, or of the run-stopped), their status the same since. */
   held: string[]
   /** The Tickets the next Run of the Epic takes along, in number order. */
   resumable: string[]
@@ -286,6 +287,8 @@ export function runCheckpoint(events: readonly JournalEvent[], options: { skippe
         break
       case 'run-stopped':
         stopped = { reason: event.reason, tickets: [...(event.tickets ?? [])], at: event.at }
+        // A line without it, of a build before worfy-polish ticket 508 say, leaves what the last wave-started held.
+        if (event.held !== undefined) held = [...event.held]
         waiting = null
         break
       case 'run-suspended':

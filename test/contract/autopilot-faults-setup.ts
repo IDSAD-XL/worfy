@@ -341,6 +341,8 @@ const runner: EpicStatusRunner = (cwd) => {
         const match = /^(\d+)-(.*)\.md$/.exec(name)!
         const reason = field('Blocked reason')
         const waits = field('Waits')
+        // `Done pending: <PR>` stands for a done mark that waits in the docs queue of `land`.
+        const pending = field('Done pending')
         const statusAt = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z/u.exec(status ?? '')?.[0]
         return {
           epic,
@@ -354,6 +356,7 @@ const runner: EpicStatusRunner = (cwd) => {
           blockedParsed: true,
           ...(reason === null ? {} : { blockedReason: reason }),
           ...(waits === null ? {} : { waits }),
+          ...(pending === null ? {} : { donePending: Number(pending) }),
           ...(statusAt === undefined ? {} : { statusAt }),
         }
       })
