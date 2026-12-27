@@ -76,7 +76,8 @@ test('an epic opened by its key, Start work, Triage, In work after a restart, Un
     expect(existsSync(join(kept, 'scoping.json'))).toBe(false)
     await triage.getByRole('button', { name: 'Continue without it' }).click()
     await expect(triage.getByText('Two stories say different things about how long a file is kept.')).toBeVisible()
-    await expect(triage.getByText(/M, 4–7 Tickets\. Rough/u)).toBeVisible()
+    // The class of the size was wrong too often with a model (evals-history/jira-scoping/epics.json): the view does not name it.
+    await expect(triage.getByText('Size')).toHaveCount(0)
     await expect(triage.getByRole('button', { name: 'Not now' })).toBeVisible()
     expect(existsSync(join(kept, 'base.json'))).toBe(true)
     // What the two requests were asked: the text of Jira went to the first one alone.
