@@ -1,7 +1,8 @@
 # 509 — Остатки: main с другим именем, commit подключения Project-а, вопрос Codex на Linked machine, продолжение Autopilot-а
 
 Type: task
-Status: claimed 2026-12-27T15:20Z
+Status: done 2026-12-27T19:01Z
+PR: #3542
 Branch: worfy-polish/509
 Blocked by: 508
 Source: review-ы 499–503 и 507, 2026-12-26 и 2026-12-27; номера строк — main `820653d03`
@@ -42,11 +43,13 @@ Source: review-ы 499–503 и 507, 2026-12-26 и 2026-12-27; номера ст�
 - [x] Test на каждый подтверждённый пункт, красный без исправления; неподтверждённый пункт записан в «Итог» с причиной.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <new tests of 509> --repeats 9` exit 0 · mac - · e264e97591e27152cefaac7f46113af49f1b175d
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <new tests of 509> --repeats 9` exit 0 · mac - · f6f95d912fb15fa67c656c3367ceb99c15c94cb0
+  - evidence: review pass · PR #3537 · - - · 604594b388312ea7b17ab4b429080539ef549a68
 - [x] Прежние test-ы тронутых модулей и shell test-ы `project-connect*` зелёные; страницы `docs/features/` говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <tests of the touched modules>` exit 0 · mac - · e264e97591e27152cefaac7f46113af49f1b175d
   - evidence: test-run pass · `bash harness/bin/tests/project-connect.test.sh` exit 0 · mac - · e264e97591e27152cefaac7f46113af49f1b175d
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <tests of the touched modules>` exit 0 · mac - · f6f95d912fb15fa67c656c3367ceb99c15c94cb0
   - evidence: test-run pass · `bash harness/bin/tests/project-connect.test.sh` exit 0 · mac - · f6f95d912fb15fa67c656c3367ceb99c15c94cb0
+  - evidence: review pass · PR #3537 · - - · 604594b388312ea7b17ab4b429080539ef549a68
 - [ ] CI PR-а зелёный.
 
 ## Где в коде

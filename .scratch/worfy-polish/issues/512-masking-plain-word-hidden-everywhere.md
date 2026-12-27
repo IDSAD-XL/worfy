@@ -1,7 +1,8 @@
 # 512 — Masking: обычное слово, принятое за секрет, прячется во всей беседе
 
 Type: task
-Status: claimed 2026-12-27T17:10Z
+Status: done 2026-12-27T19:01Z
+PR: #3542
 Branch: worfy-polish/512
 Blocked by: None — can start immediately
 Source: владелец 2026-12-27, снимок чата: «Full access» показано как «Full ‹SECRET_16›» («Тут видимо опять баг с масками»); номера строк — main `b794937de`
@@ -40,16 +41,22 @@ Session-а и его subagent-ов одна.
 - [ ] Test-ы engine на каждый из восьми примеров замера и на пункты 1–3, красные без исправления; пароли с цифрой, знаком или смешанным регистром
       скрыты и ищутся, как раньше.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/masking-plain-words.test.ts` exit 0 · mac - · 24187884196b21e80c161278ae3c98149bdf1ab1
+  - evidence: review pass · PR #3541 · - - · 604594b388312ea7b17ab4b429080539ef549a68
 - [ ] Contract test обоих Vendor-ов: агент прочитал строку с `'access'`, следующий ответ и сообщение человека с «Full access» приходят без placeholder-а.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/masking-send.test.ts` exit 0 · mac - · 24187884196b21e80c161278ae3c98149bdf1ab1
+  - evidence: review pass · PR #3541 · - - · 604594b388312ea7b17ab4b429080539ef549a68
 - [ ] Test: слово, скрытое рукой, ищется дальше, в том числе после перезапуска.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/masking-plain-words.test.ts test/contract/masking-store.test.ts test/contract/masking-send.test.ts` exit 0 · mac - · 24187884196b21e80c161278ae3c98149bdf1ab1
+  - evidence: review pass · PR #3541 · - - · 604594b388312ea7b17ab4b429080539ef549a68
 - [ ] Test: прежняя таблица с `access` и с `sunshine`: первое не ищется, второе ищется, оба placeholder-а возвращаются в значение.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/masking-store.test.ts` exit 0 · mac - · 24187884196b21e80c161278ae3c98149bdf1ab1
+  - evidence: review pass · PR #3541 · - - · 604594b388312ea7b17ab4b429080539ef549a68
 - [ ] `test/unit/masking-frozen.test.ts` зелёный или изменён только в том, что меняет этот Ticket; скорость на 1 MB не хуже больше чем на 20 %.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/masking-frozen.test.ts test/contract/masking-engine.test.ts` exit 0 · mac - · 24187884196b21e80c161278ae3c98149bdf1ab1
+  - evidence: review pass · PR #3541 · - - · 604594b388312ea7b17ab4b429080539ef549a68
 - [ ] `docs/features/masking.md` говорит то же, что код.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 24187884196b21e80c161278ae3c98149bdf1ab1
+  - evidence: review pass · PR #3541 · - - · 604594b388312ea7b17ab4b429080539ef549a68
 - [ ] CI PR-а зелёный.
 
 ## Где в коде

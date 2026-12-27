@@ -1,7 +1,8 @@
 # 510 — Второе действие, пока Project читается: камера, надпись «Opening» и отменённое открытие
 
 Type: task
-Status: claimed 2026-12-27T14:40Z
+Status: done 2026-12-27T19:01Z
+PR: #3542
 Branch: worfy-polish/510
 Blocked by: 506
 Source: review 506, раунд 2, 2026-12-27; номера строк — head PR-а 506, `ac9158150`
@@ -30,8 +31,10 @@ Source: review 506, раунд 2, 2026-12-27; номера строк — head P
 
 - [ ] Test на каждый пункт, красный без исправления.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/canvas.test.tsx test/unit/switch-hold.test.tsx test/unit/session-view.test.tsx test/unit/show-family-toolbar.test.tsx test/unit/use-projects.test.tsx test/unit/sidebar-all-projects.test.tsx test/unit/epics-section-scope.test.tsx` exit 0 (371 passed); with src of the base exit 1 (50 failed) · mac - · 1ef2ea09bee3f663ee45981abc83f20fe9d983e1
+  - evidence: review pass · PR #3536 · - - · 604594b388312ea7b17ab4b429080539ef549a68
 - [ ] Прежние test-ы переключения Project-ов и камеры зелёные; `docs/features/projects.md` говорит то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` with the 332 test files of the touched modules (8753 passed), `node scripts/check-feature-docs.mjs` exit 0 · mac - · 1ef2ea09bee3f663ee45981abc83f20fe9d983e1
+  - evidence: review pass · PR #3536 · - - · 604594b388312ea7b17ab4b429080539ef549a68
 - [ ] CI PR-а зелёный.
 
 ## Где в коде

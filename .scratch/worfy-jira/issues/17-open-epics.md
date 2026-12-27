@@ -1,7 +1,8 @@
 # 17: Open epics — список открытых Jira epic-ов слева, чтобы не искать ключ
 
 Type: task
-Status: claimed 2026-12-27T16:56Z
+Status: done 2026-12-27T19:01Z
+PR: #3542
 Branch: worfy-jira/17
 Blocked by: 15
 Source: [spec.md](../spec.md), «Основной путь», 1; «Первая версия» («Как worfy подстраивается без профиля»); вынесено из Ticket-а 03 2026-12-27
@@ -41,15 +42,19 @@ Epic больше не надо искать по ключу: открытые e
 - [ ] Contract test: свои сверху, закрытых нет, тип с другим именем, но с уровнем epic-а, на месте; epic из In work не повторяется.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/jira-open-epics.test.ts test/unit/jira-open-epics-view.test.tsx --repeats 9` exit 0 · mac - · f018db8228f75ab8498e07ec91d5d8d1fda20b0b
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/jira-open-epics.test.ts test/unit/jira-open-epics-view.test.tsx --repeats 9` exit 0 · mac - · 1768336af0d7a7d95f191963b3245e936fca53fa
+  - evidence: review pass · PR #3539 · - - · 604594b388312ea7b17ab4b429080539ef549a68
 - [ ] Contract test: отказ поиска не мешает открыть epic по ключу; «Try again» читает список заново.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/jira-open-epics.test.ts test/unit/jira-open-epics-view.test.tsx --repeats 9` exit 0 · mac - · f018db8228f75ab8498e07ec91d5d8d1fda20b0b
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/jira-open-epics.test.ts test/unit/jira-open-epics-view.test.tsx --repeats 9` exit 0 · mac - · 1768336af0d7a7d95f191963b3245e936fca53fa
+  - evidence: review pass · PR #3539 · - - · 604594b388312ea7b17ab4b429080539ef549a68
 - [ ] Contract test: вторая страница приходит только по «Show more»; журнал fake MCP server: вызваны только tools из списка чтения.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/jira-open-epics.test.ts --repeats 9` exit 0 · mac - · f018db8228f75ab8498e07ec91d5d8d1fda20b0b
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/jira-open-epics.test.ts --repeats 9` exit 0 · mac - · 1768336af0d7a7d95f191963b3245e936fca53fa
+  - evidence: review pass · PR #3539 · - - · 604594b388312ea7b17ab4b429080539ef549a68
 - [ ] Component test: группа с epic-ами, пустая, с ошибкой, во время чтения; клавиатура; снимки в обеих темах посмотрены.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/jira-open-epics-view.test.tsx --repeats 9` exit 0 · mac - · f018db8228f75ab8498e07ec91d5d8d1fda20b0b
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/jira-open-epics-view.test.tsx --repeats 9` exit 0 · mac - · 1768336af0d7a7d95f191963b3245e936fca53fa
+  - evidence: review pass · PR #3539 · - - · 604594b388312ea7b17ab4b429080539ef549a68
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
