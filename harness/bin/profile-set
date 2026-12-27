@@ -69,8 +69,9 @@
 // `leftover` beside `errors`. The move first writes a marker next to profile.json (.move-in-progress.json)
 // and removes it once the profile is written or the rollback is whole. A profile-set killed in between, or a git of
 // the move that was, leaves it: --read of fields then prints `interrupted: true`, and the next --move rolls that move back
-// first (or closes it, when its profile had been written), but only while both sides are as it left them;
-// otherwise it refuses and names the marker. A marker that cannot be read is refused with what to do: check
+// first (or closes it, when its profile had been written), around what a person changed or committed since. What is in the
+// way is a refusal that says how to go on, and so is a rollback that leaves something to commit; every other refusal
+// after a rollback starts with an entry of `errors` that says the files came back. A marker that cannot be read is refused with what to do: check
 // both sides, put back by hand what the move left, delete the marker. A SIGTERM, SIGINT or SIGHUP sent to
 // profile-set alone does not stop it between two steps of a move; one sent to its whole process group (a
 // terminal's Ctrl+C, the quit of an app that signals the group) stops the git it runs too. What that git did is not
@@ -435,13 +436,15 @@ function moveFiles() {
         resolved = shown.status === 0 ? JSON.parse(shown.stdout)._resolved : null
     } catch {}
     if (!isObject(resolved)) die(1, `bin/profile --json could not be read (exit ${shown.status}): ${(shown.stderr || "").trim().split("\n")[0]} — nothing moved`)
+    // What was put back on the way here is said whatever comes of this move: the files are where they were not a moment ago.
+    const first = recovered === null ? [] : [{ path: "", message: recovered.finished ? "a move stopped half-way before had finished, and its marker was removed" : `a move stopped half-way before was rolled back first: its files are back in ${[recovered.source, ...recovered.differ].join("; ")}` }]
     const { problems, plan } = planMove({ profile, resolved, to: moveTo, folder: moveFolder, profileDir: dir, gh: process.env.PROFILE_SET_GH || "gh" })
-    if (problems.length > 0) refuse(problems.map((message) => ({ path: "", message: `${message} — nothing moved` })))
+    if (problems.length > 0) refuse([...first, ...problems.map((message) => ({ path: "", message: `${message} — nothing moved` }))])
     let state
     try {
         state = runMove(plan, { failAt: process.env.PROFILE_SET_MOVE_FAIL_AT || "", killAt: process.env.PROFILE_SET_MOVE_KILL_AT || "", alive })
     } catch (e) {
-        refuse([{ path: "", message: e.message }], { problems: e.undoProblems, interrupted: e.interrupted })
+        refuse([...first, { path: "", message: e.message }], { problems: e.undoProblems, interrupted: e.interrupted })
     }
     const result = structuredClone(profile)
     result.mode = moveTo
@@ -519,6 +522,8 @@ if (mode === "move") {
         refuse([{ path: "", message: `${e.message} — nothing moved` }])
     }
     if (recovered !== null && !recovered.finished && !recovered.rolledBack) refuse([{ path: "", message: `a move that did not end was found: ${recovered.said} — nothing moved` }], recovered)
+    // A person's commit stands above the move's: what came back waits for a commit of its own, and nothing moves before it.
+    if (recovered !== null && !recovered.finished && recovered.notes.length > 0) refuse([{ path: "", message: `a move that did not end was found: ${recovered.said}, then move again — nothing moved` }])
 }
 
 const { text: before, profile, fingerprint: currentFingerprint } = readProfile()

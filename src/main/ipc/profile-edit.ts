@@ -468,20 +468,27 @@ export function profileEditHandlers(options: ProfileEditHandlersOptions = {}): H
         const project = projectOfFolder(listed, cwd)
         return project !== undefined && realpathOrSelf(resolve(project.path)) === realpathOrSelf(checked)
       }
-      const here = (await sessions()).filter((session) => folders.some((one) => within(session.cwd, one)) || ofProject(session.cwd))
-      // Its folder was given to it at its start: it would go on writing where the files no longer are.
-      if (here.some((session) => session.product === true)) {
-        return { status: 'refused', reason: 'a Product Session of the Project is open, and it writes only to the folder it was started with: close it, then move the files' }
+      const ofThis = (session: MoveSession): boolean => {
+        const inFolders = folders.some((one) => within(session.cwd, one))
+        // A Product Session writes for the Project it is of: one of a Project inside this one is not this one's.
+        if (session.product === true) return projectOfFolder(listed, session.cwd) === undefined ? inFolders : ofProject(session.cwd)
+        return inFolders || ofProject(session.cwd)
       }
-      const working = here.filter((session) => AT_WORK.includes(session.state))
-      if (working.length > 0) {
-        return { status: 'refused', reason: `a Session of the Project is at work (${working.length === 1 ? 'one Session' : `${working.length} Sessions`}): let it finish or close it, then move the files` }
+      /** Why a Session of the Project stops the move, or null. */
+      const stopped = async (): Promise<string | null> => {
+        const here = (await sessions()).filter(ofThis)
+        // Its folder was given to it at its start: it would go on writing where the files no longer are.
+        if (here.some((session) => session.product === true)) return 'a Product Session of the Project is open, and it writes only to the folder it was started with: close it, then move the files'
+        const working = here.filter((session) => AT_WORK.includes(session.state))
+        if (working.length > 0) return `a Session of the Project is at work (${working.length === 1 ? 'one Session' : `${working.length} Sessions`}): let it finish or close it, then move the files`
+        // Its turn ended, and what it left running (a background Subagent, a command) may still write files.
+        const background = here.filter((session) => (session.backgroundTasks ?? 0) > 0)
+        if (background.length > 0)
+          return `${background.length === 1 ? 'a Session of the Project has' : `${background.length} Sessions of the Project have`} a background task running: let it finish or stop it, then move the files`
+        return null
       }
-      // Its turn ended, and what it left running (a background Subagent, a command) may still write files.
-      const background = here.filter((session) => (session.backgroundTasks ?? 0) > 0)
-      if (background.length > 0) {
-        return { status: 'refused', reason: `${background.length === 1 ? 'a Session of the Project has' : `${background.length} Sessions of the Project have`} a background task running: let it finish or stop it, then move the files` }
-      }
+      const before = await stopped()
+      if (before !== null) return { status: 'refused', reason: before }
       if (to === 'silent') {
         const unsaved = await unsavedEdits(checked)
         if (unsaved.files.length > 0) return { status: 'refused', reason: unsavedReason(unsaved) }
@@ -492,6 +499,9 @@ export function profileEditHandlers(options: ProfileEditHandlersOptions = {}): H
       try {
         const watchAgain = await holdWatches(checked)
         try {
+          // The checks above took their time, and a Session may have been opened or set to work since.
+          const now = await stopped()
+          if (now !== null) return { status: 'refused', reason: now }
           run = await profileMove(['-C', checked, '--expect', expected, '--move', to, ...(folder === null ? [] : ['--folder', folder])])
         } finally {
           // Whatever the answer: a move stopped half-way or rolled back leaves the layout to be read again too.
@@ -505,9 +515,7 @@ export function profileEditHandlers(options: ProfileEditHandlersOptions = {}): H
       if (run.code === PROFILE_SET_CONFLICT) return { status: 'conflict' }
       if (run.code === PROFILE_SET_BUSY) return { status: 'busy' }
       if (run.code === 1) {
-        const json = jsonOf(run.stdout)
-        if (json?.interrupted === true) return { status: 'refused', reason: moveReasonOf(run), interrupted: true }
-        const left = stringsOf(json?.leftover)
+        const left = stringsOf(jsonOf(run.stdout)?.leftover)
         return left.length > 0 ? { status: 'failed', reason: moveReasonOf(run), left } : { status: 'refused', reason: moveReasonOf(run) }
       }
       if (run.code !== 0) throw failure(run, '--move')
@@ -515,6 +523,8 @@ export function profileEditHandlers(options: ProfileEditHandlersOptions = {}): H
       const moved = json?.moved
       if (typeof moved !== 'object' || moved === null || Array.isArray(moved)) throw new Error(`bin/profile-set --move printed an unexpected answer: ${JSON.stringify(run.stdout.slice(0, 200))}`)
       const report = moved as Record<string, unknown>
+      // None was open when the files began to move. A check that fails now must not make an error of a move that is done.
+      const opened = await sessions().then((list) => list.some((session) => session.product === true && ofThis(session)), () => false)
       return {
         status: 'moved',
         mode: to,
@@ -526,6 +536,7 @@ export function profileEditHandlers(options: ProfileEditHandlersOptions = {}): H
         qmd: stringsOf(report.qmd),
         // The files have moved: a check that fails must not make an error of it.
         notInMain: await moveNotInMain(checked, layouts).catch(() => null),
+        ...(opened ? { productOpened: true } : {}),
       }
     }),
   ]

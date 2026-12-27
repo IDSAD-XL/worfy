@@ -155,17 +155,18 @@ export const profileMoveResultSchema = z.discriminatedUnion('status', [
     recovered: z.enum(['finished', 'rolled-back']).nullable(),
     qmd: z.array(z.string()),
     notInMain: z.object({ branch: z.string(), main: z.string() }).nullable().optional(),
+    /** A Product Session was opened while the files moved: it may still write to the old folder; absent: none. */
+    productOpened: z.literal(true).optional(),
   }),
   /** `mode` and `workflow.folder` are not the ones read: nothing moved; the form reads them again. */
   z.object({ status: z.literal('conflict') }),
   /** Another write of the same Profile held its lock for the whole wait: nothing moved, try again. */
   z.object({ status: z.literal('busy') }),
   /**
-   * Refused before anything was written, or failed and rolled back: `reason` says why; the Project stays in its mode.
-   * `interrupted`: a git of the move was cut off, so nothing was put back yet and the next move does that first
-   * (ProfileEditRead.interrupted); absent otherwise.
+   * Refused before anything was written, failed and rolled back, or cut off inside git and left to the next move
+   * (ProfileEditRead.interrupted): `reason` says why; the Project stays in its mode.
    */
-  z.object({ status: z.literal('refused'), reason: z.string(), interrupted: z.literal(true).optional() }),
+  z.object({ status: z.literal('refused'), reason: z.string() }),
   /** Failed, and the rollback could not undo everything: `left` names what is left to put right by hand. */
   z.object({ status: z.literal('failed'), reason: z.string(), left: z.array(z.string()) }),
 ])

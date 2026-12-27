@@ -825,7 +825,8 @@ describe('Edit profile', () => {
     expect(calls('profileEdit.move')).toEqual([{ root: '/repos/shop', to: 'full', folder: null, expected: SILENT_READ.available ? SILENT_READ.fixedFingerprint : '' }])
     expect(within(form).getByTestId('edit-profile-message').textContent).toBe('Not moved: the repository has uncommitted changes: commit or stash them first — nothing moved')
     expect(within(form).getByTestId('edit-profile-mode').textContent).toBe('silent')
-    expect(calls('profileEdit.read')).toHaveLength(1)
+    // The move may have put an earlier one back before it was refused.
+    expect(calls('profileEdit.read')).toHaveLength(2)
   })
 
   it('while main moves the form says so and the button waits; a conflict reads the Profile again, busy asks to move again', async () => {
@@ -857,7 +858,6 @@ describe('Edit profile', () => {
       fireEvent.click(within(form).getByRole('button', { name: 'Move files' }))
     })
     expect(within(form).getByTestId('edit-profile-message').textContent).toBe('Another change of this profile is being written. Move again in a moment.')
-    expect(calls('profileEdit.read')).toHaveLength(2)
   })
 
   it('a failed move whose rollback left something says what is left, and the form reads the Profile again', async () => {
@@ -873,17 +873,31 @@ describe('Edit profile', () => {
     await vi.waitFor(() => expect(calls('profileEdit.read')).toHaveLength(2))
   })
 
-  it('a move cut off inside git says so, and the form reads the Profile again to show what the next move does first', async () => {
-    main.answers['profileEdit.read'] = [{ ok: true, value: READ }, { ok: true, value: { ...READ, interrupted: true } }]
-    main.answers['profileEdit.move'] = { ok: true, value: { status: 'refused', reason: 'git rm of the moved files failed: ended by SIGTERM; the move was interrupted', interrupted: true } }
+  it.each([
+    ['cut off inside git', false, true, { ok: true, value: { status: 'refused', reason: 'the move was interrupted' } }, 'Not moved: the move was interrupted'],
+    ['stopped at its time limit', false, true, { ok: false, error: 'bin/profile-set --move failed (stopped by SIGKILL)' }, 'stopped by SIGKILL'],
+    ['refused after it had put an earlier one back', true, false, { ok: true, value: { status: 'refused', reason: 'the project is already in Full mode — nothing moved' } }, 'already in Full mode'],
+  ] as const)('a move %s: the form reads the Profile again and says whether one is left half-way', async (_what, before, after, answer, said) => {
+    main.answers['profileEdit.read'] = [{ ok: true, value: { ...READ, interrupted: before } }, { ok: true, value: { ...READ, interrupted: after } }]
+    main.answers['profileEdit.move'] = answer
     const form = await openForm()
-    expect(within(form).queryByTestId('move-workflow-interrupted')).toBeNull()
+    expect(within(form).queryByTestId('move-workflow-interrupted') !== null).toBe(before)
     fireEvent.click(within(form).getByRole('button', { name: 'Move to Silent mode…' }))
     await act(async () => {
       fireEvent.click(within(form).getByRole('button', { name: 'Move files' }))
     })
-    await vi.waitFor(() => expect(within(form).getByTestId('move-workflow-interrupted').textContent).toContain('The next move rolls it back first'))
-    expect(within(form).getByTestId('edit-profile-message').textContent).toBe('Not moved: git rm of the moved files failed: ended by SIGTERM; the move was interrupted')
+    await vi.waitFor(() => expect(within(form).queryByTestId('move-workflow-interrupted') !== null).toBe(after))
+    expect(within(form).getByTestId('edit-profile-message').textContent).toContain(said)
+  })
+
+  it('a Product Session opened while the files moved is named, to be opened again', async () => {
+    main.answers['profileEdit.move'] = { ok: true, value: { status: 'moved', mode: 'silent', folder: '/work/shop-workflow', files: 2, warning: null, ignored: [], recovered: null, qmd: [], productOpened: true } }
+    const form = await openForm()
+    fireEvent.click(within(form).getByRole('button', { name: 'Move to Silent mode…' }))
+    await act(async () => {
+      fireEvent.click(within(form).getByRole('button', { name: 'Move files' }))
+    })
+    expect(within(form).getByTestId('edit-profile-message').textContent).toContain('A Product Session was opened while the files moved and may still write to the old folder: close it and open it again.')
   })
 
   it('a move names a rolled-back earlier move, the ignored files and the qmd collections that still index the old place', async () => {

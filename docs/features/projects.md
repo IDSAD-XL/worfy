@@ -79,10 +79,12 @@ The move is refused before anything is written, with the reason in the form's fo
   active gh account when the Profile names none or gh has no login under it. A repository without a remote has no PRs
   to ask about;
 - a [Product Session](product-session.md) of the Project is open, idle or not: it writes only to the Product Session
-  folder it was started with, so after the move it would go on writing to the old one. Close it, and open it again after the move;
+  folder it was started with, so after the move it would go on writing to the old one. Close it, and open it again after the move.
+  One of a Project inside this one is that Project's and stops nothing here;
 - a Session of the Project in worfy is starting, busy or waiting for a permission, or its turn ended and a background
   task of it (a background Subagent, a command) still runs. Any other idle Session does not stop the move. A Session of the
-  Project is one in the repository, in the Workflow folder or in a git worktree of the Project outside its root;
+  Project is one in the repository, in the Workflow folder or in a git worktree of the Project outside its root.
+  worfy looks at the Sessions again right before the files move. A Product Session opened after that is named in the footer, to be opened again;
 - to Silent mode, the [Epic overview](epic-overview.md) keeps unsaved edits that main does not have, sent with **Save**
   and not merged yet included: Silent mode shows none of them. An edit main had after the version it was made on and
   changed since is merged and does not count. The reason gives their number and the first five files: **Save** them and
@@ -109,14 +111,27 @@ content. No file is written over: one that somebody wrote or changed meanwhile s
 rollback stops there. The footer says "rolled back" only when both sides are whole again; otherwise it says the move failed and lists
 what is in the way, and the marker below stays.
 
+Sessions and people may work on both sides while the move runs. It takes and deletes the files it listed, by name, and commits only
+those. When the side they leave gets a commit after the list was taken (gh may take seconds to answer), or a new or
+changed file in the workflow paths, the move does not happen: moved again once they are committed, it takes them too.
+
 Before it starts, the move writes a marker beside `profile.json` (`.move-in-progress.json`). It is removed once the
 Profile is written or the rollback is whole. When worfy quits or the machine goes down in between, the form says a move
 was stopped half-way: some of the files may be missing on one side until the next move. The next move rolls that one
-back first and then moves (or only removes the marker when the Profile had been written). It refuses, keeps the marker and names what it found when either side changed since: a
-commit, a reset, a new file (also one git ignores, at the place of a moved file), an edit of a moved file. A new
-`.DS_Store`, `Thumbs.db` or `desktop.ini` is no such change, unless it stands where a moved file was. Only the move's
-own commits, removals and copies (with the content they had where they came from) are put back, and the copies are
-deleted one by one by name: a folder goes only once it is empty, so a file anybody else put there stays. A marker that
+back first and then moves (or only removes the marker when the Profile had been written). The answer says that the files
+came back, whatever comes of the new move. What a person did since is left as it is, and only what is in the way stops the
+rollback; the reason says how to go on, and the marker stays until then:
+
+- a copy was changed at the new place: take your version elsewhere, delete that copy, move again;
+- something else stands where a moved file or its folder was: take it elsewhere, move again;
+- another branch is checked out, and the move's commit is on the first one, or files are missing: the reason has the `git checkout` to run.
+
+A person's commit is never taken back. When one lies above the move's commit, or took what git had staged with it, the
+files come back (or the copies go) as a change that is not committed yet: the reason has the `git commit` to run before
+the next move. Uncommitted changes and new files stop the rollback no more than that; the move after it refuses them as always. A file of the
+move that is not as committed after the rollback is named: somebody edited it, or git was cut off while writing it. The
+copies are deleted one by one by name: a folder goes only once it is empty, and a repository the move made only with no
+commit or file of anybody else in it. A marker that
 cannot be read is refused with what to do: check both sides, put back by hand what that move left, then delete the
 marker. A signal to the script alone does not stop it between two steps; one sent to its whole process group (Ctrl+C in
 a terminal, worfy's own quit) also ends the git it runs. What that git did is not known, so nothing is put back then: the

@@ -332,6 +332,63 @@ describe('profileEdit.move over the real bin/profile-set --move', () => {
     expect(await move(module, 'silent')).toMatchObject({ status: 'moved' })
   })
 
+  it('a Product Session of a Project inside this one stops the move of that one only; one in the Workflow folder is of this one', async () => {
+    const nested = join(repo, 'packages', 'inner')
+    mkdirSync(nested, { recursive: true })
+    const module = handlers([nested])
+    sessions = [{ cwd: nested, state: 'idle', product: true }]
+    expect(await move(module, 'silent')).toMatchObject({ status: 'moved' })
+    sessions = [{ cwd: join(workflow, 'product'), state: 'idle', product: true }]
+    expect(((await move(module, 'full')) as { reason: string }).reason).toContain('a Product Session of the Project is open')
+  })
+
+  it.each([
+    ['a Product Session opened', { state: 'idle', product: true }, 'a Product Session of the Project is open'],
+    ['a Session set to work', { state: 'busy' }, 'a Session of the Project is at work'],
+  ] as const)('%s after the first look, before the files move, stops the move', async (_what, session, reason) => {
+    let release = 0
+    const module = profileEditHandlers({
+      projects: () => [{ path: repo }],
+      profileSet,
+      layouts: layoutCache(),
+      sessions: () => Promise.resolve(sessions),
+      holdWatches: () => {
+        sessions = [{ cwd: repo, ...session }]
+        return Promise.resolve(() => {
+          release += 1
+          return Promise.resolve()
+        })
+      },
+    })
+    sessions = []
+    const before = profileText()
+    expect(((await move(module, 'silent')) as { status: string; reason: string }).reason).toContain(reason)
+    expect([moves, release, profileText()]).toEqual([[], 1, before])
+  })
+
+  it('a Product Session opened while the files move is named in the answer; one of another Project, or a look that fails, is not', async () => {
+    let after: () => Promise<typeof sessions> = () => Promise.resolve([{ cwd: repo, state: 'idle', product: true }])
+    let ran = false
+    const module = profileEditHandlers({
+      projects: () => [{ path: repo }],
+      profileSet: async (args, stdin) => {
+        const run = await profileSet(args, stdin)
+        ran = args.includes('--move')
+        return run
+      },
+      layouts: layoutCache(),
+      sessions: () => (ran ? after() : Promise.resolve([])),
+      holdWatches: () => Promise.resolve(() => Promise.resolve()),
+    })
+    expect(await move(module, 'silent')).toMatchObject({ status: 'moved', productOpened: true })
+    after = () => Promise.resolve([{ cwd: join(scratch, 'elsewhere'), state: 'idle', product: true }])
+    expect(await move(module, 'full')).not.toHaveProperty('productOpened')
+    after = () => Promise.reject(new Error('no registry'))
+    const last = await move(module, 'silent')
+    expect(last).toMatchObject({ status: 'moved' })
+    expect(last).not.toHaveProperty('productOpened')
+  })
+
   it('while the files move nothing reads as idle for "Restart when idle"; after the move, a failed one too, it does', async () => {
     const quiet = (): boolean => idle({ sessions: () => [], autopilot: () => [] })
     const seen: boolean[] = []
@@ -359,7 +416,7 @@ describe('profileEdit.move over the real bin/profile-set --move', () => {
     expect([seen, quiet()]).toEqual([[false, false], true])
   })
 
-  it('a move cut off inside git is answered as interrupted, not as one to put right by hand', async () => {
+  it('a move cut off inside git is answered as refused, not as one to put right by hand', async () => {
     const said = 'git rm of the moved files failed: ended by SIGTERM; the move was interrupted'
     const module = profileEditHandlers({
       projects: () => [{ path: repo }],
@@ -368,7 +425,7 @@ describe('profileEdit.move over the real bin/profile-set --move', () => {
       sessions: () => Promise.resolve([]),
       holdWatches: () => Promise.resolve(() => Promise.resolve()),
     })
-    expect(await move(module, 'silent')).toEqual({ status: 'refused', reason: said, interrupted: true })
+    expect(await move(module, 'silent')).toEqual({ status: 'refused', reason: said })
   })
 
   it('the live Sessions of the app come with the number of their background tasks and whether they are Product Sessions', () => {
