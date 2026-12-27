@@ -339,14 +339,20 @@ words and the time of the last change; a press opens the epic as its key in the 
 group alone. An epic is told by the level of its type in Jira, and an open one by the category of its status: a team may
 call both as it likes.
 
-The list is read when the view opens, when the settings the view opened are closed, and by **Refresh**; never by a timer. One
-that failed is read once more after the first Start work, which chooses the site.
+The list is read when the view opens, when the settings the view opened are closed, and by **Refresh**; never by a timer. The
+first Start work chooses the site of the Project, and the list is read once more after it in three cases: it failed and
+has no page to go on from, it had no epic, or it is not known to be of that site. Rows of a site that is known to be another
+go at once; while the site is not known the rows stay until the new list is there.
 **Show more** reads the next page. When a page has nothing but epics that are shown already, worfy reads on, five pages at
 most. An epic opened after it was closed in Jira leaves the list.
 
 When Jira does not answer, the group says why and offers **Try again**, with **Sign in to Jira** for an ended sign-in. What was
 read stays, and an issue still opens by its key. **Try again** goes on where the reading stopped; when Jira refused the
 page, or nothing was read yet, it begins anew. With no open epic the group says so.
+
+The right side of the view says it too when the failure stops more than the list: Jira does not answer or asks to wait, the
+sign-in ended, a tool is closed. The epic that is open stays there, and the line goes when Jira answers the list again. A
+failed call of the right side keeps its own line.
 
 **Limits.** An epic this account may not see is not in the list. A site without levels of types has no list, and the group
 says that an issue opens by its key. A sign-in that reaches several sites has none before the first Start work, which
