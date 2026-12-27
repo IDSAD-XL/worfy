@@ -5,6 +5,7 @@
 // group In work and the Jira epic on the right, when the call names one. No description and no comment is in it.
 import { z } from 'zod'
 import { jiraStateSchema } from '../jira/state'
+import { triageViewSchema } from '../jira/triage'
 import { jiraEpicSchema, jiraIdSchema, jiraRowSchema } from '../jira/types'
 import { eventChannel, invokeChannel } from './channels'
 
@@ -36,6 +37,29 @@ export const jiraStartWork = invokeChannel('jira.startWork', one.extend({ url: z
 /** Deletes everything worfy kept of the Jira epic. */
 export const jiraUnlink = invokeChannel('jira.unlink', one, screen, 'local')
 
+// ── Triage (worfy-jira ticket 15; src/main/jira/triage.ts). Each answer is what its part of the view shows. ──
+
+/** What is known of the Triage of an epic, and how its text goes to the model; no model is asked. */
+export const jiraTriage = invokeChannel('jira.triage', one, triageViewSchema, 'local')
+
+/** Why worfy cannot ask Claude Code for a Triage now, in words; null when it can. May start a process of Claude Code to ask who is signed in. */
+export const jiraTriageOff = invokeChannel('jira.triageOff', z.void(), z.object({ reason: z.string().nullable() }), 'local')
+
+/** Begins the Triage of an epic In work that has none; the answer does not wait for its end. Start work does it too. */
+export const jiraTriageStart = invokeChannel('jira.triageStart', one, triageViewSchema, 'local')
+
+/** «Continue without it»: the Triage goes on without the texts that read like an instruction to an agent. */
+export const jiraTriageContinue = invokeChannel('jira.triageContinue', one, triageViewSchema, 'local')
+
+/** Stops the Triage; the epic stays In work. */
+export const jiraTriageStop = invokeChannel('jira.triageStop', one, triageViewSchema, 'local')
+
+/** The person's decision «Not now» with their reason, which may be empty; null takes it back. */
+export const jiraNotNow = invokeChannel('jira.notNow', one.extend({ reason: z.string().max(1000).nullable() }), triageViewSchema, 'local')
+
+/** What jira.triage answers of this epic changed. */
+export const jiraTriageChanged = eventChannel('jira.triageChanged', one, 'local')
+
 /** The Jira links of a Project changed: its other windows read the list again. */
 export const jiraChanged = eventChannel('jira.changed', z.object({ projectId }), 'local')
 
@@ -47,5 +71,12 @@ declare module './channels' {
     'jira.startWork': typeof jiraStartWork
     'jira.unlink': typeof jiraUnlink
     'jira.changed': typeof jiraChanged
+    'jira.triage': typeof jiraTriage
+    'jira.triageOff': typeof jiraTriageOff
+    'jira.triageStart': typeof jiraTriageStart
+    'jira.triageContinue': typeof jiraTriageContinue
+    'jira.triageStop': typeof jiraTriageStop
+    'jira.notNow': typeof jiraNotNow
+    'jira.triageChanged': typeof jiraTriageChanged
   }
 }

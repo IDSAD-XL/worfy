@@ -1,7 +1,8 @@
 # 15: Triage — совет, класс и до трёх вопросов за пять минут
 
 Type: task
-Status: open
+Status: claimed 2026-12-27T14:48Z
+Branch: worfy-jira/15
 Blocked by: 01
 Source: [spec.md](../spec.md), «Основной путь», 3; «Scoping изнутри»; «Данные»; «Чужой текст и Masking»; «Как проверяем»; «Решения
 Orchestrator-а»; «Wave-ы», Wave 2
