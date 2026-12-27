@@ -40,7 +40,7 @@ export function findAllValues(text: string, categories: ReadonlySet<MaskingCateg
 
 ## 3. Имя говорит о своём значении или о чём-то другом
 
-Code: `src/shared/masking/names.ts:143-157` · key lines: 147, 156
+Code: `src/shared/masking/names.ts:150-166` · key lines: 154, 165
 
 ```ts
 function isOwnName(text: string, start: number, name: string): boolean {
@@ -52,15 +52,17 @@ function isOwnName(text: string, start: number, name: string): boolean {
     const words = before.split(/[ \u00a0\u202f]+/)
     const mark = words.pop() ?? ''
     const last = /[\p{L}\p{M}]*$/u.exec(words.findLast((word) => !GENITIVE_ADJECTIVE.test(word)) ?? '')?.[0] ?? ''
-    return mark !== '' || last === '' || BEFORE_GENITIVE.test(last)
+    return mark !== '' || last === '' || BEFORE_GENITIVE.test(last) || (IS_HASLA.test(name) && POLISH_PLURAL.test(last))
   }
   const near = before.slice(-16)
   const of = OF.exec(near)
-  return of === null || VALUE_OF.test(before.slice(0, before.length - near.length + of.index))
+  if (of === null) return true
+  const said = before.slice(0, before.length - near.length + of.index)
+  return DER.test(near) ? !SAID_OF.test(said) : VALUE_OF.test(said)
 }
 ```
 
-- Что делает: отбрасывает имя внутри другого слова, родительный падеж после существительного («Длина пароля: 12abc») и `of` перед именем (`length of the API key: 32ab`). После предлога и слова «значение» имя остаётся именем секрета.
+- Что делает: отбрасывает имя внутри другого слова, родительный падеж после существительного («Длина пароля: 12abc») и `of` перед именем (`length of the API key: 32ab`). После предлога и слова «значение» имя остаётся именем секрета. Немецкое `der` чаще артикль, поэтому отбрасывает имя только после слова о секрете (`Länge der API-Schlüssel`).
 - Почему здесь: Ticket просит русские имена с падежами и требует, чтобы обычные предложения не менялись. Причина именно этого правила записана в комментариях к коду.
 - Без него: скрываются длина, срок и формат секрета вместо самого секрета.
 - Требование: [Что делаем](../issues/513-masking-names-of-secrets-other-languages.md#что-делаем)
@@ -68,41 +70,41 @@ function isOwnName(text: string, start: number, name: string): boolean {
 
 ## 4. Похоже ли значение на секрет
 
-Code: `src/shared/masking/names.ts:270-290` · key lines: 279, 285
+Code: `src/shared/masking/names.ts:320-340` · key lines: 329, 336
 
 ```ts
 export function looksLikeSecret(value: string, type: ValueType, bare: boolean): boolean {
   // The start of a long value says it all, and a pattern over it would take quadratic time. A placeholder in it says nothing.
   const read = value.slice(0, 512).replace(PLACEHOLDER, '').replace(AROUND, '')
   const isPassword = type === 'PASSWORD'
-  if (read.length < 4 || isNameOfSecret(read) || SERVICE.test(read) || ADDRESS.test(read)) return false
-  if (/^\d+$/.test(read)) return isPassword && bare
+  if (read.length < 4 || SERVICE.test(read) || KEYS.test(read) || (ADDRESS.test(read) && !BASE64.test(read))) return false
+  if (/^\d+$/.test(read)) return read.length > 15 || (isPassword && (bare || read.length > 5))
   if (/\d/.test(read)) {
-    if (AMOUNT.test(read) || TEXT_WITH_DIGIT.test(read) || ISSUE.test(read)) return false
+    if (AMOUNT.test(read) || AMOUNTS.test(read) || TEXT_WITH_DIGIT.test(read) || RANGES.test(read) || ISSUE.test(read)) return false
     // Its own closing bracket tells a call or a type from a password.
     if (value.length <= 512 && isCode(value.replace(MARKS_AROUND, ''))) return false
     // No name of a file has an address in it, and a password may end with one.
-    if (!read.includes('@') && (FILE_OR_VERSION_OR_TIME.test(read) || FILE_NAME.test(read))) return false
+    const file = read.replace(LINE_IN_FILE, '')
+    if (!read.includes('@') && (FILE_OR_VERSION_OR_TIME.test(file) || FILE_NAME.test(file))) return false
     return !(VARIABLE.test(read) && read.split('_').some(isNameOfSecret))
   }
   const words = read.split(JOINED).filter((word) => word !== '')
   if (words.some(isWild)) return true
-  if (words.length === 1 && isPassword && MIXED_CASE.test(read)) return true
   // `correct-horse-battery-staple`: a sentence joins no four words.
   if (words.length > 3 && isPassword && /^[\p{L}\p{M}]+(?:([-_.])[\p{L}\p{M}]+)(?:\1[\p{L}\p{M}]+)+$/u.test(read)) return true
   return /[\p{L}\p{M}][^\p{L}\p{M}\s]*[#!@$%^*~?&+\u00a7][^\s]*[\p{L}\p{M}]/u.test(read) && !read.split(/[&+]/).some((word) => isNameOfSecret(word) || secretNameOf(word) !== null)
 }
 ```
 
-- Что делает: секретом считает значение с цифрой, со знаком внутри слова или со смешанным регистром. Суммы, даты, версии, пути, адреса, типы и имена из кода с теми же признаками остаются видны.
+- Что делает: секретом считает значение с цифрой, со знаком внутри слова или с буквами, смешанными не как в имени из кода. Суммы, даты, версии, классы символов, клавиши, пути, адреса, типы и имена из кода с теми же признаками остаются видны. Одни цифры скрыты после имени пароля, а от 16 знаков после любого имени.
 - Почему здесь: правило задаёт Ticket: значение берётся, только если похоже на секрет, а одно обычное слово остаётся видно.
 - Без него: `API key: required` и `Passwort: Zwei-Faktor` превращаются в placeholder, и слово интерфейса пропадает, как в Ticket-е 512.
 - Требование: [Что делаем](../issues/513-masking-names-of-secrets-other-languages.md#что-делаем)
-- Риски и пробелы test-ов: пароль из одних строчных букв (`Passwort: sonnenschein`) виден: это цена, она названа на странице Masking.
+- Риски и пробелы test-ов: пароль из одних букв (`Passwort: sonnenschein`, `Passwort: SunShine`) виден: это цена, она названа на странице Masking.
 
 ## 5. Колонка таблицы с новым именем
 
-Code: `src/shared/masking/dumps.ts:734-754` · key lines: 750
+Code: `src/shared/masking/dumps.ts:748-770` · key lines: 766
 
 ```ts
 export function findNamedColumns(text: string, names: readonly Name[]): DumpValue[] {
@@ -112,7 +114,9 @@ export function findNamedColumns(text: string, names: readonly Name[]): DumpValu
     if (name.start < end) continue
     COLUMN_AFTER.lastIndex = name.end
     if (!COLUMN_AFTER.test(text) || !COLUMN_BEFORE.test(text.slice(Math.max(0, name.start - 160), name.start))) continue
-    const start = Math.max(end, text.lastIndexOf('\n', name.start - 1) + 1)
+    // From the line above the name's: it may say that this is no header (isBelowRow).
+    const lineStart = text.lastIndexOf('\n', name.start - 1) + 1
+    const start = Math.max(end, lineStart < 2 ? 0 : text.lastIndexOf('\n', lineStart - 2) + 1)
     EMPTY_LINE.lastIndex = name.end
     end = EMPTY_LINE.exec(text)?.index ?? text.length
     const values: DumpValue[] = []
@@ -128,7 +132,7 @@ export function findNamedColumns(text: string, names: readonly Name[]): DumpValu
 }
 ```
 
-- Что делает: читает CSV, таблицу Markdown, вывод psql и `INSERT` прежними функциями, но тип колонки берёт из нового списка. Скрывает ячейку из одного слова, похожую на секрет.
+- Что делает: читает CSV, таблицу Markdown, вывод psql и `INSERT` прежними функциями, но тип колонки берёт из нового списка. Скрывает ячейку из одного слова, похожую на секрет. Начинает со строки над именем: когда она такая же строка таблицы, имя стоит не в заголовке, а в словаре.
 - Почему здесь: в «Готово, когда» названы заголовки таблиц; почему ячейка с пробелом не берётся: при замере такие ячейки дали три ложные находки.
 - Без него: в таблице с колонкой «Пароль» пароли видны.
 - Требование: [Что делаем](../issues/513-masking-names-of-secrets-other-languages.md#что-делаем)
@@ -202,7 +206,7 @@ Code: `src/shared/masking/placeholders.ts:288-294` · key lines: 293
 
 ## 9. Пароль «слово.слово» в объекте агента
 
-Code: `src/main/agent/session/masking.ts:372-381` · key lines: 380, 375
+Code: `src/main/agent/session/masking.ts:373-384` · key lines: 383, 381, 376
 
 ```ts
 function typeUnder(name: string, value: string): ValueType | null {
@@ -213,11 +217,13 @@ function typeUnder(name: string, value: string): ValueType | null {
     const found = find(`${before}${plain}"`, SECRETS, []).find(({ start }) => start >= before.length)
     if (found !== undefined) return found.type
   }
-  return DOTTED_IDENTIFIER.test(value) && !WORD_PASS.test(name) && !isPathUnder(name, value) ? typeUnder(name, NO_VALUE) : null
+  if (!DOTTED_IDENTIFIER.test(value) || WORD_PASS.test(name) || isPathUnder(name, value) || HOST_OR_FILE.test(value)) return null
+  const type = typeUnder(name, NO_VALUE)
+  return type === 'PASSWORD' || (type === 'SECRET' && value.split('.').length === 2) ? type : null
 }
 ```
 
-- Что делает: `horse.battery` под именем секрета скрыт, а путь из кода (`config.password`) и имя файла нет. Текст из нескольких слов под новым именем не скрывается целиком.
+- Что делает: `horse.battery` под именем пароля или секрета скрыт, а путь из кода (`config.password`), имя файла, адрес и значение под именем token нет. Текст из нескольких слов под новым именем не скрывается целиком.
 - Почему здесь: Ticket называет функцию. В объекте значение целое, поэтому такое правило возможно здесь и не возможно в обычном тексте.
 - Без него: пароль из двух слов виден на Linked machine, а `{ "API key": "Change it by 2026" }` скрыто целиком.
 - Требование: [Что делаем](../issues/513-masking-names-of-secrets-other-languages.md#что-делаем)
@@ -251,10 +257,10 @@ Code: `src/main/jira/masking.ts:156-161` · key lines: 159
 ## 12. Как проверено
 
 - `node scripts/vitest-electron.mjs` на 79 файлах, где назван Masking: exit 0. `pnpm typecheck`, `pnpm lint`: exit 0.
-- Скан `src`, `harness`, `docs`: 131 находка до и после, те же самые. Русские страницы: 21 и 21.
-- 600 000 придуманных текстов на последнем коде: ни одно значение, скрытое прежним кодом, не открылось.
-- Время на 1 MB: от 0 до 14 % больше по видам текста Ticket-а 512.
-- 76 mutant-ов, все красные; для выживших сначала дописаны test-ы.
+- Скан `src`, `harness`, `docs`: 134 находки до и после, те же самые. Русские страницы: 21 и 21. `node_modules` (245 MB): 1043 и 1048, новые пять — пароли и ключи в примерах `got` и `aws4`.
+- 600 000 придуманных текстов на последнем коде: открылось одно слово, член типа в строке кода с номером, как и требует Ticket.
+- Время на 1 MB: от 2 до 14 % больше по видам текста Ticket-а 512.
+- 134 mutant-а, все красные; для выживших сначала дописаны test-ы.
 
 ## Проверить себя
 
@@ -264,8 +270,8 @@ Code: `src/main/jira/masking.ts:156-161` · key lines: 159
 
 ### 2. Почему «Длина пароля: 12abc» остаётся как есть, а «для пароля: Zx81…» скрыто?
 Ответ: родительный падеж после существительного говорит о свойстве секрета, а после предлога называет сам секрет.
-Строки: `src/shared/masking/names.ts:143-157`
+Строки: `src/shared/masking/names.ts:150-166`
 
 ### 3. Почему `horse.battery` скрыто в объекте агента, а в тексте после `password: ` видно?
 Ответ: в объекте значение стоит целиком под своим ключом, и путь из кода узнаётся по словам. В тексте та же запись чаще всего путь в коде.
-Строки: `src/main/agent/session/masking.ts:372-381`
+Строки: `src/main/agent/session/masking.ts:373-384`

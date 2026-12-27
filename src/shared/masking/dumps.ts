@@ -265,10 +265,23 @@ function headerTypes(line: string, cells: Cell[], delimiter: string | null, type
   // HEADER_NAME knows no Latin letter with an accent, and no label has an apostrophe; the list of names.ts has both.
   const more = typeOf !== columnType
   if (!names.every((name) => HEADER_NAME.test(name) || HEADER_LABEL.test(name) || (more && typeOf(name) !== null))) return null
+  if (csv && more && names.some(isPieceOfCode)) return null
   const types = names.map((name) => (more || HEADER_NAME.test(name) ? typeOf(name) : null))
   // The rule under a psql or mysql header already says it is one; a CSV header has only itself to show.
   if (names.filter((name, column) => HEADER_NAME.test(name) || types[column] !== null).length < (csv ? 2 : 1)) return null
   return types.some((type) => type !== null) ? types : null
+}
+
+/** A bracket or a quote without its pair in a cell of a line of code: `['Credential', TYPE],`. */
+const isPieceOfCode = (cell: string): boolean => cell.includes('[') || /^(["'`])(?!.*\1$)|^[^"'`].*["'`]$/.test(cell)
+
+/**
+ * Whether the line above a CSV header at `i` is a row of the same table, as in a dictionary (`en,ru` above `Password,...`): then the
+ * header is a row too. The line of a text that ends with a colon says what stands below it.
+ */
+function isBelowRow(lines: readonly Line[], i: number, width: number, delimiter: string): boolean {
+  const above = lines[i - 1]?.text ?? ''
+  return above.includes(delimiter) && !above.trimEnd().endsWith(':') && !endsAsText(above, delimiter) && cellsOf(above, delimiter, true).length === width
 }
 
 /** The values of one row under the column types of its header; a cell past the header's last column has no type. */
@@ -455,7 +468,8 @@ function findLineTables(text: string, out: DumpValue[], typeOf: TypeOf = columnT
     if (delimiter && next !== undefined) {
       const headerCells = cellsOf(header, delimiter, true)
       const types = headerTypes(header, headerCells, delimiter, typeOf)
-      const j = types ? readRows(lines, i, headerCells.length, types, delimiter, out) : i + 1
+      const isHeader = types !== null && (typeOf === columnType || !isBelowRow(lines, i, headerCells.length, delimiter))
+      const j = isHeader ? readRows(lines, i, headerCells.length, types, delimiter, out) : i + 1
       if (j > i + 1) {
         i = j
         continue
@@ -738,7 +752,9 @@ export function findNamedColumns(text: string, names: readonly Name[]): DumpValu
     if (name.start < end) continue
     COLUMN_AFTER.lastIndex = name.end
     if (!COLUMN_AFTER.test(text) || !COLUMN_BEFORE.test(text.slice(Math.max(0, name.start - 160), name.start))) continue
-    const start = Math.max(end, text.lastIndexOf('\n', name.start - 1) + 1)
+    // From the line above the name's: it may say that this is no header (isBelowRow).
+    const lineStart = text.lastIndexOf('\n', name.start - 1) + 1
+    const start = Math.max(end, lineStart < 2 ? 0 : text.lastIndexOf('\n', lineStart - 2) + 1)
     EMPTY_LINE.lastIndex = name.end
     end = EMPTY_LINE.exec(text)?.index ?? text.length
     const values: DumpValue[] = []

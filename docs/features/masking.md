@@ -137,22 +137,27 @@ as text: `the --client-secret option`.
 | Spanish | `contraseña`, `credenciales`, `clave de acceso`, `clave API`, `clave secreta`, `secreto del cliente` |
 | Polish | `hasło`, `klucz API`, `klucz dostępu`, `tajny klucz`, `token dostępu`, `dane logowania` |
 
-A few words may follow the name: `API key for staging: …`, `Passwort (prod): …`, `hasło do bazy: …`. The value is read in each
-form of a pair above, in a name in bold, and in a column of a table with such a name. These words stand in ordinary texts far
-more often than `password` does, so the value is hidden only after `:` or `=`, and only when it looks like a secret: with a
-digit, a mark inside a word or mixed letters (`qWeRtYui`). After the name of a password so do digits alone, a capital in the middle and four
-words joined by hyphens. What stays visible:
+A few words may follow the name: `API key for staging: …`, `Passwort (prod): …`, `hasło do bazy: …`, `contraseña temporal: …`.
+The value is read in each form of a pair above, in a name in bold, and in a column of a table with such a name. These words
+stand in ordinary texts far more often than `password` does, so the value is hidden only after `:` or `=`, and only when it
+looks like a secret: with a digit, a mark inside a word or letters mixed as in no name of code (`qWeRtYui`). After the name of
+a password so do four words joined by hyphens and digits alone: right after the name, or six of them and more
+(`Passwort für den Server: …`). Sixteen digits and more are hidden after any name. What stays visible:
 
-- one ordinary word, also of two parts: `API key: required`, `Passwort: Zwei-Faktor`;
-- an amount, a date, a version, an address, a path, a file, the key of an issue, a type, a path of code, the name of a
-  variable (`API key: OPENAI_API_KEY`) or of a well-known service (`Passwort: 1Password`);
-- what a text says of a secret: `length of the API key: 32ab`, `credentials_id: …`, and in a Slavic language the
-  genitive after another noun.
+- one ordinary word, also of two parts or with a capital inside: `API key: required`, `Passwort: Zwei-Faktor`,
+  `Passwort: WhatsApp`, `const passphrase = userInput`;
+- an amount, one with a unit or two of them (`8–64 Zeichen`, `200k→50k`), a date, a version, a class of characters (`[a-z0-9]{8,}`);
+- an address, a path, a file, also with the number of a line (`login2.ts:42`), keys pressed together (`Access key: Alt+Shift+S`);
+- the key of an issue, a type, a path of code, the name of a variable (`API key: OPENAI_API_KEY`) or of a well-known service
+  (`Passwort: 1Password`);
+- what a text says of a secret: `length of the API key: 32ab`, `Länge der API-Schlüssel: …`, `credentials_id: …`, and in a
+  Slavic language the genitive after another noun;
+- the cells of a CSV below a line that is a row too, as in a dictionary.
 
 The bare words for a key (`Schlüssel`, `clé`, `clave`, `klucz` and the Russian one) and `identifiants` are no names: they mean
-much besides secrets. The price: a password of letters alone (`Passwort: sonnenschein`, `API key: red-kestrel`) stays
-visible after a name of this list, and so does one on the line after the name, but for a block of YAML. A name of a protocol
-with a digit after the word for a password is hidden.
+much besides secrets. The price: a password of letters alone (`Passwort: sonnenschein`, `Passwort: SunShine`,
+`API key: red-kestrel`) stays visible after a name of this list, and so does one on the line after the name, but for a block of
+YAML. A name of a protocol with a digit after the word for a password is hidden.
 
 **Words that are no secret.** Some words stand where a secret would and are none, in every form above, in any letter case:
 
@@ -176,7 +181,9 @@ outside a line `NAME=value`, `PASS: test_login2`, `ok ? 'pass' : 'fail1'`, `--pa
 agent wrote, a number of up to five digits and a text with a space under `pass` stay too.
 
 **A value alone in an object an agent wrote**, such as the input of a tool, is whole, so two words joined by a full stop
-(`{ password: 'horse.battery' }`) are a password there, unless they are a path of code (`config.password`) or a file.
+(`{ password: 'horse.battery' }`) are a password there, unless they are a path of code (`config.password`), a file or a host
+(`accounts.example.com`). Under the name of a token they stay: `{ token: 'keyword.control' }` is a scope. So do three words and
+more under the name of another secret.
 
 **The default.** Every Project, a new one and one connected before, goes by «Secrets» in Mask mode until the person
 changes its Masking in Project settings. A choice saved there stays, Off included.

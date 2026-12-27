@@ -68,7 +68,7 @@ const RU_CREDENTIALS =
   '\u0443\u0447\u0451\u0442\u043d(?:\u044b\u0435|\u044b\u0445|\u044b\u043c\u0438|\u044b\u043c) \u0434\u0430\u043d\u043d(?:\u044b\u0435|\u044b\u0445|\u044b\u043c\u0438|\u044b\u043c)|' +
   '\u043e\u0431\u043b\u0456\u043a\u043e\u0432(?:\u0456|\u0438\u0445|\u0438\u043c\u0438|\u0438\u043c) \u0434\u0430\u043d(?:\u0456|\u0438\u0445|\u0438\u043c\u0438|\u0438\u043c)'
 /** What a key is for in French and in Spanish. */
-const FR_KEY_OF = "(?:(?:d['\u2019])?(?:api|acc\u00e8s)|secr\u00e8tes?|priv\u00e9es?|de chiffrement|de licence)"
+const FR_KEY_OF = "(?:(?:(?:de l|d)['\u2019])?(?:api|acc\u00e8s)|secr\u00e8tes?|priv\u00e9es?|de chiffrement|de licence)"
 const ES_KEY_OF = '(?:(?:de(?: la)? )?(?:api|acceso|cifrado|licencia)|secretas?|privadas?)'
 /** The Polish key with its cases, and what it is for. */
 const PL_KEY = 'klucz(?:ami|owi|om|ach|em|a|y|e|u)?'
@@ -134,10 +134,17 @@ const BEFORE_GENITIVE = new RegExp(
 )
 /** An adjective between the two: `for the new password`. */
 const GENITIVE_ADJECTIVE = /(?:\u043e\u0433\u043e|\u0435\u0433\u043e|\u044b\u0445|\u0438\u0445|ego|ych|ich)$/i
+/** The adjective of a plural, which in Polish has the letters of the genitive: `new passwords: ...`. The nouns in `-nie`, `-cie` are none. */
+const POLISH_PLURAL = /(?<!ni|ci)e$|^(?:ostatnie|poprzednie)$/i
+const IS_HASLA = /^has/i
 /** `of` right before a name in the other languages: `the length of the API key: 32`, `type de jeton: ...`. */
 const OF = /(?:^|[^\p{L}\p{M}\p{N}])(?:of(?: the| an?| your| this)?|du|de(?: la| l['\u2019]| los| las)?|del|des|der|eine[rs]) ?$/iu
 /** The word before it that means the secret itself: `the value of the API key: ...`. */
 const VALUE_OF = /(?:^|[^\p{L}\p{M}])(?:value|wert|valeur|valor)$/iu
+/** The German `der` is `the` as well, and `of the` only behind what is said about a secret: its length, kind, number, term, end, name, list, state, use. */
+const DER = /(?:^|[^\p{L}\p{M}])der ?$/iu
+const SAID_OF =
+  /(?:l(?:\u00e4|a\u0308|ae)nge|typ|art|anzahl|zahl|format|dauer|frist|g(?:\u00fc|u\u0308|ue)ltigkeit|ablauf|ablaufdatum|name|bezeichnung|liste|status|gr(?:\u00f6|o\u0308|oe)(?:\u00df|ss)e|version|rotation|erneuerung|verwendung|nutzung|stelle|zeichen)$/iu
 
 /** Whether the name `text.slice(start, end)` says that its own value follows. */
 function isOwnName(text: string, start: number, name: string): boolean {
@@ -149,11 +156,13 @@ function isOwnName(text: string, start: number, name: string): boolean {
     const words = before.split(/[ \u00a0\u202f]+/)
     const mark = words.pop() ?? ''
     const last = /[\p{L}\p{M}]*$/u.exec(words.findLast((word) => !GENITIVE_ADJECTIVE.test(word)) ?? '')?.[0] ?? ''
-    return mark !== '' || last === '' || BEFORE_GENITIVE.test(last)
+    return mark !== '' || last === '' || BEFORE_GENITIVE.test(last) || (IS_HASLA.test(name) && POLISH_PLURAL.test(last))
   }
   const near = before.slice(-16)
   const of = OF.exec(near)
-  return of === null || VALUE_OF.test(before.slice(0, before.length - near.length + of.index))
+  if (of === null) return true
+  const said = before.slice(0, before.length - near.length + of.index)
+  return DER.test(near) ? !SAID_OF.test(said) : VALUE_OF.test(said)
 }
 
 // ---- what may stand between a name and its value ----
@@ -166,8 +175,14 @@ const PREPOSITION = pattern(
 )
 /** A noun or an adjective of a Slavic language behind the name (`the password of the administrator`), or a Latin word: `root`, `GitHub`. */
 const SLAVIC_WORD = pattern(
-  '(?:[\\p{L}\\p{M}]{1,30}(?:\u0430|\u044f|\u044b|\u0438|\u0439|\u043e\u0433\u043e|\u0435\u0433\u043e|\u044b\u0445|\u0438\u0445|\u043e\u0432|\u0435\u0432|\u0443|\u0456|\u0457|\u0456\u0432|u|a|i|y|ego|ych|ej|\u00f3w)(?![\\p{L}\\p{M}\\p{N}])|[A-Za-z][A-Za-z0-9._-]{1,30})',
+  '(?:[\\p{L}\\p{M}]{1,30}(?:\u0430|\u044f|\u044b|\u0438|\u0439|\u043e\u0433\u043e|\u0435\u0433\u043e|\u044b\u0445|\u0438\u0445|\u043e\u0432|\u0435\u0432|\u0443|\u0456|\u0457|\u0456\u0432|u|a|i|y|ego|ych|ej|\u00f3w)(?![\\p{L}\\p{M}\\p{N}])|(?:\u0431\u0434|\u0441\u0443\u0431\u0434|\u043b\u043a|\u0432\u043c|\u043e\u0441|\u043f\u043a)(?![\\p{L}\\p{M}\\p{N}])|[A-Za-z\\u00c0-\\u024f][A-Za-z0-9\\u00c0-\\u024f\\u0300-\\u036f._-]{1,30})',
 )
+/**
+ * One word behind the name of a password in French, Spanish or German: `mot de passe root`, `contrase\u00f1a temporal`. Not one of
+ * what is said about it, nor what one does with it: a German verb, `forgotten`.
+ */
+const ROMANCE_WORD =
+  '(?!(?:l(?:\u00e4|a\u0308|ae)nge|longueur|longitud|format|formato|typ|type|tipo|taille|version|min|max|minimum|minimal|minimo|[\\p{L}\\p{M}]{2,28}(?:en|ern|iert)|oubli\\p{L}\\p{M}?|olvidada)(?![\\p{L}\\p{M}]))[\\p{L}][\\p{L}\\p{M}\\p{N}._-]{1,30}'
 const tail = (more: string): RegExp =>
   new RegExp(
     `(?:(?:_[\\p{L}\\p{N}]{1,30}){1,3}|${GAP}?[#\u2116]?\\d{1,3}(?![\\p{L}\\p{N}]))?` +
@@ -178,9 +193,12 @@ const tail = (more: string): RegExp =>
 /** The rest of a name: `Password (prod)`, `API key for staging`, `DB_PASSWORT_2`. */
 const TAIL = tail('')
 const SLAVIC_TAIL = tail(`|${SLAVIC_WORD}(?:${GAP}${SLAVIC_WORD}){0,2}`)
+const ROMANCE_TAIL = tail(`|${ROMANCE_WORD}`)
 const IS_SLAVIC = /[\u0400-\u052f]|^(?:has|ha\u015b|klucz|tajn|dan)/i
+const IS_ROMANCE = /^(?:mot|mdp|contra|passw|kennw)/i
 /** The end of a name in capitals or with `_` that tells something of the secret: `MDP_LENGTH`, `credentials_id`. */
-const ABOUT = /_(?:id|ids|file|path|dir|url|uri|host|name|label|hint|type|length|len|size|count|min|max|format|version|ttl|expiry|rules?|policy)$/i
+const ABOUT =
+  /_(?:ids?|file|path|dir|url|uri|host|name|label|hint|type|length|len|size|count|min|max|format|version|ttl|expiry|expires|expires_at|expiration|rules?|policy|source|provider|scopes?|status|state)$/i
 /** What the detectors would not read a name behind: a mark of Markdown, one that joins it to the word before (`--passwort=`, `WLAN-Passwort`). */
 const MARK_BEFORE_NAME = /(?:\*{1,3}|[`.-]{1,2})$/
 /** The number of an item of a list and the first words of a name (`New password`), behind the start of a line or a quote (1). */
@@ -204,14 +222,25 @@ export interface Name {
   bare: boolean
 }
 
+/** A soft hyphen, which a page or a document may have inside a word and nobody sees. */
+const SOFT_HYPHEN = '\u00ad'
+
 /** The names in `text`, each from its first word to the end of its last one. */
 export function* namesIn(text: string): Generator<Name> {
+  if (!text.includes(SOFT_HYPHEN)) return yield* namesOf(text)
+  /** Where each character of the text without them stands in `text`. */
+  const at: number[] = []
+  for (let i = 0; i < text.length; i++) if (text[i] !== SOFT_HYPHEN) at.push(i)
+  for (const name of namesOf(text.replaceAll(SOFT_HYPHEN, ''))) yield { ...name, start: at[name.start] ?? 0, end: (at[name.end - 1] ?? 0) + 1 }
+}
+
+function* namesOf(text: string): Generator<Name> {
   for (const match of text.matchAll(NAME)) {
     const [name] = match
     const start = match.index
     const nameEnd = start + name.length
     if (!isOwnName(text, start, name)) continue
-    const rest = readAt(text, IS_SLAVIC.test(name) ? SLAVIC_TAIL : TAIL, nameEnd)?.[0] ?? ''
+    const rest = readAt(text, IS_SLAVIC.test(name) ? SLAVIC_TAIL : IS_ROMANCE.test(name) ? ROMANCE_TAIL : TAIL, nameEnd)?.[0] ?? ''
     if (ABOUT.test(rest)) continue
     const compound = JOINS.test(name) ? (/[\p{L}\p{M}\p{N}]{1,64}$/u.exec(text.slice(Math.max(0, start - 64), start))?.[0].length ?? 0) : 0
     yield { start: start - compound, end: nameEnd + rest.length, type: typeOf(name), bare: rest === '' }
@@ -235,9 +264,26 @@ const MARKS_AROUND = /^[\s"'`*]+|[\s"'`*.,:;!?\u2026]{1,16}$/g
 const SERVICE = /^(?:1password|auth0|oauth|web3|k8s|e2e|i18n|md5|ipv[46]|http2|bitwarden|(?:git|you|open|last|kee)(?:hub|lab|tube|ai|id|pass|passxc)|linkedin|icloud|postgresql|mysql|macos|javascript|typescript)$/i
 /** A key of an issue; a password in small letters may look like one. */
 const ISSUE = /^[A-Z][A-Z0-9]{1,9}-\d{1,6}$/
-/** A date, a time, a number with a word joined to it, the number of an issue, a class of characters. */
-const TEXT_WITH_DIGIT = /^(?:\d{1,4}[./-]\d{1,2}[./-]\d{1,4}(?:T[\d:.Z+-]{1,24})?|\d{1,3}-\p{L}{2,}|(?:PR)?#\d+|.*(?:a-z|0-9).*)$/iu
+/**
+ * A date, a time, a number with a word joined to it, the number of an issue, a verb of a format (`%1$s`), a curve, a licence
+ * (`Apache-2.0`).
+ */
+const TEXT_WITH_DIGIT =
+  /^(?:\d{1,4}[./-]\d{1,2}[./-]\d{1,4}(?:T[\d:.Z+-]{1,24})?|\d{1,3}-\p{L}{2,}|(?:PR)?#\d+|%\d{1,2}\$[a-z]|(?:secp|prime)\d{3}[krv]1|\p{L}{2,10}-\d\.\d)$/iu
+/** A class of characters, made of ranges and marks alone: `[a-z0-9]{8,}`, `A-Za-z0-9+/=`. A key may hold `0-9` by chance. */
+const RANGES = /^(?=[^]*(?:a[-\u2013]z|0[-\u2013]9))(?:[a-z][-\u2013][a-z]|\d[-\u2013]\d|\\[dws]|\{\d{0,4},?\d{0,4}\}?|[^\p{L}\p{N}])+$/iu
+/** An amount with its unit, or two or three of them: `8-64` with a dash, `200k` and an arrow before `50k`, `12k/3k`; tys, mln, mlrd in Russian. */
+const UNIT = '(?:ms|min|sec|h|[smdkbx%]|[kmgt]i?b|\u043a|\u0442\u044b\u0441|\u043c\u043b\u043d|\u043c\u043b\u0440\u0434)?\\.?'
+const ONE_AMOUNT = `[~<>=+\u2248\u2264\u2265\u00b1\u2212-]{0,2}\\d{1,5}(?:[.,]\\d{1,3})?${UNIT}`
+const AMOUNTS = new RegExp(`^${ONE_AMOUNT}(?:(?:[-/:\u2013\u2014\u2212\u2192\u00d7]|->|\\.{2,3}|\u2026)${ONE_AMOUNT}){0,2}$`, 'iu')
 const ADDRESS = /^(?:[a-z][a-z0-9+.-]{0,31}:\/\/|(?:\.{1,2}|~)[/\\]|\/[a-z0-9._-]+\/[a-z0-9._/-]*$)|^[\p{L}._+-]+@[\p{L}.-]+\.\p{L}{2,}$/iu
+/** What starts with a slash and is no path: Base64, long, with letters of both cases and one right behind a digit. */
+const BASE64 = /^(?=[^]*[a-z])(?=[^]*[A-Z])(?=[^]*\d[A-Za-z])[A-Za-z0-9/+]{32,}$/
+/** The number of a line, and of a column, behind the name of a file: `src/auth/token.ts:42`. */
+const LINE_IN_FILE = /(?::\d{1,6}){1,2}(?:-\d{1,6})?$|#L\d{1,6}(?:-L?\d{1,6})?$/
+/** Keys pressed together: `Ctrl+V`, `Alt+Shift+S`, `Strg-F5`. */
+const KEYS =
+  /^(?:(?:ctrl|control|strg|cmd|command|alt|altgr|option|opt|shift|umschalt|meta|super|win|fn)[+-]){1,4}(?:[\p{L}\p{N}]|f\d{1,2}|enter|return|tab|space|esc|escape|del|delete|backspace|insert|home|end|up|down|left|right|pageup|pagedown|click)$/iu
 /** A name of a variable: `OPENAI_KEY_2`. */
 const VARIABLE = /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/
 /** `{min:8}`, `[8,64]`, `args[1]`. */
@@ -254,36 +300,40 @@ const isCode = (value: string): boolean =>
 /** What joins the words of an ordinary text or of code: `read-only`, `config.password`, `and/or`, `string|null`, `name=value`. */
 const JOINED = /[-_/.'\u2019,:;|=<>()[\]{}\\]+/
 
-/** Whether the letters of `word` are mixed as no name of code mixes them: `qWeRtYui`, not `accessToken`, `iPhone` or `OpenAI`. */
+/**
+ * Whether the letters of `word` are mixed as no name of code mixes them: `qWeRtYui`, `AbCdEfGhIj`, not `accessToken`, `iPhone`,
+ * `OpenAI`, `kEnumerableProperty` or `getUserPassphraseFromInput`.
+ */
 function isWild(word: string): boolean {
   if (!MIXED_CASE.test(word)) return false
   const parts = word.split(/(?<=\p{Ll})(?=\p{Lu})/u)
-  return parts.length > 4 || parts.some((part, at) => part.length < 2 && !(at === 0 && parts.length === 2))
+  const isPrefix = parts.length === 2 || parts.slice(1).every((part) => part.length > 3)
+  return (parts.length > 4 && word.length < 3 * parts.length) || parts.some((part, at) => part.length < 2 && !(at === 0 && isPrefix))
 }
 
 /**
- * Whether `value`, what stands after one of these names, looks like a secret: it has a digit, a mark inside a word or
- * capitals among its small letters, and is not one of the texts that have them too - an amount, a date, a version, a path, an
- * address, a name of code. An ordinary word, also two joined by a hyphen, is none. `bare`: right after the name of a password
- * digits alone are one, and so is any capital in the middle of a word.
+ * Whether `value`, what stands after one of these names, looks like a secret: it has a digit, a mark inside a word or letters
+ * mixed as in no name of code (isWild), and is not one of the texts that have them too - an amount, a date, a version, a path, an
+ * address, keys pressed together, a name of code. An ordinary word, also two joined by a hyphen, is none. Digits alone are one
+ * after the name of a password (`bare`: right after it, or six of them and more) and, from sixteen on, after any name.
  */
 export function looksLikeSecret(value: string, type: ValueType, bare: boolean): boolean {
   // The start of a long value says it all, and a pattern over it would take quadratic time. A placeholder in it says nothing.
   const read = value.slice(0, 512).replace(PLACEHOLDER, '').replace(AROUND, '')
   const isPassword = type === 'PASSWORD'
-  if (read.length < 4 || isNameOfSecret(read) || SERVICE.test(read) || ADDRESS.test(read)) return false
-  if (/^\d+$/.test(read)) return isPassword && bare
+  if (read.length < 4 || SERVICE.test(read) || KEYS.test(read) || (ADDRESS.test(read) && !BASE64.test(read))) return false
+  if (/^\d+$/.test(read)) return read.length > 15 || (isPassword && (bare || read.length > 5))
   if (/\d/.test(read)) {
-    if (AMOUNT.test(read) || TEXT_WITH_DIGIT.test(read) || ISSUE.test(read)) return false
+    if (AMOUNT.test(read) || AMOUNTS.test(read) || TEXT_WITH_DIGIT.test(read) || RANGES.test(read) || ISSUE.test(read)) return false
     // Its own closing bracket tells a call or a type from a password.
     if (value.length <= 512 && isCode(value.replace(MARKS_AROUND, ''))) return false
     // No name of a file has an address in it, and a password may end with one.
-    if (!read.includes('@') && (FILE_OR_VERSION_OR_TIME.test(read) || FILE_NAME.test(read))) return false
+    const file = read.replace(LINE_IN_FILE, '')
+    if (!read.includes('@') && (FILE_OR_VERSION_OR_TIME.test(file) || FILE_NAME.test(file))) return false
     return !(VARIABLE.test(read) && read.split('_').some(isNameOfSecret))
   }
   const words = read.split(JOINED).filter((word) => word !== '')
   if (words.some(isWild)) return true
-  if (words.length === 1 && isPassword && MIXED_CASE.test(read)) return true
   // `correct-horse-battery-staple`: a sentence joins no four words.
   if (words.length > 3 && isPassword && /^[\p{L}\p{M}]+(?:([-_.])[\p{L}\p{M}]+)(?:\1[\p{L}\p{M}]+)+$/u.test(read)) return true
   return /[\p{L}\p{M}][^\p{L}\p{M}\s]*[#!@$%^*~?&+\u00a7][^\s]*[\p{L}\p{M}]/u.test(read) && !read.split(/[&+]/).some((word) => isNameOfSecret(word) || secretNameOf(word) !== null)
@@ -304,8 +354,8 @@ const TAGS = String.raw`(?:(?:&[\w.-]{1,64}|!!?\w{1,32})[ \t]+){0,2}`
 const BLOCK_HEAD = String.raw`[|>][0-9+-]{0,2}[ \t]*(?:#[^\n]*)?\r?\n(?:[ \t]{0,8}\d{1,7}[\t\u2192])?[ \t>#+*-]*`
 /** What may stand between the start of a value and a find in it: those, a type of code (`: string = `), a quote. */
 const BEFORE_FIND = new RegExp(String.raw`^${TAGS}(?:${BLOCK_HEAD})?${TAGS}(?:[A-Za-z][\w.<>[\]| ]{0,80}=[ \t]*)?\\{0,15}["']?$`)
-/** A word the detectors take for one of code, and that is a password after one of these names: `qWeRtYui`. */
-const LETTERS = /[\p{L}\p{M}]{4,256}(?=[\s,;.)\]}*\u00bb\u201d`]|$)/uy
+/** A word the detectors take for one of code, and that is a password after one of these names: `qWeRtYui`, `qWeRtYui!`. */
+const LETTERS = /[\p{L}\p{M}]{4,256}!{0,4}(?=[\s,;.)\]}*\u00bb\u201d`]|$)/uy
 /** What ends the sentence, the quotation or the bold text a value without quotes stands in. */
 const CLOSING = '.,:;*\u2026\u00bb\u201d\u201c\u2019'
 
@@ -381,7 +431,9 @@ export function findNamed(text: string, names: readonly Name[], read: (text: str
     const spaces = closed.length - separator.length - (keeps ? quote.length : 0)
     put((keeps ? quote : '') + ' '.repeat(spaces) + separator + ' '.repeat(valueAt - separatorAt))
     copied = valueAt
-    pairs.push({ name, valueAt })
+    // A number of JSON is more often a count than a password: `"mdp": 4169`.
+    const isNumber = quote !== undefined && /\d/.test(text[valueAt] ?? '')
+    pairs.push({ name: isNumber ? { ...name, bare: false } : name, valueAt })
   }
   if (pairs.length === 0) return []
   put(text.slice(copied, runEnd))
@@ -405,12 +457,10 @@ function valuesOf(text: string, pairs: readonly { name: Name; valueAt: number }[
   for (const { name, valueAt } of pairs) {
     while (next < finds.length && (finds[next]?.end ?? 0) <= valueAt) next++
     const own = valueAfter(text, name, valueAt, finds, next)
-    if (own !== null) {
-      values.push(...own.map((find) => ({ ...find, type: name.type })))
-      continue
-    }
     const word = readAt(text, LETTERS, valueAt)?.[0] ?? ''
-    if (looksLikeSecret(word, name.type, name.bare)) values.push({ start: valueAt, end: valueAt + word.length, type: name.type })
+    // With such a word at the start of the value, a find behind it is of the next pair: a password of letters, then `TOKEN=...`.
+    if (own?.[0]?.start !== valueAt && looksLikeSecret(word, name.type, name.bare)) values.push({ start: valueAt, end: valueAt + word.length, type: name.type })
+    else if (own !== null) values.push(...own.map((find) => ({ ...find, type: name.type })))
   }
   return values
 }

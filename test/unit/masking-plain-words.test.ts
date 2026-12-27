@@ -115,6 +115,7 @@ describe('a member of a union of strings is no value', () => {
     "> 12 | export type SecretKind = 'signing' | 'legacy'",
     "  11 | interface Row {\n> 12 |   secretKind: 'signing' | 'legacy'\n     |               ^^^\n  13 | }",
     "  12 |   | { secretKind: 'signing' | 'legacy' }",
+    "  12 |   secretKind: 'signing' | 'legacy'\n  13 | }",
     "type Row =\n  | (Foo & { secretKind: 'signing' | 'legacy' })",
     "type SecretState = 'expired'\n| 'valid'",
     "(kind: string | null, secretKind: 'signing' | 'legacy')",
@@ -139,6 +140,9 @@ describe('a member of a union of strings is no value', () => {
     ['bob | "password": "battery" | "note"', 'bob | "password": "\u2039PASSWORD_1\u203a" | "note"'],
     ["12 | password: 'battery' | 'note'", "12 | password: '\u2039PASSWORD_1\u203a' | 'note'"],
     ["  12 | password: 'battery' | 'note'\n  13 | password: 'battery' | 'x'", "  12 | password: '\u2039PASSWORD_1\u203a' | 'note'\n  13 | password: '\u2039PASSWORD_1\u203a' | 'x'"],
+    // A line that declares something and has a second statement, and the number of a line that is not the next one.
+    ["12 | type x; | password: 'battery' | 'note'", "12 | type x; | password: '\u2039PASSWORD_1\u203a' | 'note'"],
+    ["  12 |   password: 'battery' | 'note'\n  17 | x", "  12 |   password: '\u2039PASSWORD_1\u203a' | 'note'\n  17 | x"],
     ["| db (main) | password: 'battery' | 'note'", "| db (main) | password: '\u2039PASSWORD_1\u203a' | 'note'"],
     ["| db (main) | the password: 'battery' | 'note'", "| db (main) | the password: '\u2039PASSWORD_1\u203a' | 'note'"],
     ["| {a} | password: 'battery' | 'note'", "| {a} | password: '\u2039PASSWORD_1\u203a' | 'note'"],

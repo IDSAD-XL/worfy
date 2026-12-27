@@ -124,7 +124,9 @@ describe('a value after a name of a secret in another language or of two words',
     ['the marks that close a sentence', 'Er sagte: „Passwort: ~“.', STRONG],
     ['the same in Russian', 'Он написал: «Пароль: ~».', STRONG],
     ['mixed case', 'Passwort: ~', ['qWe', 'RtYui'].join('')],
-    ['one capital, after the name of a password', 'Пароль: ~', ['Sun', 'Shine'].join('')],
+    ['mixed case and an exclamation mark', 'Passwort: ~', ['qWe', 'RtYui!'].join('')],
+    ['mixed case, a mark and more', 'Passwort: ~', ['qWeRtYui', 'Zx81'].join(';')],
+    ['a capital after every small letter', 'Пароль: ~', ['AbCdE', 'fGhIj'].join('')],
     ['a mark inside', 'Mot de passe : ~', ['red', '#', 'kestrel'].join('')],
     ['digits alone, after the name of a password', 'Hasło: ~', ['1234', '5678'].join('')],
     ['four words', 'Contraseña: ~', ['correct', 'horse', 'battery', 'staple'].join('-')],
@@ -133,6 +135,64 @@ describe('a value after a name of a secret in another language or of two words',
     ['Russian letters', 'Пароль: ~', ['Воробей', '81'].join('')],
   ])('%s', (_title, form, value) => {
     expect(mask(form.replace('~', value))).toBe(form.replace('~', '‹PASSWORD_1›'))
+  })
+
+  it.each([
+    ['Hier ist der API-Schlüssel: ~', 'SECRET'],
+    ['der API Key: ~', 'SECRET'],
+    ['Der private Schlüssel: ~', 'SECRET'],
+    ['| Login | Der API-Schlüssel |\n|---|---|\n| bob | ~ |', 'SECRET'],
+    ['Nowe hasła: ~', 'PASSWORD'],
+    ['Twoje hasła: ~', 'PASSWORD'],
+    ['Пароль БД: ~', 'PASSWORD'],
+    ['Contraseña temporal: ~', 'PASSWORD'],
+    ['Mot de passe root : ~', 'PASSWORD'],
+    ['Hasło główne: ~', 'PASSWORD'],
+    ["clé de l'API : ~", 'SECRET'],
+    ['API\u00a0key: ~', 'SECRET'],
+    ['mot\u00a0de\u202fpasse\u00a0: ~', 'PASSWORD'],
+    ['Zu\u00adgangs\u00addaten: ~, und so weiter', 'SECRET'],
+    ['A\u00adb.\nPass\u00adwort: ~, API\u00a0key', 'PASSWORD'],
+  ])('a name with an article, an adjective or a mark nobody sees: %s', (form, type) => {
+    expect(mask(form.replace('~', STRONG))).toBe(form.replace('~', `‹${type}_1›`))
+  })
+
+  it.each([
+    ['a UUID', ['3f2a10', '-9b41-4c1d-8a', '0-9e7Kq9x'].join('')],
+    ['a licence', ['QW0-9', 'ABCDE', 'FGHJK'].join('-')],
+    ['small letters', ['3f20-9b4a', 'z7a'].join('-')],
+  ])('%s with `0-9` inside is no class of characters', (_title, value) => {
+    expect(mask(`API key: ${value}`)).toBe('API key: ‹SECRET_1›')
+  })
+
+  it('Base64 that starts with a slash is no path', () => {
+    const value = ['/Ab3dEfGh1jKlMnOp', '/rStUvWxYz0123456789abc'].join('')
+    expect(mask(`API key: ${value}`)).toBe('API key: ‹SECRET_1›')
+    expect(mask('API key: /etc/keys/api2')).toBe('API key: /etc/keys/api2')
+  })
+
+  it('digits alone: right after the name of a password, six of them behind more words, sixteen after any name', () => {
+    const digits = ['1234', '5678'].join('')
+    for (const name of ['Пароль от почты', 'Passwort für den Server', 'Mot de passe du serveur ']) expect(mask(`${name}: ${digits}`), name).toBe(`${name}: ‹PASSWORD_1›`)
+    expect(mask('Пароль: 4169')).toBe('Пароль: ‹PASSWORD_1›')
+    expect(mask(`API key: ${digits}${digits}`)).toBe('API key: ‹SECRET_1›')
+    expect(mask(`Токен: ${digits}${digits}`)).toBe('Токен: ‹TOKEN_1›')
+    expect(mask(`{"mdp": ${digits}}`)).toBe('{"mdp": ‹PASSWORD_1›}')
+    for (const text of ['Пароль от 5 серверов: 2024', '{"mdp": 4169, "port": 1}', `API key: ${digits}`, `Токены: ${digits}1234567`]) expect(mask(text)).toBe(text)
+  })
+
+  it('a password of letters is found with the pair of the next name on its line, and a second reading finds no more', () => {
+    const letters = ['qWe', 'RtYui'].join('')
+    const once = mask(`Passwort: ${letters} TOKEN=${STRONG}`)
+    expect(once).toBe('Passwort: ‹PASSWORD_1› TOKEN=‹TOKEN_1›')
+    expect(mask(once)).toBe(once)
+  })
+
+  it('a CSV table is read from its header, and also from one below a line of text', () => {
+    for (const before of ['', 'Users, as asked:\n', 'Two users\n', 'bob\n\n', 'demo,2024,two users\n', 'Two of them, as asked;\n']) {
+      const text = `${before}login,hasło\nbob,${STRONG}\nann,${STRONG}x`
+      expect(mask(text), before).toBe(`${before}login,hasło\nbob,‹PASSWORD_1›\nann,‹PASSWORD_2›`)
+    }
   })
 
   it('the letters of a key or a token have to be mixed as no name of code mixes them', () => {
@@ -210,8 +270,59 @@ describe('an ordinary text with such a name stays as it is', () => {
     'Type de clé API: rsa4096x',
     'credentials_id: jenkins2ab',
     'MDP_LENGTH=12ab',
+    'Länge der API-Schlüssel: 32ab',
+    'Anzahl der Zugangsdaten: 12ab',
+    'Zmiana hasła: 12abc',
+    'Ustawienie hasła: 12abc',
+    'credential_source: env2x',
+    'Passwort ändern: Schritt2',
+    'Mot de passe oublié : étape2',
+    // One word with capitals of code, of a brand or of a variable (SunShine is the price).
+    'const passphrase = userInput',
+    'contraseña = valorIngresado;',
+    'passcode: enteredCode',
+    'interface A { passwort: FormFeld; }',
+    'passphrase = getUserPassphraseFromInput',
+    'credentials: kEnumerableProperty,',
+    'Пароль: iPhone',
+    'Passwort: WhatsApp',
+    'Пароль: SunShine',
+    // Amounts with their units, two of them, a class of characters.
+    'Пароль: 8–64 символа',
+    'Passwort: 8–64 Zeichen',
+    'Passphrase: 20–40 characters',
+    'Пароль: 8−64',
+    'Токены: 12тыс.',
+    'Токены: 12—15 тыс.',
+    'Токены: 1.2млн',
+    'Токены: 200k→50k',
+    'Токены: 12k/3k',
+    'Токены: ≈45к',
+    'Токены: ≤200к',
+    'Токены: ±12k',
+    'Токен: 1024x768',
+    'Пароль: [a-z0-9]{8,}',
+    'Пароль: a-zA-Z0-9_-',
+    'Пароль: ^[A-Za-z\\d]{8,64}$',
+    // Keys pressed together, a file with the number of a line.
+    'Access key: Alt+Shift+S',
+    'Access key: `Alt+Shift+2`',
+    '| Command | Access key |\n|---|---|\n| save | Alt+Shift+2 |',
+    'Пароль: Ctrl+V',
+    'Пароль: Cmd+Shift+4',
+    'Passwort: Strg+V',
+    'Пароль: Option+F5',
+    'Пароль: src/auth/token.ts:42',
+    'Пароль: `src/auth/token.ts:42`',
+    'API key: src/auth2/token.ts:42:7',
+    'API key: src/token.ts#L42',
+    // A verb of a format, a curve, a licence.
+    'Пароль: %1$s',
+    'API key: secp256k1',
+    'License key: Apache-2.0',
     // No pair, or no value.
     'API key == abc123x',
+    'API key==abc123x',
     'Пароль:',
     'Пароль: ‹PASSWORD_7›',
     'Passwortlos: Zx81kQ',
@@ -225,6 +336,12 @@ describe('an ordinary text with such a name stays as it is', () => {
     '| API key | Пароль |\n|---|---|',
     '| Hasło | Port |\n|---|---|\n| wymagane | 5432 |',
     'login;hasło\nbob;wymagane\nann;brak',
+    // A cell of several words, a line of code that reads as a header, a row of a dictionary.
+    '| Пароль | Срок |\n|---|---|\n| сменить до 2026-го | 90 |',
+    "    ['Comment', base.TYPE],\n    ['Credential', base.TYPE_VALUE],\n    ['CryptoKey2', base.TYPE],\n    ['CSS2Rule', base.TYPE],",
+    '[Passcode, Login\nKq9x1, bob\nKq9x2, ann',
+    "'Kind', 'Credential\n'Comment', 'Key2x\n'Error', 'Key3x",
+    'en,ru\nPasscode,Пароль\nWhatsApp,WhatsApp\nWindows11x,Windows11x',
     // The digit of a placeholder is none of the text beside it.
     'login,hasło\nbob,wymagane|‹PASSWORD_7›\nann,brak',
   ])('%s', (text) => {
@@ -275,7 +392,11 @@ describe('a value in an object of the agent', () => {
   it('two words joined by a full stop are a password when they stand alone under a name of one, and no path of code', () => {
     expect(shown({ password: WORDS })).toEqual({ password: '‹PASSWORD_1›' })
     expect(shown({ input: { client_secret: WORDS } })).toEqual({ input: { client_secret: '‹SECRET_1›' } })
-    for (const value of [{ password: 'config.password' }, { token: 'user.token' }, { password: 'auth.title' }, { privateKey: 'deploy.pem' }, { pass: 'suite.login' }, { note: WORDS }]) expect(shown(value)).toEqual(value)
+    for (const value of [{ password: 'config.password' }, { token: 'user.token' }, { password: 'auth.title' }, { password: 'session.value' }, { privateKey: 'deploy.pem' }, { pass: 'suite.login' }, { note: WORDS }]) expect(shown(value)).toEqual(value)
+  })
+
+  it('a scope under the name of a token, a host, a file and the key of a caption stay', () => {
+    for (const value of [{ token: 'keyword.control' }, { token: 'color.text.subtle' }, { api_key: 'platform.openai.com' }, { password: 'login.php' }, { password: 'accounts.example.com' }, { client_secret: 'horse.battery.staple' }]) expect(shown(value)).toEqual(value)
   })
 })
 
