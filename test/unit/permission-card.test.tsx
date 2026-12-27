@@ -334,6 +334,45 @@ describe('the permission card', () => {
     expect(JSON.parse(screen.getByTestId('permission-input').textContent ?? '')).toEqual(input)
   })
 
+  // worfy-polish ticket 507.
+  describe('why the Vendor asks', () => {
+    const reasonOf = async (overrides: Partial<Request>): Promise<HTMLElement | null> => {
+      const { unmount } = await renderTranscript([request(overrides)])
+      const line = within(screen.getByTestId('permission-card')).queryByTestId('permission-reason')
+      unmount()
+      return line
+    }
+
+    it('one line in the look of the other notes, above the path the request is about', async () => {
+      await renderTranscript([request({ reason: 'No permission rule allows this command', blockedPath: '/work/beta' })])
+      const line = screen.getByTestId('permission-reason')
+      expect(line.textContent).toBe('Why it asks: No permission rule allows this command')
+      expect(line.className).toBe(screen.getByTestId('permission-blocked-path').className)
+      expect(line.nextElementSibling).toBe(screen.getByTestId('permission-blocked-path'))
+      expect(line.getAttribute('title')).toBeNull()
+    })
+
+    it('its lines are one, and its hidden characters are spelled out', async () => {
+      expect((await reasonOf({ reason: ' guard:\r\n\twrite\u202E a\u2028file\n' }))?.textContent).toBe('Why it asks: guard: write\\u202E a\\u2028file')
+    })
+
+    it('one of 300 characters is whole; a longer one is cut, whole in the tooltip', async () => {
+      const whole = await reasonOf({ reason: '\u{1F600}'.repeat(300) })
+      expect(whole?.textContent).toBe(`Why it asks: ${'\u{1F600}'.repeat(300)}`)
+      expect(whole?.getAttribute('title')).toBeNull()
+      const cut = await reasonOf({ reason: `${'\u{1F600}'.repeat(300)}\u200Bend` })
+      expect(cut?.textContent).toBe(`Why it asks: ${'\u{1F600}'.repeat(300)}…`)
+      expect(cut?.getAttribute('title')).toBe(`${'\u{1F600}'.repeat(300)}\\u200Bend`)
+    })
+
+    it('no line without a reason; the one Codex gives stands once, in its place', async () => {
+      expect(await reasonOf({})).toBeNull()
+      await renderTranscript([request({ toolName: 'commandExecution', subject: COMMAND, input: { command: COMMAND, cwd: null }, title: 'Codex wants to run a command', description: 'It writes outside the sandbox.', options: CODEX_OPTIONS })])
+      expect(screen.queryByTestId('permission-reason')).toBeNull()
+      expect(screen.getAllByText(/It writes outside the sandbox\./u)).toHaveLength(1)
+    })
+  })
+
   describe('what a request asks for besides its command', () => {
     const NOTES = ['permission-unsandboxed', 'permission-domains', 'permission-stdin', 'permission-network', 'permission-background', 'permission-deletes', 'permission-field']
     /** The notes of the card of a call, in the order the card shows them. */

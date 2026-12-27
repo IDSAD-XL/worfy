@@ -19,7 +19,7 @@
 // person for input, which worfy does not show: it is declined (MCP_INPUT_DECLINED).
 import { isDeepStrictEqual } from 'node:util'
 import type { PermissionOption } from '../../../shared/agent/events'
-import { visible } from '../../../shared/visible'
+import { visible, visibleLines } from '../../../shared/visible'
 import type { ApprovalRequest, Decision } from '../../agent/auto-approve/policy'
 import { NOT_STARTED, type PermissionAsk, type PermissionPick } from '../session'
 import type { ServerRequest } from './protocol/ts/ServerRequest'
@@ -117,9 +117,11 @@ const rememberKey = (...parts: readonly unknown[]): string => JSON.stringify(par
  * its item's id, so no key the gate remembered answers it, and is offered no answer for the Session.
  */
 export function approvalAsk(request: CodexApprovalRequest, item: ThreadItem | undefined): Omit<PermissionAsk, 'signal'> {
+  const reason = text(request.params.reason)
   const common = {
     toolUseId: request.params.itemId,
-    description: text(request.params.reason),
+    // The card shows it in place of the title: Codex's words, or the agent's own.
+    description: reason === null ? null : visibleLines(reason),
     suggestions: [],
   }
   const options = (named: boolean) => (named ? CODEX_APPROVAL_OPTIONS : CODEX_UNNAMED_APPROVAL_OPTIONS).map((option) => ({ ...option }))

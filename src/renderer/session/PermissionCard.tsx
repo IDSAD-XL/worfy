@@ -19,7 +19,7 @@ import { useSessionLog } from './store'
 // what else the person allows with it (accessNotes): a shell call that asks to run outside the sandbox or in the
 // background, the domains it asks the sandbox to open (worfy-polish ticket 282), that a Codex request is for input to a
 // command that runs already (ticket 295), the host and protocol of one for network access, the files a change deletes
-// (ticket 284), each field worfy does not know. Whatever names what is allowed shows its hidden characters as \uXXXX (src/shared/visible.ts), so no name draws a line or an order of its own.
+// (ticket 284), each field worfy does not know; then why the Vendor asks, when it says (ticket 507). Whatever names what is allowed shows its hidden characters as \uXXXX (src/shared/visible.ts), so no name draws a line or an order of its own.
 // The answer — the option's id — goes to main with `agent.permission`; once the request is resolved (answered here, or
 // refused by Interrupt or by closing the Session) the card says how and its buttons are gone. An option of kind
 // `allow_always` covers what its label names (Claude: this command, file, host or tool; Codex: the subject) until the end
@@ -280,6 +280,16 @@ function accessNotes(toolName: string, input: unknown): AccessNote[] {
   ]
 }
 
+/** Longest reason the card shows; the tooltip has a longer one whole. */
+const REASON_MAX = 300
+
+/** Why the Vendor asks, on one line: `text` as the card shows it, `whole` for the tooltip of one that was cut. */
+function reasonLine(reason: string): { text: string; whole: string | undefined } {
+  const line = [...reason.replace(/[ \t\r\n]+/gu, ' ').trim()]
+  const whole = visible(line.join(''))
+  return line.length <= REASON_MAX ? { text: whole, whole: undefined } : { text: `${visible(line.slice(0, REASON_MAX).join(''))}…`, whole }
+}
+
 /** How a request was resolved, from the Session's events; null while it is open. */
 function useResolution(sessionId: string | null, requestId: string): Resolution | null {
   const { events } = useSessionLog(sessionId)
@@ -301,6 +311,7 @@ export function PermissionCard({ request, sessionId }: PermissionCardProps) {
   const description = request.description ?? request.title
   const command = commandOf(request.toolName, request.input)
   const proposal = proposalOf(request)
+  const reason = request.reason === undefined ? null : reasonLine(request.reason)
 
   const answer = async (optionId: string): Promise<void> => {
     if (sessionId === null) return
@@ -349,6 +360,11 @@ export function PermissionCard({ request, sessionId }: PermissionCardProps) {
               {note.text}
             </div>
           ))}
+          {reason !== null ? (
+            <div className="w-permission__note w-mono" data-testid="permission-reason" title={reason.whole}>
+              Why it asks: {reason.text}
+            </div>
+          ) : null}
           {request.blockedPath !== null ? (
             <div className="w-permission__note w-mono" data-testid="permission-blocked-path">
               {visible(request.blockedPath)}

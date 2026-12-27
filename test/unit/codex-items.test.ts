@@ -760,6 +760,14 @@ describe('approvals (approvals.ts), on the requests of the fake', () => {
     expect(approvalAsk(bare, other)).toMatchObject({ subject: 'a command (item cmd_1)', input: { command: null, cwd: null }, options: UNNAMED_OPTIONS })
   })
 
+  it('says why Codex asks in the description alone, its hidden characters spelled out and its lines kept (worfy-polish ticket 507)', () => {
+    for (const { request, item } of approvalsOf('approval')) {
+      const ask = approvalAsk({ ...request, params: { ...request.params, reason: 'Writes a\u202Eb\nand c' } } as CodexApprovalRequest, item)
+      expect(ask.description).toBe('Writes a\\u202Eb\nand c')
+      expect(ask).not.toHaveProperty('reason')
+    }
+  })
+
   // worfy-polish ticket 284: the card names them (src/renderer/session/PermissionCard.tsx).
   it('a request for network access: the input has the host and the protocol, with a command and without one', () => {
     const [command] = approvalsOf('approval')

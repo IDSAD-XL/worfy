@@ -353,6 +353,7 @@ describe('what a live Session sends (audit-2026-12-21 ticket 11)', () => {
     ],
     parked: { rule: 'outside', targets: [SECRET_TEXT] },
     productWrite: { path: `/tmp/${KEY}`, folder: `/tmp/${KEY}` },
+    reason: SECRET_TEXT,
   }
   const question: OpenRequestEvent = {
     type: 'question_request',

@@ -72,6 +72,7 @@ import type { AgentEvent, PermissionOption } from '../../../shared/agent/events'
 import { ASK_USER_QUESTION, parseQuestions } from '../../../shared/agent/questions'
 import { isSelectableModel, PERMISSION_MODES, type EffortChoice, type ModelOption, type PermissionModeChoice, type SessionSettings } from '../../../shared/agent/settings'
 import { CANVAS_SERVER_NAME } from '../../../shared/canvas/tools'
+import { askReasonWords } from './ask-reason'
 import { contextUsageOf, initMcpServers, isCompactBoundary, sdkMessageToEvents } from '../../../shared/vendors/claude/events'
 import { NOT_STARTED, NOT_STARTED_MESSAGE, type ApprovalWhere, type AskServer, type PermissionAsk, type PermissionAsker, type RefusalDetails, type SessionApproval, type SessionHandle, type SessionMessage, type SessionPart, type SessionStart } from '../session'
 import { claudeSignedIn } from './account'
@@ -282,6 +283,7 @@ function permissionAsk(toolName: string, input: Record<string, unknown>, options
   const scope = options.suppressAlwaysAllowRule === true ? null : claudeAlwaysScope(toolName, input)
   const offered = CLAUDE_PERMISSION_OPTIONS.flatMap((option) => (option.kind !== 'allow_always' ? [{ ...option }] : scope === null ? [] : [{ ...option, label: scope.label }]))
   const server = askServer(toolName, integrations)
+  const reason = text(options.decisionReason)
   return {
     subject: toolName,
     remember: scope?.key ?? null,
@@ -294,6 +296,7 @@ function permissionAsk(toolName: string, input: Record<string, unknown>, options
     blockedPath: text(options.blockedPath),
     suggestions: suggestionSummaries(options.suggestions),
     options: offered,
+    ...(reason === null ? {} : { reason: askReasonWords(reason) }),
     agent: text(options.agentID),
     ...(isChoice(toolName) ? { choice: true } : {}),
     signal: options.signal,

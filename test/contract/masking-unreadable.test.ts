@@ -846,6 +846,7 @@ const SAMPLES: { [T in AgentEvent['type']]: Extract<AgentEvent, { type: T }> } =
     productWrite: { path: OWN.path, folder: OWN.path },
     background: true,
     begun: true,
+    reason: OWN.words,
   },
   permission_resolved: { type: 'permission_resolved', at: 1, requestId: 'p1', decision: 'allow' },
   question_request: {

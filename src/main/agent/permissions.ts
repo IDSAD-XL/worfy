@@ -247,6 +247,7 @@ export class PermissionGate implements PermissionAsker {
       ...(request.productWrite === undefined ? {} : { productWrite: { ...request.productWrite } }),
       ...this.background(request.agent),
       ...(request.begun === undefined ? {} : { begun: request.begun }),
+      ...(request.reason === undefined ? {} : { reason: request.reason }),
     }
     return new Promise<PermissionPick>((resolve) => {
       const onAbort = () => this.settle(requestId, CANCELLED)

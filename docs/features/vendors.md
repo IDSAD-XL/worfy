@@ -121,7 +121,8 @@ about a request it refused with Auto-approval off. A request for network access 
 already has the line `Input to a running command`, and its title says "Codex wants to send input to a running command".
 Needs you, the notification and the Orchestrator's status block word these two the same way: `Input to a running command:
 <text>`, and for network access without a command its line. A call of an MCP tool that worfy cannot name is `A tool of the
-MCP server <server>` there. Hidden characters are spelled out as `\uXXXX`, as on
+MCP server <server>` there. When Codex says why it asks for a command or a file change, its reason stands under the head, in
+place of the title, and nowhere else on the card. Hidden characters, those of the reason too, are spelled out as `\uXXXX`, as on
 every permission card ([Sessions](sessions.md)): a file name with a line break in it stays one line. The answers are Codex's,
 in its order:
 
