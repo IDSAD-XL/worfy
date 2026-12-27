@@ -11,7 +11,7 @@ Triage отвечает, стоит ли браться за Jira epic. Чего
 
 ## 2. Что уходит модели и против чего читается ответ
 
-Code: `src/main/jira/research.ts:105-119` · key lines: 109, 111, 114
+Code: `src/main/jira/research.ts:106-120` · key lines: 110, 112, 115
 
 ```ts
   const past = await pastChanges(project.path, scope.signal)
@@ -35,11 +35,11 @@ Code: `src/main/jira/research.ts:105-119` · key lines: 109, 111, 114
 - Почему здесь: файл назван в Ticket-е. Исследователь начинает от фактов Reader-а, а не от Triage; названия commit-ов — тоже текст, поэтому идут через Masking.
 - Без него: секрет из названия commit-а ушёл бы модели, а story, чей ключ Masking заменил, потерялась бы в ответе.
 - Требование: [Запрос](../issues/05-research-и-объём.md#1-запрос)
-- Риски и пробелы test-ов: настоящая модель этот prompt не видела: замер запускает Orchestrator.
+- Риски и пробелы test-ов: первый замер порога не взял, и слова о размере epic-а в prompt-е изменены. Новый замер запускает Orchestrator.
 
 ## 3. Запись один раз, в самом конце
 
-Code: `src/main/jira/research.ts:120-127` · key lines: 123, 124, 125
+Code: `src/main/jira/research.ts:121-128` · key lines: 124, 125, 126
 
 ```ts
   // Triage keeps what its own model asked; what the Reader asks is of the text as it was read now.
@@ -60,7 +60,7 @@ Code: `src/main/jira/research.ts:120-127` · key lines: 123, 124, 125
 
 ## 4. Три файла или ни одного
 
-Code: `src/main/jira/store.ts:148-173` · key lines: 152, 155, 165
+Code: `src/main/jira/store.ts:150-175` · key lines: 154, 157, 167
 
 ```ts
 function writeTogether(writes: (move: Move) => void): void {
@@ -95,7 +95,7 @@ function writeTogether(writes: (move: Move) => void): void {
 - Почему здесь: сохранение результата живёт в `store.ts`. Файла нет в списке Ticket-а, об этом сказано в «Итог».
 - Без него: полный диск или занятый файл оставил бы новую основу со старым разбором.
 - Требование: [Запрос](../issues/05-research-и-объём.md#1-запрос)
-- Риски и пробелы test-ов: выключение питания между двумя переносами не покрыто: файлы тогда могут быть от разных разборов.
+- Риски и пробелы test-ов: если worfy или компьютер выключится между двумя переносами, файлы могут остаться от разных разборов, и этого ничто не покажет. Сказано в комментарии к функции: Ticket 06 сравнивает с `base.json`.
 
 ## 5. Предел времени и «Stop»
 
@@ -137,7 +137,7 @@ Code: `src/main/jira/run.ts:304-328` · key lines: 308, 315, 320, 323
 
 ## 6. Прошлые изменения из git
 
-Code: `src/main/jira/history.ts:82-88` · key lines: 83, 84, 86, 87
+Code: `src/main/jira/history.ts:84-90` · key lines: 85, 86, 88, 89
 
 ```ts
 export async function pastChanges(folder: string, signal: AbortSignal, start: SpawnGit = spawn): Promise<PastChange[]> {
@@ -153,11 +153,11 @@ export async function pastChanges(folder: string, signal: AbortSignal, start: Sp
 - Почему здесь: файл назван в Ticket-е. Запуск идёт через обёртку `src/main/changes/git.ts`, которая только читает; разбор уступает очередь по ADR-0116.
 - Без него: модель брала бы диапазон на глаз, а большой репозиторий держал бы запуск без предела.
 - Требование: [Объём](../issues/05-research-и-объём.md#3-объём)
-- Риски и пробелы test-ов: test-ы и код различаются по именам файлов и папок. Необычная раскладка даст неточную долю test-ов.
+- Риски и пробелы test-ов: первое изменение репозитория и край неполного (shallow) clone в таблицу не идут: у них нет предыдущего, и git считает добавленным всё. Test-ы и код различаются по именам файлов и папок. Необычная раскладка даст неточную долю test-ов.
 
 ## 7. Ровно один предложенный вариант
 
-Code: `src/shared/jira/scoping.ts:225-238` · key lines: 233, 235, 237
+Code: `src/shared/jira/scoping.ts:227-243` · key lines: 235, 238, 241, 242
 
 ```ts
   const questions = answer.questions.flatMap((question): ScopingQuestion[] => {
@@ -170,17 +170,20 @@ Code: `src/shared/jira/scoping.ts:225-238` · key lines: 233, 235, 237
       ...(proposed ? { proposed } : {}),
       actions: option.actions.flatMap(actionOf),
     }))
-    if (options.some((option) => option.text === '') || (options.length > 0 && options.filter(({ proposed }) => proposed === true).length !== 1))
+    const proposed = options.filter((option) => option.proposed === true)
+    if (options.length > 0 && (proposed.length !== 1 || proposed[0]?.text === ''))
       throw new Error('The model did not answer in the form worfy asked for: each question has exactly one proposed answer.')
-    return [{ title: said(question.title), text: words, why: said(question.why), where: said(question.where), about: keys(question.about), options: options as ScopingQuestion['options'] }]
+    // One answer is no choice.
+    const choice = options.filter((option) => option.text !== '')
+    return [{ title: said(question.title), text: words, why: said(question.why), where: said(question.where), about: keys(question.about), options: (choice.length < 2 ? [] : choice) as ScopingQuestion['options'] }]
   })
 ```
 
-- Что делает: чистит тексты вопроса, оставляет только известные story и действия и отказывает ответу, где у вопроса с вариантами нет `proposed` или их два.
+- Что делает: чистит тексты вопроса, оставляет только известные story и действия и отказывает ответу, где у вопроса с вариантами нет `proposed` или их два. Вариант без слов выпадает; если остался один, вопрос показан без вариантов.
 - Почему здесь: файл назван в Ticket-е: здесь схема ответа и её разбор.
 - Без него: доска Ticket-а 09 не знала бы, от какого состояния считать план.
 - Требование: [Ответ по схеме](../issues/05-research-и-объём.md#2-ответ-по-схеме)
-- Риски и пробелы test-ов: один негодный вопрос отклоняет весь ответ, и запрос нужно повторить. Так велит Ticket; как часто это бывает, покажет замер.
+- Риски и пробелы test-ов: негодный `proposed` отклоняет весь ответ, и запрос нужно повторить. Так велит Ticket.
 
 ## 8. Верхняя граница вдвое, и никогда не одно число
 
@@ -247,11 +250,11 @@ Code: `src/renderer/jira/ScopingPart.tsx:42-60` · key lines: 42, 46, 54
 
 ## 11. Как проверено
 
-- Четыре новых test-файла с `--repeats 9` — exit 0, 79 test-ов.
-- Test-ы Triage, контекста и связи с Jira, без изменений после выноса общего хода, вместе с test-ами вида и link-access — exit 0, 207 test-ов.
+- Четыре новых test-файла с `--repeats 9` — exit 0, 90 test-ов.
+- Все test-ы Jira, link-access и test-timeout-scale, 21 файл, — exit 0, 613 test-ов.
 - `pnpm typecheck` — exit 0; eslint изменённых файлов — exit 0.
-- 51 mutant, все красные; три из них потребовали новых test-ов.
-- Script замера проверен ответом-заменителем, без модели.
+- 75 mutants, все красные: 51 первого раунда и 24 после review.
+- Script замера и команда `join` проверены ответом-заменителем, без модели.
 - Снимки в обеих темах, ширина 620 и 1280, пять состояний.
 - Не запускались: полный `pnpm test`, gate fast, e2e и Windows.
 
@@ -259,10 +262,10 @@ Code: `src/renderer/jira/ScopingPart.tsx:42-60` · key lines: 42, 46, 54
 
 1. Research остановлен на пятнадцатой минуте, а модель всё-таки ответила. Что изменится на диске?
    - Ответ: ничего. Поздний ответ отбрасывается, а запись стоит только в конце, после принятого ответа.
-   - Строки: `src/main/jira/run.ts:304-328`, `src/main/jira/research.ts:120-127`
+   - Строки: `src/main/jira/run.ts:304-328`, `src/main/jira/research.ts:121-128`
 2. Почему ответ модели проходит Masking, хотя запрос её уже прошёл?
    - Ответ: модель читает код Project-а сама и может вернуть из него секрет. Кроме того, человек мог сменить настройки Masking во время запуска.
-   - Строки: `src/main/jira/research.ts:120-127`
+   - Строки: `src/main/jira/research.ts:121-128`
 3. Почему строки умножаются на 2 здесь, а не в prompt-е?
    - Ответ: множитель поправляет известный промах модели, он один и живёт в коде. На диске лежит то, что сказала модель, а удвоение делается при показе.
    - Строки: `src/shared/jira/scoping.ts:132-143`
