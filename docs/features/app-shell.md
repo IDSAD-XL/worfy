@@ -391,7 +391,7 @@ The part **What the agents will get** stands above the stories of an epic, befor
   read". All of them are kept on this Machine;
 - the pages of Confluence the texts link to, by their titles;
 - the team's own text fields, each with a checkbox. One that is turned off goes to no model, and neither do the pages it alone
-  links to. The choice holds for every epic of the same Jira project. A field with a number, such as story points, stands
+  links to. The choice holds for every epic of the same Jira project on the same site. A field with a number, such as story points, stands
   beside the story and goes to no model. A person, a list, a choice, a date, a rank or a mere key of an issue, such as Epic
   Link, is left out.
 
@@ -410,7 +410,7 @@ before the choice, and the choice is kept with the epic.
 and has **Cancel**, whichever window began the read. After a Cancel nothing is written and the epic is not In work. What was
 read before a Cancel or a failure stays in memory, and the next Start work or **Try again** goes on from there; an issue that
 changed since is read again, and a page after 15 minutes. A restart of worfy, Unlink, removing the Project from the list and
-turning the Integration off forget it. While an epic is read, its Start work is inactive.
+turning the Integration off forget it. It is kept of five epics of a Project: the one that was not read for the longest time goes. While an epic is read, its Start work is inactive.
 
 ### Implementation
 
@@ -463,8 +463,9 @@ lines, and **Show all** opens it. When the model named such a text and did not q
 Triage runs on Claude Code, whatever the Vendor of the Project. When nobody is signed in to it, the epics are shown all the
 same, and Triage is off with the reason.
 
-**An epic that says nothing**, with neither a description, a text field, a page nor a story, is sent to no model: the advice is
-Ask the team, with the question what result the team wants.
+**An epic that says nothing**, with neither a description, a text field, a page, a story nor a comment, is sent to no model: the
+advice is Ask the team, with the question what result the team wants. It holds as long as the epic says nothing: once the team
+wrote something and the epic was opened again, Triage is offered anew.
 
 **Limits.** Triage gives no size. The class of size the model names was right in 4 answers of 16 on eight public epics, so it is
 kept in `scoping.json` and not shown. A request of the Reader takes 400,000 characters of text, and there are about ten of them at most: an epic with more than

@@ -90,6 +90,8 @@ export function jiraHandlers(links: JiraLinks, triages: JiraTriages, off: () => 
     defineHandler(jiraField, ({ projectId, id, field, on }) => links.setField(projectId, id, field, on)),
     defineHandler(jiraChooseStories, ({ projectId, id, stories }) => {
       triages.choose(projectId, id, stories)
+      // The block «What the agents will get» counts those stories alone now, in every window.
+      links.changed(projectId)
       return triages.view(projectId, id)
     }),
     defineHandler(jiraReadings, ({ projectId }) => links.reading(projectId)),

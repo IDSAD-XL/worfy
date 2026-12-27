@@ -78,10 +78,10 @@ Name stories by their keys, exactly as they stand in "stories". A word in bracke
 
 ${JSON.stringify(input, null, 1)}`
 
-/** What worfy says itself of an epic with neither a description nor a story: no model could tell more. */
+/** What worfy says itself of an epic that says nothing (isEmpty): no model could tell more. It has no size. */
 const EMPTY: Triage = {
   advice: 'Ask the team',
-  why: 'The epic has no description and no stories in Jira.',
+  why: 'The epic has no description, no stories and no comments in Jira.',
   questions: [{ story: null, text: 'What result does the team want from this epic?', why: 'Nothing in Jira says it, so its size cannot be told either.' }],
   already: [],
 }
@@ -158,7 +158,7 @@ export class JiraTriages {
     const store = this.store(projectId)
     const link = store.link(id)
     const run = this.runOf(projectId, id)?.view ?? null
-    const scoping = store.scoping(id)
+    const scoping = this.scoping(store, id)
     return {
       goes: this.deps.masker(projectId).textGoes(),
       run,
@@ -168,11 +168,22 @@ export class JiraTriages {
     }
   }
 
+  /**
+   * What Triage found. What worfy said itself of an epic with nothing in it holds as long as there is nothing: once Jira
+   * was read again and the team wrote something, or a field was turned on, there is no result.
+   */
+  private scoping(store: JiraStore, id: string): JiraScoping | undefined {
+    const scoping = store.scoping(id)
+    if (scoping === undefined || scoping.triage.size !== undefined) return scoping
+    const snapshot = store.snapshot(id)
+    return snapshot === undefined || isEmpty(given(snapshot, store.choices(snapshot))) ? scoping : undefined
+  }
+
   /** Keeps the stories the person chose of an epic with too many, and begins its Triage. A run that goes on, or a result, is of the choice before. */
   choose(projectId: string, id: string, stories: readonly string[]): void {
     const run = this.runOf(projectId, id)
     const store = this.store(projectId)
-    if ((run !== undefined && run.view.kind !== 'failed') || store.scoping(id) !== undefined) return
+    if ((run !== undefined && run.view.kind !== 'failed') || this.scoping(store, id) !== undefined) return
     store.setChosen(id, stories)
     this.start(projectId, id)
   }
@@ -190,7 +201,7 @@ export class JiraTriages {
     const before = this.runOf(projectId, id)
     if (before !== undefined && before.view.kind !== 'failed') return
     const store = this.store(projectId)
-    if (store.link(id) === undefined || store.scoping(id) !== undefined) return
+    if (store.link(id) === undefined || this.scoping(store, id) !== undefined) return
     if (!this.listening) {
       this.listening = true
       this.deps.onProjects(() => this.dropGone())
@@ -262,7 +273,7 @@ export class JiraTriages {
     // Held to the end: Jira may be read again meanwhile, and the result is of this text.
     const base = store.snapshot(id)
     if (base === undefined) throw new Error('worfy cannot read what it kept of this epic. Open it by its key to read it from Jira again.')
-    const choices = store.choices(id, base.epic.key)
+    const choices = store.choices(base)
     if (storiesFor(base, choices) === null) return
     const goes = given(base, choices)
     if (isEmpty(goes)) {

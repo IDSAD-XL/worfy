@@ -129,10 +129,13 @@ const press = async (name: string | RegExp, role = 'button'): Promise<void> => {
     fireEvent.click(screen.getByRole(role, { name }))
   })
 }
+/** Shows the view, or hides it behind another one. */
+let show: (shown: boolean) => Promise<void>
 /** The view with the epic open. */
 async function view(): Promise<void> {
   const { JiraView } = await import('../../src/renderer/jira/JiraView')
-  render(<JiraView shown />)
+  const { rerender } = render(<JiraView shown />)
+  show = (shown) => act(async () => rerender(<JiraView shown={shown} />))
   await waitFor(() => expect(screen.getByRole('textbox', { name: 'Key or link' })).toBeTruthy())
   fireEvent.change(screen.getByRole('textbox', { name: 'Key or link' }), { target: { value: 'ST-1' } })
   await press('Open')
@@ -195,6 +198,26 @@ describe('what the agents will get', () => {
     expect(field().disabled).toBe(true)
   })
 
+  it('a change in main, as after a choice of stories or in another window, is shown at once and after the view was hidden', async () => {
+    await view()
+    expect(items(block())[0]).toBe('3 descriptions')
+    epic = epicWith({ descriptions: 2 })
+    await emit('jira.changed', { projectId: 'docs-0000000b' })
+    expect(items(block())[0]).toBe('3 descriptions')
+    const asked = sent('jira.triage').length
+    await emit('jira.changed', { projectId: SHOP })
+    await waitFor(() => expect(items(block())[0]).toBe('2 descriptions'))
+    expect(sent('jira.show')).toEqual([ONE])
+    // The epic may say something by now where there was nothing: Triage is asked about anew.
+    await waitFor(() => expect(sent('jira.triage').length).toBeGreaterThan(asked))
+
+    await show(false)
+    epic = epicWith({ descriptions: 1 })
+    await emit('jira.changed', { projectId: SHOP })
+    await show(true)
+    await waitFor(() => expect(items(block())[0]).toBe('1 description'))
+  })
+
   it('Unlink says that the pages go too', async () => {
     await view()
     await press('Unlink')
@@ -247,6 +270,18 @@ describe('more stories than Scoping takes', () => {
     await press('Clear')
     expect(picked()).toBe(0)
     expect(begin().getAttribute('aria-disabled')).toBe('true')
+  })
+
+  it('a chosen story that left the epic is neither counted nor sent, also when it leaves while the choice is on the screen', async () => {
+    triage = { ...NO_TRIAGE, chosen: [...MANY.slice(0, 99).map(({ id }) => id), '99999'] }
+    await view()
+    const said = (): string | null => within(screen.getByRole('group', { name: /Choose up to 100/u })).getByRole('status').textContent
+    expect([said(), picked()]).toEqual(['99 of 100 chosen', 99])
+    epic = epicWith({}, MANY.slice(1))
+    await emit('jira.changed', { projectId: SHOP })
+    await waitFor(() => expect(said()).toBe('98 of 100 chosen'))
+    await press('Triage')
+    expect((sent('jira.chooseStories') as { stories: string[] }[])[0]?.stories).toEqual(MANY.slice(1, 99).map(({ id }) => id))
   })
 })
 

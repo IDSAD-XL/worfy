@@ -17,16 +17,17 @@ import { JiraMasker } from '../../src/main/jira/masking'
 import { OPEN_EPICS_JQL } from '../../src/main/jira/open-epics'
 import { MAX_JIRA_PAGES } from '../../src/main/jira/pages'
 import { MAX_TEXT, type ReaderAnswer, type ReaderInput } from '../../src/main/jira/reader'
+import { KEPT_EPICS } from '../../src/main/jira/reading'
 import type { JiraSnapshot } from '../../src/main/jira/snapshot'
 import type { JiraScoping } from '../../src/main/jira/store'
 import { JiraTriages, type TriageInput } from '../../src/main/jira/triage'
 import { MaskingStore } from '../../src/main/masking/store'
-import { onProjectIntegrations, projectMaskingSettings, writeProjectIntegrations, writeProjectSettings } from '../../src/main/projects/settings'
+import { onProjectIntegrations, projectMaskingSettings, readProjectIntegrations, writeProjectIntegrations, writeProjectSettings } from '../../src/main/projects/settings'
 import type { JiraScreen } from '../../src/shared/ipc/jira'
 import { commentsLine, type JiraContext, type JiraReading } from '../../src/shared/jira/context'
 import type { TriageView } from '../../src/shared/jira/triage'
 import { defaultProjectSettings } from '../../src/shared/projects/action-templates'
-import { JIRA_TOKEN, NO_CONFLUENCE, SITE, startFakeJira, text, type FakeIssue, type FakeJira } from '../fixtures/jira/server'
+import { JIRA_TOKEN, NO_CONFLUENCE, OTHER_SITE, SITE, startFakeJira, text, type FakeIssue, type FakeJira } from '../fixtures/jira/server'
 import { removeTestTree } from '../remove'
 
 vi.mock('electron', () => ({ app: { on: () => undefined, getAppPath: () => '' } }))
@@ -42,6 +43,11 @@ let jira: FakeJira
 let proxy: IntegrationProxy
 let words: MaskingStore
 let enabled: boolean
+/** The Integrations of the Project as its settings.json has them, in place of `enabled`. */
+let stored: boolean
+let clock: string
+/** How often the windows were told that something of the Project's Jira changed. */
+let changes: number
 let project: { path: string } | undefined
 /** What the app calls after a Project may have left the list. */
 let gone: (() => void)[]
@@ -95,14 +101,14 @@ function hold(which: (tool: string, args: Record<string, unknown>) => boolean): 
 
 /** The handlers as the app makes them: calling it again is a restart. */
 function start(): typeof call {
-  const deps = { project: () => project, now: () => new Date('2026-12-27T10:00:00.000Z') }
+  const deps = { project: () => project, now: () => new Date(clock) }
   const links = new JiraLinks({
     ...deps,
     dataDir: () => (project === undefined ? undefined : dataDir()),
     integrations: () => new IntegrationStore(join(root, 'integrations')).list(),
-    entries: () => [{ id: INTEGRATION, enabled, tools: 'all', autopilot: false }],
+    entries: () => (stored ? readProjectIntegrations(dataDir(), 'plugin') : [{ id: INTEGRATION, enabled, tools: 'all', autopilot: false }]),
     request: (...args) => proxy.request(...args),
-    changed: () => undefined,
+    changed: () => void (changes += 1),
     reading: (id) => void told.push(links.reading(id)),
     onGone: (listener) => {
       gone.push(listener)
@@ -152,6 +158,9 @@ beforeEach(async () => {
   words = new MaskingStore(join(root, 'masking', 'store.json'))
   writeProjectSettings(dataDir(), { ...defaultProjectSettings('plugin'), masking: { level: 'secrets', categories: {}, mode: 'mask' } }, 'plugin')
   enabled = true
+  stored = false
+  clock = '2026-12-27T10:00:00.000Z'
+  changes = 0
   project = { path: root }
   gone = []
   asked = { reader: [], triage: [], prompts: [] }
@@ -282,7 +291,33 @@ describe('the team`s own fields', () => {
     expect(contextOf(await open('PAY-1')).fields).toMatchObject([{ on: true }])
 
     expect(contextOf((await call('jira.field', { id: '10080', field: 'customfield_10100', on: true })) as JiraScreen).fields).toMatchObject([{ on: true }])
-    expect(JSON.parse(readFileSync(join(dataDir(), 'jira', 'settings.json'), 'utf8'))).toMatchObject({ fieldsOff: { ST: [] } })
+    expect(JSON.parse(readFileSync(join(dataDir(), 'jira', 'settings.json'), 'utf8'))).toMatchObject({ fieldsOff: { 'example.atlassian.net/ST': [] } })
+  })
+
+  it('more issues than a page of the answer holds: the fields of the last one are there too', async () => {
+    jira.pageSize = 2
+    issue('ST-4').fields = { [CRITERIA]: 'Within a week.' }
+    expect(contextOf(await open()).fields).toEqual([{ id: 'customfield_10100', name: CRITERIA, issues: 1, on: true }])
+    expect(called('searchJiraIssuesUsingJql').filter((args) => args.view === 'evidence').map(({ nextPageToken }) => nextPageToken)).toEqual([undefined, 'page-2'])
+  })
+
+  it('the choice of one Jira project leaves that of another as it is, also of one with the same key on another site', async () => {
+    issue('ST-1').fields = { [CRITERIA]: 'Commas.' }
+    jira.issues.push({ id: '10090', key: 'PAY-1', summary: 'An epic of another project', fields: { [CRITERIA]: 'Within a day.' } })
+    const turn = async (ref: string, id: string, on = false): Promise<void> => {
+      await open(ref)
+      await call('jira.field', { id, field: 'customfield_10100', on })
+    }
+    const isOn = async (ref: string): Promise<boolean | undefined> => contextOf(await open(ref)).fields[0]?.on
+    await turn('ST-1', ID)
+    await turn('PAY-1', '10090')
+    expect([await isOn('ST-1'), await isOn('PAY-1')]).toEqual([false, false])
+    await turn('PAY-1', '10090', true)
+    expect([await isOn('ST-1'), await isOn('PAY-1')]).toEqual([false, true])
+
+    // The other site of the same sign-in has its own ST, and its own field of that id. Nothing is In work.
+    jira.sites = [SITE, OTHER_SITE]
+    expect(await isOn(`${OTHER_SITE.url}/browse/ST-1`)).toBe(true)
   })
 
   it('a site that refuses the search for them: the epic is read, and the reason is told', async () => {
@@ -364,6 +399,24 @@ describe('more stories than Scoping takes', () => {
     expect(((await call('jira.chooseStories', { stories: ids.slice(0, 1) })) as TriageView).chosen).toHaveLength(100)
     expect(contextOf((await call('jira.show')) as JiraScreen).descriptions).toBe(1)
   })
+
+  it('once they are chosen, the block counts those alone, and the windows are told to ask for it', async () => {
+    for (const each of jira.issues) each.description = 'A text.'
+    const { epic } = await startWork()
+    expect(contextOf((await call('jira.show')) as JiraScreen).descriptions).toBe(241)
+    const before = changes
+    await call('jira.chooseStories', { stories: epic?.stories.slice(0, 100).map(({ id }) => id) })
+    expect(changes).toBe(before + 1)
+    expect(contextOf((await call('jira.show')) as JiraScreen).descriptions).toBe(101)
+    await done()
+  })
+
+  it('exactly 100: all of them go, and nobody has to choose', async () => {
+    jira.issues.length = 101
+    await startWork()
+    await done()
+    expect(asked.reader[0]?.stories).toHaveLength(100)
+  })
 })
 
 describe('a long text', () => {
@@ -389,7 +442,7 @@ describe('a long text', () => {
 })
 
 describe('an epic that says nothing', () => {
-  it('without a description and without stories: Ask the team, no size, and no request to a model', async () => {
+  it('without a description, stories and comments: Ask the team, no size, and no request to a model', async () => {
     jira.issues.push({ id: '10080', key: 'ST-80', summary: 'Better exports' })
     await startWork('10080', 'ST-80')
     const result = await done('10080')
@@ -398,12 +451,35 @@ describe('an epic that says nothing', () => {
     expect(asked.prompts).toEqual([])
   })
 
-  it('one with a story, or a page, is asked about', async () => {
-    jira.pages = [{ id: '1', title: 'Rules', body: 'A header row.' }]
-    jira.issues.push({ id: '10080', key: 'ST-80', summary: 'Better exports', comments: [`${PAGE}/1`] })
+  it.each<[string, Partial<FakeIssue>]>([
+    ['a comment', { comments: ['Zips are out.'] }],
+    ['a field of the team', { fields: { Goal: 'Zips are out.' } }],
+    ['a description', { description: 'Zips are out.' }],
+  ])('one that has only %s is asked about', async (_name, only) => {
+    jira.issues.push({ id: '10080', key: 'ST-80', summary: 'Better exports', ...only })
     await startWork('10080', 'ST-80')
     await done('10080')
-    expect(asked.prompts).toHaveLength(2)
+    expect(JSON.stringify(asked.reader[0])).toContain('Zips are out.')
+    expect(asked.triage).toHaveLength(1)
+  })
+
+  it('the team writes a description, and the epic is opened again: there is no result any more, and Triage goes to the model', async () => {
+    jira.issues.push({ id: '10080', key: 'ST-80', summary: 'Better exports' })
+    await startWork('10080', 'ST-80')
+    await done('10080')
+    // Opened again with nothing new: the answer holds, and a press of the button of an old window changes nothing.
+    await open('ST-80')
+    expect((await call('jira.triageStart', { id: '10080' })) as TriageView).toMatchObject({ run: null, result: { advice: 'Ask the team' } })
+
+    issue('ST-80').description = 'Reports as files.'
+    await open('ST-80')
+    expect(await view('10080')).toMatchObject({ run: null, result: null })
+    await call('jira.triageStart', { id: '10080' })
+    expect(await done('10080')).toMatchObject({ advice: 'Research', size: 'L' })
+    // What a model found stays, whatever is in Jira by now.
+    issue('ST-80').description = ''
+    await open('ST-80')
+    expect((await view('10080')).result).toMatchObject({ advice: 'Research' })
   })
 })
 
@@ -464,6 +540,72 @@ describe('a long read', () => {
     expect(read<JiraSnapshot>('snapshot.json').stories[1]?.comments.items.map(({ body }) => body)).toEqual(['Another font.', 'Checked again.'])
   })
 
+  it('an issue that has another number of comments is read again, whatever Jira says of its time', async () => {
+    await half()
+    issue('ST-3').comments?.push('A third one.')
+    await startWork()
+    expect(commentsOf().slice(2)).toEqual(['10058', '10059'])
+  })
+
+  // Jira tells minutes: a comment that was edited later in the minute of the read would look the same.
+  it.each([
+    ['the minute it was read: it is read again', '2026-12-27T10:00+0000', ['10058', '10059']],
+    ['the minute before: it is not', '2026-12-27T09:59+0000', ['10059']],
+  ])('an issue that changed in %s', async (_name, updated, after) => {
+    issue('ST-3').updated = updated
+    await half()
+    await startWork()
+    expect(commentsOf().slice(2)).toEqual(after)
+  })
+
+  it('a page is read again after 15 minutes, and by a new Open at once, unless the one before did not come to its end', async () => {
+    jira.pages = [1, 2].map((id) => ({ id: String(id), title: `Page ${id}`, body: 'Text.' }))
+    issue('ST-1').description = `${PAGE}/1 ${PAGE}/2`
+    jira.refuse = (_, tool) => (tool === 'getConfluenceContent' && pagesRead().length === 1 ? { status: 503 } : undefined)
+    expect((await open()).state.kind).toBe('failed')
+    jira.refuse = undefined
+    await open()
+    expect(pagesRead()).toEqual(['1', '2'])
+    await open()
+    expect(pagesRead().slice(2)).toEqual(['1', '2'])
+
+    clock = '2026-12-27T10:15:00.000Z'
+    await startWork()
+    expect(pagesRead()).toHaveLength(4)
+    await call('jira.unlink')
+    await open()
+    expect(pagesRead()).toHaveLength(6)
+    clock = '2026-12-27T10:30:01.000Z'
+    await startWork()
+    expect(pagesRead()).toHaveLength(8)
+  })
+
+  it('the same number of an issue on another site: nothing of the first one is taken for it', async () => {
+    await half()
+    jira.sites = [SITE, OTHER_SITE]
+    expect((await call('jira.startWork', { url: `${OTHER_SITE.url}/browse/ST-1` }) as JiraScreen).inWork).toHaveLength(1)
+    expect(called('listJiraIssueComments').slice(2).map(({ cloudId, issueIdOrKey }) => [cloudId, issueIdOrKey])).toEqual([ID, '10058', '10059'].map((id) => [OTHER_SITE.cloudId, id]))
+  })
+
+  it(`what was read is kept of ${KEPT_EPICS} epics: the one not read for the longest time goes first`, async () => {
+    const epics = Array.from({ length: KEPT_EPICS + 1 }, (_, at) => ({ id: String(40_000 + at), key: `OPS-${at + 1}` }))
+    for (const { id, key } of epics) jira.issues.push({ id, key, summary: key, comments: ['One.'] }, { id: `${id}0`, key: `${key}0`, parent: key, summary: key, comments: ['Two.'] })
+    const [first, second] = epics as [(typeof epics)[number], (typeof epics)[number]]
+    const fail = async (all: typeof epics): Promise<void> => {
+      jira.answer = (tool, args) => (tool === 'listJiraIssueComments' && String(args.issueIdOrKey).length === 6 ? text({ error: true, message: 'Not now.', statusCode: 503 }, true) : undefined)
+      for (const { id, key } of all) expect((await startWork(id, key)).state.kind).toBe('failed')
+      jira.answer = undefined
+    }
+    await fail(epics.slice(0, KEPT_EPICS))
+    // Read once more, so it is not the oldest any longer.
+    await fail([first])
+    await fail(epics.slice(KEPT_EPICS))
+    jira.calls.length = 0
+    await startWork(first.id, first.key)
+    await startWork(second.id, second.key)
+    expect(commentsOf()).toEqual([`${first.id}0`, second.id, `${second.id}0`])
+  })
+
   it.each<[string, () => unknown]>([
     ['the Project left the list and came back', () => {
       project = undefined
@@ -471,10 +613,12 @@ describe('a long read', () => {
       project = { path: root }
     }],
     ['the Integration was turned off and on', () => {
-      enabled = false
-      // The write of Project settings, which calls back.
-      writeProjectIntegrations(dataDir(), [{ id: INTEGRATION, enabled: false, tools: 'all', autopilot: false }], 'plugin')
-      enabled = true
+      // The write of Project settings, which calls back: by then the file has to say that it is off.
+      const entry = (on: boolean) => [{ id: INTEGRATION, enabled: on, tools: 'all' as const, autopilot: false }]
+      writeProjectIntegrations(dataDir(), entry(true), 'plugin')
+      stored = true
+      writeProjectIntegrations(dataDir(), entry(false), 'plugin')
+      stored = false
     }],
     ['a restart', () => (call = start())],
     ['Unlink', () => call('jira.unlink')],

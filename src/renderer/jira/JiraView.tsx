@@ -139,31 +139,37 @@ function ProjectJira({ project, shown }: { project: ProjectView; shown: boolean 
   /**
    * The list from the disk: what the person opened stays, and so does the line of a failed call, unless `anew`, or main
    * holds that failure no more: another window read Jira, or the person signed in. What the agents may do is always new.
+   * `andEpic`: the epic on the screen too, as main has it now: stories may have been chosen, or a field turned off.
    */
-  const refresh = async (anew = false): Promise<void> => {
+  const refresh = async (anew = false, andEpic = false): Promise<void> => {
     const number = last.current
-    const answer = await invoke('jira.list', { projectId })
+    const id = screen?.epic?.id
+    const [answer, again] = await Promise.all([invoke('jira.list', { projectId }), andEpic && id !== undefined ? invoke('jira.show', { projectId, id }) : null])
     if (gone.current || last.current !== number) return
+    // Null of one that main does not have any more: it stays as it is.
+    const fresh = again?.ok === true ? again.value.epic : null
     hadFocus.current = root.current?.contains(document.activeElement) === true
     setScreen((before = EMPTY) => {
-      const { state, epic, again, missed } = before
+      const { state, again, missed } = before
+      const epic = fresh ?? before.epic
       const over = state.kind === 'failed' && UNTIL_ANSWERED.has(state.cause) && answer.ok && answer.value.state.kind === 'ready'
       const stays = state.kind === 'failed' && again !== undefined && !anew && !over
-      if (!answer.ok) return stays ? before : { ...before, state: { kind: 'failed', message: readableReason(answer.error) }, again: undefined, missed: undefined }
+      if (!answer.ok) return stays ? { ...before, epic } : { ...before, epic, state: { kind: 'failed', message: readableReason(answer.error) }, again: undefined, missed: undefined }
       return stays ? { ...answer.value, epic, state: { ...state, access: answer.value.state.access }, again, missed } : { ...answer.value, epic }
     })
   }
-  const refreshNow = useEffectEvent(() => void refresh())
+  const refreshNow = useEffectEvent((andEpic: boolean) => void refresh(false, andEpic))
   useEffect(() => {
     if (!shown) return
-    refreshNow()
+    refreshNow(true)
     // The Integration may have been turned on elsewhere: nothing tells the window, so it asks when the person comes back.
-    window.addEventListener('focus', refreshNow)
+    const onFocus = (): void => refreshNow(false)
+    window.addEventListener('focus', onFocus)
     const stop = subscribe('jira.changed', (change) => {
-      if (change.projectId === projectId) refreshNow()
+      if (change.projectId === projectId) refreshNow(true)
     })
     return () => {
-      window.removeEventListener('focus', refreshNow)
+      window.removeEventListener('focus', onFocus)
       stop()
     }
   }, [shown, projectId])

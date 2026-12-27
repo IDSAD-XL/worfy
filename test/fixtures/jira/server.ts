@@ -164,23 +164,20 @@ export async function startFakeJira(tools: readonly StubTool[] = JIRA_TOOLS): Pr
       }
       case 'searchJiraIssuesUsingJql': {
         const parent = /^parent = "([A-Z0-9_]+-\d+)" ORDER BY rank$/u.exec(String(args.jql))?.[1]
-        // The own fields: a search of its own, in one page.
-        const whole = /^key = "([A-Z0-9_]+-\d+)" OR parent = "\1" ORDER BY created$/u.exec(String(args.jql))?.[1]
-        if (whole !== undefined && args.view === 'evidence') {
-          const rows = own.issues.filter((issue) => issue.key === whole || issue.parent === whole)
-          return text({ data: { issues: rows.map((issue) => ({ id: issue.id, key: issue.key, fields: { summary: issue.summary, customFields: customFields(issue) } })), isLast: true } })
-        }
+        // The own fields: a search of its own, in pages like the others.
+        const whole = args.view === 'evidence' ? /^key = "([A-Z0-9_]+-\d+)" OR parent = "\1" ORDER BY created$/u.exec(String(args.jql))?.[1] : undefined
         const open = OPEN_EPICS.exec(String(args.jql))
-        if (parent === undefined && open === null) return refused('Error in the JQL Query', 400)
+        if (parent === undefined && open === null && whole === undefined) return refused('Error in the JQL Query', 400)
         const found =
           open === null
-            ? own.issues.filter((issue) => issue.parent === parent)
+            ? own.issues.filter((issue) => (whole === undefined ? issue.parent === parent : issue.key === whole || issue.parent === whole))
             : own.issues.filter((issue) => levelOf(issue) === 1 && issue.status?.key !== 'done' && (open[1] === undefined || issue.own === true)).toSorted((one, other) => Number(other.id) - Number(one.id))
         const from = Number(/^page-(\d+)$/u.exec(String(args.nextPageToken ?? 'page-0'))?.[1])
         const to = from + Math.min(own.pageSize, Number(args.maxResults))
         const isLast = to >= found.length
         const asked = args.fields as string[]
-        const issues = found.slice(from, to).map(issueForm).map((issue) => ({ ...issue, fields: Object.fromEntries(Object.entries(issue.fields as object).filter(([name]) => asked.includes(name))) }))
+        const rows = found.slice(from, to)
+        const issues = whole !== undefined ? rows.map((issue) => ({ id: issue.id, key: issue.key, fields: { summary: issue.summary, customFields: customFields(issue) } })) : rows.map(issueForm).map((issue) => ({ ...issue, fields: Object.fromEntries(Object.entries(issue.fields as object).filter(([name]) => asked.includes(name))) }))
         return text({ data: { issues, isLast, ...(isLast ? {} : { nextPageToken: `page-${to}` }) } })
       }
       default:

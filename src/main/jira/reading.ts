@@ -2,8 +2,8 @@
 // or a Cancel, so «Start work» or «Try again» goes on from there. A big epic takes minutes: one call per issue.
 //
 // What was read lies in the memory of main alone: a restart forgets it, and so do Unlink, the end of the Project in the
-// list and the Integration turned off. It belongs to one Project of the list and one Integration (Kept): a read that ends
-// after that writes into an object nobody looks at any more.
+// list and the Integration turned off. It belongs to one Project of the list, one Integration and one site (Kept): a read that
+// ends after that writes into an object nobody looks at any more. Of a Project, KEPT_EPICS of them are here at most.
 import type { JiraReading } from '../../shared/jira/context'
 import type { JiraSite } from './client'
 import type { SnapshotPage } from './pages'
@@ -17,6 +17,9 @@ export class Cancelled extends Error {
 }
 
 type Comments = SnapshotIssue['comments']
+
+/** Of how many epics of a Project what was read is kept: the one that was not read for the longest time goes first. */
+export const KEPT_EPICS = 5
 
 /** A page read so long ago is read again. */
 const PAGE_KEPT_MS = 15 * 60_000
@@ -35,6 +38,8 @@ export class Kept {
   constructor(
     readonly project: object | undefined,
     readonly integrationId: string,
+    /** Ids of issues are of one site: another may have the same number. */
+    readonly siteId: string,
     private readonly now: () => Date,
   ) {}
 
@@ -120,12 +125,16 @@ export class JiraReadings {
     return this.kept.get(keyOf(projectId, id))
   }
 
-  /** The same; a new one when there is none, or it is of another Project or Integration. */
-  keep(projectId: string, id: string, project: object | undefined, integrationId: string): Kept {
+  /** The same; a new one when there is none, or it is of another Project, Integration or site. It is the last one to go. */
+  keep(projectId: string, id: string, project: object | undefined, integrationId: string, siteId: string): Kept {
     const before = this.keptOf(projectId, id)
-    if (before !== undefined && before.project === project && before.integrationId === integrationId) return before
-    const kept = new Kept(project, integrationId, this.now)
+    const same = before !== undefined && before.project === project && before.integrationId === integrationId && before.siteId === siteId
+    const kept = same ? before : new Kept(project, integrationId, siteId, this.now)
+    // The map holds them in the order of their last read.
+    this.forget(projectId, id)
     this.kept.set(keyOf(projectId, id), kept)
+    const own = [...this.kept.keys()].filter((key) => key.startsWith(keyOf(projectId, '')))
+    for (const key of own.slice(0, -KEPT_EPICS)) this.kept.delete(key)
     return kept
   }
 

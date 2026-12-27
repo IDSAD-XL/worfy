@@ -310,7 +310,7 @@ describe('what stops the list, and what the list must not stop', () => {
     expect((await Promise.all(both)).map((each) => each.epic?.key)).toEqual(['OPS-1', 'ST-1'])
     expect((await list).state).toEqual({ kind: 'ready' })
     expect(searches().at(-1)).toBe(OPEN_EPICS_JQL.all)
-    expect(searches().toSorted()).toEqual([OPEN_EPICS_JQL.own, fieldsOf('OPS-1'), 'parent = "OPS-1" ORDER BY rank', 'parent = "ST-1" ORDER BY rank', 'parent = "ST-1" ORDER BY rank', fieldsOf('ST-1'), OPEN_EPICS_JQL.all].toSorted())
+    expect(searches().toSorted()).toEqual([OPEN_EPICS_JQL.own, fieldsOf('OPS-1'), 'parent = "OPS-1" ORDER BY rank', 'parent = "ST-1" ORDER BY rank', 'parent = "ST-1" ORDER BY rank', fieldsOf('ST-1'), fieldsOf('ST-1'), OPEN_EPICS_JQL.all].toSorted())
   })
 
   it('stories of an unknown form: a good list does not end that pause, and the epic read well does', async () => {

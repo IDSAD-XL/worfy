@@ -38,7 +38,7 @@ const settingsSchema = z.looseObject({
   site: z.object({ id: z.string().min(1), url: z.string().min(1) }),
   /** The ids of the Integrations that were turned to «Read only» once (ticket 04). */
   readOnlyFor: z.array(z.string()).optional(),
-  /** The ids of the team's own fields that are off, by the project of Jira (ticket 03). */
+  /** The ids of the team's own fields that are off, by the project of Jira: `example.atlassian.net/PROJ` (ticket 03). */
   fieldsOff: z.record(z.string(), z.array(z.string())).optional(),
 })
 export type JiraSettings = z.output<typeof settingsSchema>
@@ -179,16 +179,16 @@ export class JiraStore {
     writeVersioned(join(this.dir, 'settings.json'), settingsSchema, { ...this.settings(), version: VERSION, integrationId, site: { id: site.id, url: site.url } })
   }
 
-  /** What the person chose about the epic `key`, whose link `id` may be there or not. */
-  choices(id: string, key: string): JiraChoices {
-    return { off: this.settings()?.fieldsOff?.[projectOf(key)] ?? [], chosen: this.link(id)?.chosen ?? [] }
+  /** What the person chose about the epic of `of`, whose link may be there or not. */
+  choices(of: Pick<JiraSnapshot, 'epic' | 'site'>): JiraChoices {
+    return { off: this.settings()?.fieldsOff?.[projectOf(of)] ?? [], chosen: this.link(of.epic.id)?.chosen ?? [] }
   }
 
-  /** Turns a field of the Jira project of `key` on or off, for each of its epics. Needs settings.json (setSource). */
-  setField(key: string, field: string, on: boolean): void {
+  /** Turns a field of the Jira project of that epic on or off, for each of its epics. Needs settings.json (setSource). */
+  setField(of: Pick<JiraSnapshot, 'epic' | 'site'>, field: string, on: boolean): void {
     const settings = this.settings()
     if (settings === undefined) throw new Error('worfy does not know which Jira site this Project works with. Open the epic by its key first.')
-    const project = projectOf(key)
+    const project = projectOf(of)
     const off = (settings.fieldsOff?.[project] ?? []).filter((each) => each !== field)
     writeVersioned(join(this.dir, 'settings.json'), settingsSchema, { ...settings, fieldsOff: { ...settings.fieldsOff, [project]: on ? off : [...off, field] } })
   }

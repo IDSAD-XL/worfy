@@ -31,7 +31,7 @@ export const jiraList = invokeChannel('jira.list', z.object({ projectId }), scre
 /** Reads the issue the person named, by its key or address; a Jira link's snapshot is written anew. */
 export const jiraOpen = invokeChannel('jira.open', z.object({ projectId, ref: z.string().max(2048) }), screen, 'local')
 
-/** A Jira epic In work as it was last read; Jira is not called. */
+/** A Jira epic In work, or the one opened last, as it was last read; Jira is not called. */
 export const jiraShow = invokeChannel('jira.show', one, screen, 'local')
 
 /** Makes the Jira link: reads the epic whole and keeps it on this Machine. `url` is its page, which names the site. Writes nothing into Jira. */
@@ -85,7 +85,7 @@ export const jiraReadingChanged = eventChannel('jira.readingChanged', z.object({
 /** What jira.triage answers of this epic changed. */
 export const jiraTriageChanged = eventChannel('jira.triageChanged', one, 'local')
 
-/** The Jira links of a Project changed: its other windows read the list again. */
+/** The Jira links of a Project changed, or a choice about an epic: its windows read the list and the epic on the screen again. */
 export const jiraChanged = eventChannel('jira.changed', z.object({ projectId }), 'local')
 
 declare module './channels' {

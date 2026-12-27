@@ -16,8 +16,8 @@ export interface JiraChoices {
 }
 export const NO_CHOICES: JiraChoices = Object.freeze({ off: [], chosen: [] })
 
-/** The project of Jira an issue is in: a key is `PROJ-12`. */
-export const projectOf = (key: string): string => key.slice(0, key.lastIndexOf('-'))
+/** What names a project of Jira: the host of its site, since two sites may both have a `PROJ`, and the key in `PROJ-12`. */
+export const projectOf = ({ epic: { key }, site }: Pick<JiraSnapshot, 'epic' | 'site'>): string => `${new URL(site).host}/${key.slice(0, key.lastIndexOf('-'))}`
 
 export interface Given {
   site: string
@@ -64,7 +64,8 @@ export function given(snapshot: JiraSnapshot, choices: JiraChoices): Given {
 }
 
 /** An epic nobody can tell anything of: no request to a model would find out what is wanted. */
-export const isEmpty = ({ epic, stories, pages }: Given): boolean => epic.description.trim() === '' && epic.fields.length === 0 && stories.length === 0 && pages.length === 0
+export const isEmpty = ({ epic, stories, pages }: Given): boolean =>
+  epic.description.trim() === '' && epic.fields.length === 0 && stories.length === 0 && pages.length === 0 && epic.comments.items.every(({ body }) => body.trim() === '')
 
 const DESIGNS = /(?:^|\.)(?:figma\.com|miro\.com|zeplin\.io|invisionapp\.com|sketch\.com|framer\.com|whimsical\.com)$/u
 const some = (count: number, one: string, many = `${one}s`): string => `${count} ${count === 1 ? one : many}`

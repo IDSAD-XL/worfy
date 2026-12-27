@@ -76,7 +76,8 @@ export function TriagePart({ projectId, epic, linked, shown, busy, now }: Triage
       for (const stop of stops) stop()
       last.current += 1
     }
-  }, [shown, linked, projectId, id])
+    // `epic`: read again, it may say something where there was nothing, and the result of before is none then.
+  }, [shown, linked, projectId, id, epic])
 
   // Asked while there is something to begin, and again when the person comes back from signing in.
   const mayBegin = shown && linked && view !== undefined && view.result === null && (view.run === null || view.run.kind === 'failed')

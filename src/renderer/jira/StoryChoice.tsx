@@ -15,15 +15,16 @@ export interface StoryChoiceProps {
 }
 
 export function StoryChoice({ stories, chosen, begin }: StoryChoiceProps) {
-  // A story may have left the epic since it was chosen.
-  const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set(stories.flatMap(({ id }) => (chosen.includes(id) ? [id] : []))))
+  const [marked, setMarked] = useState<ReadonlySet<string>>(() => new Set(chosen))
+  // Of the stories there are now: one may have left the epic since it was chosen, also while this is on the screen.
+  const picked = new Set(stories.flatMap(({ id }) => (marked.has(id) ? [id] : [])))
   const titleId = useId()
   const full = picked.size >= MAX_SCOPED_STORIES
   const set = (id: string, on: boolean): void => {
     const next = new Set(picked)
     if (!on) next.delete(id)
     else if (!full) next.add(id)
-    setPicked(next)
+    setMarked(next)
   }
   return (
     <div className="w-jira-choice" role="group" aria-labelledby={titleId}>
@@ -35,8 +36,8 @@ export function StoryChoice({ stories, chosen, begin }: StoryChoiceProps) {
           {picked.size} of {MAX_SCOPED_STORIES} chosen
         </p>
         <div className="w-jira-triage__buttons">
-          <Button onClick={() => setPicked(new Set(stories.slice(0, MAX_SCOPED_STORIES).map(({ id }) => id)))}>Take the first {MAX_SCOPED_STORIES}</Button>
-          <Button aria-disabled={picked.size === 0} onClick={() => setPicked(new Set())}>
+          <Button onClick={() => setMarked(new Set(stories.slice(0, MAX_SCOPED_STORIES).map(({ id }) => id)))}>Take the first {MAX_SCOPED_STORIES}</Button>
+          <Button aria-disabled={picked.size === 0} onClick={() => setMarked(new Set())}>
             Clear
           </Button>
         </div>
