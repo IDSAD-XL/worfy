@@ -224,6 +224,8 @@ describe('key → Start work → Triage → Unlink', () => {
     expect(all()).toHaveLength(2)
     await call('jira.unlink')
     expect(readdirSync(join(dataDir, 'jira', 'epics'))).toEqual([])
+    // One more read: a call that Unlink made and nobody waited for has come by then.
+    await call('jira.open', { ref: 'ST-1' })
     const tools = jira.calls.map(({ tool }) => tool)
     expect(tools).toContain('getJiraIssue')
     expect(tools.filter((tool) => !(JIRA_READ_TOOLS as readonly string[]).includes(tool))).toEqual([])
@@ -387,6 +389,16 @@ describe('Masking', () => {
     expect(asked.reader[0]!.prompt.split(token!)).toHaveLength(3)
     // What worfy says of it in its log holds none either.
     expect(JSON.stringify(vi.mocked(console.warn).mock.calls)).not.toContain(SECRET)
+  })
+
+  it('a value that only a later story names as a password is hidden where it stood bare before', async () => {
+    const bare = ['Quartz', '7731', 'lamp'].join('-')
+    jira.issues[0]!.description = `The old export opens with ${bare} today.`
+    jira.issues[1]!.description = `db_password=${bare}`
+    await startWork()
+    await done()
+    expect(asked.reader[0]!.prompt).toContain('The old export opens with ‹')
+    for (const { prompt } of all()) expect(prompt).not.toContain(bare)
   })
 
   it('settings that cannot be read, and own words that are lost: no request goes, and the view says why', async () => {
@@ -596,6 +608,27 @@ describe('while a Triage runs', () => {
     expect(asked.triage).toEqual([])
     expect(existsSync(kept('scoping.json'))).toBe(false)
     expect(existsSync(kept('link.json'))).toBe(what !== 'Unlink')
+  })
+
+  it('Stop in the second request, which answers all the same: nothing is written', async () => {
+    let release = (): void => undefined
+    const released = new Promise<void>((resolve) => (release = resolve))
+    let steps = 0
+    // As a request that had its answer in hand when the signal came.
+    call = start(async (_prompt, { readOnlyTools }) => {
+      steps += 1
+      if (readOnlyTools === undefined) return { text: '', structured: readerAnswer() }
+      await released
+      return { text: '', structured: triageAnswer() }
+    })
+    await startWork()
+    await vi.waitFor(() => expect(steps).toBe(2))
+    await call('jira.triageStop')
+    release()
+    // From the answer to the write there is no wait: one turn of the event loop has all of it behind.
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(existsSync(kept('scoping.json'))).toBe(false)
+    expect(await view()).toMatchObject({ run: null, result: null })
   })
 
   it('an answer in another form is no result', async () => {
