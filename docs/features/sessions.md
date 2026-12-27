@@ -512,7 +512,7 @@ words:
 | `This command requires approval` | No permission rule allows this command |
 | `Path is outside allowed working directories` | The path is outside the folders this Session works in |
 | `This shell -c script runs rm and could not be checked` | The script in this command deletes files with rm, and Claude Code could not check which ones |
-| `Dangerous rm operation on statically-unresolvable target: <target>` (`rmdir` too) | Claude Code cannot tell before the command runs what its rm would delete: <target> |
+| `Dangerous rm operation on statically-unresolvable target: <target>` (`rmdir` too) | Claude Code cannot tell before the command runs what its rm would delete: <target> (its rmdir, for `rmdir`) |
 
 Any other reason, that of a hook among them, is shown as it came but for its terminal colour codes, which are left out: on one
 line, its hidden characters as `\uXXXX`, cut after 300 characters as shown. The tooltip of one that is cut has up to 2000. On a Linked machine the reason is [masked](masking.md) like the rest of the

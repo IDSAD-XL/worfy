@@ -185,6 +185,8 @@ export interface FaultRunOptions {
    * (worfy-polish 138).
    */
   fromBranch?: readonly { epic: string; num: number; branch: string }[]
+  /** The Tickets of EPIC whose worktree branch the reader could not read (`unreadBranch`), while not blocked or done; the test may change the list. */
+  unread?: readonly number[]
   /** The Project reads as in Silent mode for the set-aside message (worfy-polish 138); default Full. */
   silent?: boolean
   /** land's main-red marker for the Project's repository exists in the gate folder the run reads; default none. */
@@ -341,6 +343,8 @@ const runner: EpicStatusRunner = (cwd) => {
         const match = /^(\d+)-(.*)\.md$/.exec(name)!
         const reason = field('Blocked reason')
         const waits = field('Waits')
+        // `Done pending: <PR>` stands for a done mark that waits in the docs queue of `land`.
+        const pending = field('Done pending')
         const statusAt = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z/u.exec(status ?? '')?.[0]
         return {
           epic,
@@ -354,6 +358,7 @@ const runner: EpicStatusRunner = (cwd) => {
           blockedParsed: true,
           ...(reason === null ? {} : { blockedReason: reason }),
           ...(waits === null ? {} : { waits }),
+          ...(pending === null ? {} : { donePending: Number(pending) }),
           ...(statusAt === undefined ? {} : { statusAt }),
         }
       })
@@ -588,7 +593,8 @@ export function faultRun(options: FaultRunOptions = {}) {
       // As the reader: a Ticket blocked or done in the checkout keeps the checkout's status, with no branch.
       const open = ticket.state !== 'blocked' && ticket.state !== 'done'
       const branch = open ? options.fromBranch?.find((each) => each.epic === ticket.epic && each.num === ticket.num)?.branch : undefined
-      return branch === undefined ? ticket : { ...ticket, fromBranch: branch }
+      const unread = open && options.unread?.includes(ticket.num) === true && ticket.epic === EPIC ? { unreadBranch: `${EPIC}/${nn(ticket.num)}` } : {}
+      return branch === undefined ? { ...ticket, ...unread } : { ...ticket, ...unread, fromBranch: branch }
     })
     return { ...model, tickets }
   }

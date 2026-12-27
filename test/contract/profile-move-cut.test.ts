@@ -706,7 +706,7 @@ describe.skipIf(process.platform === 'win32').each(BOTH)('a person goes on worki
     expect(answer.said).toContain(`the move was rolled back; ${FILES.length} files are back in ${from} as a change not committed yet`)
     expect([has(from), has(into), lastSubject(from), existsSync(marker)]).toEqual([ALL, NONE, 'work', false])
     expect(status(from).trim().split('\n').sort()).toEqual(FILES.map((file) => `A  ${file}`).sort())
-    expect(answer.said).toContain('one that a person renamed or deleted there may be among them: delete it first')
+    expect(answer.said).toContain('one that a person renamed or deleted there may be among them: delete it first with a plain rm')
     // Moved again before that commit: the same command, and no stash, after which the move would go on without the files.
     const again = await move(to)
     expect(again.said).toContain('has uncommitted changes, workflow files among them')
@@ -826,7 +826,8 @@ describe.skipIf(process.platform === 'win32').each(BOTH)('a person goes on worki
     renameAndDrop(from)
     writeFileSync(at(from, 'HANDOFF.md'), 'edited\n')
     const refused = await move(to)
-    expect(refused.said).toContain('the move had deleted nothing there yet')
+    expect(refused.said).toContain(`a move stopped half-way before was rolled back first: the move had deleted nothing in ${from} yet; `)
+    expect(refused.said).not.toContain('are back in')
     expect(refused.said).toContain('commit or stash them first')
     expect(refused.said).not.toMatch(/not committed yet|not as committed/u)
     expect([tickets(from), status(from).trim(), has(into), existsSync(marker)]).toEqual([['01-renamed.md'], 'M HANDOFF.md', NONE, false])
@@ -844,11 +845,42 @@ describe.skipIf(process.platform === 'win32').each(BOTH)('a person goes on worki
     renameAndDrop(from)
     const answer = await move(to)
     expect(answer.said).toContain(`2 files are back in ${from} as a change not committed yet`)
-    expect(answer.said).toContain('one that a person renamed or deleted there may be among them: delete it first')
+    expect(answer.said).toContain('one that a person renamed or deleted there may be among them: delete it first with a plain rm, not git rm, after which the commit fails, or, to delete all the files of the commit, run git -C')
     expect(tickets(from)).toEqual(['01-one.md', '01-renamed.md', '02-two.md'])
+    // Why the answer says a plain rm: git does not know the file after git rm, and the command names it.
+    git(from, 'rm', '-q', '-f', ONE)
+    expect(() => runNamed(answer.said, COMMIT)).toThrow()
+    writeFileSync(at(from, ONE), textOf(ONE))
+    git(from, 'add', '-f', ONE)
     rmSync(at(from, ONE))
     runNamed(answer.said, COMMIT)
     expect([tickets(from), status(from), git(from, 'ls-files', '--', ONE)]).toEqual([['01-renamed.md', '02-two.md'], '', ''])
+    expect((await move(to)).code).toBe(0)
+    expect(tickets(into)).toEqual(['01-renamed.md', '02-two.md'])
+  })
+
+  it.each([
+    ['by the command the answer names', true],
+    ['with a plain rm, after which there is nothing to commit: the next answer has the command for that', false],
+  ])('every file that came back is deleted again %s (worfy-polish 508)', async (_what, named) => {
+    const { from, into } = await cutAt('add', 'into')
+    const old = JSON.parse(readFileSync(marker, 'utf8')) as Record<string, unknown>
+    delete old.removing
+    writeFileSync(marker, JSON.stringify(old))
+    git(from, 'mv', ONE, RENAMED)
+    git(from, 'commit', '-q', '-m', 'rename 01')
+    const answer = await move(to)
+    expect(answer.said).toContain(`a file is back in ${from} as a change not committed yet`)
+    expect(answer.said).toContain('; when a person renamed or deleted it there, run git -C')
+    if (named) runNamed(answer.said, /git -C \S+ --literal-pathspecs rm -f -- \S+(?= instead of the commit; run git)/u)
+    else {
+      rmSync(at(from, ONE))
+      expect(() => runNamed(answer.said, COMMIT)).toThrow()
+      const again = await move(to)
+      expect(again.said).toContain('has uncommitted changes, workflow files among them')
+      runNamed(again.said, /git -C \S+ --literal-pathspecs rm --cached .+?(?=, then move again)/u)
+    }
+    expect([tickets(from), status(from)]).toEqual([['01-renamed.md', '02-two.md'], ''])
     expect((await move(to)).code).toBe(0)
     expect(tickets(into)).toEqual(['01-renamed.md', '02-two.md'])
   })
@@ -859,6 +891,18 @@ describe.skipIf(process.platform === 'win32').each(BOTH)('a person goes on worki
     interrupted(await move(to))
     expect([(JSON.parse(readFileSync(marker, 'utf8')) as { removing: boolean }).removing, has(sidesOf(to).from)]).toEqual([true, ALL])
     await movesNow(to)
+  })
+
+  it('the same cut, and the next move is refused: it says that no file is missing, not that they came back (worfy-polish 508)', async () => {
+    start(other(to))
+    const { from, fromName } = sidesOf(to)
+    plan('rm', fromName, 'cut')
+    interrupted(await move(to))
+    writeFileSync(join(from, 'work.txt'), 'work\n')
+    const answer = await move(to)
+    expect(answer.said).toContain(`a move stopped half-way before was rolled back first: none of its files is missing in ${from}; `)
+    expect(answer.said).not.toContain('are back in')
+    expect([has(from), status(from).trim(), existsSync(marker)]).toEqual([ALL, '?? work.txt', false])
   })
 
   it('an amend that adds a file to the commit of the removal stays: the files come back as a change to commit', async () => {
@@ -1090,7 +1134,7 @@ describe.skipIf(process.platform === 'win32')('a folder that is not as the move 
     plan('checkout-index', 'workflow', `real "$@"; printf '# ' >${sh(at(workflow, ONE))}; exit 1`)
     expect((await move('full')).said).toContain('could not be put back')
     const answer = await move('full')
-    expect(answer.said).toContain(`its files are back in ${workflow}; not as committed there: ${ONE} — edited since, or cut off while git wrote it`)
+    expect(answer.said).toContain(`none of its files is missing in ${workflow}; not as committed there: ${ONE} — edited since, or cut off while git wrote it`)
     expect(answer.said).toContain('has uncommitted changes')
     expect(has(repo)).toEqual(NONE)
     git(workflow, 'checkout', '--', ONE)

@@ -348,7 +348,7 @@ refused() {
 }
 
 # back_then_refused <label> <text the reason names> [args…]: the next move puts the killed one back, says so, and then
-# refuses for the person's change; the marker is gone, still Full mode.
+# refuses for the person's change; the marker is gone, still Full mode. CAME: what it says of the files instead of "back".
 back_then_refused() {
     local label="$1" text="$2"
     shift 2
@@ -356,7 +356,7 @@ back_then_refused() {
     check "$label: the next move exits 1" [ $? -eq 1 ]
     # On Windows the message has the path with "\", and $R has it with "/".
     tr '\\' '/' <"$T/err" >"$T/err-slashes"
-    check "$label: says the files are back" grep -qF "was rolled back first: its files are back in $R" "$T/err-slashes"
+    check "$label: says what became of the files" grep -qF "was rolled back first: ${CAME:-its files are back in $R}" "$T/err-slashes"
     check "$label: the reason names it" grep -qF "$text" "$T/err"
     check "$label: the files back" present "$R/HANDOFF.md" "$R/.scratch/epic-a/issues/01-one.md" "$R/docs/adr/0001-a.md"
     check "$label: the marker gone" absent "$MARKER"
@@ -458,7 +458,7 @@ back_to_full "the copy put back by hand"
 # The side the files left, not yet committed there: a person's edit of another file.
 kill_at to-commit
 printf 'more\n' >>"$R/src/a.txt"
-back_then_refused "an edit where the files left (before its commit)" "the repository has uncommitted changes"
+CAME="the move had deleted nothing in $R yet" back_then_refused "an edit where the files left (before its commit)" "the repository has uncommitted changes"
 check "an edit where the files left: the edit kept" grep -q more "$R/src/a.txt"
 g -C "$R" checkout -q -- src/a.txt
 move_then_back "that edit undone by hand"

@@ -99,7 +99,7 @@ const appended: JournalEventFields[] = [
   { kind: 'guard-deny', session: 'abc-123', rule: 'uncommitted-work', tool: 'Bash', command: 'git reset --hard', refusedAt: '2026-10-06T06:01:30.000Z' },
   { kind: 'human-input', source: 'worfy', what: 'Send queued' },
   { kind: 'background-tasks', tasks: [] },
-  { kind: 'run-stopping', reason: 'user-stop', wave: 1, tickets: ['01', '02'], inWork: ['01'] },
+  { kind: 'run-stopping', reason: 'user-stop', wave: 1, tickets: ['01', '02'], inWork: ['01'], held: ['03'] },
   { kind: 'gate-queue', text: '/worfy:gate-queue' },
   { kind: 'gate-queue-finished' },
   { kind: 'run-stopped', reason: 'user-stop', tasks: [{ id: 'task-1', type: 'local_agent', description: 'Implement 01' }], actual: { share: 0.1, waves: 1, counted: 1 } },

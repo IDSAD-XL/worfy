@@ -35,7 +35,16 @@ Session, которую ведёт worfy, принадлежит приложе�
 результата закончиться, например `git push` или `gh pr merge`, но не дольше 60 секунд. В это время каждое окно показывает
 **Quitting worfy** с этими вызовами и **Quit now**, а сообщение, отправленное Session, ждёт в её очереди. Затем каждый turn
 прерывается, а процесс, который не вышел за 7.5 секунды, убивается. Restart now у Update выходит так же; выключение системы
-не ждёт.
+не ждёт. Вызов, который ждёт вашего разрешения, ещё не начался, поэтому выход его не ждёт; так же и вызов Subagent-а или
+Codex. Если разрешить его, пока выход ещё ждёт другой вызов, выход подождёт и его. Когда ожидание кончилось, Allow ничего
+не запускает. Вызов, который запустил Subagent, сам уже начался: выход ждёт его и тогда, когда Subagent ждёт разрешения.
+
+**Allow, который worfy не смог сохранить.** Прежде чем агент получит ваш Allow, worfy убирает вызов из своей записи о
+Session (`live-sessions.json`, ниже), чтобы после crash-а сразу за этим запись не называла идущую команду той, что не
+запускалась. Когда этот файл держит другая программа или диск полон, worfy пробует десять секунд; Interrupt, Clear, Close и
+выход сразу прекращают ожидание. Если сохранить так и не удалось, команда не запускается, а turn продолжается: notice в чате
+называет команду и говорит почему, а агент читает, что ничего не запущено и что он может спросить снова. Codex слов не
+принимает, поэтому он получает отказ.
 
 **После перезапуска.** Во время работы worfy записывает, какие Session-ы находятся в turn-е или имеют сообщения в очереди
 (`live-sessions.json` в папке данных Project-а). Когда worfy снова стартует после выхода, Update, выключения системы или
@@ -69,7 +78,9 @@ Orchestrator-у другого Project-а или run Autopilot-а, которы�
 Session не продолжает сама в таких случаях:
 
 - в её оборванном turn-е или у одного из её Interrupted Subagent-ов есть вызов, который мог подействовать снаружи и не
-  имеет результата, например `git push` или `gh pr merge`;
+  имеет результата, например `git push` или `gh pr merge`. Вызов, который ещё ждал вашего разрешения, не считается: он не
+  запускался. Codex хранит команду, на которой его оборвали, как ещё идущую: это вызов без результата, и в чате он кончается
+  словами «Cut off before it had a result: it may or may not have run.»;
 - её оборвали больше чем за час до старта;
 - worfy уже продолжил её дважды за этот час;
 - её прежний процесс Claude Code ещё работает под другой программой;
@@ -450,7 +461,7 @@ Cancel и «Resume anyway».
 
 **Model, effort и permission mode.** Три picker-а стоят под полем ввода, а шапка показывает текущие значения. Пока
 worfy не прочитал их у Session, picker-ы выключены, а очередь не показывается; неудачное чтение повторяется через секунду,
-затем каждый раз позже, не реже раза в минуту. Списки ниже — от Claude Code; списки Session на Codex и её запросы
+а пауза между двумя попытками каждый раз удваивается, до минуты. Списки ниже — от Claude Code; списки Session на Codex и её запросы
 разрешений описаны на странице [Vendors](vendors.md). В конце их ряда chip «Habits · N» управляет Habits владельца для
 Project-а этой Session ([Habits](habits.md#the-habits-chip)).
 
@@ -514,9 +525,24 @@ Project-а стоит в All, карточки нет: worfy отвечает н
 записью его `allowed_domains`, «Runs in the background» у вызова с `run_in_background` и `<field>: <value>` на каждое поле,
 которого worfy не знает. У вызова без них такой строки нет. Предел времени вызова (`timeout`, `timeout_ms`) карточка не
 показывает: он ничего не разрешает сверх. У Monitor с WebSocket команды нет, поэтому его вход показан как JSON. Скрытые
-символы — управляющие, форматирующие (bidi) и разделители строк — в команде, входе, путях, доменах и на кнопках написаны как
-`\uXXXX`; tab и перевод строки внутри команды остаются как есть. Собственное описание вызова от агента показано так, как он
-его написал.
+символы — управляющие, форматирующие (bidi) и разделители строк — в команде, входе, путях, доменах, на кнопках и в описании
+вызова написаны как `\uXXXX`; tab и перевод строки внутри команды остаются как есть. Описание — собственное описание агента,
+его словами.
+
+Ниже строка «Why it asks: <reason>» говорит, почему Claude Code не пропустил вызов сам. Claude Code называет причину только у
+части своих запросов; у запроса без причины такой строки нет. Причины, которые worfy знает, он пишет простыми словами:
+
+| Claude Code говорит | Карточка говорит |
+| --- | --- |
+| `This command requires approval` | No permission rule allows this command |
+| `Path is outside allowed working directories` | The path is outside the folders this Session works in |
+| `This shell -c script runs rm and could not be checked` | The script in this command deletes files with rm, and Claude Code could not check which ones |
+| `Dangerous rm operation on statically-unresolvable target: <target>` (`rmdir` тоже) | Claude Code cannot tell before the command runs what its rm would delete: <target> (для `rmdir` — its rmdir) |
+
+Любая другая причина, в том числе от hook-а, показана как пришла, только без кодов цвета терминала: одной строкой, со
+скрытыми символами в виде `\uXXXX`, обрезанная после 300 показанных символов. В tooltip-е обрезанной причины до 2000
+символов. На Linked machine причина [замаскирована](masking.md), как и остальной запрос. Карточка запроса, который отложил
+Auto-approval, вместо этого говорит, почему он ждёт ([Auto-approval](auto-approval.md)).
 
 Запрос отменяется по Interrupt, при закрытии Session, при crash и когда его прерывает сам Claude Code. Карточка тогда
 показывает Allowed, Always allowed in this Session, Denied или Cancelled.
@@ -755,8 +781,8 @@ Ticket, который ждёт вашего ответа, показывает 
 сначала слова worfy (Ticket, его `Blocked reason:`, указание записать ответ в Ticket и вернуть его в open; во время run-а
 Autopilot-а ещё — не начинать его в этой Wave), затем ваши слова без изменений. Во время run-а под полем стоит строка
 «Autopilot runs: your answer waits in its queue and changes the run». Затем Ask читается «Sent» и выходит из числа, пока у
-Ticket-а не изменится `Status:`, `Blocked reason:` или вопрос; сутки без изменения — и он читается «Not recorded yet», с Send
-again. Когда отметку «Sent» сохранить не удалось, причина стоит под полем, и Ask не читается «Sent». Ask-и Resume тоже
+Ticket-а не изменятся `Status:` или `Blocked reason:` или пока Ticket не задаст другой вопрос или не попросит о другом шаге;
+сутки без такого изменения — и он читается «Not recorded yet», с Send again. Когда отметку «Sent» сохранить не удалось, причина стоит под полем, и Ask не читается «Sent». Ask-и Resume тоже
 раскрываются на месте. Run Autopilot-а, оборванный перезапуском, говорит, чем и когда его оборвало, с Resume и Discard,
 как его строка на Canvas. Run, кончившийся сбоем, даёт причину из своего journal-а, с «Start again…» (окно Start Autopilot
 над его Epic-ом) и Dismiss, который остаётся в силе и после перезапуска worfy; run, который вы остановили сами, Ask-а не
@@ -890,7 +916,9 @@ summary, решает Harness: его правила сжатия идут в Cl
 - «New Orchestrator Session» заменяет Session Orchestrator-а новой. Tooltip кнопки: «The current Session goes to the history;
   the Orchestrator starts again with a clean context.» Кнопка отклоняется в `busy` и пока работает Autopilot. Старая Session
   остаётся в истории, а стоимость начинается с нуля.
-- Когда Orchestrator открывается, его сохранённая Session продолжается. Если transcript пропал, стартует новая Session.
+- Когда Orchestrator открывается, его сохранённая Session продолжается. Если transcript пропал, стартует новая Session. Старт
+  ждёт, пока worfy ищет в transcript-е модель и последний status block, поэтому worfy читает не больше последних 4 MB: если
+  они лежат раньше, имени модели и блока нет, пока их не даст сама Session.
 - Orchestrator работает на «Default vendor» Project-а ([Project settings](projects.md)), а пока ничего не выбрано — на Claude
   Code. Изменение действует со следующего старта Orchestrator-а: «New Orchestrator Session» или следующий запуск worfy.
   Сохранённая Session другого Vendor-а тогда не продолжается: на новом Vendor-е стартует новая, с моделью и effort этого
@@ -1035,7 +1063,7 @@ Claude Code не доходит. `bash.exe` из Path может оказать�
 | Copy у блока кода; иконки, галочка и «Copied» | `src/renderer/markdown/CodeBlock.tsx`, `src/renderer/markdown/copy-action.ts`, `src/renderer/markdown/markdown.css` (`.w-md__code`, `.w-icon-action`) |
 | Run у блока команды, Snippet terminal под ним | `src/shared/terminal/snippet.ts` (какой блок, что запускается), `src/renderer/markdown/CodeBlock.tsx`, `src/renderer/session/SnippetTerminal.tsx`, `src/renderer/session/snippet-terminals.ts`, `src/main/terminal/snippets.ts` |
 | Live Session Node, Orchestrator | `src/main/agent/node-sessions.ts`, `src/main/agent/orchestrator.ts` |
-| Продолжение после перезапуска: запись, правила, сообщение, chip | `src/main/agent/live-sessions.ts`, `src/main/agent/continuity.ts`, `src/shared/agent/continue-plan.ts` (`restartText`), `src/renderer/canvas/nodes/SessionNode.tsx` |
+| Продолжение после перезапуска: запись, вызовы, которые ждут разрешения, правила, сообщение, chip | `src/main/agent/live-sessions.ts`, `src/main/agent/waiting-calls.ts`, `src/main/agent/continuity.ts`, `src/shared/agent/continue-plan.ts` (`restartText`), `src/renderer/canvas/nodes/SessionNode.tsx` |
 | Tools Mind map и сигнал сохранения Product Session | `src/shared/product/tools.ts`, `src/main/mcp/mind-map-server.ts`, `src/main/product/save-signal.ts` |
 | Доля принятых советов | `src/shared/product/share.ts`, `src/main/ipc/product.ts`, `src/renderer/session/ProductSessionPanel.tsx` |
 | Вложения, копии изображений черновика | `src/main/agent/attachments.ts`, `src/main/agent/draft-images.ts`, `src/shared/agent/attachments.ts` |
@@ -1051,7 +1079,7 @@ Claude Code не доходит. `bash.exe` из Path может оказать�
 | Строки перед потерей cache: правила, строка над полем, hook-и cache, что даёт ledger | `src/renderer/session/cache-lines.ts`, `src/renderer/session/CacheLine.tsx`, `src/main/vendors/claude/options.ts` (`cacheHooks`), `src/main/usage/service.ts` (`cache`), `src/shared/ipc/ledger.ts` (`ledger.cache`) |
 | Комментарии к цитатам: модель и текст для агента, store, слой и bubble | `src/renderer/session/quote-comments.ts`, `src/renderer/session/quote-store.ts`, `src/renderer/session/QuoteComments.tsx`, `src/renderer/session/QuoteCommentParts.tsx`, `src/renderer/session/QuotedPrompt.tsx`, `src/renderer/session/comment-image.ts` |
 | Store в renderer, соединение прошлых и live-событий | `src/renderer/session/store.ts` |
-| Карточки | `src/renderer/session/PermissionCard.tsx`, `src/renderer/session/QuestionCard.tsx` |
+| Карточки; почему Claude Code спрашивает, простыми словами | `src/renderer/session/PermissionCard.tsx`, `src/renderer/session/QuestionCard.tsx`; `src/main/vendors/claude/ask-reason.ts` |
 | Элементы под полем ввода, находятся через glob | `src/renderer/session/composer/` |
 | Masking в поле ввода: щит, его меню, меню замаскированного куска, превью, лист проверки длинной вставки; Send as is, открытый только для driver | `src/renderer/session/composer/Masking.tsx`, `src/renderer/session/MaskingSheet.tsx`, `src/renderer/session/composer/masking-input.ts`, `src/main/agent/session/masking.ts`, `src/main/agent/session.ts`, `src/main/ipc/agent.ts` |
 | Node | `src/renderer/canvas/nodes/SessionNode.tsx`, `src/renderer/canvas/nodes/OrchestratorNode.tsx`, `src/renderer/canvas/overlays/SessionNodes.tsx` |
@@ -1090,7 +1118,9 @@ Session закрывается или останавливается с ошиб
   `test/contract/permissions.test.ts`, `test/contract/permissions-background.test.ts` (запросы Subagent-ов в фоне).
 - `test/contract/project-of-folder.test.ts`, `test/contract/project-of-folder-places.test.ts`: Project worktree вне корня,
   удалённого или заменённого другим репозиторием, и каждое место, которое его спрашивает.
-- `test/unit/claude-permission-options.test.ts`: что Always allow запоминает о каждом виде tool-а и что всё равно спрашивает.
+- `test/unit/claude-permission-options.test.ts`: что Always allow запоминает о каждом виде tool-а и что всё равно спрашивает;
+  почему Claude Code спрашивает, простыми словами или как он сам сказал. `test/unit/permission-card.test.tsx`: карточка, в том
+  числе её строка «Why it asks».
 - `test/contract/sessions-vendor.test.ts`: Vendor Node-а и Project-а, Claude Code на fake-агенте и Codex на fake app-server,
   и что предлагает список Vendor-ов у «New session».
 - `test/contract/codex-sessions-on-canvas.test.ts`: thread-ы Codex в корне Project-а и его worktree на fake app-server,

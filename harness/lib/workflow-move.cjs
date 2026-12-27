@@ -65,9 +65,10 @@
 //         commit to make. A command named here or by a refusal works on files by name (commandFor), and git checkout only
 //         on those that do not stand on the disk: it writes over what does;
 //       - each step may be cut off in its turn: the next move goes on from there.
-//   recoverMove(profileDir, profile) → null | { finished } | { rolledBack, source, … as undoMove }
+//   recoverMove(profileDir, profile) → null | { finished } | { rolledBack, came, … as undoMove }
 //     A marker left by a move that was cut off (the app's quit, a timeout, a power cut): when the profile
-//     already has the new mode the move had finished and the marker goes; otherwise both sides are put back.
+//     already has the new mode the move had finished and the marker goes; otherwise both sides are put back,
+//     and `came` says whether files came back or none is missing (nor is one after a rollback that was cut off itself).
 //     A marker that cannot be read throws an error that says to check both sides and delete it by hand.
 "use strict"
 
@@ -700,10 +701,10 @@ function undoMove(state, cut = false) {
         if (e.interrupted) return left(`${e.message}; `)
         back = { problems: [e.message], notes: [] }
     }
-    const { problems, notes, kept, differ } = back
+    const { problems, notes, kept, differ, lost } = back
     if (problems.length === 0) {
         const other = differ.length > 0 ? [`not as committed there: ${shown(differ)} — edited since, or cut off while git wrote it; git -C ${quoted(state.marker.source)} diff shows it`] : []
-        return { problems, notes, interrupted: false, differ: other, said: ["the move was rolled back", ...other, ...(kept ? [kept] : []), ...notes].join("; ") }
+        return { problems, notes, interrupted: false, differ: other, lost, said: ["the move was rolled back", ...other, ...(kept ? [kept] : []), ...notes].join("; ") }
     }
     return { problems, notes: [], interrupted: false, said: `the move could not be put back: ${problems.join("; ")}; its marker ${file} stays` }
 }
@@ -889,14 +890,24 @@ function commandFor(root, args, files, list) {
 
 /**
  * The files `ours` takes that are staged in `root` as new (`change` "A") or as removed ("D"), and how to commit them and
- * nothing else: { files, how }, null without any. One changed on the disk since is not in the command: it would go in unseen.
+ * nothing else: { files, how, drop }, null without any. One changed on the disk since is not in the command: it would go in unseen.
+ * `drop`: with "A", how to delete the files of that command instead, all of them: git commits no change made of nothing; else null.
+ * New ones that are all gone from the disk are no change to commit either: `how` takes them out of what is staged.
  */
 function commitFirst(root, change, ours, list) {
     const found = statusOf(root).filter((e) => e.xy[0] === change && ours(e.file))
     if (found.length === 0) return null
     const ready = found.filter((e) => e.xy[1] === " " && (change === "A" || atPlaceOf(root, e.file) === null)).map((e) => e.file)
     const message = change === "A" ? "Add the workflow files" : "Take the copies of the workflow files out"
-    return { files: found.map((e) => e.file), how: ready.length > 0 ? `run ${commandFor(root, ["commit", "-m", message, "--only"], ready, list)}` : `look at git -C ${quoted(root)} diff, then commit them` }
+    const gone = change === "A" ? found.filter((e) => e.xy[1] === "D").map((e) => e.file) : []
+    const how =
+        ready.length > 0
+            ? `run ${commandFor(root, ["commit", "-m", message, "--only"], ready, list)}`
+            : gone.length > 0
+              ? `run ${commandFor(root, ["rm", "--cached"], gone, list)}`
+              : `look at git -C ${quoted(root)} diff, then commit them`
+    const drop = change === "A" && ready.length > 0 ? `run ${commandFor(root, ["rm", "-f"], ready, list)}` : null
+    return { files: found.map((e) => e.file), how, drop }
 }
 
 /** How to get back to the branch `ref`, not checked out in `root`. */
@@ -939,7 +950,7 @@ const indexedUnder = (root, rels) => (rels.length === 0 ? [] : must(git(root, ["
  * order. { problems, notes, kept, differ }: a look that finds a problem touches nothing, and the marker goes when there are none;
  * `notes` — what is whole again but only as a change not committed yet, since a person's commit is above the move's or
  * holds what it had staged; `kept` — why a repository the move made stays, or null; `differ` — the
- * files that are not as committed on the side they left. A git that was cut off throws (`interrupted`): the next call goes on from there.
+ * files that are not as committed on the side they left; `lost` — how many files were missing there. A git that was cut off throws (`interrupted`): the next call goes on from there.
  *   copied   the copies this process wrote; null — each file of the move may have one
  */
 function putBack(marker, profileDir, { copied = null, alive = () => {} } = {}) {
@@ -1063,7 +1074,11 @@ function putBack(marker, profileDir, { copied = null, alive = () => {} } = {}) {
         const since = marker.fromHead === null || from.top === null ? new Map() : versionsIn(source, `${marker.fromHead}..${from.top}`, marker.rels, false)
         const others = again.files.filter((f) => [...(since.get(f) ?? [])].some((blob) => blob !== undefined && blob !== began.get(f)?.blob))
         const history = others.length > 0 ? `; the history there has another version of ${shown(others)} since the move began` : ""
-        notes.push(`${n === 1 ? "a file is" : `${n} files are`} back in ${source} as a change not committed yet (${shown(again.files)}), since the last commit there does not have them${history}; one that a person renamed or deleted there may be among them: delete it first; ${again.how}`)
+        const theirs =
+            n === 1 && again.drop !== null
+                ? `when a person renamed or deleted it there, ${again.drop} instead of the commit`
+                : `one that a person renamed or deleted there may be among them: delete it first with a plain rm, not git rm, after which the commit fails${again.drop === null ? "" : `, or, to delete all the files of the commit, ${again.drop} instead`}`
+        notes.push(`${n === 1 ? "a file is" : `${n} files are`} back in ${source} as a change not committed yet (${shown(again.files)}), since the last commit there does not have them${history}; ${theirs}; ${again.how}`)
     }
     alive()
 
@@ -1109,7 +1124,7 @@ function putBack(marker, profileDir, { copied = null, alive = () => {} } = {}) {
     if (problems.length === 0) clearMarker(profileDir)
     // A file that stood there was left as it is: a person's edit, or one a cut git had written the beginning of.
     const differ = changesOf(source).filter((e) => listed.has(e.file) && e.xy[1] === "M").map((e) => e.file)
-    return { problems, notes, kept, differ }
+    return { problems, notes, kept, differ, lost: lost.length }
 }
 
 /** What the reflog of each side says of a commit taken back. */
@@ -1124,9 +1139,14 @@ function recoverMove(profileDir, profile, { alive = () => {} } = {}) {
         return { finished: true }
     }
     const back = undoMove({ marker, profileDir, copied: null, alive })
-    // What a person deleted or renamed there since did not come back.
-    if (marker.removing === false) back.differ = ["the move had deleted nothing there yet"]
-    return { ...back, source: marker.source, rolledBack: back.problems.length === 0 && !back.interrupted }
+    // Before git rm nothing was the move's to bring back: what a person deleted or renamed there since stays so.
+    const came =
+        marker.removing === false
+            ? `the move had deleted nothing in ${marker.source} yet`
+            : back.lost === 0
+              ? `none of its files is missing in ${marker.source}`
+              : `its files are back in ${marker.source}`
+    return { ...back, came, rolledBack: back.problems.length === 0 && !back.interrupted }
 }
 
 module.exports = { workflowPaths, ticketBranches, planMove, runMove, undoMove, recoverMove, clearMarker, markerPath, readMarker }
