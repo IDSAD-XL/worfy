@@ -584,6 +584,9 @@ describe('runCheckpoint and Unknown side effects (worfy-continuity ticket 07)', 
     expect(runCheckpoint(events([...head, claim('2026-11-03T11:00Z')].join('')))).toMatchObject({ included, unheld: [] })
     expect(runCheckpoint(events([...head, line('demo', { kind: 'unknown-side-effects', ticket: '01', actions: MERGE })].join('')))).toMatchObject({ included: [], unheld: [] })
     expect(runCheckpoint(events([...head, line('other', { kind: 'epic-started', index: 1, of: 2 })].join('')))).toMatchObject({ epic: 'other', unheld: [] })
+    // The Ticket of that number of the next Epic has its own status, not known here.
+    const nextEpic = [line('other', { kind: 'epic-started', index: 1, of: 2 }), line('other', { kind: 'unknown-side-effects', ticket: '01', actions: MERGE }), line('other', { kind: 'side-effects-checked', ticket: '01' })]
+    expect(runCheckpoint(events([...head, ...nextEpic].join('')))).toMatchObject({ epic: 'other', unheld: [{ ticket: '01', status: null }] })
     const over = line('demo', { kind: 'run-stopped', reason: 'user-stop' })
     expect(resumableAfter([events([...head, over].join(''))])).toMatchObject({ resumable: ['01'], unheld: [word] })
     const reclaimed = resumableAfter([events([...head, claim('2026-11-03T11:00Z'), over].join(''))])

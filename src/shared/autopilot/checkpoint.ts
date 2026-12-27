@@ -190,7 +190,7 @@ export function runCheckpoint(events: readonly JournalEvent[], options: { skippe
   let open: { tickets: string[]; out: Set<string> } | null = null
   let noWaveSince = false
   let held: string[] = []
-  /** By Ticket of the Epic the Run is on: its last status, and those given back with no other since. */
+  /** By Ticket of the Epic the Run is on: its last status, and those given back with no other since, whether or not it still has them. */
   const statuses = new Map<string, UnheldTicket['status']>()
   const unheld = new Map((options.before?.epic === first ? (options.before.unheld ?? []) : []).map((each) => [each.ticket, each]))
   // Declared with `as`: TypeScript would narrow a plain `= null` to null for the reads inside the loop.
@@ -227,7 +227,6 @@ export function runCheckpoint(events: readonly JournalEvent[], options: { skippe
         noWaveSince = false
         held = []
         statuses.clear()
-        unheld.clear()
         // The edits before it were made or are over: a build that did not know their line may have gone on (worfy-polish 315).
         edits = { add: [], remove: [] }
         retry = null
@@ -246,10 +245,7 @@ export function runCheckpoint(events: readonly JournalEvent[], options: { skippe
         open = { tickets: [...event.tickets], out: new Set() }
         held = [...(event.held ?? [])]
         noWaveSince = false
-        for (const ticket of event.tickets) {
-          included.delete(keyOf(event.epic, ticket))
-          unheld.delete(ticket)
-        }
+        for (const ticket of event.tickets) included.delete(keyOf(event.epic, ticket))
         waiting = null
         retry = null
         break
@@ -333,7 +329,6 @@ export function runCheckpoint(events: readonly JournalEvent[], options: { skippe
       case 'unknown-side-effects':
         marks.set(keyOf(event.epic, event.ticket), { epic: event.epic, ticket: event.ticket, actions: [...event.actions] })
         included.delete(keyOf(event.epic, event.ticket))
-        if (event.epic === epic) unheld.delete(event.ticket)
         break
       case 'side-effects-checked':
         if (!marks.delete(keyOf(event.epic, event.ticket))) break
