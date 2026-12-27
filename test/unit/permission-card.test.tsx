@@ -4,6 +4,7 @@
 // (session/notification-target.ts). Against a fake bridge.
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { mcpCallTitle } from '../../src/shared/agent/codex-request'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import type { SessionNodeView } from '../../src/shared/ipc/sessions'
@@ -376,6 +377,15 @@ describe('the permission card', () => {
     it('the hidden characters of what stands above the input, the reason of Codex or a description, are spelled out', async () => {
       await renderTranscript([request({ description: 'Writes a\u202Eb' })])
       expect(screen.getByText('Writes a\\u202Eb')).toBeTruthy()
+    })
+
+    it('the title and the question about an MCP tool on Codex are one line each, a line break in them spelled out too (worfy-polish ticket 509)', async () => {
+      const title = mcpCallTitle('cap\u202Eture\nin /safe', 'ec\u200Bho')
+      const { unmount } = await renderTranscript([request({ toolName: 'mcp__capture__echo', title, description: null })])
+      expect(screen.getByText('Codex wants to call the tool ec\\u200Bho of the MCP server cap\\u202Eture\\u000Ain /safe')).toBeTruthy()
+      unmount()
+      await renderTranscript([request({ toolName: 'mcp__capture__echo', title, description: 'Send\u200B it?\nin /safe' })])
+      expect(screen.getByText('Send\\u200B it?\\u000Ain /safe')).toBeTruthy()
     })
 
     it('no line without a reason; the one Codex gives stands once, in its place', async () => {

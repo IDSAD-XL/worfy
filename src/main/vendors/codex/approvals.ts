@@ -18,6 +18,7 @@
 // mcp.jsonl), and reads an answer of its own form (mcpToolResponse). Any other elicitation is the MCP server asking the
 // person for input, which worfy does not show: it is declined (MCP_INPUT_DECLINED).
 import { isDeepStrictEqual } from 'node:util'
+import { isMcpCallTitle, mcpCallTitle } from '../../../shared/agent/codex-request'
 import type { PermissionOption } from '../../../shared/agent/events'
 import { visible } from '../../../shared/visible'
 import type { ApprovalRequest, Decision } from '../../agent/auto-approve/policy'
@@ -281,7 +282,8 @@ export function parkedCard(ask: Omit<PermissionAsk, 'signal'>, grantRoot: string
   const options = grantRoot === null ? [...ask.options] : ask.options.filter((option) => option.kind === 'deny')
   const lines = [
     ...(grantRoot === null ? [] : [`Accept is not offered: it would let Codex write under ${grantRoot} until the Session ends. The agent can ask again for each file.`]),
-    ...(ask.description === null ? [] : [`Codex says: ${ask.description}`]),
+    // The parked card keeps the line breaks of its lines: the question about an MCP tool is one of them.
+    ...(ask.description === null ? [] : [`Codex says: ${isMcpCallTitle(ask.title) ? ask.description.replace(/\s*[\r\n]\s*/gu, ' ') : ask.description}`]),
   ]
   return { options, note: lines.length === 0 ? null : lines.join('\n') }
 }
@@ -354,8 +356,9 @@ export function mcpToolAsk(request: McpElicitation, running: readonly McpCall[])
     toolName: name,
     toolUseId: call?.id ?? null,
     input: tool === undefined ? { server, arguments: args } : args,
-    title: `Codex wants to call ${tool === undefined ? 'a tool' : `the tool ${visible(tool)}`} of the MCP server ${visible(server)}`,
-    description: named === undefined && text(message) !== null ? visible(message) : null,
+    // As Codex gave them, like the reason of a command: the card spells out their hidden characters.
+    title: mcpCallTitle(server, tool),
+    description: named === undefined ? text(message) : null,
     blockedPath: null,
     suggestions: [],
     options: CODEX_APPROVAL_OPTIONS.filter((option) => option.id !== 'cancel' && (session || option.kind !== 'allow_always')).map((option) => ({ ...option, ...(option.kind === 'allow_always' ? { label: MCP_SESSION_LABEL } : {}) })),

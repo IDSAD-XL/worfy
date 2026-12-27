@@ -481,7 +481,7 @@ export class TicketPathReader {
   }
 
   /** The changes of the Ticket file's Status line, from the git repository its Tickets root is in. */
-  private async statusEvents(root: string, ref: TicketRef, ticket: string, unread: Unread): Promise<StageEventFact[]> {
+  private async statusEvents(root: string, base: string | undefined, ref: TicketRef, ticket: string, unread: Unread): Promise<StageEventFact[]> {
     const events: StageEventFact[] = []
     const ticketsRoot = this.options.ticketsRoot === undefined ? join(root, '.scratch') : await this.options.ticketsRoot(root)
     const where = await this.git(ticketsRoot, ['rev-parse', '--show-toplevel', '--show-prefix'])
@@ -490,7 +490,7 @@ export class TicketPathReader {
       // Its own file only, `NN-<slug>.md` or `NN.md`.
       const files = [`${prefix}${ref.epic}/issues/${pad(ref.num)}-*.md`, `${prefix}${ref.epic}/issues/${pad(ref.num)}.md`]
       try {
-        for (const change of await readTicketStatusChanges({ repo: top, since: HISTORY_SINCE, prefix, pathspec: files, lines: this.lines })) {
+        for (const change of await readTicketStatusChanges({ repo: top, base, since: HISTORY_SINCE, prefix, pathspec: files, lines: this.lines })) {
           if (change.epic === ref.epic && Number(change.ticket) === ref.num) events.push({ ticket, at: change.at, source: 'git', event: 'status', state: change.to })
         }
       } catch (error) {
@@ -519,7 +519,7 @@ export class TicketPathReader {
       const profile = shared?.profile ?? (await this.options.profile(root))
       const unread: Unread = { problems: [], passing: false }
       const { problems } = unread
-      const events = await this.statusEvents(root, ref, ticket, unread)
+      const events = await this.statusEvents(root, profile.mainBranch, ref, ticket, unread)
 
       // GitHub, for a Project whose Tickets end with a PR; null — gh did not answer, so no Ticket is known to have no PR.
       const branch = branchOfTicket(ref)

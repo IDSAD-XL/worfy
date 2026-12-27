@@ -35,7 +35,7 @@ import { ClaudeHomeSubscriptions, claudeHomeHandlers } from '../../src/main/ipc/
 import { appUrlMatcher, registerIpc, type IpcMainLike } from '../../src/main/ipc/index'
 import { claudeCanUseTool } from '../../src/main/vendors/claude/session'
 import { NO_CODEX_SESSIONS, type CodexSessions } from '../../src/main/vendors/codex/sessions-on-canvas'
-import { approvalAsk, type CodexApprovalRequest } from '../../src/main/vendors/codex/approvals'
+import { approvalAsk, mcpToolAsk, type CodexApprovalRequest, type McpElicitation } from '../../src/main/vendors/codex/approvals'
 import { codexSubagentTree, type CodexSubagents } from '../../src/main/vendors/codex/subagents'
 import type { Thread } from '../../src/main/vendors/codex/protocol/ts/v2/Thread'
 import type { ThreadItem } from '../../src/main/vendors/codex/protocol/ts/v2/ThreadItem'
@@ -469,6 +469,23 @@ describe('what a live Session sends (audit-2026-12-21 ticket 11)', () => {
     void gate.ask({ ...approvalAsk(request, undefined), signal })
     void claudeCanUseTool(gate)('Bash', { command: 'git push' }, { signal, decisionReason: `guard: \u001B[1m${KEY}\u001B[22m is in the command` })
     expect(eventsOf(b.linkedEvents)).toMatchObject([{ description: 'Push to \u200B‹WORD_1›' }, { reason: `guard: ${keyPlaceholder} is in the command` }])
+    gate.cancelAll()
+  })
+
+  it('the question about a call of an MCP tool on Codex: a word right after a hidden character is masked in the names and in the question (worfy-polish ticket 509)', async () => {
+    const b = await started()
+    b.answers.ownWords = ['Borealis']
+    const gate = new PermissionGate((event) => b.sink()(SESSION.id, event), () => undefined)
+    const asks = (serverName: string, message: string): void => {
+      const params = { threadId: 't', turnId: 'u', serverName, mode: 'form', message, requestedSchema: { type: 'object', properties: {} }, _meta: { codex_approval_kind: 'mcp_tool_call', tool_params: {} } }
+      void gate.ask({ ...mcpToolAsk({ id: 1, method: 'mcpServer/elicitation/request', params } as unknown as McpElicitation, []), signal: new AbortController().signal })
+    }
+    asks('x\u200BBorealis', 'Allow the x MCP server to run tool "read\u200BBorealis"?')
+    asks('mail', 'Send it to \u200BBorealis?')
+    expect(eventsOf(b.linkedEvents)).toMatchObject([
+      { title: 'Codex wants to call the tool read\u200B‹WORD_1› of the MCP server x\u200B‹WORD_1›' },
+      { title: 'Codex wants to call a tool of the MCP server mail', description: 'Send it to \u200B‹WORD_1›?' },
+    ])
     gate.cancelAll()
   })
 

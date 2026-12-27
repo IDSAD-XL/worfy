@@ -27,7 +27,7 @@
 //   ticket-continued lines and whether it was set aside (ticket-set-aside).
 // - The Stop a person asked: a run-stopping without a run-continued after it. A Run cut off with one is not to go
 //   on: the start of the app ends it (run.ts, readCutOff; worfy-polish ticket 315). `stoppingLeft`: the Tickets that
-//   line says nobody works on, for the run-stopped the start writes (worfy-polish ticket 499).
+//   line says nobody works on, their status the same since, for the run-stopped the start writes (worfy-polish tickets 499, 509).
 // - The end: run-stopped's reason and Tickets. The Run is cut off when it has no run-stopped: suspended
 //   (run-suspended), or the app was killed (the Flight Recorder
 //   gives such a Run the outcome `cut-off`, src/shared/flight-recorder/facts.ts). A run-suspended after its
@@ -90,7 +90,7 @@ const STOPPED_ON: ReadonlySet<string> = new Set(['blocked-tickets', 'waits-owner
  */
 export const leavesCutOffWave = (reason: string): boolean => !STOPPED_ON.has(reason)
 
-/** A Ticket a person gave back by Checked, include, and its status then as the journal last had it; null: not known. */
+/** A Ticket a person gave back by Checked, include, and its status then as the journal last had it; null: not known, and it is held as any other (run.ts, checkIn). */
 export interface UnheldTicket {
   ticket: string
   status: Pick<Extract<JournalEvent, { kind: 'ticket-status' }>, 'state' | 'statusAt' | 'reason' | 'waits'> | null
@@ -141,7 +141,7 @@ export interface RunCheckpoint {
   ladder: { epic: string; ticket: string; continued: number; setAside: boolean }[]
   /** The Stop a person asked, by the reason its run-stopped is to say; null when none, or when the Run went on since. */
   stopping: string | null
-  /** The Tickets the line of that Stop leaves to the next Run; none without them, and in a journal from before worfy-polish ticket 499. */
+  /** The Tickets the line of that Stop leaves to the next Run, their status the same since; none without them, and in a journal from before worfy-polish ticket 499. */
   stoppingLeft: string[]
   /** The Run's run-stopped; null without one. */
   stopped: { reason: string; tickets: string[]; at: string } | null
@@ -258,6 +258,8 @@ export function runCheckpoint(events: readonly JournalEvent[], options: { skippe
         if (event.epic !== epic) break
         held = held.filter((ticket) => ticket !== event.ticket)
         unheld.delete(event.ticket)
+        // Since the line of the Stop: it is done, or somebody's (worfy-polish ticket 509).
+        stoppingLeft = stoppingLeft.filter((ticket) => ticket !== event.ticket)
         statuses.set(event.ticket, { state: event.state, statusAt: event.statusAt, reason: event.reason, waits: event.waits })
         if (open === null) break
         if (event.state === 'done' || event.state === 'blocked') open.out.add(event.ticket)

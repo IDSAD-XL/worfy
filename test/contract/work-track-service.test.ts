@@ -846,6 +846,23 @@ describe('the live Work track (worfy-agent-turn ticket 09)', () => {
     work.dispose()
   })
 
+  it('reads the Ticket status from the main branch the Profile names (worfy-polish ticket 509)', async () => {
+    git(repo, '2026-03-04T08:05:00Z', 'branch', '-m', 'main', 'trunk')
+    git(repo, '2026-03-04T08:05:00Z', 'branch', 'main', 'trunk~1')
+    git(repo, '2026-03-04T08:05:00Z', 'checkout', '-q', 'main')
+    const statuses = async (over: Partial<WorkTrackOptions>): Promise<string[]> => statusesOf(await service(over).read(PROJECT, WEEK, { wait: true }))
+    const asked: string[] = []
+    const mainBranch = async (root: string): Promise<string> => {
+      asked.push(root)
+      return 'trunk'
+    }
+    expect(await statuses({ mainBranch })).toEqual(['05 open → claimed'])
+    expect(asked).toEqual([repo])
+    // On `main` nobody claimed it.
+    expect(await statuses({ mainBranch: async () => null })).toEqual([])
+    expect(await statuses({})).toEqual([])
+  })
+
   it('reads the Ticket status again on a change of a Ticket file, at most once a minute', async () => {
     const { work, signal, sent, subscriber, after } = live()
     const answer = await work.watch(PROJECT, WEEK, subscriber())

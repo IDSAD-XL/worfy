@@ -2,10 +2,10 @@
 //
 // In Full mode with the Tickets in git, the list of Epics and Tickets, the specs, the text of the Tickets, the
 // state file and the ADRs are read from the Project's main branch, never from the working tree of its folder: the
-// folder may lag behind, sit on a detached HEAD or on a branch, and hold untracked files. The main branch is
-// `refs/remotes/origin/HEAD`, else `refs/remotes/origin/<main>`, for a Project whose Tickets end with a PR
-// (`workflow.finish` `pr-green-ci`, or none named); the local `refs/heads/<main>` for one whose Tickets are merged
-// locally (`local-green`). `<main>` is the branch of the Profile's `worktree.base`, else `main`. In `local-green` a folder
+// folder may lag behind, sit on a detached HEAD or on a branch, and hold untracked files. `mainBranch` names that branch:
+// the one of the Profile's `worktree.base`, else the one `refs/remotes/origin/HEAD` points to, else `main` or `master`. It is
+// the branch of `origin` for a Project whose Tickets end with a PR (`workflow.finish` `pr-green-ci`, or none named), and
+// the local branch for one whose Tickets are merged locally (`local-green`). In `local-green` a folder
 // that stands on `<main>` or on a Ticket's branch is read as it is: there the Harness writes the status (`ticket
 // claim`) and does not commit it yet; a detached folder or one on any other branch reads the local `<main>`.
 //
@@ -20,6 +20,7 @@ import { realpath, stat } from 'node:fs/promises'
 import * as nativePath from 'node:path'
 import { parseTicketBranch } from '../../shared/workflow/ticket-ref'
 import type { WorkflowSourceView } from '../../shared/workflow/types'
+import { localName } from '../changes/base'
 import type { FetchStatus } from './fetch'
 
 /** Runs git in `cwd` with `args` and answers its stdout; rejects when git fails. */
@@ -95,10 +96,98 @@ export interface SourceLayout {
 
 const TREE: WorkingTree = Object.freeze({ kind: 'tree', reason: null, sha: null, fetchBranch: null })
 
-/** The name of the main branch: `worktree.base` without `origin/` or `refs/heads/`, else `main`. */
-export function mainBranchName(base: string | null | undefined): string {
-  const name = (base ?? '').trim().replace(/^refs\/(?:heads|remotes\/origin)\//u, '').replace(/^origin\//u, '')
-  return name === '' ? 'main' : name
+/** A branch on the server of a remote. */
+export interface BasePlace {
+  remote: string
+  branch: string
+}
+
+/**
+ * The branches `base`, a `worktree.base`, may stand for in a clone with `remotes`: `origin/develop` and `develop` are the one
+ * of origin. `upstream/dev`, with a remote `upstream`, is a branch of origin with that whole name or else `dev` of upstream, in
+ * this order (`harness/bin/land` takes the remote alone). Of two remotes that fit, the longer name.
+ */
+export function basePlaces(base: string, remotes: readonly string[]): [BasePlace, BasePlace?] {
+  const own: BasePlace = { remote: 'origin', branch: localName(base) }
+  const name = base.trim().replace(/^refs\/remotes\//u, '')
+  const [remote] = remotes.filter((each) => name.startsWith(`${each}/`) && name.length > each.length + 1).sort((a, b) => b.length - a.length)
+  if (remote === undefined || remote === 'origin') return [own]
+  const other: BasePlace = { remote, branch: name.slice(remote.length + 1) }
+  // Written in full it is that remote's, and no branch of origin.
+  return name === base.trim() ? [own, other] : [other]
+}
+
+/** The main branch of a repository, as `mainBranch` found it. */
+export interface MainBranch {
+  /** Its name without a remote: `main`, `master`, `feature/main`. The name it would have when the repository has no such branch. */
+  name: string
+  /** The remote it is a branch of. */
+  remote: string
+  /** The ref found: a local branch, or a branch of a remote as the last fetch left it. Null when there is none. */
+  commit: { ref: string; sha: string; at: number } | null
+}
+
+/** The main branches of a repository whose Profile names none, in the order looked for. */
+const UNNAMED: readonly BasePlace[] = [{ remote: 'origin', branch: 'main' }, { remote: 'origin', branch: 'master' }]
+
+/**
+ * The main branch of the repository `ask` runs git in (its stdout, '' when git failed): the one place that names it
+ * (worfy-polish ticket 509). `base` is `worktree.base` of the Profile as it is written.
+ * - Named by the Profile: the branch of the whole name, else the one of its name on the remote it begins with
+ *   (basePlaces). The remotes are the repository's own, so `feature/main` is never `main` without a remote `feature`.
+ * - Not named: `main`, the branch the remote's HEAD points to, `master`. Of a remote its HEAD comes first.
+ * `where`: `local` — the local branch; `origin` — the branch of `origin`, the only remote worfy fetches; `remotes` — of
+ * the remote the Profile names too. A named branch that `origin` or its remote does not have gives way to the remote's HEAD.
+ */
+export async function mainBranch(ask: (args: string[]) => Promise<string>, base: string | null | undefined, where: 'local' | 'origin' | 'remotes'): Promise<MainBranch> {
+  const written = (base ?? '').trim()
+  const named = localName(written)
+  const remotes = where !== 'origin' && named.includes('/') ? (await ask(['remote'])).split(/\r?\n/u).filter((name) => name !== '') : []
+  const places = named === '' ? UNNAMED : basePlaces(written, remotes).flatMap((place) => place ?? [])
+  const refOf = ({ remote, branch }: BasePlace): string => (where === 'local' ? `refs/heads/${branch}` : `refs/remotes/${remote}/${branch}`)
+
+  const rows = new Map<string, { sha: string; symref: string; at: number }>()
+  const list = async (refs: readonly string[]): Promise<void> => {
+    const listed = await ask(['for-each-ref', '--format=%(refname)%00%(objectname)%00%(symref)%00%(committerdate:unix)', ...refs])
+    for (const line of listed.split('\n')) {
+      const [ref, sha, symref, at] = line.replace(/\r$/u, '').split('\0')
+      if (ref && sha && /^[0-9a-f]{40,64}$/u.test(sha)) rows.set(ref, { sha, symref: symref ?? '', at: Number(at) * 1000 || 0 })
+    }
+  }
+  const found = (place: BasePlace, ref = refOf(place)): MainBranch | null => {
+    const row = rows.get(ref)
+    return row === undefined ? null : { name: place.branch, remote: place.remote, commit: { ref, sha: row.sha, at: row.at } }
+  }
+  const first = (among: readonly BasePlace[]): MainBranch | null => among.map((place) => found(place)).find((each) => each !== null) ?? null
+
+  // A Profile that names a local branch means it: no HEAD stands in for it.
+  const asksHead = where !== 'local' || named === ''
+  await list([...places.map(refOf), ...(!asksHead ? [] : where === 'origin' ? ['refs/remotes/origin/HEAD'] : ['refs/remotes/*/HEAD'])])
+  const heads = [...rows].flatMap(([ref, row]) => {
+    const remote = /^refs\/remotes\/([^/]+)\/HEAD$/u.exec(ref)?.[1]
+    if (remote === undefined) return []
+    const own = `refs/remotes/${remote}/`
+    return [{ remote, ref: row.symref || ref, sha: row.sha, at: row.at, branch: row.symref.startsWith(own) ? row.symref.slice(own.length) : null }]
+  })
+  // The HEAD of the only remote when there is no origin's.
+  const head = heads.find((each) => each.remote === 'origin') ?? (heads.length === 1 ? heads[0] : undefined)
+  const missing: MainBranch = named === '' ? { name: head?.branch ?? 'main', remote: head?.remote ?? 'origin', commit: null } : { name: places.at(-1)!.branch, remote: places.at(-1)!.remote, commit: null }
+
+  if (where === 'local') {
+    if (named !== '') return first(places) ?? missing
+    const main = found(UNNAMED[0]!)
+    if (main !== null) return main
+    if (head?.branch) {
+      const place = { remote: head.remote, branch: head.branch }
+      await list([refOf(place)])
+      const local = found(place)
+      if (local !== null) return local
+    }
+    return found(UNNAMED[1]!) ?? missing
+  }
+  const atHead: MainBranch | null = head === undefined ? null : { name: head.branch ?? places[0]!.branch, remote: head.remote, commit: { ref: head.ref, sha: head.sha, at: head.at } }
+  if (named !== '') return first(places) ?? atHead ?? missing
+  return (head?.remote === 'origin' ? atHead : null) ?? first(places) ?? atHead ?? missing
 }
 
 /** `path` relative to `from` with `/` between the parts, or null when it is outside `from`. */
@@ -193,32 +282,22 @@ export async function resolveSource(root: string, layout: SourceLayout, options:
   if (found === null) return TREE
   const { top, ticketsRel, rootRel } = found
 
-  const name = mainBranchName(layout.mainBranch)
+  // git that fails is read as a ref that does not resolve.
+  const ask = (args: string[]): Promise<string> => git(root, args).catch(() => '')
   const local = layout.finish === 'local-green'
+  let branch: string | null = null
   if (local) {
     // In local-green the folder is where the Harness writes the status: `ticket claim` changes the Ticket file there,
     // on main or on the Ticket's branch, and that edit is not committed yet. A folder that stands on main or on a
     // Ticket's branch is that place and is read as it is; one that is detached or on any other branch is not, and
     // the local main is read instead.
-    const head = await git(root, ['symbolic-ref', '-q', 'HEAD']).then((out) => out.trim(), () => '')
-    const branch = head.startsWith('refs/heads/') ? head.slice('refs/heads/'.length) : null
-    if (branch !== null && (branch === name || parseTicketBranch(branch) !== null)) return TREE
+    const head = (await ask(['symbolic-ref', '-q', 'HEAD'])).trim()
+    branch = head.startsWith('refs/heads/') ? head.slice('refs/heads/'.length) : null
+    if (branch !== null && parseTicketBranch(branch) !== null) return TREE
   }
-  const wanted = local ? [`refs/heads/${name}`] : ['refs/remotes/origin/HEAD', `refs/remotes/origin/${name}`]
-  const rows = new Map<string, { sha: string; symref: string; at: number }>()
-  try {
-    const listed = await git(root, ['for-each-ref', '--format=%(refname)%00%(objectname)%00%(symref)%00%(committerdate:unix)', ...wanted])
-    for (const line of listed.split('\n')) {
-      const [ref, sha, symref, at] = line.replace(/\r$/u, '').split('\0')
-      if (ref && sha && /^[0-9a-f]{40,64}$/u.test(sha)) rows.set(ref, { sha, symref: symref ?? '', at: Number(at) * 1000 })
-    }
-  } catch {
-    // Read as a ref that does not resolve.
-  }
-  const head = rows.get('refs/remotes/origin/HEAD')
-  const named = rows.get(wanted.at(-1)!)
-  const hit = local ? named : head ?? named
-  if (hit === undefined) {
+  const { name, commit } = await mainBranch(ask, layout.mainBranch, local ? 'local' : 'origin')
+  if (branch === name) return TREE
+  if (commit === null) {
     const reason = local
       ? `the main branch ${name} does not resolve in ${top}: the Project folder is read`
       : `neither origin/HEAD nor origin/${name} resolves in ${top}: the Project folder is read`
@@ -228,9 +307,7 @@ export async function resolveSource(root: string, layout: SourceLayout, options:
     const origin = local ? false : await git(root, ['remote', 'get-url', 'origin']).then((out) => out.trim() !== '', () => false)
     return { kind: 'tree', reason, sha, fetchBranch: origin ? name : null }
   }
-  const ref = hit === head && head.symref !== '' ? head.symref : hit === head ? 'refs/remotes/origin/HEAD' : wanted.at(-1)!
-  const fetchBranch = local ? null : ref.startsWith('refs/remotes/origin/') && ref !== 'refs/remotes/origin/HEAD' ? ref.slice('refs/remotes/origin/'.length) : name
-  return { kind: 'ref', ref, sha: hit.sha, committedAt: Number.isFinite(hit.at) ? hit.at : 0, top, ticketsRel, rootRel, fetchBranch }
+  return { kind: 'ref', ref: commit.ref, sha: commit.sha, committedAt: commit.at, top, ticketsRel, rootRel, fetchBranch: local ? null : name }
 }
 
 /** A key that changes when a read would give something else: another ref or commit, or the working tree. */

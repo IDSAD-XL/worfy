@@ -248,6 +248,12 @@ describe('what a person asked before the restart (worfy-polish ticket 315)', () 
     expect(read(left, suspended, continued)).toMatchObject({ stopping: null, stoppingLeft: [] })
   })
 
+  it('a Ticket of that line whose status changed after it is not among them: it is done, or somebody has claimed it (worfy-polish 509)', () => {
+    const left = line('alpha', { kind: 'run-stopping', reason: 'user-stop', wave: 1, tickets: [], inWork: [], left: ['01', '02'] })
+    for (const state of ['done', 'claimed'] as const) expect(read(left, line('alpha', { kind: 'ticket-status', ticket: '01', state })), state).toMatchObject({ stopping: 'user-stop', stoppingLeft: ['02'] })
+    expect(read(line('alpha', { kind: 'ticket-status', ticket: '01', state: 'claimed' }), left)?.stoppingLeft).toEqual(['01', '02'])
+  })
+
   it('a run-suspended after the run-stopped, as the version before wrote it at a quit during a Force stop: the Run has ended', () => {
     expect(read(stopped, suspended)).toMatchObject({ stopped: { reason: 'user-force-stop' }, cutOff: null, resumable: ['01'] })
     expect(read(stopped, suspended, continued)).toMatchObject({ stopped: null, cutOff: { after: 'crash' } })

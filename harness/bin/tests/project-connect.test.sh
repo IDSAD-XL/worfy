@@ -784,6 +784,94 @@ EOF
     [ -z "$(git -C "$HARNESS_HOME" status --porcelain)" ] && ok "nothing is left uncommitted after them" || bad "HARNESS_HOME is dirty: $(git -C "$HARNESS_HOME" status --porcelain)"
 fi
 
+# --- the qmd field of one connection beside another one ----------------------------------------------
+# The qmd step runs without the lock, so another connection may commit during it, or be writing when it ends. The
+# stand-in of qmd-collections writes the field and then does what the case needs, at that very moment.
+printf 'downloaded\n' >"$HARNESS_HOME/qmd-models"
+subject_of() { git -C "$HARNESS_HOME" log -1 --format=%s "$1"; }
+files_of() { git -C "$HARNESS_HOME" show --format= --name-only "$1" | sort | tr '\n' ' '; }
+# connect_with <name> <stand-in, a shell script> [NAME=value]…: connects <name>; its exit code in rc, its output in $T/<name>.out
+connect_with() {
+    local name="$1" stub="$2"
+    shift 2
+    repo "$T/$name"
+    draft "$name" full null "$T/$name" >"$T/$name.json"
+    chmod +x "$stub"
+    env "$@" PROJECT_CONNECT_QMD="$QMD_STUB" PROJECT_CONNECT_QMD_BIN="$(stub_bin "$stub")" "$CONNECT" <"$T/$name.json" >"$T/$name.out" 2>&1
+    rc=$?
+}
+
+# Another connection is committed whole during the qmd step: its commit stays as it was.
+repo "$T/during-b"
+draft during-b full null "$T/during-b" >"$T/during-b.json"
+cat >"$T/bin/qmd-during" <<STUB
+#!/bin/sh
+"$T/bin/qmd-collections" "\$1"
+"$CONNECT" --no-qmd <"$T/during-b.json" >"$T/during-b.out" 2>&1
+git -C "\$HARNESS_HOME" rev-parse HEAD >"$T/during-b.sha"
+exit 0
+STUB
+connect_with during-a "$T/bin/qmd-during"
+[ "$rc" = 0 ] && grep -qF '"reason": null' "$T/during-a.out" && ok "a connection with another one during its qmd step is written" || bad "during-a: exit $rc: $(cat "$T/during-a.out")"
+[ "$(git -C "$HARNESS_HOME" rev-parse HEAD~1)" = "$(cat "$T/during-b.sha")" ] && ok "the commit of the other connection is not amended" || bad "the history beside during-b: $(git -C "$HARNESS_HOME" log -4 --format='%h %s')"
+[ "$(subject_of HEAD~1)/$(subject_of HEAD~2)" = "Connect the project during-b/Connect the project during-a" ] && ok "both connections have their commit" || bad "the commits: $(git -C "$HARNESS_HOME" log -4 --format=%s)"
+[ "$(files_of HEAD)" = "projects/during-a/profile.json " ] && ok "the qmd field has a commit of its own, with that one file" || bad "the last commit holds $(files_of HEAD)"
+check "that commit says what it is" 0 "Set the qmd collections of the project during-a" subject_of HEAD
+check "the qmd field is in it" 0 "during-a-docs" git -C "$HARNESS_HOME" show HEAD:projects/during-a/profile.json
+[ -z "$(git -C "$HARNESS_HOME" status --porcelain -- projects gate)" ] && ok "nothing is left uncommitted after both" || bad "HARNESS_HOME is dirty: $(git -C "$HARNESS_HOME" status --porcelain -- projects gate)"
+
+# Another connection writes as the qmd step ends: the field waits for its lock.
+if on_windows; then
+    echo "skip the qmd field beside a connection held half-way: node on Windows starts no shell stub for git"
+else
+    repo "$T/beside-b"
+    draft beside-b silent null "$T/beside-b" >"$T/beside-b.json"
+    hold="$T/hold-beside"
+    mkdir -p "$hold"
+    touch "$hold/hold-waiting" "$hold/resume-waiting"
+    # The other connection is held in its git init, under the lock, by the stub git of the cases above.
+    cat >"$T/bin/qmd-beside" <<STUB
+#!/bin/sh
+"$T/bin/qmd-collections" "\$1"
+(
+    env -u PROJECT_CONNECT_LOCK_SYNC HOLD="$hold" PATH="$T/slow:\$PATH" "$CONNECT" --no-qmd <"$T/beside-b.json"
+    echo "\$?" >"$hold/rc2"
+) >"$hold/out2" 2>&1 &
+i=0
+while [ ! -e "$hold/in-init" ] && [ "\$i" -lt 600 ]; do i=\$((i + 1)); sleep 0.05; done
+exit 0
+STUB
+    (
+        connect_with beside-a "$T/bin/qmd-beside" PROJECT_CONNECT_LOCK_SYNC="$hold" PROJECT_CONNECT_LOCK_WAIT_MS=60000
+        echo "$rc" >"$hold/rc1"
+    ) &
+    pid1=$!
+    wait_for_any "$hold/waiting" "$hold/rc1" || bad "beside-a neither waited nor ended"
+    [ -e "$hold/waiting" ] && ok "the qmd field waits for the connection that is writing" || bad "the qmd field was committed beside a connection that is writing"
+    touch "$hold/release"
+    wait "$pid1"
+    wait_for_any "$hold/rc2" || bad "beside-b did not end"
+    [ "$(cat "$hold/rc1")/$(cat "$hold/rc2")" = 0/0 ] && ok "both connections are written" || bad "exit $(cat "$hold/rc1")/$(cat "$hold/rc2"): $(cat "$T/beside-a.out" "$hold/out2")"
+    [ "$(subject_of HEAD)/$(subject_of HEAD~1)/$(subject_of HEAD~2)" = "Set the qmd collections of the project beside-a/Connect the project beside-b/Connect the project beside-a" ] &&
+        ok "the qmd field is committed after the other connection" || bad "the commits: $(git -C "$HARNESS_HOME" log -4 --format=%s)"
+    [ -z "$(git -C "$HARNESS_HOME" status --porcelain -- projects gate)" ] && ok "nothing is left uncommitted after the two" || bad "HARNESS_HOME is dirty: $(git -C "$HARNESS_HOME" status --porcelain -- projects gate)"
+fi
+
+# The lock is not given back in time: the connection holds, and the answer says what is not committed.
+cat >"$T/bin/qmd-locked" <<STUB
+#!/bin/sh
+"$T/bin/qmd-collections" "\$1"
+mkdir "\$HARNESS_HOME/.project-connect.lock"
+exit 0
+STUB
+connect_with locked "$T/bin/qmd-locked" PROJECT_CONNECT_LOCK_WAIT_MS=200
+[ "$rc" = 0 ] && grep -qF '"status": "added"' "$T/locked.out" && grep -qF 'the qmd field of profile.json is not committed: another project-connect holds the lock' "$T/locked.out" &&
+    ok "a lock not given back in time: the connection holds, with the reason" || bad "locked: exit $rc: $(cat "$T/locked.out")"
+check "the last commit is the connection's, without the field" 0 "Connect the project locked" subject_of HEAD
+[ -d "$LOCK" ] && ok "the lock is left to its holder" || bad "the held lock is gone"
+rmdir "$LOCK"
+git -C "$HARNESS_HOME" checkout -q -- projects/locked/profile.json
+
 # A lock another writer holds: the write and the removal wait, then say so and change nothing.
 repo "$T/late"
 draft late silent null "$T/late" >"$T/late.json"

@@ -15,6 +15,7 @@ import { asksHandlers } from '../../src/main/ipc/asks'
 import { registerIpc } from '../../src/main/ipc/index'
 import { MaskingStore, maskingFile } from '../../src/main/masking/store'
 import { installNotifications, Notifier, NOTIFY_INTERVAL_MS, TicketNotes, type Note, type SharedNote, type SharedTicketNote, type TicketNote } from '../../src/main/notify'
+import { mcpCallTitle } from '../../src/shared/agent/codex-request'
 import type { AgentEvent, OpenRequestEvent } from '../../src/shared/agent/events'
 import { ASK_TEXT_MAX, type Ask, type AskList, type AskSourceSession, type ProductTurn } from '../../src/shared/asks/asks'
 import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
@@ -192,6 +193,19 @@ describe('the Asks of a Project', () => {
     live.get(ID)!.requests = [permission({ command: 'password,id\nhunter2-Zq81,1' }, `mcp__${BY_HAND}`)]
     expect((await one(WINDOW)).text).toBe(`mcp__${BY_HAND}: password,id\nhunter2-Zq81,1`)
     expect((await one(LINKED)).text).toBe('mcp__‹SECRET_1›: password,id\n‹PASSWORD_1›,1')
+  })
+
+  it('the question about an MCP tool on Codex: masked as it came, then its hidden characters spelled out, in the Ask and in the status block (worfy-polish ticket 509)', async () => {
+    const request = { ...permission({ text: 'an argument' }, 'mcp__x__read'), title: mcpCallTitle(`x\u200B${BY_HAND}\n`, 'read') } as OpenRequestEvent
+    live.get(ID)!.requests = [request]
+    expect((await one(WINDOW)).text).toBe(`Codex wants to call the tool read of the MCP server x\\u200B${BY_HAND}\\u000A`)
+    expect((await one(LINKED)).text).toBe('Codex wants to call the tool read of the MCP server x\\u200B‹SECRET_1›\\u000A')
+    const { projectStatusFacts } = await import('../../src/main/agent/app-orchestrators')
+    const { ask } = projectStatusFacts({ requests: [request], tickets: null, snapshot: null, waveEpic: null })
+    // A mask that hides the word at a boundary, as the detectors do: `\\u200B` spelled out before it ends in a letter.
+    const mask = (text: string): string => text.replace(new RegExp(`(?<![A-Za-z0-9])${BY_HAND}`, 'gu'), '‹SECRET_1›')
+    expect(ask?.(mask)).toBe('permission: Codex wants to call the tool read of the MCP server x\\u200B‹SECRET_1›\\u000A')
+    expect(requestOf(request, 1).words?.(mask)).toBe('Codex wants to call the tool read of the MCP server x\\u200B‹SECRET_1›\\u000A')
   })
 
   it('names the network access a Codex request without a command asks for, its host masked apart from the words around it', async () => {

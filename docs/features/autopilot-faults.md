@@ -134,15 +134,16 @@ included, `run-stopped` names the Ticket and the next run takes it. So it does w
 due, and the run stopped with `main-red`, or with `user-stop` because Stop was clicked while the run read the marker of a red
 main. And so it does after a Stop while the Wave with such a Ticket still waits in the Session's queue, behind a turn a person
 started say: the turn of that Wave never began. A Ticket whose status changed while it waited there, claimed again by a person,
-is not named.
+is not named, and neither is one that the last reads of the run find `done`.
 
 When the next run takes over the Session of a stopped run with a background task still alive, it holds those
 Tickets: the task may work on one of them. The run looks at the tasks again right before each Wave goes: a person may start one
 while the run waits, for the Start window say, and the claimed Tickets that Wave would take along are held then too. So is an open
 Ticket whose worktree branch cannot be read, for that branch may hold a claim. A Ticket given back by **Checked, include** is not
 held, also when the run was stopped or worfy restarted before a Wave took it: that is the person's word. Once its status changes, a
-new claim say, it is held as any other. A Wave takes the held Tickets once no such task is
-left, a later one of the same run or the first of the run after it; `held` of `wave-started`, `run-stopping` and `run-stopped` names them
+new claim say, it is held as any other; so is one whose status at that press the journal of its run does not have, for a new claim
+could not be told from the old one. A Wave takes the held Tickets once no such task is
+left, also when the last task ends after the run has decided on the Wave and before it goes: this Wave, a later one of the same run or the first of the run after it; `held` of `wave-started`, `run-stopping` and `run-stopped` names them
 until then. One whose status changes meanwhile is a person's. A run that finds nothing else to send stops, and its message names the
 held Tickets and the task, if one still runs. The start reads this list from the
 journals of the Project's runs, not from memory, so it survives a restart of the app (see [the journal as the run's
@@ -195,7 +196,7 @@ and does not appear in the Run history. While the computer sleeps the file is no
 - the changes of the queue that waited for the end of the Wave (`queue-edited`);
 - the wait the run is in (the Limits, the Start window, the budget or a retry) with its end time, and whether a wait for the
   Limits is one past 24 hours, which only Auto-continue keeps;
-- whether a person had asked the run to stop (`run-stopping`), and the Tickets that line leaves to the next run (`left`);
+- whether a person had asked the run to stop (`run-stopping`), and the Tickets that line leaves to the next run (`left`), without those whose status has changed since;
 - the count of retries and of continuations of stuck Tickets;
 - the Tickets the run before left to it, while it has sent no Wave;
 - how the run ended, and the Tickets the next run of the Epic takes along (`resumable`).
@@ -246,7 +247,7 @@ a Wave is being sent, the Orchestrator's old process exits or an earlier step of
 The hour rule and the pause of the Project below do not matter for it, and nobody has to decide. As after any
 graceful Stop, the Tickets left in work are a person's, and no Wave goes until a person starts a run. A claimed Ticket nobody
 worked on at the Stop, such as one due for a continuation while main was red or one of a Wave still in the Session's queue, stands in `left` of `run-stopping`:
-`run-stopped` names it then too, and the next run takes it along. When the line cannot
+`run-stopped` names it then too, and the next run takes it along, unless a later line says that its status has changed: it is done, or somebody's. When the line cannot
 be written, the run stays cut off with the error beside Resume and Discard, and the next start of the app tries again.
 
 When worfy starts, any other newest cut-off run of a Project goes on by itself, under the same id and in the same journal:

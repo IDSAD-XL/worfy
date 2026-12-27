@@ -261,7 +261,7 @@ describe('which main branch', () => {
     expect(problems()).toEqual([])
   })
 
-  it('the branch origin/HEAD points to comes before worktree.base, which names the branch without it', () => {
+  it('the branch worktree.base names comes before the one origin/HEAD points to, which stands in for one origin does not have', () => {
     git(other, 'checkout', '-q', '-b', 'trunk')
     commit(other, { [ONE]: 'done\n' })
     git(other, 'push', '-q', 'origin', 'trunk')
@@ -272,10 +272,61 @@ describe('which main branch', () => {
     profile.worktree.base = 'origin/trunk'
     expect(problems()).toEqual([expect.stringContaining('behind origin/trunk')])
     git(repo, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main')
-    expect(problems()).toEqual([])
+    expect(problems()).toEqual([expect.stringMatching(/behind origin\/trunk.*git pull --no-rebase origin trunk/u)])
     profile.worktree.base = 'origin/main'
     git(repo, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/trunk')
-    expect(problems()).toEqual([expect.stringMatching(/behind origin\/trunk.*git pull --no-rebase origin trunk/u)])
+    expect(problems()).toEqual([])
+    for (const base of ['origin/gone', undefined]) {
+      profile.worktree = base === undefined ? {} : { base }
+      expect(problems()).toEqual([expect.stringMatching(/behind origin\/trunk.*git pull --no-rebase origin trunk/u)])
+    }
+  })
+
+  it('an origin with a `master` alone, and no HEAD of it here', () => {
+    git(other, 'checkout', '-q', '-b', 'master')
+    commit(other, { [ONE]: 'done\n' })
+    git(other, 'push', '-q', 'origin', 'master')
+    git(repo, 'fetch', '-q', 'origin')
+    if (git(repo, 'for-each-ref', 'refs/remotes/origin/HEAD') !== '') git(repo, 'symbolic-ref', '-d', 'refs/remotes/origin/HEAD')
+    expect(problems()).toEqual([])
+    git(repo, 'update-ref', '-d', 'refs/remotes/origin/main')
+    expect(problems()).toEqual([expect.stringMatching(/behind origin\/master.*git pull --no-rebase origin master/u)])
+  })
+
+  it('the local one by its name on another remote, unless a branch has the whole name; never `main` for `feature/main`', () => {
+    profile.workflow.finish = 'local-green'
+    onMain({ [ONE]: 'done\n' })
+    git(repo, 'checkout', '-q', '-b', 'epic-a/01')
+    git(repo, 'branch', '-f', 'main', 'origin/main')
+    const behind = (name: string) => [expect.stringContaining(`(git merge ${name})`)]
+    profile.worktree.base = 'upstream/main'
+    expect(problems()).toEqual([])
+    git(repo, 'remote', 'add', 'upstream', origin)
+    expect(problems()).toEqual(behind('main'))
+    profile.worktree.base = 'refs/remotes/upstream/main'
+    expect(problems()).toEqual(behind('main'))
+    git(repo, 'branch', 'feature/main', 'main')
+    profile.worktree.base = 'feature/main'
+    expect(problems()).toEqual(behind('feature/main'))
+    git(repo, 'branch', 'upstream/main', 'HEAD')
+    profile.worktree.base = 'upstream/main'
+    expect(problems()).toEqual([])
+  })
+
+  it('the local one where the profile names none: `main`, the branch the HEAD of origin points to, `master`', () => {
+    profile.workflow.finish = 'local-green'
+    onMain({ [ONE]: 'done\n' })
+    git(repo, 'checkout', '-q', '-b', 'epic-a/01')
+    const behind = (name: string) => [expect.stringContaining(`(git merge ${name})`)]
+    git(repo, 'branch', '-f', 'main', 'HEAD')
+    for (const name of ['trunk', 'master']) git(repo, 'branch', name, 'origin/main')
+    git(repo, 'update-ref', 'refs/remotes/origin/trunk', 'origin/main')
+    git(repo, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/trunk')
+    expect(problems()).toEqual([])
+    git(repo, 'branch', '-D', 'main')
+    expect(problems()).toEqual(behind('trunk'))
+    git(repo, 'branch', '-D', 'trunk')
+    expect(problems()).toEqual(behind('master'))
   })
 
   it('local-green compares with the local main, not with origin', () => {

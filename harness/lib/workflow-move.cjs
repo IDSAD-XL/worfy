@@ -225,15 +225,41 @@ function atPlaceOf(root, file) {
 }
 
 /**
- * The main branch worfy shows a Full mode project from, picked as the app picks it: `origin/HEAD`, else
- * `origin/<main>`; the local `<main>` with workflow.finish "local-green". `<main>` is worktree.base, else `main`.
+ * The refs the main branch of a Full mode project may be, in the order the app looks for them. With worktree.base: the
+ * branch of that name, `main` for `origin/main`. Without: `main`, else the branch the remote's HEAD points to, else
+ * `master`. They are local with workflow.finish "local-green", where `upstream/main` is also `main` when `upstream` is a
+ * remote. Else they are origin's, the only remote the app fetches; its HEAD comes first when the profile names no branch,
+ * and stands in for a named one that origin does not have.
+ */
+function mainRefs(repo, profile) {
+    const lines = (args) => git(repo, args).stdout.split("\n").filter(Boolean)
+    const base = at(profile, "worktree.base")
+    const written = typeof base === "string" ? base.trim() : ""
+    const named = written.replace(/^refs\/(?:heads|remotes\/origin)\//, "").replace(/^origin\//, "")
+    if (at(profile, "workflow.finish") !== "local-green") {
+        const head = "refs/remotes/origin/HEAD"
+        return named ? [`refs/remotes/origin/${named}`, head] : [head, "refs/remotes/origin/main", "refs/remotes/origin/master"]
+    }
+    if (named) {
+        const full = written.replace(/^refs\/remotes\//, "")
+        const [remote] = lines(["remote"]).filter((r) => full.startsWith(`${r}/`) && full.length > r.length + 1).sort((a, b) => b.length - a.length)
+        const own = remote === undefined || remote === "origin" ? [] : [full.slice(remote.length + 1)]
+        // Written in full, `refs/remotes/upstream/main`, it is no local branch's name.
+        return [...(own.length === 0 || full === written ? [named] : []), ...own].map((name) => `refs/heads/${name}`)
+    }
+    const heads = lines(["for-each-ref", "--format=%(refname)\t%(symref)", "refs/remotes/*/HEAD"]).map((line) => line.split("\t"))
+    const [ref, points] = heads.find(([r]) => r === "refs/remotes/origin/HEAD") ?? (heads.length === 1 ? heads[0] : ["", ""])
+    const own = ref.replace(/HEAD$/, "")
+    return ["main", ...(own && points.startsWith(own) ? [points.slice(own.length)] : []), "master"].map((name) => `refs/heads/${name}`)
+}
+
+/**
+ * The main branch worfy shows a Full mode project from: the first of mainRefs there is.
  * { sha, name, bring }: its commit, its short name and the command that brings it into a folder; null when there is none.
  */
 function mainBranch(repo, profile) {
-    const base = at(profile, "worktree.base")
-    const named = (typeof base === "string" ? base.trim() : "").replace(/^refs\/(?:heads|remotes\/origin)\//, "").replace(/^origin\//, "") || "main"
     const local = at(profile, "workflow.finish") === "local-green"
-    for (const ref of local ? [`refs/heads/${named}`] : ["refs/remotes/origin/HEAD", `refs/remotes/origin/${named}`]) {
+    for (const ref of mainRefs(repo, profile)) {
         const commit = git(repo, ["rev-parse", "-q", "--verify", `${ref}^{commit}`])
         if (commit.status !== 0) continue
         // origin/HEAD points to the branch to name.

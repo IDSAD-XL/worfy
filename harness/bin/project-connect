@@ -18,7 +18,8 @@
 //                  half-way rolls back whatever was written. Only then, once the connection holds,
 //                  the qmd collections (bin/qmd-collections, only when qmd is installed and its models
 //                  were downloaded — otherwise skipped with the reason); their profile field joins
-//                  the same commit. A qmd failure is reported and undoes nothing of the connection.
+//                  the same commit, or gets one of its own when another commit came after it meanwhile. A
+//                  qmd failure is reported and undoes nothing of the connection.
 //   --no-qmd       with a write or --remove: the qmd step is skipped, with the reason "skipped: --no-qmd"
 //                  (the write leaves the profile without a qmd field; --remove leaves the collections).
 //   --remove <name>
@@ -57,7 +58,8 @@
 // ($HARNESS_HOME/.project-connect.lock, lib/write-lock.cjs) is held from reading the registry to the end of the
 // commit, or the later one would write the registry back without what the earlier one put there. The one that waits
 // gives up after 10 s with exit 1 and an error of the kind "write": nothing changed, try again. The checks alone
-// (--check, --schema-only, --facts) wait for nobody, and neither does qmd, which comes after the commit.
+// (--check, --schema-only, --facts) wait for nobody, and neither does qmd, which comes after the commit: the lock is
+// given back before it and taken once more to commit the qmd field.
 //
 // Exit codes: 0 — written or removed (or the check passed); 1 — the draft failed the schema or a check
 // (the name is taken, a `match` is already in the registry, …), --remove found no such profile or an
@@ -260,14 +262,15 @@ const writeAtomic = (file, text) => {
 // One writer of the registry at a time. Answers { release() }, or { problem } when nothing may be written. worfy
 // kills this script when it quits, so the lock of a process that is gone holds nobody up.
 const LOCK = path.join(HARNESS_HOME, ".project-connect.lock")
+const takeLock = () =>
+    takeWriteLock(LOCK, {
+        waitMs: Number(process.env.PROJECT_CONNECT_LOCK_WAIT_MS) || undefined,
+        deadOwner: true,
+        sync: process.env.PROJECT_CONNECT_LOCK_SYNC,
+    })
 const lockWrites = () => {
     try {
-        const lock = takeWriteLock(LOCK, {
-            waitMs: Number(process.env.PROJECT_CONNECT_LOCK_WAIT_MS) || undefined,
-            deadOwner: true,
-            sync: process.env.PROJECT_CONNECT_LOCK_SYNC,
-        })
-        return lock ?? { problem: `another project-connect is writing the gate registry (lock ${LOCK}): nothing was changed, try again` }
+        return takeLock() ?? { problem: `another project-connect is writing the gate registry (lock ${LOCK}): nothing was changed, try again` }
     } catch (e) {
         return { problem: `${e.message}: nothing was changed` }
     }
@@ -654,6 +657,8 @@ const undo = []
 const written = { name, profileDir, gateKeys: draft.gate.map((entry) => entry.key), workflowFolder, excludes: [], qmd: null }
 // The line that keeps the ticket worktrees of a Silent project out of git, in .git/info/exclude.
 const WORKTREES_EXCLUDE = ".claude/worktrees/"
+// The commit of this connection, by its SHA; null when git did not say it.
+let connected = null
 try {
     step("profile", () => {
         fs.mkdirSync(projectsDir, { recursive: true })
@@ -724,6 +729,7 @@ try {
         run("git", ["add", "--", ...paths], HARNESS_HOME)
         undo.push(() => spawnSync("git", ["-C", HARNESS_HOME, "reset", "-q", "--", ...paths]))
         run("git", [...commitArgs(HARNESS_HOME), "commit", "-q", "--no-verify", "-m", `Connect the project ${name}`, "--", ...paths], HARNESS_HOME)
+        connected = gitRead(HARNESS_HOME, ["rev-parse", "HEAD"])
     })
 } catch (e) {
     for (const back of undo.reverse()) {
@@ -742,7 +748,8 @@ lock.release()
 // --- qmd, after the commit -------------------------------------------------------------
 // The connection is written and committed; nothing below rolls it back. qmd-collections writes
 // qmd's index.yml (outside the Harness home, with its own dated copy) and the `qmd` field of
-// profile.json: the field goes into the same commit (--amend), so the history keeps one commit.
+// profile.json: the field goes into the same commit (--amend) while that is the last one, so the history keeps one
+// commit. The lock is free during qmd: another connection may have committed since, and its commit is not ours to amend.
 // A failed qmd-collections leaves profile.json as committed and is reported, not undone further.
 const profileRel = path.join("projects", name, "profile.json")
 const models = (() => {
@@ -763,16 +770,23 @@ const collectionsSetUp = () => {
         return false
     }
 }
-// The qmd field qmd-collections wrote into profile.json joins the connection commit.
-const amendProfile = () => {
-    const changed = spawnSync("git", ["-C", HARNESS_HOME, "status", "--porcelain", "--", profileRel], { encoding: "utf8" })
-    if (changed.status !== 0 || changed.stdout.trim() === "") return null
+// Commits the qmd field qmd-collections wrote into profile.json. Answers why it is not committed, null when it is.
+const commitQmdField = () => {
+    let lock = null
     try {
+        lock = takeLock()
+        if (lock === null) throw new Error(`another project-connect holds the lock ${LOCK}`)
+        const changed = spawnSync("git", ["-C", HARNESS_HOME, "status", "--porcelain", "--", profileRel], { encoding: "utf8" })
+        if (changed.status !== 0 || changed.stdout.trim() === "") return null
+        const last = connected !== null && gitRead(HARNESS_HOME, ["rev-parse", "HEAD"]) === connected
+        const as = last ? ["--amend", "--no-edit"] : ["-m", `Set the qmd collections of the project ${name}`]
         run("git", ["add", "--", profileRel], HARNESS_HOME)
-        run("git", [...commitArgs(HARNESS_HOME), "commit", "-q", "--no-verify", "--amend", "--no-edit", "--", profileRel], HARNESS_HOME)
+        run("git", [...commitArgs(HARNESS_HOME), "commit", "-q", "--no-verify", ...as, "--", profileRel], HARNESS_HOME)
         return null
     } catch (e) {
         return `the qmd field of profile.json is not committed: ${e.message}`
+    } finally {
+        lock?.release()
     }
 }
 if (noQmd) written.qmd = { status: "skipped", reason: "skipped: --no-qmd" }
@@ -783,10 +797,10 @@ else {
     const added = spawnSync(collectionsFile, collectionsArgs, { encoding: "utf8", env: { ...process.env, HARNESS_HOME } })
     const last = lastLine(added)
     if (added.status === 0) {
-        written.qmd = { status: "added", reason: amendProfile() }
+        written.qmd = { status: "added", reason: commitQmdField() }
     } else if (collectionsSetUp()) {
         // Only what came after (qmd update) failed. The profile keeps its qmd field, so it agrees with index.yml.
-        written.qmd = { status: "added", reason: [`the collections are set up, but qmd update failed: ${last}`, amendProfile()].filter(Boolean).join("; ") }
+        written.qmd = { status: "added", reason: [`the collections are set up, but qmd update failed: ${last}`, commitQmdField()].filter(Boolean).join("; ") }
     } else {
         spawnSync("git", ["-C", HARNESS_HOME, "checkout", "-q", "--", profileRel])
         written.qmd = { status: "skipped", reason: `qmd-collections failed: ${last}` }

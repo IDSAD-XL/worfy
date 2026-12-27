@@ -899,12 +899,13 @@ const statusKey = ({ state, statusAt, reason, waits }: { state: TicketStatusStat
 
 /**
  * `unheld` of a checkpoint goes to the run (Run.checkedIn), once the statuses are read: not a Ticket whose status is another
- * one than as a person gave it back, for it was claimed anew while no run watched.
+ * one than as a person gave it back, for it was claimed anew while no run watched. Nor one whose status then the journal does
+ * not have: nothing says that the claim is the one the person saw (worfy-polish ticket 509).
  */
 function checkIn(run: Run, unheld: readonly UnheldTicket[]): void {
   for (const { ticket, status } of unheld) {
     const num = Number(ticket)
-    if (status === null || run.statuses.get(num) === statusKey(status)) run.checkedIn.add(num)
+    if (status !== null && run.statuses.get(num) === statusKey(status)) run.checkedIn.add(num)
   }
 }
 
@@ -952,15 +953,14 @@ function setIncluded(run: Run, nums: number[]): void {
   run.cycle = cycle
 }
 
+/** The state of Ticket `num` at the last read of the statuses; null when none was read. */
+const stateOf = (run: Run, num: number): TicketStatusState | null => (JSON.parse(run.statuses.get(num) ?? '[null]') as [TicketStatusState | null])[0]
+
 /** Those of `nums` claimed at the last read of the statuses, each with its status then. */
-function claimedOf(run: Run, nums: readonly number[]): Map<number, string> {
-  const claimed = new Map<number, string>()
-  for (const num of nums) {
-    const status = run.statuses.get(num)
-    if (status !== undefined && (JSON.parse(status) as [TicketStatusState | null])[0] === 'claimed') claimed.set(num, status)
-  }
-  return claimed
-}
+const claimedOf = (run: Run, nums: readonly number[]): Map<number, string> => new Map(nums.flatMap((num) => (stateOf(run, num) === 'claimed' ? [[num, run.statuses.get(num)!]] : [])))
+
+/** Those of `nums` not `done` at the last read of the statuses. */
+const notDone = (run: Run, nums: readonly number[]): readonly number[] => nums.filter((num) => stateOf(run, num) !== 'done')
 
 /**
  * Of the Tickets the run's Waves took, how many are `done` and how many `blocked` by the last read of
@@ -999,12 +999,13 @@ const queuedClaimed = (run: Run): readonly number[] => [...run.queued].flatMap((
  * ticket 323), those whose continuation has not gone (waitingContinuation), and after a Stop those of a Wave still in the
  * Session's queue (queuedClaimed, worfy-polish ticket 503). Its run-stopped names them, and
  * checkpoint.ts gives them back by the same rule (leavesCutOffWave). None for a Run cut off before its first Wave: what
- * it was given stays resumable as in a run no restart overtook (resumableOf, ticket 333).
+ * it was given stays resumable as in a run no restart overtook (resumableOf, ticket 333). Never one whose last status is
+ * `done` (worfy-polish ticket 509).
  */
 function cutOffWave(run: Run, reason: AutopilotStopReason | null): readonly number[] {
   if (reason === null || !leavesCutOffWave(reason)) return []
-  if (run.firstWave > 0 && run.cycle.wave === run.firstWave) return run.given
-  const waiting = waitingContinuation(run)
+  if (run.firstWave > 0 && run.cycle.wave === run.firstWave) return notDone(run, run.given)
+  const waiting = notDone(run, waitingContinuation(run))
   return waiting.length === 0 && reason === 'user-stop' ? queuedClaimed(run) : waiting
 }
 
@@ -3454,6 +3455,11 @@ export class Autopilot {
     setIncluded(run, this.liveTasks(run).length > 0 ? others : [...others, ...run.held])
   }
 
+  /** Whether no background task holds the held Tickets any more, and the Wave the cycle decided on leaves one out: weighHeld counted one alive. */
+  private heldFree(run: Run): boolean {
+    return this.liveTasks(run).length === 0 && [...run.held].some((num) => run.cycle.included?.includes(num) !== true)
+  }
+
   /**
    * The claimed Tickets the next Wave would take along are held (Run.held) while a background task of the Session is alive;
    * not one a run over named Tickets leaves, nor one a person gave back by Checked, include (Run.checkedIn). Whether any was: the Wave is
@@ -3789,9 +3795,10 @@ export class Autopilot {
     }
     if (run.rushed) return
     // A background task a person started while the run waited may work on a Ticket this Wave takes along: the cycle decides
-    // again without it, on a fresh read (worfy-polish ticket 508).
-    if (this.holdForTasks(run)) {
-      await this.readAndFeed(run, 'after-wait', (tickets) => ({ type: 'wait-over', tickets, resume: run.resume }))
+    // again without it, on a fresh read (worfy-polish ticket 508). So it does with the Tickets held once the last task has
+    // ended since it decided; that read says first whether somebody has claimed one anew (worfy-polish ticket 509).
+    if (this.holdForTasks(run) || this.heldFree(run)) {
+      await this.readAndFeed(run, 'after-wait', (tickets) => ({ type: 'wait-over', tickets, resume: run.resume }), true)
       return
     }
     // A Wave the window let go without a duration to check says so while it runs (ticket 05).

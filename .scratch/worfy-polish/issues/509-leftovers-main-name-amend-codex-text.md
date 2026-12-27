@@ -1,7 +1,8 @@
 # 509 — Остатки: main с другим именем, commit подключения Project-а, вопрос Codex на Linked machine, продолжение Autopilot-а
 
 Type: task
-Status: open
+Status: claimed 2026-12-27T15:20Z
+Branch: worfy-polish/509
 Blocked by: 508
 Source: review-ы 499–503 и 507, 2026-12-26 и 2026-12-27; номера строк — main `820653d03`
 
@@ -45,3 +46,42 @@ Source: review-ы 499–503 и 507, 2026-12-26 и 2026-12-27; номера ст�
 ## Где в коде
 
 - `src/main/workflow/main-ref.ts`, `src/main/ipc/runs.ts`, `src/main/work-track/ticket-status.ts`, `harness/bin/project-connect`, `src/main/vendors/codex/approvals.ts`, `src/main/autopilot/run.ts`, `src/shared/autopilot/checkpoint.ts`
+
+## Итог
+
+Подтвердились все четыре пункта; из пункта 1 часть уже была сделана в 503, а строка `next.checkedIn.add` пункта 4 была верной, на неё
+добавлен test.
+
+1. **Main с другим именем.** После 503 локальный merge в `upstream/main` и `master` Run history и путь Ticket-а уже видели. Оставалось:
+   чтение workflow, уведомление о несохранённых файлах и правки Epic-а без `worktree.base` знали только `main`, а Work track читал
+   `origin/main`, иначе `HEAD`, и Profile не спрашивал. Теперь имя даёт одна функция `mainBranch` (`src/main/workflow/main-ref.ts`), и
+   правило 503 перешло в неё; `mainBranchName` и `localMain` убраны. Profile идёт первым. Без него: среди веток `origin` — `origin/HEAD`,
+   `main`, `master`; среди локальных — `main`, ветка из HEAD remote, `master`. Локальная `main` стоит перед HEAD вопреки порядку из
+   ticket-а: иначе Project без `worktree.base` в репозитории с `main` мог бы читаться по-новому. Имя remote снимается по списку remote-ов, поэтому
+   `feature/main` не становится `main`. В потоке с PR `worktree.base` теперь важнее `origin/HEAD`: это меняет ADR-0107, туда добавлен
+   Amendment. `harness/lib/workflow-move.cjs` выбирает main так же.
+2. **Commit подключения.** Подтверждено: amend попадал в commit другого подключения. Поле qmd теперь пишется под тем же lock-ом. Если последний
+   commit — свой, он дополняется, иначе поле получает отдельный commit. Если lock не освободился за 10 с, подключение остаётся, поле не
+   закоммичено, и ответ называет причину.
+3. **Вопрос MCP server-а Codex.** Подтверждено: слово из Own words сразу после скрытого знака уходило на Linked machine открытым. В event идёт
+   исходный текст, Masking читает его, а видимыми скрытые знаки делают карточка, Ask и status block Orchestrator-а. Карточка показывает то же, что
+   раньше; перевод строки в вопросе тоже остаётся видимым (`\u000A`). В карточке отложенного запроса он становится пробелом: там строки пишет worfy.
+4. **Autopilot после падения.**
+   - Ticket, чей статус изменился после строки Stop (`run-stopping`), больше не числится среди тех, что можно продолжить. То же без падения:
+     `run-stopped` не называет сделанный Ticket. После Force stop всё как раньше: он называет все Ticket-ы своей Wave.
+   - Если последняя задача кончилась, когда Wave уже решена, но ещё не отправлена, удержанный Ticket идёт в эту же Wave. Перед этим статусы
+     читаются заново: Ticket, занятый кем-то ещё, не берётся.
+   - Ticket из «Checked, include» без известного статуса удерживается, пока жива задача.
+   - На `next.checkedIn.add` добавлен test: mutant без строки красный.
+
+Что стоит знать:
+
+- worfy делает fetch только из `origin`, и workflow в потоке с PR читается только из него: при `worktree.base: upstream/main` это `origin/HEAD`. Ветку
+  другого remote читает только Work track.
+- `profile-set` commit-ит вне lock-а подключения: между чтением HEAD и amend остаётся промежуток в доли секунды.
+- Если задача кончилась между решением и отправкой не первой Wave Run-а, Orchestrator может получить два новых Session-а подряд: первый
+  останется пустым. Так же ведёт себя удержание из 508.
+- Передача `worktree.base` в Work track в `src/main/ipc/work-track.ts` test-ом не закрыта: сервис с ней закрыт, сборка приложения — нет.
+- 30 mutant-ов в новом коде, все красные. Сначала выжили четыре (имя main из Profile в `runs.ts`, база в пути Ticket-а и в Work track, порядок
+  Masking в Ask), на них добавлены test-ы.
+- gate fast, e2e и окно Electron не запускались; полный набор test-ов — CI.

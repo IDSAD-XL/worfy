@@ -129,7 +129,7 @@ async function harnessProject(root: string): Promise<string | null> {
  */
 export function sharedWorkTrack(): Promise<WorkTrackService> {
   shared ??= (async () => {
-    const [{ app }, { WorkTrackService }, { sharedAutopilot }, { sharedPrTracker }, { projectStore }, { layoutStore }, { harnessHomes }, { claudeHome }, { codexHistory }, { codexThere }, { SESSION_NODE_KIND }, { ORCHESTRATOR_KIND }, { isArchived }, { appTranscriptIndex }, { madeRegistry }, signals] = await Promise.all([
+    const [{ app }, { WorkTrackService }, { sharedAutopilot }, { sharedPrTracker }, { projectStore }, { layoutStore }, { harnessHomes }, { claudeHome }, { codexHistory }, { codexThere }, { SESSION_NODE_KIND }, { ORCHESTRATOR_KIND }, { isArchived }, { appTranscriptIndex }, { madeRegistry }, { projectLayouts }, signals] = await Promise.all([
       import('electron'),
       import('../work-track/service'),
       import('./autopilot'),
@@ -145,6 +145,7 @@ export function sharedWorkTrack(): Promise<WorkTrackService> {
       import('../../shared/layout/types'),
       import('../usage/transcript-index/app-index'),
       import('../agent/app-registry'),
+      import('../workflow/folder'),
       appSignals(),
     ])
     const work = new WorkTrackService({
@@ -153,6 +154,8 @@ export function sharedWorkTrack(): Promise<WorkTrackService> {
       index: appTranscriptIndex(),
       projectRoot: (projectId) => projectStore().get(projectId).path,
       harnessProject,
+      // The Profile as the workflow watch reads it, kept there: no run of `bin/profile` for this.
+      mainBranch: async (root) => (await projectLayouts().get(root)).mainBranch ?? null,
       // The Session Nodes of the Canvas, the hidden and the archived ones too: the title names the Session.
       canvas: async (projectId) =>
         layoutStore()
