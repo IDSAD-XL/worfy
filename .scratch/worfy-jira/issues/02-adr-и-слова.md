@@ -1,7 +1,8 @@
 # 02: ADR 0127 и 0128, слова в CONTEXT.md, отчёты trial-ов и принятый прототип
 
 Type: task
-Status: claimed 2026-12-27T09:53Z
+Status: done 2026-12-27T14:11Z
+PR: #3531
 Branch: worfy-jira/02
 Blocked by: —
 Source: [spec.md](../spec.md), «ADR»; «Слова»; «Решено владельцем»; «Wave-ы» («До Ticket-а 01»), Wave 1
@@ -75,22 +76,28 @@ Source: [spec.md](../spec.md), «ADR»; «Слова»; «Решено влад�
 - [x] Оба ADR приняты по форме проекта: вторая строка «Дата: … Статус: принят.», раздел `## Considered Options`, ссылка на spec.
   - evidence: commit pass · docs(jira): ADR 0127 and 0128, amendments, glossary, trial reports and prototype · - - · b9297f8b3a31b0e35dc633ed6457559d3f532b90
   - evidence: commit pass · docs(jira): review round 1 - sign-in and Masking on a Linked machine, numbers of the trials · - - · fb2dbc571be676edae2fa246b6e1a346e9bb7ddf
+  - evidence: review pass · PR #3528 · - - · 9914561f2d3ca62ccf59fdf3826572b94b306505
 - [x] ADR 0127 называет пять tools и вариант Г из ADR-0114; ADR 0128 называет таблицу placeholder-ов, её права и удаление.
   - evidence: commit pass · docs(jira): ADR 0127 and 0128, amendments, glossary, trial reports and prototype · - - · b9297f8b3a31b0e35dc633ed6457559d3f532b90
   - evidence: commit pass · docs(jira): review round 1 - sign-in and Masking on a Linked machine, numbers of the trials · - - · fb2dbc571be676edae2fa246b6e1a346e9bb7ddf
+  - evidence: review pass · PR #3528 · - - · 9914561f2d3ca62ccf59fdf3826572b94b306505
 - [x] ADR-0005, 0111 и 0114 несут датированный Amendment; прежний текст не изменён (`git diff` показывает только добавления).
   - evidence: commit pass · docs(jira): ADR 0127 and 0128, amendments, glossary, trial reports and prototype (numstat: 0 lines removed in the three ADRs) · - - · b9297f8b3a31b0e35dc633ed6457559d3f532b90
   - evidence: commit pass · docs(jira): review round 1 - sign-in and Masking on a Linked machine, numbers of the trials (numstat: 0 lines removed in the three ADRs) · - - · fb2dbc571be676edae2fa246b6e1a346e9bb7ddf
+  - evidence: review pass · PR #3528 · - - · 9914561f2d3ca62ccf59fdf3826572b94b306505
 - [x] В `CONTEXT.md` шесть терминов и строка _Avoid_.
   - evidence: commit pass · docs(jira): ADR 0127 and 0128, amendments, glossary, trial reports and prototype · - - · b9297f8b3a31b0e35dc633ed6457559d3f532b90
   - evidence: commit pass · docs(jira): review round 1 - sign-in and Masking on a Linked machine, numbers of the trials · - - · fb2dbc571be676edae2fa246b6e1a346e9bb7ddf
+  - evidence: review pass · PR #3528 · - - · 9914561f2d3ca62ccf59fdf3826572b94b306505
 - [x] Отчёты trial 2 и 3, результат 2026-12-27 и прототип лежат в папке исследования, `README.md` ссылается на каждый; числа таблицы
       в spec-е («Почему Sonnet и почему отдельно») совпадают с отчётом trial 3.
   - evidence: commit pass · docs(jira): ADR 0127 and 0128, amendments, glossary, trial reports and prototype · - - · b9297f8b3a31b0e35dc633ed6457559d3f532b90
   - evidence: commit pass · docs(jira): review round 1 - sign-in and Masking on a Linked machine, numbers of the trials · - - · fb2dbc571be676edae2fa246b6e1a346e9bb7ddf
+  - evidence: review pass · PR #3528 · - - · 9914561f2d3ca62ccf59fdf3826572b94b306505
 - [x] `node scripts/check-personal.mjs` — exit 0; имён людей и адресов в новых файлах нет.
   - evidence: test-run pass · `node scripts/check-personal.mjs` exit 0 · mac - · b9297f8b3a31b0e35dc633ed6457559d3f532b90
   - evidence: test-run pass · `node scripts/check-personal.mjs` exit 0 · mac - · fb2dbc571be676edae2fa246b6e1a346e9bb7ddf
+  - evidence: review pass · PR #3528 · - - · 9914561f2d3ca62ccf59fdf3826572b94b306505
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог

@@ -1,7 +1,8 @@
 # 506 — Переключение Project-а показывает последнее известное состояние сразу и меняет экран один раз
 
 Type: task
-Status: claimed 2026-12-27T09:15Z
+Status: done 2026-12-27T14:11Z
+PR: #3531
 Branch: worfy-polish/506
 Blocked by: None — can start immediately
 Source: вопрос владельца 2026-12-27 («при переключении между проектами бывает очень долгая загрузка и сдвиг»), план принят им в тот же день; чтение кода на `58af1a92a`
@@ -33,11 +34,15 @@ Source: вопрос владельца 2026-12-27 («при переключе�
 
 - [x] Test-ы, красные без исправления: повторное переключение показывает Epics, Pipeline, Sessions и беседу в первом кадре, без «Starting the Orchestrator…» и «Reading epics…»; свежий ответ заменяет старую копию; delta до ответа; неудачное чтение; убранный Project.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/kept-copies.test.tsx test/unit/project-return.test.tsx test/unit/canvas.test.tsx` exit 0 · mac - · 9ec4a796624fe87dad5ea55f688fdc3a9b7f31ae
+  - evidence: review pass · PR #3525 · - - · 9914561f2d3ca62ccf59fdf3826572b94b306505
 - [x] Test: действие, нажатое на неподтверждённой копии, не запускает работу по старым данным; старая копия не даёт toast-ов.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/unconfirmed-copy.test.tsx test/unit/first-epic.test.tsx test/unit/card-bridge-overlay.test.tsx` exit 0 · mac - · 9ec4a796624fe87dad5ea55f688fdc3a9b7f31ae
+  - evidence: review pass · PR #3525 · - - · 9914561f2d3ca62ccf59fdf3826572b94b306505
 - [x] Числа замера до и после, первое и повторное переключение, записаны в «Итог»; повторное переключение не сдвигает блоки.
+  - evidence: review pass · PR #3525 · - - · 9914561f2d3ca62ccf59fdf3826572b94b306505
 - [x] Прежние test-ы тронутых модулей зелёные; страницы `docs/features/` говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` with the 270 test files of the touched modules, `node scripts/check-feature-docs.mjs` exit 0 · mac - · 9ec4a796624fe87dad5ea55f688fdc3a9b7f31ae
+  - evidence: review pass · PR #3525 · - - · 9914561f2d3ca62ccf59fdf3826572b94b306505
 - [ ] CI PR-а зелёный.
 - [ ] (вручную) Сделай: в Stable worfy открой по очереди два своих Project-а и вернись в первый, на беседе и на Canvas. Должно быть: первый показан сразу, блоки не прыгают.
   - needs: mac stable

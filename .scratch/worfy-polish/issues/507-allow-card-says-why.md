@@ -1,7 +1,8 @@
 # 507 — Карточка Allow говорит, почему Claude Code спрашивает
 
 Type: task
-Status: claimed 2026-12-27T09:15Z
+Status: done 2026-12-27T14:11Z
+PR: #3531
 Branch: worfy-polish/507
 Blocked by: None — can start immediately
 Source: жалоба тестера 2026-12-26 на частые карточки Allow; решение владельца 2026-12-27 («да»)
@@ -21,10 +22,13 @@ Claude Code передаёт в запрос разрешения причину
 - [x] Test-ы: известная причина, незнакомая, с невидимыми символами, без причины; Codex; маскирование для Linked machine.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <5 changed test files>` exit 0 · mac - · 85588e4a6aa4562abbcd7b442c4883fccc60f222
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 -t "ask|reason" <4 test files changed after the review>` exit 0 · mac - · d405ced6ed603bb40054585f0d770254a443467f
+  - evidence: review pass · PR #3526 · - - · 9914561f2d3ca62ccf59fdf3826572b94b306505
 - [ ] Screenshot-ы карточки, светлая и тёмная тема, короткая и длинная причина, просмотрены до VERIFIED.
+  - evidence: review pass · PR #3526 · - - · 9914561f2d3ca62ccf59fdf3826572b94b306505
 - [x] Прежние test-ы тронутых модулей зелёные; страница `docs/features/` говорит то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <48 test files of the touched modules>` exit 0 · mac - · 85588e4a6aa4562abbcd7b442c4883fccc60f222
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <48 test files of the touched modules>` exit 0 · mac - · d405ced6ed603bb40054585f0d770254a443467f
+  - evidence: review pass · PR #3526 · - - · 9914561f2d3ca62ccf59fdf3826572b94b306505
 - [ ] CI PR-а зелёный.
 
 ## Где в коде

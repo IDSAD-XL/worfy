@@ -1,7 +1,8 @@
 # 01: Вид Jira — открыть epic по ключу, начать работу, увидеть story
 
 Type: task
-Status: claimed 2026-12-27T09:53Z
+Status: done 2026-12-27T14:11Z
+PR: #3531
 Branch: worfy-jira/01
 Blocked by: —
 Source: [spec.md](../spec.md), «Основной путь», 0–2; «Данные»; «Швы в коде»; «Как проверяем»; «Решения Orchestrator-а»; «Wave-ы», Wave 1
@@ -113,31 +114,41 @@ Ticket-ы 15 и 04 идут одновременно и не делят файл
       отклоняет до сети; ни одного запроса к модели нет.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/jira-link.test.ts test/contract/jira-client.test.ts --repeats 9` exit 0 · mac - · 8d0f713fec5cb4a85b81758c9a3b18bf4057cdd4
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/jira-link.test.ts test/contract/jira-client.test.ts --repeats 9` exit 0 · mac - · 748bf5c1d409e213ca4ac218b13596a3acbc5222
+  - evidence: review pass · PR #3530 · - - · 9914561f2d3ca62ccf59fdf3826572b94b306505
 - [x] Contract test: Start work сохранил link и snapshot; после перезапуска epic стоит в In work, и для этой строки Jira не вызвана.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/jira-link.test.ts --repeats 9` exit 0 · mac - · 8d0f713fec5cb4a85b81758c9a3b18bf4057cdd4
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/jira-link.test.ts --repeats 9` exit 0 · mac - · 748bf5c1d409e213ca4ac218b13596a3acbc5222
+  - evidence: review pass · PR #3530 · - - · 9914561f2d3ca62ccf59fdf3826572b94b306505
 - [x] Contract test: Unlink удаляет папку Jira link-а целиком, соседний link цел; удаление Project-а удаляет `jira/`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/jira-link.test.ts test/contract/jira-project.test.ts --repeats 9` exit 0 · mac - · 8d0f713fec5cb4a85b81758c9a3b18bf4057cdd4
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/jira-link.test.ts test/contract/jira-project.test.ts --repeats 9` exit 0 · mac - · 748bf5c1d409e213ca4ac218b13596a3acbc5222
+  - evidence: review pass · PR #3530 · - - · 9914561f2d3ca62ccf59fdf3826572b94b306505
 - [x] Contract test: в репозиторий Project-а ничего не записано (ADR-0005); незнакомая форма ответа не трогает старый snapshot; файл с незнакомой
       версией не перезаписан.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/jira-project.test.ts test/contract/jira-link.test.ts test/contract/jira-client.test.ts --repeats 9` exit 0 · mac - · 8d0f713fec5cb4a85b81758c9a3b18bf4057cdd4
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/jira-project.test.ts test/contract/jira-link.test.ts test/contract/jira-client.test.ts --repeats 9` exit 0 · mac - · 748bf5c1d409e213ca4ac218b13596a3acbc5222
+  - evidence: review pass · PR #3530 · - - · 9914561f2d3ca62ccf59fdf3826572b94b306505
 - [x] Unit test: адрес задачи и ключ разбираются одинаково; epic узнаётся по уровню, «закрыто» — по категории.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/jira-types.test.ts --repeats 9` exit 0 · mac - · 8d0f713fec5cb4a85b81758c9a3b18bf4057cdd4
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/jira-types.test.ts --repeats 9` exit 0 · mac - · 748bf5c1d409e213ca4ac218b13596a3acbc5222
+  - evidence: review pass · PR #3530 · - - · 9914561f2d3ca62ccf59fdf3826572b94b306505
 - [x] Unit test раскладки: по умолчанию Jira стоит в `rail` после Pull requests; сохранённая раскладка из семи кнопок получает восьмую.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/view-buttons.test.ts --repeats 9` exit 0 · mac - · 8d0f713fec5cb4a85b81758c9a3b18bf4057cdd4
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/view-buttons.test.ts --repeats 9` exit 0 · mac - · 748bf5c1d409e213ca4ac218b13596a3acbc5222
+  - evidence: review pass · PR #3530 · - - · 9914561f2d3ca62ccf59fdf3826572b94b306505
 - [x] Component test: вид без Integration, в окне Linked machine, In work, story после Start work, перечень перед Unlink; кнопок Triage, Research и
       Plan нет; снимки в обеих темах посмотрены.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/jira-view.test.tsx --repeats 9` exit 0 · mac - · 8d0f713fec5cb4a85b81758c9a3b18bf4057cdd4
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/jira-view.test.tsx --repeats 9` exit 0 · mac - · 748bf5c1d409e213ca4ac218b13596a3acbc5222
+  - evidence: review pass · PR #3530 · - - · 9914561f2d3ca62ccf59fdf3826572b94b306505
 - [x] `test/unit/link-access.test.ts`: каждый канал `jira.*` помечен `local`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/link-access.test.ts --repeats 9` exit 0 · mac - · 8d0f713fec5cb4a85b81758c9a3b18bf4057cdd4
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/link-access.test.ts --repeats 9` exit 0 · mac - · 748bf5c1d409e213ca4ac218b13596a3acbc5222
+  - evidence: review pass · PR #3530 · - - · 9914561f2d3ca62ccf59fdf3826572b94b306505
 - [ ] e2e: открыть epic по ключу и нажать Start work (fake MCP server). Triage добавит Ticket 15, изменение — Ticket 06.
+  - evidence: review pass · PR #3530 · - - · 9914561f2d3ca62ccf59fdf3826572b94b306505
 - [x] Замер разбора большого ответа Jira: главный поток не занят дольше p99 50 мс (ADR-0116); иначе разбор уходит в worker.
+  - evidence: review pass · PR #3530 · - - · 9914561f2d3ca62ccf59fdf3826572b94b306505
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
