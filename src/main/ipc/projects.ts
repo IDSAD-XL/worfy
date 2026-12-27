@@ -630,7 +630,19 @@ export default [
     }
   }),
 
-  defineHandler(projectsMaskingWordsSet, ({ id, words }) => ({ words: writeProjectWords(projectWords(), store.get(id).id, words) })),
+  defineHandler(projectsMaskingWordsSet, ({ id, words }) => {
+    const saved = writeProjectWords(projectWords(), store.get(id).id, words)
+    // «Save» writes the settings first and tells them, and the words after that: who asks what Masking hides has to ask
+    // again now (the shield of a message, Triage of a Jira epic). The list itself is not told.
+    try {
+      const settings = readProjectSettings(store.dataDir(id))
+      toEveryWindow((client) => emit(client, projectsSettingsChanged, { id, settings }))
+    } catch (error) {
+      // The words are saved all the same.
+      console.warn('[projects] the saved own words were not told to the windows', (error as NodeJS.ErrnoException).code ?? 'unknown error')
+    }
+    return { words: saved }
+  }),
 
   // The team reviewer (worfy-human-review ticket 09): its state in the Profile's private folder,
   // "Build", "Delete", and "Later" of the offer.

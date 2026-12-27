@@ -171,7 +171,6 @@ export class JiraLinks {
       const { client, store, integration, dataDir } = this.source(projectId)
       const site = await this.siteOf(client, store, parseJiraRef(url)?.host ?? null)
       const whole = await withComments(client, site, await readEpic(client, site, id, this.deps.now))
-      if (whole.epic.id !== id) throw new JiraFailed({ kind: 'unknown-form', tool: 'getJiraIssue', fields: ['id'] })
       this.checkSource(projectId, project, integration)
       if (!this.unlinkedSince(projectId, id, unlinks)) {
         // Another epic may have been started meanwhile, on another site: its settings are kept.

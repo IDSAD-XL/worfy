@@ -1,10 +1,11 @@
 // The Jira view (worfy-jira ticket 01; `.scratch/worfy-jira/spec.md`): on the left the field «Key or link» and the group
 // In work, on the right the Jira epic: its status, its stories, Start work or Unlink. Main reads Jira and keeps the files
-// (src/main/jira/); nothing here writes into Jira. The words for a status are the team's own.
+// (src/main/jira/); nothing here writes into Jira. The words for a status are the team's own. The part about Triage is
+// TriagePart.tsx.
 //
 // In a window on a Linked machine the view is closed until worfy-jira ticket 14, and calls no channel: `jira.*` would go
 // to this window's own Machine, not to the Project's (src/renderer/ipc.ts).
-import { useEffect, useEffectEvent, useId, useRef, useState, type FormEvent, type RefObject } from 'react'
+import { useEffect, useEffectEvent, useId, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react'
 import type { IpcResult } from '../../shared/ipc/channels'
 import type { JiraScreen } from '../../shared/ipc/jira'
 import type { ProjectView } from '../../shared/ipc/projects'
@@ -17,8 +18,9 @@ import { activeProject, useProjects } from '../projects/useProjects'
 import { Button } from '../theme/Button'
 import { Chip } from '../theme/Chip'
 import { Dialog } from '../theme/kit/Dialog'
-import { showToast } from '../toast/toasts'
+import { dismissToast, showToast } from '../toast/toasts'
 import { JiraStateLine } from './JiraState'
+import { TriagePart } from './TriagePart'
 import './jira.css'
 
 export function JiraView({ shown }: { shown: boolean }) {
@@ -58,6 +60,9 @@ function failureOf(what: Doing, answer: IpcResult<JiraScreen>): string | null {
   return state.kind === 'no-integration' && (what === 'open' || what === 'start') ? 'the Integration Jira and Confluence is off in this Project.' : null
 }
 
+/** Failures that hold until Jira answers or the person signs in again; the others have a time of their own, or no pause. */
+const UNTIL_ANSWERED: ReadonlySet<string | undefined> = new Set(['sign-in', 'closed', 'unknown-form'])
+
 function ProjectJira({ project, shown }: { project: ProjectView; shown: boolean }) {
   const projectId = project.id
   const [screen, setScreen] = useState<Shown>()
@@ -74,6 +79,11 @@ function ProjectJira({ project, shown }: { project: ProjectView; shown: boolean 
       gone.current = true
     }
   }, [])
+  // Whether the person sees the view when an answer comes: it stays mounted behind the others.
+  const seen = useRef(shown)
+  useEffect(() => {
+    seen.current = shown
+  }, [shown])
   const root = useRef<HTMLDivElement>(null)
   const field = useRef<HTMLInputElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
@@ -85,15 +95,17 @@ function ProjectJira({ project, shown }: { project: ProjectView; shown: boolean 
   const run = async (what: Doing, key: string, call: () => Promise<IpcResult<JiraScreen>>): Promise<void> => {
     last.current += 1
     const mine = last.current
+    const toast = `jira-${what}-${key}`
+    // The failure of before, if its toast is still there: this call is the answer to it.
+    dismissToast(toast)
     setDoing(what)
     const answer = await call()
     const failure = failureOf(what, answer)
-    if (gone.current || last.current !== mine) {
-      // The person looks at something else by now. What they asked to change and did not get is still told; what was
-      // done shows in the group In work, which reads the list again on jira.changed.
-      if (failure !== null && (what === 'start' || what === 'unlink')) showToast({ kind: 'error', key: `jira-${what}-${key}`, text: `${what === 'start' ? 'Start work on' : 'Unlink of'} ${key} failed: ${failure}` })
-      return
-    }
+    const late = gone.current || last.current !== mine
+    // The person looks at something else by now. What they asked to change and did not get is still told; what was done
+    // shows in the group In work, which reads the list again on jira.changed.
+    if (failure !== null && (late || !seen.current) && (what === 'start' || what === 'unlink')) showToast({ kind: 'error', key: toast, text: `${what === 'start' ? 'Start work on' : 'Unlink of'} ${key} failed: ${failure}` })
+    if (late) return
     hadFocus.current = root.current?.contains(document.activeElement) === true
     setDoing(null)
     setScreen((before = EMPTY) => {
@@ -105,21 +117,26 @@ function ProjectJira({ project, shown }: { project: ProjectView; shown: boolean 
   }
   // The button that was pressed may be gone with the answer (Unlink, «Try again»): the focus goes on in the view, not to the page.
   useEffect(() => {
-    if (!hadFocus.current) return
+    if (!hadFocus.current || document.activeElement !== document.body) return
     hadFocus.current = false
-    if (document.activeElement === document.body) (heading.current ?? field.current)?.focus()
+    ;(heading.current ?? field.current)?.focus()
   }, [screen])
 
-  /** The list from the disk: what the person opened stays, and so does the line of a failed call unless `anew`. */
+  /**
+   * The list from the disk: what the person opened stays, and so does the line of a failed call, unless `anew`, or main
+   * holds that failure no more: another window read Jira, or the person signed in. What the agents may do is always new.
+   */
   const refresh = async (anew = false): Promise<void> => {
     const number = last.current
     const answer = await invoke('jira.list', { projectId })
     if (gone.current || last.current !== number) return
+    hadFocus.current = root.current?.contains(document.activeElement) === true
     setScreen((before = EMPTY) => {
       const { state, epic, again, missed } = before
-      const stays = state.kind === 'failed' && again !== undefined && !anew
+      const over = state.kind === 'failed' && UNTIL_ANSWERED.has(state.cause) && answer.ok && answer.value.state.kind === 'ready'
+      const stays = state.kind === 'failed' && again !== undefined && !anew && !over
       if (!answer.ok) return stays ? before : { ...before, state: { kind: 'failed', message: readableReason(answer.error) }, again: undefined, missed: undefined }
-      return stays ? { ...answer.value, epic, state, again, missed } : { ...answer.value, epic }
+      return stays ? { ...answer.value, epic, state: { ...state, access: answer.value.state.access }, again, missed } : { ...answer.value, epic }
     })
   }
   const refreshNow = useEffectEvent(() => void refresh())
@@ -222,6 +239,7 @@ function ProjectJira({ project, shown }: { project: ProjectView; shown: boolean 
             linked={linked}
             busy={doing !== null}
             now={now}
+            triage={<TriagePart key={epic.id} projectId={projectId} epic={epic} linked={linked} shown={shown} busy={doing !== null} now={now} />}
             onStart={() => void run('start', epic.key, () => invoke('jira.startWork', { projectId, id: epic.id, url: epic.url }))}
             onUnlink={() => setUnlinking(epic)}
           />
@@ -259,11 +277,12 @@ interface EpicProps {
   linked: boolean
   busy: boolean
   now: number
+  triage: ReactNode
   onStart: () => void
   onUnlink: () => void
 }
 
-function Epic({ heading, epic, linked, busy, now, onStart, onUnlink }: EpicProps) {
+function Epic({ heading, epic, linked, busy, now, triage, onStart, onUnlink }: EpicProps) {
   const { stories } = epic
   const closed = stories.filter((story) => isJiraClosed(story.status.category)).length
   const read = ageText(epic.readAt, now)
@@ -295,6 +314,7 @@ function Epic({ heading, epic, linked, busy, now, onStart, onUnlink }: EpicProps
           )}
         </div>
       </header>
+      {triage}
       <h3 className="w-jira__label">{stories.length === 0 ? 'Stories' : `Stories: ${stories.length}, ${closed} closed`}</h3>
       {stories.length === 0 ? <p className="w-jira-empty">{epic.epic ? 'This epic has no stories in Jira.' : 'This issue is not an epic, and there is nothing under it.'}</p> : null}
       <ul className="w-jira__rows">
@@ -322,6 +342,7 @@ function UnlinkQuestion({ epic, onCancel, onUnlink }: { epic: JiraEpic; onCancel
         <li>its row In work</li>
         <li>the texts of the epic{stories === 0 ? '' : ` and of its ${stories === 1 ? 'story' : `${stories} stories`}`}, as last read from Jira</li>
         <li>their comments</li>
+        <li>what Triage found, and your «Not now» with its reason</li>
       </ul>
       <p className="w-jira-dialog__text">Nothing changes in Jira.</p>
       <div className="w-jira-dialog__buttons">

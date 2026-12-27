@@ -1,29 +1,126 @@
-// Handlers of the `jira` domain (src/shared/ipc/jira.ts; worfy-jira ticket 01): the Jira view, over the Jira links of a
-// Project (src/main/jira/link.ts). No handler asks a model anything.
-import { jiraChanged, jiraList, jiraOpen, jiraShow, jiraStartWork, jiraUnlink } from '../../shared/ipc/jira'
+// Handlers of the `jira` domain (src/shared/ipc/jira.ts; worfy-jira tickets 01 and 15): the Jira view, over the Jira
+// links of a Project (src/main/jira/link.ts), and Triage (src/main/jira/triage.ts), the one part that asks a model.
+//
+// Under WORFY_AGENT=fake the two requests of a Triage are played by the fake agent from
+// test/fixtures/agent-scripts/<WORFY_JIRA_READER_SCRIPT or "jira-reader">.jsonl and <WORFY_JIRA_TRIAGE_SCRIPT or
+// "jira-triage">.jsonl, and what it was asked goes to WORFY_AGENT_LOG, as a Code story does (./stories.ts).
+import { appendFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { app } from 'electron'
+import {
+  jiraChanged,
+  jiraList,
+  jiraNotNow,
+  jiraOpen,
+  jiraShow,
+  jiraStartWork,
+  jiraTriage,
+  jiraTriageChanged,
+  jiraTriageContinue,
+  jiraTriageOff,
+  jiraTriageStart,
+  jiraTriageStop,
+  jiraUnlink,
+} from '../../shared/ipc/jira'
+import { fakeQueryFactory } from '../agent/fake-query'
 import { toEveryWindow } from '../broadcast'
 import { integrationProxy } from '../integrations/proxy'
 import { integrationStore } from '../integrations/store'
 import { JiraLinks } from '../jira/link'
-import { readProjectIntegrations } from '../projects/settings'
+import { JiraMasker } from '../jira/masking'
+import { JiraTriages } from '../jira/triage'
+import { appMaskingStore } from '../masking/store'
+import { projectMaskingSettings, readProjectIntegrations } from '../projects/settings'
 import { projectStore } from '../projects/store'
+import { dataRoot } from '../storage/paths'
+import { assistDir } from '../terminal-ai/options'
+import { claudeOneShotOver } from '../vendors/claude/one-shot'
+import type { OneShot } from '../vendors/one-shot'
+import { vendorDriver } from '../vendors/registry'
 import { defineHandler, emit, type HandlerModule } from './index'
 
-export function jiraHandlers(links: JiraLinks): HandlerModule {
+/** `off`: why Claude Code takes no request now (JiraTriagesDeps.off). */
+export function jiraHandlers(links: JiraLinks, triages: JiraTriages, off: () => Promise<string | null>): HandlerModule {
   return [
     defineHandler(jiraList, ({ projectId }) => links.list(projectId)),
     defineHandler(jiraOpen, ({ projectId, ref }) => links.open(projectId, ref)),
     defineHandler(jiraShow, ({ projectId, id }) => links.show(projectId, id)),
-    defineHandler(jiraStartWork, ({ projectId, id, url }) => links.startWork(projectId, id, url)),
-    defineHandler(jiraUnlink, ({ projectId, id }) => links.unlink(projectId, id)),
+    defineHandler(jiraStartWork, async ({ projectId, id, url }) => {
+      const screen = await links.startWork(projectId, id, url)
+      if (screen.state.kind !== 'failed' && screen.inWork.some((row) => row.id === id)) {
+        try {
+          triages.start(projectId, id)
+        } catch (error) {
+          // The epic is In work all the same; jira.triage says to the view what is wrong.
+          console.warn('[jira] the Triage did not begin', error instanceof Error ? error.name : 'unknown error')
+        }
+      }
+      return screen
+    }),
+    defineHandler(jiraUnlink, ({ projectId, id }) => {
+      triages.stop(projectId, id)
+      return links.unlink(projectId, id)
+    }),
+    defineHandler(jiraTriage, ({ projectId, id }) => triages.view(projectId, id)),
+    defineHandler(jiraTriageOff, async () => ({ reason: await off() })),
+    defineHandler(jiraTriageStart, ({ projectId, id }) => {
+      triages.start(projectId, id)
+      return triages.view(projectId, id)
+    }),
+    defineHandler(jiraTriageContinue, ({ projectId, id }) => {
+      triages.goOn(projectId, id)
+      return triages.view(projectId, id)
+    }),
+    defineHandler(jiraTriageStop, ({ projectId, id }) => {
+      triages.stop(projectId, id)
+      return triages.view(projectId, id)
+    }),
+    defineHandler(jiraNotNow, ({ projectId, id, reason }) => {
+      triages.notNow(projectId, id, reason)
+      return triages.view(projectId, id)
+    }),
   ] satisfies HandlerModule
 }
+
+/** The request of a Triage: Claude Code's, or the fake agent's; the Reader's is told by the `facts` of its answer. */
+export function triageOneShotFromEnv(env: NodeJS.ProcessEnv = process.env): OneShot {
+  if (env.WORFY_AGENT !== 'fake') return (prompt, options) => vendorDriver('claude').oneShot(prompt, options)
+  const log = env.WORFY_AGENT_LOG
+  const playing = (script: string): OneShot => {
+    const fake = fakeQueryFactory({
+      scriptsDir: env.WORFY_AGENT_SCRIPTS ?? join(app.getAppPath(), 'test', 'fixtures', 'agent-scripts'),
+      script,
+      record: log ? (call) => appendFileSync(log, `${JSON.stringify({ jira: true, ...call })}\n`) : undefined,
+    })
+    return claudeOneShotOver((request) => fake(request))
+  }
+  const reader = playing(env.WORFY_JIRA_READER_SCRIPT ?? 'jira-reader')
+  const triage = playing(env.WORFY_JIRA_TRIAGE_SCRIPT ?? 'jira-triage')
+  return (prompt, options) => {
+    const { properties } = options.outputSchema as { properties: Record<string, unknown> }
+    return 'facts' in properties ? reader(prompt, options) : triage(prompt, options)
+  }
+}
+
+/** Why Claude Code takes no request: nobody is signed in. An ask that failed says nothing, and the request itself will tell. */
+async function claudeOff(): Promise<string | null> {
+  if (process.env.WORFY_AGENT === 'fake') return null
+  try {
+    const connections = await vendorDriver('claude').account.check()
+    if (connections.some((connection) => connection.signedIn)) return null
+  } catch {
+    return null
+  }
+  return 'Triage asks Claude Code, and nobody is signed in to it on this machine. Run claude in a Terminal, sign in with /login, and come back.'
+}
+
+const project = (projectId: string) => projectStore().find(projectId)
 
 /** The handlers over the app's stores; loading this module reads nothing. */
 export default jiraHandlers(
   new JiraLinks({
-    project: (projectId) => projectStore().find(projectId),
-    dataDir: (projectId) => (projectStore().find(projectId) === undefined ? undefined : projectStore().dataDir(projectId)),
+    project,
+    dataDir: (projectId) => (project(projectId) === undefined ? undefined : projectStore().dataDir(projectId)),
     integrations: () => integrationStore().list(),
     entries: (dataDir) => readProjectIntegrations(dataDir),
     request: (...call) => integrationProxy().request(...call),
@@ -31,4 +128,16 @@ export default jiraHandlers(
     changed: (projectId) => toEveryWindow((client) => emit(client, jiraChanged, { projectId })),
     now: () => new Date(),
   }),
+  new JiraTriages({
+    project,
+    dataDir: (projectId) => projectStore().dataDir(projectId),
+    masker: (projectId) => new JiraMasker(project(projectId)?.path ?? '', () => projectMaskingSettings(projectStore().dataDir(projectId), projectId, appMaskingStore())),
+    oneShot: triageOneShotFromEnv(),
+    off: claudeOff,
+    runDir: () => join(assistDir(dataRoot()), 'jira'),
+    onProjects: (listener) => void projectStore().onChange(listener),
+    changed: (projectId, id) => toEveryWindow((client) => emit(client, jiraTriageChanged, { projectId, id })),
+    now: () => new Date(),
+  }),
+  claudeOff,
 )

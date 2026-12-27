@@ -8,10 +8,15 @@
 //
 // A request with readFolders reads only inside them, its cwd and the plugin's folder when it has the
 // plugin (read-guard.ts): its canUseTool checks the path of each Read, Glob and Grep, and those three
-// stay out of `allowedTools`, so every call reaches it. Such a request is also offered only its own tools
+// stay out of `allowedTools`, so none is allowed by its name alone. Such a request is also offered only its own tools
 // and the structured answer (SDK option `tools`), and reads the plugin's folder as an extra one. A request
 // without readFolders allows its tools by name. `@path` in the prompt stays plain text (attachments.ts): an attached
 // file would pass canUseTool by.
+//
+// canUseTool hears of the calls Claude Code asks about: it may read inside a folder it was given without asking
+// (read-guard.ts), which leaves nothing open but cannot be counted. So a request with a limit of calls (`maxReads`,
+// worfy-jira ticket 15) has a PreToolUse hook too (readLimit), which Claude Code runs on every call: it counts them, and
+// checks their folders once more.
 //
 // claudeOneShotQuery is that query, with allowedTools, disallowedTools, outputFormat and canUseTool
 // set; claudeOneShotOver sets them from `readOnlyTools` and `outputSchema` and reads Claude Code's
@@ -27,6 +32,7 @@ import type { QueryHandle, QueryRequest } from '../../agent/session'
 import { noteOneTurnResult } from '../../agent/turn-cost'
 import type { OneShot } from '../one-shot'
 import { PLAIN_PROMPT_ENV } from './attachments'
+import type { ToolUseGuard } from './options'
 import { GUARDED_TOOLS, readScope, type ReadScope } from './read-guard'
 
 /** A Claude Code query of a single request: a Session's request plus the request's tools and structured answer. */
@@ -48,6 +54,8 @@ export interface ClaudeOneShotRequest extends QueryRequest {
   harnessPlugin?: string | null | undefined
   /** The only built-in tools Claude Code offers the model (SDK option `tools`); absent: its default set. */
   tools?: readonly string[] | undefined
+  /** Asked about every tool call before it runs (a PreToolUse hook): the limit of calls; absent: none. */
+  guard?: ToolUseGuard | undefined
 }
 
 /**
@@ -58,7 +66,7 @@ export interface ClaudeOneShotRequest extends QueryRequest {
  * it, and flag settings (`settings`, the `--settings` flag) rank above them.
  */
 export async function claudeOneShotQuery(request: ClaudeOneShotRequest): Promise<QueryHandle> {
-  const [{ query }, { app }, { agentEnv }, { draftSessionOptions }, { HARNESS_PLUGIN_ID }] = await Promise.all([
+  const [{ query }, { app }, { agentEnv }, { draftSessionOptions, toolUseHooks }, { HARNESS_PLUGIN_ID }] = await Promise.all([
     import('@anthropic-ai/claude-agent-sdk'),
     import('electron'),
     import('../../agent/env'),
@@ -81,6 +89,7 @@ export async function claudeOneShotQuery(request: ClaudeOneShotRequest): Promise
     persistSession: request.persistSession,
   })
   if (request.tools !== undefined) options.tools = [...request.tools]
+  if (request.guard !== undefined) options.hooks = { ...options.hooks, ...toolUseHooks(undefined, request.guard) }
   if (request.harnessPlugin == null) {
     const flag = options.settings !== undefined && typeof options.settings !== 'string' ? options.settings : {}
     options.settings = { ...flag, enabledPlugins: { ...flag.enabledPlugins, [HARNESS_PLUGIN_ID]: false } }
@@ -122,6 +131,21 @@ export const readOnlyCanUseTool =
     const outside = scope?.check(toolName, input) ?? null
     return Promise.resolve(outside === null ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message: outside })
   }
+
+/** What the model reads when it has used up `maxReads`. */
+export const NO_MORE_READS = 'No more files can be read in this request: answer with what you have.'
+
+/** The guard of a request with `maxReads`: it counts every call but the answer, and refuses those past `max` or outside `scope`. */
+export function readLimit(max: number, scope?: ReadScope): ToolUseGuard {
+  let calls = 0
+  return (toolName, input) => {
+    if (toolName === STRUCTURED_OUTPUT_TOOL) return { allow: true }
+    calls += 1
+    if (calls > max) return { allow: false, reason: NO_MORE_READS }
+    const outside = scope?.check(toolName, input as Record<string, unknown>) ?? null
+    return outside === null ? { allow: true } : { allow: false, reason: outside }
+  }
+}
 
 /** The folder of this build's Harness plugin for a Session outside every Project; null with the old Harness. */
 async function harnessPluginFolder(): Promise<string | null> {
@@ -230,6 +254,7 @@ export const claudeOneShotOver = (start: ClaudeOneShotQuery, harnessFolder: () =
     ...(scope === undefined ? {} : { tools: [...allowed, STRUCTURED_OUTPUT_TOOL] }),
     // The plugin's folder too, so the draft reads its schema and README as it reads the folder.
     ...(scope === undefined ? {} : { additionalDirectories: readable }),
+    ...(opts.maxReads === undefined ? {} : { guard: readLimit(opts.maxReads, scope) }),
     ...(opts.ephemeral === true ? { persistSession: false as const } : {}),
     ...(harnessPlugin === null ? {} : { harnessPlugin }),
   })

@@ -4,18 +4,26 @@
 //   settings.json               which Integration and site; no text of the team
 //   epics/<id>/link.json        the Jira link: its row in In work; of the team's text the title alone
 //   epics/<id>/snapshot.json    what worfy last read (./snapshot.ts): the team's text
+//   epics/<id>/base.json        the snapshot Triage was made of: the team's text
+//   epics/<id>/scoping.json     the facts, quotes and answers of Triage (scopingSchema), after Masking
+//   epics/<id>/scoping.md       the same as a text (./scoping-text.ts), without what reads like an instruction to an agent
+//   epics/<id>/placeholders.json  the table of placeholders with the real values: 0600 in a 0700 folder
 //
 // `<id>` is the id of the issue, digits, since a key changes when an issue moves. Each file has a `version`: one of a
 // version this worfy does not know was written by a newer one, and is neither read, set aside nor overwritten. A write
 // is atomic (writeJsonFile). Keys a newer worfy of the same version added stay (loose schemas). Later tickets add their
 // files here with readVersioned and writeVersioned.
-import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync, lstatSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
-import { jiraIdSchema, jiraRowSchema } from '../../shared/jira/types'
+import { suspiciousSchema, triageSchema } from '../../shared/jira/triage'
+import { jiraIdSchema, jiraKeySchema, jiraRowSchema } from '../../shared/jira/types'
+import { PlaceholderTable } from '../../shared/masking/placeholders'
+import { saveFailure } from '../layout/save-retry'
+import { FileSecretStore } from '../link/secrets'
 import { readJsonFile, writeJsonFile } from '../storage/json-file'
 import { moveWhenFree } from '../storage/move'
-import { removeTree } from '../storage/remove'
+import { removeFile, removeTree } from '../storage/remove'
 import { jiraSnapshotSchema, rowOf, type JiraSnapshot } from './snapshot'
 
 /** The folder of the view in a Project's data folder: "Remove from list" deletes it (src/main/projects/store.ts). */
@@ -32,8 +40,39 @@ const settingsSchema = z.looseObject({
 })
 export type JiraSettings = z.output<typeof settingsSchema>
 
-const linkSchema = z.looseObject({ version: z.literal(VERSION), ...jiraRowSchema.shape, startedAt: z.iso.datetime() })
+const linkSchema = z.looseObject({
+  version: z.literal(VERSION),
+  ...jiraRowSchema.shape,
+  startedAt: z.iso.datetime(),
+  /** The person's decision «Not now», with the reason in their words. */
+  notNow: z.object({ at: z.iso.datetime(), reason: z.string() }).optional(),
+})
 export type JiraLink = z.output<typeof linkSchema>
+
+/** A fact of the Reader (./reader.ts), in its own words. */
+export const jiraFactSchema = z.object({
+  kind: z.enum(['rule', 'example', 'question', 'dependency']),
+  /** The issue it is about; null when the Reader named one worfy does not know. */
+  story: jiraKeySchema.nullable(),
+  /** Of a dependency: what it waits for, when that is an issue of the epic. */
+  on: jiraKeySchema.nullable(),
+  text: z.string().min(1),
+})
+export type JiraFact = z.output<typeof jiraFactSchema>
+
+/** What `scoping.json` holds. Its texts are the models' and quotes of the team's, all after Masking. */
+const scopingFields = z.object({
+  madeAt: z.iso.datetime(),
+  /** What the Reader found: `goal` and `facts` are what the model that reads the code got. */
+  goal: z.string(),
+  facts: z.array(jiraFactSchema),
+  /** For the person alone: no model that reads the code gets them. */
+  quotes: z.array(z.object({ story: jiraKeySchema.nullable(), quote: z.string().min(1) })),
+  suspicious: z.array(suspiciousSchema),
+  triage: triageSchema,
+})
+export type JiraScoping = z.output<typeof scopingFields>
+const scopingSchema = z.looseObject({ version: z.literal(VERSION), ...scopingFields.shape })
 
 /** A file of a newer worfy: left as it is. */
 export class NewerJiraFile extends Error {
@@ -42,7 +81,8 @@ export class NewerJiraFile extends Error {
   }
 }
 
-const isMissing = (error: unknown): boolean => ['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException | null)?.code ?? '')
+const codeOf = (error: unknown): string => (error as NodeJS.ErrnoException | null)?.code ?? ''
+const isMissing = (error: unknown): boolean => ['ENOENT', 'ENOTDIR'].includes(codeOf(error))
 
 /** Throws NewerJiraFile when `file` holds a version this worfy does not know. */
 function checkVersion(file: string): void {
@@ -50,8 +90,8 @@ function checkVersion(file: string): void {
   try {
     version = (JSON.parse(readFileSync(file, 'utf8')) as { version?: unknown } | null)?.version
   } catch (error) {
-    // Not there, or not JSON: readJsonFile sets a damaged file aside.
-    if (error instanceof SyntaxError || isMissing(error)) return
+    // Not there, or not JSON: readJsonFile sets a damaged file aside. A folder in its place is nothing a newer worfy wrote.
+    if (error instanceof SyntaxError || isMissing(error) || codeOf(error) === 'EISDIR') return
     throw error
   }
   if (version !== undefined && version !== VERSION) throw new NewerJiraFile()
@@ -77,6 +117,28 @@ function write<S extends z.ZodType>(file: string, schema: S, value: z.input<S>):
   writeJsonFile(file, schema, value, { compact: true, rename: moveWhenFree })
 }
 
+/** Writes a text file whole, through a file beside it. */
+function writeText(file: string, text: string): void {
+  const temporary = `${file}.${process.pid}.tmp`
+  try {
+    writeFileSync(temporary, text)
+    moveWhenFree(temporary, file)
+  } catch (error) {
+    removeFile(temporary)
+    throw error
+  }
+}
+
+/** The one entry of placeholders.json, and what stands there instead once the file was damaged. */
+const TABLE = 'table'
+const TABLE_LOST = 'lost'
+const tableSchema = z.object({
+  values: z.record(z.string(), z.string()),
+  foreign: z.array(z.string()),
+  rests: z.record(z.string(), z.array(z.string())).optional(),
+  sought: z.array(z.string()).optional(),
+})
+
 /** The files of one Project's Jira view, in its data folder `dataDir`. */
 export class JiraStore {
   private readonly dir: string
@@ -90,6 +152,17 @@ export class JiraStore {
     const dir = join(this.dir, 'epics', jiraIdSchema.parse(id))
     if (lstatSync(dir, { throwIfNoEntry: false })?.isSymbolicLink() === true) throw new Error('The folder worfy keeps this epic in is a link to another place. worfy does not follow it.')
     return dir
+  }
+
+  /** A file of Jira link `id`. What the system says is told in words: its own text has a code and a path. */
+  private read<S extends z.ZodType>(id: string, name: string, schema: S): z.output<S> | undefined {
+    const file = join(this.epicDir(id), name)
+    try {
+      return readVersioned(file, schema)
+    } catch (error) {
+      if (codeOf(error) === '') throw error
+      throw new Error('worfy cannot read what it keeps of this epic on this machine. Try again. If it keeps failing, unlink the epic and start work on it again.', { cause: error })
+    }
   }
 
   settings(): JiraSettings | undefined {
@@ -118,8 +191,14 @@ export class JiraStore {
         const link = this.link(entry.name)
         if (link !== undefined) links.push(link)
       } catch (error) {
-        if (!(error instanceof NewerJiraFile)) throw error
-        newer += 1
+        if (error instanceof NewerJiraFile) {
+          newer += 1
+          continue
+        }
+        // This one alone cannot be read: the others are listed, and it is too when its snapshot can be.
+        console.warn(`[jira] link.json of ${entry.name} cannot be read: ${codeOf((error as Error).cause) || 'unknown error'}`)
+        const link = this.linkOfSnapshot(entry.name)
+        if (link !== undefined) links.push(link)
       }
     }
     return { links: links.toSorted((a, b) => b.startedAt.localeCompare(a.startedAt) || a.key.localeCompare(b.key)), newer }
@@ -127,14 +206,27 @@ export class JiraStore {
 
   /** The link; one whose file is damaged is made again from its snapshot, so the team's text never lies here without a row to unlink it by. */
   link(id: string): JiraLink | undefined {
-    const link = readVersioned(join(this.epicDir(id), 'link.json'), linkSchema)
+    const link = this.read(id, 'link.json', linkSchema)
     if (link !== undefined) return link.id === id ? link : undefined
+    return this.madeOfSnapshot(id)
+  }
+
+  private madeOfSnapshot(id: string): JiraLink | undefined {
     const snapshot = this.snapshot(id)
     return snapshot?.epic.id === id ? { version: VERSION, startedAt: snapshot.readAt, ...rowOf(snapshot.epic) } : undefined
   }
 
+  /** The row of a link whose own file the system does not let worfy read; undefined when the snapshot cannot be read either. */
+  private linkOfSnapshot(id: string): JiraLink | undefined {
+    try {
+      return this.madeOfSnapshot(id)
+    } catch {
+      return undefined
+    }
+  }
+
   snapshot(id: string): JiraSnapshot | undefined {
-    return readVersioned(join(this.epicDir(id), 'snapshot.json'), jiraSnapshotSchema)
+    return this.read(id, 'snapshot.json', jiraSnapshotSchema)
   }
 
   /**
@@ -156,13 +248,80 @@ export class JiraStore {
     }
   }
 
+  /** Keeps the decision «Not now»; null takes it back. */
+  setNotNow(id: string, notNow: JiraLink['notNow'] | null): void {
+    const link = this.linkOrThrow(id)
+    writeVersioned(join(this.epicDir(id), 'link.json'), linkSchema, { ...link, notNow: notNow ?? undefined })
+  }
+
+  scoping(id: string): JiraScoping | undefined {
+    return this.read(id, 'scoping.json', scopingSchema)
+  }
+
+  /** Keeps what Triage found, with the snapshot it was made of. `scoping.json` goes last: with it the Triage is done. */
+  saveScoping(id: string, base: JiraSnapshot, scoping: JiraScoping, text: string): void {
+    this.linkOrThrow(id)
+    const dir = this.epicDir(id)
+    checkVersion(join(dir, 'base.json'))
+    checkVersion(join(dir, 'scoping.json'))
+    try {
+      write(join(dir, 'base.json'), jiraSnapshotSchema, base)
+      writeText(join(dir, 'scoping.md'), text)
+      write(join(dir, 'scoping.json'), scopingSchema, { ...scoping, version: VERSION })
+    } catch (error) {
+      if (codeOf(error) === '') throw error
+      throw new Error(`worfy could not keep the result: ${saveFailure(error)}.`, { cause: error })
+    }
+  }
+
+  /**
+   * The table of placeholders of the link: a number once given means the same value until Unlink. So a table that was
+   * damaged is not begun anew: this throws from then on.
+   */
+  table(id: string): PlaceholderTable {
+    const saved = this.secrets(id)
+    const text = saved.get(TABLE)
+    if (text === undefined && saved.get(TABLE_LOST) === undefined) return new PlaceholderTable()
+    let table: z.output<typeof tableSchema> | undefined
+    try {
+      table = tableSchema.parse(JSON.parse(text ?? ''))
+    } catch {
+      // The error itself is not passed on: it quotes the text, which holds the real values.
+    }
+    if (table === undefined) throw new Error('The table of placeholders of this epic was damaged, so worfy cannot tell what its placeholders mean. Unlink the epic and start work again.')
+    return PlaceholderTable.restore(table)
+  }
+
+  saveTable(id: string, table: PlaceholderTable): void {
+    this.linkOrThrow(id)
+    this.secrets(id).set(TABLE, JSON.stringify(table.snapshot()))
+  }
+
+  /** placeholders.json, 0600 and written as the keys of the link to other Machines are (src/main/link/secrets.ts). */
+  private secrets(id: string): FileSecretStore {
+    const file = join(this.epicDir(id), 'placeholders.json')
+    checkVersion(file)
+    return new FileSecretStore(file, 'jira', () => ({ [TABLE_LOST]: 'yes' }))
+  }
+
+  private linkOrThrow(id: string): JiraLink {
+    const link = this.link(id)
+    if (link === undefined) throw new Error('This epic is not In work any more.')
+    return link
+  }
+
   /**
    * Deletes the folder of the link. `link.json` goes last: while Windows holds another file open this throws, the epic
    * stays In work, and Unlink can be pressed again. A link of a newer worfy is not deleted.
    */
   remove(id: string): void {
     const dir = this.epicDir(id)
-    checkVersion(join(dir, 'link.json'))
+    try {
+      checkVersion(join(dir, 'link.json'))
+    } catch (error) {
+      // One the system does not let worfy read says nothing of its version, and the person wants it gone.
+      if (error instanceof NewerJiraFile) throw error
+    }
     let names: string[] = []
     try {
       names = readdirSync(dir)

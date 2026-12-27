@@ -13,12 +13,13 @@ import { jiraHandlers } from '../../src/main/ipc/jira'
 import { JIRA_CALL_TIMEOUT_MS, JiraClient } from '../../src/main/jira/client'
 import { JiraLinks, readOnlyForEarlierLinks } from '../../src/main/jira/link'
 import { JIRA_PACE, JiraPace, type JiraPlace } from '../../src/main/jira/pace'
+import type { JiraTriages } from '../../src/main/jira/triage'
 import { readProjectIntegrations, writeProjectIntegrations } from '../../src/main/projects/settings'
 import type { IntegrationTools } from '../../src/shared/integrations/types'
 import type { JiraScreen } from '../../src/shared/ipc/jira'
 import type { JiraState } from '../../src/shared/jira/state'
 import type { StubRefusal } from '../fixtures/integrations/service-stub'
-import { JIRA_TOKEN, JIRA_TOOLS, SITE, startFakeJira, text, type FakeJira } from '../fixtures/jira/server'
+import { issueForm, JIRA_TOKEN, JIRA_TOOLS, SITE, startFakeJira, text, type FakeJira } from '../fixtures/jira/server'
 import { removeTestTree } from '../remove'
 
 vi.mock('electron', () => ({ app: { on: () => undefined } }))
@@ -68,6 +69,9 @@ function start() {
       changed: (projectId) => void changed.push(projectId),
       now: () => new Date(now),
     }),
+    // Triage has tests of its own (jira-triage.test.ts): here none begins.
+    { start: () => undefined, stop: () => undefined } as unknown as JiraTriages,
+    () => Promise.resolve(null),
   )
   return async (channel: string, input: Record<string, unknown> = {}): Promise<JiraScreen> => {
     const handler = module.find((entry) => entry.channel.name === channel)
@@ -198,6 +202,21 @@ describe('each trouble has its own words, and what was read stays', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it.each([
+    ['another issue than the one asked for', 'getJiraIssue', 'id', () => text({ data: issueForm({ id: '10099', key: 'ST-1', summary: 'Another issue' }) })],
+    ['«there is more» without a token of the next page', 'searchJiraIssuesUsingJql', 'nextPageToken', () => text({ data: { issues: [], isLast: false } })],
+  ])('main keeps every unknown form, so its line stays until it is repaired: %s', async (_name, broken, field, answer) => {
+    jira.answer = (tool) => (tool === broken ? answer() : undefined)
+    const screen = await startWork()
+    expect(failed(screen.state)).toMatchObject({ cause: 'unknown-form', report: `worfy could not read an answer of Jira.\nTool: ${broken}\nFields: ${field}` })
+    expect(screen.inWork).toEqual([])
+    // What the view asks when the person comes back to the window.
+    expect((await call('jira.list')).state).toMatchObject({ kind: 'failed', cause: 'unknown-form', kept: true })
+    jira.answer = undefined
+    await startWork()
+    expect((await call('jira.list')).state.kind).toBe('ready')
   })
 
   it('the report of an unknown form names the tool and the fields, and no value of the answer', async () => {
