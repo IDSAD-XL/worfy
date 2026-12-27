@@ -110,6 +110,15 @@ describe('a member of a union of strings is no value', () => {
     "type Row =\n  | { secretKind: 'signing' | 'legacy' }\n  | { secretKind: 'expired' }".replace("'expired'", "'none'"),
     `type Row = ${'x'.repeat(600)}; | secretKind: 'signing' | 'legacy'`,
     'appSecret := "signing" | "legacy"',
+    // The number of a line and a bar before the code, as eslint and Babel print it (worfy-polish ticket 513).
+    "12 | type SecretKind = 'signing' | 'legacy'",
+    "> 12 | export type SecretKind = 'signing' | 'legacy'",
+    "  11 | interface Row {\n> 12 |   secretKind: 'signing' | 'legacy'\n     |               ^^^\n  13 | }",
+    "  12 |   | { secretKind: 'signing' | 'legacy' }",
+    "  12 |   secretKind: 'signing' | 'legacy'\n  13 | }",
+    "type Row =\n  | (Foo & { secretKind: 'signing' | 'legacy' })",
+    "type SecretState = 'expired'\n| 'valid'",
+    "(kind: string | null, secretKind: 'signing' | 'legacy')",
     'secret_state: Literal["expired", "valid"]',
     "secret_kinds = ['signing', 'legacy']",
   ])('%s', (text) => {
@@ -126,6 +135,18 @@ describe('a member of a union of strings is no value', () => {
     ["password: 'qWeRtYuiOp'\r\n| `name` | `value` |\r\n", "password: '\u2039PASSWORD_1\u203a'\r\n| `name` | `value` |\r\n"],
     ["| bob | password: 'qWeRtYuiOp' | 'admin'\n", "| bob | password: '\u2039PASSWORD_1\u203a' | 'admin'\n"],
     ["a\n> | password: 'qWeRtYuiOp' | 'admin'", "a\n> | password: '\u2039PASSWORD_1\u203a' | 'admin'"],
+    // Rows of a table without a bar at an edge, and with a bracket in an earlier cell (worfy-polish ticket 513).
+    ["db | password: 'battery' | 'note'", "db | password: '\u2039PASSWORD_1\u203a' | 'note'"],
+    ['bob | "password": "battery" | "note"', 'bob | "password": "\u2039PASSWORD_1\u203a" | "note"'],
+    ["12 | password: 'battery' | 'note'", "12 | password: '\u2039PASSWORD_1\u203a' | 'note'"],
+    ["  12 | password: 'battery' | 'note'\n  13 | password: 'battery' | 'x'", "  12 | password: '\u2039PASSWORD_1\u203a' | 'note'\n  13 | password: '\u2039PASSWORD_1\u203a' | 'x'"],
+    // A line that declares something and has a second statement, and the number of a line that is not the next one.
+    ["12 | type x; | password: 'battery' | 'note'", "12 | type x; | password: '\u2039PASSWORD_1\u203a' | 'note'"],
+    ["  12 |   password: 'battery' | 'note'\n  17 | x", "  12 |   password: '\u2039PASSWORD_1\u203a' | 'note'\n  17 | x"],
+    ["| db (main) | password: 'battery' | 'note'", "| db (main) | password: '\u2039PASSWORD_1\u203a' | 'note'"],
+    ["| db (main) | the password: 'battery' | 'note'", "| db (main) | the password: '\u2039PASSWORD_1\u203a' | 'note'"],
+    ["| {a} | password: 'battery' | 'note'", "| {a} | password: '\u2039PASSWORD_1\u203a' | 'note'"],
+    ["password: 'battery'\n| 'name' | 'value'", "password: '\u2039PASSWORD_1\u203a'\n| 'name' | 'value'"],
     // A pipe of a shell, an "or" of code and the cell of a table are no union.
     ["password: 'battery' | tee log", "password: '\u2039PASSWORD_1\u203a' | tee log"],
     ["DB_PASSWORD='battery' | 'x'", "DB_PASSWORD='\u2039PASSWORD_1\u203a' | 'x'"],
@@ -300,6 +321,21 @@ describe('what a person hid is looked for in every text', () => {
     maskText("API_KEY='meadow'\nAPI_KEY='sunshine'", SECRETS, taken)
     taken.takeOver(byHand.snapshot())
     expect(session(taken.snapshot()).reads('sunshine in the meadow')).toBe('\u2039SECRET_2\u203a in the meadow')
+  })
+
+  it('goes there also when its number is taken and the table that takes over has no such word (worfy-polish ticket 513)', () => {
+    const last = new PlaceholderTable()
+    last.hide('sunshine')
+    last.hide('meadow')
+    const next = new PlaceholderTable()
+    maskText(`API_KEY='${STRONG}'`, SECRETS, next)
+    next.takeOver(last.snapshot())
+    const s = session(next.snapshot())
+    expect(s.reads(`sunshine in the meadow ${STRONG}`)).toBe('\u2039SECRET_3\u203a in the \u2039SECRET_2\u203a \u2039SECRET_1\u203a')
+    expect(restored('\u2039SECRET_3\u203a', s.table())).toBe('sunshine')
+    // Taken over once more, as after a restart, it takes no further number.
+    next.takeOver(last.snapshot())
+    expect(session(next.snapshot()).reads('sunshine')).toBe('\u2039SECRET_3\u203a')
   })
 })
 

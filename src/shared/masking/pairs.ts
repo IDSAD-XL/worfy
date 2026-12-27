@@ -12,7 +12,6 @@ import {
   bareEnds,
   CODE_WITH_DIGIT,
   DOTTED_IDENTIFIER,
-  FILE_OR_VERSION_OR_TIME,
   findValues,
   type Found,
   HAS_OWN_END,
@@ -31,8 +30,21 @@ import {
   TYPED,
   untakenParts,
 } from './detectors'
+import { findNamedColumns } from './dumps'
+import { findNamed, namesIn } from './names'
 import { PLACEHOLDER } from './placeholders'
-import { NOT_A_SECRET } from './words'
+import {
+  AMOUNT,
+  FILE_NAME,
+  FILE_OR_VERSION_OR_TIME,
+  hasBrokenWord,
+  isCallWithNumbers,
+  isPathOfCode,
+  NOT_A_SECRET,
+  PATH_OF_CODE,
+  TYPE_OR_NUMBER,
+  TYPE_WITH_DIGIT,
+} from './words'
 
 // ---- the text with what is hidden ----
 
@@ -89,13 +101,6 @@ function readWith(text: string, hidden: readonly Span[]): ReadText {
 
 /** Names of what is said about a secret, not of one: `passwordLabel`, `POSTGRES_PASSWORD_FILE`. */
 const ABOUT_A_SECRET = /(?:file|path|url|uri|host|name|label|hint|text|title|message|placeholder|version|type|field|pattern|regexp?|format|rules?|length)$/i
-/** `id_ed25519.pem`, `suite1.test.ts`. */
-const FILE_NAME = /\.(?:pem|p8|key|crt|cer|p12|pfx|jks|gpg|asc|env|txt|json|ya?ml|toml|ini|conf|xml|html|md|log|csv|lock|sh|py|rb|go|rs|java|cjs|m?[jt]sx?)$/
-/** The last word of a key of an i18n file (`auth.step2.title`), or the first of a path a compiler wrote (`messages_1.Messages.X`). */
-const PATH_OF_CODE = /\.(?:title|label|hint|text|message|placeholder|description|error)$|^[a-z]{3,}_\d\./
-/** Whether a small letter follows a digit in `value`, as in `Tr0u` and not in `form2` or `oauth2Token`; a few words of code have one. */
-const hasBrokenWord = (value: string): boolean => /[0-9][a-z]/.test(value.replace(/\b(?:k8s|i18n|l10n|a11y|e2e)\b/g, ''))
-
 /**
  * What stays code or text in a pair though it has a digit: CODE_WITH_DIGIT, what stands under a name of ABOUT_A_SECRET, the name
  * of a file. In a line `NAME=value` of an environment nothing else does. Elsewhere so do a PATH_OF_CODE and a path whose last
@@ -111,17 +116,11 @@ function isCodeOfPair(name: string, value: string, environment = false): boolean
   return PATH_OF_CODE.test(value) || (secret !== '' && !hasDigit(last) && last.toLowerCase().includes(secret.toLowerCase()))
 }
 
-/** The words paths of code are made of: `creds2.value`, `api.TokenV2`. */
-const CODE_WORDS = new Set(
-  (
-    'args auth body client code config context cookie cookies cred credential credentials creds ctx data env form header headers input key keys model models oauth opts options params ' +
-    'password passwords payload props req request res response result schema secret secrets session settings state token tokens type types user value values'
-  ).split(' '),
-)
-
-/** Whether the path `value`, which stands beside other text and not on a line of its own, is one of code: its words are. */
-const isPathOfCode = (value: string): boolean =>
-  !hasBrokenWord(value) && value.split(/[._$0-9]+|(?<=[a-z])(?=[A-Z])/).some((word) => CODE_WORDS.has(word.toLowerCase()))
+/**
+ * Whether `value`, which stands alone under the key `name` in an object, is a path of code or the name of a file: `user.token`,
+ * `auth.title`, `id.pem`. `horse.battery` is none: there it may be a password (worfy-polish ticket 513).
+ */
+export const isPathUnder = (name: string, value: string): boolean => isCodeOfPair(name, value) || isPathOfCode(value)
 
 /** A type or a variable of code, or a word of a text. */
 const LETTERS_ONLY = /^[A-Za-z_]+!*$/
@@ -293,26 +292,10 @@ const OTHER_SETTING = /^[A-Za-z][A-Za-z_-]*[=:](?!=*$)/
 const AFTER_MARKDOWN = /(\*\*|`):[ \t]{1,8}/y
 /** A value of Markdown: not a list, a link, a text in bold or in quotes, a tag, an address, a path or a price. */
 const MARKDOWN_VALUE = /(?!(?:[.~]{0,2}\/|[A-Za-z][A-Za-z0-9+.-]{0,31}:\/\/|\$\d))[^\s"'`&*[(<\\][^\s`\\]*/y
-/**
- * `4096`, `45.2k`, `~1.2M`, `98.5%`, `10:30`, `2026-12-25`: an amount, a share, a time, in a string of code too (`45.2k'],`);
- * a longer number may be a password.
- */
-const AMOUNT = /^[~<>=+\u2248-]{0,2}\d{1,5}(?:[.,:/x-]\d{1,5})*(?:ms|min|sec|h|[smdkbx%]|[kmg]b?)?["'\])},;*]*$/i
-/** What a page of Markdown says a value is, with a digit in its name: a type, a hash, an encoding. A closed list: a password looks the same. */
-const TYPE_IN_MARKDOWN =
-  /^(?:(?:u?int(?:8|16|32|64|128|256)|[iu]128)(?:\[\])?|float(?:16|32|64)|bytes(?:16|32|64)|(?:hmac-?)?sha-?(?:1|256|384|512)|[hrep]s(?:256|384|512)|aes-?(?:128|256)(?:-?gcm)?|base(?:32|58|64|64url)|utf-?(?:8|16)|oauth-?[12](?:\.0)?|uuidv?[1-7]|ed25519|x\.?509|argon2(?:id?)?|pbkdf2)$/i
 /** What findAssignments of detectors.ts takes for code, or ends a value at. */
 const HAS_MARK = /["'`,;&|(){}[\]<.]/
 /** A list or a map of YAML on one line, the start of a template, a type cast. */
 const OTHER_VALUE = /^(?:\[.*\]$|\{.*\}$|\{[{%]|<[A-Za-z][^<>]*>)/
-
-/** `z.string().min(8)`, `varchar(64)`: a call of a word, with no digits but whole numbers and those in quotes. */
-const isCallWithNumbers = (value: string): boolean =>
-  /^[A-Za-z_][\w.]*\(.*\)$/.test(value) && /[A-Za-z]{4}/.test(value) && !hasDigit(value.replace(/(["'`])[^"'`]*\1|\b\d{1,4}\b/g, ''))
-
-/** A type of code with a digit in it: `u8[32]`, `list[Token2]`, `Buffer|Uint8Array`; and a number with its thousands apart: `12,345`. */
-const TYPE_OR_NUMBER =
-  /^(?:(?:[iuf]\d{1,3}|u?int\d{1,3}|bytes?\d{0,2})\[\d{1,4}\]|(?:list|set|dict|tuple|optional|union|sequence|type)\[[\w.,[\]]*\]|(?:\w+\|)+(?:string|number|null|undefined|str|bytes|none|buffer|uint8array)|\d{1,3}(?:[.,]\d{3})+)$/i
 
 /** The value of a line read up to a space, as findLineAssignments of detectors.ts takes it: without the marks at its end. */
 function valueOfLine(read: string): string {
@@ -399,7 +382,7 @@ function valueInMarkdown(text: string, at: number, nameEnd: number): Found | nul
   if (!matchesAt(text, REST_IS_EMPTY, end) || !hasDigit(beside(value))) return null
   if (AMOUNT.test(value) || FILE_OR_VERSION_OR_TIME.test(value)) return null
   const word = wordOf(read)
-  if (TYPE_IN_MARKDOWN.test(word) || !isSecretWord(name, word)) return null
+  if (TYPE_WITH_DIGIT.test(word) || !isSecretWord(name, word)) return null
   return { start, end: start + trimEnd(valueOfLine(upToMark(read, word, /["'*]/)), '*."\'').length, type }
 }
 
@@ -541,7 +524,7 @@ const PASSES = 4
  * each a `rest`: a password findValues reads alone stays a value by itself, which the next texts of a Session are searched for.
  * A placeholder ‹TYPE_N› is never part of a find.
  */
-export function findAllValues(text: string, categories: ReadonlySet<MaskingCategory>, ownWords: readonly string[]): Found[] {
+export function findOfDetectors(text: string, categories: ReadonlySet<MaskingCategory>, ownWords: readonly string[]): Found[] {
   let found = findValues(text, categories, ownWords)
   if (!categories.has('secrets')) return found
   const placeholders = Array.from(text.matchAll(PLACEHOLDER), ({ 0: placeholder, index }) => ({ start: index, end: index + placeholder.length }))
@@ -559,4 +542,38 @@ export function findAllValues(text: string, categories: ReadonlySet<MaskingCateg
     hidden = [...placeholders, ...found].sort(inTextOrder)
   }
   return found
+}
+
+/** `text` with a mark for each space inside a find: a value with a card number in it is read at once as it is when that is a placeholder. */
+function withoutSpaces(text: string, found: readonly Span[]): string {
+  let read = ''
+  let from = 0
+  for (const { start, end } of found) {
+    const value = text.slice(start, end)
+    if (!/\s/.test(value)) continue
+    read += text.slice(from, start) + value.replace(/\s/g, HIDDEN)
+    from = end
+  }
+  return from === 0 ? text : read + text.slice(from)
+}
+
+const ONE_CATEGORY: ReadonlySet<MaskingCategory> = new Set(['secrets'])
+
+/**
+ * The values of findOfDetectors, and with Secrets on those after a name of names.ts, in a pair or as a column of a table. These
+ * are only added: what stands in another find or a placeholder stays as it is.
+ */
+export function findAllValues(text: string, categories: ReadonlySet<MaskingCategory>, ownWords: readonly string[]): Found[] {
+  const found = findOfDetectors(text, categories, ownWords)
+  if (!categories.has('secrets')) return found
+  const names = [...namesIn(text)]
+  if (names.length === 0) return found
+  const whole = withoutSpaces(text, found)
+  const named: readonly Found[] = [...findNamed(whole, names, (lines) => findOfDetectors(lines, ONE_CATEGORY, [])), ...findNamedColumns(whole, names)]
+  if (named.length === 0) return found
+  const taken = new Uint8Array(text.length)
+  for (const { start, end } of found) taken.fill(1, start, end)
+  for (const { 0: placeholder, index } of text.matchAll(PLACEHOLDER)) taken.fill(1, index, index + placeholder.length)
+  const more = named.flatMap((find) => untakenParts(text, taken, [find]).map((part) => (find.rest ? { ...part, rest: true as const } : part)))
+  return [...found, ...more].sort(inTextOrder)
 }

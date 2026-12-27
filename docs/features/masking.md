@@ -125,6 +125,42 @@ header with no key after it.
 `--access-token`, `--api-token` and `--auth-token`. A word of letters after one of these five options and a space is read
 as text: `the --client-secret option`.
 
+**Names of a secret in other languages and of two words.** After the words above and the names of code (`password`, `api_key`,
+`clientSecret`) worfy knows these, in any letter case, with accents or without them (`contrasena`, `haslo`, `Passwoerter`):
+
+| Language | Names |
+|---|---|
+| English | `API key`, `access key`, `secret key`, `client secret`, `access token`, `credentials`, `passphrase`, `passcode` and the like |
+| Russian, Ukrainian | the words for a password, a token, a secret and credentials, and for a key of access, of an API, of encryption, of a licence, a private or a secret one, in their cases |
+| German | `Passwort`, `Kennwort`, also at the end of a word (`Datenbankpasswort`), `Zugangsdaten`, `API-Schlüssel`, `Zugangsschlüssel`, `geheimer Schlüssel` |
+| French | `mot de passe`, `mdp`, `jeton`, `clé API`, `clé d'accès`, `clé secrète`, `clé privée` |
+| Spanish | `contraseña`, `credenciales`, `clave de acceso`, `clave API`, `clave secreta`, `secreto del cliente` |
+| Polish | `hasło`, `klucz API`, `klucz dostępu`, `tajny klucz`, `token dostępu`, `dane logowania` |
+
+A few words may follow the name: `API key for staging: …`, `Passwort (prod): …`, `hasło do bazy: …`, `contraseña temporal: …`.
+The value is read in each form of a pair above, in a name in bold, and in a column of a table with such a name. These words
+stand in ordinary texts far more often than `password` does, so the value is hidden only after `:` or `=`, and only when it
+looks like a secret: with a digit, a mark inside a word or letters mixed as in no name of code (`qWeRtYui`). After the name of
+a password so do four words joined by hyphens and digits alone: right after the name, or six of them and more
+(`Passwort für den Server: …`). Behind a plural with more words they are a count and stay (`Mots de passe compromis : 1200000`).
+Sixteen digits and more are hidden after any name. What stays visible:
+
+- one ordinary word, also of two parts or with a capital inside: `API key: required`, `Passwort: Zwei-Faktor`,
+  `Passwort: WhatsApp`, `const passphrase = userInput`;
+- an amount, one with a unit or two of them (`8–64 Zeichen`, `200k→50k`), a date, a version, a class of characters (`[a-z0-9]{8,}`);
+- an address, a path, a file, also with the number of a line (`login2.ts:42`), keys pressed together (`Access key: Alt+Shift+S`);
+- the key of an issue, a type, a path of code, the name of a variable (`API key: OPENAI_API_KEY`) or of a well-known service
+  (`Passwort: 1Password`);
+- what a text says of a secret: `length of the API key: 32ab`, `Länge der API-Schlüssel: …`, `credentials_id: …`, and in a
+  Slavic language the genitive after another noun;
+- the cells of a CSV whose header stands below one more row of single words, as in a dictionary (`en,ru`). A title or a phrase
+  above the header (`Export, 2026-12-27`) is no such row.
+
+The bare words for a key (`Schlüssel`, `clé`, `clave`, `klucz` and the Russian one) and `identifiants` are no names: they mean
+much besides secrets. The price: a password of letters alone (`Passwort: sonnenschein`, `Passwort: SunShine`,
+`API key: red-kestrel`) stays visible after a name of this list, and so does one on the line after the name, but for a block of
+YAML. A name of a protocol with a digit after the word for a password is hidden.
+
 **Words that are no secret.** Some words stand where a secret would and are none, in every form above, in any letter case:
 
 - the words secrets are called by, and stand-ins for one: `access`, `refresh`, `client`, `secret`, `token`, `password`,
@@ -134,8 +170,9 @@ as text: `the --client-secret option`.
   `DB_PASSWORD=test,Kq9` are hidden;
 - a member of a type made of strings: a value in quotes with `|` and another string behind it, on the next line too
   (`type SecretPart = 'signing' | 'legacy'`). It holds letters, `_` and `-` only; with a digit or another mark in it the
-  value is hidden. A line `NAME='…' | …` of a shell and a row of a Markdown table, a line that starts or ends with `|`,
-  are no type.
+  value is hidden. A line `NAME='…' | …` of a shell and a row of a Markdown table are no type. A row is a line that starts or
+  ends with `|`, or has the name right after a `|`; and the next line when it starts with `|` no deeper than the value's own
+  line. A line of code printed with its number (`12 | type SecretKind = 'signing' | 'legacy'`) is a type.
 
 The price: a real password that is one of these words, such as `password`, is shown. «Mask» and the own word list hide it.
 
@@ -144,6 +181,11 @@ or of code is none, and what stands beside it stays: a count, a share, a time or
 path of a file, a version (`pass: v2.1.0`), an outcome (`{ pass: 'passed', fail: 'failed' }`), a value without a digit
 outside a line `NAME=value`, `PASS: test_login2`, `ok ? 'pass' : 'fail1'`, `--pass` and `if ok: pass`. In an object an
 agent wrote, a number of up to five digits and a text with a space under `pass` stay too.
+
+**A value alone in an object an agent wrote**, such as the input of a tool, is whole, so two words joined by a full stop
+(`{ password: 'horse.battery' }`) are a password there, unless they are a path of code (`config.password`), a file or a host
+(`accounts.example.com`). Under the name of a token they stay: `{ token: 'keyword.control' }` is a scope. So do three words and
+more under the name of another secret.
 
 **The default.** Every Project, a new one and one connected before, goes by «Secrets» in Mask mode until the person
 changes its Masking in Project settings. A choice saved there stays, Off included.
@@ -430,7 +472,7 @@ this version, the table counts as an old one.
   a model. Hidden everywhere, each word of an example would vanish
   from the conversation. A value of four to seven characters glued to other
   letters or digits stays visible: `ab12` in `xab12`. «Always mask» and «Mask» hide such a word everywhere it stands whole.
-- **Some passwords of a pair `name: value`.** One without a digit that reads as a path (`password: horse.battery`), or
+- **Some passwords of a pair `name: value`.** One without a digit that reads as a path (`password: horse.battery` in a text), or
   that names the secret again (`password: admin1.password`). Without quotes beside other text a password ends at its first
   `,`, `;`, `&`, `|`, `)`, `]` or `}`, so the rest of `{password: q7Wx)bZ4s}` stays visible, and one with a bracket that opens is
   read as code. The same holds for a line that ends with `;` or `,` (`password: q7W)bZ4s;`) and for a list of variables on
@@ -462,6 +504,7 @@ this version, the table counts as an old one.
   and title.
 - **The text of a Jira epic.** The [Triage](app-shell.md#triage-of-a-jira-epic) sends it to a model by requests of its own,
   no Session. It is masked by the Project's categories and own words, with a table of the epic that goes with Unlink. A
+  field with the name of a secret, in each language above, is hidden whole when it holds a value and not prose. A
   password named in one text is hidden in a comment that repeats it bare, but a plain word (`sunshine`) is not: that comment
   goes to the model as it is. The code Triage reads is not masked. When the settings cannot be read, nothing is sent.
 - **A damaged table file.** worfy sets a file it cannot parse aside and starts a new one: what a Session hid by hand
