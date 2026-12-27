@@ -1,0 +1,67 @@
+{
+  "tool": "searchJiraIssuesUsingJql",
+  "taken": "2026-12-27",
+  "arguments": {
+    "cloudId": "00000000-0000-4000-8000-0000000000c1",
+    "jql": "hierarchyLevel = 1 AND statusCategory != Done AND (assignee = currentUser() OR reporter = currentUser() OR watcher = currentUser()) ORDER BY updated DESC",
+    "maxResults": 50,
+    "view": "full",
+    "fields": [
+      "summary",
+      "status",
+      "issuetype",
+      "updated"
+    ]
+  },
+  "isError": false,
+  "answer": {
+    "data": {
+      "issues": [
+        {
+          "id": "10056",
+          "key": "ST-1",
+          "fields": {
+            "summary": "Export of reports to CSV and PDF",
+            "issuetype": {
+              "id": "10000",
+              "name": "Epic",
+              "hierarchyLevel": 1
+            },
+            "updated": "2026-12-24T03:25+0200",
+            "status": {
+              "name": "To Do",
+              "id": "10033",
+              "statusCategory": {
+                "key": "new",
+                "name": "To Do"
+              }
+            }
+          }
+        },
+        {
+          "id": "10002",
+          "key": "SAM1-3",
+          "fields": {
+            "summary": "Conduct user testing",
+            "issuetype": {
+              "id": "10001",
+              "name": "Epic",
+              "hierarchyLevel": 1
+            },
+            "updated": "2026-11-21T01:36+0200",
+            "status": {
+              "name": "In Review",
+              "id": "10001",
+              "statusCategory": {
+                "key": "indeterminate",
+                "name": "In Progress"
+              }
+            }
+          }
+        }
+      ],
+      "isLast": true,
+      "appliedContentFormat": "markdown"
+    }
+  }
+}

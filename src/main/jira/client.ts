@@ -30,6 +30,8 @@ export const JIRA_CALL_TIMEOUT_MS = 30_000
 export const JIRA_PAGE = 100
 export const JIRA_MAX_STORIES = 500
 export const JIRA_MAX_PAGES = 20
+/** Epics a page of the group Open epics holds: the size the answer was taken with on a real site. */
+export const JIRA_EPICS_PAGE = 50
 
 /** Why Jira was not read: the table of failures in the spec (worfy-jira ticket 04). */
 export type JiraFailure =
@@ -136,6 +138,9 @@ const resources = z.object({
   resources: z.array(z.object({ cloudId: z.string().min(1).max(100), url: z.url({ protocol: /^https$/u }), products: z.array(z.object({ id: z.string() })) })),
 })
 const page = z.object({ issues: z.array(issue), isLast: z.boolean(), nextPageToken: z.string().min(1).nullish() })
+/** A page of the group Open epics (./open-epics.ts): what a row shows, and no text of the team but the title. */
+const epicPage = page.extend({ issues: z.array(issue.extend({ fields: issue.shape.fields.pick({ summary: true, issuetype: true, status: true, updated: true }) })) })
+export type JiraEpicPage = z.output<typeof epicPage>
 const comments = z.object({
   total: z.number().int().nonnegative(),
   isLast: z.boolean(),
@@ -212,6 +217,9 @@ const withoutRank = (error: unknown): boolean => {
   return field === null || field.toLowerCase() === 'rank'
 }
 
+/** Whether a page is the last one, or names the next: neither none nor the one just read, `token`. */
+const goesOn = (isLast: boolean, next: string | null | undefined, token: string | null | undefined): boolean => isLast || (typeof next === 'string' && next !== token)
+
 export class JiraClient {
   constructor(
     private readonly call: JiraCall,
@@ -274,7 +282,7 @@ export class JiraClient {
     for (let read = 0; read < JIRA_MAX_PAGES; read++) {
       const args = { cloudId: site.id, jql, maxResults: JIRA_PAGE, view: 'full', fields: FIELDS, ...(token === undefined ? {} : { nextPageToken: token }) }
       // Checked with the form of the answer, inside the turn: a failure thrown after it starts no pause.
-      const next = page.refine(({ isLast, nextPageToken }) => isLast || (typeof nextPageToken === 'string' && nextPageToken !== token), { path: ['nextPageToken'] })
+      const next = page.refine(({ isLast, nextPageToken }) => goesOn(isLast, nextPageToken, token), { path: ['nextPageToken'] })
       let answer: z.output<typeof page>
       try {
         answer = await this.read('searchJiraIssuesUsingJql', args, next)
@@ -291,6 +299,12 @@ export class JiraClient {
       token = answer.nextPageToken ?? undefined
     }
     throw new JiraFailed({ kind: 'refused', message: `Jira gave the issues under this one in more than ${JIRA_MAX_PAGES} parts: worfy stopped reading.` })
+  }
+
+  /** One page of the epics `jql` finds, `token` naming it; null — the first one. `jql` is a constant of ./open-epics.ts. */
+  epics(site: JiraSite, jql: string, token: string | null): Promise<JiraEpicPage> {
+    const args = { cloudId: site.id, jql, maxResults: JIRA_EPICS_PAGE, view: 'full', fields: ['summary', 'status', 'issuetype', 'updated'], ...(token === null ? {} : { nextPageToken: token }) }
+    return this.read('searchJiraIssuesUsingJql', args, epicPage.refine(({ isLast, nextPageToken }) => goesOn(isLast, nextPageToken, token), { path: ['nextPageToken'] }))
   }
 
   /** The first answer of comments of issue `id`; the rest of its pages are ticket 03's. */

@@ -6,6 +6,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { IpcResult, WorfyBridge } from '../../src/shared/ipc/channels'
 import type { JiraScreen } from '../../src/shared/ipc/jira'
+import type { OpenEpics } from '../../src/shared/jira/open-epics'
 import type { TriageView } from '../../src/shared/jira/triage'
 import type { JiraEpic, JiraRow } from '../../src/shared/jira/types'
 import { ms } from '../time-scale'
@@ -24,7 +25,10 @@ const LINKED_EPIC = answer({ inWork: [row(1, 'Export of reports')], epic: EPIC }
 /** Of an epic whose Triage has not begun; the part about Triage has tests of its own (jira-triage-view.test.tsx). */
 const NO_TRIAGE: TriageView = { goes: { kind: 'masked' }, run: null, result: null, notNow: null }
 
-type Answer = JiraScreen | TriageView | { reason: string | null } | string | Promise<JiraScreen>
+/** The group Open epics has tests of its own (jira-open-epics-view.test.tsx): here it is empty. */
+const NO_OPEN: OpenEpics = { state: { kind: 'ready' }, first: true, rows: [], next: null }
+
+type Answer = JiraScreen | OpenEpics | TriageView | { reason: string | null } | string | Promise<JiraScreen>
 let calls: { channel: string; input: unknown }[]
 let answers: Record<string, Answer>
 let emit: (channel: string, payload: unknown) => void
@@ -42,7 +46,7 @@ beforeEach(() => {
   vi.resetModules()
   vi.useFakeTimers({ toFake: ['Date'], now: NOW })
   calls = []
-  answers = { 'jira.list': answer(), 'jira.triage': NO_TRIAGE, 'jira.triageOff': { reason: null } }
+  answers = { 'jira.list': answer(), 'jira.openEpics': NO_OPEN, 'jira.triage': NO_TRIAGE, 'jira.triageOff': { reason: null } }
   activeId = SHOP
   revision = 1
   const handlers = new Map<number, { channel: string; handler: (payload: unknown) => void }>()
@@ -685,7 +689,8 @@ describe('the group In work', () => {
     expect(sent('jira.show')).toEqual([{ projectId: SHOP, id: '10056' }])
     expect(screen.getByText(/read 1h ago/u)).toBeTruthy()
     expect(screen.getByRole('button', { name: /^Export of reports/u }).getAttribute('aria-current')).toBe('true')
-    expect(jiraCalls().filter((channel) => !['jira.list', 'jira.show', 'jira.triage', 'jira.triageOff'].includes(channel))).toEqual([])
+    // The one call to Jira is the list of open epics, read as the view opened.
+    expect(jiraCalls().filter((channel) => !['jira.list', 'jira.show', 'jira.triage', 'jira.triageOff'].includes(channel))).toEqual(['jira.openEpics'])
   })
 
   it('follows another window: an epic unlinked there offers Start work here; another Project changes nothing', async () => {

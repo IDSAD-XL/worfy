@@ -108,7 +108,37 @@
   border-color: var(--span-problem);
 }
 
-/* ── a row In work, and a story ── */
+/* ── the group Open epics (OpenEpics.tsx) ── */
+.w-jira-open {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: var(--space-2);
+}
+.w-jira-open__head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+/* As high as the label of In work: both groups have the same space above their rows. */
+.w-jira-open__head > .w-button {
+  --button-height: 17px;
+  margin-left: auto;
+  font-size: var(--text-12);
+}
+.w-jira-open__more {
+  align-self: flex-start;
+}
+/* The list is narrow: the buttons of a trouble go under its words. */
+.w-jira-open > .w-jira-state {
+  flex-direction: column;
+  align-items: flex-start;
+}
+.w-jira-open .w-jira-state__buttons {
+  justify-content: flex-start;
+}
+
+/* ── a row, and a story ── */
 .w-jira-row,
 .w-jira-story {
   display: flex;

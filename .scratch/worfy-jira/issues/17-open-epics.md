@@ -1,7 +1,8 @@
 # 17: Open epics — список открытых Jira epic-ов слева, чтобы не искать ключ
 
 Type: task
-Status: open
+Status: claimed 2026-12-27T16:56Z
+Branch: worfy-jira/17
 Blocked by: 15
 Source: [spec.md](../spec.md), «Основной путь», 1; «Первая версия» («Как worfy подстраивается без профиля»); вынесено из Ticket-а 03 2026-12-27
 

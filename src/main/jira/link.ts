@@ -11,11 +11,13 @@ import { join } from 'node:path'
 import { z } from 'zod'
 import { projectEntryOf, type Integration, type IntegrationTools, type ProjectIntegration } from '../../shared/integrations/types'
 import type { JiraScreen } from '../../shared/ipc/jira'
+import type { OpenEpics, OpenEpicsNext } from '../../shared/jira/open-epics'
 import type { JiraAccess, JiraState } from '../../shared/jira/state'
 import { parseJiraRef, type JiraEpic } from '../../shared/jira/types'
 import type { IntegrationProxy, ServiceTool } from '../integrations/proxy'
 import { limitToReading } from '../projects/settings'
 import { JIRA_CALL_TIMEOUT_MS, JIRA_READ_TOOLS, JiraClient, JiraFailed, jiraFailureText, jiraFormReport, type JiraFailure, type JiraSite } from './client'
+import { FROM_THE_TOP, OPEN_EPICS_TIMEOUT_MS, readOpenEpics } from './open-epics'
 import { JIRA_PACE, JiraPace, pausedFailure, type JiraPlace } from './pace'
 import { epicOf, readEpic, rowOf, withComments, type JiraSnapshot } from './snapshot'
 import { JIRA_DIR, JiraStore, writeVersioned } from './store'
@@ -137,8 +139,10 @@ export class JiraLinks {
     try {
       if (ref === null) throw refuse('Type a key, such as PROJ-123, or paste the address of an issue.')
       const { client, store, integration } = this.source(projectId)
-      const site = await this.siteOf(client, store, ref.host)
-      const read = await readEpic(client, site, ref.key, this.deps.now)
+      const { site, read } = await this.pace.ahead(integration.id, async () => {
+        const site = await this.siteOf(client, store, ref.host)
+        return { site, read: await readEpic(client, site, ref.key, this.deps.now) }
+      })
       if (store.link(read.epic.id) === undefined) return this.screen(projectId, epicOf(read))
       const whole = await withComments(client, site, read)
       this.checkSource(projectId, project, integration)
@@ -201,6 +205,54 @@ export class JiraLinks {
     }
   }
 
+  /**
+   * The group Open epics, from the top or from `after` on; nothing of it is kept. Its calls let an epic asked for by its
+   * key go first. The person may turn to another Integration, sign-in or site while it is read: what the old one said, a
+   * failure too, is then dropped, and the list is read anew from where they are.
+   */
+  async openEpics(projectId: string, after: OpenEpicsNext | null): Promise<OpenEpics> {
+    const before = this.whereNow(projectId)
+    const read = await this.readOpenEpics(projectId, after)
+    const now = this.whereNow(projectId)
+    const left = now !== null && (now.source !== before?.source || (now.siteId !== undefined && read.siteId !== undefined && now.siteId !== read.siteId))
+    return left ? this.openEpics(projectId, null) : read.answer
+  }
+
+  /** `siteId`: the site that was read, undefined when the reading did not come to one. */
+  private async readOpenEpics(projectId: string, after: OpenEpicsNext | null): Promise<{ siteId?: string; answer: OpenEpics }> {
+    const now = this.deps.now
+    try {
+      const { client, store, integration } = this.source(projectId, true)
+      const site = await this.siteOf(client, store, null)
+      const here = after !== null && after.integrationId === integration.id && after.siteId === site.id ? after : null
+      const { rows, next, failure } = await readOpenEpics(client, site, here ?? FROM_THE_TOP)
+      // Turned off, or removed with the Project, while Jira answered.
+      this.source(projectId)
+      const answer: OpenEpics = {
+        state: failure === undefined ? { kind: 'ready' } : failedState(failure, now(), null),
+        // A new list that brought nothing leaves the window what it has.
+        first: here === null && (failure === undefined || rows.length > 0),
+        rows,
+        next: next === null ? null : { ...next, integrationId: integration.id, siteId: site.id },
+      }
+      return { siteId: site.id, answer }
+    } catch (error) {
+      const stopped = (state: JiraState): { answer: OpenEpics } => ({ answer: { state, first: false, rows: [], next: after } })
+      if (error instanceof JiraFailed) return stopped(error.failure.kind === 'off' ? { kind: 'no-integration' } : failedState(error.failure, now(), null))
+      return stopped({ kind: 'failed', message: error instanceof Error && error.message !== '' ? error.message : String(error) })
+    }
+  }
+
+  /** The Integration with its sign-in, and the site, the view reads now; null when there is none. No site is kept until the first Start work. */
+  private whereNow(projectId: string): { source: string; siteId: string | undefined } | null {
+    try {
+      const { integration, store } = this.source(projectId)
+      return { source: `${integration.id} ${integration.signIn?.at ?? ''}`, siteId: store.settings()?.site.id }
+    } catch {
+      return null
+    }
+  }
+
   // ── what the calls share ────────────────────────────────────────────────────
 
   private dataDir(projectId: string): string {
@@ -221,8 +273,11 @@ export class JiraLinks {
     return this.deps.integrations().filter((each) => each.service === 'atlassian' && projectEntryOf(each, entries)?.enabled === true)
   }
 
-  /** The Integration the view reads through: the one its links came by, else the first that is on. */
-  private source(projectId: string): { client: JiraClient; store: JiraStore; integration: Integration; dataDir: string } {
+  /**
+   * The Integration the view reads through: the one its links came by, else the first that is on. `aside`: its calls go
+   * after an epic asked for by its key, and have a shorter time.
+   */
+  private source(projectId: string, aside = false): { client: JiraClient; store: JiraStore; integration: Integration; dataDir: string } {
     const dataDir = this.dataDir(projectId)
     const store = new JiraStore(dataDir)
     const on = this.on(projectId)
@@ -233,9 +288,12 @@ export class JiraLinks {
     const client = new JiraClient(
       async (tool, args) => {
         if (!this.on(projectId).some((each) => each.id === integration.id)) throw new JiraFailed({ kind: 'off' })
-        return this.deps.request(integration.id, tool, args, JIRA_CALL_TIMEOUT_MS)
+        return this.deps.request(integration.id, tool, args, aside ? OPEN_EPICS_TIMEOUT_MS : JIRA_CALL_TIMEOUT_MS)
       },
-      (tool, read) => this.orClosed(place, () => this.pace.turn(place, tool, read)),
+      async (tool, read) => {
+        if (aside) await this.pace.aside(integration.id)
+        return this.orClosed(place, () => this.pace.turn(place, tool, read))
+      },
     )
     return { client, store, integration, dataDir }
   }

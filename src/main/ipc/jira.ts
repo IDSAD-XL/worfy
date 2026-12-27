@@ -1,4 +1,4 @@
-// Handlers of the `jira` domain (src/shared/ipc/jira.ts; worfy-jira tickets 01 and 15): the Jira view, over the Jira
+// Handlers of the `jira` domain (src/shared/ipc/jira.ts; worfy-jira tickets 01, 15 and 17): the Jira view, over the Jira
 // links of a Project (src/main/jira/link.ts), and Triage (src/main/jira/triage.ts), the one part that asks a model.
 //
 // Under WORFY_AGENT=fake the two requests of a Triage are played by the fake agent from
@@ -12,6 +12,7 @@ import {
   jiraList,
   jiraNotNow,
   jiraOpen,
+  jiraOpenEpics,
   jiraShow,
   jiraStartWork,
   jiraTriage,
@@ -61,6 +62,7 @@ export function jiraHandlers(links: JiraLinks, triages: JiraTriages, off: () => 
       triages.stop(projectId, id)
       return links.unlink(projectId, id)
     }),
+    defineHandler(jiraOpenEpics, ({ projectId, after }) => links.openEpics(projectId, after)),
     defineHandler(jiraTriage, ({ projectId, id }) => triages.view(projectId, id)),
     defineHandler(jiraTriageOff, async () => ({ reason: await off() })),
     defineHandler(jiraTriageStart, ({ projectId, id }) => {

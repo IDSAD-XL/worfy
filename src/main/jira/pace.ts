@@ -75,6 +75,8 @@ export class JiraPace {
    * restart is seen to meet the same wait often.
    */
   private readonly limits = new Map<string, JiraPause>()
+  /** The epics being read now by their key, of each Integration. */
+  private readonly asked = new Map<string, Set<Promise<unknown>>>()
 
   constructor(private readonly now: () => Date) {}
 
@@ -90,6 +92,28 @@ export class JiraPace {
       return await mine
     } finally {
       if (this.lines.get(id) === end) this.lines.delete(id)
+    }
+  }
+
+  /** Runs `work`, a read of several calls the person asked for: a call that goes `aside` waits until it is over. */
+  async ahead<T>(id: string, work: () => Promise<T>): Promise<T> {
+    const asked = this.asked.get(id) ?? new Set()
+    this.asked.set(id, asked)
+    const mine = work()
+    asked.add(mine)
+    try {
+      return await mine
+    } finally {
+      asked.delete(mine)
+    }
+  }
+
+  /** Ends when no such read of Integration `id` runs: the list of open epics asks before each of its calls (worfy-jira ticket 17). */
+  async aside(id: string): Promise<void> {
+    for (;;) {
+      const [asked] = this.asked.get(id) ?? []
+      if (asked === undefined) return
+      await asked.catch(() => undefined)
     }
   }
 
