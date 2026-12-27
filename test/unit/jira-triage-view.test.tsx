@@ -73,6 +73,7 @@ beforeEach(() => {
       return list(EPIC)
     }
     if (channel === 'jira.triageOff') return { reason: off }
+    if (channel === 'jira.readings') return []
     if (next[channel] !== undefined) now = next[channel]
     return now
   }

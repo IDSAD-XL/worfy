@@ -690,7 +690,7 @@ describe('the group In work', () => {
     expect(screen.getByText(/read 1h ago/u)).toBeTruthy()
     expect(screen.getByRole('button', { name: /^Export of reports/u }).getAttribute('aria-current')).toBe('true')
     // The one call to Jira is the list of open epics, read as the view opened.
-    expect(jiraCalls().filter((channel) => !['jira.list', 'jira.show', 'jira.triage', 'jira.triageOff'].includes(channel))).toEqual(['jira.openEpics'])
+    expect(jiraCalls().filter((channel) => !['jira.list', 'jira.show', 'jira.triage', 'jira.triageOff', 'jira.readings'].includes(channel))).toEqual(['jira.openEpics'])
   })
 
   it('follows another window: an epic unlinked there offers Start work here; another Project changes nothing', async () => {
@@ -713,6 +713,24 @@ describe('the group In work', () => {
     expect(sent('jira.list')).toHaveLength(before + 1)
     await act(async () => show(true))
     expect(sent('jira.list')).toHaveLength(before + 2)
+  })
+
+  it('another epic is opened while the one of before is asked for again: the late answer about that one does not put it back', async () => {
+    const both = [row(1, 'Export of reports'), row(9, 'Another epic')]
+    answers['jira.list'] = answer({ inWork: both })
+    answers['jira.open'] = answer({ inWork: both, epic: EPIC })
+    await view()
+    await open('ST-1')
+    const opened = hold('jira.open')
+    await open('ST-9')
+    // As main does it: the change is told first, then Open is answered, and only then the question the change led to.
+    const shown = hold('jira.show')
+    await act(async () => emit('jira.changed', { projectId: SHOP }))
+    await opened(answer({ inWork: both, epic: { ...EPIC, ...row(9, 'Another epic') } }))
+    expect(screen.getByRole('heading', { level: 2, name: 'Another epic' })).toBeTruthy()
+    await shown(answer({ inWork: both, epic: EPIC }))
+    expect(screen.getByRole('heading', { level: 2, name: 'Another epic' })).toBeTruthy()
+    expect(screen.queryByRole('heading', { level: 2, name: 'Export of reports' })).toBeNull()
   })
 
   it('an answer that comes after a later one is not shown', async () => {

@@ -130,7 +130,15 @@ export function readProjectIntegrations(projectDataDir: string, harness: Harness
 export function writeProjectIntegrations(projectDataDir: string, integrations: readonly ProjectIntegration[], harness: HarnessKind = currentHarness().kind): ProjectIntegration[] {
   const current = readProjectSettings(projectDataDir, harness)
   writeSettings(projectDataDir, { ...current, integrations: [...integrations] })
+  for (const listener of integrationsWritten) listener()
   return readProjectIntegrations(projectDataDir, harness)
+}
+
+const integrationsWritten = new Set<() => void>()
+
+/** Calls back after each write of the Integrations a Project uses: one may be off by then (worfy-jira ticket 03). For the life of the app. */
+export function onProjectIntegrations(listener: () => void): void {
+  integrationsWritten.add(listener)
 }
 
 /**

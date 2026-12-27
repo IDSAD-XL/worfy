@@ -39,6 +39,8 @@ let call: ReturnType<typeof start>
 const dataDir = (id = 'p1'): string => join(root, 'data', id)
 const searches = (): unknown[] => jira.calls.filter(({ tool }) => tool === 'searchJiraIssuesUsingJql').map(({ args }) => args.jql)
 const keys = (rows: readonly { key: string }[]): string[] => rows.map(({ key }) => key)
+/** The search for the team's own fields of an epic, the last call of opening one that links no page. */
+const fieldsOf = (key: string): string => `key = "${key}" OR parent = "${key}" ORDER BY created`
 
 function start() {
   const links = new JiraLinks({
@@ -291,8 +293,8 @@ describe('what stops the list, and what the list must not stop', () => {
     expect((await opened).epic?.key).toBe('ST-1')
     expect((await list).state).toEqual({ kind: 'ready' })
     const [, , ...after] = jira.calls.map(({ tool, args }) => (tool === 'searchJiraIssuesUsingJql' ? args.jql : tool))
-    expect(after).toEqual(['getAccessibleAtlassianResources', 'getJiraIssue', 'parent = "ST-1" ORDER BY rank', OPEN_EPICS_JQL.all])
-    expect(limits.map(([, limit]) => limit)).toEqual([OPEN_EPICS_TIMEOUT_MS, OPEN_EPICS_TIMEOUT_MS, JIRA_CALL_TIMEOUT_MS, JIRA_CALL_TIMEOUT_MS, JIRA_CALL_TIMEOUT_MS, OPEN_EPICS_TIMEOUT_MS])
+    expect(after).toEqual(['getAccessibleAtlassianResources', 'getJiraIssue', 'parent = "ST-1" ORDER BY rank', fieldsOf('ST-1'), OPEN_EPICS_JQL.all])
+    expect(limits.map(([, limit]) => limit)).toEqual([OPEN_EPICS_TIMEOUT_MS, OPEN_EPICS_TIMEOUT_MS, JIRA_CALL_TIMEOUT_MS, JIRA_CALL_TIMEOUT_MS, JIRA_CALL_TIMEOUT_MS, JIRA_CALL_TIMEOUT_MS, OPEN_EPICS_TIMEOUT_MS])
     expect(OPEN_EPICS_TIMEOUT_MS).toBeLessThan(JIRA_CALL_TIMEOUT_MS)
   })
 
@@ -307,7 +309,8 @@ describe('what stops the list, and what the list must not stop', () => {
     release()
     expect((await Promise.all(both)).map((each) => each.epic?.key)).toEqual(['OPS-1', 'ST-1'])
     expect((await list).state).toEqual({ kind: 'ready' })
-    expect(searches()).toEqual([OPEN_EPICS_JQL.own, 'parent = "OPS-1" ORDER BY rank', 'parent = "ST-1" ORDER BY rank', 'parent = "ST-1" ORDER BY rank', OPEN_EPICS_JQL.all])
+    expect(searches().at(-1)).toBe(OPEN_EPICS_JQL.all)
+    expect(searches().toSorted()).toEqual([OPEN_EPICS_JQL.own, fieldsOf('OPS-1'), 'parent = "OPS-1" ORDER BY rank', 'parent = "ST-1" ORDER BY rank', 'parent = "ST-1" ORDER BY rank', fieldsOf('ST-1'), fieldsOf('ST-1'), OPEN_EPICS_JQL.all].toSorted())
   })
 
   it('stories of an unknown form: a good list does not end that pause, and the epic read well does', async () => {

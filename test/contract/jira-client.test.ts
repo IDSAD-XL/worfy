@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { IntegrationProxy, type IntegrationAnswer } from '../../src/main/integrations/proxy'
 import { IntegrationStore } from '../../src/main/integrations/store'
 import { JIRA_MAX_PAGES, JIRA_READ_TOOLS, JiraClient, JiraFailed, type JiraFailure, type JiraReadTool } from '../../src/main/jira/client'
+import { readPage } from '../../src/main/jira/pages'
 import { JIRA_TOKEN, SITE, issueForm, startFakeJira, text, type FakeJira } from '../fixtures/jira/server'
 import { removeTestTree } from '../remove'
 import { ms } from '../time-scale'
@@ -89,6 +90,72 @@ describe('the answers of a real site', () => {
       tool: 'searchJiraIssuesUsingJql',
     })
     expect((await failureOf(clientOf(taken('searchJiraIssuesUsingJql--bad-jql')).client.children(site, 'ST-1'))).kind).toBe('refused')
+  })
+})
+
+describe('the comments of an issue (worfy-jira ticket 03)', () => {
+  const comments = (from: number, count: number, total: number, isLast = from + count >= total): Record<string, unknown> =>
+    text({ data: { startAt: from, maxResults: count, total, isLast, comments: Array.from({ length: count }, (_, at) => ({ id: String(20_000 + from + at), author: { displayName: 'Reporter One' }, body: `Comment ${from + at + 1}.`, created: '2026-12-24T03:25+0200' })) } })
+
+  it('are read to the last part', async () => {
+    const { client, calls } = clientOf(comments(0, 25, 64), comments(25, 25, 64), comments(50, 14, 64))
+    expect(await client.comments(site, '10056')).toMatchObject({ total: 64, comments: { length: 64 } })
+    expect(calls.map(({ args }) => args.startAt)).toEqual([undefined, 25, 50])
+  })
+
+  it('a part that comes again, or an empty one, that says there is more ends the reading: it would never end by itself', async () => {
+    const same = clientOf(comments(0, 25, 64))
+    expect(await failureOf(same.client.comments(site, '10056'))).toMatchObject({ kind: 'unknown-form', tool: 'listJiraIssueComments' })
+    expect(same.calls).toHaveLength(2)
+    expect(await failureOf(clientOf(comments(0, 25, 64), comments(25, 0, 64)).client.comments(site, '10056'))).toMatchObject({ kind: 'unknown-form' })
+  })
+
+  it('one that came twice, since another was deleted meanwhile, counts once', async () => {
+    expect((await clientOf(comments(0, 3, 6), comments(2, 3, 5)).client.comments(site, '10056')).comments.map(({ body }) => body)).toEqual(['Comment 1.', 'Comment 2.', 'Comment 3.', 'Comment 4.', 'Comment 5.'])
+  })
+})
+
+describe('a page of Confluence (worfy-jira ticket 03)', () => {
+  // The fixture is no answer of a real site: it says so itself, in `source`.
+  const page = (change: (data: Record<string, unknown>) => void = () => undefined): Record<string, unknown> => {
+    const answer = structuredClone(shape('getConfluenceContent--page-by-description').answer) as { data: Record<string, unknown> }
+    change(answer.data)
+    return text(answer)
+  }
+
+  it('is asked for by its id as Markdown, whole, and kept with its version', async () => {
+    const { client, calls } = clientOf(page())
+    expect(await readPage(client, site, '123456')).toEqual({ id: '123456', page: { refs: ['123456'], title: 'Export rules', version: 7, body: '# Export rules\n\nThe file has a header row.' } })
+    expect(calls).toEqual([{ tool: 'getConfluenceContent', args: { cloudId: SITE.cloudId, contentId: '123456', detail: 'full', content_format: 'markdown' } }])
+  })
+
+  it('the title and the version may stand in its metadata, the version as a number, or not at all', async () => {
+    const elsewhere = page((data) => {
+      data.metadata = { title: 'Export rules', version: 8 }
+      delete data.title
+      delete data.version
+    })
+    expect(await readPage(clientOf(elsewhere).client, site, '123456')).toMatchObject({ page: { title: 'Export rules', version: 8 } })
+    expect(await readPage(clientOf(page((data) => delete data.version)).client, site, '123456')).toMatchObject({ page: { version: null } })
+  })
+
+  it.each<[string, Record<string, unknown>]>([
+    ['another page than the one asked for', page((data) => (data.id = '999'))],
+    ['no body', page((data) => delete data.body)],
+    ['no title', page((data) => delete data.title)],
+  ])('%s is not taken for it', async (_name, answer) => {
+    expect(await readPage(clientOf(answer).client, site, '123456')).toEqual({ why: 'Confluence answered in a form worfy does not know.' })
+  })
+
+  it('a site without Confluence, no rights and a refusal have words of their own; what stops every call is a failure', async () => {
+    const why = (answer: Record<string, unknown>): Promise<unknown> => readPage(clientOf(answer).client, site, '123456')
+    const error = (message: string, statusCode: number): Record<string, unknown> => text({ error: true, message, statusCode }, true)
+    expect(await why(taken('getConfluenceContent--site-without-confluence'))).toEqual({ why: 'This site has no Confluence.', all: true })
+    expect(await why(error('Not found', 404))).toEqual({ why: 'Deleted, or hidden from you.' })
+    expect(await why(error('Forbidden', 403))).toEqual({ why: 'You may not see this page.' })
+    expect(await why(error('Bad id', 400))).toEqual({ why: 'Confluence refused: Bad id' })
+    expect((await failureOf(why(error('Too many requests', 429)))).kind).toBe('limit')
+    expect((await failureOf(why(error('Unauthorized', 401)))).kind).toBe('sign-in')
   })
 })
 

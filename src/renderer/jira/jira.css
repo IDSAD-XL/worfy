@@ -413,3 +413,70 @@
   line-height: 18px;
   overflow-wrap: anywhere;
 }
+
+/* ── What the agents will get (ContextList.tsx) and the choice of stories (StoryChoice.tsx) ── */
+.w-jira-context,
+.w-jira-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: var(--space-2);
+}
+.w-jira-context__list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-13);
+  line-height: 18px;
+}
+/* A line of one row of words: they stand in the middle of the button beside them. */
+.w-jira__reading,
+.w-jira-choice > .w-jira-triage__line {
+  align-items: center;
+}
+.w-jira-context > h4 {
+  margin-top: var(--space-1);
+}
+.w-jira-context__list > li > .w-jira-muted {
+  display: block;
+}
+.w-jira-context__rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+.w-jira-context__more {
+  font-size: var(--text-12);
+}
+.w-jira-context__fields {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.w-jira-context__count,
+.w-jira-context__why {
+  color: var(--text-muted);
+}
+.w-jira-context__unread {
+  font-size: var(--text-12);
+  line-height: 17px;
+}
+.w-jira-context__unread li + li {
+  margin-top: 2px;
+}
+/* The list scrolls by itself: the button under it stays near. */
+.w-jira-choice__stories {
+  max-height: 260px;
+  box-sizing: border-box;
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-node);
+  background: var(--surface);
+  list-style: none;
+  overflow: hidden auto;
+}

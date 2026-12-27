@@ -1,7 +1,7 @@
 // The files of the Jira view (worfy-jira ticket 01; spec, the section on data): `<Project data folder>/jira/`, never the
 // repository, in Full mode and in Silent mode alike.
 //
-//   settings.json               which Integration and site; no text of the team
+//   settings.json               which Integration and site, the fields that are off; no text of the team
 //   epics/<id>/link.json        the Jira link: its row in In work; of the team's text the title alone
 //   epics/<id>/snapshot.json    what worfy last read (./snapshot.ts): the team's text
 //   epics/<id>/base.json        the snapshot Triage was made of: the team's text
@@ -24,6 +24,7 @@ import { FileSecretStore } from '../link/secrets'
 import { readJsonFile, writeJsonFile } from '../storage/json-file'
 import { moveWhenFree } from '../storage/move'
 import { removeFile, removeTree } from '../storage/remove'
+import { projectOf, type JiraChoices } from './context'
 import { jiraSnapshotSchema, rowOf, type JiraSnapshot } from './snapshot'
 
 /** The folder of the view in a Project's data folder: "Remove from list" deletes it (src/main/projects/store.ts). */
@@ -37,6 +38,8 @@ const settingsSchema = z.looseObject({
   site: z.object({ id: z.string().min(1), url: z.string().min(1) }),
   /** The ids of the Integrations that were turned to «Read only» once (ticket 04). */
   readOnlyFor: z.array(z.string()).optional(),
+  /** The ids of the team's own fields that are off, by the project of Jira: `example.atlassian.net/PROJ` (ticket 03). */
+  fieldsOff: z.record(z.string(), z.array(z.string())).optional(),
 })
 export type JiraSettings = z.output<typeof settingsSchema>
 
@@ -46,6 +49,8 @@ const linkSchema = z.looseObject({
   startedAt: z.iso.datetime(),
   /** The person's decision «Not now», with the reason in their words. */
   notNow: z.object({ at: z.iso.datetime(), reason: z.string() }).optional(),
+  /** The ids of the stories chosen for Scoping, of an epic with too many (ticket 03). */
+  chosen: z.array(jiraIdSchema).optional(),
 })
 export type JiraLink = z.output<typeof linkSchema>
 
@@ -175,6 +180,20 @@ export class JiraStore {
     writeVersioned(join(this.dir, 'settings.json'), settingsSchema, { ...this.settings(), version: VERSION, integrationId, site: { id: site.id, url: site.url } })
   }
 
+  /** What the person chose about the epic of `of`, whose link may be there or not. */
+  choices(of: Pick<JiraSnapshot, 'epic' | 'site'>): JiraChoices {
+    return { off: this.settings()?.fieldsOff?.[projectOf(of)] ?? [], chosen: this.link(of.epic.id)?.chosen ?? [] }
+  }
+
+  /** Turns a field of the Jira project of that epic on or off, for each of its epics. Needs settings.json (setSource). */
+  setField(of: Pick<JiraSnapshot, 'epic' | 'site'>, field: string, on: boolean): void {
+    const settings = this.settings()
+    if (settings === undefined) throw new Error('worfy does not know which Jira site this Project works with. Open the epic by its key first.')
+    const project = projectOf(of)
+    const off = (settings.fieldsOff?.[project] ?? []).filter((each) => each !== field)
+    writeVersioned(join(this.dir, 'settings.json'), settingsSchema, { ...settings, fieldsOff: { ...settings.fieldsOff, [project]: on ? off : [...off, field] } })
+  }
+
   /** Every Jira link, the last started first, and how many a newer worfy wrote. */
   links(): { links: JiraLink[]; newer: number } {
     let entries: { name: string; isDirectory(): boolean }[]
@@ -253,6 +272,12 @@ export class JiraStore {
   setNotNow(id: string, notNow: JiraLink['notNow'] | null): void {
     const link = this.linkOrThrow(id)
     writeVersioned(join(this.epicDir(id), 'link.json'), linkSchema, { ...link, notNow: notNow ?? undefined })
+  }
+
+  /** Keeps the stories the person chose for Scoping. */
+  setChosen(id: string, chosen: readonly string[]): void {
+    const link = this.linkOrThrow(id)
+    writeVersioned(join(this.epicDir(id), 'link.json'), linkSchema, { ...link, chosen: [...chosen] })
   }
 
   scoping(id: string): JiraScoping | undefined {

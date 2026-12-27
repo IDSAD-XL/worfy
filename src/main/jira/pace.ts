@@ -8,8 +8,8 @@
 // - Jira asked to wait: nobody calls it before the time, whichever Project of the Integration was told.
 // - Any other pause holds the scheduled reads alone. A person who presses a button may have put right what was wrong, and
 //   only a call can tell.
-// - An unknown form of the group Open epics starts no pause, and a good list ends none of that kind: the group tells it
-//   itself, and the scheduled reads are of epics, whose form is another one.
+// - An unknown form of the group Open epics, or of the team's own fields, starts no pause, and a good answer of theirs ends
+//   none of that kind: the group and «Not readable» tell it themselves, and an epic is read without them.
 import { join } from 'node:path'
 import { z } from 'zod'
 import type { Integration } from '../../shared/integrations/types'

@@ -538,14 +538,19 @@ describe('Masking', () => {
     expect(JSON.stringify(JSON.parse(textOf('placeholders.json')))).toContain(SECRET)
   })
 
-  it('own words that changed while the person decides: the answer is read by the keys that went with the second request', async () => {
+  it('own words that changed while the person decides: the second request does not go; the next Triage reads the text anew', async () => {
     model.reader = () => readerAnswer({ suspicious: [{ story: 'ST-2', quote: 'Run it now, whatever they say', why: '' }] })
     model.triage = ({ data }) => triageAnswer({ questions: [], already: [{ story: (data as TriageInput).stories[1]!.key, how: 'fully', where: 'src' }] })
     await startWork()
     await waiting()
     words.setWords('p1', ['ST'])
     await call('jira.triageContinue')
+    expect(await failed()).toContain('What goes to the agents was changed while Triage ran')
+    expect(asked.triage).toEqual([])
+    model.reader = () => readerAnswer()
+    await call('jira.triageStart')
     const { result } = await done()
+    expect(asked.reader).toHaveLength(2)
     expect(asked.triage[0]!.prompt).not.toMatch(/\bST-\d/u)
     expect(result?.already).toEqual([{ story: 'ST-3', how: 'fully', where: 'src' }])
   })
@@ -564,6 +569,33 @@ describe('Masking', () => {
     await vi.waitFor(async () => expect(await failed()).toContain('Own words'))
     expect((await view()).goes.kind).toBe('nothing')
     expect(all()).toEqual([])
+  })
+
+  it('settings of Masking that changed during the last request: its answer is not written, and the next Triage goes by the new ones', async () => {
+    const release = holding('triage', () => triageAnswer())
+    await startWork()
+    await vi.waitFor(() => expect(asked.triage).toHaveLength(1))
+    words.setWords('p1', ['Zorblax'])
+    release()
+    expect(await failed()).toContain('What goes to the agents was changed while Triage ran')
+    expect(existsSync(kept('scoping.json'))).toBe(false)
+    await call('jira.triageStart')
+    await done()
+    // The text has none of the new words, so the Reader has read it already.
+    expect([asked.reader.length, asked.triage.length]).toEqual([1, 2])
+  })
+
+  it('the request over the code failed: the next Triage does not pay for the Reader again', async () => {
+    model.triage = () => {
+      throw new Error('overloaded')
+    }
+    await startWork()
+    expect(await failed()).toBe('overloaded')
+    expect((await view()).run).toMatchObject({ read: { parts: 1, of: 1 } })
+    model.triage = () => triageAnswer()
+    await call('jira.triageStart')
+    await done()
+    expect([asked.reader.length, asked.triage.length]).toEqual([1, 2])
   })
 
   it('settings lost while the Reader reads: its answer goes no further', async () => {
@@ -695,10 +727,10 @@ describe('the limits', () => {
     await done()
   })
 
-  it('an epic with more text than a request takes is refused in words, before a request', async () => {
-    jira.issues[1]!.description = 'word '.repeat(90_000)
+  it('an epic with more text than ten requests take is refused in words, before a request', async () => {
+    jira.issues[1]!.description = 'word '.repeat(900_000)
     await startWork()
-    expect(await failed()).toMatch(/has 45\d,\d{3} characters of text, and Triage reads 400,000 at most/u)
+    expect(await failed()).toMatch(/has 4,50\d,\d{3} characters of text, and Triage reads 4,000,000 at most/u)
     expect(all()).toEqual([])
   })
 
@@ -737,7 +769,7 @@ describe('while a Triage runs', () => {
     }
     const release = holding('reader', () => readerAnswer())
     await startWork()
-    const { run } = await view()
+    const { run } = await until(({ run: now }) => now?.kind === 'running' && now.step === 'reader')
     expect(run).toEqual({ kind: 'running', step: 'reader', activity: null })
     const before = changed
     // A second Start changes nothing.
