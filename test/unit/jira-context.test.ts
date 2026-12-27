@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest'
 import { teamField } from '../../src/main/jira/fields'
 import { linksOf } from '../../src/main/jira/pages'
 import { merged, pieces, portionsOf } from '../../src/main/jira/portions'
-import { findingsOf, type ReaderAnswer, type ReaderInput, type ReaderIssue } from '../../src/main/jira/reader'
+import { JiraReadings, KEPT_EPICS } from '../../src/main/jira/reading'
+import { findingsOf, placeIn, type ReaderAnswer, type ReaderInput, type ReaderIssue } from '../../src/main/jira/reader'
 
 const SITE = 'https://example.atlassian.net'
 const links = (text: string) => linksOf([{ key: 'ST-2', text }], SITE)
@@ -93,6 +94,31 @@ describe('a field of the team', () => {
 })
 
 const issue = (key: string, over: Partial<ReaderIssue> = {}): ReaderIssue => ({ key, state: 'open', type: 'Story', title: `Title of ${key}`, description: '', comments: [], ...over })
+
+describe('what was read, in memory', () => {
+  it(`is kept of ${KEPT_EPICS} epics of each Project: another Project takes none of them away`, () => {
+    const readings = new JiraReadings(() => undefined, () => new Date('2026-12-27T10:00:00.000Z'))
+    const ids = Array.from({ length: KEPT_EPICS + 1 }, (_, at) => String(at + 1))
+    for (const project of ['p1', 'p2']) for (const id of ids) readings.keep(project, id, undefined, 'i', 's')
+    for (const project of ['p1', 'p2']) expect(ids.filter((id) => readings.keptOf(project, id) !== undefined)).toEqual(ids.slice(1))
+  })
+})
+
+describe('the text a refusal of Masking names', () => {
+  const input: ReaderInput = {
+    epic: issue('ST-1', { comments: [{ by: 'reporter', date: '2026-12-24', text: 'x' }] }),
+    stories: [issue('ST-2', { fields: [{ name: 'Notes', text: 'x' }] })],
+    pages: [{ issues: ['ST-1', 'ST-2'], title: 'Contacts', text: 'x' }],
+  }
+  it.each([
+    [['pages', 0, 'text'], 'the page «Contacts»', 'Take the link to it out of ST-1, ST-2 in Jira'],
+    [['stories', 0, 'fields', 0, 'text'], 'the field «Notes» of ST-2', 'Turn that field off'],
+    [['stories', 0, 'description'], 'the description of ST-2', 'Shorten it in Jira'],
+    [['epic', 'comments', 0, 'text'], 'a comment on ST-1', 'Shorten it in Jira'],
+  ])('%j', (path, what, way) => {
+    expect(placeIn(input, path)).toEqual({ what, way: expect.stringContaining(way) as string })
+  })
+})
 
 describe('a long text in parts', () => {
   it.each([

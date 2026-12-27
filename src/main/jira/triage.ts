@@ -15,7 +15,8 @@
 // disk, only through JiraMasker, which asks the settings of the Project anew each time.
 //
 // What goes is decided once, at the start: the choice of fields and stories, and the settings of Masking. Before each
-// request they are compared with those of now, and a run whose text is of another choice stops: it is not made anew.
+// request, and before the result is written, they are compared with those of now, and a run whose text is of another choice
+// stops: it is not made anew.
 //
 // A run lives in the memory of main. After a restart, a Stop or a failure there is no result and the view offers to begin
 // again. The answers about the parts of a long text that came before a failure wait in memory too: the same part is not
@@ -24,12 +25,13 @@
 import { createHash } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { z } from 'zod'
+import { MAX_PORTIONS } from '../../shared/jira/context'
 import { EPIC_CLASSES, MAX_TRIAGE_QUESTIONS, TICKETS_OF_CLASS, TRIAGE_ADVICE, type SuspiciousText, type Triage, type TriageRun, type TriageView } from '../../shared/jira/triage'
 import type { OneShot, OneShotOptions } from '../vendors/one-shot'
 import { given, isEmpty, storiesFor, type Given } from './context'
 import type { JiraMasker } from './masking'
-import { MAX_PORTIONS, merged, portionsOf } from './portions'
-import { findingsOf, MAX_TEXT, outputSchemaOf, READER_CODE_FIELDS, READER_SCHEMA, readerInput, readerPrompt, readReaderAnswer, stateOf, withoutSite, type Findings, type ReaderAnswer } from './reader'
+import { merged, portionsOf } from './portions'
+import { findingsOf, MAX_TEXT, outputSchemaOf, placeIn, READER_CODE_FIELDS, READER_SCHEMA, readerInput, readerPrompt, readReaderAnswer, stateOf, withoutSite, type Findings, type ReaderAnswer } from './reader'
 import { scopingText } from './scoping-text'
 import { JiraStore, type JiraScoping } from './store'
 
@@ -153,7 +155,7 @@ interface Run {
 const NO_PROJECT = 'This Project is no longer in the list.'
 const messageOf = (error: unknown): string => (error instanceof Error && error.message !== '' ? error.message : String(error))
 
-const CHANGED = 'What goes to the agents was changed while Triage ran, so worfy stopped before the next request. Press the button again: Triage then goes by what is chosen now.'
+const CHANGED = 'What goes to the agents was changed while Triage ran, so worfy stopped it. Press the button again: Triage then goes by what is chosen now.'
 
 export class JiraTriages {
   private readonly runs = new Map<string, Run>()
@@ -314,7 +316,7 @@ export class JiraTriages {
     const off = await this.deps.off()
     if (off !== null) throw new Error(off)
     check()
-    const maskedInput = withoutSite(await masker.masked(store, id, input, READER_CODE_FIELDS, check), base.site)
+    const maskedInput = withoutSite(await masker.masked(store, id, input, READER_CODE_FIELDS, check, (path) => placeIn(input, path)), base.site)
     const keys = new Map([maskedInput.epic, ...maskedInput.stories].map((issue, at) => [issue.key, issues[at]?.key ?? '']))
     const parts = portionsOf(maskedInput)
     if (parts.length > MAX_PORTIONS) throw new Error(`The text of this epic makes ${parts.length} parts, a request to the model each, and Triage makes ${MAX_PORTIONS} at most. Turn off a field with a long text, if there is one.`)
@@ -344,6 +346,7 @@ export class JiraTriages {
     const triage = triageOf(answer, new Map(sent.keys.map((key, at) => [key, issues[at]?.key ?? ''])), found.questions, project.path)
     // Masked whole once more, by the settings of now: the person may have changed them since the Reader answered.
     const scoping = await masker.masked<JiraScoping>(store, id, { madeAt: this.deps.now().toISOString(), goal, facts, quotes, suspicious, triage }, CODE_FIELDS, check)
+    same()
     store.saveScoping(id, base, scoping, scopingText(base.epic, scoping))
     this.answered.delete(keyOf(projectId, id))
   }

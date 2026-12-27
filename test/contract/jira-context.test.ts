@@ -280,7 +280,10 @@ describe('the team`s own fields', () => {
     const opened = await open()
     expect(contextOf(opened).pages).toHaveLength(1)
     // Before Start work already.
+    const told = changes
     const off = (await call('jira.field', { field: 'customfield_10100', on: false })) as JiraScreen
+    // Every window asks for the epic again.
+    expect(changes).toBe(told + 1)
     expect(contextOf(off)).toMatchObject({ fields: [{ name: CRITERIA, issues: 1, on: false }], pages: [] })
     await startWork()
     await done()
@@ -532,11 +535,26 @@ describe('a long text', () => {
     expect(asked.prompts.join('\n')).not.toContain('A note of the team')
   })
 
-  it('one that makes more parts than Triage reads: it says so before the first request', async () => {
-    // Under the most characters, but only seven of these fit into a part.
-    jira.issues = [issue('ST-1'), ...Array.from({ length: 78 }, (_, at) => story(at + 2, { description: 'word '.repeat(9_990) }))]
+  it('ten parts go; eleven do not, and it says so before the first request', async () => {
+    // Seven of these fit into a part, and all of them have fewer characters than ten full parts.
+    const many = (count: number): void => void (jira.issues = [issue('ST-1'), ...Array.from({ length: count }, (_, at) => story(at + 2, { description: 'word '.repeat(9_990) }))])
+    many(71)
+    expect(contextOf(await startWork()).parts).toBe(11)
+    expect((await failed()).message).toContain('makes 11 parts, a request to the model each, and Triage makes 10 at most')
+    expect(asked.prompts).toEqual([])
+    await call('jira.unlink')
+    many(70)
     await startWork()
-    expect((await failed()).message).toContain('makes 12 parts, a request to the model each, and Triage makes 10 at most')
+    await done()
+    expect(asked.reader).toHaveLength(10)
+  })
+
+  it('a page Masking cannot go over: the refusal names it and the issue that links it, and no request goes', async () => {
+    writeProjectSettings(dataDir(), { ...defaultProjectSettings('plugin'), masking: { level: 'secretsContacts', categories: {}, mode: 'mask' } }, 'plugin')
+    jira.pages = [{ id: '1', title: 'Contacts', body: Array.from({ length: 1300 }, (_, at) => `| person${at}@example.com | Berlin |`).join('\n') }]
+    issue('ST-2').description = `See ${PAGE}/1.`
+    await startWork()
+    expect((await failed()).message).toMatch(/^Masking cannot go over the page «Contacts»: it has 1,300 different values to hide, in [\d,]+ characters\. Take the link to it out of ST-2 in Jira/u)
     expect(asked.prompts).toEqual([])
   })
 })
@@ -580,6 +598,19 @@ describe('an epic that says nothing', () => {
     issue('ST-80').description = ''
     await open('ST-80')
     expect((await view('10080')).result).toMatchObject({ advice: 'Research' })
+  })
+})
+
+describe('an epic that was empty and has too many stories now', () => {
+  it('the choice of stories begins a Triage: the answer worfy gave to the empty one does not stand in its way', async () => {
+    jira.issues = [{ id: '10080', key: 'ST-80', summary: 'Better exports' }]
+    await startWork('10080', 'ST-80')
+    await done('10080')
+    jira.issues.push(...Array.from({ length: 120 }, (_, at) => story(at + 200, { parent: 'ST-80' })))
+    const { epic } = await open('ST-80')
+    await call('jira.chooseStories', { id: '10080', stories: epic?.stories.slice(0, 3).map(({ id }) => id) })
+    expect(await done('10080')).toMatchObject({ advice: 'Research' })
+    expect(asked.reader[0]?.stories).toHaveLength(3)
   })
 })
 
@@ -785,7 +816,11 @@ describe('beside the list of open epics (worfy-jira ticket 17)', () => {
     const opened = open()
     await held.reached
     const list = listOf()
+    let answered = false
+    void opened.then(() => (answered = true))
     await call('jira.cancel')
+    // While the call is still held: it would end by itself only when its time is over, seconds later.
+    await vi.waitFor(() => expect(answered).toBe(true), { timeout: 5_000 })
     expect((await opened).epic).toBeNull()
     held.release()
     expect((await list).state.kind).toBe('ready')

@@ -10,10 +10,11 @@
 // - The masker is the one of a Session's history (HistoryMasker): besides what the detectors find it hides each value of
 //   the table wherever it stands, so a password named in a description is hidden in a comment that repeats it bare. The
 //   texts are read twice for that: the first time fills the table.
-// - A text under a name that says it is a secret, as in the team's field «Test account password», is hidden whole.
+// - A text under a name that says it is a secret, as in the team's field «Test account password», is hidden whole when it
+//   may be a value (mayBeValue). Prose in such a field is read as any text: the detectors alone say what is hidden in it.
 // - The work of the second reading grows with the values times the length of the text, and main does nothing else
 //   meanwhile. So other work gets its turn between two texts, and what one text or the whole epic may ask for has a bound
-//   (MAX_VALUES, tooMuch): past it nothing goes. No text is cut for it: a value cut in two would be found in neither half.
+//   (MAX_VALUES, tooMuch): past it nothing goes, and the refusal names the text and a way out. No text is cut for it: a value cut in two would be found in neither half.
 import { setImmediate as turn } from 'node:timers/promises'
 import type { TextGoes } from '../../shared/jira/triage'
 import { enabledCategories } from '../../shared/masking/categories'
@@ -28,17 +29,52 @@ export const MAX_VALUES = 2000
 /** How long the texts go on, one after the other, before other work gets its turn. */
 const TURN_MS = 50
 
+/** The values the first reading hid in a text: how many different ones, and how often all of them stand there. */
+interface Hits {
+  different: number
+  times: number
+}
+const NO_HITS: Hits = { different: 0, times: 0 }
+
 /**
- * Whether one text would hold main for much longer than a quarter of a second, measured on a Mac with an M-series chip:
- * 500 different e-mail addresses in 32 000 characters take 210 ms, and so does a text of 2 600 000 without any; one of
- * 400 000 characters with 500 values in it takes 270 ms. `found`: the placeholders the first reading put into it; `values`: those of the table.
+ * Whether one text would hold main for more than about a quarter of a second. The time of the second reading has two
+ * parts, measured on a Mac with an M-series chip, and here each is a share of that quarter:
+ * - the different values in the text times the places where one stands, once their patterns are made (`ready`): 1 000
+ *   addresses once each take 150 ms, 300 three times each 50 ms, 50 in 6 000 lines 100 ms, 1 000 three times each 430 ms;
+ * - the length times the values of the table (`values`), which are all looked for: 400 000 characters take 25 ms with none and
+ *   150 to 400 ms with 1 700.
  */
-function tooMuch(length: number, found: readonly string[], values: number): boolean {
-  return found.length * new Set(found).size > 250_000 || length * (values + 125) > 330_000_000
+function tooMuch(length: number, { different, times }: Hits, values: number): boolean {
+  return (different * times) / 1_500_000 + (length * (values + 125)) / 330_000_000 > 1
 }
 
+/** A text as the person knows it, for a refusal: what it is, and what can be done about it. */
+export interface TextPlace {
+  what: string
+  way: string
+}
+/** Where a text stands in the object that is masked: the names of the fields and the numbers in the lists. */
+export type TextPath = readonly (string | number)[]
+
 const count = (number: number): string => number.toLocaleString('en-US')
-const refusal = (what: string): Error => new Error(`Masking cannot go over ${what}. Take a long list or log out of the texts in Jira, or turn off the field it stands in, and read the epic again.`)
+const LEVEL = 'or choose another level of Masking in the settings of the Project.'
+/** The values of texts that are gone are looked for too, as long as the Jira link stands. */
+const fullTable = (values: number): Error =>
+  new Error(`Masking keeps ${count(values)} values of this epic, also those of earlier texts, and looks for all of them. Unlink the epic and start work on it again: Masking then begins anew.`)
+const tooMuchIn = ({ what, way }: TextPlace, length: number, { different, times }: Hits): Error =>
+  new Error(
+    different === 0
+      ? `Masking cannot go over ${what}: it has ${count(length)} characters. ${way}, ${LEVEL}`
+      : `Masking cannot go over ${what}: it has ${count(different)} different values to hide${times > different ? ` in ${count(times)} places` : ''}, in ${count(length)} characters. ${way}, ${LEVEL}`,
+  )
+
+/** Whether a text under the name of a secret may be the secret: one line that is no sentence. A phrase of a few words may be one. */
+function mayBeValue(text: string): boolean {
+  const line = text.trim()
+  if (line.includes('\n')) return false
+  const words = line.split(/\s+/u).length
+  return words < 3 || (words < 7 && !/[.!?…]$|[.,;:!?]\s/u.test(line))
+}
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
@@ -75,27 +111,28 @@ export class JiraMasker {
    * `value`, an object of texts, with every text in it masked into the table of Jira link `id`; the names of its fields
    * stay, and so do the texts of the fields `keep` names. The table is on the disk when this resolves. Other work goes on
    * meanwhile, so `check` is asked after each turn and before the table is written: when it throws, nothing is.
+   * `placeOf` says where a text of Jira stands, and then the bounds hold; without it `value` is a short one of the models.
    */
-  async masked<T>(store: JiraStore, id: string, value: T, keep: readonly string[], check: () => void): Promise<T> {
+  async masked<T>(store: JiraStore, id: string, value: T, keep: readonly string[], check: () => void, placeOf?: (path: TextPath) => TextPlace): Promise<T> {
     const settings = this.settings()
     if (settings.mode === 'detect' || enabledCategories(settings.level, settings.categories).size === 0) return value
     const table = store.table(id)
     const before = JSON.stringify(table.snapshot())
     const over = (): HistoryMasker => new HistoryMasker({ table: () => table, saveTable: () => undefined }, { vendor: 'claude', id }, '', { ...settings, mode: 'mask' })
     const kept = new Set(keep)
-    const texts: { text: string; name?: string }[] = []
-    mapTexts(value, kept, (text, name) => {
+    const texts: { text: string; name?: string; path: TextPath }[] = []
+    mapTexts(value, kept, (text, path, name) => {
       // A placeholder that stands in the text of Jira is nobody's value: no value of the table may get its number.
       table.noteForeign(text)
-      texts.push({ text, name })
+      texts.push({ text, path, ...(name !== undefined && mayBeValue(text) ? { name } : {}) })
       return text
     })
     let since = performance.now()
-    /** Every text through `change`, with a turn for the others in between. */
-    const each = async (change: (text: string, name: string | undefined) => string): Promise<string[]> => {
-      const changed: string[] = []
-      for (const { text, name } of texts) {
-        changed.push(change(text, name))
+    /** Each of `all` through `change`, with a turn for the others in between. */
+    const each = async <Each, Changed>(all: Iterable<Each>, change: (one: Each) => Changed): Promise<Changed[]> => {
+      const changed: Changed[] = []
+      for (const one of all) {
+        changed.push(change(one))
         if (performance.now() - since < TURN_MS) continue
         await turn()
         check()
@@ -103,22 +140,50 @@ export class JiraMasker {
       }
       return changed
     }
+    /**
+     * A masker over the table of now, for all texts. It makes the pattern of an e-mail address or a name when it first meets one,
+     * and that takes longer than the search itself, half a second for 1 000: so it meets those in `placeholders` one by
+     * one here, not all of them inside one text. Twice each: the engine compiles a pattern for good at its second use.
+     */
+    const ready = async (placeholders: Iterable<string>): Promise<HistoryMasker> => {
+      const masker = over()
+      await each(placeholders, (placeholder) => {
+        const value = table.valueOf(placeholder)
+        if (value !== undefined) masker.text(`${value}\n${value}`)
+      })
+      return masker
+    }
     const valuesOf = (): number => Object.keys(table.snapshot().values).length
-    const bound = (text: string, found: readonly string[], values: number): void => {
-      if (tooMuch(text.length, found, values)) throw refusal(`a text of ${count(text.length)} characters${found.length === 0 ? '' : ` with ${count(found.length)} values to hide`}`)
+    /** Throws when a text is too much with the `values` of the table; `now`: those of them that the epic has now. */
+    const bound = (hits: readonly Hits[], values: number, now: number): void => {
+      if (placeOf === undefined) return
+      for (const [at, { text, path }] of texts.entries()) {
+        const mine = hits[at] ?? NO_HITS
+        if (!tooMuch(text.length, mine, values)) continue
+        throw tooMuch(text.length, mine, now) ? tooMuchIn(placeOf(path), text.length, mine) : fullTable(values)
+      }
     }
     const known = valuesOf()
-    const first = over()
-    const found = await each((text, name) => {
-      bound(text, [], known)
-      return first.text(text, name)
+    // The table may be full before this reading. How many of its values the epic still has, nobody knows yet.
+    bound([], known, 0)
+    const first = await ready(Object.keys(table.snapshot().values))
+    const present = new Set<string>()
+    const hits = (await each(texts, ({ text, name }) => first.text(text, name))).map((text): Hits => {
+      const found = text.match(PLACEHOLDER) ?? []
+      for (const each of found) present.add(each)
+      return { different: new Set(found).size, times: found.length }
     })
     const values = valuesOf()
-    if (values > MAX_VALUES) throw refusal(`${count(values)} different values to hide, and it takes ${count(MAX_VALUES)} of one epic`)
-    for (const [at, { text }] of texts.entries()) bound(text, found[at]?.match(PLACEHOLDER) ?? [], values)
+    bound(hits, values, present.size)
+    if (placeOf !== undefined && values > MAX_VALUES) {
+      if (present.size <= MAX_VALUES) throw fullTable(values)
+      const most = hits.reduce((best, { different }, at) => (different > (hits[best]?.different ?? 0) ? at : best), 0)
+      const { what, way } = placeOf(texts[most]?.path ?? [])
+      throw new Error(`Masking found ${count(present.size)} different values to hide in this epic, and takes ${count(MAX_VALUES)}. The most of one text, ${count(hits[most]?.different ?? 0)}, stand in ${what}. ${way}, ${LEVEL}`)
+    }
     // Made anew: it looks for the values the first reading found.
-    const second = over()
-    const masked = await each((text, name) => second.text(text, name))
+    const second = await ready(present)
+    const masked = await each(texts, ({ text, name }) => second.text(text, name))
     check()
     if (JSON.stringify(table.snapshot()) !== before) store.saveTable(id, table)
     let at = 0
@@ -128,17 +193,16 @@ export class JiraMasker {
 
 /**
  * `value` with `change` over every text in it, at any depth and always in the same order, but for the texts of the fields
- * `keep`. The `text` of an object that has a `name` too, as a field of the team has, comes with that name.
+ * `keep`. `path` says where it stands. The `text` of an object that has a `name` too, as a field of the team has, comes
+ * with that name.
  */
-export function mapTexts<T>(value: T, keep: ReadonlySet<string>, change: (text: string, name?: string) => string): T {
-  const walk = (each: unknown): unknown => {
-    if (typeof each === 'string') return change(each)
-    if (Array.isArray(each)) return each.map(walk)
+export function mapTexts<T>(value: T, keep: ReadonlySet<string>, change: (text: string, path: TextPath, name?: string) => string): T {
+  const walk = (each: unknown, path: TextPath, named?: string): unknown => {
+    if (typeof each === 'string') return change(each, path, named)
+    if (Array.isArray(each)) return each.map((under, at) => walk(under, [...path, at]))
     if (typeof each !== 'object' || each === null) return each
-    const named = 'name' in each && typeof each.name === 'string' ? each.name : undefined
-    return Object.fromEntries(
-      Object.entries(each).map(([name, under]: [string, unknown]) => [name, keep.has(name) ? under : name === 'text' && typeof under === 'string' ? change(under, named) : walk(under)]),
-    )
+    const name = 'name' in each && typeof each.name === 'string' ? each.name : undefined
+    return Object.fromEntries(Object.entries(each).map(([field, under]: [string, unknown]) => [field, keep.has(field) ? under : walk(under, [...path, field], field === 'text' ? name : undefined)]))
   }
-  return walk(value) as T
+  return walk(value, []) as T
 }

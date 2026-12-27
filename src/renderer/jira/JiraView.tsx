@@ -151,7 +151,8 @@ function ProjectJira({ project, shown }: { project: ProjectView; shown: boolean 
     hadFocus.current = root.current?.contains(document.activeElement) === true
     setScreen((before = EMPTY) => {
       const { state, again, missed } = before
-      const epic = fresh ?? before.epic
+      // Main tells a change before it answers the Open that made it: by now another epic may be on the screen.
+      const epic = fresh !== null && fresh.id === before.epic?.id ? fresh : before.epic
       const over = state.kind === 'failed' && UNTIL_ANSWERED.has(state.cause) && answer.ok && answer.value.state.kind === 'ready'
       const stays = state.kind === 'failed' && again !== undefined && !anew && !over
       if (!answer.ok) return stays ? { ...before, epic } : { ...before, epic, state: { kind: 'failed', message: readableReason(answer.error) }, again: undefined, missed: undefined }

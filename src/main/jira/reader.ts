@@ -13,7 +13,7 @@
 import { z } from 'zod'
 import type { SuspiciousText, TriageQuestion } from '../../shared/jira/triage'
 import type { Given } from './context'
-import { mapTexts } from './masking'
+import { mapTexts, type TextPath, type TextPlace } from './masking'
 import type { SnapshotIssue } from './snapshot'
 import type { JiraFact } from './store'
 
@@ -90,6 +90,19 @@ export function readerInput({ epic, stories, pages, site }: Omit<Given, 'links'>
     stories: stories.map(issue),
     ...(pages.length === 0 ? {} : { pages: pages.map(({ keys, title, body }) => ({ issues: keys, title: plain(title), text: plain(body) })) }),
   }
+}
+
+/** What the person knows the text at `path` of `input` by, and what can be done when it is too much for Masking. */
+export function placeIn(input: ReaderInput, path: TextPath): TextPlace {
+  if (path[0] === 'pages') {
+    const page = input.pages?.[Number(path[1])]
+    return { what: `the page «${page?.title ?? ''}»`, way: `Take the link to it out of ${page?.issues.join(', ') ?? 'the issues'} in Jira and open the epic by its key again` }
+  }
+  const issue = path[0] === 'stories' ? input.stories[Number(path[1])] : input.epic
+  const [part, at] = path[0] === 'stories' ? path.slice(2) : path.slice(1)
+  const key = issue?.key ?? input.epic.key
+  if (part === 'fields') return { what: `the field «${issue?.fields?.[Number(at)]?.name ?? ''}» of ${key}`, way: 'Turn that field off' }
+  return { what: part === 'comments' ? `a comment on ${key}` : `the ${String(part)} of ${key}`, way: 'Shorten it in Jira and open the epic by its key again' }
 }
 
 /** `input` after Masking, without the address of `site` that readerInput left behind an «@»: Masking may leave it too. */

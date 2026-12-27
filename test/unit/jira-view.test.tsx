@@ -715,6 +715,24 @@ describe('the group In work', () => {
     expect(sent('jira.list')).toHaveLength(before + 2)
   })
 
+  it('another epic is opened while the one of before is asked for again: the late answer about that one does not put it back', async () => {
+    const both = [row(1, 'Export of reports'), row(9, 'Another epic')]
+    answers['jira.list'] = answer({ inWork: both })
+    answers['jira.open'] = answer({ inWork: both, epic: EPIC })
+    await view()
+    await open('ST-1')
+    const opened = hold('jira.open')
+    await open('ST-9')
+    // As main does it: the change is told first, then Open is answered, and only then the question the change led to.
+    const shown = hold('jira.show')
+    await act(async () => emit('jira.changed', { projectId: SHOP }))
+    await opened(answer({ inWork: both, epic: { ...EPIC, ...row(9, 'Another epic') } }))
+    expect(screen.getByRole('heading', { level: 2, name: 'Another epic' })).toBeTruthy()
+    await shown(answer({ inWork: both, epic: EPIC }))
+    expect(screen.getByRole('heading', { level: 2, name: 'Another epic' })).toBeTruthy()
+    expect(screen.queryByRole('heading', { level: 2, name: 'Export of reports' })).toBeNull()
+  })
+
   it('an answer that comes after a later one is not shown', async () => {
     let late: (screen: JiraScreen) => void = () => undefined
     answers['jira.open'] = new Promise<JiraScreen>((resolve) => (late = resolve))

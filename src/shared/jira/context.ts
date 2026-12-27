@@ -7,6 +7,11 @@ import { z } from 'zod'
 export const READER_COMMENTS = 20
 /** The most stories one Scoping takes. Of an epic with more the person chooses. */
 export const MAX_SCOPED_STORIES = 100
+/**
+ * The most parts the Reader takes of a long text: each is a request that costs. A text of less than so many times the length
+ * of one may still make more, since an issue is cut at its texts (src/main/jira/portions.ts).
+ */
+export const MAX_PORTIONS = 10
 
 const count = z.number().int().nonnegative()
 

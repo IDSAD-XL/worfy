@@ -439,7 +439,8 @@ worked on. An epic In work without a result has the button **Triage**. The line 
 text of the issues, and the code Triage reads, go to Anthropic. Masking follows the Project: with Masking off or on Detect
 only the line says that the text goes without replacement; when the Masking settings or the own words that are to be hidden
 cannot be read, nothing is sent, and the line gives the reason. Of a text too long for one request the line says how many
-requests Triage makes: "about 6 requests to the model". It is counted before Masking, which changes the length a little.
+requests Triage makes: "about 6 requests to the model", or that the text is too long for it. It is counted before Masking, which
+changes the length a little.
 
 While it runs, the view says which step it is at and which file is read, and **Stop** ends it: the epic stays In work.
 There are two steps, five minutes each at most; a long epic is read in parts, one after the other, each with five minutes of
@@ -449,7 +450,7 @@ After a failure the parts that were read already are not sent again while their 
 many. They are in memory alone: **Stop**, Unlink and a restart forget them.
 
 **A change while it runs.** What goes is decided when Triage begins. When a field is turned off or on, or the Masking settings or
-own words of the Project change meanwhile, Triage stops before its next request and says so; **Try again** goes by the new choice.
+own words of the Project change meanwhile, Triage stops before its next request, or before it writes the result, and says so; **Try again** goes by the new choice.
 
 The result has:
 
@@ -475,8 +476,10 @@ wrote something and the epic was opened again, Triage is offered anew.
 
 **Limits.** Triage gives no size. The class of size the model names was right in 4 answers of 16 on eight public epics, so it is
 kept in `scoping.json` and not shown. A request of the Reader takes 400,000 characters of text, and there are ten of them at most: an epic that takes more is
-refused before anything is sent. Masking takes 2,000 different values to hide in one epic and about 500 in one text, and
-fewer in a text of hundreds of thousands of characters; past that nothing is sent, and the view says how many there are. A name inside a text goes
+refused before anything is sent. Masking takes 2,000 different values to hide in one epic and about 1,000 in one text;
+fewer when each stands there many times, or when the text has hundreds of thousands of characters. Past that nothing is sent:
+the view names the page, the field or the story, and says what can be done. The values of texts that are gone from Jira count
+too, until **Unlink**. A name inside a text goes
 to the model unless it is among the own words: Masking looks for no names. The code Triage reads goes as it is.
 
 ### How it works
@@ -495,7 +498,8 @@ The text of Jira may be written by anyone, so the protection is in what each req
 
 Masking runs before each request and once more before the result is written. It goes text by text and lets worfy do its
 other work in between, so the app stays usable and **Stop** works; no text is cut for it, since a value cut in two would be
-found in neither half. A field whose name says that it holds a secret, such as "Test account password", is hidden whole. Each epic In work has a table of placeholders of
+found in neither half. A field whose name says that it holds a secret, such as "Test account password", is hidden whole when it is one line that is no sentence; in prose there only what Masking finds in
+any text is hidden. Each epic In work has a table of placeholders of
 its own, so a value keeps its placeholder until Unlink. The result belongs to the text the Reader read, which is kept beside
 it, also when Jira was read again meanwhile. No transcript is kept.
 

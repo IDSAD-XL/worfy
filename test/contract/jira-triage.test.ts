@@ -553,6 +553,20 @@ describe('Masking', () => {
     expect(all()).toEqual([])
   })
 
+  it('settings of Masking that changed during the last request: its answer is not written, and the next Triage goes by the new ones', async () => {
+    const release = holding('triage', () => triageAnswer())
+    await startWork()
+    await vi.waitFor(() => expect(asked.triage).toHaveLength(1))
+    words.setWords('p1', ['Zorblax'])
+    release()
+    expect(await failed()).toContain('What goes to the agents was changed while Triage ran')
+    expect(existsSync(kept('scoping.json'))).toBe(false)
+    await call('jira.triageStart')
+    await done()
+    // The text has none of the new words, so the Reader has read it already.
+    expect([asked.reader.length, asked.triage.length]).toEqual([1, 2])
+  })
+
   it('the request over the code failed: the next Triage does not pay for the Reader again', async () => {
     model.triage = () => {
       throw new Error('overloaded')

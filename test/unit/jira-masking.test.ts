@@ -2,7 +2,7 @@
 // name that says it is one, and what a text full of values may ask of main. What reaches a model is tested through the
 // IPC handlers in test/contract/jira-context.test.ts and jira-triage.test.ts. Every value is invented.
 import { describe, expect, it, vi } from 'vitest'
-import { JiraMasker, MAX_VALUES } from '../../src/main/jira/masking'
+import { JiraMasker, MAX_VALUES, type TextPath } from '../../src/main/jira/masking'
 import type { JiraStore } from '../../src/main/jira/store'
 import { DEFAULT_MASKING } from '../../src/shared/projects/action-templates'
 import { PlaceholderTable } from '../../src/shared/masking/placeholders'
@@ -13,21 +13,43 @@ vi.mock('electron', () => ({ app: { on: () => undefined, getAppPath: () => '' } 
 const PASSWORD = ['Zx81', 'kQ7mP2vT'].join('-')
 const masker = new JiraMasker('/projects/shop', () => ({ ...DEFAULT_MASKING, level: 'secretsContacts', mode: 'mask' }))
 
-function kept(): { store: JiraStore; saved: () => number } {
+function kept(table = new PlaceholderTable()): { store: JiraStore; saved: () => number } {
   let saved = 0
-  const store = { table: () => new PlaceholderTable(), saveTable: () => void (saved += 1) } as unknown as JiraStore
+  const store = { table: () => table, saveTable: () => void (saved += 1) } as unknown as JiraStore
   return { store, saved: () => saved }
 }
 const mail = (n: number): string => `Ask person${n}@team${n}.example.com about it.\n`
 /** `count` texts with `each` different addresses in every one. */
 const texts = (count: number, each: number): string[] => Array.from({ length: count }, (_, at) => Array.from({ length: each }, (_line, n) => mail(at * each + n)).join(''))
-const masked = <T>(value: T, check: () => void = () => undefined, { store } = kept()): Promise<T> => masker.masked(store, '1', value, [], check)
+/** A name no text had before, in this run or in a repeat of a test. */
+let names = 0
+const placeOf = (path: TextPath): { what: string; way: string } => ({ what: `the text ${path.join('/')}`, way: 'Shorten it' })
+const masked = <T>(value: T, check: () => void = () => undefined, { store } = kept()): Promise<T> => masker.masked(store, '1', value, [], check, placeOf)
 
 describe('a field whose name says that its text is a secret', () => {
   it('is hidden whole, and so is the same value where it stands bare', async () => {
     const { fields, comment } = await masked({ comment: `It was ${PASSWORD} before.`, fields: [{ name: 'Test account password', text: PASSWORD }, { name: 'Acceptance criteria', text: 'A header row.' }] })
     expect(fields).toEqual([{ name: 'Test account password', text: '‹PASSWORD_1›' }, { name: 'Acceptance criteria', text: 'A header row.' }])
     expect(comment).toBe('It was ‹PASSWORD_1› before.')
+  })
+})
+
+describe('a text in such a field', () => {
+  const field = async (text: string): Promise<string | undefined> => (await masked([{ name: 'Token', text }]))[0]?.text
+  it.each([
+    ['Zx81 kQ7m P2vT', true],
+    ['correct horse battery staple', true],
+    [`${PASSWORD}\n`, true],
+    ['The token has to end after an hour.', false],
+    ['It ends after an hour, and nobody renews it', false],
+    ['One per person\nNo reuse', false],
+    ['the export must ask for a new token every hour', false],
+  ])('%j is hidden whole: %s', async (text, hidden) => {
+    expect(await field(text)).toEqual(hidden ? expect.stringMatching(/^‹\w+›$/u) : text)
+  })
+
+  it('a password the detectors find in the prose is hidden there', async () => {
+    expect(await field(`Two rules hold here.\npassword: ${PASSWORD}\nIt ends after a day.`)).toMatch(/^Two rules hold here\.\npassword: ‹\w+›\nIt ends after a day\.$/u)
   })
 })
 
@@ -53,6 +75,15 @@ describe('many values', () => {
     expect(saved()).toBe(1)
   })
 
+  it('many addresses in one text do not hold main at once: their patterns are made in turns before it is read', async () => {
+    let asked = 0
+    // Addresses of no other test here: the engine keeps the patterns of those.
+    names += 1
+    await masked(texts(1, 1000).map((text) => text.replaceAll('person', `someone${names}n`)), () => void (asked += 1))
+    // Without that there are two: after the text, and before the table is written.
+    expect(asked).toBeGreaterThan(3)
+  })
+
   it('a Triage that was stopped meanwhile ends there, and no table is written', async () => {
     const { store, saved } = kept()
     let asked = 0
@@ -65,19 +96,38 @@ describe('many values', () => {
   })
 
   it.each<[string, string[], string]>([
-    [`more than ${MAX_VALUES} in all`, texts(201, 10), 'Masking cannot go over 2,010 different values to hide, and it takes 2,000 of one epic.'],
-    ['too many in one text', texts(1, 501), 'characters with 501 values to hide.'],
-    ['a text too long for so many', [texts(1, 400).join(''), 'The table keeps the widths. '.repeat(30_000)], 'Masking cannot go over a text of 840,000 characters.'],
-  ])('%s: it refuses in words, and nothing is written', async (_name, value, words) => {
+    [`more than ${MAX_VALUES} in all`, [...texts(200, 10), texts(1, 2020).join('').split('\n').slice(2000, 2020).join('\n')], 'Masking found 2,020 different values to hide in this epic, and takes 2,000. The most of one text, 20, stand in the text 200. Shorten it, or choose another level of Masking'],
+    ['too many in one text', ['A line.', ...texts(1, 1300)], 'Masking cannot go over the text 1: it has 1,300 different values to hide, in '],
+    ['hundreds, ten times each', [texts(1, 500).join('').repeat(10)], 'it has 500 different values to hide in 5,000 places, in '],
+    ['a text too long for so many', [texts(1, 400).join(''), 'The table keeps the widths. '.repeat(30_000)], 'Masking cannot go over the text 1: it has 840,000 characters. Shorten it, or choose another level of Masking'],
+  ])('%s: it refuses in words, names the text, and nothing is written', async (_name, value, words) => {
     const { store, saved } = kept()
     await expect(masked(value, undefined, { store, saved })).rejects.toThrow(words)
     expect(saved()).toBe(0)
   })
 
-  it('500 in one text, and a text of two million characters without any, are masked', async () => {
-    const [dense, long] = await masked([texts(1, 500).join(''), 'A plain line of the team.\n'.repeat(16_000)])
-    expect(dense).not.toContain('@')
-    expect(long).toHaveLength(416_000)
-    expect(await masked('A plain line of the team.\n'.repeat(80_000))).toHaveLength(2_080_000)
+  it.each<[string, string]>([
+    ['300 people in three rows each', texts(1, 300).join('').repeat(3)],
+    ['a catalogue of 520', texts(1, 520).join('')],
+    ['1 000 in one list', texts(1, 1000).join('')],
+    ['a log of 6 000 lines with 50 addresses', texts(1, 50).join('').repeat(120)],
+    ['500 in 400 000 characters', texts(1, 500).join('') + 'A plain line of the team.\n'.repeat(15_000)],
+    ['two million characters without any', 'A plain line of the team.\n'.repeat(80_000)],
+  ])('%s: an ordinary page is masked', async (_name, text) => {
+    const answer = await masked(text)
+    expect(answer).not.toContain('@')
+    expect(answer.split('\n')).toHaveLength(text.split('\n').length)
+  })
+
+  it('a table that earlier texts of the epic filled: it says that Unlink begins anew, before a long text is read and after it', async () => {
+    const full = new PlaceholderTable()
+    for (let n = 0; n < MAX_VALUES; n++) full.placeholderFor('EMAIL', `gone${n}@example.com`)
+    const says = 'Unlink the epic and start work on it again: Masking then begins anew.'
+    const one = kept(full)
+    let asked = 0
+    await expect(masked('A plain line of the team.\n'.repeat(8_000), () => void (asked += 1), one)).rejects.toThrow(`Masking keeps 2,000 values of this epic, also those of earlier texts, and looks for all of them. ${says}`)
+    expect(asked).toBe(0)
+    await expect(masked(texts(1, 5), undefined, one)).rejects.toThrow(`Masking keeps 2,005 values of this epic, also those of earlier texts, and looks for all of them. ${says}`)
+    expect(one.saved()).toBe(0)
   })
 })

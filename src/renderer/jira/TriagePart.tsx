@@ -4,7 +4,7 @@
 // texts are the models' and the team's: they are shown as text, never as Markdown or a link.
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import type { IpcResult } from '../../shared/ipc/channels'
-import { MAX_SCOPED_STORIES } from '../../shared/jira/context'
+import { MAX_PORTIONS, MAX_SCOPED_STORIES } from '../../shared/jira/context'
 import type { SuspiciousText, TextGoes, TriageRun, TriageView } from '../../shared/jira/triage'
 import type { JiraEpic } from '../../shared/jira/types'
 import { invoke, readableReason, subscribe } from '../ipc'
@@ -193,11 +193,12 @@ function sends(goes: TextGoes, button: string, more: string): string {
   return `${button} sends the text of these issues, and the code that Triage reads, to Anthropic, the Vendor of the model. ${how}${more}`
 }
 
-/** Of a text that takes more than one request: how many, since each costs. Empty for one that does not. */
+/** Of a text that takes more than one request: how many, since each costs, or that they are too many. Empty for one that does not. */
 function requestsText({ context, stories }: JiraEpic, chosen: readonly string[]): string {
   const parts = context?.parts
   if (parts === undefined) return ''
   const upTo = stories.length > MAX_SCOPED_STORIES && chosen.length === 0
+  if (!upTo && parts > MAX_PORTIONS) return ` But the text is too long for Triage: it makes about ${parts} parts, and Triage reads ${MAX_PORTIONS} at most. Turn off a field with a long text, or take the link to a long page out of Jira.`
   return ` The text is long, so Triage makes ${upTo ? 'more than one request' : `about ${parts + 1} requests`} to the model: one for each part of the text${upTo ? '' : `, about ${parts} of them`}, and one for the code.`
 }
 

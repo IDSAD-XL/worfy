@@ -7,9 +7,6 @@
 import { cutMasked } from '../agent/session/masking'
 import { echoes, MAX_TEXT, type ReaderAnswer, type ReaderInput, type ReaderIssue } from './reader'
 
-/** The most parts: each is a request that costs. A text of less than so many times MAX_TEXT may still make more: an issue is cut at its texts. */
-export const MAX_PORTIONS = 10
-
 const sizeOf = (value: unknown): number => JSON.stringify(value).length
 
 /** `text` in pieces of at most `max` characters. */
