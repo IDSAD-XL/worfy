@@ -3,6 +3,7 @@
 // their type is called there. worfy follows no name of a type or a status: an epic is told by the level of its type,
 // «closed» by the category of its status, and the screen shows the team's own words.
 import { z } from 'zod'
+import { jiraContextSchema } from './context'
 
 /** The id of an issue: digits. It names the folder of a Jira link, since a key changes when an issue moves. */
 export const jiraIdSchema = z.string().regex(/^[1-9]\d{0,18}$/u, 'an id of a Jira issue is digits')
@@ -65,6 +66,9 @@ export const jiraEpicSchema = jiraRowSchema.extend({
   url: z.url({ protocol: /^https$/u }),
   /** When worfy read it. */
   readAt: z.iso.datetime(),
-  stories: z.array(jiraRowSchema),
+  /** `numbers`: the team's own fields that hold one, such as story points. The person sees them, a model never does. */
+  stories: z.array(jiraRowSchema.extend({ numbers: z.array(z.object({ name: z.string(), value: z.number() })).optional() })),
+  /** «What the agents will get». */
+  context: jiraContextSchema.optional(),
 })
 export type JiraEpic = z.output<typeof jiraEpicSchema>

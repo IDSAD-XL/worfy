@@ -1,7 +1,7 @@
 // What Triage says of a Jira epic and what the view shows of it (worfy-jira ticket 15; `.scratch/worfy-jira/spec.md`). The
 // texts are the models' words and quotes of the team's text, after Masking (src/main/jira/masking.ts): placeholders stay.
 import { z } from 'zod'
-import { jiraKeySchema } from './types'
+import { jiraIdSchema, jiraKeySchema } from './types'
 
 /** What Triage may advise. It is an advice: no button depends on it. */
 export const TRIAGE_ADVICE = ['Research', 'Plan it now', 'Ask the team', 'Not now'] as const
@@ -40,9 +40,9 @@ export const triageSchema = z.object({
   why: text,
   /**
    * Kept for Research (worfy-jira ticket 05), and shown nowhere: over the eight public epics the class was right in 4
-   * answers of 16 (evals-history/jira-scoping/epics.json).
+   * answers of 16 (evals-history/jira-scoping/epics.json). Absent when no model was asked: the epic says nothing.
    */
-  size: z.enum(EPIC_CLASSES),
+  size: z.enum(EPIC_CLASSES).optional(),
   questions: z.array(question),
   /** Stories that are in the code already. */
   already: z.array(z.object({ story: jiraKeySchema, how: z.enum(['fully', 'partly']), where: z.string() })),
@@ -62,8 +62,8 @@ const goesSchema = z.discriminatedUnion('kind', [
 export type TextGoes = z.output<typeof goesSchema>
 
 const runSchema = z.discriminatedUnion('kind', [
-  /** `activity`: what the model does now; null before it did anything. */
-  z.object({ kind: z.literal('running'), step: z.enum(['start', 'reader', 'triage']), activity: z.string().nullable() }),
+  /** `activity`: what the model does now; null before it did anything. `part`: of a long epic, the part the Reader reads. */
+  z.object({ kind: z.literal('running'), step: z.enum(['start', 'reader', 'triage']), activity: z.string().nullable(), part: z.object({ at: z.number().int(), of: z.number().int() }).optional() }),
   /** The Reader found a text that reads like an instruction to an agent: nothing goes on until the person decides. */
   z.object({ kind: z.literal('waiting'), suspicious: z.array(suspiciousSchema).min(1) }),
   z.object({ kind: z.literal('failed'), message: text }),
@@ -77,6 +77,8 @@ export const triageViewSchema = z.object({
   result: triageSchema.extend({ quotes: z.array(quote), leftOut: z.array(suspiciousSchema) }).nullable(),
   /** The person's decision «Not now». */
   notNow: z.object({ at: z.iso.datetime(), reason: z.string() }).nullable(),
+  /** The ids of the stories chosen for Scoping, of an epic with more than it takes (worfy-jira ticket 03). */
+  chosen: z.array(jiraIdSchema).optional(),
 })
 export type TriageView = z.output<typeof triageViewSchema>
 export type TriageRun = NonNullable<TriageView['run']>

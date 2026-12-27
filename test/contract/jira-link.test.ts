@@ -330,21 +330,19 @@ describe('while a read runs', () => {
     expect(readdirSync(dataDir('p1'))).toEqual([])
   })
 
-  it('Unlink and a new Start work during an Open: the older read does not replace the newer snapshot', async () => {
+  it('Unlink ends an Open at once: it neither waits for its call nor replaces the snapshot of a new Start work', async () => {
     longEpic()
     await startWork()
     const { reached, release } = hold('listJiraIssueComments')
-    let opened = false
-    const opening = call('jira.open', { ref: 'ST-1' }).finally(() => (opened = true))
+    const opening = call('jira.open', { ref: 'ST-1' })
     await reached
     await call('jira.unlink', { id: '10056' })
+    // The call of its comments is still held.
+    expect(await opening).toMatchObject({ state: { kind: 'ready' }, inWork: [] })
     jira.issues[0]!.summary = 'A newer title'
-    for (const issue of jira.issues) delete issue.comments
     const newer = startWork()
     release()
-    await newer
-    expect(opened).toBe(false)
-    expect((await opening).inWork).toMatchObject([{ title: 'A newer title' }])
+    expect((await newer).inWork).toMatchObject([{ title: 'A newer title' }])
     expect(read(file('10056', 'snapshot.json'))).toMatchObject({ epic: { title: 'A newer title' } })
   })
 })

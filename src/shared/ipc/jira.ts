@@ -2,8 +2,9 @@
 //
 // Every channel is `local` until ticket 14: in a window on a Linked machine a `local` channel goes to that window's own
 // Machine, not to the Project's, so the view there calls none of them. Every answer is the whole screen: the state, the
-// group In work and the Jira epic on the right, when the call names one. No description and no comment is in it.
+// group In work and the Jira epic on the right, when the call names one. No description, comment or page is in it.
 import { z } from 'zod'
+import { jiraReadingSchema, MAX_SCOPED_STORIES } from '../jira/context'
 import { jiraStateSchema } from '../jira/state'
 import { triageViewSchema } from '../jira/triage'
 import { jiraEpicSchema, jiraIdSchema, jiraRowSchema } from '../jira/types'
@@ -57,6 +58,23 @@ export const jiraTriageStop = invokeChannel('jira.triageStop', one, triageViewSc
 /** The person's decision «Not now» with their reason, which may be empty; null takes it back. */
 export const jiraNotNow = invokeChannel('jira.notNow', one.extend({ reason: z.string().max(1000).nullable() }), triageViewSchema, 'local')
 
+// ── What the agents will get (worfy-jira ticket 03; src/main/jira/context.ts, reading.ts) ──
+
+/** Turns a text field of the team on or off, for each epic of the same project of Jira. */
+export const jiraField = invokeChannel('jira.field', one.extend({ field: z.string().regex(/^customfield_\d{1,19}$/u), on: z.boolean() }), screen, 'local')
+
+/** The stories of an epic with too many of them that Scoping takes; its Triage begins. */
+export const jiraChooseStories = invokeChannel('jira.chooseStories', one.extend({ stories: z.array(jiraIdSchema).min(1).max(MAX_SCOPED_STORIES) }), triageViewSchema, 'local')
+
+/** The reads of epics that go on in the Project. */
+export const jiraReadings = invokeChannel('jira.readings', z.object({ projectId }), z.array(jiraReadingSchema), 'local')
+
+/** «Cancel»: ends the reads of the epic. The call that began one answers without a failure. */
+export const jiraCancel = invokeChannel('jira.cancel', one, z.void(), 'local')
+
+/** What jira.readings answers changed. */
+export const jiraReadingChanged = eventChannel('jira.readingChanged', z.object({ projectId, readings: z.array(jiraReadingSchema) }), 'local')
+
 /** What jira.triage answers of this epic changed. */
 export const jiraTriageChanged = eventChannel('jira.triageChanged', one, 'local')
 
@@ -77,6 +95,11 @@ declare module './channels' {
     'jira.triageContinue': typeof jiraTriageContinue
     'jira.triageStop': typeof jiraTriageStop
     'jira.notNow': typeof jiraNotNow
+    'jira.field': typeof jiraField
+    'jira.chooseStories': typeof jiraChooseStories
+    'jira.readings': typeof jiraReadings
+    'jira.cancel': typeof jiraCancel
+    'jira.readingChanged': typeof jiraReadingChanged
     'jira.triageChanged': typeof jiraTriageChanged
   }
 }

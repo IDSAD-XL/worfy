@@ -2,12 +2,16 @@
 // on. Two requests to Claude Code (src/main/vendors/one-shot.ts), each of five minutes at most, no Session and no
 // transcript:
 //
-//   1. the Reader (./reader.ts) gets the text of Jira after Masking. It has no tool, and its one folder is empty.
+//   1. the Reader (./reader.ts) gets the text of Jira after Masking. It has no tool, and its one folder is empty. A long
+//      text goes in parts, one request after the other (./portions.ts).
 //   2. the second model gets the facts of the Reader and reads the code of the Project with Read, Glob and Grep, fifteen
 //      calls at most. It gets no text of Jira, and nothing with which it could write, run a command or reach the network.
 //
 // When the Reader finds a text that reads like an instruction to an agent, the run stops between the two until the person
-// decides. No request calls Jira: the text is the snapshot ticket 01 keeps. A text goes to a model, and an answer to the
+// decides. An epic with nothing in it asks no model, and one with too many stories waits for the person's choice
+// (worfy-jira ticket 03; what of the snapshot goes at all is said in ./context.ts).
+//
+// No request calls Jira: the text is the snapshot ticket 01 keeps. A text goes to a model, and an answer to the
 // disk, only through JiraMasker, which asks the settings of the Project anew each time.
 //
 // A run lives in the memory of main. After a restart, a Stop or a failure there is no result and the view offers to begin
@@ -16,10 +20,11 @@ import { mkdirSync } from 'node:fs'
 import { z } from 'zod'
 import { EPIC_CLASSES, MAX_TRIAGE_QUESTIONS, TICKETS_OF_CLASS, TRIAGE_ADVICE, type SuspiciousText, type Triage, type TriageRun, type TriageView } from '../../shared/jira/triage'
 import type { OneShot, OneShotOptions } from '../vendors/one-shot'
+import { given, isEmpty, storiesFor, type Given } from './context'
 import type { JiraMasker } from './masking'
-import { findingsOf, MAX_TEXT, outputSchemaOf, READER_CODE_FIELDS, READER_SCHEMA, readerInput, readerPrompt, readReaderAnswer, stateOf, withoutSite, type Findings } from './reader'
+import { MAX_PORTIONS, merged, portionsOf } from './portions'
+import { findingsOf, MAX_TEXT, outputSchemaOf, READER_CODE_FIELDS, READER_SCHEMA, readerInput, readerPrompt, readReaderAnswer, stateOf, withoutSite, type Findings, type ReaderAnswer } from './reader'
 import { scopingText } from './scoping-text'
-import type { JiraSnapshot } from './snapshot'
 import { JiraStore, type JiraScoping } from './store'
 
 export const TRIAGE_TOOLS: readonly string[] = Object.freeze(['Read', 'Glob', 'Grep'])
@@ -45,7 +50,7 @@ export interface TriageInput {
   facts: Findings['facts']
 }
 
-const triageInput = ({ stories }: JiraSnapshot, { goal, facts }: Findings): TriageInput => ({
+const triageInput = ({ stories }: Given, { goal, facts }: Findings): TriageInput => ({
   goal: goal === '' ? 'Not known.' : goal,
   stories: stories.map(({ key, status }) => ({ key, state: stateOf(status.category) })),
   facts,
@@ -72,6 +77,14 @@ Answer in English, in the shape you were given:
 Name stories by their keys, exactly as they stand in "stories". A word in brackets such as ‹TOKEN_1› stands for a value that was taken out: copy it as it is, with its brackets.
 
 ${JSON.stringify(input, null, 1)}`
+
+/** What worfy says itself of an epic with neither a description nor a story: no model could tell more. */
+const EMPTY: Triage = {
+  advice: 'Ask the team',
+  why: 'The epic has no description and no stories in Jira.',
+  questions: [{ story: null, text: 'What result does the team want from this epic?', why: 'Nothing in Jira says it, so its size cannot be told either.' }],
+  already: [],
+}
 
 /** The answer of the second model; `keys` as in findingsOf. A story it was not given is dropped, and so is what it says of it in `already`. */
 export function triageOf(structured: unknown, keys: ReadonlyMap<string, string>, asked: Findings['questions'], folder: string): Triage {
@@ -151,7 +164,17 @@ export class JiraTriages {
       run,
       result: scoping === undefined ? null : { ...scoping.triage, quotes: scoping.quotes, leftOut: scoping.suspicious },
       notNow: link?.notNow ?? null,
+      ...(link?.chosen === undefined ? {} : { chosen: link.chosen }),
     }
+  }
+
+  /** Keeps the stories the person chose of an epic with too many, and begins its Triage. A run that goes on, or a result, is of the choice before. */
+  choose(projectId: string, id: string, stories: readonly string[]): void {
+    const run = this.runOf(projectId, id)
+    const store = this.store(projectId)
+    if ((run !== undefined && run.view.kind !== 'failed') || store.scoping(id) !== undefined) return
+    store.setChosen(id, stories)
+    this.start(projectId, id)
   }
 
   /** Keeps the person's «Not now» with its reason; null takes it back. */
@@ -160,7 +183,7 @@ export class JiraTriages {
     this.deps.changed(projectId, id)
   }
 
-  /** Begins a Triage; nothing when one runs, waits for the person, or has its result. */
+  /** Begins a Triage; nothing when one runs, waits for the person, or has its result. It ends at once while the stories have to be chosen first. */
   start(projectId: string, id: string): void {
     const project = this.deps.project(projectId)
     if (project === undefined) throw new Error(NO_PROJECT)
@@ -227,10 +250,11 @@ export class JiraTriages {
       if (run.stop.signal.aborted) throw new Error('Triage was stopped.')
       if (this.deps.project(projectId) !== project || store.link(id) === undefined) throw new Error('The epic is not In work any more.')
     }
-    const ask = async (step: 'reader' | 'triage', prompt: string, options: Partial<OneShotOptions>): Promise<unknown> => {
+    const ask = async (step: 'reader' | 'triage', prompt: string, options: Partial<OneShotOptions>, part?: { at: number; of: number }): Promise<unknown> => {
+      const running = { kind: 'running', step, ...(part === undefined || part.of === 1 ? {} : { part }) } as const
       check()
-      this.show(run, { kind: 'running', step, activity: null })
-      const structured = await this.request(prompt, options, run.stop.signal, (activity) => this.show(run, { kind: 'running', step, activity: activity && withoutFolder(activity, project.path) }))
+      this.show(run, { ...running, activity: null })
+      const structured = await this.request(prompt, options, run.stop.signal, (activity) => this.show(run, { ...running, activity: activity && withoutFolder(activity, project.path) }))
       check()
       return structured
     }
@@ -238,22 +262,37 @@ export class JiraTriages {
     // Held to the end: Jira may be read again meanwhile, and the result is of this text.
     const base = store.snapshot(id)
     if (base === undefined) throw new Error('worfy cannot read what it kept of this epic. Open it by its key to read it from Jira again.')
-    const input = readerInput(base)
+    const choices = store.choices(id, base.epic.key)
+    if (storiesFor(base, choices) === null) return
+    const goes = given(base, choices)
+    if (isEmpty(goes)) {
+      const scoping: JiraScoping = { madeAt: this.deps.now().toISOString(), goal: '', facts: [], quotes: [], suspicious: [], triage: EMPTY }
+      store.saveScoping(id, base, scoping, scopingText(base.epic, scoping))
+      return
+    }
+    const input = readerInput(goes)
     const size = JSON.stringify(input).length
-    if (size > MAX_TEXT) throw new Error(`This epic has ${thousands(size)} characters of text, and Triage reads ${thousands(MAX_TEXT)} at most for now.`)
-    const issues = [base.epic, ...base.stories]
+    // Before a masked text exists: Masking of so much would hold the app up for nothing.
+    if (size > MAX_TEXT * MAX_PORTIONS) throw new Error(`This epic has ${thousands(size)} characters of text, and Triage reads ${thousands(MAX_TEXT * MAX_PORTIONS)} at most. Turn off a field with a long text, if there is one.`)
+    const issues = [goes.epic, ...goes.stories]
     const off = await this.deps.off()
     if (off !== null) throw new Error(off)
     check()
     const maskedInput = withoutSite(masker.masked(store, id, input, READER_CODE_FIELDS), base.site)
     const keys = new Map([maskedInput.epic, ...maskedInput.stories].map((issue, at) => [issue.key, issues[at]?.key ?? '']))
-    const found = masker.masked(store, id, findingsOf(readReaderAnswer(await ask('reader', readerPrompt(maskedInput), { outputSchema: READER_SCHEMA })), keys), CODE_FIELDS)
+    const parts = portionsOf(maskedInput)
+    const answers: ReaderAnswer[] = []
+    for (const [index, input] of parts.entries()) {
+      const part = { at: index + 1, of: parts.length }
+      answers.push(readReaderAnswer(await ask('reader', readerPrompt(input, part), { outputSchema: READER_SCHEMA }, part)))
+    }
+    const found = masker.masked(store, id, findingsOf(merged(answers), keys), CODE_FIELDS)
 
     if (found.suspicious.length > 0) await this.decision(run, found.suspicious)
 
     check()
     // With the keys as this request has them: the own words may have changed while the person decided.
-    const sent = masker.masked(store, id, { input: triageInput(base, found), keys: issues.map(({ key }) => key) }, ['kind', 'state'])
+    const sent = masker.masked(store, id, { input: triageInput(goes, found), keys: issues.map(({ key }) => key) }, ['kind', 'state'])
     const answer = await ask('triage', triagePrompt(project.path, sent.input), { outputSchema: TRIAGE_SCHEMA, readFolders: [project.path], readOnlyTools: TRIAGE_TOOLS, maxReads: MAX_TRIAGE_READS })
     const { goal, facts, quotes, suspicious } = found
     const triage = triageOf(answer, new Map(sent.keys.map((key, at) => [key, issues[at]?.key ?? ''])), found.questions, project.path)

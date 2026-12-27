@@ -1,0 +1,30 @@
+{
+  "tool": "getConfluenceContent",
+  "taken": null,
+  "source": "No answer of a real site: a page that was read was never seen, because the test site has no Confluence. The form follows the description of the tool as the service listed it on 2026-12-27 (the body in body.value, detail full, content_format markdown), in the envelope of the other tools. Replace this file by a real answer once there is one.",
+  "arguments": {
+    "cloudId": "00000000-0000-4000-8000-0000000000c1",
+    "contentId": "123456",
+    "detail": "full",
+    "content_format": "markdown"
+  },
+  "isError": false,
+  "answer": {
+    "data": {
+      "id": "123456",
+      "type": "page",
+      "status": "current",
+      "title": "Export rules",
+      "version": {
+        "number": 7
+      },
+      "body": {
+        "format": "markdown",
+        "value": "# Export rules\n\nThe file has a header row."
+      },
+      "metadata": {
+        "titleEmoji": null
+      }
+    }
+  }
+}

@@ -5,19 +5,24 @@
 // another window. So each call asks again whether the Project may use the Integration, everything is read before anything
 // is written, and the write asks once more, in one step with nothing awaited in between.
 //
+// What was read before a failure or a Cancel is kept in memory, and the next read of the epic goes on from there
+// (./reading.ts, worfy-jira ticket 03).
+//
 // The calls of one Integration go one at a time, and a failure starts a pause (./pace.ts). The first Start work of a Project
 // turns the Integration to Read only for its Sessions, once per Integration (readOnlyOnce): a person who sets All again keeps it.
 import { join } from 'node:path'
 import { z } from 'zod'
 import { projectEntryOf, type Integration, type IntegrationTools, type ProjectIntegration } from '../../shared/integrations/types'
 import type { JiraScreen } from '../../shared/ipc/jira'
+import type { JiraReading } from '../../shared/jira/context'
 import type { JiraAccess, JiraState } from '../../shared/jira/state'
 import { parseJiraRef, type JiraEpic } from '../../shared/jira/types'
 import type { IntegrationProxy, ServiceTool } from '../integrations/proxy'
 import { limitToReading } from '../projects/settings'
 import { JIRA_CALL_TIMEOUT_MS, JIRA_READ_TOOLS, JiraClient, JiraFailed, jiraFailureText, jiraFormReport, type JiraFailure, type JiraSite } from './client'
 import { JIRA_PACE, JiraPace, pausedFailure, type JiraPlace } from './pace'
-import { epicOf, readEpic, rowOf, withComments, type JiraSnapshot } from './snapshot'
+import { Cancelled, JiraReadings, type Kept, type Run } from './reading'
+import { epicOf, readEpic, rowOf, withComments, withPages, type JiraSnapshot } from './snapshot'
 import { JIRA_DIR, JiraStore, writeVersioned } from './store'
 
 export interface JiraLinksDeps {
@@ -34,6 +39,10 @@ export interface JiraLinksDeps {
   tools?: (integrationId: string) => Promise<readonly Pick<ServiceTool, 'name' | 'annotations'>[]>
   /** Tells the windows that the Jira links of a Project changed. */
   changed: (projectId: string) => void
+  /** Tells the windows that a read of the Project began, came further or ended. */
+  reading?: (projectId: string) => void
+  /** Calls back after a Project may have left the list, or an Integration been turned off in one. Asked for once. */
+  onGone?: (listener: () => void) => void
   now: () => Date
 }
 
@@ -50,6 +59,25 @@ function failedState(failure: JiraFailure, now: Date, readAt: string | null, kep
     cause: failure.kind,
     ...(failure.kind === 'limit' && failure.until !== undefined ? { until: failure.until } : {}),
     ...(failure.kind === 'unknown-form' ? { report: jiraFormReport(failure.tool, failure.fields) } : {}),
+  }
+}
+
+/** The epic as the view shows it, by what the person chose about it. */
+const epicFrom = (store: JiraStore, snapshot: JiraSnapshot): JiraEpic => epicOf(snapshot, store.choices(snapshot.epic.id, snapshot.epic.key))
+
+/** What `work` answers, or the Cancel of `run` at once: a call that is on its way by then comes to its end alone. */
+async function cancellable<T>({ stop: { signal } }: Run, work: () => Promise<T>): Promise<T> {
+  let end = (): void => undefined
+  const cancelled = new Promise<never>((_resolve, reject) => {
+    end = () => reject(signal.reason as Error)
+    signal.addEventListener('abort', end, { once: true })
+  })
+  try {
+    const answer = await Promise.race([work(), cancelled])
+    signal.throwIfAborted()
+    return answer
+  } finally {
+    signal.removeEventListener('abort', end)
   }
 }
 
@@ -104,9 +132,12 @@ export class JiraLinks {
   private readonly pace: JiraPace
   /** The tools the service of an Integration lists, asked once a run of worfy, and which of them only read by its own mark. */
   private readonly listed = new Map<string, { name: string; reads: boolean }[]>()
+  private readonly readings: JiraReadings
+  private listening = false
 
   constructor(private readonly deps: JiraLinksDeps) {
     this.pace = new JiraPace(deps.now)
+    this.readings = new JiraReadings((projectId) => deps.reading?.(projectId), deps.now)
   }
 
   /** The group In work, from the disk alone. */
@@ -120,9 +151,10 @@ export class JiraLinks {
   /** An epic In work as it was last read, from the disk alone. */
   show(projectId: string, id: string): JiraScreen {
     try {
-      const snapshot = this.store(projectId).snapshot(id)
+      const store = this.store(projectId)
+      const snapshot = store.snapshot(id)
       if (snapshot === undefined) throw refuse('worfy cannot read what it kept of this epic. Open it by its key to read it from Jira again.')
-      const epic = epicOf(snapshot)
+      const epic = epicFrom(store, snapshot)
       return this.screen(projectId, epic, this.paused(projectId, epic))
     } catch (error) {
       return this.failed(projectId, error, null)
@@ -134,23 +166,77 @@ export class JiraLinks {
     const ref = parseJiraRef(text)
     const project = this.deps.project(projectId)
     const { unlinks } = this
+    const run = this.readings.begin(projectId)
+    let kept: Kept | undefined
     try {
       if (ref === null) throw refuse('Type a key, such as PROJ-123, or paste the address of an issue.')
-      const { client, store, integration } = this.source(projectId)
+      const { client, store, integration } = this.source(projectId, run)
       const site = await this.siteOf(client, store, ref.host)
       const read = await readEpic(client, site, ref.key, this.deps.now)
-      if (store.link(read.epic.id) === undefined) return this.screen(projectId, epicOf(read))
-      const whole = await withComments(client, site, read)
+      const { id } = read.epic
+      const began = this.readings.keep(projectId, id, project, integration.id)
+      kept = began
+      // The person asks for what the site holds now, unless the read before did not come to its end.
+      if (!began.unfinished) began.forgetPages()
+      const linked = store.link(id) !== undefined
+      const whole = await cancellable(run, () => this.whole(run, client, site, read, began, linked, store))
+      if (!linked) {
+        began.opened = { snapshot: whole, site }
+        // Of the epics that were only opened the last one is remembered.
+        this.readings.forgetEach((ofProject, other, each) => ofProject === projectId && other !== id && !each.unfinished && each.issues === 0)
+        return this.screen(projectId, epicFrom(store, whole))
+      }
       this.checkSource(projectId, project, integration)
-      const link = store.link(whole.epic.id)
-      if (link !== undefined && !this.unlinkedSince(projectId, whole.epic.id, unlinks)) {
+      const link = store.link(id)
+      if (link !== undefined && !this.unlinkedSince(projectId, id, unlinks)) {
         store.save({ ...link, ...rowOf(whole.epic) }, whole)
+        this.readings.forget(projectId, id)
         this.deps.changed(projectId)
       }
       void this.askTools(projectId)
-      return this.screen(projectId, epicOf(whole))
+      return this.screen(projectId, epicFrom(store, whole))
     } catch (error) {
-      return this.failed(projectId, error, ref === null ? null : this.kept(projectId, ref.key))
+      return this.failed(projectId, error, ref === null ? null : this.kept(projectId, ref.key), kept)
+    } finally {
+      this.readings.end(run)
+    }
+  }
+
+  /** `read` with its pages, and with `comments` those too: worfy asks for what `kept` does not hold yet. */
+  private async whole(run: Run, client: JiraClient, site: JiraSite, read: JiraSnapshot, kept: Kept, comments: boolean, store: JiraStore): Promise<JiraSnapshot> {
+    const { id, key } = read.epic
+    const heard = (now: Pick<JiraReading, 'what' | 'at' | 'total'>): void => this.readings.at(run, { id, key, ...now })
+    kept.unfinished = true
+    const said = comments ? await withComments(client, site, read, kept, this.deps.now, heard) : read
+    const whole = await withPages(client, site, said, store.choices(id, key).off, kept, heard)
+    kept.unfinished = false
+    return whole
+  }
+
+  /** The reads of the Project that go on. */
+  reading(projectId: string): JiraReading[] {
+    return this.readings.list(projectId)
+  }
+
+  /** Ends the reads of the epic. What was read stays in memory, and nothing gets to the disk. */
+  cancel(projectId: string, id: string): void {
+    this.readings.cancel(projectId, id)
+  }
+
+  /** Turns a field of the team on or off for the Jira project of the epic; the epic is one In work, or the one opened last. */
+  setField(projectId: string, id: string, field: string, on: boolean): JiraScreen {
+    try {
+      this.forgetGone()
+      const store = this.store(projectId)
+      const opened = this.readings.keptOf(projectId, id)?.opened ?? undefined
+      const snapshot = store.link(id) === undefined ? opened?.snapshot : store.snapshot(id)
+      if (snapshot === undefined) throw refuse('worfy does not have this epic any more. Open it by its key again.')
+      if (store.settings() === undefined && opened !== undefined) store.setSource(this.source(projectId).integration.id, opened.site)
+      store.setField(snapshot.epic.key, field, on)
+      this.deps.changed(projectId)
+      return this.screen(projectId, epicFrom(store, snapshot))
+    } catch (error) {
+      return this.failed(projectId, error, null)
     }
   }
 
@@ -167,10 +253,19 @@ export class JiraLinks {
   private async start(projectId: string, id: string, url: string): Promise<JiraScreen> {
     const project = this.deps.project(projectId)
     const { unlinks } = this
+    const run = this.readings.begin(projectId)
+    let kept: Kept | undefined
     try {
-      const { client, store, integration, dataDir } = this.source(projectId)
-      const site = await this.siteOf(client, store, parseJiraRef(url)?.host ?? null)
-      const whole = await withComments(client, site, await readEpic(client, site, id, this.deps.now))
+      const { client, store, integration, dataDir } = this.source(projectId, run)
+      this.readings.at(run, { id, key: parseJiraRef(url)?.key ?? id, what: 'issues', at: 0, total: 0 })
+      const began = this.readings.keep(projectId, id, project, integration.id)
+      kept = began
+      began.unfinished = true
+      const { site, whole } = await cancellable(run, async () => {
+        const of = await this.siteOf(client, store, parseJiraRef(url)?.host ?? null)
+        const read = await readEpic(client, of, id, this.deps.now)
+        return { site: of, whole: await this.whole(run, client, of, read, began, true, store) }
+      })
       this.checkSource(projectId, project, integration)
       if (!this.unlinkedSince(projectId, id, unlinks)) {
         // Another epic may have been started meanwhile, on another site: its settings are kept.
@@ -178,12 +273,15 @@ export class JiraLinks {
         store.setSource(integration.id, site)
         readOnlyOnce(dataDir, this.deps.integrations())
         store.save({ version: 1, startedAt: whole.readAt, ...store.link(id), ...rowOf(whole.epic) }, whole)
+        this.readings.forget(projectId, id)
         this.deps.changed(projectId)
       }
       void this.askTools(projectId)
-      return this.screen(projectId, epicOf(whole))
+      return this.screen(projectId, epicFrom(store, whole))
     } catch (error) {
-      return this.failed(projectId, error, null)
+      return this.failed(projectId, error, null, kept)
+    } finally {
+      this.readings.end(run)
     }
   }
 
@@ -193,6 +291,8 @@ export class JiraLinks {
       const store = this.store(projectId)
       this.unlinks += 1
       this.unlinked.set(`${projectId} ${id}`, this.unlinks)
+      this.readings.cancel(projectId, id)
+      this.readings.forget(projectId, id)
       store.remove(id)
       this.deps.changed(projectId)
       return this.screen(projectId, null)
@@ -202,6 +302,11 @@ export class JiraLinks {
   }
 
   // ── what the calls share ────────────────────────────────────────────────────
+
+  /** Forgets what was read for a Project that left the list, or by an Integration that is off in it now. */
+  private forgetGone(): void {
+    this.readings.forgetEach((projectId, _id, kept) => this.deps.project(projectId) !== kept.project || !this.on(projectId).some((each) => each.id === kept.integrationId))
+  }
 
   private dataDir(projectId: string): string {
     const dataDir = this.deps.dataDir(projectId)
@@ -222,7 +327,12 @@ export class JiraLinks {
   }
 
   /** The Integration the view reads through: the one its links came by, else the first that is on. */
-  private source(projectId: string): { client: JiraClient; store: JiraStore; integration: Integration; dataDir: string } {
+  private source(projectId: string, run?: Run): { client: JiraClient; store: JiraStore; integration: Integration; dataDir: string } {
+    if (!this.listening) {
+      this.listening = true
+      this.deps.onGone?.(() => this.forgetGone())
+    }
+    this.forgetGone()
     const dataDir = this.dataDir(projectId)
     const store = new JiraStore(dataDir)
     const on = this.on(projectId)
@@ -232,6 +342,7 @@ export class JiraLinks {
     const place = this.place(projectId, dataDir, integration)
     const client = new JiraClient(
       async (tool, args) => {
+        run?.stop.signal.throwIfAborted()
         if (!this.on(projectId).some((each) => each.id === integration.id)) throw new JiraFailed({ kind: 'off' })
         return this.deps.request(integration.id, tool, args, JIRA_CALL_TIMEOUT_MS)
       },
@@ -362,16 +473,23 @@ export class JiraLinks {
       const store = this.store(projectId)
       const link = store.links().links.find((each) => each.key === key)
       const snapshot: JiraSnapshot | undefined = link === undefined ? undefined : store.snapshot(link.id)
-      return snapshot === undefined ? null : epicOf(snapshot)
+      return snapshot === undefined ? null : epicFrom(store, snapshot)
     } catch {
       return null
     }
   }
 
-  private failed(projectId: string, error: unknown, epic: JiraEpic | null): JiraScreen {
-    // The Integration is off: the screen itself says so.
-    if (error instanceof JiraFailed && error.failure.kind === 'off') return this.screen(projectId, epic)
-    if (error instanceof JiraFailed) return this.screen(projectId, epic, failedState(error.failure, this.deps.now(), epic?.readAt ?? null))
+  /** `kept`: what the read that failed has, for the next one to go on from. */
+  private failed(projectId: string, error: unknown, epic: JiraEpic | null, kept?: Kept): JiraScreen {
+    // The Project may have left the list, or the Integration be off: that may be why.
+    this.forgetGone()
+    // A Cancel is no failure, and of an Integration that is off the screen itself says so.
+    if (error instanceof Cancelled || (error instanceof JiraFailed && error.failure.kind === 'off')) return this.screen(projectId, epic)
+    if (error instanceof JiraFailed) {
+      const state = failedState(error.failure, this.deps.now(), epic?.readAt ?? null)
+      if (state.kind !== 'failed' || kept === undefined || kept.issues === 0 || !this.readings.holds(kept)) return this.screen(projectId, epic, state)
+      return this.screen(projectId, epic, { ...state, message: `${state.message} The comments of ${kept.issues === 1 ? '1 issue' : `${kept.issues} issues`} are read: the next try goes on from there.` })
+    }
     return this.screen(projectId, epic, { kind: 'failed', message: error instanceof Error && error.message !== '' ? error.message : String(error) })
   }
 

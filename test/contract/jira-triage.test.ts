@@ -677,10 +677,10 @@ describe('the limits', () => {
     await done()
   })
 
-  it('an epic with more text than a request takes is refused in words, before a request', async () => {
-    jira.issues[1]!.description = 'word '.repeat(90_000)
+  it('an epic with more text than ten requests take is refused in words, before a request', async () => {
+    jira.issues[1]!.description = 'word '.repeat(900_000)
     await startWork()
-    expect(await failed()).toMatch(/has 45\d,\d{3} characters of text, and Triage reads 400,000 at most/u)
+    expect(await failed()).toMatch(/has 4,50\d,\d{3} characters of text, and Triage reads 4,000,000 at most/u)
     expect(all()).toEqual([])
   })
 

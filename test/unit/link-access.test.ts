@@ -75,10 +75,15 @@ describe('the Jira view (worfy-jira ticket 01)', () => {
   it('every channel jira.* is local', () => {
     const jira = channels.filter((channel) => channel.name.startsWith('jira.'))
     expect(jira.map((channel) => channel.name).sort()).toEqual([
+      'jira.cancel',
       'jira.changed',
+      'jira.chooseStories',
+      'jira.field',
       'jira.list',
       'jira.notNow',
       'jira.open',
+      'jira.readingChanged',
+      'jira.readings',
       'jira.show',
       'jira.startWork',
       'jira.triage',

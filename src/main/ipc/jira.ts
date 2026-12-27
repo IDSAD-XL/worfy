@@ -8,10 +8,15 @@ import { appendFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app } from 'electron'
 import {
+  jiraCancel,
   jiraChanged,
+  jiraChooseStories,
+  jiraField,
   jiraList,
   jiraNotNow,
   jiraOpen,
+  jiraReadingChanged,
+  jiraReadings,
   jiraShow,
   jiraStartWork,
   jiraTriage,
@@ -30,7 +35,7 @@ import { JiraLinks } from '../jira/link'
 import { JiraMasker } from '../jira/masking'
 import { JiraTriages } from '../jira/triage'
 import { appMaskingStore } from '../masking/store'
-import { projectMaskingSettings, readProjectIntegrations } from '../projects/settings'
+import { onProjectIntegrations, projectMaskingSettings, readProjectIntegrations } from '../projects/settings'
 import { projectStore } from '../projects/store'
 import { dataRoot } from '../storage/paths'
 import { assistDir } from '../terminal-ai/options'
@@ -79,6 +84,14 @@ export function jiraHandlers(links: JiraLinks, triages: JiraTriages, off: () => 
       triages.notNow(projectId, id, reason)
       return triages.view(projectId, id)
     }),
+    // What the agents will get (worfy-jira ticket 03).
+    defineHandler(jiraField, ({ projectId, id, field, on }) => links.setField(projectId, id, field, on)),
+    defineHandler(jiraChooseStories, ({ projectId, id, stories }) => {
+      triages.choose(projectId, id, stories)
+      return triages.view(projectId, id)
+    }),
+    defineHandler(jiraReadings, ({ projectId }) => links.reading(projectId)),
+    defineHandler(jiraCancel, ({ projectId, id }) => links.cancel(projectId, id)),
   ] satisfies HandlerModule
 }
 
@@ -116,18 +129,25 @@ async function claudeOff(): Promise<string | null> {
 
 const project = (projectId: string) => projectStore().find(projectId)
 
+const appLinks: JiraLinks = new JiraLinks({
+  project,
+  dataDir: (projectId) => (project(projectId) === undefined ? undefined : projectStore().dataDir(projectId)),
+  integrations: () => integrationStore().list(),
+  entries: (dataDir) => readProjectIntegrations(dataDir),
+  request: (...call) => integrationProxy().request(...call),
+  tools: (id) => integrationProxy().serviceToolsOf(id),
+  changed: (projectId) => toEveryWindow((client) => emit(client, jiraChanged, { projectId })),
+  reading: (projectId) => toEveryWindow((client) => emit(client, jiraReadingChanged, { projectId, readings: appLinks.reading(projectId) })),
+  onGone: (listener) => {
+    projectStore().onChange(listener)
+    onProjectIntegrations(listener)
+  },
+  now: () => new Date(),
+})
+
 /** The handlers over the app's stores; loading this module reads nothing. */
 export default jiraHandlers(
-  new JiraLinks({
-    project,
-    dataDir: (projectId) => (project(projectId) === undefined ? undefined : projectStore().dataDir(projectId)),
-    integrations: () => integrationStore().list(),
-    entries: (dataDir) => readProjectIntegrations(dataDir),
-    request: (...call) => integrationProxy().request(...call),
-    tools: (id) => integrationProxy().serviceToolsOf(id),
-    changed: (projectId) => toEveryWindow((client) => emit(client, jiraChanged, { projectId })),
-    now: () => new Date(),
-  }),
+  appLinks,
   new JiraTriages({
     project,
     dataDir: (projectId) => projectStore().dataDir(projectId),
