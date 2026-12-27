@@ -266,6 +266,101 @@ describe('when it is read', () => {
   })
 })
 
+describe('the site of the Project', () => {
+  /** An epic of the second site of the sign-in. */
+  const second = (n: number): OpenEpic => epic(n, { url: `https://second.example.com/browse/OPS-${n}` })
+  /** Opens `one` by its address and starts work on it, beside the epics that are In work already. */
+  const startWork = async (one: OpenEpic, before: OpenEpic[] = []): Promise<void> => {
+    answers['jira.open'] = screenOf({ inWork: before.map(rowOf), epic: opened(one) })
+    answers['jira.startWork'] = screenOf({ inWork: [one, ...before].map(rowOf), epic: opened(one) })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Key or link' }), { target: { value: one.url } })
+    await press(screen.getByRole('button', { name: 'Open' }))
+    answers['jira.list'] = screenOf({ inWork: [one, ...before].map(rowOf) })
+    await press(screen.getByRole('button', { name: 'Start work' }))
+  }
+
+  it('the first Start work on another site takes the list of the old one away at once, and reads the new one', async () => {
+    await view()
+    await reads[0]!.give(part([epic(1), epic(2)], { next: next('b') }))
+    await startWork(second(7))
+    expect(keys()).toEqual([])
+    expect(within(group()).queryByRole('button', { name: 'Show more' })).toBeNull()
+    expect(within(group()).queryByText(/no open epic/u)).toBeNull()
+    expect(reads.map(({ after }) => after)).toEqual([null, null])
+    // Neither does a failure bring it back.
+    await reads[1]!.give(failed({ cause: 'unreachable' }))
+    expect(keys()).toEqual([])
+    await press(button('Try again'))
+    await reads[2]!.give(part([second(8), second(7)]))
+    expect(keys()).toEqual(['OPS-8'])
+    await startWork(second(9), [second(7)])
+    expect(reads).toHaveLength(3)
+  })
+
+  it('also a list that stopped half-way, and one of the old site that had no epic', async () => {
+    await view()
+    await reads[0]!.give({ ...failed({ cause: 'unreachable' }), first: true, rows: [epic(1)], next: next('b') })
+    await startWork(second(7))
+    expect(keys()).toEqual([])
+    expect(within(group()).queryByRole('alert')).toBeNull()
+    expect(reads.map(({ after }) => after)).toEqual([null, null])
+
+    cleanup()
+    reads = []
+    answers['jira.list'] = screenOf()
+    await view()
+    await reads[0]!.give(part([]))
+    await startWork(second(7))
+    expect(reads).toHaveLength(2)
+  })
+
+  it('work that began behind another epic: the site is not known here, and the list is read anew', async () => {
+    answers['jira.open'] = screenOf({ epic: opened(epic(1)) })
+    await view()
+    await reads[0]!.give(part([epic(1), epic(2)]))
+    await press(button(/Epic 1/u))
+    answers['jira.list'] = screenOf({ inWork: [rowOf(second(7))] })
+    await act(async () => window.dispatchEvent(new Event('focus')))
+    expect(keys()).toEqual([])
+    expect(reads).toHaveLength(2)
+    expect(screen.getByRole('heading', { name: 'Epic 1' })).toBeTruthy()
+  })
+
+  it('while the list is read no second read starts: main turns to the new site itself', async () => {
+    await view()
+    await reads[0]!.give(part([epic(1)]))
+    await press(button('Refresh'))
+    await startWork(second(7))
+    expect(keys()).toEqual([])
+    expect(reads).toHaveLength(2)
+    await reads[1]!.give(part([second(8)]))
+    expect(keys()).toEqual(['OPS-8'])
+  })
+
+  it('a list with a next page that failed is not read anew by Start work on its site: «Try again» goes on with it', async () => {
+    await view()
+    await reads[0]!.give({ ...failed({ cause: 'unreachable' }), first: true, rows: [epic(1)], next: next('b') })
+    await startWork(epic(7))
+    expect(reads).toHaveLength(1)
+    expect(keys()).toEqual(['OPS-1'])
+    await press(button('Try again'))
+    expect(reads[1]?.after).toEqual(next('b'))
+  })
+
+  it('Unlink of the last epic reads nothing, a list that failed neither', async () => {
+    answers['jira.list'] = screenOf({ inWork: [rowOf(epic(9))] })
+    answers['jira.show'] = screenOf({ inWork: [rowOf(epic(9))], epic: opened(epic(9)) })
+    answers['jira.unlink'] = screenOf()
+    await view()
+    await reads[0]!.give(failed())
+    await press(screen.getByRole('button', { name: /^Epic 9/u }))
+    await press(screen.getByRole('button', { name: 'Unlink' }))
+    await press(within(screen.getByRole('dialog')).getByRole('button', { name: 'Unlink' }))
+    expect(screen.getByText(/^No epic yet/u)).toBeTruthy()
+    expect(reads).toHaveLength(1)
+  })
+})
+
 describe('«Show more»', () => {
   it('asks for the next page and puts it under the list, an epic on both pages once; at the end the focus is on the first new row', async () => {
     await view()
@@ -359,6 +454,62 @@ describe('a failure', () => {
     await reads[1]!.give(part([epic(1)]))
     expect(keys()).toEqual(['OPS-2'])
     stop()
+  })
+})
+
+describe('the right side after a list that failed', () => {
+  const right = (): HTMLElement => screen.getByRole('region', { name: 'Jira epic' })
+
+  it.each([
+    ['the sign-in ended', { message: 'The sign-in to Jira ended.', cause: 'sign-in' }],
+    ['the tool is closed', { message: 'Jira does not let worfy use a tool.', cause: 'closed' }],
+  ] as const)('%s: it says so too, the epic that is open stays, and a good list takes it away', async (_name, why) => {
+    answers['jira.open'] = screenOf({ epic: opened(epic(1)) })
+    await view()
+    await reads[0]!.give(part([epic(1)]))
+    await press(button(/Epic 1/u))
+    await press(button('Refresh'))
+    answers['jira.list'] = screenOf({ state: { kind: 'failed', ...why, kept: true } })
+    await reads[1]!.give(failed(why))
+    const { message } = why
+    expect(within(right()).getByText(message)).toBeTruthy()
+    expect(within(group()).getByText(message)).toBeTruthy()
+    expect(within(right()).getByRole('heading', { name: 'Epic 1' })).toBeTruthy()
+
+    await press(button('Try again'))
+    answers['jira.list'] = screenOf()
+    await reads[2]!.give(part([epic(1)]))
+    expect(screen.queryByText(message)).toBeNull()
+  })
+
+  it('the Integration went off meanwhile: the right side says it, and the group goes', async () => {
+    await view()
+    answers['jira.list'] = screenOf({ state: { kind: 'no-integration' } })
+    await reads[0]!.give(part([], { first: false, state: { kind: 'no-integration' } }))
+    expect(within(right()).getByText(/needs the Integration/u)).toBeTruthy()
+    expect(screen.queryByRole('region', { name: 'Open epics' })).toBeNull()
+  })
+
+  it('Jira answers again and refuses the search: the pause on the right goes, and the group alone says why', async () => {
+    answers['jira.list'] = PAUSED
+    await view()
+    expect(within(right()).getByText('Jira was not reachable.')).toBeTruthy()
+    answers['jira.list'] = screenOf()
+    await reads[0]!.give(failed({ message: 'Jira refused: Jira says no.' }))
+    expect(within(right()).queryByText('Jira was not reachable.')).toBeNull()
+    expect(within(group()).getByText('Jira refused: Jira says no.')).toBeTruthy()
+  })
+
+  it('a failure of its own, with its «Try again», is not taken by the one of the list', async () => {
+    answers['jira.open'] = screenOf({ state: { kind: 'failed', message: 'OPS-7 was not found.', cause: 'not-found' } })
+    await view()
+    fireEvent.change(screen.getByRole('textbox', { name: 'Key or link' }), { target: { value: 'OPS-7' } })
+    await press(screen.getByRole('button', { name: 'Open' }))
+    answers['jira.list'] = PAUSED
+    await reads[0]!.give(failed({ cause: 'unreachable' }))
+    expect(within(right()).getByText('OPS-7 was not found.')).toBeTruthy()
+    expect(button('Try again', right())).toBeTruthy()
+    expect(screen.queryByText('Jira was not reachable.')).toBeNull()
   })
 })
 

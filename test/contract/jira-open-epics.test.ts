@@ -325,6 +325,14 @@ describe('what stops the list, and what the list must not stop', () => {
     expect((await call<JiraScreen>('jira.list')).state.kind).toBe('ready')
   })
 
+  it('the search was closed when an epic was read: a good list ends that pause by itself', async () => {
+    jira.answer = (tool, args) => (tool === 'searchJiraIssuesUsingJql' && String(args.jql).startsWith('parent') ? failing(403) : undefined)
+    expect(await open('ST-1')).toMatchObject({ state: { kind: 'failed', cause: 'closed' } })
+    expect((await call<JiraScreen>('jira.list')).state).toMatchObject({ kind: 'failed', kept: true, cause: 'closed' })
+    expect((await part()).state).toEqual({ kind: 'ready' })
+    expect((await call<JiraScreen>('jira.list')).state).toEqual({ kind: 'ready' })
+  })
+
   it('a list of an unknown form is told in the group with its report, and starts no pause of the epics', async () => {
     onList(() => text({ data: { issues: 'none' } }))
     const { state } = await part()
@@ -387,6 +395,17 @@ describe('the person turns to something else while the list is read', () => {
     expect(await list).toMatchObject({ state: { kind: 'ready' }, first: true, rows: [{ key: 'ST-1' }] })
     expect(searches()).toEqual([OPEN_EPICS_JQL.own, OPEN_EPICS_JQL.own, OPEN_EPICS_JQL.all])
     if (old !== proxy) await old.close()
+  })
+
+  it('the first Start work on the site that is being read: that is no change, and the list is read once', async () => {
+    const { reached, release } = holdList()
+    const list = part()
+    await reached
+    mkdirSync(join(dataDir(), 'jira'))
+    writeFileSync(join(dataDir(), 'jira', 'settings.json'), JSON.stringify({ version: 1, integrationId: FIRST, site: { id: SITE.cloudId, url: SITE.url } }))
+    release()
+    expect(await list).toMatchObject({ state: { kind: 'ready' }, first: true, rows: [{ key: 'ST-1' }] })
+    expect(searches()).toEqual([OPEN_EPICS_JQL.own, OPEN_EPICS_JQL.all])
   })
 
   it('another site: the late answer is dropped, and the next page of the old site is no page of the new one', async () => {
