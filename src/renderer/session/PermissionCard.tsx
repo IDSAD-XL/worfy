@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { AgentEvent, PermissionOptionKind } from '../../shared/agent/events'
-import { isStdin, networkOf, networkWords, STDIN_WORDS } from '../../shared/agent/codex-request'
+import { isMcpCallTitle, isStdin, networkOf, networkWords, STDIN_WORDS } from '../../shared/agent/codex-request'
 import type { CanvasToolName } from '../../shared/canvas/tools'
 import { visible, visibleLines } from '../../shared/visible'
 import { invoke } from '../ipc'
@@ -358,7 +358,7 @@ export function PermissionCard({ request, sessionId }: PermissionCardProps) {
                   {command === null ? visible(request.subject) : visibleLines(request.subject)}
                 </span>
               </div>
-              {description !== null ? <div className="w-permission__description">{visibleLines(description)}</div> : null}
+              {description !== null ? <div className="w-permission__description">{isMcpCallTitle(request.title) ? visible(description) : visibleLines(description)}</div> : null}
               <pre className={`w-permission__input w-mono${command !== null ? ' w-permission__input--command' : ''}`} data-testid="permission-input">
                 {permissionInputText(request.toolName, request.input)}
               </pre>

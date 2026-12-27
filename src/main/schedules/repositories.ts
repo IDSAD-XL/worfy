@@ -91,27 +91,6 @@ export function readProfileRepositories(root: string, home: string, envOf: (fres
   })
 }
 
-/** A branch on the server of a remote. */
-export interface BasePlace {
-  remote: string
-  branch: string
-}
-
-/**
- * The branches `base`, a `worktree.base`, may stand for in a clone with `remotes`: `origin/develop` and `develop` are the one
- * of origin. `upstream/dev`, with a remote `upstream`, is a branch of origin with that whole name or else `dev` of upstream, in
- * this order (`harness/bin/land` takes the remote alone). Of two remotes that fit, the longer name.
- */
-export function basePlaces(base: string, remotes: readonly string[]): [BasePlace, BasePlace?] {
-  const own: BasePlace = { remote: 'origin', branch: localName(base) }
-  const name = base.trim().replace(/^refs\/remotes\//u, '')
-  const [remote] = remotes.filter((each) => name.startsWith(`${each}/`) && name.length > each.length + 1).sort((a, b) => b.length - a.length)
-  if (remote === undefined || remote === 'origin') return [own]
-  const other: BasePlace = { remote, branch: name.slice(remote.length + 1) }
-  // Written in full it is that remote's, and no branch of origin.
-  return name === base.trim() ? [own, other] : [other]
-}
-
 /**
  * The branch a run in the Project of one repository at `root` starts from by its Profile (worfy-polish ticket 430):
  * `worktree.base` as it is written, which basePlaces reads by the remotes of the clone; null when the Profile names no

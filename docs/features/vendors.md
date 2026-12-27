@@ -143,7 +143,9 @@ server, unless the server marks the tool as safe (as only reading, for one): the
 Integration and of the person's own servers alike. The card names the call `mcp__<server>__<tool>`, as its row in the transcript does, says
 "Codex wants to call the tool <tool> of the MCP server <server>" and shows the arguments. When Codex words its question
 another way, the card shows the question, and worfy takes the tool from the call that runs in the same thread; when that
-does not tell either, the card names the server alone. The answers:
+does not tell either, the card names the server alone. The card, the Ask and the Orchestrator's status block spell out the hidden characters of
+the names and of the question (`\u200B`), a line break too. On a Linked machine Masking reads the text before that, so a word right after such a character is
+masked. The answers:
 
 - Accept: this one call.
 - Accept this tool for this Session, when Codex offers it and worfy knows the tool: this tool of this server, with any

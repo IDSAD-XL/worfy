@@ -380,7 +380,8 @@
 //                                    Cancel of a wait (`limits-timeout`, `turn-error`). left: the
 //                                    claimed Tickets nobody works on that the run-stopped to come names
 //                                    for the next run (worfy-polish ticket 499), so that a crash before
-//                                    it does not lose them; absent without any, as at a Stop once
+//                                    it does not lose them; empty when each of them is done or claimed
+//                                    anew by then; absent without any, as at a Stop once
 //                                    the turn of a Wave has begun, and in older journals. held: as in
 //                                    the run-stopped to come, so that a crash before it does not lose
 //                                    them (worfy-polish ticket 508). One per run

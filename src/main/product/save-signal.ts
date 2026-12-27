@@ -30,7 +30,7 @@ import { createHash } from 'node:crypto'
 import { lstat, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { PRODUCT_FULL_DIR, isProductTopicName, CRITIC_DIR } from '../../shared/product/paths'
-import { mainBranchName, resolveSource, type MainRef, type SourceLayout } from '../workflow/main-ref'
+import { mainBranch, resolveSource, type MainRef, type SourceLayout } from '../workflow/main-ref'
 
 /** Where the Project's workflow lives, and which branch is its main one; a ProjectLayout (src/main/workflow/folder.ts) is one. */
 interface SaveLayout {
@@ -533,9 +533,8 @@ export class SaveSignal {
    * Ticket's branch that answers with the folder itself, and here the folder is what main is compared with.
    */
   private async localMain(root: string, layout: SaveLayout): Promise<MainBranch | null> {
-    const ref = `refs/heads/${mainBranchName(layout.mainBranch)}`
-    const sha = await this.deps.git(['-C', root, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`]).then((out) => out.trim(), () => '')
-    return sha === '' ? null : { ref, sha, fetchBranch: null }
+    const { commit } = await mainBranch((args) => this.deps.git(['-C', root, ...args]).catch(() => ''), layout.mainBranch, 'local')
+    return commit === null ? null : { ref: commit.ref, sha: commit.sha, fetchBranch: null }
   }
 
   /** The changed files with a hash of what each holds now: a new edit of a file already changed is a new change. */

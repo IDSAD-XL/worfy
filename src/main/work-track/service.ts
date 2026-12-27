@@ -58,6 +58,7 @@ import { parseRemote } from '../github/remote'
 import { ownSessionFolders } from '../storage/own-sessions'
 import { dataRoot } from '../storage/paths'
 import type { HistoryPart } from '../vendors/history'
+import type { SourceLayout } from '../workflow/main-ref'
 import { gitRunner, type GitRunner } from '../workflow/stages'
 import { GITHUB_READ_INTERVAL_MS, WorkGithubReader } from './github'
 import { readGateRuns, readWaveMarkers, sameWave, type MarkerWave } from './harness-state'
@@ -81,6 +82,8 @@ export interface WorkTrackOptions {
   projectRoot: (projectId: string) => string
   /** The Profile's name (`bin/profile --name`): the folder of the Project's Wave markers; null — none is read. */
   harnessProject: (root: string) => Promise<string | null>
+  /** `worktree.base` and `workflow.finish` of the Profile, which say the main branch the Ticket status is read from; no reader — they say none. */
+  mainBranch?: (root: string) => Promise<Pick<SourceLayout, 'mainBranch' | 'finish'>>
   /** The Sessions of the Project with a Node on the Canvas. */
   canvas: (projectId: string) => Promise<readonly CanvasSession[]>
   /** A read-only gh command in the Project's root as its account (PrTracker.gh of src/main/github/prs.ts). */
@@ -471,7 +474,8 @@ export class WorkTrackService {
       this.markers(root, period, now).catch((error: unknown) => ({ waves: [] as MarkerWave[], ...failed('wave-marker', 'The Wave markers could not be read')(error) })),
       readGateRuns({ harnessHome: this.options.harnessHome, root, period, now, ...(this.options.platform ? { platform: this.options.platform } : {}) }).catch(failed('gate-log', 'The gate logs could not be read')),
       options.statuses ??
-        readTicketStatusFacts({ repo: root, since: iso(bounds.start), until: iso(bounds.end), ...(this.options.gitProgram ? { git: this.options.gitProgram } : {}) })
+        Promise.resolve(this.options.mainBranch?.(root))
+          .then((profile) => readTicketStatusFacts({ repo: root, base: profile?.mainBranch, finish: profile?.finish, since: iso(bounds.start), until: iso(bounds.end), ...(this.options.gitProgram ? { git: this.options.gitProgram } : {}) }))
           .then((facts): Part => ({ facts, gaps: [] }))
           .catch(failed('git', 'git did not answer'))
           .then((part): Stamped => ({ part, now })),

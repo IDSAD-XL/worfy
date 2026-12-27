@@ -75,7 +75,7 @@ export interface RunProfile {
   mode: 'full' | 'silent'
   /** `workflow.finish`; null when the Profile names none. */
   finish: 'pr-green-ci' | 'local-green' | null
-  /** The name of the main branch the Tickets merge into (`worktree.base`, mainBranchName); absent when it names none or was not read (localMain, local-verdicts.ts). */
+  /** `worktree.base`, the main branch the Tickets merge into, as it is written (mainBranch of main-ref.ts reads it); absent when the Profile names none or was not read. */
   mainBranch?: string
   /** `_resolved.pipeline`, else the default Pipeline. */
   pipeline: readonly PipelineStage[]

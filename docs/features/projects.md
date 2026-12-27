@@ -63,7 +63,7 @@ The move is refused before anything is written, with the reason in the form's fo
   `ADR` for `adr`), or a link that git ignores leads there. The same when git lists files under both names; the reason
   gives the two;
 - to Silent mode, the repository's folder is behind the main branch worfy shows in Full mode
-  ([ADR-0107](../adr/0107-workflow-read-from-main-branch.md)): `origin/HEAD`, else `origin/<main>`, or the local main with
+  ([ADR-0107](../adr/0107-workflow-read-from-main-branch.md)): `origin/<main>`, or the local main with
   `local-green`. The move takes the files of the folder, so a Ticket changed, added or deleted in main would come back as
   it was or drop out of the list. The reason names main, the number of such files, the first five and the command that
   brings main into the folder, also into a branch with commits of its own (`git pull --no-rebase origin <main>`, or
@@ -412,7 +412,10 @@ before the dialog, choosing the Machine, the accounts and the folder, start from
 - **What Connect writes**, all through `harness/bin/project-connect`: `profile.json` and `rules.md`, the Gate registry
   entries, the default Workflow folder with `git init`, and one commit in the Harness home. A failure half-way rolls it back.
   Two writes at once, of a connection or a removal, take turns under the lock `.project-connect.lock` in the Harness home; the
-  one that waited 10 seconds changes nothing and says to try again.
+  one that waited 10 seconds changes nothing and says to try again. The qmd collections come after that commit and outside the
+  lock; their field of the Profile joins the commit under the lock again while it is still the last one. When another connection has
+  committed meanwhile, the field gets a commit of its own; when the lock stays taken, the field stays uncommitted in the
+  Harness home, and the answer says so.
   In Silent mode the repositories get one thing, the line `.claude/worktrees/` in `.git/info/exclude`. Nothing goes into a
   working tree or `.gitignore`.
 - **One Ticket, one repository** ([ADR-0045](../adr/0045-one-ticket-one-repository.md)), so each repository answers for its
