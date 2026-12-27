@@ -275,13 +275,16 @@ function headerTypes(line: string, cells: Cell[], delimiter: string | null, type
 /** A bracket or a quote without its pair in a cell of a line of code: `['Credential', TYPE],`. */
 const isPieceOfCode = (cell: string): boolean => cell.includes('[') || /^(["'`])(?!.*\1$)|^[^"'`].*["'`]$/.test(cell)
 
+/** A cell that is one word: no text, date or empty cell, and no space beside it. */
+const WORD_CELL = /^"?[\p{L}\p{M}][\p{L}\p{M}\p{N}_-]*"?$/u
 /**
  * Whether the line above a CSV header at `i` is a row of the same table, as in a dictionary (`en,ru` above `Password,...`): then the
- * header is a row too. The line of a text that ends with a colon says what stands below it.
+ * header is a row too. Each of its cells has to be a word: a title of a sheet (`Access;;`) or a phrase with a comma says what
+ * stands below it, and a header taken for a row leaves a whole column of passwords visible.
  */
 function isBelowRow(lines: readonly Line[], i: number, width: number, delimiter: string): boolean {
-  const above = lines[i - 1]?.text ?? ''
-  return above.includes(delimiter) && !above.trimEnd().endsWith(':') && !endsAsText(above, delimiter) && cellsOf(above, delimiter, true).length === width
+  const above = (lines[i - 1]?.text ?? '').split(delimiter)
+  return above.length === width && above.every((cell) => WORD_CELL.test(cell))
 }
 
 /** The values of one row under the column types of its header; a cell past the header's last column has no type. */
@@ -763,7 +766,7 @@ export function findNamedColumns(text: string, names: readonly Name[]): DumpValu
     findInserts(table, values, secretTypeOf)
     for (const value of values) {
       const cell = table.slice(value.start, value.end)
-      if (!/\s/.test(cell) && looksLikeSecret(cell, value.type, true)) out.push({ start: start + value.start, end: start + value.end, type: value.type })
+      if (!/\s/.test(cell) && looksLikeSecret(cell, value.type)) out.push({ start: start + value.start, end: start + value.end, type: value.type })
     }
   }
   return out

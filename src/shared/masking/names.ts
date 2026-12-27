@@ -141,7 +141,12 @@ const IS_HASLA = /^has/i
 const OF = /(?:^|[^\p{L}\p{M}\p{N}])(?:of(?: the| an?| your| this)?|du|de(?: la| l['\u2019]| los| las)?|del|des|der|eine[rs]) ?$/iu
 /** The word before it that means the secret itself: `the value of the API key: ...`. */
 const VALUE_OF = /(?:^|[^\p{L}\p{M}])(?:value|wert|valeur|valor)$/iu
-/** The German `der` is `the` as well, and `of the` only behind what is said about a secret: its length, kind, number, term, end, name, list, state, use. */
+/** A name in the plural; one in `-s` but for the German genitive (`Passwortes`). The Polish `has\u0142a` is a genitive more often. */
+const PLURAL = /^mots|(?:rtern?|daten|(?<!rte?)s)$|^\u043f\u0430\u0440\u043e\u043b(?:\u0438|\u0435\u0439|\u044f\u043c|\u044f\u043c\u0438|\u044f\u0445|\u0456|\u0456\u0432)$|^has(?:[\u0142l](?:ami|om|ach)|e[\u0142l])$/i
+/**
+ * The German `der` is `the` as well. It is `of the` before a plural, and behind what is said about a secret: its length, kind,
+ * number, term, end, name, list, state, use.
+ */
 const DER = /(?:^|[^\p{L}\p{M}])der ?$/iu
 const SAID_OF =
   /(?:l(?:\u00e4|a\u0308|ae)nge|typ|art|anzahl|zahl|format|dauer|frist|g(?:\u00fc|u\u0308|ue)ltigkeit|ablauf|ablaufdatum|name|bezeichnung|liste|status|gr(?:\u00f6|o\u0308|oe)(?:\u00df|ss)e|version|rotation|erneuerung|verwendung|nutzung|stelle|zeichen)$/iu
@@ -162,7 +167,7 @@ function isOwnName(text: string, start: number, name: string): boolean {
   const of = OF.exec(near)
   if (of === null) return true
   const said = before.slice(0, before.length - near.length + of.index)
-  return DER.test(near) ? !SAID_OF.test(said) : VALUE_OF.test(said)
+  return VALUE_OF.test(said) || (DER.test(near) && !PLURAL.test(name) && !SAID_OF.test(said))
 }
 
 // ---- what may stand between a name and its value ----
@@ -218,9 +223,18 @@ export interface Name {
   start: number
   end: number
   type: SecretType
-  /** Whether nothing stands between the name and what closes it. */
-  bare: boolean
+  /** From how many digits on a value of digits alone is a secret (digitsAfter). */
+  digits: number
 }
+
+/** Digits alone behind any name, and the shortest value of all. */
+const LONG_NUMBER = 16
+const SHORTEST = 4
+/**
+ * Digits alone are a password right after the name of one, six of them and more when other words stand between
+ * (`Password for the server: ...`); after a plural with such words they are a count, as they are after the name of a key or a token.
+ */
+const digitsAfter = (name: string, rest: string): number => (typeOf(name) !== 'PASSWORD' ? LONG_NUMBER : rest === '' ? SHORTEST : PLURAL.test(name) ? LONG_NUMBER : 6)
 
 /** A soft hyphen, which a page or a document may have inside a word and nobody sees. */
 const SOFT_HYPHEN = '\u00ad'
@@ -243,7 +257,7 @@ function* namesOf(text: string): Generator<Name> {
     const rest = readAt(text, IS_SLAVIC.test(name) ? SLAVIC_TAIL : IS_ROMANCE.test(name) ? ROMANCE_TAIL : TAIL, nameEnd)?.[0] ?? ''
     if (ABOUT.test(rest)) continue
     const compound = JOINS.test(name) ? (/[\p{L}\p{M}\p{N}]{1,64}$/u.exec(text.slice(Math.max(0, start - 64), start))?.[0].length ?? 0) : 0
-    yield { start: start - compound, end: nameEnd + rest.length, type: typeOf(name), bare: rest === '' }
+    yield { start: start - compound, end: nameEnd + rest.length, type: typeOf(name), digits: digitsAfter(name, rest) }
   }
 }
 
@@ -269,16 +283,18 @@ const ISSUE = /^[A-Z][A-Z0-9]{1,9}-\d{1,6}$/
  * (`Apache-2.0`).
  */
 const TEXT_WITH_DIGIT =
-  /^(?:\d{1,4}[./-]\d{1,2}[./-]\d{1,4}(?:T[\d:.Z+-]{1,24})?|\d{1,3}-\p{L}{2,}|(?:PR)?#\d+|%\d{1,2}\$[a-z]|(?:secp|prime)\d{3}[krv]1|\p{L}{2,10}-\d\.\d)$/iu
-/** A class of characters, made of ranges and marks alone: `[a-z0-9]{8,}`, `A-Za-z0-9+/=`. A key may hold `0-9` by chance. */
-const RANGES = /^(?=[^]*(?:a[-\u2013]z|0[-\u2013]9))(?:[a-z][-\u2013][a-z]|\d[-\u2013]\d|\\[dws]|\{\d{0,4},?\d{0,4}\}?|[^\p{L}\p{N}])+$/iu
+  /^(?:\d{1,4}[./-]\d{1,2}[./-]\d{1,4}(?:T[\d:.Z+-]{1,24})?|\d{1,3}-\p{L}{2,}|(?:PR)?#\d+|%\d{1,2}\$[a-z]|(?:secp|prime)\d{3}[krv]1|(?:apache|[al]?gpl|mpl|epl|eupl|cddl|artistic|osl|bsl|afl)-\d\.\d)$/iu
+/** The parts of a class of characters that have letters or digits: a range, `\d`, `{8,64}`. */
+const PART_OF_CLASS = /[a-z][-\u2013][a-z]|\d[-\u2013]\d|\\[dws]|\{\d{1,4}(?:,\d{0,4})?/gi
+/** Whether `value` is made of them and of marks alone: `[a-z0-9]{8,}`, `A-Za-z0-9+/=`. A key may hold `0-9` by chance. */
+const isClassOfCharacters = (value: string): boolean => /a[-\u2013]z|0[-\u2013]9/i.test(value) && !/[\p{L}\p{N}]/u.test(value.replace(PART_OF_CLASS, ''))
 /** An amount with its unit, or two or three of them: `8-64` with a dash, `200k` and an arrow before `50k`, `12k/3k`; tys, mln, mlrd in Russian. */
 const UNIT = '(?:ms|min|sec|h|[smdkbx%]|[kmgt]i?b|\u043a|\u0442\u044b\u0441|\u043c\u043b\u043d|\u043c\u043b\u0440\u0434)?\\.?'
 const ONE_AMOUNT = `[~<>=+\u2248\u2264\u2265\u00b1\u2212-]{0,2}\\d{1,5}(?:[.,]\\d{1,3})?${UNIT}`
 const AMOUNTS = new RegExp(`^${ONE_AMOUNT}(?:(?:[-/:\u2013\u2014\u2212\u2192\u00d7]|->|\\.{2,3}|\u2026)${ONE_AMOUNT}){0,2}$`, 'iu')
 const ADDRESS = /^(?:[a-z][a-z0-9+.-]{0,31}:\/\/|(?:\.{1,2}|~)[/\\]|\/[a-z0-9._-]+\/[a-z0-9._/-]*$)|^[\p{L}._+-]+@[\p{L}.-]+\.\p{L}{2,}$/iu
-/** What starts with a slash and is no path: Base64, long, with letters of both cases and one right behind a digit. */
-const BASE64 = /^(?=[^]*[a-z])(?=[^]*[A-Z])(?=[^]*\d[A-Za-z])[A-Za-z0-9/+]{32,}$/
+/** What starts with a slash and is no path (two folders that are words): Base64, long, with letters of both cases and one right behind a digit. */
+const BASE64 = /^(?!(?:\/[A-Z]?[a-z]{2,}){2}\/)(?=[^]*[a-z])(?=[^]*[A-Z])(?=[^]*\d[A-Za-z])[A-Za-z0-9/+]{32,}$/
 /** The number of a line, and of a column, behind the name of a file: `src/auth/token.ts:42`. */
 const LINE_IN_FILE = /(?::\d{1,6}){1,2}(?:-\d{1,6})?$|#L\d{1,6}(?:-L?\d{1,6})?$/
 /** Keys pressed together: `Ctrl+V`, `Alt+Shift+S`, `Strg-F5`. */
@@ -315,16 +331,16 @@ function isWild(word: string): boolean {
  * Whether `value`, what stands after one of these names, looks like a secret: it has a digit, a mark inside a word or letters
  * mixed as in no name of code (isWild), and is not one of the texts that have them too - an amount, a date, a version, a path, an
  * address, keys pressed together, a name of code. An ordinary word, also two joined by a hyphen, is none. Digits alone are one
- * after the name of a password (`bare`: right after it, or six of them and more) and, from sixteen on, after any name.
+ * from `digits` on; the cell of a column has no words between it and the name.
  */
-export function looksLikeSecret(value: string, type: ValueType, bare: boolean): boolean {
+export function looksLikeSecret(value: string, type: ValueType, digits = type === 'PASSWORD' ? SHORTEST : LONG_NUMBER): boolean {
   // The start of a long value says it all, and a pattern over it would take quadratic time. A placeholder in it says nothing.
   const read = value.slice(0, 512).replace(PLACEHOLDER, '').replace(AROUND, '')
   const isPassword = type === 'PASSWORD'
-  if (read.length < 4 || SERVICE.test(read) || KEYS.test(read) || (ADDRESS.test(read) && !BASE64.test(read))) return false
-  if (/^\d+$/.test(read)) return read.length > 15 || (isPassword && (bare || read.length > 5))
+  if (read.length < SHORTEST || SERVICE.test(read) || KEYS.test(read) || (ADDRESS.test(read) && !BASE64.test(read))) return false
+  if (/^\d+$/.test(read)) return read.length >= digits
   if (/\d/.test(read)) {
-    if (AMOUNT.test(read) || AMOUNTS.test(read) || TEXT_WITH_DIGIT.test(read) || RANGES.test(read) || ISSUE.test(read)) return false
+    if (AMOUNT.test(read) || AMOUNTS.test(read) || TEXT_WITH_DIGIT.test(read) || isClassOfCharacters(read) || ISSUE.test(read)) return false
     // Its own closing bracket tells a call or a type from a password.
     if (value.length <= 512 && isCode(value.replace(MARKS_AROUND, ''))) return false
     // No name of a file has an address in it, and a password may end with one.
@@ -433,7 +449,7 @@ export function findNamed(text: string, names: readonly Name[], read: (text: str
     copied = valueAt
     // A number of JSON is more often a count than a password: `"mdp": 4169`.
     const isNumber = quote !== undefined && /\d/.test(text[valueAt] ?? '')
-    pairs.push({ name: isNumber ? { ...name, bare: false } : name, valueAt })
+    pairs.push({ name: isNumber ? { ...name, digits: Math.max(name.digits, 6) } : name, valueAt })
   }
   if (pairs.length === 0) return []
   put(text.slice(copied, runEnd))
@@ -459,7 +475,7 @@ function valuesOf(text: string, pairs: readonly { name: Name; valueAt: number }[
     const own = valueAfter(text, name, valueAt, finds, next)
     const word = readAt(text, LETTERS, valueAt)?.[0] ?? ''
     // With such a word at the start of the value, a find behind it is of the next pair: a password of letters, then `TOKEN=...`.
-    if (own?.[0]?.start !== valueAt && looksLikeSecret(word, name.type, name.bare)) values.push({ start: valueAt, end: valueAt + word.length, type: name.type })
+    if (own?.[0]?.start !== valueAt && looksLikeSecret(word, name.type, name.digits)) values.push({ start: valueAt, end: valueAt + word.length, type: name.type })
     else if (own !== null) values.push(...own.map((find) => ({ ...find, type: name.type })))
   }
   return values
@@ -474,7 +490,7 @@ function valueAfter(text: string, name: Name, valueAt: number, finds: readonly F
     let last = first
     for (at++; finds[at]?.start === last.end; at++) own.push((last = finds[at] as Found))
     // The type of a block of YAML is taken for a value, which stands on the next line.
-    if (!looksLikeSecret(text.slice(first.start, last.end), name.type, name.bare)) continue
+    if (!looksLikeSecret(text.slice(first.start, last.end), name.type, name.digits)) continue
     let end = last.end
     if (!/["'\\]/.test(text[end] ?? '')) while (end > last.start + 1 && CLOSING.includes(text[end - 1] ?? '')) end--
     return [...own.slice(0, -1), { ...last, end }]

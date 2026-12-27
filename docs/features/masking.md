@@ -142,7 +142,8 @@ The value is read in each form of a pair above, in a name in bold, and in a colu
 stand in ordinary texts far more often than `password` does, so the value is hidden only after `:` or `=`, and only when it
 looks like a secret: with a digit, a mark inside a word or letters mixed as in no name of code (`qWeRtYui`). After the name of
 a password so do four words joined by hyphens and digits alone: right after the name, or six of them and more
-(`Passwort für den Server: …`). Sixteen digits and more are hidden after any name. What stays visible:
+(`Passwort für den Server: …`). Behind a plural with more words they are a count and stay (`Mots de passe compromis : 1200000`).
+Sixteen digits and more are hidden after any name. What stays visible:
 
 - one ordinary word, also of two parts or with a capital inside: `API key: required`, `Passwort: Zwei-Faktor`,
   `Passwort: WhatsApp`, `const passphrase = userInput`;
@@ -152,7 +153,8 @@ a password so do four words joined by hyphens and digits alone: right after the 
   (`Passwort: 1Password`);
 - what a text says of a secret: `length of the API key: 32ab`, `Länge der API-Schlüssel: …`, `credentials_id: …`, and in a
   Slavic language the genitive after another noun;
-- the cells of a CSV below a line that is a row too, as in a dictionary.
+- the cells of a CSV whose header stands below one more row of single words, as in a dictionary (`en,ru`). A title or a phrase
+  above the header (`Export, 2026-12-27`) is no such row.
 
 The bare words for a key (`Schlüssel`, `clé`, `clave`, `klucz` and the Russian one) and `identifiants` are no names: they mean
 much besides secrets. The price: a password of letters alone (`Passwort: sonnenschein`, `Passwort: SunShine`,

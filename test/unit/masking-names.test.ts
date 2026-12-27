@@ -125,6 +125,7 @@ describe('a value after a name of a secret in another language or of two words',
     ['the same in Russian', 'Он написал: «Пароль: ~».', STRONG],
     ['mixed case', 'Passwort: ~', ['qWe', 'RtYui'].join('')],
     ['mixed case and an exclamation mark', 'Passwort: ~', ['qWe', 'RtYui!'].join('')],
+    ['a word and a number, as a licence has', 'Passwort: ~', ['Sommer', '2.0'].join('-')],
     ['mixed case, a mark and more', 'Passwort: ~', ['qWeRtYui', 'Zx81'].join(';')],
     ['a capital after every small letter', 'Пароль: ~', ['AbCdE', 'fGhIj'].join('')],
     ['a mark inside', 'Mot de passe : ~', ['red', '#', 'kestrel'].join('')],
@@ -168,7 +169,7 @@ describe('a value after a name of a secret in another language or of two words',
   it('Base64 that starts with a slash is no path', () => {
     const value = ['/Ab3dEfGh1jKlMnOp', '/rStUvWxYz0123456789abc'].join('')
     expect(mask(`API key: ${value}`)).toBe('API key: ‹SECRET_1›')
-    expect(mask('API key: /etc/keys/api2')).toBe('API key: /etc/keys/api2')
+    for (const path of ['/etc/keys/api2', '/etc/ssl/clients/keychains/Login2Database']) expect(mask(`API key: ${path}`)).toBe(`API key: ${path}`)
   })
 
   it('digits alone: right after the name of a password, six of them behind more words, sixteen after any name', () => {
@@ -178,6 +179,14 @@ describe('a value after a name of a secret in another language or of two words',
     expect(mask(`API key: ${digits}${digits}`)).toBe('API key: ‹SECRET_1›')
     expect(mask(`Токен: ${digits}${digits}`)).toBe('Токен: ‹TOKEN_1›')
     expect(mask(`{"mdp": ${digits}}`)).toBe('{"mdp": ‹PASSWORD_1›}')
+    // Exactly six, and exactly sixteen.
+    expect(mask(`Пароль от почты: ${digits.slice(2)}`)).toBe('Пароль от почты: ‹PASSWORD_1›')
+    expect(mask(`Пароль от почты: ${digits.slice(3)}`)).toBe(`Пароль от почты: ${digits.slice(3)}`)
+    // Behind a plural with more words they are a count; right behind it they are hidden as after `passwords`.
+    for (const name of ['Mots de passe compromis ', 'Пароли от почты', 'Passwörter für den Server', 'Contraseñas de los usuarios']) expect(mask(`${name}: 1200000`), name).toBe(`${name}: 1200000`)
+    expect(mask(`Passwörter: ${digits}`)).toBe('Passwörter: ‹PASSWORD_1›')
+    // In a column nothing stands between the name and the value.
+    expect(mask(`login;hasło;Access key\nbob;4169;${digits}\nann;4170;${digits}${digits}`)).toBe(`login;hasło;Access key\nbob;‹PASSWORD_1›;${digits}\nann;‹PASSWORD_2›;‹SECRET_1›`)
     for (const text of ['Пароль от 5 серверов: 2024', '{"mdp": 4169, "port": 1}', `API key: ${digits}`, `Токены: ${digits}1234567`]) expect(mask(text)).toBe(text)
   })
 
@@ -192,6 +201,23 @@ describe('a value after a name of a secret in another language or of two words',
     for (const before of ['', 'Users, as asked:\n', 'Two users\n', 'bob\n\n', 'demo,2024,two users\n', 'Two of them, as asked;\n']) {
       const text = `${before}login,hasło\nbob,${STRONG}\nann,${STRONG}x`
       expect(mask(text), before).toBe(`${before}login,hasło\nbob,‹PASSWORD_1›\nann,‹PASSWORD_2›`)
+    }
+  })
+
+  it.each([
+    ['Zugänge Server;;', 'Server;Login;Passwort', 'web;bob;~'],
+    ['Zugänge;;', 'Server;Login;Passwort', 'web;bob;~'],
+    ['sep=;', 'Login;Passwort', 'bob;~'],
+    ['Export, 2026-12-27', 'login,hasło', 'bob,~'],
+    ['Export;2026-12-27', 'login;hasło', 'bob;~'],
+    ['Users,passwords:', 'login,hasło', 'bob,~'],
+    ['one,two,three', 'login,hasło', 'bob,~'],
+    ['\u0412\u043e\u0442 \u0434\u043e\u0441\u0442\u0443\u043f\u044b, \u0441\u043e\u0445\u0440\u0430\u043d\u0438.', '\u043b\u043e\u0433\u0438\u043d,\u043f\u0430\u0440\u043e\u043b\u044c', 'bob,~'],
+    ['\u0414\u043e\u0441\u0442\u0443\u043f\u044b, \u0441\u043e\u0445\u0440\u0430\u043d\u0438', '\u043b\u043e\u0433\u0438\u043d,\u043f\u0430\u0440\u043e\u043b\u044c', 'bob,~'],
+  ])('a title above the header with as many delimiters is no row: %s', (title, header, row) => {
+    for (const end of ['\n', '\r\n']) {
+      const text = [title, header, row, row.replace('bob', 'ann')].join(end)
+      expect(mask(text.replaceAll('~', STRONG))).toBe(text.replaceAll('~', '‹PASSWORD_1›'))
     }
   })
 
@@ -272,6 +298,9 @@ describe('an ordinary text with such a name stays as it is', () => {
     'MDP_LENGTH=12ab',
     'Länge der API-Schlüssel: 32ab',
     'Anzahl der Zugangsdaten: 12ab',
+    'Menge der Passwörter: 1200',
+    'Verwaltung der Zugangsdaten: Vault2',
+    'Rotation der API Keys: Vault2',
     'Zmiana hasła: 12abc',
     'Ustawienie hasła: 12abc',
     'credential_source: env2x',
@@ -320,6 +349,7 @@ describe('an ordinary text with such a name stays as it is', () => {
     'Пароль: %1$s',
     'API key: secp256k1',
     'License key: Apache-2.0',
+    'License key: LGPL-2.1',
     // No pair, or no value.
     'API key == abc123x',
     'API key==abc123x',
@@ -342,6 +372,8 @@ describe('an ordinary text with such a name stays as it is', () => {
     '[Passcode, Login\nKq9x1, bob\nKq9x2, ann',
     "'Kind', 'Credential\n'Comment', 'Key2x\n'Error', 'Key3x",
     'en,ru\nPasscode,Пароль\nWhatsApp,WhatsApp\nWindows11x,Windows11x',
+    'en,ru\r\nPasscode,Пароль\r\nWhatsApp,WhatsApp\r\nWindows11x,Windows11x',
+    '"en";"ru"\n"Passcode";"Пароль"\n"Windows11x";"Windows11x"',
     // The digit of a placeholder is none of the text beside it.
     'login,hasło\nbob,wymagane|‹PASSWORD_7›\nann,brak',
   ])('%s', (text) => {
@@ -416,7 +448,19 @@ describe('time', () => {
     const at = performance.now()
     findAllValues(text, new Set(['secrets']), [])
     secretNameOf(text)
-    looksLikeSecret(text, 'PASSWORD', true)
+    looksLikeSecret(text, 'PASSWORD')
     expect(performance.now() - at).toBeLessThan(ms(500))
+  })
+
+  // A pattern over a value goes back over its marks: the first 512 characters of a value are read.
+  it.each(['{', '{1}', '{},', '{1,', '0-9', '[', '-', '\\d', 'a-z', '1.', '12k-', '/a', '/Ab1', 'Ctrl+', '#', '.a', '"'])('a value of 512 characters of `%s` takes no time', (unit) => {
+    const value = `0-9${unit.repeat(512)}`.slice(0, 510)
+    const at = performance.now()
+    for (const text of [value, `${value}q`, value.slice(3), `${value.slice(3)}!`]) {
+      for (const type of ['PASSWORD', 'SECRET'] as const) looksLikeSecret(text, type)
+      mask(`API key: ${text}`)
+      mask(`login,passcode\nbob,${text}`)
+    }
+    expect(performance.now() - at).toBeLessThan(ms(300))
   })
 })

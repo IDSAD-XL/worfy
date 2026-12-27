@@ -40,7 +40,7 @@ export function findAllValues(text: string, categories: ReadonlySet<MaskingCateg
 
 ## 3. Имя говорит о своём значении или о чём-то другом
 
-Code: `src/shared/masking/names.ts:150-166` · key lines: 154, 165
+Code: `src/shared/masking/names.ts:155-171` · key lines: 159, 170
 
 ```ts
 function isOwnName(text: string, start: number, name: string): boolean {
@@ -58,11 +58,11 @@ function isOwnName(text: string, start: number, name: string): boolean {
   const of = OF.exec(near)
   if (of === null) return true
   const said = before.slice(0, before.length - near.length + of.index)
-  return DER.test(near) ? !SAID_OF.test(said) : VALUE_OF.test(said)
+  return VALUE_OF.test(said) || (DER.test(near) && !PLURAL.test(name) && !SAID_OF.test(said))
 }
 ```
 
-- Что делает: отбрасывает имя внутри другого слова, родительный падеж после существительного («Длина пароля: 12abc») и `of` перед именем (`length of the API key: 32ab`). После предлога и слова «значение» имя остаётся именем секрета. Немецкое `der` чаще артикль, поэтому отбрасывает имя только после слова о секрете (`Länge der API-Schlüssel`).
+- Что делает: отбрасывает имя внутри другого слова, родительный падеж после существительного («Длина пароля: 12abc») и `of` перед именем (`length of the API key: 32ab`). После предлога и слова «значение» имя остаётся именем секрета. Немецкое `der` чаще артикль, поэтому отбрасывает имя только после слова о секрете (`Länge der API-Schlüssel`) и перед множественным числом (`Menge der Passwörter`).
 - Почему здесь: Ticket просит русские имена с падежами и требует, чтобы обычные предложения не менялись. Причина именно этого правила записана в комментариях к коду.
 - Без него: скрываются длина, срок и формат секрета вместо самого секрета.
 - Требование: [Что делаем](../issues/513-masking-names-of-secrets-other-languages.md#что-делаем)
@@ -70,17 +70,17 @@ function isOwnName(text: string, start: number, name: string): boolean {
 
 ## 4. Похоже ли значение на секрет
 
-Code: `src/shared/masking/names.ts:320-340` · key lines: 329, 336
+Code: `src/shared/masking/names.ts:336-356` · key lines: 345, 352
 
 ```ts
-export function looksLikeSecret(value: string, type: ValueType, bare: boolean): boolean {
+export function looksLikeSecret(value: string, type: ValueType, digits = type === 'PASSWORD' ? SHORTEST : LONG_NUMBER): boolean {
   // The start of a long value says it all, and a pattern over it would take quadratic time. A placeholder in it says nothing.
   const read = value.slice(0, 512).replace(PLACEHOLDER, '').replace(AROUND, '')
   const isPassword = type === 'PASSWORD'
-  if (read.length < 4 || SERVICE.test(read) || KEYS.test(read) || (ADDRESS.test(read) && !BASE64.test(read))) return false
-  if (/^\d+$/.test(read)) return read.length > 15 || (isPassword && (bare || read.length > 5))
+  if (read.length < SHORTEST || SERVICE.test(read) || KEYS.test(read) || (ADDRESS.test(read) && !BASE64.test(read))) return false
+  if (/^\d+$/.test(read)) return read.length >= digits
   if (/\d/.test(read)) {
-    if (AMOUNT.test(read) || AMOUNTS.test(read) || TEXT_WITH_DIGIT.test(read) || RANGES.test(read) || ISSUE.test(read)) return false
+    if (AMOUNT.test(read) || AMOUNTS.test(read) || TEXT_WITH_DIGIT.test(read) || isClassOfCharacters(read) || ISSUE.test(read)) return false
     // Its own closing bracket tells a call or a type from a password.
     if (value.length <= 512 && isCode(value.replace(MARKS_AROUND, ''))) return false
     // No name of a file has an address in it, and a password may end with one.
@@ -104,7 +104,7 @@ export function looksLikeSecret(value: string, type: ValueType, bare: boolean): 
 
 ## 5. Колонка таблицы с новым именем
 
-Code: `src/shared/masking/dumps.ts:748-770` · key lines: 766
+Code: `src/shared/masking/dumps.ts:751-773` · key lines: 769
 
 ```ts
 export function findNamedColumns(text: string, names: readonly Name[]): DumpValue[] {
@@ -125,14 +125,14 @@ export function findNamedColumns(text: string, names: readonly Name[]): DumpValu
     findInserts(table, values, secretTypeOf)
     for (const value of values) {
       const cell = table.slice(value.start, value.end)
-      if (!/\s/.test(cell) && looksLikeSecret(cell, value.type, true)) out.push({ start: start + value.start, end: start + value.end, type: value.type })
+      if (!/\s/.test(cell) && looksLikeSecret(cell, value.type)) out.push({ start: start + value.start, end: start + value.end, type: value.type })
     }
   }
   return out
 }
 ```
 
-- Что делает: читает CSV, таблицу Markdown, вывод psql и `INSERT` прежними функциями, но тип колонки берёт из нового списка. Скрывает ячейку из одного слова, похожую на секрет. Начинает со строки над именем: когда она такая же строка таблицы, имя стоит не в заголовке, а в словаре.
+- Что делает: читает CSV, таблицу Markdown, вывод psql и `INSERT` прежними функциями, но тип колонки берёт из нового списка. Скрывает ячейку из одного слова, похожую на секрет. Начинает со строки над именем: когда каждая её ячейка — одно слово и их столько же, имя стоит не в заголовке, а в словаре.
 - Почему здесь: в «Готово, когда» названы заголовки таблиц; почему ячейка с пробелом не берётся: при замере такие ячейки дали три ложные находки.
 - Без него: в таблице с колонкой «Пароль» пароли видны.
 - Требование: [Что делаем](../issues/513-masking-names-of-secrets-other-languages.md#что-делаем)
@@ -258,9 +258,9 @@ Code: `src/main/jira/masking.ts:156-161` · key lines: 159
 
 - `node scripts/vitest-electron.mjs` на 79 файлах, где назван Masking: exit 0. `pnpm typecheck`, `pnpm lint`: exit 0.
 - Скан `src`, `harness`, `docs`: 134 находки до и после, те же самые. Русские страницы: 21 и 21. `node_modules` (245 MB): 1043 и 1048, новые пять — пароли и ключи в примерах `got` и `aws4`.
-- 600 000 придуманных текстов на последнем коде: открылось одно слово, член типа в строке кода с номером, как и требует Ticket.
+- 600 000 придуманных текстов до второго review: открылось одно слово, член типа в строке кода с номером, как и требует Ticket. 100 000 на последнем коде: ни одного.
 - Время на 1 MB: от 2 до 14 % больше по видам текста Ticket-а 512.
-- 134 mutant-а, все красные; для выживших сначала дописаны test-ы.
+- 134 mutant-а, все красные; для выживших сначала дописаны test-ы. После второго review ещё 30 на изменённых строках, все красные.
 
 ## Проверить себя
 
@@ -270,7 +270,7 @@ Code: `src/main/jira/masking.ts:156-161` · key lines: 159
 
 ### 2. Почему «Длина пароля: 12abc» остаётся как есть, а «для пароля: Zx81…» скрыто?
 Ответ: родительный падеж после существительного говорит о свойстве секрета, а после предлога называет сам секрет.
-Строки: `src/shared/masking/names.ts:150-166`
+Строки: `src/shared/masking/names.ts:155-171`
 
 ### 3. Почему `horse.battery` скрыто в объекте агента, а в тексте после `password: ` видно?
 Ответ: в объекте значение стоит целиком под своим ключом, и путь из кода узнаётся по словам. В тексте та же запись чаще всего путь в коде.
