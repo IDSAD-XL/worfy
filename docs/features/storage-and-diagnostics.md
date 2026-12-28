@@ -38,10 +38,12 @@ data and keeps its settings. A repository moved to another path and added again 
 and the old subfolder stays where it was.
 
 Removing a Project from the list keeps its subfolder, except the pictures of its Cards (`card-pictures`) and what worfy read
-of Jira (`jira`), and drops its saved camera. A `jira` that Windows holds open at that moment is deleted at the next start or
+of Jira (`jira`), and drops its saved camera, unless a `projects.json.unreadable-<time>` is there: then no camera is dropped, as
+the Projects of the lost list may be added again. A `jira` that Windows holds open at that moment is deleted at the next start or
 when the next Project is added or removed: `projects.json` remembers it in `jiraLeft`. Only the removal of the Demo project
 deletes a Project's subfolder. When the app starts, entries older than 3 days are deleted from the trash of each Project
-in the list.
+in the list. An entry the Trash could not show, because its `entry.json` is missing or cannot be read, stays with its files,
+and the log names it at each start.
 
 **A state file that cannot be read.** A JSON state file that does not parse or does not match its schema is not
 overwritten. It is renamed next to itself as `<name>.unreadable-<time>`, with a warning on the console, and that part of
@@ -50,6 +52,13 @@ decides whether a user is new, a set-aside Project list counts as an existing us
 Masking was lost with a set-aside `settings.json` sends no message until its Masking is saved again
 ([Masking](masking.md), "Settings that cannot be read"). When `masking/store.json` was set aside, a Project that hides own
 words waits the same way for a Save of them.
+
+A set-aside `live-sessions.json`, also one a newer build wrote with another `version` before a Roll back, takes the turns and
+the queued messages of the run before with it: no Session of it goes on, and their texts are in the set-aside file. One record
+that cannot be read does not cost the others. They go on, and the file with that record is kept in a copy named the same
+way, which the warning names. While the system refuses to read the file, worfy does not write it and archives no Session Node
+of the Project. It tries again after 0.1 seconds, then after pauses that grow to 4 seconds, and once more when it quits.
+Read later in the same run, the records stay in the file for the next start.
 
 Four files are not set aside. A window position or a First run mark that cannot be read counts as missing, and the next
 write replaces it. The file with the Limits of the status line is not worfy's to move: worfy only reads it. Of the pause
@@ -123,6 +132,12 @@ Project is not in this Machine's list.
   When it cannot be written, the Restore is refused with "The Canvas could not be saved, so nothing was changed" and the reason, and the
   entry stays. After a crash in between, the Node is on the Canvas or its entry can be restored, with its Card or image. When
   the crash left the entry of a Card or an image already restored, the next Restore says so and deletes that entry.
+- **A deletion is written down before it moves a file.** `entry.json` is in the `trash` folder first, then the files of the Card
+  or the image move there, then the Node leaves the Layout. When a crash cuts this short, the Node is still on the Canvas at
+  the next start: worfy puts its files back and deletes the entry, whatever its age. It does the same with what a crash left
+  of a Restore. Nothing is put back when a file has the place again, as after the Card was made anew. Then the entry stays.
+- **`live-sessions.json` is written until it holds what it should.** A write that fails is tried again after 0.1 seconds, then
+  after pauses that grow to 4 seconds, with every further change and when worfy quits. The log says each reason once.
 - **A removal does not follow a link.** A link at the path or anywhere below is removed as the link it is, and what it
   leads to is not touched. This holds as long as nobody else changes the tree meanwhile. The one exception is on macOS:
   a path given with a separator at its end is read as the folder behind the link, and no caller writes one.
@@ -230,7 +245,7 @@ The subfolder of a Project:
 | `stories.json` | The Code stories made by the button, by PR or Epic; for a colleague's PR only the agent's text and links `path:line@commit`, never the PR's text, comments or title. The answers to questions about lines of any story shown, by what the story names (its file under the Tickets root, or `owner/name#N` and `epic:<name>` for one made by the button): the question, the agent's text, what it rests on, the lines asked about, links `path:line@commit` and a hash of the story's text it was asked about. Under the same name, the screens of a story read (a step by its Ticket and its number inside it) and the person's answers to its "Check yourself" (the question and their words, or "I don't know") | `src/main/stories/store.ts` |
 | `layout.json` | The Layout | `src/main/layout/store.ts` |
 | `bindings.json` | Manual Bindings | `src/main/layout/bindings.ts` |
-| `live-sessions.json` | The Sessions of the Project that have a turn running or messages in their queue, one record per Node (the Orchestrator's or a Session Node's): the Vendor and its session or thread id, the Vendor account and the fingerprint of its sign-in, the state, the queued texts with the paths of attached files and the names of attached images, whether the queue is held, the Autopilot Run that owns the Session, the time of the last event, the automatic continuations of the last hour and the ids of the calls that wait for a permission; the file carries a `version`, and a build that does not know it reads nothing. main rewrites it atomically on each change; a Session idle with an empty queue, or closed, has no record. A Session that waits for the lift of its Project's pause keeps its record, marked `paused`; of an Orchestrator the user worked in meanwhile its queue stays so. After a start the records the run before left are read before the first write, and each stays in the file until the continuation has decided on it; that of a Session Node with the chip **Interrupted by restart** stays until Continue has given what it holds or the user resumed the Session from History, and a start that finds the Node archived or removed drops it. The file is written only once a Session of the running app has a record, and a quit stops the writes before the Sessions close, so after a quit, an Update or a crash it still names the Sessions that were cut off. A call it names as waiting never started: a person's Allow goes to the agent only once the file no longer has the call. When the file cannot be written it is removed and written again; both are tried for ten seconds, and then the call is not started ([Sessions](sessions.md#session)). No Binding is kept there: Bindings are read again from the transcripts | `src/main/agent/live-sessions.ts`, format and reader `src/shared/agent/live-sessions.ts` |
+| `live-sessions.json` | The Sessions of the Project that have a turn running or messages in their queue, one record per Node (the Orchestrator's or a Session Node's): the Vendor and its session or thread id, the Vendor account and the fingerprint of its sign-in, the state, the queued texts with the paths of attached files and the names of attached images, whether the queue is held, the Autopilot Run that owns the Session, the time of the last event, the automatic continuations of the last hour and the ids of the calls that wait for a permission; the file carries a `version`, and a build that does not know it sets the file aside. main rewrites it atomically on each change; a Session idle with an empty queue, or closed, has no record. A Session that waits for the lift of its Project's pause keeps its record, marked `paused`; of an Orchestrator the user worked in meanwhile its queue stays so. After a start the records the run before left are read before the first write, and each stays in the file until the continuation has decided on it; that of a Session Node with the chip **Interrupted by restart** stays until Continue has given what it holds or the user resumed the Session from History, and a start that finds the Node archived or removed drops it. The file is written only once a Session of the running app has a record, and a quit stops the writes before the Sessions close, so after a quit, an Update or a crash it still names the Sessions that were cut off. A call it names as waiting never started: a person's Allow goes to the agent only once the file no longer has the call. When the file cannot be written it is removed and written again; both are tried for ten seconds, and then the call is not started ([Sessions](sessions.md#session)). No Binding is kept there: Bindings are read again from the transcripts | `src/main/agent/live-sessions.ts`, format and reader `src/shared/agent/live-sessions.ts` |
 | `pause.json` | When the user paused the Project; the Project is paused while the file exists, whatever it holds, so it is never set aside | `src/main/projects/pause.ts` |
 | `session-settings.json` | Model, effort and permission mode by Session Node | `src/main/agent/session-settings.ts` |
 | `assistant-items.json` | The attention core's items of this Project for the Assistant, with the keys of the events already taken; an item with no event for 14 days is dropped | `src/main/assistant/core/store.ts` |
@@ -256,13 +271,14 @@ The subfolder of a Project:
 - `test/unit/json-file.test.ts`: the set-aside and the atomic write.
 - `test/unit/remove-tree.test.ts`, `test/unit/remove-tree-walk.test.ts`, `test/unit/remove-tree-mounted.test.ts` and
   `test/unit/move-when-free.test.ts`: the removal and the move, with links, busy files and mounted volumes.
-- `test/unit/live-sessions.test.ts`: the reader of `live-sessions.json` (an unknown version, broken JSON, an empty
-  file), a write that crashes halfway, changes made during a write, a rename of a resumed Session, the records of the
+- `test/unit/live-sessions.test.ts`: a `live-sessions.json` that cannot be read (an unknown version, broken JSON, one bad
+  record, a refusal of the system), a write that crashes halfway or is refused by a full disk, changes made during a write, a rename of a resumed Session, the records of the
   run before until they are decided on, the calls that wait for a permission, and the Allow that waits for the write, also while the file is held or the disk is full.
 - `test/contract/continuity-order.test.ts`: the restore of two Projects while a person or an Autopilot run works in the
   second, and a crash in the middle of it.
 - `test/contract/live-sessions.test.ts`: on the fake agent, a Session Node in a turn with a queue, Interrupt, a turn
   that ends with an empty queue, an Orchestrator under a Run, the temporary file and the rename, the quit, a crash before and right after an Allow, an Interrupt and a quit while an Allow waits for the file.
+- `test/contract/trash.test.ts`: a crash at each step of a deletion of a Card and of an image, and the purge.
 - `test/contract/projects.test.ts`: the name of a Project's subfolder, which stays after a removal from the list.
 - `test/contract/claude-home-isolation.test.ts`: a contract test file gets a data folder of its own.
 - `test/contract/startup-failure.test.ts`: the check of the folder, before the lock.
