@@ -4,7 +4,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 546 · PR: - · Language: ru
 
 ## 1. Что было не так
 
-Семь находок поиска ошибок. «Remove project…» закрывал Session и только потом отказывал. Перенос в Silent mode молча оставлял строки Claude в commit-ах. `privacy.json` с BOM или с опечаткой читался как пустой список. На Windows запись Ticket-а падала, пока файл кто-то читает, а `.claude.json` искался не в той папке. Форма Profile молчала о перезапуске и делила линзу с запятой, worktree считался вторым репозиторием. Node, удалённый во время Resume, оставлял идущую Session.
+Семь находок поиска ошибок. «Remove project…» закрывал Session и только потом отказывал. Перенос в Silent mode молча оставлял строки Claude в commit-ах. `privacy.json` с BOM, с опечаткой или в кодировке Windows не искал ни одного слова или терял слова не на латинице. На Windows запись Ticket-а падала, пока файл кто-то читает, а `.claude.json` искался не в той папке. Форма Profile делила линзу с запятой, worktree считался вторым репозиторием. Node, удалённый во время Resume, оставлял идущую Session.
 
 - Требование: [Что делаем](../issues/546-profile-connecting-a-project-and-the-word-list.md#что-делаем)
 
@@ -43,11 +43,13 @@ Code: `src/main/ipc/profile-edit.ts:404-407` · key lines: 405
 
 ## 4. Битый личный список — ошибка, а не пустой список
 
-Code: `harness/lib/privacy.cjs:250-256` · key lines: 251, 254, 256
+Code: `harness/lib/privacy.cjs:253-261` · key lines: 256, 259, 261
 
 ```js
     try {
-        data = JSON.parse(text.replace(/^\uFEFF/, ""))
+        // Fatal: read as UTF-8, the letters of a Windows code page (what PowerShell 5 writes) would become U+FFFD in valid
+        // JSON, words found nowhere. The decoder drops a byte order mark.
+        data = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes))
     } catch {
         // The message of JSON.parse quotes the text: left out.
         throw broken("is not valid JSON in UTF-8")
@@ -55,11 +57,11 @@ Code: `harness/lib/privacy.cjs:250-256` · key lines: 251, 254, 256
     if (!Array.isArray(data?.deny) || data.deny.some((w) => typeof w !== "string")) throw broken('has no list "deny" of texts')
 ```
 
-- Что делает: пропускает BOM, а файл, который не разобрать, называет ошибкой с причиной.
+- Что делает: пропускает BOM, а файл не в UTF-8 или с ошибкой в JSON называет ошибкой с причиной.
 - Почему здесь: ticket называет эту функцию; через неё список читают все проверки Harness.
-- Без него: проверка на личные слова проходит зелёной, не проверив ни одного слова.
+- Без него: проверка на личные слова проходит зелёной, хотя слова из файла она не искала. Список в cp1251 остаётся верным JSON, но его буквы уже испорчены.
 - Требование: [Что делаем](../issues/546-profile-connecting-a-project-and-the-word-list.md#что-делаем)
-- Риски и пробелы test-ов: у кого файл был битым, у того проверка станет красной, пока он его не исправит.
+- Риски и пробелы test-ов: у кого файл был битым или не в UTF-8, у того проверка станет красной, пока он его не исправит.
 
 ## 5. Rename ждёт занятый файл
 
@@ -115,27 +117,28 @@ Code: `src/main/projects/connect.ts:221-224` · key lines: 223
 - Почему здесь: ticket требует не считать worktree вторым репозиторием; так же теперь отвечает `project-connect --facts`.
 - Без него: репозиторий с worktree рядом предлагается как Project из двух репозиториев.
 - Требование: [Что делаем](../issues/546-profile-connecting-a-project-and-the-word-list.md#что-делаем)
-- Риски и пробелы test-ов: worktree репозитория без рабочей папки (bare) считается отдельным, как и раньше; test-а на это нет.
+- Риски и пробелы test-ов: если в `.git` самой папки лежит bare репозиторий, а рядом только его worktree, отказ советует выбрать worktree; на это есть свой test.
 
 ## 8. Линза с запятой остаётся целой
 
-Code: `src/renderer/projects/profile-fields.ts:68-74` · key lines: 71
+Code: `src/renderer/projects/profile-fields.ts:69-76` · key lines: 72, 73
 
 ```ts
-  const whole = known.filter((item) => item.includes(',')).sort((one, other) => other.length - one.length)
+  const left = known.filter((item) => item !== '')
   const items: string[] = []
   for (let rest = input.trimStart(); rest !== ''; rest = rest.trimStart()) {
-    const item = whole.find((each) => rest.startsWith(each) && /^\s*(?:,|$)/u.test(rest.slice(each.length))) ?? /^(?:\([^()]*\)|[^,])*/u.exec(rest)![0]
+    const at = left.findIndex((each) => rest.startsWith(each) && /^\s*(?:,|$)/u.test(rest.slice(each.length)))
+    const item = at === -1 ? /^(?:\([^()]*\)|[^,])*/u.exec(rest)![0] : left.splice(at, 1)[0]!
     if (item.trim() !== '') items.push(item.trim())
     rest = rest.slice(item.length).replace(/^\s*,/u, '')
   }
 ```
 
-- Что делает: сначала ищет в строке элементы, которые в списке уже были, потом делит по запятым вне скобок.
+- Что делает: элементы, которые в списке уже были, берёт как стояли, каждый один раз и по порядку; новый текст делит по запятым вне скобок.
 - Почему здесь: ticket требует не делить линзу; список показан одной строкой, и границы элементов видны только из прежнего значения.
-- Без него: добавленная рядом линза молча режет соседнюю на две.
+- Без него: добавленная рядом линза молча режет соседнюю на две или склеивает две соседние через непарную скобку.
 - Требование: [Что делаем](../issues/546-profile-connecting-a-project-and-the-word-list.md#что-делаем)
-- Риски и пробелы test-ов: если править саму линзу с запятой вне скобок, она разделится.
+- Риски и пробелы test-ов: линза с запятой вне скобок разделится, если править её саму или удалить другую, которая совпадает с её началом до запятой.
 
 ## 9. Resume берёт Node заново
 
@@ -155,14 +158,15 @@ Code: `src/main/agent/node-sessions.ts:785-787` · key lines: 785, 786
 
 ## 10. Что сознательно не меняли
 
-- Поля, которые worfy читает один раз, по-прежнему ждут перезапуска: форма теперь об этом говорит.
+- Форма ничего не говорит о перезапуске: с ticket 517 worfy замечает изменённый Profile сам, за две секунды. Строка, которая была здесь до review, убрана.
 - Повтора rename нет в `code-map`, `worktree-lock`, `review-history`, `pr-reply-draft` и в записи нескольких hook-ов.
-- `land` не менялся: `story-check` и `evidence-check` останавливают merge раньше, чем он сам читает список.
+- В `land` изменился только rename. Личный список он читает сам, но `story-check` и `evidence-check` останавливают merge раньше.
 
 ## 11. Как проверено
 
-- Новые test-ы красные без исправления и зелёные с ним. 19 mutant-ов, все красные.
+- Новые test-ы красные без исправления и зелёные с ним. Mutant-ы: 19 до review и 14 на правки после него, все красные.
 - Test-ы модулей, которые назвали изменённые файлы, проверка типов, весь eslint и скрипты `lint` — exit 0.
+- Каждый изменённый файл test-ов после review прошёл один, по десять раз.
 - Снимки трёх форм в обеих темах, в широком и узком окне. gate fast, e2e, окно Electron и настоящая Windows не запускались.
 
 ## Проверить себя
@@ -171,9 +175,9 @@ Code: `src/main/agent/node-sessions.ts:785-787` · key lines: 785, 786
 Ответ: отказанный перенос тогда не меняет ничего; а если не удалась сама запись, ответ говорит, что строки остались.
 Строки: `src/main/ipc/profile-edit.ts:404-407`
 
-### 2. Что увидит человек с лишней запятой в `privacy.json`?
-Ответ: проверка станет красной и назовёт файл и причину, но не слова из него. Раньше она была зелёной и не искала ни одного слова.
-Строки: `harness/lib/privacy.cjs:250-256`
+### 2. Что увидит человек, чей `privacy.json` записал PowerShell 5 в cp1251?
+Ответ: проверка станет красной и назовёт файл и причину, но не слова из него. Раньше она была зелёной и русских слов не находила.
+Строки: `harness/lib/privacy.cjs:253-261`
 
 ### 3. Человек передвинул read-only Node, пока шёл Resume. Где окажется живой Node?
 Ответ: на новом месте: Node берётся из Layout заново, а не из копии, сделанной до чтения истории.
