@@ -383,7 +383,9 @@ no prices.
    one commit.
 4. Connecting the project to the Harness, with its own Profile `worfy-demo`.
 5. Adding the project to the list.
-6. Opening the Orchestrator. The Project then becomes active. No message is sent.
+6. Opening the Orchestrator. The Project then becomes active. No message is sent. While a page of the Project on screen may
+   hold unsaved changes, that one stays until "Leave with unsaved changes?" is answered ([Browser](browser.md)); after
+   "Stay" the demo waits in the list.
 
 **When it cannot be created.** The step shows "Could not create the demo project:" and the reason. The main reasons:
 

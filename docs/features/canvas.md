@@ -89,8 +89,8 @@ last.
 **Arrow keys.** They move the selection as a drag does, without snapping. A series of presses is one step of ⌘Z: it is
 saved 0.7 s after the last press, or at once with another key, a press of the mouse, another window in front or another
 Project opened. The Nodes then land clear of the others. A locked Node, such as the Orchestrator, and a pinned one stay
-where they are. An arrow pressed in a menu, a button or a field inside a Node belongs to that control. On a read-only
-screen the arrows move nothing.
+where they are, and while a button of the mouse is down, as in a drag, the arrows move nothing. An arrow pressed in a
+menu, a button or a field inside a Node belongs to that control. On a read-only screen the arrows move nothing.
 
 **Nodes never overlap.** A Node dropped on another lands at the nearest clear place, keeping a gap of 16. The nearer
 place wins, then the one with less vertical shift, then the one further right, then the lower one. A dashed outline
@@ -143,7 +143,8 @@ write from the window of another Linked machine worfy cannot tell, and asks. A L
 not compare as it writes: there a change this window has not heard of yet is replaced.
 
 **Undo.** ⌘Z takes back up to 40 steps of the user's gestures on this screen. Each Project has one history, and a new
-step clears redo. A group move or delete is one step. What an agent, main or another screen did is not in the history.
+step clears redo. A group move or delete is one step. ⌘Z pressed before main has saved the last gesture waits for it and
+undoes that one. What an agent, main or another screen did is not in the history.
 If another screen has since changed the same side of the same Node, the step is dropped with the toast "Not undone: this
 Node was changed on another screen" or "Not redone: …". Undo and redo of a step of several Nodes ("Tidy up", "Arrange by
 Epic", a group move, an archive or a restore of several Sessions) leave out the Nodes that are gone from the Layout and

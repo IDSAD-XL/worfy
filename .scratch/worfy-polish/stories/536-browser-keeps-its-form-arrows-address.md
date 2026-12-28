@@ -54,7 +54,7 @@ export async function openProject(machine: string | null, projectId: string): Pr
 ```
 
 - Что делает: до `projects.select` узнаёт, можно ли уйти. `null` значит «спрашивать не о чем»: тогда запрос к main уходит в той же task, что и click. Ответ «остаться» возвращает `null`, и вызывающий ничего не открывает и ничего не говорит.
-- Почему здесь: ticket называет все пути ухода, а `openProject` — общее место для sidebar, Command palette, notification и ссылки. Удаление Project-а идёт мимо него и спрашивает отдельно.
+- Почему здесь: ticket называет все пути ухода, а `openProject` — общее место для sidebar, Command palette, notification и ссылки. Удаление Project-а идёт мимо него и спрашивает отдельно. «Add project» и demo открывает main, поэтому он сам спрашивает страницы в конце работы (`openUnlessUnsaved`) и, если есть что терять, оставляет открытие окну.
 - Без него: каждый путь закрывал бы страницы сам, и новый путь легко забыл бы спросить.
 - Требование: [Что делаем](../issues/536-browser-keeps-its-form-arrows-address.md#что-делаем)
 - Риски и пробелы test-ов: закрытие окна, выход и Reload не спрашивают: их нет в ticket-е. Каждый путь проверен в `leave-question.test.tsx` с формой, без неё и с молчащей страницей.
@@ -91,7 +91,7 @@ async function ask(way: LeaveWay, input: { projectId: string | null; to: string 
 
 ## 5. Серия стрелок — один шаг
 
-Code: `src/renderer/canvas/arrow-nudge.ts:50-72` · key lines: 59, 71
+Code: `src/renderer/canvas/arrow-nudge.ts:54-76` · key lines: 63, 75
 
 ```ts
   const end = useCallback(() => {
@@ -123,7 +123,7 @@ Code: `src/renderer/canvas/arrow-nudge.ts:50-72` · key lines: 59, 71
 - Почему здесь: ticket требует записанный `move`, один шаг ⌘Z на серию и без наложения; у drag-а всё это уже есть.
 - Без него: Node стоял бы на новом месте только на экране и возвращался бы при следующем ответе main.
 - Требование: [Что делаем](../issues/536-browser-keeps-its-form-arrows-address.md#что-делаем)
-- Риски и пробелы test-ов: серия кончается через 0,7 с после последнего нажатия; почему именно столько, не записано. Orchestrator заперт и стрелками не двигается.
+- Риски и пробелы test-ов: серия кончается через 0,7 с после последнего нажатия; почему именно столько, не записано. Orchestrator заперт и стрелками не двигается. Пока нажата кнопка мыши, серия не начинается: Node ведёт drag. ⌘Z сразу после стрелок ждёт ответа main (`History.after`) и отменяет именно их.
 
 ## 6. Адрес, который правда открыт
 
@@ -144,20 +144,22 @@ Code: `src/renderer/canvas/nodes/BrowserNode.tsx:96-99` · key lines: 98
 
 ## 7. Одна Session — один Node
 
-Code: `src/main/layout/trash.ts:352-355` · key lines: 354, 355
+Code: `src/main/layout/trash.ts:368-373` · key lines: 372, 373
 
 ```ts
-    // Continued or shown again meanwhile, on a Node of its own: with both, one Session is on the Canvas twice.
+    // Continued or shown again meanwhile, on a Node of its own: with both, one Session is on the Canvas twice. A Node that
+    // was there beside this one already is no reason: the restore brings back what the person had.
     const session = sessionOfNode(node)
-    const other = session === null ? undefined : this.deps.layout.get(projectId).layout.nodes.find((each) => sessionOfNode(each) === session)
+    const { beside } = entry
+    const other = session === null || beside === undefined ? undefined : this.deps.layout.get(projectId).layout.nodes.find((each) => sessionOfNode(each) === session && !beside.includes(each.id))
     if (other !== undefined) throw new Error(`This Session has another Node ${isArchived(other) ? 'in the Archive: restore that one' : other.hidden ? 'that is hidden: show that one' : 'on the Canvas already'}`)
 ```
 
-- Что делает: отказывает в Restore, когда у этой Session уже есть другой Node, и говорит, где он.
+- Что делает: отказывает в Restore, когда у этой Session после удаления появился другой Node, и говорит, где он. Node-ы той же Session, которые были рядом при удалении, записаны в entry (`beside`) и не мешают: например, Orchestrator.
 - Почему здесь: подозрение из пункта 6 подтвердилось: проверялся только id Node-а, а Session, продолженная в терминале, получает Node с другим id.
 - Без него: на Canvas стояли бы два Node-а одной Session.
 - Требование: [Что делаем](../issues/536-browser-keeps-its-form-arrows-address.md#что-делаем)
-- Риски и пробелы test-ов: ⌘Z удаления идёт через тот же Restore и говорит ту же причину. ⌘Z для «Remove» идёт другим путём и так не проверяется.
+- Риски и пробелы test-ов: ⌘Z удаления идёт через тот же Restore и говорит ту же причину. ⌘Z для «Remove» идёт другим путём и так не проверяется: это отдельный ticket. Entry от старого worfy не знает своих соседей и восстанавливается, как раньше.
 
 ## 8. Что сознательно не меняли
 
@@ -167,7 +169,7 @@ Code: `src/main/layout/trash.ts:352-355` · key lines: 354, 355
 
 ## 9. Как проверено
 
-`leave-question.test.tsx` (46), `browser-sleep.test.ts` (46), `arrow-nudge.test.tsx` (9), `trash.test.ts` (40), `canvas.test.tsx` (105) и остальные файлы затронутых модулей: exit code 0. `eslint .` и проверка типов: exit code 0. Пункты 2–5 красные на старом коде, 18 mutant-ов пойманы. Новый test в `browser-sleep.spec.ts` написан и локально не запускался.
+`leave-question.test.tsx` (50), `browser-sleep.test.ts` (46), `arrow-nudge.test.tsx` (14), `history.test.ts` (107), `trash.test.ts` (44), `canvas.test.tsx` (105) и остальные файлы затронутых модулей: exit code 0. `eslint .` и проверка типов: exit code 0. Пункты 2–5 красные на старом коде, 36 mutant-ов пойманы. Новый test в `browser-sleep.spec.ts` написан и локально не запускался.
 
 - Требование: [Готово, когда](../issues/536-browser-keeps-its-form-arrows-address.md#готово-когда)
 
@@ -183,4 +185,4 @@ Code: `src/main/layout/trash.ts:352-355` · key lines: 354, 355
 
 ### 3. Человек сдвинул стрелками Node и сразу открыл другой Project. Где Node?
 Ответ: На новом месте. Серия кончается при уходе Canvas, и `land` сохраняет место.
-Строки: `src/renderer/canvas/arrow-nudge.ts:100-101`
+Строки: `src/renderer/canvas/arrow-nudge.ts:125-126`

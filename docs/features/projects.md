@@ -244,7 +244,8 @@ go on once the edits or the draft are discarded.
 A step that answers late, for example of a slow Linked machine, changes nothing on screen once "Add project" was closed or
 started anew: it opens no window, and the open one keeps its folder and answers. A Project the late step did add joins the
 list; one added on this Machine is its active Project by then, so the Canvas under the open window switches to it, unless
-a page of the active Project may hold unsaved changes: then that Project stays.
+a page of the active Project may hold unsaved changes by then: that Project stays until the person has answered
+"Leave with unsaved changes?" ([Browser](browser.md)).
 Another folder always starts the form from its first step.
 
 Hiding the sidebar (⌘B) closes no window of the Projects section: "Add project" and its steps, "Project settings…" and
@@ -853,6 +854,8 @@ it is refused.
 - `src/main/projects/store.ts`: `ProjectStore`, the list in `<data root>/projects.json`, the branch through `git`, and
   `onChange`, the event for "the active Project switched". `states()` gives the list for this Machine's windows and for a
   Linked machine.
+- `src/main/projects/open.ts`: `openUnlessUnsaved`, the end of "Add project" and of "Create demo project": asks the pages
+  of the active Project, then opens the new one or leaves that to the window.
 - `src/main/projects/pause.ts`: the pause of a Project, read and written by `ProjectStore` (`paused`, `setPaused`);
   `src/renderer/shell/toolbar/ProjectPause.tsx`: its button. Who asks for it is in `src/main/agent/continuity.ts`,
   `src/main/agent/orchestrator-continue.ts`, `src/main/assistant/actions/closed-list.ts` and `src/main/autopilot/run.ts`.
