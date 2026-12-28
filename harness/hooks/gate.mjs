@@ -1121,12 +1121,19 @@ async function main() {
     }
     const short = mb.slice(0, 8)
 
+    // A run that checks nothing leaves red as it is, and with the changes thrown away the same run answers so
+    // for ever: the way out is named. Above the verdict line, which stays the last.
+    const nothingRan = (reason) => {
+        writeVerdict("none", 0, reason)
+        if (fs.existsSync(redMarker)) say(`[gate] warning: this worktree is still red from an earlier run, and only a run that checks something clears it: run the gate with GATE_SCOPE=all`)
+        say("[gate] nothing ran (" + PROFILE + "): " + reason + ". This is not green.")
+        return 0
+    }
+
     changed = changedPaths()
     if (!scopeWhy && !changed.length) {
         await settle(0)
-        writeVerdict("none", 0, `no changes relative to the merge-base ${short} with ${baseRef}`)
-        say("[gate] nothing ran (" + PROFILE + "): no changes relative to the merge-base " + short + " with " + baseRef + ". This is not green.")
-        return 0
+        return nothingRan(`no changes relative to the merge-base ${short} with ${baseRef}`)
     }
 
     const planned = spawnSync(process.execPath, [RESOLVE, repo, PROFILE, KEY], {
@@ -1178,9 +1185,7 @@ async function main() {
     sizeWarnings()
     if (!plan.length) {
         await settle(0)
-        writeVerdict("none", 0, "the changes touch no checked package")
-        say("[gate] nothing ran (" + PROFILE + "): the changes touch no checked package. This is not green.")
-        return 0
+        return nothingRan("the changes touch no checked package")
     }
 
     let ran = ""
@@ -1353,8 +1358,7 @@ async function main() {
         else if (cached) say("[gate] green (" + PROFILE + "):" + ran + " (cache:" + cached + ")")
         else say("[gate] green (" + PROFILE + "):" + ran)
     } else {
-        writeVerdict("none", 0, "the selected packages have no scripts of the profile")
-        say("[gate] nothing ran (" + PROFILE + "): the selected packages have no scripts of the profile. This is not green.")
+        return nothingRan("the selected packages have no scripts of the profile")
     }
     return 0
 }
