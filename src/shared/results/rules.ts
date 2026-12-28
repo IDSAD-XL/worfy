@@ -126,30 +126,35 @@ export function orderResults(results: readonly Result[]): Result[] {
   return [...results].sort((a, b) => (a.at === b.at ? (a.id < b.id ? -1 : a.id > b.id ? 1 : 0) : a.at < b.at ? 1 : -1))
 }
 
-/** The screenshots and clips of the Tickets: one Result per file, the two themes of one screen as one screenshot. */
+type EvidenceResult = Result & { image: Extract<ResultImage, { status: 'evidence' }> }
+
+/** The light and the dark shot of one screen as one screenshot: `first`, the one named first, with both files and the newer time. */
+function pairOf(light: EvidenceResult, dark: EvidenceResult, first: EvidenceResult): EvidenceResult {
+  const path = light.image.path
+  return {
+    ...first,
+    id: `${light.kind}:${path}`,
+    at: light.at > dark.at ? light.at : dark.at,
+    image: { ...first.image, path, darkPath: dark.image.path },
+    open: { kind: 'evidence', path },
+  }
+}
+
+/**
+ * The screenshots and clips of the Tickets: one Result per file, the two themes of one screen as one screenshot:
+ * `<name>-light` with `<name>-dark`, else a `<name>` with no theme beside a lone `<name>-dark`. A `<name>` beside a
+ * `<name>-light` is a shot of its own.
+ */
 function evidenceResults(workflow: WorkflowFacts): Result[] {
-  const byScreen = new Map<string, Result & { image: Extract<ResultImage, { status: 'evidence' }> }>()
+  const byPath = new Map<string, EvidenceResult>()
   for (const ticket of workflow.tickets) {
     for (const line of (ticket.evidence ?? []).flatMap((item) => item.evidence)) {
       const found = evidenceResultOf(ticket.epic, line)
       if (found === null) continue
       const at = fileTime(found.path, workflow)
       if (at === null) continue
-      const themed = found.kind === 'screenshot' ? themeOf(found.path) : null
-      const screen = themed?.screen ?? found.path
-      const kept = byScreen.get(screen)
-      if (kept !== undefined) {
-        // The other theme of a screen already met: the light shot is the one named first, the dark one beside it.
-        if (themed !== null && kept.image.path !== found.path && kept.image.darkPath !== found.path) {
-          const [light, dark] = themed.theme === 'dark' ? [kept.image.path, found.path] : [found.path, kept.image.path]
-          kept.image = { ...kept.image, path: light, darkPath: dark }
-          kept.id = `${found.kind}:${light}`
-          kept.open = { kind: 'evidence', path: light }
-          if (iso(at) > kept.at) kept.at = iso(at)
-        }
-        continue
-      }
-      byScreen.set(screen, {
+      if (byPath.has(found.path)) continue
+      byPath.set(found.path, {
         id: `${found.kind}:${found.path}`,
         kind: found.kind,
         title: ticket.title.trim() || `${ticket.epic} ${String(ticket.num).padStart(2, '0')}`,
@@ -160,7 +165,18 @@ function evidenceResults(workflow: WorkflowFacts): Result[] {
       })
     }
   }
-  return [...byScreen.values()]
+  const place = new Map([...byPath.values()].map((result, index) => [result, index]))
+  const results = new Set(byPath.values())
+  for (const result of byPath.values()) {
+    const themed = result.kind === 'screenshot' ? themeOf(result.image.path) : null
+    if (themed?.theme !== 'dark') continue
+    const light = byPath.get(themed.screen.replace(/(\.[^./]+)$/u, '-light$1')) ?? byPath.get(themed.screen)
+    if (light === undefined) continue
+    results.delete(light)
+    results.delete(result)
+    results.add(pairOf(light, result, place.get(light)! < place.get(result)! ? light : result))
+  }
+  return [...results]
 }
 
 /** The Code stories committed with the Tickets: an Epic's `story.md` and its PR stories. */

@@ -378,6 +378,7 @@ and the reason. On Windows, a file or folder of the topic (`map.md`, `mind-map.j
 that is a link leading to another host is never read, by the screen or by `mind_map_read`, and `mind-map.json` is
 never written through such a link: either would hand that host the user's credentials. The links are checked from the
 root of the Project's documents, the Workflow folder in Silent mode, so a root on the user's own share is read as before. The topic names such a file among its errors, as it does one that cannot be read; a
+Ticket that cannot be read takes only itself off the map, and the nodes under it stay. A
 critic's review behind such a link is left out of the share of accepted advice and named there.
 
 **Looking at it.**

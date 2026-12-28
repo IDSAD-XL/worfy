@@ -133,7 +133,7 @@ const OLD_RESULT_SECTION = '## Итог'
 /** How many results the Overview tab lists. */
 export const LATEST_RESULTS = 5
 
-const FENCE = /^[ \t]*(`{3,}|~{3,})(.*)$/u
+const FENCE = /^[ \t]*(`{3,}(?=[^`]*$)|~{3,})(.*)$/u
 
 /**
  * Each line of a markdown text with whether it lies in a code block (its fence lines count as inside). The fence rule of

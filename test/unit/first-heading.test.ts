@@ -20,6 +20,7 @@ const TITLES: Record<string, string> = {
   '14-tilde-in-backticks.md': '14 — After a tilde line in a backtick block',
   '15-info-string.md': '15 — After a fence closed by a bare line',
   '16-longer-close.md': '16 — After a longer closing fence',
+  '17-inline-backticks.md': '17 — After inline code of three backticks',
 }
 
 describe('firstHeading: the shared cases of the Ticket title', () => {

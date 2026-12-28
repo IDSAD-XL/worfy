@@ -4,7 +4,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 import { readProductTopic } from '../../src/main/docs/watch'
-import { readTopic, ticketStatus } from '../../src/main/product/topic'
+import { readTopic, ticketNumbers, ticketStatus } from '../../src/main/product/topic'
 import {
   MIND_MAP_FILE,
   productCriticFolder,
@@ -130,6 +130,19 @@ describe('readTopic', () => {
     expect(read.nodes).toEqual([])
     expect(read.tickets).toHaveLength(2)
     expect(read.errors).toEqual([{ file: MIND_MAP_FILE, id: null, message: expect.any(String) as unknown }])
+  })
+
+  it('keeps the Mind map when one Ticket cannot be read (a folder in its place): that Ticket is named, its node and the others stay (worfy-polish 537)', async () => {
+    const topic = topicCopy()
+    const whole = await readTopic(topic)
+    const file = join(topic, 'issues', '02-порядок-epic-ов.md')
+    rmSync(file)
+    mkdirSync(file)
+    const read = await readTopic(topic)
+    expect(read.errors.map((error) => error.file)).toEqual(['issues/02-порядок-epic-ов.md'])
+    expect(whole.nodes.some((node) => node.from === 'ticket:02')).toBe(true)
+    expect(read.nodes).toEqual(whole.nodes)
+    expect(ticketNumbers(read).sort()).toEqual(whole.tickets.map((ticket) => ticket.number))
   })
 
   it('reads a Status word it does not know as none, and a known one as itself', () => {

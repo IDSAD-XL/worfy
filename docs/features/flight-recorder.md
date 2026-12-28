@@ -70,7 +70,9 @@ says `Epic filter: <epic>`. Then the facts of the chosen run:
   owner: `waits-owner: the last Epic of the queue waits for the owner`, a block;
 - the number of Waves, and the Tickets `done`, `blocked` and `cut-off`. `blocked` and `cut-off` are counted only once
   the run has stopped: while it goes on, a Ticket that is not done, a blocked one included, counts as `not done yet`.
-  After the stop, Tickets that are none of these three count as `stopped`;
+  After the stop, Tickets that are none of these three count as `stopped`. A Ticket opened again after it was done is not
+  `done`: its row goes through each Wave that worked on it, and one left open at the end reads
+  `opened again after it was done`, or its block;
 - `Retries`: the attempts from `#2` on of agents, CI runs, gate runs and scripts. They count repeats of work, not moves
   of a Ticket back to an earlier Stage: those are the arcs of its row of Stages in the
   [detail panel](#the-detail-panel);
@@ -269,7 +271,8 @@ The screen can be open while the run goes on. The timeline follows it: it is com
 when the journal or a transcript has grown (a run on Codex: see [A run on Codex](#how-it-works)), and GitHub is asked
 at most once a minute. A line marks now, a span still
 going stretches to it with the word `running`, and an agent whose transcript is not there yet says
-`transcript not found yet`. When the run stops on screen, the header and the list say so with the next change.
+`transcript not found yet`. When the run stops on screen, the header and the list say so with the next change. A run
+with no stop in its journal that is on screen when Autopilot continues it after a restart is followed again by itself.
 
 If computing again fails, a notice says "The timeline stopped following the Run" with the reason. The timeline on
 screen is the last one. Opening the run again tries anew.
@@ -377,7 +380,9 @@ in parallel. What happened after the run ended, such as a merge by hand the next
 
 **The live timeline.** While a window holds a live run open, main looks every 5 seconds whether the journal or a
 transcript of the run has grown, and computes again only then, and once a minute for GitHub, which keeps its answer that
-long, as the PR badges do. With nothing new no file is read and nothing is sent to the window.
+long, as the PR badges do. With nothing new no file is read and nothing is sent to the window. An open run that does not
+go on and has no `run-stopped` is looked at by the same timer: it is computed again once its journal grows, or once
+Autopilot works on its Epic and it is the Project's newest run.
 
 - The transcripts are tailed in the worker thread of the transcript index
   ([Limits ledger](limits-ledger.md)), by one tail that the Limits ledger shares: each file is read on from where the

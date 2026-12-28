@@ -18,7 +18,8 @@ tile. The tiles go newest first: four in a 2×2 grid, or one row of two while mo
 
 - The screenshots of one Ticket are one tile, its newest screenshot, with "+N" for the others.
 - The light and the dark shot of one screen (`<name>-light.png` and `<name>-dark.png`) are one screenshot; the tile shows
-  the one of worfy's theme.
+  the one of worfy's theme. `<name>.png` is the light shot of a `<name>-dark.png` that has no `<name>-light.png`; beside
+  a `<name>-light.png` it is a screenshot of its own.
 - A clip shows its first frame with ▶.
 - A Card and a prototype show a drawn tile — the icon of their kind and the title — until their picture is taken
   ([Pictures of Cards and prototypes](#pictures-of-cards-and-prototypes)).

@@ -37,7 +37,7 @@ const CHECKBOX = /^(\s*(?:[-*+]|\d+[.)])\s+)\[([ xX])\]\s+(.*)$/
 const EVIDENCE = /^\s*[-*+]\s+evidence:(.*)$/
 const NEEDS = /^\s*[-*+]\s+needs:(.*)$/
 const HEADING = /^#{1,6}\s/
-const FENCE = /^[ \t]*(`{3,}|~{3,})(.*)$/
+const FENCE = /^[ \t]*(`{3,}(?=[^`]*$)|~{3,})(.*)$/
 
 /** The fields of an Evidence line before it is placed in a Ticket. */
 export type EvidenceFields = Omit<EvidenceLine, 'line'>
@@ -122,8 +122,8 @@ function parseNeeds(text: string): { needs: EvidenceNeeds } | { error: string } 
 
 /**
  * The code lines of a file fed in order, the rule of harness/lib/code-fence.cjs: a block opens with a line of
- * indentation and three or more ` or ~, and closes only with a line of the same character, at least as long,
- * followed by nothing but spaces and tabs. True for a fence line and for a line inside a block.
+ * indentation and three or more ` or ~, for ` with no other ` later in the line (that is inline code), and closes
+ * only with a line of the same character, at least as long, followed by nothing but spaces and tabs. True for a fence line and for a line inside a block.
  */
 export function codeLines(): (line: string) => boolean {
   let open = ''

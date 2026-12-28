@@ -13,7 +13,9 @@
 // - FOLD_REPEATS_AT or more calls of one tool by the same caller in a row, each a short answer that went well, fold
 //   into one row `Read ×14`, which opens on a click.
 // - A Subagent's steps (the turns of its own transcript) go into the section their time falls in. What came after the
-//   next message of the person (`next`) is marked so: a Subagent may end after it.
+//   next message of the person (`next`) is marked so: a Subagent may end after it. A step with no result ends with its
+//   Subagent, when it began by that end: one that began later is of a Subagent the Agent went on with, and runs.
+// - A call that ended with no result (its agent's process stopped) answers with an arrow that says so.
 // - A wait for the person is a dashed arrow from the Agent to You; a compaction a band across every lane (ticket 05).
 //   The wait from the journal of states is apart from the call it held (ticket 07): the call answers in its own time,
 //   the minutes it waited for the person are the wait's arrow, not the call's.
@@ -194,10 +196,12 @@ export function sequenceOf(turn: AgentTurnRead, subagents: readonly SubagentStep
   }
   const extra = new Map<number, Step[]>()
   for (const { taskId, turns } of subagents) {
+    const ended = subagentOf.get(taskId)?.end ?? null
     for (const own of turns ?? []) {
       for (const section of own.sections) {
         for (const call of section.calls) {
-          const step = stepOf(call, subagentLane(taskId))
+          const cut = ended !== null && call.end === null && call.isError === null && (call.start ?? ended) <= ended
+          const step = stepOf(cut ? { ...call, end: ended } : call, subagentLane(taskId))
           const at = sectionOfTime(step.start)
           const list = extra.get(at)
           if (list === undefined) extra.set(at, [step])
@@ -210,9 +214,12 @@ export function sequenceOf(turn: AgentTurnRead, subagents: readonly SubagentStep
   const steps = new Map<string, Step>()
   const rows: SequenceRow[] = []
   turn.sections.forEach((section, index) => {
+    // A call in both: the retry chain wins, as it says more, and the call stands there alone; one left alone in the
+    // parallel frame needs none.
     const inFrame = new Map<string, { kind: 'parallel' | 'retry'; ids: string[] }>()
-    for (const ids of section.parallel) for (const id of ids) inFrame.set(id, { kind: 'parallel', ids })
-    // A call in both: the retry chain wins, as it says more.
+    const retried = new Set(section.retries.flat())
+    const parallel = section.parallel.map((ids) => ids.filter((id) => !retried.has(id))).filter((ids) => ids.length > 1)
+    for (const ids of parallel) for (const id of ids) inFrame.set(id, { kind: 'parallel', ids })
     for (const ids of section.retries) for (const id of ids) inFrame.set(id, { kind: 'retry', ids })
     const own = section.calls.map((call) => stepOf(call, AGENT, section.waits))
     const byId = new Map(own.map((step) => [step.id, step]))
@@ -247,7 +254,10 @@ export function sequenceOf(turn: AgentTurnRead, subagents: readonly SubagentStep
       if (sectionOfTime(quiet.start) === index) entries.push({ kind: 'quiet', minutes, at: quiet.start, order: (order += 1) })
     }
     // In time; what has no time stays after what came before it.
-    entries.sort((a, b) => (a.at === null || b.at === null ? a.order - b.order : a.at - b.at || a.order - b.order))
+    const place = new Map<Entry, number>()
+    let before = -Infinity
+    for (const entry of entries) place.set(entry, (before = entry.at ?? before))
+    entries.sort((a, b) => (place.get(a) === place.get(b) ? a.order - b.order : place.get(a)! - place.get(b)!))
 
     const count = entries.reduce((sum, entry) => sum + (entry.kind === 'step' ? 1 : entry.kind === 'frame' ? entry.steps.length : 0), 0)
     const took = section.numbers?.durationMs ?? section.result?.durationMs ?? (section.start !== null && section.end !== null ? section.end - section.start : null)

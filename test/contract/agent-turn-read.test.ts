@@ -228,6 +228,35 @@ describe('an old turn read in the worker thread of the transcript index', () => 
     expect(readdirSync(folder)).toEqual([`${SESSION}.jsonl`])
   })
 
+  // worfy-polish 537: worfy went down while a permission waited, and the wait of that turn grew for ever.
+  it('ends a wait with no end of its own as Work track does, and the call it held with it', async () => {
+    const tail =
+      line({ isSidechain: false, sessionId: SESSION, cwd: ROOT, type: 'user', uuid: 'down-q', timestamp: '2026-12-01T10:10:00.000Z', message: { role: 'user', content: 'Push it.' } }) +
+      line({ isSidechain: false, sessionId: SESSION, cwd: ROOT, type: 'assistant', uuid: 'down-c', timestamp: '2026-12-01T10:10:01.000Z', message: { id: 'msg_down', role: 'assistant', model: 'claude-opus-5-5', content: [{ type: 'tool_use', id: 'toolu_down', name: 'Bash', input: { command: 'git push' } }] } })
+    const { home, transcript } = claudeHome('', tail)
+    const at = time('2026-12-01T10:10:00.000Z')
+    const [asked, down, again] = [at + 1500, at + 2000, at + 24 * 60 * 60_000]
+    const before = [
+      { at: at - 1000, kind: 'state', state: 'starting' },
+      { at, kind: 'state', state: 'busy' },
+      { at: asked, kind: 'wait', phase: 'start', requestId: 'req-1', toolUseId: 'toolu_down', ask: 'permission' },
+      { at: down, kind: 'state', state: 'needs_permission' },
+    ]
+    const read = async (lines: unknown[], live?: boolean) => {
+      const folder = mkdtempSync(join(base, 'states-down-'))
+      writeFileSync(join(folder, `${SESSION}.jsonl`), lines.map(line).join(''))
+      const turn = (await workerOf(home).port.agentTurn(transcript, { at }, folder, live)).turn!
+      return { wait: turn.waits.map((wait) => [wait.start, wait.end]), call: turn.sections[0]!.calls[0]!.end }
+    }
+    // Started again a day later: the wait and the call end at the last sign of life before.
+    expect(await read([...before, { at: again, kind: 'state', state: 'starting' }], true)).toEqual({ wait: [[asked, down]], call: down })
+    // The Session closed: there.
+    expect(await read([...before, { at: down + 500, kind: 'state', state: 'closed' }], true)).toEqual({ wait: [[asked, down + 500]], call: down + 500 })
+    // Never started again: the wait ends with the journal; while the app runs the Session it goes on.
+    expect((await read(before)).wait).toEqual([[asked, down]])
+    expect(await read(before, true)).toEqual({ wait: [[asked, null]], call: null })
+  })
+
   it('marks the quiet stretches of a turn read from files: 10 minutes or more with no record of the turn, no wait for the person and no Subagent running', async () => {
     const record = (uuid: string, at: string, role: 'user' | 'assistant', content: unknown) =>
       line({ isSidechain: false, sessionId: SESSION, cwd: ROOT, type: role, uuid, timestamp: at, message: role === 'assistant' ? { id: `msg_${uuid}`, role, model: 'claude-opus-5-5', content } : { role, content } })

@@ -51,7 +51,7 @@ import type { WorkTrackSlowSource, WorkTrackView } from '../../shared/ipc/work-t
 import type { Period, SessionInfo, SourceGap, WorkFact, WorkSource, WorkTrackInput } from '../../shared/work-track/facts'
 import { periodBounds, periodKey } from '../../shared/work-track/lanes'
 import { summarize } from '../../shared/work-track/summary'
-import { readSessionStates, sessionStatesFolder, type SessionStateLine } from '../agent/session-states'
+import { journalWaits, readSessionStates, sessionStatesFolder, type SessionStateLine } from '../agent/session-states'
 import { listRuns } from '../autopilot/journal'
 import type { ClientId } from '../clients'
 import { parseRemote } from '../github/remote'
@@ -615,30 +615,6 @@ export const SESSION_WAIT_TITLES: Readonly<Record<'permission' | 'question', str
 /** An error of a Session: its process stopped with one (state `error`), or a part of a turn ended with one. */
 export const SESSION_ERROR_TITLES = { stopped: 'Agent stopped with an error', result: 'Turn ended with an error' } as const
 
-/**
- * The states after which a Session waits for no answer: a wait the journal saw no end of ends there. `starting` — a new
- * process of the Session (resumed after worfy or the Machine went down): no wait outlives the process it was asked in,
- * whose last sign of life is the line before.
- * The end of a turn (`idle`, a `result`) is none: a Subagent in the background waits on (worfy-polish ticket 408).
- */
-const ENDS_WAITS: ReadonlySet<string> = new Set(['starting', 'closed', 'error'])
-
-/**
- * When a wait begun at line `from`, whose own end is not in the journal, was over at the latest: the Session worked
- * (`busy`) with no open request. It leaves `needs_permission` for `busy` only once none is open, and a turn that begins
- * with one open goes on to `needs_permission` at once. Null: no line says so. worfy writes the end of every request,
- * so one is missing only where the write failed or worfy went down.
- */
-function overBy(lines: readonly SessionStateLine[], from: number): number | null {
-  const states = lines.flatMap((line, index) => (line.kind === 'state' ? [{ index, at: line.at, state: line.state }] : []))
-  const free = states.find(({ index, state }, place) => {
-    if (index <= from || state !== 'busy') return false
-    const next = states[place + 1]
-    return states[place - 1]?.state === 'needs_permission' || (next !== undefined && next.state !== 'needs_permission')
-  })
-  return free?.at ?? null
-}
-
 /** Whether a fact lies in the period, as buildSpans of lanes.ts places it: one with no end lasts until `until`. */
 function inPeriod(fact: WorkFact, bounds: { start: number; end: number }, until: number): boolean {
   const start = Date.parse(fact.start)
@@ -648,53 +624,31 @@ function inPeriod(fact: WorkFact, bounds: { start: number; end: number }, until:
 
 /**
  * The waits and errors of one Session's journal of states, by their start:
- * - a Wait for a person's answer from the line that began it to the one that ended it (the same request), past the end
- *   of the turn too; one with no end of its own ends where the Session worked with no request open (overBy), closed or
- *   failed, or at the last line before it started again; with none of these it goes on (`end: null`) while the app runs the Session (`live`), and
- *   ends at the journal's last line when it does not;
+ * - a Wait for a person's answer, ended by the rule of journalWaits (src/main/agent/session-states.ts), which a turn of
+ *   the Sequence reads too; `live`: the app runs the Session;
  * - an error at the moment the Session's process stopped with one or a part of its turn ended with one (not one the
  *   person interrupted).
  * The title is worfy's fixed words; nothing of the request, its tool or the error is in the facts.
  */
 export function sessionStateFacts(sessionId: string, lines: readonly SessionStateLine[], live: boolean): WorkFact[] {
-  const facts: WorkFact[] = []
-  const open = new Map<string, { start: number; ask: 'permission' | 'question'; index: number }>()
   const id = (index: number): string => `session-state:${sessionId}:${index}`
-  const wait = (begun: { start: number; ask: 'permission' | 'question'; index: number }, end: number | null): void => {
-    facts.push({ id: id(begun.index), kind: 'wait', start: iso(begun.start), end: end === null ? null : iso(Math.max(begun.start, end)), outcome: end === null ? null : 'ok', session: sessionId, source: 'session-state', title: SESSION_WAIT_TITLES[begun.ask] })
-  }
+  const facts: WorkFact[] = journalWaits(lines, live).map(({ start, end, ask, index }) => ({
+    id: id(index),
+    kind: 'wait',
+    start: iso(start),
+    end: end === null ? null : iso(end),
+    outcome: end === null ? null : 'ok',
+    session: sessionId,
+    source: 'session-state',
+    title: SESSION_WAIT_TITLES[ask],
+  }))
   const error = (index: number, at: number, title: string): void => {
     facts.push({ id: id(index), kind: 'error', start: iso(at), end: iso(at), outcome: 'failed', session: sessionId, source: 'session-state', title })
   }
-  const endAll = (at: number): void => {
-    for (const begun of open.values()) wait(begun, Math.min(at, overBy(lines, begun.index) ?? at))
-    open.clear()
-  }
   for (const [index, line] of lines.entries()) {
-    switch (line.kind) {
-      case 'wait': {
-        if (line.phase === 'start') {
-          open.set(line.requestId, { start: line.at, ask: line.ask, index })
-          break
-        }
-        const begun = open.get(line.requestId)
-        open.delete(line.requestId)
-        if (begun !== undefined) wait(begun, line.at)
-        break
-      }
-      case 'state':
-        if (line.state === 'error') error(index, line.at, SESSION_ERROR_TITLES.stopped)
-        if (ENDS_WAITS.has(line.state)) endAll(line.state === 'starting' ? (lines[index - 1]?.at ?? line.at) : line.at)
-        break
-      case 'result':
-        if (line.isError && !line.interrupted) error(index, line.at, SESSION_ERROR_TITLES.result)
-        break
-      case 'status':
-        break
-    }
+    if (line.kind === 'state' && line.state === 'error') error(index, line.at, SESSION_ERROR_TITLES.stopped)
+    if (line.kind === 'result' && line.isError && !line.interrupted) error(index, line.at, SESSION_ERROR_TITLES.result)
   }
-  const last = lines.at(-1)
-  for (const begun of open.values()) wait(begun, overBy(lines, begun.index) ?? (live || last === undefined ? null : last.at))
   return facts.sort((a, b) => Date.parse(a.start) - Date.parse(b.start) || a.id.localeCompare(b.id))
 }
 

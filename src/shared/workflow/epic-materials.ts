@@ -81,7 +81,7 @@ export interface MaterialPlanInput {
   paths: MaterialPathRules
 }
 
-const FENCE = /^[ \t]*(`{3,}|~{3,})(.*)$/u
+const FENCE = /^[ \t]*(`{3,}(?=[^`]*$)|~{3,})(.*)$/u
 const INLINE_LINK = /!?\[(?:[^\]\\]|\\.)*\]\(\s*(<[^>\n]*>|[^\s()]+(?:\([^\s()]*\)[^\s()]*)*)(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\s*\)/gu
 const REFERENCE = /^ {0,3}\[[^\]]+\]:\s*(<[^>\n]*>|\S+)/u
 const CODE_SPAN = /(`+)(?:(?!\1)[\s\S])*?\1/gu
