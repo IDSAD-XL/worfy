@@ -9,12 +9,12 @@ disable-model-invocation: true
 One invocation — several modules, each in its own worktree and its own `worfy:implementer` agent.
 A finished module is merged into the night branch `overnight/<date>`. Nothing is merged into the main branch at night:
 for a project with a deploy (`deploy` in the profile is not `null`) a merge into it ships to production (`deploy.how`), so
-the last merge is a human's decision in the morning.
+the last merge is a human's decision in the morning (section 3 says who runs it).
 
 ## Project profile
 
 Everything project-specific — packages, modules, commands, worktrees, GitHub account, deploy — comes from the profile
-(`${CLAUDE_PLUGIN_ROOT}/bin/profile`, contract — `~/.claude/profiles/README.md`). Below, `F <field>` is shorthand
+(`${CLAUDE_PLUGIN_ROOT}/bin/profile`, contract — `${CLAUDE_PLUGIN_ROOT}/profiles/README.md`). Below, `F <field>` is shorthand
 for `"${CLAUDE_PLUGIN_ROOT}/bin/profile" --field <field>` in the project root; in the bash blocks it is declared as a function
 on the first line. The skill is run from the project root (or with `-C <root>` on every `profile` call).
 
@@ -347,12 +347,21 @@ Into the table go only a PR with the gate exit code and a `FAILURE.md` with the 
 |---|---|---|---|---|---|
 | `<name>` | 7 | 1 of 5 → 5 of 5 | #NNN | yes | — |
 
-What is left for the human is to confirm the merge. After their "yes" — two commands in a row, then the production check
-(only if `F deploy` is not `null`; otherwise there is nothing to check after the merge — say so):
+What is left for the human is the merge. Who runs it depends on `F workflow.ci`:
+
+- `pr` — **the human merges the PR on GitHub**: "Create a merge commit" (module commits stay separate; "Squash and
+  merge" if one is needed), then "Delete branch". No agent merges it: the guard hook lets an agent's `gh pr merge` into
+  the main branch through only with a `review` mark on the head, a mark belongs to a ticket, and the night has none. Do not
+  run the command, and do not look for a way past the refusal. The report gives the PR's link and says this; the
+  human writes "merged", and the session goes on with the production check.
+- `batch` — the session merges after the human's "yes":
 
 ```bash
-gh pr merge <N> --merge --delete-branch      # module commits stay separate; --squash if one is needed
+gh pr merge <N> --merge --delete-branch      # workflow.ci batch only; module commits stay separate, --squash if one is needed
 ```
+
+After the merge comes the production check (only if `F deploy` is not `null`; otherwise there is nothing to check after
+the merge — say so). `gh pr view <N> --json state -q .state` must print `MERGED` first.
 
 The check waits for CI: start it with `run_in_background: true` and `timeout: 7200000`, and end the turn (the session
 died — start it again):
@@ -377,8 +386,8 @@ The expectation is `F deploy.production_expect`: a non-zero `EXIT`, an empty `co
 
     — Stage: outside epics (overnight run)
     — Now: <modules merged into the night branch, how many in FAILURE, state of the integration PR>
-    — Next: confirm the merge of PR #<N>
-    — Waiting: a "yes" to the merge into the main branch, or a triage of FAILURE
+    — Next: <workflow.ci pr: merge PR #<N> on GitHub; batch: confirm the merge of PR #<N>>
+    — Waiting: <the merge on GitHub, or a "yes" to it>, or a triage of FAILURE
 
 The four labels are what worfy parses; the values are in `F language.reports`.
 
