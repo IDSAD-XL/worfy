@@ -99,15 +99,24 @@ Linked machine: Report собирает каждая Machine о себе; кан
 Каждый test красный без своего изменения; в «Итог» — какой mutant это показал.
 
 - [ ] Unit test: одна ошибка на двух установках с разными именами Project-ов, папок и пользователей даёт один fingerprint; разные метки — разные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/insights-fingerprint.test.ts` exit 0 · mac - · 158dde81a2f250c7e8d2fed9e77424685f0f9524
 - [ ] Unit test: набор fixture (имя Project-а, ветка, путь macOS и Windows, пользователь, компьютер, ключ, email, своё слово): ни одно значение не найдено
   в байтах файла `outbox/`, в том числе в `template`, `functions` и `context`.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/insights-clean.test.ts test/unit/insights-collect.test.ts` exit 0 · mac - · 158dde81a2f250c7e8d2fed9e77424685f0f9524
 - [ ] Unit test: лишнее поле на каждом уровне схемы — отказ; 51 группа, 4 примера и 301 знак — отказ.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/insights-schema.test.ts` exit 0 · mac - · 158dde81a2f250c7e8d2fed9e77424685f0f9524
 - [ ] Unit test: ошибка внутри очистки — запись пропущена, сырого текста на диске нет.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/insights-collect.test.ts` exit 0 · mac - · 158dde81a2f250c7e8d2fed9e77424685f0f9524
 - [ ] Unit test: каждая причина остановки отнесена к одному из двух списков; `user-stop` в Report не попал.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/insights-fingerprint.test.ts test/unit/insights-collect.test.ts` exit 0 · mac - · 158dde81a2f250c7e8d2fed9e77424685f0f9524
 - [ ] Unit test: 9 коротких блоков main thread — нет группы, 10 — есть, один на 2,1 s — есть.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/insights-fingerprint.test.ts test/unit/insights-collect.test.ts` exit 0 · mac - · 158dde81a2f250c7e8d2fed9e77424685f0f9524
 - [ ] Unit test: 31-й файл и файл старше 14 дней удалены; Report больше 64 KB ужат, а не потерян.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/insights-collect.test.ts` exit 0 · mac - · 158dde81a2f250c7e8d2fed9e77424685f0f9524
 - [ ] Unit test: перезапуск в середине дня не теряет и не удваивает счёт.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/insights-collect.test.ts` exit 0 · mac - · 158dde81a2f250c7e8d2fed9e77424685f0f9524
 - [ ] Unit test: без адреса сборщик не создаёт ни файла, ни подписки.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/insights-start.test.ts` exit 0 · mac - · 158dde81a2f250c7e8d2fed9e77424685f0f9524
 - [ ] 20 случайных меток `console.warn/error` из `src/main` прочитаны глазами: какие несут текст пользователя — список и решение по ним в «Итог».
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
 - [ ] `ci-ok` зелёный на head PR.
