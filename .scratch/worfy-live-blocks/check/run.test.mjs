@@ -42,7 +42,8 @@ say(node('--score', out).code === 2, 'an answer with an error: no verdict', 'a v
 const again = node('--again', out)
 say(again.code === 0 && (again.text.match(/^done /gm) ?? []).length === 1, '--again asks only for the broken answer', again.text.slice(-300))
 say(node('--reparse', out).code === 0, '--reparse reads the saved answers', 'failed')
-const { HX_TOKEN_FILE: _, ...without } = env
+const without = { ...env }
+delete without.HX_TOKEN_FILE
 const bare = spawnSync(process.execPath, [join(HERE, 'run.mjs')], { env: without, encoding: 'utf8' })
 say(bare.status === 1 && /HX_TOKEN_FILE/.test(bare.stderr), 'no token file: a refusal', bare.stderr)
 rmSync(box, { recursive: true, force: true })
