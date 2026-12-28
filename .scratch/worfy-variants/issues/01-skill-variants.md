@@ -102,9 +102,9 @@ Ticket 02 узнаёт набор.
   - evidence: test-run pass · `bash harness/bin/tests/plugin-neutral.test.sh` exit 0, `bash harness/bin/tests/skill-blocks.test.sh` exit 0 · mac - · c1017794759abc340b7474c5ca5aeffd41b3c43a
 - [ ] `pnpm eval:harness -- --changed origin/main` (сначала `--dry-run`): три case-а `trigger-variants-*` и `variants-three-screens` прошли; отдельно прошли
       `trigger-prototype-1`, `-2` и `-not`: новый skill не перехватывает фразы соседа. Строки `eval:harness …` — в описании PR.
-  - evidence: test-run pass · `node scripts/eval-harness.mjs --changed origin/main` exit 0: trigger-variants-1, -2, -not and variants-three-screens, each 3 of 3; `--case trigger-prototype-*` exit 0: 3 of 3 each · mac - · 376a71253bc5580753777eb975c5205553b1e0fc
+  - evidence: test-run pass · `node scripts/eval-harness.mjs --changed origin/main` exit 0: trigger-variants-1, -2, -not and variants-three-screens, each 3 of 3; `--case trigger-prototype-*` exit 0: 3 of 3 each · mac - · a027e3520f48584c663bd59e6145990ab7f5128a
 - [ ] Case `variants-three-screens`: без ответа человека не создано ни одного файла варианта, направлений ровно три.
-  - evidence: test-run pass · `node scripts/eval-harness.mjs --changed origin/main` exit 0: variants-three-screens 3 of 3, no file, Card or Subagent before the answer, three directions · mac - · 376a71253bc5580753777eb975c5205553b1e0fc
+  - evidence: test-run pass · `node scripts/eval-harness.mjs --changed origin/main` exit 0: variants-three-screens 3 of 3, no file, Card or Subagent before the answer, three directions · mac - · a027e3520f48584c663bd59e6145990ab7f5128a
 - [ ] В «Итог» записаны порог похожести с девятью числами, tokens и доля недели.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 

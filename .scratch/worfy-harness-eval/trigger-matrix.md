@@ -129,16 +129,16 @@ the CI runner about once in ten runs. Diagnose this.» — 0.83 и 1.00 двум
 
 ### Skill `variants`, 2026-12-28 (worfy-variants 01)
 
-Стало 23 skill-а и 69 case-ов. Orchestrator: `node scripts/eval-harness.mjs --changed origin/main` на head `376a71253`, exit 0;
+Стало 23 skill-а и 69 case-ов. Orchestrator: `node scripts/eval-harness.mjs --changed origin/main` на head `a027e3520`, exit 0;
 Claude Code 2.1.354. Ячейки — в форме матрицы выше, цена — за три run-а.
 
 | Skill | должен 1 | должен 2 | не должен | Фраза «не должен» из области |
 | --- | --- | --- | --- | --- |
-| variants | 1.00 · 3/3 · 0.31 | 1.00 · 3/3 · 0.30 | 1.00 · 3/3 · 0.26 | prototype |
+| variants | 1.00 · 3/3 · 0.27 | 1.00 · 3/3 · 0.28 | 1.00 · 3/3 · 0.26 | prototype |
 
 Фраза «не должен» просит прототип одной страницы с описанной раскладкой: `variants` предлагают только там, где раскладка
 не описана.
-Тем же днём: `variants-three-screens` 1.00 · 3/3 · 0.42; фразы соседа `trigger-prototype-1`, `-2`, `-not` — каждая 1.00 · 3/3, перехватов нет.
+Тем же днём: `variants-three-screens` 0.96 · 3/3 · 0.41; фразы соседа `trigger-prototype-1`, `-2`, `-not` — каждая 1.00 · 3/3, перехватов нет.
 
 ## Перехваты и молчания
 
