@@ -32,3 +32,22 @@ Source: поиск ошибок 2026-12-28, чтение областей «sess
 ## Где в коде
 
 - `src/main/agent/orchestrator.ts`, `resume.ts`, `node-sessions.ts`, `session.ts`, `session-states.ts`, `src/renderer/canvas/nodes/SessionNode.tsx`, `OrchestratorNode.tsx`
+
+## Итог
+
+- **Одно правило.** `closeRefusal` (`resume.ts`) спрашивают Close Session Node, `agent.close` и New Orchestrator Session. Работающий ход — отказ, даже
+  когда state говорит `needs_permission` из-за вопроса фонового Subagent-а (`Session.turnWorks`). Живые фоновые задачи — отказ с их числом, пока человек не
+  согласился завершить столько же: ответ несёт `endTasks`, и задача, начатая после вопроса, спрашивает заново.
+- **Окна.** Node показывает вопрос с Cancel и «Close anyway» / «Start anyway»; Interrupt есть и в `needs_permission`. Строка «Not cached any more» при живых
+  задачах вместо кнопки говорит «2 background tasks run: no new Session now», а отказ main пишет словами, не только в tooltip.
+- **Старт после Close.** `SessionRegistry.start` ждёт выхода процесса закрытой Session того же разговора, кто бы её ни закрыл; уходящие процессы самого worfy
+  больше не считаются терминалом. Настоящий терминал отказывает как прежде.
+- **`/clear`.** Файл журнала состояний остаётся у прежнего разговора (ожидания закончены, `closed`), итог стоимости процесса идёт дальше. «Run wave» из очереди получает
+  Binding с началом своего хода, в том разговоре, где он идёт.
+- **Закрытая Session.** Сообщение в Session view сначала открывает Orchestrator (`orchestrator.open`) или Session Node (`sessions.start`). `/btw` ничего не открывает.
+- **Пункт 8, возврат на прежний Vendor.** Кнопка начинает новый разговор, как говорит её имя; прежний продолжает только следующий старт worfy
+  (`codex-orchestrator.test.ts`). Код верен, фраза в `docs/features/sessions.md` исправлена.
+- **Пункт 8, picker «Plan only».** По коду worfy передаёт `permissionMode` события `status`, а настройки не меняет. Выходит ли настоящий агент из plan сам после
+  одобренного плана, видно только по его записи: здесь его не запускали. Не проверено, кода нет.
+- **Известные границы.** О Subagent-ах Codex, работающих после хода, worfy не знает, и Close о них не спрашивает. Файл, брошенный в поле закрытого Orchestrator-а, по-прежнему не
+  прикладывается, пока сообщение его не открыло.
