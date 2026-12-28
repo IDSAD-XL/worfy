@@ -609,7 +609,7 @@ function isNameAt(text: string, start: number, end: number, bare: boolean): bool
   return isNameOfSecret(bare ? withoutClosingMarks(value) : value)
 }
 
-/** The password of a URL from `start` to `end`. `first`: its first `@`, or `end` when it has none. */
+/** The password of a URL from `start` to `end`. `first`: where the part of it ends that is a value by itself. */
 interface UrlPassword {
   start: number
   first: number
@@ -617,35 +617,37 @@ interface UrlPassword {
   hasUser: boolean
 }
 
+/**
+ * The passwords of the URLs of `text` that are no reference. The part before its first `@` is a value by itself, for a later
+ * text may have it alone; a password with a `/` or a `'` in it, or with no value before the `@` (`@Kq9`, `$PW@2024`), has none.
+ * One with a placeholder in that part, or anywhere when it has none, is left out: a masked text gives nothing more to hide.
+ */
 function urlPasswords(text: string): UrlPassword[] {
   return [...text.matchAll(URL_PASSWORD)].flatMap(({ 0: url, indices }) => {
     const [start, end] = indices?.groups?.value ?? [0, 0]
-    return end > start ? [{ start, first: text.indexOf('@', start), end, hasUser: !url.startsWith('://:') }] : []
+    const value = text.slice(start, end)
+    if (value === '' || !isLiteral(value)) return []
+    const before = /[/']/.test(value) ? '' : (value.split('@', 1)[0] ?? '')
+    const first = before !== '' && isLiteral(before) ? before.length : 0
+    if ((first > 0 ? before : value).match(PLACEHOLDER) !== null) return []
+    return [{ start, first: start + first, end, hasUser: !url.startsWith('://:') }]
   })
 }
 
-/**
- * The passwords of the URLs with a user, or of those without, each up to its first `@`. What goes on behind it is a find of its
- * own (findUrlRests), as what goes on past a mark in a line `NAME=value` is.
- */
+/** The passwords of the URLs with a user, or of those without: of each the part that is a value by itself. */
 function findUrlPasswords(text: string, hasUser: boolean): Found[] {
   return urlPasswords(text).flatMap((url) => {
-    const value = text.slice(url.start, url.first)
     // `token` is a password when more of one follows it: `token@2024`.
-    if (url.hasUser !== hasUser || !isUrlValue(value) || (url.first === url.end && isNameOfSecret(value))) return []
-    return [{ start: url.start, end: url.first, type: 'PASSWORD' }]
+    const isName = url.first === url.end && isNameOfSecret(text.slice(url.start, url.end))
+    return url.first === url.start || url.hasUser !== hasUser || isName ? [] : [{ start: url.start, end: url.first, type: 'PASSWORD' }]
   })
 }
 
-const isUrlValue = (value: string): boolean => value !== '' && isLiteral(value)
-
-/** What of the password of a URL stands from its first `@` on; the whole of it when nothing before that is a value (`@Kq9`, `$PW@2024`). */
+/** What the passwords of the URLs have behind that part, as what goes on past a mark in a line `NAME=value`, or the whole of one without it. */
 function findUrlRests(text: string): Found[] {
-  return urlPasswords(text).flatMap(({ start, first, end }): Found[] => {
-    if (first === end) return []
-    if (isUrlValue(text.slice(start, first))) return [{ start: first, end, type: 'PASSWORD', rest: true }]
-    return isLiteral(text.slice(start, end)) ? [{ start, end, type: 'PASSWORD' }] : []
-  })
+  return urlPasswords(text).flatMap(({ start, first, end }): Found[] =>
+    first === end ? [] : [{ start: first, end, type: 'PASSWORD', ...(first > start && { rest: true }) }],
+  )
 }
 
 /** The passwords of the user options of curl, wget and httpie. Each argument is read once, so the search is linear. */
@@ -1184,13 +1186,13 @@ export function findValues(text: string, categories: ReadonlySet<MaskingCategory
   const columns = findDumpValues(text)
     .filter(({ start, end, type }) => categories.has(VALUE_TYPES[type]) && !(VALUE_TYPES[type] === 'secrets' && isNameOfSecret(text.slice(start, end))))
     .map((found) => ({ ...found, rank: -1 }))
-  const candidates = columns.concat(
+  const candidates: (Found & { rank: number })[] = columns.concat(
     detectors.flatMap((detector, rank) =>
       categories.has(VALUE_TYPES[detector.type]) ? detector.find(text, bareEnd).map((found) => ({ ...found, rank })) : [],
     ),
   )
   // `Kq9x@7Wz2@db.example.com` of a URL has no email in it: of `7Wz2@db.example.com` the part from the `@` on is left, a rest.
-  const closing = new Set(categories.has('secrets') ? urlPasswords(text).flatMap(({ start, end }) => (/[@/']/.test(text.slice(start, end)) ? [end] : [])) : [])
+  const closing = new Set(categories.has('secrets') ? urlPasswords(text).flatMap(({ first, end }) => (first < end ? [end] : [])) : [])
   for (const email of closing.size > 0 ? candidates.filter(({ type }) => type === 'EMAIL') : []) {
     const at = text.indexOf('@', email.start)
     if (closing.has(at)) Object.assign(email, { start: at, rest: true })
