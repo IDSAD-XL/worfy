@@ -10,10 +10,12 @@
 // Harness scripts get: the user's ssh agent and credential helpers), a timeout, and no automatic maintenance. Nothing
 // may ask the user anything: no terminal prompt, no credential helper's window (Git Credential Manager), no ssh
 // passphrase or host-key question — a fetch that would need one fails, and the list says so after 10 minutes. It writes only what any fetch writes: objects and `refs/remotes/origin/<main>`. It touches no working
-// tree, index, HEAD or local branch, and it writes no FETCH_HEAD (ADR-0107 on ADR-0005).
+// tree, index, HEAD or local branch, and it writes no FETCH_HEAD (ADR-0107 on ADR-0005). From GitHub it goes under the
+// account the Project's Profile names (src/main/github/account-git.ts; worfy-polish ticket 578).
 import { execFile } from 'node:child_process'
 import { posix, win32 } from 'node:path'
 import { validBranchName } from '../git/branch-name'
+import { withAccess, type GitAccess, type GitAccountAccess } from '../github/git-access'
 import type { HarnessScriptEnvSource } from '../harness/script-env'
 import { gitEnv } from './main-ref'
 
@@ -136,8 +138,23 @@ export function setFetchGuard(next: FetchGuard | null): FetchGuard | null {
   return previous
 }
 
-/** The real fetch: git with the scripts' environment (`env`, the login shell's), nothing interactive, a timeout. */
-export function gitFetch(env: HarnessScriptEnvSource, timeoutMs: number = FETCH_TIMEOUT_MS): FetchRunner {
+/** What `work` gives, unless `signal` comes first: a gh that waits for a keychain holds up no close. */
+function unlessAborted<T>(signal: AbortSignal, work: T | Promise<T>): Promise<T> {
+  return new Promise((resolvePromise, reject) => {
+    const abort = (): void => reject(new Error('the fetch was stopped'))
+    if (signal.aborted) return abort()
+    signal.addEventListener('abort', abort, { once: true })
+    void Promise.resolve(work)
+      .then(resolvePromise, reject)
+      .finally(() => signal.removeEventListener('abort', abort))
+  })
+}
+
+/**
+ * The real fetch: git with the scripts' environment (`env`, the login shell's), nothing interactive, a timeout. `access`: the
+ * Project's GitHub account for it; without one git goes by its own configuration.
+ */
+export function gitFetch(env: HarnessScriptEnvSource, timeoutMs: number = FETCH_TIMEOUT_MS, access?: GitAccountAccess): FetchRunner {
   return async (root, branch, signal) => {
     const base = await env()
     // A branch name is passed to git only when it reads as one, and by its full ref: never an option, never a refspec (`+x`).
@@ -145,18 +162,25 @@ export function gitFetch(env: HarnessScriptEnvSource, timeoutMs: number = FETCH_
     const remote = await remoteOf(root, gitEnv(base), signal)
     guard?.(root, remote.url)
     const sshCommand = nonEmpty(base.GIT_SSH_COMMAND) === null ? remote.sshCommand : null
-    await new Promise<void>((resolvePromise, reject) => {
-      execFile(
-        'git',
-        [...FETCH_CONFIG, 'fetch', '--quiet', '--prune', '--no-write-fetch-head', 'origin', `refs/heads/${branch}`],
-        { cwd: root, env: fetchEnv(base, sshCommand), timeout: timeoutMs, signal, encoding: 'utf8', windowsHide: true },
-        (error, _stdout, stderr) => {
-          if (!error) return resolvePromise()
-          // Anywhere in what it wrote: a banner of the server or a warning of ssh may come first.
-          reject(new (NO_REMOTE_BRANCH.test(stderr) ? NoRemoteBranch : Error)(failureLine(stderr, error)))
-        },
-      )
-    })
+    const environment = fetchEnv(base, sshCommand)
+    const as: GitAccess | undefined = await unlessAborted(signal, access?.(root, remote.url, environment))
+    const attempt = (each: Readonly<Record<string, string | undefined>>, limitMs: number): Promise<{ ok: boolean; stopped: boolean; stderr: string; error: Error | null }> =>
+      new Promise((resolvePromise) => {
+        execFile(
+          'git',
+          [...FETCH_CONFIG, 'fetch', '--quiet', '--prune', '--no-write-fetch-head', 'origin', `refs/heads/${branch}`],
+          { cwd: root, env: each, timeout: limitMs, signal, encoding: 'utf8', windowsHide: true },
+          (error, _stdout, stderr) => resolvePromise({ ok: error === null, stopped: error?.killed === true, stderr, error }),
+        )
+      })
+    const { run, refusal } = as === undefined ? { run: await attempt(environment, timeoutMs), refusal: null } : await withAccess(as, timeoutMs, attempt)
+    const { error, stderr } = run
+    if (error === null) return
+    const line = failureLine(stderr, error)
+    const said = as?.clean(line) ?? line
+    // Anywhere in what it wrote: a banner of the server or a warning of ssh may come first.
+    if (NO_REMOTE_BRANCH.test(stderr)) throw new NoRemoteBranch(said)
+    throw new Error(refusal === null ? said : `${refusal}. git said: ${said}`)
   }
 }
 

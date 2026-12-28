@@ -15,8 +15,8 @@
 // stops before it closes the Sessions at quit, so the file keeps the Sessions the quit cut off.
 //
 // Every Session of the registry masks its messages (worfy-prompt-privacy ticket 03, appSessionMasking), and the tables
-// of Sessions without history left are pruned once, as the registry is made (pruneMaskingTables).
-import { join } from 'node:path'
+// of Sessions without history left are pruned once, as the registry is made (pruneMaskingTables), with the masked copies of
+// their attached files.
 import { app } from 'electron'
 import { messageHabits } from '../../shared/habits'
 import { CATEGORIES, enabledCategories, LEVELS } from '../../shared/masking/categories'
@@ -26,6 +26,7 @@ import { isArchived } from '../../shared/layout/types'
 import type { AutoApprovalMode } from '../../shared/settings/app-settings'
 import { appHabitStore, type HabitStore } from '../habits/store'
 import { layoutStore } from '../layout/store'
+import { dropMaskedCopies, maskedCopiesDir, waitingMessages } from '../masking/copies'
 import { appMaskingStore, sessionHistoryLeft, type HistoryHomes, type MaskedNode, type MaskingStore } from '../masking/store'
 import { exposeBrowserToolsToFakeAgent } from '../mcp/browser-server'
 import { projectForCwd, projectOfFolder } from '../projects/project-of-folder'
@@ -137,7 +138,7 @@ export function appSessionMasking(): SessionMasking {
       return memory?.hadTable === true ? DEFAULT_MASKING : null
     },
     store,
-    copiesDir: join(dataRoot(), 'attachments', 'masked'),
+    copiesDir: maskedCopiesDir(dataRoot()),
     // «Always mask» of the input field (ticket 06): onto the own word list in the same store, as Project settings keep it.
     addOwnWord: (cwd, word) => {
       const project = projectOfFolder(projectStore().list(), cwd)
@@ -191,8 +192,18 @@ const onCanvas = ({ projectId, nodeId }: MaskedNode): boolean => layoutStore().g
  * (src/main/storage/vendor-homes.ts, worfy-polish ticket 234), so a Session of CLAUDE_CONFIG_DIR keeps its table.
  * The last table of a Node on the Canvas stays without history too: the Node's draft may hold its placeholders
  * (worfy-polish ticket 308). Never throws: a prune that fails keeps every table till the next start.
+ *
+ * With `root`, worfy's data folder, the masked copies of attached files that no Session has go next (dropMaskedCopies). The
+ * messages of before the restart are read first, before anything takes them out of their files; when one of these cannot be
+ * read, every copy stays.
  */
-export async function pruneMaskingTables(store: Pick<MaskingStore, 'pruneWithoutHistory'>, homes?: HistoryHomes): Promise<void> {
+export async function pruneMaskingTables(store: Pick<MaskingStore, 'pruneWithoutHistory'> & Partial<Pick<MaskingStore, 'copies'>>, homes?: HistoryHomes, root?: string): Promise<void> {
+  let waiting: string | null = null
+  try {
+    if (root !== undefined) waiting = waitingMessages(root)
+  } catch (error) {
+    console.warn('[masking] no masked copy of an attached file is deleted: the messages that wait could not be read', error)
+  }
   try {
     if (homes === undefined && !(await homesKnown())) {
       // A table deleted is not made again: with the folders not all known, a Session's history may lie in one left out.
@@ -200,7 +211,10 @@ export async function pruneMaskingTables(store: Pick<MaskingStore, 'pruneWithout
       return
     }
     const folders = homes ?? { claudeHomes: await claudeHomes(), codexHomes: await codexHomes() }
+    const before = store.copies?.()
     await store.pruneWithoutHistory((session) => sessionHistoryLeft(session, folders), onCanvas)
+    const now = store.copies?.()
+    if (root !== undefined && waiting !== null && before !== undefined && now !== undefined) await dropMaskedCopies(root, { before, now, waiting })
   } catch (error) {
     console.warn('[masking] could not prune the tables of Sessions without history', error)
   }
@@ -252,7 +266,7 @@ export function sharedRegistry(): SessionRegistry {
       appSessionHabits(),
       sessionApprovesAll(() => projectStore().list(), (projectId) => autoApprovalMode(projectId)),
     )
-    void pruneMaskingTables(appMaskingStore())
+    void pruneMaskingTables(appMaskingStore(), undefined, dataRoot())
     const live = liveSessionsOf(registry, (projectId) => {
       // Asked every time, so a Project removed from the list is refused and its folder is not made again.
       const projects = projectStore()

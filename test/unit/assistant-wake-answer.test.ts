@@ -237,7 +237,7 @@ describe('the items of a wake that got no answer', () => {
     await pass(24 * HOUR)
     expect([wakes, carried('BAD-ITEM').length]).toEqual([WAKE_TRIES_MAX, WAKE_TRIES_MAX])
     // The user hears of it with the run that broke last, once.
-    expect(runs.map((run) => run.stuck)).toEqual([null, null, { itemId: 'BAD-ITEM' }])
+    expect(runs.map((run) => run.stuck)).toEqual([null, null, { itemId: 'BAD-ITEM', next: 'sooner' }])
     arrive('GOOD-ITEM')
     await pass(HOUR)
     expect(runs.at(-1)).toMatchObject({ outcome: 'answered' })
@@ -269,7 +269,7 @@ describe('the items of a wake that got no answer', () => {
     arrive('RUN-GOOD', { source: 'autopilot', kind: 'run-stopped' })
     await pass(24 * HOUR)
     expect(carried('RUN-GOOD')).toEqual([0])
-    expect(runs.flatMap((run) => run.stuck ?? [])).toEqual([{ itemId: 'UNWRITABLE' }])
+    expect(runs.flatMap((run) => run.stuck ?? [])).toEqual([{ itemId: 'UNWRITABLE', next: 'sooner' }])
     // The two together, the good one alone, the other one alone.
     expect(runs).toHaveLength(2 + WAKE_TRIES_MAX)
   })

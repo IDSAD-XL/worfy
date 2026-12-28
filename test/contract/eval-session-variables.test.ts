@@ -18,6 +18,7 @@ const NAME = /^WORFY_[A-Z0-9_]+$/
 /** The names the code sets that no Session gets, each with the process it is for. */
 const NOT_OF_A_SESSION: Readonly<Record<string, string>> = {
   WORFY_CODEX_SCRIPTS: 'the fake Codex of the tests (src/main/vendors/codex/launch.ts)',
+  WORFY_GIT_TOKEN: "one git command of worfy's own over the network, under the GitHub account of the Project (src/main/github/account-git.ts)",
   WORFY_PROCESS_IDS: 'the PowerShell that reads the processes on Windows (src/main/claude-home/registry.ts)',
   WORFY_REGISTRY_HIVE: 'the PowerShell that reads the registry on Windows (src/main/agent/env.ts)',
   WORFY_REGISTRY_STAND_IN: 'only read: the registry of an e2e sandbox (src/main/agent/env.ts)',

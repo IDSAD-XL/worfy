@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { findStatusBlock } from '../../src/shared/agent/status-block'
+import { ms } from '../time-scale'
 
 // Samples shaped like the closing lines of real orchestrator answers: the four-line block of the
 // orchestrator rules («— Stage / — Now / — Next / — Waiting»), often indented as a code block. The
@@ -128,8 +129,9 @@ describe('findStatusBlock', () => {
 
   describe('long lines', () => {
     // Parsing runs in the Electron main process on every answer: a line with a long run of spaces
-    // must not make the match take seconds. The bound is generous so the test is not flaky.
-    const SPACES = ' '.repeat(50_000)
+    // must not make the match take seconds. The bound is generous so the test is not flaky,
+    // and the run long enough that a match that backtracks takes longer than the bound times its multiplier.
+    const SPACES = ' '.repeat(200_000)
 
     it('returns quickly, and finds nothing, when a value of a full block is a long run of spaces broken by a carriage return or a line separator', () => {
       // The break is followed by text: a \r right before the \n of the next line is a CRLF ending.
@@ -138,7 +140,7 @@ describe('findStatusBlock', () => {
         lines[1] = `— Now:${SPACES}${end}${SPACES}x`
         const started = performance.now()
         expect(findStatusBlock(lines.join('\n'))).toBeNull()
-        expect(performance.now() - started).toBeLessThan(1000)
+        expect(performance.now() - started).toBeLessThan(ms(1000))
       }
     })
 
@@ -155,7 +157,7 @@ describe('findStatusBlock', () => {
       lines[1] = `${SPACES}—${SPACES}Now${SPACES}:${SPACES}x${SPACES}`
       const started = performance.now()
       const block = findStatusBlock(lines.join('\n'))
-      expect(performance.now() - started).toBeLessThan(1000)
+      expect(performance.now() - started).toBeLessThan(ms(1000))
       expect(block?.now).toBe('x')
       expect(block?.text.split('\n')[1]).toBe(`—${SPACES}Now${SPACES}:${SPACES}x`)
     })

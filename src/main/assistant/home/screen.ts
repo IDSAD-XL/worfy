@@ -9,7 +9,7 @@
 // - Names: outward() on what leaves, turn() on what comes, both by turnScreen() and turnInput(). No id with a source's text in it goes.
 import type { AttentionItem } from '../../../shared/assistant/attention'
 import { foreignOf } from '../../../shared/assistant/foreign'
-import type { JournalRow, OpenTarget, PrepareView, WindowItem, WindowProposal } from '../../../shared/assistant/window'
+import type { JournalRow, OpenTarget, PrepareView, StartedView, WindowItem, WindowProposal } from '../../../shared/assistant/window'
 import type { HomeOp, HomeScreen } from '../../../shared/ipc/assistant-home-view'
 import { redactSecrets } from '../../../shared/terminal-ai/redact'
 import { maskedQuote, type LinkedText } from '../../agent/client-events'
@@ -47,7 +47,7 @@ export function homeScreen(section: AssistantWindow, textsOf: TextsOf): HomeScre
   const windowItem = (item: WindowItem): WindowItem => {
     const own = itemOf.get(item.id)
     const hide = hideItem(own)
-    const { subject, outside, snoozedUntil, cardSeen, events, unavailable } = item
+    const { subject, outside, snoozedUntil, cardSeen, events, unavailable, started } = item
     return {
       id: item.id,
       title: lineOf(item.title, own?.whole, hide),
@@ -67,6 +67,7 @@ export function homeScreen(section: AssistantWindow, textsOf: TextsOf): HomeScre
       outside: outside === null ? null : { author: hide(outside.author), at: hide(outside.at), url: hide(outside.url) },
       proposalId: item.proposalId,
       prepare: prepareOf(item.prepare, hide),
+      ...(started === undefined ? {} : { started }),
       open: openOf(item.open, hide),
       rating: item.rating,
       ...(snoozedUntil === undefined ? {} : { snoozedUntil }),
@@ -80,12 +81,13 @@ export function homeScreen(section: AssistantWindow, textsOf: TextsOf): HomeScre
     const of = hideItem(about.get(proposal.id))
     const projectId = proposal.prepare?.projectId ?? (proposal.schedule == null ? null : section.projectOfSchedule(proposal.schedule))
     const hide: Hide = (text) => (projectId === null ? of(text) : hideOf(projectId, null)(of(text)))
-    const { change } = proposal
+    const { change, started } = proposal
     return {
       id: proposal.id,
       title: hide(proposal.title),
       why: hide(proposal.why),
       prepare: prepareOf(proposal.prepare, of),
+      ...(started === undefined ? {} : { started }),
       change:
         change === null
           ? null
@@ -149,18 +151,20 @@ export function homeScreen(section: AssistantWindow, textsOf: TextsOf): HomeScre
 /** `screen` with every Project, item and duty in it named by `names`; what is of an item that has none goes, but for a line of the journal. */
 export function turnScreen(screen: HomeScreen, names: Names): HomeScreen {
   const prepare = (of: PrepareView | null): PrepareView | null => (of === null ? null : { ...of, projectId: names.project(of.projectId) })
-  const open = (target: OpenTarget | null): OpenTarget | null => (target === null || !('projectId' in target) ? target : { ...target, projectId: names.project(target.projectId) })
+  const target = (of: OpenTarget): OpenTarget => ('projectId' in of ? { ...of, projectId: names.project(of.projectId) } : of)
+  const open = (of: OpenTarget | null): OpenTarget | null => (of === null ? null : target(of))
+  const started = (of: StartedView | undefined): { started?: StartedView } => (of === undefined ? {} : { started: { ...of, open: target(of.open) } })
   const itemOf = (item: WindowItem): WindowItem[] => {
     const id = names.item(item.id)
     if (id === null) return []
-    return [{ ...item, id, projectId: item.projectId === null ? null : names.project(item.projectId), duty: item.duty === null ? null : { ...item.duty, id: names.duty(item.duty.id) }, prepare: prepare(item.prepare), open: open(item.open) }]
+    return [{ ...item, id, projectId: item.projectId === null ? null : names.project(item.projectId), duty: item.duty === null ? null : { ...item.duty, id: names.duty(item.duty.id) }, prepare: prepare(item.prepare), ...started(item.started), open: open(item.open) }]
   }
   return {
     ...screen,
     items: screen.items.flatMap(itemOf),
     snoozed: screen.snoozed.flatMap(itemOf),
     hidden: screen.hidden.flatMap(({ item, rule }) => itemOf(item).map((turned) => ({ item: turned, rule }))),
-    proposals: screen.proposals.map((proposal) => ({ ...proposal, prepare: prepare(proposal.prepare) })),
+    proposals: screen.proposals.map((proposal) => ({ ...proposal, prepare: prepare(proposal.prepare), ...started(proposal.started) })),
     journal: screen.journal.map((row) => ({
       ...row,
       id: journalIdWith(row.id, names.item) ?? row.id,

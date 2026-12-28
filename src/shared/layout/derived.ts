@@ -8,7 +8,9 @@
 // and only a whole frame is moved, by the user. An agent refers to an Epic or a Ticket through
 // `link_card`.
 
-import { isArchived, type ArchiveRecord } from './types'
+import { ORCHESTRATOR_KIND } from '../ipc/orchestrator'
+import { SESSION_NODE_KIND } from '../ipc/sessions'
+import { isArchived, type ArchiveRecord, type LayoutNode } from './types'
 
 export const EPIC_FRAME_KIND = 'epic-frame'
 export const TICKET_KIND = 'ticket'
@@ -54,6 +56,26 @@ export function stillInBatch(nodes: readonly { id: string; archived?: ArchiveRec
   const inBatch = new Set(nodes.filter((node) => node.archived?.batch === batch).map((node) => node.id))
   return among === undefined ? [...inBatch] : among.filter((id) => inBatch.has(id))
 }
+
+/** The Session a Session Node or the Orchestrator's Node shows; null for any other Node. */
+export function sessionOfNode(node: Pick<LayoutNode, 'kind'> & { data?: LayoutNode['data'] | undefined }): string | null {
+  if (node.kind !== SESSION_NODE_KIND && node.kind !== ORCHESTRATOR_KIND) return null
+  const id = node.data?.sessionId
+  return typeof id === 'string' && id !== '' ? id : null
+}
+
+/**
+ * Why `node`, taken off the Canvas, does not come back among `nodes`: its Session was continued or shown again since, on
+ * a Node of its own, and with both it is on the Canvas twice. A Node of `beside`, there as this one was taken, is no
+ * reason: the person gets back what they had. For the Trash and for ⌘Z of Remove; undefined when it may come back.
+ */
+export function otherNodeReason(node: Parameters<typeof sessionOfNode>[0], nodes: readonly LayoutNode[], beside: readonly string[]): string | undefined {
+  const session = sessionOfNode(node)
+  const other = session === null ? undefined : nodes.find((each) => sessionOfNode(each) === session && !beside.includes(each.id))
+  if (other === undefined) return undefined
+  return `This Session has another Node ${isArchived(other) ? 'in the Archive: restore that one' : other.hidden ? 'that is hidden: show that one' : 'on the Canvas already'}`
+}
+
 export const ticketNodeId = (epic: string, num: number): string => `ticket:${epic}/${num}`
 
 export const subagentTreeNodeId = (sessionId: string): string => `subagents:${sessionId}`

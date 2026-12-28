@@ -110,6 +110,8 @@ interface Options {
   home?: string
   /** The pages of a Project that may lose something when another one opens; none by default. */
   leaving?: DemoDeps['leaving']
+  /** Whether the Project of a demo may leave the list; it may by default. */
+  mayClose?: DemoDeps['mayClose']
   /** Wraps the opening of the Orchestrator, e.g. to make it fail. */
   open?: (real: DemoDeps['openOrchestrator']) => DemoDeps['openOrchestrator']
 }
@@ -157,6 +159,7 @@ async function app(options: Options = {}) {
     connect: options.connect ? options.connect(recorded) : recorded,
     projects,
     leaving: options.leaving ?? (() => Promise.resolve([])),
+    mayClose: options.mayClose ?? (() => Promise.resolve(true)),
     openOrchestrator: options.open ? options.open(realOpen) : realOpen,
     state,
     // What a creation cut short left is removed in test/contract/getting-started-remove.test.ts.
@@ -171,7 +174,7 @@ async function app(options: Options = {}) {
   const handlers = new Map<string, (event: IpcMainInvokeEvent, input: unknown) => unknown>()
   await registerIpc(
     { handle: (name, listener) => handlers.set(name, listener) },
-    { modules: { './getting-started.ts': () => Promise.resolve(gettingStartedHandlers(() => creator.create(() => Promise.resolve(false)))) }, isTrustedSender: (url) => url === APP_URL },
+    { modules: { './getting-started.ts': () => Promise.resolve(gettingStartedHandlers(() => creator.create(() => Promise.resolve(false), () => Promise.resolve(true)))) }, isTrustedSender: (url) => url === APP_URL },
   )
   const createDemo = async (): Promise<CreateDemoResult> => {
     const listener = handlers.get(`${IPC_CHANNEL_PREFIX}gettingStarted.createDemo`)
@@ -405,6 +408,92 @@ describe('gettingStarted.createDemo', () => {
     expect(await profileName(first.path)).toMatchObject({ code: 0, stdout: DEMO_PROFILE })
     expect(projectsFile().projects).toHaveLength(1)
     expect(state.demo()?.path).toBe(first.path)
+  })
+
+  it('asks before a demo whose folder was deleted by hand leaves the list, and changes nothing when the person stays with its pages (worfy-polish ticket 574)', async () => {
+    const first = await (await app()).createDemo()
+    if (!first.ok) throw new Error(first.reason)
+    removeTestTree(first.path)
+
+    const asked: { projectId: string; listed: boolean }[] = []
+    let leave = false
+    const { createDemo, connectCalls, state, projects, projectsFile } = await app({
+      mayClose: (projectId) => {
+        asked.push({ projectId, listed: projects.find(projectId) !== undefined })
+        return Promise.resolve(leave)
+      },
+    })
+    expect(await createDemo()).toEqual({ ok: false, reason: expect.stringMatching(/page with unsaved changes.*Nothing was removed/u) as string })
+    expect(asked).toEqual([{ projectId: first.projectId, listed: true }])
+    expect(connectCalls).toEqual([])
+    expect(projectsFile()).toMatchObject({ projects: [{ id: first.projectId }], activeId: first.projectId })
+    expect(state.demo()?.projectId).toBe(first.projectId)
+
+    leave = true
+    expect(await createDemo()).toEqual({ ok: true, projectId: first.projectId, path: first.path })
+  })
+
+  describe('a creation that fails while the person is in another Project than before it (worfy-polish ticket 574)', () => {
+    /** The Project of the person, and a creation whose Orchestrator does not open; `meanwhile` goes before that. */
+    async function failing(meanwhile: (projects: ProjectStore, demo: string) => Promise<unknown>, mayClose?: DemoDeps['mayClose']) {
+      const own = join(scratch, 'their-repo')
+      mkdirSync(own)
+      await run('git', ['init', '-q', own])
+      const started = await app({
+        ...(mayClose === undefined ? {} : { mayClose }),
+        open: () => async (demo) => {
+          await meanwhile(started.projects, demo)
+          throw new Error('no Session today')
+        },
+      })
+      const added = await started.projects.add(own)
+      if (added.status === 'rejected') throw new Error(added.reason)
+      return { ...started, own: added.project.id }
+    }
+
+    it('in the demo: its pages are asked, and the Project before comes back', async () => {
+      const asked: string[] = []
+      let demoId = ''
+      const h = await failing(
+        (projects, demo) => Promise.resolve(projects.select((demoId = demo))),
+        (projectId) => Promise.resolve(asked.push(projectId) > 0),
+      )
+      const seen: (string | null)[] = []
+      h.projects.onChange(({ activeId }) => seen.push(activeId))
+      expect(await h.createDemo()).toEqual({ ok: false, reason: 'no Session today' })
+      expect(asked).toEqual([demoId])
+      expect(h.projectsFile()).toMatchObject({ projects: [{ id: h.own }], activeId: h.own })
+      expect(existsSync(join(home, 'worfy-demo'))).toBe(false)
+      expect(seen.at(-1)).toBe(h.own)
+    })
+
+    it('in the demo, and staying with its page: all of it stays, the reason says so, and the next creation removes it first', async () => {
+      const h = await failing((projects, demo) => Promise.resolve(projects.select(demo)), () => Promise.resolve(false))
+      const result = await h.createDemo()
+      expect(result).toEqual({ ok: false, reason: expect.stringMatching(/^no Session today\. Not undone: the demo project stays as it is/u) as string })
+      const { projects, activeId } = h.projectsFile()
+      expect(projects.map(({ id }) => id)).toEqual([h.own, activeId])
+      expect(existsSync(join(home, 'worfy-demo', '.git'))).toBe(true)
+      expect(existsSync(profileDir())).toBe(true)
+      expect(h.state.creatingDemo()).toMatchObject({ path: join(home, 'worfy-demo') })
+    })
+
+    it('in a third Project: it stays on screen', async () => {
+      const third = join(scratch, 'third-repo')
+      mkdirSync(third)
+      await run('git', ['init', '-q', third])
+      const h = await failing((projects) => projects.add(third))
+      expect(await h.createDemo()).toEqual({ ok: false, reason: 'no Session today' })
+      expect(h.projects.active()?.path).toBe(third)
+      expect(h.projects.list().map(({ path }) => path)).toEqual([join(scratch, 'their-repo'), third])
+    })
+
+    it('a question that cannot be asked locks nobody in', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+      const h = await failing(() => Promise.resolve(), () => Promise.reject(new Error('no window')))
+      expect(await h.createDemo()).toEqual({ ok: false, reason: 'no Session today' })
+      expect(h.projects.list()).toHaveLength(1)
+    })
   })
 
   it('leaves a worfy-demo Profile over another repository alone when the demo folder was deleted, and refuses on the name', async () => {

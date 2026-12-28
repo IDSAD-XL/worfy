@@ -8,7 +8,8 @@
 //   I2  worfy changes nothing on GitHub: every gh call is a read
 //   I3  one ticket-status line per change of a Ticket's Status:, none lost, none repeated, but where the run says by which claim it
 //       has a Ticket (claims.ts, worfy-polish ticket 511): a `claimed` right after run-started or run-continued, or right before
-//       side-effects-checked, or with `unread`
+//       side-effects-checked, or with `unread`; or that a Ticket was done before it, right after run-started: the mark of
+//       Unknown side effects a run before left on it goes (worfy-polish ticket 567); or that a marked Ticket, done `inBranch`, is merged
 //   I4  the journal names the expected reason and ends (no run-stopped only for a killed app, or for
 //       a run a quit suspended: run-suspended last, worfy-continuity ticket 02); a quit, an Update or a
 //       shutdown suspends a Run — run-suspended with its cause last — and never stops one with app-quit
@@ -30,7 +31,7 @@
 //       MAX_CONTINUATIONS ticket-continued lines in a run, and after its ticket-set-aside it is blocked
 //       (a ticket-status `blocked` of it later in that run) or the run stopped with the set-aside's cause
 //   I10 a Ticket marked unknown-side-effects (worfy-continuity ticket 07) is in no later wave-started, of its run or of
-//       a later one, until its side-effects-checked
+//       a later one, until its side-effects-checked, or a ticket-status that says it is done, not `inBranch` (worfy-polish ticket 567)
 //
 // A violation is one English line that starts with the rule's number: "I1: /epic-wave for wave 1
 // sent 2 times".
@@ -159,6 +160,12 @@ export const ghOnlyReads: Rule = (input) =>
  */
 const NO_LAST_READ = new Set(['user-force-stop', 'app-quit', 'discarded'])
 
+/** Keeps `open`, the Tickets marked unknown-side-effects, up to `event`. */
+function followMark(open: Set<string>, event: JournalEvent): void {
+  if (event.kind === 'unknown-side-effects') open.add(`${event.epic}/${event.ticket}`)
+  else if (event.kind === 'side-effects-checked' || (event.kind === 'ticket-status' && event.state === 'done' && event.inBranch !== true)) open.delete(`${event.epic}/${event.ticket}`)
+}
+
 /** The lines from which on a run may say once more by which claim it has a Ticket. */
 const CLAIMS_ANEW = new Set<JournalEvent['kind']>(['run-started', 'run-continued', 'wave-started'])
 
@@ -167,19 +174,29 @@ const CLAIMS_ANEW = new Set<JournalEvent['kind']>(['run-started', 'run-continued
  * ticket 511). Such a line repeats the claim the Ticket had: that of the run's last line of it, or before its first one the one `hadBefore`
  * says. Let through are the one right before the side-effects-checked of that Ticket and, once per Ticket from a line of CLAIMS_ANEW to
  * the next (worfy-polish ticket 517), one among those right after run-started or run-continued, or with `unread` (its worktree branch could not be read).
+ * So is a `done` that takes off the mark of a Ticket (`marked`: those a run before left open): the first one right after run-started,
+ * and the one that follows a `done` with `inBranch`, once that branch is merged (worfy-polish ticket 567).
  */
-function withoutKnownClaims(events: readonly JournalEvent[], hadBefore: (ticket: string) => boolean): JournalEvent[] {
+function withoutKnownClaims(events: readonly JournalEvent[], hadBefore: (ticket: string) => boolean, marked: ReadonlySet<string>): JournalEvent[] {
   const state = new Map<string, TicketStatusState>()
+  const inBranch = new Set<string>()
+  const open = new Set(marked)
   const repeated = new Set<string>()
   return events.filter((event, index) => {
     if (CLAIMS_ANEW.has(event.kind)) repeated.clear()
+    const hadMark = 'ticket' in event && open.has(`${event.epic}/${event.ticket}`)
+    followMark(open, event)
     if (event.kind !== 'ticket-status') return true
     const before = state.get(event.ticket)
+    const merged = before === 'done' && inBranch.has(event.ticket) && event.inBranch !== true
     state.set(event.ticket, event.state)
+    if (event.inBranch === true) inBranch.add(event.ticket)
+    else inBranch.delete(event.ticket)
+    const begun = events.slice(0, index).findLast((each) => each.kind !== 'ticket-status')?.kind
+    if (event.state === 'done') return !(hadMark && (merged || (before === undefined && begun === 'run-started')))
     if (event.state !== 'claimed' || (before === undefined ? !hadBefore(event.ticket) : before !== 'claimed')) return true
     const next = events[index + 1]
     if (next?.kind === 'side-effects-checked' && next.ticket === event.ticket) return false
-    const begun = events.slice(0, index).findLast((each) => each.kind !== 'ticket-status')?.kind
     if (repeated.has(event.ticket) || !(event.unread === true || begun === 'run-started' || begun === 'run-continued')) return true
     repeated.add(event.ticket)
     return false
@@ -198,7 +215,9 @@ export const statusOnce: Rule = (input, runs) => {
     const lastRead = stopped !== undefined && !NO_LAST_READ.has(stopped.reason)
     const writes = input.statusWrites.filter((write) => Date.parse(write.at) >= from && Date.parse(write.at) <= until)
     const claimedBefore = (ticket: string): boolean => input.statusWrites.findLast((write) => write.ticket === ticket && Date.parse(write.at) < from)?.state === 'claimed'
-    const journaled = withoutKnownClaims(run.events, claimedBefore).flatMap((event) => (event.kind === 'ticket-status' ? [event] : []))
+    const marked = new Set<string>()
+    for (const event of runs.slice(0, index).flatMap((each) => each.events)) followMark(marked, event)
+    const journaled = withoutKnownClaims(run.events, claimedBefore, marked).flatMap((event) => (event.kind === 'ticket-status' ? [event] : []))
     const tickets = [...new Set([...writes.map((write) => write.ticket), ...journaled.map((event) => event.ticket)])].sort()
     for (const ticket of tickets) {
       const changes = writes.filter((write) => write.ticket === ticket).map((write) => write.state)
@@ -398,16 +417,15 @@ export const ladderBounded: Rule = (_input, runs) =>
 
 /**
  * I10: a Ticket an `unknown-side-effects` line marked (worfy-continuity ticket 07) is in no later `wave-started` until
- * a `side-effects-checked` of it — in the same run or in a later one, as the mark goes on to the next Run of the Epic.
+ * a `side-effects-checked` of it, or until it is done — in the same run or in a later one, as the mark goes on to the next Run of the Epic.
  */
 export const markedStaysOut: Rule = (_input, runs) => {
   const out: string[] = []
   const open = new Set<string>()
   for (const run of runs)
     for (const event of run.events) {
-      if (event.kind === 'unknown-side-effects') open.add(`${event.epic}/${event.ticket}`)
-      else if (event.kind === 'side-effects-checked') open.delete(`${event.epic}/${event.ticket}`)
-      else if (event.kind === 'wave-started')
+      followMark(open, event)
+      if (event.kind === 'wave-started')
         for (const ticket of event.tickets)
           if (open.has(`${event.epic}/${ticket}`)) out.push(`I10: ticket ${event.epic}/${ticket} in wave ${event.wave} of run ${run.number}: marked unknown-side-effects, never side-effects-checked before it`)
     }

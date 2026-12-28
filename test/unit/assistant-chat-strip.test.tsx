@@ -129,7 +129,7 @@ describe('the strip above an answer', () => {
 
   it('on the other Machine of a pair a step opened says where its command is shown, and is not asked for', async () => {
     const failed = done('t-1', '', 3, true)
-    const thought: AgentEvent = { type: 'thinking', text: '', messageId: 'm', parentToolUseId: null, at: NOW + 4000 }
+    const thought: AgentEvent = { type: 'thinking', text: '…', messageId: 'm', parentToolUseId: null, at: NOW + 4000 }
     kept.strips = [{ ...strip('a', [use('t-1', 'Bash', {}, 0), failed, thought, use('t-2', 'Read', {}, 5), done('t-2', '', 6)]), bare: true }]
     await act(async () => void render(<AssistantPanel view={view(ENDED)} />))
     expect(screen.getAllByTestId('work-step').map((step) => step.getAttribute('data-kind'))).toEqual(['terminal', 'thinking', 'read'])
@@ -146,6 +146,13 @@ describe('the strip above an answer', () => {
     expect(thinking.textContent).toContain('Its text is shown on')
     expect(document.querySelector('pre')).toBeNull()
     expect(calls('assistant.steps')).toEqual([{ messageIds: ['a'] }])
+  })
+
+  it('an answer kept with nothing but thinking without its text has no strip', async () => {
+    kept.strips = [strip('a', [{ type: 'thinking', text: '', messageId: 'm', parentToolUseId: null, at: NOW }])]
+    await act(async () => void render(<AssistantPanel view={view(ENDED)} />))
+    expect(screen.queryByTestId('assistant-steps')).toBeNull()
+    expect(screen.queryByText('The steps of this answer are no longer kept.')).toBeNull()
   })
 
   it('steps that are gone say so; an answer without steps has no strip', async () => {

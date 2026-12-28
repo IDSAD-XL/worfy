@@ -3,7 +3,6 @@
 // sight, the speech cards the user closed, the item whose dislike just hid it. Every click goes to main through the
 // functions at the end of this file; an error says why in a toast.
 import { create } from 'zustand'
-import { foreignOf } from '../../shared/assistant/foreign'
 import type { OfferAnswer } from '../../shared/assistant/intro'
 import type { AssistantView, Rating, SnoozeChoice, WindowItem } from '../../shared/assistant/window'
 import type { RatingTarget } from '../../shared/ipc/assistant'
@@ -222,19 +221,20 @@ export async function undoChange(proposalId: string): Promise<void> {
 /**
  * Start of the prepared Session with exactly the text the user read; answers whether it `started`. `textless`: the Session is
  * on the Canvas of the other Machine of a pair and its text may not be in it, so the text stays, and nothing starts another.
+ * `machine`: the name of the other Machine, for a Project of it, as the window that showed the text knew it.
  */
-export async function startPrepared(request: PrepareRequest, text: string): Promise<'started' | 'refused' | 'textless'> {
+export async function startPrepared(request: PrepareRequest, text: string, machine: string | null): Promise<'started' | 'refused' | 'textless'> {
+  const there = machine === null ? '' : ` on ${machine}`
   const result = await invoke('assistant.start', { projectId: request.projectId, text, itemId: request.itemId, proposalId: request.proposalId })
   if (!result.ok) {
-    refused('Start Session', result.error)
+    // A pair that ended meanwhile leaves main without a name for the Project: it says its id. An id elsewhere, in a path, stays.
+    refused('Start Session', machine === null ? result.error : result.error.replace(`${request.projectId} is not one`, () => `${request.projectName ?? 'the Project'}${there} is not one`))
     return 'refused'
   }
   if (result.value.problem !== undefined) {
     refused('Start Session', result.value.problem)
     return 'textless'
   }
-  const home = useAssistant.getState().view?.home
-  const there = home !== undefined && foreignOf(request.projectId)?.machine === home.machine.id ? ` on ${home.machine.name}` : ''
   showToast({ kind: 'success', key: `assistant:started:${result.value.sessionId}`, text: `Session started in ${request.projectName ?? 'the Project'}${there}.` })
   return 'started'
 }
@@ -310,6 +310,9 @@ export function closeCard(items: readonly Pick<WindowItem, 'id' | 'events'>[]): 
     if (!result.ok) refused('Close', result.error)
   })
 }
+
+/** Whether the card has Prepare: not while the Session of the very text is on the Canvas, and main would refuse another. */
+export const canPrepare = ({ prepare, started }: Pick<WindowItem, 'prepare' | 'started'>): boolean => prepare !== null && started?.again !== false
 
 /** Opens Prepare: the exact text of the Session, read before Start. */
 export function prepareItem(item: WindowItem): void {

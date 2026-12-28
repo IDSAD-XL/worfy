@@ -899,12 +899,13 @@ describe('link.setAddress', () => {
     const { a, b, bId, disconnected } = await linkedBothWays()
     const impostor = await bench.machine('impostor')
     await bench.codeOf(impostor)
-    const nobody = await silentServer(0)
-    const nobodyPort = (nobody.server.address() as AddressInfo).port
-    await new Promise((done) => nobody.server.close(done))
     const before = connectionsOf(a, b)
 
     await expect(a.service.setAddress(bId, { host: '127.0.0.1', port: bench.portOf(impostor) })).rejects.toThrow(/another certificate; nothing was changed/)
+    // Right before its use: another test of the run may take a port that is free again.
+    const nobody = await silentServer(0)
+    const nobodyPort = (nobody.server.address() as AddressInfo).port
+    await new Promise((done) => nobody.server.close(done))
     await expect(a.service.setAddress(bId, { host: '127.0.0.1', port: nobodyPort })).rejects.toThrow(/could not reach/)
     await pause(200)
     expect(connectionsOf(a, b)).toEqual(before)

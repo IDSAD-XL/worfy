@@ -179,7 +179,7 @@ describe('gate before the end of the work: Stop and SubagentStop on Codex', () =
     const { work, mode } = project()
     mode('bad')
     const stop = await stopOf('Stop', work)
-    expect(stop.block).toMatch(/^The quality gate is red \(failed at .+\)\. Run `node ".+gate\.mjs" fast/)
+    expect(stop.block).toMatch(/^The quality gate is red \(failed at .+\)\. Run `(?:\$null \| )?node ".+gate\.mjs" fast/)
     expect(stop.runs.map((run) => run.status)).toEqual(['blocked'])
     const sub = await stopOf('SubagentStop', work, { agentId: 'agent-2' })
     expect(sub.block).toMatch(/^The quality gate is red/)
@@ -235,7 +235,7 @@ Object.defineProperty(process, 'stdin', { configurable: true, enumerable: own.en
     })
     const code = await closeOf(child)
     expect(sent, 'the hook touched process.stdin').toBe(true)
-    expect([code, stderr.replace(`${touched}\n`, '')]).toEqual([2, expect.stringMatching(/^The quality gate is red \(failed at .+\)\. Run `node /)])
+    expect([code, stderr.replace(`${touched}\n`, '')]).toEqual([2, expect.stringMatching(/^The quality gate is red \(failed at .+\)\. Run `(?:\$null \| )?node /)])
     const verdicts = readdirNames(state).filter((name) => name.startsWith('verdict-'))
     expect(verdicts, 'the hook ran the gate').toHaveLength(1)
     expect(JSON.parse(readFileSync(join(state, verdicts[0] as string), 'utf8'))).toMatchObject({ outcome: 'red', key: 'c' })
@@ -270,7 +270,7 @@ Object.defineProperty(process, 'stdin', { configurable: true, enumerable: own.en
     // Five times the wait for the first byte: a hook that kept that wait after the first byte has given up by now.
     await new Promise((resolve) => setTimeout(resolve, 1000))
     child.stdin.end(input.slice(half))
-    expect([await closed, stderr]).toEqual([2, expect.stringMatching(/^The quality gate is red \(failed at .+\)\. Run `node /)])
+    expect([await closed, stderr]).toEqual([2, expect.stringMatching(/^The quality gate is red \(failed at .+\)\. Run `(?:\$null \| )?node /)])
     expect(readdirNames(state).filter((name) => name.startsWith('verdict-'))).toHaveLength(1)
   }, RUN_MS)
 
@@ -332,7 +332,7 @@ sys.exit(os.WEXITSTATUS(status) if os.WIFEXITED(status) else 99)
       expect(sub.block).toMatch(/^The quality gate is red \(failed at .+\)\. You edit no file, so do not fix it: say in your answer that the gate is red/)
     }
     const main = await runHooks(handlers, 'Stop', { input: codexStopInput(work), matchValue: '', cwd: work })
-    expect(main.block).toMatch(/^The quality gate is red \(failed at .+\)\. Run `node /)
+    expect(main.block).toMatch(/^The quality gate is red \(failed at .+\)\. Run `(?:\$null \| )?node /)
     expect((await runHooks(handlers, 'Stop', { input: codexStopInput(work), matchValue: '', cwd: work })).block).toMatch(/^The quality gate is red/)
   }, RUN_MS)
 
@@ -389,12 +389,12 @@ describe('the main checkout on Codex: Stop runs no gate there, SubagentStop and 
     const { main, state, mode } = project()
     mode('bad')
     const sub = await stopOf('SubagentStop', main)
-    expect(sub.block).toMatch(/^The quality gate is red \(failed at .+\)\. Run `node ".+gate\.mjs" fast/)
+    expect(sub.block).toMatch(/^The quality gate is red \(failed at .+\)\. Run `(?:\$null \| )?node ".+gate\.mjs" fast/)
     expect(verdicts(state), 'the SubagentStop ran the gate').toHaveLength(1)
     // The work is fixed, but the Stop runs no gate: the red marker of the last run still holds the turn.
     mode('ok')
     const stop = await stopOf('Stop', main)
-    expect(stop.block).toMatch(/^The quality gate is red \(failed at .+\)\. Run `node ".+gate\.mjs" fast/)
+    expect(stop.block).toMatch(/^The quality gate is red \(failed at .+\)\. Run `(?:\$null \| )?node ".+gate\.mjs" fast/)
     expect(stop.runs.map((run) => run.status)).toEqual(['blocked'])
     // A gate run the agent starts itself turns it green, and the next Stop lets the turn end.
     expect(spawnSync(scriptNode(), [join(plugin, 'hooks', 'gate.mjs'), 'fast'], { cwd: main, input: '', env: process.env }).status).toBe(0)
@@ -435,7 +435,7 @@ describe('the main checkout on Codex: Stop runs no gate there, SubagentStop and 
     chmodSync(stand, 0o755)
     vi.stubEnv('EVAL_GIT', stand)
     mode('bad')
-    expect((await stopOf('Stop', main)).block).toMatch(/^The quality gate is red \(failed at .+\)\. Run `node /)
+    expect((await stopOf('Stop', main)).block).toMatch(/^The quality gate is red \(failed at .+\)\. Run `(?:\$null \| )?node /)
     expect(JSON.parse(readFileSync(join(state, verdicts(state)[0] as string), 'utf8'))).toMatchObject({ outcome: 'red', key: 'c' })
   }, RUN_MS)
 

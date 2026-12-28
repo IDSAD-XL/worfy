@@ -228,6 +228,13 @@ describe('a Project whose Tickets could not be read (worfy-polish ticket 543)', 
     expect(screen.getByTestId('acceptance-unread').textContent).toBe(said)
     expect(screen.getAllByTestId('acceptance-row').length).toBeGreaterThan(0)
   })
+
+  it('whose checks are of an earlier read is said to have failed at the last one, with the reason, until a good read (worfy-polish ticket 572)', async () => {
+    await view({ ...FULL, unread: [{ projectId: 'docs-0000000b', projectName: 'docs', reason: 'Project folder not found: /p/docs', kept: true }] })
+    expect(screen.getByTestId('acceptance-unread').textContent).toBe('The last read of the Tickets of docs failed, so its checks may be out of date: Project folder not found: /p/docs')
+    act(() => main.emit('acceptance.changed', FULL))
+    expect(screen.queryByTestId('acceptance-unread')).toBeNull()
+  })
 })
 
 /** The Linked machine a window of the review-round-2 test shows. */
@@ -798,6 +805,21 @@ describe('Waits for you', () => {
     expect(screen.queryByTestId('acceptance-pass')).toBeNull()
     expect(screen.queryByTestId('acceptance-fail')).toBeNull()
     expect(screen.queryByTestId('acceptance-decision')).toBeNull()
+    expect(screen.queryByTestId('acceptance-question')).toBeNull()
+  })
+
+  it('a Ticket with a question and a check has a row for each, the question whole in its own (worfy-polish ticket 565)', async () => {
+    const blocked = ticket(9, { state: 'blocked', blockedReason: 'two stores fit' })
+    await view(queue({ ready: [item(9, 1, 'Pay with a test card', { ticket: blocked })], waits: [{ kind: 'ticket', ticket: blocked, question: 'Which store keeps the disputes?' }] }))
+    const [check, asked] = screen.getAllByTestId('acceptance-row')
+    expect(textOf(check!)).toContain('Pay with a test card')
+    expect(textOf(asked!)).toContain('Which store keeps the disputes?')
+    fireEvent.click(asked!)
+    await waitFor(() => expect(textOf(screen.getByTestId('acceptance-question'))).toBe('Question: Which store keeps the disputes?'))
+    expect(textOf(screen.getByTestId('acceptance-reason'))).toBe('Blocked reason: two stores fit')
+    expect(screen.queryByTestId('acceptance-pass')).toBeNull()
+    fireEvent.click(check!)
+    await waitFor(() => expect(screen.getByTestId('acceptance-pass')).toBeTruthy())
   })
 })
 

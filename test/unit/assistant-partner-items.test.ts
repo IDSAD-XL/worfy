@@ -203,6 +203,42 @@ describe('the reads', () => {
     expect(mac.world.file?.snapshot.rules.map((each) => each.projectId)).toEqual([DOCS])
   })
 
+  it('a Project whose items could not be read there keeps those known; one that went takes them with it; each look reads again until it could', async () => {
+    const mac = await read(['one'])
+    mac.items.changedThere(PC)
+    await mac.answer(snapshot([], { notRead: [DOCS] }))
+    mac.pauseOver()
+    expect([mac.shown(), mac.away(), mac.items.notRead(), mac.items.away(`${PC}/one`), mac.world.asked.length]).toEqual([['one'], true, [FAR], true, 0])
+    mac.items.look()
+    expect(mac.world.asked).toHaveLength(1)
+    await mac.answer(snapshot([itemOf('two')]))
+    mac.pauseOver()
+    expect([mac.shown(), mac.away(), mac.items.notRead()]).toEqual([['two'], false, []])
+    mac.items.look()
+    expect(mac.world.asked).toHaveLength(0)
+    mac.items.changedThere(PC)
+    await mac.answer(snapshot([], { projects: [{ id: 'new', name: 'new' }], notRead: ['new'] }))
+    expect([mac.shown(), mac.world.file?.snapshot.items]).toEqual([[], []])
+  })
+
+  it('a line escalated of a Project that could not be read there waits until its item is known here; one of a known item does not', async () => {
+    const line = (item: string, at = NOW): PartnerItemsAnswer['journal'][number] => ({ at, action: 'wake-orchestrator', by: 'main', item, duty: null, projectId: DOCS, itemKind: null, itemText: null, mode: null, sessionId: null, outcome: 'escalated' })
+    const mac = await read(['one'])
+    const woke: string[] = []
+    const look = (): string[] => {
+      mac.items.escalations((id) => void woke.push(id.slice(PC.length + 1)))
+      return woke.splice(0)
+    }
+    expect(look()).toEqual([])
+    mac.items.changedThere(PC)
+    await mac.answer(snapshot([], { notRead: [DOCS], journal: [line('one'), line('two')] }))
+    mac.pauseOver()
+    expect([look(), look()]).toEqual([['one'], []])
+    mac.items.look()
+    await mac.answer(snapshot([itemOf('one'), itemOf('two')], { journal: [line('one'), line('two')] }))
+    expect([look(), look()]).toEqual([['two'], []])
+  })
+
   it.each([
     ['startedAt', snapshot([itemOf('one', { startedAt: 9e15 })])],
     ['lastAt', snapshot([itemOf('one', { lastAt: 9e15 })])],

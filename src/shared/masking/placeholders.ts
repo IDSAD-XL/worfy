@@ -21,6 +21,8 @@ export interface PlaceholderTableSnapshot {
    * plain word too (worfy-polish ticket 512). Absent in a table saved before (hiddenByHand).
    */
   byHand?: string[]
+  /** The folders of the masked copies of attached files the Session's agent was given (worfy-polish ticket 571). Absent when there are none. */
+  copies?: string[]
 }
 
 /**
@@ -79,7 +81,10 @@ export function normalized(type: ValueType, value: string): string {
   }
 }
 
-/** A value, whatever its spelling: detectors of one category share it. */
+/**
+ * A value, whatever its spelling: detectors of one category share it. One written as `%40` or `\u041a` is another value: the chat
+ * shows the one value of a placeholder, and would show the encoded one in place of the plain (worfy-polish ticket 571).
+ */
 const valueKey = (type: ValueType, value: string): string => `${VALUE_TYPES[type]}:${normalized(type, value)}`
 /** A value as it is written. */
 const spellingKey = (type: ValueType, value: string): string => `${VALUE_TYPES[type]}:${value}`
@@ -105,6 +110,8 @@ export class PlaceholderTable {
   private readonly sought = new Set<string>()
   /** PlaceholderTableSnapshot.byHand. */
   private readonly byHand = new Set<string>()
+  /** PlaceholderTableSnapshot.copies. */
+  readonly copies = new Set<string>()
 
   /**
    * Remembers the placeholders of a text of this Session that are not this table's: no value of the Session gets
@@ -232,7 +239,7 @@ export class PlaceholderTable {
 
   snapshot(): PlaceholderTableSnapshot {
     const rests = Object.fromEntries([...this.rests].map(([placeholder, after]) => [placeholder, [...after]]))
-    return { values: Object.fromEntries(this.values), foreign: [...this.foreign], ...(this.rests.size > 0 && { rests }), ...(this.sought.size > 0 && { sought: [...this.sought] }), byHand: [...this.byHand] }
+    return { values: Object.fromEntries(this.values), foreign: [...this.foreign], ...(this.rests.size > 0 && { rests }), ...(this.sought.size > 0 && { sought: [...this.sought] }), byHand: [...this.byHand], ...(this.copies.size > 0 && { copies: [...this.copies] }) }
   }
 
   /**
@@ -256,6 +263,7 @@ export class PlaceholderTable {
       const after = snapshot.rests?.[placeholder]
       return after?.every((each) => !this.values.has(each) || this.values.get(each) === snapshot.values[each]) ? after : undefined
     }
+    for (const copy of snapshot.copies ?? []) this.copies.add(copy)
     for (const placeholder of snapshot.foreign) if (!this.values.has(placeholder)) this.foreign.add(placeholder)
     const sought = new Set(snapshot.sought)
     const byHand = new Set(hiddenByHand(snapshot))

@@ -2,6 +2,7 @@
 // checks, the id of a test, the scrubbing of text and the first line of an error.
 import { describe, expect, it } from 'vitest'
 import { byTest, checkComputerName, findLeaks, firstLine, parseRunFile, scrub, scrubRecord, testId, type FailureRecord, type RunRecord } from '../../harness/hooks/gate-failures.mjs'
+import { ms } from '../time-scale'
 
 const COMPUTER = { id: '0a1b2c3d', name: 'mac', platform: 'darwin' }
 
@@ -200,15 +201,16 @@ describe('scrub', () => {
     })
 
     it('runs in milliseconds on a long line of words and separators', () => {
+      // Long enough that a match that goes back over the line takes longer than the limit times its multiplier.
       const lines = [
-        `D:\\a\\worfy\\worfy${'\\a b'.repeat(20000)} c`,
-        `D:\\a\\worfy\\worfy\\x${' w'.repeat(40000)}:`,
-        `${WIN.home}${'\\\\x y z'.repeat(20000)}"`,
-        `${'D:\\a\\worfy\\worfy\\x.ts D'.repeat(5000)}`,
+        `D:\\a\\worfy\\worfy${'\\a b'.repeat(40000)} c`,
+        `D:\\a\\worfy\\worfy\\x${' w'.repeat(80000)}:`,
+        `${WIN.home}${'\\\\x y z'.repeat(40000)}"`,
+        `${'D:\\a\\worfy\\worfy\\x.ts D'.repeat(10000)}`,
       ]
       const started = performance.now()
       for (const line of lines) scrub(line, WIN)
-      expect(performance.now() - started).toBeLessThan(1000)
+      expect(performance.now() - started).toBeLessThan(ms(1000))
     })
 
     it('leaves a path outside the root and the home folder as it is', () => {

@@ -12,7 +12,7 @@ import { HomeForward } from './forward'
 import { foreignOf } from '../../../shared/assistant/foreign'
 import { appLinkTo, appNodeOf, appPartnerItems } from './joined-app'
 import { isHomeHere } from './record'
-import { startThere } from './start-there'
+import { nodeThere, startThere } from './start-there'
 
 /** The Vendor of a prepared Session: Claude Code, whose skills the prepared texts name. */
 export const PREPARED_VENDOR = 'claude'
@@ -42,6 +42,7 @@ export function appHomeForward(): HomeForward {
     },
     openOf: (item) => openTargetOf(item, appNodeOf),
     knownAt: () => appPartnerItems().readAt(),
+    notRead: () => appPartnerItems().notRead(),
   })
   return shared
 }
@@ -51,6 +52,13 @@ export function appStartThere(projectId: string, text: string): Promise<StartedT
   const there = foreignOf(projectId)
   if (there === null) return Promise.reject(new Error(`${NOT_THIS_MACHINE}: ${projectId} is not one`))
   return startThere({ link: () => appLinkTo(there.machine), call: (channel, input) => callOn(there.machine, channel, input), vendor: PREPARED_VENDOR }, there.id, text)
+}
+
+/** Whether a Node of the other Machine of the pair, by the name of its Project here, is still on its Canvas; rejects when that Machine does not say. */
+export function appNodeThere(projectId: string, nodeId: string): Promise<boolean> {
+  const there = foreignOf(projectId)
+  if (there === null) return Promise.reject(new Error(`${NOT_THIS_MACHINE}: ${projectId} is not one`))
+  return nodeThere({ link: () => appLinkTo(there.machine), call: (channel, input) => callOn(there.machine, channel, input) }, there.id, nodeId)
 }
 
 /** Keeps the screen up to date over the app's link and with the pair; answers the function that stops it. */

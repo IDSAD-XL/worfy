@@ -8,7 +8,7 @@
 // Two machines may share one Assistant (worfy-assistant-home ticket 03; ADR-0129): the same section then stands on both. On
 // the one where it does not work, `home` of the view says so: while its screen is there, the section names the Machine; when
 // it is not, one card says why, over the items of this Machine, each with Open alone.
-import { Fragment, useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react'
+import { Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react'
 import type { LimitsShareMethod } from '../../shared/assistant/budget'
 import { openQuestions, type AssistantView, type ChatQuestion, type HomeTrouble, type JournalRow, type WindowItem, type WindowProposal } from '../../shared/assistant/window'
 import { tokensFine } from '../../shared/usage/tokens-text'
@@ -34,10 +34,10 @@ import { canvasOf, heldHint, HomeContext, troubleText, useActs, worksOn } from '
 import { Icon, Spark } from './icons'
 import { OfferCard } from './Offer'
 import { openItem } from './open'
-import { AssistantWords, GoneCard, ItemCard, LinkedMachine, MachineChip, RateButtons } from './parts'
+import { AssistantWords, GoneCard, ItemCard, LinkedMachine, MachineChip, OpenStarted, RateButtons, StartedNote } from './parts'
 import { ScheduleProposalCard } from './ScheduleProposalCard'
 import { SummaryText } from './SummaryText'
-import { applyChange, ASSISTANT_SECTION, dismissProposal, forgetRule, newChat, prepareItem, sendMessage, stopAnswer, undoChange, unsendMessage, useAssistant, type AssistantTab } from './useAssistant'
+import { applyChange, ASSISTANT_SECTION, canPrepare, dismissProposal, forgetRule, newChat, prepareItem, sendMessage, stopAnswer, undoChange, unsendMessage, useAssistant, type AssistantTab } from './useAssistant'
 import { cardsByMessage, useCardsOfChat } from './useChangeCards'
 import { useChatStrips } from './useChatStrips'
 
@@ -156,8 +156,10 @@ function ProposalCard({ proposal }: { proposal: WindowProposal }): ReactElement 
           </span>
         </div>
       ) : null}
+      <StartedNote started={proposal.started} />
       <div className="w-asst-actions">
-        {proposal.prepare !== null ? (
+        <OpenStarted id={proposal.id} started={proposal.started} />
+        {canPrepare(proposal) ? (
           <button
             type="button"
             className="w-asst-button w-asst-button--assistant"
@@ -348,7 +350,7 @@ function Summary({ view }: { view: AssistantView }): ReactElement {
                 {item.title}
                 <small>{item.why ?? item.duty?.title ?? item.sourceLabel}</small>
               </span>
-              {item.prepare !== null ? (
+              {canPrepare(item) ? (
                 <PrepareStep item={item} />
               ) : item.open !== null ? (
                 <button type="button" className="w-asst-button" onClick={() => void openItem(item)}>
@@ -637,22 +639,30 @@ function UsageLine({ view }: { view: AssistantView }): ReactElement {
  * is typed and not sent is its draft (session/drafts.ts; worfy-polish ticket 367): there again after another section, a
  * closed panel or a restart. A send empties it at once; a message main did not take comes back, before what
  * is written there by then. While an answer is under way, `answering` is its id: Stop ends it, and a message sent goes
- * after it (worfy-polish ticket 558).
+ * after it (worfy-polish ticket 558). While the Assistant's screen is not here it can be written in, and nothing is sent.
  */
-function Composer({ on, answering }: { on: boolean; answering: string | null }): ReactElement {
+function Composer({ on, answering, onWriting }: { on: boolean; answering: string | null; onWriting: (writing: boolean) => void }): ReactElement {
+  const box = useRef<HTMLDivElement>(null)
   const field = useRef<HTMLTextAreaElement>(null)
   const home = useContext(HomeContext)
   const hint = heldHint(home)
   const [sending, setSending] = useState(false)
+  const away = home?.trouble === undefined ? null : `${home.machine.name} cannot be asked now`
   const off = on ? null : `Assistant is off on ${worksOn(home) ?? 'this machine'}`
   /** Why nothing can be sent now; null: it can. */
-  const held = off ?? hint
-  const writable = held === null
+  const held = away ?? off ?? hint
   const [draft, setDraft] = useDraft(ASSISTANT_DRAFT)
   useGrowingField(field, draft)
+  // A disabled field loses the focus: not for a connection that may be back at once.
+  const disabled = away === null && held !== null
+  const gone = away !== null
+  // Chromium takes the focus from a disabled field, and from Send once the text went, without a blur.
+  useLayoutEffect(() => {
+    if (disabled || (gone && box.current?.contains(document.activeElement) !== true)) onWriting(false)
+  }, [disabled, gone, onWriting])
   const send = () => {
     const text = draft.trim()
-    if (text === '' || !writable || sending) return
+    if (text === '' || held !== null || sending) return
     clearDraft(ASSISTANT_DRAFT)
     setSending(true)
     void sendMessage(text).then((taken) => {
@@ -669,20 +679,27 @@ function Composer({ on, answering }: { on: boolean; answering: string | null }):
     }
   }
   return (
-    <div className="w-asst-composer">
+    // The person writes while the focus is anywhere in the box: on Send, or Stop, too.
+    <div
+      ref={box}
+      className="w-asst-composer"
+      onFocus={() => onWriting(true)}
+      // Another window has the keyboard: the focus is still here.
+      onBlur={({ currentTarget, relatedTarget }) => onWriting(currentTarget.contains(relatedTarget) || currentTarget.contains(document.activeElement))}
+    >
       <textarea
         ref={field}
         rows={1}
         aria-label="Message to Assistant"
-        placeholder={off ?? (hint === null ? 'Ask Assistant, or tell it what to change…' : `${worksOn(home)}: read-only access`)}
-        title={hint ?? undefined}
-        disabled={!writable}
+        placeholder={away ?? off ?? (hint === null ? 'Ask Assistant, or tell it what to change…' : `${worksOn(home)}: read-only access`)}
+        title={away ?? hint ?? undefined}
+        disabled={disabled}
         value={draft}
         onChange={(event) => setDraft(event.target.value)}
         onKeyDown={onKeyDown}
       />
       {answering === null ? null : <StopButton id={answering} />}
-      <button type="button" className="w-asst-send" aria-label="Send" disabled={writable && (sending || draft.trim() === '')} {...writeAction(held, send, answering === null ? 'Send (Enter)' : 'Send after this answer (Enter)')}>
+      <button type="button" className="w-asst-send" aria-label="Send" disabled={held === null && (sending || draft.trim() === '')} {...writeAction(held, send, answering === null ? 'Send (Enter)' : 'Send after this answer (Enter)')}>
         <Icon name="send" />
       </button>
     </div>
@@ -719,29 +736,34 @@ function Status({ view }: { view: AssistantView }): ReactElement {
 function Trouble({ view, trouble, name }: { view: AssistantView; trouble: HomeTrouble; name: string }): ReactElement {
   const { title, text } = troubleText(trouble, name)
   return (
-    <div className="w-asst">
-      <div className="w-asst-body">
-        <section className="w-asst-away" data-testid="assistant-trouble" data-kind={trouble.kind} role="status">
-          <span className="w-asst-avatar">
-            <Spark />
-          </span>
-          <div className="w-asst-status__text">
-            <div className="w-asst-status__first">{title}</div>
-            <p>{text}</p>
-          </div>
-        </section>
-        <Group title="On this machine" items={view.items} openOnly />
-      </div>
+    <div className="w-asst-body">
+      <section className="w-asst-away" data-testid="assistant-trouble" data-kind={trouble.kind} role="status">
+        <span className="w-asst-avatar">
+          <Spark />
+        </span>
+        <div className="w-asst-status__text">
+          <div className="w-asst-status__first">{title}</div>
+          <p>{text}</p>
+        </div>
+      </section>
+      <Group title="On this machine" items={view.items} openOnly />
     </div>
   )
 }
 
-/** The section's body: the Assistant's screen, or why it is not here. */
+/**
+ * The section's body: the Assistant's screen, or why it is not here. The box to write stands under both, as one element: a
+ * break of the connection takes it from nobody who writes in it. Without the screen it leaves with the focus.
+ */
 export function AssistantPanel({ view }: { view: AssistantView }): ReactElement {
   const { home } = view
+  const [writing, setWriting] = useState(false)
   return (
     <HomeContext.Provider value={home}>
-      {home?.trouble === undefined ? <Panel view={view} /> : <Trouble view={view} trouble={home.trouble} name={home.machine.name} />}
+      <div className="w-asst">
+        {home?.trouble === undefined ? <Panel view={view} /> : <Trouble view={view} trouble={home.trouble} name={home.machine.name} />}
+        {home?.trouble === undefined || writing ? <Composer on={view.on} answering={view.conversation.find((message) => message.state === 'pending')?.id ?? null} onWriting={setWriting} /> : null}
+      </div>
     </HomeContext.Provider>
   )
 }
@@ -757,7 +779,7 @@ function Panel({ view }: { view: AssistantView }): ReactElement {
   // Dismiss, Dislike and the like take their row away, Accept its card, and New chat turns inactive.
   useKeptFocus({ in: '.w-asst-body, .w-asst-chatbar', rows: '[data-next-row]', or: neutralPlace })
   return (
-    <Tabs className="w-asst" value={tab} onValueChange={(next) => useAssistant.setState({ tab: next, focus: null })}>
+    <Tabs className="w-asst-screen" value={tab} onValueChange={(next) => useAssistant.setState({ tab: next, focus: null })}>
       <Status view={view} />
       <TabList className="w-asst-tabs" aria-label="Assistant">
         {TABS.map((each) => (
@@ -777,7 +799,6 @@ function Panel({ view }: { view: AssistantView }): ReactElement {
         </ErrorBoundary>
       </TabPanel>
       <UsageLine view={view} />
-      <Composer on={view.on} answering={view.conversation.find((message) => message.state === 'pending')?.id ?? null} />
     </Tabs>
   )
 }

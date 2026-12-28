@@ -6,7 +6,8 @@
 //   read is read after it. A read that fails keeps the snapshot, and look() asks for another.
 // - `away(id)`: the snapshot may be old — no connection, no good read over this one yet, its access off, or the answer to
 //   a mark lost. Whoever keeps something of an item by its id then concludes nothing from it: no wake, no end of a
-//   Snooze, no clean up.
+//   Snooze, no clean up. The same holds for one Project whose items the other Machine could not read (`notRead`,
+//   worfy-polish 566): the items last known of it stay, and look() reads again until it could.
 // - A mark changes the snapshot only once the other Machine confirmed it. A read that began before that and ends after it
 //   may not know of it, so it is not taken, and another one follows.
 // - escalations(): the other Machine has no model. A line `escalated` of its journal says that its closed list did not help
@@ -55,7 +56,7 @@ export interface PartnerItemsDeps {
 }
 
 /** The lines `escalated` of a snapshot, by a key of each, its time first: the clock of the other Machine may go back, so a time alone will not do. */
-const escalationsOf = (snapshot: PartnerItemsAnswer): Map<string, string> => new Map(snapshot.journal.filter((line) => line.outcome === 'escalated').map((line) => [`${line.at}|${line.item}`, line.item]))
+const escalationsOf = (snapshot: PartnerItemsAnswer, of: (line: ActionJournalLine) => boolean = () => true): Map<string, string> => new Map(snapshot.journal.filter((line) => line.outcome === 'escalated' && of(line)).map((line) => [`${line.at}|${line.item}`, line.item]))
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
@@ -123,6 +124,12 @@ export class PartnerItems {
     return file.snapshot.journal.map((line) => ({ ...line, item: on(line.item), projectId: line.projectId === null ? null : on(line.projectId), duty: line.duty === null ? null : dutyWith(line.duty, on) }))
   }
 
+  /** The Projects of the other Machine whose items it could not read the last time. */
+  notRead(): string[] {
+    const file = this.known()
+    return (file?.snapshot.notRead ?? []).map((id) => idOn(file!.partner, id))
+  }
+
   /** When the snapshot was read, by the clock of the other Machine; null without one. */
   readAt(): number | null {
     return this.known()?.snapshot.readAt ?? null
@@ -130,12 +137,13 @@ export class PartnerItems {
 
   /**
    * Calls `escalate` for each item the closed list there did not help with, once per line of its journal. A throw of it
-   * leaves the lines for the next time.
+   * leaves the lines for the next time; so does a Project that could not be read there, for its items not known here.
    */
   escalations(escalate: (itemId: string) => void): void {
     const file = this.known()
     if (file === null) return
-    const lines = escalationsOf(file.snapshot)
+    const { items, notRead = [] } = file.snapshot
+    const lines = escalationsOf(file.snapshot, (line) => line.projectId === null || !notRead.includes(line.projectId) || items.some((item) => item.id === line.item))
     const done = new Set(file.escalated ?? lines.keys())
     const due = new Set([...lines].flatMap(([key, item]) => (done.has(key) ? [] : [item])))
     if (due.size === 0) return
@@ -150,7 +158,15 @@ export class PartnerItems {
   away(id: string): boolean {
     const partner = this.deps.partner()
     if (partner === null || !isForeign(id)) return false
-    return partner === undefined || (id.startsWith(idOn(partner, '')) && !this.fresh(partner))
+    return partner === undefined || (id.startsWith(idOn(partner, '')) && (!this.fresh(partner) || this.unread(id)))
+  }
+
+  /** Whether `id` is a Project the other Machine could not read, an item of one, or an item not known here, which may be of one. */
+  private unread(id: string): boolean {
+    const notRead = this.notRead()
+    if (notRead.length === 0 || this.projects().some((project) => project.id === id)) return notRead.includes(id)
+    const known = [...this.byProject].find(([, items]) => items.some((item) => item.id === id))
+    return known === undefined || notRead.includes(known[0])
   }
 
   /** Told after each change of the items, and of whether they may be old; answers the function that stops it. */
@@ -172,7 +188,7 @@ export class PartnerItems {
       if (file !== null) this.take(null)
     }
     const away = partner !== null && !this.fresh(partner)
-    if (away && this.deps.link(partner).online) this.want()
+    if ((away || this.notRead().length > 0) && partner !== null && this.deps.link(partner).online) this.want()
     if (away !== this.toldAway) this.tell()
   }
 
@@ -329,7 +345,7 @@ export class PartnerItems {
         this.problem = null
         // Of the connection it was asked over: when that one is gone by now, look() has asked for another read.
         this.freshAt = epoch
-        this.take({ partner, snapshot: this.withRules(partner, answer), escalated: (this.file?.partner === partner ? this.file.escalated : undefined) ?? [...escalationsOf(answer).keys()] })
+        this.take({ partner, snapshot: this.withKept(partner, answer), escalated: (this.file?.partner === partner ? this.file.escalated : undefined) ?? [...escalationsOf(answer).keys()] })
       }
     }
     this.next()
@@ -354,11 +370,19 @@ export class PartnerItems {
     if (!this.toldAway) this.tell()
   }
 
-  /** `next` with the rules known before of each Project whose settings could not be read there: its items keep their duty. */
-  private withRules(partner: string, next: PartnerItemsAnswer): PartnerItemsAnswer {
-    const known = this.file?.partner === partner ? this.file.snapshot.rules : []
+  /**
+   * `next` with what was known before of each Project the other Machine could not read: its rules, so that its items keep
+   * their duty, and its items.
+   */
+  private withKept(partner: string, next: PartnerItemsAnswer): PartnerItemsAnswer {
+    const known = this.file?.partner === partner ? this.file.snapshot : { rules: [], items: [] }
     const read = new Set(next.rules.map((each) => each.projectId))
-    return { ...next, rules: [...next.rules, ...known.filter((each) => !read.has(each.projectId) && next.projects.some((project) => project.id === each.projectId))] }
+    const there = (id: string | null): boolean => next.projects.some((project) => project.id === id)
+    return {
+      ...next,
+      items: [...next.items, ...known.items.filter((item) => there(item.projectId) && next.notRead?.includes(item.projectId!) === true)],
+      rules: [...next.rules, ...known.rules.filter((each) => !read.has(each.projectId) && there(each.projectId))],
+    }
   }
 
   private tell(): void {

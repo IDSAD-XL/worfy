@@ -107,9 +107,11 @@ cached, so a red script always runs again. A run during which the worktree chang
 
 **Holding a turn.** Under Claude Code the hook `Stop` runs no checks; on Codex it runs profile `fast` first, as above
 (except in the main checkout), and `SubagentStop` holds a Subagent the same way, with a count of its own. While the last run in the worktree is red, it holds
-the end of the turn and tells the model to run the Gate and fix what it points to; a `worfy-reviewer` or `worfy-scout` on
+the end of the turn and tells the model to run the Gate (`full` when the red is of a `full` on this commit, else `fast`) and fix what it
+points to. For a `full` it adds that the run is started the way the Project's rules say, with their lock and their check of the machine.
+On Windows it gives the command for PowerShell and for Git Bash. A `worfy-reviewer` or `worfy-scout` on
 Codex is told to report the red Gate instead, since it edits no file. It does this at most 2 times per session and worktree, and
-a green run resets the count. After that it lets the turn end and says once that the Gate is still red. An unverified state
+a run that clears the red resets the count. After that it lets the turn end and says once that the Gate is still red. An unverified state
 and a code 3 never hold a turn: the model hears about each once per session, the first per worktree, the second per
 repository. On Codex the model hears such a note as a block whose reason is the note, since a Codex `Stop` hook cannot add
 context: it costs the model one more turn, as the added context does under Claude Code. A failure inside the hook holds
@@ -134,8 +136,12 @@ The same file runs on Windows. The differences are in starting a package manager
 **"Nothing ran" is not green.** A green badge must mean that something was really checked. So no check gives "nothing ran" and
 never clears a red state. A worktree stops being red only through a run that checked something, a cache hit from a green
 run included. Editing a document cannot wash red away, and neither can throwing the red changes away: the run then has nothing to
-check. It prints a `[gate] warning:` line that names the way out, a run with `GATE_SCOPE=all`, and so does the Stop hook.
-A green run clears the red marker of its worktree whatever Profile left it: a green `fast` also clears the red of a `full`.
+check. It prints a `[gate] warning:` line that names the way out, a run with `GATE_SCOPE=all`, and so does the Stop hook. A run
+that took every package already does not name that scope: it says that no package has a script of the profile.
+
+**The red of a `full` waits for a `full`.** `fast` does not run what `full` failed on, so a green `fast` on the same commit leaves
+that red and says so in a `[gate] warning:` line above its green one. A green `full` clears it, and so does any green run on another
+commit. The red marker names the profile and the commit of the run that left it; a red `fast` does not replace the red of a `full`.
 
 **The Stop hook holds a turn only while it can count.** It holds a turn on red at most twice in a Session before a green run. When it cannot
 write the count (a full disk, a state folder of another user), it does not hold the turn and tells the agent once that the
@@ -1005,6 +1011,30 @@ next "Check again" or a restart of worfy. One exception: the `codex app-server` 
 environment, so with no gh login for the Project's account a variable of launchd reaches it too. A notice for that is a later
 Ticket (worfy-auth-check 08).
 
+**git that worfy runs itself goes as the Project's account too.** The fetch and the checkout of a [scheduled
+run](schedules.md#scheduled-run), the fetch of the main branch and the look for a release tag ([Workflow](workflow.md)) take
+the same token when the Profile names an account and the repository's address is https, on the usual port and without a password
+in it, on github.com or on a GitHub Enterprise Server gh has a login of that account for. Any other address, ssh among them, and a
+Project without an account go by your own git settings, as before.
+
+- The token stands in the environment of that one git command and of what it starts, never in its arguments, a log, an error or a
+  settings file. git gives it to that host alone: not after a redirect to another host, nor to a submodule or a second remote
+  elsewhere, nor through `url.<base>.insteadOf`. Your credential helpers are not asked for that host then, so none of them
+  stores it. git's trace variables of your shell, the hooks of the repository and git's background maintenance are off for that
+  command, and as you set them for the second one below.
+- Refused with that token, the same command runs once more by your own git settings, in what is left of its time limit: a
+  repository or a submodule your own login opens still opens when the token of the account was revoked or does not see it. The
+  checkout of a scheduled run starts with the login that opened its fetch. The second try opens no window of a credential
+  helper. No other failure is tried again.
+- When the server refuses that too, the reason names the repository (the submodule, when it was one), the account and the step:
+  check the account in Edit profile, or run `gh auth login`. A refusal of another server is told by git's own words. With no login of the account in gh, or a Profile that could not be read, git goes by your own settings, which
+  is enough for a public repository, and the reason comes only with a refusal.
+- An entry for the same host in `~/.netrc`, or an `http.extraHeader` in your git settings, still goes before the account.
+- Not under the account: an Update of worfy, which goes to its own repository. git in a Session is the Session's: a hook of the
+  Harness gives it the `GH_TOKEN` of the account on github.com, also in a scheduled run, and `gh auth git-credential` hands
+  that to git; on a GitHub Enterprise Server a Session goes as gh's active account
+  ([Skills, agents and hooks](skills-agents-and-hooks.md)).
+
 **GitHub accounts names the source.** The row reads every entry of `gh auth status` and its state, not only whether a login is
 there. When gh takes a token from a variable it says so: `alice (keyring), GH_TOKEN from the environment (alice) overrides it`.
 When that token does not work the row fails — gh itself exits 1 then — even though a stored account works, and gives the
@@ -1075,6 +1105,7 @@ or, when `GH_TOKEN` stands in the way, unsets it so gh uses the login of its key
 | What | Where |
 |---|---|
 | Whose token gh takes, the answer of `gh api -i`, the commands to copy | `src/main/github/auth-diagnosis.ts` |
+| git of worfy under the Project's account | `src/main/github/account-git.ts`, `src/main/github/git-access.ts`, `src/main/github/account-git-app.ts` |
 | The entries of `gh auth status` with their source | `src/main/github/auth-text.ts` |
 | The rows `GitHub accounts` and `GitHub access`, the one login with push | `src/main/first-run/checks.ts` |
 | `Use <login>` | `src/main/first-run/actions.ts`, `src/renderer/shell/FirstRunChecks.tsx` |
@@ -1084,6 +1115,8 @@ or, when `GH_TOKEN` stands in the way, unsets it so gh uses the login of its key
 
 **Main tests.** `test/contract/health-github-access.test.ts`: the cases of the table on the gh stand-in, `Use <login>` through a
 recording `bin/profile-set`, `GitHub accounts` with `GH_TOKEN`, and a known token looked for in every row, message and log line.
+`test/contract/git-under-project-account.test.ts`: git against a server on this machine, and the token looked for in every
+argument, log, error, trace, settings file and request to another host; `test/unit/account-git.test.ts`: which addresses count.
 `test/unit/auth-diagnosis.test.ts` and `test/unit/gh-auth-text.test.ts`: the answers gh 2.97 printed, in `test/fixtures/gh-auth/`.
 `test/unit/github-health.test.ts`: which reasons are a refused sign-in, and when a refusal is over;
 `test/unit/github-health-app.test.ts`: the repositories by the layout. A feature's message: `test/contract/pr-inbox.test.ts`,

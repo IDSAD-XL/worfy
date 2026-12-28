@@ -802,7 +802,7 @@ describe('a turn whose implementer and main agent each break the work, then fix 
   /** A red Stop (SubagentStop) of `threadId` kept the turn going with the gate's reason, the fix ran, then a green one ended it. */
   function heldThenEnded(threadId: string, event: string, fix: string) {
     const prompts = run.hookPrompts(threadId)
-    expect(prompts.map((prompt) => prompt.texts), `${threadId}: one hook prompt, the gate's reason`).toEqual([[expect.stringMatching(/^The quality gate is red \(failed at .+\)\. Run `node ".+gate\.mjs" fast/)]])
+    expect(prompts.map((prompt) => prompt.texts), `${threadId}: one hook prompt, the gate's reason`).toEqual([[expect.stringMatching(/^The quality gate is red \(failed at .+\)\. Run `(?:\$null \| )?node ".+gate\.mjs" fast/)]])
     const ends = run.turnsCompleted(threadId)
     expect(ends, `${threadId}: the turn ends once`).toHaveLength(1)
     const fixed = run.where((message) => message.method === 'item/completed' && message.params?.item?.id === fix)

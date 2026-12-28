@@ -30,7 +30,8 @@ Ticket ничего не пишет ([ADR-0002](../../adr/0002-worfy-is-a-view-o
   сумма этих Ask-ов по всем Project-ам.
 - В Command palette есть **Acceptance** в группе View. Её строка Manual check (находится только при вводе) открывает
   вид на своём пункте, когда пункт есть в очереди, иначе ведёт к своему Ticket-у.
-- Клик по уведомлению «is waiting for you» открывает вид на этом Ticket-е, когда очередь его держит, иначе Pipeline board
+- Клик по уведомлению «is waiting for you» открывает вид на этом Ticket-е, когда очередь его держит (на его
+  вопросе, когда есть и проверки), иначе Pipeline board
   его Project-а ([Notifications](notifications.md)). Очередь, которая не ответила к тому времени, когда уведомление
   перестаёт ждать свою страницу, считается не держащей его.
 
@@ -47,7 +48,8 @@ Ticket ничего не пишет ([ADR-0002](../../adr/0002-worfy-is-a-view-o
   (см. [On a Linked machine](#on-a-linked-machine)). Оба переходят вместе с пунктом на новый номер, и их убирает
   следующее решение по пункту или отметка Sent, которая на нём появилась или ушла;
 - начало текста пункта простым текстом, без ручной метки и разметки Markdown; у строки Failed вместо него — слова её
-  последней строки `fail`; у строки Waits for you — её `Blocked reason:`;
+  последней строки `fail`; у строки Waits for you — её `Question:`, а без него
+  `Blocked reason:`;
 - Project.
 
 Клик выбирает строку. **↑** и **↓** двигают выбор по открытым группам из любого места вида, кроме текстового поля, меню или
@@ -57,9 +59,12 @@ Ticket ничего не пишет ([ADR-0002](../../adr/0002-worfy-is-a-view-o
 Tickets…»; когда ни в одной группе нет строки — «No check waits for you».
 
 **Когда Ticket-ы Project-а не прочитались** (`epic-status` упал или работал слишком долго), его проверки из последнего
-удачного чтения остаются вместе с решениями до следующего удачного чтения. Project, чьи Ticket-ы с запуска worfy ни разу
-не прочитались, назван над группами с причиной — «The Tickets of <Project> could not be read: …» — вместо «No check waits
-for you»; раздел Acceptance в sidebar называет его вместо «Nothing to check».
+удачного чтения остаются вместе с решениями до следующего удачного чтения, а строка над группами говорит об этом с причиной:
+«The last read of the Tickets of <Project> failed, so its checks may be out of date: …». Та же строка появляется в пределах
+минуты, если папку Project-а перенесли или отключили её диск: «… Project folder not found: <путь>»; когда папка вернулась,
+строка уходит. Project, чьи Ticket-ы с запуска worfy ни разу не прочитались, назван там же: «The Tickets of <Project> could
+not be read: …». При любой из этих строк вид не пишет «No check waits for you». В разделе Acceptance в sidebar о тех же
+Project-ах говорит короткая строка с причиной в tooltip, и «Nothing to check» там нет.
 
 **Выбранный пункт**, справа:
 
@@ -116,8 +121,10 @@ for you»; раздел Acceptance в sidebar называет его вмест
   this Project: stop it to record an owner check». На экране только для чтения первым идёт tooltip экрана только для
   чтения.
 
-**Ticket из Waits for you** показывает «Waits for you», свой `Blocked reason:`, **Open Ticket** и **Open Orchestrator**
-(Session view Orchestrator-а Project-а); Pass и Fail у него нет: он ждёт решения, а не проверки. Тот же Ticket — Ask
+**Ticket из Waits for you** показывает «Waits for you», свой `Question:`, если он есть, свой `Blocked reason:`, **Open
+Ticket** и **Open Orchestrator** (Session view Orchestrator-а Project-а); Pass и Fail у него нет: он ждёт решения, а не
+проверки. У Ticket-а с вопросом и с проверками есть обе строки; Pass и Fail не отвечают на вопрос, а ответ не решает ни
+одной проверки. Тот же Ticket — Ask
 Answer в Needs you Project panel: его поле отправляет ваши слова Orchestrator-у, и во время run-а Autopilot-а тоже, и
 он читается «Sent», пока Ticket не изменится ([Project panel](project-panel.md#needs-you)).
 
@@ -203,7 +210,9 @@ main держит, пока соединение открыто, и отдаёт
   `needs:`. Пункт, чья последняя строка Evidence — `fail`, всё ещё ждёт.
 - Ticket, который сам ждёт владельца: `blocked` с `Waits: owner`. Проверка `Waits: owner` — та же, которой очередь Epic-ов
   Autopilot-а отличает Ticket-ы владельца, одна функция на обоих; Autopilot ещё оставляет владельцу Ticket без статуса, а
-  очередь такой Ticket ждущим не показывает.
+  очередь такой Ticket ждущим не показывает. Когда у такого Ticket-а есть и ждущие пункты, своя строка у него есть только с
+  `Question:`: `Action:` или один `Blocked reason:` рядом с проверкой чаще всего и есть сама проверка («Open Acceptance and
+  pass item 2»).
 - Пункт, который не ручной, никогда не ждёт владельца. Он показывается рядом с ручными пунктами своего Ticket-а как то, что
   подготовили агенты и Orchestrator.
 
@@ -213,7 +222,7 @@ main держит, пока соединение открыто, и отдаёт
 |---|---|
 | Ready to check | Пункт, который ждёт, и его изменение можно посмотреть: Ticket done в checkout-е (влит), или Ticket сам ждёт владельца (Orchestrator подготовил приёмку). |
 | Update first | То же, но изменения ещё нет в Stable copy владельца (см. [Stable copy](#stable-copy) ниже). Stable copy есть только у Project-а, чей репозиторий — репозиторий самого worfy. |
-| Waits for you | Ticket, который ждёт владельца, и у него нет ждущего пункта: решение, а не проверка. Строка показывает его `Blocked reason:`. |
+| Waits for you | Ticket, который ждёт владельца и задаёт `Question:` или не имеет ждущего пункта: решение, а не проверка. Строка показывает его вопрос, а без него `Blocked reason:`. Пункты Ticket-а с вопросом стоят рядом, в своих группах. |
 | Failed | Ручной пункт, чья последняя строка Evidence — `fail`, в каком бы состоянии ни был его Ticket. |
 | In work | Пункт, который ждёт, а его изменение не влито: Ticket open, claimed, заблокирован для кого-то другого или done только в ветке своего worktree. |
 | Older | Пункт Ticket-а, закрытого больше 14 дней назад (время его строки `Status:`). Ticket, в Status которого время не читается, в Older не попадает. |
@@ -371,7 +380,8 @@ not checked: 16 days in the Stable copy, worfy used on 12 of them». Поэто�
 
 1. Репозиторий Project-а — сама worfy: у других Project-ов нет Stable copy.
 2. Все его Ticket-ы сделаны в главной ветке, кроме приёмок: без `PR:` и `Branch:`, никем не взятых (открыты или ждут владельца),
-   blocker-ы сделаны, всё подготовленное агентами отмечено. Открытый Ticket доработки — работа, а не приёмка.
+   blocker-ы сделаны, всё подготовленное агентами отмечено. Открытый Ticket доработки — работа, а не приёмка, а
+   Ticket с `Question:` к вам сначала ждёт ответа.
 3. Нет ручного пункта, у которого последняя строка — `fail`, нет `fail` с датой внутри этих дней и нет `fail` без даты, после
    которого не было `pass`.
 4. Весь Epic есть в Stable copy не меньше 14 дней, и worfy пользовались не меньше чем в 7 из них. Первый день не считается ни
@@ -396,7 +406,8 @@ not checked: 16 days in the Stable copy, worfy used on 12 of them». Поэто�
 
 Последний Pass в приёмке закрывает и сам Ticket: skill `owner-check` выполняет для него `ticket done` в том же документном
 PR, потому что своего PR, который закрыл бы его при merge, у него нет. С обычным Pass то же самое. Ticket
-без строки `Blocked by:` или такой, которому отказал `ticket done`, остаётся открытым, и skill об этом говорит. Pass на
+без строки `Blocked by:`, такой, которому отказал `ticket done`, или такой, на чей `Question:` вы не ответили, остаётся как
+был, и skill об этом говорит. Когда вы ответите на `Question:` позже, ваш ответ попросит Orchestrator-а закрыть Ticket. Pass на
 строке «Владелец принял Epic» skill отклоняет, пока ждёт другой ручной пункт Epic-а, и называет эти пункты. Другая такая
 строка, например в Ticket-е доработки после её Fail, не считается.
 

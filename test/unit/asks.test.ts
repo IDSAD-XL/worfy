@@ -253,6 +253,44 @@ describe('the Asks of a Project: one per row of the table', () => {
   })
 })
 
+describe('a Ticket with a question and a check (worfy-polish ticket 565)', () => {
+  const both = blockedOnOwner(8, { question: 'Which key goes to staging?', evidence: [manualItem(1)] })
+  /** The Asks of `tickets` with Ready to check as the Acceptance queue gives it. */
+  const asksWith = (tickets: Ticket[], extra: Partial<AskSources> = {}, passSent = false) => {
+    const sent = passSent ? ({ verdict: 'pass', at: new Date(NOW).toISOString(), state: 'sent' } as const) : null
+    const groups = acceptanceQueue([{ projectId: 'p', name: 'p', model: { tickets } }], { now: NOW, sent: () => sent })
+    return asksOf(sources({ tickets, readyToCheck: groups.find((group) => group.group === 'ready')!.rows, ...extra }))
+  }
+  const seen = (asks: ReturnType<typeof asksOf>) => asks.map((ask) => [ask.kind, ask.text, ask.sent?.state ?? null])
+
+  it('gives the Answer and the line of the checks, each counted once', () => {
+    const asks = asksWith([both])
+    expect(seen(asks)).toEqual([
+      ['ticket', 'Which key goes to staging?', null],
+      ['checks', '1 check is ready', null],
+    ])
+    expect(needYouCount(asks)).toBe(2)
+  })
+
+  it('an answer that was sent leaves the check, and a Pass that was sent leaves the question', () => {
+    const answer = { epic: 'worfy-memory', num: 8, at: NOW - HOUR, state: 'blocked' as const, statusAt: both.statusAt ?? null, blockedReason: both.blockedReason ?? null, asked: both.question ?? null }
+    const answered = asksWith([both], { ticketAnswers: [answer] })
+    expect(seen(answered)).toEqual([
+      ['ticket', 'Which key goes to staging?', 'sent'],
+      ['checks', '1 check is ready', null],
+    ])
+    expect(needYouCount(answered)).toBe(1)
+    const passed = asksWith([both], {}, true)
+    expect(seen(passed)).toEqual([['ticket', 'Which key goes to staging?', null]])
+    expect(needYouCount(passed)).toBe(1)
+  })
+
+  it('with the check alone, or the question alone, there is one line', () => {
+    expect(seen(asksWith([blockedOnOwner(8, { action: 'Pass item 1 in Acceptance', evidence: [manualItem(1)] })]))).toEqual([['checks', '1 check is ready', null]])
+    expect(seen(asksWith([blockedOnOwner(8, { question: 'Which key goes to staging?', evidence: [manualItem(1, { checked: true })] })]))).toEqual([['ticket', 'Which key goes to staging?', null]])
+  })
+})
+
 // ── the order ────────────────────────────────────────────────────────────────
 
 describe('the order of the Asks', () => {
@@ -538,6 +576,23 @@ describe('Stage → step', () => {
 })
 
 // ── who a Ticket waits for ───────────────────────────────────────────────────
+
+describe('calls without a result of a Ticket that is closed (worfy-polish ticket 567)', () => {
+  const asked = (its: Ticket): string[] =>
+    asksOf(sources({ tickets: [its, ticket(6, 'work')], autopilot: autopilot({ unknownSideEffects: [5, 6].map((num) => ({ epic: 'worfy-memory', ticket: num, actions: ['gh pr merge 41'], at: null })) }) })).map((ask) => ask.id)
+  const FIFTH = 'ticket:worfy-memory/05:side-effects'
+  const SIXTH = 'ticket:worfy-memory/06:side-effects'
+
+  it('are asked about no more, whatever the state of Autopilot still names', () => {
+    expect(asked(ticket(5, 'done'))).toEqual([SIXTH])
+    expect(asked(ticket(5, 'work', { donePending: 41 }))).toEqual([SIXTH])
+  })
+
+  it('are asked about while it is open, in work, blocked, or done only in a branch that is not merged', () => {
+    for (const state of ['open', 'work', 'blocked'] as const) expect(asked(ticket(5, state))).toEqual([FIFTH, SIXTH])
+    expect(asked(ticket(5, 'done', { fromBranch: 'worfy-memory/05' }))).toEqual([FIFTH, SIXTH])
+  })
+})
 
 describe('Ticket 0 (worfy-polish ticket 543)', () => {
   it('a Ticket from a file `00-…` that waits for the owner, or was left over calls without a result, leaves the list whole', () => {

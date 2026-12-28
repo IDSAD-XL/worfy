@@ -1,19 +1,20 @@
 import { resolve } from 'node:path'
 import { workflowChanged, workflowClose, workflowOpen } from '../../shared/ipc/workflow'
 import { ClientHolders, clientOf, type Client, type ClientId } from '../clients'
+import { projectGitAccess } from '../github/account-git-app'
 import { harnessScriptEnv } from '../harness/script-env'
 import { insideProjects } from '../link/caller'
 import { projectStore } from '../projects/store'
 import { claudeHome } from '../storage/paths'
-import { gitFetch } from '../workflow/fetch'
+import { FETCH_TIMEOUT_MS, gitFetch } from '../workflow/fetch'
 import { WorkflowHub, type WorkflowSubscriber } from '../workflow/watch'
 import { defineHandler, emit, type HandlerModule } from './index'
 
 /**
  * One hub for the app: one watcher per Project, shared by the clients that opened it. The main branch of a Project a
- * window shows is fetched with the scripts' environment (ADR-0107).
+ * window shows is fetched with the scripts' environment (ADR-0107), from GitHub under the Project's account.
  */
-export const workflowHub = new WorkflowHub({ claudeHome: claudeHome(), env: harnessScriptEnv, fetch: gitFetch(harnessScriptEnv) })
+export const workflowHub = new WorkflowHub({ claudeHome: claudeHome(), env: harnessScriptEnv, fetch: gitFetch(harnessScriptEnv, FETCH_TIMEOUT_MS, projectGitAccess) })
 
 export interface WorkflowHandlersOptions {
   hub: Pick<WorkflowHub, 'open' | 'close' | 'drop'>

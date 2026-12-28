@@ -78,6 +78,11 @@ const window: WindowState = {
   conversation: [{ id: 'm-1', at: 1, who: 'assistant', text: 'hello', state: 'done', reason: 'batch', rating: null }],
   card: { told: { [OWN]: { events: 1, urgent: false }, [FAR]: { events: 2, urgent: true } } },
   notices: { told: [OWN_2, FAR_2] },
+  starts: [
+    { kind: 'proposal', id: 'p-1', version: 'digest', node: { projectId: FAR_PROJECT, nodeId: 'n-1' } },
+    { kind: 'item', id: OWN, version: 'r-1', node: { projectId: SAME, nodeId: 'n-2' } },
+    { kind: 'item', id: FAR, version: digestOf(pcItems[0]!.revision) },
+  ],
 }
 
 const wake: WakeState = { since: 1, delivered: { [OWN]: 1, [FAR]: 2 }, escalated: [OWN_2, FAR_2], lastWakeAt: 3, morningDay: '2026-12-28', pendingSince: { [OWN_2]: 4, [FAR_2]: 5 }, underWay: [{ id: 'urgent-3', reason: 'urgent', items: { [OWN]: { events: 2, since: 3 }, [FAR]: { events: 3, since: null } }, escalated: [OWN, FAR], morningDay: null, uncounted: false }], again: { [OWN_2]: { tries: 1, at: 3, most: 1 }, [FAR_2]: { tries: 0, at: null, most: null } }, trouble: { at: 3, until: 6, outside: false, broke: 1, said: false } }
@@ -128,6 +133,13 @@ describe('what a Machine keeps, turned to the other one of the pair', () => {
     ])
     expect(turned.ratings.slice(0, 2).map((rating) => rating.counted?.item)).toEqual([own, far])
     expect(turned.card?.told).toEqual({ [own]: { events: 1, urgent: false }, [far]: { events: 2, urgent: true } })
+    expect(turned.starts).toEqual([
+      { kind: 'proposal', id: 'p-1', version: 'digest', node: { projectId: SAME, nodeId: 'n-1' } },
+      { kind: 'item', id: own, version: digestOf('r-1'), node: { projectId: idOn(MAC, SAME), nodeId: 'n-2' } },
+      { kind: 'item', id: far, version: pcItems[0]!.revision },
+    ])
+    // The item changed since its Session was made: what is prepared for it now is another text.
+    expect(toPc.window({ ...window, starts: [{ kind: 'item', id: FAR, version: 'older' }] }).starts).toEqual([])
     expect(turned.notices?.told).toEqual([idOn(MAC, digestOf(OWN_2)), pcItems[1]!.id])
     expect(toPc.wake(wake)).toMatchObject({ delivered: { [own]: 1, [far]: 2 }, escalated: turned.notices?.told, pendingSince: { [idOn(MAC, digestOf(OWN_2))]: 4, [pcItems[1]!.id]: 5 } })
     expect(toPc.wake(wake)).toMatchObject({ underWay: [{ items: { [own]: { events: 2 }, [far]: { events: 3 } }, escalated: [own, far] }], again: { [idOn(MAC, digestOf(OWN_2))]: { tries: 1 }, [pcItems[1]!.id]: { tries: 0 } } })

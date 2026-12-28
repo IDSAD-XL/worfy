@@ -9,7 +9,7 @@
 // back where it was. The window is modal, the Dialog of the kit (theme/kit/Dialog.tsx): while it is
 // open the app behind it gets neither keys nor the focus, so Esc closes this window and not focus
 // mode or a popover under it, and ⌘K and ⌘↩ do nothing. A press on the backdrop leaves it open.
-// Over the unsaved edits of a section (Pipeline) every way out of it asks first, in the footer (projects/
+// Over the unsaved edits of a section (Pipeline, a label in Vendors) every way out of it asks first, in the footer (projects/
 // useDiscardQuestion.ts; worfy-polish ticket 448).
 //
 // The search over the list (worfy-polish ticket 555; what it finds is search.ts): the list keeps the sections with

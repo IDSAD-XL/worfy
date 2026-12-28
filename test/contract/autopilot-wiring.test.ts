@@ -146,6 +146,20 @@ describe('the deps of the app\'s Autopilot (worfy-throughput ticket 52)', () => 
 })
 
 describe('what the last Run left (worfy-polish ticket 518)', () => {
+  it('the journals of all Runs are read, past the 30 of the Wave estimate (worfy-polish ticket 567)', async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'worfy-autopilot-wiring-')))
+    vi.stubEnv('WORFY_DATA_DIR', root)
+    try {
+      const project = 'demo-00000567'
+      const runs: string[] = []
+      for (let minute = 0; minute < 33; minute++) runs.unshift((await openRun({ project, epic: 'demo' }, { now: () => new Date(Date.UTC(2026, 11, 1, 0, minute)) })).run)
+      expect((await deps().pastRuns!(project)).map((events) => events[0]?.run)).toEqual(runs)
+    } finally {
+      vi.unstubAllEnvs()
+      removeTestTree(root)
+    }
+  })
+
   it('a newest journal that cannot be read fails the read: no older Run stands in its place', async () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'worfy-autopilot-wiring-')))
     const { readFile } = await import('node:fs/promises')
@@ -267,8 +281,9 @@ describe("a run that waits for the busy Orchestrator, over the app's Orchestrato
   it("busy, Start now and the machine of the Orchestrator go to the app's Orchestrators, and their answers back", async () => {
     expect(deps().orchestrators.busy?.('demo-00000007')).toEqual({ turn: true, queued: 0, tasks: [] })
     expect(stand.orchestrators.busy).toHaveBeenCalledWith('demo-00000007')
-    await expect(deps().orchestrators.takeNow?.('demo-00000007', undefined, 100)).resolves.toEqual({ view: { projectId: 'demo-00000007', sessionId: 'orchestrator-session' }, killed: [] })
-    expect(stand.orchestrators.takeNow).toHaveBeenCalledWith('demo-00000007', undefined, 100)
+    const goOn = () => true
+    await expect(deps().orchestrators.takeNow?.('demo-00000007', undefined, 100, goOn)).resolves.toEqual({ view: { projectId: 'demo-00000007', sessionId: 'orchestrator-session' }, killed: [] })
+    expect(stand.orchestrators.takeNow).toHaveBeenCalledWith('demo-00000007', undefined, 100, goOn)
     expect(deps().orchestrators.runsOn?.('demo-00000007')).toBe('claude')
   })
 })

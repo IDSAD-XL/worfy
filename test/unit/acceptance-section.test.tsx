@@ -184,6 +184,18 @@ describe('the Acceptance section of the sidebar', () => {
     expect(calls.some((call) => call.channel === 'projects.select')).toBe(false)
   })
 
+  it('a Ticket with a question and a check is in both rows: each click selects its own row (worfy-polish ticket 565)', async () => {
+    const own: AcceptanceRow = { kind: 'ticket', ticket: ticket(DOCS, 'guide', 7, { state: 'blocked' }), question: 'Which colour?' }
+    const { acceptance } = await section(queue({ ready: [item(DOCS, 'guide', 7, 1)], waits: [own] }))
+    await waitFor(() => expect(rows()).toEqual([`${DOCS}: Ready to check1`, `${DOCS}: Waits for you1`]))
+    expect(badge()).toEqual({ tone: 'working', count: 1, label: '1 check ready to check' })
+    const [ready, waits] = screen.getAllByTestId('acceptance-section-row')
+    fireEvent.click(waits!)
+    expect(acceptance.useAcceptanceStore.getState().selected).toBe(`${DOCS}\nguide\n7`)
+    fireEvent.click(ready!)
+    expect(acceptance.useAcceptanceStore.getState().selected).toBe(`${DOCS}\nguide\n7\n1`)
+  })
+
   it('says "Nothing to check" with no row to check, and has no badge', async () => {
     await section(queue({ work: [item(SHOP, 'cart', 6, 1)] }))
     await screen.findByTestId('acceptance-section-empty')
@@ -201,6 +213,14 @@ describe('the Acceptance section of the sidebar', () => {
     expect(message.textContent).toBe('The Tickets of docs could not be read')
     expect(message.title).toBe('epic-status took more than 60 s')
     expect(screen.queryByTestId('acceptance-section-empty')).toBeNull()
+  })
+
+  it('says that the last read of a Project failed above its counts (worfy-polish ticket 572)', async () => {
+    await section({ ...queue({ ready: [item(SHOP, 'cart', 6, 1)] }), unread: [{ projectId: SHOP, projectName: 'shop', reason: 'Project folder not found: /p/shop', kept: true }] })
+    const message = await screen.findByTestId('acceptance-section-unread')
+    expect(message.textContent).toBe('The last read of the Tickets of shop failed')
+    expect(message.title).toBe('Project folder not found: /p/shop')
+    expect(screen.getAllByTestId('acceptance-section-row')).toHaveLength(1)
   })
 
   it('says why the queue could not be read', async () => {

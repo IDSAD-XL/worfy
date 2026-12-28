@@ -31,6 +31,7 @@
 //   BOM) goes as it is, and so does a file that cannot be read: Masking does not cover what the agent reads itself. A
 //   text file is masked up to MASKED_FILE_LIMIT_BYTES, at once in main; a larger one, or one whose copy cannot be
 //   written, is left out of the message with a notice, and the message goes without it: its real values never go.
+//   The table notes the copies its Session's agent got; they go when it goes (src/main/masking/copies.ts, worfy-polish ticket 571).
 // - Masking off (level `off`) or a cwd in no Project: the text goes as it did before, and the store is not written.
 //   Settings that cannot be read: the text does not go (MaskingUnreadable, worfy-polish ticket 427), unless the person
 //   sends it as it is, which is level `off` for that message. A Project with no settings saved has its default. A live Session whose Project left the list, and a resumed one with a table in
@@ -57,6 +58,7 @@ import { CATEGORIES, enabledCategories, exactlyCategories, type MaskingCategory,
 import { DOTTED_IDENTIFIER } from '../../../shared/masking/detectors'
 import { maskText, type MaskedValue, type MaskingSettings, replaced } from '../../../shared/masking/engine'
 import { MODEL_LINE } from '../../../shared/masking/model-line'
+import { decoded } from '../../../shared/masking/encoded'
 import { findAllValues, findOfDetectors, isPathUnder } from '../../../shared/masking/pairs'
 import { NOT_MASKED, notResumed, type ReadMaskingSettings, storeRefused } from '../../../shared/masking/unreadable'
 import { normalized, parsePlaceholder, PLACEHOLDER, placeholderBefore, PlaceholderTable, type PlaceholderTableSnapshot } from '../../../shared/masking/placeholders'
@@ -706,7 +708,7 @@ function inPieces(finds: readonly Hidden[], pieces: readonly Piece[]): Hidden[] 
  *
  * - A value is found as the table has it, anywhere or as a whole word, and in another letter case or with other separators where its type
  *   allows it (otherSpellings): `Alice@Example.com` gets the placeholder of `alice@example.com`. A secret that is short
- *   or reads as a word is left to the detectors (reach), and what a detector read after a value is hidden behind a secret
+ *   or reads as a word is left to the detectors (reach). Each is found with characters written as `%40` or `\u041a` too (encoded.ts), and what a detector read after a value is hidden behind a secret
  *   only when it reads as text (Followed).
  * - The detectors are the Project's level and categories, always in Mask: Detect only chooses what the model gets, and a
  *   Linked machine gets placeholders whatever the model got. A Project with Masking off masks by the table alone.
@@ -741,11 +743,14 @@ export class HistoryMasker {
     this.table = store.table(session)
     this.before = JSON.stringify(this.table.snapshot())
     const known: KnownValue[] = []
-    for (const [own, value] of Object.entries(this.table.snapshot().values)) {
+    const values = Object.entries(this.table.snapshot().values)
+    // One the table has as `%40` may stand with the `@` elsewhere: after all the others, for the table may have that one too.
+    const plain = values.map(([own, value]) => ({ own, value, spellings: [decoded(value)?.text ?? ''] }))
+    for (const { own, value, spellings } of [...values.map(([own, value]) => ({ own, value, spellings: [value, collapsed(value)] })), ...plain]) {
       const type = this.table.soughtAs(own)
       const placeholder = this.table.first(own)
       // The search keeps a message with its whitespace collapsed: a value over two lines is found that way there.
-      for (const spelling of [value, collapsed(value)]) {
+      for (const spelling of spellings) {
         if (spelling === '' || this.exact.has(spelling)) continue
         const where = reachOf(this.table, own, spelling)
         const followed = this.table.followed(own)
@@ -801,6 +806,11 @@ export class HistoryMasker {
       if (this.settings !== null) hidden.push(...inPieces(this.found(pieces.map((piece) => piece.text).join('')), pieces))
       for (const { is, start, end, text: placeholder, after } of pieces) if (is === 'value') hidden.push({ start, end, placeholder, after })
       hidden.push(...this.broken(text, pieces))
+    }
+    // The values of the table written with `%40` or `\u041a` in them, after those the table has written so.
+    const plain = decoded(text)
+    if (plain !== null) {
+      for (const { is, start, end, text: placeholder, after } of this.knownIn(plain.text)) if (is === 'value') hidden.push({ start: plain.at(start), end: plain.at(end), placeholder, after })
     }
     let out = ''
     let from = 0
@@ -1168,7 +1178,27 @@ export class SessionMasker {
    * the same value here is opened; none is while the table cannot be read, and the message goes: `tell` gets the notice.
    */
   forDriver(text: string, attachments: readonly Attachment[], id: string | null, choice: CarriedMasking = {}, tell: (notice: string) => void = () => undefined): string {
+    this.noteCopies(attachments, id)
     return this.withModelLine(this.opened(text, id, choice, tell), attachments, choice.override)
+  }
+
+  /**
+   * The masked copies among `attachments` are this Session's now, one of a queue of another Session too: they stay as long as
+   * its table (src/main/masking/copies.ts). A failure costs no message: such a copy stays its month.
+   */
+  private noteCopies(attachments: readonly Attachment[], id: string | null): void {
+    const copies = attachments.flatMap((each) => (each.kind === 'file' && this.isMaskedCopy(each.path) ? [basename(dirname(each.path))] : []))
+    if (copies.length === 0) return
+    try {
+      readAgain(() => {
+        const table = this.tableFor(id)
+        if (copies.every((each) => table.copies.has(each))) return
+        for (const each of copies) table.copies.add(each)
+        this.save(id, table)
+      })
+    } catch (error) {
+      console.warn('[masking] could not note the masked copies of attached files in the table of the Session', error)
+    }
   }
 
   private opened(text: string, id: string | null, { maskedIn, reveal = [] }: CarriedMasking, tell: (notice: string) => void): string {
@@ -1395,7 +1425,7 @@ export class SessionMasker {
   private moveTo(id: string): void {
     if (this.savedAs === id) return
     const table = this.savedAs === null ? this.pending : this.tableOf(this.savedAs)
-    if (table === null || empty(table)) {
+    if (table === null || (empty(table) && table.copies.size === 0)) {
       // A read for a Linked machine may fill the table under this id: after /clear it moves from here (worfy-polish ticket 482).
       this.pending = null
       this.savedAs = id
@@ -1505,7 +1535,8 @@ export class SessionMasker {
     const last = this.node === undefined ? null : (this.deps.store.sessionOfNode?.(this.node) ?? null)
     if (last !== null && (last.vendor !== this.vendor || last.id !== id)) {
       const before = JSON.stringify(table.snapshot())
-      table.takeOver(this.deps.store.table(last).snapshot())
+      // The copies of its files stay its own: of a queue that comes from it, each is noted as this agent gets it (noteCopies).
+      table.takeOver({ ...this.deps.store.table(last).snapshot(), copies: [] })
       if (JSON.stringify(table.snapshot()) !== before && !this.saveOrHold(id, table)) return
     }
     this.tookOver = true

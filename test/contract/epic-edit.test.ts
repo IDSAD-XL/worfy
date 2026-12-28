@@ -10,6 +10,7 @@
 // and the BOM kept; an edit whose file main no longer has stays readable and can be undone or discarded, and a window that did
 // not see another one's edit does not replace it (worfy-polish ticket 410); a Linked machine with read-only access refused before the handler runs.
 import { execFileSync } from 'node:child_process'
+import { createRequire } from 'node:module'
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
@@ -23,11 +24,13 @@ import { epicStatusSchema, type WorkflowModel } from '../../src/shared/workflow/
 import type { ProjectLayout } from '../../src/main/workflow/folder'
 import { APP_URL, INDEX_HTML } from '../app-url'
 import { removeTestTree } from '../remove'
+import { ms } from '../time-scale'
 
 vi.mock('electron', () => ({ shell: { openPath: vi.fn(), openExternal: vi.fn() } }))
 
 const PROJECT_ID = 'repo-00000010'
 const FIXTURES = join(import.meta.dirname, '..', 'fixtures', 'epic-overview')
+const HARNESS = join(import.meta.dirname, '..', '..', 'harness')
 
 type Listener = (event: IpcMainInvokeEvent, input: unknown) => unknown
 
@@ -38,7 +41,7 @@ let dataDir: string
 let handlers: Map<string, Listener>
 let layout: ProjectLayout
 let model: WorkflowModel | null
-let deps: { layout: () => Promise<ProjectLayout>; model: () => Promise<WorkflowModel | null>; home: string }
+let deps: { layout: () => Promise<ProjectLayout>; model: () => Promise<WorkflowModel | null>; home: string; harnessDir: string }
 
 const sender = { id: 7, send: () => undefined, isDestroyed: () => false, once: () => undefined }
 
@@ -117,7 +120,7 @@ beforeEach(async () => {
   const { registerIpc, appUrlMatcher } = await import('../../src/main/ipc/index')
   const { epicHandlers } = await import('../../src/main/ipc/epic')
   const { epicEditHandlers } = await import('../../src/main/ipc/epic-edit')
-  deps = { layout: () => Promise.resolve(layout), model: () => Promise.resolve(model), home: join(scratch, 'home') }
+  deps = { layout: () => Promise.resolve(layout), model: () => Promise.resolve(model), home: join(scratch, 'home'), harnessDir: HARNESS }
   handlers = new Map()
   await registerIpc(
     { handle: (channel, listener) => handlers.set(channel, listener as Listener) },
@@ -572,6 +575,46 @@ describe('Silent mode: the edit is the write of the file in the Workflow folder'
     await expect(writeChecked(path, read, 0o644, Buffer.from('# Raced\n\nmine\n'), path)).rejects.toThrow(/changed on disk/u)
     expect(readFileSync(path, 'utf8')).toBe('# Raced\n\nby bin/ticket\n')
     expect([...snapshot(join(workflow, 'product', 'sync')).keys()].sort()).toStrictEqual([...before.keys()].sort())
+  })
+
+  it('an edit and an Undo of a Ticket wait for bin/ticket, which has read the file and not written it yet; its line stays', async () => {
+    const real = join(HARNESS, 'lib', 'ticket-lock.cjs')
+    const waiting = join(scratch, 'waiting')
+    // The Harness's own lock, which also tells that worfy found it held.
+    deps.harnessDir = join(scratch, 'harness')
+    write(
+      join(deps.harnessDir, 'lib', 'ticket-lock.cjs'),
+      `const { takeTicketLock } = require(${JSON.stringify(real)})\n` +
+        `exports.takeTicketLock = (...args) => {\n  const lock = takeTicketLock(...args)\n  if (lock === null) require('node:fs').writeFileSync(${JSON.stringify(waiting)}, '')\n  return lock\n}\n`,
+    )
+    const { currentHarness } = await import('../../src/main/harness/locate')
+    const home = currentHarness().harnessHome
+    const { takeTicketLock } = createRequire(import.meta.url)(real) as { takeTicketLock(file: string, options: { home: string }): { release(): void } | null }
+    /** bin/ticket: takes the lock, reads the file, and writes a Status line once `during` waits or has ended. */
+    const ticketWrites = async (status: string, during: () => Promise<IpcResult<unknown>>): Promise<{ result: IpcResult<unknown>; text: string }> => {
+      const lock = takeTicketLock(ticketPath(), { home })!
+      const text = readFileSync(ticketPath(), 'utf8').replace(/^Status: [^\r\n]*/mu, `Status: ${status}`)
+      const result = during()
+      await Promise.race([result, vi.waitFor(() => expect(existsSync(waiting)).toBe(true), { timeout: ms(10_000) })])
+      writeFileSync(`${ticketPath()}.ticket.tmp`, text)
+      renameSync(`${ticketPath()}.ticket.tmp`, ticketPath())
+      lock.release()
+      removeTestTree(waiting)
+      return { result: await result, text }
+    }
+
+    const read = await material('demo-sync', ticketPath())
+    const edited = await ticketWrites('claimed 2026-12-09T05:00Z', () => edit('demo-sync', ticketPath(), read.version!, '## Итог', '## Итог\n\nMine.\n'))
+    expect(edited.result).toMatchObject({ ok: false, error: expect.stringMatching(/changed on disk/u) as string })
+    expect(readFileSync(ticketPath(), 'utf8')).toBe(edited.text)
+
+    const again = await material('demo-sync', ticketPath())
+    const mine = await ok<EpicFile>('epic.edit', { projectId: PROJECT_ID, epic: 'demo-sync', path: ticketPath(), version: again.version, heading: '## Итог', text: '## Итог\n\nMine.\n' })
+    const undone = await ticketWrites('blocked 2026-12-09T06:00Z', () => undo('demo-sync', ticketPath(), mine.version!))
+    expect(undone.result).toMatchObject({ ok: false, error: expect.stringMatching(/changed on disk/u) as string })
+    expect(readFileSync(ticketPath(), 'utf8')).toBe(undone.text)
+    // Every lock is given back: no command waits for worfy.
+    expect(readdirSync(join(home, 'ticket-locks'))).toStrictEqual([])
   })
 
   it('refuses an edit of the header and a file of code; the files are not touched', async () => {

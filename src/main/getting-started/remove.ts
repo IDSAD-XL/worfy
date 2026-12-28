@@ -36,6 +36,7 @@
 // temporary folders (src/main/ipc/getting-started.ts wires the app's).
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, parse, resolve } from 'node:path'
+import type { LeavingBrowser } from '../../shared/ipc/browser'
 import type { RemoveDemoResult } from '../../shared/ipc/getting-started'
 import { isInsidePath } from '../claude-home/registry'
 import type { ConnectScript } from '../projects/connect'
@@ -70,6 +71,16 @@ export function recreateConfirmation(folder: string, worktrees: readonly string[
   return {
     message: 'Create the demo project again?',
     detail: `worfy was closed before it finished creating the demo in ${folder}. That folder changed since, or a Session or Terminal works in it. worfy closes them, deletes the folder with everything in it, and creates the demo again. ${worktreesLose(worktrees)}This cannot be undone.`,
+  }
+}
+
+/** «Remove with unsaved changes?» of the window (src/renderer/projects/LeaveQuestion.tsx), when the creation of the demo has to take its Project out of the list. */
+export function pagesConfirmation(browsers: readonly LeavingBrowser[]): { message: string; detail: string; buttons: [string, string] } {
+  const lines = browsers.map(({ profile, address, unsaved }) => `${profile ?? 'Browser'}${address === null ? '' : `, ${address}`}${unsaved ? '' : ' (the page did not answer, so worfy does not know)'}`)
+  return {
+    message: 'Remove with unsaved changes?',
+    detail: `worfy removes the demo project from the list, which closes its pages. What was typed in ${browsers.length === 1 ? 'this Browser' : 'these Browsers'} may be lost:\n${lines.join('\n')}`,
+    buttons: ['Remove and lose the changes', 'Stay'],
   }
 }
 

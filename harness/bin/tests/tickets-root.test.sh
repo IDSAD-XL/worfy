@@ -25,7 +25,8 @@ pass=0 fail=0
 ok()  { pass=$((pass + 1)); echo "ok   $1"; }
 bad() { fail=$((fail + 1)); echo "FAIL $1"; }
 
-export CLAUDE_GATE_CONFIG="$T/config.json" CLAUDE_PROFILES_DIR="$T/profiles"
+# HARNESS_HOME: `ticket` keeps its locks there (lib/ticket-lock.cjs).
+export HARNESS_HOME="$T/hh" CLAUDE_GATE_CONFIG="$T/config.json" CLAUDE_PROFILES_DIR="$T/profiles"
 WS="$T/ws"            # a common directory, like ~/work/suite: not git itself
 mkdir -p "$WS/Repo-A/src" "$WS/Repo-B" "$T/rel" "$T/unreg" "$CLAUDE_PROFILES_DIR/multi" "$CLAUDE_PROFILES_DIR/rel"
 for r in "$WS/Repo-A" "$WS/Repo-B" "$T/rel" "$T/unreg"; do

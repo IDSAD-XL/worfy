@@ -36,6 +36,9 @@ the plugin, where `lib/` lies next to `bin/` and `hooks/`.
   roll back a killed one; `bin/profile-set --move` runs it and writes `mode` and `workflow.folder` after it.
 - `write-lock.cjs` — one writer at a time: the lock folder, the wait for it and the takeover of one a killed writer left.
   `bin/profile-set` holds it over one profile, `bin/project-connect` over the gate registry, from the read to the commit.
+- `ticket-lock.cjs` — the lock of one ticket file, over `write-lock.cjs`: where it lies (the Harness home, not the tickets
+  folder) and the older place it still honours. `bin/ticket`, `skills/owner-check/record.cjs` and the worfy app hold it
+  from the read of a ticket to its write.
 - `rename-busy.cjs` — the rename of a written temporary file onto the real one, tried again for half a second while Windows
   refuses it because another process reads the target: `bin/ticket`, `bin/land`, `bin/wave-gate`, `bin/profile-set` and
   `bin/project-connect` write through it.

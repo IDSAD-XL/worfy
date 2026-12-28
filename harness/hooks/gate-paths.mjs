@@ -84,6 +84,26 @@ export function worktreeTag(worktree) {
     return crypto.createHash("sha1").update(worktree).digest("hex").slice(0, 8)
 }
 
+// What a red marker says: «<time> <profile> <head>», the run that left it. Only the time (`{at}`) for any other text: a
+// marker of an older gate, or of a run in a repository with no commit. null when there is no marker.
+export function readRedMarker(file) {
+    let text
+    try {
+        text = fs.readFileSync(file, "utf8").trim()
+    } catch {
+        return null
+    }
+    const [, at, profile, head] = /^(\S+) (\S+) ([0-9a-f]{40,64})$/.exec(text) ?? []
+    return head ? { at, profile, head } : { at: text }
+}
+
+// Whether a red marker is of a `full` on the commit `head`. Only another `full` clears such a red, or a green run on
+// another commit: `fast` does not run what `full` failed on.
+export const isRedFull = (marker, head) => marker?.profile === "full" && marker.head === head
+
+// The SHA of HEAD, or null.
+export const headOf = (worktree) => gitLine(worktree, ["rev-parse", "-q", "--verify", "HEAD"]) || null
+
 // The name of the start marker of a worktree's gate run, next to its verdict file: gate.mjs writes
 // {run, at} there as a run starts, and bin/verify compares it with the verdict file.
 export const startedFileName = (tag) => `started-${tag}.json`

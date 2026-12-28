@@ -115,6 +115,10 @@ waits. The Asks, in the order of the list:
 | Review | A Schedule that needs Accept | Its name, "Not accepted yet" or "Changed since the last Accept" | The Schedules view, on that Schedule |
 | Accept | Ready to check of Acceptance | One Ask for the whole group, "N checks are ready" | The Acceptance view, on the first of them |
 
+A Ticket with a `Question:` and with a check in Ready to check gives both lines: its Question, and the check in "N checks
+are ready". The answer takes the Question away and leaves the check, Pass and Fail the other way round. Beside a check
+an `Action:` or a bare `Blocked reason:` gives no line of its own: most often it is the check itself.
+
 The questions and permission requests come first, the oldest first. Update first, Failed, In work and Older of
 [Acceptance](acceptance.md) are not Asks.
 
@@ -143,10 +147,13 @@ one of three forms; its line starts with the form's word.
 - **Question** — the Ticket's `Question:` and `Options:`. The Ask shows the question whole, wrapped and never cut, its
   options as buttons (the recommended one marked "(recommended)" and framed), and a field for your own answer. An option
   or Send writes to the Orchestrator: worfy's words first — the Ticket, its question, and the request to write the
-  answer into the Ticket and set it back to open — then the option you chose, or your words unchanged.
+  answer into the Ticket and set it back to open — then the option you chose, or your words unchanged. When your last
+  check passed before this answer, nothing is left of the Ticket: worfy's words also ask to close it then, if it has no
+  PR whose merge would.
 - **Action** — the Ticket's `Action:`, one step. The Ask shows the step, **Done** and, when the step names a link or
   the Acceptance, Pull requests or Schedules view, **Open**, which goes there; there is no field. Done tells the
-  Orchestrator the step is done and asks it to record that and set the Ticket back to open; worfy writes no status.
+  Orchestrator the step is done and asks it to record that and set the Ticket back to open,
+  or to close it, as above; worfy writes no status.
 - **Answer** — an older Ticket with `Waits: owner` and neither line. The Ask shows "No question recorded", its
   `Blocked reason:` and a field; Send writes the Ticket, its `Blocked reason:` and your words as before.
 
@@ -190,7 +197,8 @@ you" and "N waits", and it counts something else:
 
 - the pull requests that need you are one Ask, not one per pull request;
 - a Ticket counts only when it is blocked and waits for you (`Waits: owner`); a Ticket that waits for the team or for
-  another Machine is no longer in the number, and the dot of the Pipeline button still shows it;
+  another Machine is no longer in the number, and the dot of the Pipeline button still shows it. Its question is one,
+  and its checks count with those of Ready to check, which are one Ask together;
 - the questions and permission requests of Sessions, the Resume Asks, a Product Session that waits, the Schedules that
   wait for you and Ready to check of Acceptance are in it.
 

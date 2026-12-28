@@ -9,7 +9,7 @@ import type { ByUseItem, StayReason } from '../ipc/acceptance'
 import type { EvidenceItem, Ticket } from '../workflow/types'
 import { doneOnlyInBranch } from '../workflow/waves'
 import { isEpicLine } from './epic-line'
-import { blockedOnOwner, itemWaitsForOwner } from './queue'
+import { asksQuestion, blockedOnOwner, itemWaitsForOwner } from './queue'
 
 /** The build with the whole Epic is this many days old at least. */
 export const BY_USE_DAYS = 14
@@ -161,11 +161,12 @@ const REWORK = wordStart(['rework'])
 
 /**
  * An acceptance Ticket: nothing but the owner's checks is left of it. No PR, no branch, not claimed, its blockers done,
- * what the agents prepared ticked. An open rework Ticket has the same shape, and is work still to do.
+ * what the agents prepared ticked. An open rework Ticket has the same shape, and is work still to do. One that asks a
+ * `Question:` waits for more than checks: closing them by use would close the Ticket with its question unanswered.
  */
 function isAcceptance(ticket: Ticket, tickets: readonly Ticket[]): boolean {
   if (ticket.pr || (ticket.prs ?? []).length > 0 || ticket.branch || ticket.unreadBranch !== undefined) return false
-  if (ticket.state !== 'open' && !blockedOnOwner(ticket)) return false
+  if ((ticket.state !== 'open' && !blockedOnOwner(ticket)) || asksQuestion(ticket)) return false
   if (REWORK.test(ticket.title) || REWORK.test(ticket.slug)) return false
   if (!ticket.blockedNums.every((num) => tickets.some((each) => each.num === num && done(each)))) return false
   const items = ticket.evidence ?? []

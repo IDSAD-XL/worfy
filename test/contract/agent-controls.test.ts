@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FAKE_MODELS, fakeQueryFactory, FakeReleases, type FakeCall } from '../../src/main/agent/fake-query'
-import { HALT_TURN_MS, modelOptions, SessionRegistry, USER_MODEL_FALLBACK, type QueryRequest } from '../../src/main/agent/session'
+import { EXIT_WAIT_MS, HALT_TURN_MS, modelOptions, SessionRegistry, USER_MODEL_FALLBACK, type QueryRequest } from '../../src/main/agent/session'
 import { readUserEffort, readUserModel } from '../../src/main/claude-home/user-model'
 import { agentHandlers } from '../../src/main/ipc/agent'
 import { registerIpc, type IpcMainLike } from '../../src/main/ipc/index'
@@ -18,6 +18,7 @@ import type { AgentEvent, AgentEventEnvelope } from '../../src/shared/agent/even
 import { DEFAULT_SETTINGS, readSettings } from '../../src/shared/agent/settings'
 import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
 import { APP_URL } from '../app-url'
+import { ms } from '../time-scale'
 
 vi.mock('electron', () => ({ app: { isPackaged: false, getAppPath: () => '/nowhere', on: vi.fn() } }))
 
@@ -665,7 +666,7 @@ describe('the queue over IPC', () => {
   it('agent.controls answers the settings and the queue; queueRemove and queueSend act on it', async () => {
     const h = await harness('interrupt')
     const id = await h.start()
-    expect(await h.ok('agent.controls', { sessionId: id })).toStrictEqual({ settings: DEFAULT_SETTINGS, queue: { items: [], paused: false }, quietSince: null })
+    expect(await h.ok('agent.controls', { sessionId: id })).toStrictEqual({ settings: DEFAULT_SETTINGS, queue: { items: [], paused: false }, quietSince: null, backgroundTasks: [] })
     await h.ok('agent.send', { sessionId: id, text: 'count' })
     await h.ok('agent.send', { sessionId: id, text: 'keep' })
     await h.ok('agent.send', { sessionId: id, text: 'drop' })
@@ -704,8 +705,14 @@ describe('the queue over IPC', () => {
       settings: { ...DEFAULT_SETTINGS, secret: 'x' },
       queue: { items: [{ id: 'q', text: 't', at: 1 }], paused: false, extra: 1 },
       quietSince: null,
+      backgroundTasks: [{ taskId: 'a', taskType: 'local_agent', description: 'Fix the login', output: 'x' }],
     } as never)
-    expect(await h.ok('agent.controls', { sessionId: id })).toStrictEqual({ settings: DEFAULT_SETTINGS, queue: { items: [{ id: 'q', text: 't' }], paused: false }, quietSince: null })
+    expect(await h.ok('agent.controls', { sessionId: id })).toStrictEqual({
+      settings: DEFAULT_SETTINGS,
+      queue: { items: [{ id: 'q', text: 't' }], paused: false },
+      quietSince: null,
+      backgroundTasks: [{ taskId: 'a', taskType: 'local_agent', description: 'Fix the login' }],
+    })
   })
 })
 
@@ -776,7 +783,7 @@ describe('Session.halt: Stop in Autopilot (worfy-week ticket 17)', () => {
       session.send('a long task')
       const started = Date.now()
       await session.halt(100)
-      expect(Date.now() - started).toBeLessThan(2000)
+      expect(Date.now() - started).toBeLessThan(ms(2000))
       expect(interrupts).toHaveLength(1)
       // The turn still runs: closing the process (Orchestrators.giveBackNow) ends it.
       expect(session.state).toBe('busy')
@@ -873,7 +880,8 @@ describe('Session.stopWork: a person goes on in the stopped Session', () => {
     const conversation = session.sdkId
     const started = Date.now()
     await session.stopWork(100)
-    expect(Date.now() - started).toBeLessThan(5000)
+    // A stop that waited HALT_TURN_MS for the turn, or EXIT_WAIT_MS for the old process, would take at least this long.
+    expect(Date.now() - started).toBeLessThan(EXIT_WAIT_MS)
     await vi.waitFor(() => expect(session.state).toBe('idle'))
     expect(starts()).toBe(2)
     // No result tells of that turn: an Agent review would take it for finished (worfy-polish ticket 496).

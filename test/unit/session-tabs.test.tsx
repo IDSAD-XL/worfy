@@ -383,6 +383,45 @@ describe('closing a tab', () => {
     await waitFor(() => expect(screen.getAllByTestId('session-all-item').map((each) => each.dataset['nodeId'])).toContain('one'))
   })
 
+  it.each<[string, (box: HTMLElement) => void]>([
+    ['', () => undefined],
+    [', the window in the background', (box) => void fireEvent.focusOut(box)],
+  ])('the Node of the Session shown goes while the person writes%s: the field of the Session shown next takes the focus', async (_, away) => {
+    orchestratorRuns()
+    const { show, change } = await open()
+    await show({ nodeId: 'one', projectId: A })
+    act(() => field().focus())
+    away(field())
+    await change(nodesA().filter((each) => each.id !== 'one'))
+    expect(shownNode()).toBe('two')
+    expect(document.activeElement).toBe(field())
+    // The last tab: to the Orchestrator.
+    await change(nodesA().filter((each) => each.id === 'orch'))
+    expect(shownNode()).toBe('orch')
+    expect(document.activeElement).toBe(field())
+  })
+
+  it('the Node of the Session shown goes while the focus is elsewhere: no field takes it', async () => {
+    orchestratorRuns()
+    const { show, change } = await open()
+    await show({ nodeId: 'one', projectId: A })
+    act(() => field().focus())
+    act(() => field().blur())
+    await change(nodesA().filter((each) => each.id !== 'one'))
+    expect(shownNode()).toBe('two')
+    expect(document.activeElement).toBe(document.body)
+  })
+
+  it('the window of a Subagent is not taken for the tab of its Session, both opened by the transcript', async () => {
+    const { tabShowing } = await import('../../src/renderer/session/session-tabs')
+    const own = { nodeId: 'gone', sessionId: S_LOOSE }
+    const subagent = { nodeId: 'gone', sessionId: S_LOOSE, agentId: 'a1' }
+    const opened = (agentId?: string) => ({ nodeId: 'elsewhere', projectId: A, external: { sessionId: S_LOOSE, agentId } })
+    expect(tabShowing([own, subagent], opened('a1'), [])).toBe(subagent)
+    expect(tabShowing([subagent, own], opened(), [])).toBe(own)
+    expect(tabShowing([own], opened('a1'), [])).toBeUndefined()
+  })
+
   it.each([
     ['its Node has a tab already', undefined],
     ['its Node came later', 'two'],

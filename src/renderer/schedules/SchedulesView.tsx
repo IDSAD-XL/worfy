@@ -11,7 +11,7 @@ import { useMachineName } from '../machines/useMachines'
 import { useProjects } from '../projects/useProjects'
 import { useNavigation } from '../session/navigation'
 import { Button } from '../theme/Button'
-import { useAskedSchedule } from './open'
+import { leaveAsked, useAskedSchedule } from './open'
 import { ScheduleCard } from './ScheduleCard'
 import './schedules.css'
 import { useSchedules } from './useSchedules'
@@ -59,6 +59,7 @@ export function SchedulesView({ onNew, onEdit, onRemoveWorktree }: SchedulesView
   const asked = useAskedSchedule()
   const shown = useNavigation((navigation) => navigation.view === 'schedules')
   useEffect(() => {
+    if (!shown) leaveAsked()
     if (!asked.waits || !shown || !read) return
     const card = [...(view.current?.querySelectorAll<HTMLElement>('.w-sch-card') ?? [])].find((each) => each.dataset.schedule === asked.id)
     card?.scrollIntoView?.({ block: 'nearest' })

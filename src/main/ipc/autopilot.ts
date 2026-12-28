@@ -59,7 +59,7 @@ import { refreshAppUsage } from '../agent/limits-usage'
 import { ChatStarts } from '../autopilot/chat-start'
 import { harnessDriftWatch } from '../autopilot/harness-drift'
 import { heldTickets } from '../autopilot/held-tickets'
-import { openRun, readAlive, readRecentRuns, reopenRun } from '../autopilot/journal'
+import { openRun, readAlive, readPastRuns, readRecentRuns, reopenRun } from '../autopilot/journal'
 import { KeepAwake } from '../autopilot/power'
 import { readOriginKey } from '../autopilot/origin'
 import { Autopilot, NO_RUN_MESSAGE, RunningElsewhere, selfProjectRefusal, type AutopilotDeps } from '../autopilot/run'
@@ -237,7 +237,7 @@ export function sharedAutopilot(): Autopilot {
       unattendedRefusal: (projectId) => sharedOrchestrators().unattendedRefusal(projectId),
       busy: (projectId) => sharedOrchestrators().busy(projectId),
       turnSinceLastTask: (projectId) => sharedOrchestrators().turnSinceLastTask(projectId),
-      takeNow: (projectId, approval, haltMs) => sharedOrchestrators().takeNow(projectId, approval, haltMs),
+      takeNow: (projectId, approval, haltMs, goOn) => sharedOrchestrators().takeNow(projectId, approval, haltMs, goOn),
       runsOn: (projectId) => sharedOrchestrators().runsOn(projectId),
       runsUnder: (projectId) => sharedOrchestrators().runsUnder(projectId),
     },
@@ -254,7 +254,7 @@ export function sharedAutopilot(): Autopilot {
     journal: (start) => openRun(start),
     // What the last run left resumable, read from the journals so that a restart keeps it (worfy-continuity ticket 02).
     // A journal that cannot be read fails it: a Run is not gone on with by an older one in its place.
-    pastRuns: (projectId) => readRecentRuns(projectId, { strict: true }),
+    pastRuns: (projectId) => readPastRuns(projectId, { strict: true }),
     // A Run a restart cut off goes on in its own journal (worfy-continuity ticket 06), its cut-off Wave's external
     // calls read first from the transcripts of the Claude home.
     reopenJournal: (run) => reopenRun(run),

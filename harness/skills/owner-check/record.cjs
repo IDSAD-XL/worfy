@@ -6,6 +6,7 @@ const [root, epic, nn, itemArg, verdict, platform, copy, sha, wordsFile, hash, d
 const { parseDoneSection, itemState, itemTextHash } = require(path.join(root, "lib", "evidence.cjs"))
 const privacy = require(path.join(root, "lib", "privacy.cjs"))
 const { harnessHome } = require(path.join(root, "hooks", "eval-env.cjs"))
+const { takeTicketLock } = require(path.join(root, "lib", "ticket-lock.cjs"))
 const stop = (why) => { console.log(`refused: ${why}`); process.exit(1) }
 // The answer of epic-status in a large project is more than the 1 MB execFileSync reads without maxBuffer.
 const script = (name, args) => cp.execFileSync(process.execPath, [path.join(root, "bin", name), ...args], { encoding: "utf8", maxBuffer: 1 << 28, stdio: ["ignore", "pipe", "pipe"] })
@@ -74,7 +75,8 @@ const ref = `${date}: ${words || `${verdict}, no words`}`
 // A ticket that is nothing but the owner's checks (an epic's acceptance ticket) has no PR whose merge would close it, so
 // the Pass that ticks its last item does. Only such a ticket: no `PR:`, no `Branch:`, not claimed by anyone, not blocked
 // on something else than the owner, its blockers done, every item of its "done" section ticked. A ticket that only looks
-// like one stays open with a note, and the block goes on: the reworked item is still to be recorded.
+// like one stays open with a note, and the block goes on: the reworked item is still to be recorded. One blocked with a
+// `Question:` waits for the answer: `ticket done` would take the question out unanswered.
 const closeWhole = (e, n) => {
     const file = ticketFile(e, n)
     const items = file ? parseDoneSection(fs.readFileSync(file, "utf8"), opts) : []
@@ -87,6 +89,7 @@ const closeWhole = (e, n) => {
     const t = own.find((x) => x.num === Number(n))
     if (!t || t.statusError || t.pr || (t.prs || []).length || t.branch) return
     if (t.state !== "open" && !(t.state === "blocked" && t.waits === "owner")) return
+    if (t.state === "blocked" && t.question) return console.log(`note: ${e} ${n} is not closed: its Question: still waits for the owner's answer`)
     if (!t.blockedParsed) return console.log(`note: ${e} ${n} is not closed: it has no "Blocked by:" line that reads, so what it waits for is not known`)
     if (!t.blockedNums.every((num) => own.some((x) => x.num === num && x.state === "done"))) return
     try { process.stdout.write(script("ticket", ["done", e, n])) } catch (err) {
@@ -112,6 +115,9 @@ const record = (e, n, k, lineRef) => {
         }
     }
     if (verdict !== "pass") return
+    // Under the lock `ticket` writes under, given back before closeWhole runs `ticket done`.
+    const lock = takeTicketLock(file)
+    if (!lock) stop(`another writer has held ${e} ${n} for more than 30 s: item ${k} is not ticked; run the block again`)
     const text = fs.readFileSync(file, "utf8")
     const now = parseDoneSection(text, opts).find((x) => x.index === k)
     if (!now.checked) {
@@ -120,6 +126,7 @@ const record = (e, n, k, lineRef) => {
         fs.writeFileSync(file, lines.join("\n"))
         console.log(`[x] ${e} ${n} item ${k}`)
     }
+    lock.release()
     closeWhole(e, n)
     // A Pass on the item of a rework ticket is a Pass on the item it reworks: its Source line names it.
     const lines = text.split(/\r?\n/)

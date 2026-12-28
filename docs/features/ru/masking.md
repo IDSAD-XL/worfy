@@ -16,7 +16,7 @@ Masking заменяет конфиденциальные значения в т
 
 | Категория | Что находит |
 |---|---|
-| Secrets | Ключи известных форматов (GitHub, AWS, Stripe, Slack, GitLab, npm, Google и другие), секрет после имени, которое так и говорит (`API_TOKEN=…`, `DB_PASS=…`, `password: …` в YAML, `"password": "…"`, в том числе в JSON, вложенном строкой в другой JSON), учётные данные `Bearer` и `Basic`, JWT, пароль в URL, в `curl -u` и `-U` (`--proxy-user`) и в команде mysql, значение `--password`, блоки private key |
+| Secrets | Ключи известных форматов (GitHub, AWS, Stripe, Slack, GitLab, npm, Google и другие), секрет после имени, которое так и говорит (`API_TOKEN=…`, `DB_PASS=…`, `password: …` в YAML, `"password": "…"`, в том числе в JSON, вложенном строкой в другой JSON), учётные данные `Bearer` и `Basic`, JWT, пароль в URL, в `curl -u` и `-U` (`--proxy-user`), в команде mysql, в `sshpass -p` и `redis-cli -a` (`--pass`), значение `--password`, блоки private key |
 | Finance | Номера карт с верной суммой Луна и префиксом карты, IBAN с верными контрольными цифрами |
 | Contacts | Email-ы и номера телефонов: с `+`, действующим кодом страны и 10–15 цифрами всего (11 у кодов 1 и 7), слитно или группами, между которыми один пробел, дефис или точка, в том числе с `(0)`; без `+` — в обычных группах, а слитно только как российский, украинский или белорусский номер (`8 9…`, `380…`, `375…`) |
 | Network | Адреса IPv4 и хосты внутренних доменов |
@@ -39,10 +39,13 @@ Identifiers выключены на каждом уровне: в коде и л
 
 **Пароль в URL** идёт до последнего `@` перед `/`, `?`, `#`, пробелом или кавычкой, там же, где его кончает и Node: от
 `postgres://app:Kq9x@7Wz2@db.example.com` модель видит пользователя и, при «Secrets», host. Такой пароль — два соседних
-значения таблицы, часть до его первого `@` и остальное, поэтому скрывается и более поздний текст, который повторяет одну
-из них. Пароль с `/` или `'` внутри, который вставляют, хотя Node его не принимает, — одно значение. URL без пароля,
-подстановка (`https://$USER:$TOKEN@host`) и `git@github.com:org/repo` остаются. Остаётся и адрес dev server-а с `@` в
-пути: после порта (`localhost:8080/@scope/pkg`), после слова или подстановки вместо него (`localhost:PORT/@vite/client`,
+значения таблицы: часть до его первого `@` и остальное, начиная с `@`. Более позднее сообщение, которое повторяет одну
+из них без URL вокруг, не маскируется: секреты в сообщении ищутся по форме, а не по значениям из таблицы. В том, что
+читает Linked machine, ищутся обе части, кроме той, что короче четырёх символов или читается как слово (`horse`), а
+остаток находится только вместе со своим `@`: `@7Wz2` скрыто, `7Wz2` само по себе остаётся. Пароль с `/` или `'` внутри,
+который вставляют, хотя Node его не принимает, — одно значение. URL без пароля, подстановка
+(`https://$USER:$TOKEN@host`) и `git@github.com:org/repo` остаются. Остаётся и адрес dev server-а с `@` в пути: после
+порта (`localhost:8080/@scope/pkg`), после слова или подстановки вместо него (`localhost:PORT/@vite/client`,
 `localhost:$PORT/@scope`) и после адреса IPv6 (`http://[::1]:5173/@vite/client`). При сомнении адрес остаётся читаемым,
 поэтому видимы такие пароли, которые Node тоже не принимает:
 - с `/`, перед которым стоят до пяти цифр (`12345/x`), буквы одного регистра (`abc/K9`) или слово с `port`, и пароль,
@@ -222,7 +225,8 @@ YAML. Имя протокола с цифрой после слова для п�
 или из кода пароль не называет, и то, что стоит рядом с ним, остаётся: число, доля, время или дата (`pass: 12 tests`,
 `pass=1024`), путь файла, версия (`pass: v2.1.0`), исход (`{ pass: 'passed', fail: 'failed' }`), значение без цифры вне
 строки `NAME=value`, `PASS: test_login2`, `ok ? 'pass' : 'fail1'`, `--pass` и `if ok: pass`. В объекте, который написал
-агент, под `pass` остаются и число до пяти цифр, и текст с пробелом.
+агент, под `pass` остаются и число до пяти цифр, и текст с пробелом. Цена: пароль, похожий на имя файла, после такого имени
+строчными буквами остаётся видимым (`pass=Kq9x7Wz2.sh`); его скрывает «Mask».
 
 **Значение, которое стоит в объекте от агента одно**, например во входе tool-а, целое, поэтому два слова через точку
 (`{ password: 'horse.battery' }`) там — пароль, если это не путь из кода (`config.password`), не файл и не host
@@ -493,6 +497,13 @@ email, хост, имя клиента или человека в любом р�
 Другое написание внутри пути Project-а тоже остаётся. Секрет скрывается только так, как записан в таблице: другой
 регистр — это другой секрет.
 
+Символы, записанные как в URL (`%40` вместо `@`) или в JSON (`\u041a`, с удвоенной обратной чертой в JSON внутри другого
+JSON), читаются как то, что они обозначают, причём в обе стороны: пароль, известный как `Kq9x@7Wz2`, скрывается и в
+записи `Kq9x%407Wz2`, а пароль, известный как `Kq9x%407Wz2`, скрывается и с `@`. Свои слова находятся так и в сообщении
+модели. У слова в такой записи свой placeholder, поэтому чат и Copy возвращают каждый текст таким, каким он был написан.
+Детекторы читают текст так, как он записан: новый email с `%40`, которого нет ни среди своих слов, ни в таблице,
+остаётся читаемым.
+
 Короткое значение не скрывает там вместе с собой обычный текст. Значение от восьми символов скрывается везде, где стоит,
 и внутри слова тоже; более короткое — только как целое слово, без буквы, цифры или `_` рядом: `ab12` скрыто, `ab123` —
 нет. Пароль, ключ или token из примера, как `b` в `curl -u a:b`, в остальном чате не ищется, если он короче четырёх
@@ -632,6 +643,16 @@ email, хост, имя клиента или человека в любом р�
   значение, замаскированное на Node Orchestrator-а, остаётся на этой Machine столько же, сколько Project. Когда Node
   удалён или архивирован, а с этим уходят и его черновики, снова действует первое правило. Project, убранный из списка,
   сохраняет такие таблицы на случай, если вернётся.
+- **Замаскированная копия вложенного файла уходит вместе с таблицей.** Копия лежит в `attachments/masked/<id>/` папки
+  данных worfy, и её отмечает таблица каждой Session, агент которой получил её путь, и таблица fork-а тоже: агент может
+  прочитать файл снова, пока его разговор можно продолжить. Когда ушла последняя из этих таблиц, копия удаляется на
+  старте worfy. Следующая Session на Node забирает значения, а копии — только из тех сообщений очереди, которые получила
+  сама. Копия, которую не отмечает ни одна таблица (её сделала более ранняя версия, или отметка пропала вместе с
+  повреждённым файлом таблиц), уходит через 30 дней: столько Claude Code по умолчанию хранит transcript. Копия, которую
+  называет сообщение, ещё ждущее свою Session, остаётся всегда, а когда worfy не может прочитать эти сообщения или знает
+  не все папки истории, он не удаляет ни одной. Удаляется только то, что сделал worfy: папка с id вместо имени и одним
+  файлом внутри, прямо на месте копий. Собственный файл человека не затрагивается никогда, по link-у worfy не идёт, а
+  папка, где есть что-то ещё, остаётся целиком.
 - **Умолчание читается, а не пишется.** Файл настроек Project-а держит поле `masking`, только когда человек изменил
   Masking; без него Project идёт по «Secrets». Поэтому Project, подключённый
   до смены умолчания, получает его, и на диске ничего не переписывается. Когда выбор потерян, с повреждённым файлом или
@@ -639,9 +660,9 @@ email, хост, имя клиента или человека в любом р�
   потерянного.
 - **Формы командной строки.** Кроме детекторов, несколько шаблонов, общих с Terminal AI, находят пароль в URL, с
   пользователем или без него (`redis://:…@host`), в `curl -uuser:…`, `curl -su user:…` и в кавычках после
-  `curl -u user:` или
-  `mysql -p`, слово после схемы, например `Authorization: ApiKey …`, и значение с экранированным символом (`NAME=$'…'`,
-  `NAME="a\"b"`, `NAME=ab\&c`). Их находка, которая пересекается с находкой детектора, соединяется с ней.
+  `curl -u user:` или `mysql -p`, после `sshpass -p`, `redis-cli -a` и `redis-cli --pass`, в кавычках и без них, слово после
+  схемы, например `Authorization: ApiKey …`, и значение с экранированным символом (`NAME=$'…'`, `NAME="a\"b"`,
+  `NAME=ab\&c`). Их находка, которая пересекается с находкой детектора, соединяется с ней.
 - **Без меры энтропии.** Секреты находятся по известным форматам и именам, а не по тому, насколько случайной выглядит
   строка: случайность — главный источник ложных находок в коде и логах. Планка качества: на выдуманных текстах
   разработчика «Secrets» скрывает каждый ключ известного формата и ничего — в коде, diff и логе с git SHA, UUID и путями.
@@ -650,7 +671,7 @@ email, хост, имя клиента или человека в любом р�
 
 | Часть | Где |
 |---|---|
-| Категории, уровни и движок, общие для main и renderer | `src/shared/masking/categories.ts`, `src/shared/masking/engine.ts`, `src/shared/masking/detectors.ts`, `src/shared/masking/pairs.ts`, `src/shared/masking/command-forms.ts`, `src/shared/masking/dumps.ts`, `src/shared/masking/names.ts`, `src/shared/masking/words.ts`, `src/shared/masking/placeholders.ts` |
+| Категории, уровни и движок, общие для main и renderer | `src/shared/masking/categories.ts`, `src/shared/masking/engine.ts`, `src/shared/masking/detectors.ts`, `src/shared/masking/pairs.ts`, `src/shared/masking/command-forms.ts`, `src/shared/masking/dumps.ts`, `src/shared/masking/names.ts`, `src/shared/masking/words.ts`, `src/shared/masking/encoded.ts`, `src/shared/masking/placeholders.ts` |
 | Masking сообщения Session и его вложений, каналы поля | `src/main/agent/session/masking.ts`, `src/main/ipc/agent.ts` |
 | Настройки и свои слова, которые не читаются: отказ и отложенный файл | `src/shared/masking/unreadable.ts`, `src/main/agent/session/masking.ts` (`settingsNow`, `settingsToShow`, `wordsMissing`), `src/main/masking/store.ts` (`lostWords`), `src/main/projects/settings.ts` (`projectMaskingSettings`, `savedByHand`), `src/main/storage/json-file.ts` (`readAgain`, `setAsidesOf`) |
 | Строка для модели и её удаление из истории, которую читает чат | `src/shared/masking/model-line.ts`, `src/shared/transcript/parse.ts`, `src/main/vendors/codex/history.ts`, `src/renderer/session/store.ts`, `src/shared/flight-recorder/from-transcript.ts` |
@@ -664,6 +685,7 @@ email, хост, имя клиента или человека в любом р�
 | Ошибки вызовов с Linked machine | `src/main/link/caller.ts`, `src/main/link/ipc-adapter.ts`, `src/main/push/handlers.ts` |
 | Masking Session-ов приложения: Project папки, его настройки и список слов | `src/main/agent/app-registry.ts`, `src/main/projects/project-of-folder.ts` |
 | Хранилище таблиц и списков слов | `src/main/masking/store.ts` |
+| Замаскированные копии вложенных файлов и когда они уходят | `src/main/masking/copies.ts`, `src/main/agent/session/masking.ts` (`maskedFile`, `noteCopies`), `src/main/agent/app-registry.ts` (`pruneMaskingTables`) |
 | Таблица, которую не принял диск | `src/main/agent/session/masking.ts` (`saveOrHold`), `src/main/masking/store.ts` (`holdTable`, `saveHeld`), `src/main/agent/app-registry.ts` (`sharedRegistry`, при выходе) |
 | Таблица fork-а | `src/main/masking/store.ts` (`copyTable`), `src/main/agent/node-sessions.ts` (`fork`) |
 | Таблица следующей Session на Node и какая Session была последней | `src/main/agent/session/masking.ts` (`takeOver`), `src/main/masking/store.ts` (`sessionOfNode`, `noteNode`), `src/main/agent/app-registry.ts` (`pruneMaskingTables`) |
@@ -685,7 +707,8 @@ email, хост, имя клиента или человека в любом р�
 `test/unit/masking-pairs.test.ts`, с их таблицей в `test/masking-pairs.ts`; что `pairs.ts` только добавляет к тому, что
 `detectors.ts` скрывал до него, и что замаскированный текст остаётся как есть, — в `test/unit/masking-frozen.test.ts`;
 формы командной строки — в
-`test/unit/secret-command-forms.test.ts`; что доходит до драйвера Claude Code и Codex — в
+`test/unit/secret-command-forms.test.ts`; значения с закодированными символами, `sshpass` и `redis-cli` — в
+`test/unit/masking-encoded.test.ts`; жизнь замаскированной копии — в `test/contract/masking-copies.test.ts`; что доходит до драйвера Claude Code и Codex — в
 `test/contract/masking-send.test.ts`; Project, который уходит из списка, и Resume в папке без Project-а — в
 `test/contract/masking-project-gone.test.ts`; таблица fork-а — в `test/contract/session-fork-masking.test.ts`; таблица
 следующей Session на Node — в `test/contract/masking-next-session.test.ts`; настройки, которые не читаются, — в

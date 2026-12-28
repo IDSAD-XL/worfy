@@ -9,7 +9,7 @@
 //
 // The search of the window (worfy-polish ticket 555): the query is here, so that whoever opens a section from outside
 // (a link, Help ▸ Keyboard Shortcuts) also ends the search that may hide it.
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { create } from 'zustand'
 import { followMenuCommand } from '../menu-command'
 import { LAYERS } from '../theme/layers'
@@ -43,12 +43,21 @@ export const useSettingsSearch = create<SettingsSearchState>(() => ({ ...NO_SEAR
 /** The edits the section shown holds unsaved, another value after each one; null without any. */
 export const useSettingsUnsaved = create<{ edits: object | null }>(() => ({ edits: null }))
 
-/** The section shown holds `edits` that are not saved, a new value with each edit; null — none. */
+/** What each part of the section shown holds unsaved: a section may have several fields with a Save of their own (Vendors). */
+const held = new Map<symbol, object>()
+
+/** `part` of the section shown holds `edits` that are not saved, a new value with each edit; null — none. */
+function hold(part: symbol, edits: object | null): void {
+  if (edits === null ? !held.delete(part) : held.get(part) === edits) return
+  if (edits !== null) held.set(part, edits)
+  useSettingsUnsaved.setState({ edits: held.size === 0 ? null : (edits ?? {}) })
+}
+
+/** The calling component holds `edits` that are not saved, a new value with each edit; null — none. */
 export function useUnsavedEdits(edits: object | null): void {
-  useEffect(() => {
-    useSettingsUnsaved.setState({ edits })
-    return () => useSettingsUnsaved.setState({ edits: null })
-  }, [edits])
+  const [part] = useState(() => Symbol('unsaved edits'))
+  useEffect(() => { hold(part, edits) }, [part, edits])
+  useEffect(() => () => hold(part, null), [part])
 }
 
 /** The window's question over unsaved edits: takes `way` at once when there are none. Null while no window is drawn. */

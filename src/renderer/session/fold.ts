@@ -9,6 +9,7 @@
 // status, commands, account, rate limits, unknown SDK messages) draw nothing.
 import { typedText, type MessageAttachment } from '../../shared/agent/attachments'
 import type { AgentEvent } from '../../shared/agent/events'
+import { hookSide, hookTool } from '../../shared/agent/hook-calls'
 import { shownNotice } from '../../shared/agent/quoting-notices'
 import { visibleLines } from '../../shared/visible'
 import { stepText } from './agent-status'
@@ -68,7 +69,11 @@ export type TranscriptItem = { at: number | null } & (
   | { kind: 'tools'; key: string; calls: ToolCall[] }
   /** `toolUseId`: the Agent call that started it, when that call is not among the events (it is in the part of the file not read). */
   | { kind: 'subagent'; key: string; run: SubagentRun; toolUseId?: string }
-  | { kind: 'hook'; key: string; event: EventOf<'hook'> }
+  /**
+   * `calls`: the keys of the tool calls it ran for (ToolCall.key), several when it was one of them and nothing says which;
+   * absent when that is not known, and for a hook of no call (worfy-polish ticket 579).
+   */
+  | { kind: 'hook'; key: string; event: EventOf<'hook'>; calls?: readonly string[] }
   | {
       kind: 'notice'
       key: string
@@ -127,6 +132,28 @@ export function foldTranscript(events: readonly AgentEvent[], extensionTypes: Re
   // the row's place, or drops it when it said nothing (worfy-multi-vendor ticket 47).
   const runningHooks = new Map<string, number>()
   const dropped = new Set<number>()
+  // For the hooks of a live Session, which name a tool and not its call (hookCalls): the calls of the latest answer of the
+  // model, and the Subagents that run, whose calls are not among these events.
+  let batch: ToolCall[] = []
+  let batchOf: string | undefined
+  const agents = new Set<string>()
+  /**
+   * The calls hook `event` ran for. A live one names its tool alone: it ran for the calls of that tool the model made at
+   * once, those not answered yet when it ran before the call. While a Subagent runs it may be a hook of the Subagent's own
+   * call, so it is nobody's.
+   */
+  const hookCalls = (event: EventOf<'hook'>): { calls?: readonly string[] } => {
+    const side = hookSide(event.hookEvent)
+    if (side === null) return {}
+    if (event.toolUseId !== undefined) {
+      const call = calls.get(event.toolUseId)
+      return call === undefined ? {} : { calls: [call.key] }
+    }
+    const tool = hookTool(event)
+    if (tool === null || agents.size > 0) return {}
+    const owners = batch.filter((call) => call.name === tool && (side === 'after' || call.result === null))
+    return owners.length === 0 ? {} : { calls: owners.map((call) => call.key) }
+  }
   const dropRunningHooks = (): void => {
     for (const open of runningHooks.values()) dropped.add(open)
     runningHooks.clear()
@@ -181,6 +208,7 @@ export function foldTranscript(events: readonly AgentEvent[], extensionTypes: Re
           replace(slot as number, { ...current, text: current.text + event.text })
           return
         }
+        if (event.kind === 'thinking' && event.text.trim() === '') return
         push(event.kind === 'text' ? { kind: 'text', key, at, text: event.text, synthetic: false, streaming: true } : { kind: 'thinking', key, at, text: event.text, streaming: true })
         if (event.kind === 'text') streamingText = items.length - 1
         else streamingThinking = items.length - 1
@@ -203,6 +231,12 @@ export function foldTranscript(events: readonly AgentEvent[], extensionTypes: Re
       case 'thinking': {
         if (event.parentToolUseId !== null) return
         const current = streamingThinking === null ? undefined : items[streamingThinking]
+        // Without a text there is nothing to open: no row and no step (worfy-polish ticket 579).
+        if (event.text.trim() === '') {
+          if (streamingThinking !== null) dropped.add(streamingThinking)
+          streamingThinking = null
+          return
+        }
         if (current?.kind === 'thinking') {
           replace(streamingThinking as number, { ...current, at: at ?? current.at, text: event.text, streaming: false, ...(current.at === null ? {} : { since: current.at }) })
           streamingThinking = null
@@ -215,6 +249,9 @@ export function foldTranscript(events: readonly AgentEvent[], extensionTypes: Re
         if (event.parentToolUseId !== null) return
         const call: ToolCall = { id: event.id, name: event.name, input: event.input, result: null, subagent: null, key, at, endedAt: null, ...(approved.calls.has(event.id) ? { approved: true } : {}) }
         calls.set(event.id, call)
+        if (event.messageId === undefined ? batch.some((each) => each.result !== null) : event.messageId !== batchOf) batch = []
+        batchOf = event.messageId
+        batch.push(call)
         if (group === null) {
           const opened: Extract<TranscriptItem, { kind: 'tools' }> = { kind: 'tools', key, at, calls: [call] }
           push(opened)
@@ -234,6 +271,8 @@ export function foldTranscript(events: readonly AgentEvent[], extensionTypes: Re
         return
       }
       case 'subagent': {
+        if (event.phase === 'finished') agents.delete(event.taskId)
+        else if (event.ambient !== true && event.taskType !== 'local_bash') agents.add(event.taskId)
         // A Bash call of a Subagent that Claude Code reports as a task of its own (`local_bash`, a call of ~3 s or longer)
         // is no Subagent: no row of its own, at its start or its end (worfy-agent-activity ticket 05). One of the main
         // thread, run in the background, stays on its call's row.
@@ -282,7 +321,7 @@ export function foldTranscript(events: readonly AgentEvent[], extensionTypes: Re
           return
         }
         if (quietHook(event)) return
-        push({ kind: 'hook', key, at, event })
+        push({ kind: 'hook', key, at, event, ...hookCalls(event) })
         if (event.outcome === 'running') runningHooks.set(run, items.length - 1)
         return
       }
@@ -295,6 +334,7 @@ export function foldTranscript(events: readonly AgentEvent[], extensionTypes: Re
       case 'state':
         // A process that died, or a Session closed or idle again, ends whatever hook was still shown as running.
         if (event.state === 'error' || event.state === 'closed' || event.state === 'idle') dropRunningHooks()
+        if (event.state === 'error' || event.state === 'closed') agents.clear()
         if (event.state === 'error') {
           endStreaming()
           push({ kind: 'error', key, at, text: event.error ?? 'The Session stopped with an error' })

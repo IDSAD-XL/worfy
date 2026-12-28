@@ -28,7 +28,7 @@ import { AssistantNotices } from '../../src/main/assistant/window/notices'
 import { AssistantReveal, type RevealClient } from '../../src/main/assistant/window/reveal'
 import { chatStepsFolder, chatStepsPath, memoryChatSteps } from '../../src/main/assistant/window/steps'
 import { memoryWindowState, windowStateFile, windowStatePath, type WindowStateStore } from '../../src/main/assistant/window/store'
-import { ASSISTANT_OFF, AssistantWindow, ITEM_GONE, nextWorkHoursAfter, SETTINGS_UNDO_ACTION, type AssistantRunLike, type AssistantWindowDeps } from '../../src/main/assistant/window/view'
+import { ASSISTANT_OFF, AssistantWindow, ITEM_GONE, nextWorkHoursAfter, SETTINGS_UNDO_ACTION, START_MADE, type AssistantRunLike, type AssistantWindowDeps } from '../../src/main/assistant/window/view'
 import { assistantHandlers } from '../../src/main/ipc/assistant'
 import { removeTree } from '../../src/main/storage/remove'
 import { BY_HAND, callsOf, leaks, maskedSessions, TABLE, TOKEN, type Calls } from '../masked-sessions'
@@ -455,7 +455,7 @@ describe('Dismiss, Snooze, Open and Prepare', () => {
   it('the Chat says that the wakes break: which item, with its words as they are, or that they all do', () => {
     const w = world()
     const item = w.core.ingest({ ...question(), text: 'Fix the `cut` [link](https://example.com)' })!
-    for (const itemId of [item.id, 'gone', null]) w.window.noteWakeRun({ reason: 'urgent', outcome: 'failed', text: null, stuck: { itemId } })
+    for (const itemId of [item.id, 'gone', null]) w.window.noteWakeRun({ reason: 'urgent', outcome: 'failed', text: null, stuck: { itemId, next: 'sooner' } })
     w.window.noteWakeRun({ reason: 'urgent', outcome: 'failed', text: null, stuck: null })
     const texts = w.window.view().conversation.map((message) => message.text)
     expect(texts).toEqual([expect.stringContaining('tell you of `` Fix the `cut` [link](https://example.com) ``.'), expect.stringContaining('tell you of one item.'), expect.stringContaining('several times in a row')])
@@ -532,6 +532,144 @@ describe('Dismiss, Snooze, Open and Prepare', () => {
     expect(w.started).toEqual([{ projectId: MOBILE, text: 'Decide the SDK version.\nKeep v3 for this release.' }])
     expect(w.book.list()).toEqual([])
     expect(w.duties.look([]).duties.find((duty) => duty.id === 'waits-for-user')?.counters.accepted).toBe(1)
+  })
+
+  // worfy-polish 573.
+  it('a Session that is there is answered as made whatever cannot be written after it; its proposal starts no second one, after a restart too, until the Assistant gave it another text', () => {
+    const saved: AssistantProposal[] = []
+    const disk = { full: false }
+    const book = new ProposalBook({
+      now: () => T0,
+      id: () => 'p-1',
+      store: {
+        read: () => structuredClone(saved),
+        write: (next) => {
+          if (disk.full) throw new Error('no space left')
+          saved.splice(0, saved.length, ...structuredClone(next))
+        },
+      },
+    })
+    const store = memoryWindowState()
+    const { window, started } = world({}, { proposals: book, store })
+    book.create({ title: 'Answer checkout 04', why: 'It blocks the Wave.', item: null, prepare: { projectId: MOBILE, text: 'Decide the SDK version.' } })
+    const request = { projectId: MOBILE, text: 'My own words.', itemId: null, proposalId: 'p-1' }
+    disk.full = true
+    expect(window.start(request)).toEqual({ projectId: MOBILE, nodeId: 'node-new', sessionId: 'sess-new' })
+    disk.full = false
+    expect(book.list()).toHaveLength(1)
+    expect(() => window.start(request)).toThrow(START_MADE)
+
+    const again = world({}, { proposals: book, store })
+    expect(() => again.window.start(request)).toThrow(START_MADE)
+    book.update('p-1', { why: 'It still blocks the Wave.' })
+    expect(() => again.window.start(request)).toThrow(START_MADE)
+    book.update('p-1', { prepare: { projectId: MOBILE, text: 'Keep v3.' } })
+    again.window.start(request)
+    expect([started.length, again.started.length, book.list()]).toEqual([1, 1, []])
+  })
+
+  it('a note of a started Session that cannot be written holds all the same, and is written with the next change', () => {
+    // Of a proposal and an item that are gone: they go with the next note.
+    const old = [{ kind: 'proposal', id: 'gone', version: 'x' }, { kind: 'item', id: 'gone', version: '1' }] as const
+    const kept = memoryWindowState({ snoozes: [], ratings: [], conversation: [], starts: [...old] })
+    const disk = { full: true }
+    const store: typeof kept = {
+      read: kept.read,
+      write: (state) => {
+        if (disk.full) throw new Error('no space left')
+        kept.write(state)
+      },
+    }
+    const w = world({}, { store })
+    w.core.ingest(ciRed())
+    const { id, prepare } = w.window.view().items[0]!
+    const request = { projectId: SHOP, text: prepare!.text, itemId: id, proposalId: null }
+    expect(w.window.start(request)).toMatchObject({ sessionId: 'sess-new' })
+    expect(() => w.window.start(request)).toThrow(START_MADE)
+    disk.full = false
+    w.window.snooze(id, 'hour')
+    expect(kept.read().starts).toEqual([{ kind: 'item', id, version: '1', node: { projectId: SHOP, nodeId: 'node-new' } }])
+  })
+
+  // The review of round 1.
+  it('a Session of the Assistant’s own text for a red run is the one of that run: worfy’s text starts no second, the next run and a new text of the Assistant do', () => {
+    const w = world()
+    w.core.ingest(ciRed())
+    const { id } = w.window.view().items[0]!
+    const propose = (text: string): string => w.book.create({ title: 'Fix the date library', why: 'It broke main.', item: id, prepare: { projectId: SHOP, text } }).id
+    const first = propose('Pin the date library.')
+    w.window.start({ projectId: SHOP, text: 'Pin the date library.', itemId: id, proposalId: first })
+    const open = { kind: 'session', projectId: SHOP, nodeId: 'node-new' }
+    // The proposal went, and the card has worfy's text again: held, and it says so.
+    expect(w.window.view().items[0]).toMatchObject({ proposalId: null, prepare: { by: 'worfy' }, started: { open, again: false } })
+    const worfys = { projectId: SHOP, text: w.window.view().items[0]!.prepare!.text, itemId: id, proposalId: null }
+    expect(() => w.window.start(worfys)).toThrow(START_MADE)
+    // Another text of the Assistant may start its own; the card still names the Session that is there.
+    const second = propose('Take the date library out.')
+    expect(w.window.view().items[0]).toMatchObject({ prepare: { by: 'assistant' }, started: { open, again: true } })
+    w.window.start({ projectId: SHOP, text: 'Take the date library out.', itemId: id, proposalId: second })
+    expect(() => w.window.start(worfys)).toThrow(START_MADE)
+    w.core.ingest({ ...ciRed(), revision: '2', at: T0 })
+    expect(w.window.view().items[0]).not.toHaveProperty('started')
+    w.window.start(worfys)
+    expect(w.started).toHaveLength(3)
+  })
+
+  it('a proposal whose item the window does not show with it holds that item too', () => {
+    const w = world()
+    w.core.ingest(ciRed())
+    const { id, prepare } = w.window.view().items[0]!
+    w.book.create({ title: 'Fix', why: 'red', item: id, prepare: { projectId: SHOP, text: 'Pin it.' } })
+    w.window.start({ projectId: SHOP, text: 'Pin it.', itemId: null, proposalId: 'proposal-1' })
+    expect(() => w.window.start({ projectId: SHOP, text: prepare!.text, itemId: id, proposalId: null })).toThrow(START_MADE)
+  })
+
+  it('a suggestion is held while the Node of its Session is there, also after a restart; a deleted one lets it start another', () => {
+    const nodes = new Set<string>()
+    let made = 0
+    const store = memoryWindowState()
+    const deps: Partial<AssistantWindowDeps> = { store, hasNode: (projectId, nodeId) => projectId === SHOP && nodes.has(nodeId), start: () => ({ nodeId: [...nodes.add(`node-${++made}`)].at(-1)!, sessionId: 's' }) }
+    const first = world({}, deps)
+    const again = world({}, deps)
+    for (const w of [first, again]) w.core.ingest(ciRed())
+    const { id, prepare } = first.window.view().items[0]!
+    const request = { projectId: SHOP, text: prepare!.text, itemId: id, proposalId: null }
+    expect(first.window.start(request)).toMatchObject({ nodeId: 'node-1' })
+    for (const w of [first, again]) {
+      expect(w.window.view().items[0]).toMatchObject({ started: { open: { nodeId: 'node-1' }, again: false } })
+      expect(() => w.window.start(request)).toThrow(START_MADE)
+    }
+    nodes.clear()
+    expect(again.window.view().items[0]).not.toHaveProperty('started')
+    expect(again.window.start(request)).toMatchObject({ nodeId: 'node-2' })
+    expect(() => again.window.start(request)).toThrow(START_MADE)
+  })
+
+  it('a note without the Node of its Session, of an older file, is read and holds nothing', () => {
+    const probe = world()
+    probe.core.ingest(ciRed())
+    const { id, prepare } = probe.window.view().items[0]!
+    const w = world({}, { store: memoryWindowState({ snoozes: [], ratings: [], conversation: [], starts: [{ kind: 'item', id, version: '1' }] }) })
+    w.core.ingest(ciRed())
+    expect(w.window.view().items[0]).not.toHaveProperty('started')
+    expect(w.window.start({ projectId: SHOP, text: prepare!.text, itemId: id, proposalId: null })).toMatchObject({ sessionId: 'sess-new' })
+  })
+
+  it('a proposal that stands though its Session was made says so on its card', () => {
+    const book = new ProposalBook({ now: () => T0, id: () => 'p-1' })
+    const { window } = world({}, { proposals: { list: () => book.list(), remove: () => { throw new Error('no space left') }, update: book.update.bind(book), subscribe: book.subscribe.bind(book) } as never })
+    book.create({ title: 'Answer checkout 04', why: 'It blocks the Wave.', item: null, prepare: { projectId: MOBILE, text: 'Decide.' } })
+    window.start({ projectId: MOBILE, text: 'Decide.', itemId: null, proposalId: 'p-1' })
+    expect(window.view().proposals).toMatchObject([{ id: 'p-1', started: { open: { projectId: MOBILE, nodeId: 'node-new' }, again: false } }])
+  })
+
+  it('a Session in the Demo project does not go to the other Machine with the card of a shared item', () => {
+    const w = world({ demo: true })
+    w.core.ingest(ciRed())
+    const { id } = w.window.view().items[0]!
+    w.window.start({ projectId: DEMO, text: 'Try it.', itemId: id, proposalId: null })
+    expect(w.window.view().items[0]).toMatchObject({ started: { open: { projectId: DEMO } } })
+    expect(JSON.stringify(w.window.view({ shared: true }))).not.toContain(DEMO)
   })
 
   it('refuses an item that is not there', () => {
@@ -1696,6 +1834,20 @@ describe('a card «before → after» with Apply (worfy-assistant ticket 15; sto
     w.window.undo(proposal.id)
     expect(duty('waits-for-user')).toMatchObject({ enabled: true, modes: { open: 'hand-over', 'pr-follow': 'ask' } })
     expect(duty('source:slack').thresholdMinutes).toBeNull()
+  })
+
+  it('Undo of a rule of a Project local to this Machine: neither its card nor its line goes to the other Machine of a pair (worfy-polish 573)', () => {
+    const w: World = world({ demo: true }, { settings: { now: () => ({ settings: {}, duties: [DEMO, SHOP].map((projectId) => ({ id: `rule:${projectId}/release`, title: 'Release', projectId, modes: {}, thresholdMinutes: null, enabled: true })) }), apply: () => undefined } })
+    // Nothing changed since the Apply: the settings here say the same always.
+    for (const projectId of [DEMO, SHOP]) {
+      const { id } = w.book.create({ title: `Release of ${projectId}`, why: 'You asked', item: null, prepare: null, change: { duties: { [`rule:${projectId}/release`]: { enabled: true } } } })
+      w.window.apply(id)
+      w.window.undo(id)
+    }
+    expect(w.journal.map((line) => line.projectId)).toEqual([DEMO, null])
+    const shared = w.window.sources({ shared: true })
+    expect([shared.proposals.map((each) => each.title), shared.lines.map((line) => line.itemText)]).toEqual([[`Release of ${SHOP}`], [`Before → after card: Release of ${SHOP}`]])
+    expect([w.window.sources().proposals.length, w.window.sources().lines.length]).toEqual([2, 2])
   })
 
   it('a card applied before Undo existed keeps no Undo: it is refused, and the card says to change it in Settings', () => {

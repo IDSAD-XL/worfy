@@ -33,6 +33,19 @@ draws it, and a second click closes it; the arrow at the start of the line opens
 older ones become `+38` at the start, and a click on that opens every step too. With the keyboard the line is one Tab stop: the
 arrows, Home and End go along it, Enter opens. Find (⌘F) and "Show in Transcript" open the step they go to; "Show in Transcript" opens and lights that one step alone, also where its icon stands for twenty.
 
+**A call and its hooks.** The icon of a hook is a bolt. A tool call and the hooks that ran for it stand in one thin frame: the hooks
+before the call, the call, the hooks after it, with the hooks quieter. Like calls in a row share one frame and its numbers. A call
+without a hook of its own is never in a frame. It stands beside it, so the line may be an icon longer than without frames. Where
+several hooks before and after their calls would take still more room, the frame has one icon for all of them, after the calls. A
+transcript file names the call of a hook. A live hook names only its tool, so it goes to the open call of that tool, and to all
+of them when the agent made several at once. A hook stands by itself when its call is not certain: it names no tool, the calls do not
+stand together, or a Subagent is at work, whose own calls have hooks too (a housekeeping task, such as a live-update watcher, does not count). So do the hooks of no call, such as SessionStart and Stop,
+and every hook of a Codex Session, whose name tells no tool. A failed step keeps its own icon and colour in a frame.
+
+**Thinking.** A Session of Claude Code and the Assistant's chat ask for a summary of the thinking (`showThinkingSummaries`), since
+the models from Opus 4.7 on send none by themselves. It turns thinking on for nobody. A block of thinking that came
+without a text, as in older Transcripts, is not shown and not counted, in Compact and in Detailed.
+
 A command that runs in the background keeps a pulsing icon until its task ends, also after the turn, and its tooltip says "running"
 in place of a time; so does a call with no answer yet while its turn runs. A step that failed, and a hook that failed or blocked
 (by its exit code or by its JSON answer), has an icon in the colour of an error and a line under the icons with its
@@ -201,7 +214,7 @@ The find bar opens with Ctrl+F, and back is Ctrl+[.
 | Reading a file from a cursor | `src/main/claude-home/tail.ts` |
 | Fold, rows, drawn window | `src/renderer/session/fold.ts`, `src/renderer/session/Transcript.tsx`, `src/renderer/session/rows/` |
 | Find | `src/shared/transcript/find.ts`, `src/main/claude-home/transcript-find.ts`, `src/renderer/session/transcript-find.ts`, `src/renderer/session/SessionFind.tsx` |
-| Compact and Detailed | `src/renderer/session/work-rows.ts`, `src/renderer/work-strip/WorkStrip.tsx`, `src/renderer/work-strip/steps.ts`, `src/renderer/session/transcript-view.ts`, `src/renderer/session/DetailedButton.tsx` |
+| Compact and Detailed | `src/renderer/session/work-rows.ts`, `src/shared/agent/hook-calls.ts`, `src/renderer/work-strip/WorkStrip.tsx`, `src/renderer/work-strip/steps.ts`, `src/renderer/session/transcript-view.ts`, `src/renderer/session/DetailedButton.tsx` |
 | Sequence | `src/renderer/agent-turn/SequenceView.tsx`, `src/renderer/agent-turn/sequence.ts`, `src/renderer/agent-turn/live.ts`, `src/renderer/session/store.ts`, `src/renderer/agent-turn/turn-store.ts`, `src/renderer/agent-turn/ViewSwitch.tsx`, `src/renderer/agent-turn/session-mode.ts`, `src/shared/agent-turn/model.ts`, `src/shared/agent-turn/time.ts`, `src/main/usage/transcript-index/turns.ts` |
 | Masked values | `src/renderer/session/transcript-view.ts`, `src/shared/masking/shown.ts`, `src/shared/ipc/agent.ts`, `src/main/ipc/agent.ts`, `src/main/masking/store.ts`, `src/main/ipc/claude-home.ts`, `src/main/ipc/bindings.ts`, `src/main/agent/session/masking.ts` |
 | Project search | `src/main/claude-home/search.ts`, `src/renderer/palette/CommandPalette.tsx` |

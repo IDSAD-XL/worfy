@@ -64,7 +64,7 @@ function Step({ messageId, part, live, alone, bare }: { messageId: string; part:
 }
 
 /** The strip above an answer. `live`: the answer is under way; `questions`: what Claude Code asks before it goes on. */
-export function ChatSteps({ strip, live, questions }: { strip: ChatStrip; live: boolean; questions: readonly ChatQuestion[] }): ReactElement {
+export function ChatSteps({ strip, live, questions }: { strip: ChatStrip; live: boolean; questions: readonly ChatQuestion[] }): ReactElement | null {
   const [open, setOpen] = useState<OpenSteps>(null)
   const { messageId, events, first, bare = false } = strip
   const parts = useMemo(() => partsOf({ events, first }, live), [events, first, live])
@@ -77,6 +77,8 @@ export function ChatSteps({ strip, live, questions }: { strip: ChatStrip; live: 
   const steps = parts.map((part) => workStepOf(part, live && partRuns(part, true), (alone) => <Step key={`${part.key}:${alone}`} messageId={messageId} part={part} live={live} alone={alone} bare={bare} />))
   const starts = parts.flatMap(({ start }) => (start === null ? [] : [start]))
   const ends = parts.flatMap(({ end, call }) => call?.subagent?.endedAt ?? end ?? [])
+  // An answer kept from before ticket 579 may have only thinking without its text.
+  if (parts.length === 0 && !live) return null
   return (
     // Not read out: the chat around it is a log, and each step would be told over the person's own reading.
     <div className="w-asst-steps" aria-live="off" data-testid="assistant-steps">

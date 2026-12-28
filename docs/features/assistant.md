@@ -402,6 +402,8 @@ the home (Settings → Machines there):
 | The two builds of worfy do not understand each other | "Update worfy on …": the older one of the two, or both when their versions are the same |
 
 In place of the home's screen the last four show the items of this Machine alone, each with Open and nothing else.
+The box to write goes with that screen, but not from under the person who is writing in it: it keeps the focus and the text, takes
+more text, and sends nothing, "Mac cannot be asked now", until the screen is back. It goes when the focus leaves it.
 
 What the chat may do, it does at the home: with the files, the logins and the choice under "What the chat may do" of that
 Machine. A question of Claude Code is answered only there. The other Machine shows a card without buttons, "Assistant waits
@@ -410,7 +412,8 @@ for your answer on Mac", and the same marks; the command itself does not go to i
 The settings of the Assistant are the home's: a duty turned on or off, a pause, a check now is refused on the other
 Machine with "Change this on Mac". A proposed Schedule is looked at and accepted at the home, in a window that shows the
 home's own Projects; elsewhere its card says so. The items, the lines of the Journal and the proposals of a local-only
-Project such as the Demo project do not go to the other Machine, nor does the card of a Schedule that is gone.
+Project such as the Demo project do not go to the other Machine, nor does the card of a Schedule that is gone, nor a card that changes
+a rule of a local-only Project, with the line of its Undo.
 
 **Masking.** The texts of items, the Journal and cards show placeholders there in place of the values Masking hides in
 their Project. The chat, the text of Summary and the rules are of no Project: a value that looks like a secret shows as
@@ -427,6 +430,7 @@ as on an own one. The other Machine makes the change, so it may not come through
 
 A Snooze that ends while the other Machine is offline stays, and the item waits again once the two are connected. While
 that Machine cannot be asked, its last known items stay in the list, dimmed, each with the time they are of and the reason.
+An item of a Project that Machine answers it could not read says that instead.
 An item whose Snooze cannot end because the other Machine gives only Read only says so. They wake nobody and give no system
 notification, and those already told of are not told of again after the connection is back.
 
@@ -442,7 +446,15 @@ says so, keeps the text and starts no second Session. A text with a placeholder,
 the click or the Project is of the other Machine: a new Session does not know the hidden value. Take it out of the text, or start the Session by hand.
 
 One proposal starts one Session, whichever Machine Start is pressed on. The second press says why: a Session of it is being
-started, was made already, or the proposal is no longer there.
+started, was made already, or the proposal is no longer there. The same holds for the text worfy itself prepares for an
+item, the red CI of the main branch: one Session for each red run, also when that Session was started with the Assistant's
+own text. worfy remembers it after a restart. When the Assistant gives another text, that text may start its own Session.
+When a file cannot be written after the Session was made, Start still answers that it started.
+
+The card says "A Session was started already, on the Canvas of Mac" and has **Open Session**, in place of Prepare while no
+other can start. This holds while the Session Node is there: a closed or archived Session counts, a deleted one lets you
+start another. Only the Machine with that Canvas knows whether the Node is still there, so for a Session on the other
+Machine Prepare stays, and Start asks that Machine first. When it does not answer, nothing starts, and Start says so.
 
 The duties, their Action modes and the checks are those of the home, on both Machines. They go to the other Machine only
 while it gives the home Full access, when the two connect and after each change. The other Machine keeps its own proposals
@@ -520,7 +532,9 @@ journal), at most once a second, and keeps the last answer in
 `assistant/partner-items.json` in worfy's data folder. The section, the decision to wake, the first message of a Session
 and the duties all read one joined list. A foreign Project is named `<machine>/<its id there>`, and an item goes by the digest of
 its id. The other Machine answers only the Machine of its pair: a third Linked machine is refused with Full access too. It
-leaves out its local-only Projects and the items of no Project, and masks every text as `assistant.waiting` does.
+leaves out its local-only Projects and the items of no Project, and masks every text as `assistant.waiting` does. A
+Project whose items it cannot read costs only its own: the answer names it in `notRead`. The home then keeps the items last known of
+that Project, dimmed, treats them as those of a Machine it cannot ask, names the Project in `items_list`, and reads again once a minute.
 
 - A click goes there as `assistantHome.mark` with the state the home knew. An item in another state stays as it is, so
   the same mark sent twice does no harm. The Assistant's `item_close` goes there too, as the state `closed` with its why;
@@ -565,7 +579,7 @@ works there and still has Full access.
   pair, and the Sessions that waited for the Limits then are not continued, as after a restart of worfy.
 - The other Machine has no model of its own then: its closed list writes a row "escalated" into its journal, which the
   home reads with the items. The home keeps which rows it dealt with, so each wakes the Assistant once; rows from before the
-  pair wake nobody.
+  pair wake nobody. A row of a Project the other Machine could not read waits while the home does not know its item.
 
 ### Implementation
 
@@ -840,19 +854,27 @@ carried it. A new event in it makes it wait again. After any other end its items
   start. All that waits is tried together, once the Limits reset or once an hour. Such a try goes past the daily limit and
   counts unless such a cause ended it too. The next message of the user takes these items at once.
 - **The Session broke off or ran out of time.** One of its items may be the reason, so an hour later they go in groups of
-  half the size, one Session at a time, until the one that breaks them is alone. For 20 items with one bad among them that
-  takes 13 Sessions at most, for a break by chance two more. Each counts toward the daily limit. After more than three
-  breaks in a row without an answer the pause doubles each time, up to a day.
+  half the size, one Session at a time, until the one that breaks them is alone. Of groups of one size, the one with an
+  urgent item goes first. For 20 items with one bad among them that takes 13 Sessions at most, for a break by chance two
+  more. Each counts toward the daily limit. The groups go an hour apart. After more than six groups in a row broke without
+  an answer the pause of all grows, up to a day. One bad item among 64 is found in six; several bad ones may take more, and
+  the others wait longer then. Without this pause 20 bad urgent items would use up the wakes of the day.
+- **An item broke a Session alone.** It waits by itself: an hour after the first time, two hours after the second. The
+  others do not wait longer for it, and go before it. At night an urgent one of this kind goes only while the wakes left of
+  the day are more than the groups that wait for work hours.
 - **An item broke three Sessions alone.** It is not given up: it is tried once a day at most, also after a new event, and
-  only while less than half of the daily limit is used (with a limit of 1 not at all). The other items do not wait for it.
+  only while less than half of the daily limit is used (with a limit of 1 not at all).
 - **worfy was closed during the wake.** That is no failure: the items go once worfy runs again. A try past the daily limit
   counts then, for its Session may have run.
 
-An answer to any wake or message ends the wait at once, but for an item that goes once a day. An item that came after the
+An answer to any wake or message ends the wait at once, but for an item that broke a Session alone. An answer to a message
+of the user ends the wait of one such item too, the one tried longest ago; the rule of the half stays. An item that came after the
 failure does not wait with the others. An item a Session broke on goes with no message of the user.
 
-The chat says once that wakes break, and not again until a Session answers: it names the item that broke three alone, or
-says that several in a row broke whatever they carried.
+The chat says once that wakes break, and not again until a Session answers: it names the item that broke three alone, or,
+once the pause of all begins to grow, says that several in a row broke. It says what comes next as the daily
+limit allows it then: a try once a day at most, or sooner after an answer to a message; without the second part when today's
+wakes leave no room for it; and with a limit of 1 that it does not try the item by itself, and where the limit is set.
 
 Items the user has seen, snoozed or dismissed do not wake it, nor do items hidden from the user, urgent or not: those of a duty that is off, paused or narrowed to other
 Projects, and those a dislike hides. Shown again, they wait as any other, and an urgent one wakes it at once. While the
@@ -866,7 +888,8 @@ only while the Limits refuse. At most 20 wakes a local day are automatic ("Daily
 urgent ones included; the user's messages do not count, and a compaction of the chat counts as one that is not urgent. A held wake goes by itself when the window resets or at local
 midnight. A wake counts once it goes, also when its Session gives no answer; the tries after an outside cause are the exception, and one stamped on
 a later day, by a clock that was ahead, does not count today. What a request of the
-Assistant, of Summary or of a check of a source is told of the Limits, a refusal above all, holds the next wake too.
+Assistant, of Summary, of a check of a source or a single request of worfy (the draft of a profile, a Code story, a
+decision about Jira) is told of the Limits, a refusal above all, holds the next wake too.
 
 **The requests of Summary** count against the same daily limit: ten of them as one wake, and worfy makes none by itself
 once the wakes and they reach it. They never hold a wake back. By itself a request also waits while the 5-hour window is
@@ -1173,7 +1196,7 @@ The Assistant's state is in worfy's data folder only, never in a repository
 | `assistant/journal.json` | The journal of actions, 14 days |
 | `assistant/wake.json` | What the Assistant was told, the wakes that have no answer yet, and the items that wait to be told again |
 | `assistant/usage.json` | The usage ledger, 8 days |
-| `assistant/window.json` | The section's snoozes, ratings and conversation, what the speech card told of, which items a system notification need not tell of again (only items worfy still has), and the last text of Summary with its hidden values as placeholders |
+| `assistant/window.json` | The section's snoozes, ratings and conversation, what the speech card told of, which items a system notification need not tell of again (only items worfy still has), the last text of Summary with its hidden values as placeholders, and which proposals and items made their Session already, with its Project and Node |
 | `assistant/chat.json` | The Session of the chat, what it cost so far, how long it is, digests of the memory entries and of the facts it was told, with which rights its last message went, whether the last answer was cut by Stop or the silence, and the texts of wakes it was not told yet |
 | `assistant/chat-steps/` | The steps of the answers in the chat, a file for each answer the conversation still holds, without secrets |
 | `assistant/change-cards.json` | The last 40 cards of changes of the chat: the call that waits or ran, what the card shows, what became of it and what Undo puts back; and the outcomes the chat was not told yet |

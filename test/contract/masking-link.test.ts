@@ -168,7 +168,7 @@ function standInRegistry(store: MaskingStore): { registry: SessionRegistry; sink
     mcp: async () => answers.servers,
     mcpAction: async (name: string) => answers.act([name]),
     mcpAllowAll: async (names: readonly string[]) => answers.act(names),
-    controls: () => ({ settings: DEFAULT_SETTINGS, queue: { items: answers.queue, paused: false }, quietSince: null }),
+    controls: () => ({ settings: DEFAULT_SETTINGS, queue: { items: answers.queue, paused: false }, quietSince: null, backgroundTasks: answers.queue.map(({ id, text }) => ({ taskId: id, taskType: 'local_bash', description: text })) }),
     // As Session.answerQuestion: what is not masked yet is masked here.
     answerQuestion: (requestId: string, picks: readonly QuestionPick[] | null, { masked = false } = {}): boolean => {
       answered.push({ requestId, picks: masked ? picks : (picks?.map((pick) => ({ ...pick, other: session.maskedAnswer(pick.other) })) ?? null) })

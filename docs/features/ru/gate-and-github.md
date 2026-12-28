@@ -108,8 +108,8 @@ Run, во время которого worktree изменился, ничего 
 
 **Удержание хода.** Под Claude Code hook `Stop` проверок не запускает; в Codex он сначала запускает профиль `fast`, как
 сказано выше (кроме главного checkout-а), а `SubagentStop` так же удерживает Subagent, со своим счётчиком. Пока последний run в worktree red, он
-удерживает конец хода и говорит модели запустить Gate и исправить то, на что тот указывает; `worfy-reviewer` или
-`worfy-scout` в Codex вместо этого слышит, что надо сообщить о red Gate, потому что он не правит файлы. Он делает это не больше 2 раз на Session и worktree, и green run
+удерживает конец хода и говорит модели запустить Gate (`full`, если red оставил `full` на этом commit-е, иначе `fast`) и исправить то, на что тот указывает (о `full` сказано, что запускать его надо так, как говорят правила Project-а: под их lock-ом и после их проверки машины; на Windows команда дана для PowerShell и для Git Bash); `worfy-reviewer` или
+`worfy-scout` в Codex вместо этого слышит, что надо сообщить о red Gate, потому что он не правит файлы. Он делает это не больше 2 раз на Session и worktree, и run, который снял red,
 сбрасывает счётчик. После этого он даёт ходу закончиться и один раз говорит, что Gate всё ещё red. Состояние unverified и код 3
 ход не удерживают: модель слышит о каждом один раз за Session, о первом — на worktree, о втором — на репозиторий. В Codex
 модель слышит такое сообщение как блокировку, причина которой — само сообщение, потому что hook `Stop` в Codex не может
@@ -135,8 +135,12 @@ Run, во время которого worktree изменился, ничего 
 **«Nothing ran» — это не green.** Зелёный badge должен значить, что что-то действительно проверили. Поэтому отсутствие проверки
 даёт «nothing ran» и никогда не снимает состояние red. Worktree перестаёт быть red только через run, который что-то проверил, в
 том числе через попадание в кэш от green run-а. Правкой документа red не смыть, и выброшенные правки его тоже не снимают: тогда
-проверять нечего. Run печатает строку `[gate] warning:` с выходом, run-ом с `GATE_SCOPE=all`; Stop hook говорит то же.
-Green run снимает red marker своего worktree, какой бы профиль его ни оставил: green `fast` снимает и red от `full`.
+проверять нечего. Run печатает строку `[gate] warning:` с выходом, run-ом с `GATE_SCOPE=all`; Stop hook говорит то же. Run,
+который и так взял все пакеты, этого scope не называет: он говорит, что ни у одного пакета нет script-а этого профиля.
+
+**Red от `full` ждёт `full`.** `fast` не запускает того, на чём упал `full`, поэтому green `fast` на том же commit-е оставляет этот
+red и говорит об этом строкой `[gate] warning:` над своей зелёной строкой. Снимает его green `full`, а также любой green run на
+другом commit-е. Red marker называет профиль и commit run-а, который его оставил; red `fast` не заменяет red от `full`.
 
 **Stop hook держит ход, только пока может считать.** На red он держит ход не больше двух раз за Session до green run-а. Если счётчик
 записать нельзя (полный диск, папка состояния другого пользователя), он не держит ход и один раз говорит агенту, что Gate
@@ -1010,6 +1014,30 @@ Harness, где registry ещё нет, нет и Profile, и gh работае�
 worfy, поэтому без входа gh для аккаунта Project-а до него доходит и переменная launchd. Notice об этом — более поздний Ticket
 (worfy-auth-check 08).
 
+**git, который worfy запускает сам, тоже идёт от аккаунта Project-а.** Fetch и checkout [scheduled
+run-а](schedules.md#scheduled-run), fetch главной ветки и поиск tag-а release ([Workflow](workflow.md)) берут тот же token, когда
+Profile называет аккаунт, а адрес репозитория — https, на обычном порту и без пароля внутри, на github.com или на GitHub Enterprise
+Server, для которого у gh есть логин этого аккаунта. Любой другой адрес, в том числе ssh, и Project без аккаунта идут по вашим
+собственным настройкам git, как раньше.
+
+- Token стоит в окружении одной этой команды git и того, что она запускает, но никогда в её аргументах, в log-е, ошибке или файле
+  настроек. git отдаёт его только этому host-у: ни после redirect на другой host, ни submodule-ю или второму remote в другом месте,
+  ни через `url.<base>.insteadOf`. Ваши credential helper-ы для этого host-а тогда не спрашиваются, поэтому ни один его не сохранит.
+  Переменные трассировки git из вашего shell-а, hook-и репозитория и фоновое обслуживание git для этой команды выключены,
+  а для второй, о которой ниже, остаются вашими.
+- Если с этим token-ом сервер отказал, та же команда идёт ещё раз по вашим собственным настройкам git, за остаток своего предела
+  времени: репозиторий или submodule, который открывает ваш логин, открывается и тогда, когда token аккаунта отозван или не видит
+  его. Checkout scheduled run-а начинает с того логина, который открыл fetch. Вторая попытка не
+  открывает окна credential helper-а. Другие ошибки не повторяются.
+- Если сервер отказал и тогда, причина называет репозиторий (или submodule, если отказ был в нём), аккаунт и шаг: проверить
+  аккаунт в Edit profile или выполнить `gh auth login`. Отказ другого сервера сказан словами самого git.
+  Когда у gh нет логина этого аккаунта или Profile не прочитан, git идёт по вашим собственным настройкам — публичному репозиторию
+  этого хватает, — и причина появляется только при отказе.
+- Запись того же host-а в `~/.netrc` или `http.extraHeader` в ваших настройках git по-прежнему идут раньше аккаунта.
+- Не под аккаунтом: Update worfy, который ходит в собственный репозиторий. git в Session — дело Session: hook Harness-а даёт ей
+  `GH_TOKEN` аккаунта на github.com, в том числе в scheduled run-е, а `gh auth git-credential` передаёт его git; на GitHub
+  Enterprise Server Session идёт от активного аккаунта gh ([Skills, agents and hooks](skills-agents-and-hooks.md)).
+
 **GitHub accounts называет источник.** Строка читает каждую запись `gh auth status` и её состояние, а не только то, есть ли
 логин. Когда gh берёт token из переменной, она так и говорит: `alice (keyring), GH_TOKEN from the environment (alice) overrides it`.
 Когда этот token не работает, строка падает — gh сам тогда выходит с 1, — даже если сохранённый аккаунт работает, и даёт для
@@ -1085,6 +1113,7 @@ Profile, который не удалось прочитать, делает с�
 | Что | Где |
 |---|---|
 | Чей token берёт gh, ответ `gh api -i`, команды для копирования | `src/main/github/auth-diagnosis.ts` |
+| git самого worfy под аккаунтом Project-а | `src/main/github/account-git.ts`, `src/main/github/git-access.ts`, `src/main/github/account-git-app.ts` |
 | Записи `gh auth status` с их источником | `src/main/github/auth-text.ts` |
 | Строки `GitHub accounts` и `GitHub access`, единственный логин с push | `src/main/first-run/checks.ts` |
 | `Use <login>` | `src/main/first-run/actions.ts`, `src/renderer/shell/FirstRunChecks.tsx` |
@@ -1099,3 +1128,5 @@ log-а. `test/unit/auth-diagnosis.test.ts` и `test/unit/gh-auth-text.test.ts`: 
 кончился; `test/unit/github-health-app.test.ts`: репозитории по layout-у. Сообщение фичи:
 `test/contract/pr-inbox.test.ts`, `test/contract/gate-queue.test.ts`, `test/contract/flight-recorder-github.test.ts`,
 `test/contract/pr-inbox-send.test.ts`, `test/contract/review-offer.test.ts`, `test/unit/read-checks.test.ts`.
+`test/contract/git-under-project-account.test.ts`: git против сервера на этой машине и поиск token-а в каждом аргументе, log-е,
+ошибке, trace-е, файле настроек и запросе к другому host-у; `test/unit/account-git.test.ts`: какие адреса считаются.

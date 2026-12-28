@@ -1,0 +1,203 @@
+// The question before an Interrupt while agents or commands work in the background of the Session
+// (src/renderer/session/useInterruptQuestion.tsx, worfy-polish ticket 561), over the real renderer IPC client, the renderer's
+// event store and a fake preload: when it opens and when the action goes at once, what it lists and that the list is
+// current, and what closes it. Each button that asks is tested where the button is: session-view.test.tsx (the header and
+// the input field, a Product Session's too), session-node-drop.test.tsx (a Session Node), quiet-turn.test.tsx (Interrupt
+// and Restart of a quiet turn).
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { BackgroundTask } from '../../src/shared/agent/background-tasks'
+import type { AgentEvent } from '../../src/shared/agent/events'
+import type { WorfyBridge } from '../../src/shared/ipc/channels'
+import type { SubagentInfo } from '../../src/shared/transcript/subagents'
+
+const SESSION = 'asked-session'
+const SETTINGS = { model: null, effort: null, permissionMode: 'default' }
+
+const task = (taskId: string, taskType: string | null = 'local_agent', description: string | null = `task ${taskId}`): BackgroundTask => ({ taskId, taskType, description })
+
+/** What main lists in `agent.controls`; undefined: an older worfy, which lists none. */
+let listed: BackgroundTask[] | undefined
+/** Holds the answer of `agent.controls` back until it resolves. */
+let held: Promise<void>
+
+beforeEach(() => {
+  vi.resetModules()
+  listed = []
+  held = Promise.resolve()
+  ;(globalThis as { worfy?: WorfyBridge }).worfy = {
+    invoke: async (channel: string) => {
+      if (channel !== 'agent.controls') return { ok: false, error: `no ${channel}` }
+      const value = { settings: SETTINGS, queue: { items: [], paused: false }, quietSince: null, ...(listed === undefined ? {} : { backgroundTasks: listed }) }
+      await held
+      return { ok: true, value }
+    },
+    on: () => 1,
+    off: () => undefined,
+  } as unknown as WorfyBridge
+})
+
+afterEach(() => {
+  cleanup()
+  delete (globalThis as { worfy?: WorfyBridge }).worfy
+})
+
+async function accept(...events: AgentEvent[]) {
+  const { acceptAgentEvent } = await import('../../src/renderer/session/store')
+  act(() => {
+    for (const event of events) acceptAgentEvent({ sessionId: SESSION, event })
+  })
+}
+
+/** A button that asks before `done`, as each Interrupt of worfy does. */
+async function mount(action: 'Interrupt' | 'Restart' = 'Interrupt') {
+  const { useInterruptQuestion } = await import('../../src/renderer/session/useInterruptQuestion')
+  const done = vi.fn()
+  function Host({ turn }: { turn: boolean }) {
+    const { ask, question } = useInterruptQuestion(SESSION, turn)
+    return (
+      <>
+        <button type="button" onClick={() => ask(action, done)}>
+          stop
+        </button>
+        {question}
+      </>
+    )
+  }
+  const view = render(<Host turn />)
+  const press = () => act(async () => void fireEvent.click(screen.getByRole('button', { name: 'stop', hidden: true })))
+  return { done, press, turn: (turn: boolean) => view.rerender(<Host turn={turn} />) }
+}
+
+const said = () => screen.queryByTestId('interrupt-question-text')?.textContent
+const names = () => screen.getAllByRole('listitem').map((row) => row.textContent)
+const answer = (testId: string, init?: MouseEventInit) => act(async () => void fireEvent.click(screen.getByTestId(testId), init))
+
+describe('the question before an Interrupt', () => {
+  it('nothing works in the background: the first press acts, and no window opens', async () => {
+    const { done, press } = await mount()
+    await press()
+    expect(done).toHaveBeenCalledExactlyOnceWith(SESSION, 0)
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('two presses before main answered are one action', async () => {
+    let letGo = () => {}
+    held = new Promise((resolve) => (letGo = resolve))
+    const { done, press } = await mount()
+    await press()
+    await press()
+    expect(done).not.toHaveBeenCalled()
+    await act(async () => letGo())
+    expect(done).toHaveBeenCalledTimes(1)
+    await press()
+    expect(done).toHaveBeenCalledTimes(2)
+  })
+
+  it('a window that has just loaded, with no event yet, asks with the tasks main lists; the focus is on Keep working', async () => {
+    listed = [task('a', 'local_agent', 'Fix the login'), task('b', 'local_agent', 'Review the login'), task('c', 'local_bash', 'pnpm test')]
+    const { done, press } = await mount()
+    await press()
+    expect(said()).toBe('2 agents and 1 command work in the background. Interrupt stops them too:')
+    expect(names()).toEqual(['Fix the login', 'Review the login', 'pnpm test'])
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Keep working' }))
+    expect(done).not.toHaveBeenCalled()
+    await answer('interrupt-question-confirm')
+    expect(done).toHaveBeenCalledExactlyOnceWith(SESSION, 3)
+  })
+
+  it('names five and counts the others; a task without a description or of another type is counted too', async () => {
+    listed = [task('a'), task('b', 'local_workflow'), task('c', null), task('d', 'local_bash', null), task('e'), task('f'), task('g')]
+    const { press } = await mount()
+    await press()
+    expect(said()).toBe('4 agents, 1 command, 1 workflow and 1 other task work in the background. Interrupt stops them too:')
+    expect(names()).toEqual(['task a', 'task b', 'task c', 'command without a name', 'task e', 'and 2 more'])
+  })
+
+  it('the list is current while the window is open, and says when nothing is left; Interrupt stays', async () => {
+    listed = [task('a')]
+    const { done, press } = await mount()
+    await press()
+    expect(said()).toBe('1 agent works in the background. Interrupt stops it too:')
+    await accept({ type: 'background_tasks', tasks: [task('a'), task('b')] })
+    expect(said()).toBe('2 agents work in the background. Interrupt stops them too:')
+    await accept({ type: 'background_tasks', tasks: [] })
+    expect(said()).toBe('The work in the background has ended. Interrupt now stops only the turn.')
+    expect(screen.queryByTestId('interrupt-question-list')).toBeNull()
+    await answer('interrupt-question-confirm')
+    expect(done).toHaveBeenCalledExactlyOnceWith(SESSION, 0)
+  })
+
+  it('the turn ends by itself: the window closes, and the next turn does not open it again', async () => {
+    listed = [task('a')]
+    const { done, press, turn } = await mount()
+    await press()
+    expect(screen.getByRole('dialog', { name: 'Interrupt the turn?' })).toBeTruthy()
+    turn(false)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    turn(true)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(done).not.toHaveBeenCalled()
+  })
+
+  it('main’s answer wins over a list kept from before; an event that came during the ask wins over the answer', async () => {
+    await accept({ type: 'background_tasks', tasks: [task('old')] })
+    const { done, press } = await mount()
+    await press()
+    expect(done).toHaveBeenCalledTimes(1)
+    let letGo = () => {}
+    held = new Promise((resolve) => (letGo = resolve))
+    await press()
+    await accept({ type: 'background_tasks', tasks: [task('new')] })
+    await act(async () => letGo())
+    expect(names()).toEqual(['task new'])
+    expect(done).toHaveBeenCalledTimes(1)
+  })
+
+  it('an older worfy on the Linked machine lists no tasks: the action goes at once, or asks by what its events told', async () => {
+    listed = undefined
+    const { done, press } = await mount()
+    await press()
+    expect(done).toHaveBeenCalledTimes(1)
+    await accept({ type: 'background_tasks', tasks: [task('a')] })
+    await press()
+    expect(names()).toEqual(['task a'])
+    expect(done).toHaveBeenCalledTimes(1)
+  })
+
+  it('the second click of a double click, and a click outside the window, answer nothing', async () => {
+    listed = [task('a')]
+    const { done, press } = await mount()
+    await press()
+    await answer('interrupt-question-confirm', { detail: 2 })
+    fireEvent.mouseDown(screen.getByRole('dialog').parentElement!)
+    expect(screen.getByRole('dialog')).toBeTruthy()
+    expect(done).not.toHaveBeenCalled()
+    await answer('interrupt-question-confirm', { detail: 1 })
+    expect(done).toHaveBeenCalledTimes(1)
+  })
+
+  it('a Codex Session tells no tasks: its running Subagents are named, and Interrupt may stop them', async () => {
+    const { useSubagentsStore } = await import('../../src/renderer/claude-home/subagents')
+    const agent = (id: string, status: SubagentInfo['status'], description: string | null, children: SubagentInfo[] = []) =>
+      ({ id, agentId: id, toolUseId: null, parentAgentId: null, name: null, subagentType: 'worfy:reviewer', model: null, description, status, background: true, startedAt: 1, durationMs: null, summary: null, verdict: null, depth: 1, transcript: false, children }) satisfies SubagentInfo
+    const tree = [agent('t1', 'done', 'Read the spec', [agent('t2', 'running', 'Try the fix')]), agent('t3', 'running', null)]
+    useSubagentsStore.setState({ bySession: { [`/work/demo\0${SESSION}`]: { signals: [], files: [], found: true, tree }, '/work/demo\0other': { signals: [], files: [], found: true, tree } } })
+    const { done, press } = await mount()
+    await press()
+    expect(said()).toBe('2 agents work in the background. Interrupt may stop them too:')
+    expect(names()).toEqual(['Try the fix', 'reviewer'])
+    await answer('interrupt-question-confirm')
+    expect(done).toHaveBeenCalledExactlyOnceWith(SESSION, 0)
+  })
+
+  it('a Restart says so', async () => {
+    listed = [task('a')]
+    const { done, press } = await mount('Restart')
+    await press()
+    expect(screen.getByRole('dialog', { name: 'Restart the agent?' })).toBeTruthy()
+    expect(said()).toBe('1 agent works in the background. A Restart stops it too:')
+    fireEvent.click(screen.getByRole('button', { name: 'Restart' }))
+    expect(done).toHaveBeenCalledExactlyOnceWith(SESSION, 1)
+  })
+})

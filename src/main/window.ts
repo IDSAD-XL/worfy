@@ -4,6 +4,7 @@ import { app, BrowserWindow, nativeTheme, screen, session, type HandlerDetails, 
 import { browserOpenRequest } from '../shared/ipc/browser'
 import { MIN_SIZE, boundsOffPoint, initialBounds, parseWindowState, serializeWindowState, sizeOnlyChange, type Rect } from '../shared/window/bounds'
 import { PDF_PARTITION, pdfAttachRefusal, SNAPSHOT_PARTITION, snapshotAttachRefusal, VIEWER_PARTITION, viewerAttachRefusal, webviewAttachRefusal } from './browser/attach-policy'
+import { noteDocumentStatus } from './browser/loaded-page'
 import { allowFrameNavigation } from './cards/protocol'
 import { installedPdfViewers } from './epic/pdf-viewer'
 import { emit } from './ipc/index'
@@ -453,6 +454,7 @@ export function installWebPolicy(isAppUrl: (url: string) => boolean, browserPart
         return
       }
       guardBrowserSession(contents.session)
+      noteDocumentStatus(contents)
       contents.setWindowOpenHandler(browserWindowOpenHandler(contents, (url) => offerToHost(contents, url)))
       return
     }

@@ -116,7 +116,9 @@ pages, and so does Esc; a click beside the question does nothing. "Leave and los
 no answer within half a second is named too, with the words that it did not answer. A page whose process crashed is not.
 Without a Live Browser in the Project nothing is asked and the change is as fast as before. Every way to another Project
 asks: the sidebar, the Command palette, a notification, a link to a Session or a Ticket, "Add project" and the demo of
-Getting started. The last two ask once the new Project is ready: it is in the list then, also after "Stay". Closing the
+Getting started. The last two ask once the new Project is ready: it is in the list then, also after "Stay". When "Create demo
+project" has to take a demo out of the list first, or undo a failed one, a native dialog asks about its pages
+([Onboarding](onboarding.md)). Closing the
 window, quitting worfy and View ▸ Reload do not ask.
 
 **After a restart.** Pictures are kept in memory only. After a restart, or once no window shows a Project and all its
@@ -427,7 +429,10 @@ The user learns of it in Health check too, in Autopilot and outside it. The Proj
 its group, failed and non-critical, which names every profile of the Project whose sign-in expired. Its step is to sign
 in in the Browser of that profile, and "Open Browser" makes the Project the current one and shows the Browser where the
 last of them expired. A page that then loads under a profile without its sign-in page or a 401 takes that profile off
-the row, as deleting the profile does, and the row goes with the last one. The row never opens First run by itself.
+the row, as deleting the profile does, and the row goes with the last one. It counts whether a Session or the user
+opened it, and so does a sign-in that changes the address without a new page. A page the user opened counts once it has
+loaded and only on an origin of the profile, so the page of a single sign-on service on the way takes nothing off, and a
+page that failed to load neither. The row never opens First run by itself.
 
 **Autopilot.** A Session in Autopilot knows only the profiles marked "Available to Autopilot":
 
@@ -469,6 +474,7 @@ the window shows its fields read-only with a note.
 | The window, and its copy of the list | `src/renderer/browser/BrowserProfiles.tsx`, `src/renderer/browser/profiles.ts` |
 | Which profile a Node uses, the use count, a new Node's data | `src/renderer/canvas/nodes/browser-frame.ts`, `src/renderer/canvas/overlays/create-items.ts` |
 | The sign-in check and Autopilot's limits | `src/main/mcp/browser-server.ts` |
+| What a page the user opened loaded, for the sign-in row | `src/main/browser/loaded-page.ts` |
 
 **Data flow.** The window calls `browser.profiles.create`, `browser.profiles.update` or `browser.profiles.delete`. Main
 writes the file and tells every window on `browser.profiles.changed`, also when an erase failed. Each window reads the
@@ -479,6 +485,7 @@ none, as a Layout operation that is not a step of ⌘Z.
 
 - `test/e2e/browser-profile.spec.ts`: cookies per profile across a restart, deleting, the palette.
 - `test/contract/browser-profiles.test.ts`: the store, the erase, read-only access, the attach check.
+- `test/contract/browser-page-sign-in.test.ts`: the sign-in row and the pages the user opened.
 - `test/unit/browser-profiles.test.ts`, `test/unit/browser-profile-choice.test.tsx`,
   `test/unit/browser-profiles-window.test.tsx`: origins, the choice rule, the window.
 - `test/e2e/browser-autopilot.spec.ts`, `test/contract/browser-tools.test.ts`: Autopilot's limits and an expired sign-in.
