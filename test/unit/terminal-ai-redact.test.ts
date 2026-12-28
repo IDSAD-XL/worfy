@@ -52,8 +52,48 @@ describe('redactSecrets', () => {
     ['an httpie -a password', 'http -a admin:hunter2 api.example.com/me', `http -a admin:${REDACTED} api.example.com/me`],
     ['a curl -u password after other options', 'curl -s -H "Accept: x" -u admin:hunter2 https://x.dev', `curl -s -H "Accept: x" -u admin:${REDACTED} https://x.dev`],
     ['a Google API key', `curl "https://maps.googleapis.com/x?key=${GOOGLE}"`, `curl "https://maps.googleapis.com/x?key=${REDACTED}"`],
+    // worfy-polish ticket 532: names Masking hides and this redaction did not.
+    ['a *_PASS variable', 'export DB_PASS=Tr0ub4dor9', `export DB_PASS=${REDACTED}`],
+    ['a *_PWD variable', 'MYSQL_PWD=Tr0ub4dor9 mysql -u root', `MYSQL_PWD=${REDACTED} mysql -u root`],
+    ['a *PASSPHRASE variable', 'GPG_PASSPHRASE="two words" ./sign.sh', `GPG_PASSPHRASE=${REDACTED} ./sign.sh`],
+    ['an X-Api-Key header', 'curl -H "X-Api-Key: Tr0ub4dor9" https://x.dev', `curl -H "X-Api-Key: ${REDACTED}" https://x.dev`],
+    ['an X-Auth-Token header with no space', "curl -H 'x-auth-token:Tr0ub4dor9' https://x.dev", `curl -H 'x-auth-token:${REDACTED}' https://x.dev`],
+    ['a PRIVATE-TOKEN header', 'curl --header "PRIVATE-TOKEN: Tr0ub4dor9" https://x.dev', `curl --header "PRIVATE-TOKEN: ${REDACTED}" https://x.dev`],
+    ['a --db-password option', 'tool --db-password Tr0ub4dor9 --db app', `tool --db-password ${REDACTED} --db app`],
+    ['an --access-token option', 'tool --access-token=Tr0ub4dor9 list', `tool --access-token=${REDACTED} list`],
+    ['a --client-secret option', "tool --client-secret 'two words' list", `tool --client-secret ${REDACTED} list`],
   ])('replaces %s', (_name, input, expected) => {
     expect(redactSecrets(input)).toBe(expected)
+  })
+
+  it.each([
+    'PWD=/projects/shop OLDPWD=/projects make',
+    'COMPASS=north ./run.sh',
+    'psql --no-password -h db.example.com',
+    'docker login --password-stdin registry.example.com',
+    'gcloud auth --client-secret-file client.json',
+    'cache-key: npm-linux-20',
+    'curl -H "Idempotency-Key: order-17" https://x.dev',
+    'the token: what it is for',
+  ])('leaves a name that only looks like one of a secret in %s', (command) => {
+    expect(redactSecrets(command)).toBe(command)
+  })
+
+  it('reads a long hostile text in time that grows with its length', () => {
+    const time = (text: string): number => {
+      const runs = Array.from({ length: 3 }, () => {
+        const start = performance.now()
+        redactSecrets(text)
+        return performance.now() - start
+      })
+      return Math.min(...runs)
+    }
+    for (const piece of ['a-', 'api-', '--a-', '--db-password', 'x-api-key:', 'x-api-key \t', 'A_PASS', 'postgres://a:b@']) {
+      const small = time(piece.repeat(8_000 / piece.length))
+      const large = time(piece.repeat(64_000 / piece.length))
+      // Eight times the text: linear work takes about 8 times as long, quadratic 64.
+      expect(large, piece).toBeLessThan(Math.max(small, 1) * 30)
+    }
   })
 
   it('replaces a secret in the middle of a long line, every occurrence', () => {

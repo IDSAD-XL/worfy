@@ -9,9 +9,11 @@
 // - JWTs (`eyJ….….…`);
 // - the credential after `Bearer`, `Authorization:`, and after `Basic` when it is base64-shaped;
 // - the value of a variable whose name says it is a secret: `*TOKEN=` (npm's `:_authToken=` too),
-//   `*_KEY=`, `*APIKEY=`, `*ACCESSKEY=`, `*SECRET*=`, `*PASSWORD*=`, `*PASSWD*=` (any case, also inside
-//   `export …` and a query string);
-// - the value of `--password`, `--token`, `--secret`, `--api-key` options;
+//   `*_KEY=`, `*APIKEY=`, `*ACCESSKEY=`, `*SECRET*=`, `*PASSWORD*=`, `*PASSWD*=`, `*PASSPHRASE*=`, `*_PASS=`, `*_PWD=`
+//   (any case, also inside `export …` and a query string); `PWD=` and `OLDPWD=` are folders and stay;
+// - the value of a header whose name says it: `X-Api-Key:`, `X-Auth-Token:`, `Private-Token:`;
+// - the value of `--password`, `--token`, `--secret`, `--api-key` options, also with words before: `--db-password`,
+//   `--access-token`, `--client-secret`; not of `--no-password`, which takes none;
 // - the password of `curl -u user:pass`, `wget --user user:pass`, `http -a user:pass` and of `mysql -pSecret`;
 // - the password of a `user:pass@` URL, with a user or without, up to its last `@` (URL_PASSWORD of command-forms.ts);
 // - a PEM private key block;
@@ -45,7 +47,11 @@ function isSecretName(name: string): boolean {
     upper.endsWith('ACCESSKEY') ||
     upper.includes('SECRET') ||
     upper.includes('PASSWORD') ||
-    upper.includes('PASSWD')
+    upper.includes('PASSWD') ||
+    upper.includes('PASSPHRASE') ||
+    upper === 'PASS' ||
+    upper.endsWith('_PASS') ||
+    upper.endsWith('_PWD')
   )
 }
 
@@ -76,8 +82,10 @@ const BASIC = /\b(Basic)\s+([A-Za-z0-9+/]{8,}={0,2})(?![A-Za-z0-9+/=])/g
 const AUTH_HEADER = /(\bauthorization\s*[:=]\s*(?:(?:basic|bearer|token|digest)\s+)?)("[^"]*"|[^\s'"]+)/gi
 /** `NAME=value`, `NAME="value"`, `NAME='value'`; the name decides (isSecretName). npm's `:_authToken=` too. */
 const ASSIGNMENT = /(?<![A-Za-z0-9_])([A-Za-z_][A-Za-z0-9_]*)=("[^"]*"|'[^']*'|[^\s'"&;|]+)/g
-/** `--password value`, `--token=value` and the like. */
-const SECRET_OPTION = /(--(?:password|passwd|token|secret|api-key|apikey)(?:=|\s+))("[^"]*"|'[^']*'|[^\s'"]+)/gi
+/** `X-Api-Key: value` and the like: a name of words with `-` between them, the last of which says it is a secret. */
+const SECRET_HEADER = /(?<![A-Za-z0-9_-])((?:api-key|(?:[A-Za-z0-9]+-){1,6}(?:api-?key|access-key|secret-key|token|secret|password))[ \t]{0,8}:[ \t]{0,8})("[^"]*"|[^\s'"]+)/gi
+/** `--password value`, `--db-password value`, `--access-token=value` and the like; `--no-password` takes no value. */
+const SECRET_OPTION = /(--(?!no-|skip-)(?:[A-Za-z0-9]+-){0,4}(?:password|passwd|passphrase|pass|token|secret|api-key|apikey|access-key|secret-key)(?:=|\s+))("[^"]*"|'[^']*'|[^\s'"]+)/gi
 /**
  * `curl -u user:password`, `wget --user user:password`, httpie's `http -a user:password`: the part
  * after the first colon goes. Only in the arguments of those commands, so `docker run -u 1000:1000`
@@ -139,6 +147,7 @@ export function redactSecrets(text: string): string {
   result = result.replace(BASIC, (match, word: string, credential: string) => (isBase64Credential(credential) ? `${word} ${REDACTED}` : match))
   result = result.replace(AUTH_HEADER, (_match, head: string) => `${head}${REDACTED}`)
   result = result.replace(ASSIGNMENT, (match, name: string) => (isSecretName(name) ? `${name}=${REDACTED}` : match))
+  result = result.replace(SECRET_HEADER, (_match, head: string) => `${head}${REDACTED}`)
   result = result.replace(SECRET_OPTION, (_match, option: string) => `${option}${REDACTED}`)
   result = result.replace(USER_OPTION, (_match, option: string, quote: string, user: string) => `${option}${quote}${user}:${REDACTED}${quote}`)
   result = result.replace(MYSQL_PASSWORD, (_match, head: string) => `${head}${REDACTED}`)
