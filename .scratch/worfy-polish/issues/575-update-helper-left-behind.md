@@ -29,10 +29,15 @@ Update доходит до конца, даже когда от worfy остал
 ## Готово, когда
 
 - [ ] Пункт 1: test с настоящим дочерним процессом, который не отвечает; после выхода родителя его нет. Красный без исправления.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/commands-end-with-worfy.test.ts --repeats 9` exit 0; red without endOnExit · mac - · 4b69601469a8ecc7a0c4eb61badb4a402b4aa5d1
 - [ ] Пункт 2: test-ы на сироту, на сироту, которая не слушает SIGTERM, на процесс человека, на занятый заново pid; на Windows — на строках списка процессов.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/install-stable-left-behind.test.ts --repeats 9` exit 0 · mac - · 4b69601469a8ecc7a0c4eb61badb4a402b4aa5d1
 - [ ] Пункт 3: test: чтение состояния идёт — перезапуск ждёт; чтение зависло — перезапуск идёт после предела.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/update-restart.test.ts -t "ticket 575" --repeats 9` exit 0 · mac - · 4b69601469a8ecc7a0c4eb61badb4a402b4aa5d1
 - [ ] Пункт 4: test или строка в «Итог», где это уже держит существующий test.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/update-restart-late.test.ts` exit 0; the build stays ready · mac - · 4b69601469a8ecc7a0c4eb61badb4a402b4aa5d1
 - [ ] `docs/features/updates.md` и русская страница говорят новое поведение.
+  - evidence: commit pass · worfy-polish/575: the Updates page tells what happens to commands left behind · - - · 4b69601469a8ecc7a0c4eb61badb4a402b4aa5d1
 - [ ] CI PR-а зелёный на трёх системах.
 
 ## Где в коде
@@ -40,3 +45,39 @@ Update доходит до конца, даже когда от worfy остал
 - `src/main/harness/install.ts`, `src/main/harness/codex-install.ts`, `src/main/first-run/tools.ts`, `src/main/workflow/profile.ts`
 - `scripts/install-stable.mjs`, `src/main/update/restart.ts`, `src/main/update/wave-boundary.ts`
 - test-ы: `test/unit/install-stable-functions.test.ts`, `test/unit/install-stable-update.test.ts`, `test/unit/update-left-process.test.ts`, `test/unit/update-restart-late.test.ts`
+
+## Итог
+
+1. **worfy завершает свои команды при выходе.** На список `endOnExit` поставлены: `runTool` установщика Harness-а, `runTool` первого запуска,
+   «Add to claude.ai» (`src/main/ipc/integrations.ts`) и каждый Codex app-server. Своей группы процессов у них нет, поэтому список теперь
+   умеет завершать и одиночный процесс. Установщик Harness-а, кроме того, шлёт SIGKILL через 2 секунды после своего предела: раньше команда, которая
+   не слушает SIGTERM, оставалась жить.
+   Не на списке, с причиной:
+   - Claude Code Session-ов: его при выходе завершает Agent SDK, а сами Session-ы останавливает выход из worfy;
+   - вход в аккаунт и Terminal-ы: их закрывает registry terminal-ов;
+   - запуск contract в Health: его останавливает свой сигнал отмены, вместе с дочерними процессами;
+   - git, gh, ps, скрипты Harness-а: это программы не из копии, Update они не держат.
+   Node и ripgrep из копии сам worfy не запускает.
+2. **Установщик не сдаётся из-за сироты.** Через 20 секунд после выхода worfy — SIGTERM, ещё через 5 — SIGKILL; на Windows оба раза
+   `taskkill /F` с `/T`. Сигнал получает только процесс, для которого верно всё сразу: программа лежит в копии; его видели под этим worfy, пока worfy
+   работал; pid, время старта и программа прежние; родителя больше нет. Список процессов читается заново прямо перед каждым сигналом. Каждый завершённый
+   процесс назван в `restart.log`.
+   Не завершаются никогда: `startedOutside` и `openedByHand` (всё как в 58 и 531), то, что человек или агент запустил из shell, в том числе в
+   Terminal-е worfy, и script-ы копии под системным node или shell: это может быть идущий `land` или gate. Их, как раньше, ждут 120 секунд и называют.
+3. **Update сразу после запуска.** Подтвердилось: чтение Harness-а работой не считалось, и граница Wave перезапускала посреди него. Теперь перезапуск, который
+   worfy делает сам («Restart when idle» и граница Wave), дожидается чтения или установки Harness-а, не дольше 120 секунд (предел одной команды).
+   «Restart now» не ждёт: его команды завершит пункт 1. Кнопки от чтения не меняются, Roll back от него не отклоняется.
+4. **Отказ не теряет Update.** Сборка остаётся `ready`: это уже держат `test/unit/update-restart-late.test.ts` («… and the build stays ready») и
+   `test/contract/update-restart.test.ts` («a refusal of the helper gives ok: false with its reason, and the build stays ready»). Текст говорил «then try again»
+   и не называл кнопку; теперь «quit it, then press Restart now again».
+
+С какого Update-а работает:
+
+- **Уже в том, который это приносит:** пункт 2 и новый текст отказа. Script берётся из clone на новом commit-е.
+- **С первого старта новой копии:** пункты 1 и 3.
+
+Red без исправления: без `endOnExit` в четырёх местах красные `commands-end-with-worfy.test.ts` (названы все три команды) и новый test в
+`integrations-claude-ai.test.ts`. Без сверки времени старта, программы, родителя и без свежего списка красный `install-stable-left-behind.test.ts`. Без предела
+ожидания красный `update-restart.test.ts`.
+
+Не проверено: настоящий Update, настоящие `codex` и `claude`, Windows (там test с настоящими процессами запустит CI), e2e.
