@@ -16,7 +16,8 @@
 //
 // A Wave that waited in the queue when worfy restarted, or whose turn had not begun, comes back with the mark of its Epic
 // alone (QueuedMessage.wave): nothing here remembers its click. The queue still refuses a second one, and its `prompt`
-// makes it a Wave under way again, whose conversation gets the Binding (worfy-polish ticket 568).
+// makes it a Wave under way again, whose conversation gets the Binding (worfy-polish ticket 568). The app makes the
+// launcher with Autopilot at its start (src/main/index.ts), before any queue goes back.
 import type { BackgroundTask } from '../../shared/agent/background-tasks'
 import type { SessionState, AgentEvent } from '../../shared/agent/events'
 import type { Session } from '../agent/session'

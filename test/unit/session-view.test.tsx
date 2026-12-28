@@ -1570,6 +1570,32 @@ describe('SessionPanel', () => {
       expect(given('agent.send')).toEqual([])
     })
 
+    // worfy-polish ticket 568: the field said «The Session is not running», and nothing said why.
+    it('one that does not start answers its reason: the field says it and keeps the message; then the view shows it, with Retry', async () => {
+      answers['orchestrator.view'] = () => ({ view: view({ state: 'closed' }) })
+      await mountPanel()
+      const failed = view({ sessionId: null, state: 'error', error: 'The login of Claude Code has expired', version: 2 })
+      answers['orchestrator.open'] = () => failed
+      const field = await type('Message Orchestrator', 'go on')
+      expect(screen.getByRole('alert').textContent).toBe('The login of Claude Code has expired')
+      expect(field.value).toBe('go on')
+      expect(given('agent.send')).toEqual([])
+
+      act(() => handlers.get('orchestrator.changed')?.(failed))
+      expect(screen.getByTestId('session-not-started').textContent).toContain('The Session did not start: The login of Claude Code has expired')
+      // Tried again, it fails for another reason: that one stands there.
+      const again = view({ sessionId: null, state: 'error', error: 'no network', version: 3 })
+      answers['orchestrator.open'] = () => again
+      const before = given('orchestrator.open').length
+      await act(async () => void fireEvent.click(screen.getByTestId('session-not-started-retry')))
+      expect(given('orchestrator.open')).toHaveLength(before + 1)
+      act(() => handlers.get('orchestrator.changed')?.(again))
+      expect(screen.getByTestId('session-not-started-reason').textContent).toBe('no network')
+      act(() => handlers.get('orchestrator.changed')?.(view({ sessionId: 'pending-2', state: 'idle', version: 4 })))
+      expect(screen.queryByTestId('session-not-started')).toBeNull()
+      expect((screen.getByRole('textbox', { name: 'Message Orchestrator' }) as HTMLTextAreaElement).value).toBe('go on')
+    })
+
     it('a Session Node is resumed first, as its Node on the Canvas does', async () => {
       answers['orchestrator.view'] = () => ({ view: null })
       const node = { projectId: 'alpha', nodeId: 'node-1', vendor: 'claude' as const, sessionId: 'live-1', sdkSessionId: 'live-1', state: 'closed' as const, error: null, cwd: '/p', model: 'claude-opus-5-5', version: 1 }

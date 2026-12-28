@@ -135,6 +135,16 @@ describe('the line over the input field once the cache is gone (worfy-limits-led
     expect(calls).toContainEqual({ channel: 'orchestrator.newConversation', input: { projectId: PROJECT } })
   })
 
+  // worfy-polish ticket 568: the second one would close the Session the first one made.
+  it('a second press while main answers asks for no second Session', async () => {
+    facts = fiveMinutes(20 * MINUTE)
+    await mount([context(CONTEXT), result(NOW - 20 * MINUTE)], { orchestrator: true })
+    act(() => void fireEvent.click(screen.getByTestId('cache-line-new-session')))
+    act(() => void fireEvent.click(screen.getByTestId('cache-line-new-session')))
+    await act(async () => void (await vi.advanceTimersByTimeAsync(0)))
+    expect(calls.filter((each) => each.channel === 'orchestrator.newConversation')).toHaveLength(1)
+  })
+
   // worfy-polish ticket 539: the offer ended the agents of a Wave in work at one click.
   it('offers no new Orchestrator Session while background tasks live, and says so; once they have ended it does again', async () => {
     facts = fiveMinutes(20 * MINUTE)

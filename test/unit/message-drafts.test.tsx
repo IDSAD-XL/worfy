@@ -750,3 +750,41 @@ describe('the Session view field keeps its draft', () => {
     })
   })
 })
+
+describe('the messages of a closed Session\'s queue (worfy-polish ticket 568)', () => {
+  const load = async () => {
+    const drafts = await import('../../src/renderer/session/drafts')
+    const { chipOf } = await import('../../src/renderer/session/draft-attachments')
+    const key = drafts.draftKey('node', 'p1', 'n1')
+    const file = (name: string) => chipOf({ attachment: { kind: 'file', name, path: `/data/${name}`, size: 1, copied: true }, ref: undefined })
+    const shown = (from: string) => ({ text: drafts.readDraft(from), files: drafts.readAttachments(from).map((chip) => chip.attachment.name) })
+    return { drafts, key, file, shown }
+  }
+
+  it('come back in their order before what is typed, with their files, and are in the storage at once', async () => {
+    const { drafts, key, file, shown } = await load()
+    drafts.keepDraft(key, 'typed')
+    drafts.returnQueue(key, [{ text: 'first\nin two lines', chips: [file('a.txt')] }, { text: 'second', chips: [] }, { text: '', chips: [file('b.txt')] }], ' ')
+    expect(shown(key)).toEqual({ text: 'first\nin two lines second typed', files: ['a.txt', 'b.txt'] })
+    expect(stored()).toEqual({ [key]: 'first\nin two lines second typed' })
+    expect(drafts.readMayBeSent(key)).toBeUndefined()
+  })
+
+  it('a command, and a message whose files the field has no room for, wait beside it: each goes alone, none is lost', async () => {
+    const { drafts, key, file, shown } = await load()
+    const many = Array.from({ length: 15 }, (_, index) => file(`f${String(index)}`))
+    drafts.returnQueue(key, [{ text: 'first', chips: many }, { text: '/compact', chips: [] }, { text: 'third', chips: many }, { text: 'fourth', chips: [] }], ' ')
+    expect(shown(key)).toEqual({ text: 'first fourth', files: many.map((chip) => chip.attachment.name) })
+    expect(shown(`${key}#apart-1`)).toEqual({ text: '/compact', files: [] })
+    expect(shown(`${key}#apart-2`)).toEqual({ text: 'third', files: many.map((chip) => chip.attachment.name) })
+  })
+
+  it('of a close whose answer the link lost: marked as maybe sent, and not put in twice by a second try', async () => {
+    const { drafts, key, shown } = await load()
+    for (let press = 0; press < 2; press += 1) drafts.returnQueue(key, [{ text: 'first', chips: [] }, { text: '/compact', chips: [] }], ' ', true)
+    expect(shown(key).text).toBe('first')
+    expect(shown(`${key}#apart-1`).text).toBe('/compact')
+    expect(shown(`${key}#apart-2`).text).toBe('')
+    expect(drafts.readMayBeSent(key)).toEqual(['first'])
+  })
+})

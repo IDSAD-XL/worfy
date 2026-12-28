@@ -255,7 +255,7 @@ describe('recheck: what the renderer hands back with a message', () => {
   ])('refuses %s', async (_label, copied) => {
     await writeFile(join(outside, 'secret.txt'), 'secret')
     await mkdir(target.attachmentsDir, { recursive: true })
-    await expect(recheck({ kind: 'file', name: 'secret.txt', path: join(outside, 'secret.txt'), size: 6, copied }, target)).rejects.toThrow(/secret\.txt cannot be sent/)
+    await expect(recheck({ kind: 'file', name: 'secret.txt', path: join(outside, 'secret.txt'), size: 6, copied }, { ...target, maskedDir: join(scratch, 'data', 'masked') })).rejects.toThrow(/secret\.txt cannot be sent/)
   })
 
   it('refuses a file that is gone, and a folder', async () => {
