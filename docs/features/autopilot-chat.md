@@ -17,7 +17,8 @@ typed it. These forms are commands:
 - `/worfy:epic-wave tickets 05, 06 of epic X`: a run over these Tickets only.
 - `/worfy:epic-wave wave N of epic X` (also `run wave N of epic X`): a run over the
   Tickets of row N of the Waves table in the Epic's `spec.md` that are not done yet. The table may have one row per
-  Ticket (`Ticket | Files | Wave`) or one row per Wave (`Wave | Tickets`, with lists and ranges such as `11–19`). A table
+  Ticket (`Ticket | Files | Wave`) or one row per Wave (`Wave | Tickets`, with lists and ranges such as `11–19`). Its
+  cells are read as GitHub draws them: `\|` is a pipe inside a cell, and a table in a code block is an example. A table
   that cannot be read, or that has no Wave N, gives a refusal that asks to name the Tickets:
   "name the Tickets: tickets NN, NN of epic X".
 - `/worfy:epic-wave epic X`: the whole Epic. `/worfy:epic-wave X` too, when the Project has Epic X.

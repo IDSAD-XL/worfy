@@ -385,12 +385,20 @@ describe('a process that is gone', () => {
   const minute = 60_000
   const prompt: AgentEvent = { type: 'prompt', text: 'Run the tests.', at: 0 }
   const call: AgentEvent = { type: 'tool_use', id: 'bash', name: 'Bash', input: { command: 'pnpm test' }, parentToolUseId: null, at: 10 }
-  const state = (of: 'starting' | 'busy' | 'error', at: number): AgentEvent => ({ type: 'state', state: of, error: null, at })
+  const state = (of: 'starting' | 'busy' | 'error' | 'closed', at: number): AgentEvent => ({ type: 'state', state: of, error: null, at })
   const callOf = (turns: ReturnType<typeof agentTurns>) => turns[0]?.sections[0]?.calls[0]
 
   it('the first `starting` of the stream over the history of an older process ends its call at its last record, a later one at once', () => {
     expect(callOf(agentTurns([prompt, call, state('starting', 5 * minute)]))).toMatchObject({ end: 10, isError: null, resultLine: null })
     expect(callOf(agentTurns([prompt, state('busy', 1), call, state('starting', 5 * minute)]))).toMatchObject({ end: 5 * minute, isError: null })
+  })
+
+  it.each(['error', 'closed'] as const)('`%s` of the stream ends the call and the Subagent that still run', (of) => {
+    const agent: AgentEvent = { type: 'tool_use', id: 'agent', name: 'Agent', input: { description: 'look' }, parentToolUseId: null, at: 11 }
+    const started: AgentEvent = { type: 'subagent', phase: 'started', taskId: 'task', toolUseId: 'agent', description: 'look', subagentType: 'Explore', status: null, summary: null, isBackgrounded: true, taskType: 'local_agent', at: 12 }
+    const turns = agentTurns([prompt, state('busy', 1), call, agent, started, state(of, minute)])
+    expect(callOf(turns)).toMatchObject({ end: minute, isError: null })
+    expect(turns[0]?.subagents).toEqual([expect.objectContaining({ end: minute })])
   })
 
   it('a result that came stays; `busy` ends nothing', () => {
@@ -405,6 +413,8 @@ describe('a process that is gone', () => {
     const read = (gone: { from: number; to: number | null; crash: boolean }[]) => callOf(agentTurns([prompt, call, said], { journal: journal(gone) }))?.end
     expect(read([{ from: 30, to: null, crash: false }])).toBe(30)
     expect(read([{ from: 5, to: minute, crash: true }])).toBe(40)
+    // The turn went on in the next process: the call ended before that one began.
+    expect(read([{ from: 5, to: 20, crash: true }])).toBe(20)
     expect(read([{ from: 5, to: minute, crash: false }])).toBeNull()
     expect(read([{ from: -5, to: 0, crash: true }])).toBeNull()
   })

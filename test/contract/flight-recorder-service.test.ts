@@ -675,6 +675,42 @@ describe('the live timeline', () => {
     expect(timer.state.tick).toBeNull()
   })
 
+  it('a Run cut off stays as it is while Autopilot works on a newer one of its Epic, and is let go once it cannot be computed', async () => {
+    const data = await folder('data')
+    const id = makeRunId(new Date('2026-10-05T10:00:00.000Z'), 'abcded')
+    const newer = makeRunId(new Date('2026-10-05T10:20:00.000Z'), 'abcdec')
+    const line = (run: string, at: string, kind: string, fields: object = {}) => ({ at: `2026-10-05T${at}.000Z`, run, project: 'p-1', epic: 'alpha', kind, ...fields })
+    const file = await writeJournal(data, id, [line(id, '10:00:00', 'run-started'), line(id, '10:01:00', 'wave-started', { wave: 1, tickets: ['01'] })])
+    await writeJournal(data, newer, [line(newer, '10:20:00', 'run-started')])
+    const timer = manualTimer()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    let gone = false
+    const recorder = new FlightRecorder({
+      env: { WORFY_DATA_DIR: data, WORFY_CLAUDE_HOME: await folder('claude') },
+      harnessHome: await folder('harness'),
+      projectRoot: () => {
+        if (gone) throw new Error('the Project is gone')
+        return base
+      },
+      profile: async () => profileOf({ mode: 'silent', finish: 'local-green', account: null }),
+      gh: async () => '[]',
+      running: () => true,
+      git: noGit,
+      now: () => Date.parse('2026-10-05T10:40:00.000Z'),
+      schedule: timer.schedule,
+    })
+    const window = collector()
+    expect((await recorder.open('p-1', id, window)).timeline.live).toBe(false)
+    await timer.fire()
+    expect(window.views).toEqual([])
+    gone = true
+    await appendFile(file, journalLine(line(id, '10:39:00', 'background-tasks', { tasks: [] })))
+    await timer.fire()
+    expect(window.views.map(({ error }) => error)).toEqual(['the timeline could not be recomputed: the Project is gone'])
+    expect(timer.state.tick).toBeNull()
+    warn.mockRestore()
+  })
+
   it('stops the timer when the last window lets the Run go', async () => {
     const world = await liveWorld()
     const timer = manualTimer()

@@ -55,9 +55,11 @@ Lifelines: You, Agent, each Subagent of the turn and each tool called. A call is
 coloured chip and its argument in monospace: a file's name bold and its folder dim, a command's program bold. A short
 answer that went well stays on the call's line (`✓ 0.4 s`); an error and a call of 10 s or more answer with a dashed
 arrow of their own. Calls whose times overlap stand in a frame `parallel ×N`, a failed call and its repeats in `retry ×N`,
-and three or more calls of one tool in a row fold into one line (`Read ×14`) that opens on a click. A Subagent's lifeline
+and three or more calls of one tool in a row fold into one line (`Read ×14`) that opens on a click. A call stands once: a
+repeated one in its `retry` frame, not in the `parallel` one too. A Subagent's lifeline
 runs from its start to its end, its steps on it; what came after the person's next message stands after a line that says
-so, with its report marked. A compaction is a band across every lane. A click
+so, with its report marked. When the agent's process stopped (an error, a closed Session, worfy down), what still ran
+ends there: a call with no result answers `no result: the agent stopped first`, and a Subagent's lifeline ends. A compaction is a band across every lane. A click
 on a step opens its panel: the tool, the argument, its start, its length and the first line of its result or error, and
 "Show in Transcript", which goes back to the log and lights the call. The text is the text of the events the
 Transcript shows, placeholders of Masking included. A Session that Claude Code has not named yet has no Sequence.
@@ -70,7 +72,8 @@ Subagent counts only while no section runs. A Claude Code Session's turn takes w
 its own, so a `git push` that waited 25 minutes for a permission answers in its own 2 s, and its panel shows "Waited for
 you"; a compaction starts at its `compacting` status; and each section's header shows its duration, tokens and cost
 (the rise of the Vendor's running total). A turn from before the journal — or of a Session worfy did not run — says it
-has no journal and shows no waits and no section numbers. A stretch in which the agent went quiet (no sign of life for
+has no journal and shows no waits and no section numbers. A wait with no end in the journal ends by the rule of
+[Work track](work-track.md#how-it-works): it goes on only while worfy runs the Session. A stretch in which the agent went quiet (no sign of life for
 10 minutes) is a mark `quiet N min` on the Agent's lifeline; in a live turn the time the computer slept is no part of it. In a turn read from the files that is 10 minutes or more
 inside a section with no record of the turn, no wait for you, no Subagent running and no compaction, and only in a turn
 the journal covers.
