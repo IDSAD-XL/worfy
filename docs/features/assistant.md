@@ -589,15 +589,21 @@ carried it. A new event in it makes it wait again. After any other end its items
 
 - **A cause outside the items**: the Limits refused, no network, a service or sign-in that failed, Claude Code that did not
   start. All that waits is tried together, once the Limits reset or once an hour. Such a try goes past the daily limit and
-  counts only when its Session answers or breaks. The next message of the user takes these items at once.
-- **The Session broke off or ran out of time.** An hour later its items go one by one, for one of them may be the reason;
-  once one broke a Session alone, the others go together again. An item that broke three Sessions alone counts as told,
-  with a line in the log; a new event in it wakes the Assistant again. When other items broke Sessions too and none
-  answered since, the cause is not in the item: none is given up, and they wait as after an outside cause. An item a
-  Session broke on goes with no message of the user.
-- **worfy was closed during the wake.** That is no failure: the items go once worfy runs again.
+  counts unless such a cause ended it too. The next message of the user takes these items at once.
+- **The Session broke off or ran out of time.** One of its items may be the reason, so an hour later they go in groups of
+  half the size, one Session at a time, until the one that breaks them is alone. For 20 items with one bad among them that
+  takes 13 Sessions at most, for a break by chance two more. Each counts toward the daily limit. After more than three
+  breaks in a row without an answer the pause doubles each time, up to a day.
+- **An item broke three Sessions alone.** It is not given up: it is tried once a day at most, also after a new event, and
+  only while less than half of the daily limit is used (with a limit of 1 not at all). The other items do not wait for it.
+- **worfy was closed during the wake.** That is no failure: the items go once worfy runs again. A try past the daily limit
+  counts then, for its Session may have run.
 
-An answer to any wake or message ends the wait at once. An item that came after the failure does not wait with the others.
+An answer to any wake or message ends the wait at once, but for an item that goes once a day. An item that came after the
+failure does not wait with the others. An item a Session broke on goes with no message of the user.
+
+The chat says once that wakes break, and not again until a Session answers: it names the item that broke three alone, or
+says that several in a row broke whatever they carried.
 
 Items the user has seen, snoozed or dismissed do not wake it, nor do items hidden from the user, urgent or not: those of a duty that is off, paused or narrowed to other
 Projects, and those a dislike hides. Shown again, they wait as any other, and an urgent one wakes it at once. While the
