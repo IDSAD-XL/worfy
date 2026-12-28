@@ -627,6 +627,83 @@ describe('the channels of the Fix button', () => {
     expect(await s.line()).toBe('rm chosen')
   })
 
+  /**
+   * The picker of withPicker() on a computer so slow that its key is pressed before main has answered the hello of the
+   * shell: zsh has read the key, and finds what main said only behind its own bye. `hello` is what makes the shell say it.
+   */
+  async function slowPicker(s: Awaited<ReturnType<typeof start>>) {
+    const pressed = join(scratch, 'pressed')
+    const inside = join(scratch, 'inside')
+    // Named as worfy's own, so the link stays open in it: it opens the picker once there is something to read.
+    await s.run(
+      `zmodload zsh/zselect; _worfy_test_open() { : >| ${pressed}; zselect -r $__worfy_assist_fd; zle _users_picker }; zle -N _worfy_test_open; bindkey '^Xo' _worfy_test_open`,
+    )
+    await s.run(`_users_picker() { : >| ${inside}; zle recursive-edit; BUFFER='rm chosen' }; zle -N _users_picker`)
+    return async (hello: () => Promise<void> | void) => {
+      removeTestTree(pressed)
+      removeTestTree(inside)
+      const said: Parameters<ShellLink['push']>[] = []
+      const push = vi.spyOn(s.link, 'push').mockImplementation((...args) => said.push(args) > 0)
+      await hello()
+      await vi.waitFor(() => expect(said.map(([, message]) => message.type)).toContain('config'), WAIT)
+      s.type('\x18o')
+      await vi.waitFor(() => expect(existsSync(pressed)).toBe(true), WAIT)
+      push.mockRestore()
+      for (const args of said) s.link.push(...args)
+      await vi.waitFor(() => expect(existsSync(inside)).toBe(true), WAIT)
+    }
+  }
+
+  it('the line chosen in a widget is a change also when the widget opened before the shell read the settings', async (context) => {
+    needsZsh(context)
+    const s = await start()
+    s.answers(answering(UNTIL_CANCELLED))
+    const open = await slowPicker(s)
+    await open(() => s.run(FAILING))
+    await vi.waitFor(() => expect(last(s.window)).toMatchObject({ available: true }), WAIT)
+    const pending = await asking(s)
+    s.type('\r')
+    expect(await pending.answer).toEqual({ ok: true, value: { ok: false, message: 'Cancelled' } })
+    expect(await s.line()).toBe('rm chosen')
+  })
+
+  it('the line chosen in a widget is a change also when a second widget opened before the shell heard of the Fix', async (context) => {
+    needsZsh(context)
+    const s = await start()
+    s.answers(answering(UNTIL_CANCELLED))
+    const open = await slowPicker(s)
+    await open(() => s.run(FAILING))
+    await vi.waitFor(() => expect(last(s.window)).toMatchObject({ available: true }), WAIT)
+    const pending = await asking(s)
+    // The second one leaves the line as the first one made it.
+    await open(() => s.type('\r'))
+    s.type('\r')
+    expect(await pending.answer).toEqual({ ok: true, value: { ok: false, message: 'Cancelled' } })
+    expect(await s.line()).toBe('rm chosen')
+  })
+
+  it('a button pressed in the second of two widgets is about the line the first one left', async (context) => {
+    needsZsh(context)
+    const s = await start()
+    s.answers(answering(UNTIL_CANCELLED))
+    const open = await slowPicker(s)
+    await open(() => s.run(FAILING))
+    await vi.waitFor(() => expect(last(s.window)).toMatchObject({ available: true }), WAIT)
+    await open(() => s.type('\r'))
+    const cancelled: number[] = []
+    s.link.onFixCancel((_, id) => cancelled.push(id))
+    const pushed = vi.spyOn(s.link, 'push')
+    const pending = await asking(s)
+    s.type('\r')
+    // The shell has the `fix` once the `config` behind it is there, and looks at both between two keys.
+    await vi.waitFor(() => expect(pushed).toHaveBeenCalledWith(KEY, expect.objectContaining({ type: 'config' })), WAIT)
+    expect(await s.line()).toBe('rm chosen')
+    expect(await s.line()).toBe('rm chosen')
+    expect(cancelled).toEqual([])
+    s.type('x')
+    expect(await pending.answer).toEqual({ ok: true, value: { ok: false, message: 'Cancelled' } })
+  })
+
   it('a button pressed after the widget closed: the line chosen in it is the one the answer replaces', async (context) => {
     needsZsh(context)
     const s = await start()
