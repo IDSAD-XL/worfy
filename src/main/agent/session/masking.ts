@@ -725,6 +725,8 @@ export class HistoryMasker {
     cwd: string,
     /** The detectors' settings, in Mask; null: the table alone; `unreadable`: no text is shown. */
     private readonly settings: MaskingSettings | null | 'unreadable',
+    /** Each spelling of a value gets a placeholder of its own (PlaceholderTable.spelled): what the reader answers is opened. */
+    private readonly spelled = false,
   ) {
     this.table = store.table(session)
     this.before = JSON.stringify(this.table.snapshot())
@@ -855,6 +857,8 @@ export class HistoryMasker {
         const found = text.slice(part.start, part.end)
         if (!this.exact.has(found)) this.table.placeholderFor(part.type, found)
       }
+      const type = this.spelled && this.table.valueOf(placeholder) !== value ? parsePlaceholder(placeholder)?.type : undefined
+      if (type !== undefined) placeholder = this.table.spelled(type, value)
       last = { end, placeholder }
       return [{ start, end, placeholder }]
     })

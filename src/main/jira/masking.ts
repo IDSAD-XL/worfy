@@ -68,6 +68,8 @@ export interface MaskedWhole {
   name: string
   /** What can be done when the table is full. */
   full: string
+  /** Each spelling of a value has a placeholder of its own, for a text that comes back as it stood (HistoryMasker). */
+  spelled?: true
 }
 const EPIC: MaskedWhole = { name: 'this epic', full: 'Unlink the epic and start work on it again: Masking then begins anew.' }
 /** The values of texts that are gone are looked for too, as long as the Jira link stands. */
@@ -185,7 +187,7 @@ export class JiraMasker {
     if (settings.mode === 'detect' || enabledCategories(settings.level, settings.categories).size === 0) return value
     const table = store.table(id)
     const before = JSON.stringify(table.snapshot())
-    const over = (): HistoryMasker => new HistoryMasker({ table: () => table, saveTable: () => undefined }, { vendor: 'claude', id }, '', { ...settings, mode: 'mask' })
+    const over = (): HistoryMasker => new HistoryMasker({ table: () => table, saveTable: () => undefined }, { vendor: 'claude', id }, '', { ...settings, mode: 'mask' }, this.whole.spelled)
     const kept = new Set(keep)
     const texts: { text: string; name?: string; path: TextPath }[] = []
     mapTexts(value, kept, (text, path, name) => {

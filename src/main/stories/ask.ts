@@ -138,11 +138,22 @@ function placeOf(story: StoryFile, place: StepPlace): { epic: string | null; tic
 /** How far back a cut looks for the end of a line. */
 const LINE_MAX_CHARS = 2_000
 
-/** `text` cut to `max` characters, saying so: after a whole line when one ends near, for Masking finds no half of a value. */
+/**
+ * The start of `text`, at most `max` characters, before Masking reads it, which finds no half of a value: up to the end of a line
+ * when one ends near, else up to a space, else without what may be the start of a value.
+ */
+function startOf(text: string, max: number): string {
+  if (text.length <= max) return text
+  const from = Math.max(0, max - LINE_MAX_CHARS)
+  const near = text.slice(from, max + 1)
+  const line = near.lastIndexOf('\n')
+  return text.slice(0, from + Math.max(line === -1 ? near.search(/\s\S*$/) : line, 0))
+}
+
+/** `text` cut to `max` characters (startOf), saying so. */
 function bounded(text: string, max: number = ASK_PART_MAX_CHARS): string {
   if (text.length <= max) return text
-  const end = text.lastIndexOf('\n', max)
-  return `${text.slice(0, end > max - LINE_MAX_CHARS && end > 0 ? end : max)}\n… (cut: longer than ${String(max)} characters)`
+  return `${startOf(text, max)}\n… (cut: longer than ${String(max)} characters)`
 }
 
 const messageOf = (error: unknown): string => bounded(error instanceof Error ? error.message : String(error), ASK_NOTE_MAX_CHARS)
@@ -218,7 +229,7 @@ export async function gatherMaterial(root: string, story: StoryFile, step: StepP
       const reviewer = 'login' in account ? account.login?.toLowerCase() : undefined
       const verdicts = view.comments.flatMap((comment) => {
         if (reviewer === undefined || comment.author.toLowerCase() !== reviewer) return []
-        const found = findVerdict(comment.body.slice(0, ASK_VERDICT_MAX_CHARS))
+        const found = findVerdict(startOf(comment.body, ASK_VERDICT_MAX_CHARS))
         return found === null ? [] : [bounded(found.text, ASK_VERDICT_MAX_CHARS)]
       })
       material.verdicts = verdicts.slice(-ASK_MAX_VERDICTS)

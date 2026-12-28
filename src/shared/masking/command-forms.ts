@@ -23,14 +23,20 @@ const CURL = String.raw`${COMMAND_START}(?:[A-Za-z0-9_.~/-]{0,128}\/)?curl(?=\s)
  * last `@` before a `/`, `?`, `#`, a space or a quote, where Node ends it too: `Kq9x@7Wz2` of `://u:Kq9x@7Wz2@host`, and not
  * `p@host?to=a` of `://u:p@host?to=a@b`. Node refuses the last two forms, and people paste them all the same:
  * - with a `?` or `#` before its first `@` it ends at that `@`;
- * - with a `/` or a `'` in it (URL_WITH_SLASH) it does not start as a port does (`localhost:8080/@scope`), and the `'` closes
- *   no string (`'http://db:x','a@b'`).
+ * - with a `/` or a `'` in it (URL_WITH_SLASH) what stands before that mark is no port (NO_PORT), and the `'` closes no string
+ *   (`'http://db:x','a@b'`). A dev server has many such addresses (`localhost:5173/@vite/client`), so in doubt it is one.
+ * Nothing starts inside the brackets of an IPv6 address (`http://[::1]:5173/@vite/client`).
  * No part takes `//`, so no two URLs are read as one, and each character is read a fixed number of times.
  */
 const URL_AS_NODE = String.raw`[^\s/:'"?#]*:(?=[^\s/'"?#]+@)`
-const URL_WITH_SLASH = String.raw`(?![0-9]{0,5}[/']|port[/'])[^\s/@'"?#]+(?:(?:/(?!/)|'(?![\s,;:.)\]}+&|'"\\]|$))[^\s/@'"?#]*)+(?:@[^\s/@'"?#]*)*(?=@[\w[$\u2039{<%])`
+/**
+ * What stands for a port: up to five digits and a mark behind them (`3000](/docs/@scope`), a word with `port` in it (`PORT`,
+ * `devPort`), a word of capitals or of small letters alone (`XXXX`), or a reference (`$PORT`, `${port}`, `<port>`, `%d`).
+ */
+const NO_PORT = String.raw`(?![0-9]{1,5}(?![A-Za-z0-9])|(?:(?i:[a-z_-]{0,32}port[a-z0-9_]{0,32})|[A-Z_-]{1,64}|[a-z_-]{1,64})[/'\])}>,;]|[$<{\[(\u2039${'`'}]|%(?![0-9A-Fa-f]{2}))`
+const URL_WITH_SLASH = String.raw`${NO_PORT}[^\s/@'"?#]+(?:(?:/(?!/)|'(?![\s,;:.)\]}+&|'"\\]|$))[^\s/@'"?#]*)+(?:@[^\s/@'"?#]*)*(?=@[\w[$\u2039{<%])`
 export const URL_PASSWORD = new RegExp(
-  String.raw`(?<=[A-Za-z0-9+.-])://(?:${URL_AS_NODE}|[^\s/:@'"]*:)(?<value>[^\s/'"?#]+(?=@)|[^\s/@'"]+(?=@)|${URL_WITH_SLASH})`,
+  String.raw`(?<=[A-Za-z0-9+.-])://(?!\[[0-9A-Fa-f.]*:)(?:${URL_AS_NODE}|[^\s/:@'"]*:)(?<value>[^\s/'"?#]+(?=@)|[^\s/@'"]+(?=@)|${URL_WITH_SLASH})`,
   'dg',
 )
 /** Flags of curl that take no value and may stand before the letter of an option. */

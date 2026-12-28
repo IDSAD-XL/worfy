@@ -71,9 +71,10 @@ function byPattern(type: ValueType, pattern: RegExp, group = 0, ok?: (value: str
  * One reference to a value: `$VAR`, `$1`, `${…}` (`${VAR:-x}`, `${var.db_password}`, `${process.env.X}`), `$env:VAR`,
  * `$(command)`, `{{ … }}`, `${{ … }}`, Ruby's `#{…}`, a format field (`{}`, `{0}`, `{password}`, `{settings.X}`),
  * `%VAR%`, a printf conversion (`%s`, `%v`, `%-5d`, `%(name)s`), `%{name}`, `<password>`, a template string, and a
- * placeholder in brackets (`[REDACTED]`, `(none)`).
+ * placeholder in brackets (`[REDACTED]`, `(none)`). A character is read in one way only (the `0` of `%0d` is a flag, never a
+ * width): one that is read in two doubles the time of the search with each reference in a value.
  */
-const REFERENCE_PART = String.raw`\$(?:[A-Za-z_]\w*|\d|[@*#?])|\$env:[A-Za-z_]\w*|\$\{[^{}]*\}|\$\([^()]*\)|\$?\{\{[^{}]*\}\}|#\{[^{}]*\}|\{[\w.]*\}|%[A-Za-z_]\w*%|%(?:\([A-Za-z_]\w*\))?[-+ 0#]{0,8}\d{0,8}(?:\.\d{1,8})?[sdvqifxXeEgGurcbp]|%\{[\w.]*\}|<[A-Za-z][\w .-]*>|${'`'}[^${'`'}]*${'`'}|\[[^[\]]*\]|\([^()]*\)`
+const REFERENCE_PART = String.raw`\$(?:[A-Za-z_]\w*|\d|[@*#?])|\$env:[A-Za-z_]\w*|\$\{[^{}]*\}|\$\([^()]*\)|\$?\{\{[^{}]*\}\}|#\{[^{}]*\}|\{[\w.]*\}|%[A-Za-z_]\w*%|%(?:\([A-Za-z_]\w*\))?[-+ 0#]{0,8}(?:[1-9]\d{0,7})?(?:\.\d{1,8})?[sdvqifxXeEgGurcbp]|%\{[\w.]*\}|<[A-Za-z][\w .-]*>|${'`'}[^${'`'}]*${'`'}|\[[^[\]]*\]|\([^()]*\)`
 /**
  * The same, cut where a value ends: a bare value ends before a space, `)` or `}`, a quoted one before a quote inside it,
  * so `${VAR:-x}`, `$(cat file)`, `${{secrets.X}}`, `<your secret>` and `${System.getenv("X")}` may come here cut.
@@ -391,7 +392,7 @@ export function isNameOrFolder(name: string, value: string): boolean {
 }
 
 /** `12`, `1024/1024`, `98.5%`, `1m20s`, `2026-12-25`: how many passed, how long it took, when. A longer number may be a password. */
-const COUNT = /^(?:\d{1,3}[hm])*\d{1,5}(?:[.,:/%-]\d{0,5}){0,6}(?:ms|min|sec|[smhkx%])?$/
+export const COUNT = /^(?:\d{1,3}[hm])*\d{1,5}(?:[.,:/%-]\d{0,5}){0,6}(?:ms|min|sec|[smhkx%])?$/
 /** What else a check says of itself: `{ pass: 'green', fail: 'failed' }`. */
 const OUTCOME = /^(?:pass(?:ed)?|fail(?:ed|ure)?|skip(?:ped)?|succe(?:ss|eded)|error|warn(?:ing)?|green)$/i
 
@@ -873,6 +874,21 @@ function findIbans(text: string): Found[] {
   return found
 }
 
+const CARD_NUMBER =
+  /(?<![0-9A-Za-z])(?:[0-9]{13,19}|[0-9]{4}([ -])[0-9]{4}\1[0-9]{4}\1[0-9]{1,7}|[0-9]{4}([ -])[0-9]{6}\2[0-9]{4,5})(?![0-9A-Za-z])/g
+
+/** Card numbers. After digits that make none the search goes on at the next group: the card may start there (`7700 900123 4111 1111 …`). */
+function findCards(text: string): Found[] {
+  const found: Found[] = []
+  const pattern = new RegExp(CARD_NUMBER.source, 'g')
+  for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
+    const [number] = match
+    if (isCard(number)) found.push({ start: match.index, end: pattern.lastIndex, type: 'CARD' })
+    else pattern.lastIndex = match.index + 1
+  }
+  return found
+}
+
 // ---- Contacts ----
 
 /** A phone in groups of 2 to 4 digits after the first one, with a country code or without. */
@@ -897,19 +913,29 @@ const INTERNATIONAL = new RegExp(
 const DATE_OR_TIME = /^(?:\d{4}-\d\d-\d\d(?!\d)|\d{1,2}:\d)/
 /** What stands after a number that is no phone: a name goes on (not an extension, `x12`), or a unit or a currency follows. */
 const AFTER_NO_PHONE = /^(?:(?!x\d|ext)[a-z_]|[ \u00a0]?(?:[%$\u20ac\u00a3\u20bd]|(?:usd|eur|rub|gbp|ms|bytes|tokens)\b))/i
+/** The country codes in use. The number `4294967295` starts with none of them. */
+const COUNTRY =
+  /^(?:1|7|2(?:0|7|1[12368]|[2-46]\d|5[0-8]|9[01789])|3(?:[0-469]|[57]\d|8[0-35-79])|4(?:[013-9]|2[013])|5(?:[1-8]|[09]\d)|6(?:[0-6]|7[02-9]|8[0-35-9]|9[0-2])|8(?:[1246]|5[02356]|7[08]|8[0-368])|9(?:[0-58]|6[0-8]|7[0-79]|9[2-68]))/
+/** The offset of a time zone after a time: `05:30 +1200 1234567`. */
+const ZONE = /^\+1[0-4](?:00|15|30|45)(?!\d)/
+const TIME_BEFORE_ZONE = /(?:\d|GMT|UTC) ?$/
+/** One full stop and nothing else between the digits is a decimal number: `+3.1415926535`. */
+const DECIMAL = /^\+\d+\.\d+$/
 /** As many digits at once are the end of a phone: what stands behind them is another number. */
 const LONG_GROUP = 7
 
-/** Whether `digits`, with their country code, may be a phone: 10 to 15 of them, and 11 with the code 1 or 7, so no time in seconds or milliseconds. */
+/** Whether `digits`, with their country code, may be a phone: 10 to 15 of them, a code in use, and 11 with the code 1 or 7, so no time in seconds or milliseconds. */
 const isInternational = (digits: string): boolean =>
-  digits.length >= 10 && digits.length <= 15 && (digits.startsWith('1') ? /^1[2-9]\d{9}$/.test(digits) : !digits.startsWith('7') || digits.length === 11)
+  digits.length >= 10 && digits.length <= 15 && COUNTRY.test(digits) && (digits.startsWith('1') ? /^1[2-9]\d{9}$/.test(digits) : !digits.startsWith('7') || digits.length === 11)
 
-/** The end of the phone that `run`, a match of INTERNATIONAL at `start`, begins with; `start` when it is none. */
-function phoneEnd(text: string, start: number, run: string): number {
+/** The end of the phone that `run`, a match of INTERNATIONAL at `start`, begins with, at most `limit`; `start` when it is none. */
+function phoneEnd(text: string, start: number, run: string, limit: number): number {
+  if (ZONE.test(run) && TIME_BEFORE_ZONE.test(text.slice(Math.max(0, start - 4), start))) return start
   let digits = ''
   let end = start
   for (const { 0: read, 1: group = '', index } of run.matchAll(/[^0-9]+([0-9]+)/g)) {
     const at = start + index + read.length
+    if (at > limit) break
     if (digits !== '' && DATE_OR_TIME.test(text.slice(at - group.length, at + 7))) break
     digits += group
     if (digits.length > 15) break
@@ -917,7 +943,35 @@ function phoneEnd(text: string, start: number, run: string): number {
     if (isInternational(digits) && !isDecimal && !AFTER_NO_PHONE.test(text.slice(at, at + 8))) end = at
     if (group.length >= LONG_GROUP && digits.length >= 10) break
   }
-  return end
+  return DECIMAL.test(text.slice(start, end)) ? start : end
+}
+
+const CARD: Detector = { type: 'CARD', find: findCards }
+// The local part has at most 64 characters (RFC 5321), a label at most 63: the bounds keep the search linear.
+const EMAIL = byPattern('EMAIL', /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63})*\.[A-Za-z]{2,63}(?![A-Za-z0-9-])/dg)
+const IP = byPattern(
+  'IP',
+  /(?<![0-9.])(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])(?![0-9]|\.[0-9])/dg,
+  0,
+  (value) => !value.startsWith('127.') && value !== '0.0.0.0',
+)
+
+/**
+ * The cards, emails and addresses of `text` for the phones, which are found before them and take nothing of theirs:
+ * `+34 612 345 678 4111 1111 1111 1111`, `89123456789@example.com`. Asked for places in the order of the text.
+ */
+function otherValues(text: string, bareEnd: BareEnd): (start: number, end: number) => Found[] {
+  const all = [CARD, EMAIL, IP].flatMap((detector) => detector.find(text, bareEnd)).sort((a, b) => a.start - b.start)
+  let next = 0
+  return (start, end) => {
+    while (next < all.length && (all[next]?.end ?? 0) <= start) next++
+    const over: Found[] = []
+    for (let at = next; at < all.length && (all[at]?.start ?? end) < end; at++) {
+      const one = all[at]
+      if (one !== undefined && one.end > start) over.push(one)
+    }
+    return over
+  }
 }
 
 /**
@@ -961,20 +1015,31 @@ const NO_PLUS = new RegExp(
 
 /**
  * Phones with a country code, in any form (worfy-polish ticket 532), each with what PHONE_IN_GROUPS reads of it. They stand
- * before the card numbers: some of these digits have the sum of one too.
+ * before the card numbers: some of these digits have the sum of one too. A phone ends before another value that starts in it
+ * (otherValues), and an email or an address that starts with it, or a longer card, is no phone.
  */
 function findCodedPhones(text: string, bareEnd: BareEnd): Found[] {
   const found: Found[] = []
   let changed: Set<number> | null = null
+  let others: ReturnType<typeof otherValues> | null = null
   for (const { 0: run, index: start } of text.matchAll(INTERNATIONAL)) {
-    const end = phoneEnd(text, start, run)
-    if (end === start) continue
+    if (phoneEnd(text, start, run, text.length) === start) continue
+    const over = (others ??= otherValues(text, bareEnd))(start, start + run.length)
+    // The `+` is a part of an email, and stands right before the digits of a card or an address.
+    const inside = over.filter((other) => other.start > start + 1)
+    const end = phoneEnd(text, start, run, Math.min(...inside.map((other) => other.start), text.length))
+    if (end === start || over.some((other) => other.start <= start + 1 && (other.type !== 'CARD' || other.end > end))) continue
     if ((start === 0 || text[start - 1] === '\n') && (changed ??= changedNumbers(text)).has(start)) continue
     found.push({ start, end, type: 'PHONE' })
   }
-  for (const { 0: phone, index: start } of text.matchAll(NO_PLUS)) found.push({ start, end: start + phone.length, type: 'PHONE' })
+  others = null
+  for (const { 0: phone, index: start } of text.matchAll(NO_PLUS)) {
+    const end = start + phone.length
+    if ((others ??= otherValues(text, bareEnd))(start, end).length === 0) found.push({ start, end, type: 'PHONE' })
+  }
   if (found.length === 0) return []
-  const inGroups = PHONE_IN_GROUPS.find(text, bareEnd)
+  const free = otherValues(text, bareEnd)
+  const inGroups = PHONE_IN_GROUPS.find(text, bareEnd).filter(({ start, end }) => free(start, end).length === 0)
   const known = new Map(inGroups.map(({ start, end }) => [start, end]))
   return joinFinds(inGroups, found).filter(({ start, end }) => known.get(start) !== end)
 }
@@ -1041,20 +1106,9 @@ const DETECTORS: readonly Detector[] = [
   { type: 'SECRET', find: findAssignments },
   { type: 'IBAN', find: findIbans },
   { type: 'PHONE', find: findCodedPhones },
-  byPattern(
-    'CARD',
-    /(?<![0-9A-Za-z])(?:[0-9]{13,19}|[0-9]{4}([ -])[0-9]{4}\1[0-9]{4}\1[0-9]{1,7}|[0-9]{4}([ -])[0-9]{6}\2[0-9]{4,5})(?![0-9A-Za-z])/dg,
-    0,
-    isCard,
-  ),
-  // The local part has at most 64 characters (RFC 5321), a label at most 63: the bounds keep the search linear.
-  byPattern('EMAIL', /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63})*\.[A-Za-z]{2,63}(?![A-Za-z0-9-])/dg),
-  byPattern(
-    'IP',
-    /(?<![0-9.])(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])(?![0-9]|\.[0-9])/dg,
-    0,
-    (value) => !value.startsWith('127.') && value !== '0.0.0.0',
-  ),
+  CARD,
+  EMAIL,
+  IP,
   byPattern(
     'HOST',
     /(?<![A-Za-z0-9.-])[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.(?:internal|intranet|intra|corp|lan|local|home\.arpa)(?![A-Za-z0-9-]|\.[A-Za-z0-9])/dgi,

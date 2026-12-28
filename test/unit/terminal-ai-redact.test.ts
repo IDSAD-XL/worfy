@@ -59,6 +59,10 @@ describe('redactSecrets', () => {
     ['an X-Api-Key header', 'curl -H "X-Api-Key: Tr0ub4dor9" https://x.dev', `curl -H "X-Api-Key: ${REDACTED}" https://x.dev`],
     ['an X-Auth-Token header with no space', "curl -H 'x-auth-token:Tr0ub4dor9' https://x.dev", `curl -H 'x-auth-token:${REDACTED}' https://x.dev`],
     ['a PRIVATE-TOKEN header', 'curl --header "PRIVATE-TOKEN: Tr0ub4dor9" https://x.dev', `curl --header "PRIVATE-TOKEN: ${REDACTED}" https://x.dev`],
+    ['an X-Api-Key header of letters', 'curl -H "X-Api-Key: hunterhunter" https://x.dev', `curl -H "X-Api-Key: ${REDACTED}" https://x.dev`],
+    ['a header on a line of its own', 'X-Api-Key: Tr0ub4dor9', `X-Api-Key: ${REDACTED}`],
+    ['a *_PASS variable of letters', 'DB_PASS=correcthorse ./run.sh', `DB_PASS=${REDACTED} ./run.sh`],
+    ['a db_pass of JSON', '{"db_pass":"Tr0ub4dor9"}', `{"db_pass":"${REDACTED}"}`],
     ['a --db-password option', 'tool --db-password Tr0ub4dor9 --db app', `tool --db-password ${REDACTED} --db app`],
     ['an --access-token option', 'tool --access-token=Tr0ub4dor9 list', `tool --access-token=${REDACTED} list`],
     ['a --client-secret option', "tool --client-secret 'two words' list", `tool --client-secret ${REDACTED} list`],
@@ -75,6 +79,21 @@ describe('redactSecrets', () => {
     'cache-key: npm-linux-20',
     'curl -H "Idempotency-Key: order-17" https://x.dev',
     'the token: what it is for',
+    // Texts worfy keeps, as the prompt of a Schedule: what the names count or choose there.
+    'pass=12 fail=1',
+    'pass=$((pass + 1))',
+    'PASS=1024',
+    'id-token: write',
+    'cancel-token: 30s',
+    '--max-token 4096 --max-tokens 8000',
+    'the --access-token option, --client-secret --verbose',
+    'tool --db-password $DB_PASSWORD',
+    'curl -H "X-Api-Key: $API_KEY" https://x.dev',
+    'curl -H "X-Api-Key: ${API_KEY}" https://x.dev',
+    'DB_PASS=$DB_PASS ./run.sh',
+    'DB_PASS="${DB_PASS:-x}" ./run.sh',
+    '{"pass":"green","fail":"failed"}',
+    'curl http://localhost:$PORT/@scope/pkg',
   ])('leaves a name that only looks like one of a secret in %s', (command) => {
     expect(redactSecrets(command)).toBe(command)
   })

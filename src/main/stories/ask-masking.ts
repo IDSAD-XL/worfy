@@ -7,7 +7,8 @@
 // - The masker is the one of a Jira epic's texts (src/main/jira/masking.ts): two readings, so a password the diff names
 //   is hidden in the question that repeats it bare; the event loop runs between two texts, and there is a bound.
 // - The table lives as long as the question, in memory only. What the agent answers gets the values back (`open`), each
-//   exactly as it stood, before the person sees it or it is kept beside the story.
+//   exactly as it stood, before the person sees it or it is kept beside the story. For that `Halcyon` and `halcyon`, one own
+//   word, have a placeholder each: the path of a quoted file names another folder in another case.
 // - What the agent reads in the checkout with its own tools is not masked, as the files a Session reads.
 import { MODEL_LINE } from '../../shared/masking/model-line'
 import { PLACEHOLDER, PlaceholderTable } from '../../shared/masking/placeholders'
@@ -28,7 +29,7 @@ export interface MaskedAsk extends AskTexts {
   open(text: string): string
 }
 
-const WHOLE = { name: 'this question', full: 'Ask about a smaller PR: Masking then has less to look for.' }
+const WHOLE = { name: 'this question', full: 'Ask about a smaller PR: Masking then has less to look for.', spelled: true as const }
 
 const NAMES: Readonly<Record<string, string>> = { diff: 'the diff of the PR', prText: 'the text of the PR', ticket: 'the file of the Ticket', verdicts: 'a review verdict of the PR', story: 'the story', code: 'the selected lines', question: 'the question' }
 

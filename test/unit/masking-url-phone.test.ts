@@ -5,7 +5,10 @@ import { describe, expect, it } from 'vitest'
 import { HistoryMasker } from '../../src/main/agent/session/masking'
 import { maskText, replaced, type MaskingSettings } from '../../src/shared/masking/engine'
 import { PLACEHOLDER, PlaceholderTable } from '../../src/shared/masking/placeholders'
+import { isLiteral } from '../../src/shared/masking/detectors'
+import { journalCommand } from '../../src/shared/autopilot/journal'
 import { REDACTED, redactSecrets } from '../../src/shared/terminal-ai/redact'
+import { ms } from '../time-scale'
 
 const SECRETS: MaskingSettings = { level: 'secrets' }
 const CONTACTS: MaskingSettings = { level: 'secretsContacts' }
@@ -114,6 +117,57 @@ describe('the password of a URL', () => {
   ])('leaves %s as it is', (text) => {
     expect(shown(text, SECRETS)).toBe(text)
   })
+
+  it.each([
+    // The addresses of a dev server: a port, a word or a reference in its place, an IPv6 address.
+    'http://[::1]:5173/@vite/client',
+    'http://[fe80::1%25en0]:5173/@vite/client',
+    'http://localhost:PORT/@vite/client',
+    'http://localhost:Port/@vite/client',
+    'http://localhost:<port>/@vite/client',
+    'http://localhost:devPort/node_modules/@scope/pkg/index.js:12:3',
+    'http://localhost:PORT_1/@vite/client',
+    'http://localhost:__PORT__/@vite/client',
+    'http://localhost:XXXX/@vite/client',
+    'http://localhost:$PORT/@scope',
+    'http://localhost:$PORT/(group)/a+b/@scope',
+    'http://localhost:${port}${base}/@scope',
+    'http://localhost:%d/@scope',
+    '[http://localhost:3000](/docs/@scope/pkg)',
+    '[http://localhost:PORT](/docs/@scope/pkg)',
+    'at load (http://localhost:5173/node_modules/@scope/pkg/index.js:12:3)',
+  ])('leaves the address of a dev server %s as it is, as Terminal AI and the journal of a run do', (text) => {
+    expect(shown(text, SECRETS)).toBe(text)
+    expect(redactSecrets(text)).toBe(text)
+    expect(journalCommand(text, '/projects/demo')).toBe(text)
+  })
+
+  it.each(['12345a/Kq9', '123456/Kq9', '%40dm1n/Kq9', 'kq!7/x', 'Portal7!/x'])('takes %s for a password with a slash, not for a port', (password) => {
+    expect(shown(`x://u:${password}@h.example.com`, SECRETS)).toBe('x://u:\u2039\u203a@h.example.com')
+  })
+})
+
+describe('the check of a reference', () => {
+  // Each `%0d` was read in two ways, so 24 of them took 18 seconds (worfy-polish ticket 532, second review).
+  it('takes time that grows with the length of the value', () => {
+    for (const piece of ['%0d', '%-0d', '%00d', '% 0d', '%5d', '%.1d', '%d%', '%a%', '$a', '$1', '{0}', '${a}', '$(a)', '{{a}}', '<a>', '`a`', '[a]', '(a)', '/a', '%d/', '%d ', '${', '%{a', '<a ']) {
+      const time = (length: number): number => {
+        const value = `${piece.repeat(Math.floor(length / piece.length))}!`
+        const runs = Array.from({ length: 3 }, () => {
+          const start = performance.now()
+          isLiteral(value)
+          return performance.now() - start
+        })
+        return Math.min(...runs)
+      }
+      const start = performance.now()
+      isLiteral(`${piece.repeat(Math.floor(72 / piece.length))}!`)
+      expect(performance.now() - start, piece).toBeLessThan(ms(200))
+      const middle = time(4_000)
+      expect(time(32_000), piece).toBeLessThan(Math.max(middle, 0.5) * 30)
+    }
+    for (const reference of ['%0d', '%05d', '%-5d', '%+.2f', '%0d%0d', '%s:%05d']) expect(isLiteral(reference), reference).toBe(false)
+  })
 })
 
 describe('a phone', () => {
@@ -147,9 +201,34 @@ describe('a phone', () => {
       ['+33612345678 05:30', '\u2039\u203a 05:30'],
       ['+79123456789 2026', '\u2039\u203a 2026'],
       ['+14155550132x123', '\u2039\u203ax123'],
+      ['+14155550132ext. 5', '\u2039\u203aext. 5'],
+      ['+33612345678 1:05', '\u2039\u203a 1:05'],
+      // A date after a phone in short groups, whose digits would still make one.
+      ['+45 12 34 56 78 2026-12-28', '\u2039\u203a 2026-12-28'],
+      ['+49 30901 82012 05:30', '\u2039\u203a 05:30'],
       ['+14155550132,+14155550133', '\u2039\u203a,\u2039\u203a'],
       ['+14155550132 +14155550133', '\u2039\u203a \u2039\u203a'],
     ] as const) expect(shown(text, CONTACTS)).toBe(expected)
+  })
+
+  it('takes nothing of a card, an email or an address of the network', () => {
+    const card = '4111 1111 1111 1111'
+    for (const [text, expected] of [
+      [`+34 612 345 678 ${card}`, '\u2039PHONE_1\u203a \u2039CARD_1\u203a'],
+      [`+44 7700 900123 ${card}`, '\u2039PHONE_1\u203a \u2039CARD_1\u203a'],
+      [`8 912 345-67-89 ${card}`, '\u2039PHONE_1\u203a \u2039CARD_1\u203a'],
+      ['+34 612 345 678 3782 822463 10005', '\u2039PHONE_1\u203a \u2039CARD_1\u203a'],
+      [`+${card}`, '+\u2039CARD_1\u203a'],
+      ['+34 612 345 678 10.20.30.40', '\u2039PHONE_1\u203a \u2039IP_1\u203a'],
+      ['+192.168.100.200', '+\u2039IP_1\u203a'],
+      ['+34612345678@example.com', '\u2039EMAIL_1\u203a'],
+      ['89123456789@example.com', '\u2039EMAIL_1\u203a'],
+      ['+34612345678 bob@example.com', '\u2039PHONE_1\u203a \u2039EMAIL_1\u203a'],
+      [`89123456789@example.com, +34 612 345 678 ${card} and 89123456789`, '\u2039EMAIL_1\u203a, \u2039PHONE_1\u203a \u2039CARD_1\u203a and \u2039PHONE_2\u203a'],
+    ] as const) {
+      expect(maskText(text, CONTACTS, new PlaceholderTable()).text).toBe(expected)
+      expect(roundTrip([text], CONTACTS)).toEqual([text])
+    }
   })
 
   it('is hidden on an added or a removed line of a diff, and in a list with one on each line', () => {
@@ -171,6 +250,7 @@ describe('a phone', () => {
     'at +1798435800', 'at +1798435800000', 'v1.2.3+20261228053000', '1.0.0-beta+2026122805', 'src/a.ts:+120', 'tail -n +12345', '@@ -12034,17 +12034,18 @@',
     // Sums and code.
     'x+2345678901', 'f(x)+2345678901', 'a[0]+2345678901', 'a + 2345678901', '+23456789012.50', '+23456789012 USD', '+2345678901 ms', '+23456789012%', '$+2345678901',
+    '+3.1415926535', '+1.4155550132', 'offset +4294967295', '+2147483648', '+9991234567', '05:30 +1200 1234567', '10:00:00.123 +1030 1234567', 'GMT +1200 1234567',
     '+2345678901_000', '+2345678901n', '+12,345,678,901', '+9007199254740991', '+123456789', '0x+1', 'i++2345678901',
     // Numbers with no `+` and no code of a phone.
     '17179869184', '14155550132', '12345678901', '2345678901', '1798435800000', 'id 89123456', '891234567890', '1.89123456789', '89123456789.5', 'a-89123456789', 'x89123456789',

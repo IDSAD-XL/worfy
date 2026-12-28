@@ -11,7 +11,7 @@ import { ASK_MAX_VERDICTS, ASK_PROMPT_MAX_CHARS, askFolder, askPrompt, gatherMat
 import { maskQuestion } from '../../src/main/stories/ask-masking'
 import { storyDigest } from '../../src/main/stories/store'
 import { STORY_TOOLS } from '../../src/main/stories/one-shot'
-import type { OneShotOptions } from '../../src/main/vendors/one-shot'
+import type { OneShot, OneShotOptions } from '../../src/main/vendors/one-shot'
 import type { StoryAnswer } from '../../src/shared/ipc/stories'
 import type { ReadMaskingSettings } from '../../src/shared/masking/unreadable'
 import { DEFAULT_MASKING } from '../../src/shared/projects/action-templates'
@@ -87,13 +87,14 @@ function asker(
   capabilities: Capabilities = claudeCan,
   commit: string | null = HEAD,
   masking: () => ReadMaskingSettings = () => ({ ...DEFAULT_MASKING, ownWords: [] }),
+  oneShot?: () => OneShot,
 ): StoryAsker {
   const deps: StoryAskerDeps = {
-    oneShot: () => (prompt, options) => {
+    oneShot: oneShot ?? (() => (prompt, options) => {
       recorded.push({ prompt, options })
       options.onActivity?.('Read src/cart.ts')
       return Promise.resolve({ text: '', structured: answer })
-    },
+    }),
     capabilities: () => Promise.resolve(capabilities),
     runDir: () => join(dir, 'terminal-ai'),
     material,
@@ -290,6 +291,21 @@ describe('the Masking of a question', () => {
     expect(heard).toEqual(['Read src/cart.ts'])
   })
 
+  it('gives each spelling of a value back as it stood, in the path of a quoted file too', async () => {
+    const recorded: Recorded[] = []
+    const echo = (): OneShot => (prompt, options) => {
+      recorded.push({ prompt, options })
+      const [question = ''] = /(?<==== Question ===\n)[^\n]*/u.exec(prompt) ?? []
+      const path = question.split(' ')[1] ?? ''
+      return Promise.resolve({ text: '', structured: { answer: question, source: 'code', lines: [{ path, from: 1, to: 2 }] } })
+    }
+    const answering = asker(null, [], [], material, claudeCan, HEAD, () => all, echo)
+    const question = `Is src/${WORD.toLowerCase()}/a.ts of ${WORD}, ${WORD.toUpperCase()} or ${EMAIL.toUpperCase()}?`
+    const outcome = await answering.ask({ ...asked(), question, code: `// ${WORD} ${EMAIL}` }, () => undefined)
+    expect(recorded[0]!.prompt.toLowerCase()).not.toContain(WORD.toLowerCase())
+    expect(outcome).toMatchObject({ status: 'answer', answer: { answer: question, lines: [`src/${WORD.toLowerCase()}/a.ts:1-2@${HEAD}`] } })
+  })
+
   it('sends nothing and says why when the Masking settings cannot be read', async () => {
     const recorded: Recorded[] = []
     const saved: { key: string; answer: StoryAnswer }[] = []
@@ -328,6 +344,22 @@ describe('the Masking of a question', () => {
     expect(lines.at(-1)).toContain('(cut: longer than 200000 characters)')
     expect(new Set(lines.slice(0, -1))).toEqual(new Set([line.trimEnd()]))
     expect(diff!.length).toBeGreaterThan(199_000)
+  })
+
+  it('cuts a verdict before Masking at the end of a line, of a word, or before a long run with no space', async () => {
+    const verdictOf = async (body: string): Promise<string> => {
+      const view = { title: 'T', body: '', comments: [{ author: 'reviewer-bot', body }] }
+      return (await gatherMaterial(join(dir, 'checkout'), STORY, { ticket: '04', step: 2 }, { ...sources(), prView: () => Promise.resolve(view) })).verdicts[0] ?? ''
+    }
+    // The token stands over the 10,000th character.
+    for (const gap of ['\n', ' ']) {
+      const lead = `REJECTED: ${'word '.repeat(1_994)}`
+      const verdict = await verdictOf(`${lead}${gap}${TOKEN}${gap}more`)
+      expect(lead.length + 1 + TOKEN.length).toBeGreaterThan(10_000)
+      expect(verdict).not.toContain('ghp')
+      expect(verdict.length).toBeGreaterThan(9_900)
+    }
+    expect(await verdictOf(`REJECTED: a\n${'x'.repeat(9_980)}${TOKEN}`)).not.toContain('ghp')
   })
 })
 

@@ -9,11 +9,13 @@
 // - JWTs (`eyJ….….…`);
 // - the credential after `Bearer`, `Authorization:`, and after `Basic` when it is base64-shaped;
 // - the value of a variable whose name says it is a secret: `*TOKEN=` (npm's `:_authToken=` too),
-//   `*_KEY=`, `*APIKEY=`, `*ACCESSKEY=`, `*SECRET*=`, `*PASSWORD*=`, `*PASSWD*=`, `*PASSPHRASE*=`, `*_PASS=`, `*_PWD=`
-//   (any case, also inside `export …` and a query string); `PWD=` and `OLDPWD=` are folders and stay;
-// - the value of a header whose name says it: `X-Api-Key:`, `X-Auth-Token:`, `Private-Token:`;
-// - the value of `--password`, `--token`, `--secret`, `--api-key` options, also with words before: `--db-password`,
-//   `--access-token`, `--client-secret`; not of `--no-password`, which takes none;
+//   `*_KEY=`, `*APIKEY=`, `*ACCESSKEY=`, `*SECRET*=`, `*PASSWORD*=`, `*PASSWD*=` (any case, also inside
+//   `export …` and a query string);
+// - the value of `--password`, `--token`, `--secret`, `--api-key` options;
+// - behind a name that says less, only a value that looks like a secret, as Masking reads it (mayBeSecret):
+//   `*_PASS=`, `*_PWD=`, `*PASSPHRASE*=`, a header `X-Api-Key:`, `X-Auth-Token:`, `Private-Token:`, and `--db-password`,
+//   `--access-token`, `--api-token`, `--auth-token`, `--client-secret`. So `pass=12 fail=1`, `id-token: write` and
+//   `--max-token 4096` stay: this function cleans texts worfy keeps, too;
 // - the password of `curl -u user:pass`, `wget --user user:pass`, `http -a user:pass` and of `mysql -pSecret`;
 // - the password of a `user:pass@` URL, with a user or without, up to its last `@` (URL_PASSWORD of command-forms.ts);
 // - a PEM private key block;
@@ -34,6 +36,8 @@ import {
   MYSQL_QUOTED_PASSWORD,
   URL_PASSWORD,
 } from '../masking/command-forms'
+import { COUNT, isNameOrFolder, isWordPass, plausibleSecret } from '../masking/detectors'
+import { FILE_OR_VERSION_OR_TIME } from '../masking/words'
 
 export const REDACTED = '[redacted]'
 
@@ -47,13 +51,24 @@ function isSecretName(name: string): boolean {
     upper.endsWith('ACCESSKEY') ||
     upper.includes('SECRET') ||
     upper.includes('PASSWORD') ||
-    upper.includes('PASSWD') ||
-    upper.includes('PASSPHRASE') ||
-    upper === 'PASS' ||
-    upper.endsWith('_PASS') ||
-    upper.endsWith('_PWD')
+    upper.includes('PASSWD')
   )
 }
+
+/** A name that says less: `pass` counts tests too, and the value has to look like a secret (mayBeSecret). */
+const MAYBE_SECRET_NAME = /(?:^|_)PASS$|_PWD$|PASSPHRASE/i
+
+/** Whether `raw`, a value with its quotes, looks like a secret behind `name`: no reference, no count, no word of code, no path. */
+function mayBeSecret(name: string, raw: string): boolean {
+  const quoted = /^["']/.test(raw)
+  const value = quoted ? raw.slice(1, -1) : raw
+  const environment = name === name.toUpperCase()
+  if (!plausibleSecret(value, quoted) || isNameOrFolder(name, value) || isWordPass(name, value, quoted, environment)) return false
+  return environment || (quoted ? !/\s/.test(value) : /\d/.test(value))
+}
+
+/** Whether the value `raw` of a variable or a pair `name` goes. */
+const isSecret = (name: string, raw: string): boolean => isSecretName(name) || (MAYBE_SECRET_NAME.test(name) && mayBeSecret(name, raw))
 
 // The characters a token is made of; a secret ends at anything else (a space, a quote, a slash).
 const PATTERNS: readonly RegExp[] = [
@@ -82,10 +97,15 @@ const BASIC = /\b(Basic)\s+([A-Za-z0-9+/]{8,}={0,2})(?![A-Za-z0-9+/=])/g
 const AUTH_HEADER = /(\bauthorization\s*[:=]\s*(?:(?:basic|bearer|token|digest)\s+)?)("[^"]*"|[^\s'"]+)/gi
 /** `NAME=value`, `NAME="value"`, `NAME='value'`; the name decides (isSecretName). npm's `:_authToken=` too. */
 const ASSIGNMENT = /(?<![A-Za-z0-9_])([A-Za-z_][A-Za-z0-9_]*)=("[^"]*"|'[^']*'|[^\s'"&;|]+)/g
-/** `X-Api-Key: value` and the like: a name of words with `-` between them, the last of which says it is a secret. */
+/**
+ * `X-Api-Key: value` and the like: a name of words with `-` between them, the last of which says it is a secret. Right behind a
+ * quote it is an argument, as of `curl -H`; else it may be a line of YAML (`id-token: write`).
+ */
 const SECRET_HEADER = /(?<![A-Za-z0-9_-])((?:api-key|(?:[A-Za-z0-9]+-){1,6}(?:api-?key|access-key|secret-key|token|secret|password))[ \t]{0,8}:[ \t]{0,8})("[^"]*"|[^\s'"]+)/gi
-/** `--password value`, `--db-password value`, `--access-token=value` and the like; `--no-password` takes no value. */
-const SECRET_OPTION = /(--(?!no-|skip-)(?:[A-Za-z0-9]+-){0,4}(?:password|passwd|passphrase|pass|token|secret|api-key|apikey|access-key|secret-key)(?:=|\s+))("[^"]*"|'[^']*'|[^\s'"]+)/gi
+/** `--password value`, `--token=value` and the like. */
+const SECRET_OPTION = /(--(?:password|passwd|token|secret|api-key|apikey)(?:=|\s+))("[^"]*"|'[^']*'|[^\s'"]+)/gi
+/** `--db-password value`, `--access-token=value`: the options Masking adds, whose name stands in ordinary texts too. */
+const NAMED_OPTION = /(?<![A-Za-z0-9-])(--(?:db-password|(?:access|api|auth)-token|client-secret)(=|[ \t]{1,64}))("[^"]*"|'[^']*'|[^\s'"]+)/gi
 /**
  * `curl -u user:password`, `wget --user user:password`, httpie's `http -a user:password`: the part
  * after the first colon goes. Only in the arguments of those commands, so `docker run -u 1000:1000`
@@ -137,6 +157,19 @@ function hideTails(text: string, result: string): string {
   return hidden
 }
 
+/** Whether the value of a header goes: letters alone only in an argument, a count or a version nowhere. */
+function isSecretHeader(value: string, isArgument: boolean): boolean {
+  const quoted = value.startsWith('"')
+  if (!plausibleSecret(quoted ? value.slice(1, -1) : value, quoted)) return false
+  return isArgument || (/\d/.test(value) && !COUNT.test(value) && !FILE_OR_VERSION_OR_TIME.test(value))
+}
+
+/** Whether the value of a NAMED_OPTION goes: a word of letters or another option after a space is text. */
+function isSecretOption(separator: string, value: string): boolean {
+  const quoted = /^["']/.test(value)
+  return plausibleSecret(quoted ? value.slice(1, -1) : value, quoted) && (quoted || separator === '=' || !/^(?:--.*|[A-Za-z_]+[`.,:;!?)\]|]{0,4})$/.test(value))
+}
+
 /** `text` with every secret this module recognises replaced by REDACTED. */
 export function redactSecrets(text: string): string {
   let result = text
@@ -146,16 +179,19 @@ export function redactSecrets(text: string): string {
   result = result.replace(BEARER, (_match, word: string) => `${word} ${REDACTED}`)
   result = result.replace(BASIC, (match, word: string, credential: string) => (isBase64Credential(credential) ? `${word} ${REDACTED}` : match))
   result = result.replace(AUTH_HEADER, (_match, head: string) => `${head}${REDACTED}`)
-  result = result.replace(ASSIGNMENT, (match, name: string) => (isSecretName(name) ? `${name}=${REDACTED}` : match))
-  result = result.replace(SECRET_HEADER, (_match, head: string) => `${head}${REDACTED}`)
+  result = result.replace(ASSIGNMENT, (match, name: string, value: string) => (isSecret(name, value) ? `${name}=${REDACTED}` : match))
+  result = result.replace(SECRET_HEADER, (match, head: string, value: string, at: number, whole: string) =>
+    isSecretHeader(value, /["']/.test(whole[at - 1] ?? '')) ? `${head}${REDACTED}` : match,
+  )
   result = result.replace(SECRET_OPTION, (_match, option: string) => `${option}${REDACTED}`)
+  result = result.replace(NAMED_OPTION, (match, option: string, separator: string, value: string) => (isSecretOption(separator, value) ? `${option}${REDACTED}` : match))
   result = result.replace(USER_OPTION, (_match, option: string, quote: string, user: string) => `${option}${quote}${user}:${REDACTED}${quote}`)
   result = result.replace(MYSQL_PASSWORD, (_match, head: string) => `${head}${REDACTED}`)
   result = hideTails(text, result)
   for (const pattern of [CURL_PASSWORD, CURL_PROXY_PASSWORD, MYSQL_QUOTED_PASSWORD, ...JSON_VALUES]) {
     result = result.replace(pattern, (...match) => {
       const { name, value } = match.at(-1) as { name?: string; value: string }
-      return name === undefined || isSecretName(name) ? match[0].slice(0, -value.length) + REDACTED : match[0]
+      return name === undefined || isSecret(name, `"${value}"`) ? match[0].slice(0, -value.length) + REDACTED : match[0]
     })
   }
   return result
