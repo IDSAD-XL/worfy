@@ -76,7 +76,7 @@ function world(options: { context?: number; base?: number; dir?: string } = {}) 
     base: options.base ?? 25_000,
     compactingSeen: [] as boolean[],
     /** What a Claude Code under 'work' tells next; 'end': its result. */
-    next: (_message: unknown): void => undefined,
+    next: (() => undefined) as (message: unknown) => void,
     /** Whether the answer under way waits for the person. */
     asks: false,
     /** How often the questions of a Claude Code were closed. */
