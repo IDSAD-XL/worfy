@@ -17,6 +17,8 @@
 // given to the selection) are one step when they are recorded into the Group that grouped() gives.
 // Such a step takes its place in the history when its first operation is recorded, not when the
 // gesture ends: a gesture that waits on main keeps its place below a gesture that started later.
+// An undo asked for while main has not answered the last operation yet waits for that answer (History.after),
+// so ⌘Z right after a change undoes that change and not the one before it (worfy-polish ticket 536).
 //
 // ⌘Z undoes only this screen's changes (worfy-link ticket 07, ADR-0053): a window of worfy, here or
 // on a Linked machine, is a screen with its own history. Each step remembers the Nodes it changes,
@@ -91,6 +93,8 @@ export class History {
   private future: HistoryStep[] = []
   /** Undo and redo run one at a time, in the order they were asked for. */
   private queue: Promise<unknown> = Promise.resolve()
+  /** The change sent to main last (after); it is in the history once main has answered. */
+  private latest: Promise<unknown> = Promise.resolve()
 
   /** `skipped` hears of every step dropped as out of date, `refused` of every one refused, with the direction asked for. */
   constructor(
@@ -116,6 +120,15 @@ export class History {
     this.past.push(step)
     if (this.past.length > this.depth) dropAll(this.past.splice(0, this.past.length - this.depth))
     this.dropRedo()
+  }
+
+  /**
+   * `change`, sent to main now, is recorded as a step of its own once main answers: an undo or a redo asked for before
+   * that waits for it, unless a newer change was sent meanwhile. An older one that still waits holds nothing.
+   */
+  after<T>(change: Promise<T>): Promise<T> {
+    this.latest = change.catch(() => undefined)
+    return change
   }
 
   /** A change was made that belongs to a step already in the history: what was undone can no longer be redone. */
@@ -151,7 +164,9 @@ export class History {
   }
 
   private run(stack: () => HistoryStep[], direction: Direction, done: (step: HistoryStep) => void): Promise<StepOutcome> {
+    const { latest } = this
     const next = this.queue.then(async () => {
+      await latest
       // A read-only screen (worfy-link ticket 25) changes nothing; the steps stay for when it may again.
       if (readOnlyNow() !== null) return false
       // Wait until the latest step is complete; another gesture may take the top meanwhile.
@@ -708,10 +723,20 @@ export class Group {
     return true
   }
 
+  /** Whether its step is in the history: an undo that meets it there waits for the end of the gesture by itself. */
+  get recorded(): boolean {
+    return this.steps.length > 0
+  }
+
   close(): void {
     this.open = false
     this.finish()
   }
+}
+
+/** Sends one change of the user (`send`); an undo asked for before main has answered waits for it (History.after). */
+function sendNow<T>(projectId: string, group: Group | undefined, send: () => Promise<T>): Promise<T> {
+  return group?.recorded === true ? send() : historyOf(projectId).after(send())
 }
 
 /**
@@ -844,13 +869,15 @@ function leftOf(op: LayoutOpInput, layout: Layout): LayoutOpInput | undefined {
 
 /** main's `reason` to refuse `op`, with the title of each Node in place of its id: a person never reads an id. */
 export function named(reason: string, op: LayoutOpInput, layout: Layout, channel: LayoutChannel): string {
-  const nameOf = (id: string): string => {
+  const nameOf = (id: string, gone = 'a Node that is gone'): string => {
     const node = nodeOf(layout, id)
-    return node === undefined ? 'a Node that is gone' : `“${channel.titleOf?.(node) ?? nodeTitle(node) ?? kindLabel(node.kind)}”`
+    return node === undefined ? gone : `“${channel.titleOf?.(node) ?? nodeTitle(node) ?? kindLabel(node.kind)}”`
   }
   const ids = footprintOf(op)
-  // As main writes them (src/main/layout/store.ts): "Node <id> is …", "no Node with id <id>", "the archive time of <id> is …".
-  return reason.replace(/(Node with id |Node |(?<=time of ))([^\s;]+)/g, (words, _before, id: string) => (ids.has(id) ? nameOf(id) : words))
+  // As main writes them (src/main/layout/store.ts): "The Layout has no Node with id <id>", "Node <id> is …", "the archive
+  // time of <id> is …". The first is a sentence of its own here: a person knows no Layout.
+  const said = reason.replace(/The Layout has no Node with id ([^\s;]+)/g, (words, id: string) => (ids.has(id) ? `${nameOf(id, 'The Node')} is no longer on the Canvas` : words))
+  return said.replace(/(Node with id |Node |(?<=time of ))([^\s;]+)/g, (words, _before, id: string) => (ids.has(id) ? nameOf(id) : words))
 }
 
 /**
@@ -893,7 +920,11 @@ async function sendInOrder(channel: LayoutChannel, ops: readonly LayoutOpInput[]
  * gesture. The inverse is computed from channel.layout() just before sending. A `create` without an
  * id gets one here, so that its undo can name the Node.
  */
-export async function applyRecorded(projectId: string, op: LayoutOpInput, channel: LayoutChannel, group?: Group, options?: RecordOptions): Promise<string | undefined> {
+export function applyRecorded(projectId: string, op: LayoutOpInput, channel: LayoutChannel, group?: Group, options?: RecordOptions): Promise<string | undefined> {
+  return sendNow(projectId, group, () => sendAndRecord(projectId, op, channel, group, options))
+}
+
+async function sendAndRecord(projectId: string, op: LayoutOpInput, channel: LayoutChannel, group?: Group, options?: RecordOptions): Promise<string | undefined> {
   const sent: LayoutOpInput = op.op === 'create' && op.node.id === undefined ? { ...op, node: { ...op.node, id: newNodeId() } } : op
   // An operation that may take a Session's Browsers with it reads main's own Layout first (MainNow).
   const takes = takenOff(sent).length > 0
@@ -985,7 +1016,11 @@ export const ipcTrash: TrashClient = {
  * revision of a call is that of this screen's change of the Node that arrived meanwhile
  * (Watch.ownRevision); unknown when none did.
  */
-export async function trashRecorded(projectId: string, nodeId: string, trash: TrashClient = ipcTrash, group?: Group): Promise<string | undefined> {
+export function trashRecorded(projectId: string, nodeId: string, trash: TrashClient = ipcTrash, group?: Group): Promise<string | undefined> {
+  return sendNow(projectId, group, () => putAndRecord(projectId, nodeId, trash, group))
+}
+
+async function putAndRecord(projectId: string, nodeId: string, trash: TrashClient, group?: Group): Promise<string | undefined> {
   // A read-only screen (worfy-link ticket 25) puts nothing in the trash.
   const readOnly = readOnlyNow()
   if (readOnly !== null) return readOnly

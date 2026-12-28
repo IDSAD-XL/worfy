@@ -2,7 +2,7 @@
 // store: every operation and every inverse goes through LayoutStore.apply, the code that applies
 // them in the app, so an inverse that main would read differently fails here.
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
-import { applyRecorded, browsersBack, deleteToTrash, grouped, History, historyOf, HISTORY_DEPTH, inverseOf, resetHistories, trashReason, trashRecorded, type Group, type LayoutChannel, type Send, type StepOutcome, type TrashClient } from '../../src/renderer/canvas/history'
+import { applyRecorded, browsersBack, deleteToTrash, grouped, History, historyOf, HISTORY_DEPTH, inverseOf, named, resetHistories, trashReason, trashRecorded, type Group, type LayoutChannel, type Send, type StepOutcome, type TrashClient } from '../../src/renderer/canvas/history'
 import { resetToasts, TOAST_MS, toasts } from '../../src/renderer/toast/toasts'
 import { screenId } from '../../src/renderer/canvas/screen'
 import { carryBrowsers, nodePutBack } from '../../src/main/browser/carry'
@@ -117,6 +117,71 @@ describe('history: the stack', () => {
     agent({ op: 'remove', id: 'a' })
     expect(await history().redo()).toBe(false)
     expect(refusedText()).toBe('Redo did not finish: the Nodes it changed are no longer on the Canvas')
+  })
+
+  it('an undo asked for before main answered the last change waits for it and undoes that change, not the one before (worfy-polish ticket 536)', async () => {
+    note('a')
+    await user({ op: 'move', id: 'a', x: 50, y: 50 })
+    let answer: () => void = () => undefined
+    const slow: Send = (op) => new Promise((resolve) => (answer = () => resolve(send(op))))
+    let first = true
+    const change = applyRecorded(PROJECT, { op: 'move', id: 'a', x: 90, y: 90 }, { ...channel, send: (op) => (first ? ((first = false), slow(op)) : send(op)) })
+    const undone = history().undo()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(nodeOf('a')).toMatchObject({ x: 50, y: 50 })
+    answer()
+    expect(await undone).toBe(true)
+    await change
+    expect(nodeOf('a')).toMatchObject({ x: 50, y: 50 })
+    expect(history().size).toBe(1)
+    expect(await history().undo()).toBe(true)
+    expect(nodeOf('a')).toMatchObject({ x: 0, y: 0 })
+  })
+
+  it('so does an undo asked for while a deletion to the Trash waits (worfy-polish ticket 536)', async () => {
+    note('a')
+    note('b', { x: 600 })
+    await user({ op: 'move', id: 'a', x: 50, y: 50 })
+    let answer: () => void = () => undefined
+    const node = nodeOf('b')!
+    const trash: TrashClient = {
+      put: () =>
+        new Promise((resolve) => {
+          answer = () => {
+            agent({ op: 'remove', id: 'b' })
+            resolve({ ok: true, value: { label: '1-00000000', trashedAt: 1, nodeId: 'b', kind: 'note', title: 'b', hasFiles: false } })
+          }
+        }),
+      restore: () => {
+        agent({ op: 'create', node })
+        return Promise.resolve({ ok: true, value: { label: '1-00000000', trashedAt: 1, nodeId: 'b', kind: 'note', title: 'b', hasFiles: false } })
+      },
+    }
+    const gone = trashRecorded(PROJECT, 'b', trash)
+    const undone = history().undo()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    answer()
+    expect([await gone, await undone]).toEqual([undefined, true])
+    expect(nodeOf('b')).toBeDefined()
+    expect(nodeOf('a')).toMatchObject({ x: 50, y: 50 })
+  })
+
+  it('a change that fails altogether does not hold the undo', async () => {
+    note('a')
+    await user({ op: 'move', id: 'a', x: 50, y: 50 })
+    const lost = applyRecorded(PROJECT, { op: 'move', id: 'a', x: 90, y: 90 }, { ...channel, send: () => Promise.reject(new Error('the connection is gone')) })
+    const undone = history().undo()
+    await expect(lost).rejects.toThrow('the connection is gone')
+    expect(await undone).toBe(true)
+    expect(nodeOf('a')).toMatchObject({ x: 0, y: 0 })
+  })
+
+  it("main's refusal for a Node no longer in the Layout says so in a sentence of its own (worfy-polish ticket 536)", () => {
+    note('a', { data: { text: 'Buy milk' } })
+    const words = (id: string): string => named(`The Layout has no Node with id ${id}`, { op: 'hide', id, hidden: true }, layout(), channel)
+    expect(words('gone')).toBe('The Node is no longer on the Canvas')
+    // The window has not heard yet that it went.
+    expect(words('a')).toBe('“Buy milk” is no longer on the Canvas')
   })
 
   it('the history of one Project is not the history of another', async () => {
