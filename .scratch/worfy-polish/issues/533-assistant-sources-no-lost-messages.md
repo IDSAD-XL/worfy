@@ -27,10 +27,8 @@ Source: поиск ошибок 2026-12-28, область «sources», head `17
 
 - [ ] Пункты 1–7: test, красный без исправления; пункты 1 и 4 — ещё и на случайных рядах времён с постоянным seed: ни одного потерянного и ни одного повторного пункта.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant- test/contract/assistant- test/contract/worfy-app-tools.test.ts` exit 0 · mac - · 1b6e21568eeb12b20453aea4d1f18e97751464c1
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant- test/unit/connector-check-options.test.ts test/contract/assistant- test/contract/worfy-app-tools.test.ts test/contract/test-timeout-scale.test.ts` exit 0 · mac - · f132693ee87b812857d0d9cf3a8e7379e9f08fa5
 - [ ] Каждое подозрение подтверждено и исправлено или записано в «Итог».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-source-windows.test.ts` exit 0 · mac - · 1b6e21568eeb12b20453aea4d1f18e97751464c1
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-source-windows.test.ts` exit 0 · mac - · f132693ee87b812857d0d9cf3a8e7379e9f08fa5
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
@@ -59,5 +57,7 @@ Source: поиск ошибок 2026-12-28, область «sources», head `17
 **Остаётся.** Пункт о красном `main`, закрытый до этой сборки, не знает, был ли потом зелёный. Если `main` снова покраснел и красны все 20 commit-ов, worfy промолчит до зелёного, но не дольше 14 дней.
 
 **Стык с worfy-polish/519 (PR #3558).** Там пункт в файле, который не читается, «может быть» (`scope-reads.ts`, `missed`); здесь `readable()` и `placed()` считают, что его нет, и сообщение может показаться второй раз. Сводит вместе тот, кто вливается вторым.
+
+Три прежних test-а присылали сообщение Slack с тем же id и новым временем. У настоящего Slack так не бывает, время лежит в id; теперь в них изменение задачи Jira.
 
 Проверено: test-ы без исправления красные (84 в первом раунде, 19 во втором), mutant-ы, все test-ы Assistant-а, lint и types. Не проверено: настоящие Slack, Jira и модель, как она поймёт рецепт для нескольких сайтов, Windows.

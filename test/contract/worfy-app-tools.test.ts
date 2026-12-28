@@ -1070,9 +1070,9 @@ describe('worfy-app: the model closes what is done (item_close, proposal_remove 
 
   it('a new event of the same subject opens the item again, without the old why', async () => {
     const { rpc, core, itemOf } = await world()
-    await rpc.call('item_close', { id: itemOf('slack'), why: 'Answered in the thread' })
-    core.ingest({ ...EVENTS[2]!, revision: '2026-11-25T09:50:00Z', text: 'One more question' })
-    const item = core.items(PROJECT).find((each) => each.source === 'slack')!
+    await rpc.call('item_close', { id: itemOf('jira'), why: 'Answered in the issue' })
+    core.ingest({ ...EVENTS[3]!, revision: '2026-11-25T09:50:00Z', text: 'APP-7 moved back to Work' })
+    const item = core.items(PROJECT).find((each) => each.source === 'jira')!
     expect(item.state).toBe('new')
     expect(item.closedBy).toBeUndefined()
     expect(item.closedWhy).toBeUndefined()

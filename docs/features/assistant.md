@@ -510,8 +510,8 @@ is off checks nothing.
   the branch has been red for the duty's threshold, an item comes; it closes when a check reads the branch green. A
   red branch shows since when it is red only when each check that failed in the first red commit passed in an earlier one of
   the last 20, or was not in CI there yet, or when the branch has fewer commits. A push of documents that skipped the
-  failed check does not show it. Without a start seen, the item worfy has stays as it is then, also a dismissed one, until a check reads the branch green; when
-  worfy has none, the new item names no PR.
+  failed check does not show it. Without a start seen, the item worfy has stays as it is, also a dismissed one, until
+  a check reads the branch green; when worfy has none, the new item names no PR.
 
 **Work hours.** General has "Work days", "Work hours" from and to, in half hours, and "Time zone" ("This Mac's zone" or
 any zone). By default: Monday to Friday, 09:00–18:00 in the Machine's zone. Up to four windows are kept; the screen
