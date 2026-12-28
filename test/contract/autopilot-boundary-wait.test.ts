@@ -1787,6 +1787,8 @@ describe('a continuation that waits before its Wave (worfy-polish ticket 444)', 
       await h.autopilot.forceStop(PROJECT)
       await h.stopped(1)
     }
+    const before = h.state().message
+    if (goesOn) expect(before).not.toBeNull()
     const { deps } = h.autopilot as unknown as { deps: AutopilotDeps }
     const read = vi.spyOn(deps, 'workflow')
     if (how === 'throws') read.mockRejectedValueOnce(new Error('git does not answer'))
@@ -1798,7 +1800,80 @@ describe('a continuation that waits before its Wave (worfy-polish ticket 444)', 
     await h.autopilot.includeChecked(PROJECT, EPIC, 2)
     expect(h.state().unknownSideEffects).toBeUndefined()
     expect(h.kinds(1).filter((kind) => kind === 'side-effects-checked')).toHaveLength(1)
+    // The failure goes with the mark, and what it stood over is there again (worfy-polish 517).
+    expect(h.state().message).toBe(before)
     await h.autopilot.forceStop(PROJECT)
+  })
+
+  it('Checked, include fails in a run that goes on, and the run stops: the words stay in its last state, and go once the Ticket is included (worfy-polish 517)', async () => {
+    const h = run({ scripts: [HELD, SCRIPT, SCRIPT, SCRIPT], marks: 'claimed' })
+    await markedInTheWait(h)
+    const { deps } = h.autopilot as unknown as { deps: AutopilotDeps }
+    vi.spyOn(deps, 'workflow').mockRejectedValueOnce(new Error('git does not answer'))
+    await h.autopilot.includeChecked(PROJECT, EPIC, 2)
+    const failed = h.state().message
+    expect(failed).toContain('Could not include Ticket 02: ')
+    await h.autopilot.forceStop(PROJECT)
+    await h.stopped(1)
+    expect(h.state()).toMatchObject({ status: 'stopped', message: failed })
+    await h.autopilot.includeChecked(PROJECT, EPIC, 2)
+    expect(h.state()).toMatchObject({ message: null, resumable: [1, 2] })
+  })
+
+  it('Checked, include of another Ticket leaves the words of the one that failed (worfy-polish 517)', async () => {
+    const h = run({ scripts: [HELD, SCRIPT, SCRIPT, SCRIPT], marks: 'claimed' })
+    await wave1(h, { mode: 'start-window' })
+    implementerCut(h, 1, 1, 0)
+    implementerCut(h, 1, 2, 0)
+    await quits(h)
+    h.clock.advanceTo(CLOSED_AT)
+    await h.restartApp().continueCutOff(PROJECT)
+    await h.stopped(1)
+    expect(h.state().unknownSideEffects).toHaveLength(2)
+    const { deps } = h.autopilot as unknown as { deps: AutopilotDeps }
+    vi.spyOn(deps, 'workflow').mockRejectedValueOnce(new Error('git does not answer')).mockRejectedValueOnce(new Error('git does not answer'))
+    await h.autopilot.includeChecked(PROJECT, EPIC, 1)
+    await h.autopilot.includeChecked(PROJECT, EPIC, 2)
+    const failed = h.state().message
+    expect(failed).toContain('Could not include Ticket 02: ')
+    await h.autopilot.includeChecked(PROJECT, EPIC, 1)
+    expect(h.state()).toMatchObject({ message: failed, unknownSideEffects: [{ ticket: 2 }] })
+    await h.autopilot.includeChecked(PROJECT, EPIC, 2)
+    expect(h.state().message).toBeNull()
+  })
+
+  it('Checked, include fails in the wait, and the wait ends: what the Wave says stands, and the Ticket included later changes nothing of it (worfy-polish 517)', async () => {
+    const h = run({ scripts: [HELD, SCRIPT, SCRIPT, SCRIPT], marks: 'claimed' })
+    await markedInTheWait(h)
+    const { deps } = h.autopilot as unknown as { deps: AutopilotDeps }
+    vi.spyOn(deps, 'workflow').mockRejectedValueOnce(new Error('git does not answer'))
+    await h.autopilot.includeChecked(PROJECT, EPIC, 2)
+    expect(h.state().message).toContain('Could not include Ticket 02: ')
+    h.clock.advanceTo(OPENS_AT)
+    await h.untilRun(1, () => waves(h).length === 2, 'its Wave')
+    const said = h.state().message
+    expect(said).toContain('Wave 2 started without the window check')
+    await h.autopilot.includeChecked(PROJECT, EPIC, 2)
+    expect(h.state().message).toBe(said)
+    await h.autopilot.forceStop(PROJECT)
+  })
+
+  it('a task of a stopped run ends after Checked, include: the state stays as the press left it, with no mark (worfy-polish 517)', async () => {
+    const h = run({ scripts: [HELD, afterWave1(heldTwice(true)), SCRIPT], marks: 'claimed' })
+    await markedInTheWait(h)
+    await taskDuringTheWait(h)
+    // Ticket 01 is held for the task and 02 has the mark: the run stops by itself, and its Session goes on.
+    h.clock.advanceTo(OPENS_AT)
+    await h.stopped(1)
+    await until(() => h.state().backgroundTasks === 1, 'the count of the task')
+    await h.autopilot.includeChecked(PROJECT, EPIC, 2)
+    const included = h.state()
+    expect(included.unknownSideEffects).toBeUndefined()
+    // The task ends in the person's next turn.
+    expect(h.registry.get((await h.orchestrators.open(PROJECT)).sessionId!).send('And now?')).toBe('sent')
+    h.releases.release(LATER_TURN)
+    await until(() => h.state().backgroundTasks === 0, 'the end of the task')
+    expect(h.state()).toEqual({ ...included, backgroundTasks: 0, revision: expect.any(Number) as unknown as number })
   })
 
   it.each([false, true])('a Ticket given back by Checked, include is blocked and its claim comes back in the wait: the next Wave takes it, or holds it as any other for a live task (%s) (worfy-polish 511)', async (task) => {

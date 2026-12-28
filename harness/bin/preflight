@@ -452,7 +452,11 @@ async function loadProfile() {
         die(`profile --json not parsed: ${firstLine(String(e && e.message))}`)
     }
     ;[BASE, ADR_DIR, JOURNAL, MIG_GEN, MODE, WORKFLOW, FINISH] = v
+    BASE = BASE.trim()
     PROFILE_BASE = BASE
+    // Written in full, `refs/heads/develop` is the branch develop and `refs/remotes/upstream/dev` the one of upstream, as worfy
+    // reads them. The base is origin's branch, or a local one in a repository without origin (checkOrigin).
+    BASE = BASE.replace(/^refs\/heads\/(?:origin\/)?/, "origin/").replace(/^refs\/remotes\//, "")
     if (ADR_DIR.endsWith("/")) ADR_DIR = ADR_DIR.slice(0, -1)
     // Neither field: the branch origin/HEAD points to (set by git clone), and only then origin/main.
     if (!BASE) BASE = git(["symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD"]) || "origin/main"
@@ -474,7 +478,7 @@ function checkTree() {
 // steps below count from it. Its order is that of worfy itself, for one repository must not have two main branches; but
 // worfy reads no layout.repos.<repo>.default_branch, so with worktree.base null and such a field the two may differ:
 // - named (worktree.base, then layout.repos.<repo>.default_branch): the branch of the whole name, then the one of its name on
-//   the remote it begins with;
+//   the remote it begins with. In full, refs/heads/<name> is the first alone and refs/remotes/<remote>/<name> the second alone;
 // - not named, or by a HEAD, which names none: main, the branch the HEAD of the only remote points to, master.
 function checkOrigin() {
     const remotes = git(["remote"])
@@ -482,12 +486,13 @@ function checkOrigin() {
     if (remotes === null || remotes.split("\n").includes("origin")) return
     ORIGIN = false
     const has = (b) => git(["rev-parse", "--verify", "-q", `refs/heads/${b}`]) !== null
-    const named = /(^|\/)HEAD$/.test(PROFILE_BASE) ? "" : PROFILE_BASE.replace(/^origin\//, "")
+    const named = /(^|\/)HEAD$/.test(PROFILE_BASE) ? "" : PROFILE_BASE.replace(/^refs\/(heads|remotes\/origin)\//, "").replace(/^origin\//, "")
     const order = []
     if (named) {
-        order.push(named)
-        const remote = remotes.split("\n").filter((r) => r && named.startsWith(`${r}/`)).sort((a, b) => b.length - a.length)[0]
-        if (remote) order.push(named.slice(remote.length + 1))
+        const full = PROFILE_BASE.replace(/^refs\/remotes\//, "")
+        const remote = remotes.split("\n").filter((r) => r && full.startsWith(`${r}/`)).sort((a, b) => b.length - a.length)[0]
+        if (!remote || full === PROFILE_BASE) order.push(named)
+        if (remote) order.push(full.slice(remote.length + 1))
     } else {
         const heads = (git(["for-each-ref", "--format=%(refname) %(symref)", "refs/remotes/*/HEAD"]) ?? "").split("\n").filter(Boolean)
         const head = heads.length === 1 ? heads[0].split(" ")[1].replace(/^refs\/remotes\/[^/]+\//, "") : ""

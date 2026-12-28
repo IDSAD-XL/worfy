@@ -471,6 +471,16 @@ upbase up-slash '"feature/dev"' feature/dev "a branch with a slash and no such r
 upbase up-long '"up/team/dev"' dev "a branch of the remote up/team, not team/dev of the remote up"
 upbase up-whole '"upstream/dev"' upstream/dev "a branch of that whole name before the one of the remote"
 upbase up-xhead '"fix/xHEAD"' fix/xHEAD "a branch whose name ends in HEAD"
+# worktree.base written in full names one branch: under refs/heads the local one, under refs/remotes that of the remote.
+upbase up-dev '"refs/heads/develop"' develop "a local branch in full"
+upbase up-dev '"refs/remotes/origin/develop"' develop "the branch of an origin that is not here, in full"
+upbase up-whole '"refs/heads/upstream/dev"' upstream/dev "a local branch in full, its name begins with the remote's"
+upbase up-whole '"refs/remotes/upstream/dev"' dev "a branch of the remote in full, not the local one of that whole name"
+nprofile '"local-green"' '"refs/heads/upstream/develop"'
+npf "$T/up-dev"
+[ "$rc" -eq 1 ] && [ "$last" = "BLOCKED: no local branch upstream/develop" ] \
+    && ok "no origin, local-green, base refs/heads/upstream/develop, only develop here -> BLOCKED: no local branch upstream/develop" \
+    || bad "no origin, base refs/heads/upstream/develop: exit $rc, out: ${out:0:600}"
 nprofile '"local-green"' null
 npf "$T/up-none"
 [ "$rc" -eq 1 ] && [ "$last" = "BLOCKED: no local branch develop" ] \
@@ -495,6 +505,17 @@ npf "$T/live"
 [ "$rc" -eq 0 ] && [ "$last" = GO ] && [[ "$out" == *"origin/main: $live_sha "* ]] && [[ "$out" != *"origin: none"* ]] && [ "$lines" -le 20 ] \
     && ok "origin answers, local-green -> fetched: the commit pushed after the last fetch is the base $live_sha" \
     || bad "live origin, local-green: exit $rc, want origin/main: $live_sha, out: ${out:0:600}"
+for base in refs/heads/main refs/remotes/origin/main; do
+    nprofile '"local-green"' "\"$base\""
+    npf "$T/live"
+    [ "$rc" -eq 0 ] && [ "$last" = GO ] && [[ "$out" == *"origin/main: $live_sha "* ]] && [[ "$out" != *"no local branch"* ]] \
+        && ok "origin answers, worktree.base $base -> base origin/main" || bad "live origin, base $base: exit $rc, out: ${out:0:600}"
+done
+git -C "$T/live" update-ref refs/remotes/upstream/dev HEAD
+nprofile '"pr-green-ci"' '"refs/remotes/upstream/dev"'
+npf "$T/live"
+[ "$rc" -eq 0 ] && [ "$last" = GO ] && printf '%s\n' "$out" | grep -q "^upstream/dev: $(git -C "$T/live" rev-parse --short HEAD) " \
+    && ok "origin answers, worktree.base refs/remotes/upstream/dev -> base upstream/dev" || bad "live origin, base refs/remotes/upstream/dev: exit $rc, out: ${out:0:600}"
 # The demo repository of the eval case for pr-green-ci: no remote, worktree.base "main".
 nprofile '"pr-green-ci"' '"main"'
 npf "$NR"
