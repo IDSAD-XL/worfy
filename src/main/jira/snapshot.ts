@@ -7,7 +7,7 @@ import type { JiraReading } from '../../shared/jira/context'
 import { isJiraEpic, jiraIdSchema, jiraKeySchema, jiraRowSchema, type JiraEpic, type JiraRow } from '../../shared/jira/types'
 import type { JiraClient, JiraIssue, JiraSite } from './client'
 import { contextOf, linksIn, NO_CHOICES, TOO_MANY_PAGES, type JiraChoices } from './context'
-import { teamFields, teamFieldSchema, type TeamField } from './fields'
+import { teamFields, teamFieldSchema, type OwnFields } from './fields'
 import { MAX_JIRA_PAGES, readPage, snapshotPageSchema, type SnapshotPage } from './pages'
 import type { Kept } from './reading'
 
@@ -20,6 +20,8 @@ export const issueSchema = jiraRowSchema.extend({
   reporter: z.string().nullable(),
   /** The team's own fields that hold a text or a number, each of them whether it is on or off. */
   fields: z.array(teamFieldSchema).default([]),
+  /** The names of those whose text came in a form worfy does not read. */
+  unreadFields: z.array(z.string()).optional(),
   /** How many files it has: worfy reads none. */
   attachments: z.number().int().nonnegative().default(0),
   /** `total` is Jira's count: more than `items` holds in a snapshot from before ticket 03, or when Jira kept some back. */
@@ -44,7 +46,7 @@ export type JiraSnapshot = z.output<typeof jiraSnapshotSchema>
 
 const NO_COMMENTS = { total: 0, items: [] }
 
-const kept = ({ id, key, fields }: JiraIssue, own: TeamField[] = []): SnapshotIssue => ({
+const kept = ({ id, key, fields }: JiraIssue, own: OwnFields = { fields: [], unread: [] }): SnapshotIssue => ({
   id: jiraIdSchema.parse(id),
   key: jiraKeySchema.parse(key),
   title: fields.summary,
@@ -54,7 +56,8 @@ const kept = ({ id, key, fields }: JiraIssue, own: TeamField[] = []): SnapshotIs
   updated: fields.updated,
   description: fields.description,
   reporter: fields.reporter,
-  fields: own,
+  fields: own.fields,
+  ...(own.unread.length === 0 ? {} : { unreadFields: own.unread }),
   attachments: fields.attachment,
   comments: { ...NO_COMMENTS, total: fields.comment.total },
 })

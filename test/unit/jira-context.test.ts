@@ -2,7 +2,7 @@
 // of the site, what a field of the team holds, a long text in parts, and one answer out of the answers about the parts.
 // The whole way is in test/contract/jira-context.test.ts.
 import { describe, expect, it } from 'vitest'
-import { teamField } from '../../src/main/jira/fields'
+import { teamField, unreadText } from '../../src/main/jira/fields'
 import { linksOf } from '../../src/main/jira/pages'
 import { merged, pieces, portionsOf } from '../../src/main/jira/portions'
 import { JiraReadings, KEPT_EPICS } from '../../src/main/jira/reading'
@@ -76,10 +76,28 @@ describe('a field of the team', () => {
     ['a date', '2026-12-24'],
     ['a time', '2026-12-24T03:25+0200'],
     ['the summary of a branch', '{pullrequest={state=OPEN}}'],
+    ['the whole summary of a branch', '{pullrequest={dataType=pullrequest, state=OPEN, stateCount=1}, json={"cachedValue":{"errors":[]}}}'],
+    ['the summary of a build', '{build={count=2}}'],
+    ['the summary of nothing', '{}'],
     ['a colour', 'ghx-label-4'],
     ['the key of an issue', 'ST-1'],
   ])('%s is left out', (_name, value) => {
     expect(of(value)).toBeUndefined()
+  })
+
+  it.each(['{"status":"ok"}', '{a: 1}', '{code}\nreturn 1\n{code}', '{pullrequests} are listed {here}'])('a text in braces is a text: %s', (value) => {
+    expect(of(value)).toBe(value)
+  })
+
+  it('a text in the form of the editor, which worfy does not read, is told by the name of its field; an empty one and any other object are not', () => {
+    const doc = (content: unknown) => ({ type: 'doc', version: 1, content })
+    const paragraph = (...content: unknown[]) => ({ type: 'paragraph', content })
+    const unread = (value: unknown) => unreadText('Notes', { id: 'customfield_10016', value })
+    const words = doc([paragraph({ type: 'text', text: 'Commas.' })])
+    expect(of(words)).toBeUndefined()
+    expect([unread(words), unread(doc([paragraph(), { type: 'rule' }])), unread({ type: 'doc' })]).toEqual(['Notes', 'Notes', 'Notes'])
+    for (const none of [doc([]), doc([paragraph(), { type: 'paragraph' }]), 'Commas.', { type: 'user' }, ['doc'], null, 5]) expect(unread(none)).toBeNull()
+    expect(unreadText('Notes', { id: 'summary', value: words })).toBeNull()
   })
 
   it('«Epic Link», as a real site gave it on 2026-12-27, is no text of the team; a text that names an issue is one', () => {

@@ -101,9 +101,11 @@ export function contextOf(snapshot: JiraSnapshot, choices: JiraChoices): JiraCon
 function unreadOf(snapshot: JiraSnapshot, issues: readonly SnapshotIssue[], links: JiraTextLinks): JiraContext['unread'] {
   const read = new Set(snapshot.pages.flatMap(({ refs }) => refs))
   const why = new Map(snapshot.unread.map((each) => [each.ref, each.why]))
+  const fields = [...new Set(issues.flatMap(({ unreadFields = [] }) => unreadFields))]
   const files = issues.filter(({ attachments }) => attachments > 0)
   return [
     ...(snapshot.fieldsUnread === undefined ? [] : [{ what: "The team's own fields", why: snapshot.fieldsUnread }]),
+    ...fields.map((name) => ({ what: `The field «${name}» (${issues.flatMap(({ key, unreadFields }) => (unreadFields?.includes(name) === true ? [key] : [])).join(', ')})`, why: 'Jira gives its text in a form worfy does not know.' })),
     ...[...links.pages].flatMap(([ref, { name, keys }]) =>
       read.has(ref) ? [] : [{ what: `Page ${name === null ? ref : `«${name}»`} (${keys.join(', ')})`, why: why.get(ref) ?? 'Not read yet: Start work reads it, and so does opening the epic by its key.' }],
     ),

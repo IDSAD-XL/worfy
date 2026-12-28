@@ -254,6 +254,12 @@ describe('the request of Research', () => {
     expect(JSON.parse(textOf('base.json'))).toMatchObject({ stories: [{}, {}, { fields: [{ name: 'Story points', value: 3 }] }] })
   })
 
+  it('a story whose one text came in a form worfy does not read is not empty: Jira says something of it', async () => {
+    jira.issues[3] = { ...jira.issues[3]!, description: '', comments: [], fields: { Notes: { type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Seven days.' }] }] } } }
+    await triaged()
+    expect((await research()).stories.map(({ empty }) => empty)).toEqual([false, false, false])
+  })
+
   it('a Project without git: Research goes on without past changes', async () => {
     removeTestTree(join(folder, '.git'))
     await triaged()
