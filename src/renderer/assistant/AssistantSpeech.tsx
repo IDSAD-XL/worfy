@@ -10,6 +10,8 @@ import { inWindowOf } from '../../shared/assistant/settings'
 import { windowMachine } from '../ipc'
 import { useAppSettings } from '../settings/useAppSettings'
 import { setRailBadge, useSidebarScope } from '../shell/sidebar-scope'
+import { SIDEBAR_TOGGLE_SELECTOR } from '../shell/sidebar-visibility'
+import { useKeptFocus } from '../theme/kept-focus'
 import { Icon, Spark } from './icons'
 import { ItemActions, ItemHead, ItemMeta, ItemSource } from './parts'
 import { PrepareDialog } from './PrepareDialog'
@@ -84,6 +86,12 @@ export function AssistantSpeech({ sidebarVisible }: { sidebarVisible: boolean })
   // 161), with the count of events the card showed of it. The items stay in the list, in their state; the card speaks
   // again only of what comes after.
   const close = () => closeCard(queue)
+  // The card goes with its buttons: the focus goes to the next card, else to the Assistant's button of the rail, or of
+  // the Sidebar while that is hidden. Open leads to another place, which takes the focus itself.
+  useKeptFocus({
+    in: '.w-asst-say',
+    or: (lost) => (lost.dataset.action === 'open' ? null : ['.w-asst-say__head button', `[data-section-tab="${ASSISTANT_SECTION}"]`, SIDEBAR_TOGGLE_SELECTOR].map((each) => document.querySelector<HTMLElement>(each)).find((each) => each !== null)),
+  })
   useEffect(() => {
     if (card === null) return
     const onKey = (event: KeyboardEvent) => {

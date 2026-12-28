@@ -725,3 +725,54 @@ describe('the time of each message in Chat (worfy-polish ticket 171)', () => {
     expect(within(answer()).getByTestId('transcript-clock').textContent).toBe('16:09')
   })
 })
+
+describe('the section by the keyboard and a screen reader (worfy-polish ticket 530)', () => {
+  const said = (id: string, who: 'you' | 'assistant', text: string, state: 'done' | 'pending' = 'done') => ({ id, at: NOW, who, text, state, reason: 'user' as const, rating: null })
+  const ASKED = [said('m1', 'you', 'What waits?'), said('m2', 'assistant', '', 'pending')]
+  const focus = (element: HTMLElement): void => act(() => element.focus())
+  const tab = (name: RegExp): HTMLElement => screen.getByRole('tab', { name })
+
+  it('Chat is a log: an answer is put whole into a live region that stood before it, and a pending answer has no text of its own', () => {
+    useAssistant.setState({ tab: 'chat' })
+    const { rerender } = render(<AssistantPanel view={view({ conversation: ASKED })} />)
+    const log = screen.getByRole('log', { name: 'Chat with Assistant' })
+    expect(log.textContent).not.toContain('Three things')
+    rerender(<AssistantPanel view={view({ conversation: [ASKED[0]!, said('m2', 'assistant', 'Three things wait for you.')] })} />)
+    expect(screen.getByRole('log')).toBe(log)
+    expect(within(log).getByText('Three things wait for you.')).toBeTruthy()
+    // What is there as the tab opens is not read out: the region comes with it. Another tab has none.
+    act(() => useAssistant.setState({ tab: 'waits' }))
+    expect(screen.queryByRole('log')).toBeNull()
+  })
+
+  it('the tabs are one Tab stop, the arrows walk them, and the panel is named by its tab', async () => {
+    render(<AssistantPanel view={view()} />)
+    expect(screen.getAllByRole('tab').filter((each) => each.tabIndex >= 0)).toEqual([tab(/Waits/u)])
+    focus(tab(/Waits/u))
+    fireEvent.keyDown(tab(/Waits/u), { key: 'ArrowRight' })
+    await waitFor(() => expect(document.activeElement).toBe(tab(/Summary/u)))
+    expect(useAssistant.getState().tab).toBe('summary')
+    expect(screen.getByRole('tabpanel', { name: 'Summary' }).classList.contains('w-asst-body')).toBe(true)
+    fireEvent.click(tab(/Journal/u))
+    expect(useAssistant.getState().tab).toBe('journal')
+  })
+
+  it('Dismiss gives the focus to Dismiss of the next item, and after the last one to the tab', () => {
+    const { rerender } = render(<AssistantPanel view={view()} />)
+    const dismiss = (id: string) => within(card(id)).getByRole('button', { name: 'Dismiss' })
+    focus(dismiss('item-1'))
+    rerender(<AssistantPanel view={view({ items: [RED] })} />)
+    expect(document.activeElement).toBe(dismiss('item-2'))
+    rerender(<AssistantPanel view={view({ items: [] })} />)
+    expect(document.activeElement).toBe(tab(/Waits/u))
+  })
+
+  it('New chat turns inactive with its press: the focus goes to the message field', () => {
+    useAssistant.setState({ tab: 'chat' })
+    const { rerender } = render(<AssistantPanel view={view({ conversation: [said('m1', 'you', 'Hi')] })} />)
+    focus(screen.getByRole('button', { name: 'New chat' }))
+    rerender(<AssistantPanel view={view({ conversation: [said('m1', 'you', 'Hi'), { ...said('l1', 'assistant', CHAT_LINE_TEXT['new-chat']), line: 'new-chat' as const }] })} />)
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'New chat' }).disabled).toBe(true)
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Message to Assistant' }))
+  })
+})

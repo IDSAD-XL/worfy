@@ -15,6 +15,8 @@ import { openSettings } from '../settings/settings-window'
 import { ErrorBoundary } from '../shell/ErrorBoundary'
 import { Button } from '../theme/Button'
 import { GearIcon } from '../theme/GearIcon'
+import { useKeptFocus } from '../theme/kept-focus'
+import { Tab, TabList, TabPanel, Tabs } from '../theme/kit/Tabs'
 import { Tooltip } from '../theme/kit/Tooltip'
 import { shortTime } from './format'
 import { Icon, Spark } from './icons'
@@ -351,6 +353,8 @@ function MessageTime({ at, now }: { at: number; now: number }): ReactElement | n
 
 /** New chat, above the conversation, so in sight while it scrolls: active once the user wrote something below the last line. */
 function ChatBar({ view }: { view: AssistantView }): ReactElement {
+  // The press turns New chat inactive: the next step is to write.
+  useKeptFocus({ in: '.w-asst-chatbar', or: () => document.querySelector<HTMLElement>('.w-asst-composer textarea') })
   const below = view.conversation.slice(view.conversation.findLastIndex((message) => message.line !== undefined) + 1)
   return (
     <div className="w-asst-chatbar">
@@ -388,7 +392,8 @@ function Chat({ view }: { view: AssistantView }): ReactElement {
   // In braces: Chromium may answer scrollIntoView with a Promise, and React calls what an effect returns (worfy-polish 165).
   useEffect(() => { end.current?.scrollIntoView?.({ block: 'end' }) }, [count])
   return (
-    <div data-testid="assistant-chat">
+    // A log, as the chat of a Session: a screen reader reads each answer once, whole, and not what was there at opening.
+    <div role="log" aria-label="Chat with Assistant" data-testid="assistant-chat">
       {count === 0 ? <p className="w-asst-empty">Write to Assistant at any moment: to set it up, or to understand worfy. It answers in the language of the Guide.</p> : null}
       {view.conversation.map((message) => {
         if (message.line !== undefined) {
@@ -555,27 +560,29 @@ export function AssistantPanel({ view }: { view: AssistantView }): ReactElement 
     if (focus === null) return
     body.current?.querySelector(`[data-item-id="${CSS.escape(focus)}"]`)?.scrollIntoView?.({ block: 'center' })
   }, [focus, tab])
+  // Dismiss, Dislike and the like take their row away: the next one, or without one the tab, has the focus.
+  useKeptFocus({ in: '.w-asst-body', rows: '.w-asst-item, .w-asst-change, .w-asst-gone, .w-asst-hidden', or: () => document.querySelector<HTMLElement>('.w-asst-tabs [aria-selected="true"]') })
   return (
-    <div className="w-asst">
+    <Tabs className="w-asst" value={tab} onValueChange={(next) => useAssistant.setState({ tab: next, focus: null })}>
       <Status view={view} />
-      <div className="w-asst-tabs" role="tablist" aria-label="Assistant">
+      <TabList className="w-asst-tabs" aria-label="Assistant">
         {TABS.map((each) => (
-          <button key={each.tab} type="button" role="tab" aria-selected={tab === each.tab} data-tab={each.tab} onClick={() => useAssistant.setState({ tab: each.tab, focus: null })}>
+          <Tab key={each.tab} value={each.tab} data-tab={each.tab}>
             {each.label}
             {each.tab === 'waits' && view.items.length > 0 ? <span className="w-asst-tabs__count">{view.items.length}</span> : null}
-          </button>
+          </Tab>
         ))}
-      </div>
+      </TabList>
       {tab === 'chat' && view.conversation.length > 0 ? <ChatBar view={view} /> : null}
-      <div ref={body} className="w-asst-body" role="tabpanel">
+      <TabPanel ref={body} value={tab} className="w-asst-body">
         {view.offer.owed ? <OfferCard /> : null}
         {/* A throw in one tab stays in it (worfy-polish 163); the key gives each tab its own boundary. */}
         <ErrorBoundary key={tab} scope="tab" name={`assistant-${tab}`}>
           {tab === 'waits' ? <Waits view={view} /> : tab === 'summary' ? <Summary view={view} /> : tab === 'journal' ? <Journal view={view} /> : <Chat view={view} />}
         </ErrorBoundary>
-      </div>
+      </TabPanel>
       <UsageLine view={view} />
       <Composer on={view.on} />
-    </div>
+    </Tabs>
   )
 }

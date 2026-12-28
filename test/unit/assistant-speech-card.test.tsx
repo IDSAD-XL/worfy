@@ -364,4 +364,43 @@ describe('the speech card never runs past the window edge (worfy-polish 246)', (
     expect(css).toMatch(/\.w-asst-say > \.w-asst-say__inner > \.w-asst-actions \{[^}]*flex: none;/u)
     expect(css).toMatch(/\.w-asst-say__more \{[^}]*flex: none;/u)
   })
+  // worfy-polish ticket 530.
+  it('Close by the keyboard gives the focus to the Assistant button of the rail, without one to the button of the Sidebar; Open leaves it to what it opened', async () => {
+    const rail = document.createElement('button')
+    rail.dataset['sectionTab'] = 'AssistantSection'
+    const toggle = document.createElement('button')
+    toggle.dataset['sidebarToggle'] = ''
+    document.body.append(toggle, rail)
+    const press = (name: string): void => {
+      const button = screen.getByRole('button', { name })
+      act(() => button.focus())
+      fireEvent.click(button)
+    }
+    try {
+      main.closedOnce = true
+      main.items = [item('a')]
+      await launch()
+      press('Close')
+      expect(card()).toBeNull()
+      expect(document.activeElement).toBe(rail)
+      rail.remove()
+      quit()
+
+      main.items = [item('b')]
+      await launch()
+      press('Close')
+      expect(document.activeElement).toBe(toggle)
+      quit()
+
+      act(() => toggle.blur())
+      main.items = [{ ...item('c'), open: { kind: 'url', url: 'https://example.com/c' } }]
+      await launch()
+      press('Open')
+      expect(card()).toBeNull()
+      expect(document.activeElement).toBe(document.body)
+    } finally {
+      rail.remove()
+      toggle.remove()
+    }
+  })
 })
