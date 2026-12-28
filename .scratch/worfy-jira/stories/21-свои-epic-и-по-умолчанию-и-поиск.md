@@ -11,7 +11,7 @@ Kind: pr · Epic: worfy-jira · Ticket: 21 · PR: - · Language: ru
 
 ## 2. Весь JQL составляет одно место
 
-Code: `src/main/jira/open-epics.ts:21-40` · key lines: 23, 26, 37
+Code: `src/main/jira/open-epics.ts:21-41` · key lines: 23, 26, 38
 
 ```ts
 export const OPEN_EPICS_JQL = Object.freeze({
@@ -26,7 +26,8 @@ export const OPEN_EPICS_JQL = Object.freeze({
   /**
    * The open epics with every one of `words` in the title, each the start of a word there. Tried on a real site on
    * 2026-12-28: Jira does not index small words such as «of». It passes over one beside others, but with a star nothing
-   * matches it. So three forms are asked for: every word unfinished, the last one alone, none. In lower case `OR` and `NOT` are words.
+   * matches it, nor a word with an apostrophe. So three forms are asked for: every word unfinished, the last one alone,
+   * none. In lower case `OR` and `NOT` are words.
    */
   found: (words: readonly string[]): string => {
     const whole = words.join(' ').toLowerCase()
@@ -65,7 +66,7 @@ export function searchWords(text: string): { words: string[] } | { problem: stri
 
 ## 4. Epic находится по задачам человека
 
-Code: `src/main/jira/open-epics.ts:91-108` · key lines: 96, 99, 106, 107
+Code: `src/main/jira/open-epics.ts:92-109` · key lines: 97, 100, 107, 108
 
 ```ts
 async function assignedWork(client: JiraClient, site: JiraSite): Promise<AssignedWork> {
@@ -96,7 +97,7 @@ async function assignedWork(client: JiraClient, site: JiraSite): Promise<Assigne
 
 ## 5. Одна страница одного списка
 
-Code: `src/main/jira/open-epics.ts:126-142` · key lines: 128, 133, 139
+Code: `src/main/jira/open-epics.ts:127-143` · key lines: 129, 134, 140
 
 ```ts
 export async function readOpenEpics(client: JiraClient, site: JiraSite, list: OpenEpicsList, from: OpenEpicsAt | null): Promise<OpenEpicsRead> {
@@ -149,7 +150,7 @@ Code: `src/renderer/jira/OpenEpics.tsx:190-199` · key lines: 193, 195, 198
 
 ## 7. Поле само понимает, что в нём
 
-Code: `src/renderer/jira/JiraView.tsx:198-206` · key lines: 200, 201, 203, 205
+Code: `src/renderer/jira/JiraView.tsx:201-209` · key lines: 203, 204, 206, 208
 
 ```tsx
   const submit = (event: FormEvent): void => {
@@ -163,29 +164,29 @@ Code: `src/renderer/jira/JiraView.tsx:198-206` · key lines: 200, 201, 203, 205
   }
 ```
 
-- Что делает: ключ или адрес открывает задачу, как раньше; адресу без `https://` он дописывается. Остальное ищется словами, а если искать нельзя, поле говорит почему.
+- Что делает: ключ или адрес открывает задачу, как раньше; адресу без `https://` он дописывается. Адрес — это текст без пробелов, в котором перед первым `/` есть точка или порт. Остальное ищется словами, а если искать нельзя, поле говорит почему.
 - Почему здесь: Ticket велит держать ключ, адрес и слова в одном поле и искать только по Enter или «Search».
 - Без него: слова отправлялись бы в открытие по ключу и всегда получали бы отказ.
 - Требование: [Что строить](../issues/21-свои-epic-и-по-умолчанию-и-поиск.md#что-строить)
-- Риски и пробелы test-ов: слово, похожее на ключ, открывается как ключ; об этом сказано в документации.
+- Риски и пробелы test-ов: слово, похожее на ключ, открывается как ключ; об этом сказано в документации. Слова вида «Node.js/Deno» без пробелов поле примет за адрес и скажет, что задачи в нём нет.
 
 ## 8. Как проверено
 
-- `jira-open-epics.test.ts` и `jira-open-epics-view.test.tsx`, каждый отдельно с `--repeats 9`: exit 0. Вместе им один раз не хватило 4 ГБ памяти: каждый test загружает модули заново, около 6,5 МБ.
-- Все test-ы Jira и `link-access`: exit 0, 844. Все test-ы, которые читают таблицы стилей: exit 0, 2014.
-- Первый раунд: 28 mutant-ов, 27 красных, условие выжившего убрано из кода. Потом 18, все красные.
-- Orchestrator на тестовом сайте: полное название с «of», «to» и «and» находят формы без звёздочки у этих слов; «reports» и «expor repor csv» находит первая форма.
-- Проверка типов всех четырёх проектов и `pnpm lint`: exit 0.
+- `jira-open-epics.test.ts` и `jira-open-epics-view.test.tsx`, каждый отдельно с `--repeats 9`: exit 0. Listener-ы `focus` прежних окон держали модули каждого test-а; теперь test их снимает, и после 375 повторов занято 426 МБ вместо 2499.
+- Все test-ы Jira и `link-access`: exit 0, 872. Все test-ы, которые читают таблицы стилей: exit 0, 2014, до доработок; таблицы с тех пор не менялись.
+- Первый раунд: 28 mutant-ов, 27 красных, условие выжившего убрано из кода. Потом 28, все красные, для одного из них сначала пришлось добавить test.
+- Orchestrator на тестовом сайте: полное название с «of», «to» и «and» находят формы без звёздочки у этих слов; «reports» и «expor repor csv» находит первая форма. Названия с апострофом, «v2.0», «C++/Go», русское и японское тоже находятся.
+- Проверка типов всех четырёх проектов и eslint изменённых файлов: exit 0. Весь `pnpm lint`: exit 0 до двух последних исправлений.
 - Не запускались: весь `pnpm test`, gate fast, e2e, Windows.
 
 ## Проверить себя
 
 1. Почему Mine не обходится одним запросом про исполнителя epic-а?
    - Ответ: epic часто ничей. worfy сначала берёт задачи человека и по их ключам `parent` находит epic-и.
-   - Строки: `src/main/jira/open-epics.ts:105-107`
+   - Строки: `src/main/jira/open-epics.ts:106-108`
 2. Что будет, если Jira пришлёт `parent` с ключом, в котором есть кавычка?
    - Ответ: ответ не пройдёт проверку формы, а место, где составляется JQL, проверяет ключ ещё раз и не пропустит его. В запрос он не попадёт.
    - Строки: `src/main/jira/open-epics.ts:26`
 3. Человек нажал «Show more» в Mine, а перед этим ему назначили ещё одну задачу. Появится ли её epic на следующей странице?
    - Ответ: нет. Следующая страница относится к тому же запросу с прежними ключами. Новый epic придёт по Refresh.
-   - Строки: `src/main/jira/open-epics.ts:128-133`
+   - Строки: `src/main/jira/open-epics.ts:129-134`
