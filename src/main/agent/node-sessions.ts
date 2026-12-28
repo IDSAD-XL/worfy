@@ -780,7 +780,11 @@ export class NodeSessions {
     })
     if (!verdict.resumable) throw new Error(verdict.label)
     const account = check === null ? null : check.account
-    return this.launch(projectId, this.liveNode(projectId, node, sessionId, vendor, account), verdict.cwd, sessionId, vendor, account, kind)
+    // The Node as the Layout has it now: the reads above take a while, and Remove is open meanwhile. A Session launched
+    // for a Node that is gone would run where nothing shows it, and a second Resume would be refused as already open.
+    const now = node && this.deps.layout.get(projectId).layout.nodes.find((each) => each.id === node.id)
+    if (node && !now) throw new NodeGoneError(`${node.id} was removed from the Canvas before its Session resumed`)
+    return this.launch(projectId, this.liveNode(projectId, now, sessionId, vendor, account), verdict.cwd, sessionId, vendor, account, kind)
   }
 
   /** The Vendor account the Project uses for `vendor` now; null when the app records none (deps.account absent). */
