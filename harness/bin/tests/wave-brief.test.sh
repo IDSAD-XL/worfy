@@ -261,6 +261,18 @@ brief e --save; rc=$?
 brief d --save "$(tn "$RUNS/d-wave-20261029T080000Z")"; rc=$?
 [ "$rc" = 0 ] && grep -q '^# Wave brief: d ' "$RUNS/d-wave-20261029T080000Z/wave-brief.txt" && sed -n 2p "$T/out" | grep -qx 'Next wave: no command: every ticket of the epic is done' \
     && ok "--save: a run folder that is not there yet is made" || bad "--save, new folder: exit $rc: $(cat "$T/out" "$T/err")"
+# saved again, the file is replaced whole; a link of its name is replaced too, and the file it points at keeps its text
+D1="$RUNS/d-wave-20261029T080000Z"
+printf 'old\n' >"$D1/wave-brief.txt"
+brief d --save "$(tn "$D1")"; rc=$?
+[ "$rc" = 0 ] && grep -q '^# Wave brief: d ' "$D1/wave-brief.txt" && ! grep -qx 'old' "$D1/wave-brief.txt" \
+    && ok "--save: a second save replaces the brief" || bad "--save, again: exit $rc: $(cat "$T/out" "$T/err")"
+printf 'mine\n' >"$T/outside.txt"; rm -f "$D1/wave-brief.txt"
+if ln -s "$T/outside.txt" "$D1/wave-brief.txt" 2>/dev/null && [ -L "$D1/wave-brief.txt" ]; then
+    brief d --save "$(tn "$D1")"; rc=$?
+    [ "$rc" = 0 ] && [ ! -L "$D1/wave-brief.txt" ] && grep -q '^# Wave brief: d ' "$D1/wave-brief.txt" && [ "$(cat "$T/outside.txt")" = mine ] \
+        && ok "--save: a link of the file's name is replaced, not followed" || bad "--save, a link of the file: exit $rc: $(cat "$T/out" "$T/err") outside: $(cat "$T/outside.txt")"
+fi
 
 # the next wave merged nothing and saves without --land by a redirection, as before --save: the shell creates its
 # wave-brief.txt empty before wave-brief runs, and that empty file must not hide the state file the brief before it named
