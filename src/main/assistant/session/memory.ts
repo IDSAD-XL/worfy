@@ -131,6 +131,20 @@ export function memoryDigests(view: MemoryView): Record<string, string> {
   ])
 }
 
+/**
+ * What a conversation that knew `told` (null: nothing) knows once it was told `shown`, the part of `view` its message
+ * carries: an entry left out for the size of the message is as it knew it, so the next message carries it (worfy-polish 519).
+ */
+export function memoryKnown(view: MemoryView, told: Readonly<Record<string, string>> | null, shown: MemoryView | null): Record<string, string> {
+  const known = memoryDigests(view)
+  for (const key of shown === null ? [] : memoryForPrompt(shown).keysLeftOut) {
+    const before = told?.[key]
+    if (before === undefined) delete known[key]
+    else known[key] = before
+  }
+  return known
+}
+
 /** What a conversation that knows `told` (memoryDigests) was not told of `view`. */
 export function memoryChanges(view: MemoryView, told: Readonly<Record<string, string>>): MemoryChanges {
   const now = memoryDigests(view)
@@ -172,8 +186,8 @@ export interface PromptMemory {
 type Dated = 'proposals' | 'commitments' | 'answers'
 type Entry = { [K in Dated]: { list: K; at: string; value: PromptMemory[K][number] } }[Dated]
 
-/** `view` within `maxChars` characters, and how many entries of each dated list stayed out (the oldest). */
-export function memoryForPrompt(view: MemoryView, maxChars: number = MEMORY_PROMPT_MAX_CHARS): { memory: PromptMemory; leftOut: Record<Dated, number> } {
+/** `view` within `maxChars` characters, how many entries of each dated list stayed out (the oldest), and their keys (memoryDigests). */
+export function memoryForPrompt(view: MemoryView, maxChars: number = MEMORY_PROMPT_MAX_CHARS): { memory: PromptMemory; leftOut: Record<Dated, number>; keysLeftOut: string[] } {
   const memory: PromptMemory = {
     pauseAfter: view.pauseAfter,
     duties: view.duties,
@@ -192,6 +206,7 @@ export function memoryForPrompt(view: MemoryView, maxChars: number = MEMORY_PROM
     ...view.answers.map((each): Entry => ({ list: 'answers', at: each.at, value: { ...each, topic: note(each.topic), text: note(each.text) } })),
   ].sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0))
   const leftOut: Record<Dated, number> = { proposals: 0, commitments: 0, answers: 0 }
+  const keysLeftOut: string[] = []
   let size = JSON.stringify(memory).length
   let full = false
   for (const entry of entries) {
@@ -200,10 +215,11 @@ export function memoryForPrompt(view: MemoryView, maxChars: number = MEMORY_PROM
     full = full || size + cost > maxChars
     if (full) {
       leftOut[entry.list] += 1
+      keysLeftOut.push(`${entry.list} ${entry.value.id}`)
       continue
     }
     ;(memory[entry.list] as unknown[]).push(entry.value)
     size += cost
   }
-  return { memory, leftOut }
+  return { memory, leftOut, keysLeftOut }
 }

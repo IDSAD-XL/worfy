@@ -9,9 +9,10 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import type { LimitsState } from '../../src/shared/agent/limits'
 import type { AttentionItem } from '../../src/shared/assistant/attention'
 import type { AssistantSessionSpec } from '../../src/main/vendors/claude/assistant-session'
+import type { WakeLoopOptions } from '../../src/main/assistant/wake/loop'
 import type { AssistantWake } from '../../src/main/assistant/wake/planner'
 
-const app = vi.hoisted(() => ({ limits: { windows: {} } as LimitsState, started: [] as { spec: AssistantSessionSpec; prompt: string }[], refused: false, items: [] as AttentionItem[], onWake: null as ((wake: AssistantWake) => void) | null }))
+const app = vi.hoisted(() => ({ limits: { windows: {} } as LimitsState, started: [] as { spec: AssistantSessionSpec; prompt: string }[], refused: false, items: [] as AttentionItem[], onWake: null as WakeLoopOptions['onWake'] | null }))
 
 const temp = mkdtempSync(join(tmpdir(), 'worfy-assistant-chat-app-'))
 vi.stubEnv('WORFY_DATA_DIR', temp)
@@ -27,11 +28,11 @@ vi.mock('../../src/main/agent/limits', async (original) => ({ ...(await original
 vi.mock('../../src/main/assistant/core/app', async (original) => ({ ...(await original<object>()), appAttentionCore: () => ({ items: (scope: string | null) => (scope === null ? app.items : []) }) }))
 vi.mock('../../src/main/assistant/actions/app', () => ({ startClosedList: () => () => undefined }))
 vi.mock('../../src/main/assistant/wake/app', () => ({
-  startAssistantWake: (onWake: (wake: AssistantWake) => void) => (app.onWake = onWake, {
+  startAssistantWake: (onWake: WakeLoopOptions['onWake']) => (app.onWake = onWake, {
     escalate: () => null,
     userMessage: () => {
       const wake: AssistantWake = { type: 'wake', id: 'user-1', reason: 'user', at: Date.now(), items: [] }
-      onWake(wake)
+      onWake(wake, () => undefined)
       return wake
     },
     stop: () => undefined,
@@ -124,7 +125,7 @@ describe('the Chat of the running app', () => {
     const item = (source: 'slack' | 'jira'): AttentionItem => ({ id: `${source}-item`, source, projectId: null, subject: { kind: 'message', id: `${source}-1`, label: `${source} label` }, kind: 'message', text: `text of ${source}`, startedAt: at, updatedAt: at, revision: 'r1', state: 'new', duty: `source:${source}`, events: 1 })
     app.items = [item('slack'), item('jira')]
     appDuties().configure('source:slack', { enabled: false })
-    app.onWake!({ type: 'wake', id: 'batch-1', reason: 'batch', at, items: [] })
+    app.onWake!({ type: 'wake', id: 'batch-1', reason: 'batch', at, items: [] }, () => undefined)
     await vi.advanceTimersByTimeAsync(0)
     expect(app.started).toHaveLength(1)
     expect(app.started[0]?.prompt).toContain('Open items worfy cannot re-check (1)')

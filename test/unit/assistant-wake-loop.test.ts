@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AttentionItem } from '../../src/shared/assistant/attention'
 import type { WorkHours } from '../../src/shared/assistant/schedule/work-hours'
 import { MAX_TIMER_MS } from '../../src/main/assistant/schedule/scheduler'
-import { fileWakeStore, LOOK_AFTER_ERROR_MS, onResume, onSettingsChange, runWakeLoop, type WakeLoop } from '../../src/main/assistant/wake/loop'
+import { fileWakeStore, LOOK_AFTER_ERROR_MS, onResume, onSettingsChange, runWakeLoop, type WakeLoop, type WakeLoopOptions } from '../../src/main/assistant/wake/loop'
 import { BATCH_GATHER_MS, WakePlanner, type AssistantWake } from '../../src/main/assistant/wake/planner'
 import { removeTestTree } from '../remove'
 
@@ -38,7 +38,7 @@ afterEach(() => {
   removeTestTree(dir)
 })
 
-function start(onWake: (wake: AssistantWake) => void, log?: (message: string) => void): WakeLoop {
+function start(onWake: WakeLoopOptions['onWake'], log?: (message: string) => void): WakeLoop {
   const planner = new WakePlanner({
     now: () => Date.now(),
     items: () => items,
@@ -94,12 +94,15 @@ describe('runWakeLoop', () => {
     expect(wakes[2]?.items.map((item) => item.id)).toEqual([pr.id])
   })
 
-  it('keeps what it handed over in its file, so a restart does not wake for it again', async () => {
+  it('keeps what a Session answered to in its file, so a restart does not wake for it again', async () => {
     vi.setSystemTime(wed(8))
     arrive()
     vi.setSystemTime(wed(10))
     const first: AssistantWake[] = []
-    start((wake) => first.push(wake))
+    start((wake, ended) => {
+      first.push(wake)
+      ended({ answered: true })
+    })
     expect(first.map((wake) => wake.reason)).toEqual(['morning'])
     expect(JSON.parse(readFileSync(join(dir, 'assistant', 'wake.json'), 'utf8'))).toMatchObject({ morningDay: '2026-11-25' })
     loops.splice(0).forEach((loop) => loop.stop())

@@ -13,7 +13,7 @@ import type { AttentionItem } from '../../src/shared/assistant/attention'
 import { ASSISTANT_DAILY_WAKE_LIMIT } from '../../src/shared/assistant/budget'
 import type { WorkHours } from '../../src/shared/assistant/schedule/work-hours'
 import { AssistantUsageLedger } from '../../src/main/assistant/budget/ledger'
-import { BATCH_GATHER_MS, BATCH_SPACING_MS, memoryWakeStore, WakePlanner, type WakeStore } from '../../src/main/assistant/wake/planner'
+import { BATCH_GATHER_MS, BATCH_SPACING_MS, memoryWakeStore, WAKE_TRIES_MAX, WakePlanner, wakeStateSchema, type AssistantWake, type WakeDecision, type WakeEnd, type WakeStore } from '../../src/main/assistant/wake/planner'
 import { removeTestTree } from '../remove'
 
 const MINUTE = 60_000
@@ -65,6 +65,15 @@ afterEach(() => removeTestTree(dir))
 function planner(): WakePlanner {
   return new WakePlanner({ now: () => clock, items: () => items, visible: (all) => all.filter((item) => !hidden.has(item.id)), workHours: () => hours, limits: () => limits, ledger, store })
 }
+
+/** The Session of `decision` answered. */
+function answered(from: WakePlanner, decision: WakeDecision | null): void {
+  from.settle((decision as AssistantWake).id, { answered: true })
+}
+/** It did not, as at a crash of it; `outside`: for the Limits (`until`), the network or the service. */
+const NO_ANSWER: WakeEnd = { answered: false, why: 'no-answer', outside: false, until: null }
+const OFFLINE: WakeEnd = { ...NO_ANSWER, outside: true }
+const idsOf = (decision: WakeDecision | null): string[] | null => (decision?.type === 'wake' ? decision.items.map((item) => item.id) : null)
 
 let serial = 0
 /** An item of the attention core that arrived at the clock's now. */
@@ -436,13 +445,17 @@ describe('the morning wake', () => {
   it('is not repeated after a restart the same day', () => {
     arrive()
     clock = wed(9)
-    expect(planner().evaluate()).toMatchObject({ type: 'wake', reason: 'morning' })
+    const first = planner()
+    const morning = first.evaluate()
+    expect(morning).toMatchObject({ type: 'wake', reason: 'morning' })
+    answered(first, morning)
     const pr = arrive()
     clock = wed(9) + BATCH_SPACING_MS
     const restarted = planner()
     const batch = restarted.evaluate()
     expect(batch).toMatchObject({ type: 'wake', reason: 'batch' })
     expect(batch?.type === 'wake' && batch.items.map((item) => item.id)).toEqual([pr.id])
+    answered(restarted, batch)
     clock = wed(12)
     expect(planner().evaluate()).toBeNull()
   })
@@ -503,7 +516,8 @@ describe('a message of the user', () => {
     expect(decision).toMatchObject({ type: 'wake', reason: 'user', at: clock })
     expect(decision.items.map((item) => item.id)).toEqual([pr.id])
     expect(wakesNoted()).toHaveLength(before)
-    // The items it carried are handed over: no morning wake carries them again.
+    // The items it was answered with are told: no morning wake carries them again.
+    answered(wake, decision)
     clock = thu(9)
     limits = { windows: {} }
     ledger = new AssistantUsageLedger({ dataDir: dir, now: () => clock })
@@ -652,5 +666,218 @@ describe('an item the user put out of sight wakes nothing (worfy-polish 446)', (
     clock = wed(12, 45)
     const back = wake.evaluate()
     expect(back?.type === 'wake' && back.items.map((item) => item.id)).toEqual([second.id])
+  })
+})
+
+describe('a wake that got no answer (worfy-polish 519)', () => {
+  /** A planner whose night item went with the morning wake of Wednesday 09:00, not answered yet. */
+  function morning() {
+    const wake = planner()
+    const night = arrive()
+    clock = wed(9)
+    const first = wake.evaluate()
+    expect([first, idsOf(first)]).toEqual([expect.objectContaining({ reason: 'morning' }), [night.id]])
+    return { wake, night, first: first as AssistantWake }
+  }
+
+  it('under way, its items go with no other wake, automatic or of the user, and no second morning wake goes', () => {
+    const { wake } = morning()
+    // Hidden until now, it waits since before the work hours too.
+    const other = arrive({ updatedAt: wed(8), startedAt: wed(8) })
+    expect(wake.userMessage().items.map((item) => item.id)).toEqual([other.id])
+    clock = wed(12)
+    expect(wake.evaluate()).toBeNull()
+    // Waiting since before the work hours, it would go with a morning wake: that one is under way.
+    other.events = 2
+    const batch = wake.evaluate()
+    expect([batch, idsOf(batch)]).toEqual([expect.objectContaining({ reason: 'batch' }), [other.id]])
+  })
+
+  it('its items wait again and go once more after BATCH_SPACING_MS, as the morning wake they were; answered, never again', () => {
+    const { wake, night, first } = morning()
+    clock = wed(9, 1)
+    wake.settle(first.id, OFFLINE)
+    clock = wed(9, 1) + BATCH_SPACING_MS - 1
+    expect(wake.evaluate()).toBeNull()
+    expect(wake.nextCheckAt()).toBe(wed(9, 1) + BATCH_SPACING_MS)
+    clock += 1
+    const second = wake.evaluate()
+    expect([second, idsOf(second)]).toEqual([expect.objectContaining({ reason: 'morning' }), [night.id]])
+    answered(wake, second)
+    for (const from of [wake, planner()]) for (const at of [wed(12), thu(9), thu(12)]) {
+      clock = at
+      expect(from.evaluate()).toBeNull()
+    }
+    expect(store.read()).toMatchObject({ morningDay: '2026-11-25', underWay: [], again: {} })
+  })
+
+  it('an urgent one goes again at night too, and the timer knows when; so does one the closed list did not help with', () => {
+    const wake = planner()
+    wake.evaluate()
+    clock = wed(3, 10)
+    const stop = runStopped()
+    const quiet = arrive({ state: 'seen' })
+    const first = wake.escalate(quiet.id)
+    expect(idsOf(first)?.sort()).toEqual([stop.id, quiet.id].sort())
+    wake.settle((first as AssistantWake).id, OFFLINE)
+    expect(wake.evaluate()).toBeNull()
+    expect(wake.nextCheckAt()).toBe(wed(4, 10))
+    clock = wed(4, 10)
+    const second = wake.evaluate()
+    expect(second).toMatchObject({ reason: 'urgent' })
+    expect(idsOf(second)?.sort()).toEqual([stop.id, quiet.id].sort())
+    answered(wake, second)
+    clock = wed(6)
+    expect(wake.evaluate()).toBeNull()
+  })
+
+  it('refused by the Limits, it waits for their reset; when worfy knows of the refusal, no longer than it lasts', () => {
+    const wake = planner()
+    wake.evaluate()
+    clock = wed(3, 10)
+    runStopped()
+    const refused: WakeEnd = { answered: false, why: 'limits', outside: true, until: wed(8) }
+    wake.settle((wake.evaluate() as AssistantWake).id, refused)
+    clock = wed(7, 59)
+    expect(wake.evaluate()).toBeNull()
+    expect(wake.nextCheckAt()).toBe(wed(8))
+    clock = wed(8)
+    limits = { windows: { five_hour: window({ status: 'rejected', utilization: 1, resetsAt: wed(12) / 1000 }) } }
+    // The wake the gate lets go at the reset, refused again: now by what worfy knows.
+    limits.windows.five_hour!.status = 'allowed_warning'
+    const again = wake.evaluate() as AssistantWake
+    limits.windows.five_hour!.status = 'rejected'
+    wake.settle(again.id, { ...refused, until: wed(12) })
+    expect(wake.evaluate()).toMatchObject({ type: 'held', verdict: { reason: 'limits', until: wed(12) } })
+    // The Limits were reset before their time.
+    limits = { windows: { five_hour: window() } }
+    expect(wake.evaluate()).toMatchObject({ type: 'wake', reason: 'urgent' })
+  })
+
+  it('a wake worfy ended during waits again for the next worfy, an hour after it went, from an old file too', () => {
+    const { night } = morning()
+    clock = wed(9, 2)
+    const next = planner()
+    expect(next.evaluate()).toBeNull()
+    // The look wrote it: a third worfy counts one lost wake, not two.
+    expect(store.read()).toMatchObject({ underWay: [], again: { [night.id]: { tries: 1, notBefore: wed(10) } } })
+    clock = wed(10)
+    expect(idsOf(next.evaluate())).toEqual([night.id])
+    // A file of a worfy before this ticket holds neither field.
+    const { underWay, again, ...old } = store.read()!
+    expect([underWay, again]).toEqual([expect.any(Array), expect.any(Object)])
+    expect(wakeStateSchema.parse(old)).toEqual(old)
+    store = memoryWakeStore({ ...old, delivered: { [night.id]: 1 }, pendingSince: {} })
+    clock = wed(12)
+    expect(planner().evaluate()).toBeNull()
+  })
+
+  it(`an item the Session breaks on each time is given up after ${WAKE_TRIES_MAX} wakes, with a line in the log; a new event in it wakes again`, () => {
+    const logged: string[] = []
+    const wake = new WakePlanner({ now: () => clock, items: () => items, workHours: () => hours, limits: () => limits, ledger, store, log: (message) => logged.push(message) })
+    wake.evaluate()
+    clock = wed(9)
+    const bad = arrive()
+    for (let hour = 10; hour < 18; hour++) {
+      clock = wed(hour)
+      const decision = wake.evaluate()
+      if (decision?.type === 'wake') wake.settle(decision.id, NO_ANSWER)
+    }
+    expect(wakesNoted()).toHaveLength(WAKE_TRIES_MAX)
+    expect(logged).toHaveLength(WAKE_TRIES_MAX)
+    expect(logged.at(-1)).toContain('1 given up')
+    clock = thu(10)
+    Object.assign(bad, { events: 2, updatedAt: clock })
+    expect(wake.evaluate()).toBeNull()
+    clock = thu(10) + BATCH_GATHER_MS
+    expect(idsOf(wake.evaluate())).toEqual([bad.id])
+  })
+
+  it('without the network the tries are not counted: a day later the item still goes', () => {
+    const { wake, night, first } = morning()
+    wake.settle(first.id, OFFLINE)
+    for (let hour = 10; hour < 17; hour++) {
+      clock = wed(hour)
+      const decision = wake.evaluate()
+      expect(idsOf(decision)).toEqual([night.id])
+      wake.settle((decision as AssistantWake).id, OFFLINE)
+    }
+    clock = thu(9)
+    expect(idsOf(wake.evaluate())).toEqual([night.id])
+  })
+
+  it('a message of the user takes at once what the network or the Limits kept back, never what a Session broke on', () => {
+    const { wake, night, first } = morning()
+    wake.settle(first.id, OFFLINE)
+    const second = wake.userMessage()
+    expect(idsOf(second)).toEqual([night.id])
+    wake.settle(second.id, NO_ANSWER)
+    clock = wed(9, 5)
+    expect(idsOf(wake.userMessage())).toEqual([])
+    clock = wed(10, 5)
+    expect(idsOf(wake.evaluate())).toEqual([night.id])
+  })
+
+  it('an event that came during the wake waits as a new one, whatever became of the wake', () => {
+    const { wake, night, first } = morning()
+    clock = wed(9, 1)
+    Object.assign(night, { events: 2, updatedAt: clock })
+    expect(wake.evaluate()).toBeNull()
+    answered(wake, first)
+    clock = wed(9) + BATCH_SPACING_MS
+    const batch = wake.evaluate()
+    expect([batch, idsOf(batch)]).toEqual([expect.objectContaining({ reason: 'batch' }), [night.id]])
+  })
+
+  it('an end the file does not take is known all the same, and the next look writes it', () => {
+    const { first } = morning()
+    const kept = store
+    let full = false
+    store = { read: () => kept.read(), write: (state) => (full ? raise() : kept.write(state)) }
+    const raise = (): never => {
+      throw new Error('EPERM')
+    }
+    const logged: string[] = []
+    clock = wed(10)
+    const wake = new WakePlanner({ now: () => clock, items: () => items, workHours: () => hours, limits: () => limits, ledger, store, log: (message) => logged.push(message) })
+    const again = wake.evaluate() as AssistantWake
+    expect(again.items.map((item) => item.id)).toEqual(first.items.map((item) => item.id))
+    full = true
+    expect(() => wake.settle(again.id, { answered: true })).not.toThrow()
+    expect(kept.read()?.underWay).toHaveLength(1)
+    full = false
+    clock = wed(12)
+    expect(wake.evaluate()).toBeNull()
+    expect(kept.read()).toMatchObject({ underWay: [], delivered: { [again.items[0]!.id]: 1 } })
+  })
+
+  it('a message of the user goes, with what waits, when the file cannot be written; without it, when the items cannot be read, and forgets nothing', () => {
+    clock = wed(23)
+    const night = arrive()
+    let broken: 'file' | 'items' | null = null
+    const logged: string[] = []
+    const kept = store
+    const raise = (): never => {
+      throw new Error('EPERM')
+    }
+    const wake = new WakePlanner({
+      now: () => clock,
+      items: () => (broken === 'items' ? raise() : items),
+      workHours: () => hours,
+      limits: () => limits,
+      ledger,
+      store: { read: () => kept.read(), write: (state) => (broken === 'file' ? raise() : kept.write(state)) },
+      log: (message) => logged.push(message),
+    })
+    wake.evaluate()
+    broken = 'file'
+    const message = wake.userMessage()
+    expect(idsOf(message)).toEqual([night.id])
+    broken = null
+    answered(wake, message)
+    broken = 'items'
+    expect(idsOf(wake.userMessage())).toEqual([])
+    expect(kept.read()?.delivered).toEqual({ [night.id]: 1 })
+    expect(logged).toEqual([expect.stringContaining('was not written'), expect.stringContaining('could not be read')])
   })
 })

@@ -70,6 +70,8 @@ export type AttentionListener = (scope: string | null, items: readonly Attention
 
 const sameSubject = (a: AttentionSubject, b: AttentionSubject): boolean => a.kind === b.kind && a.id === b.id && a.run === b.run
 const keyOf = (source: AttentionSource | 'condition', id: string, revision: string): string => `${source}\0${id}\0${revision}`
+/** The scope in the ids of its items: `<scope>|<subject>|…`. */
+export const scopeName = (scope: string | null): string => scope ?? 'machine'
 const isOpen = (item: AttentionItem): boolean => OPEN_STATES.includes(item.state)
 
 const formats = new Map<string, Intl.DateTimeFormat>()
@@ -361,7 +363,7 @@ export class AttentionCore {
   }
 
   private fresh(event: Omit<AttentionEvent, 'at'>, at: number, now: number): Omit<AttentionItem, 'events'> {
-    const id = [event.projectId ?? 'machine', event.subject.kind, event.subject.id, event.kind, at].join('|')
+    const id = [scopeName(event.projectId), event.subject.kind, event.subject.id, event.kind, at].join('|')
     return {
       id,
       source: event.source,

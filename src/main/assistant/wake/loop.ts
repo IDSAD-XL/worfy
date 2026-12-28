@@ -5,7 +5,7 @@
 import { join } from 'node:path'
 import { readJsonFile, writeJsonFile } from '../../storage/json-file'
 import { MAX_TIMER_MS, type PowerEvents } from '../schedule/scheduler'
-import { wakeStateSchema, type AssistantWake, type WakeDecision, type WakePlanner, type WakeStore } from './planner'
+import { wakeStateSchema, type AssistantWake, type WakeDecision, type WakeEnd, type WakePlanner, type WakeStore } from './planner'
 
 /** How long the loop waits after a look that failed (the planner's file could not be written, a source could not be read) before the next one. */
 export const LOOK_AFTER_ERROR_MS = 60_000
@@ -45,8 +45,11 @@ export function onSettingsChange(settings: { on(event: 'changed', listener: () =
 export interface WakeLoopOptions {
   planner: WakePlanner
   now: () => number
-  /** Starts the Session of a wake; a throw is logged, the wake stays handed over and counted. */
-  onWake: (wake: AssistantWake) => void
+  /**
+   * Starts the Session of a wake and tells `ended` how it ended: until then its items count as neither told nor waiting. A
+   * throw is logged and is such an end; the wake stays counted.
+   */
+  onWake: (wake: AssistantWake, ended: (end: WakeEnd) => void) => void
   /** What makes a wake due besides the clock: a changed item, changed Limits, the Mac's wake. Each answers its unsubscribe. */
   changes: readonly ((listener: () => void) => () => void)[]
   log?: (message: string, error?: unknown) => void
@@ -77,10 +80,17 @@ export function runWakeLoop(options: WakeLoopOptions): WakeLoop {
 
   const hand = (decision: WakeDecision | null): WakeDecision | null => {
     if (decision?.type === 'wake') {
+      const ended = (end: WakeEnd): void => {
+        // Another start of the Assistant may hold the file by then; it finds the wake there, under way.
+        if (stopped) return
+        options.planner.settle(decision.id, end)
+        lookSoon()
+      }
       try {
-        options.onWake(decision)
+        options.onWake(decision, ended)
       } catch (error) {
         log('[assistant] the Session of a wake did not start', error)
+        ended({ answered: false, why: 'its Session did not start', outside: false, until: null })
       }
     }
     return decision
@@ -115,7 +125,7 @@ export function runWakeLoop(options: WakeLoopOptions): WakeLoop {
     }
     plan(failed)
   }
-  const lookSoon = (): void => {
+  function lookSoon(): void {
     if (soon !== undefined || stopped) return
     soon = setTimer(() => {
       soon = undefined
