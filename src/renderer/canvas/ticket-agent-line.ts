@@ -17,7 +17,7 @@ import { subagentLinesOf } from '../claude-home/subagents'
 import { advisorLine } from '../session/advisor-status'
 import { EMPTY_AGENT_STATUS, statusTracker, type AgentStatus, type AgentStatusLine } from '../session/agent-status'
 import { ensureProject, useSessionNodeViews } from '../session/node-sessions'
-import { useSessions, type SessionLog, type SessionLogs } from '../session/store'
+import { useSessionLogs, useSessions, type SessionLog, type SessionLogs } from '../session/store'
 
 /** An agent bound to a Ticket: a Session (`agentId` null) or one of its Subagents. */
 export interface BoundAgent {
@@ -72,6 +72,13 @@ export function turnView(views: Readonly<Record<string, SessionNodeView>>, sessi
  * goes.
  */
 const mainTrackers = new Map<string, (events: SessionLog['events'], first?: number) => AgentStatus>()
+
+useSessionLogs.subscribe(({ logs }) => {
+  for (const logId of mainTrackers.keys()) if (logs[logId] === undefined) mainTrackers.delete(logId)
+})
+
+/** How many Sessions keep a tracker of their main thread now; for tests. */
+export const trackedMainSessions = (): number => mainTrackers.size
 
 function mainStatus(logId: string, log: SessionLog | undefined): AgentStatus {
   if (log === undefined) {

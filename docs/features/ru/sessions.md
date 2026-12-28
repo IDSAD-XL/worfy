@@ -1220,6 +1220,13 @@ Session закрывается или останавливается с ошиб
 секунды). Delta, с которой начинается log Session, берётся сразу, как и любое другое событие Session, вместе с delta перед
 ним. Изменение log-а одной Session будит только те view, которые читают эту Session.
 
+Session, которая закрылась или остановилась с ошибкой, держит свой log в окне, пока его читает какой-нибудь view. Из тех,
+которые никто не читает, log остаётся у 10, закончившихся последними (`KEEP_ENDED_LOGS`). Открытая после этого Session
+показывает свой transcript, как в перезагруженном окне. Log, в котором есть то, чего нет в transcript-е, остаётся и места
+среди этих 10 не занимает: сообщения ждут в очереди, с последним сообщением не начался turn агента (новая Session, чей
+агент не запустился) или есть только причина, по которой Session закончилась. Открытый Canvas читает log-и своих Session
+для деревьев Subagent-ов, поэтому их log-и остаются, пока он открыт.
+
 Побочный вопрос идёт по `agent.sideQuestion`, рядом с сообщениями: он не занимает turn среди них, и input observer-ам о нём
 не сообщается. Driver Claude шлёт control request SDK `side_question` (`askSideQuestion()` у query, который SDK поставляет
 без типа), а его ответ приходит в окна по `agent.sideAnswer`. Это не `AgentEvent`. Вопрос несёт выбор Masking своего поля,
@@ -1370,6 +1377,9 @@ Subagent-а Session на Codex файла нет, и отметки он не п
 - **Тишина — отметка, а не статус.** Файл, который стоит на месте, ничего точного о Subagent-е не говорит, поэтому он
   остаётся `running` и только получает `quiet N min`. Порог — те же 10 минут, после которых turn Session считается тихим
   (`QUIET_MARK_MS` в `src/shared/agent/quiet.ts`).
+- **Дерево не заходит на Node.** На Canvas оно сдвигается, только вправо и вниз, на ближайшее место в 24 px от Node из
+  Layout и от деревьев тех Session, которые стоят раньше его собственной. Изменение, которое слишком далеко, чтобы дерево
+  задеть, оставляет его на месте без поиска, поэтому сдвиг одного Node не ищет место каждому дереву заново.
 - **Строка статуса берётся из live-событий, а не из файлов.** Шаги Subagent-а Claude Code несут id его вызова Agent
   (`parentToolUseId`), и у foreground, и у background; файл читается раз в несколько секунд и отставал бы. Item-ы
   Subagent-а Codex приходят по собственному соединению Session с id его thread-а, и driver Codex отдаёт его команды,
@@ -1410,12 +1420,13 @@ push, спрашивают каждые 5 секунд, пока работае�
 читает только то, что добавилось с тех пор, и только для файла, о котором события файловой системы говорят, что он
 изменился; он отмечает, когда каждый файл Subagent-а менялся в последний раз. Ответ, в котором ничего не изменилось,
 возвращается как тот, что уже есть у главного процесса, так что главный процесс не перечисляет, не проверяет и не читает
-ни одного файла Subagent-а. `SubagentReader` добавляет `session-closed`, когда процесса Session нет, а `buildSubagentTree`
-строит дерево.
+ни одного файла Subagent-а. Ответ, о котором 15 минут никто не спрашивал, убирается, и следующий вопрос читает его целиком.
+`SubagentReader` добавляет `session-closed`, когда процесса Session нет, а `buildSubagentTree` строит дерево.
 
 **Главные test-ы.** `test/unit/subagents.test.ts`, `test/contract/claude-home-subagents.test.ts`,
 `test/contract/claude-home-subagents-link.test.ts`, `test/unit/subagent-trees.test.tsx`, `test/unit/subagent-nodes.test.tsx`,
-`test/unit/push-scheduler.test.ts`, `test/unit/pushed-channel.test.tsx`, `test/contract/push-channels.test.ts`,
-`test/e2e/subagent-tree.spec.ts`. Строка статуса и шаги работающего Subagent-а: `test/unit/subagent-nodes.test.tsx` (его
+`test/unit/subagent-tree-places.test.tsx` (их места на Canvas), `test/unit/push-scheduler.test.ts`,
+`test/unit/pushed-channel.test.tsx`, `test/contract/push-channels.test.ts`, `test/e2e/subagent-tree.spec.ts`. Строка статуса и шаги
+работающего Subagent-а: `test/unit/subagent-nodes.test.tsx` (его
 Node, rail, его строка в transcript-е), `test/unit/subagent-steps.test.tsx`, `test/unit/codex-items.test.ts` и
 `test/contract/codex-session.test.ts` (шаги thread-а Subagent-а Codex).

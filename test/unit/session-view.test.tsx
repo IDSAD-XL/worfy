@@ -19,6 +19,7 @@ import { collectRailBlocks, type RailBlockProps } from '../../src/renderer/sessi
 import { collectComposerItems } from '../../src/renderer/session/composer/index'
 import type { OutgoingMessage } from '../../src/renderer/session/MessageInput'
 import { mainThreadEvents, parseTranscriptLines } from '../../src/shared/transcript/parse'
+import { ms } from '../time-scale'
 import { ledgerRow, ledgerView, NO_ESTIMATE } from './ledger-view'
 
 type Result = Extract<AgentEvent, { type: 'result' }>
@@ -1446,6 +1447,31 @@ describe('SessionPanel', () => {
     await vi.waitFor(() => expect(screen.getAllByTestId('attachment-chip').map((chip) => chip.textContent)).toEqual(['spec.pdf1 B×']))
     expect(asked).toContainEqual({ channel: 'agent.attach', input: { sessionId: 'pending-1', sources: [{ kind: 'dropped', name: 'spec.pdf', data: btoa('%PDF') }], holder: localStorage.getItem('worfy.draftHolder') } })
     expect(screen.queryByTestId('chat-drop-zone')).toBeNull()
+  })
+
+  it('a closed Session opened again after its log went shows its transcript, as in a window that reloaded (worfy-polish ticket 520)', async () => {
+    const node = { id: 'orch', kind: 'orchestrator', x: 0, y: 0, w: 300, h: 200, hidden: false, locked: false, pinned: false, tags: [], data: { sessionId: 'sdk-1' } }
+    answers['orchestrator.view'] = () => ({ view: view({ sessionId: 'sdk-1' }) })
+    answers['layout.get'] = () => ({ projectId: 'alpha', revision: 1, layout: { nodes: [node], viewport: { x: 0, y: 0, zoom: 1 } } })
+    answers['projects.list'] = () => ({ projects: [{ id: 'alpha', name: 'alpha', path: '/projects/alpha', branch: 'main' }], activeId: 'alpha', revision: 1 })
+    let written: AgentEvent[] = []
+    answers['claudeHome.transcript'] = () => ({ found: true, events: written, reset: false, more: false, cursor: { offset: 0, fileId: 'f' } })
+    await mountPanel()
+    const { KEEP_ENDED_LOGS, useSessionLogs } = await import('../../src/renderer/session/store')
+    emit('sdk-1', { type: 'prompt', text: 'the only question' })
+    emit('sdk-1', text('The only answer'))
+    emit('sdk-1', { type: 'state', state: 'closed', error: null })
+    // What Claude Code wrote of the same turn.
+    written = [prompt('the only question'), text('The only answer')]
+    cleanup()
+    for (let n = 0; n < KEEP_ENDED_LOGS; n += 1) {
+      emit(`other-${n}`, text('Done'))
+      emit(`other-${n}`, { type: 'state', state: 'closed', error: null })
+    }
+    await vi.waitFor(() => expect(useSessionLogs.getState().logs['sdk-1']).toBeUndefined(), { timeout: ms(10_000) })
+    await mountPanel()
+    await vi.waitFor(() => expect(screen.getByTestId('transcript-text').textContent).toContain('The only answer'), { timeout: ms(10_000) })
+    expect(within(screen.getByTestId('transcript-prompt')).getByText('the only question')).toBeTruthy()
   })
 
   // worfy-product-session ticket 30: a window that reloaded while a request was open never got its event.

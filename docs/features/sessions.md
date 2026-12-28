@@ -1190,6 +1190,12 @@ the next `result`. Streamed `delta` events wait for the next animation frame and
 after 100 ms in a window that draws no frame (a hidden one, which may run that timer up to a second late). The delta that opens
 a Session's log is taken at once, and so is any other event of the Session, together with the deltas before it. A change of one Session's log wakes only the views that read that Session.
 
+A Session that closed or stopped with an error keeps its log in the window while a view reads it. Of those no view reads, the
+10 that ended last keep theirs (`KEEP_ENDED_LOGS`). One opened after that shows its transcript, as in a window that reloaded.
+A log with what no transcript has stays, and takes no place of those 10: messages that wait in the queue, a last message no
+turn of the agent began with (a new Session whose agent did not start), or only the reason a Session ended. An open Canvas
+reads the logs of the Sessions on it for their Subagent trees, so theirs stay while it is open.
+
 A side question goes by `agent.sideQuestion`, beside the messages: it takes no turn among them and is not told to the input
 observers. The Claude driver sends the SDK's control request `side_question` (`askSideQuestion()` of the query, which the SDK
 ships without a type), and its answer reaches the windows on `agent.sideAnswer`. It is no `AgentEvent`. It carries the
@@ -1333,6 +1339,9 @@ draws the same lines from them, from the next step after it connected.
 - **Quiet is a mark, not a status.** A file that stands still says nothing certain about the Subagent, so it stays `running`
   and only gets `quiet N min`. The threshold is the 10 minutes after which a Session's turn counts as quiet
   (`QUIET_MARK_MS` in `src/shared/agent/quiet.ts`).
+- **A tree keeps clear of the Nodes.** On the Canvas it shifts, right and down only, to the nearest place 24 px off the
+  Layout's Nodes and off the trees of the Sessions before its own. A change too far off to matter to a tree leaves it where it
+  is without a search, so moving one Node does not place every tree again.
 - **The status line comes from the live events, not the files.** A Claude Code Subagent's steps carry the id of its Agent call
   (`parentToolUseId`), in the foreground and the background alike; a file is read every few seconds and would lag. A Codex
   Subagent's items come on the Session's own connection with its thread's id, and the Codex driver gives its commands, file
@@ -1371,13 +1380,15 @@ Linked machine with a worfy that does not push is asked every 5 seconds while a 
 10, 20 and 40 seconds and then every minute. `SubagentReader` asks the worker
 thread of the transcript index, which keeps a cursor in each file and reads only what was appended since, and only for a file
 the file system's events say changed; it notes when each Subagent file last changed. An answer with nothing changed comes back
-as the one the main process already has, so the main process lists, states and reads no Subagent file. `SubagentReader` adds
+as the one the main process already has, so the main process lists, states and reads no Subagent file. An answer nobody asked
+about for 15 minutes is let go, and the next question reads it whole. `SubagentReader` adds
 `session-closed` when the Session's process is gone, and `buildSubagentTree` makes the tree.
 
 **Main tests.** `test/unit/subagents.test.ts`, `test/contract/claude-home-subagents.test.ts`,
 `test/contract/claude-home-subagents-link.test.ts`, `test/unit/subagent-trees.test.tsx`, `test/unit/subagent-nodes.test.tsx`,
-`test/unit/push-scheduler.test.ts`, `test/unit/pushed-channel.test.tsx`, `test/contract/push-channels.test.ts`,
-`test/e2e/subagent-tree.spec.ts`. The status line and the steps of a working Subagent: `test/unit/subagent-nodes.test.tsx`
+`test/unit/subagent-tree-places.test.tsx` (their places on the Canvas), `test/unit/push-scheduler.test.ts`,
+`test/unit/pushed-channel.test.tsx`, `test/contract/push-channels.test.ts`, `test/e2e/subagent-tree.spec.ts`. The status
+line and the steps of a working Subagent: `test/unit/subagent-nodes.test.tsx`
 (its Node, the rail, its row of the transcript), `test/unit/subagent-steps.test.tsx`, `test/unit/codex-items.test.ts` and
 `test/contract/codex-session.test.ts` (the steps of a Codex Subagent's thread).
 

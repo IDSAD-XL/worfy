@@ -21,6 +21,7 @@
 import { useEffect, useMemo } from 'react'
 import { create } from 'zustand'
 import { onThePlane, SUBAGENT_KIND, SUBAGENT_TREE_KIND, subagentNodeId } from '../../../shared/layout/derived'
+import { rightDownShift, rightDownShiftHolds, type RightDownShift } from '../../../shared/layout/free-place'
 import type { Layout, LayoutNode } from '../../../shared/layout/types'
 import type { SubagentInfo } from '../../../shared/transcript/subagents'
 import { finishedIds, foldLabel, folds, useHiddenSubagents, useSubagentTrees, withoutHidden } from '../../claude-home/subagents'
@@ -178,39 +179,14 @@ function unshifted({ sessionId, sessionWidth, tree, expanded }: Omit<PlaceInput,
 /** Whether a place moves with its tree: the anchor stays on the Session Node's edge, where the tree's lines start. */
 const shifts = (place: PlacedSubagent): boolean => place.key !== 'anchor'
 
-const shiftOf = (placed: readonly PlacedSubagent[], around: readonly Rect[]): Offset => clearShift(placed.filter(shifts), around)
+/** The nearest shift, right and down only, that keeps every rect of `moving` CLEARANCE away from every rect of `around` (rightDownShift). */
+export const clearShift = (moving: readonly Rect[], around: readonly Rect[]): RightDownShift => rightDownShift(moving, around, CLEARANCE)
+
+const shiftOf = (placed: readonly PlacedSubagent[], around: readonly Rect[]): RightDownShift => clearShift(placed.filter(shifts), around)
 
 function shifted(placed: PlacedSubagent[], shift: Offset): PlacedSubagent[] {
   if (shift.dx === 0 && shift.dy === 0) return placed
   return placed.map((place) => (shifts(place) ? { ...place, x: place.x + shift.dx, y: place.y + shift.dy } : place))
-}
-
-/**
- * The smallest shift, right and down only, that keeps every rect of `moving` CLEARANCE away from
- * every rect of `around`; the nearest one by distance, then the one less to the right. Candidates
- * are no shift and the shifts that put the moving rects right of or under a rect of `around`; the
- * one right of all of them is always clear.
- */
-export function clearShift(moving: readonly Rect[], around: readonly Rect[]): Offset {
-  const none = { dx: 0, dy: 0 }
-  if (moving.length === 0 || around.length === 0) return none
-  const covers = ({ dx, dy }: Offset) =>
-    moving.some((rect) =>
-      around.some(
-        (other) =>
-          rect.x + dx < other.x + other.w + CLEARANCE &&
-          other.x < rect.x + dx + rect.w + CLEARANCE &&
-          rect.y + dy < other.y + other.h + CLEARANCE &&
-          other.y < rect.y + dy + rect.h + CLEARANCE,
-      ),
-    )
-  if (!covers(none)) return none
-  const left = Math.min(...moving.map((rect) => rect.x))
-  const top = Math.min(...moving.map((rect) => rect.y))
-  const xs = [0, ...around.map((other) => other.x + other.w + CLEARANCE - left).filter((dx) => dx > 0)]
-  const ys = [0, ...around.map((other) => other.y + other.h + CLEARANCE - top).filter((dy) => dy > 0)]
-  const shifts = xs.flatMap((dx) => ys.map((dy) => ({ dx, dy }))).sort((a, b) => Math.hypot(a.dx, a.dy) - Math.hypot(b.dx, b.dy) || a.dx - b.dx)
-  return shifts.find((shift) => !covers(shift)) ?? { dx: Math.max(...xs), dy: 0 }
 }
 
 // ── Nodes ───────────────────────────────────────────────────────────────────
@@ -273,8 +249,6 @@ export function sessionParents(layout: Layout): LayoutNode[] {
   })
 }
 
-/** Per Node id, the last Node and the facts it was made from, so a Node that did not change keeps its object. */
-const made = new Map<string, { signature: string; node: CanvasFlowNode }>()
 const lastNodes = new Map<string, readonly CanvasFlowNode[]>()
 const EMPTY: readonly CanvasFlowNode[] = []
 
@@ -287,16 +261,30 @@ interface LaidOut {
   around: readonly Rect[]
   /** The places before the shift off `around`. */
   places: PlacedSubagent[]
-  shift: Offset
+  shift: RightDownShift
   block: Rect | null
   nodes: readonly CanvasFlowNode[]
+  /** Per Node id, the Node and the facts it was made from, so a Node that did not change keeps its object. */
+  made: ReadonlyMap<string, { signature: string; node: CanvasFlowNode }>
 }
 
 /** Per Project, the last part of each Session, by Session id: one whose inputs stayed gives its Nodes as they are (worfy-perf ticket 06). */
 const laidOut = new Map<string, ReadonlyMap<string, LaidOut>>()
 
-const sameRects = (a: readonly Rect[], b: readonly Rect[]): boolean =>
-  a.length === b.length && a.every((rect, index) => rect.x === b[index]!.x && rect.y === b[index]!.y && rect.w === b[index]!.w && rect.h === b[index]!.h)
+const sameRect = (a: Rect, b: Rect): boolean => a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h
+
+/**
+ * The rects that tell two lists apart, of both lists: what is left between their same beginnings and their same ends. A
+ * rect in the middle that did not change may be among them.
+ */
+function changedRects(before: readonly Rect[], after: readonly Rect[]): Rect[] {
+  const shorter = Math.min(before.length, after.length)
+  let start = 0
+  while (start < shorter && sameRect(before[start]!, after[start]!)) start += 1
+  let end = 0
+  while (end < shorter - start && sameRect(before[before.length - 1 - end]!, after[after.length - 1 - end]!)) end += 1
+  return [...before.slice(start, before.length - end), ...after.slice(start, after.length - end)]
+}
 
 /** Every Subagent Node of a Project; the same array while nothing changed, and the same Nodes for a Session that did not change. */
 export function buildSubagentNodes(
@@ -320,20 +308,23 @@ export function buildSubagentNodes(
     const last = previous?.get(sessionId)
     const known = last && last.session === session.id && last.width === session.w && last.tree === tree && last.expanded === expanded ? last : undefined
     const places = known?.places ?? unshifted({ sessionId, sessionWidth: session.w, tree, expanded: (parentKey) => expanded[uiKey(projectId, sessionId, parentKey)] === true })
-    const shift = known && sameRects(known.around, around) ? known.shift : shiftOf(places, around)
+    // A change too far off to matter to the tree leaves it where it is, without a search (worfy-polish ticket 520).
+    const holds = known !== undefined && rightDownShiftHolds(places.filter(shifts), known.shift, changedRects(known.around, around), CLEARANCE)
+    const shift = holds ? known.shift : shiftOf(places, around)
     let part: LaidOut
-    if (known && known.shift.dx === shift.dx && known.shift.dy === shift.dy) part = { ...known, around }
+    if (known && known.shift.dx === shift.dx && known.shift.dy === shift.dy) part = { ...known, around, shift }
     else {
       const placed = shifted(places, shift)
+      const made = new Map<string, { signature: string; node: CanvasFlowNode }>()
       const built = placed.map((place) => {
         const node = flowNode(projectId, session, sessionId, place)
         const signature = JSON.stringify([node.parentId, node.position, node.width, node.height, node.data.node.data])
-        const before = made.get(`${projectId}|${node.id}`)
-        if (before && before.signature === signature) return before.node
-        made.set(`${projectId}|${node.id}`, { signature, node })
-        return node
+        const before = last?.made.get(node.id)
+        const kept = before && before.signature === signature ? before : { signature, node }
+        made.set(node.id, kept)
+        return kept.node
       })
-      part = { session: session.id, width: session.w, tree, expanded, around, places, shift, block: treeBlock(placed), nodes: built }
+      part = { session: session.id, width: session.w, tree, expanded, around, places, shift, block: treeBlock(placed), nodes: built, made }
     }
     parts.set(sessionId, part)
     const { block } = part

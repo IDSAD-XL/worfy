@@ -621,13 +621,46 @@ export function lazyAgentIndex(load: () => Promise<AgentIndexPort>): AgentIndexP
 }
 
 /**
+ * What an asker keeps by key, let go once no question named the key for KEEP_ASKED_MS (worfy-polish ticket 520: every
+ * tree a window ever asked for stayed until worfy quit). They are looked over at a question, that often at the most; a
+ * question that comes back later names no version, so it gets the whole answer.
+ */
+class LastAsked<V> {
+  private readonly entries = new Map<string, { askedAt: number; value: V }>()
+  private lookedOverAt: number
+
+  constructor(private readonly now: () => number = Date.now) {
+    this.lookedOverAt = now()
+  }
+
+  get(key: string): V | undefined {
+    const now = this.now()
+    const entry = this.entries.get(key)
+    if (entry !== undefined) entry.askedAt = now
+    if (now - this.lookedOverAt >= KEEP_ASKED_MS) {
+      this.lookedOverAt = now
+      for (const [each, { askedAt }] of this.entries) if (now - askedAt >= KEEP_ASKED_MS) this.entries.delete(each)
+    }
+    return entry?.value
+  }
+
+  set(key: string, value: V): void {
+    this.entries.set(key, { askedAt: this.now(), value })
+  }
+}
+
+/**
  * The Subagent trees as the asker keeps them (worfy-polish ticket 216): the one it has while the version holds, and one
  * made of a patch — its own signals and files where the patch names them, so a Subagent that did not change is the
  * same object, not a copy. A patch against another version, or one that names no item of it, is not taken: the whole
  * tree is asked for.
  */
 export class KnownTrees {
-  private readonly known = new Map<string, { version: string; tree: SubagentTree }>()
+  private readonly known: LastAsked<{ version: string; tree: SubagentTree }>
+
+  constructor(now?: () => number) {
+    this.known = new LastAsked(now)
+  }
 
   async get(key: string, ask: (known: string | null) => Promise<VersionedTree>): Promise<SubagentTree> {
     const known = this.known.get(key)
@@ -659,7 +692,11 @@ function treeOf(reply: VersionedTree, known: { version: string; tree: SubagentTr
  * with nothing changed is the same object, not a copy.
  */
 export class KnownAnswers<T> {
-  private readonly known = new Map<string, { version: string; answer: T }>()
+  private readonly known: LastAsked<{ version: string; answer: T }>
+
+  constructor(now?: () => number) {
+    this.known = new LastAsked(now)
+  }
 
   async get(key: string, ask: (known: string | null) => Promise<Versioned<T>>): Promise<T> {
     const known = this.known.get(key)
