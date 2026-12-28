@@ -73,6 +73,11 @@ const storedEntrySchema = z.object({
     .optional(),
   /** The name of a Session Node's Session as the screen that deleted it showed it: the Node does not hold it. Absent without one, and in an entry of an older worfy. */
   title: z.string().optional(),
+  /**
+   * The Nodes that showed the same Session when this one was deleted, by id: on the Canvas, hidden, in the Archive, and
+   * those deleted before it while it was there. Absent for a Node without a Session, and in an entry of an older worfy.
+   */
+  beside: z.array(z.string()).optional(),
 })
 type StoredEntry = z.output<typeof storedEntrySchema>
 
@@ -316,7 +321,8 @@ export class TrashStore {
         image = { file: imageFile, moved: imageMoved }
       }
       const name = title === undefined || node.kind !== SESSION_NODE_KIND ? null : titleLine(title)
-      const entry: StoredEntry = { trashedAt, node, card, image, ...(name === null ? {} : { title: name }) }
+      const beside = this.besideOf(projectId, node, layout.nodes)
+      const entry: StoredEntry = { trashedAt, node, card, image, ...(name === null ? {} : { title: name }), ...(beside === null ? {} : { beside }) }
       writeJsonFile(join(dir, ENTRY_FILE), storedEntrySchema, entry)
       this.deps.layout.apply(projectId, keep === undefined ? { op: 'remove', id: nodeId } : { op: 'remove', id: nodeId, keep: [...keep] }, screen)
       return summaryOf(label, entry)
@@ -326,6 +332,16 @@ export class TrashStore {
       this.fs.removeTree(dir)
       throw error
     }
+  }
+
+  /** The Nodes of the Session of `node` that are there as it is deleted (`beside` of its entry); null when it has no Session. */
+  private besideOf(projectId: string, node: LayoutNode, nodes: readonly LayoutNode[]): string[] | null {
+    const session = sessionOfNode(node)
+    if (session === null) return null
+    const here = nodes.filter((each) => each.id !== node.id && sessionOfNode(each) === session)
+    // One in the trash counts when this one was there as it was deleted: undone in any order, both come back.
+    const gone = this.entries(projectId).filter(({ entry }) => sessionOfNode(entry.node) === session && entry.beside?.includes(node.id) === true)
+    return [...new Set([...here.map((each) => each.id), ...gone.map(({ entry }) => entry.node.id)])]
   }
 
   /**
@@ -349,9 +365,11 @@ export class TrashStore {
       }
       throw new Error(`Node ${node.id} is on the Canvas again; delete it, then restore this one from the Trash`)
     }
-    // Continued or shown again meanwhile, on a Node of its own: with both, one Session is on the Canvas twice.
+    // Continued or shown again meanwhile, on a Node of its own: with both, one Session is on the Canvas twice. A Node that
+    // was there beside this one already is no reason: the restore brings back what the person had.
     const session = sessionOfNode(node)
-    const other = session === null ? undefined : this.deps.layout.get(projectId).layout.nodes.find((each) => sessionOfNode(each) === session)
+    const { beside } = entry
+    const other = session === null || beside === undefined ? undefined : this.deps.layout.get(projectId).layout.nodes.find((each) => sessionOfNode(each) === session && !beside.includes(each.id))
     if (other !== undefined) throw new Error(`This Session has another Node ${isArchived(other) ? 'in the Archive: restore that one' : other.hidden ? 'that is hidden: show that one' : 'on the Canvas already'}`)
 
     const back: { from: string; to: string }[] = []
@@ -396,12 +414,16 @@ export class TrashStore {
 
   /** The Project's entries, newest first. An entry whose entry.json cannot be read is left out. */
   list(projectId: string): TrashedNode[] {
-    const entries: TrashedNode[] = []
-    for (const label of this.labels(projectId)) {
+    return this.entries(projectId)
+      .map(({ label, entry }) => summaryOf(label, entry))
+      .sort((a, b) => b.trashedAt - a.trashedAt || b.label.localeCompare(a.label))
+  }
+
+  private entries(projectId: string): { label: string; entry: StoredEntry }[] {
+    return this.labels(projectId).flatMap((label) => {
       const entry = readJsonFile(join(this.trashDir(projectId), label, ENTRY_FILE), storedEntrySchema)
-      if (entry) entries.push(summaryOf(label, entry))
-    }
-    return entries.sort((a, b) => b.trashedAt - a.trashedAt || b.label.localeCompare(a.label))
+      return entry ? [{ label, entry }] : []
+    })
   }
 
   /**

@@ -292,6 +292,37 @@ describe('the question before the pages of a Project close', () => {
     expect(screen.queryByTestId('projects-error')).toBeNull()
   })
 
+  it('the second click of a double click on a Project falls beside the question and leaves it there', async () => {
+    await open()
+    await act(() => pick(SITE.id))
+    await screen.findByTestId('leave-question')
+    const backdrop = document.querySelector('.w-kit-dialog__backdrop')!
+    await act(async () => {
+      fireEvent.mouseDown(backdrop, { detail: 2 })
+      fireEvent.mouseUp(backdrop, { detail: 2 })
+      fireEvent.click(backdrop, { detail: 2 })
+    })
+    expect(question()).not.toBeNull()
+    await press('Leave and lose the changes')
+    await waitFor(() => expect(asked('projects.select')).toEqual([{ id: SITE.id }]))
+  })
+
+  it('a pick while the Project is being left already does not ask its pages again', async () => {
+    leaving = []
+    let opened: () => void = () => undefined
+    const select = answers['projects.select']!
+    answers['projects.select'] = (input) => (asked('projects.select').length === 1 ? new Promise((resolve) => (opened = () => resolve(select(input)))) : select(input))
+    await open()
+    await act(() => pick(SITE.id))
+    await waitFor(() => expect(asked('projects.select')).toHaveLength(1))
+    leaving = [FORM]
+    const { openProject } = await import('../../src/renderer/projects/useProjects')
+    await act(async () => void openProject(null, NEW.id))
+    expect(asked('browser.leaving')).toHaveLength(1)
+    expect(question()).toBeNull()
+    await act(async () => opened())
+  })
+
   it('main that cannot ask does not lock the person in', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
     answers['browser.leaving'] = () => Promise.reject(new Error('no pages'))

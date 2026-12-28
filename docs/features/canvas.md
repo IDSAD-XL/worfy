@@ -157,9 +157,9 @@ back ([Cards](cards.md)).
 **Trash.** Cards, Notes, Terminals, Session Nodes and images can be deleted. Locked Nodes, such as the Orchestrator and
 HANDOFF, cannot, and neither can a Session Node with a running Session. Deleted Nodes wait for 3 days in the Trash,
 opened by the button at the bottom centre, newest first, each with Restore. Restore brings the Node back with the same
-id, at its old place if clear, otherwise at the nearest clear place. A Session that has another Node by then, continued in a
+id, at its old place if clear, otherwise at the nearest clear place. A Session that got another Node since, continued in a
 terminal or shown from the history, is not restored: the refusal says whether that Node is on the Canvas, hidden or in the
-Archive. A Card moves with its files and data, and an image with its file unless another Node shows it.
+Archive. A Node that was there beside it when it was deleted, such as the Orchestrator's, is no reason to refuse. A Card moves with its files and data, and an image with its file unless another Node shows it.
 A row gives the Node's kind and title. A Session is called by the name its Node showed when it was deleted; a refused ⌘Z
 of the deletion says the same name. A Node with no title reads "Terminal without a title". So does a Session whose Node
 showed no name, only "New session" or its id, and one deleted in an older worfy, which did not keep the name. A Linked

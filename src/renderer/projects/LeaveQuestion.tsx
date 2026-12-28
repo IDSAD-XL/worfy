@@ -1,6 +1,7 @@
 // «Leave with unsaved changes?» (worfy-polish ticket 536): the window before a change that closes the pages of the
 // Project's Browsers while one may lose something (leave-question.ts). It names each Browser by its profile and the
-// address of its page, and says of a page that gave no answer just that. Esc and the backdrop stay.
+// address of its page, and says of a page that gave no answer just that. Esc stays; a press beside the window does
+// nothing, because the second click of a double click on a Project falls there.
 import { useEffect, useRef } from 'react'
 import type { LeavingBrowser } from '../../shared/ipc/browser'
 import { MachineDialogFrame } from '../machines/ChangeAddressDialog'
@@ -38,7 +39,7 @@ export function LeaveQuestion() {
   const words = WORDS[way]
   return (
     // Stay first: Enter right after opening loses nothing.
-    <MachineDialogFrame title={words.title} testId="leave-question" onClose={() => answer(false)} initialFocus={() => stay.current}>
+    <MachineDialogFrame title={words.title} testId="leave-question" onClose={() => answer(false)} initialFocus={() => stay.current} closeOnBackdrop={false}>
       <p style={{ ...dialogStyles.text, margin: '0 0 var(--space-3)' }}>
         {words.closes} {browsers.length === 1 ? 'What was typed in this Browser may be lost:' : 'What was typed in these Browsers may be lost:'}
       </p>
