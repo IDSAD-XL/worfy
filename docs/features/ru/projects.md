@@ -581,10 +581,12 @@ worfy. Удаление Project-а из списка его паузу не сн
   `/worfy:pr-fix comments {repo}#{pr} {sha}` с плагином, пустые со старым Harness. `{sha}` — head commit pull request-а, ровно
   40 hex-символов; всё остальное даёт отказ действию. По клику worfy заново читает pull request и берёт head из этого чтения.
   Если аккаунт ждёт свой rate limit GitHub или чтение не удалось (сеть, ошибка GitHub), строка и её head остаются последними
-  прочитанными; skill сам проверяет head. Клик отклоняется с причиной, когда шаблон пуст, в Project-е работает Autopilot,
+  прочитанными; skill сам проверяет head. Если строки нет, клик отклоняется со словами GitHub или сети
+  (`owner/web#118 could not be read: …`). Клик отклоняется с причиной и тогда, когда шаблон пуст, в Project-е работает Autopilot,
   Orchestrator Project-а занят Binding-ом к Epic-у Ticket-а этого pull request-а (его Wave сама чинит свои pull request-ы),
   PR inbox ещё не прочитал GitHub login пользователя, pull request не пользователя, пришёл из fork-а, закрыт или больше не
-  в PR inbox, его причины больше нет (`CI is no longer failing on 3f2a9c1`) или экран только для чтения. Текст уходит в Session Node, привязанный (manual или launch) к Ticket-у pull request-а (по его
+  в PR inbox, его причины больше нет (`CI is no longer failing on 3f2a9c1`), GitHub ещё не посчитал, есть ли конфликт на новом head (`GitHub is still
+  working out whether the pull request has a merge conflict on 3f2a9c1: try again in a minute`), или экран только для чтения. Текст уходит в Session Node, привязанный (manual или launch) к Ticket-у pull request-а (по его
   строке `PR:` или по ветке), на Claude Code, не в архиве, у которого последняя запись transcript-а моложе 24 часов: worfy
   продолжает эту Session, если у неё нет процесса, отправляет текст или ставит его в очередь, пока идёт ход, и добавляет
   строку `worfy: Fix checks for owner/web#118 sent to this Session` (`… queued in this Session`, пока идёт ход), которую

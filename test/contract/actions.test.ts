@@ -915,14 +915,17 @@ describe('actions.prFollow (worfy-pr-follow ticket 01)', () => {
       expect(viewer).toBe(ME)
     })
 
-    // worfy-polish ticket 522: the row of an older read said that CI was still failing, or no longer.
-    it('refuses with the reason when GitHub did not answer, though a row of an older read is there', async () => {
-      const failing = rowOf({ ci: 'failing' })
-      const { pull } = inboxOf([failing], [failing], { failures: { p: 'HTTP 502: Bad Gateway' } })
+    // worfy-polish ticket 522: such a PR was called closed.
+    it('says that GitHub did not answer when there is no row; the row of an older read goes on without the answer', async () => {
+      const failures = { p: 'HTTP 502: Bad Gateway' }
+      const { pull } = inboxOf([], [], { failures })
       await expect(pull('p', REPO, 118)).rejects.toThrow(`${REPO}#118 could not be read: HTTP 502: Bad Gateway`)
-      // The read of another Project of the same repository failed: its sign-in is not this Project's.
-      const { pull: other } = inboxOf([failing], [failing], { failures: { q: 'HTTP 502: Bad Gateway' } })
-      expect((await other('p', REPO, 118)).row).toEqual(failing)
+      const failing = rowOf({ ci: 'failing' })
+      const { pull: older } = inboxOf([failing], [failing], { failures })
+      expect((await older('p', REPO, 118)).row).toEqual(failing)
+      // The read of another Project of the same repository failed: this one has its answer.
+      const { pull: other } = inboxOf([], [], { failures: { q: 'HTTP 502: Bad Gateway' } })
+      expect((await other('p', REPO, 118)).row).toBeUndefined()
     })
 
     it('refuses with the reason when the first read of the Project failed: the PR is not closed', async () => {

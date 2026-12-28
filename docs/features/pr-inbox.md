@@ -76,7 +76,8 @@ looked" is the tooltip), and the approvals chip.
 - **Ticket chip**: the Ticket whose `PR:` line names this PR, else the Ticket whose branch is the PR's (its `Branch:`
   line, or `<epic>/<NN>`). The number counts only in its repository: `PR: lib#41` names #41 of the repository
   called `lib` (or `owner/lib`), and a bare `PR: #41` names #41 of the Ticket's `Repo:` repositories, of any repository
-  only when the Ticket has no `Repo:` line.
+  only when the Ticket has no `Repo:` line. A PR from a fork gets its Ticket by the `PR:` line alone: its branch is the
+  fork's own, whatever its name.
 - **N new since you looked**: comments of others newer than the user's last look at the PR.
 
 **Selecting.** A click on a row selects its PR; **↑** and **↓** move the selection along the list, from anywhere in the
@@ -103,7 +104,9 @@ chooses again only when the selected PR leaves the inbox. With one PR, that PR i
   light theme (lime in the dark one);
 - **the buttons of a PR to fix**: **Resolve conflicts** for a merge conflict (`DIRTY`), **Fix checks** for red CI,
   **Address comments** for changes requested or threads that wait for the user's answer, in that order: a PR in conflict
-  runs no CI. The first reason is the strip's main button and its line says what that button does (`Fix checks hands the
+  runs no CI. Each time the base branch moves, GitHub computes the merge state anew and says `UNKNOWN` meanwhile: the
+  conflict read before stands while the head of the PR is the same, and each search reads the PR again until GitHub has
+  answered. The first reason is the strip's main button and its line says what that button does (`Fix checks hands the
   failing checks to a Session; it asks before it pushes.`); the other reasons are buttons beside it; **Open checks** stays
   a link to the Checks tab on GitHub, after them. The user's own PR in Needs my answer has these buttons beside
   **Draft replies**, usually just **Address comments**; a colleague's PR has none. A click hands the PR to a Session of

@@ -79,9 +79,11 @@ describe('a repository whose filter only the PATH of the login shell finds', () 
     expect(await treeFingerprint(stand.repo, head)).toBeNull()
   })
 
-  it('a change of docs/product goes to the Orchestrator', async () => {
+  it('a change of docs/product is compared with main before it goes to the Orchestrator', async () => {
     // An id of its own in each run: the app's signal remembers what it sent for a Project.
     expect(await appSaveSignal().signal(randomUUID())).toMatchObject({ kind: 'sent', files: [{ path: 'docs/product/map.png' }] })
     expect(stand.sent).toEqual([expect.stringContaining('docs/product/map.png')])
+    // `git hash-object` runs the filter.
+    expect(stand.sent[0]).not.toContain('Could not compare')
   })
 })
