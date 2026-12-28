@@ -543,8 +543,8 @@ on that Node before worfy brought the message back gets it at once, held. While 
 worfy went stays. Of an image only the name was kept, as in any Session ([Sessions](sessions.md)).
 
 While the system refuses worfy the file with these messages (`live-sessions.json`), it does not know whether one waits. A run
-that the restart cut off is then not continued: it ends Interrupted. The worktree of a run stays, also of one that was over,
-and Remove worktree is refused. When worfy can read the file later in the same run of the app, a message there gets its
+that the restart cut off waits three seconds for the file. After that it is not continued: it ends Interrupted. The worktree of
+a run stays, also of one that was over, and Remove worktree is refused with the path of the file. When worfy can read the file later in the same run of the app, a message there gets its
 **Continue** at the next start, and the refusal says so ([Storage and diagnostics](storage-and-diagnostics.md#behaviour)).
 
 When the last task had ended before the quit and worfy only waited its 2 minutes for a turn after it, the run is

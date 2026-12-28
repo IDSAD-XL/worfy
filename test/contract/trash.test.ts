@@ -188,6 +188,8 @@ beforeEach(async () => {
 
 afterEach(async () => {
   vi.useRealTimers()
+  // The clean-up of the start, a timer, has run: after a test that waits for nothing it would find no data folder.
+  await new Promise((done) => setTimeout(done, 0))
   // Before the folder goes: the Layout store saves a moment after the last change, and a save
   // that came after the removal made the folder again.
   await saveLayoutNow()

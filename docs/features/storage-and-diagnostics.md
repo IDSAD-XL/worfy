@@ -42,10 +42,10 @@ of Jira (`jira`), and drops its saved camera, unless a `projects.json.unreadable
 the Projects of the lost list may be added again. A `jira` that Windows holds open at that moment is deleted at the next start or
 when the next Project is added or removed: `projects.json` remembers it in `jiraLeft`. Only the removal of the Demo project
 deletes a Project's subfolder. When the app starts, entries older than 3 days are deleted from the trash of each Project
-in the list. Two kinds of entries stay with their files, and once they are older than 3 days the log names them at each start.
+in the list. Three kinds of entries stay with their files, and once they are older than 3 days the log names them at each start.
 The Trash could not show the first, because its `entry.json` is missing or cannot be read. The second was made before
 `layout.json` was set aside, or `layout.json` is missing or cannot be read now: worfy cannot tell whether a crash cut the
-deletion short.
+deletion short. A crash cut the Restore of the third before its Node was on the Canvas: restore it once more.
 
 **A state file that cannot be read.** A JSON state file that does not parse or does not match its schema is not
 overwritten. It is renamed next to itself as `<name>.unreadable-<time>`, with a warning on the console, and that part of
@@ -59,8 +59,9 @@ A set-aside `live-sessions.json`, also one a newer build wrote with another `ver
 the queued messages of the run before with it: no Session of it goes on, and their texts are in the set-aside file. One record
 that cannot be read does not cost the others. They go on, and the file with that record is kept in a copy named the same
 way, which the warning names. While the system refuses to read the file, worfy does not write it and archives no Session Node
-of the Project. It tries again after 0.1 seconds, then after pauses that grow to 4 seconds, and once more when it quits.
-Until then a message counts as waiting for the Session of any scheduled run, so the worktree of the run stays
+of the Project. It tries again after 0.1 seconds, then after pauses that grow to 4 seconds, and once more when it quits. What was queued
+meanwhile is written with the first read that goes through.
+Until that read a message counts as waiting for the Session of any scheduled run, so the worktree of the run stays
 ([Schedules](schedules.md#a-restart-of-worfy)). Read later in the same run, the records stay in the file for the next start; that
 of a Node whose Session has worked meanwhile keeps only its queue.
 
@@ -282,7 +283,7 @@ The subfolder of a Project:
   second, and a crash in the middle of it.
 - `test/contract/live-sessions.test.ts`: on the fake agent, a Session Node in a turn with a queue, Interrupt, a turn
   that ends with an empty queue, an Orchestrator under a Run, the temporary file and the rename, the quit, a crash before and right after an Allow, an Interrupt and a quit while an Allow waits for the file.
-- `test/contract/trash.test.ts`: a crash at each step of a deletion of a Card and of an image, and the purge.
+- `test/contract/trash.test.ts`: a crash at each step of a deletion of a Card and of an image and of a Restore, and the purge.
 - `test/contract/projects.test.ts`: the name of a Project's subfolder, which stays after a removal from the list.
 - `test/contract/claude-home-isolation.test.ts`: a contract test file gets a data folder of its own.
 - `test/contract/startup-failure.test.ts`: the check of the folder, before the lock.
