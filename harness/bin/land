@@ -10,6 +10,7 @@
 //   land --docs-add <path>… --reason <text> [-C <dir>] [--docs now [--watch]]
 //   land --docs-drop <N>|a<k> [-C <dir>]
 //   land --check <N> [-C <dir>]
+//   land --carry-review <N> --from <old head> --to <new head> [-C <dir>]
 //
 // The merge condition, on the PR's head commit (profile workflow.ci "pr": CI runs on every PR):
 //   - the PR is not a draft (isDraft): a draft waits with the reason `draft`, whatever its CI and review say, and the
@@ -198,6 +199,14 @@
 // `#N unverified: <reason>`; exit 0 — ready, 1 — it waits, 2 — land cannot say (no profile, workflow.ci not "pr", no
 // workflow.ci_check, gh or git gave no answer, wrong arguments). It is meant for a guard hook to ask before an agent's
 // `gh pr merge`.
+//
+// --carry-review <N> --from <old head> --to <new head> [-C <dir>]: the `review` mark after a rebase made outside a state
+// file (skill gate-queue rebases a PR and merges it itself). One rule with a pass: the mark goes from <old head> to
+// <new head> only when <old head> has `review` success, the new head has no `review` mark at all, and the PR's diff
+// outside the tickets root is byte-identical on both; <new head> must be the PR's head on GitHub now, so the mark never
+// lands on a commit the PR does not have. It writes that one commit status and nothing else, and carries no
+// `check/<name>`. The setup and the exit codes are those of --check: 0 — `#N review is success on <new head>` (carried,
+// or there already), 1 — `#N waits: <reason>`, the new head needs a review of its own, 2 — land cannot say.
 //
 // The state file is the input and the record; every finished step is written to it at once, so a run
 // broken off (the session ended, a kill) goes on from there when it is run again on the same file: a PR
@@ -2427,9 +2436,45 @@ async function checkOne(argv) {
     }
 }
 
+// land --carry-review <N> --from <old head> --to <new head> [-C <dir>]: the review mark of a PR rebased outside land, by the
+// rule of a pass (sameChange, reviewed); the head of the file says when it goes over.
+async function carryReview(argv) {
+    const heads = {}
+    const rest = []
+    for (let i = 0; i < argv.length; i++) {
+        if ((argv[i] === "--from" || argv[i] === "--to") && heads[argv[i]] === undefined) heads[argv[i]] = argv[++i] ?? ""
+        else rest.push(argv[i])
+    }
+    const args = oneArgs(rest, "--carry-review")
+    const [from, to] = [heads["--from"], heads["--to"]]
+    if (!args || ![from, to].every((sha) => /^[0-9a-f]{40}$/.test(sha ?? ""))) {
+        process.stderr.write("usage: land --carry-review <N> --from <old head> --to <new head> [-C <dir>] (each head a full SHA)\n")
+        return 2
+    }
+    const say = (code, line) => {
+        process.stdout.write(`#${args.n} ${line}\n`)
+        return code
+    }
+    try {
+        const set = oneSetup(args.dir, args.n)
+        if (!set.st) return say(set.code, set.line)
+        const { st, view: v } = set
+        if (v.state !== "OPEN") return say(1, `waits: the PR is ${v.state}`)
+        if (v.headRefOid !== to) return say(1, `waits: the PR's head is ${short(v.headRefOid)}, not ${short(to)}`)
+        const pr = { number: Number(args.n), head: from }
+        sameChange(st, pr, to)
+        reviewed(st, pr, to, statuses(st, to), true)
+        return say(0, `review is success on ${to}`)
+    } catch (e) {
+        if (!(e instanceof Wait)) throw e
+        return e.unread ? say(2, `unverified: ${firstLine(e.message)}`) : say(1, `waits: ${firstLine(e.message)}`)
+    }
+}
+
 async function main() {
     const argv = process.argv.slice(2)
     if (argv.includes("--check")) return checkOne(argv)
+    if (argv.includes("--carry-review")) return carryReview(argv)
     if (argv.includes("--docs-add")) return addOne(argv)
     if (argv.includes("--docs-flush")) return flushOne(argv)
     if (argv.includes("--docs-drop")) return dropOne(argv)
@@ -2440,7 +2485,7 @@ async function main() {
     const docsNow = at >= 0 && argv[at + 1] === "now"
     const files = argv.filter((a, i) => a !== "--watch" && a !== "--epic-story" && !(docsNow && (i === at || i === at + 1)))
     if (files.length !== 1 || files[0].startsWith("-") || (watch && story) || (story && docsNow))
-        fail("usage: land <state.json> [--watch] [--docs now] | land <state.json> --epic-story | land --docs-flush [-C <dir>] [--watch] [--due] | land --docs-add <path>… --reason <text> [-C <dir>] [--docs now [--watch]] | land --docs-drop <N>|a<k> [-C <dir>] | land --check <N> [-C <dir>]")
+        fail("usage: land <state.json> [--watch] [--docs now] | land <state.json> --epic-story | land --docs-flush [-C <dir>] [--watch] [--due] | land --docs-add <path>… --reason <text> [-C <dir>] [--docs now [--watch]] | land --docs-drop <N>|a<k> [-C <dir>] | land --check <N> [-C <dir>] | land --carry-review <N> --from <old head> --to <new head> [-C <dir>]")
     const file = path.resolve(files[0])
     const st = load(file)
     if (story) {
