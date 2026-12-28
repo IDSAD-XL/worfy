@@ -14,6 +14,7 @@ import {
   harnessBehindTitle,
   heldLine,
   queueAction,
+  queuedAlready,
   queueChip,
   queueTitle,
   type AutopilotEstimateAnswer,
@@ -172,8 +173,8 @@ import { hasRunWave, useRunWaveState } from './gates'
 //   and at the end of the Wave during one; the toast then says "applies after this Wave", and until the state
 //   shows the change made the frame has the chip "Joins after this Wave" or "Leaves after this Wave" (the edits
 //   this window made, kept per Project and run: main's state carries the queue as it is, not the edits that
-//   wait). "Remove from queue" on an Epic that waits to join takes it back. Main's refusal is an error toast and
-//   the title of "⋯".
+//   wait). "Remove from queue" on an Epic that waits to join takes it back, "Keep in queue" on one that waits to leave.
+//   Main's refusal is an error toast and the title of "⋯".
 // - With no run in the Project, "⋯" has "Run all accepted": the Start Autopilot window over the accepted Epics,
 //   as the Command palette's (worfy-autopilot-queue ticket 16, runAllAccepted).
 // - "Code story" (worfy-code-stories ticket 10), last in "⋯" while the Epic has its `story.md`: the Story view on it, as
@@ -236,8 +237,9 @@ const useAutopilotStore = create<AutopilotStore>(() => ({ byProject: {}, pending
 const NO_EDITS: QueueEdits = { add: [], remove: [] }
 
 /**
- * The edits of the Project's queue that still wait once `state` is the run's: those the queue shows made leave,
- * and all of them once the run has stopped or another run began (main drops the edits not made at a stop).
+ * The edits of the Project's queue that still wait once `state` is the run's: those the queue shows made leave, the
+ * removal of an Epic that has started too (it was taken back elsewhere), and all of them once the run has stopped or
+ * another run began (main drops the edits not made at a stop).
  */
 function settleEdits(state: AutopilotState): void {
   useAutopilotStore.setState(({ edits }) => {
@@ -245,7 +247,7 @@ function settleEdits(state: AutopilotState): void {
     if (own === undefined) return {}
     const queue = (state.queue ?? []).map((each) => each.epic)
     const add = own.add.filter((epic) => !queue.includes(epic))
-    const remove = own.remove.filter((epic) => queue.includes(epic))
+    const remove = own.remove.filter((epic) => state.queue?.some((each) => each.epic === epic && each.status === 'next'))
     const next = { ...edits }
     if (state.status === 'stopped' || (state.run ?? null) !== own.run || add.length + remove.length === 0) delete next[state.projectId]
     else next[state.projectId] = { run: own.run, add, remove }
@@ -483,6 +485,9 @@ async function editQueue(projectId: string, edit: AutopilotQueueEdit): Promise<s
   const result = await invoke('autopilot.queue', { projectId, ...edit })
   if (!result.ok) {
     const reason = failureReason('autopilot.queue', result.error)
+    // "Keep in queue" refused so: another window took the removal back, and nothing waits any more.
+    const state = useAutopilotStore.getState().byProject[projectId]
+    if (state !== undefined && edit.add !== undefined && reason.includes(queuedAlready(edit.add))) noteEdit(state, 'drop', edit.add)
     queueToast(projectId, 'error', reason)
     return reason
   }

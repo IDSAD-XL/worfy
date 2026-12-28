@@ -351,19 +351,24 @@ function keepKnownStatus(known: LimitWindowState | undefined, next: LimitWindowS
  * Whether `next`, though received later, tells of the numbers of before `known`, whose reset is still ahead:
  * - its own reset had passed as it came (worfy-polish ticket 576): a window that is over;
  * - from the status line, which a terminal draws anew with its own last answer (worfy-polish ticket 570): a reset more
- *   than SAME_WINDOW_RESET_GAP_S before the known one, or any numbers while a lifted refusal would have lasted.
+ *   than SAME_WINDOW_RESET_GAP_S before the one a live source told, or any numbers while a lifted refusal would have lasted.
  * The usage request asks about a window the status line no longer keeps fresh.
  */
 function ofAnEarlierWindow(known: LimitWindowState, next: LimitWindowState): boolean {
   const live = LIVE_SOURCES.includes(next.source)
   if (!live && !beganSince(known, next) && known.liftedUntil !== undefined && known.liftedUntil > next.receivedAt) return true
   if (known.resetsAt === null || next.resetsAt === null || known.resetsAt * 1000 <= next.receivedAt) return false
-  return next.resetsAt * 1000 <= next.receivedAt || (!live && known.resetsAt - next.resetsAt > SAME_WINDOW_RESET_GAP_S)
+  return next.resetsAt * 1000 <= next.receivedAt || (!live && LIVE_SOURCES.includes(known.source) && known.resetsAt - next.resetsAt > SAME_WINDOW_RESET_GAP_S)
 }
 
-/** Whether `next` is of a window that began after `known`: news, whatever was lifted before it. */
-const beganSince = (known: LimitWindowState, next: LimitWindowState): boolean =>
-  known.resetsAt !== null && next.resetsAt !== null && next.resetsAt - known.resetsAt > SAME_WINDOW_RESET_GAP_S
+/**
+ * Whether `next` is of a window that began after `known`: news, whatever was lifted before it. While a lifted refusal would
+ * have lasted, its reset is to be later than that too: the lift may have told an earlier one (a larger plan, another account).
+ */
+function beganSince(known: LimitWindowState, next: LimitWindowState): boolean {
+  if (known.resetsAt === null || next.resetsAt === null) return false
+  return next.resetsAt - Math.max(known.resetsAt, (known.liftedUntil ?? 0) / 1000) > SAME_WINDOW_RESET_GAP_S
+}
 
 /** `next`, with until when the refusal it lifts, or one lifted before it, would have lasted (LimitWindowState.liftedUntil). */
 function keepLift(known: LimitWindowState | undefined, next: LimitWindowState): LimitWindowState {

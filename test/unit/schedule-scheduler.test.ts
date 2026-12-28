@@ -1049,6 +1049,84 @@ describe('ScheduleScheduler: the clock is set anew', () => {
     expect(datesOf(id)).toEqual([hour(10), hour(14)])
   })
 
+  // The review of worfy-polish ticket 570: the runs by the clock ahead stand for the dates that passed meanwhile.
+  it.each([['created', 3], ['created', 26], ['resumed', 3]])('an hourly Schedule %s right before the clock jumps %i hours ahead, for four hours: no catch-up and no «Missed» once it is right', async (how, ahead) => {
+    const hour = (n: number): number => Date.parse('2026-12-04T00:00:00Z') + n * HOUR
+    quickRuns = true
+    vi.setSystemTime(hour(10) + 5 * MINUTE)
+    const earlier = store.create(fields({ name: 'earlier', rule: HOURLY }), { kind: 'form' }).id
+    startScheduler()
+    await pass(5 * MINUTE)
+    let id = earlier
+    if (how === 'created') id = store.create(fields({ rule: HOURLY }), { kind: 'form' }).id
+    else {
+      store.pause(id, { kind: 'user' })
+      store.resume(id)
+    }
+    await pass(5 * MINUTE)
+    vi.setSystemTime(Date.now() + ahead * HOUR)
+    await pass(4 * HOUR)
+    const before = datesOf(id)
+    expect(before).toHaveLength(4)
+    vi.setSystemTime(Date.now() - ahead * HOUR)
+    store.update(id, { name: 'right' })
+    await pass(30 * MINUTE)
+    expect(Date.now()).toBe(hour(14) + 45 * MINUTE)
+    expect(datesOf(id)).toEqual(before)
+    expect(history(id).filter((line) => line.outcome?.kind === 'missed')).toEqual([])
+    await pass(HOUR)
+    // Three hours ahead 15:00 ran already.
+    expect(datesOf(id).slice(4)).toEqual(ahead === 3 ? [] : [hour(15)])
+    await pass(5 * HOUR)
+    expect(datesOf(id).slice(-3)).toEqual([hour(18), hour(19), hour(20)])
+  })
+
+  it('a late run by a clock ahead stands for the time it went at, not for its date: no catch-up of the hour it went in', async () => {
+    const hour = (n: number): number => Date.parse('2026-12-04T00:00:00Z') + n * HOUR
+    quickRuns = true
+    vi.setSystemTime(hour(6) + 23 * MINUTE)
+    startScheduler()
+    const id = store.create(fields({ rule: HOURLY }), { kind: 'form' }).id
+    await pass(50 * MINUTE)
+    // It is 07:13, and the clock says 09:43. The timer comes at 08:00, half an hour after the date of 10:00.
+    vi.setSystemTime(Date.now() + 150 * MINUTE)
+    await pass(50 * MINUTE)
+    expect(starts).toEqual([[id, 'scheduled', hour(7)], [id, 'catch-up', hour(10)]])
+    vi.setSystemTime(Date.now() - 150 * MINUTE)
+    await pass(HOUR)
+    expect(datesOf(id)).toEqual([hour(7), hour(10), hour(9)])
+  })
+
+  it('a run of an earlier clock, a day ahead, stands for nothing of a later jump: the date skipped by it still comes', async () => {
+    const hour = (n: number): number => Date.parse('2026-12-04T00:00:00Z') + n * HOUR
+    quickRuns = true
+    vi.setSystemTime(hour(9) + 5 * MINUTE)
+    startScheduler()
+    const id = store.create(fields({ rule: HOURLY }), { kind: 'form' }).id
+    const move = (by: number): void => {
+      vi.setSystemTime(Date.now() + by)
+      store.update(id, { name: `at ${Date.now()}` })
+    }
+    move(26 * HOUR)
+    await pass(HOUR)
+    move(-26 * HOUR)
+    await pass(30 * MINUTE)
+    store.pause(id, { kind: 'user' })
+    store.resume(id)
+    await pass(10 * MINUTE)
+    const before = datesOf(id)
+    // It is 10:45, and the clock says 13:15. No date of it comes before 11:30.
+    move(150 * MINUTE)
+    await pass(20 * MINUTE)
+    move(0)
+    await pass(5 * MINUTE)
+    expect(datesOf(id)).toEqual(before)
+    move(-150 * MINUTE)
+    await pass(MINUTE)
+    expect(Date.now()).toBe(hour(11) + 11 * MINUTE)
+    expect(datesOf(id)).toEqual([...before, hour(11)])
+  })
+
   it('a click by a clock that jumped ahead by mistake: once it is set back, no date before the click runs', async () => {
     const hour = (n: number): number => Date.parse('2026-12-04T00:00:00Z') + n * HOUR
     vi.setSystemTime(hour(9))

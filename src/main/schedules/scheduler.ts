@@ -614,14 +614,15 @@ export class ScheduleScheduler {
   /**
    * The clock was set back by `moved` (negative), or was ahead when worfy ran last (0: by how much is not known): the dates
    * after `looked`, the last look or a click since by the clock as it is now, are still to come, but for those that had
-   * their run. So are those the Schedule skipped as the clock jumped ahead (wentAhead), as far as the clock went back again.
+   * their run. So are those the Schedule skipped as the clock jumped ahead (wentAhead), as far as the clock went back again,
+   * but for those that passed while it ran by the clock ahead: each of its runs stands for the time it ran in.
    */
   private setBack(schedule: Schedule, looked: number, moved: number): void {
     const { id, rule, handledUntil } = schedule
     const ran = this.ranDates(id)
     let back = Math.min(handledUntil, looked)
     const skipped = this.skipped.get(id)
-    const to = skipped === undefined ? 0 : Math.max(skipped.from, skipped.to + moved)
+    const to = skipped === undefined ? 0 : Math.max(skipped.from, Math.max(skipped.to, this.ranUntil(schedule, ran)) + moved)
     if (skipped !== undefined && datesUpTo(rule, to, Math.min(skipped.to, back), ran) !== null) back = to
     const until = this.pastRuns(schedule, back, ran)
     if (until < handledUntil) {
@@ -660,6 +661,12 @@ export class ScheduleScheduler {
   private ranDates(scheduleId: string): ReadonlySet<number> {
     const waiting = [...this.launching].flatMap((each) => (each.scheduleId === scheduleId ? [each.plannedAt] : []))
     return new Set([...waiting, ...this.deps.store.history(scheduleId).filter(ranItsDate).map(({ plannedAt }) => plannedAt)])
+  }
+
+  /** The time the runs of the dates dealt with stand up to, by the clock they went by: the last date, or its later start. 0 without one. */
+  private ranUntil({ id, handledUntil }: Schedule, ran: ReadonlySet<number>): number {
+    const starts = this.deps.store.history(id).flatMap((line) => (ran.has(line.plannedAt) && line.plannedAt <= handledUntil && line.startedAt !== null ? [line.startedAt] : []))
+    return Math.max(0, ...[...ran].filter((date) => date <= handledUntil), ...starts)
   }
 
   /** `until`, moved past the dates right after it that had their run: the next date is one still to run. */

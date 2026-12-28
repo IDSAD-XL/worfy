@@ -44,7 +44,7 @@ import { readWorkflow, type EpicStatusRunner } from '../../src/main/workflow/rea
 import type { AgentEvent, SessionState } from '../../src/shared/agent/events'
 import { MAX_QUEUE_EPICS } from '../../src/shared/autopilot/epic-queue'
 import type { JournalEvent, JournalEventFields } from '../../src/shared/autopilot/journal'
-import { autopilotStateSchema, type AutopilotState } from '../../src/shared/ipc/autopilot'
+import { autopilotStateSchema, queuedAlready, type AutopilotState } from '../../src/shared/ipc/autopilot'
 import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
 import type { OrchestratorView } from '../../src/shared/ipc/orchestrator'
 import { DEFAULT_ACTION_TEMPLATES } from '../../src/shared/projects/action-templates'
@@ -1092,6 +1092,8 @@ describe('the queue of a run over stand-ins', () => {
     )
     expect(await refusal({})).toBe(NO_EDIT_MESSAGE)
     expect(await refusal({ add: 'e1' })).toBe(queueRefusals.queued('e1'))
+    // The window knows this refusal by its words (editQueue of AutopilotAction.tsx).
+    expect(queueRefusals.queued('e1')).toBe(queuedAlready('e1'))
     expect(await refusal({ add: 'e0' })).toBe(queueRefusals.queued('e0'))
     expect(await refusal({ add: 'delta' })).toBe('The Project has no Epic delta')
     expect(await refusal({ remove: 'e5' })).toBe(queueRefusals.absent('e5'))

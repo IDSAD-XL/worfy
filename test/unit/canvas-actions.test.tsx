@@ -14,6 +14,7 @@ import type { PrInboxRow, PrInboxSnapshot } from '../../src/shared/ipc/pr-inbox'
 import { AUTOPILOT_TEMPLATE_HINT, DEFAULT_ACTION_TEMPLATES, LEGACY_RUN_WAVE_TEMPLATE, PLUGIN_HARNESS_TEMPLATES, type ActionTemplates } from '../../src/shared/projects/action-templates'
 import { defaultAppSettings, type AppSettings } from '../../src/shared/settings/app-settings'
 import type { Epic, Ticket, WorkflowModel } from '../../src/shared/workflow/types'
+import { ms } from '../time-scale'
 
 const ROOT = '/Users/test/projects/demo'
 const PROJECT = 'demo-0000000d'
@@ -1085,6 +1086,40 @@ describe('the entries into Run history on the Epic frame (worfy-flight-recorder 
       { projectId: PROJECT, add: 'demo' },
     ])
     expect(menuItems()).toEqual(['Remove from queue', 'Run history'])
+  })
+
+  it.each(['main refuses the click', 'the Epic starts'])('a removal taken back in another window: the mark leaves this one once %s (worfy-polish ticket 570)', async (how) => {
+    const queue = [
+      { epic: 'other', status: 'running' as const },
+      { epic: 'demo', status: 'next' as const },
+    ]
+    const inner = (globalThis as unknown as { worfy: WorfyBridge }).worfy
+    ;(globalThis as { worfy?: WorfyBridge }).worfy = {
+      ...inner,
+      invoke: (channel, input) => {
+        if (channel !== 'autopilot.queue') return inner.invoke(channel, input)
+        calls.push({ channel, input })
+        // The other window took the removal back: main has no edit that waits.
+        const refused = (input as { add?: string }).add !== undefined
+        return Promise.resolve(refused ? { ok: false, error: 'autopilot.queue failed: Epic demo is in the queue already' } : { ok: true, value: autopilot }) as never
+      },
+    }
+    await shown({ epic: 'other', status: 'running', wave: 1, run: RUN, queue })
+    fireEvent.click(await screen.findByTestId('action-autopilot-more'))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Remove from queue' }))
+    expect((await screen.findByTestId('autopilot-queue-chip')).textContent).toBe('Leaves after this Wave')
+    if (how === 'main refuses the click') {
+      fireEvent.click(screen.getByTestId('action-autopilot-more'))
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Keep in queue' }))
+      await vi.waitFor(() => expect(calls.filter((call) => call.channel === 'autopilot.queue')).toHaveLength(2), { timeout: ms(10_000) })
+      await vi.waitFor(() => expect(screen.getByTestId('autopilot-queue-chip').textContent).toBe('In queue 2/2'), { timeout: ms(10_000) })
+      expect(menuItems()).toEqual(['Remove from queue', 'Run history'])
+      return
+    }
+    act(() => listeners.get('autopilot.changed')?.({ ...autopilot, epic: 'demo', queue: [{ epic: 'other', status: 'done' }, { epic: 'demo', status: 'running' }], revision: 5 }))
+    await screen.findByRole('button', { name: 'Stop autopilot' })
+    act(() => listeners.get('autopilot.changed')?.({ ...autopilot, epic: 'other', queue, revision: 6 }))
+    await vi.waitFor(() => expect(screen.getByTestId('autopilot-queue-chip').textContent).toBe('In queue 2/2'))
   })
 })
 

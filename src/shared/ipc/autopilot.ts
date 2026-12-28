@@ -544,6 +544,9 @@ export function queueTitle(state: QueueView, edits: QueueEdits): string | null {
   return ['Queue of this run:', ...rows.map((row, at) => `${at + 1}. ${row}`)].join('\n')
 }
 
+/** How main refuses to add an Epic of the queue (queueRefusals.queued of main/autopilot/run.ts): no removal of it waits. */
+export const queuedAlready = (epic: string): string => `Epic ${epic} is in the queue already`
+
 /**
  * What "⋯" of the frame of `epic` offers for the queue of the Project's run (worfy-autopilot-queue ticket 17):
  * `add` for an Epic outside it, `remove` for one not started or whose adding waits, `keep` for one whose removal

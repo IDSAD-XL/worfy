@@ -320,6 +320,23 @@ describe('mergeLimits', () => {
       expect(line(lifted, 0.3, reset + 2 * 3600, AT + 2000).windows.five_hour).toMatchObject({ utilization: 0.3, source: 'statusline' })
     })
 
+    it('by a share with an earlier reset, of a larger plan or another account: the refused numbers are no new window', () => {
+      const day = 24 * 3600
+      const week = AT / 1000 + 5 * day
+      const lifted = mergeLimits(mergeLimits(emptyLimits(), at(1, week, AT, 'sdk', 'rejected')), at(0.2, week - day, AT + 1000))
+      expect(lifted.windows.five_hour).toMatchObject({ utilization: 0.2, resetsAt: week - day, liftedUntil: week * 1000 })
+      expect(line(lifted, 1, week, AT + 2000)).toBe(lifted)
+      expect(line(lifted, 1, week + 3600, AT + 2000)).toBe(lifted)
+      // A live source with the reset of before keeps the time of the lift too.
+      const again = mergeLimits(lifted, at(0.3, week, AT + 2000))
+      expect(again.windows.five_hour).toMatchObject({ utilization: 0.3, liftedUntil: week * 1000 })
+      expect(line(again, 1, week, AT + 3000)).toBe(again)
+      // More than an hour after the refusal would have ended: a new window.
+      expect(line(lifted, 0.1, week + 3601, AT + 2000).windows.five_hour).toEqual(at(0.1, week + 3601, AT + 2000, 'statusline')[0]!.state)
+      // The refusal is over: any window after the known one is new.
+      expect(line(lifted, 0.1, week + 1800, week * 1000).windows.five_hour).toMatchObject({ utilization: 0.1 })
+    })
+
     it('that had no reset time: it tells nothing for the hour the refusal had', () => {
       const lifted = mergeLimits(mergeLimits(emptyLimits(), at(1, null, AT, 'sdk', 'rejected')), at(0.05, reset, AT + 1000))
       expect(line(lifted, 1, reset, AT + HOUR - 1)).toBe(lifted)
@@ -332,6 +349,12 @@ describe('mergeLimits', () => {
       expect(mergeLimits(known, at(0.9, reset, AT + 1000)).windows.five_hour).toMatchObject({ utilization: 0.9, resetsAt: reset })
       expect(line(known, 0.9, reset + 2 * 3600, AT + 1000).windows.five_hour).toMatchObject({ utilization: 0.9 })
       expect(limitsStateSchema.parse(mergeLimits(refused, at(0.05, reset, AT + 1000))).windows.five_hour?.liftedUntil).toBe(reset * 1000)
+    })
+
+    it('a window the status line told of itself is no proof: another terminal with an earlier reset counts', () => {
+      const known = line(emptyLimits(), 0.9, reset + 3 * 3600, AT)
+      expect(line(known, 0.1, reset, AT + 1000).windows.five_hour).toMatchObject({ utilization: 0.1, resetsAt: reset })
+      expect(line(known, 1, AT / 1000 - 60, AT + 1000)).toBe(known)
     })
 
     it('refused anew, it stays refused for the status line, and a later lift starts the time anew', () => {

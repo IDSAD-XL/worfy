@@ -447,8 +447,8 @@ The Session view's header shows the same share in its field **Week** ([Sessions]
 - **One merge rule.** A newer update replaces the older one of the same window. An update without a reset time keeps a known reset
   still ahead, and one without a status keeps the known status within the same window: resets at most an hour apart. An
   update of a window whose reset had passed when it was received says nothing about now: it does not replace a window
-  whose reset is still ahead. Neither does a status line whose reset is more than an hour before the known one: a terminal
-  left open since the week before draws that week's numbers again.
+  whose reset is still ahead. Neither does a status line whose reset is more than an hour before the one the SDK or the
+  usage request told: a terminal left open since the week before draws that week's numbers again.
 - **What ends a refusal.** A window the Vendor refused stays refused until its reset, or for an hour when no reset time is
   known. Three things end it earlier: a share below 100 % from the SDK's event or from the usage request (the Limits were
   reset early, or the plan was raised), a status of that window that allows work, and a reset time more than an hour later,
