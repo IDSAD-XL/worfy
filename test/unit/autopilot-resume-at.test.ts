@@ -55,6 +55,19 @@ describe('resumeAt', () => {
     expect(resumeAt({ hit: { window: 'five_hour', resetsAt: S(NOW - H) }, limits: limits(), now: NOW, since: NOW })).toEqual({ kind: 'recheck', at: NOW + RECHECK_MS })
   })
 
+  it('a reported reset already past does not wait for a later window that refuses nothing', () => {
+    const hit = { window: 'seven_day', resetsAt: S(NOW - H) }
+    const later = S(NOW + 72 * H)
+    // mergeLimits keeps the window that began since (worfy-polish ticket 576): the refusal is not of that one.
+    for (const room of [win(later, 'allowed'), win(later, 'allowed_warning'), { ...win(later), utilization: 0.01 }]) {
+      expect(resumeAt({ hit, limits: limits({ seven_day: room }), now: NOW, since: NOW, farReset: 'wait' })).toEqual({ kind: 'recheck', at: NOW + RECHECK_MS })
+    }
+    // Refused itself, or used up, it is the one to wait for.
+    for (const full of [win(later, 'rejected'), { ...win(later), utilization: 1 }]) {
+      expect(resumeAt({ hit, limits: limits({ seven_day: full }), now: NOW, since: NOW, farReset: 'wait' })).toMatchObject({ kind: 'at', resetsAt: NOW + 72 * H, window: 'seven_day' })
+    }
+  })
+
   it('with no reset time anywhere checks again after RECHECK_MS, never past the limit', () => {
     const state = limits({ five_hour: win(S(NOW - H), 'rejected') })
     expect(resumeAt({ hit: { window: null, resetsAt: null }, limits: state, now: NOW, since: NOW })).toEqual({ kind: 'recheck', at: NOW + RECHECK_MS })

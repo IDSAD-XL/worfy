@@ -27,7 +27,7 @@
 // A passing 429 (worfy-polish ticket 419): the API limits requests for a moment and says it is no refusal of the
 // Limits (isPassingRateLimit). The run waits as for a refusal with no reset time — a try every RECHECK_MS, MAX_WAIT_MS
 // at most — but reads no window: one used up earlier, of another model say, has nothing to do with it.
-import type { LimitsState, LimitWindow } from '../agent/limits'
+import type { LimitsState, LimitWindow, LimitWindowState } from '../agent/limits'
 
 /** Added to a reset time: the reset is the server's, and a message sent on the second may still be refused. */
 export const RESUME_MARGIN_MS = 2 * 60_000
@@ -111,14 +111,20 @@ interface KnownReset {
   window: string | null
 }
 
+/** Whether the window is known to have room: by its status, or by its share when no status came. */
+const refusesNothing = (window: LimitWindowState): boolean => (window.status === null ? window.utilization !== null && window.utilization < 1 : window.status !== 'rejected')
+
 /**
- * The reset time from limits.json, when the hit had none: the hit's window, or else the latest of
- * the windows whose last status was `rejected`. Only times still ahead count.
+ * The reset time from limits.json, when the hit had none ahead: the hit's window, or else the latest of
+ * the windows whose last status was `rejected`. Only times still ahead count. `past`: the hit named a reset
+ * that has passed. A later one known for its window is then of a window that began since, which mergeLimits
+ * keeps (worfy-polish ticket 576), and is not waited for when that window is known to refuse nothing.
  */
-function resetFromLimits(limits: LimitsState, window: string | null, now: number): KnownReset | null {
+function resetFromLimits(limits: LimitsState, window: string | null, now: number, past: boolean): KnownReset | null {
   const ahead = (time: number | null | undefined): number | null => (time === null || time === undefined || toMs(time) <= now ? null : toMs(time))
-  if (window !== null) {
-    const known = ahead(limits.windows[window]?.resetsAt)
+  const own = window === null ? undefined : limits.windows[window]
+  if (window !== null && own !== undefined && !(past && refusesNothing(own))) {
+    const known = ahead(own.resetsAt)
     if (known !== null) return { resetsAt: known, window }
   }
   let latest: KnownReset | null = null
@@ -140,7 +146,7 @@ export function resumeAt({ hit, limits, now, since, mixed, farReset }: ResumeInp
     return { kind: 'recheck', at: Math.min(now + RECHECK_MS, deadline) }
   }
   const reported = hit.resetsAt === null ? null : toMs(hit.resetsAt)
-  const known = reported !== null && reported > now ? { resetsAt: reported, window: hit.window } : resetFromLimits(limits, hit.window, now)
+  const known = reported !== null && reported > now ? { resetsAt: reported, window: hit.window } : resetFromLimits(limits, hit.window, now, reported !== null)
   // Auto-continue on: a known reset is waited for however far it is (spec Q8 (c)).
   if (known !== null && farReset === 'wait') {
     const at = known.resetsAt + RESUME_MARGIN_MS
