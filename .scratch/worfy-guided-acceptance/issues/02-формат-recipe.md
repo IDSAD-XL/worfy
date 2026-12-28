@@ -1,0 +1,100 @@
+# 02: Формат recipe, `check-recipe` и строка `check:`
+
+Type: task
+Status: open
+Blocked by: 01
+Source: [spec.md](../spec.md), «Что лежит в recipe»; «Кто готовит проверку»; «Слова»; «Риски»
+
+Кто: агент. Глубина review — `medium` (две копии разбора и тексты skill-ов). Номера строк — по main `71e350647`.
+
+## Что получает человек
+
+На экране пока ничего. Implementer кладёт рядом с Ticket-ом файл: что открыть для ручного пункта и куда смотреть. Сломанный файл виден до PR.
+
+## Что строить
+
+### 1. Файл
+
+`<Tickets root>/<epic>/checks/<NN>-<item>.json`; в Silent mode корень — Workflow folder. Разбор — zod в `src/shared/acceptance/recipe.ts` и вторая копия в
+`harness/lib/recipe.cjs`, как у Evidence.
+
+| Поле | Правило |
+|---|---|
+| `version` | `1`; другое число — «not supported yet», а не поломка |
+| `item` | 16 hex: hash текста пункта (`src/main/acceptance/sent-store.ts:41`, `harness/lib/evidence.cjs:236`) |
+| `title` | одна строка, до 120 знаков |
+| `place` | `text`, `pictures`, `app`; `page` и `terminal` заняты |
+| `cannot` | вместо `place`: `machine`, `account`, `time`, `system`, `live`; рядом `why`, до 200 знаков |
+| `open` | по `place`, таблица ниже |
+| `look` | от 1 до 3 пар `do` и `see`, каждая до 200 знаков; не нужны при `cannot` |
+| `prepared` | до 5 строк по 200 знаков |
+| `not_real` | обязателен у `pictures` и `app` |
+| `data` | только у `app`: папка внутри `checks/`, до 50 файлов и 2 МБ |
+| `written_for` | commit, 7–40 hex |
+
+| `place` | `open` |
+|---|---|
+| `text` | `{ "from": "spec" }`, `{ "from": "ticket", "ticket": 5 }` или `{ "from": "adr", "adr": 127 }`, у всех `section` — заголовок дословно; для строки «Владелец принял Epic» — `{ "from": "epic" }` без `section` |
+| `pictures` | `{ "files": [{ "path": "../evidence/x-light.png", "theme": "light" }] }`, от 1 до 4; путь только внутри `evidence/` Epic-а, правило `evidenceFileOf` (`src/shared/workflow/evidence.ts:60`) |
+| `app` | `{ "view": … }` из закрытого перечня `ShellView` (`src/renderer/shell/Toolbar.tsx:27`) или `settings`; у `session` — ещё `session`, её заголовок |
+
+- Незнакомое поле — ошибка: опечатка в `not_real` не должна пройти молча. Файл до 64 КБ.
+- Полей с командой нет. `data` и `path` — относительные, без `..` наружу, без `\`, `:` и символических ссылок.
+
+### 2. Строка `- check: ../checks/11-2.json`
+
+- Обе копии разбора читают её у ближайшего пункта выше: `src/shared/workflow/evidence.ts:215-231` и `harness/lib/evidence.cjs:200-216`. В `EvidenceItem` —
+  необязательное поле `check`: путь или нет поля. Старая worfy на Linked machine его не знает и не должна сломаться.
+- Текст пункта и его hash не меняются. В копии Harness-а строка сдвигает `end` пункта, как `needs:`: `ticket evidence` пишет после неё.
+- Путь не той формы или вторая строка `check:` **не попадают** в `errors`: иначе верно доказанный пункт стал бы «unreadable evidence line». О них
+  говорит `check-recipe`.
+
+### 3. `harness/bin/check-recipe`
+
+`check-recipe [<epic>] [--changed] [--json]`. Без модели и сети, одинаково на macOS и Windows. Exit 0 — чисто, 1 — находки, 2 — не смог проверить.
+
+| Находка | Когда |
+|---|---|
+| форма | поле, длина, перечень; строка на каждую ошибку |
+| `not supported yet` | `page`, `terminal`, `version` не 1 |
+| hash | текст пункта другой: recipe устарел. У пункта с `[x]` — не находка |
+| нет файла | снимка, папки `data`, Ticket-а, ADR |
+| раздел | заголовка нет или их два; правило `findSection` (`src/shared/workflow/section-edit.ts:88`), копия в Harness |
+| связь | recipe без строки `check:`; `check:` без файла; имя файла не того пункта; пункт не ручной |
+
+`--changed` берёт файлы ветки, как `evidence-check --changed`. Личные данные в JSON ловит сам `evidence-check`: `checks/` лежит в Tickets root.
+
+### 4. Правила в skill-ах
+
+- `harness/skills/to-tickets/SKILL.md:65` — к правилу «один шаг — один пункт»: шаг, который видно без живой модели, аккаунта и второй машины, получит recipe.
+- `harness/skills/ship-ticket/step-6-manual-gui-checks.md` — главный текст. Сначала правило 2026-12-09: доказанный test-ом пункт recipe **не получает**, его
+  закрывает Delegated check. Остальным implementer пишет recipe или честное `cannot` и до PR запускает `check-recipe --changed`.
+- `harness/bin/TICKETS.md`, «Evidence» — формат. `CONTEXT.md` — слова Check recipe и Check place.
+- Тексты нейтральны к проекту (`harness/bin/tests/plugin-neutral.test.sh`): `app` описан как «копия самого worfy».
+
+## Чего здесь нет
+
+- Чтения recipe-ов приложением и экрана — Ticket 03. Переноса `check:` в rework — 04. Настоящих recipe-ов — 05. Запуска `app` — 06.
+- `check-recipe` не идёт в CI отдельным job: его запускает implementer, а форму держат test-ы.
+
+## Где в коде
+
+- `src/shared/acceptance/recipe.ts`, `harness/lib/recipe.cjs`, `harness/bin/check-recipe`, `harness/bin/tests/check-recipe.test.sh`,
+  `harness/bin/tests/fixtures/recipe/`, `test/contract/recipe-rules-agree.test.ts` (новые)
+- `src/shared/workflow/evidence.ts`, `src/shared/workflow/types.ts` (`evidenceItemSchema`), `harness/lib/evidence.cjs`
+- `test/contract/evidence-rules-agree.test.ts`, `harness/bin/tests/fixtures/evidence/`; `harness/README.md`, `docs/features/evidence.md` и `ru/evidence.md`
+- Ticket 08 может идти в то же время и правит `docs/features/acceptance.md` и skill `owner-check`: их здесь не трогай.
+
+## Готово, когда
+
+Каждый test красный без своего изменения; в «Итог» — какой mutant это показал.
+
+- [ ] Contract test: общие fixture-ы Evidence со строкой `check:` читаются обеими копиями одинаково; текст, hash и состояние пункта те же, что без неё.
+- [ ] Contract test: общие fixture-ы recipe — верные и по одной на каждую находку — дают один ответ в `recipe.ts` и `recipe.cjs`.
+- [ ] Shell test: каждая строка таблицы находок, exit 0, 1 и 2; `ticket evidence` после `check:` пишет строку к тому же пункту.
+- [ ] Shell test: Silent mode — recipe в Workflow folder, в репозитории ничего.
+- [ ] Unit test: ответ старой формы без `check` проходит схему.
+- [ ] Десять recipe-ов из `trial/`, переписанные в новый формат, проходят `check-recipe`; что пришлось менять — в «Итоге».
+- [ ] Test-ы Harness-а проходят на macOS и на Windows; `plugin-neutral` и `skill-blocks` зелёные.
+- [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
+- [ ] `ci-ok` зелёный на head PR.
