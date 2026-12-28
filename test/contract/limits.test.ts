@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LimitsTracker, observeSessionLimits, type SessionLimitsStatus } from '../../src/main/agent/limits'
+import { LimitsRefresher } from '../../src/main/agent/limits-usage'
 import type { QueryHandle, QueryRequest } from '../../src/main/agent/session'
 import { appUrlMatcher, registerIpc } from '../../src/main/ipc/index'
 import { limitsHandlers } from '../../src/main/ipc/limits'
@@ -116,6 +117,42 @@ describe('LimitsTracker', () => {
     limits.readStatusline()
     expect(decision()).toMatchObject({ kind: 'stop', cause: 'daily-share' })
     expect(limitBars(limits.snapshot(), NOW, { timeZone: 'UTC' })?.find((bar) => bar.window === 'seven_day')).toMatchObject({ value: '86%' })
+  })
+
+  it('after a change of the plan the usage request is asked at once and lifts the stop of Autopilot; the file of an old terminal does not bring the old share back (worfy-polish ticket 583)', async () => {
+    const week = NOW / 1000 + 3 * 24 * 3600
+    const earlier = week - 24 * 3600
+    const usage = (utilization: number, resetsAt: number) => ({ rate_limits: { five_hour: null, seven_day: { utilization, resets_at: new Date(resetsAt * 1000).toISOString() } } })
+    const limits = tracker()
+    limits.record(limitUpdatesFromUsage(usage(86, week), NOW - 60_000))
+    const file = join(dataDir, 'statusline-limits.json')
+    const line = (percent: number, resetsAt: number, at: number): void => {
+      writeFileSync(file, JSON.stringify({ seven_day: { used_percentage: percent, resets_at: resetsAt } }))
+      utimesSync(file, at / 1000, at / 1000)
+      limits.readStatusline()
+    }
+    const decision = () => budgetDecision({ budget: { enabled: true, reserve: 0.15 }, now: NOW, limits: limits.snapshot(), runs: [], estimate: null, tickets: 1 })
+    // Read before the refresher starts: told to it then, and asked once.
+    line(3, earlier, NOW - 30_000)
+    expect(decision()).toMatchObject({ kind: 'stop', cause: 'daily-share' })
+    const read = vi.fn(() => Promise.resolve(usage(4, earlier)))
+    const refresher = new LimitsRefresher({ limits, read, now: () => NOW, log: () => undefined })
+    try {
+      refresher.start()
+      await vi.waitFor(() => expect(limits.snapshot().windows.seven_day?.utilization).toBe(0.04), { timeout: ms(10_000) })
+      expect(read).toHaveBeenCalledTimes(1)
+      expect(decision().kind).not.toBe('stop')
+      line(86, week, NOW + 10_000)
+      expect(limits.snapshot().windows.seven_day?.utilization).toBe(0.04)
+      line(5, earlier, NOW + 20_000)
+      expect(limits.snapshot().windows.seven_day?.utilization).toBe(0.05)
+      // The mark of the replaced window is in the file: a new start still knows the old terminal.
+      const again = tracker()
+      again.record([{ window: 'seven_day', state: { utilization: 0.86, resetsAt: week, status: null, receivedAt: NOW + 30_000, source: 'statusline' } }])
+      expect(again.snapshot().windows.seven_day?.utilization).toBe(0.05)
+    } finally {
+      refresher.stop()
+    }
   })
 
   it('records the rate_limit_event of every query from the observed factory and passes every message on unchanged', async () => {

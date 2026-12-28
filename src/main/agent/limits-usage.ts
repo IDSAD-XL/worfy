@@ -110,10 +110,11 @@ export class LimitsRefresher {
 
   start(): void {
     if (this.timer !== null || this.stopped) return
+    // A doubt of before the start is told at once: its ask is then the one of the start, too.
+    if (this.options.read !== undefined) this.unobserve = this.options.limits.observeDoubts?.(() => this.doubt()) ?? null
     // At start any fresh data counts, the usage recorded by the last run of the app included.
     void this.check(false)
     void this.pollVendors()
-    if (this.options.read !== undefined) this.unobserve = this.options.limits.observeDoubts?.(() => this.doubt()) ?? null
     this.timer = setInterval(() => {
       void this.check(true)
       void this.pollVendors()
