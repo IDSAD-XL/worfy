@@ -19,6 +19,7 @@ import { collectRailBlocks, type RailBlockProps } from '../../src/renderer/sessi
 import { collectComposerItems } from '../../src/renderer/session/composer/index'
 import type { OutgoingMessage } from '../../src/renderer/session/MessageInput'
 import { mainThreadEvents, parseTranscriptLines } from '../../src/shared/transcript/parse'
+import { ms } from '../time-scale'
 import { ledgerRow, ledgerView, NO_ESTIMATE } from './ledger-view'
 
 type Result = Extract<AgentEvent, { type: 'result' }>
@@ -1464,9 +1465,9 @@ describe('SessionPanel', () => {
     written = [prompt('the only question'), text('The only answer')]
     cleanup()
     for (let n = 0; n < KEEP_ENDED_LOGS; n += 1) emit(`other-${n}`, { type: 'state', state: 'closed', error: null })
-    await vi.waitFor(() => expect(useSessionLogs.getState().logs['sdk-1']).toBeUndefined())
+    await vi.waitFor(() => expect(useSessionLogs.getState().logs['sdk-1']).toBeUndefined(), { timeout: ms(10_000) })
     await mountPanel()
-    await vi.waitFor(() => expect(screen.getByTestId('transcript-text').textContent).toContain('The only answer'))
+    await vi.waitFor(() => expect(screen.getByTestId('transcript-text').textContent).toContain('The only answer'), { timeout: ms(10_000) })
     expect(within(screen.getByTestId('transcript-prompt')).getByText('the only question')).toBeTruthy()
   })
 

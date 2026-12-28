@@ -938,6 +938,15 @@ describe('the status line of a working Subagent', () => {
   }
   const LONG = 'pnpm vitest --project node test/unit/a-test-file-with-a-name-long-enough-to-be-cut.test.ts'
 
+  it('a live Subagent starts and ends when its events came, and the same event told again moves neither time', () => {
+    const call = agentCall('toolu_times', {})
+    const start = started('a-times', 'toolu_times', true)
+    const end = finished('a-times', 'toolu_times')
+    const at = (event: AgentEvent, seconds: number): AgentEvent => ({ ...event, at: T0 + seconds * 1000 })
+    const [info] = treeOf(undefined, [at(call, 0), at(start, 1), at(end, 60), at(call, 300), at(start, 301), at(end, 360)])
+    expect(info).toMatchObject({ status: 'done', startedAt: T0, durationMs: 60_000 })
+  })
+
   it('a foreground Subagent of Claude Code: its Node says what it does now and for how long; once it ended, the Node is as before', () => {
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
     vi.setSystemTime(T0 + 3000)
