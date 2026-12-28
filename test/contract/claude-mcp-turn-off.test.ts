@@ -71,7 +71,7 @@ beforeEach(() => {
   vi.stubEnv('USERPROFILE', home)
   vi.stubEnv('WORFY_CLAUDE_HOME', join(home, '.claude'))
   vi.stubEnv('WORFY_HARNESS_HOME', join(scratch, 'no-harness'))
-  mocks.agentEnv.mockReset().mockResolvedValue({ env: { HOME: home, PATH: '/usr/bin:/bin' }, from: 'login-shell' })
+  mocks.agentEnv.mockReset().mockResolvedValue({ env: { HOME: home, USERPROFILE: home, PATH: '/usr/bin:/bin' }, from: 'login-shell' })
 })
 
 afterEach(async () => {

@@ -4,7 +4,7 @@
 // lint.json.forbidden; and --skill, the check that every rule of a generated SKILL.md points at a section
 // of research.md. Every run gets a temporary HARNESS_HOME, HOME and project; the texts are invented.
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -194,6 +194,21 @@ describe('review-draft-lint', () => {
     expect(run.status, run.stdout + run.stderr).toBe(1)
     expect(run.stdout).toContain('ticket number "Ticket 7"')
     expect(run.stderr).toContain('not a registered project')
+  })
+
+  it('refuses to check while the personal list cannot be read, and names the file without a word of it (worfy-polish ticket 546)', () => {
+    const list = join(harnessHome, 'user', 'privacy.json')
+    const before = readFileSync(list, 'utf8')
+    writeFileSync(list, '{"deny": ["Quuxley",]}')
+    try {
+      const run = lint([file(draft([['nit', 'nit: a spare line']])), '-C', repo])
+      expect(run.status).toBe(2)
+      expect(run.stdout).toBe('')
+      expect(run.stderr).toMatch(/^review-draft-lint: the personal list <Harness home>\/user\/privacy\.json is not valid JSON.*\n$/)
+      expect(run.stderr).not.toContain('Quuxley')
+    } finally {
+      writeFileSync(list, before)
+    }
   })
 
   it("does not count a word of the personal list that is part of the project's own name", { timeout: ms(30_000) }, () => {

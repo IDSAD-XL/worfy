@@ -103,6 +103,7 @@ import { createRequire } from "node:module"
 import { git as GIT, harnessHome } from "../hooks/eval-env.cjs"
 // Code blocks: the rule epic-status, the reader of the header, skips them by.
 import { codeLines } from "../lib/code-fence.cjs"
+import { renameBusy } from "../lib/rename-busy.cjs"
 import { takeWriteLock } from "../lib/write-lock.cjs"
 // The Evidence lines of the "done" section: their grammar and the state of an item.
 import { COPY_REQUIRED, NO_MACHINE, VIDEO_EXTENSIONS, contactSheetOf, evidenceProblem, formatEvidence, itemState, parseDoneSection } from "../lib/evidence.cjs"
@@ -446,13 +447,14 @@ function readTicket(target) {
     return { bom, eol, lines: raw.split(/\r?\n/) }
 }
 
-// Writing through a temporary file: an interruption mid-write will not leave a truncated ticket. Its name is this
-// process's own: a shared one was renamed away by another command.
+// Writing through a temporary file: an interruption mid-write will not leave a truncated ticket. On Windows the rename
+// waits for a reader of the ticket (lib/rename-busy.cjs): worfy reads each one as it changes.
+// The temporary name is this process's own: a shared one was renamed away by another command.
 function writeTicket(target, { bom, eol, lines }) {
     const tmp = `${target}.${process.pid}.ticket.tmp`
     try {
         fs.writeFileSync(tmp, bom + lines.join(eol))
-        fs.renameSync(tmp, target)
+        renameBusy(tmp, target)
     } catch (e) {
         try {
             fs.unlinkSync(tmp)
@@ -1472,7 +1474,7 @@ function markLocal(nn) {
     const tmp = `${store}.${process.pid}.tmp`
     try {
         fs.writeFileSync(tmp, JSON.stringify(doc, null, 2) + "\n")
-        fs.renameSync(tmp, store)
+        renameBusy(tmp, store)
     } catch (e) {
         try {
             fs.unlinkSync(tmp)

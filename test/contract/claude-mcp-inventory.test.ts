@@ -47,7 +47,7 @@ let registries: SessionRegistry[] = []
 
 beforeEach(async () => {
   cwd = await mkdtemp(join(tmpdir(), 'worfy-mcp-inventory-'))
-  mocks.agentEnv.mockReset().mockResolvedValue({ env: { HOME: cwd, PATH: '/usr/bin:/bin' }, from: 'login-shell' })
+  mocks.agentEnv.mockReset().mockResolvedValue({ env: { HOME: cwd, USERPROFILE: cwd, PATH: '/usr/bin:/bin' }, from: 'login-shell' })
 })
 
 afterEach(async () => {

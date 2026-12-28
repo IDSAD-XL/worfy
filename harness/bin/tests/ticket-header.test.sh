@@ -542,7 +542,24 @@ cp "$T/orig/ep/issues/01-bold.md" "$ME/06-t.md"
 out="$(mt pr mr 06 '#1' 2>&1)"; rc=$?
 [ "$rc" -eq 1 ] && [[ "$out" == *"run ticket migrate first"* ]] && ok "pr on an old header -> exit 1" || bad "pr old header: exit $rc, $out"
 
-# ── 8. no writes into the real home ───────────────────────────────────────────────────────────────
+# ── 8. a ticket another process reads (Windows: rename answers EPERM for that moment) ──────────────
+FIXTURES="$(cd "$(dirname "$0")/fixtures" && { pwd -W 2>/dev/null || pwd -P; })"
+BUSY="$R/busy/issues"; mkdir -p "$BUSY"
+printf '%s\n' '# 01 — busy' '' 'Type: task' 'Status: open' 'Blocked by: —' >"$BUSY/01-busy.md"
+busy() { # <how many renames fail> <args of ticket>
+    local n="$1"; shift; : >"$T/busy.log"
+    BUSY_RENAMES="$n" BUSY_TARGET="$BUSY_FILE" BUSY_LOG="$T/busy.log" NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--require \"$FIXTURES/busy-rename.cjs\"" tk "$@" 2>&1
+}
+BUSY_FILE=01-busy.md
+out="$(busy 5 claim busy 01 --branch busy/01)"; rc=$?
+[ "$rc" -eq 0 ] && grep -q '^Status: claimed' "$BUSY/01-busy.md" && [ "$(grep -c try "$T/busy.log")" = 6 ] \
+    && ok "claim: five renames refused with EPERM, the sixth writes the ticket" || bad "claim on a busy ticket: exit $rc, $(grep -c try "$T/busy.log") tries, $out"
+cp "$BUSY/01-busy.md" "$T/busy-before"
+out="$(busy 1000 done busy 01)"; rc=$?
+[ "$rc" -eq 1 ] && [[ "$out" == *"could not write"*"EPERM"* ]] && cmp -s "$BUSY/01-busy.md" "$T/busy-before" && [ "$(ls "$BUSY")" = 01-busy.md ] \
+    && ok "a ticket that stays busy -> exit 1, the file as it was, no temporary file left" || bad "a ticket busy for good: exit $rc, $(ls "$BUSY"), $out"
+
+# ── 9. no writes into the real home ───────────────────────────────────────────────────────────────
 [ "$(real_home_snapshot "$HOME" "$T")" = "$home_before" ] && ok "real home untouched" || bad "real home changed"
 
 echo "passed $pass, failed $fail"

@@ -387,6 +387,33 @@ async function appHoldWatches(root: string): Promise<() => Promise<void>> {
 /** The strings of a JSON array, none when it is not one. */
 const stringsOf = (value: unknown): string[] => (Array.isArray(value) ? value.filter((one): one is string => typeof one === 'string') : [])
 
+type AttributionLines = NonNullable<Extract<ProfileMoveResult, { status: 'moved' }>['attributionLines']>
+
+/**
+ * After a move to Silent mode: what an `attribution: "on"` written in the Profile of `root` leaves in commits and pull
+ * requests, turned off when the person chose it (`turnOff`). It never throws: the files have moved. `warning`: why that
+ * write is not in the Harness history.
+ */
+async function attributionAfterMove(profileSet: ProfileSetRunner, root: string, turnOff: boolean): Promise<{ lines?: AttributionLines; warning: string | null }> {
+  const field = ['-C', root, ...fieldArgs(['attribution'])]
+  const kept = (problem: string | null): { lines: AttributionLines; warning: null } => ({ lines: { on: true, problem }, warning: null })
+  try {
+    const run = await profileSet([...field, '--read'])
+    if (run.code !== 0) throw failure(run, '--read')
+    const { fields, fingerprint } = readFields(run)
+    if (fields.attribution !== 'on') return { warning: null }
+    if (!turnOff) return kept(null)
+    const set = await profileSet([...field, '--expect', fingerprint, '--set', '-'], JSON.stringify({ attribution: 'off' }))
+    if (set.code !== 0) return kept(reasonOf(set))
+    const warning = jsonOf(set.stdout)?.warning
+    return { lines: { on: false, problem: null }, warning: typeof warning === 'string' ? warning : null }
+  } catch (error) {
+    if (turnOff) return kept(error instanceof Error ? error.message : String(error))
+    console.warn('[profile] the attribution of a Project that moved to Silent mode could not be read', error)
+    return { warning: null }
+  }
+}
+
 /** The reasons of a refused move (exit 1): the problems its stdout names, else its stderr. */
 const moveReasonOf = (run: ProfileRun): string =>
   issuesOf(run)
@@ -454,7 +481,7 @@ export function profileEditHandlers(options: ProfileEditHandlersOptions = {}): H
       if (!fingerprint.success) throw new Error(`bin/profile-set --set printed an unexpected answer: ${JSON.stringify(run.stdout.slice(0, 200))}`)
       return { status: 'saved', fingerprint: fingerprint.data, warning: typeof json?.warning === 'string' ? json.warning : null }
     }),
-    defineHandler(profileEditMove, async ({ root, to, folder, expected }): Promise<ProfileMoveResult> => {
+    defineHandler(profileEditMove, async ({ root, to, folder, expected, attribution }): Promise<ProfileMoveResult> => {
       const checked = checkedRoot(root, 'profileEdit.move')
       // The Workflow folder the files live in now (Silent mode): a Session working there is at work on them too.
       const fixedRun = await runOrTooOld(profileSet, ['-C', checked, ...fieldArgs(PROFILE_FIXED_FIELDS), '--read'])
@@ -496,6 +523,7 @@ export function profileEditHandlers(options: ProfileEditHandlersOptions = {}): H
       // Until the files stand on one side: "Restart when idle" waits for it.
       const moveEnded = moveStarted()
       let run: ProfileRun
+      let after: Awaited<ReturnType<typeof attributionAfterMove>> = { warning: null }
       try {
         const watchAgain = await holdWatches(checked)
         try {
@@ -503,6 +531,7 @@ export function profileEditHandlers(options: ProfileEditHandlersOptions = {}): H
           const now = await stopped()
           if (now !== null) return { status: 'refused', reason: now }
           run = await profileMove(['-C', checked, '--expect', expected, '--move', to, ...(folder === null ? [] : ['--folder', folder])])
+          if (run.code === 0 && to === 'silent') after = await attributionAfterMove(profileSet, checked, attribution === 'off')
         } finally {
           // Whatever the answer: a move stopped half-way or rolled back leaves the layout to be read again too.
           layouts.forget(checked)
@@ -530,13 +559,14 @@ export function profileEditHandlers(options: ProfileEditHandlersOptions = {}): H
         mode: to,
         folder: typeof report.folder === 'string' ? report.folder : null,
         files: typeof report.files === 'number' ? report.files : 0,
-        warning: typeof json?.warning === 'string' ? json.warning : null,
+        warning: typeof json?.warning === 'string' ? json.warning : after.warning,
         ignored: stringsOf(report.ignored),
         recovered: report.recovered === 'finished' || report.recovered === 'rolled-back' ? report.recovered : null,
         qmd: stringsOf(report.qmd),
         // The files have moved: a check that fails must not make an error of it.
         notInMain: await moveNotInMain(checked, layouts).catch(() => null),
         ...(opened ? { productOpened: true } : {}),
+        ...(after.lines === undefined ? {} : { attributionLines: after.lines }),
       }
     }),
   ]

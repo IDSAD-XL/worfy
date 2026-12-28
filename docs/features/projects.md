@@ -48,7 +48,10 @@ repository. An absolute path stays where it is. The Product Session folder moves
 `docs/product` in the repository and `product` in the Workflow folder; a workflow path that holds it moves it as it is. Their tracked files are copied to the other side and committed there, then removed with `git rm`
 and committed on the side they left. Each commit message says where the files went or came from. Only then does the
 Profile get `mode` and `workflow.folder`: Silent mode writes the folder's path, and Full mode writes `null`. The change is
-committed in the Harness home's git.
+committed in the Harness home's git. A Profile that says `attribution: "on"` itself, as each one connected in Full mode
+does, keeps the Claude attribution lines in Silent mode too, since a value in the Profile wins over the mode's default. The confirmation
+of a move to Silent mode says so and offers "Turn the lines off". Unticked, nothing changes and the answer says that the
+lines stay; ticked, `attribution` is set to `off` once the files have moved.
 The move is refused before anything is written, with the reason in the form's footer, when:
 - the Project is already in that mode;
 - the Project is over several repositories and the move is to Full mode;
@@ -187,7 +190,7 @@ of each Vendor the step is not shown, and nothing else changes.
    | The Harness knows it | It joins the list at once and becomes active. No dialog |
    | A git repository | The dialog opens |
    | A subfolder or a linked worktree of a repository | Its repository root is taken, and a notice says so |
-   | Outside git, with two or more repositories as direct subfolders | The dialog opens for a Project over several repositories. Folders with a leading dot are not counted |
+   | Outside git, with two or more repositories as direct subfolders | The dialog opens for a Project over several repositories. Folders with a leading dot are not counted, and neither is a linked worktree: it is part of its repository |
    | Outside git, with one repository | Refused: choose that repository itself |
    | Outside git, without repositories | Refused, with the reason |
    | The Harness could not answer whether it knows the folder | Refused, with the reason. The folder is not treated as new |
@@ -720,6 +723,8 @@ holds worfy up. Removing the Project from the list does not end its pause.
   finish are. Save writes the fields through `harness/bin/profile-set`,
   with a commit in the Harness home's git, and only while the Profile still has what the form read. If it changed in
   between, Save is refused with "The profile changed since you opened it", and the form shows the Profile as it is now.
+  In a list, a comma inside brackets belongs to its item, and the items the Profile already had stay as they were while
+  another is typed beside them.
   While the Profile is read again, after such a Save and after every move of the workflow files, all fields and buttons that
   change it are closed until the answer. When that read fails, the form stays as it was, unsaved edits too, with the reason above it;
   the next Save or move finds out by itself that the Profile changed, and reads it again.
@@ -774,7 +779,8 @@ holds worfy up. Removing the Project from the list does not end its pause.
   folder and lets Getting started forget the demo. The section says "The demo project was removed." or the reason it was not.
 - "Remove project…" refuses before anything closes, and removes nothing, when the default Workflow folder of a Silent
   mode Profile holds files or commits (the project's tickets): the dialog says so and offers "Show in Finder" for that
-  folder, so the person moves the whole folder out of the Profile folder first. It also refuses a folder the Harness has no
+  folder, so the person moves the whole folder out of the Profile folder first. The same goes for the default Workflow folder
+  a Project had earlier: "Move to Full mode…" leaves the git history of the tickets there. It also refuses a folder the Harness has no
   Profile for; a Profile in the old Harness folder `~/.claude/profiles/`, which `project-connect --remove` does not look in
   (moving the old Harness to the plugin comes first); a Profile with "no registry entry of this Profile", which has no path to free; and a repository
   listed on its own whose Profile also covers other repositories: removing that Profile would take them too. A refusal or

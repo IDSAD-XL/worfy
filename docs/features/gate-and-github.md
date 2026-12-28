@@ -665,7 +665,8 @@ name becomes `<user>` when it has at least 3 characters and is not a stand-in su
 addresses, host names of known shapes) and the words of the personal list `<Harness home>/user/privacy.json`.
 `export` checks every field and the whole text once more, against those rules and the host name, the user name, the
 home folder and the worktree root of this computer. On a finding it names the record, the field and the rule, never the
-value, prints nothing else and exits with 2. `import` checks each file against the same rules and the host name, the user name and the home folder of this
+value, prints nothing else and exits with 2. While the personal list is there and cannot be read, both refuse and name it,
+and a red gate says that it did not save its records. `import` checks each file against the same rules and the host name, the user name and the home folder of this
 computer, and refuses one that fails.
 
 **What scrubbing does not catch.** A word that a test prints in its own message, not inside a path: the name of a

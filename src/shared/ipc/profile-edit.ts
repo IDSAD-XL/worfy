@@ -157,6 +157,12 @@ export const profileMoveResultSchema = z.discriminatedUnion('status', [
     notInMain: z.object({ branch: z.string(), main: z.string() }).nullable().optional(),
     /** A Product Session was opened while the files moved: it may still write to the old folder; absent: none. */
     productOpened: z.literal(true).optional(),
+    /**
+     * A move to Silent mode of a Profile that says `attribution: "on"` itself (ADR-0061: that value wins over the
+     * mode's default, and only the person changes it): whether commits and pull requests carry the lines still, and why
+     * a write the person asked for did not turn them off. Absent: the Profile leaves the lines out in Silent mode.
+     */
+    attributionLines: z.object({ on: z.boolean(), problem: z.string().nullable() }).optional(),
   }),
   /** `mode` and `workflow.folder` are not the ones read: nothing moved; the form reads them again. */
   z.object({ status: z.literal('conflict') }),
@@ -178,12 +184,13 @@ export type ProfileMoveResult = z.output<typeof profileMoveResultSchema>
  * Profile), Silent to Full mode brings them back into the repository (`folder` null). `expected` is the
  * `fixedFingerprint` of `profileEdit.read`. Refused while a Session of the Project is at work or has a background task,
  * while a Product Session of it is open, whatever it does,
- * and, to Silent mode, while the Epic overview keeps edits that are not in main. `local`, as
+ * and, to Silent mode, while the Epic overview keeps edits that are not in main. `attribution: 'off'`, to Silent mode:
+ * the person chose to turn the Claude attribution lines off with it, written once the files have moved. `local`, as
  * `profileEdit.write`.
  */
 export const profileEditMove = invokeChannel(
   'profileEdit.move',
-  z.object({ root: absolutePathSchema, to: profileModeSchema, folder: absolutePathSchema.nullable(), expected: pipelineFingerprintSchema }),
+  z.object({ root: absolutePathSchema, to: profileModeSchema, folder: absolutePathSchema.nullable(), expected: pipelineFingerprintSchema, attribution: z.literal('off').optional() }),
   profileMoveResultSchema,
   'local',
 )

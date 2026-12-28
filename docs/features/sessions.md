@@ -352,7 +352,9 @@ its Session view, resumes it first, and so does a file dropped on the Node. The 
 seconds: the new one starts once it has exited, and the message waits for it.
 
 **Resume.** Only a finished Session continues, because two processes must not write one transcript. It continues in the
-folder its transcript records, or in the Project root when none is recorded. The refusals have these labels:
+folder its transcript records, or in the Project root when none is recorded. A Node removed while worfy still reads the
+history gets no Session: the Resume ends with "… was removed from the Canvas before its Session resumed", and a Resume from
+the history makes a new Node. The refusals have these labels:
 
 | Reason | Label |
 | ------ | ----- |

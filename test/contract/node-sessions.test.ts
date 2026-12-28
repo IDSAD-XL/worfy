@@ -69,7 +69,7 @@ interface Claude {
 }
 
 /** One run of the app: a Layout store over the data folder, a registry on the fake agent, the Node Sessions. */
-function harness(options: { script?: string | ((request: QueryRequest) => string); claude?: Claude; narrator?: NodeSessionsDeps['narrator']; restartAge?: NodeSessionsDeps['restartAge'] } = {}) {
+function harness(options: { script?: string | ((request: QueryRequest) => string); claude?: Claude; historyRead?: Promise<void>; narrator?: NodeSessionsDeps['narrator']; restartAge?: NodeSessionsDeps['restartAge'] } = {}) {
   const layout = new LayoutStore((projectId) => join(scratch, 'data', projectId), { delayMs: 0 })
   const requests: QueryRequest[] = []
   const fake = fakeQueryFactory({ scriptsDir, script: options.script ?? 'turn' })
@@ -93,7 +93,10 @@ function harness(options: { script?: string | ((request: QueryRequest) => string
     projectPath: () => repo,
     registry,
     settings,
-    claude: () => Promise.resolve(claude),
+    claude: async () => {
+      await options.historyRead
+      return claude
+    },
     isDirectory: async (path) => (await stat(path).catch(() => null))?.isDirectory() === true,
     broadcast: (sessionId, event) => {
       broadcast.push({ sessionId, event })
@@ -120,6 +123,15 @@ function harness(options: { script?: string | ((request: QueryRequest) => string
   }
   const until = (nodeId: string, state: SessionNodeView['state']) => vi.waitFor(() => expect(view(nodeId).state).toBe(state), { timeout: ms(2000) })
   return { layout, bindings, registry, requests, claude, broadcast, published, order, settled, settings, sessions, nodes, node, view, until }
+}
+
+/** A promise the test settles when it chooses. */
+function held(): { promise: Promise<void>; resolve: () => void } {
+  let resolve = (): void => undefined
+  const promise = new Promise<void>((done) => {
+    resolve = done
+  })
+  return { promise, resolve: () => resolve() }
 }
 
 /** A read-only Node of ticket 14 for a Session started in a terminal. */
@@ -462,6 +474,37 @@ describe('Starts that overlap, and a start that fails', () => {
     const [a, b] = await Promise.all([h.sessions.start(PROJECT, 'live-1'), h.sessions.resume(PROJECT, FINISHED)])
     expect(h.requests).toHaveLength(1)
     expect(b.nodeId).toBe(a.nodeId)
+  })
+
+  it.each([
+    ['Start on the Node', 'live-1', (h: ReturnType<typeof harness>) => h.sessions.start(PROJECT, 'live-1')],
+    ['Resume of its Session', 'live-1', (h: ReturnType<typeof harness>) => h.sessions.resume(PROJECT, FINISHED)],
+    ['Resume on a read-only Node', `session:${FINISHED}`, (h: ReturnType<typeof harness>) => h.sessions.resume(PROJECT, FINISHED)],
+  ])('%s starts no Session when the Node was removed while worfy read the history (worfy-polish ticket 546)', async (_name, id, start) => {
+    savedLayout([id === 'live-1' ? liveNode : externalNode(FINISHED, repo)])
+    const read = held()
+    const h = harness({ claude: { live: [], history: [{ sessionId: FINISHED, cwd: repo }] }, historyRead: read.promise })
+    const starting = start(h)
+    h.layout.apply(PROJECT, { op: 'remove', id })
+    read.resolve()
+    await expect(starting).rejects.toThrow(`${id} was removed from the Canvas before its Session resumed`)
+    expect(h.requests).toEqual([])
+    expect(h.registry.list()).toEqual([])
+    expect(h.nodes()).toEqual([])
+    // Nothing holds the Session: Resume from the history gives it a new Node.
+    const again = await h.sessions.resume(PROJECT, FINISHED)
+    expect(h.node(again.nodeId).data.sessionId).toBe(FINISHED)
+  })
+
+  it('a read-only Node moved while worfy read the history turns live where it is now', async () => {
+    savedLayout([externalNode(FINISHED, repo)])
+    const read = held()
+    const h = harness({ claude: { live: [], history: [{ sessionId: FINISHED, cwd: repo }] }, historyRead: read.promise })
+    const starting = h.sessions.resume(PROJECT, FINISHED)
+    h.layout.apply(PROJECT, { op: 'move', id: `session:${FINISHED}`, x: 40, y: 1200 })
+    read.resolve()
+    await starting
+    expect(h.node(`session:${FINISHED}`)).toMatchObject({ x: 40, y: 1200, data: { origin: 'worfy' } })
   })
 
   it('two Resumes of a Session with no Node at once make one Node', async () => {

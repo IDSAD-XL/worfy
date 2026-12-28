@@ -27,7 +27,10 @@ gate_state default
 new_world green 1 2
 state 1 2
 h1="$(head_of 1)" h2="$(head_of 2)"
-"$LAND" "$S" --docs now >"$W/out" 2>"$W/err"; rc=$?
+# The state file is open in another process for a moment (Windows: rename answers EPERM): the first save waits for it.
+. "$HERE/busy-rename.sh"
+busy_rename 5 state.json "$TN/busy.log" "$LAND" "$S" --docs now >"$W/out" 2>"$W/err"; rc=$?
+[ "$(busy_tries "$T/busy.log")" -ge 6 ] && ok "green: a busy state file is waited for" || bad "green: busy state file: $(busy_tries "$T/busy.log") tries"
 [ "$rc" = 0 ] && tail -n 1 "$W/out" | grep -qx 'LAND=green' && ok "green: two PRs and the documents PR merged, LAND=green, exit 0" || bad "green: exit $rc: $(cat "$W/out" "$W/err")"
 grep -q "^pr merge 1 --squash --match-head-commit $h1\$" "$GHD/log" && grep -q "^pr merge 2 --squash --match-head-commit $h2\$" "$GHD/log" \
     && ok "green: gh pr merge --squash --match-head-commit <head> for each PR" || bad "green: merges $(grep '^pr merge' "$GHD/log")"
@@ -482,7 +485,8 @@ new_world mainmarker 1
 gate_state mainmarker
 state 1
 red_main
-"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
+busy_rename 5 main-red-land-test.json "$TN/busy.log" "$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
+[ "$(busy_tries "$T/busy.log")" -ge 6 ] && ok "main-red marker: a busy marker is waited for" || bad "main-red marker: busy: $(busy_tries "$T/busy.log") tries"
 [ "$rc" = 3 ] && [ -f "$MR" ] && [ "$(q "$MR" 's.sha')" = "$C2" ] && [ "$(q "$MR" 's.pr')" = 41 ] && [ "$(q "$MR" 's.url')" = https://github.com/o/r/actions/runs/2 ] \
     && [ "$(q "$MR" 's.since')" = 2026-11-09T10:30:00Z ] && [ "$(q "$MR" 's.line')" = "$RED_LINE" ] && [ "$(q "$MR" '/^\d{4}-\d\d-\d\dT[\d:]+Z$/.test(s.at)')" = true ] \
     && ok "main-red marker: the latest completed push run red -> land writes main-red-<key>.json with the sha, the culprit PR and the run's URL" || bad "main-red marker written: exit $rc: $(cat "$MR" 2>&1) $(cat "$W/out")"

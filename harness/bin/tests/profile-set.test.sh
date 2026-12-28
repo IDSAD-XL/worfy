@@ -131,6 +131,16 @@ check "valid Pipeline: --read gives the same fingerprint" [ "$read_fp" = "$fp" ]
 resolved="$(run "$PROFILE" -C "$T/r/demo" --field _resolved.pipeline | node -e 'process.stdout.write(JSON.stringify(JSON.parse(require("fs").readFileSync(0,"utf8"))))')"
 check "valid Pipeline: bin/profile reads it as _resolved.pipeline" [ "$resolved" = "$GOOD" ]
 
+# --- a profile another process reads (Windows: rename answers EPERM for that moment) -----------------
+. "$(dirname "$0")/busy-rename.sh"
+cp "$PJ" "$T/pj-idle"
+busy_rename 5 demo/profile.json "$T/busy.log" run "$SET" -C "$T/r/demo" --expect "$fp" --set "$OTHER" >"$T/out" 2>"$T/err"
+check "a busy profile: exit 0" [ $? -eq 0 ]
+check "a busy profile: written" [ "$(field "$PJ")" = "$OTHER" ]
+check "a busy profile: five renames refused, the sixth writes" [ "$(busy_tries "$T/busy.log")" -eq 6 ]
+run "$SET" -C "$T/r/demo" --expect "$(json_get fingerprint <"$T/out")" --set "$GOOD" >/dev/null 2>"$T/err"
+check "a busy profile: the Pipeline is back" cmp -s "$PJ" "$T/pj-idle"
+
 # --- an invalid Pipeline is not written --------------------------------------------------------------
 cp "$PJ" "$T/pj-before"
 before_commits="$(commits)"

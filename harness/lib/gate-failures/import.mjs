@@ -160,7 +160,13 @@ export function run(argv, io) {
     const state = gateStateDir(io.env, io.cwd)
     const home = harnessHome(io.env, io.cwd)
     const own = readComputer(home)?.id ?? null
-    const ctx = machineContext(io)
+    let ctx
+    try {
+        ctx = machineContext(io)
+    } catch (error) {
+        io.stderr.write(`gate-failures import: ${error.message}; nothing imported\n`)
+        return 1
+    }
     const counts = { new: 0, skipped: 0, rejected: 0 }
     const say = (word, line) => {
         counts[word]++

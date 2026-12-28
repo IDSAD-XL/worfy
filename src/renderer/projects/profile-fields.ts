@@ -60,6 +60,23 @@ export const words = (input: string, split: RegExp): string[] =>
     .map((word) => word.trim())
     .filter((word) => word !== '')
 
+/**
+ * The items of a list typed with commas. An item of `known`, the list as it was, is taken as it stood there, each once and
+ * the earlier one first: an edit beside it must neither cut it at its comma nor join it with the next one over a bracket.
+ * In what is new, a comma inside brackets belongs to its item («correctness (races, errors)»).
+ */
+export function commaItems(input: string, known: readonly string[]): string[] {
+  const left = known.filter((item) => item !== '')
+  const items: string[] = []
+  for (let rest = input.trimStart(); rest !== ''; rest = rest.trimStart()) {
+    const at = left.findIndex((each) => rest.startsWith(each) && /^\s*(?:,|$)/u.test(rest.slice(each.length)))
+    const item = at === -1 ? /^(?:\([^()]*\)|[^,])*/u.exec(rest)![0] : left.splice(at, 1)[0]!
+    if (item.trim() !== '') items.push(item.trim())
+    rest = rest.slice(item.length).replace(/^\s*,/u, '')
+  }
+  return items
+}
+
 /** The problems of one field: its own path, or a path below it. */
 export const issuesAt = <T extends FieldIssue>(issues: readonly T[], path: string): T[] =>
   issues.filter((issue) => issue.path === path || issue.path.startsWith(`${path}.`) || issue.path.startsWith(`${path}[`))
