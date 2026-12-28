@@ -27,13 +27,13 @@ import { SessionRail } from './SessionRail'
 import { SnippetRuns } from './SnippetTerminal'
 import { Transcript } from './Transcript'
 import { VendorBadge } from './VendorBadge'
-import { HideToolsButton } from './HideToolsButton'
+import { DetailedButton } from './DetailedButton'
 import { turnBack, useSessionMode } from '../agent-turn/session-mode'
 import { SequenceView } from '../agent-turn/SequenceView'
 import { ViewSwitch } from '../agent-turn/ViewSwitch'
 import { SessionFind } from './SessionFind'
 import { useTranscriptFind } from './transcript-find'
-import { hideToolsKey, useToolsHidden } from './transcript-view'
+import { detailedKey, useDetailed } from './transcript-view'
 import './session.css'
 
 // The Session view of a Session started outside worfy (a terminal, Claude desktop): the same
@@ -102,7 +102,8 @@ function BackArrow({ to, name }: { to: OpenedSession; name: string }) {
 const styles = {
   composer: { fontSize: 'var(--text-13)', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 'var(--space-2)', flexWrap: 'wrap' },
   problem: { color: 'var(--blocked-text)', overflowWrap: 'anywhere' },
-  source: { fontSize: 'var(--text-12)', color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 },
+  /** Gives way before the title (session.css, `.w-session__title`). */
+  source: { fontSize: 'var(--text-12)', color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0, flexShrink: 10000 },
   back: { width: 26, padding: 0, justifyContent: 'center' },
   link: { padding: 0, border: 'none', background: 'none', font: 'inherit', color: 'var(--accent)', textDecoration: 'underline', textUnderlineOffset: 2 },
 } satisfies Record<string, CSSProperties>
@@ -112,13 +113,13 @@ export function ExternalSessionPanel({ projectId, nodeId, sessionId, agentId, bl
   const { live, history } = useClaudeHome(root)
   const transcript = useSessionTranscript(root, sessionId, agentId)
   // Kept per Session and per Subagent (worfy-ui ticket 25): the same choice as the Session's live view.
-  const [hideTools, setHideTools] = useToolsHidden(hideToolsKey({ projectId, nodeId, sessionId, agentId }))
+  const [detailed, setDetailed] = useDetailed(detailedKey({ projectId, nodeId, sessionId, agentId }))
   // ⌘F (worfy-ui ticket 26): over the events read, and in main over the part of the file before them.
   const logRef = useRef<HTMLDivElement>(null)
   const find = useTranscriptFind({
     events: transcript.events,
     firstIndex: transcript.first,
-    hideTools,
+    compact: !detailed,
     log: logRef,
     source:
       root === undefined
@@ -270,9 +271,9 @@ export function ExternalSessionPanel({ projectId, nodeId, sessionId, agentId, bl
           ) : null}
         </span>
         <span className="w-session__spacer" />
-        {/* Transcript | Sequence; «Hide tools» only over the Transcript (worfy-agent-turn ticket 05). */}
+        {/* Transcript | Sequence; «Compact / Detailed» only over the Transcript (worfy-agent-turn ticket 05). */}
         {empty === null ? <ViewSwitch mode={modes.mode} onChange={modes.setMode} /> : null}
-        {sequence ? null : <HideToolsButton hidden={hideTools} onChange={setHideTools} />}
+        {sequence ? null : <DetailedButton detailed={detailed} onChange={setDetailed} />}
       </header>
       <div className="w-session__body">
         <section className="w-session__main" aria-label="Session">
@@ -306,7 +307,7 @@ export function ExternalSessionPanel({ projectId, nodeId, sessionId, agentId, bl
                 projectId={projectId}
                 assistantLabel={vendor === undefined ? 'claude' : vendorLabel(vendor, 'agent')}
                 earlier={earlierControl(transcript, root, sessionId, agentId)}
-                hideTools={hideTools}
+                compact={!detailed}
                 find={find.transcript}
                 logRef={logRef}
                 onFork={forks ? fork : undefined}

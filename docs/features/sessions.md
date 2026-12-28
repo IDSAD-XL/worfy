@@ -200,7 +200,7 @@ request. A request the turn does not wait for, one of a Subagent in the backgrou
 time stays that of the work: `Running pnpm test · Subagent needs permission`, or `· Subagent waits for answer` for a question.
 worfy tells the two apart when the request is asked: a Subagent moved to the background later keeps the line
 `Waiting for your permission` until the answer or the end of the turn. Claude Code and Codex Sessions get it alike, from their tool calls and from Codex's commands, file changes and MCP
-calls. The line stands at the end of the Session view's transcript, after every row, and on the Session Node under the line
+calls. The line stands at the end of the Session view's transcript, beside the last icon of the turn's work or, with none there yet, after every row, and on the Session Node under the line
 of its Vendor, where `Working…` stood; the Node's last answer, when it has one, stays under it. On the Node it is one line,
 cut to the Node's width, with the whole line in the tooltip. A Node in a window opened while the Session waits has no event of
 the request: it reads `Waiting for your permission` with no time, for a question too, until the request is answered or the Session view, once opened, loads it.
@@ -306,7 +306,7 @@ Orchestrator's queue moves to the new process when Autopilot gives it back. A qu
 back with its Session (see "After a restart" above): its texts and files, but not the images, which a notice line counts. A message that held only images is not sent.
 
 **Move to background.** A foreground command (Bash) or Subagent holds the turn, and with it every message that waits. Once it
-has run for 5 seconds, "Move to background" stands on its row in the Session view, in the line "Waiting to send" and at the
+has run for 5 seconds, "Move to background" stands on its row in the Session view (in Compact, on the line of icons), in the line "Waiting to send" and at the
 first message of the queue, in the "N queued" list and in a Product Session's chat. The row's icon moves that call, the other
 places move every call that runs, one by one; what the agent did not move is offered again. The command is not cut off: its
 call answers at once, the turn goes on, the row says "running" until the end comes as that of any background task, and the
@@ -467,7 +467,11 @@ badge and the chip `unknown`; an older one gets its Node through Show. Its trans
 labelled `codex`. Resume of such a Node, or of its history row, continues the same Codex thread on a live Node in its place;
 for a thread worfy did not start it first asks "This Session may be open in a terminal", with Cancel and "Resume anyway".
 
-**Model, effort and permission mode.** Three pickers sit under the input field and the header shows the current values.
+**Model, effort and permission mode.** Three pickers sit under the input field; the header does not repeat them. A
+picker's tooltip has what the Session told of itself: the whole name of the model it runs on (`claude-opus-5-6`), and the level
+a Codex Session runs at while none is picked. The permission mode picker shows the mode the Session runs in: Claude Code may
+leave the picked one by itself, as when it goes to a plan, and the tooltip then names the picked one too. A mode worfy does not
+offer stands under its own name. The mode picked before can be picked again, and goes to the Session at once.
 Until worfy has read them from the Session the pickers are off and the queue does not show; a read that failed goes again
 after a second, and the pause between two tries doubles, up to a minute.
 The lists below are Claude Code's; a Codex Session's, and its permission requests, are on [Vendors](vendors.md). At their end, the chip «Habits · N» manages the
@@ -475,12 +479,13 @@ owner's Habits of the Session's Project ([Habits](habits.md#the-habits-chip)).
 
 - Model: the rows come from Claude Code. Haiku is never offered. A saved Haiku falls back to the default model and effort.
   The picked alias's row (`opus`, `sonnet[1m]`) is named by the model the Session reports it runs on — its last
-  `system/init`, else the model its view names, as the header does: Claude Code may label `opus` "Opus 5.5" while it
+  `system/init`, else the model its view names: Claude Code may label `opus` "Opus 5.5" while it
   runs `claude-opus-5-6`, and the row then reads "Opus 5.6"; only the family and version change ("Opus (1M context)"
   reads "Opus 5.6 (1M context)"). Before the Session names a model, while a just picked model waits for the next
   `system/init`, for a model of another family and for an id of another form, the row keeps Claude Code's label.
   "Default" means the `model` and `effortLevel` of the user's `settings.json`, read at each process start. When the user's
-  own model is a Haiku, the Session asks for Sonnet. A picked model shows in the header at once.
+  own model is a Haiku, the Session asks for Sonnet. After a pick the tooltip says that the
+  Session will name the model on its next turn.
 - Effort: low, medium, high, xhigh, max, as far as the model supports them. A slider sends the choice after 600 ms of rest
   or when its popover closes.
 - Permission mode: Bypass permissions (the default), Accept edits, Ask before tools, Plan only.
@@ -731,10 +736,12 @@ the text as a new comment.
   when it is the first message after a restart: another conversation began.
 
 **Session view.** The second view of the window, beside the Canvas. Its header holds the title ("Orchestrator" or "Session"
-and the Project), the Vendor badge of a Session Node, the state chip, Model, Effort, Permissions, Week,
-the switch `Transcript | Sequence`, Hide tools (over the Transcript only) and Interrupt; Sequence is on
-[Transcripts and usage](transcripts-and-usage.md). A Product Session's header has neither the switch nor Hide tools. In a header under 1400 px wide (the default window) the switch shows
-its icons only and Week drops its trailing words «this session», so the model's name keeps some room. Week is the share
+and the Project), the Vendor badge of a Session Node, the state chip, Week,
+the switch `Transcript | Sequence`, "Detailed" (over the Transcript only) and Interrupt; Sequence is on
+[Transcripts and usage](transcripts-and-usage.md). A Product Session's header has neither the switch nor "Detailed". In a header
+under 1200 px wide the switch shows its icons only and Week drops its trailing words «this session», so the title keeps its
+room; a header still short of room shortens the title, and under 700 px it hides the Vendor and shows the state as its icon.
+Week is the share
 of the 7-day Limits window this Session took, for every Session: `≈1.6%`, an
 estimate of the Limits ledger ([Transcripts and usage](transcripts-and-usage.md), "The share of the week on the Canvas").
 Without an estimate it shows the Session's tokens (`42K tokens`), and a dash before the ledger has counted a response of
@@ -853,7 +860,7 @@ and Getting started stand at the right edge of the conversation, left of the pan
 over it, as far as a whole toast still fits in the window; on any other view and in focus mode, at the window's edge.
 Every other Session but a Product Session, a read-only
 one too, has "← Orchestrator" at the start of its header, in place of the Session's icon; it opens the Orchestrator's
-conversation, as the palette's "Go to Orchestrator" does. A header under 1400 pixels wide shows its arrow alone, so the
+conversation, as the palette's "Go to Orchestrator" does. A header under 1200 pixels wide shows its arrow alone, so the
 header loses no room to it; the button's name and tooltip still say where it goes. A Subagent's window keeps its arrow back to its parent instead.
 
 The transcript follows new messages while the reader is at its bottom. Once they scroll up, a round arrow button at its

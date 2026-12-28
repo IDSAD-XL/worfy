@@ -117,7 +117,6 @@ test('the pickers change the live Session and survive a restart; the queue sends
     await expect(view.locator('select')).toHaveCount(0)
     // A new Orchestrator with no pick starts on the user's model: no model named to Claude Code.
     expect(calls().filter((call) => call.kind === 'start')).toMatchObject([{ settings: { model: null, effort: null } }])
-    await expect(view.getByTestId('session-effort')).toHaveText('—')
 
     // The picks reach the live Claude Code as control calls, without a restart.
     await choose(window, model, 'Sonnet')
@@ -155,7 +154,7 @@ test('the pickers change the live Session and survive a restart; the queue sends
 
     await choose(window, mode, 'Plan only')
     await expect(mode).toHaveAttribute('data-value', 'plan')
-    await expect(view.getByTestId('session-effort')).toHaveText('low')
+    await expect(effort).toHaveAttribute('data-value', 'low')
     await expect.poll(controls).toEqual([
       { kind: 'setModel', model: 'sonnet' },
       { kind: 'applyFlagSettings', settings: { effortLevel: 'low' } },
@@ -168,8 +167,9 @@ test('the pickers change the live Session and survive a restart; the queue sends
     await field.fill('first')
     await field.press('Enter')
     await expect(view.getByTestId('transcript-turn-done')).toHaveCount(1)
-    await expect(view.getByTestId('session-model')).toHaveText('sonnet')
-    await expect(view.getByTestId('session-permissions')).toHaveText('plan')
+    // The Session's init names the model and the mode it runs with: the tooltips of the pickers.
+    await expect(model).toHaveAttribute('title', /\nsonnet$/u)
+    await expect(mode).toHaveAttribute('title', 'Plan only')
 
     // Turn 2 holds; three messages written meanwhile wait in the queue, not in Claude Code.
     await field.fill('hold')
@@ -267,7 +267,7 @@ test("an Orchestrator saved on haiku starts on the default model with its effort
     await field.fill('first')
     await field.press('Enter')
     await expect(view.getByTestId('transcript-turn-done')).toHaveCount(1)
-    await expect(view.getByTestId('session-model')).toHaveText('sonnet')
+    await expect(view.getByTestId('picker-model')).toHaveAttribute('title', /\nsonnet$/u)
   } finally {
     await app.close()
   }

@@ -67,7 +67,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { typedText } from '../../shared/agent/attachments'
 import type { AgentEvent, AgentEventEnvelope, ContextUsage, QueueSnapshot } from '../../shared/agent/events'
 import type { McpServerRow } from '../../shared/agent/mcp-status'
-import type { SessionSettings } from '../../shared/agent/settings'
+import { sameSettings, type SessionSettings } from '../../shared/agent/settings'
 import { withoutModelLine } from '../../shared/masking/model-line'
 import { AGENT_TOOLS, WORKFLOW_TOOL } from '../../shared/transcript/subagents'
 import type { CacheLifetime } from '../../shared/usage/cache-loss'
@@ -78,7 +78,7 @@ import { quietMinutes } from './format'
 import { draftMaskingRenamed } from './drafts'
 import { isTemporaryId, quotesRenamed } from './quote-store'
 import { sideQuestionsRenamed } from './side-questions'
-import { toolsHiddenRenamed } from './transcript-view'
+import { detailedRenamed } from './transcript-view'
 
 /** Events kept per Session; older ones are dropped first. */
 export const KEEP_EVENTS = 5000
@@ -138,6 +138,11 @@ export interface SessionLog {
    * pick waits for an `init` to confirm it. The first report of the settings is no pick.
    */
   modelPick: { model: string | null } | null
+  /**
+   * The permission mode of `settings` was given to the Session since it last named the mode it runs in (`init`, `status`):
+   * what it named is over. False or absent: the Session may have left the picked mode by itself (worfy-polish ticket 559).
+   */
+  modeGiven?: boolean
   /** How full the context window is, by the last `context` event; null: no data. */
   context: ContextUsage | null
   /** The live summary of the running turn, by the last `narration` event: its lines, oldest first, and the number of the first; absent: none. */
@@ -184,6 +189,9 @@ export interface NarrationLines {
   lines: readonly string[]
   first: number
 }
+
+/** The permission mode the Session runs in, as `event` names it; null when it names none. */
+export const namedMode = (event: AgentEvent): string | null => (event.type === 'init' || event.type === 'status' ? event.permissionMode || null : null)
 
 const NO_NARRATION: NarrationLines = { lines: [], first: 0 }
 const EMPTY_LOG: SessionLog = { events: EMPTY, first: 0, echo: null, queue: null, settings: null, modelPick: null, context: null }
@@ -505,8 +513,8 @@ export function acceptAgentEvent({ sessionId, event: received }: AgentEventEnvel
   // What was picked in a question and not sent goes with it (worfy-polish ticket 428).
   if (event.type === 'question_resolved') dropPicks(event.requestId)
   if (event.type === 'renamed') {
-    // The Session view's «Hide tools» choice goes with the Session to its new id (worfy-ui ticket 25).
-    toolsHiddenRenamed(event.from, sessionId)
+    // The Session view's choice of Compact or Detailed goes with the Session to its new id (worfy-ui ticket 25).
+    detailedRenamed(event.from, sessionId)
     // So do the side questions asked of it (worfy-polish ticket 181).
     sideQuestionsRenamed(event.from, sessionId)
     // And the Masking choices of a message not sent yet (worfy-polish ticket 309).
@@ -532,6 +540,7 @@ export function acceptAgentEvent({ sessionId, event: received }: AgentEventEnvel
       const merged = after ? capped([...older.events, ...newer.events], before.first) : before
       // An `init` in the newer log came after any pick made in the older one.
       const modelPick = newer !== older && (newer.modelPick !== null || newer.events.some((each) => each.type === 'init')) ? newer.modelPick : older.modelPick
+      const modeGiven = newer !== older && (newer.modeGiven === true || newer.events.some((each) => namedMode(each) !== null)) ? newer.modeGiven : older.modeGiven
       const steps = newer === older ? older.steps : older.steps === undefined && newer.steps === undefined ? undefined : { ...older.steps, ...newer.steps }
       const approved = newer === older ? older.approved : joinedApprovals(older.approved, newer.approved)
       return {
@@ -546,6 +555,7 @@ export function acceptAgentEvent({ sessionId, event: received }: AgentEventEnvel
             queue: newer.queue ?? older.queue,
             settings: newer.settings ?? older.settings,
             modelPick,
+            ...(modeGiven === undefined ? {} : { modeGiven }),
             context: newer.context ?? older.context,
             narration: newer.narration ?? older.narration ?? NO_NARRATION,
             ...((newer.mcp ?? older.mcp) === undefined ? {} : { mcp: newer.mcp ?? older.mcp }),
@@ -584,8 +594,11 @@ export function acceptAgentEvent({ sessionId, event: received }: AgentEventEnvel
         return event.productWrite === undefined ? next : { ...next, ...append(next, event, isHeld(sessionId)) }
       }
       case 'settings': {
-        const picked = log.settings !== null && event.settings.model !== log.settings.model
-        return { ...log, settings: event.settings, modelPick: picked ? { model: event.settings.model } : log.modelPick }
+        const before = log.settings
+        const picked = before !== null && event.settings.model !== before.model
+        // Settings that changed nothing give the same mode again: to a new process, or to one that had left it by itself.
+        const given = before !== null && (event.settings.permissionMode !== before.permissionMode || sameSettings(event.settings, before))
+        return { ...log, settings: event.settings, modelPick: picked ? { model: event.settings.model } : log.modelPick, ...(given ? { modeGiven: true } : {}) }
       }
       case 'prompt':
         return {
@@ -608,6 +621,7 @@ export function acceptAgentEvent({ sessionId, event: received }: AgentEventEnvel
           ...(steps === undefined ? {} : { steps }),
           echo: event.type === 'result' ? null : log.echo,
           modelPick: event.type === 'init' ? null : log.modelPick,
+          ...(log.modeGiven === true && namedMode(event) !== null ? { modeGiven: false } : {}),
           ...(event.type === 'result' ? { narration: NO_NARRATION } : {}),
           // No response of the model without an agent: what is known of the cache stays.
           ...(event.type === 'result' && event.beforeAgent !== true ? { cache: null, resultAt: event.at ?? Date.now() } : {}),
@@ -868,13 +882,14 @@ export function keepsTurnBeforeResume(kept: readonly AgentEvent[]): boolean {
 }
 
 /**
- * A Session's queue, settings and model pick; asks main for the first two when no event has brought them yet, again and
+ * A Session's queue, settings and picks; asks main for the first two when no event has brought them yet, again and
  * again while main does not answer: without them the pickers are off and the queue does not show.
  */
-export function useSessionControls(sessionId: string | null): Pick<SessionLog, 'queue' | 'settings' | 'modelPick'> {
+export function useSessionControls(sessionId: string | null): Pick<SessionLog, 'queue' | 'settings' | 'modelPick'> & { modeGiven: boolean } {
   const queue = useSession(sessionId, (log) => log?.queue ?? null)
   const settings = useSession(sessionId, (log) => log?.settings ?? null)
   const modelPick = useSession(sessionId, (log) => log?.modelPick ?? null)
+  const modeGiven = useSession(sessionId, (log) => log?.modeGiven === true)
   const missing = sessionId !== null && (queue === null || settings === null)
   useEffect(() => {
     if (!missing) return
@@ -891,7 +906,7 @@ export function useSessionControls(sessionId: string | null): Pick<SessionLog, '
       clearTimeout(timer)
     }
   }, [sessionId, missing])
-  return { queue, settings, modelPick }
+  return { queue, settings, modelPick, modeGiven }
 }
 
 /** How full a Session's context window is, by its last `context` event; null: no data yet, or none. */

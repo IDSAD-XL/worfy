@@ -215,7 +215,7 @@ Subagent-а (Subagent, «Строка статуса»): tool — глаголо
 различает их, когда запрос задан: Subagent, которого перевели в фон позже, держит строку `Waiting for your permission` до
 ответа или до конца turn-а. Session-ы Claude Code и Codex получают её одинаково: из своих вызовов tool-ов и из команд,
 изменений файлов и
-вызовов MCP у Codex. Строка стоит в конце transcript-а в Session view, после всех строк, и на Session Node под строкой
+вызовов MCP у Codex. Строка стоит в конце transcript-а в Session view, рядом с последним значком работы этого turn-а или, пока его нет, после всех строк, и на Session Node под строкой
 Vendor-а, там, где стоял `Working…`; последний ответ Node-а, если он есть, остаётся под ней. На Node это одна строка,
 обрезанная по ширине Node-а, с полным текстом в tooltip. У Node-а в окне, открытом, пока Session ждёт, события запроса
 нет: он пишет `Waiting for your permission` без времени, и для вопроса тоже, пока на запрос не ответят или пока его не
@@ -328,7 +328,7 @@ Orchestrator-а переходит в новый процесс, когда Auto
 называет строка notice. Сообщение, в котором были только изображения, не отправляется.
 
 **Move to background.** Команда (Bash) или Subagent на переднем плане держит turn, а с ним и каждое сообщение, которое
-ждёт. Когда она идёт 5 секунд, «Move to background» появляется на её строке в Session view, в строке «Waiting to send» и у
+ждёт. Когда она идёт 5 секунд, «Move to background» появляется на её строке в Session view (в Compact — на строке значков), в строке «Waiting to send» и у
 первого сообщения очереди, в списке «N queued» и в чате Product Session. Иконка строки переводит этот вызов, остальные места
 переводят каждый идущий вызов, по одному; то, что агент не перевёл, предлагается снова. Команда не обрывается: её вызов
 сразу отвечает, turn продолжается, строка пишет «running», пока не придёт конец, как у любого background task-а, а
@@ -483,20 +483,24 @@ running in Claude desktop», а Resume возвращается, когда эт
 Node на его месте; для thread-а, который запустил не worfy, сначала спрашивается «This Session may be open in a terminal», с
 Cancel и «Resume anyway».
 
-**Model, effort и permission mode.** Три picker-а стоят под полем ввода, а шапка показывает текущие значения. Пока
-worfy не прочитал их у Session, picker-ы выключены, а очередь не показывается; неудачное чтение повторяется через секунду,
+**Model, effort и permission mode.** Три picker-а стоят под полем ввода; шапка их не повторяет. Tooltip picker-а
+говорит то, что Session сообщила о себе: полное имя модели, на которой она работает (`claude-opus-5-6`), уровень, на котором
+работает Session на Codex, когда он не выбран. Picker permission mode показывает режим, в котором Session работает: Claude
+Code может сам выйти из выбранного, например перейти к плану, и тогда tooltip называет и выбранный. Режим, которого worfy не
+предлагает, стоит под своим именем. Прежний режим можно выбрать снова, и он сразу уходит Session. Пока worfy не прочитал их у Session, picker-ы выключены, а очередь не показывается; неудачное чтение повторяется через секунду,
 а пауза между двумя попытками каждый раз удваивается, до минуты. Списки ниже — от Claude Code; списки Session на Codex и её запросы
 разрешений описаны на странице [Vendors](vendors.md). В конце их ряда chip «Habits · N» управляет Habits владельца для
 Project-а этой Session ([Habits](habits.md#the-habits-chip)).
 
 - Model: строки приходят от Claude Code. Haiku не предлагается. Сохранённый Haiku откатывается к модели и effort по
   умолчанию. Строка выбранного alias-а (`opus`, `sonnet[1m]`) названа по модели, на которой, по словам Session, она работает:
-  это её последний `system/init`, иначе модель, которую называет её view, как и в шапке. Claude Code может подписать `opus`
+  это её последний `system/init`, иначе модель, которую называет её view. Claude Code может подписать `opus`
   как «Opus 5.5», когда работает `claude-opus-5-6`, и тогда строка читается «Opus 5.6»; меняются только семейство и версия
   («Opus (1M context)» читается «Opus 5.6 (1M context)»). Пока Session не назвала модель, пока только что выбранная модель
   ждёт следующего `system/init`, для модели другого семейства и для id другой формы строка сохраняет подпись Claude Code.
   «Default» означает `model` и `effortLevel` из `settings.json` пользователя, которые читаются при каждом старте
-  процесса. Когда собственная модель пользователя — Haiku, Session просит Sonnet. Выбранная модель сразу видна в шапке.
+  процесса. Когда собственная модель пользователя — Haiku, Session просит Sonnet. После выбора tooltip говорит, что Session назовёт
+  модель на следующем ходу.
 - Effort: low, medium, high, xhigh, max, насколько их поддерживает модель. Slider отправляет выбор через 600 ms покоя или при
   закрытии popover.
 - Permission mode: Bypass permissions (по умолчанию), Accept edits, Ask before tools, Plan only.
@@ -752,10 +756,11 @@ Save говорит об этом, а следующий Save добавляет
   начался другой разговор.
 
 **Session view.** Второй view окна, рядом с Canvas. В шапке заголовок («Orchestrator» или «Session» и Project), badge Vendor-а
-у Session Node, chip состояния, Model, Effort, Permissions, Week, переключатель `Transcript | Sequence`,
-Hide tools (только над Transcript) и Interrupt; Sequence описан на странице [Transcripts and usage](transcripts-and-usage.md).
-В шапке Product Session нет ни переключателя, ни Hide tools. В шапке уже 1400 px (окно по умолчанию) переключатель
-показывает только свои иконки, а Week теряет хвостовые слова «this session», так что имени модели остаётся место. Week —
+у Session Node, chip состояния, Week, переключатель `Transcript | Sequence`,
+«Detailed» (только над Transcript) и Interrupt; Sequence описан на странице [Transcripts and usage](transcripts-and-usage.md).
+В шапке Product Session нет ни переключателя, ни «Detailed». В шапке уже 1200 px переключатель показывает только свои
+иконки, а Week теряет хвостовые слова «this session», так что заголовку остаётся место; если места всё равно мало, шапка
+сокращает заголовок, а уже 700 px прячет Vendor и показывает состояние одним значком. Week —
 доля 7-дневного окна Limits, которую взяла эта Session, у каждой Session: `≈1.6%`, оценка Limits ledger
 ([Transcripts and usage](transcripts-and-usage.md), «The share of the week on the Canvas»). Без оценки он показывает токены
 Session (`42K tokens`), а прочерк — пока ledger не посчитал ни одного её ответа. Его tooltip называет доллары API,
@@ -873,7 +878,7 @@ Orchestrator-а, — «Open in the Orchestrator»: вкладка Session с о�
 виде и в focus mode — у края окна.
 Каждая другая Session, кроме Product Session, — и Session только для чтения
 тоже — несёт «← Orchestrator» в начале шапки, на месте значка Session; кнопка открывает разговор Orchestrator-а, как
-«Go to Orchestrator» в Command palette. При ширине меньше 1400 пикселей шапка показывает одну стрелку и не теряет на неё места;
+«Go to Orchestrator» в Command palette. При ширине меньше 1200 пикселей шапка показывает одну стрелку и не теряет на неё места;
 имя кнопки и её tooltip всё равно говорят, куда она ведёт. Окно Subagent-а вместо неё сохраняет свою стрелку назад к
 родителю.
 

@@ -31,7 +31,7 @@ The Canvas stays a view with its View button ([App shell](app-shell.md#view-butt
 
 - Every other Session but a Product Session, a read-only one too, has "← Orchestrator" at the start of its header, in
   place of the Session's icon. It opens the Orchestrator's conversation, as the palette's "Go to Orchestrator" does. A
-  header under 1400 pixels wide shows the arrow alone; its name and tooltip still say where it goes. A Subagent's window
+  header under 1200 pixels wide shows the arrow alone; its name and tooltip still say where it goes. A Subagent's window
   keeps its arrow back to its parent instead.
 - "N need you" on a Project's card in the sidebar opens that Project, then its Orchestrator's conversation with the
   panel on Work ([App shell](app-shell.md#sidebar)).

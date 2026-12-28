@@ -77,19 +77,6 @@ export function tokensShort(tokens: number): string {
   return `${(tokens / 1_000_000).toFixed(1)}M`
 }
 
-/** Claude Code's permission modes, as the Session header names them. */
-const PERMISSION_LABELS: Readonly<Record<string, string>> = {
-  default: 'ask',
-  acceptEdits: 'accept edits',
-  bypassPermissions: 'bypass',
-  plan: 'plan',
-  dontAsk: "don't ask",
-}
-
-export function permissionLabel(mode: string): string {
-  return PERMISSION_LABELS[mode] ?? mode
-}
-
 /**
  * The time of a step on a status line (worfy-agent-activity ticket 02): `· N s` in whole seconds below a minute, then
  * `· N min` in whole minutes — `Running pnpm test · 6 min`.

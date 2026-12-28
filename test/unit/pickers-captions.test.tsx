@@ -222,7 +222,7 @@ describe("the pickers read the Vendor's capabilities", () => {
   it('a capability the Vendor lacks makes its picker inactive, with the reason as the tooltip', async () => {
     await mountOn(await codexLike())
     expect((model() as HTMLButtonElement).disabled).toBe(true)
-    expect(model().title).toBe(REASON)
+    expect(model().title.split('\n')).toEqual([REASON, 'Default (GPT)'])
     // What the Vendor can do stays active.
     expect((mode() as HTMLButtonElement).disabled).toBe(false)
   })

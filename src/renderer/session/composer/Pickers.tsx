@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject } from 'react'
 import type { AgentEvent } from '../../../shared/agent/events'
 import type { ModelOption, SettingsChange } from '../../../shared/agent/settings'
 import { invoke } from '../../ipc'
@@ -8,9 +8,9 @@ import { Popover } from '../../theme/kit/Popover'
 import { Select, SelectChevron, type SelectOption } from '../../theme/Select'
 import { switchLine, useCacheFacts, useCacheState, useSessionProject } from '../cache-lines'
 import { useOrchestratorViews } from '../../canvas/nodes/orchestrator-view'
-import { headerModel } from '../header-facts'
+import { codexDefaultEffort, effortTitle, reportedModel } from '../header-facts'
 import { useSessionNodeViews } from '../node-sessions'
-import { useSessionControls, useSessionLog, useSessionLogs } from '../store'
+import { namedMode, useSessionControls, useSessionLog, useSessionLogs } from '../store'
 import { useCapabilities } from '../useCapabilities'
 import type { ComposerItemProps } from './index'
 
@@ -20,6 +20,10 @@ import type { ComposerItemProps } from './index'
 // The models come from the Session's Vendor (`agent.models`: Claude Code's supportedModels(), Codex's
 // `model/list`, or the model of the last system/init). Claude Code does not report the effort it
 // applies (ticket 06), so the effort shown is the level worfy asked for.
+//
+// A button shows the pick, its tooltip what the Session told of itself, which the header showed until worfy-polish ticket
+// 559: the whole name of the model it runs on (`claude-opus-5-6`), the level a Codex Session runs at while none is picked,
+// and the permission mode the Session reports where it is not the picked one.
 //
 // What the pickers offer is the Vendor's (`agent.capabilities`, src/shared/vendors/capabilities.ts;
 // worfy-multi-vendor ticket 25): the permission presets with the Vendor's labels and descriptions, the
@@ -80,8 +84,11 @@ function hasClosed(sessionId: string): boolean {
   return log === undefined || log.events.findLast((event) => event.type === 'state')?.state === 'closed'
 }
 
-/** The models of a Session; fetched again when the list opens, as it may grow after the first turn. */
-function useModels(sessionId: string | null): { models: readonly ModelOption[]; refresh: () => void } {
+/**
+ * The models of a Session; fetched again when the list opens, as it may grow after the first turn, and when `of` changes:
+ * the model a Codex Session runs, whose row then names the level the Session took by itself.
+ */
+function useModels(sessionId: string | null, of: string | null): { models: readonly ModelOption[]; refresh: () => void } {
   const [found, setFound] = useState<{ sessionId: string; models: readonly ModelOption[] } | null>(null)
   const refresh = useCallback(() => {
     if (sessionId === null) return
@@ -97,7 +104,7 @@ function useModels(sessionId: string | null): { models: readonly ModelOption[]; 
       }
     })
   }, [sessionId])
-  useEffect(refresh, [refresh])
+  useEffect(refresh, [refresh, of])
   if (found !== null && found.sessionId === sessionId) return { models: found.models, refresh }
   return { models: (sessionId === null ? undefined : lastModels.get(sessionId)) ?? [], refresh }
 }
@@ -201,6 +208,8 @@ interface EffortPickerProps {
   /** The Vendor's effort levels, lowest first: the order of the marks. */
   order: readonly string[]
   disabled: boolean
+  /** The button's tooltip (header-facts.ts, effortTitle). */
+  title: string
   configure: (change: SettingsChange) => void
 }
 
@@ -215,7 +224,7 @@ interface EffortPickerProps {
  * the slider and gives it back to the button on Esc; a press outside, the focus leaving it, a blur of
  * the window and a switch of the view close it too.
  */
-function EffortPicker({ effort, efforts, order, disabled, configure }: EffortPickerProps) {
+function EffortPicker({ effort, efforts, order, disabled, title, configure }: EffortPickerProps) {
   const [open, setOpen] = useState(false)
   /** Where the user put the thumb since the popover opened; undefined: not moved, the thumb is on `effort`. */
   const [moved, setMoved] = useState<{ mark: EffortMark } | undefined>(undefined)
@@ -346,7 +355,7 @@ function EffortPicker({ effort, efforts, order, disabled, configure }: EffortPic
             type="button"
             className="w-select w-select--mono w-pickers__select"
             aria-label={inactive ? 'Effort' : `Effort: ${markName(effort)}`}
-            title="Claude Code does not report the effort it applies: this is the level worfy asked for"
+            title={title}
             data-testid="picker-effort"
             data-value={effort ?? DEFAULT_VALUE}
             disabled={inactive}
@@ -416,32 +425,41 @@ function runningLabel(row: ModelOption, running: string | null): string {
   return named.test(row.displayName) ? row.displayName.replace(named, name) : name
 }
 
-/** The model the Session's last system/init named; null before one. */
-function lastInitModel(events: readonly AgentEvent[]): string | null {
+/** The model the Session's last system/init named and the permission mode it or a later system/status did; null before one. */
+function lastReported(events: readonly AgentEvent[]): { model: string | null; permissionMode: string | null } {
+  let permissionMode: string | null = null
   for (let index = events.length - 1; index >= 0; index--) {
     const event = events[index]
-    if (event?.type === 'init') return event.model
+    if (event === undefined) continue
+    permissionMode ??= namedMode(event)
+    if (event.type === 'init') return { model: event.model, permissionMode }
   }
-  return null
+  return { model: null, permissionMode }
 }
 
 /**
- * The model the Session runs on as far as it told: none while a pick waits for the system/init that confirms it
- * (store.ts, `modelPick`), since until then the Session runs the model before the pick; else the last init's in the
- * window's log, else its view's — after a reload of the window, or once the init left the log — as the header names it.
+ * What the Session told of itself: its Vendor, its permission mode and the model it runs on — the last init's in the
+ * window's log, else its view's, after a reload of the window or once the init left the log.
  */
-function useRunningModel(sessionId: string | null, pick: { model: string | null } | null): string | null {
+function useReported(sessionId: string | null): { vendor: string | undefined; model: string | null; permissionMode: string | null } {
   const { events } = useSessionLog(sessionId)
   const orchestrators = useOrchestratorViews()
   const nodes = useSessionNodeViews()
-  if (sessionId === null || pick !== null) return null
+  const { model, permissionMode } = useMemo(() => lastReported(events), [events])
+  if (sessionId === null) return { vendor: undefined, model: null, permissionMode: null }
   const view = [...Object.values(orchestrators), ...Object.values(nodes)].find((each) => each.sessionId === sessionId)
-  return headerModel(null, lastInitModel(events), view?.model ?? null)
+  return { vendor: view?.vendor, model: reportedModel(model, view?.model ?? null), permissionMode }
 }
 
+/** A tooltip of what is known, a line each, none twice; why the picker is inactive comes first. */
+const lines = (...parts: readonly (string | null | undefined)[]): string => [...new Set(parts.filter((part) => typeof part === 'string' && part !== ''))].join('\n')
+
 export default function Pickers({ sessionId }: ComposerItemProps) {
-  const { settings, modelPick } = useSessionControls(sessionId)
-  const { models, refresh: refreshModels } = useModels(sessionId)
+  const { settings, modelPick, modeGiven } = useSessionControls(sessionId)
+  const reported = useReported(sessionId)
+  // Until a system/init confirms a pick (store.ts, `modelPick`) the Session runs the model before it.
+  const running = modelPick === null ? reported.model : null
+  const { models, refresh: refreshModels } = useModels(sessionId, reported.vendor === 'codex' ? reported.model : null)
   const { capabilities, refresh: refreshCapabilities } = useCapabilities(sessionId)
   const refresh = () => {
     refreshModels()
@@ -455,14 +473,18 @@ export default function Pickers({ sessionId }: ComposerItemProps) {
   const { projectId } = useSessionProject(sessionId)
   const facts = useCacheFacts(projectId, sessionId)
   const cache = useCacheState(sessionId, facts)
-  const running = useRunningModel(sessionId, modelPick)
   // A capability the Vendor lacks: the picker is inactive, and its tooltip says why. A Product Session's
   // field shows no pickers (worfy-product-session ticket 19), and main refuses another model for it.
   const modelReason = capabilities?.modelSwitchStable === false ? capabilities.unsupported.modelSwitchStable : undefined
   const presets = capabilities?.permissionPresets ?? []
+  const pickedMode = settings?.permissionMode ?? presets[0]?.id ?? ''
+  // The mode in force: Claude Code may leave the picked one by itself, as at the start and the end of a plan. A pick
+  // stands until the Session names its mode again.
+  const permissionMode = settings === null || modeGiven ? pickedMode : (reported.permissionMode ?? pickedMode)
+  const modeLabel = (mode: string): string => presets.find((each) => each.id === mode)?.label ?? mode
   const presetOptions: SelectOption[] = presets.map((preset) => ({ value: preset.id, label: preset.label, title: preset.description }))
-  const permissionMode = settings?.permissionMode ?? presets[0]?.id ?? ''
-  const permissionLabel = presets.find((preset) => preset.id === permissionMode)?.label ?? permissionMode
+  // A mode worfy does not offer stands under its own name while the Session runs in it.
+  if (permissionMode !== pickedMode && !presets.some((each) => each.id === permissionMode)) presetOptions.push({ value: permissionMode, label: permissionMode })
   const effortOrder = capabilities?.effortLevels ?? []
 
   const configure = (change: SettingsChange) => {
@@ -489,6 +511,7 @@ export default function Pickers({ sessionId }: ComposerItemProps) {
     ...(rows.some((row) => row.value === null) ? [] : [{ value: DEFAULT_VALUE, label: 'Default model' }]),
     ...rows.map((row) => ({ value: row.value ?? DEFAULT_VALUE, label: row.displayName, ...switchTo(row) })),
   ]
+  const modelLabel = modelOptions.find((option) => option.value === (model ?? DEFAULT_VALUE))?.label
   // While the list of models is empty (it has not arrived, or main could not get it) every level of the Vendor is on offer.
   const efforts = models.length === 0 ? effortOrder : (rows.find((row) => row.value === model)?.efforts ?? [])
   const effort = settings?.effort ?? null
@@ -506,7 +529,7 @@ export default function Pickers({ sessionId }: ComposerItemProps) {
         aria-label="Model"
         data-testid="picker-model"
         prefix="Model"
-        title={readOnly ?? modelReason ?? modelOptions.find((option) => option.value === (model ?? DEFAULT_VALUE))?.label}
+        title={lines(readOnly ?? modelReason, modelLabel, modelPick === null ? running : 'Picked for the next turn: the Session will name the model then')}
         mono
         disabled={disabled || modelReason !== undefined}
         value={model ?? DEFAULT_VALUE}
@@ -515,13 +538,13 @@ export default function Pickers({ sessionId }: ComposerItemProps) {
         onChange={(next) => configure(modelChange(next === DEFAULT_VALUE ? null : next))}
       />
       {/* A thumb moved in one Session never goes to another: the picker starts anew with the Session. */}
-      <EffortPicker key={sessionId ?? ''} effort={effort} efforts={efforts} order={effortOrder} disabled={disabled} configure={configure} />
+      <EffortPicker key={sessionId ?? ''} effort={effort} efforts={efforts} order={effortOrder} disabled={disabled} title={effortTitle(effort, reported.vendor, codexDefaultEffort(models, modelPick, running))} configure={configure} />
       <Select
         className={`w-pickers__select w-pickers__select--permissions${captions.permissions ? '' : ' w-pickers__select--bare'}`}
         aria-label="Permission mode"
         data-testid="picker-permissions"
         prefix="Permissions"
-        title={readOnly ?? permissionLabel}
+        title={lines(readOnly, modeLabel(permissionMode), permissionMode === pickedMode ? null : `The Session reports this mode; you picked ${modeLabel(pickedMode)}`)}
         disabled={disabled}
         value={permissionMode}
         options={presetOptions}
