@@ -75,6 +75,6 @@ export function commaItems(input: string, known: readonly string[]): string[] {
   return items
 }
 
-/** The problems of one field:its own path, or a path below it. */
+/** The problems of one field: its own path, or a path below it. */
 export const issuesAt = <T extends FieldIssue>(issues: readonly T[], path: string): T[] =>
   issues.filter((issue) => issue.path === path || issue.path.startsWith(`${path}.`) || issue.path.startsWith(`${path}[`))
