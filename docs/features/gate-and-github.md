@@ -57,7 +57,8 @@ signal. One red script makes the whole run red, whatever the others say. A faile
 **A place for each script.** Before each script the Gate takes a place in the
 [queue of heavy checks](skills-agents-and-hooks.md#the-queue-of-heavy-checks) of the computer, and says on stdout what it
 waits for. In a hook all scripts of a run wait 5 minutes together. Otherwise a script waits until 9 minutes after the run
-began, since a call of an agent may take 10. The gate a Wave runs by itself waits 25 minutes. Without a place by then the script does not run, and the run is `not verified`, never red.
+began, since a call of an agent may take 10. The gate a Wave runs by itself and the gate `full` of one PR,
+which the Orchestrator starts in the background, wait 25 minutes; a hook keeps its 5 whatever it is asked. Without a place by then the script does not run, and the run is `not verified`, never red.
 
 **What gets checked.** A run that gets a plan prints a `[gate] scope` line with its choice and the reason. A narrowed run with no
 changes answers "nothing ran" without that line. Normally the run is narrowed to the files that differ from the merge-base with `origin/HEAD` or `origin/main`, including uncommitted and untracked files.
@@ -193,6 +194,9 @@ verdict's `green`, `red`, `unverified` or `none` only when that verdict is about
 - `interrupted`: a run began after the verdict and wrote none. Its start marker has another `run` and is not older than the verdict, or there is a marker and no verdict file.
 - `stale`: the verdict's `tree` is not the worktree's now, the verdict has no `tree`, it names another worktree, or it is of another profile than `--profile`.
 - `missing`: there is no verdict file and no start marker, or the folder is not in a git worktree.
+
+A red that a `full` left on this commit holds here too, as for the Stop hook and the badge of worfy: after a green `fast` over it the
+outcome is `red`, and `reason` says which run failed and what clears it.
 
 So an older green after a stopped or killed run, or after an edit, is never green. `--json` prints
 `{outcome, current, run, at, head, steps, cached, reason, profile, worktree}`. `current` is true only when the worktree, the `tree` and the

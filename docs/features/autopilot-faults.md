@@ -417,7 +417,7 @@ answer too: it has no mark and takes the Ticket in its next Wave. worfy does not
 person's call (Q4 (a) of the continuity spec). The mark also goes when the Ticket is closed: the `ticket-status` line
 with `done` ends it, whoever closed the Ticket. A Ticket done only in a branch that is not merged keeps its mark: its line
 says `inBranch`, and one more `done` line follows the merge. A Ticket closed while no run goes on gets the line at the start
-of the next run; until then only the Ticket's `Status:` tells it is closed, and "Needs you" asks nothing about it. The marks are in the journal, so they outlive a restart of the app: after
+of the next run, or when a run that a restart cut off goes on; until then only the Ticket's `Status:` tells it is closed, and "Needs you" asks nothing about it. The marks are in the journal, so they outlive a restart of the app: after
 the restart the last run's state carries them again. While a cut-off run waits for Resume or Discard it shows no mark.
 
 On a Linked machine, Checked, include needs full access: `autopilot.include` is a write call.
