@@ -1,0 +1,502 @@
+// "Accept by use" in main (worfy-guided-acceptance ticket 08): the Acceptance service with the walk over the builds of the
+// Stable copy (src/main/acceptance/by-use.ts) on a real temporary git repository whose `origin` names worfy's repository
+// (a string only: nothing is fetched), the real stable-builds.json and acceptance-by-use.json, the real ActionLauncher
+// before a stand-in Session that keeps what it is sent, and the handlers of src/main/ipc/acceptance.ts. The workflow model
+// is made from the same table the Ticket files are written from. gh is a stand-in first on PATH that only logs: the walk
+// has no other way to it, and it is never started (the Stable copy line of an item asks gh by itself, through a source of
+// its own, which refuses here). The clock is given.
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { delimiter, join } from 'node:path'
+import type { IpcMainInvokeEvent } from 'electron'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { WALK_MS, acceptByUse, saysDone } from '../../src/main/acceptance/by-use'
+import { byUsePath } from '../../src/main/acceptance/not-yet-store'
+import { AcceptanceService, type AcceptanceHub } from '../../src/main/acceptance/service'
+import { readStableBuilds, recordUse } from '../../src/main/acceptance/stable-builds'
+import { ActionLauncher } from '../../src/main/actions/launch'
+import { acceptanceHandlers } from '../../src/main/ipc/acceptance'
+import { runGit, type RefGitRunner } from '../../src/main/workflow/main-ref'
+import { addDays } from '../../src/shared/acceptance/by-use'
+import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
+import type { AcceptanceState, ByUseCard } from '../../src/shared/ipc/acceptance'
+import { defaultActionTemplates } from '../../src/shared/projects/action-templates'
+import { evidenceItems } from '../../src/shared/workflow/evidence'
+import type { Ticket, WorkflowDelta, WorkflowModel } from '../../src/shared/workflow/types'
+import { APP_URL, INDEX_HTML } from '../app-url'
+import { removeTestTree } from '../remove'
+import { ms } from '../time-scale'
+
+vi.mock('electron', () => ({
+  app: { on: () => undefined, getPath: () => tmpdir() },
+  BrowserWindow: { getAllWindows: () => [], getFocusedWindow: () => null },
+}))
+
+const PROJECT = 'worfy-0000000a'
+const EPIC = 'shop'
+const TODAY = '2026-12-28'
+/** Noon of the local day `count` days before today. */
+const ago = (count: number): number => new Date(`${addDays(TODAY, -count)}T12:00:00`).getTime()
+
+function git(cwd: string, ...args: string[]): string {
+  return execFileSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } }).trim()
+}
+
+interface Row {
+  num: number
+  state: 'open' | 'claimed' | 'done'
+  items: string[]
+  blockedBy?: number[]
+  slug?: string
+}
+
+let scratch: string
+let root: string
+let dataDir: string
+let projectDir: string
+let ghLog: string
+let now: number
+let rows: Row[]
+/** The commit the Stable copy runs. */
+let running: string
+let services: AcceptanceService[]
+/** What the Orchestrator's Session was sent. */
+let texts: string[]
+/** Called before each send. */
+let beforeSend: () => void
+let gitCalls: string[][]
+/** Tells the service of a change of its Project's model. */
+const changed = new Map<AcceptanceService, () => void>()
+
+const fileOf = ({ num, slug }: Row): string => `${String(num).padStart(2, '0')}-${slug ?? `t${num}`}.md`
+const textOf = ({ num, state, items, blockedBy = [] }: Row): string =>
+  [`# ${num} — Ticket ${num}`, '', `Status: ${state === 'done' ? 'done 2026-12-01T10:00Z' : state}`, `Blocked by: ${blockedBy.join(', ') || '—'}`, '', '## Done when', '', ...items, ''].join('\n')
+
+/** The rows as a commit of main; answers its sha. */
+function commit(message: string): string {
+  const issues = join(root, '.scratch', EPIC, 'issues')
+  mkdirSync(issues, { recursive: true })
+  for (const row of rows) writeFileSync(join(issues, fileOf(row)), textOf(row))
+  git(root, 'add', '-A')
+  git(root, 'commit', '-q', '--allow-empty', '-m', message)
+  const sha = git(root, 'rev-parse', 'HEAD')
+  git(root, 'update-ref', 'refs/remotes/origin/main', sha)
+  return sha
+}
+
+function model(): WorkflowModel {
+  const tickets = rows.map(
+    (row): Ticket => ({
+      epic: EPIC,
+      num: row.num,
+      slug: row.slug ?? `t${row.num}`,
+      title: `Ticket ${row.num}`,
+      statusRaw: row.state,
+      state: row.state === 'claimed' ? 'work' : row.state,
+      statusAt: null,
+      waits: null,
+      blockedReason: null,
+      pr: null,
+      blockedRaw: null,
+      blockedNums: row.blockedBy ?? [],
+      blockedParsed: true,
+      files: [],
+      filesListed: true,
+      fromBranch: null,
+      evidence: evidenceItems(textOf(row), { doneSection: '## Done when', manualMark: 'manual' }),
+    }),
+  )
+  return { root, epics: [], tickets, error: null, branchErrors: [], repoUrl: 'https://github.com/IDSAD-XL/worfy' }
+}
+
+/** The service as the app makes it, over the Tickets of `rows`. */
+function makeService(): AcceptanceService {
+  const hub: AcceptanceHub = {
+    open: async (_root, subscriber) => {
+      changed.set(service, () => subscriber.send({} as WorkflowDelta))
+      return model()
+    },
+    close: async () => true,
+    model: async () => model(),
+  }
+  const spied: RefGitRunner = (cwd, args) => {
+    gitCalls.push(args)
+    return runGit(cwd, args)
+  }
+  const service = new AcceptanceService(
+    {
+      hub,
+      projects: () => [{ id: PROJECT, name: 'worfy', path: root }],
+      dataDir: () => projectDir,
+      stable: { gh: async () => Promise.reject(new Error('no gh here')), stableCommit: () => running },
+      byUse: { builds: () => readStableBuilds(dataDir), layout: async () => ({ mode: 'full', ticketsRoot: join(root, '.scratch') }), git: spied, platform: 'mac' },
+    },
+    { now: () => now, tickMs: ms(60_000) },
+  )
+  services.push(service)
+  return service
+}
+
+/** The Tickets of `rows` reach the service, as after a fetch of main. */
+async function publish(service: AcceptanceService): Promise<void> {
+  changed.get(service)!()
+  // The service asks the hub for the model: its answer is there once the queue of promises is empty.
+  await new Promise((resolve) => setImmediate(resolve))
+}
+
+/** The cards once the walk under way has ended. */
+async function cards(service: AcceptanceService): Promise<ByUseCard[]> {
+  await service.get()
+  await service.byUseIdle()
+  return (await service.get()).byUse ?? []
+}
+const days = (list: readonly ByUseCard[]): string[] => list.map((card) => `${card.epic} ${card.days}/${card.used}`)
+
+/** The copy ran `sha` on every day from `from` to `to` days ago, both counted. */
+function usedFrom(sha: string, from: number, to: number): void {
+  for (let day = from; day >= to; day -= 1) recordUse(dataDir, sha, ago(day))
+  running = sha
+}
+
+/** The app's launcher before a stand-in Session. */
+function launcher(service: AcceptanceService): ActionLauncher {
+  const made = new ActionLauncher({
+    projectRoot: () => root,
+    settings: () => ({ actionTemplates: defaultActionTemplates('plugin') }),
+    branch: async () => 'main',
+    workflow: async () => model(),
+    sessions: { create: () => { throw new Error('no Session Node is created') } },
+    orchestrators: { open: async () => ({ sessionId: 's-1' }) },
+    registry: { get: () => ({ send: (text: string) => (beforeSend(), texts.push(text), 'queued' as const) }) },
+    bindings: { setLaunch: () => undefined },
+    acceptance: { check: service.checkDecision.bind(service), markSent: service.markSent.bind(service) },
+  } as unknown as ConstructorParameters<typeof ActionLauncher>[0])
+  made.attachAutopilot({ running: () => false })
+  return made
+}
+
+type Listener = (event: IpcMainInvokeEvent, input: unknown) => unknown
+
+/** The handlers of the acceptance channels as the app registers them; `id` a string: a Linked machine's client. */
+async function calls(service: AcceptanceService): Promise<(channel: string, input: unknown, id?: number | string) => Promise<IpcResult<unknown>>> {
+  const { registerIpc, appUrlMatcher } = await import('../../src/main/ipc/index')
+  const handlers = new Map<string, Listener>()
+  await registerIpc(
+    { handle: (channel, listener) => handlers.set(channel, listener as Listener) },
+    { modules: { './acceptance.ts': async () => acceptanceHandlers(() => service, () => new Set(), async () => launcher(service)) }, isTrustedSender: appUrlMatcher({ indexHtml: INDEX_HTML }) },
+  )
+  return async (channel, input, id = 1) => {
+    const sender = { id, send: (_channel: string, payload: unknown) => void events.push(payload as AcceptanceState), once: () => undefined, isDestroyed: () => false }
+    return (await handlers.get(`${IPC_CHANNEL_PREFIX}${channel}`)!({ senderFrame: { url: APP_URL }, sender } as unknown as IpcMainInvokeEvent, input)) as IpcResult<unknown>
+  }
+}
+let events: AcceptanceState[]
+
+const PANEL = '- [ ] (manual) The panel shows the list'
+const PLACE = '- [ ] (manual) The list keeps its place'
+const WHOLE = '- [ ] (manual) The owner accepted the Epic'
+const FAIL = '  - evidence: owner-check fail · 2026-12-28: empty · mac stable · abcdef1'
+
+beforeEach(() => {
+  scratch = realpathSync(mkdtempSync(join(tmpdir(), 'worfy-by-use-')))
+  root = join(scratch, 'repo')
+  dataDir = join(scratch, 'data')
+  projectDir = join(dataDir, PROJECT)
+  mkdirSync(root)
+  mkdirSync(projectDir, { recursive: true })
+  git(root, 'init', '-q', '-b', 'main')
+  git(root, 'remote', 'add', 'origin', 'https://github.com/IDSAD-XL/worfy.git')
+  git(root, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main')
+  // The Project folder stands on a Ticket's branch, as it may in life: the walk reads commits, not the folder.
+  git(root, 'checkout', '-q', '-b', 'work')
+  const bin = join(scratch, 'bin')
+  mkdirSync(bin)
+  ghLog = join(scratch, 'gh.log')
+  writeFileSync(ghLog, '')
+  writeFileSync(join(bin, 'gh'), `#!/bin/sh\necho "$*" >> '${ghLog}'\nexit 1\n`, { mode: 0o755 })
+  vi.stubEnv('PATH', `${bin}${delimiter}${process.env.PATH ?? ''}`)
+  gitCalls = []
+  texts = []
+  events = []
+  services = []
+  beforeSend = () => undefined
+  now = ago(0)
+  rows = [
+    { num: 1, state: 'claimed', items: [PANEL] },
+    { num: 2, state: 'open', items: ['- [x] Contract test of the list', PLACE, WHOLE], blockedBy: [1] },
+  ]
+})
+
+afterEach(async () => {
+  for (const service of services) await service.stop()
+  changed.clear()
+  // Whatever was asked of the builds, gh was not.
+  expect(readFileSync(ghLog, 'utf8')).toBe('')
+  vi.unstubAllEnvs()
+  removeTestTree(scratch)
+})
+
+/** The Epic built and its docs PR merged 16 days ago, in the copy since then; answers the commit. */
+function sixteenDays(): string {
+  const before = commit('code')
+  rows[0]!.state = 'done'
+  const docs = commit('docs')
+  usedFrom(before, 20, 17)
+  usedFrom(docs, 16, 5)
+  return docs
+}
+
+describe('the builds of the Stable copy', () => {
+  it('a build before the docs PR does not have the Epic, the one after has: the days count from that one', async () => {
+    const docs = sixteenDays()
+    expect(await cards(makeService())).toEqual([
+      {
+        projectId: PROJECT,
+        projectName: 'worfy',
+        epic: EPIC,
+        days: 16,
+        used: 12,
+        items: [
+          { num: 1, item: 1, text: '(manual) The panel shows the list' },
+          { num: 2, item: 2, text: '(manual) The list keeps its place' },
+        ],
+        epicLine: { num: 2, item: 3, text: '(manual) The owner accepted the Epic' },
+        stay: [],
+      },
+    ])
+    expect(running).toBe(docs)
+  })
+
+  it('the same days of a build before the docs PR alone offer nothing', async () => {
+    const before = commit('code')
+    usedFrom(before, 20, 1)
+    rows[0]!.state = 'done'
+    commit('docs')
+    expect(await cards(makeService())).toEqual([])
+    // It was the builds that said so: the walk read the commit.
+    expect(gitCalls.some((args) => args.join(' ').includes(before))).toBe(true)
+  })
+
+  it('days of several builds in a row count together, and days without use do not count as used', async () => {
+    rows[0]!.state = 'done'
+    usedFrom(commit('one'), 20, 18)
+    usedFrom(commit('two'), 10, 8)
+    usedFrom(commit('three'), 3, 3)
+    expect(days(await cards(makeService()))).toEqual(['shop 20/7'])
+  })
+
+  it('a merged rework begins the count again', async () => {
+    rows[0]!.state = 'done'
+    usedFrom(commit('docs'), 20, 6)
+    rows.push({ num: 3, state: 'done', items: [], slug: 'rework-01-item-1' })
+    usedFrom(commit('rework'), 5, 0)
+    expect(await cards(makeService())).toEqual([])
+    // 14 days after the build with the rework it is offered, by the days of that build alone.
+    for (let day = 1; day <= 9; day += 1) recordUse(dataDir, running, ago(-day))
+    now = ago(-9)
+    expect(days(await cards(makeService()))).toEqual(['shop 14/15'])
+  })
+
+  it('a copy rolled back to a build without the Epic begins the count again', async () => {
+    const before = commit('code')
+    rows[0]!.state = 'done'
+    const docs = commit('docs')
+    usedFrom(docs, 20, 6)
+    usedFrom(before, 5, 5)
+    expect(await cards(makeService())).toEqual([])
+    usedFrom(docs, 4, 0)
+    expect(await cards(makeService())).toEqual([])
+    now = ago(-12)
+    for (let day = 1; day <= 12; day += 1) recordUse(dataDir, docs, ago(-day))
+    expect(days(await cards(makeService()))).toEqual(['shop 16/17'])
+  })
+
+  it('a commit the checkout does not have ends the count: no card, and it is asked again an hour later', async () => {
+    rows[0]!.state = 'done'
+    commit('docs')
+    // The builds of a clone that has more: this checkout lacks the commit until it is fetched.
+    const clone = join(scratch, 'clone')
+    git(scratch, 'clone', '-q', '-b', 'work', root, clone)
+    git(clone, 'commit', '-q', '--allow-empty', '-m', 'later')
+    const later = git(clone, 'rev-parse', 'HEAD')
+    usedFrom(later, 16, 0)
+    const service = makeService()
+    expect(await cards(service)).toEqual([])
+    git(root, 'fetch', '-q', clone, 'work')
+    await publish(service)
+    expect(await cards(service)).toEqual([])
+    now += WALK_MS
+    await publish(service)
+    await service.byUseIdle()
+    expect(days(await cards(service))).toEqual(['shop 16/17'])
+  })
+
+  it('no git runs while the history is too short, and the answer about a commit is kept', async () => {
+    rows[0]!.state = 'done'
+    const docs = commit('docs')
+    usedFrom(docs, 13, 0)
+    expect(await cards(makeService())).toEqual([])
+    expect(gitCalls).toEqual([])
+    recordUse(dataDir, docs, ago(-1))
+    now = ago(-1)
+    const service = makeService()
+    expect(days(await cards(service))).toEqual(['shop 14/15'])
+    const trees = (): number => gitCalls.filter((args) => args.includes('ls-tree')).length
+    expect(trees()).toBe(1)
+    now += WALK_MS
+    await publish(service)
+    expect(days(await cards(service))).toEqual(['shop 14/15'])
+    expect(trees()).toBe(1)
+  })
+
+  it('reads a Status line as epic-status does', () => {
+    expect(saysDone('# T\n\nStatus: done 2026-12-01T10:00Z\n')).toBe(true)
+    expect(saysDone('# T\r\n\r\nStatus: done\r\n')).toBe(true)
+    expect(saysDone('# T\n\nStatus: open\n')).toBe(false)
+    expect(saysDone('# T\n\nStatus: done\nStatus: open\n')).toBe(false)
+    expect(saysDone('# T\n\n```\nStatus: done\n```\nStatus: claimed\n')).toBe(false)
+    expect(saysDone('# T\n')).toBe(false)
+  })
+})
+
+describe('Accept', () => {
+  const accept = (service: AcceptanceService, items: readonly { num: number; item: number; text: string }[]) => calls(service).then((call) => call('acceptance.byUseAccept', { projectId: PROJECT, epic: EPIC, items }))
+
+  it('sends every check with the words that nobody checked, the commit of the copy, and the line of the Epic last', async () => {
+    const docs = sixteenDays()
+    const service = makeService()
+    const [card] = await cards(service)
+    // The order of the request does not matter.
+    expect(await accept(service, [card!.epicLine!, ...card!.items])).toEqual({ ok: true, value: { sent: 3, total: 3, refused: null } })
+    expect(texts.map((text) => text.split('\n')[0]!.replace(/ [0-9a-f]{16}$/u, ' <hash>'))).toEqual([
+      `/worfy:owner-check shop 01 1 pass mac stable ${docs} <hash>`,
+      `/worfy:owner-check shop 02 2 pass mac stable ${docs} <hash>`,
+      `/worfy:owner-check shop 02 3 pass mac stable ${docs} <hash>`,
+    ])
+    for (const text of texts) expect(text.split('\n').at(-1)).toBe('> accepted by use, not checked: 16 days in the Stable copy, worfy used on 12 of them')
+    // They read "Sent" now, and the card is gone.
+    expect(await cards(service)).toEqual([])
+  })
+
+  it('sends only the checks left ticked, and refuses the line of the Epic without the others', async () => {
+    sixteenDays()
+    const service = makeService()
+    const [card] = await cards(service)
+    const refused = await accept(service, [card!.items[1]!, card!.epicLine!])
+    expect(refused).toMatchObject({ ok: false, error: expect.stringContaining('cannot be accepted as a whole while a check of it stays open') as unknown })
+    expect(texts).toEqual([])
+    expect(await accept(service, [card!.items[1]!])).toEqual({ ok: true, value: { sent: 1, total: 1, refused: null } })
+    expect(texts).toHaveLength(1)
+    expect(texts[0]).toContain('shop 02 2 pass')
+  })
+
+  it('refuses the click when a Fail came between the card and the click, and nothing goes', async () => {
+    sixteenDays()
+    const service = makeService()
+    const [card] = await cards(service)
+    rows[0]!.items = [PANEL, FAIL]
+    await publish(service)
+    expect(await accept(service, [...card!.items, card!.epicLine!])).toMatchObject({ ok: false, error: expect.stringContaining('one of its checks has a Fail') as unknown })
+    expect(texts).toEqual([])
+  })
+
+  it('refuses a check whose words are others by now', async () => {
+    sixteenDays()
+    const service = makeService()
+    const [card] = await cards(service)
+    rows[0]!.items = ['- [ ] (manual) The panel shows five rows']
+    await publish(service)
+    expect(await accept(service, card!.items)).toMatchObject({ ok: false, error: expect.stringContaining('look at the card again') as unknown })
+    expect(texts).toEqual([])
+  })
+
+  it('a second click while the first is being sent is refused', async () => {
+    sixteenDays()
+    const service = makeService()
+    const [card] = await cards(service)
+    let sent = (): void => undefined
+    const request = { projectId: PROJECT, epic: EPIC, items: card!.items }
+    const first = acceptByUse(service, () => new Promise<void>((resolve) => (sent = resolve)), request)
+    await expect(acceptByUse(service, async () => undefined, request)).rejects.toThrow('shop is being accepted already')
+    sent()
+    await vi.waitFor(() => {
+      sent()
+      return expect(Promise.race([first, Promise.reject(new Error('not yet'))])).resolves.toEqual({ sent: 2, total: 2, refused: null })
+    })
+  })
+
+  it('a send that fails stops the rest and says how many went', async () => {
+    sixteenDays()
+    const service = makeService()
+    const [card] = await cards(service)
+    beforeSend = () => {
+      if (texts.length === 1) throw new Error('The Session is closed')
+    }
+    expect(await accept(service, [...card!.items, card!.epicLine!])).toEqual({ ok: true, value: { sent: 1, total: 3, refused: 'The Session is closed' } })
+    expect(texts).toHaveLength(1)
+  })
+})
+
+describe('Not yet', () => {
+  const notYet = (service: AcceptanceService) => calls(service).then((call) => call('acceptance.byUseNotYet', { projectId: PROJECT, epic: EPIC }))
+  const useUntil = (day: number): void => {
+    for (let each = 1; each <= day; each += 1) recordUse(dataDir, running, ago(-each))
+    now = ago(-day)
+  }
+
+  it('hides the card for 14 days, also in a worfy started again', async () => {
+    sixteenDays()
+    const service = makeService()
+    expect(await cards(service)).toHaveLength(1)
+    expect(await notYet(service)).toEqual({ ok: true, value: undefined })
+    expect(await cards(service)).toEqual([])
+    expect(JSON.parse(readFileSync(byUsePath(projectDir), 'utf8'))).toEqual({ notYet: [{ epic: EPIC, until: addDays(TODAY, 14), done: [1] }] })
+    useUntil(13)
+    expect(await cards(service)).toEqual([])
+    expect(await cards(makeService())).toEqual([])
+    useUntil(14)
+    expect(days(await cards(makeService()))).toEqual(['shop 30/26'])
+    expect(JSON.parse(readFileSync(byUsePath(projectDir), 'utf8'))).toEqual({ notYet: [] })
+  })
+
+  it('another Ticket of the Epic merged ends it: the card comes back once the build with that Ticket is old enough', async () => {
+    sixteenDays()
+    const first = makeService()
+    await cards(first)
+    await notYet(first)
+    rows.push({ num: 3, state: 'done', items: ['- [ ] (manual) The badge counts'] })
+    await publish(first)
+    expect(JSON.parse(readFileSync(byUsePath(projectDir), 'utf8'))).toEqual({ notYet: [] })
+    usedFrom(commit('more'), 0, 0)
+    expect(await cards(makeService())).toEqual([])
+  })
+
+  it('is refused for an Epic without a card', async () => {
+    sixteenDays()
+    const service = makeService()
+    await service.get()
+    rows[0]!.items = [PANEL, FAIL]
+    await publish(service)
+    expect(await notYet(service)).toMatchObject({ ok: false, error: expect.stringContaining('one of its checks has a Fail') as unknown })
+  })
+})
+
+describe('a Linked machine', () => {
+  it('gets the queue without the cards, in the answer and in every event after it', async () => {
+    sixteenDays()
+    const service = makeService()
+    await cards(service)
+    const call = await calls(service)
+    const own = (await call('acceptance.get', undefined, 1)) as { value: AcceptanceState }
+    expect(own.value.byUse).toHaveLength(1)
+    const linked = (await call('acceptance.get', undefined, 'machine-7')) as { value: AcceptanceState }
+    expect(linked.value.groups.flatMap((group) => group.rows).length).toBeGreaterThan(0)
+    expect(linked.value).not.toHaveProperty('byUse')
+    events = []
+    rows[1]!.items.push('- [ ] (manual) One more')
+    await publish(service)
+    expect(events).toHaveLength(2)
+    expect(events.map((state) => state.byUse?.length ?? 0).sort()).toEqual([0, 1])
+  })
+})

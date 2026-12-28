@@ -54,6 +54,27 @@ const left = privacy.findings(words, privacyOptions)
 if (left.length) stop(`the owner words still hold personal data after the stand-ins (${left.map((f) => f.rule).join(", ")}): rewrite them`)
 if (replaced.length) console.log(`owner words: replaced by a stand-in: ${[...new Set(replaced)].join(", ")}`)
 const ref = `${date}: ${words || `${verdict}, no words`}`
+// A ticket that is nothing but the owner's checks (an epic's acceptance ticket) has no PR whose merge would close it, so
+// the Pass that ticks its last item does. Only such a ticket: no `PR:`, no `Branch:`, not claimed by anyone, not blocked
+// on something else than the owner, its blockers done, every item of its "done" section ticked.
+const closeWhole = (e, n) => {
+    const file = ticketFile(e, n)
+    const items = file ? parseDoneSection(fs.readFileSync(file, "utf8"), opts) : []
+    if (!items.length || !items.every((x) => x.checked)) return
+    let tickets
+    try { tickets = JSON.parse(script("epic-status", ["--json"])).tickets } catch (err) {
+        return console.log(`note: ${e} ${n} is not closed: epic-status did not run: ${String(err.stderr || err.message).trim().split("\n")[0]}`)
+    }
+    const own = tickets.filter((x) => x.epic === e)
+    const t = own.find((x) => x.num === Number(n))
+    if (!t || t.statusError || t.pr || (t.prs || []).length || t.branch || !t.blockedParsed) return
+    if (t.state !== "open" && !(t.state === "blocked" && t.waits === "owner")) return
+    if (!t.blockedNums.every((num) => own.some((x) => x.num === num && x.state === "done"))) return
+    try { process.stdout.write(script("ticket", ["done", e, n])) } catch (err) {
+        process.stdout.write(String(err.stdout || "")); process.stderr.write(String(err.stderr || "")); process.exit(err.status || 1)
+    }
+    console.log(`closed: ${e} ${n}: every item is ticked and no PR closes it`)
+}
 const done = new Set()
 // One owner-check line per decision: the same verdict, ref, platform and copy already there adds nothing.
 const record = (e, n, k, lineRef) => {
@@ -80,6 +101,7 @@ const record = (e, n, k, lineRef) => {
         fs.writeFileSync(file, lines.join("\n"))
         console.log(`[x] ${e} ${n} item ${k}`)
     }
+    closeWhole(e, n)
     // A Pass on the item of a rework ticket is a Pass on the item it reworks: its Source line names it.
     const lines = text.split(/\r?\n/)
     const end = lines.findIndex((l) => /^## /.test(l))

@@ -6,13 +6,20 @@
 // src/shared/acceptance/queue.ts; the decisions sent and not recorded yet are src/main/acceptance/sent-store.ts; the
 // Stable copy line of the items of Ready to check and Update first (ticket 02) is src/main/acceptance/stable-line.ts,
 // whose answers come later and compute the queue again, as does each tick, so a line asked again in time is seen.
+//
+// It also offers the Epics of worfy itself for "Accept by use" (worfy-guided-acceptance ticket 08): the rule is
+// src/shared/acceptance/by-use.ts, what the builds say comes from ./by-use.ts, the "Not yet" answers from ./not-yet-store.ts.
+import { BLOCK_TEXT, NOT_YET_DAYS, addDays, blockOf, dayOf, doneNums, offerOf, type ByUseBlock, type ByUseInput, type ByUseOffer, type ByUsePlatform } from '../../shared/acceptance/by-use'
 import { acceptanceQueue, itemWaitsForOwner, type QueueProject } from '../../shared/acceptance/queue'
-import { ACCEPTANCE_GROUPS, type AcceptanceSent, type AcceptanceState } from '../../shared/ipc/acceptance'
+import { ACCEPTANCE_GROUPS, type AcceptanceSent, type AcceptanceState, type ByUseCard } from '../../shared/ipc/acceptance'
 import type { EvidenceItem, Ticket, WorkflowModel } from '../../shared/workflow/types'
 import { MAX_INTERVAL_MS } from '../github/prs'
+import { linkPlatform } from '../link/messages'
 import type { WorkflowHub, WorkflowSubscriber } from '../workflow/watch'
+import { BuildWalk, type AskedEpic, type ByUseProject, type ByUseSources } from './by-use'
+import { readNotYet, writeNotYet, type NotYet } from './not-yet-store'
 import { itemTextHash, readSentDecisions, writeSentDecisions, type SentDecision } from './sent-store'
-import { StableLine, type StableLineSources } from './stable-line'
+import { StableLine, isWorfyRepo, type StableLineSources } from './stable-line'
 
 /** What of the workflow hub (src/main/ipc/workflow.ts, workflowHub) the service follows. */
 export type AcceptanceHub = Pick<WorkflowHub, 'open' | 'close' | 'model'>
@@ -34,6 +41,8 @@ export interface AcceptanceSources {
   onProjectsChange?: (listener: () => void) => () => void
   /** What the Stable copy line asks (worfy-acceptance ticket 02); without it no row has a line. */
   stable?: StableLineSources
+  /** What "Accept by use" asks of the builds of the Stable copy; without it no Epic is offered. `platform`: this Machine's. */
+  byUse?: ByUseSources & { platform?: ByUsePlatform }
   log?: (message: string, error: unknown) => void
 }
 
@@ -120,12 +129,16 @@ export class AcceptanceService {
   private recheck: ReturnType<typeof setTimeout> | null = null
   private stopProjects: (() => void) | null = null
   private readonly stableLine: StableLine | null
+  private readonly walk: BuildWalk | null
+  /** The "Not yet" answers of each Project followed, as its file holds them. */
+  private readonly notYet = new Map<string, NotYet[]>()
 
   constructor(
     private readonly sources: AcceptanceSources,
     private readonly timing: AcceptanceTiming = ACCEPTANCE_TIMING,
   ) {
     this.stableLine = sources.stable === undefined ? null : new StableLine({ now: timing.now, ...sources.stable }, () => this.compute())
+    this.walk = sources.byUse === undefined ? null : new BuildWalk(sources.byUse, timing.now, () => this.compute())
   }
 
   /** Starts following the Projects of the list; a second call does nothing. */
@@ -150,6 +163,7 @@ export class AcceptanceService {
     this.followed.clear()
     this.retries.clear()
     this.sent.clear()
+    this.notYet.clear()
     await Promise.all(roots.map((root) => this.sources.hub.close(root, SUBSCRIBER_ID).catch(() => false)))
   }
 
@@ -211,6 +225,89 @@ export class AcceptanceService {
     }
   }
 
+  /**
+   * The card of the Epic by the model as it is now, with what a decision by use names: the commit of the Stable copy and
+   * this Machine's platform. Throws, with the reason, when the Epic is not offered any more.
+   */
+  byUseOffer(projectId: string, epic: string): { offer: ByUseOffer; sha: string; platform: ByUsePlatform } {
+    const model = this.followed.get(projectId)?.model
+    const sha = this.stableLine?.stableCommit() ?? null
+    if (!model || model.error !== null || sha === null) throw new Error(`${epic} cannot be accepted by use now: its Tickets or the Stable copy are not read`)
+    const tickets = model.tickets.filter((ticket) => ticket.epic === epic)
+    const offer = this.offer(projectId, model, epic, tickets, this.timing.now())
+    if (typeof offer === 'string') throw new Error(`${epic} is not offered any more: ${BLOCK_TEXT[offer]}`)
+    return { offer, sha, platform: this.platform() }
+  }
+
+  /** "Not yet": the Epic's card goes for NOT_YET_DAYS, or until another Ticket of it is done. Throws when it has no card. */
+  byUseNotYet(projectId: string, epic: string): void {
+    this.byUseOffer(projectId, epic)
+    const done = doneNums(this.followed.get(projectId)!.model!.tickets.filter((ticket) => ticket.epic === epic))
+    const others = (this.notYet.get(projectId) ?? []).filter((each) => each.epic !== epic)
+    this.keepNotYet(projectId, [...others, { epic, until: addDays(dayOf(this.timing.now()), NOT_YET_DAYS), done }])
+    this.compute()
+  }
+
+  /** Settles when the builds asked about have answered; for tests. */
+  async byUseIdle(): Promise<void> {
+    await this.walk?.idle()
+  }
+
+  private keepNotYet(projectId: string, answers: NotYet[]): void {
+    writeNotYet(this.sources.dataDir(projectId), answers)
+    this.notYet.set(projectId, answers)
+  }
+
+  private platform(): ByUsePlatform {
+    return this.sources.byUse?.platform ?? linkPlatform()
+  }
+
+  private byUseInput(projectId: string, model: WorkflowModel, epic: string, tickets: readonly Ticket[], now: number): ByUseInput {
+    return {
+      tickets,
+      worfy: isWorfyRepo(model.repoUrl),
+      platform: this.platform(),
+      today: dayOf(now),
+      sent: (ticket, item) => this.sentOn(projectId, ticket, item, now),
+      notYet: this.notYet.get(projectId)?.find((each) => each.epic === epic)?.until ?? null,
+    }
+  }
+
+  private offer(projectId: string, model: WorkflowModel, epic: string, tickets: readonly Ticket[], now: number): ByUseOffer | ByUseBlock {
+    return offerOf(this.byUseInput(projectId, model, epic, tickets, now), this.walk?.use(projectId, { epic, done: doneNums(tickets) }) ?? null)
+  }
+
+  /** The cards of "Accept by use", the Epic longest in the copy first; asks the builds about every Epic that lacks only the days. */
+  private byUseCards(projects: readonly QueueProject[], models: ReadonlyMap<string, WorkflowModel>, commit: string | null, now: number): ByUseCard[] {
+    if (this.walk === null || commit === null) return []
+    const asked: ByUseProject[] = []
+    const cards: ByUseCard[] = []
+    for (const { projectId, name } of projects) {
+      const model = models.get(projectId)!
+      if (model.error !== null || !isWorfyRepo(model.repoUrl)) continue
+      const byEpic = new Map<string, Ticket[]>()
+      for (const ticket of model.tickets) byEpic.set(ticket.epic, [...(byEpic.get(ticket.epic) ?? []), ticket])
+      this.dropNotYet(projectId, byEpic, dayOf(now))
+      const epics: AskedEpic[] = []
+      for (const [epic, tickets] of byEpic) {
+        if (blockOf(this.byUseInput(projectId, model, epic, tickets, now)) !== null) continue
+        epics.push({ epic, done: doneNums(tickets) })
+        const offer = this.offer(projectId, model, epic, tickets, now)
+        if (typeof offer !== 'string') cards.push({ projectId, projectName: name, epic, ...offer })
+      }
+      asked.push({ projectId, root: model.root, epics })
+    }
+    this.walk.refresh(asked, commit)
+    return cards.sort((a, b) => b.days - a.days || (a.epic < b.epic ? -1 : a.epic > b.epic ? 1 : 0))
+  }
+
+  /** Drops the "Not yet" answers whose days are over and those given before other Tickets of the Epic were done. */
+  private dropNotYet(projectId: string, byEpic: ReadonlyMap<string, readonly Ticket[]>, today: string): void {
+    const answers = this.notYet.get(projectId) ?? []
+    const kept = answers.filter(({ epic, until, done }) => today < until && doneNums(byEpic.get(epic) ?? []).join() === done.join())
+    if (kept.length < answers.length) this.keepNotYet(projectId, kept)
+  }
+
   /** The mark the item shows for the decision sent on it; null when none was. */
   private sentOn(projectId: string, ticket: Ticket, item: EvidenceItem, now: number): AcceptanceSent | null {
     // The latest of several: of two items with one text, each decided on, one may be left.
@@ -258,6 +355,7 @@ export class AcceptanceService {
       left = true
       this.followed.delete(id)
       this.sent.delete(id)
+      this.notYet.delete(id)
       void this.sources.hub.close(entry.root, SUBSCRIBER_ID).catch(() => false)
     }
     // A Stable copy line asks again after a while (a commit fetched since, an Update installed): each tick looks.
@@ -268,6 +366,7 @@ export class AcceptanceService {
     const entry: Followed = { root: project.path, model: null, opening: null }
     this.followed.set(project.id, entry)
     this.sent.set(project.id, readSentDecisions(this.sources.dataDir(project.id)))
+    if (this.walk !== null) this.notYet.set(project.id, readNotYet(this.sources.dataDir(project.id)))
     // The Project left the list (and maybe came back) meanwhile, or the service stopped: no one's.
     const current = (): boolean => this.followed.get(project.id) === entry
     const subscriber: WorkflowSubscriber = {
@@ -302,6 +401,7 @@ export class AcceptanceService {
         )
         this.followed.delete(project.id)
         this.sent.delete(project.id)
+        this.notYet.delete(project.id)
         void this.sources.hub.close(entry.root, SUBSCRIBER_ID).catch(() => false)
       },
     )
@@ -335,9 +435,11 @@ export class AcceptanceService {
             return line.line({ projectId, root: model.root, repoUrl: model.repoUrl, tickets: model.tickets }, ticket)
           }
     const stableCommit = line?.stableCommit() ?? null
+    const byUse = this.byUseCards(projects, models, stableCommit, now)
     const next: AcceptanceState = {
       groups: acceptanceQueue(projects, { now, sent: (projectId, ticket, item) => this.sentOn(projectId, ticket, item, now), ...(stableOf === undefined ? {} : { stable: stableOf }) }),
       ...(stableCommit === null ? {} : { stableCommit }),
+      ...(byUse.length === 0 ? {} : { byUse }),
     }
     this.recheckAt(now)
     const stamp = JSON.stringify(next)

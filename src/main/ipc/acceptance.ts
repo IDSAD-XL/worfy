@@ -8,21 +8,34 @@
 //
 // A Linked machine sees no Project kept on this Machine only (`localOnly`), as in `projects.list`: neither in the answer
 // nor in any event after it. The link's own event filter looks at the top of a payload only, so the filter is here.
+//
+// "Accept by use" (worfy-guided-acceptance ticket 08): the cards are of this Machine's Stable copy, so a Linked machine
+// gets none, and its two channels are `local`. A click sends each check through the app's launcher, as Pass does.
 import { app } from 'electron'
-import { acceptanceChanged, acceptanceGet, type AcceptanceState } from '../../shared/ipc/acceptance'
+import { acceptanceByUseAccept, acceptanceByUseNotYet, acceptanceChanged, acceptanceGet, type AcceptanceState } from '../../shared/ipc/acceptance'
 import type { UpdateSnapshot } from '../../shared/ipc/update'
+import { acceptByUse } from '../acceptance/by-use'
 import { AcceptanceService } from '../acceptance/service'
+import { readStableBuilds, useRecorder } from '../acceptance/stable-builds'
 import { stableCopyCommit, type StableLineSources } from '../acceptance/stable-line'
+import type { ActionLauncher } from '../actions/launch'
 import { runsFromStableCopy } from '../update/stable-copy'
 import { isRemoteCall } from '../link/caller'
 import { ClientHolders, clientOf } from '../clients'
 import { projectStore } from '../projects/store'
+import { dataRoot } from '../storage/paths'
+import { projectLayouts } from '../workflow/folder'
 import { workflowHub } from './workflow'
 import { defineHandler, emit, type HandlerModule } from './index'
 
 /** The ids of the Projects kept on this Machine only. */
 function appLocalOnly(): ReadonlySet<string> {
   return new Set(projectStore().list().filter((project) => project.localOnly === true).map((project) => project.id))
+}
+
+/** What a Linked machine gets: no card of "Accept by use", and no row of the Projects of `hidden`. */
+function forLinked({ byUse: _cards, ...state }: AcceptanceState, hidden: ReadonlySet<string>): AcceptanceState {
+  return without(state, hidden)
 }
 
 /** The queue without the rows of the Projects of `hidden`. */
@@ -32,7 +45,11 @@ function without(state: AcceptanceState, hidden: ReadonlySet<string>): Acceptanc
 }
 
 /** The handlers over a service; tests pass their own service and list of local-only Projects. */
-export function acceptanceHandlers(service: () => Pick<AcceptanceService, 'subscribe' | 'unsubscribe'>, localOnly: () => ReadonlySet<string> = appLocalOnly): HandlerModule {
+export function acceptanceHandlers(
+  service: () => Pick<AcceptanceService, 'subscribe' | 'unsubscribe' | 'byUseOffer' | 'byUseNotYet'>,
+  localOnly: () => ReadonlySet<string> = appLocalOnly,
+  launcher: () => Promise<Pick<ActionLauncher, 'ownerCheck'>> = appLauncher,
+): HandlerModule {
   /** The client holding each id leaves the service when it is destroyed or another client takes its id. */
   const holders = new ClientHolders((id) => void service().unsubscribe(id))
   return [
@@ -41,14 +58,22 @@ export function acceptanceHandlers(service: () => Pick<AcceptanceService, 'subsc
       if (client === undefined) throw new Error('acceptance.get: the call came from no client')
       if (!holders.hold(client)) throw new Error('acceptance.get: the client is gone')
       // Read at every answer and event: a Project may be made local-only while the client is subscribed.
-      const shown = isRemoteCall(event) ? (state: AcceptanceState) => without(state, localOnly()) : (state: AcceptanceState) => state
+      const shown = isRemoteCall(event) ? (state: AcceptanceState) => forLinked(state, localOnly()) : (state: AcceptanceState) => state
       const state = await service().subscribe(client.id, (next) => {
         if (!client.isDestroyed()) emit(client, acceptanceChanged, shown(next))
       })
       return shown(state)
     }),
+    defineHandler(acceptanceByUseAccept, async (request) => {
+      const actions = await launcher()
+      return acceptByUse(service(), (projectId, decision) => actions.ownerCheck(projectId, decision), request)
+    }),
+    defineHandler(acceptanceByUseNotYet, ({ projectId, epic }) => service().byUseNotYet(projectId, epic)),
   ]
 }
+
+/** The app's launcher, loaded at the click: it takes this module's service the same way (./actions.ts). */
+const appLauncher = async (): Promise<ActionLauncher> => (await import('./actions')).sharedLauncher()
 
 let shared: AcceptanceService | undefined
 
@@ -113,8 +138,22 @@ export function appAcceptance(): AcceptanceService {
     dataDir: (projectId) => projectStore().dataDir(projectId),
     onProjectsChange: (listener) => projectStore().onChange(() => listener()),
     stable: appStableSources(),
+    byUse: { builds: () => readStableBuilds(dataRoot()), layout: (root) => projectLayouts().get(root) },
   })
   return shared
+}
+
+/**
+ * What the app calls when a window gets the focus: the day is kept for the build that runs (stable-builds.ts). Null in any
+ * run that is not the packaged Stable copy.
+ */
+export function appStableUse(): (() => Promise<void>) | null {
+  return useRecorder({
+    stable: () => runsFromStableCopy({ packaged: app.isPackaged, execPath: process.execPath, env: process.env }),
+    commit: async () => (await import('./update')).appRunning().commit || null,
+    dataDir: () => dataRoot(),
+    now: Date.now,
+  })
 }
 
 export default acceptanceHandlers(appAcceptance) satisfies HandlerModule

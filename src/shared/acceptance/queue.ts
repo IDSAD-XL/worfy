@@ -55,7 +55,7 @@ function statusTime(at: string | null | undefined): number | null {
  * Epic queue (`ownersOwn`), a Ticket with no status is not one: the spec's Waits for you and an acceptance Ticket are
  * only blocked ones.
  */
-const blockedOnOwner = (ticket: Ticket): boolean => ticket.state === 'blocked' && whoWaits({ blocked: true, waits: ticket.waits }) === 'owner'
+export const blockedOnOwner = (ticket: Ticket): boolean => ticket.state === 'blocked' && whoWaits({ blocked: true, waits: ticket.waits }) === 'owner'
 
 /**
  * A Ticket of the group Waits for you: blocked on the owner, with no manual item that waits (such a Ticket's items go

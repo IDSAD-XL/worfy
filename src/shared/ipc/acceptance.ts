@@ -4,6 +4,7 @@
 // (src/main/acceptance/service.ts) over the workflow hub, which watches the Ticket files; the renderer only draws
 // what it is sent. Read-only (ADR-0002, ADR-0005); the main process side is src/main/ipc/acceptance.ts.
 import { z } from 'zod'
+import { epicNameSchema } from '../binding/resolve'
 import { evidenceItemSchema, ticketStateSchema } from '../workflow/types'
 import { eventChannel, invokeChannel } from './channels'
 
@@ -109,6 +110,34 @@ export type AcceptanceItemRow = z.infer<typeof acceptanceItemRowSchema>
 export const acceptanceGroupSchema = z.object({ group: acceptanceGroupNameSchema, rows: z.array(acceptanceRowSchema) })
 export type AcceptanceGroup = z.infer<typeof acceptanceGroupSchema>
 
+/** Why a check of an Epic offered by use stays with the owner (src/shared/acceptance/by-use.ts, STAY_TEXT). */
+export const stayReasonSchema = z.enum(['machine', 'decision', 'security', 'loss', 'unread'])
+export type StayReason = z.infer<typeof stayReasonSchema>
+
+/** One check of such an Epic: its Ticket, its number there and its text as the owner sees it. */
+export const byUseItemSchema = z.object({ num: z.number().int().nonnegative(), item: z.number().int().positive(), text: z.string().min(1) })
+export type ByUseItem = z.infer<typeof byUseItemSchema>
+
+/**
+ * An Epic of worfy itself that ran in the Stable copy for two weeks without a complaint: "Accept by use"
+ * (worfy-guided-acceptance ticket 08; the rule is src/shared/acceptance/by-use.ts).
+ */
+export const byUseCardSchema = z.object({
+  projectId: z.string().min(1),
+  projectName: z.string(),
+  epic: z.string().min(1),
+  /** Days in the Stable copy; 30 reads "30 days or more". */
+  days: z.number().int().positive(),
+  /** On how many of them worfy was used. */
+  used: z.number().int().positive(),
+  /** The checks one click may close. */
+  items: z.array(byUseItemSchema),
+  /** The line that the owner accepted the Epic: it goes last, and only with every other check; null while a check stays. */
+  epicLine: byUseItemSchema.nullable(),
+  stay: z.array(byUseItemSchema.extend({ reason: stayReasonSchema })),
+})
+export type ByUseCard = z.infer<typeof byUseCardSchema>
+
 export const acceptanceStateSchema = z.object({
   /** Every group of ACCEPTANCE_GROUPS, in that order, an empty one too; its count is the number of its rows. */
   groups: z.array(acceptanceGroupSchema),
@@ -118,6 +147,8 @@ export const acceptanceStateSchema = z.object({
    * Absent without a Stable copy line, from an older worfy, and while no commit is known.
    */
   stableCommit: z.string().min(1).optional(),
+  /** The Epics offered for "Accept by use"; absent when there are none, and always in the answer for a Linked machine. */
+  byUse: z.array(byUseCardSchema).optional(),
 })
 export type AcceptanceState = z.infer<typeof acceptanceStateSchema>
 
@@ -130,9 +161,26 @@ export const acceptanceGet = invokeChannel('acceptance.get', z.void(), acceptanc
 /** The whole queue again, after a change of any Project's Tickets or of a Sent mark. */
 export const acceptanceChanged = eventChannel('acceptance.changed', acceptanceStateSchema, 'project', 'read')
 
+/**
+ * "Accept N checks by use" of one card: each check goes to the Project's Orchestrator as "Record owner check", with words
+ * that say it was not checked. main computes the card again first and refuses a click on one that no longer holds.
+ * `sent` of `total` went; `refused` says why the rest did not. `local`: only on the Machine the Stable copy ran on.
+ */
+export const acceptanceByUseAccept = invokeChannel(
+  'acceptance.byUseAccept',
+  z.object({ projectId: z.string().min(1), epic: epicNameSchema, items: z.array(byUseItemSchema).min(1).max(500) }),
+  z.object({ sent: z.number().int().nonnegative(), total: z.number().int().positive(), refused: z.string().nullable() }),
+  'local',
+)
+
+/** "Not yet": the card of the Epic goes for 14 days, or until new work of the Epic is merged. */
+export const acceptanceByUseNotYet = invokeChannel('acceptance.byUseNotYet', z.object({ projectId: z.string().min(1), epic: epicNameSchema }), z.void(), 'local')
+
 declare module './channels' {
   interface IpcContract {
     'acceptance.get': typeof acceptanceGet
     'acceptance.changed': typeof acceptanceChanged
+    'acceptance.byUseAccept': typeof acceptanceByUseAccept
+    'acceptance.byUseNotYet': typeof acceptanceByUseNotYet
   }
 }

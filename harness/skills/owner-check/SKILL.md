@@ -15,8 +15,9 @@ under that item, the one form for every decision:
 ticket evidence <epic> <NN> <item> owner-check <pass|fail> --ref "<YYYY-MM-DD>: <the owner's words>" --platform <p> --copy <c> [--sha <s>]
 ```
 
-On Pass it ticks the item `[x]`. On Fail it files a rework ticket in the same epic. In a Codex session
-the skill is called the same way: a message that starts with the skill's name calls it.
+On Pass it ticks the item `[x]`, and the Pass on the last open item closes a ticket that has no PR of
+its own (an epic's acceptance ticket). On Fail it files a rework ticket in the same epic. In a Codex
+session the skill is called the same way: a message that starts with the skill's name calls it.
 
 **The owner's word only.** The decision comes from the owner: the text of worfy's action "Record owner
 check", sent when the owner pressed Pass or Fail, or the owner's own message in this conversation.
@@ -45,7 +46,9 @@ which word. No hash: give the block below `-`, and the number alone names the it
 hash yourself: it says what the owner saw, not what the file has now.
 
 The paragraph after the command, `Owner's words:`, is the owner's comment as a quote (`> …`). It may
-be empty. Write it, as it is, with the Write tool into a new file outside the repository — your
+be empty. `accepted by use, not checked: …` are the owner's words too: worfy's "Accept by use" sends
+them for a check nobody made, and they go into the line as they are, never shortened to "checked".
+Write the words, as they are, with the Write tool into a new file outside the repository — your
 scratchpad, for example `<scratchpad>/owner-words-<epic>-<NN>-<item>.txt` — and give the block below
 that path; no words — give `-`. Never paste the words into a shell command: a backtick or `$(` in
 them would run.
@@ -108,10 +111,14 @@ What its output means:
   to look at the item again and decide again; do not run the block with another number or without the
   hash.
 - `already recorded: …` — the same decision is in the ticket already (a repeated "Send again"): no
-  second line. A Pass still ticks the item when it was not ticked.
+  second line. A Pass still ticks the item when it was not ticked, and closes the ticket as above.
 - `+ - evidence: owner-check …` under the path of the ticket file — the line, written by `ticket evidence`.
   Its own refusal (exit 1 or 2, with its reason) is passed on as it is.
 - `[x] <epic> <NN> item <k>` — Pass ticked the item.
+- `closed: <epic> <NN>: …` — that was the last open item, and the block ran `ticket done` for the ticket:
+  it has no `PR:` and no `Branch:`, nobody claimed it, and its blockers are done. It goes into the same
+  documents PR. A ticket it does not close is closed by the merge of its own PR: never run `ticket done`
+  for it yourself. `note: … is not closed: …` — say so in the report.
 - `owner words: replaced by a stand-in: <rules>` — the words named a home folder with a user name, a
   machine, an email, an address, a token or a word of the personal list (the privacy check,
   `evidence-check`): the line has `<home>`, `<host>`, `<email>`, `<ip>`, `<uuid>`, `<token>` or
@@ -142,5 +149,6 @@ commit them there locally, without push. Nothing goes into the project's reposit
 ## 5. Report
 
 One line per decision: the ticket, the item, the verdict and the line written (or `already
-recorded`), the rework ticket on Fail, the stand-ins on replaced words, and the documents PR in Full
-mode. A refusal is reported with its reason, not retried with other words.
+recorded`), the ticket the last Pass closed, the rework ticket on Fail, the stand-ins on replaced
+words, and the documents PR in Full mode. A refusal is reported with its reason, not retried with
+other words.

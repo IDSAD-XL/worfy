@@ -37,7 +37,7 @@ import { installImageProtocol } from './images/protocol'
 import { appImageStore } from './images/stores'
 import { bundledHarnessVersion } from './harness/bundled'
 import { refreshLimitsBridge } from './harness/status-line-app'
-import { appAcceptance } from './ipc/acceptance'
+import { appAcceptance, appStableUse } from './ipc/acceptance'
 import { integrationStore } from './integrations/store'
 import { continueCutOffRuns, existingAutopilot, sharedAutopilot } from './ipc/autopilot'
 import { liveSessionListeners, type LiveSessionsListener } from './ipc/claude-home'
@@ -228,6 +228,9 @@ function start(): void {
       // A window that gets the focus fetches the main branch of the watched Projects, at most once in 30 s
       // (worfy-polish ticket 118, ADR-0107: the workflow is read from that branch).
       app.on('browser-window-focus', () => workflowHub.focus())
+      // The days the Stable copy is used on, for "Accept by use" (worfy-guided-acceptance ticket 08).
+      const stableUse = appStableUse()
+      if (stableUse !== null) app.on('browser-window-focus', () => void stableUse())
       inStep('installCardRuntime', () => installCardRuntime((host) => cardStore().locate(host)))
       // The copies of sent images (worfy-ui ticket 28) and the images on each Project's Canvas
       // (worfy-canvas ticket 23, src/main/layout/images.ts).

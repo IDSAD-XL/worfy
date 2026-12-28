@@ -5,7 +5,7 @@
 # Checked: Pass writes one owner-check line through `ticket evidence` and ticks the item; the same decision again
 # writes no second line; a sha of "-" leaves the sha to `ticket evidence` (HEAD); Fail writes owner-check fail, leaves
 # the item unticked and files one rework ticket with the same manual item and its needs line; a Pass on the rework item
-# records the item it reworks too; an item that is not manual, or whose text has another hash than the one given, is
+# records the item it reworks too; the Pass on the last open item closes a ticket with no PR of its own, and no other; an item that is not manual, or whose text has another hash than the one given, is
 # refused and nothing is written, and without a hash the number alone decides; the block that brings the base into the
 # day's branch lets a decision on a moved item be recorded there, and on a conflict leaves the branch as it was; the owner's words
 # are never run by the shell and personal data in them is replaced by a stand-in.
@@ -144,6 +144,9 @@ for sh in "${SHELLS[@]}"; do
         && grep -qxF -- "  - evidence: owner-check pass · $D: Fixed. (rework f-$sh 03) · mac stable · $HEAD_SHA" "$F" \
         && grep -qxF -- '- [x] (manual) The panel shows the list' "$F"; then
         ok "$sh: Pass on the rework item records owner-check pass on the reworked item and ticks it"
+        # The rework ticket has no PR here, so it closes; the reworked one is claimed and has an open item.
+        grep -q '^Status: done 20' "$RW" && grep -q '^Status: claimed ' "$F" \
+            && ok "$sh: that Pass closes the rework ticket and not the reworked one" || bad "$sh: the statuses after the rework: [$out]"
     else bad "$sh: Pass on the rework: [$out]"$'\n'"$(cat "$F")"; fi
     # --- the printed rework path uses "/" where path.join gives "\" (Windows): the block runs under WINSEP ---------
     I="$FR/.scratch/s-$sh/issues"; ticket02 "$I"
@@ -177,6 +180,56 @@ for sh in "${SHELLS[@]}"; do
         && [ -z "$(git -C "$SR" status --porcelain)" ] \
         && ok "$sh: Silent mode — the line and the tick go into the ticket in the Workflow folder, the repository is clean" \
         || bad "$sh: Silent mode: [$out] $(git -C "$SR" status --porcelain)"
+
+    # --- the last Pass closes an acceptance ticket ---------------------------------------------------------------
+    # accept_ticket <issues dir> <NN> <box of the first item> <header line>...: a ticket of two manual items.
+    accept_ticket() {
+        local dir="$1" nn="$2" box="$3"; shift 3; mkdir -p "$dir"
+        printf '%s\n' "# $nn — Accept" '' "$@" '' '## Done when' '' "- [$box] (manual) The list opens" '- [ ] (manual) The owner accepted the Epic' >"$dir/$nn-accept.md"
+    }
+    # closes <what> <yes|no> <NN> <box of the first item> <header line>...: Pass on item 2 of such a ticket of epic a-<sh>.
+    closes() {
+        local what="$1" want="$2" nn="$3" was; shift 2; accept_ticket "$I" "$@"
+        was="$(grep '^Status:' "$I/$nn-accept.md")"
+        run "$sh" "$FR" FENV "a-$sh" "$nn" 2 pass -
+        if [ "$want" = yes ]; then
+            [[ "$out" == *"closed: a-$sh $nn: every item is ticked"* && "$out" == *"EXIT=0"* ]] && grep -q '^Status: done 20' "$I/$nn-accept.md" \
+                && ok "$sh: the last Pass closes a ticket $what" || bad "$sh: not closed, a ticket $what: [$out]"$'\n'"$(cat "$I/$nn-accept.md")"
+        else
+            [[ "$out" != *"closed:"* && "$out" == *"[x] a-$sh $nn item 2"* && "$out" == *"EXIT=0"* ]] && [ "$(grep '^Status:' "$I/$nn-accept.md")" = "$was" ] \
+                && ok "$sh: the Pass ticks the item and does not close a ticket $what" || bad "$sh: closed, a ticket $what: [$out]"$'\n'"$(cat "$I/$nn-accept.md")"
+        fi
+    }
+    I="$FR/.scratch/a-$sh/issues"; mkdir -p "$I"
+    printf '%s\n' '# 01 — Built' '' 'Status: done 2026-11-20T00:00Z' 'PR: #1' 'Blocked by: —' >"$I/01-built.md"
+    printf '%s\n' '# 02 — Not built' '' 'Status: open' 'Blocked by: —' >"$I/02-not-built.md"
+    words '> accepted by use, not checked: 16 days in the Stable copy, worfy used on 12 of them'
+    closes 'with nothing but owner checks' yes 11 x 'Status: open' 'Blocked by: 01'
+    grep -qF -- "- evidence: owner-check pass · $D: accepted by use, not checked: 16 days in the Stable copy, worfy used on 12 of them · mac stable · " "$I/11-accept.md" \
+        && ok "$sh: the words of Accept by use go into the line as they are" || bad "$sh: the words of Accept by use:"$'\n'"$(cat "$I/11-accept.md")"
+    closes 'blocked on the owner' yes 12 x 'Status: blocked 2026-11-20T00:00Z' 'Blocked reason: check it' 'Waits: owner' 'Blocked by: 01'
+    closes 'with an open item' no 13 ' ' 'Status: open' 'Blocked by: 01'
+    closes 'with a PR' no 14 x 'Status: open' 'PR: #7' 'Blocked by: 01'
+    closes 'with a branch' no 15 x 'Status: open' 'Branch: a/15' 'Blocked by: 01'
+    closes 'somebody claimed' no 16 x 'Status: claimed 2026-11-20T00:00Z' 'Blocked by: 01'
+    closes 'blocked on somebody else' no 17 x 'Status: blocked 2026-11-20T00:00Z' 'Blocked reason: a key' 'Waits: team' 'Blocked by: 01'
+    closes 'whose blocker is not done' no 18 x 'Status: open' 'Blocked by: 01, 02'
+    # The same Pass again closes a ticket left open by a run before.
+    awk '{ if (/^Status: done/) print "Status: open"; else print }' "$I/11-accept.md" >"$T/reopened" && cp "$T/reopened" "$I/11-accept.md"
+    run "$sh" "$FR" FENV "a-$sh" 11 2 pass -
+    [[ "$out" == *"already recorded: a-$sh 11 item 2"* && "$out" == *"closed: a-$sh 11"* ]] && grep -q '^Status: done 20' "$I/11-accept.md" \
+        && ok "$sh: a repeated Pass closes the ticket left open" || bad "$sh: a repeated Pass on an open ticket: [$out]"
+    I="$SW/.scratch/a-$sh/issues"; accept_ticket "$I" 01 x 'Status: open' 'Blocked by: —'
+    run "$sh" "$SR" SENV "a-$sh" 01 2 pass -
+    [[ "$out" == *"closed: a-$sh 01"* && "$out" == *"EXIT=0"* ]] && grep -q '^Status: done 20' "$I/01-accept.md" && [ -z "$(git -C "$SR" status --porcelain)" ] \
+        && ok "$sh: Silent mode — the last Pass closes the ticket in the Workflow folder" || bad "$sh: Silent mode, the last Pass: [$out]"
+    # With one item open it stays open there too, and with a PR.
+    accept_ticket "$I" 02 ' ' 'Status: open' 'Blocked by: —'; accept_ticket "$I" 03 x 'Status: open' 'PR: #7' 'Blocked by: —'
+    for nn in 02 03; do
+        run "$sh" "$SR" SENV "a-$sh" "$nn" 2 pass -
+        [[ "$out" != *"closed:"* && "$out" == *"EXIT=0"* ]] && grep -qx 'Status: open' "$I/$nn-accept.md" \
+            && ok "$sh: Silent mode — ticket $nn stays open" || bad "$sh: Silent mode, ticket $nn: [$out]"
+    done
 
     # --- the branch of an open PR behind the base: the base comes in first --------------------------------------
     # The base (a local branch base-<sh>, the main checkout) got an item above the decided one after the day's branch was cut.
