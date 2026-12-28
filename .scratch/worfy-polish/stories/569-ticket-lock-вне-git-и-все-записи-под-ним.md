@@ -213,7 +213,7 @@ async function singleTicket(cwd, ticket, branch) {
 
 ## 11. Как проверено
 
-`ticket-lock`, `owner-check`, `stop-gate-cycle`, `gate-verdict`, `session-hooks` и остальные test-ы Harness, которые трогают эти script-ы; `test/contract/epic-edit.test.ts` и 41 файл рядом; проверка типов и eslint — exit code 0. Каждое новое правило ломалось отдельным mutant-ом, и test становился красным.
+`ticket-lock`, `owner-check`, `stop-gate-cycle`, `gate-verdict`, `session-hooks` и ещё около 60 файлов shell test-ов Harness (`land.test.sh` и `land-stage.test.sh` оставлены CI); `test/contract/epic-edit.test.ts` и 41 файл рядом; проверка типов и eslint — exit code 0. Каждое новое правило ломалось отдельным mutant-ом, и test становился красным.
 
 - Требование: [Что делаем](../issues/569-ticket-lock-вне-git-и-все-записи-под-ним.md#что-делаем)
 

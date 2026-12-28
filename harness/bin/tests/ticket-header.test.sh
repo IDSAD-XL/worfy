@@ -18,7 +18,8 @@ T="$(mktemp -d)"; T="$(cd "$T" && pwd -P)"
 trap 'rm -rf "$T"' EXIT
 . "$(dirname "$0")/real-home.sh"
 home_before="$(real_home_snapshot "$HOME" "$T")"
-export CLAUDE_GATE_CONFIG="$T/config.json" CLAUDE_PROFILES_DIR="$T/profiles"
+# HARNESS_HOME: `ticket` keeps its locks there (lib/ticket-lock.cjs).
+export HARNESS_HOME="$T/hh" CLAUDE_GATE_CONFIG="$T/config.json" CLAUDE_PROFILES_DIR="$T/profiles"
 printf '{"repos":[]}\n' >"$CLAUDE_GATE_CONFIG"; mkdir -p "$CLAUDE_PROFILES_DIR"
 pass=0 fail=0
 ok()  { pass=$((pass + 1)); echo "ok   $1"; }
