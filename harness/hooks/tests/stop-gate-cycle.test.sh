@@ -119,7 +119,9 @@ echo ok >"$R/status.txt"; gate_fast
 [ "$red" -eq 2 ] && [[ "$out" == *"still red"* ]] && ok "a red fast and a green one after it leave the red of full" || bad "red fast over a red full: $red, then ${out:0:400}"
 git -C "$R" checkout -q -- deep.txt; gate_fast
 [[ "$out" == *"still red"*"run the gate with the profile full and GATE_SCOPE=all"*"[gate] nothing ran"* ]] && ok "a red full thrown away: the way out is full with GATE_SCOPE=all" || bad "a red full thrown away: ${out:0:400}"
-printf 'ok\nmore\n' >"$R/deep.txt"; gate_full; new_session cycle-3; stop
+# `set /p` of the .cmd above ends a line at CR LF alone: with a bare LF it would take both lines for the first one.
+[ "$WIN" -eq 1 ] && NL='\r\n' || NL='\n'
+printf "ok${NL}more${NL}" >"$R/deep.txt"; gate_full; new_session cycle-3; stop
 [ "$rc" -eq 0 ] && [ ! -s "$T/err" ] && ok "a green full clears the red of full" || bad "a green full: Stop exit $rc: ${out:0:300} $(head -c 300 "$T/err")"
 echo bad >"$R/deep.txt"; gate_full; red=$rc
 printf 'ok\nfixed\n' >"$R/deep.txt"; git -C "$R" commit -q -am fix; gate_fast; stop
