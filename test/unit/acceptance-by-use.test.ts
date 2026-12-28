@@ -157,6 +157,7 @@ describe('what stays with the owner', () => {
     ['(вручную) Владелец подтвердил названия', 'decision'],
     ['(вручную) Утвердить цвета', 'decision'],
     ['(вручную) Это решение без владельца не принять', 'decision'],
+    ['(вручную) Prompt-ов нет, решение за владельцем', 'decision'],
     ['(вручную) Прочитать ADR-0099', 'decision'],
     ['(manual) Approve the names', 'decision'],
     ['(manual) Decide on the colour', 'decision'],

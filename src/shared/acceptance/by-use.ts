@@ -76,7 +76,7 @@ export const STAY_TEXT: Readonly<Record<StayReason, string>> = {
 // shortcut: accepts the old Russian token of the Tickets of this repository, remove once their documents are English
 const STAY_WORDS: Readonly<Record<Exclude<StayReason, 'unread'>, readonly string[]>> = {
   machine: ['windows', 'linux', 'пк', 'pc', 'linked machine', 'dev[ -]?(?:build|copy|сборк)', 'pnpm dev', 'пользовател\\p{L}* macos', 'macos user', 'уч[её]тн\\p{L}* запис\\p{L}* macos'],
-  decision: ['подтверд', 'подтвержд', 'утверд', 'утвержд', 'реш\\p{L}* без владельца', 'adr', 'approv', 'confirm', 'decid', 'decision'],
+  decision: ['подтверд', 'подтвержд', 'утверд', 'утвержд', 'реш\\p{L}* (?:без|за) владельц', 'adr', 'approv', 'confirm', 'decid', 'decision'],
   security: [
     'парол', 'секрет', 'токен', 'ключ', 'masking', 'маскир', 'доступ', 'разреш', 'вход', 'войти', 'войд', 'аккаунт',
     'password', 'secret', 'token', 'permission', 'access', 'account', 'credential', 'keychain', 'sign(?:s|ed|ing)?[ -]?in', 'log(?:s|ged|ging)?[ -]?in',

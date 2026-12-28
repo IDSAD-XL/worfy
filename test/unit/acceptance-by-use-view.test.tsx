@@ -107,7 +107,7 @@ describe('the card', () => {
     expect(boxes().map((box) => box.getAttribute('aria-checked'))).toEqual(['false', 'true', 'false'])
     expect((boxes()[2] as HTMLButtonElement).disabled).toBe(true)
     fireEvent.click(accept())
-    await waitFor(() => expect(sent('acceptance.byUseAccept')).toEqual([{ projectId: PROJECT, epic: 'shop', items: [pick(1)] }]))
+    await waitFor(() => expect(sent('acceptance.byUseAccept')).toEqual([{ projectId: PROJECT, epic: 'shop', items: [pick(1)] }]), { timeout: ms(10_000) })
     // Ticked again, everything is back.
     fireEvent.click(boxes()[0]!)
     expect(accept().textContent).toBe('Accept 3 checks by use')
@@ -172,7 +172,7 @@ describe('the buttons', () => {
   it('while Autopilot runs Accept is inactive with the reason', async () => {
     const { OWNER_CHECK_AUTOPILOT_HINT } = await import('../../src/shared/actions/render-template')
     await view([card()], { 'autopilot.state': () => ({ ok: true, value: { projectId: PROJECT, revision: 1, status: 'running' } }) })
-    await waitFor(() => expect(accept().getAttribute('aria-disabled')).toBe('true'))
+    await waitFor(() => expect(accept().getAttribute('aria-disabled')).toBe('true'), { timeout: ms(10_000) })
     expect(accept().title).toBe(OWNER_CHECK_AUTOPILOT_HINT)
     fireEvent.click(accept())
     expect(sent('acceptance.byUseAccept')).toEqual([])

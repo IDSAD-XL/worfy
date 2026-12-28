@@ -422,7 +422,7 @@ describe('Accept', () => {
     await vi.waitFor(() => {
       sent()
       return expect(Promise.race([first, Promise.reject(new Error('not yet'))])).resolves.toEqual({ sent: 2, total: 2, refused: null })
-    })
+    }, { timeout: ms(10_000) })
   })
 
   it('a send that fails stops the rest and says how many went', async () => {

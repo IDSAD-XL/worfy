@@ -415,3 +415,10 @@ worfy ничего не пишет в репозитории Project-ов — н
   копия файла откладывается рядом, остальные карточки целы. New chat убирает ждущие. В `assistant/journal.json` у строки новое необязательное поле
   `change` — что изменила функция; в `assistant/chat.json` у новости новая причина `change`: версия worfy старше этой такой
   `chat.json` отложит и начнёт новый разговор.
+- 2026-12-28 — `worfy-guided-acceptance` Ticket 08: два новых файла. `<WORFY_DATA_DIR>/stable-builds.json` — какими сборками Stable
+  copy пользовались и в какие местные дни: commit и дни, когда окно worfy получало фокус. Пишет только упакованная Stable copy,
+  `src/main/acceptance/stable-builds.ts` через `src/main/storage/json-file.ts`, раз в день на сборку; дни старше 90 удаляются.
+  Файл испорчен — отложен рядом, счёт с начала; задним числом история не заполняется. `<Project data folder>/acceptance-by-use.json` —
+  ответы «Not yet» на карточки «Accept by use»: Epic, день, с которого карточка может вернуться, и номера Ticket-ов, сделанных к
+  тому времени; пишет только `src/main/acceptance/not-yet-store.ts`. Текста пунктов и слов владельца в обоих нет. Что Epic есть
+  в сборке, worfy читает из git и нигде не хранит.
