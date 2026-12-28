@@ -64,6 +64,7 @@ export const CLOSED: readonly ClosedGroup[] = [
       'claudeHome.unwatchAgentTurn',
       'claudeHome.watchAgentTurn',
       'diagnostics.rendererLog',
+      'diagnostics.windowError',
       'epic.pdf.open',
       'epic.pdf.close',
       'memory.open',

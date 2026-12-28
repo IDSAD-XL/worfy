@@ -125,6 +125,15 @@ describe('no answer in the Chat: the reason worfy knows', () => {
     expect(text).not.toContain(SAID)
   })
 
+  it('one cut off after it called a tool says that what it did stays; one that called none does not', async () => {
+    const call = { type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'tool_use', id: 'toolu_1', name: 'Bash', input: {} }] } }
+    const cut = await answer({ starts: [[init, call]], throws: true })
+    expect(cut.run).toMatchObject({ outcome: 'failed', acted: true })
+    expect(cut.text).toMatch(/ What I did until then stays\.$/u)
+    expect((await answer({ starts: [[init, call, ...turn(SAID, 'server_error').slice(1)]] })).text).toMatch(/What I did until then stays\.$/u)
+    expect((await answer({ starts: [[init]], throws: true })).text).not.toContain('until then')
+  })
+
   it.each(['timed-out', 'stopped'] as const)('%s names no New chat', (outcome) => {
     expect(noAnswerText({ outcome }, NOON)).toMatch(/^I (ran out of time|was turned off) before I answered\.$/u)
   })

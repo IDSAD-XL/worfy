@@ -38,8 +38,8 @@
 - «N need you» на карточке Project-а в sidebar открывает этот Project, затем разговор его Orchestrator-а с Project panel
   на Work ([App shell](app-shell.md#sidebar)).
 - Code story и вид Runs, открытые из разговора или из Project panel, по Esc возвращаются туда
-  ([Code stories](code-stories.md), [Flight Recorder](flight-recorder.md)). Esc в поле ввода разговора по-прежнему
-  прерывает turn ([Sessions](sessions.md)).
+  ([Code stories](code-stories.md), [Flight Recorder](flight-recorder.md)). Esc в поле ввода разговора
+  не прерывает turn ([Sessions](sessions.md)).
 
 ### How it works
 

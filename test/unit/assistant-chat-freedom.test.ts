@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { CHAT_COMPACT_AFTER_MS } from '../../src/main/assistant/session/chat'
 import { memoryChatState, type ChatState } from '../../src/main/assistant/session/chat-store'
 import { factsDigest, factsReader, type ChatFacts } from '../../src/main/assistant/session/facts'
+import { chatWorking, onChatWork } from '../../src/main/assistant/session/chat-work'
 import type { ChatFreedomSource } from '../../src/main/assistant/session/freedom'
 import { ChatQuestions } from '../../src/main/assistant/session/question'
 import { AssistantSessions, type AssistantQuery, type AssistantSessionSpec } from '../../src/main/assistant/session/runner'
@@ -38,6 +39,8 @@ function world(options: { rights?: AssistantChatRights | null; state?: ChatState
     acts: [] as Act[],
     answer: 'Done.',
     over: 0,
+    /** Whether the Chat worked, for who must not cut it off, as each Claude Code started. */
+    worked: [] as boolean[],
   }
   const questions = new ChatQuestions()
   const freedom: ChatFreedomSource = {
@@ -62,6 +65,7 @@ function world(options: { rights?: AssistantChatRights | null; state?: ChatState
   const sessions = new AssistantSessions({
     start: (spec, prompt) => {
       w.started.push({ spec, prompt })
+      w.worked.push(chatWorking())
       return Promise.resolve(claude(spec, w.acts.shift() ?? 'answer'))
     },
     memory: () => ({ pauseAfter: null, duties: {}, rules: [], proposals: [], commitments: [], answers: [] }),
@@ -156,6 +160,33 @@ describe('the facts of this Machine and its Projects', () => {
     }
   })
 
+  it('a Project whose disk does not answer costs one wait: the next messages go at once with the earlier facts, until a reading is in time', async () => {
+    vi.useFakeTimers()
+    try {
+      const later = facts({ timeZone: 'Europe/Athens' })
+      let finish: (value: ChatFacts) => void = () => undefined
+      const gather = vi.fn((): Promise<ChatFacts> => new Promise((done) => (finish = done)))
+      gather.mockResolvedValueOnce(facts())
+      const read = factsReader(gather, () => undefined, 1_000)
+      expect(await read()).toEqual(facts())
+      const waits = read()
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(await waits).toEqual(facts())
+      // No time passes for this one, nor for the one after the late reading ended.
+      expect(await read()).toEqual(facts())
+      finish(later)
+      await vi.advanceTimersByTimeAsync(1_000)
+      gather.mockResolvedValue(later)
+      expect(await read()).toEqual(later)
+      // A reading in time: a message waits for the new facts again.
+      await vi.advanceTimersByTimeAsync(0)
+      gather.mockResolvedValue(facts({ timeZone: 'Europe/Riga' }))
+      expect(await read()).toMatchObject({ timeZone: 'Europe/Riga' })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('a reading that fails is logged, and the last ones stand', async () => {
     const log = vi.fn()
     const answers = [Promise.resolve(facts()), Promise.reject(new Error('no profile'))]
@@ -208,10 +239,33 @@ describe('the switch «What the chat may do»', () => {
       const w = world()
       vi.setSystemTime(w.now)
       await w.say('Hello')
+      expect(w.store.read().conversation!.facts).toEqual(expect.any(String))
+      w.acts = ['compact-itself']
       w.now += CHAT_COMPACT_AFTER_MS
       await vi.advanceTimersByTimeAsync(CHAT_COMPACT_AFTER_MS)
       expect(w.last().prompt).toMatch(/^\/compact/u)
       expect(w.last().spec).toMatchObject({ chat: 'resume', freedom: { directories: ['/work/shop'] } })
+      // A summary may have dropped the facts: they go whole again.
+      expect(w.store.read().conversation).toMatchObject({ facts: null })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it.each([
+    ['narrowed in the pause', 'everything', 'own-data'],
+    ['widened in the pause', 'own-data', 'everything'],
+  ] as const)('the compaction of a conversation %s has only the data of worfy', async (_name, before, after) => {
+    vi.useFakeTimers()
+    try {
+      const w = world({ rights: before })
+      vi.setSystemTime(w.now)
+      await w.say('Hello')
+      w.rights = after
+      w.now += CHAT_COMPACT_AFTER_MS
+      await vi.advanceTimersByTimeAsync(CHAT_COMPACT_AFTER_MS)
+      expect(w.last().prompt).toMatch(/^\/compact/u)
+      expect(w.last().spec).not.toHaveProperty('freedom')
     } finally {
       vi.useRealTimers()
     }
@@ -247,6 +301,40 @@ describe('a conversation from before the chat could do everything', () => {
   })
 })
 
+describe('the work of the Chat, for a restart and a quit', () => {
+  it('lasts from a message to its answer, those that wait for their turn too; also when the answer fails', async () => {
+    const w = world()
+    const heard = vi.fn()
+    const stop = onChatWork(heard)
+    w.acts = ['answer', 'fails', 'fails', 'fails']
+    const both = [w.say('Hello'), w.say('And then')]
+    expect(chatWorking()).toBe(true)
+    await both[0]
+    expect(chatWorking()).toBe(true)
+    await both[1]
+    expect(chatWorking()).toBe(false)
+    expect(w.worked).not.toContain(false)
+    // Told of the begin and the end, not of each message.
+    expect(heard).toHaveBeenCalledTimes(2)
+    stop()
+  })
+
+  it('is neither a wake nor the compaction', async () => {
+    vi.useFakeTimers()
+    try {
+      const w = world()
+      vi.setSystemTime(w.now)
+      await w.wake()
+      await w.say('Hello')
+      w.now += CHAT_COMPACT_AFTER_MS
+      await vi.advanceTimersByTimeAsync(CHAT_COMPACT_AFTER_MS)
+      expect(w.worked).toEqual([false, true, false])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
 it('the end of an answer closes what its Claude Code still asked', async () => {
   const w = world()
   await w.say('Hello')
@@ -272,7 +360,7 @@ describe('the rules of worfy-app for the two kinds of Session', () => {
     for (const each of [wake, full]) expect(each).not.toMatch(/<!--|-->/u)
     expect(wake).toContain('are your only tools')
     expect(wake).toContain('Nothing you do goes out of worfy.')
-    expect(full).toContain('you have every tool of\na Session')
+    expect(full).toMatch(/you have every tool of\sa Session/u)
     expect(full).not.toContain('are your only tools')
     expect(full).not.toContain('Nothing you do goes out of worfy.')
     // What both read is the same.

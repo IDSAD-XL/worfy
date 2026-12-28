@@ -213,8 +213,7 @@ interface EffortPickerProps {
  *
  * The popover is the kit's (theme/kit/Popover.tsx, worfy-ui-kit ticket 10): it opens with the focus on
  * the slider and gives it back to the button on Esc; a press outside, the focus leaving it, a blur of
- * the window and a switch of the view close it too. Esc that closes it does nothing else: the turn of
- * the agent goes on (the message field asks theme/open-layers.ts before it interrupts).
+ * the window and a switch of the view close it too.
  */
 function EffortPicker({ effort, efforts, order, disabled, configure }: EffortPickerProps) {
   const [open, setOpen] = useState(false)

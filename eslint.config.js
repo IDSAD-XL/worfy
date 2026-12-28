@@ -134,6 +134,11 @@ export default defineConfig(
     extends: [reactRefresh.configs.vite()],
   },
   {
+    // A section of Settings exports the rows it draws beside its component: what the window searches (worfy-polish 555).
+    files: ['src/renderer/settings/*.tsx'],
+    extends: [reactRefresh.configs.vite({ allowExportNames: ['searchRows', 'updateRows'] })],
+  },
+  {
     // Accessibility of the markup (worfy-ui-kit ticket 18): the recommended set of jsx-a11y, plus the
     // rules the renderer already passes. control-has-associated-label is what catches an icon-only
     // <button> without a name (an svg inside, no aria-label); its options are the plugin's own strict

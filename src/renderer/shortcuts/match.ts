@@ -3,7 +3,7 @@
 // to something else — a text field, the shell of a Terminal Node. Over src/renderer/platform.ts
 // (worfy-windows ticket 11), which knows the system, the primary modifier and the key of a press.
 import type { Shortcut } from '../../shared/shortcuts'
-import { ariaKeyShortcuts, currentPlatform, isOtherModifier, isPrimary, isTerminalKey, label as comboLabel, shortcutKey, type Modifiers, type Platform } from '../platform'
+import { ariaKeyShortcuts, currentPlatform, isInTerminal, isOtherModifier, isPrimary, isTerminalKey, label as comboLabel, shortcutKey, type Modifiers, type Platform } from '../platform'
 
 /** What matching reads of a key press: KeyboardEvent has it all. */
 export interface ShortcutEvent extends Modifiers {
@@ -48,12 +48,16 @@ const shiftCounts = (key: string, pressed: string): boolean => key.length > 1 ||
  * The rule of the Terminal Node (worfy-windows ticket 11), one for every entry: on Windows and
  * Linux an entry with the primary modifier does not match a press inside a terminal, where Ctrl
  * and a letter are the shell's; an entry names the keys it gives up in `shellKeeps` when not all.
- * On macOS the shell's keys are on Ctrl and worfy's on ⌘, so nothing is given up there.
+ * On macOS the shell's keys are on Ctrl and worfy's on ⌘, so nothing is given up there, but for an entry on Ctrl
+ * itself (`ctrl`), which a terminal keeps on every system.
  */
 export function matches(event: ShortcutEvent, shortcut: Shortcut, platform: Platform = currentPlatform()): boolean {
   if (shortcut.pointer !== undefined || !availableOn(shortcut, platform)) return false
   const { keys } = shortcut
-  if (isOtherModifier(event, platform) || (keys.primary === true) !== isPrimary(event, platform) || (keys.alt === true) !== event.altKey) return false
+  if ((keys.alt === true) !== event.altKey) return false
+  if (keys.ctrl === true) {
+    if (!event.ctrlKey || event.metaKey || isInTerminal(event)) return false
+  } else if (isOtherModifier(event, platform) || (keys.primary === true) !== isPrimary(event, platform)) return false
   const pressed = shortcutKey(event).toLowerCase()
   const key = keysOf(shortcut).find((each) => each.toLowerCase() === pressed)
   if (key === undefined) return false

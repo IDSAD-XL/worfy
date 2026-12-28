@@ -4,7 +4,9 @@
 # GH_TOKEN. The folder is the one `-C`, `--git-dir` or `--work-tree` names, else the current one.
 #
 # The commands that never leave the machine run at once: the account costs two short processes. A command that is not
-# on that list, an alias too, is taken for one that may.
+# on that list, an alias too, is taken for one that may. When gh gives no token of the account, git runs with no password
+# at hand and may not ask for one: a public repository, one on this disk or over ssh works, and a push that needs the
+# account fails, not under another one.
 shims=${0%/*}
 . "$shims/account.sh"
 worfy_program git "$shims" || {
@@ -16,7 +18,7 @@ folder=$PWD
 command=
 next=
 network=
-# The word after the command, for `git remote`.
+# The word after the command, for `git remote` and `git submodule`.
 word=
 for argument in "$@"; do
     if [ -n "$command" ]; then
@@ -49,11 +51,17 @@ for argument in "$@"; do
 done
 
 case $command in
-    '' | help | version | add | am | annotate | apply | bisect | blame | branch | cat-file | check-ignore | cherry | cherry-pick | clean | \
-        commit | commit-tree | config | describe | diff | diff-files | diff-index | diff-tree | for-each-ref | format-patch | gc | grep | \
+    '' | help | version | add | am | annotate | apply | bisect | blame | branch | cat-file | check-attr | check-ignore | cherry | cherry-pick | clean | \
+        commit | commit-tree | config | count-objects | describe | diff | diff-files | diff-index | diff-tree | for-each-ref | format-patch | fsck | gc | grep | \
         hash-object | init | log | ls-files | ls-tree | merge | merge-base | merge-tree | mv | name-rev | notes | read-tree | rebase | reflog | reset | \
-        restore | rev-list | rev-parse | revert | rm | shortlog | show | show-ref | stash | status | switch | symbolic-ref | tag | update-index | \
+        restore | rev-list | rev-parse | revert | rm | shortlog | show | show-branch | show-ref | stash | status | switch | symbolic-ref | tag | update-index | \
         update-ref | var | whatchanged | worktree | write-tree | checkout) ;;
+    submodule)
+        case $word in
+            '' | status | summary | init | deinit | absorbgitdirs) network= ;;
+            *) network=1 ;;
+        esac
+        ;;
     remote)
         case $word in
             show | update | prune | set-head) network=1 ;;
@@ -65,7 +73,14 @@ esac
 if [ -n "$network" ]; then
     git=$program
     worfy_program gh "$shims" || program=
-    worfy_use_account "$folder" "$program"
+    worfy_use_account "$folder" "$program" || {
+        printf '%s\n' "$worfy_why git runs without a password: what needs this account fails. The user puts it right with gh auth status and gh auth login; do not switch the global gh account." >&2
+        # An empty helper clears those of the configuration, gh's too. No other program and no terminal is asked either.
+        GIT_ASKPASS= GIT_TERMINAL_PROMPT=0
+        export GIT_ASKPASS GIT_TERMINAL_PROMPT
+        unset GH_TOKEN GITHUB_TOKEN
+        exec "$git" -c credential.helper= "$@"
+    }
     program=$git
 fi
 exec "$program" "$@"

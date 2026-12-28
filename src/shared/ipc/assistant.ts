@@ -6,7 +6,8 @@
 // window and tells it to show the section (`assistant.reveal`). Every channel but one is `local`: the Assistant is this
 // Machine's, and a Linked machine never reaches it (spec, two machines). The one is `assistant.waiting` (worfy-assistant
 // ticket 18), `project` and `read`: a Linked machine reads what waits here and shows it read-only
-// (src/shared/assistant/linked.ts).
+// (src/shared/assistant/linked.ts). On the Machine of a pair where the Assistant does not work, main passes the calls on
+// to the other one (worfy-assistant-home ticket 03): src/shared/ipc/assistant-home-view.ts says what becomes of each.
 import { z } from 'zod'
 import { DUTY_ACTIONS, dutyActionModeSchema } from '../assistant/duties'
 import { offerAnswerSchema } from '../assistant/intro'
@@ -59,12 +60,13 @@ export const assistantDismissProposal = invokeChannel('assistant.dismissProposal
 /**
  * Start of a prepared Session, on the user's click after they read its text: a new Session Node in the Project of this
  * Machine whose first message is exactly `text`. With `itemId` the item's duty counts it accepted; with `proposalId` the
- * proposal leaves the book.
+ * proposal leaves the book. `problem` — only for a Project of the other Machine of a pair (worfy-assistant-home ticket 03):
+ * the Session is there, but its text did not reach it, or nobody knows whether it did.
  */
 export const assistantStart = invokeChannel(
   'assistant.start',
   z.object({ projectId: id, text: z.string().min(1).max(20_000), itemId: id.nullable(), proposalId: id.nullable() }),
-  z.object({ projectId: z.string(), nodeId: z.string(), sessionId: z.string() }),
+  z.object({ projectId: z.string(), nodeId: z.string(), sessionId: z.string(), problem: z.string().optional() }),
   'local',
 )
 

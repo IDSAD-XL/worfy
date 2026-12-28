@@ -203,7 +203,7 @@ async function chat(chains: ScriptedChain[] = []) {
     }
     // As claudeAssistantQuery chooses.
     const options =
-      spec.chat !== undefined && spec.freedom !== undefined ? assistantChatOptions({ ...input, chat: spec.chat, freedom: spec.freedom, functions, dataFolders: [c.data] }) : assistantSessionOptions(input)
+      spec.chat !== undefined && spec.freedom !== undefined ? assistantChatOptions({ ...input, chat: spec.chat, freedom: spec.freedom, functions, dataFolders: [c.data], harnessHomes: [join(c.data, 'harness-home')] }) : assistantSessionOptions(input)
     let child: ChildProcess | null = null
     const run = query({
       prompt,

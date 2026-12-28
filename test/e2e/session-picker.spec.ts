@@ -7,12 +7,12 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 import { launchApp, showSidebarSection } from './helpers'
 import { ms } from '../time-scale'
 
-// The Session view's choice of Session (worfy-polish ticket 44), against the built app: a temporary
+// The Session view's choice of Session (worfy-polish tickets 44, 552), against the built app: a temporary
 // WORFY_CLAUDE_HOME stands in for ~/.claude, and two `sleep` processes play two Claude Code
-// Sessions started in a terminal (as in external-session.spec.ts). The picker in the Session view's
-// header switches between the Orchestrator and them; a row of the sidebar opens its Session in the
-// Session view when that is shown; the Session tab comes back to the last Session of the Project.
-// With WORFY_EVIDENCE_DIR set, the shots of the picker are copied there.
+// Sessions started in a terminal (as in external-session.spec.ts). «All Sessions» at the end of the row of
+// tabs opens any of them on a tab of its own; a row of the sidebar opens its Session in the Session view when
+// that is shown; ⌃Tab goes round the tabs; ✕ closes a tab, not its Session; the row is the same after a
+// restart. With WORFY_EVIDENCE_DIR set, the shots of the row are copied there.
 
 const removeDir = (dir: string): Promise<void> => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
 
@@ -57,20 +57,20 @@ async function stop(child: ChildProcess): Promise<void> {
   await exited
 }
 
-/** Shots of the Session view's header, the list open or not, in both themes: <test output>/session-picker-<state>-<scheme>.png. */
+/** Shots of the row of tabs and the header, the list open or not, in both themes: <test output>/session-tabs-<state>-<scheme>.png. */
 async function shoot(window: Page, area: Locator, state: string): Promise<void> {
   const box = await area.boundingBox()
   if (box === null) throw new Error('the Session view is not on screen')
-  // The header and, under it, room for the open list.
+  // The row, the header and, under them, room for the open list.
   const clip = { x: box.x, y: box.y, width: Math.min(box.width, 900), height: 260 }
   try {
     for (const scheme of ['light', 'dark'] as const) {
       await window.emulateMedia({ colorScheme: scheme })
-      const path = test.info().outputPath(`session-picker-${state}-${scheme}.png`)
+      const path = test.info().outputPath(`session-tabs-${state}-${scheme}.png`)
       await window.screenshot({ path, clip, animations: 'disabled', style: VIBRANCY_BACKDROP })
       if (EVIDENCE_DIR !== undefined) {
         mkdirSync(EVIDENCE_DIR, { recursive: true })
-        copyFileSync(path, join(EVIDENCE_DIR, `44-session-picker-${state}-${scheme}.png`))
+        copyFileSync(path, join(EVIDENCE_DIR, `552-session-tabs-${state}-${scheme}.png`))
       }
     }
   } finally {
@@ -94,8 +94,9 @@ test.afterEach(async () => {
   await removeDir(scratch)
 })
 
-test('the Session picker switches the Session view, a sidebar row opens its Session there, and the Session tab comes back to it', async () => {
-  const launched = await launchApp({ env: { WORFY_DATA_DIR: dataDir, WORFY_CLAUDE_HOME: claudeHome, WORFY_AGENT_SCRIPT: 'turn' } })
+test('open Sessions stand as tabs: «All Sessions» and a sidebar row open them, ⌃Tab goes round, ✕ closes the tab alone, and a restart keeps the row', async () => {
+  const env = { WORFY_DATA_DIR: dataDir, WORFY_CLAUDE_HOME: claudeHome, WORFY_AGENT_SCRIPT: 'turn' }
+  const launched = await launchApp({ env })
   try {
     const { window } = launched
     await launched.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setContentSize(1400, 900))
@@ -107,33 +108,35 @@ test('the Session picker switches the Session view, a sidebar row opens its Sess
     // The Session tab shows the Orchestrator: nothing was opened in this Project yet.
     const canvasView = window.locator('.w-shell__view[data-view="canvas"]')
     const sessionView = window.locator('.w-shell__view[data-view="session"]')
-    const tabs = window.getByRole('group', { name: 'View', exact: true })
-    await tabs.getByRole('button', { name: 'Session' }).click()
+    const views = window.getByRole('group', { name: 'View', exact: true })
+    await views.getByRole('button', { name: 'Session' }).click()
     await expect(sessionView).toBeVisible()
     const view = sessionView.getByTestId('session-view')
     const orchestratorNode = await window.getByTestId('orchestrator-node').getAttribute('data-node-id')
     await expect(view).toHaveAttribute('data-node-id', orchestratorNode ?? '')
+    const row = sessionView.getByRole('tablist', { name: 'Open Sessions' })
+    const selected = row.getByRole('tab', { selected: true })
+    await expect(selected).toContainText('Orchestrator')
+    await expect(row.getByTestId('session-tab').first().getByTestId('session-tab-close')).toHaveCount(0)
 
-    // The picker lists the Orchestrator first, then the two running Sessions, each with its status.
-    const picker = view.getByTestId('session-picker')
-    await expect(picker).toHaveText(/Orchestrator/)
-    await shoot(window, sessionView, 'closed')
-    await picker.click()
-    const list = window.getByTestId('session-picker-list')
-    const options = list.getByRole('option')
-    await expect(options).toHaveCount(3)
-    await expect(options.nth(0)).toContainText('Orchestrator')
-    await expect(options.filter({ hasText: 'fix-flaky-test' })).toContainText('busy')
-    await expect(options.filter({ hasText: 'release-notes' })).toContainText('busy')
+    // «All Sessions» lists the Orchestrator first, then the two running Sessions, each with its status.
+    const all = sessionView.getByTestId('session-all')
+    await all.click()
+    const list = window.getByTestId('session-all-menu')
+    const items = list.getByTestId('session-all-item')
+    await expect(items).toHaveCount(3)
+    await expect(items.nth(0)).toContainText('Orchestrator')
+    await expect(items.filter({ hasText: 'fix-flaky-test' })).toContainText('busy')
+    await expect(items.filter({ hasText: 'release-notes' })).toContainText('busy')
     await shoot(window, sessionView, 'open')
 
-    // A pick shows that Session at once, read-only: worfy does not run it.
-    await options.filter({ hasText: 'fix-flaky-test' }).click()
+    // A choice shows that Session at once on a tab of its own, read-only: worfy does not run it.
+    await items.filter({ hasText: 'fix-flaky-test' }).click()
     await expect(list).toBeHidden()
     await expect(view).toHaveAttribute('data-session-id', FIRST)
     await expect(view.getByTestId('session-read-only')).toHaveText('Read-only: started in terminal')
     await expect(view.getByTestId('transcript-prompt').locator('.w-tr__prompt')).toHaveText('Fix the flaky test')
-    await expect(picker).toHaveText(/fix-flaky-test/)
+    await expect(selected).toContainText('fix-flaky-test')
 
     // A row of the sidebar, with the Session view shown, opens its Session there: the Canvas stays hidden.
     await showSidebarSection(window, 'Sessions')
@@ -141,25 +144,56 @@ test('the Session picker switches the Session view, a sidebar row opens its Sess
     await expect(view).toHaveAttribute('data-session-id', SECOND)
     await expect(view.getByTestId('transcript-prompt').locator('.w-tr__prompt')).toHaveText('Write the release notes')
     await expect(canvasView).toBeHidden()
+    await expect(row.getByRole('tab')).toContainText(['Orchestrator', 'fix-flaky-test', 'release-notes'])
+    await expect(selected).toContainText('release-notes')
+    await shoot(window, sessionView, 'three')
 
     // On the Canvas and back: the Session tab shows the last Session of the Project.
-    await tabs.getByRole('button', { name: 'Canvas' }).click()
+    await views.getByRole('button', { name: 'Canvas' }).click()
     await expect(canvasView).toBeVisible()
-    await tabs.getByRole('button', { name: 'Session' }).click()
+    await views.getByRole('button', { name: 'Session' }).click()
     await expect(view).toHaveAttribute('data-session-id', SECOND)
 
-    // The picker goes back to the Orchestrator too.
-    await picker.click()
-    await options.filter({ hasText: 'Orchestrator' }).click()
+    // ⌃Tab goes round: from the last tab to the Orchestrator, from the message field too, and ⌃⇧Tab back.
+    await window.keyboard.press('Control+Tab')
     await expect(view).toHaveAttribute('data-node-id', orchestratorNode ?? '')
+    await view.locator('.w-composer__field').focus()
+    await window.keyboard.press('Control+Tab')
+    await expect(view).toHaveAttribute('data-session-id', FIRST)
+    await window.keyboard.press('Control+Shift+Tab')
+    await expect(view).toHaveAttribute('data-node-id', orchestratorNode ?? '')
+
+    // ✕ closes the tab shown: its neighbour shows, and the Session goes on, on the Canvas and in «All Sessions».
+    await row.getByRole('tab', { name: /^fix-flaky-test/ }).click()
+    await expect(view).toHaveAttribute('data-session-id', FIRST)
+    await row.getByRole('button', { name: 'Close tab: fix-flaky-test' }).click()
+    await expect(view).toHaveAttribute('data-session-id', SECOND)
+    await expect(row.getByRole('tab')).toContainText(['Orchestrator', 'release-notes'])
+    await all.click()
+    await expect(items).toHaveCount(3)
+    await expect(items.filter({ hasText: 'fix-flaky-test' })).toContainText('busy')
+    await window.keyboard.press('Escape')
+    await expect(list).toBeHidden()
   } finally {
     await launched.close()
+  }
+
+  // worfy starts again over the same data folder: the same tabs in the same order.
+  const second = await launchApp({ env })
+  try {
+    const { window } = second
+    await second.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setContentSize(1400, 900))
+    await window.getByRole('group', { name: 'View', exact: true }).getByRole('button', { name: 'Session' }).click()
+    const row = window.locator('.w-shell__view[data-view="session"]').getByRole('tablist', { name: 'Open Sessions' })
+    await expect(row.getByRole('tab')).toContainText(['Orchestrator', 'release-notes'])
+  } finally {
+    await second.close()
   }
 })
 
 // worfy-polish ticket 51: a Session with a title of several sentences made the list as wide as the
 // window, starting at its left edge over the Projects list, and its row ran past the right edge.
-test('a long Session title keeps the picker\'s list under its button and inside the window, the row cut with «…» and its text as a tooltip', async () => {
+test('a long Session title keeps «All Sessions» under its button and inside the window, the row and the tab cut with «…»', async () => {
   const launched = await launchApp({ env: { WORFY_DATA_DIR: dataDir, WORFY_CLAUDE_HOME: claudeHome, WORFY_AGENT_SCRIPT: 'turn' } })
   try {
     const { window } = launched
@@ -174,25 +208,26 @@ test('a long Session title keeps the picker\'s list under its button and inside 
     const sessionView = window.locator('.w-shell__view[data-view="session"]')
     await window.getByRole('group', { name: 'View', exact: true }).getByRole('button', { name: 'Session' }).click()
     await expect(sessionView).toBeVisible()
-    const picker = sessionView.getByTestId('session-picker')
-    await picker.click()
-    const list = window.getByTestId('session-picker-list')
-    await expect(list.getByRole('option')).toHaveCount(3)
+    const all = sessionView.getByTestId('session-all')
+    await all.click()
+    const list = window.getByTestId('session-all-menu')
+    const items = list.getByTestId('session-all-item')
+    await expect(items).toHaveCount(3)
 
-    const button = await picker.boundingBox()
+    const button = await all.boundingBox()
     const box = await list.boundingBox()
     const width = await window.evaluate(() => (globalThis as unknown as { innerWidth: number }).innerWidth)
-    if (button === null || box === null) throw new Error('the picker or its list is not on screen')
+    if (button === null || box === null) throw new Error('the button or its list is not on screen')
     // Under the button, from its left edge, no wider than 480 px: not across the window from its left edge.
     expect(box.y).toBeGreaterThanOrEqual(button.y + button.height)
     expect(Math.abs(box.x - button.x)).toBeLessThanOrEqual(1)
     expect(box.width).toBeLessThanOrEqual(480)
     expect(box.x + box.width).toBeLessThanOrEqual(width - 8)
 
-    // The long row is one line cut with «…», its full text in the tooltip; a short one has none.
-    const label = list.getByRole('option').filter({ hasText: 'Create the folder' }).locator('.w-select-option__label')
-    await expect(label).toHaveAttribute('title', long)
-    const cut = await label.evaluate((node) => {
+    // The long row is one line cut with «…», its full text in the tooltip.
+    const item = items.filter({ hasText: 'Create the folder' })
+    await expect(item).toHaveAttribute('title', long)
+    const cutOf = (label: Locator) => label.evaluate((node) => {
       // The e2e typecheck has no DOM library: the few page types used here.
       type Element = { scrollWidth: number; clientWidth: number }
       const page = globalThis as unknown as { getComputedStyle(element: Element): { textOverflow: string; whiteSpace: string } }
@@ -200,26 +235,16 @@ test('a long Session title keeps the picker\'s list under its button and inside 
       const style = page.getComputedStyle(element)
       return { overflow: style.textOverflow, wraps: style.whiteSpace, cut: element.scrollWidth > element.clientWidth }
     })
-    expect(cut).toEqual({ overflow: 'ellipsis', wraps: 'nowrap', cut: true })
-    await expect(list.getByRole('option').filter({ hasText: 'release-notes' }).locator('.w-select-option__label')).not.toHaveAttribute('title', /./)
+    expect(await cutOf(item.locator('.w-row__label'))).toEqual({ overflow: 'ellipsis', wraps: 'nowrap', cut: true })
 
-    // The header and the open list, in both themes.
-    const view = await sessionView.boundingBox()
-    if (view === null) throw new Error('the Session view is not on screen')
-    const clip = { x: view.x, y: view.y, width: Math.min(view.width, 1000), height: 260 }
-    try {
-      for (const scheme of ['light', 'dark'] as const) {
-        await window.emulateMedia({ colorScheme: scheme })
-        const path = test.info().outputPath(`session-picker-long-${scheme}.png`)
-        await window.screenshot({ path, clip, animations: 'disabled', style: VIBRANCY_BACKDROP })
-        if (EVIDENCE_DIR !== undefined) {
-          mkdirSync(EVIDENCE_DIR, { recursive: true })
-          copyFileSync(path, join(EVIDENCE_DIR, `51-session-picker-long-${scheme}.png`))
-        }
-      }
-    } finally {
-      await window.emulateMedia({ colorScheme: null })
-    }
+    await shoot(window, sessionView, 'long')
+
+    // Its tab is one line cut with «…» as well, at most 220 px wide.
+    await item.click()
+    const tab = sessionView.locator('[data-testid="session-tab"][data-selected]')
+    await expect(tab).toContainText('Create the folder')
+    expect(await cutOf(tab.locator('.w-session-tabs__title'))).toEqual({ overflow: 'ellipsis', wraps: 'nowrap', cut: true })
+    expect((await tab.boundingBox())!.width).toBeLessThanOrEqual(220.5)
   } finally {
     await launched.close()
   }

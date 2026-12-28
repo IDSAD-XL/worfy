@@ -9,7 +9,8 @@ worfy_program gh "$shims" || {
     exit 127
 }
 case ${1-} in
-    '' | auth | help | version | completion | config | -*) ;;
-    *) worfy_use_account "$PWD" "$program" ;;
+    '' | auth | help | version | completion | config | --version | --help | -h) ;;
+    # Everything else, `gh -R owner/repo …` too.
+    *) worfy_use_account "$PWD" "$program" || worfy_refuse ;;
 esac
 exec "$program" "$@"

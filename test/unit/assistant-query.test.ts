@@ -20,6 +20,7 @@ vi.mock('../../src/main/harness/locate', async (original) => ({ ...(await origin
 
 const { claudeAssistantQuery } = await import('../../src/main/vendors/claude/assistant-session')
 const { secretFileRules } = await import('../../src/main/vendors/claude/assistant-chat-options')
+const { harnessHome } = await import('../../src/main/storage/paths')
 const { removeTestTree } = await import('../remove')
 
 beforeEach(() => void (sdk.calls.length = 0))
@@ -56,7 +57,8 @@ it('the Chat that may do everything: its own options and instructions; a wake ne
   expect(chat).toMatchObject({ resume: ID, permissionMode: 'bypassPermissions', additionalDirectories: [temp], systemPrompt: { append: `for ${ID}, with every tool` } })
   // The data folder by both of its paths: a deny rule holds for the one Claude Code is given.
   const { deny } = (chat!.settings as { permissions: { deny: string[] } }).permissions
-  for (const folder of [temp, realpathSync.native(temp)]) expect(deny).toEqual(expect.arrayContaining(secretFileRules([folder], process.platform)))
+  for (const folder of [temp, realpathSync.native(temp)]) expect(deny).toEqual(expect.arrayContaining(secretFileRules([folder], [], process.platform)))
+  expect(deny).toEqual(expect.arrayContaining(secretFileRules([], [harnessHome()], process.platform)))
   expect(wake).toMatchObject({ permissionMode: 'dontAsk', tools: [], systemPrompt: { append: `for ${ID}` } })
 })
 

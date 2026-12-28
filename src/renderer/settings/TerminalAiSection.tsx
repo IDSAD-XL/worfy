@@ -12,12 +12,23 @@ import { useNow } from '../limits/useLimits'
 import { Select, type SelectOption } from '../theme/Select'
 import { SettingRow, SettingSwitch } from './controls'
 import { useTerminalAi } from './useTerminalAi'
+import type { SettingsRow, SettingsRows } from './search'
 import type { SettingsGroup, SettingsIconName } from './sections'
 
 export const order = 50
 export const title = 'Terminal AI'
 export const group: SettingsGroup = 'Agents'
 export const icon: SettingsIconName = 'terminal'
+
+export const searchRows = {
+  enabled: { label: 'Terminal AI', description: 'Claude suggests commands and never runs them. Works in zsh Terminals.', words: 'shell' },
+  suggestion: { label: 'Suggestion', description: 'Grey text after the cursor, from your command history.', words: 'autocomplete completion ghost' },
+  suggestionModel: { label: 'Ask Claude when history has nothing', description: 'Claude continues the line after a short pause in typing.', words: 'suggestion autocomplete' },
+  next: { label: 'Next command', description: 'On an empty line after a command, Claude suggests what to run next.' },
+  nextModel: { label: 'Next command model', description: 'The model that suggests the Next command.', words: 'Sonnet Haiku' },
+  request: { label: 'Command request', description: 'Say what you need in words: Claude writes the command.' },
+  fix: { label: 'Fix', description: 'After a command fails, Claude writes a corrected one.', words: 'error' },
+} satisfies SettingsRows
 
 const MODEL_LABELS: Record<NextCommandModel, string> = { sonnet: 'Sonnet', haiku: 'Haiku' }
 const MODEL_OPTIONS: readonly SelectOption<NextCommandModel>[] = NEXT_COMMAND_MODELS.map((value) => ({ value, label: MODEL_LABELS[value] }))
@@ -44,8 +55,9 @@ function pausedUntil(until: number, now: number, timeZone: string | undefined): 
 interface RowProps {
   /** The row's name in test ids: `terminal-ai-<id>-row`, `-note`, `-status`. */
   id: string
-  label: string
-  hint: ReactNode
+  row: SettingsRow
+  /** The description with markup; the entry's text otherwise. */
+  hint?: ReactNode
   /** What holds the row off ("Off while Terminal AI is off."); undefined when its control works. */
   heldOff: string | undefined
   /** `Paused by Limits until …` of the row's feature; undefined when it is not paused. */
@@ -55,10 +67,10 @@ interface RowProps {
 }
 
 /** One setting of the section: the hint, then what holds the row off or, failing that, the pause of its feature. */
-function Row({ id, label, hint, heldOff, paused, children }: RowProps) {
+function Row({ id, row, hint = row.description, heldOff, paused, children }: RowProps) {
   return (
     <SettingRow
-      label={label}
+      row={row}
       description={
         <>
           {hint}
@@ -104,7 +116,7 @@ export function TerminalAiSectionView({ state, onChange, problem, now, timeZone 
     <div data-testid="settings-terminal-ai">
       <Row
         id="enabled"
-        label="Terminal AI"
+        row={searchRows.enabled}
         heldOff={undefined}
         hint={
           <>
@@ -115,11 +127,11 @@ export function TerminalAiSectionView({ state, onChange, problem, now, timeZone 
         <SettingSwitch label="Terminal AI" testId="terminal-ai-enabled" checked={settings.enabled} onChange={(enabled) => onChange({ enabled })} />
       </Row>
       <div style={styles.under}>
-        <Row id="suggestion" label="Suggestion" hint="Grey text after the cursor, from your command history." heldOff={allOff}>
+        <Row id="suggestion" row={searchRows.suggestion} heldOff={allOff}>
           <SettingSwitch label="Suggestion" testId="terminal-ai-suggestion" checked={settings.suggestion} disabled={allOff !== undefined} onChange={(suggestion) => onChange({ suggestion })} />
         </Row>
         <div style={styles.under}>
-          <Row id="suggestion-model" label="Ask Claude when history has nothing" hint="Claude continues the line after a short pause in typing." heldOff={modelOff} paused={pauseOf(features.suggest)}>
+          <Row id="suggestion-model" row={searchRows.suggestionModel} heldOff={modelOff} paused={pauseOf(features.suggest)}>
             <SettingSwitch
               label="Ask Claude when history has nothing"
               testId="terminal-ai-suggestion-model"
@@ -129,11 +141,11 @@ export function TerminalAiSectionView({ state, onChange, problem, now, timeZone 
             />
           </Row>
         </div>
-        <Row id="next" label="Next command" hint="On an empty line after a command, Claude suggests what to run next." heldOff={allOff} paused={pauseOf(features.next)}>
+        <Row id="next" row={searchRows.next} heldOff={allOff} paused={pauseOf(features.next)}>
           <SettingSwitch label="Next command" testId="terminal-ai-next" checked={settings.nextCommand} disabled={allOff !== undefined} onChange={(nextCommand) => onChange({ nextCommand })} />
         </Row>
         <div style={styles.under}>
-          <Row id="next-model" label="Next command model" hint="The model that suggests the Next command." heldOff={nextModelOff}>
+          <Row id="next-model" row={searchRows.nextModel} heldOff={nextModelOff}>
             <Select
               aria-label="Next command model"
               data-testid="terminal-ai-next-model"
@@ -144,10 +156,10 @@ export function TerminalAiSectionView({ state, onChange, problem, now, timeZone 
             />
           </Row>
         </div>
-        <Row id="request" label="Command request" hint="Say what you need in words: Claude writes the command." heldOff={allOff} paused={pauseOf(features.request)}>
+        <Row id="request" row={searchRows.request} heldOff={allOff} paused={pauseOf(features.request)}>
           <SettingSwitch label="Command request" testId="terminal-ai-request" checked={settings.commandRequest} disabled={allOff !== undefined} onChange={(commandRequest) => onChange({ commandRequest })} />
         </Row>
-        <Row id="fix" label="Fix" hint="After a command fails, Claude writes a corrected one." heldOff={allOff} paused={pauseOf(features.fix)}>
+        <Row id="fix" row={searchRows.fix} heldOff={allOff} paused={pauseOf(features.fix)}>
           <SettingSwitch label="Fix" testId="terminal-ai-fix" checked={settings.fix} disabled={allOff !== undefined} onChange={(fix) => onChange({ fix })} />
         </Row>
       </div>

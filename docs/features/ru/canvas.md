@@ -160,6 +160,9 @@ Layout-а Project-а и каждые 10 минут. Оно берёт Session No
   выключает правило.
 - Включено «…and when their Ticket is done» (по умолчанию включено), и его Ticket готов, через час после последней записи.
 
+Открыть Session, передвинуть её Node или вернуть его из архива — касание. «Tidy up» и «Arrange by Epic» — нет, и их ⌘Z тоже
+нет.
+
 Если транскрипт времени не сообщает, счёт идёт от последнего касания Node. Последняя запись Codex Session — это последнее изменение
 её thread-а: worfy спрашивает о нём Codex в папке каждого Vendor account-а, и только когда правилу нужно решить о Node Codex. Пока
 Codex не отвечает за 10 секунд или одну из папок нельзя прочитать, его Node-ы остаются; остальные правило тем временем берёт и
@@ -172,11 +175,14 @@ Session-ов работают, поэтому архивная возвраща�
 только когда правило спрашивает Codex о другом Node этого Project-а. Восстановленный Node встаёт на старое место, если оно
 свободно, иначе на ближайшее свободное. «Archive finished sessions now» в Command palette — один шаг ⌘Z, и пока настройка Never, берёт
 порог 24 h. Archive в строке под шапкой Session Node сразу отправляет в архив только этот Node, одним шагом ⌘Z. Кнопка
-неактивна и говорит почему, пока Session работает или ещё не начиналась, и у Node-а с Keep или закреплённого. Node Product Session сам в архив не уходит: его не берут ни порог, ни правило Ticket-а, ни
+неактивна и говорит почему, пока Session работает или ещё не начиналась, и у Node-а с Keep или закреплённого. Группа
+«Finished» в sidebar ([Session](sessions.md#session), «Законченные Session-ы в sidebar») перечисляет законченные Session-ы с
+тем же Archive на каждой строке, а «Archive all» берёт всех, кого можно, без порога, одним шагом ⌘Z и с тем же toast-ом; Undo в
+нём отменяет этот шаг. Node Product Session сам в архив не уходит: его не берут ни порог, ни правило Ticket-а, ни
 «Archive finished sessions now», и он остаётся на Canvas, пока пользователь не нажмёт его Archive; Settings → Canvas говорит
 об этом под порогом. Уже заархивированный остаётся в архиве до Restore. Node, на котором перезапуск оставил оборванный ход или
-очередь, которая ещё ждёт, сам тоже не уходит ([Session](sessions.md#session), «After a restart»): его берёт только его собственный
-Archive.
+очередь, которая ещё ждёт, сам тоже не уходит ([Session](sessions.md#session), «After a restart»): его берёт его собственный
+Archive, на Node или в sidebar, и «Archive all», если в этой очереди не ждёт Ваше сообщение.
 
 Каждые 10 минут main читает только те Project-ы, где правило может решить иначе, чем в прошлый раз: изменились их Layout, настройки
 архива, live Session-ы их Node-ов, Node-ы, на которых что-то оставил перезапуск, их worktree или папки их транскриптов, изменились
@@ -204,7 +210,7 @@ without saving the Canvas?», с каждым Project-ом и причиной, 
 добавляется, а записанный уходит. Нажатие «Quit and lose the changes» относится к тем Canvas, которые вы видели в списке;
 если к этому моменту нельзя записать ещё один, вопрос остаётся, с новым списком. Если worfy всё же записал все Canvas,
 пока вопрос на экране, вопрос закрывается сам, и worfy тоже остаётся открытым. При выключении системы вопроса нет.
-Перезапуск в Update спрашивает или ждёт, см. [Updates](updates.md). Удаление Project-а сначала спрашивает, см.
+Тот же вопрос называет чат [Assistant-а](assistant.md), пока он работает. Перезапуск в Update спрашивает или ждёт, см. [Updates](updates.md). Удаление Project-а сначала спрашивает, см.
 [Projects](projects.md). Окно на Linked machine не показывает ни такого toast, ни такого вопроса.
 
 **Камера.** Сдвиг и zoom сохраняются на Project и на Machine, общие для всех окон, и только если изменились. Окно, которое
@@ -274,6 +280,7 @@ Linked machine ([ADR-0066](../../adr/0066-read-only-access-for-a-linked-machine.
 | `src/renderer/canvas/snapping.ts`, `src/renderer/canvas/NodeResizeClamp.tsx` | Прилипание и остановка resize |
 | `src/renderer/canvas/pinning.ts` | Координаты закреплённого Node на экране и на плоскости, место toolbar |
 | `src/renderer/canvas/history.ts` | Undo и redo |
+| `src/renderer/canvas/archive-now.ts`, `src/renderer/canvas/archive-toast.ts` | «Archive finished sessions now», «Archive all» и toast с Undo |
 | `src/renderer/canvas/nodes/note-unsaved.ts` | Текст Note, который main не принял: хранится, сравнивается с текстом main, отправляется снова |
 | `src/renderer/canvas/tidy.ts`, `src/renderer/canvas/arrange-by-epic.ts` | Две команды раскладки |
 | `src/renderer/canvas/overlays/` | Меню, toolbar, Trash, Archive, minimap, надпись read-only, линии прилипания |

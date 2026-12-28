@@ -329,6 +329,18 @@ describe('"Use <login>"', () => {
     expect(await githubAccessRow(project, deps)).toMatchObject({ status: 'ok', severity: 'critical' })
   })
 
+  it('a GH_TOKEN that works with no github.account: a yellow row that names the variable, and after "Use alice" the row is ok', async () => {
+    const { deps, profile } = world({ accounts: [ALICE, BOB], repos: { 'acme/app': { alice: true, bob: false } }, token: BOB.token })
+    const before = await githubAccessRow(project, deps)
+    if (before === null) throw new Error('no row')
+    expect(before).toMatchObject({ status: 'warn', severity: 'non-critical', detail: 'github.account is not set: gh works with GH_TOKEN from the environment · acme/app' })
+    expect(before.actions).toEqual([{ id: 'use-login', label: 'Use alice', safe: true, login: 'alice' }])
+    expect(checkState(before)).toBe('fixable')
+    expect(await actionsFor(deps, profile, []).run('use-login', { projectId: project.id, login: 'alice' })).toMatchObject({ outcome: 'done' })
+    expect(profile.account).toBe('alice')
+    expect(await githubAccessRow(project, deps)).toMatchObject({ status: 'ok', detail: "alice · the token of alice from gh's keyring (GH_TOKEN of the environment does not apply here) · acme/app" })
+  })
+
   it('two Projects with rows: the button of the second writes the Profile of the second only', async () => {
     const second = join(root, 'web')
     mkdirSync(second)

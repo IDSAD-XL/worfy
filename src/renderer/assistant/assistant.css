@@ -147,6 +147,11 @@
   color: var(--assistant-text);
   font-weight: 700;
 }
+/* A question of the chat that waits for Allow or Deny: the colour of what waits for the person. */
+.w-asst-tabs__count--asks {
+  background: var(--blocked-bg);
+  color: var(--blocked-text);
+}
 
 .w-asst-body {
   flex: 1;
@@ -314,6 +319,18 @@
   color: var(--blocked-text);
   font-weight: 600;
 }
+/* A person names a Machine as long as they like: the chip ends with its card, and its tooltip has the whole name. */
+.w-asst-chip--machine {
+  display: inline-block;
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
 .w-asst-chip--duty {
   background: var(--assistant-tint);
   color: var(--assistant-text);
@@ -339,6 +356,19 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* What the item says of itself is read whole: it wraps where the line of a source is cut. */
+.w-asst-source--note {
+  align-items: flex-start;
+  line-height: 15px;
+}
+.w-asst-source--note > .w-asst-icon {
+  flex: none;
+  margin-top: 1.5px;
+}
+.w-asst-source--note > span:first-of-type {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .w-asst-data {
   margin-left: auto;
@@ -420,8 +450,12 @@
   justify-content: center;
   cursor: pointer;
 }
-.w-asst-rate__button:hover {
+.w-asst-rate__button:hover:where(:not([aria-disabled='true'])) {
   color: var(--text);
+}
+.w-asst-rate__button[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: default;
 }
 .w-asst-rate__button[data-rate='like'][aria-pressed='true'] {
   color: var(--ready-text);
@@ -790,6 +824,10 @@
   font-weight: 700;
   vertical-align: 1px;
 }
+/* As the actor's mark beside it, before the words of the line. */
+.w-asst-journal__text > .w-asst-chip--machine {
+  margin-right: 4px;
+}
 .w-asst-who[data-who='worfy'] {
   background: var(--surface-raised);
   color: var(--text-secondary);
@@ -1122,7 +1160,8 @@
   justify-content: center;
   cursor: pointer;
 }
-.w-asst-send:disabled {
+.w-asst-send:disabled,
+.w-asst-send[aria-disabled='true'] {
   opacity: 0.45;
   cursor: default;
 }
@@ -1374,6 +1413,26 @@
   .w-asst-typing i {
     animation: none;
   }
+}
+
+/* Why the Assistant's screen is not here: it works on the other Machine of the pair (worfy-assistant-home ticket 03). */
+.w-asst-away {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin: 2px 0 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-node);
+  background: var(--surface);
+  box-shadow: var(--shadow-node);
+}
+.w-asst-away p {
+  margin: 3px 0 0;
+  color: var(--text-secondary);
+  font-size: var(--text-12);
+  line-height: 16px;
+  overflow-wrap: anywhere;
 }
 
 /* An item of the other Machine of the pair as last known, while that Machine cannot be asked (worfy-assistant-home ticket 02). */

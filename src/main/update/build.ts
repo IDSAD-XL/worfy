@@ -28,9 +28,12 @@
 // A full disk (worfy-polish ticket 336): a build that failed removes its `dist` before it writes
 // `failed`; an end that cannot be written all the same is kept in memory (setUpdateBuild), and one that
 // could not begin is `failed` with its `reason`. A line the log has no room for is dropped, not thrown.
+//
+// A build that failed is one record of worfy's own log too (worfy-insights ticket 01, src/main/diagnostics/app-log.ts):
+// the step, its exit code and the last lines of its output. One that worfy's quit stopped is none.
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs'
 import { constants, getPriority, setPriority } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { AvailableUpdate, UpdateBuildStep, UpdateState } from '../../shared/ipc/update'
@@ -151,6 +154,32 @@ export interface BuildPriority {
 
 const OS_PRIORITY: BuildPriority = { get: () => getPriority(), set: (pid, priority) => setPriority(pid, priority) }
 
+/** How many of the last lines of a failed step worfy's log gets, and the most characters of each. */
+const FAILED_LINES = 20
+const FAILED_LINE_CHARS = 300
+
+/** The last lines of `file` from byte `from` on; at most the last 64 KB are read, and a file that cannot be read gives none. */
+function lastLines(file: string, from: number): string[] {
+  let fd: number | undefined
+  try {
+    fd = openSync(file, 'r')
+    const { size } = statSync(file)
+    const start = Math.max(from, size - 64 * 1024)
+    const bytes = Buffer.alloc(Math.max(0, size - start))
+    const read = readSync(fd, bytes, 0, bytes.length, start)
+    return bytes
+      .toString('utf8', 0, read)
+      .split(/\r?\n/)
+      .filter((line) => line.trim() !== '')
+      .slice(-FAILED_LINES)
+      .map((line) => line.slice(0, FAILED_LINE_CHARS))
+  } catch {
+    return []
+  } finally {
+    if (fd !== undefined) closeSync(fd)
+  }
+}
+
 const why = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
 /**
@@ -244,6 +273,8 @@ export class UpdateBuilder implements UpdateBuilds {
   private progress: UpdateBuild | null = null
   /** Why the last build did not begin, when that left another one ready. */
   private notBegun: Error | null = null
+  /** The command that ran last: where its output begins in build.log, and how it ended (`none`: it did not run to an end). */
+  private last = { from: 0, exit: 'none' }
 
   constructor(private readonly options: UpdateBuilderOptions) {}
 
@@ -332,6 +363,7 @@ export class UpdateBuilder implements UpdateBuilds {
     const progress: UpdateBuild = { phase: 'building', sha, version, startedAt }
     this.progress = progress
     this.notBegun = null
+    this.last = { from: 0, exit: 'none' }
     let begun = false
     let end: UpdateBuild
     try {
@@ -340,6 +372,7 @@ export class UpdateBuilder implements UpdateBuilds {
       this.write(progress)
       begun = true
       end = await this.build(update)
+      if (end.phase === 'failed' && !this.stopped) this.logFailure()
     } catch (error) {
       // A step that threw (the login shell's environment did not come, the state could not be
       // written) fails the build all the same: the state never stays `building`.
@@ -407,6 +440,12 @@ export class UpdateBuilder implements UpdateBuilds {
     } catch (error) {
       console.error('[update] a line of build.log could not be written', error)
     }
+  }
+
+  /** One record of worfy's log for a build that failed: main's name of the step, the exit code of its last command and its last lines. */
+  private logFailure(): void {
+    const { from, exit } = this.last
+    console.error([`[update] build failed: ${this.progress?.step ?? 'start'}, exit ${exit}`, ...lastLines(this.logFile, from)].join('\n'))
   }
 
   private changed(): void {
@@ -526,6 +565,7 @@ export class UpdateBuilder implements UpdateBuilds {
   private step(tool: string, args: readonly string[], cwd: string, env: Env, log: string): Promise<boolean> {
     if (this.stopped) return Promise.resolve(false)
     const start = toolStart(tool, args, env, this.platform)
+    this.last = { from: statSync(log, { throwIfNoEntry: false })?.size ?? 0, exit: 'none' }
     this.note(`\n$ ${[tool, ...args].join(' ')}`)
     if (start === null) {
       this.note(`${tool} not found`)
@@ -569,6 +609,7 @@ export class UpdateBuilder implements UpdateBuilds {
         clearTimeout(timer)
         this.child = null
         closeSync(fd)
+        if (failure === null) this.last.exit = String(code ?? signal ?? 'none')
         if (timedOut) this.note(`${tool} did not end within ${limit % 60_000 === 0 ? `${limit / 60_000} min` : `${limit / 1000} s`} and was stopped`)
         else if (failure !== null) this.note(`could not start ${tool}: ${failure.message}`)
         else if (code !== 0) this.note(`${tool} exited with ${code ?? signal ?? 'nothing'}`)

@@ -31,7 +31,8 @@
 //   shows it (src/main/storage/own-sessions.ts).
 // - No attachment: a title or a note other people wrote may hold `@path`, and Claude Code would read that file into the
 //   message though no tool is offered (attachments.ts).
-// - No API key: it runs on the user's subscription, as every Session of worfy.
+// - No API key: it runs on the user's subscription, as every Session of worfy, and what it is told of the Limits reaches
+//   the app's Limits (observedByLimits).
 import type { Options } from '@anthropic-ai/claude-agent-sdk'
 import { APP_TOOL_NAMES, appToolUseName, WORFY_APP_SERVER_NAME } from '../../../shared/assistant/app-tools'
 import { withoutApiKeys, type Env } from '../../agent/env'
@@ -132,10 +133,11 @@ export function assistantSessionOptions(input: AssistantSessionOptionsInput): Op
  * the SDK, the app and the server load much of main.
  */
 export const claudeAssistantQuery: AssistantQueryStarter = async (spec, prompt) => {
-  const [{ query }, { app }, { agentEnv }, { mkdirSync, realpathSync }, { dataRoot }, { currentHarness }, { sessionHarnessPlugin }, { worfyAppForSession }] = await Promise.all([
+  const [{ query }, { app }, { agentEnv }, { observedByLimits }, { existsSync, mkdirSync, realpathSync }, { dataRoot, harnessHome }, { currentHarness }, { sessionHarnessPlugin }, { worfyAppForSession }] = await Promise.all([
     import('@anthropic-ai/claude-agent-sdk'),
     import('electron'),
     import('../../agent/env'),
+    import('../../agent/limits'),
     import('node:fs'),
     import('../../storage/paths'),
     import('../../harness/locate'),
@@ -157,9 +159,10 @@ export const claudeAssistantQuery: AssistantQueryStarter = async (spec, prompt) 
     instructions,
     harnessPlugin: sessionHarnessPlugin(currentHarness().kind),
   }
-  if (full === null) return query({ prompt, options: assistantSessionOptions(input) })
+  if (full === null) return observedByLimits(query({ prompt, options: assistantSessionOptions(input) }))
   const [{ assistantChatOptions }, { functionsForChat }] = await Promise.all([import('./assistant-chat-options'), import('../../assistant/calls/app')])
   // Claude Code compares a deny rule with the path it was given and with the real one.
-  const dataFolders = [...new Set([dataRoot(), realpathSync.native(dataRoot())])]
-  return query({ prompt, options: assistantChatOptions({ ...input, ...full, functions: await functionsForChat(spec.wakeId), dataFolders }) })
+  const known = (folder: string): string[] => [...new Set([folder, existsSync(folder) ? realpathSync.native(folder) : folder])]
+  const functions = await functionsForChat(spec.wakeId)
+  return observedByLimits(query({ prompt, options: assistantChatOptions({ ...input, ...full, functions, dataFolders: known(dataRoot()), harnessHomes: known(harnessHome()) }) }))
 }

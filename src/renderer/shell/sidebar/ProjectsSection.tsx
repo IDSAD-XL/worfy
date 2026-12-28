@@ -497,14 +497,14 @@ interface ProjectWindowsState {
 const CLOSED: ProjectWindowsState = { message: undefined, settingsFor: undefined, removing: undefined, losing: undefined, connecting: undefined, picking: undefined }
 
 /**
- * The windows of the section, kept outside it: View ▸ Toggle Sidebar (⌘B) takes the Sidebar away with its sections,
- * and a window with what was typed in it must stay (worfy-polish ticket 400). ProjectWindows draws them.
+ * The windows of the section, kept outside it: View ▸ Toggle Sidebar (⌘B) takes its panel off the screen,
+ * and in focus mode the Sidebar with its sections, and a window with what was typed in it must stay (worfy-polish ticket 400). ProjectWindows draws them.
  */
 const useProjectWindows = create<ProjectWindowsState>(() => CLOSED)
 
 const TOAST_KEY = 'projects-error'
 
-/** Whether the section, where a message is read, is on screen: not with the Sidebar hidden, nor with another section in its panel. */
+/** Whether the section, where a message is read, is on screen: not with the Sidebar collapsed or hidden, nor with another section in its panel. */
 const sectionShown = (): boolean => {
   const section = document.querySelector('[data-section-id="ProjectsSection"]')
   return section !== null && section.closest('[hidden]') === null
@@ -635,9 +635,9 @@ const remove = async (machine: string | null, project: ProjectView, loseCanvas =
 
 /**
  * The windows the section opens: Project settings, "Remove project…" and the steps of "Add project". The shell draws
- * them next to the Sidebar (AppShell.tsx), so hiding the Sidebar leaves them, and the text typed in them, on screen.
- * "Connect…" of Getting started asks for "Add project" here (projects/add-project.ts): the section is gone with a hidden
- * Sidebar (worfy-polish ticket 406).
+ * them next to the Sidebar (AppShell.tsx), so collapsing or hiding the Sidebar leaves them, and the text typed in them, on screen.
+ * "Connect…" of Getting started asks for "Add project" here (projects/add-project.ts): the section is off the screen with a
+ * collapsed Sidebar and gone with a hidden one (worfy-polish ticket 406).
  */
 export function ProjectWindows() {
   const { settingsFor, removing, losing, connecting, picking } = useProjectWindows()

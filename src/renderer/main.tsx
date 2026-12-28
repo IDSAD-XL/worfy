@@ -9,6 +9,7 @@ import { installAssistantOffer } from './assistant/offer-notice'
 import { installArchiveToasts } from './canvas/archive-toast'
 import { Canvas } from './canvas/Canvas'
 import { installCanvasNotSavedToasts } from './canvas/not-saved-toast'
+import { installWindowErrors } from './diagnostics/window-errors'
 import { guardFileDrops } from './drop-guard'
 // Loaded at start: the e2e hook of the Run history screen is set while the app's scripts run (open.ts).
 import { installRunStopToasts } from './flight-recorder/open'
@@ -122,6 +123,8 @@ if (container) {
   installPrInboxDigest()
   // Each frame of 100 ms or more becomes a line of the renderer's diagnostics log (worfy-polish ticket 226).
   installLongFrameLog()
+  // An error nothing caught and a rejection nothing handled become lines of worfy's log (worfy-insights ticket 01).
+  installWindowErrors()
   // A throw that no inner boundary caught shows what failed and «Reload window», not a blank window
   // (worfy-polish ticket 163): without a boundary React unmounts the whole tree.
   createRoot(container).render(

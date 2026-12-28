@@ -36,8 +36,8 @@ The Canvas stays a view with its View button ([App shell](app-shell.md#view-butt
 - "N need you" on a Project's card in the sidebar opens that Project, then its Orchestrator's conversation with the
   panel on Work ([App shell](app-shell.md#sidebar)).
 - A Code story and the Runs view opened from the conversation or the panel go back there on Esc
-  ([Code stories](code-stories.md), [Flight Recorder](flight-recorder.md)). Esc in the conversation's input field still
-  interrupts the turn ([Sessions](sessions.md)).
+  ([Code stories](code-stories.md), [Flight Recorder](flight-recorder.md)). Esc in the conversation's input field
+  leaves the turn running ([Sessions](sessions.md)).
 
 ### How it works
 

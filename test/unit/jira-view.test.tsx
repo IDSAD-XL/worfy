@@ -1,5 +1,5 @@
 // The Jira view (worfy-jira ticket 01, src/renderer/jira/JiraView.tsx) over the answers of main (src/shared/ipc/jira.ts),
-// main a fake preload bridge: without the Integration, in a window on a Linked machine, the field «Key or link», the group
+// main a fake preload bridge: without the Integration, in a window on a Linked machine, the field «Key, link or words», the group
 // In work, the epic and its stories before and after Start work, the question before Unlink, a failure and «Try again».
 // Every issue and text is invented.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -94,7 +94,7 @@ async function view(): Promise<(shown: boolean) => void> {
 }
 
 const type = (text: string): void => {
-  fireEvent.change(screen.getByRole('textbox', { name: 'Key or link' }), { target: { value: text } })
+  fireEvent.change(screen.getByRole('textbox', { name: 'Key, link or words' }), { target: { value: text } })
 }
 const press = async (name: string, inside = screen.getByRole('region', { name: 'Jira epic' })): Promise<void> => {
   await act(async () => {
@@ -182,9 +182,10 @@ describe('an epic by its key', () => {
     expect(sent('shell.openExternal')).toEqual([{ url: EPIC.url }])
   })
 
-  it('a text that is no key is refused in the field, without a call', async () => {
+  it('a text that is no key, no address and no word is refused in the field, without a call', async () => {
     await view()
-    await open('ST-1 OR project = X')
+    type('" = "')
+    await press('Search', screen.getByRole('region', { name: 'Jira epics' }))
     expect(screen.getByRole('alert').textContent).toContain('Type a key, such as PROJ-123')
     expect(screen.getByRole('textbox').getAttribute('aria-invalid')).toBe('true')
     expect(sent('jira.open')).toEqual([])
@@ -399,7 +400,8 @@ describe('why Jira is not read, and what to press (worfy-jira ticket 04)', () =>
   it('a pause from before is a line with no «Try again», and goes when its time is over', async () => {
     answers['jira.list'] = trouble({ cause: 'limit', kept: true, until: new Date(NOW + 60_000).toISOString() })
     await view()
-    expect(screen.getByRole('status').textContent).toBe('Jira says no.')
+    // The list of open epics says «Reading…» until its answer is there.
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Jira says no.'))
     expect(screen.queryByRole('alert')).toBeNull()
     cleanup()
     vi.setSystemTime(NOW + 60_000)

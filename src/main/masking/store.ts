@@ -13,7 +13,7 @@
 //   (ADR-0076), so its table lives as long as its history — until Claude Code deleted its transcript by
 //   `cleanupPeriodDays`, or Codex its rollout. pruneWithoutHistory drops the tables whose Session has none left.
 //   A table saved within the last FRESH_MS is kept: the agent may not have written the transcript of a new Session
-//   yet. A check that fails keeps the table too: a table lost is a value the chat can no longer show.
+//   yet. A check that fails, or whose folder is on a disk that is not there now, keeps the table too: a table lost is a value the chat can no longer show.
 // - «Fork from here» gives the copy a table of its own (copyTable, worfy-polish ticket 304): the source's whole one, also
 //   when the copy ends at an earlier message, so no number of the source is given out again. It is saved anew, so
 //   FRESH_MS counts from the fork, and from then on neither table changes the other.
@@ -23,7 +23,7 @@
 //   does not keep. main does not know which Nodes have a draft: the table a Node names is kept without history
 //   too, while the Node is on the Canvas; one deleted or archived has lost its drafts (dropGoneDrafts in the renderer).
 import { readdirSync } from 'node:fs'
-import { readdir } from 'node:fs/promises'
+import { lstat, readdir, stat } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { z } from 'zod'
 import { PlaceholderTable } from '../../shared/masking/placeholders'
@@ -32,7 +32,7 @@ import { PROJECT_ID_HASH_SUFFIX } from '../../shared/projects/project-id'
 import { vendorIdSchema, type VendorId } from '../../shared/vendors/vendor'
 import { FileSecretStore, type ListedSecretStore } from '../link/secrets'
 import { dataRoot } from '../storage/paths'
-import { claudeTranscriptLeft } from '../work-track/transcripts'
+import { claudeTranscriptLeft, linkLeads } from '../work-track/transcripts'
 
 /** A Session whose table the store keeps: its Vendor and the Vendor's id of it. */
 export interface MaskedSession {
@@ -388,12 +388,14 @@ export interface HistoryHomes {
 /** What may follow `-<id>` in a rollout's name: the id of a reverted thread's rollout, then `.jsonl` or `.jsonl.zst`. */
 const ROLLOUT_END = /^(?:_[A-Za-z0-9-]+)?\.jsonl(?:\.zst)?$/u
 
+/** None for a folder that is not there; throws for a link whose target is not (linkLeads). */
 async function names(dir: string): Promise<string[]> {
   try {
     return await readdir(dir)
   } catch (error) {
-    if (['ENOENT', 'ENOTDIR'].includes((error as { code?: string }).code ?? '')) return []
-    throw error
+    if (!['ENOENT', 'ENOTDIR'].includes((error as { code?: string }).code ?? '')) throw error
+    await linkLeads(dir)
+    return []
   }
 }
 
@@ -422,16 +424,35 @@ async function codexRolloutLeft(home: string, id: string): Promise<boolean> {
   return false
 }
 
-/** Whether `left` answers true for one of `homes`, asked in their order. */
-async function inAny(homes: readonly string[], left: (home: string) => Promise<boolean>): Promise<boolean> {
+/**
+ * Whether `left` answers true for one of `homes`, asked in their order; throws when one of them, or one of the `folders` in
+ * it that hold the history, cannot tell (tells).
+ */
+async function inAny(homes: readonly string[], folders: readonly string[], left: (home: string) => Promise<boolean>): Promise<boolean> {
   for (const home of homes) if (await left(home)) return true
+  for (const home of homes) if (await tells(home)) for (const folder of folders) await tells(join(home, folder))
   return false
+}
+
+/**
+ * Whether a folder is there; false for one deleted out of the folder it lay in. Throws for one whose disk is not there: a
+ * link to it that leads nowhere, or no folder it lies in either (an unmounted volume). Its history is there when the disk is back.
+ */
+async function tells(folder: string): Promise<boolean> {
+  try {
+    await stat(folder)
+    return true
+  } catch (error) {
+    const link = await lstat(folder).catch(() => null)
+    if (link !== null || (await stat(dirname(folder)).catch(() => null)) === null) throw error
+    return false
+  }
 }
 
 /** Where each Vendor keeps the history of a Session; a new Vendor fails the typecheck here until it has its own. */
 const HISTORY_LEFT: Readonly<Record<VendorId, (homes: HistoryHomes, id: string) => Promise<boolean>>> = {
-  claude: (homes, id) => inAny(homes.claudeHomes, (home) => claudeTranscriptLeft(home, id)),
-  codex: (homes, id) => inAny(homes.codexHomes, (home) => codexRolloutLeft(home, id)),
+  claude: (homes, id) => inAny(homes.claudeHomes, ['projects'], (home) => claudeTranscriptLeft(home, id)),
+  codex: (homes, id) => inAny(homes.codexHomes, ['sessions', 'archived_sessions'], (home) => codexRolloutLeft(home, id)),
 }
 
 /** Whether `session` still has history on this machine: a transcript of Claude Code, a rollout of Codex. */

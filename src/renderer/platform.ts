@@ -70,7 +70,11 @@ export function isOtherModifier(event: Modifiers, platform: Platform = currentPl
  * On macOS the shell's keys are on Ctrl and worfy's on ⌘, so nothing is given up there.
  */
 export function isTerminalKey(event: { target: unknown }, platform: Platform = currentPlatform()): boolean {
-  if (isMac(platform)) return false
+  return !isMac(platform) && isInTerminal(event)
+}
+
+/** Whether a key press lands inside a terminal, on any system: there Ctrl and a key are the shell's on macOS too. */
+export function isInTerminal(event: { target: unknown }): boolean {
   const target = event.target as { closest?: (selector: string) => unknown } | null
   return typeof target?.closest === 'function' && target.closest('.xterm') != null
 }
@@ -111,6 +115,8 @@ export function shortcutKey(event: { key: string; code?: string; isComposing?: b
  */
 export interface KeyCombo {
   primary?: boolean
+  /** Ctrl on every system. */
+  ctrl?: boolean
   shift?: boolean
   alt?: boolean
   key: string
@@ -130,12 +136,12 @@ const keyName = (key: string): string => (key.length === 1 ? key.toUpperCase() :
 export function label(combo: KeyCombo, platform: Platform = currentPlatform()): string {
   if (isMac(platform)) {
     const key = combo.macKey ?? MAC_KEYS[combo.key] ?? keyName(combo.key)
-    return `${combo.alt ? '⌥' : ''}${combo.shift ? '⇧' : ''}${combo.primary ? '⌘' : ''}${key}`
+    return `${combo.ctrl ? '⌃' : ''}${combo.alt ? '⌥' : ''}${combo.shift ? '⇧' : ''}${combo.primary ? '⌘' : ''}${key}`
   }
-  return [...(combo.primary ? ['Ctrl'] : []), ...(combo.alt ? ['Alt'] : []), ...(combo.shift ? ['Shift'] : []), keyName(combo.key)].join('+')
+  return [...(combo.primary || combo.ctrl ? ['Ctrl'] : []), ...(combo.alt ? ['Alt'] : []), ...(combo.shift ? ['Shift'] : []), keyName(combo.key)].join('+')
 }
 
 /** The combination as `aria-keyshortcuts` wants it: `Meta+Enter` on macOS, `Control+Enter` elsewhere. */
 export function ariaKeyShortcuts(combo: KeyCombo, platform: Platform = currentPlatform()): string {
-  return [...(combo.primary ? [isMac(platform) ? 'Meta' : 'Control'] : []), ...(combo.alt ? ['Alt'] : []), ...(combo.shift ? ['Shift'] : []), keyName(combo.key)].join('+')
+  return [...(combo.primary ? [isMac(platform) ? 'Meta' : 'Control'] : []), ...(combo.ctrl ? ['Control'] : []), ...(combo.alt ? ['Alt'] : []), ...(combo.shift ? ['Shift'] : []), keyName(combo.key)].join('+')
 }

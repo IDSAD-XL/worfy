@@ -40,7 +40,7 @@ Code: `src/main/mcp/calls-server.ts:86-102` · key lines: 87, 91, 92
 
 ## 3. Закрыто коротким списком
 
-Code: `src/main/assistant/calls/closed.ts:123-125` · key lines: 124
+Code: `src/main/assistant/calls/closed.ts:124-126` · key lines: 125
 
 ```ts
 export function closedReason(channel: string): string | null {
@@ -137,14 +137,15 @@ export function isRemoteCall(event: { readonly sender?: unknown }): boolean {
 
 ## 8. Только чат и только в положении «Everything»
 
-Code: `src/main/vendors/claude/assistant-session.ts:160-164` · key lines: 160, 164
+Code: `src/main/vendors/claude/assistant-session.ts:162-167` · key lines: 162, 166
 
 ```ts
-  if (full === null) return query({ prompt, options: assistantSessionOptions(input) })
+  if (full === null) return observedByLimits(query({ prompt, options: assistantSessionOptions(input) }))
   const [{ assistantChatOptions }, { functionsForChat }] = await Promise.all([import('./assistant-chat-options'), import('../../assistant/calls/app')])
   // Claude Code compares a deny rule with the path it was given and with the real one.
-  const dataFolders = [...new Set([dataRoot(), realpathSync.native(dataRoot())])]
-  return query({ prompt, options: assistantChatOptions({ ...input, ...full, functions: await functionsForChat(spec.wakeId), dataFolders }) })
+  const known = (folder: string): string[] => [...new Set([folder, existsSync(folder) ? realpathSync.native(folder) : folder])]
+  const functions = await functionsForChat(spec.wakeId)
+  return observedByLimits(query({ prompt, options: assistantChatOptions({ ...input, ...full, functions, dataFolders: known(dataRoot()), harnessHomes: known(harnessHome()) }) }))
 ```
 
 - Что делает: пробуждение и чат с «Only worfy's own data» уходят раньше, без сервера; полный чат получает его на этот ход.
@@ -177,4 +178,4 @@ Code: `src/main/vendors/claude/assistant-session.ts:160-164` · key lines: 160, 
 
 ### 3. Что получит пробуждение, если попросит функцию worfy?
 Ответ: ничего: сервера `worfy-functions` у него нет, options собраны раньше.
-Строки: `src/main/vendors/claude/assistant-session.ts:160-164`
+Строки: `src/main/vendors/claude/assistant-session.ts:162-167`

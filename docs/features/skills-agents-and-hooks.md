@@ -408,7 +408,9 @@ reason, is named as that.
 The [Assistant's](assistant.md) chat that may do everything belongs to no Project, so it gets no token of one. There the hook puts
 `harness/shims/` first in the PATH of its Bash commands. The `gh` and `git` of that folder ask `bin/profile` for the
 `github.account` of the folder the command runs in and give its token to that one program, not to the shell. Without a login of
-that account under `gh` the command does not run, and says why. PowerShell does not get this PATH.
+that account under `gh` a `gh` command does not run, and says why; only `gh --version` and `gh --help` need no account. A `git`
+command then runs without a password and without the credential helper of the system, with one line about it: a public or a
+local repository works, and a push that needs the account fails. PowerShell does not get this PATH.
 
 **The worktree lock.** It says who else is writing into this folder, which git does not track. It blocks nothing. A
 Session counts as alive if it marked itself in the last 60 minutes (`WORKTREE_LOCK_TTL_MIN`), and `beat` stays silent

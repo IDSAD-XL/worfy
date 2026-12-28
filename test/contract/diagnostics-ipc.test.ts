@@ -6,18 +6,22 @@
 // - `diagnostics.blocks` counts both logs by day and gives the 10 newest lines of both;
 // - `diagnostics.cpuProfile` writes a `.cpuprofile` of main and one of the calling window's renderer, and leaves no
 //   inspector Session connected and no debugger attached: on success, on an error and on a second call while it
-//   records (which stops the recording now). Main's profiler is the real node:inspector Session in one test.
+//   records (which stops the recording now);
+// - `diagnostics.windowError` writes an error of a window into worfy's log, 20 a minute from one window (worfy-insights
+//   ticket 01).
+// Main's profiler is the real node:inspector Session in one test.
 import { Session } from 'node:inspector'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { AppLog, parseAppLog } from '../../src/main/diagnostics/app-log'
 import { diagnosticsHandlers, type DiagnosticsDeps } from '../../src/main/ipc/diagnostics'
 import { registerIpc } from '../../src/main/ipc/index'
 import { CpuProfiler, debuggerTarget, inspectorTarget, type DebuggerLike, type ProfilerTarget } from '../../src/main/perf/cpu-profile'
 import { BLOCK_LOG_FILE, RENDERER_LOG_FILE, blockLine } from '../../src/main/perf/watchdog'
-import type { IpcResult } from '../../src/shared/ipc/channels'
+import { accessOf, type IpcResult } from '../../src/shared/ipc/channels'
 import { removeTestTree } from '../remove'
 
 const NOW = new Date(2026, 11, 6, 18).getTime()
@@ -74,12 +78,13 @@ function fakeMain(): { target: () => ProfilerTarget; opened: number; closed: num
 
 type Call = (channel: string, input?: unknown) => Promise<IpcResult<unknown>>
 
-async function handlers(deps: Partial<DiagnosticsDeps> = {}, sender: { debugger: DebuggerLike } = { debugger: new FakeDebugger() }): Promise<Call> {
+async function handlers(deps: Partial<DiagnosticsDeps> = {}, sender: { debugger: DebuggerLike; id?: number } = { debugger: new FakeDebugger() }): Promise<Call> {
   const listeners = new Map<string, (event: IpcMainInvokeEvent, input?: unknown) => unknown>()
   const module = diagnosticsHandlers({
     dir: () => dir,
     now: () => NOW,
     openFolder: async () => '',
+    windowError: () => undefined,
     openMain: fakeMain().target,
     openRenderer: (contents) => debuggerTarget(contents.debugger),
     profileMs: 20,
@@ -123,6 +128,64 @@ describe('the long frames of a window', () => {
     expect(await call('diagnostics.rendererLog', { frames: [{ at: NOW, ms: 120, label: 'two words' }] })).toEqual({ ok: true, value: undefined })
     expect((await call('diagnostics.rendererLog', { frames: [{ at: NOW, ms: 120, label: 'x'.repeat(201) }] })).ok).toBe(false)
     expect(readFileSync(join(dir, RENDERER_LOG_FILE), 'utf8')).toBe(`${new Date(NOW).toISOString()} 120 two_words\n`)
+  })
+})
+
+describe('diagnostics.windowError', () => {
+  const error = { kind: 'error', message: 'TypeError: x', stack: 'TypeError: x\n    at run (index.js:1:2)' }
+
+  /** The channel over a real log, called by the window `id`. */
+  async function logged(id: number, log: AppLog): Promise<Call> {
+    return handlers({ windowError: (input, from) => log.windowError(input, from) }, { debugger: new FakeDebugger(), id })
+  }
+  const lines = (): string[] => parseAppLog(readFileSync(join(dir, 'app.log'), 'utf8')).map((record) => `${record.level} ${record.text}`)
+
+  it('is `local`, and writes the error with its component and its stack', async () => {
+    const call = await logged(1, new AppLog({ dir }))
+    expect(accessOf('diagnostics.windowError')).toBe('local')
+    expect(await call('diagnostics.windowError', { ...error, kind: 'react', component: 'Journal' })).toEqual({ ok: true, value: undefined })
+    expect(await call('diagnostics.windowError', { ...error, message: 'Script error.', stack: '' })).toEqual({ ok: true, value: undefined })
+    expect(await call('diagnostics.windowError', { ...error, message: 'Error: other than its stack' })).toEqual({ ok: true, value: undefined })
+    expect(lines()).toEqual([
+      'window [window] react in Journal: TypeError: x\n    at run (index.js:1:2)',
+      'window [window] error: Script error.',
+      'window [window] error: Error: other than its stack\nTypeError: x\n    at run (index.js:1:2)',
+    ])
+  })
+
+  it('refuses a stack, a message or a component that is too long, a field it does not know and an unknown kind', async () => {
+    const call = await logged(1, new AppLog({ dir }))
+    for (const wrong of [{ stack: 'x'.repeat(8_001) }, { message: 'x'.repeat(1_001) }, { component: 'x'.repeat(201) }, { url: 'file:///x' }, { kind: 'log' }]) {
+      expect((await call('diagnostics.windowError', { ...error, ...wrong })).ok, Object.keys(wrong)[0]).toBe(false)
+    }
+    expect(existsSync(dir)).toBe(false)
+    expect((await call('diagnostics.windowError', { ...error, message: 'x'.repeat(1_000), stack: 'y'.repeat(8_000), component: 'z'.repeat(200) })).ok).toBe(true)
+  })
+
+  it('the 21st error of a window in a minute is only counted; another window has a limit of its own, and the next minute too', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const log = new AppLog({ dir })
+      const [first, second] = [await logged(1, log), await logged(2, log)]
+      for (let n = 0; n < 23; n += 1) await first('diagnostics.windowError', error)
+      expect(lines()).toHaveLength(20)
+      await second('diagnostics.windowError', error)
+      expect(lines()).toHaveLength(21)
+      vi.advanceTimersByTime(60_000)
+      expect(lines().slice(21)).toEqual(['window [window] 3 more errors'])
+      await first('diagnostics.windowError', error)
+      expect(lines()).toHaveLength(23)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('the quit writes the count of a minute that has not ended', async () => {
+    const log = new AppLog({ dir })
+    const call = await logged(1, log)
+    for (let n = 0; n < 21; n += 1) await call('diagnostics.windowError', error)
+    log.flush()
+    expect(lines().at(-1)).toBe('window [window] 1 more errors')
   })
 })
 
