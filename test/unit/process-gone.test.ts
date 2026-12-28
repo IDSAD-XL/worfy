@@ -232,7 +232,7 @@ describe('the size of the file', () => {
 
   it('a file that cannot be cut stays, said on the console, and the events are still written', () => {
     const file = filled(4_000, 'blocked')
-    mkdirSync(`${file}.part`)
+    mkdirSync(`${file}.part`, { recursive: true })
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     const { emit } = setup(file)
     expect(error).toHaveBeenCalledTimes(1)
