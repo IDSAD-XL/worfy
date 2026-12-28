@@ -533,6 +533,24 @@ describe('trash: a restore and the Layout on the disk (worfy-polish ticket 445)'
       }
     }
   })
+
+  it('the entry a crash left at the very end of a Restore goes at the next start: the Card is on the Canvas alone (worfy-polish ticket 521)', () => {
+    const { own, trash } = storesOver(projectDir(), {}, () => {
+      throw new Error('crashed')
+    })
+    opened.push(own)
+    mkdirSync(cardDir('n1'), { recursive: true })
+    writeFileSync(join(cardDir('n1'), 'index.html'), '<title>Mine</title>')
+    own.apply(PROJECT, { op: 'create', node: { ...note, kind: 'card' } })
+    const { label } = trash.put(PROJECT, 'n1')
+    expect(() => trash.restore(PROJECT, label)).toThrow('crashed')
+    const after = storesOver(projectDir())
+    opened.push(after.own)
+    expect(after.trash.list(PROJECT)).toHaveLength(1)
+    expect(after.trash.purge(PROJECT)).toEqual({ removed: [], putBack: [label], refused: [] })
+    expect(after.trash.list(PROJECT)).toEqual([])
+    expect(readFileSync(join(cardDir('n1'), 'index.html'), 'utf8')).toBe('<title>Mine</title>')
+  })
 })
 
 describe('trash: a crash in the middle of a deletion (worfy-polish ticket 521)', () => {
