@@ -26,8 +26,11 @@ Source: поиск ошибок 2026-12-28, чтение кода, head `17d0541
 - [x] Каждый взятый пункт: test, красный без исправления. Пункт, который test-ом не подтвердился, назван в «Итоге» с причиной.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <114 test files that name the changed modules>` exit 0 · mac - · 16d788f11a54c2c7160fc3214b2b9c557df3410a
   - evidence: test-run pass · `bash harness/bin/tests/<16 tests of the changed scripts>.test.sh` exit 0 · mac - · 16d788f11a54c2c7160fc3214b2b9c557df3410a
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs <each of the 15 test files of the branch, alone> --repeats 9` exit 0 · mac - · e7e63d366513b8824231d8c067e2f7c239a740ab
+  - evidence: test-run pass · `bash harness/bin/tests/<13 tests of the changed scripts>.test.sh` and `gate-failures.test.sh` exit 0 · mac - · e7e63d366513b8824231d8c067e2f7c239a740ab
 - [x] Страницы docs/features говорят новое поведение.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 16d788f11a54c2c7160fc3214b2b9c557df3410a
+  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · e7e63d366513b8824231d8c067e2f7c239a740ab
 - [ ] CI PR-а зелёный.
 
 ## Итог
