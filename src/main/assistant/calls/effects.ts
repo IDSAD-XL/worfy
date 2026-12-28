@@ -16,6 +16,7 @@ export const READING: ReadonlySet<string> = new Set([
   'appSettings.get',
   'assistant.settings',
   'autoApproval.blockedHere',
+  'browser.leaving',
   'claudeHome.agentTurn',
   'claudeMemory.deletePreview',
   'claudeMemory.read',
