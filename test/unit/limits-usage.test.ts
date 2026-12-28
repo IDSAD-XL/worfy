@@ -277,12 +277,43 @@ describe('LimitsRefresher', () => {
     start()
     await vi.advanceTimersByTimeAsync(2000)
     expect(read).toHaveBeenCalledTimes(1)
-    expect(store.state.windows.five_hour?.receivedAt).toBe(START + 2000)
+    // Stamped when it was asked, not when it came (worfy-polish ticket 528).
+    expect(store.state.windows.five_hour?.receivedAt).toBe(START)
     await vi.advanceTimersByTimeAsync(USAGE_REFRESH_MS)
     expect(read).toHaveBeenCalledTimes(2)
     await vi.advanceTimersByTimeAsync(USAGE_REFRESH_MS)
     expect(read).toHaveBeenCalledTimes(3)
     expect(store.recorded).toHaveLength(3)
+  })
+
+  // worfy-polish ticket 528.
+  it('an answer asked before a refusal and come after it does not lift it; the next one does', async () => {
+    read.mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve(answer(10, 99)), 2000)))
+    start()
+    await vi.advanceTimersByTimeAsync(1000)
+    const refused = { utilization: 1, resetsAt: Date.parse('2026-10-26T06:00:00Z') / 1000, status: 'rejected', receivedAt: Date.now(), source: 'sdk' }
+    store.state = mergeLimits(store.state, [{ window: 'seven_day', state: refused }])
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(store.state.windows.seven_day).toEqual(refused)
+    read.mockImplementation(() => Promise.resolve(answer(10, 20)))
+    await vi.advanceTimersByTimeAsync(USAGE_REFRESH_MS)
+    expect(store.state.windows.seven_day).toMatchObject({ utilization: 0.2, status: null })
+  })
+
+  it('a refused window is asked about at every tick, however fresh the passive sources are', async () => {
+    store.state = both(START - MINUTE, 'sdk')
+    start()
+    await vi.advanceTimersByTimeAsync(20 * MINUTE)
+    store.state = { windows: { five_hour: window(Date.now(), 'sdk'), seven_day: { ...window(Date.now(), 'sdk'), utilization: 1, status: 'rejected' } } }
+    await vi.advanceTimersByTimeAsync(USAGE_REFRESH_MS - 20 * MINUTE)
+    expect(read).toHaveBeenCalledTimes(1)
+  })
+
+  it('a window stamped in the future, by a clock that was ahead, is not fresh', async () => {
+    store.state = both(START + 10 * 24 * 60 * MINUTE, 'sdk')
+    start()
+    await settle()
+    expect(read).toHaveBeenCalledTimes(1)
   })
 
   it('skips a tick while a passive source brought both windows in the last 30 minutes', async () => {

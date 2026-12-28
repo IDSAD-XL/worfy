@@ -140,7 +140,7 @@ export const narratorAskOver =
 
 /** Claude Code of one request told `words` (the narrator's by default), through the Agent SDK, in a folder made at the call. */
 export const claudeHaikuQuery = (words: HaikuWords = {}): QueryFactory => async (request) => {
-  const [{ query }, { app }, { agentEnv }] = await Promise.all([import('@anthropic-ai/claude-agent-sdk'), import('electron'), import('../../agent/env')])
+  const [{ query }, { app }, { agentEnv }, { observedByLimits }] = await Promise.all([import('@anthropic-ai/claude-agent-sdk'), import('electron'), import('../../agent/env'), import('../../agent/limits')])
   mkdirSync(request.cwd, { recursive: true })
   const options = narratorOptions({
     env: (await agentEnv()).env,
@@ -149,7 +149,7 @@ export const claudeHaikuQuery = (words: HaikuWords = {}): QueryFactory => async 
     stderr: request.stderr,
     ...words,
   })
-  return query({ prompt: request.prompt, options }) as unknown as Awaited<ReturnType<QueryFactory>>
+  return observedByLimits(query({ prompt: request.prompt, options })) as unknown as Awaited<ReturnType<QueryFactory>>
 }
 
 /** A positive whole number of ms from `value`, else undefined. */

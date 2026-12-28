@@ -13,7 +13,7 @@ second so nobody has to police the sequence by hand.
 
 The tool, the task-list ID and where tickets are looked for are project facts.
 They come from the project profile (`${CLAUDE_PLUGIN_ROOT}/bin/profile`, contract in
-`~/.claude/profiles/README.md`), field `tasks`. Run from the repo or workspace
+`${CLAUDE_PLUGIN_ROOT}/profiles/README.md`), field `tasks`. Run from the repo or workspace
 the tickets belong to — pass it with `-C` if the session sits elsewhere:
 
 ```bash
@@ -129,7 +129,7 @@ set. Say so instead of picking one arbitrarily.
 - **Never edit the ticket files.** `/worfy:to-tickets` owns them; this skill is a
   one-way import. Corrections belong in the tickets, then re-run the scan.
 - **Never write into the team repositories.** The map lives in the profile
-  folder (`~/.claude/profiles/<name>/`). If `.scratch/` sits inside a clone, it
+  folder (`"${CLAUDE_PLUGIN_ROOT}/bin/profile" -C <repo> --dir` prints it). If `.scratch/` sits inside a clone, it
   is excluded per-clone via `.git/info/exclude`, not via `.gitignore`.
 - **Do not start implementing during the import.** Finish the import, report the
   frontier, and let the user decide what gets picked up.

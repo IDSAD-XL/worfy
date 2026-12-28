@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "ticket": "worfy-auth-check/10",
+  "number": 56,
+  "item": "c4de214b77cc8b7a",
+  "title": "Кто не запускал Codex, не видит жёлтой точки",
+  "place": "text",
+  "open": {
+    "file": "../../../worfy-auth-check/stories/08-сбои-codex-browser-и-link.md",
+    "section": "3. Строка входа Codex — в своём модуле",
+    "quote": "Риски и пробелы test-ов"
+  },
+  "look": [
+    {
+      "do": "Прочитай отмеченный пункт",
+      "see": "Сборка без Codex или Codex на Machine не запускали — строки о его входе нет. Папка ~/.codex есть, а входа нет — точка жёлтая. Yes — согласен. Something is wrong — нужно иначе."
+    }
+  ],
+  "prepared": [
+    "Нашёл решение и его причину в Ticket-е"
+  ],
+  "not_real": "Этому пункту экран не нужен.",
+  "written_for": "17d05410"
+}

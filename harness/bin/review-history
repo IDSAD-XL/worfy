@@ -94,6 +94,7 @@ const { spawnSync, execFileSync } = require("node:child_process")
 // The git to start: EVAL_GIT of an eval run, else git from PATH.
 const { git: GIT } = require("../hooks/eval-env.cjs")
 const { jsonPlace } = require("../lib/json-place.cjs")
+const { githubRepository } = require("../lib/github-remote.cjs")
 
 const BIN = path.dirname(fs.realpathSync(__filename))
 const PROFILE = process.env.CLAUDE_PROFILE_BIN || path.join(BIN, "profile")
@@ -237,8 +238,6 @@ function readProfile(dir) {
     }
 }
 
-const GITHUB_URL = /^(?:https?:\/\/(?:[^@/]+@)?github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([^/]+)\/([^/]+?)(?:\.git)?\/?$/
-
 // The GitHub repositories of the project: [{owner, name}], each once.
 function repositories(R, dir) {
     const paths = (R.repos || []).map((r) => r.path).filter(Boolean)
@@ -251,8 +250,8 @@ function repositories(R, dir) {
         } catch {
             continue
         }
-        const m = url.match(GITHUB_URL)
-        if (m) seen.set(`${m[1]}/${m[2]}`.toLowerCase(), { owner: m[1], name: m[2] })
+        const found = githubRepository(url)
+        if (found) seen.set(`${found.owner}/${found.name}`.toLowerCase(), found)
     }
     if (!seen.size) throw unavailable(`no origin on GitHub in ${paths.join(", ")}`)
     return [...seen.values()]

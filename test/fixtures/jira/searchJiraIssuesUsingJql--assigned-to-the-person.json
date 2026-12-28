@@ -1,0 +1,51 @@
+{
+  "note": "The form was taken on a real site on 2026-12-28 (worfy-jira ticket 21): a parent has no level of its type. Put together by hand of that and of searchJiraIssuesUsingJql--children-full-first-page.json; the assignee is as that site gives a reporter.",
+  "tool": "searchJiraIssuesUsingJql",
+  "taken": "2026-12-28",
+  "arguments": {
+    "cloudId": "00000000-0000-4000-8000-0000000000c1",
+    "jql": "assignee = currentUser() AND statusCategory != Done AND parent IS NOT EMPTY ORDER BY created DESC",
+    "maxResults": 100,
+    "view": "full",
+    "fields": ["parent", "assignee"]
+  },
+  "isError": false,
+  "answer": {
+    "data": {
+      "issues": [
+        {
+          "id": "10059",
+          "key": "ST-4",
+          "fields": {
+            "parent": {
+              "key": "ST-1",
+              "fields": {
+                "summary": "Export of reports to CSV and PDF",
+                "status": { "name": "To Do", "id": "10033", "statusCategory": { "key": "new", "name": "To Do" } },
+                "issuetype": { "name": "Epic" }
+              }
+            },
+            "assignee": { "accountId": "000000:00000000-0000-4000-8000-0000000000a2", "displayName": "Assignee One" }
+          }
+        },
+        {
+          "id": "10057",
+          "key": "ST-2",
+          "fields": {
+            "parent": {
+              "key": "ST-1",
+              "fields": {
+                "summary": "Export of reports to CSV and PDF",
+                "status": { "name": "To Do", "id": "10033", "statusCategory": { "key": "new", "name": "To Do" } },
+                "issuetype": { "name": "Epic" }
+              }
+            },
+            "assignee": { "accountId": "000000:00000000-0000-4000-8000-0000000000a2", "displayName": "Assignee One" }
+          }
+        }
+      ],
+      "isLast": true,
+      "appliedContentFormat": "markdown"
+    }
+  }
+}

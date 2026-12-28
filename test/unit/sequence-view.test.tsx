@@ -567,7 +567,7 @@ describe('lifelinesOf: where a Subagent’s lifeline runs (worfy-polish ticket 2
 })
 
 describe('the switch Transcript | Sequence in a Subagent’s window', () => {
-  it('shows the Subagent’s turn in Sequence, hides «Hide tools» there, and «Show in Transcript» goes back to the Transcript', async () => {
+  it('shows the Subagent’s turn in Sequence, hides «Detailed» there, and «Show in Transcript» goes back to the Transcript', async () => {
     const PROJECT = 'alpha-0000000a'
     const SESSION = '77777777-7777-4777-8777-777777777777'
     const events = [prompt('Map the parser', s(0)), use('x1', 'Read', { file_path: 'src/parse.ts' }, s(1)), done('x1', 'ok', s(1.2)), say('mapped', s(2))]
@@ -586,10 +586,10 @@ describe('the switch Transcript | Sequence in a Subagent’s window', () => {
     const { ExternalSessionPanel } = await import('../../src/renderer/session/ExternalSessionPanel')
     render(<ExternalSessionPanel projectId={PROJECT} nodeId="orch" sessionId={SESSION} agentId="aimpl" />)
     await screen.findByTestId('transcript-text')
-    expect(screen.getByRole('button', { name: 'Hide tools' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Detailed' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Sequence' }))
     await screen.findByTestId('sequence-view')
-    expect(screen.queryByRole('button', { name: 'Hide tools' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Detailed' })).toBeNull()
     // The Transcript stays where the reader left it, unseen.
     expect(screen.getByTestId('transcript-text').closest('[hidden]')).not.toBeNull()
     // The Subagent's own turn, from the events its window read: no second read of its file.
@@ -600,9 +600,10 @@ describe('the switch Transcript | Sequence in a Subagent’s window', () => {
     })
     expect(screen.queryByTestId('sequence-view')).toBeNull()
     expect(screen.getByTestId('transcript-text').closest('[hidden]')).toBeNull()
-    expect(screen.getByRole('button', { name: 'Hide tools' })).toBeTruthy()
-    // The row of the call is brought into view and lit.
-    expect(screen.getByTestId('tool-call').closest('[data-item]')?.hasAttribute('data-sequence-shown')).toBe(true)
+    expect(screen.getByRole('button', { name: 'Detailed' })).toBeTruthy()
+    // The step of the call is brought into view and lit, not the whole line it stands on.
+    expect(screen.getByTestId('tool-call').closest('[data-item]')?.hasAttribute('data-sequence-shown')).toBe(false)
+    expect(screen.getByTestId('tool-call').closest('[data-step]')?.hasAttribute('data-sequence-shown')).toBe(true)
     expect(screen.getByRole('button', { name: 'Transcript' }).getAttribute('aria-pressed')).toBe('true')
   })
 })

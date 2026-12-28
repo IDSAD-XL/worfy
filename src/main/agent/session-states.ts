@@ -17,7 +17,9 @@
 // no text a person typed).
 //
 // A Session that starts under a temporary id (a resume: `pending-…`) is `renamed` to its Vendor's id: its lines move
-// into the file of that id. Files last written more than SESSION_STATES_KEEP_MS ago are removed at a start of worfy
+// into the file of that id. Another conversation that begins in the Session (`/clear`) gets a file of its own: the one
+// before keeps its lines, its open waits end there, and it reads `closed`; the running total goes on, for the process
+// does (worfy-polish ticket 539). Files last written more than SESSION_STATES_KEEP_MS ago are removed at a start of worfy
 // (pruneSessionStates, src/main/index.ts). Main reads one Session's journal with readSessionStates; nothing else
 // reads the folder, and it is never sent to a window as is.
 //
@@ -26,7 +28,7 @@
 import { appendFile, mkdir, readdir, readFile, stat, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
-import { sessionState, type AgentEvent } from '../../shared/agent/events'
+import { sessionState, type AgentEvent, type SessionState } from '../../shared/agent/events'
 import { dataRoot } from '../storage/paths'
 import type { SessionRegistry } from './session'
 import type { EventSink } from './session/types'
@@ -242,9 +244,13 @@ interface Kept {
   /** The open requests a person is to answer, by request id. */
   open: Map<string, { toolUseId: string | null; ask: 'permission' | 'question' }>
   /** The last state written. */
-  state: string | null
+  state: SessionState | null
   /** The last status written; none at first. */
   status: (typeof STATUSES)[number] | null
+  /** The conversations this one took the place of in the same process, the last first: its first result goes on from their total. */
+  after: readonly string[]
+  /** Requests of the conversation before, ended in its file: their answers are no lines of this one. */
+  left: ReadonlySet<string>
   /** The last running total of the conversation; undefined: not known yet in this run of worfy (read from the file). */
   totalUsd: number | undefined
 }
@@ -278,7 +284,7 @@ export class SessionStatesJournal {
   private keptOf(sessionId: string): Kept {
     let kept = this.kept.get(sessionId)
     if (kept === undefined) {
-      kept = { open: new Map(), state: null, status: null, totalUsd: undefined }
+      kept = { open: new Map(), state: null, status: null, after: [], left: new Set(), totalUsd: undefined }
       this.kept.set(sessionId, kept)
     }
     return kept
@@ -306,6 +312,7 @@ export class SessionStatesJournal {
       case 'permission_resolved':
       case 'question_resolved': {
         const kept = this.keptOf(sessionId)
+        if (kept.left.has(event.requestId)) return
         const open = kept.open.get(event.requestId)
         kept.open.delete(event.requestId)
         const ask = event.type === 'permission_resolved' ? 'permission' : 'question'
@@ -333,7 +340,7 @@ export class SessionStatesJournal {
         if (priced) kept.totalUsd = totalUsd
         // The last total of this run of worfy, else of the file: the cost is worked out where the write is, in order.
         this.queue(async () => {
-          const last = known ?? (await this.lastTotal(sessionId))
+          const last = known ?? (await this.lastTotal(sessionId, ...kept.after))
           const costUsd = priced ? costSinceLast(last, totalUsd) : 0
           await this.append(sessionId, { at, kind: 'result', durationMs, numTurns, isError, interrupted, costUsd, totalUsd: priced ? totalUsd : (last ?? 0), usage: usageCopy })
         })
@@ -342,6 +349,11 @@ export class SessionStatesJournal {
       case 'renamed': {
         const from = this.kept.get(event.from)
         this.kept.delete(event.from)
+        // A temporary id is no conversation of its own: its lines are of the process, and go to the one it begins.
+        if (event.newConversation === true && !event.from.startsWith('pending-')) {
+          this.begins(sessionId, event.from, from, at)
+          return
+        }
         if (from !== undefined) this.kept.set(sessionId, from)
         this.queue(() => this.move(event.from, sessionId))
         return
@@ -349,6 +361,17 @@ export class SessionStatesJournal {
       default:
         return
     }
+  }
+
+  /** Another conversation, `to`, begins at `at` in the Session of `from`, of which `kept` is remembered. */
+  private begins(to: string, from: string, kept: Kept | undefined, at: number): void {
+    const open = kept?.open ?? new Map<string, { toolUseId: string | null; ask: 'permission' | 'question' }>()
+    for (const [requestId, { toolUseId, ask }] of open) this.write(from, { at, kind: 'wait', phase: 'end', requestId, toolUseId, ask })
+    if (kept?.status != null) this.write(from, { at, kind: 'status', status: null })
+    if (kept !== undefined && kept.state !== null) this.write(from, { at, kind: 'state', state: 'closed' })
+    this.kept.set(to, { open: new Map(), state: kept?.state ?? null, status: null, after: [from, ...(kept?.after ?? [])], left: new Set(open.keys()), totalUsd: kept?.totalUsd })
+    // The turn that began the conversation runs on in it, with no change of state to say so.
+    if (kept !== undefined && kept.state !== null) this.write(to, { at, kind: 'state', state: kept.state })
   }
 
   private write(sessionId: string, line: SessionStateLine): void {
@@ -372,12 +395,11 @@ export class SessionStatesJournal {
     }
   }
 
-  /** The running total of the last result in the Session's file; undefined without one. */
-  private async lastTotal(sessionId: string): Promise<number | undefined> {
-    const lines = await readSessionStates(sessionId, this.folder)
-    for (let index = lines.length - 1; index >= 0; index -= 1) {
-      const line = lines[index]
-      if (line?.kind === 'result') return line.totalUsd
+  /** The running total of the last result in the first of the Sessions' files that has one; undefined without any. */
+  private async lastTotal(...sessionIds: string[]): Promise<number | undefined> {
+    for (const sessionId of sessionIds) {
+      const result = (await readSessionStates(sessionId, this.folder)).findLast((line) => line.kind === 'result')
+      if (result?.kind === 'result') return result.totalUsd
     }
     return undefined
   }

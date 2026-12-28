@@ -42,7 +42,7 @@ export function TriagePart({ projectId, epic, linked, shown, busy, now }: Triage
   // The number of the last call: an answer to an earlier one comes too late.
   const last = useRef(0)
   const root = useRef<HTMLDivElement>(null)
-  /** The section, of Triage or of Research, whose button was pressed. */
+  /** The section, of Triage or of Research, whose button was pressed: named anew before each change that may take the button away, null when the focus was elsewhere. */
   const pressed = useRef<Element | null>(null)
   const titleId = useId()
 
@@ -62,7 +62,6 @@ export function TriagePart({ projectId, epic, linked, shown, busy, now }: Triage
   useEffect(() => {
     if (pressed.current === null || document.activeElement !== document.body) return
     pressed.current.querySelector('h3')?.focus()
-    pressed.current = null
   }, [view, asking])
 
   const loadNow = useEffectEvent(() => void load())

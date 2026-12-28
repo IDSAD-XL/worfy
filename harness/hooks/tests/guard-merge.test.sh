@@ -184,6 +184,18 @@ rm -f "$GH_LOG"
 expect "gh pr merge 3 -R acme/shop from a folder in no project -> land asked in acme/shop's checkout" allow "$(bash_ 'gh pr merge 3 -R acme/shop --squash' "$T/elsewhere")"
 [ "$(asked)" = "--check 3 -C $R" ] && ok "-R acme/shop: land --check 3 -C <its checkout>" || bad "land was asked: [$(asked)]"
 grep -q -- '^pr view 3 --json baseRefName .* -R acme/shop$' "$GH_LOG" 2>/dev/null && ok "-R acme/shop: the base is read from that repository" || bad "gh was asked: $(cat "$GH_LOG" 2>/dev/null)"
+# land reads the PR of the checkout it is asked in: PR 5 of a repository no checkout has is not PR 5 of this one
+fresh
+GHOST=github.com # apart from the names: no test file keeps the address of a repository there next to a push
+for r in other/repo "$GHOST/other/repo" '"$SOME_REPO"'; do
+    rule "gh pr merge 5 -R $r, no registered checkout has it -> deny" merge-outside-land "$(bash_ "gh pr merge 5 -R $r --squash")" "no remote of a registered checkout"
+done
+rule "gh pr merge <the URL of a PR of another repository> -> deny" merge-outside-land "$(bash_ 'gh pr merge https://github.com/other/repo/pull/5 --squash')" "no remote of a registered checkout"
+[ -z "$(asked)" ] && ok "another repository: land is not asked about the PR of this one" || bad "land was asked: $(asked)"
+for r in "$GHOST/acme/shop" "https://$GHOST/acme/shop" '"$X"'; do
+    expect "gh pr merge 5 -R $r, this project -> land asked" allow "$(bash_ "X=acme/shop; gh pr merge 5 -R $r --squash")"
+done
+expect "gh pr merge 5 -R other/repo from a folder in no project -> allow, not the guard's" allow "$(bash_ 'gh pr merge 5 -R other/repo --squash' "$T/elsewhere")"
 rule "git push and gh pr merge in one command -> deny: land checked the head before the push" merge-outside-land \
     "$(bash_ 'git push origin HEAD:feature && gh pr merge 1 --squash' "$W")" "separate commands"
 fresh
@@ -271,6 +283,45 @@ rule "git push origin HEAD on main -> deny" push-main "$(bash_ 'git push origin 
 rule "git push origin @ on main (@ is HEAD) -> deny" push-main "$(bash_ 'git push origin @')"
 rule "git -C <the checkout on main> push origin HEAD from elsewhere -> deny" push-main "$(bash_ "git -C $R push origin HEAD" "$T/elsewhere")"
 rule "cd <the checkout on main> && git push -> deny" push-main "$(bash_ "cd $R && git push" "$W")"
+rule "pushd <the checkout on main> && git push -> deny" push-main "$(bash_ "pushd $R && git push" "$W")"
+rule "a cd inside ( … ) ends with it -> deny" push-main "$(bash_ "(cd $T/elsewhere; ls); git push origin main")"
+expect "cd out of the project, then a push -> allow, not the guard's" allow "$(bash_ "cd $T/elsewhere && git push origin main")"
+# worktree.base by every spelling the worfy app reads (baseBranch of lib/tickets-place.cjs): the branch it calls main is
+# closed, and a branch whose name ends alike is not.
+cp "$HARNESS_HOME/projects/vp/profile.json" "$T/vp.saved"
+base() { jq --arg b "$1" '.worktree.base = $b' "$T/vp.saved" >"$HARNESS_HOME/projects/vp/profile.json"; }
+while read -r b closed open; do
+    base "$b"
+    rule "worktree.base $b: git push origin HEAD:$closed -> deny" push-main "$(bash_ "git push origin HEAD:$closed" "$W")" "$closed"
+    expect "worktree.base $b: git push origin HEAD:$open -> allow" allow "$(bash_ "git push origin HEAD:$open" "$W")"
+done <<'CASES'
+origin/develop develop topic
+develop develop topic
+refs/heads/develop develop topic
+refs/remotes/origin/develop develop topic
+feature/main feature/main feature/other
+origin/feature/main feature/main feature/other
+refs/heads/feature/main feature/main main-2
+release/2.0 release/2.0 2.0
+CASES
+git -C "$R" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+base origin/HEAD
+rule "worktree.base origin/HEAD: a push into the branch it points to -> deny" push-main "$(bash_ 'git push origin HEAD:main' "$W")"
+git -C "$R" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/trunk
+rule "worktree.base origin/HEAD: a push into its branch from a folder the command makes first -> deny" push-main "$(bash_ 'mkdir -p made && cd made && git push origin HEAD:trunk' "$W")"
+git -C "$R" symbolic-ref -d refs/remotes/origin/HEAD
+rule "worktree.base origin/HEAD that points nowhere: main -> deny" push-main "$(bash_ 'git push origin HEAD:main' "$W")"
+git -C "$R" remote add up git@git.example.test:acme/up.git
+base up/dev
+for b in dev up/dev; do rule "worktree.base up/dev with a remote up: git push up HEAD:$b -> deny" push-main "$(bash_ "git push up HEAD:$b" "$W")"; done
+rule "worktree.base up/dev: a push from a folder the command makes first -> deny" push-main "$(bash_ "mkdir -p made && cd made && git push up HEAD:dev" "$W")"
+git -C "$R" remote remove up
+base release/2.0
+rule "worktree.base release/2.0: the REST push into it -> deny" push-main "$(bash_ "gh api -X PATCH repos/acme/shop/git/refs/heads/release/2.0 -f sha=$SHA")"
+E=(LAND_CODE=1 "LAND_LINE=#5 waits: review is missing" GH_BASE=release/2.0)
+rule "worktree.base release/2.0: gh pr merge of a PR into it -> land asked, deny" merge-outside-land "$(bash_ 'gh pr merge 5 --squash' "$W")" "#5 waits"
+E=()
+cp "$T/vp.saved" "$HARNESS_HOME/projects/vp/profile.json"
 rule "git -c push.default=upstream push, a branch whose upstream is main -> deny" push-main \
     "$(bash_ 'git -c push.default=upstream push' "$W")"
 rule "git push, push.default matching (main among the branches it pushes) -> deny" push-main "$(bash_ 'git -c push.default=matching push origin' "$W")"

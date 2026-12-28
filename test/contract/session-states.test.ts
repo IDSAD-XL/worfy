@@ -319,6 +319,76 @@ describe('the journal, event by event', () => {
     expect(of(lines, 'result')[1]!.costUsd).toBeCloseTo(0.5, 10)
   })
 
+  // worfy-polish ticket 539: the file of the conversation before moved to the new one, which left it with none.
+  describe('/clear: another conversation begins in the Session', () => {
+    const permission = (requestId: string): AgentEvent => ({ type: 'permission_request', requestId, toolUseId: `toolu_${requestId}` }) as AgentEvent
+    const cleared = (from: string): AgentEvent => ({ type: 'renamed', from, newConversation: true })
+
+    it('the one before keeps its lines, its open wait ends there and it reads closed; the new one has its own', async () => {
+      const folder = join(scratch(), 'session-states')
+      const { journal, observe, tick } = journalAt(folder)
+      observe('sess-a', { type: 'state', state: 'busy', error: null })
+      observe('sess-a', { type: 'status', status: 'requesting', permissionMode: null })
+      observe('sess-a', permission('r1'))
+      tick(5)
+      observe('sess-b', cleared('sess-a'))
+      tick(5)
+      // The answer to the request of the conversation before comes late.
+      observe('sess-b', { type: 'permission_resolved', requestId: 'r1', decision: 'deny' } as AgentEvent)
+      observe('sess-b', permission('r2'))
+      observe('sess-b', { type: 'permission_resolved', requestId: 'r2', decision: 'allow' } as AgentEvent)
+      observe('sess-b', { type: 'state', state: 'idle', error: null })
+      await journal.flush()
+
+      expect(await readSessionStates('sess-a', folder)).toEqual([
+        { at: 1_000, kind: 'state', state: 'busy' },
+        { at: 1_000, kind: 'status', status: 'requesting' },
+        { at: 1_000, kind: 'wait', phase: 'start', requestId: 'r1', toolUseId: 'toolu_r1', ask: 'permission' },
+        { at: 1_005, kind: 'wait', phase: 'end', requestId: 'r1', toolUseId: 'toolu_r1', ask: 'permission' },
+        { at: 1_005, kind: 'status', status: null },
+        { at: 1_005, kind: 'state', state: 'closed' },
+      ])
+      expect(await readSessionStates('sess-b', folder)).toEqual([
+        { at: 1_005, kind: 'state', state: 'busy' },
+        { at: 1_010, kind: 'wait', phase: 'start', requestId: 'r2', toolUseId: 'toolu_r2', ask: 'permission' },
+        { at: 1_010, kind: 'wait', phase: 'end', requestId: 'r2', toolUseId: 'toolu_r2', ask: 'permission' },
+        { at: 1_010, kind: 'state', state: 'idle' },
+      ])
+    })
+
+    it('the running total is of the process: it goes on, from memory and from the file of the conversation before', async () => {
+      const folder = join(scratch(), 'session-states')
+      const first = journalAt(folder)
+      first.observe('sess-a', resultEvent(2))
+      first.observe('sess-b', cleared('sess-a'))
+      first.observe('sess-b', resultEvent(2.5))
+      await first.journal.flush()
+      // A new run of worfy that never saw a result of the conversation it resumed, cleared twice before the first one.
+      const second = journalAt(folder)
+      second.observe('sess-b', { type: 'state', state: 'busy', error: null })
+      second.observe('sess-c', cleared('sess-b'))
+      second.observe('sess-d', cleared('sess-c'))
+      second.observe('sess-d', resultEvent(2.75))
+      await second.journal.flush()
+
+      const total = async (id: string) => of(await readSessionStates(id, folder), 'result').map((each) => [each.totalUsd, each.costUsd])
+      expect(await total('sess-a')).toEqual([[2, 2]])
+      expect(await total('sess-b')).toEqual([[2.5, 0.5]])
+      expect(await total('sess-c')).toEqual([])
+      expect(await total('sess-d')).toEqual([[2.75, 0.25]])
+    })
+
+    it('/clear first after a resume: the lines of the temporary id go to the conversation it begins', async () => {
+      const folder = join(scratch(), 'session-states')
+      const { journal, observe } = journalAt(folder)
+      observe('pending-1', { type: 'state', state: 'starting', error: null })
+      observe('sess-b', cleared('pending-1'))
+      await journal.flush()
+      expect(existsSync(join(folder, 'pending-1.jsonl'))).toBe(false)
+      expect(await readSessionStates('sess-b', folder)).toEqual([{ at: 1_000, kind: 'state', state: 'starting' }])
+    })
+  })
+
   it('a question waits for the person as a permission does; a status other than requesting or compacting, and a repeated one, are not written', async () => {
     const folder = join(scratch(), 'session-states')
     const { journal, observe, tick } = journalAt(folder)

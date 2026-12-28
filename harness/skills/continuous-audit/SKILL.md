@@ -16,7 +16,7 @@ the pass over the running dev stack. A scheduled run goes without questions: any
 ## Project profile
 
 Everything project-specific — lenses, branch base, tickets root, `qmd` collections, dev stack, ADR folder — comes
-from the profile (`${CLAUDE_PLUGIN_ROOT}/bin/profile`, contract — `~/.claude/profiles/README.md`). Below, `F <field>` is
+from the profile (`${CLAUDE_PLUGIN_ROOT}/bin/profile`, contract — `${CLAUDE_PLUGIN_ROOT}/profiles/README.md`). Below, `F <field>` is
 shorthand for `"${CLAUDE_PLUGIN_ROOT}/bin/profile" --field <field>`, run in the project root or in the audit
 worktree (the profile is found by repository; a worktree is recognised the same way). In the bash blocks below it is
 declared as a function on the first line: shell state does not persist between calls.
@@ -27,8 +27,8 @@ declared as a function on the first line: shell state does not persist between c
 
 - `0` — work by the profile.
 - `3` — the project is not registered or has no profile. **Stop**: say "project `<path>` is not
-  registered — there is no profile, nothing to audit against" and offer to create a profile
-  (`~/.claude/profiles/README.md`, section on a new project). Do not guess lenses or paths. In a
+  registered — there is no profile, nothing to audit against" and offer to create one with
+  skill `/worfy:connect-project`. Do not guess lenses or paths. In a
   scheduled run — the same line as the answer, no epic.
 - `1`, `2` — the registry or the profile is broken: stop, the message from stderr goes into the answer.
 
@@ -49,14 +49,15 @@ and no PR is opened. The code is read from the main checkout at the audit commit
 --detach <scratchpad>/audit-tree "$BASE"` when a separate read-only tree is needed — it is the "Tree" of the
 briefs, and nothing is committed in it). The blocks below are for Full mode; in Silent mode `T` is
 `$(cd <repo> && "${CLAUDE_PLUGIN_ROOT}/bin/ticket" root)/` and `A` is the epic name chosen in the first block
-(`audit-<date>`, a repeat gets `-2`), and phase 4 ends with the local commit described there.
+(`audit-<date>`, a repeat gets `-2`, `-3`, …), and phase 4 ends with the local commit described there.
 
 ```bash
 F() { "${CLAUDE_PLUGIN_ROOT}/bin/profile" --field "$@"; }
 BASE=$(F worktree.base) && [ "$BASE" != null ] || BASE=$(git symbolic-ref -q --short refs/remotes/origin/HEAD)
 T=$(F tickets.root)                      # root of the epics, e.g. .scratch/
-A=audit-$(date +%F); { git show-ref -q "refs/heads/$A" || [ -d "$T$A" ]; } && A=$A-2   # epic = branch = worktree; a repeat on the same day gets the suffix -2, -3, …
 git fetch origin --prune && git log --oneline -1 "$BASE"   # the audit commit — into the spec.md header
+D=audit-$(date +%F); A=$D; n=2           # epic = branch = worktree; a repeat on the same day gets the suffix -2, -3, …
+while git show-ref -q "refs/heads/$A" "refs/remotes/origin/$A" || [ -e "$T$A" ] || [ -e "../$A" ]; do A=$D-$n; n=$((n+1)); done
 git worktree add "../$A" -b "$A" "$BASE" && cd "../$A"
 "${CLAUDE_PLUGIN_ROOT}/bin/epic-status"; find "${T%/}" -maxdepth 1 -type d -name 'audit-*' | sort | tail -1   # all epics; the previous audit (not `ls audit-*/`: in zsh an empty glob is an error)
 ```
@@ -211,7 +212,8 @@ F() { "${CLAUDE_PLUGIN_ROOT}/bin/profile" --field "$@"; }
 T=$(F tickets.root); A=$(git branch --show-current)          # worktree branch = audit epic name
 "${CLAUDE_PLUGIN_ROOT}/bin/epic-status" --json | jq --arg a "$A" '.tickets[]|select(.epic==$a and .blockedParsed==false)'  # empty
 "${CLAUDE_PLUGIN_ROOT}/bin/epic-status" "$A"                    # e.g. "/to-tickets · audit-… 0/N · ticket 01 — …"
-git add "$T$A" && git commit -m "docs: audit $A — N tickets" && gh pr create --fill   # merge — by hand
+MAIN=$("${CLAUDE_PLUGIN_ROOT}/bin/land" --main-branch) && git add "$T$A" && git commit -m "docs: audit $A — N tickets" \
+  && git push -u origin "$A" && gh pr create --fill --base "$MAIN"; echo "EXIT=$?"   # gh pushes nothing itself; merge — by hand
 ```
 
 How CI treats a PR that contains only ticket files is in the profile's `rules.md`, if it says so there.

@@ -30,6 +30,11 @@ describe('the question before a quit in src/main/index.ts', () => {
     expect(code).toMatch(/if \(view\?\.stage === 'asking'\) openWindow\(\)/u)
   })
 
+  it("asks about the Assistant's chat at work, and hears when it is done (worfy-polish ticket 556)", () => {
+    expect(code).toMatch(/chatWorks: chatWorking,/u)
+    expect(code).toMatch(/onChatWork\(\(\) => grace\.chatChanged\(\)\)/u)
+  })
+
   it('its `before-quit` comes before that of the Update, which stands back while it asks', () => {
     expect(code.indexOf('installQuitGrace(openCalls')).toBeLessThan(code.indexOf('startUpdateChecks()'))
   })

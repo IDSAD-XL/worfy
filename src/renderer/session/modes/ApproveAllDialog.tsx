@@ -1,8 +1,9 @@
 // The one question before Auto-approval All (worfy-polish ticket 497): what worfy will allow without asking, in which
 // Sessions, and that it cannot undo it. The Modes menu (composer/Modes.tsx) opens it; "Allow everything" writes the mode,
 // Cancel, Esc and a click outside leave the mode as it was. The frame is the one of the other small questions
-// (machines/ChangeAddressDialog.tsx).
+// (machines/ChangeAddressDialog.tsx). Its words are shared with the card of the Assistant's chat (auto-approval-words.ts).
 import { useRef } from 'react'
+import { APPROVE_ALL_ALLOWS, APPROVE_ALL_SAYS, APPROVE_ALL_STAYS, approveAllCovers } from '../../../shared/autopilot/auto-approval-words'
 import { MachineDialogFrame } from '../../machines/ChangeAddressDialog'
 import { dialogStyles } from '../../machines/machine-dialogs'
 import { Button } from '../../theme/Button'
@@ -14,25 +15,19 @@ export interface ApproveAllDialogProps {
   onConfirm: () => void
 }
 
-/** What a "yes" to every request lets through. */
-const ALLOWED = ['running any command', 'writing and deleting files, outside the Project too', 'git push', 'calls to your Integrations'] as const
-
 export function ApproveAllDialog({ machine, onCancel, onConfirm }: ApproveAllDialogProps) {
   const cancel = useRef<HTMLButtonElement>(null)
   return (
     // Cancel first: Enter right after opening allows nothing.
     <MachineDialogFrame title="Allow everything in this Project?" testId="approve-all" onClose={onCancel} initialFocus={() => cancel.current}>
-      <p style={{ ...dialogStyles.text, margin: '0 0 var(--space-1)' }}>worfy will say yes to every permission request, without asking you:</p>
+      <p style={{ ...dialogStyles.text, margin: '0 0 var(--space-1)' }}>{APPROVE_ALL_SAYS}</p>
       <ul style={{ ...dialogStyles.text, margin: '0 0 var(--space-3)', paddingLeft: 18 }} data-testid="approve-all-list">
-        {ALLOWED.map((item) => (
+        {APPROVE_ALL_ALLOWS.map((item) => (
           <li key={item}>{item}</li>
         ))}
       </ul>
-      <p style={{ ...dialogStyles.text, margin: '0 0 var(--space-3)' }}>
-        This covers every Session of this Project on {machine ?? 'this Machine'}: your own ones and their Subagents, Autopilot and Schedules. Permission cards open now get a yes too. Questions
-        and plans in your Sessions still wait for you.
-      </p>
-      <p style={dialogStyles.text}>worfy cannot undo what the agents do with it. You can switch to another mode at any time.</p>
+      <p style={{ ...dialogStyles.text, margin: '0 0 var(--space-3)' }}>{approveAllCovers(machine)}</p>
+      <p style={dialogStyles.text}>{APPROVE_ALL_STAYS} You can switch to another mode at any time.</p>
       <div style={dialogStyles.actions}>
         <span style={{ flex: 1 }} />
         <Button ref={cancel} onClick={onCancel}>

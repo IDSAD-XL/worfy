@@ -339,7 +339,7 @@ change the Canvas, and it is wider than Cards: it also makes notes, and moves, r
 
 | Tool | What it does |
 |---|---|
-| `list_nodes` | Lists the Nodes, hidden ones included: id, kind, title, position, size, hidden and locked; for a note also its text and the text's version (`textVersion`). With `id` it gives that Node alone |
+| `list_nodes` | Lists the Nodes, hidden ones included: id, kind, title, position, size, hidden and locked; a Node pinned to the screen also has `pinned`, and its position is in pixels of the window; for a note also its text and the text's version (`textVersion`). With `id` it gives that Node alone |
 | `create_card` | Makes a Card folder and its Node, and answers with the Node, the folder and the `index.html` path |
 | `create_note` | Makes a note Node with up to 20 000 characters of text |
 | `update_node` | Changes a Card's title, or replaces a note's text when the agent names the version of the text it has read |
@@ -358,7 +358,7 @@ change the Canvas, and it is wider than Cards: it also makes notes, and moves, r
 - There is no tool that removes a Node.
 
 **Placement.** Without coordinates a new Node goes to the right of the calling Session's Node, moving down until it is clear
-of other Nodes. Without such a Node it goes to the right of everything visible. Nodes never overlap: a place that is taken, or
+of other Nodes. A Session's Node that is hidden, archived or pinned to the screen has no place there and does not count. Without such a Node it goes to the right of everything on the Canvas. Nodes never overlap: a place that is taken, or
 closer than 16 px to another Node, is corrected to the nearest free place. A resized edge stops 16 px short of another Node.
 Other Nodes do not move, and the answer holds the real position and size
 ([ADR-0038](../adr/0038-nodes-never-overlap.md)).

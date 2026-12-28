@@ -14,6 +14,13 @@
 // The project's account wins over a GH_TOKEN the user exported: the line overrides it.
 // The global gh account is never touched: no `gh auth switch`, no `gh auth login`, no gh config.
 //
+// The Chat of worfy's Assistant (WORFY_SESSION_KIND=assistant-chat) works in the folders of many Projects from a folder
+// of none, so one GH_TOKEN of its start is not enough. It gets another line instead, with no token and no command in it:
+//
+//   export PATH='<plugin>/shims':"$PATH"
+//
+// The `gh` and `git` of that folder take the account of the folder they run in (shims/account.sh).
+//
 // Nothing to do — exit 0 without output: no $CLAUDE_ENV_FILE, no profile script, no project or no
 // account (profile exit 3 or 4, null, empty), a value that is not a GitHub login.
 // The account is there but gh is missing, says it has no token of it or gives none for another reason
@@ -36,6 +43,9 @@ import { FIRST_BYTE_MS, firstByteWait, readStdin } from "./hook-stdin.mjs"
 // and single inner hyphens, at most 39 characters. Anything else would land in a shell line that
 // runs before every Bash command, or be read by gh as an option.
 const GITHUB_LOGIN = /^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$/
+
+// The kind of Session (KINDS of inject-rules.mjs) whose commands run in the folders of many Projects.
+const CHAT_KIND = "assistant-chat"
 
 function isDir(p) {
     try {
@@ -79,6 +89,7 @@ async function main() {
 
     // bin/profile of this plugin: the folder above hooks/, found from this script's real file.
     const here = path.dirname(fs.realpathSync(fileURLToPath(import.meta.url)))
+    if (process.env.WORFY_SESSION_KIND === CHAT_KIND) return addLine(envFile, `export PATH=${shellWord(shellPath(path.join(path.dirname(here), "shims")))}:"$PATH"`)
     const profileBin = process.env.CLAUDE_PROFILE_BIN || path.join(path.dirname(here), "bin", "profile")
     if (!fs.existsSync(profileBin)) return
 
@@ -108,7 +119,20 @@ async function main() {
     if (check.status !== 0 && NO_LOGIN.test(check.stderr)) return note(account, "no gh login under it", `looks at gh auth status and, when ${account} is not signed in there, runs gh auth login for it`)
     if (check.status !== 0) return note(account, `gh gave no token (${check.signal ? `ended by ${check.signal}` : `exit ${check.status}`}) and did not say that the login is missing`, "looks at gh auth status and puts right what it names")
 
-    const line = `export GH_TOKEN="$(gh auth token -u ${account} 2>/dev/null)"`
+    addLine(envFile, `export GH_TOKEN="$(gh auth token -u ${account} 2>/dev/null)"`)
+}
+
+// `folder` as the shell of Bash commands spells it in PATH: on Windows (Git Bash) /c/…, as a C: would end the entry.
+function shellPath(folder) {
+    if (process.platform !== "win32") return folder
+    return folder.replaceAll("\\", "/").replace(/^([A-Za-z]):/, (_, drive) => `/${drive.toLowerCase()}`)
+}
+
+// `text` as one word of the shell, whatever it holds.
+const shellWord = (text) => `'${text.replaceAll("'", "'\\''")}'`
+
+// Appends `line` to the env file, on a line of its own and once.
+function addLine(envFile, line) {
     let current = ""
     try {
         current = fs.readFileSync(envFile, "utf8")

@@ -18,7 +18,7 @@ export type ViewButtonLook = ViewZone
 export interface ViewButtonProps {
   entry: ViewButtonEntry
   look: ViewButtonLook
-  /** The zone the layout puts it in: the rail's buttons are drawn in the header while the sidebar is hidden. */
+  /** The zone the layout puts it in: the rail's buttons are drawn in the header while there is no rail. */
   zone: ViewZone
   /** Without the open Project a view that shows one has nothing to show: the button is inactive. */
   inactive: boolean

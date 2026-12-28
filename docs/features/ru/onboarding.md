@@ -213,7 +213,7 @@ Machine: Codex — в браузере, Integration — в своём окне.
 ### Behaviour
 
 Getting started — плавающая панель в правом верхнем углу окна, под toolbar. Пока окно показывает Session view, панель стоит ниже:
-под заголовком Session и местом её find bar, поэтому Hide tools, Interrupt и find bar по ⌘F панель не перекрывает. Ширина панели около
+под заголовком Session и местом её find bar, поэтому «Detailed», Interrupt и find bar по ⌘F панель не перекрывает. Ширина панели около
 320 px, высота — по содержимому, до 70 % окна; содержимое прокручивается внутри только в окне поменьше. В ней шесть шагов, которые
 проводят один Ticket Demo project от Orchestrator-а через ревью до merge. Она ничего не блокирует и никогда не бывает модальным окном.
 
@@ -301,7 +301,7 @@ project». «Show steps» возвращает список до следующ�
 **Выйти и вернуться.** «Skip» внизу скрывает панель и не оставляет pill, ничего не удаляет и говорит, откуда она возвращается. «Getting started»
 в Command palette показывает панель снова в любой момент, развёрнутой и с фокусом на её заголовке, с Project-ом и без него. «Connect your own project» под шагами не
 входит в demo: «Connect…» открывает тот же «Add project», что и «+» в Projects, и то же делает «Connect your own project» на экране
-Done. Обе кнопки работают при скрытом sidebar и оставляют его скрытым.
+Done. Обе кнопки работают при свёрнутом sidebar и оставляют его свёрнутым.
 Пока Codex есть в этой сборке, в нижней строке панели между «worfy Guide» и «Skip» стоит ссылка «Use Codex too» — и под шагами, и
 под Done. Она необязательна и не является шагом: её ничто не отмечает, и счёт `n/6` её не учитывает. Она открывает Settings →
 Vendors, где находится вход ([Vendors](vendors.md)). Если её не трогать, ничего не меняется; вход в Claude Code остаётся проверкой
@@ -370,7 +370,9 @@ Demo project — небольшой todo CLI в локальном git-репо�
    одного commit-а.
 4. Connecting the project to the Harness, со своим Profile `worfy-demo`.
 5. Adding the project: Project попадает в список.
-6. Opening the Orchestrator. Затем Project становится активным. Сообщение не отправляется.
+6. Opening the Orchestrator. Затем Project становится активным. Сообщение не отправляется. Если на странице Project-а,
+   который на экране, могут быть несохранённые изменения, он остаётся, пока нет ответа на «Leave with unsaved changes?»
+   ([Browser](browser.md)); после «Stay» demo ждёт в списке.
 
 **Когда создать нельзя.** Шаг показывает «Could not create the demo project:» и причину. Главные причины:
 

@@ -9,7 +9,8 @@
 //   panel (`GettingStartedSection`, getting-started/store.ts). Sidebar sections themselves no longer
 //   collapse — the sidebar shows one at a time (worfy-polish ticket 94) — so the keys of section ids
 //   an older version wrote stay in the file and are not read;
-// - `sidebar.visible` — whether the sidebar is shown, apart for the normal view and the focus mode;
+// - `sidebar.visible` — whether the sidebar is open, apart for the normal view and the focus mode; `false`
+//   leaves its rail in the normal view and nothing of it in focus mode (worfy-polish ticket 554);
 // - `sidebar.width` — how wide the sidebar is, in CSS pixels, once the person dragged its edge
 //   (worfy-polish ticket 158); absent — SIDEBAR_WIDTH_DEFAULT. One width for the normal view and focus
 //   mode. CSS pixels, because main zooms the whole window by the interface scale: a width kept in
@@ -168,9 +169,9 @@ export const autoCompactWindowSchema = z
 export const sectionIdSchema = z.string().regex(/^[A-Za-z0-9][\w-]{0,99}$/, 'a section id is a file name without the extension')
 
 export const sidebarVisibilitySchema = z.object({
-  /** The sidebar in the normal view. */
+  /** The sidebar in the normal view: open, or collapsed to its rail. */
   normal: z.boolean(),
-  /** The sidebar in the focus mode. */
+  /** The sidebar in the focus mode: open, or hidden whole. */
   focus: z.boolean(),
 })
 

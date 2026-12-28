@@ -64,6 +64,18 @@ export type LongFrame = z.infer<typeof longFrameSchema>
 /** The long frames the window saw since its last send; main appends them to <data folder>/diagnostics/renderer-frames.log. */
 export const diagnosticsRendererLog = invokeChannel('diagnostics.rendererLog', z.object({ frames: z.array(longFrameSchema).min(1).max(50) }), z.void(), 'local')
 
+/** An error of the window, for worfy's log (worfy-insights ticket 01); `component` is the one React names. */
+export const windowErrorSchema = z.strictObject({
+  kind: z.enum(['react', 'error', 'rejection']),
+  message: z.string().max(1_000),
+  stack: z.string().max(8_000),
+  component: z.string().max(200).optional(),
+})
+export type WindowError = z.infer<typeof windowErrorSchema>
+
+/** Main appends it to <data folder>/diagnostics/app.log, at most 20 a minute from one window, the rest as one count. */
+export const diagnosticsWindowError = invokeChannel('diagnostics.windowError', windowErrorSchema, z.void(), 'local')
+
 /**
  * Records a CPU profile of main and of the calling window's renderer for CPU_PROFILE_MS and writes two `.cpuprofile`
  * files into the log's folder; answers how many it wrote. A call while one records stops that one now: both calls
@@ -76,6 +88,7 @@ declare module './channels' {
     'diagnostics.blocks': typeof diagnosticsBlocks
     'diagnostics.openFolder': typeof diagnosticsOpenFolder
     'diagnostics.rendererLog': typeof diagnosticsRendererLog
+    'diagnostics.windowError': typeof diagnosticsWindowError
     'diagnostics.cpuProfile': typeof diagnosticsCpuProfile
   }
 }

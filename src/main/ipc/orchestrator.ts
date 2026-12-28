@@ -17,7 +17,7 @@ export function orchestratorHandlers(orchestrators: () => Pick<Orchestrators, 'o
       const view = orchestrators().view(nodeId)
       return { view: view === null ? null : shown(event, view) }
     }),
-    defineHandler(orchestratorNewConversation, async ({ projectId }, { event }) => shown(event, await orchestrators().newConversation(projectId))),
+    defineHandler(orchestratorNewConversation, async ({ projectId, endTasks }, { event }) => shown(event, await orchestrators().newConversation(projectId, endTasks))),
   ]
 }
 

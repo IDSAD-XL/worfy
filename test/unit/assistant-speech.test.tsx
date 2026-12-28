@@ -76,6 +76,10 @@ describe('the speech cards of the Assistant', () => {
     expect(assistantBadge(view([item('a')]), [item('a')])).toBeUndefined()
     expect(assistantBadge(view(items, false), [])).toBeUndefined()
     expect(assistantBadge(view([]), [])).toBeUndefined()
+    // A question of the chat comes first: it is refused when nobody answers in time (worfy-polish ticket 556).
+    const asks = { ...v, questions: [{}] as NonNullable<AssistantView['questions']> }
+    expect(assistantBadge(asks, speechQueue(asks, new Set(), false))).toEqual({ tone: 'blocked', count: 1, label: 'Assistant’s chat waits for your answer' })
+    expect(assistantBadge({ ...asks, on: false }, [])).toBeUndefined()
   })
 })
 

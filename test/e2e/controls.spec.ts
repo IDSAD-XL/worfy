@@ -233,7 +233,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await expectControl(window, window.getByRole('tablist', { name: 'Sidebar sections' }).getByRole('tab', { name: 'Epics', exact: true }), 'a tab of the sidebar rail')
     await expectControl(window, window.getByRole('button', { name: 'Add project' }), 'Add project')
     await expectControl(window, window.getByTestId('palette-trigger'), 'the command palette trigger')
-    await expectControl(window, window.getByRole('button', { name: 'Hide sidebar' }), 'the sidebar toggle of the sidebar strip')
+    await expectControl(window, window.getByRole('button', { name: 'Collapse sidebar' }), 'the sidebar toggle of the sidebar strip')
 
     // A Node's header, and the Orchestrator's state beside its buttons, which is only a label.
     const orchestrator = window.getByTestId('orchestrator-node')

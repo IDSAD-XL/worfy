@@ -212,6 +212,15 @@ describe('the Canvas menu', () => {
     expect(screen.queryByRole('menu')).toBeNull()
   })
 
+  it('a new Node main refuses: a toast says why (worfy-polish ticket 536)', async () => {
+    const { resetToasts, toasts } = await import('../../src/renderer/toast/toasts')
+    resetToasts()
+    await openMenu({ projectId: 'p1', apply: () => Promise.resolve('The Canvas could not be saved, so nothing was changed: ENOSPC') })
+    fireEvent.click(screen.getByRole('menuitem', { name: 'New terminal' }))
+    await vi.waitFor(() => expect(toasts.getState().toasts.map(({ kind, text }) => [kind, text])).toEqual([['error', 'Could not create the Terminal: The Canvas could not be saved, so nothing was changed: ENOSPC']]))
+    resetToasts()
+  })
+
   it('has Arrange by Epic under Tidy up, which runs the Canvas’s Arrange by Epic and carries out the palette’s requests (worfy-canvas/12)', async () => {
     await openMenu()
     expect(arrange.projects).toEqual([['p1', '/repo/one']])

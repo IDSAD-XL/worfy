@@ -41,6 +41,9 @@
 // A page with a `beforeunload` handler does not move, so an unsaved form is not lost by the move;
 // nor does a page a Session drives or has a call running on, so the call does not fail on a closed
 // page; that window keeps showing frames (the answer to question 2, taken without the owner).
+// A change of the Project closes the pages of the one before, and so do the window's move to another
+// Machine and the removal of the Project (worfy-polish ticket 536): the window asks `leaving` first
+// which pages would lose something, and then the user (src/renderer/projects/leave-question.ts).
 // A Linked machine never owns the page. Its screens (`screen` with a string id) count for the rules
 // of sleep, as a window does, for LINKED_SCREEN_MS after each report; they do not open a Project's
 // Browsers, since no window of this Machine would draw their pages.
@@ -72,7 +75,7 @@
 // shortcut: a picture does not outlive a restart of worfy (an Asleep Browser shows an empty frame after it), redo if the owner wants the pictures kept in the Project's data folder.
 // A Browser whose frame asks for a profile has no page and no life: it is opened once it has one.
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { originRefusal } from './origins'
+import { originRefusal, webAddress } from './origins'
 import { CdpPage, type CdpContents, type PagePicture, type PageScroll } from './cdp'
 import { browserProfileStore } from './profiles'
 import { NO_OWNER, nextOwners, ownersAmong, type Owners, type WindowId } from './owner'
@@ -84,7 +87,7 @@ import { layoutStore, type LayoutChange } from '../layout/store'
 import { projectStore } from '../projects/store'
 import { appSettingsStore } from '../settings/store'
 import { BROWSER_KIND, TAKEN_OVER, type BrowserControlMode } from '../../shared/browser/tools'
-import { browserControlChanged, browserLivesChanged, browserPressing, type BrowserInput, type BrowserLife } from '../../shared/ipc/browser'
+import { browserControlChanged, browserLivesChanged, browserPressing, type BrowserInput, type BrowserLife, type LeavingBrowser } from '../../shared/ipc/browser'
 import { shownOnCanvas } from '../../shared/layout/derived'
 import { BROWSER_SLEEP_DEFAULTS, browserSleepOf, type BrowserSleep } from '../../shared/settings/app-settings'
 
@@ -151,6 +154,8 @@ const CHECK_MS = 1_000
 const ASK_AGAIN_MS = 5_000
 /** How long main waits for a page's answer before sleep; a page that does not answer stays Live. */
 const ASK_MS = 3_000
+/** How long a page may take to answer while the user waits to leave its Project: they wait no longer for a page that hangs. */
+export const LEAVE_ASK_MS = 500
 /** How long the user's input in the frames of another window rests before the page moves there. */
 export const MOVE_REST_MS = 1_500
 
@@ -269,6 +274,28 @@ export class LiveBrowsers {
         return life?.live === true ? this.ask(life) : undefined
       }),
     )
+  }
+
+  /**
+   * The Browsers of Project `projectId` whose page the user may not want closed, asked now: it has a
+   * `beforeunload` handler, or gave no answer within LEAVE_ASK_MS. `window` — only the pages that
+   * window draws. Not in the queue of the lives: a wake under way does not make the user wait.
+   */
+  async leaving(projectId: string, window?: WindowId): Promise<LeavingBrowser[]> {
+    const open = [...this.lifes].flatMap(([key, life]) => {
+      if (life.projectId !== projectId || !life.live) return []
+      const page = this.pagesOf(key).find(({ contents }) => contents.isCrashed?.() !== true)
+      if (page === undefined || (window !== undefined && this.ownerOf(projectId, life.nodeId) !== window)) return []
+      return [{ life, page }]
+    })
+    await Promise.all(open.map(({ life }) => this.ask(life, LEAVE_ASK_MS)))
+    return open
+      .filter(({ life }) => life.unsaved || life.unasked)
+      .map(({ life, page }) => {
+        const url = page.contents.isDestroyed() ? null : webAddress(page.contents.getURL())
+        // Without its query, which may hold a token: the user knows the page by the rest.
+        return { nodeId: life.nodeId, profile: this.deps.profileOf(projectId, life.nodeId)?.name ?? null, address: url === null ? null : url.origin + url.pathname, unsaved: life.unsaved }
+      })
   }
 
   /**
@@ -861,10 +888,10 @@ export class LiveBrowsers {
    * Asks every page of Live Browser `life` whether it has a beforeunload handler. A handler in any of
    * them marks it unsaved; a page that cannot answer keeps it Live without that mark (`unasked`).
    */
-  private async ask(life: Life): Promise<void> {
+  private async ask(life: Life, ms: number = ASK_MS): Promise<void> {
     const pages = this.pagesOf(keyOf(life.projectId, life.nodeId))
     const before = life.unsaved
-    const answers = await Promise.all(pages.map((page) => soon(page.hasBeforeUnload(), ASK_MS).catch(() => null)))
+    const answers = await Promise.all(pages.map((page) => soon(page.hasBeforeUnload(), ms).catch(() => null)))
     life.unsaved = answers.includes(true)
     life.unasked = !life.unsaved && answers.includes(null)
     life.askedAt = this.now()

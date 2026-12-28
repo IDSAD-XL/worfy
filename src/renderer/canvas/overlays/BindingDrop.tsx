@@ -93,6 +93,7 @@ function BindingDropFor({ projectId, root }: { projectId: string; root: string }
   })
 
   useEffect(() => {
+    /** The Node the button of the mouse is down on; the arrow keys draw a Node they move as dragged too (../arrow-nudge.ts), with no button down. */
     let pressed: string | null = null
     let drag: Drag | null = null
     let pointer: { x: number; y: number } | null = null
@@ -122,6 +123,10 @@ function BindingDropFor({ projectId, root }: { projectId: string; root: string }
       const element = event.target instanceof Element ? event.target.closest('.react-flow__node') : null
       const id = element?.getAttribute('data-id')
       pressed = (id ? flow.getNode(id)?.id : undefined) ?? null
+    }
+    // Not `mouseup`: d3-drag keeps it to itself. The drop that follows reads `drag`.
+    const onUp = () => {
+      pressed = null
     }
     const onMove = (event: MouseEvent) => {
       pointer = { x: event.clientX, y: event.clientY }
@@ -175,12 +180,16 @@ function BindingDropFor({ projectId, root }: { projectId: string; root: string }
     }
 
     window.addEventListener('mousedown', onDown, true)
+    window.addEventListener('pointerup', onUp, true)
+    window.addEventListener('pointercancel', onUp, true)
     window.addEventListener('mousemove', onMove, true)
     window.addEventListener('contextmenu', onContextMenu, true)
     return () => {
       stopTaking()
       unsubscribe()
       window.removeEventListener('mousedown', onDown, true)
+      window.removeEventListener('pointerup', onUp, true)
+      window.removeEventListener('pointercancel', onUp, true)
       window.removeEventListener('mousemove', onMove, true)
       window.removeEventListener('contextmenu', onContextMenu, true)
     }

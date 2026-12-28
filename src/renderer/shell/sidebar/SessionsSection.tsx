@@ -2,19 +2,25 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import type { LiveSession } from '../../../shared/ipc/claude-home'
 import type { ProjectView } from '../../../shared/ipc/projects'
 import { shownOnCanvas } from '../../../shared/layout/derived'
+import type { LayoutNode } from '../../../shared/layout/types'
 import { useOrchestratorView, useOrchestratorViews } from '../../canvas/nodes/orchestrator-view'
 import { showNode } from '../../canvas/show-node'
 import { useLayout } from '../../canvas/useLayout'
 import { focusSessionNode } from '../../claude-home/focus'
 import { sessionNodeId, sessionRow, worfySessionIds, worfySessions } from '../../claude-home/session-nodes'
 import { useClaudeHome } from '../../claude-home/useClaudeHome'
-import { invoke, readableReason, windowMachine } from '../../ipc'
+import { readableReason, windowMachine } from '../../ipc'
+import { useNow } from '../../limits/useLimits'
+import { useSessionsWait } from '../../projects/confirmed'
 import { writeAction } from '../../projects/read-only'
 import { isLeaving } from '../../projects/switch-hold'
 import { pulseOf, useProjectPulse } from '../../projects/useProjectPulse'
 import { activeProject, openProject, useProjects, useReadOnly } from '../../projects/useProjects'
+import { finishedSessions } from '../../session/finished-sessions'
+import { FinishedSessions } from '../../session/FinishedSessions'
 import { HistoryButton } from '../../session/HistoryPopover'
 import { nodeSession, openSession, setView, useNavigation } from '../../session/navigation'
+import { startNewSession, type NewSession } from '../../session/new-session'
 import { NewSessionVendor } from '../../session/NewSessionVendor'
 import { ensureProject, isRunning, useSessionNodeViews } from '../../session/node-sessions'
 import { Button } from '../../theme/Button'
@@ -35,12 +41,16 @@ import { NoProjectSection, SidebarSection } from '../SidebarSection'
  * name and state its Node shows (worfy-daily ticket 24, claude-home/session-nodes.ts, sessionRow); the
  * others are «terminal» or «desktop» by where Claude Code says they were started. Another Project's rows
  * say «terminal» or «desktop» alone, with the name the registry gives: its Canvas and its history are not
- * read here. "New session" (a new live Session Node in the open Project's root, ticket 18, on the Vendor
- * picked in session/NewSessionVendor.tsx, worfy-multi-vendor ticket 24), "Product Session" (named "New
- * Product Session", worfy-product-session ticket 06: a Session of kind `product` on Claude Code, with no
- * Vendor picker, opened in the Session view) and History (session/HistoryPopover.tsx) work with the open
- * Project. Its rail button counts the busy Sessions of the Projects shown, in the tone of work, as the
- * sidebar prototype does.
+ * read here. Under the live rows of the open Project its finished Sessions with a Node on the Canvas stand in
+ * the group «Finished», each with Archive (session/FinishedSessions.tsx, worfy-polish ticket 553); the number
+ * of live ones and the badge leave them out.
+ *
+ * "New session" (a new live Session Node in the open Project's root, ticket 18, on the Vendor picked in
+ * session/NewSessionVendor.tsx, worfy-multi-vendor ticket 24) and "Product Session" (named "New Product
+ * Session", worfy-product-session ticket 06: a Session of kind `product` on Claude Code, with no Vendor picker)
+ * open the new Session with the focus in its field (session/new-session.ts). They and History
+ * (session/HistoryPopover.tsx) work with the open Project. Its rail button counts the busy Sessions of the
+ * Projects shown, in the tone of work, as the sidebar prototype does.
  */
 export const order = 12
 export const railTitle = 'Sessions'
@@ -150,7 +160,10 @@ function Sessions({ project, others }: SessionsProps) {
   const said = problem ?? refusal
   // On a read-only screen (worfy-link ticket 25) "New session" is inactive, saying why.
   const readOnly = useReadOnly()
+  const waits = useSessionsWait(project.path)
   const pulse = useProjectPulse()
+  const now = useNow()
+  const historyTrigger = useRef<HTMLButtonElement>(null)
   // The other Projects that have a live Session, with them.
   const elsewhere = others.flatMap((other) => {
     const own = pulseOf(pulse, other.id)?.live ?? []
@@ -161,30 +174,17 @@ function Sessions({ project, others }: SessionsProps) {
   const elsewhereIds = new Set(elsewhere.flatMap((each) => each.live.map((session) => session.sessionId)))
   const ownLive = live?.filter((session) => !elsewhereIds.has(session.sessionId))
   const named = others.length > 0
+  const finished = useMemo(
+    () => finishedSessions({ projectId: project.id, nodes: nodes ?? [], orchestrators, sessionNodes, live, history, now }),
+    [project.id, nodes, orchestrators, sessionNodes, live, history, now],
+  )
 
-  const newSession = async (vendor: string | undefined) => {
+  // A Product Session has no Vendor to pick: it runs on Claude Code only, and main refuses any other.
+  const newSession = async (what: Omit<NewSession, 'projectId'>) => {
     setVendorOpen(false)
     sayNothing()
-    const result = await invoke('sessions.new', { projectId: project.id, ...(vendor === undefined ? {} : { vendor }) })
-    if (!result.ok) {
-      setProblem(result.error)
-      return
-    }
-    setView('canvas')
-    focusSessionNode(project.id, result.value.nodeId)
-  }
-
-  // No Vendor to pick: a Product Session runs on Claude Code only, and main refuses any other. Its
-  // Session view is where it is worked with, so it opens there at once (as the palette's command does).
-  const newProductSession = async () => {
-    setVendorOpen(false)
-    sayNothing()
-    const result = await invoke('sessions.new', { projectId: project.id, kind: 'product' })
-    if (!result.ok) {
-      setProblem(result.error)
-      return
-    }
-    openSession({ nodeId: result.value.nodeId, projectId: project.id })
+    const refused = await startNewSession({ projectId: project.id, ...what })
+    if (refused !== undefined) setProblem(refused)
   }
 
   // The Node of a Session: the one that names it (worfy's own, e.g. the Orchestrator), else its Session Node.
@@ -194,7 +194,9 @@ function Sessions({ project, others }: SessionsProps) {
   // as a double click on its Node would; on the Canvas it centres the Node.
   const open = (sessionId: string) => {
     const node = nodeOf(sessionId)
-    if (!node) return
+    if (node) openNode(node)
+  }
+  const openNode = (node: LayoutNode) => {
     if (useNavigation.getState().view !== 'session') setView('canvas')
     // An archived or hidden Node comes back first, as one step ⌘Z undoes (canvas/show-node.ts).
     void showNode(project.id, node).then(() => {
@@ -242,7 +244,7 @@ function Sessions({ project, others }: SessionsProps) {
         open={vendorOpen}
         // On a read-only screen the button stays, inactive: it opens nothing.
         onOpenChange={(open) => setVendorOpen(open && readOnly === null)}
-        onPick={(vendor) => void newSession(vendor)}
+        onPick={(vendor) => void newSession({ vendor })}
         trigger={
           <Button variant="primary" style={styles.newButton} data-testid="sidebar-new-session" {...writeAction(readOnly, () => undefined, "A new Session in the Project's root, on the Vendor you pick")}>
             New session
@@ -253,7 +255,7 @@ function Sessions({ project, others }: SessionsProps) {
         style={styles.newButton}
         aria-label="New Product Session"
         data-testid="sidebar-new-product-session"
-        {...writeAction(readOnly, () => void newProductSession(), "A new Product Session: the Product owner's advisor, on Claude Code")}
+        {...writeAction(readOnly, () => void newSession({ kind: 'product' }), "A new Product Session: the Product owner's advisor, on Claude Code")}
       >
         Product Session
       </Button>
@@ -328,7 +330,7 @@ function Sessions({ project, others }: SessionsProps) {
           onOpenChange={setHistoryOpen}
           anchor={historyAnchor}
           trigger={
-            <button type="button" style={styles.action} data-testid="sidebar-history">
+            <button ref={historyTrigger} type="button" style={styles.action} data-testid="sidebar-history">
               History
             </button>
           }
@@ -357,6 +359,19 @@ function Sessions({ project, others }: SessionsProps) {
           </div>
         ) : null}
         {body}
+        <FinishedSessions
+          projectId={project.id}
+          rows={error === undefined ? finished : []}
+          now={now}
+          readOnly={readOnly ?? waits}
+          onOpen={(row) => {
+            const node = nodes?.find((each) => each.id === row.nodeId)
+            if (isLeaving(project.id)) openElsewhere(project, row.sessionId)
+            else if (node !== undefined) openNode(node)
+          }}
+          onProblem={(reason) => (reason === null ? sayNothing() : setProblem(reason))}
+          home={historyTrigger}
+        />
       </div>
       {elsewhere.map((each) => (
         <OtherSessions key={each.project.id} project={each.project} live={each.live} onOpen={openElsewhere} />

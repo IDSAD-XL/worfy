@@ -18,7 +18,7 @@ worfy command, no Card, no Autopilot run. New to the terms: start with [Concepts
 | The **Schedules** View button | The Schedules view: every Schedule of the Machine. By default the button stands in the footer, after Runs, and moves like the other View buttons ([App shell](app-shell.md#view-buttons)). Its tooltip is "Schedules — sessions that start by time on this machine", "… on the Linked machine" in a window on one |
 | Its badge | The Schedules of every Project that wait for an Accept or are paused after failed runs |
 | Command palette | The row "Schedules" in the group View; it is found by "scheduled sessions", "scheduled runs", "cron" and "timer" too |
-| The Project panel | Needs you lists a Schedule that needs Accept (Review) and one paused after three failed runs (Resume); both open the Schedules view ([Project panel](project-panel.md)). The "+" of the panel has "Scheduled tasks", which opens the view too |
+| The Project panel | Needs you lists a Schedule that needs Accept (Review) and one paused after three failed runs (Resume); both open the Schedules view on that Schedule: its card scrolls into sight, takes the focus and has an outline until the focus leaves it ([Project panel](project-panel.md)). The "+" of the panel has "Scheduled tasks", which opens the view too |
 | The Assistant's chat | A card of a new Schedule, and a card «before → after» of a change ([Assistant](assistant.md)) |
 | Settings → Schedules | The thresholds of the Limits for every Schedule that has none of its own ([App shell](app-shell.md#settings)) |
 
@@ -143,7 +143,9 @@ Right before a run starts, worfy compares the Limits with the threshold: the Sch
 Schedules (the 5-hour window at 80 %, the weekly threshold off until the user picks one). A window used at its
 threshold or above holds the run: its history line is "Skipped: Limits (5-hour window 84 % ≥ 80 %)", with no
 notification and no later start. A window the Vendor refuses holds the run whatever the threshold; unknown Limits hold
-none. A run is never stopped because the Limits went over the threshold while it ran. A window shorter than a day is
+none. A refusal ends at the reset of its window, or earlier when the Limits are reset early or the plan is raised
+([Limits](transcripts-and-usage.md#limits)): the dates after that run again. A run is never stopped because the
+Limits went over the threshold while it ran. A window shorter than a day is
 under the 5-hour threshold, one of a day or longer under the weekly one: for Claude the 5-hour and the 7-day windows,
 for Codex its primary and secondary windows by their length. The weekly window of one Claude model is under neither.
 The windows are those of the Vendor account the Schedule's Project names ([Projects](projects.md)): a Project on "Work"
@@ -180,7 +182,7 @@ beside them. Outcomes:
 |---|---|
 | Running | The run goes on, or its Session still closes and its worktree is put away |
 | Done | The turn ended without a request and without an error, and no background task was left |
-| Needs you: <reason> | A request waits in park, the Vendor is signed out, the Limits ran out during the run, or a person took the Session over: they interrupted its turn or wrote in it |
+| Needs you: <reason> | A request waits in park, the Vendor is signed out, the Limits refused a turn of the run (a window used up while extra usage pays for the turn is no refusal), or a person took the Session over: they interrupted its turn or wrote in it |
 | Error: <reason> | The worktree, the Session or the turn failed |
 | Timed out after 2 hours | The run went past its 2 hours |
 | Interrupted: worfy restarted during the run and did not continue it | See [A restart of worfy](#a-restart-of-worfy) |
@@ -216,6 +218,7 @@ over the first 500 dates.
 | Where a run of a Project would work, or why none can: the look of a run at its start | `schedulePlace` in `src/main/schedules/repositories.ts` |
 | Channels: list, history, pause, create, update, accept, resume, delete, run now, remove worktree, next runs, place | `src/shared/ipc/schedules.ts`, `src/main/ipc/schedules.ts` |
 | The view, the card, the history and its Remove worktree dialog, the words | `src/renderer/schedules/SchedulesView.tsx`, `src/renderer/schedules/ScheduleCard.tsx`, `src/renderer/schedules/ScheduleHistory.tsx`, `src/renderer/schedules/words.ts` |
+| Opening the view on one Schedule | `src/renderer/schedules/open.ts` |
 | The editor and its form | `src/renderer/schedules/ScheduleEditor.tsx`, `src/renderer/schedules/schedule-form.ts` |
 | The question over unsaved edits, the same as in "Edit profile" | `src/renderer/projects/useDiscardQuestion.ts`, `src/renderer/projects/DiscardQuestion.tsx` |
 | The View button and its badge | `src/renderer/shell/views.tsx`, `src/shared/layout/view-buttons.ts`, the Asks in `src/shared/asks/asks.ts` |
@@ -370,7 +373,8 @@ does a branch git lists for a worktree at another path, one moved with `git work
 `<Project>` below is the one the run went in.
 Remove is refused, and the refusal stays in the dialog, for a run under way, a worktree a live Session still works in
 (Needs you handed it to a person), a run whose Session a message you wrote before a restart still waits for, during the run or
-once the Session was yours (open it with **Continue** on its Node first, see [A restart of worfy](#a-restart-of-worfy)), a folder outside `<Project>/.claude/worktrees/schedule-…` or a branch outside
+once the Session was yours (open it with **Continue** on its Node first, see [A restart of worfy](#a-restart-of-worfy)), a run of which worfy cannot
+read now whether such a message waits, a folder outside `<Project>/.claude/worktrees/schedule-…` or a branch outside
 `schedule/`, and a worktree whose HEAD no branch holds (a detached HEAD with commits, or a rebase stopped midway): put
 those commits on a branch first. The dialog of a run [over several repositories](#a-project-over-several-repositories)
 names everything that goes. Only a window of this Machine has the button: the channel is `local`.
@@ -513,6 +517,12 @@ A date whose run has no line yet when worfy quits (it waits for the run before i
 of the run takes the place of that one: a date has one line in the history. A date that worfy could not deal with (its history or its
 line could not be read or written) stays due, and worfy tries it again a minute later.
 
+When the clock of the Machine was ahead and is set back, the dates after the correction run at their time again: worfy
+notices it within the hour. A date that had its run by the wrong clock gets no second one; one that was only Skipped or
+Missed by that clock runs when its time comes. When the clock was behind for a while and is set right, no date runs that lies
+before the Schedule was made or resumed, or that it dealt with already. While the clock is behind, worfy cannot tell that it
+is wrong: a date that comes by it runs, unless the history has a run of it.
+
 A date that comes while worfy is quitting, by a quit or an Update, starts no run and stays due: the next start catches it
 up. Run now is refused in these seconds: "worfy is quitting: the run did not start". A run past its 2 hours is still
 interrupted.
@@ -540,6 +550,11 @@ to the second of them only after you pressed **Continue**, that queue comes to t
 is there, and everything there is held with it until **Send queued**. A Session you opened
 on that Node before worfy brought the message back gets it at once, held. While a message waits, the worktree of a run that was over as
 worfy went stays. Of an image only the name was kept, as in any Session ([Sessions](sessions.md)).
+
+While the system refuses worfy the file with these messages (`live-sessions.json`), it does not know whether one waits. A run
+that the restart cut off waits three seconds for the file. After that it is not continued: it ends Interrupted. The worktree of
+a run stays, also of one that was over, and Remove worktree is refused with the path of the file. When worfy can read the file later in the same run of the app, a message there gets its
+**Continue** at the next start, and the refusal says so ([Storage and diagnostics](storage-and-diagnostics.md#behaviour)).
 
 When the last task had ended before the quit and worfy only waited its 2 minutes for a turn after it, the run is
 over instead: it ends as its last turn did. A crash in these 2 minutes cuts it off. Its date was dealt with before it started, so it never gets a second run.
@@ -582,7 +597,8 @@ attention core of the Assistant, in the Schedule's Project, or in the Machine's 
 | worfy quits before the run of a date has its line | No run, no catch-up later | Missed (1): worfy closed | — | — |
 | Windows, the window closed, the background off | worfy quits: as "worfy closed" | Missed or Catch-up | Past 6 h | — |
 | The Limits at the threshold or above | No run | Skipped: Limits (the window and its share) | — | — |
-| The Limits ran out during a run | The turn stands | Needs you | Yes | Yes |
+| The Limits refuse a turn of a run | The turn stands | Needs you, at the end of the turn | Yes | Yes |
+| A window is used up during a run, and extra usage pays for the turn | The run goes on | The outcome at its end | — | — |
 | The previous run still goes | No run | Skipped: previous run still in progress | — | — |
 | The Project is paused | No run; a Run now goes | Skipped: Project is paused | — | — |
 | A run past 2 hours | Interrupt, then stop | Timed out | — | Yes |
@@ -620,7 +636,8 @@ A window on a Linked machine shows that Machine's Schedules of the Projects it s
 while worfy is open there and that machine is awake." It has no New schedule, Edit, Run now, Resume or Delete. With Full
 access a card has Pause, and the pause reads "Paused from <this Machine>"; Resume is only on the Machine of the
 Schedule. With Read only there is no Pause. History opens with either level. A Schedule of a Project kept on its Machine
-only is not shown, nor is a run that went in such a Project before the Schedule moved. The prompt and the reasons in the History show placeholders in place of the values Masking hides
+only is not shown, nor is a run that went in such a Project before the Schedule moved. The prompt and the reasons in the History, also why a
+run went without the Project's skills, show placeholders in place of the values Masking hides
 ([Masking](masking.md)); the name of a Schedule goes as it is. A notification of a run that has a Session goes to the
 Linked machines as a note of that Session ([Link](link.md)).
 
@@ -646,6 +663,23 @@ again, so a change of the system clock is caught within the hour. Time is main's
 `WORFY_NOW`. A date is "on time" when the timer comes at most 5 minutes after it; a later one counts as slept through.
 Each date is marked dealt with before its run starts, so no date ever gets two runs. On `suspend` the timer stands until
 `resume`.
+
+**A clock set anew.** The mark "dealt with" is a time, and a clock that was ahead leaves it in the future. The scheduler
+compares the clock of the Machine with one that nobody sets, at each look (at least once an hour while a Schedule is not
+paused) and at each change of a Schedule. The difference, when it is more than a minute, is how far the clock was moved:
+
+- Set back: a mark in the future goes back to the last look, so a date between the two is not lost. The history says which
+  dates had their run. It holds 50 lines, so a Schedule with more runs than that by the wrong clock may repeat the oldest
+  of them.
+- Set ahead: the Schedule kept the mark it had before, and gets it back when the new time is past it. A mark made by a click
+  while the clock was behind moves along with the clock; one made after the correction stays.
+- At a start nothing tells how far the clock was moved. A mark in the future goes back to now, and a kept one that has
+  passed holds again. So when the clock was ahead, was set right and worfy was then closed past that mark, the dates up to
+  it get neither a catch-up nor a "Missed" line.
+
+**A refusal of the Limits in a run** is judged at the end of a turn, by the check Autopilot uses ([What counts as a
+refusal](autopilot-faults.md#how-it-works)). Claude Code reports a used-up window as `rejected` also when extra usage pays
+for the turn, so the report alone says nothing about the run.
 
 **A worktree per run** (the exception of ADR-0005 for Schedules): the run never touches the user's working copy or
 branch. worfy makes and removes only its own worktrees and branches `schedule/*`, and removes them only when they hold
