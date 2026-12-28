@@ -352,40 +352,69 @@ Main tests: `test/unit/view-buttons.test.ts`, `test/unit/view-registry.test.tsx`
 
 ### Behaviour
 
-On the left of the Jira view, under the field **Key or link** and the group **In work**, stands the group **Open epics**: the
-epics of the site that are not closed, so nobody has to look up a key. First come those the person is the assignee, the
-reporter or a watcher of, then the others, the newest first by the time of creation. A row has the title, the key, the status in the team's
-words and the time of the last change; a press opens the epic as its key in the field does. An epic In work stands in that
-group alone. An epic is told by the level of its type in Jira, and an open one by the category of its status: a team may
-call both as it likes.
+On the left of the Jira view, under the field **Key, link or words** and the group **In work**, stands the group **Open
+epics**, so nobody has to look up a key. Its switch has two sides:
 
-The list is read when the view opens, when the settings the view opened are closed, and by **Refresh**; never by a timer. The
-first Start work chooses the site of the Project, and the list is read once more after it in three cases: it failed and
-has no page to go on from, it had no epic, or it is not known to be of that site. Rows of a site that is known to be another
+- **Mine**, which is there first: the open epics the person is the assignee of, and those with an open issue assigned to the
+  person, since an epic is often nobody's. A row of an epic that is not the person's says why it is there: "2 of your
+  issues". The reporter and the watchers do not count.
+- **All**: every epic of the site that is not closed.
+
+The choice is one for all Projects of the window; after a restart of worfy it is Mine again. When Mine has no epic, the
+group says so and offers **Show all**.
+
+The newest epic stands first, by the time of creation. A row has the title, the key, the status in the team's words and the
+time of the last change; a press opens the epic as its key in the field does. An epic In work stands in that group alone. An
+epic is told by the level of its type in Jira, and an open one by the category of its status: a team may call both as it likes.
+
+**Search by words.** Words in the field, then Enter or **Search**, look for open epics of the whole site by their title,
+whatever the switch says. An epic is found when every word is the start of a word of its title. Jira does not index small
+words such as "the" and "of": beside whole words they are passed over, and alone they find nothing. So with a small word among
+them only the last word may be unfinished: "export of rep" finds "Export of reports", "exp of reports" does not. A word with an apostrophe has to be whole too: "customer's". Jira tells the Russian letters "ё" and
+"е" apart: "отчет" does not find "отчёт".
+
+What was found stands in place of the list, under "Found:" and the words; **Clear** or Esc brings the list back. While the
+person types nothing is searched for. A key or an address in the same field opens its issue, and the button then says
+**Open**. An address may stand without `https://`: it has no space, and a dot or a port before its first `/`; "search/browse"
+is words. A word that looks like a key, such as `utf-8`, is taken for one: type `utf 8`. Signs only part the words, and an
+emoji is not looked for. A search takes 40 words and 255 characters at most, so a whole title can be pasted, and no tab or
+line break.
+
+A list is read when it is first turned to, once more when the view opens again or the settings it opened are closed, and
+by **Refresh**; never by a timer. The first Start work chooses the site of the Project, and a list is read once more after it
+in three cases: it failed and has no page to go on from, it had no epic, or it is not known to be of that site. Rows of a site that is known to be another
 go at once; while the site is not known the rows stay until the new list is there.
 **Show more** reads the next page. When a page has nothing but epics that are shown already, worfy reads on, five pages at
-most. An epic opened after it was closed in Jira leaves the list.
+most. An epic opened after it was closed in Jira leaves the lists.
 
 When Jira does not answer, the group says why and offers **Try again**, with **Sign in to Jira** for an ended sign-in. What was
 read stays, and an issue still opens by its key. **Try again** goes on where the reading stopped; when Jira refused the
-page, or nothing was read yet, it begins anew. With no open epic the group says so.
+page, or nothing was read yet, it begins anew. A failure of one list is not under another. With no epic to show the group says so,
+and a search says what it looked for.
 
 The right side of the view says it too when the failure stops more than the list: Jira does not answer or asks to wait, the
 sign-in ended, a tool is closed. The epic that is open stays there, and the line goes when Jira answers the list again. A
 failed call of the right side keeps its own line.
 
-**Limits.** An epic this account may not see is not in the list. A site without levels of types has no list, and the group
+**Limits.** Mine does not look for the epic of a sub-task: that stands under a story, and only what an issue stands under
+directly counts. It looks at the 500 newest open issues of the person at most, in five pages; when there are more, a line under the list says how many it saw.
+An epic this account may not see is not in the list. A site without levels of types has no list, and the group
 says that an issue opens by its key. A sign-in that reaches several sites has none before the first Start work, which
 chooses the site. A window on a Linked machine shows no Jira yet.
 
 ### How it works
 
-The window has the list in memory alone: nothing of it is written, and no model gets it. Titles are shown as Jira gives them, as in
+The window has the lists in memory alone: nothing of it is written, and no model gets it. Titles are shown as Jira gives them, as in
 In work: Masking stands before a model, not before the person at the Machine of the Project.
 
-- Two searches, one after the other: the person's own open epics, then all open ones; the window drops what it has already.
-  Their text is a constant of the code, and nothing a person typed goes into it. worfy checks the level and the category
-  once more in each answer.
+- Mine takes two searches: the open issues assigned to the person, for what each stands under, then the open epics that are
+  theirs or have one of those keys. "Show more" goes on with the second alone. All and a search by words take one. worfy
+  checks the level and the category once more in each answer.
+- One place in the code makes every one of these searches. Of an answer of Jira only a key of the right form goes into it.
+  Of what a person typed only words do, letters, digits and the signs inside a word, in lower case and in quotes. A search has three forms joined by OR: every word unfinished, only the last one, and none. The words go to
+  Jira and nowhere else: worfy writes them into no file and no log.
+- An answer goes to the list it was asked for, also when the person has turned to the other one. An answer to a search that
+  was cleared, or replaced by another, is dropped.
 - The calls stand in the one line of the Integration, and the pause Jira asks for holds here too. Between two of its calls
   the list lets an epic go first that is asked for by its key or by Start work: the issue, its stories and the team's fields,
   and of an epic that is not In work its pages too, 50 at the most. The call under way is not cut off: the epic waits for it,
@@ -400,8 +429,9 @@ In work: Masking stands before a model, not before the person at the Machine of 
 | What | Where |
 |---|---|
 | The group | `src/renderer/jira/OpenEpics.tsx`, inside `src/renderer/jira/JiraView.tsx` |
-| The searches and their pages | `src/main/jira/open-epics.ts`; the form of an answer — `src/main/jira/client.ts` |
+| The searches, their JQL and their pages | `src/main/jira/open-epics.ts`; the form of an answer — `src/main/jira/client.ts` |
 | Whose turn it is, and what a change of the place does | `src/main/jira/pace.ts`, `src/main/jira/link.ts` |
+| The field, and what in it is a key, an address or words | `src/renderer/jira/JiraView.tsx`, `src/shared/jira/types.ts`, `src/shared/jira/open-epics.ts` |
 | The channel `jira.openEpics`, and how the pages are put together | `src/shared/ipc/jira.ts`, `src/shared/jira/open-epics.ts` |
 
 Tests: `test/contract/jira-open-epics.test.ts`, `test/unit/jira-open-epics-view.test.tsx`.
