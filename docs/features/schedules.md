@@ -678,7 +678,8 @@ paused) and at each change of a Schedule. The difference, when it is more than a
   clock may have been wrong since then. No date runs that lies before the person's last click on the Schedule (Create,
   Accept, Resume, another rule) by the new time. The mark of a Schedule clicked while the clock was behind moves along with
   the clock. If the clock is then set back, the jump was the mistake, and the dates it skipped this way are still to come.
-  A click made before worfy started is not moved: how far the clock was off then is not known.
+  A click made before worfy started is not moved: how far the clock was off then is not known. In doubt worfy runs
+  nothing: a clock wrong by several different amounts within hours may leave a date with neither a run nor a line.
 - At a start nothing tells how far the clock was moved. A mark in the future goes back to now, and a kept one that has
   passed holds again. So when the clock was ahead, was set right and worfy was then closed past that mark, the dates up to
   it get neither a catch-up nor a "Missed" line.

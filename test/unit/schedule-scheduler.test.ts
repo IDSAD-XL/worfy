@@ -139,6 +139,8 @@ let departing: boolean
 let noWorktree: Error | null
 /** Whether each run ends a second after it started. */
 let quickRuns: boolean
+/** Whether PAUSED_PROJECT is on pause. */
+let onPause: boolean
 /** How long the Mac slept: both clocks go on then, and vi.setSystemTime moves only the wall clock. */
 let slept: number
 /** What the scheduler wrote to the log. */
@@ -200,7 +202,7 @@ function startScheduler(schedulerStore = storeFor(), restart?: ScheduleScheduler
   scheduler = new ScheduleScheduler({
     store: schedulerStore,
     runs,
-    projectPaused: (projectId) => projectId === PAUSED_PROJECT,
+    projectPaused: (projectId) => onPause && projectId === PAUSED_PROJECT,
     keepAwake: () => {
       let holding = false
       return {
@@ -257,6 +259,7 @@ beforeEach(() => {
   logged = []
   slept = 0
   quickRuns = false
+  onPause = true
 })
 
 afterEach(() => {
@@ -593,7 +596,11 @@ describe('ScheduleScheduler: the clock was ahead and is set back', () => {
   })
 })
 
-/** The random sequences of clock faults below: how many, from which seed, and by how much the clock goes wrong. */
+/**
+ * The random sequences of clock faults below: how many, from which seed, and by how much the clock goes wrong. Of the
+ * seeds 5000 to 5299 three (5081, 5199, 5201) lose one date: the clock was wrong by three different amounts within hours,
+ * and a mark of one of them holds again by the next. In doubt nothing runs (worfy-polish ticket 528).
+ */
 const SEQUENCES = 12
 const FIRST_SEED = 1
 const MOVES = [-26 * HOUR, -3 * HOUR, -150 * MINUTE, -HOUR, -20 * MINUTE, 20 * MINUTE, HOUR, 150 * MINUTE, 3 * HOUR, 26 * HOUR]
@@ -1022,6 +1029,102 @@ describe('ScheduleScheduler: the clock is set anew', () => {
       scheduler?.stop()
       store.remove(id)
     }
+  })
+
+  it('an hourly Schedule made by a clock behind that is set right in two steps after its first run: no catch-up either', async () => {
+    const hour = (n: number): number => Date.parse('2026-12-04T00:00:00Z') + n * HOUR
+    vi.setSystemTime(hour(9))
+    startScheduler()
+    await pass(30 * MINUTE)
+    const id = store.create(fields({ rule: HOURLY }), { kind: 'form' }).id
+    await pass(50 * MINUTE)
+    for (const name of ['one', 'two']) {
+      vi.setSystemTime(Date.now() + 90 * MINUTE)
+      store.update(id, { name })
+      await pass(5 * MINUTE)
+    }
+    expect(Date.now()).toBe(hour(13) + 30 * MINUTE)
+    expect(datesOf(id)).toEqual([hour(10)])
+    await pass(HOUR)
+    expect(datesOf(id)).toEqual([hour(10), hour(14)])
+  })
+
+  it('a click by a clock that jumped ahead by mistake: once it is set back, no date before the click runs', async () => {
+    const hour = (n: number): number => Date.parse('2026-12-04T00:00:00Z') + n * HOUR
+    vi.setSystemTime(hour(9))
+    startScheduler()
+    await pass(5 * MINUTE)
+    const id = store.create(fields({ rule: HOURLY }), { kind: 'form' }).id
+    await pass(5 * MINUTE)
+    vi.setSystemTime(Date.now() + 3 * HOUR)
+    store.update(id, { name: 'ahead' })
+    await pass(HOUR)
+    store.pause(id, { kind: 'user' })
+    store.resume(id)
+    await pass(5 * MINUTE)
+    vi.setSystemTime(Date.now() - 3 * HOUR)
+    store.update(id, { name: 'right' })
+    await pass(10 * MINUTE)
+    expect(Date.now()).toBe(hour(10) + 25 * MINUTE)
+    expect(datesOf(id)).toEqual([hour(13)])
+    await pass(HOUR)
+    expect(datesOf(id)).toEqual([hour(13), hour(11)])
+  })
+
+  it.each<[string, (id: string) => void, number[]]>([
+    ['the date that was only Skipped by it comes at its time', () => undefined, [DATE]],
+    ['no date runs from before a click since', (id) => void store.update(id, { rule: { ...DAILY, byHour: [7, 15] } }), []],
+  ])('a clock half an hour ahead that is set back, seen only past the date: %s', async (_what, act, ran) => {
+    vi.setSystemTime(DATE - 10 * MINUTE)
+    startScheduler()
+    const id = store.create(fields({ projectId: PAUSED_PROJECT }), { kind: 'form' }).id
+    await pass(15 * MINUTE)
+    expect(history(id)).toHaveLength(1)
+    // It is DATE - 25 minutes. No look comes by the timer until DATE + 10 minutes.
+    vi.setSystemTime(DATE - 25 * MINUTE)
+    onPause = false
+    await pass(35 * MINUTE)
+    act(id)
+    store.update(id, { name: 'renamed' })
+    await pass(10 * MINUTE)
+    expect(datesOf(id)).toEqual(ran)
+  })
+
+  it('another rule by a clock behind leaves the failures before it in the count (worfy-polish ticket 570)', async () => {
+    const id = scheduleAt(DATE - 3 * DAY)
+    startScheduler()
+    await pass(2 * DAY + 10 * MINUTE, FAILS)
+    expect(store.get(id).paused).toBeNull()
+    const real = Date.now()
+    vi.setSystemTime(real - 5 * HOUR)
+    store.update(id, { rule: { ...DAILY, interval: 1, byMinute: 41 } })
+    await pass(10 * MINUTE)
+    vi.setSystemTime(real + 10 * MINUTE)
+    await pass(DAY, FAILS)
+    expect(store.get(id).paused).toEqual({ kind: 'failures' })
+  })
+
+  it('half a day of runs by a clock ahead does not push out the mark of before it: what was Missed is not Missed once more', async () => {
+    const hour = (n: number): number => Date.parse('2026-12-04T00:00:00Z') + n * HOUR
+    quickRuns = true
+    vi.setSystemTime(hour(5) + MINUTE)
+    const id = store.create(fields({ rule: HOURLY }), { kind: 'form' }).id
+    const missed = (): [number, number][] => history(id).flatMap(({ plannedAt, outcome }) => (outcome?.kind === 'missed' ? [[plannedAt, outcome.count]] : []))
+    vi.setSystemTime(hour(9) + 10 * MINUTE)
+    startScheduler()
+    await pass(5 * MINUTE)
+    expect(missed()).toEqual([[hour(6), 3]])
+    vi.setSystemTime(Date.now() + 3 * DAY)
+    store.update(id, { name: 'ahead' })
+    await pass(12 * HOUR)
+    vi.setSystemTime(hour(5) + 30 * MINUTE)
+    store.update(id, { name: 'behind' })
+    await pass(10 * MINUTE)
+    vi.setSystemTime(hour(21) + 30 * MINUTE)
+    store.update(id, { name: 'right' })
+    await pass(10 * MINUTE)
+    expect(missed().filter(([date]) => date < hour(10))).toEqual([[hour(6), 3]])
+    expect(datesOf(id).slice(-1)).toEqual([hour(21)])
   })
 
   it('a clock that jumps ahead by mistake, and is set back: a date the Schedule skipped by it runs, and none runs twice', async () => {

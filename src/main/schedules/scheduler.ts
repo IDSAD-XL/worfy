@@ -594,10 +594,11 @@ export class ScheduleScheduler {
         // At the first look nothing is known: a mark in the future goes back to now, one of before may have passed again.
         const look = this.unsettled.has(schedule.id) ? (this.unsettled.get(schedule.id) ?? null) : before
         const moved = look === null ? null : movedSince(look)
+        const clicked = click.steady === null ? null : { steady: click.steady, now: Math.round(now - (steady - click.steady)) }
         try {
-          if (moved !== null && moved < -CLOCK_SLACK_MS) this.setBack(schedule, now, look!.at + moved, moved)
-          else if (schedule.handledUntil > now + CLOCK_SLACK_MS) this.setBack(schedule, now, now, 0)
-          else if (moved === null || moved > CLOCK_SLACK_MS) this.wentAhead(schedule, now, woke ? null : look, moved ?? 0, click.steady === null ? null : { steady: click.steady, now: Math.round(now - (steady - click.steady)) })
+          if (moved !== null && moved < -CLOCK_SLACK_MS) this.setBack(schedule, Math.max(look!.at + moved, clicked?.now ?? 0), moved)
+          else if (schedule.handledUntil > now + CLOCK_SLACK_MS) this.setBack(schedule, now, 0)
+          else if (moved === null || moved > CLOCK_SLACK_MS) this.wentAhead(schedule, now, woke ? null : look, moved ?? 0, clicked)
         } catch (error) {
           left.set(schedule.id, woke ? null : look)
           this.log(`[schedules] ${schedule.id}: its mark could not be moved with the clock`, error)
@@ -611,14 +612,14 @@ export class ScheduleScheduler {
   }
 
   /**
-   * The clock was set back by `moved` (negative), or was ahead when worfy ran last (0: by how much is not known): of a
-   * Schedule whose mark is in the future the dates after `looked` are still to come, but for those that had their run. So
-   * are those it skipped as the clock jumped ahead (wentAhead), as far as the clock went back again.
+   * The clock was set back by `moved` (negative), or was ahead when worfy ran last (0: by how much is not known): the dates
+   * after `looked`, the last look or a click since by the clock as it is now, are still to come, but for those that had
+   * their run. So are those the Schedule skipped as the clock jumped ahead (wentAhead), as far as the clock went back again.
    */
-  private setBack(schedule: Schedule, now: number, looked: number, moved: number): void {
+  private setBack(schedule: Schedule, looked: number, moved: number): void {
     const { id, rule, handledUntil } = schedule
     const ran = this.ranDates(id)
-    let back = handledUntil > now + CLOCK_SLACK_MS ? looked : handledUntil
+    let back = Math.min(handledUntil, looked)
     const skipped = this.skipped.get(id)
     const to = skipped === undefined ? 0 : Math.max(skipped.from, skipped.to + moved)
     if (skipped !== undefined && datesUpTo(rule, to, Math.min(skipped.to, back), ran) !== null) back = to

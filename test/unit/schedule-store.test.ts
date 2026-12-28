@@ -320,6 +320,12 @@ describe('states', () => {
     expect(store.get(id)).toMatchObject({ handledUntil: clock, resumedAt: clock })
     store.moveOn(id, NOW)
     expect(store.get(id).handledUntil).toBe(clock)
+    // The same mark, taken back and given back again, is kept once.
+    for (let time = 0; time < 12; time += 1) {
+      store.takeBack(id, NOW)
+      store.moveOn(id, clock)
+    }
+    expect(store.get(id).takenBack?.map((mark) => mark.handledUntil).sort()).toEqual([NOW, clock - HOUR, clock])
     for (let day = 1; day <= 12; day += 1) store.markHandled(id, clock + day * DAY, true)
     expect(store.get(id).takenBack?.map((mark) => mark.handledUntil)).toEqual(Array.from({ length: 10 }, (_, at) => clock + (at + 2) * DAY))
   })
