@@ -18,10 +18,53 @@ Source: review worfy-polish/535 (PR #3573), находки уровня low дв
 ## Готово, когда
 
 - [ ] Пункты 1–4: test на каждый, красный на коде 535.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/autopilot-run.test.ts test/unit/autopilot-checkpoint.test.ts test/contract/autopilot-wait.test.ts test/contract/autopilot-epics-left.test.ts` exit 0; exit 1 on the code before · mac - · 459f8d2630a051a1b7e61f0fbb8719ac2888db4d
 - [ ] Пункт 5: на каждое правило test, который краснеет без него; мутанты перечислены в «Итог».
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/autopilot-run.test.ts test/contract/autopilot-epics-left.test.ts` exit 0; the mutants of the rules exit 1 · mac - · 459f8d2630a051a1b7e61f0fbb8719ac2888db4d
 - [ ] `docs/features/autopilot.md:80` и русская страница верны. CI PR-а зелёный.
 
 ## Где в коде
 
 - `src/main/autopilot/run.ts`, `journal.ts`, `checkpoint.ts`; `src/main/agent/orchestrator.ts`
 - test-ы: `test/unit/autopilot-run.test.ts`, `autopilot-checkpoint.test.ts`, `test/contract/autopilot-epics-left.test.ts`, `autopilot-faults-process.test.ts`
+
+## Итог
+
+Пункты 1–5 сделаны. Пункт 4 сделан иначе, чем предложено; почему — ниже.
+
+1. **Cancel после Start now.** `takeNow` получил вопрос «продолжать?» и задаёт его прямо перед прерыванием, без единого `await` между ними. На «нет» он ничего не трогает: ход человека,
+   его фоновые задачи и очередь остаются, run заканчивается `start-cancelled`. Если Vendor после Cancel отказал, причина тоже `start-cancelled`, а не `start-refused`. Прежний run, который
+   ещё ждёт свои фоновые задачи, теперь уступает место тоже только после этого вопроса: отменённый Start now его не обрывает.
+2. **Своя уборка очереди.** id уходит из `run.waiting` до `removeQueued`. До правки run с gate queue заканчивался `no-ready-wave`, пока ход gate queue ещё шёл.
+3. **Пометка Unknown side effects.** Её снимает строка `ticket-status` с `done`: в памяти, при чтении журналов и на любом Epic. Если Ticket закрыли, когда run не шёл, строку пишет старт
+   следующего run-а. Resume и Discard не дают новой пометки Ticket-у, который уже закрыт.
+4. **Граница 30 журналов.** Её больше нет: старт читает журналы всех run-ов Project-а (`readPastRuns`). Предложенное правило «30 без отменённых и последний run каждого Epic» не держит
+   обещание кнопки: последним run-ом Epic может быть отменённый старт или run по названным Tickets, а остаток записан в более раннем журнале. Пометка и вовсе живёт, пока её не проверят.
+   `listRuns` и раньше читал и разбирал каждый файл, теперь это делается один раз вместо двух. Оценка длительности Wave по-прежнему берёт 30 последних run-ов.
+5. **Правила без test-ов** получили test-ы, мутанты перечислены ниже.
+
+Что стоит знать:
+
+- **I3 с этой правкой держится, но с одним новым исключением.** Run может один раз, сразу после `run-started`, написать `done` о Ticket, на котором прежний run оставил пометку: эта смена статуса
+  случилась до него. Для Ticket без пометки такая строка по-прежнему нарушение. I10 считает `done` концом пометки. I3 различает Tickets по номеру без Epic, как и раньше.
+- После остановки run-а состояние в памяти держит пометку закрытого Ticket до следующего старта. Человек её не видит: карточка рисует пометку, только пока Ticket в работе.
+- Время старта с сотнями журналов не измерено.
+
+qmd нашёл: ADR-0099 (run ждёт Orchestrator; Cancel не трогает ход, очередь и задачи человека), ADR-0051 (после graceful Stop Tickets остаются человеку), Ticket 07 Epic-а
+worfy-autopilot-queue и Ticket 535. Правка им не противоречит, ADR не менялся.
+
+Test-ы пунктов 1–4 на коде `main` до правки красные (25 упавших в четырёх файлах), с правкой зелёные.
+
+Мутанты: 26, все красные. Каждый — одно правило в коде, убранное или вывернутое.
+
+- Пункт 5, `run.ts`, `messageRemoved`: живая фоновая задача; graceful Stop; убранное сообщение gate queue; `requestStop` до чтений конца; claims, которых watch ещё не видел. Force stop во время
+  проверок старта (`begin`). Discard оборванного run-а другого Epic (`rememberLeft`). Checked, include во время старта другого Epic (`checkedAtStart`) и перед следующим Epic очереди. Пометки и
+  неизвестные claims чужого Epic (`readLeft`).
+- Пункт 1: вопрос без Stop; без Force stop; отказ Vendor после Cancel; `takeNow` без вопроса; прежний run уступает до вопроса.
+- Пункт 2: id остаётся в `run.waiting`.
+- Пункт 3: `statusChanges`; watch; watch и в конце Wave; после ожидания Orchestrator; следующий Epic очереди; строки старта; `freshMarks`; `checkpoint.ts`.
+- Пункт 4: только 30 журналов.
+
+Один мутант сначала выжил: «watch и в конце Wave», он писал строку `done` дважды. Для него добавлен test.
+
+Не запускались: gate fast и весь набор test-ов (на этом Mac запрещены, решает CI), e2e, окно приложения, Windows, Linked machine, настоящий Vendor.
