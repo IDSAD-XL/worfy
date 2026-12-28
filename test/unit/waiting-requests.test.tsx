@@ -35,15 +35,18 @@ const PERMISSION: AgentEvent = {
 /** What main answers `agent.requests` with, and every call the renderer made. */
 let open: AgentEvent[]
 let asked: string[]
+/** Main answers `agent.requests` with an error. */
+let refusing: boolean
 
 beforeEach(() => {
   vi.resetModules()
   open = []
   asked = []
+  refusing = false
   ;(globalThis as { worfy?: WorfyBridge }).worfy = {
     invoke: (channel: string) => {
       asked.push(channel)
-      return Promise.resolve(channel === 'agent.requests' ? { ok: true, value: { requests: open } } : { ok: false, error: `no ${channel}` })
+      return Promise.resolve(channel === 'agent.requests' && !refusing ? { ok: true, value: { requests: open } } : { ok: false, error: `no ${channel}` })
     },
     on: () => 1,
     off: () => undefined,
@@ -68,7 +71,7 @@ describe('useWaitingRequests', () => {
     expect(useSessionLogs.getState().logs.s?.events.map((each) => each.type)).toEqual(['question_request'])
   })
 
-  it('asks nothing while the window holds the open request, and nothing at once for a Session that is not at needs_permission', async () => {
+  it('asks nothing at once, whether the window holds the open request or the Session is not at needs_permission', async () => {
     const { useWaitingRequests, acceptAgentEvent } = await modules()
     acceptAgentEvent({ sessionId: 's', event: PERMISSION })
     const { result } = renderHook(() => useWaitingRequests('s', 'needs_permission'))
@@ -152,12 +155,63 @@ describe('useWaitingRequests', () => {
     expect(asked).toEqual([])
   })
 
-  it('a Session that is not at needs_permission, with its request already in this window: asks main nothing', async () => {
+  // worfy-polish ticket 518: the window loaded between two requests and has the later one only.
+  it.each(['idle', 'needs_permission'])('a Session at %s with a later request in this window: asks main once on opening, and the earlier one is there', async (state) => {
+    open = [PERMISSION, QUESTION]
     const { useWaitingRequests, acceptAgentEvent, ASK_OPEN_REQUESTS_AFTER_MS } = await modules()
     acceptAgentEvent({ sessionId: 's', event: QUESTION })
-    renderHook(() => useWaitingRequests('s', 'idle'))
+    const { result } = renderHook(() => useWaitingRequests('s', state))
+    await waitFor(() => expect(result.current).toMatchObject({ permissions: 1, questions: [{ requestId: 'q-1' }], unseen: false, unread: false }))
+    // Answered here, the Session goes on: nothing more is asked.
+    open = []
+    act(() => acceptAgentEvent({ sessionId: 's', event: { type: 'question_resolved', requestId: 'q-1', outcome: 'declined', answers: {} } }))
     await act(() => new Promise((resolve) => setTimeout(resolve, ASK_OPEN_REQUESTS_AFTER_MS + 150)))
-    expect(asked).toEqual([])
+    expect(asked).toEqual(['agent.requests'])
+  })
+
+  // worfy-polish ticket 518: a refusal is no answer that there is nothing.
+  it('main refuses to say: `unread`, not `unseen`, and it is asked again until it answers', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      open = [PERMISSION]
+      refusing = true
+      const { useWaitingRequests, ASK_AGAIN_AFTER_MS, ASK_OPEN_REQUESTS_AFTER_MS } = await modules()
+      const pass = (time: number) => act(() => vi.advanceTimersByTimeAsync(time))
+      const { result, unmount } = renderHook(() => useWaitingRequests('s', 'needs_permission'))
+      await pass(ASK_OPEN_REQUESTS_AFTER_MS)
+      expect(result.current).toMatchObject({ permissions: 0, unseen: false, unread: true })
+      await pass(ASK_AGAIN_AFTER_MS[0])
+      expect(asked).toHaveLength(2)
+      expect(result.current.unread).toBe(true)
+      refusing = false
+      await pass(ASK_AGAIN_AFTER_MS[1])
+      expect(result.current).toMatchObject({ permissions: 1, unseen: false, unread: false })
+      await pass(60_000)
+      expect(asked).toHaveLength(3)
+      unmount()
+    } finally {
+      vi.useRealTimers()
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('a view that closes asks no more', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      refusing = true
+      const { useWaitingRequests } = await modules()
+      const { unmount } = renderHook(() => useWaitingRequests('s', 'needs_permission'))
+      await act(() => vi.advanceTimersByTimeAsync(300))
+      expect(asked).toHaveLength(1)
+      unmount()
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(asked).toHaveLength(1)
+    } finally {
+      vi.useRealTimers()
+      vi.restoreAllMocks()
+    }
   })
 
   it('main has no open request either: `unseen`, so the view says what the Session waits for', async () => {

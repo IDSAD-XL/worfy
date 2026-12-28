@@ -56,7 +56,7 @@ export interface PrReviewDraftsAccess {
   inbox?: () => Pick<PrInbox, 'refresh'>
   /** Whether the PR is in the Project's PR inbox; absent — it is not. */
   inInbox?: (projectId: string, repo: string, number: number) => boolean
-  /** Tells every window but `by`, whose person did it, that a comment of the draft was saved or deleted; absent — none. */
+  /** Tells every window but `by`, whose person did it, that the draft was started, changed, submitted or discarded; absent — none. */
   changed?: (pull: { projectId: string; repo: string; number: number }, by: unknown) => void
 }
 
@@ -67,7 +67,8 @@ export function prReviewHandlers(access: PrReviewDraftsAccess = sharedAccess): H
       const root = access.root(projectId)
       return settledOf(access, { projectId, root, repo, number }, await access.drafts().draft(root, repo, number))
     }),
-    // The other windows read the draft again: a popover open there on a comment changed or deleted here closes.
+    // The other windows read the draft again after each change of it: a popover open there on a comment changed or deleted
+    // here closes, and Finish review of a review submitted or discarded here is not offered (worfy-polish ticket 541).
     defineHandler(prReviewSaveComment, async ({ projectId, repo, number, head, ref, comment, anchor }, { event }) => {
       const answer = await access.drafts().saveComment(access.root(projectId), repo, number, { head, ref, comment, anchor })
       access.changed?.({ projectId, repo, number }, event.sender)
@@ -78,20 +79,30 @@ export function prReviewHandlers(access: PrReviewDraftsAccess = sharedAccess): H
       access.changed?.({ projectId, repo, number }, event.sender)
       return answer
     }),
-    defineHandler(prReviewSetViewed, ({ projectId, repo, number, head, path, blob }) => access.drafts().setViewed(access.root(projectId), repo, number, head, path, blob)),
-    defineHandler(prReviewDiscard, ({ projectId, repo, number }) => access.drafts().discard(access.root(projectId), repo, number)),
+    defineHandler(prReviewSetViewed, async ({ projectId, repo, number, head, path, blob }, { event }) => {
+      const answer = await access.drafts().setViewed(access.root(projectId), repo, number, head, path, blob)
+      access.changed?.({ projectId, repo, number }, event.sender)
+      return answer
+    }),
+    defineHandler(prReviewDiscard, async ({ projectId, repo, number }, { event }) => {
+      const answer = await access.drafts().discard(access.root(projectId), repo, number)
+      access.changed?.({ projectId, repo, number }, event.sender)
+      return answer
+    }),
     defineHandler(prReviewDrafts, ({ projectId }) => access.drafts().list(access.root(projectId))),
-    defineHandler(prReviewStart, async ({ projectId, repo, number, head, files, restart }) => {
+    defineHandler(prReviewStart, async ({ projectId, repo, number, head, files, restart }, { event }) => {
       const github = access.github?.(projectId)
       const root = access.root(projectId)
       const answer = await access.drafts().start(root, repo, number, { head, files, restart, viewed: github === undefined ? null : () => viewedOnGithub(github, repo, number) })
+      access.changed?.({ projectId, repo, number }, event.sender)
       return settledOf(access, { projectId, root, repo, number }, answer)
     }),
     defineHandler(prReviewAgentReview, ({ projectId, repo, number, head, fill }) => agentOf(access).start({ projectId, root: access.root(projectId), repo, number, head, fill })),
     defineHandler(prReviewStopAgent, ({ projectId, repo, number }) => agentOf(access).stop({ projectId, root: access.root(projectId), repo, number })),
     defineHandler(prReviewCheck, ({ projectId, repo, number, event, body, comments }) => submitterOf(access).check(access.root(projectId), repo, number, { event, body, comments })),
-    defineHandler(prReviewSubmit, async ({ projectId, repo, number, event, body, comments, removed, commit, head }) => {
+    defineHandler(prReviewSubmit, async ({ projectId, repo, number, event, body, comments, removed, commit, head }, { event: call }) => {
       const answer = await submitterOf(access).submit(access.root(projectId), repo, number, { event, body, comments, removed, commit, head })
+      access.changed?.({ projectId, repo, number }, call.sender)
       // GitHub has the review: the PR inbox reads the PR now, not at its next turn, so its approvals chip counts it.
       if (answer.outcome === 'submitted' || answer.outcome === 'already-submitted')
         void access

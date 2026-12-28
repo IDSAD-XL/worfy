@@ -121,7 +121,7 @@ export function BrowserSidebar({ id, viewport, onClose }: { id: string; viewport
       aria-label="Browser settings"
       onKeyDown={(event) => {
         // Esc closes the sidebar and nothing else (the Esc of an active Node, of Focus mode).
-        if (event.key !== 'Escape') return
+        if (event.key !== 'Escape' || event.nativeEvent.isComposing) return
         event.preventDefault()
         event.stopPropagation()
         onClose()

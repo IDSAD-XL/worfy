@@ -21,7 +21,7 @@ import { Button } from '../theme/Button'
 import { Chip } from '../theme/Chip'
 import { madeStoryKey } from './open'
 import { questionName } from './story-answers'
-import { SHOWN_LINES } from './story-build'
+import { SHOWN_LINES, stopRefusal } from './story-build'
 import './line-question.css'
 import './story-progress.css'
 
@@ -29,7 +29,8 @@ import './story-progress.css'
 type Run =
   /** `lost`: the connection to the Linked machine went while it answered; the field shows why, with the question kept. */
   | { kind: 'idle'; lost?: string }
-  | { kind: 'running'; questionId: string; lines: string[]; stopping: boolean }
+  /** `stopRefused`: why the last Stop did not go through; the agent goes on, and Stop can be pressed again. */
+  | { kind: 'running'; questionId: string; lines: string[]; stopping: boolean; stopRefused?: string | undefined }
   | { kind: 'stopped' }
   | { kind: 'failed'; reason: string }
   | { kind: 'unavailable'; reason: string }
@@ -113,8 +114,12 @@ export function LineQuestion({ projectId, story, about, code, onAnswer, onClose,
 
   const stop = (): void => {
     if (run.kind !== 'running' || run.stopping) return
-    setRun({ ...run, stopping: true })
-    void invoke('stories.stop', { storyId: run.questionId })
+    const { questionId } = run
+    setRun({ ...run, stopping: true, stopRefused: undefined })
+    void invoke('stories.stop', { storyId: questionId }).then((result) => {
+      const stopRefused = stopRefusal(result, labels.nothingToStop)
+      if (stopRefused !== null) setRun((now) => (now.kind === 'running' && now.questionId === questionId ? { ...now, stopping: false, stopRefused } : now))
+    })
   }
 
   // ⌘↩ or Ctrl+↩ asks; Esc closes the field, and the view stays (it leaves Esc in a text field alone).
@@ -122,7 +127,7 @@ export function LineQuestion({ projectId, story, about, code, onAnswer, onClose,
     if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
       event.preventDefault()
       void ask()
-    } else if (event.key === 'Escape') {
+    } else if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
       event.preventDefault()
       onClose()
     }
@@ -178,6 +183,11 @@ export function LineQuestion({ projectId, story, about, code, onAnswer, onClose,
             </li>
           ))}
         </ol>
+        {run.stopRefused === undefined ? null : (
+          <p className="w-story-progress__reason" role="alert" data-testid="story-stop-refused">
+            {labels.stopRefused}: {run.stopRefused}
+          </p>
+        )}
       </div>
     )
   }

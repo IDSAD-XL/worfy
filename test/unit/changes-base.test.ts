@@ -3,7 +3,8 @@
 // `origin/HEAD` points to, `origin/main`; a repository without `origin` in a `local-green` Project takes the local
 // branch. The repository is a set of refs the probe answers from.
 import { describe, expect, it } from 'vitest'
-import { localName, pickBase, safeRef, type RefProbe } from '../../src/main/changes/base'
+import { gitProbe, localName, mergeBase, pickBase, safeRef, type RefProbe } from '../../src/main/changes/base'
+import type { ChangesGit, GitRead } from '../../src/main/changes/git'
 
 /** A probe over `refs`: a ref exists when it is listed; `origin/HEAD` points to `head`. */
 function repo(refs: string[], head: string | null = null): RefProbe & { asked: string[] } {
@@ -59,5 +60,29 @@ describe('the base of the changes', () => {
     expect(localName('refs/remotes/origin/release/1.0')).toBe('release/1.0')
     expect(safeRef('--output=/tmp/x')).toBe(false)
     expect(safeRef('origin/main')).toBe(true)
+  })
+})
+
+// worfy-polish ticket 522: a git stopped by the time limit was taken for "no such ref" and "no common commit".
+describe('git that gives no answer', () => {
+  const answer = (read: Partial<GitRead>): ChangesGit => async () => ({ code: 0, stdout: '', bytes: 0, truncated: false, stderr: '', ...read })
+  const STOPPED = answer({ code: null, stderr: 'git did not end in 30000 ms' })
+
+  it('is an error with the words of git, not a ref that is not there, for each question of the base', async () => {
+    const probe = gitProbe('/repo', STOPPED)
+    await expect(probe.exists('origin/main')).rejects.toThrow('git did not end in 30000 ms')
+    await expect(probe.originHead()).rejects.toThrow('git did not end in 30000 ms')
+    await expect(probe.hasOrigin()).rejects.toThrow('git did not end in 30000 ms')
+    await expect(pickBase({ mainBranch: 'origin/develop' }, probe)).rejects.toThrow('git did not end in 30000 ms')
+    // Never asked of git: no answer is missing.
+    expect(await probe.exists('--output=x')).toBe(false)
+  })
+
+  it('is an error of the merge base too; git that answers without a commit says that there is none', async () => {
+    const sha = 'a'.repeat(40)
+    await expect(mergeBase('/repo', 'main', 'demo/01', STOPPED)).rejects.toThrow('git did not end in 30000 ms')
+    expect(await mergeBase('/repo', 'main', 'demo/01', answer({ code: 1 }))).toBeNull()
+    expect(await mergeBase('/repo', 'main', 'demo/01', answer({ stdout: `${sha}\n` }))).toBe(sha)
+    expect(await gitProbe('/repo', answer({ code: 128 })).exists('origin/main')).toBe(false)
   })
 })

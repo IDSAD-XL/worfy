@@ -335,6 +335,21 @@ describe('the Asks of a Project through asks.get and asks.changed', () => {
     expect(window.sent.filter((list) => list.projectId === ALPHA).map((list) => list.asks[0]?.text)).toEqual(['first', 'third'])
   })
 
+  it('a window refused as the sources could not be read gets the first list there is, once (worfy-polish ticket 518)', async () => {
+    hub.close()
+    let broken = true
+    hub = new Hub({ ...sources(), read: () => (broken ? Promise.reject(new Error('EBUSY')) : Promise.resolve(state.get(ALPHA) ?? empty())) })
+    const window = makeWindow(1)
+    await expect(asks(window, ALPHA)).rejects.toThrow('could not be read')
+    broken = false
+    change(ALPHA, (each) => each.sessions.push(asking('s1', 'Which way?')))
+    await pass(2 * SECOND)
+    expect(window.sent.filter((list) => list.projectId === ALPHA).map((list) => list.asks.map((ask) => ask.text))).toEqual([['Which way?']])
+    changed!(ALPHA)
+    await pass(2 * SECOND)
+    expect(window.sent.filter((list) => list.projectId === ALPHA)).toHaveLength(1)
+  })
+
   it('refuses a Project not in the list, and a call that comes from no window', async () => {
     const result = await call('asks.get', makeWindow(1), { projectId: 'gone-00000000' })
     expect(result.ok).toBe(false)
@@ -792,6 +807,44 @@ describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of th
     await pass(2 * SECOND)
     expect(last(BETA)).toEqual(['Bash: pnpm publish'])
     expect(last(ALPHA)).toEqual([])
+  })
+
+  // worfy-polish ticket 518: one unreadable file is no reason to hide a permission request.
+  it.each<[string, (parts: Parts, fail: () => never) => Partial<Parts>]>([
+    ['the journal of Autopilot', (parts, fail) => ({ journal: { ...parts.journal, newest: async () => fail() } })],
+    ['the state of Autopilot', (_parts, fail) => ({ autopilot: async () => fail() })],
+    ['the Tickets', (parts, fail) => ({ workflow: { ...parts.workflow, model: async () => fail() } })],
+    ['the Schedules', (parts, fail) => ({ schedules: Object.assign(Object.create(parts.schedules) as Parts['schedules'], { list: fail }) })],
+    ['the pull requests', (parts, fail) => ({ prInbox: { ...parts.prInbox, snapshot: fail } })],
+    ['the layout', (parts, fail) => ({ nodes: { ...parts.nodes!, archived: fail } })],
+    ['the Acceptance service', (_parts, fail) => ({ acceptance: async () => ({ subscribe: async () => fail(), unsubscribe: () => true }) })],
+  ])('%s cannot be read: the other sources give their Asks, and the log says why', async (_name, broken) => {
+    const h = standIns()
+    h.open = [PERMISSION]
+    h.views = [
+      { projectId: ALPHA, nodeId: 'n1', kind: 'product', sessionId: 's1', state: 'idle' },
+      { projectId: ALPHA, nodeId: 'n2', sessionId: 's2', state: 'closed', restart: { at: T0, reason: 'worfy was restarted' } },
+    ]
+    h.sessions[0] = { ...h.sessions[0]!, sessionId: 's1' }
+    h.parts.sessions.find = (id: string) => (id === 's1' ? ({ openRequests: () => h.open, backgroundTasks: () => [] } as never) : undefined)
+    const told: unknown[] = []
+    h.parts = { ...h.parts, ...broken(h.parts, () => { throw new Error('EACCES') }), log: (_message, error) => told.push((error as Error).message) }
+    const { first } = await start(h)
+    expect(first.asks.map((ask) => ask.kind)).toEqual(['permission', 'session-cut-off'])
+    if (_name !== 'the pull requests') expect(told).toContain('EACCES')
+  })
+
+  it("the journal of Autopilot is read again at the next build after a read that failed (worfy-polish ticket 518)", async () => {
+    const h = standIns()
+    let broken = true
+    const failed = [{ at: new Date(T0).toISOString(), run: 'run-1', project: ALPHA, epic: 'demo', kind: 'run-stopped', reason: 'turn-error' }] as unknown as JournalEvent[]
+    h.parts = { ...h.parts, log: () => undefined, journal: { ...h.parts.journal, newest: () => (broken ? Promise.reject(new Error('EBUSY')) : Promise.resolve(failed)) } }
+    const { window, first } = await start(h)
+    expect(first.asks).toEqual([])
+    broken = false
+    h.pr(ALPHA)
+    await pass(2 * SECOND)
+    expect(window.sent.at(-1)?.asks.map((ask) => ask.kind)).toEqual(['run-failed'])
   })
 
   it("a Session's `state: error` gives its Resume Ask with the event's words; one already in error is dated when first seen", async () => {

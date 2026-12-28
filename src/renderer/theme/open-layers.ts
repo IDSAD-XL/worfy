@@ -25,14 +25,17 @@ export const KIT_POPUP_ATTRIBUTE = 'data-kit-popup'
  */
 const CLOSING_SELECTOR = '[data-closed], [data-ending-style]'
 
-/** Whether `element` is not inside a hidden subtree: the views of the shell stay mounted and hidden. */
-function shown(element: Element): boolean {
-  return element.closest('[hidden]') === null
+/**
+ * Whether `element` is not inside a hidden subtree: the views of the shell stay mounted and hidden, and the Canvas not
+ * yet laid out is drawn unseen (`data-unshown`, shell/AppShell.tsx).
+ */
+export function isShown(element: Element): boolean {
+  return element.closest('[hidden], [data-unshown]') === null
 }
 
 /** Whether `element` is shown and not a popup on its way out. */
 function open(element: Element): boolean {
-  return shown(element) && !element.matches(CLOSING_SELECTOR)
+  return isShown(element) && !element.matches(CLOSING_SELECTOR)
 }
 
 /** Whether `element` is an open layer: a layer in the page, neither hidden, inside a hidden view nor closing. */

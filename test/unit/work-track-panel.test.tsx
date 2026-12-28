@@ -19,6 +19,7 @@ import type { WorkTrackView } from '../../src/shared/ipc/work-track'
 import { REASONS } from '../../src/shared/usage/share-estimate.mjs'
 import type { Period, SessionInfo, WorkFact } from '../../src/shared/work-track/facts'
 import { summarize } from '../../src/shared/work-track/summary'
+import { EpicOverviewScreen } from '../../src/renderer/epic-overview/EpicOverview'
 import { openOrchestratorModes } from '../../src/renderer/autopilot/start-modal'
 import { RunsView } from '../../src/renderer/flight-recorder/RunsView'
 import { resetRunHistory, useRunHistory } from '../../src/renderer/flight-recorder/store'
@@ -220,8 +221,8 @@ const settle = () =>
   })
 
 /** The Runs tab on Work track, the Day of Wednesday 4 November, the Subagents of the Orchestrator unfolded. */
-async function openDay(): Promise<HTMLElement> {
-  render(<RunsView activeProjectId={PROJECT} />)
+async function openDay(screenOf = <RunsView activeProjectId={PROJECT} />): Promise<HTMLElement> {
+  render(screenOf)
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Work track' }))
   })
@@ -303,7 +304,7 @@ describe('the summary of the period', () => {
   })
 })
 
-const DAY_PERIOD = { kind: 'day', start: new Date(2026, 10, 4).toISOString() }
+const DAY_PERIOD = { kind: 'day', start: new Date(2026, 10, 4).toISOString(), timeZone: new Intl.DateTimeFormat().resolvedOptions().timeZone }
 const ledgerCalls = (calls: readonly { channel: string; input: unknown }[]) => calls.filter((call) => call.channel === 'ledger.read').map((call) => call.input)
 const cells = (row: Element): (string | null)[] => [...row.querySelectorAll('td')].map((cell) => cell.textContent)
 
@@ -735,5 +736,52 @@ describe('the Span panel', () => {
       fireEvent.keyDown(document.body, { key: 'Escape' })
     })
     expect(useNavigation.getState().view).toBe('canvas')
+  })
+})
+
+describe('the panels and the keyboard (worfy-polish ticket 530)', () => {
+  /** The views as the shell keeps them: mounted, the ones left with `hidden`. */
+  function Shell() {
+    const shown = useNavigation((state) => state.view)
+    return (
+      <>
+        <div hidden={shown !== 'history'}>
+          <RunsView activeProjectId={PROJECT} />
+        </div>
+        <div hidden={shown !== 'epic-overview'}>
+          <EpicOverviewScreen activeProjectId={PROJECT} />
+        </div>
+      </>
+    )
+  }
+  const esc = (): Promise<void> => act(async () => void fireEvent.keyDown(document.body, { key: 'Escape' }))
+
+  it.each([
+    ['the Span panel', 'work-track-panel', () => clickSpan('subagent:s-orch:a1')],
+    ['«Where the Limits went»', 'work-track-limits-panel', () => openLimits()],
+  ])('%s left open in Runs takes no Esc of the view on screen, and closes on one when Runs is back', async (_what, testId, open) => {
+    fakeMain()
+    await openDay(<Shell />)
+    await open()
+    await act(async () => setView('epic-overview'))
+    await settle()
+    await esc()
+    expect(useNavigation.getState().view).toBe('canvas')
+    expect(screen.queryByTestId(testId)).not.toBeNull()
+    await act(async () => setView('history'))
+    await esc()
+    expect(screen.queryByTestId(testId)).toBeNull()
+    expect(useNavigation.getState().view).toBe('history')
+  })
+
+  it('✕ of «Where the Limits went» gives the focus back to the total', async () => {
+    fakeMain()
+    await openDay()
+    const panel = await openLimits()
+    const close = within(panel).getByRole('button', { name: 'Close Where the Limits went' })
+    act(() => close.focus())
+    await act(async () => void fireEvent.click(close))
+    expect(screen.queryByTestId('work-track-limits-panel')).toBeNull()
+    expect(document.activeElement).toBe(screen.getByTestId('work-track-limits-total'))
   })
 })

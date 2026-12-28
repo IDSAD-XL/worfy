@@ -39,6 +39,8 @@
   line-height: 18px;
   font-weight: 600;
   overflow-wrap: anywhere;
+  /* A question may hold a list, one item per line. */
+  white-space: pre-line;
 }
 
 .w-question__body {

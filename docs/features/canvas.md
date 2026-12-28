@@ -58,7 +58,7 @@ out N of M, the Sessions history. On this Machine it shows only after 300 ms, so
 6. Otherwise: the Canvas pans.
 
 **Active Node.** A plain click on a Node that can be selected selects it and makes it active. A click on the empty plane, a press outside the Node,
-Esc outside a Terminal, or losing the selection ends it. A Card takes the mouse only while it is active. No Card takes
+Esc outside a Terminal, or losing the selection ends it. Esc in another view leaves the active Node of the Canvas behind it active. A Card takes the mouse only while it is active. No Card takes
 the mouse during a drag, a resize or a pan.
 
 **Canvas menu.** It holds "New browser", "New terminal", then "Tidy up", "Arrange by Epic" and "Re-pack". The arrows and
@@ -74,8 +74,9 @@ covers nothing, otherwise the one that covers least. A pinned selection always g
 - **Delete.** It is inactive with the tooltip "This cannot be deleted" when nothing selected can go.
 - Pin and Add tag are for the Nodes the Layout holds. With only Tickets or Epic frames selected they are inactive, with
   the tooltips "This cannot be pinned" and "This cannot be tagged"; in a mixed selection they take the other Nodes.
-- What main refuses of Delete, Pin or a tag shows in the toolbar while the same Nodes stay selected. A refused new Node, and
-  Keep, Hide or Remove refused in the header of a Session Node, show in a toast with the reason.
+- What main refuses of Delete, Pin or a tag shows in the toolbar while the same Nodes stay selected. Any other
+  gesture main refuses says so in an error toast with the reason, one at a time: `Could not move the Node: …`, `Could not hide
+  the Session: …`, `Could not save the change: …`. An added image and the text of a Note say it in their own places.
 - **Show family.** With one selected Node that has a Family, the camera fits the Family without zooming in. It skips
   members hidden by a tag filter and also works on a read-only screen.
 
@@ -156,16 +157,19 @@ for a deletion it gives both ("Note “Buy milk” is on the Canvas again; delet
 Trash"). Note text has its own undo inside the Note; a text an agent replaced is not in it, and the agent can put it
 back ([Cards](cards.md)).
 
-**Trash.** Cards, Notes, Terminals, Session Nodes and images can be deleted. Locked Nodes, such as the Orchestrator and
-HANDOFF, cannot, and neither can a Session Node with a running Session. Deleted Nodes wait for 3 days in the Trash,
-opened by the button at the bottom centre, newest first, each with Restore. Restore brings the Node back with the same
-id, at its old place if clear, otherwise at the nearest clear place. A Session that got another Node since, continued in a
-terminal or shown from the history, is not restored: the refusal says whether that Node is on the Canvas, hidden or in the
-Archive. A Node that was there beside it when it was deleted, such as the Orchestrator's, is no reason to refuse. A Card moves with its files and data, and an image with its file unless another Node shows it.
-A row gives the Node's kind and title. A Session is called by the name its Node showed when it was deleted; a refused ⌘Z
-of the deletion says the same name. A Node with no title reads "Terminal without a title". So does a Session whose Node
-showed no name, only "New session" or its id, and one deleted in an older worfy, which did not keep the name. A Linked
-machine reads the name of a Session with its Masked values hidden, as on the Canvas ([Masking](masking.md)).
+**Trash.** Cards, Notes, Terminals, Session Nodes and images can be deleted. Locked Nodes, such as the Orchestrator
+and HANDOFF, cannot, and neither can a Session Node with a running Session. Deleted Nodes wait for 3 days in the
+Trash, opened by the button at the bottom centre, newest first, each with Restore. The list is read again each time
+the popover opens: it says `Reading…` before the first answer, and `The Trash could not be read: …` with the reason,
+over the rows it knew, when the read fails. Restore brings the Node back with the same id, at its old place if clear,
+otherwise at the nearest clear place. A Session that got another Node since, continued in a terminal or shown from the
+history, is not restored: the refusal says whether that Node is on the Canvas, hidden or in the Archive. A Node that
+was there beside it when it was deleted, such as the Orchestrator's, is no reason to refuse. A Card moves with its
+files and data, and an image with its file unless another Node shows it. A row gives the Node's kind and title. A
+Session is called by the name its Node showed when it was deleted; a refused ⌘Z of the deletion says the same name. A
+Node with no title reads "Terminal without a title". So does a Session whose Node showed no name, only "New session"
+or its id, and one deleted in an older worfy, which did not keep the name. A Linked machine reads the name of a
+Session with its Masked values hidden, as on the Canvas ([Masking](masking.md)).
 
 **Archive.** worfy takes finished Session Nodes off the Canvas by itself, and nothing is deleted. The rule runs when the
 Project's Layout is first read and every 10 minutes. It takes a Session Node whose Session is not live, without Keep,
@@ -273,7 +277,7 @@ each Linked machine ([ADR-0066](../adr/0066-read-only-access-for-a-linked-machin
 | Module | What it holds |
 | --- | --- |
 | `src/shared/layout/types.ts` | Node, Layout and the schema of operations, with limits |
-| `src/shared/layout/free-place.ts` | The no-overlap rule: `NODE_GAP`, nearest clear shift, how a resize stops |
+| `src/shared/layout/free-place.ts` | The no-overlap rule: `NODE_GAP`, nearest clear shift, how a resize stops; the nearest shift right and down of a Subagent tree |
 | `src/shared/layout/derived.ts` | Which Nodes are on the plane, and the ids of Derived Nodes |
 | `src/main/layout/store.ts` | `LayoutStore`: applies operations, refuses, settles Nodes, saves `layout.json` |
 | `src/main/layout/save-retry.ts` | The next try of a write that failed, for the Layout and the camera, and the words of the reason |
@@ -307,7 +311,9 @@ each Linked machine ([ADR-0066](../adr/0066-read-only-access-for-a-linked-machin
 checks the operation against the schema and its rules, settles the Node with `settle`, raises the revision and saves
 after 250 ms of quiet, at most 1000 ms after the first change. It broadcasts `layout.changed`, and `acceptLayoutState`
 keeps the highest revision. A refused operation puts the Nodes back at main's places;
-`src/renderer/canvas/said-refusal.ts` says why for a gesture with no place of its own to say it.
+the `apply` of `src/renderer/canvas/Canvas.tsx` says why through `src/renderer/canvas/said-refusal.ts`, unless the caller
+shows the refusal itself or nobody waits for the change, as for the address a page went to (`said` of
+`src/renderer/canvas/layout-ops.ts`).
 
 **Data flow of a refused Note text.** The Canvas's `apply` resolves to the reason of a refusal. `NoteNode` then keeps
 the text in the window's localStorage with the texts it was typed over. `useResendUnsaved` reads main's Layout anew
@@ -332,6 +338,7 @@ else's change.
   covers a Layout that cannot be written, and `test/unit/canvas-not-saved-toast.test.tsx` its toast. The question before a
   quit is in `test/unit/quit-grace.test.ts` and `test/unit/quitting-dialog.test.tsx`.
 - `test/unit/free-place.test.ts`: the no-overlap rule.
+- `test/unit/subagent-tree-places.test.tsx`: the places of the Subagent trees, and the work to find them.
 - `test/unit/snapping.test.ts`, `test/e2e/snapping.spec.ts`: snapping.
 - `test/unit/arrow-nudge.test.tsx`: the arrow keys.
 - `test/unit/wheel-router.test.ts`, `test/e2e/wheel-over-nodes.spec.ts`: the wheel.

@@ -7,14 +7,14 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import type { JiraScreen } from '../../src/shared/ipc/jira'
 import type { TriageRun, TriageView } from '../../src/shared/jira/triage'
-import type { JiraEpic, JiraRow } from '../../src/shared/jira/types'
+import type { JiraEpic } from '../../src/shared/jira/types'
 import { ms } from '../time-scale'
 
 const SHOP = 'shop-0000000a'
 const ID = '10056'
 const ONE = { projectId: SHOP, id: ID }
 const NOW = Date.parse('2026-12-27T10:00:00Z')
-const ROW: JiraRow = { id: ID, key: 'ST-1', title: 'Export of reports', status: { name: 'To Do', category: 'new' }, updated: '2026-12-24T01:25:00.000Z' }
+const ROW: JiraScreen['inWork'][number] = { id: ID, key: 'ST-1', title: 'Export of reports', status: { name: 'To Do', category: 'new' }, updated: '2026-12-24T01:25:00.000Z', startedAt: '2026-12-27T08:00:00.000Z' }
 const EPIC: JiraEpic = { ...ROW, type: 'Epic', epic: true, url: 'https://example.atlassian.net/browse/ST-1', readAt: '2026-12-27T09:00:00.000Z', stories: [] }
 
 const triage = (over: Partial<TriageView> = {}): TriageView => ({ goes: { kind: 'masked' }, run: null, result: null, notNow: null, ...over })
@@ -443,5 +443,24 @@ describe('«Not now»', () => {
     await focused(() => within(part()).getByRole('heading', { name: 'Triage' }))
     expect(buttons()).toEqual(['Not now'])
     expect(sent('jira.notNow')).toEqual([])
+  })
+  // worfy-polish ticket 530.
+  it('Escape that drops what an input method was writing leaves the form and its text', async () => {
+    now = triage({ result: RESULT })
+    await view()
+    await press('Not now')
+    const field = (): HTMLInputElement => screen.getByRole('textbox', { name: 'Why not now?' })
+    fireEvent.change(field(), { target: { value: 'A long reason' } })
+    fireEvent.keyDown(field(), { key: 'Escape', isComposing: true })
+    expect(field().value).toBe('A long reason')
+  })
+
+  it('«Try again» of a run that failed, refused by main: the focus stays in the section', async () => {
+    now = triage({ run: { kind: 'failed', message: 'The model gave no answer in five minutes.' } })
+    await view()
+    now = new Error('no answer')
+    await press('Try again')
+    expect(within(part()).getByRole('alert').textContent).toContain('no answer')
+    await focused(() => within(part()).getByRole('heading', { name: 'Triage' }))
   })
 })

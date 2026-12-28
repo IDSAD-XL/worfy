@@ -1,6 +1,6 @@
 # Code stories
 
-> Перевод [английской версии](../code-stories.md), commit `same-pr`.
+> Перевод [английской версии](../code-stories.md), commit `41e0de09`.
 
 **Code story** — короткий рассказ о готовом изменении для того, кто отвечает за код. Он состоит из **шагов** (Story
 step): ключевой фрагмент diff-а с отмеченными главными строками, что делает код, зачем он здесь, что сломается без него,
@@ -293,6 +293,8 @@ tickets, Summary, Check и Check yourself, если в story есть вопро
   вердиктами.
 - **Progress bar.** На Canvas — панель под кнопкой, поверх рамки и карточек; в Pull requests он встаёт на место кнопки.
   Он показывает «Building story…», последние три строки того, что читает агент («Starting…» до первой), и **Stop**.
+  Если Stop не дошёл — link потерян или такая сборка уже не идёт, — под строками стоит `Stop did not go through: …`, и
+  **Stop** можно нажать снова.
   Сборка кончается как «Stopped» («No story was written.»), «Not available» с причиной Vendor-а или «Failed» с причиной;
   **Close** убирает полоску. Когда сборка готова, вид Story открывается на этой story.
 - **Идёт до конца.** Сборку кончает только **Stop** (или выход из worfy). Другой PR, смена view или reload окна её не
@@ -317,12 +319,14 @@ tickets, Summary, Check и Check yourself, если в story есть вопро
 себя поле: «Question about line N» или «Question about lines A–B», с **Cancel** и **Ask** (⌘↩ или Ctrl+↩). Esc
 закрывает поле, вид остаётся.
 
-- Пока агент отвечает, на месте поля стоит progress bar с «Answering…», последними строками агента и **Stop**.
+- Пока агент отвечает, на месте поля стоит progress bar с «Answering…», последними строками агента и **Stop**. О том, что Stop
+  не дошёл, он говорит как полоска сборки, словами story, и Stop можно нажать снова.
 - Ответ появляется после последней строки, о которой спросили: вопрос, на что опирается ответ — **Code**, **Story**,
   **PR text**, **Review verdict** или «no support» словами story, — текст агента и строки, которые он цитирует, в виде
   `path:line`, с commit-ом в tooltip.
 - Агент получает story, diff PR, его текст и вердикты, файл Ticket-а, выделенные строки и вопрос — не длиннее 2 000
-  символов. То, что не прочиталось, не передаётся, и вопрос идёт без него.
+  символов. То, что не прочиталось, не передаётся, и вопрос идёт без него. Всё это сначала проходит через
+  [Masking](masking.md) Project-а; когда его настройки не читаются, ничего не отправляется.
 - Ответы хранятся в `stories.json` вместе со story и появляются снова, когда её открывают. Ответ на более ранний текст
   story помечен «Asked about an earlier text of the story». Остановленный или упавший вопрос ничего не хранит. На
   Project-е с Codex вопрос тоже не начинается.
@@ -330,11 +334,13 @@ tickets, Summary, Check и Check yourself, если в story есть вопро
 **Check yourself.** Story с вопросами заканчивается экраном «Check yourself» с пометкой «Optional»: «Nothing depends on
 the answers.» У каждого вопроса — поле для ответа своими словами, **I don't know** и **Check** (⌘↩ или Ctrl+↩).
 Правильный ответ скрыт, пока не дан один из них, потом показывается со строками, на которые опирается; строка, которую
-показывает шаг story, открывает этот шаг. У story без вопросов такого экрана нет.
+показывает шаг story, открывает этот шаг. У story без вопросов такого экрана нет. Если ответ не удалось сохранить, вопрос
+возвращается: текст стоит в поле, над ним «The answer was not saved: …» с причиной, и **Check** отправляет его снова.
 
 **Отметки «прочитано».** Каждый показанный экран отмечается прочитанным в полоске сегментов. С Project-ом отметки и
 ответы «Check yourself» хранятся в `stories.json` данных worfy, никогда в репозитории, поэтому после перезапуска story
-открывается с отмеченными прочитанными экранами. Отметка шага называет его Ticket и номер в главе этого Ticket-а, поэтому
+открывается с отмеченными прочитанными экранами. Если main не смог сказать, что он хранит, окно спрашивает снова на
+следующем экране и при следующем ответе. Отметка шага называет его Ticket и номер в главе этого Ticket-а, поэтому
 глава story Epic-а, которая станет готовой позже, отметок не сдвигает. От отметок ничего не зависит.
 
 #### On a Linked machine
@@ -342,8 +348,9 @@ the answers.» У каждого вопроса — поле для ответа
 Окно, которое показывает Project Linked machine ([Link](link.md)), отправляет каждый вызов вида Story на ту Machine:
 story, `stories.json`, `gh`, Vendor и checkout — её. Открыть и прочитать story, её код, ответы и отметки — чтение, оно
 открыто при доступе только на чтение. Собрать story, спросить о строках, сохранить отметку «прочитано» или ответ «Check
-yourself» и Stop — запись: при доступе только на чтение link их отвергает. Кнопки сборки тогда неактивны с причиной, как
-и тумблер **Code stories for PRs**, который всё равно показывает значение.
+yourself» и Stop — запись: при доступе только на чтение link их отвергает. Кнопки сборки и обе
+кнопки вопроса «Check yourself» тогда неактивны с причиной, как и тумблер **Code stories for PRs**, который всё равно
+показывает значение; прочитанные экраны отмечаются только в окне.
 
 Сборка идёт дольше 30 секунд, которые вызов по link ждёт ответа. Когда ответ потерян — «did not answer in time» или «is
 unreachable», — окно спрашивает у Machine идущую сборку и показывает её в полоске до конца. Если сборка там не идёт,
@@ -383,7 +390,7 @@ unreachable», — окно спрашивает у Machine идущую сбо�
 | `stories.json` | `src/main/stories/store.ts` |
 | Невидимый агент | `src/main/stories/one-shot.ts`, поверх `src/main/vendors/one-shot.ts` и `src/main/vendors/claude/one-shot.ts` driver-а Claude; причина отказа Codex — в `src/main/vendors/codex/capabilities.ts` |
 | Story по кнопке | `src/main/stories/by-button.ts`, `src/main/stories/not-ready.json` |
-| Вопрос к строкам | `src/main/stories/ask.ts`, `src/renderer/stories/LineQuestion.tsx`, `src/renderer/stories/story-answers.ts` |
+| Вопрос к строкам | `src/main/stories/ask.ts`, `src/main/stories/ask-masking.ts`, `src/renderer/stories/LineQuestion.tsx`, `src/renderer/stories/story-answers.ts` |
 | Каналы | `src/shared/ipc/stories.ts`, `src/main/ipc/stories.ts` |
 | Вид, его экраны и схема Seams | `src/renderer/shell/AppShell.tsx` (монтирует вид), `src/renderer/stories/StoryView.tsx`, `src/renderer/stories/JunctionsDiagram.tsx`, `src/renderer/stories/stories.css`, `src/renderer/stories/open.ts` |
 | Блок кода | `src/renderer/markdown/Markdown.tsx`, `src/renderer/markdown/markdown.css` |

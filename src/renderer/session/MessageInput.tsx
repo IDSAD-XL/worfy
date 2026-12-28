@@ -19,17 +19,19 @@ import { MaskingSheet } from './MaskingSheet'
 import { chipOf, GONE_NOT_SENT, mustRead, readChips, type Chip } from './draft-attachments'
 import { imageSrc } from './image-src'
 import { ImageGallery } from './MessageAttachments'
-import { MASKING_OFF, opensSheet, pieceAt, useInputMasking, useMaskingPreview, type HeldPaste, type MaskedPiece } from './composer/masking-input'
+import { hideKnown, MASKING_OFF, opensSheet, pieceAt, useInputMasking, useMaskingPreview, type HeldPaste, type MaskedPiece } from './composer/masking-input'
 import { formatSize } from './attachment-format'
 import { ApartMessages } from './ApartMessage'
-import { clearDraft, draftHolder, giveBack, keepPlace, listen, placeNow, putAt, readMayBeSent, textAround, useAttachments, useDraft, useFieldKey, useFieldProblem, useMayBeSent, whereBack, type FieldAttachments } from './drafts'
+import { clearDraft, draftHolder, giveBack, keepPlace, listen, placeNow, putAt, readDraft, readMayBeSent, textAround, useAttachments, useDraft, useFieldKey, useFieldProblem, useMayBeSent, whereBack, type FieldAttachments } from './drafts'
 import { takeFieldFocus } from './field-focus'
 import { useGrowingField } from './growing-field'
 import { composerHint } from './hints'
 import { stepHistory } from './history'
+import { lineFeeds } from './line-ends'
 import { markField, takePendingInput, usePendingInput } from './pending-input'
 import { PRODUCT_SESSION_HIDDEN_COMPOSER_ITEMS } from './product-session'
 import { useSlashMenu } from './SlashMenu'
+import { typeInto } from './type-into'
 
 // The input field of a Session: Return sends, Shift+Return starts a new line, ↑ and ↓ in an empty
 // field step through the prompts sent before, and the field grows with its text (growing-field.ts). While the
@@ -78,6 +80,9 @@ import { useSlashMenu } from './SlashMenu'
 // Over the field, once the Session's prompt cache is gone (a pause longer than it lives, a model switch), a line says
 // what the next message re-reads (CacheLine.tsx, worfy-limits-ledger ticket 11). It asks nothing: the message goes
 // as typed.
+//
+// Every text comes into the field with `\n` line ends, as the textarea counts them (line-ends.ts), and a paste goes in as
+// typed, so ⌘Z takes it out (type-into.ts; worfy-polish ticket 524).
 //
 // Masking (composer/Masking.tsx, worfy-prompt-privacy ticket 06): a pasted text is masked in main before it is put in,
 // so the field and its draft hold placeholders, not the values; the shield stands on Send. A click on a placeholder
@@ -311,8 +316,8 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
   const [caretEnd, setCaretEnd] = useState(0)
   // Where the caret goes once the field shows its next text: after a command picked in the slash menu.
   const placeCaret = useRef<number | null>(null)
-  // Where ↑/↓ are in the history; null while the field holds the user's own text.
-  const [at, setAt] = useState<number | null>(null)
+  // Where ↑/↓ are in the history, and how long it was then; null while the field holds the user's own text.
+  const [at, setAt] = useState<{ index: number; of: number } | null>(null)
   const [error, setError] = useFieldProblem(key, text)
   // The text in the field may have been sent already: the link lost the answer to its send.
   const doubted = useMayBeSent(key)
@@ -408,8 +413,11 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
     if (nodeId !== undefined && !disabled && takeFieldFocus(nodeId)) field.current?.focus()
   }, [nodeId, disabled])
 
-  // The field still shows a prompt brought back by ↑/↓ from the history.
-  const browsing = at !== null && text === history[at]
+  // A prompt of the history as the field gets it: the agent's transcript has the real value of a piece sent as is, the field never has.
+  const recalled = (prompt: string): string => hideKnown(prompt, masking)
+  // The prompt brought back by ↑/↓ the field still shows. New ones come at the end; «Load earlier» puts older ones before.
+  const shownAt = at === null ? undefined : [at.index, at.index + history.length - at.of].find((index) => history[index] !== undefined && text === recalled(history[index]))
+  const browsing = shownAt !== undefined
 
   const slash = useSlashMenu(
     sessionId,
@@ -534,11 +542,14 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
     if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey) {
       // Only an empty field, or one that still shows a prompt from the history, steps through it.
       if (text !== '' && !browsing) return
-      const next = stepHistory(history, browsing ? at : null, event.key === 'ArrowUp' ? 'older' : 'newer')
+      // Until main has given the Session's table, a message may hold a value the field must not get. A Linked machine's window
+      // gets no table: main masked its messages already.
+      if (!masking.ready && windowMachine() === null) return masking.askAgain()
+      const next = stepHistory(history, shownAt ?? null, event.key === 'ArrowUp' ? 'older' : 'newer')
       if (next === null) return
       event.preventDefault()
-      setText(next.text)
-      setAt(next.index)
+      setText(recalled(next.text))
+      setAt(next.index === null ? null : { index: next.index, of: history.length })
     }
   }
 
@@ -548,27 +559,35 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
     // Text pastes as text, masked first (composer/Masking.tsx), with a picture of it beside it too; a pasted image becomes an attachment.
     if (images.length === 0) {
       if (!masking.ready) return
-      const pasted = event.clipboardData.getData('text/plain')
+      const pasted = lineFeeds(event.clipboardData.getData('text/plain'))
       if (pasted === '') return
       // The real text never reaches the field, nor so its draft: main masks it, and the masked text is put in. The
       // selection goes at once; what the person types meanwhile stays, after the paste.
       event.preventDefault()
-      const { selectionStart: start, selectionEnd: end } = event.currentTarget
+      const element = event.currentTarget
+      const { selectionStart: start, selectionEnd: end } = element
       // A long one waits in the review sheet, the selection with it: the sheet puts it in, or nothing.
       if (sessionId !== null && opensSheet(pasted, masking)) {
         setHeld({ text: pasted, ...keepPlace(key, start, end) })
         return
       }
       if (start !== end) {
-        placeCaret.current = start
-        setText((current) => current.slice(0, start) + current.slice(end))
+        const before = readDraft(key)
+        if (!typeInto(element, before, start, end, '')) placeCaret.current = start
+        setText(before.slice(0, start) + before.slice(end))
       }
       const place = keepPlace(key, start)
       const into = files.attach(WAIT_FOR_PASTE)
       const put = (masked: string) => {
         const caretNow = field.current?.selectionStart ?? 0
-        const { start: from, end: to } = putAt(key, place, masked)
-        placeCaret.current = caretNow >= from ? caretNow + to - from : caretNow
+        let typed = false
+        const { start: from, end: to } = putAt(key, place, masked, (before, at, until, put) => {
+          typed = typeInto(field.current, before, at, until, put)
+        })
+        const caret = caretNow >= from ? caretNow + to - from : caretNow
+        // The field shows a typed text already: no later text of it takes this caret.
+        if (typed) field.current?.setSelectionRange(caret, caret)
+        else placeCaret.current = caret
         setAt(null)
       }
       void masking.paste(pasted).then(put).finally(into.end)

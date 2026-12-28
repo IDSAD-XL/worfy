@@ -26,7 +26,8 @@ it('a field without a name of its own is named by its path, and a value reads as
 it('the next message tells what became of a card, as data and apart from what the wakes wrote', () => {
   const at = Date.UTC(2026, 11, 28, 9)
   const prompt = chatPrompt({
-    wake: { id: 'wake-1', at, reason: 'message', items: [] } as unknown as Parameters<typeof chatPrompt>[0]['wake'],
+    at,
+    items: [],
     itemRecord: ({ id }) => ({ id }),
     message: 'and now?',
     news: [

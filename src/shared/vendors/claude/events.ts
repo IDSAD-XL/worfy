@@ -14,6 +14,7 @@ import { z } from 'zod'
 import { CONTEXT_PARTS, type AgentEvent, type ContextBreakdown, type ContextItem, type ContextPart, type ContextPartId, type ContextUsage } from '../../agent/events'
 import { mcpSourceOf, type McpServerRow } from '../../agent/mcp-status'
 import { limitStateOf, limitUpdatesFromSdk, limitWindows } from '../../agent/limits'
+import { tokensFine } from '../../usage/tokens-text'
 
 // ---------------------------------------------------------------------------------------------
 // SDK messages, read leniently: only the fields worfy uses; everything else is ignored.
@@ -186,14 +187,6 @@ function hookRunning(message: unknown): AgentEvent[] {
   return run.success ? [{ type: 'alive', hook: { id: run.data.hook_id, phase: 'running' } }] : []
 }
 
-/** 950, 84.3K, 812K, 1.2M: as the context meter writes tokens (ContextMeter.tsx). */
-function shortTokens(count: number): string {
-  const short = (value: number, unit: string) => `${Number(value.toFixed(1))}${unit}`
-  if (count >= 1_000_000) return short(count / 1_000_000, 'M')
-  if (count >= 1_000) return short(count / 1_000, 'K')
-  return String(Math.round(count))
-}
-
 /**
  * The Session view's line for system/compact_boundary (worfy-continuity ticket 12): "Context compacted
  * (auto) · 812K → 41K" from compact_metadata. A part Claude Code did not tell (post_tokens is optional)
@@ -208,7 +201,7 @@ export function compactedText(message: unknown): string {
   const after = count(metadata.post_tokens)
   let text = 'Context compacted'
   if (trigger !== null) text += ` (${trigger})`
-  if (before !== null) text += ` · ${shortTokens(before)}${after === null ? '' : ` → ${shortTokens(after)}`}`
+  if (before !== null) text += ` · ${tokensFine(before)}${after === null ? '' : ` → ${tokensFine(after)}`}`
   return text
 }
 

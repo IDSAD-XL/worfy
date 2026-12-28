@@ -150,6 +150,17 @@ describe('Remove project: the removal and its refusals', () => {
     expect(view.calls.map(([channel]) => channel)).not.toContain('projects.removeProject')
   })
 
+  it('a Full mode Project whose earlier Workflow folder still holds the history of its tickets: the refusal shows before any try, with Show in Finder', async () => {
+    const folder = '/Users/someone/.claude/worfy-harness/projects/shop/workflow'
+    await mount({ 'projects.removal.preview': () => ready({ mode: 'full', workflowFolder: { path: folder, inside: true, holdsFiles: true, earlier: true } }) })
+    const refused = await screen.findByTestId('remove-project-refused')
+    expect(refused.textContent).toBe(
+      `The earlier Workflow folder ${folder} of this Project still holds files or the git history of its tickets. worfy never deletes them: move the folder ${folder} out of /Users/someone/.claude/worfy-harness/projects/shop first, then remove the project.`,
+    )
+    expect(confirm().disabled).toBe(true)
+    expect(screen.getByTestId('remove-project-reveal')).toBeTruthy()
+  })
+
   it("a refusal of the script stays in the dialog with its words, and the Project is not handed on as removed", async () => {
     const folder = '/Users/someone/.claude/worfy-harness/projects/shop/workflow'
     const view = await mount({

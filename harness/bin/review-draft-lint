@@ -75,7 +75,15 @@ exit: 0 clean, 1 findings, 2 usage error or broken input`
 
 // The personal data of every printed value is masked: findings, and the error lines, which quote paths, field
 // names and tiers from the input.
-const options = { hostname: os.hostname(), deny: privacy.personal(harnessHome()).deny }
+const options = { hostname: os.hostname(), deny: personalWords() }
+function personalWords() {
+    try {
+        return privacy.personal(harnessHome()).deny
+    } catch (e) {
+        process.stderr.write(`review-draft-lint: ${e.message}\n`)
+        process.exit(2)
+    }
+}
 const show = (value) => privacy.maskText(value, options)
 const die = (code, msg) => {
     if (msg) process.stderr.write(`review-draft-lint: ${show(msg)}\n`)

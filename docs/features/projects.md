@@ -48,7 +48,10 @@ repository. An absolute path stays where it is. The Product Session folder moves
 `docs/product` in the repository and `product` in the Workflow folder; a workflow path that holds it moves it as it is. Their tracked files are copied to the other side and committed there, then removed with `git rm`
 and committed on the side they left. Each commit message says where the files went or came from. Only then does the
 Profile get `mode` and `workflow.folder`: Silent mode writes the folder's path, and Full mode writes `null`. The change is
-committed in the Harness home's git.
+committed in the Harness home's git. A Profile that says `attribution: "on"` itself, as each one connected in Full mode
+does, keeps the Claude attribution lines in Silent mode too, since a value in the Profile wins over the mode's default. The confirmation
+of a move to Silent mode says so and offers "Turn the lines off". Unticked, nothing changes and the answer says that the
+lines stay; ticked, `attribution` is set to `off` once the files have moved.
 The move is refused before anything is written, with the reason in the form's footer, when:
 - the Project is already in that mode;
 - the Project is over several repositories and the move is to Full mode;
@@ -187,10 +190,14 @@ of each Vendor the step is not shown, and nothing else changes.
    | The Harness knows it | It joins the list at once and becomes active. No dialog |
    | A git repository | The dialog opens |
    | A subfolder or a linked worktree of a repository | Its repository root is taken, and a notice says so |
-   | Outside git, with two or more repositories as direct subfolders | The dialog opens for a Project over several repositories. Folders with a leading dot are not counted |
+   | Outside git, with two or more repositories as direct subfolders | The dialog opens for a Project over several repositories. Folders with a leading dot are not counted, and neither is a linked worktree: it is part of its repository |
    | Outside git, with one repository | Refused: choose that repository itself |
-   | Outside git, without repositories | Refused, with the reason |
+   | Outside git, without repositories | Refused, with the reason; `git init` in a folder makes it a repository |
+   | git could not read it: it belongs to another user, it is a worktree whose repository is gone, git is not installed or gave no answer within 5 s | Refused with git's own words, the command git gives included, and never called "not a git repository". In a folder over several repositories the dialog lists such a repository apart, with the reason, and connects the others; with fewer than two others the folder is refused with that reason |
    | The Harness could not answer whether it knows the folder | Refused, with the reason. The folder is not treated as new |
+
+   git runs here with the environment First run checks it in. When it is not found there, worfy reads that environment
+   again, so git installed a moment ago works without a restart of worfy.
 
    When the profile script is missing and the Harness step would stop the dialog anyway, the folder does go on, and that
    step says what to do.
@@ -599,11 +606,13 @@ holds worfy up. Removing the Project from the list does not end its pause.
   `/worfy:pr-fix comments {repo}#{pr} {sha}` with the plugin, empty with the old Harness. `{sha}` is the head commit of
   the pull request, exactly 40 hex characters; anything else refuses the action. On a click worfy reads the pull request
   again and takes its head from that read. If the account waits for its GitHub rate limit, or the read fails (the network,
-  an error of GitHub), the row and its head are the last ones read; the skill checks the head itself. The click is refused, with the reason, when the template
+  an error of GitHub), the row and its head are the last ones read; the skill checks the head itself. When there is no row to
+  go by, the click is refused with what GitHub or the network said (`owner/web#118 could not be read: …`). The click is refused too, with the reason, when the template
   is empty, Autopilot runs in the Project, the Project's Orchestrator is busy with a Binding to the Epic of the pull
   request's Ticket (its Wave fixes its own pull requests), the PR inbox has not read the user's GitHub login yet, the
   pull request is not the user's, comes from a fork, or is closed or no longer in the PR inbox, its reason is gone
-  (`CI is no longer failing on 3f2a9c1`), or the screen is read-only. The text goes to the
+  (`CI is no longer failing on 3f2a9c1`), GitHub has not worked out yet whether a new head has a merge conflict (`GitHub is
+  still working out whether the pull request has a merge conflict on 3f2a9c1: try again in a minute`), or the screen is read-only. The text goes to the
   Session Node bound, manual or launch, to the Ticket of the pull request (by its `PR:` line or its branch), on Claude
   Code, not archived, whose transcript's last record is younger than 24 hours: worfy continues that Session when it
   runs no process, sends the text or queues it while a turn runs, and adds the line
@@ -720,6 +729,8 @@ holds worfy up. Removing the Project from the list does not end its pause.
   finish are. Save writes the fields through `harness/bin/profile-set`,
   with a commit in the Harness home's git, and only while the Profile still has what the form read. If it changed in
   between, Save is refused with "The profile changed since you opened it", and the form shows the Profile as it is now.
+  In a list, a comma inside brackets belongs to its item, and the items the Profile already had stay as they were while
+  another is typed beside them.
   While the Profile is read again, after such a Save and after every move of the workflow files, all fields and buttons that
   change it are closed until the answer. When that read fails, the form stays as it was, unsaved edits too, with the reason above it;
   the next Save or move finds out by itself that the Profile changed, and reads it again.
@@ -774,7 +785,8 @@ holds worfy up. Removing the Project from the list does not end its pause.
   folder and lets Getting started forget the demo. The section says "The demo project was removed." or the reason it was not.
 - "Remove project…" refuses before anything closes, and removes nothing, when the default Workflow folder of a Silent
   mode Profile holds files or commits (the project's tickets): the dialog says so and offers "Show in Finder" for that
-  folder, so the person moves the whole folder out of the Profile folder first. It also refuses a folder the Harness has no
+  folder, so the person moves the whole folder out of the Profile folder first. The same goes for the default Workflow folder
+  a Project had earlier: "Move to Full mode…" leaves the git history of the tickets there. It also refuses a folder the Harness has no
   Profile for; a Profile in the old Harness folder `~/.claude/profiles/`, which `project-connect --remove` does not look in
   (moving the old Harness to the plugin comes first); a Profile with "no registry entry of this Profile", which has no path to free; and a repository
   listed on its own whose Profile also covers other repositories: removing that Profile would take them too. A refusal or
@@ -995,12 +1007,16 @@ number too (`12`, `0012`, `adr 0012`). A collapsed sidebar carries such a reques
 hidden in focus mode, it waits until the sidebar is shown and is carried out once.
 
 **"Open in Editor"** hands the file to the app the system assigns to it. It goes by the path relative to the Project root.
+When the file does not open, a toast says why: `Could not open the file: …`.
 
 **The text of both.** One markdown renderer, with tables, task lists and strikethrough. Raw HTML is shown as text and never
 runs. Images are not loaded: the alt text is shown. `http://` and `https://` links open in the default browser, never in the
 window, and a relative link opens a file of the Project in the default editor. An absolute path opens the same way when it lies inside the Project, one of its
 worktrees, the Workflow folder or the Tickets root; elsewhere it opens nothing. A link to a file that is not a document asks first: open it, show it in the file
-manager or cancel. Any other link (`javascript:`, `file:`, `data:`, `mailto:`) is text and opens nothing.
+manager or cancel. Any other link (`javascript:`, `file:`, `data:`, `mailto:`) is text and opens nothing. A place
+after the file, as agents write it (`lib/store.ts:42`, `store.ts:42:7`, `C:\repo\store.ts:42-50`), is left out: the file opens at its start. In the chat of a
+Session that runs in a worktree a relative link opens the file of the worktree, and the one of the Project root when the worktree
+has none. A link that did not open says why next to itself.
 
 **Links in the text.** A bare `http://`, `https://` or `www.` address is a link too; punctuation and a closing quote or
 guillemet after it (`).`, `»`, `”`, `…`) stay outside the link, and an address inside a code span or a code block is not a

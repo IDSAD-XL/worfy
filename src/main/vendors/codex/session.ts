@@ -70,7 +70,7 @@ import type { SlashCommand } from '../../../shared/agent/commands'
 import type { AgentEvent } from '../../../shared/agent/events'
 import type { LimitWindow } from '../../../shared/agent/limits'
 import { sameMcpRows, type McpServerRow } from '../../../shared/agent/mcp-status'
-import { mcpInputNotice, quotingNotice } from '../../../shared/agent/quoting-notices'
+import { codexQuestionNotice, mcpInputNotice, quotingNotice } from '../../../shared/agent/quoting-notices'
 import type { ModelOption } from '../../../shared/agent/settings'
 import { GUARD_LOG_VARIABLE } from '../../../shared/autopilot/guard-deny'
 import { redactSecrets } from '../../../shared/terminal-ai/redact'
@@ -879,6 +879,8 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
     if (!elicitation && !isApprovalRequest(request)) {
       server.respondError(request.id, METHOD_NOT_FOUND, `worfy does not answer ${request.method}`)
       this.out.push({ type: 'unknown', sdkType: request.method })
+      // Codex 0.166.0 asks it of a client with its experimental API alone, which worfy is not: said, were it to come.
+      if (request.method === 'item/tool/requestUserInput') this.out.push(quotingNotice(boundedText(codexQuestionNotice((request.params.questions ?? []).map(({ question }) => question)))))
       return
     }
     // An approval of another thread is a Subagent's, which works on after the Session's own turn (worfy-polish ticket 408).

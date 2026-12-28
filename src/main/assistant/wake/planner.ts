@@ -337,7 +337,7 @@ export class WakePlanner {
   }
 
   /**
-   * The user wrote to the Assistant: the model wakes now, with what is pending; no gate, not counted. Never throws: the
+   * A message of the user has its turn: the model wakes now, with what is pending; no gate, not counted. Never throws: the
    * message goes without the items when they cannot be read, and when the file cannot be written.
    */
   userMessage(): AssistantWake {

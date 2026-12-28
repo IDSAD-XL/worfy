@@ -28,6 +28,11 @@
 //   pane picks it, worfy-polish ticket 173) — and its live background tasks at the build. Its events and changes of its
 //   background tasks tell; the events of any other Session build nothing.
 //
+// One source that cannot be read hides nothing of the others (worfy-polish ticket 518): its own Asks are missing, or stay as
+// they were where the source says so above, the log has the reason, and the next build reads it again. So it is with a journal
+// that cannot be read and may be the newest Run's: the newest of the others is shown and not kept. As nothing may tell once the
+// file can be read, one more build is asked for JOURNAL_AGAIN_MS later; after that one the next change of the Project brings it.
+//
 // A Session's request event in main carries no time, so an Ask's time is when the hub first saw the request (or the
 // error of a Session already in `error`), kept while it stays open: a build for another reason gives the same list.
 import { codexRequestWords, isMcpCallTitle } from '../../shared/agent/codex-request'
@@ -194,7 +199,8 @@ export interface AppAskParts {
   autopilot: (projectId: string) => Promise<AutopilotState | null>
   /** Calls the listener with the Project of each change of the Autopilot state; answers the unsubscribe. */
   onAutopilotChange: (listener: (projectId: string) => void) => () => void
-  journal: { onLine(listener: (event: JournalEvent) => void): () => void; newest(projectId: string): Promise<JournalEvent[] | null> }
+  /** `newest` calls `leftOut` when a journal that may be of a newer Run could not be read. */
+  journal: { onLine(listener: (event: JournalEvent) => void): () => void; newest(projectId: string, leftOut: () => void): Promise<JournalEvent[] | null> }
   schedules: Pick<ScheduleStore, 'list' | 'stateOf' | 'history' | 'on' | 'off'>
   /** The app's Session Nodes; absent: no Session cut off by a restart and no Product Session is an Ask. */
   nodes?: AskNodeParts
@@ -203,6 +209,9 @@ export interface AppAskParts {
 }
 
 const SUBSCRIBER_ID = 'asks'
+
+/** How long after a journal could not be read one more build is asked for: a file held by another process is free by then. */
+export const JOURNAL_AGAIN_MS = 5000
 
 /** The hub's sources over the parts of the app (or a test's). */
 export function askSources(parts: AppAskParts): AsksHubSources {
@@ -223,6 +232,10 @@ export function askSources(parts: AppAskParts): AsksHubSources {
   let allSchedules: ReturnType<AppAskParts['schedules']['list']> | null = null
   /** The newest Run of each Project read so far; undefined until its journal is read. */
   const runs = new Map<string, AskSourceRun | null>()
+  /** The one more build asked for a Project whose newest journal could not be read, until it can: its timer, also once it went off. */
+  const journalAgain = new Map<string, ReturnType<typeof setTimeout>>()
+  /** Tells the hub that a Project's part may have changed; null while nobody listens. */
+  let tellHub: ((projectId: string) => void) | null = null
   /**
    * What was heard of each Product Session's turn while listening.
    * shortcut: a turn that ended before the hub listened (no window had asked for Asks since worfy started) gives no
@@ -232,6 +245,15 @@ export function askSources(parts: AppAskParts): AsksHubSources {
   let ready: AcceptanceRow[] = []
   /** Whether the sources are listened to: only then does an event clear what a read keeps. */
   let listening = false
+  /** What `read` answers; `otherwise` when that source cannot be read, which the log says: the other sources still give their Asks. */
+  const orElse = async <T,>(what: string, read: () => T | Promise<T>, otherwise: T): Promise<T> => {
+    try {
+      return await read()
+    } catch (error) {
+      log(`[asks] ${what} could not be read`, error)
+      return otherwise
+    }
+  }
   /** Drops what reads kept: nothing would tell when it goes stale. */
   const forget = (): void => {
     errors.clear()
@@ -240,11 +262,23 @@ export function askSources(parts: AppAskParts): AsksHubSources {
     schedules.clear()
     allSchedules = null
     runs.clear()
+    for (const timer of journalAgain.values()) clearTimeout(timer)
+    journalAgain.clear()
     turns.clear()
   }
 
   /** The Product Session Node whose live Session is `sessionId`, in Project `projectId`; undefined for any other Session. */
   const productNode = (projectId: string, sessionId: string): AskNodeView | undefined => parts.nodes?.list(projectId).find((view) => view.kind === 'product' && view.sessionId === sessionId)
+
+  /** Whether a Session's Node is archived; not, when the layout cannot be read: a Session is not hidden by a file. */
+  const isArchived = (projectId: string, nodeId: string): boolean => {
+    try {
+      return parts.nodes?.archived(projectId, nodeId) ?? false
+    } catch (error) {
+      log(`[asks] the layout of ${projectId} could not be read`, error)
+      return false
+    }
+  }
 
   /**
    * A Product Session's turn now: what its events told, and its background tasks, Subagents apart, at this moment. Any
@@ -262,7 +296,7 @@ export function askSources(parts: AppAskParts): AsksHubSources {
       subagents,
       background: tasks.length - subagents,
       ownerMessageAt: fold.ownerMessageAt,
-      archived: parts.nodes?.archived(projectId, node.nodeId) ?? false,
+      archived: isArchived(projectId, node.nodeId),
     }
   }
 
@@ -272,7 +306,7 @@ export function askSources(parts: AppAskParts): AsksHubSources {
    */
   const cutOffOf = (projectId: string, live: ReadonlySet<string>): AskSourceSession[] =>
     (parts.nodes?.list(projectId) ?? []).flatMap((view) =>
-      view.state === 'closed' && view.restart !== undefined && !live.has(view.sessionId) && parts.nodes?.archived(projectId, view.nodeId) !== true ? [{ id: view.sessionId, title: view.sessionId, requests: [], error: null, restart: view.restart, product: null }] : [],
+      view.state === 'closed' && view.restart !== undefined && !live.has(view.sessionId) && !isArchived(projectId, view.nodeId) ? [{ id: view.sessionId, title: view.sessionId, requests: [], error: null, restart: view.restart, product: null }] : [],
     )
 
   const projectOf = (cwd: string): string | null => {
@@ -307,11 +341,29 @@ export function askSources(parts: AppAskParts): AsksHubSources {
     return [...live, ...cutOffOf(project.id, new Set(infos.map((info) => info.sessionId)))]
   }
 
+  /** One more build of the Project, once until its journals can be read: a file that never can is no reason to poll. */
+  const readJournalAgain = (projectId: string): void => {
+    if (tellHub === null || journalAgain.has(projectId)) return
+    const timer = setTimeout(() => tellHub?.(projectId), JOURNAL_AGAIN_MS)
+    timer.unref?.()
+    journalAgain.set(projectId, timer)
+  }
+
   const lastRun = async (projectId: string): Promise<AskSourceRun | null> => {
     if (!runs.has(projectId)) {
-      const events = await parts.journal.newest(projectId)
+      const refused: true[] = []
+      const events = await parts.journal.newest(projectId, () => refused.push(true))
       // A line heard while the file was read is newer than what the file said.
-      if (!runs.has(projectId)) runs.set(projectId, events === null ? null : runOf(events))
+      if (!runs.has(projectId)) {
+        const run = events === null ? null : runOf(events)
+        if (refused.length > 0) {
+          readJournalAgain(projectId)
+          return run
+        }
+        runs.set(projectId, run)
+      }
+      clearTimeout(journalAgain.get(projectId))
+      journalAgain.delete(projectId)
     }
     return runs.get(projectId) ?? null
   }
@@ -356,7 +408,13 @@ export function askSources(parts: AppAskParts): AsksHubSources {
     dataDir: parts.dataDir,
     log,
     read: async (project) => {
-      const [model, run, state] = await Promise.all([parts.workflow.model(project.path), lastRun(project.id), parts.autopilot(project.id)])
+      const { id } = project
+      const [model, run, state, planned] = await Promise.all([
+        orElse(`the Tickets of ${id}`, () => parts.workflow.model(project.path), null),
+        orElse(`the journal of ${id}`, () => lastRun(id), null),
+        orElse(`the state of Autopilot of ${id}`, () => parts.autopilot(id), null),
+        orElse(`the Schedules of ${id}`, () => schedulesOf(id), []),
+      ])
       if (model !== null && model.error == null) tickets.set(project.id, model.tickets)
       const read = {
         sessions: sessionsOf(project),
@@ -364,7 +422,7 @@ export function askSources(parts: AppAskParts): AsksHubSources {
         tickets: tickets.get(project.id) ?? [],
         pullRequests: pullRequestsOf(project.id),
         readyToCheck: ready.filter((row) => row.ticket.projectId === project.id),
-        schedules: schedulesOf(project.id),
+        schedules: planned,
       }
       // A read with no listener (the hub's list or markSent with no window): no event would clear what it kept.
       if (!listening) forget()
@@ -377,6 +435,7 @@ export function askSources(parts: AppAskParts): AsksHubSources {
       const tell = (projectId: string | null): void => {
         if (!stopped && projectId !== null) changed(projectId)
       }
+      tellHub = tell
       /** The Project of a Session the registry holds, by its cwd; null for one it does not. */
       const projectOfInfo = (sessionId: string): string | null => {
         const info = parts.sessions.list().find((each) => each.sessionId === sessionId)
@@ -459,15 +518,15 @@ export function askSources(parts: AppAskParts): AsksHubSources {
         for (const projectId of new Set([...before.keys(), ...after.keys()])) if (before.get(projectId) !== after.get(projectId)) tell(projectId)
       }
       let acceptance: Awaited<ReturnType<AppAskParts['acceptance']>> | null = null
-      parts.acceptance().then(
-        async (service) => {
+      parts
+        .acceptance()
+        .then(async (service) => {
           if (stopped) return
           acceptance = service
           const now = await service.subscribe(SUBSCRIBER_ID, onAcceptance)
           if (!stopped) onAcceptance(now)
-        },
-        (error: unknown) => log('[asks] the Acceptance service could not be followed', error),
-      )
+        })
+        .catch((error: unknown) => log('[asks] the Acceptance service could not be followed', error))
 
       const onSchedules = (projectId: string): void => {
         schedules.delete(projectId)
@@ -493,6 +552,7 @@ export function askSources(parts: AppAskParts): AsksHubSources {
       return () => {
         stopped = true
         listening = false
+        tellHub = null
         for (const stop of stops) stop()
         parts.schedules.off('changed', onSchedules)
         acceptance?.unsubscribe(SUBSCRIBER_ID)

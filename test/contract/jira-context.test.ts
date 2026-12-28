@@ -272,6 +272,18 @@ describe('the team`s own fields', () => {
     expect(asked.prompts.join('\n')).not.toMatch(/Story points|Estimate|Blue|Epic Link/u)
   })
 
+  it('a text Jira gives in the form of its editor is named with its issues as not readable, and goes to no model', async () => {
+    const doc = { type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text: 'The columns keep their order.' }] }] }
+    issue('ST-2').fields = { [CRITERIA]: doc, Notes: 'Two columns.' }
+    issue('ST-4').fields = { [CRITERIA]: doc, Empty: { type: 'doc', version: 1, content: [] } }
+    const unread = [{ what: 'The field «Acceptance criteria» (ST-2, ST-4)', why: 'Jira gives its text in a form worfy does not know.' }]
+    expect(contextOf(await open())).toMatchObject({ unread, fields: [{ name: 'Notes' }] })
+    expect(contextOf(await startWork()).unread).toEqual(unread)
+    await done()
+    expect(contextOf((await call('jira.show')) as JiraScreen).unread).toEqual(unread)
+    expect(asked.prompts.join('\n')).not.toMatch(/Acceptance|columns keep/u)
+  })
+
   it('one that is off goes to no model, with the pages it alone links; the choice holds for another epic of the same Jira project', async () => {
     jira.pages = [{ id: '5', title: 'Only from the field', body: 'A page behind the field.' }]
     issue('ST-2').fields = { [CRITERIA]: `The columns keep their order: ${PAGE}/5` }

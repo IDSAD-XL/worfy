@@ -223,6 +223,14 @@ if [ -n "$new" ] && [ "$got" = "AssertionError at ~/proj/a.test.ts:3|suite ~/pro
     ok "scrub: $JDOE/… of the reporter's row is ~/… in the run file, its test id too"
 else bad "scrub: got '$got' (rc=$rc, $(head -c 600 "$F" 2>/dev/null))"; fi
 
+# A personal list that cannot be read: its words could not be masked, so nothing is saved, and the report says why.
+mkdir -p "$HARNESS_HOME/user"; printf '{"deny":["quuxley",]}' >"$HARNESS_HOME/user/privacy.json"
+mode norows; run
+if [ "$rc" -eq 2 ] && [ -z "$new" ] && [[ "$out$err" == *"--- failure records: not saved, the personal list <Harness home>/user/privacy.json is not valid JSON"* ]] && [[ "$out$err" != *quuxley* ]]; then
+    ok "a broken personal list: no records, the red report names the list"
+else bad "a broken personal list: rc=$rc, new='$new', $(printf '%s' "$out$err" | grep 'failure records' | head -c 400)"; fi
+rm -f "$HARNESS_HOME/user/privacy.json"
+
 # --- 6. Broken rows are skipped and counted -------------------------------------------------
 mode broken; run
 F="$FAILURES/$new"

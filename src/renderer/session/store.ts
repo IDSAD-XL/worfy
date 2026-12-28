@@ -55,6 +55,10 @@
 //   kept of a Session, and a wave of Subagents would push the main thread out of it. One event goes to the list all the
 //   same: the approval of a Product Session's write outside its folder (`productWrite`), which that chat draws as a line
 //   of its own. A decision of the policy (On, Shadow) is the Journal's: the store keeps nothing of it.
+// - a Session that closed or stopped with an error keeps its log while a view reads it; of those nobody reads, the last
+//   KEEP_ENDED_LOGS to end keep theirs (worfy-polish ticket 520). One opened after that is read from its transcript, as
+//   in a window that reloaded. A log with what no transcript has stays: messages that wait in the queue, or a message
+//   no turn of the agent began with (onlyInLog).
 //
 // Nothing here is saved: the transcript file is the record of the Session (ADR 0002, ADR 0005).
 // A view of a Session that has a transcript — a resumed one, the Orchestrator after a restart —
@@ -69,6 +73,7 @@ import type { AgentEvent, AgentEventEnvelope, ContextUsage, QueueSnapshot } from
 import type { McpServerRow } from '../../shared/agent/mcp-status'
 import { sameSettings, type SessionSettings } from '../../shared/agent/settings'
 import { withoutModelLine } from '../../shared/masking/model-line'
+import { INTERRUPT_NOTICE } from '../../shared/transcript/parse'
 import { AGENT_TOOLS, WORKFLOW_TOOL } from '../../shared/transcript/subagents'
 import type { CacheLifetime } from '../../shared/usage/cache-loss'
 import { invoke, subscribe } from '../ipc'
@@ -100,6 +105,12 @@ export const KEEP_SUBAGENT_LISTS = 20
  * more than 11 000 events with its Subagents' steps (.scratch/worfy-agent-turn/spec.md, the risk of size).
  */
 export const KEEP_TURN_STEPS = 10_000
+
+/**
+ * Logs kept of the Sessions that ended (closed, or stopped with an error) and that no view reads: those that ended last.
+ * Their transcript files hold the others.
+ */
+export const KEEP_ENDED_LOGS = 10
 
 /**
  * How long a `delta` waits at the longest for the animation frame that brings it: a hidden window, or one another
@@ -303,6 +314,7 @@ export function holdSubagentSteps(sessionId: string): () => void {
       return
     }
     stepHolds.delete(sessionId)
+    dropEndedSoon()
     const ended = stepsEndedWhileHeld(sessionId)
     if (ended.size > 0) {
       useHeldEnded.setState(({ bySession }) => {
@@ -430,6 +442,61 @@ useSessionLogs.subscribe(({ logs }, { logs: before }) => {
   for (const [sessionId, listeners] of readers) if (logs[sessionId] !== before[sessionId]) for (const listener of listeners) listener()
 })
 
+/** The Sessions with a log whose last state is an end (closed, or stopped with an error), in the order they ended. */
+const endedSessions = new Set<string>()
+let dropAsked = false
+
+/** Notes a Session's state. */
+function noteState(sessionId: string, state: Extract<AgentEvent, { type: 'state' }>['state']): void {
+  endedSessions.delete(sessionId)
+  if (state !== 'closed' && state !== 'error') return
+  endedSessions.add(sessionId)
+  dropEndedSoon()
+}
+
+/** What the agent itself sends once a turn has begun: from then on the transcript has the message of that turn. */
+const FROM_AGENT: ReadonlySet<AgentEvent['type']> = new Set(['init', 'text', 'thinking', 'delta', 'tool_use', 'tool_result'])
+const ofAgent = (event: AgentEvent): boolean =>
+  FROM_AGENT.has(event.type) || (event.type === 'result' && event.beforeAgent !== true) || (event.type === 'notice' && event.kind === 'user' && INTERRUPT_NOTICE.test(event.text))
+
+/**
+ * Whether a log holds what no transcript file has: messages that wait in the queue, or a message no turn began with, and
+ * why it did not. A new Session whose agent did not start is one, under an id like any other. A window that reloaded in
+ * the middle of a turn never saw its `init`, so any event of the agent tells that the turn began.
+ */
+function onlyInLog({ events, queue }: SessionLog): boolean {
+  if (queue !== null && queue.items.length > 0) return true
+  const last = events.findLast((event) => ofAgent(event) || (event.type === 'notice' && event.kind === 'user'))
+  return last === undefined || !ofAgent(last)
+}
+
+/**
+ * Drops the logs of ended Sessions nobody reads but the last KEEP_ENDED_LOGS, once the running code is through: a view
+ * that gives way to another in one render lets go of the Session before the other takes it.
+ */
+function dropEndedSoon(): void {
+  if (dropAsked) return
+  dropAsked = true
+  queueMicrotask(() => {
+    dropAsked = false
+    const { logs } = useSessionLogs.getState()
+    const unread = [...endedSessions].filter((sessionId) => {
+      const log = logs[sessionId]
+      return !readers.has(sessionId) && !isHeld(sessionId) && (log === undefined || !onlyInLog(log))
+    })
+    const dropped = unread.slice(0, Math.max(0, unread.length - KEEP_ENDED_LOGS))
+    if (dropped.length === 0) return
+    useSessionLogs.setState(({ logs }) => {
+      const left = { ...logs }
+      for (const sessionId of dropped) {
+        endedSessions.delete(sessionId)
+        delete left[sessionId]
+      }
+      return { logs: left }
+    })
+  })
+}
+
 /** Calls `listener` when the log of one of `sessionIds` changes, and for no other Session. Returns the function that ends it. */
 export function subscribeSessions(sessionIds: readonly string[], listener: () => void): () => void {
   for (const sessionId of sessionIds) {
@@ -443,6 +510,7 @@ export function subscribeSessions(sessionIds: readonly string[], listener: () =>
       listeners?.delete(listener)
       if (listeners?.size === 0) readers.delete(sessionId)
     }
+    dropEndedSoon()
   }
 }
 
@@ -512,7 +580,11 @@ export function acceptAgentEvent({ sessionId, event: received }: AgentEventEnvel
   const event: AgentEvent = received.at === undefined ? { ...received, at: Date.now() } : received
   // What was picked in a question and not sent goes with it (worfy-polish ticket 428).
   if (event.type === 'question_resolved') dropPicks(event.requestId)
+  if (event.type === 'state') noteState(sessionId, event.state)
   if (event.type === 'renamed') {
+    // A Session gets its id from a turn that begins: it runs, whatever an earlier one under this id came to.
+    endedSessions.delete(event.from)
+    endedSessions.delete(sessionId)
     // The Session view's choice of Compact or Detailed goes with the Session to its new id (worfy-ui ticket 25).
     detailedRenamed(event.from, sessionId)
     // So do the side questions asked of it (worfy-polish ticket 181).
@@ -700,14 +772,16 @@ export async function pickUpMcp(sessionId: string): Promise<void> {
  * view whose window did not see their events go out — it opened or reloaded after them — while the Session
  * stands at `needs_permission`. A request the log already holds, opened or resolved, is not added again;
  * the others are taken as if they had just arrived, so their cards are drawn at the end of the transcript.
+ * False: main did not answer, so nothing is known of its requests (askOpenRequests of open-requests.ts asks again).
  */
-export async function loadOpenRequests(sessionId: string): Promise<void> {
+export async function loadOpenRequests(sessionId: string): Promise<boolean> {
   const result = await invoke('agent.requests', { sessionId })
   if (!result.ok) {
     console.error(`agent.requests ${sessionId} failed:`, result.error)
-    return
+    return false
   }
   for (const event of result.value.requests) acceptAgentEvent({ sessionId, event })
+  return true
 }
 
 let subscribed = false
@@ -823,7 +897,8 @@ export function typed(event: AgentEvent): string | null {
  * the live part starts earlier, at the prompts the live events bring before that event (all of
  * theirs when the file has none of their ids) that lie right before that point, after the last
  * event with an id. A prompt in the file that already has an answer,
- * or that an interruption closed, is a turn from before Resume and stays, even when the user typed
+ * that an interruption closed, or whose turn has a `result` older than the live events (the thread of a
+ * Codex Session, worfy-polish ticket 529) is a turn from before Resume and stays, even when the user typed
  * the same text again. A prompt from before Resume that got neither and reads like a live one the
  * live events bring before that event cannot be told from it and is shown once. While the file has
  * none of the live ids yet, that is any live prompt: such a prompt from before Resume is shown
@@ -857,9 +932,12 @@ export function joinPastAndLive(past: readonly AgentEvent[], live: readonly Agen
   // the live events open with. Any other — a prompt from before Resume, the interruption that
   // closed one — ends the live part there.
   let start = cut
+  const liveFrom = live.find((event) => event.at !== undefined)?.at ?? -Infinity
   for (let at = cut - 1; at >= 0; at -= 1) {
     const event = past[at] as AgentEvent
     if (identity(event) !== null) break
+    // Codex tells the end of a turn in whole seconds: one of the second the live events began in may be theirs.
+    if (event.type === 'result' && event.at !== undefined && event.at + 1000 <= liveFrom) break
     const text = typed(event)
     if (text === null) continue
     const left = opening.get(text) ?? 0

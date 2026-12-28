@@ -100,6 +100,9 @@ function drawCanvas(nodes: Node[], focus?: TileTree) {
   return apply
 }
 
+/** The page wrote it, not a hand on the Node: the Canvas shows no toast when main refuses it (worfy-polish ticket 542). */
+const OWN = { said: true }
+
 describe('the Browser layer with an old Browser (a page address, no `profile` key)', () => {
   let hadObserver = false
   beforeEach(() => {
@@ -142,7 +145,7 @@ describe('the Browser layer with an old Browser (a page address, no `profile` ke
     expect(view?.getAttribute('src')).toBe(page)
     expect(screen.getByTestId('browser-frame').getAttribute('data-profile')).toBe('default')
     expect(screen.queryByTestId('browser-choose-profile')).toBeNull()
-    await waitFor(() => expect(apply).toHaveBeenCalledWith({ op: 'patchData', id: 'b0', data: { profile: 'default' } }))
+    await waitFor(() => expect(apply).toHaveBeenCalledWith({ op: 'patchData', id: 'b0', data: { profile: 'default' } }, undefined, OWN))
     expect(apply).toHaveBeenCalledTimes(1)
   })
 })
@@ -461,8 +464,8 @@ describe("a Live Browser's page: an address sent before it is ready, and a navig
       view.dispatchEvent(Object.assign(new Event('did-navigate-in-page'), { url: 'https://example.com/next', isMainFrame: true }))
     })
     // The page's own navigation is written: the layer was listening when the iframe's came.
-    await waitFor(() => expect(apply).toHaveBeenCalledWith({ op: 'patchData', id: 'b0', data: { url: 'https://example.com/next' } }))
-    expect(apply).not.toHaveBeenCalledWith({ op: 'patchData', id: 'b0', data: { url: 'https://widget.example/x' } })
+    await waitFor(() => expect(apply).toHaveBeenCalledWith({ op: 'patchData', id: 'b0', data: { url: 'https://example.com/next' } }, undefined, OWN))
+    expect(apply).not.toHaveBeenCalledWith({ op: 'patchData', id: 'b0', data: { url: 'https://widget.example/x' } }, undefined, OWN)
     expect(apply).toHaveBeenCalledTimes(1)
   })
 
@@ -476,7 +479,7 @@ describe("a Live Browser's page: an address sent before it is ready, and a navig
       view.dispatchEvent(Object.assign(new Event('did-navigate'), { url: page }))
     })
     // The bar wrote bank.example into the Node, or is about to: the page is on the older address.
-    expect(apply).toHaveBeenCalledWith({ op: 'patchData', id: 'b0', data: { url: page } })
+    expect(apply).toHaveBeenCalledWith({ op: 'patchData', id: 'b0', data: { url: page } }, undefined, OWN)
   })
 
   it('writes the address the page is on once a load ended without a page; an address that did not change is not written (worfy-polish ticket 536)', async () => {
@@ -493,13 +496,13 @@ describe("a Live Browser's page: an address sent before it is ready, and a navig
     act(() => {
       view.dispatchEvent(new Event('did-stop-loading'))
     })
-    expect(apply.mock.calls).toEqual([[{ op: 'patchData', id: 'b0', data: { url: page } }]])
+    expect(apply.mock.calls).toEqual([[{ op: 'patchData', id: 'b0', data: { url: page } }, undefined, OWN]])
     // A link to a server that refuses: Chromium keeps that address with its error page.
     at.url = 'https://down.example/'
     act(() => {
       view.dispatchEvent(new Event('did-stop-loading'))
     })
-    expect(apply.mock.calls.at(-1)).toEqual([{ op: 'patchData', id: 'b0', data: { url: 'https://down.example/' } }])
+    expect(apply.mock.calls.at(-1)).toEqual([{ op: 'patchData', id: 'b0', data: { url: 'https://down.example/' } }, undefined, OWN])
     // An empty page is no address.
     at.url = 'about:blank'
     act(() => {

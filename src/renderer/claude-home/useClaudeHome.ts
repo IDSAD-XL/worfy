@@ -28,7 +28,9 @@
 // the whole list is asked again every CODEX_SESSIONS_POLL_MS; without a Codex nothing polls, and a
 // Codex that stops answering only stops the polling (main logs why), never shows an error. main's answer
 // never waits for Codex; while its first ask of the Project runs (`codexLoading`) the list is asked again
-// after CODEX_LOADING_RETRY_MS, so the threads show a moment after the window opens.
+// after CODEX_LOADING_RETRY_MS, so the threads show a moment after the window opens. No file event tells of such a
+// thread's transcript either: an open one is read again, whole, when that list first names it or gives it another
+// `modifiedAt` (reread.ts, worfy-polish ticket 529).
 //
 // The copy of a Project the window leaves stays, and so does the transcript it showed last, for the next visit, which
 // reads both again (../kept-copies.ts). The Sessions are `unconfirmed` until the whole list has answered: a pushed live
@@ -39,12 +41,13 @@
 import { useEffect } from 'react'
 import { create } from 'zustand'
 import type { AgentEvent } from '../../shared/agent/events'
-import { CODEX_LOADING_RETRY_MS, CODEX_SESSIONS_POLL_MS, TRANSCRIPT_WINDOW_BYTES, type HistorySession, type LiveSession } from '../../shared/ipc/claude-home'
+import { CODEX_LOADING_RETRY_MS, CODEX_SESSIONS_POLL_MS, CODEX_THREAD_FILE, TRANSCRIPT_WINDOW_BYTES, type HistorySession, type LiveSession } from '../../shared/ipc/claude-home'
 import type { InvokeOutput } from '../../shared/ipc/channels'
 import { invoke, readableReason, showSubscribeError, subscribe } from '../ipc'
 import { keepCopies } from '../kept-copies'
 import { pushedChannel } from '../push'
 import { dismissToast, showToast, toasts } from '../toast/toasts'
+import { inShownOrder, rereadRule } from './reread'
 
 /** How long after a change of an untitled Session's transcript its title is read. */
 export const TITLE_READ_MS = 2000
@@ -141,9 +144,15 @@ interface TranscriptReader {
   follow: () => void
   /** Reads the window before the shown events and puts it in front of them. */
   earlier: () => Promise<void>
+  /** The Project's history names the Session of a Vendor without files, changed at `modifiedAt`. */
+  recorded: (modifiedAt: number) => void
+  /** The view shows the Session by its own events from now on (`past`): what came before the first of them is read once more. */
+  wentLive: () => void
 }
 /** Readers of each transcript, by transcriptKey. */
 const readers = new Map<string, TranscriptReader>()
+/** The transcripts whose Session the view shows by its own events (useSessionTranscript, `past`), by transcriptKey. */
+const pastOnly = new Set<string>()
 let subscribed = false
 
 /** Asks for the whole list of `root` every CODEX_SESSIONS_POLL_MS while its Codex answers and the root is used. */
@@ -192,6 +201,7 @@ async function refreshAll(root: string): Promise<void> {
     const read = readFor(root)
     for (const session of result.value.live) read.add(session.sessionId)
     setEntry(root, { ...(newerLive ? {} : { live: result.value.live }), history: result.value.history, error: undefined, unconfirmed: undefined })
+    for (const { sessionId, vendor, modifiedAt } of result.value.history) if (vendor !== undefined) readers.get(transcriptKey(root, sessionId))?.recorded(modifiedAt)
     scheduleCodexPoll(root, result.value.codex === true)
     scheduleCodexRetry(root, result.value.codexLoading === true)
   } else {
@@ -409,6 +419,22 @@ export function claudeHomeNow(root: string): ClaudeHomeEntry {
 
 // ── one Session's transcript ────────────────────────────────────────────────
 
+/** The `modifiedAt` this visit's history gives a Session of a Vendor without files; undefined while it names none. */
+export function recordedAt(root: string, sessionId: string): number | undefined {
+  const entry = useClaudeHomeStore.getState().byRoot[root]
+  return entry === undefined || entry.unconfirmed === true ? undefined : vendorModifiedAt(entry.history, sessionId)
+}
+
+/** The same in `history`. */
+export const vendorModifiedAt = (history: readonly HistorySession[], sessionId: string): number | undefined =>
+  history.find((session) => session.sessionId === sessionId && session.vendor !== undefined)?.modifiedAt
+
+/** Whether a call among `events` has no result. */
+function openCall(events: readonly AgentEvent[]): boolean {
+  const ended = new Set(events.flatMap((event) => (event.type === 'tool_result' ? [event.toolUseId] : [])))
+  return events.some((event) => event.type === 'tool_use' && !ended.has(event.id))
+}
+
 function setTranscript(key: string, state: TranscriptState): void {
   useClaudeHomeStore.setState(({ transcripts }) => ({ transcripts: { ...transcripts, [key]: state } }))
 }
@@ -417,14 +443,17 @@ function setTranscript(key: string, state: TranscriptState): void {
  * Drops the oldest events beyond KEEP_EVENTS, unless the reader asked for older ones. It drops
  * whole lines, and `earlier` moves to the first line kept, so «Load earlier» brings the dropped
  * events back with no gap. Without the lines (a main that sends no offsets) it keeps the newest
- * KEEP_EVENTS events and offers no «Load earlier».
+ * KEEP_EVENTS events and offers no «Load earlier». So it does when every event left is of one line: a Codex thread comes
+ * whole, each event at the offset 0 (src/main/vendors/codex/sessions-on-canvas.ts).
  */
 function capped(state: TranscriptState): TranscriptState {
   const over = state.events.length - KEEP_EVENTS
   if (state.pinned || over <= 0) return state
   let cut = over
   if ((state.offsets[cut] ?? -1) >= 0) while (cut < state.offsets.length && state.offsets[cut] === state.offsets[cut - 1]) cut += 1
-  const offset = state.offsets[cut]
+  const whole = cut === state.offsets.length
+  if (whole) cut = over
+  const offset = whole ? undefined : state.offsets[cut]
   return {
     ...state,
     events: state.events.slice(cut),
@@ -485,6 +514,13 @@ function transcriptReader(root: string, sessionId: string, agentId?: string): Tr
   let again = false
   /** Counts the reads of the end of the file: an older window from before one is not put in front. */
   let opened = 0
+  /** For the thread of a Vendor without files, which is read whole each time: when to read it again, and what it had. */
+  const rule = rereadRule(recordedAt(root, sessionId))
+  let whole: readonly AgentEvent[] = []
+  /** What the history said of it while a read ran. */
+  let waiting: number | undefined
+  /** The Session went live while a read ran. */
+  let liveSince = false
 
   const ask = (request: TranscriptRequest) => {
     const input = { projectRoot: root, sessionId, ...request }
@@ -500,19 +536,28 @@ function transcriptReader(root: string, sessionId: string, agentId?: string): Tr
   /** The window at the end of the file, drawn in place of whatever was shown. */
   const openEnd = async (): Promise<void> => {
     opened += 1
+    const reread = whole.length > 0
+    rule.reads()
     const result = await ask({ back: { bytes: TRANSCRIPT_WINDOW_BYTES } })
     if (closed()) return
     if (!result.ok) {
       // The first read of a visit: what an earlier one left does not hide that this one could not read.
       if (opened === 1) setTranscript(key, EMPTY_TRANSCRIPT)
+      rule.failed()
+      // A thread read again keeps what it shows: the next list of its Project reads it once more.
+      if (reread) return console.error(`claudeHome.transcript ${label} (again) failed:`, result.error)
       return failed(result.error)
     }
-    const { found, events } = result.value
+    const { found } = result.value
+    // A thread read whole has no place to follow from: each read of it is one of its end.
+    const thread = found && result.value.cursor.fileId === CODEX_THREAD_FILE
+    const events = thread ? inShownOrder(whole, result.value.events) : result.value.events
+    whole = thread ? events : []
     if (found && result.value.earlier === undefined) return readFromStart(result.value)
     // Without a file the next read looks at the end again; with one, it follows from this window.
-    cursor = found ? result.value.cursor : undefined
+    cursor = found && !thread ? result.value.cursor : undefined
     const offsets = offsetsOf(events, result.value.offsets)
-    setTranscript(key, { ...capped({ ...EMPTY_TRANSCRIPT, events, offsets, earlier: found ? (result.value.earlier ?? 0) : null }), loaded: true, found, opening: (openings += 1) })
+    setTranscript(key, { ...capped({ ...EMPTY_TRANSCRIPT, events, offsets, earlier: found ? (result.value.earlier ?? 0) : null }), loaded: true, found, opening: thread && reread ? current().opening : (openings += 1) })
   }
 
   /**
@@ -588,7 +633,29 @@ function transcriptReader(root: string, sessionId: string, agentId?: string): Tr
         await (cursor === undefined ? openEnd() : readOn(cursor))
       } while (again && !closed())
       running = false
+      if (liveSince && !closed()) wentLive()
+      const modifiedAt = waiting
+      waiting = undefined
+      if (modifiedAt !== undefined && !closed()) recorded(modifiedAt)
     })()
+  }
+
+  const recorded = (modifiedAt: number): void => {
+    // What the read under way gets decides.
+    if (running) {
+      waiting = modifiedAt
+      return
+    }
+    const { found, error } = current()
+    // Codex gives a killed turn no end until another turn follows it: its call shows as running until then.
+    if (found && pastOnly.has(key) && !openCall(whole)) return
+    if (rule.due(modifiedAt, found ? 'found' : error === undefined ? 'missing' : 'failed')) follow()
+  }
+
+  const wentLive = (): void => {
+    liveSince = running
+    // A file is followed from where the last read ended; a thread is read only when asked.
+    if (!running && whole.length > 0) follow()
   }
 
   /**
@@ -653,7 +720,7 @@ function transcriptReader(root: string, sessionId: string, agentId?: string): Tr
     if (!closed()) setTranscript(key, { ...current(), loadingEarlier: false })
   }
 
-  const reader: TranscriptReader = { follow, earlier }
+  const reader: TranscriptReader = { follow, earlier, recorded, wentLive }
   return reader
 }
 
@@ -749,9 +816,19 @@ const transcriptCopies = keepCopies({
 /**
  * The events of a Session's transcript file (the Session's own thread, src/shared/transcript/parse.ts),
  * followed while the calling component is mounted: new records show up as Claude Code writes them.
- * With `agentId`, the transcript of that Subagent of the Session instead (ticket 15).
+ * With `agentId`, the transcript of that Subagent of the Session instead (ticket 15). `past`: the view shows what comes
+ * now by the Session's own events and takes only the turns before them from here, so a Codex thread that was found is read
+ * once more when that begins, and then only while a call of it has no end.
  */
-export function useSessionTranscript(root: string | undefined, sessionId: string | undefined, agentId?: string): TranscriptState {
+export function useSessionTranscript(root: string | undefined, sessionId: string | undefined, agentId?: string, past = false): TranscriptState {
+  useEffect(() => {
+    if (!past || root === undefined || sessionId === undefined) return
+    const key = transcriptKey(root, sessionId, agentId)
+    pastOnly.add(key)
+    // On an open transcript alone: one that opens now is read anyway, below.
+    readers.get(key)?.wentLive()
+    return () => void pastOnly.delete(key)
+  }, [root, sessionId, agentId, past])
   useEffect(() => {
     if (root === undefined || sessionId === undefined) return
     const leave = copies.hold(root)

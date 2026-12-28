@@ -408,11 +408,11 @@ describe('first-run checks on macOS: as before this ticket', () => {
       expect(checkOf(report, name)).toMatchObject({
         status: 'fail',
         detail: 'not found on the PATH of the login shell',
-        hint: 'worfy does not install it: run the command in a terminal',
+        hint: 'worfy does not install it: run the command in a terminal; the command needs Homebrew (brew.sh)',
         command: `brew install ${name}`,
       })
     }
-    expect(checkOf(report, 'node').hint).toBe('The Harness scripts need node 22 or newer')
+    expect(checkOf(report, 'node').hint).toBe('The Harness scripts need node 22 or newer; the command needs Homebrew (brew.sh)')
     expect(checkOf(report, 'node')).toMatchObject({ status: 'fail', detail: 'not found on the PATH of the login shell', command: 'brew install node' })
     expect(checkOf(report, 'gh-auth').hint).toBe('Install gh first (brew install gh), then sign in')
     expect(checkOf(report, 'claude-version').detail).toBe('not found on the PATH of the login shell')

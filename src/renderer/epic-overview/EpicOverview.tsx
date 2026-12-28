@@ -20,6 +20,7 @@ import type { EpicMaterial, EpicRead } from '../../shared/ipc/epic'
 import { KindIcon } from '../canvas/kind-icons'
 import { invoke, subscribe } from '../ipc'
 import { Markdown } from '../markdown/Markdown'
+import { localDate } from '../session/format'
 import { leaveReturnable, setView, useNavigation } from '../session/navigation'
 import { Tab, TabList, TabPanel, Tabs } from '../theme/kit/Tabs'
 import { layerOf, openLayers } from '../theme/open-layers'
@@ -194,7 +195,7 @@ function OverviewTab({ projectId, read, onTab }: { projectId: string; read: Epic
                   <span className="w-mono w-eo__muted">{nn(ticket.num)}</span> {titleOf(ticket)}
                 </h3>
                 <p className="w-eo__result-meta">
-                  {ticket.result!.at === null ? 'done' : `done ${ticket.result!.at.slice(0, 10)}`}
+                  {ticket.result!.at === null ? 'done' : `done ${localDate(ticket.result!.at)}`}
                   {' · '}
                   {ticket.prs.length === 0 ? 'no PR' : ticket.prs.map((pr) => `${pr.repo === null ? '' : pr.repo}#${pr.number}`).join(', ')}
                 </p>
@@ -395,10 +396,12 @@ export interface EpicOverviewViewProps {
   openTicket?: number | null | undefined
   /** An edit, an Undo or a Save happened (ticket 12): read the Epic again. */
   onEdited?: (() => void) | undefined
+  /** Why the last read failed: `read` is the one before it. */
+  staleReason?: string | undefined
 }
 
 /** The overview of one Epic as read; it starts on the Overview tab, or on the Tickets tab with `openTicket` open. */
-export function EpicOverviewView({ projectId, read, onBack, headingRef, openTicket = null, onEdited }: EpicOverviewViewProps) {
+export function EpicOverviewView({ projectId, read, onBack, headingRef, openTicket = null, onEdited, staleReason }: EpicOverviewViewProps) {
   const [tab, setTab] = useState<TabId>(openTicket === null ? 'overview' : 'tickets')
   const edited = useRef(onEdited)
   useEffect(() => {
@@ -412,6 +415,11 @@ export function EpicOverviewView({ projectId, read, onBack, headingRef, openTick
     <EditContext.Provider value={target}>
     <div className="w-eo" data-testid="epic-overview" data-epic={read.overview.header.name}>
       <Header overview={read.overview} edits={read.edits} onBack={onBack} headingRef={headingRef} />
+      {staleReason === undefined ? null : (
+        <p className="w-eo__stale w-eo__error" role="alert" data-testid="epic-overview-stale">
+          The overview of {epic} could not be read again: {staleReason}. It is shown as last read.
+        </p>
+      )}
       <GoneEdits edits={read.edits} />
       <Tabs value={tab} onValueChange={setTab} className="w-eo__tabs">
         <TabList className="w-eo__tablist" aria-label="Epic overview">
@@ -442,7 +450,10 @@ export function EpicOverviewView({ projectId, read, onBack, headingRef, openTick
   )
 }
 
-/** What `epic.read` answered for one opening: the Epic, or why it could not be read; neither while it reads. */
+/**
+ * What `epic.read` answered for one opening: the Epic, or why it could not be read; neither while it reads. Both when a
+ * read failed after one that worked: the Epic as read before stays on the screen (worfy-polish ticket 541).
+ */
 interface ReadState {
   key: string
   read?: EpicRead
@@ -466,7 +477,8 @@ function useEpicRead(projectId: string | null, epic: string | null, active: bool
       const ask = ++asked
       void invoke('epic.read', { projectId, epic }).then((result) => {
         if (!live || ask !== asked) return
-        setState(result.ok ? { key, read: result.value } : { key, error: failureReason('epic.read', result.error) })
+        if (result.ok) setState({ key, read: result.value })
+        else setState((before) => ({ key, ...(before?.key === key && before.read !== undefined ? { read: before.read } : {}), error: failureReason('epic.read', result.error) }))
       })
     }
     const unsubscribe = subscribe('epic.changed', (payload) => {
@@ -544,7 +556,7 @@ export function EpicOverviewScreen({ activeProjectId }: { activeProjectId?: stri
   return (
     <div className="w-eo-holder">
       {read?.read !== undefined ? (
-        <EpicOverviewView key={opened} projectId={projectId} read={read.read} onBack={leave} headingRef={heading} openTicket={ticket} onEdited={again} />
+        <EpicOverviewView key={opened} projectId={projectId} read={read.read} onBack={leave} headingRef={heading} openTicket={ticket} onEdited={again} staleReason={read.error} />
       ) : (
         <div className="w-eo">
           <div className="w-eo__header">

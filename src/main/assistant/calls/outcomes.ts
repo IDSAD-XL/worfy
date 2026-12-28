@@ -152,6 +152,8 @@ const NO_BROWSER_DRIVER = 'No Session drives this Browser.'
 
 /** Every function that changes something and is open to the chat, by its name. */
 export const OUTCOMES: Readonly<Record<string, OutcomeRule>> = {
+  'acceptance.byUseAccept': ({ sent, total, refused: why }) => (why === null ? done() : text(why) === null ? null : refused(`${String(sent)} of ${String(total)} checks went to the Orchestrator, the rest did not: ${String(why)}`)),
+  'acceptance.byUseNotYet': DONE,
   'actions.gateQueue': DONE,
   'actions.ownerCheck': DONE,
   'actions.prFollow': DONE,

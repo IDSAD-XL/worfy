@@ -62,7 +62,7 @@ export interface WakeLoopOptions {
 export interface WakeLoop {
   /** The closed list did not help with item `id`: the model wakes at once (ticket 08). Null once stopped. */
   escalate(id: string): WakeDecision | null
-  /** The user wrote to the Assistant (ticket 14). Null once stopped. */
+  /** The turn of a message of the user came (ticket 14): the wake it goes with. Null once stopped. */
   userMessage(): AssistantWake | null
   stop(): void
 }

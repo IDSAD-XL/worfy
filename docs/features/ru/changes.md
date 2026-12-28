@@ -1,6 +1,6 @@
 # Changes
 
-> Перевод [английской версии](../changes.md), commit `ddb31032`.
+> Перевод [английской версии](../changes.md), commit `41e0de09`.
 
 Changes показывает, что Ticket изменил в своих репозиториях: файлы, их строки и commit-ы, прочитанные из git на Machine
 Project-а. Пока worfy читает, он ничего не пишет в репозиторий, поэтому чтение безопасно рядом с агентом, который в ту
@@ -38,16 +38,17 @@ to read», только когда git ответил в каждом репоз
 #### The base
 
 Изменения считаются от merge-base Ticket-а с базовой веткой, а не от вершины базы: commit, который попал в main branch
-после того, как сделали ветку Ticket-а, в изменения Ticket-а не входит. Базу задаёт Profile Project-а, в том же
-порядке, что у preflight Harness-а:
+после того, как сделали ветку Ticket-а, в изменения Ticket-а не входит. Базу задаёт Profile Project-а, в таком порядке:
 
 1. `worktree.base` (`origin/main`), когда такая ветка есть;
 2. иначе `origin/<default branch>` — ветка, на которую указывает `origin/HEAD`, затем `origin/main`;
 3. в репозитории без `origin`, в Project-е, чьи Ticket-ы заканчиваются `local-green`, — локальная ветка: значение
    `worktree.base` без `origin/`, затем ветка по умолчанию, `main`, `master`.
 
+У `preflight` Harness-а порядок другой: `worktree.base`, который не называет ни одной ветки, его блокирует.
 Когда ни одной из этих веток нет, в любом Project-е пробуется локальная `main` или `master`. Когда нет и их, ответ
-репозитория говорит, что базы нет, и файлов не перечисляет.
+репозитория говорит, что базы нет, и файлов не перечисляет. Если git не запустился или не закончил вовремя, пока искали
+базу, это не считается отсутствием ветки или общего commit-а: ответ несёт слова git.
 
 #### Scopes
 
@@ -123,7 +124,8 @@ monitor, нет запроса в терминале, а пути берутся
 `core.quotePath=false`, поэтому путь с пробелами или буквами вне ASCII читается так же и на Windows. Ни внешний diff, ни
 преобразование текста не запускаются. Одна программа из git-настроек пользователя всё же может запуститься: файл
 рабочего дерева, у которого изменилось время изменения, проходит через clean filter, который называет его
-`.gitattributes` (например, git-lfs), как в любом `git diff`. Blob id нового файла — это id его байтов как они есть, без
+`.gitattributes` (например, git-lfs), как в любом `git diff`. git работает в окружении login shell, поэтому фильтр
+находится и тогда, когда worfy открыт из Finder. Blob id нового файла — это id его байтов как они есть, без
 фильтра; id новой ссылки считается от её цели. Настройки git пользователя, из-за которых он печатал бы не то, что читает
 worfy, на время запуска возвращаются к значениям git по умолчанию: `log.showSignature`, `log.showRoot`,
 `i18n.logOutputEncoding`, `diff.noprefix`, `diff.mnemonicPrefix`, `diff.srcPrefix`, `diff.dstPrefix`, `diff.submodule` и
@@ -137,8 +139,9 @@ Changes не запускает собственный `bin/profile`.
 
 - `src/main/changes/git.ts` — читающий runner: список команд, настройки каждого запуска, предел вывода.
 - `src/main/changes/subjects.ts` — worktree или ветка Ticket-а в каждом репозитории, через чтение worktree и веток в
-  `src/main/workflow/reader.ts`; ветка rebase, из `rebase-merge/head-name` или `rebase-apply/head-name` в git-папке
-  worktree; ошибка репозитория, который git не смог прочитать.
+  `src/main/workflow/reader.ts`; ошибка репозитория, который git не смог прочитать.
+- `src/main/git/rebase.ts` — ветка rebase, из `rebase-merge/head-name` или `rebase-apply/head-name` в git-папке worktree;
+  её же читают workflow, badge-и gate и Auto-approval.
 - `src/main/changes/base.ts` — база и merge-base.
 - `src/main/changes/scopes.ts` — scope-ы: список файлов, patch одного файла со сворачиванием, commit-ы, ветки для
   сравнения.

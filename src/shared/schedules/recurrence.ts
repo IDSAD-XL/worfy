@@ -305,7 +305,8 @@ function changeIn(zone: string, week: number, before: number): number {
   return week * WEEK_MS + high * MINUTE_MS
 }
 
-function offsetAt(zone: string, moment: number): number {
+/** What the wall clock of `zone` is ahead of UTC at `moment`. */
+export function offsetAt(zone: string, moment: number): number {
   const week = weekOffsetOf(zone, Math.floor(moment / WEEK_MS))
   return moment < week.changesAt ? week.before : week.after
 }
@@ -314,7 +315,7 @@ function offsetAt(zone: string, moment: number): number {
  * The moment the wall clock of `zone` reads `wall` (a wall time as if it were UTC): the first of two, and for a wall
  * time the clocks skip, the moment the offset before the change gives.
  */
-function momentOfWall(wall: number, zone: string): number {
+export function momentOfWall(wall: number, zone: string): number {
   // No offset is more than a day, so these two moments are on both sides of a change next to `wall`.
   const before = wall - offsetAt(zone, wall - DAY_MS)
   const after = wall - offsetAt(zone, wall + DAY_MS)

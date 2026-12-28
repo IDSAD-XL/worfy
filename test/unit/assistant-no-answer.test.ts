@@ -63,7 +63,7 @@ async function answer({ starts, throws, limits }: Case): Promise<{ run: Assistan
     newId: () => 's-1',
     log: () => undefined,
   })
-  const run = await sessions.wake({ type: 'wake', id: 'wake-1', reason: 'user', at: NOON, items: [] }, 'Hi')
+  const run = await sessions.message(() => ({ type: 'wake', id: 'wake-1', reason: 'user', at: NOON, items: [] }), 'Hi')
   sessions.stop()
   return { run, text: noAnswerText(run, NOON) }
 }
@@ -134,8 +134,8 @@ describe('no answer in the Chat: the reason worfy knows', () => {
     expect((await answer({ starts: [[init]], throws: true })).text).not.toContain('until then')
   })
 
-  it.each(['timed-out', 'stopped'] as const)('%s names no New chat', (outcome) => {
-    expect(noAnswerText({ outcome }, NOON)).toMatch(/^I (ran out of time|was turned off) before I answered\.$/u)
+  it.each(['timed-out', 'stopped', 'interrupted'] as const)('%s names no New chat', (outcome) => {
+    expect(noAnswerText({ outcome }, NOON)).toMatch(/^(I stopped before I answered: nothing went on for 15 minutes|I was turned off before I answered|You stopped me before I answered)\.$/u)
   })
 
   it('a refusal Claude Code answered past, as with a model it falls back to, is no trouble', async () => {

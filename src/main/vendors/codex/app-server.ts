@@ -16,6 +16,7 @@
 // can come seconds after it.
 import type { ChildProcess } from 'node:child_process'
 import { createInterface } from 'node:readline'
+import { endOnExit } from '../../workflow/profile'
 import { EXIT_WAIT_MS, hasExited, KILL_EXIT_MS, stopWaiting, waitForExit, within } from '../../agent/session/process'
 import { startCodexAppServer, type CodexLaunchOptions, type SpawnProcess } from './launch'
 import type { InitializeResponse } from './protocol/ts/InitializeResponse'
@@ -75,6 +76,10 @@ export class CodexAppServer {
     this.warn = options.log ?? ((line) => console.warn(`[codex] ${line}`))
     const child = startCodexAppServer(options, options.spawnProcess)
     this.process = child
+    // One that close() has not ended by the exit of worfy goes with it: one that hangs would not end at the end of its
+    // stdin, and keep an Update from replacing the copy its program lies in (worfy-polish ticket 575).
+    const release = endOnExit(child)
+    child.once('exit', release)
     this.rpc = new CodexRpc({
       write: (line) => {
         if (child.stdin?.writable === true) child.stdin.write(line)
@@ -97,8 +102,10 @@ export class CodexAppServer {
     child.on('error', (error) => {
       // A process that never started (no pid) has no exit to wait for; any other error (a kill that
       // failed) leaves the process to its exit.
-      if (child.pid === undefined) this.rpc.fail(new Error(`Codex app-server did not start: ${error.message}`))
-      else this.warn(`the app-server ${child.pid}: ${error.message}`)
+      if (child.pid === undefined) {
+        release()
+        this.rpc.fail(new Error(`Codex app-server did not start: ${error.message}`))
+      } else this.warn(`the app-server ${child.pid}: ${error.message}`)
     })
   }
 

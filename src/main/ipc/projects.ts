@@ -72,7 +72,7 @@ import { openUnlessUnsaved } from '../projects/open'
 import { ProjectRemover, removalPreview, type ProjectRemovalDeps } from '../projects/remove'
 import { deleteTeamReviewer, offerTeamReviewer, privateFolder, probeRunner, readProfileDir, readTeamReviewer, remindTeamReviewer } from '../projects/review-offer'
 import { readProjectSettings, savedByHand, writeHumanReviewOffer, writeHumanReviewReminder, writeProjectSettings, wordsRefusal, writeProjectWords, type ProjectWordStore } from '../projects/settings'
-import { projectStore, runGit } from '../projects/store'
+import { projectStore, runGitAsChecked } from '../projects/store'
 import { claudeHome, dataRoot, harnessHome } from '../storage/paths'
 import type { TerminalRegistry } from '../terminal/pty'
 import { assistDir } from '../terminal-ai/options'
@@ -175,7 +175,7 @@ let sharedConnector: ProjectConnector | undefined
 
 function connector(): ProjectConnector {
   sharedConnector ??= new ProjectConnector({
-    git: runGit,
+    git: runGitAsChecked,
     gh: ghRunner(appGh()),
     profile: async (cwd, args) => profileRunner(claudeHome(), (await agentEnv()).env)(cwd, args),
     gateRegistries,

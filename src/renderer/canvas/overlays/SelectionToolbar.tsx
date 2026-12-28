@@ -78,7 +78,7 @@ async function applyAll(ops: LayoutOps, selection: readonly LayoutNode[], list: 
   const refusals = new Set<string>()
   await grouped(async (group) => {
     for (const op of list) {
-      const refusal = await ops.apply(op, group)
+      const refusal = await ops.apply(op, group, { said: true })
       if (typeof refusal === 'string') refusals.add(refusalWords(ops.projectId, op, refusal))
     }
   })
@@ -192,7 +192,7 @@ export function TagsSection({ nodes }: SelectionSectionProps) {
     if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
       event.preventDefault()
       submit()
-    } else if (event.key === 'Escape') {
+    } else if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
       event.preventDefault()
       setDraft('')
       setAdding(false)

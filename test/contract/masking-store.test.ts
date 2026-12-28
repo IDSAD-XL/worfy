@@ -13,7 +13,7 @@ import { historyMaskers, MODEL_LINE, SessionMasker } from '../../src/main/agent/
 import { FileSecretStore } from '../../src/main/link/secrets'
 import { maskText, type MaskingSettings } from '../../src/shared/masking/engine'
 import { PlaceholderTable } from '../../src/shared/masking/placeholders'
-import { MaskingStore, maskingFile, sessionHistoryLeft, type MaskedSession } from '../../src/main/masking/store'
+import { MaskingStore, maskingFile, SHOWN_SESSIONS, sessionHistoryLeft, type MaskedSession } from '../../src/main/masking/store'
 import { readProjectSettings, writeProjectSettings } from '../../src/main/projects/settings'
 import { defaultProjectSettings } from '../../src/shared/projects/action-templates'
 import { removeTestTree } from '../remove'
@@ -71,6 +71,43 @@ describe('the table of a Session', () => {
     expect(maskText(`again ${EMAIL.toUpperCase()}, now ${OTHER_EMAIL}`, { level: 'secretsContacts' }, again).text).toBe('again ‹EMAIL_1›, now ‹EMAIL_3›')
     expect(again.valueOf('‹EMAIL_2›')).toBeUndefined()
     expect(new MaskingStore(maskingFile(data)).table(CODEX_SESSION).valueOf('‹EMAIL_1›')).toBeUndefined()
+  })
+
+  it('gives one map of the values while they are the same, a new one when they change, and none once the table is gone (worfy-polish ticket 524)', () => {
+    let now = 1
+    const store = new MaskingStore(maskingFile(root), { now: () => now++ })
+    const save = (session: MaskedSession, value: string): void => {
+      const table = store.table(session)
+      table.placeholderFor('EMAIL', value)
+      store.saveTable(session, table)
+    }
+    save(CLAUDE_SESSION, EMAIL)
+    const first = store.values(CLAUDE_SESSION)
+    expect([...first]).toEqual([['‹EMAIL_1›', EMAIL]])
+    // Saved anew with the same values, as each message does.
+    save(CLAUDE_SESSION, EMAIL)
+    expect(store.values(CLAUDE_SESSION)).toBe(first)
+    save(CLAUDE_SESSION, OTHER_EMAIL)
+    const second = store.values(CLAUDE_SESSION)
+    expect([...second]).toEqual([['‹EMAIL_1›', EMAIL], ['‹EMAIL_2›', OTHER_EMAIL]])
+    store.dropTable(CLAUDE_SESSION)
+    // Gone at once, not at the next question: a table of the same values made in between has a map of its own.
+    save(CLAUDE_SESSION, EMAIL)
+    save(CLAUDE_SESSION, OTHER_EMAIL)
+    const again = store.values(CLAUDE_SESSION)
+    expect([...again]).toEqual([...second])
+    expect(again).not.toBe(second)
+    // The Sessions asked last keep theirs: with one Session more than that, the one asked longest ago does not.
+    const others = Array.from({ length: SHOWN_SESSIONS }, (_, at): MaskedSession => ({ vendor: 'codex', id: `thread-${at}` }))
+    for (const other of others) save(other, EMAIL)
+    for (const other of others.slice(1)) store.values(other)
+    expect(store.values(CLAUDE_SESSION)).toBe(again)
+    store.values(others[0]!)
+    expect(store.values(CLAUDE_SESSION)).toBe(again)
+    for (const other of others) store.values(other)
+    expect(store.values(CLAUDE_SESSION)).not.toBe(again)
+    store.dropTable(CLAUDE_SESSION)
+    expect(store.values(CLAUDE_SESSION).size).toBe(0)
   })
 
   it('says after a restart which values only followed another one, and reads a table saved before as one of whole values (worfy-polish ticket 459)', () => {

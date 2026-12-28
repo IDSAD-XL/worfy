@@ -1,6 +1,6 @@
 # MCP servers of a Session
 
-> Перевод [английской версии](../mcp-servers.md), commit `ddb31032`.
+> Перевод [английской версии](../mcp-servers.md), commit `41e0de09`.
 
 Один Feature. **MCP servers of a Session** — серверы, чьи tool-ы получает агент работающей Session: собственные серверы
 пользователя (из его конфигурации, из `.mcp.json` Project-а или connector-ы claude.ai) и серверы worfy (`worfy-canvas`,
@@ -240,8 +240,9 @@ Machine, его Orchestrator-е или Session Node, чьи строки при�
   `.mcp.json`, настройки и plugin-ы Project-а и запускает stdio-серверы Project-а в этой папке с `CLAUDE_PROJECT_DIR`,
   равным ей, как для самой Session. Только запись Project-а в `.claude.json` пользователя этот флаг не переносит, поэтому
   worfy читает её под ключом, который Claude Code даёт папке Session: корень main checkout-а у worktree, папка bare
-  репозитория у worktree bare репозитория, а на Windows — с прямыми слэшами (`D:/work/proj`). Её local-серверы передаются
-  в query и сохраняют свои строки. Из серверов, выключенных там через `/mcp`, сервер из `.mcp.json` Project-а не
+  репозитория у worktree bare репозитория, а на Windows — с прямыми слэшами (`D:/work/proj`). Файл лежит в `CLAUDE_CONFIG_DIR`,
+  иначе в домашней папке; на Windows это `%USERPROFILE%`, как у Claude Code, и у пользователя со своим `HOME` тоже. Её
+  local-серверы передаются в query и сохраняют свои строки. Из серверов, выключенных там через `/mcp`, сервер из `.mcp.json` Project-а не
   запускается; сервер пользователя или connector claude.ai, выключенный только в этом Project-е, всё же подключается на
   несколько секунд инвентаря: эту настройку Claude Code читает только из записи своей папки.
 - **Серверы пользователя остаются на его экране.** В строке нет конфигурации: URL и заголовки сервера остаются в

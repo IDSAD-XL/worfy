@@ -41,7 +41,7 @@ import {
 import { sdkMessageToEvents } from '../../shared/vendors/claude/events'
 import { productToolDecision } from '../agent/product-guard'
 import { retriedOnWindows } from '../harness/install'
-import { linkRefusal, nodeProductFs, projectFolders, readTopic, type ProductReadOptions, type ProductTopic } from '../product/topic'
+import { linkRefusal, nodeProductFs, projectFolders, readTopic, ticketNumbers, type ProductReadOptions, type ProductTopic } from '../product/topic'
 import { appSaveSignal, saveAnswer } from '../product/save-signal'
 import { writeJsonFile } from '../storage/json-file'
 import { claudeMcpServer, type ClaudeMcpServer } from '../vendors/claude/mcp'
@@ -133,7 +133,7 @@ export class MindMapWriter {
     const topic = await readTopic(files.paths.dirname(file), files)
     const broken = topic.errors.filter((error) => error.file === MIND_MAP_FILE)
     if (broken.length > 0) throw new ToolError(`${MIND_MAP_FILE} of topic ${topic.name} has errors; mend them first, nothing was written:\n${broken.map((error) => `- ${error.message}`).join('\n')}`)
-    const tickets = topic.tickets.map((ticket) => ticket.number)
+    const tickets = ticketNumbers(topic)
     // shortcut: the file is read and written through mindMapSchema, which drops keys it does not declare, so
     // a key a later format adds by hand is lost on the next write; redo with a passthrough node schema when
     // ADR-0101 gets a version 2 or a field the tools do not write.

@@ -8,7 +8,11 @@ import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { itemTextHash } from '../../src/main/acceptance/sent-store'
-import { contactSheetOf, COPIES, evidenceItems, KINDS, parseEvidenceLine, PLATFORMS, VERDICTS, VIDEO_EXTENSIONS } from '../../src/shared/workflow/evidence'
+import { mapSections } from '../../src/main/product/topic'
+import { firstHeading } from '../../src/main/workflow/reader'
+import { adrNumbers } from '../../src/shared/workflow/epic-materials'
+import { linesWithFences } from '../../src/shared/workflow/epic-overview'
+import { codeLines, contactSheetOf, COPIES, evidenceItems, KINDS, parseEvidenceLine, PLATFORMS, VERDICTS, VIDEO_EXTENSIONS } from '../../src/shared/workflow/evidence'
 
 interface HarnessItem {
   index: number
@@ -173,5 +177,23 @@ describe('the Evidence rules of the Harness and of worfy agree', () => {
       const markdown = readFileSync(join(FIXTURES, name), 'utf8').replace(/\n/g, '\r\n')
       expect(evidenceItems(markdown), name).toEqual(harnessItems(markdown))
     }
+  })
+
+  // The rule of a code block is the Harness's code-fence.cjs; worfy's readers of a Ticket, a spec and a map keep copies.
+  it.each([
+    ['a block with an info string', ['a', '```md', 'x', '```', 'b'], [false, true, true, true, false]],
+    ['a line that starts with inline code of three backticks', ['a', '```x``` y', '  ````x` y', 'b'], [false, false, false, false]],
+    ['the same line inside a block, and a fence of tildes with a backtick after it', ['```', '```x```', '```', '~~~ `x`', 'y', '~~~', 'b'], [true, true, true, true, true, true, false]],
+  ])('take the same lines for code: %s', (_name, lines, code) => {
+    const fences = createRequire(join(process.cwd(), 'package.json'))('./harness/lib/code-fence.cjs') as { codeLines: () => (line: string) => boolean }
+    expect(lines.map(fences.codeLines())).toEqual(code)
+    expect(lines.map(codeLines())).toEqual(code)
+    expect(linesWithFences(lines.join('\n')).map((line) => line.code)).toEqual(code)
+    // Each line a heading, then a mention: the ones outside code are read.
+    const outside = lines.flatMap((_line, index) => (code[index] ? [] : [index]))
+    const after = (line: string): string => [...lines, line].join('\n')
+    expect(mapSections(after('## Last')).map((section) => section.heading)).toEqual(['Last'])
+    expect(firstHeading(after('# Last'))).toBe('Last')
+    expect(adrNumbers(lines.map((line, index) => (/^ *[`~]{3}/u.test(line) ? line : `${line} ADR-000${index}`)).join('\n'))).toEqual(outside.filter((index) => !/^ *[`~]{3}/u.test(lines[index]!)).map((index) => `000${index}`))
   })
 })

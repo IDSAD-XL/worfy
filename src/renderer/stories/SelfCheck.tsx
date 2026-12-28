@@ -3,13 +3,18 @@
 // the boundary of the change. The right answer stays off the page until the person answers — in their own words, or
 // with "I don't know" — and then shows with the lines it rests on; a line that a step of the story shows is a link that
 // opens that step. Optional: nothing depends on the answers. They are kept in worfy's data with the story's other marks
-// (story-marks.ts), so an answered question stays answered after a restart. The words follow the story's language.
+// (story-marks.ts), so an answered question stays answered after a restart. An answer main did not keep comes back as the
+// question with its text and the reason, and on a read-only screen a question cannot be answered (worfy-polish ticket 542).
+// The words follow the story's language.
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { SELF_CHECK_MAX_CHARS, type StorySelfCheck } from '../../shared/ipc/stories'
 import { storyLabels, type StoryFile, type StoryLabels, type StoryQuestion } from '../../shared/stories/schema'
 import { Markdown } from '../markdown/Markdown'
+import { writeAction } from '../projects/read-only'
+import { useReadOnly } from '../projects/useProjects'
 import { Button } from '../theme/Button'
-import { answerSelfCheck, useStoryMarks } from './story-marks'
+import { answerSelfCheck, useStoryMarks, type RefusedCheck } from './story-marks'
+import './story-progress.css'
 
 /** The step of the story that shows a line of an answer: its screen and its name. */
 export interface LinesStep {
@@ -30,7 +35,8 @@ export interface SelfCheckProps {
 /** The questions of "Check yourself", each with its field until it is answered, then with the right answer. */
 export function SelfCheck({ story, questions, projectId, stepOf, onOpen }: SelfCheckProps) {
   const labels = storyLabels(story.header.language)
-  const { checks } = useStoryMarks(projectId, story)
+  const { checks, refused } = useStoryMarks(projectId, story)
+  const readOnly = useReadOnly()
   return (
     <>
       <p className="w-story__intro">{labels.selfCheckIntro}</p>
@@ -41,6 +47,8 @@ export function SelfCheck({ story, questions, projectId, stepOf, onOpen }: SelfC
             number={index + 1}
             question={question}
             kept={checks.find((check) => check.question === question.question) ?? null}
+            refused={refused.find((check) => check.question === question.question) ?? null}
+            readOnly={readOnly}
             labels={labels}
             onAnswer={(answer) => answerSelfCheck(story, question.question, answer)}
             stepOf={stepOf}
@@ -56,24 +64,37 @@ interface QuestionProps {
   number: number
   question: StoryQuestion
   kept: StorySelfCheck | null
+  /** The answer main did not keep, while the question is not answered again. */
+  refused: RefusedCheck | null
+  /** Why the question cannot be answered on this screen; null when it can. */
+  readOnly: string | null
   labels: StoryLabels
   onAnswer: (answer: string | null) => void
   stepOf: (lines: string) => LinesStep | null
   onOpen: (index: number) => void
 }
 
-function SelfCheckQuestion({ number, question, kept, labels, onAnswer, stepOf, onOpen }: QuestionProps) {
-  const [draft, setDraft] = useState('')
-  const answered = useRef(false)
+function SelfCheckQuestion({ number, question, kept, refused, readOnly, labels, onAnswer, stepOf, onOpen }: QuestionProps) {
+  // Null until something is typed here: a refused answer of an earlier visit of this screen then fills the field.
+  const [typed, setTyped] = useState<string | null>(null)
+  const draft = typed ?? refused?.answer ?? ''
+  /** Answered on this visit of the screen, not kept from an earlier one. */
+  const [answered, setAnswered] = useState(false)
   const shown = useRef<HTMLElement>(null)
+  const field = useRef<HTMLTextAreaElement>(null)
   // The field and its buttons go when the answer comes: the focus moves to the answer, not to the page.
   useEffect(() => {
-    if (kept === null || !answered.current) return
-    answered.current = false
-    shown.current?.focus()
+    if (kept !== null && answered) shown.current?.focus()
+  }, [kept, answered])
+  // The answer goes when main refuses it: the focus that was in it moves back to the field, not to the page.
+  const wasKept = useRef(kept !== null)
+  useEffect(() => {
+    if (wasKept.current && kept === null && document.activeElement === document.body) field.current?.focus()
+    wasKept.current = kept !== null
   }, [kept])
   const answer = (text: string | null): void => {
-    answered.current = true
+    if (readOnly !== null) return
+    setAnswered(true)
     onAnswer(text)
   }
   const check = (): void => {
@@ -93,19 +114,26 @@ function SelfCheckQuestion({ number, question, kept, labels, onAnswer, stepOf, o
       </div>
       {kept === null ? (
         <div className="w-self-check__form">
+          {refused === null ? null : (
+            <p className="w-story-progress__reason" role="alert" data-testid="self-check-refused">
+              {labels.notKept}: {refused.reason}
+            </p>
+          )}
           <textarea
+            ref={field}
             className="w-self-check__input"
             aria-label={labels.yourAnswerTo.replace('{n}', String(number))}
             placeholder={`${labels.yourAnswer}…`}
             rows={2}
             maxLength={SELF_CHECK_MAX_CHARS}
             value={draft}
-            onChange={(event) => setDraft(event.target.value)}
+            readOnly={readOnly !== null}
+            onChange={(event) => setTyped(event.target.value)}
             onKeyDown={onKeyDown}
           />
           <div className="w-self-check__actions">
-            <Button onClick={() => answer(null)}>{labels.dontKnow}</Button>
-            <Button variant="primary" aria-disabled={draft.trim() === '' ? 'true' : undefined} onClick={check}>
+            <Button {...writeAction(readOnly, () => answer(null))}>{labels.dontKnow}</Button>
+            <Button variant="primary" aria-disabled={draft.trim() === '' ? 'true' : undefined} {...writeAction(readOnly, check)}>
               {labels.checkAnswer}
             </Button>
           </div>

@@ -55,9 +55,11 @@ Lifelines: You, Agent, each Subagent of the turn and each tool called. A call is
 coloured chip and its argument in monospace: a file's name bold and its folder dim, a command's program bold. A short
 answer that went well stays on the call's line (`✓ 0.4 s`); an error and a call of 10 s or more answer with a dashed
 arrow of their own. Calls whose times overlap stand in a frame `parallel ×N`, a failed call and its repeats in `retry ×N`,
-and three or more calls of one tool in a row fold into one line (`Read ×14`) that opens on a click. A Subagent's lifeline
+and three or more calls of one tool in a row fold into one line (`Read ×14`) that opens on a click. A call stands once: a
+repeated one in its `retry` frame, not in the `parallel` one too. A Subagent's lifeline
 runs from its start to its end, its steps on it; what came after the person's next message stands after a line that says
-so, with its report marked. A compaction is a band across every lane. A click
+so, with its report marked. When the agent's process stopped (an error, a closed Session, worfy down), what still ran
+ends there: a call with no result answers `no result: the agent stopped first`, and a Subagent's lifeline ends. A compaction is a band across every lane. A click
 on a step opens its panel: the tool, the argument, its start, its length and the first line of its result or error, and
 "Show in Transcript", which goes back to the log and lights the call. The text is the text of the events the
 Transcript shows, placeholders of Masking included. A Session that Claude Code has not named yet has no Sequence.
@@ -70,7 +72,8 @@ Subagent counts only while no section runs. A Claude Code Session's turn takes w
 its own, so a `git push` that waited 25 minutes for a permission answers in its own 2 s, and its panel shows "Waited for
 you"; a compaction starts at its `compacting` status; and each section's header shows its duration, tokens and cost
 (the rise of the Vendor's running total). A turn from before the journal — or of a Session worfy did not run — says it
-has no journal and shows no waits and no section numbers. A stretch in which the agent went quiet (no sign of life for
+has no journal and shows no waits and no section numbers. A wait with no end in the journal ends by the rule of
+[Work track](work-track.md#how-it-works): it goes on only while worfy runs the Session. A stretch in which the agent went quiet (no sign of life for
 10 minutes) is a mark `quiet N min` on the Agent's lifeline; in a live turn the time the computer slept is no part of it. In a turn read from the files that is 10 minutes or more
 inside a section with no record of the turn, no wait for you, no Subagent running and no compaction, and only in a turn
 the journal covers.
@@ -94,7 +97,7 @@ states: its waits are the stream's permission and question requests, a `quiet N 
 quiet signal, and its sections' headers show no tokens or cost. It does not say it has no journal.
 
 **What the Sequence does not show.** An older turn of a Codex Session is read from Codex only when you open it, by a
-short `codex app-server`. Codex keeps no transcript of a Subagent, so each of its Subagents is one lifeline from its
+short `codex app-server`; the last one is read again while it is open and the thread changed. Codex keeps no transcript of a Subagent, so each of its Subagents is one lifeline from its
 start to its end with no steps on it. Such a turn has no journal of states and says nothing of one. A window on a
 Project of a Linked machine reads no older turn of its Sessions: the channel of a turn is `local`, so the window asks
 its own Machine, which has no transcript of that Session. The Sequence asks no model: there is no summary of a turn
@@ -126,7 +129,10 @@ Find in the part not loaded yet: the file holds the value, not the placeholder.
 Claude's text, thinking, a tool's name and one line about it, a Subagent's description, a hook's name and output, notices and
 errors. It does not search a tool's whole input or result. It counts the text a row shows, so a hook's output and an added notice
 count up to their first 20 000 characters. Matches count oldest first, as "1 of M". At most 5000 are painted. The part
-of the file not loaded yet counts too.
+of the file not loaded yet counts too. Masked values count as the Transcript shows them: the real value is found and the
+placeholder behind it is not, and with "As the model saw it" the other way round. A link and a message with comments on quotes show
+placeholders, so those are found there. The real values go nowhere for that: main takes them for the part not loaded yet from the
+Session's own table, and a Linked machine finds placeholders only.
 
 **Search across a Project.** "In transcripts" in the Command palette takes 3 to 200 characters. It covers only user messages and
 the agent's replies, in Claude Code's transcripts and in the Project's Codex threads together, and answers up to 20 hits with a
@@ -167,7 +173,8 @@ The find bar opens with Ctrl+F, and back is Ctrl+[.
   do.
 - **The Sequence draws a finished model.** A Session's turn comes from `claudeHome.agentTurn`, read from its files where
   the transcript index runs, not in the window ([ADR-0116](../adr/0116-main-thread-budget.md)). The window subscribes to
-  it while it shows it, and main pushes it again as the files grow; a Codex Session's turn is asked once. A Subagent's
+  it while it shows it, and main pushes it again as the files grow; a Codex Session's turn is asked when it opens, and the last
+  one again when the Project's history gives the thread another time of change (`src/renderer/claude-home/reread.ts`). A Subagent's
   window builds its own turn from the events it read. Its rows are drawn as the Transcript's are, at most 250 around the
   visible part. Main hands the index the folder of the journals of states with the question; the index reads the
   Session's journal there next to its transcript, so the main thread parses neither.
@@ -196,7 +203,7 @@ The find bar opens with Ctrl+F, and back is Ctrl+[.
 | Find | `src/shared/transcript/find.ts`, `src/main/claude-home/transcript-find.ts`, `src/renderer/session/transcript-find.ts`, `src/renderer/session/SessionFind.tsx` |
 | Compact and Detailed | `src/renderer/session/work-rows.ts`, `src/renderer/work-strip/WorkStrip.tsx`, `src/renderer/work-strip/steps.ts`, `src/renderer/session/transcript-view.ts`, `src/renderer/session/DetailedButton.tsx` |
 | Sequence | `src/renderer/agent-turn/SequenceView.tsx`, `src/renderer/agent-turn/sequence.ts`, `src/renderer/agent-turn/live.ts`, `src/renderer/session/store.ts`, `src/renderer/agent-turn/turn-store.ts`, `src/renderer/agent-turn/ViewSwitch.tsx`, `src/renderer/agent-turn/session-mode.ts`, `src/shared/agent-turn/model.ts`, `src/shared/agent-turn/time.ts`, `src/main/usage/transcript-index/turns.ts` |
-| Masked values | `src/renderer/session/transcript-view.ts`, `src/shared/ipc/agent.ts`, `src/main/ipc/agent.ts`, `src/main/masking/store.ts`, `src/main/ipc/claude-home.ts`, `src/main/ipc/bindings.ts`, `src/main/agent/session/masking.ts` |
+| Masked values | `src/renderer/session/transcript-view.ts`, `src/shared/masking/shown.ts`, `src/shared/ipc/agent.ts`, `src/main/ipc/agent.ts`, `src/main/masking/store.ts`, `src/main/ipc/claude-home.ts`, `src/main/ipc/bindings.ts`, `src/main/agent/session/masking.ts` |
 | Project search | `src/main/claude-home/search.ts`, `src/renderer/palette/CommandPalette.tsx` |
 | A Codex thread's transcript | `src/main/vendors/codex/history.ts`, `src/main/vendors/codex/sessions-on-canvas.ts`, `src/main/ipc/claude-home.ts` |
 | Read-only view | `src/renderer/session/ExternalSessionPanel.tsx`, `src/renderer/session/read-only-line.ts`, `src/renderer/session/session-source.ts` |
@@ -207,7 +214,7 @@ and a cursor. Later reads continue from the cursor, and "Load earlier" reads bac
 `joinPastAndLive` joins the file's events with the live ones, and `foldTranscript` turns them into rows.
 
 **Main tests.** `test/contract/transcript-parse.test.ts`, `test/contract/transcript-find.test.ts`,
-`test/unit/transcript-find.test.ts`, `test/unit/transcript-compact.test.tsx`, `test/unit/work-strip.test.tsx`, `test/unit/sequence-view.test.tsx`, `test/contract/agent-turn-run-history.test.ts`, `test/unit/sequence-live.test.tsx`, `test/unit/sequence-live-script.test.ts`, `test/contract/main-thread-budget.test.ts` (the big turn), `test/e2e/frame-budget.spec.ts` (the parts `sequence` and `live-turn`, report-only: printed, not judged), `test/unit/session-find.test.tsx`, `test/unit/session-read-only-resume.test.tsx`,
+`test/unit/transcript-find.test.ts`, `test/unit/transcript-compact.test.tsx`, `test/unit/work-strip.test.tsx`, `test/unit/sequence-view.test.tsx`, `test/contract/agent-turn-run-history.test.ts`, `test/unit/sequence-live.test.tsx`, `test/unit/sequence-live-script.test.ts`, `test/contract/main-thread-budget.test.ts` (the big turn), `test/e2e/frame-budget.spec.ts` (the parts `sequence` and `live-turn`, report-only: printed, not judged), `test/unit/session-find.test.tsx`, `test/unit/session-find-masked.test.tsx`, `test/unit/session-read-only-resume.test.tsx`,
 `test/contract/session-history-tail.test.tsx`, `test/e2e/session-history-tail.spec.ts`, `test/e2e/external-session.spec.ts`,
 `test/contract/codex-history.test.ts`, `test/e2e/codex-transcript-search.spec.ts`.
 
@@ -388,6 +395,8 @@ by the window shown here.
   tooltips; a Codex window longer than a day shows the weekday too.
 - **Colour:** changes at 60% and 85%. A near-limit status also gives the first colour, and a rejected one the second; so does a used-up
   Codex window.
+- **After the reset:** once the reset time has passed, the share and the status were those of the old window. Until the
+  next numbers come the bar says `unknown`, with no colour and no reset time.
 - **Old data:** older than an hour, the bar dims and its tooltip ends with `as of 13:05`.
 - **Narrow window:** up to 1100 px wide, each bar shows its value alone, with no "Limits" heading, label or reset time. The
   value's tooltip names the rest: `5-hour: 62% · resets 14:20`, with `· as of 13:05` for old data.

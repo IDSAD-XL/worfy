@@ -25,6 +25,7 @@ import { DiscardQuestion } from '../projects/DiscardQuestion'
 import { closeReviewOffer } from '../projects/review-offer'
 import { useDiscardQuestion } from '../projects/useDiscardQuestion'
 import { useReadOnly } from '../projects/useProjects'
+import { localDate } from '../session/format'
 import { SettingSwitch } from '../settings/controls'
 import { Button } from '../theme/Button'
 import { Dialog } from '../theme/kit/Dialog'
@@ -712,14 +713,6 @@ function MaskingSection({ masking, onChange, words, onWordsChange, readOnly }: M
       )}
     </section>
   )
-}
-
-/** A date as `YYYY-MM-DD` in the local time of the window. */
-function localDate(iso: string): string {
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return iso
-  const two = (value: number): string => String(value).padStart(2, '0')
-  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`
 }
 
 /** The state line of "Team reviewer". */

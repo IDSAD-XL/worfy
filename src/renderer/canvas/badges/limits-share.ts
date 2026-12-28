@@ -14,10 +14,12 @@
 // the snapshot lives in this window's memory (ADR-0092).
 import { useEffect } from 'react'
 import { create } from 'zustand'
+import { machineTimeZone } from '../../../shared/assistant/schedule/work-hours'
 import { shareText } from '../../../shared/autopilot/share-percent'
 import { ledgerViewSchema, type LedgerCalibration, type LedgerScope, type LedgerView } from '../../../shared/ipc/ledger'
 import type { CacheLossCause } from '../../../shared/usage/cache-loss'
 import { shareOf } from '../../../shared/usage/share-estimate.mjs'
+import type { Period } from '../../../shared/work-track/facts'
 import type { Ticket } from '../../../shared/workflow/types'
 import { invoke } from '../../ipc'
 import { apiDollars, approxShare, tokensShort } from '../../session/format'
@@ -35,9 +37,9 @@ export type LedgerRow = LedgerView['ledger']['tickets'][number]
  * The period of the chips at `now`: from the local midnight LIMITS_DAYS − 1 days back. A Work track month from there
  * ends at least LIMITS_DAYS days later, so today is inside it; the same all day, so main's parse cache keeps serving it.
  */
-export function limitsPeriod(now: number): { kind: 'month'; start: string } {
+export function limitsPeriod(now: number): Period {
   const day = new Date(now)
-  return { kind: 'month', start: new Date(day.getFullYear(), day.getMonth(), day.getDate() - (LIMITS_DAYS - 1)).toISOString() }
+  return { kind: 'month', start: new Date(day.getFullYear(), day.getMonth(), day.getDate() - (LIMITS_DAYS - 1)).toISOString(), timeZone: machineTimeZone() }
 }
 
 /** The ledger of one Session over the chips' period now: the scope of its details (LimitsShare.tsx, the Orchestrator Node). */

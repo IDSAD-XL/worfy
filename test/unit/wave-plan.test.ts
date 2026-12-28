@@ -60,6 +60,28 @@ const GUIDE = [
 const ticket = (epic: string, num: number, state: Ticket['state'], fromBranch: string | null = null) => ({ epic, num, state, fromBranch })
 
 describe('parseWavePlan', () => {
+  // worfy-polish 537: one such cell made the whole plan of the Epic unreadable.
+  it('splits the cells as GitHub draws them: an escaped pipe is a part of its cell, in code too, a bare one ends the cell', () => {
+    const spec = (files: string) => ['## Waves', '', '| Ticket | Files | Wave |', '|---|---|---|', '| 01 | `src/a.ts` | 1 |', `| 02 | ${files} | 2 |`].join('\n')
+    for (const files of ['`src/b.ts`', '`src/(b\\|c).ts`', 'a \\| b \\| c']) expect([...(parseWavePlan(spec(files)) ?? [])]).toEqual([[1, [1]], [2, [2]]])
+    expect(parseWavePlan(spec('`src/(b|c).ts`'))).toBeNull()
+    // An escaped pipe at the end of a row with no closing one belongs to the last cell.
+    expect([...(parseWavePlan(['## Waves', '| Wave | Tickets | Why |', '|---|---|---|', '| 1 | 03 | a \\|'].join('\n')) ?? [])]).toEqual([[1, [3]]])
+  })
+
+  it('takes nothing of a fenced code block: neither a heading, nor a table, nor the end of the section', () => {
+    const text = ['# E', '```md', '## Waves', '| Wave | Tickets |', '|---|---|', '| 1 | 99 |', '```', '## Waves', '~~~', '# x', '| Wave | Tickets |', '|---|---|', '| 1 | 98 |', '~~~', '| Wave | Tickets |', '|---|---|', '| 1 | 01, 02 |'].join('\n')
+    expect([...(parseWavePlan(text) ?? [])]).toEqual([[1, [1, 2]]])
+  })
+
+  it('a line that starts with inline code of three backticks opens no code block', () => {
+    const table = ['## Waves', '| Wave | Tickets |', '|---|---|', '| 1 | 01 |']
+    expect([...(parseWavePlan(['```pnpm test``` runs the tests.', ...table].join('\n')) ?? [])]).toEqual([[1, [1]]])
+    // A fence of tildes may have one in its info string, and no block closes at such a line.
+    expect(parseWavePlan(['~~~ `a`', ...table, '~~~'].join('\n'))).toBeNull()
+    expect(parseWavePlan(['```', '```a```', ...table, '```'].join('\n'))).toBeNull()
+  })
+
   it('reads the table with one row per Ticket, only in the Waves section', () => {
     const plan = parseWavePlan(FLIGHT_RECORDER)
     expect(plan?.get(1)).toEqual([10, 12, 21])

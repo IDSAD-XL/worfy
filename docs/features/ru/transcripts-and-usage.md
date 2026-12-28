@@ -1,6 +1,6 @@
 # Transcripts and usage
 
-> Перевод [английской версии](../transcripts-and-usage.md), commit `same-pr`.
+> Перевод [английской версии](../transcripts-and-usage.md), commit `41e0de09`.
 
 Четыре Feature вокруг [Session](sessions.md). **Transcript** — запись Session на экране. **Claude home** — то, что worfy читает
 из собственной папки Claude Code. **Memory** — объём памяти собственных процессов worfy, а не память Claude. **Limits** — окна
@@ -58,8 +58,11 @@ Transcript; пока у Transcript-а есть ещё не прочитанна�
 тусклая, программа команды жирная. Короткий успешный ответ остаётся на строке вызова (`✓ 0.4 s`); ошибка и вызов длиной
 10 s и больше отвечают своей пунктирной стрелкой. Вызовы, чьё время перекрывается, стоят в рамке `parallel ×N`, упавший
 вызов и его повторы — в `retry ×N`, а три и больше вызовов одного tool подряд сворачиваются в одну строку (`Read ×14`),
-которая раскрывается по щелчку. Lifeline Subagent-а идёт от его старта до конца, с его шагами на ней; то, что пришло после
-следующего сообщения человека, стоит после линии, которая об этом говорит, а его отчёт отмечен. Compaction — полоса поперёк
+которая раскрывается по щелчку. Вызов стоит один раз: повторённый — в рамке `retry`, а не ещё и в `parallel`. Lifeline
+Subagent-а идёт от его старта до конца, с его шагами на ней; то, что пришло после
+следующего сообщения человека, стоит после линии, которая об этом говорит, а его отчёт отмечен. Когда процесс агента
+остановился (ошибка, закрытая Session, worfy выключился), то, что ещё шло, кончается там: вызов без результата отвечает
+`no result: the agent stopped first`, а lifeline Subagent-а обрывается. Compaction — полоса поперёк
 всех дорожек. Щелчок по шагу открывает его панель: tool, аргумент, начало, длительность и первая строка результата или
 ошибки, и «Show in Transcript», которая возвращает в лог и подсвечивает вызов. Текст — это текст событий, которые
 показывает Transcript, включая placeholder-ы Masking. У Session, которой Claude Code ещё не дал имени, Sequence нет.
@@ -72,7 +75,8 @@ Transcript; пока у Transcript-а есть ещё не прочитанна�
 You, поэтому `git push`, который 25 минут ждал ответа на permission, отвечает за свои 2 s, а его панель показывает «Waited
 for you»; compaction начинается с её статуса `compacting`; а шапка каждого раздела показывает длительность, токены и цену
 (прирост накопленной суммы Vendor-а). Ход из времени до журнала — или ход Session, которую worfy не вёл, — говорит, что
-журнала у него нет, и не показывает ни ожиданий, ни чисел разделов. Отрезок, в котором агент затих (ни одного признака
+журнала у него нет, и не показывает ни ожиданий, ни чисел разделов. Ожидание без конца в журнале кончается по правилу
+[Work track](work-track.md#how-it-works): оно продолжается, только пока worfy ведёт Session. Отрезок, в котором агент затих (ни одного признака
 жизни 10 минут), — отметка `quiet N min` на lifeline Agent-а; в живом ходе время, пока компьютер спал, в неё не входит. В
 ходе, прочитанном из файлов, это 10 минут и больше внутри раздела без записи хода, без ожидания вас, без идущего
 Subagent-а и без compaction, и только в ходе, который покрывает журнал.
@@ -96,7 +100,7 @@ Sequence по мере прихода событий: новые вызовы, �
 токенов, ни цены. Он не говорит, что журнала у него нет.
 
 **Чего Sequence не показывает.** Старый ход Session Codex читается из Codex, только когда вы его открываете, коротким
-`codex app-server`. Codex не хранит transcript Subagent-а, поэтому каждый его Subagent — одна lifeline от старта до конца
+`codex app-server`; последний ход читается снова, пока он открыт и thread изменился. Codex не хранит transcript Subagent-а, поэтому каждый его Subagent — одна lifeline от старта до конца
 без шагов на ней. У такого хода нет журнала состояний, и он ничего о журнале не говорит. Окно на Project-е Linked machine не
 читает старых ходов её Session: канал хода — `local`, поэтому окно спрашивает свою Machine, у которой нет transcript-а этой
 Session. Sequence не спрашивает модель: нет ни сводки хода, ни схемы состояний Session.
@@ -130,7 +134,10 @@ machine main маскирует её на выходе. Каждое значе�
 пользователя, тексту Claude, thinking, имени tool и одной строке о нём, описанию Subagent-а, имени и выводу hook-а, notice и error.
 Весь вход и результат tool не ищутся. Считается текст, который показывает строка, поэтому вывод hook-а и добавленный notice считаются
 по первым 20 000 символам. Совпадения считаются от самых старых, как «1 of M». Подсвечено не больше 5000. Часть файла, ещё
-не загруженная, тоже считается.
+не загруженная, тоже считается. Masked values считаются такими, какими их показывает Transcript: находится настоящее значение,
+а не placeholder за ним, а с «As the model saw it» — наоборот. Ссылка и сообщение с комментариями к цитатам показывают
+placeholder-ы, поэтому там находятся они. Настоящие значения для этого никуда не уходят: для незагруженной части main берёт их из
+таблицы самой Session, а Linked machine находит только placeholder-ы.
 
 **Поиск по Project.** «In transcripts» в Command palette принимает от 3 до 200 символов. Он охватывает только сообщения пользователя
 и ответы агента — в transcript-ах Claude Code и в thread-ах Codex этого Project вместе — и отвечает максимум 20 совпадениями со
@@ -174,7 +181,8 @@ Subagent-а, стрелка назад или ⌘[ ведёт к тому, кт�
   Subagent-ы и их push, поиск, заголовки, Find — маскируют его на выходе, как это делают `bindings.signals` и его push.
 - **Sequence рисует готовую модель.** Ход Session приходит из `claudeHome.agentTurn`, прочитанный из её файлов там, где
   работает индекс transcript-ов, а не в окне ([ADR-0116](../../adr/0116-main-thread-budget.md)). Окно подписывается на него,
-  пока его показывает, и main присылает его снова, когда файлы растут; ход Session Codex запрашивается один раз. Окно
+  пока его показывает, и main присылает его снова, когда файлы растут; ход Session Codex запрашивается, когда его
+  открывают, а последний — ещё раз, когда история Project-а даёт thread-у другое время изменения (`src/renderer/claude-home/reread.ts`). Окно
   Subagent-а строит свой ход само из прочитанных событий. Его строки рисуются так же, как строки Transcript-а, не больше 250
   вокруг видимой части. Main передаёт индексу вместе с вопросом папку журналов состояний; индекс читает там журнал Session
   рядом с её transcript-ом, поэтому главный поток не разбирает ни то, ни другое.
@@ -204,7 +212,7 @@ Subagent-а, стрелка назад или ⌘[ ведёт к тому, кт�
 | Find | `src/shared/transcript/find.ts`, `src/main/claude-home/transcript-find.ts`, `src/renderer/session/transcript-find.ts`, `src/renderer/session/SessionFind.tsx` |
 | Compact и Detailed | `src/renderer/session/work-rows.ts`, `src/renderer/work-strip/WorkStrip.tsx`, `src/renderer/work-strip/steps.ts`, `src/renderer/session/transcript-view.ts`, `src/renderer/session/DetailedButton.tsx` |
 | Sequence | `src/renderer/agent-turn/SequenceView.tsx`, `src/renderer/agent-turn/sequence.ts`, `src/renderer/agent-turn/live.ts`, `src/renderer/session/store.ts`, `src/renderer/agent-turn/turn-store.ts`, `src/renderer/agent-turn/ViewSwitch.tsx`, `src/renderer/agent-turn/session-mode.ts`, `src/shared/agent-turn/model.ts`, `src/shared/agent-turn/time.ts`, `src/main/usage/transcript-index/turns.ts` |
-| Masked values | `src/renderer/session/transcript-view.ts`, `src/shared/ipc/agent.ts`, `src/main/ipc/agent.ts`, `src/main/masking/store.ts`, `src/main/ipc/claude-home.ts`, `src/main/ipc/bindings.ts`, `src/main/agent/session/masking.ts` |
+| Masked values | `src/renderer/session/transcript-view.ts`, `src/shared/masking/shown.ts`, `src/shared/ipc/agent.ts`, `src/main/ipc/agent.ts`, `src/main/masking/store.ts`, `src/main/ipc/claude-home.ts`, `src/main/ipc/bindings.ts`, `src/main/agent/session/masking.ts` |
 | Поиск по Project | `src/main/claude-home/search.ts`, `src/renderer/palette/CommandPalette.tsx` |
 | Transcript thread-а Codex | `src/main/vendors/codex/history.ts`, `src/main/vendors/codex/sessions-on-canvas.ts`, `src/main/ipc/claude-home.ts` |
 | Read-only view | `src/renderer/session/ExternalSessionPanel.tsx`, `src/renderer/session/read-only-line.ts`, `src/renderer/session/session-source.ts` |
@@ -215,7 +223,7 @@ Subagent-а, стрелка назад или ⌘[ ведёт к тому, кт�
 события файла с live-событиями, а `foldTranscript` превращает их в строки.
 
 **Главные test-ы.** `test/contract/transcript-parse.test.ts`, `test/contract/transcript-find.test.ts`,
-`test/unit/transcript-find.test.ts`, `test/unit/transcript-compact.test.tsx`, `test/unit/work-strip.test.tsx`, `test/unit/sequence-view.test.tsx`, `test/contract/agent-turn-run-history.test.ts`, `test/unit/sequence-live.test.tsx`, `test/unit/sequence-live-script.test.ts`, `test/contract/main-thread-budget.test.ts` (большой ход), `test/e2e/frame-budget.spec.ts` (части `sequence` и `live-turn`, report-only: печатаются, но не оцениваются), `test/unit/session-find.test.tsx`, `test/unit/session-read-only-resume.test.tsx`,
+`test/unit/transcript-find.test.ts`, `test/unit/transcript-compact.test.tsx`, `test/unit/work-strip.test.tsx`, `test/unit/sequence-view.test.tsx`, `test/contract/agent-turn-run-history.test.ts`, `test/unit/sequence-live.test.tsx`, `test/unit/sequence-live-script.test.ts`, `test/contract/main-thread-budget.test.ts` (большой ход), `test/e2e/frame-budget.spec.ts` (части `sequence` и `live-turn`, report-only: печатаются, но не оцениваются), `test/unit/session-find.test.tsx`, `test/unit/session-find-masked.test.tsx`, `test/unit/session-read-only-resume.test.tsx`,
 `test/contract/session-history-tail.test.tsx`, `test/e2e/session-history-tail.spec.ts`, `test/e2e/external-session.spec.ts`,
 `test/contract/codex-history.test.ts`, `test/e2e/codex-transcript-search.spec.ts`.
 
@@ -398,6 +406,8 @@ Toolbar показывает «Limits» с секцией на каждого Ve
   длиннее суток тоже показывает день недели.
 - **Цвет:** меняется на 60% и 85%. Статус near limit тоже даёт первый цвет, а rejected — второй; так же и исчерпанное окно
   Codex.
+- **После сброса:** когда время сброса прошло, доля и статус относились к старому окну. До новых чисел полоса говорит
+  `unknown`, без цвета и без времени сброса.
 - **Старые данные:** старше часа полоса тускнеет, а её tooltip заканчивается на `as of 13:05`.
 - **Узкое окно:** до 1100 px в ширину каждая полоса показывает только значение, без заголовка «Limits», подписи и времени сброса.
   Остальное называет tooltip значения: `5-hour: 62% · resets 14:20`, для старых данных с `· as of 13:05`.
@@ -426,8 +436,10 @@ Limits ledger считает, что работа этой Machine заняла 
 
 ### How it works
 
-- **Три источника.** `rate_limit_event` SDK от любой Session. `rate_limits`, которые Claude Code передаёт команде status line: их копирует
-  в файл небольшой скрипт, который worfy ставит перед собственной командой пользователя. И usage-запрос SDK.
+- **Три источника.** `rate_limit_event` SDK от любой Session и от запросов, которые worfy делает сам: Session-ы
+  Assistant-а, его проверки Slack и Jira, текст Summary и live summary Product Session. `rate_limits`, которые
+  Claude Code передаёт команде status line: их копирует в файл небольшой скрипт, который worfy ставит перед собственной
+  командой пользователя. И usage-запрос SDK.
   Claude Code обновляет status line до трёх раз в секунду, пока идёт стриминг, поэтому скрипт переписывает файл, только
   когда его содержимое изменилось, и не чаще раза в 5 секунд. Изменение, пришедшее раньше, ждёт следующего обновления
   status line, а оно может прийти только со следующим ходом.
@@ -435,6 +447,8 @@ Limits ledger считает, что работа этой Machine заняла 
 - **Сначала пассивные источники.** Usage-запрос идёт не чаще чем раз в 30 минут и пропускается, пока пассивные источники свежие. Он не
   тратит токенов: его процесс не хранит session и не имеет настроек, MCP-серверов, tools и API-ключей
   ([ADR-0058](../../adr/0058-terminal-ai-assist-process.md)). Timeout — 30 секунд. Autopilot может попросить значение посвежее.
+  Окно, в котором отказано, никогда не считается свежим, поэтому worfy спрашивает о нём каждые 30 минут, пока отказ не
+  кончится. Ответ считается полученным в момент запроса: отказ, который пришёл, пока ответ был в пути, новее его.
 - **Status line требует согласия.** `statusLine` пользователя в `settings.json` меняется только через миграцию Harness
   ([ADR-0040](../../adr/0040-harness-delivery-local-marketplace.md),
   [ADR-0047](../../adr/0047-harness-lessons-by-pr-early-owner-switch.md)). Status line пользователя сохраняет свой вывод и exit code.
@@ -446,6 +460,14 @@ Limits ledger считает, что работа этой Machine заняла 
   самому пользователю.
 - **Одно правило слияния.** Более новое обновление заменяет старое того же окна. Обновление без времени сброса сохраняет известный сброс,
   пока тот впереди, а обновление без статуса сохраняет известный статус в пределах того же окна: сбросы не дальше часа друг от друга.
+- **Что кончает отказ.** Окно, в котором Vendor отказал, остаётся закрытым до своего сброса, а если время сброса
+  неизвестно, — час. Раньше его открывают три вещи: доля ниже 100 % из события SDK или из usage-запроса (Limits
+  сбросили раньше срока или план повысили), статус этого окна, который разрешает работу, и время сброса больше
+  чем на час позже: это уже новое окно. Обновление без доли отказ не кончает, обновление о другом окне тоже. Не кончает
+  его и status line: терминал снова рисует числа своего последнего ответа, а они могут быть старше отказа. Если работают
+  только терминалы, worfy узнаёт о раннем сбросе из usage-запроса, в пределах 30 минут.
+- **Часы, которые спешили.** Данные с временем из будущего считаются полученными сейчас, поэтому более новые
+  их заменяют.
 - **Окно, которого у плана нет.** Сказать это может только usage-запрос: окно, которое его ответ отдаёт как null, — окно,
   которого у плана нет, и `limits.json` хранит это в `absent`. Окно, которое ответ пропускает, ничего не говорит: когда
   usage endpoint падает, Claude Code отвечает по прежним данным и пропускает окно, сброс которого прошёл. Два других

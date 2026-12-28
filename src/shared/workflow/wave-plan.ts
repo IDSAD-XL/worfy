@@ -9,9 +9,11 @@
 // that cannot be read for sure is not guessed at: a row whose Wave is not a number makes the whole
 // table unread (its Ticket could belong to any Wave), and a Tickets cell that is not a list of
 // numbers and ranges makes its Wave unread. Either way the answer is a refusal that asks for the
-// Tickets by number.
+// Tickets by number. Cells are split as GitHub draws them: `\|` is a pipe inside a cell, in code too, and
+// a bare `|` ends the cell even in code. A heading or a table inside a fenced code block is an example.
 //
 // Pure: the caller reads spec.md and the workflow model.
+import { codeLines } from './evidence'
 import type { Ticket } from './types'
 
 /** The most Tickets a range of the plan expands to; more reads as a cell that cannot be read. */
@@ -33,8 +35,8 @@ export const nameTheTicketsHint = (epic: string): string => `name the Tickets: t
 const clean = (cell: string): string => cell.replace(/\*\*|__|`/gu, '').trim()
 
 function cellsOf(line: string): string[] {
-  const inner = line.trim().replace(/^\|/u, '').replace(/\|$/u, '')
-  return inner.split('|').map(clean)
+  const inner = line.trim().replace(/^\|/u, '').replace(/(?<!\\)\|$/u, '')
+  return inner.split(/(?<!\\)\|/u).map((cell) => clean(cell.replaceAll('\\|', '|')))
 }
 
 const isTableLine = (line: string): boolean => line.trim().startsWith('|')
@@ -59,7 +61,7 @@ export function ticketsOfCell(cell: string): number[] | null {
   return [...new Set(out)]
 }
 
-/** The lines of the Waves section, up to the next heading of its level or higher; null without one. */
+/** The lines of the Waves section, up to the next heading of its level or higher; null without one. Code lines are given empty. */
 function wavesSection(lines: readonly string[]): readonly string[] | null {
   const start = lines.findIndex((line) => WAVES_HEADING.test(line.trim()) || OLD_WAVE_WORDS.heading.test(line.trim()))
   if (start === -1) return null
@@ -74,7 +76,8 @@ function wavesSection(lines: readonly string[]): readonly string[] | null {
 
 /** The plan of the Waves section of an Epic's spec.md; null when it has no table this can read. */
 export function parseWavePlan(markdown: string): WavePlan | null {
-  const section = wavesSection(markdown.split(/\r?\n/u))
+  const isCode = codeLines()
+  const section = wavesSection(markdown.split(/\r?\n/u).map((line) => (isCode(line) ? '' : line)))
   if (section === null) return null
   const top = section.findIndex((line, at) => isTableLine(line) && at + 1 < section.length && isSeparator(section[at + 1]!))
   if (top === -1) return null

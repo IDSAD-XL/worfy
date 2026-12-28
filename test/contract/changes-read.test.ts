@@ -1375,7 +1375,7 @@ describe('the worktree of a Ticket whose `Branch:` line names the branch, and on
       stopped(tree)
       const gitDir = gitIn(tree, 'rev-parse', '--absolute-git-dir')
       // What git 2.48 writes with worktree.useRelativePaths.
-      writeFileSync(join(gitDir, 'gitdir'), `${relative(gitDir, join(tree, '.git'))}\n`)
+      writeFileSync(join(gitDir, 'gitdir'), `${relative(gitDir, join(tree, '.git')).replaceAll('\\', '/')}\n`)
       gitIn(repo, 'worktree', 'add', '-q', '--detach', join(root, 'review'))
       mkdirSync(join(repo, '.git', 'worktrees', 'review', 'rebase-merge', 'head-name'), { recursive: true })
       writeFileSync(join(repo, '.git', 'worktrees', 'stray'), '')
@@ -1385,7 +1385,7 @@ describe('the worktree of a Ticket whose `Branch:` line names the branch, and on
     it('git refuses its folder: the words of git, not the commits from before the rebase', async () => {
       diverged('ep/07')
       stopped(tree)
-      const refusing: ChangesGit = async (cwd, args, options) => (cwd === tree ? { code: 128, stdout: '', bytes: 0, truncated: false, stderr: 'fatal: detected dubious ownership' } : git(cwd, args, options))
+      const refusing: ChangesGit = async (cwd, args, options) => (nativePath(cwd) === tree ? { code: 128, stdout: '', bytes: 0, truncated: false, stderr: 'fatal: detected dubious ownership' } : git(cwd, args, options))
       expect(await ticketSubjects([{ name: 'repo', path: repo }], { epic: 'ep', num: 7 }, refusing)).toMatchObject([{ branch: 'ep/07', headSha: '', error: 'git rev-parse failed: fatal: detected dubious ownership' }])
     })
 
@@ -1489,12 +1489,8 @@ describe('the worktree of a Ticket whose `Branch:` line names the branch, and on
     })
 
     it('git stops answering after the list of the worktrees, or refuses a folder below the top of a repository', async () => {
-      const slow = (option: string) => two(async (cwd, args) => (args[1] === option ? answer(null, 'git rev-parse did not finish in 60000 ms') : git(cwd, args)))
-      for (const option of ['--git-common-dir', '--show-toplevel']) {
-        const { call } = slow(option)
-        expect((await call(changesScopes, { projectId: 'p', subject: t07 })).repos[0]).toMatchObject({ repo: 'api', error: 'git rev-parse failed: git rev-parse did not finish in 60000 ms' })
-        for (const folder of ['web', 'api']) removeTestTree(join(root, folder))
-      }
+      const { call } = two(async (cwd, args) => (args[1] === '--show-toplevel' ? answer(null, 'git rev-parse did not finish in 60000 ms') : git(cwd, args)))
+      expect((await call(changesScopes, { projectId: 'p', subject: t07 })).repos[0]).toMatchObject({ repo: 'api', error: 'git rev-parse failed: git rev-parse did not finish in 60000 ms' })
       const below = join(repo, 'below')
       mkdirSync(below)
       expect(await ticketSubjects([{ name: 'below', path: below }], t07, async () => answer(128, DUBIOUS))).toMatchObject([{ repo: 'below', error: expect.stringContaining('dubious ownership') }])

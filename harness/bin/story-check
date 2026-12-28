@@ -49,8 +49,8 @@
 // <story> is the path from the root of the work tree. Every line goes out through privacy.maskText.
 //
 // Exit codes: 0 — every story is green; 2 — a story is red, with the list; 1 — a story could not be
-// checked (no file, no git, not a git work tree, an unknown commit, the main branch, the word list not
-// read) or a usage error, with the reason on stderr.
+// checked (no file, no git, not a git work tree, an unknown commit, the main branch, the word list or
+// the personal list not read) or a usage error, with the reason on stderr.
 "use strict"
 
 const fs = require("node:fs")
@@ -706,7 +706,13 @@ function main(argv) {
         process.stderr.write(USAGE + "\n")
         return 1
     }
-    const privacyOptions = { hostname: os.hostname(), deny: privacy.personal(harnessHome()).deny }
+    let privacyOptions
+    try {
+        privacyOptions = { hostname: os.hostname(), deny: privacy.personal(harnessHome()).deny }
+    } catch (e) {
+        process.stderr.write(`story-check: ${e.message}\n`)
+        return 1
+    }
     const mask = (text) => privacy.maskText(text, privacyOptions)
     try {
         const words = require("../lib/input-words.json").codeStoryLabels

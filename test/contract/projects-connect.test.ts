@@ -355,12 +355,50 @@ describe('the kind of the folder (step 1)', () => {
     })
   })
 
+  it('a worktree beside its repository is not a second one: refused as holding only one, and left out beside two (worfy-polish ticket 546)', async () => {
+    const above = join(scratch, 'work')
+    const shop = makeRepo(join(above, 'shop'))
+    git(shop, 'worktree', 'add', '-q', '-b', 'hotfix', join(above, 'shop-hotfix'))
+    expect(await inspectFolder(above, runGit)).toEqual({ ok: false, reason: `${above} is not a git repository and holds only one: choose the repository ${shop} itself.` })
+
+    const lib = makeRepo(join(above, 'lib'))
+    const two = await inspectFolder(above, runGit)
+    expect(two.ok && two.folder.repos).toEqual([
+      { name: 'lib', path: lib },
+      { name: 'shop', path: shop },
+    ])
+  })
+
+  it('a folder with nothing but worktrees names the repository they are of', async () => {
+    const shop = makeRepo(join(scratch, 'shop'))
+    const above = join(scratch, 'trees')
+    mkdirSync(above)
+    git(shop, 'worktree', 'add', '-q', '-b', 'one', join(above, 'one'))
+    git(shop, 'worktree', 'add', '-q', '-b', 'two', join(above, 'two'))
+    expect(await inspectFolder(above, runGit)).toEqual({ ok: false, reason: `${above} is not a git repository and holds only worktrees: choose the repository ${shop} itself.` })
+  })
+
+  it('a folder with a bare repository in .git and its worktrees names a worktree to choose, not the folder itself', async () => {
+    const shop = makeRepo(join(scratch, 'shop'))
+    const above = join(scratch, 'bare')
+    mkdirSync(above)
+    git(shop, 'clone', '-q', '--bare', shop, join(above, '.git'))
+    // Without a worktree there is none to name.
+    expect(await inspectFolder(above, runGit)).toEqual({ ok: false, reason: `${above} is inside a git repository but not in its working tree.` })
+    git(join(above, '.git'), 'worktree', 'add', '-q', '-b', 'one', join(above, 'one'))
+    git(join(above, '.git'), 'worktree', 'add', '-q', '-b', 'two', join(above, 'two'))
+    const one = join(realpathSync.native(above), 'one')
+    expect(await inspectFolder(above, runGit)).toEqual({ ok: false, reason: `${above} holds a bare repository, which has no files of its own, and its worktrees: choose a worktree, such as ${one}. The Project is then the folder of that repository, with all its worktrees.` })
+    // The advice leads on: the worktree is taken.
+    expect(await inspectFolder(one, runGit)).toMatchObject({ ok: true, folder: { root: realpathSync.native(above) } })
+  })
+
   it('a folder without repositories, or with only one, is refused with the reason', async () => {
     const plain = join(scratch, 'plain')
     mkdirSync(join(plain, 'docs'), { recursive: true })
     expect(await inspectFolder(plain, runGit)).toEqual({
       ok: false,
-      reason: `${plain} is not a git repository and holds no repositories. Choose the folder of a git repository, or the folder above the repositories of one project.`,
+      reason: `${plain} is not a git repository and holds no repositories. Choose the folder of a git repository, or the folder above the repositories of one project. "git init" in a folder makes it a repository.`,
     })
     const one = makeRepo(join(plain, 'only'))
     const single = await inspectFolder(plain, runGit)
@@ -877,10 +915,11 @@ describe('bin/project-connect is started as node <script> (worfy-windows ticket 
     expect(readFileSync(cleaned, 'utf8')).toBe('SIGTERM')
   })
 
-  // Review round 1 of PR #507 (mutant M1): the script has exited, its process group still holds the
-  // pipes; the exit of worfy ends that group too.
+  // The script has exited, its process group still holds the pipes. The number of the script may be another
+  // process's by then, so the exit of worfy signals neither it nor its group (worfy-polish ticket 575; until
+  // then the group was ended, review round 1 of PR #507).
   // Windows has no process groups: this case is POSIX only.
-  it.skipIf(process.platform === 'win32')('on the exit of worfy the group of a script that has exited, still holding its pipes, is ended', { timeout: ms(20_000) }, async () => {
+  it.skipIf(process.platform === 'win32')('on the exit of worfy the group of a script that has exited, still holding its pipes, gets no signal', { timeout: ms(20_000) }, async () => {
     const binDir = join(scratch, 'harness-bin')
     mkdirSync(binDir)
     const { pidFile, stop, marker } = groupScript(binDir, 7)
@@ -891,12 +930,15 @@ describe('bin/project-connect is started as node <script> (worfy-windows ticket 
       const pid = Number(readFileSync(pidFile, 'utf8'))
       await new Promise((resolve) => setTimeout(resolve, 500))
       expect(grandchildRunning(pid, marker)).toBe(true)
-      const started = Date.now()
-      killRunningHarnessScripts()
+      const kill = vi.spyOn(process, 'kill').mockImplementation(() => true)
+      try {
+        killRunningHarnessScripts()
+        expect(kill).not.toHaveBeenCalled()
+      } finally {
+        kill.mockRestore()
+      }
+      writeFileSync(stop, '')
       expect(await running).toMatchObject({ code: 7 })
-      expect(Date.now() - started).toBeLessThan(3000)
-      for (let i = 0; i < 50 && pidInUse(pid); i++) await new Promise((resolve) => setTimeout(resolve, 100))
-      expect(grandchildRunning(pid, marker)).toBe(false)
     } finally {
       writeFileSync(stop, '')
       if (existsSync(pidFile)) {

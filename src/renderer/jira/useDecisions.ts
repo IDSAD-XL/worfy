@@ -8,6 +8,7 @@ import type { Research } from '../../shared/jira/scoping'
 import type { TriageView } from '../../shared/jira/triage'
 import { invoke, readableReason } from '../ipc'
 import { showToast } from '../toast/toasts'
+import { settleOwnWords } from './own-words'
 
 /** Why a decision was not kept, and which. */
 export interface NotKept {
@@ -15,8 +16,6 @@ export interface NotKept {
   failure: string | null
   changes: readonly string[]
   lost: readonly string[]
-  /** The ids of the questions among them that were answered in own words. */
-  own: readonly string[]
 }
 
 interface State {
@@ -28,6 +27,9 @@ const lostText = (research: Research, change: PlanChange): string[] =>
   change.do === 'leave'
     ? [change.out ? `Leave ${storyName(research, change.story)} out of the plan.` : `Take ${storyName(research, change.story)} into the plan.`]
     : change.answers.map(({ question, answer }) => `Question ${research.questions.findIndex(({ id }) => id === question) + 1}: ${answerText(answer)}`)
+
+/** The questions `change` answers in the person's own words. */
+const inOwnWords = (change: PlanChange): string[] => (change.do === 'answer' ? change.answers.flatMap(({ question, answer }) => (answer.kind === 'other' ? [question] : [])) : [])
 
 /** `epic`: its key, for the words. `state`: what main has. `onView`: main said what holds now. */
 export function useDecisions(one: { projectId: string; id: string }, epic: string, state: State, onView: (view: TriageView) => void) {
@@ -52,9 +54,9 @@ export function useDecisions(one: { projectId: string; id: string }, epic: strin
   }
   const drop = (failure: string | null, changes: readonly string[]): void => {
     const lost = queue.current.flatMap((change) => lostText(seen.current.research, change))
-    const own = queue.current.flatMap((change) => (change.do === 'answer' ? change.answers.flatMap(({ question, answer }) => (answer.kind === 'other' ? [question] : [])) : []))
+    settleOwnWords(one, queue.current.flatMap(inOwnWords), false)
     setQueue([])
-    setNotKept({ failure, changes, lost, own })
+    setNotKept({ failure, changes, lost })
     // The screen that says it is not there any more.
     if (gone.current) showToast({ kind: 'error', key: `jira-not-kept ${one.id}`, text: `${epic}: worfy did not keep this. ${lost.map((each) => each.replace(/\.?$/u, '.')).join(' ')} The reason: ${failure ?? 'something changed in another window or by a new Research.'}` })
   }
@@ -75,6 +77,7 @@ export function useDecisions(one: { projectId: string; id: string }, epic: strin
       else {
         seen.current = now
         setQueue(queue.current.slice(1))
+        settleOwnWords(one, inOwnWords(change), true)
       }
       // The person may be at another epic by now. What they answered here is written all the same.
       if (!gone.current) onView(view)

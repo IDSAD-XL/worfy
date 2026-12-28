@@ -30,7 +30,7 @@ export interface GapSummary {
 }
 
 export interface DaySummary {
-  /** The local midnight the day starts at. */
+  /** The midnight of the period's zone the day starts at. */
   start: number
   workMs: number
   prsMerged: number

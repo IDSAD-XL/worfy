@@ -59,13 +59,22 @@ function basicEmail(secret: string): string {
 }
 
 /**
+ * `value` when a header takes each of its characters; a masked copy (`abc…xyz`) or a letter of another alphabet throws,
+ * without quoting it. fetch would refuse it as well, before any request, in words that read as a network failure.
+ */
+function sendable(value: string, name: string): string {
+  if (/[^\t\x20-\x7e\x80-\xff]/u.test(value.trim())) throw new Error(`${name} has a character that cannot be sent: copy it whole, not masked, and put it in again`)
+  return value
+}
+
+/**
  * The headers of the Integration's sign-in, for every request to its server; `{}` for `none` and for `oauth`, whose
  * token the transport's authProvider adds (ticket 05). A token that is not kept throws MissingSecretError.
  */
 export function signInHeaders(integration: Integration, read: SecretReader): Record<string, string> {
   switch (integration.auth) {
     case 'bearer':
-      return { Authorization: `Bearer ${required(read, 'access')}` }
+      return { Authorization: `Bearer ${sendable(required(read, 'access'), 'The token')}` }
     case 'basic': {
       const secret = required(read, 'access')
       basicEmail(secret)
@@ -73,7 +82,7 @@ export function signInHeaders(integration: Integration, read: SecretReader): Rec
     }
     case 'header': {
       if (integration.headerName === null) throw new Error(`Integration ${integration.id} signs in with a header but names none`)
-      return { [integration.headerName]: required(read, 'access') }
+      return { [integration.headerName]: sendable(required(read, 'access'), `The value of ${integration.headerName}`) }
     }
     case 'none':
     case 'oauth':
@@ -116,16 +125,37 @@ const TEXT_LIMIT = 400
 
 /**
  * What the service said, fit for a status: each of `secrets` and its base64 form hidden, then anything shaped like a
- * credential (redactSecrets), then cut to TEXT_LIMIT characters.
+ * credential (redactSecrets), then cut to TEXT_LIMIT characters. An address in it loses its user and password.
  */
 export function scrubServiceText(text: string, secrets: readonly string[]): string {
-  let out = text
+  let out = text.replace(/:\/\/[^\s/@]*@/gu, '://')
   for (const secret of secrets) {
     if (secret.length === 0) continue
     for (const form of [secret, Buffer.from(secret, 'utf8').toString('base64')]) out = out.split(form).join('[redacted]')
   }
   out = redactSecrets(out).replace(/\s+/gu, ' ').trim()
   return out.length > TEXT_LIMIT ? `${out.slice(0, TEXT_LIMIT - 1)}…` : out
+}
+
+/** The host of `address`, with its port, or «the server» for one that does not read as an address. */
+export function hostOf(address: string): string {
+  try {
+    return new URL(address).host || 'the server'
+  } catch {
+    return 'the server'
+  }
+}
+
+/**
+ * Why a request to `address` got no answer, for a person: its host and the system's code — «Could not reach
+ * mcp.example.com: ENOTFOUND», or «No answer from …» for a request that was `sent` —, or null when `error` is not of that
+ * kind. Never the error's own text: fetch's says «fetch failed» alone, or quotes the whole address.
+ */
+export function couldNotReach(address: string, error: unknown, sent = false): string | null {
+  if (!(error instanceof Error)) return null
+  const code = [error.cause, error].map((each) => (each as { code?: unknown } | null | undefined)?.code).find((each) => typeof each === 'string')
+  const reason = code ?? (error.name === 'TimeoutError' ? 'no answer in time' : error instanceof TypeError && error.message === 'fetch failed' ? 'no connection' : null)
+  return reason === null ? null : `${sent ? 'No answer from' : 'Could not reach'} ${hostOf(address)}: ${reason}`
 }
 
 /** The values in `headers` and their parts after a space (`Bearer x`) and of a Basic pair: what must not leak. */
@@ -226,13 +256,7 @@ export async function checkSignIn(integration: Integration, headers: Record<stri
   if (transport.kind !== 'http') throw new Error(`Integration ${integration.id} is not an http server`)
   const doFetch = options.fetch ?? globalThis.fetch
   const secrets = [...secretsOf(headers), ...keysOf(transport)]
-  const host = (() => {
-    try {
-      return new URL(transport.url).host
-    } catch {
-      return 'the server'
-    }
-  })()
+  const host = hostOf(transport.url)
   const atlassian = integration.service === 'atlassian'
   let response: Response
   let body: string
@@ -246,8 +270,8 @@ export async function checkSignIn(integration: Integration, headers: Record<stri
     })
     body = await response.text()
   } catch (error) {
-    const reason = error instanceof Error ? (error.cause instanceof Error && 'code' in error.cause ? String(error.cause.code) : error.name === 'TimeoutError' ? 'no answer in time' : error.message) : String(error)
-    return { status: { state: 'error', message: scrubServiceText(`Could not reach ${host}: ${reason}`, secrets) }, transient: true }
+    const message = couldNotReach(transport.url, error) ?? `Could not reach ${host}: ${error instanceof Error ? error.message : String(error)}`
+    return { status: { state: 'error', message: scrubServiceText(message, secrets) }, transient: true }
   }
   const text = scrubServiceText(refusalText(body), secrets)
   const failed = (message: string, transient = false): CheckOutcome => ({ status: { state: 'error', message }, transient })

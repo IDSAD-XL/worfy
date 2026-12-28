@@ -28,6 +28,7 @@ import { UPDATE_REPO_PAGE, type AvailableUpdate } from '../../shared/ipc/update'
 import { numberedVersion } from '../../shared/version-number'
 import type { Ticket } from '../../shared/workflow/types'
 import { doneOnlyInBranch } from '../../shared/workflow/waves'
+import { validBranchName } from '../git/branch-name'
 import { SEARCH_INTERVAL_MS } from '../github/prs'
 import { readStableMetadata, stableCopyPath } from '../update/stable-copy'
 import { ancestryFor, type GitAncestry } from '../workflow/git-ancestry'
@@ -38,8 +39,6 @@ export const RETRY_MS = SEARCH_INTERVAL_MS
 
 const SHA = /^[0-9a-f]{7,40}$/u
 const FULL_SHA = /^[0-9a-f]{40}$/u
-/** A branch name gh is given: never an option. The rule of the fetch of the main branch (src/main/workflow/fetch.ts). */
-const BRANCH = /^[\w.][\w./-]*$/u
 
 export interface StableLineSources {
   /** A read-only gh command in the Project's root as its GitHub account: the PR tracker's `gh` (src/main/github/prs.ts). */
@@ -246,7 +245,7 @@ export class StableLine {
       let merge: Merge
       if (ref.kind === 'pr') {
         merge = mergeOf(pullSchema.parse(JSON.parse(await this.sources.gh(root, ['pr', 'view', String(ref.pr), '--json', 'number,state,mergeCommit']))))
-      } else if (BRANCH.test(ref.branch) && !ref.branch.includes('..')) {
+      } else if (validBranchName(ref.branch)) {
         const args = ['pr', 'list', '--head', ref.branch, '--state', 'merged', '--json', 'number,state,mergeCommit', '--limit', '1']
         merge = mergeOf(z.array(pullSchema).parse(JSON.parse(await this.sources.gh(root, args)))[0])
       } else {

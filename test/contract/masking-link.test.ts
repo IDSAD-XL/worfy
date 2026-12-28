@@ -68,6 +68,22 @@ const env = await vi.hoisted(async () => {
   return { scratch }
 })
 
+/** How many texts the shared markdown was read for (src/shared/markdown/visible-text.ts), and how many transcripts of their own answers were written. */
+const texts = vi.hoisted(() => ({ read: 0, run: 0 }))
+vi.mock('remark-parse', async (original) => {
+  const { default: parse } = await original<{ default: (this: { parser?: unknown }, ...rest: unknown[]) => void }>()
+  return {
+    default(this: { parser?: (...args: unknown[]) => unknown }, ...rest: unknown[]) {
+      parse.apply(this, rest)
+      const real = this.parser!
+      this.parser = (...args) => {
+        texts.read += 1
+        return real(...args)
+      }
+    },
+  }
+})
+
 vi.mock('electron', () => ({
   app: { on: () => undefined, getVersion: () => '0.2.0', isPackaged: false, getAppPath: () => '/' },
   BrowserWindow: { getAllWindows: () => [], fromWebContents: () => null },
@@ -1368,6 +1384,58 @@ describe('the history of a Session read from the agent’s own transcript (worfy
         expect(((await h.window('claudeHome.transcriptFind', find)) as { total: number }).total).toBe(1)
         expect(await h.linked('claudeHome.transcriptFind', { ...find, agentId: AGENT })).toEqual({ found: true, hits: [], total: 0, skipped: 0 })
       }
+    } finally {
+      await h.close()
+    }
+  })
+
+  it('counts the real value behind a placeholder of the file for a window, the placeholder with asModel, and no value for a Linked machine (worfy-polish ticket 524)', async () => {
+    const h = await history()
+    const said = ['log', 'warn', 'error'].map((name) => vi.spyOn(console, name as 'log').mockImplementation(() => undefined))
+    try {
+      writeFileSync(
+        join(h.folder, `${SESSION.id}.jsonl`),
+        `${JSON.stringify({ type: 'user', uuid: 'u1', cwd: repo, message: { role: 'user', content: `mail ${emailPlaceholder}, then ${emailPlaceholder}` } })}\n`,
+      )
+      const find = (query: string, more: object = {}) => ({ projectRoot: repo, sessionId: SESSION.id, query, before: 1_000_000, ...more })
+      const name = emailPlaceholder.slice(1, -1)
+      const window = async (query: string, more?: object) => ((await h.window('claudeHome.transcriptFind', find(query, more))) as { total: number }).total
+      expect([await window(EMAIL), await window(name)]).toEqual([2, 0])
+      expect([await window(EMAIL, { asModel: true }), await window(name, { asModel: true })]).toEqual([0, 2])
+      const linked = async (query: string) => ((await h.linked('claudeHome.transcriptFind', find(query))) as { total: number }).total
+      expect([await linked(EMAIL), await linked(name)]).toEqual([0, 2])
+      // A table that cannot be read shows the placeholders in the chat, and find counts them.
+      vi.spyOn(h.store, 'values').mockImplementation(() => {
+        throw new Error('the table cannot be read')
+      })
+      expect([await window(EMAIL), await window(name)]).toEqual([0, 2])
+      expect(realIn(said.flatMap((spy) => spy.mock.calls.map((call) => call.map(String))))).toEqual([])
+    } finally {
+      vi.restoreAllMocks()
+      await h.close()
+    }
+  })
+
+  it('reads the markdown of each answer once for all the letters of a find, and anew when the table changes (worfy-polish ticket 524)', async () => {
+    const h = await history()
+    try {
+      const ANSWERS = 200
+      const run = (texts.run += 1)
+      const answers = Array.from({ length: ANSWERS }, (_, at) => agentSays(`w${at}`, [{ type: 'text', text: `Answer ${run}.${at}: **${emailPlaceholder}**` }]))
+      writeFileSync(join(h.folder, `${SESSION.id}.jsonl`), `${JSON.stringify({ type: 'user', uuid: 'u1', cwd: repo, message: { role: 'user', content: 'go' } })}\n${answers.join('\n')}\n`)
+      const total = async (query: string) => ((await h.window('claudeHome.transcriptFind', { projectRoot: repo, sessionId: SESSION.id, query, before: 1_000_000 })) as { total: number }).total
+      texts.read = 0
+      for (const length of [4, 5, 6, EMAIL.length]) expect(await total(EMAIL.slice(0, length))).toBe(ANSWERS)
+      expect(texts.read).toBe(ANSWERS)
+      // A message sent meanwhile saves the table again: with the same values nothing is read anew, with one more all is.
+      h.store.saveTable(SESSION, h.store.table(SESSION))
+      expect(await total(EMAIL)).toBe(ANSWERS)
+      expect(texts.read).toBe(ANSWERS)
+      const table = h.store.table(SESSION)
+      table.placeholderFor('EMAIL', 'olga.made-up@example.com')
+      h.store.saveTable(SESSION, table)
+      expect(await total(EMAIL)).toBe(ANSWERS)
+      expect(texts.read).toBe(2 * ANSWERS)
     } finally {
       await h.close()
     }

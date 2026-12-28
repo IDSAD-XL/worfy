@@ -1,6 +1,6 @@
 # Canvas
 
-> Перевод [английской версии](../canvas.md), commit `725e1ff1`.
+> Перевод [английской версии](../canvas.md), commit `41e0de09`.
 
 Три Feature одной плоскости. **Node и Layout** — объекты на плоскости и то, как их двигают. **Find** ищет то, что есть на
 Canvas. **Вставка изображений** кладёт на него картинку. Epic frame и Done shelf описаны на отдельной странице,
@@ -60,7 +60,7 @@ Session-ов. На этой Machine строка появляется тольк
 6. Иначе: Canvas двигается.
 
 **Активный Node.** Обычный клик по Node, который можно выделить, выделяет его и делает активным. Клик по пустой плоскости, нажатие вне Node, Esc вне
-Terminal или снятие выделения это заканчивают. Card принимает мышь только пока активна. Пока идёт перетаскивание, изменение
+Terminal или снятие выделения это заканчивают. Esc в другом виде оставляет активный Node скрытого под ним Canvas активным. Card принимает мышь только пока активна. Пока идёт перетаскивание, изменение
 размера или сдвиг Canvas, ни одна Card мышь не принимает.
 
 **Меню Canvas.** В нём «New browser», «New terminal», затем «Tidy up», «Arrange by Epic» и «Re-pack». В нём работают стрелки и
@@ -75,8 +75,9 @@ Esc. В Command palette те же команды, а «New …» оттуда с
 - **Delete.** Неактивна с tooltip «This cannot be deleted», когда из выделенного удалить нечего.
 - Pin и Add tag относятся к Node-ам, которые хранит Layout. Когда выделены только Ticket-ы или Epic frame-ы, они неактивны, с
   tooltip «This cannot be pinned» и «This cannot be tagged»; в смешанном выделении они берут остальные Node-ы.
-- Отказ main на Delete, Pin или тег виден в toolbar, пока выделены те же Node-ы. Отказ создать Node и отказ на Keep, Hide
-  или Remove в заголовке Session Node показывает toast с причиной.
+- Отказ main на Delete, Pin или тег виден в toolbar, пока выделены те же Node-ы. Об отказе на любой другой
+  жест говорит toast с причиной, по одному за раз: `Could not move the Node: …`, `Could not hide the Session: …`,
+  `Could not save the change: …`. Добавленное изображение и текст Note говорят об отказе на своём месте.
 - **Show family.** При одном выделенном Node с Family камера показывает всю Family, не увеличивая zoom. Участников, скрытых
   фильтром по тегу, она пропускает. Работает и на read-only экране.
 
@@ -155,7 +156,9 @@ Canvas again; delete it, then restore this one from the Trash»). У текст�
 
 **Trash.** Удалить можно Card, Note, Terminal, Session Node и изображение. Заблокированные Node-ы, такие как Orchestrator и
 HANDOFF, нельзя, как и Session Node с работающей Session. Удалённые Node-ы 3 дня лежат в Trash, он открывается кнопкой внизу по
-центру, новые сверху, у каждого Restore. Restore возвращает Node с тем же id, на старое место, если оно свободно, иначе на
+центру, новые сверху, у каждого Restore. Список читается заново при каждом
+открытии popover-а: до первого ответа он пишет `Reading…`, а при неудачном чтении — `The Trash could not be read: …` с
+причиной, над строками, которые знал. Restore возвращает Node с тем же id, на старое место, если оно свободно, иначе на
 ближайшее свободное. Session, которая с тех пор получила другой Node, например продолженная в терминале или показанная из
 истории, не восстанавливается: отказ говорит, где тот Node: на Canvas, скрыт или в Archive. Node, который был рядом уже при
 удалении, например Orchestrator, не мешает. Card переносится со своими файлами и данными, изображение — со своим файлом, если
@@ -270,7 +273,7 @@ Linked machine ([ADR-0066](../../adr/0066-read-only-access-for-a-linked-machine.
 | Модуль | Что в нём |
 | --- | --- |
 | `src/shared/layout/types.ts` | Node, Layout и схема операций с ограничениями |
-| `src/shared/layout/free-place.ts` | Правило неперекрытия: `NODE_GAP`, ближайший свободный сдвиг, как останавливается resize |
+| `src/shared/layout/free-place.ts` | Правило неперекрытия: `NODE_GAP`, ближайший свободный сдвиг, как останавливается resize; ближайший сдвиг дерева Subagent-ов вправо и вниз |
 | `src/shared/layout/derived.ts` | Какие Node-ы на плоскости, и id Derived Node-ов |
 | `src/main/layout/store.ts` | `LayoutStore`: применяет операции, отказывает, расставляет Node-ы, сохраняет `layout.json` |
 | `src/main/layout/save-retry.ts` | Следующая попытка неудавшейся записи, для Layout-а и камеры, и текст причины |
@@ -303,7 +306,9 @@ Linked machine ([ADR-0066](../../adr/0066-read-only-access-for-a-linked-machine.
 **Поток данных при перетаскивании.** React Flow сразу двигает Node. `sendLayoutOp` посылает `layout.apply`. `LayoutStore.apply`
 проверяет операцию по схеме и своим правилам, расставляет Node через `settle`, поднимает revision и сохраняет после 250 мс тишины,
 но не позже 1000 мс после первого изменения. Затем рассылает `layout.changed`, а `acceptLayoutState` держит самую высокую revision.
-Отклонённая операция возвращает Node-ы на места из main.
+Отклонённая операция возвращает Node-ы на места из main, а `apply` в `src/renderer/canvas/Canvas.tsx` называет причину через
+`src/renderer/canvas/said-refusal.ts`, кроме случаев, когда вызывающий показывает отказ сам или изменения никто не ждёт, как
+адреса, на который перешла страница (`said` в `src/renderer/canvas/layout-ops.ts`).
 
 **Поток данных отклонённого текста Note.** `apply` Canvas-а возвращает причину отказа. Тогда `NoteNode` хранит текст в
 localStorage окна вместе с текстами, поверх которых его набирали. `useResendUnsaved` заново читает Layout из main
@@ -328,7 +333,9 @@ localStorage окна вместе с текстами, поверх котор�
   который нельзя записать, а `test/unit/canvas-not-saved-toast.test.tsx` — toast о нём. Вопрос перед выходом проверяют
   `test/unit/quit-grace.test.ts` и `test/unit/quitting-dialog.test.tsx`.
 - `test/unit/free-place.test.ts`: правило неперекрытия.
+- `test/unit/subagent-tree-places.test.tsx`: места деревьев Subagent-ов и работа, за которую они находятся.
 - `test/unit/snapping.test.ts`, `test/e2e/snapping.spec.ts`: прилипание.
+- `test/unit/arrow-nudge.test.tsx`: стрелки.
 - `test/unit/wheel-router.test.ts`, `test/e2e/wheel-over-nodes.spec.ts`: колёсико.
 - `test/unit/history.test.ts`, `test/e2e/trash-undo.spec.ts`: undo.
 - `test/unit/tidy.test.tsx`, `test/unit/arrange-by-epic.test.ts`: команды раскладки.

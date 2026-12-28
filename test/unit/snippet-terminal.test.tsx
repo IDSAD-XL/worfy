@@ -10,7 +10,7 @@ import type { Terminal as XtermTerminal } from '@xterm/xterm'
 import { Profiler } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent } from '../../src/shared/agent/events'
-import type { SnippetTerminal } from '../../src/shared/ipc/terminal'
+import { TERMINAL_INPUT_LIMIT, type SnippetTerminal } from '../../src/shared/ipc/terminal'
 
 const xterms = vi.hoisted(() => [] as (XtermTerminal & { focused: number; gone: boolean })[])
 const main = vi.hoisted(() => ({
@@ -457,6 +457,28 @@ describe('the output', () => {
     await waitFor(() => expect(sent('terminal.snippet.input')).toHaveLength(1))
     expect(sent('terminal.snippet.input')[0]).toMatchObject({ data: 'y\r' })
     expect(sent('terminal.snippet.input')[0]).not.toHaveProperty('reply')
+  })
+
+  it('a paste longer than a call takes goes in pieces, before the key after it; a refusal is a toast, once the command ended none', async () => {
+    render(chat([says(fence('cat'))]))
+    await pressRun()
+    await waitFor(() => expect(xterms[0]!.focused).toBe(1))
+    await act(async () => {
+      xterms[0]!.input('x'.repeat(TERMINAL_INPUT_LIMIT + 2))
+      xterms[0]!.input('\r')
+    })
+    expect(sent('terminal.snippet.input').map(({ data }) => (data as string).length)).toEqual([TERMINAL_INPUT_LIMIT, 2, 1])
+    expect(toasts.getState().toasts).toEqual([])
+
+    main.answers['terminal.snippet.input'] = () => {
+      throw new Error('the pty is gone')
+    }
+    await act(async () => xterms[0]!.input('x'.repeat(TERMINAL_INPUT_LIMIT + 2)))
+    expect(toasts.getState().toasts.map((toast) => toast.text)).toEqual(['Not all of the input was sent. the pty is gone'])
+    act(() => resetToasts())
+    await changed([{ ...kept[0]!, exit: { exitCode: 0, signal: null } }])
+    await act(async () => xterms[0]!.input('y'))
+    expect(toasts.getState().toasts).toEqual([])
   })
 
   it('a view that changes its size tells main', async () => {

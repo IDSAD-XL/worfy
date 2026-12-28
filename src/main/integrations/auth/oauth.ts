@@ -46,7 +46,7 @@ import { NO_SIGN_IN, SIGN_IN_REPLACED, type SignInVia, type SignInWay } from '..
 import type { OAuthTransport } from '../proxy'
 import { integrationStore, type IntegrationSecrets } from '../store'
 import { keysOf } from '../private-parts'
-import { MissingSecretError, PROTOCOL_VERSION, rpcAnswer, scrubServiceText, type TokenStore } from './tokens'
+import { couldNotReach, MissingSecretError, PROTOCOL_VERSION, rpcAnswer, scrubServiceText, type TokenStore } from './tokens'
 
 export type { SignInVia, SignInWay }
 
@@ -964,6 +964,8 @@ export class IntegrationOAuth {
     let wait: RedirectWait | null = null
     let signIn: IntegrationSignIn | null = null
     let addressRefused = false
+    /** The last request of the sign-in that got no answer: its address and the error, by which the end of the sign-in knows it. */
+    let unanswered: { address: string; error: unknown } | null = null
     try {
       signal.throwIfAborted()
       const { auth } = await authSdk()
@@ -999,7 +1001,10 @@ export class IntegrationOAuth {
       const serverUrl = integration.transport.url
       const base = this.fetchOf(id)
       const fetchFn: typeof globalThis.fetch = async (input, init) => {
-        const response = await base(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, signal]) : signal })
+        const response = await base(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, signal]) : signal }).catch((error: unknown) => {
+          unanswered = { address: input instanceof Request ? input.url : String(input), error }
+          throw error
+        })
         if (response.status === 400 && attempt.via === 'browser') addressRefused = await refusesAddress(response.clone())
         return response
       }
@@ -1047,7 +1052,8 @@ export class IntegrationOAuth {
     } catch (error) {
       // Without the error as its `cause`, which the log of the channels would print whole (src/main/ipc/index.ts): the
       // package's errors quote the service's answer, and that may quote the request.
-      const message = error instanceof Error ? error.message : String(error)
+      const lost = unanswered as { address: string; error: unknown } | null
+      const message = (!signal.aborted && lost !== null && lost.error === error ? couldNotReach(lost.address, error) : null) ?? (error instanceof Error ? error.message : String(error))
       throw this.failed(integration, addressRefused && !signal.aborted ? ADDRESS_REFUSED : scrub(message))
     } finally {
       attempt.openAgain = null

@@ -1,13 +1,13 @@
 // What the inventory reads from the Project's record in the user's .claude.json, now that it runs outside the
 // Project (worfy-mcp-live ticket 14; src/main/vendors/claude/project-mcp.ts): the key Claude Code files that record
 // under (claudeConfigKey: its `Axe`, `lr`, `cr` and `E8`), and the record's servers. Only temp folders: the record is
-// read from the HOME or CLAUDE_CONFIG_DIR the test gives, never from the real one.
+// read from the home folder or CLAUDE_CONFIG_DIR the test gives, never from the real one.
 import { execFileSync } from 'node:child_process'
 import { closeSync, constants, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { claudeConfigKey, configuredServerNames, projectLocalMcp, type KeyDisk } from '../../src/main/vendors/claude/project-mcp'
+import { claudeConfigKey, claudeJsonPath, configuredServerNames, projectLocalMcp, type KeyDisk } from '../../src/main/vendors/claude/project-mcp'
 import { removeTestTree } from '../remove'
 import { ms } from '../time-scale'
 
@@ -28,6 +28,9 @@ const write = (file: string, value: unknown): void => {
   writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(value))
 }
 
+/** The environment of a Claude Code whose home folder is `home`, on Windows too. */
+const homeIs = (home: string): Record<string, string> => ({ HOME: home, USERPROFILE: home })
+
 /** A folder as Claude Code writes it as a key: forward slashes on Windows. */
 const asKey = (folder: string): string => (process.platform === 'win32' ? folder.replaceAll('\\', '/') : folder)
 
@@ -40,6 +43,19 @@ function windowsDisk(files: Record<string, string>, folders: string[]): KeyDisk 
   const known = new Set([...Object.keys(files), ...folders].map((path) => path.toLowerCase()))
   return { exists: (path) => known.has(path.toLowerCase()), read: (path) => files[path] ?? null, real: (path) => path }
 }
+
+describe('claudeJsonPath', () => {
+  it('on Windows is in USERPROFILE, where Claude Code has its home folder, whatever HOME the user set (worfy-polish ticket 546)', () => {
+    expect(claudeJsonPath({ HOME: 'D:\\home', USERPROFILE: 'C:\\Users\\user' }, 'win32')).toBe('C:\\Users\\user\\.claude.json')
+    // Windows names a variable in any case.
+    expect(claudeJsonPath({ HOME: 'D:\\home', UserProfile: 'C:\\Users\\user' }, 'win32')).toBe('C:\\Users\\user\\.claude.json')
+    expect(claudeJsonPath({ HOME: 'D:\\home', USERPROFILE: 'C:\\Users\\user', CLAUDE_CONFIG_DIR: 'E:\\claude' }, 'win32')).toBe('E:\\claude\\.claude.json')
+  })
+
+  it('elsewhere is in HOME, and a USERPROFILE says nothing', () => {
+    expect(claudeJsonPath({ HOME: '/home/user', USERPROFILE: '/elsewhere' }, 'linux')).toBe('/home/user/.claude.json')
+  })
+})
 
 describe('claudeConfigKey on Windows', () => {
   it('is the folder with forward slashes outside git', () => {
@@ -105,7 +121,7 @@ describe('projectLocalMcp', () => {
     const worktree = join(root, '.claude', 'worktrees', 'w')
     git(root, 'worktree', 'add', '-q', worktree)
     write(join(home, '.claude.json'), { projects: { [asKey(root)]: { mcpServers: { tracker: { command: 'tracker' } } }, [asKey(worktree)]: { mcpServers: { other: { command: 'x' } } } } })
-    expect(projectLocalMcp(worktree, { HOME: home })).toEqual({ servers: { tracker: { command: 'tracker' } }, disabled: [] })
+    expect(projectLocalMcp(worktree, homeIs(home))).toEqual({ servers: { tracker: { command: 'tracker' } }, disabled: [] })
   })
 
   it('keeps a server as written, leaves out a turned-off one and a shape Claude Code refuses, and names the turned-off ones', () => {
@@ -123,17 +139,25 @@ describe('projectLocalMcp', () => {
         },
       },
     })
-    expect(projectLocalMcp(folder, { HOME: home, CLAUDE_CONFIG_DIR: config })).toEqual({
+    expect(projectLocalMcp(folder, { ...homeIs(home), CLAUDE_CONFIG_DIR: config })).toEqual({
       servers: { remote, socket: { type: 'ws', url: 'ws://localhost:1' } },
       disabled: ['off', 'from-mcp-json'],
     })
   })
 
+  it('reads a file that starts with a byte order mark, as the names of the servers are read (worfy-polish ticket 546)', () => {
+    const home = temp()
+    const folder = join(home, 'project')
+    mkdirSync(folder)
+    write(join(home, '.claude.json'), `\uFEFF${JSON.stringify({ projects: { [asKey(folder)]: { mcpServers: { tracker: { command: 'tracker' } } } } })}`)
+    expect(projectLocalMcp(folder, homeIs(home)).servers).toEqual({ tracker: { command: 'tracker' } })
+  })
+
   it('gives nothing without a record, or without .claude.json', () => {
     const home = temp()
-    expect(projectLocalMcp(join(home, 'none'), { HOME: home })).toEqual({ servers: {}, disabled: [] })
+    expect(projectLocalMcp(join(home, 'none'), homeIs(home))).toEqual({ servers: {}, disabled: [] })
     write(join(home, '.claude.json'), { projects: { '/elsewhere': { mcpServers: { x: { command: 'x' } } } } })
-    expect(projectLocalMcp(join(home, 'none'), { HOME: home })).toEqual({ servers: {}, disabled: [] })
+    expect(projectLocalMcp(join(home, 'none'), homeIs(home))).toEqual({ servers: {}, disabled: [] })
   })
 })
 
@@ -151,11 +175,11 @@ describe('configuredServerNames', () => {
     })
     write(join(root, '.mcp.json'), { mcpServers: { shared: { command: 's' }, jira: { type: 'http', url: 'https://jira.example.com' } } })
     write(join(folder, '.mcp.json'), { mcpServers: { inner: { command: 'i' } } })
-    expect((await configuredServerNames(folder, { HOME: home })).sort()).toEqual(['inner', 'jira', 'local', 'off', 'shared', 'user'])
+    expect((await configuredServerNames(folder, homeIs(home))).sort()).toEqual(['inner', 'jira', 'local', 'off', 'shared', 'user'])
     // The folder by a link to it: Claude Code runs in the real one.
     const link = join(home, 'link')
     symlinkSync(folder, link, 'junction')
-    expect((await configuredServerNames(link, { HOME: home })).sort()).toEqual(['inner', 'jira', 'local', 'off', 'shared', 'user'])
+    expect((await configuredServerNames(link, homeIs(home))).sort()).toEqual(['inner', 'jira', 'local', 'off', 'shared', 'user'])
   })
 
   it('reads .claude.json of CLAUDE_CONFIG_DIR, and a file that cannot be read gives no name', async () => {
@@ -166,9 +190,9 @@ describe('configuredServerNames', () => {
     write(join(home, '.claude.json'), { mcpServers: { first: { command: 'x' } } })
     write(join(config, '.claude.json'), { mcpServers: { second: { command: 'x' } } })
     write(join(folder, '.mcp.json'), '{ "mcpServers": ')
-    expect(await configuredServerNames(folder, { HOME: home, CLAUDE_CONFIG_DIR: config })).toEqual(['second'])
+    expect(await configuredServerNames(folder, { ...homeIs(home), CLAUDE_CONFIG_DIR: config })).toEqual(['second'])
     write(join(config, '.claude.json'), { mcpServers: ['jira'], projects: 3 })
-    expect(await configuredServerNames(folder, { HOME: home, CLAUDE_CONFIG_DIR: config })).toEqual([])
+    expect(await configuredServerNames(folder, { ...homeIs(home), CLAUDE_CONFIG_DIR: config })).toEqual([])
   })
 
   it('reads a file that starts with a byte order mark, as PowerShell 5 writes it', async () => {
@@ -176,7 +200,7 @@ describe('configuredServerNames', () => {
     const folder = join(home, 'project')
     write(join(home, '.claude.json'), `\uFEFF${JSON.stringify({ mcpServers: { user: { command: 'u' } } })}`)
     write(join(folder, '.mcp.json'), `\uFEFF${JSON.stringify({ mcpServers: { jira: { command: 'j' } } })}`)
-    expect((await configuredServerNames(folder, { HOME: home })).sort()).toEqual(['jira', 'user'])
+    expect((await configuredServerNames(folder, homeIs(home))).sort()).toEqual(['jira', 'user'])
   })
 
   it('files that never answer add no names within one limit for all of them, and the others do', async () => {
@@ -191,7 +215,7 @@ describe('configuredServerNames', () => {
       hung.push(file)
       return new Promise(() => undefined)
     }
-    expect((await configuredServerNames(folder, { HOME: home }, { limitMs: ms(50), textOf })).sort()).toEqual(['jira', 'user'])
+    expect((await configuredServerNames(folder, homeIs(home), { limitMs: ms(50), textOf })).sort()).toEqual(['jira', 'user'])
     expect(hung.length).toBeGreaterThan(1)
   })
 
@@ -205,7 +229,7 @@ describe('configuredServerNames', () => {
     // A writer that says nothing: whoever opens the pipe waits until it is closed.
     const writer = openSync(pipe, constants.O_RDWR | constants.O_NONBLOCK)
     try {
-      const early = await Promise.race([configuredServerNames(folder, { HOME: home }, { limitMs: ms(60_000) }), new Promise((done) => setTimeout(() => done('waits for the pipe'), ms(1000)))])
+      const early = await Promise.race([configuredServerNames(folder, homeIs(home), { limitMs: ms(60_000) }), new Promise((done) => setTimeout(() => done('waits for the pipe'), ms(1000)))])
       expect(early).toEqual(['user'])
     } finally {
       closeSync(writer)

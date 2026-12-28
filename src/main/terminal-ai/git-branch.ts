@@ -14,6 +14,7 @@
 import { execFile } from 'node:child_process'
 import { readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
+import { validBranchName } from '../git/branch-name'
 
 export const GIT_BRANCH_TIMEOUT_MS = 1000
 
@@ -39,15 +40,6 @@ export function readHead(content: string): Head | null {
   if (COMMIT_ID.test(head)) return { detached: true }
   const name = BRANCH_REF.exec(head)?.[1]
   return name !== undefined && validBranchName(name) ? { branch: name } : null
-}
-
-/** The rules of `git check-ref-format` for the part after refs/heads/. */
-function validBranchName(name: string): boolean {
-  if (name === '@' || name.endsWith('/') || name.endsWith('.')) return false
-  if (name.includes('..') || name.includes('//') || name.includes('@{')) return false
-  // eslint-disable-next-line no-control-regex -- control characters are exactly what git refuses
-  if (/[\u0000- \u007f~^:?*[\\]/.test(name)) return false
-  return name.split('/').every((part) => part !== '' && !part.startsWith('.') && !part.endsWith('.lock'))
 }
 
 /**

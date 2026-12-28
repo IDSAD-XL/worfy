@@ -76,7 +76,7 @@ beforeEach(async () => {
   projectData = join(scratch, 'project-data')
   mkdirSync(cwd)
   mkdirSync(projectData)
-  mocks.agentEnv.mockReset().mockResolvedValue({ env: { HOME: join(scratch, 'home'), PATH: '/usr/bin:/bin' }, from: 'login-shell' })
+  mocks.agentEnv.mockReset().mockResolvedValue({ env: { HOME: join(scratch, 'home'), USERPROFILE: join(scratch, 'home'), PATH: '/usr/bin:/bin' }, from: 'login-shell' })
   stub = await startServiceStub({ bearer: { [TOKEN_A]: 'alpha', [TOKEN_L]: 'beta' } })
   store = new IntegrationStore(join(scratch, 'integrations'))
   proxy = new IntegrationProxy({ store })

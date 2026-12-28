@@ -54,7 +54,9 @@ function runningAssistant(): { assistant: Assistant; woke: { reason: string; mes
       tell: () => undefined,
       compacting: false,
       stop: () => undefined,
-      wake: (wake, message): Promise<AssistantRun> => {
+      wake: () => Promise.reject(new Error('only messages here')),
+      message: (take, message): Promise<AssistantRun> => {
+        const wake = take()!
         woke.push({ reason: wake.reason, message })
         return Promise.resolve({ sessionId: 's-1', wakeId: wake.id, reason: wake.reason, outcome: 'answered', text: 'Two Sessions wait for you.' })
       },

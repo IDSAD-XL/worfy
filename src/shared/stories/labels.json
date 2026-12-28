@@ -30,6 +30,8 @@
     "stopping": "Stopping…",
     "stop": "Stop",
     "stopped": "Stopped",
+    "stopRefused": "Stop did not go through",
+    "nothingToStop": "nothing answers this question any more",
     "notAvailable": "Not available",
     "failed": "Failed",
     "noAnswerKept": "No answer was kept.",
@@ -45,6 +47,7 @@
     "yourAnswerTo": "Your answer to question {n}",
     "checkAnswer": "Check",
     "dontKnow": "I don't know",
+    "notKept": "The answer was not saved",
     "openLines": "Open the step with these lines",
     "noStepForLines": "No step of the story shows these lines"
   },
@@ -79,6 +82,8 @@
     "stopping": "Останавливаю…",
     "stop": "Стоп",
     "stopped": "Остановлено",
+    "stopRefused": "Остановить не удалось",
+    "nothingToStop": "на этот вопрос уже никто не отвечает",
     "notAvailable": "Недоступно",
     "failed": "Ошибка",
     "noAnswerKept": "Ответ не сохранён.",
@@ -94,6 +99,7 @@
     "yourAnswerTo": "Ваш ответ на вопрос {n}",
     "checkAnswer": "Проверить",
     "dontKnow": "Не знаю",
+    "notKept": "Ответ не сохранён",
     "openLines": "Открыть шаг с этими строками",
     "noStepForLines": "Ни один шаг story не показывает эти строки"
   }

@@ -105,6 +105,26 @@ export type PermissionOptionKind = z.infer<typeof permissionOptionKindSchema>
 export const permissionOptionSchema = z.object({ id: z.string().min(1), label: z.string().min(1), kind: permissionOptionKindSchema })
 export type PermissionOption = z.output<typeof permissionOptionSchema>
 
+/**
+ * The labels worfy wrote whole, of every Vendor: nothing of the agent or the person stands in them, so a Linked machine reads
+ * them whatever Masking hides (src/main/agent/client-events.ts, worfy-polish ticket 518). A label that quotes something is
+ * never here. One left out is masked there like any text.
+ */
+export const OWN_OPTION_LABELS: ReadonlySet<string> = new Set([
+  'Allow',
+  'Allow once',
+  'Always allow this command',
+  'Always allow this command without sandbox',
+  'Always allow edits of this file',
+  'Always allow this tool',
+  'Deny',
+  'Accept',
+  'Accept for this Session',
+  'Accept this tool for this Session',
+  'Decline',
+  'Decline and stop the turn',
+])
+
 /** The id of the option the user picked for a permission request (ticket 21; worfy-multi-vendor ticket 14). */
 export const permissionOptionIdSchema = z.string().min(1)
 

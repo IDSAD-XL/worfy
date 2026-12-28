@@ -71,7 +71,7 @@ system's default program. A `screenshot` line whose file lies in `<epic>/evidenc
 opens the image over the window, with "Open in default app". A `video` line's clip (webm or mp4) plays in place, muted,
 with its controls, and "Contact sheet" opens the sheet next to it over the window. A file that does not load says "File
 not found", "File over 8 MB" (worfy serves Evidence files up to 8 MB) or "File cannot be shown" (served, but not a picture
-or a clip the window draws), with "Open in default app"; a missing contact sheet says so next to the clip. A window on a Linked machine shows no preview. The text and the matrix follow the file: in Full mode with the Tickets in git, the file as the main branch has it (see "The list is read from the main branch" below), so an edit in the Project folder shows once it is in main; in Silent mode and outside git, edits of the file. "Open in editor" opens the file in the folder. A file over 1 MB is not read. When a read
+or a clip the window draws), with "Open in default app"; a missing contact sheet says so next to the clip. A window on a Linked machine shows no preview. The text and the matrix follow the file: in Full mode with the Tickets in git, the file as the main branch has it (see "The list is read from the main branch" below), so an edit in the Project folder shows once it is in main; in Silent mode and outside git, edits of the file. "Open in editor" opens the file in the folder; when it does not open, a toast says why: `Could not open the file: …`. A file over 1 MB is not read. When a read
 fails, "The Ticket file could not be read" shows with the reason, and the text read earlier stays.
 
 **The Epic frame.** Its header has the Epic's name, the H1 of its `spec.md`, a progress bar of 12 segments, the count
@@ -190,12 +190,15 @@ Machine. Focus mode reads the file there too, and "Open in editor" shows the toa
   the focus (at most once in 30 s); a Project only Autopilot or the notices follow is not fetched, and a fetch from a
   terminal is seen too. A fetch asks nothing: no password prompt, no credential window, ssh in batch mode
   (`-o BatchMode=yes` goes only to a command that runs ssh itself, after any leading `NAME=value` words and `env`; plink, TortoiseGitPlink and other programs are left as
-  they are). A failed fetch keeps the list as it was. When git cannot read the main branch for `HANDOFF.md` and the ADRs,
+  they are). `<main>` may have any name git takes, with letters outside ASCII, `+` or `#`; a name that starts with `-` is
+  refused. A failed fetch keeps the list as it was. When git cannot read the main branch for `HANDOFF.md` and the ADRs,
   they keep their last read; at the start, with none yet, the HANDOFF Node and the ADR section say they could not be
   read, with git's error, not that there are none. Either way they are read again after 2 s,
   then after twice as long each time up to once a minute, and at once when the branch moves. The canvas tools of a
   Session (`link_card`) and the Browser tools check their Epic and Ticket targets against this same read. The status of a
-  Ticket's worktree branch still goes over main's, and so does the folder's own branch when it names a Ticket. Silent
+  Ticket's worktree branch still goes over main's, and so does the folder's own branch when it names a Ticket. In the middle
+  of a rebase git has no branch checked out there; the branch the rebase will give back counts, so a Ticket whose agent
+  resolves a conflict stays in work and goes into no other Wave. Silent
   mode and a Tickets root outside git read the folder, as before. When the main branch does not resolve (no `origin`),
   the folder is read and the Epics section shows "As of <commit>" with the reason; the same line, with the time of the
   last update, shows when fetch has failed for 10 minutes.
@@ -668,9 +671,11 @@ or target is hovered or selected, or both are in the lit Family. A pinned, hidde
 **By hand.** Drag one Session, Orchestrator or Subagent Node over a Ticket or a frame: the target is outlined with "Bind to …".
 On the drop the agent is bound and its Node goes back to where it was, so nothing moves and ⌘Z has no step of it. A Ticket beats the frame around it. A
 target hidden by "Show only tag" takes no drop. A selection dragged together does not bind. Binding an agent again replaces its manual Binding.
+A Binding main could not save is an error toast: `Could not bind to <target>: …`.
 
 **Removing.** Right-click a Node bound by hand and choose "Remove binding", or use the button of the same name in the Session
 rail. The automatic Binding applies again. A launch Binding is not removed by this and cannot be removed by hand.
+A refusal is an error toast in both places: `Could not remove the Binding: …`.
 
 **After `/clear`.** `/clear` begins another conversation on the same Session or Orchestrator Node. The Binding made by hand
 stays with the Node, as the user bound the Node; "Remove binding" then removes it, also from a menu opened before `/clear`

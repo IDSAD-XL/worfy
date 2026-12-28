@@ -11,7 +11,8 @@
 //   revision. A new list gets a revision larger than the one before it, and than any of an earlier hub (the time in
 //   ms, at least), so a window takes the larger of two.
 // - The first list of a Project is not sent: whoever wants it asks for it (list), as the hub of live state does with
-//   its first state (src/main/claude-home/pulse.ts).
+//   its first state (src/main/claude-home/pulse.ts). It is sent when one who asked was refused, as the sources could not be
+//   read then: nobody asks a second time (worfy-polish ticket 518).
 // - A reader may have the texts of the Asks made its own way (AskWords): a Linked machine gets them masked
 //   (linked.ts, worfy-polish ticket 272). Its list is the windows' one, made again from the same sources at each send
 //   and each call, so it has the revision of theirs.
@@ -79,6 +80,8 @@ interface Kept {
   /** The build at the end of the gap. */
   timer: ReturnType<typeof setTimeout> | null
   building: Promise<void> | null
+  /** A call of list() was refused as there was no list: the first one is sent. */
+  refused: boolean
   /** A change came during the build: one more after it. */
   again: boolean
   /** The build when the oldest «Sent» answer turns «Not recorded yet». */
@@ -138,7 +141,10 @@ export class AsksHub {
     }
     if (kept.building !== null) await kept.building
     if (kept.list === null) await this.build(projectId)
-    if (kept.list === null) throw new Error(`The Asks of ${projectId} could not be read`)
+    if (kept.list === null) {
+      kept.refused = true
+      throw new Error(`The Asks of ${projectId} could not be read`)
+    }
     return this.worded(kept.list, kept.made, words)
   }
 
@@ -182,7 +188,7 @@ export class AsksHub {
   private keep(projectId: string): Kept {
     let kept = this.kept.get(projectId)
     if (kept === undefined) {
-      kept = { list: null, key: null, made: null, sources: null, records: null, builtAt: Number.NEGATIVE_INFINITY, timer: null, building: null, again: false, recheck: null }
+      kept = { list: null, key: null, made: null, sources: null, records: null, builtAt: Number.NEGATIVE_INFINITY, timer: null, building: null, refused: false, again: false, recheck: null }
       this.kept.set(projectId, kept)
     }
     return kept
@@ -288,10 +294,11 @@ export class AsksHub {
       const key = JSON.stringify(asks)
       kept.made = made
       if (key === kept.key) return
-      const first = kept.list === null
+      const awaited = kept.list !== null || kept.refused
+      kept.refused = false
       kept.key = key
       kept.list = { projectId, revision: Math.max((kept.list?.revision ?? 0) + 1, Math.floor(now)), asks }
-      if (!first) this.send(kept.list, made)
+      if (awaited) this.send(kept.list, made)
     })().finally(() => {
       kept.building = null
       if (kept.again && current()) {

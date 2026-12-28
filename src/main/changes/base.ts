@@ -13,7 +13,7 @@
 // When none of these exists, the local branches of that last step are tried in any Project: a repository with no
 // `origin` and a Profile of `pr-green-ci` still has a main branch to compare with. Nothing found — no base, and the
 // screen says so.
-import type { ChangesGit } from './git'
+import type { ChangesGit, GitRead } from './git'
 
 /** What of the Profile picks the base. */
 export interface BaseFacts {
@@ -80,26 +80,37 @@ export async function pickBase(facts: BaseFacts, probe: RefProbe): Promise<Picke
 /** A ref the probe may hand to git: not an option, no whitespace or control characters. */
 export const safeRef = (ref: string): boolean => ref !== '' && !ref.startsWith('-') && ![...ref].some((char) => char.charCodeAt(0) <= 0x20 || char.charCodeAt(0) === 0x7f)
 
-/** The probe over git in `cwd`: `cat-file -e` and `for-each-ref`, both only reading. */
+/**
+ * `read`, unless git gave no answer at all: it did not start, or was stopped at its time limit. That says nothing about a
+ * ref, so it is thrown in git's words: "no such branch" in its place would pick another base, or none.
+ */
+function answered(args: readonly string[], read: GitRead): GitRead {
+  if (read.code === null) throw new Error(`git ${args[0] ?? ''} failed: ${read.stderr.trim().split('\n')[0] || 'no answer'}`)
+  return read
+}
+
+/** The probe over git in `cwd`: `cat-file -e` and `for-each-ref`, both only reading. Rejects when git gave no answer (answered). */
 export function gitProbe(cwd: string, git: ChangesGit): RefProbe {
+  const ask = async (args: string[]): Promise<GitRead> => answered(args, await git(cwd, args))
   return {
-    exists: async (ref) => safeRef(ref) && (await git(cwd, ['cat-file', '-e', `${ref}^{commit}`])).code === 0,
+    exists: async (ref) => safeRef(ref) && (await ask(['cat-file', '-e', `${ref}^{commit}`])).code === 0,
     originHead: async () => {
-      const read = await git(cwd, ['for-each-ref', '--format=%(symref)', 'refs/remotes/origin/HEAD'])
+      const read = await ask(['for-each-ref', '--format=%(symref)', 'refs/remotes/origin/HEAD'])
       const target = read.code === 0 ? read.stdout.trim() : ''
       return target.startsWith('refs/remotes/') ? target.slice('refs/remotes/'.length) : null
     },
     hasOrigin: async () => {
-      const read = await git(cwd, ['for-each-ref', '--count=1', '--format=%(refname)', 'refs/remotes/origin'])
+      const read = await ask(['for-each-ref', '--count=1', '--format=%(refname)', 'refs/remotes/origin'])
       return read.code === 0 && read.stdout.trim() !== ''
     },
   }
 }
 
-/** `git merge-base <base> <head>`: the SHA, or null when the two have no common commit. */
+/** `git merge-base <base> <head>`: the SHA, or null when the two have no common commit. Rejects when git gave no answer (answered). */
 export async function mergeBase(cwd: string, base: string, head: string, git: ChangesGit): Promise<string | null> {
   if (!safeRef(base) || !safeRef(head)) return null
-  const read = await git(cwd, ['merge-base', base, head])
+  const args = ['merge-base', base, head]
+  const read = answered(args, await git(cwd, args))
   const sha = read.stdout.trim()
   return read.code === 0 && /^[0-9a-f]{40,64}$/u.test(sha) ? sha : null
 }

@@ -141,7 +141,7 @@ export function SequenceView({ events, earlier, session, awaitsFile = false, ven
   const index = pickedIndex === -1 ? prompts.length - 1 : picked?.before === true && pickedIndex > 0 ? pickedIndex - 1 : pickedIndex
   const chosen = prompts[index]
   const at = chosen?.start ?? null
-  const read = useAgentTurn(session === null || at === null ? null : { ...session, at })
+  const read = useAgentTurn(session === null || at === null ? null : { ...session, at }, index === prompts.length - 1)
   // The moment to bring into view: only on the turn it was picked for, until the view says it is in view.
   const focus = aim !== null && aimedAt?.seq === aim.seq && aimedAt.start === at ? aim : null
   const backButton =
@@ -636,13 +636,15 @@ function Row({ row, x, width, turnStart, lit, selected, onSelect, onFold, onOpen
     case 'reply': {
       const { step } = row
       const error = step.isError === true
+      // It ended with its agent's process, or its Subagent: neither ✓ nor an error of its own.
+      const cut = step.isError === null
       const took = ownDuration(step)
       return (
         <div
           className={`${base}${row.frame ? ` w-seq__row--framed w-seq__row--${row.frame.kind}${row.frame.last ? ' w-seq__row--frame-end' : ''}` : ''}`}
           style={{ height: ROW_HEIGHT, ...(row.frame ? ({ '--w-seq-frame-left': `${x(AGENT) - 24}px` } as CSSProperties) : {}) }}
           data-testid={`sequence-reply-${step.id}`}
-          data-reason={error ? 'error' : 'long'}
+          data-reason={error ? 'error' : cut ? 'no-result' : 'long'}
           data-after={after}
         >
           {time}
@@ -650,6 +652,8 @@ function Row({ row, x, width, turnStart, lit, selected, onSelect, onFold, onOpen
           <button type="button" className={`w-seq__label w-seq__label--reply${selected === step.id ? ' w-seq__label--selected' : ''}`} style={labelAt(x(step.by), x(step.to))} onClick={() => onSelect(step.id)}>
             {error ? (
               <span className="w-seq__error">✗ {step.resultLine ?? 'error'}</span>
+            ) : cut ? (
+              <span className="w-seq__muted">no result: the agent stopped first</span>
             ) : (
               <span className="w-seq__answer w-seq__answer--long">✓ {took === null ? '' : formatDuration(took)}</span>
             )}

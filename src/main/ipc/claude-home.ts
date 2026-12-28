@@ -26,7 +26,7 @@
 // `claudeHome.subagentTranscript`, the texts of `claudeHome.subagents` and its push (an Agent tool's result, a
 // Subagent's answer, a Codex tree), the titles of `claudeHome.sessions` and the names of the live Sessions in it and in
 // `claudeHome.live` (worfy-polish ticket 290), the snippets and titles of `claudeHome.search`, and the text
-// `claudeHome.transcriptFind` counts in. A window of this Machine reads it as it is: its chat shows the real values through the `local` table channel (ticket 08). The texts of
+// `claudeHome.transcriptFind` counts in. A window of this Machine reads it as it is: its chat shows the real values through the `local` table channel (ticket 08), and its Find counts in them (worfy-polish ticket 524). The texts of
 // `claudeHome.subagents` come whole from the readers and are cut to their limits here, after masking for a Linked
 // machine and as they are for a window.
 import { resolve } from 'node:path'
@@ -48,6 +48,7 @@ import { appPush, type PushScheduler } from '../push/scheduler'
 import { followTranscripts, LIVE_TOPIC, touchSession, pushedTranscript, transcriptTopics } from '../push/transcripts'
 import type { MaskedSession } from '../masking/store'
 import { claudeHomeFolders } from '../storage/vendor-homes'
+import { transcriptSessionId } from '../usage/transcript-index/agents'
 import { localTurnIndex, NO_TURN, type AgentTurnPort } from '../usage/transcript-index/turns'
 import { appCodexTurns, NO_CODEX_TURNS, type CodexTurnReader } from '../vendors/codex/history'
 import { appCodexSessions, codexTranscriptAnswer, NO_CODEX_SESSIONS, type CodexSessions } from '../vendors/codex/sessions-on-canvas'
@@ -84,6 +85,7 @@ import {
   type LiveSession,
 } from '../../shared/ipc/claude-home'
 import type { AgentEvent } from '../../shared/agent/events'
+import type { MaskedValues } from '../../shared/masking/shown'
 import { findNeedle } from '../../shared/transcript/find'
 import { forkableEvents, mainThreadEvents, parseTranscriptLine, timedEvent, type TranscriptEntry } from '../../shared/transcript/parse'
 import { SHORT_MAX, SUMMARY_MAX, summaryLine, TEXT_MAX, type SubagentFile, type SubagentInfo, type SubagentSignal } from '../../shared/transcript/subagents'
@@ -587,6 +589,20 @@ export function claudeHomeHandlers(
     const masking = await historyMasking()
     return masking === null ? null : historyMaskers(masking, rootPath(root))
   }
+  /**
+   * The real values the chat of a window shows in place of the placeholders of Session `sessionId`, for its Find
+   * (worfy-polish ticket 524); undefined for a Linked machine, which is shown none. A table that cannot be read shows
+   * none in the chat either (agent.maskingTable).
+   */
+  const shownValues = async (event: { readonly sender?: unknown }, sessionId: string): Promise<MaskedValues | undefined> => {
+    if (isRemoteCall(event)) return undefined
+    const masking = await historyMasking()
+    try {
+      return masking?.store.values?.({ vendor: 'claude', id: sessionId })
+    } catch {
+      return undefined
+    }
+  }
   // The search reads the Codex threads the last list of the Project's Codex Sessions named, never asking for a list itself.
   const codexThreads: VendorThreads = { vendor: 'codex', cached: (root) => codex.cached(root), transcript: (root, id) => codex.transcript(root, id) }
   const finder = search ?? new TranscriptSearch(registry, SEARCH_LIMITS, [codexThreads])
@@ -689,7 +705,8 @@ export function claudeHomeHandlers(
   /**
    * An old turn of a Session (worfy-agent-turn ticket 04): a Claude Code Session's read where the transcript index runs
    * (`turns`, its worker in the app), so this thread parses no file of it; a Codex Session's — only one the last list of
-   * its Codex Sessions named — from a short `codex app-server`, only when `askCodex` (the person's own ask).
+   * its Codex Sessions named — from a short `codex app-server`, only when `askCodex` (a window asked: at the opening of the
+   * turn, and again while it is open and the thread changed).
    */
   const turnOf = async (root: RegistryRoot, sessionId: string, question: TurnQuestion, path: string | null, askCodex: boolean): Promise<AgentTurnAnswer> => {
     // The folder of the journals of states is named here: in the worker, dataRoot knows no build kind (setBuildKind runs in main).
@@ -795,7 +812,7 @@ export function claudeHomeHandlers(
         return { text: (text) => masker.text(text), done: () => masker.save() }
       })
     }),
-    defineHandler(claudeHomeTranscriptFind, async ({ projectRoot, sessionId, agentId, query, before, from }, { event }) => {
+    defineHandler(claudeHomeTranscriptFind, async ({ projectRoot, sessionId, agentId, query, before, from, asModel }, { event }) => {
       const root = await rootOf(projectRoot, event)
       const maskers = await maskersFor(event, root)
       const session = await registry.transcriptPath(root, sessionId)
@@ -803,7 +820,7 @@ export function claudeHomeHandlers(
       if (path === null) return { found: false, hits: [], total: 0, skipped: 0 }
       // The same events as the reads above: the Session's own thread, or every record of a Subagent's file.
       const events = agentId === undefined ? mainThreadEvents : (entries: TranscriptEntry[]) => entries.map(timedEvent)
-      if (maskers === null) return findInTranscript(path, findNeedle(query), before, events, FIND_LIMITS, from)
+      if (maskers === null) return findInTranscript(path, findNeedle(query), before, events, FIND_LIMITS, from, asModel === true ? undefined : await shownValues(event, sessionId))
       // For a Linked machine, in the masked text: a real value is counted nowhere. Each line that may hold the query is
       // masked with its own masker, made and saved at once: the find awaits between the slices it reads.
       // shortcut: a line is read only when its raw text may hold the query (findInTranscript), so a placeholder the
@@ -827,7 +844,11 @@ const appHistoryMasking = (): Promise<HistoryMasking> => import('../agent/app-re
  * imported at the first question so a test that loads this module starts none.
  */
 const appTurnIndex: AgentTurnPort = {
-  agentTurn: async (path, question, journal) => (await import('../usage/transcript-index/app-index')).appTranscriptIndex().agentTurn(path, question, journal),
+  agentTurn: async (path, question, journal) => {
+    const [{ appTranscriptIndex }, { madeRegistry }] = await Promise.all([import('../usage/transcript-index/app-index'), import('../agent/app-registry')])
+    // The worker does not know which Sessions the app runs: a wait at the end of the journal of one goes on.
+    return appTranscriptIndex().agentTurn(path, question, journal, madeRegistry()?.registry.find(transcriptSessionId(path)) !== undefined)
+  },
 }
 
 // The Subagent files and the old turns are read in the worker thread of the transcript index (worfy-perf ticket 04).

@@ -15,6 +15,7 @@
 // ticket 09): «Limits by Epic» of the summary and the period's panel «Where the Limits went» show it. It is read at
 // the same time, and its answer comes on its own: the hours never wait for the tokens.
 import { create } from 'zustand'
+import { machineTimeZone } from '../../shared/assistant/schedule/work-hours'
 import type { IpcResult } from '../../shared/ipc/channels'
 import type { LedgerCalibration, LedgerScope, LedgerView } from '../../shared/ipc/ledger'
 import type { WorkTrackView } from '../../shared/ipc/work-track'
@@ -77,12 +78,12 @@ export const startOfDay = (time: number): number => addDays(time, 0)
 
 const anchorOf = (state: Pick<WorkTrackState, 'day'>): number => state.day ?? startOfDay(Date.now())
 
-/** The period on screen: the Day, the Week that ends on the anchor day, or the calendar Month of it. */
+/** The period on screen, in the window's zone: the Day, the Week that ends on the anchor day, or the calendar Month of it. */
 export function periodOf(state: Pick<WorkTrackState, 'period' | 'day'>): Period {
   const day = anchorOf(state)
   const date = new Date(day)
   const start = state.period === 'day' ? day : state.period === 'week' ? addDays(day, -6) : new Date(date.getFullYear(), date.getMonth(), 1).getTime()
-  return { kind: state.period, start: new Date(start).toISOString() }
+  return { kind: state.period, start: new Date(start).toISOString(), timeZone: machineTimeZone() }
 }
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
@@ -326,11 +327,7 @@ export function percentText(share: number): string {
 export const spreadText = (share: Share): string => `≈${percentNumber(share.low)}–${percentNumber(share.high)}% of the week`
 
 /** Tokens as the screens write them: `4.2M`, `210K`, `900`. */
-export function tokensText(tokens: number): string {
-  if (tokens >= 999_950) return `${(tokens / 1_000_000).toFixed(1)}M`
-  if (tokens >= 1_000) return `${Math.round(tokens / 1_000)}K`
-  return String(Math.round(tokens))
-}
+export { tokensShort as tokensText } from '../../shared/usage/tokens-text'
 
 /** The share of a context read from the prompt cache: `91%`; null without any context. */
 export const cachedText = (share: number | null): string | null => (share === null ? null : `${Math.round(share * 100)}%`)

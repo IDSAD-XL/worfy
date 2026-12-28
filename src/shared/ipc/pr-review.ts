@@ -8,6 +8,7 @@
 // creates no pending review there (ADR-0105). Every channel is `local`, as the drafts of replies
 // (src/shared/ipc/pr-inbox.ts): a Linked machine never reaches the draft, whatever its access.
 import { z } from 'zod'
+import type { DiffHunk } from '../changes/types'
 import { eventChannel, invokeChannel } from './channels'
 
 /** GitHub's verdicts of a review; the person chooses one in Finish review, an Agent review only suggests one. */
@@ -217,6 +218,24 @@ export function commentPlace(comments: readonly ReviewComment[], ref: ReviewComm
   return found
 }
 
+/**
+ * Whether the deleted lines a LEFT comment is on read otherwise in `hunks` than the text kept with it (`anchors[i].text`):
+ * the base of the PR changed without a push, so the head is the same and the old side has other lines under the same
+ * numbers (worfy-polish ticket 541). False for lines the hunks lack, and for a kept text without a character: an agent
+ * keeps none for the old side.
+ */
+export function oldLinesChanged(comment: ReviewComment, kept: string, hunks: readonly DiffHunk[]): boolean {
+  if (comment.side !== 'LEFT' || (comment.start_side ?? 'LEFT') !== 'LEFT' || kept.trim() === '') return false
+  const first = comment.start_line ?? comment.line
+  const texts = kept.split(/\r?\n/u)
+  return hunks.some((hunk) =>
+    hunk.lines.some((line) => {
+      const was = line.kind === 'add' || line.oldLine === null || line.oldLine < first || line.oldLine > comment.line ? undefined : texts[line.oldLine - first]
+      return was !== undefined && was.trimEnd() !== line.text.trimEnd()
+    }),
+  )
+}
+
 /** The draft of one PR on this machine. Reads only. */
 export const prReviewDraft = invokeChannel('prReview.draft', pullInput, prReviewDraftAnswerSchema, 'local')
 
@@ -324,7 +343,7 @@ export const prReviewSubmit = invokeChannel('prReview.submit', pullInput.merge(r
  */
 export const prReviewReadPull = invokeChannel('prReview.readPull', pullInput, z.object({ read: z.boolean() }), 'local')
 
-/** The draft of a PR changed while an Agent review writes it, or by a comment saved or deleted in another window: read it again (`prReview.draft`). */
+/** The draft of a PR changed: an Agent review writes it, or another window started, changed, submitted or discarded it. Read it again (`prReview.draft`). */
 export const prReviewChanged = eventChannel('prReview.changed', pullInput, 'local')
 
 declare module './channels' {

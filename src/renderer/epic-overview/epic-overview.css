@@ -31,6 +31,15 @@
   color: var(--blocked-text);
 }
 
+/* A read that failed after one that worked: the line over the overview as last read. */
+.w-eo__stale {
+  flex: none;
+  margin: 0;
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
 /* ---------- the header ---------- */
 .w-eo__header {
   flex: none;

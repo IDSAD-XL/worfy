@@ -178,9 +178,10 @@ function userString(record: Json, text: string): AgentEvent[] {
   if (command !== undefined) return [{ type: 'command', name: command, args: commandArgsWithoutModelLine(command, tag(trimmed, 'command-args') ?? '') }]
   const local = LOCAL_COMMAND.exec(text)
   if (local) return [{ type: 'notice', kind: 'local_command', text: local[2] ?? '' }]
-  // Text the harness injected (a skill's body, a reminder) is marked `isMeta`, as the SDK marks it synthetic. The user's
-  // own message is shown without the line Masking added for the model (worfy-habits ticket 04).
-  return [record.isMeta === true ? { type: 'notice', kind: 'synthetic', text } : { type: 'notice', kind: 'user', text: withoutModelLine(text) }]
+  // Text the harness injected (a skill's body, a reminder) is marked `isMeta`, its summary of a compacted conversation
+  // `isCompactSummary`: the SDK marks both synthetic, so a live Session has them of that kind too. The user's own message is
+  // shown without the line Masking added for the model (worfy-habits ticket 04).
+  return [record.isMeta === true || record.isCompactSummary === true ? { type: 'notice', kind: 'synthetic', text } : { type: 'notice', kind: 'user', text: withoutModelLine(text) }]
 }
 
 /** Statuses of the Agent tool's result that say the Subagent is still running. */

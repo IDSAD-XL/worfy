@@ -84,7 +84,7 @@ import { prFollowChoices, prFollowTitle } from '../canvas/actions/pr-follow-choi
 import { archiveFinishedNow } from '../canvas/archive-now'
 import { hasChangesSubject, openChanges } from '../changes/open'
 import { requestRepack } from '../canvas/sources/epics'
-import { showNode } from '../canvas/show-node'
+import { showNodeSaid } from '../canvas/show-node'
 import { createCanvasNode, focusCanvasNode, openAdr, requestArrangeByEpic, requestTidyUp, setTagFilter, type TagFilter } from '../find/canvas-requests'
 import { kindLabel, nodeTitle, normalizeQuery, type Rankable } from '../find/search-index'
 import { openEpicOverview } from '../epic-overview/open'
@@ -168,10 +168,13 @@ const SESSION_KINDS = new Set(['session', 'orchestrator'])
 const SKIPPED_KINDS = new Set([...SOURCE_NODE_KINDS, 'binding-anchor'])
 
 /** Shows the Canvas and centers it on a Node; an archived or hidden Node is brought back first, as the sidebar does. */
-function goToNode(projectId: string, node: Pick<LayoutNode, 'id' | 'hidden' | 'archived'>, fallbackId?: string): undefined {
+function goToNode(projectId: string, node: Parameters<typeof showNodeSaid>[1], fallbackId?: string): undefined {
   setView('canvas')
   if (shownOnCanvas(node)) focusCanvasNode(projectId, node.id, fallbackId)
-  else void showNode(projectId, node).then(() => focusCanvasNode(projectId, node.id, fallbackId))
+  else
+    void showNodeSaid(projectId, node).then((shown) => {
+      if (shown) focusCanvasNode(projectId, node.id, fallbackId)
+    })
   return undefined
 }
 

@@ -33,15 +33,17 @@
 //   message though no tool is offered (attachments.ts).
 // - No API key: it runs on the user's subscription, as every Session of worfy, and what it is told of the Limits reaches
 //   the app's Limits (observedByLimits).
-import type { Options } from '@anthropic-ai/claude-agent-sdk'
+import type { Options, Query } from '@anthropic-ai/claude-agent-sdk'
 import { APP_TOOL_NAMES, appToolUseName, WORFY_APP_SERVER_NAME } from '../../../shared/assistant/app-tools'
 import { withoutApiKeys, type Env } from '../../agent/env'
+import { exitedOrKilled } from '../../agent/session/process'
+import type { ClaudeCodeProcess } from '../../agent/session/types'
 import { assistantSessionDir } from '../../storage/own-sessions'
 import { PLAIN_PROMPT_ENV } from './attachments'
 import type { ChatFreedom } from './assistant-chat-options'
 import { sdkServerConfig, type ClaudeMcpServer } from './mcp'
 import { ONE_SHOT_DISALLOWED_TOOLS } from './one-shot'
-import { ASSISTANT_SESSION_KIND, claudeExecutablePath, SESSION_KIND_VARIABLE, type RuntimeInfo } from './options'
+import { ASSISTANT_SESSION_KIND, claudeExecutablePath, SESSION_KIND_VARIABLE, watchedSpawn, type RuntimeInfo } from './options'
 
 /**
  * The model the Assistant reasons on: the alias of the strongest one, as a Product Session's (PRODUCT_SESSION_MODEL).
@@ -49,8 +51,9 @@ import { ASSISTANT_SESSION_KIND, claudeExecutablePath, SESSION_KIND_VARIABLE, ty
  */
 export const ASSISTANT_SESSION_MODEL = 'opus'
 /**
- * The most turns one Session of the Assistant may take: reading items, threads and tails, a few proposals, an action,
- * the answer. A ceiling against a Session that loops, not a spend. Decided without the owner.
+ * The most turns one wake of the Assistant may take: reading items, threads and tails, a few proposals, an action,
+ * the answer. A ceiling against a Session that loops, not a spend. Decided without the owner. The Chat has none: the
+ * person sees what it does and may stop it (worfy-polish ticket 558).
  */
 export const ASSISTANT_MAX_TURNS = 40
 
@@ -66,9 +69,13 @@ export interface AssistantSessionSpec {
   freedom?: ChatFreedom
 }
 
-/** The part of a query of the SDK a Session of the Assistant uses: its messages, and close. */
+/** The part of a query of the SDK a Session of the Assistant uses: its messages, and how it ends. */
 export interface AssistantQuery extends AsyncIterable<unknown> {
   close(): void
+  /** Has Claude Code end its turn and the command that runs in it; its messages end after it. The Chat's alone. */
+  interrupt?(): Promise<unknown>
+  /** After close(): settles once the process has exited, or was given up on (exitedOrKilled). Never rejects. The Chat's alone. */
+  exited?(): Promise<void>
 }
 
 /** Starts the Claude Code of one Session with `prompt` as its one message: claudeAssistantQuery, or a fake in tests. */
@@ -121,10 +128,26 @@ export function assistantSessionOptions(input: AssistantSessionOptionsInput): Op
     allowedTools: [...ALLOWED_TOOLS],
     disallowedTools: [...ONE_SHOT_DISALLOWED_TOOLS],
     permissionMode: 'dontAsk',
-    maxTurns: ASSISTANT_MAX_TURNS,
+    ...(input.chat === undefined ? { maxTurns: ASSISTANT_MAX_TURNS } : {}),
     ...(input.harnessPlugin === null ? {} : { plugins: [{ type: 'local' as const, path: input.harnessPlugin, skipMcpDiscovery: true }] }),
     ...(executable === undefined ? {} : { pathToClaudeCodeExecutable: executable }),
     ...(input.stderr === undefined ? {} : { stderr: input.stderr }),
+  }
+}
+
+/**
+ * A Claude Code of the Chat: the next one goes on with its transcript, so its process is watched to its real exit
+ * (worfy-polish ticket 558). The SDK's close() alone tells nothing of it, and on Windows, which has no SIGTERM for a
+ * process without a window, it takes the SDK 7 s to end one that runs on.
+ */
+function watchedChat(start: (watched: Pick<Options, 'spawnClaudeCodeProcess'>) => Query): AssistantQuery {
+  const processes: ClaudeCodeProcess[] = []
+  const query = start({ spawnClaudeCodeProcess: watchedSpawn((child) => void processes.push(child)) })
+  return {
+    [Symbol.asyncIterator]: () => query[Symbol.asyncIterator](),
+    close: () => query.close(),
+    interrupt: () => query.interrupt(),
+    exited: async () => void (await Promise.all(processes.map((child) => exitedOrKilled(child, 'the chat with the Assistant')))),
   }
 }
 
@@ -159,10 +182,14 @@ export const claudeAssistantQuery: AssistantQueryStarter = async (spec, prompt) 
     instructions,
     harnessPlugin: sessionHarnessPlugin(currentHarness().kind),
   }
-  if (full === null) return observedByLimits(query({ prompt, options: assistantSessionOptions(input) }))
+  if (full === null) {
+    const options = assistantSessionOptions(input)
+    return chat === undefined ? observedByLimits(query({ prompt, options })) : watchedChat((watched) => observedByLimits(query({ prompt, options: { ...options, ...watched } })))
+  }
   const [{ assistantChatOptions }, { functionsForChat }] = await Promise.all([import('./assistant-chat-options'), import('../../assistant/calls/app')])
   // Claude Code compares a deny rule with the path it was given and with the real one.
   const known = (folder: string): string[] => [...new Set([folder, existsSync(folder) ? realpathSync.native(folder) : folder])]
   const functions = await functionsForChat(spec.wakeId)
-  return observedByLimits(query({ prompt, options: assistantChatOptions({ ...input, ...full, functions, dataFolders: known(dataRoot()), harnessHomes: known(harnessHome()) }) }))
+  const options = assistantChatOptions({ ...input, ...full, functions, dataFolders: known(dataRoot()), harnessHomes: known(harnessHome()) })
+  return watchedChat((watched) => observedByLimits(query({ prompt, options: { ...options, ...watched } })))
 }

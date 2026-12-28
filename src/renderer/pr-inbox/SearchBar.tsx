@@ -13,6 +13,7 @@ import { PR_SEARCH_NAME_MAX, type SavedSearch } from '../../shared/ipc/pr-search
 import { chipsOf, PR_SEARCH_CHIPS, PR_SEARCH_SCOPE_TITLES, PR_SEARCH_SCOPES, searchWarnings, setChip, type PrSearchChip, type PrSearchChipDefinition, type PrSearchScope, type SearchWarning } from '../../shared/pr-search/query'
 import { writeAction } from '../projects/read-only'
 import { Button } from '../theme/Button'
+import { useKeptFocus } from '../theme/kept-focus'
 import { Menu, MenuItem, MenuRadioGroup, MenuRadioItem, MenuSeparator } from '../theme/kit/Menu'
 import { Popover } from '../theme/kit/Popover'
 import type { PrSearch } from './usePrInbox'
@@ -295,6 +296,8 @@ function FilterChip({ chip, text, authors, onWrite, onType }: { chip: PrSearchCh
 
 /** The scope menu, the field, ☆ Save, Clear and the filter chips. */
 export function SearchBar({ search, authors, readOnly, invalid, savedHit, fieldRef }: SearchBarProps) {
+  // Clear turns inactive under its press: the focus goes to the field it emptied.
+  useKeptFocus({ in: '[data-testid="pr-search-clear"]', or: () => fieldRef.current })
   const warnings = searchWarnings({ text: search.text, scope: search.scope, repos: [] })
   const write = (text: string): void => {
     search.setText(text)
@@ -313,7 +316,7 @@ export function SearchBar({ search, authors, readOnly, invalid, savedHit, fieldR
     if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
       event.preventDefault()
       search.run()
-    } else if (event.key === 'Escape') {
+    } else if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
       event.preventDefault()
       event.currentTarget.blur()
     }

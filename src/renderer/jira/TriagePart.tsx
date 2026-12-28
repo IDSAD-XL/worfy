@@ -62,7 +62,7 @@ export function TriagePart({ projectId, epic, linked, shown, busy, now }: Triage
   useEffect(() => {
     if (pressed.current === null || document.activeElement !== document.body) return
     pressed.current.querySelector('h3')?.focus()
-  }, [view, asking])
+  }, [view, asking, problem])
 
   const loadNow = useEffectEvent(() => void load())
   useEffect(() => {
@@ -190,6 +190,11 @@ export function TriagePart({ projectId, epic, linked, shown, busy, now }: Triage
     </section>
   )
   const again = result?.research !== undefined
+  const beginResearch = (label: string, stories?: readonly string[]): ReactNode =>
+    begins('Research', label, () => invoke(again ? 'jira.researchAgain' : 'jira.researchStart', { projectId, id, ...(stories === undefined ? {} : { stories: [...stories] }) }), stories?.length === 0)
+  const inResearch = new Set(result?.research?.stories.map(({ key }) => key))
+  // An epic may have grown past the most since: then its choice begins with the stories Research has now.
+  const marked = chosen.length > 0 ? chosen : epic.stories.flatMap((story) => (inResearch.has(story.key) ? [story.id] : []))
   // What worfy said itself of an epic with nothing in it: there is nothing to research.
   const research =
     result?.size === undefined ? null : (
@@ -211,8 +216,8 @@ export function TriagePart({ projectId, epic, linked, shown, busy, now }: Triage
               {...running('Research')}
               label={again ? 'Research again' : 'Research'}
               sent={(button) => (again ? sendsAgain(goes, button) : sendsForResearch(goes, button))}
-              begin={(label) => begins('Research', label, () => invoke(again ? 'jira.researchAgain' : 'jira.researchStart', { projectId, id }))}
-              choice={null}
+              begin={beginResearch}
+              choice={epic.stories.length > MAX_SCOPED_STORIES ? <StoryChoice stories={epic.stories} chosen={marked} begin={(picked) => beginResearch(again ? 'Research again' : 'Research', picked)} /> : null}
             />
           </>
         }
@@ -499,7 +504,7 @@ function NotNow({ onSave, onCancel }: { onSave: (reason: string) => Promise<stri
           autoComplete="off"
           onChange={(event) => setReason(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === 'Escape') onCancel()
+            if (event.key === 'Escape' && !event.nativeEvent.isComposing) onCancel()
           }}
         />
         <Button onClick={save}>Save</Button>

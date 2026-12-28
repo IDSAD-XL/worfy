@@ -12,7 +12,7 @@
 // found. The scripts are stubs that print what they got, in a temporary Claude home.
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { captureLoginShellEnv } from '../../src/main/agent/env'
 import type { HarnessScriptEnv, HarnessScriptEnvSource } from '../../src/main/harness/script-env'
@@ -27,7 +27,8 @@ import { removeTestTree } from '../remove'
 import { ms } from '../time-scale'
 
 /** The login shell environment the stand-in source answers with. */
-const LOGIN: HarnessScriptEnv = Object.freeze({ PATH: '/login-shell/bin:/usr/bin:/bin', HOME: '/login-home', MARK: 'login-shell' })
+// With the PATH of the test at its end: the Project store runs a real git in this environment, on Windows too.
+const LOGIN: HarnessScriptEnv = Object.freeze({ PATH: ['/login-shell/bin', '/usr/bin', '/bin', process.env.PATH ?? ''].join(delimiter), HOME: '/login-home', MARK: 'login-shell' })
 const SOURCE: HarnessScriptEnvSource = () => Promise.resolve(LOGIN)
 const MODEL: WorkflowModel = { root: '/r', epics: [], tickets: [], error: null, branchErrors: [] }
 /** A variable of worfy's own process only: no script may see it. */

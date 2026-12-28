@@ -32,6 +32,10 @@ export function useSnippetTerminal({ projectId, sessionId, snippetId }: SnippetR
   return useSnippetTerminals((state) => state.sessions[sessionKey(projectId, sessionId)]?.find((each) => each.snippetId === snippetId && each.command === command && each.earlier !== true))
 }
 
+/** Whether the shell of a block runs now, as main last said. */
+export const snippetRuns = (ref: SnippetRefs): boolean =>
+  useSnippetTerminals.getState().sessions[sessionKey(ref.projectId, ref.sessionId)]?.find((each) => each.snippetId === ref.snippetId)?.exit === null
+
 const NONE: readonly SnippetTerminal[] = []
 
 /** The terminals of a Session that were run before a `/clear` of it (worfy-polish ticket 439). */

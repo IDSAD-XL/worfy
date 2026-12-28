@@ -8,11 +8,19 @@ import type { AgentEvent } from './events'
 
 type Notice = Extract<AgentEvent, { type: 'notice' }>
 
-/** The event of a notice that quotes: `text` is one of the two below. */
+/** The event of a notice that quotes: `text` is one of those below. */
 export const quotingNotice = (text: string): Notice => ({ type: 'notice', kind: 'notification', text, quotes: true })
 
 /** An MCP server of a Codex Session asked the person for input. */
 export const mcpInputNotice = (server: string): string => `The MCP server ${server} asked for input, which worfy does not show here: the request was declined.`
+
+/** Codex could not take a setting of its own (`configWarning`): what it says, more of it, and the file, when it names them. */
+export const codexConfigNotice = ({ summary, details, path }: { summary: string; details?: string | null; path?: string | null }): string =>
+  `Codex, about its settings: ${[summary, details, path].filter((part) => typeof part === 'string' && part.trim() !== '').join(' · ')}`
+
+/** Codex asked the person something with a form of its own (`item/tool/requestUserInput`), and goes on without the answer. */
+export const codexQuestionNotice = (questions: readonly string[]): string =>
+  `Codex asked a question worfy cannot show as a form, and goes on without the answer. Send it as a message if it matters${questions.length === 0 ? '.' : `: ${questions.join(' · ')}`}`
 
 /** The call a person allowed was not started. */
 export const notStartedNotice = (call: string): string =>

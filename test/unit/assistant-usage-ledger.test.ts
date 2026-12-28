@@ -242,6 +242,13 @@ describe("the Assistant's share of the week by the Limits ledger (worfy-limits-l
     expect(withLedgerShare(costShare, calibration, [...calls, at(NOW - 60_000, 8)], NOW)[1]).toEqual({ ...costShare[1], method: 'ledger', share: 0.2 })
   })
 
+  // worfy-polish ticket 534: a source that rounds the reset time otherwise moved the share between the two methods.
+  it('takes the ledger for the same window when the two sources give its reset a little apart', () => {
+    const calls = [at(NOW - 2 * DAY, 1)]
+    for (const apart of [-1000, 1000, HOUR]) expect(withLedgerShare(costShare, { ...calibration, since: since + apart }, calls, NOW)[1]).toEqual({ ...costShare[1], method: 'ledger', share: expect.closeTo(0.05) })
+    expect(withLedgerShare(costShare, { ...calibration, since: since + HOUR + 1000 }, calls, NOW)).toEqual(costShare)
+  })
+
   it('keeps cost-share without an estimate, without a calibration, or for a window the calibration is not of', () => {
     const calls = [at(NOW - 2 * DAY, 1)]
     expect(withLedgerShare(costShare, null, calls, NOW)).toEqual(costShare)

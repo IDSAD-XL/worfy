@@ -76,7 +76,8 @@ looked" is the tooltip), and the approvals chip.
 - **Ticket chip**: the Ticket whose `PR:` line names this PR, else the Ticket whose branch is the PR's (its `Branch:`
   line, or `<epic>/<NN>`). The number counts only in its repository: `PR: lib#41` names #41 of the repository
   called `lib` (or `owner/lib`), and a bare `PR: #41` names #41 of the Ticket's `Repo:` repositories, of any repository
-  only when the Ticket has no `Repo:` line.
+  only when the Ticket has no `Repo:` line. A PR from a fork gets its Ticket by the `PR:` line alone: its branch is the
+  fork's own, whatever its name.
 - **N new since you looked**: comments of others newer than the user's last look at the PR.
 
 **Selecting.** A click on a row selects its PR; **↑** and **↓** move the selection along the list, from anywhere in the
@@ -103,7 +104,9 @@ chooses again only when the selected PR leaves the inbox. With one PR, that PR i
   light theme (lime in the dark one);
 - **the buttons of a PR to fix**: **Resolve conflicts** for a merge conflict (`DIRTY`), **Fix checks** for red CI,
   **Address comments** for changes requested or threads that wait for the user's answer, in that order: a PR in conflict
-  runs no CI. The first reason is the strip's main button and its line says what that button does (`Fix checks hands the
+  runs no CI. Each time the base branch moves, GitHub computes the merge state anew and says `UNKNOWN` meanwhile: the
+  conflict read before stands while the head of the PR is the same, and each search reads the PR again until GitHub has
+  answered. The first reason is the strip's main button and its line says what that button does (`Fix checks hands the
   failing checks to a Session; it asks before it pushes.`); the other reasons are buttons beside it; **Open checks** stays
   a link to the Checks tab on GitHub, after them. The user's own PR in Needs my answer has these buttons beside
   **Draft replies**, usually just **Address comments**; a colleague's PR has none. A click hands the PR to a Session of
@@ -176,8 +179,8 @@ under them. It finds any pull request the Project's GitHub account can see, not 
   results: then it asks GitHub again. A search after that minute, Refresh too, shows CI, conflicts and mergeability as they are now for a PR whose
   CI ran or whose mergeability GitHub had not computed yet, and for any other once worfy's read of it is 30 minutes old,
   as in the inbox. The first result is selected by itself; **↑** and **↓** move as in the inbox; **Load more** asks GitHub for the
-  next page. The results are a snapshot: no timer searches again, only Refresh. **× Clear** empties the field and gives
-  the groups back. A search that finds nothing says "No pull requests match" and offers **Search All of GitHub**.
+  next page. The results are a snapshot: no timer searches again, only Refresh. **× Clear** empties the field, gives
+  the groups back and, pressed from the keyboard, gives the focus to the field. A search that finds nothing says "No pull requests match" and offers **Search All of GitHub**.
 - **The selected result** opens in the same pane as a PR of the inbox. A PR of the inbox keeps its group's strip, and
   selecting it is a look, as in the inbox. A PR the inbox lacks is read in full when selected (main keeps it in memory
   while it does not move on GitHub; Refresh, and the window's focus once the read is over a minute old, read it
@@ -243,7 +246,7 @@ shows it not Viewed again.
 comment goes into the review draft, not to a Session, and nothing goes to GitHub before Submit. **+** in the gutter of a
 line, dragged over lines for a range, or **c** or the hint «Comment on lines N–M (c)» on the lines picked (a click picks
 a line; a click with Shift on a line or its **+**, or a selection across lines, picks a range), opens it, as in
-[Changes](changes.md#picking-a-range); the text is Markdown, **Suggest change** (new side only) adds a `suggestion` block with the text of the lines
+[Changes](changes.md#picking-a-range); the text is Markdown, **Suggest change** (new side only, a blank line too) adds a `suggestion` block with the text of the lines
 picked (its fence is longer than any run of backticks in them, so a code fence of a Markdown file stays inside), **⌘↵** saves. Images are not taken. A range covers lines of one hunk: GitHub refuses a range across hunks, so
 a pick stays in the hunk it began in, and a line of another hunk is picked alone. The lines are read without Hide whitespace and unfolded (a lock,
 generated or too large file too). A popover with text not saved stays open on **Escape** and on a click outside; **Cancel**
@@ -260,7 +263,12 @@ review — the popover closes and a toast says "The comment on `file:line` was d
 typed and not saved it adds "Your text was not saved." and stays until closed, with the button **Copy your text**. A **Move to line**
 waiting with such a comment ends with the same toast. A comment on a line the PR's diff does not have (an agent took a wrong line), or on a range across hunks, stands in "Not on a changed line"
 above the diff — GitHub would refuse it — with **Move to line** (the comment goes on the next line whose **+** is
-clicked, or the lines picked with **c**) and **Delete**.
+clicked, or the lines picked with **c**) and **Delete**. So does a comment on a deleted line that is another one now: the
+PR was moved to another base without a push (the PR under it was merged), and the old side has other text under the same number. worfy
+tells it by the text kept with the comment; a comment an agent wrote on the old side has none, so it stays by its number.
+
+**Two windows.** Review mode of one PR open in two windows shows one draft: a comment saved or deleted, a Viewed mark,
+Start review, Discard and Submit in one of them show in the other at once.
 
 **A draft that could not be written** (a full disk): the change is taken and shown, and a notice above the diff says "The
 review draft is not written yet: <reason>. worfy tries again every 5 s, and when it quits". It goes once the file has the
@@ -283,10 +291,10 @@ stop it").
   Start a new review begin with nothing kept;
 - **Comment**, **Approve** or **Request changes**: it always starts on Comment. After an Agent review a line says "The
   agent suggests: Request changes — you choose". Approve and Request changes are inactive on your own PR; Comment and
-  Request changes need a summary or a comment;
+  Request changes need a summary or a comment. The three are one Tab stop, and the arrows choose among those that are active;
 - "2 comments will be posted on 3f2a9c1, exactly as below": each comment with its file and lines and its text. A
   comment the agent wrote and the person did not edit says "by the agent". **Remove** keeps a comment out of this
-  Submit;
+  Submit; from the keyboard the focus goes to the next comment itself, and after the last to the summary;
 - the check of the texts by `review-draft-lint` (workflow traces, AI signature, personal data, length): "Checked: no
   workflow traces, no AI signature, no personal data", or what it found — then Submit is inactive.
 
@@ -294,7 +302,8 @@ stop it").
 GitHub account. When the head of the PR moved since the draft started, the dialog says "Your comments are on 3f2a9c1;
 the head is 7d0e4b2." and the button becomes **Submit on 3f2a9c1**: the comments go on the lines they were written on. A
 comment that is not on a changed line of that commit stops the whole Submit until it is removed or moved: GitHub would
-refuse the review with it. So does a comment written since the dialog opened, by the agent or in another window: "Not
+refuse the review with it. A comment on a deleted line that is another one since the base of the PR changed stops it too: GitHub
+would put it under that other line. So does a comment written since the dialog opened, by the agent or in another window: "Not
 submitted: the draft has a comment this dialog did not show — src/upload.ts:4. Close the dialog and press Finish review
 again to see it". Nothing is sent, and the comment stays in the draft; one you took out with **Remove** stops nothing. GitHub took it: a toast "Review sent to example-org/web#41 · Approve · 2 comments", the PR is
 read again (its approvals chip counts the approval), and Review mode closes, unless you opened another PR in it while the

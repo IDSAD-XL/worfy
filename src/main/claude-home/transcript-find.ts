@@ -10,10 +10,12 @@
 // milliseconds. The file is read a slice at a time, with a turn of the main process's event loop
 // between slices.
 //
-// Read only; nothing found is logged: a transcript may hold secrets.
+// With the values of a Session's Masking table the lines are counted as the chat shows them, with the real values in place
+// of the placeholders (worfy-polish ticket 524). Read only; nothing found is logged: a transcript may hold secrets.
 import { open, type FileHandle } from 'node:fs/promises'
 import type { AgentEvent } from '../../shared/agent/events'
 import { TRANSCRIPT_FIND } from '../../shared/ipc/claude-home'
+import type { MaskedValues } from '../../shared/masking/shown'
 import { mayShow } from '../../shared/markdown/visible-text'
 import { eventMatches } from '../../shared/transcript/find'
 import { parseTranscriptLine, type TranscriptEntry } from '../../shared/transcript/parse'
@@ -54,11 +56,11 @@ const nextTurn = (): Promise<void> => new Promise((done) => setImmediate(done))
  * Whether the raw JSON line may hold `needle` in its text. Claude's answers count as their markdown
  * shows (`**foo** bar` shows «foo bar»), so the letters of the query need only be in the line in
  * order (mayShow), not side by side. A character JSON writes as `\uXXXX` would not be seen in the
- * line at all: such a line is parsed anyway; a `/` written as `\/` keeps its `/`.
+ * line at all: such a line is parsed anyway; a `/` written as `\/` keeps its `/`. With `values` the line shows them too.
  */
-function mayHold(line: string, needle: string, raw: boolean): boolean {
+function mayHold(line: string, needle: string, raw: boolean, values: MaskedValues | undefined): boolean {
   if (!raw) return true
-  return line.includes('\\u') || mayShow(line, needle)
+  return line.includes('\\u') || mayShow(line, needle, values)
 }
 
 async function readAt(handle: FileHandle, position: number, length: number): Promise<Buffer> {
@@ -76,7 +78,8 @@ async function readAt(handle: FileHandle, position: number, length: number): Pro
  * The matches of `needle` (src/shared/transcript/find.ts, findNeedle) in the complete lines of
  * `file` from byte `from` (where a line starts: an `earlier` searched before) to byte `before`. `events` picks the events a line's entries give, as the reads of
  * the transcript pick them (the Session's own thread, or every record of a Subagent's file). A
- * line not ended before `before` is not counted. A missing file is `found: false`.
+ * line not ended before `before` is not counted. `values`: the real values the chat shows in place of the placeholders of
+ * Masking; none: the placeholders. A missing file is `found: false`.
  */
 export async function findInTranscript(
   file: string,
@@ -85,6 +88,7 @@ export async function findInTranscript(
   events: (entries: TranscriptEntry[]) => AgentEvent[],
   limits: Readonly<FindLimits> = FIND_LIMITS,
   from = 0,
+  values?: MaskedValues,
 ): Promise<TranscriptFindResult> {
   let handle: FileHandle
   try {
@@ -111,9 +115,9 @@ export async function findInTranscript(
         if (stop > start && bytes[stop - 1] === 0x0d) stop -= 1
         if (stop > start) {
           const line = bytes.toString('utf8', start, stop)
-          if (mayHold(line, needle, raw)) {
+          if (mayHold(line, needle, raw, values)) {
             let count = 0
-            for (const event of events(parseTranscriptLine(line))) count += eventMatches(event, needle)
+            for (const event of events(parseTranscriptLine(line))) count += eventMatches(event, needle, values)
             if (count > 0) {
               hits.push({ offset: base + start, count })
               total += count

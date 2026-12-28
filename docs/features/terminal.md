@@ -19,7 +19,9 @@ of the shell file, for example `zsh`.
 
 **The shell lives longer than its view.** The shell keeps running when the Node scrolls out of sight, when the Canvas
 hides behind the Session view and when the window reloads. The next view redraws the output that main kept: the last
-256 KB, at the sizes of the terminal it came at. The view itself keeps 5000 lines of scrollback.
+256 KB, at the sizes of the terminal it came at. A program that printed more, such as an editor open for a day, keeps its
+modes there: the alternate screen, bracketed paste, the mouse, the arrow keys, the shape of the cursor. The view itself
+keeps 5000 lines of scrollback.
 
 The shell ends in these cases:
 
@@ -36,15 +38,15 @@ After worfy restarts, the Node starts a new shell in the same folder. The old ou
 - A shell that is starting or running shows no exit mark.
 - A shell that exited on its own stays exited, also across a reload. The header shows `exit <code>` and a Restart
   button, and the last output stays on the screen. Nothing starts a new shell until the user presses Restart.
-- A shell that could not start shows "The terminal could not start" with the reason.
+- A shell that could not start shows "The terminal could not start" with the reason and the Restart button.
 
 **One shell on several screens.** Several windows, and a Linked machine with write access, can open the same shell.
 Each of them gets all the output and may type. The shell has one size: the size of the screen that typed or clicked
 in it last. Resizing a view on another screen only remembers that size until that screen types or clicks. Restart on
 one screen starts the new shell for all of them.
 
-Focus mode shows the same shell in a second view of the same window. The view mounted last sets the size, and leaving
-focus mode gives the shell back the size of the Canvas Node.
+Focus mode shows the same shell in a second view of the same window. The view mounted last sets the size, also of a shell
+that Restart starts, and leaving focus mode gives the shell back the size of the Canvas Node.
 
 A Linked machine with read-only access does not get the Terminal at all. A stand-in in the Node says that the output
 is not shared with it. It cannot start the shell, and the output does not leave the Machine.
@@ -54,6 +56,10 @@ right characters at any Canvas zoom, and a drag that began in one Terminal stays
 moves the Canvas until the Node is active, that is, clicked and still selected. In an active Terminal the wheel goes
 to xterm.js, the terminal emulator in the view. A pinch and ⌘ + wheel always zoom the Canvas. Esc inside a Terminal
 belongs to the shell and does not deselect the Node.
+
+**A long paste.** A paste of more than 1,000,000 characters goes to the shell in several pieces, in order, and what is
+typed after it goes after it. When main refuses a part of it, a toast says that not all of the input was sent, and why. The
+same holds for a Snippet terminal.
 
 Colours follow the light or dark appearance of the system, without a new terminal.
 
@@ -73,6 +79,8 @@ are accepted, the list has this one command, and attaching to a shell that alrea
 - Inside a Terminal, worfy's shortcuts with Ctrl do not match, so Ctrl+K, Ctrl+F and Ctrl+C reach the shell. The exception
   is zooming the Canvas: Ctrl+= and Ctrl+- still zoom, or do nothing in a tile of focus mode, and only Ctrl+\_ stays with the shell. On macOS nothing is given up,
   because worfy's shortcuts use ⌘.
+- Ctrl+V, too, reaches the shell. PowerShell pastes on it by itself; bash takes it as "the next key literally" and pastes
+  nothing.
 - Closing a Node ends every process under the shell, including one started with `Start-Process` and one two levels down,
   and then the shell. Git Bash gets SIGHUP first, so bash writes its history. In worfy Git Bash also appends its history
   after every command (`history -a` in `PROMPT_COMMAND`), so a close whose signal comes too late loses only a command
@@ -90,6 +98,12 @@ are accepted, the list has this one command, and attaching to a shell that alrea
   and still no folder and no shell.
 - **Output has a running length.** Each chunk carries `end`, the length of all output so far. The answer to an open
   carries the `end` of its replay, so a view drops what it already has.
+- **An exit names its shell by pid.** A view that hears of an exit or a new shell before the answer to its open compares the
+  pid with that of the answer, so it never shows a shell that has ended as running. A Linked machine with an older worfy
+  sends no pid; there the answer decides.
+- **The modes of a program outlive the kept output.** main reads the part of the output it drops, once, and remembers the
+  modes set in it. A replay begins with the sequences that set them. Colours, the character set and the scrolling region in
+  force at that place are not remembered.
 - **The environment** is the same as for Sessions, on macOS that of the login shell
   ([ADR-0007](../adr/0007-claude-code-launch-environment.md)), plus `TERM`, `COLORTERM`, `TERM_PROGRAM=worfy` and `PWD`, on
   macOS `LANG` when it is not set, and for Git Bash on Windows `PROMPT_COMMAND`.
@@ -159,6 +173,7 @@ has not exited by then.
 | The environment, shared with Sessions | `src/main/agent/env.ts` |
 | node-pty on Windows, and the helper that ends processes | `src/main/terminal/windows-pty.ts` |
 | The kept output and its sizes | `src/main/terminal/replay-buffer.ts` |
+| The modes set in output no longer kept | `src/main/terminal/terminal-modes.ts` |
 | Answers to a program's requests | `src/main/terminal/cursor-answers.ts`, `src/shared/terminal/cursor-answer.ts` |
 | The console's own request on Windows | `src/main/terminal/console-request.ts` |
 | Reading OSC 633 and the alternate screen | `src/main/terminal/osc.ts` |
@@ -166,6 +181,7 @@ has not exited by then.
 | The zsh scripts | `src/main/terminal/zsh` |
 | The Node: xterm.js, status, header | `src/renderer/canvas/nodes/TerminalNode.tsx` |
 | Writing the replay; two views; mouse at zoom; alternate screen | `src/renderer/canvas/nodes/terminal-replay.ts`, `src/renderer/canvas/nodes/terminal-views.ts`, `src/renderer/canvas/nodes/terminal-mouse.ts`, `src/renderer/canvas/nodes/terminal-alt-buffer.ts` |
+| Sending input, in pieces when it is long | `src/renderer/canvas/nodes/terminal-input.ts` |
 | Telling typing from a terminal's answer | `src/renderer/canvas/nodes/terminal-user-input.ts` |
 | The stand-in for read-only access | `src/renderer/canvas/ReadOnlyTerminal.tsx` |
 | The shell setting of a Project | `src/renderer/shell/ProjectSettings.tsx`, `src/shared/projects/action-templates.ts` |
@@ -203,6 +219,8 @@ shell and without the integration. That registry is in `src/main/github/accounts
 - `test/contract/terminal-shell-integration.test.ts`: startup files, history, the nonce, no integration elsewhere.
 - `test/contract/terminal-cursor.test.ts`, `test/unit/terminal-replies.test.tsx`: answers to programs, colour queries, floods.
 - `test/unit/terminal-osc.test.ts`, `test/unit/terminal-replay.test.ts`: the parser and the replay.
+- `test/unit/terminal-modes.test.ts`: the modes after output no longer kept, compared with a terminal that got all of it.
+- `test/unit/terminal-node-shell.test.tsx`: Restart in focus mode, an exit before the answer to an open, a long paste.
 - `test/contract/link-access.test.ts`, `test/e2e/linked-read-only.spec.ts`: access of a Linked machine.
 - `test/unit/snippet-command.test.ts`, `test/unit/terminal-run.test.ts`, `test/contract/terminal-snippet.test.ts`,
   `test/unit/snippet-terminal.test.tsx`, `test/contract/session-clear-carries.test.ts`: Snippet terminals.

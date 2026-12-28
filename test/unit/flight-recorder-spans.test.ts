@@ -23,6 +23,7 @@ import {
   SPAN_KINDS,
   SPAN_OUTCOMES,
   WAIT_CAUSES,
+  REOPENED_REASON,
   WAVE_FINISHED_REASON,
   type RunFacts,
   type Span,
@@ -202,6 +203,47 @@ describe('the tree', () => {
     )
     const ticket = ticketOf(again)
     expect([ticket.segments, ticket.end, ticket.outcome]).toEqual([[{ start: at('10:00'), end: at('10:30'), wave: 1 }], at('10:30'), 'ok'])
+  })
+
+  // worfy-polish 537: Run history showed such a Ticket done, with nothing of its later Wave.
+  describe('a Ticket opened again after it was done', () => {
+    const twoWaves = [
+      { number: 1, startedAt: T('10:00'), finishedAt: T('11:00'), tickets: ['e/01'] },
+      { number: 2, startedAt: T('12:00'), finishedAt: T('13:00'), tickets: ['e/01'] },
+    ]
+    const rowOf = (ticketEvents: StageEventFact[], over: Partial<RunFacts> = {}) => {
+      const { segments, end, outcome, reason } = ticketOf(buildTimeline(facts({ waves: twoWaves, ticketEvents, ...over })))
+      return { segments, end, outcome, reason }
+    }
+    const first = { start: at('10:00'), end: at('10:30'), wave: 1 }
+
+    it('ends as the later Wave left it, with a part in both Waves', () => {
+      expect(rowOf([claimed('10:05'), done('10:30'), claimed('12:05'), blocked('12:50')])).toEqual({
+        segments: [first, { start: at('12:00'), end: at('13:00'), wave: 2 }],
+        end: at('13:00'),
+        outcome: 'blocked',
+        reason: 'needs the owner',
+      })
+    })
+
+    it('and done again is done, at the later time; two sources that say `done` one after another are one, the first', () => {
+      expect(rowOf([claimed('10:05'), done('10:30'), ev('11:30', { event: 'status', state: 'open' }), done('12:40'), done('12:55')])).toEqual({
+        segments: [first, { start: at('12:00'), end: at('12:40'), wave: 2 }],
+        end: at('12:40'),
+        outcome: 'ok',
+        reason: null,
+      })
+    })
+
+    it('with no Wave after it is not done either, and says so; a block it was left with is its end', () => {
+      const alone = { waves: twoWaves.slice(0, 1) }
+      expect(rowOf([claimed('10:05'), done('10:30'), ev('11:30', { event: 'status', state: 'open' })], alone)).toEqual({ segments: [first], end: at('10:30'), outcome: 'stopped', reason: REOPENED_REASON })
+      expect(rowOf([claimed('10:05'), done('10:30'), blocked('11:30')], alone)).toMatchObject({ outcome: 'blocked', reason: 'needs the owner' })
+    })
+
+    it('goes on in a live Run', () => {
+      expect(rowOf([claimed('10:05'), done('10:30'), claimed('12:05')], { run: liveRun, now: T('12:30') })).toMatchObject({ end: null, outcome: null })
+    })
   })
 })
 

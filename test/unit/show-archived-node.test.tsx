@@ -66,6 +66,8 @@ const resumedView = { projectId: PROJECT_ID, nodeId: 'node-s', sessionId: 'live-
 
 /** While set, main answers no `layout.apply` until it resolves: the user acts in between. */
 let hold: Promise<void> | null = null
+/** While set, main refuses every `layout.apply` with it. */
+let refusal: string | null = null
 
 function preload(live: LiveSession[]): void {
   const bridge = {
@@ -73,6 +75,7 @@ function preload(live: LiveSession[]): void {
       if (channel === 'layout.apply') {
         const { op, screen } = input as { op: LayoutOpInput; screen?: string }
         main.applied.push({ op, screen })
+        if (refusal !== null) return Promise.resolve({ ok: false, error: refusal })
         apply(op)
         return (hold ?? Promise.resolve()).then(() => ({ ok: true, value: state() }))
       }
@@ -105,6 +108,7 @@ function preload(live: LiveSession[]): void {
 beforeEach(() => {
   vi.resetModules()
   hold = null
+  refusal = null
   main = { nodes: [sessionNode()], revision: 1, applied: [] }
   preload([])
 })
@@ -420,5 +424,89 @@ describe('a Session opened from the sidebar or the history, where the user is', 
     await resumeFromHistory()
     await waitFor(() => expect(useSessionFocus.getState().request).toMatchObject({ projectId: PROJECT_ID, nodeId: 'node-s' }))
     expect(navigation.useNavigation.getState()).toEqual({ view: 'canvas', opened: {}, offCanvas: {} })
+  })
+})
+
+describe('a Node main does not bring back (worfy-polish ticket 542)', () => {
+  const said = async () => {
+    const { toasts } = await import('../../src/renderer/toast/toasts')
+    return toasts
+      .getState()
+      .toasts.filter(({ testId }) => testId === 'show-refused')
+      .map(({ kind, projectId, text }) => [kind, projectId, text])
+  }
+  const focused = async () => {
+    const { useSessionFocus } = await import('../../src/renderer/claude-home/focus')
+    return useSessionFocus.getState().request
+  }
+  beforeEach(() => {
+    refusal = 'layout.apply failed: The Layout has no Node with id node-s'
+  })
+
+  it('a row of the sidebar says why, and the Canvas is not centred on it', async () => {
+    preload([liveRow])
+    const projects = await import('../../src/renderer/projects/useProjects')
+    projects.acceptProjectsState(LIST)
+    const { acceptLayoutState } = await import('../../src/renderer/canvas/useLayout')
+    acceptLayoutState(state())
+    const { default: SessionsSection } = await import('../../src/renderer/shell/sidebar/SessionsSection')
+    render(<SessionsSection />)
+    fireEvent.click(await screen.findByTestId('sidebar-session'))
+    await waitFor(async () => expect(await said()).toEqual([['error', PROJECT_ID, expect.stringMatching(/^Could not show the Session on the Canvas: “.+” is no longer on the Canvas$/)]]))
+    expect(await focused()).toBeNull()
+  })
+
+  it('a "go to" command of the palette says why, and the Canvas is not centred on it', async () => {
+    const { acceptLayoutState } = await import('../../src/renderer/canvas/useLayout')
+    const { buildCommands } = await import('../../src/renderer/palette/commands')
+    const { useCanvasRequests } = await import('../../src/renderer/find/canvas-requests')
+    acceptLayoutState(state())
+    const commands = buildCommands({ project: LIST.projects[0], projects: LIST.projects, view: 'canvas', model: undefined, layoutNodes: main.nodes, history: [historyRow], adrs: [], tagFilter: null, createItems: [] })
+    commands.find((each) => each.id === 'node:node-s')!.run()
+    await waitFor(async () => expect(await said()).toHaveLength(1))
+    expect((await said())[0]![2]).toMatch(/^Could not show the Session on the Canvas: /)
+    expect(useCanvasRequests.getState().focus).toBeNull()
+  })
+
+  it('Resume in the Session view: the Session opens there all the same, and a toast says why its Node stays hidden', async () => {
+    main.nodes = [sessionNode({ archived: null, hidden: true })]
+    refusal = 'layout.apply: Mini is unreachable'
+    const navigation = await import('../../src/renderer/session/navigation')
+    navigation.setView('session')
+    const { HistoryPopover } = await import('../../src/renderer/session/HistoryPopover')
+    const { acceptLayoutState } = await import('../../src/renderer/canvas/useLayout')
+    acceptLayoutState(state())
+    render(<HistoryPopover project={LIST.projects[0]!} onClose={() => undefined} />)
+    const resume = within(await screen.findByTestId('history-session')).getByTestId('history-resume')
+    await waitFor(() => expect(resume).not.toHaveProperty('disabled', true))
+    fireEvent.click(resume)
+    await waitFor(() => expect(navigation.useNavigation.getState().opened[PROJECT_ID]).toEqual({ nodeId: 'node-s', projectId: PROJECT_ID }))
+    expect(await said()).toEqual([['error', PROJECT_ID, 'Could not show the Session on the Canvas: Mini is unreachable']])
+  })
+
+  it.each([
+    ['archived', () => [sessionNode()]],
+    ['of a Session with no Node yet', () => []],
+  ])('Show in the history (%s): the reason is under the row and the popover stays open; the next Show takes it away', async (_what, nodes) => {
+    main.nodes = nodes()
+    refusal = 'layout.apply: Mini is unreachable'
+    const { HistoryPopover } = await import('../../src/renderer/session/HistoryPopover')
+    const { acceptLayoutState } = await import('../../src/renderer/canvas/useLayout')
+    acceptLayoutState(state())
+    const onClose = vi.fn()
+    render(<HistoryPopover project={LIST.projects[0]!} onClose={onClose} />)
+    const row = await screen.findByTestId('history-session')
+    await waitFor(() => expect(within(row).getByTestId('history-show').getAttribute('aria-disabled')).not.toBe('true'))
+    fireEvent.click(within(row).getByTestId('history-show'))
+    expect((await within(row).findByTestId('history-resume-why')).textContent).toBe('Could not show the Session on the Canvas: Mini is unreachable')
+    expect(onClose).not.toHaveBeenCalled()
+    expect(await focused()).toBeNull()
+
+    refusal = null
+    main.nodes = [sessionNode()]
+    act(() => acceptLayoutState({ ...state(), revision: (main.revision += 1) }))
+    fireEvent.click(within(row).getByTestId('history-show'))
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
+    expect(within(row).queryByTestId('history-resume-why')).toBeNull()
   })
 })

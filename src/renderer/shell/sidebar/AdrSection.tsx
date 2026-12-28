@@ -5,11 +5,11 @@ import type { ProjectView } from '../../../shared/ipc/projects'
 import { useDocs, useDocText } from '../../docs/useDocs'
 import { markAdrHandled, openAdr, useCanvasRequests } from '../../find/canvas-requests'
 import { invoke, readableReason, windowMachine } from '../../ipc'
+import { openProjectFile } from '../../machines/open-project-file'
 import { useFileElsewhere } from '../../machines/useFileElsewhere'
 import { Markdown } from '../../markdown/Markdown'
 import { isLeaving } from '../../projects/switch-hold'
 import { activeProject, openProject, useProjects } from '../../projects/useProjects'
-import { showRevealed } from '../../toast/revealed'
 import { projectsInScope, showSidebarSection, useSidebarScope } from '../sidebar-scope'
 import { useSectionOnScreen } from '../sidebar-visibility'
 import { NoProjectSection, SidebarSection } from '../SidebarSection'
@@ -121,8 +121,8 @@ function AdrPanel({ projectId, adr, onClose }: AdrPanelProps) {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      // One press, one action: a menu or a list has closed with this one.
-      if (event.key !== 'Escape' || event.defaultPrevented) return
+      // One press, one action: a menu or a list has closed with this one, or an input method dropped what it was writing.
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return
       event.preventDefault()
       onClose()
     }
@@ -138,11 +138,7 @@ function AdrPanel({ projectId, adr, onClose }: AdrPanelProps) {
       file.show()
       return
     }
-    void invoke('shell.openInEditor', { projectId, path: adr.path }).then((result) => {
-      if (!result.ok) console.error('shell.openInEditor failed:', result.error)
-      // A symlinked ADR that leads to anything but a document: main asked, and the user chose to see it in the file manager.
-      else if (result.value.revealedIn !== undefined) showRevealed(result.value.revealedIn)
-    })
+    void openProjectFile(projectId, adr.path)
   }
 
   return createPortal(

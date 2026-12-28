@@ -5,13 +5,14 @@
 // rules from dislikes. Over the real renderer IPC client and a fake preload of this
 // Machine: a choice goes to main as its channel and its fields; what main keeps is checked in
 // test/contract/assistant-settings.test.ts and test/unit/assistant-settings-panel.test.ts.
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AssistantSettingsView } from '../../src/shared/assistant/settings-view'
 import type { IpcResult, WorfyBridge } from '../../src/shared/ipc/channels'
 import type { AppSettings } from '../../src/shared/settings/app-settings'
+import { pressEnter } from './press-enter'
 
 const NOW = Date.now()
 const MIN = 60_000
@@ -377,10 +378,10 @@ describe('Settings → Assistant: Usage and limits, Memory', () => {
     await mount()
     tab('Usage and limits')
     const usage = screen.getByTestId('settings-assistant-usage')
-    expect(usage.textContent).toContain('25.8k')
+    expect(usage.textContent).toContain('25.8K')
     expect(usage.textContent).toContain('Slack checks')
     expect(usage.textContent).toContain('Conversation')
-    expect(usage.textContent).toContain('Summary 6 requests1.9k')
+    expect(usage.textContent).toContain('Summary 6 requests1.9K')
     expect(usage.textContent).toContain('≈1.1% of the 5-hour window')
     expect(usage.textContent?.toLowerCase()).toContain('estimate')
     // The week's share by the Limits ledger, the 5-hour one from the Assistant's own cost (worfy-limits-ledger 10, Q8 (a)).
@@ -389,7 +390,7 @@ describe('Settings → Assistant: Usage and limits, Memory', () => {
     expect(shares[0]!.textContent).toContain('from the Assistant’s own cost')
     expect(shares[1]!.textContent).toContain('by the Limits ledger')
     fireEvent.click(within(usage).getByRole('button', { name: 'This week' }))
-    expect(usage.textContent).toContain('244.6k')
+    expect(usage.textContent).toContain('244.6K')
     expect(usage.textContent).toContain('Jira checks')
     expect(screen.getByTestId('settings-assistant-wake-limit').textContent).toContain('Today: 3 of 20')
   })
@@ -401,5 +402,31 @@ describe('Settings → Assistant: Usage and limits, Memory', () => {
     expect(rule.textContent).toContain('Do not show Slack mention items in shop')
     fireEvent.click(within(rule).getByRole('button', { name: 'Delete' }))
     await waitFor(() => expect(sent('assistant.forgetRule')).toEqual([{ ruleId: 'rule-1' }]))
+  })
+  // worfy-polish ticket 530.
+  it('Delete gives the focus to the next rule, not to its Delete, and after the last one to the tab; a held or a second Enter deletes no other rule', async () => {
+    const rules = [1, 2].map((n) => ({ id: `rule-${n}`, text: `Rule ${n}`, duty: 'source:slack', createdAt: NOW }))
+    const shown = panel({ rules })
+    const { sent } = await mount(appSettings(), shown)
+    const { useAssistant } = await import('../../src/renderer/assistant/useAssistant')
+    tab('Memory')
+    const deletes = (): HTMLElement[] => screen.queryAllByRole('button', { name: 'Delete' })
+    /** Main tells of the change, and the window reads its view again. */
+    const left = async (count: number): Promise<void> => {
+      shown.rules = rules.slice(rules.length - count)
+      act(() => useAssistant.setState({ view: { summary: {} } as never }))
+      await waitFor(() => expect(deletes()).toHaveLength(count))
+    }
+    act(() => deletes()[0]!.focus())
+    pressEnter()
+    await left(1)
+    expect(document.activeElement).toBe(screen.getByTestId('settings-assistant-rule'))
+    fireEvent.keyDown(document.activeElement!, { key: 'Enter', repeat: true })
+    pressEnter(3)
+    expect(sent('assistant.forgetRule')).toEqual([{ ruleId: 'rule-1' }])
+    act(() => deletes()[0]!.focus())
+    pressEnter()
+    await left(0)
+    expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Memory' }))
   })
 })

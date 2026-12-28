@@ -201,7 +201,12 @@ function main() {
         return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel))
     }
 
-    const options = { hostname: os.hostname(), deny: privacy.personal(harnessHome()).deny }
+    let options
+    try {
+        options = { hostname: os.hostname(), deny: privacy.personal(harnessHome()).deny }
+    } catch (e) {
+        die(2, e.message)
+    }
     const out = []
     let count = 0 // findings
     let count0 = 0 // files checked

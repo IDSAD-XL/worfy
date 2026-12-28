@@ -576,6 +576,9 @@ describe('dragging a Node on the Canvas (worfy-week ticket 06)', () => {
       expect(canvas.sent).toEqual([{ op: 'move', id: 'n', x: 16, y: 24 }])
       expect(canvas.layout().nodes.find((each) => each.id === 'n')).toMatchObject({ x: 0, y: 0 })
       await waitFor(() => expect(flowNode('n').style.transform).toBe('translate(0px,0px)'))
+      // And says why (worfy-polish ticket 542).
+      const { toasts } = await import('../../src/renderer/toast/toasts')
+      await waitFor(() => expect(toasts.getState().toasts.filter(({ projectId }) => projectId === 'snap-refused-0000').map(({ kind, text }) => [kind, text])).toEqual([['error', 'Could not move the Node: main refuses move of “Note”']]))
     } finally {
       canvas.cleanup()
       quiet.mockRestore()
@@ -1219,6 +1222,54 @@ describe('"Show only tag" and the selection (worfy-polish ticket 451)', () => {
     }
   })
 
+  // worfy-polish ticket 530.
+  it('Esc of another view, over the Canvas kept hidden under it, and Esc of an input method leave the active Node active; its own ends it', async () => {
+    const canvas = await renderCanvas('esc-hidden-0000', [node('n', 'note', 0, { text: 'Buy milk' })])
+    const active = () => flowNode('n')?.classList.contains('w-node--active')
+    const view = document.querySelector<HTMLElement>('.react-flow')!.parentElement!
+    const esc = (init = {}) => act(async () => void fireEvent.keyDown(document.body, { key: 'Escape', ...init }))
+    try {
+      await clickNode('n')
+      await waitFor(() => expect(active()).toBe(true))
+      view.setAttribute('hidden', '')
+      await esc()
+      view.removeAttribute('hidden')
+      view.setAttribute('data-unshown', 'true')
+      await esc()
+      view.removeAttribute('data-unshown')
+      await esc({ isComposing: true })
+      expect(active()).toBe(true)
+      await esc()
+      expect(active()).toBe(false)
+    } finally {
+      canvas.cleanup()
+    }
+  })
+
+  it('Esc of an input method leaves the tag being typed and the find bar (worfy-polish ticket 530)', async () => {
+    const restore = onScreen()
+    const canvas = await renderCanvas('esc-compose-0000', [node('n', 'note', 0, { text: 'Buy milk' })])
+    await activate('esc-compose-0000')
+    try {
+      await clickNode('n')
+      fireEvent.click(await screen.findByRole('button', { name: 'Add tag' }))
+      const tag = screen.getByRole<HTMLInputElement>('textbox', { name: 'New tag' })
+      fireEvent.change(tag, { target: { value: 'late' } })
+      fireEvent.keyDown(tag, { key: 'Escape', isComposing: true })
+      expect(tag.isConnected && tag.value === 'late').toBe(true)
+      fireEvent.keyDown(window, { key: 'f', metaKey: true })
+      const find = await screen.findByTestId('find-input')
+      fireEvent.keyDown(find, { key: 'Escape', isComposing: true })
+      expect(find.isConnected).toBe(true)
+      fireEvent.keyDown(find, { key: 'Escape' })
+      expect(find.isConnected).toBe(false)
+    } finally {
+      await activate(null)
+      canvas.cleanup()
+      restore()
+    }
+  })
+
   it('a Pin main refuses is told in the toolbar, with the title of the Node in place of its id', async () => {
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     const canvas = await renderCanvas('pin-refused-0000', [node('n', 'note', 0, { text: 'Buy milk' })])
@@ -1229,6 +1280,9 @@ describe('"Show only tag" and the selection (worfy-polish ticket 451)', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Pin' }))
       })
       expect((await screen.findByRole('alert')).textContent).toBe('main refuses pin of “Buy milk”')
+      // The toolbar says it itself: no toast says it again (worfy-polish ticket 542).
+      const { toasts } = await import('../../src/renderer/toast/toasts')
+      expect(toasts.getState().toasts.filter(({ projectId }) => projectId === 'pin-refused-0000')).toEqual([])
     } finally {
       canvas.cleanup()
       quiet.mockRestore()
@@ -1321,6 +1375,10 @@ describe('a Session Node dropped on a Ticket to bind it (worfy-polish ticket 451
       expect(canvas.sent.filter((op) => op.op === 'touch')).toEqual([{ op: 'touch', id: 's' }])
       expect(historyOf(id).size).toBe(0)
       expect(document.querySelector('[data-testid="binding-drop-target"]')).toBeNull()
+      // A Binding main refused is said, with what it was to (worfy-polish ticket 542).
+      const { toasts } = await import('../../src/renderer/toast/toasts')
+      const said = toasts.getState().toasts.filter((toast) => toast.projectId === id)
+      expect(said.map(({ kind, text }) => [kind, text])).toEqual(answer === undefined ? [['error', `Could not bind to ${target ?? ''}: not in this test`]] : [])
     } finally {
       await activate(null)
       canvas.cleanup()

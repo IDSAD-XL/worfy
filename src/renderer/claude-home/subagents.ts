@@ -6,8 +6,8 @@
 //   (`claudeHome.watchSubagents`, ../push.ts): main sends it when a file of the Session or of its
 //   Subagents changed. Read once more when the last running Subagent ends by the live events;
 // - the events of a live Session of worfy (session/store.ts), for the fake agent and for the
-//   moments before Claude Code has written the files. An event carries no time, so the time worfy
-//   first saw it stands in for its start or end.
+//   moments before Claude Code has written the files. An event carries no time, so the time the
+//   store took it stands in for its start or end.
 //
 // A Session whose Vendor keeps no `subagents/` folder (a Codex Session, worfy-multi-vendor ticket 34) gets
 // its tree built in main (`tree` of the answer), read from the Vendor's own process: no file event comes
@@ -21,14 +21,14 @@
 import { useEffect, useMemo, useState } from 'react'
 import { create } from 'zustand'
 import { useShallow } from 'zustand/react/shallow'
-import type { AgentEvent, AgentEventEnvelope } from '../../shared/agent/events'
+import type { AgentEvent } from '../../shared/agent/events'
 import { shownReason } from '../../shared/ipc/channels'
 import { patchedSubagents, type HiddenSubagents } from '../../shared/ipc/claude-home'
 import { buildSubagentTree, flattenSubagents, subagentSignals, type SubagentFile, type SubagentInfo, type SubagentSignal } from '../../shared/transcript/subagents'
 import { invoke, subscribe } from '../ipc'
 import { pushedChannel } from '../push'
 import { agentStatusLines, statusTracker, type AgentStatus, type AgentStatusLine } from '../session/agent-status'
-import { dropSubagentSteps, useSessions, type SessionLog, type SessionLogs } from '../session/store'
+import { dropSubagentSteps, useSessionLogs, useSessions, type SessionLog, type SessionLogs } from '../session/store'
 import { showToast } from '../toast/toasts'
 import { useClaudeHome } from './useClaudeHome'
 
@@ -53,12 +53,9 @@ const keyOf = (root: string, sessionId: string): string => `${root}\0${sessionId
 
 export const useSubagentsStore = create<SubagentsStore>(() => ({ bySession: {} }))
 
-// ── times of live events ────────────────────────────────────────────────────
+// ── live events ─────────────────────────────────────────────────────────────
 
-/** When worfy first saw each live Subagent event, by `<kind>:<id>`. */
-const seenAt = new Map<string, number>()
-let liveSubscribed = false
-
+/** What a live Subagent event tells, by its id: the same thing told again keeps the time it was first told at. */
 function eventKey(event: AgentEvent): string | null {
   if (event.type === 'tool_use') return `call:${event.id}`
   if (event.type === 'tool_result') return `result:${event.toolUseId}`
@@ -66,35 +63,20 @@ function eventKey(event: AgentEvent): string | null {
   return null
 }
 
-function stamp(event: AgentEvent, now: number): number {
-  const key = eventKey(event)
-  if (key === null) return now
-  const known = seenAt.get(key)
-  if (known !== undefined) return known
-  seenAt.set(key, now)
-  return now
-}
-
-/** Notes the time of every Subagent event as it arrives, for every Session. */
-function ensureLiveTimes(): void {
-  if (liveSubscribed) return
-  liveSubscribed = true
-  try {
-    subscribe('agent.event', ({ event }: AgentEventEnvelope) => {
-      if (event.type === 'subagent' || event.type === 'tool_use' || event.type === 'tool_result') stamp(event, Date.now())
-    })
-  } catch (error) {
-    liveSubscribed = false
-    console.error('agent.event: cannot subscribe', error)
-  }
-}
-
 const relevantOf = (events: readonly AgentEvent[]): AgentEvent[] =>
   events.filter((event) => event.type === 'subagent' || event.type === 'tool_use' || event.type === 'tool_result')
 
-/** The Subagent signals of a live Session's events; `now` stands in for events not seen before. */
+/** The Subagent signals of a live Session's events, each at the time the store gave its event when it came (`at`). */
 export function liveSignals(events: readonly AgentEvent[], now = Date.now()): SubagentSignal[] {
-  return subagentSignals(relevantOf(events).map((event) => ({ event, at: stamp(event, now) })))
+  const seenAt = new Map<string, number>()
+  return subagentSignals(
+    relevantOf(events).map((event) => {
+      const key = eventKey(event)
+      const at = (key === null ? undefined : seenAt.get(key)) ?? event.at ?? now
+      if (key !== null) seenAt.set(key, at)
+      return { event, at }
+    }),
+  )
 }
 
 // ── files from main ─────────────────────────────────────────────────────────
@@ -239,7 +221,6 @@ export function useSubagentTrees(root: string | undefined, sessionIds: readonly 
   const { history } = useClaudeHome(root)
   const ids = sessionIds.join('\n')
   useEffect(() => {
-    ensureLiveTimes()
     if (root === undefined || ids === '') return
     const list = ids.split('\n')
     for (const sessionId of list) acquire(root, sessionId)
@@ -322,6 +303,11 @@ interface SessionLines {
  * Session with no log, or whose last event closed it, keeps none.
  */
 const linesBySession = new Map<string, SessionLines>()
+
+// The tracker of a Session whose log went away goes with it: it holds events of that log.
+useSessionLogs.subscribe(({ logs }) => {
+  for (const sessionId of linesBySession.keys()) if (logs[sessionId] === undefined) linesBySession.delete(sessionId)
+})
 
 /** How many Sessions keep a tracker of their lines now; for tests. */
 export const trackedLineSessions = (): number => linesBySession.size

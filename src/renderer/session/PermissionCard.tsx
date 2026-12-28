@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, 
 import type { AgentEvent, PermissionOptionKind } from '../../shared/agent/events'
 import { isMcpCallTitle, isStdin, networkOf, networkWords, STDIN_WORDS } from '../../shared/agent/codex-request'
 import type { CanvasToolName } from '../../shared/canvas/tools'
+import { answerProblem } from '../../shared/ipc/linked'
 import { visible, visibleLines } from '../../shared/visible'
 import { invoke } from '../ipc'
 import { writeAction } from '../projects/read-only'
@@ -21,7 +22,7 @@ import { useSessionLog } from './store'
 // command that runs already (ticket 295), the host and protocol of one for network access, the files a change deletes
 // (ticket 284), each field worfy does not know; then why the Vendor asks, when it says (ticket 507). Whatever names what is allowed shows its hidden characters as \uXXXX (src/shared/visible.ts), so no name draws a line or an order of its own.
 // The answer — the option's id — goes to main with `agent.permission`; once the request is resolved (answered here, or
-// refused by Interrupt or by closing the Session) the card says how and its buttons are gone. An option of kind
+// refused by Interrupt or by closing the Session) the card says how; its buttons, and why a click failed, are gone. An option of kind
 // `allow_always` covers what its label names (Claude: this command, file, host or tool; Codex: the subject) until the end
 // of this Session only (src/main/agent/permissions.ts) — except on a Product Session's write outside its folder
 // (`productWrite`, worfy-polish ticket 82), where it is «Always allow in <folder>»: the folder goes to
@@ -325,7 +326,7 @@ export function PermissionCard({ request, sessionId }: PermissionCardProps) {
     <div className="w-tr__row" data-testid="permission-card" data-request-id={request.requestId} data-resolution={resolution ?? 'open'}>
       <div className="w-tr__who w-mono w-tr__who--assistant">ask</div>
       <div className="w-tr__body">
-        <PermissionBox request={request} resolution={resolution} readOnly={readOnly} answer={answer} />
+        <PermissionBox request={request} resolution={resolution} readOnly={readOnly} channel="agent.permission" answer={answer} />
       </div>
     </div>
   )
@@ -336,12 +337,14 @@ export interface PermissionBoxProps {
   /** How it was resolved; null while it is open. */
   resolution: Resolution | null
   readOnly: ReturnType<typeof useReadOnly>
+  /** The channel `answer` goes by: a person reads a refusal without its name. */
+  channel: 'agent.permission' | 'assistant.answer'
   /** Sends the answer, the id of an option, to main; null: there is nobody to send it to. */
   answer: ((optionId: string) => Promise<{ ok: true; value: { answered: boolean } } | { ok: false; error: string }>) | null
 }
 
 /** The request itself, in a transcript (PermissionCard) and in the chat of the Assistant (src/renderer/assistant/ChatQuestion.tsx). */
-export function PermissionBox({ request, resolution, readOnly, answer: send }: PermissionBoxProps) {
+export function PermissionBox({ request, resolution, readOnly, channel, answer: send }: PermissionBoxProps) {
   const [sending, setSending] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   const description = request.description ?? request.title
@@ -355,7 +358,7 @@ export function PermissionBox({ request, resolution, readOnly, answer: send }: P
     setProblem(null)
     const result = await send(optionId)
     setSending(false)
-    if (!result.ok) setProblem(result.error)
+    if (!result.ok) setProblem(answerProblem(channel, result.error))
     else if (!result.value.answered) setProblem('This request is no longer open')
   }
 
@@ -425,7 +428,7 @@ export function PermissionBox({ request, resolution, readOnly, answer: send }: P
           {resolution === null ? 'Not answered' : resolutionText(request, resolution)}
         </div>
       )}
-      {problem !== null ? (
+      {open && problem !== null ? (
         <div className="w-permission__problem" role="alert">
           {problem}
         </div>

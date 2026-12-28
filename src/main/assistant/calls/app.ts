@@ -57,7 +57,8 @@ export function appChangeCards(): ChangeCards {
     about: (channel) => appCatalog().about(channel),
     store: changeCardsFile(changeCardsPath(dataRoot())),
     now: appNow,
-    request: () => appAssistantWindow().view().conversation.findLast((message) => message.who === 'you')?.text ?? null,
+    // Not one that waits for its turn: the card is of the answer under way.
+    request: () => appAssistantWindow().view().conversation.findLast((message) => message.who === 'you' && message.waiting !== true)?.text ?? null,
     record: (line) => actionJournalFile(actionJournalPath(dataRoot()), appNow).append(line),
     tell: ({ at, text }) => {
       const assistant = appAssistant()

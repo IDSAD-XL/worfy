@@ -363,7 +363,7 @@ function FindBar({ projectId, root }: FindBarProps) {
   }
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
-    if (event.key === 'Escape') {
+    if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
       event.preventDefault()
       closeFind()
     } else if (event.key === 'Enter' && !event.nativeEvent.isComposing) {

@@ -230,6 +230,35 @@ describe('the ticks and the menu «…»', () => {
     expect(within(row(A.id)).getByText('Off in this Project')).toBeTruthy()
   })
 
+  // worfy-polish ticket 525: Health check sends here for a new token, and the button Sign in stands at «Sign-in needed» only.
+  it('«New token…» of the menu takes another token at Error; the row shows what the service answered to it', async () => {
+    project([{ integration: A, project: entry(A.id), status: { state: 'error', message: 'The token has no access (403)' } }])
+    main.answers['integrations.setSecret'] = { ok: true, value: { status: { state: 'needs-sign-in' } } }
+    await open()
+    fireEvent.click(within(row(A.id)).getByTestId('integration-more'))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'New token…' }))
+    const dialog = await screen.findByTestId('integration-token-dialog')
+    fireEvent.change(within(dialog).getByLabelText('API token'), { target: { value: ' typed-value ' } })
+    fireEvent.click(within(dialog).getByTestId('integration-token-save'))
+    await flush()
+    expect(asked('integrations.setSecret')).toEqual([{ id: A.id, part: 'access', value: 'typed-value' }])
+    expect(row(A.id).dataset.status).toBe('needs-sign-in')
+  })
+
+  it('«New token…» is only for an Integration that signs in with one', async () => {
+    const O = integration('oooo0005', 'Notion — client A', { auth: 'oauth' })
+    const N = integration('nnnn0006', 'Local', { auth: 'none', transport: { kind: 'stdio', command: 'npx', args: [], env: {}, secretEnv: [] } })
+    project([O, N].map((each) => ({ integration: each, project: entry(each.id), status: { state: 'error', message: 'x' } })))
+    await open()
+    for (const each of [O, N]) {
+      fireEvent.click(within(row(each.id)).getByTestId('integration-more'))
+      await screen.findByRole('menuitem', { name: 'Test' })
+      expect(screen.queryByRole('menuitem', { name: 'New token…' })).toBeNull()
+      fireEvent.click(within(row(each.id)).getByTestId('integration-more'))
+      await flush()
+    }
+  })
+
   it('Test asks the service again; Rename sends the new label; Sign out signs out', async () => {
     main.answers['integrations.rename'] = { ok: true, value: { integration: { ...A, label: 'Tracker — client B' } } }
     main.answers['integrations.signOut'] = { ok: true, value: { status: { state: 'needs-sign-in' } } }
@@ -538,6 +567,7 @@ describe('a Linked machine', () => {
     fireEvent.click(within(row(A.id)).getByTestId('integration-more'))
     expect((await screen.findByRole('menuitem', { name: 'Sign out' })).getAttribute('aria-disabled')).toBe('true')
     expect(screen.getByRole('menuitem', { name: 'Remove from Machine…' }).getAttribute('aria-disabled')).toBe('true')
+    expect(screen.getByRole('menuitem', { name: 'New token…' }).getAttribute('aria-disabled')).toBe('true')
     expect(screen.getByRole('menuitem', { name: 'Rename' }).getAttribute('aria-disabled')).not.toBe('true')
   })
 })

@@ -1,6 +1,6 @@
 # Onboarding
 
-> Перевод [английской версии](../onboarding.md), commit `ddb31032`.
+> Перевод [английской версии](../onboarding.md), commit `41e0de09`.
 
 Как разработчик проходит путь от свежей установки до одного влитого Ticket-а. На странице три раздела. First run описывает
 проверки Machine и действия, которые исправляют найденное. Getting started описывает список из шести шагов в панели в правом верхнем углу окна.
@@ -68,11 +68,11 @@ Project, «Projects · <name>»; у входа в Codex и у Linked machine-о�
 
 | Группа | Строка | Что спрашивает | Когда не OK |
 |---|---|---|---|
-| Claude Code | Sign-in | Учётную запись у процесса Claude Code, за 60 с | Failed, если вход не выполнен: запустить `claude`, затем /login. Failed и при отсутствии ответа. Когда аккаунтов Claude Code два или больше, название строки заканчивается меткой первого аккаунта, и строка critical, только пока этот аккаунт использует какой-то Project из списка |
+| Claude Code | Sign-in | Учётную запись у процесса Claude Code, за 60 с | Failed, если вход не выполнен: запустить `claude`, затем /login — в Terminal Node, а пока нет ни одного Project-а, в терминале; если `claude` в терминале нет, строка сначала советует установить Claude Code. Failed и при отсутствии ответа. Когда аккаунтов Claude Code два или больше, название строки заканчивается меткой первого аккаунта, и строка critical, только пока этот аккаунт использует какой-то Project из списка |
 | Claude Code, Codex | Sign-in · `<label>` | По строке на каждый [Vendor account](vendors.md), добавленный после первого: вход, прочитанный в его папке | Failed, если вход не выполнен, с «Sign in…», которая открывает Terminal для входа в этот аккаунт. Строка аккаунта Claude Code critical, только пока его использует какой-то Project из списка; строка аккаунта Codex никогда не critical |
 | Codex | MCP sign-ins · `<label>` | Когда аккаунтов Codex два или больше: хранит ли каждая папка Codex свои входы MCP в файле (`mcp_oauth_credentials_store = "file"` в её `config.toml`) | Warning, non-critical, если нет: тогда аккаунты делят их в системном keychain. «Fix» сначала спрашивает, затем пишет эту строку в `config.toml` той папки; если это ссылка, она остаётся ссылкой, а запись идёт в файл, на который она ведёт, с сохранением его прав. Если верхний уровень файла не читается (строка или массив без конца) или ключ задан в нём дважды, ничего не пишется, а ошибка называет строку, которую надо исправить руками |
 | Claude Code | Claude Code in the terminal | `claude --version` против версии в этой сборке | Warning, если его нет, он старее или версия не читается, с `claude update`, кроме случая, когда его нет. Session-ы в worfy в любом случае работают на своей копии |
-| Command-line tools | git, gh, jq | `--version` | Failed, с `brew install <tool>`; `unknown`, без команды установки, если ответа не было за 15 с |
+| Command-line tools | git, gh, jq | `--version` | Failed, с `brew install <tool>`, которой нужен Homebrew, о чём и говорит строка; git macOS без Command Line Tools — Failed с `xcode-select --install`; `unknown`, без команды установки, если ответа не было за 15 с |
 | Command-line tools | git identity | `user.name` и `user.email`, вне любого репозитория | Warning, с двумя командами `git config --global` |
 | Command-line tools | node | Версия 22 или новее | Failed, с `brew install node`; `unknown`, без команды установки, если ответа не было за 15 с |
 | GitHub | GitHub accounts | `gh auth status` | Failed, если нет gh и если ни одна учётная запись не вошла, с «Sign in…»; `unknown`, без кнопки, если gh не ответил за 15 с |

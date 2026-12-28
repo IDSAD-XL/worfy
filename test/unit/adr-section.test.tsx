@@ -35,7 +35,7 @@ vi.mock('../../src/renderer/markdown/Markdown', () => ({ Markdown: ({ text }: { 
 // The window's Machine: null — this Machine; an id — a window on that Linked machine (worfy-link ticket 12).
 const shown: { machine: string | null } = { machine: null }
 // shell.openInEditor answers with the path it opened, as main does; other outcomes when a test sets one.
-const invoke = vi.hoisted(() => vi.fn<(channel: string, input?: unknown) => Promise<{ ok: true; value: unknown }>>(() => Promise.resolve({ ok: true, value: { path: 'opened', outcome: 'opened' } })))
+const invoke = vi.hoisted(() => vi.fn<(channel: string, input?: unknown) => Promise<{ ok: true; value: unknown } | { ok: false; error: string }>>(() => Promise.resolve({ ok: true, value: { path: 'opened', outcome: 'opened' } })))
 vi.mock('../../src/renderer/ipc', () => ({
   invoke,
   windowMachine: () => shown.machine,
@@ -117,6 +117,9 @@ describe('ADR panel: Esc', () => {
       document.removeEventListener('keydown', takes)
     }
     expect(panelPath()).toBe('docs/adr/0001-a.md')
+    // Nor with the one that drops what an input method was writing in the chat beside it (worfy-polish ticket 530).
+    fireEvent.keyDown(document.body, { key: 'Escape', isComposing: true })
+    expect(panelPath()).toBe('docs/adr/0001-a.md')
     fireEvent.keyDown(document.body, { key: 'Escape' })
     expect(panelPath()).toBeNull()
   })
@@ -147,6 +150,14 @@ describe('ADR panel: Open in Editor', () => {
     )
     await openInEditor()
     expect(toasts.getState().toasts).toMatchObject([{ kind: 'info', text: 'Shown in Finder: not a document', testId: 'file-revealed' }])
+  })
+
+  it('says why the file did not open (worfy-polish ticket 542)', async () => {
+    invoke.mockImplementation((channel) =>
+      Promise.resolve(channel === 'shell.openInEditor' ? { ok: false, error: 'shell.openInEditor failed: docs/adr/0001-a.md does not exist' } : { ok: true, value: { adrs: [] } }),
+    )
+    await openInEditor()
+    expect(toasts.getState().toasts).toMatchObject([{ kind: 'error', projectId: 'p1', text: 'Could not open the file: docs/adr/0001-a.md does not exist', testId: 'file-not-opened' }])
   })
 
   it('in a window on a Linked machine shows "File is on Mini" and calls nothing', async () => {

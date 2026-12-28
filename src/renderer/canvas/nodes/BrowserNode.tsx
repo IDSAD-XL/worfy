@@ -151,7 +151,7 @@ function AddressBar({ id, url, noProfile, framesOf, asleepIn }: { id: string; ur
         if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
           event.preventDefault()
           go(event.currentTarget)
-        } else if (event.key === 'Escape') {
+        } else if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
           // Esc leaves the bar as it was and does nothing else (the Esc of an active Node, of Focus mode).
           event.preventDefault()
           event.stopPropagation()

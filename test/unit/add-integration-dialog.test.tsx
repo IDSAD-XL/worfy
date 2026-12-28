@@ -339,6 +339,19 @@ describe('the form of a service', () => {
     expect(asked('integrations.add')).toEqual([])
   })
 
+  // worfy-polish ticket 525: the field hides what was pasted, so a space at its end is not seen.
+  it.each([
+    { service: 'Jira and Confluence', email: ' person@example.com ', value: 'person@example.com:typed-value' },
+    { service: 'Linear', email: null, value: 'typed-value' },
+  ])('$service: the spaces around a pasted token are not kept', async ({ service, email, value }) => {
+    open()
+    pick(service)
+    if (email !== null) fireEvent.change(within(form()).getByLabelText('E-mail'), { target: { value: email } })
+    fireEvent.change(within(form()).getByLabelText('API token'), { target: { value: ' typed-value\t' } })
+    await save()
+    expect(asked('integrations.setSecret')).toEqual([{ id: NEW_ID, part: 'access', value }])
+  })
+
   it('Atlassian: e-mail and API token become one pair, with the admin’s condition and the token page shown', async () => {
     open()
     pick('Jira and Confluence')

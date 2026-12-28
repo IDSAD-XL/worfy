@@ -99,7 +99,7 @@ export const ACCESS_LEVELS = ['off', 'read', 'all'] as const
 export const accessLevelSchema = z.enum(ACCESS_LEVELS)
 export type AccessLevel = z.output<typeof accessLevelSchema>
 
-/** The names of the levels, and what each lets the Linked machine do: Settings → Linked machines, and the card of a change (src/main/assistant/calls/present.ts). */
+/** The names of the levels, and what each lets the Linked machine do: Settings → Machines, and the card of a change (src/main/assistant/calls/present.ts). */
 export const ACCESS_LEVEL_LABELS: Readonly<Record<AccessLevel, string>> = { off: 'Off', read: 'Read only', all: 'Full access' }
 export const ACCESS_LEVEL_HINTS: Readonly<Record<AccessLevel, string>> = {
   off: 'Cannot see or change your Projects',

@@ -104,10 +104,6 @@
   padding: 8px 10px;
   border-top: 1px solid var(--border);
 }
-.w-asst-changes__ready .w-asst-changes__correct {
-  padding: 6px 0 0;
-  border-top: 0;
-}
 .w-asst-changes__correct input {
   flex: 1;
   min-width: 0;

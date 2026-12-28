@@ -157,6 +157,11 @@ interface OpenRun {
   gateRuns: NonNullable<Parameters<typeof readGateLogs>[0]['known']>
   journalSize: number
   live: boolean
+  /**
+   * The facts of a Run that does not go on, with no run-stopped in its Journal: cut off by a restart, Autopilot may
+   * continue it in the same Journal. Null: it goes on, it stopped, or its timeline could not be computed.
+   */
+  cutOff: Pick<JournalFacts, 'run' | 'epics'> | null
   githubAt: number | null
   /** The last timeline: its version there, which facts of the transcripts it was made of, and the Run it was asked for. */
   timeline: { version: string; gen: string | null; run: TranscriptRun | null } | null
@@ -169,6 +174,7 @@ interface OpenRun {
 /** A view made, and what its timeline changed from the entry's last one; null — it was made anew. */
 interface Computed {
   view: RunView
+  journal: JournalFacts
   timeline: OpenRun['timeline'] & object
   timelinePatch: TimelinePatch | null
   profile: RunProfile
@@ -246,8 +252,8 @@ export class FlightRecorder {
   }
 
   /**
-   * The timeline of a Run, and from now on the recomputed one to `subscriber` while the Run goes on,
-   * until `close` or `drop`.
+   * The timeline of a Run, and from now on the recomputed one to `subscriber` while the Run goes on, or once a Run
+   * cut off by a restart is continued, until `close` or `drop`.
    */
   async open(projectId: string, run: string, subscriber: RunSubscriber): Promise<RunView> {
     // The entry and the subscriber are in place before the first await: a `drop` or `close` while the
@@ -256,7 +262,7 @@ export class FlightRecorder {
     let entry = this.open_.get(key)
     if (entry === undefined) {
       const journal = new JournalTail(this.journalFile(run), run)
-      entry = { projectId, run, subscribers: new Map(), profile: null, origin: undefined, journal, gateRuns: new Map(), journalSize: -1, live: false, githubAt: null, timeline: null, last: null, busy: null }
+      entry = { projectId, run, subscribers: new Map(), profile: null, origin: undefined, journal, gateRuns: new Map(), journalSize: -1, live: false, cutOff: null, githubAt: null, timeline: null, last: null, busy: null }
       this.open_.set(key, entry)
     }
     // The same client opening the Run again comes with a new subscriber; a failed open gives the old one back.
@@ -313,7 +319,8 @@ export class FlightRecorder {
 
   /**
    * One step of the live timer: each open live Run whose Journal or read transcripts grew, or whose
-   * gh answer is older than its interval, is recomputed and sent to its subscribers.
+   * gh answer is older than its interval, is recomputed and sent to its subscribers; so is an open Run cut off by a
+   * restart, once Autopilot continues it.
    */
   tick(): Promise<void> {
     // A step that outlasts the interval is not run twice at once: the next one joins it.
@@ -329,10 +336,14 @@ export class FlightRecorder {
   private async step(): Promise<void> {
     for (const [key, entry] of [...this.open_.entries()]) {
       // A Run whose recompute is in flight (an open, a «Retry») is looked at on the next step.
-      if (!entry.live || entry.busy !== null || entry.subscribers.size === 0) continue
+      if ((!entry.live && entry.cutOff === null) || entry.busy !== null || entry.subscribers.size === 0) continue
       const journal = await this.journalSize(entry.run)
-      const github = entry.githubAt !== null && this.now() - entry.githubAt >= GITHUB_READ_INTERVAL_MS
-      if (journal === entry.journalSize && !github && !(await this.transcriptsGrew(entry))) continue
+      if (journal === entry.journalSize) {
+        if (entry.live) {
+          const github = entry.githubAt !== null && this.now() - entry.githubAt >= GITHUB_READ_INTERVAL_MS
+          if (!github && !(await this.transcriptsGrew(entry))) continue
+        } else if (!(await this.continued(entry))) continue
+      }
       let made: Recomputed
       try {
         made = await this.recompute(entry, false)
@@ -344,6 +355,7 @@ export class FlightRecorder {
         const reason = messageOf(error)
         console.warn(`[flight-recorder] the timeline of Run ${entry.run} could not be recomputed: ${reason}`)
         entry.live = false
+        entry.cutOff = null
         this.letGo(entry.run)
         if (entry.last === null) continue
         made = this.next(entry, { ...entry.last, timeline: { ...entry.last.timeline, live: false }, error: `the timeline could not be recomputed: ${reason}` }, null)
@@ -351,6 +363,12 @@ export class FlightRecorder {
       this.tell(key, entry, made)
     }
     this.sync()
+  }
+
+  /** Whether a Run the last timeline had as cut off goes on again, though its Journal has nothing new yet. */
+  private async continued({ projectId, run, cutOff }: OpenRun): Promise<boolean> {
+    // The other Journals are looked at only while Autopilot works on an Epic of this Run.
+    return cutOff !== null && this.isLive(projectId, cutOff, true) && this.isLive(projectId, cutOff, await this.isNewest(projectId, run))
   }
 
   /** Whether the transcripts of an open live Run hold something its last timeline was not made of. */
@@ -389,7 +407,7 @@ export class FlightRecorder {
   }
 
   /** Whether the Run goes on (runGoesOn of from-journal.ts). */
-  private isLive(projectId: string, facts: JournalFacts, newest: boolean): boolean {
+  private isLive(projectId: string, facts: Pick<JournalFacts, 'run' | 'epics'>, newest: boolean): boolean {
     return runGoesOn(facts, newest, (epic) => this.options.running(projectId, epic))
   }
 
@@ -407,9 +425,9 @@ export class FlightRecorder {
     })
   }
 
-  /** The timer runs while an open Run goes on. */
+  /** The timer runs while an open Run goes on, or was cut off and may be continued. */
   private sync(): void {
-    const needed = [...this.open_.values()].some((entry) => entry.live && entry.subscribers.size > 0)
+    const needed = [...this.open_.values()].some((entry) => (entry.live || entry.cutOff !== null) && entry.subscribers.size > 0)
     if (needed && this.stopTimer === null) {
       const schedule =
         this.options.schedule ??
@@ -444,6 +462,7 @@ export class FlightRecorder {
       entry.profile = made.profile
       entry.origin = made.origin
       entry.live = made.view.timeline.live
+      entry.cutOff = entry.live || made.journal.run.stoppedAt !== null ? null : { run: made.journal.run, epics: made.journal.epics }
       entry.githubAt = made.view.github.state === 'unused' ? null : made.view.github.at
       entry.timeline = made.timeline
       return this.next(entry, made.view, made.timelinePatch)
@@ -645,7 +664,7 @@ export class FlightRecorder {
     const autoApproval = await this.autoApproval(projectId, run, journal)
     if (autoApproval !== null) view.autoApproval = autoApproval
     if (journal.guard.length > 0) view.guard = journal.guard
-    return { view, timeline: { version: answer.version, gen: answer.gen, run: question.run }, timelinePatch, profile, origin: read }
+    return { view, journal, timeline: { version: answer.version, gen: answer.gen, run: question.run }, timelinePatch, profile, origin: read }
   }
 
   /** The Run's Auto-approval decisions and, with one in Shadow, the Project's Shadow decisions so far; null without a decision. */

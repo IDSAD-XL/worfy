@@ -126,6 +126,7 @@ const {
     stopPoint,
     unlock,
 } = require("../lib/e2e-lock.cjs")
+const { renameBusy } = require("../lib/rename-busy.cjs")
 
 const GATE_SCRIPT = path.join(__dirname, "..", "hooks", "gate.mjs")
 const TREE_NAME = "worfy-wave-gate"
@@ -200,7 +201,7 @@ function load(file) {
 function save(file, st) {
     const tmp = `${file}.tmp-${process.pid}`
     fs.writeFileSync(tmp, JSON.stringify(st, null, 2) + "\n")
-    fs.renameSync(tmp, file)
+    renameBusy(tmp, file)
 }
 const labelsOf = (pr) => (Array.isArray(pr.labels) ? pr.labels : []).map((l) => (typeof l === "string" ? l : l && l.name)).filter(Boolean)
 const RESULT_KEYS = ["base", "excluded", "candidates", "set", "prefixes", "runs", "status", "flaky", "culprit", "green_prefix", "green_tree", "error", "checked_at"]

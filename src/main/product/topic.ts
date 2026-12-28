@@ -179,7 +179,7 @@ function markdownLines(markdown: string): { line: string; inFence: boolean }[] {
   let fence = ''
   const lines: { line: string; inFence: boolean }[] = []
   for (const line of markdown.replace(/^\uFEFF/u, '').split(/\r?\n/u)) {
-    const f = /^[ \t]*(`{3,}|~{3,})(.*)$/u.exec(line)
+    const f = /^[ \t]*(`{3,}(?=[^`]*$)|~{3,})(.*)$/u.exec(line)
     if (fence !== '') {
       lines.push({ line, inFence: true })
       if (f && f[1]![0] === fence[0] && f[1]!.length >= fence.length && /^[ \t]*$/u.test(f[2]!)) fence = ''
@@ -246,6 +246,18 @@ async function readTickets(reader: Reader, folder: string, errors: TopicError[])
   return tickets.sort((a, b) => a.number - b.number || a.file.localeCompare(b.file))
 }
 
+/**
+ * The numbers of the map's Tickets, with those whose file could not be read: a Mind map node on one of these stands on a
+ * Ticket of the map all the same, and must not take the whole Mind map with it.
+ */
+export function ticketNumbers({ tickets, errors }: Pick<ProductTopic, 'tickets' | 'errors'>): number[] {
+  const unread = errors.flatMap(({ file }) => {
+    const key = file.startsWith(`${MAP_ISSUES_DIR}/`) ? issueKey(file.slice(MAP_ISSUES_DIR.length + 1)) : null
+    return key === null ? [] : [Number(key.slice(0, key.indexOf(':')))]
+  })
+  return [...tickets.map((ticket) => ticket.number), ...unread]
+}
+
 /** Reads the topic in `folder`. Never throws for the topic's files: what is wrong with them is in `errors`. */
 export async function readTopic(folder: string, options: TopicReadOptions = {}): Promise<ProductTopic> {
   const paths = options.paths ?? nativePath
@@ -276,10 +288,7 @@ export async function readTopic(folder: string, options: TopicReadOptions = {}):
     errors.push({ file: MIND_MAP_FILE, id: null, message: `not valid JSON: ${error instanceof Error ? error.message : String(error)}` })
     return topic
   }
-  const checked = checkMindMap(
-    value,
-    topic.tickets.map((ticket) => ticket.number),
-  )
+  const checked = checkMindMap(value, ticketNumbers(topic))
   if (checked.ok) topic.nodes = checked.map.nodes
   else for (const error of checked.errors) errors.push({ file: MIND_MAP_FILE, ...error })
   return topic

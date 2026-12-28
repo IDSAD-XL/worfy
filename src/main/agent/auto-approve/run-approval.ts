@@ -42,6 +42,7 @@ import { mkdir, readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { isRunId, makeRunId, RUN_ID_SUFFIX_LENGTH } from '../../../shared/autopilot/journal'
 import type { AutoApprovalMode } from '../../../shared/settings/app-settings'
+import { rebasedBranch } from '../../git/rebase'
 import { removeTreeAsync } from '../../storage/remove'
 import type { SessionInfo } from '../session/types'
 import { gitNeeds, HINTS, includeHomes, judge, type ApprovalRequest, type CheckoutGitFacts, type Decision, type PolicyContext } from './policy'
@@ -342,7 +343,7 @@ export async function sharesGitDir(path: string, common: string, platform: NodeJ
   return real !== null && namedCommon !== null && samePath(namedCommon, real, platform)
 }
 
-/** One worktree of `git worktree list`; a null branch: detached. */
+/** One worktree of `git worktree list`; a null branch: detached, without a rebase that holds one (rebasedBranch). */
 export interface Checkout {
   path: string
   branch: string | null
@@ -358,7 +359,8 @@ export async function readCheckouts(root: string, env: NodeJS.ProcessEnv): Promi
     const last = checkouts.at(-1)
     if (last !== undefined && field.startsWith('branch ')) last.branch = field.slice('branch '.length).replace(/^refs\/heads\//, '')
   }
-  return checkouts
+  // In the middle of a rebase the branch is that worktree's still: the agent of its Ticket works there, and no other may touch it.
+  return Promise.all(checkouts.map(async (each) => (each.branch === null ? { ...each, branch: (await rebasedBranch(each.path))?.branch ?? null } : each)))
 }
 
 /** The folder `path` as it is compared (keyOf); without case on macOS and Windows. */

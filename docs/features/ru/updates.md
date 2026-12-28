@@ -1,6 +1,6 @@
 # Updates
 
-> Перевод [английской версии](../updates.md), commit `225fe628`.
+> Перевод [английской версии](../updates.md), commit `99930c06`.
 
 Одна Feature. **Update** заменяет Stable copy новой сборкой `main` вместе с её Harness. **Available update** — commit
 `main`, который новее запущенной Stable copy, с зелёным CI и меняет приложение или Harness. Термины объяснены в
@@ -23,8 +23,8 @@ Dev-сборка, копия установщика и упакованная с
   проверки;
 - сравнение GitHub говорит, что она впереди запущенного commit-а. Копия, собранная с ветки, которой на GitHub нет, Update
   не получает;
-- commit-ы между ними меняют хотя бы один путь вне `docs/`, `.scratch/`, `test/`, `.github/` и Markdown-файлов корня
-  репозитория. Список из 300 файлов, на котором GitHub его обрезает, считается изменением.
+- commit-ы между ними меняют хотя бы один путь вне `docs/`, `.scratch/`, `test/`, `.github/`, `insights-server/`
+  (он работает в Cloudflare, а не в приложении) и Markdown-файлов корня репозитория. Список из 300 файлов, на котором GitHub его обрезает, считается изменением.
 
 Тексты называют версию по номеру сборки, как version chip: `<major>.<minor>.<N>`, где N — число commit-ов от начала истории
 до этого commit-а ([Settings → General → Version](app-shell.md#settings)). Номер новой версии — номер запущенной копии
@@ -52,7 +52,7 @@ main process. Плановая проверка на экране ничего �
 |---|---|---|
 | «New worfy <version> available» | Update, Later | Available update, пока «Update automatically» выключен |
 | «worfy <version> ready» | Restart now, Later; пока что-то работает — Restart when idle, Restart now, Later | Сборка готова. Кнопки меняются на месте, когда работа начинается или кончается |
-| «worfy restarts when no Session and no chat with the Assistant is working, no request waits for you, no Autopilot Wave, scheduled run or move of workflow files is under way, every Canvas is saved and GitHub answers» | Нет | После кнопки «Restart when idle» в toast-е «ready», когда worfy начинает ждать |
+| «worfy restarts when no Session and no chat with the Assistant is working, no request waits for you, no Autopilot Wave, scheduled run, move of workflow files, read or install of the Harness is under way, every Canvas is saved and GitHub answers» | Нет | После кнопки «Restart when idle» в toast-е «ready», когда worfy начинает ждать |
 | «Update failed» | Show log | Сборка упала; если нет git, node или pnpm: «Update failed: git, node and pnpm are needed, and <tool> was not found». Один раз на упавшую сборку: перезапуск, который застаёт ту же упавшую сборку, ничего не показывает. Когда причину знает сам worfy, например полный диск, текст — «Update failed: <reason>»; у сборки, которая не смогла начаться, нет ни log-а, ни кнопки |
 | «The update did not start: <reason>» | Show log, если сборка оставила log | «Update worfy» получил отказ: новой версии для сборки нет, или этот Update уже собирается |
 | «Harness out of date: <from> → <to>» | Update, Later | Установленный Harness отстаёт от Harness этой копии |
@@ -74,7 +74,7 @@ available.», «Building worfy <version>…» или «worfy <version> is ready.
 добавляет шаг и время с начала сборки, например «Building worfy <version>… 2/3 Installing dependencies · 3:12», а «Show
 log» открывает log сборки на этот момент. Если проверка, которую запустил «Check now», была пропущена, под строкой видна
 причина. Пока «Restart when idle» ждёт, под строкой видно «worfy restarts when no Session and no chat with the
-Assistant is working, no request waits for you, no Autopilot Wave, scheduled run or move of workflow files is under way, every Canvas is saved and GitHub
+Assistant is working, no request waits for you, no Autopilot Wave, scheduled run, move of workflow files, read or install of the Harness is under way, every Canvas is saved and GitHub
 answers», а её кнопка «Restart when idle» неактивна; «Restart now» остаётся активной. В строке «Update
 automatically» переключатель, в «Roll back to previous version» — кнопка «Roll back» (см. ниже). Где Update выключен,
 блока нет.
@@ -264,7 +264,9 @@ background task; придержанная очередь не считается
 background tasks своего Orchestrator-а. Terminal-ы не считаются: их процессы worfy и так закрывает при выходе.
 Перенос файлов workflow Project-а между Full mode и Silent mode ([Projects](projects.md)) считается работой, пока не
 кончится, и для «Roll back» тоже.
-«Restart when idle» перезапускает сам, как только всё стихло. Ход, начатый за это время, заставляет ждать дальше, а
+«Restart when idle» перезапускает сам, как только всё стихло. Если в этот миг worfy читает состояние своего Harness-а из
+Claude Code и Codex или ставит Harness, этот перезапуск и перезапуск на границе Wave дожидаются конца, не дольше 2 минут:
+worfy, который только что обновился, делает это при старте. «Restart now» и «Roll back» не ждут. Ход, начатый за это время, заставляет ждать дальше, а
 выход из worfy снимает ожидание; снимает его и конец ожидания границы Wave, если попросило его оно (выше). Временный
 отказ, полученный в тишине,
 ожидания тоже не снимает: не удалось сделать сравнение GitHub (ниже), собирается следующий Update или открыт диалог
@@ -312,7 +314,22 @@ chat is working?»; при выключении системы вопроса н
 `worfy-stable.previous`, ставит сборку на её место и запускает её. Нажатие — это и согласие на Harness новой копии (см.
 ниже). Если в замене отказано, например потому что процесс старой копии после ожидания ещё работает на её месте, ничего
 не меняется: старая копия запускается снова и показывает «worfy was not updated to <version>: <reason>». Для процесса,
-который не вышел, причина начинается с того, что делать («quit it, then try again»), и называет его pid и программу.
+который не вышел, причина начинается с того, что делать («quit it, then press Restart now again»), и называет его pid и
+программу; сборка остаётся готовой.
+
+Команда, которую worfy запустил из своей копии, например `codex plugin list`, надолго замену не держит. При выходе worfy
+завершает свои команды. Если команда всё же работает дальше, например потому что не слушает сигнал, её завершает отдельный
+процесс: через 20 секунд после выхода worfy он просит её завершиться (SIGTERM), а ещё через 5 секунд останавливает
+(SIGKILL; на Windows оба раза `taskkill`: вместе с тем, что команда запустила, если всё это программы копии, иначе только
+саму команду). Каждую завершённую команду называет `restart.log`. Завершает он только программу копии, которую видел под
+этим worfy, пока тот работал, и у которой больше нет родителя, и прямо перед каждым сигналом проверяет, что pid всё ещё
+принадлежит этой программе с тем же временем старта. То, что запустили из shell вы или агент, script Harness-а, который ещё
+работает, и worfy, открытый руками, не завершаются никогда.
+
+Команду, которая осталась от прежнего worfy, упавшего или убитого, нынешний worfy не знает, и её никто не завершает. Замена
+ждёт её свои две минуты и получает отказ, где названы её pid и программа. Завершите этот процесс сами, в Activity Monitor
+или Task Manager, и нажмите «Restart now» ещё раз.
+
 Процесс копии, который запустил не worfy, например встроенный Codex, запущенный в terminal-е, не ждут: в замене сразу
 отказано с «Codex is open in a terminal (pid N): close it, then press Restart now again». Свои процессы worfy узнаёт по
 их родителям. На macOS программа, у которой путь копии только среди аргументов, например `tail -f`, не считается; node,
@@ -451,8 +468,10 @@ Update принадлежит Machine, на которой запущен. Вс�
 | «Update automatically»: какой Update собирается и ожидание тихого `main` | `src/main/update/auto.ts` |
 | Clone, сборка, `build.log`, недостающие инструменты | `src/main/update/build.ts` |
 | Работает ли что-нибудь и есть ли несохранённый Canvas | `src/main/update/idle.ts`, для чата Assistant-а `src/main/assistant/session/chat-work.ts` |
-| Вопрос о несохранённом Canvas при «Restart now» и при откате | `src/main/quit-grace.ts`, `src/renderer/shell/QuittingDialog.tsx` |
+| Вопрос о несохранённом Canvas и о чате Assistant-а, который ещё работает, при «Restart now» и при откате | `src/main/quit-grace.ts`, `src/renderer/shell/QuittingDialog.tsx` |
 | «Restart now», «Restart when idle», откат, итог последнего перезапуска | `src/main/update/restart.ts` |
+| Читается или ставится ли сейчас Harness: этого дожидается перезапуск, который worfy делает сам | `src/main/harness/in-flight.ts` |
+| Команды, которые завершаются вместе с worfy | `endOnExit` в `src/main/workflow/profile.ts` |
 | «Install updates at a Wave boundary»: сообщение, ожидание, его 3 часа, запись для старта после | `src/main/update/wave-boundary.ts` |
 | Продолжение Orchestrator-ов после перезапуска на границе Wave | `src/main/agent/continuity.ts`, `src/main/agent/app-orchestrators.ts`, тексты в `src/shared/agent/continue-plan.ts` |
 | Harness при первом старте после перезапуска | `src/main/update/harness-after-update.ts` |
@@ -483,6 +502,6 @@ Test-ы: stub GitHub `test/update-stub.ts`; `test/unit/update-check.test.ts`, `t
 `test/unit/update-idle.test.ts`,
 `test/contract/update-restart.test.ts`, `test/unit/update-restart-late.test.ts`, `test/unit/update-left-process.test.ts`, `test/contract/update-restart-continuity.test.ts`, `test/unit/update-wave-boundary.test.ts`, `test/contract/update-wave-boundary.test.ts`,
 `test/contract/update-harness.test.ts`, `test/unit/update-harness-lag.test.ts`, `test/unit/update-whats-new.test.ts`,
-`test/unit/install-stable-update.test.ts`; интерфейс — в `test/unit/update-chip.test.tsx`,
+`test/unit/install-stable-update.test.ts`, `test/unit/install-stable-left-behind.test.ts`, `test/contract/commands-end-with-worfy.test.ts`; интерфейс — в `test/unit/update-chip.test.tsx`,
 `test/unit/version-dot.test.tsx`, `test/unit/update-toasts.test.tsx`, `test/unit/updates-block.test.tsx`, `test/unit/whats-new-view.test.tsx`, и e2e
 test-ы `test/e2e/update-toolbar.spec.ts`, `test/e2e/footer.spec.ts`, `test/e2e/update-toasts.spec.ts` и `test/e2e/update-settings.spec.ts`.

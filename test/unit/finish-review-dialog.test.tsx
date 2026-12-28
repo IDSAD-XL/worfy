@@ -16,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { IpcResult, WorfyBridge } from '../../src/shared/ipc/channels'
 import { ms } from '../time-scale'
 import { UNCONFIRMED, type PrReviewSubmitAnswer, type ReviewComment, type ReviewDraft } from '../../src/shared/ipc/pr-review'
+import { pressEnter } from './press-enter'
 
 const PROJECT = 'web-00000001'
 const REPO = 'example-org/web'
@@ -484,5 +485,43 @@ describe('the summary kept between two openings (worfy-polish 326)', () => {
     first.view.unmount()
     await mount(draftOf([comment]))
     expect(summary().value).toBe('')
+  })
+})
+
+describe('the dialog by the keyboard (worfy-polish ticket 530)', () => {
+  const TWO = [{ comment: on(2, 'A.'), by: 'agent' as const }, { comment: on(3, 'B.'), by: 'agent' as const }]
+  const removes = (): HTMLElement[] => within(dialog()).queryAllByRole('button', { name: 'Remove' })
+
+  it('the verdict is one Tab stop, the arrows choose it, and one that cannot be chosen stays unchosen', async () => {
+    preload()
+    const first = await mount(draftOf(TWO))
+    expect(within(dialog()).getAllByRole('radio').filter((each) => each.tabIndex >= 0)).toEqual([radio('Comment')])
+    act(() => radio('Comment').focus())
+    fireEvent.keyDown(radio('Comment'), { key: 'ArrowRight' })
+    await waitFor(() => expect(radio('Comment').getAttribute('aria-checked')).toBe('false'))
+    const chosen = within(dialog()).getAllByRole('radio').find((each) => each.getAttribute('aria-checked') === 'true')
+    expect(document.activeElement).toBe(chosen)
+    first.view.unmount()
+
+    await mount(draftOf(TWO), { mine: true })
+    expect(['Approve', 'Request changes'].map((name) => radio(name).getAttribute('aria-disabled'))).toEqual(['true', 'true'])
+    act(() => radio('Comment').focus())
+    fireEvent.keyDown(radio('Comment'), { key: 'ArrowRight' })
+    fireEvent.click(radio('Approve'))
+    await settle()
+    expect(radio('Comment').getAttribute('aria-checked')).toBe('true')
+  })
+
+  it('Remove gives the focus to the next comment, not to its Remove, and after the last one to the summary; a held Enter removes one', async () => {
+    preload()
+    await mount(draftOf(TWO))
+    act(() => removes()[0]!.focus())
+    pressEnter(5)
+    expect(removes()).toHaveLength(1)
+    expect(document.activeElement).toBe(removes()[0]!.closest('.w-pr-review-finish__item'))
+    act(() => removes()[0]!.focus())
+    pressEnter()
+    expect(removes()).toEqual([])
+    expect(document.activeElement).toBe(summary())
   })
 })

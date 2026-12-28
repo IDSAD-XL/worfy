@@ -238,7 +238,9 @@ this Session is still running, and a Restart would end it. Try again once it fin
 unattended Session (an Autopilot run decides about it) and for one that Autopilot's Stop halted. Nothing restarts or
 interrupts a quiet turn by itself. On a read-only screen both buttons show and do nothing.
 
-**Sending.** Return sends, Shift+Return starts a new line. ↑ and ↓ in an empty field walk the history of sent messages.
+**Sending.** Return sends, Shift+Return starts a new line. ↑ and ↓ in an empty field walk the history of sent messages,
+those sent before a restart of worfy too, as far back as the chat is loaded. A value a message was sent with as it is comes back as its placeholder.
+A command run in the terminal with `!`, its output and the agent's summary of a compaction are no messages to walk to. The walk starts once worfy has read the Session's Masking table.
 The field grows to 200 pixels. An empty message without attachments is refused. A send that fails puts the text and the
 attachment chips back into the field, before what was typed and attached there meanwhile: an empty line parts the two texts,
 a space in the one-line field of a Session Node on the Canvas. Two refused messages come back in the order they were sent,
@@ -352,7 +354,9 @@ its Session view, resumes it first, and so does a file dropped on the Node. The 
 seconds: the new one starts once it has exited, and the message waits for it.
 
 **Resume.** Only a finished Session continues, because two processes must not write one transcript. It continues in the
-folder its transcript records, or in the Project root when none is recorded. The refusals have these labels:
+folder its transcript records, or in the Project root when none is recorded. A Node removed while worfy still reads the
+history gets no Session: the Resume ends with "… was removed from the Canvas before its Session resumed", and a Resume from
+the history makes a new Node. The refusals have these labels:
 
 | Reason | Label |
 | ------ | ----- |
@@ -426,8 +430,9 @@ Claude Code has written it to the transcript file; a prompt, once the agent has 
 **Sidebar and history.** The sidebar's Sessions section lists the live Sessions of the active Project, with "New session"
 and the history. Under "All Projects" of the sidebar's Project switcher, the live Sessions of every other Project of the
 Machine follow, each Project under its name. A click on one opens its Project first, then the Session (see
-[App shell](app-shell.md)). Its rail icon counts the busy Sessions of the Projects the switcher shows. The history popover lists up to 100 past Sessions, newest first, each with Show and Resume, and its source: worfy,
-desktop or terminal. Show puts a read-only Node on the Canvas, or goes to the Node the Session has. The title is the last
+[App shell](app-shell.md)). When the hidden or archived Node of a Session you click cannot be brought back, a toast says why. Its rail icon counts the busy Sessions of the Projects the switcher shows. The history popover lists up to 100 past Sessions, newest first, each with Show and Resume, and its source: worfy,
+desktop or terminal. Show puts a read-only Node on the Canvas, or goes to the Node the Session has.
+When main refuses it, the popover stays open with the reason under the row. The title is the last
 custom title, then the AI title, then the first prompt.
 
 **Finished Sessions in the sidebar.** Under the live Sessions of the open Project stands the group "Finished": its
@@ -466,6 +471,15 @@ error. The list of Sessions never waits for Codex: its threads come with a later
 badge and the chip `unknown`; an older one gets its Node through Show. Its transcript is read from Codex and its answers are
 labelled `codex`. Resume of such a Node, or of its history row, continues the same Codex thread on a live Node in its place;
 for a thread worfy did not start it first asks "This Session may be open in a terminal", with Cancel and "Resume anyway".
+
+An open transcript of a Codex Session follows it: worfy reads the thread again when Codex's list first names the Session, as
+just after a start, and when the list gives it another time of change, so what a terminal adds shows within about a minute.
+The reader's place stays, and a call that ended since gets its result in its own row. A Session that rests is not read
+again. When Codex does not answer, the text on screen stays and the next list tries once more. The open Sequence follows
+its last turn the same way. When the Session goes live in the open view, its thread is read once more, and from then on the
+chat goes by the live events. A turn that failed or was interrupted says so at its end, with Codex's reason, also after a
+restart. The last turn of a thread may have no recorded end: Codex says the same of a turn that works in a terminal and of
+one that was killed. worfy shows such a turn as one that works, its open call as running, until the next turn of the thread.
 
 **Model, effort and permission mode.** Three pickers sit under the input field; the header does not repeat them. A
 picker's tooltip has what the Session told of itself: the whole name of the model it runs on (`claude-opus-5-6`), and the level
@@ -559,6 +573,10 @@ request. The card of a request that Auto-approval parked says why it waits inste
 A request is cancelled by an Interrupt, by closing the Session, by a crash and when Claude Code aborts it. The card then
 shows Allowed, Always allowed in this Session, Denied or Cancelled.
 
+When a click on a button fails, the card says why under the buttons, until the request is resolved. When the link to a Linked
+machine lost what came of the click, the card, that of a question too, and the toast of a question say that the answer may
+have gone through.
+
 The call of the canvas tool `profile_propose` asks nothing on its own. The proposal it makes is a request with Accept and
 Decline instead, in every permission mode ([Cards](cards.md)).
 
@@ -572,7 +590,7 @@ The card shows no result of its own: what the write gave is the answer in the to
 whose input has another shape is drawn as any request, its input as JSON.
 
 **Questions.** Claude Code's AskUserQuestion becomes a question card, in every permission mode. It shows one question at a
-time with Back and Next. The options are buttons with descriptions, or switches when several may be picked. "Other" takes
+time with Back and Next, and keeps the line breaks of its text. The options are buttons with descriptions, or switches when several may be picked. "Other" takes
 the user's own words. 1–4 pick an option and Enter goes on. "Submit" works once every question has an answer. "Decline"
 refuses the call. The card has no "Always allow". What is picked and typed in the card stays until the question is answered
 or cancelled: it is there after a Subagent's window, another view or another Session, and the chat and Needs you show the
@@ -611,11 +629,13 @@ text. A poll is an answer in words, not a permission: a command still asks for i
 [ADR-0131](../adr/0131-a-round-of-questions-is-read-from-the-format-of-the-skill.md).
 
 **A window that missed the request.** A window that opened or reloaded after a request or a question went out asks main
-for the open ones and draws their cards, so a Session at "needs permission" always has its card. It asks once when it
+for the open ones and draws their cards, so a Session at "needs permission" always has its card. It asks once each time it
 shows a Session that is not closed, in any other state too, since a background task can wait for an answer while the
-Session itself is idle. The Node's badge then
+Session itself is idle; and also when it holds a request of the Session, since it may have missed an earlier one. The Node's badge then
 tells a question ("Waits for answer") from a permission request ("Needs permission") as before. Should main have no open
-request either, the chat says the Session waits for an answer this window cannot show; Interrupt refuses it.
+request either, the chat says the Session waits for an answer this window cannot show; Interrupt refuses it. When main
+does not answer at all, as when a Linked machine is away, the chat and the row in Needs you say that worfy could not read
+what the Session asks, and the window asks again after 1, 2 and 5 seconds, then every 10, until it is told.
 
 **A request of a Subagent in the background.** The end of a turn cancels the requests of that turn only. A permission
 request or a question of a Subagent that works on in the background keeps its card, and the answer goes to that
@@ -647,6 +667,10 @@ A picture on the clipboard beside a text, as cells copied from a spreadsheet hav
 pasted. It is attached when the text only names it: the name, the path or the `file:` address of a copied file, an image
 copied from a page, whose HTML is a picture with no words, or one address and nothing else when the clipboard has no
 HTML. The comments on quotes and on lines take a paste by the same rule.
+
+Lines copied in Windows come in with the line ends of the field, so the caret and the next paste stand where they should; the
+same holds for every other text that gets into the field. ⌘Z (Ctrl+Z on Windows) takes a paste out, except one over 20 000 characters and one
+from the review sheet.
 
 - Images: PNG, JPEG, GIF and WebP, up to 3.75 MB each.
 - Files picked with "+" inside the Project go by their path, at any size.
@@ -954,7 +978,8 @@ login shell overrides both rows, and the section says so. A running Session keep
 events: `Context compacted (auto) · 812K → 41K`. The word in brackets is the trigger, `auto` or `manual` (`/compact`); the
 numbers are the tokens before and after, written as the Context meter writes them. Claude Code does not always say the
 tokens after, and then the line ends with the first number. A Codex Session shows only `Context compacted`: Codex names
-neither the trigger nor the tokens. What the summary keeps is the Harness's affair: its compaction rules go to Claude Code
+neither the trigger nor the tokens. Claude Code's summary itself is a folded row "Added by Claude Code", in a chat read from the
+file as in a live one: it is not a message of the person, starts no turn and gives no title. What the summary keeps is the Harness's affair: its compaction rules go to Claude Code
 through a hook, and to Codex as the thread's `compact_prompt`, which replaces a `compact_prompt` of the user's own Codex
 config for the threads worfy starts.
 
@@ -1149,7 +1174,7 @@ for a process also asks the system.
 | Needs you of the Project panel: the Asks, the answers, «Sent», the toast it holds back | `src/renderer/project-panel/NeedsYou.tsx`, `src/renderer/project-panel/ResumeAsk.tsx`, `src/renderer/project-panel/needs-you.ts`, `src/renderer/project-panel/needs-you-actions.ts`, `src/renderer/project-panel/asks-store.ts`, `src/renderer/project-panel/work-shown.ts`, `src/renderer/session/question-toast.ts`, `src/shared/ipc/asks.ts`, `src/main/ipc/asks.ts`, `src/main/asks/sources.ts`, `test/unit/project-panel-needs-you.test.tsx`, `test/unit/project-panel-resume.test.tsx`, `test/contract/asks-hub.test.ts` |
 | In work of the Project panel | `src/renderer/project-panel/InWork.tsx`, `src/renderer/project-panel/in-work.ts`, `src/renderer/project-panel/in-work-sources.ts`, `src/renderer/project-panel/in-work-actions.ts`, `src/renderer/session/rail/marked-subagent.ts`, `test/unit/project-panel-in-work.test.tsx`, `test/unit/project-panel-in-work-sources.test.tsx` |
 | The tab Context: the Instructions main lists and opens, the Claude memory | `src/renderer/project-panel/ContextTab.tsx`, `src/main/projects/instructions.ts`, `src/shared/ipc/project-instructions.ts`, `src/main/ipc/project-instructions.ts`, `test/unit/project-instructions.test.ts`, `test/unit/project-instructions-app.test.ts`, `test/unit/project-panel-context.test.tsx` |
-| Drafts of the input fields, their attachments, the height of a field | `src/renderer/session/drafts.ts`, `src/renderer/session/draft-attachments.ts`, `src/renderer/session/growing-field.ts` |
+| Drafts of the input fields, their attachments, the height of a field | `src/renderer/session/drafts.ts`, `src/renderer/session/draft-attachments.ts`, `src/renderer/session/growing-field.ts`, `src/renderer/session/line-ends.ts`, `src/renderer/session/type-into.ts` |
 | A message not sent that waits beside its field | `src/renderer/session/ApartMessage.tsx` |
 | Lines before a cache loss: the rules, the line over the field, the cache hooks, what the ledger gives | `src/renderer/session/cache-lines.ts`, `src/renderer/session/CacheLine.tsx`, `src/main/vendors/claude/options.ts` (`cacheHooks`), `src/main/usage/service.ts` (`cache`), `src/shared/ipc/ledger.ts` (`ledger.cache`) |
 | Comments on quotes: the model and the agent's text, the store, the layer and the bubble | `src/renderer/session/quote-comments.ts`, `src/renderer/session/quote-store.ts`, `src/renderer/session/QuoteComments.tsx`, `src/renderer/session/QuoteCommentParts.tsx`, `src/renderer/session/QuotedPrompt.tsx`, `src/renderer/session/comment-image.ts` |
@@ -1181,6 +1206,12 @@ the next `result`. Streamed `delta` events wait for the next animation frame and
 after 100 ms in a window that draws no frame (a hidden one, which may run that timer up to a second late). The delta that opens
 a Session's log is taken at once, and so is any other event of the Session, together with the deltas before it. A change of one Session's log wakes only the views that read that Session.
 
+A Session that closed or stopped with an error keeps its log in the window while a view reads it. Of those no view reads, the
+10 that ended last keep theirs (`KEEP_ENDED_LOGS`). One opened after that shows its transcript, as in a window that reloaded.
+A log with what no transcript has stays, and takes no place of those 10: messages that wait in the queue, a last message no
+turn of the agent began with (a new Session whose agent did not start), or only the reason a Session ended. An open Canvas
+reads the logs of the Sessions on it for their Subagent trees, so theirs stay while it is open.
+
 A side question goes by `agent.sideQuestion`, beside the messages: it takes no turn among them and is not told to the input
 observers. The Claude driver sends the SDK's control request `side_question` (`askSideQuestion()` of the query, which the SDK
 ships without a type), and its answer reaches the windows on `agent.sideAnswer`. It is no `AgentEvent`. It carries the
@@ -1200,7 +1231,8 @@ field's Masking choices, as `agent.send` does, and `Session.askAside` masks it b
   the fake app-server, and what the Vendor list of "New session" offers.
 - `test/contract/codex-sessions-on-canvas.test.ts`: the Codex threads of a Project's root and worktrees on the fake
   app-server, the Windows path rule, the 30-second limit and the `claudeHome` answers; `test/e2e/codex-sessions-on-canvas.spec.ts`:
-  a Codex Session from a terminal, its transcript and Resume with the question.
+  a Codex Session from a terminal, its transcript and Resume with the question. `test/unit/codex-chat-follows.test.tsx`: its
+  open transcript and Sequence, read again when the thread changed and only then.
 - `test/unit/agent-queue.test.ts`, `test/unit/agent-options.test.ts`, `test/unit/resume-rule.test.ts`,
   `test/unit/session-process-exit.test.ts`.
 - `test/contract/session-fork.test.ts`, `test/unit/session-fork.test.tsx`: Fork from here; `test/contract/session-fork-worker.test.ts`:
@@ -1228,6 +1260,7 @@ field's Masking choices, as `agent.send` does, and `Session.askAside` masks it b
 - `test/unit/finished-sessions.test.tsx`: the group "Finished" of the sidebar, and a new Session that opens at once.
 - `test/unit/session-tabs.test.tsx`, `test/unit/session-picker.test.tsx`, `test/e2e/session-picker.spec.ts`: the row of tabs,
   what is saved of it, its keys, and "All Sessions".
+- `test/unit/message-paste.test.tsx`: the line ends of a paste and of a draft, a paste put in as typed, ↑ and the values of Masking.
 - `test/unit/message-drafts.test.tsx`, `test/unit/draft-attachments.test.tsx`, `test/contract/agent-draft-images.test.ts`:
   the draft of a field, its attachments and the copies of its images.
 - `test/contract/session-close.test.ts`, `test/unit/session-node-drop.test.tsx`, `test/unit/orchestrator-node.test.tsx`: Close and
@@ -1324,6 +1357,9 @@ draws the same lines from them, from the next step after it connected.
 - **Quiet is a mark, not a status.** A file that stands still says nothing certain about the Subagent, so it stays `running`
   and only gets `quiet N min`. The threshold is the 10 minutes after which a Session's turn counts as quiet
   (`QUIET_MARK_MS` in `src/shared/agent/quiet.ts`).
+- **A tree keeps clear of the Nodes.** On the Canvas it shifts, right and down only, to the nearest place 24 px off the
+  Layout's Nodes and off the trees of the Sessions before its own. A change too far off to matter to a tree leaves it where it
+  is without a search, so moving one Node does not place every tree again.
 - **The status line comes from the live events, not the files.** A Claude Code Subagent's steps carry the id of its Agent call
   (`parentToolUseId`), in the foreground and the background alike; a file is read every few seconds and would lag. A Codex
   Subagent's items come on the Session's own connection with its thread's id, and the Codex driver gives its commands, file
@@ -1362,13 +1398,15 @@ Linked machine with a worfy that does not push is asked every 5 seconds while a 
 10, 20 and 40 seconds and then every minute. `SubagentReader` asks the worker
 thread of the transcript index, which keeps a cursor in each file and reads only what was appended since, and only for a file
 the file system's events say changed; it notes when each Subagent file last changed. An answer with nothing changed comes back
-as the one the main process already has, so the main process lists, states and reads no Subagent file. `SubagentReader` adds
+as the one the main process already has, so the main process lists, states and reads no Subagent file. An answer nobody asked
+about for 15 minutes is let go, and the next question reads it whole. `SubagentReader` adds
 `session-closed` when the Session's process is gone, and `buildSubagentTree` makes the tree.
 
 **Main tests.** `test/unit/subagents.test.ts`, `test/contract/claude-home-subagents.test.ts`,
 `test/contract/claude-home-subagents-link.test.ts`, `test/unit/subagent-trees.test.tsx`, `test/unit/subagent-nodes.test.tsx`,
-`test/unit/push-scheduler.test.ts`, `test/unit/pushed-channel.test.tsx`, `test/contract/push-channels.test.ts`,
-`test/e2e/subagent-tree.spec.ts`. The status line and the steps of a working Subagent: `test/unit/subagent-nodes.test.tsx`
+`test/unit/subagent-tree-places.test.tsx` (their places on the Canvas), `test/unit/push-scheduler.test.ts`,
+`test/unit/pushed-channel.test.tsx`, `test/contract/push-channels.test.ts`, `test/e2e/subagent-tree.spec.ts`. The status
+line and the steps of a working Subagent: `test/unit/subagent-nodes.test.tsx`
 (its Node, the rail, its row of the transcript), `test/unit/subagent-steps.test.tsx`, `test/unit/codex-items.test.ts` and
 `test/contract/codex-session.test.ts` (the steps of a Codex Subagent's thread).
 

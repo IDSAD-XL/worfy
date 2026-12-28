@@ -35,7 +35,7 @@ import './poll.css'
 // The texts are the agent's: they are drawn as Markdown or as plain text and run nothing, and a code block has no Run
 // (no `runId`). A poll is an answer in words, never a permission: a tool asks for its own (PermissionCard.tsx).
 
-type TextProps = Pick<MarkdownProps, 'projectId' | 'breaks' | 'rehypePlugins' | 'epicLinks'>
+type TextProps = Pick<MarkdownProps, 'projectId' | 'sessionDir' | 'breaks' | 'rehypePlugins' | 'epicLinks'>
 
 export interface AgentTextProps extends TextProps {
   text: string

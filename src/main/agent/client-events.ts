@@ -7,7 +7,8 @@
 // (HistoryMasker, src/main/agent/session/masking.ts): the output of a tool holds what the agent read itself, which
 // Masking never saw. Nothing is masked while no Linked machine listens. When the masking of an event fails, the event
 // does not go to a Linked machine, the log says so, and every window still gets it. Settings or a table that cannot be read
-// are no such failure: the event goes with NOT_SHOWN for each text, so a permission request is still seen there.
+// are no such failure: the event goes with NOT_SHOWN for each text, so a permission request is still seen there. The words
+// of its buttons are worfy's own and stay (labelForLinked): three buttons that read alike cannot be answered.
 //
 // A `delta` is a piece of a text still being written, and a value may be cut between two of them, so no piece is masked
 // alone (LinkedBlocks): a Linked machine gets the text by whole lines, masked from the start of the block, the last line
@@ -19,7 +20,7 @@
 // the history of a Schedule, the state of Autopilot — goes through linkedAnswer, and the error of a call through
 // errorTextForLinked (ticket 290).
 import { isAbsolute } from 'node:path'
-import type { AgentEvent, OpenRequestEvent } from '../../shared/agent/events'
+import { OWN_OPTION_LABELS, type AgentEvent, type OpenRequestEvent, type PermissionOption, type PermissionOptionKind } from '../../shared/agent/events'
 import type { QuestionPick } from '../../shared/agent/questions'
 import { agentEvent } from '../../shared/ipc/agent'
 import type { EventName, IpcContract } from '../../shared/ipc/channels'
@@ -271,9 +272,28 @@ export function viewForLinked<V extends ViewTexts>(sessions: MaskedSessions, own
   }
 }
 
+/** What the button of an option says when its label quotes a text that cannot be shown. */
+const LABEL_OF_KIND: Record<PermissionOptionKind, string> = { allow: 'Allow', allow_always: 'Always allow', deny: 'Deny' }
+
+/**
+ * The label of an option as a Linked machine gets it. One worfy wrote whole goes as it is, whatever the Project hides.
+ * One that quotes the agent (a host, a skill, a folder) goes `masked`; when that is NOT_SHOWN, by the option's kind.
+ */
+function labelForLinked({ label, kind }: PermissionOption, masked: string): string {
+  if (OWN_OPTION_LABELS.has(label)) return label
+  return masked === NOT_SHOWN ? LABEL_OF_KIND[kind] : masked
+}
+
+/** `event` of `session` as a Linked machine gets it. */
+function eventForLinked<E extends AgentEvent>(sessions: MaskedSessions, session: Session, event: E): E {
+  const masked = maskedForLinked(sessions, session, event, shapeOf(event))
+  if (event.type !== 'permission_request' || masked.type !== 'permission_request') return masked
+  return { ...masked, options: masked.options.map((option, index) => ({ ...option, label: labelForLinked(event.options[index]!, option.label) })) }
+}
+
 /** The open requests of `session` as a Linked machine gets them. */
 export const requestsForLinked = (sessions: MaskedSessions, session: Session): OpenRequestEvent[] =>
-  session.openRequests().map((request) => maskedForLinked(sessions, session, request, shapeOf(request)))
+  session.openRequests().map((request) => eventForLinked(sessions, session, request))
 
 /**
  * What the agent calls `name`, one of the `real` names as a Linked machine was shown them masked. A name it was not shown
@@ -440,7 +460,7 @@ export function everyClientSink(clients: Broadcast, sessions: () => MaskedSessio
   const linked = (sessionId: string, event: AgentEvent): AgentEvent | null => {
     const registry = sessions()
     const session = registry.get(sessionId)
-    if (event.type !== 'delta') return maskedForLinked(registry, session, event, shapeOf(event))
+    if (event.type !== 'delta') return eventForLinked(registry, session, event)
     return masks(registry) ? blocks.next(sessionId, event, () => linkedMasking(registry, session)) : event
   }
   return (sessionId, event) => {

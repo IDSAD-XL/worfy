@@ -48,6 +48,7 @@ vi.mock('../../src/renderer/projects/useProjects', () => ({ useReadOnly: () => m
 
 const { ProjectSettings } = await import('../../src/renderer/shell/ProjectSettings')
 const { CHECK_DELAY_MS } = await import('../../src/renderer/projects/EditProfile')
+const { commaItems } = await import('../../src/renderer/projects/profile-fields')
 const { acceptAgentEvent, useSessionLogs } = await import('../../src/renderer/session/store')
 const { acceptOrchestratorView } = await import('../../src/renderer/canvas/nodes/orchestrator-view')
 const { acceptSessionNodeView } = await import('../../src/renderer/session/node-sessions')
@@ -305,6 +306,42 @@ describe('Edit profile', () => {
     expect(calls('profileEdit.write')).toEqual([{ root: '/repos/shop', values: { ...VALUES, 'tickets.path': 'tickets/NN-*.md' }, expected: FP }])
     expect(screen.queryByTestId('edit-profile')).toBeNull()
     expect(screen.getByTestId('project-settings-profile-saved').textContent).toBe('Profile saved.')
+  })
+
+  it('a lens with a comma stays one item when another is typed beside it (worfy-polish ticket 546)', async () => {
+    const lenses = ['correctness (races, errors)', 'names, comments', 'tests']
+    main.answers['profileEdit.read'] = { ok: true, value: { ...READ, values: { ...VALUES, 'review.lenses': lenses } } }
+    const form = await openForm()
+    const field = input(form, 'Review lenses')
+    expect(field.value).toBe('correctness (races, errors), names, comments, tests')
+    fireEvent.change(field, { target: { value: `${field.value}, docs (pages, ADRs)` } })
+    await checked(form)
+    expect(lastCheck()['review.lenses']).toEqual([...lenses, 'docs (pages, ADRs)'])
+    fireEvent.change(field, { target: { value: 'names, comments and more, tests' } })
+    await checked(form)
+    expect(lastCheck()['review.lenses']).toEqual(['names', 'comments and more', 'tests'])
+  })
+
+  it.each([
+    ['', []],
+    [' , a,, b ,', ['a', 'b']],
+    ['a (b, c', ['a (b', 'c']],
+    ['a, bc', ['a', 'bc']],
+    ['x, a, b , y', ['x', 'a, b', 'y']],
+  ])('the items of %j, beside a known «a, b»', (typed, items) => {
+    expect(commaItems(typed, ['a, b'])).toEqual(items)
+  })
+
+  it.each([
+    ['cut at a bracket', ['races (reads', 'writes)', 'tests']],
+    ['that together read as another one', ['names', 'comments', 'names, comments']],
+    ['with the longer one first', ['names, comments', 'names', 'comments']],
+    ['twice the same', ['tests', 'docs', 'tests']],
+  ])('items %s stay as they were while one is typed at either end', (_name, known) => {
+    const shown = known.join(', ')
+    expect(commaItems(shown, known)).toEqual(known)
+    expect(commaItems(`${shown}, new (a, b)`, known)).toEqual([...known, 'new (a, b)'])
+    expect(commaItems(`new, ${shown}`, known)).toEqual(['new', ...known])
   })
 
   it('a value the write refuses shows its reason under the field, and nothing closes', async () => {
@@ -781,6 +818,72 @@ describe('Edit profile', () => {
     expect(within(form).getByTestId('edit-profile-message').textContent).toBe('Moved to Silent mode: 12 files, committed in the repository and in the Workflow folder.')
     expect(within(form).getByTestId('edit-profile-folder').textContent).toBe('/work/shop-workflow')
     expect(within(form).getByRole('button', { name: 'Move to Full mode…' })).toBeTruthy()
+  })
+
+  describe('Move to Silent mode of a Profile that says attribution "on" (worfy-polish ticket 546)', () => {
+    const ON: ProfileEditRead = { ...READ, values: { ...VALUES, attribution: 'on' } } as ProfileEditRead
+    const moved = (lines?: object): Answer => ({ ok: true, value: { status: 'moved', mode: 'silent', folder: '/h/shop', files: 2, warning: null, ignored: [], recovered: null, qmd: [], ...(lines === undefined ? {} : { attributionLines: lines }) } })
+    const open = async (): Promise<HTMLElement> => {
+      const form = await openForm()
+      fireEvent.click(within(form).getByRole('button', { name: /^Move to/u }))
+      return form
+    }
+    const run = async (form: HTMLElement): Promise<void> => {
+      await act(async () => {
+        fireEvent.click(within(form).getByRole('button', { name: 'Move files' }))
+      })
+    }
+
+    it('the confirmation says that the lines stay and offers to turn them off; left alone, nothing is asked for and the answer says it again', async () => {
+      main.answers['profileEdit.read'] = [{ ok: true, value: ON }]
+      main.answers['profileEdit.move'] = moved({ on: true, problem: null })
+      const form = await open()
+      expect(within(form).getByTestId('move-workflow-attribution').textContent).toContain('This Profile sets Attribution to on, so commits and pull requests go on carrying the Claude attribution lines in Silent mode too.')
+      expect(isTicked(within(form).getByRole('checkbox', { name: 'Turn the lines off' }))).toBe(false)
+      await run(form)
+      expect(calls('profileEdit.move')).toEqual([{ root: '/repos/shop', to: 'silent', folder: null, expected: FIXED_FP }])
+      await vi.waitFor(() => expect(within(form).getByTestId('edit-profile-message').textContent).toContain('Commits and pull requests still carry the Claude attribution lines: Attribution of this Profile is on.'))
+    })
+
+    it('ticked, the move turns them off', async () => {
+      main.answers['profileEdit.read'] = [{ ok: true, value: ON }]
+      main.answers['profileEdit.move'] = moved({ on: false, problem: null })
+      const form = await open()
+      fireEvent.click(within(form).getByRole('checkbox', { name: 'Turn the lines off' }))
+      await run(form)
+      expect(calls('profileEdit.move')).toEqual([{ root: '/repos/shop', to: 'silent', folder: null, expected: FIXED_FP, attribution: 'off' }])
+      await vi.waitFor(() => expect(within(form).getByTestId('edit-profile-message').textContent).toContain('The Claude attribution lines are off now.'))
+    })
+
+    it('a write that failed is said with its reason', async () => {
+      main.answers['profileEdit.read'] = [{ ok: true, value: ON }]
+      main.answers['profileEdit.move'] = moved({ on: true, problem: 'disk full' })
+      const form = await open()
+      await run(form)
+      await vi.waitFor(() => expect(within(form).getByTestId('edit-profile-message').textContent).toContain('The Claude attribution lines could not be turned off (disk full): set Attribution to off in this form.'))
+    })
+
+    it('Cancel takes the choice back: the confirmation opens again with the lines left on', async () => {
+      main.answers['profileEdit.read'] = [{ ok: true, value: ON }]
+      const form = await open()
+      const box = (): HTMLElement => within(form).getByRole('checkbox', { name: 'Turn the lines off' })
+      fireEvent.click(box())
+      expect(isTicked(box())).toBe(true)
+      fireEvent.click(within(within(form).getByTestId('move-workflow')).getByRole('button', { name: 'Cancel' }))
+      expect(within(form).queryByTestId('move-workflow-attribution')).toBeNull()
+      fireEvent.click(within(form).getByRole('button', { name: /^Move to/u }))
+      expect(isTicked(box())).toBe(false)
+    })
+
+    it.each([
+      ['off, to Silent mode', READ],
+      ['absent, to Silent mode', { ...READ, values: { ...VALUES, attribution: null } } as ProfileEditRead],
+      ['on, to Full mode', { ...ON, fixed: { mode: 'silent', 'workflow.folder': '/w' } } as ProfileEditRead],
+    ])('attribution %s: no question', async (_what, value) => {
+      main.answers['profileEdit.read'] = [{ ok: true, value }]
+      const form = await open()
+      expect(within(form).queryByTestId('move-workflow-attribution')).toBeNull()
+    })
   })
 
   it('Move to Full mode: the confirmation says when the Tickets show, and the answer names the main branch that lacks the commit', async () => {

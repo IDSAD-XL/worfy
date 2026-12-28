@@ -222,6 +222,11 @@ jq -e '[.marks[].at | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{
 [ "$(calls)" = 0 ] && ok "silent: gh is never called" || bad "silent: gh called: $(cat "$GH_LOG")"
 [ "$(ls -A "$HH/runs/quiet/marks")" = "shopfront-02.json" ] && ok "silent: no temporary or lock file left next to it" || bad "silent: left: $(ls -A "$HH/runs/quiet/marks")"
 [ -z "$(git -C "$T/r/quiet" status --porcelain)" ] && ok "silent: nothing written into the repository" || bad "silent: the repository changed: $(git -C "$T/r/quiet" status --porcelain)"
+# a marks file another process reads (Windows: rename answers EPERM for that moment): the mark waits and is written
+FIXTURES="$(cd "$(dirname "$0")/fixtures" && { pwd -W 2>/dev/null || pwd -P; })"; cp "$M" "$T/marks-before"; : >"$T/busy.log"
+(export BUSY_RENAMES=3 BUSY_TARGET=shopfront-02.json BUSY_LOG="$T/busy.log" NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--require \"$FIXTURES/busy-rename.cjs\""; tk "$T/r/quiet" mark shopfront 02 review success --sha "$SHA"); rc=$?
+[ "$rc" -eq 0 ] && [ "$(jq '.marks | length' "$M")" = 4 ] && [ "$(grep -c try "$T/busy.log")" = 4 ] && ok "silent: a busy marks file is waited for" || bad "silent: busy marks file: exit $rc, $(grep -c try "$T/busy.log") tries, $(cat "$T/out")"
+cp "$T/marks-before" "$M"
 # a broken marks file is not overwritten: the marks in it would be lost
 cp "$M" "$T/good.json"; printf '{"epic":' >"$M"
 tk "$T/r/quiet" mark shopfront 02 review success --sha "$SHA"; rc=$?

@@ -294,7 +294,8 @@ zoom. Under it the hand-offs are listed, each ending in "done" or "dropped — <
   "Failed" with that reason, before the request: whose comments are the verdicts is then not known.
 - **The progress bar.** On the Canvas it is a panel under the button, over the frame and the cards; in Pull requests it
   takes the button's place. It shows "Building story…", the last three lines of what the agent reads ("Starting…"
-  before the first) and **Stop**. A build ends as "Stopped" ("No story was written."), "Not available" with the
+  before the first) and **Stop**. A Stop that did not go through — the link is lost, or no such build runs any more — says
+  `Stop did not go through: …` under the lines, and **Stop** can be pressed again. A build ends as "Stopped" ("No story was written."), "Not available" with the
   Vendor's reason, or "Failed" with the reason; **Close** clears the bar. When it is done the Story view opens on the
   story.
 - **It runs to its end.** Only **Stop** (or quitting worfy) ends a build. Picking another PR, switching the view or
@@ -319,7 +320,8 @@ zoom. Under it the hand-offs are listed, each ending in "done" or "dropped — <
 question**, open a field after them: "Question about line N" or "Question about lines A–B", with **Cancel** and
 **Ask** (⌘↩ or Ctrl+↩). Esc closes the field; the view stays.
 
-- While the agent answers, a progress bar with "Answering…", its last lines and **Stop** stands in the field's place.
+- While the agent answers, a progress bar with "Answering…", its last lines and **Stop** stands in the field's place. A
+  Stop that did not go through is said there as in the bar of a build, in the story's words, and can be pressed again.
 - The answer shows after the last line asked about: the question, what the answer rests on — **Code**, **Story**,
   **PR text**, **Review verdict**, or "no support" in the story's words — the agent's text, and the lines it quotes as
   `path:line`, with the commit in the tooltip.
@@ -333,11 +335,14 @@ question**, open a field after them: "Question about line N" or "Question about 
 **Check yourself.** A story with questions ends with the screen "Check yourself", marked "Optional": "Nothing depends
 on the answers." Each question has a field for an answer in the person's own words, **I don't know** and **Check**
 (⌘↩ or Ctrl+↩). The right answer stays hidden until one of them is given, then shows with the lines it rests on; a line that a
-step of the story shows opens that step. A story without questions has no such screen.
+step of the story shows opens that step. A story without questions has no such screen. When the answer could not be saved,
+the question comes back with the text in its field and "The answer was not saved: …" with the reason over it; **Check**
+sends it again.
 
 **Read marks.** Every screen shown is marked read in the bar of segments. With a Project the marks and the answers of
 "Check yourself" are kept in `stories.json` of worfy's data, never in the repository, so after a restart the story opens
-with its read screens marked. A step's mark names its Ticket and its number in that Ticket's chapter, so a chapter of
+with its read screens marked. When main could not say what it keeps, the window asks again at the next screen and the next
+answer. A step's mark names its Ticket and its number in that Ticket's chapter, so a chapter of
 an Epic story that becomes ready later moves no mark. Nothing depends on the marks.
 
 #### On a Linked machine
@@ -345,8 +350,9 @@ an Epic story that becomes ready later moves no mark. Nothing depends on the mar
 A window that shows a Project of a Linked machine ([Link](link.md)) sends every call of the Story view to that Machine:
 the stories, `stories.json`, `gh`, the Vendor and the checkout are its. Opening and reading a story, its code, its
 answers and its marks are reading, open with read-only access. Building a story, asking about lines, keeping a read mark
-or an answer of "Check yourself" and Stop are writing: with read-only access the link refuses them. The build buttons
-are then inactive with the reason, and so is the switch **Code stories for PRs**, which still shows the value.
+or an answer of "Check yourself" and Stop are writing: with read-only access the link refuses them. The build buttons and
+the two buttons of a "Check yourself" question are then inactive with the reason, and so is the switch **Code stories for
+PRs**, which still shows the value; the screens read are marked in the window only.
 
 A build takes longer than the 30 seconds a call over the link waits for its answer. When the answer is lost — "did not
 answer in time" or "is unreachable" — the window asks the Machine for the build under way and shows it in the bar to its

@@ -20,6 +20,7 @@
 - `/worfy:epic-wave wave N of epic X` (также `run wave N of epic X`): run по тем
   Ticket-ам строки N таблицы Waves в `spec.md` Epic-а, которые ещё не выполнены. В таблице может быть одна строка на
   Ticket (`Ticket | Files | Wave`) или одна строка на Wave (`Wave | Tickets`, со списками и диапазонами вроде `11–19`).
+  Ячейки читаются так, как их рисует GitHub: `\|` — знак внутри ячейки, а таблица в блоке кода — пример.
   Таблица, которая не читается или в которой нет Wave N, даёт отказ с просьбой назвать Ticket-ы:
   «name the Tickets: tickets NN, NN of epic X».
 - `/worfy:epic-wave epic X`: весь Epic. `/worfy:epic-wave X` тоже, если у Project-а есть Epic X.

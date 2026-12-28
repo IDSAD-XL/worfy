@@ -32,15 +32,17 @@ import {
   type InWindowNotices,
 } from '../../shared/assistant/settings'
 import type { AppSettingsPatch } from '../../shared/settings/app-settings'
+import { tokensFine } from '../../shared/usage/tokens-text'
 import { forgetRule } from '../assistant/useAssistant'
 import { useNow } from '../limits/useLimits'
+import { useKeptFocus } from '../theme/kept-focus'
 import { Tab, TabList, TabPanel, Tabs } from '../theme/kit/Tabs'
 import { ToggleGroup, ToggleGroupItem } from '../theme/kit/ToggleGroup'
 import { Select, type SelectOption } from '../theme/Select'
 import './assistant-settings.css'
 import { SettingRow, SettingSwitch } from './controls'
 import { setAppSettings, useAppSettings } from './useAppSettings'
-import { failureLine, limitsWaitLine, onSinceText, timeText, tokensText } from './assistant-settings-format'
+import { failureLine, limitsWaitLine, onSinceText, timeText } from './assistant-settings-format'
 import { checkNow, configureDuty, resumeDuty, setPauseAfter, useAssistantSettings } from './useAssistantSettings'
 import { useSettingsShown, type SettingsRow, type SettingsRows } from './search'
 import type { SettingsGroup, SettingsIconName } from './sections'
@@ -438,7 +440,7 @@ function Usage({ view }: { view: AssistantSettingsView }): ReactElement {
         </div>
         <div className="w-asst-set__stats">
           <div>
-            <b>{tokensText(period.total.tokens)}</b> tokens, every call counted
+            <b>{tokensFine(period.total.tokens)}</b> tokens, every call counted
           </div>
           {view.usage.shares.map((share) => (
             <div key={share.window} data-testid="assistant-share" data-window={share.window} data-method={share.method}>
@@ -455,14 +457,14 @@ function Usage({ view }: { view: AssistantSettingsView }): ReactElement {
             <span>
               {row.label} <span className="w-asst-set__muted">{row.detail}</span>
             </span>
-            <span className="w-mono">{tokensText(row.tokens)}</span>
+            <span className="w-mono">{tokensFine(row.tokens)}</span>
           </div>
         ))}
         {range === 'day' && period.wakes.byWake.length > 0 ? (
           <div className="w-asst-set__wakes">
             {period.wakes.byWake.map((wake) => (
               <span key={wake.id}>
-                {timeText(wake.at)} {wake.urgent ? 'urgent' : 'batched'} · {tokensText(wake.tokens)}
+                {timeText(wake.at)} {wake.urgent ? 'urgent' : 'batched'} · {tokensFine(wake.tokens)}
               </span>
             ))}
           </div>
@@ -487,6 +489,8 @@ function Usage({ view }: { view: AssistantSettingsView }): ReactElement {
 }
 
 function Memory({ view }: { view: AssistantSettingsView }): ReactElement {
+  // Delete takes its rule away, and nothing brings it back: the next rule, not its Delete, has the focus, or without one the tab.
+  useKeptFocus({ in: '.w-asst-set__rule', rows: '.w-asst-set__rule', or: () => document.querySelector<HTMLElement>('.w-asst-set__tabs [aria-selected="true"]') })
   if (view.rules.length === 0) return <p className="w-asst-set__note" data-setting={MEMORY.label}>No rules yet. A dislike on an item writes one here.</p>
   return (
     <>

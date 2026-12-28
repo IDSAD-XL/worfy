@@ -24,9 +24,9 @@
 // Nothing here writes, and no server's configuration leaves memory.
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
-import { homedir } from 'node:os'
 import { posix, win32 } from 'node:path'
 import type { McpServerConfig } from '@anthropic-ai/claude-agent-sdk'
+import { homedirIn } from '../../agent/home-folder'
 
 type Env = Readonly<Record<string, string | undefined>>
 
@@ -117,17 +117,22 @@ export function gitRootOf(folder: string, platform: NodeJS.Platform = process.pl
   return root === null ? null : { root, link: disk.read(path.join(root, '.git')) }
 }
 
-/** The user's .claude.json as Claude Code started with `env` reads it: in CLAUDE_CONFIG_DIR when set, else in HOME. */
-function claudeJsonPath(env: Env): string {
-  const path = process.platform === 'win32' ? win32 : posix
+/** The user's .claude.json as Claude Code started with `env` reads it: in CLAUDE_CONFIG_DIR when set, else in its home folder (homedirIn). */
+export function claudeJsonPath(env: Env, platform: NodeJS.Platform = process.platform): string {
+  const path = platform === 'win32' ? win32 : posix
   if (env.CLAUDE_CONFIG_DIR) return path.join(path.resolve(env.CLAUDE_CONFIG_DIR), '.claude.json')
-  return path.join(env.HOME ?? homedir(), '.claude.json')
+  return path.join(homedirIn(env, platform), '.claude.json')
+}
+
+/** The object in the text of a JSON file, or null. Windows PowerShell 5 starts a UTF-8 file with a byte order mark, which JSON.parse refuses. */
+function recordIn(text: string): Record<string, unknown> | null {
+  const parsed: unknown = JSON.parse(text.replace(/^\uFEFF/u, ''))
+  return isRecord(parsed) ? parsed : null
 }
 
 function readJson(file: string): Record<string, unknown> | null {
   try {
-    const parsed: unknown = JSON.parse(readFileSync(file, 'utf8'))
-    return isRecord(parsed) ? parsed : null
+    return recordIn(readFileSync(file, 'utf8'))
   } catch {
     return null
   }
@@ -187,9 +192,7 @@ export async function configuredServerNames(folder: string, env: Env, { limitMs 
   const read = async (file: string): Promise<Record<string, unknown> | null> => {
     try {
       const text = await Promise.race([textOf(file), late])
-      // Windows PowerShell 5 starts a UTF-8 file with a byte order mark, which JSON.parse refuses.
-      const parsed: unknown = text === null ? null : JSON.parse(text.replace(/^\uFEFF/u, ''))
-      return isRecord(parsed) ? parsed : null
+      return text === null ? null : recordIn(text)
     } catch {
       return null
     }

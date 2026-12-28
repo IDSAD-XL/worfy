@@ -3,10 +3,14 @@
 // of `thread/read` as transcript entries; the rows of a Codex Session's slash menu and what a message
 // that starts with one of them sends. The app-server itself is the contract test's
 // (test/contract/codex-history.test.ts, test/contract/codex-session.test.ts).
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { oneLineTitle } from '../../src/main/claude-home/registry'
 import { codexCommandOf, codexSlashCommands, CODEX_BUILT_IN_COMMANDS, slashName } from '../../src/main/vendors/codex/commands'
-import { codexHistorySessions, codexOldTurn, codexTranscript, CUT_OFF_TEXT } from '../../src/main/vendors/codex/history'
+import { codexHistorySessions, codexOldTurn, codexTranscript } from '../../src/main/vendors/codex/history'
+import { CodexItems, CUT_OFF_TEXT } from '../../src/main/vendors/codex/items'
+import type { ServerNotification } from '../../src/main/vendors/codex/protocol/ts/ServerNotification'
 import type { Thread } from '../../src/main/vendors/codex/protocol/ts/v2/Thread'
 import type { SkillMetadata } from '../../src/main/vendors/codex/protocol/ts/v2/SkillMetadata'
 import { userInput } from '../../src/main/vendors/codex/session'
@@ -165,6 +169,73 @@ describe('a thread of thread/read as transcript entries', () => {
   })
 })
 
+// After a restart the message of a turn that failed stood with nothing under it.
+describe('how a turn of thread/read ended (worfy-polish ticket 529)', () => {
+  const steps = (name: string) =>
+    readFileSync(join(import.meta.dirname, '..', 'fixtures', 'codex-messages', `${name}.jsonl`), 'utf8')
+      .split(/\r?\n/)
+      .filter((line) => line.trim() !== '')
+      .map((line) => JSON.parse(line) as { notify?: string; expect?: string; params: { turn: Thread['turns'][number] & { error: { message: string }; completedAt: number } }; result: { thread: Thread } })
+  const message = { type: 'userMessage', id: 'u1', clientId: null, content: [{ type: 'text', text: 'Reply with one word.', text_elements: [] }], startedAtMs: 1793682812000, completedAtMs: 1793682812000 }
+  const ended = (turn: object, items: object[] = [message]) => codexTranscript(thread({ id: 'thr_1', cwd: '/p', turns: [{ ...turn, items }] as unknown as Thread['turns'] }))
+
+  it('the failed turn of the live recording ends with its reason, as in the live chat, at the time it failed', () => {
+    const turn = steps('turn-failed').find(({ notify }) => notify === 'turn/completed')!.params.turn
+    const live = steps('turn-failed').flatMap(({ notify, params }) => (notify === undefined ? [] : [{ method: notify, params } as unknown as ServerNotification]))
+    const items = new CodexItems({ threadId: () => 'thr_1', cwd: () => '/p', version: () => '0.166.0', model: () => 'model-a', preset: () => 'auto' })
+    const said = live.flatMap((each) => items.take(each)).find((event) => event.type === 'result')
+    const last = ended(turn).at(-1)
+    expect(last?.event).toMatchObject({ type: 'result', isError: true, interrupted: false, error: (said as { error: string }).error })
+    expect(last?.event).toMatchObject({ error: expect.stringContaining(turn.error.message) })
+    expect(last).toMatchObject({ timestamp: new Date(turn.completedAt * 1000).toISOString(), sidechain: false })
+  })
+
+  it('an interrupted turn says so at the time it ended', () => {
+    const turn = steps('interrupt').find(({ notify }) => notify === 'turn/completed')!.params.turn
+    const entries = ended(turn)
+    expect(entries.map(({ event }) => event.type)).toEqual(['notice', 'result'])
+    expect(entries.at(-1)).toMatchObject({ timestamp: new Date(turn.completedAt * 1000).toISOString(), event: { interrupted: true, error: 'The turn was interrupted.' } })
+  })
+
+  // An app-server that does not run the turn reads it so: threads.jsonl, the turn inside the /review.
+  describe('a turn whose end is not recorded: interrupted, with no end time and no error', () => {
+    const open = { id: 'turn_1', rootTurnId: 'turn_1', status: 'interrupted', error: null, startedAt: 1793682811, completedAt: null, durationMs: null }
+    const command = { type: 'commandExecution', id: 'c1', command: 'pnpm test', commandActions: [], cwd: '/p', exitCode: null, aggregatedOutput: null, durationMs: null, status: 'inProgress', startedAtMs: 1793682813000, completedAtMs: null }
+    const review = { type: 'enteredReviewMode', id: 'r1', review: 'current changes', startedAtMs: 1793682811000, completedAtMs: 1793682811000 }
+    const read = (...turns: object[]) => codexTranscript(thread({ id: 'thr_1', cwd: '/p', turns: turns as unknown as Thread['turns'] })).map(({ event }) => event)
+
+    it('the last one may run in a terminal: no result, and its command runs', () => {
+      expect(read({ ...open, items: [message, command] }).map(({ type }) => type)).toEqual(['notice', 'tool_use'])
+    })
+
+    it('one with a later turn was interrupted, at the time of its last item, and its command was cut off', () => {
+      const later = { ...open, id: 'turn_2', rootTurnId: 'turn_2', status: 'completed', completedAt: 1793682900, items: [] }
+      expect(read({ ...open, items: [message, command] }, later)).toMatchObject([{ type: 'notice' }, { type: 'tool_use' }, { type: 'tool_result', cutOff: true }, { type: 'result', interrupted: true }])
+      expect(codexTranscript(thread({ id: 'thr_1', cwd: '/p', turns: [{ ...open, items: [message] }, later] as unknown as Thread['turns'] })).at(-1)?.timestamp).toBe(new Date(message.completedAtMs).toISOString())
+    })
+
+    it('one with an error has ended', () => {
+      expect(read({ ...open, error: { message: 'Stopped.', codexErrorInfo: null, additionalDetails: null }, items: [message] }).at(-1)).toMatchObject({ type: 'result', interrupted: true })
+    })
+
+    it('the turn inside a /review runs while the review does, and its command was cut off once the review is over', () => {
+      const inner = { ...open, id: 'turn_in', items: [command] }
+      expect(read(inner, { ...open, items: [review] }).filter(({ type }) => type === 'tool_result' || type === 'result')).toEqual([])
+      const over = { ...open, status: 'completed', completedAt: 1793682900, items: [review] }
+      expect(read(inner, over).filter(({ type }) => type === 'tool_result' || type === 'result')).toMatchObject([{ type: 'tool_result', cutOff: true }])
+    })
+  })
+
+  it('the live recording of a whole thread: turns that completed, and the turn inside a /review, end with nothing', () => {
+    const recorded = steps('threads').find((step) => step.expect === 'thread/read')!.result.thread
+    expect(recorded.turns.some(({ status }) => status === 'interrupted')).toBe(true)
+    expect(codexTranscript(recorded).filter(({ event }) => event.type === 'result')).toEqual([])
+    // The same inner turn whose root is no review: a turn the person cut off.
+    const inner = recorded.turns.find(({ status }) => status === 'interrupted') as Thread['turns'][number]
+    expect(codexTranscript({ ...recorded, turns: [inner, recorded.turns[0]!] }).find(({ event }) => event.type === 'result')?.event).toMatchObject({ type: 'result', interrupted: true })
+  })
+})
+
 // A command worfy was killed in the middle of read as one that ended, so a restart went on without a word of it.
 describe('a call Codex never ended (worfy-polish ticket 504)', () => {
   const kinds = {
@@ -178,11 +249,14 @@ describe('a call Codex never ended (worfy-polish ticket 504)', () => {
         id: 'thr_1',
         cwd: '/p',
         turns: [
-          { id: 'turn_1', items: [{ ...item, id: 'c1', status, startedAtMs: 1793000001000, completedAtMs: null }], status: over.turn ?? 'interrupted', error: null, startedAt: 1793000000, completedAt: null, durationMs: null },
+          { id: 'turn_1', items: [{ ...item, id: 'c1', status, startedAtMs: 1793000001000, completedAtMs: null }], status: over.turn ?? 'interrupted', error: null, startedAt: 1793000000, completedAt: over.turn === undefined ? 1793000050 : null, durationMs: null },
           ...(over.later === true ? [{ id: 'turn_2', items: [], status: 'inProgress', error: null, startedAt: 1793000100, completedAt: null, durationMs: null }] : []),
         ] as unknown as Thread['turns'],
       }),
-    ).map((entry) => entry.event)
+    )
+      .map((entry) => entry.event)
+      // How the turn ended is of the tests above.
+      .filter((event) => event.type !== 'result')
 
   for (const [kind, item] of Object.entries(kinds)) {
     it(`${kind}: its end says it was cut off, and it counts as a call without a result`, () => {

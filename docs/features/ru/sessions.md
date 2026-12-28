@@ -1,6 +1,6 @@
 # Sessions
 
-> Перевод [английской версии](../sessions.md), commit `same-pr`.
+> Перевод [английской версии](../sessions.md), commit `99930c06`.
 
 Два Feature. **Session** — один разговор с агентом одного Vendor-а, Claude Code или Codex. **Subagent** — агент, которого
 запустила Session. Transcript, Claude home, Memory и Limits описаны на странице [Transcripts and usage](transcripts-and-usage.md).
@@ -121,7 +121,8 @@ Session, которую пользователь запустил вручную
 Autopilot-а начал тем временем другую сессию; при run-е — когда run кончится. Orchestrator, который не продолжает,
 только записывается в log и получает свою очередь обратно придержанной. Тот, который не открылся и очереди не имел,
 пробуется снова при следующем старте worfy. Пока он не может (не открывается, его сессию ведёт другая программа, его занял run
-Autopilot-а), очередь ждёт в `live-sessions.json` снятия паузы, конца run-а или следующего старта worfy. Тот, чей агент ещё
+Autopilot-а), очередь ждёт в `live-sessions.json` снятия паузы, конца run-а или следующего старта worfy. Что происходит,
+когда этот файл не читается: [Storage и диагностика](storage-and-diagnostics.md#behaviour). Тот, чей агент ещё
 не назвал свою сессию, получает свою очередь обратно придержанной и никакого сообщения. Так же и Orchestrator, который
 открывается на новой сессии, потому что его Project называет другой Vendor или другой [аккаунт](projects.md), чем до
 перезапуска: сообщение и очередь принадлежат прежней сессии. Это верно и при снятии паузы Project-а.
@@ -166,10 +167,9 @@ Vendor Node-а. «New session» отклоняет Vendor, который эта
 
 **Новая Session сразу открывается.** «New session» и «Product Session» в sidebar и их команды в Command palette показывают
 Session view новой Session с фокусом в поле ввода. Её Node, как и раньше, стоит на Canvas. Отказ называет причину там, где
-её просили, — в разделе или в Command palette, — и вид не меняет. Если Вы перешли в другой Project раньше, чем Session
-появилась, Вы остаётесь там, а Session ждёт на своём Canvas. Диалог или Command palette, которые Вы открыли тем временем,
-сохраняют фокус. Session, которую запустил Schedule, Autopilot или агент, вид
-не меняет.
+Session просили, — в разделе или в Command palette, — и вид не меняет. Если Вы перешли в другой Project раньше, чем
+Session появилась, Вы остаётесь там, а Session ждёт на своём Canvas. Диалог или Command palette, которые Вы открыли
+тем временем, сохраняют фокус. Session, которую запустил Schedule, Autopilot или агент, вид не меняет.
 
 **Product Session.** Product Session — Session вида `product`, советник Product owner-а, отдельно от Session-ов
 разработки. Её запускают кнопка «Product Session» в разделе Sessions sidebar, рядом с «New session» под его заголовком, и
@@ -255,7 +255,9 @@ this Session is still running, and a Restart would end it. Try again once it fin
 прерывает тихий turn само. На экране только для чтения обе кнопки видны и ничего не делают.
 
 **Отправка.** Return отправляет, Shift+Return начинает новую строку. ↑ и ↓ в пустом поле ходят по истории отправленных
-сообщений. Поле растёт до 200 пикселей. Пустое сообщение без вложений отклоняется. Неудачная отправка возвращает в поле
+сообщений, в том числе отправленных до перезапуска worfy, — насколько загружен чат. Значение, с которым сообщение ушло как есть,
+возвращается своим placeholder-ом. Команда, запущенная в терминале через `!`, её вывод и summary, которое агент пишет при сжатии контекста, — не сообщения, ↑ их
+пропускает. Ходить по истории можно, когда worfy прочитал таблицу Masking этой Session. Поле растёт до 200 пикселей. Пустое сообщение без вложений отклоняется. Неудачная отправка возвращает в поле
 текст и chip-ы вложений и ставит их перед тем, что тем временем набрали и приложили: два текста разделяет пустая строка, а в
 однострочном поле Session Node на Canvas — пробел. Два отклонённых сообщения возвращаются в том порядке, в каком их
 отправили, пока первое стоит в поле таким, каким вернулось; если его уже правили, второе встаёт перед ним. Сообщение,
@@ -291,7 +293,7 @@ Orchestrator-е под Autopilot, run которого об этом не узн
 вопрос стоит над полем с причиной. Так же — с вопросом к Linked machine, которая не ответила вовремя: он мог дойти, и
 поздний ответ всё равно занимает своё место. Вопрос маскируется так же, как сообщение, по уровню, который для него стоит у
 щита, а «Send as is» отдаёт агенту настоящее значение; строка для модели о placeholder-ах вместе с ним не идёт. К
-отклонённому вопросу, который вернулся в поле, возвращается и его выбор.
+отклонённому вопросу, который вернулся в поле, возвращается и выбор Masking для него.
 
 **Черновик.** Набранный и не отправленный текст остаётся в поле как черновик, вместе с приложенными к нему файлами и
 изображениями. Он на месте после другого view, другой Session
@@ -361,12 +363,24 @@ Restart так и не начался. Сам worfy его повторно не
 Orchestrator, сохранённый разговор которого агент больше не находит, начинает новый, и его новая Session получает ждущие
 сообщения в их порядке, придержанными: они написаны для старого разговора, поэтому отправлять ли их, решает человек.
 
-**Закрытие.** Пользователь не может закрыть Session в `busy`: «The Session is in a turn: Interrupt it before closing».
-Закрытие Session у live Session Node оставляет сам Node, и он предлагает Resume. Сообщение, отправленное такому Node, сначала
-делает Resume; так же работает брошенный на него файл.
+**Закрытие.** Пользователь не может закрыть Session, turn которой работает: «The Session is in a turn: Interrupt it
+before closing». Это Session в `busy` и Session в `needs_permission`, turn которой работает дальше, пока вопрос
+Subagent-а в фоне ждёт ответа; turn, который только ждёт ответа пользователя, кончается вместе с Session. Interrupt на
+Node есть в обоих состояниях. Живые background task-и кончаются вместе с процессом агента, поэтому Close сначала
+спрашивает: «2 background tasks of this Session are still running, and closing it would end them.» **Close anyway**
+закрывает, так что зависший task не держит Session открытой; если живых task-ов к этому времени больше, чем назвал
+вопрос, закрытие отклоняется с новым числом. «New Orchestrator Session» следует тому же правилу. Когда закрывает сам
+worfy, вопроса нет: это Autopilot, scheduled run, Remove project, смена аккаунта Vendor-а и Quit. О Subagent-ах Codex,
+которые работают после turn-а, worfy не знает, поэтому там Close ничего не спрашивает.
+
+Закрытие Session у live Session Node оставляет сам Node, и он предлагает Resume. Сообщение, отправленное такому Node или
+в его Session view, сначала делает Resume; так же работает файл, брошенный на Node. Процесс закрытой Session может
+прожить ещё несколько секунд: новый стартует, когда тот завершится, а сообщение ждёт нового.
 
 **Resume.** Продолжается только законченная Session, потому что два процесса не должны писать один transcript. Она
-продолжается в папке, записанной в transcript-е, а если такой нет — в корне Project-а. У отказов такие подписи:
+продолжается в папке, записанной в transcript-е, а если такой нет — в корне Project-а. Node, который
+удалили, пока worfy ещё читает историю, Session не получает: Resume кончается словами «… was removed from the Canvas before its
+Session resumed», а Resume из истории создаёт новый Node. У отказов такие подписи:
 
 | Причина | Подпись |
 | ------- | ------- |
@@ -440,9 +454,10 @@ transcript-а; prompt — когда агент на него ответил.
 **Sidebar и история.** Раздел Sessions в sidebar показывает live Session-ы активного Project-а, «New session» и историю. Под
 «All Projects» переключателя Project-ов в sidebar следуют live Session-ы каждого другого Project-а этой Machine, каждый
 Project под своим именем. Клик по такой Session сначала открывает её Project, затем саму Session (см.
-[App shell](app-shell.md)). Иконка в rail считает занятые Session-ы тех Project-ов, которые показывает переключатель. Popover
+[App shell](app-shell.md)). Если скрытый или архивный Node выбранной Session не удалось вернуть, причину называет toast. Иконка в rail считает занятые Session-ы тех Project-ов, которые показывает переключатель. Popover
 истории показывает до 100 прошлых Session-ов, новые сверху, у каждой Show, Resume и источник: worfy, desktop или terminal.
-Show ставит read-only Node на Canvas или переходит к Node, который у Session уже есть. Заголовок — последний custom title,
+Show ставит read-only Node на Canvas или переходит к Node, который у Session уже есть. При отказе main
+popover остаётся открытым, а причина стоит под строкой. Заголовок — последний custom title,
 затем AI title, затем первый prompt.
 
 **Законченные Session-ы в sidebar.** Под live Session-ами открытого Project-а стоит группа «Finished»: его Session-ы, у
@@ -454,7 +469,7 @@ Project-ов под «All Projects» её нет. Codex thread, который �
 работать в своём терминале.
 
 Иконка коробки рядом со строкой — Archive: Session уходит с Canvas, ничего не удаляется, как при Archive на её Node
-([Canvas](canvas.md#node-and-layout), Archive). Это один шаг ⌘Z, а фокус переходит на следующую строку. «Archive all» в
+([Canvas](canvas.md#node-и-layout), Archive). Это один шаг ⌘Z, а фокус переходит на следующую строку. «Archive all» в
 заголовке группы берёт всех, кого можно, и те строки, которые не показаны, любого возраста, одним шагом ⌘Z и с toast-ом
 «Archived N finished sessions» и Undo. Session, которую автоматический архив оставляет, говорит почему: «kept», «pinned»,
 «Product Session» или «interrupted», если её оборвал перезапуск. Первые две нельзя убрать, пока Вы не снимете Keep или
@@ -482,6 +497,16 @@ running in Claude desktop», а Resume возвращается, когда эт
 из Codex, а его ответы подписаны `codex`. Resume такого Node-а или его строки в истории продолжает тот же thread Codex на live
 Node на его месте; для thread-а, который запустил не worfy, сначала спрашивается «This Session may be open in a terminal», с
 Cancel и «Resume anyway».
+
+Открытый transcript Codex Session следует за ней: worfy читает thread снова, когда список Codex впервые называет Session,
+например сразу после запуска, и когда список даёт ей другое время изменения, поэтому добавленное в терминале видно примерно
+через минуту. Место чтения остаётся, а вызов, который за это время закончился, получает результат в своей строке. Session,
+которая стоит, снова не читается. Когда Codex не отвечает, текст на экране остаётся, а следующий список пробует ещё раз.
+Открытый Sequence так же следует за своим последним ходом. Когда Session становится живой в открытом view, её thread читается
+ещё раз, и дальше чат идёт по живым событиям. Ход, который упал или был прерван, говорит об этом в конце, с причиной от
+Codex, и после перезапуска тоже. У последнего хода thread-а конец может быть не записан: о ходе, который работает в
+терминале, и о ходе, который убили, Codex говорит одно и то же. worfy показывает такой ход работающим, а его открытый вызов —
+идущим, до следующего хода этого thread-а.
 
 **Model, effort и permission mode.** Три picker-а стоят под полем ввода; шапка их не повторяет. Tooltip picker-а
 говорит то, что Session сообщила о себе: полное имя модели, на которой она работает (`claude-opus-5-6`), уровень, на котором
@@ -575,6 +600,9 @@ Auto-approval, вместо этого говорит, почему он ждё�
 Запрос отменяется по Interrupt, при закрытии Session, при crash и когда его прерывает сам Claude Code. Карточка тогда
 показывает Allowed, Always allowed in this Session, Denied или Cancelled.
 
+Если нажатие на кнопку не удалось, карточка пишет почему под кнопками, пока запрос не решён. Если связь с Linked machine
+потеряла то, чем кончилось нажатие, карточка, в том числе карточка вопроса, и toast вопроса говорят, что ответ мог дойти.
+
 Вызов canvas tool-а `profile_propose` сам ничего не спрашивает. Вместо этого предложение, которое он делает, — запрос с
 Accept и Decline, в любом permission mode ([Cards](cards.md)).
 
@@ -588,7 +616,7 @@ all». Кнопки — Accept и Decline; после ответа карточ�
 tool-а. Запрос этого tool-а, вход которого имеет другую форму, рисуется как любой запрос, со входом как JSON.
 
 **Вопросы.** AskUserQuestion из Claude Code становится карточкой вопроса в любом permission mode. Она показывает по одному
-вопросу, с Back и Next. Варианты — кнопки с описаниями или переключатели, когда можно выбрать несколько. «Other» принимает
+вопросу, с Back и Next, и сохраняет переносы строк в его тексте. Варианты — кнопки с описаниями или переключатели, когда можно выбрать несколько. «Other» принимает
 слова пользователя. 1–4 выбирают вариант, Enter идёт дальше. «Submit» работает, когда на все вопросы есть ответ. «Decline»
 отклоняет вызов. «Always allow» у карточки нет. Выбранное и набранное в карточке остаётся, пока на вопрос не ответят или его
 не отменят: оно на месте после окна Subagent-а, другого view или другой Session, а чат и Needs you показывают одно и то же.
@@ -624,11 +652,14 @@ transcript-е Subagent-а и в Session Codex. Пока начало длинн�
 разрешение: команда всё равно спросит своё. Почему worfy читает формат skill-а: [ADR-0131](../../adr/0131-a-round-of-questions-is-read-from-the-format-of-the-skill.md).
 
 **Окно, пропустившее запрос.** Окно, открытое или перезагруженное после того, как ушёл запрос или вопрос, спрашивает у main
-открытые и рисует их карточки, так что у Session в «needs permission» карточка есть всегда. Оно спрашивает один раз, когда
-показывает незакрытую Session, и в любом другом состоянии тоже, потому что background task может ждать ответа, пока сама
-Session в idle. Badge Node-а тогда, как и раньше,
+открытые и рисует их карточки, так что у Session в «needs permission» карточка есть всегда. Оно спрашивает один раз при
+каждом показе незакрытой Session, и в любом другом состоянии тоже, потому что background task может ждать ответа, пока сама
+Session в idle; и тогда, когда запрос этой Session у него уже есть: более ранний оно могло пропустить. Badge Node-а тогда,
+как и раньше,
 отличает вопрос («Waits for answer») от запроса разрешения («Needs permission»). Если и у main открытого запроса нет, чат
-пишет, что Session ждёт ответа, который это окно показать не может; Interrupt его отклоняет.
+пишет, что Session ждёт ответа, который это окно показать не может; Interrupt его отклоняет. Если main не отвечает вовсе,
+например когда Linked machine недоступна, чат и строка в Needs you говорят, что worfy не смог прочитать, о чём спрашивает
+Session, и окно спрашивает снова через 1, 2 и 5 секунд, дальше каждые 10, пока не получит ответ.
 
 **Запрос Subagent-а в фоне.** Конец turn-а отменяет запросы только этого turn-а. Запрос разрешения или вопрос Subagent-а,
 который продолжает работать в фоне, сохраняет свою карточку, и ответ идёт этому Subagent-у. Session тем временем в `idle` и
@@ -660,6 +691,10 @@ read.» Строка уходит, когда файл на месте или о
 вставляется. Она прикладывается, когда текст только называет её: имя, путь или адрес `file:` скопированного файла;
 изображение, скопированное со страницы, HTML которого — картинка без слов; или один адрес и ничего больше, когда в clipboard
 нет HTML. Комментарии к цитатам и к строкам принимают вставку по тому же правилу.
+
+Строки, скопированные в Windows, входят с концами строк самого поля, поэтому каретка и следующая вставка стоят там, где
+должны; то же верно для любого другого текста, который попадает в поле. ⌘Z (Ctrl+Z в Windows) отменяет вставку, кроме вставки
+длиннее 20 000 символов и вставки из листа проверки.
 
 - Изображения: PNG, JPEG, GIF и WebP, до 3.75 MB каждое.
 - Файлы, выбранные через «+» внутри Project-а, идут по пути, любого размера.
@@ -752,6 +787,8 @@ Save говорит об этом, а следующий Save добавляет
   возвращает их в tray, и prompt этого сообщения, который придёт позже, ничего не посчитает дважды. Сообщение узнаётся по
   тексту, который main отдал агенту, поэтому комментарий, в котором Masking скрыл значение, не остаётся ждать после отправки. Linked
   machine с более старым worfy этого текста не сообщает: там комментарии со скрытым значением по-прежнему ждут.
+  В окне Linked machine сообщение узнаётся по тому, что сообщений с таким текстом в transcript-е стало на одно больше,
+  чем было при отправке, что бы ни показывали часы той Machine.
 - Сообщение пользователя рисует по блоку на каждую цитату: зелёная полоса, цитата, свёрнутая до трёх строк с «Show all»,
   комментарий и его изображения. Окно, которое отправило сообщение, показывает цитату целиком, а строка источника блока
   ведёт обратно к цитате. Блок читается из собственного текста сообщения, поэтому после перезапуска он такой же.
@@ -790,7 +827,7 @@ Save говорит об этом, а следующий Save добавляет
 иконки, а Week теряет хвостовые слова «this session», так что заголовку остаётся место; если места всё равно мало, шапка
 сокращает заголовок, а уже 700 px прячет Vendor и показывает состояние одним значком. Week —
 доля 7-дневного окна Limits, которую взяла эта Session, у каждой Session: `≈1.6%`, оценка Limits ledger
-([Transcripts and usage](transcripts-and-usage.md), «The share of the week on the Canvas»). Без оценки он показывает токены
+([Transcripts and usage](transcripts-and-usage.md), «Доля недели на Canvas»). Без оценки он показывает токены
 Session (`42K tokens`), а прочерк — пока ledger не посчитал ни одного её ответа. Его tooltip называет доллары API,
 `$0.0125 API-equivalent`: у Orchestrator-а — его собственную стоимость, у другой Session — по ledger. Session на Codex
 показывает только токены, без доли и без долларов. Chip «MCP
@@ -941,7 +978,9 @@ MCP server-ы с их tools, разделы system prompt, skills или тип�
   1-часовой cache): `Not cached any more: the next message re-reads ≈210K tokens (≈1.6% of the week)`. После смены
   модели, до следующего ответа: `New model, nothing cached yet: …`. У строки Orchestrator-а есть кнопка
   «New Orchestrator Session · starts with ≈30K»: первый ответ последней Session Orchestrator-а, а иначе — последней Session
-  Project-а. Пока идёт turn, строки нет. Interrupt до старта агента — не ответ: строка возвращается такой, какой была.
+  Project-а. Пока живы background task-и Orchestrator-а, например агенты Wave, на месте кнопки стоит
+  `2 background tasks run: no new Session now`. Если main отказал в старте, причина остаётся в строке.
+  Пока идёт turn, строки нет. Interrupt до старта агента — не ответ: строка возвращается такой, какой была.
 - На обратном отсчёте Auto-continue, когда к моменту продолжения cache уже пропал:
   `the continuation re-reads ≈210K tokens (≈1.6% of the week)`.
 
@@ -967,7 +1006,9 @@ Session ([Product Session](product-session.md)). Каждая — «Claude Code 
 **Context compacted.** Когда агент сжимает свой контекст, transcript показывает на этом месте среди событий turn-а строку
 `Context compacted (auto) · 812K → 41K`. Слово в скобках — триггер, `auto` или `manual` (`/compact`); числа — токены до и
 после, записанные так же, как их пишет Context meter. Claude Code не всегда сообщает токены после, и тогда строка кончается
-первым числом. Session на Codex показывает только `Context compacted`: Codex не называет ни триггер, ни токены. Что сохраняет
+первым числом. Session на Codex показывает только `Context compacted`: Codex не называет ни триггер, ни токены. Само
+summary Claude Code — свёрнутая строка «Added by Claude Code», и в живом чате, и в прочитанном из файла: это не сообщение
+человека, turn с него не начинается, и названием Session оно не становится. Что сохраняет
 summary, решает Harness: его правила сжатия идут в Claude Code через hook, а в Codex — как `compact_prompt` thread-а, который
 для thread-ов, запущенных worfy, заменяет `compact_prompt` из собственного конфига Codex пользователя.
 
@@ -993,7 +1034,9 @@ summary, решает Harness: его правила сжатия идут в Cl
   ответа: worfy его для них не строит, и их процессы стартуют без `WORFY_STATUS_BY_APP`.
 
 - «New Orchestrator Session» заменяет Session Orchestrator-а новой. Tooltip кнопки: «The current Session goes to the history;
-  the Orchestrator starts again with a clean context.» Кнопка отклоняется в `busy` и пока работает Autopilot. Старая Session
+  the Orchestrator starts again with a clean context.» Кнопка отклоняется, пока работает turn и пока работает
+  Autopilot, а пока живы background task-и, например агенты Wave, сначала спрашивает: **Start anyway** их завершает (см.
+  «Закрытие»). Старая Session
   остаётся в истории, а стоимость начинается с нуля.
 - Когда Orchestrator открывается, его сохранённая Session продолжается. Если transcript пропал, стартует новая Session. Старт
   ждёт, пока worfy ищет в transcript-е модель и последний status block, поэтому worfy читает не больше последних 4 MB: если
@@ -1003,7 +1046,9 @@ summary, решает Harness: его правила сжатия идут в Cl
   Сохранённая Session другого Vendor-а тогда не продолжается: на новом Vendor-е стартует новая, с моделью и effort этого
   Vendor-а по умолчанию, а старая остаётся в истории. Permission mode переходит в свой аналог на новом Vendor-е: Bypass
   permissions и Full access, Accept edits и Auto, Ask before tools и Read only (Plan only становится Read only). Node хранит
-  старую Session, пока новая не стартовала: если этот старт не удался, возврат к старому Vendor-у продолжает старую Session.
+  старую Session, пока новая не стартовала: если этот старт не удался, возврат к старому Vendor-у и следующий
+  запуск worfy продолжают старую Session, а «New Orchestrator Session» и там запускает новую, как говорит её имя, и
+  оставляет старую в истории.
   Смена аккаунта Vendor-а Project-а работает так же: сохранённая Session другого аккаунта не продолжается, новая стартует
   под аккаунтом Project-а, а Node до тех пор хранит старую. Orchestrator на Codex показывает свою модель с первого ответа
   после старта, а не из transcript-а; его status block — тот, который worfy строит с самого старта.
@@ -1140,7 +1185,7 @@ Claude Code не доходит. `bash.exe` из Path может оказать�
 | Session-ы Codex в Project-е, в истории и на Canvas | `src/main/vendors/codex/sessions-on-canvas.ts`, `src/main/ipc/claude-home.ts`, `src/renderer/claude-home/session-nodes.ts` |
 | Окружение процесса | `src/main/agent/env.ts` |
 | Очередь, разрешения, сохранённые настройки | `src/main/agent/queue.ts`, `src/main/agent/permissions.ts`, `src/main/agent/session-settings.ts` |
-| Правила Resume и закрытия | `src/main/agent/resume.ts` |
+| Правила Resume и закрытия | `src/main/agent/resume.ts`; вопрос: `src/renderer/session/EndTasksQuestion.tsx`; ожидание закрытого процесса: `src/main/agent/session/registry.ts` |
 | Fork from here: копия transcript-а в worker thread, новый Node, пункт | `src/main/vendors/claude/fork.ts`, `src/main/vendors/claude/fork-worker.ts`, `src/main/vendors/claude/fork-copy.ts`, `src/main/agent/node-sessions.ts` (`fork`), `src/renderer/session/fork.ts`, `src/renderer/session/Transcript.tsx` |
 | Move to background: вызовы, которые можно перевести, кнопки, вызов к агенту | `src/renderer/session/move-to-background.ts`, `src/renderer/session/MoveToBackground.tsx`, `src/main/agent/session.ts` (`moveToBackground`), `src/main/vendors/claude/session.ts` |
 | Иконки под сообщением: Copy, Fork from here | `src/renderer/session/Transcript.tsx`, `src/renderer/session/fold.ts` (`copyText`), `src/renderer/session/session.css` (`.w-tr__actions`) |
@@ -1161,7 +1206,7 @@ Claude Code не доходит. `bash.exe` из Path может оказать�
 | Needs you в Project panel: Ask-и, ответы, «Sent», toast, который она придерживает | `src/renderer/project-panel/NeedsYou.tsx`, `src/renderer/project-panel/ResumeAsk.tsx`, `src/renderer/project-panel/needs-you.ts`, `src/renderer/project-panel/needs-you-actions.ts`, `src/renderer/project-panel/asks-store.ts`, `src/renderer/project-panel/work-shown.ts`, `src/renderer/session/question-toast.ts`, `src/shared/ipc/asks.ts`, `src/main/ipc/asks.ts`, `src/main/asks/sources.ts`, `test/unit/project-panel-needs-you.test.tsx`, `test/unit/project-panel-resume.test.tsx`, `test/contract/asks-hub.test.ts` |
 | In work в Project panel | `src/renderer/project-panel/InWork.tsx`, `src/renderer/project-panel/in-work.ts`, `src/renderer/project-panel/in-work-sources.ts`, `src/renderer/project-panel/in-work-actions.ts`, `src/renderer/session/rail/marked-subagent.ts`, `test/unit/project-panel-in-work.test.tsx`, `test/unit/project-panel-in-work-sources.test.tsx` |
 | Вкладка Context: Instructions, которые main перечисляет и открывает, Claude memory | `src/renderer/project-panel/ContextTab.tsx`, `src/main/projects/instructions.ts`, `src/shared/ipc/project-instructions.ts`, `src/main/ipc/project-instructions.ts`, `test/unit/project-instructions.test.ts`, `test/unit/project-instructions-app.test.ts`, `test/unit/project-panel-context.test.tsx` |
-| Черновики полей ввода, их вложения, высота поля | `src/renderer/session/drafts.ts`, `src/renderer/session/draft-attachments.ts`, `src/renderer/session/growing-field.ts` |
+| Черновики полей ввода, их вложения, высота поля | `src/renderer/session/drafts.ts`, `src/renderer/session/draft-attachments.ts`, `src/renderer/session/growing-field.ts`, `src/renderer/session/line-ends.ts`, `src/renderer/session/type-into.ts` |
 | Неотправленное сообщение, которое ждёт рядом со своим полем | `src/renderer/session/ApartMessage.tsx` |
 | Строки перед потерей cache: правила, строка над полем, hook-и cache, что даёт ledger | `src/renderer/session/cache-lines.ts`, `src/renderer/session/CacheLine.tsx`, `src/main/vendors/claude/options.ts` (`cacheHooks`), `src/main/usage/service.ts` (`cache`), `src/shared/ipc/ledger.ts` (`ledger.cache`) |
 | Комментарии к цитатам: модель и текст для агента, store, слой и bubble | `src/renderer/session/quote-comments.ts`, `src/renderer/session/quote-store.ts`, `src/renderer/session/QuoteComments.tsx`, `src/renderer/session/QuoteCommentParts.tsx`, `src/renderer/session/QuotedPrompt.tsx`, `src/renderer/session/comment-image.ts` |
@@ -1193,6 +1238,13 @@ Session закрывается или останавливается с ошиб
 секунды). Delta, с которой начинается log Session, берётся сразу, как и любое другое событие Session, вместе с delta перед
 ним. Изменение log-а одной Session будит только те view, которые читают эту Session.
 
+Session, которая закрылась или остановилась с ошибкой, держит свой log в окне, пока его читает какой-нибудь view. Из тех,
+которые никто не читает, log остаётся у 10, закончившихся последними (`KEEP_ENDED_LOGS`). Открытая после этого Session
+показывает свой transcript, как в перезагруженном окне. Log, в котором есть то, чего нет в transcript-е, остаётся и места
+среди этих 10 не занимает: сообщения ждут в очереди, с последним сообщением не начался turn агента (новая Session, чей
+агент не запустился) или есть только причина, по которой Session закончилась. Открытый Canvas читает log-и своих Session
+для деревьев Subagent-ов, поэтому их log-и остаются, пока он открыт.
+
 Побочный вопрос идёт по `agent.sideQuestion`, рядом с сообщениями: он не занимает turn среди них, и input observer-ам о нём
 не сообщается. Driver Claude шлёт control request SDK `side_question` (`askSideQuestion()` у query, который SDK поставляет
 без типа), а его ответ приходит в окна по `agent.sideAnswer`. Это не `AgentEvent`. Вопрос несёт выбор Masking своего поля,
@@ -1213,7 +1265,8 @@ Session закрывается или останавливается с ошиб
   и что предлагает список Vendor-ов у «New session».
 - `test/contract/codex-sessions-on-canvas.test.ts`: thread-ы Codex в корне Project-а и его worktree на fake app-server,
   правило путей Windows, предел в 30 секунд и ответы `claudeHome`; `test/e2e/codex-sessions-on-canvas.spec.ts`: Session
-  Codex из терминала, её transcript и Resume с вопросом.
+  Codex из терминала, её transcript и Resume с вопросом. `test/unit/codex-chat-follows.test.tsx`: её открытый transcript и
+  Sequence, которые читаются снова, когда thread изменился, и только тогда.
 - `test/unit/agent-queue.test.ts`, `test/unit/agent-options.test.ts`, `test/unit/resume-rule.test.ts`,
   `test/unit/session-process-exit.test.ts`.
 - `test/contract/session-fork.test.ts`, `test/unit/session-fork.test.tsx`: Fork from here;
@@ -1243,8 +1296,12 @@ Session закрывается или останавливается с ошиб
 - `test/unit/finished-sessions.test.tsx`: группа «Finished» в sidebar и новая Session, которая сразу открывается.
 - `test/unit/session-tabs.test.tsx`, `test/unit/session-picker.test.tsx`, `test/e2e/session-picker.spec.ts`: ряд вкладок, что
   из него сохраняется, его клавиши и «All Sessions».
+- `test/unit/message-paste.test.tsx`: концы строк вставки и черновика, вставка как набранный текст, ↑ и значения Masking.
 - `test/unit/message-drafts.test.tsx`, `test/unit/draft-attachments.test.tsx`, `test/contract/agent-draft-images.test.ts`:
   черновик поля, его вложения и копии его изображений.
+- `test/contract/session-close.test.ts`, `test/unit/session-node-drop.test.tsx`, `test/unit/orchestrator-node.test.tsx`:
+  Close и «New Orchestrator Session» во время turn-а и при живых background task-ах и старт, который
+  ждёт выхода закрытого процесса.
 - `test/unit/claude-cache-hooks.test.ts`, `test/unit/message-input-cache-line.test.tsx`, `test/unit/pickers-captions.test.tsx`,
   `test/unit/continue-countdown.test.tsx`, `test/contract/sdk-compat.test.ts`, `test/contract/usage-service.test.ts`:
   строки перед потерей cache и hook-и, которые они читают.
@@ -1340,6 +1397,9 @@ Subagent-а Session на Codex файла нет, и отметки он не п
 - **Тишина — отметка, а не статус.** Файл, который стоит на месте, ничего точного о Subagent-е не говорит, поэтому он
   остаётся `running` и только получает `quiet N min`. Порог — те же 10 минут, после которых turn Session считается тихим
   (`QUIET_MARK_MS` в `src/shared/agent/quiet.ts`).
+- **Дерево не заходит на Node.** На Canvas оно сдвигается, только вправо и вниз, на ближайшее место в 24 px от Node из
+  Layout и от деревьев тех Session, которые стоят раньше его собственной. Изменение, которое слишком далеко, чтобы дерево
+  задеть, оставляет его на месте без поиска, поэтому сдвиг одного Node не ищет место каждому дереву заново.
 - **Строка статуса берётся из live-событий, а не из файлов.** Шаги Subagent-а Claude Code несут id его вызова Agent
   (`parentToolUseId`), и у foreground, и у background; файл читается раз в несколько секунд и отставал бы. Item-ы
   Subagent-а Codex приходят по собственному соединению Session с id его thread-а, и driver Codex отдаёт его команды,
@@ -1380,12 +1440,13 @@ push, спрашивают каждые 5 секунд, пока работае�
 читает только то, что добавилось с тех пор, и только для файла, о котором события файловой системы говорят, что он
 изменился; он отмечает, когда каждый файл Subagent-а менялся в последний раз. Ответ, в котором ничего не изменилось,
 возвращается как тот, что уже есть у главного процесса, так что главный процесс не перечисляет, не проверяет и не читает
-ни одного файла Subagent-а. `SubagentReader` добавляет `session-closed`, когда процесса Session нет, а `buildSubagentTree`
-строит дерево.
+ни одного файла Subagent-а. Ответ, о котором 15 минут никто не спрашивал, убирается, и следующий вопрос читает его целиком.
+`SubagentReader` добавляет `session-closed`, когда процесса Session нет, а `buildSubagentTree` строит дерево.
 
 **Главные test-ы.** `test/unit/subagents.test.ts`, `test/contract/claude-home-subagents.test.ts`,
 `test/contract/claude-home-subagents-link.test.ts`, `test/unit/subagent-trees.test.tsx`, `test/unit/subagent-nodes.test.tsx`,
-`test/unit/push-scheduler.test.ts`, `test/unit/pushed-channel.test.tsx`, `test/contract/push-channels.test.ts`,
-`test/e2e/subagent-tree.spec.ts`. Строка статуса и шаги работающего Subagent-а: `test/unit/subagent-nodes.test.tsx` (его
+`test/unit/subagent-tree-places.test.tsx` (их места на Canvas), `test/unit/push-scheduler.test.ts`,
+`test/unit/pushed-channel.test.tsx`, `test/contract/push-channels.test.ts`, `test/e2e/subagent-tree.spec.ts`. Строка статуса и шаги
+работающего Subagent-а: `test/unit/subagent-nodes.test.tsx` (его
 Node, rail, его строка в transcript-е), `test/unit/subagent-steps.test.tsx`, `test/unit/codex-items.test.ts` и
 `test/contract/codex-session.test.ts` (шаги thread-а Subagent-а Codex).

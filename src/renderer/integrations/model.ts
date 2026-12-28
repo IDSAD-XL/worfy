@@ -19,9 +19,10 @@ export const checksToken = (integration: Integration): boolean => integration.au
 /** Labels are unique on the Machine, compared without case and the spaces around them (the store's rule). */
 export const sameLabel = (a: string, b: string): boolean => a.trim().toLocaleLowerCase() === b.trim().toLocaleLowerCase()
 
-/** What `<id>:access` keeps for Basic: `<e-mail>:<token>`; null with the reason when the pair cannot be kept. */
-export function basicPair(email: string, token: string): { value: string } | { problem: string } {
+/** What `<id>:access` keeps for Basic: `<e-mail>:<token>`, without the spaces around either; the reason when the pair cannot be kept. */
+export function basicPair(email: string, typed: string): { value: string } | { problem: string } {
   const address = email.trim()
+  const token = typed.trim()
   if (address === '') return { problem: 'Needs the e-mail.' }
   if (address.includes(':')) return { problem: 'The e-mail cannot have a colon in it.' }
   if (token === '') return { problem: 'Needs the token.' }
@@ -50,13 +51,16 @@ export function secretFields(integration: Integration): { part: IntegrationSecre
   return fields
 }
 
-/** The values of `fields` as the secret store keeps them: Basic's e-mail and token become one pair. */
+/**
+ * The values of `fields` as the secret store keeps them: Basic's e-mail and token become one pair. The spaces around a
+ * value go: its field hides what was pasted, so nobody sees them there, and the service refuses it with them.
+ */
 export function secretsOf(fields: ReturnType<typeof secretFields>, values: Readonly<Record<string, string>>): { secrets: { part: IntegrationSecretPart; value: string }[] } | { problem: string } {
   const secrets: { part: IntegrationSecretPart; value: string }[] = []
   const basic = fields.some((field) => field.part === 'email')
   for (const field of fields) {
     if (field.part === 'email') continue
-    const value = values[field.part] ?? ''
+    const value = (values[field.part] ?? '').trim()
     if (basic && field.part === 'access') {
       const pair = basicPair(values.email ?? '', value)
       if ('problem' in pair) return pair

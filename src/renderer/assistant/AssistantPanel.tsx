@@ -10,21 +10,25 @@
 // it is not, one card says why, over the items of this Machine, each with Open alone.
 import { Fragment, useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react'
 import type { LimitsShareMethod } from '../../shared/assistant/budget'
-import { openQuestions, type AssistantView, type HomeTrouble, type JournalRow, type WindowItem, type WindowProposal } from '../../shared/assistant/window'
+import { openQuestions, type AssistantView, type ChatQuestion, type HomeTrouble, type JournalRow, type WindowItem, type WindowProposal } from '../../shared/assistant/window'
+import { tokensFine } from '../../shared/usage/tokens-text'
 import { windowMachine } from '../ipc'
 import { writeAction } from '../projects/read-only'
 import { ASSISTANT_DRAFT, clearDraft, keepDraft, readDraft, useDraft, withReturned } from '../session/drafts'
 import { useGrowingField } from '../session/growing-field'
-import { rowTimeOf, useToday } from '../session/row-time'
+import { NowContext, rowTimeOf, useToday } from '../session/row-time'
 import { RowTime } from '../session/RowTime'
 import { openSettings } from '../settings/settings-window'
 import { ErrorBoundary } from '../shell/ErrorBoundary'
 import { useSectionOnScreen } from '../shell/sidebar-visibility'
 import { Button } from '../theme/Button'
 import { GearIcon } from '../theme/GearIcon'
+import { useKeptFocus } from '../theme/kept-focus'
+import { Tab, TabList, TabPanel, Tabs } from '../theme/kit/Tabs'
 import { Tooltip } from '../theme/kit/Tooltip'
 import { ChangeCards } from './ChangeCards'
 import { AskedThere, ChatQuestions } from './ChatQuestion'
+import { ChatSteps } from './ChatSteps'
 import { shortTime } from './format'
 import { canvasOf, heldHint, HomeContext, troubleText, useActs, worksOn } from './home'
 import { Icon, Spark } from './icons'
@@ -33,8 +37,9 @@ import { openItem } from './open'
 import { AssistantWords, GoneCard, ItemCard, LinkedMachine, MachineChip, RateButtons } from './parts'
 import { ScheduleProposalCard } from './ScheduleProposalCard'
 import { SummaryText } from './SummaryText'
-import { applyChange, ASSISTANT_SECTION, dismissProposal, forgetRule, newChat, prepareItem, sendMessage, undoChange, useAssistant, type AssistantTab } from './useAssistant'
+import { applyChange, ASSISTANT_SECTION, dismissProposal, forgetRule, newChat, prepareItem, sendMessage, stopAnswer, undoChange, unsendMessage, useAssistant, type AssistantTab } from './useAssistant'
 import { cardsByMessage, useCardsOfChat } from './useChangeCards'
+import { useChatStrips } from './useChatStrips'
 
 const TABS: readonly { tab: AssistantTab; label: string }[] = [
   { tab: 'waits', label: 'Waits' },
@@ -42,6 +47,16 @@ const TABS: readonly { tab: AssistantTab; label: string }[] = [
   { tab: 'journal', label: 'Journal' },
   { tab: 'chat', label: 'Chat' },
 ]
+
+/**
+ * Where the focus goes from a card that asked for a decision, of whatever kind, and from the last row of a list: one more
+ * Enter decides nothing there. The message field, while it takes the focus and holds no draft that Enter would send; else
+ * the tab. Only what is marked `data-next-row` hands the focus to its next row, so a new kind of card comes here by itself.
+ */
+function neutralPlace(): HTMLElement | null {
+  const field = document.querySelector<HTMLTextAreaElement>('.w-asst-composer textarea')
+  return field !== null && !field.disabled && field.value === '' ? field : document.querySelector<HTMLElement>('.w-asst-tabs [aria-selected="true"]')
+}
 
 /**
  * The card «before → after» of a change of the settings (ticket 15; story 26): each setting as it is and as it would be.
@@ -68,7 +83,8 @@ function ChangeCard({ proposal, change }: { proposal: WindowProposal; change: No
           <span className="w-asst-change__after">{row.after}</span>
         </div>
       ))}
-      <div className="w-asst-change__foot">
+      {/* The key: Dismiss is not the button Apply was, or the focus would stay on it and a second Enter drop the card with its Undo. */}
+      <div key={String(applied)} className="w-asst-change__foot">
         {applied ? (
           <>
             <Icon name="check" />
@@ -183,7 +199,7 @@ function Group({ title, items, openOnly }: { title: string; items: readonly Wind
 function HiddenItem({ item, rule }: AssistantView['hidden'][number]): ReactElement {
   const acts = useActs(rule.id)
   return (
-    <div className="w-asst-hidden">
+    <div className="w-asst-hidden" data-next-row="">
       <s>{item.title}</s>
       <span className="w-mono">{rule.text}</span>
       <button type="button" className="w-asst-button" {...acts(() => void forgetRule(rule.id))}>
@@ -434,9 +450,44 @@ function Pending({ compacting }: { compacting: boolean }): ReactElement {
   )
 }
 
+/** Under the person's message that waits for the answer before it: it says so, and × takes it back. */
+function Waiting({ id }: { id: string }): ReactElement {
+  // The button goes with its click.
+  const remove = () => {
+    neutralPlace()?.focus()
+    void unsendMessage(id)
+  }
+  const acts = useActs(id)
+  return (
+    <div className="w-asst-queued">
+      <span data-testid="assistant-queued">queued, goes after this answer</span>
+      <button type="button" className="w-asst-queued__remove" aria-label="Remove queued message" {...acts(remove, 'Remove: it is not sent')}>
+        <Icon name="x" size={12} />
+      </button>
+    </div>
+  )
+}
+
+/** Ends the answer `id`, which is under way. */
+function StopButton({ id }: { id: string }): ReactElement {
+  const acts = useActs(id)
+  const stop = () => {
+    neutralPlace()?.focus()
+    void stopAnswer(id)
+  }
+  return (
+    <button type="button" className="w-asst-send w-asst-send--stop" aria-label="Stop" {...acts(stop, 'Stop this answer. The conversation stays, and so does what is done')}>
+      <Icon name="stop" />
+    </button>
+  )
+}
+
+const NO_QUESTIONS: readonly ChatQuestion[] = []
+
 function Chat({ view }: { view: AssistantView }): ReactElement {
   const end = useRef<HTMLDivElement>(null)
   const now = useToday()
+  const stripOf = useChatStrips(view)
   const count = view.conversation.length
   const changeCards = useCardsOfChat()
   const cardsUnder = cardsByMessage(view.conversation, changeCards)
@@ -460,8 +511,11 @@ function Chat({ view }: { view: AssistantView }): ReactElement {
     // As a statement: Chromium may answer scrollIntoView with a Promise, and React calls what an effect returns (worfy-polish 165).
     if (before === null || before.rows !== rows || (!before.now && before.newest !== newest)) end.current?.scrollIntoView?.({ block: 'end' })
   }, [rows, newest, onScreen])
+  // The cards of changes come by a store of their own, which draws the chat anew and not the panel (`Panel` below).
+  useKeptFocus({ in: '.w-asst-body', or: neutralPlace })
   return (
-    <div data-testid="assistant-chat">
+    // A log, as the chat of a Session: a screen reader reads each answer once, whole, and not what was there at opening.
+    <div role="log" aria-label="Chat with Assistant" data-testid="assistant-chat">
       {count === 0 ? <p className="w-asst-empty">Write to Assistant at any moment: to set it up, or to understand worfy. It answers in the language of the Guide.</p> : null}
       {view.conversation.map((message) => {
         if (message.line !== undefined) {
@@ -480,14 +534,16 @@ function Chat({ view }: { view: AssistantView }): ReactElement {
         }
         if (message.who === 'you') {
           return (
-            <div key={message.id} className="w-asst-message w-asst-message--you" data-testid="assistant-your-message">
+            <div key={message.id} className="w-asst-message w-asst-message--you" data-testid="assistant-your-message" data-waiting={message.waiting}>
               <div className="w-asst-said">
                 <div className="w-asst-bubble">{message.text}</div>
-                <MessageTime at={message.at} now={now} />
+                {message.waiting === true ? <Waiting id={message.id} /> : <MessageTime at={message.at} now={now} />}
               </div>
             </div>
           )
         }
+        const pending = message.state === 'pending'
+        const strip = message.steps === true ? stripOf(message.id) : undefined
         const handed = message.proposalId === undefined || message.proposalId === null ? undefined : view.proposals.find((proposal) => proposal.id === message.proposalId)
         return (
           <Fragment key={message.id}>
@@ -496,18 +552,31 @@ function Chat({ view }: { view: AssistantView }): ReactElement {
                 <Spark size={11} />
               </span>
               <div className="w-asst-said">
-                <div className="w-asst-bubble">
-                  {message.state === 'pending' ? (
-                    <Pending compacting={view.compacting === true} />
-                  ) : (
-                    <>
-                      <AssistantWords text={message.text} />
-                      <RateButtons target={{ kind: 'message', id: message.id }} rating={message.rating} />
-                    </>
-                  )}
-                </div>
+                {/* The steps are above the answer; the room of those not read yet is kept. */}
+                {message.steps !== true ? null : strip === null ? (
+                  <p className="w-asst-steps w-asst-steps--gone">The steps of this answer are no longer kept.</p>
+                ) : strip === undefined ? (
+                  <div className="w-asst-steps" />
+                ) : (
+                  <NowContext.Provider value={now}>
+                    <ChatSteps strip={strip} live={pending} questions={pending ? questions : NO_QUESTIONS} />
+                  </NowContext.Provider>
+                )}
+                {/* While it works the strip says what goes on; before its first step, the dots. */}
+                {pending && strip ? null : (
+                  <div className="w-asst-bubble">
+                    {pending ? (
+                      <Pending compacting={view.compacting === true} />
+                    ) : (
+                      <>
+                        <AssistantWords text={message.text} />
+                        <RateButtons target={{ kind: 'message', id: message.id }} rating={message.rating} />
+                      </>
+                    )}
+                  </div>
+                )}
                 {/* A pending answer's time is when the question went, not when it was answered: none until it comes. */}
-                {message.state === 'pending' ? null : <MessageTime at={message.at} now={now} />}
+                {pending ? null : <MessageTime at={message.at} now={now} />}
               </div>
             </div>
             {handed?.change === null || handed?.change === undefined ? null : <ChangeCard proposal={handed} change={handed.change} />}
@@ -526,7 +595,6 @@ function Chat({ view }: { view: AssistantView }): ReactElement {
 }
 
 const percent = (value: number | null): string => (value === null ? '—' : `≈${value < 10 ? value.toFixed(1) : Math.round(value)}%`)
-const thousands = (tokens: number): string => (tokens < 1000 ? String(tokens) : `${(tokens / 1000).toFixed(1)}k`)
 
 /**
  * Where the week's share comes from (worfy-limits-ledger ticket 10; owner's decision 2026-11-28, Q8 (a)): the Limits
@@ -548,7 +616,7 @@ function UsageLine({ view }: { view: AssistantView }): ReactElement {
     >
       <Spark size={12} />
       <span>
-        Today <b>{thousands(view.usage.today)}</b> tokens
+        Today <b>{tokensFine(view.usage.today)}</b> tokens
       </span>
       <span className="w-asst-usage__bar" aria-hidden="true">
         <i style={{ width: `${Math.min(100, (five ?? 0) * 20)}%` }} />
@@ -568,9 +636,11 @@ function UsageLine({ view }: { view: AssistantView }): ReactElement {
  * The box to write to the Assistant. It grows with its text as a Session's field does (session/growing-field.ts), and what
  * is typed and not sent is its draft (session/drafts.ts; worfy-polish ticket 367): there again after another section, a
  * closed panel or a restart. A send empties it at once; a message main did not take comes back, before what
- * is written there by then.
+ * is written there by then. While an answer is under way, `answering` is its id: Stop ends it, and a message sent goes
+ * after it (worfy-polish ticket 558).
  */
-function Composer({ on }: { on: boolean }): ReactElement {
+function Composer({ on, answering }: { on: boolean; answering: string | null }): ReactElement {
+  const field = useRef<HTMLTextAreaElement>(null)
   const home = useContext(HomeContext)
   const hint = heldHint(home)
   const [sending, setSending] = useState(false)
@@ -579,7 +649,6 @@ function Composer({ on }: { on: boolean }): ReactElement {
   const held = off ?? hint
   const writable = held === null
   const [draft, setDraft] = useDraft(ASSISTANT_DRAFT)
-  const field = useRef<HTMLTextAreaElement>(null)
   useGrowingField(field, draft)
   const send = () => {
     const text = draft.trim()
@@ -595,7 +664,8 @@ function Composer({ on }: { on: boolean }): ReactElement {
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault()
-      send()
+      // A held Enter sends once.
+      if (!event.repeat) send()
     }
   }
   return (
@@ -611,7 +681,8 @@ function Composer({ on }: { on: boolean }): ReactElement {
         onChange={(event) => setDraft(event.target.value)}
         onKeyDown={onKeyDown}
       />
-      <button type="button" className="w-asst-send" aria-label="Send" disabled={writable && (sending || draft.trim() === '')} {...writeAction(held, send, 'Send (Enter)')}>
+      {answering === null ? null : <StopButton id={answering} />}
+      <button type="button" className="w-asst-send" aria-label="Send" disabled={writable && (sending || draft.trim() === '')} {...writeAction(held, send, answering === null ? 'Send (Enter)' : 'Send after this answer (Enter)')}>
         <Icon name="send" />
       </button>
     </div>
@@ -683,28 +754,30 @@ function Panel({ view }: { view: AssistantView }): ReactElement {
     if (focus === null) return
     body.current?.querySelector(`[data-item-id="${CSS.escape(focus)}"]`)?.scrollIntoView?.({ block: 'center' })
   }, [focus, tab])
+  // Dismiss, Dislike and the like take their row away, Accept its card, and New chat turns inactive.
+  useKeptFocus({ in: '.w-asst-body, .w-asst-chatbar', rows: '[data-next-row]', or: neutralPlace })
   return (
-    <div className="w-asst">
+    <Tabs className="w-asst" value={tab} onValueChange={(next) => useAssistant.setState({ tab: next, focus: null })}>
       <Status view={view} />
-      <div className="w-asst-tabs" role="tablist" aria-label="Assistant">
+      <TabList className="w-asst-tabs" aria-label="Assistant">
         {TABS.map((each) => (
-          <button key={each.tab} type="button" role="tab" aria-selected={tab === each.tab} data-tab={each.tab} onClick={() => useAssistant.setState({ tab: each.tab, focus: null })}>
+          <Tab key={each.tab} value={each.tab} data-tab={each.tab}>
             {each.label}
             {each.tab === 'waits' && view.items.length > 0 ? <span className="w-asst-tabs__count">{view.items.length}</span> : null}
             {each.tab === 'chat' && openQuestions(view) > 0 ? <span className="w-asst-tabs__count w-asst-tabs__count--asks" title="Waits for your answer" aria-label="waits for your answer" data-testid="assistant-chat-asks">{openQuestions(view)}</span> : null}
-          </button>
+          </Tab>
         ))}
-      </div>
+      </TabList>
       {tab === 'chat' && view.conversation.length > 0 ? <ChatBar view={view} /> : null}
-      <div ref={body} className="w-asst-body" role="tabpanel">
+      <TabPanel ref={body} value={tab} className="w-asst-body">
         {view.offer.owed ? <OfferCard /> : null}
         {/* A throw in one tab stays in it (worfy-polish 163); the key gives each tab its own boundary. */}
         <ErrorBoundary key={tab} scope="tab" name={`assistant-${tab}`}>
           {tab === 'waits' ? <Waits view={view} /> : tab === 'summary' ? <Summary view={view} /> : tab === 'journal' ? <Journal view={view} /> : <Chat view={view} />}
         </ErrorBoundary>
-      </div>
+      </TabPanel>
       <UsageLine view={view} />
-      <Composer on={view.on} />
-    </div>
+      <Composer on={view.on} answering={view.conversation.find((message) => message.state === 'pending')?.id ?? null} />
+    </Tabs>
   )
 }

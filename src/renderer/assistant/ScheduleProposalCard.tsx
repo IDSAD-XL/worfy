@@ -72,6 +72,8 @@ export interface ScheduleCardClicks {
   dismiss(): void
   filled: ReturnType<typeof useAssistant.getState>['filled'][string] | undefined
   keepFilled: typeof keepFilled
+  /** Stands above the buttons, inside the card. */
+  correct: ReactElement
 }
 
 /** The card of a new Schedule: the fields of the editor, Accept, Edit… and Dismiss. With `clicks`, no proposal stands behind it, and Edit… is not there. */
@@ -123,6 +125,7 @@ export function NewScheduleCard({ proposal, fields, clicks }: { proposal: Pick<W
       </div>
       <Refused text={refused} />
       <WhyInactive id={whyId} text={state.refusal} className="w-asst-schedule__why-inactive" />
+      {clicks?.correct}
       <div className="w-asst-change__foot">
         <span className="w-asst-change__note">Nothing is scheduled until you press Accept.</span>
         <button type="button" className="w-asst-button w-asst-button--ghost" onClick={() => (clicks === undefined ? void dismissProposal(proposal.id) : clicks.dismiss())}>

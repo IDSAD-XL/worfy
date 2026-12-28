@@ -26,6 +26,9 @@ type Answer = { found: boolean; events: AgentEvent[]; cursor: { offset: number; 
 let answers: ((request: Request) => Answer | Promise<Answer>)[]
 const requests: Request[] = []
 let views: SessionNodeView[]
+/** The next answers of `claudeHome.sessions`: the history, while Codex starts. The last one stays. */
+let lists: unknown[][]
+let listed: number
 let changed: ((payload: unknown) => void) | undefined
 
 beforeEach(() => {
@@ -33,6 +36,8 @@ beforeEach(() => {
   answers = []
   requests.length = 0
   views = []
+  lists = []
+  listed = 0
   changed = undefined
   const bridge = {
     invoke: async (channel: string, input: unknown) => {
@@ -47,7 +52,7 @@ beforeEach(() => {
         channel === 'projects.list'
           ? { projects: [PROJECT], activeId: PROJECT.id, revision: 1 }
           : channel === 'claudeHome.sessions'
-            ? { live: [], history: [] }
+            ? { live: [], history: lists[Math.min(listed++, lists.length - 1)] ?? [], codexLoading: listed < lists.length }
             : channel === 'claudeHome.live'
               ? { live: [] }
               : channel === 'sessions.views'
@@ -756,6 +761,29 @@ describe('the last answer of a resumed Session Node', () => {
     )
     expect((await screen.findByTestId('session-node-answer')).textContent).toBe('answer 2')
     expect(requests).toStrictEqual([{ projectRoot: ROOT, sessionId: S, back: { bytes: WINDOW } }])
+  })
+
+  // Main reads a Codex thread only once a list of Codex named it (worfy-polish ticket 529).
+  it('of a Codex Session main did not know yet comes once the history names it, and is not read again', async () => {
+    views = [
+      { projectId: PROJECT.id, nodeId: 'live-node', vendor: 'codex', sessionId: 'live-1', sdkSessionId: S, state: 'idle', error: null, cwd: ROOT, model: null, version: 1 },
+    ]
+    answers.push(() => ok({ found: false }), () => ok({ ...lines(0, 3), earlier: 0 }))
+    const row = (modifiedAt: number) => ({ sessionId: S, title: 'Codex work', cwd: ROOT, modifiedAt, vendor: 'codex' })
+    lists = [[], [row(1_793_682_000_000)], [row(1_793_682_100_000)]]
+    const { default: SessionNode } = await import('../../src/renderer/canvas/nodes/SessionNode')
+    const data = { node: { id: 'live-node', kind: 'session', data: { origin: 'worfy', vendor: 'codex', sessionId: S } } }
+    render(
+      <ReactFlowProvider>
+        <SessionNode {...({ id: 'live-node', data, selected: false } as unknown as CanvasNodeProps)} />
+      </ReactFlowProvider>,
+    )
+    await vi.waitFor(() => expect(requests).toHaveLength(1), { timeout: ms(10_000) })
+    expect(screen.queryByTestId('session-node-answer')?.textContent ?? '').not.toContain('answer')
+    expect((await screen.findByTestId('session-node-answer', undefined, { timeout: ms(10_000) })).textContent).toBe('answer 2')
+    await vi.waitFor(() => expect(listed).toBe(3), { timeout: ms(10_000) })
+    await act(async () => undefined)
+    expect(requests).toHaveLength(2)
   })
 })
 

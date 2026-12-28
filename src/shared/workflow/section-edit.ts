@@ -29,7 +29,7 @@ function splitLines(file: string): Line[] {
   return lines
 }
 
-const FENCE = /^ {0,3}(`{3,}|~{3,})/u
+const FENCE = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})/u
 const HEADING = /^ {0,3}(#{1,6})(?:[ \t]|$)/u
 // Any spelling of the Status key: the test harness/bin/ticket and epic-status find the line with.
 const STATUS_ANY = /^\*{0,2}status[ \t]*\*{0,2}[ \t]*:/iu

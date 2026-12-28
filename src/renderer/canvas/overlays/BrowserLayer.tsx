@@ -251,7 +251,7 @@ function BrowserPage({
       const address = webAddress(url)
       if (address === null) return
       kept.current = address
-      void ops.apply({ op: 'patchData', id: page.id, data: { url: address } })
+      void ops.apply({ op: 'patchData', id: page.id, data: { url: address } }, undefined, { said: true })
     }
     const onNavigate = (event: Event) => {
       const { url, isMainFrame } = event as NavigationEvent
@@ -419,7 +419,7 @@ export default function BrowserLayer() {
       const mark = `${id} ${profile}`
       if (written.current.has(mark)) continue
       written.current.add(mark)
-      void ops.apply({ op: 'patchData', id, data: { profile } })
+      void ops.apply({ op: 'patchData', id, data: { profile } }, undefined, { said: true })
     }
   }, [placed, ops, readOnly])
 

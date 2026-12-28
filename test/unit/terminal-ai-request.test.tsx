@@ -292,6 +292,9 @@ describe('the panel', () => {
     const field = screen.getByRole('textbox', { name: 'Describe the command' })
     fireEvent.change(field, { target: { value: 'list big files' } })
     const focusedBefore = xterm.focused
+    // Not the Esc that drops what an input method was writing (worfy-polish ticket 530).
+    fireEvent.keyDown(field, { key: 'Escape', isComposing: true })
+    expect(panel()).not.toBeNull()
     fireEvent.keyDown(field, { key: 'Escape' })
     expect(panel()).toBeNull()
     expect(xterm.focused).toBe(focusedBefore + 1)

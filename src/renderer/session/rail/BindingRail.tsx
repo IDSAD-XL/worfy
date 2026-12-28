@@ -1,13 +1,12 @@
 import type { CSSProperties } from 'react'
-import { shownReason } from '../../../shared/ipc/channels'
 import { bindingReason, bindingTargetLabel, bindingWorkflowOf, resolveBinding, type Binding } from '../../../shared/binding/resolve'
-import { bindingTargetTitle, launchOf, manualOf, removeManualBinding, useManualBindings, useSessionSignals } from '../../binding/store'
+import { removeBindingSaid } from '../../binding/said-refusal'
+import { bindingTargetTitle, launchOf, manualOf, useManualBindings, useSessionSignals } from '../../binding/store'
 import { useLayout } from '../../canvas/useLayout'
 import { focusEpic } from '../../canvas/sources/epics'
 import { useTicketsWait } from '../../projects/confirmed'
 import { writeAction } from '../../projects/read-only'
 import { useProjects, useReadOnly } from '../../projects/useProjects'
-import { showToast } from '../../toast/toasts'
 import { useWorkflow } from '../../workflow/useWorkflow'
 import { setView } from '../navigation'
 import type { RailBlockProps } from './index'
@@ -127,10 +126,7 @@ export default function BindingRail({ projectId, nodeId, sessionId, claudeSessio
       }
       onRemove={
         agent
-          ? () =>
-              void removeManualBinding(projectId, agent).then((error) => {
-                if (error !== undefined) showToast({ kind: 'error', key: `binding-remove:${agent.sessionId}`, projectId, text: `Could not remove the Binding: ${shownReason('bindings.remove', error)}` })
-              })
+          ? () => void removeBindingSaid(projectId, agent)
           : undefined
       }
     />

@@ -1,0 +1,21 @@
+{
+  "name": "worfy-insights-server",
+  "private": true,
+  "type": "module",
+  "description": "Takes the daily Reports of worfy: a Cloudflare Worker with a D1 database",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "cf dev",
+    "check": "cf workers types && tsc --noEmit",
+    "dry-run": "cf deploy --dry-run"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "2.2.3",
+    "cf": "1.4.0",
+    "typescript": "7.1.2",
+    "vite": "8.4.6",
+    "zod": "4.6.7"
+  }
+}

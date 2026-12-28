@@ -210,7 +210,9 @@ describe('the settings sidebar of a Browser', () => {
     fireEvent.click(screen.getByTestId('browser-viewport-apply'))
     expect(apply).toHaveBeenLastCalledWith({ op: 'patchData', id: 'b1', data: { viewport: { w: 1024, h: 700 } } })
 
-    // Esc in the sidebar closes it.
+    // Esc in the sidebar closes it, but not the one that drops what an input method was writing (worfy-polish ticket 530).
+    fireEvent.keyDown(screen.getByTestId('browser-viewport-card'), { key: 'Escape', isComposing: true })
+    expect(screen.queryByTestId('browser-sidebar')).not.toBeNull()
     fireEvent.keyDown(screen.getByTestId('browser-viewport-card'), { key: 'Escape' })
     expect(screen.queryByTestId('browser-sidebar')).toBeNull()
   })

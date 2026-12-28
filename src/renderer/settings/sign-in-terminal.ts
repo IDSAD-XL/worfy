@@ -21,8 +21,22 @@ export function signInTerminalRefusal(): string | undefined {
   return "Open a Project of this Machine first: this sign-in is this Machine's, and its Terminal opens on that Project's Canvas."
 }
 
-/** Opens the Terminal of `accountId`'s sign-in on the active Project's Canvas and shows it; answers why not, or undefined. */
-export async function openAccountSignInTerminal(accountId: string): Promise<string | undefined> {
+/** The sign-ins whose Terminal is opening now, by account. */
+const opening = new Map<string, Promise<string | undefined>>()
+
+/**
+ * Opens the Terminal of `accountId`'s sign-in on the active Project's Canvas and shows it; answers why not, or undefined.
+ * Pressed again while it opens, it is the same Terminal (worfy-polish ticket 527).
+ */
+export function openAccountSignInTerminal(accountId: string): Promise<string | undefined> {
+  const before = opening.get(accountId)
+  if (before !== undefined) return before
+  const now = openTerminal(accountId).finally(() => opening.delete(accountId))
+  opening.set(accountId, now)
+  return now
+}
+
+async function openTerminal(accountId: string): Promise<string | undefined> {
   const refusal = signInTerminalRefusal()
   if (refusal !== undefined) return refusal
   const project = activeProject(projectsNow())

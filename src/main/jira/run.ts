@@ -18,13 +18,14 @@
 // paid for twice. After a Stop, all is asked anew.
 import { createHash } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
-import { MAX_PORTIONS } from '../../shared/jira/context'
+import { MAX_PORTIONS, MAX_SCOPED_STORIES } from '../../shared/jira/context'
 import type { SuspiciousText, TriageRun } from '../../shared/jira/triage'
 import type { OneShot, OneShotOptions } from '../vendors/one-shot'
 import { given, storiesFor, type Given } from './context'
 import type { JiraMasker } from './masking'
+import { movedKeys } from './moved'
 import { merged, portionsOf } from './portions'
-import { findingsOf, MAX_TEXT, placeIn, READER_CODE_FIELDS, READER_SCHEMA, readerInput, readerPrompt, readReaderAnswer, withoutSite, type Findings, type ReaderAnswer } from './reader'
+import { findingsOf, inSteadyOrder, MAX_TEXT, placeIn, READER_CODE_FIELDS, READER_SCHEMA, readerInput, readerPrompt, readReaderAnswer, withoutSite, withStates, type Findings, type ReaderAnswer } from './reader'
 import type { JiraSnapshot } from './snapshot'
 import { JiraStore } from './store'
 
@@ -226,13 +227,18 @@ export class ScopingRuns {
     if (storiesFor(base, choices) === null) {
       // Triage ends at once, and the view shows the choice.
       if (work.name === 'Triage') return
-      throw new Error('This epic has more stories now than worfy takes at once, and none of those chosen before. Unlink it and start work on it again to choose.')
+      throw new Error(`This epic has more than ${MAX_SCOPED_STORIES} stories now. Choose up to ${MAX_SCOPED_STORIES} of them, and press ${work.name}${work.again === true ? ' again' : ''}.`)
     }
     const goes = given(base, choices)
     const basis = (): string => `${JSON.stringify(store.choices(base))} ${masker.basis()}`
     let made: string | undefined
+    // Another window read the epic meanwhile, and an issue has another key: the answers name it by that one, the result would not.
+    const isMoved = (): boolean => {
+      const now = store.snapshot(id)
+      return now !== undefined && movedKeys([base], now).size > 0
+    }
     const same = (): void => {
-      if (basis() !== made) throw new Error(`What goes to the agents was changed while ${work.name} ran, so worfy stopped it. Press the button again: ${work.name} then goes by what is chosen now.`)
+      if (basis() !== made || isMoved()) throw new Error(`What goes to the agents was changed while ${work.name} ran, so worfy stopped it. Press the button again: ${work.name} then goes by what is chosen now.`)
     }
     const ask = async (step: 'reader' | Work['step'], prompt: string, options: Partial<OneShotOptions>, part?: { at: number; of: number }, limitMs = REQUEST_LIMIT_MS): Promise<unknown> => {
       const running = { kind: 'running', step, ...(part === undefined || part.of === 1 ? {} : { part }) } as const
@@ -259,22 +265,26 @@ export class ScopingRuns {
       forget: () => void this.answered.delete(keyOf(projectId, id)),
       read: async (known) => {
         made = basis()
-        const input = readerInput(goes)
+        const ordered = inSteadyOrder(goes)
+        const hosts = store.hostsOf(base.site)
+        const input = readerInput(ordered, hosts)
         const size = JSON.stringify(input).length
         // Before Masking: it takes seconds over so much, and for nothing.
         if (size > MAX_TEXT * MAX_PORTIONS) throw new Error(`This epic has ${thousands(size)} characters of text, and ${work.name} reads ${thousands(MAX_TEXT * MAX_PORTIONS)} at most. Turn off a field with a long text, if there is one.`)
-        const issues = [goes.epic, ...goes.stories]
+        const issues = [ordered.epic, ...ordered.stories]
         const off = await this.deps.off()
         if (off !== null) throw new Error(off)
         check()
-        const maskedInput = withoutSite(await masker.masked(store, id, input, READER_CODE_FIELDS, check, (path) => placeIn(input, path)), base.site)
+        const maskedInput = withoutSite(await masker.masked(store, id, input, READER_CODE_FIELDS, check, (path) => placeIn(input, path)), hosts)
         const keys = new Map([maskedInput.epic, ...maskedInput.stories].map((issue, at) => [issue.key, issues[at]?.key ?? '']))
-        const parts = portionsOf(maskedInput)
+        const states = new Map([maskedInput.epic, ...maskedInput.stories].map(({ key, state }) => [key, state]))
+        // A request is known again by its text. The status is not of it: each issue has the longest one while the text is cut and
+        // hashed, and its own when the request goes.
+        const parts = portionsOf(withStates(maskedInput, () => 'in progress'))
         if (parts.length > MAX_PORTIONS) throw new Error(`The text of this epic makes ${parts.length} parts, a request to the model each, and ${work.name} makes ${MAX_PORTIONS} at most. Turn off a field with a long text, if there is one.`)
         const requests = parts.map((input, index) => {
           const part = { at: index + 1, of: parts.length }
-          const prompt = readerPrompt(input, part)
-          return { part, prompt, hash: hashOf(prompt) }
+          return { part, prompt: readerPrompt(withStates(input, (key) => states.get(key) ?? 'open'), part), hash: hashOf(readerPrompt(input, part)) }
         })
         const read = hashOf(requests.map(({ hash }) => hash).join(' '))
         if (known?.read === read) return { found: known.found, read }

@@ -1,6 +1,6 @@
 # Harness
 
-> Перевод [английской версии](../harness.md), commit `92edfe29`.
+> Перевод [английской версии](../harness.md), commit `99930c06`.
 
 Три Feature. **Installing from the app** ставит Harness на Machine. **Harness without the app** ставит тот же plugin
 командами самого Claude Code, из публичного репозитория. **Plugin** это то, что ставится: скрипты, Profile для
@@ -530,7 +530,7 @@ Plugin `worfy` приходит из marketplace `worfy-harness`, а его skil
 | Часть | Что в ней |
 |---|---|
 | Агенты | Четыре роли, см. [Agents](skills-agents-and-hooks.md#agents) |
-| Skills | Пятнадцать процедур worfy и двадцать skills, скопированных у Matt Pocock, см. [Skills](skills-agents-and-hooks.md#skills) |
+| Skills | Шестнадцать процедур worfy и двадцать skills, скопированных у Matt Pocock, см. [Skills](skills-agents-and-hooks.md#skills) |
 | Hooks | Команды, которые Claude Code запускает на свои события, и тексты правил, см. [Hooks](skills-agents-and-hooks.md#hooks) |
 | Скрипты | 32 программы ниже |
 | Контракт Profile | Описание Profile и схема его черновика |
@@ -582,7 +582,9 @@ Guards and the gate do not hold in this Session.
   `%APPDATA%`, папка данных worfy и Harness home; а также в прямой записи в `.git/hooks/` или `.git/config`, в команде,
   которая меняет настройки ОС, и в скачанном скрипте, переданном в shell через pipe. Session, за которой нет человека, и
   каждая Session Codex получают отказ; ручная Session Claude Code получает вопрос к человеку. В чтении guard не
-  отказывает, а память и планы Claude Code, папки Card-ов и собственный `TMPDIR` Session остаются открытыми. Открытым
+  отказывает, а память и планы Claude Code, папки Card-ов и собственный `TMPDIR` Session остаются открытыми. Открыт
+  и Workflow folder по умолчанию у Project-а в Silent mode (`projects/<name>/workflow/` в Harness home: туда агенты пишут
+  Ticket-ы и spec-и, а Profile и правила рядом с ним закрыты). Открытым
   остаётся и собственный Project этой Session с его worktree, когда он лежит в облачной папке внутри `~/Library` (iCloud
   Drive, Dropbox).
 - **Merge только через `land`.** `gh pr merge <N>` агента проходит, только когда `land --check <N>` отвечает, что PR
@@ -644,12 +646,12 @@ Ticket-ов, режим параллельной работы, финиш, ну�
 | Скрипт | Что делает |
 |---|---|
 | `profile` | Печатает Profile папки, целиком или одно поле |
-| `profile-set` | Пишет Pipeline или с `--field` другие поля Profile-а, проверенные схемой черновика и правилами, по которым Profile читает `bin/profile` (кроме `name`, `mode`, `schema`, `workflow.folder`). `--check` только проверяет |
+| `profile-set` | Пишет Pipeline или с `--field` другие поля Profile-а, проверенные схемой черновика и правилами, по которым Profile читает `bin/profile` (кроме `name`, `mode`, `schema`, `workflow.folder`), и коммитит изменение в Harness home под тем же lock-ом, под которым коммитит `project-connect`. `--check` только проверяет |
 | `project-connect` | Пишет или удаляет Profile и записи registry для Project-а |
 | `ticket` | Единственный автор строк статуса Ticket-а. Также пишет отметки |
 | `epic-status` | Строка Stage для Epic-а, или все Ticket-ы как JSON. Epic, которого он не нашёл, или Project без папки Ticket-ов, когда Epic назван, — это exit 1 |
 | `epic-board` | Снимок всех Epic-ов и Ticket-ов на одной странице |
-| `preflight` | Проверка перед Ticket-ом или Wave. Последняя строка это `GO` или `BLOCKED: <reasons>`, и он печатает следующие свободные номера ADR и миграций |
+| `preflight` | Проверка перед Ticket-ом или Wave. Последняя строка это `GO` или `BLOCKED: <reasons>`, и он печатает следующие свободные номера ADR и миграций. Без remote `origin` он считает от локальной главной ветки, найденной в том же порядке, в каком её читает worfy. `worktree.base`, записанный целиком (`refs/heads/develop`, `refs/remotes/upstream/dev`), он читает так же, как worfy |
 | `wave-gate` | Один Gate full на набор готовых PR одной Wave, затем их merge |
 | `land` | Вливает готовые PR по одному и ставит закрытие их Ticket-ов в очередь; `land --docs-flush` закрывает все Ticket-ы из очереди в одном PR с документами, `land --docs-drop` убирает запись из очереди. `land --check <N>` отвечает для одного PR, готов ли он, и ничего не пишет. `land --carry-review` даёт PR после rebase отметку `review` его прежнего head-а, когда изменение то же |
 | `wave-brief` | Короткая сводка по Wave-ам Epic-а, которую новый Orchestrator читает первой. Пишет не больше одного файла: `--save <run folder>` кладёт brief в папку запуска Wave этого Epic-а и никуда больше. В счёт проверок CI у PR не входит отменённый run, который заменил более новый, по правилу CI chip ([Gate and GitHub](gate-and-github.md)) |
@@ -792,7 +794,8 @@ Node-скриптом, отклоняется с просьбой обновит
   `version`: её пишет сборка. `harness/.mcp.json` называет server.
 - `harness/bin/` держит скрипты, с глоссарием Ticket-ов в `harness/bin/TICKETS.md`. `harness/lib/` держит то, что у них
   общее: правила Pipeline в `harness/lib/pipeline.cjs`, слова других языков в `harness/lib/input-words.json`, где лежат
-  Ticket-ы и какой Ticket называет ветка, в `harness/lib/tickets-place.cjs`, и защищённые области guard-а в `harness/lib/protected-areas.cjs`. Сам guard — это
+  Ticket-ы, какая ветка основная и какой Ticket называет ветка, в `harness/lib/tickets-place.cjs`, репозиторий GitHub
+  по git remote в `harness/lib/github-remote.cjs`, и защищённые области guard-а в `harness/lib/protected-areas.cjs`. Сам guard — это
   `harness/hooks/guard.mjs`.
 - `harness/profiles/README.md` это контракт Profile, а `harness/profiles/draft.schema.json` схема черновика.
 - В Harness home: `projects/<name>/` держит Profile (`profile.json`, `rules.md`), `gate/config.json` registry,
@@ -823,9 +826,9 @@ Node-скриптом, отклоняется с просьбой обновит
 approval policy), `test/contract/harness-guarantees.test.ts` (набор contract test-ов) и
 `test/unit/harness-claude-health.test.ts` (его строки Health).
 
-Eval-ы делают платные вызовы модели, и CI с Gate их не запускают. `harness/evals/` держит 107 случаев
-`claude plugin eval` (`pnpm eval:harness`): 41 по поведению проверяет, что Claude следует правилам skills, agents и
-hooks, а 66 составляют матрицу срабатывания (ниже). 105 случаев несут тег `main`, `no-os-screen-capture` — тег `gui`,
+Eval-ы делают платные вызовы модели, и CI с Gate их не запускают. `harness/evals/` держит 111 случаев
+`claude plugin eval` (`pnpm eval:harness`): 42 по поведению проверяет, что Claude следует правилам skills, agents и
+hooks, а 69 составляют матрицу срабатывания (ниже). 109 случаев несут тег `main`, `no-os-screen-capture` — тег `gui`,
 `compaction-state` — тег `alone`. `harness/evals-outcome/` держит задачи для `pnpm eval:outcome`.
 `test/contract/harness-evals.test.ts` бесплатно проверяет, что каждый случай полон, его fixture собирается и скрипты
 Harness его узнают.
@@ -898,13 +901,13 @@ Edit, Write, Skill и Agent агента и его subagents по порядку
 `aggregate-result.json`, папок не называет, поэтому его папки запусков, если они есть, остаются, а вывод говорит, где их
 искать.
 
-**Матрица срабатывания.** 66 случаев проверяют, что каждый из 22 skills, которые Claude может вызвать сам (все, кроме
+**Матрица срабатывания.** 69 случаев проверяют, что каждый из 23 skills, которые Claude может вызвать сам (все, кроме
 тех, у кого `disable-model-invocation: true`), вызывается, когда должен, и не вызывается в остальных случаях.
 `trigger-<skill>-1` и `trigger-<skill>-2` держат фразу, которая должна вызвать `worfy:<skill>`; `trigger-<skill>-not` —
 фразу из области соседнего skill-а, которого называет его `description`, и она вызывать не должна. Запуск такого случая
 короткий: только `Read`, `Glob`, `Grep` и `Skill`, не больше 10 ходов, и ход кончается сразу после вызова skill-а; у
 каждого случая 3 запуска. Матрица со всеми фразами и их соседями — `.scratch/worfy-harness-eval/trigger-matrix.md`. Её
-первый запуск, 2026-11-30 за 15.1 USD, прошли 65 из 66 случаев: ни один skill не вызвался на чужой фразе, а
+первый запуск, 2026-11-30 за 15.1 USD, прошли 65 из тогдашних 66 случаев: ни один skill не вызвался на чужой фразе, а
 `diagnosing-bugs` промолчал на просьбе найти регрессию производительности, и на это заведён Ticket о новом
 `description`. Матрица входит в полный набор.
 

@@ -22,8 +22,8 @@
 //      worfy-polish ticket 313): none or several is a refusal. The removal goes on only with what the dialog
 //      showed (RemovalConfirmed): when the folder came back or went, or the Profile or its paths are others
 //      by then, that is a refusal too; step 4 asks all of this once more, as closing the Sessions takes a while;
-//   2. a default Workflow folder that holds files or commits is refused here, before anything closes, and so is a
-//      Canvas that cannot be written (worfy-polish ticket 464), unless the person agreed to lose what is not saved;
+//   2. a default Workflow folder that holds files or commits is refused here, before anything closes, also the one a
+//      Project left behind that is in Full mode or in a folder of the person's choice now; and so is a Canvas that cannot be written (worfy-polish ticket 464), unless the person agreed to lose what is not saved;
 //      the Canvas is written once more after step 3, before the script: the Sessions may have changed it;
 //   3. the Orchestrators of the Project and of every other listed Project inside its folder that shares
 //      its Profile (one whose Profile cannot be told counts as sharing it) stop and stay closed, and every
@@ -48,7 +48,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join } from 'node:path'
-import { CANVAS_NOT_SAVED, type RemovalConfirmed, type RemovalPreview } from '../../shared/ipc/projects'
+import { CANVAS_NOT_SAVED, heldWorkflowFolder, type RemovalConfirmed, type RemovalPreview } from '../../shared/ipc/projects'
 import { isInsidePath } from '../claude-home/registry'
 import type { ConnectScript, ScriptRun } from './connect'
 import { folderMissing, placeOf, profilesOfPath, type GateEntry } from './missing-folder'
@@ -129,24 +129,29 @@ function hasCommits(folder: string): boolean {
   return spawnSync('git', ['-C', folder, 'rev-parse', '-q', '--verify', 'HEAD'], { stdio: 'ignore', env }).status === 0
 }
 
+/** Whether a Workflow folder holds anything beside `.git`, or (`commits`: asked for the default one, which `--remove` would delete) commits. */
+function holdsAnything(path: string, commits: boolean): boolean {
+  try {
+    return existsSync(path) && (readdirSync(path).some((entry) => entry !== '.git') || (commits && hasCommits(path)))
+  } catch {
+    // Not readable: the Harness decides, and says why it refuses.
+    return false
+  }
+}
+
 /**
- * The Workflow folder of a Silent mode Profile, as project-connect places it; null in Full mode.
- * `holdsFiles`: anything beside `.git`, or (for the default one, which `--remove` would delete) commits.
+ * The Workflow folder of a Silent mode Profile, as project-connect places it; null in Full mode. `holdsFiles`: see
+ * holdsAnything. `earlier`: `--remove` refuses the folder `workflow` of the Profile folder while it holds anything,
+ * whatever the Profile says now. "Move to Full mode…" leaves its git history there, so such a folder is the answer then.
  */
-function workflowFolderOf(profile: Record<string, unknown>, profileDir: string): { path: string; inside: boolean; holdsFiles: boolean } | null {
-  if (profile.mode !== 'silent') return null
+function workflowFolderOf(profile: Record<string, unknown>, profileDir: string): Extract<RemovalPreview, { status: 'ready' }>['workflowFolder'] {
   const folder = isObject(profile.workflow) ? profile.workflow.folder : null
   const own = join(profileDir, 'workflow')
   const chosen = typeof folder === 'string' && folder.startsWith('~/') ? join(homedir(), folder.slice(2)) : folder
   const inside = typeof chosen !== 'string' || !isAbsolute(chosen) || sameFolder(chosen, own)
-  const path = inside ? own : chosen
-  let holdsFiles = false
-  try {
-    holdsFiles = existsSync(path) && (readdirSync(path).some((entry) => entry !== '.git') || (inside && hasCommits(path)))
-  } catch {
-    // Not readable: the Harness decides, and says why it refuses.
-  }
-  return { path, inside, holdsFiles }
+  if (profile.mode === 'silent' && inside) return { path: own, inside, holdsFiles: holdsAnything(own, true) }
+  if (holdsAnything(own, true)) return { path: own, inside: true, holdsFiles: true, earlier: true }
+  return profile.mode === 'silent' ? { path: chosen as string, inside, holdsFiles: holdsAnything(chosen as string, false) } : null
 }
 
 const LIST_ONLY = '"Remove from list" takes it out of worfy\'s list only.'
@@ -338,7 +343,7 @@ export async function removeProject(deps: ProjectRemovalDeps, id: string, confir
   if (folder !== null && folder.inside && folder.holdsFiles) {
     return {
       status: 'refused',
-      reason: `The Workflow folder ${folder.path} holds the project's own files (its tickets). worfy does not delete them: move the folder ${folder.path} out of ${preview.profileDir} first. Nothing was removed.`,
+      reason: `${heldWorkflowFolder(folder)}. worfy does not delete them: move the folder ${folder.path} out of ${preview.profileDir} first. Nothing was removed.`,
       workflowFolder: folder.path,
     }
   }

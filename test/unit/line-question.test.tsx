@@ -185,6 +185,26 @@ describe('a question about lines of a Code story', () => {
     expect(screen.queryByTestId('line-answer')).toBeNull()
   })
 
+  it.each([
+    ['refused', { ok: false, error: 'stories.stop: Mini is unreachable' }, 'Mini is unreachable'],
+    ['nothing runs under the id', { ok: true, value: { stopped: false } }, 'на этот вопрос уже никто не отвечает'],
+  ])('a Stop that did not go through (%s): the bar says why in the story\'s words, and its Stop can be pressed again (worfy-polish ticket 542)', async (_what, result, reason) => {
+    const code = await atCodeStep()
+    selectLines(code, 11, 11)
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Вопрос о строке 11' }), { target: { value: 'Why?' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Спросить' }))
+    await screen.findByTestId('line-question-progress')
+    const before = ipc.invoke.getMockImplementation()!
+    ipc.invoke.mockImplementation((channel: string, payload: unknown) => (channel === 'stories.stop' ? Promise.resolve(result) : before(channel, payload)))
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Стоп' })))
+    expect(screen.getByTestId('story-stop-refused').textContent).toBe(`Остановить не удалось: ${reason}`)
+    expect(screen.getByRole('button', { name: 'Стоп' }).getAttribute('aria-disabled')).toBeNull()
+    ipc.invoke.mockImplementation(before)
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Стоп' })))
+    expect(ipc.invoke.mock.calls.filter(([channel]) => channel === 'stories.stop')).toHaveLength(2)
+    expect(screen.queryByTestId('story-stop-refused')).toBeNull()
+  })
+
   it('shows the reason of a Project whose Vendor has no oneShot in the place of the field', async () => {
     const code = await atCodeStep()
     selectLines(code, 11, 11)
@@ -233,7 +253,11 @@ describe('a question about lines of a Code story', () => {
     expect(screen.queryByRole('textbox')).toBeNull()
     expect(document.activeElement).toBe(askButton)
     fireEvent.click(askButton)
-    fireEvent.keyDown(await screen.findByRole('textbox', { name: 'Вопрос о строках 10–15' }), { key: 'Escape' })
+    const field = await screen.findByRole('textbox', { name: 'Вопрос о строках 10–15' })
+    // Not the Esc that drops what an input method was writing (worfy-polish ticket 530).
+    fireEvent.keyDown(field, { key: 'Escape', isComposing: true })
+    expect(field.isConnected).toBe(true)
+    fireEvent.keyDown(field, { key: 'Escape' })
     expect(screen.queryByRole('textbox')).toBeNull()
     expect(document.activeElement).toBe(askButton)
   })

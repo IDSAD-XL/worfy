@@ -3,6 +3,9 @@
 // Everything else (javascript:, file:, data:, mailto:, protocol-relative //host, in-page #anchors)
 // is shown as text and opens nothing. http:// opens since worfy-polish ticket 101: agents write
 // `http://localhost:5173` and the like, and the system browser shows such a page as not secure.
+//
+// Agents name a place in a file as `src/store.ts:42`, `:42:7` or `:42-50` (worfy-polish ticket 524). The file opens
+// without the place: macOS and Windows hand it to an app that takes no line number.
 
 export type LinkTarget =
   | { kind: 'external'; url: string }
@@ -14,6 +17,25 @@ const SCHEME = /^[a-z][a-z0-9+.-]*:/i
 /** `C:\…`, `C:/…` or `\\server\share…`: a Windows path, not a `c:` scheme (worfy-windows ticket 08). */
 const WINDOWS_ROOT = /^([A-Za-z]):[\\/]|^\\\\([^\\/]+)[\\/]([^\\/]+)/
 const TWO_SEPARATORS = /^[\\/]{2}/
+/** The place in a file at the end of its path: `:42`, `:42:7`, `:42-50`. */
+const PLACE = /:\d+(?:[:-]\d+)?$/
+/**
+ * A bare file name with a place, `store.ts:42`, which reads as an address of the scheme `store.ts:`. The name has an
+ * extension that starts with a letter, so `javascript:1`, `tel:42`, `localhost:5173` and `127.0.0.1:80` stay addresses.
+ */
+const FILE_WITH_PLACE = /^[^\\/:]*\.[A-Za-z][^\\/:.]*:\d+(?:[:-]\d+)?$/
+
+/** `href` without its query and fragment. */
+const pathPart = (href: string): string => href.replace(/[?#].*$/, '')
+
+/**
+ * Whether `href` names a file where react-markdown's default urlTransform sees an unknown scheme and blanks it: an
+ * absolute Windows path, or a file with a place in it. Markdown.tsx lets these through, and only these; classifyLink
+ * decides what they open.
+ */
+export function isFileLink(href: string): boolean {
+  return isWindowsPathLink(href) || FILE_WITH_PLACE.test(pathPart(href.trim()))
+}
 
 /**
  * Joins and normalises path segments; `..` above the start is kept for main to refuse. A relative
@@ -32,11 +54,10 @@ function normalise(path: string): string {
 
 /**
  * Whether `href` is an absolute Windows path (`C:\…`, `C:/…`, `\\server\share…`). react-markdown's
- * default urlTransform blanks it as an unknown `c:` scheme; Markdown.tsx lets these through, and
- * only these, so classifyLink sees them. The markdown parser hands `\` over percent-encoded
- * (`C:%5CUsers`), so the address is decoded first.
+ * default urlTransform blanks it as an unknown `c:` scheme (isFileLink). The markdown parser hands
+ * `\` over percent-encoded (`C:%5CUsers`), so the address is decoded first.
  */
-export function isWindowsPathLink(href: string): boolean {
+function isWindowsPathLink(href: string): boolean {
   return WINDOWS_ROOT.test(decode(href.trim()))
 }
 
@@ -78,10 +99,10 @@ export function classifyLink(href: string | undefined, baseDir = ''): LinkTarget
   const value = href.trim()
   if (value === '' || value.startsWith('#') || value.startsWith('//')) return { kind: 'none' }
   if (isWindowsPathLink(value)) {
-    const path = windowsPath(decode(value.replace(/[?#].*$/, '')))
+    const path = windowsPath(decode(pathPart(value).replace(PLACE, '')))
     return path ? { kind: 'file', path } : { kind: 'none' }
   }
-  if (SCHEME.test(value)) {
+  if (SCHEME.test(value) && !isFileLink(value)) {
     try {
       const url = new URL(value)
       return url.protocol === 'https:' || url.protocol === 'http:' ? { kind: 'external', url: url.href } : { kind: 'none' }
@@ -89,7 +110,7 @@ export function classifyLink(href: string | undefined, baseDir = ''): LinkTarget
       return { kind: 'none' }
     }
   }
-  const path = decode(value.replace(/[?#].*$/, ''))
+  const path = decode(pathPart(value).replace(PLACE, ''))
   // `/\host\share` and `\/host/share`: Windows reads two leading separators of either kind as UNC,
   // as written or once `.` and `..` are resolved (`/./\host\share`).
   if (path === '' || TWO_SEPARATORS.test(path)) return { kind: 'none' }

@@ -228,8 +228,12 @@ awk -v w="$DENY" 'NR == 21 { $0 = $0 " // " w } { print }' "$FIX/pr-en.md" >"$R/
 run "$EN"
 check "a deny-list word across the cut of a code line: exit code 2, never printed even in part" \
     "$([ "$rc" = 2 ] && line_has "$EN:2: " "line 14 differs" && line_has "$EN:2: " "personal data (deny)" && ! grep -qi "${DENY:0:4}" "$T/out" "$T/err" && echo 0 || echo 1)"
-rm -f "$HARNESS_HOME/user/privacy.json"
 g checkout -q -- "$EN"
+printf '{"deny":["%s",]}\n' "$DENY" >"$HARNESS_HOME/user/privacy.json"
+run "$EN"
+check "a broken personal list: exit code 1, the file named, no word of it printed" \
+    "$([ "$rc" = 1 ] && has "$T/err" "story-check: the personal list <Harness home>/user/privacy.json is not valid JSON" && ! grep -qi "$DENY" "$T/out" "$T/err" && echo 0 || echo 1)"
+rm -f "$HARNESS_HOME/user/privacy.json"
 
 # A ticket number has two digits at least (bin/TICKETS.md): ticket 121 in the header of a PR story, in a chapter
 # heading and in a handoff of an epic story is green; one digit or a letter is still red.

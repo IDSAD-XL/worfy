@@ -280,11 +280,11 @@ export function EditProfile({ project, machine, readOnly, onClose, onSaved }: Ed
     }
   }
 
-  const move = async (to: ProfileMode, folder: string | null): Promise<void> => {
+  const move = async (to: ProfileMode, folder: string | null, attributionOff: boolean): Promise<void> => {
     if (read === null || locked || edited) return
     setMoving(true)
     setMessage(null)
-    const result = await call('profileEdit.move', { root: project.path, to, folder, expected: read.fixedFingerprint })
+    const result = await call('profileEdit.move', { root: project.path, to, folder, expected: read.fixedFingerprint, ...(attributionOff ? { attribution: 'off' as const } : {}) })
     setMoving(false)
     // Whatever the answer: a move that was refused may have put an earlier one back, and one that was stopped (its time
     // limit) leaves its marker. The form then says what the Project has now.
@@ -298,7 +298,15 @@ export function EditProfile({ project, machine, readOnly, onClose, onSaved }: Ed
       case 'moved': {
         const files = answer.files === 1 ? '1 file' : `${answer.files} files`
         const where = answer.mode === 'silent' ? 'Moved to Silent mode' : 'Moved to Full mode'
+        const lines = answer.attributionLines
         const notes = [
+          lines === undefined
+            ? null
+            : !lines.on
+              ? 'The Claude attribution lines are off now.'
+              : lines.problem !== null
+                ? `The Claude attribution lines could not be turned off (${lines.problem}): set Attribution to off in this form.`
+                : 'Commits and pull requests still carry the Claude attribution lines: Attribution of this Profile is on.',
           answer.notInMain ? `worfy shows the Tickets from ${answer.notInMain.main}, which does not have this commit yet: it is on the branch ${answer.notInMain.branch} of the repository. The Tickets appear once it is in ${answer.notInMain.main}.` : null,
           answer.productOpened ? 'A Product Session was opened while the files moved and may still write to the old folder: close it and open it again.' : null,
           answer.recovered === 'rolled-back' ? 'A move stopped half-way before was rolled back first.' : null,
@@ -346,7 +354,6 @@ export function EditProfile({ project, machine, readOnly, onClose, onSaved }: Ed
       value={values[name]}
       issues={issues}
       disabled={locked}
-      separator=", "
       emptyAs={read === null || read.values[name] === null || read.values[name] === undefined ? null : []}
       onChange={(value) => edit({ [name]: value })}
     />
@@ -424,6 +431,7 @@ export function EditProfile({ project, machine, readOnly, onClose, onSaved }: Ed
                   repository={project.path}
                   folder={typeof folder === 'string' ? folder : null}
                   severalRepos={load.read.severalRepos}
+                  attributionOn={values.attribution === 'on'}
                   moving={moving}
                   locked={locked}
                   blocked={edited ? 'Save or cancel your edits first: the move reads the profile again.' : null}
@@ -484,7 +492,7 @@ export function EditProfile({ project, machine, readOnly, onClose, onSaved }: Ed
             {/* One cell of the grid: the list, and under it the status of each name in the newest Session of the
                 Project, on this Machine only (worfy-mcp-live ticket 04). */}
             <div key={MCP_FIELD} ref={serversCell}>
-              <ListField key={serversAdded} path={MCP_FIELD} label="MCP servers" value={servers} issues={issues} disabled={locked} separator=", " onChange={editServers} />
+              <ListField key={serversAdded} path={MCP_FIELD} label="MCP servers" value={servers} issues={issues} disabled={locked} onChange={editServers} />
               {missing !== null ? (
                 <div style={styles.missing} data-testid="edit-profile-missing-servers">
                   <span style={fieldStyles.hint}>{missing.text}</span>

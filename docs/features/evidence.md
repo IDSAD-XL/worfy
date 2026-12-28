@@ -97,7 +97,9 @@ owner did not give. With the hash, 16 hex digits of the text of the item the own
 refuses a number whose item has another text now; without it the number alone names the item. The same decision sent again adds no second line. On Pass it ticks the item `[x]`. On Fail it files a
 rework Ticket in the same Epic, with no blockers: its `Source:` line names the Epic, the Ticket, the item and the date, and
 its done section is the same manual item with its `needs:` line. A Pass on that item records `owner-check pass` on the
-item it reworks too, and ticks it. In Full mode the lines of one day go into one documents PR, after `evidence-check
+item it reworks too, and ticks it. The Pass on the last open item closes a Ticket without a `PR:` and a `Branch:` that nobody
+claimed (an Epic's acceptance Ticket) with `ticket done`. A line whose words are "accepted by use, not checked: …" is no check
+somebody made: it comes from [Accept by use](acceptance.md#accept-by-use). In Full mode the lines of one day go into one documents PR, after `evidence-check
 --changed`; when that PR is open already, the skill first merges the base into its branch, and a conflict stops it with
 nothing recorded; in Silent mode into the Workflow folder. The reviewer
 writes no line: it checks that each ref exists, that the SHA is on the branch and that `needs` matches.
@@ -197,7 +199,9 @@ Old files are not checked: only what the branch adds.
 
 There is no allow list in the repository: a false finding is fixed by writing the value in a stand-in form (`~`,
 `<home>`, `<host>`, `<uuid>`), so that no allow list publishes the value. The personal list lives outside every repository
-and holds the names the patterns cannot know, such as the other machine of the owner.
+and holds the names the patterns cannot know, such as the other machine of the owner. Without the file no word is looked
+for. A file that is there and cannot be read as such a list (a comma too many, another encoding than UTF-8, a link
+to a file that is gone; a byte order mark is fine) stops every check that uses it: it says that `<Harness home>/user/privacy.json` is broken, never a word of it.
 
 **Images and other binary files.** Of a screenshot (`.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`) the check reads the text of
 its metadata: PNG `tEXt`, `iTXt`, `zTXt` and `eXIf`, JPEG Exif, XMP and comments, WebP `EXIF` and `XMP `, GIF comments. It

@@ -27,6 +27,7 @@
 // The output has a limit of its own (`maxBytes`): a list of files is read whole up to LIST_MAX_BYTES, a patch up to
 // what its caller asks. Past the limit git is stopped and the answer says `truncated`.
 import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
+import { harnessScriptEnv } from '../harness/script-env'
 
 /** What a run gave: the exit code (null when git did not start or was stopped), stdout as UTF-8, its size in bytes. */
 export interface GitRead {
@@ -84,7 +85,7 @@ export const READ_CONFIG = [
   ...['-c', 'diff.noprefix=false', '-c', 'diff.mnemonicPrefix=false', '-c', 'diff.srcPrefix=a/', '-c', 'diff.dstPrefix=b/', '-c', 'diff.submodule=short', '-c', 'diff.ignoreSubmodules=untracked'],
 ] as const
 
-/** The environment of every run on top of main's own. */
+/** The variables of every run on top of its environment. */
 export const READ_ENV = { GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', GIT_LITERAL_PATHSPECS: '1' } as const
 
 /** Variables that would point git at another repository, index or configuration than `cwd`'s. */
@@ -111,7 +112,7 @@ export function readArgs(args: readonly string[]): string[] {
   return [...READ_CONFIG, command!, ...(PATCH_COMMANDS.has(command!) ? PATCH_FLAGS : []), ...rest]
 }
 
-/** main's environment without the location variables, with READ_ENV. */
+/** `env`, main's own by default, without the location variables, with READ_ENV. */
 export function readEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const own = Object.fromEntries(Object.entries(env).filter(([name]) => !(LOCATION_VARS as readonly string[]).includes(name.toUpperCase())))
   return { ...own, ...READ_ENV }
@@ -120,8 +121,8 @@ export function readEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv
 /** How the runner starts git: child_process.spawn; tests hand in their own to see what would start. */
 export type SpawnGit = (command: string, args: string[], options: SpawnOptions) => ChildProcess
 
-/** The runner over the real git (`gitBinary`, `git` on PATH by default). */
-export function changesGitRunner(gitBinary = 'git', start: SpawnGit = spawn): ChangesGit {
+/** The runner over the real git (`gitBinary`, `git` on PATH by default), in `env` without its location variables. */
+export function changesGitRunner(gitBinary = 'git', start: SpawnGit = spawn, env: NodeJS.ProcessEnv = process.env): ChangesGit {
   return (cwd, args, options = {}) =>
     new Promise((resolve) => {
       const refused = refusal(args)
@@ -137,7 +138,7 @@ export function changesGitRunner(gitBinary = 'git', start: SpawnGit = spawn): Ch
       let settled = false
       const child = start(gitBinary, readArgs(args), {
         cwd,
-        env: readEnv(),
+        env: readEnv(env),
         stdio: [options.input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
         windowsHide: true,
       })
@@ -180,5 +181,8 @@ export function changesGitRunner(gitBinary = 'git', start: SpawnGit = spawn): Ch
     })
 }
 
-/** The app's runner. */
-export const changesGit: ChangesGit = changesGitRunner()
+/**
+ * The app's runner, in the login shell's environment: `git diff` starts the clean filters of the person's git (git-lfs)
+ * by their name, and the PATH macOS gives an app opened from Finder has none of them (worfy-polish ticket 522).
+ */
+export const changesGit: ChangesGit = async (cwd, args, options) => changesGitRunner('git', spawn, await harnessScriptEnv())(cwd, args, options)

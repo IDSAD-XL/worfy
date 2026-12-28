@@ -88,6 +88,9 @@ export const CODEX_SESSIONS_POLL_MS = 30_000
 /** How soon a window asks again while main's first ask of Codex for the Project runs (`codexLoading`). */
 export const CODEX_LOADING_RETRY_MS = 2_000
 
+/** The `fileId` of the cursor of a Codex thread's transcript: read whole each time, its `offset` counts events, not bytes. */
+export const CODEX_THREAD_FILE = 'codex-thread'
+
 export type LiveSession = z.infer<typeof liveSessionSchema>
 export type HistorySession = z.infer<typeof historySessionSchema>
 
@@ -375,7 +378,9 @@ export const TRANSCRIPT_FIND = { maxQuery: 200, hits: 20_000 } as const
  * each starts and its count, oldest first — the latest 20 000 of them; `skipped` counts the
  * matches in the lines before those. With `from`, only the lines from that byte on: the view asks
  * for the part its window gave up since its last answer. With `agentId`, in that Subagent's
- * transcript. Reads only.
+ * transcript. The placeholders of Masking count as the chat of a window on this Machine shows them: as their real
+ * values, from the Session's table in main, or with `asModel` («As the model saw it») as they are. No answer names a
+ * value, and a Linked machine's find never looks in one (worfy-polish ticket 524). Reads only.
  */
 export const claudeHomeTranscriptFind = invokeChannel(
   'claudeHome.transcriptFind',
@@ -390,6 +395,8 @@ export const claudeHomeTranscriptFind = invokeChannel(
     before: z.number().int().nonnegative(),
     /** Where to start: a line start the view searched up to before (the part before it was searched then); 0 by default. */
     from: z.number().int().nonnegative().optional(),
+    /** The chat shows the placeholders of Masking, not the real values. */
+    asModel: z.boolean().optional(),
   }),
   z.object({
     found: z.boolean(),

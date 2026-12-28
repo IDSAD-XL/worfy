@@ -108,6 +108,9 @@ describe('the card of a new Schedule', () => {
     render(<ChangesCard card={card({ changes: [change({ title: 'New schedule «daily-audit»', schedule: FIELDS })] })} />)
     expect(screen.getByTestId('assistant-schedule')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Edit…' })).toBeNull()
+    // The words of what should be different are inside the card, above its buttons, as on every other card (worfy-polish ticket 558).
+    const field = within(screen.getByTestId('assistant-schedule')).getByLabelText('What should be different?')
+    expect(field.compareDocumentPosition(screen.getByRole('button', { name: 'Accept' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     const name = await screen.findByDisplayValue('daily-audit')
     fireEvent.change(name, { target: { value: 'monday-audit' } })
     const button = screen.getByRole('button', { name: 'Accept' })

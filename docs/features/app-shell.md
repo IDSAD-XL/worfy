@@ -447,12 +447,14 @@ The part **What the agents will get** stands above the stories of an epic, befor
   Start work and "Read 20 of 64 comments, 44 older not read" after it. All of them are kept on this Machine;
 - the pages of Confluence the texts link to, by their titles;
 - the team's own text fields, each with a checkbox. One that is turned off goes to no model, and neither do the pages it alone
-  links to. The choice holds for every epic of the same Jira project on the same site. A field with a number, such as story points, stands
+  links to. The choice holds for every epic of the same Jira project on the same site. An epic that moves to another project takes it
+  along: what was off is off there too, beside what is off there already, also when it moves between opening it and **Start work**. A site that is renamed keeps it. A field with a number, such as story points, stands
   beside the story and goes to no model. A person, a list, a choice, a date, a rank or a mere key of an issue, such as Epic
   Link, is left out.
 
 **Not readable** lists what worfy did not read, with the reason: a page without rights or a deleted one, designs, attachments
-and pictures (they are counted, never opened), links to other addresses, and the pages past the 50th. A site without Confluence
+and pictures (they are counted, never opened), links to other addresses, the pages past the 50th, and a field of the team whose text
+Jira gives in a form worfy does not know, with the issues that have it. A site without Confluence
 is asked once, and the reason is "This site has no Confluence".
 
 Only pages of the Confluence of the epic's own site are read, by the links in Jira's texts. No other address is opened, and the
@@ -461,6 +463,10 @@ reads the comments, and then the pages only they link to.
 
 **More than 100 stories.** worfy leaves none out by itself: "240 stories. Choose up to 100 for Scoping". Triage does not begin
 before the choice, and the choice is kept with the epic.
+
+An epic may pass 100 stories after Triage or Research. Then **Research** and **Research again** offer the choice too, with the
+stories of before marked, and begin with what is chosen; the result and the answers of before stay. A story that is added
+later does not ask again. Above its columns the board says how many it has: "60 of 121 stories of the epic."
 
 **A long read.** Comments take a call per issue, so a big epic takes minutes. The view says "Reading 120 of 240 issues of ST-1"
 and has **Cancel**, whichever window began the read. After a Cancel nothing is written and the epic is not In work. What was
@@ -546,7 +552,7 @@ The text of Jira may be written by anyone, so the protection is in what each req
 
 1. The first request, the Reader, gets the text and has no tool and an empty folder. It answers by a form: facts in its own
    words, and apart from them quotes and suspicious texts, which only the person sees. The names in the author fields and the
-   address of the site are left out of what it gets. A long text is cut between lines where it can be, never inside a placeholder,
+   address of the site, also one it had before it was renamed, are left out of what it gets. A long text is cut between lines where it can be, never inside a placeholder,
    and code puts the facts of all parts together: an order one part found is taken out of the facts of all of them.
 2. Code goes over the answer: a fact that loosens something becomes a question to the person, any other text that repeats a
    suspicious one is dropped, and so is a key of a story worfy did not give.
@@ -586,7 +592,8 @@ Tests: `test/contract/jira-triage.test.ts`, `test/unit/jira-triage.test.ts`, `te
 
 Once a model made the Triage of an epic, the part **Research** stands under it with the button **Research**: what is missing
 before the work can begin. The line below the button says what is sent: the facts Triage found in the issues, the titles of
-the last changes in git, and the code Research reads. The text of the issues goes again only when it changed since Triage; a text that
+the last changes in git, and the code Research reads. The text of the issues goes again only when it changed since Triage: another status or order
+of the stories is no such change, another key is one. A text that
 reads like an instruction to an AI agent then waits for the person as in Triage.
 
 It takes up to 15 minutes. The view says which file is read, and **Stop** ends it. A Stop, a failure, the end of the time, a
@@ -654,6 +661,16 @@ story it lets wait goes on waiting, while they are in the epic. A question with 
 ask it again. The answer is the proposed one now, so it does not move the size any more. A class it changed is now the class of the
 story itself, and the model may name another one. An answer given while Research runs keeps all it does, the class too, and moves the size.
 
+A question answered in the person's own words stays too when the model does not ask it again, with the answer. One about a story that left
+the epic goes when it was the Reader's, and so does one the Reader now asks about the same story in other words: the answer then stands beside the new one.
+
+**Another key in Jira.** An issue that moves to another project gets another key; worfy knows it by its id. With the next read of the
+epic the result, the answers and the stories that were taken out follow the new keys. A Triage or a Research that runs meanwhile stops and says so.
+
+**Own words that are not saved** stay while the person looks at another epic, another Project or another view: back again, their question is open
+with them. Own words, saved or not, also wait in the field when another answer is chosen in their place: **Other answer** brings them back.
+They are in the memory of the window alone, since they may not have passed Masking: a restart of worfy and Unlink forget them, also an Unlink in another window.
+
 **Two windows.** An answer given over an older state of the screen, after another window changed something or a new Research came, is
 not kept: the screen shows what holds now, what changed, and what was not kept. Own words that were not kept stay in their field as they were typed. When an
 answer could not be kept and the person is at another epic by then, a toast says so.
@@ -686,7 +703,8 @@ What the answers change is said by Research beforehand, for each option. So the 
 functions, `planOf` and `decided`, and nothing is sent. The answers are in `answers.json` with a number that grows with each write: a write names the number and the Research it was decided on, and
 is refused when either is another one. An answer is kept with the stories and the options of its question, and counts only while they are the same. An answer in the
 person's own words passes Masking before it is kept, and again before it is sent. A Research made again writes `answers.json` only when a story of an answer left the
-epic, or Masking changed a text in it: in one step with the result, under the next number.
+epic, or Masking changed a text in it: in one step with the result, under the next number. A read of the epic does so when a story of an
+answer has another key, before it keeps the new snapshot; `base.json` and the plans keep the old keys with the ids, so what could not be written then follows with the next read.
 
 A Research made again gets the questions with their ids, and gives back the id of one that means the same. The code takes an id
 only when it was given, and once. The words come before the id: a question with the text, the stories and the options of one of before gets the id of that one. A new question gets an id that no question had: the last number is kept in `scoping.json`. A question of the Reader is known again
@@ -700,6 +718,8 @@ of the epic, so a secret keeps its placeholder; two texts of one epic are masked
 | The part of the view | `src/renderer/jira/ScopingPart.tsx`, drawn by `src/renderer/jira/TriagePart.tsx`; its parts are `Questions.tsx`, `StoryBoard.tsx`, `SizeScale.tsx` and `TeamQuestions.tsx` beside it |
 | The rules: where a story stands, the size (`SHIFT_LINES`), what an answer keeps after another Research (`withAnswers`), the texts | `src/shared/jira/plan-state.ts` |
 | An answer on its way to the disk, and one that was refused | `src/renderer/jira/useDecisions.ts`, `decide` of `src/main/jira/triage.ts` |
+| Own words that are not saved | `src/renderer/jira/own-words.ts` |
+| Another key in Jira | `src/main/jira/moved.ts`, `save` of `src/main/jira/store.ts` |
 | The request and what is kept of it | `src/main/jira/research.ts`, over the run of `src/main/jira/run.ts` |
 | The past changes from git | `src/main/jira/history.ts` |
 | The form of the answer, its reading, the ranges (`LINES_UPPER_FACTOR`) | `src/shared/jira/scoping.ts` |
@@ -707,7 +727,7 @@ of the epic, so a secret keeps its placeholder; two texts of one epic are masked
 | The files `answers.json` and `plans/<Epic>.json` | `src/main/jira/store.ts` |
 | The channels `jira.researchStart`, `jira.researchAgain`, `jira.decide`; the others are those of Triage | `src/shared/ipc/jira.ts`, `src/main/ipc/jira.ts` |
 
-Tests: `test/unit/jira-plan-state.test.ts`, `test/unit/jira-scoping-screen.test.tsx`, `test/contract/jira-decisions.test.ts`,
+Tests: `test/unit/jira-plan-state.test.ts`, `test/unit/jira-moved.test.ts`, `test/unit/jira-scoping-screen.test.tsx`, `test/contract/jira-decisions.test.ts`,
 `test/contract/jira-research.test.ts`, `test/contract/jira-history.test.ts`, `test/unit/jira-scoping.test.ts` and
 `test/unit/jira-scoping-view.test.tsx`. What a real model answers is measured by hand:
 `evals-history/jira-scoping/run.mjs research`.
@@ -845,7 +865,8 @@ Some rows exist only in some states:
 - Update worfy: only where Update is on, with or without a Project. It restarts into a built Update, builds the
   Available update, or checks for one, and its detail says which: see [Updates](updates.md).
 
-A "Go to" row shows the Canvas and centers it on the Node. An archived or hidden Node is brought back first. A Ticket of a
+A "Go to" row shows the Canvas and centers it on the Node. An archived or hidden Node is brought back first;
+when main refuses that, a toast says why and the camera stays. A Ticket of a
 collapsed frame centers its frame. An ADR row opens that ADR read-only and does not move the Canvas. It opens with the sidebar collapsed too; with the sidebar hidden in focus mode, it opens when the sidebar is shown. The Orchestrator row
 opens the Session view and starts the Orchestrator if it does not run. "Acceptance" opens the
 [Acceptance](acceptance.md) view, with or without a Project. A Manual check row opens the Acceptance view on that item

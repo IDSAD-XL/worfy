@@ -4,7 +4,8 @@ import { ESLint } from 'eslint'
 import { describe, expect, it } from 'vitest'
 
 // The repository's own ESLint config is the guard for the process boundaries in spec.md:
-// src/renderer, src/card-runtime and src/shared never import Electron, Node or src/main.
+// src/renderer, src/card-runtime and src/shared never import Electron, Node or src/main, and neither does the
+// insights server (insights-server/src), which runs in the Workers runtime.
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const eslint = new ESLint({ cwd: repoRoot })
 
@@ -33,6 +34,13 @@ describe('process boundary lint rule', () => {
     ['src/shared/flight-recorder/probe.d.mts', "import type { Stats } from 'node:fs'\nexport declare const stats: Stats"],
     ['src/renderer/probe.mjs', "import { readFile } from 'fs/promises'\nexport { readFile }"],
     ['src/card-runtime/probe.mts', "import { app } from 'electron'\nexport { app }"],
+    ['insights-server/src/probe.ts', "import { readFileSync } from 'fs'\nexport { readFileSync }"],
+    ['insights-server/src/probe.ts', "import { readFile } from 'fs/promises'\nexport { readFile }"],
+    ['insights-server/src/probe.ts', "import { hash } from 'node:crypto'\nexport { hash }"],
+    ['insights-server/src/probe.ts', "import { app } from 'electron'\nexport { app }"],
+    ['insights-server/src/probe.ts', "import { dataRoot } from '../../src/main/storage/paths'\nexport { dataRoot }"],
+    ['insights-server/src/probe.ts', "export const later = () => import('../../src/main/storage/paths')"],
+    ['insights-server/src/jobs/probe.ts', "export type T = typeof import('../../../src/renderer/main')"],
   ])('rejects %s: %s', async (file, code) => {
     expect(await boundaryErrors(file, code)).toHaveLength(1)
   })
@@ -44,6 +52,8 @@ describe('process boundary lint rule', () => {
     ['src/shared/probe.ts', "import { z } from 'zod'\nexport const value = z.string()"],
     ['src/shared/flight-recorder/probe.mjs', "import { time } from './journal-walk.mjs'\nexport { time }"],
     ['src/main/probe.ts', "import { app } from 'electron'\nimport { join } from 'node:path'\nexport { app, join }"],
+    ['insights-server/src/probe.ts', "import { z } from '../../src/shared/insights/schema'\nimport { clean } from './store'\nexport { clean, z }"],
+    ['insights-server/test/probe.ts', "import { join } from 'node:path'\nexport { join }"],
     ['src/preload/probe.ts', "import { contextBridge } from 'electron'\nexport { contextBridge }"],
   ])('allows %s: %s', async (file, code) => {
     expect(await boundaryErrors(file, code)).toEqual([])

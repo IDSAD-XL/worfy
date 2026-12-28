@@ -1146,3 +1146,26 @@ describe('on a Linked machine (worfy-acceptance ticket 07)', () => {
     })
   })
 })
+
+describe('the decision by the keyboard (worfy-polish ticket 530)', () => {
+  const rowOf = (which: string): HTMLElement => screen.getAllByTestId('acceptance-row').find((each) => each.dataset.key === which)!
+
+  it('Pass takes its buttons away: the focus is on the row selected next, and ↓ goes on from it', async () => {
+    await view(FULL)
+    const pass = screen.getByTestId('acceptance-pass')
+    act(() => pass.focus())
+    fireEvent.click(pass)
+    await waitFor(() => expect(pane().dataset.key).toBe(key(4, 1)))
+    expect(document.activeElement).toBe(rowOf(key(4, 1)))
+    // Not on the next Pass: a second Enter must not decide an item nobody has read.
+    expect(ownerChecks()).toHaveLength(1)
+  })
+
+  it('the last item gone, the focus is on the heading', async () => {
+    await view(queue({ ready: [ROWS.search] }))
+    act(() => screen.getByTestId('acceptance-pass').focus())
+    act(() => main.emit('acceptance.changed', queue({})))
+    await waitFor(() => expect(screen.queryByTestId('acceptance-empty')).not.toBeNull())
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Acceptance' }))
+  })
+})

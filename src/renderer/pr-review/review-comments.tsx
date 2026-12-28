@@ -24,7 +24,8 @@
 // - A comment on a line the diff of the PR lacks (an agent took a wrong line, a file not in the PR) stands in
 //   «Not on a changed line» above the diff: GitHub refuses it (422). Move to line puts it on the line the person takes
 //   next («+» or `c`); Delete removes it. Which lines the diff has is read for the files with comments (`changes.file`,
-//   which main keeps in memory per head).
+//   which main keeps in memory per head). So does a comment on a deleted line whose text is another one now: the PR moved to
+//   another base without a push, and the same number is another line (worfy-polish ticket 541).
 // - A popover with text not saved yet stays open: «+», `c` and Edit do not replace it, and Escape keeps it (the rule of
 //   the Changes screen, worfy-polish 136); no way out of Review mode takes it away (leaveReviewMode).
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
@@ -32,7 +33,7 @@ import type { ChangesPrRef, DiffHunk, DiffLine, FileDiff } from '../../shared/ch
 import { failureReason } from '../../shared/ipc/channels'
 import '../../shared/ipc/changes'
 import '../../shared/ipc/pr-review'
-import { commentPlace, commentRefOf, submitPending, TEXTS_LOCKED, type PrReviewDraftAnswer, type ReviewComment, type ReviewCommentRef, type ReviewDraft } from '../../shared/ipc/pr-review'
+import { commentPlace, commentRefOf, oldLinesChanged, submitPending, TEXTS_LOCKED, type PrReviewDraftAnswer, type ReviewComment, type ReviewCommentRef, type ReviewDraft } from '../../shared/ipc/pr-review'
 import { SHORTCUTS } from '../../shared/shortcuts'
 import type { DiffPaneProps, FileReadOf, LineSide } from '../changes/DiffPane'
 import { lineNumber, type DiffLayout, type FileEntry } from '../changes/diff-window'
@@ -87,6 +88,9 @@ function sideHunks(hunks: readonly DiffHunk[], side: LineSide): Map<number, numb
 type LinesOf = { ok: true; code: string } | { ok: false; why: string }
 
 const ACROSS_HUNKS = 'A comment covers lines of one hunk: GitHub refuses a range across hunks. Pick lines of one hunk.'
+
+/** The popover of Review mode. `known` — the text of its lines is: an empty `code` is a blank line then, not lines not read. */
+type ReviewPopover = LinePopover & { known: boolean }
 
 /** The popover holds a text that Save has not kept: other than the comment had when it opened. */
 const holdsText = (open: LinePopover | null): boolean => open !== null && open.text.trim() !== open.was.text.trim()
@@ -156,8 +160,8 @@ export interface ReviewCommentsLayer {
   unsaved: boolean
 }
 
-/** The hunk of each line of each side a file's diff has; `none` — no hunks at all (binary, too large for GitHub). */
-type FileLines = { old: ReadonlyMap<number, number>; new: ReadonlyMap<number, number> } | 'none'
+/** The hunks a file's diff has, and the hunk of each line of each side; `none` — no hunks at all (binary, too large for GitHub). */
+type FileLines = { old: ReadonlyMap<number, number>; new: ReadonlyMap<number, number>; hunks: readonly DiffHunk[] } | 'none'
 
 export function useReviewComments(options: ReviewCommentsOptions): ReviewCommentsLayer {
   const { projectId, repo, number, subject, draft, canChange, onLines, canAdd, layout, entries, filesRead, generation, body, onAnswer, onRefused, onNotice } = options
@@ -184,7 +188,7 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
   const reading = useRef<{ of: string; map: Map<string, Promise<void>> }>({ of: readFor, map: new Map() })
   const keep = useCallback(
     (path: string, diff: FileDiff) => {
-      const lineSets: FileLines = diff.kind === 'hunks' ? { old: sideHunks(diff.hunks, 'old'), new: sideHunks(diff.hunks, 'new') } : 'none'
+      const lineSets: FileLines = diff.kind === 'hunks' ? { old: sideHunks(diff.hunks, 'old'), new: sideHunks(diff.hunks, 'new'), hunks: diff.hunks } : 'none'
       setLines((previous) => ({ of: readFor, map: new Map(previous.of === readFor ? previous.map : []).set(path, lineSets) }))
     },
     [readFor],
@@ -237,10 +241,10 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
   )
 
   /**
-   * Whether the comment is on lines the diff of the PR lacks, or on a range across hunks (GitHub: «start_line must be
-   * part of the same hunk as the line»); a file not read yet is not known to be.
+   * Whether the comment is on lines the diff of the PR lacks, on a range across hunks (GitHub: «start_line must be
+   * part of the same hunk as the line»), or on deleted lines that are others now; a file not read yet is not known to be.
    */
-  const isOff = (comment: ReviewComment): boolean => {
+  const isOff = ({ comment, index }: PlacedComment): boolean => {
     if (!entries.some((entry) => entry.file.path === comment.path)) return filesRead
     const file = known?.get(comment.path)
     if (file === undefined) return false
@@ -248,14 +252,15 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
     const hunkOf = (side: ReviewComment['side'], at: number): number | undefined => file[lineSideOf(side)].get(at)
     const last = hunkOf(comment.side, comment.line)
     if (last === undefined) return true
-    return comment.start_line !== undefined && hunkOf(comment.start_side ?? comment.side, comment.start_line) !== last
+    if (comment.start_line !== undefined && hunkOf(comment.start_side ?? comment.side, comment.start_line) !== last) return true
+    return oldLinesChanged(comment, draft?.anchors[index]?.text ?? '', file.hunks)
   }
-  const offLines = onLines ? comments.filter(({ comment }) => isOff(comment)) : []
+  const offLines = onLines ? comments.filter(isOff) : []
 
   // ── the popover ──
-  const [popover, setPopover] = useState<LinePopover | null>(null)
-  const popoverNow = useRef<LinePopover | null>(null)
-  const putPopover = useCallback((next: LinePopover | null | ((open: LinePopover | null) => LinePopover | null)) => {
+  const [popover, setPopover] = useState<ReviewPopover | null>(null)
+  const popoverNow = useRef<ReviewPopover | null>(null)
+  const putPopover = useCallback((next: ReviewPopover | null | ((open: ReviewPopover | null) => ReviewPopover | null)) => {
     popoverNow.current = typeof next === 'function' ? next(popoverNow.current) : next
     setPopover(popoverNow.current)
   }, [])
@@ -327,7 +332,7 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
   const refuse = (why: string) => showToast({ kind: 'info', key: 'pr-review-lines', text: why })
 
   /** Saves a comment on the lines of `head`, the commit its popover was opened on; the comments after it, null when it was not saved. */
-  const save = async (open: LinePopover, input: { head: string; ref?: ReviewCommentRef; comment: ReviewComment; anchor: string }): Promise<readonly ReviewComment[] | null> => {
+  const save = async (open: ReviewPopover, input: { head: string; ref?: ReviewCommentRef; comment: ReviewComment; anchor: string }): Promise<readonly ReviewComment[] | null> => {
     if (saving) return null
     setSaving(true)
     try {
@@ -360,7 +365,7 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
     const comment: ReviewComment = { path: entry.file.path, line: to, side: sideOf(side), ...(to > from ? { start_line: from, start_side: sideOf(side) } : {}), body: placed.comment.body }
     setMoving(null)
     setPicked(null)
-    const on = { key, path: entry.file.path, side, startLine: from, endLine: to, code: lines.code }
+    const on = { key, path: entry.file.path, side, startLine: from, endLine: to, code: lines.code, known: true }
     const left = await save({ id: null, ...on, text: '', images: [], reading: 0, error: null, was: { text: '', images: 0 } }, { head: draftCommit, ref: refOf(placed), comment, anchor: lines.code })
     // Its own Edit open meanwhile goes along: Save keeps the new lines. With one just like it left, the Edit is of that one.
     if (left === null || !sameComment(editingNow.current, placed) || commentPlace(left, refOf(placed)) !== -1) return
@@ -387,7 +392,7 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
     setEditing(null)
     setOpenedOn(draftCommit)
     setOpening((count) => count + 1)
-    putPopover({ id: null, key, path: entry.file.path, side, startLine: from, endLine: to, code: lines.code, text: '', images: [], reading: 0, error: null, was: { text: '', images: 0 } })
+    putPopover({ id: null, key, path: entry.file.path, side, startLine: from, endLine: to, code: lines.code, known: true, text: '', images: [], reading: 0, error: null, was: { text: '', images: 0 } })
   }
 
   const pick = useLinePick({
@@ -420,7 +425,7 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
     // The text kept with the comment; an agent keeps none for the old side and for a file git did not give it, so the
     // diff's text stands in. It is taken now: the index of the comment shifts when another one is deleted meanwhile.
     const stored = draft?.anchors[placed.index]?.text ?? ''
-    const code = stored !== '' ? stored : (codeOfComment(comment, key) ?? '')
+    const code = stored !== '' ? stored : codeOfComment(comment, key)
     putPopover({
       id: boxKey(placed),
       key,
@@ -428,7 +433,8 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
       side: lineSideOf(comment.side),
       startLine: comment.start_line ?? comment.line,
       endLine: comment.line,
-      code,
+      code: code ?? '',
+      known: code !== null,
       text: comment.body,
       images: [],
       reading: 0,
@@ -607,7 +613,7 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
           putPopover(null)
         }}
         onDelete={popover.id === null || editing === null || !canChange ? null : () => remove(editing, true)}
-        onSuggest={popover.code === '' || popover.side !== 'new' ? undefined : suggest}
+        onSuggest={popover.known && popover.side === 'new' ? suggest : undefined}
       />
     ) : null
 
@@ -617,7 +623,7 @@ export function useReviewComments(options: ReviewCommentsOptions): ReviewComment
         {offLines.length > 0 ? (
           <p>
             <b>Not on a changed line</b> <span className="w-mono w-changes__muted">{offLines.length}</span>
-            <span className="w-changes__muted"> · GitHub refuses these; move one to a changed line or delete it. It is not posted until then.</span>
+            <span className="w-changes__muted"> · GitHub refuses these, or would put them under another line; move one to a changed line or delete it. It is not posted until then.</span>
           </p>
         ) : null}
         {moving !== null ? (

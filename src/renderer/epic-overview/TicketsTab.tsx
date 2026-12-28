@@ -23,6 +23,7 @@ import { linkFolderOf, useTicketText } from '../canvas/nodes/ticket-text'
 import { Markdown } from '../markdown/Markdown'
 import { useTicketAgentLine } from '../canvas/ticket-agent-line'
 import { useProjects } from '../projects/useProjects'
+import { localDate } from '../session/format'
 import { SubagentStatusLine } from '../session/SubagentStatusLine'
 import { ensureProject } from '../session/node-sessions'
 import { ticketPrUrl, type ProjectRepositories } from '../workflow/pr-url'
@@ -225,7 +226,7 @@ const TicketRow = memo(function TicketRow({ projectId, epic, ticket, read, pages
         <PrLinks ticket={ticket} pages={pages} />
         {result?.at != null ? (
           <span className="w-mono" data-testid="epic-overview-ticket-result-at" title={`Result written ${result.at}, by ${result.atFrom === 'commit' ? 'its commit on main' : "the file's time"}`}>
-            {result.at.slice(0, 10)}
+            {localDate(result.at)}
           </span>
         ) : null}
       </div>

@@ -52,7 +52,7 @@ import { orderedFiles, toggledWith, type DiffLayout, type FileEntry, type RepoFi
 import '../changes/changes.css'
 import { invoke, subscribe } from '../ipc'
 import { ApprovalsChip } from '../pr-inbox/ApprovalsChip'
-import { layerOf } from '../theme/open-layers'
+import { layerOf, openLayers } from '../theme/open-layers'
 import { Checkbox } from '../theme/kit/Checkbox'
 import { ToggleGroup, ToggleGroupItem } from '../theme/kit/ToggleGroup'
 import { showToast } from '../toast/toasts'
@@ -239,8 +239,9 @@ export function ReviewMode({ projectId, row, readOnly, onRefresh, viewer = null 
     void invoke('changes.commits', { projectId, subject, repo }).then((result) => {
       if (!current) return
       const commits = result.ok ? result.value.commits : []
+      // Newest first, from git and from GitHub: the commits before the draft's own came after it.
       const at = commits.findIndex((commit) => sameCommit(commit.sha, draftCommit))
-      setNewCommits({ of: commitsFor, count: at < 0 ? null : commits.length - 1 - at })
+      setNewCommits({ of: commitsFor, count: at < 0 ? null : at })
     })
     return () => {
       current = false
@@ -401,6 +402,8 @@ export function ReviewMode({ projectId, row, readOnly, onRefresh, viewer = null 
       }
       const { entries: files, chosen: at, select: go, toggleViewed: mark, commentKey, clearPick } = latest.current
       if (event.key === 'Escape') {
+        // A menu or a popover open elsewhere closes first, by its own Esc (as in changes/diff-keys.ts).
+        if (openLayers().length > 0) return
         event.preventDefault()
         // The lines picked go first (worfy-changes-view ticket 09), then Review mode.
         if (!clearPick()) leaveReviewMode()

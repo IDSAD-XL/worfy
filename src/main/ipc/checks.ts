@@ -278,4 +278,4 @@ const gateWatch = gateStateWatch(
   () => appPush.touch(CHECKS_TOPIC),
 )
 
-export default checksHandlers({ gate: new GateReader({ home: claudeHome(), transcriptHomes: claudeHomes }), prs: sharedPrTracker(), health: appGithubHealth('PR badges'), watch: gateWatch.ensure })
+export default checksHandlers({ gate: new GateReader({ home: claudeHome(), transcriptHomes: claudeHomes, env: harnessScriptEnv }), prs: sharedPrTracker(), health: appGithubHealth('PR badges'), watch: gateWatch.ensure })

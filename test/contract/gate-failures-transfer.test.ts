@@ -283,6 +283,26 @@ describe('gate-failures export and import', () => {
     expect(imported(mac)).toEqual([])
   })
 
+  it('refuses to export and to import while the personal list cannot be read, and names the file (worfy-polish ticket 546)', () => {
+    const list = (c: Computer): void => {
+      mkdirSync(join(c.home, 'user'), { recursive: true })
+      writeFileSync(join(c.home, 'user', 'privacy.json'), '{"deny": ["quuxley",]}')
+    }
+    const pc = computer('pc', PC)
+    list(pc)
+    put(pc, runRecord(1, PC, 'failed for quuxley'))
+    const exported = cli(['export'], pc)
+    expect([exported.status, exported.stdout]).toEqual([2, ''])
+    expect(exported.stderr).toMatch(/^gate-failures export: the personal list <Harness home>\/user\/privacy\.json is not valid JSON.*; nothing exported\n$/)
+    const mac = computer('mac', MAC)
+    list(mac)
+    const got = cli(['import', '-'], mac, { input: block([runRecord(2, PC, 'failed for quuxley')]) })
+    expect([got.status, got.stdout]).toEqual([1, ''])
+    expect(got.stderr).toMatch(/^gate-failures import: the personal list .* is not valid JSON.*; nothing imported\n$/)
+    expect(imported(mac)).toEqual([])
+    for (const said of [exported.stderr, got.stderr]) expect(said).not.toContain('quuxley')
+  })
+
   it('refuses a record that holds the home folder or the host name of this computer', () => {
     for (const value of [`${homedir()}/x.ts`, ...(secretHost ? [hostname()] : [])]) {
       const pc = computer('pc', PC)

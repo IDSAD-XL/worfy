@@ -13,6 +13,7 @@
 // whose Project panel stands open on Work (worfy-project-panel ticket 07): the question is in its
 // Needs you already.
 import type { AgentEventEnvelope } from '../../shared/agent/events'
+import { answerProblem, LINK_LOST_ANSWER } from '../../shared/ipc/linked'
 import { ORCHESTRATOR_KIND } from '../../shared/ipc/orchestrator'
 import { acceptOrchestratorView } from '../canvas/nodes/orchestrator-view'
 import { workShownProject } from '../project-panel/work-shown'
@@ -89,8 +90,10 @@ function openAsking(sessionId: string): void {
 
 async function answer(sessionId: string, requestId: string, label: string): Promise<void> {
   const result = await invoke('agent.answerQuestion', { sessionId, requestId, answers: [{ selected: [label], other: null }] })
-  if (!result.ok) showToast({ kind: 'error', key: `${toastKey(requestId)}:error`, text: `The answer did not go through: ${result.error}` })
-  else if (!result.value.answered) showToast({ kind: 'info', key: `${toastKey(requestId)}:error`, text: 'This question is no longer open' })
+  if (!result.ok) {
+    const reason = answerProblem('agent.answerQuestion', result.error)
+    showToast({ kind: 'error', key: `${toastKey(requestId)}:error`, text: LINK_LOST_ANSWER.test(result.error) ? reason : `The answer did not go through: ${reason}` })
+  } else if (!result.value.answered) showToast({ kind: 'info', key: `${toastKey(requestId)}:error`, text: 'This question is no longer open' })
 }
 
 /** Takes one event of a live Session, as `agent.event` delivers it. */

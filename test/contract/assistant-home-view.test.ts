@@ -22,6 +22,8 @@ import { PartnerItems, type PartnerFile } from '../../src/main/assistant/home/pa
 import { isHomeHere, type HomeRecord } from '../../src/main/assistant/home/record'
 import { MAY_HAVE_BEEN_STARTED, startThere } from '../../src/main/assistant/home/start-there'
 import { ProposalBook } from '../../src/main/assistant/proposals/book'
+import type { MessageFollower } from '../../src/main/assistant/session/chat'
+import type { StepEvent } from '../../src/main/assistant/session/chat-steps'
 import { ChatQuestions } from '../../src/main/assistant/session/question'
 import { memoryWindowState } from '../../src/main/assistant/window/store'
 import { AssistantReveal } from '../../src/main/assistant/window/reveal'
@@ -262,7 +264,7 @@ async function worfyOn(side: Side, link: Link, record: HomeRecord, own: { id: st
   let proposed = 0
   const proposals = new ProposalBook({ now, id: () => `p-${++proposed}` })
   /** What the user wrote to the Assistant, and what it answers. */
-  const chat = { asked: [] as string[], answer: Promise.resolve<AssistantRunLike>({ outcome: 'answered', text: 'Two things wait.', trouble: null } as AssistantRunLike) }
+  const chat = { asked: [] as string[], follow: [] as MessageFollower[], answer: Promise.resolve<AssistantRunLike>({ outcome: 'answered', text: 'Two things wait.', trouble: null } as AssistantRunLike) }
   const started: { projectId: string; text: string }[] = []
   /** The Schedules of this Machine: the Project of each, by its id. */
   const schedules = new Map<string, string>()
@@ -285,7 +287,8 @@ async function worfyOn(side: Side, link: Link, record: HomeRecord, own: { id: st
     assistant: () =>
       works()
         ? {
-            userMessage: (said) => {
+            userMessage: (said, follow) => {
+              chat.follow.push(follow)
               chat.asked.push(said)
               return chat.answer
             },
@@ -480,6 +483,64 @@ describe('the same screen on both Machines', () => {
     expect([mac.chat.asked, link.done('send'), pc.chat.asked]).toEqual([['What waits?'], 1, []])
   })
 
+  // worfy-polish ticket 558.
+  it('the steps of an answer, a message that waits, its × and Stop: seen and done from the other Machine too', async () => {
+    const { link, mac, pc, until } = await pair()
+    const answered: ((run: AssistantRunLike) => void)[] = []
+    const ask = async (text: string) => {
+      mac.chat.answer = new Promise((resolve) => answered.push(resolve))
+      expect(await pc.window.ask('assistant.send', { text })).toEqual({ ok: true, value: {} })
+    }
+    await ask('First')
+    const long = 'word '.repeat(200)
+    const steps: StepEvent[] = [
+      { type: 'tool_use', id: 't-1', name: 'Bash', input: { command: `echo ${TOKEN} ${long}` }, parentToolUseId: null, at: T0 },
+      { type: 'tool_result', toolUseId: 't-1', content: 'no such file', isError: true, parentToolUseId: null, at: T0 + 1000 },
+    ]
+    mac.chat.follow[0]!.onSteps!(steps)
+    await ask('Second')
+    await ask('Third')
+    const rows = (view: AssistantView) => view.conversation.map((message) => `${message.who}:${message.waiting === true ? 'waiting' : message.state}`)
+    const wanted = ['you:done', 'assistant:pending', 'you:waiting', 'you:waiting']
+    await until(() => expect([rows(mac.window.view()), rows(pc.window.view()), pc.window.view().work?.events.length]).toEqual([wanted, wanted, 2]))
+    // The name, the state and the time of the step: the command and its output stay on the Machine it ran on (ADR-0129, point 8).
+    const bare = [
+      { type: 'tool_use', id: 't-1', name: 'Bash', input: {}, parentToolUseId: null, at: T0 },
+      { type: 'tool_result', toolUseId: 't-1', content: '', isError: true, parentToolUseId: null, at: T0 + 1000 },
+    ]
+    expect(pc.window.view().work).toEqual({ messageId: expect.any(String) as unknown, first: 0, bare: true, events: bare })
+    expect(mac.window.view().work).toMatchObject({ events: [{ input: { command: expect.stringContaining('echo') as unknown } }, { content: 'no such file' }] })
+    const [, first, , third] = pc.window.view().conversation.map((message) => message.id)
+
+    expect(await pc.window.ask('assistant.unsend', { messageId: third })).toEqual({ ok: true, value: { removed: true } })
+    expect(await pc.window.ask('assistant.stop', { messageId: first })).toEqual({ ok: true, value: { stopped: true } })
+    expect(mac.chat.follow.map((each) => each.signal!.aborted)).toEqual([true, false, true])
+    answered[0]!({ outcome: 'interrupted', text: null, trouble: null } as AssistantRunLike)
+    mac.chat.follow[1]!.onStart!()
+    await until(() => expect(pc.window.view().conversation.map((message) => message.state)).toEqual(['done', 'failed', 'done', 'pending']))
+    expect(pc.window.view()).not.toHaveProperty('work')
+    // The strip above an answer that ended, and one step of it, are as bare; with Read only as well.
+    link.setLevel('mac', 'read')
+    await until(() => expect(pc.window.view().home).toMatchObject({ access: 'read' }))
+    const strips = async (window: typeof mac.window, input: object) => ((await window.ask('assistant.steps', input)) as { value: { strips: { first: number; events: StepEvent[] }[] } }).value.strips
+    const strip = await strips(pc.window, { messageIds: [first] })
+    expect(strip).toEqual([{ messageId: first, first: 0, bare: true, events: bare }])
+    expect(await strips(pc.window, { messageIds: [first], index: 0 })).toEqual(strip)
+    const [whole] = await strips(mac.window, { messageIds: [first], index: 0 })
+    expect((whole!.events[0] as { input: { command: string } }).input.command).toContain(long)
+    for (const text of [TOKEN, 'word word', 'no such file']) expect(JSON.stringify([strip, link.heard.pc]), text).not.toContain(text)
+    expect(await pc.window.ask('assistant.stop', { messageId: 'any' })).toMatchObject({ ok: false, error: expect.stringContaining('read-only access') as unknown })
+  })
+
+  it('a home whose worfy has no steps and no Stop yet: the click says which Machine to update', async () => {
+    const { link, mac, pc } = await pair()
+    link.build.mac = '0.3.0+aaaaaaa'
+    vi.spyOn(link.adapters.mac, 'call').mockImplementation((_peer, channel) => Promise.resolve({ ok: false, error: channel === 'assistantHome.do' ? `${channel}: invalid input\n✖ Invalid option → at op` : notOpenRefusal(channel) }))
+    for (const [channel, input] of [['assistant.stop', { messageId: 'm' }], ['assistant.unsend', { messageId: 'm' }], ['assistant.steps', { messageIds: ['m'] }]] as const)
+      expect(await pc.window.ask(channel, input), channel).toMatchObject({ ok: false, error: expect.stringContaining('Update worfy on Mac') as unknown })
+    expect(mac.chat.asked).toEqual([])
+  })
+
   // worfy-polish ticket 556: what the chat may do is allowed on the Machine it does it on.
   it('a question of the chat stands at the home; the other Machine knows only that one waits there, and cannot answer it', async () => {
     const { mac, pc, until } = await pair()
@@ -642,6 +703,8 @@ describe('who may, and what is refused', () => {
     start: { projectId: idOn(MAC, SHOP), text: 'go', itemId: null, proposalId: null },
     send: { text: 'hi' },
     newChat: undefined,
+    stop: { messageId: 'm-1' },
+    unsend: { messageId: 'm-1' },
     shown: { itemIds: [pcItem] },
     cardClosed: { items: [{ id: pcItem }] },
     apply: { proposalId: 'p-1' },
@@ -672,12 +735,12 @@ describe('who may, and what is refused', () => {
     await until(() => expect(pc.window.view().items).toHaveLength(3))
   })
 
-  it('a third Machine with Full access is refused `open` and `do`, and hears no `changed`', async () => {
+  it('a third Machine with Full access is refused `open`, `steps` and `do`, and hears no `changed`', async () => {
     const { link, mac } = await pair()
     const heard: string[] = []
     const laptop = link.peer('mac', LAPTOP, (channel) => void heard.push(channel))
     laptop.setAccess('all')
-    for (const [channel, input] of [['assistantHome.open', undefined], ['assistantHome.do', { op: 'send', input: { text: 'hi' } }]] as const)
+    for (const [channel, input] of [['assistantHome.open', undefined], ['assistantHome.steps', { messageIds: ['m-1'] }], ['assistantHome.do', { op: 'send', input: { text: 'hi' } }]] as const)
       expect(await link.adapters.mac.call(laptop, channel, input, 'Mac'), channel).toMatchObject({ ok: false, error: expect.stringContaining(NOT_THE_PAIR) as unknown })
     const before = link.heard.pc.length
     mac.pauseOver()

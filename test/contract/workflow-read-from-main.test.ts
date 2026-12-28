@@ -475,7 +475,7 @@ describe('fetch keeps the main branch current', () => {
     const failure = (more: NodeJS.ProcessEnv): Promise<unknown> => gitFetch(() => Promise.resolve({ ...env, ...more }))(project, 'gone', new AbortController().signal).catch((error: unknown) => error)
     const plain = await failure({})
     expect(plain).toBeInstanceOf(NoRemoteBranch)
-    expect((plain as Error).message).toBe("fatal: couldn't find remote ref gone")
+    expect((plain as Error).message).toBe("fatal: couldn't find remote ref refs/heads/gone")
     const traced = await failure({ GIT_TRACE: '1' })
     expect(traced).toBeInstanceOf(NoRemoteBranch)
     expect((traced as Error).message).toMatch(/trace: /)
@@ -483,6 +483,23 @@ describe('fetch keeps the main branch current', () => {
     const missing = await failure({})
     expect(missing).toBeInstanceOf(Error)
     expect(missing).not.toBeInstanceOf(NoRemoteBranch)
+  })
+
+  // worfy-polish ticket 522: such a name was refused, and the Board stood on the last fetch. The escaped one is a Russian word.
+  it.each(['\u0440\u0435\u043b\u0438\u0437/1.0', 'main+next', 'release#2', '+main'])('fetches a branch git takes the name of: %s', async (branch) => {
+    const { seed, project } = fixture()
+    git(seed, 'checkout', '-q', '-b', branch)
+    git(seed, 'commit', '-q', '--allow-empty', '-m', 'next')
+    git(seed, 'push', '-q', 'origin', `refs/heads/${branch}`)
+    await gitFetch(() => Promise.resolve(env))(project, branch, new AbortController().signal)
+    expect(git(project, 'rev-parse', `refs/remotes/origin/${branch}`)).toBe(git(seed, 'rev-parse', 'HEAD'))
+  })
+
+  it('a name git refuses, one that reads as an option too, starts no fetch', async () => {
+    const { project } = fixture()
+    for (const branch of ['--upload-pack=touch x', '-x', 'a..b', 'a b', 'main:other', 'refs/*', '']) {
+      await expect(gitFetch(() => Promise.resolve(env))(project, branch, new AbortController().signal), branch).rejects.toThrow('not a branch name')
+    }
   })
 
   it('the watch closes during the fetch of the branch read: the one the Profile names is not asked (worfy-polish ticket 511)', async () => {

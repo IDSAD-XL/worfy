@@ -228,3 +228,55 @@ describe('a build by start left behind is stopped', () => {
     expect(stops()).toEqual([])
   })
 })
+
+describe('a Stop that did not go through (worfy-polish ticket 542)', () => {
+  const stops = () => ipc.invoke.mock.calls.filter(([channel]) => channel === 'stories.stop')
+  const refuse = (result: unknown) => ipc.invoke.mockImplementation((channel: string) => (channel === 'stories.stop' ? Promise.resolve(result) : new Promise((resolve) => (answer = resolve))))
+  const stopNow = () => act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Stop' })))
+
+  it.each([
+    ['refused', { ok: false, error: 'stories.stop: Mini is unreachable' }, 'Mini is unreachable'],
+    ['nothing runs under the id', { ok: true, value: { stopped: false } }, 'no build runs under this button any more'],
+  ])('%s: the bar says why, and Stop can be pressed again', async (_what, result, reason) => {
+    press()
+    refuse(result)
+    await stopNow()
+    expect(screen.getByTestId('story-stop-refused').textContent).toBe(`Stop did not go through: ${reason}`)
+    expect(screen.queryByText('Stopping…')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Stop' }).getAttribute('aria-disabled')).toBeNull()
+
+    refuse({ ok: true, value: { stopped: true } })
+    await stopNow()
+    expect(stops()).toHaveLength(2)
+    expect(screen.queryByTestId('story-stop-refused')).toBeNull()
+    expect(screen.getByText('Stopping…')).toBeTruthy()
+  })
+
+  it('a refusal that comes when the build has ended changes nothing', async () => {
+    press()
+    const ended = answer
+    let late: (result: unknown) => void = () => undefined
+    ipc.invoke.mockImplementation(() => new Promise((resolve) => (late = resolve)))
+    await stopNow()
+    await act(async () => ended({ ok: true, value: { status: 'stopped' } }))
+    await act(async () => late({ ok: false, error: 'stories.stop: Mini did not answer in time' }))
+    expect(screen.getByTestId('story-progress').dataset.state).toBe('stopped')
+    expect(screen.queryByTestId('story-stop-refused')).toBeNull()
+  })
+
+  it('a late refusal of the Stop of an earlier build leaves the Stop of the next one pressed', async () => {
+    press()
+    const ended = answer
+    const waiting: ((result: unknown) => void)[] = []
+    ipc.invoke.mockImplementation((channel: string) => new Promise((resolve) => (channel === 'stories.stop' ? waiting.push(resolve) : (answer = resolve))))
+    await stopNow()
+    await act(async () => ended({ ok: true, value: { status: 'stopped' } }))
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Story' }))
+    await stopNow()
+    expect(waiting).toHaveLength(2)
+    await act(async () => waiting[0]!({ ok: false, error: 'stories.stop: Mini did not answer in time' }))
+    expect(screen.getByText('Stopping…')).toBeTruthy()
+    expect(screen.queryByTestId('story-stop-refused')).toBeNull()
+  })
+})

@@ -20,6 +20,8 @@ function noneCanStart({ open, stories }: Plan): string {
 
 export interface StoryBoardProps {
   plan: Plan
+  /** Of an epic with more stories than worfy takes at once: how many of them Research has. */
+  part: { has: number; of: number } | null
   /** Jira's own titles, by key: for a story the model said nothing about. */
   titles: ReadonlyMap<string, string>
   /** The stories of the open question. */
@@ -33,7 +35,7 @@ export interface StoryBoardProps {
   onLeave: (id: string, out: boolean) => void
 }
 
-export function StoryBoard({ plan, titles, lit, open, onOpen, onQuestion, onLeave }: StoryBoardProps) {
+export function StoryBoard({ plan, part, titles, lit, open, onOpen, onQuestion, onLeave }: StoryBoardProps) {
   const root = useRef<HTMLElement>(null)
   /** The story that was moved by its own button: it is drawn anew in another column, and the focus goes along. So it does when it goes back, for main did not keep it. */
   const moved = useRef<string | null>(null)
@@ -49,6 +51,11 @@ export function StoryBoard({ plan, titles, lit, open, onOpen, onQuestion, onLeav
       <h4 id={titleId} className="w-jira__label">
         Stories
       </h4>
+      {part === null ? null : (
+        <p>
+          {part.has} of {part.of} stories of the epic. Research again lets you choose others.
+        </p>
+      )}
       {plan.stories.length === 0 ? (
         <p className="w-jira-empty">Jira has no story in this epic.{mayAdd ? ' One that an answer adds comes here.' : null}</p>
       ) : (

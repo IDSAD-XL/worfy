@@ -852,7 +852,7 @@ describe('a Codex Session: approvals', () => {
       'not a JSON line',
       { method: 'thread/teleported', params: { threadId: 'thr_fake_1' } },
       { method: 'turn/completed', params: { threadId: 'thr_other', turn: { id: 'turn_x', items: [], status: 'completed' } } },
-      { id: 'inject-1', method: 'item/tool/requestUserInput', params: { threadId: 'thr_fake_1', turnId: 'turn_1', itemId: 'ask_1', questions: [], isBlocking: true } },
+      { id: 'inject-1', method: 'item/tool/requestUserInput', params: { threadId: 'thr_fake_1', turnId: 'turn_1', itemId: 'ask_1', questions: [{ id: 'q1', header: 'Folder', question: 'Which folder?', options: null }], isBlocking: true } },
       { method: 'serverRequest/resolved', params: { threadId: 'thr_fake_1', requestId: 99 } },
     ]
     const lines = inject.map((each) => `${typeof each === 'string' ? each : JSON.stringify(each)}\n`).join('')
@@ -866,6 +866,11 @@ describe('a Codex Session: approvals', () => {
       { type: 'unknown', sdkType: 'not-json' },
       { type: 'unknown', sdkType: 'thread/teleported' },
       { type: 'unknown', sdkType: 'item/tool/requestUserInput' },
+    ])
+    // The person reads what Codex asked: it goes on without the answer (worfy-polish ticket 529).
+    await session.until((event) => event.type === 'notice', 'the question')
+    expect(session.events.filter((event) => event.type === 'notice')).toEqual([
+      { type: 'notice', kind: 'notification', text: 'Codex asked a question worfy cannot show as a form, and goes on without the answer. Send it as a message if it matters: Which folder?', quotes: true },
     ])
     expect(session.events.some(isResult)).toBe(false)
     await eventually(() => at.answers().length === 1, 'the answer to the request it does not answer')

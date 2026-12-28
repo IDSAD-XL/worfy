@@ -67,12 +67,14 @@ export const browseAnswerSchema = z.discriminatedUnion('ok', [
   z.object({
     ok: z.literal(true),
     path: z.string().min(1),
-    /** The folder above; null at a root. */
+    /** The folder above; at the root of a Windows drive the list of drives; null at `/` and in that list. */
     parent: z.string().min(1).nullable(),
     /** Only folders (a symbolic link to a folder too), by name; at most 2000. */
     folders: z.array(browsedFolderSchema),
     /** More than 2000 folders: the first 2000 by name are here. */
     truncated: z.boolean(),
+    /** These are the drives of a Windows Machine: `path` is their name on the screen, no folder to choose (worfy-polish ticket 525). */
+    drives: z.literal(true).optional(),
   }),
   /** The folder cannot be read (no permission, gone): the reason, and its parent to go up. */
   z.object({ ok: z.literal(false), path: z.string().min(1), parent: z.string().min(1).nullable(), reason: z.string().min(1) }),
@@ -148,14 +150,22 @@ export const removalPreviewSchema = z.discriminatedUnion('status', [
     /**
      * The Workflow folder of a Silent mode Profile; null in Full mode. `inside`: the default one, in
      * the Profile folder (removed with it while it is empty); otherwise the user's own folder, which stays.
+     * `earlier`: the default folder is not the Project's any more (it is in Full mode, or in a folder of the
+     * user's choice) but still holds files or git history, so the Harness refuses the removal.
      */
-    workflowFolder: z.object({ path: z.string().min(1), inside: z.boolean(), holdsFiles: z.boolean() }).nullable(),
+    workflowFolder: z.object({ path: z.string().min(1), inside: z.boolean(), holdsFiles: z.boolean(), earlier: z.literal(true).optional() }).nullable(),
     /** Other listed Projects inside its folder, as `<name> (<path>)`: they share the Profile and stay in the list without it. */
     alsoListed: z.array(z.string()),
   }),
   z.object({ status: z.literal('refused'), reason: z.string().min(1) }),
 ])
 export type RemovalPreview = z.output<typeof removalPreviewSchema>
+
+/** What is in the way of the removal in a default Workflow folder that `holdsFiles`: the dialog and main say it in one way. */
+export const heldWorkflowFolder = (folder: { path: string; earlier?: true }): string =>
+  folder.earlier === true
+    ? `The earlier Workflow folder ${folder.path} of this Project still holds files or the git history of its tickets`
+    : `The Workflow folder ${folder.path} holds the project's own files (its tickets)`
 
 /** What the dialog showed when the person said yes (`paths`: of the gate registry entries). Main removes only that: when any of it has changed, it refuses. */
 const removalConfirmedSchema = z.strictObject({ profile: z.string().min(1), folderMissing: z.boolean(), paths: z.array(z.string().min(1)).min(1) })
@@ -375,6 +385,8 @@ export const connectFolderSchema = z.object({
   /** The repositories: the one of a git folder, every one of a multi-repo folder, by name. */
   repos: z.array(connectRepoSchema),
   notice: z.string().nullable(),
+  /** The subfolders of a multi-repo folder with a `.git` that git could not read, with its words; they are not connected (worfy-polish ticket 525). */
+  refused: z.array(z.object({ name: z.string().min(1), why: z.string().min(1) })).optional(),
   /**
    * The root lies inside %TEMP% of Windows, where Storage Sense may delete files (worfy-windows
    * ticket 61): the Folder step warns. Set only by step 1, and only when true; adding stays allowed.

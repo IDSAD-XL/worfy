@@ -411,9 +411,9 @@ export interface LimitBar {
   label: string
   /** Rounded used share, 0..100 and more; null when the source gave no share. */
   percent: number | null
-  /** `62%`, or the status in words when there is no share, or `no data`. */
+  /** `62%`, or the status in words when there is no share, `unknown` when there is neither or the window has reset since, or `no data`. */
   value: string
-  /** `resets 14:20` (5-hour) or `resets Thu 09:00` (7-day); null when unknown. */
+  /** `resets 14:20` (5-hour) or `resets Thu 09:00` (7-day); null when unknown or already past. */
   resets: string | null
   /** `as of 13:05` when the data is older than an hour (the bar is dimmed, this ends its tooltip); null when fresh. */
   asOf: string | null
@@ -448,6 +448,15 @@ function levelOf(utilization: number | null, status: string | null): LimitLevel 
 }
 
 /**
+ * Whether a window's reset has passed at `now`: its share and status were those of the window that ended, and nothing is
+ * known of the one that began (worfy-polish ticket 534), as the budget and Autopilot's gate of the Limits read it too.
+ */
+const hasReset = (resetsAt: number | null, now: number): boolean => resetsAt !== null && resetsAt * 1000 <= now
+
+/** What is drawn of a window that has reset since: its stored share, status and reset time are of the one before. */
+const NOTHING_KNOWN = { utilization: null, usedPercent: null, status: null, state: null, resetsAt: null } as const
+
+/**
  * The bars (5-hour, 7-day) to draw at `now`: one per window of the plan, so none for a window the
  * plan does not have (`absent`), and `no data` for one it has but nothing is known about yet. Null
  * when nothing is known about either window ("Limits: no data yet").
@@ -461,15 +470,16 @@ export function limitBars(state: LimitsState, now: number, options: DisplayOptio
     const known = state.windows[window]
     if (known === undefined) return { window, label, percent: null, value: 'no data', resets: null, asOf: null, level: 'normal' }
 
-    const percent = known.utilization === null ? null : Math.round(known.utilization * 100)
+    const { utilization, status, resetsAt } = hasReset(known.resetsAt, now) ? NOTHING_KNOWN : known
+    const percent = utilization === null ? null : Math.round(utilization * 100)
     return {
       window,
       label,
       percent,
-      value: valueOf(percent, known.status),
-      resets: resetsLine(known.resetsAt, window === 'seven_day', timeZone),
+      value: valueOf(percent, status),
+      resets: resetsLine(resetsAt, window === 'seven_day', timeZone),
       asOf: asOfLine(known.receivedAt, now, timeZone),
-      level: levelOf(known.utilization, known.status),
+      level: levelOf(utilization, status),
     }
   })
 }
@@ -509,16 +519,17 @@ export function vendorLimitBars(windows: readonly LimitWindow[], now: number, op
   return [...windows]
     .sort((a, b) => length(a) - length(b))
     .map((window): LimitBar => {
-      const status = window.state === null ? null : limitStatusOf(window.state)
-      const percent = window.usedPercent === null ? null : Math.round(window.usedPercent)
+      const { usedPercent, state, resetsAt } = hasReset(window.resetsAt, now) ? NOTHING_KNOWN : window
+      const status = state === null ? null : limitStatusOf(state)
+      const percent = usedPercent === null ? null : Math.round(usedPercent)
       return {
         window: window.id,
         label: window.label,
         percent,
         value: valueOf(percent, status),
-        resets: resetsLine(window.resetsAt, window.windowMinutes === null || window.windowMinutes > DAY_MINUTES, timeZone),
+        resets: resetsLine(resetsAt, window.windowMinutes === null || window.windowMinutes > DAY_MINUTES, timeZone),
         asOf: asOfLine(window.receivedAt, now, timeZone),
-        level: levelOf(window.usedPercent === null ? null : window.usedPercent / 100, status),
+        level: levelOf(usedPercent === null ? null : usedPercent / 100, status),
       }
     })
 }

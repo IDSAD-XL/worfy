@@ -9,7 +9,7 @@ import { isMcpCallTitle } from '../../src/shared/agent/codex-request'
 import { agentEvent, isMainOnlyEvent, type AgentEvent } from '../../src/shared/agent/events'
 import { PermissionGate } from '../../src/main/agent/permissions'
 import { approvalAsk, CODEX_APPROVAL_OPTIONS, decisionOf, isApprovalRequest, isMcpToolApproval, MCP_INPUT_DECLINED, mcpToolAsk, mcpToolResponse, parkedCard, type CodexApprovalRequest, type McpCall, type McpElicitation } from '../../src/main/vendors/codex/approvals'
-import { boundedText, CodexItems, contextUsageOf, ERROR_TEXT_LIMIT, toolResult, toolUse, type CodexTurnContext, type CodexUsageRecord } from '../../src/main/vendors/codex/items'
+import { boundedText, CodexItems, contextUsageOf, CUT_OFF_TEXT, ERROR_TEXT_LIMIT, toolResult, toolUse, type CodexTurnContext, type CodexUsageRecord } from '../../src/main/vendors/codex/items'
 import type { ServerNotification } from '../../src/main/vendors/codex/protocol/ts/ServerNotification'
 import type { ServerRequest } from '../../src/main/vendors/codex/protocol/ts/ServerRequest'
 import type { ThreadItem } from '../../src/main/vendors/codex/protocol/ts/v2/ThreadItem'
@@ -555,6 +555,112 @@ const turnStarted = (thread: string, turn: string): ServerNotification => ({ met
 
 const itemStarted = (thread: string, item: Record<string, unknown>): ServerNotification => ({ method: 'item/started', params: { threadId: thread, turnId: 'turn_1', startedAtMs: 1, item } }) as ServerNotification
 
+describe('a call whose end Codex never sends (worfy-polish ticket 529)', () => {
+  const turnOver = (status: string, thread = 'thr_fake_1'): ServerNotification => ({ method: 'turn/completed', params: { threadId: thread, turn: { id: 'turn_1', items: [], status } } }) as unknown as ServerNotification
+  const completed = (thread: string, item: Record<string, unknown>): ServerNotification => ({ ...itemStarted(thread, item), method: 'item/completed' }) as ServerNotification
+  const mcp = { type: 'mcpToolCall', id: 'mcp_1', server: 'capture', tool: 'echo', status: 'inProgress', arguments: {}, result: null, error: null }
+  const command = { type: 'commandExecution', id: 'cmd_1', command: 'pnpm test', cwd: '/fake/project', status: 'inProgress', commandActions: [], aggregatedOutput: null, exitCode: null }
+  const cut = (id: string, content = CUT_OFF_TEXT, parentToolUseId: string | null = null): AgentEvent => ({ type: 'tool_result', toolUseId: id, content, isError: true, cutOff: true, parentToolUseId })
+
+  it('mcp-approval-interrupt: the MCP call an Interrupt cut off ends before the result of its turn, and says so', () => {
+    const events = play(notificationsOf('mcp-approval-interrupt'))
+    const over = events.filter(([method]) => method === 'turn/completed').map(([, given]) => given)
+    expect(over[0]).toEqual([cut('mcp_1'), expect.objectContaining({ type: 'result', interrupted: true })])
+    // A turn that completed leaves no MCP call running either: Codex waits for no answer of it any more.
+    expect(over[1]).toEqual([cut('mcp_2'), expect.objectContaining({ type: 'result', interrupted: false })])
+    for (const event of over.flat()) expect(agentEvent.safeParse(event).success).toBe(true)
+  })
+
+  it('its real end that comes late gives no second one', () => {
+    const items = new CodexItems(CONTEXT)
+    items.take(itemStarted('thr_fake_1', mcp))
+    items.take(turnOver('interrupted'))
+    const done = completed('thr_fake_1', { ...mcp, status: 'completed', result: { content: [{ type: 'text', text: 'late' }] } })
+    expect(items.take(done)).toEqual([])
+  })
+
+  it.each([
+    ['interrupted', 2],
+    ['failed', 2],
+    ['completed', 0],
+  ])('a command that ran: a turn that is %s cuts it off, with what it had put out; after one that completed it may run on in the background', (status, cuts) => {
+    const items = new CodexItems(CONTEXT)
+    items.take(itemStarted('thr_fake_1', command))
+    items.take(itemStarted('thr_fake_1', { ...command, id: 'cmd_2', aggregatedOutput: '3 passed\n' }))
+    const ends = items.take(turnOver(status)).filter(({ type }) => type === 'tool_result')
+    expect(ends).toEqual([cut('cmd_1'), cut('cmd_2', `3 passed\n${CUT_OFF_TEXT}`)].slice(0, cuts))
+    const late = items.take(completed('thr_fake_1', { ...command, status: 'completed', aggregatedOutput: 'all passed', exitCode: 0 }))
+    expect(late).toEqual(cuts > 0 ? [] : [{ type: 'tool_result', toolUseId: 'cmd_1', content: 'all passed', isError: false, parentToolUseId: null }])
+  })
+
+  it('an error that ends the turn and a thread that closed cut them off too; an error Codex retries does not', () => {
+    const error = (willRetry: boolean) => ({ method: 'error', params: { threadId: 'thr_fake_1', turnId: 'turn_1', willRetry, error: { message: 'Overloaded.', codexErrorInfo: null } } }) as unknown as ServerNotification
+    const items = new CodexItems(CONTEXT)
+    items.take(itemStarted('thr_fake_1', mcp))
+    expect(items.take(error(true)).map(({ type }) => type)).toEqual(['notice'])
+    expect(items.take(error(false)).map(({ type }) => type)).toEqual(['tool_result', 'result'])
+    items.take(itemStarted('thr_fake_1', { ...command, id: 'cmd_3' }))
+    expect(items.take({ method: 'thread/closed', params: { threadId: 'thr_fake_1' } } as ServerNotification)[0]).toEqual(cut('cmd_3'))
+  })
+
+  it('a Subagent\'s step ends with the turn of its thread, named by that thread, and the Session\'s own calls run on', () => {
+    const items = new CodexItems(CONTEXT)
+    items.take(itemStarted('thr_fake_1', mcp))
+    items.follow(itemStarted('thr_sub_1', { ...command, id: 'cmd_sub' }))
+    expect(items.follow(turnOver('interrupted', 'thr_sub_1'))).toEqual([cut('cmd_sub', CUT_OFF_TEXT, 'thr_sub_1')])
+    expect(items.follow(completed('thr_sub_1', { ...command, id: 'cmd_sub', status: 'completed' }))).toEqual([])
+    expect(items.item('mcp_1')).toBeDefined()
+  })
+
+  it('a wait for Subagents an Interrupt cut off is over', () => {
+    const items = new CodexItems(CONTEXT)
+    items.take(itemStarted('thr_fake_1', { type: 'collabAgentToolCall', id: 'wait_1', tool: 'wait', status: 'inProgress', senderThreadId: 'thr_fake_1', receiverThreadIds: [], prompt: null, agentsStates: {} }))
+    expect(items.waits('thr_fake_1')).toBe(true)
+    expect(items.take(turnOver('interrupted'))[0]).toEqual(cut('wait_1'))
+    expect(items.waits('thr_fake_1')).toBe(false)
+  })
+})
+
+describe('what Codex 0.166.0 sends that no chat showed (worfy-polish ticket 529)', () => {
+  const completed = (item: Record<string, unknown>): ServerNotification => ({ ...itemStarted('thr_fake_1', item), method: 'item/completed' }) as ServerNotification
+  const said = (method: string, params: Record<string, unknown>): ServerNotification => ({ method, params }) as unknown as ServerNotification
+
+  it.each([
+    ['a search', { type: 'search', query: 'codex', queries: ['codex', 'codex app-server'] }, 'codex\ncodex app-server'],
+    ['a page it opened', { type: 'openPage', url: 'https://example.com/a' }, 'https://example.com/a'],
+    ['a look for words in a page', { type: 'findInPage', url: 'https://example.com/a', pattern: 'limits' }, 'limits\nhttps://example.com/a'],
+    ['another action', { type: 'other' }, 'codex'],
+    ['no action', null, 'codex'],
+  ])('a web search is a call, whose end says what it did: %s', (_name, action, content) => {
+    const items = new CodexItems(CONTEXT)
+    expect(items.take(itemStarted('thr_fake_1', { type: 'webSearch', id: 'ws_1', query: '', action: null }))).toEqual([{ type: 'tool_use', id: 'ws_1', name: 'webSearch', input: { query: '' }, parentToolUseId: null }])
+    expect(items.take(completed({ type: 'webSearch', id: 'ws_1', query: 'codex', action }))).toEqual([{ type: 'tool_result', toolUseId: 'ws_1', content, isError: false, parentToolUseId: null }])
+  })
+
+  it('a look at an image file is a call with its path', () => {
+    const image = { type: 'imageView', id: 'img_1', path: '/fake/project/shot.png' }
+    expect(play([completed(image)])[0]?.[1]).toEqual([
+      { type: 'tool_use', id: 'img_1', name: 'imageView', input: { path: '/fake/project/shot.png' }, parentToolUseId: null },
+      { type: 'tool_result', toolUseId: 'img_1', content: '', isError: false, parentToolUseId: null },
+    ])
+  })
+
+  it('another model than the one asked for is said once, not at each request', () => {
+    const to = (toModel: string) => said('model/rerouted', { threadId: 'thr_fake_1', turnId: 'turn_1', fromModel: 'model-a', toModel, reason: 'highRiskCyberActivity' })
+    const notice = (model: string) => [{ type: 'notice', kind: 'notification', text: `Codex runs this on ${model} in place of model-a: its safety check moved the request to another model.` }]
+    expect(play([to('model-b'), to('model-b'), to('model-c')]).map(([, events]) => events)).toEqual([notice('model-b'), [], notice('model-c')])
+  })
+
+  it('a warning about Codex\'s settings is a notice that quotes it; its warning about its own hooks stays unknown', () => {
+    expect(play([said('configWarning', { summary: 'Unknown key "colour".', details: null, path: '/home/user/.codex/config.toml' })])[0]?.[1]).toEqual([
+      { type: 'notice', kind: 'notification', text: 'Codex, about its settings: Unknown key "colour". \u00b7 /home/user/.codex/config.toml', quotes: true },
+    ])
+    const warnings = play(notificationsOf('turn', RECORDINGS)).filter(([method]) => method === 'warning')
+    expect(warnings.length).toBeGreaterThan(0)
+    for (const [, events] of warnings) expect(events).toEqual([{ type: 'unknown', sdkType: 'warning' }])
+  })
+})
+
 describe('the usage records of a turn (worfy-limits-ledger ticket 06)', () => {
   it('names a Subagent by the model its subAgentActivity item gives, on the live recording', () => {
     const notifications = notificationsOf('subagent', RECORDINGS)
@@ -1025,7 +1131,7 @@ describe('the approval of an MCP tool call (approvals.ts)', () => {
     // A Subagent in the background works on after the Session's own turn.
     items.take(over('thr_fake_1', 'turn_1'))
     expect(['thr_fake_1', 'thr_sub_1', 'thr_sub_2'].map(running)).toEqual([[], ['sub_1', 'sub_2'], ['sub_3']])
-    expect(items.item('cmd_1')).toBeDefined()
+    expect(items.item('cmd_1')).toBeUndefined()
     items.follow(over('thr_sub_1', 'turn_sub_1'))
     expect(['thr_sub_1', 'thr_sub_2'].map(running)).toEqual([['sub_2'], ['sub_3']])
     items.follow({ method: 'thread/closed', params: { threadId: 'thr_sub_1' } } as ServerNotification)

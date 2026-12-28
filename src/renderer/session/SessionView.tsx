@@ -30,7 +30,8 @@ import { interruptTurn, NOTHING_TO_INTERRUPT } from './interrupt'
 import { MessageInput, type MessageInputHandle, type OutgoingMessage } from './MessageInput'
 import { MoveToBackgroundContext, useMoveToBackground } from './move-to-background'
 import { useOpenedSession, type OpenedSession, type OpenedTurn } from './navigation'
-import { useWaitingRequests } from './open-requests'
+import { REQUEST_UNREAD, useWaitingRequests } from './open-requests'
+import { sessionDirOf } from './session-dir'
 import { AcceptedAdvice, ProductSessionPanel, ProductTopicName } from './ProductSessionPanel'
 import { chatQueue } from './product-session'
 import { useQuoteComments } from './QuoteComments'
@@ -229,7 +230,7 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
   // The Orchestrator's is known before main has a view of it, while its Session starts.
   const transcriptId = (orchestrator !== undefined || savedNode?.kind === ORCHESTRATOR_KIND ? (savedNode ? readOrchestratorData(savedNode.data).sessionId : null) : nodeSession?.sdkSessionId) ?? undefined
   // The transcript opens on its last window; «Load earlier» puts older windows in front (ticket 21).
-  const past = useSessionTranscript(root, transcriptId)
+  const past = useSessionTranscript(root, transcriptId, undefined, live.length > 0)
   // The file names the record of each message, for «Fork from here» (fork.ts): its live events get it from there.
   const records = useMemo(() => transcriptRecords(past.events), [past.events])
   const events = useMemo(() => withRecords(joinPastAndLive(past.events, live), records), [past.events, live, records])
@@ -248,11 +249,12 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
   // Rows are keyed by position (store.ts, SessionLog.first): counted back from the live events, so
   // a live event keeps its row as the turns before it grow or shrink.
   const firstIndex = log.first - (events.length - live.length)
-  const history = useMemo(() => promptHistory(live), [live])
+  // Of the whole chat, not of this run of worfy alone: ↑ brings back a message sent before a restart too (worfy-polish ticket 524).
+  const history = useMemo(() => promptHistory(events), [events])
   const state = view?.state ?? 'starting'
   // A window that opened or reloaded after a request went out asks main for the open ones, so their cards
   // stand in the transcript, a Product Session's chat too (worfy-product-session ticket 30).
-  const { unseen } = useWaitingRequests(sessionId, view === undefined ? null : state)
+  const { unseen, unread } = useWaitingRequests(sessionId, view === undefined ? null : state)
   // A turn waiting for a permission answer still runs: Interrupt refuses the request (ticket 21).
   const busy = state === 'busy' || state === 'needs_permission'
   const { queue } = useSessionControls(sessionId)
@@ -461,6 +463,8 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
         onFork={readOnly === null && !product && conversationVendor === UNNAMED_VENDOR ? fork : undefined}
         attachmentLines={vendor !== UNNAMED_VENDOR}
         masking={masking}
+        onMasking={find.setMasking}
+        sessionDir={sessionDirOf(nodeSession?.cwd, root)}
         epicLinks={orchestratorNode || orchestrator !== undefined}
       />
       </div>
@@ -472,6 +476,10 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
       {unseen ? (
         <p className="w-session__unseen" role="alert" data-testid="session-request-unseen">
           The Session waits for an answer this window cannot show. Interrupt refuses the request.
+        </p>
+      ) : unread ? (
+        <p className="w-session__unseen" role="alert" data-testid="session-request-unread">
+          {REQUEST_UNREAD}
         </p>
       ) : null}
       <MessageInput ref={input} key={nodeId} nodeId={nodeId} draft={draftKey('chat', projectId, nodeId)} sessionId={sessionId} conversation={claudeSessionId} busy={busy} history={history} recipient={heading} product={product} above={<><SideQuestions id={sideQuestionKey(projectId, nodeId)} projectId={projectId} sessionId={sessionId} conversation={claudeSessionId} />{quotes.tray}</>} comments={quotes.count} onSend={send} onInterrupt={interrupt} />

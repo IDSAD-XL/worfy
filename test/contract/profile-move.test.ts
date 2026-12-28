@@ -249,6 +249,68 @@ describe('profileEdit.move over the real bin/profile-set --move', () => {
     expect([count(repo), count(workflow)]).toEqual([3, 2])
   })
 
+  describe('the Claude attribution lines of a Project that moves to Silent mode (worfy-polish ticket 546)', () => {
+    const attribute = (value: string | undefined): void => {
+      writeFileSync(profileJson, `${JSON.stringify({ ...PROFILE, ...(value === undefined ? {} : { attribution: value }) }, null, 2)}\n`)
+      git(harnessHome, 'commit', '-q', '--allow-empty', '-am', 'attribution')
+    }
+    const toSilent = async (module: Handlers, choice: object): Promise<unknown> =>
+      call(module, 'profileEdit.move', { root: repo, to: 'silent', folder: null, expected: (await read(module)).fixedFingerprint, ...choice })
+
+    it('an "on" written in the Profile stays, and the answer says so', async () => {
+      attribute('on')
+      expect(await toSilent(handlers(), {})).toMatchObject({ status: 'moved', attributionLines: { on: true, problem: null } })
+      expect([profileField('mode'), profileField('attribution')]).toEqual(['silent', 'on'])
+    })
+
+    it('turned off with the move when the person chose it, in a commit of its own', async () => {
+      attribute('on')
+      expect(await toSilent(handlers(), { attribution: 'off' })).toMatchObject({ status: 'moved', warning: null, attributionLines: { on: false, problem: null } })
+      expect([profileField('mode'), profileField('attribution')]).toEqual(['silent', 'off'])
+      expect(git(harnessHome, 'log', '-2', '--format=%s').trim().split('\n')).toEqual(['Set attribution of demo', 'Move demo to Silent mode'])
+    })
+
+    it.each([[undefined], ['off']])('attribution %s: nothing to say, nothing written', async (value) => {
+      attribute(value)
+      const answer = (await toSilent(handlers(), {})) as object
+      expect(answer).toMatchObject({ status: 'moved' })
+      expect(answer).not.toHaveProperty('attributionLines')
+      expect(profileField('attribution')).toBe('off')
+      expect((JSON.parse(profileText()) as { attribution?: string }).attribution).toBe(value)
+    })
+
+    it('a move to Full mode says nothing of the lines and writes nothing, even asked to turn them off', async () => {
+      attribute('on')
+      const module = handlers()
+      expect(await toSilent(module, {})).toMatchObject({ status: 'moved' })
+      const answer = (await call(module, 'profileEdit.move', { root: repo, to: 'full', folder: null, expected: (await read(module)).fixedFingerprint, attribution: 'off' })) as object
+      expect(answer).toMatchObject({ status: 'moved', mode: 'full' })
+      expect(answer).not.toHaveProperty('attributionLines')
+      expect([profileField('mode'), profileField('attribution')]).toEqual(['full', 'on'])
+    })
+
+    it('a refused move turns nothing off', async () => {
+      attribute('on')
+      writeFileSync(join(repo, 'src', 'a.txt'), 'changed\n')
+      expect(await toSilent(handlers(), { attribution: 'off' })).toMatchObject({ status: 'refused' })
+      expect([profileField('mode'), profileField('attribution')]).toEqual(['full', 'on'])
+    })
+
+    it('a write that fails after the move: the move stands, and the answer says why the lines are still on', async () => {
+      attribute('on')
+      const module = profileEditHandlers({
+        projects: () => [{ path: repo }],
+        profileSet: (args, stdin) => (args.includes('--set') ? Promise.resolve({ code: 6, stdout: '', stderr: 'profile-set: another profile-set is writing' }) : profileSet(args, stdin)),
+        profileMove: profileSet,
+        layouts: layoutCache(),
+        sessions: () => Promise.resolve([]),
+        holdWatches: () => Promise.resolve(() => Promise.resolve()),
+      })
+      expect(await toSilent(module, { attribution: 'off' })).toMatchObject({ status: 'moved', attributionLines: { on: true, problem: expect.stringContaining('another profile-set is writing') as unknown as string } })
+      expect([profileField('mode'), profileField('attribution')]).toEqual(['silent', 'on'])
+    })
+  })
+
   it('a Session of the Project at work refuses the move before profile-set runs; an idle one does not', async () => {
     const module = handlers()
     const before = profileText()
@@ -373,7 +435,8 @@ describe('profileEdit.move over the real bin/profile-set --move', () => {
       projects: () => [{ path: repo }],
       profileSet: async (args, stdin) => {
         const run = await profileSet(args, stdin)
-        ran = args.includes('--move')
+        // The read of the attribution follows the move within the same call.
+        ran = args.includes('--move') || (ran && args.includes('attribution'))
         return run
       },
       layouts: layoutCache(),

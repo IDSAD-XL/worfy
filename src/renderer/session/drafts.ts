@@ -7,6 +7,7 @@ import { invoke } from '../ipc'
 import { showToast } from '../toast/toasts'
 import { roomFor, WAIT_FOR_IMAGES, WAITS } from './attach-files'
 import { chipsFromStored, chipsToStored, chipToken, goneChip, readChips, refsOf, type Chip } from './draft-attachments'
+import { lineFeeds } from './line-ends'
 
 // The draft of a chat input field (worfy-polish ticket 95): the text typed and not sent yet. It stays
 // when the field goes away — another Session picked in the Session view, another Project, a restart
@@ -60,6 +61,8 @@ import { chipsFromStored, chipsToStored, chipToken, goneChip, readChips, refsOf,
 //   they never join there either.
 // - A place in a draft kept while something is awaited (a paste main masks, or one in the review sheet) moves with the
 //   text that comes back before it, whichever field of the key it was kept in (keepPlace, putAt; ticket 377).
+// - A draft has the line ends of its field, `\n` alone, whatever is put in it: a paste of Windows lines, a message that comes
+//   back, a stored one (lineFeeds; ticket 524).
 // - A storage that cannot be read reads as no draft; a draft that cannot be written holds in this
 //   window alone, for as long as it is open, and a toast says so once until a write of it goes through. Another window
 //   sees a draft the next time its field opens.
@@ -171,7 +174,7 @@ function known(): Map<string, string> {
       if (name && prefix !== undefined) keys.add(name.slice(prefix.length))
     }
     for (const key of keys) {
-      const text = storage.getItem(PREFIX + key) ?? ''
+      const text = lineFeeds(storage.getItem(PREFIX + key) ?? '')
       const chips = chipsFromStored(storage.getItem(ATTACHMENTS_PREFIX + key))
       if (text === '' && chips.length === 0) continue
       if (text !== '') drafts.set(key, text)
@@ -290,7 +293,8 @@ export function readDraft(key: string): string {
 }
 
 /** Keeps a field's text as its draft: in memory now, in the storage after DRAFT_DELAY_MS. */
-export function keepDraft(key: string, text: string): void {
+export function keepDraft(key: string, given: string): void {
+  const text = lineFeeds(given)
   const map = known()
   if ((map.get(key) ?? '') === text) return
   if (text === '') map.delete(key)
@@ -392,8 +396,9 @@ export function putApartBack(from: string, between = EMPTY_LINE): void {
 }
 
 /** Puts `message` before the text of a draft, after the messages sent before it that are back and stand there as they came. */
-function returnText(key: string, message: string, turn: number, between: string): void {
-  if (message === '') return
+function returnText(key: string, sent: string, turn: number, between: string): void {
+  if (sent === '') return
+  const message = lineFeeds(sent)
   const now = readDraft(key)
   const back = backs.get(key) ?? []
   let [count, end] = [0, 0]
@@ -452,15 +457,18 @@ export function textAround(key: string, place: KeptPlace): string {
 
 /**
  * Puts `inserted` in place of a kept place of the draft; answers where it stands now. An empty line parts it from a
- * message that came back right before it, or into the middle of it.
+ * message that came back right before it, or into the middle of it. `type` puts the same piece into the field itself first,
+ * as typed (type-into.ts): it gets the draft's text before it, and what goes where.
  */
-export function putAt(key: string, place: KeptPlace, inserted: string): { start: number; end: number } {
+export function putAt(key: string, place: KeptPlace, inserted: string, type?: (before: string, start: number, end: number, put: string) => void): { start: number; end: number } {
   const text = readDraft(key)
   const now = placeNow(key, place)
   const start = Math.min(now.start, text.length)
   const before = text.slice(0, start)
-  const put = (before !== '' && start <= now.edge && !before.endsWith(EMPTY_LINE) ? EMPTY_LINE : '') + inserted + (now.cut ? EMPTY_LINE : '')
-  keepDraft(key, before + put + text.slice(Math.max(start, now.end)))
+  const put = (before !== '' && start <= now.edge && !before.endsWith(EMPTY_LINE) ? EMPTY_LINE : '') + lineFeeds(inserted) + (now.cut ? EMPTY_LINE : '')
+  const end = Math.max(start, now.end)
+  type?.(text, start, end, put)
+  keepDraft(key, before + put + text.slice(end))
   return { start, end: start + put.length }
 }
 

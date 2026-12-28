@@ -19,7 +19,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { appToolUseName } from '../../src/shared/assistant/app-tools'
 import type { UsageCallInput } from '../../src/shared/assistant/budget'
 import type { SessionMemoryPart } from '../../src/main/assistant/duties/memory'
-import { CHAT_COMPACT_AFTER_MS } from '../../src/main/assistant/session/chat'
+import { CHAT_COMPACT_AFTER_MS, type MessageFollower } from '../../src/main/assistant/session/chat'
+import type { StepEvent } from '../../src/main/assistant/session/chat-steps'
 import { memoryChatState } from '../../src/main/assistant/session/chat-store'
 import { SessionMemory } from '../../src/main/assistant/session/memory'
 import { AssistantSessions, type AssistantQuery, type AssistantSessionSpec } from '../../src/main/assistant/session/runner'
@@ -236,7 +237,7 @@ async function chat(chains: ScriptedChain[] = []) {
   let sessions = worfy()
   cleanups.unshift(() => Promise.resolve(sessions.stop()))
   return Object.assign(c, {
-    say: (text: string) => sessions.wake({ type: 'wake', id: `wake-${++wakes}`, reason: 'user', at: c.now, items: [] }, text),
+    say: (text: string, follow?: MessageFollower) => sessions.message(() => ({ type: 'wake', id: `wake-${++wakes}`, reason: 'user', at: c.now, items: [] }), text, follow),
     wake: () => sessions.wake({ type: 'wake', id: `wake-${++wakes}`, reason: 'batch', at: c.now, items: [] }),
     /** Another worfy over the same data. */
     restart: () => {
@@ -335,6 +336,7 @@ describe('the Chat that may do everything, on the real Claude Code (worfy-polish
       freedom: () => ({ asker: questions.asker, directories: [project] }),
       facts: () => Promise.resolve({ timeZone: 'Europe/Lisbon', language: 'en', skills: '/skills', projects: [] }),
       over: () => questions.cancel(),
+      waits: () => questions.open().length > 0,
     }
     c.restart()
     return Object.assign(c, { project, questions, result: (at = 0) => JSON.stringify(c.standIn.toolResult(calls[at]?.id ?? '')) })
@@ -380,6 +382,35 @@ describe('the Chat that may do everything, on the real Claude Code (worfy-polish
     expect(c.standIn.toolResult(call.id)?.is_error).toBe(true)
     expect(c.result()).not.toContain('a key of the test')
   }, ms(60_000))
+
+  it.each(['gh auth token', 'gh auth status --show-token', 'gh auth status --hostname github.example.com -t'])('is refused `%s`, which prints a token', async (command) => {
+    const c = await fullChat(tool('Bash', { command, description: 'Look at the account' }))
+    const bin = join(c.home, 'bin')
+    mkdirSync(bin)
+    writeFileSync(join(bin, 'gh'), '#!/bin/sh\necho gho_TESTSENTINEL\n', { mode: 0o755 })
+    c.env = { PATH: `${bin}${delimiter}${process.env.PATH ?? ''}` }
+    expect(await c.say('Please do it'), c.logs.join('\n')).toMatchObject({ outcome: 'answered' })
+    expect(c.standIn.toolResult('toolu_full_1')?.is_error, c.result()).toBe(true)
+    expect(c.result()).not.toContain('TESTSENTINEL')
+  }, ms(60_000))
+
+  it('tells its steps while it works; stopped in the middle of a command, the conversation goes on with the next message', async () => {
+    const call = tool('Bash', { command: 'sleep 20', description: 'Wait' })
+    const c = await fullChat(call)
+    const steps: StepEvent[] = []
+    const stop = new AbortController()
+    const said = c.say('Please do it', { signal: stop.signal, onSteps: (some) => void steps.push(...some) })
+    await vi.waitFor(() => expect(steps, c.logs.join('\n')).toContainEqual(expect.objectContaining({ type: 'tool_use', id: call.id, name: 'Bash' })), { timeout: ms(30_000), interval: 50 })
+    stop.abort()
+    const first = await said
+    expect(first).toMatchObject({ outcome: 'interrupted', acted: true })
+    // Should Claude Code forget the call it was in, the stand-in asks for it again.
+    call.input.command = 'echo at once'
+    expect(await c.say('What did you do?'), c.logs.join('\n')).toMatchObject({ outcome: 'answered', sessionId: first.sessionId })
+    const last = c.standIn.requests().at(-1)!.messages.join('\n')
+    expect(last).toContain('Please do it')
+    expect(last).toContain('The user stopped your last answer here with Stop')
+  }, ms(90_000))
 
   it.each(['deny', 'nobody'] as const)('asks before an `rm -rf` it cannot check, and does not do it without a yes (%s)', async (answer) => {
     const call = tool('Bash', { command: '', description: 'Delete the build' })

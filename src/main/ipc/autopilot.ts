@@ -253,7 +253,8 @@ export function sharedAutopilot(): Autopilot {
     },
     journal: (start) => openRun(start),
     // What the last run left resumable, read from the journals so that a restart keeps it (worfy-continuity ticket 02).
-    pastRuns: (projectId) => readRecentRuns(projectId),
+    // A journal that cannot be read fails it: a Run is not gone on with by an older one in its place.
+    pastRuns: (projectId) => readRecentRuns(projectId, { strict: true }),
     // A Run a restart cut off goes on in its own journal (worfy-continuity ticket 06), its cut-off Wave's external
     // calls read first from the transcripts of the Claude home.
     reopenJournal: (run) => reopenRun(run),

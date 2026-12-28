@@ -15,8 +15,9 @@ const STAYS = ' What I did until then stays.'
 const BY_OUTCOME: Record<Exclude<AssistantRun['outcome'], 'answered'>, string> = {
   'no-answer': `I had no answer this time. ${WAY_OUT}`,
   failed: `I could not answer this time. Try again in a minute. ${WAY_OUT}`,
-  'timed-out': 'I ran out of time before I answered.',
+  'timed-out': 'I stopped before I answered: nothing went on for 15 minutes.',
   stopped: 'I was turned off before I answered.',
+  interrupted: 'You stopped me before I answered.',
 }
 
 const BY_TROUBLE: Record<Exclude<Trouble['kind'], 'limits'>, string> = {

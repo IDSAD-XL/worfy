@@ -3,11 +3,12 @@
 // on Windows cuts a command off after about 8,000 characters.
 const fs = require("fs"), path = require("path"), os = require("os"), cp = require("child_process")
 const [root, epic, nn, itemArg, verdict, platform, copy, sha, wordsFile, hash, date] = process.argv.slice(2)
-const { parseDoneSection, itemTextHash } = require(path.join(root, "lib", "evidence.cjs"))
+const { parseDoneSection, itemState, itemTextHash } = require(path.join(root, "lib", "evidence.cjs"))
 const privacy = require(path.join(root, "lib", "privacy.cjs"))
 const { harnessHome } = require(path.join(root, "hooks", "eval-env.cjs"))
 const stop = (why) => { console.log(`refused: ${why}`); process.exit(1) }
-const script = (name, args) => cp.execFileSync(process.execPath, [path.join(root, "bin", name), ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })
+// The answer of epic-status in a large project is more than the 1 MB execFileSync reads without maxBuffer.
+const script = (name, args) => cp.execFileSync(process.execPath, [path.join(root, "bin", name), ...args], { encoding: "utf8", maxBuffer: 1 << 28, stdio: ["ignore", "pipe", "pipe"] })
 if (!["pass", "fail"].includes(verdict)) stop(`the verdict is pass or fail, got "${verdict}"`)
 if (!["mac", "windows", "linux"].includes(platform)) stop(`the platform is mac, windows or linux, got "${platform}"`)
 if (!["stable", "installed", "dev"].includes(copy)) stop(`the copy is stable, installed or dev, got "${copy}"`)
@@ -37,11 +38,27 @@ const itemOf = (e, n, k) => {
 const first = itemOf(epic, nn, Number(itemArg))
 if (first.why) stop(first.why)
 if (hash !== "-" && itemTextHash(first.it.text) !== hash) stop(`item ${itemArg} of ${epic} ${nn} is not the item the owner decided on: its text has changed, or another item has this number now`)
+// The line that the owner accepted the epic is not a check of its own: it goes after every other manual item of the epic,
+// so a Pass on it waits while one is open. worfy's Accept by use sends it last, and an item may have come or failed since.
+// Another such line does not count: a Fail of the line files a rework ticket with the same one, and each would wait for the other.
+// shortcut: accepts the old Russian token, remove once every registered project's tickets are in English
+const EPIC_LINE = /^(?:владелец принял|(?:the )?owner (?:has )?accept(?:s|ed)(?: the)?) epic(?![\p{L}\p{N}])/iu
+const isEpicLine = (it) => EPIC_LINE.test(it.text.replace(/^\([^)]*\)\s*/u, ""))
+if (verdict === "pass" && isEpicLine(first.it)) {
+    const waits = fs.readdirSync(issues(epic)).filter((f) => /^\d+-.*\.md$/.test(f)).sort().flatMap((f) => {
+        const num = Number(/^\d+/.exec(f)[0])
+        return parseDoneSection(fs.readFileSync(path.join(issues(epic), f), "utf8"), opts)
+            .filter((x) => x.manual && !x.checked && itemState(x).state !== "verified" && !isEpicLine(x))
+            .map((x) => `${String(num).padStart(2, "0")} item ${x.index}`)
+    })
+    if (waits.length) stop(`the owner accepts ${epic} as a whole after its other manual items, and these still wait: ${waits.join(", ")}`)
+}
 // The words: one line, no " · " (it splits the fields), personal data replaced by a stand-in.
 let words = wordsFile === "-" ? "" : fs.readFileSync(wordsFile, "utf8")
 words = words.split(/\r?\n/).map((l) => l.replace(/^\s*>\s?/, "")).join(" ").replace(/·/g, "-").replace(/\s+/g, " ").trim()
 const STAND_IN = { "home-path": "<home>", host: "<host>", "tailscale-ip": "<ip>", uuid: "<uuid>", email: "<email>", token: "<token>", deny: "<private>" }
-const privacyOptions = { hostname: os.hostname(), deny: privacy.personal(harnessHome()).deny }
+const personalWords = () => { try { return privacy.personal(harnessHome()).deny } catch (e) { stop(e.message) } }
+const privacyOptions = { hostname: os.hostname(), deny: personalWords() }
 const replaced = []
 for (const f of privacy.findings(words, privacyOptions).reverse()) {
     let start = f.index
@@ -54,6 +71,29 @@ const left = privacy.findings(words, privacyOptions)
 if (left.length) stop(`the owner words still hold personal data after the stand-ins (${left.map((f) => f.rule).join(", ")}): rewrite them`)
 if (replaced.length) console.log(`owner words: replaced by a stand-in: ${[...new Set(replaced)].join(", ")}`)
 const ref = `${date}: ${words || `${verdict}, no words`}`
+// A ticket that is nothing but the owner's checks (an epic's acceptance ticket) has no PR whose merge would close it, so
+// the Pass that ticks its last item does. Only such a ticket: no `PR:`, no `Branch:`, not claimed by anyone, not blocked
+// on something else than the owner, its blockers done, every item of its "done" section ticked. A ticket that only looks
+// like one stays open with a note, and the block goes on: the reworked item is still to be recorded.
+const closeWhole = (e, n) => {
+    const file = ticketFile(e, n)
+    const items = file ? parseDoneSection(fs.readFileSync(file, "utf8"), opts) : []
+    if (!items.length || !items.every((x) => x.checked)) return
+    let tickets
+    try { tickets = JSON.parse(script("epic-status", ["--json"])).tickets } catch (err) {
+        return console.log(`note: ${e} ${n} is not closed: epic-status did not run: ${String(err.stderr || err.message).trim().split("\n")[0]}`)
+    }
+    const own = tickets.filter((x) => x.epic === e)
+    const t = own.find((x) => x.num === Number(n))
+    if (!t || t.statusError || t.pr || (t.prs || []).length || t.branch) return
+    if (t.state !== "open" && !(t.state === "blocked" && t.waits === "owner")) return
+    if (!t.blockedParsed) return console.log(`note: ${e} ${n} is not closed: it has no "Blocked by:" line that reads, so what it waits for is not known`)
+    if (!t.blockedNums.every((num) => own.some((x) => x.num === num && x.state === "done"))) return
+    try { process.stdout.write(script("ticket", ["done", e, n])) } catch (err) {
+        return console.log(`note: ${e} ${n} is not closed: ticket done refused: ${String(err.stderr || err.message).trim().split("\n")[0]}`)
+    }
+    console.log(`closed: ${e} ${n}: every item is ticked and no PR closes it`)
+}
 const done = new Set()
 // One owner-check line per decision: the same verdict, ref, platform and copy already there adds nothing.
 const record = (e, n, k, lineRef) => {
@@ -80,6 +120,7 @@ const record = (e, n, k, lineRef) => {
         fs.writeFileSync(file, lines.join("\n"))
         console.log(`[x] ${e} ${n} item ${k}`)
     }
+    closeWhole(e, n)
     // A Pass on the item of a rework ticket is a Pass on the item it reworks: its Source line names it.
     const lines = text.split(/\r?\n/)
     const end = lines.findIndex((l) => /^## /.test(l))

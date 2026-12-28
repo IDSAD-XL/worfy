@@ -300,6 +300,18 @@ describe('first-run checks', () => {
     expect(checkOf(report, 'node')).toMatchObject({ status: 'fail', detail: 'node --version failed: the library is broken', hint: 'Reinstall it', command: 'brew install node' })
   })
 
+  // worfy-polish ticket 525: /usr/bin/git of a Mac without the Command Line Tools is a stand-in; a reinstalled git does not help.
+  it.each([
+    'xcode-select: note: No developer tools were found, requesting install.\nSee `man xcode-select` for more details.',
+    'xcrun: error: invalid active developer path (/Library/Developer/CommandLineTools), missing xcrun at: /Library/Developer/CommandLineTools/usr/bin/xcrun',
+  ])('the git of macOS without the Command Line Tools: they are what to install (%s)', async (stderr) => {
+    tools(...ALL_TOOLS)
+    const run: typeof runTool = (name, args, env, limit, options) =>
+      name === 'git' && args[0] === '--version' ? Promise.resolve({ code: 1, stdout: '', stderr, missing: false }) : runTool(name, args, env, limit, options)
+    const report = await runChecks(deps(loginEnv(), { probes: { run: (name, args, env, limit, cwd) => run(name, args, env, limit, { cwd }) } }))
+    expect(checkOf(report, 'git')).toMatchObject({ status: 'fail', detail: 'git needs the Command Line Tools of macOS', command: 'xcode-select --install' })
+  })
+
   it('with node 22 or newer: node is ok', async () => {
     tools(...ALL_TOOLS)
     for (const version of ['22.0.0', '24.3.1']) {
@@ -421,6 +433,19 @@ describe('first-run checks', () => {
     expect(login.status).toBe('fail')
     expect(login.hint).toContain('/login')
     expect(login.command).toBe('claude')
+  })
+
+  // worfy-polish ticket 525: a new machine has neither, and the row beside this one said that `claude` is not there.
+  it.each([
+    { claude: false, project: false, hint: 'First install Claude Code (claude.com/claude-code), then run claude in a terminal and /login: you sign in yourself', command: null },
+    { claude: false, project: true, hint: 'First install Claude Code (claude.com/claude-code), then run claude in a Terminal Node and /login: you sign in yourself', command: null },
+    { claude: true, project: false, hint: 'Run claude in a terminal, then /login: you sign in yourself', command: 'claude' },
+    { claude: true, project: true, hint: 'Run claude in a Terminal Node, then /login: you sign in yourself', command: 'claude' },
+  ])('without a Claude login, `claude` in the terminal: $claude, a Project: $project', async ({ claude, project, hint, command }) => {
+    tools(...ALL_TOOLS.filter((name) => claude || name !== 'claude'))
+    const projects = project ? [{ name: 'alpha', profile: null, collections: [] }] : []
+    const report = await runChecks(deps(loginEnv(), { accountInfo: () => Promise.resolve({ tokenSource: 'none' }), projects: () => Promise.resolve(projects) }))
+    expect(checkOf(report, 'claude-login')).toMatchObject({ status: 'fail', hint, command })
   })
 
   it.each([
@@ -1951,6 +1976,7 @@ describe('harness/bin/machine-check prints the lines of these checks', () => {
     },
     { name: "GitHub did not answer in time for gh's active account", tools: ALL_TOOLS, scripted: { gh: ghStatus('github.com\n  X Timeout trying to log in to github.com account alice (keyring)\n  - Active account: true\n', 1) } },
     { name: 'jq --version exits 3', tools: ALL_TOOLS, scripted: { jq: { '--version': { stderr: 'jq: error: cannot load its library\n', code: 3 } } } },
+    { name: 'git without the Command Line Tools of macOS', tools: ALL_TOOLS, scripted: { git: { '--version': { stderr: 'xcode-select: note: No developer tools were found, requesting install.\n', code: 1 } } } },
     { name: 'node --version exits 3', tools: ALL_TOOLS, scripted: { node: { '--version': { stderr: 'node: bad option\n', code: 3 } } } },
     { name: 'claude --version prints no version', tools: ALL_TOOLS, scripted: { claude: { '--version': { stdout: 'Claude Code\n', code: 0 } } } },
     { name: 'claude --version exits 1', tools: ALL_TOOLS, scripted: { claude: { '--version': { stderr: 'claude: cannot start\n', code: 1 } } } },

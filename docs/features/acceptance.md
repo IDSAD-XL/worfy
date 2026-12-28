@@ -34,6 +34,8 @@ manual items, usually after it. Terms are explained in [Concepts](concepts.md).
   Pipeline board of its Project ([Notifications](notifications.md)). A queue that has not answered by the time the
   notification stops waiting for its page counts as not holding it.
 
+Above the panes there may be cards that offer a whole Epic for one click (see [Accept by use](#accept-by-use)).
+
 **Two panes**, as in [Pull requests](pr-inbox.md). On the left, the groups that hold a row, each with its count;
 **In work** and **Older** are closed until the owner opens them by their title. A row shows:
 
@@ -104,7 +106,8 @@ check waits for you"; the Acceptance section of the sidebar names it in place of
   to the Project's Orchestrator, into its queue while a turn runs. The item's text as the view shows it goes too: main
   refuses a decision on an item whose text has changed since ("… has changed since you looked at it: reload the
   Acceptance view"). While main has not answered, both buttons are inactive with the tooltip "Sending…". Once it has,
-  the row reads **Sent · waits for the line (pass)** (or `fail`) and the next row is selected. While the item is Sent,
+  the row reads **Sent · waits for the line (pass)** (or `fail`) and the next row is selected; after a press from the keyboard that row has the focus, so ↓ goes on
+  from it and a second Enter decides nothing. While the item is Sent,
   its Pass and Fail stay inactive ("Sent: the decision waits for its line in the Ticket"), so a second decision is never
   sent by mistake. After 24 hours without the line, the row reads **Not recorded yet (pass)**, with **Send again**, and
   Pass and Fail are active again. When the item gets another number while its decision waits for the line, its row
@@ -340,3 +343,107 @@ line says only **merged #N** (or **merged** for a Ticket done without a PR) or *
   gh call per merged PR, no git process in a second cycle, at most three at once), `test/unit/git-ancestry.test.ts`,
   `test/contract/acceptance-stable-copy.test.ts` (a temporary worfy repository and Stable copy:
   in the copy, not in it, a commit not in the checkout, and no second gh call for a later snapshot).
+
+## Accept by use
+
+### Behaviour
+
+An Epic of worfy itself that ran in the owner's Stable copy for two weeks without a complaint can be accepted with one
+click, without going through its checks. worfy closes nothing by itself: it draws a card, and the owner answers it.
+
+**The card** stands above the panes; with one, the whole view scrolls, opens on the cards, and
+moves to a row only when the owner chooses it or decides on the one before. Three cards are shown, the rest after **Show N
+more**, the Epic longest in the copy first. There is no notification for a card and no count on the View button. It says:
+
+- "<epic>: in your Stable copy for 16 days, worfy used on 12 of them. No Fail and no open rework Ticket." From 30 days on
+  it reads "30 days or more";
+- "worfy does not know whether you used this feature itself. It only saw no Fail.";
+- every check the click would close, each with a checkbox. An unticked one keeps waiting. The line "The owner accepted the
+  Epic", when the Epic has one, goes last and only together with every other check: with one unticked it is unticked too;
+- **Stay for you**: the checks the click does not close, each with the reason, and then "2 checks stay for you, so the Epic
+  stays open";
+- **Something is wrong** at each check: it selects that check in the panes below, with the focus in its comment, where Fail
+  asks for the words.
+
+**Accept N checks by use** sends the ticked checks to the Project's Orchestrator, each as "Record owner check" with Pass on
+this Machine's platform, the copy `stable` and its commit. The owner's words are always the same and always in English:
+"accepted by use, not checked: 16 days in the Stable copy, worfy used on 12 of them". So a line written this way is never
+taken for a check somebody made. Main computes the card again at the click and refuses one that no longer holds, a Fail
+that came since for example. It computes it once more before the line that the owner accepted the Epic: with a Fail or
+another check that came while the others were sent, that line does not go. A toast says what went and what did not. After
+Accept and **Not yet** the focus goes to the card that takes the place, and to the list when none is left. While Autopilot runs in the Project the button is
+inactive, as Pass is.
+
+**Not yet** hides the card for 14 days, also after a restart. A Ticket of the Epic merged meanwhile ends that, as it
+begins the count of days again.
+
+**An Epic is offered** when all of this holds:
+
+1. The Project's repository is worfy's own: no other Project has a Stable copy.
+2. Every Ticket of it is done in the main branch, except its acceptance Tickets: no `PR:` and no `Branch:`, not claimed (open, or
+   blocked on the owner), blockers done, everything the agents prepared ticked. An open rework Ticket is work, not
+   acceptance.
+3. No manual item has a `fail` as its last line, a `fail` dated within these days, or one without a date that no `pass`
+   followed.
+4. The Stable copy has had the whole Epic for at least 14 days, and worfy was used on at least 7 of them. The first day counts neither as passed nor as used. A day counts once
+   a window of worfy had the focus on it: a night of Autopilot does not.
+5. At least one check is left that the click may close.
+6. No decision on its checks is on its way, and no "Not yet" is in force.
+
+**These checks stay with the owner.** The rule goes by words, in Russian and in English, and errs on the safe side: a word
+too many leaves one check more to look at.
+
+| Reason on the card | How worfy knows |
+|---|---|
+| needs another machine or another build | the `needs:` line names another platform or the copy `dev` or `ci`; or the text names Windows, Linux, a PC, a Linked machine, another or a second machine, a dev build |
+| asks for your decision | the text says confirm, approve, decide, a decision on something, choose a variant, or names an ADR |
+| is about security or access | the text or the Ticket's title speaks of a password, a secret, a token, a key, OAuth, Masking, a permission, Allow, something private, an account, signing in |
+| is about money | the text says cost, price, bill, budget, paid, USD, or names the Console |
+| needs a set-up by hand | the text names a sandbox or a test Project, something broken on purpose or done by hand or in a terminal, a process to kill, Wi-Fi, a Mac asleep, a third start; or it has a command in a code span (`ps`, `git`, `gh`, `ssh`, `ticket`, `node` and others); or it is about review comments on GitHub or in a draft |
+| may lose data or cannot be undone | the text says delete, remove, erase, overwrite, discard, lose, restore, move, migrate, roll back, merge, push, close a PR |
+| does not name the Stable copy | there is a `needs:` line, and its copy is not `stable`: `needs: mac` alone may be a bill, a report or another app |
+| has a line worfy cannot read | a `needs:` or an Evidence line of the item does not read |
+
+The last Pass on an acceptance Ticket also closes the Ticket: the skill `owner-check` runs `ticket done` for it in the
+same documents PR, because it has no PR whose merge would. That holds for an ordinary Pass too. A Ticket without a
+`Blocked by:` line, or one `ticket done` refuses, stays open, and the skill says so. The skill refuses a Pass on the line
+that the owner accepted the Epic while another manual item of the Epic waits, and names those items; another such line, as
+in the rework Ticket after a Fail of it, does not count.
+
+#### On a Linked machine
+
+The days are those of this Machine's Stable copy, so a window on a Linked machine shows no such card, and neither Accept
+nor Not yet can be called over the link.
+
+### How it works
+
+- worfy keeps the days itself, from the first version with this feature on: `stable-builds.json` in its data folder has, per
+  build of the Stable copy, the local days a window had the focus on. Only the packaged Stable copy writes it, once a day
+  per build; days older than 90 are dropped, once worfy was used in the last 30 days. The history is never filled in
+  backwards, so the first card can come two weeks after that version is installed.
+- A wrong clock: a day it wrote later than today, or out of the order of the others, stays in the file and counts for
+  nothing once the clock is right. One such day drops nothing. A clock that stays wrong for a second day drops the days more
+  than 90 days before its own date, so when it is far ahead the count begins again.
+- Whether a build has the whole Epic is read from the Tickets in the tree of its commit: every Ticket that is done in the main
+  branch now is done there too. The documents PR that writes `Status: done` is merged after the code, so the code is there
+  already. Git alone answers, never gh. The walk goes from the build that runs now backwards to the first one without the
+  Epic, at most 30 days, so a rework that was merged and a copy rolled back to an earlier build both begin the count again.
+  A commit that is not in the checkout ends the walk.
+- It runs once an hour per Project, one walk at a time, in the background, and starts no git process while the history is
+  shorter than two weeks. What a commit says is kept for the rest of the run.
+- The "Not yet" answers are in `acceptance-by-use.json` in the Project's data folder: the Epic, the day the card may come back
+  and the numbers of the Tickets done then ([ADR-0005](../adr/0005-worfy-own-state-inventory.md)).
+
+### Implementation
+
+- `src/shared/acceptance/by-use.ts`: the rule: which Epic, which checks stay, the words of the line. Pure functions.
+  `src/shared/acceptance/epic-line.ts`: the line that the owner accepted the Epic.
+- `src/main/acceptance/stable-builds.ts`: the days of use; `src/main/index.ts` calls it when a window gets the focus.
+- `src/main/acceptance/by-use.ts`: the walk over the builds and the click; `src/main/acceptance/not-yet-store.ts`: the "Not
+  yet" answers; `src/main/acceptance/service.ts` puts the cards into the queue it sends.
+- `acceptance.byUseAccept` and `acceptance.byUseNotYet` (`src/shared/ipc/acceptance.ts`), both `local`.
+- `src/renderer/acceptance/ByUse.tsx`: the cards. `harness/skills/owner-check/record.cjs`: closing an acceptance Ticket.
+- Tests: `test/unit/acceptance-by-use.test.ts` (each condition and each row of the table),
+  `test/contract/acceptance-by-use.test.ts` (the walk on a real git repository, Accept, Not yet, a Linked machine),
+  `test/contract/acceptance-stable-builds.test.ts` (the days), `test/unit/acceptance-by-use-view.test.tsx` (the cards),
+  `harness/bin/tests/owner-check.test.sh` (the last Pass).

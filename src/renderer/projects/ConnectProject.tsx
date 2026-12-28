@@ -577,6 +577,18 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
           ))}
         </ul>
       ) : null}
+      {folder.refused === undefined ? null : (
+        <div data-testid="connect-refused" style={{ ...styles.fieldError, margin: 'var(--space-2) 0 0', overflowWrap: 'anywhere' }}>
+          Not connected: git could not read {folder.refused.length === 1 ? 'this repository' : 'these repositories'}.
+          <ul style={styles.repos} aria-label="Repositories git could not read">
+            {folder.refused.map(({ name: repo, why }) => (
+              <li key={repo}>
+                <span style={styles.mono}>{repo}</span>: {why}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {folder.notice ? <p style={{ ...styles.secondary, margin: 'var(--space-1) 0 0' }}>{folder.notice}</p> : null}
       {folder.insideTemp ? (
         <p role="note" data-testid="connect-temp-warning" style={{ ...styles.secondary, margin: 'var(--space-1) 0 0' }}>
@@ -785,7 +797,7 @@ export function ConnectProject({ folder, machine, machineName, harnessHome, onCl
       const at = (path: string): string[] => path.split('.')
       const input = (path: string, label: string) => <TextField key={path} path={path} label={label} value={getAt(draft, at(path))} issues={issues} disabled={writing} onChange={(value) => edit(at(path), value)} />
       const listInput = (path: string, label: string) => (
-        <ListField key={path} path={path} label={label} value={getAt(draft, at(path))} issues={issues} disabled={writing} separator=", " onChange={(value) => edit(at(path), value)} />
+        <ListField key={path} path={path} label={label} value={getAt(draft, at(path))} issues={issues} disabled={writing} onChange={(value) => edit(at(path), value)} />
       )
       const select = (path: string, label: string, options: readonly string[]) => (
         <SelectField key={path} path={path} label={label} value={getAt(draft, at(path))} issues={issues} disabled={writing} options={options} onChange={(value) => edit(at(path), value)} />

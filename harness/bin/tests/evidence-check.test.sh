@@ -136,8 +136,30 @@ printf '{"deny":["%s"]}\n' "$DENY_WORD" >"$HARNESS_HOME/user/privacy.json"
 got="$(lib_op "$HARNESS_HOME" personal)"
 [ "$got" = "{\"deny\":[\"$DENY_WORD\"]}" ] && ok "personal reads <harness home>/user/privacy.json" || bad "personal: got $(printf '%s' "$got" | wc -c) bytes"
 mkdir -p "$T/broken/user"; printf '{"deny": [' >"$T/broken/user/privacy.json"
-got="$(lib_op "$T/broken" personal)"
-[ "$got" = '{"deny":[]}' ] && ok "personal with a broken file -> { deny: [] }" || bad "personal broken: got '$got'"
+personal_fails() { # <label> <words of the reason>: the broken list is named, without its path or its words
+    local got; got="$(lib_op "$T/broken" personal 2>&1)" && { bad "$1: exit 0, got '$got'"; return; }
+    case "$got" in *"$T"/broken/user*|*"$DENY_WORD"*) bad "$1: the path or a word is printed";; *"<Harness home>/user/privacy.json $2"*) ok "$1 -> an error that names the file";; *) bad "$1: got '$got'";; esac
+}
+personal_fails "personal with a broken file" "is not valid JSON"
+printf '{"deny":["%s",]}' "$DENY_WORD" >"$T/broken/user/privacy.json"; personal_fails "personal with a comma too many" "is not valid JSON"
+printf '{"deny":"%s"}' "$DENY_WORD" >"$T/broken/user/privacy.json"; personal_fails "personal with a text for the list" 'has no list "deny"'
+printf '["%s"]' "$DENY_WORD" >"$T/broken/user/privacy.json"; personal_fails "personal with a bare list" 'has no list "deny"'
+# The word beside a second one with letters outside ASCII, in the bytes PowerShell 5 writes: cp1251, cp1252, UTF-16.
+printf '{"deny":["%s","\xf1\xeb\xee\xe2\xee"]}\r\n' "$DENY_WORD" >"$T/broken/user/privacy.json"; personal_fails "personal in cp1251" "is not valid JSON in UTF-8"
+printf '{"deny":["%s","caf\xe9"]}\r\n' "$DENY_WORD" >"$T/broken/user/privacy.json"; personal_fails "personal in cp1252" "is not valid JSON in UTF-8"
+node -e 'process.stdout.write(Buffer.from("\ufeff" + JSON.stringify({ deny: [process.argv[1]] }), "utf16le"))' "$DENY_WORD" >"$T/broken/user/privacy.json"; personal_fails "personal in UTF-16" "is not valid JSON in UTF-8"
+rm -f "$T/broken/user/privacy.json"; mkdir "$T/broken/user/privacy.json"; personal_fails "personal with a folder in the file's place" "cannot be read (EISDIR)"
+# Without the right to make links (Windows) the shell copies or refuses: then there is no link to check.
+mkdir -p "$T/no-folder"; : >"$T/no-folder/user"; got="$(lib_op "$T/no-folder" personal 2>&1)"
+[ "$got" = '{"deny":[]}' ] && ok "personal with a file in the place of its folder -> { deny: [] }" || bad "personal with a file in the place of its folder: got '$got'"
+mkdir -p "$T/dangling/user"; ln -s "$T/gone.json" "$T/dangling/user/privacy.json" 2>/dev/null
+if [ -L "$T/dangling/user/privacy.json" ]; then
+    got="$(lib_op "$T/dangling" personal 2>&1)" && bad "personal as a link to nothing: exit 0, got '$got'" \
+        || { [[ "$got" == *"<Harness home>/user/privacy.json is a link to a file that is not there"* ]] && ok "personal as a link to nothing -> an error" || bad "personal as a link to nothing: got '$got'"; }
+fi
+mkdir -p "$T/bom/user"; printf '\xef\xbb\xbf{"deny":["%s"," "]}\r\n' "$DENY_WORD" >"$T/bom/user/privacy.json"
+got="$(lib_op "$T/bom" personal)"
+[ "$got" = "{\"deny\":[\"$DENY_WORD\"]}" ] && ok "personal with a byte order mark -> its words" || bad "personal with a byte order mark: got $(printf '%s' "$got" | wc -c) bytes"
 got="$(lib_op "$T/none" personal)"
 [ "$got" = '{"deny":[]}' ] && ok "personal without a file -> { deny: [] }" || bad "personal missing: got '$got'"
 
@@ -218,6 +240,17 @@ l="$(leaks "$T/out-files.txt")"; [ -z "$l" ] && ok "explicit files: no value pri
 
 (cd "$T/files" && node "$CHECK" clean.png) >"$T/out-clean.txt" 2>&1; rc=$?
 [ "$rc" -eq 0 ] && [ "$(cat "$T/out-clean.txt")" = "evidence-check: ok (1 files)" ] && ok "clean file -> exit 0, ok line" || bad "clean: exit $rc: $(cat "$T/out-clean.txt")"
+# A personal list that cannot be read: the check does not say "ok" without its words.
+mkdir -p "$T/bad-list/user" "$T/bad-list/gate"; cp "$HARNESS_HOME/gate/config.json" "$T/bad-list/gate/"
+printf '{"deny":["%s",]}' "$DENY_WORD" >"$T/bad-list/user/privacy.json"
+(cd "$T/files" && HARNESS_HOME="$T/bad-list" node "$CHECK" clean.png) >"$T/out-bad-list.txt" 2>&1; rc=$?
+[ "$rc" -eq 2 ] && [ "$(grep -c . "$T/out-bad-list.txt")" = 1 ] && grep -q "^evidence-check: the personal list <Harness home>/user/privacy.json is not valid JSON" "$T/out-bad-list.txt" \
+    && ! grep -q "$DENY_WORD" "$T/out-bad-list.txt" && ok "a broken personal list -> exit 2, the file named" || bad "a broken personal list: exit $rc: $(head -c 600 "$T/out-bad-list.txt")"
+# The same for a list in a Windows code page (cp1251), whose JSON is whole.
+printf '{"deny":["\xf1\xeb\xee\xe2\xee"]}' >"$T/bad-list/user/privacy.json"
+(cd "$T/files" && HARNESS_HOME="$T/bad-list" node "$CHECK" clean.png) >"$T/out-cp1251.txt" 2>&1; rc=$?
+[ "$rc" -eq 2 ] && grep -q "^evidence-check: the personal list <Harness home>/user/privacy.json is not valid JSON in UTF-8" "$T/out-cp1251.txt" \
+    && ok "a personal list in cp1251 -> exit 2" || bad "a personal list in cp1251: exit $rc: $(head -c 600 "$T/out-cp1251.txt")"
 # evidence-check hands the machine's host name (here the stand-in FAKE_HOSTNAME) to the rules: a file
 # that holds it is a finding, and the output does not print it whole.
 mkdir -p "$T/own-host"; printf 'line one\nbuilt on %s today\n' "$FAKE_HOSTNAME" >"$T/own-host/notes.md"

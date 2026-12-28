@@ -20,8 +20,8 @@ public repository `IDSAD-XL/worfy`, without sign-in. The head is an Available up
 - its `ci-ok` check from the push succeeded. Pending, failed or missing means no Available update until the next check;
 - GitHub's comparison says it is ahead of the commit the copy runs. A copy built from a branch GitHub does not have gets
   no Update;
-- the commits between the two change at least one path outside `docs/`, `.scratch/`, `test/`, `.github/` and the
-  Markdown files of the repository root. A list of 300 files, where GitHub cuts it, counts as a change.
+- the commits between the two change at least one path outside `docs/`, `.scratch/`, `test/`, `.github/`,
+  `insights-server/` (it runs at Cloudflare, not in the app) and the Markdown files of the repository root. A list of 300 files, where GitHub cuts it, counts as a change.
 
 Texts name a version by its build number, as the version chip does: `<major>.<minor>.<N>`, where N counts the commits from the
 start of the history to that commit ([Settings → General → Version](app-shell.md#settings)). The number of the new
@@ -49,7 +49,7 @@ The dot and the Health row stay until the Update is installed. The toasts:
 |---|---|---|
 | "New worfy <version> available" | Update, Later | An Available update while "Update automatically" is off |
 | "worfy <version> ready" | Restart now, Later; while something works Restart when idle, Restart now, Later | A build is ready. The buttons change in place when work starts or ends |
-| "worfy restarts when no Session and no chat with the Assistant is working, no request waits for you, no Autopilot Wave, scheduled run or move of workflow files is under way, every Canvas is saved and GitHub answers" | None | After the button "Restart when idle" of the toast "ready", when worfy starts to wait |
+| "worfy restarts when no Session and no chat with the Assistant is working, no request waits for you, no Autopilot Wave, scheduled run, move of workflow files, read or install of the Harness is under way, every Canvas is saved and GitHub answers" | None | After the button "Restart when idle" of the toast "ready", when worfy starts to wait |
 | "Update failed" | Show log | A build failed; when git, node or pnpm is missing: "Update failed: git, node and pnpm are needed, and <tool> was not found". Once per failed build: a restart that finds the same failed build tells nothing. When worfy itself has the reason, for example a full disk, the text is "Update failed: <reason>"; a build that could not begin has no log and no button |
 | "The update did not start: <reason>" | Show log, when a build left a log | "Update worfy" was refused: there is no new version to build, or this update is being built already |
 | "Harness out of date: <from> → <to>" | Update, Later | The installed Harness is behind this copy's |
@@ -71,7 +71,7 @@ or, for a built Update, "Restart now", and while something works "Restart when i
 the build began, for example "Building worfy <version>… 2/3 Installing dependencies · 3:12", and "Show log" opens the log
 of the build so far. A check that "Check now" ran and that was skipped shows
 its reason under the line. While "Restart when idle" waits, the row shows "worfy restarts when no Session and no
-chat with the Assistant is working, no request waits for you, no Autopilot Wave, scheduled run or move of workflow files is under way, every Canvas is saved and GitHub answers" under its line, and its button "Restart when idle" is inactive; "Restart now" stays active. The row "Update automatically"
+chat with the Assistant is working, no request waits for you, no Autopilot Wave, scheduled run, move of workflow files, read or install of the Harness is under way, every Canvas is saved and GitHub answers" under its line, and its button "Restart when idle" is inactive; "Restart now" stays active. The row "Update automatically"
 holds the switch, and "Roll back to previous version" the button "Roll back" (see below). Where Update is off, the block
 is not there.
 
@@ -245,7 +245,9 @@ at work: the restart suspends it, and after the start it goes on with the same w
 waits to retry after an API error or for its Orchestrator, one that stops, and a stopped run that still waits for the
 background tasks of its Orchestrator are at work. Terminals do not count: worfy closes their processes on quit anyway.
 A move of a Project's workflow files between Full and Silent mode ([Projects](projects.md)) is work until it ends, for "Roll back" too.
-"Restart when idle" restarts by itself once all is quiet. A turn that starts meanwhile makes it wait longer, and
+"Restart when idle" restarts by itself once all is quiet. When worfy reads the state of its Harness from Claude Code and
+Codex at that moment, or installs the Harness, this restart and the one at a Wave boundary wait for that to end, 2 minutes
+at most: a worfy that has just been updated does so at its start. "Restart now" and "Roll back" do not wait. A turn that starts meanwhile makes it wait longer, and
 quitting worfy drops it; so does the end of the wait at a Wave boundary, when that wait asked for it (above). A refusal
 of the moment at the quiet keeps it waiting too: GitHub's comparison (below) could not be made, the next Update builds,
 or the dialog of a roll back is open. worfy tries again after a minute, then after 2, 4, 8 and from then on 15 minutes, once nothing works,
@@ -293,8 +295,22 @@ for example, is not replaced while it runs. It shows "worfy was not updated to <
 ended: press Restart now again. Nothing was changed." as soon as the separate process has ended, and the build stays ready. Until
 then, 10 minutes at most, "Restart now" and "Roll back" are refused with "the last restart has not ended yet: try again in a moment". On macOS
 the separate process ends at once when worfy is opened while the processes of the old copy still quit; on Windows it waits its two
-minutes, and the reason then says to quit the copy. For a process that did not quit the reason starts with what to do ("quit it, then try
-again") and names its pid and program. A process of the copy that worfy did not start, such as the bundled Codex
+minutes, and the reason then says to quit the copy. For a process that did not quit the reason starts with what to do ("quit it, then press Restart now
+again") and names its pid and program; the build stays ready.
+
+A command worfy ran from its copy, such as `codex plugin list`, does not hold the swap for long. worfy ends its commands
+when it quits. When one goes on all the same, because it does not listen for example, the separate process ends it: 20
+seconds after worfy quit it asks the command to end (SIGTERM), and 5 seconds later it stops it (SIGKILL; on Windows
+`taskkill` both times, with what the command started when all of that are programs of the copy, else the command alone). `restart.log` names each command it ended. It ends only a program of
+the copy that it saw under this worfy while worfy ran and whose parent is gone, and right before each signal it checks that the pid still belongs to
+that program with the same start time. What you or an agent started from a shell, a script of the Harness that still
+works, and a worfy opened by hand are never ended.
+
+A command left by an earlier worfy, one that crashed or was killed, is not known to the worfy that runs now, and nothing ends it. The
+swap waits its two minutes for it and is refused, with its pid and program in the reason. End that process yourself, in
+Activity Monitor or Task Manager, and press "Restart now" again.
+
+A process of the copy that worfy did not start, such as the bundled Codex
 run in a terminal, is not waited for: the swap is refused at once with "Codex is open in a terminal (pid N): close
 it, then press Restart now again". worfy tells its own processes by their parents. On macOS a program that only has a path of the copy among its arguments, such as
 `tail -f`, does not count; node, python, perl, ruby or a shell that runs a script of the copy does.
@@ -427,6 +443,8 @@ updates its own Stable copy.
 | Whether anything works, or a Canvas is not saved | `src/main/update/idle.ts`, for the Assistant's chat `src/main/assistant/session/chat-work.ts` |
 | The question of "Restart now" and of the roll back about a Canvas that is not saved, and about the Assistant's chat at work | `src/main/quit-grace.ts`, `src/renderer/shell/QuittingDialog.tsx` |
 | "Restart now", "Restart when idle", the roll back, the result of the last restart | `src/main/update/restart.ts` |
+| Whether the Harness is read or installed now, which a restart by itself waits for | `src/main/harness/in-flight.ts` |
+| The commands that end with worfy | `endOnExit` in `src/main/workflow/profile.ts` |
 | "Install updates at a Wave boundary": the message, the wait, its 3 hours, the record for the start after | `src/main/update/wave-boundary.ts` |
 | The continuation of the Orchestrators after a restart at a Wave boundary | `src/main/agent/continuity.ts`, `src/main/agent/app-orchestrators.ts`, the texts in `src/shared/agent/continue-plan.ts` |
 | The Harness at the first start after a restart | `src/main/update/harness-after-update.ts` |
@@ -456,7 +474,7 @@ GitHub API address, `WORFY_UPDATE_REPO` the repository of the clone, `WORFY_UPDA
 Tests: the GitHub stub `test/update-stub.ts`; `test/unit/update-check.test.ts`, `test/contract/update-github.test.ts`,
 `test/contract/update-state.test.ts`, `test/contract/update-build.test.ts`, `test/unit/update-build-light.test.ts`, `test/unit/update-idle.test.ts`,
 `test/contract/update-restart.test.ts`, `test/unit/update-restart-late.test.ts`, `test/unit/update-left-process.test.ts`, `test/contract/update-restart-continuity.test.ts`, `test/unit/update-wave-boundary.test.ts`, `test/contract/update-wave-boundary.test.ts`, `test/contract/update-harness.test.ts`, `test/unit/update-harness-lag.test.ts`,
-`test/unit/update-whats-new.test.ts`, `test/unit/install-stable-update.test.ts`; the interface in
+`test/unit/update-whats-new.test.ts`, `test/unit/install-stable-update.test.ts`, `test/unit/install-stable-left-behind.test.ts`, `test/contract/commands-end-with-worfy.test.ts`; the interface in
 `test/unit/update-chip.test.tsx`, `test/unit/version-dot.test.tsx`, `test/unit/update-toasts.test.tsx`, `test/unit/updates-block.test.tsx`,
 `test/unit/whats-new-view.test.tsx`, and the e2e tests `test/e2e/update-toolbar.spec.ts`, `test/e2e/footer.spec.ts`,
 `test/e2e/update-toasts.spec.ts` and `test/e2e/update-settings.spec.ts`.

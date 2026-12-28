@@ -90,6 +90,7 @@ const { SCHEMA_FILE, loadDraftSchema, validate } = require("../lib/draft-schema.
 const { indexYml } = require("../lib/qmd-common.cjs")
 const { copyOf, otherReaders } = require("../lib/qmd-copy.cjs")
 const { takeWriteLock } = require("../lib/write-lock.cjs")
+const { renameBusy } = require("../lib/rename-busy.cjs")
 const QMD_COLLECTIONS = process.env.PROJECT_CONNECT_QMD_BIN || path.join(BIN, "qmd-collections")
 const QMD = process.env.PROJECT_CONNECT_QMD || "qmd"
 // A Node script (bin/qmd-collections) is started with the node running this one: Windows does not
@@ -260,7 +261,7 @@ const commitArgs = (dir) => {
 const writeAtomic = (file, text) => {
     const tmp = `${file}.tmp-${process.pid}`
     fs.writeFileSync(tmp, text)
-    fs.renameSync(tmp, file)
+    renameBusy(tmp, file)
 }
 // One writer of the registry at a time. Answers { release() }, or { problem } when nothing may be written. worfy
 // kills this script when it quits, so the lock of a process that is gone holds nobody up.
@@ -322,17 +323,20 @@ if (mode === "facts") {
         out({ folder: root, kind: "git", repos: [repoFacts(root)] })
         process.exit(0)
     }
-    const repos = fs
+    const found = fs
         .readdirSync(dir, { withFileTypes: true })
         .filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
         .map((entry) => path.join(dir, entry.name))
         .sort()
-        .filter((sub) => {
-            const top = gitRead(sub, ["rev-parse", "--show-toplevel"])
-            return top !== null && realOr(top) === realOr(sub)
-        })
+        .map((sub) => ({ folder: realOr(sub), repo: repositoryOf(sub) }))
+        .filter(({ repo }) => repo !== null)
+    // A linked worktree answers with its main repository, so it is not taken for one more.
+    const repos = found.filter(({ folder, repo }) => repo === folder).map(({ repo }) => repo)
+    // A bare repository in `.git` of this very folder: its own worktrees lead back here.
+    if (repos.length === 0 && found.length > 0 && found[0].repo === realOr(dir)) refuseFacts(`${dir} holds a bare repository and its worktrees: name a worktree, such as ${found[0].folder}`)
+    if (repos.length === 0 && found.length > 0) refuseFacts(`${dir} is not a git repository and holds only worktrees of ${found[0].repo}`)
     if (repos.length < 2) refuseFacts(`${dir} is not a git repository and holds ${repos.length === 1 ? "only one" : "no"} repositories`)
-    out({ folder: dir, kind: "multi-repo", repos: repos.map((repo) => repoFacts(realOr(repo))) })
+    out({ folder: dir, kind: "multi-repo", repos: repos.map(repoFacts) })
     process.exit(0)
 }
 

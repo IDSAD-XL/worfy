@@ -7,13 +7,18 @@
 // Orchestrator asks the app's Orchestrators what keeps it busy, and Start now takes it through them
 // (worfy-autopilot-queue ticket 07). Each state the app's Autopilot publishes reaches the listeners of
 // src/main/autopilot/state-listeners.ts, the hub of Asks among them (worfy-project-panel ticket 04).
+import { mkdtempSync, realpathSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { openRun } from '../../src/main/autopilot/journal'
 import { WAIT_MESSAGE } from '../../src/main/autopilot/chat-start'
 import type { AutopilotDeps } from '../../src/main/autopilot/run'
 import { onAutopilotState } from '../../src/main/autopilot/state-listeners'
 import type { JournalEvent } from '../../src/shared/autopilot/journal'
 import { autopilotResume, type AutopilotState } from '../../src/shared/ipc/autopilot'
 import type { HarnessKind } from '../../src/shared/projects/action-templates'
+import { removeTestTree } from '../remove'
 
 vi.mock('electron', () => ({
   app: { isPackaged: false, getAppPath: () => '/nowhere', on: () => undefined },
@@ -21,6 +26,12 @@ vi.mock('electron', () => ({
   dialog: { showMessageBox: () => Promise.reject(new Error('no dialog in this test')) },
   powerSaveBlocker: { start: () => 0, stop: () => undefined, isStarted: () => false },
 }))
+
+// node:fs/promises as it is, except that readFile is a spy: a test makes the system refuse one file.
+vi.mock('node:fs/promises', async (original) => {
+  const actual = await original<typeof import('node:fs/promises')>()
+  return { ...actual, readFile: vi.fn(actual.readFile) }
+})
 
 const stand = vi.hoisted(() => ({
   harness: 'plugin' as HarnessKind,
@@ -131,6 +142,28 @@ describe('the deps of the app\'s Autopilot (worfy-throughput ticket 52)', () => 
     expect(deps().harness()).toBe('plugin')
     stand.harness = 'legacy'
     expect(deps().harness()).toBe('legacy')
+  })
+})
+
+describe('what the last Run left (worfy-polish ticket 518)', () => {
+  it('a newest journal that cannot be read fails the read: no older Run stands in its place', async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'worfy-autopilot-wiring-')))
+    const { readFile } = await import('node:fs/promises')
+    const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
+    vi.stubEnv('WORFY_DATA_DIR', root)
+    try {
+      const project = 'demo-00000518'
+      const old = await openRun({ project, epic: 'old-epic' }, { now: () => new Date('2026-12-01T00:00:00Z') })
+      const fresh = await openRun({ project, epic: 'new-epic' }, { now: () => new Date('2026-12-02T00:00:00Z') })
+      expect((await deps().pastRuns!(project)).map((events) => events[0]?.run)).toEqual([fresh.run, old.run])
+      const denied = Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' })
+      vi.mocked(readFile).mockImplementation(((file: string, options: BufferEncoding) => (file === fresh.file ? Promise.reject(denied) : actual.readFile(file, options))) as never)
+      await expect(deps().pastRuns!(project)).rejects.toThrow('EACCES')
+    } finally {
+      vi.mocked(readFile).mockImplementation(actual.readFile as never)
+      vi.unstubAllEnvs()
+      removeTestTree(root)
+    }
   })
 })
 

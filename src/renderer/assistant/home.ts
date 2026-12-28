@@ -66,9 +66,9 @@ export function itemNote(item: WindowItem, home: HomeView | undefined): string |
 export function troubleText(trouble: HomeTrouble, name: string): { title: string; text: string } {
   switch (trouble.kind) {
     case 'offline':
-      return { title: `Assistant is on ${name}, offline`, text: `${name} is gone for good? Remove it in Settings → Linked machines, then turn the Assistant on here` }
+      return { title: `Assistant is on ${name}, offline`, text: `${name} is gone for good? Remove it in Settings → Machines, then turn the Assistant on here` }
     case 'off':
-      return { title: `Assistant is on ${name}`, text: 'Turn on access there: Settings → Linked machines' }
+      return { title: `Assistant is on ${name}`, text: 'Turn on access there: Settings → Machines' }
     case 'moving':
       return { title: `Moving to ${name}`, text: `It continues when ${name} is connected` }
     case 'reading':

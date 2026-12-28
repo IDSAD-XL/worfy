@@ -5,14 +5,13 @@ import type { Ticket } from '../../../shared/workflow/types'
 import { showSideEffectsToast, sideEffectsTitle, useUnknownSideEffects } from '../../autopilot/unknown-side-effects'
 import { requestFocus } from '../../focus/focus-state'
 import { useInFocusTile } from '../../focus/focus-tile'
-import { invoke } from '../../ipc'
+import { openProjectFile } from '../../machines/open-project-file'
 import { useFileElsewhere } from '../../machines/useFileElsewhere'
 import Stepper from '../../pipeline/Stepper'
 import { stageOfTicket, usePipeline } from '../../pipeline/usePipeline'
 import { useTicketReturns } from '../../pipeline/useTicketReturns'
 import { SubagentStatusLine } from '../../session/SubagentStatusLine'
 import { Chip } from '../../theme/Chip'
-import { showRevealed } from '../../toast/revealed'
 import { actions, badges, type SlotSubject } from '../badges'
 import { useProjectRepos } from '../badges/use-checks'
 import { repoChipText, ticketTitle } from '../epic-layout'
@@ -223,11 +222,7 @@ function TicketNode({ id, data, width }: CanvasNodeProps) {
       return
     }
     if (read.path === undefined) return
-    void invoke('shell.openInEditor', { projectId, path: read.path }).then((result) => {
-      if (!result.ok) console.error(`shell.openInEditor ${ticket.epic}/${ticket.num} failed:`, result.error)
-      // A symlinked Ticket that leads to anything but a document: main asked, and the user chose to see it in the file manager.
-      else if (result.value.revealedIn !== undefined) showRevealed(result.value.revealedIn)
-    })
+    void openProjectFile(projectId, read.path)
   }
 
   return (

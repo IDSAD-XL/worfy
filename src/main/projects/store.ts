@@ -10,7 +10,7 @@ import { basename, dirname, join, resolve as resolvePath } from 'node:path'
 import { z } from 'zod'
 import { CARD_PICTURES_DIR } from '../../shared/images'
 import type { ProjectsState, ProjectView } from '../../shared/ipc/projects'
-import { harnessScriptEnv, type HarnessScriptEnvSource } from '../harness/script-env'
+import { harnessScriptEnv, type HarnessScriptEnv, type HarnessScriptEnvSource } from '../harness/script-env'
 import { JIRA_DIR } from '../jira/store'
 import { readJsonFile, writeJsonFile } from '../storage/json-file'
 import { claudeHome, dataRoot } from '../storage/paths'
@@ -19,6 +19,7 @@ import { readResolvedProfile } from '../workflow/profile'
 import { clearPause, readPaused, writePause } from './pause'
 import { realpathOrSelf } from './real-path'
 import { ensureProjectSettings } from './settings'
+import { couldNotRead, workTreeOf } from './work-tree'
 import { PROJECT_ID_HASH_LENGTH, PROJECT_ID_HASH_SUFFIX } from '../../shared/projects/project-id'
 
 const storedProjectSchema = z.object({
@@ -44,23 +45,55 @@ type ProjectsFile = z.output<typeof projectsFileSchema>
 /** Runs git with `args`; resolves to trimmed stdout, rejects when git fails. Tests pass a fake. */
 export type GitRunner = (args: readonly string[]) => Promise<string>
 
+/** How long one git call may take. */
+const GIT_TIMEOUT_MS = 5_000
+
 /**
- * git without the caller's GIT_* variables (a GIT_DIR from a hook would point every call at
- * another repository) and without optional locks, so not even an index refresh is written.
+ * git with the variables of `source` but its GIT_* ones (a GIT_DIR from a hook would point every call at
+ * another repository), without optional locks, so not even an index refresh is written, and with its
+ * messages in English (LC_ALL=C): work-tree.ts tells a folder outside git by the text.
  */
-export const runGit: GitRunner = (args) => {
+function execGit(args: readonly string[], source: HarnessScriptEnv): Promise<string> {
   const env: Record<string, string> = {}
-  for (const [key, value] of Object.entries(process.env)) {
+  for (const [key, value] of Object.entries(source)) {
     if (value !== undefined && !key.startsWith('GIT_')) env[key] = value
   }
   env.GIT_OPTIONAL_LOCKS = '0'
+  env.LC_ALL = 'C'
   return new Promise((resolve, reject) => {
-    execFile('git', args, { env, timeout: 5_000, encoding: 'utf8' }, (error, stdout, stderr) => {
-      if (error) reject(new Error(stderr.trim() || error.message))
-      else resolve(stdout.trim())
+    execFile('git', args, { env, timeout: GIT_TIMEOUT_MS, encoding: 'utf8' }, (error, stdout, stderr) => {
+      if (!error) resolve(stdout.trim())
+      else if (error.killed === true) reject(new Error(`git did not answer within ${GIT_TIMEOUT_MS / 1000} s`, { cause: error }))
+      else reject(new Error(stderr.trim() || error.message, { cause: error }))
     })
   })
 }
+
+/** git with the environment of `source`; when none is found on that PATH, once more with a fresh one. */
+export function gitWith(source: HarnessScriptEnvSource): GitRunner {
+  return async (args) => {
+    try {
+      return await execGit(args, await source())
+    } catch (error) {
+      if (((error as Error).cause as NodeJS.ErrnoException | undefined)?.code !== 'ENOENT') throw error
+      return execGit(args, await source({ fresh: 'always' }))
+    }
+  }
+}
+
+/**
+ * git with worfy's own environment: the list of Projects shows the branches without waiting for the login shell. Where
+ * that one has no git, with the environment First run checked: git may be installed since worfy started.
+ */
+export const runGit: GitRunner = gitWith(async ({ fresh } = {}) => (fresh === undefined ? process.env : harnessScriptEnv()))
+
+/**
+ * git of "Add project", with the environment First run checks git in (worfy-polish ticket 525): one row must not say
+ * that git works while the dialog finds none. With no git there, the environment is read again, so git installed a
+ * moment ago works without a restart of worfy. Also for a command that may start a filter of the repository
+ * (`status`, `diff`: git-lfs is often on the PATH of the login shell alone).
+ */
+export const runGitAsChecked: GitRunner = gitWith(harnessScriptEnv)
 
 /**
  * The folder above several repositories that the Harness knows as one Project, for a folder outside
@@ -130,11 +163,12 @@ export class ProjectStore {
   private revision = 0
   private readonly listeners = new Set<(change: ProjectsChange) => void>()
 
-  /** Does no I/O: the file is read on first use. */
+  /** Does no I/O: the file is read on first use. `gitOfAdd` answers about a folder to add; `git` by default. */
   constructor(
     private readonly root: string,
     private readonly git: GitRunner,
     private readonly workspaceOf: WorkspaceOf,
+    private readonly gitOfAdd: GitRunner = git,
   ) {}
 
   get file(): string {
@@ -295,14 +329,10 @@ export class ProjectStore {
     } catch {
       return { ok: false, reason: `${folder} does not exist.` }
     }
-    let toplevel: string
-    let commonDir: string
-    try {
-      toplevel = await this.git(['-C', folder, 'rev-parse', '--show-toplevel'])
-      commonDir = await this.git(['-C', folder, 'rev-parse', '--path-format=absolute', '--git-common-dir'])
-    } catch {
-      return this.resolveWorkspace(folder)
-    }
+    const tree = await workTreeOf(folder, this.gitOfAdd)
+    if (tree.kind === 'outside') return this.resolveWorkspace(folder)
+    if (tree.kind === 'refused') return { ok: false, reason: couldNotRead(folder, tree) }
+    const { toplevel, commonDir } = tree
     if (!toplevel) return { ok: false, reason: `${folder} is not inside a working tree of a git repository.` }
 
     // A linked worktree shares the main repository's .git folder: its parent is the repository root.
@@ -325,7 +355,7 @@ export class ProjectStore {
     if (workspace === null) {
       return {
         ok: false,
-        reason: `${folder} is not a git repository. Choose the folder of a git repository; a Project over several repositories is connected in the Harness first.`,
+        reason: `${folder} is not a git repository. Choose the folder of a git repository ("git init" in a folder makes it one); a Project over several repositories is connected in the Harness first.`,
       }
     }
     const notice = realpathOrSelf(folder) === realpathOrSelf(workspace) ? null : `${folder} is inside the Project ${resolvePath(workspace)} over several repositories; its folder was added instead.`
@@ -393,6 +423,6 @@ let shared: ProjectStore | undefined
 
 /** The store of the running app, over dataRoot(). Created on first use; creating it does no I/O. */
 export function projectStore(): ProjectStore {
-  shared ??= new ProjectStore(dataRoot(), runGit, harnessWorkspaceOf(harnessScriptEnv))
+  shared ??= new ProjectStore(dataRoot(), runGit, harnessWorkspaceOf(harnessScriptEnv), runGitAsChecked)
   return shared
 }

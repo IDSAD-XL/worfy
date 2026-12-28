@@ -9,7 +9,7 @@
 // A modal window of the kit (theme/kit/Dialog.tsx, worfy-ui-kit ticket 05): its focus trap, its Esc
 // and its backdrop. While the removal runs, neither Esc nor the backdrop closes it.
 import { useEffect, useId, useState, type CSSProperties, type ReactNode } from 'react'
-import type { ProjectsState, ProjectView, RemovalPreview } from '../../shared/ipc/projects'
+import { heldWorkflowFolder, type ProjectsState, type ProjectView, type RemovalPreview } from '../../shared/ipc/projects'
 import { invoke, readableReason } from '../ipc'
 import { Dialog } from '../theme/kit/Dialog'
 import { mayRemove } from './leave-question'
@@ -184,10 +184,9 @@ export function RemoveProject({ project, onCancel, onRemoveFromList, onRemoved }
             <p style={styles.muted}>worfy closes the Project&apos;s Orchestrator and Sessions first. Remove from list keeps all of the above and only takes the Project out of worfy&apos;s list.</p>
           </>
         ) : null}
-        {held && refusal === null ? (
+        {held && ready.workflowFolder && refusal === null ? (
           <p role="alert" style={styles.error} data-testid="remove-project-refused">
-            The Workflow folder {ready.workflowFolder?.path} holds the project&apos;s own files (its tickets). worfy never deletes them: move the folder{' '}
-            {ready.workflowFolder?.path} out of {ready.profileDir} first, then remove the project.
+            {heldWorkflowFolder(ready.workflowFolder)}. worfy never deletes them: move the folder {ready.workflowFolder.path} out of {ready.profileDir} first, then remove the project.
           </p>
         ) : null}
         {refusal !== null ? (

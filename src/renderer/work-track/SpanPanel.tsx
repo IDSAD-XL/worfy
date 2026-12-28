@@ -25,7 +25,7 @@
 // Span with its Epic and Ticket — the Ticket's in this period; else its Session's in this period; a gate run has none.
 // Codex work — a Codex Run, or a Ticket or Session with tokens and no weight — has no share (its responses weigh
 // nothing), never «not enough data» and never «≈0%».
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { agentSubkind } from '../../shared/flight-recorder/spans'
 import type { LedgerScope, LedgerView } from '../../shared/ipc/ledger'
 import type { WorkTrackView } from '../../shared/ipc/work-track'
@@ -40,7 +40,7 @@ import { invoke } from '../ipc'
 import { useProjects } from '../projects/useProjects'
 import { nodeSession, openSession, openSessionTurn, type OpenedSession } from '../session/navigation'
 import { sessionNodeViewOf } from '../session/node-sessions'
-import { openLayers } from '../theme/open-layers'
+import { isShown, openLayers } from '../theme/open-layers'
 import { useWorkflow } from '../workflow/useWorkflow'
 import { cachedText, NO_WEIGHT, notEnoughText, percentText, readLimits, spreadText, startOfDay, tokensText, unweighed } from './store'
 
@@ -138,14 +138,15 @@ interface SpanLimitsProps extends Pick<WorkSpan, 'kind' | 'epic' | 'ticket'> {
   session: string | null
   periodKind: WorkTrackView['period']['kind']
   periodStart: string
+  periodZone: string | undefined
 }
 
 /** The Limits of a Span's work, read once per whose tokens they are: a later answer of the view makes a new Span of the same work. */
-function SpanLimits({ projectId, kind, epic, ticket, run, session, periodKind, periodStart }: SpanLimitsProps) {
+function SpanLimits({ projectId, kind, epic, ticket, run, session, periodKind, periodStart, periodZone }: SpanLimitsProps) {
   const [answer, setAnswer] = useState<{ view: LedgerView } | { error: string } | null>(null)
-  const scope = limitsScope({ kind, epic, ticket }, run, session, { kind: periodKind, start: periodStart })
+  const scope = limitsScope({ kind, epic, ticket }, run, session, { kind: periodKind, start: periodStart, timeZone: periodZone })
   useEffect(() => {
-    const asked = limitsScope({ kind, epic, ticket }, run, session, { kind: periodKind, start: periodStart })
+    const asked = limitsScope({ kind, epic, ticket }, run, session, { kind: periodKind, start: periodStart, timeZone: periodZone })
     if (asked === null) return
     let live = true
     void readLimits(projectId, asked.scope).then((result) => {
@@ -154,7 +155,7 @@ function SpanLimits({ projectId, kind, epic, ticket, run, session, periodKind, p
     return () => {
       live = false
     }
-  }, [projectId, kind, epic, ticket, run, session, periodKind, periodStart])
+  }, [projectId, kind, epic, ticket, run, session, periodKind, periodStart, periodZone])
 
   let body
   if (scope === null) body = 'No tokens: this work is of no Session, Ticket or Run'
@@ -194,6 +195,7 @@ export interface SpanPanelProps {
 
 export function SpanPanel({ projectId, span, view, onClose }: SpanPanelProps) {
   const [problem, setProblem] = useState<string | null>(null)
+  const panel = useRef<HTMLElement>(null)
   const repoUrl = useRepoUrl(projectId)
   const facts = new Map(view.facts.map((fact) => [fact.id, fact]))
   const fact = facts.get(span.id)
@@ -206,6 +208,8 @@ export function SpanPanel({ projectId, span, view, onClose }: SpanPanelProps) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return
+      // The views of the shell stay mounted and hidden: a panel left open in a hidden one takes no key of the one shown.
+      if (panel.current === null || !isShown(panel.current)) return
       const target = event.target instanceof Element ? event.target : null
       if (target?.closest('input, textarea, [contenteditable="true"], [contenteditable=""]')) return
       const others = openLayers().filter((popup) => !popup.matches('[data-testid="work-track-panel"]'))
@@ -236,7 +240,7 @@ export function SpanPanel({ projectId, span, view, onClose }: SpanPanelProps) {
   const prUrl = span.pr === undefined || typeof repoUrl !== 'string' ? null : `${repoUrl.replace(/\/+$/u, '')}/pull/${span.pr}`
 
   return (
-    <aside className="w-wt-panel" role="dialog" aria-label={`Details of ${span.title}`} data-testid="work-track-panel">
+    <aside ref={panel} className="w-wt-panel" role="dialog" aria-label={`Details of ${span.title}`} data-testid="work-track-panel">
       <button type="button" className="w-wt-panel__close" aria-label="Close the details" title="Close (Esc)" onClick={onClose}>
         ✕
       </button>
@@ -254,7 +258,7 @@ export function SpanPanel({ projectId, span, view, onClose }: SpanPanelProps) {
           <Row name="Outcome">{outcome}</Row>
         </tbody>
       </table>
-      <SpanLimits projectId={projectId} kind={span.kind} epic={span.epic} ticket={span.ticket} run={run} session={session} periodKind={view.period.kind} periodStart={view.period.start} />
+      <SpanLimits projectId={projectId} kind={span.kind} epic={span.epic} ticket={span.ticket} run={run} session={session} periodKind={view.period.kind} periodStart={view.period.start} periodZone={view.period.timeZone} />
       <div className="w-wt-panel__actions">
         <button
           type="button"
