@@ -563,7 +563,8 @@ export function VendorRow({ entry, accounts = [], onAccountsChanged = () => unde
       ) : state.kind === 'in-terminal' ? (
         <>
           <p style={styles.note} data-testid="vendor-terminal-hint">
-            Run <code style={styles.code}>{state.command}</code> in a Terminal Node{windowMachine() === null ? '' : ' of a Project of this Machine'} and sign in there, then check again.
+            Run <code style={styles.code}>{state.command}</code> in a terminal, your own or a Terminal Node{windowMachine() === null ? '' : ' of a Project of this Machine'}, and sign in there, then check
+            again. If the terminal does not know <code style={styles.code}>{state.command}</code>, install Claude Code first: claude.com/claude-code.
           </p>
           <div style={styles.actions}>
             <button type="button" className="w-action" onClick={check} data-testid="vendor-check-again">

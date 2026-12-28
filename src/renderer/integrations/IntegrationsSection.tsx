@@ -57,7 +57,7 @@ import { AddIntegrationDialog } from './AddIntegrationDialog'
 import { ClaudeServers } from './ClaudeServers'
 import { costText, filtered, filterName, hasReadOnlyHints, costOf, tokensText } from './cost'
 import { ChooseToolsDialog, RemoveDialog, RenameDialog, TokenDialog } from './dialogs'
-import { ACCOUNTS_HINT, accountsHintNeeded, accountsShown, checksToken, nextAccounts, notAllowedText, offForEveryVendor, usesToken } from './model'
+import { ACCOUNTS_HINT, accountsHintNeeded, accountsShown, checksToken, nextAccounts, notAllowedText, offForEveryVendor, secretFields, usesToken } from './model'
 import { integrationReason, useSignIns, type SignInOutcome } from './sign-in'
 import { SignInLines } from './SignInLines'
 import './integrations.css'
@@ -665,6 +665,11 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
                           </span>
                         </MenuItem>
                       ) : null}
+                      {secretFields(integration).length > 0 ? (
+                        <MenuItem disabled={locked || remote} onClick={() => setOpen({ kind: 'token', id })} testId="integration-new-token">
+                          New token…
+                        </MenuItem>
+                      ) : null}
                       <MenuItem disabled={locked || remote || (statuses[id]?.state === 'needs-sign-in' && !kept.has(id))} onClick={() => void signOut(id)} testId="integration-sign-out">
                         Sign out
                       </MenuItem>
@@ -762,7 +767,11 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
             setStatuses((was) => ({ ...was, [open.id]: status }))
             if (status.state !== 'needs-sign-in') void test(open.id)
           }}
-          onKept={() => noteKept(open.id, true)}
+          onKept={(status) => {
+            noteKept(open.id, true)
+            setStatuses((was) => ({ ...was, [open.id]: status }))
+            if (status.state === 'needs-sign-in') dropTools(open.id)
+          }}
         />
       ) : null}
     </section>

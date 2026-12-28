@@ -115,16 +115,61 @@ const TEXT_LIMIT = 400
 
 /**
  * What the service said, fit for a status: each of `secrets` and its base64 form hidden, then anything shaped like a
- * credential (redactSecrets), then cut to TEXT_LIMIT characters.
+ * credential (redactSecrets), then cut to TEXT_LIMIT characters. With the Integration's `address` its keys are hidden too.
  */
-export function scrubServiceText(text: string, secrets: readonly string[]): string {
-  let out = text
+export function scrubServiceText(text: string, secrets: readonly string[], address?: string): string {
+  let out = address === undefined ? text : hideAddress(text, address)
   for (const secret of secrets) {
     if (secret.length === 0) continue
     for (const form of [secret, Buffer.from(secret, 'utf8').toString('base64')]) out = out.split(form).join('[redacted]')
   }
   out = redactSecrets(out).replace(/\s+/gu, ' ').trim()
   return out.length > TEXT_LIMIT ? `${out.slice(0, TEXT_LIMIT - 1)}…` : out
+}
+
+/** The host of `address`, with its port, or «the server» for one that does not read as an address. */
+export function hostOf(address: string): string {
+  try {
+    return new URL(address).host || 'the server'
+  } catch {
+    return 'the server'
+  }
+}
+
+/** A shorter value of an address's query is a word of it (`mode=readonly`), not a key. */
+const ADDRESS_KEY_MIN = 12
+
+/**
+ * `text` with the Integration's own `address` down to its host: a key may stand in its query, its password or its path
+ * (worfy-polish ticket 525). The query a page of the service quotes without the host goes too. The addresses of other
+ * hosts stay: a service names there where to turn something on.
+ */
+function hideAddress(text: string, address: string): string {
+  const host = hostOf(address)
+  const out = text
+    .split(address)
+    .join(host)
+    .replace(/https?:\/\/[^\s"'<>]+/giu, (found) => (hostOf(found) === host ? host : found))
+  let own: URL
+  try {
+    own = new URL(address)
+  } catch {
+    return out
+  }
+  const keys = [own.password, ...own.searchParams.values()].filter((value) => value.length >= ADDRESS_KEY_MIN)
+  return keys.reduce((said, key) => said.split(key).join('[redacted]'), own.search.length < 2 ? out : out.split(own.search).join(''))
+}
+
+/**
+ * Why a request to `address` got no answer, for a person: its host and the system's code — «Could not reach
+ * mcp.example.com: ENOTFOUND» —, or null when `error` is not of that kind. Never the error's own text: fetch's says
+ * «fetch failed» alone, or quotes the whole address.
+ */
+export function couldNotReach(address: string, error: unknown): string | null {
+  if (!(error instanceof Error)) return null
+  const code = [error.cause, error].map((each) => (each instanceof Error && 'code' in each ? each.code : undefined)).find((each) => typeof each === 'string')
+  const reason = code ?? (error.name === 'TimeoutError' ? 'no answer in time' : error instanceof TypeError && error.message === 'fetch failed' ? 'no connection' : null)
+  return reason === null ? null : `Could not reach ${hostOf(address)}: ${reason}`
 }
 
 /** The values in `headers` and their parts after a space (`Bearer x`) and of a Basic pair: what must not leak. */
@@ -225,13 +270,7 @@ export async function checkSignIn(integration: Integration, headers: Record<stri
   if (transport.kind !== 'http') throw new Error(`Integration ${integration.id} is not an http server`)
   const doFetch = options.fetch ?? globalThis.fetch
   const secrets = secretsOf(headers)
-  const host = (() => {
-    try {
-      return new URL(transport.url).host
-    } catch {
-      return 'the server'
-    }
-  })()
+  const host = hostOf(transport.url)
   const atlassian = integration.service === 'atlassian'
   let response: Response
   let body: string
@@ -245,10 +284,10 @@ export async function checkSignIn(integration: Integration, headers: Record<stri
     })
     body = await response.text()
   } catch (error) {
-    const reason = error instanceof Error ? (error.cause instanceof Error && 'code' in error.cause ? String(error.cause.code) : error.name === 'TimeoutError' ? 'no answer in time' : error.message) : String(error)
-    return { status: { state: 'error', message: scrubServiceText(`Could not reach ${host}: ${reason}`, secrets) }, transient: true }
+    const message = couldNotReach(transport.url, error) ?? `Could not reach ${host}: ${error instanceof Error ? error.message : String(error)}`
+    return { status: { state: 'error', message: scrubServiceText(message, secrets, transport.url) }, transient: true }
   }
-  const text = scrubServiceText(refusalText(body), secrets)
+  const text = scrubServiceText(refusalText(body), secrets, transport.url)
   const failed = (message: string, transient = false): CheckOutcome => ({ status: { state: 'error', message }, transient })
   if (response.status >= 300 && response.status < 400) {
     return failed(`${host} answered ${response.status}, a redirect to another address; worfy does not send the sign-in there`)
@@ -268,7 +307,7 @@ export async function checkSignIn(integration: Integration, headers: Record<stri
       .catch(() => undefined)
   }
   if (answer?.result !== undefined) return { status: { state: 'signed-in' }, transient: false }
-  if (answer?.error !== undefined) return failed(scrubServiceText(`${host}: ${answer.error.message}`, secrets))
+  if (answer?.error !== undefined) return failed(scrubServiceText(`${host}: ${answer.error.message}`, secrets, transport.url))
   return failed(`${host} did not answer initialize as an MCP server`)
 }
 

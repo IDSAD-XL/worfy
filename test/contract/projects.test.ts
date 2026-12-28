@@ -267,7 +267,7 @@ describe('projects.add', () => {
     mkdirSync(plain)
     expect(await add(plain)).toStrictEqual({
       status: 'rejected',
-      reason: `${plain} is not a git repository. Choose the folder of a git repository; a Project over several repositories is connected in the Harness first.`,
+      reason: `${plain} is not a git repository. Choose the folder of a git repository ("git init" in a folder makes it one); a Project over several repositories is connected in the Harness first.`,
     })
     expect(await add(join(scratch, 'missing'))).toStrictEqual({ status: 'rejected', reason: `${join(scratch, 'missing')} does not exist.` })
     expect((await value<State>('projects.list')).projects).toEqual([])

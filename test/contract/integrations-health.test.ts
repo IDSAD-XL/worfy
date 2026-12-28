@@ -3,8 +3,9 @@
 // failing, each Project of this Machine that has it enabled gets a row `integration` of its own — non-critical, «Jira —
 // client A: sign-in needed», with Sign in for an Integration that signs in with OAuth — in the app's report
 // (src/main/first-run/health-reports.ts). Two Integrations of one Project are two rows. A sign-in that works again takes
-// the rows back to ok. No token reaches a row. The service is the stub of test/fixtures/integrations/service-stub.ts; no
+// the rows back to ok. What a row says to do goes by what failed (worfy-polish ticket 525). No token reaches a row. The service is the stub of test/fixtures/integrations/service-stub.ts; no
 // Electron, no real service.
+import childProcess from 'node:child_process'
 import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -23,6 +24,7 @@ import { writeFileSync } from 'node:fs'
 import { claudeMcpServer } from '../../src/main/vendors/claude/mcp'
 import { checkSchema, type Check } from '../../src/shared/ipc/first-run'
 import { startServiceStub, type ServiceStub } from '../fixtures/integrations/service-stub'
+import { scriptNode } from '../script-node'
 
 vi.mock('electron', () => ({ app: { on: () => undefined } }))
 
@@ -168,6 +170,116 @@ describe('an Integration whose sign-in the service refused', () => {
     proxy.clearStatus(ids.jira)
     expect(proxy.status(ids.jira)).toBeNull()
     expect(failing()).toEqual([])
+  })
+})
+
+// worfy-polish ticket 525: a new token is the advice only where the service refused the one it got.
+describe('what the row says to do', () => {
+  type Added = Parameters<IntegrationStore['add']>[0]
+  /** A failed list of a new Integration's tools, enabled in alpha: its row, and what a Session is told. */
+  async function failed(added: Added, token?: string): Promise<{ title: string; hint: string; actions: Check['actions']; said: string }> {
+    const { id } = store.add(added)
+    if (token !== undefined) store.setSecret(id, 'access', token)
+    writeProjectIntegrations(dataDir(projects[0]!.id), [{ id, enabled: true, tools: 'all', autopilot: false }])
+    const said = await proxy.serviceToolsOf(id).then(
+      () => 'no failure',
+      (error: Error) => error.message,
+    )
+    const row = failing().find((each) => each.subject?.id === id)
+    if (row === undefined) throw new Error(`no row: ${said}`)
+    return { title: row.title, hint: row.hint, actions: row.actions, said }
+  }
+  const http = (label: string, url: string, auth: Added['auth'] = 'bearer'): Added => ({ service: 'custom', label, auth, transport: { kind: 'http', url } })
+  const stdio = (command: string, args: string[] = []): Added => ({ service: 'custom', label: 'Local', auth: 'none', transport: { kind: 'stdio', command, args, env: {}, secretEnv: [] } })
+
+  /** The host of a server that is gone: nothing listens on its port. */
+  async function goneHost(): Promise<string> {
+    const gone = await startServiceStub({ bearer: {} })
+    await gone.close()
+    return new URL(gone.url).host
+  }
+
+  it('no network and a good token: the host and the code, and to look at the network', async () => {
+    const host = await goneHost()
+    const row = await failed(http('Tracker', `http://${host}/mcp`), 'good-token-1234')
+    expect(row.title).toBe(`Tracker: Could not reach ${host}: ECONNREFUSED`)
+    expect(row.said).toBe(row.title)
+    expect(row.hint).toBe('Check the network and the address, then press Test in Project settings → Integrations. The sign-in is kept.')
+  })
+
+  it('an OAuth Integration without a network is not sent to sign in again', async () => {
+    const { id } = store.add(http('Wiki', stub.url, 'oauth'))
+    writeProjectIntegrations(dataDir(projects[0]!.id), [{ id, enabled: true, tools: 'all', autopilot: false }])
+    const listener = integrationHealth({ reports, store, projects: () => ({ list: () => projects, dataDir }) })
+    listener(id, { state: 'error', message: 'Could not reach mcp.example.com: ENOTFOUND' }, 'unreachable')
+    expect(failing()[0]).toMatchObject({ actions: [], hint: expect.stringContaining('Check the network') })
+    // Any other failure may be the sign-in's: both ways out are named.
+    listener(id, { state: 'error', message: 'the sign-in could not be refreshed' })
+    expect(failing()[0]).toMatchObject({ actions: [{ id: 'integration-sign-in' }], hint: 'Press Test in Project settings → Integrations to try again. If it goes on, sign in again.' })
+  })
+
+  it('no key of the address is in the text: not its query, its user or its password', async () => {
+    const parts = ['query-key-5d1c9e20', 'person', 'pass-word-5d1c9e20']
+    // fetch itself refuses such an address and quotes it whole.
+    const host = await goneHost()
+    const quoted = await failed(http('Quoted', `http://person:pass-word-5d1c9e20@${host}/mcp?key=query-key-5d1c9e20`), 'good-token-1234')
+    const unreachable = await failed(http('Away', `http://${host}/mcp?key=query-key-5d1c9e20`), 'good-token-1234')
+    for (const part of parts) expect(JSON.stringify([quoted, unreachable, reports.current()])).not.toContain(part)
+    expect(unreachable.title).toBe(`Away: Could not reach ${host}: ECONNREFUSED`)
+    expect(quoted.title).toContain(host)
+  })
+
+  it('a command that is not there: its name, and to install it; what stands after it is not shown', async () => {
+    const row = await failed(stdio('zz-no-such-command', ['--key=arg-5d1c9e20']))
+    expect(row.title).toBe('Local: the command "zz-no-such-command" was not found')
+    expect(row.hint).toMatch(/^Install the command/u)
+    store.remove(rows().find((each) => each.title === row.title)!.subject!.id)
+    // A whole command line in the place of the command.
+    expect((await failed(stdio('/opt/tools/zz-no-such --key=line-5d1c9e20'))).title).toBe('Local: the command "zz-no-such" was not found')
+  })
+
+  it('on Windows, where cmd.exe starts and only its end says that there is no such command, the name is told too', async () => {
+    const spawn = childProcess.spawn
+    // What cross-spawn does there (its lib/enoent.js): the exit with 1 comes as an error ENOENT.
+    vi.spyOn(childProcess, 'spawn').mockImplementationOnce(((_command: string, _args: string[], options: object) => {
+      const child = spawn(scriptNode(), ['-e', 'process.exit(1)'], options)
+      const emit = child.emit.bind(child) as (name: string, ...args: unknown[]) => boolean
+      child.emit = ((name: string, ...args: unknown[]) =>
+        name === 'exit' ? emit('error', Object.assign(new Error('spawn npx ENOENT'), { code: 'ENOENT', syscall: 'spawn npx' })) : emit(name, ...args)) as typeof child.emit
+      return child
+    }) as never)
+    expect((await failed(stdio('npx'))).title).toBe('Local: the command "npx" was not found')
+  })
+
+  it.each([
+    { state: 'error' as const, trouble: 'access' as const, hint: /^The service does not let this token in: put in another one with "New token…"/u },
+    { state: 'error' as const, trouble: undefined, hint: /^Press Test in .* to try again\. If the service refuses the token, "New token…"/u },
+    { state: 'needs-sign-in' as const, trouble: undefined, hint: /^Put in a new token in Project settings → Integrations/u },
+  ])('a token Integration, $state, $trouble', ({ state, trouble, hint }) => {
+    const listener = integrationHealth({ reports, store, projects: () => ({ list: () => projects, dataDir }) })
+    listener(ids.jira, state === 'error' ? { state, message: 'refused' } : { state }, trouble)
+    expect(failing()[0]?.hint).toMatch(hint)
+  })
+
+  it('an Integration without a sign-in is never told of a token', () => {
+    const { id } = store.add(stdio('npx'))
+    writeProjectIntegrations(dataDir(projects[0]!.id), [{ id, enabled: true, tools: 'all', autopilot: false }])
+    const listener = integrationHealth({ reports, store, projects: () => ({ list: () => projects, dataDir }) })
+    for (const trouble of [undefined, 'unreachable', 'command', 'access'] as const) {
+      listener(id, { state: 'error', message: 'x' }, trouble)
+      expect(failing()[0]?.hint, trouble).not.toMatch(/token|sign-in/iu)
+    }
+    listener(id, { state: 'needs-sign-in' })
+    expect(failing()[0]?.hint).toBe('The server asks for a sign-in, and this Integration has none: add it again with one.')
+  })
+
+  it('a Project turned on later gets the same advice; a sign-in that works again forgets it', async () => {
+    const { id } = store.add(http('Tracker', `http://${await goneHost()}/mcp`))
+    store.setSecret(id, 'access', 'good-token-1234')
+    await proxy.serviceToolsOf(id).catch(() => undefined)
+    writeProjectIntegrations(dataDir(projects[1]!.id), [{ id, enabled: true, tools: 'all', autopilot: false }])
+    proxy.retell(id)
+    expect(failing().find((row) => row.project?.id === projects[1]!.id)?.hint).toContain('Check the network')
   })
 })
 

@@ -97,6 +97,22 @@ describe('the Folder step', () => {
     await waitFor(() => expect(ipc.invoke.mock.calls.some(([channel, input]) => channel === 'projects.connect.draft' && (input as { root: string }).root === inTemp.root)).toBe(true))
   })
 
+  // worfy-polish ticket 525
+  it('a repository git could not read stands apart from the connected ones, with git`s words', () => {
+    const atalaya: ConnectFolder = {
+      kind: 'multi-repo',
+      root: '/repos/atalaya',
+      repos: ['a', 'b'].map((name) => ({ name, path: `/repos/atalaya/${name}` })),
+      notice: null,
+      refused: [{ name: 'theirs', why: 'detected dubious ownership' }],
+    }
+    render(<ConnectProject folder={atalaya} harnessHome="/h" onClose={() => undefined} onConnected={() => undefined} onPickAnother={() => undefined} onFirstRun={() => undefined} />)
+    const names = (label: string) => within(screen.getByRole('list', { name: label })).getAllByRole('listitem').map((item) => item.textContent)
+    expect(names('Repositories')).toEqual(['a', 'b'])
+    expect(names('Repositories git could not read')).toEqual(['theirs: detected dubious ownership'])
+    expect((screen.getByRole('button', { name: 'Write draft' }) as HTMLButtonElement).disabled).toBe(false)
+  })
+
   it('a folder outside %TEMP% (no mark) shows no warning', () => {
     open()
     expect(screen.getByTestId('connect-folder').textContent).toBe('/repos/shop')

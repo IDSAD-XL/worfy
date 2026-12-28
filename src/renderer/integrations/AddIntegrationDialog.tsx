@@ -483,14 +483,14 @@ function ServiceForm({ entry, project, labels, question, onTyped, onAdded, onLat
       if ('problem' in pair) return setProblem(pair.problem)
       secrets.push({ part: 'access', value: pair.value })
     } else if ((authNow === 'bearer' || authNow === 'header') && auth !== 'gh') {
-      if (token === '') return setProblem('Needs the token.')
-      secrets.push({ part: 'access', value: token })
+      if (token.trim() === '') return setProblem('Needs the token.')
+      secrets.push({ part: 'access', value: token.trim() })
     }
     if (authNow === 'header' && !/^[A-Za-z0-9-]+$/u.test(headerName)) return setProblem('A header name is letters, digits and -.')
     if (stdio) {
       for (const row of env.filter((each) => each.secret && each.name.trim() !== '')) {
-        if (row.value === '') return setProblem(`Needs the value of ${row.name.trim()}.`)
-        secrets.push({ part: `env:${row.name.trim()}`, value: row.value })
+        if (row.value.trim() === '') return setProblem(`Needs the value of ${row.name.trim()}.`)
+        secrets.push({ part: `env:${row.name.trim()}`, value: row.value.trim() })
       }
     }
     setProblem(undefined)

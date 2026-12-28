@@ -20,7 +20,8 @@ import type { IpcResult } from '../../shared/ipc/channels'
 import type { IntegrationAccountChoice, MachineIntegration, SignInVia } from '../../shared/ipc/integrations'
 import type { VendorId } from '../../shared/vendors/vendor'
 import { IntegrationReach } from '../integrations/IntegrationsSection'
-import { ACCOUNTS_HINT, accountsHintNeeded, noAccountAllowed } from '../integrations/model'
+import { TokenDialog } from '../integrations/dialogs'
+import { ACCOUNTS_HINT, accountsHintNeeded, noAccountAllowed, secretFields } from '../integrations/model'
 import { integrationReason, useSignIns } from '../integrations/sign-in'
 import { SignInLines } from '../integrations/SignInLines'
 import { invoke, invokeOn } from '../ipc'
@@ -47,6 +48,9 @@ export default function IntegrationsSection() {
   const { goesOn, follow } = signIns
   const [problem, setProblem] = useState<string>()
   const [confirm, setConfirm] = useState<{ id: string; projects: string[] } | null>(null)
+
+  /** The Integration whose new token is typed (worfy-polish ticket 525). */
+  const [tokenFor, setTokenFor] = useState<Integration | null>(null)
 
   // Read again after a change: a new generation runs the effect once more.
   const [generation, setGeneration] = useState(0)
@@ -127,6 +131,7 @@ export default function IntegrationsSection() {
               const off = projects.filter((project) => !project.enabled)
               const everywhere = integrationOnIn(integration) === 'all'
               const signingIn = signIns.running[integration.id] !== undefined
+              const newToken = secretFields(integration).length > 0 && (status.state === 'needs-sign-in' || status.state === 'error')
               const signsIn = integration.auth === 'oauth' && (status.state === 'needs-sign-in' || status.state === 'error')
               return (
                 <li key={integration.id} className="w-int__mrow" data-testid="settings-integration" data-id={integration.id}>
@@ -160,6 +165,7 @@ export default function IntegrationsSection() {
                         {signingIn ? 'Signing in…' : 'Sign in'}
                       </Button>
                     ) : null}
+                    {newToken ? <Button onClick={() => setTokenFor(integration)}>New token…</Button> : null}
                     <Button disabled={status.state === 'needs-sign-in' && kept !== true} onClick={() => void signOut(integration.id)}>
                       Sign out
                     </Button>
@@ -186,6 +192,17 @@ export default function IntegrationsSection() {
             })}
           </ul>
         </>
+      )}
+      {tokenFor === null ? null : (
+        <TokenDialog
+          integration={tokenFor}
+          onClose={() => setTokenFor(null)}
+          onSignedIn={() => {
+            setTokenFor(null)
+            load()
+          }}
+          onKept={load}
+        />
       )}
       {confirm === null ? null : (
         <div className="w-int__warnline" role="group" aria-label="Remove the Integration" data-testid="settings-integration-confirm">

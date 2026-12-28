@@ -360,7 +360,7 @@ describe('the kind of the folder (step 1)', () => {
     mkdirSync(join(plain, 'docs'), { recursive: true })
     expect(await inspectFolder(plain, runGit)).toEqual({
       ok: false,
-      reason: `${plain} is not a git repository and holds no repositories. Choose the folder of a git repository, or the folder above the repositories of one project.`,
+      reason: `${plain} is not a git repository and holds no repositories. Choose the folder of a git repository, or the folder above the repositories of one project. "git init" in a folder makes it a repository.`,
     })
     const one = makeRepo(join(plain, 'only'))
     const single = await inspectFolder(plain, runGit)

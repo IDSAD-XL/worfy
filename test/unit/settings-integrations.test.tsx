@@ -63,6 +63,25 @@ describe('Settings → Integrations', () => {
     expect(screen.queryByTestId('settings-integrations-set-aside')).toBeNull()
   })
 
+  // worfy-polish ticket 525
+  it.each(['error', 'needs-sign-in'] as const)('a token Integration at %s has «New token…»; signed in with it, the list is read again', async (state) => {
+    const token: Integration = { ...oauth, id: 'tttt0006', label: 'Tracker', auth: 'bearer' }
+    const listed = (status: object) => ({ ok: true as const, value: { items: [{ integration: token, status, projects: [] }], dangling: [], setAside: null } })
+    main.answers['integrations.machine'] = listed(state === 'error' ? { state, message: 'refused (403)' } : { state })
+    main.answers['integrations.setSecret'] = { ok: true, value: { status: { state: 'signed-in' } } }
+    render(<IntegrationsSection />)
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'New token…' }))
+    fireEvent.change(await screen.findByLabelText('API token'), { target: { value: 'typed-value' } })
+    main.answers['integrations.machine'] = listed({ state: 'signed-in' })
+    fireEvent.click(screen.getByTestId('integration-token-save'))
+    await flush()
+    expect(main.calls).toContainEqual({ channel: 'integrations.setSecret', input: { id: token.id, part: 'access', value: 'typed-value' } })
+    expect(screen.queryByTestId('integration-token-dialog')).toBeNull()
+    expect(screen.getByTestId('settings-integration-status').textContent).toBe('Signed in')
+    expect(screen.queryByRole('button', { name: 'New token…' })).toBeNull()
+  })
+
   it('Sign in of an OAuth Integration that needs it goes through a Project that uses it', async () => {
     main.answers['integrations.machine'] = {
       ok: true,

@@ -329,7 +329,8 @@ Session reads as its own reason.
 
 **Add project.** With Linked machines, "Add project" first asks for the Machine. On this Machine it opens the system
 folder picker. On a Linked machine the folders are browsed inside worfy, up to 2000 per folder, and the Project is
-added over there without changing its active Project. A draft of the Profile, or a write of it, longer than the 30 seconds
+added over there without changing its active Project. On a Windows machine Up from `C:\` leads to "This PC", the list of
+its drives; a drive that does not answer within 2 seconds is not in it. A draft of the Profile, or a write of it, longer than the 30 seconds
 the link waits is shown as running until it ends, and Stop ends the draft. A connection lost meanwhile is told, and
 "Try again" or Connect first asks how the same one ended. A window of the Linked machine itself loads again when the link
 is away for more than 10 seconds, and "Add project" is back in it at the step it was at: it waits for the same draft, the

@@ -1,7 +1,7 @@
 // Connecting a Project to the Harness (worfy-harness ticket 24; ADR-0042, ADR-0045): the steps of
 // the "Add project" dialog in main.
 //
-// 1. The folder, only read (`git rev-parse`): a git repository — a subfolder or a linked worktree
+// 1. The folder, only read (`git rev-parse`, work-tree.ts): a git repository — a subfolder or a linked worktree
 //    resolves to its root, as ProjectStore does —, or a folder outside git with at least two git
 //    repositories among its direct subfolders (`multi-repo`, like another project of the owner). A folder the Harness
 //    already knows (`bin/profile -C` exits 0; for a multi-repo folder with `_resolved.workspace`)
@@ -58,6 +58,7 @@ import { environmentExit, runHarnessScript, scriptFailureDetail, type ProfileRun
 import { realpathOrSelf } from './real-path'
 import { insideUserTemp } from './temp-folder'
 import type { GitRunner } from './store'
+import { couldNotRead, topLevelOf, workTreeOf, type GitRefusal } from './work-tree'
 
 /**
  * The only tools the draft Session uses: it reads files and answers with its structured output. The
@@ -165,14 +166,18 @@ export interface ConnectDeps {
 
 export type FolderInspection = { ok: true; folder: ConnectFolder } | { ok: false; reason: string }
 
-/** The root of the git repository `dir` is the root of, or null when `dir` is no repository root. */
-async function repositoryRoot(dir: string, git: GitRunner): Promise<string | null> {
-  try {
-    const top = await git(['-C', dir, 'rev-parse', '--show-toplevel'])
-    return top !== '' && realpathOrSelf(top) === realpathOrSelf(dir) ? realpathOrSelf(dir) : null
-  } catch {
-    return null
-  }
+/** The root of the git repository `dir` is the root of, null when `dir` is no repository root, or why git could not tell of a folder with a `.git`. */
+async function repositoryRoot(dir: string, git: GitRunner): Promise<string | GitRefusal | null> {
+  const top = await topLevelOf(dir, git)
+  if (top.kind === 'refused') return existsSync(join(dir, '.git')) ? top : null
+  return top.kind === 'said' && top.text !== '' && realpathOrSelf(top.text) === realpathOrSelf(dir) ? realpathOrSelf(dir) : null
+}
+
+/** What git could not read in a folder outside git: the first one with git's words, the others counted. */
+function unreadIn(refused: NonNullable<ConnectFolder['refused']>): string {
+  const [first, ...others] = refused
+  if (first === undefined) return ''
+  return `git could not read ${first.name} in it${others.length === 0 ? '' : ` and ${others.length} more`}: ${first.why}`
 }
 
 /** The kind of the folder the user picked; only reads. */
@@ -182,16 +187,10 @@ export async function inspectFolder(folder: string, git: GitRunner): Promise<Fol
   } catch {
     return { ok: false, reason: `${folder} does not exist.` }
   }
-  let toplevel: string | null
-  let commonDir = ''
-  try {
-    toplevel = await git(['-C', folder, 'rev-parse', '--show-toplevel'])
-    commonDir = await git(['-C', folder, 'rev-parse', '--path-format=absolute', '--git-common-dir'])
-  } catch {
-    toplevel = null
-  }
-
-  if (toplevel !== null) {
+  const tree = await workTreeOf(folder, git)
+  if (tree.kind === 'refused') return { ok: false, reason: couldNotRead(folder, tree) }
+  if (tree.kind === 'work-tree') {
+    const { toplevel, commonDir } = tree
     if (toplevel === '') return { ok: false, reason: `${folder} is inside a git repository but not in its working tree.` }
     // A linked worktree shares the main repository's .git folder: its parent is the repository root.
     const root = realpathOrSelf(basename(commonDir) === '.git' ? dirname(commonDir) : toplevel)
@@ -214,15 +213,17 @@ export async function inspectFolder(folder: string, git: GitRunner): Promise<Fol
   } catch (error) {
     return { ok: false, reason: `${folder} cannot be read: ${error instanceof Error ? error.message : String(error)}` }
   }
-  const roots = await Promise.all(names.map(async (name) => ({ name, path: await repositoryRoot(join(root, name), git) })))
-  const repos = roots.filter((repo): repo is { name: string; path: string } => repo.path !== null)
-  if (repos.length >= 2) return { ok: true, folder: { kind: 'multi-repo', root, repos, notice: null } }
+  const roots = await Promise.all(names.map(async (name) => ({ name, root: await repositoryRoot(join(root, name), git) })))
+  const repos = roots.flatMap(({ name, root: path }) => (typeof path === 'string' ? [{ name, path }] : []))
+  const refused = roots.flatMap(({ name, root: refusal }) => (refusal !== null && typeof refusal === 'object' ? [{ name, why: refusal.why }] : []))
+  if (repos.length >= 2) return { ok: true, folder: { kind: 'multi-repo', root, repos, notice: null, ...(refused.length === 0 ? {} : { refused }) } }
+  if (refused.length > 0) return { ok: false, reason: `${folder} is not a git repository itself, and ${unreadIn(refused)}` }
   return {
     ok: false,
     reason:
       repos.length === 1
         ? `${folder} is not a git repository and holds only one: choose the repository ${repos[0]?.path ?? ''} itself.`
-        : `${folder} is not a git repository and holds no repositories. Choose the folder of a git repository, or the folder above the repositories of one project.`,
+        : `${folder} is not a git repository and holds no repositories. Choose the folder of a git repository, or the folder above the repositories of one project. "git init" in a folder makes it a repository.`,
   }
 }
 

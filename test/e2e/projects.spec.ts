@@ -98,7 +98,7 @@ test('Projects: add, switch, edit settings, restart, remove — and the reposito
     // A folder outside any git repository and without repositories is refused in step 1, with a message.
     await addProject(first, plain)
     await expect(window.getByTestId('projects-error')).toHaveText(
-      `${plain} is not a git repository and holds no repositories. Choose the folder of a git repository, or the folder above the repositories of one project.`,
+      `${plain} is not a git repository and holds no repositories. Choose the folder of a git repository, or the folder above the repositories of one project. "git init" in a folder makes it a repository.`,
     )
     await expect(window.getByTestId('project-row')).toHaveCount(0)
     await expect(window.getByTestId('connect-project')).toHaveCount(0)
