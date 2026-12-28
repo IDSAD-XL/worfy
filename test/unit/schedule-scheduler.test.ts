@@ -688,7 +688,7 @@ describe('ScheduleScheduler: the clock is set anew', () => {
   })
 
   it('the same over a restart of worfy while the clock is behind', async () => {
-    const id = scheduleAt(DATE + HOUR)
+    scheduleAt(DATE + HOUR)
     vi.setSystemTime(DATE - 90 * MINUTE)
     startScheduler()
     scheduler?.stop()
