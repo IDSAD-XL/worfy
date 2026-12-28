@@ -785,7 +785,8 @@ Command palette. Settings, открытые поверх неё по ⌘,, ле�
 - Update worfy: только там, где Update включён, с Project-ом и без. Перезапускает в собранный Update, собирает Available
   update или проверяет, есть ли он; подробности строки говорят, что именно: см. [Updates](updates.md).
 
-Строка «Go to» показывает Canvas и центрирует его на Node-е. Архивный или скрытый Node сначала возвращается. Ticket в свёрнутом
+Строка «Go to» показывает Canvas и центрирует его на Node-е. Архивный или скрытый Node сначала возвращается; если
+main отказал, причину называет toast, а камера остаётся на месте. Ticket в свёрнутом
 frame центрирует этот frame. Строка ADR открывает этот ADR только для чтения и не двигает Canvas. При свёрнутом sidebar
 он открывается тоже; при sidebar, скрытом в focus mode, откроется, когда sidebar покажут. Строка Orchestrator открывает Session view и запускает Orchestrator, если он не работает.
 «Acceptance» открывает вид [Acceptance](acceptance.md), с Project-ом и без. Строка Manual check открывает вид Acceptance на

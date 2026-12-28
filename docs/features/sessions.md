@@ -426,8 +426,9 @@ Claude Code has written it to the transcript file; a prompt, once the agent has 
 **Sidebar and history.** The sidebar's Sessions section lists the live Sessions of the active Project, with "New session"
 and the history. Under "All Projects" of the sidebar's Project switcher, the live Sessions of every other Project of the
 Machine follow, each Project under its name. A click on one opens its Project first, then the Session (see
-[App shell](app-shell.md)). Its rail icon counts the busy Sessions of the Projects the switcher shows. The history popover lists up to 100 past Sessions, newest first, each with Show and Resume, and its source: worfy,
-desktop or terminal. Show puts a read-only Node on the Canvas, or goes to the Node the Session has. The title is the last
+[App shell](app-shell.md)). When the hidden or archived Node of a Session you click cannot be brought back, a toast says why. Its rail icon counts the busy Sessions of the Projects the switcher shows. The history popover lists up to 100 past Sessions, newest first, each with Show and Resume, and its source: worfy,
+desktop or terminal. Show puts a read-only Node on the Canvas, or goes to the Node the Session has.
+When main refuses it, the popover stays open with the reason under the row. The title is the last
 custom title, then the AI title, then the first prompt.
 
 **Finished Sessions in the sidebar.** Under the live Sessions of the open Project stands the group "Finished": its

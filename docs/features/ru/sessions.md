@@ -440,9 +440,10 @@ transcript-а; prompt — когда агент на него ответил.
 **Sidebar и история.** Раздел Sessions в sidebar показывает live Session-ы активного Project-а, «New session» и историю. Под
 «All Projects» переключателя Project-ов в sidebar следуют live Session-ы каждого другого Project-а этой Machine, каждый
 Project под своим именем. Клик по такой Session сначала открывает её Project, затем саму Session (см.
-[App shell](app-shell.md)). Иконка в rail считает занятые Session-ы тех Project-ов, которые показывает переключатель. Popover
+[App shell](app-shell.md)). Если скрытый или архивный Node выбранной Session не удалось вернуть, причину называет toast. Иконка в rail считает занятые Session-ы тех Project-ов, которые показывает переключатель. Popover
 истории показывает до 100 прошлых Session-ов, новые сверху, у каждой Show, Resume и источник: worfy, desktop или terminal.
-Show ставит read-only Node на Canvas или переходит к Node, который у Session уже есть. Заголовок — последний custom title,
+Show ставит read-only Node на Canvas или переходит к Node, который у Session уже есть. При отказе main
+popover остаётся открытым, а причина стоит под строкой. Заголовок — последний custom title,
 затем AI title, затем первый prompt.
 
 **Законченные Session-ы в sidebar.** Под live Session-ами открытого Project-а стоит группа «Finished»: его Session-ы, у

@@ -995,6 +995,7 @@ number too (`12`, `0012`, `adr 0012`). A collapsed sidebar carries such a reques
 hidden in focus mode, it waits until the sidebar is shown and is carried out once.
 
 **"Open in Editor"** hands the file to the app the system assigns to it. It goes by the path relative to the Project root.
+When the file does not open, a toast says why: `Could not open the file: …`.
 
 **The text of both.** One markdown renderer, with tables, task lists and strikethrough. Raw HTML is shown as text and never
 runs. Images are not loaded: the alt text is shown. `http://` and `https://` links open in the default browser, never in the
