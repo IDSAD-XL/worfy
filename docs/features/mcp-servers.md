@@ -236,7 +236,8 @@ signs in to and keeps on this Machine; the whole Feature is on [Integrations](in
   `CLAUDE_PROJECT_DIR` set to it, as for the Session. The Project's record in the user's `.claude.json` is the one thing
   that flag does not move, so worfy reads it under the key Claude Code gives the Session's folder: the main checkout's
   root for a worktree, the bare repository's folder for a worktree of a bare one, and on Windows with forward slashes
-  (`D:/work/proj`). Its local servers are handed to the query and keep their rows. Of the servers turned off there
+  (`D:/work/proj`). The file is in `CLAUDE_CONFIG_DIR`, else in the home folder; on Windows that is `%USERPROFILE%`, as for
+  Claude Code, also for a user with a `HOME` of their own. Its local servers are handed to the query and keep their rows. Of the servers turned off there
   with `/mcp`, a server of the Project's `.mcp.json` is not started; a user server or a claude.ai connector turned off
   only in this Project still connects for the inventory's few seconds, since Claude Code reads that setting from its
   own folder's record alone.
