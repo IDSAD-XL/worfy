@@ -16,6 +16,7 @@ import { ErrorBoundary } from '../shell/ErrorBoundary'
 import { Button } from '../theme/Button'
 import { GearIcon } from '../theme/GearIcon'
 import { Tooltip } from '../theme/kit/Tooltip'
+import { ChangeCards } from './ChangeCards'
 import { shortTime } from './format'
 import { Icon, Spark } from './icons'
 import { OfferCard } from './Offer'
@@ -24,6 +25,7 @@ import { AssistantWords, GoneCard, ItemCard, LinkedMachine, RateButtons } from '
 import { ScheduleProposalCard } from './ScheduleProposalCard'
 import { SummaryText } from './SummaryText'
 import { applyChange, dismissProposal, forgetRule, newChat, prepareItem, sendMessage, undoChange, useAssistant, type AssistantTab } from './useAssistant'
+import { cardsByMessage, useCardsOfChat } from './useChangeCards'
 
 const TABS: readonly { tab: AssistantTab; label: string }[] = [
   { tab: 'waits', label: 'Waits' },
@@ -385,8 +387,10 @@ function Chat({ view }: { view: AssistantView }): ReactElement {
   const end = useRef<HTMLDivElement>(null)
   const now = useToday()
   const count = view.conversation.length
+  const changeCards = useCardsOfChat()
+  const cardsUnder = cardsByMessage(view.conversation, changeCards)
   // In braces: Chromium may answer scrollIntoView with a Promise, and React calls what an effect returns (worfy-polish 165).
-  useEffect(() => { end.current?.scrollIntoView?.({ block: 'end' }) }, [count])
+  useEffect(() => { end.current?.scrollIntoView?.({ block: 'end' }) }, [count, changeCards.length])
   return (
     <div data-testid="assistant-chat">
       {count === 0 ? <p className="w-asst-empty">Write to Assistant at any moment: to set it up, or to understand worfy. It answers in the language of the Guide.</p> : null}
@@ -431,11 +435,13 @@ function Chat({ view }: { view: AssistantView }): ReactElement {
               </div>
             </div>
             {handed?.change === null || handed?.change === undefined ? null : <ChangeCard proposal={handed} change={handed.change} />}
+            <ChangeCards cards={cardsUnder.get(message.id)} />
           </Fragment>
         )
       })}
       {/* The cards of Schedules (worfy-schedules ticket 09) follow the conversation while they wait for the person's click. */}
       {view.proposals.flatMap((proposal) => (proposal.schedule == null ? [] : [<ScheduleProposalCard key={proposal.id} proposal={proposal} schedule={proposal.schedule} />]))}
+      <ChangeCards cards={cardsUnder.get(null)} />
       <div ref={end} />
     </div>
   )

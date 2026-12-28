@@ -50,6 +50,7 @@ let cards: ChangeCards
 let tool: (name: FunctionToolName, args: unknown) => Promise<McpToolResult>
 let toolOf: (turn: string) => (name: FunctionToolName, args: unknown) => Promise<McpToolResult>
 let layout: LayoutStore
+let stopArchiver: () => void
 let file: ChangeCardsFile
 let journal: ActionJournalLine[]
 let told: string[]
@@ -113,7 +114,7 @@ beforeEach(async () => {
   const { createLinkIpc, LinkPeer } = await import('../../src/main/link/ipc-adapter')
   layout = (await import('../../src/main/layout/store')).layoutStore()
   const { AutoArchiver, startAppArchiver } = await import('../../src/main/layout/archive')
-  startAppArchiver(
+  stopArchiver = startAppArchiver(
     new AutoArchiver({
       store: layout,
       projects: () => [{ id: PROJECT, path: repo }],
@@ -127,6 +128,7 @@ beforeEach(async () => {
       batchId: () => 'batch-1',
       worktreeFailures: () => 0,
     }),
+    24 * HOUR,
   )
 
   machine = { id: '00000000-0000-4000-8000-0000000000aa', name: 'mini', online: true, sharing: 'yes', readOnly: false }
@@ -168,8 +170,9 @@ beforeEach(async () => {
   tool = toolOf('turn-1')
 }, ms(120_000))
 
-afterEach(() => {
-  saveLayoutNow(layout)
+afterEach(async () => {
+  stopArchiver()
+  await saveLayoutNow()
   vi.restoreAllMocks()
   vi.unstubAllEnvs()
   removeTestTree(scratch)
