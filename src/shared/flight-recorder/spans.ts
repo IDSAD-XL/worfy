@@ -47,7 +47,8 @@ export const NO_REASON = 'no reason in sources'
 export const NO_END_REASON = 'no end in sources'
 /** The reason of a Ticket a Wave finished before it was done. */
 export const WAVE_FINISHED_REASON = 'the Wave finished before the Ticket was done'
-
+/** The reason of a Ticket opened again after its last Wave: done there, not done at the end of the Run. */
+export const REOPENED_REASON = 'opened again after it was done'
 
 // ── the spans ────────────────────────────────────────────────────────────────
 
@@ -494,6 +495,20 @@ export function stagesOf(ticket: StageWindow, events: readonly StageEventFact[],
 
 // ── the timeline ─────────────────────────────────────────────────────────────
 
+/**
+ * Since when the Ticket stands on `done` at `at`, by its statuses in time order: the first `done` after which no other
+ * status came by then; null while it is not done. A Ticket opened again after `done` is not done, as in ticket-path.ts.
+ */
+function doneSince(statuses: readonly StageEventFact[], at: number): StageEventFact | null {
+  let since: StageEventFact | null = null
+  for (const event of statuses) {
+    if (event.event !== 'status') continue
+    if (ms(event.at) > at) break
+    since = event.state === 'done' ? (since ?? event) : null
+  }
+  return since
+}
+
 interface TicketRow {
   ticket: Span
   stages: Span[]
@@ -581,16 +596,18 @@ export function buildTimeline(facts: RunFacts): Timeline {
   const rows = new Map<string, TicketRow>()
   for (const [ticket, numbers] of ticketWaves) {
     const events = eventsOf.get(ticket) ?? []
-    const doneEvent = events.filter((event) => event.event === 'status' && event.state === 'done').sort(byTime((event) => ms(event.at)))[0]
-    const doneAt = doneEvent === undefined ? null : ms(doneEvent.at)
+    const statuses = events.filter((event) => event.event === 'status').sort(byTime((event) => ms(event.at)))
+    // How the Ticket stands at the end of the Run (or now): opened again after `done`, it is not done.
+    const doneEvent = doneSince(statuses, limit)
     const segments: Segment[] = []
     for (const number of numbers) {
       const wave = waveSpans.get(number)
       if (wave === undefined) continue
-      // A Ticket done in an earlier Wave and named again has nothing to do in the later one.
-      if (doneAt !== null && wave.start >= doneAt && segments.length > 0) continue
-      const end = doneAt !== null && doneAt >= wave.start && doneAt < wave.until ? doneAt : wave.until
-      segments.push({ start: wave.start, end, wave: number })
+      const doneThen = doneSince(statuses, wave.until)
+      // A Ticket done in an earlier Wave and named again has nothing to do in the later one, unless it is opened again by its end.
+      if (doneThen !== null && doneSince(statuses, wave.start) === doneThen && segments.length > 0) continue
+      const doneAt = doneThen === null ? null : ms(doneThen.at)
+      segments.push({ start: wave.start, end: doneAt !== null && doneAt >= wave.start ? doneAt : wave.until, wave: number })
     }
     segments.sort((a, b) => a.start - b.start)
     const first = segments[0]
@@ -598,14 +615,16 @@ export function buildTimeline(facts: RunFacts): Timeline {
     if (first === undefined || lastSegment === undefined) continue
     const lastWave = waveSpans.get(lastSegment.wave ?? -1)
     let ticketEnding: Ending
-    if (doneAt !== null) ticketEnding = { end: lastSegment.end, until: lastSegment.end, outcome: 'ok', reason: null }
+    if (doneEvent !== null) ticketEnding = { end: lastSegment.end, until: lastSegment.end, outcome: 'ok', reason: null }
     // A live Run: a Ticket not done is not finished, between Waves too (decision 07).
     else if (live) ticketEnding = { end: null, until: Math.max(now, lastSegment.end), outcome: null, reason: null }
     else {
-      const openBlock = blocks.find((block) => block.ticket === ticket && !block.cleared && block.at <= lastSegment.end)
+      // Done when its last part ended, opened again after it: the Run left it as the later status says.
+      const reopened = doneSince(statuses, lastSegment.end) !== null
+      const openBlock = blocks.find((block) => block.ticket === ticket && !block.cleared && (reopened || block.at <= lastSegment.end))
       if (openBlock !== undefined) ticketEnding = { end: lastSegment.end, until: lastSegment.end, outcome: 'blocked', reason: openBlock.reason }
       else if (lastWave?.outcome === 'cut-off') ticketEnding = { end: lastSegment.end, until: lastSegment.end, outcome: 'cut-off', reason: NO_END_REASON }
-      else ticketEnding = { end: lastSegment.end, until: lastSegment.end, outcome: 'stopped', reason: WAVE_FINISHED_REASON }
+      else ticketEnding = { end: lastSegment.end, until: lastSegment.end, outcome: 'stopped', reason: reopened ? REOPENED_REASON : WAVE_FINISHED_REASON }
     }
     const ticketSpan = span({
       id: `ticket:${ticket}`,

@@ -182,6 +182,39 @@ describe('two themes of one screen are one screenshot', () => {
   })
 })
 
+describe('a screenshot with no theme in its name beside themed ones (worfy-polish 537)', () => {
+  /** The light and the dark file of each screenshot made of the files `names`, in the order the Evidence names them. */
+  const files = (...names: string[]): (string | null)[][] =>
+    assembleResults({
+      ...NONE,
+      workflow: workflow({
+        tickets: [{ epic: 'e', num: 9, title: 'T', pr: null, evidence: [item(...names.map((name) => line('screenshot', `\`../evidence/${name}\``)))] }],
+        added: new Map(names.map((name) => [`e/evidence/${name}`, T('2026-12-01T00:00:00Z')])),
+      }),
+    })
+      .map(({ image }) => (image.status === 'evidence' ? [image.path, image.darkPath].map((path) => path?.split('/').at(-1) ?? null) : []))
+      .sort((a, b) => String(a[0]).localeCompare(String(b[0])))
+
+  it('is a screenshot of its own beside the pair, in whatever order they are named', () => {
+    const both = [
+      ['home-light.png', 'home-dark.png'],
+      ['home.png', null],
+    ]
+    expect(files('home.png', 'home-light.png', 'home-dark.png')).toEqual(both)
+    expect(files('home-dark.png', 'home.png', 'home-light.png')).toEqual(both)
+    expect(files('home-light.png', 'home-dark.png', 'home.png')).toEqual(both)
+  })
+
+  it('is never the dark shot of a light one; a dark shot alone takes it as its light one', () => {
+    expect(files('home.png', 'home-light.png')).toEqual([
+      ['home-light.png', null],
+      ['home.png', null],
+    ])
+    expect(files('home-dark.png', 'home.png')).toEqual([['home.png', 'home-dark.png']])
+    expect(files('home-dark.png')).toEqual([['home-dark.png', null]])
+  })
+})
+
 describe('the time of each kind (ADR-0120, point 3)', () => {
   it('a Card: the last change of its files', () => {
     const [card] = assembleResults({ ...NONE, cards: [{ cardId: 'c', title: null, changedAt: T('2026-12-03T10:20:30Z'), session: null, link: null }] })

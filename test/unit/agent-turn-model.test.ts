@@ -380,6 +380,43 @@ describe('a live Session', () => {
   })
 })
 
+// worfy-polish 537: nothing of a turn outlives the process of its Session.
+describe('a process that is gone', () => {
+  const minute = 60_000
+  const prompt: AgentEvent = { type: 'prompt', text: 'Run the tests.', at: 0 }
+  const call: AgentEvent = { type: 'tool_use', id: 'bash', name: 'Bash', input: { command: 'pnpm test' }, parentToolUseId: null, at: 10 }
+  const state = (of: 'starting' | 'busy' | 'error', at: number): AgentEvent => ({ type: 'state', state: of, error: null, at })
+  const callOf = (turns: ReturnType<typeof agentTurns>) => turns[0]?.sections[0]?.calls[0]
+
+  it('the first `starting` of the stream over the history of an older process ends its call at its last record, a later one at once', () => {
+    expect(callOf(agentTurns([prompt, call, state('starting', 5 * minute)]))).toMatchObject({ end: 10, isError: null, resultLine: null })
+    expect(callOf(agentTurns([prompt, state('busy', 1), call, state('starting', 5 * minute)]))).toMatchObject({ end: 5 * minute, isError: null })
+  })
+
+  it('a result that came stays; `busy` ends nothing', () => {
+    const answered: AgentEvent = { type: 'tool_result', toolUseId: 'bash', content: 'ok', isError: false, parentToolUseId: null, at: 20 }
+    expect(callOf(agentTurns([prompt, call, answered, state('error', minute)]))).toMatchObject({ end: 20, isError: false })
+    expect(callOf(agentTurns([prompt, call, state('busy', minute)]))).toMatchObject({ end: null })
+  })
+
+  it('in a file the journal says when: at the end told, after a crash at the last record before the next start; a call after it runs', () => {
+    const journal = (gone: { from: number; to: number | null; crash: boolean }[]) => ({ since: -minute, waits: [], results: [], compacting: [], gone })
+    const said: AgentEvent = { type: 'text', text: 'Still at it.', messageId: 'm', parentToolUseId: null, synthetic: false, at: 40 }
+    const read = (gone: { from: number; to: number | null; crash: boolean }[]) => callOf(agentTurns([prompt, call, said], { journal: journal(gone) }))?.end
+    expect(read([{ from: 30, to: null, crash: false }])).toBe(30)
+    expect(read([{ from: 5, to: minute, crash: true }])).toBe(40)
+    expect(read([{ from: 5, to: minute, crash: false }])).toBeNull()
+    expect(read([{ from: -5, to: 0, crash: true }])).toBeNull()
+  })
+
+  it('the time with no process is not quiet', () => {
+    const later: AgentEvent = { type: 'text', text: 'Going on.', messageId: 'm', parentToolUseId: null, synthetic: false, at: 30 * minute }
+    const journal = { since: -minute, waits: [], results: [], compacting: [] }
+    expect(agentTurns([prompt, call, later], { journal })[0]?.quiet).toHaveLength(1)
+    expect(agentTurns([prompt, call, later], { journal: { ...journal, gone: [{ from: 10, to: 29 * minute, crash: true }] } })[0]?.quiet).toEqual([])
+  })
+})
+
 describe('Codex', () => {
   it('a turn of Codex goes through the same function: one section, its Subagent one lane with no steps', () => {
     const turns = agentTurns(eventsOf('codex-history.json'), { vendor: 'codex' })

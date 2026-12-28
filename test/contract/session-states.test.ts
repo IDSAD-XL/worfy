@@ -20,6 +20,8 @@ import { SessionRegistry } from '../../src/main/agent/session'
 import { hasExited } from '../../src/main/agent/session/process'
 import {
   journalSessionStates,
+  journalWaits,
+  processGaps,
   pruneSessionStates,
   readSessionStates,
   SESSION_STATES_KEEP_MS,
@@ -363,6 +365,24 @@ describe('the journal, event by event', () => {
       { at: 5, kind: 'state', state: 'idle' },
       { at: 6, kind: 'state', state: 'idle' },
     ])
+  })
+})
+
+describe('what the journal says with a line missing (worfy-polish 537)', () => {
+  const state = (at: number, of: 'starting' | 'busy' | 'idle' | 'needs_permission' | 'closed' | 'error'): SessionStateLine => ({ at, kind: 'state', state: of })
+  const ask = (at: number, requestId: string): SessionStateLine => ({ at, kind: 'wait', phase: 'start', requestId, toolUseId: null, ask: 'permission' })
+
+  it('processGaps: from the end told to the next start, or from the last line before a start with none', () => {
+    expect(processGaps([state(1, 'starting'), state(2, 'busy'), state(5, 'closed'), state(9, 'starting'), state(10, 'busy'), state(20, 'starting'), state(21, 'busy'), state(30, 'error'), state(31, 'closed')])).toEqual([
+      { from: 5, to: 9, crash: false },
+      { from: 10, to: 20, crash: true },
+      { from: 30, to: null, crash: false },
+    ])
+    expect(processGaps([state(1, 'starting'), state(2, 'busy'), state(3, 'idle')])).toEqual([])
+  })
+
+  it('journalWaits: one request told twice before its end is one wait, from the later line', () => {
+    expect(journalWaits([ask(1, 'r'), ask(4, 'r'), state(6, 'error')], true).map(({ start, end }) => [start, end])).toEqual([[4, 6]])
   })
 })
 

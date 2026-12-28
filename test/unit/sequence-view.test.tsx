@@ -7,6 +7,7 @@
 // Rendered against a fake bridge: no main process, no files.
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { agentTurns } from '../../src/shared/agent-turn/model'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import type { AgentTurnAnswer, AgentTurnRead } from '../../src/shared/ipc/claude-home'
@@ -19,6 +20,9 @@ const prompt = (text: string, at: number): AgentEvent => ({ type: 'notice', kind
 const use = (id: string, name: string, input: unknown, at: number, messageId = `m-${id}`): AgentEvent => ({ type: 'tool_use', id, name, input, parentToolUseId: null, messageId, at })
 const done = (toolUseId: string, content: string, at: number, isError = false): AgentEvent => ({ type: 'tool_result', toolUseId, content, isError, parentToolUseId: null, at })
 const say = (text: string, at: number): AgentEvent => ({ type: 'text', text, messageId: `t-${at}`, parentToolUseId: null, synthetic: false, at })
+
+const started = (taskId: string, toolUseId: string, at: number): AgentEvent => ({ type: 'subagent', phase: 'started', taskId, toolUseId, description: 'x', subagentType: 'Explore', status: null, summary: null, isBackgrounded: true, taskType: 'local_agent', at })
+const ended = (taskId: string, toolUseId: string, at: number): AgentEvent => ({ type: 'subagent', phase: 'finished', taskId, toolUseId, description: null, subagentType: null, status: 'stopped', summary: null, isBackgrounded: null, taskType: null, at })
 
 let answers: Record<string, (input: unknown) => unknown>
 const asked: { channel: string; input: unknown }[] = []
@@ -434,6 +438,36 @@ describe('sequenceOf: the rows drawn', () => {
     expect(drawn).toBeGreaterThan(0)
     expect(drawn).toBeLessThanOrEqual(250)
     expect(screen.getByTestId('sequence-space-after').style.height).not.toBe('0px')
+  })
+
+  it('a call both in a parallel group and in a retry chain is drawn once, in the chain (worfy-polish 537)', () => {
+    const lint = [use('a', 'Bash', { command: 'pnpm lint' }, s(1)), use('b', 'Bash', { command: 'pnpm test' }, s(1.1))]
+    const again = [use('b2', 'Bash', { command: 'pnpm test' }, s(4)), done('b2', 'ok', s(5))]
+    const drawn = (...events: AgentEvent[]) => {
+      const { rows } = sequenceOf(agentTurns([prompt('go', s(0)), ...events])[0]!, [], { next: null })
+      return rows.flatMap((row) => (row.kind === 'section' ? [`${row.steps} steps`] : row.kind === 'frame' ? [`${row.frame} ×${row.count}`] : row.kind === 'call' ? [row.step.id] : []))
+    }
+    // Two together, one failed and was repeated: the other is alone, so no frame `parallel`.
+    expect(drawn(...lint, done('b', 'failed', s(2), true), done('a', 'ok', s(3)), ...again)).toEqual(['3 steps', 'a', 'retry ×2', 'b', 'b2'])
+    // Three together: the two others stay in theirs.
+    expect(drawn(use('c', 'Read', { file_path: 'c.ts' }, s(0.9)), ...lint, done('b', 'failed', s(2), true), done('a', 'ok', s(3)), done('c', 'ok', s(3)), ...again)).toEqual(['4 steps', 'parallel ×2', 'c', 'a', 'retry ×2', 'b', 'b2'])
+  })
+
+  it('a row with no time stands after what came before it, and leaves the rows with a time in order (worfy-polish 537)', () => {
+    const call = (id: string, start: number | null) => ({ id, name: id, argument: '', messageId: null, start, end: start, isError: false, resultLine: 'ok' })
+    const turn = agentTurns([prompt('go', s(0))])[0]!
+    const orderOf = (...calls: ReturnType<typeof call>[]): string[] =>
+      sequenceOf({ ...turn, sections: [{ ...turn.sections[0]!, calls }] }, [], { next: null }).rows.flatMap((row) => (row.kind === 'call' ? [row.step.id] : []))
+    expect(orderOf(call('late', s(9)), call('none', null), call('early', s(1)))).toEqual(['early', 'late', 'none'])
+    expect(orderOf(call('none', null), call('late', s(9)), call('early', s(1)))).toEqual(['none', 'early', 'late'])
+  })
+
+  it('a step with no result of a Subagent that ended ends with it (worfy-polish 537)', () => {
+    const turn = agentTurns([prompt('go', s(0)), use('ag', 'Agent', { description: 'x' }, s(1)), started('task-1', 'ag', s(1)), ended('task-1', 'ag', s(8))])[0]!
+    const own = agentTurns([prompt('look', s(1)), use('r1', 'Read', { file_path: 'a.ts' }, s(2))])
+    const step = (of: typeof turn) => sequenceOf(of, [{ taskId: 'task-1', turns: own }], { next: null }).steps.get('r1')
+    expect(step(turn)).toMatchObject({ end: s(8), isError: null })
+    expect(step({ ...turn, subagents: turn.subagents.map((each) => ({ ...each, end: null })) })).toMatchObject({ end: null })
   })
 
   it('a step of a Subagent before the turn’s first section lands in the first one', () => {

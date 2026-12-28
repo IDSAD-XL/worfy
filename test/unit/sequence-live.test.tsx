@@ -121,6 +121,29 @@ describe('the live turn of a Session in the Sequence view', () => {
     expect(rowOf('g1')).toBeTruthy()
   })
 
+  // worfy-polish 537: a dead process answers no call; the Session says only its state.
+  it.each(['error', 'closed', 'starting'] as const)('the process of the agent is gone (state `%s`): its call and its background Subagent end there, and nothing counts on', async (state) => {
+    const sessionId = newSession()
+    const { send, Live } = await live(sessionId)
+    send(0, busy, prompt('run it'))
+    render(<Live />)
+    send(1, use('ag1', 'Agent', { description: 'Map the parser', subagent_type: 'Explore', run_in_background: true }), started('task-1', 'ag1'), done('ag1', 'Async agent launched successfully.'))
+    send(2, use('r1', 'Read', { file_path: '/repo/example/src/parse.ts' }, 'ag1'), use('b1', 'Bash', { command: 'pnpm test' }))
+    send(5, { type: 'state', state, error: state === 'error' ? 'The agent exited' : null })
+    for (const id of ['b1', 'r1']) {
+      expect(within(rowOf(id)).queryByTestId('sequence-answer')).toBeNull()
+      expect(screen.getByTestId(`sequence-reply-${id}`).textContent).toContain('no result')
+    }
+    expect(screen.getByTestId('sequence-reply-b1').getAttribute('data-reason')).toBe('no-result')
+    const time = () => screen.getByTestId('sequence-time').textContent
+    // The strip counts by the window's clock: its next tick.
+    act(() => vi.advanceTimersByTime(2000))
+    const before = time()
+    expect(screen.getByTestId('sequence-time-tools').textContent).toContain('3.0 s')
+    act(() => vi.advanceTimersByTime(3_600_000))
+    expect(time()).toBe(before)
+  })
+
   it('a call still running with a wait still open: the strip and «Waited for you» count up to now (worfy-agent-turn 07 over the live turn)', async () => {
     const sessionId = newSession()
     const { send, Live } = await live(sessionId)

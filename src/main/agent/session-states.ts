@@ -110,6 +110,103 @@ export async function readSessionStates(sessionId: string, folder: string = sess
   }
 }
 
+/** A wait for a person's answer as the journal tells it: `end` null while it goes on, `index` its first line's place. */
+export interface JournalWait {
+  start: number
+  end: number | null
+  ask: 'permission' | 'question'
+  toolUseId: string | null
+  index: number
+}
+
+/**
+ * The states after which a Session waits for no answer: a wait the journal saw no end of ends there. `starting` — a new
+ * process of the Session (resumed after worfy or the Machine went down): no wait outlives the process it was asked in,
+ * whose last sign of life is the line before.
+ * The end of a turn (`idle`, a `result`) is none: a Subagent in the background waits on (worfy-polish ticket 408).
+ */
+const ENDS_WAITS: ReadonlySet<string> = new Set(['starting', 'closed', 'error'])
+
+/**
+ * When a wait begun at line `from`, whose own end is not in the journal, was over at the latest: the Session worked
+ * (`busy`) with no open request. It leaves `needs_permission` for `busy` only once none is open, and a turn that begins
+ * with one open goes on to `needs_permission` at once. Null: no line says so. worfy writes the end of every request,
+ * so one is missing only where the write failed or worfy went down.
+ */
+function overBy(lines: readonly SessionStateLine[], from: number): number | null {
+  const states = lines.flatMap((line, index) => (line.kind === 'state' ? [{ index, at: line.at, state: line.state }] : []))
+  const free = states.find(({ index, state }, place) => {
+    if (index <= from || state !== 'busy') return false
+    const next = states[place + 1]
+    return states[place - 1]?.state === 'needs_permission' || (next !== undefined && next.state !== 'needs_permission')
+  })
+  return free?.at ?? null
+}
+
+/**
+ * The waits for a person's answer of one Session's journal, by their start; the one rule of Work track and of a turn of
+ * the Sequence: a wait goes from the line that began it to the one that ended it (the same request), past the end of the
+ * turn too; one with no end of its own ends where the Session worked with no request open (overBy), closed or failed, or
+ * at the last line before it started again; with none of these it goes on (`end: null`) while the app runs the Session
+ * (`live`), and ends at the journal's last line when it does not.
+ */
+export function journalWaits(lines: readonly SessionStateLine[], live: boolean): JournalWait[] {
+  const waits: JournalWait[] = []
+  const open = new Map<string, JournalWait>()
+  const close = (wait: JournalWait, end: number): void => {
+    wait.end = Math.max(wait.start, end)
+  }
+  for (const [index, line] of lines.entries()) {
+    if (line.kind === 'wait') {
+      const begun = open.get(line.requestId)
+      open.delete(line.requestId)
+      if (line.phase === 'end') {
+        if (begun !== undefined) close(begun, line.at)
+        continue
+      }
+      // The same request told again before its end: one wait, from here.
+      if (begun !== undefined) waits.splice(waits.indexOf(begun), 1)
+      const wait: JournalWait = { start: line.at, end: null, ask: line.ask, toolUseId: line.toolUseId, index }
+      waits.push(wait)
+      open.set(line.requestId, wait)
+    } else if (line.kind === 'state' && ENDS_WAITS.has(line.state)) {
+      const at = line.state === 'starting' ? (lines[index - 1]?.at ?? line.at) : line.at
+      for (const wait of open.values()) close(wait, Math.min(at, overBy(lines, wait.index) ?? at))
+      open.clear()
+    }
+  }
+  const last = lines.at(-1)
+  for (const wait of open.values()) {
+    const end = overBy(lines, wait.index) ?? (live || last === undefined ? null : last.at)
+    if (end !== null) close(wait, end)
+  }
+  return waits
+}
+
+/**
+ * The stretches the Session had no process in, by its journal: from a line `closed` or `error` to the next `starting`
+ * (null: none came), or — worfy or the Machine went down, and no line says so — from the last line before a `starting`.
+ * `crash`: the second kind, whose process may have worked on past `from`, up to `to` at the latest.
+ */
+export function processGaps(lines: readonly SessionStateLine[]): { from: number; to: number | null; crash: boolean }[] {
+  const gaps: { from: number; to: number | null; crash: boolean }[] = []
+  let ended = true
+  for (const [index, line] of lines.entries()) {
+    if (line.kind !== 'state') continue
+    if (line.state === 'closed' || line.state === 'error') {
+      if (!ended) gaps.push({ from: line.at, to: null, crash: false })
+      ended = true
+      continue
+    }
+    const before = lines[index - 1]
+    const last = gaps.at(-1)
+    if (ended && last !== undefined) last.to = line.at
+    else if (!ended && line.state === 'starting' && before !== undefined) gaps.push({ from: before.at, to: line.at, crash: true })
+    ended = false
+  }
+  return gaps
+}
+
 /**
  * Removes the journals of `given` (the app's folder when absent) last written more than SESSION_STATES_KEEP_MS before
  * `now`; other files stay. A missing folder is nothing to remove. Never rejects: a file it cannot remove waits for the

@@ -611,6 +611,70 @@ describe('the live timeline', () => {
     recorder.dispose()
   })
 
+  // worfy-polish 537: the screen stood on Wave 1 of a Run that went on.
+  it('a Run cut off by a restart and open on screen is followed again once Autopilot continues it; one that stopped is not looked at', async () => {
+    const data = await folder('data')
+    const id = makeRunId(new Date('2026-10-05T10:00:00.000Z'), 'abcdef')
+    const line = (at: string, kind: string, fields: object = {}) => ({ at: `2026-10-05T${at}.000Z`, run: id, project: 'p-1', epic: 'alpha', kind, ...fields })
+    const file = await writeJournal(data, id, [line('10:00:00', 'run-started'), line('10:01:00', 'wave-started', { wave: 1, tickets: ['01'] }), line('10:30:00', 'run-suspended', { cause: 'update', wave: 1, tickets: ['01'], wait: null })])
+    let running = false
+    const timer = manualTimer()
+    const recorder = new FlightRecorder({
+      env: { WORFY_DATA_DIR: data, WORFY_CLAUDE_HOME: await folder('claude') },
+      harnessHome: await folder('harness'),
+      projectRoot: () => base,
+      profile: async () => profileOf({ mode: 'silent', finish: 'local-green', account: null }),
+      gh: async () => '[]',
+      running: () => running,
+      git: noGit,
+      now: () => Date.parse('2026-10-05T10:40:00.000Z'),
+      schedule: timer.schedule,
+    })
+    const window = collector()
+    const shown = () => window.views.map(({ timeline }) => [timeline.live, timeline.spans.filter((span) => span.kind === 'wave').length])
+    expect((await recorder.open('p-1', id, window)).timeline.live).toBe(false)
+    await timer.fire()
+    expect(shown()).toEqual([])
+    // Autopilot takes the Run up before its line is in the Journal: that is enough.
+    running = true
+    await timer.fire()
+    expect(shown()).toEqual([[true, 1]])
+    await appendFile(file, [line('10:33:00', 'run-continued', { after: 'update' }), line('10:33:01', 'wave-started', { wave: 2, tickets: ['02'] })].map(journalLine).join(''))
+    await timer.fire()
+    expect(shown().at(-1)).toEqual([true, 2])
+    // Its end is told, and then nothing of it is looked at any more.
+    await appendFile(file, journalLine(line('10:39:00', 'run-stopped', { reason: 'tickets-done' })))
+    await timer.fire()
+    expect(shown().at(-1)).toEqual([false, 2])
+    expect(timer.state.tick).toBeNull()
+  })
+
+  it('a Run cut off and continued on its journal alone is seen by the new lines', async () => {
+    const data = await folder('data')
+    const id = makeRunId(new Date('2026-10-05T10:00:00.000Z'), 'abcdee')
+    const line = (at: string, kind: string, fields: object = {}) => ({ at: `2026-10-05T${at}.000Z`, run: id, project: 'p-1', epic: 'alpha', kind, ...fields })
+    const file = await writeJournal(data, id, [line('10:00:00', 'run-started'), line('10:01:00', 'wave-started', { wave: 1, tickets: ['01'] })])
+    const timer = manualTimer()
+    const recorder = new FlightRecorder({
+      env: { WORFY_DATA_DIR: data, WORFY_CLAUDE_HOME: await folder('claude') },
+      harnessHome: await folder('harness'),
+      projectRoot: () => base,
+      profile: async () => profileOf({ mode: 'silent', finish: 'local-green', account: null }),
+      gh: async () => '[]',
+      running: () => false,
+      git: noGit,
+      now: () => Date.parse('2026-10-05T10:40:00.000Z'),
+      schedule: timer.schedule,
+    })
+    const window = collector()
+    await recorder.open('p-1', id, window)
+    // Discarded after the restart: the Journal ends with a stop, and Autopilot never worked on it here.
+    await appendFile(file, journalLine(line('10:39:00', 'run-stopped', { reason: 'discarded' })))
+    await timer.fire()
+    expect(window.views.map(({ timeline }) => timeline.spans[0]?.reason)).toEqual(['discarded'])
+    expect(timer.state.tick).toBeNull()
+  })
+
   it('stops the timer when the last window lets the Run go', async () => {
     const world = await liveWorld()
     const timer = manualTimer()

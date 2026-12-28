@@ -48,6 +48,7 @@ import { appPush, type PushScheduler } from '../push/scheduler'
 import { followTranscripts, LIVE_TOPIC, touchSession, pushedTranscript, transcriptTopics } from '../push/transcripts'
 import type { MaskedSession } from '../masking/store'
 import { claudeHomeFolders } from '../storage/vendor-homes'
+import { transcriptSessionId } from '../usage/transcript-index/agents'
 import { localTurnIndex, NO_TURN, type AgentTurnPort } from '../usage/transcript-index/turns'
 import { appCodexTurns, NO_CODEX_TURNS, type CodexTurnReader } from '../vendors/codex/history'
 import { appCodexSessions, codexTranscriptAnswer, NO_CODEX_SESSIONS, type CodexSessions } from '../vendors/codex/sessions-on-canvas'
@@ -827,7 +828,11 @@ const appHistoryMasking = (): Promise<HistoryMasking> => import('../agent/app-re
  * imported at the first question so a test that loads this module starts none.
  */
 const appTurnIndex: AgentTurnPort = {
-  agentTurn: async (path, question, journal) => (await import('../usage/transcript-index/app-index')).appTranscriptIndex().agentTurn(path, question, journal),
+  agentTurn: async (path, question, journal) => {
+    const [{ appTranscriptIndex }, { madeRegistry }] = await Promise.all([import('../usage/transcript-index/app-index'), import('../agent/app-registry')])
+    // The worker does not know which Sessions the app runs: a wait at the end of the journal of one goes on.
+    return appTranscriptIndex().agentTurn(path, question, journal, madeRegistry()?.registry.find(transcriptSessionId(path)) !== undefined)
+  },
 }
 
 // The Subagent files and the old turns are read in the worker thread of the transcript index (worfy-perf ticket 04).

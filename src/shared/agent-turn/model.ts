@@ -14,6 +14,8 @@
 // - A call runs from its `tool_use` to its `tool_result`. The calls of one answer of the model share its
 //   `messageId`: they are grouped as one answer (`responses`), never called parallel for it. Parallel calls are
 //   only those whose intervals «call → result» overlap; a call with no result yet is open to the end of its section.
+// - Nothing outlives the process of the Session: a `state` `error` or `closed` of the stream, or `starting` of a new
+//   process, ends each call and Subagent that still runs, the call with no result; in a file the journal of states says so.
 // - A retry chain is a call that failed and the calls right after it of the same tool with the same main argument.
 // - A Subagent belongs to the turn that started it, to its end; one that ends after the next message of the
 //   person is marked `afterTurnEnd`. The model keeps no steps of a Subagent: live steps come from the list of the
@@ -48,9 +50,9 @@ export interface TurnCall {
   /** The answer of the model it came in; null when the Vendor names none. */
   messageId: string | null
   start: number | null
-  /** When its result came; null while it runs, or with no result. */
+  /** When its result came, or the Session's process ended without one; null while it runs. */
   end: number | null
-  /** Whether it failed; null without a result. */
+  /** Whether it failed; null without a result: with an `end`, it never got one. */
   isError: boolean | null
   /** The first line of its result; null without one. */
   resultLine: string | null
@@ -100,6 +102,11 @@ export interface TurnJournal {
   results: readonly (SectionNumbers & { at: number })[]
   /** When each `status` compacting came. */
   compacting: readonly number[]
+  /**
+   * The stretches the Session had no process in, to the next one's start (null: none came). `crash`: worfy went down and
+   * `from` is the journal's last line before, so the process may have worked on past it, up to `to` at the latest.
+   */
+  gone?: readonly { from: number; to: number | null; crash: boolean }[]
 }
 
 /** A stretch the Agent went quiet (an event `quiet`): from its last sign of life to the next one; null: still quiet. */
@@ -241,6 +248,21 @@ export function agentTurns(events: readonly AgentEvent[], options: TurnOptions =
   let echo: string | null = null
   let compactingSince: number | null = null
   let previous: AgentEvent | undefined
+  // A `state` of the stream came before: what the events before the first one tell of may be an older process's.
+  let stateSeen = false
+
+  /** The process is gone at `at`: what still runs ends there. */
+  const endOpen = (at: number | null): void => {
+    if (at === null) return
+    let ended = false
+    const end = (item: { start: number | null; end: number | null }): void => {
+      item.end = Math.max(at, item.start ?? at)
+      ended = true
+    }
+    for (const call of calls.values()) if (call.end === null && call.isError === null) end(call)
+    for (const { subagent, nested } of tasks.values()) if (!nested && subagent.end === null) end(subagent)
+    if (ended) touch(at)
+  }
 
   const startSection = (turn: OpenTurn, origin: SectionOrigin, at: number | null): OpenSection => {
     const section: OpenSection = { index: turn.sections.length, origin, start: at, end: at, calls: [], responses: [], parallel: [], retries: [], result: null, waits: [], numbers: null, closed: false }
@@ -350,6 +372,13 @@ export function agentTurns(events: readonly AgentEvent[], options: TurnOptions =
       case 'subagent':
         takeTask(event, at)
         break
+      case 'state':
+        if (event.state === 'error' || event.state === 'closed') endOpen(at)
+        // A new process with no word of the end of the one before: a Restart, or — first in the stream — a Session resumed
+        // over the history of a process gone long ago, whose last sign of life is the event before.
+        else if (event.state === 'starting') endOpen(stateSeen ? at : (previous?.at ?? null))
+        stateSeen = true
+        break
       case 'quiet': {
         toldQuiet = true
         const quiet = turns.at(-1)?.quiet
@@ -423,6 +452,7 @@ export function agentTurns(events: readonly AgentEvent[], options: TurnOptions =
   }
 
   const lastTurn = turns.length - 1
+  if (options.journal?.gone !== undefined) endGone(turns, options.journal.gone)
   for (const { subagent, turn, nested } of tasks.values()) {
     if (nested) continue
     const endTurn = subagent.end === null ? lastTurn : turnAt(turns, subagent.end)
@@ -431,7 +461,7 @@ export function agentTurns(events: readonly AgentEvent[], options: TurnOptions =
   const { journal } = options
   placeWaits(turns, [...(options.waits ?? []), ...(journal?.waits ?? [])])
   if (journal !== undefined) placeJournal(turns, journal)
-  if (!live && !toldQuiet) for (const turn of turns) if (turn.journal) turn.quiet.push(...fileQuiet(turn, gaps.get(turn.index) ?? []))
+  if (!live && !toldQuiet) for (const turn of turns) if (turn.journal) turn.quiet.push(...fileQuiet(turn, gaps.get(turn.index) ?? [], journal?.gone ?? []))
   return turns.map((turn, index) => ({
     ...turn,
     sections: turn.sections.map(({ closed, ...section }, at) => {
@@ -440,6 +470,25 @@ export function agentTurns(events: readonly AgentEvent[], options: TurnOptions =
       return { ...section, responses: responsesOf(section.calls), parallel: parallelOf(section.calls, runs ? Infinity : (section.end ?? -Infinity)), retries: retriesOf(section.calls) }
     }),
   }))
+}
+
+/**
+ * Ends the calls with no result and the Subagents with no end where the journal says their process was gone: at its end,
+ * or, after a crash, at the turn's last record before the next process.
+ */
+function endGone(turns: readonly OpenTurn[], gone: NonNullable<TurnJournal['gone']>): void {
+  for (const turn of turns) {
+    const last = turn.end
+    const open = [...turn.sections.flatMap((section) => section.calls.filter((call) => call.isError === null)), ...turn.subagents].filter((item) => item.end === null)
+    for (const item of open) {
+      const { start } = item
+      if (start === null) continue
+      const gap = gone.find(({ from, to, crash }) => start <= (crash ? (to ?? from) : from))
+      if (gap === undefined) continue
+      const lived = gap.crash ? Math.min(Math.max(gap.from, last ?? gap.from), gap.to ?? gap.from) : gap.from
+      item.end = Math.max(start, lived)
+    }
+  }
 }
 
 /** The index of the last turn that started at or before `at`; 0 before the first. */
@@ -500,9 +549,13 @@ function placeJournal(turns: readonly OpenTurn[], journal: TurnJournal): void {
   }
 }
 
-/** The gaps of a turn read from a file that are quiet: none overlaps a wait for the person, a Subagent of the turn or a compaction. */
-function fileQuiet(turn: OpenTurn, gaps: readonly TurnQuiet[]): TurnQuiet[] {
+/**
+ * The gaps of a turn read from a file that are quiet: none overlaps a wait for the person, a Subagent of the turn, a
+ * compaction or a stretch the Session had no process in.
+ */
+function fileQuiet(turn: OpenTurn, gaps: readonly TurnQuiet[], gone: NonNullable<TurnJournal['gone']>): TurnQuiet[] {
   const busy = [
+    ...gone.map(({ from, to }) => ({ start: from, end: to ?? Infinity })),
     ...turn.waits.map((wait) => ({ start: wait.start, end: wait.end ?? Infinity })),
     ...turn.subagents.map((subagent) => ({ start: subagent.start ?? -Infinity, end: subagent.end ?? Infinity })),
     ...turn.compactions.map((compaction) => ({ start: compaction.start ?? compaction.end ?? Infinity, end: compaction.end ?? Infinity })),
