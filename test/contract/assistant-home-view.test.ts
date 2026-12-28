@@ -35,7 +35,7 @@ import { setErrorMasking } from '../../src/main/link/caller'
 import { errorTextForLinked, NOT_SHOWN } from '../../src/main/agent/client-events'
 import type { ActionJournalLine } from '../../src/shared/assistant/actions'
 import { ITEM_LINE_MAX, type AttentionEvent, type AttentionItem } from '../../src/shared/assistant/attention'
-import type { AssistantView } from '../../src/shared/assistant/window'
+import { SUMMARY_HOURS, type AssistantView } from '../../src/shared/assistant/window'
 import type { ScheduleFields } from '../../src/shared/schedules/schedule'
 import { agentSend } from '../../src/shared/ipc/agent'
 import { HOME_OPS } from '../../src/shared/ipc/assistant-home-view'
@@ -88,6 +88,8 @@ class Link {
   readonly calls: { to: Side; channel: string; input: unknown }[] = []
   /** Changes an answer or an event of a Machine on its way: a worfy of another build. */
   spoil: ((channel: string, payload: unknown) => unknown) | null = null
+  /** A slow link: what says that an event is out of its Machine; null: each is at once. */
+  slow: (() => void)[] | null = null
   readonly adapters = {} as Record<Side, Awaited<ReturnType<typeof createLinkIpc>>>
   readonly peers: Partial<Record<Side, LinkPeer>> = {}
   readonly changed: Record<Side, Set<() => void>> = { mac: new Set(), pc: new Set() }
@@ -97,7 +99,13 @@ class Link {
 
   peer(to: Side, machineId: string, push: (channel: string, payload: unknown) => void = () => undefined): LinkPeer {
     const id = to === 'mac' ? MAC : PC
-    return new LinkPeer({ machineId, describe: () => machineId, push, local: () => ({ id, name: to, protocol: 1, build: this.build[to] }), warn: () => undefined })
+    const deliver = (channel: string, payload: unknown, out: () => void): boolean => {
+      push(channel, payload)
+      if (this.slow === null) out()
+      else this.slow.push(out)
+      return true
+    }
+    return new LinkPeer({ machineId, describe: () => machineId, push, deliver, local: () => ({ id, name: to, protocol: 1, build: this.build[to] }), warn: () => undefined })
   }
 
   connect(): void {
@@ -243,6 +251,7 @@ async function worfyOn(side: Side, link: Link, record: HomeRecord, own: { id: st
   const all = () => joinedProjects(projects, partner, link.level[there] === 'all')
   const duties = new Duties({ now, store: memoryFileStore(assistantMemoryPath(dir)), projects: () => all().map((project) => project.id), away: (each) => partner.away(each), projectRules: (each) => (isForeign(each) ? partner.rules(each) : []) })
   const journal: ActionJournalLine[] = []
+  const took = new Set<() => void>()
   let proposed = 0
   const proposals = new ProposalBook({ now, id: () => `p-${++proposed}` })
   /** What the user wrote to the Assistant, and what it answers. */
@@ -304,7 +313,7 @@ async function worfyOn(side: Side, link: Link, record: HomeRecord, own: { id: st
   const modules = {
     './assistant.ts': () => Promise.resolve(own1),
     './assistant-home.ts': () =>
-      Promise.resolve(assistantHomeHandlers({ now, record: () => machine.record, core: () => core, projects: () => projects, followProjects: () => () => undefined, rules: () => [], journal: () => journal, sessions: () => masking.sessions })),
+      Promise.resolve(assistantHomeHandlers({ now, record: () => machine.record, core: () => core, projects: () => projects, followProjects: () => () => undefined, rules: () => [], journal: () => journal, followJournal: (listener) => (took.add(listener), () => void took.delete(listener)), sessions: () => masking.sessions })),
     './assistant-home-view.ts': () =>
       Promise.resolve(
         assistantHomeViewHandlers({
@@ -358,6 +367,11 @@ async function worfyOn(side: Side, link: Link, record: HomeRecord, own: { id: st
     duties,
     proposals,
     journal,
+    /** The journal file took a line. */
+    record: (line: ActionJournalLine) => {
+      journal.push(line)
+      for (const listener of took) listener()
+    },
     chat,
     started,
     schedules,
@@ -501,6 +515,59 @@ describe('the same screen on both Machines', () => {
     expect(last.map(({ screen }) => 'conversation' in screen)).toEqual([false, false])
     expect(last[1]!.screen.items).toHaveLength(22)
     expect(pc.window.view()).toMatchObject({ conversation: [{ text: 'Hello' }, { state: 'done' }], items: { length: 22 } })
+  })
+
+  it('a slow link gets one screen at a time, and then the last one; a screen it has already does not go again', async () => {
+    const { clock, link, mac, pc, until } = await pair()
+    const heard = () => link.heard.pc.filter(({ channel }) => channel === 'assistantHome.changed').map(({ payload }) => payload as { screen: { items: unknown[] } })
+    const settled = () =>
+      vi.waitFor(() => {
+        mac.pauseOver()
+        expect(mac.paused()).toBe(0)
+      })
+    await settled()
+    let before = heard().length
+    link.slow = []
+    for (let n = 0; n < 4; n++) {
+      mac.core.ingest(question(`slow-${n}`, SHOP))
+      await settled()
+    }
+    expect([heard().length - before, link.slow.length]).toEqual([1, 1])
+    link.slow.splice(0)[0]!()
+    expect(heard().length - before).toBe(2)
+    expect(heard().at(-1)!.screen.items).toHaveLength(6)
+    link.slow.splice(0)[0]!()
+    link.slow = null
+    await until(() => expect(pc.window.view().items).toHaveLength(6))
+    await settled()
+
+    // A minute went by, and nothing else: the other Machine counts the hour of Summary itself.
+    before = heard().length
+    clock.now += 60_000
+    mac.section.changed()
+    pc.section.changed()
+    await vi.waitFor(() => expect(pc.window.view().summary.since).toBe(clock.now - SUMMARY_HOURS * HOUR))
+    await settled()
+    expect(heard().length).toBe(before)
+    mac.core.ingest(question('after', SHOP))
+    await until(() => expect(pc.window.view().items).toHaveLength(7))
+  })
+
+  it('without a pair a change of the link tells nobody; at the home, only one of the other Machine', async () => {
+    const { link, mac, pc } = await pair()
+    const told = { mac: 0, pc: 0 }
+    stops.push(mac.forward.subscribe(() => (told.mac += 1)), pc.forward.subscribe(() => (told.pc += 1)))
+    for (let n = 0; n < 3; n++) mac.forward.look()
+    expect(told.mac).toBe(0)
+    link.drop()
+    expect(told.mac).toBe(1)
+    pc.machine.record = null
+    pc.forward.look()
+    // That the pair is over is news once.
+    told.pc = 0
+    for (let n = 0; n < 3; n++) pc.forward.look()
+    link.connect()
+    expect(told).toEqual({ mac: 2, pc: 0 })
   })
 
   it('the tab Summary: open on the other Machine counts as one window that looks, until it closes or the link drops', async () => {
@@ -937,6 +1004,30 @@ describe('the states of the screen on the other Machine', () => {
     await until(() => expect([pc.window.view().home?.trouble, pc.window.view().items.length]).toEqual([undefined, 2]))
   })
 
+  it('a screen this worfy did not know takes its chat along: with the next one it knows the chat is asked for again, once; the tab Summary closed meanwhile is told of', async () => {
+    const { link, mac, pc, until } = await pair()
+    await pc.window.ask('assistant.summary', { op: 'open' })
+    await vi.waitFor(() => expect(mac.summary.open).toHaveBeenCalledTimes(1))
+    const asked = () => link.calls.filter((call) => call.channel === 'assistantHome.open').length
+    link.spoil = (channel, payload) => (channel === 'assistantHome.changed' ? { ...(payload as object), screen: { ...(payload as { screen: object }).screen, workHours: 'soon' } } : payload)
+    await pc.window.ask('assistant.send', { text: 'Hello' })
+    // The home has sent the answer too: its last screen went with the chat.
+    await until(() => expect(link.heard.pc.filter(({ channel }) => channel === 'assistantHome.changed').at(-1)?.payload).toMatchObject({ screen: { conversation: [{ text: 'Hello' }, { state: 'done' }] } }))
+    expect(pc.window.view().home?.trouble?.kind).toBe('update')
+    // Nobody looks at the text any more: the home is told, although its screen does not come.
+    await pc.window.ask('assistant.summary', { op: 'close' })
+    await vi.waitFor(() => expect(mac.summary.close).toHaveBeenCalledWith(mac.summary.open.mock.calls[0]![0]))
+
+    link.spoil = null
+    const before = asked()
+    mac.core.ingest(question('next', SHOP))
+    await until(() => expect(pc.window.view()).toMatchObject({ items: { length: 3 }, conversation: [{ text: 'Hello' }, { text: 'Two things wait.' }] }))
+    expect(pc.window.view().home?.trouble).toBeUndefined()
+    mac.core.ingest(question('one more', SHOP))
+    await until(() => expect(pc.window.view().items).toHaveLength(4))
+    expect(asked()).toBe(before + 1)
+  })
+
   it('a home whose worfy has no such channel yet is the one to update, also by a click', async () => {
     const { link, pc, ids } = await pair()
     link.build.mac = '0.3.0+ccccccc'
@@ -971,6 +1062,22 @@ describe('the news of the items of a Machine', () => {
     pc.core.ingest(question('seen', DOCS))
     expect(told()).toBe(before + 1)
     await until(() => expect(pc.window.view().items).toHaveLength(3))
+  })
+
+  it('a line of its journal alone, without a change of an item, reaches what the home follows: there it wakes the Assistant; one of a local Project does not', async () => {
+    const { link, mac, pc, onPc } = await pair()
+    pc.projects.push({ id: 'demo-pc', name: 'demo', path: pc.projects[0]!.path, localOnly: true })
+    const line = (projectId: string | null): ActionJournalLine => ({ at: T0, action: 'wake-orchestrator', by: 'main', item: onPc.id, duty: null, projectId, itemKind: 'question', itemText: null, mode: 'self', sessionId: null, outcome: 'escalated' })
+    const told = () => link.heard.mac.filter(({ channel }) => channel === 'assistantHome.itemsChanged').length
+    const before = told()
+    pc.record(line('demo-pc'))
+    pc.record(line(null))
+    expect(told()).toBe(before)
+    const seen: string[] = []
+    stops.push(mac.partner.subscribe(() => seen.push(...mac.partner.journal().map((each) => `${each.outcome} ${each.item}`))))
+    pc.record(line(DOCS))
+    expect(told()).toBe(before + 1)
+    await vi.waitFor(() => expect(seen).toContain(`escalated ${idOn(PC, digestOf(onPc.id))}`))
   })
 })
 

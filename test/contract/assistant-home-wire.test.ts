@@ -52,6 +52,7 @@ async function machines() {
             followProjects: () => () => undefined,
             rules: () => [],
             journal: () => [],
+            followJournal: () => () => undefined,
             sessions: () => NO_MASKING,
           }),
         ),

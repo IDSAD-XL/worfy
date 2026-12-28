@@ -3,7 +3,8 @@
 //
 // - The screen is asked for once per connection (RemoteCalls, `epoch`): with it goes what the home subscribed. It comes with
 //   a number that grows, so one that comes late undoes nothing. The chat comes only when it changed (screen.ts, SentScreen).
-// - Main parses the screen itself: one it does not know says which Machine to update and keeps the window whole.
+// - Main parses the screen itself: one it does not know says which Machine to update and keeps the window whole. The next
+//   one it knows has it asked for anew, whole, for the chat went with the other.
 // - Without the screen the view holds the items of this Machine alone, from its own attention core, and why: `trouble`.
 // - Nothing is asked twice: a click whose answer the link lost says so, and what became of it comes with the next screen.
 // - A window shows the tab Summary: the home is told once for all of them, and again over a new connection.
@@ -98,6 +99,10 @@ export class HomeForward {
   private chat: AssistantView['conversation'] = []
   /** The numbers of the last screen and of the last chat taken. */
   private taken = { screen: 0, chat: 0 }
+  /** The number of the last screen this worfy did not know: a chat in it is lost, and the home does not send it again by itself. */
+  private lost = 0
+  /** Without a pair, or as its home: what of the pair and the link the listeners were last told of. */
+  private known = 'null'
   private problem: HomeTrouble | null = null
   /** The home and the epoch the screen was asked for over; null: ask. */
   private asked: { home: string; epoch: number } | null = null
@@ -125,10 +130,15 @@ export class HomeForward {
   /** The link, the pair or a minute went on: asks for the screen when it is not on its way over this connection. */
   look(): void {
     const home = this.home()
+    const known = this.pairNow()
     if (home === null) {
       this.forget()
+      // The view here is the section's own, but for `home`: only a change of that is news.
+      if (known === this.known) return
+      this.known = known
       return this.tell()
     }
+    this.known = known
     const { online, access, epoch } = this.deps.link(home.id)
     // On its way: the Machine it goes to works with it only once it has the record, and says so.
     if (!online || access === 'off' || this.deps.pair()?.moving === true) this.asked = null
@@ -136,11 +146,17 @@ export class HomeForward {
     this.tell()
   }
 
-  /** The home sent a screen. */
+  private pairNow(): string {
+    const pair = this.deps.pair()
+    return JSON.stringify(pair === null ? null : [pair, this.deps.link(pair.partner)])
+  }
+
+  /** The home sent a screen. After those this worfy did not know it is asked for whole again, for a chat they may have had. */
   changedThere(machineId: string, sent: SentScreen): void {
     if (machineId !== this.home()?.id) return
     this.take(sent)
-    this.tell()
+    if (this.problem === null && this.lost > this.taken.chat) this.asked = null
+    this.look()
   }
 
   /** What the window draws: `own`, the view of this Machine's section, without a pair; with one, says so in `home`. */
@@ -172,6 +188,8 @@ export class HomeForward {
       snoozed: turned.snoozed.map(here),
       hidden: turned.hidden.map(({ item, rule }) => ({ item: here(item), rule })),
       conversation: this.chat,
+      // By this clock: the home sends no screen for a minute that went by.
+      summary: { ...turned.summary, since: own.summary.since },
       linked: own.linked,
       offer: { ...NO_OFFER },
       home,
@@ -230,10 +248,17 @@ export class HomeForward {
     this.cancelRetry = null
   }
 
+  /**
+   * Whether a window shows the tab. That none does any more is told while its screen does not come too, or the home would go
+   * on writing the text for nobody; without a connection the home counts nobody by itself.
+   */
   private tellSummary(): void {
     const home = this.home()
-    if (home === null || this.trouble() !== null || this.deps.link(home.id).access !== 'all') return
-    this.do('summary', { op: this.watchers.size === 0 ? 'close' : 'open' }).catch((error: unknown) => this.log(`the tab Summary was not told of: ${error instanceof Error ? error.message : String(error)}`))
+    const closed = this.watchers.size === 0
+    const trouble = this.trouble()?.kind
+    if (home === null || this.deps.link(home.id).access !== 'all') return
+    if (trouble !== undefined && (!closed || trouble === 'offline' || trouble === 'moving')) return
+    this.do('summary', { op: closed ? 'close' : 'open' }).catch((error: unknown) => this.log(`the tab Summary was not told of: ${error instanceof Error ? error.message : String(error)}`))
   }
 
   private async open(home: string, epoch: number): Promise<void> {
@@ -241,6 +266,7 @@ export class HomeForward {
     const asked = { home, epoch }
     this.asked = asked
     this.taken = { screen: 0, chat: 0 }
+    this.lost = 0
     const result = await this.deps.call(home, assistantHomeOpen.name)
     // Another connection, or another home, by now.
     if (this.asked !== asked) return
@@ -265,6 +291,7 @@ export class HomeForward {
   private take({ n, screen }: SentScreen): void {
     const read = homeScreenSchema.safeParse(screen)
     if (!read.success) {
+      this.lost = Math.max(this.lost, n)
       if (n > this.taken.screen) this.unknown(this.home()?.id ?? '')
       return
     }

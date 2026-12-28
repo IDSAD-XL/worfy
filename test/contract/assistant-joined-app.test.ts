@@ -259,6 +259,47 @@ it('a move that the other Machine has not heard of is still under way after a re
   expect(appHomeForward().view(mac.window.view()).home?.trouble).toEqual({ kind: 'moving' })
 })
 
+it("the app's own journal tells the other Machine of a line, and the app's Schedules say which card may leave; the Demo project stays", async () => {
+  const [shop, demo] = (['shop', 'demo'] as const).map((name) => ({ id: `${name}-1a2b3c4d`, name, path: join(data, name), ...(name === 'demo' ? { localOnly: true } : {}) }))
+  for (const { path } of [shop!, demo!]) mkdirSync(path)
+  writeFileSync(join(data, 'projects.json'), JSON.stringify({ projects: [shop, demo], activeId: shop!.id }))
+  await start()
+  const { createLinkIpc, LinkPeer } = await import('../../src/main/link/ipc-adapter')
+  const { scheduleStore } = await import('../../src/main/schedules/store')
+  const { appProposals } = await import('../../src/main/assistant/proposals/book')
+  const { actionJournalFile, actionJournalPath } = await import('../../src/main/assistant/actions/journal')
+  const adapter = await createLinkIpc({
+    modules: {
+      './assistant-home.ts': () => import('../../src/main/ipc/assistant-home').then((module) => module.default),
+      './assistant-home-view.ts': () => import('../../src/main/ipc/assistant-home-view').then((module) => module.default),
+    },
+    isLinked: () => true,
+  })
+  const heard: string[] = []
+  const pc = new LinkPeer({ machineId: PC, describe: () => 'PC', push: (channel) => void heard.push(channel), local: () => ({ id: MAC, name: 'Mac', protocol: 1, build: 'test' }), warn: () => undefined })
+  pc.setAccess('all')
+  stops.push(() => pc.close())
+  expect(await adapter.call(pc, 'assistantHome.items', undefined, 'Mac')).toMatchObject({ ok: true, value: { journal: [] } })
+  const journal = actionJournalFile(actionJournalPath(data), () => NOON)
+  const line = (projectId: string) => ({ at: NOON, action: 'wake-orchestrator', by: 'main' as const, item: 'i-1', duty: null, projectId, itemKind: null, itemText: null, mode: null, sessionId: null, outcome: 'escalated' as const })
+  journal.append(line(demo!.id))
+  expect(heard).toEqual([])
+  journal.append(line(shop!.id))
+  expect(heard).toEqual(['assistantHome.itemsChanged'])
+  expect(await adapter.call(pc, 'assistantHome.items', undefined, 'Mac')).toMatchObject({ ok: true, value: { journal: [{ projectId: shop!.id, outcome: 'escalated' }] } })
+
+  for (const { id, name } of [shop!, demo!]) {
+    const schedule = scheduleStore().create(
+      { name: 'audit', projectId: id, vendor: 'claude', model: 'claude-opus-5-5', modelAlias: null, prompt: 'Audit.', rule: { freq: 'WEEKLY', interval: 1, byDay: ['MO'], byHour: [7], byMinute: 30, start: '2026-11-30T07:30', timeZone: 'UTC' }, limits: 'global' },
+      { kind: 'form' },
+    )
+    appProposals().create({ item: null, title: `Pause of ${name}`, why: 'So', prepare: null, schedule: { kind: 'change', scheduleId: schedule.id, action: 'pause' } })
+  }
+  const opened = await adapter.call(pc, 'assistantHome.open', undefined, 'Mac')
+  expect(opened).toMatchObject({ ok: true, value: { screen: { proposals: [{ title: 'Pause of shop', scheduleThere: true }] } } })
+  expect(JSON.stringify(opened)).not.toContain('demo')
+})
+
 it('the Machine where the Assistant does not work leaves its snoozed items alone, and gives its items to the home alone', async () => {
   const root = join(data, 'own')
   mkdirSync(root)

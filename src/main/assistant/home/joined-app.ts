@@ -11,6 +11,7 @@ import { dataRoot } from '../../storage/paths'
 import { removeFile } from '../../storage/remove'
 import { appAttentionCore } from '../core/app'
 import type { WindowCore } from '../window/view'
+import { shownAccess } from './access'
 import { appAssistantHome } from './app'
 import { joinedCore, joinedProjects, type JoinedProject } from './joined-core'
 import type { HomeLinkState } from './forward'
@@ -30,13 +31,13 @@ export function partnerItemsFile(file: string): PartnerItemsDeps['store'] {
   }
 }
 
-/** What the link knows of Machine `id`. A Machine that has not said how it shares its Projects counts as open: a call then says. */
+/** What the link knows of Machine `id`. */
 export function appLinkTo(id: string): HomeLinkState {
   const machine = appRemoteCalls()?.machines().find((each) => each.id === id)
   return {
     name: appLinkService()?.linkedMachines().find((each) => each.id === id)?.name ?? 'The other machine',
     online: machine?.online ?? false,
-    access: machine?.sharing === 'no' ? 'off' : machine?.readOnly === true ? 'read' : 'all',
+    access: shownAccess(machine),
     epoch: machine?.epoch ?? 0,
     build: machine?.build,
   }

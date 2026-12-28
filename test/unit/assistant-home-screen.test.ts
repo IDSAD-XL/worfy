@@ -3,6 +3,7 @@
 // at the home what the home has. Which worfy to update is by the versions of both (forward.ts). The whole way between two
 // Machines is in test/contract/assistant-home-view.test.ts.
 import { describe, expect, it } from 'vitest'
+import { accessOfMachine, shownAccess } from '../../src/main/assistant/home/access'
 import { olderOf } from '../../src/main/assistant/home/forward'
 import { digestOf, idOn, journalIdWith, outward, turn, type Names } from '../../src/main/assistant/home/ids'
 import { turnInput, turnScreen } from '../../src/main/assistant/home/screen'
@@ -57,6 +58,22 @@ const screen = (): HomeScreen => ({
   summary: { since: T, came: 2, done: 0, stopped: 0, waiting: 2, projects: [{ projectId: SAME, name: 'shop', came: 1, waiting: 1, urgent: 0 }, { projectId: null, name: 'This machine', came: 0, waiting: 0, urgent: 0 }], first: [ON_MAC, FAR], text: { shown: null, writing: false, problem: null, rating: null } },
   usage: { today: 0, week: 0, fiveHour: null, sevenDay: null, estimate: true },
   workHours: true,
+})
+
+describe('the access of the other Machine', () => {
+  it.each([
+    ['full', 'all', { online: true, sharing: 'yes', readOnly: false }],
+    ['read-only', 'read', { online: true, sharing: 'yes', readOnly: true }],
+    ['off', 'off', { online: true, sharing: 'no', readOnly: false }],
+    // It has not said it yet: what goes there by itself waits, and a click asks.
+    ['unknown', 'all', { online: true, sharing: 'unknown', readOnly: false }],
+    // As it last said.
+    ['offline', 'read', { online: false, sharing: 'yes', readOnly: true }],
+    ['offline', 'off', { online: false, sharing: 'no', readOnly: false }],
+    ['offline', 'all', undefined],
+  ] as const)('%s, and the section shows %s', (access, shown, machine) => {
+    expect([accessOfMachine(machine), shownAccess(machine)]).toEqual([access, shown])
+  })
 })
 
 describe('the names on the screen', () => {

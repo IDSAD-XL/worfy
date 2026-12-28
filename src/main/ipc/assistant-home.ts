@@ -11,7 +11,7 @@ import { assistantHomeItems, assistantHomeItemsChanged, assistantHomeMark, type 
 import { redactSecrets } from '../../shared/terminal-ai/redact'
 import { sharedRegistry } from '../agent/app-registry'
 import { linkedAnswer, maskedQuote, type LinkedText, type MaskedSessions } from '../agent/client-events'
-import { actionJournalFile, actionJournalPath, JOURNAL_KEEP_MS } from '../assistant/actions/journal'
+import { actionJournalFile, actionJournalPath, JOURNAL_KEEP_MS, onActionJournalLine } from '../assistant/actions/journal'
 import { appAttentionCore } from '../assistant/core/app'
 import { appAssistantHome } from '../assistant/home/app'
 import { pairCaller } from '../assistant/home/caller'
@@ -39,6 +39,8 @@ export interface AssistantHomeDeps {
   rules(projectId: string): readonly ProjectRule[]
   /** The journal of actions, oldest first. */
   journal(): readonly ActionJournalLine[]
+  /** Told after each line the journal took. */
+  followJournal(listener: () => void): () => void
   sessions(): MaskedSessions
 }
 
@@ -137,10 +139,12 @@ export function assistantHomeHandlers(deps: AssistantHomeDeps): HandlerModule {
       // The pair may have ended, or be another one, over the same connection.
       if (!client.isDestroyed() && deps.record()?.partner === client.machineId) emit(client, assistantHomeItemsChanged, {})
     }
-    // Not for an item of no Project, nor of a Project local to this Machine: neither is in the answer, and the event alone would tell of it.
+    // Not for an item, or a line of the journal, of no Project, nor of a Project local to this Machine: neither is in the answer, and the event alone would tell of it.
     const itemsChanged = (scope: string | null): void => {
       if (scope !== null && shared().some((project) => project.id === scope)) changed()
     }
+    // By itself, whatever else tells: a line `escalated` wakes the Assistant at its home, and changes no item here.
+    const journalTook = (): void => itemsChanged(deps.journal().at(-1)?.projectId ?? null)
     const list = (): string => JSON.stringify(shared().map((project) => [project.id, project.name]))
     let told = list()
     const projectsChanged = (): void => {
@@ -149,7 +153,7 @@ export function assistantHomeHandlers(deps: AssistantHomeDeps): HandlerModule {
       told = now
       changed()
     }
-    const stops = [core.subscribe(itemsChanged), deps.followProjects(projectsChanged)]
+    const stops = [core.subscribe(itemsChanged), deps.followProjects(projectsChanged), deps.followJournal(journalTook)]
     client.once('destroyed', () => {
       for (const stop of stops) stop()
     })
@@ -217,5 +221,6 @@ export default assistantHomeHandlers({
   followProjects: (listener) => projectStore().onChange(listener),
   rules: (projectId) => readProjectAssistantRules(projectStore().dataDir(projectId)),
   journal: () => actionJournalFile(actionJournalPath(dataRoot()), appNow).lines(),
+  followJournal: onActionJournalLine,
   sessions: sharedRegistry,
 }) satisfies HandlerModule

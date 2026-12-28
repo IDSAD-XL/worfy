@@ -3,8 +3,9 @@
 // pairCaller() first, so any other Linked machine is refused; the access level is the link adapter's (`open` is `read`,
 // `do` is `write`). The screen is that of the section, masked and named for the way out (../assistant/home/screen.ts).
 //
-// - After each change the caller gets the whole screen, SCREEN_SPACING_MS apart at least, the last one at the end; the
-//   chat in it only when it is another than it got last.
+// - After each change the caller gets the whole screen, SCREEN_SPACING_MS apart at least and one at a time (Client.deliver),
+//   the last one at the end; the chat in it only when it is another than it got last. The section looks each minute: a
+//   screen it already has does not go.
 // - `do` runs the handler of the channel `assistant.<op>` itself, on the input its schema passed, so a click there is a
 //   click here. The errors of a handler may quote the chat or a source: through redactSecrets, then by the link adapter
 //   through errorTextForLinked.
@@ -51,8 +52,12 @@ export interface AssistantHomeViewDeps {
 /** What a client of the other Machine got last, and what waits for it. */
 interface Follower {
   chat: string | null
+  /** The rest of the screen, without what the clock alone changes. */
+  rest: string | null
   /** Cancels the pause after a screen; null: none. */
   pause: (() => void) | null
+  /** A screen is on its way out of this process. */
+  leaving: boolean
   dirty: boolean
 }
 
@@ -75,11 +80,15 @@ export function assistantHomeViewHandlers(deps: AssistantHomeViewDeps): HandlerM
     return client
   }
 
-  const screenFor = (follower: Follower): SentScreen => {
+  /** The screen now, the chat in it only when `follower` has another; null: it has all of it. */
+  const screenFor = (follower: Follower): SentScreen | null => {
     const { conversation, ...rest } = linkedAnswer(deps.sessions(), (textsOf) => homeScreen(deps.section(), textsOf))
     const chat = JSON.stringify(conversation)
+    // Its hour moves with each minute, and the other Machine counts it itself (HomeForward.view).
+    const now = JSON.stringify({ ...rest, summary: { ...rest.summary, since: 0 } })
     const news = chat !== follower.chat
-    follower.chat = chat
+    if (!news && now === follower.rest) return null
+    Object.assign(follower, { chat, rest: now })
     return { n: ++sent, screen: turnScreen(news ? { ...rest, conversation } : rest, outward(deps.self().id)) }
   }
 
@@ -87,8 +96,13 @@ export function assistantHomeViewHandlers(deps: AssistantHomeViewDeps): HandlerM
     follower.dirty = false
     follower.pause = (deps.later ?? laterByTimeout)(() => {
       follower.pause = null
-      if (follower.dirty) send(client, follower)
+      next(client, follower)
     }, SCREEN_SPACING_MS)
+  }
+
+  /** Sends what changed meanwhile, once the pause is over and the screen before is out: a slow link gets the last one, not each. */
+  const next = (client: LinkSender, follower: Follower): void => {
+    if (follower.dirty && follower.pause === null && !follower.leaving) send(client, follower)
   }
 
   const send = (client: LinkSender, follower: Follower): void => {
@@ -97,10 +111,19 @@ export function assistantHomeViewHandlers(deps: AssistantHomeViewDeps): HandlerM
     if (client.isDestroyed() || record?.partner !== client.machineId || !isHomeHere(record)) return
     rest(client, follower)
     try {
-      emit(client, assistantHomeChanged, screenFor(follower))
+      const screen = screenFor(follower)
+      if (screen === null) return
+      let fits = true
+      follower.leaving = true
+      const out = (): void => {
+        follower.leaving = false
+        next(client, follower)
+      }
+      emit({ send: (channel, payload) => (fits = client.deliver(channel, payload, out)) }, assistantHomeChanged, screen)
+      if (!fits) throw new Error('it is too large for the connection')
     } catch (error) {
-      // Its chat may not have gone.
-      follower.chat = null
+      // What was in it may not have gone.
+      Object.assign(follower, { chat: null, rest: null, leaving: false })
       console.warn('[assistant] the screen was not sent to the other Machine', error)
     }
   }
@@ -108,12 +131,12 @@ export function assistantHomeViewHandlers(deps: AssistantHomeViewDeps): HandlerM
   const follow = (client: LinkSender): Follower => {
     const known = followers.get(client)
     if (known !== undefined) return known
-    const follower: Follower = { chat: null, pause: null, dirty: false }
+    const follower: Follower = { chat: null, rest: null, pause: null, leaving: false, dirty: false }
     followers.set(client, follower)
     if (client.isDestroyed()) return follower
     const unsubscribe = deps.section().subscribe(() => {
-      if (follower.pause !== null) follower.dirty = true
-      else send(client, follower)
+      follower.dirty = true
+      next(client, follower)
     })
     client.once('destroyed', () => {
       unsubscribe()
@@ -162,10 +185,10 @@ export function assistantHomeViewHandlers(deps: AssistantHomeViewDeps): HandlerM
       const client = caller(event)
       const follower = follow(client)
       // Whole: the caller asks when it has nothing, or does not know what it has.
-      follower.chat = null
+      Object.assign(follower, { chat: null, rest: null })
       follower.pause?.()
       rest(client, follower)
-      return screenFor(follower)
+      return screenFor(follower)!
     }),
     defineHandler(assistantHomeDo, async ({ op, input }, context) => {
       const client = caller(context.event)
