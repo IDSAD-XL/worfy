@@ -1,7 +1,8 @@
 # 516 — Summary Assistant-а рассказывает о фичах, а не о ходе работы
 
 Type: task
-Status: claimed 2026-12-28T00:11Z
+Status: done 2026-12-28T03:02Z
+PR: #3554
 Branch: worfy-polish/516
 Blocked by: —
 Source: сообщение владельца, 2026-12-28: «много технических деталей, нет описания конкретных фич над которыми идет работа, а это то что нужно юзера»; «и добавь маркдаун и цветов в текст, что бы читалось проще и разборчивее»
@@ -40,18 +41,25 @@ Source: сообщение владельца, 2026-12-28: «много техн
 - [ ] Test: сводка с тикетом несёт `what_it_is_for` из его ветки; секрет в нём закрыт; тикет без текста и непрочитанный файл — без поля; лишние тикеты не читаются.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-summary-tickets.test.ts test/contract/workflow-read-from-main.test.ts` exit 0 · mac - · 5cf8b154e102a68dc9c487de15029eee786a23a0
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-summary-tickets.test.ts test/contract/workflow-read-from-main.test.ts` exit 0 · mac - · 1ece48db3ae1e6e6e5c6b4aa7532f48120a30ab2
+  - evidence: review pass · PR #3551 · - - · 2f1317f52257815083d5d82a1d8772d1e57e8570
 - [ ] Test: запись `epic` без счётчиков; предел сводки держится, когда тикетов много, и записи о том, что ждёт человека, на месте.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-summary-tickets.test.ts test/unit/assistant-summary-digest.test.ts` exit 0 · mac - · 5cf8b154e102a68dc9c487de15029eee786a23a0
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-summary-tickets.test.ts test/unit/assistant-summary-digest.test.ts` exit 0 · mac - · 1ece48db3ae1e6e6e5c6b4aa7532f48120a30ab2
+  - evidence: review pass · PR #3551 · - - · 2f1317f52257815083d5d82a1d8772d1e57e8570
 - [ ] Test: в инструкции есть правила из пункта 3; данные из сводки в неё не попадают.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-summary-tickets.test.ts` exit 0 · mac - · 5cf8b154e102a68dc9c487de15029eee786a23a0
+  - evidence: review pass · PR #3551 · - - · 2f1317f52257815083d5d82a1d8772d1e57e8570
 - [ ] Test: заголовок, три метки и выделение нарисованы; незнакомая метка, ссылка, HTML и незакрытое `**` остаются словами; прежний текст читается; метка слышна
   screen reader-у словом, а не цветом.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-summary-text.test.tsx` exit 0 · mac - · 5cf8b154e102a68dc9c487de15029eee786a23a0
+  - evidence: review pass · PR #3551 · - - · 2f1317f52257815083d5d82a1d8772d1e57e8570
 - [ ] Снимки в обеих темах, sidebar 224 и 330 px, «Updating…» и «Not updated» тоже; без родных элементов, цвета из tokens.
+  - evidence: review pass · PR #3551 · - - · 2f1317f52257815083d5d82a1d8772d1e57e8570
 - [ ] `docs/features/assistant.md` говорит то же.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 5cf8b154e102a68dc9c487de15029eee786a23a0
+  - evidence: review pass · PR #3551 · - - · 2f1317f52257815083d5d82a1d8772d1e57e8570
 - [ ] Orchestrator сравнил ответы настоящей Haiku до и после на одном состоянии: фичи названы, слов о проверках и счётчиков нет. Числа в «Итоге».
+  - evidence: review pass · PR #3551 · - - · 2f1317f52257815083d5d82a1d8772d1e57e8570
 - [ ] CI PR-а зелёный.
 - [ ] (вручную) Владелец читает Summary в Stable: из текста понятно, какие фичи делаются и какие готовы.
   - needs: mac stable

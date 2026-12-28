@@ -1,7 +1,8 @@
 # 02: Пункты обеих Machine в одном списке и отметка, которая может не пройти
 
 Type: task
-Status: claimed 2026-12-28T00:55Z
+Status: done 2026-12-28T03:03Z
+PR: #3554
 Branch: worfy-assistant-home/02
 Blocked by: 01
 Source: [spec.md](../spec.md), «Пункты второй Machine»; «Состояние сегодня и при переезде» («Id»); «Masking и учётные записи»; «Wave-ы», Wave 2
@@ -106,28 +107,37 @@ Project-ов второй Machine (`partner`). Snooze и Dismiss на чужом
 - [x] Contract test: **Snooze кончился, пока связи нет.** Срок цел после нескольких `tick()`; после соединения пункт стал `new` ровно один раз, срок удалён.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-items.test.ts test/contract/assistant-joined-app.test.ts test/contract/assistant-home-wire.test.ts --repeats 9` exit 0 · mac - · 844412e1861e466d3d13a2564b288ebda5f8879e
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-partner-items.test.ts test/unit/assistant-window.test.ts test/contract/assistant-home-items.test.ts test/contract/assistant-joined-app.test.ts test/contract/assistant-home-wire.test.ts --repeats 9` exit 0 · mac - · 230bc2c54b0a5f2d3b758b325db5dc642c7ea5af
+  - evidence: review pass · PR #3553 · - - · 2f1317f52257815083d5d82a1d8772d1e57e8570
 - [x] Contract test: Snooze и Dismiss без связи отвечают причиной; пункт, срок и счётчики прежние.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-items.test.ts test/contract/assistant-joined-app.test.ts test/contract/assistant-home-wire.test.ts --repeats 9` exit 0 · mac - · 844412e1861e466d3d13a2564b288ebda5f8879e
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-partner-items.test.ts test/unit/assistant-window.test.ts test/contract/assistant-home-items.test.ts test/contract/assistant-joined-app.test.ts test/contract/assistant-home-wire.test.ts --repeats 9` exit 0 · mac - · 230bc2c54b0a5f2d3b758b325db5dc642c7ea5af
+  - evidence: review pass · PR #3553 · - - · 2f1317f52257815083d5d82a1d8772d1e57e8570
 - [x] Contract test: ответ на Snooze потерян. Отметка прошла — срок остался; не прошла — срок удалён.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-items.test.ts test/contract/assistant-joined-app.test.ts test/contract/assistant-home-wire.test.ts --repeats 9` exit 0 · mac - · 844412e1861e466d3d13a2564b288ebda5f8879e
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-partner-items.test.ts test/unit/assistant-window.test.ts test/contract/assistant-home-items.test.ts test/contract/assistant-joined-app.test.ts test/contract/assistant-home-wire.test.ts --repeats 9` exit 0 · mac - · 230bc2c54b0a5f2d3b758b325db5dc642c7ea5af
+  - evidence: review pass · PR #3553 · - - · 2f1317f52257815083d5d82a1d8772d1e57e8570
 - [x] Contract test: пункт `snoozed` без срока возвращается; на второй Machine пары `tick()` его не трогает.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-items.test.ts test/contract/assistant-joined-app.test.ts test/contract/assistant-home-wire.test.ts --repeats 9` exit 0 · mac - · 844412e1861e466d3d13a2564b288ebda5f8879e
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-partner-items.test.ts test/unit/assistant-window.test.ts test/contract/assistant-home-items.test.ts test/contract/assistant-joined-app.test.ts test/contract/assistant-home-wire.test.ts --repeats 9` exit 0 · mac - · 230bc2c54b0a5f2d3b758b325db5dc642c7ea5af
+  - evidence: review pass · PR #3553 · - - · 2f1317f52257815083d5d82a1d8772d1e57e8570
 - [x] Contract test: связь пропала и вернулась — прежние пункты модель не будят, отметки карточек целы, новый пункт будит один раз.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-items.test.ts test/contract/assistant-joined-app.test.ts test/contract/assistant-home-wire.test.ts --repeats 9` exit 0 · mac - · 844412e1861e466d3d13a2564b288ebda5f8879e
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-partner-items.test.ts test/unit/assistant-window.test.ts test/contract/assistant-home-items.test.ts test/contract/assistant-joined-app.test.ts test/contract/assistant-home-wire.test.ts --repeats 9` exit 0 · mac - · 230bc2c54b0a5f2d3b758b325db5dc642c7ea5af
+  - evidence: review pass · PR #3553 · - - · 2f1317f52257815083d5d82a1d8772d1e57e8570
 - [x] Unit test: `turn` туда и обратно даёт исходное для каждого поля списка; одинаковые id Project-ов двух Machine не смешиваются.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-home-ids.test.ts --repeats 9` exit 0 · mac - · 844412e1861e466d3d13a2564b288ebda5f8879e
+  - evidence: review pass · PR #3553 · - - · 2f1317f52257815083d5d82a1d8772d1e57e8570
 - [x] Contract test: не уходят Project `localOnly`, пункт без Project-а, сырой id пункта и `revision`; секрет приходит placeholder-ом.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-items.test.ts test/contract/assistant-joined-app.test.ts test/contract/assistant-home-wire.test.ts --repeats 9` exit 0 · mac - · 844412e1861e466d3d13a2564b288ebda5f8879e
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-partner-items.test.ts test/unit/assistant-window.test.ts test/contract/assistant-home-items.test.ts test/contract/assistant-joined-app.test.ts test/contract/assistant-home-wire.test.ts --repeats 9` exit 0 · mac - · 230bc2c54b0a5f2d3b758b325db5dc642c7ea5af
+  - evidence: review pass · PR #3553 · - - · 2f1317f52257815083d5d82a1d8772d1e57e8570
 - [x] Contract test: третья Machine с Full access получает отказ на каждом канале; Machine пары не стоит в списке `linked` второй раз.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-items.test.ts test/contract/assistant-joined-app.test.ts test/contract/assistant-home-wire.test.ts --repeats 9` exit 0 · mac - · 844412e1861e466d3d13a2564b288ebda5f8879e
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-partner-items.test.ts test/unit/assistant-window.test.ts test/contract/assistant-home-items.test.ts test/contract/assistant-joined-app.test.ts test/contract/assistant-home-wire.test.ts --repeats 9` exit 0 · mac - · 230bc2c54b0a5f2d3b758b325db5dc642c7ea5af
+  - evidence: review pass · PR #3553 · - - · 2f1317f52257815083d5d82a1d8772d1e57e8570
 - [x] `link-access.test.ts`: `items` и `itemsChanged` — `read`, `mark` — `write`, поимённо; `assistant.*` остались `local`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/link-access.test.ts --repeats 9` exit 0 · mac - · 844412e1861e466d3d13a2564b288ebda5f8879e
+  - evidence: review pass · PR #3553 · - - · 2f1317f52257815083d5d82a1d8772d1e57e8570
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
 - [ ] `ci-ok` зелёный на head PR.
 
