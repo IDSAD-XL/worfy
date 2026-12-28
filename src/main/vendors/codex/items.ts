@@ -13,7 +13,9 @@
 //   knows the review by its own turn alone (turnOf);
 // - `commandExecution`, `fileChange`, `mcpToolCall` and `collabAgentToolCall` (a call about the turn's
 //   Subagents: spawn, wait, send…; worfy-retry ticket 08) → `tool_use` when they start and `tool_result`
-//   when they complete (a tool that completes without having started gets both then);
+//   when they complete (a tool that completes without having started gets both then). A `webSearch` and an `imageView`
+//   are calls too, which only read (worfy-polish ticket 529). A call whose end Codex never sends, as of an MCP tool an
+//   Interrupt cut off, ends with its turn: a `tool_result` that says so (`cutOff`, endCalls);
 // - `turn/started` → `init` (the thread's id as the Vendor's session id); `turn/completed` → `result`,
 //   an interrupted or failed turn with its text, and a status worfy does not know too: a turn/completed
 //   is the end of its turn whatever it says, so the Session never stays busy after it (worfy-multi-vendor
@@ -33,18 +35,22 @@
 //   is a new response, so neither gives a record;
 // - a completed `contextCompaction` (Codex compacted the thread) → `notice` "Context compacted"
 //   (worfy-continuity ticket 12);
+// - `model/rerouted` and `configWarning` → `notice` (worfy-polish ticket 529). A `warning` stays `unknown`: Codex 0.166.0
+//   sends one about its own hook files at each start (codex-messages/turn.jsonl), which tells the person nothing;
 // - a notification or an item of a kind worfy does not know → `unknown`, named by its method or
 //   `item/<type>`. Those that only repeat what the events above already say give nothing.
 //
 // A text that came from Codex and goes into a `result` or a `notice` is bounded (boundedText): an
 // error message of the app-server may carry a whole response body.
 import type { AgentEvent, ContextUsage } from '../../../shared/agent/events'
+import { codexConfigNotice, quotingNotice } from '../../../shared/agent/quoting-notices'
 import type { UsageRecord } from '../../../shared/usage/response.mjs'
 import type { ServerNotification } from './protocol/ts/ServerNotification'
 import type { ErrorNotification } from './protocol/ts/v2/ErrorNotification'
 import type { FileUpdateChange } from './protocol/ts/v2/FileUpdateChange'
 import type { HookRunSummary } from './protocol/ts/v2/HookRunSummary'
 import type { ItemStartedNotification } from './protocol/ts/v2/ItemStartedNotification'
+import type { ModelReroutedNotification } from './protocol/ts/v2/ModelReroutedNotification'
 import type { ThreadItem } from './protocol/ts/v2/ThreadItem'
 import type { ThreadTokenUsage } from './protocol/ts/v2/ThreadTokenUsage'
 import type { ThreadTokenUsageUpdatedNotification } from './protocol/ts/v2/ThreadTokenUsageUpdatedNotification'
@@ -167,6 +173,16 @@ function mcpContent(item: Extract<ThreadItem, { type: 'mcpToolCall' }>): string 
   return texts.length === content.length ? texts.join('\n') : JSON.stringify(content)
 }
 
+/** What a web search did, a line each: what it searched for, or the page it opened. Codex tells it only at its end. */
+function webSearchLines({ query, action }: Extract<ThreadItem, { type: 'webSearch' }>): string {
+  const said = (value: string | null | undefined): string[] => (typeof value === 'string' && value !== '' ? [value] : [])
+  const asked = said(query)
+  if (action?.type === 'openPage') return (said(action.url).length > 0 ? said(action.url) : asked).join('\n')
+  if (action?.type === 'findInPage') return [...said(action.pattern), ...said(action.url)].join('\n')
+  if (action?.type !== 'search') return asked.join('\n')
+  return [...new Set([...(action.queries ?? []).flatMap(said), ...said(action.query), ...asked])].join('\n')
+}
+
 /** The `tool_use` of a tool item: its name and what it was given. */
 export function toolUse(item: ThreadItem): Extract<AgentEvent, { type: 'tool_use' }> | null {
   switch (item.type) {
@@ -180,6 +196,10 @@ export function toolUse(item: ThreadItem): Extract<AgentEvent, { type: 'tool_use
       // Not `Agent`: that name is Claude Code's, and the Subagent tree and the Flight Recorder read it as
       // Claude's. Any name outside continue-plan.ts LOCAL_TOOLS is an external action there.
       return { type: 'tool_use', id: item.id, name: 'collabAgentToolCall', input: { tool: item.tool, receiverThreadIds: item.receiverThreadIds, prompt: item.prompt }, parentToolUseId: null }
+    case 'webSearch':
+      return { type: 'tool_use', id: item.id, name: 'webSearch', input: { query: item.query }, parentToolUseId: null }
+    case 'imageView':
+      return { type: 'tool_use', id: item.id, name: 'imageView', input: { path: item.path }, parentToolUseId: null }
     default:
       return null
   }
@@ -229,21 +249,38 @@ export function toolResult(item: ThreadItem): Extract<AgentEvent, { type: 'tool_
       return {
         type: 'tool_result',
         toolUseId: item.id,
-        content: Object.entries(item.agentsStates)
+        content: Object.entries(item.agentsStates ?? {})
           .map(([agent, state]) => `${agent}: ${state?.status ?? 'unknown'}${state?.message ? ` — ${state.message}` : ''}`)
           .join('\n'),
         isError: item.status !== 'completed',
         parentToolUseId: null,
       }
+    case 'webSearch':
+      return { type: 'tool_result', toolUseId: item.id, content: webSearchLines(item), isError: false, parentToolUseId: null }
+    case 'imageView':
+      return { type: 'tool_result', toolUseId: item.id, content: '', isError: false, parentToolUseId: null }
     default:
       return null
   }
+}
+
+/** What the chat shows in place of the output of a call that was cut off. */
+export const CUT_OFF_TEXT = 'Cut off before it had a result: it may or may not have run.'
+
+/** The end of a call of a turn that is over (`cutOff`), with the output Codex has of it: the chat does not show it as running for ever. */
+export function cutOffResult(item: ThreadItem): Extract<AgentEvent, { type: 'tool_result' }>[] {
+  const result = toolResult(item)
+  return result === null ? [] : [{ ...result, content: result.content === '' ? CUT_OFF_TEXT : `${result.content.trimEnd()}\n${CUT_OFF_TEXT}`, isError: true, cutOff: true }]
 }
 
 /** The events of the notifications of one thread, in order; keeps what a later notification needs. */
 export class CodexItems {
   /** Items that started and have not completed, by id: an approval names its item only by id. */
   private readonly started = new Map<string, { item: ThreadItem; threadId: string; turnId: string }>()
+  /** The calls endCalls gave an end, until Codex sends its own, which then gives no second one. */
+  private readonly cutOff = new Set<string>()
+  /** The model Codex last said it runs a turn on in place of the one asked for: said once (rerouted). */
+  private reroutedTo: string | null = null
   /** The text of the last agent message of each running turn: its `result` carries it. */
   private readonly answers = new Map<string, string>()
   /** The usage of the last request of each running turn. */
@@ -314,20 +351,34 @@ export class CodexItems {
   }
 
   /**
-   * A turn that ended, or a thread that closed, takes its MCP calls along: Codex completes no item of a call an Interrupt
-   * cut off, and the same call later would find two (mcpToolAsk).
+   * A turn that ended, or a thread that closed, takes its calls along: Codex completes no item of an MCP call an Interrupt
+   * cut off, and the same call later would find two (mcpToolAsk). Each gets its end here, as the history gives it
+   * (history.ts), so the chat does not show it as running for ever (worfy-polish ticket 529). After a turn that completed
+   * only the MCP calls end: a command it left in the background may still run and complete.
    */
-  private endCalls(notification: ServerNotification): void {
-    if (notification.method !== 'turn/completed' && notification.method !== 'thread/closed') return
+  private endCalls(notification: ServerNotification): ThreadItem[] {
+    let turn: string | null = null
+    let all = true
+    if (notification.method === 'turn/completed') {
+      turn = notification.params.turn.id
+      all = notification.params.turn.status === 'interrupted' || notification.params.turn.status === 'failed'
+    } else if (notification.method === 'error' && !notification.params.willRetry) turn = notification.params.turnId
+    else if (notification.method !== 'thread/closed') return []
     const { threadId } = notification.params
-    const turnId = notification.method === 'turn/completed' ? notification.params.turn.id : null
-    for (const [id, each] of this.started) if (each.item.type === 'mcpToolCall' && each.threadId === threadId && (turnId === null || each.turnId === turnId)) this.started.delete(id)
+    const cut: ThreadItem[] = []
+    for (const [id, each] of this.started) {
+      if (each.threadId !== threadId || (turn !== null && this.turnOf(each.turnId) !== this.turnOf(turn))) continue
+      if (!all && each.item.type !== 'mcpToolCall') continue
+      this.started.delete(id)
+      this.cutOff.add(id)
+      cut.push(each.item)
+    }
+    return cut
   }
 
   /**
    * Whether the thread `threadId` waits for its Subagents: a `wait` of its own runs. Codex names no thread it waits for.
-   * shortcut: a `wait` whose end Codex never sent (an interrupted turn) counts on; the turns after it then mark no
-   * quiet beside a Subagent's request, as before worfy-polish ticket 413.
+   * One an Interrupt cut off is over with its turn (endCalls).
    */
   waits(threadId: string): boolean {
     return [...this.started.values()].some(({ item }) => item.type === 'collabAgentToolCall' && item.tool === 'wait' && item.senderThreadId === threadId)
@@ -343,7 +394,11 @@ export class CodexItems {
    * Anything else of that thread — its text, its turns — gives none.
    */
   follow(notification: ServerNotification): AgentEvent[] {
-    this.endCalls(notification)
+    const cut = this.endCalls(notification)
+    if (cut.length > 0) {
+      const { threadId } = notification.params as { threadId: string }
+      return cut.filter((item) => SUBAGENT_STEPS.has(item.type)).flatMap(cutOffResult).map((result) => ({ ...result, parentToolUseId: threadId }))
+    }
     if (notification.method === 'turn/started') this.startedTurns.add(notification.params.turn.id)
     if (notification.method === 'item/started' || notification.method === 'item/completed') this.rememberModel(notification.params.item)
     if (notification.method === 'thread/tokenUsage/updated') {
@@ -359,6 +414,7 @@ export class CodexItems {
     }
     if (notification.method !== 'item/completed') return []
     const { item, threadId } = notification.params
+    if (this.cutOff.delete(item.id)) return []
     const wasStarted = this.started.delete(item.id)
     const result = SUBAGENT_STEPS.has(item.type) ? toolResult(item) : null
     if (result === null) return []
@@ -367,7 +423,11 @@ export class CodexItems {
   }
 
   take(notification: ServerNotification): AgentEvent[] {
-    this.endCalls(notification)
+    // Before the `result` of the turn they are of.
+    return [...this.endCalls(notification).flatMap(cutOffResult), ...this.taken(notification)]
+  }
+
+  private taken(notification: ServerNotification): AgentEvent[] {
     if (notification.method === 'item/started' || notification.method === 'item/completed') this.rememberModel(notification.params.item)
     switch (notification.method) {
       case 'turn/started': {
@@ -383,6 +443,10 @@ export class CodexItems {
         return this.completed(notification.params.turn)
       case 'error':
         return this.error(notification.params)
+      case 'model/rerouted':
+        return this.rerouted(notification.params)
+      case 'configWarning':
+        return [quotingNotice(boundedText(codexConfigNotice(notification.params)))]
       case 'hook/started':
         return this.hookStarted(notification.params.run)
       case 'hook/completed':
@@ -480,6 +544,7 @@ export class CodexItems {
   }
 
   private itemCompleted(item: ThreadItem, turnId: string): AgentEvent[] {
+    if (this.cutOff.delete(item.id)) return []
     const wasStarted = this.started.delete(item.id)
     switch (item.type) {
       case 'agentMessage':
@@ -509,6 +574,13 @@ export class CodexItems {
         return use === null ? [result] : [use, result]
       }
     }
+  }
+
+  /** Codex runs a turn on another model than the one asked for: said once for each such model, not at every request. */
+  private rerouted({ fromModel, toModel }: ModelReroutedNotification): AgentEvent[] {
+    if (toModel === this.reroutedTo) return []
+    this.reroutedTo = toModel
+    return [{ type: 'notice', kind: 'notification', text: boundedText(`Codex runs this on ${toModel} in place of ${fromModel}: its safety check moved the request to another model.`) }]
   }
 
   private error(params: ErrorNotification): AgentEvent[] {

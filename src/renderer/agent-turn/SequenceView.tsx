@@ -141,7 +141,7 @@ export function SequenceView({ events, earlier, session, awaitsFile = false, ven
   const index = pickedIndex === -1 ? prompts.length - 1 : picked?.before === true && pickedIndex > 0 ? pickedIndex - 1 : pickedIndex
   const chosen = prompts[index]
   const at = chosen?.start ?? null
-  const read = useAgentTurn(session === null || at === null ? null : { ...session, at })
+  const read = useAgentTurn(session === null || at === null ? null : { ...session, at }, index === prompts.length - 1)
   // The moment to bring into view: only on the turn it was picked for, until the view says it is in view.
   const focus = aim !== null && aimedAt?.seq === aim.seq && aimedAt.start === at ? aim : null
   const backButton =

@@ -34,7 +34,7 @@ import type { HistoryPart, HistorySession, HistoryTokens, HistoryUsage } from '.
 import { codexHomes, codexThere } from '../../storage/vendor-homes'
 import { turnForWindow } from '../../usage/transcript-index/turns'
 import { appCodexStarter, CODEX_ASK_TIMEOUT_MS, withCodex, type CodexAsk, type StartCodex } from './account'
-import { CodexItems, toolResult, toolUse } from './items'
+import { CodexItems, cutOffResult, toolUse } from './items'
 import type { CollabAgentStatus } from './protocol/ts/v2/CollabAgentStatus'
 import type { CollabAgentTool } from './protocol/ts/v2/CollabAgentTool'
 import type { GetAccountTokenUsageResponse } from './protocol/ts/v2/GetAccountTokenUsageResponse'
@@ -178,16 +178,33 @@ function subagentEvents(item: ThreadItem): { at: number | null | undefined; even
   })
 }
 
-/** What the chat shows in place of the output of a call that was cut off. */
-export const CUT_OFF_TEXT = 'Cut off before it had a result: it may or may not have run.'
-
 /** Whether Codex has no end of the item, whatever kind of tool it is: `inProgress` is the same word in each status. */
 const unfinished = (item: ThreadItem): boolean => 'status' in item && item.status === 'inProgress'
 
-/** The end of a call of a turn that is over (`cutOff`), with the output Codex has of it: the chat does not show it as running for ever. */
-function cutOffResult(item: ThreadItem): AgentEvent[] {
-  const result = toolResult(item)
-  return result === null ? [] : [{ ...result, content: result.content === '' ? CUT_OFF_TEXT : `${result.content.trimEnd()}\n${CUT_OFF_TEXT}`, isError: true, cutOff: true }]
+/**
+ * Whether the turn may still run. Only the Codex that runs a turn knows it as `inProgress`: worfy reads the thread by an
+ * app-server of its own, which gives a turn whose end is not recorded as `interrupted`, with no end time and no error
+ * (codex-messages/threads.jsonl), so one that works in a terminal reads as one that was killed. Such a turn runs while it is
+ * the last of the thread; the turn inside a `/review` runs as long as the review, its root, does.
+ */
+function mayRun(turns: readonly Turn[], turn: Turn): boolean {
+  const open = (each: Turn): boolean => each.status === 'inProgress' || (each.status === 'interrupted' && typeof each.completedAt !== 'number' && (each.error ?? null) === null)
+  const root = turns.find(({ id }) => id === turn.rootTurnId) ?? turn
+  const last = turns.at(-1)
+  return open(turn) && open(root) && (turn === last || root === last)
+}
+
+/**
+ * The end of a turn that failed or was interrupted, as the live chat gives it (its `result`, items.ts): why it stopped. Without it
+ * the person's message stands with nothing under it (worfy-polish ticket 529). A turn that completed needs none, one that may
+ * still run has none yet (mayRun), and the inner turn of a `/review` gets none: nothing completes it, so Codex names it
+ * interrupted though the review went well (codex-messages/threads.jsonl).
+ */
+function turnEnd(thread: Thread, turn: Turn, items: CodexItems): AgentEvent[] {
+  if ((turn.status !== 'failed' && turn.status !== 'interrupted') || mayRun(thread.turns, turn)) return []
+  const root = turn.rootTurnId === turn.id ? undefined : thread.turns.find(({ id }) => id === turn.rootTurnId)
+  if (root?.items.some(({ type }) => type === 'enteredReviewMode') === true) return []
+  return items.take({ method: 'turn/completed', params: { threadId: thread.id, turn } })
 }
 
 /**
@@ -198,30 +215,34 @@ function cutOffResult(item: ThreadItem): AgentEvent[] {
  * agent's spans from (worfy-multi-vendor ticket 40).
  *
  * A tool call Codex never ended (`inProgress`: worfy, Codex or an Interrupt cut it off) has no result (worfy-polish
- * ticket 504): in the last turn while that runs it is a call that still works, in any other a call that was cut off,
+ * ticket 504): in a turn that may still run (mayRun) it is a call that still works, in any other a call that was cut off,
  * whose end says so (cutOffResult). Either way a restart counts it among the calls that may or may not have run.
+ *
+ * A turn that failed or was interrupted ends with its `result` (turnEnd), at the time it ended.
  */
 export function codexTranscript(thread: Thread): TranscriptEntry[] {
-  // Only item/completed goes in: the context is asked for a turn's init and result, which a read never gives.
+  // Only item/completed and the end of a turn go in: the context is asked for a turn's init, which a read never gives.
   const items = new CodexItems({ threadId: () => thread.id, cwd: () => thread.cwd, version: () => thread.cliVersion, model: () => thread.model ?? '', preset: () => '' })
-  return (thread.turns ?? []).flatMap((turn: Turn, index, turns) => {
+  const turns = thread.turns ?? []
+  return turns.flatMap((turn: Turn) => {
     const turnStart = isoOf(turn.startedAt)
     const entry = (item: ThreadItem, event: AgentEvent, ms: number | null | undefined): TranscriptEntry => {
       const timestamp = isoOfMs(ms) ?? turnStart
       return { uuid: item.id, ...(timestamp === undefined ? {} : { timestamp }), sidechain: false, event }
     }
-    return turn.items.flatMap((item) => {
+    const entries = turn.items.flatMap((item) => {
       if (item.type === 'userMessage') return [entry(item, { type: 'notice', kind: 'user', text: userText(item) }, item.startedAtMs)]
       const ofSubagents = subagentEvents(item)
       if (ofSubagents !== null) return ofSubagents.map(({ at, event }) => entry(item, event, at))
       const use = unfinished(item) ? toolUse(item) : null
       if (use !== null) {
-        const runs = turn.status === 'inProgress' && index === turns.length - 1
-        return [entry(item, use, item.startedAtMs), ...(runs ? [] : cutOffResult(item).map((event) => entry(item, event, item.completedAtMs ?? item.startedAtMs)))]
+        return [entry(item, use, item.startedAtMs), ...(mayRun(turns, turn) ? [] : cutOffResult(item).map((event) => entry(item, event, item.completedAtMs ?? item.startedAtMs)))]
       }
       const events = items.take({ method: 'item/completed', params: { threadId: thread.id, turnId: turn.id, item, completedAtMs: 0 } })
       return events.map((event) => entry(item, event, event.type === 'tool_use' ? item.startedAtMs : (item.completedAtMs ?? item.startedAtMs)))
     })
+    const timestamp = isoOf(turn.completedAt) ?? entries.at(-1)?.timestamp ?? turnStart
+    return [...entries, ...turnEnd(thread, turn, items).map((event): TranscriptEntry => ({ uuid: turn.id, ...(timestamp === undefined ? {} : { timestamp }), sidechain: false, event }))]
   })
 }
 
@@ -327,7 +348,8 @@ const codexTurnOf = (thread: Thread, id: string | undefined): Turn | undefined =
  */
 export function codexOldTurn(thread: Thread, question: TurnQuestion): AgentTurnAnswer {
   const entries = codexTranscript(thread)
-  const turns = agentTurns(mainThreadEvents(entries), { vendor: 'codex' })
+  // Without the ends of the turns: Codex's own, with their times, go on below, and a `result` among the events means a live Session there.
+  const turns = agentTurns(mainThreadEvents(entries.filter(({ event }) => event.type !== 'result')), { vendor: 'codex' })
   const prompt = (at: number | null): TranscriptEntry | undefined => entries.find((entry) => entry.event.type === 'notice' && entry.event.kind === 'user' && entry.timestamp !== undefined && Date.parse(entry.timestamp) === at)
   const at = 'at' in question ? question.at : (() => {
     const entry = entries.find((each) => each.uuid === question.uuid && each.event.type === 'notice')

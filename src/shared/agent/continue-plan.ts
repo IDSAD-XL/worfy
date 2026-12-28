@@ -102,8 +102,10 @@ const LOCAL_TOOLS: ReadonlySet<string> = new Set([
   'AskUserQuestion',
   'EnterPlanMode',
   'ExitPlanMode',
-  // Codex's file edit.
+  // Codex's file edit, its web search and its look at an image file (src/main/vendors/codex/items.ts).
   'fileChange',
+  'webSearch',
+  'imageView',
 ])
 
 /** Which tools of worfy's canvas MCP server change something (src/main/mcp/canvas-server.ts). */

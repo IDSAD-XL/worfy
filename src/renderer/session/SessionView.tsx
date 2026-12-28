@@ -229,7 +229,7 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
   // The Orchestrator's is known before main has a view of it, while its Session starts.
   const transcriptId = (orchestrator !== undefined || savedNode?.kind === ORCHESTRATOR_KIND ? (savedNode ? readOrchestratorData(savedNode.data).sessionId : null) : nodeSession?.sdkSessionId) ?? undefined
   // The transcript opens on its last window; «Load earlier» puts older windows in front (ticket 21).
-  const past = useSessionTranscript(root, transcriptId)
+  const past = useSessionTranscript(root, transcriptId, undefined, live.length > 0)
   // The file names the record of each message, for «Fork from here» (fork.ts): its live events get it from there.
   const records = useMemo(() => transcriptRecords(past.events), [past.events])
   const events = useMemo(() => withRecords(joinPastAndLive(past.events, live), records), [past.events, live, records])

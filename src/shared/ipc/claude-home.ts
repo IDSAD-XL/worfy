@@ -88,6 +88,9 @@ export const CODEX_SESSIONS_POLL_MS = 30_000
 /** How soon a window asks again while main's first ask of Codex for the Project runs (`codexLoading`). */
 export const CODEX_LOADING_RETRY_MS = 2_000
 
+/** The `fileId` of the cursor of a Codex thread's transcript: read whole each time, its `offset` counts events, not bytes. */
+export const CODEX_THREAD_FILE = 'codex-thread'
+
 export type LiveSession = z.infer<typeof liveSessionSchema>
 export type HistorySession = z.infer<typeof historySessionSchema>
 

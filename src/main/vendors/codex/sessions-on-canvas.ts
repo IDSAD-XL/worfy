@@ -14,7 +14,7 @@
 // (src/main/ipc/claude-home.ts), and a thread's transcript from `history.read`. worfy writes nothing
 // into CODEX_HOME (ADR-0005).
 import { posix, win32 } from 'node:path'
-import { CODEX_SESSIONS_POLL_MS, sessionIdSchema, type HistorySession as HomeSession } from '../../../shared/ipc/claude-home'
+import { CODEX_SESSIONS_POLL_MS, CODEX_THREAD_FILE, sessionIdSchema, type HistorySession as HomeSession } from '../../../shared/ipc/claude-home'
 import type { AgentEvent } from '../../../shared/agent/events'
 import { mainThreadEvents } from '../../../shared/transcript/parse'
 import { isInsidePath } from '../../claude-home/registry'
@@ -89,9 +89,6 @@ export interface CodexTranscriptAnswer {
   offsets: number[]
 }
 
-/** The `fileId` of a Codex transcript's cursor: its `offset` counts events, not bytes. */
-const CODEX_FILE = 'codex-thread'
-
 /**
  * The answer of `claudeHome.transcript` for the events of a Codex thread. A read from the end gets all
  * of them at once, `earlier` 0: a thread is read whole (`thread/read`), there is nothing before it to
@@ -99,10 +96,10 @@ const CODEX_FILE = 'codex-thread'
  * (`reset`). Every event's offset is 0, the start of the thread: an offset names no byte here.
  */
 export function codexTranscriptAnswer(events: readonly AgentEvent[], read: CodexTranscriptRead): CodexTranscriptAnswer {
-  const end = { offset: events.length, fileId: CODEX_FILE }
+  const end = { offset: events.length, fileId: CODEX_THREAD_FILE }
   if (read.back !== undefined) return { found: true, events: [...events], cursor: end, reset: false, more: false, earlier: 0, offsets: events.map(() => 0) }
   const cursor = read.cursor
-  const reset = cursor !== undefined && (cursor.fileId !== CODEX_FILE || cursor.offset > events.length)
+  const reset = cursor !== undefined && (cursor.fileId !== CODEX_THREAD_FILE || cursor.offset > events.length)
   const from = cursor === undefined || reset ? 0 : cursor.offset
   const after = events.slice(from)
   return { found: true, events: after, cursor: end, reset, more: false, offsets: after.map(() => 0) }

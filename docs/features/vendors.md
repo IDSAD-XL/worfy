@@ -90,6 +90,13 @@ repository, not in a linked worktree, such as the Orchestrator: its Stop runs no
 of an earlier run is there; a Subagent's stop there still runs it. A hook run that ends silently takes its row away;
 one that blocked, failed or said something stays, as a hook of Claude Code does.
 
+Codex's web search and its look at an image file are calls in the chat too, a search with what it searched for or the page it
+opened. A call Codex never ends, as of an MCP tool that an Interrupt cut off, ends with its turn and says `Cut off before it
+had a result: it may or may not have run.` A command of a turn that completed may run on in the background and ends when
+Codex says so. A notice tells when Codex runs a turn on another model than the picked one, when it could not take a setting
+of its own, and when it asked a question with a form, which worfy does not show: Codex goes on without the answer, and the
+notice repeats the question. The plan Codex keeps of a turn is not shown.
+
 **Model, effort and permissions of a Codex Session.** The three pickers under the input field offer what Codex offers.
 
 - Model: the models the running Codex lists, first "Default (<model>)", the model Codex marks as its default. A change holds
@@ -293,13 +300,15 @@ opens Settings → Vendors ([Onboarding](onboarding.md)).
   incoming message is checked against the JSON Schema of the pinned Codex; one that fails becomes an `unknown` event and a
   line in the log, not a crash.
 - **Codex's items become worfy's events.** Streamed text gives `delta`, a finished agent message `text`, a reasoning summary
-  `thinking`. Commands, file changes and MCP tool calls give `tool_use` and `tool_result`. The end of a turn gives `result`,
+  `thinking`. Commands, file changes, MCP tool calls, web searches and looks at an image give `tool_use` and `tool_result`; a
+  call its turn left open gives a `tool_result` marked `cutOff`, and its late end nothing. The end of a turn gives `result`,
   token use gives `context`, and an approval request gives `permission_request` with the answers Codex takes: four for a
   command or a file change, up to three for a call of an MCP tool, which Codex sends as an elicitation (`mcpServer/elicitation/request`). The events of
   other threads of the process, a Subagent's, are not shown in the Session's transcript: only that Subagent's commands, file
   changes and MCP calls go out, as `tool_use` and `tool_result` under its thread's id, for its status line (Sessions,
   Subagent). The tree of Subagents is read from the threads (`thread/list`, `thread/read`) in a short-lived process of its own. In a thread read back from the history,
-  Codex's items about Subagents become `subagent` events, so the Session's history shows a row per Subagent.
+  Codex's items about Subagents become `subagent` events, so the Session's history shows a row per Subagent, and a turn
+  that failed or was interrupted gives its `result`, but not the last turn while its end is not recorded; the turn inside a `/review`, which Codex always records as interrupted, gives none.
 - **The queue is worfy's.** A Codex Session queues messages in main as a Claude Code Session does. Codex's own queue is an
   experimental method. The driver can steer a running turn (`turn/steer`), but the Session hands it a message only between
   turns.
