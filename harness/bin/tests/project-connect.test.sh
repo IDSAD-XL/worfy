@@ -136,6 +136,13 @@ mkdir -p "$T/f-ws" "$T/f-none/docs"
 repo "$T/f-ws/api"
 repo "$T/f-ws/web"
 mkdir -p "$T/f-ws/notes"
+# A repository with its linked worktree beside it, alone and next to a second repository.
+mkdir -p "$T/f-wt1" "$T/f-wt2"
+repo "$T/f-wt1/shop"
+git -C "$T/f-wt1/shop" worktree add -q -b hotfix "$T/f-wt1/shop-hotfix"
+repo "$T/f-wt2/lib"
+repo "$T/f-wt2/shop"
+git -C "$T/f-wt2/shop" worktree add -q -b hotfix "$T/f-wt2/shop-hotfix"
 git_remote_before="$(tree_state "$T/f-remote/.git")"
 git_plain_before="$(tree_state "$T/f-plain/.git")"
 git_api_before="$(tree_state "$T/f-ws/api/.git")"
@@ -158,6 +165,9 @@ check "--facts of a repository without remotes: none, origin null" 0 '"remotes":
 check "--facts of a repository without remotes: origin null" 0 '"origin": null' "$CONNECT" --facts "$T/f-plain"
 check "--facts of a folder above two repositories: multi-repo" 0 '"kind": "multi-repo"' "$CONNECT" --facts "$T/f-ws"
 check "--facts lists both repositories" 0 "$(jpath "$T/f-ws/web")" "$CONNECT" --facts "$T/f-ws"
+check "--facts: a linked worktree is not a second repository" 1 "holds only one" "$CONNECT" --facts "$T/f-wt1"
+check "--facts of two repositories and a worktree: multi-repo" 0 '"kind": "multi-repo"' "$CONNECT" --facts "$T/f-wt2"
+check "--facts of two repositories and a worktree leaves the worktree out" 1 "" bash -c '"$1" --facts "$2" | grep -q shop-hotfix' _ "$CONNECT" "$T/f-wt2"
 check "--facts of a folder without repositories is exit 1" 1 "holds no repositories" "$CONNECT" --facts "$T/f-none"
 check "--facts without a folder is exit 2" 2 "" "$CONNECT" --facts
 # Inside .git, before any `git status` of the test: git status itself may refresh the index.

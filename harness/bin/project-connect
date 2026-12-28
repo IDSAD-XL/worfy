@@ -325,9 +325,10 @@ if (mode === "facts") {
         .filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
         .map((entry) => path.join(dir, entry.name))
         .sort()
+        // A linked worktree answers with its main repository, so it is not taken for one more.
         .filter((sub) => {
-            const top = gitRead(sub, ["rev-parse", "--show-toplevel"])
-            return top !== null && realOr(top) === realOr(sub)
+            const repo = repositoryOf(sub)
+            return repo !== null && repo === realOr(sub)
         })
     if (repos.length < 2) refuseFacts(`${dir} is not a git repository and holds ${repos.length === 1 ? "only one" : "no"} repositories`)
     out({ folder: dir, kind: "multi-repo", repos: repos.map((repo) => repoFacts(realOr(repo))) })
