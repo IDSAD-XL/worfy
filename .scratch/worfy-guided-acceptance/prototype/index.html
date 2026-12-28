@@ -1,0 +1,445 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prototype: Guided acceptance</title>
+<style>
+/* Colours and sizes: src/renderer/theme/tokens.css */
+:root {
+  color-scheme: light dark;
+  --font-ui: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, monospace;
+  --bg: #f7f7f9; --sidebar: #e9e9ec; --toolbar: #f2f2f5; --toolbar-border: #dcdce0;
+  --surface: #ffffff; --surface-raised: #f2f2f5; --selected: #e1ecfb;
+  --border: #e2e2e6; --border-strong: #cfcfd4;
+  --text: #1d1d1f; --text-secondary: #48484a; --text-muted: #636366;
+  --primary: #0071e3; --primary-text: #ffffff; --accent: #0062cc;
+  --ready-text: #146b4b; --ready-bg: #e4f4ec; --ready-dot: #30b07e;
+  --blocked-text: #a84b00; --blocked-bg: #fff0de; --blocked-ring: #ff9f0a;
+  --terminal-bg: #1d1d1f; --terminal-text: #e5e5ea; --terminal-dim: #8e8e93;
+  --kind-session: #2b8bc6; --kind-session-tint: #e6f2fa;
+  --shadow-node: 0 1px 2px rgba(0,0,0,.06), 0 4px 12px rgba(0,0,0,.06);
+  --shadow-primary: 0 1px 2px rgba(0,60,140,.25);
+  --hover-veil: rgba(0,0,0,.04);
+  --stage: #dfdfe4;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #121110; --sidebar: #161513; --toolbar: #181715; --toolbar-border: #2e2b28;
+    --surface: #1b1a18; --surface-raised: #22201e; --selected: #2a2825;
+    --border: #2e2b28; --border-strong: #3b3834;
+    --text: #ece8e1; --text-secondary: #c2bcb2; --text-muted: #9c968d;
+    --primary: #c8f25a; --primary-text: #121110; --accent: #c8f25a;
+    --ready-text: #c8f25a; --ready-bg: #23281a; --ready-dot: #c8f25a;
+    --blocked-text: #ffae5c; --blocked-bg: #2e2216; --blocked-ring: #ffae5c;
+    --terminal-bg: #0b0a09; --terminal-text: #ece8e1; --terminal-dim: #9c968d;
+    --kind-session: #56b4e9; --kind-session-tint: #1b2730;
+    --shadow-node: 0 0 #0000; --shadow-primary: 0 0 #0000;
+    --hover-veil: rgba(255,255,255,.06);
+    --stage: #0b0a09;
+  }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--text); font: 13px/18px var(--font-ui); -webkit-font-smoothing: antialiased; overflow: hidden; }
+button { font: inherit; color: inherit; cursor: pointer; }
+button:focus-visible, textarea:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+h1, h2, h3, p, ul, ol { margin: 0; padding: 0; }
+ul, ol { list-style: none; }
+.mono { font-family: var(--font-mono); font-size: 12px; }
+.muted { color: var(--text-muted); font-size: 12px; line-height: 17px; }
+.app { height: 100%; display: flex; flex-direction: column; }
+.grow { flex: 1; min-width: 0; }
+
+.btn { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 6px; height: 28px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface); white-space: nowrap; }
+.btn:hover:not(:disabled) { box-shadow: inset 0 0 0 100vmax var(--hover-veil); }
+.btn:disabled { opacity: .5; cursor: default; }
+.btn.primary { border-color: var(--primary); background: var(--primary); color: var(--primary-text); font-weight: 600; box-shadow: var(--shadow-primary); }
+.btn.primary:hover:not(:disabled) { box-shadow: inset 0 0 0 100vmax var(--hover-veil); }
+.btn.primary:disabled { border-color: var(--border-strong); background: transparent; color: var(--text-muted); font-weight: 400; box-shadow: none; }
+.btn.big { height: 40px; font-size: 15px; border-radius: 8px; }
+.btn.warn { color: var(--blocked-text); border-color: var(--blocked-ring); }
+.btn.link { height: auto; padding: 0; border: 0; background: none; color: var(--accent); }
+.btn.link:hover { box-shadow: none; text-decoration: underline; }
+
+/* top bar */
+.bar { flex: none; height: 52px; display: flex; align-items: center; gap: 12px; padding: 0 16px; background: var(--toolbar); border-bottom: 1px solid var(--toolbar-border); }
+.bar h1 { font-size: 15px; line-height: 20px; font-weight: 600; white-space: nowrap; }
+.segs { display: flex; gap: 4px; flex: none; }
+.seg { width: 26px; height: 18px; border: 1px solid var(--border-strong); border-radius: 4px; background: var(--surface); font-size: 11px; line-height: 16px; text-align: center; color: var(--text-muted); padding: 0; }
+.seg.now { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); color: var(--text); font-weight: 600; }
+.seg.yes { background: var(--ready-bg); border-color: var(--ready-dot); color: var(--ready-text); }
+.seg.wrong { background: var(--blocked-bg); border-color: var(--blocked-ring); color: var(--blocked-text); }
+.seg.skip { background: var(--surface-raised); }
+.where { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* queue */
+.queue { flex: 1; overflow: auto; }
+.col { max-width: 760px; margin: 0 auto; padding: 28px 24px 40px; display: flex; flex-direction: column; gap: 24px; }
+.hero { display: flex; align-items: center; gap: 20px; padding: 20px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); box-shadow: var(--shadow-node); }
+.hero h2 { font-size: 20px; line-height: 26px; font-weight: 600; }
+.group h3 { display: flex; gap: 8px; align-items: baseline; font-size: 13px; font-weight: 600; margin-bottom: 8px; }
+.group h3 .muted { font-weight: 400; }
+.rows { border: 1px solid var(--border); border-radius: 8px; background: var(--surface); overflow: hidden; }
+.row { display: grid; grid-template-columns: 22px minmax(0,1fr) auto; gap: 10px; align-items: center; padding: 9px 14px; }
+.row + .row { border-top: 1px solid var(--border); }
+.row .t { font-weight: 500; }
+.row .ico { color: var(--text-muted); display: flex; }
+.row svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+
+/* check */
+.check { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0,1fr) 336px; }
+.stage { position: relative; min-width: 0; min-height: 0; padding: 16px; background: var(--stage); display: flex; flex-direction: column; align-items: center; overflow: hidden; }
+.frame { position: relative; width: 100%; flex: 1; min-height: 0; display: flex; flex-direction: column; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); overflow: hidden; }
+.frame.phone { width: 390px; max-width: 100%; }
+.addr { flex: none; height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border-bottom: 1px solid var(--border); font-size: 12px; background: var(--surface); }
+.addr span.url { flex: 1; min-width: 0; padding: 1px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip { flex: none; padding: 0 6px; border-radius: 4px; background: var(--kind-session-tint); color: var(--text); font-size: 11px; line-height: 18px; }
+.page { flex: 1; min-height: 0; overflow: auto; }
+.side { min-height: 0; display: flex; flex-direction: column; border-left: 1px solid var(--border); background: var(--surface); }
+.scroll { flex: 1; min-height: 0; overflow: auto; padding: 16px; display: flex; flex-direction: column; gap: 16px; }
+.side h2 { font-size: 15px; line-height: 20px; font-weight: 600; margin-top: 2px; }
+.look { display: flex; flex-direction: column; gap: 12px; }
+.look li { display: grid; grid-template-columns: 22px 1fr; gap: 10px; }
+.num { width: 22px; height: 22px; border-radius: 50%; background: var(--blocked-ring); color: #1d1d1f; font-size: 12px; line-height: 22px; font-weight: 600; text-align: center; }
+.look b { font-weight: 600; display: block; }
+.look span.see { color: var(--text-secondary); }
+.sub { display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 600; margin-bottom: 8px; }
+.prep { padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); font-size: 12px; line-height: 17px; color: var(--text-secondary); }
+.prep li { display: grid; grid-template-columns: 14px 1fr; gap: 6px; }
+.prep .not { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border); color: var(--text-muted); }
+.answer { flex: none; padding: 14px 16px 16px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
+.answer .two { display: flex; gap: 8px; }
+.answer .two .btn { flex: 1; }
+textarea { width: 100%; min-height: 96px; resize: vertical; padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; }
+.shot { display: flex; gap: 12px; align-items: flex-start; }
+.thumb { position: relative; flex: none; width: 132px; height: 104px; border: 1px solid var(--border-strong); border-radius: 6px; overflow: hidden; background: var(--surface); }
+.thumb > div { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; }
+.thumb.off { opacity: .3; }
+label.tick { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+.box { width: 14px; height: 14px; flex: none; appearance: none; margin: 0; border: 1px solid var(--border-strong); border-radius: 4px; background: var(--surface); display: grid; place-items: center; cursor: pointer; }
+.box:checked { background: var(--primary); border-color: var(--primary); }
+.box:checked::after { content: ''; width: 7px; height: 4px; margin-top: -2px; border-left: 2px solid var(--primary-text); border-bottom: 2px solid var(--primary-text); transform: rotate(-45deg); }
+
+/* marks over the live screen */
+.ring { position: absolute; border: 2px solid var(--blocked-ring); border-radius: 8px; pointer-events: none; }
+.ring i { position: absolute; left: -14px; top: -14px; width: 22px; height: 22px; border-radius: 50%; background: var(--blocked-ring); color: #1d1d1f; font: 600 12px/22px var(--font-ui); text-align: center; }
+
+/* the made-up shop: the product under check has its own colours, not worfy's */
+.shop { --ink: #20303a; --line: #dfe5e8; --deep: #0f766e; color-scheme: light; min-height: 100%; background: #fff; color: var(--ink); font-size: 14px; line-height: 20px; }
+.shop header { display: flex; align-items: center; gap: 20px; padding: 14px 24px; border-bottom: 1px solid var(--line); }
+.shop header b { font-size: 17px; color: var(--deep); margin-right: auto; }
+.shop main { max-width: 620px; margin: 0 auto; padding: 24px 24px 32px; }
+.shop h4 { margin: 0 0 14px; font-size: 22px; line-height: 28px; }
+.line { display: grid; grid-template-columns: 44px 1fr auto; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.pic { width: 44px; height: 44px; border-radius: 6px; }
+.code { display: flex; gap: 8px; margin: 18px 0; }
+.code input { flex: 1; min-width: 0; height: 38px; padding: 0 12px; border: 1px solid #b8c4ca; border-radius: 6px; font: inherit; color: var(--ink); background: #fff; }
+.shop .go { height: 38px; padding: 0 18px; border: 0; border-radius: 6px; background: var(--deep); color: #fff; font-weight: 600; }
+.sum { display: flex; justify-content: space-between; padding: 4px 0; }
+.sum.total { margin-top: 6px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 17px; font-weight: 700; }
+.off { color: var(--deep); }
+/* the made-up fault of check 2: the menu is too short for its last link */
+.menu { height: 176px; overflow: hidden; border-bottom: 1px solid var(--line); }
+.menu a { display: block; padding: 14px 20px; border-bottom: 1px solid var(--line); }
+.burger { width: 40px; height: 40px; border: 1px solid var(--line); border-radius: 6px; background: #fff; font-size: 17px; }
+
+.pics { flex: 1; min-height: 0; width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.pics figure { margin: 0; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
+.pics figcaption { font-size: 12px; color: var(--text-secondary); }
+.mail { flex: 0 1 auto; overflow: hidden; border-radius: 8px; border: 1px solid var(--border-strong); padding: 24px; font-size: 13px; }
+.mail > div { max-width: 300px; margin: 0 auto; }
+.mail h5 { margin: 0 0 10px; font-size: 18px; }
+.mail p { margin-bottom: 14px; }
+.mail .sum { border-top: 1px solid currentColor; border-color: inherit; padding: 8px 0; }
+.mail.l { background: #fff; color: #20303a; } .mail.d { background: #172026; color: #e4ecef; }
+.mail .cta { display: inline-block; margin-top: 16px; padding: 8px 16px; border-radius: 6px; font-weight: 600; }
+.mail.l .cta { background: #0f766e; color: #fff; } .mail.d .cta { background: #5eead4; color: #10201e; }
+
+.term { flex: 1; min-height: 0; overflow: auto; padding: 14px 16px; background: var(--terminal-bg); color: var(--terminal-text); font: 12.5px/20px var(--font-mono); }
+.term pre { margin: 0; font: inherit; white-space: pre-wrap; }
+.term .d { color: var(--terminal-dim); } .term .g { color: #6fd08c; } .term .y { color: #ffc46b; }
+.term button { margin-top: 10px; border: 1px solid #55555a; background: transparent; color: var(--terminal-text); border-radius: 6px; padding: 3px 12px; }
+
+.other { flex: 1; min-height: 0; width: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; }
+.mini { width: min(560px,100%); border: 1px solid var(--border-strong); border-radius: 10px; overflow: hidden; background: var(--bg); box-shadow: 0 12px 34px rgba(0,0,0,.18); }
+.mini .top { height: 36px; display: flex; align-items: center; gap: 6px; padding: 0 12px; background: var(--toolbar); border-bottom: 1px solid var(--toolbar-border); font-size: 12px; }
+.mini .top i { width: 10px; height: 10px; border-radius: 50%; background: var(--border-strong); }
+.mini .in { display: grid; grid-template-columns: 130px 1fr; min-height: 210px; }
+.mini .nav { background: var(--sidebar); padding: 12px; font-size: 12px; line-height: 24px; color: var(--text-secondary); }
+.mini .body { padding: 16px; display: flex; flex-direction: column; gap: 10px; justify-content: flex-end; }
+.bubble { padding: 8px 12px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border); max-width: 90%; }
+.composer { display: flex; align-items: center; gap: 8px; border: 1px solid var(--border-strong); border-radius: 8px; padding: 6px 8px; background: var(--surface); color: var(--text-muted); }
+.habit { border: 1px solid var(--border-strong); border-radius: 4px; background: var(--surface); font-size: 12px; padding: 0 8px; line-height: 20px; }
+.pop { border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface); padding: 10px 12px; font-size: 12px; }
+
+.doc { width: 100%; flex: 1; min-height: 0; overflow: auto; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); }
+.doc article { max-width: 560px; margin: 0 auto; padding: 32px 24px; font-size: 15px; line-height: 23px; }
+.doc h4 { margin: 0 0 12px; font-size: 20px; line-height: 26px; }
+.doc p + p, .doc dl { margin: 14px 0 0; }
+.doc dt { font-weight: 600; margin-top: 12px; } .doc dd { margin: 0; color: var(--text-secondary); }
+
+.wait { flex: 1; width: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: var(--text-secondary); }
+.spin { width: 20px; height: 20px; border: 2px solid var(--border-strong); border-top-color: var(--accent); border-radius: 50%; animation: s .9s linear infinite; }
+@keyframes s { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+
+/* end */
+.res { font-size: 12px; line-height: 20px; padding: 0 8px; border-radius: 4px; white-space: nowrap; }
+.res.yes { background: var(--ready-bg); color: var(--ready-text); }
+.res.wrong { background: var(--blocked-bg); color: var(--blocked-text); }
+.res.skip, .res.none { background: var(--surface-raised); color: var(--text-muted); }
+.words { margin-top: 2px; color: var(--text-secondary); font-size: 12px; overflow-wrap: anywhere; }
+.right { display: flex; align-items: center; gap: 12px; }
+.send { display: flex; align-items: center; gap: 16px; }
+
+@media (max-width: 860px) {
+  .check { grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(0,1fr) minmax(0,1.05fr); }
+  .side { border-left: 0; border-top: 1px solid var(--border); }
+  .stage { padding: 10px; }
+  .where { display: none; }
+  .scroll { padding: 12px 16px; gap: 12px; }
+  .answer { padding: 10px 16px 12px; }
+  .answer { flex-direction: row; }
+  .answer > .btn { flex: 1; }
+  .answer > .btn:not(.big) { height: 40px; font-size: 15px; border-radius: 8px; }
+  textarea { min-height: 60px; }
+  .hero { flex-wrap: wrap; }
+}
+</style>
+</head>
+<body>
+<div class="app" id="app"></div>
+<script>
+'use strict'
+const ICON = {
+  web: '<svg viewBox="0 0 18 18"><rect x="2" y="3" width="14" height="12" rx="2"/><path d="M2 7h14"/></svg>',
+  phone: '<svg viewBox="0 0 18 18"><rect x="5" y="2" width="8" height="14" rx="2"/><path d="M8 13.5h2"/></svg>',
+  pics: '<svg viewBox="0 0 18 18"><rect x="2" y="3" width="14" height="12" rx="2"/><path d="M3 13l4-4 3 3 2-2 3 3"/></svg>',
+  term: '<svg viewBox="0 0 18 18"><rect x="2" y="3" width="14" height="12" rx="2"/><path d="M5 7l2 2-2 2M9 11h3"/></svg>',
+  app: '<svg viewBox="0 0 18 18"><rect x="2" y="3" width="10" height="9" rx="2"/><path d="M15 7v6a2 2 0 0 1-2 2H7"/></svg>',
+  doc: '<svg viewBox="0 0 18 18"><path d="M5 2h6l3 3v11H5zM7 8h5M7 11h5"/></svg>',
+  stop: '<svg viewBox="0 0 18 18"><circle cx="9" cy="9" r="7"/><path d="M9 5v4l3 2"/></svg>',
+}
+const CHECKS = [
+  { id: 'web', kind: 'web', project: 'Demo shop', ref: 'checkout 07 · 2', title: 'A discount code lowers the total', place: 'Web page',
+    look: [['Press Apply', 'The code SPRING10 is typed in already.'], ['Look at the total', 'A line “Discount” appears and the total goes from €48.00 to €43.20.']],
+    prep: ['Started the shop from main, with this change in it', 'Put two items into the cart of a made-up buyer', 'Opened the cart'], not: 'Payment is a stand-in: no money moves.', state: 'page address, build, 0 console errors' },
+  { id: 'mobile', kind: 'phone', project: 'Demo shop', ref: 'checkout 09 · 1', title: 'The menu opens on a phone', place: 'Web page, 390 px wide',
+    look: [['Press the menu button', 'The menu covers the page, and all four links are whole.']],
+    prep: ['Used the shop that already runs', 'Set the page to 390 × 844'], not: 'This is the page at phone width, not a real phone.', state: 'page address, page size, build, 0 console errors' },
+  { id: 'pictures', kind: 'pics', project: 'Demo shop', ref: 'receipts 03 · 4', title: 'The receipt email looks right', place: 'Two pictures',
+    look: [['Compare light and dark', 'Everything is readable in both, and the button stands out.']],
+    prep: ['Made one receipt from a made-up order', 'Took a picture of it in both themes'], not: 'These are pictures: nothing in them can be pressed.', state: 'both pictures, build' },
+  { id: 'terminal', kind: 'term', project: 'Parcel tool', ref: 'tracking 02 · 3', title: 'A late parcel says why it is late', place: 'Command line',
+    look: [['Read the last line', 'It names the reason and the new date in plain words.'], ['Press Run again if you want', 'The answer is the same.']],
+    prep: ['Built the tool from main', 'Loaded one made-up late parcel', 'Ran the command'], not: 'The parcel service is a stand-in.', state: 'the command, its output, exit code, build' },
+  { id: 'app', kind: 'app', project: 'worfy', ref: 'habits 06 · 5', title: 'The Habits list opens from its chip', place: 'App in its own window',
+    look: [['Press the chip “Habits · 2”', 'A list with two habits opens above the field.'], ['Press outside it', 'The list closes.']],
+    prep: ['Started your Stable copy a second time, with separate data', 'Made one Session with two habits'], not: 'The agent in that window is a stand-in. Your own Projects are not in it.', state: 'picture of that window, build' },
+  { id: 'decision', kind: 'doc', project: 'Demo shop', ref: 'checkout 04 · 6', title: 'Carts are kept for 30 days', place: 'Decision made without you',
+    look: [['Read the decision', 'Say yes if you agree. Say what is wrong if you want another number.']],
+    prep: ['Found the decision and its reason in the Ticket'], not: 'There is no screen for this one.', state: 'the text you read' },
+]
+const LATER = [
+  ['Needs the PC', 'The tray icon stays after the window closes', 'worfy · schedules 14 · 7', 'Open this list on the PC'],
+  ['Needs your sign-in', 'A review reaches GitHub once', 'worfy · pr-review 13 · 2', 'Sign in, then start'],
+  ['Needs a week', 'No long pauses in a week of work', 'worfy · perf 14 · 2', 'Comes back on 4 January'],
+]
+const S = { view: 'queue', at: 0, result: {}, words: {}, shot: {}, marks: true, wrong: false, ready: {}, screen: {}, stopped: false }
+const app = document.getElementById('app')
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
+const count = (r) => CHECKS.filter((c) => S.result[c.id] === r).length
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
+const SIGN = { yes: '✓', wrong: '!', skip: '–' }
+const LABEL = { yes: 'Yes', wrong: 'Something is wrong', skip: 'Skipped' }
+
+const screens = {
+  web: () => {
+    const on = S.screen.web
+    return `<div class="frame"><div class="addr"><span class="chip">Buyer</span><span class="url mono">localhost:5180/cart</span></div><div class="page"><div class="shop">
+      <header><b>Demo shop</b><span>Shop</span><span>Orders</span><span>Cart (2)</span></header><main><h4>Your cart</h4>
+      <div class="line"><div class="pic" style="background:#cfe6df"></div><div>Oak desk tray</div><div>€30.00</div></div>
+      <div class="line"><div class="pic" style="background:#f3dfc4"></div><div>Linen notebook</div><div>€18.00</div></div>
+      <div class="code" data-mark="1"><input aria-label="Discount code" value="SPRING10"><button class="go" data-act="apply">Apply</button></div>
+      <div data-mark="2"><div class="sum"><span>Items</span><span>€48.00</span></div>${on ? '<div class="sum off"><span>Discount SPRING10</span><span>−€4.80</span></div>' : ''}
+      <div class="sum total"><span>Total</span><span>${on ? '€43.20' : '€48.00'}</span></div></div></main></div></div></div>`
+  },
+  mobile: () => `<div class="frame phone"><div class="addr"><span class="chip">Buyer</span><span class="url mono">localhost:5180/</span></div><div class="page"><div class="shop">
+      <header style="padding:10px 16px"><b>Demo shop</b><button class="burger" data-act="menu" data-mark="1" aria-label="Menu">${S.screen.menu ? '✕' : '☰'}</button></header>
+      ${S.screen.menu ? '<nav class="menu"><a>Shop</a><a>Orders</a><a>Delivery and returns</a><a>Sign out</a></nav>' : '<main style="padding:20px 16px"><h4>New this week</h4><div class="line"><div class="pic" style="background:#cfe6df"></div><div>Oak desk tray</div><div>€30.00</div></div><div class="line"><div class="pic" style="background:#f3dfc4"></div><div>Linen notebook</div><div>€18.00</div></div><div class="line"><div class="pic" style="background:#d9dff2"></div><div>Blue glass</div><div>€12.00</div></div></main>'}
+      </div></div></div>`,
+  pictures: () => { const m = (k) => `<div class="mail ${k}"><div><h5>Thank you for your order</h5><p>Your parcel leaves tomorrow. We will write again when it is on its way.</p><div class="sum"><span>Oak desk tray</span><span>€30.00</span></div><div class="sum"><span><b>Total</b></span><span><b>€30.00</b></span></div><span class="cta">See the order</span></div></div>`
+    return `<div class="pics"><figure>${m('l')}<figcaption>Light</figcaption></figure><figure>${m('d')}<figcaption>Dark</figcaption></figure></div>` },
+  terminal: () => `<div class="frame"><div class="addr"><span class="mono grow">parcel track DEMO-114</span><span class="muted">exit 0</span></div><div class="term"><pre><span class="d">$</span> parcel track DEMO-114
+
+  Parcel   DEMO-114
+  From     Warehouse 2
+  Status   <span class="y">late</span>
+
+  <span class="g">✓</span> 21 Dec  left the warehouse
+  <span class="g">✓</span> 23 Dec  reached the sorting centre
+  <span class="d">·</span> 28 Dec  expected at the door
+
+<span data-mark="1">Late by 2 days: the road was closed by snow. New date: 30 December.</span></pre>
+${S.screen.again ? '<pre>\n<span class="d">$</span> parcel track DEMO-114\n<span class="d">… the same 9 lines …</span>\nLate by 2 days: the road was closed by snow. New date: 30 December.</pre>' : ''}<button data-act="again">Run again</button></div></div>`,
+  app: () => `<div class="other"><div class="mini"><div class="top"><i></i><i></i><i></i><span style="margin-left:8px">worfy — check copy</span></div><div class="in"><div class="nav"><b>Sample project</b><br>Session 1<br>Session 2</div><div class="body">
+      <div class="bubble">Ready. What should I do next?</div>
+      ${S.screen.habits ? '<div class="pop"><b>Habits</b><br>Free a busy port and go on<br>Write commit messages in English</div>' : ''}
+      <div class="composer"><button class="habit" data-act="habits" data-mark="1">Habits · 2</button><span>Message</span></div></div></div></div>
+      <p class="muted">This check runs in its own window. worfy keeps this panel on top of it.</p><button class="btn">Bring that window forward</button></div>`,
+  decision: () => `<div class="doc"><article><h4>A cart is kept for 30 days</h4><p>The agent needed a number to finish the Ticket and nobody had given one.</p><dl><dt>Decided</dt><dd>A cart that nobody opens is deleted after 30 days.</dd><dt>Why</dt><dd>The shop already keeps unpaid orders for 30 days, so both follow one rule.</dd><dt>What else was possible</dt><dd>7 days, or keeping carts until the buyer deletes them.</dd><dt>To change it later</dt><dd>One number in the shop settings. Old carts are not brought back.</dd></dl></article></div>`,
+}
+
+function queueView() {
+  const done = Object.keys(S.result).length
+  const left = CHECKS.length - done
+  const hero = S.stopped
+    ? `<div class="hero"><div class="grow"><h2>You stopped at check ${S.at + 1} of ${CHECKS.length}</h2><p class="muted">${plural(done, 'answer is', 'answers are')} kept on this Mac and not sent yet.</p></div><button class="btn" data-go="summary">Review answers</button><button class="btn primary big" data-act="resume">Continue, ${left} left</button></div>`
+    : `<div class="hero"><div class="grow"><h2>${CHECKS.length} checks are ready for you</h2><p class="muted">worfy opens each screen with its data. You look and answer. You can stop at any check.</p></div><button class="btn primary big" data-act="start">Start checking, ${CHECKS.length} checks</button></div>`
+  return `<div class="bar"><h1>Acceptance</h1></div><div class="queue"><div class="col">${hero}
+    <section class="group"><h3>worfy can open these <span class="muted">${CHECKS.length}</span></h3><div class="rows">${CHECKS.map((c) => `<div class="row"><span class="ico">${ICON[c.kind]}</span><div><div class="t">${esc(c.title)}</div><div class="muted">${c.project} · ${c.ref}</div></div>${S.result[c.id] ? `<span class="res ${S.result[c.id]}">${LABEL[S.result[c.id]]}</span>` : `<span class="muted">${c.place}</span>`}</div>`).join('')}</div></section>
+    <section class="group"><h3>These need more than a screen <span class="muted">${LATER.length}</span></h3><div class="rows">${LATER.map((l) => `<div class="row"><span class="ico">${ICON.stop}</span><div><div class="t">${l[1]}</div><div class="muted">${l[2]}</div></div><div style="text-align:right"><div>${l[0]}</div><div class="muted">${l[3]}</div></div></div>`).join('')}</div></section>
+    <section class="group"><h3>Could not be prepared <span class="muted">1</span></h3><div class="rows"><div class="row"><span class="ico">${ICON.web}</span><div><div class="t">An empty search says what to try</div><div class="muted">Demo shop · search 05 · 1. Loading the sample products ended with exit code 1.</div></div><button class="btn">Ask the agent to fix it</button></div></div></section>
+  </div></div>`
+}
+
+function checkView() {
+  const c = CHECKS[S.at]
+  const ready = S.ready[c.id]
+  const segs = CHECKS.map((x, i) => `<button class="seg ${S.result[x.id] || ''} ${i === S.at ? 'now' : ''}" data-at="${i}" aria-label="Check ${i + 1}${S.result[x.id] ? ', ' + LABEL[S.result[x.id]] : ''}">${SIGN[S.result[x.id]] || i + 1}</button>`).join('')
+  const stage = ready ? screens[c.id]() : `<div class="wait"><div class="spin"></div><div>Getting this check ready…</div><div class="muted">${c.prep[0]}</div></div>`
+  const head = `<div><p class="muted">${c.project} · ${c.ref}</p><h2>${esc(c.title)}</h2></div>`
+  const words = S.words[c.id] || ''
+  const side = S.wrong
+    ? `<div class="scroll">${head}<div><div class="sub"><label for="w">What is wrong?</label></div><textarea id="w" placeholder="In your own words">${esc(words)}</textarea></div>
+        <div class="shot"><div class="thumb ${S.shot[c.id] === false ? 'off' : ''}" id="thumb"></div><div><label class="tick"><input class="box" type="checkbox" id="shot" ${S.shot[c.id] === false ? '' : 'checked'}> Attach this picture</label><p class="muted" style="margin-top:4px">The screen as it was when you pressed the button.</p></div></div>
+        <div class="prep">Goes with it: ${c.state}.<div class="not">Your words go into the rework Ticket. The picture stays on this Mac, and the agent reads it here.</div></div></div>
+        <div class="answer"><button class="btn primary big" data-act="save" id="save" ${words.trim() ? '' : 'disabled'}>Save and go on</button><button class="btn" data-act="back">Back to the check</button></div>`
+    : `<div class="scroll">${head}<div><div class="sub"><span>Look here</span>${ready && document_marks(c) ? `<button class="btn link" data-act="marks">${S.marks ? 'Hide marks' : 'Show marks'}</button>` : ''}</div><ol class="look">${c.look.map((l, i) => `<li><span class="num">${i + 1}</span><div><b>${l[0]}</b><span class="see">${l[1]}</span></div></li>`).join('')}</ol></div>
+        <div><div class="sub"><span>Prepared by worfy</span></div><div class="prep"><ul>${c.prep.map((p) => `<li><span>${ready ? '✓' : '·'}</span><span>${p}</span></li>`).join('')}</ul><div class="not">${c.not} Nobody has judged the result yet: that is your answer.</div></div></div></div>
+        <div class="answer ask"><button class="btn primary big" data-act="yes" ${ready ? '' : 'disabled'}>Yes, it is right</button><button class="btn big warn" data-act="wrong" ${ready ? '' : 'disabled'}>Something is wrong</button><button class="btn big" data-act="skip">Skip</button></div>`
+  return `<div class="bar"><h1>Check ${S.at + 1} of ${CHECKS.length}</h1><div class="segs">${segs}</div><div class="grow where muted">${c.place}</div><div class="grow"></div><button class="btn" data-act="later">Finish later</button></div>
+    <div class="check"><div class="stage" id="stage">${stage}</div><aside class="side">${side}</aside></div>`
+}
+const document_marks = (c) => ['web', 'mobile', 'terminal', 'app'].includes(c.id)
+
+function summaryView() {
+  const yes = count('yes'), wrong = count('wrong'), open = CHECKS.length - yes - wrong
+  const n = yes + wrong
+  const sent = S.view === 'sent'
+  const title = sent ? 'Sent' : open === 0 ? 'All checks answered' : `${n} of ${CHECKS.length} checks answered`
+  const what = [yes ? `${plural(yes, 'check is', 'checks are')} closed` : '', wrong ? `${plural(wrong, 'rework Ticket is', 'rework Tickets are')} made from your words` : '', open ? `${plural(open, 'check stays', 'checks stay')} in the list` : ''].filter(Boolean).join(', ')
+  const rows = CHECKS.map((c, i) => { const r = S.result[c.id]
+    return `<div class="row"><span class="ico">${ICON[c.kind]}</span><div><div class="t">${esc(c.title)}</div><div class="muted">${c.project} · ${c.ref}</div>${r === 'wrong' ? `<div class="words">“${esc(S.words[c.id])}”${S.shot[c.id] === false ? '' : ' · with a picture'}</div>` : ''}</div><div class="right"><span class="res ${r || 'none'}">${r ? LABEL[r] : 'Not answered'}</span>${sent ? '' : `<button class="btn link" data-at="${i}">${r === 'yes' || r === 'wrong' ? 'Change' : 'Check now'}</button>`}</div></div>` }).join('')
+  return `<div class="bar"><h1>Acceptance</h1><div class="grow"></div><button class="btn" data-act="tolist">Back to the list</button></div><div class="queue"><div class="col">
+    <div class="hero"><div class="grow"><h2>${title}</h2><p class="muted">${sent ? `The agents have your ${plural(n, 'answer', 'answers')}. Each check leaves the list when its line is written into the Ticket.` : `After you send: ${what || 'nothing changes'}.`}</p></div>${sent ? '' : `<button class="btn primary big" data-act="send" ${n ? '' : 'disabled'}>Send ${plural(n, 'answer', 'answers')}</button>`}</div>
+    <section class="group"><div class="rows">${rows}</div></section>${sent ? '' : '<p class="muted">Nothing is sent yet. You can change any answer until you send.</p>'}</div></div>`
+}
+
+function marks() {
+  const stage = document.getElementById('stage')
+  if (!stage) return
+  stage.querySelectorAll('.ring').forEach((r) => r.remove())
+  if (!S.marks || S.wrong) return
+  const base = stage.getBoundingClientRect()
+  stage.querySelectorAll('[data-mark]').forEach((el) => {
+    const r = el.getBoundingClientRect()
+    const clip = (el.closest('.page, .term') || stage).getBoundingClientRect()
+    if (r.bottom > clip.bottom + 2 || r.top < clip.top - 2) return
+    const ring = document.createElement('div')
+    ring.className = 'ring'
+    ring.innerHTML = `<i>${el.dataset.mark}</i>`
+    Object.assign(ring.style, { left: `${r.left - base.left - 10}px`, top: `${r.top - base.top - 5}px`, width: `${r.width + 20}px`, height: `${r.height + 10}px` })
+    stage.append(ring)
+  })
+}
+function thumb() {
+  const to = document.getElementById('thumb'), stage = document.getElementById('stage')
+  if (!to || !stage) return
+  const from = stage.firstElementChild, w = from.offsetWidth, h = from.offsetHeight
+  const copy = from.cloneNode(true)
+  copy.querySelectorAll('[id], button, input').forEach((e) => { e.removeAttribute('id'); e.tabIndex = -1 })
+  Object.assign(copy.style, { width: `${w}px`, height: `${h}px`, flex: 'none' })
+  const box = document.createElement('div')
+  box.setAttribute('aria-hidden', 'true')
+  box.style.display = 'flex'
+  box.style.transform = `scale(${Math.max(132 / w, 104 / h)})`
+  box.append(copy)
+  to.append(box)
+}
+/** A check is ready: drawn when the person already waits for it. */
+function prepared(c) {
+  if (S.ready[c.id]) return
+  S.ready[c.id] = true
+  if (S.view === 'check' && CHECKS[S.at] === c) draw()
+}
+function draw() {
+  app.innerHTML = S.view === 'queue' ? queueView() : S.view === 'check' ? checkView() : summaryView()
+  if (S.view !== 'check') return
+  marks()
+  if (S.wrong) thumb()
+  const c = CHECKS[S.at]
+  if (!S.ready[c.id]) setTimeout(prepared, 900, c)
+  // the next one gets ready while the person looks at this one
+  const next = CHECKS[S.at + 1]
+  if (next && S.ready[c.id]) setTimeout(prepared, 1500, next)
+}
+function open(i) { S.at = i; S.view = 'check'; S.wrong = false; S.marks = true; S.stopped = false; draw() }
+function next() {
+  const order = [...CHECKS.keys()].slice(S.at + 1).concat([...CHECKS.keys()].slice(0, S.at))
+  const i = order.find((k) => !S.result[CHECKS[k].id])
+  if (i === undefined) { S.view = 'summary'; S.wrong = false; draw() } else open(i)
+}
+const ACT = {
+  start: () => open(0),
+  resume: () => { const i = CHECKS.findIndex((c) => !S.result[c.id]); if (i < 0) { S.view = 'summary'; S.stopped = false; draw() } else open(i) },
+  yes: (c) => { S.result[c.id] = 'yes'; next() },
+  skip: (c) => { S.result[c.id] = 'skip'; next() },
+  wrong: () => { S.wrong = true; draw(); document.getElementById('w').focus() },
+  back: () => { S.wrong = false; draw() },
+  save: (c) => { if ((S.words[c.id] || '').trim()) { S.result[c.id] = 'wrong'; next() } },
+  marks: () => { S.marks = !S.marks; draw() },
+  later: () => { S.view = 'queue'; S.stopped = true; draw() },
+  tolist: () => { if (S.view === 'sent') { S.result = {}; S.words = {}; S.shot = {}; S.screen = {}; S.stopped = false } else S.stopped = true; S.view = 'queue'; draw() },
+  send: () => { S.view = 'sent'; draw() },
+  apply: () => { S.screen.web = true; draw() },
+  menu: () => { S.screen.menu = !S.screen.menu; draw() },
+  again: () => { S.screen.again = true; draw() },
+  habits: () => { S.screen.habits = !S.screen.habits; draw() },
+}
+app.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-act], [data-at], [data-go]')
+  if (!el) { if (S.view === 'check' && S.screen.habits && !S.wrong && e.target.closest('#stage')) { S.screen.habits = false; draw() } return }
+  if (el.dataset.at !== undefined) return open(Number(el.dataset.at))
+  if (el.dataset.go) { S.view = el.dataset.go; return draw() }
+  ACT[el.dataset.act](CHECKS[S.at])
+})
+app.addEventListener('input', (e) => {
+  const c = CHECKS[S.at]
+  if (e.target.id === 'w') { S.words[c.id] = e.target.value; document.getElementById('save').disabled = !e.target.value.trim() }
+  if (e.target.id === 'shot') { S.shot[c.id] = e.target.checked; document.getElementById('thumb').classList.toggle('off', !e.target.checked) }
+})
+app.addEventListener('scroll', marks, true)
+addEventListener('resize', () => { marks() })
+
+// #state=<name>: opens the page on one state, for screenshots
+function fromHash() {
+  const name = new URLSearchParams(location.hash.slice(1)).get('state')
+  const at = CHECKS.findIndex((c) => c.id === name)
+  const some = () => { Object.assign(S.result, { web: 'yes', mobile: 'wrong', pictures: 'yes' }); S.words.mobile = 'The last link is cut off when the menu is open.' }
+  CHECKS.forEach((c) => { S.ready[c.id] = name !== 'waiting' && Boolean(name) })
+  if (at >= 0) { CHECKS.slice(0, at).forEach((c) => { S.result[c.id] = 'yes' }); return open(at) }
+  if (name === 'waiting') return open(0)
+  if (name === 'applied') { S.screen.web = true; return open(0) }
+  if (name === 'habits') { some(); S.result.terminal = 'yes'; S.screen.habits = true; return open(4) }
+  if (name === 'wrong') { S.result.web = 'yes'; S.screen.menu = true; S.words.mobile = 'The last link is cut off when the menu is open.'; open(1); S.wrong = true; return draw() }
+  if (name === 'paused') { some(); S.at = 3; S.view = 'queue'; S.stopped = true; return draw() }
+  if (name === 'summary' || name === 'sent') { some(); Object.assign(S.result, { terminal: 'yes', app: 'skip', decision: 'yes' }); S.view = name; return draw() }
+  draw()
+}
+fromHash()
+</script>
+</body>
+</html>
