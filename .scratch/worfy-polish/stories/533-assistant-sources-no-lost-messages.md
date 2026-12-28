@@ -28,7 +28,7 @@ Code: `src/main/assistant/sources/connector-check.ts:116-120` · key lines: 117,
 
 ## 3. Одно сообщение, где бы оно ни лежало
 
-Code: `src/main/assistant/core/attention-core.ts:236-245` · key lines: 241, 242
+Code: `src/main/assistant/core/attention-core.ts:239-248` · key lines: 244, 245
 
 ```ts
   private placed(event: AttentionEvent, glue: Glue): AttentionEvent | null {
@@ -51,18 +51,18 @@ Code: `src/main/assistant/core/attention-core.ts:236-245` · key lines: 241, 242
 
 ## 4. Повтор узнаётся по времени, а не по строке
 
-Code: `src/main/assistant/core/attention-core.ts:87-92` · key lines: 91
+Code: `src/main/assistant/core/attention-core.ts:90-95` · key lines: 94
 
 ```ts
 function tookMessage(file: AttentionFile, event: AttentionEvent): boolean {
   if (file.seen[keyOf(event.source, event.id, event.revision)] !== undefined) return true
   const head = keyOf(event.source, event.id, '')
   const at = Date.parse(event.revision)
-  return Object.keys(file.seen).some((key) => key.startsWith(head) && Math.abs(Date.parse(key.slice(head.length)) - at) < SAME_TIME_MS)
+  return Object.keys(file.seen).some((key) => key.startsWith(head) && (event.source === 'slack' || Math.abs(Date.parse(key.slice(head.length)) - at) < SAME_TIME_MS))
 }
 ```
 
-- Что делает: сравнивает время взятого ключа с временем события; разница меньше секунды — то же сообщение.
+- Что делает: сравнивает время взятого ключа с временем события; разница меньше секунды — то же сообщение. Для Slack хватает id: в нём лежит время.
 - Почему здесь: ticket требует одну форму времени и чтобы пункты прежней сборки не стали новыми: у них в ключе строка, как её написала модель.
 - Без него: после обновления worfy недавние сообщения пришли бы ещё раз.
 - Требование: [Что делаем](../issues/533-assistant-sources-no-lost-messages.md#что-делаем)
@@ -70,7 +70,7 @@ function tookMessage(file: AttentionFile, event: AttentionEvent): boolean {
 
 ## 5. Отказ диска
 
-Code: `src/main/assistant/core/attention-core.ts:212-216` · key lines: 214
+Code: `src/main/assistant/core/attention-core.ts:215-219` · key lines: 217
 
 ```ts
   rewrite(source: AttentionSource): void {
@@ -88,7 +88,7 @@ Code: `src/main/assistant/core/attention-core.ts:212-216` · key lines: 214
 
 ## 6. Начало красного не видно
 
-Code: `src/main/assistant/core/attention-core.ts:384-396` · key lines: 388, 389, 392
+Code: `src/main/assistant/core/attention-core.ts:388-400` · key lines: 392, 393, 396
 
 ```ts
   expect(expectation: AttentionExpectation): void {
@@ -112,9 +112,41 @@ Code: `src/main/assistant/core/attention-core.ts:384-396` · key lines: 388, 389
 - Требование: [Что делаем](../issues/533-assistant-sources-no-lost-messages.md#что-делаем)
 - Риски и пробелы test-ов: пункт, закрытый до этой сборки, поля не имеет: если зелёное уже было, новый долгий красный промолчит до следующего зелёного.
 
-## 7. Snooze у сообщения кончается
+## 7. Видно ли начало красного
 
-Code: `src/main/assistant/core/attention-core.ts:251-259` · key lines: 256
+Code: `src/main/github/main-ci.ts:222-223` · key lines: 223
+
+```ts
+const startSeen = (before: readonly Commit[], cause: readonly [string, Broken][]): boolean =>
+  cause.every(([key, each]) => before.some((commit) => goneFrom(commit, key, each) || checksOf(commit).some((check) => keyOf(check) === key && passedIn(check))))
+```
+
+- Что делает: отвечает, доказывают ли commit-ы до первого красного, что красное началось с него: каждый упавший check раньше прошёл или его ещё не было в CI.
+- Почему здесь: ticket называет этот файл и требует не называть PR, когда красное началось до окна.
+- Без него: push документов на краю окна прошёл бы за зелёный commit, и закрытый пункт вернулся бы с чужим PR.
+- Требование: [Что делаем](../issues/533-assistant-sources-no-lost-messages.md#что-делаем)
+- Риски и пробелы test-ов: check, который всегда пропускали до первого падения, начала не показывает: PR тогда не назван, хотя виноват именно он.
+
+## 8. Поиск Jira с запасом
+
+Code: `src/main/assistant/sources/jira.ts:59-62` · key lines: 62
+
+```ts
+export function jiraTask({ since, now }: { since: number; now: number }): string {
+  const from = since - JIRA_SEARCH_OVERLAP_MS
+  // Minutes before the search runs, not a date: a JQL date is read in the time zone of the user's Jira profile.
+  const minutes = Math.max(1, Math.ceil((now - from + JIRA_SEARCH_MARGIN_MS) / 60_000))
+```
+
+- Что делает: просит JQL отступить ещё на 10 минут; точную границу держит время `from` в тексте запроса.
+- Почему здесь: ticket называет `jira.ts` и предел проверки; запас задан вторым раундом review: `-Nm` считается от момента поиска.
+- Без него: секунды между стартом проверки и поиском выпадают, и часть большой правки теряется навсегда.
+- Требование: [Что делаем](../issues/533-assistant-sources-no-lost-messages.md#что-делаем)
+- Риски и пробелы test-ов: часы, которые отстают больше чем на 10 минут за вычетом времени до поиска, запас не покрывает.
+
+## 9. Snooze у сообщения кончается
+
+Code: `src/main/assistant/core/attention-core.ts:254-262` · key lines: 259
 
 ```ts
   private stir(event: AttentionEvent): (string | null)[] {
@@ -134,18 +166,18 @@ Code: `src/main/assistant/core/attention-core.ts:251-259` · key lines: 256
 - Требование: [Что делаем](../issues/533-assistant-sources-no-lost-messages.md#что-делаем)
 - Риски и пробелы test-ов: thread Slack берётся из ссылки; если модель обрезала её параметры, ответ не разбудит пункт.
 
-## 8. Что сознательно не меняли
+## 10. Что сознательно не меняли
 
 Когда подключены оба connector-а Jira, читается первый, как раньше: второй вызов стоит денег, это вопрос владельцу в «Итоге». Интервалы, предел 30 и расписание прежние.
 
 - Требование: [Итог](../issues/533-assistant-sources-no-lost-messages.md#итог)
 
-## 9. Как проверено
+## 11. Как проверено
 
 - `node scripts/vitest-electron.mjs test/unit/assistant- test/contract/assistant- test/contract/worfy-app-tools.test.ts` — exit 0.
-- Те же новые test-ы на прежнем `src/` — exit 1, 84 красных.
+- Те же новые test-ы на прежнем `src/` — exit 1: 84 красных в первом раунде, 19 во втором (на коде первого).
 - `pnpm lint` — exit 0; types — exit 0.
-- 50 случайных рядов времён с постоянным seed: часы до 4 минут вперёд или назад, задержка поиска, разные формы времени и Project-ы.
+- 50 случайных рядов времён с постоянным seed: часы до 4 минут вперёд или назад, задержка поиска, `-Nm` от момента поиска, разные формы времени и Project-ы.
 
 - Требование: [Готово, когда](../issues/533-assistant-sources-no-lost-messages.md#готово-когда)
 
@@ -159,4 +191,4 @@ Code: `src/main/assistant/core/attention-core.ts:251-259` · key lines: 256
 Строки: `src/main/assistant/sources/connector-check.ts:165-165`
 ### 3. Почему закрытый пункт о красном `main` может прийти снова после зелёного?
 Ответ: Зелёное чтение ставит ему `over`, и он больше не держит условие: новый красный — новая история.
-Строки: `src/main/assistant/core/attention-core.ts:388-388`
+Строки: `src/main/assistant/core/attention-core.ts:392-392`
