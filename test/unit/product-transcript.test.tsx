@@ -18,7 +18,7 @@ import { agentText, type QuoteComment } from '../../src/renderer/session/quote-c
 import { forgetQuotesInMemory, markPending, readQuotes } from '../../src/renderer/session/quote-store'
 import { extensionTypes, rowMatches, findItems } from '../../src/renderer/session/transcript-find'
 
-vi.mock('../../src/renderer/ipc', () => ({ invoke: vi.fn(), subscribe: () => () => undefined, showSubscribeError: () => undefined }))
+vi.mock('../../src/renderer/ipc', () => ({ invoke: vi.fn(), subscribe: () => () => undefined, showSubscribeError: () => undefined, windowMachine: () => null }))
 vi.mock('../../src/renderer/projects/useProjects', () => ({ useReadOnly: () => null }))
 
 afterEach(cleanup)

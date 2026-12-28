@@ -172,28 +172,31 @@ from its verdict line on, a sentence the model wrote above that line dropped. Th
 is the one `bin/verdict` prints; what you record still follows the sort of the findings into groups
 above. Exit code 1 — no line of the answer starts with `VERIFIED` or
 `REJECTED`, so it has no verdict: record nothing and ask the verifier for its verdict, never guess
-one. Every verdict is recorded so the round count survives a session break:
+one. Every verdict is recorded so the round count survives a session break. Write it into
+`<scratchpad>/gate-<N>.md` first — `VERIFIED`, or `REJECTED: <list>` with the group lines — and give the commands
+that file: findings quote commands in backticks, and inside double quotes the shell would run them:
 
 ```bash
-gh pr comment <N> --body "VERIFIED"            # or "REJECTED: <list>"
+gh pr comment <N> --body-file <scratchpad>/gate-<N>.md; echo "EXIT=$?"
 gh pr view <N> --json comments --jq '[.comments[].body | select(startswith("REJECTED"))] | length'
 ```
 
 With `local-green` there is no PR: the verdict is written as an empty commit on the ticket's
-branch — it survives a session break just as a PR comment does:
+branch — it survives a session break just as a PR comment does. Here `<N>` is the ticket's number, and the file
+starts with `gate: `: `gate: VERIFIED`, or `gate: REJECTED: <list>`:
 
 ```bash
-git -C <implementer worktree> commit --allow-empty -m "gate: VERIFIED"     # or "gate: REJECTED: <list>"
+git -C <implementer worktree> commit --allow-empty -F <scratchpad>/gate-<N>.md; echo "EXIT=$?"
 git -C <implementer worktree> log --format=%s <base>..HEAD | grep -c '^gate: REJECTED'
 ```
 
 In Silent mode the branch gets no `gate:` commit (it would carry the review into the repository's
 history): the verdict is a line at the end of the ticket file in the Workflow folder, under its result
-section, in the same words:
+section, in the same words; a `REJECTED` comes from its file, as above:
 
 ```bash
 f=$(ls "$(cd <repo> && "${CLAUDE_PLUGIN_ROOT}/bin/ticket" root)"/<epic>/issues/<NN>-*.md)
-printf '\n%s\n' "gate: VERIFIED — $(date +%F)" >>"$f"      # or "gate: REJECTED: <list>"
+printf '\n%s\n' "gate: VERIFIED — $(date +%F)" >>"$f"      # or "$(cat <scratchpad>/gate-<N>.md)", the file with gate: REJECTED: <list>
 grep -c '^gate: REJECTED' "$f"
 ```
 

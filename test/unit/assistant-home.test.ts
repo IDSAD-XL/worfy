@@ -3,8 +3,8 @@
 // way in: moves, turns of the switch, links that break off, crashes before any write of a file, restarts, files put back
 // from a copy, messages in any order, a disk that refuses. On the way out: never two Assistants at work, but for a stop the
 // disk refused until its retry, and exactly one once the two Machines are connected and the Assistant is on.
-import { describe, expect, it } from 'vitest'
-import { FIRST_RETRY_MS, HomeAgreement, LONGEST_RETRY_MS } from '../../src/main/assistant/home/agreement'
+import { describe, expect, it, vi } from 'vitest'
+import { followHomeLink, FIRST_RETRY_MS, HomeAgreement, LONGEST_RETRY_MS } from '../../src/main/assistant/home/agreement'
 import { answerTo, type HomeRecord } from '../../src/main/assistant/home/record'
 
 /** The disk of a Machine: the record, `assistant.on`, and what the Assistant remembers, a number that grows as it works. */
@@ -660,12 +660,118 @@ describe('the agreement of one Machine', () => {
   const here: HomeRecord = { partner: 'pc', home: 'mac', on: true, version: 5 }
   const there: HomeRecord = { ...here, home: 'pc' }
 
+  it('knows that the other Machine holds the record in force only by its word, and tells of it', async () => {
+    const { agreement, link, disk } = machine(here, true)
+    link()
+    const heard: boolean[] = []
+    agreement.onChange(() => void heard.push(agreement.agreed()))
+    const says = (record: Partial<HomeRecord>): Promise<void> => agreement.receive('pc', { ...here, partner: 'mac', ...record })
+    expect(agreement.agreed()).toBe(false)
+    await says({})
+    await says({})
+    expect([agreement.agreed(), heard]).toEqual([true, [true]])
+    // A turn of the switch: a new record, which the other Machine has yet to take.
+    disk.on = false
+    agreement.settingsChanged()
+    expect([agreement.agreed(), heard]).toEqual([false, [true, false]])
+    await says({ on: false, version: 6 })
+    // One of before that was on its way for longer says nothing new.
+    await says({})
+    expect(agreement.agreed()).toBe(true)
+    // Its record of a pair with a third Machine is none of this one's; without a pair there is nothing to agree on.
+    disk.on = true
+    agreement.settingsChanged()
+    await says({ partner: 'laptop', version: 7 })
+    expect(agreement.agreed()).toBe(false)
+    await says({ version: 7 })
+    expect(agreement.agreed()).toBe(true)
+    // Off and on again: the record says the same but for its version.
+    for (const on of [false, true]) {
+      disk.on = on
+      agreement.settingsChanged()
+    }
+    expect(agreement.agreed()).toBe(false)
+    await says({ version: 9 })
+    expect(agreement.agreed()).toBe(true)
+    // A Machine of an earlier pair still sends its record of that one.
+    await agreement.receive('laptop', { ...here, partner: 'mac', version: 20 })
+    expect(agreement.agreed()).toBe(true)
+    agreement.unlinked('pc')
+    expect(agreement.agreed()).toBe(false)
+  })
+
+  it('hears the other Machine anew in the next pair with it, whose versions start again', async () => {
+    const { agreement, link } = machine(here, true)
+    link()
+    const says = (version: number): Promise<void> => agreement.receive('pc', { ...here, partner: 'mac', version })
+    await says(5)
+    await agreement.receive('pc', null)
+    // Sent before it heard that the pair is over.
+    await says(5)
+    expect([agreement.record(), agreement.agreed()]).toEqual([null, false])
+    // `join` (ticket 05) makes a pair; its step here is this write.
+    agreement['keep']({ ...here, version: 1 })
+    expect(agreement.agreed()).toBe(false)
+    await says(1)
+    expect(agreement.agreed()).toBe(true)
+  })
+
+  it.each([
+    ['its word alone', [1], true],
+    ['an old word of the former pair, then its word', [5, 1], true],
+    ['its word, then that it has no pair after all', [1, null], false],
+  ])('the other Machine writes the record of a new pair first (ticket 05), before this one does: %s', async (_what, words, agreed) => {
+    const { agreement, link } = machine(null, true)
+    link()
+    for (const version of words) await agreement.receive('pc', version === null ? null : { ...here, partner: 'mac', version })
+    const heard: boolean[] = []
+    agreement.onChange(() => void heard.push(agreement.agreed()))
+    agreement['keep']({ ...here, version: 1 })
+    agreement['settle']()
+    // The other Machine has the same record, so it says nothing more.
+    expect([agreement.agreed(), heard]).toEqual([agreed, [agreed]])
+  })
+
+  it('hears what the other Machine holds also when the own record could be read only later', async () => {
+    const { agreement, link, refuse, pass } = machine(here, true, { unread: true })
+    link()
+    await agreement.receive('pc', { ...here, partner: 'mac' })
+    expect(agreement.agreed()).toBe(false)
+    refuse.clear()
+    await pass()
+    expect(agreement.agreed()).toBe(true)
+  })
+
   it('a move away: the record, then the stop, and only then the other Machine hears', () => {
     const { agreement, link, log } = machine(here, true)
     link()
     agreement.handOver()
     expect(log).toEqual(['record pc true v6', 'works false', 'to pc: pc true v6'])
     expect(() => agreement.handOver()).toThrow('does not work on this Machine')
+  })
+
+  // worfy-assistant-home ticket 03: until then the section says that the Assistant is on its way.
+  it('a move away is under way, over a restart too, until the other Machine says the same record; neither the message nor a record taken has the mark', async () => {
+    const { agreement, link, disk } = machine(here, true, { accepts: false })
+    link()
+    agreement.handOver()
+    expect(disk.record).toEqual({ ...there, version: 6, moving: true })
+    const sent: unknown[] = []
+    const after = machine(disk.record, false)
+    followHomeLink(after.agreement, { machine: { id: 'mac' }, settings: { levelOf: () => 'all' }, linkedMachines: () => [], isLinked: () => true, accepts: () => true, registerMessage: () => undefined, sendMessage: (_id: string, _message: unknown, { record }: { record: unknown }) => void sent.push(record), on: () => undefined, off: () => undefined } as never)
+    expect(after.agreement.record()?.moving).toBe(true)
+    after.agreement.tell('pc')
+    expect(sent).toEqual([{ partner: 'pc', home: 'pc', on: true, version: 6 }])
+    const heard = vi.fn()
+    after.agreement.onChange(heard)
+    await after.agreement.receive('pc', { partner: 'mac', home: 'pc', on: true, version: 6 })
+    expect([after.disk.record, after.agreement.record()]).toEqual([{ ...there, version: 6 }, { ...there, version: 6 }])
+    expect(heard).toHaveBeenCalled()
+    // The other Machine takes the record, not the mark, though a worfy sent it.
+    const other = machine({ partner: 'mac', home: 'mac', on: true, version: 5 }, false)
+    other.agreement.linked({ self: 'pc', isLinked: () => true, accepts: () => true, send: () => undefined, hasFullAccess: () => true })
+    await other.agreement.receive('mac', { partner: 'pc', home: 'mac', on: false, version: 6, moving: true } as HomeRecord)
+    expect(other.disk.record).toEqual({ partner: 'mac', home: 'mac', on: false, version: 6 })
   })
 
   it('a move here: what moves, then the start, and the record last', async () => {

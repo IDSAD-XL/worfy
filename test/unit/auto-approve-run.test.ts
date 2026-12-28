@@ -1043,6 +1043,18 @@ describe('journalCommand: a command as the Journal keeps it', () => {
     expect(journalCommand(`${'b'.repeat(250)}`, home)).toHaveLength(COMMAND_MAX)
   })
 
+  // worfy-polish ticket 532: the journal kept what follows the first `@` or a `/` of a password.
+  it('hides a password in a URL up to its last @, a key of a temporary AWS session and a Slack app token', () => {
+    const cases: [string, string][] = [
+      [`git clone https://user:${['Kq9x', '7Wz2'].join('@')}@example.com/r.git`, 'git clone https://user:***@example.com/r.git'],
+      [`psql postgres://app:${['aB3', 'dE5fG'].join('/')}@db.example.com/shop`, 'psql postgres://app:***@db.example.com/shop'],
+      [`aws --key ${['AS', 'IAABCDEFGHIJKLMNOP'].join('')} s3 ls`, 'aws --key *** s3 ls'],
+      [`echo ${['xa', 'pp-1-A0123456789-abcdef'].join('')}`, 'echo ***'],
+    ]
+    for (const [command, kept] of cases) expect(journalCommand(command, home)).toBe(kept)
+    for (const command of ['curl http://localhost:8080/@scope/pkg', 'git clone git@example.com:org/repo']) expect(journalCommand(command, home)).toBe(command)
+  })
+
   it('hides every form of a secret the review found', () => {
     const cases: [string, string][] = [
       ['TOKEN=abc run', 'TOKEN=*** run'],

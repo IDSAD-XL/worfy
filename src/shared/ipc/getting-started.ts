@@ -81,7 +81,8 @@ export const gettingStartedSetSection = invokeChannel('gettingStarted.setSection
 export const gettingStartedNoticeSeen = invokeChannel('gettingStarted.noticeSeen', z.void(), gettingStartedSnapshotSchema, 'local')
 
 export const createDemoResultSchema = z.discriminatedUnion('ok', [
-  z.object({ ok: z.literal(true), projectId: z.string().min(1), path: z.string().min(1) }),
+  /** `waits`: a page of the Project on screen may hold unsaved changes, so that one stays active; the window opens the demo, and asks. */
+  z.object({ ok: z.literal(true), projectId: z.string().min(1), path: z.string().min(1), waits: z.literal(true).optional() }),
   /** Nothing of this call is left behind; `reason` says why, for the line "Could not create the demo project: <reason>". */
   z.object({ ok: z.literal(false), reason: z.string().min(1) }),
 ])

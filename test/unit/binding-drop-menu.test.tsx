@@ -9,7 +9,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { ReactFlow, ReactFlowProvider, type Node } from '@xyflow/react'
 import { useState } from 'react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { LayoutNode } from '../../src/shared/layout/types'
 import { Dialog } from '../../src/renderer/theme/kit/Dialog'
 import { flush } from './kit-window'
@@ -40,7 +40,7 @@ vi.mock('../../src/renderer/binding/store', async (importOriginal) => ({
 const layoutNode: LayoutNode = { id: 'n1', kind: 'session', x: 0, y: 0, w: 100, h: 100, hidden: false, locked: false, pinned: false, tags: [], data: { sessionId: 's1' } }
 /** The Nodes of the Canvas: the Session's Node, showing the conversation `sessionId`. */
 const showing = (sessionId: string | null): Node[] => [{ id: 'n1', type: 'session', position: { x: 0, y: 0 }, data: { node: { ...layoutNode, data: { sessionId } } } }]
-const nodeTypes = { session: () => <div>Session</div> }
+const nodeTypes = { session: () => <div>Session</div>, 'epic-frame': () => <div>Epic</div> }
 
 /** The Canvas with the overlay, and a window of the kit the test opens over it as "?" would. */
 function Page({ BindingDrop, nodes }: { BindingDrop: () => React.JSX.Element | null; nodes: Node[] }) {
@@ -72,6 +72,42 @@ async function openMenu(): Promise<(nodes: Node[]) => void> {
   expect(screen.getByTestId('binding-menu')).toBeTruthy()
   return (nodes) => rerender(<Page BindingDrop={BindingDrop} nodes={nodes} />)
 }
+
+describe('the target a dragged agent Node would be bound to', () => {
+  const frame: Node = { id: 'epic', type: 'epic-frame', position: { x: 0, y: 0 }, width: 400, height: 400, data: { node: { ...layoutNode, id: 'epic', kind: 'epic-frame', data: { epic: { epic: 'demo' } } } } }
+  const session = (dragging: boolean): Node[] => [frame, { ...showing('s1')[0]!, position: { x: 40, y: 40 }, dragging }]
+  afterEach(async () => {
+    cleanup()
+    await flush()
+  })
+
+  it.each([
+    ['is shown while the mouse drags the Node over an Epic frame', false, ['demo']],
+    // The arrow keys draw a Node they move as dragged too (canvas/arrow-nudge.ts); nothing is bound at the end of that.
+    ['is not shown once the button is up: the arrow keys move the Node then (worfy-polish ticket 536)', true, []],
+  ])('%s', async (_what, up, targets) => {
+    vi.stubGlobal('ResizeObserver', class { observe(): void {} unobserve(): void {} disconnect(): void {} })
+    vi.stubGlobal('DOMMatrixReadOnly', class { m22 = 1 })
+    onTestFinished(() => void vi.unstubAllGlobals())
+    const { default: BindingDrop } = await import('../../src/renderer/canvas/overlays/BindingDrop')
+    const { container, rerender } = render(<Page BindingDrop={BindingDrop} nodes={session(false)} />)
+    const node = container.querySelector('.react-flow__node[data-id="n1"]')!
+    fireEvent.mouseMove(node, { clientX: 60, clientY: 60 })
+    // d3-drag reads the window of the event, which jsdom does not take from the init.
+    const mouse = (type: string, target: EventTarget) => {
+      const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: 60, clientY: 60 })
+      Object.defineProperty(event, 'view', { value: window })
+      act(() => void target.dispatchEvent(event))
+    }
+    mouse('mousedown', node)
+    // Else d3-drag keeps the moves of the next test to itself.
+    onTestFinished(() => mouse('mouseup', window))
+    if (up) fireEvent.pointerUp(node)
+    rerender(<Page BindingDrop={BindingDrop} nodes={session(true)} />)
+    await flush()
+    expect(screen.queryAllByTestId('binding-drop-target').map((each) => each.getAttribute('data-target'))).toEqual(targets)
+  })
+})
 
 describe('the menu of a Binding made by hand', () => {
   let hadObserver = false

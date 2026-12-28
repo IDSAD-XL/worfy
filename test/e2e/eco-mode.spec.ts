@@ -155,7 +155,7 @@ test("the Orchestrator's Modes menu: Eco mode writes the Project's Profile on, o
     await expect(modes).toBeFocused()
 
     // A wide bar: the pickers keep their captions, and the button its caption, right of the permission picker.
-    await window.getByRole('button', { name: 'Hide sidebar' }).click()
+    await window.getByRole('button', { name: 'Collapse sidebar' }).click()
     await resizeWindow(app, window, 1920, 1080)
     await expect(model).not.toHaveClass(/w-pickers__select--bare/u)
     await expect(caption).toBeVisible()

@@ -1,4 +1,4 @@
-// What a person may type into «Key or link», and how worfy tells an epic and a closed issue (worfy-jira ticket 01,
+// What a person may type into «Key, link or words», and how worfy tells an epic and a closed issue (worfy-jira ticket 01,
 // src/shared/jira/types.ts): never by the name a team gave a type or a status.
 import { describe, expect, it } from 'vitest'
 import { isJiraClosed, isJiraEpic, jiraIdSchema, parseJiraRef } from '../../src/shared/jira/types'

@@ -4,6 +4,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AssistantView, SummaryProblem } from '../../src/shared/assistant/window'
+import { defaultAppSettings } from '../../src/shared/settings/app-settings'
 
 const ipc = vi.hoisted(() => ({ invoke: vi.fn(), heard: new Map<string, (payload: unknown) => void>() }))
 
@@ -20,6 +21,7 @@ vi.mock('../../src/renderer/ipc', async (importOriginal) => ({
 const { AssistantPanel } = await import('../../src/renderer/assistant/AssistantPanel')
 const { ASSISTANT_SECTION, followAssistant, useAssistant } = await import('../../src/renderer/assistant/useAssistant')
 const { useSidebarScope } = await import('../../src/renderer/shell/sidebar-scope')
+const { acceptAppSettings } = await import('../../src/renderer/settings/useAppSettings')
 const { SidebarView } = await import('../../src/renderer/shell/Sidebar')
 const { collectExtensions } = await import('../../src/renderer/shell/registry')
 const AssistantSection = await import('../../src/renderer/shell/sidebar/AssistantSection')
@@ -193,6 +195,7 @@ describe('the text of Summary on the screen', () => {
 })
 
 describe('main hears whether the tab is on the screen', () => {
+  let revision = 0
   const visibility = (state: DocumentVisibilityState): void => {
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state)
     act(() => void document.dispatchEvent(new Event('visibilitychange')))
@@ -230,6 +233,18 @@ describe('main hears whether the tab is on the screen', () => {
     visibility('visible')
     expect(told()).toEqual(['open', 'close'])
     fireEvent.click(screen.getByRole('tab', { name: 'Assistant' }))
+    expect(told()).toEqual(['open', 'close', 'open'])
+  })
+
+  it('a collapsed sidebar closes it, though the section stays the chosen one; opened again it is told of (worfy-polish ticket 554)', () => {
+    // A revision that is not newer than the last one is passed over.
+    const collapse = (normal: boolean): void => act(() => acceptAppSettings({ ...defaultAppSettings(), sidebar: { collapsed: {}, visible: { normal, focus: true } }, revision: (revision += 1) }))
+    useAssistant.setState({ view: view(text()) })
+    render(<AssistantPanel view={view(text())} />)
+    expect(told()).toEqual(['open'])
+    collapse(false)
+    expect(told()).toEqual(['open', 'close'])
+    collapse(true)
     expect(told()).toEqual(['open', 'close', 'open'])
   })
 

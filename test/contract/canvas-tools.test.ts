@@ -256,6 +256,18 @@ describe('canvas tools: each tool changes the Layout and the change is broadcast
     expect(existsSync(join(repo, 'cards'))).toBe(false)
   })
 
+  it('a Session Node pinned to the screen is no anchor: its x and y are pixels of the window; list_nodes marks it (worfy-polish ticket 536)', async () => {
+    store.apply(PROJECT, note('n1', { x: 8000, y: 6000 }))
+    store.apply(PROJECT, { op: 'create', node: { id: 's1', kind: 'session', x: 8300, y: 6000, w: 420, h: 520, data: { sessionId: 'session-a' } } })
+    store.apply(PROJECT, { op: 'pin', id: 's1', pinned: true, x: 900, y: 40, w: 420, h: 520 })
+    const rpc = await connect(context({ sessionId: () => 'session-a' }))
+    // Right of the note, the one Node on the plane; not beside (900, 40), thousands of units away from the work.
+    const card = json<ListedNode>(await rpc.call('create_card', { title: 'Clock' }))
+    expect(card).toMatchObject({ x: 8260, y: 6000 })
+    const listed = json<ListedNode[]>(await rpc.call('list_nodes'))
+    expect(Object.fromEntries(listed.map((node) => [node.id, node.pinned]))).toEqual({ n1: undefined, s1: true, [card.id]: undefined })
+  })
+
   it('create_card at a given place, and a second Card next to the Session goes below the first', async () => {
     store.apply(PROJECT, orchestrator())
     const rpc = await connect(context({ sessionId: () => 'session-a' }))

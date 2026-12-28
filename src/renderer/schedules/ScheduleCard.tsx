@@ -59,11 +59,13 @@ export interface ScheduleCardProps {
   /** Opens the editor; without it there is neither Edit nor Review and Accept. */
   onEdit?: ((schedule: ScheduleView) => void) | undefined
   onRemoveWorktree?: ((schedule: ScheduleView, run: ScheduledRun) => void) | undefined
+  /** The view was opened on it (open.ts): the card has a border while it holds the focus that came with that. */
+  asked?: boolean
   /** The person deletes it: called before main is asked. */
   onDelete: (id: string) => void
 }
 
-export function ScheduleCard({ schedule, timeZone, projectName, onEdit, onRemoveWorktree, onDelete }: ScheduleCardProps) {
+export function ScheduleCard({ schedule, asked = false, timeZone, projectName, onEdit, onRemoveWorktree, onDelete }: ScheduleCardProps) {
   const { id, name, state, paused } = schedule
   const here = windowMachine() === null
   const mayPause = useMayPause()
@@ -82,7 +84,7 @@ export function ScheduleCard({ schedule, timeZone, projectName, onEdit, onRemove
     if (done && !here && [button, document.body].includes(document.activeElement as HTMLElement)) card.current?.focus()
   }
   return (
-    <article ref={card} className="w-sch-card" aria-label={name} data-schedule={id} tabIndex={-1}>
+    <article ref={card} className="w-sch-card" aria-label={name} data-schedule={id} data-asked={asked ? 'true' : undefined} tabIndex={-1}>
       <div className="w-sch-card__head">
         <h3 className="w-sch-card__name">{name}</h3>
         <Chip variant={CHIP[state]} label={state} data-testid="schedule-state" />

@@ -105,6 +105,29 @@ describe('the window «Quitting worfy»', () => {
     expect(screen.queryByTestId('quit-unsaved')).toBeNull()
   })
 
+  it.each([
+    ['quit', 'Quit'],
+    ['restart', 'Restart'],
+    ['rollback', 'Roll back'],
+  ] as const)("the Assistant's chat at work (%s): says so and what stays, and speaks of no Canvas (worfy-polish ticket 556)", async (action, what) => {
+    await mount()
+    change({ stage: 'asking', action, canvases: [], chat: true })
+    expect(screen.getByRole('heading', { name: `${what} while the Assistant’s chat is working?` })).toBeTruthy()
+    expect(screen.getByTestId('quit-chat-works').textContent).toContain('The Assistant’s chat is working.')
+    expect(screen.queryByTestId('quit-unsaved-canvases')).toBeNull()
+    expect(screen.getByTestId('quit-unsaved').textContent).not.toContain('Canvas')
+    fireEvent.click(screen.getByRole('button', { name: `${what} anyway` }))
+    expect(invoke.mock.calls.filter(([channel]) => channel === 'quitGrace.answer').map(([, input]) => input)).toEqual([{ lose: true, seen: [] }])
+  })
+
+  it("a Canvas that is not saved and the Assistant's chat at work are in one question", async () => {
+    await mount()
+    change({ stage: 'asking', action: 'quit', canvases: [{ projectId: 'demo-0a1b2c3d', name: 'demo', reason: 'the disk is full' }], chat: true })
+    expect(screen.getByRole('heading', { name: 'Quit without saving the Canvas?' })).toBeTruthy()
+    expect(screen.getByTestId('quit-unsaved-canvases').textContent).toBe('demo: the disk is full')
+    expect(screen.getByTestId('quit-chat-works')).toBeTruthy()
+  })
+
   it('another Canvas that cannot be written meanwhile joins the list, and the answer names the ones on the screen (worfy-polish ticket 478)', async () => {
     await mount()
     const demo = { projectId: 'demo-0a1b2c3d', name: 'demo', reason: 'the disk is full' }

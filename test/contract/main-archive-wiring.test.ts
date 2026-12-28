@@ -157,11 +157,14 @@ describe('the automatic archive in src/main/index.ts', () => {
     const { project } = added
     onTestFinished(() => projectStore().remove(project.id))
     const cutOff = { nodeId: 'node-cut', kind: 'session-node', vendor: 'claude', vendorSessionId: 'sdk-cut', state: 'busy', queue: { items: [], held: false }, runId: null, lastEventAt: 1, continuedAt: [] }
+    const queued = { ...cutOff, nodeId: 'node-queued', vendorSessionId: 'sdk-queued', queue: { items: [{ text: 'next', files: [], images: [] }], held: false } }
     const dir = projectStore().dataDir(project.id)
     mkdirSync(dir, { recursive: true })
-    writeFileSync(join(dir, LIVE_SESSIONS_FILE), JSON.stringify({ version: LIVE_SESSIONS_VERSION, sessions: [cutOff] }))
+    writeFileSync(join(dir, LIVE_SESSIONS_FILE), JSON.stringify({ version: LIVE_SESSIONS_VERSION, sessions: [cutOff, queued] }))
     const deps = seen.deps[0]!
-    expect([...deps.waiting!(project.id)]).toEqual(['node-cut'])
+    expect([...deps.waiting!(project.id)]).toEqual(['node-cut', 'node-queued'])
+    // «Archive all» leaves the one with a message of the person in its queue (worfy-polish ticket 553).
+    expect(['node-cut', 'node-queued'].map((nodeId) => deps.messageWaits?.(project.id, nodeId))).toEqual([false, true])
     // Not among the live ones: Archive by hand would refuse it, and bring it back.
     expect([...deps.running()]).not.toContain('sdk-cut')
   })

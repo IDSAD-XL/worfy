@@ -852,7 +852,7 @@ test('A opens a Project of B: its Canvas, Node moves, Session, Terminal and Auto
     await expect.poll(() => drawnAt(bWindow, 'note-b'), { timeout: ms(1_000) }).toBe(moved)
 
     // What A types into the Terminal runs in B's shell, and its output is in B's window. Before the
-    // Session below: a new Session moves the camera to itself, and at 1400×900 that leaves the
+    // Session below: newSessionOn moves the camera to the new Node, and at 1400×900 that leaves the
     // Terminal past the right edge of the window.
     const termA = a.window.locator('.react-flow__node[data-id="term"]').getByTestId('terminal-node')
     const termB = bWindow.locator('.react-flow__node[data-id="term"]').getByTestId('terminal-node')

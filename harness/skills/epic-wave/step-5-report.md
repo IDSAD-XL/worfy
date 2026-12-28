@@ -106,15 +106,18 @@ still wait (its `Land state:` line in the brief this session started with shows 
 with none of either, no `--land`. `<run folder>` is the folder of the decision log:
 
 ```bash
-(cd <repo> && "${CLAUDE_PLUGIN_ROOT}/bin/wave-brief" <epic> --land <state file>…) >"<run folder>/wave-brief.txt"; echo "EXIT=$?"   # a wave without a human
-(cd <repo> && "${CLAUDE_PLUGIN_ROOT}/bin/wave-brief" <epic> --land <state file>…); echo "EXIT=$?"                                  # a session with a human: the brief goes into the report
+(cd <repo> && "${CLAUDE_PLUGIN_ROOT}/bin/wave-brief" <epic> --land <state file>… --save "<run folder>"); echo "EXIT=$?"   # a wave without a human
+(cd <repo> && "${CLAUDE_PLUGIN_ROOT}/bin/wave-brief" <epic> --land <state file>…); echo "EXIT=$?"                         # a session with a human: the brief goes into the report
 ```
 
-`wave-brief` only reads: the tickets, the state files, the epic's branches and open PRs (`gh pr
+`wave-brief` reads the tickets, the state files, the epic's branches and open PRs (`gh pr
 list`) and the run folders. Without `--land` it takes the state files from the newest saved brief
-that is not empty. `EXIT=0` — the brief is written; `EXIT=1` — no such epic, or `epic-status`
-failed (the message says which); a section it could not read says so in its own line. The report
-gets one more line next to the decision log: `Wave brief: <run folder>/wave-brief.txt`, or the
+that is not empty. With `--save` it writes `wave-brief.txt` into that run folder itself and prints the
+two lines of the report below. Never redirect its output there: the run folders lie in the Harness home, a
+protected area, and the guard refuses the redirection. `EXIT=0` — the brief is written; `EXIT=1` — no such
+epic, `epic-status` failed or the file could not be written; `EXIT=2` — wrong arguments, or the folder is
+no run folder of this epic (the message says which); a section it could not read says so in its own line.
+The report gets one more line next to the decision log: `Wave brief: <run folder>/wave-brief.txt`, or the
 brief itself in a session with a human. Under it, in both cases, goes the line of the brief's `## Next
 wave` section that starts with `/worfy:epic-wave` or `no command:`, word for word, as
 `Next wave: <that line>`: the ready command of the next wave, with the numbers of the tickets that are

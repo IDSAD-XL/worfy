@@ -1,5 +1,7 @@
 import { useState } from 'react'
-import { invoke } from '../ipc'
+import { tasksWouldEnd } from '../../shared/agent/background-tasks'
+import { failureReason } from '../../shared/ipc/channels'
+import { invoke, readableReason } from '../ipc'
 import { writeAction } from '../projects/read-only'
 import { useReadOnly } from '../projects/useProjects'
 import { causeAt, coldAt, idleLine, newSessionLabel, useCacheFacts, useCacheState, useClockPast, useSessionProject } from './cache-lines'
@@ -10,11 +12,13 @@ import { causeAt, coldAt, idleLine, newSessionLabel, useCacheFacts, useCacheStat
 //   Not cached any more: the next message re-reads ≈210K tokens (≈1.6% of the week)   [New Orchestrator Session · starts with ≈30K]
 //
 // The numbers and the rules are cache-lines.ts's. The Orchestrator's line offers a new Orchestrator Session
-// (`orchestrator.newConversation`), with what a new Session starts with. Nothing waits for the line: the message goes
+// (`orchestrator.newConversation`), with what a new Session starts with — but not while background tasks of the
+// Orchestrator live, such as the agents of a Wave: the line says instead that a new Session would end them (worfy-polish
+// ticket 539). Nothing waits for the line: the message goes
 // as typed (the spec's Q4, answer a). No line while a turn runs: the cache is being written then.
 
 export function CacheLine({ sessionId, busy }: { sessionId: string | null; busy: boolean }) {
-  const { projectId, orchestrator } = useSessionProject(sessionId)
+  const { projectId, orchestrator, tasks } = useSessionProject(sessionId)
   const facts = useCacheFacts(projectId, sessionId)
   const state = useCacheState(sessionId, facts)
   // The line comes by itself the moment the cache runs out.
@@ -29,7 +33,7 @@ export function CacheLine({ sessionId, busy }: { sessionId: string | null; busy:
     if (projectId === null) return
     setProblem(null)
     void invoke('orchestrator.newConversation', { projectId }).then((result) => {
-      if (!result.ok) setProblem(result.error)
+      if (!result.ok) setProblem(readableReason(failureReason('orchestrator.newConversation', result.error)))
     })
   }
   const offer = newSessionLabel(facts)
@@ -38,14 +42,18 @@ export function CacheLine({ sessionId, busy }: { sessionId: string | null; busy:
       <span className="w-cache-line__text w-mono" data-testid="cache-line-text">
         {text}
       </span>
-      {orchestrator && projectId !== null ? (
+      {orchestrator && tasks > 0 ? (
+        <span className="w-cache-line__held" data-testid="cache-line-held" title={tasksWouldEnd(tasks, 'a new Orchestrator Session')}>
+          {tasks === 1 ? '1 background task runs' : `${tasks} background tasks run`}: no new Session now
+        </span>
+      ) : orchestrator && projectId !== null ? (
         <button type="button" className="w-session__button" data-testid="cache-line-new-session" {...writeAction(readOnly, newSession, offer.title)}>
           {offer.label}
         </button>
       ) : null}
       {problem !== null ? (
         <span className="w-cache-line__problem" role="alert" title={problem}>
-          not started
+          Not started: {problem}
         </span>
       ) : null}
     </div>

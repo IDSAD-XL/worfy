@@ -62,7 +62,7 @@ test('an epic opened by its key, Start work, Triage, In work after a restart, Un
     )
     expect(saved.ok).toBe(true)
     await viewButton(window, 'jira').click()
-    await list(window).getByRole('textbox', { name: 'Key or link' }).fill('ST-1')
+    await list(window).getByRole('textbox', { name: 'Key, link or words' }).fill('ST-1')
     await list(window).getByRole('button', { name: 'Open' }).click()
     await expect(epic(window).getByRole('heading', { name: 'Export of reports to CSV and PDF' })).toBeVisible()
     await expect(epic(window).getByRole('heading', { name: 'Stories: 3, 1 closed' })).toBeVisible()

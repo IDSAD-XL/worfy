@@ -4,9 +4,9 @@
 // Session has no history left: Claude Code deleted its transcript (cleanupPeriodDays), Codex its rollout. Real
 // folders under the system's temporary folder, made-up values only; no Electron, no real Claude or Codex home.
 import { createHash } from 'node:crypto'
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, relative } from 'node:path'
+import { dirname, join, relative } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { historyMaskers, MODEL_LINE, SessionMasker } from '../../src/main/agent/session/masking'
@@ -1053,6 +1053,77 @@ describe('a table goes with the history of its Session', () => {
       for (const dir of shut) chmodSync(dir, 0o700)
     }
     expect(sha(maskingFile(join(root, 'data')))).toBe(before)
+  })
+
+  it.each([
+    ['on a disk that is not there', (home: string) => join(root, 'Volumes', 'Backup', home)],
+    [
+      'behind a link to such a disk',
+      (home: string) => {
+        const link = join(root, home)
+        symlinkSync(join(root, 'Volumes', 'Backup'), link, 'junction')
+        return link
+      },
+    ],
+  ])('a history folder %s tells nothing, and the table stays; one deleted out of its folder has no history (worfy-polish ticket 521)', async (_what, away) => {
+    const store = storeWith([CLAUDE_SESSION, CODEX_SESSION])
+    const there = join(root, 'claude')
+    mkdirSync(join(there, 'projects'), { recursive: true })
+    const homes = { claudeHomes: [away('claude-work'), there], codexHomes: [away('codex-work')] }
+    await expect(sessionHistoryLeft(CLAUDE_SESSION, homes)).rejects.toThrow(/ENOENT/)
+    expect(await store.pruneWithoutHistory((session) => sessionHistoryLeft(session, homes))).toEqual([])
+    // Found in another home, it is history whatever the one away has.
+    claudeTranscript(there, '-work-repo', CLAUDE_SESSION.id)
+    expect(await sessionHistoryLeft(CLAUDE_SESSION, homes)).toBe(true)
+    const gone = { claudeHomes: [join(root, 'claude-gone')], codexHomes: [join(root, 'codex-gone')] }
+    expect(await store.pruneWithoutHistory((session) => sessionHistoryLeft(session, gone))).toEqual([CLAUDE_SESSION, CODEX_SESSION])
+  })
+
+  it.each([
+    ['projects', CLAUDE_SESSION],
+    ['sessions', CODEX_SESSION],
+    ['archived_sessions', CODEX_SESSION],
+  ] as const)('a home that is there, whose `%s` is a link to a disk that is not, tells nothing either; without that folder it has no history (worfy-polish ticket 521)', async (folder, session) => {
+    const store = storeWith([session])
+    const home = join(root, 'home')
+    mkdirSync(home)
+    const homes = { claudeHomes: [home], codexHomes: [home] }
+    symlinkSync(join(root, 'Volumes', 'Backup'), join(home, folder), 'junction')
+    expect(await store.pruneWithoutHistory((each) => sessionHistoryLeft(each, homes))).toEqual([])
+    unlinkSync(join(home, folder))
+    expect(await store.pruneWithoutHistory((each) => sessionHistoryLeft(each, homes))).toEqual([session])
+  })
+
+  it.each([
+    ['the folder of a repository', join('projects', '-work-repo'), CLAUDE_SESSION],
+    ['a year of the rollouts', join('sessions', '2025'), CODEX_SESSION],
+    ['a month of them', join('sessions', '2026', '10'), CODEX_SESSION],
+    ['a day of them', join('sessions', '2026', '11', '02'), CODEX_SESSION],
+  ] as const)('%s that is a link to a disk that is not there tells nothing either; found beside it, the history is there (worfy-polish ticket 521)', async (_what, link, session) => {
+    const store = storeWith([session])
+    const home = join(root, 'home')
+    const homes = { claudeHomes: [home], codexHomes: [home] }
+    claudeTranscript(home, '-other-repo', 'another-session')
+    codexRollout(home, 'another-thread')
+    mkdirSync(dirname(join(home, link)), { recursive: true })
+    symlinkSync(join(root, 'Volumes', 'Backup'), join(home, link), 'junction')
+    await expect(sessionHistoryLeft(session, homes)).rejects.toThrow(/ENOENT/)
+    expect(await store.pruneWithoutHistory((each) => sessionHistoryLeft(each, homes))).toEqual([])
+    const found = session === CLAUDE_SESSION ? claudeTranscript(home, '-z-repo', session.id) : codexRollout(home, session.id)
+    // The walk of Codex's folders ends at the link when it meets it first; the table stays all the same.
+    if (session === CLAUDE_SESSION) expect(await sessionHistoryLeft(session, homes)).toBe(true)
+    expect(await store.pruneWithoutHistory((each) => sessionHistoryLeft(each, homes))).toEqual([])
+    unlinkSync(found)
+    unlinkSync(join(home, link))
+    expect(await store.pruneWithoutHistory((each) => sessionHistoryLeft(each, homes))).toEqual([session])
+  })
+
+  // A junction leads to a folder only; a link to a file needs a right on Windows.
+  it.skipIf(process.platform === 'win32')('a transcript that is a link to a disk that is not there tells nothing either (worfy-polish ticket 521)', async () => {
+    const home = join(root, 'home')
+    mkdirSync(join(home, 'projects', '-work-repo'), { recursive: true })
+    symlinkSync(join(root, 'Volumes', 'Backup', 'x.jsonl'), join(home, 'projects', '-work-repo', `${CLAUDE_SESSION.id}.jsonl`))
+    await expect(sessionHistoryLeft(CLAUDE_SESSION, { claudeHomes: [home], codexHomes: [] })).rejects.toThrow(/ENOENT/)
   })
 
   it('keeps a table saved within the last hour, whose agent may not have written its transcript yet, and one whose check failed', async () => {

@@ -247,11 +247,14 @@ const isGitRoot = (dir) => {
     const result = spawnSync("git", ["-C", dir, "rev-parse", "--show-toplevel"], { encoding: "utf8" })
     return result.status === 0 && realDir(result.stdout.trim()) === realDir(dir)
 }
-// git commit without the machine's hooks and signing, and with an identity when it has none.
+// git commit without the machine's hooks and signing, and with a stand-in for the name or the email it has none of: with
+// an email alone git refuses the commit where the system gives no name either.
 const commitArgs = (dir) => {
     const args = ["-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false"]
-    const email = spawnSync("git", ["-C", dir, "config", "user.email"], { encoding: "utf8" })
-    if (email.status !== 0 || email.stdout.trim() === "") args.push("-c", "user.name=worfy Harness", "-c", "user.email=harness@localhost")
+    for (const [key, standIn] of [["user.name", "worfy Harness"], ["user.email", "harness@localhost"]]) {
+        const own = spawnSync("git", ["-C", dir, "config", key], { encoding: "utf8" })
+        if (own.status !== 0 || own.stdout.trim() === "") args.push("-c", `${key}=${standIn}`)
+    }
     return args
 }
 const writeAtomic = (file, text) => {

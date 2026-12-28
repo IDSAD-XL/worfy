@@ -56,6 +56,9 @@ signal. One red script makes the whole run red, whatever the others say. A faile
 
 **What gets checked.** A run that gets a plan prints a `[gate] scope` line with its choice and the reason. A narrowed run with no
 changes answers "nothing ran" without that line. Normally the run is narrowed to the files that differ from the merge-base with `origin/HEAD` or `origin/main`, including uncommitted and untracked files.
+Git names a new folder by its files here, not by the folder alone, so a package that is new counts as touched. The
+warning about long source files looks at the 100 first of them by path and names the rest in one line, so a big
+folder that nothing ignores does not hold the run up.
 A renamed file counts under both paths. The run takes every package instead in any of these cases:
 
 - `GATE_SCOPE=all` is set.
@@ -130,7 +133,13 @@ The same file runs on Windows. The differences are in starting a package manager
 
 **"Nothing ran" is not green.** A green badge must mean that something was really checked. So no check gives "nothing ran" and
 never clears a red state. A worktree stops being red only through a run that checked something, a cache hit from a green
-run included. Editing a document cannot wash red away.
+run included. Editing a document cannot wash red away, and neither can throwing the red changes away: the run then has nothing to
+check. It prints a `[gate] warning:` line that names the way out, a run with `GATE_SCOPE=all`, and so does the Stop hook.
+A green run clears the red marker of its worktree whatever Profile left it: a green `fast` also clears the red of a `full`.
+
+**The Stop hook holds a turn only while it can count.** It holds a turn on red at most twice in a Session before a green run. When it cannot
+write the count (a full disk, a state folder of another user), it does not hold the turn and tells the agent once that the
+Gate is red.
 
 **A project is found by its common git directory.** Every worktree of a repository has one registry key, wherever the worktree
 lies. The entry with the longest `match` prefix wins. Each worktree has a tag, the first 8 hex digits of the SHA-1 of its root as
@@ -308,6 +317,26 @@ names none, the state file's check stands, and `land` prints a line that says so
 PR without a state file, by the Profile: exit 0 when it is ready, 1 when it waits (the reason on one line), 2 when `land`
 cannot tell. Without `workflow.ci_check` in the Profile it always answers 2.
 
+**Only a PR into the main branch.** GitHub merges a PR into its own base, which for a stacked PR is another PR's branch.
+Such a PR waits with the reason `its base is <branch>, not <main branch>`, `land --check` answers 1 for it, and its
+Ticket stays open. `land` reads the base again under the main-branch lock, right before the merge and after it. The
+documents PR keeps the same rule.
+
+A PR already merged into the branch of another PR closes its Ticket once that other PR is merged into the main branch
+with it, in a stack of any depth: `land` squashes, so it looks for the commit in the head of the merged PR, by the change
+itself when the branch was rebased. A change that was reverted there before that merge, or whose files the other PR did
+not bring, does not count; a revert of the revert brings it back. A PR merged with a merge commit into a branch rebased
+afterwards is not found: close its Ticket by hand. While the other PR is open the first one waits and names it. Merged into a branch
+that no PR brings to the main branch, it is `LAND=red`. When the main branch or a commit a revert names cannot
+be fetched, or `gh` does not list the PRs, it is unverified, never red.
+
+`wave-gate check` takes a PR with another base out of the set, and `wave-gate merge` reads each base again before its
+merge. While nothing of the set is merged, another base or no answer of `gh` ends the merge with code 3 and the same set can be
+merged later.
+
+The main branch is `worktree.base` without its remote: `release/2.0` of `origin/release/2.0`, and for `origin/HEAD` the
+branch it points to. `land --main-branch` prints it, and the skills open a PR with that name as `--base`.
+
 **Merged means merged on GitHub.** `gh pr merge` also exits 0 when it only puts the PR into a merge queue. `land` reads the PR
 up to four times, 10 s apart, until GitHub shows it merged. Until then the Ticket stays open and the PR waits as for CI
 (`gh pr merge exited 0, but the PR is not merged yet`), so `--watch` passes again and a later run records the merge. The
@@ -318,6 +347,10 @@ PR's diff outside the tickets root is the same on both heads. The comparison doe
 diff program, a text conversion, colours and `diff.ignoreSubmodules` are switched off for it. It is made byte by byte, spaces and
 line ends at the very end included. A PR that changes nothing outside
 the tickets root has no such diff, so no mark is carried: its new head needs a review of its own.
+`land --carry-review <N> --from <old head> --to <new head>` does the same by the same rule for one PR without a state file. It
+answers in one line and an exit code: 0, the mark is on the new head; 1, it is not carried, with the reason; 2, it cannot tell
+(GitHub refused the mark, or git could not fetch a head): run it again.
+The pass over [the cross-machine gate queue](#the-cross-machine-gate-queue) uses it.
 
 **Merge only through `land`.** The rules above hold only when the merge goes through `land`, so the guard hook of the
 Harness refuses every other way an agent merges, in any permission mode and for every Session, the main one included
@@ -397,7 +430,8 @@ the later of the PR's creation and its last commit.
   waiting, oldest 2 h`, `queue empty` or `gh failed: <reason>`.
 - The action sends the Project's template to its Orchestrator. With the Harness plugin the template is `/worfy:gate-queue` by
   default. The action is refused with the reason when Autopilot runs in the Project, when the role of this Machine is not `serve`,
-  or when the template is empty.
+  when the template is empty, or while the one the last click sent is on its way, waits in the Orchestrator's queue, runs or
+  has background tasks at work that it began in its own turn, not those of a Wave beside it: a second click, also from a Linked machine that lost the answer of the first, does not send it twice.
 - A PR that has waited over an hour gets one notification per PR and last commit, on either Machine. While a worfy window has
   focus, it waits for the next read of the queue. A click raises the window and opens nothing.
 - Autopilot on the Machine with `serve` sends the same text once before it stops for want of a Wave.
@@ -405,6 +439,11 @@ the later of the PR's creation and its last commit.
 The queue is read at most once per 5 minutes per Project, and on a failure of gh the interval doubles up to 30 minutes. A Profile
 whose `github.account` could not be read counts as such a failure: without the account no red report would count. At most
 100 labelled PRs are read. The skill does the work in a Session: worfy never comments, merges or edits a label.
+
+**The mark of a rebased PR.** The pass rebases each PR onto the main branch before the checks, and the guard lets the merge
+through only with the `review` mark on the head it merges. With `workflow.ci` `pr` the pass therefore runs `land --carry-review`
+right after the push: the same change keeps its review. A change that differs, or a head that had no successful review, gets a new
+review before the merge. Check marks are never carried.
 
 #### On a Linked machine
 
@@ -480,7 +519,9 @@ wait for nothing.
 - `harness/bin/tests/wave-gate.test.sh`, `harness/bin/tests/wave-gate-screen.test.sh`, `harness/bin/tests/wave-gate-lock.test.sh`:
   the run over a set, the locked screen and the lock.
 - `test/contract/gate-queue.test.ts`: which PR waits, and the read of the queue.
+- `harness/bin/tests/land-carry-review.test.sh`: when the `review` mark goes over to a rebased head.
 - `harness/bin/tests/land.test.sh`: a red main branch.
+- `harness/bin/tests/land-base.test.sh`: a PR whose base is another branch, or changes while `land` runs, a stack merged from its top, and `land --main-branch`.
 - `harness/bin/tests/land-moved.test.sh`: a file saved while `land --docs-add` runs, a merge queue, the `review` mark under git
   settings that hide a diff.
 - `harness/bin/tests/land-stage.test.sh`: the stage of a push run in progress (`workflow.main_stage_jobs`) and a main

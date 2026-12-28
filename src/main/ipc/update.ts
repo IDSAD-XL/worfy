@@ -162,9 +162,12 @@ export class UpdateService {
     this.options.restarts?.quitting()
   }
 
-  /** Looks again whether a ready build waits for a Wave boundary (worfy-dev-speed ticket 07); off, nothing. */
+  /**
+   * Looks again whether a ready build waits for a Wave boundary (worfy-dev-speed ticket 07); off, nothing. Nor before the
+   * last restart has ended: its result decides, and is followed by this look (worfy-polish ticket 531).
+   */
   checkWaveBoundary(): void {
-    if (this.options.enabled) void this.options.waveBoundary?.check()
+    if (this.options.enabled && this.options.restarts?.finishing !== true) void this.options.waveBoundary?.check()
   }
 
   /** Checks now ("Check now") and answers the snapshot after it; off, only the snapshot. */
@@ -472,6 +475,7 @@ export function appUpdate(): UpdateService {
       mayLose: (action) => appQuitGrace()?.mayLeave(action) ?? Promise.resolve(true),
       onChange: () => broadcast(appUpdate().snapshot()),
       onDiscard: () => appUpdate().checkWaveBoundary(),
+      onLateResult: () => tell(appUpdate().snapshot()),
     })
     const waveBoundary = appWaveBoundary(restarts, idle)
     /** The snapshot to the windows, then the look of the wait for a Wave boundary: a build may have become ready. */

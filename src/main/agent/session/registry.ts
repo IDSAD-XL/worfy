@@ -30,6 +30,8 @@ export interface VendorSessions {
 /** Every live Session of the app, by id; a Session is also found by its temporary id. */
 export class SessionRegistry {
   private readonly sessions = new Map<string, Session>()
+  /** The closed Sessions a process of which may still live (leavingNow); what start() waits for (ADR-0064). */
+  private readonly closed = new Set<Session>()
   private readonly observers = new Set<EventSink>()
   private readonly inputObservers = new Set<InputListener>()
   /** Set by depart(): every Session, also one started later, sends nothing more (Session.hold). */
@@ -116,7 +118,9 @@ export class SessionRegistry {
    * session that a live Session already runs is refused: two processes of the agent would write
    * one transcript, and both Sessions would send events under one id. `launch` is attended unless
    * Autopilot starts the Session unattended (session-settings.ts). With `after`, the Session is live
-   * at once but starts its agent's process only once `after` settles (Session.start). `vendor` names
+   * at once but starts its agent's process only once `after` settles (Session.start). Without it a resume waits for the
+   * process of a Session closed a moment ago that ran the same Vendor session, whoever closed it (worfy-polish ticket
+   * 539). `vendor` names
    * whose agent runs the Session: Claude Code unless said;
    * a Vendor the registry runs no Sessions of throws, and nothing starts.
    */
@@ -162,8 +166,25 @@ export class SessionRegistry {
     this.vendors.set(session, vendor)
     if (this.departing) session.hold()
     masker?.started(session.sdkId ?? session.id)
-    session.start(after)
+    session.start(after ?? this.oldExit(resume))
     return session
+  }
+
+  /** The closed Sessions whose process still lives; the others are forgotten. */
+  private leavingNow(): Session[] {
+    for (const session of this.closed) if (!session.leaving) this.closed.delete(session)
+    return [...this.closed]
+  }
+
+  /** The end of the processes of the closed Sessions that ran the Vendor session `id`; undefined when none lives. */
+  private oldExit(id: string | undefined): Promise<void> | undefined {
+    const before = id === undefined ? [] : this.leavingNow().filter((session) => session.id === id || session.sdkId === id)
+    return before.length === 0 ? undefined : Promise.all(before.map((session) => session.exited())).then(() => undefined)
+  }
+
+  /** The pids of worfy's own processes that are on their way out: their Sessions are closed. */
+  leavingPids(): number[] {
+    return this.leavingNow().flatMap((session) => session.pids())
   }
 
   /** The live Session under `id`, or the one that runs the Vendor session `id`. */
@@ -265,6 +286,8 @@ export class SessionRegistry {
   }
 
   private forget(session: Session): void {
+    this.closed.add(session)
+    this.leavingNow()
     for (const [id, value] of this.sessions) if (value === session) this.sessions.delete(id)
   }
 }

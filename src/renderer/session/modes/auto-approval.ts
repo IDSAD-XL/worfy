@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { AUTO_APPROVAL_LABELS } from '../../../shared/autopilot/auto-approval-words'
 import type { AutoApprovalState } from '../../../shared/ipc/auto-approve'
 import { failureReason } from '../../../shared/ipc/channels'
 import type { AutoApprovalMode } from '../../../shared/settings/app-settings'
@@ -28,22 +29,7 @@ import { reasonFrom, useModesPlace } from './project-machine'
 //
 // No `order` here: every .tsx of composer/ is an item of the bar (src/renderer/shell/registry.ts).
 
-/** The caption of each position. */
-export const AUTO_APPROVAL_LABELS: Readonly<Record<AutoApprovalMode, string>> = { off: 'Off', shadow: 'Shadow', on: 'On', all: 'All' }
-
-/** The tooltip of Off: what an unattended Run does with a permission request in it. */
-export const AUTO_APPROVAL_OFF = 'Auto-approval off: in an unattended Run every permission request is refused, as before.'
-/** The tooltip of Shadow. */
-export const AUTO_APPROVAL_SHADOW = 'Auto-approval shadow: requests are still refused; worfy only writes to the Journal what the Approval policy would have done.'
-/** The tooltip of On. */
-export const AUTO_APPROVAL_ON =
-  'Auto-approval on: in an unattended Run worfy answers permission requests by the Approval policy — allows what stays inside the Project, denies with a hint or parks the rest. Hard deny always applies.'
-/** The tooltip of All: the one position that acts in the Sessions with a person too. */
-export const AUTO_APPROVAL_ALL =
-  'Auto-approval all: worfy says yes to every permission request in every Session of this Project — yours, Autopilot and Schedules — and asks nothing. Questions and plans in your Sessions still wait for you.'
-
-/** The tooltip of each position. */
-export const AUTO_APPROVAL_TITLES: Readonly<Record<AutoApprovalMode, string>> = { off: AUTO_APPROVAL_OFF, shadow: AUTO_APPROVAL_SHADOW, on: AUTO_APPROVAL_ON, all: AUTO_APPROVAL_ALL }
+export { AUTO_APPROVAL_ALL, AUTO_APPROVAL_LABELS, AUTO_APPROVAL_OFF, AUTO_APPROVAL_ON, AUTO_APPROVAL_SHADOW, AUTO_APPROVAL_TITLES } from '../../../shared/autopilot/auto-approval-words'
 
 /** The line beside each position in the menu: where it acts, then what it does with a permission request. */
 export const AUTO_APPROVAL_DETAILS: Readonly<Record<AutoApprovalMode, string>> = {

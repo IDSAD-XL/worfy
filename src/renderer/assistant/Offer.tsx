@@ -18,7 +18,7 @@ export const OFFER_FOOT = 'worfy asks once. Later: Settings → Assistant.'
 export const OFFER_ACCEPT = 'Turn on and meet'
 export const OFFER_DECLINE = 'Not now'
 
-const DOES = ['Lists what waits for you, with the reason', 'Continues Sessions after the Limits reset', 'Checks Slack and Jira in your work hours', 'Answers questions about worfy']
+const DOES = ['Lists what waits for you, with the reason', 'Continues Sessions after the Limits reset', 'Checks Slack and Jira in your work hours', 'Looks things up and does what you ask in its chat']
 const NEVER = ['Writes code or queues Epics', 'Posts outside worfy: only your Send does', 'Changes settings without your Apply', 'Starts a Session you haven’t read']
 
 /** What it does and never does, and what it uses. */
@@ -40,7 +40,7 @@ export function OfferDetails(): ReactElement {
           </ul>
         </div>
         <div>
-          <h4>It never</h4>
+          <h4>On its own it never</h4>
           <ul>
             {NEVER.map((line) => (
               <li key={line}>
