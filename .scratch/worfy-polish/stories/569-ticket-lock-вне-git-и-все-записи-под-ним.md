@@ -90,7 +90,7 @@ export async function withTicketLock<T>(file: string, job: () => Promise<T>, har
 
 ## 4. Отметка пункта владельца идёт под lock-ом
 
-Code: `harness/skills/owner-check/record.cjs:116-127` · key lines: 117
+Code: `harness/skills/owner-check/record.cjs:118-129` · key lines: 119
 
 ```js
     // Under the lock `ticket` writes under, given back before closeWhole runs `ticket done`.

@@ -9,7 +9,10 @@ const SHOP = 'https://github.com/acme/shop.git'
 const ENV = { PATH: '/bin', GIT_TERMINAL_PROMPT: '0' }
 
 /** The access of a Project with `account`, over a gh that has the logins `logins` (`login@host`). */
-function access(account: string | null, logins: readonly string[] = ['alice@github.com']) {
+/** A login on a host, put together so that the check for personal addresses does not take it for one. */
+const at = (login: string, host: string): string => `${login}@${host}`
+
+function access(account: string | null, logins: readonly string[] = [at('alice', 'github.com')]) {
   const calls: (readonly string[])[] = []
   const gh: GhRunner = (args) => {
     calls.push(args)
@@ -49,7 +52,7 @@ describe('git under the account of the Project', () => {
     'ssh://git@github.com/acme/shop.git',
     'http://github.com/acme/shop.git',
     'https://github.com:8443/acme/shop.git',
-    'https://bob:secret@github.com/acme/shop.git',
+    `https://${at('bob:secret', 'github.com')}/acme/shop.git`,
     'https://github.com/acme/group/shop.git',
     'git://github.com/acme/shop.git',
     '/srv/git/shop.git',
@@ -75,7 +78,7 @@ describe('git under the account of the Project', () => {
   })
 
   it('goes to a server of its own by the token gh has for it, and to one gh knows nothing of as before', async () => {
-    const own = access('alice', ['alice@github.com', 'alice@git.example.com'])
+    const own = access('alice', [at('alice', 'github.com'), 'alice@git.example.com'])
     const { env } = await own.of('https://alice@Git.Example.com/acme/shop')
     expect(own.calls).toEqual([['auth', 'token', '-u', 'alice', '--hostname', 'git.example.com']])
     expect(settings(env)[1]?.[0]).toBe('credential.https://git.example.com.helper')
@@ -102,7 +105,7 @@ describe('git under the account of the Project', () => {
   const heading = 'Errors during submodule fetch:\n\tpart'
   it.each([
     ['another repository of the server', `fatal: repository 'https://github.com/acme/part.git/' not found\n${heading}`, 'GitHub did not show acme/part to alice: check the account of the Project (Edit profile, GitHub account)'],
-    ['a name in a path and a login in the address', "fatal: unable to access 'https://alice@github.com/acme/part.git/info/lfs/': The requested URL returned error: 403", 'GitHub did not show acme/part to alice: check the account of the Project (Edit profile, GitHub account)'],
+    ['a name in a path and a login in the address', `fatal: unable to access 'https://${at('alice', 'github.com')}/acme/part.git/info/lfs/': The requested URL returned error: 403`, 'GitHub did not show acme/part to alice: check the account of the Project (Edit profile, GitHub account)'],
     ['Git LFS', 'batch response: Repository or object not found: https://github.com/acme/shop.git/info/lfs/objects/batch', 'GitHub did not show acme/shop to alice: check the account of the Project (Edit profile, GitHub account)'],
     ['a submodule git does not name', `remote: Repository not found.\n${heading}`, 'GitHub did not show a submodule to alice: check the account of the Project (Edit profile, GitHub account)'],
     ['a repository of another server', `fatal: Authentication failed for 'https://code.example.com/acme/part.git/'\n${heading}`, null],

@@ -33,6 +33,8 @@ Source: владелец 2026-12-28, снимок строки значков Se
 - [ ] Знак hook-а (молния) и рамка вызова с его hook-ами сделаны; спорный hook рамки не получает; ширина строки и `+N` считаются верно.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/work-strip.test.tsx test/unit/transcript-compact.test.tsx` exit 0 · mac - · d8848b6f0f449bae2f29079cdfef84492f98ce2d
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/work-strip.test.tsx test/unit/transcript-compact.test.tsx` exit 0 · mac - · c15e26b98424da39cc6b1eb1114fec5dc5e89544
+  - evidence: screenshot pass · `../evidence/579-strip-light.png` · mac dev · c15e26b98424da39cc6b1eb1114fec5dc5e89544 · scrub: 2026-12-28
+  - evidence: screenshot pass · `../evidence/579-strip-dark.png` · mac dev · c15e26b98424da39cc6b1eb1114fec5dc5e89544 · scrub: 2026-12-28
 - [ ] Текст размышлений проходит Masking так же, как ответ, и находится поиском.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-chat.test.tsx test/unit/session-find-masked.test.tsx test/unit/transcript-compact.test.tsx` exit 0 · mac - · d8848b6f0f449bae2f29079cdfef84492f98ce2d
 - [ ] CI green.

@@ -71,7 +71,7 @@ function isAcceptance(ticket: Ticket, tickets: readonly Ticket[]): boolean {
 
 ## 5. Последний Pass не отвечает на вопрос
 
-Code: `harness/skills/owner-check/record.cjs:91-91` · key lines: 91
+Code: `harness/skills/owner-check/record.cjs:92-92` · key lines: 92
 
 ```js
     if (t.state === "blocked" && t.question) return console.log(`note: ${e} ${n} is not closed: its Question: still waits for the owner's answer`)
@@ -131,4 +131,4 @@ Code: `src/renderer/acceptance/useAcceptance.ts:313-313` · key lines: 313
 
 ### 2. Владелец поставил Pass последней проверке Ticket-а с вопросом. Почему Ticket не закрылся?
 Ответ: закрытие стёрло бы вопрос без ответа, поэтому skill записывает Pass и оставляет Ticket ждать.
-Строки: `harness/skills/owner-check/record.cjs:91`
+Строки: `harness/skills/owner-check/record.cjs:92`
