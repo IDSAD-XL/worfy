@@ -494,6 +494,7 @@ describe('Starts that overlap, and a start that fails', () => {
           throw new Error('Claude Code is not installed')
         },
         list: () => [],
+        leavingPids: () => [],
       },
       settings: new SessionSettingsStore((projectId) => join(scratch, 'data', projectId)),
       claude: () => Promise.resolve({ live: [], history: [] }),
@@ -1131,6 +1132,8 @@ describe('sessions.* channels', () => {
     ['sessions.resumable', { projectId: PROJECT, sessionIds: 'one' }, 'resumable'],
     ['sessions.views', {}, 'list'],
     ['sessions.close', { nodeId: null }, 'close'],
+    ['sessions.close', { nodeId: 'node-1', endTasks: -1 }, 'close'],
+    ['sessions.close', { nodeId: 'node-1', endTasks: true }, 'close'],
   ] as const)('%s rejects %j before the handler runs', async (channel, input, spy) => {
     const { call, spies } = await channels()
     const result = await call(channel, input)
@@ -1157,11 +1160,14 @@ describe('sessions.* channels', () => {
     })
     expect(await call('sessions.views', { projectId: PROJECT })).toStrictEqual({ ok: true, value: { views: [view] } })
     expect(await call('sessions.close', { nodeId: 'node-1', force: true })).toStrictEqual({ ok: true, value: undefined })
-    expect(spies.close).toHaveBeenCalledWith('node-1')
+    expect(spies.close).toHaveBeenCalledWith('node-1', undefined)
+    // How many background tasks the person agreed to end (worfy-polish ticket 539).
+    expect(await call('sessions.close', { nodeId: 'node-1', endTasks: 2 })).toStrictEqual({ ok: true, value: undefined })
+    expect(spies.close).toHaveBeenLastCalledWith('node-1', 2)
   })
 
-  it('answers the kind of a Product Session\'s view', async () => {
-    const product = { ...view, kind: 'product' }
+  it('answers the kind of a Product Session\'s view, and how many background tasks live', async () => {
+    const product = { ...view, kind: 'product', backgroundTasks: 1 }
     const { call } = await channels({ view: product })
     expect(await call('sessions.new', { projectId: PROJECT, kind: 'product' })).toStrictEqual({ ok: true, value: product })
     expect(await call('sessions.views', { projectId: PROJECT })).toStrictEqual({ ok: true, value: { views: [product] } })

@@ -370,7 +370,8 @@ does a branch git lists for a worktree at another path, one moved with `git work
 `<Project>` below is the one the run went in.
 Remove is refused, and the refusal stays in the dialog, for a run under way, a worktree a live Session still works in
 (Needs you handed it to a person), a run whose Session a message you wrote before a restart still waits for, during the run or
-once the Session was yours (open it with **Continue** on its Node first, see [A restart of worfy](#a-restart-of-worfy)), a folder outside `<Project>/.claude/worktrees/schedule-…` or a branch outside
+once the Session was yours (open it with **Continue** on its Node first, see [A restart of worfy](#a-restart-of-worfy)), a run of which worfy cannot
+read now whether such a message waits, a folder outside `<Project>/.claude/worktrees/schedule-…` or a branch outside
 `schedule/`, and a worktree whose HEAD no branch holds (a detached HEAD with commits, or a rebase stopped midway): put
 those commits on a branch first. The dialog of a run [over several repositories](#a-project-over-several-repositories)
 names everything that goes. Only a window of this Machine has the button: the channel is `local`.
@@ -541,6 +542,11 @@ is there, and everything there is held with it until **Send queued**. A Session 
 on that Node before worfy brought the message back gets it at once, held. While a message waits, the worktree of a run that was over as
 worfy went stays. Of an image only the name was kept, as in any Session ([Sessions](sessions.md)).
 
+While the system refuses worfy the file with these messages (`live-sessions.json`), it does not know whether one waits. A run
+that the restart cut off waits three seconds for the file. After that it is not continued: it ends Interrupted. The worktree of
+a run stays, also of one that was over, and Remove worktree is refused with the path of the file. When worfy can read the file later in the same run of the app, a message there gets its
+**Continue** at the next start, and the refusal says so ([Storage and diagnostics](storage-and-diagnostics.md#behaviour)).
+
 When the last task had ended before the quit and worfy only waited its 2 minutes for a turn after it, the run is
 over instead: it ends as its last turn did. A crash in these 2 minutes cuts it off. Its date was dealt with before it started, so it never gets a second run.
 
@@ -620,7 +626,8 @@ A window on a Linked machine shows that Machine's Schedules of the Projects it s
 while worfy is open there and that machine is awake." It has no New schedule, Edit, Run now, Resume or Delete. With Full
 access a card has Pause, and the pause reads "Paused from <this Machine>"; Resume is only on the Machine of the
 Schedule. With Read only there is no Pause. History opens with either level. A Schedule of a Project kept on its Machine
-only is not shown, nor is a run that went in such a Project before the Schedule moved. The prompt and the reasons in the History show placeholders in place of the values Masking hides
+only is not shown, nor is a run that went in such a Project before the Schedule moved. The prompt and the reasons in the History, also why a
+run went without the Project's skills, show placeholders in place of the values Masking hides
 ([Masking](masking.md)); the name of a Schedule goes as it is. A notification of a run that has a Session goes to the
 Linked machines as a note of that Session ([Link](link.md)).
 

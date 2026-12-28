@@ -529,6 +529,14 @@ export function appAccountLimits(): LimitsByAccount {
   return appAccounts
 }
 
+/**
+ * `query`, a request worfy starts by itself under the login of the first account, beside the Sessions (observe): what it
+ * is told of the Limits, a refusal above all, reaches the app's Limits, or the next one would ask in vain (worfy-polish 519).
+ */
+export function observedByLimits<T extends object>(query: T): T {
+  return observeMessages(query, (message) => appLimits().recordSdkMessage(message))
+}
+
 /** The app's tracker of `account` (appAccountLimits): of the first account of each Vendor when none is named. */
 export function appLimits(account?: string | null): LimitsTracker {
   return appAccountLimits().of(account)

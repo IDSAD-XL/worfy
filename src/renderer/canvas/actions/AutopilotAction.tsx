@@ -695,8 +695,9 @@ function Autopilot({ projectId, root, epic, tickets }: Extract<SlotProps['subjec
   const pending = mine ? pendingKind : undefined
   const running = state?.status === 'running' || state?.status === 'waiting'
   const stopping = running && state?.stopping === true
-  // After a stopped run of this Epic, the Tickets it left resumable count as ready while still in work.
-  const wave = useRunWaveState(projectId, epic.epic, tickets, true, mine && !running ? (state?.resumable ?? []) : [])
+  // After a stopped run of this Epic, the Tickets it left resumable count as ready while still in work, also once other Epics have run.
+  const left = mine ? state?.resumable : state?.left?.find((each) => each.epic === epic.epic)?.tickets
+  const wave = useRunWaveState(projectId, epic.epic, tickets, true, running ? [] : (left ?? []))
   const line = mine && state !== undefined ? autopilotStatusLine(state) : null
   const refusal = useAutopilotStore((store) => store.elsewhere[projectId])
   const refused = refusal !== undefined && refusal.epic === epic.epic && !running ? refusal : undefined

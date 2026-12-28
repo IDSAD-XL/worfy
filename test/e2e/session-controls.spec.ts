@@ -447,9 +447,9 @@ test('on the default model the pickers do not make the bar under the input field
     }
     await window.emulateMedia({ colorScheme: null })
 
-    // Other windows, down to the smallest, with the sidebar shown and hidden: never a line more.
-    for (const sidebar of ['shown', 'hidden'] as const) {
-      if (sidebar === 'hidden') await window.getByRole('button', { name: 'Hide sidebar' }).click()
+    // Other windows, down to the smallest, with the sidebar shown and collapsed: never a line more.
+    for (const sidebar of ['shown', 'collapsed'] as const) {
+      if (sidebar === 'collapsed') await window.getByRole('button', { name: 'Collapse sidebar' }).click()
       for (const [width, height] of [
         [1280, 800],
         [1200, 800],
@@ -471,7 +471,7 @@ test('on the default model the pickers do not make the bar under the input field
     await expect(model).toHaveText('ModelDefault (recommended)')
     await expect(model).toHaveAttribute('title', 'Default (recommended)')
 
-    // The sidebar hidden, the window wide again: the pickers stand in one line with the hint and
+    // The sidebar collapsed, the window wide again: the pickers stand in one line with the hint and
     // the spacer. The room of that line is theirs first: the spacer gets none while a value is cut.
     await resize(1280, 800)
     const width = (locator: Locator): Promise<number> => locator.evaluate((element) => element.getBoundingClientRect().width)
@@ -539,9 +539,9 @@ test('a caption "Model" or "Permissions" goes when a value would be cut with it,
     for (const [sidebar, width, height] of [
       ['shown', 1000, 600],
       ['shown', 960, 520],
-      ['hidden', 1920, 1080],
+      ['collapsed', 1920, 1080],
     ] as const) {
-      if (sidebar === 'hidden') await window.getByRole('button', { name: 'Hide sidebar' }).click()
+      if (sidebar === 'collapsed') await window.getByRole('button', { name: 'Collapse sidebar' }).click()
       await resizeWindow(app, bar, width, height)
       await frames()
       const where = `${width}×${height}, the sidebar ${sidebar}`

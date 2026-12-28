@@ -12,7 +12,7 @@ const NEXT = { text: 'and the docs', files: ['/repo/notes.md'], images: [] }
 
 function world(left: LiveSession | null) {
   const steps: string[] = []
-  const live = { runQueue: () => left, releaseRun: vi.fn(() => void steps.push('release')) }
+  const live = { notRead: () => false, runQueue: (): LiveSession | null => left, releaseRun: vi.fn(() => void steps.push('release')) }
   const nodes = { interrupted: vi.fn<(projectId: string, nodeId: string, mark: RestartMark) => void>() }
   const session = { adoptQueue: vi.fn(() => void steps.push('adopt')), notice: vi.fn() }
   const log = vi.fn()
@@ -50,6 +50,19 @@ describe('runQueues', () => {
     expect(queues.waits('p1', 'node-run')).toBe(false)
     queues.give('p1', 'node-run', session)
     queues.hold('p1', 'node-run')
+    expect([live.releaseRun, nodes.interrupted, session.adoptQueue].flatMap((each) => each.mock.calls)).toEqual([])
+  })
+
+  it('while live-sessions.json cannot be read a message counts as waiting, and nothing is held or let go (worfy-polish ticket 521)', () => {
+    const { queues, live, nodes, session, log } = world(null)
+    live.notRead = () => true
+    live.runQueue = () => {
+      throw new Error('live-sessions.json of p1 cannot be read')
+    }
+    expect(queues.waits('p1', 'node-run')).toBe(true)
+    expect(() => queues.give('p1', 'node-run', session)).toThrow('cannot be read')
+    queues.hold('p1', 'node-run')
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('waits for the next start'), expect.anything())
     expect([live.releaseRun, nodes.interrupted, session.adoptQueue].flatMap((each) => each.mock.calls)).toEqual([])
   })
 

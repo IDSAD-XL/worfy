@@ -107,6 +107,34 @@ export class History {
     return this.future.length > 0
   }
 
+  /** The step ⌘Z would undo now. */
+  get latest(): HistoryStep | undefined {
+    return this.past.at(-1)
+  }
+
+  /**
+   * Undoes `step` alone, wherever it stands among the steps done: the Undo of a toast, which names its own action. An
+   * undone step leaves the history, and so does one whose Nodes another screen changed since: false then, as for a step
+   * that is not there any more, and nothing is sent. Else resolves to undefined, or to the reason it was refused: a
+   * read-only screen, or main's own. A refused step stays where it was, for ⌘Z.
+   */
+  undoStep(step: HistoryStep): Promise<string | undefined | false> {
+    const next = this.queue.then(async () => {
+      if (!this.past.includes(step)) return false
+      const readOnly = readOnlyNow()
+      if (readOnly !== null) return readOnly
+      const stale = step.stale?.() === true
+      const error = stale ? undefined : await step.undo()
+      if (error !== undefined) return error
+      // A step pushed meanwhile may have taken this one out by the depth.
+      this.past = this.past.filter((each) => each !== step)
+      step.drop?.()
+      return stale ? false : undefined
+    })
+    this.queue = next.catch(() => undefined)
+    return next
+  }
+
   /** How many steps can be undone now. */
   get size(): number {
     return this.past.length
@@ -598,7 +626,9 @@ export function inverseOf(layout: Layout, op: LayoutOpInput, options: RecordOpti
       const node = nodeOf(layout, id)
       return node === undefined ? [] : [{ id, x: node.x, y: node.y }]
     })
-    return moves.length === 0 ? undefined : { op: 'moveMany', moves }
+    // The undo of a layout command (Tidy up, Arrange by Epic) is no more the user's work with each Node than the command
+    // was: marked as it was, it does not start the archive's clock of every Session again (ADR-0076; worfy-polish ticket 553).
+    return moves.length === 0 ? undefined : { op: 'moveMany', ...(op.arrange === true ? { arrange: true as const } : {}), moves }
   }
   const before = nodeOf(layout, op.id)
   if (before === undefined) return undefined

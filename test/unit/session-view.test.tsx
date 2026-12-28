@@ -571,11 +571,11 @@ describe('MessageInput', () => {
     expect(field.value).toBe('typed')
   })
 
-  it('while the Session is busy, shows Interrupt (Escape too) and Return queues the message', async () => {
+  it('while the Session is busy, shows Interrupt (Escape is not its key) and Return queues the message', async () => {
     const { field, onSend, onInterrupt } = await mountInput({ busy: true })
     fireEvent.click(screen.getByTestId('input-interrupt'))
     fireEvent.keyDown(field, { key: 'Escape' })
-    expect(onInterrupt).toHaveBeenCalledTimes(2)
+    expect(onInterrupt).toHaveBeenCalledTimes(1)
     expect(screen.getByText('Return to queue')).toBeTruthy()
     expect(screen.getByTestId('input-send').getAttribute('aria-label')).toBe('Queue message')
     fireEvent.change(field, { target: { value: 'later' } })
@@ -1502,6 +1502,68 @@ describe('SessionPanel', () => {
     expect(field.value).toBe('')
   })
 
+  // worfy-polish ticket 539: after «Stop Sessions and change» of the Project's account a message to the Orchestrator failed.
+  describe('a message to a Session that was closed', () => {
+    const type = async (name: string, message: string) => {
+      const field = screen.getByRole<HTMLTextAreaElement>('textbox', { name })
+      fireEvent.change(field, { target: { value: message } })
+      await act(async () => {
+        fireEvent.keyDown(field, { key: 'Enter' })
+      })
+      return field
+    }
+    const given = (...channels: string[]) => asked.filter((each) => channels.includes(each.channel))
+
+    it('the Orchestrator is opened first, and the message goes to the Session it opened', async () => {
+      answers['orchestrator.view'] = () => ({ view: view({ state: 'closed' }) })
+      answers['orchestrator.open'] = () => view({ sessionId: 'opened-2', state: 'starting', version: 2 })
+      await mountPanel()
+      const before = asked.length
+      await type('Message Orchestrator', 'go on')
+      expect(asked.slice(before).filter((each) => ['orchestrator.open', 'agent.send'].includes(each.channel))).toEqual([
+        { channel: 'orchestrator.open', input: { projectId: 'alpha' } },
+        { channel: 'agent.send', input: { sessionId: 'opened-2', text: 'go on' } },
+      ])
+    })
+
+    it('one that does not open: the field says why and keeps the message, and nothing is sent', async () => {
+      answers['orchestrator.view'] = () => ({ view: view({ state: 'closed' }) })
+      await mountPanel()
+      delete answers['orchestrator.open']
+      const field = await type('Message Orchestrator', 'go on')
+      expect(screen.getByRole('alert').textContent).toBe('no orchestrator.open')
+      expect(field.value).toBe('go on')
+      expect(given('agent.send')).toEqual([])
+    })
+
+    it('a Session Node is resumed first, as its Node on the Canvas does', async () => {
+      answers['orchestrator.view'] = () => ({ view: null })
+      const node = { projectId: 'alpha', nodeId: 'node-1', vendor: 'claude' as const, sessionId: 'live-1', sdkSessionId: 'live-1', state: 'closed' as const, error: null, cwd: '/p', model: 'claude-opus-5-5', version: 1 }
+      answers['sessions.start'] = () => ({ ...node, sessionId: 'pending-9', state: 'starting', version: 2 })
+      const guard = renderGuard()
+      const { SessionPanel } = await import('../../src/renderer/session/SessionView')
+      const nodeSessions = await import('../../src/renderer/session/node-sessions')
+      guard()
+      nodeSessions.acceptSessionNodeView(node)
+      render(<SessionPanel projectId="alpha" projectName="alpha" nodeId="node-1" blocks={[]} />)
+      await screen.findByText('claude-opus-5-5')
+      await type('Message Session', 'go on')
+      expect(given('sessions.start', 'agent.send')).toEqual([
+        { channel: 'sessions.start', input: { projectId: 'alpha', nodeId: 'node-1' } },
+        { channel: 'agent.send', input: { sessionId: 'pending-9', text: 'go on' } },
+      ])
+    })
+
+    it('a side question starts nothing', async () => {
+      answers['orchestrator.view'] = () => ({ view: view({ state: 'closed' }) })
+      await mountPanel()
+      const before = asked.length
+      await type('Message Orchestrator', '/btw What broke?')
+      expect(asked.slice(before).map((each) => each.channel)).not.toContain('orchestrator.open')
+      expect(given('agent.send')).toEqual([])
+    })
+  })
+
   // worfy-polish ticket 319: the field knows a lost answer by the error as the link gives it.
   it('a message whose answer the link lost: the field says it may have been sent', async () => {
     const bridge = (globalThis as unknown as { worfy: { invoke: (channel: string, input: unknown) => Promise<unknown> } }).worfy
@@ -1836,15 +1898,16 @@ describe('SessionPanel', () => {
     })
 
     // worfy-product-session ticket 27 (Q3 of the owner's decisions of 2026-11-09): the prototype's violet label in
-    // place of the icon, the Session picker and Interrupt kept, no layout switch; no advice — no share and no divider.
-    it('the header of a Product Session carries the violet label, keeps the picker and Interrupt, and shows no share while there is no advice', async () => {
+    // place of the icon, Interrupt kept, no layout switch; no advice — no share and no divider. The Session picker went
+    // to the row of tabs over the view (worfy-polish ticket 552).
+    it('the header of a Product Session carries the violet label, keeps Interrupt, has no Session picker, and shows no share while there is no advice', async () => {
       answers['product.share'] = () => ({ mindMap: { accepted: 0, rejected: 0, pending: 0 }, critic: { accepted: 0, rejected: 0, pending: 0 }, skipped: [] })
       await mountKind('product')
       const header = screen.getByRole('banner')
       expect(within(header).getByTestId('product-session-label').textContent).toBe('Product Session')
       expect(header.querySelector('.w-session__icon')).toBeNull()
       expect(within(header).getByTestId('session-interrupt')).toBeTruthy()
-      expect(within(header).getByTestId('session-picker')).toBeTruthy()
+      expect(within(header).queryByRole('combobox')).toBeNull()
       await vi.waitFor(() => expect(asked.some((each) => each.channel === 'product.share')).toBe(true))
       await act(async () => {
         await new Promise((resolve) => setTimeout(resolve, 0))
@@ -1854,25 +1917,12 @@ describe('SessionPanel', () => {
       expect(within(header).queryByText(/50 \/ 50|60 \/ 40/u)).toBeNull()
     })
 
-    // worfy-polish ticket 137 (the owner's screenshot of 2026-11-20): in a narrow header the picker shrank to an empty
-    // box. The picker keeps 140 px and names the Session in a kit tooltip; the share gives way first, its divider with
-    // it; the state chip keeps its word in an element of its own, which a narrow header hides from sight only.
-    it('a narrow Product Session header: the picker keeps 140 px and its name in a kit tooltip, the share gives way first, the chip keeps its word', async () => {
+    // worfy-polish ticket 137 (the owner's screenshot of 2026-11-20): in a narrow header the share of advice gives way
+    // first, its divider with it; the state chip keeps its word in an element of its own, which a narrow header hides
+    // from sight only. The widths are the e2e's (product-session.spec.ts, «a narrow Product Session header»).
+    it('a narrow Product Session header: the share gives way first, the chip keeps its word', async () => {
       await mountKind('product')
       const header = screen.getByRole('banner')
-      const picker = within(header).getByTestId('session-picker')
-      // The 140 px floor is a rule of a Product Session's header (session.css), which jsdom does not apply: here only
-      // the class it hangs on; the e2e (product-session.spec.ts, «a narrow Product Session header») guards the width.
-      expect(picker.classList.contains('w-session__picker')).toBe(true)
-      expect(picker.closest('.w-session--product')).not.toBeNull()
-      expect(picker.style.minWidth).toBe('')
-      const name = picker.querySelector('.w-select__value')?.textContent ?? ''
-      expect(name).not.toBe('')
-      expect(picker.getAttribute('data-kit-hint')).toBe(name)
-      expect(picker.getAttribute('aria-description')).toBe(name)
-      expect(picker.hasAttribute('title')).toBe(false)
-      expect(picker.getAttribute('aria-label')).toBe('Session')
-
       await vi.waitFor(() => expect(within(header).getByTestId('product-session-accepted')).toBeTruthy())
       const share = within(header).getByTestId('product-session-advice')
       expect(share.classList.contains('w-session__advice')).toBe(true)
@@ -1954,18 +2004,20 @@ describe('SessionPanel', () => {
 
     // worfy-polish ticket 133 (owner 2026-11-20): the header's Interrupt stops the turn, so the field's line has no
     // Interrupt of its own; Send is an icon button named «Send» whose tooltip names the key.
-    it('a Product Session\'s field has no Interrupt during a turn: the header has it, Esc in the field still interrupts', async () => {
+    it('a Product Session\'s field has no Interrupt during a turn: the header has it, names no key, and Esc in the field interrupts nothing', async () => {
       await mountKind('product', 'busy')
       const input = screen.getByTestId('message-input')
       expect(within(input).queryByTestId('input-interrupt')).toBeNull()
       expect(within(input).queryByText('Interrupt')).toBeNull()
       const header = within(screen.getByRole('banner')).getByTestId<HTMLButtonElement>('session-interrupt')
       expect(header.disabled).toBe(false)
+      expect(header.textContent).toBe('Interrupt')
+      const interrupts = () => asked.filter((each) => each.channel === 'agent.interrupt')
+      const field = within(input).getByRole('textbox', { name: 'Message Product Session' })
+      for (let press = 0; press < 10; press++) fireEvent.keyDown(field, { key: 'Escape' })
+      expect(interrupts()).toEqual([])
       fireEvent.click(header)
-      expect(asked).toContainEqual({ channel: 'agent.interrupt', input: { sessionId: 'live-1' } })
-      const before = asked.filter((each) => each.channel === 'agent.interrupt').length
-      fireEvent.keyDown(within(input).getByRole('textbox', { name: 'Message Product Session' }), { key: 'Escape' })
-      expect(asked.filter((each) => each.channel === 'agent.interrupt').length).toBe(before + 1)
+      expect(interrupts()).toEqual([{ channel: 'agent.interrupt', input: { sessionId: 'live-1' } }])
     })
 
     it.each(['idle', 'busy'] as const)('a Product Session\'s Send (%s) is an icon button named «Send», its tooltip names the key; Return sends (queues during a turn)', async (state) => {

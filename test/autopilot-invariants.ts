@@ -159,21 +159,30 @@ export const ghOnlyReads: Rule = (input) =>
  */
 const NO_LAST_READ = new Set(['user-force-stop', 'app-quit', 'discarded'])
 
+/** The lines from which on a run may say once more by which claim it has a Ticket. */
+const CLAIMS_ANEW = new Set<JournalEvent['kind']>(['run-started', 'run-continued', 'wave-started'])
+
 /**
  * The run's events without the `ticket-status` lines that say no change but the claim the run has a Ticket by (claims.ts, worfy-polish
- * ticket 511): one that repeats the claim the Ticket had, among those right after run-started or run-continued, or right before
- * side-effects-checked, or with `unread` (its worktree branch could not be read). The claim it had is that of the run's last such line, or before its first one the one `hadBefore` says.
+ * ticket 511). Such a line repeats the claim the Ticket had: that of the run's last line of it, or before its first one the one `hadBefore`
+ * says. Let through are the one right before the side-effects-checked of that Ticket and, once per Ticket from a line of CLAIMS_ANEW to
+ * the next (worfy-polish ticket 517), one among those right after run-started or run-continued, or with `unread` (its worktree branch could not be read).
  */
 function withoutKnownClaims(events: readonly JournalEvent[], hadBefore: (ticket: string) => boolean): JournalEvent[] {
   const state = new Map<string, TicketStatusState>()
+  const repeated = new Set<string>()
   return events.filter((event, index) => {
+    if (CLAIMS_ANEW.has(event.kind)) repeated.clear()
     if (event.kind !== 'ticket-status') return true
     const before = state.get(event.ticket)
     state.set(event.ticket, event.state)
     if (event.state !== 'claimed' || (before === undefined ? !hadBefore(event.ticket) : before !== 'claimed')) return true
+    const next = events[index + 1]
+    if (next?.kind === 'side-effects-checked' && next.ticket === event.ticket) return false
     const begun = events.slice(0, index).findLast((each) => each.kind !== 'ticket-status')?.kind
-    const next = events.slice(index).find((each) => each.kind !== 'ticket-status')
-    return !(event.unread === true || begun === 'run-started' || begun === 'run-continued' || (next?.kind === 'side-effects-checked' && next.ticket === event.ticket))
+    if (repeated.has(event.ticket) || !(event.unread === true || begun === 'run-started' || begun === 'run-continued')) return true
+    repeated.add(event.ticket)
+    return false
   })
 }
 

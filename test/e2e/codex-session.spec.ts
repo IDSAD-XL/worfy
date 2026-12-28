@@ -185,14 +185,13 @@ test('a Codex Session on Default: the tooltips of its pickers name the default m
     expect(sent().filter((message) => message.method === 'turn/start').map((message) => message.params?.['model'])).toEqual([undefined])
     await screenshots(window, 'codex-default-header', view.locator('.w-session__header'))
 
-    // At the default window, 1280 px (src/shared/window/bounds.ts), the header has room for the Session picker's
-    // floor of 140 px at least (session.css), and Interrupt stays inside.
+    // At the default window, 1280 px (src/shared/window/bounds.ts), the header keeps its title whole and Interrupt inside.
     await launched.app.evaluate(({ BrowserWindow }) => {
       const [win] = BrowserWindow.getAllWindows()
       win?.setContentSize(1280, win.getContentSize()[1] ?? 800)
     })
     await expect.poll(() => window.evaluate(() => (globalThis as unknown as { innerWidth: number }).innerWidth)).toBe(1280)
-    await expect.poll(async () => (await view.getByTestId('session-picker').boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(139)
+    await expect.poll(() => view.locator('.w-session__title').evaluate((title) => title.scrollWidth <= title.clientWidth)).toBe(true)
     const header = await view.locator('.w-session__header').boundingBox()
     const interrupt = await view.getByTestId('session-interrupt').boundingBox()
     if (header === null || interrupt === null) throw new Error('the header or Interrupt has no box')

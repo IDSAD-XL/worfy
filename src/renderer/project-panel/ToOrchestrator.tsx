@@ -6,9 +6,9 @@ import { goToOrchestrator } from './go-to-orchestrator'
 // palette's "Go to Orchestrator" goes (navigation.ts, openOrchestrator): the Session view on the Orchestrator, which
 // main starts again if it is down. A refusal says why in a toast (go-to-orchestrator.ts).
 //
-// In the default window of 1280 px the header has little room to spare, and the Session's name needs it. So the button is
+// The header beside the sidebar has little room to spare, and the title needs it. So the button is
 // the arrow alone, 24 px, standing where a plain Session's icon stood (SessionView.tsx), and the word «Orchestrator»
-// shows only in a header 1300 px wide or more (session.css, `w-session-bar`); the name and the tooltip always say it.
+// shows only in a header 1200 px wide or more (session.css, `w-session-bar`); the name and the tooltip always say it.
 
 export function ToOrchestrator({ projectId }: { projectId: string }) {
   return (

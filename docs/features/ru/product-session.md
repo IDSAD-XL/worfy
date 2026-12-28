@@ -29,12 +29,12 @@ Product Session предлагает и никогда не ставит Epic в
 
 **Экран.** Session view у Product Session построен так, как его рисует прототип владельца. В шапке высотой
 48 px, на фоне панели инструментов, — фиолетовая метка «Product Session», «Product Session» и тема Mind map (пока темы
-нет — имя Project-а), Vendor, состояние, переключатель Session, доля принятых советов (см. последний раздел) и Interrupt.
+нет — имя Project-а), Vendor, состояние, доля принятых советов (см. последний раздел) и Interrupt. Над ней, как над
+каждой Session, стоят вкладки открытых Session-ов ([Sessions](sessions.md)).
 Доля видна, только когда у Project-а есть советы, решённые или нет. Model, Effort, Permissions, Cost, «Detailed»,
 переключателя раскладки и «← Orchestrator» в ней нет: в шапке нет значка, вместо которого стояла бы эта стрелка, а место,
 которое она занимала, отдано доле. Когда шапке не хватает места, первой уступает доля: она кончается на «…», а в узкой
-шапке её нет. Переключатель Session не бывает уже 140 px и показывает имя Session; длинное имя кончается на «…», а целиком
-оно в tooltip. Шапка ещё уже показывает состояние одним значком, а слово — в tooltip и для screen reader-а; самая узкая
+шапке её нет. Шапка ещё уже показывает состояние одним значком, а слово — в tooltip и для screen reader-а; самая узкая
 оставляет Vendor заголовку чата, поэтому Interrupt виден и в самом маленьком окне. Тело — три части рядом:
 
 | Часть | Что в ней |
@@ -119,7 +119,7 @@ Product Session предлагает и никогда не ставит Epic в
   «Load earlier» не ищется, и строка поиска тогда пишет «Earlier messages not loaded».
 - Строка ввода — в одну линию, как в прототипе: кнопка прикрепления, поле шрифтом интерфейса и кнопка Send со значком
   (стрелка, имя «Send», tooltip «Send (⏎)»). Обе кнопки высотой с поле в одну линию и остаются у его нижнего края, когда
-  поле растёт. Своего Interrupt в строке нет: ход останавливает Interrupt в шапке, как и Esc в поле. Return отправляет, а
+  поле растёт. Своего Interrupt в строке нет: ход останавливает Interrupt в шапке, клавиши для этого нет. Return отправляет, а
   во время хода ставит сообщение в очередь. Файл или картинку можно прикрепить, как и раньше. Pickers, context meter, чипа
   очереди и подсказок нет.
 - Сообщение, отправленное во время хода, ждёт в очереди Session, и чат сразу показывает его: пузырь владельца,
@@ -285,7 +285,7 @@ checkout-а, если сообщение, чей скрипт запущен, е
 | `src/shared/product/paths.ts` | `productFolder` и имена в папке темы |
 | `src/renderer/shell/sidebar/SessionsSection.tsx`, `src/renderer/palette/commands.ts` | Два входа «New Product Session» |
 | `src/renderer/session/SessionView.tsx`, `src/renderer/session/ProductSessionPanel.tsx` | Шапка, тело, заголовок чата и полоса агентов |
-| `src/renderer/session/SessionPicker.tsx`, `src/renderer/session/SessionStateChip.tsx`, `src/renderer/session/session.css` | Шапка, которой не хватает места: наименьшая ширина переключателя и его tooltip, слово чипа состояния, что уступает место и в каком порядке |
+| `src/renderer/session/SessionStateChip.tsx`, `src/renderer/session/session.css` | Шапка, которой не хватает места: слово чипа состояния, что уступает место и в каком порядке |
 | `src/renderer/session/ProductAgentsList.tsx`, `src/renderer/session/product-agents.ts` | Список агентов: имена, состояния, возражения критика |
 | `src/renderer/session/ProductRailPanels.tsx` | Панели Critic, Idea generator и Drafts полосы |
 | `src/renderer/session/product-session.ts` | `shownInProductChat`: какие строки показывает чат; какие пункты строки ввода убраны; `chatQueue`: очередь, как её рисует чат |
@@ -316,7 +316,7 @@ checkout-а, если сообщение, чей скрипт запущен, е
   её четыре панели и Node.
 - `test/e2e/new-product-session.spec.ts`: вход из Command palette в работающем приложении.
 - `test/e2e/product-session.spec.ts`: среди прочего шапка от широкого до самого маленького окна: первой уступает доля,
-  переключатель сохраняет имя, Interrupt остаётся внутри.
+  заголовок сохраняет ширину, Interrupt остаётся внутри.
 - `test/e2e/product-session.spec.ts` (карточки вопросов и разрешений), `test/unit/waiting-requests.test.tsx`,
   `test/contract/permissions.test.ts` (`agent.requests`): карточки Session и её Subagent-ов в узком чате и открытые
   запросы, о которых перезагруженное окно спрашивает main.

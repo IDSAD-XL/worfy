@@ -90,7 +90,7 @@ folders in one process.
 Both windows then say `Linked with <name>`, and each Machine lists the other under Machines. The link works both ways,
 so the second side does not link again. The window lists a Machine that is already linked as "Already linked", with no
 way to link it, and says which switch to turn on over there. A new link starts with access Off on both sides.
-Hiding the sidebar (⌘B) leaves the window open with the address and the code typed in it.
+Collapsing the sidebar (⌘B) leaves the window open with the address and the code typed in it.
 
 **The addresses.** The window shows this Machine's local-network addresses and its Tailscale ones, which have a mark.
 While "Link through Tailscale" is off the server takes nobody over those: they come last, and the tooltip of the mark
@@ -195,7 +195,9 @@ no "disconnected", and the journal on each side notes which connection was repla
 no answer is shown in the window as a refusal, and the address and the open connections stay as they were.
 
 **Remove** always asks first, and the focus starts on Cancel. It forgets the Machine here at once, including its
-access level and tokens. The other side loses the link at once when connected, otherwise on its next connection, when
+access level and tokens. When the disk refuses to write the list, Remove says so and the Machine stays in it, with its
+access off; Remove again takes it out. When it refuses the settings of the link as well (`settings.json`), the access
+stays as it was too. The other side loses the link at once when connected, otherwise on its next connection, when
 it gets a refusal and forgets this Machine too. After the last Linked machine is removed the server stays open for under
 two minutes, only to give that refusal; quitting worfy does not wait for it. A Machine that is off or away for longer
 shows this computer as Offline until it removes it too or "Link a machine" opens here. Linking again takes a new code.
@@ -441,7 +443,12 @@ The Tailscale CLI is looked for on the Path, then in the Tailscale folder under 
   touch the link made since.
 - **An address is only a hint.** A Bonjour announcement or an address typed by hand proves nothing until the
   remembered certificate answers there. An incoming connection that passed the checks updates the remembered address
-  too. The `.local` name is learnt only from an announcement at the address of an open connection.
+  too. The `.local` name is learnt only from an announcement at the address of an open connection. When the disk refuses
+  the write (it is full, or an antivirus holds the file), the connection is taken all the same: the address counts in
+  memory, the log says why, and the next connection writes it. Any other error while a connection is taken closes it, so
+  a Machine is never shown online with nothing to answer its calls.
+- **Linking again is all or nothing.** The earlier link, its token and its open connection stay as they were when the
+  disk refuses the new one; only its access may be off by then.
 - **One connection per Machine carries the calls.** Both sides dial, so two connections may be open, and a Machine is
   online while any is; Change address… closes all but its own. Calls go over one, and only its events are passed on.
   A service message, such as a change of access or a note, goes over the newest open connection: an older one may
@@ -552,7 +559,8 @@ of everything it subscribed to there with a call that has a closing one, such as
   (a late last message, a link not confirmed, the window closed on the typing side), `test/contract/link-by-name.test.ts`
   (names, also with several addresses), `test/contract/link-server.test.ts` (the
   certificate, the checks before the handshake, revoke, the heartbeat, size limits),
-  `test/contract/link-remove-unaware.test.ts` (Remove of a Machine that is not connected),
+  `test/contract/link-refused-write.test.ts` (`linked.json` that cannot be written while a Machine connects, is given an
+  address, is linked again or is removed), `test/contract/link-remove-unaware.test.ts` (Remove of a Machine that is not connected),
   `test/contract/link-connections.test.ts` (keeping the connection, the switches, Bonjour, retry timing, quit),
   `test/contract/link-access.test.ts` (levels and refusals), `test/contract/link-reconnect.test.ts` (dials, names, the
   Windows firewall hint, "Certificate changed" and Health check), `test/contract/link-window-state.test.ts` (new

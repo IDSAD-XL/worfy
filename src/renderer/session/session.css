@@ -59,7 +59,7 @@
   display: none;
 }
 
-@container w-session-bar (width >= 1270px) {
+@container w-session-bar (width >= 1170px) {
   .w-session__button.w-session__to-orchestrator {
     width: auto;
     padding: 0 9px 0 7px;
@@ -119,12 +119,7 @@
   line-height: 19px;
   font-weight: 600;
   white-space: nowrap;
-  /*
-   * A header short of room never cuts the buttons at its right end (Detailed, Interrupt): the Session
-   * picker gives way first, down to its floor (.w-session__picker), the title only once that is not
-   * enough. Shrink is weighed by size, so the picker's weight dwarfs the title's: a few pixels of
-   * overflow round to none on the title.
-   */
+  /* A header short of room never cuts the buttons at its right end (Detailed, Interrupt): the title gives way. */
   flex-shrink: 1;
   min-width: 0;
   overflow: hidden;
@@ -134,15 +129,6 @@
 .w-session__dot {
   color: var(--text-muted);
   font-weight: 400;
-}
-
-/* The Session picker (SessionPicker.tsx): as wide as its Session's name up to 420 px, the room the model, the effort and
-   the permission mode had in the header (worfy-polish ticket 559); short of room it ends in «…» and stops at 140 px,
-   never an empty box (ticket 137). Two classes: theme/select.css sets the widths of every Select. */
-.w-session__header .w-session__picker {
-  flex: 0 10000 auto;
-  min-width: 140px;
-  max-width: 420px;
 }
 
 .w-session__divider {
@@ -184,16 +170,10 @@
 /*
  * A Product Session's header short of room (worfy-polish ticket 137, the owner's screenshot of 2026-11-20).
  * The share of accepted advice, with its divider, gives way first: its shrink weight dwarfs every other one,
- * so it ends in «…» while the Session picker keeps its width; the picker then shrinks to its floor of 140 px
- * (`.w-session__picker` above), never to an empty box. A narrower header drops the share altogether, then shows the
+ * so it ends in «…» while the title keeps its width. A narrower header drops the share altogether, then shows the
  * state chip as its icon alone (the word stays for a screen reader and in the chip's kit tooltip), and the
  * narrowest drops the Vendor, so Interrupt stays inside the header down to the smallest window.
  */
-/* The share of advice stands in this header: the picker leaves it the room. */
-.w-session--product .w-session__header .w-session__picker {
-  max-width: 240px;
-}
-
 .w-session__advice {
   display: inline-flex;
   align-items: center;
@@ -217,7 +197,7 @@
   flex: none;
 }
 
-@container w-session-header (width < 800px) {
+@container w-session-header (width < 760px) {
   .w-session__advice {
     display: none;
   }
@@ -242,9 +222,9 @@
   }
 }
 
-/* The other Sessions' header in a small window beside the sidebar: the Vendor goes (the rail and the pickers name it),
-   the state chip is its icon alone, as above, and in the smallest window the picker is narrower, so Interrupt stays inside. */
-@container w-session-bar (width < 760px) {
+/* The other Sessions' header in the smallest window beside the sidebar: the Vendor goes (the rail names it) and the
+   state chip is its icon alone, as above, so the title keeps some room and Interrupt stays inside. */
+@container w-session-bar (width < 670px) {
   .w-session:not(.w-session--product) .w-session__vendor {
     display: none;
   }
@@ -256,12 +236,6 @@
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
-  }
-}
-
-@container w-session-bar (width < 640px) {
-  .w-session:not(.w-session--product) .w-session__header .w-session__picker {
-    min-width: 90px;
   }
 }
 
@@ -279,7 +253,7 @@
   height: var(--w-session-button-height);
   flex: none;
   box-sizing: border-box;
-  padding: 0 5px 0 9px;
+  padding: 0 9px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-button);
   background: var(--surface);
@@ -312,13 +286,13 @@
   display: none;
 }
 
-/* The words «this session» after the week's share leave their room to the Session's name below 1300 px: «Week ≈1.6%»
+/* The words «this session» after the week's share leave their room to the title below 1200 px: «Week ≈1.6%»
    stays, and the field's tooltip says whose share it is. */
 .w-session__fact-label--share-tail {
   display: none;
 }
 
-@container w-session-bar (width >= 1270px) {
+@container w-session-bar (width >= 1170px) {
   .w-session__fact-label--share-tail {
     display: inline;
   }
@@ -381,17 +355,6 @@
 .w-tr__fold-line:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
-}
-
-.w-session__kbd {
-  font-size: 10.5px;
-  line-height: 15px;
-  font-weight: 400;
-  padding: 0 var(--space-1);
-  border-radius: var(--radius-chip);
-  border: 1px solid var(--border-strong);
-  background: var(--surface-raised);
-  color: var(--text-secondary);
 }
 
 /* Body: the transcript column and the rail, or the Project panel, which a narrow window opens over the column */
@@ -2500,6 +2463,7 @@
 /* Input field: the line over it once the prompt cache is gone (CacheLine.tsx, worfy-limits-ledger ticket 11) */
 .w-cache-line {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
@@ -2516,9 +2480,20 @@
   color: var(--text-secondary);
 }
 
-.w-cache-line__problem {
-  color: var(--blocked-text);
+.w-cache-line__held {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: var(--text-12);
+  color: var(--text-secondary);
+}
+
+/* Why main refused: a line of its own, read whole at any width. */
+.w-cache-line__problem {
+  flex-basis: 100%;
+  font-size: var(--text-12);
+  color: var(--blocked-text);
 }
 
 /* Input field: the queue chip and its list (composer/Queue.tsx) */

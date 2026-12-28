@@ -184,7 +184,8 @@ its own and checks again. Still no Electron, or no `node_modules/electron` at al
 runs before it. Every step of the build runs below normal priority: nice 10 on macOS and Linux, the class
 `BELOW_NORMAL` on Windows; the processes a step starts get it too. A priority that cannot be lowered is a line in
 `build.log`, and the build goes on.
-The user's checkout and the folders of the Projects are never touched. The output goes to `build.log` next to the clone, a new one for each build.
+The user's checkout and the folders of the Projects are never touched. The output goes to `build.log` next to the clone, a new one for each build. A build that failed also
+leaves the last 20 lines of the failed step in [worfy's own log](storage-and-diagnostics.md#worfys-own-log).
 One build runs at a time. With "Update automatically" on, a newer commit found during a build is built after it; with it
 off, a newer commit waits for "Update worfy". Quitting worfy during a build stops it, and the commit counts as never
 built, not as failed.

@@ -77,7 +77,7 @@ function ImageChip({ image }: { image: ImageAttachment }) {
  * Previous and Next buttons at the sides (worfy-polish ticket 223).
  *
  * A modal window of the kit (theme/kit/Dialog.tsx, worfy-ui-kit ticket 07), on its dialog layer: the
- * focus trap, Esc (which closes the picture, not the turn of MessageInput nor focus mode) and the focus
+ * focus trap, Esc (which closes the picture and leaves focus mode as it is) and the focus
  * given back are the kit's. The window fills the backdrop, so a click anywhere on it is a click on the
  * picture.
  */

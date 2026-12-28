@@ -33,13 +33,13 @@
 
 - Каждая другая Session, кроме Product Session, — и Session только для чтения тоже — несёт «← Orchestrator» в начале
   шапки, на месте значка Session. Кнопка открывает разговор Orchestrator-а, как «Go to Orchestrator» в Command palette. Шапка уже
-  1300 пикселей показывает одну стрелку; имя кнопки и её tooltip всё равно говорят, куда она ведёт. Окно Subagent-а
+  1200 пикселей показывает одну стрелку; имя кнопки и её tooltip всё равно говорят, куда она ведёт. Окно Subagent-а
   вместо неё сохраняет свою стрелку назад к родителю.
 - «N need you» на карточке Project-а в sidebar открывает этот Project, затем разговор его Orchestrator-а с Project panel
   на Work ([App shell](app-shell.md#sidebar)).
 - Code story и вид Runs, открытые из разговора или из Project panel, по Esc возвращаются туда
-  ([Code stories](code-stories.md), [Flight Recorder](flight-recorder.md)). Esc в поле ввода разговора по-прежнему
-  прерывает turn ([Sessions](sessions.md)).
+  ([Code stories](code-stories.md), [Flight Recorder](flight-recorder.md)). Esc в поле ввода разговора
+  не прерывает turn ([Sessions](sessions.md)).
 
 ### How it works
 

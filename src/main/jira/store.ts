@@ -349,16 +349,21 @@ export class JiraStore {
     return this.read(id, 'scoping.json', scopingSchema)
   }
 
-  /** Keeps what Triage or Research found, with the snapshot it was made of: all three files, or none. `scoping.json` goes last: with it the work is done. */
-  saveScoping(id: string, base: JiraSnapshot, scoping: JiraScoping, text: string): void {
+  /**
+   * Keeps what Triage or Research found, with the snapshot it was made of: all the files, or none. `scoping.json` goes last: with it the work is done.
+   * `decisions`: the person's answers, when a Research made again changed them (withAnswers of src/shared/jira/plan-state.ts).
+   */
+  saveScoping(id: string, base: JiraSnapshot, scoping: JiraScoping, text: string, decisions?: Decisions): void {
     this.linkOrThrow(id)
     const dir = this.epicDir(id)
     checkVersion(join(dir, 'base.json'))
     checkVersion(join(dir, 'scoping.json'))
+    const answers = decisions === undefined ? undefined : { ...this.read(id, 'answers.json', answersSchema), ...decisions, version: VERSION as typeof VERSION }
     try {
       writeTogether((move) => {
         write(join(dir, 'base.json'), jiraSnapshotSchema, base, move)
         writeText(join(dir, 'scoping.md'), text, move)
+        if (answers !== undefined) write(join(dir, 'answers.json'), answersSchema, answers, move)
         write(join(dir, 'scoping.json'), scopingSchema, { ...scoping, version: VERSION }, move)
       })
     } catch (error) {

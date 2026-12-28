@@ -21,7 +21,8 @@ import { appAssistantUsage } from '../budget/ledger'
 import { assistantWakeGate } from '../budget/wake-gate'
 import { appDuties } from '../duties/app'
 import { assistantMemoryPath, sessionMemoryStore } from '../duties/memory'
-import { appJoinedCore, appJoinedItems } from '../home/joined-app'
+import { appJoinedCore, appJoinedItems, appPartnerItems } from '../home/joined-app'
+import { followEscalations } from '../home/partner-items'
 import type { PowerEvents } from '../schedule/scheduler'
 import { startAssistantWake } from '../wake/app'
 import { chatStateFile, chatStatePath } from './chat-store'
@@ -106,7 +107,9 @@ export function startAssistant(power: PowerEvents): (() => void) | null {
     return null
   }
   running = assistant
+  const stopEscalations = followEscalations(appPartnerItems(), (itemId) => assistant.escalate(itemId))
   return () => {
+    stopEscalations()
     assistant.stop()
     if (running === assistant) running = null
   }

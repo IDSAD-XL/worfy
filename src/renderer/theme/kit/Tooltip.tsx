@@ -18,9 +18,9 @@
  * - with the focus on its element, Esc hides it and goes no further: an ancestor with an Esc of its
  *   own (a dialog, the rail panel) acts on the next press, as for a popup's trigger (ADR-0106, item 7);
  * - with the focus anywhere else (the pointer showed it), Esc hides it and goes on, unmarked, to
- *   whoever acts on Esc there — focus mode leaves, the chat field interrupts the turn. Base UI would
- *   take that press on the document (preventDefault, stopPropagation); the kit lets it through. So the
- *   popup carries no kit popup mark (`escapeBelongsToPopup` must not count it) and no toast keep-out
+ *   whoever acts on Esc there — focus mode leaves, the ADR panel closes. Base UI would take that press
+ *   on the document (preventDefault, stopPropagation); the kit lets it through. The popup carries no
+ *   kit popup mark (it is not a popup the user is in, theme/kit/Dialog.tsx) and no toast keep-out
  *   mark: drawn on the top layer, over the toasts, it needs no room from them.
  * The tooltip never takes a pointer (tooltip.css).
  */

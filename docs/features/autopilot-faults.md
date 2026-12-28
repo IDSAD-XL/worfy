@@ -65,7 +65,10 @@ when an action of the turn that reaches outside has no result (`in-flight`: a pu
 and after the fifth retry in a row (`cap`; the message says "gave up after 5 retries"). The journal has `retry-refused`
 with the reason first.
 
-During the wait a turn of a background task or of a person holds the retry: the wait ends there (`resumed`), the status
+A turn that ends while the run waits between two Waves, for the Start window or the budget, is a person's: an API error in it
+gives no retry and no `turn-retry`, and the run's own wait goes on to its time, also over a quit of worfy.
+
+During the wait for a retry a turn of a background task or of a person holds the retry: the wait ends there (`resumed`), the status
 line shows the run running, and that turn's end decides. Without an error the count starts over and no continuation goes;
 with a temporary error again the next retry waits. A refusal by the Limits during the wait ends it too: the run waits for
 the Limits alone. **Stop autopilot** during the wait, with no turn under way, ends the run at once with `user-stop`, also
@@ -88,6 +91,18 @@ death of the agent's process — every message it put into the Orchestrator's qu
 at that moment: the Wave command, a continuation after a wait, a set-aside, the gate queue, the stop message. A person's
 messages stay, in their order, and so does what another part of worfy sent (the Assistant, an Update). The run knows
 its own messages by its id, not by their text, so a person's message with the text of a Wave command stays too.
+
+**A person takes the run's message out of the queue**, with the × of "N queued" in the Orchestrator's chat. No turn of it will
+come, so the run ends as by a Stop, with `user-stop`, and the message "Autopilot's message was removed from the Orchestrator's
+queue, so the run stopped". The turn under way is not interrupted. The next run takes along the claimed Tickets of a Wave that waited there,
+and after a removed continuation (after a wait, a retry or for a set-aside) the Tickets still in work of the Wave it was for, unless a background task that may
+work on them is alive. Two messages are not such an end: without the stop message the run ends with the turn under way all the same,
+and without the "Process gate queue" one it ends with the reason it had.
+
+**The queue is held with "Run wave" in it.** After an Interrupt the run stops with `interrupted`, since the Wave waits until a
+person resumes the queue. When the Session holds its queue by itself, because the Masking settings cannot be read say, the run
+stops with `send-failed` and "The Orchestrator held its queue, so "Run wave" did not go. Its chat says why". Both leave the
+claimed Tickets of that Wave to the next run.
 
 **Stop autopilot** is graceful: the run sends no new Wave. A click before "Run wave" is sent keeps that Wave from going. A click
 while "Run wave" is on its way does not: the Wave goes out, and the stop message follows it, unless the Wave still waits in the
@@ -134,6 +149,14 @@ included, `run-stopped` names the Ticket and the next run takes it. So it does w
 due, and the run stopped with `main-red`, or with `user-stop` because Stop was clicked while the run read the marker of a red
 main. And so it does after a Stop while the Wave with such a Ticket still waits in the Session's queue, behind a turn a person
 started say: the turn of that Wave never began.
+
+**What a run leaves is kept per Epic.** A run of another Epic, also one cancelled before it began, neither takes the Tickets and the
+marks of unknown side effects a run left on this one nor drops them: the next run of this Epic takes them, in the same launch
+of worfy and after a restart. A run over a queue takes along what was left on an Epic when it reaches it. The Autopilot button of
+the Epic is active while such a Ticket is in work, though nothing else is ready. All of it is read from the journals of
+the Project's 30 newest runs on this Machine, so what a run left before those is gone. A run writes at its start, for the
+Tickets left on other Epics whose claim no journal names, a `ticket-status` with the claim they have then. So a Ticket a person
+claims, closes or opens again meanwhile is a person's, by the rule that follows.
 
 **Whose a Ticket is** has one rule, for the next Wave of the run, for the list a Stop leaves, and for the next run, also after a
 restart (`src/shared/autopilot/claims.ts`). A Ticket is the run's by the claim it had when the run's work on it ended. While a Wave
@@ -235,7 +258,8 @@ and does not appear in the Run history. While the computer sleeps the file is no
 - whether a person had asked the run to stop (`run-stopping`), and the Tickets that line leaves to the next run (`left`), without those whose status has changed since;
 - the count of retries and of continuations of stuck Tickets;
 - the Tickets the run before left to it, while it has sent no Wave;
-- how the run ended, and the Tickets the next run of the Epic takes along (`resumable`).
+- how the run ended, and the Tickets the next run of the Epic takes along (`resumable`);
+- what is left on every other Epic, by the runs before it or by this one, for the next run of that Epic (`others`).
 
 A run is **cut off** when its journal has no `run-stopped`: the last line is `run-suspended`, or the app was killed. The time
 of the cut is that of `run-suspended`; after a crash it is the later of the last line and the time in the `.alive` file.
@@ -272,7 +296,7 @@ Two more lines carry the marks of unknown side effects. `unknown-side-effects` (
 run left to a person and worfy's summary of each call without a result (`gh pr merge 41`, secrets hidden as in
 `retry-refused`). `side-effects-checked` (`ticket`) is the person's **Checked, include**. A marked Ticket is never
 `resumable` until its `side-effects-checked`, whatever `run-stopped` names. A mark still open when the run ends goes on to
-the next run of the same Epic, and a `side-effects-checked` there clears it.
+the next run of the same Epic, also over runs of other Epics between them, and a `side-effects-checked` in any of them clears it.
 
 #### After a restart of the app
 
@@ -301,7 +325,7 @@ When worfy starts, any other newest cut-off run of a Project goes on by itself, 
    Orchestrator that first reads the Wave's brief (`wave-brief`), with a Harness that has it and an Orchestrator that is
    free; with the old Harness, to the Orchestrator's Session as it is. The command of the cut-off Wave is not sent again. Its Tickets
    still in work go in the new Wave as resumed Tickets, together with the ready ones. A run cut off before its first Wave
-   takes the Tickets the run before it left (`resumable`) in the same way, and never those left by a run of another Epic,
+   takes the Tickets earlier runs left on its Epic (`resumable`) in the same way, and never those left on another Epic,
    those with unknown side effects, or, in a run over named Tickets, those it does not name. The new Wave's number follows the
    cut-off one (Wave 2 after Wave 1), so no number repeats in one journal.
 4. Before that Wave, the run reads the transcript of the Orchestrator's session of the cut-off Wave for external calls
@@ -381,7 +405,8 @@ again. The card draws the mark only while the Ticket is in work.
 
 The person checks what the call did (whether the branch was pushed, whether the PR was merged) and chooses **Checked,
 include**. The run reads the status of the Ticket, writes it as a `ticket-status` line and then `side-effects-checked`, and the mark
-goes. When the workflow cannot be read, the mark stays, and the run's message says "Could not include Ticket 01" with the reason. A run that goes on takes the Ticket in its next Wave
+goes. When the workflow cannot be read, the mark stays, and the run's message says "Could not include Ticket 01" with the reason, until that Ticket is included or the run has
+something else to say; then the words it stood over, those of a wait say, show again. A run that goes on takes the Ticket in its next Wave
 as a resumed Ticket, even when no other Ticket is ready. A run that has stopped leaves the Ticket `resumable`, and the
 next run of the Epic takes it along. When the next run is starting at that moment, from another machine say, it gets the
 answer too: it has no mark and takes the Ticket in its next Wave. worfy does not check git or GitHub by itself to include a Ticket: it is always the
@@ -474,11 +499,11 @@ and the blocked Ticket as a red `!` with its `Blocked reason` and `Waits`.
 | `turn-error` | A turn of the Wave ended with an error that is not a refusal by the Limits, and was not retried (Auto-continue off, a `retry-refused`, or the retry wait cancelled with Cancel in the Orchestrator's chat). |
 | `session-error` | The Orchestrator's Session failed, or, before a later Wave or the gate queue's turn, Codex no longer runs the Harness's hooks. |
 | `session-closed` | The Orchestrator's Session closed. |
-| `send-failed` | "Run wave" could not be sent. |
+| `send-failed` | "Run wave" could not be sent, or the Session held its queue by itself with "Run wave" in it. |
 | `workflow-error` | The workflow could not be read when the run had to judge the Wave, including a `git worktree list` that failed twice in a row or ran out of time. |
-| `user-stop` | Stop autopilot. |
+| `user-stop` | Stop autopilot, or a person took the run's message out of the Orchestrator's queue ([Stopping](#stopping)); the message says which. |
 | `user-force-stop` | Force stop. |
-| `start-cancelled` | Cancel, Stop or Force stop while the run waited for the Orchestrator. |
+| `start-cancelled` | Cancel, Stop or Force stop while the run waited for the Orchestrator, or while its checks ran before it took it. |
 | `start-refused` | A check refused when the Orchestrator became free, or the start failed after the run took the Orchestrator. The reason is in the journal's `message`. A run continued after a restart does not end so: it [stays cut off](#after-a-restart-of-the-app), unless a person stopped it meanwhile. |
 | `app-quit` | The app quit, in a build before the quit suspended runs. A quit now writes `run-suspended` instead. |
 | `discarded` | A person discarded a run that a restart of the app cut off. `tickets` names its Wave in work, which the next run takes along. |
@@ -524,7 +549,7 @@ does not turn a later error of another kind into a refusal. Rate limiting in a t
 | `src/shared/autopilot/continuation.ts` | The texts of the ladder: the continuation line, the set-aside message, the status line words; the ceiling `MAX_CONTINUATIONS`. Pure. |
 | `src/shared/autopilot/cycle.ts` | When a stuck Ticket is continued, set aside or stops the run, and `main-red`. Pure; `src/main/autopilot/run.ts` carries the effects out. |
 | `src/shared/autopilot/claims.ts` | Whose a Ticket is: the claim the run knows it by, and what each status read makes of it; one rule for the run and the checkpoint. Pure. |
-| `src/shared/autopilot/checkpoint.ts` | The run's state read back from its journal: the queue, the Wave and its Tickets in work, the wait, the retries, the ladder, whether the run is cut off, and what a Project's journals leave `resumable`. Pure. |
+| `src/shared/autopilot/checkpoint.ts` | The run's state read back from its journal: the queue, the Wave and its Tickets in work, the wait, the retries, the ladder, whether the run is cut off, and what a Project's journals leave on each Epic. Pure. |
 | `src/main/autopilot/run.ts` | `continueCutOff` at the start of the app, `resumeCutOff` and `discardCutOff`: the continued run with its id, journal, wait and Wave numbering, and the run left cut off by the hour rule. The hour rule itself is `restartDecision` in `src/shared/autopilot/cycle.ts`. |
 | `src/main/autopilot/held-tickets.ts` | The Tickets of the cut-off Wave held for a person: the external calls without a result in the transcript of the Orchestrator's session and of its Subagents, by `unknownSideEffects` of `src/shared/agent/unknown-side-effects.ts`. |
 | `src/renderer/autopilot/unknown-side-effects.ts` | The marks of unknown side effects of the Autopilot state per Project, the texts of the mark's tooltip and of the toast, and Checked, include (`autopilot.include`). The mark is drawn by `src/renderer/canvas/nodes/TicketNode.tsx`; `src/renderer/canvas/ticket-card.ts` gives it its line. |
@@ -548,11 +573,12 @@ agent, which plays the scripts in `test/fixtures/agent-scripts/`.
 | `test/unit/autopilot-invariants.test.ts` | The recovery rules over the journals of `test/fixtures/autopilot-faults/`: a good run breaks none, and each rule catches a broken copy made for it. A run suspended in the middle of a Wave, in the wait for the Limits or for the Start window, a run killed without an end, a discarded run and a Force stop break none either. |
 | `test/unit/autopilot-claims.test.ts` | Whose a Ticket is after each chain of statuses (unread, open, claimed by the run, claimed anew, blocked, done), live and from the journal. |
 | `test/unit/autopilot-held-chip.test.tsx` | The chip of the held Tickets: its words, its tooltip, hidden characters spelled out, gone once nothing is held, not on another Epic's frame. |
-| `test/unit/autopilot-checkpoint.test.ts` | The checkpoint over those fixtures, each with its state and whether it is cut off; a run over a queue with every line the checkpoint reads; what a Project's journals leave resumable, run after run; a line of a kind a later build writes is skipped and counted; a marked Ticket that is not resumable until `side-effects-checked`, the included Tickets until a Wave carries them, a mark that goes on to the next run of the Epic, and a refused continuation, which keeps the time and the cause of the cut. |
+| `test/unit/autopilot-checkpoint.test.ts` | The checkpoint over those fixtures, each with its state and whether it is cut off; a run over a queue with every line the checkpoint reads; what a Project's journals leave resumable, run after run and on each Epic; a line of a kind a later build writes is skipped and counted; a marked Ticket that is not resumable until `side-effects-checked`, the included Tickets until a Wave carries them, a mark that goes on to the next run of the Epic, and a refused continuation, which keeps the time and the cause of the cut. |
 | `test/contract/autopilot-checkpoint.test.ts` | A Force stop in the middle of Wave 1, then a restart of the app (a new `Autopilot` over the same journals): the next run of the Epic takes the interrupted Tickets from the journal. A run cut off by a crash leaves none. |
+| `test/contract/autopilot-epics-left.test.ts` | A run of another Epic between two runs of one, with a Wave or cancelled before it began, in one launch and over a restart: it takes none of the Tickets left on the first Epic, and the next run there takes them. A quit in the middle of the other run, journals of an older build, a Ticket a person claims or opens meanwhile, a queue that reaches the Epic, and the marks of unknown side effects with Checked, include during and after the other run. |
 | `test/contract/autopilot-faults-api.test.ts` | Fault scenarios of the model API: an API 500, a 529 in the middle of a streamed answer (not taken for the Limits) and a dropped connection stop the run with `turn-error`, and a new start sends its Wave command once; Limits that refuse the turn of Wave 2 make the run wait and resume after the reset with one continuation, and Wave 1 does not go again. |
 | `test/contract/autopilot-faults-retry.test.ts` | The same Fault scenarios of the model API with Auto-continue on: an API 500, a 529 in the middle of a streamed answer and a dropped connection give `turn-retry`, one continuation and `resumed`, and the run goes on; five 529 in a row end with `retry-refused` `cap`, and a `git push` without its result with `retry-refused` `in-flight`, both then `turn-error`; Limits that refuse the turn of Wave 2 by the 7-day window, with no 5-hour one, make the run wait for that reset. The rules I1–I10 below hold in each. |
-| `test/contract/autopilot-faults-process.test.ts` | Fault scenarios of the processes: Claude Code of the Orchestrator dies while both implementers work (`session-error`, and a new start goes to a new Session, its first Wave naming the Ticket still `claimed` by the dead implementer along with the ready one); it dies before it begins a turn (the person's messages stay in the queue, held; the Wave command and the continuation after a retry do not, and no Wave goes after the run); an implementer fails and its Ticket stays `claimed` (the run waits the settle time, then continues it in the next Wave) or goes back to `open` (the next Wave holds only that Ticket). |
+| `test/contract/autopilot-faults-process.test.ts` | Fault scenarios of the processes: Claude Code of the Orchestrator dies while both implementers work (`session-error`, and a new start goes to a new Session, its first Wave naming the Ticket still `claimed` by the dead implementer along with the ready one); it dies before it begins a turn (the person's messages stay in the queue, held; the Wave command and the continuation after a retry do not, and no Wave goes after the run); a person takes the run's continuation out of the queue, or it goes to the agent; an implementer fails and its Ticket stays `claimed` (the run waits the settle time, then continues it in the next Wave) or goes back to `open` (the next Wave holds only that Ticket). |
 | `test/contract/autopilot-faults-ladder.test.ts` | Fault scenarios of the continuation ladder: a Ticket left `claimed` is continued and brought to `done`; one still `claimed` after 2 continuations is set aside, the Orchestrator blocks it with `Waits: owner`, and the run goes on to the next Epic of its queue; a set-aside the Orchestrator does not carry out ends with `wave-unfinished`; a red main stops the run with `main-red` and no continuation; `no-progress` goes the same ladder. |
 | `test/contract/autopilot-faults-github.test.ts` | Fault scenarios on the GitHub side: the gh stub's `hang` mode; gh hangs for the whole run (the Waves go on, and the stop waits no longer than the limit of the last read); gh answers 502 (the next read comes after the doubled interval); a merge conflict (the run stops with `blocked-tickets`, and a new run does not take the blocked Ticket). |
 | `test/contract/autopilot-faults-codex.test.ts` | Fault scenarios on a Codex Orchestrator: a failed turn stops the run with `turn-error`; an app-server that exits in the middle of a Wave gives `session-error`, and a new run starts in a new Session; a Ticket still `claimed` after 2 continuations is set aside and the run goes on to the next Epic. |
@@ -581,8 +607,9 @@ returns one line per violation, and every scenario expects none. The rules:
   expects.
 - **I2.** Every `gh` call is a read: `pr list`, `auth status`, `auth token`, or `api` on a repository without an option that writes.
 - **I3.** For each Ticket, the run's `ticket-status` lines are the changes of its `Status:` during the run, in order. A line that
-  repeats a `claimed` says by which claim the run has the Ticket: right after `run-started` or `run-continued`, or right before
-  `side-effects-checked`, or with `unread`, and nowhere else. After a Force stop,
+  repeats a `claimed` says by which claim the run has the Ticket: right before the `side-effects-checked` of that Ticket, and
+  otherwise right after `run-started` or `run-continued`, or with `unread`, once per Ticket until the next `run-continued` or
+  `wave-started`. After a Force stop,
   a quit, a Discard, or in a run without `run-stopped` (as after a killed app) the latest changes may be missing, never earlier ones.
 - **I4.** The scenario's run has one `run-stopped` with the expected reason, after the line that reason needs (for example `session-error`
   before `turn-error`). A killed app leaves no `run-stopped`. A run that outlived the fault has a `resumed` line. A quit suspends a run:

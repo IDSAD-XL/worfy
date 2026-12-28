@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { sideQuestionIn } from '../../shared/agent/side-question'
 import { chatCommandToast } from '../../shared/autopilot/chat-command'
+import { failureReason } from '../../shared/ipc/channels'
 import { ORCHESTRATOR_KIND, readOrchestratorData } from '../../shared/ipc/orchestrator'
 import { isVendorId, UNNAMED_VENDOR, vendorLabel } from '../../shared/vendors/vendor'
 import { turnBack, useSessionMode } from '../agent-turn/session-mode'
@@ -27,7 +28,7 @@ import { draftKey, readDraft } from './drafts'
 import { interruptTurn, NOTHING_TO_INTERRUPT } from './interrupt'
 import { MessageInput, type MessageInputHandle, type OutgoingMessage } from './MessageInput'
 import { MoveToBackgroundContext, useMoveToBackground } from './move-to-background'
-import { useOpenedSession, type OpenedTurn } from './navigation'
+import { useOpenedSession, type OpenedSession, type OpenedTurn } from './navigation'
 import { useWaitingRequests } from './open-requests'
 import { AcceptedAdvice, ProductSessionPanel, ProductTopicName } from './ProductSessionPanel'
 import { chatQueue } from './product-session'
@@ -35,11 +36,11 @@ import { useQuoteComments } from './QuoteComments'
 import { SentQuotesContext } from './sent-quotes'
 import { bringCode, followQuotes, isTemporaryId, quoteKey } from './quote-store'
 import { transcriptRecords, useFork, withRecords } from './fork'
-import { SessionPicker } from './SessionPicker'
 import { askAside, sideQuestionKey } from './side-questions'
 import { SideQuestions } from './SideQuestions'
 import { SnippetRuns } from './SnippetTerminal'
 import { SessionStateChip } from './SessionStateChip'
+import { SessionTabs } from './SessionTabs'
 import { useSessionNodeView } from './node-sessions'
 import { railBlocks, type RailBlock } from './rail/index'
 import { SessionRail } from './SessionRail'
@@ -54,10 +55,11 @@ import { useSessionDetailed } from './transcript-view'
 import './session.css'
 
 // The Session view (the Session side of the toolbar's Canvas / Session switch): one Session in
-// full. A header with its state, the Vendor of a Session Node's agent (VendorBadge.tsx), the share of the week (once its
-// Cost), and an Interrupt button; the transcript; the input field, whose bar holds the model, the effort and the permission
-// mode (composer/Pickers.tsx) and the chip of its MCP servers (composer/McpServers.tsx, worfy-mcp-live ticket 09); and on
-// the right the rail, made of the blocks in rail/ (rail/index.ts). It shows the Session a double click on its Node opened (navigation.ts),
+// full, under the row of tabs of the Sessions open in the Project (SessionTabs.tsx, worfy-polish ticket 552). A header
+// with its state, the Vendor of a Session Node's agent (VendorBadge.tsx), the share of the week (once its Cost), and an
+// Interrupt button; the transcript; the input field, whose bar holds the model, the effort and the permission mode
+// (composer/Pickers.tsx) and the chip of its MCP servers (composer/McpServers.tsx, worfy-mcp-live ticket 09); and on the
+// right the rail, made of the blocks in rail/ (rail/index.ts). It shows the Session a double click on its Node opened (navigation.ts),
 // or else the active Project's Orchestrator. The Orchestrator has the Project panel in place of the rail, whose
 // tab Session holds the rail's blocks (project-panel/ProjectPanel.tsx, worfy-project-panel ticket 03); every other
 // Session has «← Orchestrator» in its header. When main refuses to start the Orchestrator, «Starting the
@@ -177,7 +179,6 @@ function Interrupt({ onClick, disabled, testId }: { onClick: () => void; disable
         <rect x="3.5" y="3.5" width="9" height="9" rx="1.5" />
       </svg>
       Interrupt
-      <kbd className="w-session__kbd w-mono">esc</kbd>
     </button>
   )
 }
@@ -334,6 +335,15 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
   // The files its turns are read from: none before the Vendor named the Session (a `pending-…` id).
   const turnFiles = root === undefined || claudeSessionId === null || claudeSessionId.startsWith('pending-') ? null : { projectRoot: root, sessionId: claudeSessionId, codex: conversationVendor === 'codex' }
 
+  // Starts a Session that was closed, for the message that comes: the Orchestrator after «Stop Sessions and change» of
+  // the Project's account, a Session Node after its Close (worfy-polish ticket 539).
+  const startClosed = async (): Promise<{ sessionId: string } | { error: string }> => {
+    const channel = orchestrator === undefined ? 'sessions.start' : 'orchestrator.open'
+    const result = await (orchestrator === undefined ? invoke('sessions.start', { projectId, nodeId }) : invoke('orchestrator.open', { projectId }))
+    if (!result.ok) return { error: readableReason(failureReason(channel, result.error)) }
+    return result.value.sessionId === null ? { error: 'The Session is not running' } : { sessionId: result.value.sessionId }
+  }
+
   // The transcript shows the message when main gives it to Claude Code (a `prompt` event): at
   // once, or after the running turn when it waits in the queue. The comments of the round go in it,
   // before the field's text (QuoteComments.tsx, compose); they wait for that event to stay as sent
@@ -346,8 +356,15 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
       const fieldEmpty = () => readDraft(draftKey('chat', projectId, nodeId)) === ''
       return askAside(sideQuestionKey(projectId, nodeId), { sessionId, conversation: claudeSessionId ?? sessionId }, aside, outgoing.attachments.length, fieldEmpty, outgoing.masking)
     }
+    // To a live Session the message goes at once.
+    if (view?.state !== 'closed') return sendTo(sessionId, outgoing)
+    const started = await startClosed()
+    return 'error' in started ? started.error : sendTo(started.sessionId, outgoing)
+  }
+
+  const sendTo = async (sessionId: string, outgoing: OutgoingMessage): Promise<string | null> => {
     // Without comments the message goes at once, with no wait for main (a command too).
-    const composed = quotes.count === 0 ? { message: outgoing, round: [] } : await quotes.compose(outgoing)
+    const composed = quotes.count === 0 ? { message: outgoing, round: [] } : await quotes.compose(outgoing, sessionId)
     if ('error' in composed) return composed.error
     const { text, attachments } = composed.message
     const follow = quotesKey === null ? null : followQuotes(sessionId, quotesKey)
@@ -488,7 +505,6 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
           </span>
         ) : null}
         <SessionStateChip sessionId={sessionId} state={state} error={view?.error} />
-        <SessionPicker projectId={projectId} shown={{ nodeId, projectId }} shownTitle={heading} />
         {/* The model, the effort and the permission mode are under the input field only (composer/Pickers.tsx; the owner's
             decision of 2026-12-28, worfy-polish ticket 559). A Product Session's header has no Week or «Compact / Detailed»
             either (ticket 19, Q3), and no layout switch (owner, 2026-11-09, Q3); its advice share brings its own divider, once there is advice. */}
@@ -542,9 +558,17 @@ export function SessionView({ projectId, projectName }: SessionViewProps) {
   )
 }
 
-/** The Session view of a Project: its last opened Session while that Session's Node is on the Canvas, else its Orchestrator (navigation.ts). */
+/** The Session view of a Project under its row of tabs: its last opened Session while that Session's Node is on the Canvas, else its Orchestrator (navigation.ts). */
 function ProjectSessionView({ projectId, projectName }: { projectId: string; projectName: string | undefined }) {
   const opened = useOpenedSession(projectId)
+  return (
+    <SessionTabs projectId={projectId} shown={opened}>
+      <ShownSession projectId={projectId} projectName={projectName} opened={opened} />
+    </SessionTabs>
+  )
+}
+
+function ShownSession({ projectId, projectName, opened }: { projectId: string; projectName: string | undefined; opened: OpenedSession | null }) {
   const readOnly = useReadOnly()
   const orchestrator = useOrchestratorNode(projectId, readOnly !== null)
   // The Orchestrator's Node is in the Layout, which the window keeps (canvas/useLayout.ts): its conversation shows at

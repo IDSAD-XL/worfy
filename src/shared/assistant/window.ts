@@ -5,6 +5,7 @@
 // (src/main/assistant/window/view.ts) from the attention core, the duties, the proposals, the journal of actions and the
 // usage ledger; the window draws it (src/renderer/assistant/) and changes nothing itself: every click goes back to main.
 import { z } from 'zod'
+import { accessLevelSchema } from '../ipc/link'
 import { LIMITS_SHARE_METHODS } from './budget'
 import { attentionSourceSchema, attentionStateSchema, attentionSubjectSchema, isUrgentStop, type AttentionItem } from './attention'
 import { offerViewSchema } from './intro'
@@ -106,6 +107,8 @@ export const windowProposalSchema = z.object({
    * Schedules it reads and asks main for the dates; only the person's click on it changes a Schedule. Absent or null: none.
    */
   schedule: scheduleProposalSchema.nullable().optional(),
+  /** The card is of a Schedule, and the Assistant works on the other Machine of a pair (worfy-assistant-home ticket 03): it is set up there. */
+  scheduleThere: z.boolean().optional(),
   createdAt: z.number(),
   rating: ratingSchema.nullable(),
 })
@@ -232,6 +235,38 @@ export const SNOOZE_CHOICES = ['hour', 'three-hours', 'next-work-hours', 'change
 export const snoozeChoiceSchema = z.enum(SNOOZE_CHOICES)
 export type SnoozeChoice = z.output<typeof snoozeChoiceSchema>
 
+/**
+ * Why the other Machine of a pair does not show the Assistant's screen: the home is offline, or gives this Machine no
+ * access; the Assistant is on its way there; a worfy of the two does not know what the other says; the screen has not come
+ * yet; or the home refused it.
+ */
+export const homeTroubleSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('offline') }),
+  z.object({ kind: z.literal('off') }),
+  z.object({ kind: z.literal('moving') }),
+  z.object({ kind: z.literal('reading') }),
+  /** The names of the Machines to update. */
+  z.object({ kind: z.literal('update'), machines: z.array(z.string()) }),
+  z.object({ kind: z.literal('failed'), reason: z.string() }),
+])
+export type HomeTrouble = z.output<typeof homeTroubleSchema>
+
+/** The pair of Machines that shares this Assistant (worfy-assistant-home ticket 03; ADR-0129), as the window's Machine sees it. */
+export const homeViewSchema = z.object({
+  /** Whether the Assistant works on this Machine. */
+  here: z.boolean(),
+  /** The other Machine: where the Assistant works, unless it works here. */
+  machine: z.object({ id: z.string(), name: z.string() }),
+  online: z.boolean(),
+  /** What the other Machine lets this one do. */
+  access: accessLevelSchema,
+  /** The Assistant works here: when the items of the other Machine were last read, ms; absent before the first read. */
+  knownAt: z.number().optional(),
+  /** The Assistant works there and its screen is not here: the view then holds the items of this Machine alone. */
+  trouble: homeTroubleSchema.optional(),
+})
+export type HomeView = z.output<typeof homeViewSchema>
+
 export const assistantViewSchema = z.object({
   /** Whether the Assistant runs on this Machine: off, it neither wakes nor notifies, and the conversation waits. */
   on: z.boolean(),
@@ -264,6 +299,8 @@ export const assistantViewSchema = z.object({
   cardBacklog: z.boolean().optional(),
   /** The conversation is being compacted after a pause (worfy-polish ticket 371): an answer waits for its end. */
   compacting: z.boolean().optional(),
+  /** Set while this Machine shares one Assistant with a Linked machine. */
+  home: homeViewSchema.optional(),
 })
 export type AssistantView = z.output<typeof assistantViewSchema>
 

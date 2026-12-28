@@ -29,7 +29,8 @@
 //   shows it (src/main/storage/own-sessions.ts).
 // - No attachment: a title or a note other people wrote may hold `@path`, and Claude Code would read that file into the
 //   message though no tool is offered (attachments.ts).
-// - No API key: it runs on the user's subscription, as every Session of worfy.
+// - No API key: it runs on the user's subscription, as every Session of worfy, and what it is told of the Limits reaches
+//   the app's Limits (observedByLimits).
 import type { Options } from '@anthropic-ai/claude-agent-sdk'
 import { APP_TOOL_NAMES, appToolUseName, WORFY_APP_SERVER_NAME } from '../../../shared/assistant/app-tools'
 import { withoutApiKeys, type Env } from '../../agent/env'
@@ -127,10 +128,11 @@ export function assistantSessionOptions(input: AssistantSessionOptionsInput): Op
  * the SDK, the app and the server load much of main.
  */
 export const claudeAssistantQuery: AssistantQueryStarter = async (spec, prompt) => {
-  const [{ query }, { app }, { agentEnv }, { mkdirSync }, { dataRoot }, { currentHarness }, { sessionHarnessPlugin }, { worfyAppForSession }] = await Promise.all([
+  const [{ query }, { app }, { agentEnv }, { observedByLimits }, { mkdirSync }, { dataRoot }, { currentHarness }, { sessionHarnessPlugin }, { worfyAppForSession }] = await Promise.all([
     import('@anthropic-ai/claude-agent-sdk'),
     import('electron'),
     import('../../agent/env'),
+    import('../../agent/limits'),
     import('node:fs'),
     import('../../storage/paths'),
     import('../../harness/locate'),
@@ -150,5 +152,5 @@ export const claudeAssistantQuery: AssistantQueryStarter = async (spec, prompt) 
     instructions,
     harnessPlugin: sessionHarnessPlugin(currentHarness().kind),
   })
-  return query({ prompt, options })
+  return observedByLimits(query({ prompt, options }))
 }

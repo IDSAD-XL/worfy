@@ -10,15 +10,19 @@
 //   features_read, src/main/assistant/help/feature-pages.ts) in the language of the Guide, which the Assistant speaks.
 //   Reading changes nothing but the duties' «shown» counters.
 // - Proposals: create, update, remove (ProposalBook); Prepare keeps and answers the exact text of the future Session,
-//   which only the user's click starts (boundary 3). A Prepare names a Project of this Machine only (boundary 5).
+//   which only the user's click starts (boundary 3). A Prepare names a Project of this Machine, or of `partner` (boundary 5).
 // - Closing what is done (worfy-polish 172): proposal_remove with a why keeps the proposal closed with it; item_close
 //   closes an open item worfy cannot check again itself (Slack, Jira, Autopilot) with its why, and refuses any other.
 //   Neither writes a line of the journal of actions: the closed proposal or item is the trace.
-// - Two machines (ticket 18; boundary 5): the Assistant of each Machine acts only in its own Projects. projects_list names
+// - Two machines, each with its own Assistant (ticket 18; boundary 5): each acts only in its own Projects. projects_list names
 //   the Linked machine and its Projects, read-only; items_list gives what waits there (src/shared/assistant/linked.ts)
 //   under `linked`, its text — and every name, title and refusal that came over the link — as outside text, with ids of
 //   their own (`linked-…`). An action, a proposal or a Prepare on them, and a read of a Linked machine's workflow, PRs or
 //   runs, is refused with the Machine it is of.
+// - One Assistant for two machines (worfy-assistant-home ticket 04): the Projects and items of `partner` stand among this
+//   Machine's, with its name and the access it gives. With Full access an action of the closed list, a Prepare, a proposal
+//   and item_close go through, and that Machine's main does them; else they are refused as above. Autopilot and Schedules
+//   are confirmed on the screen of their own Machine, so there they are always refused.
 // - Actions: only APP_ACTIONS, only when the mode of that action in the item's duty is `self` or `pre-approved`
 //   (ticket 07), and only through main's own functions, which check for themselves: the closed list of ticket 08
 //   (ClosedListSeam: the action and the item, `by: 'assistant'`, no text — main sets it and writes the journal line)
@@ -51,7 +55,7 @@ import {
   type AppToolArgs,
   type AppToolName,
 } from '../../shared/assistant/app-tools'
-import type { ActionJournalLine } from '../../shared/assistant/actions'
+import type { ActionJournalLine, ActionResult, ClosedAction } from '../../shared/assistant/actions'
 import { dutyActionModeAllowed, type DutyActionMode, type DutyLook } from '../../shared/assistant/duties'
 import { isUrgentItem } from '../../shared/assistant/window'
 import type { JournalEvent } from '../../shared/autopilot/journal'
@@ -67,6 +71,7 @@ import { codexSkillsLine, scheduleRefusal, type AcceptProject, type ScheduleClic
 import { describeRule, nextOccurrences, parseRule, type RecurrenceRule } from '../../shared/schedules/recurrence'
 import { missedReasonWords, pauseReasonText, scheduleFieldsSchema, type Schedule, type ScheduledRun, type ScheduleFields, type ScheduleState } from '../../shared/schedules/schedule'
 import type { ActionJournal } from '../assistant/actions/journal'
+import type { PartnerAccess } from '../assistant/home/access'
 import type { ProposalBook } from '../assistant/proposals/book'
 import { FeaturePageMissing, readFeaturePage, searchFeaturePages, type FeaturePageFile } from '../assistant/help/feature-pages'
 import type { GuideLanguage } from '../../shared/settings/app-settings'
@@ -97,6 +102,22 @@ export interface AppMachine {
   projects: readonly { id: string; name: string }[]
   items: readonly LinkedItem[]
   problem: string | null
+}
+
+/**
+ * The other Machine of the pair this Assistant is shared with (worfy-assistant-home ticket 04; boundary 5): its Projects
+ * and items stand beside this Machine's, and may be acted on while `access` is `full`. That Machine's main does it and
+ * checks everything again.
+ */
+export interface AppPartner {
+  name: string
+  access: PartnerAccess
+  /** Under this Machine's names of them (src/main/assistant/home/ids.ts), as last known. */
+  projects: readonly { id: string; name: string }[]
+  /** Has its closed list do an action on an item of it; rejects with the reason when it did not say what came of it. */
+  act(action: ClosedAction, itemId: string): Promise<ActionResult>
+  /** Closes an open item of it by the Assistant, with why, as `closeItem` does here; rejects with the reason when it did not. */
+  close(item: AttentionItem, why: string): Promise<void>
 }
 
 /** One line of a Session's tail. */
@@ -186,12 +207,16 @@ export function closedListOf(current: () => ClosedListSeam | null): ClosedListSe
 /** What the server reads and calls; the app's parts in the app (appWorfyAppDeps), stand-ins in tests. */
 export interface WorfyAppDeps {
   now(): number
-  /** This Machine and the Linked machines, with their Projects; a Linked machine with what waits there, read afresh. */
+  /** This Machine and the Linked machines but `partner`, with their Projects; a Linked machine with what waits there, read afresh. */
   machines(): Promise<readonly AppMachine[]>
-  /** This Machine's Projects: the only ones an action or a Prepare may name. */
+  /** The other Machine of the pair; null, or absent: none. */
+  partner?(): AppPartner | null
+  /** This Machine's Projects. An action or a Prepare may name one of them, or one of `partner`. */
   projects(): readonly { id: string; name: string }[]
-  /** The items of the attention core, every scope of this Machine. */
+  /** The items of the attention core, every scope of this Machine that can be read, and those of `partner`. */
   items(): readonly AttentionItem[]
+  /** The Projects the last items() left out, for their items could not be read; null: the Machine's own. None, when absent. */
+  leftOut?(): readonly (string | null)[]
   /** Closes an open item of the attention core by the Assistant, with why (AttentionCore.close; worfy-polish 172). */
   closeItem(item: AttentionItem, why: string): void
   duties: { look(items: readonly AttentionItem[], options?: { countShown?: boolean }): DutyLook }
@@ -288,7 +313,7 @@ export const publicItemId = (id: string): string => `item-${digest(id)}`
 export const linkedItemId = (machineId: string, id: string): string => `linked-${digest(`${machineId}\n${id}`)}`
 
 /** Text a Linked machine sent — a Project's name, a duty's title, its refusal: data, with the Machine as its author. */
-const fromLinked = (machine: AppMachine, text: string): OutsideText => outsideText(text, 'linked machine', machine.name)
+const fromLinked = (machine: { readonly name: string }, text: string): OutsideText => outsideText(text, 'linked machine', machine.name)
 
 /** An item of a Linked machine as the agent reads it: read-only, every word of it as outside text. */
 function linkedItemView(machine: AppMachine, item: LinkedItem) {
@@ -422,18 +447,47 @@ interface ListedItem {
   full(): unknown
 }
 
+/** Why nothing may be done on the other Machine of the pair now. */
+const NO_ACTION_THERE: Readonly<Record<Exclude<PartnerAccess, 'full'>, (name: string) => string>> = {
+  'read-only': (name) => `${name} gives this Machine Read only access: its Projects are read-only`,
+  off: (name) => `the access ${name} gives this Machine is Off: nothing is done in its Projects`,
+  offline: (name) => `${name} is offline: nothing is done in its Projects until it is connected`,
+  unknown: (name) => `${name} has not said yet what this Machine may do in its Projects: try again in a moment`,
+}
+
 const commentView = (comment: PrInboxComment) => ({ author: comment.author, at: comment.createdAt, url: comment.url, body: outsideText(comment.body, 'github', comment.author) })
 
 type Handlers = { [Name in AppToolName]: (args: AppToolArgs[Name]) => Promise<unknown> | unknown }
 
 function handlers(deps: WorfyAppDeps): Handlers {
+  const partner = (): AppPartner | null => deps.partner?.() ?? null
+  /** The other Machine of the pair, when the Project is one of it. */
+  const partnerOf = (projectId: string | null): AppPartner | null => {
+    const there = partner()
+    return there?.projects.some((project) => project.id === projectId) === true ? there : null
+  }
+  /** Refuses what would act on `there` unless it gives Full access now; its own main checks that again. */
+  const fullAccess = (there: AppPartner, what: string): void => {
+    if (there.access !== 'full') throw new ToolError(`${NO_ACTION_THERE[there.access](there.name)}. ${what}`)
+  }
+  /** What the agent reads of an item beside the item: the other Machine of the pair, when the item is there. */
+  const placeOf = (item: AttentionItem): { machine?: string; access?: PartnerAccess; readOnly?: boolean } => {
+    const there = partnerOf(item.projectId)
+    return there === null ? {} : { machine: there.name, access: there.access, readOnly: there.access !== 'full' }
+  }
+  const isOwn = (projectId: string): boolean => deps.projects().some((project) => project.id === projectId)
   const ownProject = (projectId: string, what: string): void => {
-    if (!deps.projects().some((project) => project.id === projectId)) throw new ToolError(`${what}: ${projectId} is not a Project of this Machine. The other machine's Projects are read-only.`)
+    if (isOwn(projectId)) return
+    const there = partnerOf(projectId)
+    if (there !== null) throw new ToolError(`${what}: ${projectId} is a Project of ${there.name}, and the user confirms it there. Start it on ${there.name}.`)
+    throw new ToolError(`${what}: ${projectId} is not a Project of this Machine. The Projects of a Linked machine that has its own Assistant are read-only.`)
   }
   const linkedMachines = async (): Promise<AppMachine[]> => (await deps.machines()).filter((machine) => !machine.thisMachine)
   /** A read of a Project this Machine does not have: refused, with the Linked machine it is of when it is one's. */
   const readableProject = async (projectId: string): Promise<void> => {
-    if (deps.projects().some((project) => project.id === projectId)) return
+    if (isOwn(projectId)) return
+    const there = partnerOf(projectId)
+    if (there !== null) throw new ToolError(`${projectId} is a Project of ${there.name}: read what waits there with items_list; its workflow, PRs, runs and Schedules are read on that machine.`)
     const machine = (await linkedMachines()).find((each) => each.projects.some((project) => project.id === projectId))
     if (machine === undefined) throw new ToolError(`${projectId} is not a Project of this Machine: projects_list lists them`)
     throw new ToolError(`${projectId} is a Project of the Linked machine ${machine.name}: read what waits there with items_list; its workflow, PRs, runs and Schedules are read on that machine.`)
@@ -462,10 +516,12 @@ function handlers(deps: WorfyAppDeps): Handlers {
       }
     }
   }
-  /** The core's id of the item the agent names by its id (publicItemId). */
+  /** The core's id of the item the agent names by its id (publicItemId), to propose a step on. */
   const itemOfPublicId = (id: string): string => {
     const found = deps.items().find((item) => publicItemId(item.id) === id)
     if (found === undefined) throw new ToolError(`No item ${id}: items_list lists them`)
+    const there = partnerOf(found.projectId)
+    if (there !== null) fullAccess(there, 'Propose without item, and tell the user it waits there. Nothing was kept.')
     return found.id
   }
   /** A proposal as the agent reads it: its item by worfy's id. */
@@ -478,7 +534,10 @@ function handlers(deps: WorfyAppDeps): Handlers {
     ...(draft.prepare === undefined || draft.prepare === null ? {} : { prepare: { projectId: draft.prepare.projectId, text: redactSecrets(draft.prepare.text) } }),
   })
   const checkPrepare = (prepare: { projectId: string } | null | undefined): void => {
-    if (prepare !== undefined && prepare !== null) ownProject(prepare.projectId, 'A Session is prepared only in a Project of this Machine')
+    if (prepare === undefined || prepare === null) return
+    const there = partnerOf(prepare.projectId)
+    if (there === null) ownProject(prepare.projectId, 'A Session is prepared only in a Project of this Machine')
+    else fullAccess(there, 'No Session was prepared.')
   }
 
   const schedulesHere = (): AppSchedules => {
@@ -539,16 +598,20 @@ function handlers(deps: WorfyAppDeps): Handlers {
   }
 
   return {
-    projects_list: async () => ({
-      machines: (await deps.machines()).map((machine) => ({
+    projects_list: async () => {
+      const machines = (await deps.machines()).map((machine) => ({
         name: machine.name,
         thisMachine: machine.thisMachine,
         readOnly: !machine.thisMachine,
         problem: machine.problem === null ? null : fromLinked(machine, machine.problem),
         // A Linked machine's names came over the link: data.
         projects: machine.projects.map((project) => ({ id: project.id, name: machine.thisMachine ? project.name : fromLinked(machine, project.name) })),
-      })),
-    }),
+      }))
+      const there = partner()
+      if (there === null) return { machines }
+      const shared = { name: there.name, thisMachine: false, sharesAssistant: true, access: there.access, readOnly: there.access !== 'full', problem: null, projects: there.projects.map((project) => ({ id: project.id, name: fromLinked(there, project.name) })) }
+      return { machines: [...machines.filter((machine) => machine.thisMachine), shared, ...machines.filter((machine) => !machine.thisMachine)] }
+    },
 
     // The Assistant's reads count nothing as shown: only what the user saw does (worfy-assistant ticket 14, assistant.shown).
     // One listing of this Machine's items and the Linked machines', in pages that stay well below the size Claude Code
@@ -564,6 +627,7 @@ function handlers(deps: WorfyAppDeps): Handlers {
       const shownOf = new Map(shown.map((each) => [each.item.id, each]))
       // With ids, any item of the core: one a wake handed over may be one no duty shows (a Session that ended its turn).
       const own = wanted === null ? shown.map((each) => each.item) : deps.items().filter((item) => wanted.has(publicItemId(item.id)))
+      const leftOut = deps.leftOut?.() ?? []
       const machines = await linkedMachines()
       const listed: ListedItem[] = [
         ...own.map((item): ListedItem => {
@@ -575,8 +639,8 @@ function handlers(deps: WorfyAppDeps): Handlers {
             state: item.state,
             urgent: isUrgentItem(item),
             lastAt: item.lastAt ?? item.startedAt,
-            compact: () => compactItemView(item, actions),
-            full: () => itemView(item, actions),
+            compact: () => ({ ...compactItemView(item, actions), ...placeOf(item) }),
+            full: () => ({ ...itemView(item, actions), ...placeOf(item) }),
           }
         }),
         ...machines.flatMap((machine) =>
@@ -613,6 +677,7 @@ function handlers(deps: WorfyAppDeps): Handlers {
         nextCursor,
         items,
         ...(missing.length === 0 ? {} : { missing }),
+        ...(leftOut.length === 0 ? {} : { notRead: leftOut.map((projectId) => ({ projectId, problem: 'Its items could not be read now: some that wait may be missing here.' })) }),
         linked: machines.map((machine) => ({ machine: machine.name, readOnly: true, problem: machine.problem === null ? null : fromLinked(machine, machine.problem), waiting: machine.items.length })),
       })
       // A page ends at its limit, or before the answer would pass its size; it holds one item at least.
@@ -763,7 +828,14 @@ function handlers(deps: WorfyAppDeps): Handlers {
       }
       if (!OPEN_STATES.includes(item.state)) throw new ToolError(`Item ${id} is not open (${item.state}). Nothing was closed.`)
       // Hidden first, then cut: a hidden secret may make the line longer than the item keeps.
-      deps.closeItem(item, redactSecrets(why.trim()).slice(0, ITEM_CLOSE_WHY_MAX))
+      const line = redactSecrets(why.trim()).slice(0, ITEM_CLOSE_WHY_MAX)
+      const there = partnerOf(item.projectId)
+      if (there !== null) {
+        fullAccess(there, 'Nothing was closed.')
+        await there.close(item, line)
+        return { closed: id, machine: there.name }
+      }
+      deps.closeItem(item, line)
       return { closed: id }
     },
 
@@ -771,17 +843,22 @@ function handlers(deps: WorfyAppDeps): Handlers {
       const shown = deps.duties.look(deps.items(), { countShown: false }).shown.find((each) => publicItemId(each.item.id) === args.item)
       if (shown === undefined) await refuseLinkedItem(args.item, 'Nothing was done.')
       if (shown === undefined) throw new ToolError(`No item ${args.item} is shown now: items_list lists the items you may act on. Nothing was done.`)
+      const there = partnerOf(shown.item.projectId)
+      if (there !== null) {
+        if (args.action === 'autopilot-start') ownProject(shown.item.projectId!, 'Autopilot starts only in a Project of this Machine')
+        fullAccess(there, 'Nothing was done.')
+      }
       const proposal = shown.proposals.find((each) => each.action === args.action)
       if (proposal === undefined) throw new ToolError(`The duty ${shown.duty} has no action ${args.action} for item ${args.item}. Nothing was done.`)
       if (proposal.mode === 'ask') throw new ToolError(`The mode of ${args.action} in the duty ${shown.duty} is ask: propose it with proposal_create and let the user decide. Nothing was done.`)
       if (proposal.mode === 'hand-over') throw new ToolError(`The mode of ${args.action} in the duty ${shown.duty} is hand-over: the user does it; tell them. Nothing was done.`)
       const item = shown.item
       if (item.projectId === null && args.action !== 'wake-orchestrator' && args.action !== 'continue-session') throw new ToolError(`${args.action} needs an item of a Project. Nothing was done.`)
-      if (item.projectId !== null) ownProject(item.projectId, `${args.action} is done only in a Project of this Machine`)
+      if (item.projectId !== null && there === null) ownProject(item.projectId, `${args.action} is done only in a Project of this Machine`)
       if (args.action === 'wake-orchestrator' || args.action === 'continue-session') {
-        // main checks again, sends its own text and writes the journal line itself.
-        const result = await deps.closedList.act({ action: args.action, itemId: item.id, by: 'assistant' })
-        if (!result.ok) throw new ToolError(`main refused ${args.action} (${result.reason}). Nothing was sent.`)
+        // main checks again, sends its own text and writes the journal line itself: that of the Project's Machine.
+        const result = there === null ? await deps.closedList.act({ action: args.action, itemId: item.id, by: 'assistant' }) : await there.act(args.action, item.id)
+        if (!result.ok) throw new ToolError(`main${there === null ? '' : ` of ${there.name}`} refused ${args.action} (${result.reason}). Nothing was sent.`)
         return { action: args.action, item: args.item, done: result.line.text ?? args.action }
       }
       return { action: args.action, item: args.item, done: await act({ ...args, action: args.action }, item, proposal.mode) }
@@ -961,7 +1038,7 @@ export async function worfyAppForSession(request: WorfyAppRequest, deps?: WorfyA
  * The app's parts, loaded at the call: they load the attention core and the Autopilot starter, which
  * load much of main.
  */
-async function appWorfyAppDeps(): Promise<WorfyAppDeps> {
+export async function appWorfyAppDeps(): Promise<WorfyAppDeps> {
   const [
     { appNow },
     { projectStore },
@@ -983,6 +1060,8 @@ async function appWorfyAppDeps(): Promise<WorfyAppDeps> {
     { appSessionMemory },
     { appLinkedWaits },
     { scheduleStore },
+    { appJoinedCore, appJoinedItems, appJoinedLeftOut, appPartnerItems },
+    { appActThere, appPartner },
   ] = await Promise.all([
       import('../clock'),
       import('../projects/store'),
@@ -1004,6 +1083,8 @@ async function appWorfyAppDeps(): Promise<WorfyAppDeps> {
       import('../assistant/session/app'),
       import('../assistant/window/app'),
       import('../schedules/store'),
+      import('../assistant/home/joined-app'),
+      import('../assistant/home/serve-app'),
     ])
   const projects = (): { id: string; name: string }[] => projectStore().list().map((project) => ({ id: project.id, name: project.name }))
   return {
@@ -1015,9 +1096,21 @@ async function appWorfyAppDeps(): Promise<WorfyAppDeps> {
     ],
     projects,
     items: () => {
-      const core = appAttentionCore()
-      return core === null ? [] : [null, ...projects().map((project) => project.id)].flatMap((scope) => core.items(scope))
+      const core = appJoinedCore()
+      return core === null ? [] : appJoinedItems(core)
     },
+    partner: () => {
+      const there = appPartner()
+      if (there === null) return null
+      return {
+        name: there.name,
+        access: there.access,
+        projects: appPartnerItems().projects(),
+        act: appActThere,
+        close: (item, why) => appPartnerItems().close(item.id, item.state, why),
+      }
+    },
+    leftOut: () => appJoinedLeftOut(),
     closeItem: (item, why) => {
       const core = appAttentionCore()
       if (core === null || core.close(item.projectId, item.id, { by: 'assistant', why }) === null) throw new Error(`The item could not be closed: the attention core is not running or the item is no longer open`)
