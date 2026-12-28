@@ -71,7 +71,7 @@ Code: `test/contract/code-checks.test.ts:64-81` · key lines: 74
 
 ## 5. Кеш ESLint знает о своих правилах
 
-Code: `scripts/eslint-cache-version.mjs:18-38` · key lines: 22
+Code: `scripts/eslint-cache-version.mjs:22-42` · key lines: 26
 
 ```js
 /** The files whose change makes every cached verdict void, from the root of the repository. */
@@ -101,7 +101,7 @@ export function lintVersion(root) {
 - Почему здесь: ESLint узнаёт rule по имени и версии plugin-а, а не по коду. Причина записана в начале файла.
 - Без него: правило ужесточили, а `pnpm lint` остаётся зелёным на 272 ошибках. Так было при проверке с постоянной версией.
 - Требование: [Что делаем](../issues/551-code-checks-memory-and-file-events.md#что-делаем)
-- Риски и пробелы test-ов: модуль, который импортирует само правило, в hash не попал бы. Test падает, если такой import появится.
+- Риски и пробелы test-ов: модуль, который импортирует само правило, в hash не попал бы. Test падает, если такой import появится. Файл, изменённый во время lint-а, может остаться со старым вердиктом до следующей правки.
 
 ## 6. Версия есть в config-е каждого файла
 
@@ -122,23 +122,28 @@ Code: `eslint.config.js:97-100` · key lines: 99
 
 ## 7. Worktree влитого Ticket-а убирается сразу
 
-Code: `harness/skills/epic-wave/step-4-order-deploy-and-documents.md:172-178` · key lines: 173, 176
+Code: `harness/skills/epic-wave/step-4-order-deploy-and-documents.md:173-184` · key lines: 177, 182
 
 ```bash
-W=<worktree>; B=<branch>        # a verifier's tree is on no branch: B=
-if ! ST=$(git -C "$W" status --porcelain) || ! H=$(git -C "$W" rev-parse HEAD) || ! P=$(gh pr view <N> --json headRefOid --jq .headRefOid)
+S=MERGED; [ -z "$N" ] || { S=$(cd "$R" && gh pr view "$N" --json state,headRefOid --jq '.state + " " + .headRefOid'); P=${S#* }; }
+if [ "${S%% *}" != MERGED ]; then echo "KEEP: PR #$N is not merged: ${S:-no answer from gh}"
+elif { [ -n "$N" ] && ! git -C "$R" fetch -q origin "pull/$N/head"; } || ! git -C "$R" cat-file -e "${P}^{commit}"
+then echo "KEEP: the merged head '$P' is not in this repository"
+elif ! ST=$(git -C "$W" status --porcelain --untracked-files=all --ignored=matching) || ! H=$(git -C "$W" rev-parse HEAD) ||
+  ! { ST=$(printf '%s\n' "$ST" | grep -vE "$G") || [ $? -eq 1 ]; }
 then echo "KEEP: $W could not be checked"
-elif [ -n "$ST" ]; then echo "KEEP: $W has files that are not committed:"; echo "$ST"
-elif ! git -C <repo> merge-base --is-ancestor "$H" "$P"; then echo "KEEP: $W has commits that are not in PR #<N>"
-elif ! git -C <repo> worktree remove "$W"; then echo "KEEP: git did not remove $W"
-elif [ -n "$B" ]; then git -C <repo> branch -D "$B"; fi
+elif [ -n "$ST" ]; then echo "KEEP: $W has files that are saved nowhere else (!! means ignored by git)"; echo "$ST"
+elif ! git -C "$R" merge-base --is-ancestor "$H" "$P"; then echo "KEEP: $W stands on a commit that was not merged"
+elif [ -n "$B" ] && ! git -C "$R" merge-base --is-ancestor "refs/heads/$B" "$P"; then echo "KEEP: branch $B is not here or has commits that were not merged"
+elif ! git -C "$R" worktree remove "$W"; then echo "KEEP: git did not remove $W"
+elif [ -n "$B" ]; then git -C "$R" branch -D "$B"; fi
 ```
 
-- Что делает: убирает worktree и ветку, когда нет незакоммиченных файлов и все commit-ы есть в PR. Иначе пишет KEEP и причину.
+- Что делает: убирает worktree и ветку, когда PR влит, в нём есть и commit worktree-а, и вся ветка, а из файлов остались только пакеты и сборка. Иначе пишет KEEP и причину.
 - Почему здесь: ticket требует проверку перед удалением. Файл назван в «Где в коде».
-- Без него: `git branch -D` удалял бы и ветку с commit-ом, которого нет в PR.
+- Без него: пропали бы новый файл, скрытый настройкой git, commit-ы ветки при detached HEAD и игнорируемый `.env`. Первая версия блока их теряла.
 - Требование: [Что делаем](../issues/551-code-checks-memory-and-file-events.md#что-делаем)
-- Риски и пробелы test-ов: блок проверен в bash и zsh на настоящих worktree, `gh` заменён. Выполнит ли его агент, test не видит.
+- Риски и пробелы test-ов: блок проверен в bash и zsh на настоящих worktree, `gh` заменён. Список папок сборки общий: папка с другим именем даёт лишний KEEP.
 
 ## 8. Что сознательно не меняли
 
@@ -155,7 +160,7 @@ elif [ -n "$B" ]; then git -C <repo> branch -D "$B"; fi
 
 ### 1. Почему одного `--cache` мало?
 Ответ: ESLint не видит изменений в коде правила. Версия plugin-а меняется вместе с файлами правил и делает старый кеш негодным.
-Строки: `scripts/eslint-cache-version.mjs:19-23`
+Строки: `scripts/eslint-cache-version.mjs:23-27`
 
 ### 2. Почему в проекте две версии TypeScript?
 Ответ: код проверяет быстрая версия 7, а parser ESLint и test-ы импортируют compiler, и им нужен API версии 6.
@@ -163,4 +168,4 @@ elif [ -n "$B" ]; then git -C <repo> branch -D "$B"; fi
 
 ### 3. Что будет с worktree, в котором есть commit, не попавший в PR?
 Ответ: он останется вместе с веткой, и блок напишет KEEP с причиной.
-Строки: `harness/skills/epic-wave/step-4-order-deploy-and-documents.md:176-176`
+Строки: `harness/skills/epic-wave/step-4-order-deploy-and-documents.md:181-182`
