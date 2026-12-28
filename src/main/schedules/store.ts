@@ -235,9 +235,14 @@ export class ScheduleStore extends EventEmitter<{ changed: [projectId: string] }
     return this.change(id, (schedule) => (schedule.paused === null ? schedule : { ...schedule, paused: null, handledUntil: now, resumedAt: now }))
   }
 
-  /** The dates up to `until` are dealt with. Never moves back. */
+  /** The dates up to `until` are dealt with. Never moves back: takeBack does. */
   markHandled(id: string, until: number): Schedule {
     return this.change(id, (schedule) => ({ ...schedule, handledUntil: Math.max(schedule.handledUntil, until) }))
+  }
+
+  /** The Machine's clock was set back (worfy-polish ticket 528): the dates after `until` are still to come. Never moves forward. */
+  takeBack(id: string, until: number): Schedule {
+    return this.change(id, (schedule) => ({ ...schedule, handledUntil: Math.min(schedule.handledUntil, until) }))
   }
 
   /** Deletes the Schedule, with every record that has its id, and its history; worktrees and branches stay. */
