@@ -23,7 +23,7 @@ remote. `land` merges and closes only a PR into the main branch; one that stands
 `gh pr edit <N> --base <main branch>`.
 
 ```bash
-MAIN=$("${CLAUDE_PLUGIN_ROOT}/bin/land" --main-branch -C <repo>) && gh pr create --fill --base "$MAIN"
+MAIN=$("${CLAUDE_PLUGIN_ROOT}/bin/land" --main-branch -C <repo>) && git push -u origin HEAD:<branch> && gh pr create --fill --base "$MAIN"; echo "EXIT=$?"   # without a terminal gh pushes nothing itself
 gh pr view <N> --json mergeStateStatus,baseRefName
 ```
 

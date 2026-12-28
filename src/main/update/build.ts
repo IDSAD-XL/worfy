@@ -31,6 +31,7 @@
 //
 // A build that failed is one record of worfy's own log too (worfy-insights ticket 01, src/main/diagnostics/app-log.ts):
 // the step, its exit code and the last lines of its output. One that worfy's quit stopped is none.
+//
 // A build that was cut off (worfy-polish ticket 531): worfy quit, it fell over or the power went during a step. A git
 // that was killed leaves its lock files, and every git after it refuses to work, so they are removed before the first
 // git step. Only when no step of an earlier build is at work: the state names the process of the step that runs

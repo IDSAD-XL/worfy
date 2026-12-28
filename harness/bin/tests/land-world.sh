@@ -113,6 +113,8 @@ if (cmd === "pr view") {
     const sha = a[a.indexOf("--commit") + 1]
     process.stdout.write(read(`runs-${sha}`, "[]") + "\n")
 } else if (a[0] === "api" && a[1] === "-X") {
+    // post-fail: GitHub refuses the write of a commit status
+    if (has("post-fail")) { process.stderr.write("HTTP 502: Bad Gateway\n"); process.exit(1) }
     const sha = /statuses\/([0-9a-f]{40})$/.exec(a[3])[1]
     const fields = Object.fromEntries(a.filter((_, i) => a[i - 1] === "-f").map((x) => x.split(/=(.*)/s).slice(0, 2)))
     const s = JSON.parse(read(`status-${sha}.json`, '{"review":"success"}'))

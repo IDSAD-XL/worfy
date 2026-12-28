@@ -79,7 +79,7 @@ of `land`. For each PR, in the order of the state file, `land`:
   entry is `LAND_DOCS_AGE_S` (4 h) old; **the orchestrator's flush at the end of the wave** (section 5)
   **and before it computes the next wave** (section 1) is `--due`: it opens a documents PR only for such an
   entry (or drives on one the queue holds open), and otherwise prints `docs queue: not due — …` — in the
-  background with `timeout: 3500000`: `LAND_WATCH_S=3000 "${CLAUDE_PLUGIN_ROOT}/bin/land" --docs-flush -C <repo> --watch --due`.
+  background, `run_in_background: true` with `timeout: 3500000`: `LAND_WATCH_S=3000 "${CLAUDE_PLUGIN_ROOT}/bin/land" --docs-flush -C <repo> --watch --due`.
   The last wave of an epic flushes without `--due`, so the epic closes on the main branch.
   `land <state file> --watch --docs now`, in the background too, keeps the old way for one run — its documents PR opens and
   merges in that run: a main fix, or a ticket another one waits for right now.
