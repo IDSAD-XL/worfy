@@ -112,6 +112,11 @@ export default defineConfig(
     rules: { 'no-empty': ['error', { allowEmptyCatch: true }] },
   },
   {
+    // The scripts of a trial or a check kept beside the Tickets of an Epic run under Node too.
+    files: ['.scratch/**/*.mjs'],
+    languageOptions: { globals: globals.node },
+  },
+  {
     // A CommonJS module of the Harness (hooks/eval-env.cjs), so that the CommonJS scripts of bin/
     // can require it as well as the ES modules can import it.
     files: ['harness/**/*.cjs'],
