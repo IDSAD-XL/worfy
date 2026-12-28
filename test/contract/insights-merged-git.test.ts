@@ -1,0 +1,183 @@
+// The merged lines over a real git repository (src/main/insights/usage/, worfy-insights ticket 03): the three ways GitHub
+// merges a pull request, which lines count and as what, and the app's own wiring — the PR tracker, the journals of the
+// Sessions worfy ran and their transcripts.
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { changesGitRunner } from '../../src/main/changes/git'
+import { projectDirName } from '../../src/main/claude-home/project-dir'
+import { PrTracker, type TrackedPull } from '../../src/main/github/prs'
+import { appMergedLines } from '../../src/main/insights/usage/app-merged'
+import { isRebased, linesOf } from '../../src/main/insights/usage/merged'
+import { ProjectStore, runGit } from '../../src/main/projects/store'
+import { removeTestTree } from '../remove'
+
+const heard = vi.hoisted(() => ({ home: '', tracker: undefined as unknown, projects: undefined as unknown }))
+vi.mock('../../src/main/ipc/checks', () => ({ sharedPrTracker: () => heard.tracker }))
+vi.mock('../../src/main/storage/vendor-homes', async (original) => ({ ...(await original<object>()), claudeHomes: () => Promise.resolve([heard.home]), codexHomes: () => Promise.resolve([]) }))
+vi.mock('../../src/main/projects/store', async (original) => ({ ...(await original<object>()), projectStore: () => heard.projects }))
+// In the app a worker thread reads the transcripts; here this one does.
+vi.mock('../../src/main/claude-home/subagents', async (original) => ({ ...(await original<object>()), appAgentIndex: (await import('../../src/main/usage/transcript-index/agents')).localAgentIndex() }))
+// The Harness of this computer is not asked where the Project's repositories are.
+vi.mock('../../src/main/workflow/folder', async (original) => ({ ...(await original<object>()), projectLayouts: () => ({ get: (root: string) => Promise.resolve({ root, repos: [] }) }) }))
+
+let root: string
+let shop: string
+let clock: number
+
+function git(...args: string[]): string {
+  const at = `${Math.floor(clock / 1_000)} +0000`
+  clock += 60_000
+  const own = ['-c', 'user.name=Robin', '-c', 'user.email=robin@example.com', '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false', '-c', 'core.safecrlf=false']
+  return execFileSync('git', ['-C', shop, ...own, ...args], { encoding: 'utf8', stdio: 'pipe', env: { ...process.env, GIT_AUTHOR_DATE: at, GIT_COMMITTER_DATE: at } }).trim()
+}
+function write(path: string, text: string | Buffer): void {
+  mkdirSync(dirname(join(shop, path)), { recursive: true })
+  writeFileSync(join(shop, path), text)
+}
+function commit(message: string): string {
+  git('add', '-A')
+  git('commit', '-q', '-m', message)
+  return git('rev-parse', 'HEAD')
+}
+
+beforeEach(() => {
+  root = realpathSync(mkdtempSync(join(tmpdir(), 'worfy-insights-merged-')))
+  shop = join(root, 'shop')
+  heard.home = join(root, 'claude')
+  clock = Date.parse('2026-12-28T10:00:00.000Z')
+  mkdirSync(shop)
+  mkdirSync(heard.home)
+  execFileSync('git', ['-c', 'init.defaultBranch=main', 'init', '-q', shop], { stdio: 'pipe' })
+  write('.gitattributes', 'src/api/*.ts linguist-generated\n*.bin binary\n')
+  write('src/price.ts', 'one\ntwo\nthree\n')
+  write('src/old name.ts', 'a\nb\nc\nd\ne\nf\n')
+  commit('first')
+})
+afterEach(() => {
+  vi.unstubAllEnvs()
+  removeTestTree(root)
+})
+
+const runner = changesGitRunner()
+const lines = (code: number, tests: number, docs: number): object => ({ code, tests, docs })
+
+/** A branch of two commits, and one more commit on main beside it. */
+function branch(): string {
+  git('switch', '-q', '-c', 'sale/01')
+  write('src/price.ts', 'one\n2\n\n   \nthree\nfour\n')
+  write('src/api/client.ts', 'generated\n')
+  write('pnpm-lock.yaml', 'lock\n')
+  write('web/page.min.js', `${'x'.repeat(1_001)}\n${'y'.repeat(1_000)}\n`)
+  write('picture.bin', Buffer.from([0, 1, 10, 2, 10, 0]))
+  write('test/__snapshots__/price.ts.snap', 'snapshot\n')
+  commit('The price')
+  write('src/price.test.ts', 'expect\r\n\r\nexpect\r\n')
+  write('test/Datei mit Lücke.ts', 'helper')
+  write('docs/price.md', '-- a list\n++ of prices\n')
+  write('README.md', 'Shop\n')
+  git('mv', 'src/old name.ts', 'src/new name.ts')
+  const head = commit('Its tests')
+  git('switch', '-q', 'main')
+  write('LICENSE', 'words\n')
+  commit('Beside it')
+  return head
+}
+const WHOLE = { added: lines(3, 3, 3), deleted: lines(1, 0, 0) }
+
+describe('the lines of a merged pull request', () => {
+  it('are all of the branch after a squash and after a merge commit', async () => {
+    const head = branch()
+    git('merge', '-q', '--squash', 'sale/01')
+    const squashed = commit('The price (#1)')
+    expect(await linesOf(runner, shop, squashed)).toEqual(WHOLE)
+    expect(await isRebased(runner, shop, squashed, head)).toBe(false)
+
+    git('reset', '-q', '--hard', 'HEAD^1')
+    git('merge', '-q', '--no-ff', '-m', 'Merge pull request #1', 'sale/01')
+    const merged = git('rev-parse', 'HEAD')
+    expect(await linesOf(runner, shop, merged)).toEqual(WHOLE)
+    expect(await isRebased(runner, shop, merged, head)).toBe(false)
+  })
+
+  it('are those of the last commit after a rebase, which is told', async () => {
+    const head = branch()
+    // Each with its author and its time, as GitHub leaves them.
+    git('cherry-pick', 'main..sale/01')
+    const rebased = git('rev-parse', 'HEAD')
+    expect(await linesOf(runner, shop, rebased)).toEqual({ added: lines(0, 3, 3), deleted: lines(0, 0, 0) })
+    expect(await isRebased(runner, shop, rebased, head)).toBe(true)
+    // The head is not here: nothing says so.
+    expect(await isRebased(runner, shop, rebased, 'a'.repeat(40))).toBe(false)
+  })
+
+  it('of a branch with one commit are whole after a rebase too', async () => {
+    git('switch', '-q', '-c', 'sale/02')
+    write('src/price.ts', 'one\n')
+    const head = commit('Less')
+    git('switch', '-q', 'main')
+    write('LICENSE', 'words\n')
+    commit('Beside it')
+    git('cherry-pick', 'sale/02')
+    const rebased = git('rev-parse', 'HEAD')
+    expect(await linesOf(runner, shop, rebased)).toEqual({ added: lines(0, 0, 0), deleted: lines(2, 0, 0) })
+    expect(await isRebased(runner, shop, rebased, head)).toBe(false)
+  })
+
+  it('are not known of a commit that is not here, and of a name that is no commit', async () => {
+    expect(await linesOf(runner, shop, 'b'.repeat(40))).toBeNull()
+    expect(await linesOf(runner, shop, '--output=/tmp/x')).toBeNull()
+  })
+})
+
+describe('the merged lines of the app', () => {
+  const SESSION = '11111111-1111-4111-8111-111111111111'
+  const TERMINAL = '22222222-2222-4222-8222-222222222222'
+
+  /** A transcript of Claude Code whose last record was written on `gitBranch`. */
+  function transcript(sessionId: string, gitBranch: string): void {
+    const folder = join(heard.home, 'projects', projectDirName(shop))
+    mkdirSync(folder, { recursive: true })
+    const record = { type: 'user', uuid: sessionId.replace(/^./, '3'), parentUuid: null, isSidechain: false, sessionId, cwd: shop, gitBranch, timestamp: '2026-12-28T10:00:00.000Z', version: '2.1.0', message: { role: 'user', content: 'Lower the price' } }
+    writeFileSync(join(folder, `${sessionId}.jsonl`), `${JSON.stringify(record)}\n`)
+  }
+
+  it('are those of the branches a Session of worfy worked on, and name nobody on disk', async () => {
+    vi.stubEnv('WORFY_DATA_DIR', join(root, 'data'))
+    const projects = new ProjectStore(join(root, 'data'), runGit, () => Promise.resolve(null))
+    heard.projects = projects
+    await projects.add(shop, { localOnly: true })
+    const head = branch()
+    git('merge', '-q', '--squash', 'sale/01')
+    const squashed = commit('The price (#1)')
+    write('src/other.ts', 'by hand\n')
+    const other = commit('By hand (#2)')
+
+    transcript(SESSION, 'sale/01')
+    // Its branch was merged as well, but it ran in a terminal: worfy has no journal of it.
+    transcript(TERMINAL, 'by-hand')
+    mkdirSync(join(root, 'data', 'session-states'), { recursive: true })
+    writeFileSync(join(root, 'data', 'session-states', `${SESSION}.jsonl`), '')
+
+    const pull = (number: number, headRefName: string, headRefOid: string, oid: string): object => ({ number, headRefName, state: 'MERGED', url: `https://github.com/example/shop/pull/${number}`, headRefOid, mergeCommit: { oid }, mergedAt: '2026-12-28T11:00:00Z' })
+    const run = vi.fn(() => Promise.resolve(JSON.stringify([pull(2, 'by-hand', other, other), pull(1, 'sale/01', head, squashed)])))
+    const tracker = new PrTracker({ run })
+    heard.tracker = tracker
+    const folder = join(root, 'data', 'insights')
+    const merged = appMergedLines(folder, () => projects.list())
+
+    // GitHub was not asked yet, and is not asked for this.
+    expect(await merged.count(['2026-12-28'])).toBe(false)
+    expect(run).not.toHaveBeenCalled()
+    const { pulls } = await tracker.read(shop, [])
+    expect(pulls.map(({ number }: TrackedPull) => number)).toEqual([2, 1])
+    expect(await merged.count(['2026-12-28'])).toBe(true)
+    expect(run).toHaveBeenCalledOnce()
+    expect(merged.of('2026-12-28')).toEqual({ ...WHOLE, branches: 1, tickets: 1 })
+    const written = readFileSync(join(folder, 'merged.json'), 'utf8')
+    expect(written).not.toMatch(/shop|sale|by-hand|price|example/)
+    expect(JSON.parse(written)).toMatchObject({ v: 1 })
+  })
+})

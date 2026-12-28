@@ -8,8 +8,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AppLogRecord } from '../../src/main/diagnostics/app-log'
 import { Cleaner } from '../../src/main/insights/clean'
 import { collectInsights, insightsEnabled, startInsights } from '../../src/main/insights'
+import { countUse } from '../../src/main/insights/usage/count'
 import { KnownNames, readNames, readNamesNow, remoteNames, type NameSources } from '../../src/main/insights/names'
 import { ProjectStore, runGit } from '../../src/main/projects/store'
+import { habitsAdd } from '../../src/shared/ipc/habits'
 import { MAC } from '../insights-people'
 import { removeTestTree } from '../remove'
 import { ms } from '../time-scale'
@@ -120,10 +122,14 @@ describe('the count that is on', () => {
     ofJournal!({ kind: 'run-stopped', at, reason: 'turn-hung', message: 'Refund Oduya' } as never)
     ofJournal!({ kind: 'run-stopped', at, reason: 'user-stop', message: 'Refund Oduya' } as never)
     ofJournal!({ kind: 'run-started', at, reason: 'turn-hung' } as never)
+    const habit = (): void => countUse(habitsAdd, {}, { habit: {} }, 'app://worfy/index.html')
+    habit()
     stop()
+    habit()
     expect(stops.map(({ mock }) => mock.calls.length)).toEqual([1, 1])
     const written = readFileSync(join(root, 'insights', 'day.json'), 'utf8')
-    const { days } = JSON.parse(written) as { days: { groups: { label: string; count: number }[] }[] }
+    const { days } = JSON.parse(written) as { days: { groups: { label: string; count: number }[]; usage: object }[] }
+    expect(days.map(({ usage }) => usage)).toEqual([{ habits: 1 }])
     expect(days.flatMap(({ groups }) => groups).map(({ label, count }) => [label, count]).sort()).toEqual([
       ['autopilot', 1],
       ['update', 1],

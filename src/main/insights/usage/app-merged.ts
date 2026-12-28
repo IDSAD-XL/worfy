@@ -74,7 +74,7 @@ async function load() {
   return { sessions, repositories }
 }
 
-/** The reading git of the Changes screen, which here may not fetch even the objects a partial clone left out. */
+/** The reading git of the Changes screen, which here may not load even the objects a partial clone left out. */
 const localGit: ChangesGit = async (cwd, args, options) => {
   const [{ changesGitRunner }, { harnessScriptEnv }] = await Promise.all([import('../../changes/git'), import('../../harness/script-env')])
   return changesGitRunner('git', spawn, { ...(await harnessScriptEnv()), GIT_NO_LAZY_FETCH: '1' })(cwd, args, options)
