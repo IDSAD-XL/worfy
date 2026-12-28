@@ -1,7 +1,8 @@
 # 02: Пункты обеих Machine в одном списке и отметка, которая может не пройти
 
 Type: task
-Status: open
+Status: claimed 2026-12-28T00:55Z
+Branch: worfy-assistant-home/02
 Blocked by: 01
 Source: [spec.md](../spec.md), «Пункты второй Machine»; «Состояние сегодня и при переезде» («Id»); «Masking и учётные записи»; «Wave-ы», Wave 2
 
@@ -102,14 +103,83 @@ Project-ов второй Machine (`partner`). Snooze и Dismiss на чужом
 Каждый test красный без своего изменения; в «Итог» — какой mutant это показал. Папки Project-ов — из `mkdtemp`, `platform` не подменяется; test ждёт
 состояние, а не время.
 
-- [ ] Contract test: **Snooze кончился, пока связи нет.** Срок цел после нескольких `tick()`; после соединения пункт стал `new` ровно один раз, срок удалён.
-- [ ] Contract test: Snooze и Dismiss без связи отвечают причиной; пункт, срок и счётчики прежние.
-- [ ] Contract test: ответ на Snooze потерян. Отметка прошла — срок остался; не прошла — срок удалён.
-- [ ] Contract test: пункт `snoozed` без срока возвращается; на второй Machine пары `tick()` его не трогает.
-- [ ] Contract test: связь пропала и вернулась — прежние пункты модель не будят, отметки карточек целы, новый пункт будит один раз.
-- [ ] Unit test: `turn` туда и обратно даёт исходное для каждого поля списка; одинаковые id Project-ов двух Machine не смешиваются.
-- [ ] Contract test: не уходят Project `localOnly`, пункт без Project-а, сырой id пункта и `revision`; секрет приходит placeholder-ом.
-- [ ] Contract test: третья Machine с Full access получает отказ на каждом канале; Machine пары не стоит в списке `linked` второй раз.
-- [ ] `link-access.test.ts`: `items` и `itemsChanged` — `read`, `mark` — `write`, поимённо; `assistant.*` остались `local`.
+- [x] Contract test: **Snooze кончился, пока связи нет.** Срок цел после нескольких `tick()`; после соединения пункт стал `new` ровно один раз, срок удалён.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-items.test.ts test/contract/assistant-joined-app.test.ts test/contract/assistant-home-wire.test.ts --repeats 9` exit 0 · mac - · 844412e1861e466d3d13a2564b288ebda5f8879e
+- [x] Contract test: Snooze и Dismiss без связи отвечают причиной; пункт, срок и счётчики прежние.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-items.test.ts test/contract/assistant-joined-app.test.ts test/contract/assistant-home-wire.test.ts --repeats 9` exit 0 · mac - · 844412e1861e466d3d13a2564b288ebda5f8879e
+- [x] Contract test: ответ на Snooze потерян. Отметка прошла — срок остался; не прошла — срок удалён.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-items.test.ts test/contract/assistant-joined-app.test.ts test/contract/assistant-home-wire.test.ts --repeats 9` exit 0 · mac - · 844412e1861e466d3d13a2564b288ebda5f8879e
+- [x] Contract test: пункт `snoozed` без срока возвращается; на второй Machine пары `tick()` его не трогает.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-items.test.ts test/contract/assistant-joined-app.test.ts test/contract/assistant-home-wire.test.ts --repeats 9` exit 0 · mac - · 844412e1861e466d3d13a2564b288ebda5f8879e
+- [x] Contract test: связь пропала и вернулась — прежние пункты модель не будят, отметки карточек целы, новый пункт будит один раз.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-items.test.ts test/contract/assistant-joined-app.test.ts test/contract/assistant-home-wire.test.ts --repeats 9` exit 0 · mac - · 844412e1861e466d3d13a2564b288ebda5f8879e
+- [x] Unit test: `turn` туда и обратно даёт исходное для каждого поля списка; одинаковые id Project-ов двух Machine не смешиваются.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-home-ids.test.ts --repeats 9` exit 0 · mac - · 844412e1861e466d3d13a2564b288ebda5f8879e
+- [x] Contract test: не уходят Project `localOnly`, пункт без Project-а, сырой id пункта и `revision`; секрет приходит placeholder-ом.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-items.test.ts test/contract/assistant-joined-app.test.ts test/contract/assistant-home-wire.test.ts --repeats 9` exit 0 · mac - · 844412e1861e466d3d13a2564b288ebda5f8879e
+- [x] Contract test: третья Machine с Full access получает отказ на каждом канале; Machine пары не стоит в списке `linked` второй раз.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-items.test.ts test/contract/assistant-joined-app.test.ts test/contract/assistant-home-wire.test.ts --repeats 9` exit 0 · mac - · 844412e1861e466d3d13a2564b288ebda5f8879e
+- [x] `link-access.test.ts`: `items` и `itemsChanged` — `read`, `mark` — `write`, поимённо; `assistant.*` остались `local`.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/link-access.test.ts --repeats 9` exit 0 · mac - · 844412e1861e466d3d13a2564b288ebda5f8879e
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
 - [ ] `ci-ok` зелёный на head PR.
+
+## Итог
+
+На паре, которую создал test, Machine Assistant-а показывает пункты обеих Machine одним списком; Snooze, Wake now и Dismiss на чужом пункте проходят или
+говорят, почему нет. Без записи о паре всё как раньше: прежние test-ы Assistant-а зелёные. Код — `src/main/assistant/home/` (`ids.ts` — `turn`;
+`partner-items.ts` — снимок и отметка; `joined-core.ts`, `joined-app.ts` — общий список; `caller.ts` — кто может звонить) и `src/main/ipc/assistant-home.ts`.
+
+**Решено по ходу**
+
+- Одно правило `away(id)`: известное о чужом пункте может быть старым — нет связи, доступ `Off`, после соединения ещё не было удачного чтения, ответ на
+  отметку потерян, запись о паре не читается. Пока так, пункт приглушён, модель не будит, системного уведомления не даёт, а сроки, `delivered`, `escalated`,
+  `pendingSince`, отметки карточки и уведомлений и область Duty по нему не чистятся. Поэтому переезд без снимка (Ticket 05) ничего не потеряет.
+- Доступ `Off` связь не рвёт и `epoch` не меняет: снимок старел бы молча. Это нашёл test на настоящей связи, теперь `sharing` входит в `away`.
+- Ответ потерян и тогда, когда связь оборвалась при вызове («is unreachable»), и когда ответ вне контракта. Решает первое чтение, **начатое** после отметки:
+  начатое раньше и пришедшее позже не берётся, ни после подтверждения, ни после потери.
+- Отказ возвращает прежний срок пункта, если он был, а не просто удаляет новый.
+- У пункта одна отметка за раз: второй щелчок получает «Another change of this item is on its way». Пункт уже в другом состоянии — «This item changed meanwhile»,
+  и список берёт настоящее.
+- Срок с `unconfirmed` пишется раньше отметки и для своих пунктов: иначе правило 6 вернуло бы пункт между отметкой и записью срока.
+- `tick()` молчит и тогда, когда запись о паре ещё не прочлась: неизвестно, чьи это сроки. Повтор неудачной отметки — не раньше 55 с, то есть следующим
+  минутным `tick()`, а не на каждое изменение ядра.
+- `assistantHome.items` собирает пункт поле за полем: новое поле ядра само на другую Machine не уйдёт. Digest-ом идут и `condition`, id сообщения источника.
+- Строка Journal, обрезанная для списка, целого текста которой уже нет, уходит как «Not shown here»: на месте обреза могло остаться начало секрета.
+- Правила Project-а, чьи настройки не прочлись, в ответ не входят; `home` держит прежние, и пункт не теряет Duty.
+- `turn`: правило памяти остаётся без пункта (`from: ''`), карточка настроек или Schedule — с `item: null`; остальные записи о пункте, которого нет, отбрасываются.
+
+**Разошлось с текстом Ticket-а**
+
+- Новых файлов больше, чем названо: `joined-app.ts` (связь частей в приложении) и три файла contract test-ов рядом с `assistant-two-machines.test.ts`.
+- `HomeAgreement` получил `unread()`: `record()` отвечает `null` и без пары, и пока файл не прочёлся.
+
+**Для следующих Ticket-ов**
+
+- 03: цель Open чужого пункта пока не открывается, а `{ kind: 'health' }` открыла бы Health этой Machine; Journal `partner`-а лежит в снимке, но в раздел не
+  выведен; щелчок Snooze на второй Machine пары вернёт `home`. Причина приглушения в тексте не названа.
+- 04: `itemsChanged` не приходит на новую строку Journal и на правку `assistantRules`; tools `worfy-app` чужих пунктов ещё не видят.
+- 05: Settings → Assistant показывает только свои Project-ы. ADR-0005 говорит о `partner-items.json` «ещё нет»: файл появился.
+- Пункт с источником, которого эта сборка не знает, делает неверным весь ответ: остаётся прежний снимок, приглушённый, до обновления worfy.
+- Правило, написанное после dislike чужого пункта, называет Project его id, а не именем.
+
+**Какой mutant что показал.** Всего 109, красные все; четыре сначала выжили, и к ним дописаны test-ы. Условие про `epoch` внутри чтения выжило как лишнее и удалено.
+
+| Пункт | Mutant | Красный test |
+|---|---|---|
+| 1 | `tick()` удаляет срок вместе с отметкой; не спрашивает `away`; повтор без паузы | `assistant-home-items.test.ts`, «the end of a Snooze» |
+| 2 | нет проверки связи; срок не возвращён; прежний срок потерян; Dismiss посчитан до ответа; снимок изменён до ответа | там же, «without a connection…», «a refusal puts back…» |
+| 3 | потеря принята за отказ, за успех; нет `unconfirmed`; срок не подтверждается; срок пишется после отметки; взято старое чтение | там же, «the answer to a Snooze is lost…», «a read that began before…» |
+| 3, связь | обрыв при вызове не считается потерей; доступ `Off` не замечен | `assistant-home-wire.test.ts`, `assistant-home-items.test.ts` |
+| 4 | нет правила 6; `tick()` идёт на второй Machine | `assistant-home-items.test.ts`, `assistant-joined-app.test.ts` |
+| 5 | `away` снят в `visible`, `delivered`, `escalated`, `pendingSince`, отметках карточки, уведомлениях, области Duty | `assistant-home-items.test.ts`, «a connection that breaks off…» |
+| 6 | каждое поле `turn` по одному; срок с чужой `revision` не наступает; `/` после `\|` | `assistant-home-ids.test.ts` |
+| 7 | `localOnly`, пункт без Project-а, сырые id, `revision`, `condition`; без Masking; каждое поле текста; обрез до Masking | `assistant-home-items.test.ts`, «what leaves the other Machine» |
+| 8 | нет проверки на каждом канале; событие после конца пары; `partner` в `linked` | `assistant-home-items.test.ts`, `assistant-joined-app.test.ts` |
+| 9 | `mark` помечен `read` | `link-access.test.ts` |
+| Приложение | каждая связь частей в `wake/app.ts`, `session/app.ts`, `duties/app.ts`, `window/app.ts`, `joined-app.ts` | `assistant-joined-app.test.ts` |
+
+**Не проверено**
+
+- Полный `pnpm test`, gate fast и e2e не запускались: их запускает CI. Windows не запускалась. Настоящие два компьютера не соединялись; связь в
+  `assistant-home-wire.test.ts` настоящая, но обе стороны в одном процессе. Приглушённый пункт снят в обеих темах, широко и узко, из HTML, не в приложении.
