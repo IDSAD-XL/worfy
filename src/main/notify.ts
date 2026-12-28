@@ -92,6 +92,7 @@ import type { PrInboxRow, PrInboxSnapshot } from '../shared/ipc/pr-inbox'
 import { visible, visibleLines } from '../shared/visible'
 import type { GateQueueRead } from './github/gate-queue'
 import { same } from './github/inbox-groups'
+import { whoWaits } from '../shared/asks/who-waits'
 import { notifyOpen } from '../shared/ipc/notify'
 import { textForLinked, type MaskedSessions, type TextOwner, type Words } from './agent/client-events'
 import type { SessionRegistry } from './agent/session'
@@ -497,12 +498,13 @@ export interface TicketRecipients {
 /**
  * Whom the note of a Ticket with `Waits: <waits>` reaches (worfy-pipeline ticket 10, Q15): `owner` —
  * this Machine and every Linked machine; the name of this Machine — only here; the name of a Linked
- * machine — only that Machine; `team`, `agent` or a name no Machine has — no one. A name is compared
- * whole, as Settings → Machines shows it.
+ * machine — only that Machine; `team`, `agent` or a name no Machine has — no one. The three words are
+ * read as everywhere (whoWaits: `Owner` is `owner`); a name is compared whole, as Settings → Machines shows it.
  */
 export function ticketRecipients(waits: string, machines: ReturnType<TicketLink['machines']>): TicketRecipients {
-  if (waits === 'owner') return { here: true, linked: 'all' }
-  if (waits === 'team' || waits === 'agent') return { here: false, linked: [] }
+  const who = whoWaits({ waits })
+  if (who === 'owner') return { here: true, linked: 'all' }
+  if (who !== 'machine') return { here: false, linked: [] }
   if (machines.self !== null && waits === machines.self) return { here: true, linked: [] }
   return { here: false, linked: machines.linked.filter((machine) => machine.name === waits).map((machine) => machine.id) }
 }
@@ -573,7 +575,7 @@ export class TicketNotes {
   show(note: WaitNote): boolean {
     const machines = this.machines()
     const to = ticketRecipients(note.waits, machines)
-    if (machines.self === null && note.waits !== 'owner' && note.waits !== 'team' && note.waits !== 'agent' && to.linked.length === 0) return false
+    if (machines.self === null && whoWaits({ waits: note.waits }) === 'machine' && to.linked.length === 0) return false
     if (to.here) this.display.show(note)
     const link = this.link
     if (link?.sendTicket === undefined || (to.linked !== 'all' && to.linked.length === 0)) return true
