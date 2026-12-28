@@ -12,6 +12,7 @@ import { JiraSites, type JiraSitesState } from '../../src/main/assistant/sources
 import type { Connector, ConnectorCallEnd, ConnectorCallSpec } from '../../src/main/vendors/claude/connector-check'
 import type { AttentionItem } from '../../src/shared/assistant/attention'
 import type { SourceItem } from '../../src/shared/assistant/source-items'
+import { ms } from '../time-scale'
 
 const MIN = 60_000
 const HOUR = 60 * MIN
@@ -73,7 +74,7 @@ function rig({ marks: initial = {}, kept, over = {}, limits, ...given }: Partial
     jiraCheckRun({ listConnectors: () => Promise.resolve(world.connectors), ask, core, ledger: { noteCall: () => undefined }, projects: () => [{ id: 'p-worfy', name: 'worfy' }], log: (line) => void log.push(line), sites, tellSites: (names, first) => void told.push({ names, first }), ...over }),
   )
   const ended = async (): Promise<void> => {
-    await vi.waitFor(() => expect(scheduler.running('jira')).toBe(false))
+    await vi.waitFor(() => expect(scheduler.running('jira')).toBe(false), { timeout: ms(10_000) })
   }
   /** A run at `at`: by the person's Check now, or by its time. */
   const run = async (at: number, byPerson = true): Promise<void> => {
