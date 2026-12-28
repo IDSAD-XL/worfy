@@ -11,6 +11,7 @@ import type { z } from 'zod'
 import type { AutopilotWaveResult } from '../../src/main/actions/launch'
 import type { RunApproval } from '../../src/main/agent/auto-approve/run-approval'
 import { removeTestTree } from '../remove'
+import { ms } from '../time-scale'
 import { harnessDriftWatch } from '../../src/main/autopilot/harness-drift'
 import { Autopilot, QUITTING_MESSAGE, RunningElsewhere, runningElsewhere, STOP_TEXT, type AutopilotDeps, type LinkedRuns, type RunKey, type RunSession } from '../../src/main/autopilot/run'
 import { ASK_RUNS_TIMEOUT_MS, AutopilotRunsLink, type RunsLinkService } from '../../src/main/link/autopilot-runs'
@@ -3339,7 +3340,7 @@ describe("a message of the run leaves the Orchestrator's queue before its turn (
     inWork(s, 1)
     s.deliveries.push('queued')
     turnEnds(s)
-    await vi.waitFor(() => expect(s.queue).toHaveLength(1), { timeout: 5_000 })
+    await vi.waitFor(() => expect(s.queue).toHaveLength(1), { timeout: ms(5_000) })
     turnBegins(s, 'how is it going?')
     queueChanged(s)
     await settle()
@@ -3564,7 +3565,7 @@ describe('the status line while the Orchestrator sets a stuck Ticket aside (worf
     for (let turn = 0; turn < 3; turn += 1) {
       const sent = s.sent.length + s.resumes.length
       turnEnds(s)
-      await vi.waitFor(() => expect(s.sent.length + s.resumes.length).toBe(sent + 1), { timeout: 5_000 })
+      await vi.waitFor(() => expect(s.sent.length + s.resumes.length).toBe(sent + 1), { timeout: ms(5_000) })
       s.state = 'busy'
       s.emit({ type: 'state', state: 'busy', error: null })
       await settle()
