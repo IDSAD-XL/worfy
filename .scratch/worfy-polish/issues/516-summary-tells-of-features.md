@@ -38,12 +38,17 @@ Source: сообщение владельца, 2026-12-28: «много техн
 ## Готово, когда
 
 - [ ] Test: сводка с тикетом несёт `what_it_is_for` из его ветки; секрет в нём закрыт; тикет без текста и непрочитанный файл — без поля; лишние тикеты не читаются.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-summary-tickets.test.ts test/contract/workflow-read-from-main.test.ts` exit 0 · mac - · 5cf8b154e102a68dc9c487de15029eee786a23a0
 - [ ] Test: запись `epic` без счётчиков; предел сводки держится, когда тикетов много, и записи о том, что ждёт человека, на месте.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-summary-tickets.test.ts test/unit/assistant-summary-digest.test.ts` exit 0 · mac - · 5cf8b154e102a68dc9c487de15029eee786a23a0
 - [ ] Test: в инструкции есть правила из пункта 3; данные из сводки в неё не попадают.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-summary-tickets.test.ts` exit 0 · mac - · 5cf8b154e102a68dc9c487de15029eee786a23a0
 - [ ] Test: заголовок, три метки и выделение нарисованы; незнакомая метка, ссылка, HTML и незакрытое `**` остаются словами; прежний текст читается; метка слышна
   screen reader-у словом, а не цветом.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/assistant-summary-text.test.tsx` exit 0 · mac - · 5cf8b154e102a68dc9c487de15029eee786a23a0
 - [ ] Снимки в обеих темах, sidebar 224 и 330 px, «Updating…» и «Not updated» тоже; без родных элементов, цвета из tokens.
 - [ ] `docs/features/assistant.md` говорит то же.
+  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 5cf8b154e102a68dc9c487de15029eee786a23a0
 - [ ] Orchestrator сравнил ответы настоящей Haiku до и после на одном состоянии: фичи названы, слов о проверках и счётчиков нет. Числа в «Итоге».
 - [ ] CI PR-а зелёный.
 - [ ] (вручную) Владелец читает Summary в Stable: из текста понятно, какие фичи делаются и какие готовы.
@@ -54,3 +59,15 @@ Source: сообщение владельца, 2026-12-28: «много техн
 - `src/main/assistant/summary/digest.ts`, `instructions.ts`, `install.ts`, `app.ts`
 - `src/renderer/assistant/SummaryText.tsx`, `src/renderer/assistant/assistant.css`
 - `test/unit/assistant-summary-text.test.tsx`, `test/unit/assistant-summary-digest.test.ts`, `test/unit/assistant-summary-app.test.ts`
+
+## Итог
+
+Summary получает текст Ticket-а и просьбу рассказать о фичах, а окно рисует заголовки, цветные метки и выделенные слова. Ответы настоящей Haiku ещё не сравнивались: это делает Orchestrator.
+
+1. **Текст Ticket-а.** Берётся первый раздел или абзац `**What to build:**`, смотря что стоит раньше: у шаблона Harness-а после абзаца есть `## Done when`. Читает его прежний reader просмотра Ticket-а; ему добавлена ветка, из которой пришёл статус.
+2. **Сколько Ticket-ов входит.** С полными текстами по 700 знаков, когда другого почти нет, — 17 из 80, остальные по названию, пока есть место. Рядом с 30 Sessions и 30 сообщениями — три с текстом и ещё три по названию. Всё, что ждёт человека, идёт раньше.
+3. **Чтение с диска.** Только перед запросом, по четыре файла, не дольше 5 секунд. Закрыли tab или выключили Assistant за это время — запрос не уходит.
+4. **Длинный ответ** режется после целой строки, чтобы не порвать метку.
+5. **Файлы вне списка:** `teller.ts`, `masks.ts` и новый `ticket-text.ts` рядом с ними, `src/main/ipc/tickets.ts`, `src/main/workflow/main-ref.ts`, `src/shared/workflow/epic-overview.ts`, новый `src/shared/assistant/summary-marks.ts`, Amendment в ADR-0114.
+
+Проверено: test-ы затронутых модулей, новые с `--repeats 9`, gate fast, mutant-ы, снимки в обеих темах. Не запускались настоящая Haiku, окно приложения, e2e и Windows.
