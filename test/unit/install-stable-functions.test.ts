@@ -108,7 +108,7 @@ describe('a running copy in the list of processes', () => {
   })
 
   it('on macOS is not a program that only names a file of the copy; node, python or a shell that runs one of its scripts is (worfy-polish ticket 531)', () => {
-    const target = '/Users/some one/Applications/worfy-stable.app'
+    const target = '/Users/someone/My Applications/worfy-stable.app'
     const inside = `${target}/Contents/Resources/harness`
     const ps = [
       ` 1 1 tail -f ${inside}/CHANGELOG.md`,

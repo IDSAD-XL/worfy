@@ -167,10 +167,10 @@ export function settleLastRestart({
   let lastRestart: NonNullable<UpdateState['lastRestart']> | undefined
   /** The helper said ok to an install, but another commit runs: the install did not take effect. */
   let noEffect = false
-  /** The copy that runs by its number where it has one (ticket 14), else its build version or short SHA. */
   const known = running !== undefined && running.commit !== ''
   /** The copy that runs is the one the restart went to, and not the one it left. */
   const arrived = record !== undefined && known && sameCommit(running.commit, record.sha) && !sameCommit(record.from.sha, record.sha)
+  /** The copy that runs by its number where it has one (ticket 14), else its build version or short SHA. */
   const runs = running === undefined ? '' : running.version === '' ? running.commit.slice(0, 7) : numberedVersion(running.version, running.number)
   if (existsSync(resultPath)) {
     let parsed: z.infer<typeof resultSchema> | undefined

@@ -161,9 +161,11 @@ back" was the consent to that copy's Harness. At the first start of the new copy
 installed one is outdated or missing, through the same installer and commands as above, but never over a marketplace
 `worfy-harness` [added by hand](#a-harness-installed-by-hand). It does so once: the record of
 the restart is marked as used first, so a failed install is not tried again until the user presses the button. A
-failure is the usual error state with Retry, and the Update state marks it for a notice. An install started from the
+failure is the usual error state with Retry, and the Update state marks it for a notice; the mark goes once worfy sees the
+Harness of this copy installed, whoever installed it. An install started from the
 version popover at that moment is shared, and Cancel in its dialog leaves the Harness as it was. When the copy that starts is not the one
-the restart named, because the swap did not happen, nothing is installed. Claude Code takes the new Harness from the
+the restart named, because the swap did not happen or worfy was opened before it, nothing is installed, and the record stays
+unused for the copy it names. Claude Code takes the new Harness from the
 next Session on. The Update itself is described in [Updates](updates.md).
 
 **Harness out of date.** While Update is on, worfy also checks whether the installed Harness is behind this copy's. A

@@ -174,7 +174,9 @@ restart into that Update brings the continue.
 **The build.** worfy builds in its own clone in its data folder (see [Storage and
 diagnostics](storage-and-diagnostics.md)): `~/Library/Application Support/worfy/update/repo` on macOS,
 `%APPDATA%\worfy\update\repo` on Windows. The clone is made once with `git clone` and fetched into after that. The build
-is the one of `pnpm install:stable`: `pnpm install --frozen-lockfile`, then `pnpm package`. Between them worfy checks
+is the one of `pnpm install:stable`: `pnpm install --frozen-lockfile`, then `pnpm package`. The install also gets
+`--config.confirmModulesPurge=false`, so a pnpm that has to make `node_modules` anew (another store, a new layout) does so instead of
+failing for want of a terminal to ask in. Between the two worfy checks
 that the Electron `pnpm package` packs is in `node_modules/electron/dist`. When its download after an earlier install did
 not finish, `pnpm install` does not run it again, so the build runs `node node_modules/electron/install.js` as a step of
 its own and checks again. Still no Electron, or no `node_modules/electron` at all, fails the build before `pnpm package`.
@@ -188,6 +190,15 @@ The user's checkout and the folders of the Projects are never touched. The outpu
 One build runs at a time. With "Update automatically" on, a newer commit found during a build is built after it; with it
 off, a newer commit waits for "Update worfy". Quitting worfy during a build stops it, and the commit counts as never
 built, not as failed.
+
+**After a build that was cut off** (worfy quit or fell over during a step) the next build repairs the
+clone by itself. A killed git leaves lock files, with which every later git refuses to work: before its first git step the
+build removes `index.lock`, `config.lock`, `HEAD.lock`, `shallow.lock`, the lock of `refs/remotes/origin/main` and that of the
+reftable format from `.git` of the clone, with a line in `build.log` for each. It does so only when no step of an earlier
+build is at work: the state names the process of the step that runs, and a step that worfy left behind is waited for up to 10 seconds. When it
+goes on after that, nothing in the clone is changed and the build fails with "a build that worfy left behind is still at work (process
+<pid>): try again once it has ended". A clone cut off before it had its `HEAD` and its remote is made again. A clone whose
+files are damaged in another way, for example by a power loss, is not repaired: delete the folder `repo`, and the next build clones anew.
 
 **While it builds.** Main writes the step the build runs into its state before each process it starts, and every
 window hears each change; it never reads the log for that. The steps are "Fetching source" (`git clone` or `git
@@ -266,15 +277,27 @@ minutes more for every other process of the copy, such as the Claude Code of a S
 the copy that ran aside as `worfy-stable.previous`, puts the build in its place and starts it. The press is the consent
 to the Harness of the new copy too (see below). When the swap is refused, for example because a process of the old copy
 still runs at its place after the wait, nothing is changed: the old copy starts again and shows "worfy was not updated
-to <version>: <reason>". For a process that did not quit the reason starts with what to do ("quit it, then try
+to <version>: <reason>". The processes are looked at once more right before the swap: worfy opened by hand meanwhile, from the Dock
+for example, is not replaced while it runs. It shows "worfy was not updated to <version>: worfy was opened before the restart had
+ended: press Restart now again. Nothing was changed." as soon as the separate process has ended, and the build stays ready. Until
+then "Restart now" and "Roll back" are refused with "the last restart has not ended yet: try again in a moment". For a process that did not quit the reason starts with what to do ("quit it, then try
 again") and names its pid and program. A process of the copy that worfy did not start, such as the bundled Codex
 run in a terminal, is not waited for: the swap is refused at once with "Codex is open in a terminal (pid N): close
-it, then press Restart now again". worfy tells its own processes by their parents. The restart needs the system's `node`; without it the press is refused with "node was not found: a
+it, then press Restart now again". worfy tells its own processes by their parents. On macOS a program that only has a path of the copy among its arguments, such as
+`tail -f`, does not count; node, python or a shell that runs a script of the copy does.
+
+The copy that runs has the last word on how the restart ended. When it is the new one, the Update counts as installed, though the separate
+process could not write `worfy-stable.json` or its result. When it is the old one and there is no result, worfy shows "worfy was not
+updated to <version>: the restart left no result, and <old version> runs".
+
+The restart needs the system's `node`; without it the press is refused with "node was not found: a
 restart into an Update needs it (Settings → Health)".
 
 **Harness after Update.** At the first start of the new copy, worfy installs that copy's Harness when the installed one
 is outdated or missing, without a second dialog and only once. Claude Code takes it from the next Session on. A failure
 shows "The Harness was not updated" with "Open Health", and the Harness line of the version popover shows its error state with Retry, with a red dot on the chip. The
+toast does not come back at the next start once the Harness is there, by Retry or by hand. The old copy, opened before the swap,
+leaves the install to the new one. The
 details are on the [Harness](harness.md#installing-from-the-app) page.
 
 **Harness out of date.** A Harness behind this copy's is shown in three places. The button "Update Harness" of the version
@@ -394,7 +417,8 @@ updates its own Stable copy.
 | "Install updates at a Wave boundary": the message, the wait, its 3 hours, the record for the start after | `src/main/update/wave-boundary.ts` |
 | The continuation of the Orchestrators after a restart at a Wave boundary | `src/main/agent/continuity.ts`, `src/main/agent/app-orchestrators.ts`, the texts in `src/shared/agent/continue-plan.ts` |
 | The Harness at the first start after a restart | `src/main/update/harness-after-update.ts` |
-| Harness out of date | `src/main/update/harness-lag.ts` |
+| Harness out of date; the end of "The Harness was not updated" | `src/main/update/harness-lag.ts` |
+| Whether a build step or the process of a restart that worfy left behind still runs | `src/main/update/left-process.ts` |
 | What's new | `src/main/update/whats-new.ts` |
 | The build number, and a version as the screen names it | `scripts/build-version.ts`, `src/main/build-number.ts`, `src/shared/version-number.ts` |
 | The swap, `--keep-previous`, `--rollback`, `--wait-pid`, `--relaunch`, `--result` | `scripts/install-stable.mjs` |
@@ -409,8 +433,8 @@ updates its own Stable copy.
 | "Update worfy" in the Command palette | `src/renderer/palette/commands.ts` |
 | The accent of "Update Harness" | `src/renderer/harness/harness-lines.ts` |
 
-The files of Update are in `<data folder>/update`: `state.json`, the clone `repo`, `build.log`, `restart.json` (what the
-restart does and from which copy; after a restart at a Wave boundary also the Projects told, `waveBoundary`), `result.json` (what the helper wrote) and `restart.log` (what the helper printed).
+The files of Update are in `<data folder>/update`: `state.json` (during a step of a build also its process, `buildProcess`), the clone `repo`, `build.log`, `restart.json` (what the
+restart does, from which copy and by which process, `helper`; after a restart at a Wave boundary also the Projects told, `waveBoundary`), `result.json` (what the helper wrote) and `restart.log` (what the helper printed).
 Environment variables for tests: `WORFY_UPDATE=1` turns Update on in an unpacked build, `WORFY_UPDATE_API` replaces the
 GitHub API address, `WORFY_UPDATE_REPO` the repository of the clone, `WORFY_UPDATE_BUILD` the build command,
 `WORFY_UPDATE_STABLE` the place of the Stable copy, and `WORFY_UPDATE_QUIET_MINUTES` the 20 minutes `main` must be quiet
@@ -418,7 +442,7 @@ GitHub API address, `WORFY_UPDATE_REPO` the repository of the clone, `WORFY_UPDA
 
 Tests: the GitHub stub `test/update-stub.ts`; `test/unit/update-check.test.ts`, `test/contract/update-github.test.ts`,
 `test/contract/update-state.test.ts`, `test/contract/update-build.test.ts`, `test/unit/update-build-light.test.ts`, `test/unit/update-idle.test.ts`,
-`test/contract/update-restart.test.ts`, `test/contract/update-restart-continuity.test.ts`, `test/unit/update-wave-boundary.test.ts`, `test/contract/update-wave-boundary.test.ts`, `test/contract/update-harness.test.ts`, `test/unit/update-harness-lag.test.ts`,
+`test/contract/update-restart.test.ts`, `test/unit/update-restart-late.test.ts`, `test/unit/update-left-process.test.ts`, `test/contract/update-restart-continuity.test.ts`, `test/unit/update-wave-boundary.test.ts`, `test/contract/update-wave-boundary.test.ts`, `test/contract/update-harness.test.ts`, `test/unit/update-harness-lag.test.ts`,
 `test/unit/update-whats-new.test.ts`, `test/unit/install-stable-update.test.ts`; the interface in
 `test/unit/update-chip.test.tsx`, `test/unit/version-dot.test.tsx`, `test/unit/update-toasts.test.tsx`, `test/unit/updates-block.test.tsx`,
 `test/unit/whats-new-view.test.tsx`, and the e2e tests `test/e2e/update-toolbar.spec.ts`, `test/e2e/footer.spec.ts`,

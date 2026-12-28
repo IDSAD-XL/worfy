@@ -97,10 +97,9 @@ describe('worfy opened while the helper is still at work', () => {
     record({ helper: HELPER })
     const work = helper()
     const check = vi.fn(() => Promise.resolve())
-    let service: UpdateService | undefined
-    const restarts = startAs(A, { helperRuns: work.runs, onLateResult: () => service?.checkWaveBoundary() })
+    const restarts = startAs(A, { helperRuns: work.runs, onLateResult: () => service.checkWaveBoundary() })
     const unused = { headOfMain: vi.fn(), ciOk: vi.fn(), compare: vi.fn(), packageVersion: vi.fn() }
-    service = new UpdateService({ enabled: true, running: () => A, client: unused, stateFile: () => stateFile, broadcast: () => undefined, restarts, waveBoundary: { check } as unknown as WaveBoundary })
+    const service = new UpdateService({ enabled: true, running: () => A, client: unused, stateFile: () => stateFile, broadcast: () => undefined, restarts, waveBoundary: { check } as unknown as WaveBoundary })
     service.checkWaveBoundary()
     expect(check).not.toHaveBeenCalled()
     expect(state().waveBoundary).toEqual(wave)
