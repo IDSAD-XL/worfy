@@ -319,7 +319,8 @@ A window whose reset time has passed does not count, and unknown Limits let ever
 - Never environment variables, and no output for the other functions.
 
 Every field is trimmed, and secrets of known shapes are replaced with `[redacted]`: tokens and keys, passwords in options
-and URLs, values of variables whose name says they are secrets, private key blocks. The patterns for a quoted password, one
+(`--db-password`, `--access-token`) and URLs, values of variables and headers whose name says they are secrets (`DB_PASS=`,
+`MYSQL_PWD=`, `X-Api-Key:`), private key blocks. The patterns for a quoted password, one
 glued to `curl -u`, the proxy password of curl, a value with an escaped character and `"token": "…"` of JSON are the same
 as in [Masking](masking.md). A line or command that starts with a space stays out of the context, a command of several
 lines as a whole. Nothing goes out while a command runs, because what is typed then may be a password, or while a
