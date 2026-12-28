@@ -280,7 +280,44 @@ describe('a Research made again', () => {
     // Only its class: that is in the story now.
     const sized = researched(before.stories, [question('q1', ['ST-1'], [large])])
     expect(withAnswers(made([]), sized.questions, told, told).research.questions).toEqual([])
-    for (const given of [TEAM, option('Proposed'), { kind: 'other', text: 'Both.' }] as const) expect(again(made([]), { was: answer(before, { q1: given }) }).next.questions).toEqual([])
+    for (const given of [TEAM, option('Proposed')]) expect(again(made([]), { was: answer(before, { q1: given }) }).next.questions).toEqual([])
+  })
+
+  const own = (text: string): PlanAnswer => ({ kind: 'other', text })
+
+  it('a question answered in own words stays when the model does not ask it again: the answer counts, and it says whether Research had it', () => {
+    const was = answer(before, { q1: own('Both.') })
+    const { next, decisions, plan: now } = again(made([question('q3', [])]), { was })
+    expect(next.questions.map(({ id, taken }) => [id, taken])).toEqual([['q1', 'Both.'], ['q3', undefined]])
+    expect(answerTo(decisions, next.questions[0]!)).toEqual(own('Both.'))
+    expect(places(now)).toEqual({ 'ST-1': 'start', 'ST-2': 'start', 'ST-3': 'start' })
+    // Each option does what it did: the person may still choose one.
+    expect(next.questions[0]!.options).toEqual(before.questions[0]!.options)
+    // Other words, or the first ones, were written while it ran.
+    expect(again(made([]), { was, now: answer(before, { q1: own('Neither.') }) }).next.questions.map(({ taken }) => taken)).toEqual(['Both.'])
+    expect(again(made([]), { was: NO_DECISIONS, now: was }).next.questions.map(({ taken }) => taken)).toEqual([undefined])
+    // And again, until the person takes the words back.
+    const third = withAnswers(made([]), next.questions, decisions, decisions)
+    expect(third.research.questions.map(({ id, taken }) => [id, taken])).toEqual([['q1', 'Both.']])
+    const back = answer(third.research, { q1: TEAM }, third.decisions)
+    expect(withAnswers(made([]), third.research.questions, back, back).research.questions).toEqual([])
+    // A story of it that left takes nothing away.
+    const gone = again(made([], [story('ST-2')]), { was })
+    expect(answerTo(gone.decisions, gone.next.questions[0]!)).toEqual(own('Both.'))
+  })
+
+  it('so does one of the Reader; not when the text asks about the same story in other words now, or the story left', () => {
+    const flag = (id: string, about: string[], text: string): ScopingQuestion => ({ ...question(id, about), text, options: [], flagged: true })
+    const [checks, review, whole] = [flag('q1', ['ST-1'], 'May the checks go?'), flag('q2', ['ST-1'], 'May the review go?'), flag('q3', [], 'May all of it go?')]
+    const read = researched([story('ST-1'), story('ST-2')], [checks, review, whole])
+    const given = answer(read, { q1: TEAM, q2: own('It stays.'), q3: own('No.') })
+    const now = (questions: ScopingQuestion[], stories = read.stories) => withAnswers(made(questions, stories), read.questions, given, given)
+    expect(now([]).research.questions.map(({ id, taken }) => [id, taken])).toEqual([['q2', 'It stays.'], ['q3', 'No.']])
+    expect(now([checks]).research.questions.map(({ id }) => id)).toEqual(['q1', 'q2', 'q3'])
+    const changed = now([flag('q1', ['ST-1'], 'May the review go for small changes?')])
+    expect(changed.research.questions.map(({ id }) => id)).toEqual(['q1', 'q3'])
+    expect(earlierAnswers(changed.decisions, changed.research.questions[0]!, changed.research.questions).map((each) => each.answer)).toEqual([TEAM, own('It stays.')])
+    expect(now([], [story('ST-2')]).research.questions.map(({ id }) => id)).toEqual(['q3'])
   })
 
   it('an action whose story is gone does nothing and is kept; the answer about a story that is gone counts for what is left', () => {

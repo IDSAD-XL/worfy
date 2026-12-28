@@ -706,6 +706,19 @@ describe('Research again', () => {
     expect(answerTo(now.decisions, now.research.questions[0]!)).toEqual(option('From the export'))
   })
 
+  it('an own answer whose question the model does not give back stays on the screen and on the disk, and the next Research hears of it again', async () => {
+    const first = await researched([question(), who])
+    await decide(answers({ q1: own('Seven days, but never while it is open.') }), seenOf(first))
+    model.research = () => researchAnswer({ questions: [{ ...who, id: 'q2' }] as never })
+    const second = await again()
+    expect(second.research.questions.map(({ id, taken }) => [id, taken])).toEqual([['q2', undefined], ['q1', 'Seven days, but never while it is open.']])
+    // Another answer writes the file anew.
+    await decide(answers({ q2: { kind: 'team' } }), seenOf(second))
+    const third = await again()
+    expect(askedAgain().map(({ id, answer }) => [id, answer])).toEqual([['q2', { how: 'the team was asked' }], ['q1', { how: 'own words', text: 'Seven days, but never while it is open.' }]])
+    expect(answerTo(third.decisions, third.research.questions.find(({ id }) => id === 'q1')!)).toEqual(own('Seven days, but never while it is open.'))
+  })
+
   it('is not made before a first one', async () => {
     await call('jira.startWork', { url: `${SITE.url}/browse/ST-1` })
     await until((now) => now.run === null && now.result !== null)
