@@ -277,7 +277,7 @@ describe('what the records say', () => {
     const { records, digest } = await asked(w)
     expect(records).toContainEqual(expect.objectContaining({ kind: 'ticket', project: SHOP.name, number: 'cart 02', about: 'VAT on the shipping', epic: 'A cart that counts right', state: 'in work' }))
     expect(records).toContainEqual(expect.objectContaining({ kind: 'ticket', about: 'Prices from one place', state: 'done' }))
-    expect(records).toContainEqual(expect.objectContaining({ kind: 'epic', about: 'A cart that counts right', tickets: 3, done: 1, in_work: 1 }))
+    expect(records).toContainEqual(expect.objectContaining({ kind: 'epic', about: 'A cart that counts right', state: 'goes on' }))
     expect(records).toContainEqual(expect.objectContaining({ kind: 'autopilot run', epic: 'cart', state: 'runs now', wave: 2 }))
     expect(records).toContainEqual(expect.objectContaining({ kind: 'schedule', project: MOBILE.name, name: 'Nightly audit', state: 'last run: needs the person', reason: 'Two findings' }))
     expect(digest).not.toContain('Long ago')

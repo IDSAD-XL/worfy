@@ -140,7 +140,7 @@ const FENCE = /^[ \t]*(`{3,}|~{3,})(.*)$/u
  * the reader's `firstHeading` and the Harness's code-fence.cjs: a block closes only with a line of the same character, at
  * least as long, and nothing after it.
  */
-function linesWithFences(markdown: string): { text: string; code: boolean }[] {
+export function linesWithFences(markdown: string): { text: string; code: boolean }[] {
   let fence = ''
   return markdown
     .replace(/^\uFEFF/u, '')

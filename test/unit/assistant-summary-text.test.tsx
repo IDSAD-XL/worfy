@@ -141,12 +141,47 @@ describe('the text of Summary on the screen', () => {
     expect(within(card()).queryByRole('button', { name: 'Like' })).toBeNull()
   })
 
-  it('links, Markdown and HTML of the answer are words: nothing in it can be pressed or loaded', () => {
-    const said = 'See [the PR](https://git.example.com/pr/1), https://git.example.com and <img src="https://git.example.com/x.png"> **now**, `/deploy`.'
+  it('links, HTML and code of the answer are words: nothing in it can be pressed or loaded', () => {
+    const said = 'See [the PR](https://git.example.com/pr/1), https://git.example.com and <img src="https://git.example.com/x.png">, `/deploy`.'
+    // In a paragraph, under a heading, in a line and in bold alike.
+    render(<AssistantPanel view={view(text({ shown: { id: 'text-1', at: AT, text: `${said}\n\n### ${said}\n- [ready] ${said}\n- [work] **${said}**` } }))} />)
+    const body = card().querySelector('.w-asst-now__text')!
+    expect([...body.querySelectorAll('p, h5, li')].map((each) => each.textContent)).toEqual([said, said, `Ready ${said}`, `In work ${said}`])
+    expect(body.querySelectorAll('a, img, button, code, [role]')).toHaveLength(0)
+  })
+
+  const FORM = '- [waits] Answer in **shop-api**: may the format change?\n\n### A cart that **counts**\n- [ready] The **cart** shows the VAT.\n- [work] The discount of a **gift card**.\n\n### Small fixes\n- [ready] The gear opens the settings.'
+
+  it('each feature has a heading, and each of its lines a label of worfy, a word and not a colour alone (ticket 516)', () => {
+    render(<AssistantPanel view={view(text({ shown: { id: 'text-1', at: AT, text: FORM } }))} />)
+    const body = within(card().querySelector<HTMLElement>('.w-asst-now__text')!)
+    expect(within(card()).getAllByRole('heading').map((each) => [each.tagName, each.textContent])).toEqual([['H4', 'What goes on now'], ['H5', 'A cart that counts'], ['H5', 'Small fixes']])
+    expect(body.getAllByRole('list')).toHaveLength(3)
+    // What a screen reader reads: the label is the first word of its line.
+    expect(body.getAllByRole('listitem').map((each) => each.textContent)).toEqual([
+      'Waits for you Answer in shop-api: may the format change?',
+      'Ready The cart shows the VAT.',
+      'In work The discount of a gift card.',
+      'Ready The gear opens the settings.',
+    ])
+    const chips = [...card().querySelectorAll('.w-chip')]
+    expect(chips.map((each) => [each.textContent, each.getAttribute('data-status')])).toEqual([['Waits for you', 'blocked'], ['Ready', 'ready'], ['In work', 'working'], ['Ready', 'ready']])
+    expect([...card().querySelectorAll('strong')].map((each) => each.textContent)).toEqual(['shop-api', 'counts', 'cart', 'gift card'])
+  })
+
+  it('what the form does not know stays as the words it is: another label, a list without one, a `**` without its pair', () => {
+    const said = '- [done] The cart.\n- A line\n**Not closed and ** apart **\n- [ready]\n#### Deeper\n###Close\n\n## Other'
     render(<AssistantPanel view={view(text({ shown: { id: 'text-1', at: AT, text: said } }))} />)
     const body = card().querySelector('.w-asst-now__text')!
-    expect(body.textContent).toBe(said)
-    expect(body.querySelectorAll('a, img, button, strong, code, [role]')).toHaveLength(0)
+    expect([...body.children].map((each) => [each.tagName, each.textContent])).toEqual(said.split('\n\n').map((each) => ['P', each]))
+    expect(body.querySelectorAll('strong, .w-chip')).toHaveLength(0)
+  })
+
+  it('a hidden value reads right inside bold and a heading, and a line cut off ends the text as words', () => {
+    render(<AssistantPanel view={view(text({ shown: { id: 'text-1', at: AT, text: '### Mail to [hidden]\n- [work] The key **[hidden]** is new.\n…' } }))} />)
+    const body = card().querySelector('.w-asst-now__text')!
+    expect([...body.children].map((each) => [each.tagName, each.textContent])).toEqual([['H5', 'Mail to [hidden]'], ['UL', 'In work The key [hidden] is new.'], ['P', '…']])
+    expect(body.querySelector('strong')?.textContent).toBe('[hidden]')
   })
 
   it('like goes to the text shown, by its id', async () => {

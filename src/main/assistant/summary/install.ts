@@ -1,6 +1,7 @@
 // The text of Summary over its sources (worfy-polish ticket 370): the facts main already has in memory — the Sessions it
 // hears (sessions.ts), the items that wait, the workflow models, Autopilot, the Schedules — put together for the digest
-// (digest.ts, masks.ts), and every change of them told to the writer (teller.ts). app.ts connects it to the app.
+// (digest.ts, masks.ts), and every change of them told to the writer (teller.ts). app.ts connects it to the app. One thing
+// is read from the disk, when a request is made: the files of the Tickets that go into it (ticket 516).
 import { answerSent, type TicketAnswerSent } from '../../../shared/asks/asks'
 import type { AttentionItem } from '../../../shared/assistant/attention'
 import type { UsageCallInput } from '../../../shared/assistant/budget'
@@ -13,14 +14,19 @@ import type { SummaryAsk } from '../../vendors/claude/assistant-summary'
 import { followWorkflows, type WaitsHub } from '../../workflow/waits-notify'
 import type { WakeVerdict } from '../budget/wake-gate'
 import { projectOfPath } from '../core/sources'
-import { digestText, entriesOf, type ScheduleNote, type SummaryEntry, type SummaryFacts } from './digest'
+import { DIGEST_MAX, digestOf, entriesOf, type Digest, type Purposes, type ScheduleNote, type SummaryEntry, type SummaryFacts } from './digest'
 import { summaryInstructions } from './instructions'
 import { DigestMasks, projectReadable, withoutPlaceholders } from './masks'
 import { SessionNotes, type NotedSessions } from './sessions'
 import { SummaryTeller, type KeptSummary } from './teller'
+import { ticketPurpose } from './ticket-text'
 
 /** How often the state is looked at without a change: what leaves by its age, a Schedule's next run. */
 export const SUMMARY_LOOK_MS = 60_000
+/** The longest a request waits for the texts of its Tickets: the ones not read by then go without. */
+export const TICKET_READ_MS = 5_000
+/** How many Tickets are read at once. */
+export const TICKETS_AT_ONCE = 4
 
 type Follow<T extends unknown[]> = (listener: (...args: T) => void) => () => void
 
@@ -39,6 +45,8 @@ export interface SummarySources {
   schedules: { follow: Follow<[]>; list(): readonly Schedule[]; nextOf(schedule: Schedule): number | null; history(id: string): readonly ScheduledRun[] }
   /** The answers to Tickets the person sent (src/main/asks/store.ts). */
   ticketAnswers(projectId: string): readonly TicketAnswerSent[]
+  /** The file of a Ticket of the Project at `root`, from where its status came. Asked for only when a request is made. */
+  ticketText(root: string, ticket: Ticket): Promise<string>
   ask: SummaryAsk
   gate(byHand: boolean): WakeVerdict
   ledger: { noteCall(call: UsageCallInput): void }
@@ -82,6 +90,38 @@ function scheduleNote(schedule: Schedule, runs: readonly ScheduledRun[], next: n
     ended: last?.outcome == null ? null : { at: last.endedAt ?? last.plannedAt, outcome: RUN_OUTCOMES[last.outcome.kind] ?? last.outcome.kind, reason: reason === null ? null : missedReasonWords(reason) },
     next,
   }
+}
+
+/**
+ * The digest `plain` with what its Tickets are for. A text that came leaves room for fewer of them, so they are read a few at
+ * a time, the weightiest first, until each one in the digest was asked for, one did not fit any more, or TICKET_READ_MS are
+ * over. The rest go by their titles, as does a Ticket whose file cannot be read: why is not logged, for the reason may
+ * name what is in it.
+ */
+async function withPurposes(plain: Digest, make: (purposes: Purposes) => Digest, read: (entry: SummaryEntry) => Promise<string | null>): Promise<string> {
+  const purposes = new Map<string, string | null>()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let late = false
+  const wait = new Promise<void>((resolve) => {
+    timer = setTimeout(() => {
+      late = true
+      resolve()
+    }, TICKET_READ_MS)
+  })
+  let digest = plain
+  while (!late) {
+    const next = digest.told.filter((each) => each.ticket !== undefined && !purposes.has(each.id)).slice(0, TICKETS_AT_ONCE)
+    if (next.length === 0) break
+    await Promise.race([wait, Promise.all(next.map(async (each) => void purposes.set(each.id, await read(each).catch(() => null))))])
+    digest = make(purposes)
+    const out = next.filter((each) => purposes.get(each.id) != null && !digest.told.includes(each))
+    if (out.length === 0) continue
+    for (const each of out) purposes.set(each.id, null)
+    digest = make(purposes)
+    break
+  }
+  clearTimeout(timer)
+  return digest.text
 }
 
 /** Starts the writer over `sources`; answers it and the function that stops it. */
@@ -128,7 +168,16 @@ export function installSummary(sources: SummarySources): { teller: SummaryTeller
     digest: (entries: readonly SummaryEntry[]) => {
       const paths = new Map(sources.projects().map((project) => [project.id, project.path]))
       const masks = new DigestMasks(sources.sessions, (id) => paths.get(id))
-      return { text: digestText(entries, sources.now(), (owner) => masks.of(owner)), open: (answer) => masks.open(answer) }
+      const now = sources.now()
+      const make = (purposes: Purposes): Digest => digestOf(entries, now, (owner) => masks.of(owner), DIGEST_MAX, purposes)
+      const open = (answer: string): string => masks.open(answer)
+      const plain = make(new Map())
+      if (!plain.told.some((each) => each.ticket !== undefined)) return { text: plain.text, open }
+      const read = async ({ ticket: of }: SummaryEntry): Promise<string | null> => {
+        const path = of && paths.get(of.projectId)
+        return path === undefined || of === undefined ? null : ticketPurpose(await sources.ticketText(path, of.ticket))
+      }
+      return withPurposes(plain, make, read).then((text) => ({ text, open }))
     },
     instructions: () => summaryInstructions(sources.language()),
     ask: sources.ask,

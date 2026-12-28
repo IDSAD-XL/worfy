@@ -10,12 +10,14 @@ import { appLimits } from '../../agent/limits'
 import { readAskRecords } from '../../asks/store'
 import { onAutopilotState } from '../../autopilot/state-listeners'
 import { appNow } from '../../clock'
+import { readTicketFile } from '../../ipc/tickets'
 import { workflowHub } from '../../ipc/workflow'
 import { projectStore } from '../../projects/store'
 import { scheduleStore } from '../../schedules/store'
 import { appSettingsStore } from '../../settings/store'
 import { dataRoot, harnessHome } from '../../storage/paths'
 import { summaryAskFromEnv } from '../../vendors/claude/assistant-summary'
+import { projectLayouts } from '../../workflow/folder'
 import { appAssistantUsage } from '../budget/ledger'
 import { assistantSummaryGate } from '../budget/wake-gate'
 import { appAttentionCore } from '../core/app'
@@ -82,6 +84,7 @@ export function startAssistantSummary(window: AssistantWindow): () => void {
       history: (id) => schedules.history(id),
     },
     ticketAnswers: (projectId) => readAskRecords(projects.dataDir(projectId)).ticketAnswers,
+    ticketText: async (root, { epic, num, slug, fromBranch }) => (await readTicketFile(await projectLayouts().get(root), { epic, num, slug }, { branch: fromBranch })).text,
     ask: summaryAskFromEnv(dataRoot(), app.getAppPath()),
     gate: (byHand) => assistantSummaryGate({ limits: appLimits().snapshot(), byHand, wakesToday: ledger.automaticWakesToday(), requestsToday: ledger.summaryRequestsToday(), limit: dailyWakeLimitOf(settings.get()), now: appNow() }),
     ledger,
