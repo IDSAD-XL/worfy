@@ -23,6 +23,7 @@ import type { ChangedFile, FileDiff } from '../../src/shared/changes/types'
 import type { IpcResult, WorfyBridge } from '../../src/shared/ipc/channels'
 import type { PrInboxRow } from '../../src/shared/ipc/pr-inbox'
 import { commentPlace, UNCONFIRMED, type ReviewComment, type ReviewCommentRef, type ReviewDraft } from '../../src/shared/ipc/pr-review'
+import { ms } from '../time-scale'
 
 const PROJECT = 'web-00000001'
 /** A move of the pointer with its main button held: a drag of «+». */
@@ -1242,6 +1243,28 @@ describe('the lines a comment stands on', () => {
     const off = await screen.findByTestId('pr-review-not-on-line')
     await waitFor(() => expect(within(off).getAllByTestId('pr-review-comment').map((box) => box.textContent?.includes('Across.'))).toEqual([true]))
     expect(off.textContent).not.toContain('Within.')
+  })
+
+  it('the base of the PR changed without a push: a comment on a deleted line stands on it only while the line reads as it did (worfy-polish 541)', async () => {
+    const left = (line: number, body: string, over: Partial<ReviewComment> = {}): ReviewComment => ({ path: RETRY, line, side: 'LEFT', body, ...over })
+    const comments = [left(2, 'Same line.'), left(2, 'Was another.'), left(2, 'Range moved.', { start_line: 1, start_side: 'LEFT' }), left(2, 'By the agent.'), on(2, 'New side.')]
+    preload({
+      draft: draftOf({
+        payload: { body: '', comments },
+        // The agent keeps no text for the old side, and the new side is of the same head: neither says anything of the base.
+        anchors: ['const WAIT = 100', 'const WAIT = 250', 'const MAX = 5\nconst WAIT = 100', '', 'x'].map((text, at) => ({ text, by: at === 3 ? ('agent' as const) : ('person' as const) })),
+      }),
+    })
+    await mountReview()
+    const off = await screen.findByTestId('pr-review-not-on-line')
+    await waitFor(() => expect(within(off).getAllByTestId('pr-review-comment')).toHaveLength(2), { timeout: ms(10_000) })
+    for (const text of ['Was another.', 'Range moved.']) expect(off.textContent).toContain(text)
+    expect(boxes()).toHaveLength(comments.length)
+    // Move to line puts it on a line again, with the text it has now.
+    fireEvent.click(within(within(off).getAllByTestId('pr-review-comment')[0]!).getByTestId('pr-review-comment-move'))
+    fireEvent.click(within(line(2, 'old')).getByTestId('changes-line-plus'))
+    await waitFor(() => expect(calls('prReview.saveComment')[0]).toMatchObject({ comment: left(2, 'Was another.'), anchor: 'const WAIT = 100' }), { timeout: ms(10_000) })
+    await waitFor(() => expect(within(off).getAllByTestId('pr-review-comment')).toHaveLength(1), { timeout: ms(10_000) })
   })
 
   // Review round 3 of worfy-changes-view 09: a click with Shift or Shift with «+» on a line of another hunk picked across

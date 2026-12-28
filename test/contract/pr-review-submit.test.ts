@@ -650,6 +650,28 @@ describe('Submit review', () => {
     }
   })
 
+  it('the base of the PR changed without a push: a comment on a deleted line that is another one now is refused, no POST; the same line goes (worfy-polish 541)', { timeout: ms(60_000) }, async () => {
+    const files = [{ filename: FILE, status: 'modified', additions: 0, deletions: 2, patch: '@@ -9,3 +9,1 @@\n const top = 1\n-old B\n-old C' }]
+    const one = on(10, 'Why drop it?', { side: 'LEFT' })
+    const range = on(11, 'Both?', { side: 'LEFT', start_line: 10, start_side: 'LEFT' })
+    for (const [comment, text, head, outcome] of [
+      [one, 'old A', START, 'refused'],
+      [one, 'old A', MOVED, 'refused'],
+      [range, 'old B\nold A', START, 'refused'],
+      [one, 'old B', START, 'submitted'],
+      [range, 'old B\r\nold C', START, 'submitted'],
+      // The agent keeps no text for the old side.
+      [one, '', START, 'submitted'],
+    ] as const) {
+      const s = await setup(draftOf([{ comment, by: 'person' }], { anchors: [{ text, by: 'person' }] }), { files, head })
+      const answer = await s.submitter.submit(s.root, API, PR, shown({ event: 'COMMENT', body: '', comments: [comment], head }))
+      expect(answer.outcome, `${text}: ${answer.reason ?? ''}`).toBe(outcome)
+      if (outcome === 'refused') expect(answer.reason).toContain('the base of the pull request changed')
+      expect(s.writes()).toHaveLength(outcome === 'refused' ? 0 : 1)
+      if (outcome === 'refused') expect(s.onDisk()).toMatchObject({ state: 'draft', payload: { comments: [comment] } })
+    }
+  })
+
   // worfy-polish ticket 498.
   it('GitHub refuses the sign-in in one repository of the Project and takes a review in another: the refusal of the first stays', { timeout: ms(60_000) }, async () => {
     const calls: string[] = []

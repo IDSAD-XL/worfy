@@ -25,7 +25,9 @@
 // 5. GitHub as it is now, by reads only: the PR (its head; the author — Approve and Request changes on the account's own
 //    PR are refused), a head that moved since the dialog opened is refused with the head now, so the dialog says so
 //    before the person submits on the old commit; then the files of the diff on that commit — every comment on a line
-//    of a hunk, a range within one hunk (GitHub refuses the review whole otherwise, 422).
+//    of a hunk, a range within one hunk (GitHub refuses the review whole otherwise, 422), and a comment on deleted lines
+//    on the same text as when it was written: a PR moved to another base without a push has other lines under the same
+//    numbers, and GitHub would take the comment there (worfy-polish ticket 541).
 // 6. The mark `submitting` in the file with the texts that go and its time, then the file read again, then one
 //    `POST repos/{o}/{r}/pulls/{n}/reviews` as that account, its body `{ commit_id, event, body, comments }` from the
 //    file, without a byte added. GitHub's answer marks the draft `submitted` with the review's link. A refusal of
@@ -41,7 +43,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { z } from 'zod'
 import type { ChangesPrRef, DiffHunk } from '../../shared/changes/types'
-import { LISTING_WAIT_MS, markAge, submitPending, UNCONFIRMED, type PrReviewSubmitAnswer, type ReviewComment, type ReviewDraft, type ReviewEvent } from '../../shared/ipc/pr-review'
+import { LISTING_WAIT_MS, markAge, oldLinesChanged, submitPending, UNCONFIRMED, type PrReviewSubmitAnswer, type ReviewComment, type ReviewDraft, type ReviewEvent } from '../../shared/ipc/pr-review'
 import { PrDiffs, patchHunks, type GhReader } from '../changes/github'
 import type { GithubAccount } from '../workflow/profile'
 import { isSignInFailure, NO_GITHUB_HEALTH, type GithubHealth } from './github-health'
@@ -214,8 +216,8 @@ export class PrReviewSubmitter {
       }
       if (input.event !== 'COMMENT' && pull.user?.login?.toLowerCase() === account.toLowerCase()) throw new Refusal(OWN_PULL)
       if (!sameSha(pull.head.sha, input.head)) throw new Refusal(`Not submitted: the head of ${repo}#${pr} moved to ${pull.head.sha.slice(0, 7)} since the dialog opened. Look at it again`, pull.head.sha)
-      const off = await this.offLines(texts.comments, { who: root, get }, { kind: 'pr', repo, number: pr, headOid: commit, baseOid: pull.base.sha }, sameSha(pull.head.sha, commit))
-      if (off.length > 0) throw new Refusal(`Not submitted: GitHub refuses a comment off the lines of the diff on ${commit.slice(0, 7)} — ${off.join('; ')}. Move it to a changed line or remove it`)
+      const off = await this.offLines(texts.comments, anchorsOf(draft, texts.comments), { who: root, get }, { kind: 'pr', repo, number: pr, headOid: commit, baseOid: pull.base.sha }, sameSha(pull.head.sha, commit))
+      if (off.length > 0) throw new Refusal(`Not submitted: a comment goes only on a line of the diff on ${commit.slice(0, 7)} — ${off.join('; ')}. Move it to a changed line or remove it`)
       // 6. The mark, the file read again, one POST. The draft as it was before the mark comes back on GitHub's refusal.
       let before: ReviewDraft | null = null
       // A mark that could not be written is taken back: nothing is posted, so the draft stays as it was.
@@ -342,11 +344,12 @@ export class PrReviewSubmitter {
 
   /**
    * The comments GitHub would refuse on the diff of `pr` at its commit: a file not in it or without lines, a line not
-   * in a hunk, a range across hunks. Reads `pulls/{n}/files` when the commit is the head, else
+   * in a hunk, a range across hunks; and those it would put under other deleted lines than they were written on, by
+   * their `anchors`. Reads `pulls/{n}/files` when the commit is the head, else
    * `compare/{base}...{commit}`. GitHub lists only so many files (300 of a compare): when it stopped there, a file it
    * did not list may be in the diff, and GitHub decides (worfy-polish ticket 431).
    */
-  private async offLines(comments: readonly ReviewComment[], reader: GhReader, pr: ChangesPrRef, atHead: boolean): Promise<string[]> {
+  private async offLines(comments: readonly ReviewComment[], anchors: ReviewDraft['anchors'], reader: GhReader, pr: ChangesPrRef, atHead: boolean): Promise<string[]> {
     if (comments.length === 0) return []
     let listing
     try {
@@ -357,7 +360,7 @@ export class PrReviewSubmitter {
     const hunks = new Map<string, DiffHunk[] | null>()
     for (const each of listing.files) hunks.set(each.file.path, each.patch === null ? null : patchHunks(each.patch))
     const off: string[] = []
-    for (const comment of comments) {
+    for (const [index, comment] of comments.entries()) {
       const file = hunks.get(comment.path)
       if (file === undefined) {
         if (listing.truncatedAt === null) off.push(`${whereOf(comment)} is not a file of the diff`)
@@ -366,6 +369,7 @@ export class PrReviewSubmitter {
         const last = hunkOf(file, comment.side, comment.line)
         if (last === -1) off.push(`${whereOf(comment)} is not on a changed line`)
         else if (comment.start_line !== undefined && hunkOf(file, comment.start_side ?? comment.side, comment.start_line) !== last) off.push(`${whereOf(comment)} covers lines of two hunks`)
+        else if (oldLinesChanged(comment, anchors[index]!.text, file)) off.push(`${whereOf(comment)} is on a deleted line that is another one now: the base of the pull request changed`)
       }
     }
     return off
@@ -437,21 +441,25 @@ function refuseUnseen(draft: ReviewDraft, comments: readonly ReviewComment[], re
   if (unseen.length > 0) throw new Refusal(unseenReason(unseen))
 }
 
+/** The anchors the draft keeps with `comments`, in their order. */
+function anchorsOf(draft: ReviewDraft, comments: readonly ReviewComment[]): ReviewDraft['anchors'] {
+  const taken = new Set<number>()
+  return comments.map((comment) => {
+    const index = draft.payload.comments.findIndex((each, place) => !taken.has(place) && sameComment(each, comment))
+    const anchor = draft.anchors[index]
+    if (index === -1 || anchor === undefined) throw new Refusal('The draft changed meanwhile')
+    taken.add(index)
+    return anchor
+  })
+}
+
 /** The draft marked `submitting`, holding exactly the texts that go: the comments shown, in their order, with their anchors. */
 function markSubmitting(current: ReviewDraft | null, texts: SubmittedTexts, removed: readonly ReviewComment[] | undefined, commit: string, at: string): ReviewDraft {
   if (current === null) throw new Refusal('There is no review draft')
   if (current.state === 'submitted') throw new Refusal('Submitted already')
   if (current.agent?.state === 'writing') throw new Refusal(AGENT_WRITING)
   if (!sameSha(draftCommitOf(current), commit)) throw new Refusal('The comments moved meanwhile')
-  const anchors: ReviewDraft['anchors'] = []
-  const taken = new Set<number>()
-  for (const comment of texts.comments) {
-    const index = current.payload.comments.findIndex((each, place) => !taken.has(place) && sameComment(each, comment))
-    const anchor = current.anchors[index]
-    if (index === -1 || anchor === undefined) throw new Refusal('The draft changed meanwhile')
-    taken.add(index)
-    anchors.push(anchor)
-  }
+  const anchors = anchorsOf(current, texts.comments)
   // Again, on the file as it is now: the checks since the first look took seconds.
   refuseUnseen(current, texts.comments, removed)
   const next: ReviewDraft = {
