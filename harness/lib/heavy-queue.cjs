@@ -10,7 +10,7 @@
 //       folder: the whole command, of which only a hash is written (the label without one).
 //   heavyFolder(env)   where the queue lies
 //   labelOf(words)     that label for a command: the program and the script it runs, nothing that a person may have written
-//   GATE_WAIT_MS       how long the scripts of one gate run wait together
+//   GATE_WAIT_MS       how long the scripts of one gate run wait together, by who started it (hooks/gate.mjs)
 //
 // Who gets a place (admits). A check with no other one running always gets one, whatever the memory: so the queue moves
 // on as long as checks end. Any other needs free memory: NEED for itself and NEED for each check younger than YOUNG_MS,
@@ -61,8 +61,9 @@ const SAY_MS = 3000
 // The memory is read by the first in the queue only, and no more often than this: on macOS it is a process.
 const MEASURE_MS = 5000
 const HELD = "WORFY_HEAVY_PLACE"
-// The hook has 900 s in all; an agent's Bash call ends after 10 minutes at most, and the gate must have answered by then.
-const GATE_WAIT_MS = { hook: 5 * 60_000, agent: 9 * 60_000 }
+// The hook has 900 s in all; an agent's Bash call ends after 10 minutes at most, and the gate must have answered by then:
+// there the time its scripts took counts as well. `long` is for a program that runs the gate by itself (bin/wave-gate).
+const GATE_WAIT_MS = { hook: 5 * 60_000, agent: 9 * 60_000, long: 25 * 60_000 }
 
 const placesOf = (total) => Math.max(2, Math.floor(total / PLACE_PER))
 const isShort = (memory) => memory.available < memory.total * LOW_SHARE
@@ -97,8 +98,9 @@ function labelOf(words) {
     const said = [program]
     for (at += 1; RUNS_WORD.test(program.replace(/\.(exe|cmd)$/i, "")) && at < words.length; at += 1) {
         const word = words[at]
-        if (WITH_VALUE.test(word)) at += 1
-        else if (BARE.test(word) || /^--[\w-]+=/.test(word)) continue
+        // npm's `-w` names a workspace, pnpm's has no value.
+        if (WITH_VALUE.test(word) || (word === "-w" && /^npm\b/.test(program))) at += 1
+        else if (BARE.test(word) || /^--[\w-]+=/.test(word) || assigns(word)) continue
         else if (word.startsWith("-")) break
         else {
             said.push(name(word))

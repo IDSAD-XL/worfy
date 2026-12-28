@@ -31,7 +31,7 @@ const { admits, labelOf, takePlace, GATE_WAIT_MS, HOLDS_MS, YOUNG_MS } = require
   admits(ages: number[], memory: Memory | null, total: number): boolean
   labelOf(words: string[]): string
   takePlace(ask: { label: string; key?: string; waitMs: number; say: (text: string) => void; env: NodeJS.ProcessEnv }): Promise<Place>
-  GATE_WAIT_MS: { hook: number; agent: number }
+  GATE_WAIT_MS: { hook: number; agent: number; long: number }
   HOLDS_MS: number
   YOUNG_MS: number
 }
@@ -149,11 +149,15 @@ describe('who gets a place', () => {
     expect(labelOf(['node', '-e', 'SECRET'])).toBe('node')
     expect(labelOf(['node', '/home/user/SECRET/scripts/check.mjs', 'SECRET'])).toBe('node check.mjs')
     expect(labelOf(['env', 'GH_TOKEN=SECRET'])).toBe('a check')
+    expect(labelOf(['make', 'TOKEN=SECRET', 'test'])).toBe('make test')
+    expect(labelOf(['npm', '-w', 'SECRET', 'test'])).toBe('npm test')
+    expect(labelOf(['pnpm', '-w', 'test'])).toBe('pnpm test')
   })
 
   it('a gate run by an agent waits less than a Bash call may take, the hook less than its own limit', () => {
     expect(GATE_WAIT_MS.agent).toBeLessThanOrEqual(9 * 60_000)
     expect(GATE_WAIT_MS.hook).toBe(5 * 60_000)
+    expect(GATE_WAIT_MS.long).toBe(25 * 60_000)
   })
 })
 
@@ -355,13 +359,26 @@ describe('around the queue', () => {
     spawnSync(NODE, [join(HARNESS, 'hooks', file)], { cwd: root, env: env(memory, { WORFY_GUARD_LOG: '' }), input: JSON.stringify(input), encoding: 'utf8' })
   const bash = (command: string, memory: string) => hook('guard.mjs', { tool_name: 'Bash', tool_input: { command }, cwd: root }, memory).stdout
 
+  const reasonOf = (command: string): string => {
+    const answer = bash(command, '48:3')
+    expect(answer, command).toContain('"permissionDecision":"deny"')
+    return (JSON.parse(answer) as { hookSpecificOutput: { permissionDecisionReason: string } }).hookSpecificOutput.permissionDecisionReason
+  }
+  /** The ready line in the words of the guard; null: it only says what to do. */
+  const readyLine = (command: string): string | null => {
+    const reason = reasonOf(command)
+    const ready = /with a timeout of 600000:\n {2}([\s\S]*)\nIt waits for a place/u.exec(reason)?.[1] ?? null
+    if (ready === null) expect(reason, command).toContain('leave the rest of the line as it is')
+    return ready
+  }
+
   it('the guard sends a heavy check into the queue only while the memory is short', () => {
     const heavy = `node "${HEAVY}" `
-    // The line to run instead holds the words of the command as they were written.
+    // The line to run instead is the line as it was written, bin/heavy before the check.
     for (const [command, instead] of [
       ['npx tsc --noEmit', `${heavy}npx tsc --noEmit`],
-      ['pnpm -C web lint > out 2>&1; echo "EXIT=$?"', `${heavy}pnpm -C web lint > out 2>&1`],
-      ['cd web && npm run typecheck', `${heavy}npm run typecheck`],
+      ['pnpm -C web lint > out 2>&1; echo "EXIT=$?"', `${heavy}pnpm -C web lint > out 2>&1; echo "EXIT=$?"`],
+      ['cd web && npm run typecheck', `cd web && ${heavy}npm run typecheck`],
       ['node_modules/.bin/eslint "src/a b" --fix', `${heavy}node_modules/.bin/eslint "src/a b" --fix`],
       ['NODE_OPTIONS=--max-old-space-size=8192 timeout 500 pnpm exec tsc -p .', `NODE_OPTIONS=--max-old-space-size=8192 timeout 500 ${heavy}pnpm exec tsc -p .`],
       ['"node_modules/.bin/tsc" --noEmit', `${heavy}"node_modules/.bin/tsc" --noEmit`],
@@ -371,11 +388,11 @@ describe('around the queue', () => {
       ['npx -y vite build', `${heavy}npx -y vite build`],
       ['pnpm --filter web run build', `${heavy}pnpm --filter web run build`],
       ['yarn eslint .', `${heavy}yarn eslint .`],
+      ['yarn workspace web build', `${heavy}yarn workspace web build`],
+      ['npx vitest run --project node', `${heavy}npx vitest run --project node`],
+      ['corepack pnpm lint', `${heavy}corepack pnpm lint`],
     ] as const) {
-      const answer = bash(command, '48:3')
-      expect(answer, command).toContain('"permissionDecision":"deny"')
-      const { permissionDecisionReason } = (JSON.parse(answer) as { hookSpecificOutput: { permissionDecisionReason: string } }).hookSpecificOutput
-      expect(permissionDecisionReason.split('\n').map((line) => line.trim()), command).toContain(instead)
+      expect(readyLine(command), command).toBe(instead)
       expect(bash(command, '48:12'), command).toBe('')
     }
     for (const command of [
@@ -393,8 +410,61 @@ describe('around the queue', () => {
       'npm uninstall check',
       'vite',
       'npx vite preview',
+      'yarn workspace build add zod',
+      'npx vitest run --project node test/a.test.ts',
     ])
       expect(bash(command, '48:3'), command).toBe('')
+  })
+
+  it.each([
+    ['a here-document', "cat > note.txt <<'EOF'\npnpm lint\nEOF\npnpm lint"],
+    ['a nested script', 'bash -c "cd web && pnpm lint"'],
+    ['a nested script beside a check', 'pnpm lint && bash -c "pnpm test"'],
+    ['a substitution', 'echo "$(pnpm lint)"'],
+    ['a function of the line', 'pnpm() { npx eslint src; }; pnpm lint'],
+    ['a long line', `pnpm lint; echo ${'x'.repeat(700)}`],
+  ])('the guard gives no ready line for %s, only what to do', (_what, command) => {
+    expect(readyLine(command)).toBeNull()
+  })
+
+  // The programs are stand-ins, first on the PATH: each writes down its name, folder, words and FLAG, and fails in a
+  // folder that holds `red`. Git Bash starts no such script through cmd.exe.
+  it.skipIf(process.platform === 'win32')('the line of the guard does what the refused one would have done', () => {
+    const bin = join(root, 'bin')
+    const log = join(root, 'log')
+    for (const folder of [bin, join(root, 'web'), join(root, 'docs')]) mkdirSync(folder)
+    writeFileSync(join(root, 'web', 'red'), '')
+    const stand = `#!/bin/sh\nprintf '%s in %s: %s (%s)\\n' "$(basename "$0")" "$(basename "$(pwd)")" "$*" "$FLAG" >> '${log}'\necho "$1 said"\n[ ! -e red ]\n`
+    for (const name of ['pnpm', 'npm', 'npx']) writeFileSync(join(bin, name), stand, { mode: 0o755 })
+    writeFileSync(join(bin, 'node'), `#!/bin/sh\nexec '${NODE}' "$@"\n`, { mode: 0o755 })
+    const run = (line: string) => {
+      writeFileSync(log, '')
+      const { status, stdout } = spawnSync('bash', ['-c', line], { cwd: root, env: env('48:40', { PATH: `${bin}:/usr/bin:/bin`, FLAG: '' }), encoding: 'utf8' })
+      return { status, stdout, log: readFileSync(log, 'utf8') }
+    }
+    // The line, its exit code, how many checks stand in it and how many run.
+    for (const [line, status, places, checks] of [
+      ['cd web && npm run lint', 1, 1, 1],
+      ['pnpm lint && pnpm test', 0, 2, 2],
+      ['cd web; pnpm lint || pnpm build', 1, 2, 2],
+      ['for part in web docs; do (cd "$part" && pnpm lint); done', 0, 1, 2],
+      ['if pnpm -C web lint; then echo green; else echo red; fi', 0, 1, 1],
+      ['cd web && if ! pnpm lint; then echo red; fi', 0, 1, 1],
+      ['{ pnpm lint; pnpm typecheck; } > out 2>&1; echo "EXIT=$?"; cat out', 0, 2, 2],
+      ['printf "src/a.ts\\nsrc/b.ts\\n" | xargs npx eslint --fix', 0, 1, 1],
+      ['FLAG=1 pnpm lint', 0, 1, 1],
+      ['cd docs && env FLAG="2 3" nice -n 5 npx tsc -p "a b"', 0, 1, 1],
+      ['pnpm lint \\\n  --fix # pnpm lint\npnpm test', 0, 2, 2],
+    ] as const) {
+      const ready = readyLine(line)
+      expect(ready, line).not.toBeNull()
+      expect(ready!.split(HEAVY).length - 1, line).toBe(places)
+      const refused = run(line)
+      expect(refused.status, line).toBe(status)
+      expect(refused.log.split('\n').length - 1, line).toBe(checks)
+      expect(run(ready!), line).toEqual(refused)
+      expect(bash(ready!, '48:3'), line).not.toContain('takes its turn')
+    }
   })
 
   it('a line about memory goes with the prompt and the start of an agent while it is short, and never refuses', () => {
@@ -409,37 +479,64 @@ describe('around the queue', () => {
     expect(hook('memory-line.mjs', { hook_event_name: 'UserPromptSubmit' }, '48:12')).toMatchObject({ status: 0, stdout: '' })
   })
 
-  it('a script of the gate that finds no place is not verified, never red, and runs in one once it is free', () => {
+  /** A repository of one package with `scripts`, all of them of the fast profile, and the gate in it. */
+  const gateRepo = (scripts: Record<string, string>) => {
     const repo = join(root, 'repo')
-    mkdirSync(join(root, 'home'))
-    mkdirSync(repo)
-    writeFileSync(join(repo, 'package.json'), JSON.stringify({ name: 'demo', version: '1.0.0', scripts: { lint: 'node lint.cjs' } }))
-    // Green only in a place: a check the script starts itself asks for no second one then.
-    writeFileSync(join(repo, 'lint.cjs'), `const place = process.env.WORFY_HEAVY_PLACE\nprocess.exit(place && require('fs').existsSync(place) ? 0 : 1)\n`)
     const home = join(root, 'home')
+    mkdirSync(home)
+    mkdirSync(repo)
+    writeFileSync(join(repo, 'package.json'), JSON.stringify({ name: 'demo', version: '1.0.0', scripts }))
     const git = (...args: string[]) => expect(spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: repo, env: env('16:1', { HOME: home, USERPROFILE: home }) }).status).toBe(0)
     git('init', '-q')
     git('add', '.')
     git('commit', '-q', '-m', 'init')
     const config = join(root, 'config.json')
-    writeFileSync(config, JSON.stringify({ repos: [{ key: 'demo', match: realpathSync.native(repo).replaceAll('\\', '/'), pm: 'npm', root: { fast: ['lint'] }, workspace: { fast: [] } }] }))
-    const gate = () =>
+    writeFileSync(config, JSON.stringify({ repos: [{ key: 'demo', match: realpathSync.native(repo).replaceAll('\\', '/'), pm: 'npm', root: { fast: Object.keys(scripts) }, workspace: { fast: [] } }] }))
+    const gate = (more: NodeJS.ProcessEnv, input = '') =>
       spawnSync(NODE, [join(HARNESS, 'hooks', 'gate.mjs'), 'fast'], {
         cwd: repo,
-        env: env('16:1', { HOME: home, USERPROFILE: home, HARNESS_HOME: join(root, 'hh'), CLAUDE_GATE_CONFIG: config, CLAUDE_GATE_STATE: join(root, 'state'), CLAUDE_GATE_PLACE_WAIT_MS: '1', GATE_SCOPE: 'all' }),
-        input: '',
+        env: env('16:1', { HOME: home, USERPROFILE: home, HARNESS_HOME: join(root, 'hh'), CLAUDE_GATE_CONFIG: config, CLAUDE_GATE_STATE: join(root, 'state'), GATE_SCOPE: 'all', ...more }),
+        input,
         encoding: 'utf8',
       })
+    return { gate, repo }
+  }
+
+  // Its first script leaves a place that is taken, and runs for longer than the limit of the test: what the second one may
+  // still wait tells whether that time counts.
+  it.each([
+    ['an agent', 0, {}, ''],
+    ['wave-gate', 1, { GATE_LONG_WAIT: '1' }, ''],
+    ['a hook', 1, {}, JSON.stringify({ hook_event_name: 'Stop' })],
+  ])('the gate of %s has %i s left to wait after a script of a second', (_who, left, more, input) => {
+    const { gate, repo } = gateRepo({ first: 'node first.cjs', second: 'node -e "0"' })
+    const place = join(queue, `h-${String(Date.now()).padStart(15, '0')}-x-${process.pid}-1.json`)
+    mkdirSync(queue)
+    // Red too when the wish for the long wait reaches a script: a gate it starts itself would wait as long.
+    writeFileSync(
+      join(repo, 'first.cjs'),
+      `require('fs').writeFileSync(${JSON.stringify(place)}, ${JSON.stringify(JSON.stringify({ pid: process.pid, label: 'pnpm lint' }))})\nsetTimeout(() => process.exit(process.env.GATE_LONG_WAIT ? 1 : 0), 1100)\n`,
+    )
+    const { stdout, stderr } = gate({ CLAUDE_GATE_PLACE_WAIT_MS: '1000', ...more }, input)
+    const said = stdout + stderr
+    expect(said).not.toContain('[gate] red')
+    expect(said).toContain(`no place in the queue of heavy checks in ${left} s`)
+  })
+
+  it('a script of the gate that finds no place is not verified, never red, and runs in one once it is free', () => {
+    const { gate, repo } = gateRepo({ lint: 'node lint.cjs' })
+    // Green only in a place: a check the script starts itself asks for no second one then.
+    writeFileSync(join(repo, 'lint.cjs'), `const place = process.env.WORFY_HEAVY_PLACE\nprocess.exit(place && require('fs').existsSync(place) ? 0 : 1)\n`)
     mkdirSync(queue)
     const place = join(queue, `h-${String(Date.now()).padStart(15, '0')}-x-${process.pid}-1.json`)
     writeFileSync(place, JSON.stringify({ pid: process.pid, label: 'pnpm lint' }))
-    const held = gate()
+    const held = gate({ CLAUDE_GATE_PLACE_WAIT_MS: '1' })
     expect(held.status, held.stdout + held.stderr).toBe(0)
     expect(held.stderr).toContain('not verified')
     expect(held.stderr).toContain('no place in the queue of heavy checks')
     expect(held.stdout).not.toContain('[gate] green')
     removeTestTree(place)
-    const free = gate()
+    const free = gate({ CLAUDE_GATE_PLACE_WAIT_MS: '1' })
     expect(free.stdout, free.stderr).toContain('[gate] green (fast): demo/.:lint')
   })
 })

@@ -652,7 +652,7 @@ async function gateOnce(ctx, size, role) {
         say(`gate full on ${size} PR(s) (${role}): #${rec.prs.join(" #")}`)
         const watch = screenWatch()
         try {
-            g = await run(cmd, args, { cwd: dir, env: { ...process.env, GATE_SCOPE: "all" } }, log)
+            g = await run(cmd, args, { cwd: dir, env: { ...process.env, GATE_SCOPE: "all", GATE_LONG_WAIT: "1" } }, log)
         } finally {
             locked = watch.stop()
         }

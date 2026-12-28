@@ -56,8 +56,8 @@ signal. One red script makes the whole run red, whatever the others say. A faile
 
 **A place for each script.** Before each script the Gate takes a place in the
 [queue of heavy checks](skills-agents-and-hooks.md#the-queue-of-heavy-checks) of the computer, and says on stdout what it
-waits for. All scripts of a run wait 5 minutes together in a hook and 9 minutes otherwise, since a call of an agent may take
-10. Without a place by then the script does not run, and the run is `not verified`, never red.
+waits for. In a hook all scripts of a run wait 5 minutes together. Otherwise a script waits until 9 minutes after the run
+began, since a call of an agent may take 10. The gate a Wave runs by itself waits 25 minutes. Without a place by then the script does not run, and the run is `not verified`, never red.
 
 **What gets checked.** A run that gets a plan prints a `[gate] scope` line with its choice and the reason. A narrowed run with no
 changes answers "nothing ran" without that line. Normally the run is narrowed to the files that differ from the merge-base with `origin/HEAD` or `origin/main`, including uncommitted and untracked files.

@@ -754,7 +754,7 @@ function firstOf(src, judge, wide, depth = 0, inLoopBefore = false) {
     if (wide) spans.push(...loopsOf(maskQuotes(flat)))
     for (const words of cmds) {
         const inLoop = inLoopBefore || spans.some(([a, b]) => words.at >= a && words.at < b)
-        const found = judge(pastRunners(words), inLoop, { words, text: flat.slice(words.at, words.end).trim() })
+        const found = judge(pastRunners(words), inLoop, words)
         if (found) return found
         if (depth < 3)
             for (const s of wide ? carried(words) : [...words.substs.map((text) => ({ text })), givenScript(words) ?? []].flat()) {
@@ -839,8 +839,8 @@ if (
 // --- 11. A heavy check takes its turn while memory is short -------------------------------------------------------------
 // The rules name the queue (bin/heavy) for a type check, lint, a build and a whole test run, so that many agents do not
 // take all the memory of the computer. An agent that forgets it is refused only while the memory is short already
-// (memoryIsLow): on a computer with free memory the guard holds nobody back. Refused, with the line to run instead: `tsc`,
-// `vue-tsc`, `eslint`, `vitest` without the name of a file, `vite build` and `next build`, also through npx or `pnpm exec`,
+// (memoryIsLow): on a computer with free memory the guard holds nobody back. Refused, with its own line to run instead,
+// bin/heavy before each heavy check in it (heavyLine): `tsc`, `vue-tsc`, `eslint`, `vitest` without the name of a file, `vite build` and `next build`, also through npx or `pnpm exec`,
 // and the scripts lint, typecheck, build, check, verify and test of a package manager, `test` only without the name of a
 // file. The memory is read only for a command that names one of them.
 // Not refused: a check in a script of the project, `--help` and `--version`, `command -v`, the gate (it takes its places
@@ -849,7 +849,7 @@ if (
 const HEAVY_PROGRAMS = /^(tsc|vue-tsc|eslint)$/
 const HEAVY_SCRIPTS = /^(lint|type-?check|types|build|check|verify)(:[\w:-]+)?$/
 // The options of a package manager with a value in the next word; `-w web` is npm's, pnpm's `-w` has none.
-const MANAGER_VALUES = ["-C", "--dir", "--cwd", "--prefix", "-F", "--filter", "--filter-prod", "--workspace", "-p", "--package"]
+const MANAGER_VALUES = ["-C", "--dir", "--cwd", "--prefix", "-F", "--filter", "--filter-prod", "--workspace", "-p", "--package", "--project", "--config", "--root", "--reporter"]
 const heavyProgram = (word, rest) => {
     const prog = programName(word ?? "").replace(/\.(cmd|exe)$/, "")
     if (prog === "vitest") return rest.length === 0 || (rest.length === 1 && rest[0] === "run")
@@ -858,7 +858,9 @@ const heavyProgram = (word, rest) => {
 function isHeavy(w) {
     if (w.some((a) => /^(-h|-v|--help|--version)$/.test(a))) return false
     const prog = programName(w[0] ?? "").replace(/\.cmd$/, "")
-    const words = operands(w.slice(1), prog === "npm" ? [...MANAGER_VALUES, "-w"] : MANAGER_VALUES)
+    if (prog === "corepack") return isHeavy(w.slice(1))
+    let words = operands(w.slice(1), prog === "npm" ? [...MANAGER_VALUES, "-w"] : MANAGER_VALUES)
+    if (prog === "yarn" && words[0] === "workspace") words = words.slice(2)
     if (/^(npx|pnpx|bunx)$/.test(prog)) return heavyProgram(words[0], words.slice(1))
     if (!/^(pnpm|npm|yarn|bun)$/.test(prog)) return heavyProgram(w[0], words)
     // The first operand is what the package manager does: a script comes after `run` or stands for itself.
@@ -867,19 +869,44 @@ function isHeavy(w) {
     if (/^(t|tst|test(:[\w:-]+)?)$/.test(script)) return rest.length === 0
     return HEAVY_SCRIPTS.test(script) || (prog !== "npm" && heavyProgram(script, rest))
 }
-// The line to run instead of a heavy check: its own words as they were written, bin/heavy before its program; null for no
-// heavy check.
-function heavyCheck(w, _inLoop, { words, text }) {
+// Whether the command `words` is a heavy check; `w`: its words past the assignments and the wrappers.
+function heavyCheck(w, _inLoop, words) {
     const before = words.slice(0, words.length - w.length)
     const asks = before.findIndex((a) => programName(a) === "command")
-    if ((asks >= 0 && before.slice(asks + 1).some((a) => /^-[pvV]*[vV]$/.test(a))) || !isHeavy(w)) return null
-    // Past the assignments and the wrappers, each at its place in the text.
-    let at = 0
-    for (const word of before) at = Math.max(at, text.indexOf(word, at) + word.length)
-    at = text.indexOf(w[0], at)
-    if (at > 0 && /["']/.test(text[at - 1])) at--
-    const heavy = `node "${path.join(BIN, "heavy")}" `
-    return at < 0 || text.length > 600 ? `${heavy}<the same command>` : `${text.slice(0, at)}${heavy}${text.slice(at)}`
+    return !(asks >= 0 && before.slice(asks + 1).some((a) => /^-[pvV]*[vV]$/.test(a))) && isHeavy(w)
+}
+// The refused line as a whole with bin/heavy before the program of each heavy check, its folder, conditions, loops and
+// pipes kept; null where that is not sure: a here-document, a script or a substitution with a check in it, a function or
+// an alias of the line, a long line. The new line is read again: it must hold the same commands but for those words.
+function heavyLine(src) {
+    if (src.length > 600 || flattenHeredocs(src).flat !== src || /(^|[\s;&|({])((alias|function)\s|[\w.-]+\s*\(\s*\))/.test(src)) return null
+    const HEAVY = path.join(BIN, "heavy")
+    const lead = `node "${HEAVY}" `
+    const shape = (words) => JSON.stringify([[...words], words.redirects, words.substs])
+    const expected = []
+    let line = ""
+    let done = 0
+    for (const words of lex(src)) {
+        const w = pastRunners(words)
+        for (const script of [...words.substs, givenScript(words)?.text ?? ""]) if (firstOf(script, heavyCheck, false)) return null
+        if (!heavyCheck(w, false, words)) {
+            expected.push(shape(words))
+            continue
+        }
+        const before = words.slice(0, words.length - w.length)
+        const want = shape(Object.assign([...before, "node", HEAVY, ...w], { redirects: words.redirects, substs: words.substs }))
+        // The place of the program: where bin/heavy before it gives those words and no others.
+        const piece = src.slice(words.at, words.end)
+        const fits = (at) => lex(piece.slice(0, at) + lead + piece.slice(at)).map(shape).join("\n") === want
+        let at = -1
+        for (let k = piece.indexOf(w[0]); k >= 0 && at < 0; k = piece.indexOf(w[0], k + 1)) at = [k, k - 1].find((each) => each >= 0 && fits(each)) ?? -1
+        if (at < 0) return null
+        line += src.slice(done, words.at + at) + lead
+        done = words.at + at
+        expected.push(want)
+    }
+    line += src.slice(done)
+    return line !== src && lex(line).map(shape).join("\n") === expected.join("\n") ? line : null
 }
 if (tool === "Bash" && /tsc|lint|type|build|check|verify|test|npm t/.test(cmd)) {
     let heavy
@@ -891,14 +918,21 @@ if (tool === "Bash" && /tsc|lint|type|build|check|verify|test|npm t/.test(cmd)) 
     } catch {
         heavy = null
     }
-    if (heavy)
+    if (heavy) {
+        let line = null
+        try {
+            line = heavyLine(cmd)
+        } catch {}
         deny(
-            `This computer is short of memory (${sayMemory(memory)}), so a heavy check takes its turn in the queue of heavy checks. Run the same command through it, ` +
-                "with a timeout of 600000:\n" +
-                `  ${heavy}\n` +
+            `This computer is short of memory (${sayMemory(memory)}), so a heavy check takes its turn in the queue of heavy checks. ` +
+                (line === null
+                    ? `Put \`node "${path.join(BIN, "heavy")}"\` right before the program of each heavy check in this line, after a \`cd\`, variables and ` +
+                      "wrappers such as `timeout`, leave the rest of the line as it is, and run it with a timeout of 600000.\n"
+                    : `Run the same line through it, with a timeout of 600000:\n  ${line}\n`) +
                 "It waits for a place, says what it waits for and exits with the check's own code; code 75: the check did not run.",
             "heavy-queue"
         )
+    }
 }
 
 if (tool === "Bash") {

@@ -130,8 +130,10 @@
 //
 // The queue of the heavy checks (lib/heavy-queue.cjs). Each script the gate starts waits for a place among the heavy
 // checks of this computer, one place per script and not per run, and says so on stdout while it waits. In a hook, whose
-// limit is 900 s, the scripts of a run wait 5 minutes together, else 9, as an agent's Bash call takes 10 at most
-// (GATE_WAIT_MS): a script with no place by then does not run, and the run is not verified, never red. The time of a script is its own, without the wait.
+// limit is 900 s, the scripts of a run wait 5 minutes together. Else a script waits until 9 minutes after the run began,
+// the time of the scripts before it counted, as an agent's Bash call takes 10 at most. bin/wave-gate, which runs by itself,
+// asks for 25 minutes together with GATE_LONG_WAIT=1; no script sees that variable (GATE_WAIT_MS).
+// A script with no place by then does not run, and the run is not verified, never red. The time of a script is its own, without the wait.
 // shortcut: a gate killed with SIGKILL frees the place while its script may still run, redo when the start through
 // spawnSync goes, which names the child only once it has ended.
 //
@@ -1205,8 +1207,10 @@ async function main() {
     const logDir = runLogDir(STATE, tag) // named by the time the scripts start, written at the end
     // How long the scripts of this run may still wait for a place, all together.
     // A test may shorten it (CLAUDE_GATE_PLACE_WAIT_MS), never lengthen it.
-    const placeLimit = /"hook_event_name"\s*:/.test(hookIn) ? GATE_WAIT_MS.hook : GATE_WAIT_MS.agent
-    let placeWaitMs = Math.min(Number(process.env.CLAUDE_GATE_PLACE_WAIT_MS) || placeLimit, placeLimit)
+    const starter = /"hook_event_name"\s*:/.test(hookIn) ? "hook" : process.env.GATE_LONG_WAIT === "1" ? "long" : "agent"
+    delete process.env.GATE_LONG_WAIT
+    const placeLimit = Math.min(Number(process.env.CLAUDE_GATE_PLACE_WAIT_MS) || Infinity, GATE_WAIT_MS[starter])
+    let waitedMs = 0
     let around // the fingerprint of the files outside every package, the same for each of them; counted once
     const greens = [] // [cache file, fingerprint] of each package whose scripts all passed
     for (const { dir: wsdir, name: pkgname = "", scripts, fingerprint: fpscope = [], outside } of plan) {
@@ -1257,9 +1261,9 @@ async function main() {
             failuresFile = path.join(STATE, `.run-${tag}-${process.pid}-${number}.failures.jsonl`)
             remove(failuresFile)
             const asked = performance.now()
-            const place = await takePlace({ label: `gate ${script}`, key: `gate ${PROFILE} ${label}`, waitMs: Math.max(0, placeWaitMs), say: (text) => say(`[gate] ${label}: ${text}`) })
+            const place = await takePlace({ label: `gate ${script}`, key: `gate ${PROFILE} ${label}`, waitMs: Math.max(0, placeLimit - (starter === "agent" ? asked - began : waitedMs)), say: (text) => say(`[gate] ${label}: ${text}`) })
             const startedAt = performance.now()
-            placeWaitMs -= startedAt - asked
+            waitedMs += startedAt - asked
             await stopIfTold()
             let result
             let rows

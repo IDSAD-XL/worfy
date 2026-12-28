@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AGAIN_MS, CALM_TICKS, computerMemory, LIST_MS, LOW_SHARE, LOW_TICKS, MemoryWatch, processRows, programOf, usageUnder, WATCH_MS, type MemoryWatchDeps, type ProcessRow, type WorkingSession } from '../../src/main/diagnostics/memory-watch'
 import { interruptWork, workingSessions } from '../../src/main/diagnostics/memory-watch-app'
 import { memoryUserText, memoryWarningSchema, memoryWarningText, type MemoryWarning } from '../../src/shared/memory'
+import { ms } from '../time-scale'
 
 const GB = 1024 * 1024
 const TOTAL = 48 * GB
@@ -333,6 +334,15 @@ describe('the name of a program', () => {
     ['', 'another program'],
   ])('%s: %s', (command, name) => {
     expect(programOf(command)).toBe(name)
+  })
+})
+
+describe('the name of a program in a very long line', () => {
+  it('is found in a moment: main stands meanwhile', () => {
+    const from = performance.now()
+    expect(programOf(`node ${'a'.repeat(400_000)}`)).toBe('node')
+    expect(programOf(`node ${'a'.repeat(400_000)} /repo/node_modules/eslint/bin/eslint.js`)).toBe('eslint')
+    expect(performance.now() - from).toBeLessThan(ms(2_000))
   })
 })
 

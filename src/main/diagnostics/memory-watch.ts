@@ -122,7 +122,7 @@ function nameAt(path: string): string | null {
 
 /** The program of a package in a `node_modules` folder, wherever the line names it: a path before it may hold a space. */
 function packageIn(command: string): string | null {
-  const tail = /.*?node_modules[\\/]((?!\.pnpm)[^\s"']+)/u.exec(command)?.[1]
+  const tail = /node_modules[\\/]((?!\.pnpm)[^\s"']+)/u.exec(command)?.[1]
   if (tail === undefined) return null
   // `.bin/eslint` and `typescript/bin/tsc` are programs; any other file of a package is a piece of it.
   const program = /(?:^|[\\/])\.?bin[\\/]([^\\/]+)$/u.exec(tail)?.[1]
