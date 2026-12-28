@@ -327,15 +327,14 @@ describe('a search by words', () => {
     ['(export', ['export']],
     ['export OR 1=1', ['export', 'OR', '1', '1']],
     ['выгрузка "отчётов\\', ['выгрузка', 'отчётов']],
-    ['+a -b &c |d !e {f} [g] ^h ~i *j ?k', [...'abcdefghijk'].slice(0, 10)],
+    ['+a -b &c |d !e {f} [g] ^h ~i *j ?k', [...'abcdefghijk']],
     ["it's v2.0 of order_id.", ["it's", 'v2.0', 'of', 'order_id']],
     ['и\u0306од', ['йод']],
     // A gear, a keycap, a circled digit, a mark alone: none is a word, and what stands beside is.
     ['\u2699\uFE0F Export', ['Export']],
     ['1\uFE0F\u20E3 Export\uFE0F 2', ['Export', '2']],
     ['\u2460 \u20E3 \u0301export', ['export']],
-  ])('%j goes as one safe search, by a tool that only reads', async (words, looked) => {
-    const typed = words.replace(' ?k', '')
+  ])('%j goes as one safe search, by a tool that only reads', async (typed, looked) => {
     expect(searchWords(typed)).toEqual({ words: looked })
     expect((await found(typed)).state).toEqual({ kind: 'ready' })
     // Between the quotes there are words with their stars and nothing else; outside of them nothing a person typed.
@@ -358,6 +357,24 @@ describe('a search by words', () => {
     expect(keys((await found('schedule the zebra')).rows)).toEqual([])
   })
 
+  it.each([
+    ['of twelve words, with signs and an apostrophe', "Fix the customer's v2.0 import: C++/Go re-write, ready to ship"],
+    ['with an apostrophe in its last word', "Orders of the customer's"],
+    ['in Russian, with a small word', 'Выгрузка отчётов в CSV'],
+    ['in Japanese', '帳票の出力とメール送信'],
+    ['as long as Jira lets one be', 'Report '.repeat(37).slice(0, 255)],
+  ])('a title pasted whole finds its epic: %s', async (_name, summary) => {
+    jira.issues.push(epic(1, { summary }))
+    expect(keys((await found(summary)).rows)).toContain('OPS-1')
+  })
+
+  it("a word with an apostrophe is found by its stem, one with a point by its start, a Japanese one from the middle of a title", async () => {
+    jira.issues.push(epic(1, { summary: 'Custom fields' }), epic(2, { summary: "The customer's import v2.0" }), epic(3, { summary: '帳票の出力とメール送信' }))
+    expect(keys((await found("customer's")).rows)).toEqual(['OPS-2', 'OPS-1'])
+    for (const words of ['v2.0', 'v2', 'customer']) expect(keys((await found(words)).rows)).toContain('OPS-2')
+    expect(keys((await found('出力')).rows)).toEqual(['OPS-3'])
+  })
+
   it('the one who makes the JQL trusts no word: a quote and a backslash stay inside its quotes', () => {
     expect(OPEN_EPICS_JQL.found(['a"', 'c\\'])).toBe('hierarchyLevel = 1 AND statusCategory != Done AND (summary ~ "a\\"* c\\\\*" OR summary ~ "a\\" c\\\\*" OR summary ~ "a\\" c\\\\") ORDER BY created DESC')
   })
@@ -370,7 +387,7 @@ describe('a search by words', () => {
     ['half a pair', 'export\ud800', 'not seen'],
     ['signs alone', '"*" ~ (', 'Type a key'],
     ['an emoji alone', '\u2699\uFE0F 1\uFE0F\u20E3', 'Type a key'],
-    ['too many words', Array.from({ length: MAX_SEARCH_WORDS + 1 }, (_, at) => `w${at}`).join(' '), '10 words'],
+    ['too many words', Array.from({ length: MAX_SEARCH_WORDS + 1 }, (_, at) => `w${at}`).join(' '), '40 words'],
   ])('%s is refused in words, and Jira is not asked to search', async (_name, words, says) => {
     const refused = await found(words)
     expect(refused).toMatchObject({ state: { kind: 'failed' }, first: false, rows: [], next: null })

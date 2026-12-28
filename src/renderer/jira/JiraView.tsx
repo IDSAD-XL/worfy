@@ -71,11 +71,14 @@ function failureOf(what: Doing, answer: IpcResult<JiraScreen>): string | null {
 /** Failures that hold until Jira answers or the person signs in again; the others have a time of their own, or no pause. */
 const UNTIL_ANSWERED: ReadonlySet<string | undefined> = new Set(['sign-in', 'closed', 'unknown-form'])
 
-/** What the field holds: an address of an issue without `https://`, as some browsers show it, gets it. */
-const typedOf = (text: string): string => text.trim().replace(/^(?=[\w.-]+(?::\d+)?\/(?:\S*\/)?browse\/)/u, 'https://')
+/**
+ * What the field holds: an address without `https://`, as some browsers show it, gets it. Such a one has no space, and a
+ * dot or a port before its first `/`: `search/browse/filter` is words.
+ */
+const typedOf = (text: string): string => text.trim().replace(/^(?=[^/]*[.:])(?=[\w.-]+(?::\d+)?\/\S*$)/u, 'https://')
 
-/** Whether `ref` is meant as an address: it is never searched for as words. */
-const isAddress = (ref: string): boolean => /^https?:\/\/|\/browse\//iu.test(ref)
+/** Whether `ref`, as typedOf gives it, is meant as an address: it is never searched for as words. */
+const isAddress = (ref: string): boolean => /^https?:\/\//iu.test(ref)
 
 /** Why worfy cannot search for `text`, which names no issue; null when it can. */
 function searchProblem(text: string, off: boolean): string | null {

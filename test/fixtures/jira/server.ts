@@ -98,13 +98,21 @@ const STOP_WORDS = new Set(['a', 'an', 'and', 'are', 'as', 'at', 'be', 'but', 'b
 
 /**
  * Whether one condition `summary ~ "…"` is true of a title, as tried on a real site on 2026-12-28: a stop word is passed over
- * beside others and never found alone; with a star it is a word like any other, which no title has.
+ * beside others and never found alone; with a star it is a word like any other, which no title has. A word without a star is
+ * found by its stem, `customer's` in «customers» and «custom» too; with one it is the start of a word, and `customer's*` finds
+ * nothing. A part of a Japanese title is found from its middle.
  */
 function titleHas(summary: string, condition: string): boolean {
-  const title = summary.toLowerCase().split(/[^\p{L}\p{M}\p{N}._]+/u).filter((word) => !STOP_WORDS.has(word))
+  const title = summary.toLowerCase().split(/[^\p{L}\p{M}\p{N}._'’]+/u).filter((word) => !STOP_WORDS.has(word)).map((word) => word.replace(/['’]s$/u, ''))
   const asked = condition.toLowerCase().split(' ').filter((word) => !STOP_WORDS.has(word))
-  return asked.length > 0 && asked.every((word) => title.some((each) => (word.endsWith('*') ? each.startsWith(word.slice(0, -1)) : each === word)))
+  const begins = (word: string, start: string): boolean => (JAPANESE.test(start) ? word.includes(start) : word.startsWith(start))
+  return asked.length > 0 && asked.every((word) => title.some((each) => (word.endsWith('*') ? begins(each, word.slice(0, -1)) : stemOf(each) === stemOf(word))))
 }
+
+const JAPANESE = /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]+$/u
+
+/** The stem of an English word, as far as the tests need one. */
+const stemOf = (word: string): string => word.replace(/['’]s$/u, '').replace(/s$/u, '').replace(/er$/u, '')
 
 /** The issues a search of the group finds, the newest first: an id stands for the time of creation. Undefined — it is another search. */
 function openEpicsFound(issues: readonly FakeIssue[], jql: string): FakeIssue[] | undefined {

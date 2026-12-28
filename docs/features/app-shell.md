@@ -350,10 +350,15 @@ epic is told by the level of its type in Jira, and an open one by the category o
 **Search by words.** Words in the field, then Enter or **Search**, look for open epics of the whole site by their title,
 whatever the switch says. An epic is found when every word is the start of a word of its title. Jira does not index small
 words such as "the" and "of": beside whole words they are passed over, and alone they find nothing. So with a small word among
-them only the last word may be unfinished: "export of rep" finds "Export of reports", "exp of reports" does not. What was found stands in place of the list, under "Found:" and the words; **Clear** or Esc brings the list back. While the person types nothing is
-searched for. A key or an address in the same field opens its issue, and the button then says **Open**. So a word that looks
-like a key, such as `utf-8`, is taken for one: type `utf 8`. Signs only part the words, and an emoji is not looked for. A search takes 10 words and 200
-characters at most, and no tab or line break.
+them only the last word may be unfinished: "export of rep" finds "Export of reports", "exp of reports" does not. A word with an apostrophe has to be whole too: "customer's". Jira tells the Russian letters "ё" and
+"е" apart: "отчет" does not find "отчёт".
+
+What was found stands in place of the list, under "Found:" and the words; **Clear** or Esc brings the list back. While the
+person types nothing is searched for. A key or an address in the same field opens its issue, and the button then says
+**Open**. An address may stand without `https://`: it has no space, and a dot or a port before its first `/`; "search/browse"
+is words. A word that looks like a key, such as `utf-8`, is taken for one: type `utf 8`. Signs only part the words, and an
+emoji is not looked for. A search takes 40 words and 255 characters at most, so a whole title can be pasted, and no tab or
+line break.
 
 A list is read when it is first turned to, once more when the view opens again or the settings it opened are closed, and
 by **Refresh**; never by a timer. The first Start work chooses the site of the Project, and a list is read once more after it

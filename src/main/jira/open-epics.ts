@@ -30,7 +30,8 @@ export const OPEN_EPICS_JQL = Object.freeze({
   /**
    * The open epics with every one of `words` in the title, each the start of a word there. Tried on a real site on
    * 2026-12-28: Jira does not index small words such as «of». It passes over one beside others, but with a star nothing
-   * matches it. So three forms are asked for: every word unfinished, the last one alone, none. In lower case `OR` and `NOT` are words.
+   * matches it, nor a word with an apostrophe. So three forms are asked for: every word unfinished, the last one alone,
+   * none. In lower case `OR` and `NOT` are words.
    */
   found: (words: readonly string[]): string => {
     const whole = words.join(' ').toLowerCase()

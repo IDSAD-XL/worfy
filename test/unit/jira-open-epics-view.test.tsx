@@ -4,7 +4,7 @@
 // come after the person left. What Jira is
 // asked is test/contract/jira-open-epics.test.ts. Every epic is invented.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import type { IpcResult, WorfyBridge } from '../../src/shared/ipc/channels'
 import type { JiraScreen } from '../../src/shared/ipc/jira'
 import type { OpenEpic, OpenEpics, OpenEpicsList, OpenEpicsNext } from '../../src/shared/jira/open-epics'
@@ -40,6 +40,7 @@ let calls: { channel: string; input: unknown }[]
 let answers: Record<string, unknown>
 let activeId: string
 let revision: number
+let listened: MockInstance<typeof window.addEventListener>
 
 beforeAll(async () => {
   await import('../../src/renderer/jira/JiraView')
@@ -47,6 +48,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   vi.resetModules()
+  listened = vi.spyOn(window, 'addEventListener')
   vi.useFakeTimers({ toFake: ['Date'], now: NOW })
   reads = []
   calls = []
@@ -76,6 +78,9 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  // useProjects.ts listens as long as its window lives. The page outlives a test here, and each listener would hold all modules of its test.
+  for (const [type, listener] of listened.mock.calls) if (type === 'focus') window.removeEventListener(type, listener)
+  listened.mockRestore()
   vi.useRealTimers()
   delete (globalThis as { worfy?: WorfyBridge }).worfy
 })
@@ -822,12 +827,33 @@ describe('Mine, All and a search (worfy-jira ticket 21)', () => {
     expect(within(left()).getByRole('button', { name: 'Search' })).toBeTruthy()
   })
 
-  it.each(['example.atlassian.net/browse/OPS-7', 'jira.example.com:8443/jira/browse/OPS-7?focusedId=1'])('an address without https opens its issue: %s', async (text) => {
+  it.each([
+    'example.atlassian.net/browse/OPS-7',
+    'jira.example.com:8443/jira/browse/OPS-7?focusedId=1',
+    'jira:8443/browse/OPS-7',
+    'example.atlassian.net/jira/software/projects/OPS/boards/1?selectedIssue=OPS-7',
+    'example.atlassian.net/jira/software/projects/OPS/issues/OPS-7',
+  ])('an address without https opens its issue: %s', async (text) => {
     answers['jira.open'] = screenOf({ epic: opened(epic(7)) })
     await view()
     await search(text)
     expect(sent('jira.open')).toEqual([{ projectId: SHOP, ref: `https://${text}` }])
     expect(reads).toHaveLength(1)
+  })
+
+  it.each([
+    'Improve search/browse/filter',
+    'search/browse/filter',
+    'see example.atlassian.net/browse/OPS-1',
+    'shop.example.com/cart is slow',
+    "Fix the customer's v2.0 import: C++/Go re-write, ready to ship",
+  ])('words with a slash among them are searched for: %s', async (text) => {
+    await view()
+    type(text)
+    expect(within(left()).getByRole('button', { name: 'Search' })).toBeTruthy()
+    await search(text)
+    expect(lists()[1]).toEqual({ kind: 'found', words: text })
+    expect(sent('jira.open')).toEqual([])
   })
 
   it('the same words again while they are read start no second read; after the answer they do, and the rows stay until it is there', async () => {
@@ -849,9 +875,9 @@ describe('Mine, All and a search (worfy-jira ticket 21)', () => {
   it.each([
     ['https://example.atlassian.net/wiki/spaces/OPS', 'worfy finds no issue in this address.'],
     ['example.atlassian.net/browse/', 'worfy finds no issue in this address.'],
-    ['see example.atlassian.net/browse/OPS-1', 'worfy finds no issue in this address.'],
+    ['example.atlassian.net/wiki/spaces/OPS', 'worfy finds no issue in this address.'],
     ['"*"', 'Type a key, such as PROJ-123, or words of the title of an epic'],
-    ['a b c d e f g h i j k', 'A search takes 10 words'],
+    ['w '.repeat(41), 'A search takes 40 words'],
   ])('%s is no search: the field says why, and nothing is asked', async (text, says) => {
     await view()
     await search(text)

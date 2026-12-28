@@ -5,9 +5,9 @@ import { z } from 'zod'
 import { jiraStateSchema } from './state'
 import { isJiraClosed, jiraKeySchema, jiraRowSchema, type JiraRow } from './types'
 
-/** The most characters and words a search takes: a title has 255 characters at most. */
-export const MAX_SEARCH_TEXT = 200
-export const MAX_SEARCH_WORDS = 10
+/** The most characters and words a search takes: a whole title can be pasted, and Jira lets one have 255 characters. */
+export const MAX_SEARCH_TEXT = 255
+export const MAX_SEARCH_WORDS = 40
 
 /**
  * `mine` — the open epics the person is the assignee of, and those with an open issue assigned to them; `all` — every open
