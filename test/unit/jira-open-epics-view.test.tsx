@@ -1,12 +1,13 @@
-// The group Open epics of the Jira view (worfy-jira ticket 17; src/renderer/jira/OpenEpics.tsx inside JiraView.tsx) over
-// the answers of main, main a fake preload bridge that holds each answer until the test gives it: when the list is read,
-// its rows, «Show more», an empty list, a failure, the keyboard, and answers that come after the person left. What Jira is
+// The group Open epics of the Jira view (worfy-jira tickets 17 and 21; src/renderer/jira/OpenEpics.tsx inside
+// JiraView.tsx) over the answers of main, main a fake preload bridge that holds each answer until the test gives it: Mine, All
+// and a search by words, when each is read, its rows, «Show more», an empty list, a failure, the keyboard, and answers that
+// come after the person left. What Jira is
 // asked is test/contract/jira-open-epics.test.ts. Every epic is invented.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { IpcResult, WorfyBridge } from '../../src/shared/ipc/channels'
 import type { JiraScreen } from '../../src/shared/ipc/jira'
-import type { OpenEpic, OpenEpics, OpenEpicsNext } from '../../src/shared/jira/open-epics'
+import type { OpenEpic, OpenEpics, OpenEpicsList, OpenEpicsNext } from '../../src/shared/jira/open-epics'
 import type { TriageView } from '../../src/shared/jira/triage'
 import type { JiraEpic, JiraRow } from '../../src/shared/jira/types'
 import { ms } from '../time-scale'
@@ -18,7 +19,7 @@ const NOW = Date.parse('2026-12-27T10:00:00Z')
 const epic = (n: number, over: Partial<OpenEpic> = {}): OpenEpic => ({ id: String(40_000 + n), key: `OPS-${n}`, title: `Epic ${n}`, status: { name: 'To Do', category: 'new' }, updated: '2026-12-24T01:25:00.000Z', url: `https://example.atlassian.net/browse/OPS-${n}`, ...over })
 const rowOf = ({ id, key, title, status, updated }: OpenEpic): JiraRow => ({ id, key, title, status, updated })
 const opened = (one: OpenEpic): JiraEpic => ({ ...one, type: 'Epic', epic: true, readAt: '2026-12-27T10:00:00.000Z', stories: [] })
-const next = (page: string): OpenEpicsNext => ({ integrationId: 'jira', siteId: 'site', search: 'all', page })
+const next = (page: string): OpenEpicsNext => ({ integrationId: 'jira', siteId: 'site', page })
 const part = (rows: OpenEpic[], over: Partial<OpenEpics> = {}): OpenEpics => ({ state: { kind: 'ready' }, first: true, rows, next: null, ...over })
 const screenOf = (over: Partial<JiraScreen> = {}): JiraScreen => ({ state: { kind: 'ready' }, inWork: [], newer: 0, epic: null, ...over })
 const failed = (over: Record<string, unknown> = {}): OpenEpics => part([], { first: false, state: { kind: 'failed', message: 'Jira is not reachable. Check the network, then try again.', ...over } as OpenEpics['state'] })
@@ -28,6 +29,7 @@ const NO_TRIAGE: TriageView = { goes: { kind: 'masked' }, run: null, result: nul
 
 interface Read {
   projectId: string
+  list: OpenEpicsList
   after: OpenEpicsNext | null
   /** Answers it; a text: the call itself failed. */
   give: (answer: OpenEpics | string) => Promise<void>
@@ -55,7 +57,7 @@ beforeEach(() => {
     if (channel === 'jira.openEpics') {
       return new Promise((resolve) => {
         const give = (answer: OpenEpics | string): Promise<void> => act(async () => resolve(typeof answer === 'string' ? { ok: false, error: answer } : { ok: true, value: structuredClone(answer) }))
-        reads.push({ ...(input as Pick<Read, 'projectId' | 'after'>), give })
+        reads.push({ ...(input as Pick<Read, 'projectId' | 'list' | 'after'>), give })
       })
     }
     if (channel === 'projects.list') return Promise.resolve({ ok: true, value: { projects: [SHOP, DOCS].map((id) => ({ id, name: id, path: `/projects/${id}`, branch: 'main' })), activeId, revision } })
@@ -109,7 +111,7 @@ describe('the list', () => {
     expect(within(group()).getByRole('status').textContent).toBe('Reading…')
     expect(group().getAttribute('aria-busy')).toBe('true')
     expect(button('Refresh').getAttribute('aria-disabled')).toBe('true')
-    expect(within(group()).queryByText(/no open epic/u)).toBeNull()
+    expect(within(group()).queryByText(/no open epic/iu)).toBeNull()
     await press(screen.getByRole('button', { name: /^Epic 9/u }))
     expect(screen.getByRole('heading', { name: 'Epic 9' })).toBeTruthy()
     await reads[0]!.give(part([epic(1)]))
@@ -127,8 +129,9 @@ describe('the list', () => {
     expect(sent('jira.open')).toEqual([{ projectId: SHOP, ref: 'https://example.atlassian.net/browse/OPS-2' }])
     expect(screen.getByRole('heading', { name: 'Epic 2' })).toBeTruthy()
     expect([button(/Epic 1/u), button(/Epic 2/u)].map((each) => each.getAttribute('aria-current'))).toEqual(['false', 'true'])
-    // Every row and both commands are buttons of the page: Tab goes over them in the order they stand.
-    expect(within(group()).getAllByRole('button').every((each) => each instanceof HTMLButtonElement && each.tabIndex === 0)).toBe(true)
+    // Every row and command is a button of the page: Tab goes over them in the order they stand. The switch is one stop for both of its own.
+    const own = within(within(group()).getByRole('group', { name: 'Whose epics' })).getAllByRole('button')
+    expect(within(group()).getAllByRole('button').filter((each) => !own.includes(each)).every((each) => each instanceof HTMLButtonElement && each.tabIndex === 0)).toBe(true)
   })
 
   it('an epic In work is not in it, and one that work starts on leaves it', async () => {
@@ -161,10 +164,10 @@ describe('the list', () => {
     answers['jira.list'] = screenOf({ inWork: [rowOf(epic(1))] })
     await view()
     await reads[0]!.give(part([]))
-    expect(within(group()).getByText('Jira shows this sign-in no open epic. Any issue opens by its key.')).toBeTruthy()
+    expect(within(group()).getByText('No open epic has work assigned to you.')).toBeTruthy()
     await press(button('Refresh'))
     await reads[1]!.give(part([epic(1)]))
-    expect(within(group()).getByText('Every open epic is In work already.')).toBeTruthy()
+    expect(within(group()).getByText('Every open epic with work assigned to you is In work already.')).toBeTruthy()
     expect(keys()).toEqual([])
   })
 })
@@ -244,7 +247,7 @@ describe('when it is read', () => {
     const start = async (one: OpenEpic, inWork: OpenEpic[]): Promise<void> => {
       answers['jira.open'] = screenOf({ inWork: inWork.slice(1).map(rowOf), epic: opened(one) })
       answers['jira.startWork'] = screenOf({ inWork: inWork.map(rowOf), epic: opened(one) })
-      fireEvent.change(screen.getByRole('textbox', { name: 'Key or link' }), { target: { value: one.key } })
+      fireEvent.change(screen.getByRole('textbox', { name: 'Key, link or words' }), { target: { value: one.key } })
       await press(screen.getByRole('button', { name: 'Open' }))
       await press(screen.getByRole('button', { name: 'Start work' }))
     }
@@ -273,7 +276,7 @@ describe('the site of the Project', () => {
   const startWork = async (one: OpenEpic, before: OpenEpic[] = []): Promise<void> => {
     answers['jira.open'] = screenOf({ inWork: before.map(rowOf), epic: opened(one) })
     answers['jira.startWork'] = screenOf({ inWork: [one, ...before].map(rowOf), epic: opened(one) })
-    fireEvent.change(screen.getByRole('textbox', { name: 'Key or link' }), { target: { value: one.url } })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Key, link or words' }), { target: { value: one.url } })
     await press(screen.getByRole('button', { name: 'Open' }))
     answers['jira.list'] = screenOf({ inWork: [one, ...before].map(rowOf) })
     await press(screen.getByRole('button', { name: 'Start work' }))
@@ -285,7 +288,7 @@ describe('the site of the Project', () => {
     await startWork(second(7))
     expect(keys()).toEqual([])
     expect(within(group()).queryByRole('button', { name: 'Show more' })).toBeNull()
-    expect(within(group()).queryByText(/no open epic/u)).toBeNull()
+    expect(within(group()).queryByText(/no open epic/iu)).toBeNull()
     expect(reads.map(({ after }) => after)).toEqual([null, null])
     // Neither does a failure bring it back.
     await reads[1]!.give(failed({ cause: 'unreachable' }))
@@ -455,8 +458,8 @@ describe('a failure', () => {
     await reads[0]!.give(failed())
     expect(within(group()).getByRole('alert').textContent).toContain('Jira is not reachable')
     expect(within(screen.getByRole('region', { name: 'Jira epic' })).queryByRole('alert')).toBeNull()
-    expect(within(group()).queryByText(/no open epic/u)).toBeNull()
-    fireEvent.change(screen.getByRole('textbox', { name: 'Key or link' }), { target: { value: 'OPS-7' } })
+    expect(within(group()).queryByText(/no open epic/iu)).toBeNull()
+    fireEvent.change(screen.getByRole('textbox', { name: 'Key, link or words' }), { target: { value: 'OPS-7' } })
     await press(screen.getByRole('button', { name: 'Open' }))
     expect(screen.getByRole('heading', { name: 'Epic 7' })).toBeTruthy()
 
@@ -547,7 +550,7 @@ describe('the right side after a list that failed', () => {
   it('a failure of its own, with its «Try again», is not taken by the one of the list', async () => {
     answers['jira.open'] = screenOf({ state: { kind: 'failed', message: 'OPS-7 was not found.', cause: 'not-found' } })
     await view()
-    fireEvent.change(screen.getByRole('textbox', { name: 'Key or link' }), { target: { value: 'OPS-7' } })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Key, link or words' }), { target: { value: 'OPS-7' } })
     await press(screen.getByRole('button', { name: 'Open' }))
     answers['jira.list'] = PAUSED
     await reads[0]!.give(failed({ cause: 'unreachable' }))
@@ -576,5 +579,316 @@ describe('another Project', () => {
     await waitFor(() => expect(reads).toHaveLength(2))
     await reads[0]!.give(part([], { next: next('b') }))
     expect(reads).toHaveLength(2)
+  })
+})
+
+describe('Mine, All and a search (worfy-jira ticket 21)', () => {
+  const field = (): HTMLInputElement => screen.getByRole('textbox', { name: 'Key, link or words' })
+  const left = (): HTMLElement => screen.getByRole('region', { name: 'Jira epics' })
+  const foundGroup = (words: string): HTMLElement => screen.getByRole('region', { name: `Found: “${words}”` })
+  const type = (text: string): void => void fireEvent.change(field(), { target: { value: text } })
+  /** Enter in the field, as a person does it. */
+  const search = async (text: string): Promise<void> => {
+    type(text)
+    await act(async () => {
+      field().focus()
+      fireEvent.submit(field())
+    })
+  }
+  const key = (name: string, on: Element = document.activeElement!): Promise<void> => act(async () => void fireEvent.keyDown(on, { key: name }))
+  const lists = (): OpenEpicsList[] => reads.map(({ list }) => list)
+  const rows = (inside: HTMLElement): string[] => within(inside).queryAllByRole('listitem').map((item) => /OPS-\d+/u.exec(item.textContent ?? '')?.[0] ?? '')
+  const pressed = (): (string | null)[] => within(group()).getAllByRole('button', { pressed: true }).map((each) => each.textContent)
+
+  it('Mine is there first; All is read when it is turned to, and neither is read again on the way back', async () => {
+    await view()
+    expect([lists(), pressed()]).toEqual([[{ kind: 'mine' }], ['Mine']])
+    await reads[0]!.give(part([epic(1, { yours: 2 }), epic(2)]))
+    expect(within(group()).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Epic 1OPS-1To Dochanged 3d ago2 of your issues', 'Epic 2OPS-2To Dochanged 3d ago'])
+    await press(button('All'))
+    expect([lists().at(-1), pressed(), keys()]).toEqual([{ kind: 'all' }, ['All'], []])
+    expect(within(group()).getByRole('status').textContent).toBe('Reading…')
+    await reads[1]!.give(part([epic(3), epic(2), epic(1)], { next: next('b') }))
+    expect(keys()).toEqual(['OPS-3', 'OPS-2', 'OPS-1'])
+    await press(button('Mine'))
+    expect(keys()).toEqual(['OPS-1', 'OPS-2'])
+    expect(within(group()).queryByRole('button', { name: 'Show more' })).toBeNull()
+    await press(button('All'))
+    expect(button('Show more')).toBeTruthy()
+    expect(reads).toHaveLength(2)
+    // «Refresh» and «Show more» are about the list that is on the screen.
+    await press(button('Show more'))
+    expect(reads[2]).toMatchObject({ list: { kind: 'all' }, after: next('b') })
+  })
+
+  it('an answer that comes after the person turned to the other list goes to its own', async () => {
+    await view()
+    await press(button('All'))
+    await press(button('Mine'))
+    await press(button('All'))
+    expect(lists()).toEqual([{ kind: 'mine' }, { kind: 'all' }])
+    await reads[0]!.give(part([epic(1)]))
+    expect(keys()).toEqual([])
+    expect(group().getAttribute('aria-busy')).toBe('true')
+    await reads[1]!.give(part([epic(2)]))
+    expect(keys()).toEqual(['OPS-2'])
+    await press(button('Mine'))
+    expect(keys()).toEqual(['OPS-1'])
+  })
+
+  it('the choice stays with the window: behind another view, and in another Project; a new window has Mine', async () => {
+    const show = await view()
+    await press(button('All'))
+    await show(false)
+    await show(true)
+    expect(pressed()).toEqual(['All'])
+    await switchTo(DOCS)
+    await waitFor(() => expect(reads.at(-1)).toMatchObject({ projectId: DOCS, list: { kind: 'all' } }))
+    expect(pressed()).toEqual(['All'])
+    cleanup()
+    reads = []
+    await view()
+    expect([lists(), pressed()]).toEqual([[{ kind: 'mine' }], ['Mine']])
+  })
+
+  it('the view opened again reads the list that is there, and the other one when it is turned to', async () => {
+    const show = await view()
+    await reads[0]!.give(part([epic(1)]))
+    await press(button('All'))
+    await reads[1]!.give(part([epic(2)]))
+    await show(false)
+    await show(true)
+    expect(lists().slice(2)).toEqual([{ kind: 'all' }])
+    await reads[2]!.give(part([epic(3)]))
+    await press(button('Mine'))
+    // What it had stays until the new answer.
+    expect([lists().slice(3), keys()]).toEqual([[{ kind: 'mine' }], ['OPS-1']])
+  })
+
+  it('an empty Mine says so and leads to All, with the focus on it; an empty All has no such button', async () => {
+    await view()
+    await reads[0]!.give(part([]))
+    expect(within(group()).getByText('No open epic has work assigned to you.')).toBeTruthy()
+    await press(button('Show all'))
+    expect([lists().at(-1), pressed()]).toEqual([{ kind: 'all' }, ['All']])
+    expect(document.activeElement).toBe(button('All'))
+    await reads[1]!.give(part([]))
+    expect(within(group()).getByText('Jira shows this sign-in no open epic. Any issue opens by its key.')).toBeTruthy()
+    expect(within(group()).queryByRole('button', { name: 'Show all' })).toBeNull()
+  })
+
+  it('Mine of a person with more issues than worfy looks at says so, on every page, until a list without that comes', async () => {
+    await view()
+    await reads[0]!.give(part([epic(1)], { looked: 500, next: next('b') }))
+    const says = (): HTMLElement | null => within(group()).queryByText(/your 500 newest open issues/u)
+    expect(says()).toBeTruthy()
+    await press(button('Show more'))
+    await reads[1]!.give({ ...failed(), next: next('b') })
+    expect(says()).toBeTruthy()
+    await press(button('Refresh'))
+    await reads[2]!.give(part([epic(1)]))
+    expect(says()).toBeNull()
+  })
+
+  it('words are searched for on Enter alone, and what is found stands in place of the list; Clear brings the list back', async () => {
+    await view()
+    await reads[0]!.give(part([epic(1)]))
+    type('export')
+    expect(within(left()).getByRole('button', { name: 'Search' })).toBeTruthy()
+    expect(reads).toHaveLength(1)
+    await search('  Export "of" reports ')
+    expect(reads[1]).toMatchObject({ projectId: SHOP, list: { kind: 'found', words: 'Export "of" reports' }, after: null })
+    const inside = foundGroup('Export "of" reports')
+    expect([rows(inside), within(inside).queryByRole('group', { name: 'Whose epics' })]).toEqual([[], null])
+    await reads[1]!.give(part([epic(5), epic(1)], { next: next('b') }))
+    expect(rows(inside)).toEqual(['OPS-5', 'OPS-1'])
+    expect(sent('jira.open')).toEqual([])
+    await press(button('Show more', inside))
+    expect(reads[2]).toMatchObject({ list: { kind: 'found', words: 'Export "of" reports' }, after: next('b') })
+    await reads[2]!.give(part([epic(4)], { first: false }))
+    expect(rows(inside)).toEqual(['OPS-5', 'OPS-1', 'OPS-4'])
+    await press(button('Clear', inside))
+    expect([keys(), pressed(), field().value]).toEqual([['OPS-1'], ['Mine'], ''])
+    expect(document.activeElement).toBe(field())
+    expect(reads).toHaveLength(3)
+  })
+
+  it('the button «Search» does the same, whatever the switch says, and an epic In work is not in what is found', async () => {
+    answers['jira.list'] = screenOf({ inWork: [rowOf(epic(9))] })
+    await view()
+    await press(button('All'))
+    type('export')
+    await press(within(left()).getByRole('button', { name: 'Search' }))
+    expect(lists()).toEqual([{ kind: 'mine' }, { kind: 'all' }, { kind: 'found', words: 'export' }])
+    await reads[2]!.give(part([epic(9)]))
+    expect(within(foundGroup('export')).getByText('Every open epic with “export” in its title is In work already.')).toBeTruthy()
+  })
+
+  it('Esc clears the search from the field and from a row, but not in the middle of a word of an input method, and does nothing without a search', async () => {
+    await view()
+    await reads[0]!.give(part([epic(1)]))
+    await search('export')
+    await reads[1]!.give(part([epic(5)]))
+    fireEvent.keyDown(field(), { key: 'Escape', isComposing: true })
+    expect(foundGroup('export')).toBeTruthy()
+    type('another')
+    await key('Escape')
+    // What was typed since is not lost.
+    expect([keys(), field().value]).toEqual([['OPS-1'], 'another'])
+    await key('Escape')
+    expect(field().value).toBe('another')
+    await search('export')
+    await reads[2]!.give(part([epic(5)]))
+    within(foundGroup('export')).getByRole('button', { name: /Epic 5/u }).focus()
+    await key('Escape')
+    expect(keys()).toEqual(['OPS-1'])
+    expect(document.activeElement).toBe(field())
+  })
+
+  it('nothing found: it says what was searched for, and offers no «Show all»', async () => {
+    await view()
+    await search('Quarterly plan')
+    await reads[1]!.give(part([]))
+    const inside = foundGroup('Quarterly plan')
+    expect(within(inside).getByText('No open epic has “Quarterly plan” in its title.')).toBeTruthy()
+    expect(within(inside).queryByRole('button', { name: 'Show all' })).toBeNull()
+  })
+
+  it('a late answer to one search is not under the words of the next, nor after Clear', async () => {
+    await view()
+    await reads[0]!.give(part([epic(1)]))
+    await search('one')
+    await search('two')
+    await reads[1]!.give(part([epic(5)], { next: next('b') }))
+    expect(rows(foundGroup('two'))).toEqual([])
+    expect(foundGroup('two').getAttribute('aria-busy')).toBe('true')
+    await reads[2]!.give(part([epic(6)]))
+    expect(rows(foundGroup('two'))).toEqual(['OPS-6'])
+    await search('three')
+    expect(rows(foundGroup('three'))).toEqual([])
+    await key('Escape')
+    await reads[3]!.give(part([], { next: next('c') }))
+    expect(reads).toHaveLength(4)
+    expect(keys()).toEqual(['OPS-1'])
+  })
+
+  it.each<[string, OpenEpicsList, () => Promise<void>, () => HTMLElement]>([
+    ['Mine', { kind: 'mine' }, async () => undefined, () => group()],
+    ['All', { kind: 'all' }, () => press(button('All')), () => group()],
+    ['a search', { kind: 'found', words: 'export' }, () => search('export'), () => foundGroup('export')],
+  ])('a failure in %s is told there with «Try again», and the other lists do not have it', async (_name, list, turn, inside) => {
+    await view()
+    await turn()
+    const read = reads.at(-1)!
+    expect(read.list).toEqual(list)
+    await read.give(failed())
+    expect(within(inside()).getByRole('alert').textContent).toContain('Jira is not reachable')
+    await press(button('Try again', inside()))
+    expect(reads.at(-1)).toMatchObject({ list, after: null })
+    await reads.at(-1)!.give(part([epic(3)]))
+    expect(rows(inside())).toEqual(['OPS-3'])
+    expect(within(left()).queryByRole('alert')).toBeNull()
+  })
+
+  it('a failure of All is not under Mine', async () => {
+    await view()
+    await reads[0]!.give(part([epic(1)]))
+    await press(button('All'))
+    await reads[1]!.give(failed())
+    await press(button('Mine'))
+    expect(within(group()).queryByRole('alert')).toBeNull()
+    expect(keys()).toEqual(['OPS-1'])
+  })
+
+  it('a key and an address open the epic from the same field while something is found, and the found stays', async () => {
+    answers['jira.open'] = screenOf({ epic: opened(epic(7)) })
+    await view()
+    await search('export')
+    await reads[1]!.give(part([epic(5), epic(7)]))
+    type('ops-7')
+    expect(within(left()).getByRole('button', { name: 'Open' })).toBeTruthy()
+    await search('ops-7')
+    await search(epic(7).url)
+    expect(sent('jira.open')).toEqual([{ projectId: SHOP, ref: 'ops-7' }, { projectId: SHOP, ref: epic(7).url }])
+    expect(reads).toHaveLength(2)
+    expect(rows(foundGroup('export'))).toEqual(['OPS-5', 'OPS-7'])
+  })
+
+  it.each([
+    ['https://example.atlassian.net/wiki/spaces/OPS', 'This address is not of an issue.'],
+    ['"*"', 'Type a key, such as PROJ-123, or words of the title of an epic'],
+    ['a b c d e f g h i j k', 'A search takes 10 words'],
+  ])('%s is no search: the field says why, and nothing is asked', async (text, says) => {
+    await view()
+    await search(text)
+    expect(within(left()).getByRole('alert').textContent).toContain(says)
+    expect(field().getAttribute('aria-invalid')).toBe('true')
+    expect(reads).toHaveLength(1)
+    await search('export')
+    expect(within(left()).queryByRole('alert')).toBeNull()
+    expect(reads).toHaveLength(2)
+  })
+
+  it('without the Integration the field says what a search needs', async () => {
+    answers['jira.list'] = screenOf({ state: { kind: 'no-integration' } })
+    const { JiraView } = await import('../../src/renderer/jira/JiraView')
+    render(<JiraView shown />)
+    await waitFor(() => expect(field()).toBeTruthy())
+    await search('export')
+    expect(within(left()).getByRole('alert').textContent).toContain('needs the Integration Jira and Confluence')
+    expect(reads).toEqual([])
+  })
+
+  it('the settings closed: the list on the screen is read again at once, the other when it is turned to', async () => {
+    await view()
+    await reads[0]!.give(failed({ cause: 'sign-in' }))
+    await press(button('All'))
+    await reads[1]!.give(failed({ cause: 'sign-in' }))
+    let closed: () => void = () => undefined
+    const { onOpenIntegrations } = await import('../../src/renderer/projects/open-integrations')
+    const stop = onOpenIntegrations((_project, over) => (closed = over))
+    await press(button('Sign in to Jira'))
+    await act(async () => closed())
+    expect(lists().slice(2)).toEqual([{ kind: 'all' }])
+    await press(button('Mine'))
+    expect(lists().slice(3)).toEqual([{ kind: 'mine' }])
+    stop()
+  })
+
+  it('the first Start work on another site takes the rows of the old one from every list', async () => {
+    const other = epic(7, { url: 'https://second.example.com/browse/OPS-7' })
+    answers['jira.open'] = screenOf({ epic: opened(other) })
+    answers['jira.startWork'] = screenOf({ inWork: [rowOf(other)], epic: opened(other) })
+    await view()
+    await reads[0]!.give(part([epic(1)]))
+    await press(button('All'))
+    await reads[1]!.give(part([epic(2)]))
+    await search(other.url)
+    await press(screen.getByRole('button', { name: 'Start work' }))
+    expect([keys(), lists().slice(2)]).toEqual([[], [{ kind: 'all' }]])
+    await press(button('Mine'))
+    expect([keys(), lists().slice(3)]).toEqual([[], [{ kind: 'mine' }]])
+  })
+
+  it('an epic closed since the lists were read leaves each of them', async () => {
+    answers['jira.open'] = screenOf({ epic: opened(epic(1, { status: { name: 'Shipped', category: 'done' } })) })
+    await view()
+    await reads[0]!.give(part([epic(1), epic(2)]))
+    await press(button('All'))
+    await reads[1]!.give(part([epic(3), epic(1)]))
+    await press(button(/Epic 1/u))
+    expect(keys()).toEqual(['OPS-3'])
+    await press(button('Mine'))
+    expect(keys()).toEqual(['OPS-2'])
+  })
+
+  it('the keyboard: the switch is one stop, its arrows move the focus and Enter presses', async () => {
+    await view()
+    const [mine, all] = [button('Mine'), button('All')]
+    await act(async () => mine.focus())
+    await key('ArrowRight')
+    expect(document.activeElement).toBe(all)
+    expect(pressed()).toEqual(['Mine'])
+    expect([mine.tabIndex, all.tabIndex]).toEqual([-1, 0])
   })
 })

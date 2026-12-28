@@ -104,8 +104,8 @@ afterEach(() => {
 async function view(): Promise<void> {
   const { JiraView } = await import('../../src/renderer/jira/JiraView')
   render(<JiraView shown />)
-  await waitFor(() => expect(screen.getByRole('textbox', { name: 'Key or link' })).toBeTruthy())
-  fireEvent.change(screen.getByRole('textbox', { name: 'Key or link' }), { target: { value: 'ST-1' } })
+  await waitFor(() => expect(screen.getByRole('textbox', { name: 'Key, link or words' })).toBeTruthy())
+  fireEvent.change(screen.getByRole('textbox', { name: 'Key, link or words' }), { target: { value: 'ST-1' } })
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open' }))
   })
@@ -272,7 +272,7 @@ describe('an answer that comes late', () => {
     expect(epic().textContent).toContain('Plan it now')
     const waits = held()
     opened = { ...EPIC, id: '10099', key: 'ST-9', title: 'Another epic', url: 'https://example.atlassian.net/browse/ST-9' }
-    fireEvent.change(screen.getByRole('textbox', { name: 'Key or link' }), { target: { value: 'ST-9' } })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Key, link or words' }), { target: { value: 'ST-9' } })
     await press('Open', screen.getByRole('button', { name: 'Open' }))
     expect(within(epic()).getByRole('heading', { name: 'Another epic' })).toBeTruthy()
     expect(epic().textContent).not.toContain('Plan it now')

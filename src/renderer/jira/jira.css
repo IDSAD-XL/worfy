@@ -81,6 +81,12 @@ h3.w-jira__label {
   border: 1px dashed var(--border-strong);
   border-radius: var(--radius-node);
 }
+.w-jira-empty > p {
+  margin: 0;
+}
+.w-jira-empty > .w-button {
+  margin-top: var(--space-2);
+}
 
 /* ── the field ── */
 .w-jira-field {
@@ -106,6 +112,11 @@ h3.w-jira__label {
   font: inherit;
   font-size: var(--text-13);
 }
+/* «Open» and «Search» are as wide: the field does not change its width while the person types. */
+.w-jira-field__row > .w-button {
+  min-width: 64px;
+  justify-content: center;
+}
 .w-jira-field__input::placeholder {
   color: var(--text-muted);
 }
@@ -122,13 +133,21 @@ h3.w-jira__label {
 }
 .w-jira-open__head {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px var(--space-2);
+}
+.w-jira-open__head > .w-jira__label {
+  overflow-wrap: anywhere;
+}
+.w-jira-open__links {
+  display: flex;
   align-items: baseline;
   gap: var(--space-2);
-}
-/* As high as the label of In work: both groups have the same space above their rows. */
-.w-jira-open__head > .w-button {
-  --button-height: 17px;
   margin-left: auto;
+}
+.w-jira-open__links > .w-button {
+  --button-height: 17px;
   font-size: var(--text-12);
 }
 .w-jira-open__more {
