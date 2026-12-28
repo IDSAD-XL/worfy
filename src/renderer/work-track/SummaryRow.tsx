@@ -17,6 +17,7 @@ import type { WorkTrackView } from '../../shared/ipc/work-track'
 import { NO_EPIC, OTHER_PROJECTS } from '../../shared/usage/ledger'
 import { WORK_SOURCE_LABELS } from '../../shared/work-track/facts'
 import { NO_EPIC as NO_EPIC_NAME } from '../../shared/work-track/lanes'
+import { useKeptFocus } from '../theme/kept-focus'
 import { LimitsPanel } from './LimitsPanel'
 import { hoursText, NO_WEIGHT, notEnoughText, percentText, shareOfWeight, spreadText, tokensText, unweighed, useWorkTrack } from './store'
 
@@ -139,6 +140,8 @@ export function SummaryRow({ summary }: { summary: WorkTrackView['summary'] }) {
   const limitsError = useWorkTrack((state) => state.limitsError)
   const [open, setOpen] = useState(false)
   const close = useCallback(() => setOpen(false), [])
+  // The panel goes with its ✕: the focus goes back to the total that opened it.
+  useKeptFocus({ in: '[data-testid="work-track-limits-panel"]', or: () => document.querySelector<HTMLElement>('[data-testid="work-track-limits-total"]') })
   const toggle = useCallback(() => setOpen((was) => !was), [])
   const shown = summary.byEpic.slice(0, SHOWN_EPICS)
   const rest = summary.byEpic.slice(SHOWN_EPICS)
