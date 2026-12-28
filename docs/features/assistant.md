@@ -322,7 +322,7 @@ the real values and the words of Masking; the chat's own buttons — its message
 and what only the window or two linked machines use between themselves. The chat names the place where the user does it.
 Wakes, and a chat that may use only worfy's own data, have none of these functions.
 
-**The usage line** at the foot: "Today 25.8k tokens", the Assistant's share of the 5-hour window and of the week, and
+**The usage line** at the foot: "Today 25.8K tokens", the Assistant's share of the 5-hour window and of the week, and
 the mark "estimate" (see "Wakes, the daily limit and usage").
 
 #### On a Linked machine

@@ -11,6 +11,7 @@
 import { Fragment, useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react'
 import type { LimitsShareMethod } from '../../shared/assistant/budget'
 import { openQuestions, type AssistantView, type HomeTrouble, type JournalRow, type WindowItem, type WindowProposal } from '../../shared/assistant/window'
+import { tokensFine } from '../../shared/usage/tokens-text'
 import { windowMachine } from '../ipc'
 import { writeAction } from '../projects/read-only'
 import { ASSISTANT_DRAFT, clearDraft, keepDraft, readDraft, useDraft, withReturned } from '../session/drafts'
@@ -526,7 +527,6 @@ function Chat({ view }: { view: AssistantView }): ReactElement {
 }
 
 const percent = (value: number | null): string => (value === null ? '—' : `≈${value < 10 ? value.toFixed(1) : Math.round(value)}%`)
-const thousands = (tokens: number): string => (tokens < 1000 ? String(tokens) : `${(tokens / 1000).toFixed(1)}k`)
 
 /**
  * Where the week's share comes from (worfy-limits-ledger ticket 10; owner's decision 2026-11-28, Q8 (a)): the Limits
@@ -548,7 +548,7 @@ function UsageLine({ view }: { view: AssistantView }): ReactElement {
     >
       <Spark size={12} />
       <span>
-        Today <b>{thousands(view.usage.today)}</b> tokens
+        Today <b>{tokensFine(view.usage.today)}</b> tokens
       </span>
       <span className="w-asst-usage__bar" aria-hidden="true">
         <i style={{ width: `${Math.min(100, (five ?? 0) * 20)}%` }} />
