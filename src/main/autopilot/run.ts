@@ -861,6 +861,21 @@ function stopUnwrittenText(message: string | null): string {
   return message === null ? text : `${message.replace(/\.$/u, '')}. ${text}`
 }
 
+/** Why "Checked, include" of a Ticket failed, in words. */
+interface IncludeRefusal {
+  epic: string
+  ticket: number
+  text: string
+}
+
+const includeRefusal = (epic: string, ticket: number, why: string): IncludeRefusal => ({ epic, ticket, text: `Could not include Ticket ${ticketNumber(ticket)}: ${why}` })
+
+/** What the state of `run` says: `refusal` over the run's own message. */
+const shownMessage = (run: Run, refusal: IncludeRefusal | null): string | null => {
+  const message = refusal?.text ?? run.message
+  return run.stopUnwritten ? stopUnwrittenText(message) : message
+}
+
 /** What a run over worfy's own repository is refused with on a development build. */
 export const SELF_PROJECT_MESSAGE =
   'Autopilot does not run on worfy itself from a development build: its agents would rebuild the app the run lives in. Run it from the stable copy (pnpm install:stable).'
@@ -1257,7 +1272,19 @@ class Run {
   approval: RunApproval | null = null
   /** The policy's decisions so far (`auto_approval` events): the line in the Orchestrator's chat at the end (worfy-auto-approve ticket 08). */
   readonly decisions: Judged[] = []
-  message: string | null = null
+  /**
+   * A failed Checked, include: its words stand over `message` (shownMessage) until that Ticket is included or the run has something else to
+   * say (worfy-polish ticket 517). What it stands over, the words of a wait say, goes on by itself below it.
+   */
+  refusal: IncludeRefusal | null = null
+  private said: string | null = null
+  get message(): string | null {
+    return this.said
+  }
+  set message(text: string | null) {
+    this.said = text
+    if (text !== null) this.refusal = null
+  }
   /**
    * The guard files of the Sessions the run has followed (RunSession.guardLog, worfy-harness-guarantees ticket 10), by
    * path, with the id of the Session each belongs to: read at the end of a turn, a change of the background tasks and
@@ -1553,6 +1580,8 @@ export class Autopilot {
   private readonly last = new Map<string, AutopilotState>()
   /** What is left on each Epic but that of the last stopped state (AutopilotState.left): of the last run, or read from the journals at the start of the app. */
   private readonly left = new Map<string, readonly LeftOver[]>()
+  /** The failed Checked, include a last state shows: its Ticket, the message it is part of, and the message without it. */
+  private readonly lastRefusal = new Map<string, Pick<IncludeRefusal, 'epic' | 'ticket'> & { shown: string | null; before: string | null }>()
   /** The last answer of deps.harnessDrift for each Project (AutopilotState.harnessBehind). */
   private readonly harness = new Map<string, HarnessBehind | null>()
   /** The Runs a restart of the app cut off that wait for Resume or Discard, by Project (worfy-continuity ticket 06). */
@@ -3176,7 +3205,7 @@ export class Autopilot {
    * a journal that cannot be written, keeps the mark, with the error in `message`. Answers the state.
    */
   async includeChecked(projectId: string, epic: string, ticket: number): Promise<AutopilotState> {
-    const named = (mark: SideEffectsMark): boolean => mark.epic === epic && mark.ticket === ticket
+    const named = (mark: Pick<SideEffectsMark, 'epic' | 'ticket'>): boolean => mark.epic === epic && mark.ticket === ticket
     const run = this.runs.get(projectId)
     if (run !== undefined) {
       if (!run.marks.some(named) || run.journal === null) return this.state(projectId)
@@ -3203,14 +3232,19 @@ export class Autopilot {
       refusal = messageOf(error)
     }
     const last = this.last.get(projectId) ?? before
+    const refused = this.lastRefusal.get(projectId)
+    const shows = refused !== undefined && refused.shown === last.message
     if (refusal !== null) {
-      this.last.set(projectId, { ...last, message: `Could not include Ticket ${ticketNumber(ticket)}: ${refusal}` })
+      const { text } = includeRefusal(epic, ticket, refusal)
+      this.lastRefusal.set(projectId, { epic, ticket, shown: text, before: shows ? refused.before : last.message })
+      this.last.set(projectId, { ...last, message: text })
       this.publish(projectId)
       return this.state(projectId)
     }
     const marks = (last.unknownSideEffects ?? []).filter((mark) => !named(mark))
     const rest: AutopilotState = { ...last, resumable: epic === last.epic ? [...new Set([...last.resumable, ticket])].sort((a, b) => a - b) : last.resumable }
     delete rest.unknownSideEffects
+    if (shows && named(refused)) rest.message = refused.before
     this.last.set(projectId, { ...rest, ...marksField(marks) })
     if (epic !== last.epic) this.left.set(projectId, leftWith(this.left.get(projectId) ?? [], epic, ticket, claimIn(status)))
     this.includeInNext(projectId, epic, ticket, status)
@@ -3220,7 +3254,7 @@ export class Autopilot {
 
   /** "Checked, include" in a run whose journal is open; the mark stays when the workflow cannot be read or the journal not written. */
   private async includeInRun(run: Run, epic: string, ticket: number): Promise<void> {
-    const named = (mark: SideEffectsMark): boolean => mark.epic === epic && mark.ticket === ticket
+    const named = (mark: Pick<SideEffectsMark, 'epic' | 'ticket'>): boolean => mark.epic === epic && mark.ticket === ticket
     // Pressed twice, or the last line of the quit is written: nothing more goes to this journal here.
     if (!run.marks.some(named) || run.journal === null || run.sealed) return
     let claim: string | undefined
@@ -3235,9 +3269,10 @@ export class Autopilot {
       for (const fields of lines) await run.journal.append(fields, epic)
       await run.journal.append({ kind: 'side-effects-checked', ticket: ticketNumber(ticket) }, epic)
     } catch (error) {
-      run.message = `Could not include Ticket ${ticketNumber(ticket)}: ${messageOf(error)}`
+      run.refusal = includeRefusal(epic, ticket, messageOf(error))
       return
     }
+    if (run.refusal !== null && named(run.refusal)) run.refusal = null
     run.marks = run.marks.filter((mark) => !named(mark))
     if (epic !== run.epic) {
       run.left = leftWith(run.left, epic, ticket, claim)
@@ -3469,6 +3504,7 @@ export class Autopilot {
     run.done = true
     if (this.runs.get(run.projectId) === run) this.runs.delete(run.projectId)
     this.left.set(run.projectId, run.left)
+    if (run.refusal !== null) this.lastRefusal.set(run.projectId, { ...run.refusal, shown: shownMessage(run, run.refusal), before: shownMessage(run, null) })
     this.last.set(run.projectId, this.snapshot(run))
     this.publish(run.projectId)
     run.finish()
@@ -5237,8 +5273,10 @@ export class Autopilot {
       if (run.returnedTasks === n) return
       run.returnedTasks = n
       // Only while the stopped run's state is the one shown: a later run of the Project shows its own.
-      if (this.runs.has(run.projectId) || run.journal === null || this.last.get(run.projectId)?.run !== run.journal.run) return
-      this.last.set(run.projectId, this.snapshot(run))
+      const last = this.last.get(run.projectId)
+      if (this.runs.has(run.projectId) || run.journal === null || last?.run !== run.journal.run) return
+      // The count alone: a Ticket given back since the stop by Checked, include is not in `run` (worfy-polish ticket 517).
+      this.last.set(run.projectId, { ...last, backgroundTasks: n })
       this.publish(run.projectId)
     }
     const quit = async (): Promise<void> => {
@@ -5580,7 +5618,7 @@ export class Autopilot {
       ...(windowReason === undefined ? {} : { windowReason }),
       ...(retry === null ? {} : { retry }),
       reason: run.done ? run.cycle.reason : null,
-      message: run.stopUnwritten ? stopUnwrittenText(run.message) : run.message,
+      message: shownMessage(run, run.refusal),
       resumable: run.done ? resumableOf(run) : [],
       ...marksField(run.marks),
       ...(run.running && run.continuation !== null && run.cycle.asked === undefined

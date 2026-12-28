@@ -381,7 +381,8 @@ again. The card draws the mark only while the Ticket is in work.
 
 The person checks what the call did (whether the branch was pushed, whether the PR was merged) and chooses **Checked,
 include**. The run reads the status of the Ticket, writes it as a `ticket-status` line and then `side-effects-checked`, and the mark
-goes. When the workflow cannot be read, the mark stays, and the run's message says "Could not include Ticket 01" with the reason. A run that goes on takes the Ticket in its next Wave
+goes. When the workflow cannot be read, the mark stays, and the run's message says "Could not include Ticket 01" with the reason, until that Ticket is included or the run has
+something else to say; then the words it stood over, those of a wait say, show again. A run that goes on takes the Ticket in its next Wave
 as a resumed Ticket, even when no other Ticket is ready. A run that has stopped leaves the Ticket `resumable`, and the
 next run of the Epic takes it along. When the next run is starting at that moment, from another machine say, it gets the
 answer too: it has no mark and takes the Ticket in its next Wave. worfy does not check git or GitHub by itself to include a Ticket: it is always the
@@ -581,8 +582,9 @@ returns one line per violation, and every scenario expects none. The rules:
   expects.
 - **I2.** Every `gh` call is a read: `pr list`, `auth status`, `auth token`, or `api` on a repository without an option that writes.
 - **I3.** For each Ticket, the run's `ticket-status` lines are the changes of its `Status:` during the run, in order. A line that
-  repeats a `claimed` says by which claim the run has the Ticket: right after `run-started` or `run-continued`, or right before
-  `side-effects-checked`, or with `unread`, and nowhere else. After a Force stop,
+  repeats a `claimed` says by which claim the run has the Ticket: right before the `side-effects-checked` of that Ticket, and
+  otherwise right after `run-started` or `run-continued`, or with `unread`, once per Ticket until the next `run-continued` or
+  `wave-started`. After a Force stop,
   a quit, a Discard, or in a run without `run-stopped` (as after a killed app) the latest changes may be missing, never earlier ones.
 - **I4.** The scenario's run has one `run-stopped` with the expected reason, after the line that reason needs (for example `session-error`
   before `turn-error`). A killed app leaves no `run-stopped`. A run that outlived the fault has a `resumed` line. A quit suspends a run:

@@ -176,7 +176,10 @@ Machine. Focus mode reads the file there too, and "Open in editor" shows the toa
   to, else `main`, else `master`; of the local branches `main` comes first. `worktree.base: origin/HEAD` names none. A named
   branch of `origin` that is not here gives way to `origin/HEAD`, and is fetched beside it: once it has come, it is the one read.
   It is not asked for after a fetch of the branch read has failed, but where the server answers that it has no such branch any
-  more; the fetch asks git for its untranslated messages (`LC_ALL=C`) to know that answer. The Profile is read once, as the watch of the Project starts: a new `worktree.base` counts after a restart of worfy.
+  more; the fetch asks git for its untranslated messages (`LC_ALL=C`) to know that answer. A new `worktree.base`,
+  `workflow.finish` or `tickets.root` counts within a few seconds, without a restart: worfy looks at the Profile's `profile.json` every 2 s, and
+  when it says something else, the watch of the Project is made anew and the windows get what changed. While a changed Profile
+  is gone or does not answer (broken JSON, say), the one before it holds; it is asked again when its file changes, or after 10 s, 30 s, 60 s and then every 5 minutes.
   The remote is dropped from `worktree.base` by the repository's own list of remotes, so a branch `feature/main` is not
   `main`. The notice about unsaved changes, unsaved edits of an Epic, the local merges of Run history and Work track take the
   main branch by the same rule; Work track and the path of a Ticket also read that of another remote, and take the local one
@@ -358,6 +361,8 @@ copy, and `sources/epics.ts` turns the copy into Nodes. The same hub serves the 
   `test/e2e/code-story.spec.ts`: "Check yourself" and the read marks — the answer hidden until answered, its links to the
   steps, the marks by Ticket and step, and both kept across a restart with the repository untouched.
 - `test/contract/workflow-watch-retry.test.ts`: retries of the layout.
+- `test/contract/workflow-profile-change.test.ts`: over the real Harness scripts, `worktree.base`, `workflow.finish` and `tickets.root`
+  changed while the Project is watched, and a Profile that is broken, gone or does not answer.
 - `test/contract/workflow-read-from-main.test.ts`, `test/contract/canvas-workflow-from-main.test.ts`,
   `test/contract/docs-first-read-retry.test.ts`, `test/contract/workflow-fetch-guard.test.ts`: the read from the main
   branch, the canvas tools' read, the documents after a failed first read, and the fetch guard of the tests (the URL

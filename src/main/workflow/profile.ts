@@ -800,6 +800,8 @@ export interface ResolvedProfile {
   /** The folder above the repositories of a Project of several repositories, when `profile` ran in it; else null. */
   workspace: string | null
   repos: readonly ResolvedRepo[]
+  /** The Profile folder (`_resolved.dir`), which holds `profile.json`; left out by a Harness that does not name it. */
+  dir?: string
   /**
    * The names of the document sections the Profile gives (`tickets.trail_section`, `done_section`,
    * `manual_mark`, `docs.adr_status_label`); left out when it gives none. A Harness from before these
@@ -846,6 +848,7 @@ const resolvedSchema = z.object({
     workflow_folder: absolute,
     workspace: absolute.nullable().optional(),
     repos: z.array(z.object({ name: z.string().trim().min(1), path: absolute })),
+    dir: absolute.optional().catch(undefined),
   }),
 })
 
@@ -880,7 +883,7 @@ export async function readResolvedProfile(options: ReadProfileOptions): Promise<
     const issue = parsed.error.issues[0]
     return wrong(`profile --json does not have the expected _resolved fields: ${issue ? `${issue.path.join('.') || '(the whole answer)'}: ${issue.message}` : ''}`)
   }
-  const { mode, workflow_folder, workspace, repos } = parsed.data._resolved
+  const { mode, workflow_folder, workspace, repos, dir } = parsed.data._resolved
   const headings = headingsOf(json)
   const main = mainSchema.safeParse(json)
   const finish = main.success ? main.data.workflow?.finish : undefined
@@ -892,6 +895,7 @@ export async function readResolvedProfile(options: ReadProfileOptions): Promise<
       workflowFolder: workflow_folder,
       workspace: workspace ?? null,
       repos: repos.map(({ name, path }) => ({ name, path })),
+      ...(dir === undefined ? {} : { dir }),
       ...(headings ? { headings } : {}),
       ...(finish ? { finish } : {}),
       ...(mainBranch ? { mainBranch } : {}),
