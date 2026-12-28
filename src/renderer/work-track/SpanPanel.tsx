@@ -138,14 +138,15 @@ interface SpanLimitsProps extends Pick<WorkSpan, 'kind' | 'epic' | 'ticket'> {
   session: string | null
   periodKind: WorkTrackView['period']['kind']
   periodStart: string
+  periodZone: string | undefined
 }
 
 /** The Limits of a Span's work, read once per whose tokens they are: a later answer of the view makes a new Span of the same work. */
-function SpanLimits({ projectId, kind, epic, ticket, run, session, periodKind, periodStart }: SpanLimitsProps) {
+function SpanLimits({ projectId, kind, epic, ticket, run, session, periodKind, periodStart, periodZone }: SpanLimitsProps) {
   const [answer, setAnswer] = useState<{ view: LedgerView } | { error: string } | null>(null)
-  const scope = limitsScope({ kind, epic, ticket }, run, session, { kind: periodKind, start: periodStart })
+  const scope = limitsScope({ kind, epic, ticket }, run, session, { kind: periodKind, start: periodStart, timeZone: periodZone })
   useEffect(() => {
-    const asked = limitsScope({ kind, epic, ticket }, run, session, { kind: periodKind, start: periodStart })
+    const asked = limitsScope({ kind, epic, ticket }, run, session, { kind: periodKind, start: periodStart, timeZone: periodZone })
     if (asked === null) return
     let live = true
     void readLimits(projectId, asked.scope).then((result) => {
@@ -154,7 +155,7 @@ function SpanLimits({ projectId, kind, epic, ticket, run, session, periodKind, p
     return () => {
       live = false
     }
-  }, [projectId, kind, epic, ticket, run, session, periodKind, periodStart])
+  }, [projectId, kind, epic, ticket, run, session, periodKind, periodStart, periodZone])
 
   let body
   if (scope === null) body = 'No tokens: this work is of no Session, Ticket or Run'
@@ -254,7 +255,7 @@ export function SpanPanel({ projectId, span, view, onClose }: SpanPanelProps) {
           <Row name="Outcome">{outcome}</Row>
         </tbody>
       </table>
-      <SpanLimits projectId={projectId} kind={span.kind} epic={span.epic} ticket={span.ticket} run={run} session={session} periodKind={view.period.kind} periodStart={view.period.start} />
+      <SpanLimits projectId={projectId} kind={span.kind} epic={span.epic} ticket={span.ticket} run={run} session={session} periodKind={view.period.kind} periodStart={view.period.start} periodZone={view.period.timeZone} />
       <div className="w-wt-panel__actions">
         <button
           type="button"
