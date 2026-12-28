@@ -230,9 +230,6 @@ export function userContent(text: string, attachments: readonly Attachment[]): U
 /** The folder of the copies of sent images: `<data root>/attachments/images`. */
 export const attachmentImagesDir = (dataRoot: string): string => join(dataRoot, 'attachments', 'images')
 
-/** The folder of the masked copies of files that went with messages, each in a folder of its own: `<data root>/attachments/masked`. */
-export const maskedCopiesDir = (dataRoot: string): string => join(dataRoot, 'attachments', 'masked')
-
 /** The name of the copy of an image from its base64 data: the sha256 of its bytes, lower-case hex. */
 export function imageRef(data: string): string {
   return createHash('sha256').update(Buffer.from(data, 'base64')).digest('hex')
