@@ -22,6 +22,7 @@ Source: слова владельца 2026-12-28 (четыре снимка): «
 9. Продолжают работать: ⌘F (совпадение в сложенном шаге раскрывает его), «Show in Transcript» из Sequence, переходы к вызову, цитаты, Masking, клавиатура (стрелки внутри полосы, Enter раскрывает), VoiceOver (у полосы имя «14 steps: …»), окно строк длинной истории. Чат Product Session, где служебного нет, не меняется. Read-only Session, Subagent и Linked machine получают то же.
 10. Полоса — отдельный компонент: получает шаги и не знает о Session. Чат Assistant-а возьмёт его же (Ticket 558).
 11. Предел скорости: 5000 событий складываются и рисуются не медленнее, чем сейчас; измерить.
+12. **Из header Session уходят Model, Effort и Permissions**, Week остаётся (владелец, 2026-12-28: «эти надписи думаю стоит убрать, кроме week, потому что они по факту дублируют то что написано и так в выбранных селектах в основном инпуте»). То, что знал только header, переходит в tooltip тех же селектов под полем ввода: полное имя модели, на которой Session работает (`claude-opus-5-6`), и уровень Effort, который Codex взял сам, когда человек его не выбирал. Освободившееся место: название Session длиннее, правила узкого header пересмотреть, пустых разделителей не остаётся.
 
 ## Готово, когда
 
@@ -30,6 +31,8 @@ Source: слова владельца 2026-12-28 (четыре снимка): «
 - [ ] Клик, клавиатура, ⌘F и «Show in Transcript» раскрывают нужный шаг; test.
 - [ ] Идущий turn: значки добавляются, высота не меняется, строка «сейчас» верна; test.
 - [ ] Compact и Detailed, прежний выбор переносится; test.
+- [ ] В header нет Model, Effort и Permissions, Week на месте; tooltip селекта называет полное имя модели, у Codex — уровень по умолчанию; test. e2e, которые читали header, читают селекты.
+- [ ] Снимки header при 1000, 1280 и 1600 px.
 - [ ] Снимки в обеих темах: turn из 40 шагов, с ошибкой, идущий, раскрытый значок, раскрытая полоса, ширина 320 и 900 px, interface scale 150 %; рядом — тот же turn, как он выглядит сейчас.
 - [ ] `docs/features/transcripts-and-usage.md`, `sessions.md` и русские страницы.
 - [ ] CI PR-а зелёный.
@@ -39,4 +42,5 @@ Source: слова владельца 2026-12-28 (четыре снимка): «
 - `src/renderer/session/fold.ts` — строки, `toolSegments`; `Transcript.tsx` — их вид, `row-window.ts` — окно строк
 - `src/renderer/session/HideToolsButton.tsx`, `transcript-view.ts`
 - `src/shared/transcript/find.ts`, `src/renderer/session/transcript-find.ts` — поиск
+- `src/renderer/session/SessionView.tsx`, `header-facts.ts`, `composer/Pickers.tsx` — header и селекты; `test/e2e/session-controls.spec.ts`, `session-view.spec.ts`, `codex-session.spec.ts`
 - `src/renderer/session/agent-status.ts` — слова о текущем шаге
