@@ -1230,6 +1230,23 @@ describe('the calls that wait for a permission (worfy-polish ticket 504)', () =>
       expect(named()).toEqual([])
     })
 
+    it('the tries of an earlier write stand back for a "yes": the removal comes when it is due', async () => {
+      const { disk, fs } = breaking()
+      const { registry, live } = await waiting(fs)
+      disk.failing = Number.POSITIVE_INFINITY
+      registry.emit('s1', asks('r2', 't2'))
+      // Two tries of its own are over; the third is due at the very moment of the second one of the "yes", the one that removes.
+      for (const ms of YES_PAUSES_MS.slice(0, 2)) await pass(live, ms)
+      await pass(live, YES_PAUSES_MS[2] - YES_PAUSES_MS[0] - YES_PAUSES_MS[1])
+      expect(vi.getTimerCount()).toBe(1)
+      registry.emit('s1', allowed('r1'))
+      let may: string | null = null
+      void live.beforeYes('t1', new AbortController().signal)?.then((end) => (may = end))
+      for (const ms of YES_PAUSES_MS.slice(0, 2)) await pass(live, ms)
+      expect(may).toBe('go')
+      expect(named()).toBeNull()
+    })
+
     it('a file that is removed because it could not be replaced is written again at once, before the "yes"', async () => {
       const { disk, fs } = breaking()
       const { registry, live } = await waiting({
