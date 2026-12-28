@@ -255,7 +255,7 @@ for sh in "${SHELLS[@]}"; do
     unset GH_RUN_URL
 done
 
-# The gate full of one PR ("each") goes through lib/e2e-lock.cjs (what the lock does with its holders:
+# The gate full of one PR ("each") asks for the long wait for a place among the heavy checks, as wave-gate does, and goes through lib/e2e-lock.cjs (what the lock does with its holders:
 # test/contract/e2e-lock.test.ts). The block runs under bash and zsh with a stub gate and a poll of 1 s.
 BE="$(block 'lib/e2e-lock.cjs" run "$L"')"
 [ -n "$BE" ] && ok "skill blocks: the one-PR gate full block takes the lock through lib/e2e-lock.cjs" || bad "skill blocks: no one-PR gate full block with lib/e2e-lock.cjs in $SKILL"
@@ -277,7 +277,7 @@ for sh in "${SHELLS[@]}"; do
     until_ok 30 grep -q "waiting for the e2e lock" "$W/each.out"
     [ "$(gate_count)" = 0 ] && [ -d "$L" ] && ok "$sh: the one-PR gate full block waits for a lock that is held" || bad "$sh: the one-PR block, a held lock: $(gate_count) runs [$(cat "$W/each.out")]"
     rmdir "$L"; finish "$each" 60; got="$(cat "$W/each.out")"
-    [ "$rc" = 0 ] && [[ "$got" == *"EXIT=0"* ]] && [ "$(gate_count)" = 1 ] && grep -q "scope=all arg=full lock=held" "$GATE_DIR/log" && [ "$(q "$h" 's.prs.join(",")+" "+s.what+" "+(typeof s.pid)' 2>&1)" = "5 gate-full number" ] \
+    [ "$rc" = 0 ] && [[ "$got" == *"EXIT=0"* ]] && [ "$(gate_count)" = 1 ] && grep -q "scope=all arg=full lock=held wait=1$" "$GATE_DIR/log" && [ "$(q "$h" 's.prs.join(",")+" "+s.what+" "+(typeof s.pid)' 2>&1)" = "5 gate-full number" ] \
         && ok "$sh: the one-PR gate full block: holder.json names PR 5 and gate-full while the gate runs" || bad "$sh: the one-PR block, exit $rc: [$got] holder $(cat "$h" 2>/dev/null)"
     [ ! -e "$L" ] && ok "$sh: the one-PR gate full block: the lock is gone after it" || bad "$sh: the one-PR block left [$(ls -A "$L" 2>&1)]"
     # the exit code of a red gate comes through the lock
@@ -286,7 +286,7 @@ for sh in "${SHELLS[@]}"; do
     # no workflow.e2e_lock in the profile (`null`): the gate runs without a lock, and no folder `null` is made for one
     # No `&` in the command: bash 5.2 puts the matched text in its place in a ${b//…/…} (Linux, Git for Windows).
     unset GATE_LOCK; run_each null "bash -c '[ ! -e null ] || exit 1; $stub'"; finish "$each" 60; got="$(cat "$W/each.out")"
-    [[ "$got" == *"EXIT=0"* && "$got" != *e2e-lock* ]] && [ "$(gate_count)" = 2 ] && grep -q "^2 .*scope=all arg=full lock=none" "$GATE_DIR/log" \
+    [[ "$got" == *"EXIT=0"* && "$got" != *e2e-lock* ]] && [ "$(gate_count)" = 2 ] && grep -q "^2 .*scope=all arg=full lock=none wait=1$" "$GATE_DIR/log" \
         && ok "$sh: the one-PR gate full block without a lock in the profile runs the gate alone" || bad "$sh: the one-PR block without a lock, exit $rc: [$got] $(cat "$GATE_DIR/log")"
 done
 

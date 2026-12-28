@@ -356,13 +356,16 @@ meanwhile() {
     sed "s|^fs.writeFileSync(file, .*|fs.writeFileSync(file, $2)|" "$T/holder.cjs" >"$T/$1/holder.cjs"
     "${FENV[@]}" node "$(native "$T")/$1/holder.cjs" "$(native "$PLUGIN_ROOT")/lib/ticket-lock.cjs" "$(native "$I")/02-demo.md" "$(native "$T")/$1" & holder=$!
     for _ in $(seq 1 200); do [ -e "$T/$1/held" ] && break; sleep 0.05; done
-    { run bash "$FR" FENV "$1" 02 2 pass abcdef1; printf '%s\n' "$out" >"$T/$1/out"; } & second=$!
-    # Time for the block to read the ticket and come to the lock.
-    for _ in $(seq 1 60); do [ -e "$T/$1/out" ] && break; sleep 0.05; done
+    ASKING=("${FENV[@]}" ASKED="$(native "$T")/$1/asked" NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--require \"$(native "$T")/asked.cjs\"")
+    { run bash "$FR" ASKING "$1" 02 2 pass abcdef1; printf '%s\n' "$out" >"$T/$1/out"; } & second=$!
+    # The change comes once the block has read the ticket and asks for the lock.
+    for _ in $(seq 1 600); do [ -e "$T/$1/asked" ] || [ -e "$T/$1/out" ] && break; sleep 0.05; done
     : >"$T/$1/go"
     wait "$holder"; wait "$second"
     out="$(cat "$T/$1/out")"
 }
+printf '%s\n' 'const fs = require("fs"), make = fs.mkdirSync' \
+    'fs.mkdirSync = (p, ...a) => { if (/ticket-locks.*[.]lock$/.test(String(p))) fs.writeFileSync(process.env.ASKED, ""); return make(p, ...a) }' >"$T/asked.cjs"
 SHIFT='text.replace("- [ ] (manual) The panel shows", "- [ ] (manual) The panel opens\\n- [ ] (manual) The panel shows")'
 LINE="  - evidence: owner-check pass · $D: Works. · mac stable · abcdef1"
 under() { grep -n -- '' "$F" | sed -n "$1p" | cut -d: -f2-; }

@@ -842,7 +842,8 @@ if (
 // (memoryIsLow): on a computer with free memory the guard holds nobody back. Refused, with its own line to run instead,
 // bin/heavy before each heavy check in it (heavyLine): `tsc`, `vue-tsc`, `eslint`, `vitest` without the name of a file, `vite build` and `next build`, also through npx or `pnpm exec`,
 // and the scripts lint, typecheck, build, check, verify and test of a package manager, `test` only without the name of a
-// file. The memory is read only for a command that names one of them.
+// file. The memory is read only for a command that names one of them. A line whose pipe would lose the code of the check
+// (section 2) gets `set -o pipefail; ` before it, so that its next try is not refused by that section.
 // Not refused: a check in a script of the project, `--help` and `--version`, `command -v`, the gate (it takes its places
 // itself).
 // A failure inside lets the call through.
@@ -850,17 +851,22 @@ const HEAVY_PROGRAMS = /^(tsc|vue-tsc|eslint)$/
 const HEAVY_SCRIPTS = /^(lint|type-?check|types|build|check|verify)(:[\w:-]+)?$/
 // The options of a package manager with a value in the next word; `-w web` is npm's, pnpm's `-w` has none.
 const MANAGER_VALUES = ["-C", "--dir", "--cwd", "--prefix", "-F", "--filter", "--filter-prod", "--workspace", "-p", "--package", "--project", "--config", "--root", "--reporter"]
+// And those of vitest: the word after one is no name of a file.
+const VITEST_VALUES = ["--pool", "--environment", "--maxWorkers", "--minWorkers", "--retry", "--bail", "--shard", "--mode", "--testTimeout", "--hookTimeout", "-t", "--testNamePattern", "--exclude", "--outputFile"]
+// `eslint@9`, `pnpm@9.1.0`: the version npx or corepack is to take.
+const unversioned = (word) => word.replace(/(?<=[^/\\])@[^/\\]*$/, "")
 const heavyProgram = (word, rest) => {
-    const prog = programName(word ?? "").replace(/\.(cmd|exe)$/, "")
+    const prog = programName(unversioned(word ?? "")).replace(/\.(cmd|exe)$/, "")
     if (prog === "vitest") return rest.length === 0 || (rest.length === 1 && rest[0] === "run")
     return HEAVY_PROGRAMS.test(prog) || (/^(vite|electron-vite|next)$/.test(prog) && rest[0] === "build")
 }
 function isHeavy(w) {
     if (w.some((a) => /^(-h|-v|--help|--version)$/.test(a))) return false
     const prog = programName(w[0] ?? "").replace(/\.cmd$/, "")
-    if (prog === "corepack") return isHeavy(w.slice(1))
-    let words = operands(w.slice(1), prog === "npm" ? [...MANAGER_VALUES, "-w"] : MANAGER_VALUES)
+    if (prog === "corepack") return w.length > 1 && isHeavy([unversioned(w[1]), ...w.slice(2)])
+    let words = operands(w.slice(1), [...MANAGER_VALUES, ...VITEST_VALUES, ...(prog === "npm" ? ["-w"] : [])])
     if (prog === "yarn" && words[0] === "workspace") words = words.slice(2)
+    if (prog === "yarn" && words[0] === "workspaces") words = words.slice(words[1] === "foreach" ? 2 : 1)
     if (/^(npx|pnpx|bunx)$/.test(prog)) return heavyProgram(words[0], words.slice(1))
     if (!/^(pnpm|npm|yarn|bun)$/.test(prog)) return heavyProgram(w[0], words)
     // The first operand is what the package manager does: a script comes after `run` or stands for itself.
@@ -920,14 +926,21 @@ if (tool === "Bash" && /tsc|lint|type|build|check|verify|test|npm t/.test(cmd)) 
     }
     if (heavy) {
         let line = null
+        let piped = false
         try {
+            piped = pipeLoss(cmd, 0, false) !== null
             line = heavyLine(cmd)
-        } catch {}
+            if (line !== null && pipeLoss(line, 0, false)) line = `set -o pipefail; ${line}`
+            if (line !== null && pipeLoss(line, 0, false)) line = null
+        } catch {
+            line = null
+        }
         deny(
             `This computer is short of memory (${sayMemory(memory)}), so a heavy check takes its turn in the queue of heavy checks. ` +
                 (line === null
                     ? `Put \`node "${path.join(BIN, "heavy")}"\` right before the program of each heavy check in this line, after a \`cd\`, variables and ` +
-                      "wrappers such as `timeout`, leave the rest of the line as it is, and run it with a timeout of 600000.\n"
+                      "wrappers such as `timeout`, leave the rest of the line as it is, and run it with a timeout of 600000." +
+                      (piped ? " A pipe after a check loses its exit code: put `set -o pipefail; ` at the start of the script that holds the pipe.\n" : "\n")
                     : `Run the same line through it, with a timeout of 600000:\n  ${line}\n`) +
                 "It waits for a place, says what it waits for and exits with the check's own code; code 75: the check did not run.",
             "heavy-queue"

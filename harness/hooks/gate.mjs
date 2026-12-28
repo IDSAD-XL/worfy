@@ -132,8 +132,9 @@
 // The queue of the heavy checks (lib/heavy-queue.cjs). Each script the gate starts waits for a place among the heavy
 // checks of this computer, one place per script and not per run, and says so on stdout while it waits. In a hook, whose
 // limit is 900 s, the scripts of a run wait 5 minutes together. Else a script waits until 9 minutes after the run began,
-// the time of the scripts before it counted, as an agent's Bash call takes 10 at most. bin/wave-gate, which runs by itself,
-// asks for 25 minutes together with GATE_LONG_WAIT=1; no script sees that variable (GATE_WAIT_MS).
+// the time of the scripts before it counted, as an agent's Bash call takes 10 at most. bin/wave-gate, which runs by itself, and
+// the gate full of one PR, which the orchestrator starts in the background, ask for 25 minutes together with GATE_LONG_WAIT=1;
+// no script sees that variable (GATE_WAIT_MS).
 // A script with no place by then does not run, and the run is not verified, never red. The time of a script is its own, without the wait.
 // shortcut: a gate killed with SIGKILL frees the place while its script may still run, redo when the start through
 // spawnSync goes, which names the child only once it has ended.

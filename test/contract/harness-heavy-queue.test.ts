@@ -150,6 +150,10 @@ describe('who gets a place', () => {
     expect(labelOf(['node', '/home/user/SECRET/scripts/check.mjs', 'SECRET'])).toBe('node check.mjs')
     expect(labelOf(['env', 'GH_TOKEN=SECRET'])).toBe('a check')
     expect(labelOf(['make', 'TOKEN=SECRET', 'test'])).toBe('make test')
+    // `env` takes any name before the `=`, and so does make for `:=` and `+=`.
+    expect(labelOf(['env', 'A-B=SECRET', 'pnpm', 'lint'])).toBe('pnpm lint')
+    expect(labelOf(['env', 'A.B:=SECRET', 'npm', 'run', 'lint'])).toBe('npm run lint')
+    expect(labelOf(['make', 'A:=SECRET', 'B+=SECRET', 'C?=SECRET', 'lint'])).toBe('make lint')
     expect(labelOf(['npm', '-w', 'SECRET', 'test'])).toBe('npm test')
     expect(labelOf(['pnpm', '-w', 'test'])).toBe('pnpm test')
   })
@@ -373,10 +377,9 @@ describe('around the queue', () => {
     return ready
   }
 
-  it('the guard sends a heavy check into the queue only while the memory is short', () => {
-    const heavy = `node "${HEAVY}" `
-    // The line to run instead is the line as it was written, bin/heavy before the check.
-    for (const [command, instead] of [
+  const heavy = `node "${HEAVY}" `
+  /** Heavy checks, and the line to run instead: the line as it was written, bin/heavy before the check. */
+  const HEAVY_CHECKS = [
       ['npx tsc --noEmit', `${heavy}npx tsc --noEmit`],
       ['pnpm -C web lint > out 2>&1; echo "EXIT=$?"', `${heavy}pnpm -C web lint > out 2>&1; echo "EXIT=$?"`],
       ['cd web && npm run typecheck', `cd web && ${heavy}npm run typecheck`],
@@ -392,7 +395,16 @@ describe('around the queue', () => {
       ['yarn workspace web build', `${heavy}yarn workspace web build`],
       ['npx vitest run --project node', `${heavy}npx vitest run --project node`],
       ['corepack pnpm lint', `${heavy}corepack pnpm lint`],
-    ] as const) {
+      ['corepack pnpm@9.1.0 lint', `${heavy}corepack pnpm@9.1.0 lint`],
+      ['npx eslint@9 src', `${heavy}npx eslint@9 src`],
+      ['yarn workspaces run lint', `${heavy}yarn workspaces run lint`],
+      ['yarn workspaces foreach -A run build', `${heavy}yarn workspaces foreach -A run build`],
+      ['npx vitest run --pool forks', `${heavy}npx vitest run --pool forks`],
+      ['npx vitest --maxWorkers 4 -t "one name"', `${heavy}npx vitest --maxWorkers 4 -t "one name"`],
+  ] as const
+
+  it('the guard sends a heavy check into the queue only while the memory is short', () => {
+    for (const [command, instead] of HEAVY_CHECKS) {
       expect(readyLine(command), command).toBe(instead)
       expect(bash(command, '48:12'), command).toBe('')
     }
@@ -413,8 +425,33 @@ describe('around the queue', () => {
       'npx vite preview',
       'yarn workspace build add zod',
       'npx vitest run --project node test/a.test.ts',
+      'npx vitest run --pool forks test/a.test.ts',
+      'corepack pnpm@9 install',
+      'yarn workspaces info',
+      'yarn workspaces foreach -A install',
     ])
       expect(bash(command, '48:3'), command).toBe('')
+  })
+
+  // Every rule of the guard reads the line, not the one about the queue alone (worfy-polish ticket 585).
+  it('the guard lets its own ready line through, whatever follows the check', () => {
+    for (const [command] of HEAVY_CHECKS)
+      for (const after of ['', ' > out 2>&1; echo "EXIT=$?"; tail -n 40 out', ' 2>&1 | tail -1', ' | tee out | grep -c error; echo "EXIT=$?"', ' && echo done | cat']) {
+        const ready = readyLine(command + after)
+        expect(ready, command + after).not.toBeNull()
+        expect(bash(ready!, '48:3'), ready!).toBe('')
+      }
+    expect(readyLine('cd web && pnpm lint 2>&1 | tail -1')).toBe(`set -o pipefail; cd web && ${heavy}pnpm lint 2>&1 | tail -1`)
+    expect(readyLine('set -o pipefail; pnpm lint | tail -1')).toBe(`set -o pipefail; ${heavy}pnpm lint | tail -1`)
+  })
+
+  it('where the guard gives no line for a check before a pipe, it says how to keep the exit code', () => {
+    const piped = 'bash -c "pnpm lint | tail -1"'
+    expect(readyLine(piped)).toBeNull()
+    expect(reasonOf(piped)).toContain('set -o pipefail; ')
+    expect(reasonOf('bash -c "pnpm lint"')).not.toContain('pipefail')
+    // Turned off by the line itself: no pipefail before it helps.
+    expect(readyLine('set +o pipefail; pnpm lint | tail -1')).toBeNull()
   })
 
   it.each([
@@ -466,6 +503,11 @@ describe('around the queue', () => {
       expect(run(ready!), line).toEqual(refused)
       expect(bash(ready!, '48:3'), line).not.toContain('takes its turn')
     }
+    // Before a pipe the code of the check is kept, which the refused line lost.
+    const piped = 'cd web && pnpm lint 2>&1 | tail -1'
+    const refused = run(piped)
+    expect(refused.status).toBe(0)
+    expect(run(readyLine(piped)!)).toEqual({ ...refused, status: 1 })
   })
 
   it('a line about memory goes with the prompt and the start of an agent while it is short, and never refuses', () => {
@@ -522,6 +564,23 @@ describe('around the queue', () => {
     const said = stdout + stderr
     expect(said).not.toContain('[gate] red')
     expect(said).toContain(`no place in the queue of heavy checks in ${left} s`)
+  })
+
+  it('a hook keeps its own limit with GATE_LONG_WAIT=1 in its environment too', () => {
+    const { gate, repo } = gateRepo({ first: 'node first.cjs' })
+    mkdirSync(queue)
+    writeFileSync(join(queue, `h-${String(Date.now()).padStart(15, '0')}-x-${process.pid}-1.json`), JSON.stringify({ pid: process.pid, label: 'pnpm lint' }))
+    writeFileSync(join(repo, 'first.cjs'), '')
+    // Limits a test can wait for, one for each who starts a gate.
+    const limits = join(root, 'limits.cjs')
+    writeFileSync(limits, `Object.assign(require(${JSON.stringify(join(HARNESS, 'lib', 'heavy-queue.cjs'))}).GATE_WAIT_MS, { hook: 1000, agent: 2000, long: 3000 })\n`)
+    const NODE_OPTIONS = `--require "${limits.replaceAll('\\', '/')}"`
+    const seconds = (more: NodeJS.ProcessEnv, input = '') => {
+      const { stdout, stderr } = gate({ NODE_OPTIONS, ...more }, input)
+      return /no place in the queue of heavy checks in (\d) s/u.exec(stdout + stderr)?.[1]
+    }
+    const stop = JSON.stringify({ hook_event_name: 'Stop' })
+    expect([seconds({}, stop), seconds({ GATE_LONG_WAIT: '1' }, stop), seconds({ GATE_LONG_WAIT: '1' })]).toEqual(['1', '1', '3'])
   })
 
   it('a script of the gate that finds no place is not verified, never red, and runs in one once it is free', () => {
