@@ -25,6 +25,7 @@ Ticket ждёт ответа владельца (`waits: owner`, `Question:`) и
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/acceptance-queue.test.ts test/unit/asks.test.ts` exit 0 · mac - · 03165726e2446d1f0a13cdadd954eafacd89dee3
 - [ ] Ответ отправлен: вопрос ушёл, проверка осталась; и наоборот; test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/asks.test.ts test/contract/asks-hub.test.ts -t <new tests>` exit 0 · mac - · 03165726e2446d1f0a13cdadd954eafacd89dee3
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/unit/project-panel-needs-you.test.tsx`, `bash harness/bin/tests/owner-check.test.sh` (Pass, then the answer) exit 0 · mac - · 6493f69b6b526e336ba300c26a9c9b5946eaf52c
 - [ ] Счётчики в трёх местах; Linked machine видит то же; test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-needs-you.test.tsx test/unit/view-zones.test.tsx test/unit/sidebar-all-projects.test.tsx test/contract/asks-hub.test.ts` exit 0 · mac - · 03165726e2446d1f0a13cdadd954eafacd89dee3
 - [ ] Первый запуск после Update не шлёт второго уведомления; test.
@@ -50,11 +51,13 @@ Ticket с вопросом и ждущей проверкой виден цел�
 ### Решено без владельца
 
 - **`Action:` и один `Blocked reason:` рядом с проверкой своей строки не дают.** В настоящих Ticket-ах это чаще всего сама проверка («Open Acceptance and pass item 2», «record Pass or Fail»), и одно дело считалось бы дважды. Цена: шаг, который проверкой не является, рядом с ней по-прежнему не виден. На 2026-12-28 похож на такой один Ticket, worfy-accounts 01.
-- **«Принять по использованию» (worfy-guided-acceptance 08) ждёт ответа.** Epic, в котором приёмка задаёт вопрос, не предлагается. Skill `owner-check` после последнего Pass такой Ticket не закрывает и говорит об этом: `ticket done` стёр бы вопрос без ответа. Ticket закрывает Orchestrator, когда записал ответ.
+- **«Принять по использованию» (worfy-guided-acceptance 08) ждёт ответа.** Epic, в котором приёмка задаёт вопрос, не предлагается. Skill `owner-check` после последнего Pass такой Ticket не закрывает и говорит об этом: `ticket done` стёр бы вопрос без ответа. Его закрывает Orchestrator, когда записал ответ: об этом просит сам ответ (`src/renderer/project-panel/needs-you.ts`), а `SKILL.md` называет этот случай исключением.
+
+- **Pass раньше ответа (находка review).** Сначала такой Ticket не закрывал никто: он оставался `open` со всеми отмеченными пунктами. Теперь текст, который worfy шлёт с ответом или с Done, просит выполнить `ticket done`, если нет `PR:` и `Branch:`, все пункты отмечены, blockers сделаны и ответ не требует новой работы. Не script: ответ в Ticket пишет Orchestrator, script в этот момент не запускается, и он не узнал бы, требует ли ответ работы.
 
 ### Не изменилось
 
-- После ответа Orchestrator ставит Ticket `open`. Проверка тогда переходит в группу In work, как у любого невлитого Ticket-а: она остаётся в очереди, но в «N checks are ready» до merge не входит.
+- После ответа Orchestrator ставит Ticket `open`. Проверка, которая ещё ждёт, тогда переходит в группу In work, как у любого невлитого Ticket-а: она остаётся в очереди, но в «N checks are ready» до merge не входит.
 - Assistant показывает такой Ticket одной строкой, с `Blocked reason:`; Summary чисел не называет.
 
 В qmd нашлось: решение владельца 2026-12-06 о трёх видах Needs you (Question, Action, Waiting) и worfy-polish 543, который оставил этот случай владельцу. Противоречий нет.

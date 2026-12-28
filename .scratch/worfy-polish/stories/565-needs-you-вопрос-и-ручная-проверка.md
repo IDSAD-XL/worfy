@@ -81,9 +81,24 @@ Code: `harness/skills/owner-check/record.cjs:91-91` · key lines: 91
 - Почему здесь: ticket: отметка на проверке не снимает вопрос. Закрытие после последнего Pass живёт в этом файле.
 - Без него: `ticket done` убирает из заголовка `Question:` и `Options:`, и вопрос пропадает.
 - Требование: [Что делаем](../issues/565-needs-you-вопрос-и-ручная-проверка.md#что-делаем)
-- Риски и пробелы test-ов: закрыть такой Ticket должен Orchestrator, когда запишет ответ; сам skill к нему не вернётся.
+- Риски и пробелы test-ов: закрыть такой Ticket должен Orchestrator, когда запишет ответ; сам skill к нему не вернётся. Об этом следующий шаг.
 
-## 6. Щелчок ведёт на вопрос
+## 6. Ответ после последнего Pass закрывает Ticket
+
+Code: `src/renderer/project-panel/needs-you.ts:58-59` · key lines: 58, 59
+
+```ts
+const CLOSE_LINE =
+  'Then, if the Ticket has no `PR:` and no `Branch:` line, every item of its done section is ticked, its blockers are done and this asks for no more work, close it with `ticket done`: no merge will.'
+```
+
+- Что делает: строка в сообщении с ответом и в сообщении Done: если в Ticket-е больше нечего делать и нет PR, Orchestrator выполняет `ticket done`.
+- Почему здесь: ответ в Ticket записывает Orchestrator, и script в этот момент не запускается. То же исключение названо в `harness/skills/owner-check/SKILL.md`.
+- Без него: Ticket остаётся `open` со всеми отмеченными пунктами, Epic не кончается, а `epic-status` предлагает сделанное.
+- Требование: [Что делаем](../issues/565-needs-you-вопрос-и-ручная-проверка.md#что-делаем)
+- Риски и пробелы test-ов: это просьба, а не код: test-ы держат её текст и то, что `ticket open`, а затем `ticket done` закрывают такой Ticket, но не то, что Orchestrator её выполнит.
+
+## 7. Щелчок ведёт на вопрос
 
 Code: `src/renderer/acceptance/useAcceptance.ts:313-313` · key lines: 313
 
@@ -97,14 +112,14 @@ Code: `src/renderer/acceptance/useAcceptance.ts:313-313` · key lines: 313
 - Требование: [Что делаем](../issues/565-needs-you-вопрос-и-ручная-проверка.md#что-делаем)
 - Риски и пробелы test-ов: настоящий щелчок по системному уведомлению не проверялся.
 
-## 7. Что сознательно не меняли
+## 8. Что сознательно не меняли
 
-- Уведомления и Assistant считают по Ticket-у, и ключ ожидания прежний, поэтому второго уведомления после Update нет. После ответа Orchestrator ставит Ticket `open`, и его проверка переходит в In work, как у любого невлитого Ticket-а.
+- Уведомления и Assistant считают по Ticket-у, и ключ ожидания прежний, поэтому второго уведомления после Update нет. После ответа Orchestrator ставит Ticket `open`, и проверка, которая ещё ждёт, переходит в In work, как у любого невлитого Ticket-а.
 
-## 8. Как проверено
+## 9. Как проверено
 
 - `node scripts/vitest-electron.mjs --repeats 9 -t <new tests> <10 changed test files>` — exit 0; пять своих mutant-ов красные.
-- `bash harness/bin/tests/owner-check.test.sh` — exit 0.
+- `bash harness/bin/tests/owner-check.test.sh` — exit 0, вместе с обратным порядком: сначала Pass, затем ответ.
 - Проверка типов, eslint изменённых файлов, `node scripts/check-feature-docs.mjs` — exit 0.
 - Не запускались gate fast, e2e, окно приложения и Windows.
 
