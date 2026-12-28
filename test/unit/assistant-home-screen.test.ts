@@ -103,7 +103,7 @@ describe('the names in a click', () => {
   it('every operation of the PC names at the home what the home has', () => {
     const [made, wanted] = [clicks(ON_PC, NEAR, SAME, idOn(MAC, SAME)), clicks(FAR, ON_MAC, idOn(PC, SAME), SAME)]
     for (const op of HOME_OPS) {
-      const came = made[op].map((input) => (input === undefined ? input : cross(input, (value, names) => turnInput(op, value, names), pc.out, home.in)))
+      const came = made[op].map((input) => (input === undefined ? input : cross<unknown>(input, (value, names) => turnInput(op, value, names), pc.out, home.in)))
       // What the user wrote is a text, not a name.
       expect(came, op).toEqual(op === 'send' ? made.send : wanted[op])
     }
