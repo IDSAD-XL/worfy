@@ -377,6 +377,43 @@ describe('opening a material in place', () => {
     expect(callsOf('epic.pdf.close').map((call) => call.input)).toEqual([{ token: PDF_PAGE.token }])
   })
 
+  it('an open PDF stays as it is while the Epic is read again; it opens again only when its own file changed (worfy-polish 541)', async () => {
+    const read = (version?: string) => readOf(MATERIALS.map((each) => (each === PDF && version !== undefined ? { ...PDF, version } : each)))
+    const { rerender } = await tab(read('a1'))
+    const again = async (next: EpicRead) => {
+      rerender(<MaterialsTab projectId={PROJECT} read={next} />)
+      await settle()
+    }
+    await open(PDF.shown)
+    const page = within(viewer()).getByTestId('material-pdf')
+    await again(read('a1'))
+    expect(within(viewer()).getByTestId('material-pdf')).toBe(page)
+    expect(callsOf('epic.pdf.open')).toHaveLength(1)
+    expect(callsOf('epic.pdf.close')).toEqual([])
+    await again(read('b2'))
+    expect(callsOf('epic.pdf.open')).toHaveLength(2)
+    expect(callsOf('epic.pdf.close')).toHaveLength(1)
+    // A main that gives no version: opened once, and left alone.
+    await again(read())
+    await again(read())
+    expect(callsOf('epic.pdf.open')).toHaveLength(3)
+  })
+
+  it('a PDF main refused is asked for again at the next read of the Epic, once for each', async () => {
+    refusedPdfs = [PDF.path!]
+    const { rerender } = await tab()
+    await open(PDF.shown)
+    expect(within(viewer()).getByRole('alert').textContent).toContain('is not a PDF')
+    rerender(<MaterialsTab projectId={PROJECT} read={readOf()} />)
+    await settle()
+    expect(callsOf('epic.pdf.open')).toHaveLength(2)
+    refusedPdfs = []
+    rerender(<MaterialsTab projectId={PROJECT} read={readOf()} />)
+    await settle()
+    expect(callsOf('epic.pdf.open')).toHaveLength(3)
+    expect(within(viewer()).getByTestId('material-pdf')).toBeTruthy()
+  })
+
   it('a PDF closed before main answered is closed at once', async () => {
     await tab()
     fireEvent.click(screen.getByRole('button', { name: PDF.shown }))

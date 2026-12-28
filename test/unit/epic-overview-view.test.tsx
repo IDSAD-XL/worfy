@@ -386,6 +386,38 @@ describe('the screen', () => {
     expect((await screen.findByRole('alert')).textContent).toMatch(/^The overview of shop-checkout could not be read/)
   })
 
+  it('a later read that fails leaves the overview and its tab, with the reason in a line over it; the next good read takes the line away (worfy-polish 541)', async () => {
+    let failing = false
+    const bridge = (globalThis as { worfy?: WorfyBridge }).worfy!
+    const answerOf = bridge.invoke
+    bridge.invoke = (channel, input) => (channel === 'epic.read' && failing ? Promise.resolve({ ok: false, error: 'the workflow is not read yet' }) : answerOf(channel, input))
+    const change = async () => {
+      const changed = [...listeners.values()].find((each) => each.channel === 'epic.changed')!
+      await act(async () => changed.handler({ projectId: PROJECT.id, epic: EPIC }))
+    }
+    render(<EpicOverviewScreen activeProjectId={PROJECT.id} />)
+    act(() => openEpicOverview(PROJECT.id, EPIC))
+    fireEvent.click(await screen.findByRole('tab', { name: 'Spec' }))
+    const tab = () => screen.getByRole('tab', { name: 'Spec' })
+    const kept = tab()
+    failing = true
+    await change()
+    expect(screen.getByTestId('epic-overview-stale').textContent).toMatch(/^The overview of shop-checkout could not be read again: .*the workflow is not read yet/)
+    await change()
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+    expect(tab()).toBe(kept)
+    expect(tab().getAttribute('aria-selected')).toBe('true')
+    failing = false
+    await change()
+    expect(screen.queryByTestId('epic-overview-stale')).toBeNull()
+    expect(tab().getAttribute('aria-selected')).toBe('true')
+    // Another opening is not shown what this one read: it says why it could not be read.
+    failing = true
+    act(() => openEpicOverview(PROJECT.id, 'shop-search'))
+    expect((await screen.findByRole('alert')).textContent).toMatch(/^The overview of shop-search could not be read:/)
+    expect(screen.queryByRole('tab')).toBeNull()
+  })
+
   it('another Project picked while the overview is open: the Canvas shows, and the watch of the old Epic ends', async () => {
     setView('session')
     const { rerender } = render(<EpicOverviewScreen activeProjectId={PROJECT.id} />)

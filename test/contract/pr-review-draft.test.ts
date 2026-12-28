@@ -156,6 +156,26 @@ describe('the draft through the prReview channels', () => {
     expect(windows.map((window) => window.got)).toEqual([[], [told, told]])
   })
 
+  it('Start review, Viewed and Discard are told to the other windows too, a refused Discard to none (worfy-polish 541)', async () => {
+    const s = await setup()
+    const told = ['worfy:prReview.changed', pull]
+    let count = 0
+    for (const [channel, input] of [
+      ['prReview.start', { ...pull, head: HEAD, files: [] }],
+      ['prReview.setViewed', { ...pull, head: HEAD, path: 'src/upload.ts', blob: 'b10b5a' }],
+      ['prReview.discard', pull],
+    ] as const) {
+      ok(await s.call(channel, input))
+      count += 1
+      expect(windows.map((window) => window.got), channel).toEqual([[], Array.from({ length: count }, () => told)])
+    }
+    mkdirSync(dirname(s.file), { recursive: true })
+    const submitting: ReviewDraft = { schema: 1, repo: API, pr: PR, startedOn: HEAD, payload: { event: 'COMMENT', body: 'Fine.', comments: [] }, anchors: [], viewed: {}, state: 'submitting', submittingAt: new Date().toISOString() }
+    writeFileSync(s.file, JSON.stringify(submitting))
+    expect((await s.call('prReview.discard', pull)).ok).toBe(false)
+    expect(windows[1]!.got).toHaveLength(count)
+  })
+
   it("the app's own handlers tell the other windows too (worfy-polish 493)", async () => {
     const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-pr-review-app-')))
     temps.push(base)

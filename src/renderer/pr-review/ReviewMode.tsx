@@ -239,8 +239,9 @@ export function ReviewMode({ projectId, row, readOnly, onRefresh, viewer = null 
     void invoke('changes.commits', { projectId, subject, repo }).then((result) => {
       if (!current) return
       const commits = result.ok ? result.value.commits : []
+      // Newest first, from git and from GitHub: the commits before the draft's own came after it.
       const at = commits.findIndex((commit) => sameCommit(commit.sha, draftCommit))
-      setNewCommits({ of: commitsFor, count: at < 0 ? null : commits.length - 1 - at })
+      setNewCommits({ of: commitsFor, count: at < 0 ? null : at })
     })
     return () => {
       current = false

@@ -293,6 +293,27 @@ describe('Full mode: the commit of the main branch', () => {
     expect(link).toMatchObject({ ok: false })
   })
 
+  it('gives each PDF of main a version, its blob, which changes with that file only (worfy-polish 541)', async () => {
+    const commit = (path: string, bytes: string | Buffer) => {
+      mkdirSync(join(path, '..'), { recursive: true })
+      writeFileSync(path, bytes)
+      git(['add', '-A'])
+      git(['commit', '-q', '-m', 'more'])
+      const sha = git(['rev-parse', 'HEAD']).trim()
+      git(['update-ref', 'refs/remotes/origin/main', sha])
+      model = modelOf('full', repo, 'demo-shop: cart', { ref: 'refs/remotes/origin/main', sha, updatedAt: null, notice: null })
+    }
+    const versions = async () => Object.fromEntries((await read('demo-shop')).materials.filter((each) => each.version !== undefined).map((each) => [each.shown, each.version]))
+    const paper = join(repo, '.scratch', 'demo-shop', 'paper.pdf')
+    commit(paper, PDF)
+    const first = await versions()
+    expect(first).toStrictEqual({ '.scratch/demo-shop/paper.pdf': git(['rev-parse', 'HEAD:.scratch/demo-shop/paper.pdf']).trim() })
+    commit(join(repo, '.scratch', 'demo-shop', 'plan', 'steps.md'), '# Other steps\n')
+    expect(await versions()).toStrictEqual(first)
+    commit(paper, Buffer.concat([PDF, Buffer.from('%more\n')]))
+    expect(await versions()).not.toStrictEqual(first)
+  })
+
   it('refuses a binary file of main whatever its extension: a NUL byte near the start says so', async () => {
     const result = await call('epic.material', { projectId: PROJECT_ID, epic: 'demo-shop', path: join(repo, 'docs', 'photo.heic') })
     expect(result).toMatchObject({ ok: false })
@@ -422,6 +443,18 @@ describe('Silent mode: the Workflow folder', () => {
       value: { text: '# Draft\n' },
     })
     expect([snapshot(repo), snapshot(workflow)]).toStrictEqual(before)
+  })
+
+  it('gives a PDF of the Workflow folder a version that changes with that file only (worfy-polish 541)', async () => {
+    const paper = join(workflow, '.scratch', 'demo-sync', 'paper.pdf')
+    writeFileSync(paper, PDF)
+    const version = async () => (await read('demo-sync')).materials.find((each) => each.shown.endsWith('paper.pdf'))?.version
+    const first = await version()
+    expect(first).toMatch(/./u)
+    write(join(workflow, '.scratch', 'demo-sync', 'plan.md'), '# Plan\n')
+    expect(await version()).toBe(first)
+    writeFileSync(paper, Buffer.concat([PDF, Buffer.from('%more\n')]))
+    expect(await version()).not.toBe(first)
   })
 
   it('refuses a binary file of the Workflow folder whatever its extension', async () => {

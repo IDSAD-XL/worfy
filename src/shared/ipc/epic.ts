@@ -73,6 +73,11 @@ export const epicMaterialSchema = z.object({
   from: z.array(z.string()),
   /** False: "not found" — outside the read boundary, a link that leads out, or no such file. Nothing was read then. */
   found: z.boolean(),
+  /**
+   * Of a PDF found: another value when the file changed — its blob in Full mode, its size and time on disk. An open PDF
+   * opens again only then, not at each read of the Epic (worfy-polish ticket 541). Absent from a main that gives none.
+   */
+  version: z.string().optional(),
 })
 export type EpicMaterial = z.output<typeof epicMaterialSchema>
 

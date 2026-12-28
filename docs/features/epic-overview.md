@@ -178,7 +178,9 @@ twice. **Discard your text** beside **Done** puts the typed text away, also with
 
 **While it is open.** The overview reads the Epic again when something changes: in Full mode when the main branch moves,
 in Silent mode when a file of the Epic folder or a material outside it changes. It also reads again after each **Done**,
-**Undo** and **Save**.
+**Undo** and **Save**. An open PDF keeps its page meanwhile: it opens again, from its first page, only when its own file
+changed. When a later read fails, the overview stays on the tab and the material you were on, and a line over it says "The
+overview of <Epic> could not be read again: <reason>. It is shown as last read."; the next read that works takes the line away.
 
 **A large Epic.** The overview first carries only the Tickets' titles and results; a Ticket's full text is read when it
 is opened. The Tickets tab draws 20 Tickets at a time: the next 20 come when the end of the list nears the view or the
