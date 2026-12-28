@@ -289,7 +289,8 @@ describe('an answer main did not keep (worfy-polish ticket 542)', () => {
     const question = story.checkYourself[0]!.question
     answerWith('stories.marks', () => Promise.resolve({ ok: true, value: { ...kept, checks: [{ at: '2026-11-16T12:00:00.000Z', question, answer: 'An older answer.' }] } }))
     const asked = calls('stories.marks').length
-    fireEvent.click(segments()[0]!)
+    // A screen not shown before asks main again.
+    fireEvent.click(segments()[1]!)
     await waitFor(() => expect(calls('stories.marks').length).toBeGreaterThan(asked))
     await act(async () => undefined)
     const [again] = openQuestions()
