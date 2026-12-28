@@ -1,7 +1,7 @@
 // The Reports that wait to be sent (worfy-insights ticket 02; ADR-0005, Amendment 2026-12-28): <data folder>/insights/outbox/,
 // one file `<day>-<id>.json` a day, as it will go to the server but for the id of the installation, which is added when it is
-// sent (ticket 05). Nothing here sends anything. At most OUTBOX_FILES files of the last OUTBOX_DAYS days; the oldest go first.
-import { chmodSync, mkdirSync, readdirSync, renameSync } from 'node:fs'
+// sent (./send.ts). Nothing here sends anything. At most OUTBOX_FILES files of the last OUTBOX_DAYS days; the oldest go first.
+import { chmodSync, mkdirSync, readdirSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { z } from 'zod'
 import { outboxReportSchema, REPORT_BYTES_MAX, type OutboxReport } from '../../shared/insights/schema'
@@ -29,6 +29,19 @@ export function writePrivate<S extends z.ZodType>(folder: string, name: string, 
     },
   })
   return file
+}
+
+/** The same for a text that has to stay as it is, byte for byte. */
+export function writePrivateText(folder: string, name: string, text: string): void {
+  mkdirSync(folder, { recursive: true, mode: 0o700 })
+  const temporary = join(folder, `.${name}.${process.pid}.tmp`)
+  try {
+    writeFileSync(temporary, text, { mode: 0o600 })
+    renameSync(temporary, join(folder, name))
+  } catch (error) {
+    removeFile(temporary)
+    throw error
+  }
 }
 
 const bytesOf = (report: OutboxReport): number => Buffer.byteLength(JSON.stringify(report)) + INSTALL_BYTES

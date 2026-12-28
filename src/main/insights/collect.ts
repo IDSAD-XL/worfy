@@ -67,6 +67,8 @@ const countedDaySchema = z.object({
   usage: z.partialRecord(z.enum(FEATURE_IDS), z.int().nonnegative()).default({}),
   /** What was counted once already, as a hash made with the id of the day: the names of it are nowhere. */
   once: z.array(fingerprintSchema).default([]),
+  /** What the logs say of the time before this is left out: the person was not told yet, or had turned the reports off. */
+  since: z.number().default(0),
 })
 const dayFileSchema = z.object({
   v: z.literal(1),
@@ -80,9 +82,11 @@ type CountedDay = z.infer<typeof countedDaySchema>
 
 /** The merged lines of the days that are over (./usage/merged.ts). */
 export interface MergedLines {
-  /** Counts what was merged up to the end of the last of `days`, the oldest first. False: GitHub has not answered for some Project yet. */
-  count(days: readonly string[]): Promise<boolean>
+  /** Counts what was merged from `since` on up to the end of the last of `days`, the oldest first. False: GitHub has not answered for some Project yet. */
+  count(days: readonly string[], since: number): Promise<boolean>
   of(day: string): OutboxReport['code']
+  /** Writes nothing any more, however long a count still runs. */
+  drop?(): void
 }
 
 export interface CollectorOptions {
@@ -98,7 +102,7 @@ export interface CollectorOptions {
   names: () => Promise<PrivateNames>
   /** The same at once, for the quit. */
   namesNow: () => PrivateNames
-  /** The fingerprints the server wants lines of the log for (ticket 05). */
+  /** The fingerprints the server wants lines of the log for (./service.ts). */
   wantContext?: () => readonly string[]
   /** Without it a Report has no merged lines. */
   merged?: MergedLines
@@ -146,12 +150,15 @@ export class Collector implements UseCounter {
   private timer: NodeJS.Timeout | undefined
   private round: Promise<void> | undefined
   private stopped = false
+  /** When a count without a day.json began: `since` of its days. */
+  private readonly since: number
 
   constructor(private readonly options: CollectorOptions) {
     this.now = options.now ?? Date.now
     this.warn = options.warn ?? ((message) => console.warn(`[insights] ${message}`))
     const written = readJsonFile(join(options.folder, DAY_FILE), dayFileSchema)
     this.days = written?.days ?? []
+    this.since = written === undefined ? this.now() : 0
     this.closed = written?.closed ?? null
     this.mergedAsked = written?.mergedAsked ?? null
   }
@@ -216,6 +223,14 @@ export class Collector implements UseCounter {
     this.plan()
   }
 
+  /** The person turned the reports off: the count goes with its files, which are deleted by the caller, and none is written any more. */
+  drop(): void {
+    this.stopped = true
+    clearTimeout(this.timer)
+    this.waiting.clear()
+    this.options.merged?.drop?.()
+  }
+
   /** The quit: what waits is counted at once, and the count written. */
   stop(): void {
     if (this.stopped) return
@@ -248,7 +263,7 @@ export class Collector implements UseCounter {
     const { build } = this.options.app()
     let counted = this.days.find((each) => each.day === day)
     if (counted === undefined) {
-      counted = { day, id: randomUUID(), firstBuild: build, lastBuild: build, unlabelled: 0, groups: [], usage: {}, once: [] }
+      counted = { day, id: randomUUID(), firstBuild: build, lastBuild: build, unlabelled: 0, groups: [], usage: {}, once: [], since: this.since }
       this.days.push(counted)
       this.changed = true
     }
@@ -371,7 +386,7 @@ export class Collector implements UseCounter {
       this.save()
     }
     try {
-      if (!(await runLabelled('insights.merged', () => merged.count(over.map(({ day }) => day).sort())))) {
+      if (!(await runLabelled('insights.merged', () => merged.count(over.map(({ day }) => day).sort(), Math.min(...over.map(({ since }) => since)))))) {
         // The clock may have been set back.
         if (Math.abs(this.now() - this.mergedAsked) < MERGED_WAIT_MS) return false
       }
@@ -444,7 +459,7 @@ export class Collector implements UseCounter {
     const groups = day.groups.sort((a, b) => b.count - a.count).slice(0, ERRORS_MAX)
     const errors: ErrorGroup[] = []
     for (const { lastAt, ...group } of groups) {
-      const context = cleaner !== null && wanted.includes(group.fingerprint) ? await this.contextOf(lastAt, group.label, cleaner) : []
+      const context = cleaner !== null && wanted.includes(group.fingerprint) ? await this.contextOf(lastAt, group.label, day.since, cleaner) : []
       errors.push(context.length === 0 ? group : { ...group, context })
     }
     const none = { code: 0, tests: 0, docs: 0 }
@@ -465,7 +480,7 @@ export class Collector implements UseCounter {
     for (const line of log.split(/\r?\n/)) {
       const gone = parseProcessGoneLine(line)
       const at = gone === null ? NaN : Date.parse(gone.time)
-      if (gone === null || Number.isNaN(at) || dayOf(at) !== day.day || !WORD_OF_ELECTRON.test(gone.process) || !WORD_OF_ELECTRON.test(gone.reason)) continue
+      if (gone === null || Number.isNaN(at) || at < day.since || dayOf(at) !== day.day || !WORD_OF_ELECTRON.test(gone.process) || !WORD_OF_ELECTRON.test(gone.reason)) continue
       const identity = processGone(gone.process, gone.reason)
       const build = gone.build === undefined ? day.lastBuild : numberOfBuild(gone.build)
       const example = `${gone.process}: ${gone.reason}, exit code ${gone.exitCode ?? 'unknown'}`
@@ -478,7 +493,7 @@ export class Collector implements UseCounter {
     for (const line of logs.flatMap((log) => log.split(/\r?\n/))) {
       const block = line.startsWith(day.day) ? parseBlockLine(line) : null
       // A label is a name of code: a channel, a timer. Anything else is no block of worfy's.
-      if (block === null || !/^[\w:.-]{1,80}$/.test(block.label)) continue
+      if (block === null || block.at < day.since || !/^[\w:.-]{1,80}$/.test(block.label)) continue
       const same = byLabel.get(block.label) ?? { lengths: [], at: 0 }
       same.lengths.push(block.ms)
       byLabel.set(block.label, { lengths: same.lengths, at: Math.max(same.at, block.at) })
@@ -490,7 +505,7 @@ export class Collector implements UseCounter {
   }
 
   /** The cleaned lines of app.log around the record of `label` at `at`: what came before it is worth more than what came after. */
-  private async contextOf(at: number, label: string, cleaner: Cleaner): Promise<string[]> {
+  private async contextOf(at: number, label: string, since: number, cleaner: Cleaner): Promise<string[]> {
     const time = new Date(at).toISOString()
     let records: AppLogRecord[] = []
     for (const number of ['', '.1', '.2', '.3']) {
@@ -503,7 +518,7 @@ export class Collector implements UseCounter {
     const last = records.findLastIndex((record) => record.at === at && record.label === label)
     if (last === -1) return []
     const cleaned = (record: AppLogRecord | undefined): string[] => {
-      if (record === undefined || record.label === 'insights') return []
+      if (record === undefined || record.label === 'insights' || record.at < since) return []
       try {
         // The record whole: a key in it may go over several lines.
         const [first = '', ...more] = cleaner.clean(behindLabel(record)).text.split('\n')
@@ -524,7 +539,7 @@ export class Collector implements UseCounter {
 }
 
 /** Why something failed, in words of worfy or a code of the system: a message may quote a path or a text. */
-function reasonOf(error: unknown): string {
+export function reasonOf(error: unknown): string {
   if (error instanceof Error && 'code' in error && typeof error.code === 'string') return error.code
   return error instanceof Error && /^git did not name /.test(error.message) ? error.message : error instanceof Error ? error.name : 'an error'
 }

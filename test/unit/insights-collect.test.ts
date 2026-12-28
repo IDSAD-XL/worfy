@@ -643,3 +643,37 @@ describe('the outbox', () => {
     expect(outboxReportSchema.safeParse(withLines).success).toBe(true)
   })
 })
+
+describe('a count that begins in the middle of a day', () => {
+  const HOUR = 60 * 60_000
+  const gone = (time: number, process: string): string => JSON.stringify({ time: new Date(time).toISOString(), process, reason: 'crashed', exitCode: 5 })
+
+  it('leaves out what the logs say of the time before it, over a restart too', async () => {
+    writeFileSync(join(folder, 'process-gone.jsonl'), `${gone(NOON - HOUR, 'GPU')}\n${gone(NOON + HOUR, 'Utility')}\n`)
+    const blocks = [blockLine({ at: NOON - HOUR, ms: 5_000, label: 'timer:early' }), blockLine({ at: NOON + HOUR, ms: 5_000, label: 'timer:late' })]
+    writeFileSync(join(folder, 'diagnostics', 'main-thread.log'), `${blocks.map((line) => line.trimEnd()).join('\n')}\n`)
+    const early = record('[update] the early one', { at: NOON - HOUR })
+    collector().stop()
+    const error = record('[update] the late one', { at: NOON + 1 })
+    writeFileSync(join(folder, 'diagnostics', 'app.log'), `${appLogLines(early)}\n${appLogLines(error)}\n`)
+    const wanted: string[] = []
+    const made = collector(MAC, { wantContext: () => wanted })
+    made.take(error)
+    await round(() => countOf() === 1)
+    wanted.push(counted()[0]!.groups[0]!.fingerprint)
+    const { errors } = await report(made)
+    expect(errors.map(({ examples }) => examples).flat().sort()).toEqual(['Utility: crashed, exit code 5', '[update] the late one', 'the longest took 5000 ms'])
+    expect(errors.map(({ label }) => label)).not.toContain('timer:early')
+    expect(errors.flatMap(({ context = [] }) => context).join('\n')).toContain('the late one')
+    expect(JSON.stringify(errors)).not.toContain('early')
+  })
+
+  it('and one that is dropped writes nothing any more, not at the quit either', async () => {
+    const made = collector()
+    made.take(record('[update] it failed'))
+    made.drop()
+    await vi.advanceTimersByTimeAsync(5 * 60_000)
+    made.stop()
+    expect(existsSync(insights())).toBe(false)
+  })
+})

@@ -127,6 +127,7 @@ export class Merged implements MergedLines {
   private readonly repositories: Record<string, Repository>
   /** The repositories whose waiting pull requests were tried for a day already. */
   private readonly tried = new Set<string>()
+  private dropped = false
 
   constructor(private readonly options: MergedOptions) {
     this.repositories = readJsonFile(join(options.folder, MERGED_FILE), fileSchema)?.repositories ?? {}
@@ -139,24 +140,29 @@ export class Merged implements MergedLines {
     return { added: sum('added'), deleted: sum('deleted'), branches: branches(pulls), tickets: branches(pulls.filter(({ ticket }) => ticket)) }
   }
 
-  async count(days: readonly string[]): Promise<boolean> {
+  drop(): void {
+    this.dropped = true
+  }
+
+  async count(days: readonly string[], since = 0): Promise<boolean> {
     let answered = true
     for (const project of this.options.projects()) {
       try {
-        if (!(await this.countProject(project, days))) answered = false
+        if (!(await this.countProject(project, days, since))) answered = false
       } catch (error) {
         this.options.failed(error)
       }
+      if (this.dropped) return true
       this.save(days)
     }
     return answered
   }
 
-  private async countProject(project: { id: string; path: string }, days: readonly string[]): Promise<boolean> {
+  private async countProject(project: { id: string; path: string }, days: readonly string[], since: number): Promise<boolean> {
     const repositories = (await this.options.repositories(project.path)).map((repository) => {
       const key = short(project.id, repository.folder)
       // What was merged before worfy began to count is not its work of today.
-      const kept = (this.repositories[key] ??= { upTo: startOf(days[0]!), counted: [], waiting: [] })
+      const kept = (this.repositories[key] ??= { upTo: Math.max(startOf(days[0]!), since), counted: [], waiting: [] })
       return { key, kept, repository }
     })
     /** The first of `days` from `day` on with room for one more pull request of this Project. */

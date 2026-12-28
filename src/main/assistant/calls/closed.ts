@@ -71,6 +71,8 @@ export const CLOSED: readonly ClosedGroup[] = [
       'diagnostics.windowError',
       'epic.pdf.open',
       'epic.pdf.close',
+      'insights.tell',
+      'insights.told',
       'memory.open',
       'memory.close',
       'menu.ready',

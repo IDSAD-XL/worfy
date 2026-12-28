@@ -1,16 +1,18 @@
 // The daily Report of worfy's own errors (worfy-insights; ADR-0130): what is taken, how it is cleaned and where it lies is
 // in collect.ts, clean.ts, names.ts and outbox.ts; which Features were used and how many lines were merged is in usage/
-// (ticket 03). Nothing here goes over the network: the sending is ticket 05.
+// (ticket 03). Whether they are counted and sent, and the notice before it, is in service.ts; the sending in send.ts, the only
+// file with a way to the network (ticket 05).
 //
-// Without the address of a server nothing is taken and no file is made. Until ticket 05 the address comes from
-// WORFY_INSIGHTS_URL alone, so on the computers of others this does nothing. A dev run and a build with uncommitted
-// changes take only an address of this computer: their errors are those of work in progress.
+// Without the address of a server (address.ts) nothing is taken and no file is made. The address in the code is empty, so
+// on the computers of others this does nothing.
 import { existsSync } from 'node:fs'
 import { homedir, hostname, userInfo } from 'node:os'
 import { join } from 'node:path'
 import { app } from 'electron'
 import type { OutboxReport } from '../../shared/insights/schema'
-import { isDirtyBuild } from '../../shared/version-number'
+import type { InsightsState } from '../../shared/ipc/insights'
+import { insightsOf } from '../../shared/settings/app-settings'
+import { agentEnv } from '../agent/env'
 import { onJournalLine } from '../autopilot/journal'
 import { appBuildNumber } from '../build-number'
 import { onAppLogRecord } from '../diagnostics/app-log'
@@ -20,36 +22,27 @@ import { workflowHub } from '../ipc/workflow'
 import { appLinkService } from '../link/service'
 import { appMaskingStore } from '../masking/store'
 import { projectStore } from '../projects/store'
+import { appSettingsStore } from '../settings/store'
 import { dataRoot, diagnosticsDir } from '../storage/paths'
 import { claudeHomes, codexHomes } from '../storage/vendor-homes'
+import { findAddress } from './address'
 import { Collector, type CollectorOptions } from './collect'
 import { KnownNames, readNames, readNamesNow, type NameSources } from './names'
 import { pruneOutbox } from './outbox'
+import { Insights, type EndCount } from './service'
 import { appMergedLines } from './usage/app-merged'
 import { countUsesInto } from './usage/count'
 
 /** How often the clock is looked at for the end of the day. */
 const LOOK_EVERY_MS = 10 * 60_000
 
-export interface InsightsBuild {
-  packaged: boolean
-  version: string
-}
-
-/** Whether the errors of this worfy are counted at all. */
-export function insightsEnabled({ packaged, version }: InsightsBuild, env: Readonly<Record<string, string | undefined>> = process.env): boolean {
-  const address = URL.parse(env.WORFY_INSIGHTS_URL?.trim() ?? '')
-  if (address === null || !/^https?:$/.test(address.protocol)) return false
-  return (packaged && !isDirtyBuild(version)) || ['localhost', '127.0.0.1', '[::1]'].includes(address.hostname)
-}
-
 export interface Sources {
   onLogRecord: typeof onAppLogRecord
   onJournalLine: typeof onJournalLine
 }
 
-/** Starts the count over `options`; answers its end, for the quit. */
-export function collectInsights(options: CollectorOptions, sources: Sources = { onLogRecord: onAppLogRecord, onJournalLine }): () => void {
+/** Starts the count over `options`; answers its end. */
+export function collectInsights(options: CollectorOptions, sources: Sources = { onLogRecord: onAppLogRecord, onJournalLine }): EndCount {
   const collector = new Collector(options)
   pruneOutbox(join(options.folder, 'outbox'), (options.now ?? Date.now)())
   const stops = [
@@ -62,11 +55,12 @@ export function collectInsights(options: CollectorOptions, sources: Sources = { 
   collector.look()
   const timer = setInterval(() => collector.look(), LOOK_EVERY_MS)
   timer.unref()
-  return () => {
+  return (drop) => {
     clearInterval(timer)
     countUsesInto(null)
     for (const stop of stops) stop()
-    collector.stop()
+    if (drop) collector.drop()
+    else collector.stop()
   }
 }
 
@@ -89,11 +83,8 @@ function appOfReport(version: string): OutboxReport['app'] {
   }
 }
 
-/** Starts the count of worfy's errors when it is on (insightsEnabled); answers its end. */
-export function startInsights(): () => void {
-  const version = bundledHarnessVersion() ?? app.getVersion()
-  if (!insightsEnabled({ packaged: app.isPackaged, version })) return () => undefined
-
+/** Counts the errors of this worfy into `folder`, for the server that wants the lines around those `wantContext` names. */
+function countHere(folder: string, about: OutboxReport['app'], wantContext: () => readonly string[]): EndCount {
   const known = new KnownNames()
   let epics: readonly string[] = []
   const projects = (): readonly { id: string; name: string; path: string }[] => projectStore().list()
@@ -107,13 +98,11 @@ export function startInsights(): () => void {
     host: hostname(),
     folders: [dataRoot()],
   }
-  const about = appOfReport(version)
   const learn = (): void => {
     for (const project of projects()) known.addProject(project)
   }
   learn()
   const forget = projectStore().onChange(learn)
-  const folder = join(dataRoot(), 'insights')
   const stop = collectInsights({
     folder,
     diagnostics: diagnosticsDir(),
@@ -128,10 +117,69 @@ export function startInsights(): () => void {
       return known.add(await readNames(sources))
     },
     namesNow: () => known.add(readNamesNow(sources)),
+    wantContext,
     merged: appMergedLines(folder, projects),
   })
-  return () => {
+  return (drop) => {
     forget()
-    stop()
+    stop(drop)
+  }
+}
+
+let running: Insights | null = null
+const listeners = new Set<(state: InsightsState) => void>()
+
+/** The Insights of this worfy; null without the address of a server. */
+export const appInsights = (): Insights | null => running
+
+/** Hears each state after a change; for the windows (src/main/ipc/insights.ts). */
+export function onInsightsChange(listener: (state: InsightsState) => void): () => void {
+  listeners.add(listener)
+  return () => void listeners.delete(listener)
+}
+
+/** Starts the count and the sending of worfy's errors when there is an address to send them to; answers their end. */
+export function startInsights(): () => void {
+  const version = bundledHarnessVersion() ?? app.getVersion()
+  let end = (): void => undefined
+  let ended = false
+
+  const begin = (address: URL | null): void => {
+    if (address === null || ended) return
+    const folder = join(dataRoot(), 'insights')
+    const about = appOfReport(version)
+    const settings = appSettingsStore()
+    const insights = new Insights({
+      folder,
+      address,
+      version,
+      platform: about.platform,
+      build: about.build === null ? version : String(about.build),
+      isOn: () => insightsOf(settings.get()),
+      count: () => countHere(folder, about, () => insights.wantContext()),
+      changed: () => listeners.forEach((listener) => listener(insights.state())),
+    })
+    let on = insightsOf(settings.get())
+    const follow = (): void => {
+      if (on === insightsOf(settings.get())) return
+      on = !on
+      insights.update()
+    }
+    settings.on('changed', follow)
+    running = insights
+    end = () => {
+      settings.off('changed', follow)
+      insights.stop()
+      running = null
+    }
+    insights.start()
+  }
+
+  const address = findAddress({ packaged: app.isPackaged, version }, process.env, async () => (await agentEnv()).env)
+  if (address instanceof Promise) address.then(begin).catch((error: unknown) => console.error('[insights] the count of errors did not start', error))
+  else begin(address)
+  return () => {
+    ended = true
+    end()
   }
 }

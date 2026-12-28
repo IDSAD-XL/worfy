@@ -22,6 +22,7 @@ export const SETTING_LABELS: Readonly<Record<string, string>> = {
   'productSession.liveSummary': 'Live summary while the advisor works',
   prInboxNotify: 'Notify about new review requests and replies',
   prInboxDigest: 'Morning digest',
+  insights: 'Send daily reports',
   // Project settings
   'masking.level': 'Masking level',
   prInbox: 'Read pull requests from GitHub',

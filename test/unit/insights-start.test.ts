@@ -1,24 +1,30 @@
 // The start of the daily Report (src/main/insights/index.ts) and the names it hides (names.ts), worfy-insights ticket 02:
 // nothing without the address of a server, nothing over the network, and a name that could not be read stops the texts.
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AppLogRecord } from '../../src/main/diagnostics/app-log'
 import { Cleaner } from '../../src/main/insights/clean'
-import { collectInsights, insightsEnabled, startInsights } from '../../src/main/insights'
+import { collectInsights, onInsightsChange, startInsights } from '../../src/main/insights'
+import { findAddress, INSIGHTS_URL, insightsAddress } from '../../src/main/insights/address'
 import { countUse } from '../../src/main/insights/usage/count'
 import { KnownNames, readNames, readNamesNow, remoteNames, type NameSources } from '../../src/main/insights/names'
 import { ProjectStore, runGit } from '../../src/main/projects/store'
+import { AppSettingsStore } from '../../src/main/settings/store'
+import { NOTICE_GROUPS } from '../../src/shared/insights/notice'
 import { habitsAdd } from '../../src/shared/ipc/habits'
 import { MAC } from '../insights-people'
 import { removeTestTree } from '../remove'
 import { ms } from '../time-scale'
 
-const heard = vi.hoisted(() => ({ root: '', log: 0, journal: 0, say: undefined as ((record: AppLogRecord) => void) | undefined, projects: undefined as ProjectStore | undefined }))
+const heard = vi.hoisted(() => ({ root: '', log: 0, journal: 0, say: undefined as ((record: AppLogRecord) => void) | undefined, projects: undefined as ProjectStore | undefined, settings: undefined as AppSettingsStore | undefined, shell: {} as Record<string, string> }))
 vi.mock('electron', () => ({ app: { isPackaged: true, getVersion: () => '0.4.0+2f35685', getAppPath: () => '/app', getPath: () => heard.root, on: () => undefined } }))
 vi.mock('../../src/main/storage/paths', async (original) => ({ ...(await original<object>()), dataRoot: () => heard.root, diagnosticsDir: () => join(heard.root, 'diagnostics') }))
+vi.mock('../../src/main/settings/store', async (original) => ({ ...(await original<object>()), appSettingsStore: () => heard.settings }))
+// The login shell of this computer is not asked.
+vi.mock('../../src/main/agent/env', async (original) => ({ ...(await original<object>()), agentEnv: () => Promise.resolve({ env: heard.shell }) }))
 // Its folders come from the login shell of this computer.
 vi.mock('../../src/main/storage/vendor-homes', async (original) => ({ ...(await original<object>()), claudeHomes: () => Promise.resolve([heard.root]), codexHomes: () => Promise.resolve([join(heard.root, 'no-codex')]) }))
 vi.mock('../../src/main/projects/store', async (original) => ({ ...(await original<object>()), projectStore: () => heard.projects }))
@@ -42,7 +48,7 @@ vi.mock('../../src/main/autopilot/journal', async (original) => ({
 let root: string
 beforeEach(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), 'worfy-insights-start-')))
-  Object.assign(heard, { root, log: 0, journal: 0, projects: new ProjectStore(root, runGit, () => Promise.resolve(null)) })
+  Object.assign(heard, { root, log: 0, journal: 0, projects: new ProjectStore(root, runGit, () => Promise.resolve(null)), settings: new AppSettingsStore(join(root, 'app-settings.json')), shell: {} })
   // Electron's own; these tests run in its node, which has none.
   Object.assign(process, { getSystemVersion: () => '26.1' })
 })
@@ -53,26 +59,81 @@ afterEach(() => {
   removeTestTree(root)
 })
 
+/** The person has seen the notice. */
+function told(): void {
+  mkdirSync(join(root, 'insights'))
+  writeFileSync(join(root, 'insights', 'notice.json'), JSON.stringify({ v: 1, groups: NOTICE_GROUPS }))
+}
+const day = (): string => join(root, 'insights', 'day.json')
+
 describe('without the address of a server', () => {
-  it.each([undefined, '', '   ', 'insights', 'file:///insights'])('nothing is subscribed to, no file and no timer is made: %j', (address) => {
+  it.each([undefined, '', '   ', 'insights', 'file:///insights', 'http://insights.example.com', 'https://user:key@insights.example.com'])('nothing is subscribed to, no file and no timer is made: %j', async (address) => {
     vi.useFakeTimers()
     vi.stubEnv('WORFY_INSIGHTS_URL', address)
+    const changed = vi.fn()
+    const deaf = onInsightsChange(changed)
     const stop = startInsights()
+    await vi.advanceTimersByTimeAsync(0)
+    deaf()
+    expect(changed).not.toHaveBeenCalled()
     expect({ log: heard.log, journal: heard.journal, timers: vi.getTimerCount() }).toEqual({ log: 0, journal: 0, timers: 0 })
     stop()
     expect(readdirSync(root)).toEqual([])
   })
 
+  it('the code has none yet: it comes in a pull request of its own', () => {
+    expect(INSIGHTS_URL).toBe('')
+  })
+
   it('with one, the same start subscribes once to each and writes the count at the quit', () => {
     vi.stubEnv('WORFY_INSIGHTS_URL', 'https://insights.example.com')
+    told()
     const stop = startInsights()
     expect(heard).toMatchObject({ log: 1, journal: 1 })
     stop()
     expect(JSON.parse(readFileSync(join(root, 'insights', 'day.json'), 'utf8'))).toMatchObject({ v: 1, days: [{ groups: [] }] })
   })
 
+  it('and one of the login shell alone is the same, a moment later; a quit before that starts nothing', async () => {
+    heard.shell = { WORFY_INSIGHTS_URL: 'https://insights.example.com' }
+    told()
+    startInsights()()
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(heard).toMatchObject({ log: 0, journal: 0 })
+    const stop = startInsights()
+    await vi.waitFor(() => expect(heard).toMatchObject({ log: 1, journal: 1 }), { timeout: ms(10_000) })
+    stop()
+  })
+
+  it('and nothing is counted before the person was told, nor while the switch is off', () => {
+    vi.stubEnv('WORFY_INSIGHTS_URL', 'https://insights.example.com')
+    const untold = startInsights()
+    untold()
+    expect([heard.log, existsSync(join(root, 'insights'))]).toEqual([0, false])
+    told()
+    const states: boolean[] = []
+    const deaf = onInsightsChange(({ on }) => states.push(on))
+    const stop = startInsights()
+    expect(heard.log).toBe(1)
+    heard.settings!.set({ insights: false })
+    // Another setting says nothing of this one.
+    heard.settings!.set({ memoryIndicator: false })
+    stop()
+    expect(existsSync(day())).toBe(false)
+    startInsights()()
+    expect([heard.log, existsSync(day())]).toEqual([1, false])
+    const again = startInsights()
+    heard.settings!.set({ insights: true })
+    expect(heard.log).toBe(2)
+    again()
+    expect(existsSync(day())).toBe(true)
+    deaf()
+    expect(states).toEqual([true, false, false, false, true])
+  })
+
   it('and the name of a Project that was added and removed meanwhile is hidden', async () => {
     vi.stubEnv('WORFY_INSIGHTS_URL', 'https://insights.example.com')
+    told()
     const stop = startInsights()
     const folder = join(root, 'Voigt Holding')
     execFileSync('git', ['init', '-q', folder], { stdio: 'pipe' })
@@ -96,8 +157,21 @@ describe('without the address of a server', () => {
     [false, '0.4.0', 'https://insights.example.com', false],
     [false, '0.4.0', 'https://localhost.example.com', false],
     [false, '0.4.0', 'http://127.0.0.1:8787', true],
+    [true, '0.4.0+2f35685', 'http://insights.example.com', false],
+    [true, '0.4.0+2f35685', 'http://localhost.example.com', false],
   ])('packaged %j, version %s, %s: %j', (packaged, version, address, on) => {
-    expect(insightsEnabled({ packaged, version }, { WORFY_INSIGHTS_URL: address })).toBe(on)
+    expect(insightsAddress({ packaged, version }, address)?.href).toBe(on ? new URL(address).href : undefined)
+  })
+
+  it('the address in the code comes first, then the environment of worfy, then the login shell', async () => {
+    const build = { packaged: true, version: '0.4.0+2f35685' }
+    const shell = vi.fn(() => Promise.resolve({ WORFY_INSIGHTS_URL: 'https://shell.example.com' }))
+    const env = { WORFY_INSIGHTS_URL: 'https://env.example.com' }
+    expect(findAddress(build, env, shell, 'https://code.example.com')).toMatchObject({ hostname: 'code.example.com' })
+    expect(findAddress(build, env, shell, '')).toMatchObject({ hostname: 'env.example.com' })
+    expect(shell).not.toHaveBeenCalled()
+    expect(await findAddress(build, {}, shell, '')).toMatchObject({ hostname: 'shell.example.com' })
+    expect(await findAddress(build, {}, () => Promise.reject(new Error('no shell')), '')).toBeNull()
   })
 })
 
@@ -124,7 +198,7 @@ describe('the count that is on', () => {
     ofJournal!({ kind: 'run-started', at, reason: 'turn-hung' } as never)
     const habit = (): void => countUse(habitsAdd, {}, { habit: {} }, 'app://worfy/index.html')
     habit()
-    stop()
+    stop(false)
     habit()
     expect(stops.map(({ mock }) => mock.calls.length)).toEqual([1, 1])
     const written = readFileSync(join(root, 'insights', 'day.json'), 'utf8')
@@ -137,11 +211,12 @@ describe('the count that is on', () => {
     expect(written).not.toMatch(/Refund|Oduya/)
   })
 
-  it('has nothing to send with: no file of it names a way to the network', () => {
+  it('has nothing to send with: no file but send.ts names a way to the network', () => {
     for (const folder of ['src/main/insights', 'src/shared/insights']) {
       const names = readdirSync(folder, { recursive: true, encoding: 'utf8' }).filter((name) => name.endsWith('.ts'))
       expect(names.length).toBeGreaterThan(1)
       for (const name of names) {
+        if (name === 'send.ts') continue
         const code = readFileSync(join(folder, name), 'utf8').replace(/^\s*\/\/.*$/gm, '')
         expect(code, `${folder}/${name}`).not.toMatch(/\bfetch\b|XMLHttpRequest|WebSocket|sendBeacon|from '(?:node:)?(?:https?|http2|net|tls|dgram|dns)(?:\/promises)?'|\bnet\b[^\n]*from 'electron'|from '(?:undici|ws)'/)
       }
