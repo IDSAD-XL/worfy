@@ -736,4 +736,49 @@ describe('«Research again»', () => {
     await view()
     expect(names()).toEqual(['Triage', 'Research'])
   })
+
+  describe('of an epic with more stories than worfy takes at once', () => {
+    const MANY: JiraEpic = { ...EPIC, stories: [...EPIC.stories, ...Array.from({ length: 115 }, (_, at) => ({ ...EPIC.stories[0]!, id: String(20_000 + at), key: `ST-${100 + at}`, title: `Another story ${at}` }))] }
+    const SIX = EPIC.stories.map(({ id }) => id)
+    const choice = (): HTMLElement => within(part()).getByRole('group', { name: '121 stories. Choose up to 100 for Scoping' })
+    const chosen = (): string | null => within(choice()).getByRole('status').textContent
+    const box = (name: RegExp): HTMLElement => within(choice()).getByRole('checkbox', { name })
+    const said = '6 of 121 stories of the epic. Research again lets you choose others.'
+
+    it('the board says how many of them it has, and the ones it has are marked in the choice', async () => {
+      await view(MANY)
+      expect(screen.getByRole('region', { name: 'Stories' }).textContent).toContain(said)
+      expect(chosen()).toBe('6 of 100 chosen')
+      await press(box(/^ST-2 /u))
+      await press(box(/^ST-100 /u))
+      await press(button('Research again'))
+      expect(calls.filter(({ channel }) => channel === 'jira.researchAgain')).toEqual([{ channel: 'jira.researchAgain', input: { ...ONE, stories: [...SIX.slice(1), '20000'] } }])
+      await press(button('Clear'))
+      expect(button('Research again').getAttribute('aria-disabled')).toBe('true')
+    })
+
+    it('what was chosen before is marked, also when Research has another part; a failure says why, and the choice is the way on', async () => {
+      main.more = { chosen: ['20000', '20001'], run: { kind: 'failed', research: true, again: true, message: 'This epic has more stories now.' } }
+      await view(MANY)
+      expect(chosen()).toBe('2 of 100 chosen')
+      expect(within(part()).getByRole('alert').textContent).toBe('This epic has more stories now.')
+      expect(within(part()).queryByRole('button', { name: 'Try again' })).toBeNull()
+      expect(within(part()).getAllByRole('button', { name: 'Research again' })).toHaveLength(1)
+    })
+
+    it('before the first Research none is marked when none was chosen', async () => {
+      main.view = () => ({ goes: { kind: 'masked' }, run: null, result: result(), notNow: null })
+      await view(MANY)
+      expect(chosen()).toBe('0 of 100 chosen')
+      await press(box(/^ST-100 /u))
+      await press(button('Research'))
+      expect(calls.filter(({ channel }) => channel === 'jira.researchStart')).toEqual([{ channel: 'jira.researchStart', input: { ...ONE, stories: ['20000'] } }])
+    })
+
+    it('one with a hundred has neither', async () => {
+      await view({ ...MANY, stories: MANY.stories.slice(0, 100) })
+      expect(within(part()).queryByRole('group', { name: /Choose up to/u })).toBeNull()
+      expect(part().textContent).not.toContain('stories of the epic')
+    })
+  })
 })

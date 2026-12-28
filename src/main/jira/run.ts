@@ -18,7 +18,7 @@
 // paid for twice. After a Stop, all is asked anew.
 import { createHash } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
-import { MAX_PORTIONS } from '../../shared/jira/context'
+import { MAX_PORTIONS, MAX_SCOPED_STORIES } from '../../shared/jira/context'
 import type { SuspiciousText, TriageRun } from '../../shared/jira/triage'
 import type { OneShot, OneShotOptions } from '../vendors/one-shot'
 import { given, storiesFor, type Given } from './context'
@@ -227,7 +227,7 @@ export class ScopingRuns {
     if (storiesFor(base, choices) === null) {
       // Triage ends at once, and the view shows the choice.
       if (work.name === 'Triage') return
-      throw new Error('This epic has more stories now than worfy takes at once, and none of those chosen before. Unlink it and start work on it again to choose.')
+      throw new Error(`This epic has more stories now than worfy takes at once, and none of those chosen before. Choose up to ${MAX_SCOPED_STORIES} of them, and press ${work.name}${work.again === true ? ' again' : ''}.`)
     }
     const goes = given(base, choices)
     const basis = (): string => `${JSON.stringify(store.choices(base))} ${masker.basis()}`

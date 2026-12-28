@@ -5,6 +5,7 @@
 // The texts are a model's: they are shown as text, never as Markdown or a link, and no story has a number of lines.
 // `scoping.md` holds what Research found too (src/main/jira/scoping-text.ts): what is added here of it is added there.
 import { useId, useRef, useState, type ReactNode } from 'react'
+import { MAX_SCOPED_STORIES } from '../../shared/jira/context'
 import { planOf, readyText, teamCount, teamText, verdictText, NO_DECISIONS, type Decisions } from '../../shared/jira/plan-state'
 import { heldBy, ticketsText, type Research } from '../../shared/jira/scoping'
 import type { TriageView } from '../../shared/jira/triage'
@@ -56,6 +57,8 @@ function Scoping({ projectId, epic, research, decisions: kept, answersLost, take
     taken: new Map(taken.map(({ story, epic: name }) => [story, name])),
   })
   const titles = new Map(epic.stories.map(({ key, title }) => [key, title]))
+  const has = new Set(research.stories.map(({ key }) => key))
+  const part = epic.stories.length > MAX_SCOPED_STORIES ? { has: epic.stories.filter(({ key }) => has.has(key)).length, of: epic.stories.length } : null
   const firstOpen = plan.questions.find(({ answer }) => answer === null)?.question.id ?? null
   const [open, setOpen] = useState(firstOpen)
   // Another Research may have done away with it. Set, not reckoned: the one that stands in for it stays open once it is answered.
@@ -112,7 +115,7 @@ function Scoping({ projectId, epic, research, decisions: kept, answersLost, take
       <div className="w-jira-plan__main">
         <Questions root={questionsRoot} plan={plan} decisions={decisions} open={open} onOpen={setOpen} onDecide={decide} notKept={notKept} />
         <div className="w-jira-plan__right">
-          <StoryBoard plan={plan} titles={titles} lit={new Set(asked === undefined ? [] : heldBy(asked))} open={story} onOpen={setStory} onQuestion={showQuestion} onLeave={(id, out) => decide({ do: 'leave', story: id, out })} />
+          <StoryBoard plan={plan} part={part} titles={titles} lit={new Set(asked === undefined ? [] : heldBy(asked))} open={story} onOpen={setStory} onQuestion={showQuestion} onLeave={(id, out) => decide({ do: 'leave', story: id, out })} />
           <Records research={research} />
         </div>
       </div>

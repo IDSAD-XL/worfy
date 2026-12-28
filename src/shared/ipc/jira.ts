@@ -15,6 +15,8 @@ import { eventChannel, invokeChannel } from './channels'
 
 const projectId = z.string().min(1)
 const one = z.object({ projectId, id: jiraIdSchema })
+/** The stories the person chose, of an epic with more than worfy takes at once. */
+const picked = z.array(jiraIdSchema).min(1).max(MAX_SCOPED_STORIES)
 
 const screen = z.object({
   state: jiraStateSchema,
@@ -59,12 +61,13 @@ export const jiraTriageStart = invokeChannel('jira.triageStart', one, triageView
 
 /**
  * Begins the Research of an epic whose Triage a model made (worfy-jira ticket 05; src/main/jira/research.ts); the answer does not wait
- * for its end. An epic has one run at a time: jira.triageContinue and jira.triageStop are of it too.
+ * for its end. An epic has one run at a time: jira.triageContinue and jira.triageStop are of it too. `stories`: the choice of
+ * an epic that has grown past the most (ticket 20), kept when the Research begins; without it the one of before holds.
  */
-export const jiraResearchStart = invokeChannel('jira.researchStart', one, triageViewSchema, 'local')
+export const jiraResearchStart = invokeChannel('jira.researchStart', one.extend({ stories: picked.optional() }), triageViewSchema, 'local')
 
-/** «Research again» (ticket 09): reads the epic from Jira and makes a Research with the person's answers; the last one stays until then. */
-export const jiraResearchAgain = invokeChannel('jira.researchAgain', one, triageViewSchema, 'local')
+/** «Research again» (ticket 09): reads the epic from Jira and makes a Research with the person's answers; the last one stays until then. `stories` as above. */
+export const jiraResearchAgain = invokeChannel('jira.researchAgain', one.extend({ stories: picked.optional() }), triageViewSchema, 'local')
 
 /**
  * The person's answers to the questions of Research, or a story in or out of the plan (ticket 09; src/shared/jira/plan-state.ts).
@@ -87,7 +90,7 @@ export const jiraNotNow = invokeChannel('jira.notNow', one.extend({ reason: z.st
 export const jiraField = invokeChannel('jira.field', one.extend({ field: z.string().regex(/^customfield_\d{1,19}$/u), on: z.boolean() }), screen, 'local')
 
 /** The stories of an epic with too many of them that Scoping takes; its Triage begins. */
-export const jiraChooseStories = invokeChannel('jira.chooseStories', one.extend({ stories: z.array(jiraIdSchema).min(1).max(MAX_SCOPED_STORIES) }), triageViewSchema, 'local')
+export const jiraChooseStories = invokeChannel('jira.chooseStories', one.extend({ stories: picked }), triageViewSchema, 'local')
 
 /** The reads of epics that go on in the Project. */
 export const jiraReadings = invokeChannel('jira.readings', z.object({ projectId }), z.array(jiraReadingSchema), 'local')

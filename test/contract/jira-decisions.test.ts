@@ -910,3 +910,77 @@ describe('the site of Jira has another address', () => {
     expect(run).toMatchObject({ message: 'This sign-in does not reach example.atlassian.net. It reaches second.atlassian.net.' })
   })
 })
+
+describe('an epic that grows past the stories worfy takes at once', () => {
+  /** Adds `count` stories to the three there are. */
+  const grow = (count: number): void => {
+    const from = jira.issues.length
+    for (let at = from; at < from + count; at++) jira.issues.push({ id: String(20_000 + at), key: `ST-${100 + at}`, summary: `Story ${at}`, parent: 'ST-1', description: 'A text.' })
+    jira.pageSize = 100
+  }
+  const idsOf = async (): Promise<string[]> => ((await call('jira.show')) as JiraScreen).epic!.stories.map(({ id }) => id)
+  const failure = async (): Promise<string> => {
+    const { run } = await until((now) => now.run?.kind === 'failed')
+    return run?.kind === 'failed' ? run.message : ''
+  }
+
+  it('after Research: it asks for a choice, and begins with it; what was found and decided stays', async () => {
+    grow(92)
+    const first = await researched()
+    expect(first.research.stories).toHaveLength(95)
+    await decide(answers({ q1: option('From the last download') }), seenOf(first))
+    await decide({ do: 'leave', story: 'ST-3', out: true }, { ...seenOf(first), revision: 1 })
+    const before = files()
+    grow(6)
+    await call('jira.researchAgain')
+    expect(await failure()).toBe('This epic has more stories now than worfy takes at once, and none of those chosen before. Choose up to 100 of them, and press Research again.')
+    expect(files()).toEqual(before)
+    // The window has all of them to choose from.
+    const all = await idsOf()
+    expect(all).toHaveLength(101)
+    const { length } = asked.research
+    model.research = () => researchAnswer({ questions: [{ ...question(), id: 'q1' }] as never })
+    await call('jira.researchAgain', { stories: all.slice(0, 60) })
+    const now = await ended()
+    expect(asked.research).toHaveLength(length + 1)
+    expect(now.research.stories).toHaveLength(60)
+    expect(answerTo(now.decisions, now.research.questions[0]!)).toEqual(option('From the last download'))
+    expect(screen(now).places).toMatchObject({ 'ST-3': 'out', 'ST-4': 'start' })
+    expect((await view()).chosen).toEqual(all.slice(0, 60))
+    // One more story does not ask again: the choice holds.
+    grow(1)
+    expect((await again()).research.stories).toHaveLength(60)
+    expect(await idsOf()).toHaveLength(102)
+  })
+
+  it('between Triage and the first Research: the same', async () => {
+    await call('jira.startWork', { url: `${SITE.url}/browse/ST-1` })
+    await until((now) => now.run === null && now.result !== null)
+    grow(98)
+    await call('jira.open', { ref: 'ST-1' })
+    await call('jira.researchStart')
+    expect(await failure()).toContain('Choose up to 100 of them, and press Research.')
+    await call('jira.researchStart', { stories: (await idsOf()).slice(0, 3) })
+    expect((await ended()).research.stories.map(({ key }) => key)).toEqual(['ST-2', 'ST-3', 'ST-4'])
+  })
+
+  it('a choice that comes while a Research runs, or for one that was not made yet, changes nothing', async () => {
+    grow(98)
+    await call('jira.startWork', { url: `${SITE.url}/browse/ST-1` })
+    const all = await idsOf()
+    await call('jira.researchStart', { stories: all.slice(0, 5) })
+    expect((await view()).chosen).toBeUndefined()
+    await call('jira.chooseStories', { stories: all.slice(0, 3) })
+    await until((now) => now.run === null && now.result !== null)
+    await call('jira.researchAgain', { stories: all.slice(0, 5) })
+    expect((await view()).chosen).toHaveLength(3)
+    let release = (): void => undefined
+    const released = new Promise<void>((resolve) => (release = resolve))
+    model.research = () => released.then(() => researchAnswer())
+    await call('jira.researchStart')
+    await call('jira.researchStart', { stories: all.slice(0, 5) })
+    expect((await view()).chosen).toHaveLength(3)
+    release()
+    expect((await ended()).research.stories).toHaveLength(3)
+  })
+})
