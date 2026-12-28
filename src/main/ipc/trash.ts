@@ -1,6 +1,6 @@
 // Handlers of the `trash` domain (src/shared/ipc/trash.ts): the Nodes the user deleted, kept in
 // each Project's data folder (src/main/layout/trash.ts). When the app starts, entries older than
-// three days are deleted from the trash of every Project in the list. The name of a Session goes to a Linked machine
+// three days are deleted from the trash of every Project in the list, and a deletion a crash cut is undone. The name of a Session goes to a Linked machine
 // masked, as it does on the Canvas (worfy-polish ticket 418).
 import { SESSION_NODE_KIND } from '../../shared/ipc/sessions'
 import { trashChanged, trashList, trashPut, trashRestore, type TrashEntry } from '../../shared/ipc/trash'
@@ -11,20 +11,23 @@ import { cutMasked } from '../agent/session/masking'
 import { toEveryWindow } from '../broadcast'
 import { cardDataStore } from '../cards/data'
 import { cardStore } from '../cards/store'
-import { layoutStore } from '../layout/store'
+import { layoutStore, savedNodes } from '../layout/store'
 import { TITLE_LENGTH_LIMIT, TrashStore, type TrashedNode } from '../layout/trash'
 import { isRemoteCall } from '../link/caller'
 import { projectStore } from '../projects/store'
 import { defineHandler, emit, type HandlerModule } from './index'
 
+const dataDirOf = (projectId: string): string => {
+  const projects = projectStore()
+  return projects.dataDir(projects.get(projectId).id)
+}
+
 const store = new TrashStore({
-  dataDirOf: (projectId) => {
-    const projects = projectStore()
-    return projects.dataDir(projects.get(projectId).id)
-  },
+  dataDirOf,
   // The Card's files where the Card stores keep them: the trash does not lay them out itself.
   cardPaths: (projectId, cardId) => ({ folder: cardStore().cardDir(projectId, cardId), data: cardDataStore().file(projectId, cardId) }),
   layout: layoutStore(),
+  nodes: (projectId) => savedNodes(projectId, dataDirOf(projectId)),
   // A Session worfy runs on the Node: it is closed first, as the Node's own Remove button asks.
   busy: (projectId, node) => {
     if (node.kind !== SESSION_NODE_KIND) return null
@@ -69,9 +72,10 @@ function changed(projectId: string): void {
 setTimeout(() => {
   for (const { id } of projectStore().list()) {
     try {
-      const { removed, refused } = store.purge(id)
+      const { removed, putBack, refused } = store.purge(id)
+      if (putBack.length > 0) console.warn(`[trash] a crash cut the deletion or the restore of ${putBack.length} Node(s) of ${id}; they are on the Canvas with their files`)
       for (const { label, error } of refused) console.error(`[trash] could not delete entry ${label} from the trash of ${id}; it is left there`, error)
-      if (removed.length > 0) changed(id)
+      if (removed.length + putBack.length > 0) changed(id)
     } catch (error) {
       console.error(`[trash] could not clean the trash of ${id}`, error)
     }

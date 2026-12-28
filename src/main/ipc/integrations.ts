@@ -102,6 +102,7 @@ import {
   type CheckedStatus,
   type SignInCheck,
 } from '../integrations/auth/tokens'
+import { integrationForLinked } from '../integrations/private-parts'
 import { mainServiceEntry } from '../integrations/service-entry'
 import { closeIntegrationConnections, endIntegrationConnections, integrationProxy, type IntegrationProxy, type ServiceTool } from '../integrations/proxy'
 import { integrationStore, type IntegrationStore } from '../integrations/store'
@@ -423,6 +424,9 @@ export function integrationsHandlers(options: IntegrationsHandlersOptions = {}):
     return projects.dataDir(projectId)
   }
 
+  /** The record of an Integration for the one who asked: every channel open to a Linked machine answers it through here. */
+  const shownTo = (event: { readonly sender?: unknown }, integration: Integration): Integration => (isRemoteCall(event) ? integrationForLinked(integration) : integration)
+
   /** An Integration of the Machine; an unknown id throws. */
   const integrationOf = (id: string): Integration => {
     const integration = store().get(id)
@@ -464,7 +468,7 @@ export function integrationsHandlers(options: IntegrationsHandlersOptions = {}):
   }
 
   return [
-    defineHandler(integrationsList, ({ projectId }) => {
+    defineHandler(integrationsList, ({ projectId }, { event }) => {
       const settings = readProjectSettings(dataDirOf(projectId))
       const entries = settings.integrations ?? []
       const choices = accountChoices()
@@ -472,7 +476,7 @@ export function integrationsHandlers(options: IntegrationsHandlersOptions = {}):
       const items = store()
         .list()
         .map((integration) => ({
-          integration,
+          integration: shownTo(event, integration),
           project: projectEntryOf(integration, entries),
           blocked: VENDOR_IDS.flatMap((vendor) => {
             const account = projectVendorAccount(settings, vendor)
@@ -493,15 +497,15 @@ export function integrationsHandlers(options: IntegrationsHandlersOptions = {}):
         })
       return { statuses }
     }),
-    defineHandler(integrationsSetOnIn, ({ projectId, id, onIn }) => {
+    defineHandler(integrationsSetOnIn, ({ projectId, id, onIn }, { event }) => {
       checkProject(projectId)
       integrationOf(id)
       const integration = store().setOnIn(id, onIn)
       // The Health check rows are the Projects' that have it on (integrations/health.ts).
       proxyOf().retell(id)
-      return { integration }
+      return { integration: shownTo(event, integration) }
     }),
-    defineHandler(integrationsSetAccounts, ({ projectId, id, vendor, accounts }) => {
+    defineHandler(integrationsSetAccounts, ({ projectId, id, vendor, accounts }, { event }) => {
       checkProject(projectId)
       integrationOf(id)
       if (accounts !== 'all') {
@@ -509,7 +513,7 @@ export function integrationsHandlers(options: IntegrationsHandlersOptions = {}):
         const unknown = accounts.filter((account) => !known.has(account))
         if (unknown.length > 0) throw new Error(`no ${vendor} account ${unknown.join(', ')} on this Machine`)
       }
-      return { integration: store().setAccounts(id, vendor, accounts) }
+      return { integration: shownTo(event, store().setAccounts(id, vendor, accounts)) }
     }),
     defineHandler(integrationsSetEnabled, ({ projectId, id, enabled }) => {
       const changed = changeEntry(projectId, id, (entry) => ({ ...entry, enabled }))
@@ -519,9 +523,9 @@ export function integrationsHandlers(options: IntegrationsHandlersOptions = {}):
     }),
     defineHandler(integrationsSetTools, ({ projectId, id, tools }) => changeEntry(projectId, id, (entry) => ({ ...entry, tools }))),
     defineHandler(integrationsSetAutopilot, ({ projectId, id, autopilot }) => changeEntry(projectId, id, (entry) => ({ ...entry, autopilot }))),
-    defineHandler(integrationsRename, ({ projectId, id, label }) => {
+    defineHandler(integrationsRename, ({ projectId, id, label }, { event }) => {
       dataDirOf(projectId)
-      return { integration: store().rename(id, label) }
+      return { integration: shownTo(event, store().rename(id, label)) }
     }),
     defineHandler(integrationsAdd, ({ projectId, service, label, auth, transport, headerName }) => {
       const dataDir = dataDirOf(projectId)

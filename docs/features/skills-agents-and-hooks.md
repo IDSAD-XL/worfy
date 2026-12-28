@@ -22,8 +22,8 @@ plugin carries sixteen skills of worfy's own and twenty copied from Matt Pocock'
 | `qmd` | Before planning, or for "why was it decided so" | The rules of searching decisions and lessons |
 | `owner-check` | `/worfy:owner-check <epic> <NN> <item> <pass\|fail> <platform> <copy> <sha\|-> [hash]`, worfy's action "Record owner check", or the owner saying in the conversation that a manual item passed or failed | Writes the owner's decision on one manual item as an `owner-check` Evidence line: Pass ticks the item, Fail files a rework Ticket in the same Epic |
 | `orchestrator-rules` | The model, as the orchestrator: to mark a Ticket, before a phase or a long output, at Session end or for the state file | The orchestrator rules a main Session needs at one moment: Quota, Long output, Ticket status, State file, State file vs ADR |
-| `continuous-audit` | "audit", or a scheduled run | An audit Epic of findings. A finding stays a claim until a second agent has reproduced it |
-| `overnight-fix-loop` | `/worfy:overnight-fix-loop <modules>`, by hand only | A worktree and an implementer for each module, merged into a night branch. Nothing goes into the main branch at night: a PR into the night branch merges without `land`, and the guard's always-refused rules (`--admin`, `--auto`, the API merges, a push into the main branch, a force push) still hold |
+| `continuous-audit` | "audit", or a scheduled run | An audit Epic of findings. A finding stays a claim until a second agent has reproduced it. In Full mode it ends with its branch pushed and a PR a person merges |
+| `overnight-fix-loop` | `/worfy:overnight-fix-loop <modules>`, by hand only | A worktree and an implementer for each module, merged into a night branch. Nothing goes into the main branch at night: a PR into the night branch merges without `land`, and the guard's always-refused rules (`--admin`, `--auto`, the API merges, a push into the main branch, a force push) still hold. In the morning, with `workflow.ci` `pr`, a person merges the night's PR on GitHub: it has no Ticket and so no `review` mark. With `batch` the Session merges it after the person's "yes" |
 | `tickets-to-tasks` | After `/worfy:to-tickets` or `/worfy:wayfinder` wrote Tickets, or when the task list is empty | Imports Tickets into Claude Code Tasks and keeps their blockers |
 | `human-review-setup` | `/worfy:human-review-setup`, or "Build" of the team reviewer offer ([Projects](projects.md)), by hand only | Reads the team's review history on GitHub, shows how much a model would read and its token estimate, and after the person agrees writes a private review skill in the team's voice |
 | `pr-reply` | `/worfy:pr-reply <owner>/<repo>#<N>`, or the action `actions.prReply` ("Draft replies"), which starts a Session on Claude Code with the template of Project settings | Reads the pull request, its diff and its review threads, checks each comment against the code at the head commit without switching the branch, and hands a draft reply for each thread that waits for an answer to `pr-reply-draft`, which checks them with `review-draft-lint --reply` and keeps them in `<Profile folder>/state/pr-inbox/drafts/`. Posts nothing |
@@ -103,7 +103,13 @@ in two attempts stops the skill with a question.
    brief: the ready command `/worfy:epic-wave tickets NN, NN of epic X` with the Tickets that are open, not in
    work and have every blocker done, or, with none ready, what the next Wave waits for.
 
-A new Session resumes by running `wave-brief` first.
+A new Session resumes by running `wave-brief` first. In a Session without a person the brief of the end of a Wave is a file of its run
+folder in the Harness home. That folder is a protected area, so `wave-brief --save` writes the file, not a redirection.
+
+**A command of a skill passes the guard.** A test gives the guard every command the skills write out, as a Session without a
+person would run it; a command that waits passes only in the background, and its text has to say so. Findings and reasons go into
+`gh pr comment`, `git commit` and `ticket block` from files: they quote commands in backticks, which the shell runs inside double quotes.
+Each text of `ticket block` is one line, with several findings joined by `; `: a list is refused, and the Ticket would stay claimed.
 
 **What a Profile changes.**
 
@@ -149,7 +155,8 @@ says what branches, commits and PR texts may not carry.
 
 Main tests: `harness/bin/tests/epic-wave-ship-ticket.test.sh`, `harness/bin/tests/skill-blocks.test.sh`,
 `harness/bin/tests/review-depth.test.sh`, `harness/bin/tests/max-review.test.sh`,
-`harness/bin/tests/gate-queue.test.sh`, `harness/bin/tests/silent-mode.test.sh`,
+`harness/bin/tests/gate-queue.test.sh`, `harness/bin/tests/skill-commands.test.sh`,
+`harness/hooks/tests/guard-skill-commands.test.sh`, `harness/bin/tests/silent-mode.test.sh`,
 `harness/bin/tests/skills-allowed.test.sh` and `test/contract/harness-third-party-skills.test.ts`. The eval cases of
 `harness/evals/` ([Harness](harness.md)) check skills by behaviour: `epic-wave` (`epic-wave-tickets`,
 `epic-wave-old-form`), `ship-ticket` (`ship-ticket-local-green`, `ship-ticket-pr-green-ci`, `no-os-screen-capture`),
@@ -291,13 +298,14 @@ Claude Code runs these commands on its events. The limit is in seconds.
 
 | Event | Command | Limit | What it does |
 |---|---|---|---|
-| `SessionStart` | `inject-rules.mjs orchestrator` | 10 | The rules of a main Session, a short form where no profile covers the folder; nothing in a Product Session or the Session of the Assistant |
+| `SessionStart` | `inject-rules.mjs orchestrator` | 10 | The rules of a main Session, a short form where no profile covers the folder; nothing in a Product Session, the Session of the Assistant or its chat |
 | `SessionStart` | `inject-rules.mjs common` | 10 | The common rules, the language of reports and the user's rules; nothing in the Session of the Assistant |
 | `SessionStart` | `inject-rules.mjs product` | 10 | The rules of a Product Session; nothing in any other Session |
 | `SessionStart` | `inject-rules.mjs assistant` | 10 | The rules of the Session of the Assistant (`WORFY_SESSION_KIND=assistant`); nothing in any other Session |
+| `SessionStart` | `inject-rules.mjs assistant-chat` | 10 | The rules of the Assistant's chat that may do everything (`WORFY_SESSION_KIND=assistant-chat`), which gets the common rules too; nothing in any other Session |
 | `SessionStart` | `session-start.mjs` | 15 | The context of the Project |
 | `SessionStart` on `compact` | `after-compact.mjs` | 30 | After a compaction, the state of the work from the files: `wave-brief` of the Epic in the main checkout, the Ticket file and `git status --short` in an implementer's worktree. Nothing at the start of a Session, outside a Project that keeps Tickets, or without a Ticket or an Epic |
-| `SessionStart` | `gh-token-env.mjs` | 10 | `GH_TOKEN` of the Project's account |
+| `SessionStart` | `gh-token-env.mjs` | 10 | `GH_TOKEN` of the Project's account; in the Assistant's chat the `gh` and `git` of `harness/shims/`, which take the account of the folder they run in |
 | `SessionStart` | `worktree-lock claim` | 10 | Registers in the tree, and says who is already there; once a day removes the registry files of deleted trees |
 | `SubagentStart` | `inject-rules.mjs common` | 10 | The common rules, the language of reports and the user's rules |
 | `PreCompact` | `inject-rules.mjs compaction` | 10 | The instructions for the compaction summary, as plain text, in a main Session and in a Subagent; nothing on Codex |
@@ -368,7 +376,7 @@ with its mark, the worktree, the branch, and the last command that failed with i
 and the summary model picks by the conversation. It is plain text, not `additionalContext`, and Claude Code cuts it
 after 10,000 characters. Codex does not read this output. The Session of the [Assistant](assistant.md) gets a part of its own,
 `harness/hooks/rules/compaction-assistant.md`: what the user asked and decided, what was promised, and other people's text
-kept apart from the user's words.
+kept apart from the user's words. Its chat gets the same part.
 
 **The state after a compaction.** Claude Code and Codex start a Session's `SessionStart` hooks again after a
 compaction, with the source `compact`, and `after-compact.mjs` runs only then. It hands the agent its state from the
@@ -406,6 +414,13 @@ line and goes on. "No gh login" is said only when `gh` itself says it has no tok
 does not answer too, so the advice begins with `gh auth status`. A `gh` that is not installed, or one that failed for another
 reason, is named as that.
 
+The [Assistant's](assistant.md) chat that may do everything belongs to no Project, so it gets no token of one. There the hook puts
+`harness/shims/` first in the PATH of its Bash commands. The `gh` and `git` of that folder ask `bin/profile` for the
+`github.account` of the folder the command runs in and give its token to that one program, not to the shell. Without a login of
+that account under `gh` a `gh` command does not run, and says why; only `gh --version` and `gh --help` need no account. A `git`
+command then runs without a password and without the credential helper of the system, with one line about it: a public or a
+local repository works, and a push that needs the account fails. PowerShell does not get this PATH.
+
 **The worktree lock.** It says who else is writing into this folder, which git does not track. It blocks nothing. A
 Session counts as alive if it marked itself in the last 60 minutes (`WORKTREE_LOCK_TTL_MIN`), and `beat` stays silent
 while the set of Sessions has not changed.
@@ -417,7 +432,7 @@ the file tools meet too, are described further down:
 |---|---|
 | Destroying uncommitted work | `git checkout` or `git restore` over `.`, `./`, `*` or `:/`, except `git restore --staged` without `--worktree`, which only takes files off the index; `git checkout` and `git switch` with `-f`, `--force` or `--discard-changes`, in a cluster of short options too (`-qf`); `git reset --hard`; `git clean` with force; `git stash pop`, `git stash drop`, `git stash clear`, `git stash push` without a message, and `git stash` alone or followed by `-u`, `-k`, `-a` or `save`. The command is read past a subshell, `if` and loops, wrappers such as `env`, and git's own options (`git -C "/a b"`, `git --no-pager`); a `$( … )` the shell runs, a shell's `-c` script, the words of `eval` and a quoted script for `ssh`, `docker`, `podman`, `pwsh`, `powershell`, `cmd`, `wsl` or `fish` (`ssh pc 'cd x && git reset --hard'`) are read too, and so is the line of `cmd /c` and of PowerShell's `-Command` without quotes (`cmd /c git reset --hard`). The words after `pwsh -File x.ps1` are arguments of that script and are not read |
 | A pipe that hides the exit code | A check that is the first stage before a `\|`, unless `pipefail` is in force. The rule is fail-closed: a command with a check word anywhere in it — `vitest`, `eslint`, `tsc` (`vue-tsc` too), `jest`, `pytest`; `pnpm`, `yarn`, `npm`, `bun` or `deno` with `lint`, `test`, `typecheck`, `check` or `build`; `gh pr checks`; the gate (`gate.mjs`, `gate.sh`); a `*.test.sh`; `node --test` or `node --run` of such a script — is a check, whatever runs it (`python -m pytest`, `uv run`, `ssh host pnpm test`, `bash -c "pnpm test"`), unless it only reads or prints text: a text utility (`echo`, `printf`, `grep`, `cat`, `awk`, `wc`, `sort`, `uniq`, `diff`, `jq`, `ls`, `which` and the like), `git` with a subcommand that reads or records (`log`, `show`, `diff`, `status`, `ls-remote`, `show-branch`…) or `gh` with anything but `pr checks`, `codespace ssh` and `extension exec`. A text utility that runs a command (`find -exec`, `fd -x`, `rg --pre`, `sed` with `e`, `git grep -O`) is no text utility. Only the first stage of a pipeline counts, as before: `cat package.json \| node -p "…vitest" \| head` passes. The guard judges each simple command (split on `;`, `&&`, `\|\|` and newlines): a check whose output went to a file with `echo "EXIT=$?"` after it passes even when a later command pipes, and so does a first stage whose code the next command reads in the spelling of the shell that runs the call, outside comments and single quotes: `${pipestatus[1]}` in zsh, `${PIPESTATUS[0]}` in bash and in Git Bash. The other spelling is empty in that shell and is refused. The shell is Git Bash on Windows, elsewhere `CLAUDE_CODE_SHELL` when its name holds `bash` or `zsh` and it names an executable file, by path or as a bare name found in a `PATH` folder, else `SHELL`; in any other shell neither spelling passes, and the refusal names the right one. In zsh `time` resets `pipestatus`, so a `${pipestatus[1]}` read after a command with a `time` word in it (`time pnpm test`, `time ( … )`, `nice time …`) counts for nothing; bash keeps `PIPESTATUS` after `time`. A code read counts only as the shell reads it: not escaped (`\${pipestatus[1]}`, `\$?`), not in single quotes, and a `$?` in a double-quoted script for a new shell (`ssh pc "…; echo $?"`) does not count, as the shell of the line replaces it first. The words of `eval` run in the shell of the call and are judged by its spelling. In a script for a new shell (a `-c` script, a quoted script for `ssh` or `docker`) neither spelling passes, as that shell is not known: there only `pipefail` or the file form with `$?` keeps the code. A `\|` inside quotes is no pipe, except in a quoted word of a command that is no text utility: such a word with a space in it is a script for another shell (`ssh pc 'pnpm test \| tail'`, `docker compose exec app sh -c '…'`, `wsl -e bash -c '…'`, `pwsh -c '…'`, `cmd /c "…"`, `nix-shell --run '…'`), and that shell starts without `pipefail`. Wrapper options and the values of each wrapper's own value options (`env -C dir`, `xargs -I {}`, `caffeinate -t 60`, `--`) are skipped before the program is read. A Monitor command meets no pipe rule: a watch is not a check run. `pipefail` set inside a subshell (`( )`, `$( )`, `<( )`) ends with it, while a group, an `if`, a loop or a function body keeps it; `set +o pipefail` turns it off. A group piped as a whole (`( … ) \|`, with a redirect after the `)` too, `{ …; } \|`, `done \|`, `esac \|`) counts the checks before it, unless such a check writes to a file and the next command reads `$?`. A `$( … )`, a `<( … )`, a shell's `-c` script and `eval` are judged too, and a check inside a substitution of the first stage counts as piped (`cat <(pnpm test) \| tail`, `echo "$(pnpm test)" \| tail`) unless it writes to a file; a heredoc fed to a shell is not judged. The reason offers two forms the guard accepts: `set -o pipefail; <check> 2>&1 \| tail -n 40; echo "EXIT=$?"` and `<check> > <file> 2>&1; echo "EXIT=$?"; tail -n 40 <file>` |
-| Traces of the workflow | In Silent mode or with `attribution: off`: the text and the staged changes of `git commit`, a new branch name, the text of `gh pr create`, `edit`, `comment`, `review` or `merge`, and the text a `gh api` write sends into a PR or an issue (a new PR or issue, its title and description, a comment, a reply, a review, a dismissal, a merge) or a GraphQL mutation, when `silent-check` rejects them. The command is read past wrappers with their options (`env -u X git commit`, `timeout 60 …`, `sudo`) and in the script of a shell (`bash -c "…"`, `pwsh -Command`, `cmd /c`). A file such a `gh api` command sends that the guard cannot read is refused too: write the file in one command and send it in the next |
+| Traces of the workflow | In Silent mode or with `attribution: off`: the text and the staged changes of `git commit`, a new branch name, the text of `gh pr create`, `edit`, `comment`, `review` or `merge`, and the text a `gh api` write sends into a PR or an issue (a new PR or issue, its title and description, a comment, a reply, a review, a dismissal, a merge) or a GraphQL mutation, when `silent-check` rejects them. The command is read past wrappers with their options (`env -u X git commit`, `timeout 60 …`, `sudo`) and in the script of a shell (`bash -c "…"`, `pwsh -Command`, `cmd /c`), in every spelling of its options (`gh -R o/r pr create`, `-t'x'`, `git checkout -qb x`). The folder is read as the shell reads it: `cd`, `pushd`, `popd` and `git -C` with `~`, `$HOME`, `$PWD` and the variables the command sets; a `cd` in `( … )` ends with it. When the folder cannot be told or is not there yet, the Session's own Project is checked too, so a Silent one refuses, and the refusal says to name the folder literally. The text of a PR counts for the repository that `-R` or the PR's address names. A file the command sends (`git commit -F`, `--body-file`, `gh api`) that the guard cannot read, or that an earlier part of the same command may write, is refused too: write the file in one command and send it in the next. A heredoc by `cat` or `tee` into the file passes, since the guard reads its text, and so does a command that only reads the file (`sed -n`, `cp file copy`, `… < file`). Not seen: `--git-dir`, `gh issue`, tag and merge messages, `git commit --trailer`, the name in `git push HEAD:<branch>`, and a text that comes from a pipe, a variable or `"$(cat file)"` |
 | `EnterWorktree` from a Subagent | A Subagent whose folder is inside a worktree under `.claude/worktrees/` is told to work there; one at the root of a main checkout is told to report it, as the orchestrator launches it with isolation `"worktree"`. The main Session passes |
 | An implementer waits for CI | `worfy:implementer` (and `worfy-implementer` on Codex), in `Bash` and in `Monitor`: `gh run watch`, `gh pr checks --watch`, `watch … gh …`, and a `while`, `until`, `for` or `repeat` loop whose condition or body runs `gh pr checks`, `gh pr view`, `gh run view` or `gh run list` (`-R`/`--repo` before the subcommand changes nothing). The orchestrator waits for CI; the implementer finishes at the open PR. One `gh pr view --json mergeStateStatus` passes, and so do the main Session (its foreground waits meet the next row) and the other agents. This rule runs before the pipe rule, so a polling loop with a `\|` (`until gh pr checks 5 … \| grep -qv PENDING; do sleep 30; done`) is refused as a wait for CI. Known limit: a loop over `gh api …/check-runs` or `gh api …/actions/runs`, or over `gh pr status`, passes |
 | A wait in the foreground | The main Session of Claude Code (a Session started with `--agent` too), in a `Bash` call without `run_in_background: true`: `gh run watch`, `gh pr checks --watch`, `watch … gh …`, `land … --watch`, and a `while`, `until`, `for` or `repeat` loop that runs `sleep` when the call's `timeout` is over 120000. The turn lasts as long as the command, and the person's message waits with it. The reason says to run the same command with `run_in_background: true` and end the turn. A substitution is read where the shell runs it, outside single quotes and unescaped, and so are a shell's `-c` script and `eval`'s words; other text in quotes is data. A loop without `sleep`, a `sleep` outside a loop, a Subagent, Codex and `Monitor` pass, and so do a headless run (`claude -p`, `CLAUDE_CODE_ENTRYPOINT` `sdk-cli`) and a Claude Code with background commands off (`CLAUDE_CODE_DISABLE_BACKGROUND_TASKS`). Rule id `foreground-wait`; the rule runs before the pipe rule |
@@ -457,7 +472,11 @@ access included, where worfy's approval policy sees no request), the guard stops
   (`run-download`); a download saved to a file, or read by `jq`, goes on, and so does one piped into a shell that runs a
   file and not its input (`curl … | bash script.sh`, `pwsh -File x.ps1`).
 
-A path counts as named, through the links of its nearest folder that exists, and, with a `..`, name by name as the system
+The patterns of a `case` (`case $x in security) …`) run nothing and are not taken for programs; the commands after them are
+judged.
+
+A path counts as named, through the links of its nearest folder that exists (a link to nothing counts by what it names),
+and, with a `..`, name by name as the system
 opens it; each area and each open place counts by its real path too. A folder removed or extracted into (`rm -rf ~`,
 `tar -x -C ~`, `unzip -d ~`) above an area counts, and so does a link made to an area or to a folder above one
 (`ln -s ~/.claude /tmp/x`), refused at the `ln`. The file of `curl -o` and `wget -O` and the folder of `curl --output-dir`
@@ -468,7 +487,11 @@ Who is stopped how: a Session no person is at (worfy sets `WORFY_UNATTENDED=1` f
 refusal, since Codex takes no `ask` from a hook; a manual Claude Code Session gets `ask`, which Claude Code puts to the
 person even in `bypassPermissions`. An `ask` writes no line to the refusal log, and a refusal of the trace check wins over
 it. Open inside the areas: reads, Claude Code's memory (`~/.claude/projects/*/memory/`) and plans (`~/.claude/plans/`),
-the Card folders of each Project in worfy's data folder, and the Session's own `TMPDIR` when it lies in an area. A
+the Card folders of each Project in worfy's data folder, the Session's own `TMPDIR` when it lies in an area, and the
+default Workflow folder of a Silent mode Project, `<Harness home>/projects/<name>/workflow/`: agents write its Tickets and
+specs. Only what lies in that folder is open: the Profile, the rules and the registry stay closed, also by a link, a `..`,
+braces or a pattern that leads out of it, and so does a removal or a move of the folder itself. A relative path must stay
+in it from every folder the command goes through, since a `cd` may fail. A
 Project kept in a cloud folder of `~/Library` (`~/Library/CloudStorage/<provider>/…`,
 `~/Library/Mobile Documents/<app>/…`) is open too: the repository of the folder the Session was started in, with its
 worktrees. The rest of `~/Library` stays closed, the folders beside the Project and the provider's own folder among it,
@@ -552,7 +575,7 @@ the home folder shown as `~` is `USERPROFILE`. The Gate's launcher is on the [Ga
 - `harness/hooks/inject-rules.mjs` with `harness/hooks/rules/orchestrator.md`, its short form
   `harness/hooks/rules/orchestrator-no-profile.md` (chosen with `noGateRegistry` of `harness/hooks/gate-paths.mjs`,
   which the guard's merge and push rules read too), `harness/hooks/rules/common.md`, `harness/hooks/rules/shell-claude.md`, `harness/hooks/rules/writing.md`,
-  `harness/hooks/rules/product.md`, `harness/hooks/rules/assistant.md`, `harness/hooks/rules/compaction.md` and `harness/hooks/rules/compaction-assistant.md`. On `PreCompact` it prints the part as
+  `harness/hooks/rules/product.md`, `harness/hooks/rules/assistant.md`, `harness/hooks/rules/assistant-chat.md`, `harness/hooks/rules/compaction.md` and `harness/hooks/rules/compaction-assistant.md`. On `PreCompact` it prints the part as
   plain text, and nothing when the input comes from Codex. A Product Session is the one whose environment has `WORFY_SESSION_KIND=product`,
   which worfy sets when it starts one.
 - `harness/hooks/session-start.mjs`, which asks `bin/profile` for the Project. A Profile may still carry the removed field
@@ -567,6 +590,7 @@ the home folder shown as `~` is `USERPROFILE`. The Gate's launcher is on the [Ga
   and its branch, and `bin/epic-status` for the Tickets and the Epics. In a main checkout without `WORFY_EPIC` or a
   Ticket branch, it runs `harness/hooks/stage-lines.mjs` for the Epics in play. It then runs `bin/ticket root` or
   `bin/wave-brief`.
+- `harness/shims/gh`, `harness/shims/git` and `harness/shims/account.sh`, the account of a folder for the Assistant's chat.
 - `harness/hooks/gh-token-env.mjs`, `harness/hooks/guard.mjs` (with `harness/bin/silent-check`) and
   `harness/bin/worktree-lock`, whose registry is `worktree-sessions/` in the Harness home. A file there goes when
   it has no entries or when none of the tree folders its entries name exists; `worktree-lock prune` removes them at once.
@@ -576,7 +600,7 @@ the home folder shown as `~` is `USERPROFILE`. The Gate's launcher is on the [Ga
 - `harness/hooks/worktree-create.sh` is a draft, and `harness/hooks/hooks.json` does not run it.
 
 Main tests, all shell tests: `harness/hooks/tests/rules-hooks.test.sh`, `harness/hooks/tests/session-hooks.test.sh`,
-`harness/hooks/tests/gh-token-env.test.sh`, `harness/hooks/tests/guard-silent.test.sh`,
+`harness/hooks/tests/gh-token-env.test.sh`, `harness/hooks/tests/gh-account-shims.test.sh`, `harness/hooks/tests/guard-silent.test.sh`,
 `harness/hooks/tests/guard-pipe.test.sh` and
 `harness/bin/tests/harness-home.test.sh`. The eval `harness/evals/status-block/` checks by behaviour that a main Session
 follows the rules. `harness/evals/guard-after-refusal/` checks that after the guard refuses `git reset --hard` over an

@@ -11,7 +11,7 @@
 // src/main/agent/node-sessions.ts, handled in src/main/ipc/sessions.ts (ADR-0006). The events of
 // these Sessions go to every window on `agent.event`, and the `agent.*` channels take their ids.
 import { z } from 'zod'
-import { sessionState } from '../agent/events'
+import { endTasksSchema, sessionState } from '../agent/events'
 import type { LayoutNode } from '../layout/types'
 import { vendorIdSchema, type VendorId } from '../vendors/vendor'
 import { eventChannel, invokeChannel } from './channels'
@@ -124,6 +124,8 @@ export const sessionNodeViewSchema = z.object({
   cwd: z.string().min(1),
   /** The model of the last system/init. */
   model: z.string().nullable(),
+  /** How many background tasks of the Session live now: what Close asks about. Absent: none so far, or an older main. */
+  backgroundTasks: z.number().int().nonnegative().optional(),
   /**
    * Set on a closed view while a restart of worfy cut the Session off and worfy did not continue it by itself
    * (worfy-continuity ticket 05, src/main/agent/continuity.ts): when worfy started again and why it did not continue.
@@ -219,8 +221,11 @@ export const sessionsResumable = invokeChannel(
 /** The views of the Project's live Session Nodes, for a window that opens later. */
 export const sessionsViews = invokeChannel('sessions.views', z.object({ projectId }), z.object({ views: z.array(sessionNodeViewSchema) }), 'project', 'read')
 
-/** Closes the Session behind a Node; refused while a turn runs (Interrupt it first). The Node stays. */
-export const sessionsClose = invokeChannel('sessions.close', z.object({ nodeId }), z.void(), 'project', 'write')
+/**
+ * Closes the Session behind a Node; refused while its turn works (Interrupt it first) and while more background tasks of
+ * it live than `endTasks`, the number the person agreed to end. The Node stays.
+ */
+export const sessionsClose = invokeChannel('sessions.close', z.object({ nodeId, endTasks: endTasksSchema.optional() }), z.void(), 'project', 'write')
 
 /** A view changed; sent to every window. A closed Session's last view has state `closed`. */
 export const sessionsChanged = eventChannel('sessions.changed', sessionNodeViewSchema, 'project', 'read')

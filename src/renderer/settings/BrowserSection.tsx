@@ -12,6 +12,7 @@ import { browserSleepOf, type BrowserSleep, type BrowserSleepChoice } from '../.
 import { Select, type SelectOption } from '../theme/Select'
 import { SettingRow } from './controls'
 import { setAppSettings, useAppSettings } from './useAppSettings'
+import type { SettingsRows } from './search'
 import type { SettingsGroup, SettingsIconName } from './sections'
 
 export const order = 67
@@ -23,6 +24,14 @@ export const MAX_LIVE_LABEL = 'Live browsers at once'
 export const OFFSCREEN_LABEL = 'Sleep when off screen after'
 export const IDLE_LABEL = 'Sleep when unused after'
 export const ZOOM_LABEL = 'Readable from zoom'
+
+/** By the field of the setting. */
+export const searchRows = {
+  maxLive: { label: MAX_LIVE_LABEL, description: 'Each Live Browser is a page process of its own. Opening one more puts to sleep the Browser used longest ago.', words: 'limit memory tabs' },
+  offscreenSeconds: { label: OFFSCREEN_LABEL, description: 'A Browser no window shows at a readable zoom sleeps this long after; a Session driving it keeps it Live.', words: 'suspend timeout' },
+  idleMinutes: { label: IDLE_LABEL, description: 'A Browser without the focus and without a Session’s action sleeps this long after.', words: 'suspend idle timeout' },
+  zoom: { label: ZOOM_LABEL, description: 'Below this zoom of the Canvas a page counts as off screen.', words: 'sleep' },
+} satisfies SettingsRows
 
 const seconds = (value: number): string => (value < 60 ? `${value} s` : value % 60 === 0 ? `${value / 60} min` : `${Math.floor(value / 60)} min ${value % 60} s`)
 const minutes = (value: number): string => (value < 60 ? `${value} min` : value % 60 === 0 ? `${value / 60} h` : `${Math.floor(value / 60)} h ${value % 60} min`)
@@ -54,18 +63,18 @@ export default function BrowserSection() {
   const choose = (choice: BrowserSleepChoice): void => {
     void setAppSettings({ browserSleep: choice }).then(setProblem)
   }
-  const row = (field: keyof BrowserSleep, label: string, description: string) => (
-    <SettingRow label={label} description={description} testId={`settings-browser-${field}-row`}>
-      <Select aria-label={label} value={String(sleep[field])} options={optionsOf(field, sleep[field])} onChange={(value) => choose({ [field]: Number(value) })} data-testid={`settings-browser-${field}`} />
+  const row = (field: keyof BrowserSleep) => (
+    <SettingRow row={searchRows[field]} testId={`settings-browser-${field}-row`}>
+      <Select aria-label={searchRows[field].label} value={String(sleep[field])} options={optionsOf(field, sleep[field])} onChange={(value) => choose({ [field]: Number(value) })} data-testid={`settings-browser-${field}`} />
     </SettingRow>
   )
 
   return (
     <>
-      {row('maxLive', MAX_LIVE_LABEL, 'Each Live Browser is a page process of its own. Opening one more puts to sleep the Browser used longest ago.')}
-      {row('offscreenSeconds', OFFSCREEN_LABEL, 'A Browser no window shows at a readable zoom sleeps this long after; a Session driving it keeps it Live.')}
-      {row('idleMinutes', IDLE_LABEL, 'A Browser without the focus and without a Session’s action sleeps this long after.')}
-      {row('zoom', ZOOM_LABEL, 'Below this zoom of the Canvas a page counts as off screen.')}
+      {row('maxLive')}
+      {row('offscreenSeconds')}
+      {row('idleMinutes')}
+      {row('zoom')}
       {problem !== undefined ? (
         <p role="alert" className="w-setting-row__description" data-testid="settings-browser-problem">
           Not saved: {problem}

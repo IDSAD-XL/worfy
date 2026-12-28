@@ -69,7 +69,9 @@ test('Settings… in the menu opens Settings with General and the version; Esc c
     // General, the choice of the view a new window starts on («Open worfy on», worfy-project-panel ticket 11), the
     // switch of worfy's memory in the version popover (worfy-ui ticket 20) and the choice of when an
     // Epic without work folds into «Older» in the sidebar (worfy-polish ticket 98), on Windows the two switches of the
-    // background (worfy-schedules ticket 11) — then Close, and round to the first row again.
+    // background (worfy-schedules ticket 11) — then Close, and round to the search field (worfy-polish ticket 555) and
+    // the first row again.
+    const searchField = dialog.getByRole('searchbox', { name: 'Search settings' })
     const rows = await sections.count()
     expect(rows).toBeGreaterThan(0)
     for (let row = 0; row < rows; row++) {
@@ -93,6 +95,8 @@ test('Settings… in the menu opens Settings with General and the version; Esc c
     }
     await expect(dialog.getByRole('button', { name: 'Close' })).toBeFocused()
     await snapshotThemes(window, 'settings-focus')
+    await window.keyboard.press('Tab')
+    await expect(searchField).toBeFocused()
     await window.keyboard.press('Tab')
     await expect(sections.first()).toBeFocused()
 
@@ -178,7 +182,8 @@ test('Settings is modal: ⌘K, ⌘F and ⌘↩ do nothing under it, also with th
     const find = window.getByTestId('canvas-find')
     const focusMode = window.getByTestId('focus-mode')
     const sections = dialog.getByRole('navigation', { name: 'Settings sections' }).getByRole('button')
-    /** The app's shortcuts, pressed while Settings is open: none of them does anything. */
+    const searchField = dialog.getByRole('searchbox', { name: 'Search settings' })
+    /** The app's shortcuts, pressed while Settings is open: none reaches the app. ⌘F is the window's own: its search field. */
     const shortcutsDoNothing = async (): Promise<void> => {
       for (const keys of ['ControlOrMeta+k', 'ControlOrMeta+f', 'ControlOrMeta+Enter']) {
         await window.keyboard.press(keys)
@@ -197,9 +202,13 @@ test('Settings is modal: ⌘K, ⌘F and ⌘↩ do nothing under it, also with th
 
     // The focus on the page behind, as after a focused element went away.
     await focusToPage(window, dialog)
+    await window.keyboard.press('ControlOrMeta+f')
+    await expect(searchField).toBeFocused()
+    await focusToPage(window, dialog)
     await shortcutsDoNothing()
+    await focusToPage(window, dialog)
     await window.keyboard.press('Tab')
-    await expect(sections.first()).toBeFocused()
+    await expect(searchField).toBeFocused()
     await focusToPage(window, dialog)
     await window.keyboard.press('Escape')
     await expect(dialog).toHaveCount(0)
@@ -234,7 +243,7 @@ test('Settings is modal: ⌘K, ⌘F and ⌘↩ do nothing under it, also with th
     await expect(machines).toHaveAttribute('aria-current', 'true')
     await expect(dialog.getByRole('heading', { level: 2 })).toHaveText('Machines')
     await snapshotThemes(window, 'settings-over-focus')
-    // Under the window the app's shortcuts do nothing, and focus mode stays as it was.
+    // Under the window the app's shortcuts do not reach the app, and focus mode stays as it was.
     for (const keys of ['ControlOrMeta+k', 'ControlOrMeta+f', 'ControlOrMeta+Enter']) {
       await window.keyboard.press(keys)
       await nextFrame(window)

@@ -15,6 +15,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useReactFlow, useStore } from '@xyflow/react'
 import '../../theme/primitives.css'
+import { kindLabel } from '../../find/search-index'
 import { writeItem } from '../../projects/read-only'
 import { ContextMenu, ContextMenuSeparator, type ContextMenuPoint } from '../../theme/kit/ContextMenu'
 import { MenuItem } from '../../theme/kit/Menu'
@@ -23,6 +24,7 @@ import { activeProject, useProjects, useReadOnly } from '../../projects/useProje
 import { nodeTypes, type NodeType } from '../nodes'
 import { useRepack } from '../arrangement-record'
 import { useRepackRequests } from '../sources/epics'
+import { applySaid } from '../said-refusal'
 import { useTidyUp, useTidyUpRequests, useTreeBlocks } from '../tidy'
 import { createItems, newNodeData } from './create-items'
 import { useLayoutOps } from '../useLayout'
@@ -70,7 +72,7 @@ function ProjectCanvasMenu({ projectId, root }: { projectId: string; root: strin
     if (opened === null) return
     const { x, y } = flow.screenToFlowPosition({ x: opened.x, y: opened.y })
     close()
-    void ops.apply({ op: 'create', node: { kind: type.kind, x, y, w: type.defaultWidth, h: type.defaultHeight, data: newNodeData(type.kind, projectId) } })
+    void applySaid(ops, { op: 'create', node: { kind: type.kind, x, y, w: type.defaultWidth, h: type.defaultHeight, data: newNodeData(type.kind, projectId) } }, `create the ${kindLabel(type.kind)}`)
   }
 
   return (

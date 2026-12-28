@@ -30,6 +30,7 @@
 .w-acc-error {
   color: var(--blocked-text);
   font-size: var(--text-12);
+  overflow-wrap: anywhere;
 }
 .w-acc__panes {
   flex: 1;

@@ -86,7 +86,7 @@ const run = (recipe: ConnectorRecipe, kind: SourceCheckKind, fake: Fake, log: st
   sourceCheckRun(recipe, {
     listConnectors: () => Promise.resolve(connectorsOf(listed)),
     ask: (spec, text) => askConnector(fake.start, spec, text, { settleMs: 0, pollMs: 0 }),
-    core: { ingest: () => null as never },
+    core: { ingest: () => null, rewrite: () => undefined },
     ledger: { noteCall: () => undefined },
     projects: () => [],
     log: (line) => log.push(line),

@@ -24,7 +24,6 @@
  */
 import { Popover as BasePopover } from '@base-ui/react/popover'
 import { useCallback, useEffect, useEffectEvent, useRef, type HTMLAttributes, type KeyboardEvent, type MouseEvent, type ReactElement, type ReactNode, type RefObject } from 'react'
-import { PASS_ESCAPE_ATTRIBUTE } from '../open-layers'
 import { layerStyle, useKitLayer, type KitCloseReason, type LayerName } from './layer'
 import './popover.css'
 
@@ -85,12 +84,6 @@ export interface PopoverProps {
    */
   onDismiss?: (reason: DismissReason) => boolean
   /**
-   * An Esc pressed outside the popup is first the field's that has the focus: the chat's message field
-   * interrupts the running turn with it (`escapeBelongsToPopup`, theme/open-layers.ts, skips this
-   * popup). Only an Esc that no field took reaches the popover, as `onDismiss('escape-outside')`.
-   */
-  passOutsideEscape?: boolean
-  /**
    * Props of the popup the place needs: its own keys, its drag and drop, its data attributes. Its
    * `onKeyDown` runs before the kit's: an Esc it marks handled leaves the popover open.
    */
@@ -123,7 +116,6 @@ export function Popover({
   initialFocus,
   finalFocus,
   onDismiss,
-  passOutsideEscape = false,
   popupProps,
 }: PopoverProps) {
   const close = useCallback(
@@ -183,7 +175,7 @@ export function Popover({
     }
     // An Esc pressed outside the popup and its trigger reaches Base UI only in its listener on the
     // document, after every React handler. One press, one action: a field that took it (the message
-    // field interrupting a turn) leaves the popover open; otherwise its place is asked.
+    // field closing its slash menu) leaves the popover open; otherwise its place is asked.
     if (!next && details.reason === 'escape-key' && target instanceof Element && !popup.current?.contains(target) && !triggerElement.current?.contains(target)) {
       if (details.event.defaultPrevented || (onDismiss !== undefined && !onDismiss('escape-outside'))) {
         details.cancel()
@@ -213,7 +205,6 @@ export function Popover({
             onKeyDown={onKeyDown}
             {...(initialFocus !== undefined ? { initialFocus: initialFocus === 'popup' ? popup : initialFocus } : {})}
             finalFocus={returnFocus}
-            {...(passOutsideEscape ? { [PASS_ESCAPE_ATTRIBUTE]: '' } : {})}
             {...(inNode ? { onClick: keepFromNode, onDoubleClick: keepFromNode } : {})}
           >
             {children}

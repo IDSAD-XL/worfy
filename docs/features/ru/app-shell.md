@@ -33,14 +33,14 @@ failed to render» (или «This tab…», «This view…») с сообщен�
 Колонка слева в окне, шириной 264 пикселя, пока не потянешь её правый край (worfy-polish ticket 158). Сверху вниз:
 
 - **Полоса** высотой с toolbar. На macOS слева на ней стоят кнопки окна. Дальше идёт надпись «worfy», а у правого края —
-  кнопка, которая скрывает sidebar (⌘B, Ctrl+B на Windows). Перетаскивание полосы двигает окно.
+  кнопка «Collapse sidebar» (⌘B, Ctrl+B на Windows). Перетаскивание полосы двигает окно.
 - **Project switcher** — отдельная строка под полосой, шириной с sidebar: название того, что показывает sidebar, и шеврон на
   её правом конце. Длинному имени Project-а отдана вся строка.
 - **Rail** — колонка иконок, по одной на секцию: первым Assistant, своим цветом и над чертой, затем Projects, Sessions,
   Pull requests, Acceptance, Pipeline, Epics, ADR, а внизу
   Health check, Machines и Settings. Под секциями верхней группы, после тонкой линии, стоят View button-ы зоны Sidebar, по
   умолчанию Pull requests, Jira и Acceptance (см. [View buttons](#view-buttons)). У выбранной секции акцентная полоса. На иконке секции есть badge, который виден, пока
-  открыта другая секция: число занятых Session-ов в Project-ах, которые показывает switcher, цветом работы; число pull
+  её панели нет на экране, то есть открыта другая секция или sidebar свёрнут: число занятых Session-ов в Project-ах, которые показывает switcher, цветом работы; число pull
   request-ов, которым нужны вы (review, ответ или исправление); число проверок в Ready to check вида
   [Acceptance](acceptance.md), цветом работы; точка, пока Ticket в работе заблокирован или кого-то ждёт; и точка Linked machine-ов.
 - **Панель** рядом с rail. Она показывает одну секцию: её название, какие Project-ы она показывает, её собственные кнопки и её
@@ -52,15 +52,30 @@ sidebar сразу. Ширина сохраняется один раз, ког�
 drag начался, и ничего не сохраняет. Полоса — позиция в порядке Tab: ← и → двигают край на 16 пикселей, Home и End — к
 пределам, и клавиша, которая сдвинула край, сохраняет. Двойной щелчок возвращает 264 пикселя. Нажатие без движения,
 drag, вернувшийся к началу, и клавиша у предела ничего не сохраняют; drag отменяется и когда окно теряет фокус, и при
-следующем нажатии, если отпускание было пропущено, и когда sidebar прячут посреди drag. Ширина — от 220 до 640 пикселей и не больше,
+следующем нажатии, если отпускание было пропущено, и когда sidebar сворачивают или скрывают посреди drag. Ширина — от 220 до 640 пикселей и не больше,
 чем оставляет остальному окну 480 пикселей; более узкое окно только показывает sidebar уже, но не уже 264 пикселей, а
 более широкое снова показывает сохранённую ширину. Ширина одна на Machine, одна для обычного вида и focus mode, и
-sidebar, показанный снова после скрытия, возвращается с ней. Она считается в пикселях страницы, поэтому масштаб
+sidebar, открытый снова после сворачивания или скрытия, возвращается с ней. Она считается в пикселях страницы, поэтому масштаб
 интерфейса увеличивает её так же, как остальное окно.
 
 Rail — одна позиция в порядке Tab. ↑ и ↓ ходят по нему и заворачивают по кругу, Home и End ведут к его концам, а секция под
 фокусом открывается сразу. Открытая секция запоминается для окна. Окно, в котором секцию ещё не выбирали, открывается на
 Projects, а не на Assistant-е над ними.
+
+**Свёрнутый sidebar.** ⌘B и кнопка «Collapse sidebar» оставляют rail на месте и убирают остальное: панель, Project switcher
+и полосу, за которую тянут ширину. Toolbar тогда занимает всю ширину окна, слева в нём кнопка «Expand sidebar», а rail
+шириной 48 пикселей стоит под ним до footer-а. Расстояние от иконок до левого края окна не меняется.
+
+- **Клик по иконке** секции открывает sidebar на этой секции. Клик по иконке уже открытой секции сворачивает sidebar, только
+  в обычном виде.
+- **Выбранной иконки нет,** пока sidebar свёрнут, и число или точка видны у каждой секции, у открытой последней тоже.
+- **Клавиши.** ↑, ↓, Home и End двигают только фокус; Enter или пробел открывает секцию под ним.
+- **Фокус** не теряется: из панели, switcher-а и с полосы ширины он переходит на иконку секции, которая была открыта, а на
+  иконке остаётся в обе стороны.
+- View button-ы, карточка Assistant-а у его иконки, tooltip-ы, Health check и Settings работают как в открытом sidebar. Секции
+  остаются смонтированными, поэтому набранное в секции на месте, когда sidebar открывают.
+
+Целиком, вместе с rail, sidebar скрывается только в [focus mode](focus-mode.md), у которого свой ответ.
 
 **[Assistant](assistant.md)** (worfy-assistant, Ticket 14) — отдельная секция: что ждёт во всех Project-ах этой Machine, у каждого пункта
 причина, источник и обязанность, и кнопки Open, Prepare, Snooze и Dismiss; like и dislike на каждом его сообщении; journal
@@ -140,6 +155,11 @@ Project-ам, поэтому клик не открывает Project. Когд�
 Badge её rail — число Ready to check в Project-ах, которые показывает switcher: при «All Projects» это число, которое
 считает View button Acceptance.
 
+**Секция Sessions** показывает live Session-ы, а под ними законченные Session-ы открытого Project-а в группе «Finished», каждую
+с Archive: см. [Session](sessions.md#session). «New session» и «Product Session» сразу открывают новую Session.
+Когда sidebar уже 264 пикселей, «All Projects» или имя Project-а занимает свою строку под заголовком, а кнопки, которым не
+хватает места рядом, стоят друг под другом, и всё читается целиком.
+
 В группе другого Project-а Session показывает имя, которое ей даёт Claude Code, иначе «Session <id>», и «terminal» или
 «desktop». Canvas того Project-а не читается, поэтому его Session-ы worfy там не помечены «worfy». «New session», «Product
 Session» и History работают с открытым Project-ом.
@@ -148,10 +168,10 @@ Session» и History работают с открытым Project-ом.
 окне. Когда switcher стоит на одном Project-е, а Project не открыт, секции показывают все Project-ы. Без открытого Project-а
 Epics, Sessions и ADR сохраняют заголовок и пишут «Open a Project to see its …».
 
-Пока sidebar скрыт, кнопка, которая показывает его снова, стоит слева в toolbar. В focus mode эта кнопка есть в панели focus
-mode, а в полосе sidebar её нет. Фокус клавиатуры следует за кнопкой: после скрытия из полосы фокус на кнопке toolbar, после
-показа из toolbar — на кнопке в полосе. Заголовок toolbar называет только открытый Project, пока sidebar показывает надпись
-worfy («No Project open», если Project не открыт), и «worfy — <Project>», пока sidebar скрыт.
+Пока sidebar свёрнут, кнопка, которая открывает его снова, стоит слева в toolbar. В focus mode кнопка, которая скрывает и
+показывает sidebar целиком, есть в панели focus mode, а в полосе sidebar её нет. Фокус клавиатуры следует за кнопкой: после
+сворачивания из полосы фокус на кнопке toolbar, после открытия из toolbar — на кнопке в полосе. Заголовок toolbar называет только открытый Project, пока sidebar показывает надпись
+worfy («No Project open», если Project не открыт), и «worfy — <Project>», пока sidebar свёрнут.
 
 ### How it works
 
@@ -175,7 +195,7 @@ Session Project-а внутри открытого перечисляется и
 Project, который хранится только на этой Machine. Pull request-ы main берёт из PR inbox в том виде, в каком он прочитан
 последним, поэтому сам не делает запросов к GitHub. Ожидания он берёт из Stage-ей, которые уже вычисляет для окон. Окно
 подписывается один раз и остаётся подписанным, пока не закроется. ADR других Project-ов читаются один раз через `docs.adrs`,
-каждый раз, когда секция ADR появляется в панели, без watcher-а. Следят только за документами открытого Project-а.
+каждый раз, когда секция ADR появляется в панели или свёрнутый sidebar открывают на ней, без watcher-а. Следят только за документами открытого Project-а.
 
 ### Implementation
 
@@ -196,7 +216,7 @@ Project, который хранится только на этой Machine. Pul
 | Что показывает часть, которая не смогла отрисоваться | `src/renderer/shell/ErrorBoundary.tsx`, `src/renderer/shell/error-boundary.css`; стоит в `Sidebar.tsx`, `AppShell.tsx`, `src/renderer/assistant/AssistantPanel.tsx` и `src/renderer/main.tsx` |
 | Записи секций в rail | `src/renderer/shell/registry.ts` |
 
-Главные test-ы: `test/unit/sidebar-scope.test.tsx`, `test/unit/error-boundary.test.tsx`, `test/unit/sidebar-resize.test.tsx`, `test/e2e/sidebar-resize.spec.ts`, `test/unit/assistant-window.test.ts`, `test/unit/assistant-panel.test.tsx`, `test/unit/assistant-speech.test.tsx`, `test/unit/assistant-intro.test.ts`, `test/unit/assistant-offer.test.tsx`, `test/e2e/assistant.spec.ts`, `test/unit/sidebar-section.test.tsx`, `test/unit/health-rail-button.test.tsx`, `test/unit/acceptance-section.test.tsx`, `test/e2e/sidebar-rail.spec.ts`,
+Главные test-ы: `test/unit/sidebar-scope.test.tsx`, `test/unit/sidebar-collapse.test.tsx`, `test/unit/error-boundary.test.tsx`, `test/unit/sidebar-resize.test.tsx`, `test/e2e/sidebar-resize.spec.ts`, `test/unit/assistant-window.test.ts`, `test/unit/assistant-panel.test.tsx`, `test/unit/assistant-speech.test.tsx`, `test/unit/assistant-intro.test.ts`, `test/unit/assistant-offer.test.tsx`, `test/e2e/assistant.spec.ts`, `test/unit/sidebar-section.test.tsx`, `test/unit/health-rail-button.test.tsx`, `test/unit/acceptance-section.test.tsx`, `test/e2e/sidebar-rail.spec.ts`,
 `test/e2e/sidebar-sections.spec.ts`.
 
 ## View buttons
@@ -252,9 +272,9 @@ rail не входит в секции, по которым ходят ↑ и �
 видны в окне шире 1100 пикселей; при 1100 и меньше кнопка показывает иконку и badge, а её tooltip её называет. На rail
 кнопка всегда показывает только иконку.
 
-**Скрытый sidebar.** Пока sidebar скрыт (⌘B), rail не рисуется, и его View button-ы стоят в конце группы toolbar-а после
-тонкой линии. Layout не меняется. Их меню и клавиши работают как на rail (⌥← и ⌥→ двигают их в порядке rail), но
-бросить на них кнопку при drag нельзя.
+**Свёрнутый sidebar.** В [свёрнутом sidebar](#sidebar) rail остаётся, и его View button-ы остаются на нём: меню, клавиши и
+drag работают как в открытом. Только там, где rail нет, то есть при скрытом sidebar в focus mode, их место — конец группы
+toolbar-а после тонкой линии, и там их закрывает слой focus mode.
 
 **Focus mode.** Слой [focus mode](focus-mode.md) закрывает toolbar вместе с main area. View button-ы rail и footer-а не
 реагируют, пока он включён: вид под слоем не виден, поэтому переключать нечего. Version chip footer-а продолжает работать.
@@ -264,8 +284,8 @@ rail не входит в секции, по которым ходят ↑ и �
 - **Меню.** Правый клик по View button, клик двумя пальцами по touchpad или Shift+F10 на кнопке в фокусе открывает её
   меню. Под заголовком «Move to» идут **Header**, **Sidebar** и **Footer** — выбор одного из трёх: зона, где стоит
   кнопка, отмечена и неактивна. «Move to» — заголовок, а не подменю. Дальше идут линия и **Reset layout**, неактивный,
-  пока layout по умолчанию. Move to ставит кнопку в конец этой зоны, и фокус переходит за ней туда. Пока sidebar скрыт,
-  Sidebar ставит её в конец rail, и она показывается в конце toolbar-а после линии.
+  пока layout по умолчанию. Move to ставит кнопку в конец этой зоны, и фокус переходит за ней туда, на rail
+  свёрнутого sidebar тоже.
 - **Клавиши.** ⌥← и ⌥→ в toolbar и footer-е, ⌥↑ и ⌥↓ на rail двигают кнопку в фокусе внутри её зоны, и фокус остаётся
   на ней. У края зоны клавиши ничего не делают: в другую зону кнопку переносят только меню или drag. Клавиша, нажатая
   снова до того, как прошлое перемещение сохранено, шагает дальше от места, которое просило это перемещение.
@@ -331,41 +351,69 @@ Drag — нативный HTML5 drag and drop, без библиотеки, ка
 
 ### Behaviour
 
-Слева в виде Jira, под полем **Key or link** и группой **In work**, стоит группа **Open epics**: epic-и site, которые не
-закрыты, поэтому искать key никому не нужно. Сначала идут те, у которых человек — assignee, reporter или watcher, потом
-остальные; новые, по времени создания, сверху. В строке — заголовок, key, статус словами команды и время последнего
-изменения; нажатие открывает epic так же, как его key в поле. Epic In work стоит только в той группе. Epic узнаётся по
-уровню его типа в Jira, а открытый — по категории его статуса: команда может называть и то и другое как хочет.
+Слева в виде Jira, под полем **Key, link or words** и группой **In work**, стоит группа **Open epics**, поэтому искать key
+никому не нужно. У её переключателя две стороны:
 
-Список читается, когда открывается вид, когда закрываются настройки, которые открыл этот вид, и по **Refresh**; по
-таймеру — никогда. Первый Start work выбирает site Project-а, и после него список читается ещё раз в трёх случаях:
+- **Mine**, она стоит первой: открытые epic-и, у которых человек — assignee, и те, в которых на него назначена хотя бы одна
+  открытая issue: сам epic часто ничей. Строка epic-а, который не назначен на человека, говорит, почему он здесь:
+  «2 of your issues». Reporter и watcher не считаются.
+- **All**: все epic-и site, которые не закрыты.
+
+Выбор один на все Project-ы окна; после перезапуска worfy снова стоит Mine. Когда в Mine нет ни одного epic-а, группа так и
+говорит и предлагает **Show all**.
+
+Новые epic-и, по времени создания, сверху. В строке — заголовок, key, статус словами команды и время последнего изменения;
+нажатие открывает epic так же, как его key в поле. Epic In work стоит только в той группе. Epic узнаётся по уровню его типа
+в Jira, а открытый — по категории его статуса: команда может называть и то и другое как хочет.
+
+**Поиск по словам.** Слова в поле, а потом Enter или **Search**, ищут открытые epic-и всего site по заголовку, что бы ни
+стояло в переключателе. Epic найден, когда с каждого из слов начинается какое-нибудь слово его заголовка. Коротких
+слов, например «the» и «of», в индексе Jira нет: рядом с целыми словами они пропускаются, а одни не находят ничего. Поэтому, когда среди
+слов есть короткое, недописанным может быть только последнее: «export of rep» находит «Export of reports», а «exp of reports» — нет. Слово с апострофом тоже
+нужно целиком: «customer's». Буквы «ё» и «е» для Jira разные: «отчет» не находит «отчёт».
+
+Найденное стоит на месте списка, под «Found:» и самими словами; **Clear** или Esc возвращает список. Пока человек печатает,
+ничего не ищется. Key или адрес в том же поле открывает свою issue, и на кнопке тогда стоит **Open**. Адрес может стоять без
+`https://`: в нём нет пробелов, а перед первым `/` есть точка или порт; «search/browse» — это слова. Слово, похожее на key,
+например `utf-8`, принимается за key: наберите `utf 8`. Знаки только разделяют слова, а emoji не ищется. Поиск берёт не
+больше 40 слов и 255 знаков, чтобы заголовок можно было вставить целиком, без табуляции и переноса строки.
+
+Список читается, когда к нему впервые перешли, ещё раз — когда вид открыт снова или закрыты настройки, которые он открыл,
+и по **Refresh**; по таймеру — никогда. Первый Start work выбирает site Project-а, и после него список читается ещё раз в трёх случаях:
 чтение не удалось и продолжать не с чего, в списке не было ни одного epic-а или неизвестно, с этого ли он site. Строки
 site, о котором известно, что он другой, уходят сразу; пока site неизвестен, строки остаются, пока не появится новый
 список. **Show more** читает следующую страницу. Когда на странице только epic-и, которые уже показаны, worfy читает
-дальше, не больше пяти страниц. Epic, который открыли после того, как его закрыли в Jira, уходит из списка.
+дальше, не больше пяти страниц. Epic, который открыли после того, как его закрыли в Jira, уходит из списков.
 
 Когда Jira не отвечает, группа говорит почему и предлагает **Try again**, а при закончившемся входе —
 **Sign in to Jira**. Прочитанное остаётся, и issue по-прежнему открывается по key. **Try again** продолжает с места, где
-чтение остановилось; если Jira отказала в этой странице или ничего ещё не прочитано, он начинает заново. Когда открытых
-epic-ов нет, группа так и говорит.
+чтение остановилось; если Jira отказала в этой странице или ничего ещё не прочитано, он начинает заново. Сбой одного
+списка под другим не стоит. Когда показать нечего, группа так и говорит, а поиск называет то, что искал.
 
 Правая сторона вида тоже говорит об этом, когда сбой останавливает не только список: Jira не отвечает или просит
 подождать, вход закончился, tool закрыт. Открытый epic там остаётся, а строка уходит, когда Jira снова отвечает списку.
 У вызова правой стороны, который не удался, своя строка.
 
-**Ограничения.** Epic-а, который этому аккаунту не виден, в списке нет. У site без уровней типов списка нет, и группа
+**Ограничения.** Epic подзадачи Mine не ищет: подзадача стоит под story, а считается только то, под чем issue стоит прямо.
+Mine смотрит не больше 500 самых новых открытых issue человека, пятью страницами; если их больше, строка под списком
+говорит, сколько она посмотрела. Epic-а, который этому аккаунту не виден, в списке нет. У site без уровней типов списка нет, и группа
 говорит, что issue открывается по key. У входа, который ведёт на несколько site, списка нет до первого Start work,
 который выбирает site. Окно на Linked machine Jira пока не показывает.
 
 ### How it works
 
-Список есть только в памяти окна: из него ничего не записывается, и ни одна модель его не получает. Заголовки показаны
+Списки есть только в памяти окна: из них ничего не записывается, и ни одна модель их не получает. Заголовки показаны
 такими, какими их даёт Jira, как и в In work: Masking стоит перед моделью, а не перед человеком за Machine этого
 Project-а.
 
-- Два поиска, один за другим: свои открытые epic-и человека, потом все открытые; окно отбрасывает то, что у него уже
-  есть. Их текст — константа в коде, и ничего из набранного человеком в него не попадает. В каждом ответе worfy ещё раз
-  проверяет уровень и категорию.
+- Mine — это два поиска: открытые issue, назначенные на человека, чтобы узнать, под чем стоит каждая, потом открытые epic-и,
+  которые назначены на него или имеют один из этих key. «Show more» продолжает только второй. All и поиск по словам — один
+  поиск. В каждом ответе worfy ещё раз проверяет уровень и категорию.
+- Все эти поиски составляет одно место в коде. Из ответа Jira в них попадает только key правильного вида, из набранного
+  человеком — только слова: буквы, цифры и знаки внутри слова, строчными буквами и в кавычках. У поиска три формы, соединённые OR: недописано каждое слово, только последнее, ни одного. Слова уходят в Jira и больше
+  никуда: ни в файл, ни в журнал worfy их не пишет.
+- Ответ попадает в тот список, для которого его просили, даже если человек перешёл к другому. Ответ на поиск, который
+  закрыли или заменили другим, отбрасывается.
 - Вызовы стоят в одной очереди Integration, и пауза, о которой просит Jira, действует и здесь. Между двумя своими
   вызовами список пропускает вперёд epic, который запросили по key или через Start work: issue, его story и поля
   команды, а у epic-а не In work и его страницы, не больше 50. Вызов, который уже идёт, не обрывается: epic его ждёт, не
@@ -380,8 +428,9 @@ Project-а.
 | Что | Где |
 |---|---|
 | Группа | `src/renderer/jira/OpenEpics.tsx`, внутри `src/renderer/jira/JiraView.tsx` |
-| Поиски и их страницы | `src/main/jira/open-epics.ts`; форма ответа — `src/main/jira/client.ts` |
+| Поиски, их JQL и страницы | `src/main/jira/open-epics.ts`; форма ответа — `src/main/jira/client.ts` |
 | Чья очередь и что делает смена места | `src/main/jira/pace.ts`, `src/main/jira/link.ts` |
+| Поле и что в нём key, адрес или слова | `src/renderer/jira/JiraView.tsx`, `src/shared/jira/types.ts`, `src/shared/jira/open-epics.ts` |
 | Канал `jira.openEpics` и как складываются страницы | `src/shared/ipc/jira.ts`, `src/shared/jira/open-epics.ts` |
 
 Test-ы: `test/contract/jira-open-epics.test.ts`, `test/unit/jira-open-epics-view.test.tsx`.
@@ -549,19 +598,20 @@ Test-ы: `test/contract/jira-triage.test.ts`, `test/unit/jira-triage.test.ts`, `
 одновременно идёт одно: Triage или Research, — и Research у него один. Вопросы самого Triage уступают место вопросам
 Research.
 
-Результат — простой список. Ответить в нём пока ни на что нельзя:
+Результат — экран, на котором человек отвечает на вопросы:
 
 - **Одно предложение**: что люди смогут делать, когда epic готов.
-- **The whole epic**: от скольких до скольких Ticket-ов и от скольких до скольких изменённых строк исходного кода, и на
-  чём это основано. Верхняя граница строк вдвое больше той, что назвала модель, потому что каждый диапазон в испытаниях,
+- **Объём**: шкала с диапазоном изменённых строк исходного кода на весь epic («the whole epic»), под ней — от скольких до
+  скольких Ticket-ов и на чём это основано. Верхняя граница строк вдвое больше той, что назвала модель, потому что каждый диапазон в испытаниях,
   который промахнулся, лежал ниже правды; Ticket-ы показаны так, как она сказала. Одного числа, даты и вероятности
   успеха здесь не бывает.
 - **Tests**: сколько строк test-ов приходилось в прошлых изменениях этого Project-а на строку исходного кода, от одного
   числа до другого. Когда git говорит об этом слишком мало, то есть изменений меньше примерно 50 или в них одни
   документы, здесь стоит «not estimated» и то, что показали испытания: от 0.25 до 7 раз.
-- **Questions to you**: у каждого причина и место, два или три ответа и что следует из каждого. Один из них помечен
-  «proposed». «To answer before ST-4» называет story, которые ждут ответа. Первыми идут пожелания текста ослабить права,
-  проверки или test-ы, без ответов на выбор.
+- **Decide**: вопросы, сверху — на сколько уже есть ответ, «2 of 7». Открыт один: у него причина и место, два или три
+  ответа и что следует из каждого. Один из них помечен «proposed». У каждого вопроса есть ещё **Ask the team** и
+  **Other answer** со своим текстом. Первыми стоят вопросы, ответа на которые ждёт story. Для пожеланий текста ослабить
+  права, проверки или test-ы worfy ничего не предлагает; они стоят после них.
 - **Stories**: каждая story epic-а со своим классом, S, M, L или XL, с тем, что идёт до неё, с её местом в коде и с
   пометкой, если в Jira у неё есть только заголовок. Что значат классы, сказано один раз сверху; числа строк у story
   нет. Story, о которой модель ничего не сказала, — XL и говорит об этом.
@@ -704,7 +754,7 @@ Command palette. Settings, открытые поверх неё по ⌘,, ле�
 | Группа | Строки |
 |---|---|
 | Action | New session; New Product Session; «New …» на каждый пункт меню Canvas; Tidy up; Arrange by Epic; Re-pack; Archive finished sessions now; Process gate queue; Add habit… ([Habits](habits.md#the-habits-chip)); Run wave `<epic>`; Run all accepted; Ship ticket `<epic>/<NN>`; Open changes `<epic>/<NN>`; Resolve conflicts, Fix checks и Address comments `<owner>/<repo>#<N>`; Reconnect machine…; Remove machine…; Update worfy; Restart now, пока Update ждёт тишины |
-| View | Switch to Canvas; Switch to Session; Pipeline board; Open Run history, при открытом Project-е; Pull requests, при открытом Project-е; Jira, при открытом Project-е; Library, при открытом Project-е; Open code story; Open epic overview; Acceptance; Schedules; First-run checks; Health check; Getting started; Settings…; Keyboard shortcuts; worfy Guide; Guide: `<Topic>` на каждый Topic; Show only tag `<tag>`; Show all Nodes |
+| View | Switch to Canvas; Switch to Session; Pipeline board; Open Run history, при открытом Project-е; Pull requests, при открытом Project-е; Jira, при открытом Project-е; Library, при открытом Project-е; Open code story; Open epic overview; Acceptance; Schedules; First-run checks; Health check; Getting started; Settings…; Search settings; Keyboard shortcuts; worfy Guide; Guide: `<Topic>` на каждый Topic; Show only tag `<tag>`; Show all Nodes |
 | Project | Switch to project `<name>` на каждый другой Project |
 | Go to | Orchestrator; каждый Epic, Ticket и ADR; каждый Node из Layout, кроме тех, что worfy рисует из workflow, и binding anchor-ов |
 | Manual check | Каждая неотмеченная ручная проверка Ticket-а. Эти строки появляются только после ввода |
@@ -717,6 +767,8 @@ Command palette. Settings, открытые поверх неё по ⌘,, ле�
 
 - Process gate queue: только на Machine, которой Profile даёт роль `serve` в cross-machine gate. В её подробностях число
   ждущих PR и возраст самого старого.
+- New session и New Product Session: новая Session открывается в Session view с фокусом в поле ввода
+  ([Session](sessions.md#session)).
 - Run wave и Ship ticket: только там, где у Epic frame или Ticket-а есть эта кнопка.
 - Open changes `<epic>/<NN>`: для Ticket-а с веткой worktree, строкой `Branch:` или в работе, с Ticket-ом в подробностях.
   Строка открывает [вид Changes](changes.md#the-changes-view) Ticket-а во всё окно, как кнопка Changes карточки;
@@ -734,8 +786,8 @@ Command palette. Settings, открытые поверх неё по ⌘,, ле�
   update или проверяет, есть ли он; подробности строки говорят, что именно: см. [Updates](updates.md).
 
 Строка «Go to» показывает Canvas и центрирует его на Node-е. Архивный или скрытый Node сначала возвращается. Ticket в свёрнутом
-frame центрирует этот frame. Строка ADR открывает этот ADR только для чтения и не двигает Canvas. При скрытом sidebar ADR
-откроется, когда sidebar покажут. Строка Orchestrator открывает Session view и запускает Orchestrator, если он не работает.
+frame центрирует этот frame. Строка ADR открывает этот ADR только для чтения и не двигает Canvas. При свёрнутом sidebar
+он открывается тоже; при sidebar, скрытом в focus mode, откроется, когда sidebar покажут. Строка Orchestrator открывает Session view и запускает Orchestrator, если он не работает.
 «Acceptance» открывает вид [Acceptance](acceptance.md), с Project-ом и без. Строка Manual check открывает вид Acceptance на
 своём пункте, когда пункт есть в его очереди, а иначе ведёт к своему Ticket-у; она ничего не отмечает. Выбор строки «In transcripts» открывает эту Session в Session
 view.
@@ -822,7 +874,7 @@ wave, Run all accepted, Ship ticket, Fix checks, Resolve conflicts и Address co
 |---|---|---|---|
 | Window | Search or run a command | ⌘K | Ctrl+K |
 | Window | Settings | ⌘, | Ctrl+, |
-| Window | Hide or show the sidebar | ⌘B | Ctrl+B |
+| Window | Collapse or open the sidebar | ⌘B | Ctrl+B |
 | Window | Keyboard shortcuts | ⌘/ | Ctrl+/ |
 | Window | Keyboard shortcuts, вне текстового поля | ? | ? |
 | Window | Bigger, Smaller, Actual size интерфейса | ⌥⌘=, ⌥⌘-, ⌥⌘0 | Ctrl+Alt+=, Ctrl+Alt+-, Ctrl+Alt+0 |
@@ -836,13 +888,15 @@ wave, Run all accepted, Ship ticket, Fix checks, Resolve conflicts и Address co
 | Find | Find on the Canvas, а также в Session | ⌘F | Ctrl+F |
 | Find | Next match, Previous match | Enter, ⇧Enter | Enter, Shift+Enter |
 | Find | Close the find bar | Esc | Esc |
+| Find | Search settings, в окне Settings | ⌘F | Ctrl+F |
 | Session | Back to what started the Subagent | ⌘[ | Ctrl+[ |
+| Session | Next Session tab, Previous Session tab | ⌃Tab, ⌃⇧Tab | Ctrl+Tab, Ctrl+Shift+Tab |
 | Session | Send the message, New line | ⏎, ⇧⏎ | Enter, Shift+Enter |
-| Session | Interrupt the turn | Esc | Esc |
 | Session | Earlier and later messages | ↑↓ | ↑↓ |
 | Session | Choose the slash command | ⏎ | Enter |
 | Session | Comment on the text selected in an answer | ⇧⌘M | Ctrl+Shift+M |
 | Session | Save the comment | ⌘↩ | Ctrl+Enter |
+| Session | Send the answers of a poll | ⌘↩ | Ctrl+Enter |
 | Terminal | Command request (zsh с Terminal AI) | ⌘I | нет |
 
 Клавиши zoom отзываются ещё на `+` и `_`.
@@ -857,7 +911,8 @@ accelerator-ов меню приложения. Settings → Shortcuts пока�
 BÉPO. В раскладке другого алфавита буква берётся по месту клавиши: кириллическая буква на клавише K — это K. `[` у Back тоже читается
 по месту, когда в раскладке там буква. Для прочей пунктуации Shift не считается, потому что он только выбирает символ: `?` работает
 там, куда его ставит раскладка. Нажатие с зажатым другим модификатором не совпадает ни с одной записью: это Ctrl на macOS и клавиша
-Windows на Windows.
+Windows на Windows. Только вкладки Session и на macOS стоят на Ctrl, а внутри терминала их клавиши остаются у shell-а в обеих
+системах.
 
 #### Windows
 
@@ -916,7 +971,8 @@ Windows на Windows.
 - **Bigger и Smaller** меняют масштаб интерфейса Machine на десятую, от 80 % до 150 %, а **Actual size** ставит 100 %, во всех окнах.
   Они стоят там, где пункты zoom у Electron, и не меняют масштаб одного окна. Их клавиши содержат ⌥ (Alt), потому что ⌘= и ⌘- меняют
   масштаб Canvas. Bigger отключён на 150 %, Smaller на 80 %, также когда масштаб изменён в Settings.
-- **Toggle Sidebar** (⌘B) скрывает или показывает sidebar, где бы ни был фокус. Единственное исключение — внутри Terminal на Windows,
+- **Toggle Sidebar** (⌘B) сворачивает sidebar до rail или открывает его, где бы ни был фокус; в focus mode скрывает sidebar целиком
+  или показывает. Единственное исключение — внутри Terminal на Windows,
   см. ниже. У обычного вида и focus mode отдельные ответы, и переключатель меняет ответ того, что сейчас показывает окно, для которого
   выбран пункт. Оба ответа — настройки Machine: все окна в этом режиме следуют за ними, и ответы переживают перезапуск. Кнопка в toolbar
   и в панели focus mode делает то же.
@@ -973,9 +1029,9 @@ machine, открывает Settings своей Machine.
 
 Settings — это настройки самого worfy на этой Machine. Окно открывается из «Settings…» меню приложения (⌘,) и из Command palette. Оно
 модальное, с разделами в колонке слева, под заголовками четырёх групп: App, Agents, Workflow и Workspace. У каждой строки
-перед именем стоит иконка. Колонка прокручивается, когда строки выше окна. Esc или Close закрывает его, и фокус
+перед именем стоит иконка. Список прокручивается под полем поиска, когда строки выше окна. Esc или Close закрывает его, и фокус
 возвращается туда, где был; при несохранённых правках Pipeline окно сначала спрашивает ([Workflow](workflow.md)). ↑ и ↓ ходят по разделам из одной группы в следующую, а Tab идёт по кругу по элементам окна.
-Заголовок группы — это подпись: он не принимает ни клика, ни фокуса. Пока оно открыто, ⌘K, ⌘F и ⌘↩ ничего не делают. Нажатие рядом с окном оставляет его открытым,
+Заголовок группы — это подпись: он не принимает ни клика, ни фокуса. Пока оно открыто, ⌘K и ⌘↩ ничего не делают, а ⌘F ставит фокус в поле поиска. Нажатие рядом с окном оставляет его открытым,
 как и нажатие на toast. Settings, Keyboard shortcuts и Guide — одно модальное окно из собственного набора компонентов приложения:
 приложение за ним скрыто от screen reader-а, toast-ы — нет, и они остаются над окном.
 
@@ -999,6 +1055,22 @@ Settings — это настройки самого worfy на этой Machine.
 | Workspace | Canvas | Автоматический архив завершённых Session-ов |
 | Workspace | Browser | Когда Live Browser засыпает |
 | Workspace | Integrations | Все Integration-ы Machine, их состояние и Project-ы, которые их используют, с Sign in, Sign out, Remove и Clean up: см. [Integrations](integrations.md#settings--integrations) |
+
+**Поиск.** Поле «Search settings» стоит над списком разделов. ⌘F (Ctrl+F) ставит в него фокус из любого места окна, буква,
+набранная на разделе, начинает поиск, а «Search settings» в Command palette открывает окно с фокусом в поле.
+
+- **Что находит.** Каждое слово запроса должно быть в имени настройки, её описании, имени раздела или в скрытых синонимах
+  («font size» находит Interface scale), без разницы регистра и вида кавычек и многоточия. Слово с опечаткой ничего не находит. Живые данные раздела,
+  например имена Linked machine или строки log-а, поиск не читает.
+- **Слева** остаются только разделы, где что-то найдено, под своими группами, у каждого — число найденных настроек. Раздел на
+  экране остаётся, пока в нём есть найденное; иначе показан первый найденный.
+- **Справа** в разделе видны только найденные настройки, и они работают как всегда. Раздел, найденный по своему имени, показан
+  целиком, как и Health, Shortcuts, Machines и Vendors: они не сложены из отдельных строк. В Assistant остаются только tab-ы
+  с найденным. Найденные слова выделены в разделе и в именах списка.
+- **Ничего не найдено**: надпись «Nothing found for “…”» и кнопка, которая очищает поиск.
+- **Клавиши.** ↓ ведёт из поля к показанному разделу. Esc очищает поле, а в пустом закрывает окно. После очистки раздел на
+  экране остаётся, целиком.
+- **Несохранённые правки** Pipeline держат раздел на экране целиком, что бы ни искали; уход из него, как всегда, спрашивает.
 
 Изменение сразу доходит до всех окон Machine. Когда main не может его сохранить, раздел говорит об этом с причиной, и настройка остаётся
 прежней. Большинство разделов пишет «Not saved: …».
@@ -1056,8 +1128,8 @@ Settings — это настройки самого worfy на этой Machine.
 - Значение, заданное вручную вне предложенного списка, но в пределах, показывается как есть. Это касается значений Browser,
   резерва и порогов Schedules.
 
-У sidebar есть ещё три настройки того же рода и нет строки в этом окне: свёрнуты ли Epic-и «Older» у Project-а, показан ли
-sidebar (отдельно для обычного вида и focus mode) и его ширина (тянется за правый край, см. [Sidebar](#sidebar)).
+У sidebar есть ещё три настройки того же рода и нет строки в этом окне: свёрнуты ли Epic-и «Older» у Project-а, открыт ли
+sidebar (отдельно для обычного вида, где другой ответ — свёрнут, и для focus mode, где он скрыт) и его ширина (тянется за правый край, см. [Sidebar](#sidebar)).
 
 Настроек Project-а, например его Terminal shell, здесь нет. Они в «Project settings…»: см. [Projects](projects.md).
 
@@ -1107,14 +1179,20 @@ Pipeline показывает Pipeline той Machine только для чте
 | Окно и его состояние | `src/renderer/settings/SettingsDialog.tsx`, `src/renderer/settings/settings-window.ts` |
 | Модальное окно, его фокус и клавиши приложения, пока оно открыто | `src/renderer/theme/kit/Dialog.tsx`, `src/renderer/theme/kit/layer.ts` |
 | Список разделов, их группы и иконки: каждый `*Section.tsx` экспортирует `order`, `title`, `group` и `icon` | `src/renderer/settings/sections.ts`, `src/renderer/settings/icons.tsx` |
+| Поиск: что находит запрос, поле, выделение | `src/renderer/settings/search.ts`, `src/renderer/settings/SettingsSearch.tsx`, `src/renderer/settings/found-words.ts` |
 | Масштаб на `<html>` | `src/renderer/settings/interface-scale.ts` |
 
 Раздел — это один файл `src/renderer/settings/<Name>Section.tsx`, который экспортирует компонент по умолчанию, `order`, `title`, `group` и `icon`.
 Достаточно добавить файл: окно находит его через `import.meta.glob`, а файл без этих экспортов останавливает renderer с указанием своего
 пути. Строки используют `src/renderer/settings/controls.tsx`.
 
+Поиск не читает разделы с экрана: Health и другие запускают проверки, когда их рисуют. Каждый раздел экспортирует свои
+настройки как `searchRows`, и его строки берут имя и описание оттуда; `searchWords` — синонимы имени раздела, а `searchWhole`
+говорит, что найденный раздел показан целиком. `test/unit/settings-search-index.test.tsx` рисует каждый раздел и красный, если
+строки на экране нет в списке или наоборот.
+
 Главные test-ы: `test/contract/app-settings.test.ts`, `test/unit/use-app-settings.test.tsx`, `test/unit/settings-dialog.test.tsx`,
-`test/unit/interface-scale.test.tsx`, `test/e2e/settings.spec.ts`, `test/e2e/interface-scale.spec.ts`. У каждого раздела свой test, например
+`test/unit/settings-search.test.tsx`, `test/unit/settings-search-index.test.tsx`, `test/unit/interface-scale.test.tsx`, `test/e2e/settings.spec.ts`, `test/e2e/interface-scale.spec.ts`. У каждого раздела свой test, например
 `test/unit/settings-sessions.test.tsx`.
 
 ## worfy Guide
@@ -1203,8 +1281,8 @@ Node-ов, а у Machine, Project и Tools собственные цвета Gui
 
 #### macOS
 
-Заголовка окна нет. Кнопки окна стоят в верхней полосе sidebar, на высоте toolbar, перед надписью worfy, а пока sidebar скрыт — поверх
-toolbar. Sidebar полупрозрачный, сквозь него видна vibrancy системы.
+Заголовка окна нет. Кнопки окна стоят в верхней полосе sidebar, на высоте toolbar, перед надписью worfy, а пока sidebar свёрнут — поверх
+toolbar: они шире rail. Sidebar полупрозрачный, сквозь него видна vibrancy системы.
 
 #### Windows
 

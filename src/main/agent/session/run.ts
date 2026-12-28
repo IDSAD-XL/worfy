@@ -52,6 +52,11 @@ export interface Run {
   stderr: string[]
   /** The settings this process runs with: those it started with, then each change that succeeded. */
   applied: SessionSettings
+  /**
+   * The permission mode the agent last reported (`init`, `status`) since worfy set one: it may have left the one of
+   * `applied` by itself, as at a plan, and a pick of that one goes to it again (worfy-polish ticket 559). Absent: none.
+   */
+  reportedMode?: string
   /** A background task was seen live in this process: the end of one may start a turn at any time (Session.stopWork). */
   hadTasks: boolean
   /** The process started with the variables of an unattended run (SessionLaunch.unattended): they stay in its environment for good. */
@@ -87,6 +92,7 @@ export async function pushSettings(run: Run, handle: SessionHandle, to: SessionS
   if (run.applied.permissionMode !== to.permissionMode) {
     await handle.setPermissionPreset(to.permissionMode)
     run.applied = { ...run.applied, permissionMode: to.permissionMode }
+    delete run.reportedMode
   }
   if (run.applied.effort !== to.effort) {
     await handle.setEffort(to.effort)

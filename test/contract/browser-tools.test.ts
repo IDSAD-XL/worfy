@@ -547,6 +547,14 @@ describe('browser_open', () => {
     expect(changes).toEqual([[answer.id, 'claude']])
   })
 
+  it('opens it beside the Nodes of the plane while the Session Node is pinned to the screen: its place is pixels of the window (worfy-polish ticket 536)', async () => {
+    store.apply(PROJECT, { op: 'create', node: { id: 'far', kind: 'note', x: 8000, y: 6000, w: 220, h: 120, data: { text: 'far' } } })
+    store.apply(PROJECT, { op: 'create', node: { id: 'mine', kind: 'session', x: 8300, y: 6000, w: 420, h: 520, data: { sessionId: SESSION } } })
+    store.apply(PROJECT, { op: 'pin', id: 'mine', pinned: true, x: 900, y: 40, w: 420, h: 520 })
+    json(await (await connect()).call('browser_open', { profile: 'admin-aaaaaa', url: `${SITE}/home` }))
+    expect(browserNodes()[0]).toMatchObject({ x: 8260, y: 6000 })
+  })
+
   it('says so when no window draws the Browser', async () => {
     const ctx = context()
     ctx.layout = { get: (projectId) => store.get(projectId), apply: (projectId, op) => store.apply(projectId, op) }

@@ -156,22 +156,25 @@ async function closeSettings(window: Page): Promise<void> {
  * focus mode bar are 52 px of the window high; the toolbar and the focus mode bar leave 92 px of
  * the window on their left (macOS) only without the sidebar — with it the window buttons are over
  * the sidebar, and the bar starts at the sidebar's edge; the palette opens right under the toolbar.
- * The sidebar is shown or hidden apart for the normal view and focus mode, so each is checked with
- * the sidebar and then without. Leaves the sidebar shown in both, as it found it.
+ * The sidebar is switched apart for the normal view and focus mode, so each is checked with the sidebar
+ * open and then collapsed to its rail (the normal view) or hidden (focus mode). Leaves the sidebar shown in both, as it found it.
  */
 async function expectStrips(window: Page, scale: number): Promise<void> {
   const at = `at ${scale * 100} %`
-  // The button that hides the sidebar is in the sidebar's strip; the one that shows it again, in the toolbar.
-  const hide = window.getByRole('navigation', { name: 'Sidebar' }).getByRole('button', { name: 'Hide sidebar' })
-  const show = window.locator('.w-toolbar').getByRole('button', { name: 'Show sidebar' })
+  // The button that collapses the sidebar is in the sidebar's strip; the one that opens it again, in the toolbar.
+  const collapse = window.getByRole('navigation', { name: 'Sidebar' }).getByRole('button', { name: 'Collapse sidebar' })
+  const expand = window.locator('.w-toolbar').getByRole('button', { name: 'Expand sidebar' })
   if ((await window.locator('.w-toolbar').getAttribute('data-sidebar')) === 'visible') {
     expect((await boxOf(window, '.w-sidebar__titlebar')).height * scale, `the strip above the sidebar ${at}`).toBeCloseTo(TOOLBAR_PX, 0)
-    await hide.click()
+    await collapse.click()
   }
-  await expect(window.locator('.w-toolbar')).toHaveAttribute('data-sidebar', 'hidden')
+  await expect(window.locator('.w-toolbar')).toHaveAttribute('data-sidebar', 'collapsed')
 
   const toolbar = await boxOf(window, '.w-toolbar')
   expect(toolbar.height * scale, `the toolbar ${at}`).toBeCloseTo(TOOLBAR_PX, 0)
+  // Across the window, over the rail of the collapsed sidebar, which starts where the toolbar ends.
+  expect(toolbar.left, `the toolbar over the rail ${at}`).toBeCloseTo(0, 0)
+  expect((await boxOf(window, '.w-sidebar')).top, `the rail under the toolbar ${at}`).toBeCloseTo(toolbar.bottom, 0)
   if (mac) {
     // The first button starts where the room for the window buttons ends: not to the left of 92 px of the window.
     const first = await boxOf(window, '.w-toolbar__icon-button')
@@ -256,9 +259,9 @@ async function expectStrips(window: Page, scale: number): Promise<void> {
   await expect(focusBar).toHaveAttribute('data-sidebar', 'visible')
   await window.keyboard.press('Escape')
   await expect(focus).toHaveCount(0)
-  // The normal view keeps its own answer: still hidden there.
-  await expect(window.locator('.w-toolbar')).toHaveAttribute('data-sidebar', 'hidden')
-  await show.click()
+  // The normal view keeps its own answer: still collapsed there.
+  await expect(window.locator('.w-toolbar')).toHaveAttribute('data-sidebar', 'collapsed')
+  await expand.click()
   await expect(window.locator('.w-toolbar')).toHaveAttribute('data-sidebar', 'visible')
 }
 

@@ -6,8 +6,10 @@
 // src/shared/acceptance/queue.ts; the decisions sent and not recorded yet are src/main/acceptance/sent-store.ts; the
 // Stable copy line of the items of Ready to check and Update first (ticket 02) is src/main/acceptance/stable-line.ts,
 // whose answers come later and compute the queue again, as does each tick, so a line asked again in time is seen.
+// A read of the Tickets that failed changes nothing: the checks of the last good read stay, as the Ticket Asks do
+// (src/main/asks/sources.ts). A Project never read well is named with the reason (`unread`; worfy-polish ticket 543).
 import { acceptanceQueue, itemWaitsForOwner, type QueueProject } from '../../shared/acceptance/queue'
-import { ACCEPTANCE_GROUPS, type AcceptanceSent, type AcceptanceState } from '../../shared/ipc/acceptance'
+import { ACCEPTANCE_GROUPS, type AcceptanceSent, type AcceptanceState, type AcceptanceUnread } from '../../shared/ipc/acceptance'
 import type { EvidenceItem, Ticket, WorkflowModel } from '../../shared/workflow/types'
 import { MAX_INTERVAL_MS } from '../github/prs'
 import type { WorkflowHub, WorkflowSubscriber } from '../workflow/watch'
@@ -100,7 +102,7 @@ function settled(model: WorkflowModel, decision: SentDecision): boolean {
 
 interface Followed {
   root: string
-  /** The model of the Project; null until the hub has answered the open. */
+  /** The model of the Project as last read well; null before the first good read. */
   model: WorkflowModel | null
   /** The open under way; null once it has ended. */
   opening: Promise<void> | null
@@ -112,6 +114,8 @@ export class AcceptanceService {
   private readonly retries = new Map<string, { pause: number; left: number }>()
   /** The Sent decisions of each Project followed, as its file holds them. */
   private readonly sent = new Map<string, SentDecision[]>()
+  /** Why the Tickets of a Project could not be read, while it has no good read. */
+  private readonly unread = new Map<string, string>()
   private readonly subscribers = new Map<number | string, (state: AcceptanceState) => void>()
   private state: AcceptanceState = EMPTY
   private stamp = JSON.stringify(EMPTY)
@@ -150,6 +154,7 @@ export class AcceptanceService {
     this.followed.clear()
     this.retries.clear()
     this.sent.clear()
+    this.unread.clear()
     await Promise.all(roots.map((root) => this.sources.hub.close(root, SUBSCRIBER_ID).catch(() => false)))
   }
 
@@ -258,6 +263,7 @@ export class AcceptanceService {
       left = true
       this.followed.delete(id)
       this.sent.delete(id)
+      this.unread.delete(id)
       void this.sources.hub.close(entry.root, SUBSCRIBER_ID).catch(() => false)
     }
     // A Stable copy line asks again after a while (a commit fetched since, an Update installed): each tick looks.
@@ -270,6 +276,13 @@ export class AcceptanceService {
     this.sent.set(project.id, readSentDecisions(this.sources.dataDir(project.id)))
     // The Project left the list (and maybe came back) meanwhile, or the service stopped: no one's.
     const current = (): boolean => this.followed.get(project.id) === entry
+    const take = (model: WorkflowModel): void => {
+      if (model.error === null) {
+        entry.model = model
+        this.unread.delete(project.id)
+      } else if (entry.model === null) this.unread.set(project.id, model.error.message)
+      this.compute()
+    }
     const subscriber: WorkflowSubscriber = {
       id: SUBSCRIBER_ID,
       // The queue reads the Tickets' fields (their items and Evidence lines), never their text.
@@ -277,9 +290,7 @@ export class AcceptanceService {
       // The hub sends what changed; the model it keeps already holds the change.
       send: () =>
         void this.sources.hub.model(entry.root).then((model) => {
-          if (!current() || model === null) return
-          entry.model = model
-          this.compute()
+          if (current() && model !== null) take(model)
         }),
     }
     entry.opening = this.sources.hub.open(entry.root, subscriber).then(
@@ -287,8 +298,7 @@ export class AcceptanceService {
         entry.opening = null
         if (!current()) return
         this.retries.delete(project.id)
-        entry.model = model
-        this.compute()
+        take(model)
       },
       (error: unknown) => {
         entry.opening = null
@@ -302,7 +312,9 @@ export class AcceptanceService {
         )
         this.followed.delete(project.id)
         this.sent.delete(project.id)
+        this.unread.set(project.id, error instanceof Error ? error.message : String(error))
         void this.sources.hub.close(entry.root, SUBSCRIBER_ID).catch(() => false)
+        this.compute()
       },
     )
   }
@@ -312,13 +324,15 @@ export class AcceptanceService {
     const now = this.timing.now()
     const projects: QueueProject[] = []
     const models = new Map<string, WorkflowModel>()
+    const unread: AcceptanceUnread[] = []
     for (const project of this.sources.projects()) {
+      const reason = this.unread.get(project.id)
+      if (reason !== undefined) unread.push({ projectId: project.id, projectName: project.name, reason })
       const model = this.followed.get(project.id)?.model
       if (!model) continue
       models.set(project.id, model)
       const decisions = this.sent.get(project.id) ?? []
-      // A model that failed has no Tickets: it settles nothing.
-      if (model.error === null && decisions.some((decision) => settled(model, decision))) {
+      if (decisions.some((decision) => settled(model, decision))) {
         this.keep(
           project.id,
           decisions.filter((decision) => !settled(model, decision)),
@@ -338,6 +352,7 @@ export class AcceptanceService {
     const next: AcceptanceState = {
       groups: acceptanceQueue(projects, { now, sent: (projectId, ticket, item) => this.sentOn(projectId, ticket, item, now), ...(stableOf === undefined ? {} : { stable: stableOf }) }),
       ...(stableCommit === null ? {} : { stableCommit }),
+      ...(unread.length === 0 ? {} : { unread }),
     }
     this.recheckAt(now)
     const stamp = JSON.stringify(next)

@@ -1,6 +1,10 @@
 // Open of an item of the Assistant (worfy-assistant ticket 14): where main said its subject lives — the Session on its Node,
 // the Pull requests view on a PR, the Pipeline board, the Project, the page of an outside source, the Health check — through
 // the same functions the rest of the window opens them with. main counts the Open for the item's duty first.
+//
+// A Project of the other Machine of a pair (worfy-assistant-home ticket 03) has that Machine in its id: it opens there. In a
+// window of another Machine that loads the window anew, so what the item is about is then one click further.
+import { foreignOf } from '../../shared/assistant/foreign'
 import type { OpenTarget, WindowItem } from '../../shared/assistant/window'
 import { invoke, readableReason, windowMachine } from '../ipc'
 import { openPipelineOf } from '../pipeline/open'
@@ -13,7 +17,14 @@ import { showToast } from '../toast/toasts'
 import { itemAction } from './useAssistant'
 
 /** Opens where `target` points; answers why it could not, or undefined. */
-export async function openTarget(target: OpenTarget): Promise<string | undefined> {
+export async function openTarget(named: OpenTarget): Promise<string | undefined> {
+  let target = named
+  if ('projectId' in named) {
+    const there = foreignOf(named.projectId)
+    const [machine, projectId] = there === null ? [null, named.projectId] : [there.machine, there.id]
+    if (machine !== windowMachine()) return (await openProject(machine, projectId)) ?? undefined
+    target = { ...named, projectId }
+  }
   const activeId = activeProject(projectsNow())?.id
   switch (target.kind) {
     case 'session':

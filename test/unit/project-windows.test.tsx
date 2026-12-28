@@ -52,6 +52,8 @@ let answers: Record<string, unknown>
 let fire: (channel: string, payload: unknown) => void
 
 beforeEach(async () => {
+  // The section of the test before: a press on the icon of the open section collapses the sidebar.
+  localStorage.clear()
   vi.resetModules()
   broken.remove = false
   broken.link = false
@@ -97,7 +99,8 @@ afterEach(() => {
 
 const settle = (): Promise<void> => act(async () => {})
 const toggleSidebar = (): Promise<void> => act(async () => fire('menu.command', 'toggleSidebar'))
-const sidebar = (): HTMLElement | null => document.querySelector('.w-sidebar')
+/** The sidebar while it is open; collapsed, it is its rail alone. */
+const sidebar = (): HTMLElement | null => document.querySelector('.w-sidebar:not([data-collapsed])')
 const button = (name: string): HTMLElement => screen.getByRole('button', { name })
 const escape = (): void => void fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
 const rowButton = (): HTMLElement => within(screen.getByTestId('project-row')).getByRole('button', { hidden: true })
@@ -221,7 +224,7 @@ describe('a folder that does not fit (worfy-polish 402)', () => {
     expect(await toastTexts()).toEqual([])
   })
 
-  it('with the Sidebar hidden a toast says it, once; the next "Add project" takes the toast away', async () => {
+  it('with the Sidebar collapsed a toast says it, once; the next "Add project" takes the toast away', async () => {
     const inspected = hold('projects.connect.inspect')
     await pressAddProject()
     await toggleSidebar()
@@ -243,7 +246,7 @@ describe('a folder that does not fit (worfy-polish 402)', () => {
   })
 })
 
-describe('"Connect…" of Getting started with the Sidebar hidden (worfy-polish 406)', () => {
+describe('"Connect…" of Getting started with the Sidebar collapsed (worfy-polish 406)', () => {
   const DONE = Object.fromEntries(['1', '2', '3', '4', '5', '6'].map((step) => [step, '2026-10-30T09:00:00.000Z']))
   const gettingStarted = (steps: Record<string, string>): Promise<void> =>
     act(async () => fire('gettingStarted.changed', { user: 'new', section: 'shown', steps, reworkSeen: false, noticeShown: true, demo: null }))
@@ -320,7 +323,7 @@ describe('View ▸ Toggle Sidebar with "Link a machine…" open (worfy-polish 40
     await act(async () => void fireEvent.click(opener))
   }
 
-  it('it stays with the address typed in it, and Esc then goes to "Show sidebar"', async () => {
+  it('it stays with the address typed in it, and Esc then goes to "Expand sidebar"', async () => {
     await openLink()
     type(address(), '192.168.1.20:52000')
     const field = address()
@@ -331,7 +334,7 @@ describe('View ▸ Toggle Sidebar with "Link a machine…" open (worfy-polish 40
     escape()
     await settle()
     expect(screen.queryByTestId('link-machine-dialog')).toBeNull()
-    expect(document.activeElement).toBe(button('Show sidebar'))
+    expect(document.activeElement).toBe(button('Expand sidebar'))
   })
 
   it('with the Sidebar on screen Esc goes back to "Link a machine…"', async () => {
@@ -344,7 +347,7 @@ describe('View ▸ Toggle Sidebar with "Link a machine…" open (worfy-polish 40
 })
 
 describe('View ▸ Toggle Sidebar with a window of the Projects section open', () => {
-  it('Project settings stay with the text typed in them, the question works as before, and Esc then goes to "Show sidebar"', async () => {
+  it('Project settings stay with the text typed in them, the question works as before, and Esc then goes to "Expand sidebar"', async () => {
     await fromMenu('Project settings…')
     type(template(), 'typed by hand')
     const field = template()
@@ -357,8 +360,8 @@ describe('View ▸ Toggle Sidebar with a window of the Projects section open', (
     fireEvent.click(button('Discard edits'))
     await settle()
     expect(screen.queryByTestId('project-settings')).toBeNull()
-    // The row is not on the page: the focus is not left on it.
-    expect(document.activeElement).toBe(button('Show sidebar'))
+    // The row is in the panel, which is off the screen: the focus is not left on it.
+    expect(document.activeElement).toBe(button('Expand sidebar'))
   })
 
   it('the Sidebar comes back under the window; the window closes once', async () => {
@@ -373,7 +376,8 @@ describe('View ▸ Toggle Sidebar with a window of the Projects section open', (
     fireEvent.click(button('Discard edits'))
     await settle()
     expect(screen.queryByTestId('project-settings')).toBeNull()
-    expect(document.activeElement).toBe(button('Hide sidebar'))
+    // The row was only off the screen meanwhile, and it is what opened the window.
+    expect(document.activeElement).toBe(rowButton())
   })
 
   it('with the Sidebar on screen the focus goes back to the row of the Project', async () => {
@@ -397,7 +401,7 @@ describe('View ▸ Toggle Sidebar with a window of the Projects section open', (
     expect(screen.getByTestId('project-settings')).toBeTruthy()
   })
 
-  it('Add project stays with its answers, and a Project added while the Sidebar is hidden is said when it is back', async () => {
+  it('Add project stays with its answers, and a Project added while the Sidebar is collapsed is said when it is back', async () => {
     await openAddProject()
     fireEvent.click(screen.getByRole('radio', { name: /Full mode/ }))
     await toggleSidebar()

@@ -11,6 +11,7 @@ import type { z } from 'zod'
 import type { AutopilotWaveResult } from '../../src/main/actions/launch'
 import type { RunApproval } from '../../src/main/agent/auto-approve/run-approval'
 import { removeTestTree } from '../remove'
+import { ms } from '../time-scale'
 import { harnessDriftWatch } from '../../src/main/autopilot/harness-drift'
 import { Autopilot, QUITTING_MESSAGE, RunningElsewhere, runningElsewhere, STOP_TEXT, type AutopilotDeps, type LinkedRuns, type RunKey, type RunSession } from '../../src/main/autopilot/run'
 import { ASK_RUNS_TIMEOUT_MS, AutopilotRunsLink, type RunsLinkService } from '../../src/main/link/autopilot-runs'
@@ -18,7 +19,7 @@ import { MessageRegistry, type LinkMessage, type MessageHandler } from '../../sr
 import type { BackgroundTask } from '../../src/shared/agent/background-tasks'
 import type { AgentEvent, QueueSnapshot, SessionState } from '../../src/shared/agent/events'
 import type { LimitsState } from '../../src/shared/agent/limits'
-import { resumableAfter } from '../../src/shared/autopilot/checkpoint'
+import { leftOvers } from '../../src/shared/autopilot/checkpoint'
 import { journalEventSchema, type JournalEvent, type JournalEventFields } from '../../src/shared/autopilot/journal'
 import { autopilotStateSchema, type AutopilotState, type HarnessBehind } from '../../src/shared/ipc/autopilot'
 import type { PullRequest } from '../../src/shared/ipc/checks'
@@ -76,8 +77,8 @@ interface StandIn {
   emit(event: AgentEvent): void
   /** What the Session's queue holds, as the queue snapshot shows it. */
   queue: { id: string; text: string; run?: string }[]
-  /** Whether the Session's queue is held (after an Interrupt). */
-  paused: boolean
+  /** Whether the Session's queue is held, and by what: an Interrupt, or Masking settings that do not read. */
+  paused: false | 'interrupt' | 'masking'
   /** How the next "Run wave" goes: at once, or into the queue (a person's turn runs). */
   deliveries: ('sent' | 'queued')[]
   journal: JournalEventFields[]
@@ -109,6 +110,12 @@ interface StandIn {
   /** The Session's file of the guard's refusals (RunSession.guardLog); null: none. */
   guardLog: string | null
 }
+
+const queueOf = (s: Pick<StandIn, 'queue' | 'paused'>): QueueSnapshot => ({
+  items: s.queue.map((item) => ({ ...item })),
+  paused: s.paused !== false,
+  ...(s.paused === 'interrupt' ? { interrupted: true as const } : {}),
+})
 
 function standIn(overrides: Partial<AutopilotDeps> = {}): StandIn {
   const sinks = new Set<(sessionId: string, event: AgentEvent) => void>()
@@ -146,7 +153,7 @@ function standIn(overrides: Partial<AutopilotDeps> = {}): StandIn {
     get state() {
       return out.state
     },
-    queued: (): QueueSnapshot => ({ items: out.queue.map((item) => ({ ...item })), paused: out.paused }),
+    queued: (): QueueSnapshot => queueOf(out),
     backgroundTasks: () => out.tasks.map((task) => ({ ...task })),
     halt: (timeoutMs) => {
       out.halts += 1
@@ -351,7 +358,7 @@ describe('the Wave a result ends', () => {
     await settle()
     expect(s.queue.map((item) => item.text)).toEqual(['/epic-wave 3'])
     // Interrupt holds the queue, but the person's turn still ends with success (not interrupted).
-    s.paused = true
+    s.paused = 'interrupt'
     s.emit(result())
     await settle()
     expect(s.autopilot.state(PROJECT)).toMatchObject({ status: 'stopped', reason: 'interrupted', wave: 2 })
@@ -368,7 +375,7 @@ describe('the Wave a result ends', () => {
     s.emit(result())
     s.emit({ type: 'prompt', text: 'how is it going?' })
     await settle()
-    s.paused = true
+    s.paused = 'interrupt'
     s.emit(result())
     // The person resumes the queue at once: the Wave starts before the run looks at the queue.
     s.paused = false
@@ -2466,7 +2473,7 @@ describe('a run over named Tickets after a Force stop', () => {
     const journals = kept()
     const s = listStandIn(journals.deps)
     /** The checkpoint's resumable over the journals so far, as the memory's numbers. */
-    const fromJournals = (): number[] => (resumableAfter(journals.runs)?.resumable ?? []).map(Number)
+    const fromJournals = (): number[] => (leftOvers(journals.runs)[0]?.resumable ?? []).map(Number)
     await s.autopilot.start(PROJECT, EPIC)
     await settle()
     claim(s, 1, 2, 3)
@@ -3283,5 +3290,322 @@ describe('the guard\'s refusals in the Journal (worfy-harness-guarantees ticket 
     await settle()
     expect([...denials(s), ...denials(t)]).toEqual([])
     expect(t.autopilot.state(PROJECT)).toMatchObject({ status: 'running' })
+  })
+})
+
+const inWork = (s: StandIn, ...nums: number[]) => {
+  for (const num of nums) s.tickets = s.tickets.map((each) => (each.num === num && each.epic === EPIC ? { ...each, state: 'work' as const } : each))
+}
+/** The Session's `queue` event after each change of its queue (Session.next, Session.removeQueued). */
+const queueChanged = (s: StandIn) => s.emit({ type: 'queue', ...queueOf(s) })
+/** The end of a turn as the Session tells it: its result, then `idle`. */
+const turnEnds = (s: StandIn, end: AgentEvent = result()) => {
+  s.emit(end)
+  s.state = 'idle'
+  s.emit({ type: 'state', state: 'idle', error: null })
+}
+const turnBegins = (s: StandIn, text: string) => {
+  s.emit({ type: 'prompt', text })
+  s.state = 'busy'
+  s.emit({ type: 'state', state: 'busy', error: null })
+}
+
+describe("a message of the run leaves the Orchestrator's queue before its turn (worfy-polish ticket 535)", () => {
+  const REMOVED = "Autopilot's message was removed from the Orchestrator's queue, so the run stopped"
+
+  /** Wave 1 is done, and Wave 2 (03) waits in the queue behind a person's turn. */
+  async function waveQueued(s = standIn()): Promise<StandIn> {
+    await s.autopilot.start(PROJECT, EPIC)
+    await settle()
+    done(s, 1, 2)
+    s.deliveries.push('queued')
+    turnEnds(s)
+    // The person's message goes once the run has read that the Session is idle, before its "Run wave".
+    s.emit({ type: 'prompt', text: 'how is it going?' })
+    await settle()
+    s.state = 'busy'
+    s.emit({ type: 'state', state: 'busy', error: null })
+    expect(s.queue.map((item) => item.text)).toEqual(['/epic-wave 3'])
+    queueChanged(s)
+    await settle()
+    return s
+  }
+
+  /** Wave 1 left 01 in work, and the Wave that continues it waits in the queue behind a person's turn. */
+  async function continuationQueued(): Promise<StandIn> {
+    const s = standIn({ settleMs: 20 })
+    s.tickets = [t(1, 'open')]
+    await s.autopilot.start(PROJECT, EPIC)
+    await settle()
+    inWork(s, 1)
+    s.deliveries.push('queued')
+    turnEnds(s)
+    await vi.waitFor(() => expect(s.queue).toHaveLength(1), { timeout: ms(5_000) })
+    turnBegins(s, 'how is it going?')
+    queueChanged(s)
+    await settle()
+    expect(s.autopilot.state(PROJECT)).toMatchObject({ status: 'running', wave: 2 })
+    return s
+  }
+
+  it('a person takes the Wave that continues a Ticket out: the Ticket goes to the next run', async () => {
+    const s = await continuationQueued()
+    s.queue = []
+    queueChanged(s)
+    await settle()
+    expect(s.autopilot.state(PROJECT)).toMatchObject({ status: 'stopped', reason: 'user-stop', message: REMOVED, resumable: [1] })
+    expect(s.journal.at(-1)).toMatchObject({ kind: 'run-stopped', reason: 'user-stop', tickets: ['01'] })
+  })
+
+  it('a person takes "Run wave" out: the run stops and says why, the computer may sleep, and a Ticket the person claimed meanwhile is the person\'s', async () => {
+    const s = await waveQueued()
+    inWork(s, 3)
+    s.queue = []
+    queueChanged(s)
+    await settle()
+    expect(s.autopilot.state(PROJECT)).toMatchObject({ status: 'stopped', reason: 'user-stop', message: REMOVED, wave: 2, resumable: [] })
+    expect(s.journal.at(-1)).toMatchObject({ kind: 'run-stopped', reason: 'user-stop' })
+    // The person's turn goes on, and ends for the person alone; the Orchestrators start the Session again once it is idle,
+    // as after any Stop, and nothing keeps the computer awake then.
+    expect(s.halts).toBe(0)
+    expect(s.orchestrator).toEqual(['unattended true', 'unattended false'])
+    turnEnds(s)
+    s.emit({ type: 'state', state: 'closed', error: null })
+    await settle()
+    expect(s.power).toEqual(['start', 'stop'])
+    expect(s.sent).toEqual([])
+    expect(s.resumes).toHaveLength(2)
+  })
+
+  it('it goes to the agent: the run goes on, and the result of its turn ends the Wave', async () => {
+    const s = await waveQueued()
+    // Session.next: the queue without the message, then its prompt in the same call.
+    turnEnds(s)
+    s.queue = []
+    queueChanged(s)
+    turnBegins(s, '/epic-wave 3')
+    await settle()
+    expect(s.autopilot.state(PROJECT)).toMatchObject({ status: 'running', wave: 2 })
+    done(s, 3)
+    turnEnds(s)
+    await settle()
+    expect(s.autopilot.state(PROJECT)).toMatchObject({ status: 'stopped', reason: 'no-ready-wave' })
+  })
+
+  it("another message leaves the queue, or a person's one with the same text: the run goes on waiting for its turn", async () => {
+    const s = await waveQueued()
+    s.queue.push({ id: 'person-1', text: '/epic-wave 3' }, { id: 'person-2', text: 'and the logs' })
+    queueChanged(s)
+    s.queue = s.queue.filter((item) => item.id !== 'person-1')
+    queueChanged(s)
+    s.queue = s.queue.filter((item) => item.id !== 'person-2')
+    queueChanged(s)
+    await settle()
+    expect(s.autopilot.state(PROJECT)).toMatchObject({ status: 'running', wave: 2 })
+    expect(s.power).toEqual(['start'])
+  })
+
+  it('the queue is held by an Interrupt and holds the Wave still: the end of the run is the one of the Interrupt', async () => {
+    const s = await continuationQueued()
+    s.paused = 'interrupt'
+    queueChanged(s)
+    await settle()
+    expect(s.autopilot.state(PROJECT)).toMatchObject({ status: 'running', wave: 2 })
+    turnEnds(s, result(true))
+    await settle()
+    // The Ticket of the Wave nobody worked on goes to the next run here too.
+    expect(s.autopilot.state(PROJECT)).toMatchObject({ status: 'stopped', reason: 'interrupted', resumable: [1] })
+  })
+
+  it('the Session holds its queue with no Interrupt, for Masking settings that do not read: the run ends with "Run wave" not sent', async () => {
+    const s = await continuationQueued()
+    s.paused = 'masking'
+    turnEnds(s)
+    queueChanged(s)
+    await settle()
+    expect(s.autopilot.state(PROJECT)).toMatchObject({ status: 'stopped', reason: 'send-failed', message: 'The Orchestrator held its queue, so "Run wave" did not go. Its chat says why', resumable: [1] })
+    expect(s.removed).toEqual(['queued-2'])
+    expect(s.power).toEqual(['start', 'stop'])
+  })
+
+  it('the text of a graceful Stop is taken out: the run ends with the turn under way all the same', async () => {
+    const s = standIn()
+    await s.autopilot.start(PROJECT, EPIC)
+    await settle()
+    turnBegins(s, '/epic-wave 1 2')
+    await s.autopilot.stop(PROJECT)
+    queueChanged(s)
+    expect(s.queue.map((item) => item.text)).toEqual([STOP_TEXT])
+    s.queue = []
+    queueChanged(s)
+    await settle()
+    expect(s.autopilot.state(PROJECT)).toMatchObject({ status: 'running', stopping: true })
+    done(s, 1, 2)
+    turnEnds(s)
+    await settle()
+    expect(s.autopilot.state(PROJECT)).toMatchObject({ status: 'stopped', reason: 'user-stop' })
+    expect(s.autopilot.state(PROJECT).message ?? null).not.toBe(REMOVED)
+  })
+
+  it('Force stop takes the Wave out itself: the end stays the one of the Force stop', async () => {
+    const s = await waveQueued()
+    const stopped = s.autopilot.forceStop(PROJECT)
+    s.queue = []
+    queueChanged(s)
+    await stopped
+    await settle()
+    expect(s.autopilot.state(PROJECT)).toMatchObject({ status: 'stopped', reason: 'user-force-stop' })
+    expect(s.autopilot.state(PROJECT).message ?? null).not.toBe(REMOVED)
+    expect(s.journal.filter((line) => line.kind === 'run-stopped')).toHaveLength(1)
+  })
+})
+
+describe("an API error of a person's turn while the run waits between two Waves (worfy-polish ticket 535)", () => {
+  const API_ERROR = { ...(result() as object), isError: true, text: null, error: 'API Error: 500 {"type":"error","error":{"type":"api_error","message":"Internal server error"}}' } as unknown as AgentEvent
+
+  /** Wave 1 is done outside the Start window: the run waits for it. */
+  async function outOfWindow() {
+    let clock = new Date(2026, 10, 3, 23, 30).getTime()
+    const sent: string[] = []
+    const common = { send: (_id: string, text: string) => void sent.push(text), now: () => clock, schedule: () => () => undefined }
+    const s = standIn({
+      runSettings: () => ({ mode: 'start-window', window: { from: 23, to: 7 } }),
+      limits: { state: () => ({ windows: {}, updatedAt: null }) as unknown as LimitsState, observeSession: () => () => undefined, ...common },
+      retry: { enabled: () => true, random: () => 0.5, ...common },
+    })
+    await s.autopilot.start(PROJECT, EPIC)
+    await settle()
+    clock = new Date(2026, 10, 4, 8, 0).getTime()
+    done(s, 1, 2)
+    turnEnds(s)
+    await settle()
+    expect(s.autopilot.state(PROJECT)).toMatchObject({ status: 'waiting', waitingFor: 'start-window' })
+    return { s, sent }
+  }
+
+  it('the run goes on waiting for its window: no retry, no line, and nothing for Cancel to end', async () => {
+    const { s, sent } = await outOfWindow()
+    const before = s.autopilot.state(PROJECT)
+    const lines = s.journal.length
+    turnBegins(s, 'how is it going?')
+    turnEnds(s, API_ERROR)
+    await settle()
+    const now = s.autopilot.state(PROJECT)
+    expect(now).toMatchObject({ status: 'waiting', waitingFor: 'start-window', resumesAt: before.resumesAt })
+    expect(now.retry).toBeUndefined()
+    expect(s.journal.slice(lines)).toEqual([])
+    expect(sent).toEqual([])
+  })
+
+  it('worfy quits then: the run is suspended with its wait', async () => {
+    const { s } = await outOfWindow()
+    turnBegins(s, 'how is it going?')
+    turnEnds(s, API_ERROR)
+    await settle()
+    s.autopilot.suspendAll()
+    await s.autopilot.recordQuit('quit')
+    expect(s.journal.at(-1)).toMatchObject({ kind: 'run-suspended', cause: 'quit', wait: { kind: 'start-window' } })
+  })
+})
+
+describe('Cancel while the checks of the start run (worfy-polish ticket 535)', () => {
+  /** The run waits for the Orchestrator, whose turn is a person's; its next checks answer at `answer`, or are refused. */
+  async function checking(how: 'free' | 'now', refused = false) {
+    let busy: unknown = { turn: true, queued: 0, tasks: [] }
+    let answer: (() => void) | null = null
+    let slow = false
+    const taken: string[] = []
+    const s = standIn({
+      origin: () => Promise.resolve('github.com/example/demo'),
+      linkedRuns: () => (slow ? new Promise((resolve, reject) => (answer = () => (refused ? reject(new Error('no answer')) : resolve([])))) : Promise.resolve([])),
+    } as unknown as Partial<AutopilotDeps>)
+    Object.assign(s.deps.orchestrators, {
+      busy: () => busy,
+      takeNow: () => {
+        taken.push('takeNow')
+        return Promise.resolve({ view: { sessionId: SESSION }, killed: [] })
+      },
+    })
+    expect(await s.autopilot.start(PROJECT, EPIC)).toMatchObject({ status: 'waiting', waitingFor: 'orchestrator' })
+    slow = true
+    let started: Promise<unknown> = Promise.resolve()
+    if (how === 'now') started = s.autopilot.startNow(PROJECT).catch(() => undefined)
+    else {
+      busy = null
+      s.emit({ type: 'state', state: 'idle', error: null })
+    }
+    await settle()
+    expect(answer).not.toBeNull()
+    return { s, taken, answer: () => answer!(), started }
+  }
+
+  for (const [how, refused] of [['free', false], ['now', false], ['free', true], ['now', true]] as const) {
+    it(`${how === 'free' ? 'the Orchestrator is free' : 'Interrupt and start'}, Cancel before the checks answer${refused ? ', and they fail then' : ''}: start-cancelled, and the Orchestrator is left alone`, async () => {
+      const { s, taken, answer, started } = await checking(how, refused)
+      const stopped = s.autopilot.stop(PROJECT)
+      await settle()
+      answer()
+      await started
+      expect(await stopped).toMatchObject({ status: 'stopped', reason: 'start-cancelled' })
+      await settle()
+      expect([...taken, ...s.orchestrator, ...s.resumes]).toEqual([])
+      expect(s.journal.filter((line) => line.kind === 'run-stopped')).toMatchObject([{ reason: 'start-cancelled' }])
+    })
+  }
+})
+
+describe('the status line while the Orchestrator sets a stuck Ticket aside (worfy-polish ticket 535)', () => {
+  it('it says `continuing` for each continuation, and no more in the turn that sets the Ticket aside', async () => {
+    const s = standIn({ settleMs: 20 })
+    s.tickets = [t(1, 'open')]
+    await s.autopilot.start(PROJECT, EPIC)
+    await settle()
+    inWork(s, 1)
+    const seen: unknown[] = []
+    for (let turn = 0; turn < 3; turn += 1) {
+      const sent = s.sent.length + s.resumes.length
+      turnEnds(s)
+      await vi.waitFor(() => expect(s.sent.length + s.resumes.length).toBe(sent + 1), { timeout: ms(5_000) })
+      s.state = 'busy'
+      s.emit({ type: 'state', state: 'busy', error: null })
+      await settle()
+      seen.push(s.autopilot.state(PROJECT).continuing ?? null)
+    }
+    expect(s.journal.filter((line) => line.kind === 'ticket-set-aside')).toHaveLength(1)
+    expect(seen).toEqual([expect.objectContaining({ attempt: 1, of: 2 }), expect.objectContaining({ attempt: 2, of: 2 }), null])
+  })
+})
+
+describe('what is left on every Epic, without the journals of the runs before (worfy-polish ticket 535)', () => {
+  /** A Force stop interrupted Wave 1 of A with 01 and 02 in work; the Epic `other` has 09. */
+  async function stoppedOnA(): Promise<StandIn> {
+    const s = standIn()
+    s.tickets = [...s.tickets, { ...t(9, 'open'), epic: 'other' }]
+    await s.autopilot.start(PROJECT, EPIC)
+    await settle()
+    inWork(s, 1, 2)
+    s.state = 'busy'
+    await s.autopilot.forceStop(PROJECT)
+    s.state = 'idle'
+    return s
+  }
+
+  it('a run of another Epic keeps them in the state, and the next run of A takes them', async () => {
+    const s = await stoppedOnA()
+    expect(s.autopilot.state(PROJECT).left).toBeUndefined()
+    await s.autopilot.start(PROJECT, 'other')
+    await settle()
+    expect(s.resumes.at(-1)).toEqual([])
+    s.tickets = s.tickets.map((each) => (each.epic === 'other' ? { ...each, state: 'done' as const } : each))
+    s.emit(result())
+    await settle()
+    const between = s.autopilot.state(PROJECT)
+    expect(between).toMatchObject({ status: 'stopped', epic: 'other', resumable: [], left: [{ epic: EPIC, tickets: [1, 2] }] })
+    // What the window and a Linked machine read.
+    expect(autopilotStateSchema.shape.left.parse(between.left)).toEqual([{ epic: EPIC, tickets: [1, 2] }])
+    await s.autopilot.start(PROJECT, EPIC)
+    await settle()
+    expect(s.resumes.at(-1)).toEqual([1, 2])
+    expect(s.autopilot.state(PROJECT).left).toBeUndefined()
   })
 })

@@ -174,8 +174,12 @@ test('next to a Terminal Node: keys typed while Settings is open never reach the
     await expect(settings).toBeVisible()
     await expect(sections.first()).toBeFocused()
     expect(await topAt(terminal, window.locator('.w-settings__backdrop'))).toBe(true)
+    // What is typed begins a search in the window (worfy-polish ticket 555); the first Esc empties its field.
     await window.keyboard.type(printJoined('lost', '-typing'))
     await window.keyboard.press('Enter')
+    await expect(settings.getByTestId('settings-search')).not.toHaveValue('')
+    await window.keyboard.press('Escape')
+    await expect(settings.getByTestId('settings-search')).toHaveValue('')
     // Tab goes round the window and never into the terminal.
     for (let step = 0; step < 12; step++) {
       await window.keyboard.press('Tab')

@@ -155,8 +155,11 @@
 //                                    run-suspended (read there), and writes a line for every
 //                                    Ticket whose status differs from its last read; the read at
 //                                    the start only records them, but for a claimed Ticket taken
-//                                    over from the run before whose claim no journal names; the
-//                                    end of a Wave repeats a claim whose branch was unread, and
+//                                    over from the run before whose claim no journal names, and
+//                                    for each Ticket the runs before left on another Epic, with
+//                                    that Epic, whose claim no journal names: its claim, or that
+//                                    it is `done`, `blocked` or `open` (worfy-polish ticket 535);
+//                                    the end of a Wave repeats a claim whose branch was unread, and
 //                                    Checked, include writes that of its Ticket each time. A
 //                                    Ticket whose file appeared during the run writes the status
 //                                    it is first seen with, `open` too. ticket: its
@@ -556,6 +559,7 @@
 import { z } from 'zod'
 import { AUTO_APPROVAL_LINE_MODES, AUTO_APPROVAL_OUTCOMES } from '../agent/auto-approval'
 import { limitStateSchema, type LimitWindow, type LimitWindowId, type LimitsState } from '../agent/limits'
+import { URL_PASSWORD } from '../masking/command-forms'
 import { signInFingerprintSchema } from '../vendors/account'
 import { vendorIdSchema } from '../vendors/vendor'
 import { CONTINUATION_CAUSES } from './cycle'
@@ -922,7 +926,7 @@ const SECRET_FORMS: readonly [RegExp, string][] = [
   // A header or a word that carries one: Authorization: Bearer x, Bearer x, Basic x.
   [/(authorization\s*:\s*)(?:(?:bearer|basic|token|digest)\s+)?[^\s'"]+/giu, '$1***'],
   [/(\b(?:bearer|basic)\s+)[A-Za-z0-9._~+/=-]{8,}/giu, '$1***'],
-  // The password of a URL: https://user:secret@host.
+  // The password of a URL: https://user:secret@host. One with an `@` or a `/` in it is hidden whole before (hideSecrets).
   [/(\b[a-z][a-z0-9+.-]*:\/\/[^\s:@/]*:)[^\s@/]+@/giu, '$1***@'],
   [USER_QUOTED_FORM, '$1***'],
   [USER_FORM, '$1***'],
@@ -932,7 +936,7 @@ const SECRET_FORMS: readonly [RegExp, string][] = [
   [new RegExp(String.raw`(\b(?:(?:docker|podman)\s+login|sshpass)\b[^|;&\n]*?\s-p\s*)${WORD}`, 'giu'), '$1***'],
   // The token forms that say what they are: GitHub, OpenAI and Anthropic, Slack, AWS.
   // Not after a letter or a digit, but after `_` too: `key_ghp_…` names one.
-  [/(?<![A-Za-z0-9])(?:gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{16,}|sk-[A-Za-z0-9_-]{16,}|xox[abeprs]-[A-Za-z0-9-]{8,}|AKIA[0-9A-Z]{16})(?![A-Za-z0-9])/gu, '***'],
+  [/(?<![A-Za-z0-9])(?:gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{16,}|sk-[A-Za-z0-9_-]{16,}|xox[abeprs]-[A-Za-z0-9-]{8,}|xapp-[0-9]-[A-Za-z0-9-]{8,}|(?:AKIA|ASIA)[0-9A-Z]{16})(?![A-Za-z0-9])/gu, '***'],
 ]
 
 /**
@@ -997,6 +1001,7 @@ function hideSecretForms(text: string): string {
 function hideSecrets(text: string): string {
   let out = text.replace(ASSIGNMENT, (whole: string, name: string) => (secretName(name) ? `${name}=***` : whole))
   out = out.replace(JSON_PAIR, (whole: string, before: string, _slash: string, name: string, quote: string) => (secretName(name.replaceAll('-', '_')) ? `${before}${quote}***${quote}` : whole))
+  out = out.replace(URL_PASSWORD, (whole: string, value: string) => `${whole.slice(0, -value.length)}***`)
   return hideSecretForms(out)
 }
 

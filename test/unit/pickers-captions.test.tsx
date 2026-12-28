@@ -222,7 +222,7 @@ describe("the pickers read the Vendor's capabilities", () => {
   it('a capability the Vendor lacks makes its picker inactive, with the reason as the tooltip', async () => {
     await mountOn(await codexLike())
     expect((model() as HTMLButtonElement).disabled).toBe(true)
-    expect(model().title).toBe(REASON)
+    expect(model().title.split('\n')).toEqual([REASON, 'Default (GPT)'])
     // What the Vendor can do stays active.
     expect((mode() as HTMLButtonElement).disabled).toBe(false)
   })
@@ -252,6 +252,34 @@ describe("the pickers read the Vendor's capabilities", () => {
       fireEvent.click(screen.getByTestId('picker-effort'))
     })
     expect(screen.getAllByTestId('effort-mark').map((mark) => mark.dataset['mark'])).toEqual(['default', 'minimal', 'high'])
+  })
+
+  it('a Session seen from its start is asked again once its agent runs: a Codex one names no model and no level before', async () => {
+    const live = await codexLike()
+    let running = false
+    asked.length = 0
+    ;(globalThis as { worfy?: WorfyBridge }).worfy = {
+      invoke: (channel: string, input: unknown) => {
+        asked.push({ channel, input })
+        if (channel === 'agent.controls') return Promise.resolve({ ok: true, value: { settings: { model: null, effort: null, permissionMode: 'full-access' }, queue: { items: [], paused: false } } })
+        if (channel === 'agent.models') return Promise.resolve({ ok: true, value: { models: running ? [{ value: null, displayName: 'Default (GPT)', efforts: ['high', 'minimal'], defaultEffort: 'high' }] : [] } })
+        if (channel === 'agent.capabilities') return Promise.resolve({ ok: true, value: running ? live : { ...live, effortLevels: [] } })
+        return Promise.resolve({ ok: false, error: `no ${channel} here` })
+      },
+      on: () => 1,
+      off: () => undefined,
+    } as unknown as WorfyBridge
+    const { acceptOrchestratorView } = await import('../../src/renderer/canvas/nodes/orchestrator-view')
+    const view = (state: 'starting' | 'idle', version: number) => ({ projectId: 'demo-0000000d', nodeId: 'orch-node', sessionId: 's', state, error: null, vendor: 'codex' as const, model: null, costUsd: 0, statusBlock: null, version })
+    acceptOrchestratorView(view('starting', 1))
+    await mount()
+    const effort = (): HTMLButtonElement => screen.getByTestId('picker-effort')
+    expect(effort().disabled).toBe(true)
+    running = true
+    act(() => acceptOrchestratorView(view('idle', 2)))
+    await waitFor(() => expect(effort().disabled).toBe(false))
+    expect(effort().title).toBe('No level is picked: Codex runs at high, its default for this Session')
+    expect(asked.filter((each) => each.channel === 'agent.models')).toHaveLength(2)
   })
 
   it("takes a Session whose capabilities main cannot give for Claude Code's", async () => {

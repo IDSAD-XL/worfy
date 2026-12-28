@@ -117,7 +117,6 @@ test('the pickers change the live Session and survive a restart; the queue sends
     await expect(view.locator('select')).toHaveCount(0)
     // A new Orchestrator with no pick starts on the user's model: no model named to Claude Code.
     expect(calls().filter((call) => call.kind === 'start')).toMatchObject([{ settings: { model: null, effort: null } }])
-    await expect(view.getByTestId('session-effort')).toHaveText('—')
 
     // The picks reach the live Claude Code as control calls, without a restart.
     await choose(window, model, 'Sonnet')
@@ -155,7 +154,7 @@ test('the pickers change the live Session and survive a restart; the queue sends
 
     await choose(window, mode, 'Plan only')
     await expect(mode).toHaveAttribute('data-value', 'plan')
-    await expect(view.getByTestId('session-effort')).toHaveText('low')
+    await expect(effort).toHaveAttribute('data-value', 'low')
     await expect.poll(controls).toEqual([
       { kind: 'setModel', model: 'sonnet' },
       { kind: 'applyFlagSettings', settings: { effortLevel: 'low' } },
@@ -168,8 +167,9 @@ test('the pickers change the live Session and survive a restart; the queue sends
     await field.fill('first')
     await field.press('Enter')
     await expect(view.getByTestId('transcript-turn-done')).toHaveCount(1)
-    await expect(view.getByTestId('session-model')).toHaveText('sonnet')
-    await expect(view.getByTestId('session-permissions')).toHaveText('plan')
+    // The Session's init names the model and the mode it runs with: the tooltips of the pickers.
+    await expect(model).toHaveAttribute('title', /\nsonnet$/u)
+    await expect(mode).toHaveAttribute('title', 'Plan only')
 
     // Turn 2 holds; three messages written meanwhile wait in the queue, not in Claude Code.
     await field.fill('hold')
@@ -267,7 +267,7 @@ test("an Orchestrator saved on haiku starts on the default model with its effort
     await field.fill('first')
     await field.press('Enter')
     await expect(view.getByTestId('transcript-turn-done')).toHaveCount(1)
-    await expect(view.getByTestId('session-model')).toHaveText('sonnet')
+    await expect(view.getByTestId('picker-model')).toHaveAttribute('title', /\nsonnet$/u)
   } finally {
     await app.close()
   }
@@ -447,9 +447,9 @@ test('on the default model the pickers do not make the bar under the input field
     }
     await window.emulateMedia({ colorScheme: null })
 
-    // Other windows, down to the smallest, with the sidebar shown and hidden: never a line more.
-    for (const sidebar of ['shown', 'hidden'] as const) {
-      if (sidebar === 'hidden') await window.getByRole('button', { name: 'Hide sidebar' }).click()
+    // Other windows, down to the smallest, with the sidebar shown and collapsed: never a line more.
+    for (const sidebar of ['shown', 'collapsed'] as const) {
+      if (sidebar === 'collapsed') await window.getByRole('button', { name: 'Collapse sidebar' }).click()
       for (const [width, height] of [
         [1280, 800],
         [1200, 800],
@@ -471,7 +471,7 @@ test('on the default model the pickers do not make the bar under the input field
     await expect(model).toHaveText('ModelDefault (recommended)')
     await expect(model).toHaveAttribute('title', 'Default (recommended)')
 
-    // The sidebar hidden, the window wide again: the pickers stand in one line with the hint and
+    // The sidebar collapsed, the window wide again: the pickers stand in one line with the hint and
     // the spacer. The room of that line is theirs first: the spacer gets none while a value is cut.
     await resize(1280, 800)
     const width = (locator: Locator): Promise<number> => locator.evaluate((element) => element.getBoundingClientRect().width)
@@ -480,7 +480,7 @@ test('on the default model the pickers do not make the bar under the input field
     // And they take no more than their full width: with a short model name the rest is the spacer's.
     await choose(window, model, 'Sonnet')
     await expect(model).toHaveAttribute('data-value', 'sonnet')
-    await expect(model).toHaveAttribute('title', 'Sonnet')
+    await expect(model).toHaveAttribute('title', /^Sonnet\n/u)
     expect(Math.abs((await width(pickers.locator('xpath=..'))) - (await width(pickers)))).toBeLessThan(1)
   } finally {
     await launched.close()
@@ -539,9 +539,9 @@ test('a caption "Model" or "Permissions" goes when a value would be cut with it,
     for (const [sidebar, width, height] of [
       ['shown', 1000, 600],
       ['shown', 960, 520],
-      ['hidden', 1920, 1080],
+      ['collapsed', 1920, 1080],
     ] as const) {
-      if (sidebar === 'hidden') await window.getByRole('button', { name: 'Hide sidebar' }).click()
+      if (sidebar === 'collapsed') await window.getByRole('button', { name: 'Collapse sidebar' }).click()
       await resizeWindow(app, bar, width, height)
       await frames()
       const where = `${width}×${height}, the sidebar ${sidebar}`
@@ -624,11 +624,12 @@ test('a caption "Model" or "Permissions" goes when a value would be cut with it,
         await nothingLost(view, width)
       }
     }
-    await sweep(800, 1600)
-    expect([(await shows(model)).caption, (await shows(mode)).caption], 'the captions at 1600 px').toEqual([true, true])
+    // 1600 px of window and the rail of 48 px, which a collapsed sidebar keeps (worfy-polish ticket 554), in steps of 8 px.
+    await sweep(800, 1656)
+    expect([(await shows(model)).caption, (await shows(mode)).caption], 'the captions at 1656 px').toEqual([true, true])
     await expect(view.locator('.w-modes__label')).toBeVisible()
     expect(await changes(), 'widening').toEqual(['picker-permissions on', 'picker-model on', 'modes on'])
-    await sweep(1600, 800)
+    await sweep(1656, 800)
     expect(await changes(), 'widening, then narrowing').toEqual(['picker-permissions on', 'picker-model on', 'modes on', 'modes off', 'picker-model off', 'picker-permissions off'])
     expect(await window.evaluate(() => (globalThis as unknown as { pageErrors: string[] }).pageErrors), 'errors of the page during the resizes').toEqual([])
   } finally {

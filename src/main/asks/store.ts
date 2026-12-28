@@ -7,7 +7,7 @@
 import { join } from 'node:path'
 import { z } from 'zod'
 import type { TicketAnswerSent } from '../../shared/asks/asks'
-import { ticketStateSchema } from '../../shared/workflow/types'
+import { ticketNumberSchema, ticketStateSchema } from '../../shared/workflow/types'
 import { readJsonFile, writeJsonFile } from '../storage/json-file'
 
 export const ASKS_FILE = 'asks.json'
@@ -17,7 +17,7 @@ export const DISMISSED_KEPT = 20
 
 const ticketAnswerSchema = z.object({
   epic: z.string().min(1),
-  num: z.number().int().positive(),
+  num: ticketNumberSchema,
   at: z.number().int().nonnegative(),
   state: ticketStateSchema,
   statusAt: z.string().nullable(),
