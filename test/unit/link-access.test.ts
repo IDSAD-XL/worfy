@@ -646,6 +646,8 @@ describe('the read-or-write mark of `project` channels', () => {
     'stories.make',
     'stories.stop',
     'terminal.close',
+    // Reads the command a Terminal runs, before it is closed (worfy-polish ticket 562): for a screen that may close it.
+    'terminal.running',
     'terminal.input',
     // Starts the shell when it does not run.
     'terminal.open',

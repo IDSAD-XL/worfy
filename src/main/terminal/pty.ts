@@ -64,7 +64,7 @@
 import { posix, win32 } from 'node:path'
 import { spawn as spawnNodePty } from 'node-pty'
 import { findGitBash, findOnPath, getVar, gitBashKill, powershellScriptCommand, type Env, type FileExists } from '../agent/env'
-import type { ReplaySize } from '../../shared/ipc/terminal'
+import { COMMAND_SHOWN_MAX, type ReplaySize, type RunningCommand } from '../../shared/ipc/terminal'
 import type { TerminalShellSetting } from '../../shared/projects/action-templates'
 import { ConsoleRequests, DEVICE_ATTRIBUTES_ANSWER } from './console-request'
 import { isMainAnswer } from '../../shared/terminal/cursor-answer'
@@ -73,7 +73,8 @@ import { ShellTracker, type ShellEvent, type ShellState } from './osc'
 import { REPLAY_LIMIT, ReplayBuffer } from './replay-buffer'
 import { integrationEnv, isZsh, newNonce, type AssistAdmission, type AssistDoor, type ShellIntegration } from './shell-integration'
 import type { PtyProcess, SpawnPty } from './pty-types'
-import { endDescendants, endShell, exitCodeKnown, killUnconnected, quoted, readsExitCode, spawnWindowsPty, stopOutputWorker, withoutConsoleHelper, type DescendantsVerdict, type StartedShell } from './windows-pty'
+import { commandAtPrompt, commandInShell, isReplaced, listProcesses } from './running-command'
+import { commandUnderWindows, endDescendants, endShell, exitCodeKnown, killUnconnected, quoted, readsExitCode, spawnWindowsPty, stopOutputWorker, withoutConsoleHelper, type DescendantsVerdict, type StartedShell } from './windows-pty'
 
 export { REPLAY_LIMIT, ReplayBuffer } from './replay-buffer'
 export type { PtyProcess, SpawnPty } from './pty-types'
@@ -362,6 +363,10 @@ interface Ended {
 interface Terminal {
   pty: PtyProcess
   shell: string
+  /** Its file and arguments, as a list of processes shows them. */
+  line: string
+  /** When the first line was sent to it, by Date.now(); Infinity until then. What is older than that is not the person's (whatRuns). */
+  typedAt: number
   buffer: ReplayBuffer
   /** The state read out of the output of a shell with the integration; null without it. */
   tracker: ShellTracker | null
@@ -414,6 +419,10 @@ export interface TerminalRegistryOptions {
   endDescendants?: (shell: StartedShell) => Promise<DescendantsVerdict | void> | DescendantsVerdict | void
   /** Ends a launcher of Git Bash by its pid when kill() of its pty failed; endShell by default. */
   endShell?: (shell: StartedShell) => Promise<unknown> | unknown
+  /** The processes of this machine, for whatRuns() off Windows; listProcesses by default. */
+  processes?: () => Promise<string>
+  /** What runs under a shell of Windows, for whatRuns() there; commandUnderWindows by default. */
+  commandUnder?: (shell: StartedShell) => Promise<RunningCommand>
   /** The upper bound of closing a Terminal on Windows; WINDOWS_CLOSE_BOUND_MS by default. */
   closeBoundMs?: number
   /** Whether a file is there, for the search of the shell on Windows (terminalShell). */
@@ -504,6 +513,38 @@ export class TerminalRegistry {
   shellState(key: string): ShellState | null {
     const terminal = this.terminals.get(key)
     return terminal === undefined || terminal.closing || terminal.tracker === null ? null : terminal.tracker.state
+  }
+
+  /**
+   * What a close of `key` would end (terminal.running). zsh with the integration says itself which command runs and which
+   * jobs it has. Of another shell, and of a zsh that has shown no prompt yet, the processes under it tell. A shell that
+   * exited, is closing or is only starting runs nothing. `unknown` when the processes could not be read.
+   */
+  async whatRuns(key: string): Promise<RunningCommand> {
+    const terminal = this.terminals.get(key)
+    if (terminal === undefined || terminal.closing) return { state: 'idle', command: null }
+    try {
+      const { state, command } = await this.look(terminal)
+      return { state, command: command?.slice(0, COMMAND_SHOWN_MAX) ?? null }
+    } catch (error) {
+      console.warn(`[terminal] what runs in ${key} could not be read`, error)
+      return { state: 'unknown', command: null }
+    }
+  }
+
+  private async look({ pty, shell, line, typedAt, tracker, startedBy, hangup }: Terminal): Promise<RunningCommand> {
+    if (this.platform === 'win32') return (this.options.commandUnder ?? ((under: StartedShell) => commandUnderWindows(under)))({ pid: pty.pid, startedBy, hangup })
+    const processes = this.options.processes ?? listProcesses
+    const of = { pid: pty.pid, name: shell, typedAt }
+    const running = tracker?.running ?? null
+    if (running !== null) {
+      // `exec zsh` never ends for the tracker: the new shell runs without the integration, and only the processes know it.
+      const list = await processes().catch(() => null)
+      if (list === null || !(/^\s*exec\b/.test(running.command ?? '') || isReplaced(list, pty.pid, line))) return { state: 'running', command: running.command }
+      const now = await commandInShell(list, of)
+      return running.command === null ? { ...now, command: null } : now
+    }
+    return tracker?.state.awaitingInput === true ? commandAtPrompt(await processes(), of, tracker.jobs) : commandInShell(await processes(), of)
   }
 
   /** `listener` hears "prompt shown", "command started" and "command finished" of every Terminal; answers how to stop. */
@@ -633,6 +674,7 @@ export class TerminalRegistry {
       if (terminal.closing || ended()) return
       try {
         // Enter, as the terminal of that system sends it: PowerShell under ConPTY takes a line feed for Ctrl+J.
+        terminal.typedAt = Math.min(terminal.typedAt, Date.now())
         terminal.pty.write(`${command}${this.platform === 'win32' ? '\r' : '\n'}`)
       } catch (error) {
         console.warn(`[terminal] typing the command into ${key} failed`, error)
@@ -696,6 +738,8 @@ export class TerminalRegistry {
     const terminal: Terminal = {
       pty,
       shell: choice.name,
+      line: [file, ...choice.args].join(' '),
+      typedAt: Infinity,
       buffer: new ReplayBuffer({ cols, rows }),
       tracker,
       size: { cols, rows },
@@ -942,6 +986,8 @@ export class TerminalRegistry {
       return
     }
     this.touch(key, terminal, client)
+    // Enter, or another key that may run a line.
+    if (terminal.typedAt === Infinity && [...data].some((char) => char < ' ')) terminal.typedAt = Date.now()
     terminal.pty.write(data)
   }
 

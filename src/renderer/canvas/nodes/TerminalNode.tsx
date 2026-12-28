@@ -9,6 +9,7 @@ import { activeProject, useProjects } from '../../projects/useProjects'
 import { matches } from '../../shortcuts/match'
 import type { CanvasNodeProps } from './index'
 import { NodeResizeClamp } from '../NodeResizeClamp'
+import { askToClose } from '../close-question'
 import { useLayoutOps } from '../useLayout'
 import { useInFocusTile } from '../../focus/focus-tile'
 import { keepAltBufferFitted } from './terminal-alt-buffer'
@@ -571,6 +572,8 @@ export default function TerminalNode({ id, data, selected }: CanvasNodeProps) {
   }
 
   const close = async () => {
+    // Asks when a command runs in it. Closed on another screen meanwhile: nothing is left to do.
+    if (projectId !== undefined && (await askToClose(projectId, [id], 'close')) !== 'close') return
     await ops.apply({ op: 'remove', id })
     // main also ends the shell when the Node leaves the Layout; this covers a Layout change that
     // did not go through.

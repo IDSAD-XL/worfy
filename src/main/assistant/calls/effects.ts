@@ -81,7 +81,7 @@ export const READING: ReadonlySet<string> = new Set([
  * `project` channels with the mark `write` that write nothing: the mark keeps them from a Linked machine that may only
  * view (folders of the disk, what a Browser shows), and the answer is all they are for.
  */
-export const MARKED_WRITE_READS: ReadonlySet<string> = new Set(['browser.lives.list', 'browser.picture', 'projects.browse', 'projects.connect.accounts', 'projects.connect.check'])
+export const MARKED_WRITE_READS: ReadonlySet<string> = new Set(['browser.lives.list', 'browser.picture', 'projects.browse', 'projects.connect.accounts', 'projects.connect.check', 'terminal.running'])
 
 /**
  * Channels that only show the person a place worfy itself chose: nothing to accept. Opening an address or a file the

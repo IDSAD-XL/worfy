@@ -46,15 +46,21 @@
 // sends the operation again with `keep`, so the same Browsers stay with the user. The step reads
 // main's own Layout and takeovers before the operation (MainNow), not the window's copy. Deleting a Session Node to the trash is the same `remove` in main, and
 // its ⌘Z — restoring the entry — brings the Browsers back the same way (trashRecorded).
+//
+// ⌘Z of a new Terminal and ⇧⌘Z of a closed one end a shell. While a command runs in it the person is asked first
+// (close-question.ts, worfy-polish ticket 562). «Keep it» leaves the step on top of its stack, so the next press asks
+// again; the presses made while the question was on its way go with it.
 import { IMAGE_NODE_KIND } from '../../shared/ipc/canvas-images'
 import { shownReason } from '../../shared/ipc/channels'
 import { otherNodeReason, stillInBatch } from '../../shared/layout/derived'
 import { isArchived, type ArchiveRule, type Layout, type LayoutNode, type LayoutOpInput } from '../../shared/layout/types'
+import { TERMINAL_NODE_KIND } from '../../shared/ipc/terminal'
 import { trashRefusal, type TrashEntry } from '../../shared/ipc/trash'
 import { kindLabel, nodeTitle } from '../find/search-index'
 import { invoke, windowMachine } from '../ipc'
 import { readOnlyNow } from '../projects/read-only-now'
 import { showToast } from '../toast/toasts'
+import { askToClose } from './close-question'
 import { screenId } from './screen'
 
 /** How many steps can be undone. */
@@ -86,6 +92,8 @@ export interface HistoryStep {
   readonly complete?: Promise<void>
   /** True when another screen changed what this step changes since it was last done or undone. */
   stale?(): boolean
+  /** The Terminals whose shells `direction` ends. */
+  closes?(direction: Direction): readonly string[]
   /** The step leaves the history for good; it stops following the changes of other screens. */
   drop?(): void
 }
@@ -100,12 +108,18 @@ export class History {
   private queue: Promise<unknown> = Promise.resolve()
   /** The change sent to main last (after); it is in the history once main has answered. */
   private lastSent: Promise<unknown> = Promise.resolve()
+  /** How many times the person kept a Terminal: a press made before the last one does nothing (run). */
+  private kept = 0
 
-  /** `skipped` hears of every step dropped as out of date, `refused` of every one refused, with the direction asked for. */
+  /**
+   * `skipped` hears of every step dropped as out of date, `refused` of every one refused, with the direction asked for.
+   * `mayClose` is asked before a step ends the shells of Terminals (HistoryStep.closes).
+   */
   constructor(
     private readonly depth: number = HISTORY_DEPTH,
     private readonly skipped: (direction: Direction) => void = () => undefined,
     private readonly refused: (direction: Direction, reason: string) => void = () => undefined,
+    private readonly mayClose: (terminals: readonly string[], direction: Direction) => Promise<boolean> = () => Promise.resolve(true),
   ) {}
 
   get canUndo(): boolean {
@@ -199,8 +213,10 @@ export class History {
   private run(stack: () => HistoryStep[], direction: Direction, done: (step: HistoryStep) => void): Promise<StepOutcome> {
     // From the press on, not from its turn: presses made while main is silent give up together.
     const answered = inTime(this.lastSent)
+    const { kept } = this
     const next = this.queue.then(async () => {
       const known = await answered
+      if (this.kept !== kept) return false
       // A read-only screen (worfy-link ticket 25) changes nothing; the steps stay for when it may again.
       if (readOnlyNow() !== null) return false
       // The step below is not the one the person means, so nothing is undone.
@@ -215,8 +231,17 @@ export class History {
         if (now === top) break
         top = now
       }
-      const step = stack().pop()
+      const step = stack().at(-1)
       if (step === undefined) return false
+      const closes = step.stale?.() === true ? [] : (step.closes?.(direction) ?? [])
+      if (closes.length > 0 && !(await this.mayClose(closes, direction))) {
+        this.kept += 1
+        return false
+      }
+      // Read again: a change that ended while the person was asked may stand above the step, or have dropped it.
+      const at = stack().lastIndexOf(step)
+      if (at === -1) return false
+      stack().splice(at, 1)
       if (step.stale?.() === true) {
         step.drop?.()
         this.skipped(direction)
@@ -262,7 +287,7 @@ const histories = new Map<string, History>()
 export function historyOf(projectId: string): History {
   let history = histories.get(projectId)
   if (history === undefined) {
-    history = new History(HISTORY_DEPTH, (direction) => showSkipped(projectId, direction), (direction, reason) => showRefused(projectId, direction, reason))
+    history = new History(HISTORY_DEPTH, (direction) => showSkipped(projectId, direction), (direction, reason) => showRefused(projectId, direction, reason), async (terminals, direction) => (await askToClose(projectId, terminals, direction)) !== 'keep')
     histories.set(projectId, history)
   }
   return history
@@ -465,15 +490,15 @@ export function noteLayoutChange(change: LayoutChangeNote): void {
   watchOf(change.projectId).note({ revision: change.revision, own: change.screen === screenId(), footprint: footprintOf(change.op) })
 }
 
-/** The step's undo and redo, with its mark keeping track of other screens' changes. */
-function marked(mark: Mark, step: { undo(): Promise<SendAnswer>; redo(): Promise<SendAnswer> }): HistoryStep {
+/** The step's undo and redo, with its mark keeping track of other screens' changes; `closes` as HistoryStep has it. */
+function marked(mark: Mark, step: { undo(): Promise<SendAnswer>; redo(): Promise<SendAnswer> }, closes: (direction: Direction) => readonly string[]): HistoryStep {
   const run = async (direction: Direction): Promise<string | undefined> => {
     const answer = await step[direction]()
     const refusal = refusalOf(answer)
     if (refusal === undefined) mark.moved(revisionOf(answer))
     return refusal
   }
-  return { undo: () => run('undo'), redo: () => run('redo'), stale: () => mark.stale, drop: () => mark.drop() }
+  return { undo: () => run('undo'), redo: () => run('redo'), stale: () => mark.stale, closes, drop: () => mark.drop() }
 }
 
 const nodeOf = (layout: Layout, id: string): LayoutNode | undefined => layout.nodes.find((node) => node.id === id)
@@ -829,6 +854,7 @@ function combine(steps: readonly HistoryStep[]): HistoryStep {
     undo: () => each([...steps].reverse(), 'undo'),
     redo: () => each(steps, 'redo'),
     stale: () => steps.some((step) => step.stale?.() === true),
+    closes: (direction) => steps.flatMap((step) => step.closes?.(direction) ?? []),
     drop: () => dropAll(steps),
   }
 }
@@ -1025,7 +1051,11 @@ async function sendAndRecord(projectId: string, op: LayoutOpInput, channel: Layo
     both = { undo: () => left.send(inverse), redo: (keep) => left.send(keeping(sent, keep)) }
   }
   if (takes) both = withBrowsers(channel, sent, browsersBack(now?.layout ?? before, channel.layout(), sent, now?.takenOver), both)
-  record(projectId, marked(new Mark(watchOf(projectId), footprintOf(sent), revisionOf(answer)), both), group)
+  // The undo of a new Terminal and the redo of a removed one take its Node, and with it its shell.
+  const [ends, node] = sent.op === 'create' ? (['undo', sent.node] as const) : (['redo', sent.op === 'remove' ? nodeOf(before, sent.id) : undefined] as const)
+  const terminals = node?.kind === TERMINAL_NODE_KIND && node.id !== undefined ? [node.id] : []
+  const closes = (direction: Direction): readonly string[] => (direction === ends ? terminals : [])
+  record(projectId, marked(new Mark(watchOf(projectId), footprintOf(sent), revisionOf(answer)), both, closes), group)
   return undefined
 }
 
@@ -1145,7 +1175,7 @@ async function putAndRecord(projectId: string, nodeId: string, trash: TrashClien
         back = result.back
         return answerSince(since)
       },
-    }),
+    }, (direction) => (direction === 'redo' && (node ?? entry)?.kind === TERMINAL_NODE_KIND ? [nodeId] : [])),
     group,
   )
   return undefined

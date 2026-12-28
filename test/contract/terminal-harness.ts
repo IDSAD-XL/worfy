@@ -169,6 +169,8 @@ export interface HarnessOptions {
   endDescendants?: TerminalRegistryOptions['endDescendants']
   /** What ends a launcher of Git Bash by its pid, for the registry; with `spawn`, none by default. */
   endShell?: TerminalRegistryOptions['endShell']
+  /** What runs under a shell of Windows, for the registry. */
+  commandUnder?: TerminalRegistryOptions['commandUnder']
   /** The upper bound of a close on Windows, for the registry. */
   closeBoundMs?: number
   nodes?: string[]
@@ -200,6 +202,7 @@ export async function harness(options: HarnessOptions = {}) {
     ...(options.spawn === undefined ? (WINDOWS ? { spawn: spawnWithoutProfile } : {}) : { spawn: options.spawn, endDescendants: () => undefined, endShell: () => undefined }),
     ...(options.endDescendants === undefined ? {} : { endDescendants: options.endDescendants }),
     ...(options.endShell === undefined ? {} : { endShell: options.endShell }),
+    ...(options.commandUnder === undefined ? {} : { commandUnder: options.commandUnder }),
     ...(options.closeBoundMs === undefined ? {} : { closeBoundMs: options.closeBoundMs }),
     ...(options.platform === undefined ? {} : { platform: options.platform }),
     ...(options.exists === undefined ? {} : { exists: options.exists }),

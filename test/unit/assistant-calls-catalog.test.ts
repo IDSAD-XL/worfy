@@ -167,6 +167,25 @@ describe('the lists of the chat', () => {
     expect(await noteOf('prReview.submit', { projectId: 'shop', removed: [] })).toBeNull()
   })
 
+  it('refuse to end the shell of a Terminal in which a command runs or may run, each way there is (worfy-polish ticket 562)', async () => {
+    const nodes = [{ id: 'terminal-1', kind: 'terminal', data: {} }, { id: 'note-1', kind: 'note', data: { text: 'Plan' } }]
+    const titleWhile = async (running: unknown, name: string, input: object): Promise<string> => {
+      const read = (channel: string): Promise<unknown> => Promise.resolve(channel === 'layout.get' ? { layout: { nodes } } : channel === 'terminal.running' ? running : null)
+      const deps = { machine: null, read, about: () => Promise.resolve(''), has: () => false, valid: () => Promise.resolve(false) }
+      return (await present(channels.find((channel) => channel.name === name) as InvokeChannel, { projectId: 'shop', ...input }, deps)).title
+    }
+    const ways = (nodeId: string): [string, object][] => [['layout.apply', { op: { op: 'remove', id: nodeId } }], ['trash.put', { nodeId }], ['terminal.close', { nodeId }]]
+    for (const [name, input] of ways('terminal-1')) {
+      await expect(titleWhile({ state: 'running', command: 'pnpm dev' }, name, input), name).rejects.toThrow('A command runs in Terminal terminal of shop, and closing it would end it. Only the user closes such a Terminal: tell them.')
+      await expect(titleWhile({ state: 'background', command: 'pnpm dev' }, name, input), name).rejects.toThrow('A command runs in Terminal')
+      await expect(titleWhile(null, name, input), name).rejects.toThrow('A command may be running in Terminal')
+      expect(await titleWhile({ state: 'idle', command: null }, name, input), name).not.toBe('')
+    }
+    // Another change of the Terminal, and another Node, are not asked about.
+    expect(await titleWhile(null, 'layout.apply', { op: { op: 'hide', id: 'terminal-1', hidden: true } })).toContain('Hide')
+    for (const [name, input] of ways('note-1').slice(0, 2)) expect(await titleWhile(null, name, input), name).toContain('Plan')
+  })
+
   it('say in the words of the window what a value allows, and show no field of a yes', async () => {
     const read = (name: string): Promise<unknown> => Promise.resolve(name === 'agent.capabilities' ? { permissionPresets: [{ id: 'full', label: 'Full access', description: 'Codex asks nothing.' }] } : null)
     const deps = { machine: null, read, about: () => Promise.resolve(''), has: () => false, valid: () => Promise.resolve(false) }

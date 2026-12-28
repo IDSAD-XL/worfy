@@ -351,6 +351,8 @@ What changes something it does not do: it puts a card into the chat, and nothing
 - The cards stay after a restart of worfy; **New chat** takes away those that wait, but not one of which a part ran. A
   change that ran when worfy quit is shown as interrupted: whether it was done, the user checks.
 - A Terminal opened from the chat belongs to the open window. With no window open, what needs one is refused in words.
+- A Terminal in which a command runs, or may run, it cannot close, delete or take off the Canvas: the call is refused with
+  the reason.
 - Each change, and each refusal, is a row of Journal with the message that asked for it.
 - With a Linked machine named, the function runs there, by the access that machine gives: with Read only a change is
   refused, and no card is made. A side question to a Session there is refused too: its answer would not come back to the

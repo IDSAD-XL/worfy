@@ -24,6 +24,7 @@
     "src/renderer/canvas/show-ops.ts",
     "src/renderer/focus/split-tree.ts",
     "src/renderer/canvas/card-bridge.ts",
+    "src/renderer/canvas/close-question.ts",
     "src/renderer/canvas/history.ts",
     "src/renderer/canvas/screen.ts",
     "src/renderer/canvas/snapping.ts",

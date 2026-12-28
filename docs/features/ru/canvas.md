@@ -153,7 +153,8 @@ toast «Undo did not finish: …» или «Redo did not finish: …» и при
 заголовком, который он показывает, или типом, если заголовка нет; для удаления она называет и то и другое («Note “Buy milk” is on the
 Canvas again; delete it, then restore this one from the Trash»). ⌘Z после Remove не ставит на Canvas второй Node той же
 Session: если она с тех пор получила другой, toast говорит, где он, как и Restore из Trash. У текста Note свой undo внутри Note; текста, который заменил агент, в
-нём нет, но агент может его вернуть ([Cards](cards.md)).
+нём нет, но агент может его вернуть ([Cards](cards.md)). Шаг, который убрал бы с Canvas Terminal с идущей командой, сначала
+спрашивает, и удаление тоже ([Terminal](terminal.md#behaviour)).
 
 **Trash.** Удалить можно Card, Note, Terminal, Session Node и изображение. Заблокированные Node-ы, такие как Orchestrator и
 HANDOFF, нельзя, как и Session Node с работающей Session. Удалённые Node-ы 3 дня лежат в Trash, он открывается кнопкой внизу по

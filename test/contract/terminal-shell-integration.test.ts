@@ -17,6 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SYSTEM_PATH, type Env } from '../../src/main/agent/env'
 import type { ShellEvent } from '../../src/main/terminal/osc'
 import { REPLAY_LIMIT, TerminalRegistry, type TerminalSink } from '../../src/main/terminal/pty'
+import { listProcesses } from '../../src/main/terminal/running-command'
 import { ShellIntegration, SOCKET_PATH_MAX, socketPath } from '../../src/main/terminal/shell-integration'
 import { removeTestTree } from '../remove'
 import { needsPosix, needsZsh, zshPath } from '../zsh'
@@ -99,6 +100,8 @@ interface StartOptions {
   /** False: a registry without the integration, as "Sign in with gh" has. */
   integration?: boolean | ShellIntegration
   env?: Env
+  /** The list of processes; the real one by default. */
+  processes?: () => Promise<string>
 }
 
 /** A registry of Terminals over the temporary HOME, and helpers to drive one Terminal of it. */
@@ -110,6 +113,7 @@ async function start(options: StartOptions = {}) {
   const registry = new TerminalRegistry({
     env: () => Promise.resolve(base),
     killGraceMs: 1000,
+    ...(options.processes === undefined ? {} : { processes: options.processes }),
     ...(options.integration === false ? {} : { integration }),
   })
   registries.push(registry)
@@ -684,5 +688,133 @@ describe('the output of a zsh Terminal with the integration, measured (worfy-lin
     expect(output.slice(-400)).toMatch(/aaa\r\nDONE-MARK\r\n[^\n]*\r \r$/)
     // The threshold of worfy-link ticket 05: the event loop of main waits no more than 100 ms at p99.
     if (enforce) expect(p99).toBeLessThanOrEqual(100)
+  })
+})
+
+describe('what runs in the shell, for the question before a Terminal closes (worfy-polish ticket 562)', () => {
+  beforeEach(needsZsh)
+
+  const answers = (registry: TerminalRegistry, expected: object) => vi.waitFor(async () => expect(await registry.whatRuns(KEY)).toEqual(expected), WAIT)
+  const IDLE = { state: 'idle', command: null }
+  /** Presses `key` until main answers `expected`: zsh drops a key that comes before its program holds the terminal. */
+  const press = (t: { type: (data: string) => void }, key: string, registry: TerminalRegistry, expected: object) =>
+    vi.waitFor(async () => {
+      t.type(key)
+      expect(await registry.whatRuns(KEY)).toEqual(expected)
+    }, WAIT)
+
+  it('nothing at the prompt; a command by its line, one that began with a space without it; nothing once it ended', async () => {
+    const { open, registry } = await start()
+    const t = await open()
+    await t.prompt()
+    expect(await registry.whatRuns(KEY)).toEqual(IDLE)
+    t.type('sleep 300 | cat\r')
+    await answers(registry, { state: 'running', command: 'sleep 300 | cat' })
+    await press(t, '\x03', registry, IDLE)
+    t.type(' sleep 301\r')
+    await answers(registry, { state: 'running', command: null })
+    await press(t, '\x03', registry, IDLE)
+  })
+
+  it('a job in the background and a stopped one count until they end; one the shell disowned does not', async () => {
+    const { open, registry } = await start()
+    const t = await open()
+    await t.prompt()
+    await t.run('sleep 302 &')
+    await answers(registry, { state: 'background', command: 'sleep 302' })
+    // It ends while the shell waits at its prompt: the shell says nothing new, and main sees that it is gone.
+    process.kill(Number(/\[1\] (\d+)/.exec(shown(t.text()))?.[1]))
+    await answers(registry, IDLE)
+    t.type('sleep 303\r')
+    await answers(registry, { state: 'running', command: 'sleep 303' })
+    await press(t, '\x1a', registry, { state: 'background', command: 'sleep 303' })
+    await t.run('kill -9 %sleep; wait')
+    await answers(registry, IDLE)
+    await t.run('sleep 304 &!')
+    const pid = await t.run('print -r -- left=$!').then(() => Number(/left=(\d+)/.exec(t.state()?.lastOutput ?? '')?.[1]))
+    try {
+      expect(await registry.whatRuns(KEY)).toEqual(IDLE)
+    } finally {
+      process.kill(pid)
+    }
+  })
+
+  it('a line that put another shell in the place of this one is over at the empty prompt of the new shell; what runs there counts', async () => {
+    await userFiles({ '.zshrc': 'alias again="exec zsh"' })
+    const { open, registry } = await start()
+    for (const line of ['exec zsh', 'exec $SHELL -l', 'again', ' exec zsh']) {
+      const key = `terminal ${line}`
+      const t = await open(key)
+      await t.prompt()
+      t.type(`${line}\r`)
+      await vi.waitFor(async () => {
+        // The new shell has no integration, so the line never ends for worfy's reader.
+        expect(t.state()?.commandRunning).toBe(true)
+        expect(await registry.whatRuns(key), line).toEqual(IDLE)
+      }, WAIT)
+      t.type('sleep 306\r')
+      await vi.waitFor(async () => expect(await registry.whatRuns(key), line).toEqual({ state: 'running', command: line.startsWith(' ') ? null : 'sleep 306' }), WAIT)
+    }
+  })
+
+  it('$(...), a function, a loop and a builtin that waits run by their line; so does a line that only opens a file with exec', async () => {
+    const { open, registry } = await start()
+    const t = await open()
+    await t.prompt()
+    for (const line of ['x=$(sleep 307)', 'f() { sleep 308; }; f', 'for i in 1 2; do sleep 309; done', 'read x', 'exec 5>/dev/null; sleep 310']) {
+      t.type(`${line}\r`)
+      await answers(registry, { state: 'running', command: line.startsWith('exec') ? 'sleep 310' : line })
+      await press(t, '\x03', registry, IDLE)
+    }
+  })
+
+  it('a job whose line began with a space is there without its command; an editor a key opened at the prompt runs', async () => {
+    await userFiles({ '.zshrc': 'edit() { sleep 311 }; zle -N edit; bindkey "^Xe" edit' })
+    const { open, registry } = await start()
+    const t = await open()
+    await t.prompt()
+    await t.run(' sleep 312 &')
+    await answers(registry, { state: 'background', command: null })
+    await t.run('kill %1; wait')
+    await answers(registry, IDLE)
+    t.type('\x18e')
+    await answers(registry, { state: 'running', command: 'sleep 311' })
+    await press(t, '\x03', registry, IDLE)
+  })
+
+  it('helpers of .zshrc and of the prompt are no commands: nothing runs at the prompt', async () => {
+    // Seconds no other process of this machine sleeps.
+    const mark = `600.${process.pid}${Math.floor(Math.random() * 1e6)}`
+    await userFiles({ '.zshrc': `sleep ${mark}1 &\nsleep ${mark}2 &!\nprecmd() { exec 5< <(exec sleep ${mark}3) }` })
+    const { open, registry } = await start()
+    const t = await open()
+    await t.prompt()
+    const helpers = async () => (await listProcesses()).split('\n').filter((line) => line.includes(mark))
+    try {
+      // The job of .zshrc is older than the first line by more than the second ps counts in.
+      await vi.waitFor(async () => expect((await helpers()).filter((line) => / 00:(?:0[3-9]|[1-5]\d) sleep \S+1$/.test(line))).toHaveLength(1), WAIT)
+      await t.run('true')
+      await answers(registry, IDLE)
+      expect(new Set((await helpers()).map((line) => line.at(-1)))).toEqual(new Set(['1', '2', '3']))
+    } finally {
+      for (const line of await helpers()) process.kill(Number(line.trim().split(/\s+/)[0]))
+    }
+  })
+
+  it('the processes cannot be read: a command the shell told of is named all the same, and at the prompt worfy cannot tell', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const { open, registry } = await start({ processes: () => Promise.reject(new Error('no ps')) })
+    const t = await open()
+    await t.prompt()
+    expect(await registry.whatRuns(KEY)).toEqual({ state: 'unknown', command: null })
+    t.type('sleep 316\r')
+    await answers(registry, { state: 'running', command: 'sleep 316' })
+  })
+
+  it('a .zshrc that hands the terminal to another program before any prompt: that program', async () => {
+    await userFiles({ '.zshrc': 'exec sleep 305' })
+    const { open, registry } = await start()
+    await open()
+    await answers(registry, { state: 'running', command: 'sleep 305' })
   })
 })

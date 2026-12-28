@@ -25,6 +25,7 @@ import { parseChatCommand, type ChatCommand } from '../../../shared/autopilot/ch
 import { INTEGRATION_AUTOPILOT_HINT } from '../../../shared/integrations/types'
 import type { InvokeChannel, InvokeInput, InvokeName, InvokeOutput, IpcContract } from '../../../shared/ipc/channels'
 import { ACCESS_HINT, ACCESS_LABEL, ACCESS_LEVEL_HINTS, ACCESS_LEVEL_LABELS, accessLevelSchema } from '../../../shared/ipc/link'
+import { TERMINAL_NODE_KIND } from '../../../shared/ipc/terminal'
 import type { LayoutNode } from '../../../shared/layout/types'
 import { enabledCategories, type MaskingCategory } from '../../../shared/masking/categories'
 import { projectMasking, type ProjectMasking } from '../../../shared/projects/action-templates'
@@ -823,8 +824,24 @@ async function general(channel: InvokeChannel, input: unknown, deps: PresentDeps
   }
 }
 
+/**
+ * Refuses a change that ends the shell of a Terminal while a command runs in it, or may run (worfy-polish ticket 562): the
+ * command is the person's, and only they may end it. Asked again at Accept.
+ */
+async function refuseBusyTerminal(channel: string, input: unknown, deps: PresentDeps): Promise<void> {
+  if (!isRecord(input) || typeof input.projectId !== 'string') return
+  const { projectId, op } = input
+  const nodeId = channel === 'layout.apply' ? (isRecord(op) && op.op === 'remove' ? op.id : undefined) : channel === 'trash.put' || channel === 'terminal.close' ? input.nodeId : undefined
+  if (typeof nodeId !== 'string' || (await nodesOf(deps, projectId)).get(nodeId)?.kind !== TERMINAL_NODE_KIND) return
+  const running = await read(deps, 'terminal.running', { projectId, nodeId })
+  if (running?.state === 'idle') return
+  const what = running === null || running.state === 'unknown' ? 'A command may be running' : 'A command runs'
+  throw new CallRefused(`${what} in Terminal ${nodeId.slice(0, 8)} of ${await projectName(deps, projectId)}, and closing it would end it. Only the user closes such a Terminal: tell them.`)
+}
+
 /** What the card says of a call of `channel` with `input`, as the handler will read it. Throws CallRefused, in words for the model. */
 export async function present(channel: InvokeChannel, input: unknown, deps: PresentDeps): Promise<Presented> {
+  await refuseBusyTerminal(channel.name, input, deps)
   const own = PRESENTERS[channel.name as InvokeName] as ((input: unknown, deps: PresentDeps) => Promise<Partial<Presented> & { title: string }>) | undefined
   const found = own === undefined ? await general(channel, input, deps) : await own(input, deps)
   return { about: null, rows: [], list: [], note: null, link: null, schedule: null, undo: null, became: null, same: false, ...found }

@@ -24,6 +24,7 @@
 import { useCallback, useEffect, useMemo, useState, type ComponentType, type KeyboardEvent } from 'react'
 import { useNodes, useReactFlow, useStore, useStoreApi, ViewportPortal, type ReactFlowState } from '@xyflow/react'
 import { create } from 'zustand'
+import { TERMINAL_NODE_KIND } from '../../../shared/ipc/terminal'
 import { SOURCE_NODE_KINDS } from '../../../shared/layout/derived'
 import type { LayoutNode } from '../../../shared/layout/types'
 import { SHORTCUTS } from '../../../shared/shortcuts'
@@ -57,7 +58,8 @@ import { BINDING_ANCHOR_KIND } from '../sources/workflow-bindings'
 import { addTagOps, normalizeTag, removeTagOps, selectionTags } from '../tags'
 import { useElementSize } from '../use-element-size'
 import { refusalWords } from '../said-refusal'
-import { screenChannel, sessionName, useLayoutOps, type LayoutOps } from '../useLayout'
+import { askToClose } from '../close-question'
+import { currentLayout, screenChannel, sessionName, useLayoutOps, type LayoutOps } from '../useLayout'
 import './selection-toolbar.css'
 
 export const order = 20
@@ -116,7 +118,7 @@ function useCanvasKeys(projectId: string | undefined): void {
         const selected = selectedNodes()
         if (selected.length === 0) return
         event.preventDefault()
-        deleteSelection(
+        void deleteSelection(
           projectId,
           selected.map((node) => node.data.node),
         )
@@ -252,10 +254,19 @@ const useRefusals = create<RefusalState>(() => ({ refusals: [], key: '' }))
 
 const selectionKey = (nodes: readonly LayoutNode[]): string => nodes.map((node) => node.id).join('\n')
 
-/** Deletes and keeps main's refusals for the Delete section of this selection. */
-function deleteSelection(projectId: string, nodes: readonly LayoutNode[]): void {
-  const key = selectionKey(nodes)
-  void deleteToTrash(projectId, nodes, { ...ipcTrash, titleOf: screenChannel(projectId).titleOf, nameOf: (node) => sessionName(projectId, node) }).then((refusals) => useRefusals.setState({ refusals, key }))
+/**
+ * Deletes and keeps main's refusals for the Delete section of this selection. A Terminal among them with a running command
+ * is asked about first; kept, nothing of the selection is deleted.
+ */
+async function deleteSelection(projectId: string, selection: readonly LayoutNode[]): Promise<void> {
+  const key = selectionKey(selection)
+  const terminals = deletableNodes(selection).filter((node) => node.kind === TERMINAL_NODE_KIND)
+  if (terminals.length > 0 && (await askToClose(projectId, terminals.map(({ id }) => id), 'delete')) === 'keep') return
+  // While the question was open another screen may have taken some of them.
+  const now = terminals.length === 0 ? undefined : currentLayout(projectId)
+  const nodes = now === undefined ? selection : selection.filter(({ id }) => now.nodes.some((node) => node.id === id))
+  const refusals = await deleteToTrash(projectId, nodes, { ...ipcTrash, titleOf: screenChannel(projectId).titleOf, nameOf: (node) => sessionName(projectId, node) })
+  useRefusals.setState({ refusals, key })
 }
 
 /**
@@ -282,7 +293,7 @@ export function DeleteSection({ nodes }: SelectionSectionProps) {
           : writeAction(
               readOnly,
               () => {
-                if (projectId !== undefined) deleteSelection(projectId, nodes)
+                if (projectId !== undefined) void deleteSelection(projectId, nodes)
               },
               'Move to the trash (Delete)',
             ))}
