@@ -42,7 +42,8 @@ beforeEach(() => {
     'projects.removal.preview': () => READY,
     'projects.removeProject': () => ({ status: 'removed', notes: [], state: { ...state, projects: [SITE], activeId: SITE.id, revision: 9 } }),
     'gettingStarted.removeDemo': () => ({ removed: false, reason: null }),
-    'gettingStarted.createDemo': () => ({ ok: true, projectId: NEW.id }),
+    // Main asked the pages itself, and left the demo for the window to open.
+    'gettingStarted.createDemo': () => ({ ok: true, projectId: NEW.id, path: NEW.path, waits: true }),
     'browser.lives.list': ({ projectId }: { projectId: string }) => ({ projectId, lives: projectId === SHOP.id ? [life()] : [] }),
     'browser.leaving': () => ({ browsers: leaving }),
     'terminal.shells': () => [],
@@ -192,7 +193,8 @@ const WAYS: Way[] = [
       await act(async () => acceptGettingStarted({ user: 'new', section: 'shown', steps: { '1': '2026-10-30T09:00:00.000Z' }, reworkSeen: false, noticeShown: false, demo: null }))
       fireEvent.click(await screen.findByRole('button', { name: 'Create demo project' }))
     },
-    then: 'gettingStarted.createDemo',
+    then: 'projects.select',
+    input: { id: NEW.id },
   },
   {
     name: 'a Project just added, which main left for the window to open',
@@ -267,6 +269,16 @@ describe('the question before the pages of a Project close', () => {
     expect(asked('projects.select')).toEqual([{ id: SITE.id }])
     await settle()
     expect(asked('browser.leaving')).toEqual([])
+  })
+
+  it('a demo main has opened itself is not opened again', async () => {
+    answers['gettingStarted.createDemo'] = () => ({ ok: true, projectId: NEW.id, path: NEW.path })
+    await open()
+    await act(() => WAYS.find(({ name }) => name.startsWith('"Create demo project"'))!.go())
+    await waitFor(() => expect(asked('gettingStarted.createDemo')).toHaveLength(1))
+    await settle()
+    expect(asked('projects.select')).toEqual([])
+    expect(question()).toBeNull()
   })
 
   it('main is asked about the pages of every window, and of the Project on screen', async () => {
@@ -422,6 +434,23 @@ describe('the window moves to another Machine', () => {
     await screen.findByTestId('leave-question')
     await press('Leave and lose the changes')
     expect(load).toHaveBeenCalledTimes(1)
+  })
+
+  it('by a notification: the pages asked are those of the Project on screen when that Machine has answered', async () => {
+    let found: () => void = () => undefined
+    const load = await linkedWindow()
+    leaving = []
+    answers['linked.invoke'] = () => new Promise((_resolve, reject) => (found = () => reject(new Error('that Machine is offline'))))
+    answers['browser.lives.list'] = ({ projectId }: { projectId: string }) => ({ projectId, lives: [life()] })
+    const { holdNote } = await import('../../src/renderer/session/notification-target')
+    await act(async () => holdNote({ nodeId: 'session-1', sessionId: 's1', machineId: LINKED } as never))
+    await act(async () => void fireEvent.click(within(row(SITE.id)).getByRole('button')))
+    await waitFor(() => expect(document.querySelector('[aria-current="true"]')?.textContent).toContain('site'))
+    leaving = [FORM]
+    await act(async () => found())
+    await screen.findByTestId('leave-question')
+    expect(asked('browser.leaving').at(-1)).toEqual({ projectId: SITE.id, to: null, here: true })
+    expect(load).not.toHaveBeenCalled()
   })
 
   it('a window on a Linked machine that opens a Project of this Machine: main is asked about its active one', async () => {

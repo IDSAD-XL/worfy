@@ -456,6 +456,25 @@ describe('projects.add while a page of the active Project may hold unsaved chang
     expect((await value<{ activeId: string }>('projects.list')).activeId).toBe(first.id)
   })
 
+  it('the pages are asked once the new Project is in the list, not before a connection that takes a while; the page of a Project picked meanwhile too', async () => {
+    const { project: first } = await addOk(makeRepo('auberge'))
+    const { project: second } = await addOk(makeRepo('bistro'))
+    const { liveBrowsers } = await import('../../src/main/browser/live')
+    const listed: string[][] = []
+    const asked = vi.spyOn(liveBrowsers(), 'leaving').mockImplementation(async (projectId) => {
+      const { projects } = await value<{ projects: { name: string }[] }>('projects.list')
+      listed.push(projects.map(({ name }) => name).sort())
+      if (projectId === first.id) return [unsaved]
+      // Nothing to lose here; another window opens the first Project while its pages answer.
+      await value('projects.select', { id: first.id })
+      return []
+    })
+    const result = await addOk(makeRepo('cantina'))
+    expect(asked.mock.calls.map(([projectId]) => projectId)).toEqual([second.id, first.id])
+    expect(listed[0]).toEqual(['auberge', 'bistro', 'cantina'])
+    expect(result.state.activeId).toBe(first.id)
+  })
+
   it('so with a chosen Vendor account, which is written all the same', async () => {
     mkdirSync(dataDir, { recursive: true })
     const accounts = [

@@ -9,8 +9,7 @@ import { invoke, subscribe } from '../ipc'
 import { openGuide } from '../guide/store'
 import { usePipeline } from '../pipeline/usePipeline'
 import { requestAddProject } from '../projects/add-project'
-import { mayOpen } from '../projects/leave-question'
-import { openProject, projectsNow } from '../projects/useProjects'
+import { openProject } from '../projects/useProjects'
 import { openSession } from '../session/navigation'
 import { setPendingInput, usePendingInput } from '../session/pending-input'
 import { openSettings } from '../settings/settings-window'
@@ -464,11 +463,13 @@ export function GettingStartedPanel({ sessionView = false }: { sessionView?: boo
     if (text !== undefined) setFailure({ step, text })
   }
 
-  /** Main opens the demo once it is made: the Project on screen is asked about first. */
+  /** Main opens the demo once it is made, but for a page of the Project on screen that may lose something: then this window does, and asks. */
   const createDemo = async (): Promise<string | undefined> => {
-    const free = mayOpen(projectsNow()?.activeId ?? null, null)
-    if (free !== null && !(await free)) return undefined
     const result = await invoke('gettingStarted.createDemo')
+    if (result.ok && result.value.ok && result.value.waits === true) {
+      const refused = await openProject(null, result.value.projectId)
+      return refused == null ? undefined : failureReason('projects.select', refused)
+    }
     const reason = !result.ok ? failureReason('gettingStarted.createDemo', result.error) : result.value.ok ? undefined : result.value.reason
     return reason === undefined ? undefined : `Could not create the demo project: ${reason}`
   }

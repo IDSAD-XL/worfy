@@ -66,10 +66,10 @@ async function ask(way: LeaveWay, input: { projectId: string | null; to: string 
 }
 
 /**
- * Whether Project `to` of this Machine may open in place of `from`, the one on screen; `to` is null for the demo, which has
- * no id before it is made. The answer null: it may, and nobody is asked.
+ * Whether Project `to` of this Machine may open in place of `from`, the one on screen. The answer null: it may, and
+ * nobody is asked.
  */
-export function mayOpen(from: string | null, to: string | null): Promise<boolean> | null {
+export function mayOpen(from: string | null, to: string): Promise<boolean> | null {
   stay()
   // A window on a Linked machine draws no page of this Machine, but the change closes those of the windows that do.
   if (windowMachine() !== null) return ask('open', { projectId: null, to, here: false })
