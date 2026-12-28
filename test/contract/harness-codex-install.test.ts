@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { CODEX_AGENT_MARK, CODEX_AGENT_SOURCES, codexAgentFiles, writeCodexAgents } from '../../src/main/harness/codex-agents'
 import { CodexHarness, codexInstallBinary, codexMarketplacesOf, codexPluginsOf, CodexStepError, withCodexHome, type CodexInstallerOptions, type CodexPlan } from '../../src/main/harness/codex-install'
 import { confirmationText, DEPENDENCY_MARKETPLACE_SOURCE, HARNESS_PLUGIN_ID, HarnessInstaller, type InstallPlan } from '../../src/main/harness/install'
+import { harnessWorks } from '../../src/main/harness/in-flight'
 import { harnessHome } from '../../src/main/storage/paths'
 import { harnessStatusSchema, skippedAgentsText } from '../../src/shared/ipc/harness'
 import { removeTestTree } from '../remove'
@@ -726,8 +727,13 @@ describe('a Codex that does not answer', () => {
     sb.env.STUB_CODEX_HANG = 'term'
     sb.env.STUB_CODEX_STARTED = started()
     try {
-      const status = await within(installer(bundle, codexHarness(bundle, { statusTimeoutMs: 1_000 })).status(), 8_000)
+      expect(harnessWorks()).toBe(false)
+      const read = within(installer(bundle, codexHarness(bundle, { statusTimeoutMs: 1_000 })).status(), 8_000)
+      // What a restart worfy makes by itself waits for (worfy-polish ticket 575).
+      expect(harnessWorks()).toBe(true)
+      const status = await read
       if (status === 'late') throw new Error('the status waited for the Codex that hangs')
+      expect(harnessWorks()).toBe(false)
       expect(status.codex?.state).toMatchObject({ kind: 'error', step: 'plugin list' })
       const pid = Number(readFileSync(started(), 'utf8'))
       const deadline = Date.now() + 5_000

@@ -14,7 +14,8 @@ import { QuitGrace, setAppQuitGrace } from '../../src/main/quit-grace'
 import type { SuspendCause } from '../../src/shared/autopilot/journal'
 import type { UpdateGitHub } from '../../src/main/update/check'
 import { IdleWatch, type IdleRun, type IdleSignal } from '../../src/main/update/idle'
-import { helperScript, helperStart, NODE_MISSING, NODE_NOT_EXE, previousPaths, RESTART_RETRY_MAX_MS, RESTART_RETRY_MS, restartFile, Restarts, resultFile, settleLastRestart, type SpawnDetached } from '../../src/main/update/restart'
+import { harnessWork } from '../../src/main/harness/in-flight'
+import { HARNESS_LIMIT_MS, helperScript, helperStart, NODE_MISSING, NODE_NOT_EXE, previousPaths, RESTART_RETRY_MAX_MS, RESTART_RETRY_MS, restartFile, Restarts, resultFile, settleLastRestart, type SpawnDetached } from '../../src/main/update/restart'
 import { changeUpdateState, readUpdateState } from '../../src/main/update/state'
 import * as jsonFile from '../../src/main/storage/json-file'
 import { removeTestTree } from '../remove'
@@ -513,6 +514,79 @@ describe('Restart when idle', () => {
     const { restarts: subject, quit } = restarts(new FakeIdle(true))
     expect(await subject.restart('idle')).toEqual({ outcome: 'quitting' })
     expect(quit).toHaveBeenCalledTimes(1)
+  })
+
+  describe('while the Harness is read or installed (worfy-polish ticket 575)', () => {
+    /** The wish of a quiet worfy, held by the read; `reading` goes false with `over()`. */
+    async function heldByRead(): Promise<{ subject: Restarts; quit: ReturnType<typeof vi.fn>; answer: ReturnType<Restarts['restart']>; over: () => void }> {
+      readyBuild()
+      let reading = true
+      const looks = vi.fn(() => reading)
+      const { restarts: subject, quit } = restarts(new FakeIdle(true), { harnessWorks: looks })
+      const answer = subject.restart('idle')
+      await vi.waitFor(() => expect(looks.mock.calls.length).toBeGreaterThan(1), { timeout: ms(10_000) })
+      expect(spawned).toEqual([])
+      expect(quit).not.toHaveBeenCalled()
+      return { subject, quit, answer, over: () => (reading = false) }
+    }
+
+    it('waits for the read to end, then restarts', async () => {
+      const { quit, answer, over } = await heldByRead()
+      over()
+      expect(await answer).toEqual({ outcome: 'quitting' })
+      expect(spawned).toHaveLength(1)
+      expect(quit).toHaveBeenCalledTimes(1)
+    })
+
+    it('the reads and installs of the Harness are what it waits for', async () => {
+      readyBuild()
+      const read = deferred<string>()
+      const counted = harnessWork(read.promise)
+      const { restarts: subject, quit } = restarts(new FakeIdle(true))
+      const answer = subject.restart('idle')
+      await new Promise((done) => setTimeout(done, 600))
+      expect(quit).not.toHaveBeenCalled()
+      read.resolve('installed')
+      expect(await counted).toBe('installed')
+      expect(await answer).toEqual({ outcome: 'quitting' })
+    })
+
+    it('a read that hangs holds it no longer than one command may take', async () => {
+      readyBuild()
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+      try {
+        const { restarts: subject, quit } = restarts(new FakeIdle(true), { harnessWorks: () => true })
+        const answer = subject.restart('idle')
+        await vi.advanceTimersByTimeAsync(HARNESS_LIMIT_MS - 1_000)
+        expect(quit).not.toHaveBeenCalled()
+        await vi.advanceTimersByTimeAsync(2_000)
+        expect(await answer).toEqual({ outcome: 'quitting' })
+        expect(spawned).toHaveLength(1)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('"Restart now" does not wait, also when it is pressed during the wait', async () => {
+      readyBuild()
+      const first = restarts(new FakeIdle(true), { harnessWorks: () => true })
+      expect(await first.restarts.restart('now')).toEqual({ outcome: 'quitting' })
+
+      spawned = []
+      const { subject, quit, answer } = await heldByRead()
+      expect(await subject.restart('now')).toEqual({ outcome: 'quitting' })
+      await answer
+      expect(spawned).toHaveLength(1)
+      expect(quit).toHaveBeenCalledTimes(1)
+    })
+
+    it('a cancel during the wait: no restart', async () => {
+      const { subject, quit, answer } = await heldByRead()
+      expect(await subject.restart('cancel')).toEqual({ outcome: 'cancelled' })
+      expect(await answer).toEqual({ outcome: 'cancelled' })
+      expect(spawned).toEqual([])
+      expect(quit).not.toHaveBeenCalled()
+    })
   })
 
   it('a cancel before the quiet: no restart', async () => {
