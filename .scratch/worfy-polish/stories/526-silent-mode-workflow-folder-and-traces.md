@@ -37,7 +37,7 @@ function inWorkflowFolder(file, areas, { platform = process.platform, whole = fa
 
 ## 3. Каждое имя пути судится отдельно
 
-Code: `harness/hooks/guard.mjs:2397-2406` · key lines: 2402, 2406
+Code: `harness/hooks/guard.mjs:2505-2518` · key lines: 2512, 2516
 
 ```js
         const inWorkflow = (p) => inWorkflowFolder(p, areas, { platform, whole: t.gone === true })
@@ -46,48 +46,58 @@ Code: `harness/hooks/guard.mjs:2397-2406` · key lines: 2402, 2406
         // a pattern in it may go through a link: each name it matches; past a ".." or with too many, the folder stays closed
         const pattern = bash && /[*?[]/.test(t.abs) && inWorkflow(t.abs)
         const matches = pattern && !HAS_PARENT.test(t.from[1]) ? matchesOf(t.abs) : null
-        const closed = pattern && matches === null
+        // nor when the folder a relative path starts from cannot be told, or the command goes through too many
+        const closed = (pattern && matches === null) || /[$`]/.test(t.abs) || t.cds?.lost === true || t.cds?.places.size > 50
+        let opened = false
         for (const p of [t.abs, realTarget(t.abs).real, ...kernel, ...(matches ?? []).map((m) => realTarget(m).real)]) {
             const at = { platform, folder: t.folder === true }
-            let area = !closed && inWorkflow(p) ? null : areaOf(p, areas, open, at)
+            const free = !closed && inWorkflow(p)
+            opened ||= free
+            let area = free ? null : areaOf(p, areas, open, at)
 ```
 
 - Что делает: берёт путь как написан, по ссылкам, с `..` и по каждому имени, которое подходит под `*`. Область снимается только с того имени, которое само лежит в Workflow folder.
 - Почему здесь: ticket требует, чтобы ссылка и `..` наружу не открывали ничего.
 - Без него: `workflow/up/profile.json`, где `up` ведёт в папку выше, открыл бы Profile.
 - Требование: [Что делаем](../issues/526-silent-mode-workflow-folder-and-traces.md#что-делаем)
-- Риски и пробелы test-ов: ссылку, созданную той же командой, guard ловит на `ln`. Запись из script-а он не видит, как и раньше.
+- Риски и пробелы test-ов: `cd` может не сработать, поэтому относительный путь должен остаться в папке из каждого места, где команда побывала. Ссылку, созданную той же командой, guard ловит на `ln`. Запись из script-а он не видит, как и раньше.
 
 ## 4. Если папку узнать нельзя
 
-Code: `harness/hooks/guard.mjs:970-976` · key lines: 973, 975
+Code: `harness/hooks/guard.mjs:987-997` · key lines: 989, 995
 
 ```js
-    const foldersOf = (at) => {
-        let dir = at.dir
-        while (!fs.existsSync(dir) && path.dirname(dir) !== dir) dir = path.dirname(dir)
-        if (at.sure && dir === at.dir) return [dir]
+    const placesOf = ({ at, diff }) => {
+        const near = nearestFolder(at.dir)
+        if (at.sure && near === at.dir) return [{ dir: near, texts: true, diff }]
         if (own === null) own = workspaceCheckouts(base)
-        return [...new Set([dir, ...(own.length ? own : [base])])].filter((each) => fs.existsSync(each))
+        const others = (own.length ? own : [base]).filter((dir) => fs.existsSync(dir))
+        const inMade = made.some((m) => at.dir === m || at.dir.startsWith(m + path.sep))
+        const places = [{ dir: near, texts: true, diff: inMade ? [] : diff }]
+        if (others.length && !others.includes(near)) places.push({ dir: others[0], texts: true, diff: [] })
+        if (!at.sure && diff.length) for (const dir of others) if (dir !== near && hasChanges(dir, diff)) places.push({ dir, texts: false, diff })
+        return places
     }
 ```
 
-- Что делает: известная папка проверяется одна. Неизвестная или ещё не созданная проверяется вместе с Project-ом самой Session.
+- Что делает: известная папка проверяется одна. Неизвестная или ещё не созданная проверяется вместе с Project-ом самой Session: текст один раз на Project, изменения только в тех репозиториях, где они есть.
 - Почему здесь: ticket: «папка, которую нельзя узнать, не означает „проверять нечего“».
 - Без него: `cd "$X" && git commit` из Silent-проекта проходит без проверки.
 - Требование: [Что делаем](../issues/526-silent-mode-workflow-folder-and-traces.md#что-делаем)
-- Риски и пробелы test-ов: commit в новый посторонний репозиторий из Silent-проекта получит отказ, если в тексте есть след. Это строгий случай, он выбран намеренно.
+- Риски и пробелы test-ов: commit в новый посторонний репозиторий из Silent-проекта получит отказ, если в тексте есть след. Это строгий случай, он выбран намеренно; отказ советует назвать папку буквально.
 
 ## 5. Файл, который пишет та же команда
 
-Code: `harness/hooks/guard.mjs:1169-1176` · key lines: 1172, 1173
+Code: `harness/hooks/guard.mjs:1251-1260` · key lines: 1254, 1257
 
 ```js
 function mayWriteText(seen, { written, abs }) {
     let how = null
     for (const s of seen) {
-        if (s.written.has(abs)) how = s.writes === "none" ? "maybe" : s.writes === "append" && how === "maybe" ? how : s.writes
-        else if (s.writes !== "none" && (s.paths.has(abs) || s.scripts.some((x) => x.includes(written)))) how = "maybe"
+        if (s.written.has(abs)) how = s.writes === "heredoc" || (s.writes === "append" && how !== "maybe") ? s.writes : "maybe"
+        else if (s.writes === "script") {
+            if (s.scripts.some((x) => x.includes(path.basename(abs)) && path.resolve(s.dir, expandPath(x)) !== abs)) how = "maybe"
+        } else if (s.writes !== "none" && (s.paths.has(abs) || s.scripts.some((x) => x.includes(written)))) how = "maybe"
     }
     return how
 }
@@ -101,7 +111,7 @@ function mayWriteText(seen, { written, abs }) {
 
 ## 6. Главная ветка
 
-Code: `harness/lib/tickets-place.cjs:44-70` · key lines: 51, 69
+Code: `harness/lib/tickets-place.cjs:44-74` · key lines: 51, 73
 
 ```js
 function baseBranch(profile, git) {
@@ -114,9 +124,13 @@ function baseBranch(profile, git) {
     const own = written.replace(/^refs\/(?:heads|remotes\/origin)\//, "").replace(/^origin\//, "")
     if (own === "" || own.startsWith("/") || own.endsWith("/")) return { base: written, remote: null, branch: null, names: [] }
     const places = [{ remote: "origin", branch: own }]
+    const names = []
     if (own.includes("/")) {
         const full = written.replace(/^refs\/remotes\//, "")
-        const [remote] = git(["remote"])
+        const remotes = git(["remote"])
+        // git told no remote: the first part may be one all the same, so the rest is a name of the branch too
+        if (remotes === "" && !/^(?:origin|refs)\//.test(full)) names.push(full.slice(full.indexOf("/") + 1))
+        const [remote] = remotes
             .split(/\r?\n/)
             .filter((r) => r !== "" && full.startsWith(`${r}/`) && full.length > r.length + 1)
             .sort((a, b) => b.length - a.length)
@@ -129,7 +143,7 @@ function baseBranch(profile, git) {
     }
     const has = (place) => git(["rev-parse", "-q", "--verify", `refs/remotes/${place.remote}/${place.branch}^{commit}`]) !== ""
     const place = places.length === 1 || has(places[0]) ? places[0] : places[1]
-    return { base: written, ...place, names: places.map((each) => each.branch) }
+    return { base: written, ...place, names: [...places.map((each) => each.branch), ...names] }
 }
 ```
 
@@ -169,21 +183,21 @@ function githubRepository(url) {
 
 ## 9. Как проверено
 
-- Test-ы guard, `ticket mark`, `review-history`, `silent-check`, `wave-gate`, `land --check`, `project-connect` и `profile-set`: exit 0. На прежнем guard красные 27, 68 и 18 случаев в трёх его файлах.
-- Своих мутаций 27: каждая убирает одно правило в guard, в общих модулях или в политике; test-ы краснеют на каждой. Две сначала прошли, для них дописаны test-ы.
-- Пробы из отчёта о поиске ошибок повторены на новом коде.
+- Test-ы guard, `ticket mark`, `review-history`, `silent-check`, `wave-gate`, `land --check`, `project-connect` и `profile-set`: exit 0. На guard до ticket-а красные 27, 68 и 18 случаев в трёх его файлах, новые test-ы второго круга на первой версии PR: 13, 43 и 2.
+- Своих мутаций 47: каждая убирает одно правило в guard, в общих модулях или в политике; test-ы краснеют на каждой. Три сначала прошли, для них дописаны test-ы.
+- Пробы из отчёта о поиске ошибок повторены на новом коде. 76 обычных команд сравнены с guard до ticket-а в Full- и Silent-проекте: новые отказы только у двух, где файл текста пишет та же команда.
 - Не запускались настоящий Claude Code, Windows, Linux и bash 5.2.
 
 ## Проверить себя
 
 ### 1. Почему ссылка внутри Workflow folder не открывает Profile, хотя путь начинается с открытой папки?
 Ответ: область снимается отдельно с каждого имени пути. Имя по ссылке ведёт в Profile, и для него область остаётся.
-Строки: `harness/hooks/guard.mjs:2397-2406`
+Строки: `harness/hooks/guard.mjs:2505-2518`
 
 ### 2. Что проверит guard для `cd "$X" && git commit`, если `X` он не знает?
-Ответ: последнюю известную папку и Project самой Session. В Silent-проекте след будет найден.
-Строки: `harness/hooks/guard.mjs:970-976`
+Ответ: ближайшую известную папку и Project самой Session. В Silent-проекте след будет найден.
+Строки: `harness/hooks/guard.mjs:987-997`
 
 ### 3. Почему `names` возвращает два имени для `up/dev`?
 Ответ: это может быть ветка `up/dev` в `origin` или `dev` в remote `up`. Guard закрывает обе, чтобы не пропустить главную.
-Строки: `harness/lib/tickets-place.cjs:44-70`
+Строки: `harness/lib/tickets-place.cjs:44-74`

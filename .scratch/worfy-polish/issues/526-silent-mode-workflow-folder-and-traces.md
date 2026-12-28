@@ -31,17 +31,22 @@ Source: поиск ошибок 2026-12-28, область «harness», head `17
   - evidence: test-run pass · `bash harness/hooks/tests/guard-areas.test.sh` exit 0 · mac - · d9a92ca4b68a200c38edc11eba9b14bf3edaea05
   - evidence: test-run pass · `npx vitest run test/unit/auto-approve-roots.test.ts` exit 0 · mac - · d9a92ca4b68a200c38edc11eba9b14bf3edaea05
   - evidence: test-run pass · `npx vitest run test/contract/guard-policy-parity.test.ts` exit 0 · mac - · d9a92ca4b68a200c38edc11eba9b14bf3edaea05
+  - evidence: test-run pass · `bash harness/hooks/tests/guard-areas.test.sh` exit 0 · mac - · f6a1e2ccd23e8b7f40f87652117045f5dca86243
 - [ ] Пункты 2–7: test на каждую форму, красный без исправления, и на обычную команду, которая проходит как прежде.
   - evidence: test-run pass · `bash harness/hooks/tests/guard-silent.test.sh` exit 0 · mac - · d9a92ca4b68a200c38edc11eba9b14bf3edaea05
   - evidence: test-run pass · `bash harness/bin/tests/silent-mode.test.sh` exit 0 · mac - · d9a92ca4b68a200c38edc11eba9b14bf3edaea05
   - evidence: test-run pass · `bash harness/bin/tests/wave-gate-merge.test.sh` exit 0 · mac - · d9a92ca4b68a200c38edc11eba9b14bf3edaea05
+  - evidence: test-run pass · `bash harness/hooks/tests/guard-silent.test.sh` exit 0 · mac - · f6a1e2ccd23e8b7f40f87652117045f5dca86243
+  - evidence: test-run pass · `bash harness/bin/tests/skill-blocks-gate.test.sh` exit 0 · mac - · f6a1e2ccd23e8b7f40f87652117045f5dca86243
 - [ ] Каждое подозрение подтверждено и исправлено или записано в «Итог».
   - evidence: test-run pass · `bash harness/hooks/tests/guard-merge.test.sh` exit 0 · mac - · d9a92ca4b68a200c38edc11eba9b14bf3edaea05
   - evidence: test-run pass · `bash harness/bin/tests/project-connect.test.sh` exit 0 · mac - · d9a92ca4b68a200c38edc11eba9b14bf3edaea05
+  - evidence: test-run pass · `bash harness/hooks/tests/guard-merge.test.sh` exit 0 · mac - · f6a1e2ccd23e8b7f40f87652117045f5dca86243
 - [ ] Пункты 9 и 10: test, красный без исправления, на каждую форму.
   - evidence: test-run pass · `bash harness/bin/tests/ticket-mark.test.sh` exit 0 · mac - · d9a92ca4b68a200c38edc11eba9b14bf3edaea05
   - evidence: test-run pass · `bash harness/bin/tests/review-history.test.sh` exit 0 · mac - · d9a92ca4b68a200c38edc11eba9b14bf3edaea05
   - evidence: test-run pass · `bash harness/bin/tests/land-check.test.sh` exit 0 · mac - · d9a92ca4b68a200c38edc11eba9b14bf3edaea05
+  - evidence: test-run pass · `npx vitest run test/unit/tickets-place.test.ts` exit 0 · mac - · f6a1e2ccd23e8b7f40f87652117045f5dca86243
 - [ ] CI PR-а зелёный на трёх системах.
 
 ## Где в коде
@@ -79,6 +84,20 @@ Source: поиск ошибок 2026-12-28, область «harness», head `17
 **Push в `worktree.base` и Auto-approval Run-а Autopilot.** Доходит до человека: в режиме On push без правила уходит в park. Твёрдого отказа, как у `main`, там нет: Run не передаёт политике `baseBranch`, его передаёт только Schedule. В режиме All
 worfy отвечает «да» сам, и ветку держит guard. Строкой это не чинится: `readBaseBranch` отклоняется, когда Profile не читается, и ветку надо искать по remotes. Поэтому не тронуто.
 
-**Чего проверка следов не видит:** `--git-dir` и `--work-tree`, `gh issue`, текст tag и merge, имя в `git push HEAD:<ветка>`, текст из pipe в `git commit -F -`.
+**После review (два reviewer-а, REJECTED, 5 med и 7 low; исправлено всё).**
+
+- **`case`:** `esac` кончает `case` и тогда, когда за ним в той же команде стоит `done`, `fi`, `}` или `else`; всё после него судится.
+- **Workflow folder и `cd`:** папка после `( … )`, `popd`, `cd -`, `cd … | cat` и `cd … &` читается как в shell. `cd` может и не сработать, поэтому относительный путь открыт, только если он остаётся в папке из каждого места, где команда побывала.
+  `cd ..` в цикле или функции, неизвестная переменная в `cd`, `.*` и `.?` ничего не открывают.
+- **PR:** текст из here-document виден и в `gh pr comment`, `edit` и `review` без заголовка.
+- **Много репозиториев:** текст проверяется один раз на Project, изменения только там, где они есть, проверки одной папки идут одним запуском. На 22 репозиториях цепочка из пяти команд запускала `silent-check` 92 раза, теперь 2. Отказ советует назвать папку буквально.
+- **Skills:** в `step-8-pr-and-ci.md` описание PR пишет одна команда, отправляет следующая. В других skills такого блока нет; test прогоняет через guard каждый блок, который отправляет файл.
+- **Ложные отказы:** команда, которая только читает файл (`sed -n`, `awk`, `sort`, `cp файл копия`, `chmod`, `< файл`, `silent-check --file`), больше не мешает; новый worktree и clone не отвечают за файлы папки Session.
+- **Остальное:** `cd <silent>/$r` из Full-проекта проверяет `<silent>`; `worktree.base` спрашивается из ближайшей существующей папки, а без ответа `git remote` к именам добавляется имя без первой части; 40 000 скобок и тысячи `pushd` guard не роняют.
+
+**Чего проверка следов не видит:** `--git-dir` и `--work-tree`, `gh issue`, текст tag и merge, `git commit --trailer`, имя в `git push HEAD:<ветка>`, текст из pipe (`git commit -F -`, `echo … | gh pr comment -F -`), из подстановки (`--body "$(cat файл)"`)
+и из переменной (`B="…"; gh pr edit 3 --body "$B"`, `git switch -c "$B"`).
+
+**Замечено, не тронуто:** отказ длиннее 64 КБ (путь в сотни тысяч знаков) hook на macOS обрезает, и ответ не читается; так было и до этого ticket-а.
 
 **Не проверено:** настоящий Claude Code (у него может быть свой вопрос о записи в `~/.claude`), Windows и Linux запуском, bash 5.2.
