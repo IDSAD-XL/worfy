@@ -46,9 +46,12 @@ Source: review 509, 2026-12-27 (PR #3537); номера строк — head `72a
 
 - [ ] Test на каждый подтверждённый пункт, красный без исправления; неподтверждённый пункт записан в «Итог» с причиной.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <new tests of 511> --repeats 9` exit 0 · mac - · 5f636f6dcdfe4ac9c3b2584818ca98e807e5f7d5
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs <new and changed tests of 511> --repeats 9` exit 0 · mac - · 1dbac2965af63df5f261817e2f8e372a711efd9c
 - [ ] Прежние test-ы тронутых модулей и shell test-ы `preflight*`, `profile-set*`, `project-connect*` зелёные; страницы `docs/features/` говорят то же, что код.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <251 test files of the touched modules>` exit 0 · mac - · 5f636f6dcdfe4ac9c3b2584818ca98e807e5f7d5
   - evidence: test-run pass · `bash harness/bin/tests/{preflight,profile-set,profile-set-move,profile-set-move-recover,project-connect}.test.sh` exit 0 · mac - · 5f636f6dcdfe4ac9c3b2584818ca98e807e5f7d5
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs <433 test files of the touched modules>` exit 0 · mac - · 1dbac2965af63df5f261817e2f8e372a711efd9c
+  - evidence: test-run pass · `bash harness/bin/tests/{preflight,profile-set,profile-set-move,profile-set-move-recover,project-connect}.test.sh` exit 0 · mac - · 1dbac2965af63df5f261817e2f8e372a711efd9c
 - [ ] CI PR-а зелёный.
 
 ## Где в коде
