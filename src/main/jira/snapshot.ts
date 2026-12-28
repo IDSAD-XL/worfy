@@ -11,7 +11,8 @@ import { teamFields, teamFieldSchema, type TeamField } from './fields'
 import { MAX_JIRA_PAGES, readPage, snapshotPageSchema, type SnapshotPage } from './pages'
 import type { Kept } from './reading'
 
-const issueSchema = jiraRowSchema.extend({
+/** An issue as it was read; an accepted plan keeps its stories in the same form (./store.ts). */
+export const issueSchema = jiraRowSchema.extend({
   type: z.string(),
   /** The level of the type in Jira's hierarchy; null when the site gave none. */
   level: z.number().int().nullable(),

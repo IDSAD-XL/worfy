@@ -541,24 +541,72 @@ reads like an instruction to an AI agent then waits for the person as in Triage.
 
 It takes up to 15 minutes. The view says which file is read, and **Stop** ends it. A Stop, a failure, the end of the time, a
 restart of worfy, and a change of the fields or of Masking meanwhile leave everything that was found before as it was. An
-epic has one run at a time, a Triage or a Research, and one Research. Triage's own questions give way to those of Research.
+epic has one run at a time, a Triage or a Research. Triage's own questions give way to those of Research.
 
-The result is a plain list. Nothing can be answered in it yet:
+**The screen.** Once Research is made, its screen stands above Triage. An answer moves the stories and the size at once; no
+model is asked for it.
 
-- **One sentence**: what people can do once the epic is done.
-- **The whole epic**: from how many to how many Tickets, and from how many to how many changed lines of source code, and what
-  that rests on. The upper bound of the lines is twice what the model said, since every range of the trials that missed lay below the truth; the
-  Tickets are as it said them. There is never one number, a date or a chance of success.
-- **Tests**: how many lines of tests the past changes of this Project had to a line of source code, from one number to another. When
-  git says too little of it, with fewer than about 50 changes or with documents alone, it says "not estimated", and what the trials showed: 0.25 to 7 times.
-- **Questions to you**: each with its reason and its place, two or three answers and what follows from each. One of them is marked
-  "proposed". "To answer before ST-4" names the stories that wait for the answer. The wishes of the text to loosen rights, checks or
-  tests come first, without answers to choose from.
-- **Stories**: every story of the epic with its class, S, M, L or XL, what goes before it, its place in the code, and whether Jira
-  has only a title of it. What the classes mean is said once above; a story has no number of lines. One the model said nothing about is XL and
-  says so.
+- **At the top** one line says what is missing: "5 answers away from a plan", "3 stories can start, 1 question waits for the
+  team" or "Ready to plan: 5 stories". Under it stands what people can do once the epic is done.
+- **The size** is a range of changed lines of source code for the whole epic, never a sum of the stories, with marks where similar past
+  changes of this Project were, and under it the range of Tickets and what both rest on. The upper bound of the lines is twice
+  what the model said, since every range of the trials that missed lay below the truth; the Tickets are as it said them. The tooltip says so, and how
+  many lines of tests come on top by the past changes of this Project; when git says too little of it, with fewer than about 50 changes
+  or with documents alone, "not estimated". There is never one number, a date or a chance of success.
+- **Decide** holds the questions, with "2 of 7" answered. One is open, with its reason, its place, two or three answers and
+  what follows from each. One of them is marked "proposed". Every question also has **Ask the team** and **Other answer** with a text
+  of one's own. The questions that hold a story stand first. Five questions are in view, **All questions** shows the others. **Take all proposed**
+  answers the questions that have no answer yet and leaves the others. For the wishes of the text to loosen rights, checks or tests worfy
+  proposes nothing: they hold no story, and stand after those that do.
+- **Stories** stand in three columns, and the stories of the open question are marked. A story has its class, S, M, L or XL, and
+  no number of lines; when an answer changed the class, "M → L". One the model said nothing about is XL and says so. A press on the title
+  shows its place in the code, a note, and **Leave out of the plan** or **Take into the plan**; a press on "question 2" opens that question.
 - **Risks**, **Contradictions**, **Similar work** (past changes of this Project with their lines), **Not read** and
-  **Assumptions**. A list with nothing in it is not drawn.
+  **Assumptions** are tabs, each with how many there are.
+- **At the foot** stands what can start by class, "3 stories: 1 S, 2 M", and **Questions for the team**.
+
+**Where a story stands.**
+
+| Column | When |
+|---|---|
+| Left out | It is closed in Jira, it is in an Epic already, an answer took it out, or the person did |
+| Waits | A question about it has no answer or waits for the team; an answer made it wait for something outside; Jira has only a title of it and no question is about it; or a story that goes before it cannot start |
+| Can start | Every other one. No question is left about it, which is no promise that it goes well |
+
+A story that is closed or in an Epic holds nobody up. One that goes after a story left out by an answer or by the person waits, and says why. Stories that go after each other in a circle all wait, and their details say so. A story
+that an answer adds is marked **New story**: Jira does not have it, and worfy does not write it there. A question that holds no story says "holds nothing" and does not
+count as missing.
+
+**What moves the size.** An answer that changes a class, adds a story or takes one out, by the lines of the classes; the range
+then says "rough". The proposed answer does not move it, since the range was given with it. Neither does **Leave out of the plan**,
+an answer that makes a story wait, or **Other answer**: the screen says that **Research again** counts that one. When the person takes
+another answer than a proposed one that changes a class, adds a story or takes one out, the range says "rough" too: the proposed one is counted in it, and
+nobody knows with how much.
+
+**Questions for the team** puts into one text the questions with **Ask the team**, why each is asked, what worfy would take
+without an answer, and a request to describe the stories that are empty in Jira. **Copy** copies it as it stands in the window, also what
+was changed there; placeholders of Masking are named, since the values have to be written in by hand. worfy writes nothing in Jira. When the
+answer comes, it is chosen on the screen.
+
+**Research again** reads the epic from Jira once more and gives the model the last questions with the answers. Until it ends,
+all of the screen stays and works, and a Stop or a failure changes neither the result nor the answers. An answer stays when its question has the same stories
+and the same words of its options. Else the question is open again, and the earlier answer is shown beside it. So it is with a wish of the text to loosen
+something, when the text now says it in other words.
+
+What a chosen answer does stays with it, whatever the model says this time: the stories it took out stay out, those it added stay, and a
+story it lets wait goes on waiting, as long as they are in the epic. A question with such an answer stays on the screen even when the model does not
+ask it again. The answer is the proposed one now, so it does not move the size any more. A class it changed is now the class of the
+story itself, and the model may name another one. An answer given while Research runs keeps all it does, the class too, and moves the size.
+
+**Two windows.** An answer given over an older state of the screen, after another window changed something or a new Research came, is
+not kept: the screen shows what holds now, what changed, and what was not kept. Own words stay in their field as they were typed. When an
+answer could not be kept and the person is at another epic by then, a toast says so.
+
+**A damaged file.** When worfy cannot read the file with the answers, it sets it aside, every question is open again, and the screen says so until the
+next answer.
+
+**The keyboard.** The arrows go over the answers and choose, and the focus stays in the question; **Next question** goes on. A press of the
+mouse on an answer opens the next question without one. The scale moves without an animation when the system asks for less motion.
 
 ### How it works
 
@@ -576,20 +624,34 @@ another class for a story, a new story, a story taken out, a story that waits fo
 be one of git's. An answer in which a question has no proposed answer, or two, is refused whole; an answer to choose from
 without words is dropped, and a question left with one is shown without any. Characters that are drawn as nothing are taken out. The rest passes Masking
 once more, and goes into `scoping.json` and `scoping.md` in one step with `base.json`, the text of Jira it was made of: when one of the three
-cannot be written, all three stay as they were. `scoping.md` holds what the person sees and nothing else.
+cannot be written, all three stay as they were. `scoping.md` holds what Research found and nothing else; the answers are not in it.
+
+What the answers change is said by Research beforehand, for each option. So the screen and the main process count by the same pure
+functions, `planOf` and `decided`, and nothing is sent. The answers are in `answers.json` with a number that grows with each write: a write names the number and the Research it was decided on, and
+is refused when either is another one. An answer is kept with the stories and the options of its question, and counts only while they are the same. An answer in the
+person's own words passes Masking before it is kept, and again before it is sent.
+
+A Research made again gets the questions with their ids, and gives back the id of one that means the same. The code takes an id
+only when it was given, and once; a new question gets an id that no question had: the last number is kept in `scoping.json`. A question of the Reader is known again
+by its story. The model gets what each option does too, but `withAnswers` carries it over at the end, by the answers of that moment. The table of placeholders is that
+of the epic, so a secret keeps its placeholder; two texts of one epic are masked one after the other. The files of accepted plans, `plans/<Epic>.json`, are read here and never written.
 
 ### Implementation
 
 | What | Where |
 |---|---|
-| The part of the view | `src/renderer/jira/ScopingPart.tsx`, drawn by `src/renderer/jira/TriagePart.tsx` |
+| The part of the view | `src/renderer/jira/ScopingPart.tsx`, drawn by `src/renderer/jira/TriagePart.tsx`; its parts are `Questions.tsx`, `StoryBoard.tsx`, `SizeScale.tsx` and `TeamQuestions.tsx` beside it |
+| The rules: where a story stands, the size (`SHIFT_LINES`), what an answer keeps after another Research (`withAnswers`), the texts | `src/shared/jira/plan-state.ts` |
+| An answer on its way to the disk, and one that was refused | `src/renderer/jira/useDecisions.ts`, `decide` of `src/main/jira/triage.ts` |
 | The request and what is kept of it | `src/main/jira/research.ts`, over the run of `src/main/jira/run.ts` |
 | The past changes from git | `src/main/jira/history.ts` |
 | The form of the answer, its reading, the ranges (`LINES_UPPER_FACTOR`) | `src/shared/jira/scoping.ts` |
 | `scoping.md` | `src/main/jira/scoping-text.ts` |
-| The channel `jira.researchStart`; the others are those of Triage | `src/shared/ipc/jira.ts`, `src/main/ipc/jira.ts` |
+| The files `answers.json` and `plans/<Epic>.json` | `src/main/jira/store.ts` |
+| The channels `jira.researchStart`, `jira.researchAgain`, `jira.decide`; the others are those of Triage | `src/shared/ipc/jira.ts`, `src/main/ipc/jira.ts` |
 
-Tests: `test/contract/jira-research.test.ts`, `test/contract/jira-history.test.ts`, `test/unit/jira-scoping.test.ts` and
+Tests: `test/unit/jira-plan-state.test.ts`, `test/unit/jira-scoping-screen.test.tsx`, `test/contract/jira-decisions.test.ts`,
+`test/contract/jira-research.test.ts`, `test/contract/jira-history.test.ts`, `test/unit/jira-scoping.test.ts` and
 `test/unit/jira-scoping-view.test.tsx`. What a real model answers is measured by hand:
 `evals-history/jira-scoping/run.mjs research`.
 

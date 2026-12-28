@@ -174,11 +174,35 @@ export class JiraLinks {
   }
 
   /** The issue `text` names, read from Jira. One that is In work is kept anew; when Jira fails, its last snapshot stays on the screen. */
-  async open(projectId: string, text: string): Promise<JiraScreen> {
+  open(projectId: string, text: string): Promise<JiraScreen> {
+    return this.read(projectId, text)
+  }
+
+  /**
+   * Reads an epic In work from Jira and keeps it, as opening it does; a throw says why not. The windows see how far it is, and
+   * `signal` ends it as Cancel does (worfy-jira ticket 09).
+   */
+  async reread(projectId: string, id: string, signal: AbortSignal): Promise<void> {
+    const before = this.store(projectId).snapshot(id)
+    if (before === undefined) throw new Error('worfy cannot read what it kept of this epic. Open it by its key to read it from Jira again.')
+    const failures: unknown[] = []
+    const { state } = await this.read(projectId, `${before.site}/browse/${before.epic.key}`, { signal, failed: (error) => void failures.push(error) })
+    if (failures.length === 0) return
+    const [error] = failures
+    if (error instanceof Cancelled) throw error
+    if (state.kind === 'failed') throw new Error(state.message, { cause: error })
+    throw new Error('Jira cannot be read: the Integration “Jira and Confluence” is off in this Project. Turn it on in the settings of the Project.', { cause: error })
+  }
+
+  /** `by`: another part of worfy asked for it: its signal, and who hears of the failure itself. */
+  private async read(projectId: string, text: string, by?: { signal: AbortSignal; failed: (error: unknown) => void }): Promise<JiraScreen> {
     const ref = parseJiraRef(text)
     const project = this.deps.project(projectId)
     const { unlinks } = this
     const run = this.readings.begin(projectId)
+    const stop = (): void => run.stop.abort(new Cancelled())
+    if (by?.signal.aborted === true) stop()
+    by?.signal.addEventListener('abort', stop, { once: true })
     let kept: Kept | undefined
     try {
       if (ref === null) throw refuse('Type a key, such as PROJ-123, or paste the address of an issue.')
@@ -213,8 +237,10 @@ export class JiraLinks {
       void this.askTools(projectId)
       return this.screen(projectId, epicFrom(store, whole))
     } catch (error) {
+      by?.failed(error)
       return this.failed(projectId, error, ref === null ? null : this.kept(projectId, ref.key), kept)
     } finally {
+      by?.signal.removeEventListener('abort', stop)
       this.readings.end(run)
     }
   }

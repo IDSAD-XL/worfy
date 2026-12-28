@@ -3,6 +3,7 @@
 // advice and the questions. Main keeps all of it and tells the change; this part draws what main answers. The
 // texts are the models' and the team's: they are shown as text, never as Markdown or a link. Under it stands Research
 // (ScopingPart.tsx), which begins and runs the same way: an epic has one run at a time, and main one answer about both.
+// Once Research is made, its screen is the one the person works on: it goes first, and Triage under it.
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import type { IpcResult } from '../../shared/ipc/channels'
 import { MAX_PORTIONS, MAX_SCOPED_STORIES } from '../../shared/jira/context'
@@ -45,7 +46,8 @@ export function TriagePart({ projectId, epic, linked, shown, busy, now }: Triage
   const pressed = useRef<Element | null>(null)
   const titleId = useId()
 
-  const sectionInUse = (): Element | null => (root.current?.contains(document.activeElement) === true ? (document.activeElement?.closest('section') ?? null) : null)
+  /** The part with the focus, Triage or Research, and not a section inside of it: that may go away, and has no such heading. */
+  const sectionInUse = (): Element | null => [...(root.current?.children ?? [])].find((part) => part.contains(document.activeElement)) ?? null
   const run = async (call: () => Promise<IpcResult<TriageView>>, of: Part = 'Triage'): Promise<void> => {
     last.current += 1
     const mine = last.current
@@ -85,8 +87,8 @@ export function TriagePart({ projectId, epic, linked, shown, busy, now }: Triage
     // `epic`: read again, it may say something where there was nothing, and the result of before is none then.
   }, [shown, linked, projectId, id, epic])
 
-  // Asked while there is something to begin, and again when the person comes back from signing in.
-  const mayBegin = shown && linked && view !== undefined && (view.result === null || mayResearch(view.result)) && (view.run === null || view.run.kind === 'failed')
+  // Asked while there is something to begin, and again when the person comes back from signing in. Research can be made again.
+  const mayBegin = shown && linked && view !== undefined && (view.result === null || view.result.size !== undefined) && (view.run === null || view.run.kind === 'failed')
   useEffect(() => {
     if (!mayBegin) return
     let gone = false
@@ -115,7 +117,7 @@ export function TriagePart({ projectId, epic, linked, shown, busy, now }: Triage
   if (view === undefined)
     return (
       <div ref={root} className="w-jira-scoping">
-        <section className="w-jira-triage" aria-labelledby={titleId}>
+        <section key="triage" className="w-jira-triage" aria-labelledby={titleId}>
           {title}
           {failure('Triage')}
         </section>
@@ -147,8 +149,9 @@ export function TriagePart({ projectId, epic, linked, shown, busy, now }: Triage
     onStop: () => void run(() => invoke('jira.triageStop', { projectId, id }), what),
     onContinue: () => void run(() => invoke('jira.triageContinue', { projectId, id }), what),
   })
+  // By its key it is the same section wherever it stands: the focus in it stays.
   const triage = (
-    <section className="w-jira-triage" aria-labelledby={titleId}>
+    <section key="triage" className="w-jira-triage" aria-labelledby={titleId}>
       {title}
       {failure('Triage')}
       {notNow === null ? null : (
@@ -187,27 +190,43 @@ export function TriagePart({ projectId, epic, linked, shown, busy, now }: Triage
       )}
     </section>
   )
+  const again = result?.research !== undefined
+  // What worfy said itself of an epic with nothing in it: there is nothing to research.
+  const research =
+    result?.size === undefined ? null : (
+      <ScopingPart
+        key="research"
+        projectId={projectId}
+        epic={epic}
+        result={result}
+        onView={(now) => {
+          // An answer that is still on its way is an older one.
+          last.current += 1
+          pressed.current = sectionInUse()
+          setView(now)
+        }}
+        run={
+          <>
+            {failure('Research')}
+            <Run
+              {...running('Research')}
+              label={again ? 'Research again' : 'Research'}
+              sent={(button) => (again ? sendsAgain(goes, button) : sendsForResearch(goes, button))}
+              begin={(label) => begins('Research', label, () => invoke(again ? 'jira.researchAgain' : 'jira.researchStart', { projectId, id }))}
+              choice={null}
+            />
+          </>
+        }
+      />
+    )
   return (
     <div ref={root} className="w-jira-scoping">
+      {again ? research : null}
       {triage}
-      {/* What worfy said itself of an epic with nothing in it: there is nothing to research. */}
-      {result?.size === undefined ? null : (
-        <ScopingPart
-          research={result.research}
-          run={
-            <>
-              {failure('Research')}
-              <Run {...running('Research')} sent={(button) => sendsForResearch(goes, button)} begin={(label) => begins('Research', label, () => invoke('jira.researchStart', { projectId, id }))} choice={null} />
-            </>
-          }
-        />
-      )}
+      {again ? null : research}
     </div>
   )
 }
-
-/** Whether there is a Research to begin. */
-const mayResearch = ({ size, research }: NonNullable<TriageView['result']>): boolean => size !== undefined && research === undefined
 
 const ago = (at: string, now: number): string => {
   const age = ageText(at, now)
@@ -225,6 +244,12 @@ const sendsForResearch = (goes: TextGoes, button: string): string =>
   goes.kind === 'nothing'
     ? `Research does not begin, and nothing is sent to a model: ${goes.reason.replace(/\.?$/u, '.')}`
     : `${button} looks for open questions, what each story takes and what stands in the way. It sends the facts Triage found in the issues, the titles of the last changes in git and the code that it reads to Anthropic, the Vendor of the model; the text of the issues goes again only if it changed since. ${HOW[goes.kind]}`
+
+/** The same of a Research made again: Jira is read first, and the person's answers go along. */
+const sendsAgain = (goes: TextGoes, button: string): string =>
+  goes.kind === 'nothing'
+    ? `Research does not begin, and nothing is sent to a model: ${goes.reason.replace(/\.?$/u, '.')}`
+    : `${button} reads the epic from Jira and counts your answers, also those in your own words. It sends the facts of the issues, the questions with your answers, the titles of the last changes in git and the code that it reads to Anthropic, the Vendor of the model; the text of the issues goes again only if it changed since. Answers to questions that stay the same are kept. ${HOW[goes.kind]}`
 
 const HOW = {
   masked: 'Masking first replaces what it finds in the text with placeholders.',
@@ -259,6 +284,8 @@ interface RunProps {
   off: string | null
   goes: TextGoes
   what: Part
+  /** The words of the button that begins it; those of the part when absent. */
+  label?: string
   /** The last call was refused, and the section says so: the failure of the run before it is an old one. */
   refused: boolean
   /** What goes to the model once the button is pressed. */
@@ -270,7 +297,7 @@ interface RunProps {
   onContinue: () => void
 }
 
-function Run({ run, refused, off, goes, what, sent, begin, choice, onStop, onContinue }: RunProps) {
+function Run({ run, refused, off, goes, what, label = what, sent, begin, choice, onStop, onContinue }: RunProps) {
   switch (run?.kind) {
     case 'running':
       return (
@@ -291,7 +318,7 @@ function Run({ run, refused, off, goes, what, sent, begin, choice, onStop, onCon
             {run.suspicious.length === 1 ? 'A text in this epic reads' : `${run.suspicious.length} texts in this epic read`} like an instruction to an AI agent. worfy did not follow {run.suspicious.length === 1 ? 'it' : 'them'}, and waits for you.
           </p>
           <Quotes texts={run.suspicious} />
-          <p className="w-jira-muted">Without {run.suspicious.length === 1 ? 'it' : 'them'} {what} goes on by the other facts of the epic. After Stop the epic stays In work.</p>
+          <p className="w-jira-muted">Without {run.suspicious.length === 1 ? 'it' : 'them'} {what} goes on by the other facts of the epic. After Stop {run.again === true ? 'what was found before stays' : 'the epic stays In work'}.</p>
           <div className="w-jira-triage__buttons">
             <Button onClick={onContinue}>Continue without it</Button>
             <Button variant="danger" quiet onClick={onStop}>
@@ -311,17 +338,18 @@ function Run({ run, refused, off, goes, what, sent, begin, choice, onStop, onCon
             </p>
           )}
           {failure === null ? null : <Problem text={failure} button={choice === null ? begin('Try again') : null} />}
-          {choice ?? (failure === null ? <div className="w-jira-triage__buttons">{begin(what)}</div> : null)}
-          <p className="w-jira-muted">{sent(failure === null || choice !== null ? what : 'Try again') + (run?.kind === 'failed' && run.read !== undefined ? readText(run.read) : '')}</p>
+          {choice ?? (failure === null ? <div className="w-jira-triage__buttons">{begin(label)}</div> : null)}
+          <p className="w-jira-muted">{sent(failure === null || choice !== null ? label : 'Try again') + (run?.kind === 'failed' && run.read !== undefined ? readText(run.read) : '')}</p>
         </>
       )
     }
   }
 }
 
-function runningText({ step, part, research }: Extract<TriageRun, { kind: 'running' }>): string {
+function runningText({ step, part, research, again }: Extract<TriageRun, { kind: 'running' }>): string {
   if (step === 'research') return 'Looking at the code of the Project and its last changes. This takes up to 15 minutes.'
   if (step === 'triage') return 'Looking at the code of the Project. This takes up to five minutes.'
+  if (step === 'start' && again === true) return 'Reading the epic from Jira again. What was found before stays here until this ends.'
   return step === 'start' && research === true ? 'Looking at what Triage read of the epic.' : readingText(part)
 }
 

@@ -407,7 +407,7 @@ function UnlinkQuestion({ epic, onCancel, onUnlink }: { epic: JiraEpic; onCancel
         <li>its row In work</li>
         <li>the texts of the epic{stories === 0 ? '' : ` and of its ${stories === 1 ? 'story' : `${stories} stories`}`}, as last read from Jira</li>
         <li>their comments{epic.context === undefined || epic.context.pages.length === 0 ? '' : ' and the pages of Confluence they link to'}</li>
-        <li>what Triage found, and your «Not now» with its reason</li>
+        <li>what Triage and Research found, your answers to their questions, and your «Not now» with its reason</li>
       </ul>
       <p className="w-jira-dialog__text">Nothing changes in Jira.</p>
       <div className="w-jira-dialog__buttons">
