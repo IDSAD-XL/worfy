@@ -20,6 +20,9 @@ vi.mock('../../src/renderer/canvas/elk/client', () => ({
   requestEpicLayout: () => undefined,
 }))
 
+// The Canvas and all it draws, transformed once here, outside any test's time limit.
+await import('../../src/renderer/canvas/Canvas')
+
 const layoutState = (revision: number, nodes: LayoutState['layout']['nodes'], projectId = 'demo-00000000', viewport = { x: 0, y: 0, zoom: 1 }): LayoutState => ({
   projectId,
   revision,
