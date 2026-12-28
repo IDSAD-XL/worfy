@@ -1,7 +1,7 @@
 // What worfy_call never runs (worfy-polish ticket 557, point 5): the whole list, each group with its reason. Everything
 // else a window can call is open to the chat, a new channel too.
 //
-// A test (test/unit/assistant-calls-closed.test.ts) reads the schemas of every channel and names each one that mentions a
+// A test (test/unit/assistant-calls-catalog.test.ts) reads the schemas of every channel and names each one that mentions a
 // key, a token, a password, a secret or a code and stands neither here nor in DECIDED_OPEN: such a channel needs a
 // decision before it ships.
 
@@ -37,6 +37,7 @@ export const CLOSED: readonly ClosedGroup[] = [
       'assistant.open',
       'assistant.send',
       'assistant.newChat',
+      'assistant.answer',
       'assistant.item',
       'assistant.rate',
       'assistant.apply',

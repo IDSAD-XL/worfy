@@ -546,6 +546,13 @@ describe('like and dislike', () => {
     expect(counters('source:slack')).toMatchObject({ liked: 0, disliked: 1 })
   })
 
+  it('a change the user accepted on a card of the chat reads in main’s words, with the reason when it was refused (worfy-polish ticket 557)', () => {
+    const line = { at: T0 - MIN, action: 'layout.archive', by: 'user', item: 'card-1', duty: null, projectId: SHOP, itemKind: null, itemText: 'archive the old ones', mode: null, sessionId: null } as const
+    w.journal.push({ ...line, outcome: 'done', change: 'Archived 2 Sessions' }, { ...line, at: T0, outcome: 'refused', change: 'Not done: archive 1 Session', detail: 'it is pinned' })
+    const texts = w.window.view().journal.map(({ text }) => text)
+    expect(texts).toEqual(expect.arrayContaining(['Archived 2 Sessions', 'Not done: archive 1 Session: it is pinned']))
+  })
+
   it('Undo of one dislike keeps the rule another dislike still holds: the item and a journal row of it (review round 2)', () => {
     w.journal.push({ at: T0 - 10 * MIN, action: 'continue-session', by: 'assistant', item: id, duty: 'source:slack', projectId: SHOP, itemKind: 'message', itemText: 'x', mode: 'self', sessionId: 'sess-01', outcome: 'done' })
     const row = w.window.view().journal[0]!.id

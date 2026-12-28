@@ -88,6 +88,11 @@ describe('the lists of the chat', () => {
     expect(effectOf({ name: 'shell.openExternal', access: 'local', use: null })).toBe('changes')
   })
 
+  it('leave open only these channels of Assistant itself: a new one may let the chat answer for the user', () => {
+    const own = channels.filter(({ name }) => name.startsWith('assistant.') && closedReason(name) === null).map(({ name }) => name)
+    expect(own.sort()).toEqual(['assistant.checkNow', 'assistant.configureDuty', 'assistant.forgetRule', 'assistant.pauseAfter', 'assistant.resumeDuty', 'assistant.settings', 'assistant.snooze', 'assistant.start', 'assistant.waiting'])
+  })
+
   it('leave no channel that mentions a key, a token, a password, a secret or a code undecided', () => {
     const secret = /^(?:.*(?:token|password|passphrase|secret|credential|apikey|privatekey)s?|code|pairingcode|pin|otp|key)$/iu
     const mentions = (channel: InvokeChannel): string[] => {

@@ -3,7 +3,7 @@
 //
 // A `project` channel says it itself: its mark `read` or `write` (src/shared/ipc/channels.ts). The other channels carry
 // no such mark, so they count as changing unless they stand in one of the lists below: a new channel is safe before
-// anybody decides on it. test/unit/assistant-calls-effects.test.ts holds both lists to channels that are there.
+// anybody decides on it. test/unit/assistant-calls-catalog.test.ts holds both lists to channels that are there.
 import type { InvokeChannel } from '../../../shared/ipc/channels'
 
 export type Effect = 'reads' | 'shows' | 'changes'

@@ -109,7 +109,6 @@ export const NEWS_TEXT_SOURCE = 'assistant-wake'
 /** The most characters of one message of a wake the Chat is told: a wake answers in a few short lines. */
 export const NEWS_TEXT_MAX = 4_000
 
-/** What the wakes said in the chat since the conversation was told last, as data. */
 /** What became of the cards of changes in this chat (worfy-polish 557): worfy's own report of the user's clicks. */
 function changeNewsLines(news: readonly ChatNews[]): string[] {
   if (news.length === 0) return []
@@ -122,6 +121,7 @@ function changeNewsLines(news: readonly ChatNews[]): string[] {
   ]
 }
 
+/** What the wakes said in the chat since the conversation was told last, as data; then what became of the cards. */
 function newsLines(all: readonly ChatNews[], leftOut: number): string[] {
   const news = all.filter(({ reason }) => reason !== 'change')
   if (news.length === 0) return changeNewsLines(all)
