@@ -14,8 +14,9 @@ import { projectLayouts } from '../../workflow/folder'
 import type { AttentionCore } from '../core/attention-core'
 import { projectOfPath } from '../core/sources'
 import { appAssistantHome } from '../home/app'
-import { isForeign } from '../home/ids'
+import { idOn, isForeign } from '../home/ids'
 import { appJoinedProjects, appPartnerItems } from '../home/joined-app'
+import { isHomeHere } from '../home/record'
 import { checkScheduler } from '../schedule/app'
 import { Duties } from './duties'
 import { followMainCiDuty, MAIN_CI_DUTY, mainCiCheck, mainCiSwitchOf } from './main-ci-check'
@@ -31,10 +32,18 @@ export function appDuties(): Duties {
     store: memoryFileStore(assistantMemoryPath(dataRoot())),
     // The Projects of the other Machine of the pair too, with their rules as that Machine gave them (worfy-assistant-home ticket 02).
     projects: () => appJoinedProjects().map((project) => project.id),
-    away: (projectId) => appPartnerItems().away(projectId),
+    // On the other Machine of the pair the duties are the home's: a duty chosen for the home's Projects alone covers none
+    // here, and must not read as one for All Projects (worfy-assistant-home ticket 04).
+    away: (projectId) => appPartnerItems().away(projectId) || ofTheHome(projectId),
     projectRules: (projectId) => (isForeign(projectId) ? appPartnerItems().rules(projectId) : readProjectAssistantRules(projectStore().dataDir(projectId))),
   })
   return shared
+}
+
+/** Whether the Assistant of the pair works on the other Machine and the Project is one of that Machine. */
+function ofTheHome(projectId: string): boolean {
+  const record = appAssistantHome().record()
+  return record !== null && !isHomeHere(record) && projectId.startsWith(idOn(record.home, ''))
 }
 
 /** The folders of a Project's repositories: those of its layout, or its root for a Project of one repository. */

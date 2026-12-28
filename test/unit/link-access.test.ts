@@ -203,12 +203,15 @@ describe('the initial marks', () => {
   })
 
   // worfy-assistant-home ticket 02: with read-only access the pair's Assistant sees the items here and changes none.
-  it('one Assistant for two machines: the items and the event of their change are `project` and `read`, the mark `project` and `write`', () => {
+  // Ticket 04: its duties go into force here and it acts here with full access only.
+  it('one Assistant for two machines: the items and the event of their change are `project` and `read`, the mark, the duties and the action `project` and `write`', () => {
     const home = Object.fromEntries(channels.filter((channel) => channel.name.startsWith('assistantHome.')).map((channel) => [channel.name, [channel.kind, channel.access, channel.use]]))
     expect(home).toEqual({
       'assistantHome.items': ['invoke', 'project', 'read'],
       'assistantHome.itemsChanged': ['event', 'project', 'read'],
       'assistantHome.mark': ['invoke', 'project', 'write'],
+      'assistantHome.serve': ['invoke', 'project', 'write'],
+      'assistantHome.act': ['invoke', 'project', 'write'],
     })
   })
 
@@ -501,6 +504,9 @@ describe('the read-or-write mark of `project` channels', () => {
     'asks.dismissRun',
     // Dismiss, Snooze and Wake now of the pair's Assistant change an item here (worfy-assistant-home ticket 02).
     'assistantHome.mark',
+    // An action of the closed list on an item here, and the duties of its home, which this Machine goes by (ticket 04).
+    'assistantHome.act',
+    'assistantHome.serve',
     // The Orchestrator modes (worfy-retry ticket 13): only full access changes them, on the Machine of the Project.
     'autoApproval.set',
     'autoContinue.set',

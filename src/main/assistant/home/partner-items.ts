@@ -9,6 +9,9 @@
 //   Snooze, no clean up.
 // - A mark changes the snapshot only once the other Machine confirmed it. A read that began before that and ends after it
 //   may not know of it, so it is not taken, and another one follows.
+// - escalations(): the other Machine has no model. A line `escalated` of its journal says that its closed list did not help
+//   with an item, and the model here is woken for it, once: the file keeps which lines were dealt with, for the decision
+//   to wake forgets an item it handed over. Those of the first snapshot of a pair are older than the pair: dealt with.
 import { z } from 'zod'
 import type { AttentionItem, AttentionState } from '../../../shared/assistant/attention'
 import type { ProjectRule } from '../../../shared/assistant/duties'
@@ -25,7 +28,12 @@ export const READ_SPACING_MS = 1_000
 /** An item is in another state than this Machine knew: what was clicked was not about it as it is. */
 export const CHANGED_MEANWHILE = 'This item changed meanwhile: look at it again'
 
-export const partnerFileSchema = z.object({ partner: z.string(), snapshot: partnerItemsSchema })
+export const partnerFileSchema = z.object({
+  partner: z.string(),
+  snapshot: partnerItemsSchema,
+  /** The lines `escalated` of the snapshot's journal dealt with; absent in a file written before worfy-assistant-home ticket 04. */
+  escalated: z.array(z.string()).optional(),
+})
 export type PartnerFile = z.output<typeof partnerFileSchema>
 
 export interface PartnerItemsDeps {
@@ -43,6 +51,9 @@ export interface PartnerItemsDeps {
   later?(run: () => void, ms: number): () => void
   log?(message: string): void
 }
+
+/** The lines `escalated` of a snapshot, by a key of each: the clock of the other Machine may go back, so a time alone will not do. */
+const escalationsOf = (snapshot: PartnerItemsAnswer): Map<string, string> => new Map(snapshot.journal.filter((line) => line.outcome === 'escalated').map((line) => [`${line.at}|${line.item}`, line.item]))
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
@@ -100,6 +111,22 @@ export class PartnerItems {
   rules(projectId: string): ProjectRule[] {
     const file = this.known()
     return file?.snapshot.rules.find((each) => idOn(file.partner, each.projectId) === projectId)?.rules ?? []
+  }
+
+  /**
+   * Calls `escalate` for each item the closed list there did not help with, once per line of its journal. A throw of it
+   * leaves the lines for the next time.
+   */
+  escalations(escalate: (itemId: string) => void): void {
+    const file = this.known()
+    if (file === null) return
+    const lines = escalationsOf(file.snapshot)
+    const done = new Set(file.escalated ?? lines.keys())
+    const due = new Set([...lines].flatMap(([key, item]) => (done.has(key) ? [] : [item])))
+    if (due.size === 0) return
+    for (const item of due) escalate(idOn(file.partner, item))
+    this.file = { ...file, escalated: [...lines.keys()] }
+    this.write(this.file)
   }
 
   /** Whether what is known here of `id`, an item or a Project of the other Machine, may be old. */
@@ -211,19 +238,23 @@ export class PartnerItems {
 
   private take(file: PartnerFile | null): void {
     this.keep(file)
+    this.write(file)
+    this.tell()
+  }
+
+  private write(file: PartnerFile | null): void {
     try {
       this.deps.store.write(file)
     } catch (error) {
       this.log(`the items of the other Machine were not kept for a restart: ${messageOf(error)}`)
     }
-    this.tell()
   }
 
   private confirmed(partner: string, itemId: string, state: AttentionState): void {
     const file = this.known()
     if (file === null || file.partner !== partner) return
     const items = file.snapshot.items.map((item) => (idOn(partner, item.id) === itemId ? { ...item, state } : item))
-    this.take({ partner, snapshot: { ...file.snapshot, items } })
+    this.take({ ...file, snapshot: { ...file.snapshot, items } })
   }
 
   private lost(reason: string): MarkLost {
@@ -270,7 +301,7 @@ export class PartnerItems {
         this.problem = null
         // Of the connection it was asked over: when that one is gone by now, look() has asked for another read.
         this.freshAt = epoch
-        this.take({ partner, snapshot: this.withRules(partner, answer) })
+        this.take({ partner, snapshot: this.withRules(partner, answer), escalated: (this.file?.partner === partner ? this.file.escalated : undefined) ?? [...escalationsOf(answer).keys()] })
       }
     }
     this.next()
@@ -328,4 +359,17 @@ export function followPartnerItems(items: PartnerItems, calls: Pick<RemoteCalls,
     calls.off('changed', changed)
     calls.off('event', event)
   }
+}
+
+/** Hands the escalations of the other Machine to `escalate`, those that wait at once; answers the function that stops it. */
+export function followEscalations(items: PartnerItems, escalate: (itemId: string) => void): () => void {
+  const look = (): void => {
+    try {
+      items.escalations(escalate)
+    } catch (error) {
+      console.warn('[assistant] an item the other Machine could not help with did not wake the Assistant yet', error)
+    }
+  }
+  look()
+  return items.subscribe(look)
 }
