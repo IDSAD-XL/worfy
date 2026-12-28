@@ -249,12 +249,17 @@ function standing(runs: readonly Run[], each: StoryFragment): StoryFragment | nu
   return null
 }
 
-/** Whether `code` is `own`, lines of the file, but for a hidden value in them: the model left its placeholder out. */
+/** `text` with `instead` in the place of each of `values`. */
+const withoutValues = (text: string, values: readonly string[], instead = ''): string =>
+  [...values].sort((a, b) => b.length - a.length).reduce((left, value) => (value === '' ? left : left.replaceAll(value, instead)), text)
+
+/** Whether `code` is `own`, lines of the file, but for a hidden value in them: the model left its placeholder out. A line that is a value and nothing else says nothing of other words in its place. */
 function lostValue(own: readonly string[], code: string, values: readonly string[]): boolean {
-  const [longest, NONE] = [[...values].sort((a, b) => b.length - a.length), '\0']
-  const hidden = own.map((line) => bare(longest.reduce((text, value) => (value === '' ? text : text.replaceAll(value, NONE)), line)))
+  const NONE = '\0'
+  const hidden = own.map((line) => bare(withoutValues(line, values, NONE)))
   if (!hidden.some((line) => line.includes(NONE))) return false
-  return formsOf(code).some(({ lines }) => lines.length === hidden.length && lines.every((line, at) => new RegExp(`^${hidden[at]!.split(NONE).map(escaped).join('.*')}$`, 'u').test(bare(line))))
+  const like = hidden.map((line) => new RegExp(`^${line.split(NONE).map(escaped).join(/[\p{L}\p{N}]/u.test(line) ? '.*' : ' ?')}$`, 'u'))
+  return formsOf(code).some(({ lines }) => lines.length === like.length && lines.every((line, at) => like[at]!.test(bare(line))))
 }
 
 /** The fragment `each`, `from` in the model's own words, with the code of the file: found there, else, when Masking may be why it is not, the lines it names. */
@@ -268,6 +273,11 @@ async function quoted(from: Raw, each: StoryFragment, head: string | null, sourc
   if (isStrange) {
     const meant = await fileMeant(textOf(from.path), each, sources)
     if (meant !== null) [path, text] = [meant, await read(meant)]
+  } else if (text === null && diffOf(path) === undefined) {
+    // The model may have left the placeholder out of the path.
+    const bareOf = (each: string): string => withoutValues(each, sources.values).replace(/\/{2,}/gu, '/')
+    const fits = changed.filter((file) => bareOf(file.path) === bareOf(path))
+    if (fits.length === 1) [path, text] = [fits[0]!.path, await read(fits[0]!.path)]
   }
   const lines = new Map(text === null ? diffOf(path)?.lines : linesOf(text).map((line, at) => [at + 1, line] as const))
   const found = standing(runsOf(lines), { ...each, path })

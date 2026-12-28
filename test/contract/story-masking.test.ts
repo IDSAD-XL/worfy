@@ -262,6 +262,43 @@ describe('a value the diff shows without what tells it', () => {
     expect(prompt).toContain(`\n ${PRIVATE_KEY.split('\n').at(-1)!}\n`)
   })
 
+  /** The part of a diff that shows `code`, all of it context but for a new line at `added`. */
+  const partOf = (code: readonly string[], added: 'above' | 'below'): string => {
+    const context = code.map((line) => ` ${line}`)
+    const hunk = added === 'above' ? ['+export const a = 1', ...context] : [...context, '+export const a = 1']
+    return ['diff --git a/src/away.ts b/src/away.ts', '--- a/src/away.ts', '+++ b/src/away.ts', `@@ -9,${String(code.length)} +9,${String(code.length + 1)} @@`, ...hunk, ''].join('\n')
+  }
+  const [BEGIN, END] = [PRIVATE_KEY.split('\n')[0]!, PRIVATE_KEY.split('\n').at(-1)!]
+  const ABSENT = { title: 'Cart', epic: null, ticket: null, pr: 212, language: 'en', commit: 'c'.repeat(40) } as const
+
+  it.each([
+    ['right above its END', [...KEY_LINES.slice(2), END], 'below'],
+    ['right above its END, in quotes', [`  '${KEY_LINES[2]!}\\n' +`, `  '${KEY_LINES[3]!}\\n' +`, `  '${END}',`], 'below'],
+    ['right below its BEGIN', [BEGIN, ...KEY_LINES.slice(0, 2)], 'above'],
+  ] as const)('the lines of a key %s, of a head that is not in the clone', async (_, code, added) => {
+    const prompt = await requestOf(undefined, { header: ABSENT, diff: partOf(code, added) })
+    for (const line of KEY_LINES) expect(prompt).not.toContain(line)
+    expect(prompt).toContain('+export const a = 1')
+  })
+
+  it('a value the file has in the clone, when the head is not there: looked for only, and the file does not go', async () => {
+    commit({ 'src/away.ts': `${PRIVATE_KEY}\nexport const password = '${PASSWORD}'\nexport const mark = 'only here'\n` })
+    const prompt = await requestOf(undefined, { header: ABSENT, diff: partOf([...KEY_LINES.slice(1, 3), `open('${PASSWORD}')`], 'below') })
+    for (const value of [...KEY_LINES, PASSWORD]) expect(prompt).not.toContain(value)
+    expect(prompt).not.toContain('only here')
+    expect(prompt).toContain('src/away.ts: its commit is not in the clone of this Machine')
+  })
+
+  it('the code between a BEGIN and an END that stand in quotes stays readable elsewhere', async () => {
+    const check = [`  if (!text.startsWith('${BEGIN}')) {`, '    return null', '  } else {', '    sha256OfTheKey', '  }', `  return text.endsWith('${END}')`]
+    const other = ['  if (a) {', '    return null', '  } else {', '    sha256OfTheKey', '  }']
+    commit({ 'src/check.ts': `${check.join('\n')}\n`, 'src/other.ts': `${other.join('\n')}\n` })
+    const prompt = await requestOf()
+    expect(prompt).toContain(`${other.map((line) => `+${line}`).join('\n')}\n`)
+    // The code right above an END in quotes is code too.
+    expect(await requestOf(undefined, { header: ABSENT, diff: partOf(check.slice(1), 'below') })).toContain(`${check.slice(1).map((line) => ` ${line}`).join('\n')}\n`)
+  })
+
   it('what only stands behind a password in a file is hidden behind that password alone, and a word that was a key too is hidden', async () => {
     const word = 'winter-gate'
     const config = (last: number): string => `DB_PASSWORD=${PASSWORD}|production\ncurl -u bob:${word} https://shop.example.com\nAPI_KEY=${word}\n${lines('row', FILES_MAX_CHARS / 20)}last=${String(last)}\n`
@@ -344,6 +381,17 @@ describe('a quote is compared with the code', () => {
   it.each(['src/twice.ts', 'src/none.ts'])('one of %s that had no placeholder and stands nowhere is left as the model wrote it', async (path) => {
     const other = { path, startLine: 1, endLine: 2, keyLines: [2], code: 'export function c(): number {\n  return 3' }
     expect(await quote(other)).toEqual(other)
+  })
+
+  it('one of a line that is a hidden value and nothing else is not taken for it', async () => {
+    commit({ 'src/list.ts': `export const list = [\n  '${EMAIL}',\n]\n` })
+    const invented = { path: 'src/list.ts', startLine: 2, endLine: 2, keyLines: [2], code: "  'nobody'," }
+    expect(await quote(invented)).toEqual(invented)
+  })
+
+  it.each(['src/shop.ts', 'src//shop.ts'])('one of %s, a path that lost its placeholder, is in the one file whose path is so without the value', async (path) => {
+    commit({ [`src/${WORD}/shop.ts`]: TWICE, 'src/other.ts': TWICE })
+    expect(await quote({ path, startLine: 9, endLine: 9, keyLines: [9], code: 'export function b(): number {' })).toEqual({ path: `src/${WORD}/shop.ts`, startLine: 4, endLine: 4, keyLines: [4], code: 'export function b(): number {' })
   })
 
   it('one with a placeholder of nothing whose range goes past the end of the file has the lines there are', async () => {

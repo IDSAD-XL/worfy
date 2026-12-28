@@ -75,26 +75,31 @@ Code: `src/main/stories/masked-code.ts:162-169` · key lines: 163, 166
 
 ## 5. Скрытое узнают раньше, чем маскируют
 
-Code: `src/main/stories/request-masking.ts:121-130` · key lines: 124, 126, 129
+Code: `src/main/stories/key-lines.ts:30-44` · key lines: 32, 36, 42
 
 ```ts
-        const lines = value.split(/\r?\n/u)
-        if (VALUE_TYPES[type] === 'secrets') {
-          for (const line of lines) {
-            const bare = line.replace(/^[+\- ]/u, '').trim()
-            // Not the BEGIN of a key: it says what stands there, and is no secret.
-            if (bare.length >= LINE_MIN_CHARS && !bare.startsWith('---') && stands(type, bare)) table.spelled(type, bare)
-          }
-        } else if (value.length <= FORM_MAX_CHARS) {
-          for (const [form] of diff.matchAll(new RegExp(lines.map(literal).join(String.raw`\r?\n[+\- ]`), 'gu'))) table.spelled(type, form)
-        }
+  const take = (at: number): boolean => {
+    const piece = PIECE.exec(lines[at] ?? '')?.[1]
+    if (piece !== undefined && (piece.length >= LONG_CHARS || NOT_A_WORD.test(piece))) found.add(piece)
+    return piece !== undefined
+  }
+  for (const [at, line] of lines.entries()) {
+    if (isKey && (PIECE.exec(line)?.[1] ?? '').length >= LONG_CHARS) take(at)
+    if (BEGIN.test(line)) {
+      let next = at + 1
+      while (next < lines.length && FIELD.test(lines[next]!)) next += 1
+      while (take(next)) next += 1
+    }
+    if (END.test(line)) for (let above = at - 1; take(above); ) above -= 1
+  }
+  return [...found]
 ```
 
-- Что делает: перед Masking worfy смотрит каждый изменённый файл, и не вошедший в запрос, и обе стороны diff-а. Найденное, которое стоит в запросе, попадает в таблицу. От секрета из нескольких строк скрывается каждая его строка, от другого значения с переносом — его вид в diff-е.
-- Почему здесь: review нашёл приватный ключ, открытый в diff-е: его начало осталось за краем куска, а рядом в файле тот же ключ был скрыт.
+- Что делает: перед Masking worfy смотрит каждый изменённый файл, и не вошедший в запрос, и обе стороны diff-а. Найденное, которое стоит в запросе, попадает в таблицу. От приватного ключа скрываются его строки. Код на экране решает, что такое строка ключа: один кусок base64, длинный или стоящий в ряду у BEGIN или END. Обычный код между ними не в счёт.
+- Почему здесь: review нашёл приватный ключ, открытый в diff-е: его начало осталось за краем куска. Второй review нашёл обратное: test с BEGIN и END в кавычках прятал `return null` во всех файлах.
 - Без него: diff показывал бы пароль, который называет только файл.
 - Требование: [Что делаем](../issues/563-masking-в-сборке-code-story.md#что-делаем)
-- Риски и пробелы test-ов: если файл не прочитан (head нет в clone, файл больше 8 МБ), узнать его строки не по чему.
+- Риски и пробелы test-ов: если head нет в clone, worfy смотрит те же файлы в HEAD checkout-а. Новую строку из середины ключа, без BEGIN и END рядом, тогда узнать не по чему.
 
 ## 6. Один повтор ради одного шага
 
@@ -121,7 +126,7 @@ Code: `src/main/stories/masked-answer.ts:88-97` · key lines: 90, 93, 97
 
 ## 7. Цитата сверяется с настоящим файлом
 
-Code: `src/main/stories/masked-answer.ts:273-283` · key lines: 273, 281, 282
+Code: `src/main/stories/masked-answer.ts:283-293` · key lines: 283, 291, 292
 
 ```ts
   const found = standing(runsOf(lines), { ...each, path })
@@ -192,7 +197,7 @@ Code: `src/main/stories/linked.ts:49-54` · key lines: 50, 53
 ## 11. Как проверено
 
 - Test-ы story и Masking с `--repeats 9`: exit code 0. Типы и eslint: exit code 0.
-- Правила сломаны по одному, все mutant-ы красные. После review 21 новый test был красным на прежнем коде.
+- Правила сломаны по одному, все mutant-ы красные. После двух review 28 новых test-ов были красными на прежнем коде.
 - Сравнение на трёх PR: все 15 строк-цитат их story есть в новом запросе.
 - Не запускались: настоящая модель, e2e, Windows.
 

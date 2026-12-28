@@ -4,7 +4,7 @@
 // value without that. So every text worfy could read is looked at first, each by itself: the material, the two sides of the
 // diff and every changed file, also one the request has no room for. What was found and stands in the request is put into its
 // table, and then the request is masked:
-// - of a secret of several lines each line that stands in the request, for a hunk may show a few of them;
+// - of a private key each line that stands in the request, for a hunk may show a few of them (./key-lines.ts);
 // - of any other value over a line break the form the diff has, with a mark of the diff at the start of the line.
 // A file too full for Masking still says what its first reading found.
 import { setImmediate as turn } from 'node:timers/promises'
@@ -13,14 +13,13 @@ import { normalized, parsePlaceholder, PlaceholderTable } from '../../shared/mas
 import { mapTexts, type JiraMasker, type TextPath, type TextPlace } from '../jira/masking'
 import { startOf } from './ask'
 import type { HiddenValue } from './hidden'
+import { keyLinesOf } from './key-lines'
 import { chosenFiles, FILES_MAX_CHARS, sidesOf, type LeftFile } from './masked-code'
 
 /** The most characters of a request with files, about: a longer material leaves less room for them, or none. */
 export const REQUEST_MAX_CHARS = 400_000
 /** How much of a file is looked at in one go. */
 const PIECE_CHARS = 1_000_000
-/** A shorter line of a secret says nothing of it. */
-const LINE_MIN_CHARS = 4
 /** A longer value over a line break is looked for as it is alone. */
 const FORM_MAX_CHARS = 1_000
 /** How long the search goes on before other work gets its turn. */
@@ -30,6 +29,8 @@ const TURN_MS = 50
 export interface RequestFiles {
   paths: readonly string[]
   texts: ReadonlyMap<string, string> | null
+  /** The same files in another commit, when `texts` has none: only looked at, never in the request. */
+  only?: ReadonlyMap<string, string> | null
   /** The path that gets room before all others. */
   first?: string
 }
@@ -79,7 +80,10 @@ export async function maskRequest<T extends object>(
   await look(material)
   // Too much in one of these: what its first reading found is in the table all the same.
   for (const side of sidesOf(diff)) await look({ diff: side }).catch(check)
-  for (const text of files.texts?.values() ?? []) for (const piece of piecesOf(text)) await look({ files: piece }).catch(check)
+  for (const text of [...(files.texts?.values() ?? []), ...(files.only?.values() ?? [])]) for (const piece of piecesOf(text)) await look({ files: piece }).catch(check)
+
+  // A hunk may show the end of a key without its BEGIN, and no file tells the rest.
+  const keyLines = new Set(textsIn(material).flatMap((text) => keyLinesOf(text)))
 
   /** The table of a request of `originals`: what of `known` and `found` stands in it. */
   const tableOf = async (originals: readonly string[]): Promise<PlaceholderTable> => {
@@ -120,16 +124,13 @@ export async function maskRequest<T extends object>(
         if (!value.includes('\n')) continue
         const lines = value.split(/\r?\n/u)
         if (VALUE_TYPES[type] === 'secrets') {
-          for (const line of lines) {
-            const bare = line.replace(/^[+\- ]/u, '').trim()
-            // Not the BEGIN of a key: it says what stands there, and is no secret.
-            if (bare.length >= LINE_MIN_CHARS && !bare.startsWith('---') && stands(type, bare)) table.spelled(type, bare)
-          }
+          for (const line of keyLinesOf(value, true)) if (stands(type, line)) table.spelled(type, line)
         } else if (value.length <= FORM_MAX_CHARS) {
           for (const [form] of diff.matchAll(new RegExp(lines.map(literal).join(String.raw`\r?\n[+\- ]`), 'gu'))) table.spelled(type, form)
         }
       }
     }
+    for (const line of keyLines) table.spelled('PRIVATE_KEY', line)
     return table
   }
 

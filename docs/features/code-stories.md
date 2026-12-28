@@ -296,9 +296,13 @@ zoom. Under it the hand-offs are listed, each ending in "done" or "dropped — <
   of the hidden values, the names of files, the title and the Ticket included. The model then reads no file itself: the
   request holds the changed files after Masking, whole, as they are at the PR's head, up to 200,000 characters (the code
   first, then tests, then docs, the smaller ones first in each) and about 400,000 with the rest of the request, and names those
-  left out. A value that only a changed file names is hidden in the diff too, also when that file is left out, and so is each
-  line of a private key the diff shows a part of. A head that is not in the clone gives no file, and the model has the diff
-  alone. For an Epic the stories of its PRs quote the code. The story comes back with the real words. A bad placeholder does not cost it:
+  left out. A value that only a changed file names is hidden in the diff too, also when that file is left out. When the head
+  is not in the clone, no file goes and the model has the diff alone; worfy then looks for such values in the same files of
+  the commit checked out. Of a private key the diff shows a part of, worfy hides the lines that are one piece of base64 and
+  nothing else (quotes and a line end written as `\n` do not count, and a short word is no base64): those of a key such a file holds, and those that follow
+  its BEGIN line or stand right above its END line. Other lines between a BEGIN and an END, as in code that checks a key, stay
+  readable elsewhere in the request. A new line from the middle of a key, in a diff without its BEGIN and END and with the head
+  not in the clone, is not known as one. For an Epic the stories of its PRs quote the code. The story comes back with the real words. A bad placeholder does not cost it:
   - A quote is looked for in the file, whatever its spaces and line numbers. One that had a placeholder, or lost it, and is not
     there gives way to the lines of the file by their numbers. Any other stays as the model wrote it, marked as not found.
   - A step whose text has a placeholder that stands for nothing is asked for once more, alone ("Asking again about step 2" in

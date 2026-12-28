@@ -78,9 +78,11 @@ export async function maskStory(root: string, read: () => ReadMaskingSettings, {
   const changed = input.kind === 'pr' ? diffFiles(wholeLines(input.diff)) : []
   const paths = changed.map(({ path }) => path)
   const inCommit = head === null ? new Map<string, string>() : await filesAt(folder, head, paths)
+  // A colleague's branch nobody fetched: the files as the clone has them may still tell a value the diff shows.
+  const only = head === null || inCommit === null ? await filesAt(folder, 'HEAD', paths) : null
   check()
 
-  const { table, originals, paths: givenPaths, masked } = await maskRequest(masker, storyId, { material, diff: input.kind === 'pr' ? String(material.diff) : '', files: { paths, texts: inCommit } }, placeOf, check)
+  const { table, originals, paths: givenPaths, masked } = await maskRequest(masker, storyId, { material, diff: input.kind === 'pr' ? String(material.diff) : '', files: { paths, texts: inCommit, only } }, placeOf, check)
   const { files, left, ...rest } = masked
   const isHiding = Object.keys(table.snapshot().values).length > 0
   const given: GivenFiles = { files: files.map(({ path, text }) => ({ path, text: numbered(text, (placeholder) => table.valueOf(placeholder)) })), left, note: isHiding ? MODEL_LINE : null }
