@@ -634,13 +634,16 @@ export class Orchestrators {
    * background tasks. Refused, before anything is halted, for a Vendor without the Harness's
    * guarantees (unattendedRefusal). Answers the view once the new process has started, with the
    * tasks that were alive at the halt or after it — those that died with the old process.
+   * `goOn` is asked right before the halt, with nothing awaited between: on false nothing is touched, and the
+   * answer is null (a Cancel while the refusal was read, worfy-polish ticket 567).
    */
-  async takeNow(projectId: string, approval?: LaunchApproval, haltMs = HALT_TURN_MS): Promise<{ view: OrchestratorView; killed: BackgroundTask[] }> {
+  async takeNow(projectId: string, approval?: LaunchApproval, haltMs = HALT_TURN_MS, goOn?: () => boolean): Promise<{ view: OrchestratorView; killed: BackgroundTask[] } | null> {
     const refusal = await this.unattendedRefusal(projectId)
     if (refusal !== null) throw new Error(refusal)
     await this.open(projectId)
     const entry = this.entries.get(projectId)
     if (entry === undefined) throw new Error(`the Orchestrator of ${projectId} was stopped`)
+    if (goOn?.() === false) return null
     const session = entry.run?.session ?? null
     const killed = new Map<string, BackgroundTask>()
     if (session !== null) {

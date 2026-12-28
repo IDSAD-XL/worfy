@@ -305,11 +305,8 @@ async function readListed(file: string, { strict, onRefused }: ReadRunsOptions):
   }
 }
 
-/**
- * The runs of a Project, newest first. A file without a single readable line belongs to no
- * Project and is left out, and so is one that cannot be read (readListed). Reading never creates the folder.
- */
-export async function listRuns(project: string, options: ReadRunsOptions = {}): Promise<RunSummary[]> {
+/** The runs of a Project with their events, newest first: listRuns and readPastRuns. */
+async function readRuns(project: string, options: ReadRunsOptions): Promise<{ summary: RunSummary; events: JournalEvent[] }[]> {
   const dir = journalDir(options.env)
   let names: string[]
   try {
@@ -320,20 +317,36 @@ export async function listRuns(project: string, options: ReadRunsOptions = {}): 
   }
 
   const runs = names.filter((name) => name.endsWith('.jsonl') && isRunId(name.slice(0, -'.jsonl'.length))).map((name) => name.slice(0, -'.jsonl'.length))
-  const summaries = await Promise.all(
-    runs.map(async (run): Promise<RunSummary | undefined> => {
+  const read = await Promise.all(
+    runs.map(async (run) => {
       const file = join(dir, journalFileName(run))
       const text = await readListed(file, options)
       if (text === undefined) return undefined
       const { events } = parseJournal(text)
       const first = events.find((event) => event.kind === 'run-started') ?? events[0]
-      if (!first) return undefined
-      return { run, project: first.project, epic: first.epic, epics: runEpics(events), startedAt: first.at, file }
+      if (first?.project !== project) return undefined
+      return { summary: { run, project, epic: first.epic, epics: runEpics(events), startedAt: first.at, file }, events }
     }),
   )
-  return summaries
-    .filter((summary): summary is RunSummary => summary !== undefined && summary.project === project)
-    .sort((a, b) => (a.run < b.run ? 1 : a.run > b.run ? -1 : 0))
+  return read.filter((each) => each !== undefined).sort(({ summary: a }, { summary: b }) => (a.run < b.run ? 1 : a.run > b.run ? -1 : 0))
+}
+
+/**
+ * The runs of a Project, newest first. A file without a single readable line belongs to no
+ * Project and is left out, and so is one that cannot be read (readListed). Reading never creates the folder.
+ */
+export async function listRuns(project: string, options: ReadRunsOptions = {}): Promise<RunSummary[]> {
+  return (await readRuns(project, options)).map(({ summary }) => summary)
+}
+
+/**
+ * The events of every run of a Project, newest first: what the next run of each Epic goes on with (checkpoint.ts,
+ * leftOvers). No number of runs bounds it (worfy-polish ticket 567): a run may hand on what it was given, and a mark of
+ * Unknown side effects stays until a person checks it, so an older run left out is a Ticket the Autopilot button
+ * offers and the run does not take. listRuns reads every file anyway.
+ */
+export async function readPastRuns(project: string, options: ReadRunsOptions = {}): Promise<JournalEvent[][]> {
+  return (await readRuns(project, options)).map(({ events }) => events)
 }
 
 /** One run's events and the number of skipped lines; undefined when the run has no file. */
