@@ -93,6 +93,11 @@ describe('redactSecrets', () => {
     'DB_PASS=$DB_PASS ./run.sh',
     'DB_PASS="${DB_PASS:-x}" ./run.sh',
     '{"pass":"green","fail":"failed"}',
+    '{"pass":"\u8981\u7d20\u306b\u306f\u5c5e\u6027","fail":"x"}',
+    '{"pass":"All 12 roles are supported"}',
+    'run `DB_PASS=$PW`, then',
+    'max-token: 4096',
+    'refresh-token: 15000ms, then',
     'curl http://localhost:$PORT/@scope/pkg',
   ])('leaves a name that only looks like one of a secret in %s', (command) => {
     expect(redactSecrets(command)).toBe(command)

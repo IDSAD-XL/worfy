@@ -129,6 +129,7 @@ describe('the password of a URL', () => {
     'http://localhost:PORT_1/@vite/client',
     'http://localhost:__PORT__/@vite/client',
     'http://localhost:XXXX/@vite/client',
+    'http://localhost:xxxx/@vite/client',
     'http://localhost:$PORT/@scope',
     'http://localhost:$PORT/(group)/a+b/@scope',
     'http://localhost:${port}${base}/@scope',
@@ -176,6 +177,8 @@ describe('a phone', () => {
     '+33 6 12 34 56 78', '+49 170 1234567', '+44 7700 900123', '+34 612345678', '+7 9123456789', '+45 12 34 56 78',
     '+44 (0)20 7946 0958', '+49 (0)170 1234567', '+7(912)345-67-89', '+7 (912) 345-67-89', '+1-415-555-0132', '+1.415.555.0132',
     '+1\u00a0415\u00a0555\u00a00132', '+33\u202f6\u202f12\u202f34\u202f56\u202f78', '+4915112345678',
+    '+1200 5550142', '+298123456789', '+998901234567', '+85212345678', '+3581234567890', '+12125550132',
+    '+7\u2011912\u2011345\u201167\u201189', '8\u00a0912\u00a0345\u00a067\u00a089', '8.912.345.67.89', '8 (495) 123-45-67', '88001234567',
     '89123456789', '79123456789', '8 912 345-67-89', '8(912)345-67-89', '8 (912) 345-67-89', '380501234567', '375291234567',
   ]
 
@@ -253,14 +256,16 @@ describe('a phone', () => {
     '+3.1415926535', '+1.4155550132', 'offset +4294967295', '+2147483648', '+9991234567', '05:30 +1200 1234567', '10:00:00.123 +1030 1234567', 'GMT +1200 1234567',
     '+2345678901_000', '+2345678901n', '+12,345,678,901', '+9007199254740991', '+123456789', '0x+1', 'i++2345678901',
     // Numbers with no `+` and no code of a phone.
-    '17179869184', '14155550132', '12345678901', '2345678901', '1798435800000', 'id 89123456', '891234567890', '1.89123456789', '89123456789.5', 'a-89123456789', 'x89123456789',
+    '17179869184', '14155550132', '12345678901', '2345678901', '1798435800000', 'id 89123456', '891234567890', '1.89123456789', '89123456789.5', 'a-89123456789', '380123456789', '375912345678', '81234567890', '+89123456789', '1,89123456789', '89123456789-1',
+    // Not as many digits as the country has.
+    '+7912345678', '+791234567890', '+1415555013', '+141555501320', '+11234567890', '+1234567890123456', 'x89123456789',
   ])('leaves %j as it is', (text) => {
     expect(shown(text, CONTACTS)).toBe(text)
   })
 })
 
 describe('a document number and a birth date', () => {
-  it.each([
+  it.each<string[]>([
     ['passport: AB1234567', 'passport: \u2039\u203a'],
     ['Passport number: C01X00T47.', 'Passport number: \u2039\u203a.'],
     ['passport no. 12AB34567', 'passport no. \u2039\u203a'],
@@ -269,8 +274,11 @@ describe('a document number and a birth date', () => {
     ['born on 3 February 1984', 'born on \u2039\u203a'],
     ['Date of birth: February 3rd, 1984', 'Date of birth: \u2039\u203a'],
     ['DOB 3 Feb. 1984', 'DOB \u2039\u203a'],
+    ...['Jan', 'March', 'Apr.', 'May', 'June', 'Jul', 'August', 'Sept.', 'Sep', 'October', 'Nov', 'December'].map((month) => [`born on 3rd of ${month} 1984`, 'born on \u2039\u203a']),
+    // yanvarya ... dekabrya, each in the genitive.
+    ...['\u044f\u043d\u0432\u0430\u0440\u044f', '\u0444\u0435\u0432\u0440\u0430\u043b\u044f', '\u043c\u0430\u0440\u0442\u0430', '\u0430\u043f\u0440\u0435\u043b\u044f', '\u0438\u044e\u043d\u044f', '\u0438\u044e\u043b\u044f', '\u0430\u0432\u0433\u0443\u0441\u0442\u0430', '\u0441\u0435\u043d\u0442\u044f\u0431\u0440\u044f', '\u043e\u043a\u0442\u044f\u0431\u0440\u044f', '\u043d\u043e\u044f\u0431\u0440\u044f', '\u0434\u0435\u043a\u0430\u0431\u0440\u044f'].map((month) => [`DOB 3 ${month} 1984`, 'DOB \u2039\u203a']),
     ['\u0434\u0430\u0442\u0430 \u0440\u043e\u0436\u0434\u0435\u043d\u0438\u044f 3 \u043c\u0430\u044f 1984', '\u0434\u0430\u0442\u0430 \u0440\u043e\u0436\u0434\u0435\u043d\u0438\u044f \u2039\u203a'],
-  ])('is hidden whole in %s', (text, expected) => {
+  ])('is hidden whole in %s', (text = '', expected = '') => {
     expect(shown(text, PEOPLE)).toBe(expected)
     expect(roundTrip([text, text], PEOPLE)).toEqual([text, text])
   })

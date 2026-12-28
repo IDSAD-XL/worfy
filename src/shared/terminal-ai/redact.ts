@@ -58,13 +58,17 @@ function isSecretName(name: string): boolean {
 /** A name that says less: `pass` counts tests too, and the value has to look like a secret (mayBeSecret). */
 const MAYBE_SECRET_NAME = /(?:^|_)PASS$|_PWD$|PASSPHRASE/i
 
-/** Whether `raw`, a value with its quotes, looks like a secret behind `name`: no reference, no count, no word of code, no path. */
+/**
+ * Whether `raw`, a value with its quotes, looks like a secret behind `name`: no reference, no count, no word of code. In lower
+ * case the name stands in code and in data (`"pass": "All roles are supported"`), and the value needs a digit.
+ */
 function mayBeSecret(name: string, raw: string): boolean {
   const quoted = /^["']/.test(raw)
-  const value = quoted ? raw.slice(1, -1) : raw
+  // A bare value takes in the end of the inline code it stands in: `DB_PASS=$PW`.
+  const value = quoted ? raw.slice(1, -1) : raw.replace(/(?<=.)`.*$/, '')
   const environment = name === name.toUpperCase()
   if (!plausibleSecret(value, quoted) || isNameOrFolder(name, value) || isWordPass(name, value, quoted, environment)) return false
-  return environment || (quoted ? !/\s/.test(value) : /\d/.test(value))
+  return environment || (/\d/.test(value) && !/\s/.test(value))
 }
 
 /** Whether the value `raw` of a variable or a pair `name` goes. */
@@ -161,7 +165,9 @@ function hideTails(text: string, result: string): string {
 function isSecretHeader(value: string, isArgument: boolean): boolean {
   const quoted = value.startsWith('"')
   if (!plausibleSecret(quoted ? value.slice(1, -1) : value, quoted)) return false
-  return isArgument || (/\d/.test(value) && !COUNT.test(value) && !FILE_OR_VERSION_OR_TIME.test(value))
+  // `max-token: 4096, then`: the mark behind a count is no part of it.
+  const bare = value.replace(/[.,;]{1,3}$/, '')
+  return isArgument || (/\d/.test(value) && !COUNT.test(bare) && !FILE_OR_VERSION_OR_TIME.test(bare))
 }
 
 /** Whether the value of a NAMED_OPTION goes: a word of letters or another option after a space is text. */
