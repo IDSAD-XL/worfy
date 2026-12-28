@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import type { AgentEvent } from '../../shared/agent/events'
 import { sideQuestionIn } from '../../shared/agent/side-question'
 import { chatCommandToast } from '../../shared/autopilot/chat-command'
+import { failureReason } from '../../shared/ipc/channels'
 import { ORCHESTRATOR_KIND, readOrchestratorData } from '../../shared/ipc/orchestrator'
 import { isVendorId, UNNAMED_VENDOR, vendorLabel } from '../../shared/vendors/vendor'
 import { turnBack, useSessionMode } from '../agent-turn/session-mode'
@@ -361,6 +362,16 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
   // The files its turns are read from: none before the Vendor named the Session (a `pending-…` id).
   const turnFiles = root === undefined || claudeSessionId === null || claudeSessionId.startsWith('pending-') ? null : { projectRoot: root, sessionId: claudeSessionId, codex: conversationVendor === 'codex' }
 
+  // The Session a message goes to, started first when it was closed: the Orchestrator after «Stop Sessions and change» of
+  // the Project's account, a Session Node after its Close (worfy-polish ticket 539).
+  const liveSession = async (sessionId: string): Promise<{ sessionId: string } | { error: string }> => {
+    if (view?.state !== 'closed') return { sessionId }
+    const channel = orchestrator === undefined ? 'sessions.start' : 'orchestrator.open'
+    const result = await (orchestrator === undefined ? invoke('sessions.start', { projectId, nodeId }) : invoke('orchestrator.open', { projectId }))
+    if (!result.ok) return { error: readableReason(failureReason(channel, result.error)) }
+    return result.value.sessionId === null ? { error: 'The Session is not running' } : { sessionId: result.value.sessionId }
+  }
+
   // The transcript shows the message when main gives it to Claude Code (a `prompt` event): at
   // once, or after the running turn when it waits in the queue. The comments of the round go in it,
   // before the field's text (QuoteComments.tsx, compose); they wait for that event to stay as sent
@@ -373,8 +384,14 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
       const fieldEmpty = () => readDraft(draftKey('chat', projectId, nodeId)) === ''
       return askAside(sideQuestionKey(projectId, nodeId), { sessionId, conversation: claudeSessionId ?? sessionId }, aside, outgoing.attachments.length, fieldEmpty, outgoing.masking)
     }
+    const to = await liveSession(sessionId)
+    if ('error' in to) return to.error
+    return sendTo(to.sessionId, outgoing)
+  }
+
+  const sendTo = async (sessionId: string, outgoing: OutgoingMessage): Promise<string | null> => {
     // Without comments the message goes at once, with no wait for main (a command too).
-    const composed = quotes.count === 0 ? { message: outgoing, round: [] } : await quotes.compose(outgoing)
+    const composed = quotes.count === 0 ? { message: outgoing, round: [] } : await quotes.compose(outgoing, sessionId)
     if ('error' in composed) return composed.error
     const { text, attachments } = composed.message
     const follow = quotesKey === null ? null : followQuotes(sessionId, quotesKey)
