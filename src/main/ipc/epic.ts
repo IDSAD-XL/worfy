@@ -199,6 +199,32 @@ async function found(reading: Reading, planned: readonly PlannedMaterial[], git:
   return rels.map((rel) => rel !== null && files.has(rel))
 }
 
+const PDF_NAME = /\.pdf$/iu
+
+/** The version of each PDF of `planned` that was found (`present`), by its path: see epicMaterialSchema. */
+async function pdfVersions(reading: Reading, planned: readonly PlannedMaterial[], present: readonly boolean[], git: RefGitRunner | undefined): Promise<Map<string, string>> {
+  const versions = new Map<string, string>()
+  // By its name, as the window decides what it draws as a PDF: one in the drafts folder is of the kind draft.
+  const pdfs = planned.flatMap((each, index) => (each.path !== null && PDF_NAME.test(each.path) && present[index] === true ? [each.path] : []))
+  if (pdfs.length === 0) return versions
+  const { ref } = reading
+  if (ref === null) {
+    for (const path of pdfs) {
+      const real = await onDisk(reading, path)
+      const info = real === null ? null : await stat(real).catch(() => null)
+      if (info !== null) versions.set(path, `${info.size}-${info.mtimeMs}`)
+    }
+    return versions
+  }
+  const rels = pdfs.map((path) => repoPathOf(reading, path))
+  const blobs = await blobsOf(ref, rels.filter((rel): rel is string => rel !== null), git)
+  pdfs.forEach((path, index) => {
+    const blob = blobs.get(rels[index] ?? '')
+    if (blob !== undefined) versions.set(path, blob)
+  })
+  return versions
+}
+
 /** The path a material is shown by: relative to the Workflow folder, or to the Tickets root; else what named it. */
 function shownOf(places: MaterialPlaces, material: PlannedMaterial): string {
   const { path } = material
@@ -238,14 +264,19 @@ export async function readEpic(root: string, epic: string, deps: EpicDeps, dataD
   ]
   const planned = planMaterials({ places: reading.places, epic, sources, adrFiles: await adrNames(reading, deps.git), epicFiles: files.files, paths })
   const present = await found(reading, planned, deps.git)
-  const materials: EpicMaterial[] = planned.map((each, index) => ({
-    kind: each.kind,
-    path: each.path,
-    shown: shownOf(reading.places, each),
-    refs: each.refs,
-    from: each.from,
-    found: present[index]!,
-  }))
+  const versions = await pdfVersions(reading, planned, present, deps.git)
+  const materials: EpicMaterial[] = planned.map((each, index) => {
+    const version = each.path === null ? undefined : versions.get(each.path)
+    return {
+      kind: each.kind,
+      path: each.path,
+      shown: shownOf(reading.places, each),
+      refs: each.refs,
+      from: each.from,
+      found: present[index]!,
+      ...(version === undefined ? {} : { version }),
+    }
+  })
 
   const source: OverviewSource = reading.layout.mode === 'silent' ? { mode: 'silent' } : { mode: 'full', sha: reading.ref?.sha ?? null }
   const tickets: OverviewTicketFacts[] = model.tickets.filter((each) => each.epic === epic)
@@ -344,15 +375,24 @@ export async function mainFiles(ref: MainRef, rels: readonly string[], git: RefG
   const found = new Map<string, MainFile>()
   if (rels.length === 0) return found
   const texts = await refTree(ref, '', rels, git).texts(rels, EPIC_FILE_MAX)
+  for (const [rel, blob] of await blobsOf(ref, rels, git)) {
+    const text = texts.get(rel)
+    if (text !== undefined) found.set(rel, { text, blob, utf8: isWhole(text, blob) })
+  }
+  return found
+}
+
+/** The object of each of `rels` (paths in the repository) in the commit read; one that is not in it is left out. */
+async function blobsOf(ref: MainRef, rels: readonly string[], git: RefGitRunner | undefined): Promise<Map<string, string>> {
+  const blobs = new Map<string, string>()
+  // `<mode> <type> <oid>\t<path>`
   const listed = await (git ?? runGit)(ref.top, ['--literal-pathspecs', 'ls-tree', '-z', '--full-tree', ref.sha, '--', ...rels])
   for (const record of listed.split('\0')) {
     const tab = record.indexOf('\t')
     const oid = tab === -1 ? undefined : record.slice(0, tab).split(' ')[2]
-    const rel = record.slice(tab + 1)
-    const text = texts.get(rel)
-    if (oid !== undefined && text !== undefined) found.set(rel, { text, blob: oid, utf8: isWhole(text, oid) })
+    if (oid !== undefined) blobs.set(record.slice(tab + 1), oid)
   }
-  return found
+  return blobs
 }
 
 /** The mark of an unsaved edit in the version of its file: the hash of its text; null for none. */
@@ -528,10 +568,9 @@ const PDF_HEADER_WITHIN = 1024
 
 /** One PDF of the Epic's materials (`epic.pdf.open`): its bytes, when it is a `.pdf` and they are a PDF's. */
 export async function readPdf(root: string, path: string, deps: EpicDeps): Promise<{ path: string; bytes: Buffer }> {
-  const pdf = /\.pdf$/iu
-  if (!pdf.test(path)) throw new Error(`${path} is not a PDF`)
+  if (!PDF_NAME.test(path)) throw new Error(`${path} is not a PDF`)
   const file = await bytesOf(await readingFor(root, deps), path, EPIC_PDF_MAX, deps.git)
-  if (!pdf.test(file.path) || !file.bytes.subarray(0, PDF_HEADER_WITHIN).includes('%PDF-')) throw new Error(`${path} is not a PDF`)
+  if (!PDF_NAME.test(file.path) || !file.bytes.subarray(0, PDF_HEADER_WITHIN).includes('%PDF-')) throw new Error(`${path} is not a PDF`)
   return file
 }
 

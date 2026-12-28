@@ -21,7 +21,7 @@
 //
 // Under the list, the Results of the Epic (worfy-results): a row of the same tiles as the Project panel's Results, and
 // «View all in Library», which opens Library on this Epic.
-import { createElement, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createElement, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { EpicMaterial, EpicRead } from '../../shared/ipc/epic'
 import type { EpicFile } from '../../shared/ipc/epic-edit'
 import { invoke, windowMachine } from '../ipc'
@@ -146,18 +146,28 @@ interface PdfPage {
  * A PDF of the materials in the viewer main walls: a <webview> on its partition at its address, with no `plugins`
  * attribute (main refuses one that has it). The viewer is closed when the material closes or the PDF opens again; one
  * main answers after that is closed at once. A window of a Linked machine asks for none: the viewer is this Machine's.
+ *
+ * A PDF opened anew starts on its first page, so it opens again only when its file changed (`version`), not at each read
+ * of the Epic; one that could not be opened is asked for again at the next read (worfy-polish ticket 541).
  */
 function PdfView({ projectId, read, material }: { projectId: string; read: EpicRead; material: EpicMaterial & { path: string } }) {
   const epic = read.overview.header.name
   const { elsewhere } = useFileElsewhere()
   const [state, setState] = useState<{ page?: PdfPage; error?: string } | null>(null)
+  const refused = useRef(false)
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    if (refused.current) setAttempt((count) => count + 1)
+  }, [read])
   useEffect(() => {
     if (elsewhere) return
     let live = true
     let opened: string | null = null
     void invoke('epic.pdf.open', { projectId, epic, path: material.path }).then((result) => {
       if (!result.ok) {
-        if (live) setState({ error: result.error })
+        if (!live) return
+        refused.current = true
+        setState({ error: result.error })
         return
       }
       opened = result.value.token
@@ -167,10 +177,11 @@ function PdfView({ projectId, read, material }: { projectId: string; read: EpicR
     })
     return () => {
       live = false
+      refused.current = false
       setState(null)
       if (opened !== null) void invoke('epic.pdf.close', { token: opened })
     }
-  }, [projectId, epic, material.path, elsewhere, read])
+  }, [projectId, epic, material.path, material.version, elsewhere, attempt])
   if (elsewhere) return <p className="w-eo__muted">worfy draws a PDF on the Machine it lies on: this one lies on the Linked machine.</p>
   if (state === null) return <p className="w-eo__muted" role="status">Opening {material.shown}…</p>
   if (state.page === undefined) {
