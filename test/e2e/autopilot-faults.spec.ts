@@ -94,8 +94,9 @@ test('the app killed with SIGKILL in the middle of a Wave and started again: the
     const { window, app } = second
     const frame = frameOf(window)
     await expect(frame.getByTestId('autopilot-status')).toHaveText('Wave 2 · running')
-    // One journal, the killed Run's: run-continued after crash and Wave 2, numbered after the cut-off one.
-    await expect.poll(() => journals(world.dataDir).map(kindsOf)).toEqual([['run-started', 'forecast', 'wave-started 1', 'ticket-status', 'run-continued', 'wave-started 2']])
+    // One journal, the killed Run's: run-continued after crash, the claim the Run has 01 by (the crash left it unknown, worfy-polish ticket 511)
+    // and Wave 2, numbered after the cut-off one.
+    await expect.poll(() => journals(world.dataDir).map(kindsOf)).toEqual([['run-started', 'forecast', 'wave-started 1', 'ticket-status', 'run-continued', 'ticket-status', 'wave-started 2']])
     const lines = journals(world.dataDir)[0]!.split('\n').filter(Boolean).map((line) => JSON.parse(line) as { kind: string; run: string; after?: string; tickets?: string[] })
     expect(lines.find((event) => event.kind === 'run-continued')).toMatchObject({ run, after: 'crash' })
     expect(lines.at(-1)).toMatchObject({ kind: 'wave-started', run, tickets: ['01', '02'] })
@@ -247,7 +248,7 @@ test('a Run the restart cut off for the third time within the hour: the line say
     await frame.getByTestId('autopilot-resume').click()
     await expect(status).toHaveText('Wave 2 · running')
     await expect.poll(() => waveCommands(world.log)).toEqual([WAVE_1, WAVE_1])
-    await expect.poll(() => journals(world.dataDir).map(kindsOf).flat().slice(-2)).toEqual(['run-continued', 'wave-started 2'])
+    await expect.poll(() => journals(world.dataDir).map(kindsOf).flat().slice(-3)).toEqual(['run-continued', 'ticket-status', 'wave-started 2'])
     expect(journals(world.dataDir)).toHaveLength(1)
     await stopRun(frame, app)
   } finally {

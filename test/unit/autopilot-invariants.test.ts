@@ -152,9 +152,9 @@ describe('checkRecovery, rule by rule', () => {
   })
 
   it('I3 lets a run say once more by which claim it has a Ticket, right after its start or a restart and before side-effects-checked, and nowhere else (worfy-polish ticket 511)', () => {
-    const status = (state: string, second: string) => `{"at":"2026-11-03T10:00:${second}.000Z","run":"r","project":"demo-000000a4","epic":"demo","kind":"ticket-status","ticket":"01","state":"${state}"}`
-    const line = (kind: string, fields = '') => `{"at":"2026-11-03T10:00:03.000Z","run":"r","project":"demo-000000a4","epic":"demo","kind":"${kind}"${fields}}`
-    const started = `{"at":"2026-11-03T10:00:00.000Z","run":"r","project":"demo-000000a4","epic":"demo","kind":"run-started"}`
+    const status = (state: string, second: string) => `{"at":"2026-11-03T10:00:${second}.000Z","run":"2026-11-03T10-00-00-000Z-a1b2c3","project":"demo-000000a4","epic":"demo","kind":"ticket-status","ticket":"01","state":"${state}"}`
+    const line = (kind: string, fields = '') => `{"at":"2026-11-03T10:00:03.000Z","run":"2026-11-03T10-00-00-000Z-a1b2c3","project":"demo-000000a4","epic":"demo","kind":"${kind}"${fields}}`
+    const started = `{"at":"2026-11-03T10:00:00.000Z","run":"2026-11-03T10-00-00-000Z-a1b2c3","project":"demo-000000a4","epic":"demo","kind":"run-started"}`
     const violations = (events: readonly string[], ...writes: readonly (readonly [state: 'claimed' | 'done', at: string])[]): string[] =>
       statusOnce(
         { ...good(), statusWrites: writes.map(([state, at]) => ({ ticket: '01', state, at, file: '01-a.md' })) },
