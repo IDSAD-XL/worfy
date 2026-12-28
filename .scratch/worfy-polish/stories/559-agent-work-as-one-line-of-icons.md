@@ -11,7 +11,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 559 · PR: - · Language: ru
 
 ## 2. Как шаги становятся одной полосой
 
-Code: `src/renderer/session/work-rows.ts:81-96` · key lines: 82, 83, 88
+Code: `src/renderer/session/work-rows.ts:109-124` · key lines: 110, 111, 116
 
 ```ts
   const add = (part: WorkPart, at: number | null, quiet: boolean, aside: boolean): void => {
@@ -40,7 +40,7 @@ Code: `src/renderer/session/work-rows.ts:81-96` · key lines: 82, 83, 88
 
 ## 3. Ошибка видна без клика
 
-Code: `src/renderer/session/work-rows.ts:170-174` · key lines: 172, 173
+Code: `src/renderer/session/work-rows.ts:198-202` · key lines: 200, 201
 
 ```ts
     const { call } = part
@@ -54,9 +54,26 @@ Code: `src/renderer/session/work-rows.ts:170-174` · key lines: 172, 173
 - Почему здесь: полоса не знает о событиях Session, поэтому слова готовит сторона чата.
 - Без него: значок красный, а причина видна только после клика.
 - Требование: [Что делаем](../issues/559-agent-work-as-one-line-of-icons.md#что-делаем)
-- Риски и пробелы test-ов: под полосой не больше трёх последних ошибок, остальные за строкой «N more failed».
+- Риски и пробелы test-ов: под полосой не больше трёх последних ошибок, остальные за строкой «N more failed». Hook, который блокирует ответом в JSON с кодом 0, узнаёт соседняя функция `blockedBy`.
 
-## 4. Что помещается в строку
+## 4. Что ещё идёт, не выглядит законченным
+
+Code: `src/renderer/session/work-rows.ts:218-221` · key lines: 219
+
+```ts
+export function partRuns({ call, item }: WorkPart, turn: boolean): boolean {
+  if (call !== undefined) return call.subagent?.status === null || (turn && call.result === null)
+  return turn && item.kind === 'hook' && item.event.outcome === 'running'
+}
+```
+
+- Что делает: команда в фоне идёт, пока её задача не кончилась, даже если вызову давно ответили. Вызов без ответа идёт, только пока идёт его turn.
+- Почему здесь: Detailed в обоих случаях пишет `running`, и полоса должна говорить то же самое.
+- Без него: `pnpm dev` получал спокойный значок и время `2 s`, хотя сервер работает.
+- Требование: [Что делаем](../issues/559-agent-work-as-one-line-of-icons.md#что-делаем)
+- Риски и пробелы test-ов: если агент не сообщил о конце задачи, значок останется живым, как и строка в Detailed.
+
+## 5. Что помещается в строку
 
 Code: `src/renderer/work-strip/steps.ts:101-111` · key lines: 105, 107, 109
 
@@ -80,7 +97,7 @@ export function firstShown(groups: readonly StepGroup[], room: number | null): n
 - Требование: [Что делаем](../issues/559-agent-work-as-one-line-of-icons.md#что-делаем)
 - Риски и пробелы test-ов: jsdom не считает раскладку. Что строка помещается, проверено на снимках в headless Chrome.
 
-## 5. Что раньше знал только header
+## 6. Что раньше знал только header
 
 Code: `src/renderer/session/header-facts.ts:29-33` · key lines: 30, 32
 
@@ -98,34 +115,38 @@ export function effortTitle(effort: string | null, vendor: string | undefined, d
 - Требование: [Что делаем](../issues/559-agent-work-as-one-line-of-icons.md#что-делаем)
 - Риски и пробелы test-ов: e2e для Codex исправлен чтением и не запускался.
 
-## 6. Место в header отдано названию Session
+## 7. Селект Permissions показывает режим, в котором Session работает
 
-Code: `src/renderer/session/session.css:142-146` · key lines: 143, 144
+Code: `src/renderer/session/composer/Pickers.tsx:480-487` · key lines: 483, 487
 
-```css
-.w-session__header .w-session__picker {
-  flex: 0 10000 auto;
-  min-width: 140px;
-  max-width: 420px;
-}
+```tsx
+  const pickedMode = settings?.permissionMode ?? presets[0]?.id ?? ''
+  // The mode in force: Claude Code may leave the picked one by itself, as at the start and the end of a plan. A pick
+  // stands until the Session names its mode again.
+  const permissionMode = settings === null || modeGiven ? pickedMode : (reported.permissionMode ?? pickedMode)
+  const modeLabel = (mode: string): string => presets.find((each) => each.id === mode)?.label ?? mode
+  const presetOptions: SelectOption[] = presets.map((preset) => ({ value: preset.id, label: preset.label, title: preset.description }))
+  // A mode worfy does not offer stands under its own name while the Session runs in it.
+  if (permissionMode !== pickedMode && !presets.some((each) => each.id === permissionMode)) presetOptions.push({ value: permissionMode, label: permissionMode })
 ```
 
-- Что делает: название Session сокращается первым, до 140 px, и только потом заголовок.
-- Почему здесь: раньше первой уступала модель, которой в header больше нет. Правила узкого header пересмотреть просит ticket.
-- Без него: в узком окне сжимались бы заголовок и название вместе, а Interrupt уходил бы за край.
+- Что делает: показывает режим, о котором Session сообщила последним. Свежий выбор стоит, пока Session не назовёт режим снова (`modeGiven` в store).
+- Почему здесь: header этого больше не говорит, а селект с прежним выбором обманывал бы.
+- Без него: Claude Code ушёл в план, а селект показывает «Bypass permissions».
 - Требование: [Что делаем](../issues/559-agent-work-as-one-line-of-icons.md#что-делаем)
-- Риски и пробелы test-ов: ширины проверены только на снимках от 560 до 1600 px. В самом узком header от заголовка почти ничего не остаётся.
+- Риски и пробелы test-ов: чтобы прежний режим можно было вернуть, main теперь отправляет его процессу ещё раз (`src/main/agent/session.ts`, `configure`). Проверено на fake agent, не на настоящем Claude Code.
 
-## 7. Что сознательно не меняли
+## 8. Что сознательно не меняли
 
 - Чат Product Session: служебного там нет, как и было.
 - `src/renderer/assistant/`: полосу туда поставит Ticket 558.
 - Detailed рисует прежние строки.
 
-## 8. Как проверено
+## 9. Как проверено
 
 - Test-ы затронутых модулей через `node scripts/vitest-electron.mjs`, types, eslint, `check-feature-docs`: exit 0.
-- Девять mutant-ов: семь красные сразу, для двух дописаны test-ы.
+- Каждый изменённый файл с test-ами отдельно, по десять повторов.
+- Mutant-ы: девять в первом проходе и четыре, которые нашёл review; для выживших дописаны test-ы, теперь все красные.
 - Снимки в обеих темах сняты в headless Chrome с настоящими стилями.
 - Первый показ чата в Compact дольше на 4–5 ms (5000 событий), новое событие рисуется не медленнее.
 - Не запускались e2e, окно приложения, gate fast и Windows.
@@ -134,7 +155,7 @@ Code: `src/renderer/session/session.css:142-146` · key lines: 143, 144
 
 ### 1. Почему упавший hook разделяет две карточки Agent, а успешный нет?
 Ответ: успешный тихий, он уходит в полосу перед карточками. Упавший что-то говорит, поэтому закрывает стопку карточек и получает свою полосу на своём месте.
-Строки: `src/renderer/session/work-rows.ts:81-96`
+Строки: `src/renderer/session/work-rows.ts:109-124`
 
 ### 2. Почему последний значок виден даже там, где ему не хватает места?
 Ответ: счёт идёт с конца, и первый шаг счёта место не проверяет. Живой шаг важнее старых.

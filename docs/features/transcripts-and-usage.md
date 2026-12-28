@@ -31,9 +31,11 @@ thinking, a hook, a text of Claude Code and any other tool; steps of one kind in
 An icon's tooltip names the step, its argument and how long it took. A click opens the step under the line as Detailed
 draws it, and a second click closes it; the arrow at the start of the line opens all of them. When the icons do not fit, the
 older ones become `+38` at the start, and a click on that opens every step too. With the keyboard the line is one Tab stop: the
-arrows, Home and End go along it, Enter opens. Find (⌘F) and "Show in Transcript" open the step they go to.
+arrows, Home and End go along it, Enter opens. Find (⌘F) and "Show in Transcript" open the step they go to; "Show in Transcript" opens and lights that one step alone, also where its icon stands for twenty.
 
-A step that failed, and a hook that failed or blocked, has an icon in the colour of an error and a line under the icons with its
+A command that runs in the background keeps a pulsing icon until its task ends, also after the turn, and its tooltip says "running"
+in place of a time; so does a call with no answer yet while its turn runs. A step that failed, and a hook that failed or blocked
+(by its exit code or by its JSON answer), has an icon in the colour of an error and a line under the icons with its
 name and the start of the error: the latest three, and "N more failed" for the others. Messages, permission requests,
 questions, cards of Subagents, the end of a turn and a compaction keep rows of their own. Cards of Subagents
 stand together: a hook that went well, or a text of Claude Code between two of them, goes into the line before the cards, or into
@@ -57,7 +59,7 @@ and three or more calls of one tool in a row fold into one line (`Read ×14`) th
 runs from its start to its end, its steps on it; what came after the person's next message stands after a line that says
 so, with its report marked. A compaction is a band across every lane. A click
 on a step opens its panel: the tool, the argument, its start, its length and the first line of its result or error, and
-"Show in Transcript", which goes back to the log and lights the call's row. The text is the text of the events the
+"Show in Transcript", which goes back to the log and lights the call. The text is the text of the events the
 Transcript shows, placeholders of Masking included. A Session that Claude Code has not named yet has no Sequence.
 
 Above the diagram, the strip **Where time went** splits the turn's time into Tools, Model, Subagents, Waiting for you

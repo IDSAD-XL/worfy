@@ -54,8 +54,8 @@ const answered = new WeakMap<ItemOf<'hook'>['event'], { reason: string } | null>
 
 /**
  * The reason in a hook's JSON answer that blocks (`decision: block`) or stops the agent (`continue: false`): Claude Code
- * obeys it with exit code 0 too. Read as the Harness's contract runner reads it (src/main/harness/contract/runner.ts, blockingHooks); null for any other answer.
- * Read once for each event: a transcript is folded anew on every event of a turn.
+ * obeys it with exit code 0 too; null for any other answer. The Harness's contract runner reads it the same way
+ * (src/main/harness/contract/runner.ts, blockingHooks). Read once for each event: every event of a turn folds them all anew.
  */
 function blockedBy(event: ItemOf<'hook'>['event']): { reason: string } | null {
   let read = answered.get(event)

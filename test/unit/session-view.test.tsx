@@ -1546,7 +1546,7 @@ describe('SessionPanel', () => {
       guard()
       nodeSessions.acceptSessionNodeView(node)
       render(<SessionPanel projectId="alpha" projectName="alpha" nodeId="node-1" blocks={[]} />)
-      await screen.findByText('claude-opus-5-5')
+      await waitFor(() => expect(picker('picker-model').title).toContain('claude-opus-5-5'))
       await type('Message Session', 'go on')
       expect(given('sessions.start', 'agent.send')).toEqual([
         { channel: 'sessions.start', input: { projectId: 'alpha', nodeId: 'node-1' } },
