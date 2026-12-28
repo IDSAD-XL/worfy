@@ -15,7 +15,7 @@ import type { CdpContents, CdpDebugger } from '../../src/main/browser/cdp'
 import type { LiveBrowsers } from '../../src/main/browser/live'
 import { admit, ALL_LIVE_BUSY, browsersToSleep, drivenNow, fitLimit, sleepReason, type BrowserNow, type ScreenNow, type SleepSettings } from '../../src/main/browser/sleep'
 import type { LayoutStore } from '../../src/main/layout/store'
-import type { BrowserLife } from '../../src/shared/ipc/browser'
+import type { BrowserLife, LeavingBrowser } from '../../src/shared/ipc/browser'
 import { BROWSER_SLEEP_BOUNDS, BROWSER_SLEEP_DEFAULTS } from '../../src/shared/settings/app-settings'
 import type { LayoutNode } from '../../src/shared/layout/types'
 import { removeTestTree, saveLayoutNow } from '../remove'
@@ -175,6 +175,9 @@ describe('LiveBrowsers and the Session\'s calls under the limit', () => {
     focused = false
     /** The debugger cannot attach: its DevTools are open. */
     devtools = false
+    /** The page never answers a command: its script runs without end. */
+    hangs = false
+    crashed = false
     /** A screenshot of a Session's call waits for it, while set. */
     shot: Promise<void> | null = null
     /** Where the page is, and where main scrolled it back to; null: nowhere. */
@@ -191,6 +194,7 @@ describe('LiveBrowsers and the Session\'s calls under the limit', () => {
       isAttached: () => this.attached,
       sendCommand: (method, params) => {
         this.sent.push(method)
+        if (this.hangs) return new Promise(() => undefined)
         const expression = (params as { expression?: string } | undefined)?.expression
         if (method === 'Runtime.evaluate' && expression === 'window') return Promise.resolve({ result: { type: 'object', objectId: 'window' } })
         // Where it is scrolled, and the way back there, run as the loaded page runs them.
@@ -208,6 +212,7 @@ describe('LiveBrowsers and the Session\'s calls under the limit', () => {
     }
     isDestroyed = (): boolean => this.destroyed
     isFocused = (): boolean => this.focused
+    isCrashed = (): boolean => this.crashed
     getURL = (): string => this.url
     getTitle = (): string => 'Fixture'
     readonly on = ((event: string, listener: Listener) => this.listen(event, listener)) as CdpContents['on']
@@ -483,6 +488,73 @@ describe('LiveBrowsers and the Session\'s calls under the limit', () => {
     await offScreenFor(31_000)
     expect(lifeOf('b1')).toMatchObject({ live: true, unsaved: false })
     expect(liveOf(['b2', 'b3'])).toEqual([false, false])
+  })
+
+  it('leaving the Project: every open page is asked, and the Browsers with a beforeunload handler are named by profile and address without the query (worfy-polish ticket 536)', async () => {
+    expect(await live.leaving(PROJECT)).toEqual([])
+    pages.get('b2')!.unsaved = true
+    pages.get('b2')!.url = `${SITE}/orders/new?token=secret#top`
+    const asked = pages.get('b1')!.sent.length
+    expect(await live.leaving(PROJECT)).toEqual([{ nodeId: 'b2', profile: 'admin', address: `${SITE}/orders/new`, unsaved: true }])
+    expect(pages.get('b1')!.sent.length).toBeGreaterThan(asked)
+    // The frame says so from now on, as after a check of sleep.
+    expect(lifeOf('b2')?.unsaved).toBe(true)
+    expect(await live.leaving('another-project')).toEqual([])
+    // Saved meanwhile: asked afresh, the page is free to go.
+    pages.get('b2')!.unsaved = false
+    expect(await live.leaving(PROJECT)).toEqual([])
+  })
+
+  it('leaving the Project: a page that hangs is named as one that gave no answer, after LEAVE_ASK_MS and no later; a crashed one holds nothing (worfy-polish ticket 536)', async () => {
+    const { LEAVE_ASK_MS } = await import('../../src/main/browser/live')
+    pages.get('b1')!.hangs = true
+    pages.get('b3')!.url = 'about:blank'
+    pages.get('b3')!.unsaved = true
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      let named: unknown
+      void live.leaving(PROJECT).then((browsers) => (named = browsers))
+      await vi.advanceTimersByTimeAsync(LEAVE_ASK_MS - 1)
+      expect(named).toBeUndefined()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(named).toEqual([
+        { nodeId: 'b1', profile: 'admin', address: `${SITE}/`, unsaved: false },
+        { nodeId: 'b3', profile: 'admin', address: null, unsaved: true },
+      ])
+    } finally {
+      vi.useRealTimers()
+    }
+    pages.get('b1')!.crashed = true
+    pages.get('b3')!.unsaved = false
+    expect(await live.leaving(PROJECT)).toEqual([])
+  })
+
+  it('a window that goes to another Machine is told only of the pages it draws (worfy-polish ticket 536)', async () => {
+    pages.get('b1')!.unsaved = true
+    await live.screen(2, { projectId: PROJECT, visible: ['b1'], zoom: 1 })
+    expect(await live.leaving(PROJECT, 2)).toEqual([])
+    expect((await live.leaving(PROJECT, 1)).map(({ nodeId }) => nodeId)).toEqual(['b1'])
+    expect((await live.leaving(PROJECT)).map(({ nodeId }) => nodeId)).toEqual(['b1'])
+  })
+
+  it('leaving the Project does not wait for a wake under way in the queue of the lives (worfy-polish ticket 536)', async () => {
+    // A check of sleep asks a page that hangs, for seconds.
+    pages.get('b1')!.hangs = true
+    await live.screen(1, { projectId: PROJECT, visible: [], zoom: 1 })
+    clock += 31_000
+    void live.check()
+    await vi.waitFor(() => expect(pages.get('b1')!.sent).toContain('Runtime.evaluate'))
+    pages.get('b1')!.crashed = true
+    pages.get('b2')!.unsaved = true
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      let named: LeavingBrowser[] | undefined
+      void live.leaving(PROJECT).then((browsers) => (named = browsers))
+      await vi.advanceTimersByTimeAsync(0)
+      expect(named?.map(({ nodeId }) => nodeId)).toEqual(['b2'])
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it.each([

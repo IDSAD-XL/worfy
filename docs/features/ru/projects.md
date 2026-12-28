@@ -241,7 +241,8 @@ wrote will be lost.», с «Keep draft» и «Discard draft». «Choose another 
 Шаг, который ответил поздно, например на медленной Linked machine, ничего не меняет на экране, если «Add project» уже закрыли или
 начали заново: он не открывает окон, а открытое сохраняет свою папку и ответы. Project, который поздний шаг всё же добавил, входит
 в список; добавленный на этой Machine к этому времени уже её активный Project, поэтому Canvas под открытым окном переключается на
-него. Другая папка всегда начинает форму с первого шага.
+него. Если на странице активного Project-а могут быть несохранённые изменения ([Browser](browser.md)), остаётся прежний Project, без
+вопроса, а новый ждёт в списке. Другая папка всегда начинает форму с первого шага.
 
 Сворачивание sidebar (⌘B) не закрывает ни одного окна секции Projects: «Add project» и его шаги, «Project settings…» и «Remove
 project…» остаются вместе с тем, что в них введено. Пока секции Projects нет на экране, потому что sidebar свёрнут или скрыт или в нём другая
@@ -504,6 +505,8 @@ Canvas — его Canvas. Окно, которое загружается зан
 открывает Project, затем разговор его Orchestrator-а с Project panel на Work.
 
 - Активный Project один на Machine, и все окна этой Machine следуют за ним.
+- Если на странице Browser-а активного Project-а могут быть несохранённые изменения, сначала стоит вопрос «Leave with unsaved
+  changes?», и «Stay» оставляет Project на экране ([Browser](browser.md)).
 - Список и активный Project переживают перезапуск.
 - Открывается Orchestrator нового активного Project-а. Orchestrator-ы других Project-ов из списка не закрываются.
 - Переключение ничего не записывает ни в какой репозиторий.
@@ -715,8 +718,8 @@ worfy. Удаление Project-а из списка его паузу не сн
 - «Process gate queue» есть только тогда, когда роль Project-а в межмашинной очереди Gate — `serve`. Пункт отправляет шаблон
   Orchestrator-у Project-а.
 - «Remove from list» действует сразу, без вопроса, если только у [Canvas](canvas.md) Project-а нет изменений, которые нельзя
-  записать на диск (следующий пункт). Project уходит из списка. Если он был активным, активным становится первый из
-  оставшихся или никакой. Его папка данных остаётся, поэтому снова добавленный Project найдёт там свои настройки; удаляются только
+  записать на диск (следующий пункт), а у его страниц в [Browser](browser.md) — несохранённых изменений. Project уходит из
+  списка. Если он был активным, активным становится первый из оставшихся или никакой. Его папка данных остаётся, поэтому снова добавленный Project найдёт там свои настройки; удаляются только
   изображения его Card-ов и то, что worfy прочитал из Jira. Его Orchestrator закрывается, как и shell-ы его [Terminal](terminal.md)-ов. Остальные его Session-ы остаются открытыми, и masking в них дальше идёт
   по последним его настройкам ([Masking](masking.md)). Репозиторий и Profile Harness не затрагиваются, поэтому пути
   Project-а остаются в gate registry: повторное подключение той же папки, отдельно или как одного репозитория папки над
@@ -877,7 +880,8 @@ Project, отмеченный как локальный для своей Machin
 - `src/renderer/palette/commands.ts`: «Switch to project». `src/renderer/pipeline/open.ts`,
   `src/renderer/canvas/overlays/NotificationTarget.tsx`: другие пути к `openProject`.
 
-**Поток данных переключения.** `openProject` вызывает `projects.select` на этой Machine. `ProjectStore.select` фиксирует выбор, и
+**Поток данных переключения.** `openProject` сначала спрашивает `browser.leaving`, если у Project-а на экране есть Live Browser
+(`src/renderer/projects/leave-question.ts`), затем вызывает `projects.select` на этой Machine. `ProjectStore.select` фиксирует выбор, и
 срабатывают его listeners: `projects.changed` идёт всем клиентам, `src/main/ipc/docs.ts` переносит удерживаемые документы, и
 открывается Orchestrator нового Project-а. Renderer принимает ответ через `acceptProjectsState`. Для Project-а, который окно
 открывает впервые, он задерживает смену (`src/renderer/projects/switch-hold.ts`, `HOLD_MS` в `hold-limit.ts`), пока

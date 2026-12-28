@@ -36,7 +36,7 @@ import { join } from 'node:path'
 import { z } from 'zod'
 import { CARD_ID_PATTERN } from '../../shared/ipc/cards'
 import { TRASH_KEEP_MS, TRASH_LABEL_PATTERN, trashRefusal, type TrashEntry } from '../../shared/ipc/trash'
-import { layoutNodeSchema, type LayoutNode, type LayoutState } from '../../shared/layout/types'
+import { isArchived, layoutNodeSchema, type LayoutNode, type LayoutState } from '../../shared/layout/types'
 import { IMAGE_FILE_PATTERN } from '../../shared/ipc/canvas-images'
 import { SESSION_NODE_KIND } from '../../shared/ipc/sessions'
 import { titleOf } from '../cards/store'
@@ -45,7 +45,7 @@ import { lastSetAside, readJsonFile, writeJsonFile } from '../storage/json-file'
 import { moveWhenFree } from '../storage/move'
 import { removeTree } from '../storage/remove'
 import { imageFileOf, imagesDirOf, SWEEP_GRACE_MS } from './images'
-import { LAYOUT_FILE } from './store'
+import { LAYOUT_FILE, sessionOfNode } from './store'
 
 /** The folder of a Project's trash, inside its data folder. */
 export const TRASH_DIR = 'trash'
@@ -74,6 +74,11 @@ const storedEntrySchema = z.object({
     .optional(),
   /** The name of a Session Node's Session as the screen that deleted it showed it: the Node does not hold it. Absent without one, and in an entry of an older worfy. */
   title: z.string().optional(),
+  /**
+   * The Nodes that showed the same Session when this one was deleted, by id: on the Canvas, hidden, in the Archive, and
+   * those deleted before it while it was there. Absent for a Node without a Session, and in an entry of an older worfy.
+   */
+  beside: z.array(z.string()).optional(),
 })
 type StoredEntry = z.output<typeof storedEntrySchema>
 
@@ -325,7 +330,8 @@ export class TrashStore {
         image = { file: imageFile, moved: !sharedImage && placeOf(from, dataDir) === 'taken' }
       }
       const name = title === undefined || node.kind !== SESSION_NODE_KIND ? null : titleLine(title)
-      const entry: StoredEntry = { trashedAt, node, card, image, ...(name === null ? {} : { title: name }) }
+      const beside = this.besideOf(projectId, node, layout.nodes)
+      const entry: StoredEntry = { trashedAt, node, card, image, ...(name === null ? {} : { title: name }), ...(beside === null ? {} : { beside }) }
       // Before the files: an entry without it is in no list, so a crash after the first move would hide them.
       writeJsonFile(join(dir, ENTRY_FILE), storedEntrySchema, entry)
       for (const { from: here, to: place } of this.filesOf(projectId, dir, entry)) {
@@ -340,6 +346,16 @@ export class TrashStore {
       this.fs.removeTree(dir)
       throw error
     }
+  }
+
+  /** The Nodes of the Session of `node` that are there as it is deleted (`beside` of its entry); null when it has no Session. */
+  private besideOf(projectId: string, node: LayoutNode, nodes: readonly LayoutNode[]): string[] | null {
+    const session = sessionOfNode(node)
+    if (session === null) return null
+    const here = nodes.filter((each) => each.id !== node.id && sessionOfNode(each) === session)
+    // One in the trash counts when this one was there as it was deleted: undone in any order, both come back.
+    const gone = this.entries(projectId).filter(({ entry }) => sessionOfNode(entry.node) === session && entry.beside?.includes(node.id) === true)
+    return [...new Set([...here.map((each) => each.id), ...gone.map(({ entry }) => entry.node.id)])]
   }
 
   /**
@@ -369,6 +385,12 @@ export class TrashStore {
       }
       throw new Error(`Node ${node.id} is on the Canvas again; delete it, then restore this one from the Trash`)
     }
+    // Continued or shown again meanwhile, on a Node of its own: with both, one Session is on the Canvas twice. A Node that
+    // was there beside this one already is no reason: the restore brings back what the person had.
+    const session = sessionOfNode(node)
+    const { beside } = entry
+    const other = session === null || beside === undefined ? undefined : this.deps.layout.get(projectId).layout.nodes.find((each) => sessionOfNode(each) === session && !beside.includes(each.id))
+    if (other !== undefined) throw new Error(`This Session has another Node ${isArchived(other) ? 'in the Archive: restore that one' : other.hidden ? 'that is hidden: show that one' : 'on the Canvas already'}`)
 
     const back: { from: string; to: string }[] = []
     /** Adds a move back; none when a restore cut short by a crash has made it: gone from the entry, and in its place. Throws for a file that is in neither. */
@@ -415,12 +437,16 @@ export class TrashStore {
 
   /** The Project's entries, newest first. An entry whose entry.json cannot be read is left out. */
   list(projectId: string): TrashedNode[] {
-    const entries: TrashedNode[] = []
-    for (const label of this.labels(projectId)) {
+    return this.entries(projectId)
+      .map(({ label, entry }) => summaryOf(label, entry))
+      .sort((a, b) => b.trashedAt - a.trashedAt || b.label.localeCompare(a.label))
+  }
+
+  private entries(projectId: string): { label: string; entry: StoredEntry }[] {
+    return this.labels(projectId).flatMap((label) => {
       const entry = readJsonFile(join(this.trashDir(projectId), label, ENTRY_FILE), storedEntrySchema)
-      if (entry) entries.push(summaryOf(label, entry))
-    }
-    return entries.sort((a, b) => b.trashedAt - a.trashedAt || b.label.localeCompare(a.label))
+      return entry ? [{ label, entry }] : []
+    })
   }
 
   /**

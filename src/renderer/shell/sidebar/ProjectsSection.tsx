@@ -15,6 +15,7 @@ import { useMachines } from '../../machines/useMachines'
 import { forgetAddProject, keepAddProject, keptAddProject, type ConnectProgress } from '../../projects/connect-progress'
 import { ConnectProject } from '../../projects/ConnectProject'
 import { FolderBrowser } from '../../projects/FolderBrowser'
+import { mayRemove } from '../../projects/leave-question'
 import { RemoveProject } from '../../projects/RemoveProject'
 import { RemoveUnsaved } from '../../projects/RemoveUnsaved'
 import { readOnlyHint, writeItem } from '../../projects/read-only'
@@ -548,13 +549,14 @@ const closeAddProject = (): void => {
  * A Project added on Machine `machine` (null — this Machine): the list, the notice, and the window
  * on it. Added here, it is this Machine's active Project: a window on a Linked machine comes back to
  * show it. Added on a Linked machine, its active Project stays; this window opens the new one there.
+ * Main leaves the Project before it active while a page there may hold unsaved changes: opening the new one asks first.
  * Added by a step that is late, it only joins the list: main has it.
  */
 const added = async (mine: number, machine: string | null, state: ProjectsState, project: ProjectView, notice: string | null): Promise<void> => {
   acceptMachineProjects(machine, state)
   if (late(mine)) return
   if (notice) setMessage({ kind: 'notice', text: notice })
-  if (machine === null && windowMachine() === null) return
+  if (machine === null && windowMachine() === null && state.activeId === project.id) return
   const failure = await openProject(machine, project.id)
   if (typeof failure === 'string' && !late(mine)) fail(failure)
 }
@@ -626,6 +628,9 @@ const addProject = async (link: LinkState | undefined): Promise<void> => {
 /** "Remove from list". Refused because the Canvas cannot be written, it asks whether to lose the changes (`loseCanvas`). */
 const remove = async (machine: string | null, project: ProjectView, loseCanvas = false): Promise<void> => {
   setMessage(undefined)
+  // A try that loses the Canvas follows one that asked already.
+  const free = machine === null && !loseCanvas ? mayRemove(project.id) : null
+  if (free !== null && !(await free)) return
   const result = await invokeOn(machine, 'projects.remove', { id: project.id, ...(loseCanvas ? { loseCanvas } : {}) })
   if (result.ok) return acceptMachineProjects(machine, result.value)
   const reason = failureReason('projects.remove', result.error)
@@ -798,6 +803,8 @@ export default function ProjectsSection() {
    */
   const removeDemo = async (): Promise<void> => {
     setMessage(undefined)
+    const free = demoId === null ? null : mayRemove(demoId)
+    if (free !== null && !(await free)) return
     const result = await invoke('gettingStarted.removeDemo')
     if (!result.ok) fail(result.error)
     else if (result.value.removed) setMessage({ kind: 'notice', text: REMOVED_TEXT })

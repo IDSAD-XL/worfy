@@ -17,6 +17,10 @@
 // given to the selection) are one step when they are recorded into the Group that grouped() gives.
 // Such a step takes its place in the history when its first operation is recorded, not when the
 // gesture ends: a gesture that waits on main keeps its place below a gesture that started later.
+// An undo asked for while main has not answered the last operation yet waits for that answer (History.after),
+// so ⌘Z right after a change undoes that change and not the one before it (worfy-polish ticket 536). Of a gesture of
+// several operations it waits for the first one main takes, or for the end when main refuses them all. After
+// ANSWER_WAIT_MS it gives up: nothing is undone, and a toast says why.
 //
 // ⌘Z undoes only this screen's changes (worfy-link ticket 07, ADR-0053): a window of worfy, here or
 // on a Linked machine, is a screen with its own history. Each step remembers the Nodes it changes,
@@ -56,6 +60,9 @@ import { screenId } from './screen'
 /** How many steps can be undone. */
 export const HISTORY_DEPTH = 40
 
+/** How long an undo or a redo waits for main to answer the change sent before it; a Linked machine may be silent for 30 s. */
+export const ANSWER_WAIT_MS = 5000
+
 /**
  * main's answer to one operation: the reason it refused it, or, when it applied it, the revision of
  * the Layout after it — or undefined when the channel does not tell the revision.
@@ -91,6 +98,8 @@ export class History {
   private future: HistoryStep[] = []
   /** Undo and redo run one at a time, in the order they were asked for. */
   private queue: Promise<unknown> = Promise.resolve()
+  /** The change sent to main last (after); it is in the history once main has answered. */
+  private lastSent: Promise<unknown> = Promise.resolve()
 
   /** `skipped` hears of every step dropped as out of date, `refused` of every one refused, with the direction asked for. */
   constructor(
@@ -146,6 +155,15 @@ export class History {
     this.dropRedo()
   }
 
+  /**
+   * `change`, sent to main now, is in the history once it resolves: an undo or a redo asked for before that waits for it
+   * (ANSWER_WAIT_MS at most), unless a newer change was sent meanwhile. An older one that still waits holds nothing.
+   */
+  after<T>(change: Promise<T>): Promise<T> {
+    this.lastSent = change.catch(() => undefined)
+    return change
+  }
+
   /** A change was made that belongs to a step already in the history: what was undone can no longer be redone. */
   dropRedo(): void {
     dropAll(this.future)
@@ -179,9 +197,17 @@ export class History {
   }
 
   private run(stack: () => HistoryStep[], direction: Direction, done: (step: HistoryStep) => void): Promise<StepOutcome> {
+    // From the press on, not from its turn: presses made while main is silent give up together.
+    const answered = inTime(this.lastSent)
     const next = this.queue.then(async () => {
+      const known = await answered
       // A read-only screen (worfy-link ticket 25) changes nothing; the steps stay for when it may again.
       if (readOnlyNow() !== null) return false
+      // The step below is not the one the person means, so nothing is undone.
+      if (!known) {
+        this.refused(direction, NOT_ANSWERED)
+        return false
+      }
       // Wait until the latest step is complete; another gesture may take the top meanwhile.
       for (let top = stack().at(-1); top?.complete !== undefined; ) {
         await top.complete
@@ -212,6 +238,19 @@ export class History {
 }
 
 type Direction = 'undo' | 'redo'
+
+/** Why an undo or a redo did nothing when main was silent for ANSWER_WAIT_MS. */
+const NOT_ANSWERED = 'the last change is not saved yet'
+
+/** True once `change` is over, false when it still goes on after ANSWER_WAIT_MS. `change` does not reject. */
+const inTime = (change: Promise<unknown>): Promise<boolean> =>
+  new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(false), ANSWER_WAIT_MS)
+    void change.then(() => {
+      clearTimeout(timer)
+      resolve(true)
+    })
+  })
 
 const dropAll = (steps: readonly HistoryStep[]): void => {
   for (const step of steps) step.drop?.()
@@ -725,6 +764,10 @@ export class Group {
   private open = true
   private finish: () => void = () => undefined
   private readonly complete = new Promise<void>((resolve) => (this.finish = resolve))
+  private begun = false
+  private know: () => void = () => undefined
+  /** Resolves once its step is in the history, or the gesture is over without one. */
+  private readonly known = new Promise<void>((resolve) => (this.know = resolve))
 
   /** Takes the step unless the gesture is over or the step is of another Project. */
   add(projectId: string, step: HistoryStep): boolean {
@@ -733,15 +776,35 @@ export class Group {
     if (this.projectId !== projectId) return false
     this.steps.push(step)
     const history = historyOf(projectId)
-    if (this.steps.length === 1) history.push({ ...combine(this.steps), complete: this.complete })
-    else history.dropRedo()
+    if (this.steps.length === 1) {
+      history.push({ ...combine(this.steps), complete: this.complete })
+      this.know()
+    } else history.dropRedo()
+    return true
+  }
+
+  /**
+   * An operation of the gesture is sent to main. From the first one on an undo waits for the step of the gesture, also
+   * when main refuses that operation and the next ones are still to be sent; one that meets the step in the history
+   * waits for the end of the gesture by itself (`complete`). False once the gesture is over: the operation is on its own.
+   */
+  sends(projectId: string): boolean {
+    if (!this.open) return false
+    if (!this.begun) void historyOf(projectId).after(this.known)
+    this.begun = true
     return true
   }
 
   close(): void {
     this.open = false
+    this.know()
     this.finish()
   }
+}
+
+/** Sends one change of the user (`send`); an undo asked for before main has answered waits for it (History.after). */
+function sendNow<T>(projectId: string, group: Group | undefined, send: () => Promise<T>): Promise<T> {
+  return group?.sends(projectId) === true ? send() : historyOf(projectId).after(send())
 }
 
 /**
@@ -874,13 +937,15 @@ function leftOf(op: LayoutOpInput, layout: Layout): LayoutOpInput | undefined {
 
 /** main's `reason` to refuse `op`, with the title of each Node in place of its id: a person never reads an id. */
 export function named(reason: string, op: LayoutOpInput, layout: Layout, channel: LayoutChannel): string {
-  const nameOf = (id: string): string => {
+  const nameOf = (id: string, gone = 'a Node that is gone'): string => {
     const node = nodeOf(layout, id)
-    return node === undefined ? 'a Node that is gone' : `“${channel.titleOf?.(node) ?? nodeTitle(node) ?? kindLabel(node.kind)}”`
+    return node === undefined ? gone : `“${channel.titleOf?.(node) ?? nodeTitle(node) ?? kindLabel(node.kind)}”`
   }
   const ids = footprintOf(op)
-  // As main writes them (src/main/layout/store.ts): "Node <id> is …", "no Node with id <id>", "the archive time of <id> is …".
-  return reason.replace(/(Node with id |Node |(?<=time of ))([^\s;]+)/g, (words, _before, id: string) => (ids.has(id) ? nameOf(id) : words))
+  // As main writes them (src/main/layout/store.ts): "The Layout has no Node with id <id>", "Node <id> is …", "the archive
+  // time of <id> is …". The first is a sentence of its own here: a person knows no Layout.
+  const said = reason.replace(/The Layout has no Node with id ([^\s;]+)/g, (words, id: string) => (ids.has(id) ? `${nameOf(id, 'The Node')} is no longer on the Canvas` : words))
+  return said.replace(/(Node with id |Node |(?<=time of ))([^\s;]+)/g, (words, _before, id: string) => (ids.has(id) ? nameOf(id) : words))
 }
 
 /**
@@ -923,7 +988,11 @@ async function sendInOrder(channel: LayoutChannel, ops: readonly LayoutOpInput[]
  * gesture. The inverse is computed from channel.layout() just before sending. A `create` without an
  * id gets one here, so that its undo can name the Node.
  */
-export async function applyRecorded(projectId: string, op: LayoutOpInput, channel: LayoutChannel, group?: Group, options?: RecordOptions): Promise<string | undefined> {
+export function applyRecorded(projectId: string, op: LayoutOpInput, channel: LayoutChannel, group?: Group, options?: RecordOptions): Promise<string | undefined> {
+  return sendNow(projectId, group, () => sendAndRecord(projectId, op, channel, group, options))
+}
+
+async function sendAndRecord(projectId: string, op: LayoutOpInput, channel: LayoutChannel, group?: Group, options?: RecordOptions): Promise<string | undefined> {
   const sent: LayoutOpInput = op.op === 'create' && op.node.id === undefined ? { ...op, node: { ...op.node, id: newNodeId() } } : op
   // An operation that may take a Session's Browsers with it reads main's own Layout first (MainNow).
   const takes = takenOff(sent).length > 0
@@ -1015,7 +1084,11 @@ export const ipcTrash: TrashClient = {
  * revision of a call is that of this screen's change of the Node that arrived meanwhile
  * (Watch.ownRevision); unknown when none did.
  */
-export async function trashRecorded(projectId: string, nodeId: string, trash: TrashClient = ipcTrash, group?: Group): Promise<string | undefined> {
+export function trashRecorded(projectId: string, nodeId: string, trash: TrashClient = ipcTrash, group?: Group): Promise<string | undefined> {
+  return sendNow(projectId, group, () => putAndRecord(projectId, nodeId, trash, group))
+}
+
+async function putAndRecord(projectId: string, nodeId: string, trash: TrashClient, group?: Group): Promise<string | undefined> {
   // A read-only screen (worfy-link ticket 25) puts nothing in the trash.
   const readOnly = readOnlyNow()
   if (readOnly !== null) return readOnly

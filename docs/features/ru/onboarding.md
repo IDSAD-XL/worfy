@@ -370,7 +370,9 @@ Demo project — небольшой todo CLI в локальном git-репо�
    одного commit-а.
 4. Connecting the project to the Harness, со своим Profile `worfy-demo`.
 5. Adding the project: Project попадает в список.
-6. Opening the Orchestrator. Затем Project становится активным. Сообщение не отправляется.
+6. Opening the Orchestrator. Затем Project становится активным. Сообщение не отправляется. Если на странице Project-а,
+   который на экране, могут быть несохранённые изменения, он остаётся, пока нет ответа на «Leave with unsaved changes?»
+   ([Browser](browser.md)); после «Stay» demo ждёт в списке.
 
 **Когда создать нельзя.** Шаг показывает «Could not create the demo project:» и причину. Главные причины:
 

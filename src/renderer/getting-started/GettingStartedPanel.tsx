@@ -463,8 +463,13 @@ export function GettingStartedPanel({ sessionView = false }: { sessionView?: boo
     if (text !== undefined) setFailure({ step, text })
   }
 
+  /** Main opens the demo once it is made, but for a page of the Project on screen that may lose something: then this window does, and asks. */
   const createDemo = async (): Promise<string | undefined> => {
     const result = await invoke('gettingStarted.createDemo')
+    if (result.ok && result.value.ok && result.value.waits === true) {
+      const refused = await openProject(null, result.value.projectId)
+      return refused == null ? undefined : failureReason('projects.select', refused)
+    }
     const reason = !result.ok ? failureReason('gettingStarted.createDemo', result.error) : result.value.ok ? undefined : result.value.reason
     return reason === undefined ? undefined : `Could not create the demo project: ${reason}`
   }
@@ -535,7 +540,7 @@ export function GettingStartedPanel({ sessionView = false }: { sessionView?: boo
       ) : null}
       <div style={styles.body} data-testid="getting-started-body">
         {snapshot.steps['6'] !== undefined && !showSteps ? (
-          <DoneScreen hasDemo={demo !== null} onShowSteps={() => setShowSteps(true)} onMessage={setMessage} />
+          <DoneScreen demoId={demo?.projectId ?? null} onShowSteps={() => setShowSteps(true)} onMessage={setMessage} />
         ) : (
           <>
             <p style={styles.intro}>A guided demo: one ticket from start to merge.</p>

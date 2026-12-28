@@ -337,6 +337,18 @@ describe('Canvas', () => {
     }
   })
 
+  it('a Note main refuses to create: a toast says why (worfy-polish ticket 536)', async () => {
+    const canvas = await renderCanvas('double-click-0001', [node('n1', 'note', 0, { text: 'hello' })])
+    try {
+      const { toasts } = await import('../../src/renderer/toast/toasts')
+      canvas.refuse('create')
+      fireEvent.doubleClick(document.querySelector('.react-flow__pane') as HTMLElement, { clientX: 700, clientY: 500 })
+      await waitFor(() => expect(toasts.getState().toasts).toContainEqual(expect.objectContaining({ kind: 'error', projectId: 'double-click-0001', text: expect.stringMatching(/^Could not create the Note: main refuses create/) })))
+    } finally {
+      canvas.cleanup()
+    }
+  })
+
   it('shows a hint instead of a Canvas when there is no active Project', async () => {
     const { Canvas } = (await import('../../src/renderer/canvas/Canvas')) as { Canvas: ComponentType<{ projectId: string | undefined }> }
     render(<Canvas projectId={undefined} />)

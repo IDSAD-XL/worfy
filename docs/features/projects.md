@@ -243,7 +243,9 @@ go on once the edits or the draft are discarded.
 
 A step that answers late, for example of a slow Linked machine, changes nothing on screen once "Add project" was closed or
 started anew: it opens no window, and the open one keeps its folder and answers. A Project the late step did add joins the
-list; one added on this Machine is its active Project by then, so the Canvas under the open window switches to it.
+list; one added on this Machine is its active Project by then, so the Canvas under the open window switches to it, unless
+a page of the active Project may hold unsaved changes ([Browser](browser.md)): that Project stays then, without a
+question, and the new one waits in the list.
 Another folder always starts the form from its first step.
 
 Collapsing the sidebar (⌘B) closes no window of the Projects section: "Add project" and its steps, "Project settings…" and
@@ -521,6 +523,8 @@ of another Machine, starts on the view "Open worfy on" names ([Project panel](pr
 - The list and the active Project survive a restart.
 - The Orchestrator of the newly active Project opens. The Orchestrators of the other listed Projects are not closed.
 - The switch writes nothing into any repository.
+- While a page of the Project's [Browsers](browser.md) may hold unsaved changes, the switch asks first, and "Stay" keeps the
+  Project. A removal asks the same way.
 
 **What a switch shows first.** The screen changes once.
 
@@ -736,8 +740,8 @@ holds worfy up. Removing the Project from the list does not end its pause.
   machine, or one shared read-only, shows the form without Save: a Profile is written only on its own machine.
 - "Process gate queue" is there only when the Project's role in the cross-machine Gate queue is `serve`. It sends the template
   to the Orchestrator of the Project.
-- "Remove from list" acts at once, without a question, unless the Project's [Canvas](canvas.md) has changes that cannot be
-  written to the disk (the next item). The Project leaves the list. If it was the active one, the first of
+- "Remove from list" acts at once, without a question, unless a page of its [Browsers](browser.md) may hold unsaved
+  changes, or its [Canvas](canvas.md) has changes that cannot be written to the disk (the next item). The Project leaves the list. If it was the active one, the first of
   the rest becomes active, or none. Its data folder stays, so a Project added again finds its settings there; only the pictures
   of its Cards and what worfy read of Jira are deleted. Its Orchestrator closes, and
   so do the shells of its [Terminals](terminal.md). Its other Sessions stay open and are masked on by the settings it had
@@ -851,6 +855,8 @@ it is refused.
 - `src/main/projects/store.ts`: `ProjectStore`, the list in `<data root>/projects.json`, the branch through `git`, and
   `onChange`, the event for "the active Project switched". `states()` gives the list for this Machine's windows and for a
   Linked machine.
+- `src/main/projects/open.ts`: `openUnlessUnsaved`, the end of "Add project" and of "Create demo project": asks the pages
+  of the active Project, then opens the new one or leaves that to the window.
 - `src/main/projects/pause.ts`: the pause of a Project, read and written by `ProjectStore` (`paused`, `setPaused`);
   `src/renderer/shell/toolbar/ProjectPause.tsx`: its button. Who asks for it is in `src/main/agent/continuity.ts`,
   `src/main/agent/orchestrator-continue.ts`, `src/main/assistant/actions/closed-list.ts` and `src/main/autopilot/run.ts`.
@@ -895,13 +901,16 @@ it is refused.
   `harness/lib/workflow-move.cjs`: the plan, the checks, the copy, the commits and the rollback of a move.
 - `src/renderer/palette/commands.ts`: "Switch to project". `src/renderer/pipeline/open.ts`,
   `src/renderer/canvas/overlays/NotificationTarget.tsx`: the other routes to `openProject`.
+- `src/renderer/projects/leave-question.ts`: whether a switch, a move to another Machine or a removal may close the pages of
+  the Project's Browsers; `src/renderer/projects/LeaveQuestion.tsx`: its question.
 
-**Data flow of a switch.** `openProject` calls `projects.select` on this Machine. `ProjectStore.select` commits, and its
+**Data flow of a switch.** `openProject` asks `browser.leaving` first when the Project on screen has a Live Browser, then calls
+`projects.select` on this Machine. `ProjectStore.select` commits, and its
 listeners run: `projects.changed` goes to every client, `src/main/ipc/docs.ts` moves the kept documents, and the Orchestrator of
 the new Project opens. The renderer takes the answer through `acceptProjectsState`. For a Project the window opens for the
 first time it holds the change (`src/renderer/projects/switch-hold.ts`, `HOLD_MS` in `hold-limit.ts`) while `ProjectPreparer.tsx` reads the
 parts, and shows the sign of it after `SIGN_MS`. `openProject` resolves once the Project is on screen, or to null when it gave
-way to another pick: its callers then open nothing and say nothing. A window on a Linked machine holds nothing.
+way to another pick, or the user stays with unsaved changes: its callers then open nothing and say nothing. A window on a Linked machine holds nothing.
 
 **What the window keeps of a Project it left.** `src/renderer/kept-copies.ts` is the one rule for the copies of the workflow
 model, the Pipeline, the Sessions, the Results and the last transcript: the subscription in main closes with the last view,
