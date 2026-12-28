@@ -569,7 +569,9 @@ describe('Dismiss, Snooze, Open and Prepare', () => {
   })
 
   it('a note of a started Session that cannot be written holds all the same, and is written with the next change', () => {
-    const kept = memoryWindowState()
+    // Of a proposal and an item that are gone: they go with the next note.
+    const old = [{ kind: 'proposal', id: 'gone', version: 'x' }, { kind: 'item', id: 'gone', version: '1' }] as const
+    const kept = memoryWindowState({ snoozes: [], ratings: [], conversation: [], starts: [...old] })
     const disk = { full: true }
     const store: typeof kept = {
       read: kept.read,
