@@ -668,6 +668,7 @@ describe('the agreement of one Machine', () => {
     const says = (record: Partial<HomeRecord>): Promise<void> => agreement.receive('pc', { ...here, partner: 'mac', ...record })
     expect(agreement.agreed()).toBe(false)
     await says({})
+    await says({})
     expect([agreement.agreed(), heard]).toEqual([true, [true]])
     // A turn of the switch: a new record, which the other Machine has yet to take.
     disk.on = false

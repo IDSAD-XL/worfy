@@ -357,7 +357,8 @@ leaves out its local-only Projects and the items of no Project, and masks every 
 
 - A click goes there as `assistantHome.mark` with the state the home knew. An item in another state stays as it is, so
   the same mark sent twice does no harm. The Assistant's `item_close` goes there too, as the state `closed` with its why;
-  that Machine refuses it for an item worfy checks again itself.
+  that Machine refuses it for an item worfy checks again itself, and unless the Assistant is on, works at the home and has
+  Full access there.
 - A Snooze is written first and marked unconfirmed, and it goes only once the item is known to be snoozed no longer. An
   item that is snoozed and has no Snooze waits again. Only the home looks for the ends of Snoozes, once a minute and at each change.
 - What the home keeps by an item's id (what woke the Assistant, what the card and the notifications told of) is not

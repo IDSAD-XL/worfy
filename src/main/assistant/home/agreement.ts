@@ -300,9 +300,10 @@ export class HomeAgreement {
   private async deal(from: string, came: HomeRecord): Promise<void> {
     // A turn of the switch that is not in the record yet counts before what came.
     this.settle()
-    // Only the other Machine of the pair is heard, on this pair.
+    // Only the other Machine of the pair is heard, on this pair. The same said twice is no news.
+    const agreed = this.agreed()
     if (this.known()?.partner === from && came.partner === this.link?.self && (this.heard === null || came.version >= this.heard.version)) this.heard = { ...came, partner: from }
-    if (this.agreed()) this.changed()
+    if (!agreed && this.agreed()) this.changed()
     const answer = this.answer(from, came)
     if (answer.do === 'reply') this.untold.add(from)
     else if (answer.do === 'take') await this.take(answer.record)
