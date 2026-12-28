@@ -7,7 +7,7 @@
 // `owner-check` line with the same verdict. No gh or git runs and nothing is written into the Projects' folders.
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
@@ -363,6 +363,33 @@ describe('a read of the Tickets that failed (worfy-polish ticket 543)', () => {
     quiet.mockRestore()
     expect(shape(state).ready).toEqual(['Alpha 01.1'])
     expect(state.unread).toEqual([{ projectId: BETA, projectName: 'Beta', reason: 'no watch' }])
+  })
+
+  it('says that the folder of a Project is not there, and keeps its checks, until it is back; a folder that moves gives the hub no event (worfy-polish ticket 572)', async () => {
+    // A folder the hub watches cannot be renamed on Windows, so the hub reads the real one and the service looks at a copy's place.
+    const place = join(scratch, 'place')
+    mkdirSync(place)
+    let tick: () => void = () => undefined
+    const over: AcceptanceHub = { open: (_root, subscriber) => hub.open(alpha, subscriber), close: (_root, id) => hub.close(alpha, id), model: () => hub.model(alpha) }
+    const service = new Service(
+      { hub: over, projects: () => [{ id: ALPHA, name: 'Alpha', path: place }], dataDir: (id) => join(data, id), onProjectsChange: (listener) => ((tick = listener), () => undefined) },
+      { now: () => now, tickMs: ms(60_000) },
+    )
+    services.push(service)
+    const sent: AcceptanceState[] = []
+    const first = await service.subscribe('w', (state) => sent.push(state))
+    expect(shape(first).ready).toEqual(['Alpha 01.1'])
+    expect(first.unread).toBeUndefined()
+
+    renameSync(place, `${place}-moved`)
+    tick()
+    await vi.waitFor(() => expect(sent.at(-1)?.unread).toEqual([{ projectId: ALPHA, projectName: 'Alpha', reason: `Project folder not found: ${place}`, kept: true }]), { timeout: ms(15_000), interval: 20 })
+    expect(shape(sent.at(-1)).ready).toEqual(['Alpha 01.1'])
+
+    renameSync(`${place}-moved`, place)
+    tick()
+    await vi.waitFor(() => expect(sent.at(-1)?.unread).toBeUndefined(), { timeout: ms(15_000), interval: 20 })
+    expect(shape(sent.at(-1)).ready).toEqual(['Alpha 01.1'])
   })
 
   it('forgets the reason of a Project that left the list, one whose model never opened too (worfy-polish ticket 572)', async () => {
