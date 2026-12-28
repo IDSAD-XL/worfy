@@ -852,7 +852,10 @@ What the chat sends and keeps, with either choice:
   limit, by turning the Assistant off or by an error after that is not asked for again.
 - The compaction is Claude Code's `/compact`. It goes 55 minutes after the user's last message, as Claude Code keeps its
   prompt cache one hour on a Claude subscription within its limits (five minutes on extra usage or an API key), and only
-  for a conversation of 50 000 tokens or more. It asks to keep the user's words apart from text of other people; the Harness plugin asks the
+  for a conversation of 25 000 tokens or more. The system prompt, the tools, the skills and the first message do not count: they
+  are what the first call of the conversation was sent, some 66 000 tokens in a chat that may do everything with MCP servers and
+  skills of the user, and some 25 000 in the other one. After a compaction, or a change of "What the chat may do", they are
+  measured anew. It asks to keep the user's words apart from text of other people; the Harness plugin asks the
   same of Claude Code's own compaction of a full context (the part `compaction-assistant`). worfy
   compacts nothing once the hour is over — the Mac slept, or worfy was closed — nor while the Limits or the daily limit
   hold a wake that is not urgent. It has 5 minutes; whatever becomes of it, the conversation goes on.

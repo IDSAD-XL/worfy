@@ -52,7 +52,7 @@ vi.mock('../../src/main/vendors/claude/assistant-session', async (original) => (
         await app.during?.()
         if (app.refused) return void (yield { type: 'result', subtype: 'success', is_error: true, result: 'You’ve hit your limit', total_cost_usd: 0, usage: {}, modelUsage: {} })
         if (prompt.startsWith('/compact')) yield { type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'manual', pre_tokens: 90_000, post_tokens: 3_000 } }
-        else yield { type: 'assistant', parent_tool_use_id: null, message: { usage: { input_tokens: 90_000, output_tokens: 1 } } }
+        else for (const tokens of [25_000, 90_000]) yield { type: 'assistant', parent_tool_use_id: null, message: { usage: { input_tokens: tokens, output_tokens: 1 } } }
         yield { type: 'result', subtype: 'success', is_error: false, result: 'Yes.', total_cost_usd: 1, usage: {}, modelUsage: { opus: { inputTokens: 1, outputTokens: 1, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 } } }
       },
     })

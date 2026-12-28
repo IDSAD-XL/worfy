@@ -1,6 +1,6 @@
 // What worfy keeps of the Chat with the Assistant beside its messages (worfy-polish ticket 371):
 // `<WORFY_DATA_DIR>/assistant/chat.json`, in worfy's own data folder (ADR-0005) — which Session of Claude Code the
-// conversation is, what it cost so far, how full its context is, whether it was compacted since the last message of the
+// conversation is, what it cost so far, how full its context is and was at the start, whether it was compacted since the last message of the
 // person, what of the memory it was told, and the messages of wakes it was not told yet. No message of the person is
 // here: the messages the window shows are in window.json (src/main/assistant/window/store.ts), the conversation itself in
 // Claude Code's transcript. A file of its own, so a worfy older than it never reads it.
@@ -17,6 +17,11 @@ export const chatConversationSchema = z.object({
   spent: z.object({ costUsd: z.number().nonnegative(), usage: callUsageSchema }),
   /** The tokens its context held after the last answer, or after its compaction. */
   contextTokens: z.number().nonnegative(),
+  /**
+   * How many of them its first call was sent: the system prompt, the tools, the skills and the first message; after a
+   * compaction, the first call after it. Null: the next call tells. Absent: it began before worfy kept this (chat.ts).
+   */
+  baseTokens: z.number().nonnegative().nullable().optional().catch(undefined),
   /** When the person wrote last, ms. */
   lastMessageAt: z.number(),
   /** Whether the one compaction of the pause after that message was started. */

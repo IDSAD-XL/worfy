@@ -14,7 +14,7 @@
 // - What it may do is asked before each message (freedom.ts; worfy-polish ticket 556): everything, with what worfy knows of
 //   this Machine and its Projects, or worfy's own data alone. The conversation is the same one either way.
 // - The compaction: once in a pause, CHAT_COMPACT_AFTER_MS after the last message of the person, while Claude Code's
-//   prompt cache of an hour still holds the conversation, and only for one of CHAT_COMPACT_MIN_TOKENS or more. worfy
+//   prompt cache of an hour still holds the conversation, and only for one that grew by CHAT_COMPACT_MIN_TOKENS. worfy
 //   looks by the clock, a minute at most at a time, so a Mac that slept past the hour, or a worfy started after it,
 //   compacts nothing; the Limits and the daily limit hold it as they hold an automatic wake, and it counts as one.
 //   Whatever becomes of it, the conversation stays: Claude Code writes the summary to the transcript at its end.
@@ -44,13 +44,18 @@ export const CHAT_CACHE_MS = 60 * MINUTE
 /** When the conversation is compacted after the last message of the person: shortly before its cache runs out. */
 export const CHAT_COMPACT_AFTER_MS = 55 * MINUTE
 /**
- * The smallest context worth a compaction, in tokens; an estimate from the price list. After the hour the next message
- * writes the whole context to the cache again, at twice the input price. The compaction reads it at a tenth of that
- * price and writes a summary of some 3 000 tokens at five times it, which the next message then writes in place of the
- * conversation. The two are even near 12 000 tokens of conversation, some 37 000 with the system prompt and the tools
- * (about 25 000), which stay. Below 50 000 the person would lose details of the conversation for next to nothing.
+ * The smallest conversation worth a compaction, in tokens over its base; an estimate from the price list. The base is the
+ * system prompt, the tools, the skills and the first message: no compaction makes it less. Measured on 2026-12-28 it is
+ * about 66 000 for a full Chat with the MCP servers and skills of a user, and about 25 000 for the narrow one, so the whole
+ * context says nothing of the conversation. After the hour the next message writes the whole context to the cache again, at
+ * twice the input price. The compaction reads it at a tenth of that price and writes a summary of some 3 000 tokens at five
+ * times it, which the next message then writes in place of the conversation. The two are even near 12 000 tokens of
+ * conversation over the base of the narrow Chat, near 15 000 over that of the full one. Below 25 000 the person would lose
+ * details of the conversation for next to nothing.
  */
-export const CHAT_COMPACT_MIN_TOKENS = 50_000
+export const CHAT_COMPACT_MIN_TOKENS = 25_000
+/** The base of a conversation an older worfy began, which kept none: that of the narrow Chat, the only one it had. */
+const OLDER_BASE_TOKENS = 25_000
 /** How long one compaction may run before it is closed: a message of the person waits for it. */
 export const CHAT_COMPACT_TIME_LIMIT_MS = 5 * MINUTE
 /** The longest worfy waits between two looks at the clock while a compaction is due. */
@@ -133,13 +138,17 @@ const tokensSince = (last: CallUsage, total: CallUsage): CallUsage => ({
   cacheReadInputTokens: costSinceLast(last.cacheReadInputTokens, total.cacheReadInputTokens),
 })
 
-/** The tokens in the context after a message of the main agent; null for any other message. */
-function contextOf(message: SdkRecord): number | null {
+/** The tokens in the context after a message of the main agent, and how many of them its call was sent; null for any other message. */
+function contextOf(message: SdkRecord): { tokens: number; sent: number } | null {
   if (message.type !== 'assistant' || typeof message.parent_tool_use_id === 'string' || !isRecord(message.message) || !isRecord(message.message.usage)) return null
   const usage = message.message.usage
-  const tokens = count(usage.input_tokens) + count(usage.cache_creation_input_tokens) + count(usage.cache_read_input_tokens) + count(usage.output_tokens)
-  return tokens === 0 ? null : tokens
+  const sent = count(usage.input_tokens) + count(usage.cache_creation_input_tokens) + count(usage.cache_read_input_tokens)
+  const tokens = sent + count(usage.output_tokens)
+  return tokens === 0 ? null : { tokens, sent }
 }
+
+/** The tokens of the conversation itself: its context without the base. None while the base is not measured. */
+const conversationTokens = ({ contextTokens, baseTokens = OLDER_BASE_TOKENS }: ChatConversation): number => (baseTokens === null ? 0 : Math.max(0, contextTokens - baseTokens))
 
 /** Whether `message` calls a tool: the model's, or one of its agents'. */
 const callsTool = (message: SdkRecord): boolean => message.type === 'assistant' && isRecord(message.message) && Array.isArray(message.message.content) && message.message.content.some((block) => isRecord(block) && block.type === 'tool_use')
@@ -261,6 +270,8 @@ export class AssistantChat {
     let compacted = false
     let known: Record<string, string> = {}
     let may: ChatMay | null = null
+    /** Set while the next call shows the base of the conversation: how much of what it is sent is no base. */
+    let said: number | null = before === null || before.baseTokens === null ? 0 : null
     const tookIt = (): void => {
       if (told) return
       told = true
@@ -287,7 +298,9 @@ export class AssistantChat {
           if (message.type === 'system' && message.subtype === 'init' && !began) {
             began = true
             const id = typeof message.session_id === 'string' ? message.session_id : sessionId
-            talk.conversation = { ...(before ?? { spent: { costUsd: 0, usage: NO_USAGE }, contextTokens: 0, memory: null }), sessionId: id, lastMessageAt: wake.at, compacted: false, ...(may === null ? {} : { rights: may.rights }) }
+            // With other rights it has other tools and skills, so another base.
+            if (before !== null && may !== null && may.rights !== (before.rights ?? 'own-data')) said = conversationTokens(before)
+            talk.conversation = { ...(before ?? { spent: { costUsd: 0, usage: NO_USAGE }, contextTokens: 0, baseTokens: null, memory: null }), sessionId: id, lastMessageAt: wake.at, compacted: false, ...(may === null ? {} : { rights: may.rights }) }
             if (talk === this.talk) this.save()
             if (start !== null) onNew?.({ lost: start === 'lost' })
             else if (before?.rights === undefined && may?.rights === 'everything') onNew?.({ lost: false, doesMore: true })
@@ -297,11 +310,13 @@ export class AssistantChat {
           if (left !== null) {
             // Claude Code compacted a full context by itself: the memory it was told is a summary's words now.
             compacted = true
-            this.change(talk, { contextTokens: left, memory: null, facts: null })
+            said = 0
+            this.change(talk, { contextTokens: left, baseTokens: null, memory: null, facts: null })
           }
           const context = contextOf(message)
           if (context === null) return
-          this.change(talk, { contextTokens: context })
+          this.change(talk, { contextTokens: context.tokens, ...(said === null ? {} : { baseTokens: Math.max(0, context.sent - said) }) })
+          said = null
           tookIt()
         },
       },
@@ -333,7 +348,7 @@ export class AssistantChat {
   /** Whether the compaction of this pause may go by the conversation and the clock: `wait` ms to the next look, or null for never. */
   private due(): { now: true } | { now: false; wait: number | null } {
     const { conversation } = this.talk
-    if (this.stopped || conversation === null || conversation.compacted || conversation.contextTokens < CHAT_COMPACT_MIN_TOKENS) return { now: false, wait: null }
+    if (this.stopped || conversation === null || conversation.compacted || conversationTokens(conversation) < CHAT_COMPACT_MIN_TOKENS) return { now: false, wait: null }
     const pause = this.options.now() - conversation.lastMessageAt
     if (pause >= CHAT_CACHE_MS) return { now: false, wait: null }
     // A message of the person is a new pause; the Limits may let go within the hour.
@@ -385,7 +400,8 @@ export class AssistantChat {
           const left = compactedTo(message)
           if (left === null) return
           done = true
-          this.change(talk, { contextTokens: left, memory: null, facts: null })
+          // The summary is a part of the next base: another compaction would not make it less.
+          this.change(talk, { contextTokens: left, baseTokens: null, memory: null, facts: null })
         },
       })
       if (played.end !== 'not-started') this.note(talk, { played, began }, { kind: 'wake', wakeId })

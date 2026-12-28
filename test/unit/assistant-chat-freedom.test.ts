@@ -39,6 +39,8 @@ function world(options: { rights?: AssistantChatRights | null; state?: ChatState
     acts: [] as Act[],
     answer: 'Done.',
     over: 0,
+    /** What each call of an answer is sent, in tokens: the first has the base, the last a conversation that a pause compacts. */
+    contexts: [66_000, 100_000],
     /** Whether the Chat worked, for who must not cut it off, as each Claude Code started. */
     worked: [] as boolean[],
   }
@@ -55,8 +57,7 @@ function world(options: { rights?: AssistantChatRights | null; state?: ChatState
       if (act === 'fails') throw new Error('spawn failed')
       yield { type: 'system', subtype: 'init', session_id: spec.sessionId, model: 'claude-opus-5-6' }
       if (act === 'compact-itself') yield { type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'auto', pre_tokens: 900_000, post_tokens: 4_000 } }
-      // A context past CHAT_COMPACT_MIN_TOKENS, so that a pause compacts it.
-      yield { type: 'assistant', parent_tool_use_id: null, message: { usage: { input_tokens: 100_000, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 1 } } }
+      for (const tokens of w.contexts) yield { type: 'assistant', parent_tool_use_id: null, message: { usage: { input_tokens: tokens, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 1 } } }
       yield { type: 'result', subtype: 'success', is_error: false, result: w.answer, session_id: spec.sessionId, total_cost_usd: 1, usage: {}, modelUsage: {} }
     }
     return { close: () => undefined, [Symbol.asyncIterator]: messages }
@@ -266,6 +267,43 @@ describe('the switch «What the chat may do»', () => {
       await vi.advanceTimersByTimeAsync(CHAT_COMPACT_AFTER_MS)
       expect(w.last().prompt).toMatch(/^\/compact/u)
       expect(w.last().spec).not.toHaveProperty('freedom')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe('what the compaction counts when the switch changes', () => {
+  it.each([
+    ['from an older worfy, without a base', null, 'everything'],
+    ['widened', 'own-data', 'everything'],
+    ['narrowed', 'everything', 'own-data'],
+  ] as const)('a conversation %s keeps its length: the other tools are no part of it', async (_name, before, after) => {
+    vi.useFakeTimers()
+    try {
+      const [old, next] = after === 'everything' ? [25_000, 66_000] : [66_000, 25_000]
+      const first = world({ rights: before })
+      first.contexts = [old, old + 10_000]
+      await first.say('Hello')
+      const state = first.store.read()
+      if (before === null) delete state.conversation!.baseTokens
+      const w = world({ state, rights: after })
+      vi.setSystemTime(w.now)
+      // The 10 001 tokens said before go along with the message.
+      w.contexts = [next + 10_001, next + 24_998]
+      await w.say('And now?')
+      expect(w.store.read().conversation).toMatchObject({ baseTokens: next, contextTokens: next + 24_999 })
+      const pause = async (): Promise<void> => {
+        w.now += CHAT_COMPACT_AFTER_MS
+        await vi.advanceTimersByTimeAsync(CHAT_COMPACT_AFTER_MS)
+      }
+      await pause()
+      expect(w.last().prompt).not.toMatch(/^\/compact/u)
+      w.contexts = [next + 24_999]
+      await w.say('One more')
+      expect(w.store.read().conversation).toMatchObject({ baseTokens: next })
+      await pause()
+      expect(w.last().prompt).toMatch(/^\/compact/u)
     } finally {
       vi.useRealTimers()
     }
