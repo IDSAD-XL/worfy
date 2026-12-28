@@ -417,7 +417,8 @@ worfy ничего не пишет в репозитории Project-ов — н
   `chat.json` отложит и начнёт новый разговор.
 - 2026-12-28 — `worfy-guided-acceptance` Ticket 08: два новых файла. `<WORFY_DATA_DIR>/stable-builds.json` — какими сборками Stable
   copy пользовались и в какие местные дни: commit и дни, когда окно worfy получало фокус. Пишет только упакованная Stable copy,
-  `src/main/acceptance/stable-builds.ts` через `src/main/storage/json-file.ts`, раз в день на сборку; дни старше 90 и дни позже сегодняшнего удаляются.
+  `src/main/acceptance/stable-builds.ts` через `src/main/storage/json-file.ts`, раз в день на сборку; дни старше 90 удаляются, если worfy пользовались в
+  последние 30 дней; дни неверных часов остаются и не считаются.
   Файл испорчен — отложен рядом, счёт с начала; задним числом история не заполняется. `<Project data folder>/acceptance-by-use.json` —
   ответы «Not yet» на карточки «Accept by use»: Epic, день, с которого карточка может вернуться, и номера Ticket-ов, сделанных к
   тому времени; пишет только `src/main/acceptance/not-yet-store.ts`. Текста пунктов и слов владельца в обоих нет. Что Epic есть

@@ -178,6 +178,22 @@ describe('the buttons', () => {
     expect(sent('acceptance.byUseAccept')).toEqual([])
   })
 
+  it.each(['acceptance.byUseAccept', 'acceptance.byUseNotYet'])('while main answers %s neither button sends again', async (channel) => {
+    let answer: (result: IpcResult<unknown>) => void = () => undefined
+    await view([card()], { [channel]: () => new Promise((resolve) => (answer = resolve)) })
+    const notYet = screen.getByTestId('by-use-not-yet')
+    const pressed = channel === 'acceptance.byUseAccept' ? accept() : notYet
+    fireEvent.click(pressed)
+    for (const button of [accept(), notYet]) {
+      expect(button.getAttribute('aria-disabled')).toBe('true')
+      fireEvent.click(button)
+    }
+    expect(calls.filter((call) => call.channel.includes('byUse')).map((call) => call.channel)).toEqual([channel])
+    await act(async () => answer({ ok: false, error: 'no' }))
+    for (const button of [accept(), notYet]) expect(button.getAttribute('aria-disabled')).toBe('false')
+    expect(await toast()).toHaveLength(1)
+  })
+
   it('Not yet asks main, and the card goes when main says so', async () => {
     await view([card()])
     await act(async () => void fireEvent.click(screen.getByTestId('by-use-not-yet')))
@@ -217,6 +233,17 @@ describe('the buttons', () => {
     await press('by-use-not-yet', 0)
     act(() => emit('acceptance.changed', queue(undefined, [])))
     expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }))
+  })
+
+  it.each([
+    ['by-use-accept', 'acceptance.byUseAccept'],
+    ['by-use-not-yet', 'acceptance.byUseNotYet'],
+  ])('a card that leaves by itself after main refused %s moves no focus', async (button, channel) => {
+    await view(three, { [channel]: () => ({ ok: false, error: 'no' }) })
+    await press(button, 0)
+    ;(document.activeElement as HTMLElement).blur()
+    act(() => emit('acceptance.changed', queue(three.slice(1))))
+    expect(document.activeElement).toBe(document.body)
   })
 
   it('"Something is wrong" opens the check below with the focus in its comment, and sends nothing', async () => {
@@ -264,6 +291,15 @@ describe('the place the view opens at', () => {
     expect(screen.getByTestId('acceptance-pane').dataset.key).toBe(`${PROJECT}\nshop\n1\n2`)
     expect(scrolled()).toBe(0)
     fireEvent.click(screen.getAllByTestId('acceptance-row')[1]!)
+    expect(scrolled()).toBe(600)
+  })
+
+  it.each(['acceptance-pass', 'acceptance-fail'])('follows the row that comes after a decision (%s)', async (button) => {
+    await view([card()], { 'actions.ownerCheck': () => ({ ok: true, value: { delivery: 'queued' } }) })
+    fireEvent.change(screen.getByTestId('acceptance-words'), { target: { value: 'seen' } })
+    expect(scrolled()).toBe(0)
+    await act(async () => void fireEvent.click(screen.getByTestId(button)))
+    await waitFor(() => expect(screen.getByTestId('acceptance-pane').dataset.key).toBe(`${PROJECT}\nshop\n1\n2`), { timeout: ms(10_000) })
     expect(scrolled()).toBe(600)
   })
 

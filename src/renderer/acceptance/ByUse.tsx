@@ -27,7 +27,7 @@ const keyOf = ({ num, item, text }: ByUseItem): string => `${num} ${item} ${text
 const cardKey = ({ projectId, epic }: ByUseCard): string => `${projectId} ${epic}`
 const textOf = ({ text }: ByUseItem): string => plainText({ text, manual: true })
 
-function Card({ card, onWrong, onAnswered }: { card: ByUseCard; onWrong: (item: ByUseItem) => void; onAnswered: () => void }) {
+function Card({ card, onWrong, onAnswered }: { card: ByUseCard; onWrong: (item: ByUseItem) => void; onAnswered: (taken: boolean) => void }) {
   const { projectId, epic, items, epicLine, stay } = card
   const [unticked, setUnticked] = useState<ReadonlySet<string>>(new Set())
   const [sending, setSending] = useState(false)
@@ -49,17 +49,22 @@ function Card({ card, onWrong, onAnswered }: { card: ByUseCard; onWrong: (item: 
   // The card goes with the first check sent, so what became of the click is said by a toast.
   const accept = async (): Promise<void> => {
     setSending(true)
-    onAnswered()
+    onAnswered(true)
     const result = await invoke('acceptance.byUseAccept', { projectId, epic, items: picked })
     setSending(false)
+    if (!result.ok) onAnswered(false)
     if (!result.ok) showToast({ kind: 'error', text: `Nothing was accepted: ${readableReason(result.error)}` })
     else if (result.value.refused !== null) showToast({ kind: 'error', text: `${result.value.sent} of ${checks(result.value.total)} of ${epic} went to the Orchestrator, the rest did not: ${result.value.refused}` })
     else showToast({ kind: 'success', text: `${checks(result.value.sent)} of ${epic} went to the Orchestrator as accepted by use` })
   }
   const notYet = async (): Promise<void> => {
-    onAnswered()
+    setSending(true)
+    onAnswered(true)
     const result = await invoke('acceptance.byUseNotYet', { projectId, epic })
-    if (!result.ok) showToast({ kind: 'error', text: readableReason(result.error) })
+    setSending(false)
+    if (result.ok) return
+    onAnswered(false)
+    showToast({ kind: 'error', text: readableReason(result.error) })
   }
 
   const wrong = (item: ByUseItem) => (
@@ -129,8 +134,12 @@ function Card({ card, onWrong, onAnswered }: { card: ByUseCard; onWrong: (item: 
 export function ByUseCards({ cards, focusWords, focusList }: { cards: readonly ByUseCard[]; focusWords: () => void; focusList: () => void }) {
   const [all, setAll] = useState(false)
   const list = useRef<HTMLDivElement>(null)
-  /** The card the owner answered last and its place: it goes when main sends the queue, and takes the focus with it. */
+  /** The card the owner answered last and its place: it goes when main sends the queue, and takes the focus with it. None once main has refused. */
   const answered = useRef<{ key: string; at: number } | null>(null)
+  const answer = (key: string, at: number, taken: boolean): void => {
+    if (taken) answered.current = { key, at }
+    else if (answered.current?.key === key) answered.current = null
+  }
   useLayoutEffect(() => {
     if (answered.current === null || cards.some((card) => cardKey(card) === answered.current?.key)) return
     const { at } = answered.current
@@ -152,7 +161,7 @@ export function ByUseCards({ cards, focusWords, focusList }: { cards: readonly B
   return (
     <div ref={list} className="w-by-use-list" data-testid="by-use">
       {shown.map((card, at) => (
-        <Card key={cardKey(card)} card={card} onWrong={(item) => wrong(card, item)} onAnswered={() => (answered.current = { key: cardKey(card), at })} />
+        <Card key={cardKey(card)} card={card} onWrong={(item) => wrong(card, item)} onAnswered={(taken) => answer(cardKey(card), at, taken)} />
       ))}
       {cards.length > shown.length ? (
         <Button variant="link" onClick={() => setAll(true)} data-testid="by-use-more">

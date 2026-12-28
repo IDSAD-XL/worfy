@@ -40,13 +40,15 @@ if (first.why) stop(first.why)
 if (hash !== "-" && itemTextHash(first.it.text) !== hash) stop(`item ${itemArg} of ${epic} ${nn} is not the item the owner decided on: its text has changed, or another item has this number now`)
 // The line that the owner accepted the epic is not a check of its own: it goes after every other manual item of the epic,
 // so a Pass on it waits while one is open. worfy's Accept by use sends it last, and an item may have come or failed since.
+// Another such line does not count: a Fail of the line files a rework ticket with the same one, and each would wait for the other.
 // shortcut: accepts the old Russian token, remove once every registered project's tickets are in English
 const EPIC_LINE = /^(?:владелец принял|(?:the )?owner (?:has )?accept(?:s|ed)(?: the)?) epic(?![\p{L}\p{N}])/iu
-if (verdict === "pass" && EPIC_LINE.test(first.it.text.replace(/^\([^)]*\)\s*/u, ""))) {
+const isEpicLine = (it) => EPIC_LINE.test(it.text.replace(/^\([^)]*\)\s*/u, ""))
+if (verdict === "pass" && isEpicLine(first.it)) {
     const waits = fs.readdirSync(issues(epic)).filter((f) => /^\d+-.*\.md$/.test(f)).sort().flatMap((f) => {
         const num = Number(/^\d+/.exec(f)[0])
         return parseDoneSection(fs.readFileSync(path.join(issues(epic), f), "utf8"), opts)
-            .filter((x) => x.manual && !x.checked && itemState(x).state !== "verified" && !(num === Number(nn) && x.index === Number(itemArg)))
+            .filter((x) => x.manual && !x.checked && itemState(x).state !== "verified" && !isEpicLine(x))
             .map((x) => `${String(num).padStart(2, "0")} item ${x.index}`)
     })
     if (waits.length) stop(`the owner accepts ${epic} as a whole after its other manual items, and these still wait: ${waits.join(", ")}`)

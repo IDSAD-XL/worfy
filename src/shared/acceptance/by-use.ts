@@ -90,10 +90,10 @@ const STAY_WORDS: Readonly<Record<Exclude<StayReason, 'unread' | 'copy'>, readon
     'парол', 'секрет', 'токен', 'ключ', 'masking', 'маскир', 'доступ', 'разреш', 'вход', 'войти', 'войд', 'аккаунт',
     'password', 'secret', 'token', 'permission', 'access', 'account', 'credential', 'keychain', 'api[ -]?key', 'oauth', 'sign(?:s|ed|ing)?[ -]?in', 'log(?:s|ged|ging)?[ -]?in',
   ],
-  money: ['расход', 'стоимост', 'цен[аыуе]', 'деньг', 'денег', 'оплат', 'usd', 'cost', 'price', 'pricing', 'bill', 'money', 'spend', 'console'],
+  money: ['расход', 'стоимост', 'цен[аыуе]', 'деньг', 'денег', 'оплат', 'платн', 'бюджет', 'usd', 'cost', 'price', 'pricing', 'bill', 'money', 'spend', 'paid', 'budget', 'console'],
   setup: [
-    'подлож', 'слома', 'руками', 'усып', 'без сети', 'песочниц', 'тестов\\p{L}* (?:project|проект|репозитори)', 'трет\\p{L}* (?:старт|запуск)',
-    'sandbox', 'test (?:project|repositor)', 'broken', 'by hand', 'wi-?fi', 'offline', 'asleep', 'sleep', 'third start',
+    'подлож', 'слома', 'руками', 'убей', 'в терминале', 'усып', 'без сети', 'песочниц', 'тестов\\p{L}* (?:project|проект|репозитори)', 'трет\\p{L}* (?:старт|запуск)',
+    'sandbox', 'test (?:project|repositor)', 'broken', 'by hand', 'kill', 'in (?:a|the) terminal', 'wi-?fi', 'offline', 'asleep', 'sleep', 'third start',
   ],
   loss: [
     'удал', 'потер', 'теря', 'восстан', 'перен[оеё]с', 'откат', 'откач', 'миграц', 'ст[её]р', 'стира', 'очист', 'очищ', 'перезапис',
@@ -102,7 +102,7 @@ const STAY_WORDS: Readonly<Record<Exclude<StayReason, 'unread' | 'copy'>, readon
 }
 
 /** A command to type, in a code span: `ps -p 71`, `bin/ticket block …`. Whoever reads its answer looks outside worfy. */
-const COMMAND = /`(?:[^\s`]*\/)?(?:sudo|p?kill|killall|pgrep|ps|ticket|git|gh|profile(?:-set)?|node|npm|npx|pnpm|bash|zsh|sh|curl|python3?|rm|claude|codex)(?![\p{L}\p{N}_.-])/iu
+const COMMAND = /`(?:[^\s`]*\/)?(?:sudo|p?kill|killall|pgrep|ps|ticket|git|gh|profile(?:-set)?|node|npm|npx|pnpm|bash|zsh|sh|curl|python3?|rm|ssh|gate|claude|codex)(?![\p{L}\p{N}_.-])/iu
 
 /** `\b` knows no Cyrillic letter: a word begins where no letter or digit stands before it. */
 const wordStart = (words: readonly string[]): RegExp => new RegExp(`(?<![\\p{L}\\p{N}])(?:${words.join('|').replaceAll(' ', '\\s+')})`, 'iu')

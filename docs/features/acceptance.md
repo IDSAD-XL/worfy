@@ -351,7 +351,7 @@ An Epic of worfy itself that ran in the owner's Stable copy for two weeks withou
 click, without going through its checks. worfy closes nothing by itself: it draws a card, and the owner answers it.
 
 **The card** stands above the panes; with one, the whole view scrolls, opens on the cards, and
-moves to a row only when the owner chooses it. Three cards are shown, the rest after **Show N
+moves to a row only when the owner chooses it or decides on the one before. Three cards are shown, the rest after **Show N
 more**, the Epic longest in the copy first. There is no notification for a card and no count on the View button. It says:
 
 - "<epic>: in your Stable copy for 16 days, worfy used on 12 of them. No Fail and no open rework Ticket." From 30 days on
@@ -397,8 +397,8 @@ too many leaves one check more to look at.
 | needs another machine or another build | the `needs:` line names another platform or the copy `dev` or `ci`; or the text names Windows, Linux, a PC, a Linked machine, another or a second machine, a dev build |
 | asks for your decision | the text says confirm, approve, decide, choose a variant, or names an ADR |
 | is about security or access | the text or the Ticket's title speaks of a password, a secret, a token, a key, OAuth, Masking, a permission, an account, signing in |
-| is about money | the text says cost, price, bill, USD, or names the Console |
-| needs a set-up by hand | the text names a sandbox or a test Project, something broken on purpose or done by hand, Wi-Fi, a Mac asleep, a third start; or it has a command in a code span (`ps`, `git`, `gh`, `ticket`, `node` and others); or it is about review comments on GitHub or in a draft |
+| is about money | the text says cost, price, bill, budget, paid, USD, or names the Console |
+| needs a set-up by hand | the text names a sandbox or a test Project, something broken on purpose or done by hand or in a terminal, a process to kill, Wi-Fi, a Mac asleep, a third start; or it has a command in a code span (`ps`, `git`, `gh`, `ssh`, `ticket`, `node` and others); or it is about review comments on GitHub or in a draft |
 | may lose data or cannot be undone | the text says delete, remove, erase, overwrite, discard, lose, restore, move, migrate, roll back, merge, push |
 | does not name the Stable copy | there is a `needs:` line, and its copy is not `stable`: `needs: mac` alone may be a bill, a report or another app |
 | has a line worfy cannot read | a `needs:` or an Evidence line of the item does not read |
@@ -406,7 +406,8 @@ too many leaves one check more to look at.
 The last Pass on an acceptance Ticket also closes the Ticket: the skill `owner-check` runs `ticket done` for it in the
 same documents PR, because it has no PR whose merge would. That holds for an ordinary Pass too. A Ticket without a
 `Blocked by:` line, or one `ticket done` refuses, stays open, and the skill says so. The skill refuses a Pass on the line
-that the owner accepted the Epic while another manual item of the Epic waits, and names those items.
+that the owner accepted the Epic while another manual item of the Epic waits, and names those items; another such line, as
+in the rework Ticket after a Fail of it, does not count.
 
 #### On a Linked machine
 
@@ -417,8 +418,11 @@ nor Not yet can be called over the link.
 
 - worfy keeps the days itself, from the first version with this feature on: `stable-builds.json` in its data folder has, per
   build of the Stable copy, the local days a window had the focus on. Only the packaged Stable copy writes it, once a day
-  per build; days older than 90 are dropped, and so are days later than today, which a wrong clock left. The history is never filled in backwards, so the first card can come two weeks
-  after that version is installed.
+  per build; days older than 90 are dropped, once worfy was used in the last 30 days. The history is never filled in
+  backwards, so the first card can come two weeks after that version is installed.
+- A wrong clock: a day it wrote later than today, or earlier than a day written before it, stays in the file and counts for
+  nothing once the clock is right. One such day drops nothing. A clock that stays wrong for a second day drops the days more
+  than 90 days before its own date, so when it is far ahead the count begins again.
 - Whether a build has the whole Epic is read from the Tickets in the tree of its commit: every Ticket that is done in the main
   branch now is done there too. The documents PR that writes `Status: done` is merged after the code, so the code is there
   already. Git alone answers, never gh. The walk goes from the build that runs now backwards to the first one without the

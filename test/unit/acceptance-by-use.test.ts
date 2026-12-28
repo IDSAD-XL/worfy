@@ -188,6 +188,17 @@ describe('what stays with the owner', () => {
     ['(manual) The cost of the month in USD', 'money'],
     ['(manual) The price is shown', 'money'],
     ['(manual) Open the Console', 'money'],
+    ['(вручную) Платный запуск прошёл', 'money'],
+    ['(вручную) Бюджет запуска виден', 'money'],
+    ['(manual) The budget of the run', 'money'],
+    ['(manual) A paid run ends', 'money'],
+    ['(вручную) Убей процесс и открой список', 'setup'],
+    ['(вручную) Обнови программу в терминале', 'setup'],
+    ['(manual) Kill the process', 'setup'],
+    ['(manual) Update it in a terminal', 'setup'],
+    ['(manual) Update it in the terminal', 'setup'],
+    ['(manual) Run `ssh host`', 'setup'],
+    ['(manual) Run `gate fast`', 'setup'],
     ['(вручную) Открой sandbox Project', 'setup'],
     ['(вручную) Список тестового Project-а', 'setup'],
     ['(вручную) Подложи пустой файл', 'setup'],
@@ -230,7 +241,7 @@ describe('what stays with the owner', () => {
     expect(reason(text.toUpperCase(), { needs: { platform: 'mac', copy: 'stable' } })).toBe(expected)
   })
 
-  it.each(['(вручную) Панель показывает три строки', '(manual) The panel shows three rows', '(вручную) Настройка включена', '(manual) Zoom in and out', '(manual) The epic opens', '(manual) `shop` and `ticket-list` are shown', '(вручную) Комментарий под строкой', '(manual) The GitHub tab opens', '(вручную) Список по центру'])('%s may be closed', (text) => {
+  it.each(['(вручную) Панель показывает три строки', '(manual) The panel shows three rows', '(вручную) Настройка включена', '(manual) Zoom in and out', '(manual) The epic opens', '(manual) `shop` and `ticket-list` are shown', '(вручную) Комментарий под строкой', '(manual) The GitHub tab opens', '(вручную) Список по центру', '(вручную) Список в Terminal Node'])('%s may be closed', (text) => {
     expect(reason(text)).toBeNull()
   })
 

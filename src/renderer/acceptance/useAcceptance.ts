@@ -43,7 +43,7 @@ export interface AcceptanceStore {
   error: string | null
   /** The key of the selected row (rowKey); null before there is one. */
   selected: string | null
-  /** The owner chose the row (a click, an arrow, focusAcceptance) and the view has not scrolled to it yet. A row selected in place of one that went is not chosen. */
+  /** The owner chose the row (a click, an arrow, focusAcceptance) or came to it by a decision, and the view has not scrolled to it yet. A row selected in place of one that went is not chosen. */
   jump: boolean
   /** The groups the owner opened (In work, Older) or closed. */
   open: Readonly<Record<AcceptanceGroupName, boolean>>
@@ -365,7 +365,7 @@ export async function sendDecision(row: AcceptanceItemRow, verdict: OwnerCheckVe
     const next = at >= 0 && at + 1 < rows.length ? rowKey(rows[at + 1]!) : store.selected
     const sentHere = marked === null && stillUnmarked(row, rowAt(store.state, key)) ? { ...store.sentHere, [key]: verdict } : store.sentHere
     const typed = !result.ok ? unsent : typedFor(store, row)?.words.trim() === words ? withWords(store, row, '') : store.typed
-    return { ...rest, sentHere, typed, selected: store.selected === key ? next : store.selected }
+    return { ...rest, sentHere, typed, ...(store.selected === key ? { selected: next, jump: true } : {}) }
   })
 }
 

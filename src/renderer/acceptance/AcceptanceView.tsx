@@ -397,7 +397,7 @@ export function AcceptanceView() {
   }, [])
   useEffect(() => {
     const item = frame.current?.querySelector<HTMLElement>('[data-testid="acceptance-row"][data-selected="true"]')
-    // With cards above the panes the view scrolls as a whole: it opens on them, and only a row the owner chose moves it.
+    // With cards above the panes the view scrolls as a whole: it opens on them, and only a row the owner chose, or came to by a decision, moves it.
     if (jump || !withCards) item?.scrollIntoView?.({ block: 'nearest' })
     if (jump) jumped()
     // The focus in the list follows the selection, so Enter on it never selects the row left behind.

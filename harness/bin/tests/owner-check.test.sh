@@ -242,7 +242,15 @@ for sh in "${SHELLS[@]}"; do
     run "$sh" "$FR" FENV "e-$sh" 02 2 pass -
     [ "$size" -gt 1100000 ] && [[ "$out" == *"closed: e-$sh 02"* && "$out" == *"EXIT=0"* ]] && grep -q '^Status: done 20' "$I/02-accept.md" \
         && ok "$sh: the line of the epic is recorded once nothing else waits, and closes the ticket where epic-status answers over 1 MB" || bad "$sh: over 1 MB ($size): [${out:0:600}]"
-    rm -f "$I/04-long.md"; I="$FR/.scratch/a-$sh/issues"
+    rm -f "$I/04-long.md"
+    # The owner fails that line: the rework ticket has the same one, and a Pass there closes both.
+    I="$FR/.scratch/l-$sh/issues"; ITEM2='(manual) The owner accepted the Epic' accept_ticket "$I" 01 x 'Status: open' 'Blocked by: —'
+    run "$sh" "$FR" FENV "l-$sh" 01 2 fail -
+    [[ "$out" == *"rework ticket: l-$sh/issues/02-rework-01-item-2.md"* && "$out" == *"EXIT=0"* ]] || bad "$sh: a Fail of the line of the epic: [$out]"
+    run "$sh" "$FR" FENV "l-$sh" 02 1 pass -
+    [[ "$out" == *"closed: l-$sh 02"*"closed: l-$sh 01"*"EXIT=0"* ]] && grep -q '^Status: done 20' "$I/01-accept.md" && grep -q '^Status: done 20' "$I/02-rework-01-item-2.md" \
+        && ok "$sh: after a Fail of the line of the epic, a Pass of its rework closes both tickets" || bad "$sh: a Pass of the reworked line of the epic: [$out]"
+    I="$FR/.scratch/a-$sh/issues"
     # The same Pass again closes a ticket left open by a run before.
     awk '{ if (/^Status: done/) print "Status: open"; else print }' "$I/11-accept.md" >"$T/reopened" && cp "$T/reopened" "$I/11-accept.md"
     run "$sh" "$FR" FENV "a-$sh" 11 2 pass -

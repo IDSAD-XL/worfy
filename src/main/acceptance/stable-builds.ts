@@ -15,11 +15,13 @@ export const STABLE_BUILDS_FILE = 'stable-builds.json'
 
 /** Days older than this are dropped. */
 export const KEEP_DAYS = 90
+/** Only when the last day of use is this near: a clock that is wrong once drops nothing. */
+export const NEAR_DAYS = 30
 
 const buildSchema = z.object({
   /** The commit the copy ran. */
   commit: z.string().regex(/^[0-9a-f]{7,40}$/u),
-  /** The local days it was used on, `YYYY-MM-DD`, in order. */
+  /** The local days it was used on, `YYYY-MM-DD`, in the order they were written: a wrong clock leaves one out of its place. */
   days: z.array(z.iso.date()),
 })
 export type StableBuild = z.infer<typeof buildSchema>
@@ -34,20 +36,40 @@ export function readStableBuilds(dataDir: string): StableBuild[] {
 }
 
 /**
- * Keeps that the build `commit` was used at `now`; answers whether anything was written: once a day per build. Days later
- * than today come from a clock that was wrong and are dropped, so a clock that ran ahead once does not stop the count.
+ * Keeps that the build `commit` was used at `now`; answers whether anything was written: once a day per build. Whether the
+ * clock is right now or was then is not known, so days later than today stay (countedBuilds passes over them), and old
+ * days go only when the last day of use is near.
  */
 export function recordUse(dataDir: string, commit: string, now: number): boolean {
   const today = dayOf(now)
   const read = readStableBuilds(dataDir)
+  const last = read.at(-1)
+  if (last?.commit === commit && last.days.includes(today)) return false
+  const near = read.some((build) => build.days.some((day) => day <= today && day >= addDays(today, -NEAR_DAYS)))
   const from = addDays(today, -KEEP_DAYS)
-  const kept = read.map((build) => ({ ...build, days: build.days.filter((day) => day >= from && day <= today) })).filter((build) => build.days.length > 0)
-  const last = kept.at(-1)
-  if (last?.commit !== commit) kept.push({ commit, days: [today] })
-  else if (last.days.at(-1) !== today) last.days.push(today)
-  else if (!read.some((build) => build.days.some((day) => day > today))) return false
+  const kept = near ? read.map((build) => ({ ...build, days: build.days.filter((day) => day >= from) })).filter((build) => build.days.length > 0) : read
+  const open = kept.at(-1)
+  if (open?.commit === commit) open.days.push(today)
+  else kept.push({ commit, days: [today] })
   writeJsonFile(stableBuildsPath(dataDir), fileSchema, { builds: kept })
   return true
+}
+
+/**
+ * The builds with the days that count today: none later than today, and none earlier than a day written before it. Both
+ * come from a clock that was wrong, and the second would make a build look older. A build left without a day stays: the
+ * copy did run it.
+ */
+export function countedBuilds(builds: readonly StableBuild[], today: string): StableBuild[] {
+  let last = ''
+  return builds.map((build) => ({
+    ...build,
+    days: build.days.filter((day) => {
+      if (day > today || day < last) return false
+      last = day
+      return true
+    }),
+  }))
 }
 
 export interface UseRecorder {

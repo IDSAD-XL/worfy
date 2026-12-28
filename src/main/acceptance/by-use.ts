@@ -15,7 +15,7 @@ import type { ByUseItem } from '../../shared/ipc/acceptance'
 import { codeLines } from '../../shared/workflow/evidence'
 import type { SeenOwnerCheck } from '../actions/launch'
 import { catFile, refTree, resolveSource, runGit, type CatFileRunner, type RefGitRunner, type SourceLayout } from '../workflow/main-ref'
-import type { StableBuild } from './stable-builds'
+import { countedBuilds, type StableBuild } from './stable-builds'
 
 /** How often the builds are walked for a Project. */
 export const WALK_MS = 60 * 60_000
@@ -118,9 +118,8 @@ export class BuildWalk {
   private async walk({ root, epics }: ByUseProject, commit: string, today: string): Promise<Map<string, Answer>> {
     const answers = new Map<string, Answer>(epics.map(({ epic, done }) => [epic, { done: doneKey(done), use: null }]))
     const from = addDays(today, -BY_USE_MAX_DAYS)
-    const builds = this.sources.builds()
-    // A day ahead of today is a clock that was wrong: it counts for nothing.
-    const days = new Set(builds.flatMap((build) => build.days).filter((day) => day <= today))
+    const builds = countedBuilds(this.sources.builds(), today)
+    const days = new Set(builds.flatMap((build) => build.days))
     if (epics.length === 0 || ![...days].some((day) => day <= addDays(today, -BY_USE_DAYS)) || [...days].filter((day) => day > from).length < BY_USE_USED_DAYS) return answers
     const source = await resolveSource(root, await this.sources.layout(root), { details: false, git: this.git })
     // Read from the working tree, no Ticket is known to be done in main.
@@ -138,7 +137,7 @@ export class BuildWalk {
           inRun.delete(epic)
           continue
         }
-        for (const day of build.days) if (day <= today) run.days.add(day)
+        for (const day of build.days) run.days.add(day)
         const first = [...run.days].sort()[0]
         if (first === undefined) continue
         const since = first < from ? from : first

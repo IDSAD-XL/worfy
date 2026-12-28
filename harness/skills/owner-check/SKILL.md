@@ -112,7 +112,8 @@ What its output means:
   hash.
   `… accepts <epic> as a whole after its other manual items …` — a Pass on the line that the owner
   accepted the epic, while the named items still wait: tell the owner which, and record this line
-  only after they are decided.
+  only after they are decided. Another such line, as in the rework ticket after a Fail of it, does not
+  count.
 - `already recorded: …` — the same decision is in the ticket already (a repeated "Send again"): no
   second line. A Pass still ticks the item when it was not ticked, and closes the ticket as above.
 - `+ - evidence: owner-check …` under the path of the ticket file — the line, written by `ticket evidence`.

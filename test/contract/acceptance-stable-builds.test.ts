@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statS
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { KEEP_DAYS, readStableBuilds, recordUse, stableBuildsPath, useRecorder, type UseRecorder } from '../../src/main/acceptance/stable-builds'
+import { KEEP_DAYS, NEAR_DAYS, countedBuilds, readStableBuilds, recordUse, stableBuildsPath, useRecorder, type UseRecorder } from '../../src/main/acceptance/stable-builds'
 import { removeTestTree } from '../remove'
 
 const A = 'a'.repeat(40)
@@ -66,25 +66,49 @@ describe('the days of a build', () => {
     ])
   })
 
-  it(`days older than ${KEEP_DAYS} days go, with the build that has no other`, () => {
+  it(`days older than ${KEEP_DAYS} days go, with the build that has no other, when worfy was used ${NEAR_DAYS} days ago or later`, () => {
     recordUse(dir, A, at('2026-09-01'))
     recordUse(dir, B, at('2026-09-28'))
     recordUse(dir, B, at('2026-09-29'))
+    recordUse(dir, B, at('2026-11-28'))
     recordUse(dir, B, at('2026-12-28'))
-    expect(readStableBuilds(dir)).toEqual([{ commit: B, days: ['2026-09-29', '2026-12-28'] }])
+    expect(readStableBuilds(dir)).toEqual([{ commit: B, days: ['2026-09-29', '2026-11-28', '2026-12-28'] }])
   })
 
-  it('days of a clock that ran ahead go once it is right, and the count goes on', () => {
+  it('after a longer time without use old days stay until the next day of use', () => {
+    recordUse(dir, A, at('2026-09-01'))
+    recordUse(dir, B, at('2026-11-27'))
+    recordUse(dir, B, at('2026-12-28'))
+    expect(readStableBuilds(dir)).toEqual([{ commit: A, days: ['2026-09-01'] }, { commit: B, days: ['2026-11-27', '2026-12-28'] }])
+    recordUse(dir, B, at('2026-12-29'))
+    expect(readStableBuilds(dir)).toEqual([{ commit: B, days: ['2026-11-27', '2026-12-28', '2026-12-29'] }])
+  })
+
+  it('a day of a wrong clock drops nothing, counts for nothing once the clock is right, and does not stop the count', () => {
+    recordUse(dir, A, at('2026-12-26'))
     recordUse(dir, A, at('2026-12-27'))
-    recordUse(dir, A, at('2027-03-01'))
-    recordUse(dir, B, at('2027-03-02'))
-    expect(recordUse(dir, A, at('2026-12-28'))).toBe(true)
-    expect(readStableBuilds(dir)).toEqual([{ commit: A, days: ['2026-12-27', '2026-12-28'] }])
-    // Also when today is written already.
-    recordUse(dir, B, at('2027-03-02'))
-    expect(recordUse(dir, A, at('2026-12-28'))).toBe(true)
-    expect(readStableBuilds(dir)).toEqual([{ commit: A, days: ['2026-12-27', '2026-12-28'] }])
+    // Far ahead with a build of its own, then far behind, then right again.
+    recordUse(dir, B, at('2031-03-01'))
+    recordUse(dir, A, at('2020-01-01'))
+    recordUse(dir, A, at('2026-12-28'))
     expect(recordUse(dir, A, at('2026-12-28'))).toBe(false)
+    const builds = readStableBuilds(dir)
+    expect(builds.flatMap((build) => build.days)).toEqual(['2026-12-26', '2026-12-27', '2031-03-01', '2026-12-28'])
+    // The build of the wrong day stays: the copy ran it, and a build without the Epic ends the count.
+    expect(countedBuilds(builds, '2026-12-28')).toEqual([
+      { commit: A, days: ['2026-12-26', '2026-12-27'] },
+      { commit: B, days: [] },
+      { commit: A, days: ['2026-12-28'] },
+    ])
+  })
+
+  it('a day a little behind stays in the file and does not make the build look older', () => {
+    recordUse(dir, A, at('2026-12-27'))
+    recordUse(dir, A, at('2026-11-20'))
+    recordUse(dir, A, at('2026-12-28'))
+    const builds = readStableBuilds(dir)
+    expect(builds).toEqual([{ commit: A, days: ['2026-12-27', '2026-11-20', '2026-12-28'] }])
+    expect(countedBuilds(builds, '2026-12-28')).toEqual([{ commit: A, days: ['2026-12-27', '2026-12-28'] }])
   })
 
   it('a damaged file is set aside and the count starts again', () => {

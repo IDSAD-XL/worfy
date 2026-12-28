@@ -320,6 +320,18 @@ describe('the builds of the Stable copy', () => {
     expect(await cards(makeService())).toEqual([])
   })
 
+  it('a day of a wrong clock neither ends the count nor makes the build look older', async () => {
+    rows[0]!.state = 'done'
+    const docs = commit('docs')
+    usedFrom(docs, 13, 1)
+    recordUse(dataDir, docs, ago(20))
+    recordUse(dataDir, docs, ago(-400))
+    recordUse(dataDir, docs, ago(0))
+    expect(await cards(makeService())).toEqual([])
+    now = ago(-1)
+    expect(days(await cards(makeService()))).toEqual(['shop 14/13'])
+  })
+
   it('a rework merged while worfy runs takes the card away at once, before the builds are asked again', async () => {
     sixteenDays()
     const service = makeService()
