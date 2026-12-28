@@ -61,11 +61,7 @@ export function approxShare(share: number, whole = false): string {
 }
 
 /** Tokens in short: `850`, `12K`, `4.2M`. */
-export function tokensShort(tokens: number): string {
-  if (tokens < 1000) return String(Math.round(tokens))
-  if (tokens < 1_000_000) return `${Math.round(tokens / 1000)}K`
-  return `${(tokens / 1_000_000).toFixed(1)}M`
-}
+export { tokensShort } from '../../shared/usage/tokens-text'
 
 /** Claude Code's permission modes, as the Session header names them. */
 const PERMISSION_LABELS: Readonly<Record<string, string>> = {
@@ -91,7 +87,26 @@ export function stepTime(ms: number): string {
 
 /** Seconds with one decimal below a minute, then minutes and seconds. */
 export function formatDuration(ms: number): string {
-  if (ms < 60_000) return `${(ms / 1000).toFixed(1)} s`
+  // Rounded first: 59.96 s is a minute, not `60.0 s`.
+  if (ms < 59_950) return `${(ms / 1000).toFixed(1)} s`
   const seconds = Math.round(ms / 1000)
   return `${Math.floor(seconds / 60)} m ${seconds % 60} s`
+}
+
+/** How long ago `at` was at `now`, in whole units that have passed: `just now`, `5 min ago`, `3 h ago`, `2 d ago`. */
+export function timeAgo(at: number, now: number): string {
+  const minutes = Math.max(0, Math.floor((now - at) / 60_000))
+  if (minutes < 1) return 'just now'
+  if (minutes < 60) return `${minutes} min ago`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours} h ago`
+  return `${Math.floor(hours / 24)} d ago`
+}
+
+/** The date of a moment as `YYYY-MM-DD` in the local time of the window; a text that is no moment stays as it is. */
+export function localDate(iso: string): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return iso
+  const two = (value: number): string => String(value).padStart(2, '0')
+  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`
 }

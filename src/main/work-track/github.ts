@@ -21,7 +21,7 @@
 // and `actions/runs` stop there); split that chunk in halves when a repository merges that much.
 import { z } from 'zod'
 import type { Period, SourceGap, WorkFact } from '../../shared/work-track/facts'
-import { periodBounds, periodDays } from '../../shared/work-track/lanes'
+import { periodBounds, periodDays, periodKey } from '../../shared/work-track/lanes'
 import { GITHUB_READ_INTERVAL_MS } from '../flight-recorder/github'
 import type { GithubRepo } from '../github/deployments'
 
@@ -198,7 +198,7 @@ export class WorkGithubReader {
    * when the interval has passed since the last read of the same period, or with `retry`; one read at a time.
    */
   read(root: string, repo: GithubRepo, period: Period, options: { retry?: boolean } = {}): Promise<WorkGithubRead> {
-    const key = `${root}\n${repo.owner}/${repo.name}\n${period.kind}\n${period.start}`
+    const key = `${root}\n${repo.owner}/${repo.name}\n${periodKey(period)}`
     const now = this.now()
     // Answers of other periods that are out of date go: the next read of them runs gh anyway.
     for (const [other, entry] of this.entries) {

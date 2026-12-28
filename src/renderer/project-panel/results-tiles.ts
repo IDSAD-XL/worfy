@@ -8,6 +8,7 @@
 // results.ts: on a file system that ignores case, `./Results` would find that file before Results.tsx.
 import type { Result, ResultKind } from '../../shared/results/result'
 import { resultTiles, type ResultTile } from '../../shared/results/rules'
+import { timeAgo } from '../session/format'
 
 /** The media query of a dark system theme: worfy follows the system's (theme/tokens.css). */
 export const DARK_THEME = '(prefers-color-scheme: dark)'
@@ -69,14 +70,7 @@ export const pictureKey = (result: Result): string =>
 export const KIND_LABELS: Readonly<Record<ResultKind, string>> = { card: 'Card', prototype: 'Prototype', screenshot: 'Screenshot', clip: 'Clip', story: 'Code story' }
 
 /** How long ago `at` (ISO) was at `now`: «just now», «5 min ago», «3 h ago», «2 d ago». */
-export function resultAge(at: string, now: number): string {
-  const minutes = Math.max(0, Math.floor((now - Date.parse(at)) / 60_000))
-  if (minutes < 1) return 'just now'
-  if (minutes < 60) return `${minutes} min ago`
-  const hours = Math.floor(minutes / 60)
-  if (hours < 24) return `${hours} h ago`
-  return `${Math.floor(hours / 24)} d ago`
-}
+export const resultAge = (at: string, now: number): string => timeAgo(Date.parse(at), now)
 
 /**
  * What a screen reader hears of a tile: its title, its kind and its time, where it came from (`from`, the Library), then

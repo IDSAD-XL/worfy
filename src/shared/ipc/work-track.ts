@@ -38,7 +38,11 @@ const source = z.enum(WORK_SOURCES)
 export const WORK_TRACK_SLOW_SOURCES = ['transcripts', 'github'] as const
 export type WorkTrackSlowSource = (typeof WORK_TRACK_SLOW_SOURCES)[number]
 
-export const workPeriodSchema = z.object({ kind: z.enum(PERIOD_KINDS), start: iso })
+/**
+ * Period of src/shared/work-track/facts.ts. `timeZone` is any string: one this build does not know is read as none, and
+ * a build older than the field leaves it out of what it reads and answers.
+ */
+export const workPeriodSchema = z.object({ kind: z.enum(PERIOD_KINDS), start: iso, timeZone: z.string().optional() })
 
 /** WorkFact of src/shared/work-track/facts.ts. */
 export const workFactSchema = z.object({

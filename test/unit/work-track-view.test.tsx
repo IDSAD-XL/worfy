@@ -168,7 +168,8 @@ describe('the Work track view', () => {
     expect(pressed('Lanes')).toBe('by Session')
     expect(pressed('Density')).toBe('compact')
     expect(main.reads).toHaveLength(1)
-    expect(main.reads[0]).toMatchObject({ projectId: 'p-1', period: { kind: 'week' } })
+    // The zone goes with it: a Machine in another one counts the end and the days there (worfy-polish ticket 534).
+    expect(main.reads[0]).toMatchObject({ projectId: 'p-1', period: { kind: 'week', timeZone: new Intl.DateTimeFormat().resolvedOptions().timeZone } })
     expect(localDay(main.reads[0]!.period.start)).toBe('2026-10-30')
     expect(screen.getByTestId('work-track-period').textContent).toContain('30 Oct – 5 Nov 2026')
     // Autopilot Runs on top, the Sessions by their first work, Gate runs last.

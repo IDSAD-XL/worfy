@@ -4,11 +4,6 @@ import { CHECK_LABELS } from '../../shared/assistant/settings-change'
 import type { CheckKind } from '../../shared/assistant/schedule/settings'
 import type { CheckNowRefusal, SettingsCheck } from '../../shared/assistant/settings-view'
 
-/** The tokens in thousands: «25.8k», or the plain number under a thousand. */
-export function tokensText(tokens: number): string {
-  return tokens < 1000 ? String(Math.round(tokens)) : `${(Math.round(tokens / 100) / 10).toFixed(1)}k`
-}
-
 export const timeText = (at: number): string => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
 
 const DAY = 24 * 60 * 60_000

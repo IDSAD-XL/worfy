@@ -12,6 +12,8 @@ import {
   limitUpdatesFromUsage,
   limitWindows,
   mergeLimits,
+  vendorLimitBars,
+  type LimitWindow,
   type LimitWindowState,
 } from '../../src/shared/agent/limits'
 
@@ -234,6 +236,31 @@ describe('limitBars', () => {
     expect(at(null, 'allowed')).toMatchObject({ level: 'normal', value: 'allowed' })
     expect(at(null, 'paused')).toMatchObject({ value: 'paused' })
     expect(at(null)).toMatchObject({ value: 'unknown' })
+  })
+})
+
+// worfy-polish ticket 534: the budget and Autopilot's gate read a window past its reset as unknown; so do the bars.
+describe('a window whose reset has passed', () => {
+  const RESET = Date.UTC(2026, 9, 5, 12, 0)
+  const known = (window: string, utilization: number | null, status: string | null) =>
+    mergeLimits(emptyLimits(), [{ window, state: { utilization, resetsAt: RESET / 1000, status, receivedAt: RESET - 10 * 60_000, source: 'usage' } }])
+  const unknown = { percent: null, value: 'unknown', resets: null, asOf: null, level: 'normal' }
+
+  it.each(['five_hour', 'seven_day'])("Claude's %s: neither the share nor the refusal of the old window, from the very moment of the reset", (window) => {
+    const bar = (state: ReturnType<typeof known>, now: number) => limitBars(state, now, { timeZone: TZ })?.find((each) => each.window === window)
+    expect(bar(known(window, 0.96, null), RESET - 1)).toMatchObject({ percent: 96, value: '96%', level: 'blocked' })
+    expect(bar(known(window, 0.96, null), RESET)).toMatchObject(unknown)
+    expect(bar(known(window, 0.96, 'rejected'), RESET + 20 * 60_000)).toMatchObject(unknown)
+    expect(bar(known(window, null, 'rejected'), RESET + 20 * 60_000)).toMatchObject(unknown)
+    // Nothing new for more than an hour: dimmed as any old data.
+    expect(bar(known(window, 0.96, null), RESET + 2 * 60 * 60_000)).toMatchObject({ ...unknown, asOf: 'as of 11:50' })
+  })
+
+  it("another Vendor's window the same; one still ahead or with no reset time keeps its share", () => {
+    const codex = (id: string, windowMinutes: number, resetsAt: number | null): LimitWindow => ({ vendor: 'codex', id, label: id, usedPercent: 97, windowMinutes, resetsAt, state: 'reached', receivedAt: RESET - 10 * 60_000, source: 'read' })
+    const windows = [codex('primary', 300, RESET / 1000), codex('secondary', 10_080, RESET / 1000 + 3600), codex('other', 20_000, null)]
+    expect(vendorLimitBars(windows, RESET - 1, { timeZone: TZ })[0]).toMatchObject({ percent: 97, value: '97%', resets: 'resets 12:00', level: 'blocked' })
+    expect(vendorLimitBars(windows, RESET, { timeZone: TZ })).toMatchObject([unknown, { percent: 97, resets: 'resets Mon 13:00', level: 'blocked' }, { percent: 97, resets: null, level: 'blocked' }])
   })
 })
 

@@ -34,6 +34,7 @@ import { workTrackViewSchema, type WorkTrackView } from '../../src/shared/ipc/wo
 import type { Period } from '../../src/shared/work-track/facts'
 import { lanesBySession, periodBounds } from '../../src/shared/work-track/lanes'
 import { maskedSessions } from '../masked-sessions'
+import { inZone } from '../zone'
 import { assistantSessionDir } from '../../src/main/storage/own-sessions'
 import { removeTestTree } from '../remove'
 
@@ -430,6 +431,25 @@ describe('the Work track of a Project', () => {
     const full = await waiting
     expect(full.loading).toEqual([])
     expect(full.facts.filter((fact) => fact.kind === 'turn')).toHaveLength(3)
+  })
+
+  // worfy-polish ticket 534: every reader and the summary take the end of the period from the zone the window sent.
+  it('gives a window in another time zone its whole Day: every source, its GitHub question and its summary', async () => {
+    // 5 March in Kyiv, from 22:00Z to 22:00Z; the Machine is in Los Angeles, whose next midnight is 08:00Z.
+    const day: Period = { kind: 'day', start: '2026-03-04T22:00:00.000Z', timeZone: 'Europe/Kyiv' }
+    const asked: string[] = []
+    const asking: WorkTrackOptions['gh'] = async (root, args) => {
+      asked.push(args.join(' '))
+      return gh(root, args)
+    }
+    const view = await inZone('America/Los_Angeles', () => service({ gh: asking }).read(PROJECT, day, { wait: true }))
+    expect(view.period).toEqual(day)
+    expect(view.summary.days.map(({ start }) => new Date(start).toISOString())).toEqual([day.start])
+    const kinds = brief(view).map(([kind]) => kind)
+    expect(kinds).toEqual(expect.arrayContaining(['wave', 'turn', 'gate']))
+    // Session C worked from 09:30Z to 10:00Z, inside the Wave sent by hand from 09:00Z to 11:00Z.
+    expect(view.summary.workMs).toBe(2 * 3_600_000)
+    expect(asked.some((args) => args.includes('merged:2026-03-04T22:00:00Z..2026-03-05T21:59:59Z'))).toBe(true)
   })
 
   it('refuses a Project that is not in the list', async () => {
@@ -920,6 +940,20 @@ describe('the live Work track (worfy-agent-turn ticket 09)', () => {
     const reads = canvas.mock.calls.length
     await after(120_000)
     expect([sent.length, canvas.mock.calls.length]).toEqual([count, reads])
+  })
+
+  // worfy-polish ticket 534: this Machine in Los Angeles; the Day of the window ends at its own midnight.
+  it('follows the Day of a window in another time zone to its end there, apart from a window of an older build', async () => {
+    const { work, signal, subscriber } = live()
+    await inZone('America/Los_Angeles', async () => {
+      // The Day of 6 March in Kyiv: 22:00Z to 22:00Z. For this Machine it would be over at 08:00Z, before NOW.
+      const start = '2026-03-05T22:00:00.000Z'
+      expect((await work.watch(PROJECT, { kind: 'day', start, timeZone: 'Europe/Kyiv' }, subscriber('new'))).live).toBe(true)
+      expect((await work.watch(PROJECT, { kind: 'day', start }, subscriber('old'))).live).toBe(false)
+      expect(signal.listening()).toBe(4)
+      work.dispose()
+      await work.idle()
+    })
   })
 
   it('over the link: workTrack.watch answers the view and pushes workTrack.changed until workTrack.unwatch, and access off drops it', async () => {

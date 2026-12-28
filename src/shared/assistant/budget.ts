@@ -26,7 +26,7 @@
 //   terminal too, so it divides the window among more turns than `cost-share` does; `cost-share` stays while the ledger
 //   has no estimate, and for the windows the ledger does not calibrate.
 import { z } from 'zod'
-import { claudeWindowMinutes } from '../agent/limits'
+import { claudeWindowMinutes, SAME_WINDOW_RESET_GAP_S } from '../agent/limits'
 import { shareOf, windowWeight, type NoShareEstimate, type ShareEstimate } from '../usage/share-estimate.mjs'
 
 /** Automatic wakes of the Assistant a local day allows by default; the user's own calls are not counted. */
@@ -252,7 +252,7 @@ export function limitsShare(ledger: UsageLedger, windows: Readonly<Record<string
 
 /**
  * The shares with the 7-day window's by the Limits ledger (method `ledger`) when its calibration has an estimate of the
- * same window: `k` — the window's rate per API dollar, as the calibration found it — times the Assistant's calls from
+ * same window (the sources give its reset time up to SAME_WINDOW_RESET_GAP_S apart): `k` — the window's rate per API dollar, as the calibration found it — times the Assistant's calls from
  * the window start up to `now`. So the share grows with each call made after the calibration was read, as `cost-share`
  * did, and never goes above the window's own share. Without an estimate, or for another window, `cost-share` stays.
  */
@@ -260,7 +260,7 @@ export function withLedgerShare(shares: readonly LimitsShareEstimate[], calibrat
   if (calibration === null || !calibration.estimate) return [...shares]
   const { since } = calibration
   return shares.map((share) => {
-    if (share.window !== 'seven_day' || share.since !== since) return share
+    if (share.window !== 'seven_day' || Math.abs(share.since - since) > SAME_WINDOW_RESET_GAP_S * 1000) return share
     const found = shareOf(calibration, windowWeight({ since, until: now }, [], calls))
     return found === null ? share : { ...share, method: 'ledger', share: Math.min(found.share, share.utilization) }
   })

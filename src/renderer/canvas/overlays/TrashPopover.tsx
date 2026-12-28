@@ -9,6 +9,7 @@ import { kindLabel } from '../../find/search-index'
 import { invoke, subscribe } from '../../ipc'
 import { writeAction } from '../../projects/read-only'
 import { activeProject, useProjects, useReadOnly } from '../../projects/useProjects'
+import { timeAgo } from '../../session/format'
 import { Popover } from '../../theme/kit/Popover'
 import { trashReason } from '../history'
 import './trash.css'
@@ -17,15 +18,6 @@ export const order = 30
 
 /** What stands after the kind for a Node without a title, so that the row reads "Session without a title"; never its id. */
 const UNTITLED = 'without a title'
-
-function ago(time: number, now: number): string {
-  const minutes = Math.max(0, Math.round((now - time) / 60_000))
-  if (minutes < 1) return 'just now'
-  if (minutes < 60) return `${minutes} min ago`
-  const hours = Math.round(minutes / 60)
-  if (hours < 24) return `${hours} h ago`
-  return `${Math.round(hours / 24)} d ago`
-}
 
 /** The Project's trash, kept current by `trash.changed`. */
 function useTrash(projectId: string | undefined): { entries: readonly TrashEntry[]; reload: () => void } {
@@ -104,7 +96,7 @@ export default function TrashPopover() {
               <span className="w-trash__title" title={entry.title ?? `${kindLabel(entry.kind)} ${UNTITLED}`}>
                 {entry.title ?? UNTITLED}
               </span>
-              <span className="w-trash__time">{ago(entry.trashedAt, openedAt)}</span>
+              <span className="w-trash__time">{timeAgo(entry.trashedAt, openedAt)}</span>
               <button type="button" className="w-trash__restore" {...writeAction(readOnly, () => restore(entry))}>
                 Restore
               </button>
