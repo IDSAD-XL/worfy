@@ -28,11 +28,15 @@ export const OPEN_EPICS_JQL = Object.freeze({
   },
   all: `${OPEN} ${NEWEST}`,
   /**
-   * The open epics with every one of `words` in the title, each the start of a word there. All of them are one condition:
-   * Jira does not index small words such as «the» and passes over them beside others, but a condition of such a word alone
-   * is never true. The star makes a word of `OR` and `NOT` too.
+   * The open epics with every one of `words` in the title, each the start of a word there. Tried on a real site on
+   * 2026-12-28: Jira does not index small words such as «of». It passes over one beside others, but with a star nothing
+   * matches it. So three forms are asked for: every word unfinished, the last one alone, none. In lower case `OR` and `NOT` are words.
    */
-  found: (words: readonly string[]): string => `${OPEN} AND summary ~ ${quoted(words.map((word) => `${word}*`).join(' '))} ${NEWEST}`,
+  found: (words: readonly string[]): string => {
+    const whole = words.join(' ').toLowerCase()
+    const forms = new Set([`${whole.replaceAll(' ', '* ')}*`, `${whole}*`, whole])
+    return `${OPEN} AND (${[...forms].map((form) => `summary ~ ${quoted(form)}`).join(' OR ')}) ${NEWEST}`
+  },
 })
 
 /**

@@ -750,7 +750,7 @@ describe('Mine, All and a search (worfy-jira ticket 21)', () => {
     await search('Quarterly plan')
     await reads[1]!.give(part([]))
     const inside = foundGroup('Quarterly plan')
-    expect(within(inside).getByText('No open epic has “Quarterly plan” in its title.')).toBeTruthy()
+    expect(within(inside).getByText('Jira found no open epic by “Quarterly plan”. Try whole words: it does not look for small ones, such as “the” and “of”, alone.')).toBeTruthy()
     expect(within(inside).queryByRole('button', { name: 'Show all' })).toBeNull()
   })
 

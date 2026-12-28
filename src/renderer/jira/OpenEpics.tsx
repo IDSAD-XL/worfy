@@ -57,7 +57,7 @@ function nothingText(list: OpenEpicsList, any: boolean): string {
     case 'all':
       return any ? 'Every open epic is In work already.' : 'Jira shows this sign-in no open epic. Any issue opens by its key.'
     case 'found':
-      return any ? `Every open epic with “${list.words}” in its title is In work already.` : `No open epic has “${list.words}” in its title.`
+      return any ? `Every open epic with “${list.words}” in its title is In work already.` : `Jira found no open epic by “${list.words}”. Try whole words: it does not look for small ones, such as “the” and “of”, alone.`
   }
 }
 

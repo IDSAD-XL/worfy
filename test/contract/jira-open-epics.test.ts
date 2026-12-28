@@ -314,7 +314,7 @@ describe('a search by words', () => {
   it('finds open epics by the starts of the words of the title, in any case and order, whoever they are of', async () => {
     jira.issues.push(epic(1, { summary: 'Reports on export duty', assignee: 'other' }), epic(2, { summary: 'Export of orders' }), epic(3, { summary: 'Exported reports', status: { name: 'Shipped', key: 'done' } }), epic(4, { summary: 'Выгрузка отчётов' }))
     expect(await found('EXPO report')).toMatchObject({ state: { kind: 'ready' }, first: true, rows: [{ key: 'OPS-1' }, { key: 'ST-1' }], next: null })
-    expect(searches()).toEqual(['hierarchyLevel = 1 AND statusCategory != Done AND summary ~ "EXPO* report*" ORDER BY created DESC'])
+    expect(searches()).toEqual(['hierarchyLevel = 1 AND statusCategory != Done AND (summary ~ "expo* report*" OR summary ~ "expo report*" OR summary ~ "expo report") ORDER BY created DESC'])
     expect(keys((await found('отчёт выгр')).rows)).toEqual(['OPS-4'])
     expect(await found('nothing')).toEqual({ state: { kind: 'ready' }, first: true, rows: [], next: null })
     expect(readdirSync(dataDir())).toEqual([])
@@ -338,8 +338,10 @@ describe('a search by words', () => {
     const typed = words.replace(' ?k', '')
     expect(searchWords(typed)).toEqual({ words: looked })
     expect((await found(typed)).state).toEqual({ kind: 'ready' })
-    // Between the quotes there are words, each with its star, and nothing else; outside of them nothing a person typed.
-    expect(searches()).toEqual([`hierarchyLevel = 1 AND statusCategory != Done AND summary ~ "${looked.map((word) => `${word}*`).join(' ')}" ORDER BY created DESC`])
+    // Between the quotes there are words with their stars and nothing else; outside of them nothing a person typed.
+    const low = looked.map((word) => word.toLowerCase())
+    const forms = [low.map((word) => `${word}*`).join(' '), ...(low.length > 1 ? [`${low.join(' ')}*`] : []), low.join(' ')]
+    expect(searches()).toEqual([`hierarchyLevel = 1 AND statusCategory != Done AND (${forms.map((form) => `summary ~ "${form}"`).join(' OR ')}) ORDER BY created DESC`])
     const allowed: readonly string[] = JIRA_READ_TOOLS
     expect(jira.calls.filter(({ tool }) => !allowed.includes(tool))).toEqual([])
   })
@@ -348,12 +350,16 @@ describe('a search by words', () => {
     jira.issues.push(epic(1, { summary: '\u2699\uFE0F Schedule the move of orders to the archive' }), epic(2, { summary: 'Schedule of orders' }))
     expect(keys((await found('\u2699\uFE0F Schedule the move of orders to the archive')).rows)).toEqual(['OPS-1'])
     expect(keys((await found('the sched')).rows)).toEqual(['OPS-2', 'OPS-1'])
+    // What was tried on a real site, on this title: whole, with its last word unfinished, and unfinished words alone.
+    for (const words of ['Export of reports to CSV and PDF', 'export of reports to csv and p', 'reports', 'expor repor csv', 'reports export the of']) expect(keys((await found(words)).rows)).toEqual(['ST-1'])
+    // Small words alone find nothing, and so does an unfinished word before the last one beside a small one.
+    for (const words of ['of', 'the of', 'expor of reports']) expect(await found(words)).toEqual({ state: { kind: 'ready' }, first: true, rows: [], next: null })
     // Every other word has to be there.
     expect(keys((await found('schedule the zebra')).rows)).toEqual([])
   })
 
   it('the one who makes the JQL trusts no word: a quote and a backslash stay inside its quotes', () => {
-    expect(OPEN_EPICS_JQL.found(['a" OR "b', 'c\\'])).toBe('hierarchyLevel = 1 AND statusCategory != Done AND summary ~ "a\\" OR \\"b* c\\\\*" ORDER BY created DESC')
+    expect(OPEN_EPICS_JQL.found(['a"', 'c\\'])).toBe('hierarchyLevel = 1 AND statusCategory != Done AND (summary ~ "a\\"* c\\\\*" OR summary ~ "a\\" c\\\\*" OR summary ~ "a\\" c\\\\") ORDER BY created DESC')
   })
 
   it.each([
