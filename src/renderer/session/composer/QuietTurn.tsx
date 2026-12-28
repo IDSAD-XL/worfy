@@ -4,8 +4,10 @@ import { invoke, readableReason } from '../../ipc'
 import { readOnlyNow } from '../../projects/read-only-now'
 import { writeAction } from '../../projects/read-only'
 import { useReadOnly } from '../../projects/useProjects'
+import { showToast } from '../../toast/toasts'
 import { NOTHING_TO_INTERRUPT } from '../interrupt'
-import { useQuietMinutes, useQuietSince } from '../store'
+import { useQuietMinutes, useQuietSince, useSessionLogs } from '../store'
+import { useInterruptQuestion, type AskToInterrupt } from '../useInterruptQuestion'
 import type { ComposerItemProps } from './index'
 
 // The line of a quiet turn over the input field (worfy-stuck-agents ticket 06): once main reports the running turn
@@ -15,8 +17,11 @@ import type { ComposerItemProps } from './index'
 //   No sign of life for 14 min: no events, no hook, no output.                  Interrupt  Restart
 //
 // Interrupt is the Session's own (`agent.interrupt`). Restart (`agent.restart`) interrupts the turn, waits for the
-// old process to exit and starts a new one on the same conversation; while background tasks of the Session live it
+// old process to exit and starts a new one on the same conversation. While background tasks of the Session live both ask
+// first (useInterruptQuestion.tsx, worfy-polish ticket 561). When more of them live by then than the question named, Restart
 // restarts nothing, and the line shows main's reason instead of its text. Nothing here acts by itself (ADR-0050).
+// The question outlives the line, which goes at the next sign of life, that of a background agent among them; why the
+// action failed is a toast then.
 // The line goes with the quiet: at the next sign of life, the end of the turn, or a permission request the turn waits
 // for. It stays beside a request of a Subagent in the background (worfy-polish ticket 413): the store ends the quiet at
 // any state but `busy`, and main says it again after such a state. On a read-only screen the buttons show and do nothing.
@@ -27,22 +32,31 @@ import type { ComposerItemProps } from './index'
 export const order = 6
 export const line = 'hint'
 
-/** The line of a quiet turn of `sessionId`, quiet for `minutes`. Keyed by the quiet: a new one starts without a reason. */
-function Line({ sessionId, minutes }: { sessionId: string; minutes: number }) {
+/** The line of a turn quiet since `since`, for `minutes`. Keyed by the quiet: a new one starts without a reason. */
+function Line({ since, minutes, ask }: { since: number; minutes: number; ask: AskToInterrupt }) {
   const readOnly = useReadOnly()
   const [acting, setActing] = useState(false)
   const [reason, setReason] = useState<string | null>(null)
 
+  const say = (sessionId: string, text: string) => {
+    if (useSessionLogs.getState().logs[sessionId]?.quietSince === since) setReason(text)
+    else showToast({ kind: text === NOTHING_TO_INTERRUPT ? 'info' : 'error', key: 'interrupt', text, testId: 'interrupt-toast' })
+  }
+
   const act = (channel: 'agent.interrupt' | 'agent.restart') => {
+    const name = channel === 'agent.restart' ? 'Restart' : 'Interrupt'
     // readOnlyNow: the level may have gone read-only since the line was drawn.
     if (acting || readOnlyNow() !== null) return
-    setActing(true)
-    setReason(null)
-    void invoke(channel, { sessionId }).then((result) => {
-      setActing(false)
-      if (!result.ok) setReason(`${channel === 'agent.restart' ? 'Restart' : 'Interrupt'} did not go through: ${readableReason(failureReason(channel, result.error))}`)
-      else if ('reason' in result.value) setReason(result.value.reason)
-      else if (!result.value.interrupted) setReason(NOTHING_TO_INTERRUPT)
+    ask(name, (sessionId, endTasks) => {
+      setActing(true)
+      setReason(null)
+      void invoke(channel, { sessionId, ...(channel === 'agent.restart' && endTasks > 0 ? { endTasks } : {}) }).then((result) => {
+        setActing(false)
+        if (!result.ok) say(sessionId, `${name} did not go through: ${readableReason(failureReason(channel, result.error))}`)
+        else if ('reason' in result.value) {
+          if (result.value.reason !== null) say(sessionId, result.value.reason)
+        } else if (!result.value.interrupted) say(sessionId, NOTHING_TO_INTERRUPT)
+      })
     })
   }
 
@@ -74,9 +88,14 @@ function Line({ sessionId, minutes }: { sessionId: string; minutes: number }) {
 }
 
 /** The line of the chat's Session while its turn is quiet; nothing otherwise. */
-export default function QuietTurn({ sessionId }: ComposerItemProps) {
+export default function QuietTurn({ sessionId, busy }: ComposerItemProps) {
   const minutes = useQuietMinutes(sessionId)
   const since = useQuietSince(sessionId)
-  if (sessionId === null || minutes === null || since === null) return null
-  return <Line key={since} sessionId={sessionId} minutes={minutes} />
+  const { ask, question } = useInterruptQuestion(sessionId, busy)
+  return (
+    <>
+      {sessionId === null || minutes === null || since === null ? null : <Line key={since} since={since} minutes={minutes} ask={ask} />}
+      {question}
+    </>
+  )
 }

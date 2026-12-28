@@ -34,6 +34,7 @@ import { clearDraft, draftHolder, draftKey, giveBack, readMayBeSent, useAttachme
 import { STATE_CHIPS } from '../../session/format'
 import { AttachmentChips } from '../../session/MessageInput'
 import { interruptTurn } from '../../session/interrupt'
+import { useInterruptQuestion } from '../../session/useInterruptQuestion'
 import { openSession } from '../../session/navigation'
 import { isRunning, useSessionNodeView } from '../../session/node-sessions'
 import { useSessionLog } from '../../session/store'
@@ -753,10 +754,12 @@ function LiveSessionNode({
     setAsksToEnd(false)
     act(() => invoke('sessions.close', { nodeId: id, ...(endTasks === undefined ? {} : { endTasks }) }))
   }
+  const { ask, question } = useInterruptQuestion(running ? view.sessionId : null, turn)
+  const interrupt = () => ask('Interrupt', (sessionId) => act(() => interruptTurn(sessionId).then((reason) => (reason === null ? { ok: true } : { ok: false, error: reason }))))
   const primary: HeaderTool[] = running
     ? [
         // A turn that waits for an answer is one too, and one that works on beside a Subagent's question.
-        ...(turn ? [{ label: 'Interrupt', testId: 'session-node-interrupt', run: () => act(() => interruptTurn(view.sessionId).then((reason) => (reason === null ? { ok: true } : { ok: false, error: reason }))) }] : []),
+        ...(turn ? [{ label: 'Interrupt', testId: 'session-node-interrupt', run: interrupt }] : []),
         {
           label: 'Close',
           testId: 'session-node-close',
@@ -902,6 +905,7 @@ function LiveSessionNode({
           Send
         </button>
       </form>
+      {question}
     </div>
   )
 }

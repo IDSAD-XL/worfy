@@ -487,10 +487,10 @@ export function agentHandlers(
       return { refused: await session.moveToBackground(toolUseId) }
     }),
     // Restart of the hint line of a quiet turn (worfy-stuck-agents ticket 06); the Session refuses what it must.
-    defineHandler(agentRestart, ({ sessionId }) => {
+    defineHandler(agentRestart, ({ sessionId, endTasks }) => {
       const session = registry().get(sessionId)
       registry().noteInput(sessionId, 'restarted the Session')
-      return session.restart()
+      return session.restart(endTasks)
     }),
     defineHandler(agentClose, ({ sessionId, endTasks }) => {
       const session = registry().get(sessionId)
