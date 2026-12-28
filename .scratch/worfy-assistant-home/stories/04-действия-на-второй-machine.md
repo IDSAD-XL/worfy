@@ -65,7 +65,7 @@ Code: `src/main/ipc/assistant-home-acts.ts:83-99` · key lines: 87, 94, 98
       if (self === undefined) throw new Error(NOT_READY)
       deps.duties.replace(turn({ from: home, to: self.id, items: items() }).memory(duties))
       deps.setSchedule(assistantSchedule)
-      deps.taken(home)
+      deps.taken({ home, version })
       return { version }
     }),
     defineHandler(assistantHomeAct, ({ version, action, itemId }, { event }) => {
@@ -78,7 +78,7 @@ Code: `src/main/ipc/assistant-home-acts.ts:83-99` · key lines: 87, 94, 98
     }),
 ```
 
-- Что делает: `serve` переводит Duties на точку зрения этой Machine, заменяет ими свои и отмечает, чьи они. `act` находит пункт по digest-у и отдаёт его своему закрытому списку.
+- Что делает: `serve` переводит Duties на точку зрения этой Machine, заменяет ими свои и отмечает, чьи они и с какой `version` записи пришли. `act` находит пункт по digest-у и отдаёт его своему закрытому списку.
 - Почему здесь: режим, Limits, пауза, живая Session и шесть пробуждений за сутки проверяет `ClosedList.act`, тот же, что у своего Assistant-а: копии проверок нет.
 - Без него: Session второй Machine ждала бы человека за тем компьютером.
 - Требование: [1. Кто выполняет](../issues/04-действия-на-второй-machine.md#1-кто-выполняет)
@@ -105,37 +105,42 @@ Code: `src/main/assistant/duties/duties.ts:222-227` · key lines: 224, 225, 226
 
 ## 6. Отправка настроек с `home`
 
-Code: `src/main/assistant/home/serve.ts:88-104` · key lines: 92, 94, 97, 98
+Code: `src/main/assistant/home/serve.ts:103-124` · key lines: 108, 112, 117, 118
 
 ```ts
-  look(): void {
-    if (this.calling || this.stopped) return
+  private go(refused: string | null): void {
+    if (this.stopped) return
     try {
       const record = this.deps.record()
-      if (record === null || !isHomeHere(record) || !record.on) return
+      if (record === null || !isHomeHere(record)) {
+        this.taken = null
+        this.pair = {}
+        return
+      }
+      if (this.calling || !record.on || !this.deps.agreed()) return
       const { access, epoch } = this.deps.link(record.partner)
-      if (access !== 'full') return
+      if (access !== 'full' || this.unknown?.epoch === epoch) return
       const { duties, assistantSchedule } = this.deps.settings()
       const input: ServeInput = { version: record.version, duties: dutiesFor(record.partner, duties), assistantSchedule }
       const key = JSON.stringify([record.partner, epoch, input])
-      if (key === this.taken) return
+      if (key === this.taken || key === refused || key === this.unknown?.key) return
       this.calling = true
-      void this.send(record.partner, input, key)
+      void this.send(record.partner, input, key, epoch)
     } catch (error) {
       this.failed(messageOf(error))
     }
   }
 ```
 
-- Что делает: зовётся на любое изменение пары, связи, Duties и настроек и отправляет их, если вторая Machine этого ещё не взяла по этой связи.
-- Почему здесь: одно сравнение вместо списка событий: новое соединение, Full access и правка Duties сходятся в один ключ.
-- Без него: вторая Machine работала бы по старым Duties или получала бы их на каждое изменение ядра.
+- Что делает: зовётся на любое изменение пары, связи, Duties и настроек и отправляет их, если вторая Machine держит ту же запись о паре и этого ещё не взяла по этой связи.
+- Почему здесь: одно сравнение вместо списка событий: новое соединение, Full access и правка Duties сходятся в один ключ. `agreed()` добавлен после review: слушатели узнают о новой записи раньше, чем она уходит второй Machine.
+- Без него: после выключения и включения Assistant-а `serve` приходил бы раньше записи, получал отказ и ждал 60 с.
 - Требование: [2. Настройки Duties для второй Machine](../issues/04-действия-на-второй-machine.md#2-настройки-duties-для-второй-machine)
-- Риски и пробелы test-ов: неудачный вызов повторяется через 60 с. Без связи вторая работает по последним принятым настройкам.
+- Риски и пробелы test-ов: другой неудачный вызов повторяется через 60 с. worfy без этого канала спрашивается только по новой связи.
 
 ## 7. Когда вторая Machine работает сама
 
-Code: `src/main/assistant/home/serve.ts:188-201` · key lines: 190, 192, 200
+Code: `src/main/assistant/home/serve.ts:216-229` · key lines: 218, 220, 228
 
 ```ts
   private shouldRun(): boolean {
@@ -144,19 +149,19 @@ Code: `src/main/assistant/home/serve.ts:188-201` · key lines: 190, 192, 200
     const record = home.record()
     if (record === null || isHomeHere(record)) {
       // The next home gives its own settings first.
-      if (this.servedHome() !== null) {
+      if (this.kept() !== null) {
         store.write(null)
         this.served = null
       }
       return false
     }
-    return home.servesPair() && !works() && this.servedHome() === record.home
+    return home.servesPair() && !works() && this.has(record.home, record.version)
   }
 ```
 
-- Что делает: решает, идёт ли закрытый список для пары: Full access стоит, Assistant не здесь, настройки именно этой `home` приняты. Последнее хранит `assistant/served.json`.
+- Что делает: решает, идёт ли закрытый список для пары: Full access стоит, Assistant не здесь, настройки этой `home` приняты с той же `version`, что у записи о паре. Последнее хранит `assistant/served.json`.
 - Почему здесь: `home` не спрашивается, поэтому проход идёт, пока она спит, и после перезапуска worfy.
-- Без него: снижение доступа не останавливало бы проход, а новая пара начинала бы по Duties прежней.
+- Без него: снижение доступа не останавливало бы проход. А включённый снова Assistant до прихода новых Duties действовал бы по прежним, где режим ещё не снижен.
 - Требование: [3. Закрытый список на второй Machine](../issues/04-действия-на-второй-machine.md#3-закрытый-список-на-второй-machine)
 - Риски и пробелы test-ов: выключенный на `home` Assistant дойдёт сюда только после соединения.
 
@@ -180,7 +185,7 @@ Code: `src/main/assistant/actions/app.ts:62-66` · key lines: 64, 65
 
 ## 9. Escalation будит модель один раз
 
-Code: `src/main/assistant/home/partner-items.ts:120-130` · key lines: 124, 127, 128
+Code: `src/main/assistant/home/partner-items.ts:121-133` · key lines: 125, 128, 131
 
 ```ts
   escalations(escalate: (itemId: string) => void): void {
@@ -191,12 +196,14 @@ Code: `src/main/assistant/home/partner-items.ts:120-130` · key lines: 124, 127,
     const due = new Set([...lines].flatMap(([key, item]) => (done.has(key) ? [] : [item])))
     if (due.size === 0) return
     for (const item of due) escalate(idOn(file.partner, item))
-    this.file = { ...file, escalated: [...lines.keys()] }
+    // A line that is not in this snapshot may be in a later one: those of a Project local to that Machine for a while.
+    const oldest = file.snapshot.readAt - JOURNAL_KEEP_MS
+    this.file = { ...file, escalated: [...new Set([...done, ...lines.keys()])].filter((key) => lines.has(key) || Number.parseInt(key, 10) >= oldest) }
     this.write(this.file)
   }
 ```
 
-- Что делает: на `home` берёт из снимка строки Journal с `escalated`, которых ещё не учли, зовёт планировщик и записывает их ключи.
+- Что делает: на `home` берёт из снимка строки Journal с `escalated`, которых ещё не учли, зовёт планировщик и добавляет их ключи к прежним. Ключ старше 14 дней удаляется: такой строки у второй Machine уже нет.
 - Почему здесь: планировщик после пробуждения свою отметку убирает, поэтому учёт строк лежит рядом со снимком. Ticket называл время последней строки; ключи не зависят от часов второй Machine.
 - Без него: та же строка будила бы модель при каждом чтении снимка или не будила бы никогда.
 - Требование: [4. Escalation](../issues/04-действия-на-второй-machine.md#4-escalation)
@@ -231,17 +238,43 @@ Code: `src/main/mcp/app-server.ts:842-857` · key lines: 844, 845, 849, 856
 - Требование: [5. `worfy-app`: чем пользуется модель](../issues/04-действия-на-второй-machine.md#5-worfy-app-чем-пользуется-модель)
 - Риски и пробелы test-ов: потерянный ответ модель получает как ошибку с текстом «могло быть сделано»; повторит ли она действие, решает она, повторное пробуждение ограничивает закрытый список.
 
-## 11. Что сознательно не меняли
+## 11. Пункт, который уже сделан
+
+Code: `src/main/ipc/assistant-home.ts:204-215` · key lines: 211, 212
+
+```ts
+    defineHandler(assistantHomeMark, ({ itemId, from, to, why }, { event }) => {
+      pairCaller(event, deps.record())
+      const core = running()
+      const find = (): AttentionItem | undefined => shared().flatMap((project) => core.items(project.id)).find((item) => digestOf(item.id) === itemId)
+      const item = find()
+      if (item === undefined) throw new Error(ITEM_GONE)
+      if (why !== undefined) {
+        if (!ASSISTANT_RECHECKED_SOURCES.includes(item.source)) throw new Error(`worfy closes an item of ${item.source} itself, when its cause goes`)
+        if (item.state === from) core.close(item.projectId, item.id, { by: 'assistant', why })
+      } else if (item.state === from) core.mark(item.projectId, item.id, to)
+      return { state: find()?.state ?? to }
+    }),
+```
+
+- Что делает: отметка `closed` с причиной закрывает пункт второй Machine так же, как `item_close` закрывает свой. Для источника, который worfy проверяет само, — отказ.
+- Почему здесь: это тот же вызов, что Snooze и Dismiss: с прежним состоянием `from` повтор ничего не портит. Добавлено после review.
+- Без него: пункт получал бы `dismissed`: новое событие его не открыло бы, а отказ засчитался бы человеку.
+- Требование: [5. `worfy-app`: чем пользуется модель](../issues/04-действия-на-второй-machine.md#5-worfy-app-чем-пользуется-модель)
+- Риски и пробелы test-ов: пункт, который за это время закрылся сам, тоже отвечает `closed`; причина Assistant-а тогда не сохранится.
+
+## 12. Что сознательно не меняли
 
 - Третья Machine и пара с Read only остаются только для чтения; workflow, PR и Run-ы второй Machine не читаются: Ticket 06.
 - Autopilot и Schedule на второй Machine не начинаются: их подтверждение открылось бы на чужом экране.
 - Окно Assistant-а и `src/renderer/` — Ticket 03; прежние Duties второй Machine после конца пары — Ticket 05.
 
-## 12. Как проверено
+## 13. Как проверено
 
-- Изменённые test-ы с `--repeats 9` — exit 0. До последней правки test-а прошли 67 файлов с test-ами Assistant-а и общих правил — exit 0.
-- `pnpm lint`, `pnpm typecheck` — exit 0. Полный `pnpm test`, e2e и Windows — за CI.
-- 42 mutant-а, красные все; два сначала выжили, это описано в «Итог» Ticket-а.
+- Изменённые test-ы с `--repeats 9` и 69 файлов с test-ами Assistant-а, связи и `worfy-app` — exit 0.
+- Порядок записи и `serve` проверен на двух настоящих службах связи в одном процессе: `test/contract/assistant-home-serve-link.test.ts`.
+- `pnpm lint` и проверка типов — exit 0. Полный `pnpm test`, e2e и Windows — за CI.
+- 42 mutant-а в первом раунде, красные все. После review 26: 25 красные, один выжил — его увидит только вторая пара подряд (Ticket 05).
 
 ## Проверить себя
 
@@ -249,8 +282,8 @@ Code: `src/main/mcp/app-server.ts:842-857` · key lines: 844, 845, 849, 856
    - Ответ: Адаптер связи не пропускает `write` без Full access, а handler второй Machine ещё раз спрашивает `servesPair()` до закрытого списка.
    - Строки: `src/main/ipc/assistant-home-acts.ts:64-74`
 2. worfy на второй Machine перезапустился, а `home` спит. Почему закрытый список всё равно начнёт и по каким Duties?
-   - Ответ: Файл `served.json` говорит, что настройки этой `home` приняты, а сами Duties лежат в `memory.json` второй Machine. `home` не спрашивается.
-   - Строки: `src/main/assistant/home/serve.ts:188-201`
+   - Ответ: Файл `served.json` говорит, что настройки этой `home` приняты с `version` той записи, что в силе, а сами Duties лежат в `memory.json` второй Machine. `home` не спрашивается.
+   - Строки: `src/main/assistant/home/serve.ts:216-229`
 3. Почему строка `escalated` не разбудит модель второй раз после нового соединения?
    - Ответ: Её ключ записан в `partner-items.json`, и новый снимок с той же строкой даёт пустой список неучтённых.
-   - Строки: `src/main/assistant/home/partner-items.ts:120-130`
+   - Строки: `src/main/assistant/home/partner-items.ts:121-133`

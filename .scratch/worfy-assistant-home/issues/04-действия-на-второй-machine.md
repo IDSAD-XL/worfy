@@ -92,23 +92,32 @@ Limits, не больше шести пробуждений за сутки (`sr
 
 - [x] Contract test: Full access — действие выполнено на второй Machine один раз, текст написал её main, строка Journal у неё.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts --repeats 9` exit 0 · mac - · 0ceccc9875692e90eb9b12f76abc5c6bdb023674
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts --repeats 9` exit 0 · mac - · c30ffbce3c98a8587f1f614be3998241d97e65f0
 - [x] Contract test: Read only, Off, меньшая `version` и третья Machine — отказ в main второй Machine; в Session ничего не ушло.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts --repeats 9` exit 0 · mac - · 0ceccc9875692e90eb9b12f76abc5c6bdb023674
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts --repeats 9` exit 0 · mac - · c30ffbce3c98a8587f1f614be3998241d97e65f0
 - [x] Contract test: связи с `home` нет — Session второй Machine после сброса лимита продолжена один раз; escalation разбудила модель после соединения один раз.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts test/contract/assistant-home-serve-app.test.ts --repeats 9` exit 0 · mac - · 0ceccc9875692e90eb9b12f76abc5c6bdb023674
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts test/contract/assistant-home-serve-app.test.ts --repeats 9` exit 0 · mac - · c30ffbce3c98a8587f1f614be3998241d97e65f0
 - [x] Contract test: доступ снижен до Read only — проход остановлен без перезапуска; вернули Full access — снова идёт.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts --repeats 9` exit 0 · mac - · 0ceccc9875692e90eb9b12f76abc5c6bdb023674
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts --repeats 9` exit 0 · mac - · c30ffbce3c98a8587f1f614be3998241d97e65f0
 - [x] Contract test: режим `ask` сам не выполняется; лишнее поле в `act` отклонено схемой; седьмое пробуждение за сутки отклонено.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts --repeats 9` exit 0 · mac - · 0ceccc9875692e90eb9b12f76abc5c6bdb023674
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts --repeats 9` exit 0 · mac - · c30ffbce3c98a8587f1f614be3998241d97e65f0
 - [x] Contract test: `serve` изменил Duties второй Machine сразу, её proposals и commitments прежние; переезд на неё начал Assistant с закрытым списком.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts test/unit/assistant-closed-list-app.test.ts --repeats 9` exit 0 · mac - · 0ceccc9875692e90eb9b12f76abc5c6bdb023674
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-acts.test.ts test/unit/assistant-closed-list-app.test.ts --repeats 9` exit 0 · mac - · c30ffbce3c98a8587f1f614be3998241d97e65f0
 - [x] Contract test `worfy-app`: `action_run` и `proposal_create` с Prepare проходят для Project-а второй Machine при Full access и отклонены при Read only;
       Autopilot и Schedule отклонены с причиной.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-two-machines.test.ts test/contract/assistant-home-serve-app.test.ts --repeats 9` exit 0 · mac - · 0ceccc9875692e90eb9b12f76abc5c6bdb023674
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-two-machines.test.ts test/contract/assistant-home-serve-app.test.ts --repeats 9` exit 0 · mac - · c30ffbce3c98a8587f1f614be3998241d97e65f0
 - [x] Тексты для модели не говорят больше, что Project-ы другой Machine всегда только для чтения; test на этот текст есть.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-two-machines.test.ts --repeats 9` exit 0 · mac - · 0ceccc9875692e90eb9b12f76abc5c6bdb023674
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-two-machines.test.ts --repeats 9` exit 0 · mac - · c30ffbce3c98a8587f1f614be3998241d97e65f0
 - [x] `link-access.test.ts`: `serve` и `act` — `write`, поимённо.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/link-access.test.ts --repeats 9` exit 0 · mac - · 0ceccc9875692e90eb9b12f76abc5c6bdb023674
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/link-access.test.ts --repeats 9` exit 0 · mac - · c30ffbce3c98a8587f1f614be3998241d97e65f0
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
 - [ ] `ci-ok` зелёный на head PR.
 
@@ -133,25 +142,38 @@ Limits, не больше шести пробуждений за сутки (`sr
 - `act` отвечает digest-ом пункта, без текста пункта: закрытый Masking текст приходит снимком. Ответ потерян — модели сказано, что действие могло пройти.
 - `serve` повторяется через 60 с после неудачи; вызов всегда один, и после него уходит последнее состояние.
 
+**После review (PR #3560)**
+
+- Assistant выключили и включили снова: `serve` уходил раньше записи о паре, вторая Machine его отклоняла и до минуты работала по прежним Duties. Теперь
+  `HomeAgreement.agreed()` знает, какую запись вторая уже держит: она отвечает каждой взятой записью. `serve` ждёт этого ответа и уходит сразу после него.
+- `served.json` хранит и `version` записи. Закрытый список идёт, только когда она равна `version` записи о паре, и после перезапуска тоже.
+- `item_close` на пункте второй Machine закрывает его там через `AttentionCore.close`: `closed` с причиной. Новое событие открывает пункт снова, отказом
+  человека это не считается. У `assistantHome.mark` появились `closed` и `why`; вторая сама отказывает для пункта, причину которого worfy проверяет без модели.
+- Ключи учтённых строк `escalated` накапливаются и удаляются через 14 дней: Project, который был только местным, не будит модель старыми строками.
+- Новая пара по той же связи получает Duties заново. worfy, который канала не знает, спрашивается только по новой связи, а не каждую минуту.
+
 **Разошлось с текстом Ticket-а**
 
 - В `partner-items.json` хранится не время последней учтённой строки, а ключи учтённых строк `escalated`: часы второй Machine могут пойти назад. Строки первого
   снимка пары и файла прежней версии считаются учтёнными.
 - `itemsChanged` приходит теперь и на новую строку Journal (`src/main/ipc/assistant-home.ts`): иначе escalation ждала бы другого изменения.
-- Схемы памяти Duties переехали в `src/shared/assistant/duty-memory.ts`: их читает контракт канала. Исходного кода вышло около 830 строк вместо 400.
-- `item_close` на пункте второй Machine ставит `dismissed`; причина закрытия не хранится: у отметки Ticket-а 02 нет для неё поля.
+- Схемы памяти Duties переехали в `src/shared/assistant/duty-memory.ts`: их читает контракт канала. Исходного кода вышло вдвое больше, чем 400 строк.
+- `item_close` на пункте второй Machine — не отметка Ticket-а 02 как есть, а новое её состояние `closed` с причиной.
 
 **Для следующих Ticket-ов**
 
 - 03, 05: Settings на второй Machine показывают Duties `home`, а в области стоят id чужих Project-ов.
 - 05: после конца пары на второй Machine остаются Duties `home`, пока нет `before-pair/`; область из одних Project-ов `home` тогда читается как All Projects.
+- 05: конец пары стирает и то, какую запись держит вторая (`heard` в `agreement.ts`). Test-а на это нет: вторую пару подряд создаст только `join`. Без этой
+  строки первый `serve` новой пары мог бы уйти раньше записи и ждать 60 с.
 - 05: при переезде и при снижении доступа список теряет известные ему ожидания лимита, как при перезапуске worfy.
 - 06: чтение workflow, PR, Run-ов и Schedule Project-а второй Machine пока отклоняется, причина названа.
 - Без связи вторая Machine работает по последним принятым настройкам: режим, сниженный на `home`, или выключенный там Assistant дойдут после соединения.
 - ADR-0005 всё ещё говорит о `partner-items.json` «файла ещё нет».
 
-**Какой mutant что показал.** 42, красные все. Два сначала выжили. К M18 (один список за раз) дописан test. M14 в первом виде ничего не менял: proposals и
-commitments хранит сам store; mutant перенесён в store и красный. Список говорит только о названных условиях.
+**Какой mutant что показал.** В первом раунде 42, красные все. Два сначала выжили. К M18 (один список за раз) дописан test. M14 в первом виде ничего не менял:
+proposals и commitments хранит сам store; mutant перенесён в store и красный. После review ещё 26 на исправления: 25 красные (один — после дописанного
+test-а), один выжил — `heard` в конце пары, о нём выше. Список говорит только о названных условиях.
 
 | Пункт | Mutant | Красный test |
 |---|---|---|
@@ -165,8 +187,12 @@ commitments хранит сам store; mutant перенесён в store и к�
 | 7 | Full access не проверен; Autopilot, Prepare, Schedule не различают Machine; связь частей в приложении; потерянный ответ принят за отказ | `assistant-two-machines.test.ts`, `assistant-home-serve-app.test.ts`, `assistant-home-serve.test.ts` |
 | 8 | прежний текст в правилах и в инструкции | `assistant-two-machines.test.ts`, «what the model is told…» |
 | 9 | `act` помечен `read` | `link-access.test.ts` |
+| Review, запись | `serve` не ждёт ответа второй Machine; ответ никого не зовёт; список не смотрит на `version` или на `home` | `assistant-home-serve-link.test.ts` (две настоящие службы связи), `assistant-home-acts.test.ts`, «turned off and on again…» |
+| Review, `agreed()` | не сравнивает `version`; берёт старую запись или запись пары с третьей Machine | `assistant-home.test.ts`, «knows that the other Machine holds…» |
+| Review, `item_close` | `dismissed` или `closed` без причины; источник не проверен; причина при другом состоянии | `assistant-home-acts.test.ts`, «an item the Assistant read is done»; `assistant-two-machines.test.ts` |
+| Review, остальное | ключи берутся только из снимка или не удаляются; новая пара; старый worfy; `from` правила | `assistant-home-serve.test.ts` |
 
 **Не проверено**
 
 - Полный `pnpm test`, gate fast и e2e не запускались: их запускает CI. Windows не запускалась. `assistant-session-claude.test.ts` не запускался: он открывает
-  настоящую Session. Настоящие два компьютера не соединялись: связь в test-ах — настоящий адаптер каналов, но в одном процессе.
+  настоящую Session. Настоящие два компьютера не соединялись: в test-ах связь настоящая или настоящий адаптер каналов, но в одном процессе.
