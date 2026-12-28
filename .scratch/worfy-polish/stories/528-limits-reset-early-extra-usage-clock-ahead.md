@@ -110,7 +110,7 @@ Code: `src/main/schedules/run.ts:694-697` · key lines: 695, 696
 
 ## 7. Ожидание кончается раньше срока
 
-Code: `src/main/autopilot/limits-wait.ts:266-281` · key lines: 271, 277, 279
+Code: `src/main/autopilot/limits-wait.ts:266-284` · key lines: 271, 280, 282
 
 ```ts
   private sooner(at: number): () => boolean {
@@ -124,7 +124,10 @@ Code: `src/main/autopilot/limits-wait.ts:266-281` · key lines: 271, 277, 279
       const now = this.now()
       if (now >= at - RESUME_MARGIN_MS) return false
       const state = this.deps.state(this.projectId)
-      const told = state.windows[window]?.receivedAt ?? state.absent?.[window]
+      const known = state.windows[window]
+      // Refused still, though its reset may have passed by newer data, which name it minutes earlier: the margin holds.
+      if (known?.status === 'rejected') return false
+      const told = known?.receivedAt ?? state.absent?.[window]
       // A refusal stamped after now came by a clock that was ahead: what the store says since it was set right is newer.
       return told !== undefined && (told > refusedAt || refusedAt > now) && limitsCheck(state, 'on-demand', now).ok
     }
@@ -139,7 +142,7 @@ Code: `src/main/autopilot/limits-wait.ts:266-281` · key lines: 271, 277, 279
 
 ## 8. На сколько перевели часы
 
-Code: `src/main/schedules/scheduler.ts:547-575` · key lines: 554, 556, 569
+Code: `src/main/schedules/scheduler.ts:552-578` · key lines: 558, 567, 570
 
 ```ts
   private settle(woke = false): void {
@@ -148,25 +151,23 @@ Code: `src/main/schedules/scheduler.ts:547-575` · key lines: 554, 556, 569
     try {
       const now = this.deps.now()
       const steady = (this.deps.steady ?? (() => performance.now()))()
-      // At the first look nothing is known: a mark in the future goes back to now, one of before may have passed again.
-      const moved = this.look === null ? null : now - this.look.at - (steady - this.look.steady)
-      const jumped = moved === null || Math.abs(moved) > CLOCK_SLACK_MS
-      const looked = this.look !== null && moved !== null && moved < -CLOCK_SLACK_MS ? this.look.at + moved : now
-      const ahead = moved === null || moved > CLOCK_SLACK_MS
-      this.unsettled.clear()
+      const movedSince = (look: Look): number => now - look.at - (steady - look.steady)
+      const before = this.look
+      this.look = { at: now, steady, since: before === null || Math.abs(movedSince(before)) > CLOCK_SLACK_MS ? now : before.since }
+      const left = new Map<string, Look | null>()
       for (const schedule of this.list()) {
+        // At the first look nothing is known: a mark in the future goes back to now, one of before may have passed again.
+        const look = this.unsettled.has(schedule.id) ? (this.unsettled.get(schedule.id) ?? null) : before
+        const moved = look === null ? null : movedSince(look)
         try {
-          if (schedule.handledUntil > now + CLOCK_SLACK_MS) this.takeBack(schedule, looked)
-          else if (ahead) this.wentAhead(schedule, now, woke ? null : moved)
+          if (schedule.handledUntil > now + CLOCK_SLACK_MS) this.takeBack(schedule, look !== null && moved !== null && moved < -CLOCK_SLACK_MS ? look.at + moved : now)
+          else if (moved === null || moved > CLOCK_SLACK_MS) this.wentAhead(schedule, now, woke ? null : look, moved ?? 0)
         } catch (error) {
-          this.unsettled.add(schedule.id)
+          left.set(schedule.id, woke ? null : look)
           this.log(`[schedules] ${schedule.id}: its mark could not be moved with the clock`, error)
         }
       }
-      // A mark not moved yet is moved from this same look at the next try.
-      if (this.unsettled.size > 0) return
-      if (jumped) this.since = now
-      this.look = { at: now, steady }
+      this.unsettled = left
     } finally {
       this.settling = false
     }
@@ -177,25 +178,25 @@ Code: `src/main/schedules/scheduler.ts:547-575` · key lines: 554, 556, 569
 - Почему здесь: ticket называет этот файл; одно измерение для всех — решение после review, оно записано в «Итоге».
 - Без него: первый Schedule сдвигал общую отметку времени, и второй терял дату между поправкой часов и взглядом.
 - Требование: [Что делаем](../issues/528-limits-reset-early-extra-usage-clock-ahead.md#что-делаем)
-- Риски и пробелы test-ов: на старте worfy сдвиг неизвестен, и отметка возвращается к текущему времени.
+- Риски и пробелы test-ов: на старте worfy сдвиг неизвестен, и отметка возвращается к текущему времени. Schedule, чью отметку не удалось записать, пробует снова от того же взгляда.
 
 ## 9. Часы отставали и поправлены
 
-Code: `src/main/schedules/scheduler.ts:590-598` · key lines: 593, 597
+Code: `src/main/schedules/scheduler.ts:594-602` · key lines: 597, 600, 601
 
 ```ts
-  private wentAhead(schedule: Schedule, now: number, moved: number | null): void {
-    const { takenBack, handledUntil, rule } = schedule
-    if (takenBack != null) {
-      if (takenBack.handledUntil <= now + CLOCK_SLACK_MS) this.deps.store.giveBack(schedule.id)
+  private wentAhead(schedule: Schedule, now: number, look: Look | null, moved: number): void {
+    const { takenBack = [], handledUntil, rule } = schedule
+    if (takenBack.length > 0) {
+      if (takenBack.some((mark) => mark.handledUntil <= now + CLOCK_SLACK_MS)) this.deps.store.giveBack(schedule.id, now + CLOCK_SLACK_MS)
       return
     }
-    if (moved === null || handledUntil < this.since || nextOccurrences(rule, handledUntil - 1, 1)[0] === handledUntil) return
+    if (look === null || handledUntil < look.since || handledUntil > look.at || nextOccurrences(rule, handledUntil - 1, 1)[0] === handledUntil) return
     this.deps.store.markHandled(schedule.id, handledUntil + moved)
   }
 ```
 
-- Что делает: возвращает прежнюю отметку, если она уже позади. Отметку от нажатия, сделанного по отстающим часам, сдвигает вместе с ними.
+- Что делает: возвращает прежнюю отметку, если она уже позади. Отметку от нажатия, сделанного по отстающим часам, сдвигает вместе с ними. Отметка новее прошлого взгляда сделана уже по верным часам и остаётся.
 - Почему здесь: review нашёл это как регрессию первого круга; решение и цена записаны в «Итоге».
 - Без него: запускалась бы дата до создания Schedule-а, из времени паузы или уже пропущенная.
 - Требование: [Что делаем](../issues/528-limits-reset-early-extra-usage-clock-ahead.md#что-делаем)
@@ -203,7 +204,7 @@ Code: `src/main/schedules/scheduler.ts:590-598` · key lines: 593, 597
 
 ## 10. Ни одна дата не запускается дважды
 
-Code: `src/main/schedules/scheduler.ts:601-604` · key lines: 602, 603
+Code: `src/main/schedules/scheduler.ts:605-608` · key lines: 606, 607
 
 ```ts
   private ranDates(scheduleId: string): ReadonlySet<number> {
@@ -246,7 +247,7 @@ export function automaticWakesToday(ledger: UsageLedger, now: number): number {
 
 - 139 test-файлов (все, где назван изменённый модуль, и правила repository): 138 passed, 1 skipped, exit 0.
 - `pnpm lint` exit 0; проверка типов четырёх проектов TypeScript 7 exit 0.
-- 40 mutant-ов первого круга и 37 второго, после review: живых нет, лишнее условие убрано. Новые test-ы красные на прежнем коде.
+- 40 mutant-ов первого круга, 37 второго и 25 третьего: жив один, он убирает только проверку от лишней записи на диск. Новые test-ы красные на прежнем коде.
 - Не запускались gate целиком, e2e, окно приложения, Windows и настоящий ранний сброс.
 
 ## Проверить себя
@@ -261,4 +262,4 @@ export function automaticWakesToday(ledger: UsageLedger, now: number): number {
 
 ### 3. Почему отметка возвращается к прошлому взгляду планировщика, а не к текущему времени?
 Ответ: между поправкой часов и взглядом проходит до часа, и дата из этого промежутка была бы потеряна.
-Строки: `src/main/schedules/scheduler.ts:547-575`
+Строки: `src/main/schedules/scheduler.ts:552-578`
