@@ -10,8 +10,9 @@
 //
 // The Binding itself is resolved here by the pure src/shared/binding/resolve.ts, with the workflow
 // model, so a change of any of the three shows at once.
-import { useEffect, useMemo } from 'react'
+import { useEffect } from 'react'
 import { create } from 'zustand'
+import { useShallow } from 'zustand/react/shallow'
 import { resolveAgentBindings, type AgentBindingsInput } from '../../shared/binding/agents'
 import { bindingWorkflowOf, type Binding, type BindingTarget } from '../../shared/binding/resolve'
 import { isLaunchBinding, type BindingAgent, type ManualBinding, type SessionBindingSignals } from '../../shared/ipc/bindings'
@@ -226,16 +227,18 @@ export function useSessionSignals(root: string | undefined, sessionIds: readonly
       })
     }
   }, [root, ids])
-  const all = useBindingsStore((state) => state.signals)
-  return useMemo(() => {
-    const map = new Map<string, SessionBindingSignals>()
-    if (root === undefined) return map
-    for (const sessionId of ids === '' ? [] : ids.split('\n')) {
-      const found = all[signalsKey(root, sessionId)]
-      if (found) map.set(sessionId, found)
-    }
-    return map
-  }, [all, root, ids])
+  // The Map stays the same while the signals of these Sessions do: those of another Session make no Binding anew.
+  return useBindingsStore(
+    useShallow(({ signals }) => {
+      const map = new Map<string, SessionBindingSignals>()
+      if (root === undefined) return map
+      for (const sessionId of ids === '' ? [] : ids.split('\n')) {
+        const found = signals[signalsKey(root, sessionId)]
+        if (found) map.set(sessionId, found)
+      }
+      return map
+    }),
+  )
 }
 
 // ── resolving ───────────────────────────────────────────────────────────────

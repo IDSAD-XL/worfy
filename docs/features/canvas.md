@@ -255,7 +255,7 @@ each Linked machine ([ADR-0066](../adr/0066-read-only-access-for-a-linked-machin
 | Module | What it holds |
 | --- | --- |
 | `src/shared/layout/types.ts` | Node, Layout and the schema of operations, with limits |
-| `src/shared/layout/free-place.ts` | The no-overlap rule: `NODE_GAP`, nearest clear shift, how a resize stops |
+| `src/shared/layout/free-place.ts` | The no-overlap rule: `NODE_GAP`, nearest clear shift, how a resize stops; the nearest shift right and down of a Subagent tree |
 | `src/shared/layout/derived.ts` | Which Nodes are on the plane, and the ids of Derived Nodes |
 | `src/main/layout/store.ts` | `LayoutStore`: applies operations, refuses, settles Nodes, saves `layout.json` |
 | `src/main/layout/save-retry.ts` | The next try of a write that failed, for the Layout and the camera, and the words of the reason |
@@ -311,6 +311,7 @@ else's change.
   covers a Layout that cannot be written, and `test/unit/canvas-not-saved-toast.test.tsx` its toast. The question before a
   quit is in `test/unit/quit-grace.test.ts` and `test/unit/quitting-dialog.test.tsx`.
 - `test/unit/free-place.test.ts`: the no-overlap rule.
+- `test/unit/subagent-tree-places.test.ts`: the places of the Subagent trees, and the work to find them.
 - `test/unit/snapping.test.ts`, `test/e2e/snapping.spec.ts`: snapping.
 - `test/unit/wheel-router.test.ts`, `test/e2e/wheel-over-nodes.spec.ts`: the wheel.
 - `test/unit/history.test.ts`, `test/e2e/trash-undo.spec.ts`: undo.

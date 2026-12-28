@@ -1388,6 +1388,28 @@ describe('SessionPanel', () => {
     expect(screen.queryByTestId('chat-drop-zone')).toBeNull()
   })
 
+  it('a closed Session opened again after its log went shows its transcript, as in a window that reloaded (worfy-polish ticket 520)', async () => {
+    const node = { id: 'orch', kind: 'orchestrator', x: 0, y: 0, w: 300, h: 200, hidden: false, locked: false, pinned: false, tags: [], data: { sessionId: 'sdk-1' } }
+    answers['orchestrator.view'] = () => ({ view: view({ sessionId: 'sdk-1' }) })
+    answers['layout.get'] = () => ({ projectId: 'alpha', revision: 1, layout: { nodes: [node], viewport: { x: 0, y: 0, zoom: 1 } } })
+    answers['projects.list'] = () => ({ projects: [{ id: 'alpha', name: 'alpha', path: '/projects/alpha', branch: 'main' }], activeId: 'alpha', revision: 1 })
+    let written: AgentEvent[] = []
+    answers['claudeHome.transcript'] = () => ({ found: true, events: written, reset: false, more: false, cursor: { offset: 0, fileId: 'f' } })
+    await mountPanel()
+    const { KEEP_ENDED_LOGS, useSessionLogs } = await import('../../src/renderer/session/store')
+    emit('sdk-1', { type: 'prompt', text: 'the only question' })
+    emit('sdk-1', text('The only answer'))
+    emit('sdk-1', { type: 'state', state: 'closed', error: null })
+    // What Claude Code wrote of the same turn.
+    written = [prompt('the only question'), text('The only answer')]
+    cleanup()
+    for (let n = 0; n < KEEP_ENDED_LOGS; n += 1) emit(`other-${n}`, { type: 'state', state: 'closed', error: null })
+    await vi.waitFor(() => expect(useSessionLogs.getState().logs['sdk-1']).toBeUndefined())
+    await mountPanel()
+    await vi.waitFor(() => expect(screen.getByTestId('transcript-text').textContent).toContain('The only answer'))
+    expect(within(screen.getByTestId('transcript-prompt')).getByText('the only question')).toBeTruthy()
+  })
+
   // worfy-product-session ticket 30: a window that reloaded while a request was open never got its event.
   it('a Session at needs_permission whose request this window never saw: main has none — the chat says so, no card', async () => {
     answers['orchestrator.view'] = () => ({ view: view({ state: 'needs_permission' }) })

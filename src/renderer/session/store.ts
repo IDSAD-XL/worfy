@@ -55,6 +55,9 @@
 //   kept of a Session, and a wave of Subagents would push the main thread out of it. One event goes to the list all the
 //   same: the approval of a Product Session's write outside its folder (`productWrite`), which that chat draws as a line
 //   of its own. A decision of the policy (On, Shadow) is the Journal's: the store keeps nothing of it.
+// - a Session that closed or stopped with an error keeps its log while a view reads it; of those nobody reads, the last
+//   KEEP_ENDED_LOGS to end keep theirs (worfy-polish ticket 520). One opened after that is read from its transcript, as
+//   in a window that reloaded.
 //
 // Nothing here is saved: the transcript file is the record of the Session (ADR 0002, ADR 0005).
 // A view of a Session that has a transcript — a resumed one, the Orchestrator after a restart —
@@ -100,6 +103,12 @@ export const KEEP_SUBAGENT_LISTS = 20
  * more than 11 000 events with its Subagents' steps (.scratch/worfy-agent-turn/spec.md, the risk of size).
  */
 export const KEEP_TURN_STEPS = 10_000
+
+/**
+ * Logs kept of the Sessions that ended (closed, or stopped with an error) and that no view reads: those that ended last.
+ * Their transcript files hold the others.
+ */
+export const KEEP_ENDED_LOGS = 10
 
 /**
  * How long a `delta` waits at the longest for the animation frame that brings it: a hidden window, or one another
@@ -295,6 +304,7 @@ export function holdSubagentSteps(sessionId: string): () => void {
       return
     }
     stepHolds.delete(sessionId)
+    dropEndedSoon()
     const ended = stepsEndedWhileHeld(sessionId)
     if (ended.size > 0) {
       useHeldEnded.setState(({ bySession }) => {
@@ -422,6 +432,44 @@ useSessionLogs.subscribe(({ logs }, { logs: before }) => {
   for (const [sessionId, listeners] of readers) if (logs[sessionId] !== before[sessionId]) for (const listener of listeners) listener()
 })
 
+/** The Sessions with a log whose last state is an end (closed, or stopped with an error), in the order they ended. */
+const endedSessions = new Set<string>()
+let dropAsked = false
+
+/**
+ * Notes a Session's state. The log of a Session that never got an id of its own stays: it holds a few events, the message
+ * and why the Session did not start, and no transcript file has them.
+ */
+function noteState(sessionId: string, state: Extract<AgentEvent, { type: 'state' }>['state']): void {
+  endedSessions.delete(sessionId)
+  if ((state !== 'closed' && state !== 'error') || isTemporaryId(sessionId)) return
+  endedSessions.add(sessionId)
+  dropEndedSoon()
+}
+
+/**
+ * Drops the logs of ended Sessions nobody reads but the last KEEP_ENDED_LOGS, once the running code is through: a view
+ * that gives way to another in one render lets go of the Session before the other takes it.
+ */
+function dropEndedSoon(): void {
+  if (dropAsked) return
+  dropAsked = true
+  queueMicrotask(() => {
+    dropAsked = false
+    const unread = [...endedSessions].filter((sessionId) => !readers.has(sessionId) && !isHeld(sessionId))
+    const dropped = unread.slice(0, Math.max(0, unread.length - KEEP_ENDED_LOGS))
+    if (dropped.length === 0) return
+    useSessionLogs.setState(({ logs }) => {
+      const left = { ...logs }
+      for (const sessionId of dropped) {
+        endedSessions.delete(sessionId)
+        delete left[sessionId]
+      }
+      return { logs: left }
+    })
+  })
+}
+
 /** Calls `listener` when the log of one of `sessionIds` changes, and for no other Session. Returns the function that ends it. */
 export function subscribeSessions(sessionIds: readonly string[], listener: () => void): () => void {
   for (const sessionId of sessionIds) {
@@ -435,6 +483,7 @@ export function subscribeSessions(sessionIds: readonly string[], listener: () =>
       listeners?.delete(listener)
       if (listeners?.size === 0) readers.delete(sessionId)
     }
+    dropEndedSoon()
   }
 }
 
@@ -504,7 +553,11 @@ export function acceptAgentEvent({ sessionId, event: received }: AgentEventEnvel
   const event: AgentEvent = received.at === undefined ? { ...received, at: Date.now() } : received
   // What was picked in a question and not sent goes with it (worfy-polish ticket 428).
   if (event.type === 'question_resolved') dropPicks(event.requestId)
+  if (event.type === 'state') noteState(sessionId, event.state)
   if (event.type === 'renamed') {
+    // A Session gets its id from a turn that begins: it runs, whatever an earlier one under this id came to.
+    endedSessions.delete(event.from)
+    endedSessions.delete(sessionId)
     // The Session view's «Hide tools» choice goes with the Session to its new id (worfy-ui ticket 25).
     toolsHiddenRenamed(event.from, sessionId)
     // So do the side questions asked of it (worfy-polish ticket 181).

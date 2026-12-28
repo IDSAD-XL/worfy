@@ -33,9 +33,9 @@ const EPSILON = 1e-6
  */
 export const isParticipant = onThePlane
 
-/** True when `a` and `b` are closer than `gap` on both axes, that is, they overlap or nearly do. */
-export const crowds = (a: Rect, b: Rect, gap: number = NODE_GAP): boolean =>
-  a.x < b.x + b.w + gap - EPSILON && b.x < a.x + a.w + gap - EPSILON && a.y < b.y + b.h + gap - EPSILON && b.y < a.y + a.h + gap - EPSILON
+/** True when `a` and `b` are closer than `gap`, less `slack`, on both axes, that is, they overlap or nearly do. */
+export const crowds = (a: Rect, b: Rect, gap: number = NODE_GAP, slack: number = EPSILON): boolean =>
+  a.x < b.x + b.w + gap - slack && b.x < a.x + a.w + gap - slack && a.y < b.y + b.h + gap - slack && b.y < a.y + a.h + gap - slack
 
 const shifted = (rect: Rect, { dx, dy }: Shift): Rect => ({ x: rect.x + dx, y: rect.y + dy, w: rect.w, h: rect.h })
 
@@ -344,6 +344,104 @@ export function freeShift(moving: readonly Rect[], obstacles: readonly Rect[], g
     }
     return always
   }
+}
+
+/** The left and top edges of a group of rectangles, which rightDownShift puts right of and under an obstacle. */
+const cornerOf = (moving: readonly Rect[]): { left: number; top: number } => ({ left: Math.min(...moving.map((rect) => rect.x)), top: Math.min(...moving.map((rect) => rect.y)) })
+
+/**
+ * The nearest shift, right and down only, that keeps every rectangle of `moving` `gap` clear of every rectangle of
+ * `obstacles`; of two as near, the one less to the right. The candidates are no shift and the shifts that put the left
+ * edge of `moving` right of an obstacle, its top edge under one, or both. `onChecks` as in freeShift.
+ *
+ * A Subagent tree goes by it (src/renderer/canvas/sources/subagents.ts). Its answer is the one of a list of every pair
+ * of candidates sorted by distance, to the bit (test/unit/subagent-tree-places.test.ts), so `gap` has no EPSILON here.
+ * That list is not made (worfy-polish ticket 520: 120 Nodes gave 14 000 pairs per tree, and a moved Node placed almost
+ * every tree again): for one shift to the right the first clear shift down is the nearest, each further shift to the
+ * right looks only at pairs nearer than the best one so far, and an obstacle in the way is passed at once.
+ */
+export function rightDownShift(moving: readonly Rect[], obstacles: readonly Rect[], gap: number, onChecks?: (pairs: number) => void): Shift {
+  if (moving.length === 0 || obstacles.length === 0) {
+    onChecks?.(0)
+    return { dx: 0, dy: 0 }
+  }
+  const grid = new ObstacleGrid(obstacles)
+  let checks = 0
+  /** The rectangle of `moving` that a shift leaves too close to an obstacle, and that obstacle; undefined when none is. */
+  const stopAt = (dx: number, dy: number): { rect: Rect; other: Rect } | undefined => {
+    for (const rect of moving) {
+      const at = { x: rect.x + dx, y: rect.y + dy, w: rect.w, h: rect.h }
+      let stop: Rect | undefined
+      // The lookup reaches a little further than the gap, so that no rounding leaves out what the exact test finds.
+      grid.some(at, gap + EPSILON, (index) => {
+        checks += 1
+        const other = obstacles[index]!
+        if (crowds(at, other, gap, 0)) stop = other
+        return stop !== undefined
+      })
+      if (stop !== undefined) return { rect, other: stop }
+    }
+    return undefined
+  }
+  const shift = search()
+  onChecks?.(checks)
+  return shift
+
+  function search(): Shift {
+    if (stopAt(0, 0) === undefined) return { dx: 0, dy: 0 }
+    const { left, top } = cornerOf(moving)
+    const ascending = (values: number[]): number[] => [0, ...new Set(values.filter((value) => value > 0))].sort((a, b) => a - b)
+    const xs = ascending(obstacles.map((other) => other.x + other.w + gap - left))
+    const ys = ascending(obstacles.map((other) => other.y + other.h + gap - top))
+    let best: Shift | undefined
+    let bestDistance = Infinity
+    for (const dx of xs) {
+      if (dx >= bestDistance) break
+      let index = 0
+      while (index < ys.length) {
+        const dy = ys[index]!
+        const distance = Math.hypot(dx, dy)
+        if (!(distance < bestDistance)) break
+        const stop = stopAt(dx, dy)
+        if (stop === undefined) {
+          best = { dx, dy }
+          bestDistance = distance
+          break
+        }
+        // The same obstacle stops every shift down until the rectangle has passed it.
+        const { rect, other } = stop
+        let low = index + 1
+        let high = ys.length
+        while (low < high) {
+          const middle = (low + high) >> 1
+          if (rect.y + ys[middle]! < other.y + other.h + gap) low = middle + 1
+          else high = middle
+        }
+        index = low
+      }
+    }
+    // Right of every obstacle is clear but for rounding.
+    return best ?? { dx: xs.at(-1)!, dy: 0 }
+  }
+}
+
+/**
+ * Whether `shift`, the answer of rightDownShift for `moving`, is still its answer after the obstacles `changed` came, went
+ * or moved (each where it was and where it is): none of them gives a candidate as near as `shift`, and none lies where
+ * `moving` goes on its way to one. False may also mean «not known»: the search then says.
+ */
+export function rightDownShiftHolds(moving: readonly Rect[], shift: Shift, changed: readonly Rect[], gap: number): boolean {
+  if (moving.length === 0 || changed.length === 0) return true
+  const { left, top } = cornerOf(moving)
+  const reach = Math.hypot(shift.dx, shift.dy)
+  const swept: Rect = {
+    x: left,
+    y: top,
+    w: Math.max(...moving.map((rect) => rect.x + rect.w)) + reach - left,
+    h: Math.max(...moving.map((rect) => rect.y + rect.h)) + reach - top,
+  }
+  const names = (candidate: number): boolean => candidate > 0 && candidate <= reach
+  return !changed.some((other) => names(other.x + other.w + gap - left) || names(other.y + other.h + gap - top) || crowds(swept, other, gap + EPSILON, 0))
 }
 
 /** The nearest place for `rect` where it keeps the gap from every rectangle of `obstacles`. */

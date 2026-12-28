@@ -4,6 +4,7 @@
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent } from '../../src/shared/agent/events'
+import type { SessionNodeView } from '../../src/shared/ipc/sessions'
 
 const A = 'session-a'
 const B = 'session-b'
@@ -507,5 +508,102 @@ describe('the steps of Subagents', () => {
     accept(A, step('s-2', 'toolu_b'))
     store.acceptAgentEvent({ sessionId: A, event: { type: 'renamed', from: 'pending-1', at: 1 } as AgentEvent })
     expect(Object.keys(logOf(A)?.steps ?? {}).sort()).toEqual(['toolu_a', 'toolu_b'])
+  })
+})
+
+describe('the logs of Sessions that ended (worfy-polish ticket 520)', () => {
+  const closed: AgentEvent = { type: 'state', state: 'closed', error: null, at: 1 }
+  const init = { type: 'init', at: 1 } as AgentEvent
+  /** Ends `count` Sessions nobody reads, each after an answer. */
+  const endOthers = async (accept: (sessionId: string, ...events: AgentEvent[]) => void, count: number, end: AgentEvent = closed) => {
+    for (let n = 0; n < count; n += 1) accept(`other-${n}`, prompt('go'), whole('answer'), end)
+    await Promise.resolve()
+  }
+
+  it.each([
+    ['closed', closed],
+    ['stopped with an error', failed],
+  ])('go once more than KEEP_ENDED_LOGS %s with no reader, those that ended first at first; a running one stays', async (_, end) => {
+    const { store, accept, logOf, updates } = await open()
+    await endOthers(accept, 300, end)
+    const kept = Object.keys(store.useSessionLogs.getState().logs)
+    expect(kept).toEqual([A, B, ...Array.from({ length: store.KEEP_ENDED_LOGS }, (_each, n) => `other-${300 - store.KEEP_ENDED_LOGS + n}`)])
+    // One that runs is not touched, however long ago it began.
+    expect(logOf(A)?.events).toHaveLength(1)
+    // With nothing to drop, no update of the store.
+    const before = updates()
+    store.subscribeSessions([A], () => undefined)()
+    await Promise.resolve()
+    expect(updates()).toBe(before)
+  })
+
+  it('stay while a view reads them, or a Sequence view holds their steps, and go with the last of them', async () => {
+    const { store, accept, logOf } = await open()
+    const leave = [store.subscribeSessions([A], () => undefined), store.subscribeSessions([A], () => undefined)]
+    const letGo = store.holdSubagentSteps(B)
+    accept(A, closed)
+    accept(B, closed)
+    await endOthers(accept, store.KEEP_ENDED_LOGS)
+    expect(logOf('other-0')).toBeDefined()
+    leave[0]!()
+    await Promise.resolve()
+    expect(logOf(A)?.events.at(-1)).toEqual(closed)
+    leave[1]!()
+    await Promise.resolve()
+    expect(logOf(A)).toBeUndefined()
+    expect(logOf(B)?.events.at(-1)).toEqual(closed)
+    letGo()
+    await Promise.resolve()
+    expect(logOf(B)).toBeUndefined()
+    expect(logOf('other-0')).toBeDefined()
+  })
+
+  it('stay when one view gives way to another in one go', async () => {
+    const { store, accept, logOf } = await open()
+    const off = store.subscribeSessions([A], () => undefined)
+    accept(A, closed)
+    await endOthers(accept, store.KEEP_ENDED_LOGS)
+    const before = logOf(A)
+    off()
+    store.subscribeSessions([A], () => undefined)
+    await Promise.resolve()
+    expect(logOf(A)).toBe(before)
+  })
+
+  it('stay when the Session runs again: by its state, or by a `renamed` to its id', async () => {
+    const { store, accept, logOf } = await open()
+    accept(A, failed, idle)
+    accept(B, closed)
+    accept('pending-1', prompt('go on'), init)
+    store.acceptAgentEvent({ sessionId: B, event: { type: 'renamed', from: 'pending-1', at: 1 } as AgentEvent })
+    await endOthers(accept, store.KEEP_ENDED_LOGS + 1)
+    expect(logOf('other-0')).toBeUndefined()
+    expect(logOf(A)).toBeDefined()
+    expect(logOf(B)?.events.map((event) => event.type)).toEqual(['notice', 'state', 'notice', 'init'])
+    // Its next end counts as any other.
+    accept(B, closed)
+    await endOthers(accept, store.KEEP_ENDED_LOGS)
+    expect(logOf(B)).toBeUndefined()
+  })
+
+  it('of a Session that never got an id of its own stays: no transcript has its message', async () => {
+    const { store, accept, shown } = await open()
+    accept('pending-1', prompt('the first message'), failed)
+    await endOthers(accept, store.KEEP_ENDED_LOGS + 5)
+    expect(shown('pending-1')).toEqual(['notice: the first message', 'state'])
+  })
+
+  it('take the trackers of the status lines along', async () => {
+    const { store, accept, logOf } = await open()
+    const { subagentLinesOf, trackedLineSessions } = await import('../../src/renderer/claude-home/subagents')
+    const { ticketAgentLine, trackedMainSessions } = await import('../../src/renderer/canvas/ticket-agent-line')
+    const view = { sessionId: A, sdkSessionId: A, state: 'busy' } as SessionNodeView
+    expect(subagentLinesOf(A, logOf(A)).size).toBe(0)
+    ticketAgentLine([{ sessionId: A, agentId: null, lineKey: null }], { node: view }, store.useSessionLogs.getState().logs)
+    expect([trackedLineSessions(), trackedMainSessions()]).toEqual([1, 1])
+    accept(A, failed)
+    await endOthers(accept, store.KEEP_ENDED_LOGS)
+    expect(logOf(A)).toBeUndefined()
+    expect([trackedLineSessions(), trackedMainSessions()]).toEqual([0, 0])
   })
 })

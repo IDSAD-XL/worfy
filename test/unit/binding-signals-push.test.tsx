@@ -98,6 +98,17 @@ describe('useSessionSignals', () => {
     expect(hook.result.current.get(B)).toBe(before.get(B))
   })
 
+  it('signals of a Session outside the list render nothing, and the Map is the same object', async () => {
+    const { hook, renders } = await mount([A])
+    const other = await mount([B])
+    const before = hook.result.current
+    const drawn = renders()
+    push(B, moved(B))
+    expect(other.hook.result.current.get(B)).toEqual(moved(B))
+    expect(renders()).toBe(drawn)
+    expect(hook.result.current).toBe(before)
+  })
+
   it('a plain read that a push overtook does not bring the older signals back', async () => {
     const { hook, store } = await mount([A])
     plain = signalsOf(A)

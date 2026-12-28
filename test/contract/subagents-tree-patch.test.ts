@@ -18,7 +18,7 @@ import { SubagentReader, type SessionSubagents } from '../../src/main/claude-hom
 import { ClaudeHomeSubscriptions, claudeHomeHandlers, type SubagentsAnswer } from '../../src/main/ipc/claude-home'
 import { PushScheduler } from '../../src/main/push/scheduler'
 import { touchSession } from '../../src/main/push/transcripts'
-import { KnownTrees, patched, type AgentIndexPort, type SubagentTree, type VersionedTree } from '../../src/main/usage/transcript-index/agents'
+import { KEEP_ASKED_MS, KnownAnswers, KnownTrees, patched, type AgentIndexPort, type SubagentTree, type VersionedTree } from '../../src/main/usage/transcript-index/agents'
 import { WorkerIndex } from '../../src/main/usage/transcript-index/client'
 import { patchedSubagents, type SubagentsPatch } from '../../src/shared/ipc/claude-home'
 import { buildSubagentTree } from '../../src/shared/transcript/subagents'
@@ -293,6 +293,36 @@ describe('a patch of a tree in main (KnownTrees)', () => {
     expect((await known.get('k', ask)).files.map((file) => file.agentId)).toEqual(['w'])
     expect((await known.get('k', ask)).files.map((file) => file.agentId)).toEqual(['w', 'q'])
     expect(asked).toEqual([null, 'v1', null, 'v2', null, 'v3'])
+  })
+
+  it.each([
+    ['trees', (now: () => number) => new KnownTrees(now) as { get(key: string, ask: (known: string | null) => Promise<unknown>): Promise<unknown> }],
+    ['Binding signals', (now: () => number) => new KnownAnswers(now) as { get(key: string, ask: (known: string | null) => Promise<unknown>): Promise<unknown> }],
+  ])('lets go of the %s nobody asked about for KEEP_ASKED_MS; one asked for again comes whole', async (_, make) => {
+    let now = 0
+    const known = make(() => now)
+    const named: string[] = []
+    const ask = (key: string) =>
+      known.get(key, async (version) => {
+        if (version !== null) named.push(key)
+        return { version: 'v1', answer: version === null ? tree(key) : null }
+      })
+    for (let n = 0; n < 300; n += 1) await ask(`s${n}`)
+    now += KEEP_ASKED_MS - 1
+    await ask('s0')
+    expect(named).toEqual(['s0'])
+    now += 1
+    // The question that looks them over: s0 was asked about a moment ago.
+    await ask('new')
+    named.length = 0
+    for (let n = 0; n < 300; n += 1) expect(await ask(`s${n}`)).toEqual(tree(`s${n}`))
+    expect(named).toEqual(['s0'])
+    // Asked for again and again, one stays however long that goes on.
+    for (let round = 0; round < 5; round += 1) {
+      now += KEEP_ASKED_MS / 2
+      await ask('s7')
+    }
+    expect(named).toEqual(['s0', ...Array.from({ length: 5 }, () => 's7')])
   })
 
   it('gives an asker two versions behind the whole tree from the index, not a patch against the version between', async () => {
