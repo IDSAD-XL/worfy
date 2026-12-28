@@ -362,10 +362,9 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
   // The files its turns are read from: none before the Vendor named the Session (a `pending-…` id).
   const turnFiles = root === undefined || claudeSessionId === null || claudeSessionId.startsWith('pending-') ? null : { projectRoot: root, sessionId: claudeSessionId, codex: conversationVendor === 'codex' }
 
-  // The Session a message goes to, started first when it was closed: the Orchestrator after «Stop Sessions and change» of
+  // Starts a Session that was closed, for the message that comes: the Orchestrator after «Stop Sessions and change» of
   // the Project's account, a Session Node after its Close (worfy-polish ticket 539).
-  const liveSession = async (sessionId: string): Promise<{ sessionId: string } | { error: string }> => {
-    if (view?.state !== 'closed') return { sessionId }
+  const startClosed = async (): Promise<{ sessionId: string } | { error: string }> => {
     const channel = orchestrator === undefined ? 'sessions.start' : 'orchestrator.open'
     const result = await (orchestrator === undefined ? invoke('sessions.start', { projectId, nodeId }) : invoke('orchestrator.open', { projectId }))
     if (!result.ok) return { error: readableReason(failureReason(channel, result.error)) }
@@ -384,9 +383,10 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
       const fieldEmpty = () => readDraft(draftKey('chat', projectId, nodeId)) === ''
       return askAside(sideQuestionKey(projectId, nodeId), { sessionId, conversation: claudeSessionId ?? sessionId }, aside, outgoing.attachments.length, fieldEmpty, outgoing.masking)
     }
-    const to = await liveSession(sessionId)
-    if ('error' in to) return to.error
-    return sendTo(to.sessionId, outgoing)
+    // To a live Session the message goes at once.
+    if (view?.state !== 'closed') return sendTo(sessionId, outgoing)
+    const started = await startClosed()
+    return 'error' in started ? started.error : sendTo(started.sessionId, outgoing)
   }
 
   const sendTo = async (sessionId: string, outgoing: OutgoingMessage): Promise<string | null> => {
