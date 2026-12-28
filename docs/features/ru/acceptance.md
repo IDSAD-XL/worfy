@@ -59,9 +59,12 @@ Ticket ничего не пишет ([ADR-0002](../../adr/0002-worfy-is-a-view-o
 Tickets…»; когда ни в одной группе нет строки — «No check waits for you».
 
 **Когда Ticket-ы Project-а не прочитались** (`epic-status` упал или работал слишком долго), его проверки из последнего
-удачного чтения остаются вместе с решениями до следующего удачного чтения. Project, чьи Ticket-ы с запуска worfy ни разу
-не прочитались, назван над группами с причиной — «The Tickets of <Project> could not be read: …» — вместо «No check waits
-for you»; раздел Acceptance в sidebar называет его вместо «Nothing to check».
+удачного чтения остаются вместе с решениями до следующего удачного чтения, а строка над группами говорит об этом с причиной:
+«The last read of the Tickets of <Project> failed, so its checks may be out of date: …». Та же строка появляется в пределах
+минуты, если папку Project-а перенесли или отключили её диск: «… Project folder not found: <путь>»; когда папка вернулась,
+строка уходит. Project, чьи Ticket-ы с запуска worfy ни разу не прочитались, назван там же: «The Tickets of <Project> could
+not be read: …». При любой из этих строк вид не пишет «No check waits for you». В разделе Acceptance в sidebar о тех же
+Project-ах говорит короткая строка с причиной в tooltip, и «Nothing to check» там нет.
 
 **Выбранный пункт**, справа:
 

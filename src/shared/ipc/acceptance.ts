@@ -141,8 +141,11 @@ export const byUseCardSchema = z.object({
 })
 export type ByUseCard = z.infer<typeof byUseCardSchema>
 
-/** A Project whose Tickets have not been read well once: its checks are not in the groups, and `reason` says why. */
-export const acceptanceUnreadSchema = z.object({ projectId: z.string().min(1), projectName: z.string(), reason: z.string() })
+/**
+ * A Project whose Tickets could not be read at the last read; `reason` says why. With `kept` it was read well before, and
+ * its checks in the groups are of that read (worfy-polish ticket 572); without, none of its checks is in the groups.
+ */
+export const acceptanceUnreadSchema = z.object({ projectId: z.string().min(1), projectName: z.string(), reason: z.string(), kept: z.boolean().optional() })
 export type AcceptanceUnread = z.infer<typeof acceptanceUnreadSchema>
 
 export const acceptanceStateSchema = z.object({
@@ -156,7 +159,7 @@ export const acceptanceStateSchema = z.object({
   stableCommit: z.string().min(1).optional(),
   /** The Epics offered for "Accept by use"; absent when there are none, and always in the answer for a Linked machine. */
   byUse: z.array(byUseCardSchema).optional(),
-  /** The Projects whose checks are not known (worfy-polish ticket 543); absent when there is none, and from an older worfy. */
+  /** The Projects whose last read failed (worfy-polish ticket 543); absent when there is none, and from an older worfy. */
   unread: z.array(acceptanceUnreadSchema).optional(),
 })
 export type AcceptanceState = z.infer<typeof acceptanceStateSchema>

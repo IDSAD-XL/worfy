@@ -425,9 +425,10 @@ export function AcceptanceView() {
         focusList={() => (frame.current?.querySelector<HTMLElement>('[data-testid="acceptance-row"][data-selected="true"]') ?? frame.current?.querySelector<HTMLElement>('.w-acc__heading'))?.focus()}
       />
       {state === null && error === null ? <p className="w-acc-muted">Reading the Tickets…</p> : null}
-      {unread.map(({ projectId, projectName, reason }) => (
+      {unread.map(({ projectId, projectName, reason, kept }) => (
         <p key={projectId} className="w-acc-error" data-testid="acceptance-unread">
-          The Tickets of {projectName} could not be read: {reason}
+          {kept === true ? `The last read of the Tickets of ${projectName} failed, so its checks may be out of date: ` : `The Tickets of ${projectName} could not be read: `}
+          {reason}
         </p>
       ))}
       {empty && unread.length === 0 ? <p className="w-acc-muted" data-testid="acceptance-empty">No check waits for you</p> : null}

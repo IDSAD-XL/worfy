@@ -215,6 +215,14 @@ describe('the Acceptance section of the sidebar', () => {
     expect(screen.queryByTestId('acceptance-section-empty')).toBeNull()
   })
 
+  it('says that the last read of a Project failed above its counts (worfy-polish ticket 572)', async () => {
+    await section({ ...queue({ ready: [item(SHOP, 'cart', 6, 1)] }), unread: [{ projectId: SHOP, projectName: 'shop', reason: 'Project folder not found: /p/shop', kept: true }] })
+    const message = await screen.findByTestId('acceptance-section-unread')
+    expect(message.textContent).toBe('The last read of the Tickets of shop failed')
+    expect(message.title).toBe('Project folder not found: /p/shop')
+    expect(screen.getAllByTestId('acceptance-section-row')).toHaveLength(1)
+  })
+
   it('says why the queue could not be read', async () => {
     await section({ error: 'the service stopped' })
     const message = await screen.findByTestId('acceptance-section-error')

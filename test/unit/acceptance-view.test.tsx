@@ -228,6 +228,13 @@ describe('a Project whose Tickets could not be read (worfy-polish ticket 543)', 
     expect(screen.getByTestId('acceptance-unread').textContent).toBe(said)
     expect(screen.getAllByTestId('acceptance-row').length).toBeGreaterThan(0)
   })
+
+  it('whose checks are of an earlier read is said to have failed at the last one, with the reason, until a good read (worfy-polish ticket 572)', async () => {
+    await view({ ...FULL, unread: [{ projectId: 'docs-0000000b', projectName: 'docs', reason: 'Project folder not found: /p/docs', kept: true }] })
+    expect(screen.getByTestId('acceptance-unread').textContent).toBe('The last read of the Tickets of docs failed, so its checks may be out of date: Project folder not found: /p/docs')
+    act(() => main.emit('acceptance.changed', FULL))
+    expect(screen.queryByTestId('acceptance-unread')).toBeNull()
+  })
 })
 
 /** The Linked machine a window of the review-round-2 test shows. */
