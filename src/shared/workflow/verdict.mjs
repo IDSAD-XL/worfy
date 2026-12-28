@@ -25,7 +25,7 @@
 const LEAD = /^([ \t]*)(#{1,6}[ \t]+)?(\*\*|__|\*|_|`)?/
 const WORD = /^(NARROW:[ \t]*)?(VERIFIED|REJECTED)/
 const GLUED = /^[\p{L}\p{N}_/]/u
-const FENCE = /^[ \t]*(`{3,}|~{3,})(.*)$/
+const FENCE = /^[ \t]*(`{3,}(?=[^`]*$)|~{3,})(.*)$/
 
 /**
  * A reader of code lines fed the lines of one text in order, the rule of harness/lib/code-fence.cjs: a block opens

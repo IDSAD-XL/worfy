@@ -74,6 +74,14 @@ describe('parseWavePlan', () => {
     expect([...(parseWavePlan(text) ?? [])]).toEqual([[1, [1, 2]]])
   })
 
+  it('a line that starts with inline code of three backticks opens no code block', () => {
+    const table = ['## Waves', '| Wave | Tickets |', '|---|---|', '| 1 | 01 |']
+    expect([...(parseWavePlan(['```pnpm test``` runs the tests.', ...table].join('\n')) ?? [])]).toEqual([[1, [1]]])
+    // A fence of tildes may have one in its info string, and no block closes at such a line.
+    expect(parseWavePlan(['~~~ `a`', ...table, '~~~'].join('\n'))).toBeNull()
+    expect(parseWavePlan(['```', '```a```', ...table, '```'].join('\n'))).toBeNull()
+  })
+
   it('reads the table with one row per Ticket, only in the Waves section', () => {
     const plan = parseWavePlan(FLIGHT_RECORDER)
     expect(plan?.get(1)).toEqual([10, 12, 21])

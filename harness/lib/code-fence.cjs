@@ -4,12 +4,13 @@
 // (TICKETS.md, "Header").
 //
 // A block opens with a line of indentation, three or more ` or ~ and anything after them (an info string).
-// It closes only with a line of the same character, at least as long as the opening run, followed by
+// The info string of a ` fence holds no `: a line that starts with ```a``` is inline code and opens nothing.
+// A block closes only with a line of the same character, at least as long as the opening run, followed by
 // nothing but spaces and tabs: a ~~~ line inside a ``` block, a ``` line inside a ```` block and a ```md
 // line inside a ``` block are text of the block.
 "use strict"
 
-const FENCE = /^[ \t]*(`{3,}|~{3,})(.*)$/
+const FENCE = /^[ \t]*(`{3,}(?=[^`]*$)|~{3,})(.*)$/
 
 /**
  * A reader of code lines, fed the lines of one file in order, each without its line end. It answers

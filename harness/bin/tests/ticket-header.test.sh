@@ -295,6 +295,8 @@ F="$T/fence/.scratch"; FE="$F/fen/issues"; mkdir -p "$FE"
 printf '%s\n' '# 01 — tilde in a backtick block' '' 'Status: open' '' '```text' '~~~' '```' 'Status: done' '```' >"$FE/01-tilde.md"
 # 02: ``` inside a ```` block is text, and so is the Status line after it: the header has one Status line.
 printf '%s\n' '# 02 — backticks in a longer block' '' 'Status: open' '' '````md' '```' 'Status: done' '```' '````' >"$FE/02-four.md"
+# 03: a line that starts with inline code of three backticks opens no block: the Status line under it is the header's.
+printf '%s\n' '# 03 — inline code' '' '```node --test``` runs the tests.' '' 'Status: open' >"$FE/03-inline.md"
 fstate() { "$STATUS" --json --root "$F" | jq -r --argjson n "$1" '.tickets[] | select(.num == $n) | .state + "/" + (.statusError // "-")'; }
 [ "$(fstate 1)" = "none/old header" ] && [ "$(fstate 2)" = "open/-" ] \
     && ok "epic-status: ~~~ does not close a \`\`\` block, \`\`\` does not close a \`\`\`\` block" || bad "epic-status on fences: 01 $(fstate 1), 02 $(fstate 2)"
@@ -304,6 +306,9 @@ out="$("$TICKET" done fen 01 --root "$F" 2>&1)"; rc=$?
 out="$("$TICKET" done fen 02 --root "$F" 2>&1)"; rc=$?
 [ "$rc" -eq 0 ] && [ "$(fstate 2)" = "done/-" ] && [ "$(sed -n 3p "$FE/02-four.md")" != "Status: open" ] && grep -Eqx "Status: done $NOW" "$FE/02-four.md" \
     && ok "ticket done on 02 writes the header line, and epic-status reads 02 as done" || bad "ticket done fen 02: exit $rc, $out, state $(fstate 2)"
+before="$(fstate 3)"; out="$("$TICKET" done fen 03 --root "$F" 2>&1)"; rc=$?
+[ "$before" = "open/-" ] && [ "$rc" -eq 0 ] && [ "$(fstate 3)" = "done/-" ] && sed -n 5p "$FE/03-inline.md" | grep -Eqx "Status: done $NOW" \
+    && ok "inline code of three backticks at the start of a line hides no Status line from either" || bad "ticket done fen 03: $before, exit $rc, $out, state $(fstate 3)"
 
 # ── 7c. a ticket of several repositories: Repo: per repository, one Branch:, PR: <repo>#N, Release: ───
 # In their own tickets root. No profile: --root outside the registry, so the names are not checked against

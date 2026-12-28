@@ -342,7 +342,7 @@ export function firstHeading(markdown: string): string | null {
   // as harness/lib/code-fence.cjs, which the Harness's ticket and epic-status share.
   let fence = ''
   for (const line of markdown.replace(/^\uFEFF/u, '').split(/\r?\n/u)) {
-    const f = /^[ \t]*(`{3,}|~{3,})(.*)$/u.exec(line)
+    const f = /^[ \t]*(`{3,}(?=[^`]*$)|~{3,})(.*)$/u.exec(line)
     if (fence !== '') {
       if (f && f[1]![0] === fence[0] && f[1]!.length >= fence.length && /^[ \t]*$/u.test(f[2]!)) fence = ''
     } else if (f) fence = f[1]!

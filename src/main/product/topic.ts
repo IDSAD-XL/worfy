@@ -179,7 +179,7 @@ function markdownLines(markdown: string): { line: string; inFence: boolean }[] {
   let fence = ''
   const lines: { line: string; inFence: boolean }[] = []
   for (const line of markdown.replace(/^\uFEFF/u, '').split(/\r?\n/u)) {
-    const f = /^[ \t]*(`{3,}|~{3,})(.*)$/u.exec(line)
+    const f = /^[ \t]*(`{3,}(?=[^`]*$)|~{3,})(.*)$/u.exec(line)
     if (fence !== '') {
       lines.push({ line, inFence: true })
       if (f && f[1]![0] === fence[0] && f[1]!.length >= fence.length && /^[ \t]*$/u.test(f[2]!)) fence = ''
