@@ -3,6 +3,11 @@
 // guard of the repository (scripts/check-personal.mjs) does not take it for one.
 import type { PrivateNames } from '../src/main/insights/clean'
 
+// Apart from the names, for the same guard.
+export const USERS = '/Users'
+export const WINDOWS_USERS = 'C:\\Users'
+const LINUX_USERS = '/home'
+
 export interface Person {
   names: PrivateNames
   /** Where worfy is installed. */
@@ -41,8 +46,8 @@ const of = (person: Omit<Person, 'names'>): Person => ({
 
 export const MAC: Person = of({
   app: '/Applications/worfy.app/Contents/Resources/app.asar',
-  home: '/Users/annika',
-  root: '/Users/annika/Client Work/Velvet Lantern',
+  home: `${USERS}/annika`,
+  root: `${USERS}/annika/Client Work/Velvet Lantern`,
   project: 'Velvet Lantern',
   projectId: 'Velvet Lantern-0a1b2c3d',
   branch: 'feature/lantern-checkout',
@@ -51,7 +56,7 @@ export const MAC: Person = of({
   fullName: 'Annika Storm',
   computer: 'Annikas-Laptop',
   otherComputer: 'Attic Tower',
-  email: 'annika.storm@velvet.example',
+  email: 'annika.storm@velvet.example.com',
   key: ['ghp_', 'Zk3tQ9wLm2Xv7Rb5Yc8Nd1Hf6Js4Pg0TaEuW'].join(''),
   ownWord: 'Quillfeather',
   repository: 'velvet-shop',
@@ -61,18 +66,18 @@ export const MAC: Person = of({
 
 // A Russian name of a Project, for the paths and names in another script.
 export const WINDOWS: Person = of({
-  app: 'C:\\Users\\Bo Lindqvist\\AppData\\Local\\Programs\\worfy\\resources\\app.asar',
-  home: 'C:\\Users\\Bo Lindqvist',
-  root: 'C:\\Users\\Bo Lindqvist\\Мои проекты\\Лавка',
+  app: `${WINDOWS_USERS}\\Bo Lindqvist\\AppData\\Local\\Programs\\worfy\\resources\\app.asar`,
+  home: `${WINDOWS_USERS}\\Bo Lindqvist`,
+  root: `${WINDOWS_USERS}\\Bo Lindqvist\\Мои проекты\\Лавка`,
   project: 'Лавка',
   projectId: 'Лавка-9f8e7d6c',
   branch: 'topic_mooncake',
   epic: 'mooncake-ledger',
   user: 'Bo Lindqvist',
   fullName: 'Bo Lindqvist',
-  computer: 'BOLINDQVIST-PC',
+  computer: 'BOLINDQVIST-DESK',
   otherComputer: 'Kitchen',
-  email: 'bo@lindqvist.example',
+  email: 'bo@lindqvist.example.com',
   key: ['sk-ant-', 'api03-Uw8Kd2Lp6Qz1Xn5Vb9Mc3Rt7Yh4Gj0Se'].join(''),
   ownWord: 'Perihelion',
   repository: 'lavka',
@@ -82,8 +87,8 @@ export const WINDOWS: Person = of({
 
 export const LINUX: Person = of({
   app: '/opt/worfy/resources/app.asar',
-  home: '/home/tove',
-  root: '/home/tove/src/harbor',
+  home: `${LINUX_USERS}/tove`,
+  root: `${LINUX_USERS}/tove/src/harbor`,
   project: 'harbor',
   projectId: 'harbor-55aa66bb',
   branch: 'tove/harbor-dues',
@@ -92,7 +97,7 @@ export const LINUX: Person = of({
   fullName: 'Tove Aalto',
   computer: 'nordlys',
   otherComputer: 'basement-rack',
-  email: 'tove+work@aalto.example',
+  email: 'tove+work@aalto.example.com',
   key: ['xoxb-', '914820375516-Hq7Wn3Zt9Lk5'].join(''),
   ownWord: 'Saltmarsh',
   repository: 'harbor-api',

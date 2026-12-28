@@ -217,6 +217,7 @@ folder:
 | `link` (folder) | `machine.json`, `linked.json`, `settings.json`, `secrets.json` and `link.log` | `src/main/link/` ([Link](link.md)) |
 | `logs` (folder) | `process-gone.jsonl` and `hang-<time>-<pid>.txt` | See [Diagnostics](#diagnostics) |
 | `diagnostics` (folder) | `app.log`, `main-thread.log` and `renderer-frames.log` with their rotated files, and the `cpu-<time>-main.cpuprofile` and `cpu-<time>-renderer.cpuprofile` of each CPU profile recorded | See [Diagnostics](#diagnostics) |
+| `insights` (folder) | Only while the address of a server is set: `day.json`, the count of worfy's own errors of today, and `outbox/<day>-<id>.json`, the daily Reports that wait to be sent; mode 0600, no name, path or secret of the person | `src/main/insights/` (see [Diagnostics](#diagnostics)) |
 
 `secrets.json` has its own read and write, also atomic and with the same set-aside, because its error messages must not
 quote the file: it holds the private key and the outgoing tokens. Its mode is 0600, in a folder of mode 0700.
@@ -329,6 +330,29 @@ it becomes `app.log.1`, the older files move up to `.3`, and the oldest goes. Wh
 once on the console and runs without it. While another program holds one of the files (Windows), the lines go on into
 `app.log`, and at most the oldest file is lost. A native crash of main, `console.log` lines and what a second start prints before
 it quits are not in it.
+
+#### The daily Report
+
+worfy can sum up its own errors of a day in one file, a Report. It is off: worfy counts nothing and makes no file until the
+address of a server is set, today only with the variable `WORFY_INSIGHTS_URL` in the environment worfy starts from. A
+dev run and a build with uncommitted changes take only an address of the same computer. Nothing is sent: the files wait in
+`insights/outbox/` of the data folder, one per day by UTC, at most 30 and none older than 14 days.
+
+A Report counts the same error once, with its number of times, the first and last build and up to three examples of at most
+300 characters. The errors are the records of `app.log`, the Autopilot stops that are an error (a stop by you, by the
+Limits or because the Tickets are done is none), the processes that ended, and the tasks that blocked the main thread 10
+times a day or once for more than 2 seconds. The 50 most frequent stay, and the file is at most 64 KB.
+
+Two computers give the same error the same fingerprint, 16 hex digits made of what is the same everywhere: the reason, the
+functions of worfy in the stack, or the text without what differs. For that, and before anything is written, each text is
+cleaned: first by [Masking](masking.md) with every category and your own words, then worfy replaces
+
+- the names of Projects and their ids, repositories, branches, Epics, your user name and the name in git, the computers;
+- every path but the places in worfy's own code, every URL, host, email and long id;
+- quoted texts, words in another script than Latin, the names of documents.
+
+A text that could not be cleaned is left out, and so are the lines of a time when git did not name the branches. Some of your
+words can still pass: English words that worfy printed without quotes and that are none of the names above.
 
 #### A failed start
 
@@ -493,7 +517,7 @@ diagnostics on this page has no branch by system, and their files go to the data
 #### On a Linked machine
 
 The memory figure is always that of the screen's own Machine: its channels are `local`, and a Linked machine never
-reaches them. Each Machine writes its own `app.log`, `process-gone.jsonl` and `link.log`, and no IPC channel reads them. The
+reaches them. Each Machine writes its own `app.log`, `process-gone.jsonl` and `link.log`, counts only its own errors for its Report, and no IPC channel reads any of it. The
 `diagnostics` channels are `local` too: Settings → Diagnostics shows the blocks and long frames of the screen's own
 Machine, a window showing a Linked machine writes its long frames and its errors to its own Machine's logs, and a Linked machine can
 neither write a line nor record a profile.
@@ -550,6 +574,10 @@ neither write a line nor record a profile.
 | `src/main/window.ts` | Reports a failed page load of the first window as step `loadURL` or `loadFile`. |
 | `src/main/diagnostics/process-gone.ts` | `installProcessGone` subscribes to `render-process-gone` and `child-process-gone`, as the first step after `ready`. |
 | `src/main/diagnostics/app-log.ts` | `openAppLog`, the first step of the start after the single-instance lock: the form of a record, what is left out of it, the counts, and `onAppLogRecord`. |
+| `src/main/insights/index.ts` | `startInsights`: whether the errors are counted, and from where. |
+| `src/main/insights/collect.ts`, `src/main/insights/outbox.ts` | The count of the day and its end; the files, their size, number and age. |
+| `src/main/insights/clean.ts`, `src/main/insights/names.ts` | What is taken out of a text, and where the names come from. |
+| `src/shared/insights/schema.ts`, `src/shared/insights/fingerprint.ts` | The form of a Report, shared with the server, and how an error is recognized. |
 | `src/main/diagnostics/console-tee.ts`, `src/main/diagnostics/uncaught-log.ts` | Where its records come from: the copy of main's console, shared with the link journal, and what main did not catch. |
 | `src/main/storage/rotating-file.ts` | The file that rotates by size, shared with the link journal. |
 | `src/renderer/diagnostics/window-errors.ts` | The errors of a window and their send to main; installed once in `src/renderer/main.tsx`, called by `ErrorBoundary`. |
@@ -584,6 +612,10 @@ the test. Each step that asks the app gets at most 3 seconds. The pure parts are
   file that cannot be written or rotated, what stays out of it, and the log next to the link journal.
 - `test/contract/uncaught-log.test.ts`: an unhandled rejection in a real Node, in Electron's mode for main.
 - `test/contract/main-app-log-wiring.test.ts`: only the first worfy over a data folder writes the log.
+- `test/unit/insights-clean.test.ts`, `test/unit/insights-collect.test.ts`: nothing of an invented person is left in a text or in
+  the bytes of a file; the count over a restart and the end of a day; what could not be cleaned.
+- `test/unit/insights-start.test.ts`: without an address no file and no subscription; the names read from real repositories.
+- `test/unit/insights-fingerprint.test.ts`, `test/unit/insights-schema.test.ts`: one error on two computers; the limits.
 - `test/unit/window-errors.test.tsx`: each source of a window's errors sends once, and what it leaves out.
 - `test/unit/process-gone.test.ts`: the record, what stays out of it, the cut to 500 lines, and that the start subscribes
   before the first window.

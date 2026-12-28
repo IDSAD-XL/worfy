@@ -5,6 +5,7 @@
 // In this order:
 // 1. The places in worfy's own code, `<app>/out/main/index.js:12:3`, lose the folder and stay (`out/…`, `src/…`). Only
 //    those under the folder this worfy runs from: a Project may have a `src/` of its own.
+//    A quoted text with escaped quotes in it goes whole: once a path or a key is replaced, nobody can tell its end.
 // 2. Masking with every category and the own words of every Project (src/shared/masking/engine.ts).
 // 3. What a pattern knows and Masking leaves in a text on purpose: a secret cut short, an email cut short, a URL whole,
 //    an IPv6 address, the name of a Linked machine.
@@ -55,7 +56,7 @@ function spellings(folder: string): string[] {
   if (bare.length < 2) return []
   const slashed = bare.replaceAll('\\', '/')
   const encoded = encodeURI(slashed)
-  // As a URL has it, on either system: file:///Users/x, file:///C:/x.
+  // As a URL has it, on either system: file:///x, file:///C:/x.
   const address = `file://${encoded.startsWith('/') ? '' : '/'}${encoded}`
   const all = [bare, slashed, bare.replaceAll('\\', '\\\\'), address, encoded, bare.replaceAll(' ', '\\ ')]
   // Claude Code names the folder of a Project's transcripts so: `-Users-user-Shop`.

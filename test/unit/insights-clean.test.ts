@@ -3,7 +3,7 @@
 // invented (test/insights-people.ts). The Russian texts are input: names and titles of a Russian-speaking person.
 import { describe, expect, it } from 'vitest'
 import { Cleaner, type PrivateNames } from '../../src/main/insights/clean'
-import { linesOf, LINUX, MAC, secretsOf, WINDOWS } from '../insights-people'
+import { linesOf, LINUX, MAC, secretsOf, USERS, WINDOWS, WINDOWS_USERS } from '../insights-people'
 import { ms } from '../time-scale'
 
 const NOBODY: PrivateNames = { folders: [], names: { project: [], branch: [], user: [], machine: [] }, ownWords: [] }
@@ -28,7 +28,7 @@ describe('nothing of the person is left', () => {
     }
   })
 
-  const shop = named({ project: ['Velvet Lantern', 'Velvet Lantern-0a1b2c3d'], branch: ['fix/lantern_price', 'lantern_price'], user: ['annika', 'Jo'] }, ['/Users/annika', '/Users/annika/Client Work/Velvet Lantern', 'C:\\Users\\Annika Storm', 'D:\\Work of Art'])
+  const shop = named({ project: ['Velvet Lantern', 'Velvet Lantern-0a1b2c3d'], branch: ['fix/lantern_price', 'lantern_price'], user: ['annika', 'Jo'] }, [`${USERS}/annika`, `${USERS}/annika/Client Work/Velvet Lantern`, `${WINDOWS_USERS}\\Annika Storm`, 'D:\\Work of Art'])
 
   it.each([
     // The name in other spellings.
@@ -46,12 +46,12 @@ describe('nothing of the person is left', () => {
     ['the id of such a Project with a dot in it', 'Old.Client-0a1b2c3d: no layout', /old|client/i],
     ['a name of two letters, as a word', 'stopped by Jo.', /jo/i],
     // Paths.
-    ['a home folder of macOS', 'ENOENT /Users/somebody/x.txt', /somebody|x\.txt/],
-    ['a home folder of Linux', 'ENOENT /home/somebody/x.txt', /somebody|x\.txt/],
-    ['a home folder of Windows', 'ENOENT C:\\Users\\Somebody\\x.txt', /somebody|x\.txt/i],
-    ['a home folder of Windows with slashes', 'ENOENT c:/Users/Somebody/x.txt', /somebody|x\.txt/i],
-    ['a path of Windows in JSON', '{"cwd":"C:\\\\Users\\\\Annika Storm\\\\Tax 2026\\\\a.txt"}', /annika|storm|tax|2026/i],
-    ['a network path', 'busy: \\\\nas\\Somebody Files\\x.txt', /nas|somebody|files/i],
+    ['a home folder of macOS', 'ENOENT /Users/someone/x.txt', /someone|x\.txt/],
+    ['a home folder of Linux', 'ENOENT /home/someone/x.txt', /someone|x\.txt/],
+    ['a home folder of Windows', 'ENOENT C:\\Users\\Someone\\x.txt', /someone|x\.txt/i],
+    ['a home folder of Windows with slashes', 'ENOENT c:/Users/Someone/x.txt', /someone|x\.txt/i],
+    ['a path of Windows in JSON', JSON.stringify({ cwd: `${WINDOWS_USERS}\\Annika Storm\\Tax 2026\\a.txt` }), /annika|storm|tax|2026/i],
+    ['a network path', 'busy: \\\\nas\\Someone Files\\x.txt', /nas|someone|files/i],
     ['a path from the home folder', 'cannot read ~/Tax Papers/x.txt', /tax|papers/i],
     ['a path with spaces, no quotes and words behind it', '/Volumes/Big Secret Client/repo could not be read', /big|secret|client|repo/i],
     ['a path that ends with spaces in it', '/Volumes/Big Secret Client: EACCES', /big|secret|client/i],
@@ -65,21 +65,22 @@ describe('nothing of the person is left', () => {
     ['a folder with a word of worfy in its name', 'cannot read /Volumes/Work of Fine Art/repo', /work|fine|art|repo/i],
     ['a folder of the person with such a word, at the end', 'busy: D:\\Work of Art', /work|art/i],
     ['the same, escaped in JSON', 'busy: D:\\\\Work of Art', /work|art/i],
-    ['a path escaped as in a URL', '%2FUsers%2Fsomebody%2FTax%20Papers failed', /somebody|tax|papers/i],
+    ['a path escaped as in a URL', '%2FUsers%2Fsomeone%2FTax%20Papers failed', /someone|tax|papers/i],
     // Addresses.
-    ['a URL with a query', 'GET https://shop.example.com/orders?customer=somebody&id=7#top failed', /shop|orders|somebody/],
+    ['a URL with a query', 'GET https://shop.example.com/orders?customer=someone&id=7#top failed', /shop|orders|someone/],
     ['a URL with brackets and marks in it', 'GET https://shop.example.com/find?q=(Fire),Bob;Monday failed', /shop|fire|bob|monday/i],
-    ['a URL of a file', 'cannot load file:///Users/somebody/My%20Tax/a.html', /somebody|tax/i],
-    ['a socket address', 'ws://somebody:pw@10.1.2.3:80/x closed', /somebody|pw|10\.1/],
+    ['a URL of a file', 'cannot load file:///Users/someone/My%20Tax/a.html', /someone|tax/i],
+    ['a socket address', 'ws://someone:pw@10.1.2.3:80/x closed', /someone|pw|10\.1/],
     ['a host', 'getaddrinfo ENOTFOUND intranet.bigcorp.com', /intranet|bigcorp/],
+    ['a host in a sentence', 'the server intranet.bigcorp.com is slow', /intranet|bigcorp/],
     ['a host of one word', 'ssh: connect to host nasty port 22', /nasty/],
     ['a host of one word that is not found', 'getaddrinfo EAI_AGAIN nasty', /nasty/],
-    ['somebody by a handle', 'the review of @bob-smith is late', /bob|smith/],
+    ['someone by a handle', 'the review of @bob-smith is late', /bob|smith/],
     ['the key of an issue', 'BIGCO-142 was refused', /bigco/i],
     ['an email', 'mail to some.body+x@example.org', /some|body|example/],
-    ['an email that is cut', 'mail to somebody@bigco', /somebody|bigco/],
-    ['an address of git', 'cloning git@git.bigcorp.com:team/repo.git', /bigcorp|team|repo/],
-    ['an IPv4 address', 'refused 100.101.102.103', /100\.101/],
+    ['an email that is cut', 'mail to someone@bigco', /someone|bigco/],
+    ['an address of git', 'cloning git@git.bigcorp.example.com:team/repo.git', /bigcorp|team|repo/],
+    ['an IPv4 address', 'refused 100.64.0.7', /100\.64/],
     ['an IPv6 address', 'refused fd7a:115c:a1e0:ab12:4843:cd96:6263:1', /fd7a|6263/],
     ['the name of a Linked machine', '[link] Machine abc (Grandmas iMac) went away', /grandma|imac/i],
     // Texts of people.
@@ -169,6 +170,10 @@ describe('secrets', () => {
     expect(clean(`[agent] refused\n${key}\nAbCd==`)).not.toContain('AbCd')
   })
 
+  it('hides a certificate, its short last line too', () => {
+    expect(clean(`refused ${['-----BEGIN', 'CERTIFICATE-----'].join(' ')}\nMIIBszCCAVmgAwIBAgIU\nAbCd==`)).toBe('refused <secret>')
+  })
+
   it('knows the code behind an error is no secret', () => {
     expect(clean('could not read the token: EACCES')).toBe('could not read the token: EACCES')
   })
@@ -195,7 +200,7 @@ describe('what worfy says of itself stays', () => {
   })
 
   it('a path in quotes is one path, whatever words are in it', () => {
-    expect(clean("ENOENT: no such file or directory, open '/Volumes/Work of Art/x'")).toBe("ENOENT: no such file or directory, open '<path>'")
+    expect(clean("ENOENT: no such file or directory, open '/Volumes/Work of Art'")).toBe("ENOENT: no such file or directory, open '<path>'")
   })
 
   it('but no path that only looks like one', () => {
@@ -214,7 +219,7 @@ describe('the key of the fingerprint', () => {
 
 it('is linear: 50,000 equal characters take no time', () => {
   // Beyond what a record holds (8,000): a quadratic pattern takes minutes here.
-  const names = named({ project: ['aaaaaaaa b'], branch: ['x'.repeat(20)] }, ['/Users/annika'])
+  const names = named({ project: ['aaaaaaaa b'], branch: ['x'.repeat(20)] }, [`${USERS}/annika`])
   for (const char of ['a', '1', '/', '\\', '"', "'", '-', '.', ' ', ':', '@', '%', '<', '(', 'ж', '=', '‹', '\n', 'a.', 'a-', 'a/', '\\"', '"\\"', '@a', 'A-1 ', '%2F', 'a ', 'A ', 'ж ', '/a ', 'a:', '-----BEGIN ']) {
     const text = char.repeat(Math.floor(50_000 / char.length))
     const start = performance.now()

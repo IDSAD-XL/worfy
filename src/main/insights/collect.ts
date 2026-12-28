@@ -20,6 +20,7 @@ import { autopilotStop, fingerprintOf, FINGERPRINT_RULES, isErrorStop, logError,
 import { CONTEXT_LINES_MAX, errorGroupSchema, ERRORS_MAX, EXAMPLES_MAX, LABEL_MAX, outboxReportSchema, TEXT_MAX, type ErrorGroup, type OutboxReport } from '../../shared/insights/schema'
 import { PlaceholderTable } from '../../shared/masking/placeholders'
 import { APP_LOG_FILE, parseAppLog, type AppLogRecord } from '../diagnostics/app-log'
+import { parseProcessGoneLine } from '../diagnostics/process-gone'
 import { blockLogFiles, parseBlockLine } from '../perf/watchdog'
 import { readJsonFile } from '../storage/json-file'
 import { Cleaner, type PrivateNames } from './clean'
@@ -82,14 +83,8 @@ interface Waiting {
   firstBuild: number | null
 }
 
-const processGoneSchema = z.object({
-  time: z.iso.datetime(),
-  /** Electron's own words, as process-gone.ts writes them. */
-  process: z.string().regex(/^[\w ?.-]{1,80}$/),
-  reason: z.string().regex(/^[\w ?.-]{1,80}$/),
-  exitCode: z.int().nullable().optional(),
-  build: z.union([z.string(), z.number()]).optional(),
-})
+/** What Electron calls a kind of process and a reason; process-gone.ts writes no other words. */
+const WORD_OF_ELECTRON = /^[\w ?.-]{1,80}$/
 
 /** A file as text; empty when it cannot be read: a log that is not there has no lines. */
 const textOf = (file: string): Promise<string> => readFile(file, 'utf8').catch(() => '')
@@ -378,17 +373,13 @@ export class Collector {
 
   private addProcessGone(day: CountedDay, log: string): void {
     for (const line of log.split(/\r?\n/)) {
-      let gone: z.infer<typeof processGoneSchema> | undefined
-      try {
-        gone = processGoneSchema.safeParse(JSON.parse(line)).data
-      } catch {
-        continue
-      }
-      if (gone === undefined || dayOf(Date.parse(gone.time)) !== day.day) continue
+      const gone = parseProcessGoneLine(line)
+      const at = gone === null ? NaN : Date.parse(gone.time)
+      if (gone === null || Number.isNaN(at) || dayOf(at) !== day.day || !WORD_OF_ELECTRON.test(gone.process) || !WORD_OF_ELECTRON.test(gone.reason)) continue
       const identity = processGone(gone.process, gone.reason)
       const build = gone.build === undefined ? day.lastBuild : numberOfBuild(gone.build)
       const example = `${gone.process}: ${gone.reason}, exit code ${gone.exitCode ?? 'unknown'}`
-      if (identity !== null) this.add(day, identity, { count: 1, firstBuild: build, lastBuild: build, at: Date.parse(gone.time), example })
+      if (identity !== null) this.add(day, identity, { count: 1, firstBuild: build, lastBuild: build, at, example })
     }
   }
 

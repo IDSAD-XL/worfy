@@ -115,7 +115,7 @@ describe('the Report of a day', () => {
 
   it('has the processes that ended and the blocks of that day only', async () => {
     const gone = (time: number, process: string, reason: string, more = {}): string => JSON.stringify({ time: new Date(time).toISOString(), process, reason, exitCode: 5, ...more })
-    writeFileSync(join(folder, 'process-gone.jsonl'), [gone(NOON, 'GPU', 'crashed', { build: '3500' }), gone(NOON, 'GPU', 'clean-exit'), gone(NOON - DAY, 'GPU', 'crashed'), '{"time":"2026-12-28', ''].join('\n'))
+    writeFileSync(join(folder, 'process-gone.jsonl'), [gone(NOON, 'GPU', 'crashed', { build: '3500' }), gone(NOON, 'GPU', 'clean-exit'), gone(NOON - DAY, 'GPU', 'crashed'), gone(NOON, 'of Annika: x', 'crashed'), '{"time":"now","process":"GPU","reason":"crashed","exitCode":1}', '{"time":"2026-12-28', ''].join('\n'))
     const block = (label: string, ms: number, at = NOON): string => blockLine({ at, label, ms })
     writeFileSync(join(folder, 'diagnostics', 'main-thread.log'), [...Array<string>(9).fill(block('few', 300)), block('long', 2_100), ...Array<string>(6).fill(block('many', 300)), ...Array<string>(20).fill(block('before', 300, NOON - DAY)), 'x'].join('\n'))
     writeFileSync(join(folder, 'diagnostics', 'main-thread.log.1'), Array<string>(4).fill(block('many', 400)).join('\n'))
