@@ -253,7 +253,7 @@ export function ItemCard({ item, focus, openOnly }: { item: WindowItem; focus: b
       <ItemMeta item={item} />
       <ItemSource item={item} />
       {note === null ? null : (
-        <div className="w-asst-source" data-testid="assistant-item-note">
+        <div className="w-asst-source w-asst-source--note" data-testid="assistant-item-note">
           <Icon name="clock" size={12} />
           <span>{note}</span>
         </div>

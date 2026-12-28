@@ -114,7 +114,7 @@ function ProposalCard({ proposal }: { proposal: WindowProposal }): ReactElement 
         <span className="w-asst-item__since w-mono">{shortTime(proposal.createdAt)}</span>
       </div>
       {proposal.scheduleThere === true ? (
-        <div className="w-asst-source">
+        <div className="w-asst-source w-asst-source--note">
           <Icon name="clock" size={12} />
           <span>A Schedule of {worksOn(home) ?? 'the other machine'}: look at it and accept it there</span>
         </div>
@@ -549,7 +549,8 @@ function Composer({ on }: { on: boolean }): ReactElement {
         ref={field}
         rows={1}
         aria-label="Message to Assistant"
-        placeholder={!on ? `Assistant is off on ${worksOn(home) ?? 'this machine'}` : (hint ?? 'Ask Assistant, or tell it what to change…')}
+        placeholder={!on ? `Assistant is off on ${worksOn(home) ?? 'this machine'}` : (hint === null ? 'Ask Assistant, or tell it what to change…' : `${worksOn(home)}: read-only access`)}
+        title={hint ?? undefined}
         disabled={!writable}
         value={draft}
         onChange={(event) => setDraft(event.target.value)}

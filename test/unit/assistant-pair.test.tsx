@@ -131,7 +131,8 @@ describe('the states of the second Machine', () => {
         held.push(button.getAttribute('aria-label') ?? button.textContent!.trim())
         await act(async () => fireEvent.click(button))
       }
-      if (tab === 'chat') expect(screen.getByRole<HTMLTextAreaElement>('textbox')).toMatchObject({ disabled: true, placeholder: READ_ONLY })
+      const box = screen.getByRole<HTMLTextAreaElement>('textbox')
+      expect([box.disabled, box.placeholder, hintOf(box)]).toEqual([true, 'Mac: read-only access', READ_ONLY])
     }
     expect([...new Set(held)].sort()).toEqual(['Dislike', 'Dismiss', 'Like', 'New chat', 'Prepare', 'Show again', 'Snooze', 'Update now'])
     // Nothing reached main but what the section tells of by itself.

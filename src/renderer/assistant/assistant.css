@@ -344,6 +344,19 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* What the item says of itself is read whole: it wraps where the line of a source is cut. */
+.w-asst-source--note {
+  align-items: flex-start;
+  line-height: 15px;
+}
+.w-asst-source--note > .w-asst-icon {
+  flex: none;
+  margin-top: 1.5px;
+}
+.w-asst-source--note > span:first-of-type {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .w-asst-data {
   margin-left: auto;
   flex: none;
@@ -797,6 +810,10 @@
   font-size: 10px;
   font-weight: 700;
   vertical-align: 1px;
+}
+/* As the actor's mark beside it, before the words of the line. */
+.w-asst-journal__text > .w-asst-chip--machine {
+  margin-right: 4px;
 }
 .w-asst-who[data-who='worfy'] {
   background: var(--surface-raised);
