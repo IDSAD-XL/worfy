@@ -25,7 +25,7 @@ import { LinkedWaits } from '../../src/main/assistant/window/linked'
 import { memoryWindowState, type WindowStateStore } from '../../src/main/assistant/window/store'
 import { AssistantWindow, ITEM_GONE, MARK_ON_ITS_WAY, MarkLost, WAKE_RETRY_MS } from '../../src/main/assistant/window/view'
 import { assistantHandlers } from '../../src/main/ipc/assistant'
-import { assistantHomeHandlers } from '../../src/main/ipc/assistant-home'
+import { assistantHomeHandlers, NOT_READ_THERE } from '../../src/main/ipc/assistant-home'
 import { createLinkIpc, LinkPeer } from '../../src/main/link/ipc-adapter'
 import type { ActionJournalLine } from '../../src/shared/assistant/actions'
 import { ITEM_LINE_MAX, type AttentionEvent, type AttentionItem, type AttentionState } from '../../src/shared/assistant/attention'
@@ -36,6 +36,7 @@ import type { AccessLevel } from '../../src/shared/ipc/link'
 import { noAnswer } from '../../src/shared/ipc/linked'
 import { BY_HAND, leaks, maskedSessions, TOKEN } from '../masked-sessions'
 import { removeTestTree } from '../remove'
+import { ms } from '../time-scale'
 
 vi.mock('electron', () => ({
   app: { on: () => undefined, isPackaged: false, getAppPath: () => '/', getVersion: () => '0.0.0' },
@@ -125,6 +126,8 @@ interface Served {
   journal: ActionJournalLine[]
   /** Whether the attention core of the PC runs. */
   running: boolean
+  /** The Projects whose items cannot be read there now. */
+  unreadable: Set<string>
   masking: ReturnType<typeof maskedSessions>
   projectsChanged: Set<() => void>
 }
@@ -216,7 +219,7 @@ async function pair() {
   mac.record = { partner: PC, home: MAC, on: true, version: 1 }
   pc.record = { partner: MAC, home: MAC, on: true, version: 1 }
 
-  const served: Served = { rules: new Map(), journal: [], running: true, masking: maskedSessions(pc.dir), projectsChanged: new Set() }
+  const served: Served = { rules: new Map(), journal: [], running: true, unreadable: new Set(), masking: maskedSessions(pc.dir), projectsChanged: new Set() }
   const pcDuties = new Duties({ now: pc.now, store: memoryFileStore(assistantMemoryPath(pc.dir)), projects: () => pc.projects.map((project) => project.id) })
   const pcSection = sectionOf(pc, {}, pcDuties, memoryWindowState())
   const adapter = await createLinkIpc({
@@ -228,7 +231,18 @@ async function pair() {
             now: pc.now,
             record: () => pc.record,
             servesPair: () => true,
-            core: () => (served.running ? pc.core : null),
+            core: () =>
+              served.running
+                ? {
+                    items: (scope) => {
+                      if (scope !== null && served.unreadable.has(scope)) throw new Error('EACCES: permission denied')
+                      return pc.core.items(scope)
+                    },
+                    mark: (scope, id, state) => pc.core.mark(scope, id, state),
+                    close: (scope, id, by) => pc.core.close(scope, id, by),
+                    subscribe: (listener) => pc.core.subscribe(listener),
+                  }
+                : null,
             projects: () => pc.projects,
             followProjects: (listener) => {
               served.projectsChanged.add(listener)
@@ -432,6 +446,35 @@ describe('the items of both Machines in one list', () => {
     expect(world.served.projectsChanged.size).toBe(1)
     world.wire.drop()
     expect(world.served.projectsChanged.size).toBe(0)
+  })
+
+  it('a Project the PC cannot read costs its own items alone: the last known stay, marked, wake nobody and lose no Snooze, and are read again a minute later', async () => {
+    const quiet = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const world = await pairWithItem()
+    const waits = world.pc.core.ingest(question('sess-4'))!
+    await vi.waitFor(() => expect(world.items()).toHaveLength(2), { timeout: ms(10_000) })
+    await world.section.snooze(world.id, 'hour')
+    world.served.unreadable.add(DOCS)
+    const own = world.pc.core.ingest(question('sess-5', { projectId: SHOP }))!
+    const [shop, unread] = [own, waits].map((item) => idOn(PC, digestOf(item.id)))
+    await vi.waitFor(() => expect(world.find(shop!)).toBeDefined(), { timeout: ms(10_000) })
+    expect(world.partner.notRead()).toEqual([idOn(PC, DOCS)])
+    expect(world.section.view().items.map((item) => [item.id, item.unavailable === true]).sort()).toEqual([[shop, false], [unread, true]].sort())
+    expect([shop!, unread!, world.id, idOn(PC, DOCS), idOn(PC, SHOP), idOn(PC, 'not-known-here')].map((id) => world.partner.away(id))).toEqual([false, true, true, true, false, true])
+    world.clock.now += HOUR
+    world.section.tick()
+    expect(world.snoozes()).toHaveLength(1)
+    expect((world.planner.evaluate() as AssistantWake).items.map((item) => item.id)).toEqual([shop])
+    await expect(world.section.item(unread!, 'dismiss')).rejects.toThrow(NOT_READ_THERE)
+    expect(quiet.mock.calls.filter(([line]) => String(line).includes(`the items of ${DOCS} could not be read`))).toHaveLength(1)
+    // Readable again: no event tells of it, the look of each minute does.
+    world.served.unreadable.clear()
+    world.partner.look()
+    await vi.waitFor(() => expect(world.partner.notRead()).toEqual([]), { timeout: ms(10_000) })
+    expect([unread!, world.id, idOn(PC, DOCS)].map((id) => world.partner.away(id))).toEqual([false, false, false])
+    world.section.tick()
+    await vi.waitFor(() => expect(world.pc.stateOf(world.own.id)).toBe('new'), { timeout: ms(10_000) })
+    quiet.mockRestore()
   })
 
   it('a refused read keeps the last items, marked; access given back, they are read again', async () => {
@@ -784,6 +827,18 @@ describe('what leaves the other Machine', () => {
     const sent = JSON.stringify(answer)
     for (const secret of [raw, ...items.flatMap((item) => [item.id, ...(item.condition === undefined ? [] : [item.condition])]), DEMO, 'five_hour']) expect(sent).not.toContain(JSON.stringify(secret).slice(1, -1))
     expect(answer.items.map((item) => item.revision)).toEqual([...world.pc.core.items(SHOP), ...world.pc.core.items(DOCS)].map((item) => digestOf(item.revision)))
+  })
+
+  it('a Project whose items cannot be read there: named, and the others are there; a mark on an item of the others is made', async () => {
+    const quiet = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const world = await pair()
+    const [shop] = [world.pc.core.ingest(question('sess-1', { projectId: SHOP }))!, world.pc.core.ingest(question('sess-2'))!]
+    expect(await answerOf(world)).not.toHaveProperty('notRead')
+    world.served.unreadable = new Set([DOCS, DEMO])
+    const answer = await answerOf(world)
+    expect([answer.projects.map((project) => project.id), answer.notRead, answer.items.map((item) => item.id)]).toEqual([[SHOP, DOCS], [DOCS], [digestOf(shop!.id)]])
+    expect(await world.adapter.call(world.wire.peerOf(MAC, 'all'), 'assistantHome.mark', { itemId: digestOf(shop!.id), from: 'new', to: 'dismissed' }, 'PC')).toEqual({ ok: true, value: { state: 'dismissed' } })
+    quiet.mockRestore()
   })
 
   it('every text with a placeholder in place of what Masking hides: by the Session, by the Project, and split by the cut of a line', async () => {

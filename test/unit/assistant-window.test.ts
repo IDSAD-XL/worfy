@@ -455,7 +455,7 @@ describe('Dismiss, Snooze, Open and Prepare', () => {
   it('the Chat says that the wakes break: which item, with its words as they are, or that they all do', () => {
     const w = world()
     const item = w.core.ingest({ ...question(), text: 'Fix the `cut` [link](https://example.com)' })!
-    for (const itemId of [item.id, 'gone', null]) w.window.noteWakeRun({ reason: 'urgent', outcome: 'failed', text: null, stuck: { itemId } })
+    for (const itemId of [item.id, 'gone', null]) w.window.noteWakeRun({ reason: 'urgent', outcome: 'failed', text: null, stuck: { itemId, next: 'sooner' } })
     w.window.noteWakeRun({ reason: 'urgent', outcome: 'failed', text: null, stuck: null })
     const texts = w.window.view().conversation.map((message) => message.text)
     expect(texts).toEqual([expect.stringContaining('tell you of `` Fix the `cut` [link](https://example.com) ``.'), expect.stringContaining('tell you of one item.'), expect.stringContaining('several times in a row')])

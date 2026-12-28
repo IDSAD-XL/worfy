@@ -203,6 +203,24 @@ describe('the reads', () => {
     expect(mac.world.file?.snapshot.rules.map((each) => each.projectId)).toEqual([DOCS])
   })
 
+  it('a Project whose items could not be read there keeps those known; one that went takes them with it; each look reads again until it could', async () => {
+    const mac = await read(['one'])
+    mac.items.changedThere(PC)
+    await mac.answer(snapshot([], { notRead: [DOCS] }))
+    mac.pauseOver()
+    expect([mac.shown(), mac.away(), mac.items.notRead(), mac.items.away(`${PC}/one`), mac.world.asked.length]).toEqual([['one'], true, [FAR], true, 0])
+    mac.items.look()
+    expect(mac.world.asked).toHaveLength(1)
+    await mac.answer(snapshot([itemOf('two')]))
+    mac.pauseOver()
+    expect([mac.shown(), mac.away(), mac.items.notRead()]).toEqual([['two'], false, []])
+    mac.items.look()
+    expect(mac.world.asked).toHaveLength(0)
+    mac.items.changedThere(PC)
+    await mac.answer(snapshot([], { projects: [{ id: 'new', name: 'new' }], notRead: ['new'] }))
+    expect([mac.shown(), mac.world.file?.snapshot.items]).toEqual([[], []])
+  })
+
   it.each([
     ['startedAt', snapshot([itemOf('one', { startedAt: 9e15 })])],
     ['lastAt', snapshot([itemOf('one', { lastAt: 9e15 })])],

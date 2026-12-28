@@ -88,10 +88,10 @@ export function appJoinedItems(core: Pick<WindowCore, 'items'>): ReturnType<Wind
   return reads.all(core, [null, ...appJoinedProjects().map((project) => project.id)])
 }
 
-/** The scopes the last appJoinedItems() left out: those whose file could not be read. */
-export const appJoinedLeftOut = (): (string | null)[] => reads.leftOut()
+/** The scopes the last appJoinedItems() left out, for their file could not be read, and those the other Machine could not read. */
+export const appJoinedLeftOut = (): (string | null)[] => [...reads.leftOut(), ...appPartnerItems().notRead()]
 
-/** Whether it left out any. */
+/** Whether it left out any of this Machine. The other one is read again by PartnerItems.look(), once a minute. */
 export const appJoinedUnread = (): boolean => reads.leftOut().length > 0
 
 /** Whether an item may be old, or missing from appJoinedItems() though it is there. */

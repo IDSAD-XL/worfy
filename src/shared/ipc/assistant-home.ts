@@ -26,6 +26,8 @@ export const partnerItemsSchema = z.object({
   projects: z.array(z.object({ id: z.string().min(1), name: z.string() })),
   /** In every state the attention core keeps. */
   items: z.array(attentionItemSchema.extend({ startedAt: moment, lastAt: moment.optional(), updatedAt: moment })),
+  /** The Projects among `projects` whose items could not be read now, so none of them is in `items`; absent: every one was read, or a worfy before worfy-polish 566. */
+  notRead: z.array(z.string()).optional(),
   /** The rules of the Projects' settings (`assistantRules`); a Project whose settings could not be read is not among them. */
   rules: z.array(z.object({ projectId: z.string(), rules: z.array(projectRuleSchema) })),
   /** What was done about these items in the last 14 days, oldest first. */
