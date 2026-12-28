@@ -550,6 +550,16 @@ git -C "$T/fork repo" config remote.upstream.url "$T/gone.git"
 npf "$T/fork-work"
 [ "$rc" -eq 1 ] && [[ "$last" == "BLOCKED: fetch of upstream failed: "* ]] \
     && ok "base upstream/main and upstream does not answer -> BLOCKED: fetch of upstream failed" || bad "fork, dead upstream: exit $rc, out: ${out:0:900}"
+# Two remotes, one named like the first part of the other: the longer one is the remote of the base.
+git -C "$T/fork repo" config remote.upstream.url "$T/up.git"
+for r in up up/team; do
+    git -C "$T/fork repo" config "remote.$r.url" "$T/up.git"
+    git -C "$T/fork repo" config "remote.$r.fetch" "+refs/heads/*:refs/remotes/$r/*"
+done
+nprofile '"pr-green-ci"' '"up/team/main"'
+npf "$T/fork-work"
+[ "$rc" -eq 0 ] && [[ "$out" == *"up/team/main: $up_sha "* ]] && [[ "$out" == *"git fetch up/team main:main "* ]] \
+    && ok "base up/team/main beside a remote up -> the remote is up/team" || bad "remote up/team: exit $rc, out: ${out:0:900}"
 printf '%s\n' "$n_json" >"$T/n.json"
 
 # 5. A broken profile (invalid JSON) — exit 2, not GO.
