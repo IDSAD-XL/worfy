@@ -230,7 +230,7 @@ import { MAX_RETRIES } from '../../shared/agent/continue-plan'
 import type { AgentEvent, QueueSnapshot, SessionState } from '../../shared/agent/events'
 import { turnFailureKind, type TurnFailure } from '../../shared/agent/turn-failure'
 import { Claims, statusKey, type TicketStatusRead } from '../../shared/autopilot/claims'
-import { leavesCutOffWave, resumableAfter, runCheckpoint, type KnownClaim, type RunCheckpoint, type UnheldTicket } from '../../shared/autopilot/checkpoint'
+import { leavesCutOffWave, leftBy, leftOvers, runCheckpoint, type KnownClaim, type LeftOver, type RunCheckpoint, type UnheldTicket } from '../../shared/autopilot/checkpoint'
 import { budgetWindows, listsWindows, STORED_LIMITS_VENDOR, type VendorLimits } from '../../shared/autopilot/budget-window'
 import { autoApprovalChatLine, type Judged } from '../../shared/autopilot/auto-approval-summary'
 import { guardDenyFields, type GuardRefusal } from '../../shared/autopilot/guard-deny'
@@ -975,6 +975,54 @@ const unreadClaims = (run: Run, nums: readonly number[], lines: readonly Journal
 /** Those of `nums` whose claim `claims`, from the journals, does not name. */
 const claimUnknown = (nums: readonly number[], claims: readonly KnownClaim[] = []): number[] => nums.filter((num) => !claims.some((each) => Number(each.ticket) === num))
 
+/**
+ * What is left on an Epic the run is not on (`left`), by a read of the statuses at its start (worfy-polish ticket 535). A Ticket whose
+ * claim no journal knows, left by a Force stop in the middle of a Wave say, is told by the claim it has now: one that a person makes
+ * while this run is on its own Epic is then theirs, and the next run of that Epic does not take the Ticket. `lines` tell it to
+ * the journal (checkpoint.ts, RunCheckpoint.others). One done, blocked or open again is not left any more, and one whose
+ * worktree branch could not be read stays as it was.
+ */
+function readLeft(left: LeftOver, tickets: WorkflowModel['tickets']): { left: LeftOver; lines: JournalEventFields[] } {
+  const lines: JournalEventFields[] = []
+  const claims = [...(left.claims ?? [])]
+  const gone = new Set<string>()
+  for (const num of new Set(claimUnknown([...left.resumable, ...(left.marks ?? []).map((mark) => mark.ticket)].map(Number), left.claims))) {
+    const status = statusIn(tickets, left.epic, num)
+    if (status === null || status.unread || status.read.state === null) continue
+    lines.push(...statusLine(num, status.read, false))
+    if (status.read.state === 'claimed') claims.push({ ticket: ticketNumber(num), claim: statusKey(status.read) })
+    else gone.add(ticketNumber(num))
+  }
+  return { left: { ...left, resumable: left.resumable.filter((ticket) => !gone.has(ticket)), ...(claims.length === 0 ? {} : { claims }) }, lines }
+}
+
+/** The marks of `left`, as the state names them. */
+const marksLeft = (left: LeftOver): SideEffectsMark[] => (left.marks ?? []).map((mark) => ({ epic: left.epic, ticket: Number(mark.ticket), actions: [...mark.actions] }))
+
+/** `left` with Ticket `num` of `epic` in it, which a person gave back by Checked, include. */
+function leftWith(left: readonly LeftOver[], epic: string, num: number): LeftOver[] {
+  const ticket = ticketNumber(num)
+  const there = left.find((each) => each.epic === epic) ?? { epic, resumable: [] }
+  return [...left.filter((each) => each.epic !== epic), { ...there, resumable: [...new Set([...there.resumable, ticket])] }]
+}
+
+/**
+ * The run begins the Epic it is on: it takes along what the runs before left there (`left`), those of its Tickets that are still
+ * theirs (claims.ts), and reads the statuses for the first time: a status from before the run is not a change of it. Answers the
+ * lines of the claims it reads first (firstClaims).
+ */
+function takeAlong(run: Run, left: LeftOver | undefined, tickets: WorkflowModel['tickets']): JournalEventFields[] {
+  run.resume = (left?.resumable ?? []).map(Number)
+  run.given = run.resume
+  // Another claim than the one the runs before knew is somebody's.
+  for (const { ticket, claim } of left?.claims ?? []) run.claims.know(Number(ticket), claim)
+  statusChanges(run, tickets)
+  const marked = run.marks.filter((mark) => mark.epic === run.epic).map((mark) => mark.ticket)
+  const lines = firstClaims(run, claimUnknown([...run.resume, ...marked], left?.claims))
+  checkIn(run, left?.unheld ?? [])
+  return lines
+}
+
 /** Ticket `num` is not held any more (Run.held): a Wave took it, or it is somebody's, closed or open again. */
 function unhold(run: Run, num: number): void {
   if (run.held.delete(num)) setIncluded(run, (run.cycle.included ?? []).filter((each) => each !== num))
@@ -1260,8 +1308,12 @@ class Run {
   given: readonly number[] = []
   /** Whose each Ticket of the Epic is: fed with each read of the statuses, the Waves and the ends of their work (worfy-polish ticket 511). */
   claims = new Claims()
-  /** The lines of the claims the start read of Tickets the run before left, by no journal known: this run's begins with them (firstClaims). */
-  firstClaims: JournalEventFields[] = []
+  /** The lines of the claims the start read of Tickets the run before left, by no journal known: this run's begins with them (firstClaims, readLeft). */
+  firstClaims: { fields: JournalEventFields; epic: string }[] = []
+  /** What the runs before left on the other Epics, by the start's read (readLeft): the next run of each takes it (worfy-polish ticket 535). */
+  left: LeftOver[] = []
+  /** The marks a person gave back while this run started, before it had read them (Autopilot.includeInNext): `epic/number`. */
+  readonly checkedAtStart = new Set<string>()
   /** The Tickets as last read, by statusChanges or for a decision of the cycle, which writes no statuses (Autopilot.readAndFeed). */
   read: WorkflowModel['tickets'] = []
   /**
@@ -1484,6 +1536,8 @@ export class Autopilot {
   private readonly takeOvers = new Map<string, () => void>()
   /** The last stopped state of each Project, also after its run is gone. */
   private readonly last = new Map<string, AutopilotState>()
+  /** What is left on each Epic but that of the last stopped state (AutopilotState.left): of the last run, or read from the journals at the start of the app. */
+  private readonly left = new Map<string, readonly LeftOver[]>()
   /** The last answer of deps.harnessDrift for each Project (AutopilotState.harnessBehind). */
   private readonly harness = new Map<string, HarnessBehind | null>()
   /** The Runs a restart of the app cut off that wait for Resume or Discard, by Project (worfy-continuity ticket 06). */
@@ -1519,8 +1573,8 @@ export class Autopilot {
       const cut = this.cutOffs.get(projectId)
       if (cut !== undefined) return this.cutOffState(projectId, cut, harnessBehind)
       const last = this.last.get(projectId)
-      if (last !== undefined) return { ...last, harnessBehind }
-      return {
+      if (last !== undefined) return this.withLeft({ ...last, harnessBehind })
+      return this.withLeft({
         projectId,
         epic: null,
         status: 'stopped',
@@ -1534,9 +1588,16 @@ export class Autopilot {
         ticketsInWork: 0,
         harnessBehind,
         revision: this.revision,
-      }
+      })
     }
     return this.snapshot(run)
+  }
+
+  /** `state` of a stopped run with what is left on the Epics it is not of (AutopilotState.left); absent without any. */
+  private withLeft(state: AutopilotState): AutopilotState {
+    const { left: _before, ...rest } = state
+    const left = (this.left.get(state.projectId) ?? []).flatMap((each) => (each.epic === state.epic || each.resumable.length === 0 ? [] : [{ epic: each.epic, tickets: each.resumable.map(Number) }]))
+    return left.length === 0 ? rest : { ...rest, left }
   }
 
   /**
@@ -1587,23 +1648,38 @@ export class Autopilot {
   }
 
   /**
-   * What the Project's last run left for the next one: the Epic it stopped on and its resumable Tickets. Read from the
-   * journals (deps.pastRuns, resumableAfter of checkpoint.ts: a cut-off run leaves none); from the last stopped state
-   * in memory without them, or when they cannot be read.
+   * What the Project's runs left for the next run of each Epic (worfy-polish ticket 535). Read from the journals
+   * (deps.pastRuns, leftOvers of checkpoint.ts: a cut-off run leaves none); from the last stopped state and what is left
+   * beside it in memory without them, or when they cannot be read.
    */
-  private async leftOver(projectId: string): Promise<{ epic: string | null; resumable: readonly number[]; unheld?: readonly UnheldTicket[]; claims?: readonly KnownClaim[]; unknownSideEffects?: readonly SideEffectsMark[] | undefined } | undefined> {
-    const remembered = this.last.get(projectId)
-    if (this.deps.pastRuns === undefined) return remembered
+  private async leftOver(projectId: string): Promise<LeftOver[]> {
+    if (this.deps.pastRuns === undefined) return this.remembered(projectId)
     try {
-      // Newest first as read; resumableAfter wants them in the order they ran.
-      const left = resumableAfter([...(await this.deps.pastRuns(projectId))].reverse())
-      if (left === null) return undefined
-      const marks = (left.marks ?? []).map((mark) => ({ epic: left.epic, ticket: Number(mark.ticket), actions: [...mark.actions] }))
-      return { epic: left.epic, resumable: left.resumable.map(Number), ...(left.unheld === undefined ? {} : { unheld: left.unheld }), ...(left.claims === undefined ? {} : { claims: left.claims }), ...marksField(marks) }
+      // Newest first as read; leftOvers wants them in the order they ran.
+      return leftOvers([...(await this.deps.pastRuns(projectId))].reverse())
     } catch (error) {
       console.warn(`[autopilot] ${projectId}: could not read the journals for the resumable Tickets`, error)
-      return remembered
+      return this.remembered(projectId)
     }
+  }
+
+  /** What the memory of this launch says is left on each Epic: the last stopped state, and what is left on the others. */
+  private remembered(projectId: string): LeftOver[] {
+    const last = this.last.get(projectId)
+    const marks = last?.unknownSideEffects ?? []
+    const marksOn = (epic: string): Pick<LeftOver, 'marks'> => {
+      const own = marks.filter((mark) => mark.epic === epic)
+      return own.length === 0 ? {} : { marks: own.map((mark) => ({ ticket: ticketNumber(mark.ticket), actions: mark.actions })) }
+    }
+    const others = (this.left.get(projectId) ?? []).filter((each) => each.epic !== last?.epic)
+    const epics = [...new Set([...others.map((each) => each.epic), ...marks.map((mark) => mark.epic)])].filter((epic) => epic !== last?.epic)
+    return [
+      ...(last === undefined || last.epic === null ? [] : [{ epic: last.epic, resumable: last.resumable.map(ticketNumber), ...marksOn(last.epic) }]),
+      ...epics.map((epic) => {
+        const { marks: _known, ...left } = others.find((each) => each.epic === epic) ?? { epic, resumable: [] }
+        return { ...left, ...marksOn(epic) }
+      }),
+    ]
   }
 
   /** Whether a run of the Project goes on (or is starting). */
@@ -1663,22 +1739,23 @@ export class Autopilot {
       starting.run = run
       // The Wave the last Force stop of this Epic interrupted goes along with the first Wave (worfy-week tickets 17, 18).
       // A run over named Tickets takes only those of its list, and keeps the rest resumable (ADR-0091).
-      const last = await this.leftOver(projectId)
+      const lefts = await this.leftOver(projectId)
       if (this.quitting) throw new Error(QUITTING_MESSAGE)
-      run.resume = last?.epic === epic ? [...last.resumable] : []
-      run.given = run.resume
-      // The marks the Run before left open on this Epic stay, until Checked, include (worfy-continuity ticket 07).
+      // The marks the Runs before left open stay, those of other Epics too, until Checked, include (worfy-continuity ticket 07).
       // One given back while they were read is not among them (includeInNext).
-      const open = last?.epic === epic ? (last.unknownSideEffects ?? []).filter((mark) => mark.epic === epic && run.cycle.included?.includes(mark.ticket) !== true) : []
-      run.marks = open.map((mark) => ({ ...mark, actions: [...mark.actions] }))
+      run.marks = lefts.flatMap(marksLeft).filter((mark) => !run.checkedAtStart.has(`${mark.epic}/${mark.ticket}`))
+      const others = lefts.filter((left) => left.epic !== epic).map((left) => readLeft(left, model.tickets))
+      run.left = others.map((each) => each.left)
+      for (const each of run.checkedAtStart) {
+        const at = each.lastIndexOf('/')
+        if (each.slice(0, at) !== epic) run.left = leftWith(run.left, each.slice(0, at), Number(each.slice(at + 1)))
+      }
+      run.firstClaims = [
+        ...takeAlong(run, lefts.find((left) => left.epic === epic), model.tickets).map((fields) => ({ fields, epic })),
+        ...others.flatMap(({ left, lines }) => lines.map((fields) => ({ fields, epic: left.epic }))),
+      ]
       const named = options.tickets
       if (named !== undefined) run.carried = run.resume.filter((num) => !named.includes(num))
-      // Another claim than the one the runs before knew is somebody's.
-      if (last?.epic === epic) for (const { ticket, claim } of last.claims ?? []) run.claims.know(Number(ticket), claim)
-      // The first read of the statuses: a status from before the run is not a change of it.
-      statusChanges(run, model.tickets)
-      if (last?.epic === epic) run.firstClaims = firstClaims(run, claimUnknown([...run.resume, ...run.marks.map((mark) => mark.ticket)], last.claims))
-      if (last?.epic === epic) checkIn(run, last.unheld ?? [])
       if (this.deps.limits !== undefined) run.limits = new LimitsWait(this.deps.limits, projectId)
       if (this.deps.retry !== undefined) run.retry = new TurnRetry(this.deps.retry, projectId)
       // Opened before the Orchestrator goes unattended: its Session starts with the run's TMPDIR and git environment.
@@ -1812,7 +1889,7 @@ export class Autopilot {
       ...(account === null ? {} : { account }),
       ...facts.autoApproval,
     })
-    for (const fields of run.firstClaims) await this.append(run, journal, fields, run.epic)
+    for (const { fields, epic } of run.firstClaims) await this.append(run, journal, fields, epic)
     return journal
   }
 
@@ -2163,8 +2240,8 @@ export class Autopilot {
       run.earlierCounts = waveTicketCounts(run)
       run.waveTickets.clear()
       run.narrowJournaled.clear()
-      run.resume = []
-      run.given = []
+      // What a person gave back on it, and its marks, are for the next run of it (worfy-polish ticket 535).
+      for (const num of run.cycle.included ?? []) run.left = leftWith(run.left, run.epic, num)
       // One merged with its done mark still to come was claimed to the end, and the next Epic has a Ticket of its number too.
       run.held.clear()
       run.checkedIn.clear()
@@ -2177,9 +2254,12 @@ export class Autopilot {
       run.cycle = initialCycle(next.epic, undefined, { maxContinuations: this.ceiling() })
       run.continuation = null
       await this.write(run, { kind: 'epic-started', index: next.index + 1, of: run.queue.length })
-      // The Epic's first read of the statuses: a status from before the run reached it is not a change.
-      statusChanges(run, model.tickets)
-      await this.feed(run, { type: 'start', tickets: model.tickets, resume: [] })
+      // What earlier runs left on this Epic goes along as at the start of a run of it (worfy-polish ticket 535).
+      const left = run.left.find((each) => each.epic === next.epic)
+      run.left = run.left.filter((each) => each !== left)
+      for (const fields of takeAlong(run, left, model.tickets)) await this.write(run, fields)
+      this.holdForTasks(run)
+      await this.feed(run, { type: 'start', tickets: model.tickets, resume: oursOf(run, run.resume) })
       return true
     }
   }
@@ -2537,7 +2617,7 @@ export class Autopilot {
     // Newest first as read: the newest is the Run that may be cut off, the older ones say what it was given.
     const [newest, ...older] = runs
     const aliveAt = newest?.[0] === undefined ? null : await this.aliveAt(projectId, newest[0].run)
-    const checkpoint = newest === undefined ? null : runCheckpoint(newest, { before: resumableAfter([...older].reverse()), aliveAt })
+    const checkpoint = newest === undefined ? null : runCheckpoint(newest, { before: leftOvers([...older].reverse()), aliveAt })
     return newest === undefined || checkpoint === null ? null : { checkpoint, events: newest }
   }
 
@@ -2567,9 +2647,11 @@ export class Autopilot {
     if (last === null || this.quitting) return
     const { checkpoint, events } = last
     if (checkpoint.cutOff === null) {
+      this.rememberLeft(projectId, leftBy(checkpoint))
       this.rememberMarks(projectId, checkpoint)
       return
     }
+    this.rememberLeft(projectId, checkpoint.others)
     const cut: CutOffRun = { checkpoint, events, message: null }
     // A person stopped it before the restart: it ends here, whenever that was, and nobody has to decide on it.
     if (checkpoint.stopping !== null) return this.endStopped(projectId, cut, checkpoint.stopping)
@@ -2889,6 +2971,7 @@ export class Autopilot {
       run.resume = resume
       run.given = resume
       run.carried = checkpoint.carried.map(Number)
+      run.left = [...checkpoint.others]
       run.marks = marks
       run.continuedFrom = { after, events: cut.events, cut }
       run.restoredWait = checkpoint.waiting
@@ -2923,7 +3006,7 @@ export class Autopilot {
         // Its last read of the statuses is its journal's: what changed while the app was away is the Run's.
         for (const { ticket, claim } of checkpoint.claims) run.claims.know(Number(ticket), claim)
         const changed = continuedStatuses(run, cut.events, model.tickets)
-        changed.push(...firstClaims(run, claimUnknown([...resume, ...run.carried, ...run.marks.map((mark) => mark.ticket)], checkpoint.claims), changed))
+        changed.push(...firstClaims(run, claimUnknown([...resume, ...run.carried, ...run.marks.filter((mark) => mark.epic === run.epic).map((mark) => mark.ticket)], checkpoint.claims), changed))
         checkIn(run, checkpoint.unheld)
         for (const fields of changed) await this.write(run, fields)
         for (const mark of added) await this.write(run, { kind: 'unknown-side-effects', ticket: ticketNumber(mark.ticket), actions: [...mark.actions] }, mark.epic)
@@ -3015,6 +3098,16 @@ export class Autopilot {
   }
 
   /**
+   * At the start of the app (worfy-polish ticket 535): what the Project's runs left on each Epic goes into its state (withLeft),
+   * so the button of an Epic with nothing but such Tickets is active after a restart too. Not over a state of this launch.
+   */
+  private rememberLeft(projectId: string, left: LeftOver[]): void {
+    if (this.runs.has(projectId) || this.last.has(projectId)) return
+    this.left.set(projectId, left)
+    if (this.state(projectId).left !== undefined) this.publish(projectId)
+  }
+
+  /**
    * At the start of the app (worfy-continuity ticket 07): the marks of Unknown side effects the Project's last Run left
    * open, when it is not cut off, go into its stopped state, so the Tickets keep their mark and toast after a restart.
    * Nothing when there is none, or when the Project already has a state of this launch.
@@ -3090,6 +3183,7 @@ export class Autopilot {
     const rest: AutopilotState = { ...last, resumable: epic === last.epic ? [...new Set([...last.resumable, ticket])].sort((a, b) => a - b) : last.resumable }
     delete rest.unknownSideEffects
     this.last.set(projectId, { ...rest, ...marksField(marks) })
+    if (epic !== last.epic) this.left.set(projectId, leftWith(this.left.get(projectId) ?? [], epic, ticket))
     this.includeInNext(projectId, epic, ticket, status)
     this.publish(projectId)
     return this.state(projectId)
@@ -3114,7 +3208,11 @@ export class Autopilot {
       return
     }
     run.marks = run.marks.filter((mark) => !named(mark))
-    if (epic !== run.epic) return
+    if (epic !== run.epic) {
+      run.left = leftWith(run.left, epic, ticket)
+      if (run.done) this.left.set(run.projectId, run.left)
+      return
+    }
     run.checkedIn.add(ticket)
     run.claims.give(ticket)
     if (run.running) await this.feed(run, { type: 'include', ticket })
@@ -3132,7 +3230,11 @@ export class Autopilot {
     const next = this.starting.get(projectId)?.run ?? this.runs.get(projectId)
     if (next === undefined) return
     next.marks = next.marks.filter((mark) => mark.epic !== epic || mark.ticket !== ticket)
-    if (next.epic !== epic) return
+    next.checkedAtStart.add(`${epic}/${ticket}`)
+    if (next.epic !== epic) {
+      next.left = leftWith(next.left, epic, ticket)
+      return
+    }
     next.checkedIn.add(ticket)
     if (status !== null) next.claims.read(ticket, status.read, status.unread)
     next.claims.give(ticket)
@@ -3336,6 +3438,7 @@ export class Autopilot {
     run.stoppedAt = Date.now()
     run.done = true
     if (this.runs.get(run.projectId) === run) this.runs.delete(run.projectId)
+    this.left.set(run.projectId, run.left)
     this.last.set(run.projectId, this.snapshot(run))
     this.publish(run.projectId)
     run.finish()
