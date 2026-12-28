@@ -286,7 +286,7 @@ stop it").
   Request changes need a summary or a comment. The three are one Tab stop, and the arrows choose among those that are active;
 - "2 comments will be posted on 3f2a9c1, exactly as below": each comment with its file and lines and its text. A
   comment the agent wrote and the person did not edit says "by the agent". **Remove** keeps a comment out of this
-  Submit; from the keyboard the focus goes to Remove of the next comment, and after the last to the summary;
+  Submit; from the keyboard the focus goes to the next comment itself, and after the last to the summary;
 - the check of the texts by `review-draft-lint` (workflow traces, AI signature, personal data, length): "Checked: no
   workflow traces, no AI signature, no personal data", or what it found — then Submit is inactive.
 

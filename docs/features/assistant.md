@@ -93,10 +93,13 @@ itself speaks the language of the Guide.
 
 **By the keyboard and with a screen reader.** The tabs are one Tab stop: ← and →, Home and End choose among them. Chat is
 a log: a screen reader reads a new message once, whole, and not the messages that were there when the tab opened. A
-button that goes away with its press gives the focus on: Dismiss of an item to Dismiss of the next one, and after the last
-to the tab; New chat, the cards of changes and the questions to the field to write in; Close of the card in the window to
-the next card, else to the Assistant's rail button; Delete in Settings → Assistant → Memory to the next rule. A press of
-the mouse leaves the focus where it was put, and a focus the user has moved meanwhile stays.
+button that goes away with its press gives the focus on, to a place where one more Enter decides nothing. Dismiss of an
+item gives it to the next item itself, from where Tab reaches its buttons. Every card that asks for a decision (a schedule,
+a change, a permission, a session to prepare), New chat and the last item give it to the field to write in, or to the tab
+while the field is off or holds a text not sent. A button of the card in the window gives it to the text of the next card,
+else to the Assistant's rail button; Delete in Settings → Assistant → Memory to the next rule. A key still held does
+nothing where the focus came to, and a held Enter sends no message. A press of the mouse leaves the focus where it was put,
+and a focus the user has moved meanwhile stays.
 
 **Waits** carries the number of items that wait. From top to bottom:
 

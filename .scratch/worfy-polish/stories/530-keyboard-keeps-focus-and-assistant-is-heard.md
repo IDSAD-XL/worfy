@@ -12,24 +12,22 @@ Kind: pr · Epic: worfy-polish · Ticket: 530 · PR: - · Language: ru
 
 ## 2. Один помощник решает, куда идёт фокус
 
-Code: `src/renderer/theme/kept-focus.ts:77-87` · key lines: 80, 86
+Code: `src/renderer/theme/kept-focus.ts:103-110` · key lines: 106, 108
 
 ```ts
-  useLayoutEffect(() => {
-    const was = held.current
-    if (was === null) return
-    if (canHold(was.control)) {
-      was.row = rowOf(was.control, rows)
-      return
-    }
     // Still held, so nothing else has taken the focus since: `onFocusIn` would have heard of it.
     held.current = null
-    if (!byMouse.current) (inNextRow(was, rows) ?? or(was.control))?.focus()
+    if (byMouse.current) return
+    const next = nextRow(was.row, rows) ?? or(was.control)
+    if (next === null || next === undefined) return
+    moved.current = true
+    next.focus()
   })
 ```
 
-- Что делает: после каждого render-а смотрит, на месте ли кнопка, у которой был фокус. Если она исчезла или стала
-  `disabled`, фокус идёт на такую же кнопку строки, вставшей на её место, а без строк — на запасную цель места.
+- Что делает: код выше выполняется, когда кнопка, у которой был фокус, исчезла или стала `disabled`. Фокус идёт на саму
+  строку, вставшую на её место, а без строк — на запасную цель места. `moved` помнит, что фокус перенесён: повторы той же
+  удержанной клавиши после этого гасятся.
 - Почему здесь: Ticket просит один помощник на все места и не забирать фокус, если человек уже ушёл дальше. Почему мышь
   считается отдельно, записано в «Итоге»: после щелчка клавиши Canvas должны работать дальше.
 - Без него: после каждого Dismiss или Pass пришлось бы идти к списку заново.
@@ -39,20 +37,25 @@ Code: `src/renderer/theme/kept-focus.ts:77-87` · key lines: 80, 86
 
 ## 3. Чат Assistant-а: слышен и не соглашается за человека
 
-Code: `src/renderer/assistant/AssistantPanel.tsx:467-472` · key lines: 469, 472
+Code: `src/renderer/assistant/AssistantPanel.tsx:48-56` · key lines: 55
 
 ```tsx
-  // Accept and Dismiss of a card and the answer to a question take their buttons away. Not to the next one of the same
-  // name: a second Enter would accept or allow what the person has not read.
-  useKeptFocus({ in: '.w-asst-changes, .w-asst-changes__ready, .w-asst-question', or: () => document.querySelector<HTMLElement>('.w-asst-composer textarea') })
-  return (
-    // A log, as the chat of a Session: a screen reader reads each answer once, whole, and not what was there at opening.
-    <div role="log" aria-label="Chat with Assistant" data-testid="assistant-chat">
+/**
+ * Where the focus goes from a card that asked for a decision, of whatever kind, and from the last row of a list: one more
+ * Enter decides nothing there. The message field, while it takes the focus and holds no draft that Enter would send; else
+ * the tab. Only what is marked `data-next-row` hands the focus to its next row, so a new kind of card comes here by itself.
+ */
+function neutralPlace(): HTMLElement | null {
+  const field = document.querySelector<HTMLTextAreaElement>('.w-asst-composer textarea')
+  return field !== null && !field.disabled && field.value === '' ? field : document.querySelector<HTMLElement>('.w-asst-tabs [aria-selected="true"]')
+}
 ```
 
-- Что делает: чат становится live region вида `log`, а фокус после ответа на карточку или вопрос идёт в поле сообщения.
-- Почему здесь: Ticket называет этот файл и образец, чат Session. Карточки и вопросы пришли с tickets 556 и 557.
-- Без него: ответ не был бы прочитан, а второй Enter мог бы разрешить следующую команду, которую человек не видел.
+- Что делает: сюда идёт фокус от любой карточки, которая ждёт решения. Поле с черновиком не подходит: Enter отправил бы
+  его. Сам чат стал live region вида `log`, поэтому ответ читается.
+- Почему здесь: правило стоит у раздела, а не у каждой карточки. На следующий пункт фокус отдаёт только то, что помечено
+  `data-next-row`, поэтому новый вид карточки безопасен без правки.
+- Без него: второй Enter на Accept принял бы следующее расписание, которое человек не прочёл.
 - Требование: [Что делаем, п. 1 и 3](../issues/530-keyboard-keeps-focus-and-assistant-is-heard.md#что-делаем)
 - Риски и пробелы test-ов: test проверяет роль и то, что ответ встаёт в уже стоящую область. Настоящий VoiceOver не
   запускался.
@@ -124,8 +127,7 @@ Code: `src/renderer/pr-review/FinishReviewDialog.tsx:286-296` · key lines: 286,
 - Почему здесь: Ticket называет Verdict и просит `RadioGroup` из `theme/kit`; вкладки Assistant-а так же стали `Tabs`.
 - Без него: роль `radio` обещала бы стрелки, которых нет.
 - Требование: [Что делаем, п. 4](../issues/530-keyboard-keeps-focus-and-assistant-is-heard.md#что-делаем)
-- Риски и пробелы test-ов: вид сверен снимками до и после в обеих темах. Выбранный Verdict не выделен цветом, как и до
-  правки; это записано в «Итоге».
+- Риски и пробелы test-ов: вид сверен снимками до и после в обеих темах.
 
 ## 7. Что сознательно не меняли
 
@@ -134,16 +136,16 @@ Code: `src/renderer/pr-review/FinishReviewDialog.tsx:286-296` · key lines: 286,
 
 ## 8. Как проверено
 
-Новые и изменённые test-ы без правки красные (28 test-ов, exit 1), с правкой — exit 0. Каждое новое правило по одному
-сломано нарочно, и его test упал. `types.sh` и eslint по изменённым файлам — exit 0. Настоящее окно, VoiceOver и e2e не
+Новые и изменённые test-ы без правки красные (28 test-ов первого круга и 18 после review, exit 1), с правкой — exit 0.
+Каждое новое правило по одному сломано нарочно, и его test упал. `types.sh` и eslint по изменённым файлам — exit 0. Настоящее окно, VoiceOver и e2e не
 запускались.
 
 ## Проверить себя
 
-1. Почему после Dismiss в Waits фокус идёт на следующий Dismiss, а после Accept в чате — в поле сообщения?
-   - Ответ: повторный Accept выполнил бы изменение, которое человек не прочёл, поэтому место не называет строк и сразу даёт
-     поле.
-   - Строки: `src/renderer/assistant/AssistantPanel.tsx:467-469`
+1. Почему после Dismiss в Waits фокус идёт на следующий пункт, а не на его Dismiss?
+   - Ответ: пункт без нажатия ничего не делает, а повторный Enter на Dismiss убрал бы то, что человек не прочёл. Карточки с
+     решением не помечены `data-next-row`, поэтому от них фокус идёт в поле или на вкладку.
+   - Строки: `src/renderer/assistant/AssistantPanel.tsx:703-704`
 2. Человек щёлкнул Dismiss мышью. Куда встанет фокус?
    - Ответ: никуда, как раньше: последним было нажатие мыши, и клавиши Canvas продолжают работать.
-   - Строки: `src/renderer/theme/kept-focus.ts:84-86`
+   - Строки: `src/renderer/theme/kept-focus.ts:105`
