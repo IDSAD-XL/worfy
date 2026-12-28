@@ -280,10 +280,11 @@ const LONG_MAP = [
 
 /**
  * The window of the Mind map test: 1440 wide, and 900 high for the main area plus the 28 px footer under it
- * (worfy-layout ticket 03), so the map has the room it had before the footer. In a map too low for the card on
- * either side of a node the card covers it by design (cardPlace, mind-map-layout.ts).
+ * (worfy-layout ticket 03) and the 34 px row of tabs over the Session (worfy-polish ticket 552), so the map has the
+ * room it had before them. In a map too low for the card on either side
+ * of a node the card covers it by design (cardPlace, mind-map-layout.ts).
  */
-const MIND_MAP_WINDOW = { width: 1440, height: 900 + 28 }
+const MIND_MAP_WINDOW = { width: 1440, height: 900 + 28 + 34 }
 
 test('the Mind map keeps long texts inside their nodes, opens the card beside its node and fits again when the window narrows', async () => {
   const launched = await launchApp({ env: { WORFY_DATA_DIR: dataDir, WORFY_CLAUDE_HOME: claudeHome, WORFY_AGENT_SCRIPT: 'product-mind-map' } })

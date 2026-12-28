@@ -624,11 +624,12 @@ test('a caption "Model" or "Permissions" goes when a value would be cut with it,
         await nothingLost(view, width)
       }
     }
-    await sweep(800, 1600)
-    expect([(await shows(model)).caption, (await shows(mode)).caption], 'the captions at 1600 px').toEqual([true, true])
+    // 1600 px of window and the rail of 48 px, which a collapsed sidebar keeps (worfy-polish ticket 554), in steps of 8 px.
+    await sweep(800, 1656)
+    expect([(await shows(model)).caption, (await shows(mode)).caption], 'the captions at 1656 px').toEqual([true, true])
     await expect(view.locator('.w-modes__label')).toBeVisible()
     expect(await changes(), 'widening').toEqual(['picker-permissions on', 'picker-model on', 'modes on'])
-    await sweep(1600, 800)
+    await sweep(1656, 800)
     expect(await changes(), 'widening, then narrowing').toEqual(['picker-permissions on', 'picker-model on', 'modes on', 'modes off', 'picker-model off', 'picker-permissions off'])
     expect(await window.evaluate(() => (globalThis as unknown as { pageErrors: string[] }).pageErrors), 'errors of the page during the resizes').toEqual([])
   } finally {
