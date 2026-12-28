@@ -330,7 +330,7 @@ describe('Review mode', () => {
   })
 
   it('the head moved past the draft: «2 new commits since you started»; Show new commits reads the diff since the draft\'s commit', async () => {
-    preload({ draft: draftOf({ startedOn: HEAD, payload: { body: 'Mine.', comments: [] } }), commits: [HEAD, MIDDLE, NEW_HEAD] })
+    preload({ draft: draftOf({ startedOn: HEAD, payload: { body: 'Mine.', comments: [] } }), commits: [NEW_HEAD, MIDDLE, HEAD] })
     await mountReview({ row: row({ headRefOid: NEW_HEAD }) })
     const bar = await screen.findByTestId('pr-review-new-commits')
     await waitFor(() => expect(bar.textContent).toContain('2 new commits since you started'))
@@ -341,9 +341,22 @@ describe('Review mode', () => {
   })
 
   it('a draft placed on a later commit (anchoredOn): the bar counts from it, the commit its lines are numbered on', async () => {
-    preload({ draft: draftOf({ startedOn: HEAD, anchoredOn: MIDDLE, payload: { body: 'Mine.', comments: [] } }), commits: [HEAD, MIDDLE, NEW_HEAD] })
+    preload({ draft: draftOf({ startedOn: HEAD, anchoredOn: MIDDLE, payload: { body: 'Mine.', comments: [] } }), commits: [NEW_HEAD, MIDDLE, HEAD] })
     await mountReview({ row: row({ headRefOid: NEW_HEAD }) })
     await waitFor(() => expect(screen.getByTestId('pr-review-new-commits').textContent).toContain('1 new commit since you started'))
+  })
+
+  it('the count is of the commits after the draft\'s, not before it: main lists them newest first (worfy-polish 541)', async () => {
+    const older = ['1', '2', '3'].map((digit) => digit.repeat(40))
+    for (const [commits, said] of [
+      [[NEW_HEAD, HEAD, ...older], '1 new commit since you started'],
+      [[NEW_HEAD, ...older, HEAD], '4 new commits since you started'],
+    ] as const) {
+      preload({ draft: draftOf({ startedOn: HEAD, payload: { body: 'Mine.', comments: [] } }), commits: [...commits] })
+      const { view } = await mountReview({ row: row({ headRefOid: NEW_HEAD }) })
+      await waitFor(() => expect(screen.getByTestId('pr-review-new-commits').textContent).toContain(said), { timeout: ms(10_000) })
+      view.unmount()
+    }
   })
 
   it('Ask the agent to add comments on the person\'s draft; while the agent writes, Stop and Take over stop its Session', async () => {
