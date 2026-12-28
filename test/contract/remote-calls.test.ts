@@ -143,6 +143,35 @@ describe('calls on a Linked machine', () => {
     expect(calls.machines().find((machine) => machine.id === bId)).toMatchObject({ sharing: 'no', readOnly: false })
   })
 
+  it('an answer that comes after access went off does not say it is on again (worfy-polish ticket 523)', async () => {
+    const { a, b, calls, aId, bId } = await linkedPair()
+    b.service.settings.set({ projectsAccess: true })
+    await a.service.connect(bId)
+    const infoOf = () => calls.machines().find((machine) => machine.id === bId)
+    await until(calls, () => infoOf()?.sharing === 'yes')
+    const connection = a.service.connectionTo(bId)!
+    const call = connection.call.bind(connection)
+    let answer: (() => void) | undefined
+    connection.call = async (channel, input) => {
+      const result = await call(channel, input)
+      await new Promise<void>((resolve) => (answer = resolve))
+      return result
+    }
+    const late = calls.call(bId, 'remote.echo', { text: 'x' })
+    await vi.waitFor(() => expect(answer).toBeDefined())
+    b.service.settings.setLevel(aId, 'off')
+    await until(calls, () => infoOf()?.sharing === 'no')
+    const off = infoOf()
+    answer!()
+    // The call was let in while access was on: its answer is given.
+    expect(await late).toMatchObject({ ok: true, value: { echoed: 'x' } })
+    expect(infoOf()).toEqual(off)
+    connection.call = call
+    b.service.settings.setLevel(aId, 'all')
+    await until(calls, () => infoOf()?.sharing === 'yes')
+    expect(await calls.call(bId, 'remote.echo', { text: 'y' })).toMatchObject({ ok: true, value: { echoed: 'y' } })
+  })
+
   it('a refusal "access is off" marks the Machine as not sharing, even without its message', async () => {
     const { a, calls, callsOfB, bId } = await linkedPair()
     // B says nothing of its switch this time.

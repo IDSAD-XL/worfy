@@ -122,6 +122,8 @@ interface Tracked {
   sharing: LinkedMachineInfo['sharing']
   /** The level the Linked machine last said; null until it said one. */
   level: AccessLevel | null
+  /** How many times it said its level: an answer to a call from before the last one says nothing of the access now. */
+  told: number
   epoch: number
 }
 
@@ -232,7 +234,7 @@ export class RemoteCalls extends EventEmitter<RemoteCallsEvents> {
     // From here to the call nothing waits: the connection cannot close in between.
     if (connection === undefined) return { ok: false, error: unreachable(channel, record.name) }
     if (gone?.() === true) return { ok: false, error: `${channel}: the window is gone` }
-    const { epoch } = this.track(machine)
+    const { epoch, told } = this.track(machine)
     const write = definition.use !== 'read'
     const counts = write && !renewed.has(channel)
     if (counts) this.countWrite(connection, 1)
@@ -248,7 +250,8 @@ export class RemoteCalls extends EventEmitter<RemoteCallsEvents> {
       if (NO_ANSWER.test(result.error)) return { ok: false, error: noAnswer(channel, record.name) }
       return result
     }
-    this.setSharing(machine, 'yes')
+    // Access went off while the call ran there: its answer came all the same, and the next call is refused.
+    if (this.track(machine).told === told) this.setSharing(machine, 'yes')
     // The answer must fit the channel's output schema, as wrap() holds main's own answers to it.
     const parsed = await definition.output.safeParseAsync(result.value)
     if (!parsed.success) {
@@ -261,7 +264,7 @@ export class RemoteCalls extends EventEmitter<RemoteCallsEvents> {
   private track(id: string): Tracked {
     let tracked = this.tracked.get(id)
     if (tracked === undefined) {
-      tracked = { connection: undefined, received: 0, lost: null, asking: null, waiting: [], sharing: 'unknown', level: null, epoch: 0 }
+      tracked = { connection: undefined, received: 0, lost: null, asking: null, waiting: [], sharing: 'unknown', level: null, told: 0, epoch: 0 }
       this.tracked.set(id, tracked)
     }
     return tracked
@@ -401,6 +404,7 @@ export class RemoteCalls extends EventEmitter<RemoteCallsEvents> {
   private setLevel(id: string, level: AccessLevel): void {
     if (!this.service.isLinked(id)) return
     const tracked = this.track(id)
+    tracked.told++
     const before = tracked.level
     if (before === level) return
     tracked.level = level

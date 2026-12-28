@@ -376,8 +376,8 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
     this.health = new LinkHealth(options.health)
     // loadIdentity read the store already: a file it found unreadable is told now.
     if (typeof secrets.setAside === 'string') this.health.secretsSetAside(secrets.setAside)
-    this.store = new LinkedMachineStore(this.linkDir)
     this.warn = options.warn ?? ((message) => console.warn(message))
+    this.store = new LinkedMachineStore(this.linkDir, this.warn)
     this.settings = new LinkSettings(this.linkDir, { warn: this.warn, linked: () => this.store.list().map((record) => record.id) })
     this.settings.on('changed', (value) => {
       // Off, or another level: the connection's `project` client is destroyed now, and its
