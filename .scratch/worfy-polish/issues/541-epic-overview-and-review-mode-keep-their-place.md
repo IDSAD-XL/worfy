@@ -23,7 +23,9 @@ Source: поиск ошибок 2026-12-28, чтение кода, head `17d0541
 ## Готово, когда
 
 - [ ] Каждый взятый пункт: test, красный без исправления. Пункт, который test-ом не подтвердился, назван в «Итоге» с причиной.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/epic-read.test.ts test/contract/pr-review-draft.test.ts test/contract/pr-review-submit.test.ts test/unit/epic-overview-materials.test.tsx test/unit/epic-overview-view.test.tsx test/unit/review-comments.test.tsx test/unit/review-mode.test.tsx -t "worfy-polish 541|a PDF main refused is asked for again" --repeats 9` exit 0; the same seven files on the src of origin/main: exit 1, 11 red · mac - · 0d2b7b1ded5ef1ebca83db40d860043f3221a669
 - [ ] Страницы docs/features говорят новое поведение.
+  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 0d2b7b1ded5ef1ebca83db40d860043f3221a669
 - [ ] CI PR-а зелёный.
 
 ## Итог
