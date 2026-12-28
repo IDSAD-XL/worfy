@@ -49,6 +49,9 @@ const agent = (id: string, status: 'running' | 'done' = 'running', children: Sub
 const layoutOf = (nodes: readonly LayoutNode[]): Layout => ({ nodes: [...nodes], viewport: { x: 0, y: 0, zoom: 1 } })
 type Trees = ReadonlyMap<string, readonly SubagentInfo[]>
 const FOLDED = {}
+let projects = 0
+/** A Project of its own for each use, a repeated run of a test too: the source keeps its last build per Project. */
+const newProject = (): string => `project-${(projects += 1)}`
 
 /** What the search of each tree is asked, and the places it gives with `search`, in the order of the Layout's Sessions. */
 function placedWith(nodes: readonly LayoutNode[], trees: Trees, search: (moving: readonly Rect[], around: readonly Rect[]) => Offset): { id: string; position: { x: number; y: number } }[] {
@@ -126,6 +129,7 @@ describe('the places of every tree', () => {
     const whole = (range: number): number => Math.round(next() * range)
     let changes = 0
     for (let board = 0; board < 50; board += 1) {
+      const project = newProject()
       let nodes: LayoutNode[] = Array.from({ length: 8 + whole(20) }, (_, n) =>
         node({ id: `n${n}`, x: whole(2400), y: whole(1800), w: 200 + whole(200), h: 80 + whole(200), ...(n % 3 === 0 ? { kind: 'session', data: { sessionId: `s${n}` } } : { kind: 'card' }) }),
       )
@@ -143,7 +147,7 @@ describe('the places of every tree', () => {
           const id = ids[whole(ids.length - 1)]!
           trees.set(id, Array.from({ length: whole(5) }, (_, n) => agent(`${id}-${n}`, next() < 0.3 ? 'done' : 'running', next() < 0.2 ? [agent(`${id}-${n}-child`)] : [])))
         }
-        const built = buildSubagentNodes(`board-${board}`, layoutOf(nodes), new Map(trees), FOLDED)
+        const built = buildSubagentNodes(project, layoutOf(nodes), new Map(trees), FOLDED)
         expect(built.map(({ id, position }) => ({ id, position })), `board ${board}, change ${change}`).toEqual(placedWith(nodes, trees, previousClearShift))
       }
     }
@@ -173,11 +177,25 @@ describe('the work for 30 Sessions and 90 Cards', () => {
     expect(pairs * 20).toBeLessThanOrEqual(before.pairs)
   })
 
+  it('passes a tall Node at once, however many places the other Nodes name along it', () => {
+    const tree: Rect[] = [0, 1, 2, 3, 4].map((n) => ({ x: 356, y: n * 96, w: 260, h: 84 }))
+    const tall: Rect = { x: 300, y: 0, w: 900, h: 4000 }
+    const beside: Rect[] = Array.from({ length: 300 }, (_, n) => ({ x: 2000 + (n % 12) * 340, y: Math.floor(n / 12) * 160 + ((n * 37) % 100), w: 300, h: 120 }))
+    let shift: Offset | undefined
+    const count = distances(() => {
+      shift = clearShift(tree, [...beside, tall])
+    })
+    expect(shift).toEqual(previousClearShift(tree, [...beside, tall]))
+    // Without passing it: one distance for each of the almost 300 lower edges beside it.
+    expect(count).toBeLessThanOrEqual(10)
+  })
+
   it('is no search at all when a Card far away moves: every Node stays the same object', () => {
-    const first = buildSubagentNodes('far', layoutOf(nodes(90_000)), trees, FOLDED)
+    const project = newProject()
+    const first = buildSubagentNodes(project, layoutOf(nodes(90_000)), trees, FOLDED)
     let second: unknown
     const count = distances(() => {
-      second = buildSubagentNodes('far', layoutOf(nodes(90_010)), trees, FOLDED)
+      second = buildSubagentNodes(project,layoutOf(nodes(90_010)), trees, FOLDED)
     })
     expect(second).toBe(first)
     // One distance per tree: how far its own shift reaches.
@@ -185,10 +203,11 @@ describe('the work for 30 Sessions and 90 Cards', () => {
   })
 
   it('is at least 20 times less when a Subagent starts in the first Session', () => {
-    buildSubagentNodes('start', layoutOf(nodes(90_000)), trees, FOLDED)
+    const project = newProject()
+    buildSubagentNodes(project, layoutOf(nodes(90_000)), trees, FOLDED)
     const [id, tree] = [...trees][0]!
     const more = new Map(trees).set(id, [...tree, agent('one-more')])
-    const count = distances(() => void buildSubagentNodes('start', layoutOf(nodes(90_000)), more, FOLDED))
+    const count = distances(() => void buildSubagentNodes(project,layoutOf(nodes(90_000)), more, FOLDED))
     expect(count * 20).toBeLessThanOrEqual(previousWork().distances)
   })
 })
@@ -196,11 +215,12 @@ describe('the work for 30 Sessions and 90 Cards', () => {
 describe('the Nodes kept of a Session', () => {
   it('are those it has now: Subagents that are gone are not held on to', () => {
     const session = node({ id: 'session:one', kind: 'session', data: { sessionId: 'one' } })
-    const build = (project: string, ...ids: string[]) => buildSubagentNodes(project, layoutOf([session]), new Map([['one', ids.map((id) => agent(id))]]), FOLDED)
-    const stays = build('kept', 'a', 'b').find((each) => each.id.endsWith('/a'))
-    expect(build('kept', 'a', 'c').find((each) => each.id.endsWith('/a'))).toBe(stays)
-    const before = build('kept', 'b').find((each) => each.id.endsWith('/b'))
-    build('kept', 'a')
-    expect(build('kept', 'b').find((each) => each.id.endsWith('/b'))).not.toBe(before)
+    const project = newProject()
+    const build = (...ids: string[]) => buildSubagentNodes(project, layoutOf([session]), new Map([['one', ids.map((id) => agent(id))]]), FOLDED)
+    const stays = build('a', 'b').find((each) => each.id.endsWith('/a'))
+    expect(build('a', 'c').find((each) => each.id.endsWith('/a'))).toBe(stays)
+    const before = build('b').find((each) => each.id.endsWith('/b'))
+    build('a')
+    expect(build('b').find((each) => each.id.endsWith('/b'))).not.toBe(before)
   })
 })
