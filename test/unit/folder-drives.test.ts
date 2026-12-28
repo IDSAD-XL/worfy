@@ -9,8 +9,8 @@ import { browseAnswerSchema } from '../../src/shared/ipc/projects'
 /** A Windows computer with the home folder on C: and the repositories on D:. */
 const DISK: Record<string, string[]> = {
   'C:\\': ['Users', 'Windows'],
-  'C:\\Users': ['friend'],
-  'C:\\Users\\friend': [],
+  'C:\\Users': ['user'],
+  'C:\\Users\\user': [],
   'C:\\Windows': [],
   'D:\\': ['work'],
   'D:\\work': ['shop'],
@@ -26,7 +26,7 @@ const fsOf = (silent?: string): BrowseFs => ({
   isFolder: (path) => (path === silent ? new Promise<boolean>(() => undefined) : Promise.resolve(DISK[path] !== undefined)),
   there: async (path) => path === 'D:\\work\\shop\\.git',
 })
-const windows = (path: string | null, silent?: string) => browseFolder(path, { path: win32, fs: fsOf(silent), home: () => 'C:\\Users\\friend', driveWaitMs: 20 })
+const windows = (path: string | null, silent?: string) => browseFolder(path, { path: win32, fs: fsOf(silent), home: () => 'C:\\Users\\user', driveWaitMs: 20 })
 
 describe('the drives of a Windows Machine', () => {
   it('Up, Home and the rows lead to a repository on another drive', async () => {
