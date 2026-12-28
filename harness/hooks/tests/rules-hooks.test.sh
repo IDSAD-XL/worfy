@@ -952,10 +952,12 @@ grep -qF '[gate] green' "$RULES/common.md" 2>/dev/null && bad "common.md: still 
 # bytes common.md had at main cb61059b4, when it carried the table of gate exit codes that the rule on bin/verify
 # replaced. A fixed number, not that file from git: a shallow checkout of CI has no such commit. Growing common.md past
 # it is a decision on what every agent pays for, made by raising this number with the reason, not a side effect.
-COMMON_CEILING=3805
+# 2026-12-28: 3,805 -> 4,075 for the rule on bin/heavy. Every agent starts checks, and it takes one agent that does not
+# know of the queue times fifty to use up the memory of a computer: 72 processes of type checks and lint took 67 GB.
+COMMON_CEILING=4075
 n="$(wc -c <"$RULES/common.md" | tr -d ' ')"
 [ "$n" -gt 0 ] && [ "$n" -le "$COMMON_CEILING" ] && ok "common.md: $n bytes, within the ceiling of $COMMON_CEILING" \
-    || bad "common.md: $n bytes, over the ceiling of $COMMON_CEILING bytes (500 below the 4,305 it had before the rule on bin/verify replaced the table of gate exit codes; every session and subagent pays for each byte — raise the ceiling on purpose, with the reason, or shorten the file)"
+    || bad "common.md: $n bytes, over the ceiling of $COMMON_CEILING bytes (every session and subagent pays for each byte — raise the ceiling on purpose, with the reason, or shorten the file)"
 check_topics "$RULES/shell-claude.md" "${SHELL_TOPICS[@]}"
 # The half of Plain language a recipient writing prose for a person needs (worfy-adaptive-rules 10, RFC B1) is the part
 # writing: its topics are searched there alone (section 5b checks that none of its sentences is left in common.md).
@@ -1555,6 +1557,7 @@ SessionStart||$N/hooks/gh-token-env.mjs"|10
 SubagentStart||$N/hooks/inject-rules.mjs" common|10
 PreCompact||$N/hooks/inject-rules.mjs" compaction|10
 UserPromptSubmit||$N/hooks/stage-lines.mjs"|10
+UserPromptSubmit||$N/hooks/memory-line.mjs"|10
 TaskCompleted||$R/hooks/gate.sh" fast|900
 TeammateIdle||$R/hooks/gate.sh" fast|900
 Stop||$N/hooks/stop.mjs"|900
@@ -1562,6 +1565,7 @@ SubagentStop||$N/hooks/stop.mjs"|900
 Stop||$N/bin/worktree-lock" beat|5
 SessionEnd||$N/bin/worktree-lock" release|5
 PreToolUse|Bash|Monitor|apply_patch|Edit|Write|MultiEdit|NotebookEdit|EnterWorktree|$N/hooks/guard.mjs"|30
+PreToolUse|^(Agent|Task)$|$N/hooks/memory-line.mjs"|10
 PostToolUse|$NOT_READS|$N/hooks/calls.mjs"|5
 PostToolUseFailure|$NOT_READS|$N/hooks/calls.mjs"|5
 EOF

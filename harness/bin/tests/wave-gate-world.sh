@@ -44,7 +44,7 @@ n=0; [ -f "$GATE_DIR/count" ] && read -r n <"$GATE_DIR/count"; n=$((n + 1)); ech
 [ -n "${GATE_LOCK:-}" ] && [ -f "$GATE_LOCK/holder.json" ] && cp "$GATE_LOCK/holder.json" "$GATE_DIR/holder.$n.json"
 [ -f "$GATE_DIR/takeover" ] && bash "$GATE_DIR/takeover"
 lock=none; [ -n "${GATE_LOCK:-}" ] && [ -d "$GATE_LOCK" ] && lock=held
-echo "$n $(git rev-parse HEAD^{tree}) $(ls | tr '\n' ' ') scope=${GATE_SCOPE:-} arg=$1 lock=$lock" >>"$GATE_DIR/log"
+echo "$n $(git rev-parse HEAD^{tree}) $(ls | tr '\n' ' ') scope=${GATE_SCOPE:-} arg=$1 lock=$lock wait=${GATE_LONG_WAIT:-}" >>"$GATE_DIR/log"
 if [ -f "$GATE_DIR/artifacts" ]; then  # what an earlier run left in the tree; then leave a build output and node_modules
   echo "$n leftover=$([ -e build-out/leftover ] && echo yes || echo no) nm=$([ -e node_modules/keep ] && echo kept || echo none)" >>"$GATE_DIR/artifacts.log"
   mkdir -p build-out node_modules && touch build-out/leftover node_modules/keep

@@ -303,6 +303,7 @@ The subfolder of a Project:
 | An uncaught exception in main | The stack on stderr and in `app.log`, then Electron's error box |
 | worfy stopped answering (macOS) | Thread stacks in files, from a script run by hand |
 | How much memory worfy uses | A figure in the popover of the version chip in the footer |
+| The computer runs out of memory while Sessions work | A toast, and a system notification while no worfy window has the focus |
 | The main process was busy for more than 200 ms | One line in a log file in the data folder; a count by day and the newest lines in Settings → Diagnostics |
 | A window took 100 ms or more for one frame | One line in a second log file in the same folder; a count by day and the newest lines in Settings → Diagnostics |
 | A freeze needs its cause | Two CPU profiles, of main and of the window, recorded from Settings → Diagnostics |
@@ -506,6 +507,48 @@ keeps the last value, with one warning until a read succeeds.
 "Memory in the version popover" in Settings → General turns it off, in every open window at once and without a reload. It is on
 by default, also with a settings file written before the setting existed. While it is off, nothing is sampled.
 
+#### When the computer runs out of memory
+
+Agents start type checks, lints and test runs, and many of them at once can take all the memory of the computer. While a
+Session works — a turn runs, or a background task does — worfy reads the free memory every 5 seconds. When it is short, a
+toast in every window says how much is free, which Session uses how much, and the three programs that take the most of it:
+
+```text
+Memory is running out: 4.1 GB of 48.0 GB free. The Orchestrator of demo uses 31.2 GB (tsc ×24, eslint ×12, claude).
+```
+
+- **Interrupt** ends the work of that Session: its turn and its background tasks, those of its agents too. While any of
+  them works it asks first, as [every Interrupt](sessions.md) does, and says how many end. The conversation stays, its
+  queue is held, and the next message goes on in it. An Autopilot run of that Session stops as interrupted and a scheduled
+  run ends as Needs you, also when the agent does not answer: worfy waits 15 seconds and then starts its process again.
+  When nothing ended, another toast says why.
+- **Open** opens the Session, as a click on its notification does.
+
+The toast stays after **Open** and after **Keep working**; it goes with a yes to Interrupt, with its cross, or when the
+memory is enough again. A window that shows a Project of a Linked machine has **Open** alone: it loads the Project of this
+computer, where the toast has both.
+
+While no worfy window has the focus, a system notification "Memory is running out" says it too
+([Notifications](notifications.md)).
+
+The warning comes when less than 15 % of the memory is available in two reads in a row, and goes after three reads with
+20 % or more; between the two nothing changes. It comes once: closed by hand, it stays closed until the next one. It names
+the Session that uses the most, if that is a tenth of the memory or more, and goes over to another one only when the first
+no longer does. When no Session uses that much, another program took the memory, and worfy says nothing. A Session whose
+warning went is not named again for 5 minutes, unless less than 7.5 % is available by then.
+
+"Available" is what a new program can get without another one being swapped out: on macOS the free pages, those of files
+and the purgeable ones, on Linux `MemAvailable`, on Windows the available physical memory. macOS also judges its memory
+itself (`kern.memorystatus_vm_pressure_level`): while it calls it normal, there is no warning, since a small Mac works for
+days with a tenth available.
+
+The read starts no process, and there is no timer while no Session works. Only while the memory is short worfy reads the
+list of processes, at most once in 30 seconds (`ps`; on Windows PowerShell), and on macOS asks `sysctl` with each read
+below 20 %. From a command line only the name of the program is kept, never an argument: the package or the script that
+`node` or `python` runs, and `node` itself when the line does not say for sure. The programs of a Terminal are not
+counted. How the heavy checks of agents take turns, so that it does not come to this, is on
+[Skills, agents and hooks](skills-agents-and-hooks.md#the-queue-of-heavy-checks).
+
 #### Blocks of the main thread
 
 Each time worfy's main process runs JavaScript for more than 200 ms without a break, the window cannot get an answer
@@ -642,6 +685,9 @@ neither write a line nor record a profile.
 | `src/shared/memory.ts` | The sum by process kind, the format and the tooltip. Pure. |
 | `src/shared/ipc/memory.ts`, `src/main/ipc/memory.ts` | The channels `memory.open`, `memory.close` and `memory.changed`, and the count of opens per window. |
 | `src/renderer/memory/AppMemory.tsx`, `src/renderer/memory/useAppMemory.ts` | The figure and its subscription. |
+| `src/main/diagnostics/memory-watch.ts` | The warning of low memory: when it comes and goes, which Session it names, the names of the programs. No Electron. |
+| `src/main/diagnostics/memory-watch-app.ts` | The same over the app: the system's numbers, the list of processes, the Sessions, the notification, and what Interrupt ends. |
+| `src/renderer/memory/MemoryPressure.tsx` | Its toast, over `memory.pressure`, `memory.pressureChanged` and `memory.interrupt`. |
 | `scripts/hang-sample.mjs` | The stacks: `node scripts/hang-sample.mjs <pid> [seconds]`. |
 | `src/main/perf/watchdog.ts` | The labels (`runLabelled`, `labelled`), the watchdog, the log with its rotation, and the count by day. |
 | `src/main/ipc/index.ts` | Runs each IPC call labelled with its channel. |
@@ -685,6 +731,7 @@ the test. Each step that asks the app gets at most 3 seconds. The pure parts are
 - `test/unit/hang-sample.test.ts`: which processes are sampled, the exit codes and the folder, with `ps`, `pgrep` and
   `sample` faked.
 - `test/unit/memory.test.ts`, `test/unit/app-memory.test.tsx`: the sum, the format and the figure.
+- `test/unit/memory-watch.test.ts`, `test/unit/memory-pressure-toast.test.tsx`: the warning of low memory and its toast.
 - `test/unit/main-watchdog.test.ts`: on a test clock, a 250 ms block is written with its label and a 150 ms one is not;
   200 ms against 201 ms on both paths; the label of an IPC call, of a timer, and of a block in an `fs.stat` callback
   after an `await`; `unknown`; a delay with no CPU behind it or over 10 s; the rotation at exactly 1 MiB; the rotated
@@ -701,4 +748,5 @@ the test. Each step that asks the app gets at most 3 seconds. The pure parts are
 - `test/contract/link-access.test.ts`: a Linked machine with full access cannot write a long frame, read the logs or
   record a profile.
 - `test/contract/memory.test.ts`, `test/contract/memory-app.test.ts`: the sampler, the channels and the setting.
+- `test/contract/memory-watch-list.test.ts`: the real list of processes of the system it runs on.
 - `test/e2e/memory.spec.ts`: the figure and the switch in Settings, in real windows.

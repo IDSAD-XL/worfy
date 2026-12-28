@@ -97,10 +97,10 @@ const autopilotStarts: OutcomeRule = (answer, input) => {
 /** A Canvas that cannot be written: `reason`, in the words of the handler, says why and that nothing went. */
 const canvasLost = (reason: string): Outcome => asks(`${reason} Accept once more to remove it all the same: what is not saved of its Canvas is lost.`, { loseCanvas: true })
 
-/** The background tasks that end with a Session (tasksWouldEnd): the yes is to that many of them, and to no more. */
+/** The background tasks that end with a Session, or with an Interrupt of all its work (tasksWouldEnd): the yes is to that many of them, and to no more. */
 function tasksEnd(error: string): Outcome | null {
   const count = Number(/^\d+/u.exec(error)?.[0] ?? 0)
-  return [`closing it`, `a new Orchestrator Session`].some((what) => error === tasksWouldEnd(count, what)) ? asks(`${error} Accept once more to end ${count === 1 ? 'it' : 'them'}.`, { endTasks: count }) : null
+  return [`closing it`, `a new Orchestrator Session`, `this Interrupt`].some((what) => error === tasksWouldEnd(count, what)) ? asks(`${error} Accept once more to end ${count === 1 ? 'it' : 'them'}.`, { endTasks: count }) : null
 }
 
 const linkState: OutcomeRule = noted('problem')
@@ -308,6 +308,7 @@ export const OUTCOMES: Readonly<Record<string, OutcomeRule>> = {
   'link.setKeepAwake': linkState,
   'link.setMachineAccess': linkState,
   'link.setTailscale': linkState,
+  'memory.interrupt': flag('interrupted', 'Nothing of the Session ran.'),
   'orchestrator.newConversation': session,
   'orchestrator.open': session,
   'pinnedCard.set': DONE,
@@ -430,6 +431,7 @@ export const OUTCOMES: Readonly<Record<string, OutcomeRule>> = {
 /** Functions whose question is an error, and what a yes to it is; null for any other error. */
 const QUESTIONS: Readonly<Record<string, (error: string) => Outcome | null>> = {
   'agent.close': tasksEnd,
+  'memory.interrupt': tasksEnd,
   'orchestrator.newConversation': tasksEnd,
   'sessions.close': tasksEnd,
   'projects.remove': (error) => (error.startsWith(CANVAS_NOT_SAVED) ? canvasLost(error) : null),

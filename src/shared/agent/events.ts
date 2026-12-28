@@ -534,7 +534,10 @@ export const agentEvent = z.discriminatedUnion('type', [
     terminalReason: nullableString,
     /** The turn was stopped by agent.interrupt. */
     interrupted: z.boolean(),
-    /** worfy ended the turn before its agent had started (Session.interruptStart): no request was made, so it is no response of the model. */
+    /**
+     * worfy ended the turn before its agent had started (Session.interruptStart), or background tasks between two turns
+     * (Session.stopWork): no request was made, so it is no response of the model.
+     */
     beforeAgent: z.literal(true).optional(),
   }),
   timed({ type: z.literal('state'), state: sessionState, error: nullableString }),

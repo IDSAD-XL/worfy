@@ -23,6 +23,7 @@ import { NodeSessions } from '../../src/main/agent/node-sessions'
 import { Session, SessionRegistry } from '../../src/main/agent/session'
 import { hasExited } from '../../src/main/agent/session/process'
 import { SessionSettingsStore } from '../../src/main/agent/session-settings'
+import { interruptWork } from '../../src/main/diagnostics/memory-watch-app'
 import { LayoutStore } from '../../src/main/layout/store'
 import type { ScheduleApproval } from '../../src/main/schedules/approval'
 import { canvasRunResume, canvasRunSessions, GIVE_BACK_WAIT_MS, ScheduledRuns, type RunStarted } from '../../src/main/schedules/run'
@@ -436,6 +437,22 @@ describe('a scheduled run whose agent left background tasks', () => {
 })
 
 describe('a scheduled run a person interrupted', () => {
+  // "Interrupt" of the warning that the memory runs out ends the background tasks too (worfy-polish ticket 550).
+  for (const works of ['after its turn', 'in a turn that never answers'] as const) {
+    it(`with background tasks, ${works}: Needs you, never Done, and nothing works in the Session they get`, async () => {
+      const first = backgroundTurn()
+      const end = first.findIndex((line) => line.includes('"type": "result"'))
+      const world = await startRun('claude', 'interrupted-tasks', { lines: works === 'after its turn' ? [...first, '{"fake": "wait_message"}'] : [...first.slice(0, end), '{"fake": "wait_release", "name": "never"}', '{"fake": "wait_message"}'] })
+      await vi.waitFor(() => expect(world.session().backgroundTasks()).toHaveLength(2), { timeout: WAIT_MS })
+      if (works === 'after its turn') await resultsCome(world, 1)
+      await settle()
+      expect(world.runs.running(SCHEDULE_ID)).toBe(true)
+      expect(await interruptWork(registry!, world.session().id, 2, 50)).toBe(true)
+      await expectHandedOver(world, 'its turn was interrupted')
+      expect(world.session().backgroundTasks()).toEqual([])
+    })
+  }
+
   for (const vendor of ['claude', 'codex'] as const) {
     it(`${vendor}: the Session is theirs at once, and the next date is free`, async () => {
       const world = await startRun(vendor, 'interrupt')

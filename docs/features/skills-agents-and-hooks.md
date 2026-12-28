@@ -310,6 +310,7 @@ Claude Code runs these commands on its events. The limit is in seconds.
 | `SubagentStart` | `inject-rules.mjs common` | 10 | The common rules, the language of reports and the user's rules |
 | `PreCompact` | `inject-rules.mjs compaction` | 10 | The instructions for the compaction summary, as plain text, in a main Session and in a Subagent; nothing on Codex |
 | `UserPromptSubmit` | `stage-lines.mjs` | 10 | In a Project that keeps Tickets, the `epic-status` lines of the Epics in play, for the Stage line of the status block: the Epic of the current branch (its line names the branch), then Epics with a claimed Ticket, then Epics of local Ticket branches, newest first, whose Ticket is not done; three lines at most. With none of these, the Epics that are not closed, those whose next Ticket is blocked last. One `epic-status --json --with-lines` run gives it all, with the profile from the hook cache (see the guard). Nothing in a Product Session, for a Subagent, or when worfy builds the status block (`WORFY_STATUS_BY_APP=1`, the Orchestrator worfy starts, on Claude Code and Codex alike): then no `epic-status` runs. When `bin/profile` or `epic-status` fails or takes over 2.5 s, nothing and one line on stderr; the slow one is killed |
+| `UserPromptSubmit`, and `PreToolUse` on `Agent\|Task` | `memory-line.mjs` | 10 | While the computer is short of memory, one line: how much is free, and that no new agent starts while others work. It refuses no call; with enough memory it says nothing |
 | `PreToolUse` on `Bash\|Monitor\|apply_patch\|Edit\|Write\|MultiEdit\|NotebookEdit\|EnterWorktree` | `guard.mjs` | 30 | The guard. `apply_patch` is Codex's file edit, which Claude Code does not have: on Codex the guard refuses it to `worfy-reviewer` and `worfy-scout`. The file tools meet the protected areas only; `EnterWorktree` meets the worktree check only, and the command of `Monitor` meets the same checks as a `Bash` command, except the pipe rule and the foreground wait. Every file-tool call now starts node (about 30 ms). A command that merges or pushes (`gh pr merge`, `git push`, a `gh api` write) also needs the profile of its folder: the first such call in a folder runs `bin/profile`, and later calls read its answer from the hook cache, `<gate state>/hook-cache/` (`hooks/hook-cache.mjs`). An answer is used only while the folder's git files (`.git`, `HEAD`, the config), the registry and the profile files are byte for byte the same; a failed or slow run is not kept, nor any answer given while git did not answer for a folder with a `.git` (`bin/profile` then resolves the folder by its own path and says so on stderr), and `CLAUDE_HOOK_CACHE=off` turns the cache off. A folder spelled through a symbolic link is the folder it points to. The guard decides the same with the cache and without it |
 | `PostToolUse`, `PostToolUseFailure` on every tool but `Read`, `Grep` and `Glob` | `calls.mjs` | 5 | The call log, written only: the agent sees nothing and its call is not held. It keeps the last 20 calls of each agent (tool, a hash of the input, the outcome) in `<gate state>/calls/<owner>.jsonl`, where the owner is the Session, or the Session and the `agent_id` of a Subagent. When an agent repeats the same failed call, edits a file back and forth or repeats a pair of calls, it appends `would-hint` on the 3rd repeat and `would-deny` on the 4th to `calls/loops.jsonl` with the start of the command; CI waits (`gh pr checks`, `gh run watch`, `gh run view`) do not count. `bin/loop-log [--since <YYYY-MM-DD>]` prints the `would-deny` cases with their Vendor and `cases: N (revisit at 3)`. Logs older than 7 days are removed, at most once an hour; `loops.jsonl` keeps its last 2000 lines. On Codex `PostToolUse` runs it too (a shell call's outcome there is its output, with no exit code, and does not count as a failure, so a repeated shell call there gives no case; `apply_patch` carries an exit code and counts); `PostToolUseFailure` is Claude Code's. The matcher is a regular expression without lookahead, which Codex reads too. `Read`, `Grep` and `Glob` start no hook process at all, so the log does not see their repeats: an agent that reads the same file again and again gives no case |
 | `TaskCompleted`, `TeammateIdle` | `gate.sh fast` | 900 | The [Gate](gate-and-github.md) |
@@ -436,6 +437,7 @@ the file tools meet too, are described further down:
 | `EnterWorktree` from a Subagent | A Subagent whose folder is inside a worktree under `.claude/worktrees/` is told to work there; one at the root of a main checkout is told to report it, as the orchestrator launches it with isolation `"worktree"`. The main Session passes |
 | An implementer waits for CI | `worfy:implementer` (and `worfy-implementer` on Codex), in `Bash` and in `Monitor`: `gh run watch`, `gh pr checks --watch`, `watch … gh …`, and a `while`, `until`, `for` or `repeat` loop whose condition or body runs `gh pr checks`, `gh pr view`, `gh run view` or `gh run list` (`-R`/`--repo` before the subcommand changes nothing). The orchestrator waits for CI; the implementer finishes at the open PR. One `gh pr view --json mergeStateStatus` passes, and so do the main Session (its foreground waits meet the next row) and the other agents. This rule runs before the pipe rule, so a polling loop with a `\|` (`until gh pr checks 5 … \| grep -qv PENDING; do sleep 30; done`) is refused as a wait for CI. Known limit: a loop over `gh api …/check-runs` or `gh api …/actions/runs`, or over `gh pr status`, passes |
 | A wait in the foreground | The main Session of Claude Code (a Session started with `--agent` too), in a `Bash` call without `run_in_background: true`: `gh run watch`, `gh pr checks --watch`, `watch … gh …`, `land … --watch`, and a `while`, `until`, `for` or `repeat` loop that runs `sleep` when the call's `timeout` is over 120000. The turn lasts as long as the command, and the person's message waits with it. The reason says to run the same command with `run_in_background: true` and end the turn. A substitution is read where the shell runs it, outside single quotes and unescaped, and so are a shell's `-c` script and `eval`'s words; other text in quotes is data. A loop without `sleep`, a `sleep` outside a loop, a Subagent, Codex and `Monitor` pass, and so do a headless run (`claude -p`, `CLAUDE_CODE_ENTRYPOINT` `sdk-cli`) and a Claude Code with background commands off (`CLAUDE_CODE_DISABLE_BACKGROUND_TASKS`). Rule id `foreground-wait`; the rule runs before the pipe rule |
+| A heavy check past the queue | Only while the computer is short of memory: a type check, a lint, a build or a whole test run in `Bash` that does not go through `bin/heavy`. The reason names the free memory and gives the same line with `bin/heavy` before each heavy check in it, or, where the guard cannot place it for sure (a here-document, a nested script), says where to put it (`heavy-queue`) |
 
 The reason gives the right way, such as a temporary commit or `set -o pipefail`. For the first case, quoted text
 that no shell runs is data in any command (`git commit -m "x; git stash pop is refused"` passes); for the second, in a
@@ -554,6 +556,31 @@ id, the agent, the Ticket, the tool, the command cut to 200 characters, the Sess
 header of `guard.mjs`. Without the variable the guard writes nothing. worfy sets it for every Session it starts, on
 Claude Code and on Codex, and Run history shows the refusals of an Autopilot run ([Run history](flight-recorder.md)).
 
+#### The queue of heavy checks
+
+Type checks, lints, builds and whole test runs take gigabytes each, and dozens of agents start them at the same time. The
+Harness lets them run one after another, over all Sessions and Projects of the computer:
+
+- An agent runs such a check as `node "<plugin>/bin/heavy" <command>`; the common rules say so. The [Gate](gate-and-github.md)
+  takes a place for each of its scripts by itself. A check inside a check that has a place takes no second one.
+- **How many run.** The first check always starts. Another one starts when 4 GB are available for it, and 4 GB more for
+  each check that started less than a minute ago and has not taken its memory yet. From one check per 12 GB of memory on
+  (4 on a computer with 48 GB), a quarter of the memory must stay free besides. A computer with free memory is not held up.
+  With up to 16 GB, two checks run at once while the memory is not short, whatever the first one may still take.
+- **While it waits**, it says after 3 seconds, and then every minute, how much memory is free, which checks run now and
+  for how long, and how many wait before it. The oldest goes first. A check is named by its program and script, such as
+  `pnpm lint`, never by a folder, a value of an option or a variable.
+- **A place is free** once the process that took it and its check are gone, however they ended, so nobody cleans up after a
+  kill. After 30 minutes a check no longer counts, so one that hangs keeps nobody out.
+- **The exit code** is the check's own. Without a place in 9 minutes (`--wait <seconds>` sets another limit) the check does
+  not run and the code is 75; the same line started again within 5 minutes goes on from its place in the queue. Of several
+  that gave up with the same line, each takes one of their places, the oldest first.
+- The queue is the folder `heavy-checks` in the Harness home. A folder that cannot be written means no queue, and one line says so.
+
+Short of memory means here what it means for [the warning of the app](storage-and-diagnostics.md#when-the-computer-runs-out-of-memory):
+less than 15 % available, and on macOS its own word that this is not normal. Then the guard refuses a heavy check past the
+queue, `memory-line.mjs` tells the agent, and an Orchestrator starts no new agent of its Wave until one ends.
+
 #### On Windows
 
 The hooks start `profile` as `node <script>`, not by its first line. A rule text shows the plugin root as `C:/…`, and
@@ -584,6 +611,8 @@ the home folder shown as `~` is `USERPROFILE`. The Gate's launcher is on the [Ga
   named, lists the local branches with git, and runs `bin/epic-status --json --with-lines` once: the lines, the Ticket
   states and the line of the current branch's Epic come in one answer. The answer of `bin/profile` comes from the hook
   cache.
+- `harness/bin/heavy` over `harness/lib/heavy-queue.cjs`, the queue of heavy checks, `harness/lib/computer-memory.cjs`, the
+  memory of the computer, and `harness/hooks/memory-line.mjs`. Test: `test/contract/harness-heavy-queue.test.ts`.
 - `harness/hooks/hook-cache.mjs`, the cache of the answers of `bin/profile` that `guard.mjs` and `stage-lines.mjs`
   share.
 - `harness/hooks/after-compact.mjs`, which asks `bin/profile` whether the Project keeps Tickets, git for the worktree

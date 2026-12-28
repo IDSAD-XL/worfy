@@ -37,6 +37,9 @@ The rest of plain language is the rules part `writing`.
   else not green and not done: report its `outcome` and `reason`. Exit `127`: node is not on PATH;
   neither ran. `"outcome": "none"`, or `unverified` with an unregistered project in `reason`: the exit
   code of `commands.verify`, or of its own lint and tests, decides; say the gate did not run.
+- Your own type check, lint, build, whole test run or headless browser waits its turn for memory:
+  `node "${CLAUDE_PLUGIN_ROOT}/bin/heavy" <command>`, timeout 600000. Exit code: the check's; `75`: it
+  did not run, start it again. Not for the gate or single test files.
 - Nothing is "deployed" until the live endpoint has been hit and its answer pasted.
 - A subagent's `file:line` is a claim, not a fact. Re-read the line before repeating it.
 

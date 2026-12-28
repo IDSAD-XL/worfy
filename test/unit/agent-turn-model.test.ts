@@ -70,6 +70,14 @@ describe('the turn: from a message of the person to the next one', () => {
     expect(second?.sections.map((section) => section.origin.kind)).toEqual(['human', 'report'])
   })
 
+  it('background tasks ended between two turns are no section of the turn; an interrupted turn of the agent is one', () => {
+    const ended: AgentEvent = { ...(resultAt(30, true) as Extract<AgentEvent, { type: 'result' }>), beforeAgent: true }
+    const [turn] = agentTurns([init(10), resultAt(20), ended])
+    expect(turn?.sections.map((section) => section.result?.interrupted)).toEqual([false])
+    const [cut] = agentTurns([init(10), resultAt(20), init(25), resultAt(30, true)])
+    expect(cut?.sections.map((section) => section.result?.interrupted)).toEqual([false, true])
+  })
+
   it('a Subagent that reports after the next message belongs to the turn that started it, marked after its end', () => {
     const [first, second] = turnsOfFile('report-sections.jsonl')
     expect(first?.subagents).toEqual([

@@ -49,6 +49,7 @@ export const READING: ReadonlySet<string> = new Set([
   'link.state',
   'link.tailscalePeers',
   'linked.state',
+  'memory.pressure',
   'planPreset.read',
   'prInbox.digest',
   'prInbox.drafts',

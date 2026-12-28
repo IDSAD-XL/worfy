@@ -844,11 +844,22 @@ describe('Session.stopWork: a person goes on in the stopped Session', () => {
     })
     registries.push(registry)
     const taskCounts: number[] = []
-    const session = registry.start(cwd, undefined, (_id, event) => void (event.type === 'background_tasks' && taskCounts.push(event.tasks.length)), settings)
+    /** The ends of turns and the live tasks, in the order they were told. */
+    const told: string[] = []
+    const session = registry.start(
+      cwd,
+      undefined,
+      (_id, event) => {
+        if (event.type === 'background_tasks') taskCounts.push(event.tasks.length)
+        if (event.type === 'background_tasks') told.push(`${event.tasks.length} tasks`)
+        if (event.type === 'result') told.push(event.interrupted ? 'interrupted' : 'ended')
+      },
+      settings,
+    )
     if (!held) await vi.waitFor(() => expect(session.state).toBe('idle'))
     const messages = () => calls.flatMap((call) => (call.kind === 'message' ? [call.text] : []))
     const starts = () => calls.filter((call) => call.kind === 'start').length
-    return { session, calls, releases, messages, starts, taskCounts, start: () => start() }
+    return { session, calls, releases, messages, starts, taskCounts, told, start: () => start() }
   }
 
   it('in a turn: the same process goes on; a message sent during the stop goes after it', async () => {
@@ -874,7 +885,7 @@ describe('Session.stopWork: a person goes on in the stopped Session', () => {
   })
 
   it('a turn that does not end within the limit: its process is replaced, the conversation goes on', async () => {
-    const { session, messages, starts } = await working('pr-review-agent-turn')
+    const { session, messages, starts, told } = await working('pr-review-agent-turn')
     session.send('review')
     await vi.waitFor(() => expect(session.sdkId).not.toBeNull())
     const conversation = session.sdkId
@@ -884,7 +895,9 @@ describe('Session.stopWork: a person goes on in the stopped Session', () => {
     expect(Date.now() - started).toBeLessThan(EXIT_WAIT_MS)
     await vi.waitFor(() => expect(session.state).toBe('idle'))
     expect(starts()).toBe(2)
-    // No result tells of that turn: an Agent review would take it for finished (worfy-polish ticket 496).
+    // The agent told no result of that turn, so worfy tells its own: a run that waits for one would wait for ever
+    // (worfy-polish ticket 550). It is interrupted, never finished: an Agent review reads turnsEnded (ticket 496).
+    expect(told).toEqual(['interrupted'])
     expect(session.turnsEnded).toEqual({ count: 1, failure: 'The turn was interrupted' })
     expect(session.sdkId).toBe(conversation)
     session.send('why is this a bug?')
@@ -906,6 +919,31 @@ describe('Session.stopWork: a person goes on in the stopped Session', () => {
     expect(session.queued()).toEqual({ items: [], paused: false })
   })
 
+  it('between two turns, with a background task: worfy tells the end of the work, before the task is gone (worfy-polish ticket 550)', async () => {
+    const { session, releases, starts, told } = await working('pr-review-agent-tasks')
+    session.send('review')
+    await vi.waitFor(() => expect(session.backgroundTasks()).toHaveLength(1))
+    releases.release('end')
+    await vi.waitFor(() => expect(session.state).toBe('idle'))
+    await session.stopWork()
+    expect(told).toEqual(['1 tasks', 'ended', 'interrupted', '0 tasks'])
+    expect(starts()).toBe(2)
+    // No turn ended with it, and nothing works any more: the next stop tells nothing.
+    expect(session.turnsEnded).toEqual({ count: 1, failure: null })
+    await session.stopWork()
+    expect(told).toHaveLength(4)
+  })
+
+  it('a turn that ends by itself during the stop, its background task alive: the stop still tells an interrupted end', async () => {
+    const { session, releases, told } = await working('pr-review-agent-tasks')
+    session.send('review')
+    await vi.waitFor(() => expect(session.backgroundTasks()).toHaveLength(1))
+    const stopped = session.stopWork()
+    releases.release('end')
+    await stopped
+    expect(told).toEqual(['1 tasks', 'ended', 'interrupted', '0 tasks'])
+  })
+
   // The notification of an ended task stays in Claude Code's own queue, also over an interrupt, and starts a turn.
   it('a background task that ended in the interrupted turn: its notification starts no turn after the stop', async () => {
     const { session, messages, starts, taskCounts } = await working('pr-review-agent-task-ended')
@@ -920,7 +958,7 @@ describe('Session.stopWork: a person goes on in the stopped Session', () => {
   })
 
   it('a background task that ended after the turn: the turn it is about to start does not come after the stop', async () => {
-    const { session, releases, messages, starts } = await working('pr-review-agent-tasks')
+    const { session, releases, messages, starts, told } = await working('pr-review-agent-tasks')
     session.send('review')
     await vi.waitFor(() => expect(session.backgroundTasks()).toHaveLength(1))
     releases.release('end')
@@ -930,6 +968,7 @@ describe('Session.stopWork: a person goes on in the stopped Session', () => {
     await session.stopWork()
     // The process was replaced between two turns: no turn ended with it.
     expect(session.turnsEnded).toEqual({ count: 1, failure: null })
+    expect(told).toEqual(['1 tasks', 'ended', '0 tasks'])
     releases.release('notified')
     await new Promise((done) => setTimeout(done, 50))
     expect(session.state).toBe('idle')
