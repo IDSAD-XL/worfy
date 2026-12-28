@@ -90,6 +90,7 @@ const { SCHEMA_FILE, loadDraftSchema, validate } = require("../lib/draft-schema.
 const { indexYml } = require("../lib/qmd-common.cjs")
 const { copyOf, otherReaders } = require("../lib/qmd-copy.cjs")
 const { takeWriteLock } = require("../lib/write-lock.cjs")
+const { renameBusy } = require("../lib/rename-busy.cjs")
 const QMD_COLLECTIONS = process.env.PROJECT_CONNECT_QMD_BIN || path.join(BIN, "qmd-collections")
 const QMD = process.env.PROJECT_CONNECT_QMD || "qmd"
 // A Node script (bin/qmd-collections) is started with the node running this one: Windows does not
@@ -257,7 +258,7 @@ const commitArgs = (dir) => {
 const writeAtomic = (file, text) => {
     const tmp = `${file}.tmp-${process.pid}`
     fs.writeFileSync(tmp, text)
-    fs.renameSync(tmp, file)
+    renameBusy(tmp, file)
 }
 // One writer of the registry at a time. Answers { release() }, or { problem } when nothing may be written. worfy
 // kills this script when it quits, so the lock of a process that is gone holds nobody up.

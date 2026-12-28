@@ -108,6 +108,7 @@ const { loadDraftSchema, validate, fieldSchema } = require("../lib/draft-schema.
 // The rules bin/profile reads the gate, CI and cross-machine fields by: a value it would call a broken profile is not written.
 const { profileProblems } = require("../lib/profile-rules.cjs")
 const { takeWriteLock } = require("../lib/write-lock.cjs")
+const { renameBusy } = require("../lib/rename-busy.cjs")
 
 const BIN = path.dirname(fs.realpathSync(__filename))
 const USAGE = `usage: profile-set [-C <dir>] [--field <name>]... (--read | --expect <fingerprint|null> --set <json|-> | --expect <fingerprint|null> --reset | --field <name>... --check <json|->)
@@ -632,7 +633,7 @@ try {
     if (moved !== null && process.env.PROFILE_SET_MOVE_FAIL_AT === "profile") throw new Error("failed at profile (PROFILE_SET_MOVE_FAIL_AT)")
     const tmp = `${pjPath}.tmp-${process.pid}`
     fs.writeFileSync(tmp, after)
-    fs.renameSync(tmp, pjPath)
+    renameBusy(tmp, pjPath)
 } catch (e) {
     notWritten(1, `cannot write ${pjPath}: ${e.message}`)
 }

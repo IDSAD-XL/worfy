@@ -280,6 +280,7 @@ const { findVerdict } = require("../lib/verdict.cjs")
 const privacy = require("../lib/privacy.cjs")
 // The code blocks of a ticket file: the rule bin/ticket and bin/epic-status read a header by.
 const { codeLines: codeFence } = require("../lib/code-fence.cjs")
+const { renameBusy } = require("../lib/rename-busy.cjs")
 // Where the tickets are, the base branch and the ticket a branch names, by the profile (the state-file block of skill
 // epic-wave makes the same choice of the tickets root).
 const { ticketsPlace, baseBranch, ticketOfBranch } = require("../lib/tickets-place.cjs")
@@ -446,7 +447,7 @@ function load(file) {
 function save(file, st) {
     const tmp = `${file}.tmp-${process.pid}`
     fs.writeFileSync(tmp, JSON.stringify(st, null, 2) + "\n")
-    fs.renameSync(tmp, file)
+    renameBusy(tmp, file)
 }
 
 // --- git and gh ------------------------------------------------------------------------------
@@ -772,7 +773,7 @@ function markMain(st, red) {
     try {
         fs.mkdirSync(path.dirname(file), { recursive: true })
         fs.writeFileSync(tmp, `${JSON.stringify({ ...red, at: now() })}\n`)
-        fs.renameSync(tmp, file)
+        renameBusy(tmp, file)
         log(`main-red marker: wrote ${file}`)
     } catch (e) {
         log(`main-red marker: ${file} cannot be written: ${e.message}`)
