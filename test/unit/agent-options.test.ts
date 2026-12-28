@@ -537,6 +537,14 @@ describe('the plugins and skills of a Session in a Project', () => {
     expect(options.settings).not.toHaveProperty('syncClaudeAiPlugins')
   })
 
+  // worfy-polish ticket 579.
+  it('the summaries of the thinking go beside the other flag settings, and nothing turns thinking on for who turned it off', () => {
+    const { home, cwd } = world()
+    const options = sessionOptions(input({ cwd, skillsAllowlist: ['figma', 'claude.ai', 'cloudflare', 'team-tools', 'local-only', 'wrangler'], userExtensions: userExtensions(home, cwd), autoCompactWindow: 200_000, thinkingSummaries: true }))
+    expect(options.settings).toEqual({ autoCompactWindow: 200_000, enabledPlugins: { 'mattpocock-skills@claude-plugins-official': false }, showThinkingSummaries: true })
+    for (const key of ['thinking', 'maxThinkingTokens']) expect(options).not.toHaveProperty(key)
+  })
+
   it('goes next to the autocompact window in the same flag settings', () => {
     const { home, cwd } = world()
     const options = sessionOptions(input({ cwd, skillsAllowlist: ['figma', 'mattpocock-skills', 'claude.ai', 'wrangler', 'cloudflare', 'team-tools', 'local-only'], userExtensions: userExtensions(home, cwd), autoCompactWindow: 200_000 }))

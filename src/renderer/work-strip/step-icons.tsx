@@ -1,8 +1,11 @@
 // The icons of a step of an agent's work (steps.ts, worfy-polish ticket 559): one for each kind, 16 × 16 strokes of one
 // width in the current colour. A glyph the app already draws is that glyph: the prompt is a Session's own (canvas/kind-icons.tsx),
-// the magnifier the search of Pull requests, the globe and the plug those of Settings, the page the Assistant's.
+// the magnifier the search of Pull requests, the globe and the plug those of Settings, the page and the bolt the Assistant's.
 import type { ReactElement } from 'react'
 import type { StepKind } from './steps'
+
+/** A bolt: something that went off by itself. The Assistant's icon of that name too (assistant/icons.tsx). */
+export const BOLT = 'M9 1.8L3.5 9h4l-1 5.2L12.5 7h-4z'
 
 const PATHS: Record<StepKind, string> = {
   // A page with lines.
@@ -19,8 +22,7 @@ const PATHS: Record<StepKind, string> = {
   mcp: 'M6 2v3M10 2v3M4.5 5h7v2.3a3.5 3.5 0 0 1-7 0zM8 10.8V14',
   // A lamp.
   thinking: 'M6 11.2c0-1.4-2-2.2-2-4.7a4 4 0 0 1 8 0c0 2.5-2 3.3-2 4.7zM6.6 13.8h2.8',
-  // A hook with its eye.
-  hook: 'M11.4 3.4a1.4 1.4 0 1 1-2.8 0 1.4 1.4 0 0 1 2.8 0zM10 4.8v5a3.4 3.4 0 0 1-6.8 0V8.2L5 10',
+  hook: BOLT,
   // Lines of text with a plus.
   added: 'M2.5 4h11M2.5 8h5M2.5 12h4M11.2 8.2v5M8.7 10.7h5',
   // A wrench.

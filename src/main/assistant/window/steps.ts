@@ -108,7 +108,8 @@ function bareEvent(event: StepEvent): StepEvent {
     case 'hook':
       return { type: event.type, hookEvent: event.hookEvent, hookName: event.hookName, exitCode: event.exitCode, outcome: blocks(answerOf(event.stdout)) ? 'blocked' : event.outcome, stdout: '', stderr: '', ...at }
     case 'thinking':
-      return { type: event.type, text: '', messageId: event.messageId, parentToolUseId: event.parentToolUseId, ...at }
+      // A sign in place of its text: thinking without one is no step (session/fold.ts, worfy-polish ticket 579).
+      return { type: event.type, text: event.text.trim() === '' ? '' : '…', messageId: event.messageId, parentToolUseId: event.parentToolUseId, ...at }
     case 'notice':
       return { type: event.type, kind: event.kind, text: '', ...at }
     case 'subagent':

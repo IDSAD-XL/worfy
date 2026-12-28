@@ -382,9 +382,15 @@ export interface SessionOptionsInput {
   /**
    * The autocompact window in tokens (worfy-polish ticket 24), passed as flag settings: above the
    * user's settings.json, below the policy tier and below CLAUDE_CODE_AUTO_COMPACT_WINDOW of the
-   * environment. Absent or null — "Claude Code default" — passes no flag settings at all.
+   * environment. Absent or null — "Claude Code default" — passes no window.
    */
   autoCompactWindow?: number | null | undefined
+  /**
+   * The API is asked for the summary of the model's thinking (worfy-polish ticket 579): without it the models from Opus 4.7
+   * on send an empty block, and the chat has nothing to open. A flag setting, not `thinking` of the SDK: that one would
+   * turn thinking on for who turned it off. Absent: a one-off request, whose thinking nobody reads.
+   */
+  thinkingSummaries?: true | undefined
   /**
    * Variables over `env` (worfy-auto-approve ticket 04): the Run's TMPDIR and git environment of an
    * unattended Session. Absent: `env` as it is.
@@ -1011,6 +1017,7 @@ export function sessionOptions(input: SessionOptionsInput): Options {
   // Read by Claude Code once, when the process starts: a running Session keeps its window.
   const flagSettings: FlagSettings = {}
   if (input.autoCompactWindow != null) flagSettings.autoCompactWindow = input.autoCompactWindow
+  if (input.thinkingSummaries === true) flagSettings.showThinkingSummaries = true
   if (input.skillsAllowlist != null) Object.assign(flagSettings, extensionSettings(input.skillsAllowlist, input.userExtensions ?? { plugins: [], skills: [] }))
   if (Object.keys(flagSettings).length > 0) options.settings = flagSettings
   if (input.stderr !== undefined) options.stderr = input.stderr

@@ -6,6 +6,7 @@
 // A row's key is the key of the first event it holds, and keys grow from row to row (fold.ts, rowOrder): the window of
 // rows, find and the jumps go by that. So a step never moves before a row older than itself but into one that is there
 // already, and the key of a line stays while steps are added at its end.
+import { hookSide } from '../../shared/agent/hook-calls'
 import { hookOutput, toolSummary } from '../../shared/transcript/find'
 import { AGENT_TOOLS } from '../../shared/transcript/subagents'
 import { toolKind, type StepKind, type WorkStep } from '../work-strip/steps'
@@ -226,7 +227,9 @@ export function partRuns({ call, item }: WorkPart, turn: boolean): boolean {
  */
 export function workStepOf(part: WorkPart, running: boolean, draw: WorkStep['draw']): WorkStep {
   const { kind, name, detail, failed, error, approved } = partFacts(part)
-  return { id: part.key, kind, name, detail, state: failed ? 'error' : running ? 'running' : 'done', ms: running ? null : partTime(part), error, note: approved ? 'auto-approved' : undefined, draw }
+  const { item } = part
+  const hookOf = item?.kind === 'hook' && item.calls !== undefined ? { calls: item.calls, before: hookSide(item.event.hookEvent) === 'before' } : undefined
+  return { id: part.key, kind, name, detail, state: failed ? 'error' : running ? 'running' : 'done', ms: running ? null : partTime(part), error, note: approved ? 'auto-approved' : undefined, hookOf, draw }
 }
 
 /**

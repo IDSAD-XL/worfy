@@ -542,6 +542,8 @@ export function sdkQueryFactory(
       // Looked for at every Session start: worfy's own Harness inline unless the old one is on the machine (ADR-0049).
       harnessPlugin,
       autoCompactWindow: autoCompactWindow(request.orchestrator === true),
+      // The chat shows what the model thought (worfy-polish ticket 579).
+      thinkingSummaries: true,
       // The Run's TMPDIR and git environment, and where the shell stands for each tool call (worfy-auto-approve ticket 04).
       environment: request.environment,
       // The Epic of an Orchestrator Autopilot started (worfy-continuity ticket 12): WORFY_EPIC and a line of the system prompt.

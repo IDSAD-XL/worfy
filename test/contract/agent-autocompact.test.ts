@@ -3,10 +3,10 @@
 // and one for every other Session. Main reads them each time a Session starts Claude Code
 // (src/main/vendors/claude/query.ts) and passes the window as the flag settings of query()
 // (`settings: { autoCompactWindow }`, src/main/vendors/claude/options.ts); "Claude Code default" (null)
-// passes nothing, so the user's settings.json and Claude Code decide.
+// passes no window, so the user's settings.json and Claude Code decide.
 //
 // A window the person never chose in worfy (worfy-polish ticket 29) gives way to `autoCompactWindow`
-// of <claudeHome>/settings.json: worfy then passes nothing and Claude Code takes the user's own
+// of <claudeHome>/settings.json: worfy then passes none and Claude Code takes the user's own
 // window; only with none there do worfy's 400K and 500K go. A window chosen in Settings — "Custom" or
 // "Claude Code default" — wins over settings.json.
 //
@@ -224,8 +224,8 @@ describe('the window by the role of the Session', () => {
 
     expect(h.requests.map((request) => request.orchestrator)).toEqual([true, false])
     expect([windowAsked(0), windowAsked(1)]).toEqual([300_000, 700_000])
-    // The flag settings carry the window and nothing else of worfy's.
-    expect(sdkOptions(0).settings).toStrictEqual({ autoCompactWindow: 300_000 })
+    // The flag settings carry the window and the summaries of the thinking, nothing else of worfy's.
+    expect(sdkOptions(0).settings).toStrictEqual({ autoCompactWindow: 300_000, showThinkingSummaries: true })
     // The fake agent hears the role too, so an e2e run can see it in its log.
     expect(h.calls.filter((call) => call.kind === 'start')).toEqual([
       { kind: 'start', resume: null, settings: expect.any(Object), orchestrator: true },
@@ -260,19 +260,19 @@ describe('the window by the role of the Session', () => {
     expect([windowAsked(0), windowAsked(1)]).toEqual([400_000, 500_000])
   })
 
-  it('"Claude Code default" for one role passes no flag settings to that role and keeps the other\'s window', async () => {
+  it('"Claude Code default" for one role passes no window to that role and keeps the other\'s window', async () => {
     appSettingsStore().set({ autoCompactWindow: { orchestrator: null, other: 600_000 } })
     const h = harness()
     await h.orchestrators.open(PROJECT)
     h.registry.start(repo, undefined, () => undefined)
     await vi.waitFor(() => expect(mocks.query).toHaveBeenCalledTimes(2))
-    expect(sdkOptions(0)).not.toHaveProperty('settings')
+    expect(sdkOptions(0).settings).toStrictEqual({ showThinkingSummaries: true })
     expect(windowAsked(1)).toBe(600_000)
 
     appSettingsStore().set({ autoCompactWindow: { orchestrator: 300_000, other: null } })
     h.registry.start(repo, undefined, () => undefined)
     await vi.waitFor(() => expect(mocks.query).toHaveBeenCalledTimes(3))
-    expect(sdkOptions(2)).not.toHaveProperty('settings')
+    expect(sdkOptions(2).settings).toStrictEqual({ showThinkingSummaries: true })
   })
 
   it('a change reaches the next start only: a live Session is not asked to apply it', async () => {
@@ -295,12 +295,12 @@ describe('the window by the role of the Session', () => {
 })
 
 describe('autoCompactWindow of ~/.claude/settings.json', () => {
-  it('a window there and a setting the person never chose in worfy: query() gets no flag settings, so Claude Code takes the user\'s window', async () => {
+  it('a window there and a setting the person never chose in worfy: query() gets no window, so Claude Code takes the user\'s window', async () => {
     userSettings({ model: 'opus', autoCompactWindow: 300_000 })
     const h = harness()
     await startBoth(h)
-    expect(sdkOptions(0)).not.toHaveProperty('settings')
-    expect(sdkOptions(1)).not.toHaveProperty('settings')
+    expect(sdkOptions(0).settings).toStrictEqual({ showThinkingSummaries: true })
+    expect(sdkOptions(1).settings).toStrictEqual({ showThinkingSummaries: true })
   })
 
   it.each([
@@ -325,7 +325,7 @@ describe('autoCompactWindow of ~/.claude/settings.json', () => {
     const h = harness()
     await startBoth(h)
     expect(windowAsked(0)).toBe(450_000)
-    expect(sdkOptions(1)).not.toHaveProperty('settings')
+    expect(sdkOptions(1).settings).toStrictEqual({ showThinkingSummaries: true })
 
     // "Custom" at the value worfy would give by default is a choice all the same.
     appSettingsStore().set({ autoCompactWindow: { orchestrator: 400_000, other: 500_000 } })
@@ -348,7 +348,7 @@ describe('autoCompactWindow of ~/.claude/settings.json', () => {
     userSettings({ autoCompactWindow: 600_000 })
     h.registry.start(repo, undefined, () => undefined)
     await vi.waitFor(() => expect(mocks.query).toHaveBeenCalledTimes(2))
-    expect(sdkOptions(1)).not.toHaveProperty('settings')
+    expect(sdkOptions(1).settings).toStrictEqual({ showThinkingSummaries: true })
 
     userSettings({})
     h.registry.start(repo, undefined, () => undefined)

@@ -106,10 +106,13 @@ const ALLOWED_TOOLS: readonly string[] = APP_TOOL_NAMES.map(appToolUseName)
  */
 export const STARTUP_FAILURE_RESULTS = 'CLAUDE_CODE_STARTUP_FAILURE_RESULTS'
 
-/** What the Session of the Chat has beside the options of a wake's: which conversation, and that it is kept. */
+/**
+ * What the Session of the Chat has beside the options of a wake's: which conversation, that it is kept, and that its
+ * thinking comes with a text (worfy-polish ticket 579; options.ts, `thinkingSummaries`): its steps are in the chat.
+ */
 export function conversationOptions(input: AssistantSessionOptionsInput): Pick<Options, 'sessionId' | 'resume' | 'persistSession' | 'settings'> {
   if (input.chat === undefined) return { sessionId: input.sessionId, persistSession: false }
-  return { ...(input.chat === 'resume' ? { resume: input.sessionId } : { sessionId: input.sessionId }), persistSession: true, settings: { idleCompaction: false } }
+  return { ...(input.chat === 'resume' ? { resume: input.sessionId } : { sessionId: input.sessionId }), persistSession: true, settings: { idleCompaction: false, showThinkingSummaries: true } }
 }
 
 /** The options of one Session of the Assistant; see the header. */

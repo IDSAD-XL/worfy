@@ -1,6 +1,7 @@
 // The glyphs of the Assistant's section and speech card (worfy-assistant ticket 14), drawn as in the prototype Card the owner
 // accepted: 16×16 strokes in the current colour, and the Assistant's own mark — two sparks, filled.
 import type { ReactElement, ReactNode } from 'react'
+import { BOLT } from '../work-strip/step-icons'
 
 const PATHS = {
   up: <path d="M5 7.2v6.3H2.8V7.2zM5 7.2 7.7 2.5c.9 0 1.6.8 1.4 1.7l-.5 2.2h3.9a1.3 1.3 0 0 1 1.3 1.5l-.8 4.5a1.3 1.3 0 0 1-1.3 1.1H5" />,
@@ -15,7 +16,7 @@ const PATHS = {
       <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" />
     </>
   ),
-  bolt: <path d="M9 1.8 3.5 9h4l-1 5.2L12.5 7h-4z" />,
+  bolt: <path d={BOLT} />,
   clock: <path d="M8 3.2a5.3 5.3 0 1 0 0 10.6A5.3 5.3 0 0 0 8 3.2zM8 5.8v2.9l1.9 1.2M2.8 2.6 1.7 3.7M13.2 2.6l1.1 1.1" />,
   info: <path d="M8 2.2a5.8 5.8 0 1 0 0 11.6A5.8 5.8 0 0 0 8 2.2zM8 7.3v3.6M8 5h.01" />,
   open: <path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M12 9.5v3a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3" />,

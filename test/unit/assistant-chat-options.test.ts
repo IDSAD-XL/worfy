@@ -69,7 +69,7 @@ describe('what stays as it was', () => {
       ...rest,
       resume: ID,
       persistSession: true,
-      settings: { idleCompaction: false },
+      settings: { idleCompaction: false, showThinkingSummaries: true },
       env: { ...WAKE.env, CLAUDE_CODE_STARTUP_FAILURE_RESULTS: '1' },
       systemPrompt: { ...WAKE.systemPrompt, snapshot: false },
     })
@@ -122,7 +122,7 @@ describe('the Chat that may do everything', () => {
   })
 
   it('is one conversation, as before', () => {
-    expect(full('new')).toMatchObject({ sessionId: ID, persistSession: true, settings: { idleCompaction: false }, systemPrompt: { snapshot: false } })
+    expect(full('new')).toMatchObject({ sessionId: ID, persistSession: true, settings: { idleCompaction: false, showThinkingSummaries: true }, systemPrompt: { snapshot: false } })
     expect(full('resume')).toMatchObject({ resume: ID, persistSession: true })
     expect(full('resume')).not.toHaveProperty('sessionId')
   })

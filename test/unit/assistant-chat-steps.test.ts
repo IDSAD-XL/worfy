@@ -4,7 +4,7 @@ import { appendFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, sta
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it, vi } from 'vitest'
-import type { StepEvent } from '../../src/main/assistant/session/chat-steps'
+import { stepEvents, type StepEvent } from '../../src/main/assistant/session/chat-steps'
 import { AnswerSteps, bareStrip, chatStepsFolder, chatStepsPath, memoryChatSteps, STRIP_EVENTS_MAX } from '../../src/main/assistant/window/steps'
 import { removeTree } from '../../src/main/storage/remove'
 import { TEXT_LIMIT } from '../../src/shared/transcript/find'
@@ -84,8 +84,14 @@ describe('what is kept of a step', () => {
       messageId: 'a-1',
       first: 0,
       bare: true,
-      events: [{ type: 'thinking', at: AT }, { name: 'Bash', input: {}, at: AT }, { toolUseId: 't-1', isError: true, at: AT + 5 }, { hookEvent: 'PreToolUse', outcome: 'blocked' }, { exitCode: 2, outcome: 'success' }, { kind: 'synthetic' }, { phase: 'started' }, { phase: 'finished', status: 'failed', at: AT + 9 }],
+      events: [{ type: 'thinking', text: '…', at: AT }, { name: 'Bash', input: {}, at: AT }, { toolUseId: 't-1', isError: true, at: AT + 5 }, { hookEvent: 'PreToolUse', outcome: 'blocked' }, { exitCode: 2, outcome: 'success' }, { kind: 'synthetic' }, { phase: 'started' }, { phase: 'finished', status: 'failed', at: AT + 9 }],
     })
+  })
+
+  it('thinking that came without its text is no step', () => {
+    const says = (thinking: string) => stepEvents({ type: 'assistant', parent_tool_use_id: null, message: { id: 'm-1', model: 'opus', content: [{ type: 'thinking', thinking }] } }, AT)
+    expect(says('')).toEqual([])
+    expect(says('Let me look')).toEqual([{ type: 'thinking', text: 'Let me look', messageId: 'm-1', parentToolUseId: null, at: AT }])
   })
 
   it('a strip carries the latest events and says how many came before', () => {

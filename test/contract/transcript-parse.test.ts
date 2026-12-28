@@ -292,6 +292,10 @@ describe('transcript parsing of hook attachments', () => {
     expect(
       eventOf({ type: 'hook_blocking_error', hookName: 'PreToolUse:Bash', hookEvent: 'PreToolUse', blockingError: { blockingError: 'git push refused', command: 'guard.mjs' } }),
     ).toStrictEqual([{ type: 'hook', hookEvent: 'PreToolUse', hookName: 'guard.mjs', exitCode: null, outcome: 'blocking_error', stdout: '', stderr: 'git push refused' }])
+    // A hook of a tool call names the call (worfy-polish ticket 579).
+    expect(eventOf({ type: 'hook_success', stdout: 'ok', hookName: 'PostToolUse:Bash', hookEvent: 'PostToolUse', toolUseID: 'toolu_1', exitCode: 0, command: 'lint.sh' })).toStrictEqual([
+      { type: 'hook', hookEvent: 'PostToolUse', hookName: 'lint.sh', exitCode: 0, outcome: 'success', stdout: 'ok', stderr: '', toolUseId: 'toolu_1' },
+    ])
     expect(eventOf({ type: 'hook_stopped_continuation', message: 'gate red', hookName: 'PostToolUse:Bash', hookEvent: 'PostToolUse' })).toStrictEqual([
       { type: 'hook', hookEvent: 'PostToolUse', hookName: 'PostToolUse:Bash', exitCode: null, outcome: 'stopped_continuation', stdout: 'gate red', stderr: '' },
     ])
