@@ -147,7 +147,8 @@ function startOf(text: string, max: number): string {
   const from = Math.max(0, max - LINE_MAX_CHARS)
   const near = text.slice(from, max + 1)
   const line = near.lastIndexOf('\n')
-  return text.slice(0, from + Math.max(line === -1 ? near.search(/\s\S*$/) : line, 0))
+  // A line break far from the end would take most of the text with it: of an error, its reason.
+  return text.slice(0, from + Math.max(line > near.length / 2 ? line : near.search(/\s\S*$/), 0))
 }
 
 /** `text` cut to `max` characters (startOf), saying so. */

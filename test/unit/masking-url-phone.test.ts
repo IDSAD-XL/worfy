@@ -234,6 +234,19 @@ describe('a phone', () => {
     }
   })
 
+  it('leaves a card number visible that starts inside a row of other numbers, but right behind a phone', () => {
+    const card = `4111 ${'1111 1111 1111'}`
+    // As before phones were found: a row of numbers has the sum of a card at one of its places too often.
+    for (const text of [`2024 ${card}`, `7700 900123 ${card}`, `+1 2024 ${card}`, `+34 612 345 678, 2024 ${card}`]) expect(shown(text, CONTACTS).slice(-19)).toBe(card)
+    expect(shown(`+44 7700 900123 ${card}`, CONTACTS)).toBe('\u2039\u203a \u2039\u203a')
+    expect(shown(`2024 1234 1234 1234 ${card}`, SECRETS)).toBe('2024 1234 1234 1234 \u2039\u203a')
+  })
+
+  it('reads a line of 200,000 addresses behind a number with a plus', () => {
+    const text = `+34 612 345 678${' 10.20.30.40'.repeat(200_000)}`
+    expect(maskText(text, CONTACTS, new PlaceholderTable()).text.startsWith('\u2039PHONE_1\u203a \u2039IP_1\u203a \u2039IP_1\u203a')).toBe(true)
+  })
+
   it('is hidden on an added or a removed line of a diff, and in a list with one on each line', () => {
     expect(shown('@@ -1,2 +1,2 @@\n-+79123456789\n++14155550132\n+tel: +33 6 12 34 56 78', CONTACTS)).toBe('@@ -1,2 +1,2 @@\n-\u2039\u203a\n+\u2039\u203a\n+tel: \u2039\u203a')
     expect(shown('Phones:\n+79123456789\n+33612345678\n', CONTACTS)).toBe('Phones:\n\u2039\u203a\n\u2039\u203a\n')

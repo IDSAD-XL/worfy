@@ -877,14 +877,32 @@ function findIbans(text: string): Found[] {
 const CARD_NUMBER =
   /(?<![0-9A-Za-z])(?:[0-9]{13,19}|[0-9]{4}([ -])[0-9]{4}\1[0-9]{4}\1[0-9]{1,7}|[0-9]{4}([ -])[0-9]{6}\2[0-9]{4,5})(?![0-9A-Za-z])/g
 
-/** Card numbers. After digits that make none the search goes on at the next group: the card may start there (`7700 900123 4111 1111 …`). */
+/** A number with a `+` up to the place where a card starts: at most 15 digits with their separators. */
+const PLUS_BEFORE = /\+[1-9][0-9 .()\u00a0\u202f\u2011-]{0,40}$/
+
+/** Whether a phone with a country code ends right before `start`. */
+function isBehindPhone(text: string, start: number): boolean {
+  const run = PLUS_BEFORE.exec(text.slice(Math.max(0, start - 42), start))?.[0]
+  if (run === undefined) return false
+  const end = phoneEnd(text, start - run.length, run, start)
+  return end > start - run.length && !hasDigit(text.slice(end, start))
+}
+
+/**
+ * Card numbers. Digits that make none are passed over whole, but for a card right behind a phone, whose last groups they may
+ * be (`+44 7700 900123 4111 1111 …`): in a row of any numbers some four groups have the sum of a card too often.
+ */
 function findCards(text: string): Found[] {
   const found: Found[] = []
   const pattern = new RegExp(CARD_NUMBER.source, 'g')
+  let passed = 0
   for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
-    const [number] = match
-    if (isCard(number)) found.push({ start: match.index, end: pattern.lastIndex, type: 'CARD' })
-    else pattern.lastIndex = match.index + 1
+    const inPassed = match.index < passed
+    if (isCard(match[0]) && (!inPassed || isBehindPhone(text, match.index))) found.push({ start: match.index, end: pattern.lastIndex, type: 'CARD' })
+    else {
+      if (!inPassed) passed = pattern.lastIndex
+      pattern.lastIndex = match.index + 1
+    }
   }
   return found
 }
@@ -1026,8 +1044,8 @@ function findCodedPhones(text: string, bareEnd: BareEnd): Found[] {
     if (phoneEnd(text, start, run, text.length) === start) continue
     const over = (others ??= otherValues(text, bareEnd))(start, start + run.length)
     // The `+` is a part of an email, and stands right before the digits of a card or an address.
-    const inside = over.filter((other) => other.start > start + 1)
-    const end = phoneEnd(text, start, run, Math.min(...inside.map((other) => other.start), text.length))
+    const inside = over.find((other) => other.start > start + 1)
+    const end = phoneEnd(text, start, run, inside?.start ?? text.length)
     if (end === start || over.some((other) => other.start <= start + 1 && (other.type !== 'CARD' || other.end > end))) continue
     if ((start === 0 || text[start - 1] === '\n') && (changed ??= changedNumbers(text)).has(start)) continue
     found.push({ start, end, type: 'PHONE' })

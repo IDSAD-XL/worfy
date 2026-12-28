@@ -361,6 +361,16 @@ describe('the Masking of a question', () => {
     }
     expect(await verdictOf(`REJECTED: a\n${'x'.repeat(9_980)}${TOKEN}`)).not.toContain('ghp')
   })
+
+  it('keeps the reason of a long error that starts with a line break, or has one near its start', async () => {
+    for (const lead of ['\n', 'Error:\n']) {
+      const fails = { ...sources(), prDiff: () => Promise.reject(new Error(`${lead}no such host ${'word '.repeat(2_000)}`)) }
+      const { missing } = await gatherMaterial(join(dir, 'checkout'), STORY, { ticket: '04', step: 2 }, fails)
+      const note = missing.find((each) => each.includes('(cut: longer than')) ?? ''
+      expect(note).toContain('no such host')
+      expect(note.length).toBeGreaterThan(900)
+    }
+  })
 })
 
 describe('the checkout a question reads', () => {
