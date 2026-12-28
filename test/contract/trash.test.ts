@@ -695,6 +695,10 @@ describe('trash: a crash in the middle of a deletion (worfy-polish ticket 521)',
     expect(readFileSync(join(dir, 'cards', 'n1', 'index.html'), 'utf8')).toBe('<title>Another</title>')
     expect(existsSync(join(dir, 'card-data', 'n1.json'))).toBe(false)
     expect(readFileSync(join(dir, 'trash', label, 'card', 'index.html'), 'utf8')).toBe('<title>Mine</title>')
+    // It is no Restore cut short: the entry has all its files, and goes after its three days.
+    own.flush(PROJECT)
+    expect(startOver(dir, NOW + 4 * DAY).trash.purge(PROJECT)).toEqual({ removed: [label], putBack: [], refused: [] })
+    expect(readFileSync(join(dir, 'cards', 'n1', 'index.html'), 'utf8')).toBe('<title>Another</title>')
   })
 
   it('a Note under the id of a deleted Card gets none of its files', () => {

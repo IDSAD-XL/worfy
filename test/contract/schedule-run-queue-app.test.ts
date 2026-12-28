@@ -165,7 +165,8 @@ it.each([
 
 // worfy-polish ticket 480: the checks and the continuation by the Project and the Vendor of the run (restartRun).
 // A mode keeps nobody out on Windows, nor root anywhere.
-const REFUSED = process.platform === 'win32' || process.getuid?.() === 0 ? [] : ['; another program holds live-sessions.json as worfy starts, for less than some seconds (worfy-polish ticket 521)']
+const QUIT = '; not when worfy quits while another program holds live-sessions.json: it stays cut off (worfy-polish ticket 521)'
+const REFUSED = process.platform === 'win32' || process.getuid?.() === 0 ? [] : ['; another program holds live-sessions.json as worfy starts, for less than some seconds (worfy-polish ticket 521)', QUIT]
 it.each(['', ...REFUSED])('a run cut off by the restart is continued on its own Node, in its Project and on its Vendor, its Schedule having others by now%s', async (held) => {
   const OTHER = 'other-00000480'
   const repo = join(scratch, 'repo')
@@ -199,8 +200,20 @@ it.each(['', ...REFUSED])('a run cut off by the restart is continued on its own 
     expect(sharedLiveSessions().notRead(PROJECT)).toBe(true)
     setTimeout(() => chmodSync(file(), 0o600), 500)
   }
+  const waited = vi.spyOn(sharedLiveSessions(), 'readSoon')
   const stop = startSchedules({ on: () => undefined })
   try {
+    if (held === QUIT) {
+      await vi.waitFor(() => expect(waited).toHaveBeenCalled(), { timeout: ms(10_000) })
+      chmodSync(file(), 0o600)
+      sharedLiveSessions().stop()
+      expect(await waited.mock.results[0]!.value).toBe('quit')
+      // Long enough for the checks and the start of the Session, had they begun.
+      await new Promise((done) => setTimeout(done, 1_500))
+      expect(resumed).not.toHaveBeenCalled()
+      expect(scheduleStore().history(id)[0]?.outcome).toBeNull()
+      return
+    }
     await vi.waitFor(() => expect(scheduleStore().history(id)[0]?.outcome).toEqual({ kind: 'interrupted' }), { timeout: ms(10_000) })
     expect(resumed.mock.calls.map(([projectId, start]) => ({ projectId, vendor: start.vendor, nodeId: start.nodeId, cwd: start.cwd }))).toEqual([{ projectId: PROJECT, vendor: 'claude', nodeId, cwd: worktree }])
   } finally {
