@@ -107,6 +107,40 @@ it('an address set by hand is used, and other connections to the Machine closed,
   allow()
 })
 
+describe('linking while linked.json cannot be written', () => {
+  const tokensOf = (machine: BenchMachine): Record<string, string> => {
+    const { secrets } = JSON.parse(readFileSync(join(machine.dataDir, 'link', 'secrets.json'), 'utf8')) as { secrets: Record<string, string> }
+    return Object.fromEntries(Object.entries(secrets).filter(([key]) => key.startsWith('outgoing:')))
+  }
+
+  it('linking again links nothing: the earlier link keeps its token and its connection, and works', async () => {
+    const { mac, pc, drop } = await pair()
+    const [macId, pcId] = [mac.service.machine.id, pc.service.machine.id]
+    await mac.service.connect(pcId)
+    await connected(pc, mac, true)
+    const tokens = tokensOf(pc)
+    const allow = refuseWrites(fileOf(pc))
+    await expect(bench.link(mac, pc)).rejects.toThrow()
+    expect(tokensOf(pc)).toEqual(tokens)
+    expect(await mac.service.call(pcId, 'link.ping')).toMatchObject({ ok: true })
+    allow()
+    await drop()
+    // The PC shows its own token: the Mac answered another one with 401, and the PC forgot the link.
+    ;(pc.service as unknown as { store: LinkedMachineStore }).store.touch(macId, { address: '127.0.0.1' })
+    await pc.service.connect(macId)
+    await connected(pc, mac, true)
+    expect(await pc.service.call(macId, 'link.ping')).toMatchObject({ ok: true })
+  })
+
+  it('a first link leaves no token behind', async () => {
+    const [mac, pc] = [await bench.machine('mac'), await bench.machine('pc')]
+    mkdirSync(join(fileOf(pc), 'held'), { recursive: true })
+    await expect(bench.link(mac, pc)).rejects.toThrow()
+    expect(pc.service.linkedMachines()).toEqual([])
+    expect(tokensOf(pc)).toEqual({})
+  })
+})
+
 describe('the list of Linked machines', () => {
   it('a refused touch() is written by the next change of any kind; a refused put() and remove() still throw and change nothing', async () => {
     const { pc } = await pair()

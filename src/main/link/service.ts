@@ -992,7 +992,9 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
 
   /**
    * Stores a finished pairing: the token this side presents first, then the record that names it.
-   * Linking a Machine again closes its connections: they were opened with the old tokens. The id
+   * Linking a Machine again closes its connections: they were opened with the old tokens. When the
+   * disk refuses one of the writes, nothing is linked and an earlier link goes on, its access off
+   * when its level was cleared by then. The id
    * is checked again first: another attempt with the same id and another certificate may have
    * been stored while this one waited on the network since its own check.
    */
@@ -1000,6 +1002,7 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
     this.checkPeerId(result.peer.id, fingerprint)
     if (port === null) throw new PairingError('the other Machine did not say which port it listens on; nothing was linked')
     const key = outgoingTokenKey(result.peer.id)
+    const before = this.secrets.get(key)
     this.secrets.set(key, result.outgoingToken)
     const record: LinkedMachineRecord = {
       id: result.peer.id,
@@ -1011,16 +1014,33 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
       outgoingTokenKey: key,
       linkedAt: new Date((this.options.now ?? Date.now)()).toISOString(),
     }
+    try {
+      // A new link starts with access off (worfy-link ticket 18), also when the Machine was linked
+      // before; when the old level cannot be cleared, nothing is linked.
+      this.settings.setLevel(record.id, 'off')
+      this.store.put(record)
+    } catch (error) {
+      this.takeBackToken(record.id, before)
+      throw error
+    }
     this.unconfirmed.delete(record.id)
     for (const connection of this.connections.get(record.id) ?? []) connection.close(CLOSE_UNLINKED, 'linked again')
-    // A new link starts with access off (worfy-link ticket 18), also when the Machine was linked
-    // before; when the old level cannot be cleared, nothing is linked.
-    this.settings.setLevel(record.id, 'off')
-    this.store.put(record)
     this.certificateChanged.delete(record.id)
     this.health.linkedAgain(record.id)
     this.updateReasons()
     return record
+  }
+
+  /**
+   * A pairing was not stored: the token goes back to the one of the earlier link, or goes when there was none. With
+   * the new one the earlier link would answer 401, and this side would forget it (worfy-polish ticket 523).
+   */
+  private takeBackToken(machineId: string, before: string | undefined): void {
+    try {
+      this.secrets.update({ [outgoingTokenKey(machineId)]: before })
+    } catch (error) {
+      this.warn(`[link] the token of Machine ${machineId} could not be put back: ${messageOf(error)}`)
+    }
   }
 
   private forget(machineId: string, by: 'this-machine' | 'other-machine'): void {
