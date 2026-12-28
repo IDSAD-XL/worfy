@@ -44,6 +44,8 @@ export const cardChangeViewSchema = readingSchema.extend({
   state: z.enum(CHANGE_STATES),
   /** Why the handler refused it. */
   error: z.string().nullable(),
+  /** What its answer adds to «Done»: what stayed as it was, how to take it back elsewhere. */
+  result: z.string().nullable(),
   undo: z.enum(['none', 'offered', 'done']),
 })
 export type CardChangeView = z.output<typeof cardChangeViewSchema>

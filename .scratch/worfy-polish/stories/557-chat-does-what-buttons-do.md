@@ -40,7 +40,7 @@ Code: `src/main/mcp/calls-server.ts:86-102` · key lines: 87, 91, 92
 
 ## 3. Закрыто коротким списком
 
-Code: `src/main/assistant/calls/closed.ts:101-103` · key lines: 102
+Code: `src/main/assistant/calls/closed.ts:123-125` · key lines: 124
 
 ```ts
 export function closedReason(channel: string): string | null {
@@ -56,16 +56,16 @@ export function closedReason(channel: string): string | null {
 
 ## 4. Изменением считается всё, что не названо чтением
 
-Code: `src/main/assistant/calls/effects.ts:87-90` · key lines: 88
+Code: `src/main/assistant/calls/effects.ts:99-102` · key lines: 101
 
 ```ts
 export function effectOf(channel: Pick<InvokeChannel, 'name' | 'access' | 'use'>): Effect {
   if (SHOWING.has(channel.name)) return 'shows'
-  if (channel.access === 'project') return channel.use === 'read' ? 'reads' : 'changes'
+  if (channel.access === 'project') return channel.use === 'read' || MARKED_WRITE_READS.has(channel.name) ? 'reads' : 'changes'
   return READING.has(channel.name) ? 'reads' : 'changes'
 ```
 
-- Что делает: канал Project-а говорит о себе меткой `read` или `write`; остальные считаются изменениями, пока их нет в списке читающих.
+- Что делает: канал Project-а говорит о себе меткой `read` или `write`, кроме пяти чтений с меткой `write`; остальные считаются изменениями, пока их нет в списке читающих.
 - Почему здесь: ticket задаёт это правило: метка, а для остальных «меняет» по умолчанию.
 - Без него: новый канал без метки выполнился бы сразу.
 - Требование: [Что делаем](../issues/557-chat-does-what-buttons-do.md#что-делаем)
@@ -73,12 +73,13 @@ export function effectOf(channel: Pick<InvokeChannel, 'name' | 'access' | 'use'>
 
 ## 5. Accept выполняет то, что человек видел
 
-Code: `src/main/assistant/calls/cards.ts:209-218` · key lines: 210, 213
+Code: `src/main/assistant/calls/cards.ts:271-281` · key lines: 272, 276
 
 ```ts
     // Taken at once: a second click, from this window or another, finds the card at work.
     card.state = 'running'
     this.save()
+    const answers: string[] = []
     try {
       if (seen !== seenOf(card.changes) || !(await this.stillShown(card))) {
         card.state = 'waiting'
@@ -94,7 +95,27 @@ Code: `src/main/assistant/calls/cards.ts:209-218` · key lines: 210, 213
 - Требование: [Что делаем](../issues/557-chat-does-what-buttons-do.md#что-делаем)
 - Риски и пробелы test-ов: между перечитыванием и вызовом остаётся короткое окно, как у кнопок окна.
 
-## 6. Чат — не Linked machine
+## 6. «Done» говорит только ответ обработчика
+
+Code: `src/main/assistant/calls/outcomes.ts:420-426` · key lines: 421, 425
+
+```ts
+export function outcomeOf(channel: string, value: unknown, input: unknown): Outcome {
+  const rule = Object.hasOwn(OUTCOMES, channel) ? OUTCOMES[channel] : undefined
+  const answer = fields(value)
+  // A refusal in an answer whose line expects none: another build answered.
+  const odd = rule === DONE && (answer.ok === false || text(answer.refused) !== null)
+  return (odd ? null : rule?.(answer, fields(input))) ?? { kind: 'unknown', text: `worfy answered: ${answered(value)}` }
+}
+```
+
+- Что делает: читает ответ функции по её строке в таблице: сделано, отказ или «спрашивает ещё раз». Нет строки или слово незнакомо — карточка показывает сам ответ.
+- Почему здесь: многие обработчики отказывают не ошибкой, а ответом вроде `status: 'rejected'`, каждый своими словами.
+- Без него: карточка писала «Done», когда обработчик отказал.
+- Требование: [Что делаем](../issues/557-chat-does-what-buttons-do.md#что-делаем)
+- Риски и пробелы test-ов: test обходит все меняющие каналы и все слова их схем. Отказ в поле с нейтральным именем у функции, помеченной `DONE`, он не узнает.
+
+## 7. Чат — не Linked machine
 
 Code: `src/main/link/caller.ts:26-32` · key lines: 31
 
@@ -114,7 +135,7 @@ export function isRemoteCall(event: { readonly sender?: unknown }): boolean {
 - Требование: [Что делаем](../issues/557-chat-does-what-buttons-do.md#что-делаем)
 - Риски и пробелы test-ов: правило держится на префиксе id: id клиентов Link начинаются с `link:`, test это проверяет.
 
-## 7. Только чат и только в положении «Everything»
+## 8. Только чат и только в положении «Everything»
 
 Code: `src/main/vendors/claude/assistant-session.ts:160-164` · key lines: 160, 164
 
@@ -132,27 +153,27 @@ Code: `src/main/vendors/claude/assistant-session.ts:160-164` · key lines: 160, 
 - Требование: [Что делаем](../issues/557-chat-does-what-buttons-do.md#что-делаем)
 - Риски и пробелы test-ов: test проверяет имена серверов у всех трёх видов запуска; список tools у настоящего Claude Code проверяет contract test в CI.
 
-## 8. Что сознательно не меняли
+## 9. Что сознательно не меняли
 
 - Карточки Schedule-ов и «было → станет» от `worfy-app` остались как были: они нужны пробуждениям.
 - `worfy-app` не получил новых tools.
 
-## 9. Как проверено
+## 10. Как проверено
 
-- `test/contract/assistant-calls.test.ts` (29), `test/unit/assistant-calls-catalog.test.ts` (10), `test/unit/assistant-change-cards.test.tsx` (10), `test/unit/assistant-change-labels.test.ts` (23): exit 0.
-- Восемь правил сломаны нарочно, каждый раз test краснел.
-- Снимки шести карточек в обеих темах, 440 и 300 пикселей, на настоящих стилях в Chromium.
+- `test/contract/assistant-calls.test.ts` (58), `test/unit/assistant-calls-outcomes.test.ts` (8), `test/unit/assistant-calls-catalog.test.ts` (12), `test/unit/assistant-change-cards.test.tsx` (12), `test/unit/assistant-change-labels.test.ts` (23): exit 0.
+- После review 22 правила сломаны нарочно, каждый раз test краснел.
+- Снимки девяти карточек в обеих темах, 440 и 300 пикселей, со словами из main и на настоящих стилях в Chromium.
 - Не запускались e2e, собранное приложение, настоящий Claude Code и весь набор test-ов.
 
 ## Проверить себя
 
 ### 1. Почему канал без метки считается изменением?
 Ответ: ошибка в эту сторону стоит лишнего клика, а в другую — изменения без человека.
-Строки: `src/main/assistant/calls/effects.ts:87-90`
+Строки: `src/main/assistant/calls/effects.ts:99-102`
 
 ### 2. Зачем окно присылает `seen`, если main и так перечитывает состояние?
 Ответ: перечитывание сравнивает карточку с миром, а `seen` — с экраном: модель могла добавить изменение, которого человек ещё не видел.
-Строки: `src/main/assistant/calls/cards.ts:209-218`
+Строки: `src/main/assistant/calls/cards.ts:271-281`
 
 ### 3. Что получит пробуждение, если попросит функцию worfy?
 Ответ: ничего: сервера `worfy-functions` у него нет, options собраны раньше.

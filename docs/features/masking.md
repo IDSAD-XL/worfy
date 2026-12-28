@@ -515,6 +515,8 @@ this version, the table counts as an old one.
   goes by its path there, its name included, when it is not text or nothing in its text is hidden.
 - **What the agent reads itself.** A file it opens with a tool, a file named with `@`, a database it queries, the output
   of a command it runs: Masking sees only the text worfy gives the agent.
+- **What the Assistant's chat reads in worfy.** The answers of worfy's functions to it pass only the filter of secrets:
+  contacts and the Project's own words in them go to the model as they are.
 - **Images.** Text on a screenshot or a photo is not read.
 - **The Terminal view.** What is typed into a Terminal goes to the shell as it is.
 - **What it misses.** Detectors work by formats and keywords and can miss a value of an unusual form. Preview for the

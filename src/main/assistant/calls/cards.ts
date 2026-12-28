@@ -2,16 +2,19 @@
 // point 6). worfy_call puts a change here (propose); nothing runs until Accept.
 //
 // - One card per message of the person: the changes of one turn of the chat gather on its waiting card, in their order. The
-//   same change asked twice is there once; a change of the same settings of the same thing takes the place of the one before.
+//   same change asked twice is there once; a second change of the settings of one Project is added to the first.
 // - What the card shows is read from the input that will run and from the state now (present.ts). Accept reads both again,
 //   before anything runs: when that is not what the person saw (`seen`), nothing runs, and the card shows what is so now and
 //   says that it changed.
-// - The changes run one after another, by the handlers of the window. The first refusal stops the rest: its reason stands on
-//   the card, and Try again runs what has not run.
+// - The changes run one after another, by the handlers of the window. What an answer says of the change is read by
+//   outcomes.ts: done, refused, or asked again — then the change waits on its card once more, with the handler's question
+//   as the notice, and the next Accept is the person's yes to it. Anything but done stops the rest; Try again runs what has
+//   not run.
 // - Every change that ran or was refused is a line of the journal of actions, with the person's message it came from.
 // - The conversation learns the outcome with the person's next message (`tell`); what it could not be told yet waits here.
 // - The cards are in a file of worfy's data folder, so they outlive a restart. A change that ran when worfy closed is shown
-//   as interrupted, not as done. New chat takes the waiting cards away.
+//   as interrupted, not as done; whether it was done nobody knows (`interrupted`), and neither Dismiss nor New chat says
+//   that nothing ran. New chat takes the other waiting cards away.
 import { createHash, randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { CARD_CHANGES_MAX, CARD_STATES, CARDS_KEPT, CHANGE_STATES, readingSchema, type ChangeCardView, type Reading } from '../../../shared/assistant/change-cards'
@@ -19,19 +22,27 @@ import type { ActionJournalLine } from '../../../shared/assistant/actions'
 import { shownReason, type InvokeChannel, type IpcResult } from '../../../shared/ipc/channels'
 import type { ScheduleFields } from '../../../shared/schedules/schedule'
 import { redactSecrets } from '../../../shared/terminal-ai/redact'
-import { CallRefused, readInput, type CallMachine } from './calls'
-import { present, stillSo, type PresentDeps, type Presented, type UndoCall } from './present'
+import { visible, visibleLines } from '../../../shared/visible'
+import { CallRefused, readInput, textAsJson, type CallMachine } from './calls'
+import { withoutHidden } from './closed'
+import { ANSWERING, outcomeOf, type Outcome } from './outcomes'
+import { present, stillSo, type PresentDeps, type Presented } from './present'
 
-const undoSchema = z.object({ channel: z.string(), input: z.unknown(), still: z.object({ channel: z.string(), input: z.unknown(), value: z.string() }).nullable() })
+// A function without an input is called with none, which JSON leaves out: `input` may be absent.
+const undoSchema = z.object({ channel: z.string(), input: z.unknown().optional(), still: z.object({ channel: z.string(), input: z.unknown().optional(), of: z.object({ list: z.string(), id: z.string() }).optional(), value: z.string() }).nullable() })
 
 const changeSchema = z.object({
   id: z.string(),
   channel: z.string(),
-  input: z.unknown(),
+  input: z.unknown().optional(),
   machine: z.object({ id: z.string(), name: z.string() }).nullable(),
   reading: readingSchema,
   state: z.enum(CHANGE_STATES),
   error: z.string().nullable(),
+  /** What its answer adds to «Done». */
+  result: z.string().nullable().default(null),
+  /** worfy closed while it ran, and it has not run to an end since. */
+  interrupted: z.boolean().default(false),
   undo: undoSchema.nullable(),
   undone: z.boolean(),
 })
@@ -46,12 +57,24 @@ const cardSchema = z.object({
   request: z.string().nullable(),
   state: z.enum(CARD_STATES),
   notice: z.string().nullable(),
-  changes: z.array(changeSchema),
+  changes: z.array(changeSchema).min(1),
 })
 type Card = z.output<typeof cardSchema>
 
-export const changeCardsFileSchema = z.object({ cards: z.array(cardSchema), untold: z.array(z.object({ at: z.number(), text: z.string() })) })
+const newsSchema = z.object({ at: z.number(), text: z.string() })
+
+export const changeCardsFileSchema = z.object({ cards: z.array(cardSchema), untold: z.array(newsSchema) })
 export type ChangeCardsFile = z.output<typeof changeCardsFileSchema>
+
+/** The file as it is read: its parts are checked one by one (readableParts), so a part of another build costs that part. */
+export const changeCardsPartsSchema = z.object({ cards: z.array(z.unknown()), untold: z.array(z.unknown()) })
+
+/** The cards and the news that can be read, and how many cannot. */
+export function readableParts(parts: z.output<typeof changeCardsPartsSchema>): { state: ChangeCardsFile; lost: number } {
+  const readable = <T>(schema: z.ZodType<T>, values: readonly unknown[]): T[] => values.flatMap((value) => schema.safeParse(value).data ?? [])
+  const state = { cards: readable(cardSchema, parts.cards), untold: readable(newsSchema, parts.untold) }
+  return { state, lost: parts.cards.length + parts.untold.length - state.cards.length - state.untold.length }
+}
 
 export interface ChangeCardsStore {
   read(): ChangeCardsFile
@@ -83,8 +106,11 @@ export interface ChangeCardsDeps {
 export const STATE_CHANGED = 'This changed since the card was made. Here is how it is now: press Accept again if it is still right.'
 export const INTERRUPTED = 'worfy closed while this ran. Check whether it was done before you try again.'
 const REQUEST_MAX = 300
+/** The most characters of an answer the conversation gets with an outcome: as one answer of worfy_call. */
+const ANSWER_MAX_CHARS = 20_000
 
 const sentence = (text: string): string => (/[.!?…]$/u.test(text) ? text : `${text}.`)
+const sentences = (changes: readonly Pick<Change, 'reading'>[]): string => changes.map(({ reading }) => sentence(reading.title)).join(' ')
 
 /** What names a reading: the words the person decides by. */
 const seenOf = (changes: readonly Pick<Change, 'id' | 'reading' | 'state'>[]): string =>
@@ -93,14 +119,32 @@ const seenOf = (changes: readonly Pick<Change, 'id' | 'reading' | 'state'>[]): s
     .digest('hex')
     .slice(0, 32)
 
-const readingOf = ({ title, about, rows, list, note, link, schedule }: Presented): Reading => {
-  const clean = (text: string): string => redactSecrets(text)
-  return { title: clean(title), about, rows: rows.map((row) => ({ label: row.label, before: row.before === null ? null : clean(row.before), after: clean(row.after) })), list: list.map(clean), note, link, schedule }
+/** Text of a card: no secret, and nothing in it that hides or turns the text around it. */
+const line = (text: string): string => visible(redactSecrets(text))
+const value = (text: string): string => visibleLines(redactSecrets(text))
+
+function readingOf({ title, about, rows, list, note, link, schedule }: Presented): Reading {
+  // The ready card of a Schedule draws the fields themselves, in fields to change: not a text with something hidden in it.
+  const plain = schedule === null || [schedule.name, schedule.model].every((text) => visible(text) === text) && visibleLines(schedule.prompt) === schedule.prompt
+  return {
+    title: line(title),
+    about,
+    rows: rows.map((row) => ({ label: line(row.label), before: row.before === null ? null : value(row.before), after: value(row.after) })),
+    list: list.map(line),
+    note: note === null ? null : value(note),
+    link,
+    schedule: plain ? schedule : null,
+  }
 }
+
+/** Something of it was done, or may have been: such a card says so until the person is through with it. */
+const begun = (card: Card): boolean => card.changes.some(({ state, interrupted }) => state === 'done' || interrupted)
 
 export class ChangeCards {
   private state: ChangeCardsFile | null = null
   private readonly listeners = new Set<() => void>()
+  /** The changes an Undo is under way for: a second click finds them taken. */
+  private readonly undoing = new Set<string>()
 
   constructor(private readonly deps: ChangeCardsDeps) {}
 
@@ -110,7 +154,7 @@ export class ChangeCards {
       for (const card of this.state.cards) {
         if (card.state !== 'running') continue
         card.state = 'waiting'
-        for (const change of card.changes) if (change.state === 'running') Object.assign(change, { state: 'failed', error: INTERRUPTED })
+        for (const change of card.changes) if (change.state === 'running') Object.assign(change, { state: 'failed', error: INTERRUPTED, interrupted: true })
       }
     }
     return this.state
@@ -145,6 +189,7 @@ export class ChangeCards {
         machine: change.machine?.name ?? null,
         state: change.state,
         error: change.error,
+        result: change.result,
         undo: change.undone ? 'done' : change.state === 'done' && change.undo !== null ? 'offered' : 'none',
       })),
     }))
@@ -181,25 +226,42 @@ export class ChangeCards {
    */
   async propose(request: { turn: string; definition: InvokeChannel; input: unknown; machine: CallMachine | null; replace?: boolean }): Promise<{ cardId: string; title: string; number: number }> {
     const { turn, definition, machine } = request
+    const waits = (card: Card): boolean => card.turn === turn && card.state === 'waiting'
     const id = this.newId()
-    const input = completed(definition.name, request.input, id)
-    await readInput(definition, input)
+    // The input as it will run: with what worfy fills in, and none at all where the function takes none.
+    let { input } = await readInput(definition, completed(definition.name, request.input, id))
+    const about = aim({ channel: definition.name, input, machine })
+    const twin = (card: Card | undefined): number => card?.changes.findIndex((each) => each.state !== 'done' && aim(each) === about) ?? -1
+    if (definition.name === 'projects.settings.set' && request.replace !== true) {
+      const card = this.load().cards.find(waits)
+      const first = card?.changes[twin(card)]
+      if (first !== undefined) input = (await readInput(definition, await this.addedTo(first, input))).input
+    }
     const presented = await this.present(definition, input, machine?.id ?? null)
     if (presented.same) throw new CallRefused(`${definition.name}: nothing would change, it is already so.`)
     const state = this.load()
-    if (request.replace === true) state.cards = state.cards.filter((card) => card.state !== 'waiting' || card.changes.some((change) => change.state === 'done'))
-    let card = state.cards.find((each) => each.turn === turn && each.state === 'waiting')
+    if (request.replace === true) state.cards = state.cards.filter((card) => card.state !== 'waiting' || begun(card))
+    let card = state.cards.find(waits)
+    const change: Change = { id, channel: definition.name, input, machine: machine === null ? null : { id: machine.id, name: machine.name }, reading: readingOf(presented), state: 'waiting', error: null, result: null, interrupted: false, undo: null, undone: false }
     if (card === undefined) {
-      card = { id: this.newId(), at: this.deps.now(), turn, request: this.deps.request()?.slice(0, REQUEST_MAX) ?? null, state: 'waiting', notice: null, changes: [] }
+      card = { id: this.newId(), at: this.deps.now(), turn, request: this.deps.request()?.slice(0, REQUEST_MAX) ?? null, state: 'waiting', notice: null, changes: [change] }
       state.cards.push(card)
+    } else {
+      const at = twin(card)
+      if (at >= 0) card.changes[at] = { ...change, interrupted: card.changes[at]?.interrupted ?? false }
+      else if (card.changes.length < CARD_CHANGES_MAX) card.changes.push(change)
+      else throw new CallRefused(`A card takes ${CARD_CHANGES_MAX} changes at most, and this one is full: tell the user what is on it, and go on once they accepted it.`)
     }
-    const change: Change = { id, channel: definition.name, input, machine: machine === null ? null : { id: machine.id, name: machine.name }, reading: readingOf(presented), state: 'waiting', error: null, undo: null, undone: false }
-    const at = card.changes.findIndex((each) => each.state !== 'done' && aim(each) === aim(change))
-    if (at >= 0) card.changes[at] = change
-    else if (card.changes.length < CARD_CHANGES_MAX) card.changes.push(change)
-    else throw new CallRefused(`A card takes ${CARD_CHANGES_MAX} changes at most, and this one is full: tell the user what is on it, and go on once they accepted it.`)
     this.save()
     return { cardId: card.id, title: change.reading.title, number: card.changes.length }
+  }
+
+  /** The settings of a Project a second call asks for, with what the waiting first one changes: both write them whole. */
+  private async addedTo(first: Change, input: unknown): Promise<unknown> {
+    const [before, after] = [first.input, input] as { id: string; settings: object }[]
+    if (before === undefined || after === undefined) return input
+    const now = await this.presentDeps(first.machine?.id ?? null).read('projects.settings.get', { id: after.id })
+    return { ...after, settings: added(before.settings, after.settings, now) }
   }
 
   /** Accept, and Try again. Answers false when nothing ran, because the card no longer said what is so. */
@@ -209,6 +271,7 @@ export class ChangeCards {
     // Taken at once: a second click, from this window or another, finds the card at work.
     card.state = 'running'
     this.save()
+    const answers: string[] = []
     try {
       if (seen !== seenOf(card.changes) || !(await this.stillShown(card))) {
         card.state = 'waiting'
@@ -225,8 +288,9 @@ export class ChangeCards {
       }
       for (const change of card.changes) {
         if (change.state === 'done') continue
-        await this.runChange(card, change)
-        if (change.state === 'failed') break
+        const answer = await this.runChange(card, change)
+        if (answer !== null) answers.push(answer)
+        if ((change.state as Change['state']) !== 'done') break
       }
       card.state = card.changes.every(({ state }) => state === 'done') ? 'done' : 'waiting'
     } catch (error) {
@@ -235,7 +299,7 @@ export class ChangeCards {
       throw error
     }
     this.save()
-    this.tell(outcomeText(card))
+    this.tell([outcomeText(card), ...answers].join('\n'))
     return true
   }
 
@@ -256,7 +320,7 @@ export class ChangeCards {
         change.error = null
       } catch (error) {
         // What it would change is gone: the card says so, and its handler would refuse.
-        change.error = messageOf(error)
+        change.error = value(messageOf(error))
         change.state = 'failed'
         return false
       }
@@ -265,33 +329,64 @@ export class ChangeCards {
     return before === seenOf(card.changes)
   }
 
-  private async runChange(card: Card, change: Change): Promise<void> {
+  /** Runs one change; answers what the conversation gets of a function asked for its answer. */
+  private async runChange(card: Card, change: Change): Promise<string | null> {
     change.state = 'running'
     this.save()
-    let error: string | null
+    let outcome: Outcome
+    let answer: string | null = null
     try {
       const presented = await this.presentOf(change)
       const result = await this.deps.functions.run(change.channel, change.input, change.machine?.id ?? null)
-      error = result.ok ? refusalIn(result.value) : shownReason(change.channel, result.error)
-      if (result.ok && error === null) change.undo = await this.undoOf(presented, result.value)
+      outcome = result.ok ? outcomeOf(change.channel, withoutHidden(change.channel, result.value), change.input) : { kind: 'refused', text: shownReason(change.channel, result.error) }
+      if (result.ok && outcome.kind === 'done') {
+        await this.settle(change, presented, result.value, outcome.note)
+        if (ANSWERING.has(change.channel)) answer = answerText(change.channel, result.value)
+      }
     } catch (thrown) {
-      error = messageOf(thrown)
+      outcome = { kind: 'refused', text: messageOf(thrown) }
     }
-    change.state = error === null ? 'done' : 'failed'
-    change.error = error === null ? null : redactSecrets(error)
-    this.record(card, change, error === null ? change.reading.title : `${change.reading.title}: not done`, change.error)
+    change.interrupted = false
+    if (outcome.kind === 'asks') {
+      // Its handler did nothing and asks: the change waits again, now with the person's yes in its input.
+      change.state = 'waiting'
+      change.input = outcome.input
+      card.notice = value(outcome.text)
+      try {
+        change.reading = readingOf(await this.presentOf(change))
+      } catch (error) {
+        this.deps.log('[assistant] a change of the chat was not read anew', error)
+      }
+      this.save()
+      return null
+    }
+    change.state = outcome.kind === 'done' ? 'done' : 'failed'
+    change.error = outcome.kind === 'done' ? null : value(outcome.text)
+    this.record(card, change, outcome.kind === 'done' ? change.reading.title : `${change.reading.title}: not done`, change.error)
     this.save()
+    return answer
   }
 
-  /** How to take the change back; a change that ran stays done when that cannot be told. */
-  private async undoOf(presented: Presented, output: unknown): Promise<UndoCall | null> {
+  /** What a change that ran left behind, and how to take it back; it stays done when that cannot be told. */
+  private async settle(change: Change, presented: Presented, output: unknown, note: string | null): Promise<void> {
+    const notes = [note]
+    try {
+      const became = presented.became === null ? null : await presented.became()
+      if (became !== null) {
+        change.reading = { ...change.reading, title: line(became.title), list: became.list.map(line) }
+        notes.push(became.note)
+      }
+    } catch (error) {
+      this.deps.log('[assistant] what became of a change of the chat was not read', error)
+    }
+    const words = notes.filter((each) => each !== null).join(' ')
+    change.result = words === '' ? null : value(words)
     try {
       const undo = presented.undo === null ? null : await presented.undo(output)
-      if (undo === null) return null
-      return (await this.presentDeps(null).valid(undo.channel, undo.input)) ? undo : null
+      change.undo = undo !== null && (await this.presentDeps(null).valid(undo.channel, undo.input)) ? undo : null
     } catch (error) {
       this.deps.log('[assistant] a change of the chat has no Undo', error)
-      return null
+      change.undo = null
     }
   }
 
@@ -299,35 +394,50 @@ export class ChangeCards {
   async undo(cardId: string, changeId: string): Promise<void> {
     const card = this.card(cardId)
     const change = card.changes.find((each) => each.id === changeId)
-    if (change === undefined || change.state !== 'done' || change.undo === null || change.undone) throw new Error('There is nothing to undo here')
-    const machine = change.machine?.id ?? null
-    if (!(await stillSo(change.undo, this.presentDeps(machine).read))) throw new Error('It was changed again since: undo would overwrite that')
-    const result = await this.deps.functions.run(change.undo.channel, change.undo.input, machine)
-    const error = result.ok ? refusalIn(result.value) : shownReason(change.undo.channel, result.error)
-    this.record(card, change, `Undo: ${change.reading.title}`, error)
-    if (error !== null) throw new Error(error)
-    change.undone = true
-    this.save()
-    this.tell(`The user undid this change: ${sentence(change.reading.title)}`)
+    if (change === undefined || change.state !== 'done' || change.undo === null || change.undone || this.undoing.has(changeId)) throw new Error('There is nothing to undo here')
+    this.undoing.add(changeId)
+    try {
+      const { undo } = change
+      const machine = change.machine?.id ?? null
+      if (!(await stillSo(undo, this.presentDeps(machine).read))) throw new Error('It was changed again since: undo would overwrite that')
+      const result = await this.deps.functions.run(undo.channel, undo.input, machine)
+      const outcome: Outcome = result.ok ? outcomeOf(undo.channel, result.value, undo.input) : { kind: 'refused', text: shownReason(undo.channel, result.error) }
+      const error = outcome.kind === 'done' ? null : value(outcome.text)
+      this.record(card, change, `Undo: ${change.reading.title}`, error)
+      if (error !== null) throw new Error(error)
+      change.undone = true
+      this.save()
+      this.tell(`The user undid this change: ${sentence(change.reading.title)}`)
+    } finally {
+      this.undoing.delete(changeId)
+    }
   }
 
   /** Dismiss; with `correction`, what the person wants instead goes to the chat as their message. */
   dismiss(cardId: string, correction?: string): void {
     const card = this.card(cardId)
     if (card.state !== 'waiting') throw new Error('This card does not wait any more')
-    const titles = card.changes.filter(({ state }) => state !== 'done').map(({ reading }) => reading.title)
+    const open = card.changes.filter(({ state }) => state !== 'done')
+    const perhaps = open.filter(({ interrupted }) => interrupted)
+    const names = (changes: readonly Change[]): string => `«${changes.map(({ reading }) => reading.title).join('», «')}»`
     // The message first: refused while the Assistant is off, and then the card stays.
-    if (correction !== undefined) this.deps.say(`About the card «${titles.join('», «')}», which I did not accept: ${correction}`)
+    if (correction !== undefined) this.deps.say(`About the card ${names(open)}, which I did not accept${perhaps.length === 0 ? '' : ` (worfy closed while this ran, so it may have been done: ${names(perhaps)})`}: ${correction}`)
     card.state = 'dismissed'
     card.notice = null
     this.save()
-    if (correction === undefined) this.tell(`The user dismissed the card, and nothing of it ran: ${titles.map(sentence).join(' ')}`)
+    if (correction !== undefined) return
+    const ran = card.changes.filter(({ state }) => state === 'done')
+    const not = open.filter(({ interrupted }) => !interrupted)
+    if (!begun(card)) return this.tell(`The user dismissed the card, and nothing of it ran: ${sentences(not)}`)
+    this.tell(
+      ['The user dismissed the rest of the card.', ...(ran.length === 0 ? [] : [`Done before: ${sentences(ran)}`]), ...(perhaps.length === 0 ? [] : [`worfy closed while this ran, so it may have been done; read the state before you speak of it: ${sentences(perhaps)}`]), ...(not.length === 0 ? [] : [`Not run: ${sentences(not)}`])].join(' '),
+    )
   }
 
-  /** New chat: the cards that wait go; one of which a part ran stays, as it is. */
+  /** New chat: the cards that wait go; one of which a part ran, or may have, stays as it is. */
   newChat(): void {
     const state = this.load()
-    const kept = state.cards.filter((card) => card.state !== 'waiting' || card.changes.some(({ state: of }) => of === 'done'))
+    const kept = state.cards.filter((card) => card.state !== 'waiting' || begun(card))
     for (const card of kept) if (card.state === 'waiting') card.state = 'dismissed'
     state.cards = kept
     state.untold = []
@@ -389,41 +499,65 @@ export class ChangeCards {
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 const short = (text: string): string => (text.length > 120 ? `${text.slice(0, 120)}…` : text)
+const isRecord = (given: unknown): given is Record<string, unknown> => typeof given === 'object' && given !== null && !Array.isArray(given)
+const same = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
 
 /** What makes two changes of one card one: the function, the Machine and what it is about; the same input otherwise. */
-function aim(change: Pick<Change, 'channel' | 'input' | 'machine'>): string {
-  const input = change.input
-  // Whole settings of one Project or one Machine: the later one says it all.
-  const whole = change.channel === 'projects.settings.set' && typeof input === 'object' && input !== null && 'id' in input ? { id: input.id } : input
-  return JSON.stringify([change.channel, change.machine?.id ?? null, whole])
+function aim(change: Pick<Change, 'channel' | 'input'> & { machine: { id: string } | null }): string {
+  const { channel, input } = change
+  return JSON.stringify([channel, change.machine?.id ?? null, isRecord(input) ? subject(channel, input) : input])
 }
 
-/** What worfy fills in itself: from where a Schedule was accepted, and the batch of an archive. */
+/** The input of a change without what differs between two askings of the same: the settings of a Project, and worfy's own marks (completed). */
+function subject(channel: string, input: Record<string, unknown>): unknown {
+  if (channel === 'projects.settings.set') return { id: input.id }
+  if (channel === 'schedules.create' || channel === 'schedules.accept') return { ...input, from: null }
+  if (channel === 'layout.apply' && isRecord(input.op) && input.op.op === 'archive') return { ...input, op: { ...input.op, batch: null } }
+  return input
+}
+
+/**
+ * `second` with what `first` changes of `now` and it does not, field by field: both were written whole from the same state,
+ * so a value of `second` that is as it is now is not a wish.
+ */
+function added(first: unknown, second: unknown, now: unknown): unknown {
+  if (!isRecord(first) || !isRecord(second)) return same(second, now) ? first : second
+  const is = isRecord(now) ? now : {}
+  return Object.fromEntries(
+    [...new Set([...Object.keys(first), ...Object.keys(second)])].flatMap((key): [string, unknown][] => {
+      // A field one of them leaves out: taken away by it when the other has it as it is now, else the other's own.
+      if (second[key] === undefined) return first[key] === undefined || (is[key] !== undefined && same(first[key], is[key])) ? [] : [[key, first[key]]]
+      if (first[key] === undefined) return is[key] !== undefined && same(second[key], is[key]) ? [] : [[key, second[key]]]
+      return [[key, added(first[key], second[key], is[key])]]
+    }),
+  )
+}
+
+/** What worfy fills in itself: from where a Schedule was accepted, and the batch of an archive, by which Undo finds it. */
 function completed(channel: string, input: unknown, id: string): unknown {
-  let given = input
-  if (typeof input === 'string') {
-    try {
-      given = JSON.parse(input)
-    } catch {
-      return input
-    }
-  }
-  if (typeof given !== 'object' || given === null) return given
+  const given = textAsJson(input)
+  if (!isRecord(given)) return given
   if (channel === 'schedules.create' || channel === 'schedules.accept') return { ...given, from: { kind: 'chat', proposalId: id } }
-  if (channel === 'layout.apply' && 'op' in given && typeof given.op === 'object' && given.op !== null && 'op' in given.op && given.op.op === 'archive') return { ...given, op: { batch: `chat-${id}`, ...given.op } }
+  if (channel === 'layout.apply' && isRecord(given.op) && given.op.op === 'archive') return { ...given, op: { ...given.op, batch: `chat-${id}` } }
+  // Without an alias given beside it the model is itself: the old alias would lead to the old one.
+  if (channel === 'schedules.update' && isRecord(given.fields) && given.fields.model !== undefined && given.fields.modelAlias === undefined) return { ...given, fields: { ...given.fields, modelAlias: null } }
   return given
 }
 
-/** A refusal a handler answers as a value: `{ ok: false, error }`, or a `refused` with words. */
-function refusalIn(value: unknown): string | null {
-  if (typeof value !== 'object' || value === null) return null
-  if ('ok' in value && value.ok === false) return 'error' in value && typeof value.error === 'string' ? value.error : 'reason' in value && typeof value.reason === 'string' ? value.reason : 'worfy refused it'
-  if ('refused' in value && value.refused !== null && value.refused !== undefined && value.refused !== false) return typeof value.refused === 'string' ? value.refused : JSON.stringify(value.refused)
-  return null
+/** What a function asked for its answer answered, for the conversation: data, as every news of a card (session/prompt.ts). */
+function answerText(channel: string, output: unknown): string {
+  const text = redactSecrets(JSON.stringify(withoutHidden(channel, output)) ?? 'nothing')
+  return `${channel} answered: ${text.length > ANSWER_MAX_CHARS ? `${text.slice(0, ANSWER_MAX_CHARS)}… (${text.length - ANSWER_MAX_CHARS} characters are left out)` : text}`
 }
 
 /** What became of a card, for the conversation: worfy's own words around the titles the card showed. */
 function outcomeText(card: Card): string {
-  const lines = card.changes.map(({ reading, state, error }) => `${sentence(reading.title)} ${state === 'done' ? 'Done.' : state === 'failed' ? `Not done: ${error ?? 'refused'}` : 'Not run: an earlier change of the card failed.'}`)
-  return `The user accepted the card. ${lines.join(' ')}`
+  const stopped = card.changes.findIndex(({ state }) => state !== 'done')
+  const became = ({ state, error, result }: Change, index: number): string => {
+    if (state === 'done') return result === null ? 'Done.' : `Done. ${sentence(result)}`
+    if (state === 'failed') return `Not done: ${error ?? 'refused'}`
+    if (index === stopped) return `Not run yet: worfy asks the user once more, and the card waits for it: ${card.notice ?? ''}`
+    return `Not run: an earlier change of the card ${card.changes[stopped]?.state === 'failed' ? 'failed' : 'waits'}.`
+  }
+  return `The user accepted the card. ${card.changes.map((change, index) => `${sentence(change.reading.title)} ${became(change, index)}`).join(' ')}`
 }

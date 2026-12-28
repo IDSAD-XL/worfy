@@ -6,13 +6,21 @@
 // one, a Habit, the trash, a Project. Any other function gets the general card: the words of its name, the first sentence
 // of its comment, and each field of its input — with the value now beside it, when a function named like it reads that
 // (`x.set` with `x.get`, `x.read` or `x.state`).
+//
+// - An id is shown by the name worfy has for it. What a person cannot tell from the card is refused, not shown bare: a
+//   permission request that is no longer open, a Session nobody knows.
+// - A change with more to it than its fields says so in the note: a Schedule that stops until its next Accept, a Canvas
+//   that is lost. What cannot be written by this function (the Vendor account of a Project among its settings) is
+//   refused with the name of the one that writes it.
+// - Undo is offered only when it puts back all of it, and `still` holds it to what Accept left.
 import type { z } from 'zod'
-import { limitsWords, scheduleChangeRows, type ScheduleChangeProposal } from '../../../shared/assistant/schedule-proposal'
+import { consentChanges, limitsWords, needsAcceptLine, scheduleChangeRows, type ScheduleChangeProposal } from '../../../shared/assistant/schedule-proposal'
 import type { CardRow, Reading } from '../../../shared/assistant/change-cards'
 import { pathWords, settingLabel, valueWords } from '../../../shared/assistant/change-labels'
 import type { InvokeChannel, InvokeInput, InvokeName, InvokeOutput, IpcContract } from '../../../shared/ipc/channels'
 import type { LayoutNode } from '../../../shared/layout/types'
 import { describeRule } from '../../../shared/schedules/recurrence'
+import { PRODUCT_SESSION_VENDOR } from '../../../shared/ipc/sessions'
 import type { ScheduleFields } from '../../../shared/schedules/schedule'
 import { vendorLabel } from '../../../shared/vendors/vendor'
 import { CallRefused } from './calls'
@@ -21,14 +29,24 @@ import { firstSentence } from './catalog'
 /** A function that takes a change back, and how to tell that nobody changed the same since. */
 export interface UndoCall {
   channel: string
-  input: unknown
+  input?: unknown
   /** The function that reads what the change wrote, and what it answered of it right after Accept; null when the undo checks for itself. */
-  still: { channel: string; input: unknown; value: string } | null
+  still: Still | null
+}
+
+/** The fields a change wrote, `value`: of what `channel` answers, or — with `of` — of the one with that id in a list of the answer. */
+interface Still {
+  channel: string
+  input?: unknown
+  of?: { list: string; id: string } | undefined
+  value: string
 }
 
 export interface Presented extends Reading {
   /** How to take it back, asked once it ran, with its answer; null when there is no function for it. */
   undo: ((output: unknown) => Promise<UndoCall | null> | UndoCall | null) | null
+  /** What of it really happened, read once it ran, and what stayed as it was; null when the title says it. */
+  became: (() => Promise<{ title: string; list: string[]; note: string | null }>) | null
   /** Nothing would change: every value is already so. */
   same: boolean
 }
@@ -94,22 +112,46 @@ async function scheduleChange(deps: PresentDeps, id: string, change: Pick<Schedu
   return { name: schedule.name, rows: scheduleChangeRows(schedule, change, (projectId) => projects.find((project) => project.id === projectId)?.name ?? projectId) }
 }
 
-/** Save and Accept of a Schedule: Undo writes the fields back, and says that another text then needs a new Accept. */
+/** Save of a Schedule: Undo writes the fields back. Another Prompt, Project, Vendor or model ends the consent, for good. */
 async function scheduleEdit(id: string, fields: Partial<ScheduleFields>, deps: PresentDeps): Promise<Partial<Presented> & { title: string }> {
   const before = await scheduleOf(deps, id)
   const { name, rows } = await scheduleChange(deps, id, { action: 'edit', fields })
-  const back = Object.fromEntries(Object.keys(fields).map((key) => [key, fieldsOf(before)[key as keyof ScheduleFields]]))
+  if (fields.modelAlias !== undefined && fields.model === undefined && !sameValue(fields.modelAlias, before.modelAlias)) rows.push(row('Alias of the model', valueWords(fields.modelAlias), valueWords(before.modelAlias)))
+  const keys = Object.keys(fields).filter((key) => fields[key as keyof ScheduleFields] !== undefined)
+  const consent = needsAcceptLine(consentChanges(before, fields))
+  const stops = consent === null ? null : `${consent}: ${before.state === 'Active' ? 'it stops running until you accept it in Schedules' : 'it runs only once you accept it in Schedules'}. Undo puts the fields back, and that Accept is needed all the same.`
   return {
     title: `Change the schedule «${name}»`,
     rows,
     link: SCHEDULES,
-    note: RETURNS,
-    same: rows.length === 0 && before.state !== 'Needs Accept',
-    undo: async () => ({
-      channel: 'schedules.update',
-      input: { id, fields: back },
-      still: { channel: 'schedules.list', input: undefined, value: JSON.stringify(pick(fieldsOf(await scheduleOf(deps, id)), Object.keys(fields))) },
-    }),
+    note: stops ?? RETURNS,
+    same: rows.length === 0,
+    undo: async () => ({ channel: 'schedules.update', input: { id, fields: pick(fieldsOf(before), keys) }, still: await listed(deps, 'schedules.list', undefined, 'schedules', id, [...keys, 'acceptedAt']) }),
+  }
+}
+
+/** Accept of a Schedule: consent to all of it, so every field is there, changed or not. */
+async function scheduleAccept(id: string, fields: ScheduleFields, deps: PresentDeps): Promise<Partial<Presented> & { title: string }> {
+  const before = await scheduleOf(deps, id)
+  const project = await projectName(deps, fields.projectId)
+  const was = before.projectId === fields.projectId ? project : ((await read(deps, 'projects.list', undefined))?.projects.find((each) => each.id === before.projectId)?.name ?? before.projectId)
+  const field = (label: string, after: string, now: string): CardRow => row(label, after, after === now ? null : now)
+  const rows = [
+    field('Name', fields.name, before.name),
+    field('Project', project, was),
+    field('Vendor', vendorLabel(fields.vendor), vendorLabel(before.vendor)),
+    field('Model', fields.model, before.model),
+    field('When', describeRule(fields.rule), describeRule(before.rule)),
+    field('Limits', limitsWords(fields.limits), limitsWords(before.limits)),
+    field('Prompt', fields.prompt, before.prompt),
+    ...(before.state === 'Needs Accept' ? [row('State', before.paused === null ? 'Active' : 'Paused', before.state)] : []),
+  ]
+  return {
+    title: `Accept the schedule «${before.name}»`,
+    rows,
+    link: SCHEDULES,
+    note: 'Your Accept is the consent to this Prompt, Project, Vendor and model: its runs start by it without asking. It cannot be undone here; Pause in Schedules stops them.',
+    same: before.state !== 'Needs Accept' && rows.every((each) => each.before === null),
   }
 }
 
@@ -130,12 +172,59 @@ const pick = (value: unknown, keys: readonly string[]): Record<string, unknown> 
 
 const sameValue = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
 
-/** The rows of `after` over `now`: the leaves that differ, named as the window names them. */
-function settingRows(after: unknown, now: unknown): CardRow[] {
-  return leaves(after).flatMap(({ path, value }) => {
+/** The leaves of `after` that differ from `now`, each with what is there now: undefined when nothing is. */
+const changedLeaves = (after: unknown, now: unknown): { path: Path; value: unknown; before: unknown }[] =>
+  leaves(after).flatMap(({ path, value }) => {
     const before = at(now, path)
-    return sameValue(before, value) ? [] : [row(settingLabel(path), valueWords(value, path), valueWords(before, path))]
+    return sameValue(before, value) ? [] : [{ path, value, before }]
   })
+
+/** Their rows, named as the window names them; a setting nobody chose is «not set»: worfy goes by its default. */
+const settingRows = (after: unknown, now: unknown): CardRow[] => changedLeaves(after, now).map(({ path, value, before }) => row(settingLabel(path), valueWords(value, path), before === undefined ? 'not set' : valueWords(before, path)))
+
+/** Fields `projects.settings.set` takes and never writes, and what does. */
+const WRITTEN_ELSEWHERE = {
+  vendorAccounts: 'projects.accounts.set moves the Project to another Vendor account',
+  integrations: 'integrations.setEnabled, integrations.setTools and integrations.setAutopilot change the Integrations of a Project',
+  assistantRules: 'the rules of Assistant for a Project are proposed with your own tools; assistant.forgetRule takes one away',
+} as const
+
+async function projectSettings(id: string, settings: Parsed<'projects.settings.set'>['settings'], deps: PresentDeps): Promise<Partial<Presented> & { title: string }> {
+  const name = await projectName(deps, id)
+  const now = await read(deps, 'projects.settings.get', { id })
+  if (now === null) throw new CallRefused(`The settings of ${name} could not be read.`)
+  for (const [key, instead] of Object.entries(WRITTEN_ELSEWHERE)) {
+    const asked = settings[key as keyof typeof WRITTEN_ELSEWHERE]
+    if (asked !== undefined && !sameValue(asked, now[key as keyof typeof WRITTEN_ELSEWHERE])) throw new CallRefused(`projects.settings.set does not write ${key}: ${instead}.`)
+  }
+  // What will stand there: the folders taken away are out of the list.
+  const { productWriteFoldersRemoved: removed = [], ...given } = omit(settings, Object.keys(WRITTEN_ELSEWHERE)) as typeof settings
+  const folders = (given.productWriteFolders ?? now.productWriteFolders)?.filter((folder) => !removed.includes(folder))
+  const after: Record<string, unknown> = { ...given, ...(folders === undefined || (given.productWriteFolders === undefined && removed.length === 0) ? {} : { productWriteFolders: folders }) }
+  const changed = changedLeaves(after, now)
+  // Written whole: what the change leaves out of it is gone, back to what the level or worfy's own default says.
+  const reset = Object.keys(after)
+    .filter((key) => key !== 'actionTemplates' && isRecord(after[key]))
+    .flatMap((key) => leaves(now[key as keyof typeof now], [key]).filter(({ path }) => at(after, path) === undefined))
+  const shell = after.terminalShell === undefined ? now.terminalShell : undefined
+  const rows = [
+    ...settingRows(after, now),
+    ...reset.map(({ path, value }) => row(settingLabel(path), path[1] === 'categories' ? 'as the level says' : 'the default', valueWords(value, path))),
+    ...(shell === undefined ? [] : [row(settingLabel(['terminalShell']), 'the default: the change leaves it out', valueWords(shell))]),
+  ]
+  // Back: every setting that changes as it is now, and the shell always, since Save without it takes it away.
+  const keys = [...new Set([...changed, ...reset].map(({ path }) => path[0] ?? ''))]
+  const lost = keys.some((key) => now[key as keyof typeof now] === undefined && key !== 'defaultVendor' && key !== 'terminalShell')
+  const back = { ...pick(now, ['actionTemplates', 'terminalShell', ...keys]), ...(keys.includes('defaultVendor') && now.defaultVendor === undefined ? { defaultVendor: null } : {}) }
+  const returns = !lost && (await deps.valid('projects.settings.set', { id, settings: back }))
+  return {
+    title: `Project settings of ${name}`,
+    rows,
+    same: rows.length === 0,
+    link: { kind: 'project', projectId: id },
+    note: returns ? RETURNS : null,
+    undo: returns ? async () => ({ channel: 'projects.settings.set', input: { id, settings: back }, still: await stillOf(deps, 'projects.settings.get', { id }, ['terminalShell', ...keys]) }) : null,
+  }
 }
 
 // ── The changes with words of their own ──────────────────────────────────────────────────────────
@@ -158,18 +247,36 @@ const PRESENTERS: { [K in InvokeName]?: Presenter<K> } = {
       note: RETURNS,
       link: SCHEDULES,
       schedule: { ...fields, modelAlias: fields.modelAlias ?? null },
-      undo: (output) => (isRecord(output) && typeof output.id === 'string' ? { channel: 'schedules.delete', input: { id: output.id }, still: null } : null),
+      undo: async (output) =>
+        isRecord(output) && typeof output.id === 'string'
+          ? { channel: 'schedules.delete', input: { id: output.id }, still: await listed(deps, 'schedules.list', undefined, 'schedules', output.id, ['name', 'projectId', 'vendor', 'model', 'prompt', 'rule', 'limits']) }
+          : null,
     }
   },
   'schedules.update': ({ id, fields }, deps) => scheduleEdit(id, fields, deps),
-  'schedules.accept': ({ id, fields }, deps) => scheduleEdit(id, fields, deps),
+  'schedules.accept': ({ id, fields }, deps) => scheduleAccept(id, fields, deps),
   'schedules.pause': async ({ id }, deps) => {
     const { name, rows } = await scheduleChange(deps, id, { action: 'pause' })
-    return { title: `Pause the schedule «${name}»`, rows, link: SCHEDULES, note: RETURNS, undo: () => ({ channel: 'schedules.resume', input: { id }, still: null }) }
+    return {
+      title: `Pause the schedule «${name}»`,
+      rows,
+      link: SCHEDULES,
+      note: RETURNS,
+      same: (await scheduleOf(deps, id)).paused !== null,
+      undo: async () => ({ channel: 'schedules.resume', input: { id }, still: await listed(deps, 'schedules.list', undefined, 'schedules', id, ['paused']) }),
+    }
   },
   'schedules.resume': async ({ id }, deps) => {
     const { name, rows } = await scheduleChange(deps, id, { action: 'resume' })
-    return { title: `Resume the schedule «${name}»`, rows, link: SCHEDULES, note: RETURNS, undo: () => ({ channel: 'schedules.pause', input: { id }, still: null }) }
+    const { state, paused } = await scheduleOf(deps, id)
+    return {
+      title: `Resume the schedule «${name}»`,
+      rows,
+      link: SCHEDULES,
+      note: state === 'Needs Accept' ? 'It still needs your Accept in Schedules before it runs.' : RETURNS,
+      same: paused === null,
+      undo: async () => ({ channel: 'schedules.pause', input: { id }, still: await listed(deps, 'schedules.list', undefined, 'schedules', id, ['paused']) }),
+    }
   },
   'schedules.delete': async ({ id }, deps) => {
     const { name, rows } = await scheduleChange(deps, id, { action: 'delete' })
@@ -184,35 +291,21 @@ const PRESENTERS: { [K in InvokeName]?: Presenter<K> } = {
       note: 'It starts a Session at once; the next runs stay as they are.',
     }
   },
+  'schedules.removeWorktree': async ({ id, run }, deps) => ({
+    title: `Remove a worktree of the schedule «${(await scheduleOf(deps, id)).name}»`,
+    rows: [row('Run', run)],
+    link: SCHEDULES,
+    note: STAYS_GONE,
+  }),
 
-  'projects.settings.set': async ({ id, settings }, deps) => {
-    const name = await projectName(deps, id)
-    const now = await read(deps, 'projects.settings.get', { id })
-    if (now === null) throw new CallRefused(`The settings of ${name} could not be read.`)
-    const rows = settingRows(settings, now)
-    // Masking is written whole: a category the change leaves out goes back to what the level says.
-    if (settings.masking !== undefined) {
-      const left = Object.entries(now.masking?.categories ?? {}).filter(([category]) => at(settings, ['masking', 'categories', category]) === undefined)
-      rows.push(...left.map(([category, on]) => row(settingLabel(['masking', 'categories', category]), 'as the level says', valueWords(on))))
-    }
-    const keys = Object.keys(settings).filter((key) => settings[key as keyof typeof settings] !== undefined)
-    // A setting nobody had chosen cannot be put back to «not chosen» by Save: no Undo then.
-    const back = keys.every((key) => key in now) && (await deps.valid('projects.settings.set', { id, settings: pick(now, keys) }))
-    return {
-      title: `Project settings of ${name}`,
-      rows,
-      same: rows.length === 0,
-      link: { kind: 'project', projectId: id },
-      note: back ? RETURNS : null,
-      undo: back ? async () => ({ channel: 'projects.settings.set', input: { id, settings: pick(now, keys) }, still: await stillOf(deps, 'projects.settings.get', { id }, keys) }) : null,
-    }
-  },
+  'projects.settings.set': ({ id, settings }, deps) => projectSettings(id, settings, deps),
   'appSettings.set': async (patch, deps) => {
     const now = await read(deps, 'appSettings.get', undefined)
     if (now === null) throw new CallRefused('The settings could not be read.')
     const keys = Object.keys(patch).filter((key) => patch[key as keyof typeof patch] !== undefined)
     const rows = settingRows(patch, now)
-    const back = keys.every((key) => key in now) && (await deps.valid('appSettings.set', pick(now, keys)))
+    // A setting nobody had chosen cannot be put back to «not chosen»: no Undo then.
+    const back = changedLeaves(patch, now).every(({ before }) => before !== undefined) && (await deps.valid('appSettings.set', pick(now, keys)))
     return {
       title: 'Settings',
       rows,
@@ -230,31 +323,58 @@ const PRESENTERS: { [K in InvokeName]?: Presenter<K> } = {
     const ids = 'ids' in op ? op.ids : op.op === 'archive' ? op.nodes.map(({ id }) => id) : op.op === 'moveMany' ? op.moves.map(({ id }) => id) : 'id' in op ? [op.id] : []
     const gone = ids.filter((id) => !nodes.has(id))
     if (gone.length > 0) throw new CallRefused(`Not on the Canvas of ${project}: ${gone.join(', ')}. Read layout.get.`)
-    const names = ids.map((id) => nodeTitle(nodes.get(id), id))
-    const count = names.length === 1 ? `«${names[0]}»` : `${names.length} Sessions`
-    if (op.op === 'archive')
+    const titles = (of: readonly string[]): string[] => of.map((id) => nodeTitle(nodes.get(id), id))
+    const counted = (of: readonly string[]): string => (of.length === 1 ? `«${titles(of)[0]}»` : `${of.length} Sessions`)
+    const archived = (id: string): boolean => nodes.get(id)?.archived != null
+    const names = titles(ids)
+    const count = counted(ids)
+    if (op.op === 'archive') {
+      const open = ids.filter((id) => !archived(id))
+      if (open.length === 0) throw new CallRefused(`${counted(ids)} in ${project}: archived already.`)
       return {
-        title: `Archive ${count} in ${project}`,
-        list: names,
+        title: `Archive ${counted(open)} in ${project}`,
+        list: titles(open),
         link,
         note: 'Archived Sessions leave the Canvas; nothing is deleted, and you can bring them back here or from the archive. One that runs, is kept or is pinned stays.',
-        undo: async () => {
+        // The archive leaves what runs, is kept or is pinned, and says nothing of it.
+        became: async () => {
           const after = await nodesOf(deps, projectId)
-          const taken = ids.filter((id) => after.get(id)?.archived != null)
-          return taken.length === 0 ? null : { channel: 'layout.apply', input: { projectId, op: { op: 'restore', ids: taken } }, still: null }
+          const [taken, stayed] = [open.filter((id) => after.get(id)?.archived?.batch === op.batch), open.filter((id) => after.get(id)?.archived?.batch !== op.batch)]
+          return { title: `Archive ${counted(taken)} in ${project}`, list: titles(taken), note: stayed.length === 0 ? null : `On the Canvas still, as it runs, is kept or is pinned: ${titles(stayed).join(', ')}.` }
         },
+        // The batch of this card alone: what the person archived before stays there.
+        undo: () => ({ channel: 'layout.restoreBatch', input: { projectId, batch: op.batch }, still: null }),
       }
-    if (op.op === 'restore')
+    }
+    if (op.op === 'restore') {
+      const back = ids.filter(archived)
+      if (back.length === 0) throw new CallRefused(`${count} in ${project}: not in the archive.`)
       return {
-        title: `Bring back ${count} from the archive in ${project}`,
-        list: names,
+        title: `Bring back ${counted(back)} from the archive in ${project}`,
+        list: titles(back),
         link,
         note: RETURNS,
-        undo: () => ({ channel: 'layout.apply', input: { projectId, op: { op: 'archive', batch: `undo-${Date.now()}`, nodes: ids.map((id) => ({ id, rule: nodes.get(id)?.archived?.rule ?? 'idle' })) } }, still: null }),
+        undo: () => ({
+          channel: 'layout.apply',
+          input: { projectId, op: { op: 'archive', batch: `undo-${Date.now()}`, nodes: back.map((id) => ({ id, rule: nodes.get(id)?.archived?.rule ?? 'idle', at: nodes.get(id)?.archived?.at })) } },
+          still: null,
+        }),
       }
+    }
     if (op.op === 'remove') return { title: `Remove ${count} from the Canvas of ${project}`, list: names, link, note: STAYS_GONE }
     const { op: kind, ...fields } = op
     return { title: `Canvas of ${project}: ${pathWords([kind])}`, list: names, rows: leaves(fields).filter(({ path }) => path[0] !== 'id').map(({ path, value }) => row(pathWords(path), valueWords(value))), link }
+  },
+  'layout.restoreBatch': async ({ projectId, batch }, deps) => {
+    const project = await projectName(deps, projectId)
+    const nodes = [...(await nodesOf(deps, projectId)).values()].filter((node) => node.archived?.batch === batch)
+    if (nodes.length === 0) throw new CallRefused(`Nothing of the batch ${batch} is in the archive of ${project}.`)
+    return { title: `Bring back ${nodes.length === 1 ? 'a Session' : `${nodes.length} Sessions`} from the archive in ${project}`, list: nodes.map((node) => nodeTitle(node, node.id)), link: { kind: 'project', projectId } }
+  },
+  'trash.restore': async ({ projectId, label }, deps) => {
+    const entry = (await read(deps, 'trash.list', { projectId }))?.entries.find((each) => each.label === label)
+    if (entry === undefined) throw new CallRefused(`Nothing under ${label} in the trash of ${await projectName(deps, projectId)}: read trash.list.`)
+    return { title: `Put «${entry.title ?? `${entry.kind} ${entry.nodeId.slice(0, 8)}`}» back on the Canvas of ${await projectName(deps, projectId)}`, link: { kind: 'project', projectId } }
   },
   'trash.put': async ({ projectId, nodeId }, deps) => ({
     title: `Move «${nodeTitle((await nodesOf(deps, projectId)).get(nodeId), nodeId)}» to the trash of ${await projectName(deps, projectId)}`,
@@ -269,26 +389,75 @@ const PRESENTERS: { [K in InvokeName]?: Presenter<K> } = {
     note: 'Its Vendor works on the text at once.',
     link: { kind: 'project', projectId },
   }),
-  'sessions.new': async ({ projectId, vendor }, deps) => ({
-    title: `New Session in ${await projectName(deps, projectId)}`,
-    rows: [row('Vendor', vendor === undefined ? 'the default of the Project' : vendorLabel(vendor)), row('First message', 'none: it waits for one')],
+  'sessions.new': async ({ projectId, vendor, kind }, deps) => ({
+    title: `New ${kind === 'product' ? 'Product Session' : 'Session'} in ${await projectName(deps, projectId)}`,
+    rows: [row('Vendor', vendor === undefined ? (kind === 'product' ? vendorLabel(PRODUCT_SESSION_VENDOR) : 'the default of the Project') : vendorLabel(vendor)), row('First message', 'none: it waits for one')],
     link: { kind: 'project', projectId },
   }),
+  'sessions.close': async ({ nodeId }, deps) => {
+    for (const { id: projectId, name } of (await read(deps, 'projects.list', undefined))?.projects ?? []) {
+      const node = (await nodesOf(deps, projectId)).get(nodeId)
+      if (node === undefined) continue
+      return {
+        title: `Close the Session «${nodeTitle(node, nodeId)}»`,
+        rows: [row('Project', name)],
+        link: { kind: 'session', projectId, nodeId },
+        note: 'Its agent stops. The Session stays on the Canvas, and you can go on with it later.',
+      }
+    }
+    throw new CallRefused(`No Project has a Session Node ${nodeId} on its Canvas: read layout.get.`)
+  },
+  'agent.permission': async ({ sessionId, requestId, decision }, deps) => {
+    const { session, request } = await openRequest(deps, sessionId, requestId)
+    if (request.type !== 'permission_request') throw new CallRefused(`The request ${requestId} is a question: agent.answerQuestion answers it.`)
+    const option = request.options.find(({ id }) => id === decision)
+    if (option === undefined) throw new CallRefused(`The request has no answer «${decision}». Its answers: ${request.options.map(({ id, label }) => `${id} (${label})`).join(', ')}.`)
+    return {
+      title: `Answer «${option.label}» to a request of the Session «${session.title}»`,
+      rows: [
+        ...session.rows,
+        row('Tool', request.toolName),
+        ...[request.title ?? request.subject].filter((text) => text.trim() !== '' && text !== request.toolName).map((text) => row('It asks', text)),
+        ...generalRows(request.input ?? undefined),
+        ...(request.description === null ? [] : [row('Its own words for it', request.description)]),
+        ...(request.blockedPath === null ? [] : [row('Path', request.blockedPath)]),
+        ...(request.reason === undefined ? [] : [row('Why it asks', request.reason)]),
+        ...(request.parked === undefined ? [] : [row('Held for you by the rule', [request.parked.rule, ...request.parked.targets].join(', '))]),
+        row('Your answer', option.label),
+      ],
+      link: session.link,
+      note: 'Its agent goes on with this answer at once. This cannot be undone.',
+    }
+  },
+  'agent.answerQuestion': async ({ sessionId, requestId, answers }, deps) => {
+    const { session, request } = await openRequest(deps, sessionId, requestId)
+    if (request.type !== 'question_request') throw new CallRefused(`The request ${requestId} asks for a permission: agent.permission answers it.`)
+    if (answers !== null && answers.length !== request.questions.length) throw new CallRefused(`The Session asks ${request.questions.length} questions, and ${answers.length} are answered.`)
+    return {
+      title: answers === null ? `Decline the question of the Session «${session.title}»` : `Answer the question of the Session «${session.title}»`,
+      rows: [...session.rows, ...request.questions.map(({ question }, index) => row(question, answers === null ? 'no answer' : [...(answers[index]?.selected ?? []), ...(answers[index]?.other == null ? [] : [answers[index].other])].join(', ')))],
+      link: session.link,
+      note: 'Its agent goes on with this answer at once.',
+    }
+  },
   'agent.send': async (input, deps) => {
-    const session = await liveSession(deps, input.sessionId)
+    const session = await sessionOf(deps, input.sessionId)
     return {
       title: `Send a message to the Session «${session.title}»`,
-      rows: [...(session.project === null ? [] : [row('Project', session.project)]), row('Message', input.text), ...generalRows(omit(input, input.attachments.length === 0 ? ['sessionId', 'text', 'attachments'] : ['sessionId', 'text']))],
+      rows: [...session.rows, row('Message', input.text), ...(input.attachments.length === 0 ? [] : [row('Attached', input.attachments.map(({ name }) => name).join(', '))]), ...generalRows(omit(input, ['sessionId', 'text', 'attachments']))],
       link: session.link,
       note: 'Its agent gets the message as yours.',
     }
   },
 
-  'habits.add': async ({ projectId, text, scope }, deps) => ({
+  'habits.add': async ({ projectId, text, scope, enabled }, deps) => ({
     title: 'New Habit',
-    rows: [row('Text', text), row('For', scope === 'project' ? await projectName(deps, projectId) : 'every Project')],
+    rows: [row('Text', text), row('For', scope === 'project' ? await projectName(deps, projectId) : 'every Project'), ...(enabled === false ? [row('Enabled', valueWords(false))] : [])],
     note: RETURNS,
-    undo: (output) => (isRecord(output) && isRecord(output.habit) ? { channel: 'habits.remove', input: { projectId, id: output.habit.id }, still: null } : null),
+    undo: async (output) =>
+      isRecord(output) && isRecord(output.habit) && typeof output.habit.id === 'string'
+        ? { channel: 'habits.remove', input: { projectId, id: output.habit.id }, still: await listed(deps, 'habits.list', { projectId }, 'habits', output.habit.id, ['text', 'scope', 'enabled']) }
+        : null,
   }),
   'habits.update': async ({ projectId, id, ...change }, deps) => {
     const habit = await habitOf(deps, projectId, id)
@@ -298,7 +467,7 @@ const PRESENTERS: { [K in InvokeName]?: Presenter<K> } = {
       rows: [...(keys.includes('text') ? [] : [row('Habit', habit.text)]), ...settingRows(pick(change, keys), habit)],
       same: keys.every((key) => sameValue(change[key], habit[key])),
       note: RETURNS,
-      undo: () => ({ channel: 'habits.update', input: { projectId, id, ...pick(habit, keys) }, still: null }),
+      undo: async () => ({ channel: 'habits.update', input: { projectId, id, ...pick(habit, keys) }, still: await listed(deps, 'habits.list', { projectId }, 'habits', id, keys) }),
     }
   },
   'habits.remove': async ({ projectId, id }, deps) => {
@@ -320,14 +489,22 @@ const PRESENTERS: { [K in InvokeName]?: Presenter<K> } = {
       same: now === paused,
       link: { kind: 'project', projectId: id },
       note: RETURNS,
-      undo: () => ({ channel: 'projects.pause', input: { id, paused: now }, still: null }),
+      undo: async () => ({ channel: 'projects.pause', input: { id, paused: now }, still: await listed(deps, 'projects.list', undefined, 'projects', id, ['paused']) }),
     }
   },
-  'projects.remove': async ({ id }, deps) => ({
+  'projects.remove': async ({ id, loseCanvas }, deps) => ({
     title: `Remove the Project ${await projectName(deps, id)} from the list`,
-    note: 'Its repository and its files stay on the disk; you can add it again.',
+    note: `Its repository and its files stay on the disk; you can add it again.${loseCanvas === true ? ` ${CANVAS_LOST}` : ''}`,
+  }),
+  'projects.removeProject': async ({ id, confirmed, loseCanvas }, deps) => ({
+    title: `Remove the Project ${await projectName(deps, id)} from worfy and its Harness`,
+    rows: [row('Profile', confirmed.profile), ...(confirmed.folderMissing ? [row('Its folder', 'is not there')] : [])],
+    list: confirmed.paths,
+    note: `Its Profile and its place in the Harness go; the repository, its files and the Tickets stay.${loseCanvas === true ? ` ${CANVAS_LOST}` : ''} ${STAYS_GONE}`,
   }),
 }
+
+const CANVAS_LOST = 'What is not saved of its Canvas is lost.'
 
 async function habitOf(deps: PresentDeps, projectId: string, id: string): Promise<InvokeOutput<'habits.list'>['habits'][number]> {
   await projectName(deps, projectId)
@@ -338,37 +515,117 @@ async function habitOf(deps: PresentDeps, projectId: string, id: string): Promis
 
 const omit = (value: object, keys: readonly string[]): Record<string, unknown> => Object.fromEntries(Object.entries(value).filter(([key]) => !keys.includes(key)))
 
-/** The live Session `sessionId`, as the Canvas of its Project names it. */
-async function liveSession(deps: PresentDeps, sessionId: string): Promise<{ title: string; project: string | null; link: Reading['link'] }> {
+interface SessionNamed {
+  title: string
+  project: string | null
+  link: Reading['link']
+  /** Its Project, as a row of the card. */
+  rows: CardRow[]
+}
+
+/** The Session `sessionId`, as the Canvas of its Project names it: a live one, else the Node that shows it. */
+async function sessionOf(deps: PresentDeps, sessionId: string): Promise<SessionNamed> {
   for (const { id: projectId, name } of (await read(deps, 'projects.list', undefined))?.projects ?? []) {
     const view = (await read(deps, 'sessions.views', { projectId }))?.views.find((each) => each.sessionId === sessionId || each.sdkSessionId === sessionId)
-    if (view !== undefined) return { title: nodeTitle((await nodesOf(deps, projectId)).get(view.nodeId), view.nodeId), project: name, link: { kind: 'session', projectId, nodeId: view.nodeId } }
+    const nodes = await nodesOf(deps, projectId)
+    const nodeId = view?.nodeId ?? [...nodes.values()].find((node) => node.kind === 'session' && node.data.sessionId === sessionId)?.id
+    if (nodeId !== undefined) return { title: nodeTitle(nodes.get(nodeId), nodeId), project: name, link: { kind: 'session', projectId, nodeId }, rows: [row('Project', name)] }
   }
-  return { title: sessionId, project: null, link: null }
+  return { title: sessionId, project: null, link: null, rows: [] }
+}
+
+/** An open request of a Session, with the words it was asked in: nobody answers one they cannot read. */
+async function openRequest(deps: PresentDeps, sessionId: string, requestId: string): Promise<{ session: SessionNamed; request: InvokeOutput<'agent.requests'>['requests'][number] }> {
+  const open = await read(deps, 'agent.requests', { sessionId })
+  const session = await sessionOf(deps, sessionId)
+  if (open === null) throw new CallRefused(`The open requests of the Session «${session.title}» could not be read, so nobody can say what would be answered.`)
+  const request = open.requests.find((each) => each.requestId === requestId)
+  if (request === undefined) throw new CallRefused(`The Session «${session.title}» has no open request ${requestId}. ${open.requests.length === 0 ? 'It asks nothing now.' : `Open: ${open.requests.map((each) => each.requestId).join(', ')}.`}`)
+  return { session, request }
+}
+
+/** The fields `keys` of `value`, null for one it has not: a field that is gone differs from one that was there. */
+const held = (value: unknown, keys: readonly string[]): string => JSON.stringify(Object.fromEntries(keys.map((key) => [key, (isRecord(value) ? value[key] : undefined) ?? null])))
+
+const inList = (answer: unknown, { list, id }: { list: string; id: string }): unknown => {
+  const items = isRecord(answer) ? answer[list] : undefined
+  return Array.isArray(items) ? (items as unknown[]).find((each) => isRecord(each) && each.id === id) : undefined
 }
 
 /** What a function answers now of the fields `keys`, to know later whether somebody changed them since. */
-async function stillOf(deps: PresentDeps, channel: string, input: unknown, keys: readonly string[]): Promise<UndoCall['still']> {
-  return { channel, input, value: JSON.stringify(pick(await deps.read(channel, input), keys)) }
-}
+const stillOf = async (deps: PresentDeps, channel: string, input: unknown, keys: readonly string[]): Promise<Still> => ({ channel, input, value: held(await deps.read(channel, input), keys) })
+
+/** The same of the one with this id in the list `list` of the answer. */
+const listed = async (deps: PresentDeps, channel: string, input: unknown, list: string, id: string, keys: readonly string[]): Promise<Still> => ({
+  channel,
+  input,
+  of: { list, id },
+  value: held(inList(await deps.read(channel, input), { list, id }), keys),
+})
 
 /** Whether what `undo` puts back is still as Accept left it. */
-export async function stillSo(undo: UndoCall, read: PresentDeps['read']): Promise<boolean> {
-  const { still } = undo
+export async function stillSo({ still }: UndoCall, read: PresentDeps['read']): Promise<boolean> {
   if (still === null) return true
-  const expected = JSON.parse(still.value) as Record<string, unknown>
-  const now = await read(still.channel, still.input)
-  if (still.channel === 'schedules.list') {
-    const { id } = undo.input as { id: string }
-    const schedule = (now as InvokeOutput<'schedules.list'> | null)?.schedules.find((each) => each.id === id)
-    return schedule !== undefined && sameValue(pick(fieldsOf(schedule), Object.keys(expected)), expected)
-  }
-  return sameValue(pick(now, Object.keys(expected)), expected)
+  const answer = await read(still.channel, still.input)
+  const now = still.of === undefined ? answer : inList(answer, still.of)
+  return isRecord(now) && held(now, Object.keys(JSON.parse(still.value) as object)) === still.value
 }
 
 // ── The general card ─────────────────────────────────────────────────────────────────────────────
 
-const generalRows = (input: unknown): CardRow[] => (input === undefined ? [] : leaves(input).map(({ path, value }) => row(path.length === 0 ? 'Input' : pathWords(path), valueWords(value))))
+/** The bytes of an image or a file, in base64: nobody reads them on a card. */
+const BYTES = /^[A-Za-z\d+/=]{2000,}$/u
+
+const generalRows = (input: unknown): CardRow[] =>
+  input === undefined ? [] : leaves(input).map(({ path, value }) => row(path.length === 0 ? 'Input' : pathWords(path), typeof value === 'string' && BYTES.test(value) ? `${value.length} characters of a file` : valueWords(value)))
+
+/** What an `id` of a function stands for, by the beginning of its name: the word for it, and its name now. */
+const IDS: readonly { under: string; label: string; name(id: string, projectId: string | null, deps: PresentDeps): Promise<string | undefined> }[] = [
+  {
+    under: 'integrations.',
+    label: 'Integration',
+    name: async (id, projectId, deps) => (projectId === null ? await read(deps, 'integrations.machine', undefined) : await read(deps, 'integrations.list', { projectId }))?.items.find(({ integration }) => integration.id === id)?.integration.label,
+  },
+  { under: 'browser.profiles.', label: 'Browser profile', name: async (id, projectId, deps) => (await read(deps, 'browser.profiles.list', { projectId: projectId ?? '' }))?.profiles.find((each) => each.id === id)?.name },
+  { under: 'prSearch.', label: 'Search', name: async (id, projectId, deps) => (await read(deps, 'prSearch.saved', { projectId: projectId ?? '' }))?.searches.find((each) => each.id === id)?.name },
+  { under: 'link.', label: 'Machine', name: async (id, _projectId, deps) => (await read(deps, 'link.state', undefined))?.linked.find((each) => each.id === id)?.name },
+  {
+    under: 'jira.',
+    label: 'Jira epic',
+    name: async (id, projectId, deps) => {
+      const found = (await read(deps, 'jira.list', { projectId: projectId ?? '' }))?.inWork.find((each) => each.id === id)
+      return found === undefined ? undefined : `${found.key} ${found.title}`
+    },
+  },
+]
+
+/** The label of a Vendor account, as Settings → Vendors names it. */
+async function accountName(deps: PresentDeps, id: string): Promise<string> {
+  for (const { vendor, accounts } of (await read(deps, 'projects.accounts.choices', undefined))?.vendors ?? []) {
+    const found = accounts.find((each) => each.id === id)
+    if (found !== undefined) return `${vendorLabel(vendor)}: ${found.label ?? 'the first account'}`
+  }
+  return id
+}
+
+/** The rows of the ids of `input`, each by its name, and the fields they stand for. */
+async function namedIds(channel: string, input: unknown, projectId: string | null, deps: PresentDeps): Promise<{ rows: CardRow[]; keys: string[] }> {
+  const rows: CardRow[] = []
+  const keys: string[] = []
+  const add = (key: string, label: string, name: string): void => {
+    rows.push(row(label, name))
+    keys.push(key)
+  }
+  const { id, nodeId, sessionId, accountId, stop } = pick(input, ['id', 'nodeId', 'sessionId', 'accountId', 'stop'])
+  const known = IDS.find(({ under }) => channel.startsWith(under))
+  if (known !== undefined && typeof id === 'string') add('id', known.label, (await known.name(id, projectId, deps)) ?? id)
+  if (typeof nodeId === 'string') add('nodeId', 'On the Canvas', projectId === null ? nodeId : nodeTitle((await nodesOf(deps, projectId)).get(nodeId), nodeId))
+  if (typeof sessionId === 'string') add('sessionId', 'Session', (await sessionOf(deps, sessionId)).title)
+  if (typeof accountId === 'string') add('accountId', 'Account', await accountName(deps, accountId))
+  if (Array.isArray(stop)) add('stop', 'Stops the Sessions', (await Promise.all(stop.map(async (each) => (await sessionOf(deps, String(each))).title))).join(', '))
+  if (channel === 'agent.queueRemove' && typeof id === 'string' && typeof sessionId === 'string') add('id', 'Message', (await read(deps, 'agent.controls', { sessionId }))?.queue.items.find((each) => each.id === id)?.text ?? id)
+  return { rows, keys }
+}
 
 const READS_BESIDE = ['get', 'read', 'state'] as const
 
@@ -397,19 +654,18 @@ async function general(channel: InvokeChannel, input: unknown, deps: PresentDeps
   const reader = readerOf(channel.name, deps.has)
   const target = isRecord(input) ? pick(input, ['projectId', 'id', 'root', 'machine']) : {}
   const now = reader === null ? null : await deps.read(reader, Object.keys(target).length === 0 ? undefined : target)
-  const { nodeId, sessionId } = pick(input, ['nodeId', 'sessionId'])
-  const changed = isRecord(input) ? omit(input, [...Object.keys(target), 'nodeId', 'sessionId']) : input
+  const ids = await namedIds(channel.name, input, projectId, deps)
+  const changed = isRecord(input) ? omit(input, [...Object.keys(target), ...ids.keys]) : input
   const named = [
     ...(project === null ? [] : [row('Project', project)]),
-    ...(typeof nodeId === 'string' ? [row('On the Canvas', projectId === null ? nodeId : nodeTitle((await nodesOf(deps, projectId)).get(nodeId), nodeId))] : []),
-    ...(typeof sessionId === 'string' ? [row('Session', (await liveSession(deps, sessionId)).title)] : []),
-    ...generalRows(omit(target, projectKey === null ? [] : [projectKey])),
+    ...ids.rows,
+    ...generalRows(omit(target, [...ids.keys, ...(projectKey === null ? [] : [projectKey])])),
   ]
   const keys = isRecord(changed) ? Object.keys(changed) : []
   if (reader === null || !isRecord(now) || keys.length === 0 || !keys.every((key) => key in now)) return { ...base, rows: [...named, ...generalRows(changed)] }
   const rows = settingRows(changed, now)
-  const before = { ...pick(input, ['nodeId', 'sessionId']), ...target, ...pick(now, keys) }
-  if (!(await deps.valid(channel.name, before))) return { ...base, rows: [...named, ...rows], same: rows.length === 0 }
+  const before = { ...pick(input, ids.keys), ...target, ...pick(now, keys) }
+  if (changedLeaves(changed, now).some((each) => each.before === undefined) || !(await deps.valid(channel.name, before))) return { ...base, rows: [...named, ...rows], same: rows.length === 0 }
   return {
     ...base,
     rows: [...named, ...rows],
@@ -423,5 +679,5 @@ async function general(channel: InvokeChannel, input: unknown, deps: PresentDeps
 export async function present(channel: InvokeChannel, input: unknown, deps: PresentDeps): Promise<Presented> {
   const own = PRESENTERS[channel.name as InvokeName] as ((input: unknown, deps: PresentDeps) => Promise<Partial<Presented> & { title: string }>) | undefined
   const found = own === undefined ? await general(channel, input, deps) : await own(input, deps)
-  return { about: null, rows: [], list: [], note: null, link: null, schedule: null, undo: null, same: false, ...found }
+  return { about: null, rows: [], list: [], note: null, link: null, schedule: null, undo: null, became: null, same: false, ...found }
 }

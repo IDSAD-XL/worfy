@@ -102,7 +102,7 @@ function Change({ card, change, several }: { card: ChangeCardView; change: CardC
         <Row key={`${index}:${row.label}`} row={row} />
       ))}
       {change.note === null || change.state === 'done' ? null : <p className="w-asst-changes__note">{change.note}</p>}
-      {started && card.state !== 'dismissed' ? (
+      {started && (card.state !== 'dismissed' || change.state !== 'waiting') ? (
         <div className="w-asst-changes__outcome" data-state={change.state} role="status">
           {change.state === 'done' ? <Icon name="check" /> : change.state === 'failed' ? <Icon name="ci" /> : null}
           <span className="w-asst-changes__became">{change.undo === 'done' ? 'Undone' : STATE_WORDS[change.state]}</span>
@@ -119,6 +119,11 @@ function Change({ card, change, several }: { card: ChangeCardView; change: CardC
           ) : null}
         </div>
       ) : null}
+      {change.result === null ? null : (
+        <p className="w-asst-changes__note" data-testid="assistant-card-result">
+          {change.result}
+        </p>
+      )}
       {change.error === null ? null : (
         <p className="w-asst-changes__error" role="alert">
           {change.error}
@@ -185,9 +190,11 @@ export function ChangesCard({ card }: { card: ChangeCardView }): ReactElement {
   }
 
   const title = several ? `${card.changes.length} changes` : (only?.title ?? '')
-  const hint = card.state === 'dismissed' ? 'dismissed' : card.state === 'done' ? 'done' : !several && only?.machine != null ? `on ${only.machine}` : 'waits for you'
+  // Dismissed with a part of it done: that part stands, with its Undo.
+  const partly = card.state === 'dismissed' && card.changes.some(({ state }) => state === 'done')
+  const hint = partly ? 'partly done' : card.state === 'dismissed' ? 'dismissed' : card.state === 'done' ? 'done' : !several && only?.machine != null ? `on ${only.machine}` : 'waits for you'
   return (
-    <article className={`w-asst-change w-asst-changes${card.state === 'dismissed' ? ' w-asst-changes--gone' : ''}`} data-testid="assistant-changes" data-card-id={card.id} data-state={card.state} aria-label={title}>
+    <article className={`w-asst-change w-asst-changes${card.state === 'dismissed' && !partly ? ' w-asst-changes--gone' : ''}`} data-testid="assistant-changes" data-card-id={card.id} data-state={card.state} aria-label={title}>
       <div className="w-asst-change__head">
         <Spark />
         <span className="w-asst-change__title">{title}</span>

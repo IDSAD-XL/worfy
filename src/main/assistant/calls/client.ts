@@ -5,7 +5,8 @@
 //   this Machine let it through as they do a window (isRemoteCall, src/main/link/caller.ts): it is the person's own chat,
 //   and what it changes waits for their Accept.
 // - It lives for one call. A handler that begins sending events to its caller (`*.open`, `*.watch`) answers what it has now;
-//   its events go nowhere, and the subscription ends when the client goes, after the call.
+//   its events go nowhere, and the subscription ends when the client goes, after the call. A function that opens something
+//   its caller must keep is called as the window instead (OF_THE_WINDOW, calls.ts).
 // - A handler that takes the caller's window — a dialog of the system over it, a viewer in it — gets an open window of
 //   worfy: every property this client does not have comes from that window's webContents. With no window open the call is
 //   refused in words.
@@ -25,13 +26,13 @@ export interface CallClient {
   end(): void
 }
 
-/** The caller of one call; `window` answers the webContents of an open window, null when there is none. */
-export function callClient(window: () => object | null): CallClient {
+/** The caller of one call; `window` answers the webContents of an open window, null when there is none. `heard` gets what is sent to it. */
+export function callClient(window: () => object | null, heard: (channel: string, payload: unknown) => void = () => undefined): CallClient {
   const events = new EventEmitter()
   let destroyed = false
   const own: Client = {
     id: `${ASSISTANT_CLIENT_KIND}:${next++}`,
-    send: () => undefined,
+    send: (channel, payload) => (destroyed ? undefined : heard(channel, payload)),
     isDestroyed: () => destroyed,
     once: (event, listener) => events.once(event, listener),
   }

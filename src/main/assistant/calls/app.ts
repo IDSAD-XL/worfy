@@ -2,21 +2,20 @@
 // the handlers of the app, one search over them, and the cards of the chat, kept in `<data folder>/assistant/
 // change-cards.json` (ADR-0005). src/main/ipc/assistant-changes.ts hands the cards to the windows; the Session of the chat
 // takes the server from functionsForChat().
-import { join } from 'node:path'
 import { BrowserWindow } from 'electron'
-import { appWindowContents } from '../../broadcast'
+import { addClient, appWindowContents } from '../../broadcast'
 import { appNow } from '../../clock'
 import { appRemoteCalls, callOn } from '../../link/remote-calls'
 import { appLinkService } from '../../link/service'
 import { worfyFunctionsServer } from '../../mcp/calls-server'
-import { readJsonFile, writeJsonFile } from '../../storage/json-file'
 import { dataRoot } from '../../storage/paths'
 import { claudeMcpServer, type ClaudeMcpServer } from '../../vendors/claude/mcp'
 import { actionJournalFile, actionJournalPath } from '../actions/journal'
 import { appAssistant } from '../session/app'
 import { appAssistantWindow } from '../window/app'
 import { ChatFunctions } from './calls'
-import { ChangeCards, changeCardsFileSchema, type ChangeCardsStore } from './cards'
+import { ChangeCards } from './cards'
+import { changeCardsFile, changeCardsPath } from './cards-file'
 import { FunctionCatalog } from './catalog'
 
 let functions: ChatFunctions | null = null
@@ -33,6 +32,7 @@ function openWindow(): object | null {
 function appFunctions(): ChatFunctions {
   functions ??= new ChatFunctions({
     window: openWindow,
+    listen: addClient,
     machines: () => {
       const calls = appRemoteCalls()
       const service = appLinkService()
@@ -49,15 +49,6 @@ function appCatalog(): FunctionCatalog {
   catalog ??= new FunctionCatalog(() => appFunctions().channels())
   return catalog
 }
-
-/** The file of the cards under worfy's data root. */
-export const changeCardsPath = (root: string): string => join(root, 'assistant', 'change-cards.json')
-
-/** The cards in `file`; an unreadable one is set aside by readJsonFile, and the cards start afresh. */
-export const changeCardsFile = (file: string): ChangeCardsStore => ({
-  read: () => readJsonFile(file, changeCardsFileSchema) ?? { cards: [], untold: [] },
-  write: (state) => writeJsonFile(file, changeCardsFileSchema, state),
-})
 
 /** The cards of the chat, made on first use. */
 export function appChangeCards(): ChangeCards {

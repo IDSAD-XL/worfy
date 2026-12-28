@@ -7,14 +7,19 @@
 // this adapter trusts. No page can send it here: the adapter is not Electron's ipcMain, and nothing but the tools of the
 // chat and the person's Accept reaches it.
 //
+// Who calls. A client of its own for one call (client.ts); a Terminal belongs to the client that opened it and ends with it,
+// so OF_THE_WINDOW are called as an open window, which keeps it. What a function answers later, by an event (ANSWERS_LATER),
+// is waited for: the chat hears no events.
+//
 // Another Machine. With `machine` the call goes over the link (src/main/link/remote-calls.ts), as from a window that shows
 // a Project there: only `project` channels, by the access the Linked machine gives this one, which it checks itself.
 import type { IpcMainInvokeEvent } from 'electron'
 import { z } from 'zod'
-import type { InvokeChannel, IpcResult } from '../../../shared/ipc/channels'
+import { IPC_CHANNEL_PREFIX, type EventName, type InvokeChannel, type IpcResult } from '../../../shared/ipc/channels'
+import type { Client } from '../../clients'
 import { registerIpc, type IpcMainLike, type ModuleLoader } from '../../ipc/index'
-import { callClient } from './client'
-import { effectOf } from './effects'
+import { callClient, NEEDS_WINDOW } from './client'
+import { effectOf, MARKED_WRITE_READS } from './effects'
 
 export const ASSISTANT_FRAME_URL = 'worfy-assistant://chat'
 
@@ -32,11 +37,21 @@ export interface ChatFunctionsDeps {
   /** The webContents of an open window of worfy, for a handler that asks something there; null when none is open. */
   window(): object | null
   machines(): readonly CallMachine[]
+  /** Adds a client that hears the events every client hears, until it is destroyed (src/main/broadcast.ts). */
+  listen(client: Client): void
   /** Calls a channel on a Linked machine. */
   callOn(machine: string, channel: string, input: unknown): Promise<IpcResult<unknown>>
   /** The handler modules; every one of worfy by default. */
   modules?: Record<string, ModuleLoader>
 }
+
+/** Functions whose caller keeps what they open: a shell lives as long as the client that opened it. */
+export const OF_THE_WINDOW: ReadonlySet<string> = new Set(['terminal.open', 'vendors.openSignInTerminal'])
+
+/** Functions that answer at once that they were asked, and bring their answer by an event with the same `id`. */
+const ANSWERS_LATER: Readonly<Record<string, EventName>> = { 'agent.sideQuestion': 'agent.sideAnswer' }
+/** How long such an answer is waited for: a side question is one short turn. */
+export const ANSWER_WITHIN_MS = 5 * 60_000
 
 type Listener = Parameters<IpcMainLike['handle']>[1]
 
@@ -88,7 +103,8 @@ export class ChatFunctions implements IpcMainLike {
     if (definition.access !== 'project') throw new CallRefused(`${definition.name} works on this Machine only, not on ${machine.name}.`)
     if (!machine.online) throw new CallRefused(`${machine.name} is offline.`)
     if (machine.sharing === 'no') throw new CallRefused(`${machine.name} does not let this Machine work with its Projects: its access is off.`)
-    if (machine.readOnly && effectOf(definition) === 'changes') throw new CallRefused(`${machine.name} lets this Machine only view its Projects: its access is read-only, and ${definition.name} changes something.`)
+    // By the mark, as that Machine decides: some functions with the mark `write` only read.
+    if (machine.readOnly && (effectOf(definition) === 'changes' || MARKED_WRITE_READS.has(definition.name))) throw new CallRefused(`${machine.name} lets this Machine only view its Projects: its access is read-only, and ${definition.name} needs Full access.`)
   }
 
   /** Runs `name` with `input`, as the window does, and answers as a window gets it. Never throws. */
@@ -97,13 +113,53 @@ export class ChatFunctions implements IpcMainLike {
     const entry = this.listeners.get(name)
     if (entry === undefined) return { ok: false, error: `worfy has no function ${name}` }
     if (machine !== null) return this.deps.callOn(machine, name, input)
+    const call = async (sender: object): Promise<IpcResult<unknown>> => (await entry.listener({ senderFrame: { url: ASSISTANT_FRAME_URL }, sender } as unknown as IpcMainInvokeEvent, input)) as IpcResult<unknown>
+    if (OF_THE_WINDOW.has(name)) {
+      const window = this.deps.window()
+      return window === null ? { ok: false, error: NEEDS_WINDOW } : call(window)
+    }
+    const later = ANSWERS_LATER[name]
+    const heard = later === undefined ? null : this.hear(later, input)
     const { client, end } = callClient(() => this.deps.window())
     try {
-      const event = { senderFrame: { url: ASSISTANT_FRAME_URL }, sender: client } as unknown as IpcMainInvokeEvent
-      return (await entry.listener(event, input)) as IpcResult<unknown>
+      const result = await call(client)
+      if (heard === null || !result.ok || isRefused(result.value)) return result
+      return { ok: true, value: { ...(result.value as object), ...(await heard.answer) } }
     } finally {
+      heard?.end()
       end()
     }
+  }
+
+  /** Listens for the event `name` that carries the `id` of `input`; heard from before the call on, so none is missed. */
+  private hear(name: EventName, input: unknown): { answer: Promise<object>; end(): void } {
+    const id = (input as { id?: unknown } | null | undefined)?.id
+    let answered: (payload: object) => void = () => undefined
+    const answer = new Promise<object>((resolve) => (answered = resolve))
+    const { client, end } = callClient(() => null, (channel, payload) => {
+      if (channel === IPC_CHANNEL_PREFIX + name && (payload as { id?: unknown }).id === id) answered(payload as object)
+    })
+    this.deps.listen(client)
+    const timer = setTimeout(() => answered({ error: 'no answer came within 5 minutes' }), ANSWER_WITHIN_MS)
+    return {
+      answer,
+      end: () => {
+        clearTimeout(timer)
+        end()
+      },
+    }
+  }
+}
+
+const isRefused = (value: unknown): boolean => typeof value === 'object' && value !== null && 'refused' in value && typeof value.refused === 'string'
+
+/** What the model wrote for an object: the object, or its JSON text. Any other value as it is; its own check says what is wrong. */
+export function textAsJson(given: unknown): unknown {
+  if (typeof given !== 'string' || !/^\s*[[{]/u.test(given)) return given
+  try {
+    return JSON.parse(given)
+  } catch {
+    return given
   }
 }
 
@@ -112,14 +168,7 @@ export class ChatFunctions implements IpcMainLike {
  * no input. Answers the input to run and what the handler will read of it; refused in the words of the window's own check.
  */
 export async function readInput(definition: InvokeChannel, given: unknown): Promise<{ input: unknown; parsed: unknown }> {
-  let input = given
-  if (typeof given === 'string' && /^\s*[[{]/u.test(given)) {
-    try {
-      input = JSON.parse(given)
-    } catch {
-      // The text itself, then: its check says what is wrong.
-    }
-  }
+  let input = textAsJson(given)
   let parsed = await definition.input.safeParseAsync(input)
   if (!parsed.success && isEmpty(input)) {
     const none = await definition.input.safeParseAsync(undefined)

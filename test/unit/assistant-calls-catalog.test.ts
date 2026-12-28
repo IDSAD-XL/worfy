@@ -3,9 +3,10 @@
 // real contract is loaded, no handler.
 import { beforeAll, describe, expect, it } from 'vitest'
 import { z } from 'zod'
-import { CLOSED, closedReason, DECIDED_OPEN } from '../../src/main/assistant/calls/closed'
+import { CLOSED, closedReason, DECIDED_OPEN, HIDDEN, withoutHidden } from '../../src/main/assistant/calls/closed'
 import { commentsIn, FIND_LIMIT_MAX, FunctionCatalog, inputSchemaOf } from '../../src/main/assistant/calls/catalog'
-import { effectOf, READING, SHOWING } from '../../src/main/assistant/calls/effects'
+import { effectOf, MARKED_WRITE_READS, READING, SHOWING } from '../../src/main/assistant/calls/effects'
+import { ANSWERING } from '../../src/main/assistant/calls/outcomes'
 import type { InvokeChannel } from '../../src/shared/ipc/channels'
 import { ms } from '../time-scale'
 
@@ -72,13 +73,16 @@ describe('worfy_find', () => {
 describe('the lists of the chat', () => {
   it('name channels that are there', () => {
     const all = new Set(channels.map(({ name }) => name))
-    const listed = [...READING, ...SHOWING, ...CLOSED.flatMap((group) => group.channels.filter((name) => !name.endsWith('.')))]
+    const listed = [...READING, ...SHOWING, ...MARKED_WRITE_READS, ...CLOSED.flatMap((group) => group.channels.filter((name) => !name.endsWith('.')))]
     expect(listed.filter((name) => !all.has(name))).toEqual([])
-    const prefixes = [...DECIDED_OPEN.map(({ under }) => under), ...CLOSED.flatMap((group) => group.channels.filter((name) => name.endsWith('.')))]
+    const prefixes = [...DECIDED_OPEN.map(({ under }) => under), ...HIDDEN.map(({ under }) => under), ...CLOSED.flatMap((group) => group.channels.filter((name) => name.endsWith('.')))]
     expect(prefixes.filter((under) => ![...all].some((name) => name.startsWith(under)))).toEqual([])
     // A project channel carries its own mark: listing it as reading would say it twice.
     const marked = new Set(channels.filter(({ access }) => access === 'project').map(({ name }) => name))
     expect([...READING].filter((name) => marked.has(name))).toEqual([])
+    // Listed only where the mark says «write» of what only reads.
+    const uses = new Map(channels.map(({ name, use }) => [name, use]))
+    expect([...MARKED_WRITE_READS].filter((name) => uses.get(name) !== 'write')).toEqual([])
   })
 
   it('count a channel without a mark as changing until somebody lists it', () => {
@@ -86,6 +90,24 @@ describe('the lists of the chat', () => {
     expect(effectOf({ name: 'schedules.list', access: 'project', use: 'read' })).toBe('reads')
     expect(effectOf({ name: 'schedules.pause', access: 'project', use: 'write' })).toBe('changes')
     expect(effectOf({ name: 'shell.openExternal', access: 'local', use: null })).toBe('changes')
+    // It begins a build of an Update while «Update automatically» is on.
+    expect(effectOf({ name: 'update.check', access: 'local', use: null })).toBe('changes')
+    expect(effectOf({ name: 'projects.browse', access: 'project', use: 'write' })).toBe('reads')
+  })
+
+  it('close a channel by its name, and every one under a name that ends with a dot', () => {
+    expect(closedReason('assistantChanges.accept')).toContain('this chat')
+    expect(closedReason('assistantHome.anything')).toContain('pair')
+    expect(closedReason('assistantChanges')).toBeNull()
+    expect(closedReason('link.open')).toContain('password')
+    expect(closedReason('link.openAgain')).toBeNull()
+  })
+
+  it('give the state of the link without the code that links a Machine', () => {
+    const state = { linking: { code: '123456', linked: null }, linked: [{ id: 'a', name: 'mini' }] }
+    expect(closedReason('link.state')).toBeNull()
+    expect(withoutHidden('link.state', state)).toEqual({ linking: { linked: null }, linked: [{ id: 'a', name: 'mini' }] })
+    expect(withoutHidden('stories.read', state)).toEqual(state)
   })
 
   it('leave open only these channels of Assistant itself: a new one may let the chat answer for the user', () => {
@@ -106,9 +128,9 @@ describe('the lists of the chat', () => {
         }
       }
       walk(inputSchemaOf(channel))
-      // What a change answers never reaches the model: it hears that it was done.
-      if (effectOf(channel) !== 'changes') walk(z.toJSONSchema(channel.output, { io: 'output', unrepresentable: 'any' }))
-      return [...found].filter((field) => !DECIDED_OPEN.some(({ under, fields }) => channel.name.startsWith(under) && fields.includes(field)))
+      // What a change answers reaches the model only when it was asked for its answer: else it hears that it was done.
+      if (effectOf(channel) !== 'changes' || ANSWERING.has(channel.name)) walk(z.toJSONSchema(channel.output, { io: 'output', unrepresentable: 'any' }))
+      return [...found].filter((field) => ![...DECIDED_OPEN, ...HIDDEN].some(({ under, fields }) => channel.name.startsWith(under) && fields.includes(field)))
     }
     expect(mentions({ kind: 'invoke', name: 'lamp.unlock', input: z.object({ password: z.string() }), output: z.void(), access: 'local', use: null })).toEqual(['password'])
     const undecided = channels.flatMap((channel) => {

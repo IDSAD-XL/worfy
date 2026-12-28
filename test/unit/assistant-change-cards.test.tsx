@@ -20,10 +20,10 @@ vi.mock('../../src/renderer/ipc', async (importOriginal) => ({
 }))
 
 const { ChangesCard } = await import('../../src/renderer/assistant/ChangeCards')
-const { cardsByMessage, useCardsOfChat } = await import('../../src/renderer/assistant/useChangeCards')
+const { cardsByMessage, useChangeCards } = await import('../../src/renderer/assistant/useChangeCards')
 const { useNavigation } = await import('../../src/renderer/session/navigation')
 
-const change = (over: Partial<CardChangeView> = {}): CardChangeView => ({ id: 'one', title: 'Project settings of shop', about: null, rows: [], list: [], note: null, link: null, schedule: null, machine: null, state: 'waiting', error: null, undo: 'none', ...over })
+const change = (over: Partial<CardChangeView> = {}): CardChangeView => ({ id: 'one', title: 'Project settings of shop', about: null, rows: [], list: [], note: null, link: null, schedule: null, machine: null, state: 'waiting', error: null, result: null, undo: 'none', ...over })
 const card = (over: Partial<ChangeCardView> = {}): ChangeCardView => ({ id: 'card-1', at: 10, state: 'waiting', notice: null, seen: 'as-shown', changes: [change()], ...over })
 
 const FIELDS: ScheduleFields = {
@@ -41,6 +41,8 @@ const answers = new Map<string, unknown>()
 const sent = (channel: string): unknown[] => ipc.invoke.mock.calls.filter(([name]) => name === channel).map(([, input]) => input as unknown)
 
 beforeEach(() => {
+  // What a window keeps for its whole life.
+  useChangeCards.setState({ cards: [], filled: {} })
   answers.clear()
   answers.set('assistantChanges.accept', { ran: true })
   answers.set('schedules.nextRuns', { ok: true, dates: [Date.parse('2026-11-30T06:30:00Z')] })
@@ -133,6 +135,23 @@ describe('a card that ran', () => {
     expect(sent('assistantChanges.undo')).toEqual([{ cardId: 'card-1', changeId: 'one' }])
   })
 
+  it('says what its handler added to it; dismissed after a part ran, it still says what was done and offers Undo', () => {
+    const changes = [change({ state: 'done', title: 'Archive «Fix the login» in shop', result: 'On the Canvas still, as it runs, is kept or is pinned: Kept one.' })]
+    const { rerender } = render(<ChangesCard card={card({ state: 'done', changes })} />)
+    expect(screen.getByTestId('assistant-card-result').textContent).toContain('Kept one')
+    rerender(<ChangesCard card={card({ state: 'dismissed', changes: [change({ state: 'done', undo: 'offered' }), change({ id: 'two', title: 'Pause' })] })} />)
+    expect(screen.getByText('partly done')).toBeTruthy()
+    expect(screen.getAllByRole('status').map((each) => each.textContent)).toEqual(['DoneUndo'])
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeTruthy()
+  })
+
+  it('that waits once more shows what its handler asks, and Accept, not Try again', () => {
+    render(<ChangesCard card={card({ notice: 'Projects use this account: shop. Accept once more to remove it all the same.', changes: [change({ state: 'done' }), change({ id: 'two', title: 'Vendors: remove account' })] })} />)
+    expect(screen.getByText(/Accept once more/u)).toBeTruthy()
+    expect(screen.getAllByRole('status').map((each) => each.textContent)).toEqual(['Done', 'Not run'])
+    expect(screen.getByRole('button', { name: 'Accept' })).toBeTruthy()
+  })
+
   it('shows the refusal of the handler, and Try again for what did not run', () => {
     render(<ChangesCard card={card({ changes: [change({ state: 'done' }), change({ id: 'two', title: 'Archive', state: 'failed', error: 'nothing to archive' }), change({ id: 'three', title: 'Pause' })] })} />)
     expect(screen.getAllByRole('status').map((each) => each.textContent)).toEqual(['Done', 'Not done', 'Not run'])
@@ -153,6 +172,9 @@ describe('the cards in the conversation', () => {
   })
 
   it('are read once and follow main', async () => {
+    // A new window: it has not asked for the cards yet.
+    vi.resetModules()
+    const { useCardsOfChat } = await import('../../src/renderer/assistant/useChangeCards')
     answers.set('assistantChanges.open', { cards: [card()] })
     const Count = () => <span data-testid="count">{useCardsOfChat().length}</span>
     render(<Count />)

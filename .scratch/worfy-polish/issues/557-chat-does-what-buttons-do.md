@@ -70,16 +70,18 @@ Source: слова владельца 2026-12-28: «давай дадим кон
 | Подписка: вызов начинает слать события вызвавшему | `*.open`, `*.watch` | свой клиент `assistant:<n>` на один вызов; ответ приходит, события никуда не идут, подписка кончается с вызовом |
 | Проверка «вызов с другой Machine» (`isRemoteCall`) | пути, Masking, local-only Project | чат — человек у этого экрана, как его окно |
 | Диалог системы над окном | `projects.pickFolder`, `harness.install`, `update.rollback`, `shell.openInEditor`, вход Vendor-ов | открытое окно worfy; без него — отказ «ask the user to open worfy» |
-| Показ внутри самого окна по `webContents` | `browser.page.live`, `results.picture.*`, `epic.pdf.*` | закрыто: другому вызывающему это ничего не даёт |
+| Открытое живёт, пока жив вызвавший | `terminal.open`, `vendors.openSignInTerminal` | вызов идёт от имени открытого окна, Terminal остаётся ему; без окна — отказ словами |
+| Ответ приходит позже событием | `agent.sideQuestion` | клиент чата слушает `agent.sideAnswer` со своим `id`, не дольше 5 минут |
+| Показ внутри самого окна по `webContents` | `browser.page.live`, `browser.screen`, `results.picture.*`, `epic.pdf.*` | закрыто: другому вызывающему это ничего не даёт |
 | Только с Linked machine | `assistantHome.*` | закрыто; Machine называют в `machine` |
 
 ### Закрытые функции (`src/main/assistant/calls/closed.ts`)
 
-- **Ключи и token-ы:** `integrations.setSecret`, `projects.connect.signIn`, `signInInput`, `signInResize`, `signInClose`, `link.state`, `link.open`, `link.pair`, `link.close` (код связи).
+- **Ключи и token-ы:** `integrations.setSecret`, `projects.connect.signIn`, `signInInput`, `signInResize`, `signInClose`, `link.open`, `link.pair`, `link.close` (код связи). `link.state` открыт, но без поля `code`.
 - **Masking:** `agent.maskingTable`, `maskingInput`, `maskPaste`, `maskPiece`, `maskAlways`, `maskPreview`, `maskReview`, `projects.masking.words.get` и `.set`.
 - **Сам чат:** `assistant.open`, `send`, `answer` (ответ на вопрос Claude Code, Ticket 556), `newChat`, `item`, `rate`, `apply`, `undo`, `dismissProposal`, `shown`, `cardClosed`, `summary`, `offer` и всё `assistantChanges.*`.
 - **Между Machine:** `assistantHome.*`, `linked.invoke`, `linked.open`, `link.ping`.
-- **Страница окна о себе самой:** `autopilot.confirm.answer`, `browser.page.live`, `cardApi.confirm`, `diagnostics.rendererLog`, `epic.pdf.*`, `memory.open` и `.close`, `menu.ready`, `menu.library`, `notify.pending`, `results.picture.*`, `results.prototype.*`.
+- **Страница окна о себе самой:** `autopilot.confirm.answer`, `browser.page.live`, `browser.screen`, `browser.frames.watch`, `claudeHome.watchAgentTurn` и `unwatchAgentTurn`, `projects.hold`, `terminal.resize`, `terminal.takeSize`, `terminal.snippet.attach` и `.resize`, `cardApi.confirm`, `diagnostics.rendererLog`, `epic.pdf.*`, `memory.open` и `.close`, `menu.ready`, `menu.library`, `notify.pending`, `results.picture.*`, `results.prototype.*`.
 
 Канал с ключом, token-ом, паролем или кодом в схеме, не решённый ни здесь, ни в `DECIDED_OPEN`, роняет test; новый канал `assistant.*` — тоже.
 
@@ -91,7 +93,21 @@ Source: слова владельца 2026-12-28: «давай дадим кон
 - Изменения одного ответа собираются на одной ждущей карточке, до 20. Первый отказ останавливает остальные, Try again выполняет оставшиеся.
 - Undo отказывает, если значение с тех пор изменили.
 - Prompt нового Schedule стоит на карточке открытым полем, а не под раскрытием: взята готовая карточка Schedule-ов.
-- Модель узнаёт об изменении только «сделано» или причину отказа, а не ответ обработчика.
+- Модель узнаёт об изменении «сделано» или причину отказа; ответ обработчика получает только от функций, которые вызывают ради ответа (`ANSWERING`).
+
+### После review
+
+Review вернул REJECTED: 3 high, 13 med. Исправлены все, и шесть low.
+
+- **«Done» после отказа.** Что значит ответ каждого меняющего канала, записано в одной таблице — `outcomes.ts`: сделано, отказ, «спрашивает ещё раз». Test обходит все такие каналы и все слова в схемах их ответов: канал без строки или новое слово — красный. Неизвестный ответ показан как «worfy answered: …». Ответ `confirm` возвращает изменение на карточку с вопросом, второй Accept — это «да».
+- **Перезапуск терял карточки.** Вход может отсутствовать; файл читается по карточкам, нечитаемая не уносит остальные, копия файла остаётся рядом.
+- **Accept для Schedule.** Карточка показывает все поля, на которые даётся согласие, и не обещает Undo. Изменение, которое снимает согласие, говорит, что Schedule остановится.
+- **Настройки Project-а.** `vendorAccounts`, `integrations` и `assistantRules` отказаны с именем нужной функции; сброс shell и категорий Masking показан; два изменения одного Project-а складываются в одно.
+- **Имена вместо id.** Запрос Session показан с текстом и командой; Session, аккаунт, Integration, профиль Browser-а, Machine — по имени. Запрос, который нельзя прочитать, отказан.
+- **Undo.** Для Schedule, Habit и паузы сверяется с тем, что оставил Accept; у архива возвращает только свою пачку; без прежнего значения не предлагается; два клика — один запуск.
+- **Прерванное изменение** не называется «не выполнено» ни после Dismiss, ни после New chat.
+
+Решено в этом круге: чтения с меткой `write` (`projects.browse`, `projects.connect.accounts`, `projects.connect.check`, `browser.lives.list`, `browser.picture`) отвечают сразу, а Linked machine с Read only отказывает им, как и раньше. `update.check` — изменение: при «Update automatically» он начинает сборку. Снимки сняты со слов `present.ts` в настоящих стилях: девять карточек в обеих темах.
 
 ### Что не проверено
 

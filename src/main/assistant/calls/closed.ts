@@ -20,8 +20,7 @@ export const CLOSED: readonly ClosedGroup[] = [
       'projects.connect.signInInput',
       'projects.connect.signInResize',
       'projects.connect.signInClose',
-      // The six-digit code of «Link a machine»: who has it links a Machine to this one.
-      'link.state',
+      // The six-digit code of «Link a machine»: who has it links a Machine to this one (link.state goes without it, HIDDEN).
       'link.open',
       'link.pair',
       'link.close',
@@ -58,8 +57,12 @@ export const CLOSED: readonly ClosedGroup[] = [
     reason: 'the page of a window calls it about itself, and it does nothing for anybody else',
     channels: [
       'autopilot.confirm.answer',
+      'browser.frames.watch',
       'browser.page.live',
+      'browser.screen',
       'cardApi.confirm',
+      'claudeHome.unwatchAgentTurn',
+      'claudeHome.watchAgentTurn',
       'diagnostics.rendererLog',
       'epic.pdf.open',
       'epic.pdf.close',
@@ -68,19 +71,38 @@ export const CLOSED: readonly ClosedGroup[] = [
       'menu.ready',
       'menu.library',
       'notify.pending',
+      'projects.hold',
       'results.picture.start',
       'results.picture.wait',
       'results.prototype.open',
       'results.prototype.close',
+      'terminal.resize',
+      'terminal.takeSize',
+      'terminal.snippet.attach',
+      'terminal.snippet.resize',
     ],
   },
 ]
 
+/** Fields left out of what the chat gets of the channels whose name begins with `under`: the rest of the answer is open. */
+export const HIDDEN: readonly { under: string; fields: readonly string[]; what: string }[] = [{ under: 'link.', fields: ['code'], what: 'the six-digit code of «Link a machine», while its dialog is open' }]
+
+/** `value`, what `channel` answered, without the fields of HIDDEN, however deep. */
+export function withoutHidden(channel: string, value: unknown): unknown {
+  const hidden = new Set(HIDDEN.filter(({ under }) => channel.startsWith(under)).flatMap(({ fields }) => fields))
+  const clean = (inner: unknown): unknown => {
+    if (Array.isArray(inner)) return inner.map(clean)
+    if (typeof inner !== 'object' || inner === null) return inner
+    return Object.fromEntries(Object.entries(inner).flatMap(([key, each]) => (hidden.has(key) ? [] : [[key, clean(each)]])))
+  }
+  return hidden.size === 0 ? value : clean(value)
+}
+
 /**
  * Fields named like a key, a token, a password, a secret or a code that are none, with what they are: in channels whose
  * name begins with `under`, those fields and no others. The test fails for a channel with such a field that stands neither
- * here nor in CLOSED. What a function that changes something answers is not looked at: the model hears only that it was
- * done (cards.ts).
+ * here nor in CLOSED or HIDDEN. What a function that changes something answers is looked at only when the model gets it
+ * (ANSWERING, outcomes.ts): of any other it hears what became of it (cards.ts).
  */
 export const DECIDED_OPEN: readonly { under: string; fields: readonly string[]; what: string }[] = [
   {
