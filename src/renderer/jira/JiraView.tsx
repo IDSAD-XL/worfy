@@ -24,6 +24,7 @@ import { dismissToast, showToast } from '../toast/toasts'
 import { ContextList } from './ContextList'
 import { JiraStateLine } from './JiraState'
 import { OpenEpics, type Search, type Whose } from './OpenEpics'
+import { forgetOwnWords } from './own-words'
 import { ReadingLines } from './Reading'
 import { TriagePart } from './TriagePart'
 import { useReadings } from './useReadings'
@@ -181,6 +182,11 @@ function ProjectJira({ project, shown, whose, onWhose }: { project: ProjectView;
       return stays ? { ...answer.value, epic, state: { ...state, access: answer.value.state.access }, again, missed } : { ...answer.value, epic }
     })
   }
+  // A list of main alone: after a call that failed it is the one of before, or that of EMPTY, which says nothing.
+  const inWorkNow = screen?.inWork === EMPTY.inWork ? undefined : screen?.inWork
+  useEffect(() => {
+    if (inWorkNow !== undefined) forgetOwnWords(projectId, inWorkNow.map(({ id }) => id))
+  }, [projectId, inWorkNow])
   const refreshNow = useEffectEvent((andEpic: boolean) => void refresh(false, andEpic))
   useEffect(() => {
     if (!shown) return

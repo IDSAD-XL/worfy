@@ -236,6 +236,25 @@ describe('Start work and Unlink', () => {
     expect(screen.queryByRole('heading', { name: 'Export of reports' })).toBeNull()
   })
 
+  it('words the person did not save go with the epic when it leaves In work, and not when the list cannot be read', async () => {
+    const { ownWordsOf, writeOwnWords } = await import('../../src/renderer/jira/own-words')
+    const [here, there] = [{ projectId: SHOP, id: '10056' }, { projectId: DOCS, id: '10056' }]
+    for (const one of [here, there]) writeOwnWords(one, 'q1', { text: 'Ten.', sent: false, writing: true })
+    answers['jira.list'] = 'the disk is asleep'
+    await view()
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('the disk is asleep'))
+    expect(ownWordsOf(here).q1?.text).toBe('Ten.')
+    answers['jira.list'] = answer({ inWork: [row(1, 'Export of reports')] })
+    await act(async () => emit('jira.changed', { projectId: SHOP }))
+    await waitFor(() => expect(rows()).toHaveLength(1))
+    expect(ownWordsOf(here).q1?.text).toBe('Ten.')
+    // Another window unlinked it.
+    answers['jira.list'] = answer()
+    await act(async () => emit('jira.changed', { projectId: SHOP }))
+    await waitFor(() => expect(rows()).toEqual([]))
+    expect([ownWordsOf(here), ownWordsOf(there).q1?.text]).toEqual([{}, 'Ten.'])
+  })
+
   it('a failed Start work leaves the epic on the screen, and «Try again» does it again', async () => {
     answers['jira.open'] = answer({ epic: EPIC })
     answers['jira.startWork'] = answer({ state: { kind: 'failed', message: 'Jira is not reachable: it did not answer in time.' } })

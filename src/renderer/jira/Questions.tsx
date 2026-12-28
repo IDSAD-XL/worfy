@@ -8,36 +8,30 @@ import { Button } from '../theme/Button'
 import { Chip } from '../theme/Chip'
 import { RadioGroup, RadioOption } from '../theme/kit/RadioGroup'
 import { focusQuestion } from './focus-question'
-import type { NotKept } from './useDecisions'
+import { useOwnWords, writeOwnWords, type OneEpic, type OwnWords } from './own-words'
 
 /** So many questions are in view before «All questions». */
 const FIRST = 5
 
 export interface QuestionsProps {
+  /** Whose questions these are: own words that are not saved are kept by it. */
+  epic: OneEpic
   plan: Plan
   decisions: Decisions
   /** The question that is open; null for none. */
   open: string | null
   onOpen: (id: string | null) => void
   onDecide: (change: PlanChange) => void
-  notKept: NotKept | null
   /** Where the heads of the questions are found by `data-question`. */
   root: RefObject<HTMLElement | null>
 }
 
-export function Questions({ plan, decisions, open, onOpen, onDecide, notKept, root }: QuestionsProps) {
+export function Questions({ epic, plan, decisions, open, onOpen, onDecide, root }: QuestionsProps) {
   const { questions } = plan
   const titleId = useId()
   const heading = useRef<HTMLHeadingElement>(null)
   const [all, setAll] = useState(false)
-  // The answers in the person's own words that are being written, by question: one that was not kept is not lost.
-  const [drafts, setDrafts] = useState<Readonly<Record<string, Draft>>>({})
-  // Own words that were sent and not kept stand in their field as they were typed. Those main kept stay so when another answer to the question is refused.
-  const [refused, setRefused] = useState(notKept)
-  if (refused !== notKept) {
-    setRefused(notKept)
-    if (notKept !== null) setDrafts((before) => Object.fromEntries(Object.entries(before).map(([id, draft]) => [id, notKept.own.includes(id) ? { ...draft, sent: false } : draft])))
-  }
+  const drafts = useOwnWords(epic)
   /** The question the focus goes to with the next picture. */
   const next = useRef<string | null>(null)
   useEffect(() => {
@@ -94,7 +88,7 @@ export function Questions({ plan, decisions, open, onOpen, onDecide, notKept, ro
               earlier={earlierAnswers(decisions, each.question, questions.map(({ question }) => question))}
               open={open === id}
               draft={drafts[id]}
-              onDraft={(draft) => setDrafts((before) => ({ ...before, [id]: draft }))}
+              onDraft={(draft) => writeOwnWords(epic, id, draft)}
               onOpen={() => onOpen(open === id ? null : id)}
               onAnswer={(answer, byMouse) => {
                 onDecide({ do: 'answer', answers: [{ question: id, answer }] })
@@ -118,19 +112,13 @@ export function Questions({ plan, decisions, open, onOpen, onDecide, notKept, ro
 const valueOf = (answer: PlanAnswer | null, { options }: PlanQuestion['question']): string | null =>
   answer === null ? null : answer.kind === 'option' ? `option ${options.findIndex(({ text }) => text === answer.text)}` : answer.kind
 
-/** Own words in the field. `sent`: they went to main, and what it kept is shown in place of them: it is the text after Masking. */
-interface Draft {
-  text: string
-  sent: boolean
-}
-
 interface QuestionProps {
   of: PlanQuestion
   earlier: ReturnType<typeof earlierAnswers>
   open: boolean
   /** The own words being written; undefined before the first one. */
-  draft: Draft | undefined
-  onDraft: (draft: Draft) => void
+  draft: OwnWords | undefined
+  onDraft: (draft: OwnWords) => void
   onOpen: () => void
   /** `byMouse`: the person pressed the answer, and did not come over it with an arrow. */
   onAnswer: (answer: PlanAnswer, byMouse: boolean) => void
@@ -204,8 +192,6 @@ function Earlier({ all, text }: { all: QuestionProps['earlier']; text: string })
 }
 
 function Answers({ of: { question, answer }, labelledBy, draft, onDraft, onAnswer }: Pick<QuestionProps, 'of' | 'draft' | 'onDraft' | 'onAnswer'> & { labelledBy: string }) {
-  /** «Other answer» is chosen and nothing of it is kept yet: what was answered before still holds. */
-  const [writing, setWriting] = useState(false)
   const field = useRef<HTMLTextAreaElement>(null)
   const byMouse = useRef(false)
   const fieldId = useId()
@@ -213,7 +199,9 @@ function Answers({ of: { question, answer }, labelledBy, draft, onDraft, onAnswe
   const words = draft === undefined || (draft.sent && own !== null) ? (own ?? '') : draft.text
   const { taken } = question
   const choose = (value: string): void => {
-    setWriting(value === 'other')
+    // What was written stays with it, in case the person comes back to it.
+    if (value === 'other') onDraft({ text: words, sent: false, writing: true })
+    else if (draft !== undefined) onDraft({ ...draft, writing: false })
     if (value === 'team') onAnswer({ kind: 'team' }, byMouse.current)
     const option = question.options.find((_, at) => value === `option ${at}`)
     if (option !== undefined) onAnswer({ kind: 'option', text: option.text }, byMouse.current)
@@ -224,7 +212,8 @@ function Answers({ of: { question, answer }, labelledBy, draft, onDraft, onAnswe
   const pressed = ({ detail, target }: MouseEvent): void => {
     if (target instanceof Element && target.closest('[role="radio"]') !== null) byMouse.current = detail > 0
   }
-  const value = writing ? 'other' : valueOf(answer, question)
+  // «Other answer» is chosen and nothing of it is kept yet: what was answered before still holds.
+  const value = draft?.writing === true ? 'other' : valueOf(answer, question)
   return (
     <div className="w-jira-question__answers" onClickCapture={pressed}>
       <RadioGroup value={value} onValueChange={choose} aria-labelledby={labelledBy} className="w-jira-question__options">
@@ -252,7 +241,7 @@ function Answers({ of: { question, answer }, labelledBy, draft, onDraft, onAnswe
           <label className="w-jira__label" htmlFor={fieldId}>
             Your answer
           </label>
-          <textarea ref={field} id={fieldId} className="w-jira-area" rows={3} maxLength={MAX_OWN_ANSWER} value={words} onChange={(event) => onDraft({ text: event.target.value, sent: false })} />
+          <textarea ref={field} id={fieldId} className="w-jira-area" rows={3} maxLength={MAX_OWN_ANSWER} value={words} onChange={(event) => onDraft({ text: event.target.value, sent: false, writing: true })} />
           <div className="w-jira-triage__line">
             <p className="w-jira-muted w-jira-triage__text" role="status">
               {ownText(answer, words, taken)}
@@ -260,9 +249,8 @@ function Answers({ of: { question, answer }, labelledBy, draft, onDraft, onAnswe
             <Button
               aria-disabled={words.trim() === '' || words.trim() === own}
               onClick={() => {
-                onDraft({ text: words, sent: true })
+                onDraft({ text: words, sent: true, writing: false })
                 onAnswer({ kind: 'other', text: words.trim() }, false)
-                setWriting(false)
               }}
             >
               Save

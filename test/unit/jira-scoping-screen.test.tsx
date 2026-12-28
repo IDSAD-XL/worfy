@@ -3,6 +3,7 @@
 // test/unit/jira-plan-state.test.ts, main's side in test/contract/jira-decisions.test.ts.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { forgetOwnWords } from '../../src/renderer/jira/own-words'
 import { TriagePart } from '../../src/renderer/jira/TriagePart'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import type { PlanChange } from '../../src/shared/jira/plan-state'
@@ -64,6 +65,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  forgetOwnWords(ONE.projectId, [])
   vi.restoreAllMocks()
   delete (globalThis as { worfy?: WorfyBridge }).worfy
   resetToasts()
@@ -655,6 +657,96 @@ describe('the answers', () => {
     release()
     await settle()
     expect(main.decisions).toMatchObject({ revision: 2, answers: [{ question: 'q4' }, { question: 'q2', answer: { text: 'Never' } }] })
+  })
+})
+
+describe('own words that are not saved yet', () => {
+  const field = (): HTMLTextAreaElement | null => within(decide()).queryByRole<HTMLTextAreaElement>('textbox')
+  const write = async (id: number, text: string): Promise<void> => {
+    await ask(id)
+    await press(radio(/^Other answer/u))
+    fireEvent.change(field()!, { target: { value: text } })
+  }
+  const OTHER = { ...EPIC, id: '10057', key: 'ST-50' }
+
+  it('stay while the person looks at another epic: back again, their question is open with them, and Save keeps them', async () => {
+    await view()
+    await write(5, 'Until the lawyer has seen them.')
+    await write(4, 'The one of the owner.')
+    cleanup()
+    // The other epic has questions with the same ids, and nothing is written there.
+    await view(OTHER)
+    expect(field()).toBeNull()
+    cleanup()
+    await view()
+    expect(openQuestion()).toContain('Which account sends the mail?')
+    expect(field()?.value).toBe('The one of the owner.')
+    expect(radio(/^Other answer/u).getAttribute('aria-checked')).toBe('true')
+    expect(decide().textContent).toContain('The question waits until you save.')
+    expect(main.asked).toEqual([])
+    await press(button('Save'))
+    expect(answered()).toEqual([[{ question: 'q4', answer: { kind: 'other', text: 'The one of the owner.' } }]])
+    // What is kept is not written any more: the other one is.
+    cleanup()
+    await view()
+    expect(field()?.value).toBe('Until the lawyer has seen them.')
+  })
+
+  it('stay beside an option that still holds, and an option that is chosen instead takes their place', async () => {
+    main.change({ do: 'answer', answers: [{ question: 'q4', answer: { kind: 'option', text: 'The one of the shop' } }] })
+    await view()
+    await write(4, 'The one of the owner.')
+    cleanup()
+    await view()
+    expect(decide().textContent).toContain('Not saved yet. Until then your answer is: «The one of the shop»')
+    await press(radio(/^One for each person/u), 0)
+    expect(field()).toBeNull()
+    cleanup()
+    await view()
+    expect(field()).toBeNull()
+    expect(verdict()).toBe('4 answers away from a plan')
+  })
+
+  it('that main refused after the person left are there as they were typed', async () => {
+    refuse = 'the disk is full'
+    let release = (): void => undefined
+    hold = new Promise((resolve) => (release = resolve))
+    await view()
+    await write(4, 'The one of the owner.')
+    await press(button('Save'))
+    cleanup()
+    release()
+    await settle()
+    expect(toasts.getState().toasts).toHaveLength(1)
+    await view()
+    expect(field()?.value).toBe('The one of the owner.')
+    expect(decide().textContent).toContain('The question waits until you save.')
+  })
+
+  it('that main kept after the person left are those it has', async () => {
+    let release = (): void => undefined
+    hold = new Promise((resolve) => (release = resolve))
+    await view()
+    await write(4, 'With the token of the shop.')
+    await press(button('Save'))
+    cleanup()
+    main.decisions = { ...main.decisions, answers: main.decisions.answers.map((each) => ({ ...each, answer: { kind: 'other', text: 'With ‹SECRET_1›.' } })) }
+    release()
+    await settle()
+    await view()
+    await ask(4)
+    expect(field()?.value).toBe('With ‹SECRET_1›.')
+    expect(decide().textContent).toContain('Saved.')
+  })
+
+  it('of a question that Research took away open nothing', async () => {
+    await view()
+    await write(4, 'The one of the owner.')
+    cleanup()
+    main.found = research({ madeAt: '2026-12-27T11:00:00.000Z', questions: QUESTIONS.filter(({ id }) => id !== 'q4') })
+    await view()
+    expect(field()).toBeNull()
+    expect(openQuestion()).toContain('Does a file stay seven days')
   })
 })
 
