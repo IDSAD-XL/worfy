@@ -322,9 +322,7 @@ serves as the PR body; then open the PR of the night branch and wait for the che
 and `timeout: 7200000` (the end arrives as a notification; after a session break only the last line again):
 
 ```bash
-F() { "${CLAUDE_PLUGIN_ROOT}/bin/profile" --field "$@"; }
-BASE=$(F worktree.base) && [ "$BASE" != null ] || BASE=$(git symbolic-ref -q --short refs/remotes/origin/HEAD)
-MAIN=${BASE#origin/}                 # the main branch — the target of the integration PR
+MAIN=$("${CLAUDE_PLUGIN_ROOT}/bin/land" --main-branch) &&     # the main branch — the target of the integration PR
 gh pr create --base "$MAIN" --head overnight/<date> --title "overnight <date>: <K> modules" \
   --body-file <scratchpad>/OVERNIGHT-REPORT.md
 gh pr checks <N> --watch --fail-fast; echo "EXIT=$?"
@@ -359,8 +357,7 @@ died — start it again):
 
 ```bash
 F() { "${CLAUDE_PLUGIN_ROOT}/bin/profile" --field "$@"; }
-BASE=$(F worktree.base) && [ "$BASE" != null ] || BASE=$(git symbolic-ref -q --short refs/remotes/origin/HEAD)
-MAIN=${BASE#origin/}
+MAIN=$("${CLAUDE_PLUGIN_ROOT}/bin/land" --main-branch)
 sha=$(gh pr view <N> --json mergeCommit -q .mergeCommit.oid)
 id=$(gh run list --branch "$MAIN" --limit 10 --json databaseId,headSha \
        -q "[.[] | select(.headSha==\"$sha\")][0].databaseId")

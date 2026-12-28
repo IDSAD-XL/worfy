@@ -356,7 +356,8 @@ they are not profile fields. They live in `${CLAUDE_PLUGIN_ROOT}/bin/`:
   differ, for example `master` in two repositories and `main` in the third) — `origin/<default_branch>`
   of this repository from `layout.repos`, then the branch `origin/HEAD` points to, and only then
   `origin/main`. So every repository of such a project runs the Harness preflight against its own
-  main branch. Exit 2 (not a git repository — for example the common directory above the
+  main branch. A base on another remote (`upstream/main` in a fork) is fetched from that remote, next to
+  `origin`, and the local main branch is its name without the remote. Exit 2 (not a git repository — for example the common directory above the
   repositories of such a project, — or a project that is not registered) — the skill runs a minimal
   preflight itself (`git fetch`, the state of the tree, open PRs).
   A repository without a remote named `origin` is supported with `workflow.finish: local-green`:

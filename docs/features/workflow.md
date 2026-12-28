@@ -704,7 +704,8 @@ binds and removes as here.
 - **The forms a signal reads.**
   - A claim is `ticket claim <epic> <NN>` or `<epic>/<NN>` as a word of a Bash command, with any path before `ticket`.
     It counts from the call. When its tool result carries the refusal `ticket claim` prints for that Ticket because
-    another branch holds it (a line `<Ticket file>: already claimed … by branch …`), the claim before it counts again:
+    another branch holds it (a line `<Ticket file>: already claimed … by branch …`) or because the Ticket is done
+    (`<Ticket file>: Status: done … — the ticket is closed`), the claim before it counts again:
     with several claims in one command, the last one not refused. The exit code of the command is not read: it is
     that of the command's last part, not of the claim.
   - A branch names a Ticket by that Ticket's `Branch:` line when exactly one Ticket has it, else by `<epic>/<NN>[-<slug>]`.

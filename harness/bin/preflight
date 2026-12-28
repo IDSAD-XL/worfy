@@ -14,7 +14,7 @@
 // registered or profile unreadable, unknown flag); 130 and 143 — stopped by Ctrl+C or TERM.
 //
 // Project facts come from the profile (bin/profile next to this script, contract in <plugin>/profiles/README.md):
-//   worktree.base               — the base (origin/main); the main branch is that without "origin/";
+//   worktree.base               — the base (origin/main); the main branch is that without its remote;
 //                                 none — origin/<layout.repos.<repo>.default_branch>, then the branch
 //                                 origin/HEAD points to, then origin/main;
 //   workflow.finish             — whether a repository without a remote named origin is allowed: with
@@ -393,6 +393,7 @@ let WORKFLOW = ""
 let FINISH = "" // workflow.finish
 let PROFILE_BASE = "" // worktree.base as written, or origin/<layout.repos default branch>; empty if neither
 let ORIGIN = true // the repository has a remote named origin
+let BASE_REMOTE = "origin" // the remote the base names: upstream in upstream/main
 
 // The logical launch directory, like $PWD in a shell: process.cwd() resolves symlinks (/tmp → /private/tmp).
 function launchDir() {
@@ -483,7 +484,13 @@ function checkTree() {
 function checkOrigin() {
     const remotes = git(["remote"])
     // git gave no answer: origin is assumed, so the fetch runs and reports what is wrong.
-    if (remotes === null || remotes.split("\n").includes("origin")) return
+    if (remotes === null || remotes.split("\n").includes("origin")) {
+        // The base of a fork stands on another remote (upstream/main): that one is fetched too, and the local branch is
+        // the name without it. The longest name wins: up/team/dev is of up/team, not of up.
+        const other = (remotes ?? "").split("\n").filter((r) => r && BASE.startsWith(`${r}/`)).sort((a, b) => b.length - a.length)[0]
+        if (other) [BASE_REMOTE, MAIN] = [other, BASE.slice(other.length + 1)]
+        return
+    }
     ORIGIN = false
     const has = (b) => git(["rev-parse", "--verify", "-q", `refs/heads/${b}`]) !== null
     const named = /(^|\/)HEAD$/.test(PROFILE_BASE) ? "" : PROFILE_BASE.replace(/^refs\/(heads|remotes\/origin)\//, "").replace(/^origin\//, "")
@@ -546,11 +553,14 @@ async function checkFetch() {
     }
     const hint = GH_WARN ? ` · ${GH_WARN}` : ""
     if (!FETCH) return warn(`fetch skipped${hint}`)
-    const r = await withTimeout(FETCH_TIMEOUT, GIT, ["fetch", "origin", "--prune", "--quiet"], { stdout: "ignore" })
-    if (r.code === 0) {
-        if (GH_WARN) warn(GH_WARN)
-    } else if (r.code === 124) block(`fetch failed: timed out after ${FETCH_TIMEOUT} s${hint}`)
-    else block(`fetch failed: ${firstLine(chomp(r.stderr))}${hint}`)
+    // origin always, for its branches claim numbers (refSources), and the remote of the base when it is another one.
+    for (const remote of new Set(["origin", BASE_REMOTE])) {
+        const r = await withTimeout(FETCH_TIMEOUT, GIT, ["fetch", remote, "--prune", "--quiet"], { stdout: "ignore" })
+        const of = remote === "origin" ? "" : ` of ${remote}`
+        if (r.code === 124) block(`fetch${of} failed: timed out after ${FETCH_TIMEOUT} s${hint}`)
+        else if (r.code !== 0) block(`fetch${of} failed: ${firstLine(chomp(r.stderr))}${hint}`)
+        else if (GH_WARN && remote === "origin") warn(GH_WARN)
+    }
 }
 
 function checkOriginMain() {
@@ -596,11 +606,13 @@ function checkMain() {
         const ahead = git(["rev-list", "--count", `${BASE}..${MAIN}`]) ?? "?"
         if (behind !== "0") {
             let hint
+            // The local branch of a fork follows origin as a rule: a pull has to name the other remote.
+            const pull = BASE_REMOTE === "origin" ? "pull --ff-only" : `pull --ff-only ${BASE_REMOTE} ${MAIN}`
             if (ahead !== "0") hint = `diverged (ahead by ${ahead}): ff impossible, sort it out by hand`
-            else if (!MAIN_TREE) hint = `catch up: git fetch origin ${MAIN}:${MAIN} (${MAIN} is not checked out anywhere)`
+            else if (!MAIN_TREE) hint = `catch up: git fetch ${BASE_REMOTE} ${MAIN}:${MAIN} (${MAIN} is not checked out anywhere)`
             // git on Windows prints C:/…: both sides are compared as resolved paths.
-            else if (path.resolve(MAIN_TREE) === path.resolve(ROOT)) hint = "catch up: git pull --ff-only"
-            else hint = `catch up: git -C ${MAIN_TREE} pull --ff-only`
+            else if (path.resolve(MAIN_TREE) === path.resolve(ROOT)) hint = `catch up: git ${pull}`
+            else hint = `catch up: git -C ${/\s/.test(MAIN_TREE) ? `"${MAIN_TREE}"` : MAIN_TREE} ${pull}`
             warn(`${MAIN} is behind ${BASE} by ${behind} — ${hint}`)
             if (BRANCH === MAIN) block(`working on a stale ${MAIN} (behind by ${behind})`)
         } else if (ahead !== "0") warn(`${MAIN} is ahead of ${BASE} by ${ahead} — unpushed commits in ${MAIN}`)

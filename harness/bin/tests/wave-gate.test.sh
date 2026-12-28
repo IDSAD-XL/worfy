@@ -123,7 +123,7 @@ for mode in code3 none; do
     "$WG" check "$S" >"$W/out" 2>&1; rc=$?
     [ "$rc" -eq 3 ] && [ "$(q "$S" s.status)" = unverified ] && [ "$(gate_count)" = 1 ] && ok "$mode: status unverified, exit 3, no repeat" || bad "$mode: exit $rc status $(q "$S" s.status 2>&1) runs $(gate_count)"
     "$WG" merge "$S" >/dev/null 2>&1; rc=$?
-    [ "$rc" -ne 0 ] && [ ! -s "$GH_LOG" ] && ok "$mode: merge refuses, no gh call" || bad "$mode: merge exit $rc, gh: $(cat "$GH_LOG" 2>/dev/null)"
+    [ "$rc" -ne 0 ] && ! grep -q "pr merge" "$GH_LOG" && ok "$mode: merge refuses, no gh pr merge" || bad "$mode: merge exit $rc, gh: $(cat "$GH_LOG" 2>/dev/null)"
     [ ! -e "$(TMPW_OF)" ] && ok "$mode: the temporary worktree is removed" || bad "$mode: worktree left"
 done
 # a later check after an unverified run tries again
@@ -138,7 +138,7 @@ S="$W/state.json"; state "$S" null 1 2; touch "$GATE_DIR/redthen3"
 [ "$rc" -eq 3 ] && [ "$(q "$S" s.status)" = unverified ] && [ "$(gate_count)" = 2 ] \
     && ok "red then exit 3 on the repeat: status unverified, exit 3, 2 runs" || bad "red then exit 3: exit $rc status $(q "$S" s.status 2>&1) runs $(gate_count): $(tail -5 "$W/out")"
 "$WG" merge "$S" >/dev/null 2>&1; rc=$?
-[ "$rc" -ne 0 ] && [ ! -s "$GH_LOG" ] && ok "red then exit 3 on the repeat: merge refuses, no gh call" || bad "red then exit 3: merge exit $rc, gh: $(cat "$GH_LOG" 2>/dev/null)"
+[ "$rc" -ne 0 ] && ! grep -q "pr merge" "$GH_LOG" && ok "red then exit 3 on the repeat: merge refuses, no gh pr merge" || bad "red then exit 3: merge exit $rc, gh: $(cat "$GH_LOG" 2>/dev/null)"
 
 # --- the Russian verdict lines of a gate before the words became English are no longer read ----------------
 new_world oldgreen 1:a.txt

@@ -705,7 +705,8 @@ frame-ов; см. [Canvas](canvas.md) и [Sessions](sessions.md). Строка �
 - **Какие формы читает сигнал.**
   - Claim — это `ticket claim <epic> <NN>` или `<epic>/<NN>` как слово Bash-команды, с любым путём перед `ticket`.
     Он считается с момента вызова. Когда результат его tool несёт отказ, который `ticket claim` печатает для этого
-    Ticket-а, потому что его держит другая ветка (строка `<Ticket file>: already claimed … by branch …`), снова считается
+    Ticket-а, потому что его держит другая ветка (строка `<Ticket file>: already claimed … by branch …`) или потому что Ticket уже done
+    (`<Ticket file>: Status: done … — the ticket is closed`), снова считается
     claim перед ним: при нескольких claim-ах в одной команде — последний, которому не отказали. Exit code команды не
     читается: это exit code последней части команды, а не claim-а.
   - Ветка называет Ticket по его строке `Branch:`, когда такая строка ровно у одного Ticket-а, иначе по `<epic>/<NN>[-<slug>]`.

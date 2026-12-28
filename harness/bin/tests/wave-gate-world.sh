@@ -115,6 +115,15 @@ cat >"$STUBS/gh" <<'EOF'
 #!/usr/bin/env bash
 echo "$*" >>"$GH_LOG"
 if [ "$1 $2" = "pr view" ]; then
+  # `--json baseRefName`: the base of the PR, main or the one in $GH_BASE_<N> ("-": no answer, exit 1); with
+  # $GH_TMP/no-base-<N>, a file with a number, that many readings get no answer first.
+  if [ "${5:-}" = baseRefName ]; then
+    b="GH_BASE_$3"; b="${!b:-main}"
+    f="$GH_TMP/no-base-$3"; left="$(cat "$f" 2>/dev/null || echo 0)"
+    if [ "$left" -gt 0 ]; then echo $((left - 1)) >"$f"; b=-; fi
+    [ "$b" = - ] && { echo "HTTP 502" >&2; exit 1; }
+    echo "$b"; exit 0
+  fi
   n=$3; l="GH_LABELS_$n"; labels=""; sep=""
   for x in ${!l:-}; do labels="$labels$sep{\"name\":\"$x\"}"; sep=","; done
   printf '{"number":%s,"headRefOid":"%s","labels":[%s]}\n' "$n" "$(git -C "$GH_ORIGIN" rev-parse "refs/pull/$n/head")" "$labels"; exit 0
