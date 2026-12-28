@@ -48,6 +48,7 @@ import { KIND, type NodeKindColour } from '../kind-colours'
 import { KindBand, KindIcon } from '../kind-icons'
 import { NodeResizeClamp } from '../NodeResizeClamp'
 import { NODE_HEADER } from '../node-header'
+import { applySaid } from '../said-refusal'
 import { useElementSize } from '../use-element-size'
 import { screenChannel, useLayoutOps } from '../useLayout'
 import type { CanvasNodeProps } from './index'
@@ -756,12 +757,12 @@ function LiveSessionNode({
         : []
   const tools: HeaderTool[] = [
     ...primary,
-    keepTool(keep, () => void ops.apply({ op: 'keep', id, keep: !keep })),
-    { label: 'Hide', run: () => void ops.apply({ op: 'hide', id, hidden: true }), hint: 'Hide the Node; the Session goes on' },
+    keepTool(keep, () => void applySaid(ops, { op: 'keep', id, keep: !keep }, 'change Keep')),
+    { label: 'Hide', run: () => void applySaid(ops, { op: 'hide', id, hidden: true }, 'hide the Session'), hint: 'Hide the Node; the Session goes on' },
     {
       label: 'Remove',
       testId: 'session-node-remove',
-      run: () => void ops.apply({ op: 'remove', id }),
+      run: () => void applySaid(ops, { op: 'remove', id }, 'remove the Session'),
       hint: running ? 'Close the Session before removing its Node' : 'Remove the Node; the transcript stays',
       disabled: running,
     },
@@ -963,9 +964,9 @@ function SessionNode({ id, data, selected }: CanvasNodeProps) {
         title={title}
         chip={chip}
         tools={[
-          keepTool(data.node.keep === true, () => void ops.apply({ op: 'keep', id, keep: data.node.keep !== true })),
-          { label: 'Hide', run: () => void ops.apply({ op: 'hide', id, hidden: true }), hint: `Hide the Node; ${leaves}` },
-          { label: 'Remove', run: () => void ops.apply({ op: 'remove', id }), hint: `Remove the Node; ${leaves}` },
+          keepTool(data.node.keep === true, () => void applySaid(ops, { op: 'keep', id, keep: data.node.keep !== true }, 'change Keep')),
+          { label: 'Hide', run: () => void applySaid(ops, { op: 'hide', id, hidden: true }, 'hide the Session'), hint: `Hide the Node; ${leaves}` },
+          { label: 'Remove', run: () => void applySaid(ops, { op: 'remove', id }, 'remove the Session'), hint: `Remove the Node; ${leaves}` },
         ]}
         readOnly={readOnly}
       />

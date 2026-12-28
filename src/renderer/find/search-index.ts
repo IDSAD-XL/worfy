@@ -110,6 +110,7 @@ export function rankItems<T extends Rankable>(items: readonly T[], query: string
 const KIND_LABELS: Readonly<Record<string, string>> = {
   note: 'Note',
   terminal: 'Terminal',
+  browser: 'Browser',
   handoff: 'HANDOFF',
   card: 'Card',
   orchestrator: 'Orchestrator',

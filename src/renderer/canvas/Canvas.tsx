@@ -79,6 +79,7 @@ import { LoadingProgress } from './LoadingProgress'
 import { keepCamera, onMachine, useOpeningCamera } from './opening-camera'
 import { useResendUnsaved } from './nodes/note-unsaved'
 import { lockedForReadOnly } from './read-only-nodes'
+import { applySaid } from './said-refusal'
 import { currentLayout, LayoutOpsContext, screenChannel, useLayout, type LayoutOps } from './useLayout'
 // Every Node type is drawn inside the chrome (tags, the pinned frame); pinned Nodes are placed
 // anew for every viewport (ticket 29).
@@ -443,7 +444,7 @@ function Flow({ projectId, state, opening }: FlowProps) {
       const type = registeredNodeTypes.get(NOTE_KIND)
       if (!type) return
       const { x, y } = flow.screenToFlowPosition({ x: event.clientX, y: event.clientY })
-      ops.apply({ op: 'create', node: { kind: NOTE_KIND, x, y, w: type.defaultWidth, h: type.defaultHeight, data: { text: '' } } })
+      void applySaid(ops, { op: 'create', node: { kind: NOTE_KIND, x, y, w: type.defaultWidth, h: type.defaultHeight, data: { text: '' } } }, 'create the Note')
     },
     [flow, ops],
   )

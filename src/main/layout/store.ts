@@ -313,7 +313,7 @@ function applyOp(layout: Layout, op: LayoutOp, now: number): Layout {
 const BROWSER_KIND = 'browser'
 
 /** The Session a Session Node or the Orchestrator's Node shows; null for any other Node. */
-function sessionOfNode(node: LayoutNode): string | null {
+export function sessionOfNode(node: LayoutNode): string | null {
   if (node.kind !== SESSION_NODE_KIND && node.kind !== ORCHESTRATOR_KIND) return null
   const id = node.data.sessionId
   return typeof id === 'string' && id !== '' ? id : null

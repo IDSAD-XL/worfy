@@ -74,7 +74,8 @@ covers nothing, otherwise the one that covers least. A pinned selection always g
 - **Delete.** It is inactive with the tooltip "This cannot be deleted" when nothing selected can go.
 - Pin and Add tag are for the Nodes the Layout holds. With only Tickets or Epic frames selected they are inactive, with
   the tooltips "This cannot be pinned" and "This cannot be tagged"; in a mixed selection they take the other Nodes.
-- What main refuses of Delete, Pin or a tag shows in the toolbar while the same Nodes stay selected.
+- What main refuses of Delete, Pin or a tag shows in the toolbar while the same Nodes stay selected. A refused new Node, and
+  Keep, Hide or Remove refused in the header of a Session Node, show in a toast with the reason.
 - **Show family.** With one selected Node that has a Family, the camera fits the Family without zooming in. It skips
   members hidden by a tag filter and also works on a read-only screen.
 
@@ -156,7 +157,9 @@ back ([Cards](cards.md)).
 **Trash.** Cards, Notes, Terminals, Session Nodes and images can be deleted. Locked Nodes, such as the Orchestrator and
 HANDOFF, cannot, and neither can a Session Node with a running Session. Deleted Nodes wait for 3 days in the Trash,
 opened by the button at the bottom centre, newest first, each with Restore. Restore brings the Node back with the same
-id, at its old place if clear, otherwise at the nearest clear place. A Card moves with its files and data, and an image with its file unless another Node shows it.
+id, at its old place if clear, otherwise at the nearest clear place. A Session that has another Node by then, continued in a
+terminal or shown from the history, is not restored: the refusal says whether that Node is on the Canvas, hidden or in the
+Archive. A Card moves with its files and data, and an image with its file unless another Node shows it.
 A row gives the Node's kind and title. A Session is called by the name its Node showed when it was deleted; a refused ⌘Z
 of the deletion says the same name. A Node with no title reads "Terminal without a title". So does a Session whose Node
 showed no name, only "New session" or its id, and one deleted in an older worfy, which did not keep the name. A Linked
@@ -294,7 +297,8 @@ each Linked machine ([ADR-0066](../adr/0066-read-only-access-for-a-linked-machin
 **Data flow of a drag.** React Flow moves the Node at once. `sendLayoutOp` sends `layout.apply`. `LayoutStore.apply`
 checks the operation against the schema and its rules, settles the Node with `settle`, raises the revision and saves
 after 250 ms of quiet, at most 1000 ms after the first change. It broadcasts `layout.changed`, and `acceptLayoutState`
-keeps the highest revision. A refused operation puts the Nodes back at main's places.
+keeps the highest revision. A refused operation puts the Nodes back at main's places;
+`src/renderer/canvas/said-refusal.ts` says why for a gesture with no place of its own to say it.
 
 **Data flow of a refused Note text.** The Canvas's `apply` resolves to the reason of a refusal. `NoteNode` then keeps
 the text in the window's localStorage with the texts it was typed over. `useResendUnsaved` reads main's Layout anew

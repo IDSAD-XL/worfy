@@ -392,6 +392,30 @@ describe('trash: what cannot be deleted', () => {
     expect(nodeOf('external')).toBeUndefined()
   })
 
+  it('restore of a Session is refused while another Node has the Session, wherever it is, and the entry stays (worfy-polish ticket 536)', async () => {
+    const own = { kind: 'session', x: 0, y: 0, w: 300, h: 120, data: { origin: 'worfy', sessionId: 's1' } }
+    create({ id: 'first', ...own })
+    const entry = await put('first')
+    const refused = (): Promise<unknown> => call('trash.restore', { projectId: PROJECT, label: entry.label })
+    // Continued in a terminal, or shown from the history: a Node with an id of its own.
+    create({ id: 'session:s1', ...own, data: { origin: 'external', sessionId: 's1' } })
+    expect(await refused()).toMatchObject({ ok: false, error: expect.stringMatching(/This Session has another Node on the Canvas already$/) })
+    layout.apply(PROJECT, { op: 'hide', id: 'session:s1', hidden: true })
+    expect(await refused()).toMatchObject({ ok: false, error: expect.stringMatching(/has another Node that is hidden: show that one$/) })
+    layout.apply(PROJECT, { op: 'hide', id: 'session:s1', hidden: false })
+    layout.apply(PROJECT, { op: 'archive', batch: 'b1', nodes: [{ id: 'session:s1', rule: 'idle' }] })
+    expect(await refused()).toMatchObject({ ok: false, error: expect.stringMatching(/has another Node in the Archive: restore that one$/) })
+    expect(nodeOf('first')).toBeUndefined()
+    expect(await list()).toEqual([entry])
+
+    // Another Session, and a Node of another kind that names this one, are no reason.
+    layout.apply(PROJECT, { op: 'remove', id: 'session:s1' })
+    create({ id: 'session:s2', ...own, data: { origin: 'external', sessionId: 's2' } })
+    create({ id: 'browser', kind: 'browser', x: 0, y: 0, w: 300, h: 120, data: { sessionId: 's1' } })
+    await restore(entry.label)
+    expect(nodeOf('first')?.data).toEqual({ origin: 'worfy', sessionId: 's1' })
+  })
+
   it('restore is refused while the Node id or the Card id is taken again, and the entry stays', async () => {
     makeCard('c4')
     const entry = await put('c4')
