@@ -165,6 +165,12 @@ type Signal =
   | { code: 'P'; cwd: string }
   | { code: 'P'; jobs: number[] }
 
+/** A process of a job of the shell; `hidden` when the line that started it began with a space, and is not to be shown. */
+export interface ShellJob {
+  pid: number
+  hidden: boolean
+}
+
 /** The state of one shell, read out of its output; `nonce` is the one the shell was started with. */
 export class ShellTracker {
   private readonly limit: number
@@ -187,7 +193,9 @@ export class ShellTracker {
   /** The line of the running command, from its C until its D. */
   private runningCommand: string | null = null
   private output: TailText | null = null
-  private jobPids: readonly number[] = []
+  private jobList: readonly ShellJob[] = []
+  /** The command that finished last began with a space: its line is not known, and its jobs are hidden. */
+  private hidden = false
 
   constructor(
     private readonly nonce: string,
@@ -213,9 +221,9 @@ export class ShellTracker {
     return this.commandRunning ? { command: this.runningCommand } : null
   }
 
-  /** The pids of the shell's jobs, running or stopped, as of its last prompt: one may have ended since. */
-  get jobs(): readonly number[] {
-    return this.jobPids
+  /** The shell's jobs, running or stopped, as of its last prompt: one may have ended since. */
+  get jobs(): readonly ShellJob[] {
+    return this.jobList
   }
 
   /** Reads one chunk of output; answers the events it brought, in order. */
@@ -390,7 +398,7 @@ export class ShellTracker {
         this.pendingCommand = signal.command
         return undefined
       case 'P':
-        if ('jobs' in signal) this.jobPids = signal.jobs
+        if ('jobs' in signal) this.jobList = signal.jobs.map((pid) => this.jobList.find((job) => job.pid === pid) ?? { pid, hidden: this.hidden })
         else this.cwd = signal.cwd
         return undefined
       case 'C': {
@@ -419,6 +427,7 @@ export class ShellTracker {
         // screen (ssh lost its connection) holds the Terminal no more.
         this.altScreen = false
         this.runningCommand = null
+        this.hidden = command === null
         return { type: 'command-finished', command, exitCode: signal.exitCode }
       }
     }

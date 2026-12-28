@@ -1,7 +1,7 @@
 // What runs in a shell, for the question before a Terminal closes (worfy-polish ticket 562), over invented lists of
 // processes: src/main/terminal/running-command.ts for macOS and Linux, the helper of Windows (commandScript,
 // commandUnderWindows), and which of them the registry asks. On real shells: test/contract/terminal-running.test.ts.
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { COMMAND_SHOWN_MAX } from '../../src/shared/ipc/terminal'
 import { fakePty, OPEN, SINK, winEnv } from './terminal-fake-pty'
 
@@ -10,7 +10,7 @@ const run = vi.hoisted(() => ({ execFile: vi.fn() }))
 vi.mock('node:child_process', async (original) => ({ ...(await original<typeof import('node:child_process')>()), execFile: run.execFile }))
 vi.mock('electron', () => ({ app: { on: vi.fn() }, BrowserWindow: { getAllWindows: () => [] } }))
 
-const { commandInShell, jobAmong } = await import('../../src/main/terminal/running-command')
+const { commandAtPrompt, commandInShell } = await import('../../src/main/terminal/running-command')
 const { commandScript, commandUnderWindows, DESCENDANTS_TIMEOUT_MS } = await import('../../src/main/terminal/windows-pty')
 const { TerminalRegistry } = await import('../../src/main/terminal/pty')
 
@@ -20,48 +20,107 @@ afterEach(() => {
 })
 
 const IDLE = { state: 'idle', command: null }
-const BASH = { pid: 900, name: 'bash' }
 
-/** Lines as `ps` prints them: pid, ppid, pgid, tpgid, tty, stat, args. */
-const list = (...lines: string[]): string => ['    1     0     1     0 ??       Ss   /sbin/launchd', ...lines, ''].join('\n')
+/** When these lists are read, and when the person first ran something in the shell. */
+const NOW = 1_760_000_600_000
+const TYPED = NOW - 60_000
+const BASH = { pid: 900, name: 'bash', typedAt: TYPED }
+
+/** Lines as `ps` prints them: pid, ppid, pgid, tpgid, tty, stat, etime, args. */
+const list = (...lines: string[]): string => ['    1     0     1     0 ??       Ss   03-04:05:06 /sbin/launchd', ...lines, ''].join('\n')
 
 describe('commandInShell: the list of processes of macOS and Linux', () => {
-  it('the shell holds its terminal: nothing runs, whatever helper of its own group is under it', () => {
-    expect(commandInShell(list('  900   800   900   900 ttys003  Ss+  /bin/bash -l', '  910   900   900   900 ttys003  S+   git status'), BASH)).toEqual(IDLE)
+  const atPrompt = vi.fn<(tty: string) => Promise<boolean>>(() => Promise.resolve(true))
+  const busy = vi.fn<(tty: string) => Promise<boolean>>(() => Promise.resolve(false))
+  const inShell = (processes: string, readsLine = busy, shell = BASH) => commandInShell(processes, shell, readsLine, NOW)
+  beforeEach(() => {
+    vi.clearAllMocks()
   })
 
-  it('another group holds the terminal: its leader by its line; a pipeline by its first program', () => {
-    const shell = '  900   800   900   950 ttys003  Ss   -bash'
-    expect(commandInShell(list(shell, '  951   900   950   950 ttys003  S+   cat', '  950   900   950   950 ttys003  S+   tail -f a b.log'), BASH)).toEqual({ state: 'running', command: 'tail -f a b.log' })
+  it('the shell alone: nothing runs, and its terminal is not looked at', async () => {
+    expect(await inShell(list('  900   800   900   900 ttys003  Ss+  10:00 /bin/bash -l'))).toEqual(IDLE)
+    expect(busy).not.toHaveBeenCalled()
+  })
+
+  it('a child in the group of the shell is the command of $(...), unless the shell reads its line: then it is a helper of the prompt', async () => {
+    const rows = list('  900   800   900   900 ttys003  Ss+  10:00 /bin/bash -l', '  910   900   900   900 ttys003  S+   00:05 bash build.sh', '  911   910   900   900 ttys003  S+   00:05 sleep 300')
+    expect(await inShell(rows)).toEqual({ state: 'running', command: 'bash build.sh' })
+    expect(await inShell(rows, atPrompt)).toEqual(IDLE)
+    expect(atPrompt).toHaveBeenCalledExactlyOnceWith('ttys003')
+  })
+
+  it('a copy of the shell made for $(...) or a loop is named by the program under it, and by nothing when it has none', async () => {
+    const shell = '  900   800   900   900 pts/3    Ss+  10:00 -bash'
+    const copy = '  910   900   900   900 pts/3    S+   00:05 -bash'
+    expect(await inShell(list(shell, copy, '  911   910   900   900 pts/3    S+   00:05 sleep 300'))).toEqual({ state: 'running', command: 'sleep 300' })
+    expect(await inShell(list(shell, copy))).toEqual({ state: 'running', command: null })
+    expect(await inShell(list('  900   800   900   950 pts/3    Ss   10:00 -bash', '  950   900   950   950 pts/3    S+   00:05 -bash', '  951   950   950   950 pts/3    S+   00:05 sleep 301'))).toEqual({ state: 'running', command: 'sleep 301' })
+  })
+
+  it('another group holds the terminal: its leader by its line; a pipeline by its first program', async () => {
+    const shell = '  900   800   900   950 ttys003  Ss   10:00 -bash'
+    expect(await inShell(list(shell, '  951   900   950   950 ttys003  S+   00:05 cat', '  950   900   950   950 ttys003  S+   00:05 tail -f a b.log'))).toEqual({ state: 'running', command: 'tail -f a b.log' })
     // The leader ended before the rest of its pipeline, and waits to be read.
-    expect(commandInShell(list(shell, '  950   900   950   950 ttys003  Z+   (tail)', '  951   900   950   950 ttys003  S+   cat'), BASH)).toEqual({ state: 'running', command: 'cat' })
+    expect(await inShell(list(shell, '  950   900   950   950 ttys003  Z+   00:05 (tail)', '  951   900   950   950 ttys003  S+   00:05 cat'))).toEqual({ state: 'running', command: 'cat' })
   })
 
-  it('a script of the same shell counts: its program has the name of the shell', () => {
-    expect(commandInShell(list('  900   800   900   950 pts/3    Ss   /bin/bash -l', '  950   900   950   950 pts/3    S+   bash deploy.sh'), BASH)).toEqual({ state: 'running', command: 'bash deploy.sh' })
+  it('a script of the same shell counts: its program has the name of the shell', async () => {
+    expect(await inShell(list('  900   800   900   950 pts/3    Ss   10:00 /bin/bash -l', '  950   900   950   950 pts/3    S+   00:05 bash deploy.sh'))).toEqual({ state: 'running', command: 'bash deploy.sh' })
   })
 
-  it('a job in the background or stopped is a child in a group of its own on the same terminal; a daemon on none is not', () => {
-    const shell = '  900   800   900   900 pts/3    Ss+  -bash'
-    expect(commandInShell(list(shell, '  950   900   950   900 pts/3    T    vim notes.txt'), BASH)).toEqual({ state: 'background', command: 'vim notes.txt' })
-    expect(commandInShell(list(shell, '  950   900   950     0 ??       Ss   helper --daemon'), BASH)).toEqual(IDLE)
+  it('a job in the background or stopped is a child in a group of its own on the same terminal; a daemon on none is not', async () => {
+    const shell = '  900   800   900   900 pts/3    Ss+  10:00 -bash'
+    expect(await inShell(list(shell, '  950   900   950   900 pts/3    T    00:05 vim notes.txt'), atPrompt)).toEqual({ state: 'background', command: 'vim notes.txt' })
+    expect(await inShell(list(shell, '  950   900   950     0 ??       Ss   00:05 helper --daemon'), atPrompt)).toEqual(IDLE)
   })
 
-  it('a program that took the place of the shell runs; another shell in its place does not', () => {
-    expect(commandInShell(list('  900   800   900   900 pts/3    Ss+  ssh shop.example.com'), BASH)).toEqual({ state: 'running', command: 'ssh shop.example.com' })
-    expect(commandInShell(list('  900   800   900   900 pts/3    Ss+  /usr/bin/fish'), BASH)).toEqual(IDLE)
-    expect(commandInShell(list('  900   800   900   900 pts/3    Ss+  /opt/tools/elvish -l'), { pid: 900, name: 'elvish' })).toEqual(IDLE)
+  it('what the startup files left in the background is no command of the person: it is older than the first line they ran', async () => {
+    const shell = '  900   800   900   900 pts/3    Ss+  1-02:10:00 -bash'
+    const job = (etime: string) => list(shell, `  950   900   950   900 pts/3    S    ${etime} helper --watch`)
+    const found = { state: 'background', command: 'helper --watch' }
+    expect(await inShell(job('1-02:09:59'), atPrompt)).toEqual(IDLE)
+    expect(await inShell(job('01:01:10'), atPrompt)).toEqual(IDLE)
+    expect(await inShell(job('01:10'), atPrompt)).toEqual(IDLE)
+    // ps counts in whole seconds: a job as old as the line counts.
+    expect(await inShell(job('01:01'), atPrompt)).toEqual(found)
+    expect(await inShell(job('00:59'), atPrompt)).toEqual(found)
+    expect(await inShell(job('00:59'), atPrompt, { ...BASH, typedAt: Infinity })).toEqual(IDLE)
   })
 
-  it('a shell that is gone runs nothing; a list with no process in it is not an answer', () => {
-    expect(commandInShell(list(), BASH)).toEqual(IDLE)
-    expect(() => commandInShell('', BASH)).toThrow('ps named no process')
+  it('a program that took the place of the shell runs; another shell in its place does not', async () => {
+    expect(await inShell(list('  900   800   900   900 pts/3    Ss+  10:00 ssh shop.example.com'))).toEqual({ state: 'running', command: 'ssh shop.example.com' })
+    expect(await inShell(list('  900   800   900   900 pts/3    Ss+  10:00 /usr/bin/fish'))).toEqual(IDLE)
+    expect(await inShell(list('  900   800   900   900 pts/3    Ss+  10:00 /opt/tools/elvish -l'), busy, { ...BASH, name: 'elvish' })).toEqual(IDLE)
   })
 
-  it('jobAmong: the first of the jobs that is still there', () => {
-    const jobs = list('  950   900   950   900 pts/3    Z    (sleep)', '  960   900   960   900 pts/3    S    node server.js')
-    expect(jobAmong(jobs, [950, 960])).toEqual({ state: 'background', command: 'node server.js' })
-    expect(jobAmong(jobs, [950, 970])).toEqual(IDLE)
+  it('a shell that is gone runs nothing; a list with no process in it is not an answer', async () => {
+    expect(await inShell(list())).toEqual(IDLE)
+    await expect(inShell('')).rejects.toThrow('ps named no process')
+  })
+})
+
+describe('commandAtPrompt: a zsh that says which jobs it has', () => {
+  const SHELL = '  900   800   900   900 pts/3    Ss+  10:00 /bin/zsh -l'
+  const at = (processes: string, ...jobs: { pid: number; hidden: boolean }[]) => commandAtPrompt(processes, { ...BASH, name: 'zsh' }, jobs, NOW)
+
+  it('the first of its jobs that is still there; one whose line began with a space without its command', () => {
+    const jobs = list(SHELL, '  950   900   950   900 pts/3    Z    00:05 (sleep)', '  960   900   960   900 pts/3    S    00:05 node server.js')
+    expect(at(jobs, { pid: 950, hidden: false }, { pid: 960, hidden: false })).toEqual({ state: 'background', command: 'node server.js' })
+    expect(at(jobs, { pid: 960, hidden: true })).toEqual({ state: 'background', command: null })
+    expect(at(jobs, { pid: 950, hidden: false }, { pid: 970, hidden: false })).toEqual(IDLE)
+  })
+
+  it('the pid of a job that ended, taken by a program that is not under the shell, is no job', () => {
+    expect(at(list(SHELL, '  960     1   960   960 pts/4    S+   00:05 mail'), { pid: 960, hidden: false })).toEqual(IDLE)
+  })
+
+  it('a job of .zshrc is no command of the person', () => {
+    expect(at(list(SHELL, '  960   900   960   900 pts/3    S    09:59 helper --watch'), { pid: 960, hidden: false })).toEqual(IDLE)
+  })
+
+  it('an editor that a key opened at the prompt holds the terminal: it runs; a helper of the prompt that is no job does not', () => {
+    expect(at(list('  900   800   900   950 pts/3    Ss   10:00 /bin/zsh -l', '  950   900   950   950 pts/3    S+   00:05 vim /tmp/zshabc'))).toEqual({ state: 'running', command: 'vim /tmp/zshabc' })
+    expect(at(list(SHELL, '  950   900   950   900 pts/3    S    00:05 git status', '  951   900   900   900 pts/3    S+   00:05 git log'))).toEqual(IDLE)
   })
 })
 
@@ -142,7 +201,7 @@ describe('TerminalRegistry.whatRuns', () => {
   })
 
   it('a long line is cut', async () => {
-    const registry = registryOf({ processes: () => Promise.resolve(list(`999999999 1 999999999 999999999 pts/3 Ss+ node ${'x'.repeat(5000)}`)) })
+    const registry = registryOf({ processes: () => Promise.resolve(list(`999999999 1 999999999 999999999 pts/3 Ss+ 10:00 node ${'x'.repeat(5000)}`)) })
     await registry.open('a', OPEN, {}, SINK)
     expect((await registry.whatRuns('a')).command).toHaveLength(COMMAND_SHOWN_MAX)
   })

@@ -70,15 +70,18 @@ describe('ShellTracker: the sequences of its own shell', () => {
     tracker.feed(`${E('make')}${C}`)
     expect(tracker.running).toEqual({ command: 'make' })
     tracker.feed(`${D(0)}${osc('P;Jobs=12,345')}`)
-    expect([tracker.running, tracker.jobs, tracker.state.cwd]).toEqual([null, [12, 345], null])
+    expect([tracker.running, tracker.jobs, tracker.state.cwd]).toEqual([null, [{ pid: 12, hidden: false }, { pid: 345, hidden: false }], null])
     for (const wrong of ['P;Jobs=1;2', 'P;Jobs=-1', 'P;Jobs=1,', 'P;Jobs=all']) tracker.feed(osc(wrong))
     tracker.feed('\x1b]633;P;Jobs=1\x07')
-    expect(tracker.jobs).toEqual([12, 345])
+    expect(tracker.jobs.map(({ pid }) => pid)).toEqual([12, 345])
     tracker.feed(osc('P;Jobs='))
     expect(tracker.jobs).toEqual([])
     // A line that began with a space.
     tracker.feed(C)
     expect(tracker.running).toEqual({ command: null })
+    // Its job is hidden, and stays so when a later line brings another.
+    tracker.feed(`${D(0)}${osc('P;Jobs=7')}${E('make &')}${C}${D(0)}${osc('P;Jobs=7,8')}`)
+    expect(tracker.jobs).toEqual([{ pid: 7, hidden: true }, { pid: 8, hidden: false }])
   })
 
   it('without the nonce, with another nonce, and OSC 133: nothing changes', () => {

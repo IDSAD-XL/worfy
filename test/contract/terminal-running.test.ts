@@ -6,6 +6,7 @@ import { writeFile } from 'node:fs/promises'
 import { join, win32 } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { findGitBash, findOnPath } from '../../src/main/agent/env'
+import { listProcesses } from '../../src/main/terminal/running-command'
 import { commandUnderWindows } from '../../src/main/terminal/windows-pty'
 import type { RunningCommand } from '../../src/shared/ipc/terminal'
 import { scriptNode } from '../script-node'
@@ -25,9 +26,10 @@ const answers = (h: Harness, expected: object, timeout = ms(10_000)): Promise<vo
   vi.waitFor(async () => expect(await running(h)).toEqual(expected), { timeout, interval: 100 })
 
 describe('what runs in bash, on a real pty', () => {
-  async function bash(context: { skip: (condition: boolean, note?: string) => void }): Promise<Harness> {
+  async function bash(context: { skip: (condition: boolean, note?: string) => void }, profile?: string): Promise<Harness> {
     needsPosix(context)
     context.skip(!existsSync('/bin/bash'), 'this machine has no /bin/bash')
+    if (profile !== undefined) await writeFile(join(home, '.bash_profile'), profile)
     const h = await harness({ env: { SHELL: '/bin/bash', BASH_SILENCE_DEPRECATION_WARNING: '1' } })
     await h.open()
     await h.run('echo rea""dy', /ready\r?\n/)
@@ -54,6 +56,40 @@ describe('what runs in bash, on a real pty', () => {
     await answers(h, IDLE)
     await h.run('bash --norc', /bash/)
     await answers(h, { state: 'running', command: 'bash --norc' })
+  })
+
+  it('the command inside $(...), which has the group of the shell; in a function, a loop, a pipeline and eval', async (context) => {
+    const h = await bash(context)
+    await writeFile(join(root, 'work.sh'), 'sleep 304\n')
+    for (const [line, command] of [
+      ['x=$(bash work.sh)', 'bash work.sh'],
+      ['x=$(sleep 305; echo done)', 'sleep 305'],
+      ['f() { local x=$(sleep 306); }; f', 'sleep 306'],
+      ['f() { sleep 307; }; f', 'sleep 307'],
+      ['for i in 1; do sleep 308; done', 'sleep 308'],
+      ['echo 1 | while read -r x; do sleep 309; done', 'sleep 309'],
+      ["eval 'x=$(sleep 310)'", 'sleep 310'],
+    ] as const) {
+      await h.type(`${line}\r`)
+      await answers(h, { state: 'running', command })
+      await h.type('\x03')
+      await answers(h, IDLE)
+    }
+  })
+
+  it('helpers of the profile and of the prompt are no commands: nothing runs at the prompt', async (context) => {
+    // Seconds no other process of this machine sleeps.
+    const mark = `600.${process.pid}${Math.floor(Math.random() * 1e6)}`
+    const h = await bash(context, `sleep ${mark}1 &\nexec 5< <(exec sleep ${mark}2)\nPROMPT_COMMAND='exec 6< <(exec sleep ${mark}3)'\n`)
+    const helpers = async () => (await listProcesses()).split('\n').filter((line) => line.includes(`sleep ${mark}`))
+    try {
+      await answers(h, IDLE)
+      expect(new Set((await helpers()).map((line) => line.at(-1)))).toEqual(new Set(['1', '2', '3']))
+      await h.type('sleep 314\r')
+      await answers(h, { state: 'running', command: 'sleep 314' })
+    } finally {
+      for (const line of await helpers()) process.kill(Number(line.trim().split(/\s+/)[0]))
+    }
   })
 
   it('a job in the background, a stopped one, and a program that took the place of the shell', async (context) => {

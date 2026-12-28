@@ -22,11 +22,16 @@ Terminal off the Canvas, and the ⇧⌘Z that would close or delete one again. F
 After "Keep it" the step stays in the history: the next ⌘Z asks again, and the presses of ⌘Z made before the answer are
 dropped.
 
+- A command counts wherever the line has it: in a function, a loop, a pipeline or `$(...)`. So does an editor that a key
+  opened at the prompt.
 - A command in the background counts: a job started with `&` or stopped with Ctrl+Z. In zsh a job let go with `&!` or
-  `disown` does not.
+  `disown` does not. Helpers that the startup files or a prompt theme started do not count either.
 - In zsh the window shows the line as it was typed. In other shells it shows the command of the process. A zsh line that
-  starts with a space is not shown: the window says only that a command is running.
+  starts with a space is not shown, also as a job in the background: the window says only that a command is running.
+- After `exec zsh` the new shell runs without worfy's script, and worfy treats it as any other shell.
 - When worfy cannot tell, or main does not answer within 1 second, the window says "A command may be running."
+- Two Terminals closed one right after the other do not disturb each other: an empty one closes, and the questions of two
+  busy ones come one after the other.
 - While the window is open, worfy looks again every 2 seconds. When the command has ended, the window says so, and both
   buttons still work. When the Terminal is closed on another screen, the window goes away.
 - What a shell other than zsh does by itself, without a process, is not seen: `read` in bash, a cmdlet in PowerShell.
@@ -146,9 +151,12 @@ are accepted, the list has this one command, and attaching to a shell that alrea
   integration.
 - **Whether a command runs.** Only main can tell. For a zsh with the integration, OSC 633 says which command runs, and at
   each prompt where the jobs changed the script adds the pids of its background and stopped jobs (`P;Jobs`); main checks
-  that one of them is still alive. For another shell, and for a zsh that has not shown its first prompt, main reads one `ps` list:
-  a process group other than the shell's in the foreground of the terminal is a running command, and a process under the shell on the same
-  terminal is one in the background. The window waits 1 second for the answer.
+  in one `ps` list that one of them is still under the shell, and that no other program holds the terminal. For another
+  shell, for a zsh that has not shown its first prompt, and after `exec`, the `ps` list alone answers. A process group
+  other than the shell's in the foreground of the terminal is a running command. A child in the shell's own group is the
+  command of `$(...)`, unless the terminal is in the mode of a line editor (`stty` says `-icanon`): then the shell is at its
+  prompt, and the child is a helper. A child in a group of its own is a command in the background, unless it is older than
+  the first line typed into the Terminal: then the startup files started it. The window waits 1 second for the answer.
 
 #### Windows
 

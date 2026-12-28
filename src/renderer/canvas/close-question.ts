@@ -4,7 +4,9 @@
 // prompt nothing is asked.
 //
 // Main has ANSWER_MS: a silent one, or a Linked machine whose worfy does not know the channel, counts as "cannot tell".
-// One question at a time: a newer gesture takes the place of the one before, which then does nothing.
+// Gestures on different Terminals do not disturb each other: each looks by itself, and their questions come one after the
+// other. A newer gesture takes the place of the one before, which then does nothing, when both mean the same Terminal, or
+// when a question is on the screen already.
 import { create } from 'zustand'
 import type { RunningCommand } from '../../shared/ipc/terminal'
 import { invoke } from '../ipc'
@@ -36,20 +38,32 @@ export const useCloseQuestionView = (): CloseQuestionView | null => useCloseQues
 
 /** Whether a Canvas on the page draws the question: without it nothing is asked. */
 let shown = false
-/** The gesture asked about last; a later one makes the answer of an earlier one late. */
-let turn = 0
 
-function keepAsked(): void {
-  turn += 1
-  useCloseQuestion.getState().question?.answer('keep')
+/** A gesture whose question is not on the screen yet; `late`: it does nothing any more. */
+interface Asking {
+  projectId: string
+  nodeIds: readonly string[]
+  late: boolean
 }
+const asking = new Set<Asking>()
+
+/** Resolves when the question on the screen leaves it. */
+const questionLeft = (): Promise<void> =>
+  new Promise((resolve) => {
+    const stop = useCloseQuestion.subscribe(({ question }) => {
+      if (question !== null) return
+      stop()
+      resolve()
+    })
+  })
 
 /** The question is drawn on this page from now on; answers the function that ends it, with every Terminal kept. */
 export function startAsking(): () => void {
   shown = true
   return () => {
     shown = false
-    keepAsked()
+    for (const each of asking) each.late = true
+    useCloseQuestion.getState().question?.answer('keep')
   }
 }
 
@@ -70,18 +84,27 @@ export function lookAt(projectId: string, nodeId: string): Promise<RunningComman
 export async function askToClose(projectId: string, nodeIds: readonly string[], way: CloseWay): Promise<CloseAnswer> {
   // A read-only screen closes nothing: the gesture itself says why.
   if (nodeIds.length === 0 || !shown || readOnlyNow() !== null) return 'close'
-  keepAsked()
-  const mine = turn
-  const looks = await Promise.all(nodeIds.map(async (nodeId) => ({ nodeId, ...(await lookAt(projectId, nodeId)) })))
-  if (mine !== turn) return 'keep'
-  const busy = looks.filter(({ state }) => state !== 'idle')
-  if (busy.length === 0) return 'close'
-  return new Promise((resolve) => {
-    const answer = (given: CloseAnswer) => {
-      if (useCloseQuestion.getState().question === question) useCloseQuestion.setState({ question: null })
-      resolve(given)
-    }
-    const question: CloseQuestionView = { projectId, way, busy, answer }
-    useCloseQuestion.setState({ question })
-  })
+  useCloseQuestion.getState().question?.answer('keep')
+  for (const each of asking) if (each.projectId === projectId && each.nodeIds.some((id) => nodeIds.includes(id))) each.late = true
+  const mine: Asking = { projectId, nodeIds, late: false }
+  asking.add(mine)
+  try {
+    const looks = await Promise.all(nodeIds.map(async (nodeId) => ({ nodeId, ...(await lookAt(projectId, nodeId)) })))
+    const busy = looks.filter(({ state }) => state !== 'idle')
+    // Looked at again after each wait: of two gestures that waited, the first shows its question.
+    while (busy.length > 0 && useCloseQuestion.getState().question !== null) await questionLeft()
+    if (mine.late) return 'keep'
+    if (busy.length === 0) return 'close'
+    return await new Promise((resolve) => {
+      const answer = (given: CloseAnswer) => {
+        if (useCloseQuestion.getState().question === question) useCloseQuestion.setState({ question: null })
+        resolve(given)
+      }
+      const question: CloseQuestionView = { projectId, way, busy, answer }
+      asking.delete(mine)
+      useCloseQuestion.setState({ question })
+    })
+  } finally {
+    asking.delete(mine)
+  }
 }

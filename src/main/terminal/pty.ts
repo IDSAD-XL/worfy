@@ -73,7 +73,7 @@ import { ShellTracker, type ShellEvent, type ShellState } from './osc'
 import { REPLAY_LIMIT, ReplayBuffer } from './replay-buffer'
 import { integrationEnv, isZsh, newNonce, type AssistAdmission, type AssistDoor, type ShellIntegration } from './shell-integration'
 import type { PtyProcess, SpawnPty } from './pty-types'
-import { commandInShell, jobAmong, listProcesses } from './running-command'
+import { commandAtPrompt, commandInShell, isReplaced, listProcesses } from './running-command'
 import { commandUnderWindows, endDescendants, endShell, exitCodeKnown, killUnconnected, quoted, readsExitCode, spawnWindowsPty, stopOutputWorker, withoutConsoleHelper, type DescendantsVerdict, type StartedShell } from './windows-pty'
 
 export { REPLAY_LIMIT, ReplayBuffer } from './replay-buffer'
@@ -363,6 +363,10 @@ interface Ended {
 interface Terminal {
   pty: PtyProcess
   shell: string
+  /** Its file and arguments, as a list of processes shows them. */
+  line: string
+  /** When the first line was sent to it, by Date.now(); Infinity until then. What is older than that is not the person's (whatRuns). */
+  typedAt: number
   buffer: ReplayBuffer
   /** The state read out of the output of a shell with the integration; null without it. */
   tracker: ShellTracker | null
@@ -528,12 +532,19 @@ export class TerminalRegistry {
     }
   }
 
-  private async look({ pty, shell, tracker, startedBy, hangup }: Terminal): Promise<RunningCommand> {
-    if (tracker !== null && tracker.running !== null) return { state: 'running', command: tracker.running.command }
+  private async look({ pty, shell, line, typedAt, tracker, startedBy, hangup }: Terminal): Promise<RunningCommand> {
     if (this.platform === 'win32') return (this.options.commandUnder ?? ((under: StartedShell) => commandUnderWindows(under)))({ pid: pty.pid, startedBy, hangup })
     const processes = this.options.processes ?? listProcesses
-    if (tracker?.state.awaitingInput !== true) return commandInShell(await processes(), { pid: pty.pid, name: shell })
-    return tracker.jobs.length === 0 ? { state: 'idle', command: null } : jobAmong(await processes(), tracker.jobs)
+    const of = { pid: pty.pid, name: shell, typedAt }
+    const running = tracker?.running ?? null
+    if (running !== null) {
+      // `exec zsh` never ends for the tracker: the new shell runs without the integration, and only the processes know it.
+      const list = await processes().catch(() => null)
+      if (list === null || !(/^\s*exec\b/.test(running.command ?? '') || isReplaced(list, pty.pid, line))) return { state: 'running', command: running.command }
+      const now = await commandInShell(list, of)
+      return running.command === null ? { ...now, command: null } : now
+    }
+    return tracker?.state.awaitingInput === true ? commandAtPrompt(await processes(), of, tracker.jobs) : commandInShell(await processes(), of)
   }
 
   /** `listener` hears "prompt shown", "command started" and "command finished" of every Terminal; answers how to stop. */
@@ -663,6 +674,7 @@ export class TerminalRegistry {
       if (terminal.closing || ended()) return
       try {
         // Enter, as the terminal of that system sends it: PowerShell under ConPTY takes a line feed for Ctrl+J.
+        terminal.typedAt = Math.min(terminal.typedAt, Date.now())
         terminal.pty.write(`${command}${this.platform === 'win32' ? '\r' : '\n'}`)
       } catch (error) {
         console.warn(`[terminal] typing the command into ${key} failed`, error)
@@ -726,6 +738,8 @@ export class TerminalRegistry {
     const terminal: Terminal = {
       pty,
       shell: choice.name,
+      line: [file, ...choice.args].join(' '),
+      typedAt: Infinity,
       buffer: new ReplayBuffer({ cols, rows }),
       tracker,
       size: { cols, rows },
@@ -972,6 +986,8 @@ export class TerminalRegistry {
       return
     }
     this.touch(key, terminal, client)
+    // Enter, or another key that may run a line.
+    if (terminal.typedAt === Infinity && [...data].some((char) => char < ' ')) terminal.typedAt = Date.now()
     terminal.pty.write(data)
   }
 

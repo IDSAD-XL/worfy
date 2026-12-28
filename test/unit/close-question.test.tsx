@@ -76,6 +76,8 @@ let state: LayoutState
 let commands: Record<string, RunningCommand | null>
 let sent: LayoutOpInput[]
 let asked: number
+/** Holds an answer of main about a command back. */
+let slow: (() => Promise<void>) | null
 /** What the window listens to, its modules' own listeners too: they live as long as the file. */
 const listeners = new Map<number, [string, (payload: unknown) => void]>()
 let next = 1
@@ -118,7 +120,8 @@ function answer(channel: string, input: Record<string, unknown>): unknown {
     case 'terminal.running': {
       asked += 1
       const command = commands[input.nodeId as string]
-      return command === null ? new Promise(() => undefined) : (command ?? IDLE)
+      if (command === null) return new Promise(() => undefined)
+      return slow === null ? (command ?? IDLE) : slow().then(() => command ?? IDLE)
     }
     case 'terminal.open':
       return { pid: 4242, shell: 'zsh', replay: '', end: 0, sizes: [], started: true, exited: null }
@@ -135,6 +138,7 @@ beforeEach(() => {
   commands = {}
   sent = []
   asked = 0
+  slow = null
   resetHistories()
   resetToasts()
   // React Flow draws only Nodes it could measure; jsdom measures nothing.
@@ -305,6 +309,55 @@ describe('the close button of a Terminal', () => {
     await settle()
     expect(sent).toEqual([])
     expect(toastTexts()).toEqual([])
+  })
+
+  it('two empty Terminals closed one right after the other, before main has answered: both close', async () => {
+    const release: (() => void)[] = []
+    slow = () => new Promise((resolve) => release.push(resolve))
+    state.layout.nodes.push(node('terminal-2', 'terminal', 600))
+    await open()
+    for (const button of screen.getAllByRole('button', { name: 'Close terminal' })) await act(async () => void fireEvent.click(button))
+    expect([release.length, ids()]).toEqual([2, ['note-1', TERMINAL, 'terminal-2']])
+    await act(async () => release.forEach((each) => each()))
+    await waitFor(() => expect(ids()).toEqual(['note-1']), WAIT)
+  })
+
+  it('two Terminals with a command closed one right after the other: one question after the other', async () => {
+    state.layout.nodes.push(node('terminal-2', 'terminal', 600))
+    commands = { [TERMINAL]: SERVER, 'terminal-2': { state: 'running', command: 'make' } }
+    await open()
+    const first = askToClose(PROJECT, [TERMINAL], 'close')
+    const second = askToClose(PROJECT, ['terminal-2'], 'close')
+    expect((await shown()).textContent).toContain('pnpm dev')
+    await press('Keep it')
+    expect(await first).toBe('keep')
+    expect((await shown()).textContent).toContain('make')
+    await press('Close terminal')
+    expect(await second).toBe('close')
+    expect(question()).toBeNull()
+  })
+
+  it('the close button pressed twice before main has answered: one question', async () => {
+    commands[TERMINAL] = SERVER
+    await open()
+    const first = askToClose(PROJECT, [TERMINAL], 'close')
+    const second = askToClose(PROJECT, [TERMINAL, 'note-1'], 'delete')
+    expect(await first).toBe('keep')
+    await shown()
+    await press('Keep it')
+    expect(await second).toBe('keep')
+    expect(question()).toBeNull()
+  })
+
+  it('a gesture made while a question is open takes its place', async () => {
+    commands[TERMINAL] = SERVER
+    await open()
+    const first = askToClose(PROJECT, [TERMINAL], 'close')
+    await shown()
+    const second = act(async () => askToClose(PROJECT, ['terminal-2'], 'undo'))
+    expect(await first).toBe('keep')
+    expect(await second).toBe('close')
+    expect(question()).toBeNull()
   })
 
   it('the Canvas goes before main has answered: the Terminal stays, and no question comes later', async () => {
