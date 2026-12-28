@@ -19,7 +19,7 @@
 //
 // The file is not named Toasts.tsx: next to toasts.ts, on a file system that ignores case (macOS,
 // Windows), `./toasts` and `./Toasts` resolve to the same file.
-import { useEffect, useLayoutEffect, useRef, type FocusEvent, type KeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useStore } from 'zustand'
 import { maskedText, unmask } from '../session/transcript-view'
@@ -133,8 +133,8 @@ function place(region: HTMLElement): void {
   region.style.overflowY = cut === null ? '' : 'auto'
 }
 
-/** The toasts of `projectId`, the active Project, and those of no Project. */
-export function ToastRegion({ projectId }: { projectId: string | undefined }) {
+/** The toasts of `projectId`, the active Project, and those of no Project; `above` them what is no toast of one line (insights/InsightsNotice.tsx). */
+export function ToastRegion({ projectId, above }: { projectId: string | undefined; above?: ReactNode }) {
   // Before paint: a toast of the Project just left never flashes on the new one.
   useLayoutEffect(() => { setToastProject(projectId) }, [projectId])
   const shown = shownToasts(useStore(toasts))
@@ -145,8 +145,9 @@ export function ToastRegion({ projectId }: { projectId: string | undefined }) {
   const right = insetRight(useStore(rightInset, (state) => state.inset))
   // Placed before paint whenever the toasts change, then again every PLACE_MS and on a resize while
   // any is shown; with none shown nothing is measured.
-  const any = shown.length > 0
-  const lineup = shown.map((toast) => `${toast.id}:${toast.version}`).join(' ')
+  const stands = above !== undefined && above !== null
+  const any = shown.length > 0 || stands
+  const lineup = `${stands ? 'above ' : ''}${shown.map((toast) => `${toast.id}:${toast.version}`).join(' ')}`
   useLayoutEffect(() => {
     const element = region.current
     if (!any || element === null) return
@@ -161,6 +162,7 @@ export function ToastRegion({ projectId }: { projectId: string | undefined }) {
   }, [any, lineup])
   return createPortal(
     <section ref={region} className="w-toasts" aria-label="Notifications" data-testid="toasts" style={right === undefined ? undefined : { right }}>
+      <div aria-live="polite">{above}</div>
       {/* aria-live as well as the role: a modal window of the kit leaves a live region visible to a
           screen reader (theme/kit/Dialog.tsx) and hides the rest of the page. */}
       <div role="alert" aria-live="assertive" className="w-toasts__list">

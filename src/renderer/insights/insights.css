@@ -1,0 +1,94 @@
+/* The notice before the first daily Report, the same text in First run, and the window with the last Report
+   (worfy-insights ticket 05). The notice stands above the toasts (toast/ToastRegion.tsx), whose area passes the
+   pointer through. */
+.w-insights__title {
+  margin: 0;
+  font-size: var(--text-13);
+  font-weight: 600;
+  line-height: 18px;
+}
+.w-insights__text {
+  margin: var(--space-2) 0 0;
+  color: var(--text-secondary);
+  font-size: var(--text-12);
+  line-height: 18px;
+}
+
+.w-insights-notice {
+  margin-bottom: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-popover);
+  background: var(--surface);
+  box-shadow: var(--shadow-node);
+  color: var(--text);
+  pointer-events: auto;
+}
+.w-insights-notice__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+/* Between the list, which scrolls, and the buttons of First run: in sight however long the list is. */
+.w-insights-first-run {
+  flex: none;
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--border);
+}
+
+.w-insights-report {
+  display: flex;
+  flex-direction: column;
+  width: 640px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 48px);
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-popover);
+  background: var(--surface);
+  box-shadow: var(--shadow-node);
+  color: var(--text);
+  font-size: var(--text-13);
+  outline: none;
+}
+.w-insights-report__title {
+  margin: 0;
+  padding: var(--space-4) var(--space-4) var(--space-3);
+  border-bottom: 1px solid var(--border);
+  font-size: var(--text-20);
+  font-weight: 600;
+}
+.w-insights-report__text {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  overflow: auto;
+  font-family: var(--font-mono);
+  font-size: var(--text-12);
+  line-height: 18px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  user-select: text;
+}
+.w-insights-report__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--border);
+}
+
+.w-insights-install {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.w-insights-line {
+  display: block;
+  margin-top: 2px;
+}

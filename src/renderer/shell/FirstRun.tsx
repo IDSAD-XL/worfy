@@ -14,10 +14,15 @@
 // the concepts and the checks, while the offer stands, the page "Meet Assistant" (assistant/Offer.tsx)
 // with "Turn on and meet" and "Not now"; either answer goes on to the checks. Closed there, First run
 // closes as from the concepts, and the offer stays in the Assistant's section.
+//
+// Under the checks stands what worfy sends its developer once a day, while it sends anything (worfy-insights ticket 05): a new
+// user has no Update to be told after.
 import { useEffect, useId, useRef, type CSSProperties, type ReactElement } from 'react'
 import { OFFER_ACCEPT, OFFER_DECLINE, OFFER_FOOT, OFFER_LEAD, OFFER_TITLE, OfferDetails } from '../assistant/Offer'
 import { answerOffer } from '../assistant/useAssistant'
 import { openGettingStarted, useGettingStarted } from '../getting-started/store'
+import { FirstRunInsights } from '../insights/InsightsNotice'
+import { toldInFirstRun, useInsights } from '../insights/store'
 import { isMac } from '../platform'
 import { Dialog } from '../theme/kit/Dialog'
 import { showToast } from '../toast/toasts'
@@ -98,7 +103,13 @@ function FirstRunDialog({ summary, list, message, checkAgain, running, migrating
     showFirstRunChecks()
   }
 
-  const parts: Record<FirstRunPage, { title: string; lead: ReactElement; body: ReactElement; footer: ReactElement }> = {
+  const closeChecks = (): void => {
+    if (running) return
+    if (useInsights.getState().state?.on === true) toldInFirstRun()
+    close()
+  }
+
+  const parts: Record<FirstRunPage, { title: string; lead: ReactElement; body: ReactElement; under?: ReactElement; footer: ReactElement }> = {
     concepts: {
       title: CONCEPTS_TITLE,
       lead: <p style={styles.lead}>{CONCEPTS_LEAD}</p>,
@@ -139,12 +150,13 @@ function FirstRunDialog({ summary, list, message, checkAgain, running, migrating
         </p>
       ),
       body: <>{list}</>,
+      under: <FirstRunInsights />,
       footer: (
         <>
           {message}
           {checkAgain}
           <StartGettingStarted running={running} />
-          <button type="button" className="w-action w-action--primary" aria-disabled={running ? 'true' : undefined} onClick={close}>
+          <button type="button" className="w-action w-action--primary" aria-disabled={running ? 'true' : undefined} onClick={closeChecks}>
             Close
           </button>
         </>
@@ -176,6 +188,7 @@ function FirstRunDialog({ summary, list, message, checkAgain, running, migrating
         {page === 'checks' ? summary : null}
       </div>
       <div style={styles.body}>{shown.body}</div>
+      {shown.under}
       <div style={styles.footer}>{shown.footer}</div>
     </Dialog>
   )

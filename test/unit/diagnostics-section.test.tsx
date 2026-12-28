@@ -25,7 +25,7 @@ function preload(blocks: IpcResult<Blocks>, open: IpcResult<void> = { ok: true, 
   const full = blocks.ok ? { ok: true, value: { rendererDays: [], recent: [], ...blocks.value } } : blocks
   const bridge: WorfyBridge = {
     invoke: (channel) => {
-      calls.push(channel)
+      if (channel.startsWith('diagnostics.')) calls.push(channel)
       if (channel === 'diagnostics.blocks') return Promise.resolve(full as never)
       if (channel === 'diagnostics.openFolder') return Promise.resolve(open as never)
       if (channel === 'diagnostics.cpuProfile') return (profileAnswers.shift() ?? (() => Promise.resolve({ ok: true, value: { saved: 2 } })))() as never

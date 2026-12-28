@@ -1,0 +1,81 @@
+// Main's side of insights-notice.test.tsx (worfy-insights ticket 05): the real Insights over a folder of its own and the real
+// handlers of the `insights` domain, for several windows. The types of the web tests do not follow main's code, so the test
+// imports this file by a name that is no literal.
+import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { IpcMainInvokeEvent } from 'electron'
+import { Insights } from '../../src/main/insights/service'
+import { insightsHandlers } from '../../src/main/ipc/insights'
+import { registerIpc } from '../../src/main/ipc/index'
+import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
+import type { InsightsState } from '../../src/shared/ipc/insights'
+import { removeTestTree } from '../remove'
+
+type Listener = (event: IpcMainInvokeEvent, input: unknown) => unknown
+
+export async function insightsNoticeMain({ available = true } = {}) {
+  const folder = realpathSync(mkdtempSync(join(tmpdir(), 'worfy-insights-notice-')))
+  const heard = new Set<(state: InsightsState) => void>()
+  const setting = { on: true }
+  let insights: Insights | null = null
+  /** worfy starts, again too. */
+  const start = (): void => {
+    insights?.stop()
+    const made: Insights = new Insights({
+      folder,
+      address: new URL('http://127.0.0.1:1/'),
+      version: '0.4.0',
+      platform: 'darwin',
+      build: '1',
+      isOn: () => setting.on,
+      count: () => () => undefined,
+      changed: () => heard.forEach((listener) => listener(made.state())),
+    })
+    insights = made
+    made.start()
+  }
+  if (available) start()
+
+  const listeners = new Map<string, Listener>()
+  await registerIpc({ handle: (name, listener) => void listeners.set(name, listener) }, {
+    modules: { insights: () => Promise.resolve(insightsHandlers(() => insights)) },
+    isTrustedSender: () => true,
+  })
+
+  return {
+    start,
+    window: (id: number) => {
+      const gone = { closed: false }
+      let reload = (): void => undefined
+      const sender = {
+        id,
+        send: () => undefined,
+        isDestroyed: () => gone.closed,
+        once: () => undefined,
+        on: (event: string, listener: () => void) => {
+          if (event === 'did-navigate') reload = listener
+        },
+      }
+      return {
+        invoke: (channel: string, input: unknown): Promise<IpcResult<unknown>> | undefined =>
+          listeners.get(IPC_CHANNEL_PREFIX + channel)?.({ sender, senderFrame: { url: 'app://worfy/index.html' } } as unknown as IpcMainInvokeEvent, input) as Promise<IpcResult<unknown>> | undefined,
+        follow: (listener: (state: InsightsState) => void) => void heard.add(listener),
+        close: () => (gone.closed = true),
+        reload: () => reload(),
+      }
+    },
+    /** The groups the person was told of. */
+    told: (): string[] => (existsSync(join(folder, 'notice.json')) ? (JSON.parse(readFileSync(join(folder, 'notice.json'), 'utf8')) as { groups: string[] }).groups : []),
+    /** As an earlier worfy left it, which knew only `groups`. */
+    toldOf: (groups: string[]) => writeFileSync(join(folder, 'notice.json'), JSON.stringify({ v: 1, groups })),
+    setOn: (on: boolean) => {
+      setting.on = on
+      insights?.update()
+    },
+    stop: () => {
+      insights?.stop()
+      removeTestTree(folder)
+    },
+  }
+}

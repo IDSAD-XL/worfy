@@ -37,6 +37,8 @@ import { installUpdateToasts } from './update/toasts'
 import { installHarnessClaudeToasts } from './shell/harness-claude-toasts'
 import { MemoryPressure } from './memory/MemoryPressure'
 import { followFirstRunReport } from './shell/first-run-store'
+import { InsightsNotice } from './insights/InsightsNotice'
+import { useInsightsNotice } from './insights/store'
 
 export function App() {
   // The toolbar shows the active Project and its branch — with the Machine's name, when the window
@@ -55,6 +57,8 @@ export function App() {
   const view = useNavigation((store) => store.view)
   const canvasLaidOut = useCanvasLaidOut((store) => store.laidOut)
   useEffect(followStartView, [])
+  // What worfy sends its developer once a day, told before the first time (worfy-insights ticket 05).
+  const notice = useInsightsNotice()
   // The app version is the chip at the right end of the footer (shell/footer/VersionChip.tsx).
   // The toasts of the window (toast/ToastRegion.tsx) are drawn on <body>, above every view.
   return (
@@ -78,7 +82,7 @@ export function App() {
         // The Runs tab: Run history, or the Work track of the Project (flight-recorder/RunsView.tsx).
         history={<RunsView activeProjectId={active?.id} />}
       />
-      <ToastRegion projectId={active?.id} />
+      <ToastRegion projectId={active?.id} above={notice ? <InsightsNotice /> : null} />
       {/* The toast of a computer that runs out of memory, and the question before its Interrupt. */}
       <MemoryPressure />
       {/* «Quitting worfy» while the quit waits for the agents' external commands (shell/QuittingDialog.tsx). */}
